@@ -60,18 +60,26 @@ blocked on inkwell exposing the funclet primitives — see
 
 Top open items in priority order:
 
-1. **LSP Phase 5 salsa** — Priority 2, 1-2 weeks. Debounced
-   full re-analysis is the current fallback.
-2. **stdlib `Range<T>`** — Priority 3, blocked on design
+1. **Audit maintenance Priority 1** (NEW, 2026-05-04) — fix
+   immédiat (semaine 1) : B-CG-12 (struct_init UB silencieux,
+   XS), B-CG-13 (spawn size_guess fallback Err, XS), T-02
+   (spawn native fn check, XS), B-CG-01 (sync frame leak via
+   RAII, M), B-SEMA-10 (stdlib metadata diag explicite, S).
+   Voir [`remaining.md`](remaining.md) §"Audit maintenance".
+2. **Audit maintenance Priority 2** — sprint (sem 2-3) :
+   B-CG-04, B-CG-08, B-CG-11, B-CG-14, B-SEMA-01, B-SEMA-03.
+3. **LSP Phase 5 salsa** — Priority 2 historique, 1-2 weeks.
+   Debounced full re-analysis is the current fallback.
+4. **stdlib `Range<T>`** — Priority 3, blocked on design
    decision (inclusive flag? iterator trait?).
-3. **Async refactor** — Priority 4. TryCatch polling unblocks
+5. **Async refactor** — Priority 4. TryCatch polling unblocks
    panic propagation; remaining spawn / async-block items are
    independent.
-4. **Polling follow-ups** — `readonly` attr on
+6. **Polling follow-ups** — `readonly` attr on
    `axle_has_exception` (blocked by inkwell exposing the
    typed `memory(read)` builder) + spawn-thunk coverage.
    Per-fn `may_throw` analysis already shipped (Opt H).
-5. **Real LLVM-EH** — re-open when inkwell exposes MSVC SEH
+7. **Real LLVM-EH** — re-open when inkwell exposes MSVC SEH
    funclets.
 
 ---
@@ -85,6 +93,9 @@ Top open items in priority order:
 | `.claude/audit/maintenance/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, performance profiling, debugging |
 | `.claude/audit/failures/axle_unfinished_audit.md` | Features manquantes + zones grises L01-L17 + concerns techniques + résiduel cosmétique AUDIT_AXLE (RENAME-8, SPLIT-4, BUG-8/9/10) |
 | `.claude/audit/failures/axle_simd_spec.md` | Forward-looking SIMD spec (Phase 0/1 done, 2/3/4 à faire) |
+| `.claude/audit/failures/rapport-audit-axle-sema-codegen.md` | **Audit maintenance #1 (2026-05-04)** — sema/hir/codegen exhaustif : B-CG-01..09, B-SEMA-01..08, S-01..08, W-01..04, D-01..06, T-01..03, plan refacto 8 étapes |
+| `.claude/audit/failures/rapport-audit-axle-sema-codegen-2.md` | **Audit maintenance #2 (2026-05-04)** — complément : B-CG-10..22, B-SEMA-09..11, N-01..05 (UB num), T-01..04 (thread-safety), P-01..05 (portabilité), Doc-01..08, Perf-01..05, V-01..05, I-01..05, H-01..05, plan tests stress |
+| `.claude/audit/failures/notation-audit-axle.md` | **Synthèse chiffrée (2026-05-04)** — note globale 70/100, par crate (hir 85, sema 70, codegen 65), par thème (concurrency 45, num safety 45, tests E2E 35, invariants 20). Priorités 1-4 explicites |
 
 ---
 

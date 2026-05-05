@@ -129,7 +129,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if self.rotate_caches_for_current_block() {
             return None;
         }
-        let key = gep.as_value_ref() as usize;
+        let key = gep.as_value_ref() as u64;
         self.state.gep_value_cache.get(&key).copied()
     }
 
@@ -147,7 +147,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) {
         use inkwell::values::AsValueRef;
         self.rotate_caches_for_current_block();
-        let key = gep.as_value_ref() as usize;
+        let key = gep.as_value_ref() as u64;
         // Invalidate every entry that isn't `gep` — see the field's
         // doc on `gep_value_cache` for why a store to a different
         // SSA GEP must clear unrelated entries.
@@ -169,7 +169,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) {
         use inkwell::values::AsValueRef;
         self.rotate_caches_for_current_block();
-        let key = gep.as_value_ref() as usize;
+        let key = gep.as_value_ref() as u64;
         self.state.gep_value_cache.insert(key, value);
     }
 

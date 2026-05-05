@@ -54,6 +54,20 @@ impl OptLevel {
     pub fn enables_passes(self) -> bool {
         !matches!(self, Self::O0)
     }
+
+    /// Map to LLVM's `OptimizationLevel` for the target machine's
+    /// code-generation phase (instruction selection, scheduling).
+    /// Distinct from the IR-pass pipeline driven by `run_ir_passes`:
+    /// `-O3` should make BOTH the IR passes and the code-gen
+    /// scheduler maximally aggressive, not just the IR passes.
+    pub(crate) fn to_inkwell(self) -> inkwell::OptimizationLevel {
+        match self {
+            Self::O0 => inkwell::OptimizationLevel::None,
+            Self::O1 => inkwell::OptimizationLevel::Less,
+            Self::O2 => inkwell::OptimizationLevel::Default,
+            Self::O3 => inkwell::OptimizationLevel::Aggressive,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -268,8 +282,15 @@ impl Compiler {
         } else {
             TargetCpu::Generic
         };
-        module_to_binary_with_cpu(&context, &module, &target, cpu, output)
-            .map_err(|e| codegen_err_vec(crate::error::msg::failed_to_emit_binary(e)))
+        module_to_binary_with_cpu(
+            &context,
+            &module,
+            &target,
+            cpu,
+            self.opt_level.to_inkwell(),
+            output,
+        )
+        .map_err(|e| codegen_err_vec(crate::error::msg::failed_to_emit_binary(e)))
     }
 
     /// Compile an [`axle_hir::HirProgram`] straight to LLVM bitcode.
@@ -349,7 +370,14 @@ impl Compiler {
                 })?;
             }
         }
-        crate::binary::write_module_to_file(&module, output, file_type, cpu).map_err(|e| vec![e])
+        crate::binary::write_module_to_file(
+            &module,
+            output,
+            file_type,
+            cpu,
+            self.opt_level.to_inkwell(),
+        )
+        .map_err(|e| vec![e])
     }
 
     /// Compile user HIR and link against the supplied stdlib bitcode.

@@ -23,4 +23,11 @@ impl SemanticError {
         "internal: HIR invariant violated ({what}); \
          this is a compiler bug — please report it"
     );
+
+    def_error!(
+        stdlib_metadata_unknown_type(name: &str) = E0001,
+        "internal: stdlib metadata references unknown type `{name}` — \
+         the compiled `stdlib_meta.bin` is out of sync with the running \
+         compiler. Rebuild the stdlib (clean + rebuild `axle_stdlib`)"
+    );
 }

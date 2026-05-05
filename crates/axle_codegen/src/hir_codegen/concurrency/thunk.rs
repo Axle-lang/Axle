@@ -47,7 +47,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     kind: SpawnKind<'ctx>,
     fut_ty: HirType,
     args_plan: &SpawnArgsPlan<'_, 'ctx>,
-    args_struct_size: u64,
+    args_struct_size: IntValue<'ctx>,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
     cg.mcg.thunk_counter += 1;
     let name = symbol::spawn_thunk_name(cg.mcg.thunk_counter);
@@ -99,10 +99,9 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         .void_type()
         .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
     let free_fn = cg.declare_runtime_fn(symbol::RAW_FREE, free_fn_ty);
-    let size_val = i64_ty.const_int(args_struct_size, false);
     cg.mcg.builder.build_call(
         free_fn,
-        &[args_ptr.into(), size_val.into()],
+        &[args_ptr.into(), args_struct_size.into()],
         labels::LL_SPAWN_ARGS_FREE,
     )?;
 

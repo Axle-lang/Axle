@@ -252,7 +252,7 @@ pub(crate) struct EmitState<'ctx> {
     /// cache (a numerically-aliased index could overwrite); any
     /// non-pure call clears it (alias-leaking through pointer
     /// arguments); block change clears it (the cache is BB-scoped).
-    pub(crate) gep_value_cache: HashMap<usize, BasicValueEnum<'ctx>>,
+    pub(crate) gep_value_cache: HashMap<u64, BasicValueEnum<'ctx>>,
     /// Per-basic-block arithmetic CSE: `(op_tag, lhs_id, rhs_id)` →
     /// previously emitted result. Key components:
     ///   * `op_tag`  — discriminant of the [`ArithOp`] (one byte) so
@@ -283,12 +283,14 @@ pub(crate) struct EmitState<'ctx> {
 
 /// Key for the per-block arithmetic CSE cache. `op_tag` is the
 /// numeric discriminant of [`axle_hir::ArithOp`], `lhs_id` /
-/// `rhs_id` are SSA pointer-identity (`LLVMValueRef as usize`).
+/// `rhs_id` are SSA pointer-identity (`LLVMValueRef as u64`). Using
+/// `u64` (not `usize`) keeps the keys 64-bit on 32-bit hosts so the
+/// cache stays sound regardless of host pointer width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ArithCacheKey {
     pub op_tag: u8,
-    pub lhs_id: usize,
-    pub rhs_id: usize,
+    pub lhs_id: u64,
+    pub rhs_id: u64,
 }
 
 /// Key for the per-block GEP CSE cache. Identity-based — two GEPs
@@ -296,14 +298,14 @@ pub(crate) struct ArithCacheKey {
 /// SSA pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct GepCacheKey {
-    pub base: usize,
+    pub base: u64,
     /// For array index GEPs this is the SSA value-ref of the index
     /// expression. For struct/tuple field GEPs (`struct_field == true`)
     /// it is the literal field index — those are u32 constants, so
     /// reusing the same field name in the same block must hit the
     /// cache regardless of how the index was first lowered.
-    pub index: usize,
-    pub elem_ty: usize,
+    pub index: u64,
+    pub elem_ty: u64,
     /// `true` for the two-index `[0, i]` shape used by
     /// fixed-length arrays; `false` for the flat `[i]` shape used
     /// by every other pointer wrapper. Distinct shapes don't share

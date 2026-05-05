@@ -103,9 +103,9 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
             cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?
         };
     let key = super::super::ctx::GepCacheKey {
-        base: ptr.as_value_ref() as usize,
-        index: idx_val.as_value_ref() as usize,
-        elem_ty: elem_llvm_for_key.as_type_ref() as usize,
+        base: ptr.as_value_ref() as u64,
+        index: idx_val.as_value_ref() as u64,
+        elem_ty: elem_llvm_for_key.as_type_ref() as u64,
         two_index,
         struct_field: false,
     };
@@ -151,9 +151,9 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
     use inkwell::types::AsTypeRef;
     use inkwell::values::AsValueRef;
     let key = super::super::ctx::GepCacheKey {
-        base: recv_ptr.as_value_ref() as usize,
-        index: index as usize,
-        elem_ty: struct_ty.as_type_ref() as usize,
+        base: recv_ptr.as_value_ref() as u64,
+        index: index as u64,
+        elem_ty: struct_ty.as_type_ref() as u64,
         two_index: false,
         struct_field: true,
     };

@@ -160,22 +160,57 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
         let exe = compile_sample_to_exe(&name, &source, &path.to_string_lossy());
         let compile_ms = started.elapsed().as_millis();
         let run_started = std::time::Instant::now();
-        // Capture stdout/stderr instead of inheriting them so the
-        // sample's `println(...)` output doesn't pollute `cargo test`
-        // output. Set `AXLE_TEST_SHOW_STDOUT=1` to forward it again
-        // for debugging a specific runtime failure.
-        let output = if std::env::var_os("AXLE_TEST_SHOW_STDOUT").is_some() {
-            Command::new(&exe)
-                .status()
-                .map(|s| (s.code(), Vec::new(), Vec::new()))
-        } else {
-            Command::new(&exe)
-                .output()
-                .map(|o| (o.status.code(), o.stdout, o.stderr))
+        // Per-sample watchdog: a deadlocking spawn/await/synchronized
+        // sample used to freeze the entire test job since
+        // `Command::output()` waits forever for the child. Bound the
+        // run to RUN_TIMEOUT and surface a typed failure instead.
+        const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+        let mut child = match Command::new(&exe)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(e) => panic!("failed to spawn {}: {}", exe.display(), e),
         };
-        let (actual, stdout, stderr) =
-            output.unwrap_or_else(|e| panic!("failed to run {}: {}", exe.display(), e));
+        let deadline = run_started + RUN_TIMEOUT;
+        let mut timed_out = false;
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) => {
+                    if std::time::Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        timed_out = true;
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(e) => panic!("wait {}: {}", exe.display(), e),
+            }
+        }
+        let (actual, stdout, stderr) = if timed_out {
+            (None::<i32>, Vec::new(), Vec::new())
+        } else {
+            let out = child
+                .wait_with_output()
+                .unwrap_or_else(|e| panic!("wait_with_output {}: {}", exe.display(), e));
+            (out.status.code(), out.stdout, out.stderr)
+        };
         let run_ms = run_started.elapsed().as_millis();
+        if timed_out {
+            live_log(&format!(
+                "  ✗ build {:>5} ms · run {:>4} ms · {} (TIMEOUT after {}s)",
+                compile_ms,
+                run_ms,
+                name,
+                RUN_TIMEOUT.as_secs(),
+            ));
+            failures.push(format!("{}: run timeout (>{}s)", name, RUN_TIMEOUT.as_secs()));
+            let _ = fs::remove_file(&exe);
+            continue;
+        }
         if actual == Some(expected) {
             checked += 1;
             live_log(&format!(

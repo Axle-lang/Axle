@@ -71,8 +71,20 @@ fn build_alloc<'ctx, 'hir>(
             }
             p
         }
-        AllocKind::Arena => runtime_alloc(cg, st, symbol::ARENA_ALLOCATE, labels::LL_ARENA_ALLOC)?,
-        AllocKind::Shared => runtime_alloc(cg, st, symbol::SHARED_ALLOC, labels::LL_SHARED_ALLOC)?,
+        AllocKind::Arena => runtime_alloc(
+            cg,
+            st,
+            symbol::ARENA_ALLOCATE,
+            labels::LL_ARENA_ALLOC,
+            needs_zero,
+        )?,
+        AllocKind::Shared => runtime_alloc(
+            cg,
+            st,
+            symbol::SHARED_ALLOC,
+            labels::LL_SHARED_ALLOC,
+            needs_zero,
+        )?,
     };
     invoke_ctor(cg, ty, ptr, args)?;
     // Stamp the RTTI tag *after* the ctor — a user-written
@@ -278,12 +290,17 @@ fn resolve_struct_type<'ctx, 'hir>(
 }
 
 /// Declare-or-reuse a runtime allocator that takes `i64 size` and
-/// returns `ptr`, invoke it, zero the payload, return the pointer.
+/// returns `ptr`, invoke it, optionally zero the payload, return the
+/// pointer. `needs_zero` honours `ctor_initializes_all_fields` so
+/// arena / shared allocations match the heap / stack branches —
+/// previously they emitted an unconditional memset that the ctor
+/// then immediately overwrote.
 fn runtime_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     st: StructType<'ctx>,
     runtime_sym: &str,
     label: &str,
+    needs_zero: bool,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let size = st
         .size_of()
@@ -300,7 +317,9 @@ fn runtime_alloc<'ctx, 'hir>(
     let ptr = ret
         .ok_or_else(|| internal_err(msg::runtime_alloc_void(runtime_sym)))?
         .into_pointer_value();
-    cg.emit_memset_zero(ptr, st)?;
+    if needs_zero {
+        cg.emit_memset_zero(ptr, st)?;
+    }
     Ok(ptr)
 }
 

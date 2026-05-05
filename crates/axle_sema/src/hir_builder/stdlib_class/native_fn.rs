@@ -37,7 +37,7 @@ pub(super) fn make_native_params(
             (
                 format!("arg{}", i - 1),
                 axle_ast::OwnershipKind::default(),
-                lower_type_ref(ctx, p_ty),
+                lower_type_ref(ctx, p_ty, span),
             )
         };
         params.push(HirParameter {
@@ -74,7 +74,7 @@ pub(super) fn synthesise_native_fn(
     let ffi_symbol =
         axle_common::abi::stdlib_symbol::mangle_method(module_path, class_name, method_name);
     let params = make_native_params(ctx, class_id, export, span);
-    let return_type = lower_type_ref(ctx, &export.return_type);
+    let return_type = lower_type_ref(ctx, &export.return_type, span);
 
     let body = HirBlock::empty(span);
     let hf = HirFunction {

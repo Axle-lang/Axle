@@ -117,6 +117,12 @@ pub const SPAWN_CLASS_NO_CTOR: &str = "spawn on a class with no constructor is n
 pub const SPAWN_NOT_DIRECT_CALL: &str =
     "spawn expression must be a direct function call or constructor — \
      closure capture not yet implemented";
+pub const SPAWN_NATIVE_FN: &str = "spawn on a `native` function is not supported — the Rust-side \
+     ABI does not match the thunk's GEP-based unpack convention";
+
+pub const STRING_CONCAT_EMPTY: &str =
+    "StringConcat reached codegen with no parts — sema invariant violated \
+     (HIR `StringConcat` is produced from `a + b` or interpolation, ≥ 2 ops)";
 
 /// `HirExprKind::Global(id)` — top-level globals don't yet emit as
 /// LLVM module globals. The diagnostic interpolates the referenced

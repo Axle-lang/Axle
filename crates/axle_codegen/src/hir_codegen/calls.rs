@@ -46,12 +46,12 @@ pub(super) fn lower_call<'ctx, 'hir>(
         }
         HirCallTarget::Builtin(id) => super::builtins::lower_builtin_call(cg, *id, args),
         HirCallTarget::Method { class, method } => {
-            let fn_val = cg.resolve_method(*class, *method)?;
-            // Method targets aren't keyed by a top-level
-            // FunctionId in `program.functions`, so the may_throw
-            // analysis can't statically rule them out — pass `None`
-            // and the unconditional check stays.
-            lower_llvm_call(cg, fn_val, args, result_ty, None)
+            // Methods *do* carry a top-level FunctionId (the dispatch
+            // table indexes into `program.functions`). Pass it through
+            // so `may_throw` can elide the post-call exception poll
+            // when sema has proven the method non-throwing.
+            let (fn_val, fid) = cg.resolve_method_with_id(*class, *method)?;
+            lower_llvm_call(cg, fn_val, args, result_ty, Some(fid))
         }
         HirCallTarget::Constructor(ty) => {
             // `Foo(args)` as a call expression — treat as

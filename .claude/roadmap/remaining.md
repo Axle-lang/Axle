@@ -33,6 +33,157 @@ concrete sample that needs it.
 
 ---
 
+## Audit maintenance — sema/hir/codegen (2026-05-04)
+
+Source : `.claude/audit/failures/rapport-audit-axle-sema-codegen.md`
+(rapport #1, 2488 L) + `rapport-audit-axle-sema-codegen-2.md`
+(rapport #2, 1171 L) + `notation-audit-axle.md` (synthèse 70/100).
+
+Note globale **70/100**. Plan d'action en 4 priorités. Voir la
+synthèse chiffrée pour le détail des notes par axe (concurrency
+45, num safety 45, tests E2E 35, invariants 20 — zones de
+scepticisme actif).
+
+### Priority A1 — fix immédiat (semaine 1, ~5 items) — ✅ ALL SHIPPED (2026-05-05)
+
+| Bug | Crate | Effort | Impact note | Statut |
+|---|---|---|---|---|
+| **B-CG-12** | codegen | XS | Allocations 70→80 | ✅ `emit_memset_zero` avant stores in `mem/struct_init.rs` + sample `compile_pass/structs/struct_init_partial.axle`. |
+| **B-CG-13** | codegen | XS | Concurrency 45→55 | ✅ Thunk receives the LLVM `IntValue<'ctx>` size_of expression directly instead of the u64 round-trip — fallback `0`/`1` impossible. `concurrency/{spawn,thunk}.rs`. |
+| **T-02** | codegen | XS | Concurrency ↑ | ✅ `is_native` check added in `spawn::resolve_target` Function arm + `SPAWN_NATIVE_FN` typed diag. |
+| **B-CG-01** | codegen | XS | Cleanup orchestration 62→75 | ✅ `synchronized_stmt` pops the frame **before** propagating `body_result?` — keeps `cleanup_stack` balanced on every exit path. RAII guard rejected (Drop can't run `&mut cg` user code). |
+| **B-SEMA-10** | sema | S | Stdlib metadata 70→80 | ✅ `lower_type_ref` now `&mut LowerCtx` + `Span` ; pushes `stdlib_metadata_unknown_type` E0001 on User-name resolution failure ; cascade still bounded by `HirType::Error`. |
+
+### Priority A2 — sprint (semaines 2-3, ~6 items) — ✅ ALL SHIPPED (2026-05-05)
+
+| Bug | Crate | Effort | Statut |
+|---|---|---|---|
+| **B-CG-08** | codegen | XS | ✅ `string_concat` retourne désormais `Err(internal_err(STRING_CONCAT_EMPTY))` sur `parts.is_empty()`. |
+| **B-CG-04** | codegen | XS | ✅ Nouvelle helper `resolve_method_with_id` retourne `(FunctionValue, FunctionId)` — `Method` passe `Some(fid)` à `lower_llvm_call` ; `may_throw` skip s'applique aux méthodes pures. |
+| **B-CG-11** | codegen | XS | ✅ `casts.rs::reinterpret` `debug_assert_eq!` les bit-widths sur le bras int→int. |
+| **B-CG-14** | codegen | S | ✅ `runtime_alloc` prend un `needs_zero: bool` ; Arena/Shared honorent `ctor_initializes_all_fields` comme Heap/Stack. |
+| **B-SEMA-01** | sema | XS | ✅ Déjà fixed antérieurement (`stmt_terminates` `Expression(_) => false` + tests `expression_stmt_alone_does_not_terminate_block` + `trailing_expression_stmt_does_not_terminate`). Audit était outdated sur ce point. |
+| **B-SEMA-03** | sema | — | ❌ **Skipped** — décision design documentée dans `function/lower_param.rs:28-35`. Axle n'a pas de pass-by-reference ; les params sont des locals copies, mutables par défaut, et l'OwnershipKind couvre la convention d'appel. Le "fix" du rapport casserait l'idiome `while (n > 0) { ...; n = n / 10; }`. À reconsidérer si la spec language change. |
+
+### Priority A3 — refacto sur le mois
+
+**Bugs codegen restants** :
+- **B-CG-02** — trois ordres de cleanup chain (`exit.rs` /
+  `throw_stmt` / `rethrow`). Rapport #2 R-01 corrige : asymétrie
+  délibérée (cleanup avant throw pour synchronized visibility).
+  Reste **dette de doc + tests** : centraliser dans
+  `cleanup_orchestrator::emit_canonical_exit_chain` + fixture
+  `synchronized + defer + throw`.
+- **B-CG-03** — `flush_pending_defers` ne nettoie pas son state
+  sur `Err` → `assert_per_function_state_clean` panique sur
+  fn suivante avec message non-pertinent. Fix : snapshot/restore
+  transactionnel. `exit.rs::flush_pending_defers`.
+- [x] **B-CG-05** — ✅ `loops/range.rs::for_of_range` utilise désormais `.expect("…must be bound")` ; un futur LocalId-recycling se manifestera immédiatement.
+- **B-CG-06** — `lower_if` `unreachable` sur `merge_bb` non vérifié si shared.
+- **B-CG-07** — `decl_types` alias wrapper inutile `{ inner_ty }`, pas de cycle detect.
+- **B-CG-09** — `loops/idiom.rs::is_same_buffer` aliasing analysis trop strict ET trop laxe → memcpy sur buffers chevauchants théorique.
+- **B-CG-15** — `malloc_array` ne checke pas `count <= 0` runtime.
+- **B-CG-16** — `inc_dec` ne propage pas `nsw`/saturation, spec overflow non décidée.
+- **B-CG-17** — `create_temp_dir` PID-based, `create_dir_all` idempotent, contamination possible. Fix : `tempfile::TempDir`.
+- [x] **B-CG-18** — ✅ `LD_LLD_CANDIDATES` étendue à `ld.lld-14..25` (couvre LLVM 21-25 attendus) + message d'erreur ajusté. Switch dynamique vers `glob` reporté.
+- **B-CG-19** — pas de timeout sur le linker shellout. Fix : `wait-timeout`.
+- [x] **B-CG-20** ✅ `OptLevel::to_inkwell()` maps `O0/O1/O2/O3` → `None/Less/Default/Aggressive` ; threaded through `module_to_binary_with_cpu` / `compile_module_to_object` / `write_module_to_file`. CLI `-O3` now drives both IR passes and the LLVM code-gen scheduler aggressively. Legacy `module_to_binary` keeps `Default` for backwards compat.
+- [x] **B-CG-21** — ✅ Already addressed : `emit_body.rs:68` pre-scans the body via `function_body_uses_arena(&f.body)` so the flag is set deterministically from the HIR, not as a side-effect.
+- [x] **B-CG-22** — ✅ `gep_value_cache` / `ArithCacheKey.{lhs,rhs}_id` / `GepCacheKey.{base,index,elem_ty}` switched to `u64` ; cache safe on hypothetical 32-bit hosts.
+
+**Bugs sema restants** :
+- **B-SEMA-02** — `consume::check` branch-blind (faux-positif E0280 sur if/else qui consomment chacun). Fix : faire de `flow` le check par défaut.
+- [x] **B-SEMA-04** — ✅ Documented as a sentinel : every consumer matches `Import(_)` with the wildcard so the id is never observed. A real ImportId table will land alongside Import lowering itself (today `Lambda` + `Import` are jointly Unsupported in codegen).
+- **B-SEMA-05** — `IdTable::freeze()` panique en release au lieu d'un `Result`. Fix : retour typé.
+- **B-SEMA-06** — flow ownership loop tracker faux-positifs sur boucles avec rebind. Fix : scope-local LocalId tracking dans le `meet`.
+- [x] **B-SEMA-07** — ✅ `passes/lower_decls.rs::on_impl_block` utilise déjà `ctx.naming.ids.lookup_function(&key)` ; audit était outdated.
+- [x] **B-SEMA-08** — ✅ Already removed : `SemaProgram` doesn't exist in source anymore.
+- [x] **B-SEMA-09** — ✅ `is_numeric()` exclut déjà Bool et Char (int + float seulement) ; audit était outdated.
+- [x] **B-SEMA-11** — ❌ Skipped : la "fix" proposée (skip loops avec iterable `Error`) causerait un faux-positif E0008 sur un body qui EST dans une loop. La vraie alternative (`flow::check` gaté sur `errors.is_empty()`) est trop invasive pour un sprint A3.
+
+**Sécurité numérique (UB LLVM)** — note 45/100 :
+- **N-01** `srem(INT_MIN, -1)` → poison value. Peephole `srem_abs_peephole` ne checke pas `c > 0` à compile time.
+- **N-02** `sdiv(INT_MIN, -1)` → idem, non protégé.
+- **N-03** Shifts `>= width` (ex `1 << 32` sur i32) → poison value.
+- **N-04** `fdiv` par 0.0 → ±Inf/NaN, non documenté côté Axle spec.
+- **N-05** Integer overflow sur expressions runtime — décision spec needed (`-fno-wrap-int` flag).
+
+**Thread-safety** — note 45/100 :
+- **T-01** `spawn fn(&local, ...)` capture borrow → use-after-free si caller return avant le worker. Sema ne diagnostique pas. Fix : E0001 ou auto-clone-on-heap.
+- **T-03** Pas de `fence acq_rel` avant `axle_spawn_i64`. Soundness non garantie par le contrat IR.
+- **T-04** Double `await` sur la même future non rejeté par sema → double-free / double-join. Fix : analyse linéaire.
+
+**Portabilité** — note 55/100 :
+- **P-01** Cross-compile Linux→Windows requiert `lld-link.exe`. Doc manquante. Fix : accepter `clang -fuse-ld=lld-link` ou `lld -flavor link`.
+- **P-02** 32-bit hosts non supportés (cf. B-CG-22).
+- **P-03** Hard-coded `_start` sur Unix (suppose glibc + crt1.o).
+- **P-05** Hardcoded `-lpthread -ldl -lm -lrt -lutil` ne match pas musl-static.
+
+**Structurel (note > 60, dette d'archi sans bug fonctionnel)** :
+- **S-01** `LowerCtx` 14 champs publics : program-state vs fn-state vs expr-state mélangés. Fix : éclater en `ProgramCtx` + `FunctionCtx<'p>` + `ExprCtx<'f>`.
+- **S-02** `program_codegen.rs` 826 L, 6 responsabilités. Fix : éclater en `ctx/{program_codegen, llvm_caches, runtime_decls, llvm_helpers, cleanup_orchestrator}.rs`.
+- **S-03** `EmitState` 280 L, 6 caches LLVM aux invariants subtils non testés. Fix : `EmitStateLong` + `EmitStateScoped` + `snapshot/restore`.
+- **S-04** `exceptions.rs` 567 L, 5 responsabilités. Fix : éclater en `exceptions/{try_catch, throw, unwind, dispatch, rethrow}.rs`.
+- **S-05** `expr/` 24 fichiers à plat. Fix : `expr/{leaves, binary, coerce, access, mem, control, calls}/`.
+- **S-06** `hir_codegen/mod.rs` re-exporte `ctx::*` au super:: pour rétrocompat (namespace plat fragile).
+- **S-07** HIR ne tracke pas `HirSuperCall.base_class` / `base_ctor` — codegen recalcule.
+- **S-08** `callee_keeps_arg` dans escape/collector trop conservateur (default `true`).
+
+**Workflow** :
+- **W-02** Ordre des passes terminales documenté en commentaire mais pas testé. Fix : `tests/invariants.rs` qui shuffle les passes et assert un diag manquant.
+- **W-03** Errors accumulés sans ordre déterministe. Fix : trier par `(span, code)` en fin de `analyze_with_opts`.
+
+**Visibilité** — note 52/100 :
+- **V-01..05** : `EmitState` / `ProgramCodegen::state` / `IdTable::functions_by_name` / `HirProgram::types` / `stdlib_handle_classes` exposés en `pub(crate)` direct, modifiables sans encapsulation.
+
+**Performance latente** :
+- **Perf-02** Clones `name` et `methods` gratuits dans `stdlib_handle_new` (allocation.rs:173-174).
+- **Perf-03** `string_concat` O(N²) — runtime variadic `__axle_stdlib_io___string_concat_n` à ajouter.
+- **Perf-04** `EmitState::locals/params` HashMap au lieu de `Vec<Option<T>>` (LocalId monotone, dense).
+- **Perf-05** `runtime_purity_cache` keying par String au lieu de FunctionId.
+
+**Drift documentation/code** :
+- **Doc-01** `casts.rs::fptosi` claim de saturation FAUX (LLVM produit poison, pas saturation).
+- **Doc-02** `calls.rs:161-163` commentaire « Method targets aren't keyed by FunctionId » FAUX (cf. B-CG-04).
+- **Doc-03** `exit.rs` ne documente pas la sémantique métier de l'asymétrie cleanup.
+- **Doc-04..08** Drifts mineurs.
+
+**HIR — détails non explorés** :
+- **H-01** `HirPattern::Unsupported(&'static str)` — pas de doc-comment listant les patterns non-mappés.
+- **H-02** `HirVisit` ne supporte pas les exit hooks (`visit_expr_post`).
+- **H-03** `HirStmtKind::NestedItem` — implication "no closure capture" non documentée.
+- **H-04** `HirCallTarget::Lambda` / `Import` acceptés en HIR mais rejetés codegen — asymétrie.
+- **H-05** ABI symbols cohérence sema (`fn_name::*`) ↔ codegen (`symbol::*`) à audit.
+
+### Priority A4 — dette long terme
+
+- **D-01..06** Doublons : helpers `resolve_local`/`resolve_param`,
+  `peel_to_addressable_root`, `ctor_of` lookup, renommage des
+  3 variantes `is_assignable`, dédup `pretty_type`.
+- **T-01..03** Tests inline : extraire `mod tests` > 50 L vers
+  fichiers siblings + `tests/{core/positive, core/negative, per_module, invariants}/`.
+- **R-01..08** Conventions Rust : `Vec::with_capacity`, helpers
+  test pour `env::set_var`, suppression `_ =>` pour matchs HIR
+  exhaustifs, `Cow<'static, str>` pour error messages constants.
+- **I-01..05** Infra LLVM/inkwell : pin exact d'inkwell,
+  `LLVM_VERSION_MIN` partagée, pass spec typé, audit
+  `ScalableVectorType`.
+
+### Tests stress à ajouter (rapport #2 §13)
+
+```
+tests/integration_negative/    16 fixtures (B-CG-12, B-CG-16, fptosi NaN/Inf, srem/sdiv INT_MIN, shift overflow, fdiv 0.0, spawn borrow/native, double_await, …)
+tests/integration_positive/    8 fixtures (nested try-catch, deep call chain unwind, stack promo post const-fold, memcpy idiom distinct buffers, throw + synchronized, …)
+tests/binary_emit/             4 fixtures (linux x86_64, windows MSVC cross, linker timeout, temp dir RAII)
+tests/invariants/              7 fixtures (PID reuse, LLVM caches clear on BB change, cleanup chain balance on Err, post-call check pure methods, 32-bit caches keys, no clones in stdlib_handle_new, sync body errors)
+tests/concurrency/             5 fixtures (spawn args size padding, race on locals, native rejected, memory barrier, double-await diag)
+```
+
+Couverture E2E aujourd'hui 35/100, invariants 20/100. Les fixtures
+ci-dessus portent à 75+ chacune.
+
+---
+
 ## Priority 1 — TryCatch polling MVP **landed** ; LLVM-EH stricte = follow-up
 
 ### Polling MVP — landed (commits `ebe662e` + `2305c8b`)

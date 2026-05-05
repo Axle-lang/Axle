@@ -28,13 +28,19 @@ pub(super) fn synchronized_stmt<'ctx, 'hir>(
     cg.state
         .cleanup_stack
         .push(vec![Cleanup::MutexUnlock(lock_ptr)]);
-    super::dispatch_stmt::lower_block(cg, body)?;
-    // Pop the frame we pushed. If the body terminated (return /
-    // throw / unconditional break), `emit_pending_cleanups` already
-    // released this lock as part of the walk; the popped frame is
-    // discarded. Otherwise we emit the unlock here for the
-    // fall-through path.
+    // Pop unconditionally before propagating any body Err so the
+    // cleanup_stack stays balanced — otherwise the next function
+    // inherits an orphan MutexUnlock frame and `emit_pending_cleanups`
+    // unlocks a null pointer at first exit. A `Drop` guard can't run
+    // user code (`emit_cleanup` needs `&mut cg`) so we restore the
+    // stack manually.
+    let body_result = super::dispatch_stmt::lower_block(cg, body);
     let frame = cg.state.cleanup_stack.pop().unwrap_or_default();
+    body_result?;
+    // If the body terminated (return / throw / unconditional break),
+    // `emit_pending_cleanups` already released this lock as part of
+    // the walk; the popped frame is discarded. Otherwise we emit the
+    // unlock here for the fall-through path.
     if !cg.current_block_is_terminated() {
         for cleanup in frame.iter().rev() {
             emit_cleanup(cg, *cleanup)?;

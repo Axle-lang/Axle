@@ -93,8 +93,8 @@ fn arith_cache_key<'ctx>(
     use inkwell::values::AsValueRef;
     super::ArithCacheKey {
         op_tag: arith_op_tag(op),
-        lhs_id: lhs.as_value_ref() as usize,
-        rhs_id: rhs.as_value_ref() as usize,
+        lhs_id: lhs.as_value_ref() as u64,
+        rhs_id: rhs.as_value_ref() as u64,
     }
 }
 

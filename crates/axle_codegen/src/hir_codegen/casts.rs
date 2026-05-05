@@ -133,8 +133,22 @@ fn reinterpret<'ctx, 'hir>(
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match (v, target_ty) {
-        (BasicValueEnum::IntValue(_), inkwell::types::BasicTypeEnum::IntType(_))
-        | (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => Ok(cg
+        (BasicValueEnum::IntValue(iv), inkwell::types::BasicTypeEnum::IntType(it)) => {
+            // LLVM `bitcast` requires equal bit widths — sema's
+            // CastKind classifier guarantees that for `Reinterpret`,
+            // but a regression there would surface here as a
+            // cryptic LLVM verifier failure. Catch it loudly.
+            debug_assert_eq!(
+                iv.get_type().get_bit_width(),
+                it.get_bit_width(),
+                "Reinterpret int cast requires equal bit widths"
+            );
+            Ok(cg
+                .mcg
+                .builder
+                .build_bit_cast(v, target_ty, labels::LL_BITCAST)?)
+        }
+        (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => Ok(cg
             .mcg
             .builder
             .build_bit_cast(v, target_ty, labels::LL_BITCAST)?),

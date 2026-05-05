@@ -41,6 +41,15 @@ pub fn function_call(
                 CallableResolution::Builtin(id) => HirCallTarget::Builtin(id),
                 CallableResolution::Function(id) => HirCallTarget::Function(id),
                 CallableResolution::OpaqueImport => {
+                    // Sentinel id: every consumer (codegen, LSP,
+                    // exception_check, may_throw) matches
+                    // `HirCallTarget::Import(_)` with the wildcard
+                    // and rejects the call, so the id value is never
+                    // observed. Allocating a fresh ImportId would
+                    // require a sema-side import table for zero
+                    // downstream gain — when import lowering ships
+                    // (Lambda + Import are jointly Unsupported today)
+                    // this site is the natural place to allocate.
                     HirCallTarget::Import(axle_hir::ImportId::new(0))
                 }
                 CallableResolution::Unknown => {

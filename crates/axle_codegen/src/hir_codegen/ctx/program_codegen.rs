@@ -298,6 +298,18 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         class: axle_hir::TypeId,
         method: axle_hir::MethodId,
     ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+        self.resolve_method_with_id(class, method).map(|(v, _)| v)
+    }
+
+    /// Same as [`resolve_method`] but also surfaces the underlying
+    /// `FunctionId`. Lets call-site lowering pass it to
+    /// `lower_llvm_call` so the `may_throw` skip-check optimisation
+    /// works on method dispatch (B-CG-04 from the 2026-05-04 audit).
+    pub(crate) fn resolve_method_with_id(
+        &self,
+        class: axle_hir::TypeId,
+        method: axle_hir::MethodId,
+    ) -> Result<(inkwell::values::FunctionValue<'ctx>, axle_hir::FunctionId), CodegenError> {
         let def = self
             .indices
             .class_defs
@@ -312,7 +324,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .get(method.0 as usize)
             .copied()
             .ok_or_else(|| internal_err(msg::method_out_of_range(method, class)))?;
-        self.resolve_function(fn_id)
+        let fn_val = self.resolve_function(fn_id)?;
+        Ok((fn_val, fn_id))
     }
 
     /// Idempotently declare a runtime function on the current module.

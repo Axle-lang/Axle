@@ -48,6 +48,11 @@ const UNIX_DRIVERS: &[&str] = &["cc", "gcc", "clang"];
 /// LLVM object files fine), so we accept any version on PATH.
 const LD_LLD_CANDIDATES: &[&str] = &[
     "ld.lld",
+    "ld.lld-25",
+    "ld.lld-24",
+    "ld.lld-23",
+    "ld.lld-22",
+    "ld.lld-21",
     "ld.lld-20",
     "ld.lld-19",
     "ld.lld-18",
@@ -196,8 +201,8 @@ fn ensure_unversioned_lld_alias(scratch_dir: &Path) -> Result<Option<PathBuf>, C
 fn locate_ld_lld() -> Result<PathBuf, CodegenError> {
     find_on_path(LD_LLD_CANDIDATES).ok_or_else(|| {
         emit_err(
-            "Could not find ld.lld on PATH (looked for ld.lld, ld.lld-20, \
-             ld.lld-19, … down to ld.lld-14). Install LLD: \
+            "Could not find ld.lld on PATH (looked for ld.lld, ld.lld-25, \
+             ld.lld-24, … down to ld.lld-14). Install LLD: \
              `sudo apt install lld` (any version ≥ 14 works).",
         )
     })

@@ -20,6 +20,10 @@ pub(in crate::hir_codegen) fn struct_init<'ctx, 'hir>(
         .user_type(ty.0)
         .ok_or_else(|| internal_err(msg::struct_layout_missing(ty)))?;
     let alloca = cg.build_entry_alloca(st.as_basic_type_enum(), labels::LL_STRUCT_INIT)?;
+    // Zero-init the alloca so fields not explicitly set in the literal
+    // (e.g. `Foo { a: 1 }` where `Foo` also has `b`) read as zero
+    // instead of indeterminate stack memory.
+    cg.emit_memset_zero(alloca, st)?;
     for f in fields {
         let v = cg.lower_expr(&f.value)?;
         let gep = cg.mcg.builder.build_struct_gep(

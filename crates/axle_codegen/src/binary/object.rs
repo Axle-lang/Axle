@@ -55,18 +55,27 @@ pub fn module_to_binary(
     target: &TargetSpec,
     output: &Path,
 ) -> Result<(), CodegenError> {
-    module_to_binary_with_cpu(context, module, target, TargetCpu::Generic, output)
+    module_to_binary_with_cpu(
+        context,
+        module,
+        target,
+        TargetCpu::Generic,
+        OptimizationLevel::Default,
+        output,
+    )
 }
 
 /// CPU-aware variant of [`module_to_binary`]. `Compiler` calls this
-/// directly so `-O >= 1` can opt into the host CPU + features
-/// without changing the reproducibility-first default for ad-hoc
-/// callers of the legacy entry point.
+/// directly so `-O >= 1` can opt into the host CPU + features and
+/// hand the user-requested `OptimizationLevel` to LLVM's code-gen
+/// scheduler. `OptimizationLevel::Default` matches the legacy
+/// behaviour for ad-hoc callers of [`module_to_binary`].
 pub fn module_to_binary_with_cpu(
     _context: &Context,
     module: &Module,
     target: &TargetSpec,
     cpu: TargetCpu,
+    opt: OptimizationLevel,
     output: &Path,
 ) -> Result<(), CodegenError> {
     module.set_triple(&inkwell::targets::TargetTriple::create(target.triple()));
@@ -80,7 +89,7 @@ pub fn module_to_binary_with_cpu(
         OBJ_FILE_UNIX
     });
 
-    compile_module_to_object(module, &obj_file, cpu)?;
+    compile_module_to_object(module, &obj_file, cpu, opt)?;
     link_to_executable(target, scratch.path(), &obj_file, output)?;
     Ok(())
 }
@@ -131,20 +140,22 @@ fn compile_module_to_object(
     module: &Module,
     obj_file: &Path,
     cpu: TargetCpu,
+    opt: OptimizationLevel,
 ) -> Result<(), CodegenError> {
-    write_module_to_file(module, obj_file, FileType::Object, cpu)
+    write_module_to_file(module, obj_file, FileType::Object, cpu, opt)
 }
 
 /// Lower `module` to either an object file (`.o` / `.obj`) or a
 /// native assembly file (`.s`), using the module's embedded triple
-/// and the requested CPU shape. Shared by `compile_module_to_object`
-/// (object files behind the linker) and the `--emit=asm` /
-/// `--emit=object` CLI paths.
+/// and the requested CPU + optimisation shape. Shared by
+/// `compile_module_to_object` (object files behind the linker) and
+/// the `--emit=asm` / `--emit=object` CLI paths.
 pub(crate) fn write_module_to_file(
     module: &Module,
     output: &Path,
     file_type: FileType,
     cpu: TargetCpu,
+    opt: OptimizationLevel,
 ) -> Result<(), CodegenError> {
     Target::initialize_all(&InitializationConfig::default());
 
@@ -169,7 +180,7 @@ pub(crate) fn write_module_to_file(
             &target_triple,
             &cpu_name,
             &cpu_features,
-            OptimizationLevel::Default,
+            opt,
             RelocMode::PIC,
             CodeModel::Small,
         )

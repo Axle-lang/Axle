@@ -20,10 +20,11 @@ pub(super) fn string_concat<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if parts.is_empty() {
         // Invariant: HIR's `StringConcat` is produced from `a + b` or
-        // interpolation, which always has ≥ 2 operands. The empty case
-        // isn't representable in source syntax; if it ever surfaces
-        // here we hand back a null pointer rather than a runtime call.
-        return Ok(cg.opaque_ptr_type().const_null().into());
+        // interpolation, which always has ≥ 2 operands. Returning a
+        // null pointer silently would crash the runtime at the first
+        // dereference; fail loudly instead so the sema regression is
+        // pointed at directly.
+        return Err(internal_err(msg::STRING_CONCAT_EMPTY));
     }
     let mut acc = cg.lower_expr(&parts[0])?;
     for rest in &parts[1..] {

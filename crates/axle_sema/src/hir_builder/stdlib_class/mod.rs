@@ -137,7 +137,7 @@ fn lower_fields(
     let mut fields = Vec::with_capacity(export.fields.len());
     let mut layout = Vec::with_capacity(export.fields.len());
     for f in &export.fields {
-        let ty = lower_type_ref(ctx, &f.ty);
+        let ty = lower_type_ref(ctx, &f.ty, span);
         fields.push(HirField {
             name: f.name.clone(),
             ty: ty.clone(),
@@ -190,7 +190,7 @@ fn register_synthetic_ctor(
             params.push(HirParameter {
                 id: ctx.alloc_param_id(),
                 name: format!("arg{}", i),
-                ty: lower_type_ref(ctx, p_ty),
+                ty: lower_type_ref(ctx, p_ty, span),
                 ownership: axle_ast::OwnershipKind::default(),
                 span,
                 noalias: false,
