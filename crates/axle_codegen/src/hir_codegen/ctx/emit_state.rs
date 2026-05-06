@@ -141,13 +141,30 @@ pub(crate) struct EmitState<'ctx> {
     /// any try-scope). See [`TryScope`] for the scope payload —
     /// slot allocas + dispatch BB.
     pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
-    /// Set when the function being lowered
-    /// contains any `HirExprKind::ArenaAlloc`. `lower_return` and
-    /// `emit_default_return` honour this by emitting a single
-    /// `axle_arena_reset()` runtime call right before the
-    /// terminator, so the bump-pointer arena's chunks return to the
-    /// freelist instead of leaking across calls.
-    pub(crate) function_uses_arena: bool,
+    /// Per-function arena-usage decision.
+    ///
+    /// - `None` (default) — body has not been scanned yet for the
+    ///   current function. Reading this slot before
+    ///   `emit_body::pre_scan_arena_usage` runs is a bug; every
+    ///   `emit_arena_reset_if_used` call site `debug_assert!`s on
+    ///   `Some(_)` so a regression that flushes a return before
+    ///   the pre-scan ran is caught immediately rather than
+    ///   silently emitting (or not emitting) the wrong runtime call.
+    /// - `Some(true)` — body contains at least one
+    ///   `HirExprKind::ArenaAlloc`. Every return / throw / unwind
+    ///   path emits a single `axle_arena_reset()` runtime call
+    ///   right before the terminator so the bump-pointer arena's
+    ///   chunks return to the freelist instead of leaking across
+    ///   calls.
+    /// - `Some(false)` — body never touches the arena. The
+    ///   `emit_arena_reset_if_used` short-circuit costs zero IR.
+    ///
+    /// Reset to `None` between functions via the
+    /// `EmitState::default()` baseline that
+    /// `reset_per_function_state` installs; explicitly populated
+    /// at the start of `emit_body` from
+    /// `function_body_uses_arena(&f.body)`.
+    pub(crate) function_uses_arena: Option<bool>,
     /// LLVM-side cleanup stack ran on `return` / `throw`. Each
     /// `synchronized` block pushes a `MutexUnlock` cleanup; the
     /// terminator paths walk the stack top-to-bottom and emit a
