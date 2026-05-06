@@ -19,7 +19,7 @@ notes, et tracker l'évolution.
 |---|---|---|
 | **Global** | **70** | **78–82** |
 | Sévérité moyenne des bugs latents | Moyen | Bas (les 9 critiques shipped) |
-| Couverture de tests | Inégale | +6 cross-pass invariants |
+| Couverture de tests | Inégale | +7 cross-pass invariants |
 | Documentation interne | 8 drifts | Drifts adressés (Doc-01..08) |
 
 ---
@@ -38,7 +38,7 @@ notes, et tracker l'évolution.
 
 | Thématique | Initial | Estimé | Pour passer à 85+ |
 |---|---|---|---|
-| Architecture du pipeline | 78 | 82 | W-02 invariants tests landing (6 starter tests shipped). Plus à ajouter. |
+| Architecture du pipeline | 78 | 82 | W-02 invariants tests landing (7 starter tests shipped). Plus à ajouter. |
 | Type system & assignability | 82 | 82 | Stable — pas de fix dans cette session. |
 | Ownership analysis | 62 | 65 | B-SEMA-02/06 toujours ouverts. Convertir flow en default. |
 | Exception handling | 68 | 78 | B-CG-04 shipped (Method may_throw). B-CG-02/03 cleanup canon toujours ouverts. |
@@ -58,7 +58,7 @@ notes, et tracker l'évolution.
 | Portabilité | 55 | 70 | B-CG-17 (tempfile-style nonce) + B-CG-18 (LLD candidates étendus) + P-01/03/05 docs shipped. |
 | Tests unitaires | 58 | 60 | Inchangé. T-01..T-03 organisation restent. |
 | **Tests d'intégration end-to-end** | **35** | **42** | 3 nouveaux samples (struct_init_partial, shift_count_overflow, division_overflow). `binary_emit/` reste. |
-| **Tests d'invariants cross-pass** | **20** | **65** | 6 cross-pass invariants shipped (`tests/invariants.rs`). Plus à ajouter. |
+| **Tests d'invariants cross-pass** | **20** | **68** | 7 cross-pass invariants shipped (`tests/invariants.rs`). Plus à ajouter. |
 | Stdlib metadata integration | 70 | 82 | B-SEMA-10 diag explicite shipped. |
 | Linker / binary emission | 55 | 75 | B-CG-17 (nonce temp dir) + B-CG-18 (LLD versions étendues) + B-CG-20 (opt_level threading) shipped. B-CG-19 timeout deferred. |
 | Infrastructure LLVM | 62 | 65 | I-01 (LLVM 18 hardcode) cleanup. I-02..05 (typed pass spec, pin inkwell, etc.) restent. |

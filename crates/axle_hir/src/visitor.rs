@@ -44,7 +44,17 @@ pub trait HirVisit {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         walk_hir_expr(self, expr);
+        self.visit_expr_post(expr);
     }
+
+    /// Post-order hook fired by the default [`Self::visit_expr`]
+    /// after children have been walked. Default no-op. Override
+    /// for bottom-up analyses (constant folding, type inference,
+    /// any pass that aggregates child results into a parent
+    /// summary). Visitors that override `visit_expr` keep full
+    /// control — they can call this manually if they want both
+    /// ordering hooks. (H-02 audit follow-up.)
+    fn visit_expr_post(&mut self, _expr: &HirExpr) {}
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
         walk_hir_lvalue(self, lvalue);
@@ -776,5 +786,53 @@ mod tests {
         );
         IntZeroer.visit_expr(&mut lit);
         assert!(matches!(lit.kind, HirExprKind::IntLiteral(0)));
+    }
+
+    /// Records the order in which `visit_expr_post` fires, proving
+    /// (a) it runs for every node the default `visit_expr` walks,
+    /// (b) the order is post-order (children before parents).
+    /// H-02 audit follow-up regression.
+    #[derive(Default)]
+    struct PostOrderRecorder {
+        seen: Vec<u32>,
+    }
+
+    impl HirVisit for PostOrderRecorder {
+        fn visit_expr_post(&mut self, expr: &HirExpr) {
+            self.seen.push(expr.id.0);
+        }
+    }
+
+    #[test]
+    fn visit_expr_post_fires_post_order() {
+        let one = HirExpr::new(
+            HirNodeId::new(10),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(1),
+        );
+        let two = HirExpr::new(
+            HirNodeId::new(11),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(2),
+        );
+        let sum = HirExpr::new(
+            HirNodeId::new(12),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArithBinary(crate::expr::HirArithBinary {
+                op: crate::ops::ArithOp::Add,
+                lhs: Box::new(one),
+                rhs: Box::new(two),
+            }),
+        );
+
+        let mut r = PostOrderRecorder::default();
+        r.visit_expr(&sum);
+
+        // Children fire before the parent — that's the contract
+        // distinguishing `visit_expr_post` from `visit_expr`.
+        assert_eq!(r.seen, vec![10, 11, 12]);
     }
 }

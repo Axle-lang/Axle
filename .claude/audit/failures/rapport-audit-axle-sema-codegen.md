@@ -1,20 +1,15 @@
 # Rapport d'audit complet — `axle_sema`, `axle_hir`, `axle_codegen`
 
-> **Statut (2026-05-05)** : ce rapport est conservé comme
-> snapshot point-in-time du 2026-05-04. La majorité des items
-> identifiés ont depuis été shippés. Le statut courant vit
-> dans `.claude/roadmap/remaining.md` §"Audit maintenance" et
-> dans `git log --oneline 7b474dd..` pour la session de cleanup.
->
-> Le rapport original (~2488 L) listait des centaines de
-> diagnostics fins ; pour économiser le contexte, nous gardons
-> ici la synthèse et la liste des items **toujours ouverts**.
-> Le détail historique reste accessible via `git log` sur ce
+> **Snapshot 2026-05-04**. La majorité des items identifiés ont
+> depuis été shippés ; le statut courant vit dans
+> `.claude/roadmap/remaining.md` et `git log --oneline 7b474dd..`.
+> Cette page conserve la synthèse exécutive originale ; le détail
+> per-bug a été retiré et reste accessible via `git log` sur ce
 > fichier (commit `61fbbb9` carries la version intégrale).
 
 ---
 
-## 0. Synthèse exécutive (préservée)
+## Synthèse exécutive (préservée)
 
 Le pipeline est globalement sain et bien architecturé pour un
 compilateur de cette taille (≈ 18 000 lignes côté
@@ -35,56 +30,28 @@ et les transformations HIR-mut est nette.
 
 ---
 
-## Items toujours ouverts (post-cleanup 2026-05-05)
+## Codes d'erreur — incohérences toujours ouvertes
 
-Les items A1+A2 sont fully shipped (cf. `git log 61fbbb9..`).
-Les A3 quick-wins le sont aussi. Ce qui reste se trouve dans
-`.claude/roadmap/remaining.md` §"Audit maintenance" :
+Documenter ces trous reste un changement observable utilisateur ;
+non shippé pour préserver la stabilité des codes :
 
-### Bugs latents — multi-jour
-- **B-CG-02** Trois ordres de cleanup chain (intentionnel mais
-  untested) — fix : centraliser dans `cleanup_orchestrator`.
-- **B-CG-03** `flush_pending_defers` pas transactionnel sur Err.
+- E0007, E0010, E0011, E0012 retirés mais numéros réservés
+  (laissés pour ne pas re-numéroter).
+- E0517 mentionné dans `.claude/docs/04-SEMA.md` mais absent
+  de `crates/axle_sema/src/error/code.rs`.
+- E0001 utilisé pour 25+ rules différentes (fourre-tout
+  historique).
+- E0501-E0508 : E0502, E0503, E0507 skipped (réservés pour des
+  règles flow-sensitive non encore landed).
 
-### Bugs sema — multi-jour
-- **B-SEMA-02** `consume::check` branch-blind.
-- **B-SEMA-06** flow ownership loop tracker faux-positifs sur
-  rebind.
-
-### Architectural — multi-jour
-- **S-01..S-08** : éclatement `LowerCtx` / `program_codegen` /
-  `EmitState` / `exceptions.rs`, hiérarchie `expr/`, doc namespace
-  des sub-modules, enrichissement `HirSuperCall`,
-  `callee_keeps_arg` per-target-shape.
-
-### Workflow
-- **W-02** Cross-pass invariants suite — 6 tests shipped
-  (`crates/axle_sema/tests/invariants.rs`); plus à ajouter.
-
-### Visibilité — invasive
-- **V-01..V-03** : `EmitState` / `ProgramCodegen::state` /
-  `IdTable::functions_by_name` `pub(crate)` direct → method-API.
-
-### Tests inline (T-01..T-03)
-Move per-fichier `mod tests` > 50 L vers `tests/` siblings.
-Consolider positive vs negative dans `tests/{core/positive,
-core/negative, per_module, invariants}/`.
-
-### Codes d'erreur (incohérences)
-- E0007, E0010, E0011, E0012 retirés mais numéros réservés.
-- E0517 mentionné dans `04-SEMA.md` mais absent de
-  `error/code.rs`.
-- E0001 utilisé pour 25+ rules différentes (fourre-tout).
-- E0501-E0508 : E0502, E0503, E0507 skipped (réservés).
-
-Documenter les trous + éventuellement éclater l'usage générique
-d'E0001 — changement observable utilisateur.
+Un futur sprint peut éclater l'usage générique d'E0001 en sous-codes
+(ex: E0001 type-mismatch arith → E0030, E0001 deref non-pointer
+→ E0031) — proposer comme une étape distincte.
 
 ---
 
 ## Note pour les futurs auditeurs
 
-La grille de notation (synthèse chiffrée) vit dans
-`notation-audit-axle.md`. Pour ré-évaluer un axe, suivre la
-méthodologie là-bas et ajouter une ligne à la table d'historique
-(elle attend de nouvelles entrées).
+La grille de notation chiffrée vit dans `notation-audit-axle.md`
+(7 lignes d'historique attendues). Pour ré-évaluer un axe, suivre
+la méthodologie là-bas et ajouter une ligne à la table.
