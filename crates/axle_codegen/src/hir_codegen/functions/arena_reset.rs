@@ -17,18 +17,19 @@ use crate::error::CodegenError;
 /// abort path. Must run AFTER any pending defer block — defers may
 /// still need the arena values.
 ///
-/// Panics in debug builds if reached before
-/// `emit_body::pre_scan_arena_usage` populated the decision —
-/// signals a per-function-state lifecycle bug rather than silently
-/// emitting (or not emitting) the wrong IR.
+/// Panics in debug builds if reached before `emit_body` populated
+/// the decision (the `state.function_uses_arena = Some(...)`
+/// assignment near the top of `emit_body`) — signals a
+/// per-function-state lifecycle bug rather than silently emitting
+/// (or not emitting) the wrong IR.
 pub(in crate::hir_codegen) fn emit_arena_reset_if_used<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<(), CodegenError> {
     let used = cg.state.function_uses_arena.unwrap_or_else(|| {
         debug_assert!(
             false,
-            "emit_arena_reset_if_used reached before the body was \
-             scanned for arena usage — every emit_body call must set \
+            "emit_arena_reset_if_used reached before emit_body's \
+             pre-scan ran — every function emission must set \
              EmitState::function_uses_arena from \
              function_body_uses_arena(&f.body) before any return \
              path can flush"

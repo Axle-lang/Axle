@@ -360,12 +360,12 @@ impl HirProgram {
     ///
     /// Wraps the underlying `HashSet<FunctionId>` so the
     /// representation can migrate to a per-function `bool` field on
-    /// [`HirFunction`] later (audit P3.5) without touching the
-    /// dozen-plus call sites that ask this question. Returns `false`
-    /// when the analyzer has not run yet (empty set means
-    /// "no analysis"); see the field doc on [`HirProgram::may_throw`]
-    /// for how that conservativeness composes with codegen's
-    /// always-instrument fallback.
+    /// [`HirFunction`] later without touching the dozen-plus call
+    /// sites that ask this question. Returns `false` when the
+    /// analyzer has not run yet (empty set means "no analysis");
+    /// see the field doc on [`HirProgram::may_throw`] for how that
+    /// conservativeness composes with codegen's always-instrument
+    /// fallback.
     pub fn may_throw_for(&self, id: FunctionId) -> bool {
         self.may_throw.contains(&id)
     }

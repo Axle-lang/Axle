@@ -1,5 +1,4 @@
 // EXPECT_ERROR: E0506
-// REQUIRES_FLOW_OWNERSHIP
 // Regression for the loop-fixpoint extension of the
 // flow-sensitive ownership tracker. Without fixpoint iteration,
 // the body is walked once with the entry state — the `free(x)` on

@@ -103,53 +103,36 @@ fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut Sta
 }
 
 /// Recursively gather every `LocalId` introduced by a
-/// `VariableDecl` reachable from `block` (through nested
-/// `if`/`else`/`while`/`for`/`switch`/`block` statements). Used by
+/// `VariableDecl` reachable from `block` — through nested control
+/// flow (`if`/`while`/`for`/`switch`) **and** through expression
+/// positions that can contain blocks (a `let`-rhs whose initialiser
+/// is a `Block` expression, a `match` arm body, …). Used by
 /// `walk_loop_body_fixpoint` to know which bindings to forget
 /// between iterations so the lattice doesn't smear a body-local's
 /// terminal state into the next turn's entry.
+///
+/// Implementation rides `HirVisit` so every nested `HirStmt` /
+/// `HirExpr` reachable from the body is visited automatically —
+/// adding a new HIR variant that can carry a `VariableDecl`
+/// inherits coverage without touching this collector.
 fn collect_body_locals(block: &HirBlock, out: &mut Vec<u32>) {
-    for s in &block.stmts {
-        collect_stmt_locals(s, out);
-    }
-}
+    use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 
-fn collect_stmt_locals(stmt: &HirStmt, out: &mut Vec<u32>) {
-    match &stmt.kind {
-        HirStmtKind::VariableDecl(v) => out.push(v.local.0),
-        HirStmtKind::If(i) => {
-            collect_body_locals(&i.then_block, out);
-            if let Some(b) = &i.else_block {
-                collect_body_locals(b, out);
-            }
-            if let Some(ei) = &i.else_if {
-                collect_stmt_locals(ei, out);
-            }
-        }
-        HirStmtKind::While(w) => collect_body_locals(&w.body, out),
-        HirStmtKind::DoWhile(dw) => collect_body_locals(&dw.body, out),
-        HirStmtKind::ForLoop(fl) => {
-            if let Some(init) = &fl.init {
-                collect_stmt_locals(init, out);
-            }
-            collect_body_locals(&fl.body, out);
-        }
-        HirStmtKind::ForOf(fo) => collect_body_locals(&fo.body, out),
-        HirStmtKind::ForIn(fi) => collect_body_locals(&fi.body, out),
-        HirStmtKind::Switch(sw) => {
-            for c in &sw.cases {
-                collect_body_locals(&c.body, out);
-            }
-            if let Some(d) = &sw.default {
-                collect_body_locals(d, out);
-            }
-        }
-        HirStmtKind::Block(b) => collect_body_locals(b, out),
-        // Other variants either don't introduce locals or are
-        // explicitly out-of-scope for the ownership tracker
-        // (try/catch, defer, synchronized, …) — see `walk_stmt`.
-        _ => {}
+    struct Collector<'a> {
+        out: &'a mut Vec<u32>,
     }
+
+    impl<'a> HirVisit for Collector<'a> {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if let HirStmtKind::VariableDecl(v) = &stmt.kind {
+                self.out.push(v.local.0);
+            }
+            walk_hir_stmt(self, stmt);
+        }
+    }
+
+    let mut c = Collector { out };
+    walk_hir_block(&mut c, block);
 }
 
 /// Statement-level walker.
