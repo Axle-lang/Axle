@@ -180,11 +180,9 @@ impl Compiler {
             return Ok(());
         }
         use inkwell::passes::PassBuilderOptions;
-        use inkwell::targets::{
-            CodeModel, InitializationConfig, RelocMode, Target, TargetMachine, TargetTriple,
-        };
+        use inkwell::targets::{CodeModel, RelocMode, Target, TargetMachine, TargetTriple};
 
-        Target::initialize_all(&InitializationConfig::default());
+        crate::ensure_llvm_targets_initialized();
 
         let triple = TargetTriple::create(self.effective_target().triple());
         let target = Target::from_triple(&triple).map_err(|e| {

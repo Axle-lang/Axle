@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use inkwell::context::Context;
 use inkwell::memory_buffer::MemoryBuffer;
 use inkwell::module::Module;
-use inkwell::targets::{CodeModel, FileType, InitializationConfig, RelocMode, Target};
+use inkwell::targets::{CodeModel, FileType, RelocMode, Target};
 use inkwell::OptimizationLevel;
 
 use crate::binary::linker::link_to_executable;
@@ -157,7 +157,7 @@ pub(crate) fn write_module_to_file(
     cpu: TargetCpu,
     opt: OptimizationLevel,
 ) -> Result<(), CodegenError> {
-    Target::initialize_all(&InitializationConfig::default());
+    crate::ensure_llvm_targets_initialized();
 
     let target_triple = module.get_triple();
     let target = Target::from_triple(&target_triple)
@@ -193,17 +193,22 @@ pub(crate) fn write_module_to_file(
     Ok(())
 }
 
-/// Allocate a per-process scratch directory for object + linker
-/// artefacts. PID + nanosecond timestamp so concurrent `axle`
-/// invocations don't fight over the same path (PID disambiguates),
-/// and PID reuse after a crashed earlier build (the Drop-based
-/// cleanup didn't run) can't inherit stale object files — the
-/// timestamp picks a fresh suffix every time.
+/// Allocate a per-build scratch directory for object + linker
+/// artefacts. The leaf name combines PID + thread id + a
+/// monotonically incremented sequence + a nanosecond timestamp
+/// so multiple concurrent compiles in the same process can never
+/// collide — important for the parallel test harnesses
+/// (`tests/euler.rs`) that drive several compiles at once.
 ///
-/// `create_dir_all` is idempotent on the parent base directory but
-/// the per-build leaf dir is unique, so a collision would only
-/// happen on identical PID + identical-ns clock — vanishing.
+/// PID disambiguates against other `axle` invocations; thread id
+/// + sequence guarantee uniqueness inside one process even when
+/// the system clock has too coarse a resolution to distinguish
+/// two near-simultaneous calls. The timestamp is kept for human
+/// debuggability of leftover scratch directories.
 fn create_temp_dir() -> Result<PathBuf, CodegenError> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+
     let temp_base = std::env::temp_dir().join(libraries::BUILD_SCRATCH_BASE);
     fs::create_dir_all(&temp_base)
         .map_err(|e| emit_err(crate::error::msg::temp_dir_create_failed(e)))?;
@@ -212,10 +217,17 @@ fn create_temp_dir() -> Result<PathBuf, CodegenError> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    // ThreadId's Debug repr is `ThreadId(N)` — strip the wrapper
+    // so the leaf path stays filesystem-friendly.
+    let tid = format!("{:?}", std::thread::current().id());
+    let tid_num: String = tid.chars().filter(|c| c.is_ascii_digit()).collect();
     let unique_dir = temp_base.join(format!(
-        "{}{}_{}",
+        "{}{}_t{}_s{}_{}",
         BUILD_DIR_PREFIX,
         std::process::id(),
+        tid_num,
+        seq,
         nonce
     ));
     fs::create_dir_all(&unique_dir)
@@ -235,7 +247,7 @@ mod tests {
     /// where `create_target_machine` silently falls back.
     #[test]
     fn host_cpu_resolves_to_a_non_empty_name() {
-        Target::initialize_all(&InitializationConfig::default());
+        crate::ensure_llvm_targets_initialized();
         let name = inkwell::targets::TargetMachine::get_host_cpu_name().to_string();
         assert!(!name.is_empty(), "host CPU name must be non-empty");
     }

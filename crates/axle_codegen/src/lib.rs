@@ -56,8 +56,33 @@ pub use target::{Arch, Platform, TargetSpec};
 /// `SimdCapabilities::baseline()` instead of pulling in an LLVM
 /// initialisation just to populate the option.
 pub fn host_simd_capabilities() -> axle_common::SimdCapabilities {
-    let raw = inkwell::targets::TargetMachine::get_host_cpu_features();
-    axle_common::SimdCapabilities::from_feature_string(&raw.to_string())
+    // Cache: the host CPU's feature set is fixed for the lifetime
+    // of the process. Repeated test/CLI invocations (e.g. the Euler
+    // suite running 31+ programs back-to-back) used to pay the
+    // LLVM CPU-feature scrape per call.
+    static CACHE: std::sync::OnceLock<axle_common::SimdCapabilities> = std::sync::OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let raw = inkwell::targets::TargetMachine::get_host_cpu_features();
+            axle_common::SimdCapabilities::from_feature_string(&raw.to_string())
+        })
+        .clone()
+}
+
+/// One-shot guard around `Target::initialize_all`. LLVM tolerates
+/// being re-initialised, but each call still walks every registered
+/// backend (x86, AArch64, ARM, RISCV, …) to register MCAsmInfo /
+/// MCInstrInfo / etc. Wrapping the call in `std::sync::Once` makes
+/// the second-and-subsequent invocations free, which matters for
+/// long-running processes that compile many modules
+/// (`axle build` in a loop, the Euler test suite, the LSP).
+pub fn ensure_llvm_targets_initialized() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        inkwell::targets::Target::initialize_all(
+            &inkwell::targets::InitializationConfig::default(),
+        );
+    });
 }
 
 #[cfg(test)]
