@@ -131,7 +131,7 @@ scepticisme actif).
 - **S-08** `callee_keeps_arg` dans escape/collector trop conservateur (default `true`).
 
 **Workflow** :
-- **W-02** Ordre des passes terminales documenté en commentaire mais pas testé. Fix : `tests/invariants.rs` qui shuffle les passes et assert un diag manquant.
+- [x] **W-02 (partial)** ✅ `crates/axle_sema/tests/invariants.rs` ships with 2 starter cross-pass tests : (a) errors returned in source order, (b) `const_fold` runs before `range_check` (otherwise `arr[2 + 3]` against a 5-element array would miss E0293). Adding more invariants (escape→slot_class, ownership→flow, inline_trivial→may_throw) is incremental.
 - [x] **W-03** ✅ `build_with_ctx` calls `sort_errors(&mut errors)` (sort by `(span.start, code)`) before returning Err. LSP / CLI consumers and tests get a deterministic error order.
 
 **Visibilité** — note 52/100 :

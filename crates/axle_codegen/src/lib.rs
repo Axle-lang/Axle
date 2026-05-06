@@ -2,6 +2,23 @@
 //!
 //! Converts HIR (produced by `axle_sema::analyze`) into LLVM IR, then to
 //! native machine code. The public entry point is the [`Compiler`] builder.
+//!
+//! ## Output flavours
+//!
+//! The crate exposes three kinds of `Compiler::compile_hir_to_*`
+//! entry points, all driven by the same builder:
+//!
+//! - **Binary** (`compile_hir_to_binary`) — full pipeline, links a
+//!   native executable via `axle_codegen::binary`. Default.
+//! - **IR text** (`compile_hir_to_ir_str`) — stops after LLVM IR
+//!   text emission. Used by `--emit=llvm` and tests that snapshot
+//!   the IR shape.
+//! - **Bitcode** (`compile_hir_to_bitcode`) — same as IR text but
+//!   in the binary `.bc` format. Used by `--emit=bitcode`.
+//!
+//! The builder's `with_opt_level` / `with_target` / `with_module_name`
+//! settings apply to every flavour; the IR / bitcode paths skip the
+//! final `binary::module_to_binary` step.
 
 // Module-level docstrings in this crate use a hanging-indent style
 // for list items where continuation lines align with the

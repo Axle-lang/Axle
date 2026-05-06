@@ -35,7 +35,8 @@ pub(super) fn apply_runtime_purity_attrs<'ctx>(
     // never to unwind. `axle_unhandled_exception` aborts the
     // process (`-> !`) — also nounwind in the LLVM sense (it
     // never returns AT ALL, which is a strict subset of "doesn't
-    // unwind"; a future attempt could add `noreturn` too).
+    // unwind"; we additionally tag it `noreturn` below so LLVM
+    // can drop everything dominated by the call.
     // `nounwind`: function never unwinds. Polling primitives never
     // throw; libc allocators never throw either (they return null on
     // failure). Marking them lets LLVM elide unwind-table entries
@@ -55,6 +56,19 @@ pub(super) fn apply_runtime_purity_attrs<'ctx>(
         let nounwind_kind = inkwell::attributes::Attribute::get_named_enum_kind_id("nounwind");
         if nounwind_kind != 0 {
             let attr = ctx.create_enum_attribute(nounwind_kind, 0);
+            fn_val.add_attribute(inkwell::attributes::AttributeLoc::Function, attr);
+        }
+    }
+    // `noreturn`: function never returns control to the caller.
+    // `axle_unhandled_exception` aborts the process unconditionally,
+    // so anything emitted after the call is dead. The IR site
+    // already follows it with `unreachable`, but tagging the function
+    // itself lets LLVM elide cleanup code dominated by the call even
+    // when the caller is inlined into another function.
+    if symbol == sym::UNHANDLED_EXCEPTION {
+        let noreturn_kind = inkwell::attributes::Attribute::get_named_enum_kind_id("noreturn");
+        if noreturn_kind != 0 {
+            let attr = ctx.create_enum_attribute(noreturn_kind, 0);
             fn_val.add_attribute(inkwell::attributes::AttributeLoc::Function, attr);
         }
     }

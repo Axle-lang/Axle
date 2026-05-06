@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// N-02 regression: literal `INT_MIN / -1` overflows the i32 range
+// (the mathematical quotient `INT_MAX + 1` doesn't fit). LLVM `sdiv`
+// produces a poison value for this pair; sema rejects the literal
+// case before codegen sees it.
+fn main() : void {
+    let x : i32 = -2147483648 / -1;
+    println(x)
+}
