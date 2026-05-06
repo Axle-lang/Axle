@@ -2,8 +2,8 @@
 //! Tests all sample .axle files organized in tests/samples/ directory
 
 use axle_cli::pipeline::{
-    analyze_capturing_with_opts, compile_emit_with_opts, run_check_pipeline, AnalysisOutcome,
-    EmitKind, PipelineOptions,
+    analyze_capturing, compile_emit_with_opts, run_check_pipeline, AnalysisOutcome, EmitKind,
+    PipelineOptions,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -83,17 +83,6 @@ fn expected_error_code(source: &str) -> Option<String> {
         }
     }
     None
-}
-
-/// `// REQUIRES_FLOW_OWNERSHIP` opts a sample into the
-/// flow-sensitive ownership tracker (off by default).
-/// Used by samples that exercise E0501/E0504/E0505/E0506/E0508
-/// — they only fail with the tracker enabled.
-fn requires_flow_ownership(source: &str) -> bool {
-    source
-        .lines()
-        .take(20)
-        .any(|line| line.trim_start().starts_with("// REQUIRES_FLOW_OWNERSHIP"))
 }
 
 /// Compile `source` to an executable in a per-sample temp dir and
@@ -393,11 +382,7 @@ fn compile_fail_samples_fail_as_expected() {
             .unwrap_or_else(|e| panic!("IO error reading {}: {}", name, e));
 
         let started = std::time::Instant::now();
-        let opts = PipelineOptions {
-            check_flow_ownership: requires_flow_ownership(&source),
-            ..PipelineOptions::default()
-        };
-        let outcome = analyze_capturing_with_opts(&source, &name, opts);
+        let outcome = analyze_capturing(&source, &name);
         let elapsed_ms = started.elapsed().as_millis();
 
         // Two-tier check:

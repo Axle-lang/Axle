@@ -135,15 +135,6 @@ pub struct HirFunction {
 }
 
 impl HirFunction {
-    /// Iterator over parameters declared `own<T>` — the
-    /// linear-consume / flow-tracker passes filter on this exact
-    /// shape.
-    pub fn owned_params(&self) -> impl Iterator<Item = &HirParameter> {
-        self.params
-            .iter()
-            .filter(|p| p.ownership == axle_common::OwnershipKind::Owned)
-    }
-
     /// Iterator over parameters declared `mut<T>`. Used by the
     /// E0281-emitting walker that flags `mut<T>` params declared
     /// but never assigned in the body.

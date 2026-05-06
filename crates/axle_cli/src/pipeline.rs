@@ -25,12 +25,6 @@ use std::sync::OnceLock;
 /// behaviour; opt-in flags surface from the CLI.
 #[derive(Clone, Default)]
 pub struct PipelineOptions {
-    /// Run the flow-sensitive ownership tracker
-    /// (`ownership::flow::check_function`). Off by default — the
-    /// tracker is a vague-4 skeleton with known false positives on
-    /// loops; enable via `--check-flow-ownership` when prototyping
-    /// the diagnostic.
-    pub check_flow_ownership: bool,
     /// IR optimization level (`-O 0..3` from the CLI). Default
     /// `O0` keeps the legacy unoptimised pipeline.
     pub opt_level: OptLevel,
@@ -120,8 +114,7 @@ fn run_analysis_pipeline(
     // `stdlib_metadata()` panics if the embedded blob is
     // unreadable rather than silently degrading to an inline shim.
     let t_sema = std::time::Instant::now();
-    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
-        .with_flow_ownership(opts.check_flow_ownership);
+    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
     // Detect host SIMD capabilities so sema can reject
     // `@vectorize(width: N)` requests the target can't satisfy
     // (E0292). Cross-compilation via `--target` already routes
@@ -229,14 +222,6 @@ pub enum AnalysisOutcome {
 }
 
 pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
-    analyze_capturing_with_opts(source, path, PipelineOptions::default())
-}
-
-pub fn analyze_capturing_with_opts(
-    source: &str,
-    path: &str,
-    opts: PipelineOptions,
-) -> AnalysisOutcome {
     use axle_diagnostics::SourceMap;
     use axle_lexer::tokenize_with_source;
 
@@ -251,8 +236,7 @@ pub fn analyze_capturing_with_opts(
         Ok(p) => p,
         Err(es) => return AnalysisOutcome::Parser(es),
     };
-    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
-        .with_flow_ownership(opts.check_flow_ownership);
+    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
     // Detect host SIMD capabilities so sema can reject
     // `@vectorize(width: N)` requests the target can't satisfy
     // (E0292). Cross-compilation via `--target` already routes

@@ -1,16 +1,17 @@
 //! HIR-based ownership diagnostics. One file per rule:
 //!
-//! - [`consume`] — **E0280** `own<T>` parameter consumed more than once
-//!   (counter-based; refined by [`flow`] when ready).
 //! - [`mutate`] — **E0281** `mut<T>` parameter declared but never mutated.
 //! - [`flow`]   — **E0501-E0508** flow-sensitive ownership tracking
 //!   (consume / use-after-free / conditional consume / free balance /
-//!   refcount balance). Lands behind a feature flag once validated.
+//!   refcount balance).
 //!
 //! [`check`] is the entry point and runs every wired rule sequentially
-//! against each non-native function.
+//! against each non-native function. The flow tracker is now
+//! unconditional: the legacy counter-based `consume::check` was
+//! retired (it was branch-blind and produced false positives on
+//! conditional consume), and its E0280 diagnostic is superseded by
+//! the flow tracker's branch-aware E0501.
 
-pub mod consume;
 pub mod flow;
 pub mod mutate;
 
@@ -18,21 +19,13 @@ use crate::error::SemanticError;
 use axle_hir::HirProgram;
 
 /// Entry point — called by `build_with_ctx` after the HIR is built.
-///
-/// `check_flow` toggles the flow-sensitive tracker
-/// ([`flow::check_function`]). Off by default until its loop
-/// fixpoint lands; the CLI surfaces the toggle as
-/// `--check-flow-ownership`.
-pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>, check_flow: bool) {
+pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     for f in &program.functions {
         if f.is_native {
             continue;
         }
-        consume::check_function(f, errors);
         mutate::check_function(f, errors);
-        if check_flow {
-            flow::check_function(program, f, errors);
-        }
+        flow::check_function(program, f, errors);
     }
 }
 
@@ -46,8 +39,6 @@ mod tests {
     };
 
     /// Synthetic `free(x); x;` that the flow tracker flags as E0506.
-    /// Used to verify the `check_flow` gate without depending on the
-    /// full sema pipeline.
     fn program_with_free_then_use() -> HirProgram {
         let sp = Span::new(0, 1);
         let local = LocalId::new(0);
@@ -87,34 +78,18 @@ mod tests {
         p
     }
 
-    /// With the flow tracker off, the `free(x); x;` shape produces
-    /// no diagnostic — the gated walker is silent.
+    /// Flow tracker is wired unconditionally and emits E0506 for
+    /// the canonical use-after-free shape.
     #[test]
-    fn flow_off_produces_no_use_after_free_diagnostic() {
+    fn use_after_free_emits_e0506() {
         let p = program_with_free_then_use();
         let mut errors = Vec::new();
-        check(&p, &mut errors, /* check_flow = */ false);
-        assert!(
-            !errors
-                .iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0506),
-            "flow gate is off, E0506 must not fire; got {:?}",
-            errors
-        );
-    }
-
-    /// With the flow tracker on, the same HIR fires E0506 — proves
-    /// the toggle actually wires the walker.
-    #[test]
-    fn flow_on_emits_use_after_free_diagnostic() {
-        let p = program_with_free_then_use();
-        let mut errors = Vec::new();
-        check(&p, &mut errors, /* check_flow = */ true);
+        check(&p, &mut errors);
         assert!(
             errors
                 .iter()
                 .any(|e| e.code == crate::error::ErrorCode::E0506),
-            "flow gate is on, expected E0506; got {:?}",
+            "flow tracker must emit E0506 for use-after-free; got {:?}",
             errors
         );
     }

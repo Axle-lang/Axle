@@ -6,6 +6,7 @@
 //! carry distinct resolved types.
 
 use super::analyze_code;
+use crate::error::ErrorCode;
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmtKind, HirType};
 
 // ─── HIR walker helpers ────────────────────────────────────────────────────
@@ -211,21 +212,28 @@ fn test_nested_function_preserves_outer_return_type() {
     assert!(result.is_ok(), "expected ok, got {:?}", result);
 }
 
-/// G2: using an `own<T>` parameter twice must produce a semantic error
-/// (ownership consumed more than once).
+/// G2: consuming an `own<T>` parameter twice via two `own<T>`
+/// argument transfers must produce a flow-sensitive ownership
+/// error (E0501 use-after-consume). Plain reads of an `own<T>`
+/// param do *not* count as consumes — the flow tracker only
+/// transitions a binding to `Consumed` when it crosses an
+/// `OwnershipKind::Owned` callee parameter (see
+/// `flow::diagnostics::apply_call_consume`).
 #[test]
-fn test_owned_param_used_twice_rejected() {
-    let result = analyze_code("fn take(x : own<i32>) : void { let a : i32 = x; let b : i32 = x; }");
+fn test_owned_param_consumed_twice_rejected() {
+    let result = analyze_code(
+        "fn drop(x : own<i32>) : void { } \
+         fn caller(x : own<i32>) : void { drop(x); drop(x); }",
+    );
     assert!(
         result.is_err(),
-        "expected an ownership error, got {:?}",
+        "expected E0501 use-after-consume, got {:?}",
         result
     );
     let errs = result.unwrap_err();
     assert!(
-        errs.iter()
-            .any(|e| e.message.contains("own<") || e.message.contains("ownership")),
-        "expected an ownership-related error in {:?}",
+        errs.iter().any(|e| e.code == ErrorCode::E0501),
+        "expected E0501 in {:?}",
         errs
     );
 }

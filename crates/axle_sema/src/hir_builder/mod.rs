@@ -68,15 +68,6 @@ pub struct AnalyzeOptions<'a> {
     /// that are referenced in `throws` clauses but not declared as
     /// classes in the same file.
     pub is_stdlib_module: bool,
-    /// `true` to enable the flow-sensitive ownership tracker
-    /// ([`ownership::flow::check_function`]). The tracker is a
-    /// vague-4 skeleton: a linear walk with a `meet` at if/else
-    /// joins but no fixpoint over loops, so it currently produces
-    /// false positives on samples that conditionally consume an
-    /// `own<T>`. Off by default until the fixpoint lands; opt in
-    /// via the `--check-flow-ownership` CLI flag when prototyping
-    /// the diagnostic.
-    pub check_flow_ownership: bool,
     /// `true` to run the trivial-function inliner. Default `true`
     /// for compilation paths (matches the "compile fast at -O0"
     /// goal). Disabled by LSP / hover / signature-help paths where
@@ -101,7 +92,6 @@ impl<'a> Default for AnalyzeOptions<'a> {
         Self {
             stdlib_meta: None,
             is_stdlib_module: false,
-            check_flow_ownership: false,
             inline_trivial: true,
             simd_capabilities: None,
         }
@@ -123,7 +113,6 @@ impl<'a> AnalyzeOptions<'a> {
         Self {
             stdlib_meta: None,
             is_stdlib_module: true,
-            check_flow_ownership: false,
             inline_trivial: true,
             simd_capabilities: None,
         }
@@ -136,16 +125,9 @@ impl<'a> AnalyzeOptions<'a> {
         Self {
             stdlib_meta: Some(meta),
             is_stdlib_module: false,
-            check_flow_ownership: false,
             inline_trivial: true,
             simd_capabilities: None,
         }
-    }
-
-    /// Builder-style toggle for the flow-sensitive ownership tracker.
-    pub fn with_flow_ownership(mut self, enabled: bool) -> Self {
-        self.check_flow_ownership = enabled;
-        self
     }
 
     /// Builder-style toggle for the trivial-function inliner. LSP
@@ -167,7 +149,6 @@ pub(crate) fn build_hir_with_opts(
         None => LowerCtx::new(),
     };
     ctx.is_stdlib_module = opts.is_stdlib_module;
-    ctx.check_flow_ownership = opts.check_flow_ownership;
     ctx.inline_trivial = opts.inline_trivial;
     ctx.simd_capabilities = opts.simd_capabilities;
     build_with_ctx(ast, ctx)
@@ -218,8 +199,11 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // HeapAlloc → StackAlloc so storage decisions live with the
         // HIR, not a separate AST walker.
         transforms::escape::promote_stack_allocations(&mut ctx.program);
-        // Ownership diagnostics (E0280 / E0281).
-        checks::ownership::check(&ctx.program, &mut errors, ctx.check_flow_ownership);
+        // Ownership diagnostics (E0281 mut-never-mutated +
+        // flow-sensitive tracker E0501-E0508). The flow tracker is
+        // unconditional now that the legacy branch-blind counter
+        // (`consume::check`, E0280) has been retired.
+        checks::ownership::check(&ctx.program, &mut errors);
         // Checked-exception propagation (E0005).
         checks::exception_check::check(&ctx.program, &mut errors);
         // Control-flow validity + reachability (E0008 / E0013

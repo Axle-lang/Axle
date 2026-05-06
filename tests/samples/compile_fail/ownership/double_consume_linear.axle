@@ -1,0 +1,27 @@
+// EXPECT_ERROR: E0501
+// Two consecutive `own<Box>` argument transfers consume the same
+// binding twice; the flow tracker transitions `b` to `Consumed`
+// after the first call and rejects the second with E0501
+// (`use_after_consume`). Replaces the legacy E0280 emitted by the
+// retired branch-blind `consume::check`.
+
+class Box {
+    value: i32,
+    constructor(v: i32) {
+        this.value = v;
+    }
+}
+
+fn drop_box(b : own<Box>) : void {
+    free(b);
+}
+
+fn double_drop(b : own<Box>) : void {
+    drop_box(b);
+    drop_box(b);
+}
+
+fn main() : void {
+    let b : Box = new Box(42);
+    double_drop(b);
+}

@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// Conditional consume on disjoint branches: each `if`/`else` branch
+// drops the `own<Box>` exactly once, so on every concrete path the
+// binding is consumed once. The legacy counter-based check
+// (`consume::check`, retired) was branch-blind and fired a false
+// E0280 here because it counted `free(b)` syntactically. The
+// flow-sensitive tracker (`ownership::flow`) walks the CFG and
+// recognises that exactly one of the two branches runs at runtime.
+
+class Box {
+    value: i32,
+    constructor(v: i32) {
+        this.value = v;
+    }
+}
+
+fn drop_one_branch(b : own<Box>, cond : boolean) : void {
+    if (cond) { free(b); }
+    else      { free(b); }
+}
+
+fn main() : i32 {
+    let b1 : Box = new Box(1);
+    drop_one_branch(b1, true);
+    let b2 : Box = new Box(2);
+    drop_one_branch(b2, false);
+    return 0;
+}

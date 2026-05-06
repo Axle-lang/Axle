@@ -1,16 +1,15 @@
-//! Ownership / refcount diagnostics — E0280-E0282 + the
+//! Ownership / refcount diagnostics — E0281-E0282 + the
 //! flow-sensitive E0501-E0508 family.
+//!
+//! E0280 (own<T> consumed multiple times — counter-based) was
+//! retired together with the legacy `consume::check`. Its branch-blind
+//! semantics produced false positives on conditional-consume; the
+//! flow-sensitive E0501 (`use_after_consume`) supersedes it.
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;
 
 impl SemanticError {
-    def_error!(
-        own_param_multi_use(name: &str, uses: usize) = E0280,
-        "own<{name}> parameter '{name}' used {uses} times; \
-         ownership may only be consumed once"
-    );
-
     def_error!(
         mut_param_never_mutated(name: &str) = E0281,
         "mut<> parameter '{name}' is never mutated; drop the 'mut<>' qualifier"

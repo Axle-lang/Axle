@@ -72,12 +72,6 @@ enum Commands {
         #[arg(long, value_enum, default_value_t = CliEmitKind::Binary)]
         emit: CliEmitKind,
 
-        /// Run the flow-sensitive ownership tracker (skeleton, off by
-        /// default — known false positives on loops until the CFG
-        /// fixpoint lands).
-        #[arg(long)]
-        check_flow_ownership: bool,
-
         /// Print per-phase timings to stderr (lex / parse / sema).
         /// Same shape as `-v`; explicit flag for users who only want
         /// the timings without the rest of the verbose output.
@@ -105,20 +99,12 @@ enum Commands {
         /// IR optimization level (0 = off, 3 = aggressive).
         #[arg(short = 'O', value_name = "LEVEL", default_value_t = 0)]
         opt_level: u8,
-
-        /// See `build --check-flow-ownership`.
-        #[arg(long)]
-        check_flow_ownership: bool,
     },
 
     /// Check syntax and semantics without generating code
     Check {
         /// Input source file (.axle)
         input: PathBuf,
-
-        /// See `build --check-flow-ownership`.
-        #[arg(long)]
-        check_flow_ownership: bool,
     },
 }
 
@@ -157,7 +143,6 @@ fn main() {
             optimize,
             opt_level,
             emit,
-            check_flow_ownership,
             timings,
             verbose,
             target,
@@ -210,7 +195,6 @@ fn main() {
             };
 
             let opts = PipelineOptions {
-                check_flow_ownership,
                 opt_level: opt,
                 verbose,
                 timings,
@@ -223,15 +207,10 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        Some(Commands::Run {
-            input,
-            opt_level,
-            check_flow_ownership,
-        }) => {
+        Some(Commands::Run { input, opt_level }) => {
             println!("{}", format!("Running {}", input.display()).cyan());
 
             let opts = PipelineOptions {
-                check_flow_ownership,
                 opt_level: OptLevel::from_u8(opt_level),
                 verbose: 0,
                 timings: false,
@@ -242,16 +221,10 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        Some(Commands::Check {
-            input,
-            check_flow_ownership,
-        }) => {
+        Some(Commands::Check { input }) => {
             println!("{}", format!("Checking {}", input.display()).cyan());
 
-            let opts = PipelineOptions {
-                check_flow_ownership,
-                ..PipelineOptions::default()
-            };
+            let opts = PipelineOptions::default();
             if let Err(e) = check_command(&input, opts) {
                 eprintln!("{}", format!("error: {}", e).red());
                 std::process::exit(1);

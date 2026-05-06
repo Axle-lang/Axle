@@ -44,7 +44,9 @@ pub enum ErrorCode {
     E0018, // Callee expression is not callable
     E0019, // Division by zero (literal RHS)
     E0021, // Unreachable code after a terminator
-    E0280, // own<T> parameter used more than once
+    // E0280 (own<T> consumed twice, counter-based) was retired in
+    // favour of the branch-aware flow tracker E0501. The legacy
+    // alias is preserved in `axle_diagnostics::ErrorCode::legacy_name`.
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
     // ── Bounds checking.
