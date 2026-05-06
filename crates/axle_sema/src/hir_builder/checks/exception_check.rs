@@ -140,7 +140,7 @@ impl<'a> ExceptionVisitor<'a> {
         let mut cur = peel_class_id(thrown);
         let mut depth = 0;
         while let Some(id) = cur {
-            // Same depth cap as `assignability::walk_class_base`
+            // Same depth cap as `assignability::is_subclass_of`
             // to keep a malformed HIR from spinning forever.
             if depth > crate::assignability::MAX_INHERITANCE_DEPTH {
                 break;

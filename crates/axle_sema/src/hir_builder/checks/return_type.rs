@@ -3,10 +3,10 @@
 //! **E0001 return-expression type mismatch** — a `return expr;`
 //! whose expression type isn't assignable to the function's
 //! declared return type. Uses the canonical
-//! `assignability::is_assignable_with_class_base` so `User↔User`
+//! `assignability::is_assignable_checked` so `User↔User`
 //! honours the class `base` chain.
 
-use crate::assignability::{is_assignable_with_class_base, walk_class_base, AssignContext};
+use crate::assignability::{is_assignable_checked, is_subclass_of, AssignContext};
 use crate::error::SemanticError;
 use crate::pretty::pretty_type;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
@@ -39,11 +39,11 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
             // chain so `return subclass_instance;` into a superclass
             // slot is accepted but unrelated classes are rejected.
             let types = self.types;
-            let ok = is_assignable_with_class_base(
+            let ok = is_assignable_checked(
                 &e.ty,
                 self.expected,
                 AssignContext::Return,
-                |sub, sup| walk_class_base(types, sub, sup),
+                |sub, sup| is_subclass_of(types, sub, sup),
             );
             if !ok {
                 self.errors.push(SemanticError::return_expr_type_mismatch(
