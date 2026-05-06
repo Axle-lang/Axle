@@ -63,8 +63,7 @@ fn emit_array_size_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     count_v: inkwell::values::IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    use super::super::runtime_call::{RuntimeCall, RuntimeReturn};
-    use axle_common::abi::symbol;
+    use super::super::runtime_call::emit_panic_msg;
 
     let function = cg.current_function()?;
     let panic_bb = cg
@@ -85,13 +84,18 @@ fn emit_array_size_guard<'ctx, 'hir>(
         .builder
         .build_conditional_branch(bad, panic_bb, ok_bb)?;
 
-    // Panic path: terminal abort. Reuses the same runtime entry
-    // point the unhandled-exception epilogue calls — no new ABI
-    // symbol needed, no extra runtime code to maintain.
+    // Panic path: terminal abort with a specific diagnostic.
+    // `axle_panic_msg` reaches stderr as
+    // `axle: array allocation: count must be > 0`, instead of the
+    // generic `unhandled exception at 0x0` that would surface if we
+    // routed through `axle_unhandled_exception` (no exception is
+    // ever in flight at this site).
     cg.mcg.builder.position_at_end(panic_bb);
-    RuntimeCall::new(cg, symbol::UNHANDLED_EXCEPTION, RuntimeReturn::Void)
-        .build(labels::LL_ARR_SIZE_ABORT)?;
-    cg.mcg.builder.build_unreachable()?;
+    emit_panic_msg(
+        cg,
+        "array allocation: count must be > 0",
+        labels::LL_ARR_SIZE_ABORT,
+    )?;
 
     cg.mcg.builder.position_at_end(ok_bb);
     Ok(())

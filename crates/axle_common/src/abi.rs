@@ -336,6 +336,12 @@ pub mod fn_name {
     pub const TAKE_EXCEPTION: &str = "take_exception";
     pub const CURRENT_EXCEPTION_CLASS_ID: &str = "current_exception_class_id";
     pub const UNHANDLED_EXCEPTION: &str = "unhandled_exception";
+    /// Codegen-emitted runtime panic with a static message —
+    /// used by guards that can't arise from user-throwable code
+    /// (array-size, signed-div overflow, …) so the diagnostic
+    /// is more specific than `unhandled_exception`'s generic
+    /// "exception at 0x0" output.
+    pub const PANIC_MSG: &str = "panic_msg";
 
     // String functions
     pub const STRING_CONCAT: &str = "axle_string_concat";
@@ -436,6 +442,9 @@ pub mod symbol {
     pub const TAKE_EXCEPTION: &str = "axle_take_exception";
     pub const CURRENT_EXCEPTION_CLASS_ID: &str = "axle_current_exception_class_id";
     pub const UNHANDLED_EXCEPTION: &str = "axle_unhandled_exception";
+    /// `axle_panic_msg(*const u8) -> !` — print + abort. Pairs
+    /// with `fn_name::PANIC_MSG`.
+    pub const PANIC_MSG: &str = "axle_panic_msg";
 
     // Thread-based spawn/await ABI. Uniform `i64` handle +
     // `i64`-widened return so every target fits the same
@@ -642,6 +651,16 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[],
         ret: ReturnTy::Void,
     },
+    // `axle_panic_msg(*const u8) -> !` — codegen-side panic for
+    // synthetic guards (array-size <= 0, signed-div overflow, …)
+    // that aren't user-throwable. Prints the static message and
+    // aborts so the diagnostic names the actual cause.
+    RuntimeFnDef {
+        axle_name: fn_name::PANIC_MSG,
+        llvm_symbol: symbol::PANIC_MSG,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
     // --- String Conversions (5) ---
     // These all take an out-pointer to a `StringStruct` (16 bytes) as
     // their first argument rather than returning the struct by value.
@@ -786,8 +805,9 @@ mod tests {
     fn test_runtime_functions_count() {
         // 24 original + 2 shared alloc/free + 4 polling-model
         // exception primitives (axle_has_exception, _take_exception,
-        // _current_exception_class_id, _unhandled_exception) = 30.
-        assert_eq!(RUNTIME_FUNCTIONS.len(), 30);
+        // _current_exception_class_id, _unhandled_exception)
+        // + 1 codegen panic (axle_panic_msg) = 31.
+        assert_eq!(RUNTIME_FUNCTIONS.len(), 31);
     }
 
     #[test]

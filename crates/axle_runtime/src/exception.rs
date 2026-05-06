@@ -146,6 +146,34 @@ pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
     std::process::exit(1)
 }
 
+/// Codegen-side panic path: print a NUL-terminated message to
+/// stderr and abort with exit 1. Used by guards that can't
+/// possibly arise from user-throwable code (array-size <= 0,
+/// `INT_MIN / -1`, division by zero on a runtime divisor, …) so
+/// the user sees the actual reason instead of the generic
+/// "unhandled exception at 0x0" the throw runtime would print.
+///
+/// # Safety
+/// `msg` must point to a NUL-terminated UTF-8 byte sequence
+/// living long enough for the print to read it. Codegen passes
+/// pointers into module-global string constants, so the lifetime
+/// is the program's.
+#[no_mangle]
+pub unsafe extern "C" fn axle_panic_msg(msg: *const u8) -> ! {
+    let text = if msg.is_null() {
+        "axle: panic"
+    } else {
+        let mut len = 0usize;
+        while *msg.add(len) != 0 {
+            len += 1;
+        }
+        let bytes = std::slice::from_raw_parts(msg, len);
+        std::str::from_utf8(bytes).unwrap_or("axle: panic (non-utf8 message)")
+    };
+    eprintln!("axle: {}", text);
+    std::process::exit(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

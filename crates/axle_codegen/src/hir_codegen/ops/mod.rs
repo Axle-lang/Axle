@@ -161,15 +161,15 @@ fn is_const_signed_div_safe<'ctx>(l: IntValue<'ctx>, r: IntValue<'ctx>) -> bool 
 
 /// Emit `if (r == 0 || (r == -1 && l == INT_MIN)) { abort; }`
 /// before a signed-div / -rem so LLVM never sees the poison shape.
-/// Reuses `axle_unhandled_exception` as the terminal abort, mirroring
-/// the array-size guard in `mem::malloc_array`.
+/// `axle_panic_msg` carries a specific diagnostic to stderr —
+/// the user sees the actual cause instead of the generic
+/// "unhandled exception at 0x0".
 fn emit_signed_div_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     l: IntValue<'ctx>,
     r: IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
-    use axle_common::abi::symbol;
+    use crate::hir_codegen::runtime_call::emit_panic_msg;
     use inkwell::IntPredicate;
 
     let function = cg.current_function()?;
@@ -208,9 +208,12 @@ fn emit_signed_div_guard<'ctx, 'hir>(
     builder.build_conditional_branch(bad, panic_bb, ok_bb)?;
 
     cg.mcg.builder.position_at_end(panic_bb);
-    RuntimeCall::new(cg, symbol::UNHANDLED_EXCEPTION, RuntimeReturn::Void)
-        .build(labels::LL_SDIV_GUARD_ABORT)?;
-    cg.mcg.builder.build_unreachable()?;
+    emit_panic_msg(
+        cg,
+        "signed division: divisor is zero or operands trigger \
+         INT_MIN / -1 overflow",
+        labels::LL_SDIV_GUARD_ABORT,
+    )?;
 
     cg.mcg.builder.position_at_end(ok_bb);
     Ok(())

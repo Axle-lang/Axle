@@ -28,6 +28,9 @@ pub const LL_SDIV_GUARD_BAD: &str = "sdiv.guard.bad";
 pub const LL_SDIV_GUARD_PANIC: &str = "sdiv.guard.panic";
 pub const LL_SDIV_GUARD_OK: &str = "sdiv.guard.ok";
 pub const LL_SDIV_GUARD_ABORT: &str = "sdiv.guard.abort";
+
+// Codegen-synthesised panic message (axle_panic_msg).
+pub const LL_PANIC_MSG_CSTR: &str = "panic.cstr";
 pub const LL_STRUCT_INIT: &str = "struct.init";
 pub const LL_STRUCT_LOAD: &str = "struct.load";
 
