@@ -4,6 +4,15 @@
 //! `super::assign::refresh_local_cache_after_store` so the +/- step
 //! and the post-store cache update share their implementations
 //! with the compound-assignment path.
+//!
+//! ## Overflow (B-CG-16, see N-05)
+//!
+//! The `+ 1` / `- 1` step is emitted via `apply_arith_op` — same
+//! `add` / `sub` instructions as bare `x = x + 1`, no `nsw` / `nuw`
+//! flags. Matches Axle's spec-level wrap semantics
+//! (see `axle_sema::hir_builder::expr::arith_binary` doc-comment):
+//! `x++` on `i32::MAX` wraps to `i32::MIN`, never traps. Float
+//! `x++` follows IEEE 754 (saturates at ±Inf).
 
 use super::super::ProgramCodegen;
 use super::assign::{apply_arith_op, record_gep_store_forwarding, refresh_local_cache_after_store};

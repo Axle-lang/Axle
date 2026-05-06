@@ -194,12 +194,12 @@ pub(crate) fn write_module_to_file(
 }
 
 /// Allocate a per-process scratch directory for object + linker
-/// artefacts. PID + nanosecond timestamp so:
-///   1. Concurrent `axle` invocations don't fight over the same
-///      path (PID disambiguates).
-///   2. PID reuse after a crashed earlier build (the Drop-based
-///      cleanup didn't run) can't inherit stale object files —
-///      the timestamp picks a fresh suffix every time.
+/// artefacts. PID + nanosecond timestamp so concurrent `axle`
+/// invocations don't fight over the same path (PID disambiguates),
+/// and PID reuse after a crashed earlier build (the Drop-based
+/// cleanup didn't run) can't inherit stale object files — the
+/// timestamp picks a fresh suffix every time.
+///
 /// `create_dir_all` is idempotent on the parent base directory but
 /// the per-build leaf dir is unique, so a collision would only
 /// happen on identical PID + identical-ns clock — vanishing.

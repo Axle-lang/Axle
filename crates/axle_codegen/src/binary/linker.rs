@@ -109,6 +109,23 @@ pub(super) fn link_to_executable(
 
 // ── Windows ──────────────────────────────────────────────────────────
 
+/// Locate the MSVC-flavoured linker for Windows targets.
+///
+/// **Cross-compile note (Doc-07)**: a Linux host targeting Windows
+/// won't typically have `lld-link.exe` on PATH — distros' `lld`
+/// package ships the ELF-flavoured `ld.lld` only. Two escape
+/// hatches that work today:
+///
+///   1. Install an MSVC-flavoured lld via clang's bundle (e.g.
+///      `apt install clang-tools-N` on Debian-derived distros)
+///      and ensure `lld-link.exe` (or `lld-link` symlink) is in
+///      PATH.
+///   2. Invoke `clang -target x86_64-pc-windows-msvc -fuse-ld=lld-link`
+///      from a wrapper script and skip this codepath entirely —
+///      clang will resolve the linker itself.
+///
+/// When neither is available, the error message points the user at
+/// both options.
 fn locate_windows_linker() -> Result<&'static str, CodegenError> {
     if find_on_path(&[LINKER_WINDOWS_CMD]).is_some() {
         return Ok(LINKER_WINDOWS_CMD);
@@ -211,6 +228,17 @@ fn locate_ld_lld() -> Result<PathBuf, CodegenError> {
     })
 }
 
+/// Build the cc-driver invocation that links an Axle object file
+/// into a Unix executable.
+///
+/// **Platform assumptions (P-03 / P-05)**: this codepath assumes
+/// a glibc-style runtime environment — the cc driver injects the
+/// `_start` entry point via `crt1.o` and the libc references
+/// `pthread / dl / m / rt / util` are available as shared libs.
+/// Targets that diverge from these assumptions (musl-static,
+/// no-libc embedded, alternative crts) need a wrapper that
+/// substitutes their own startup files; Axle doesn't yet ship
+/// per-target crt selection.
 fn configure_unix_linker(
     cmd: &mut Command,
     obj_file: &Path,
@@ -230,7 +258,11 @@ fn configure_unix_linker(
     cmd.arg(output);
     // pthread / dl / m / rt / util are usually pulled in transitively
     // by libc on glibc, but Rust std references them directly — keep
-    // them explicit so musl / static glibc setups also work.
+    // them explicit so musl / static glibc setups also work, with the
+    // caveat that musl may not ship `-lrt` / `-lutil` as separate
+    // libraries (their symbols are folded into libc itself). Until
+    // we add per-target lib lists, musl users may need to wrap with
+    // `clang -static-libgcc` and skip this codepath.
     cmd.arg("-lpthread");
     cmd.arg("-ldl");
     cmd.arg("-lm");

@@ -83,7 +83,7 @@ scepticisme actif).
 - **B-CG-07** — `decl_types` alias wrapper inutile `{ inner_ty }`, pas de cycle detect.
 - **B-CG-09** — `loops/idiom.rs::is_same_buffer` aliasing analysis trop strict ET trop laxe → memcpy sur buffers chevauchants théorique.
 - **B-CG-15** — `malloc_array` ne checke pas `count <= 0` runtime.
-- **B-CG-16** — `inc_dec` ne propage pas `nsw`/saturation, spec overflow non décidée.
+- [x] **B-CG-16** — ✅ Spec decision documented (matches N-05 wrap semantics) ; `inc_dec.rs` doc-comment cross-references the arith_binary spec note. Code unchanged: emits same `add`/`sub` as `x = x + 1`, no flags. Future `-fno-wrap-int` opt-in would change both sites uniformly.
 - [x] **B-CG-17** — ✅ `create_temp_dir` ajoute désormais un suffix nanosecond timestamp au PID — PID reuse après crash ne peut plus contaminer un nouveau build. Pas de dépendance ajoutée (`SystemTime::now`).
 - [x] **B-CG-18** — ✅ `LD_LLD_CANDIDATES` étendue à `ld.lld-14..25` (couvre LLVM 21-25 attendus) + message d'erreur ajusté. Switch dynamique vers `glob` reporté.
 - **B-CG-19** — pas de timeout sur le linker shellout. Fix : `wait-timeout`.
@@ -105,8 +105,8 @@ scepticisme actif).
 - [x] **N-01** ✅ `srem_abs_peephole` désormais gated sur `is_positive_int_literal(divisor)` — divisor non-littéral / zéro / négatif tombe sur le lowering canonique. Le UB `srem(INT_MIN, -1)` reste ouvert (sema check pour entier littéral non-zéro).
 - [x] **N-02** ✅ Sema rejects literal `INT_MIN / -1` and `INT_MIN % -1` for the promoted target type via `division_overflow` E0001. Non-literal pairs still fall through to LLVM (would need flow-sensitive value tracking).
 - [x] **N-03** ✅ Sema rejects literal shift counts `< 0` or `>= type_width` via `shift_count_too_wide` E0001 (regression sample `compile_fail/shift_count_overflow.axle`). Non-literal counts still fall through to LLVM poison.
-- **N-04** `fdiv` par 0.0 → ±Inf/NaN, non documenté côté Axle spec.
-- **N-05** Integer overflow sur expressions runtime — décision spec needed (`-fno-wrap-int` flag).
+- [x] **N-04** ✅ `division_by_zero` doc-comment now explicitly notes that float `0.0` divisors are NOT rejected per IEEE 754 (`f / 0.0 → ±Inf`, `0.0 / 0.0 → NaN`) and points at `axle_codegen::hir_codegen::ops` for the fdiv emission preserving IEEE semantics.
+- [x] **N-05** ✅ `arith_binary` module-level doc-comment now spells out the wrap semantics (no `nsw`/`nuw`, runtime int arith wraps; literal overflow rejected; float follows IEEE 754; future opt-in `-fno-wrap-int` flag noted). `inc_dec` carries a matching cross-reference.
 
 **Thread-safety** — note 45/100 :
 - **T-01** `spawn fn(&local, ...)` capture borrow → use-after-free si caller return avant le worker. Sema ne diagnostique pas. Fix : E0001 ou auto-clone-on-heap. (multi-jour)
@@ -115,10 +115,10 @@ scepticisme actif).
 - **T-04** Double `await` sur la même future non rejeté par sema → double-free / double-join. Fix : analyse linéaire. (multi-jour)
 
 **Portabilité** — note 55/100 :
-- **P-01** Cross-compile Linux→Windows requiert `lld-link.exe`. Doc manquante. Fix : accepter `clang -fuse-ld=lld-link` ou `lld -flavor link`.
-- **P-02** 32-bit hosts non supportés (cf. B-CG-22).
-- **P-03** Hard-coded `_start` sur Unix (suppose glibc + crt1.o).
-- **P-05** Hardcoded `-lpthread -ldl -lm -lrt -lutil` ne match pas musl-static.
+- [x] **P-01** ✅ Doc + error-message hint added : `locate_windows_linker` doc-comment spells out the two cross-compile escape hatches (clang bundle + `clang -fuse-ld=lld-link` wrapper).
+- **P-02** 32-bit hosts non supportés (cf. B-CG-22 partially mitigated by u64 keys).
+- [x] **P-03** ✅ `configure_unix_linker` doc-comment notes the glibc + crt1.o assumption and points at the wrapper escape hatch for non-glibc.
+- [x] **P-05** ✅ `configure_unix_linker` doc-comment spells out the `-lpthread/-ldl/-lm/-lrt/-lutil` list's musl caveat (rt/util folded into libc) + `clang -static-libgcc` workaround.
 
 **Structurel (note > 60, dette d'archi sans bug fonctionnel)** :
 - **S-01** `LowerCtx` 14 champs publics : program-state vs fn-state vs expr-state mélangés. Fix : éclater en `ProgramCtx` + `FunctionCtx<'p>` + `ExprCtx<'f>`.
@@ -148,8 +148,9 @@ scepticisme actif).
 - [x] **Doc-02** ✅ Commentaire `lower_llvm_call` Method may_throw corrigé : Method DOES carry FunctionId (B-CG-04).
 - [x] **Doc-05** ✅ Auto-résolu par B-CG-08 : `parts.is_empty()` retourne désormais Err, alignant code et commentaire.
 - [x] **Doc-06** ✅ Audit était outdated : `is_internal` n'a pas de mention "stdlib sources only" — le doc-comment est correct (`starts with __`).
-- **Doc-03** `exit.rs` ne documente pas la sémantique métier de l'asymétrie cleanup. Resté ouvert.
-- **Doc-04, 07, 08** Drifts mineurs ouverts.
+- [x] **Doc-03** ✅ Already documented : `exit.rs` doc-comment explains why `Throw` is genuinely separate from `ExitReason` (synchronized cleanups must fire even on the dispatch path).
+- [x] **Doc-07** ✅ `locate_windows_linker` doc-comment spells out the Linux→Windows cross-compile escape hatches.
+- [x] **Doc-08** ✅ Crate-level doc-comment now lists the three Compiler entry-point flavours (binary / IR text / bitcode).
 
 **HIR — détails non explorés** :
 - **H-01** `HirPattern::Unsupported(&'static str)` — pas de doc-comment listant les patterns non-mappés.

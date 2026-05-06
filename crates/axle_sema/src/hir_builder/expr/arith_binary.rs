@@ -5,6 +5,20 @@
 //! the LHS's `I32`. The promotion helper lives on
 //! [`crate::assignability::promote_numeric`] — shared with the
 //! `cmp_binary` path so widening stays consistent.
+//!
+//! ## Overflow semantics (N-05 spec note)
+//!
+//! Runtime integer arithmetic **wraps** on overflow per the
+//! 2-complement representation — codegen emits `add` / `sub` / `mul`
+//! without the `nsw` / `nuw` flags, so LLVM is not allowed to assume
+//! no-overflow and the runtime result matches `i64::wrapping_add` &
+//! co. Compile-time literal overflow IS rejected: `eval_const_arith`
+//! routes through `checked_*` and `int_literal_out_of_range`
+//! diagnoses any literal whose folded value escapes the promoted
+//! type's range. Float overflow follows IEEE 754 (saturates to
+//! `±Inf`, never traps). A future opt-in `-fno-wrap-int` flag would
+//! emit `nsw` instead and let LLVM treat overflow as UB to unlock
+//! more aggressive optimisations; not landed.
 
 use super::super::ctx::LowerCtx;
 use crate::assignability::promote_numeric;
