@@ -40,6 +40,19 @@ pub fn check(ctx: &mut LowerCtx, op: ArithOp, lhs: HirExpr, rhs: HirExpr, span: 
     // operands are not analysed (would need flow-sensitive value
     // tracking).
     if let (HirExprKind::IntLiteral(l), HirExprKind::IntLiteral(r)) = (&lhs.kind, &rhs.kind) {
+        // Reject literal `INT_MIN / -1` and `INT_MIN % -1` for the
+        // promoted target type. LLVM `sdiv` / `srem` produce a
+        // poison value on this pair (mathematical quotient is
+        // INT_MAX + 1, doesn't fit). `checked_div` / `checked_rem`
+        // already return None on the i64 case; check the narrower
+        // promoted-type range too so `i8 INT_MIN / -1` is caught.
+        if matches!(op, ArithOp::Div | ArithOp::Mod) && *r == -1 {
+            if let Some((min, _)) = crate::hir_builder::int_eval::limits::signed_range_of(&ty) {
+                if *l == min {
+                    ctx.err(SemanticError::division_overflow(span));
+                }
+            }
+        }
         if let Some(result) = eval_const_arith(op, *l, *r) {
             if let Some(range) = crate::hir_builder::int_eval::limits::signed_range_of(&ty) {
                 if result < range.0 || result > range.1 {

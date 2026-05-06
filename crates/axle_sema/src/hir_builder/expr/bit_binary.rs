@@ -17,6 +17,21 @@ pub fn check(ctx: &mut LowerCtx, op: BitOp, lhs: HirExpr, rhs: HirExpr, span: Sp
         let rhs_p = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::bitwise_non_integer(&lhs_p, &rhs_p, span));
     }
+    // For shift ops with a literal count, reject counts >= the LHS
+    // type width. LLVM's `shl/lshr/ashr` produce poison values when
+    // the count is out of range, and a runtime guard would be too
+    // expensive on every shift; literal-only check here covers the
+    // common `1 << 32` programmer-error case without runtime cost.
+    if matches!(op, BitOp::Shl | BitOp::Shr) {
+        if let HirExprKind::IntLiteral(n) = rhs.kind {
+            if let Some(width) = type_bit_width(&lhs.ty) {
+                if n < 0 || (n as u64) >= u64::from(width) {
+                    let ty_p = ctx.pretty_type(&lhs.ty);
+                    ctx.err(SemanticError::shift_count_too_wide(n, width, &ty_p, span));
+                }
+            }
+        }
+    }
     let ty = lhs.ty.clone();
     ctx.make_expr(
         span,
@@ -31,6 +46,18 @@ pub fn check(ctx: &mut LowerCtx, op: BitOp, lhs: HirExpr, rhs: HirExpr, span: Sp
 
 fn is_integer_or_deferred(ty: &HirType) -> bool {
     ty.is_integer() || matches!(ty, HirType::Unit | HirType::Error)
+}
+
+/// Bit width of an integer type, or `None` for non-integer / deferred
+/// types (`Unit`, `Error`). Used by the shift-count-out-of-range check.
+fn type_bit_width(ty: &HirType) -> Option<u32> {
+    match ty {
+        HirType::I8 => Some(8),
+        HirType::I16 => Some(16),
+        HirType::I32 => Some(32),
+        HirType::I64 => Some(64),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

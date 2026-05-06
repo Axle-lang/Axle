@@ -103,8 +103,8 @@ scepticisme actif).
 
 **Sécurité numérique (UB LLVM)** — note 45/100 :
 - [x] **N-01** ✅ `srem_abs_peephole` désormais gated sur `is_positive_int_literal(divisor)` — divisor non-littéral / zéro / négatif tombe sur le lowering canonique. Le UB `srem(INT_MIN, -1)` reste ouvert (sema check pour entier littéral non-zéro).
-- **N-02** `sdiv(INT_MIN, -1)` → idem, non protégé.
-- **N-03** Shifts `>= width` (ex `1 << 32` sur i32) → poison value.
+- [x] **N-02** ✅ Sema rejects literal `INT_MIN / -1` and `INT_MIN % -1` for the promoted target type via `division_overflow` E0001. Non-literal pairs still fall through to LLVM (would need flow-sensitive value tracking).
+- [x] **N-03** ✅ Sema rejects literal shift counts `< 0` or `>= type_width` via `shift_count_too_wide` E0001 (regression sample `compile_fail/shift_count_overflow.axle`). Non-literal counts still fall through to LLVM poison.
 - **N-04** `fdiv` par 0.0 → ±Inf/NaN, non documenté côté Axle spec.
 - **N-05** Integer overflow sur expressions runtime — décision spec needed (`-fno-wrap-int` flag).
 
@@ -132,7 +132,7 @@ scepticisme actif).
 
 **Workflow** :
 - **W-02** Ordre des passes terminales documenté en commentaire mais pas testé. Fix : `tests/invariants.rs` qui shuffle les passes et assert un diag manquant.
-- **W-03** Errors accumulés sans ordre déterministe. Fix : trier par `(span, code)` en fin de `analyze_with_opts`.
+- [x] **W-03** ✅ `build_with_ctx` calls `sort_errors(&mut errors)` (sort by `(span.start, code)`) before returning Err. LSP / CLI consumers and tests get a deterministic error order.
 
 **Visibilité** — note 52/100 :
 - **V-01..05** : `EmitState` / `ProgramCodegen::state` / `IdTable::functions_by_name` / `HirProgram::types` / `stdlib_handle_classes` exposés en `pub(crate)` direct, modifiables sans encapsulation.

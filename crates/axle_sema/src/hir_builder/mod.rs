@@ -266,11 +266,22 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         if errors.is_empty() {
             Ok(ctx.program)
         } else {
+            sort_errors(&mut errors);
             Err(errors)
         }
     } else {
+        sort_errors(&mut errors);
         Err(errors)
     }
+}
+
+/// Stable sort by `(span.start, code)` so the error ordering is
+/// deterministic across pass reshuffles. LSP / CLI consumers can
+/// rely on the diagnostic list matching source order; tests stop
+/// breaking when a refactor accidentally reverses the visit order
+/// of two passes that report independent errors.
+fn sort_errors(errors: &mut [SemanticError]) {
+    errors.sort_by_key(|e| (e.span.start(), e.code as u32));
 }
 
 /// Pre-pass: walk every `import` / `use` directive and synthesise
