@@ -18,6 +18,16 @@ pub const LL_ARR_SIZE_CMP: &str = "arr.size.cmp";
 pub const LL_ARR_SIZE_PANIC: &str = "arr.size.panic";
 pub const LL_ARR_SIZE_OK: &str = "arr.size.ok";
 pub const LL_ARR_SIZE_ABORT: &str = "arr.size.abort";
+
+// ── Signed div / rem runtime guard ───────────────────────────────────────────
+pub const LL_SDIV_GUARD_RZERO: &str = "sdiv.guard.rzero";
+pub const LL_SDIV_GUARD_RNEG1: &str = "sdiv.guard.rneg1";
+pub const LL_SDIV_GUARD_LMIN: &str = "sdiv.guard.lmin";
+pub const LL_SDIV_GUARD_OVF: &str = "sdiv.guard.ovf";
+pub const LL_SDIV_GUARD_BAD: &str = "sdiv.guard.bad";
+pub const LL_SDIV_GUARD_PANIC: &str = "sdiv.guard.panic";
+pub const LL_SDIV_GUARD_OK: &str = "sdiv.guard.ok";
+pub const LL_SDIV_GUARD_ABORT: &str = "sdiv.guard.abort";
 pub const LL_STRUCT_INIT: &str = "struct.init";
 pub const LL_STRUCT_LOAD: &str = "struct.load";
 

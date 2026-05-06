@@ -112,11 +112,14 @@ fn arith_op_tag(op: ArithOp) -> u8 {
 }
 
 fn arith_int<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: IntValue<'ctx>,
     r: IntValue<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
+    if matches!(op, ArithOp::Div | ArithOp::Mod) && !is_const_signed_div_safe(l, r) {
+        emit_signed_div_guard(cg, l, r)?;
+    }
     let b = &cg.mcg.builder;
     Ok(match op {
         ArithOp::Add => b.build_int_add(l, r, labels::LL_ADD)?,
@@ -125,6 +128,92 @@ fn arith_int<'ctx, 'hir>(
         ArithOp::Div => b.build_int_signed_div(l, r, labels::LL_SDIV)?,
         ArithOp::Mod => b.build_int_signed_rem(l, r, labels::LL_SREM)?,
     })
+}
+
+/// `true` when the constant-folded values of `l` and `r` rule out
+/// the two LLVM-`sdiv`/`srem` UB shapes:
+///
+/// - `r == 0` — division by zero (LLVM produces a poison value)
+/// - `l == INT_MIN && r == -1` — signed overflow (same)
+///
+/// Returns `false` whenever either operand is non-constant or the
+/// width is unrecognised (conservative — the runtime guard fires).
+fn is_const_signed_div_safe<'ctx>(l: IntValue<'ctx>, r: IntValue<'ctx>) -> bool {
+    let (Some(ls), Some(rs)) = (
+        l.get_sign_extended_constant(),
+        r.get_sign_extended_constant(),
+    ) else {
+        return false;
+    };
+    if rs == 0 {
+        return false;
+    }
+    let width = l.get_type().get_bit_width();
+    let min = match width {
+        8 => i8::MIN as i64,
+        16 => i16::MIN as i64,
+        32 => i32::MIN as i64,
+        64 => i64::MIN,
+        _ => return false,
+    };
+    !(ls == min && rs == -1)
+}
+
+/// Emit `if (r == 0 || (r == -1 && l == INT_MIN)) { abort; }`
+/// before a signed-div / -rem so LLVM never sees the poison shape.
+/// Reuses `axle_unhandled_exception` as the terminal abort, mirroring
+/// the array-size guard in `mem::malloc_array`.
+fn emit_signed_div_guard<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    l: IntValue<'ctx>,
+    r: IntValue<'ctx>,
+) -> Result<(), CodegenError> {
+    use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+    use axle_common::abi::symbol;
+    use inkwell::IntPredicate;
+
+    let function = cg.current_function()?;
+    let panic_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_SDIV_GUARD_PANIC);
+    let ok_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_SDIV_GUARD_OK);
+
+    let builder = &cg.mcg.builder;
+    let int_ty = l.get_type();
+    let zero = int_ty.const_zero();
+    let neg_one = int_ty.const_all_ones();
+    let width = int_ty.get_bit_width();
+    // INT_MIN as a width-correct constant: 1 << (width - 1) sets the
+    // sign bit and clears the rest. `const_int_arbitrary_precision`
+    // would be cleaner but `const_int(0x8000…, false)` works for
+    // every supported width and matches LLVM's IntegerType layout.
+    let int_min_u64: u64 = if width >= 64 {
+        1u64 << 63
+    } else {
+        1u64 << (width - 1)
+    };
+    let int_min = int_ty.const_int(int_min_u64, false);
+
+    let r_is_zero =
+        builder.build_int_compare(IntPredicate::EQ, r, zero, labels::LL_SDIV_GUARD_RZERO)?;
+    let r_is_neg_one =
+        builder.build_int_compare(IntPredicate::EQ, r, neg_one, labels::LL_SDIV_GUARD_RNEG1)?;
+    let l_is_min =
+        builder.build_int_compare(IntPredicate::EQ, l, int_min, labels::LL_SDIV_GUARD_LMIN)?;
+    let overflow =
+        builder.build_and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
+    let bad = builder.build_or(r_is_zero, overflow, labels::LL_SDIV_GUARD_BAD)?;
+    builder.build_conditional_branch(bad, panic_bb, ok_bb)?;
+
+    cg.mcg.builder.position_at_end(panic_bb);
+    RuntimeCall::new(cg, symbol::UNHANDLED_EXCEPTION, RuntimeReturn::Void)
+        .build(labels::LL_SDIV_GUARD_ABORT)?;
+    cg.mcg.builder.build_unreachable()?;
+
+    cg.mcg.builder.position_at_end(ok_bb);
+    Ok(())
 }
 
 fn arith_float<'ctx, 'hir>(
