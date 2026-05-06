@@ -15,9 +15,14 @@ use axle_common::abi::symbol;
 /// thread-locals) or runs the propagation chain (cleanups + return
 /// undef OR `axle_unhandled_exception` for `main`).
 ///
-/// The hot path (no exception) becomes a single load + zero-branch
-/// LLVM should fold across consecutive call sites once
-/// `axle_has_exception` is annotated as `readonly` (TODO).
+/// The hot path (no exception) becomes a single load + zero-branch.
+/// LLVM would fold the load across consecutive call sites if
+/// `axle_has_exception` carried the `memory(read)` attribute (LLVM
+/// 18 retired `readonly` as a fn-attr in favour of typed memory
+/// effects). inkwell 0.6 doesn't expose the typed builder, so the
+/// attribute is deferred — the function does carry `nounwind`
+/// today via `runtime_attrs::apply_runtime_purity_attrs`, which
+/// already lets LLVM elide unwind tables.
 pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<(), CodegenError> {

@@ -214,12 +214,9 @@ coupling and improve test surface.
 
 - **I-02** `inkwell::types::BasicTypeEnum::ScalableVectorType`
   in match arms — silent dependency on ARM SVE LLVM types.
-- **I-03** `Module::run_passes("default<O2>", …)` string-based
-  pass spec. Switch to typed API when inkwell exposes one.
-- **I-04** Pin inkwell exact (currently `^0.6`). 0.x crates
-  follow 0.x.Y for breaking, so `^0.6` is reasonable today;
-  re-evaluate if a 0.6.Y release introduces churn.
-- **I-05** `thiserror` derive on `CodegenError` — standard, OK.
+  Wait for inkwell to gate it behind a feature, or add an
+  `unimplemented_unreachable_branch!` macro that compiles to a
+  proper error.
 
 ### Workflow
 
@@ -435,9 +432,10 @@ Couvert par stdlib redesign Phase 4.
 
 ## Resumption checklist
 
-- [ ] `cargo test --workspace` green. Baseline ≈ 64 test suites,
-      including 7 cross-pass invariants in
-      `crates/axle_sema/tests/invariants.rs`.
+- [ ] `cargo test --workspace` green. Baseline: 1172 tests
+      across 64 suites including 7 cross-pass invariants in
+      `crates/axle_sema/tests/invariants.rs` and 1 visitor
+      post-order regression in `crates/axle_hir/src/visitor.rs`.
 - [ ] `cargo build --workspace` zero warnings.
 - [ ] `cargo clippy --workspace -- -D warnings` clean.
 - [ ] Smoke test: `cargo run -p axle_cli -- build

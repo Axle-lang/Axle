@@ -41,8 +41,11 @@ Détail dans `.claude/roadmap/remaining.md`. Catégories :
 - **Perf** : Perf-03 string_concat variadic, Perf-04
   HashMap → Vec.
 - **Portabilité** : P-02 32-bit support.
-- **Infra LLVM** : I-02 ScalableVectorType, I-03 typed pass spec,
-  I-04 inkwell pin (low priority).
+- **Infra LLVM** : I-02 ScalableVectorType, I-04 inkwell pin
+  (low priority). I-03 typed pass spec **shipped** :
+  `OptLevel::pass_pipeline_spec()` centralises the `default<ON>`
+  string at the LLVM boundary ; the run_ir_passes call site
+  reads through the typed enum.
 - **Linker** : B-CG-19 timeout (deferred — needs dep).
 - **Tests stress** : `tests/binary_emit/`, `tests/concurrency/`
   race fixtures.

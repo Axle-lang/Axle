@@ -68,6 +68,21 @@ impl OptLevel {
             Self::O3 => inkwell::OptimizationLevel::Aggressive,
         }
     }
+
+    /// LLVM new-pass-manager pipeline spec (see `opt -passes=...`).
+    /// `O0` returns `""` because `run_ir_passes` short-circuits
+    /// before consulting the spec — kept consistent for type safety.
+    /// Centralised here so the string survives only at the LLVM
+    /// boundary, not as a magic literal at the call site (I-03
+    /// audit follow-up).
+    pub(crate) fn pass_pipeline_spec(self) -> &'static str {
+        match self {
+            Self::O0 => "",
+            Self::O1 => "default<O1>",
+            Self::O2 => "default<O2>",
+            Self::O3 => "default<O3>",
+        }
+    }
 }
 
 #[cfg(test)]
@@ -186,12 +201,16 @@ impl Compiler {
         // -O0 stays cross-host bit-identical).
         let cpu = TargetMachine::get_host_cpu_name().to_string();
         let features = TargetMachine::get_host_cpu_features().to_string();
+        // Same opt_level on the pass-pipeline target machine as the
+        // emit target machine — `-O3` should drive both stages
+        // (instruction selection + scheduling) maximally, not have
+        // the IR pass machine stuck at `Default`.
         let machine = target
             .create_target_machine(
                 &triple,
                 &cpu,
                 &features,
-                inkwell::OptimizationLevel::Default,
+                self.opt_level.to_inkwell(),
                 RelocMode::PIC,
                 CodeModel::Small,
             )
@@ -199,12 +218,7 @@ impl Compiler {
                 codegen_err_vec(crate::error::msg::pass_manager_target_machine_failed())
             })?;
 
-        let passes = match self.opt_level {
-            OptLevel::O0 => return Ok(()),
-            OptLevel::O1 => "default<O1>",
-            OptLevel::O2 => "default<O2>",
-            OptLevel::O3 => "default<O3>",
-        };
+        let passes = self.opt_level.pass_pipeline_spec();
 
         module
             .run_passes(passes, &machine, PassBuilderOptions::create())
