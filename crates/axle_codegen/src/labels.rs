@@ -14,6 +14,10 @@ pub const LL_ARENA_ALLOC: &str = "arena.alloc";
 pub const LL_SHARED_ALLOC: &str = "shared.alloc";
 pub const LL_ARENA_RESET_CALL: &str = "arena.reset";
 pub const LL_MALLOC_ARR: &str = "malloc.arr";
+pub const LL_ARR_SIZE_CMP: &str = "arr.size.cmp";
+pub const LL_ARR_SIZE_PANIC: &str = "arr.size.panic";
+pub const LL_ARR_SIZE_OK: &str = "arr.size.ok";
+pub const LL_ARR_SIZE_ABORT: &str = "arr.size.abort";
 pub const LL_STRUCT_INIT: &str = "struct.init";
 pub const LL_STRUCT_LOAD: &str = "struct.load";
 
