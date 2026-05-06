@@ -57,10 +57,20 @@ pub mod synchronized;
 mod termination;
 pub mod types;
 
-// Re-export every carrier / side-table type so the historic
-// `super::ProgramCodegen` / `super::EmitFnCtx` / `super::HeapPtrSlot`
-// etc. paths used throughout the sub-modules keep resolving without
-// touching their `use` lists.
+// Re-export every carrier / side-table type at the
+// `hir_codegen::*` level so 31+ sub-modules can write
+// `use super::ProgramCodegen` instead of
+// `use super::ctx::ProgramCodegen`. The audit's S-06 entry
+// flagged this as a "namespace plat fragile" — a future
+// rename inside ctx/ would break every consumer at once
+// rather than only the module being renamed.
+//
+// **Intentional trade-off**: the reduced churn during cross-cutting
+// refactors (e.g. the recent S-02 split where `program_codegen.rs`
+// gained `resolve.rs` + `llvm_helpers.rs` siblings without touching
+// any consumer) outweighs the rename-spreading risk. The re-export
+// list is the single audit point — if a type is added here, the
+// crate's namespace surface grew by exactly one symbol.
 pub(crate) use ctx::{ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen};
 
 use crate::error::CodegenError;

@@ -302,3 +302,48 @@ fn may_throw_is_transitively_closed() {
          silently drop the propagated exception"
     );
 }
+
+/// **Invariant**: `range_check` accepts `arr[exact_high - 1]`
+/// — the last in-bounds index — without firing E0293. This is
+/// the off-by-one boundary case ; a regression where range_check
+/// computed `>=` instead of `>` would break the trailing-index
+/// idiom that user code uses constantly (`arr[n - 1]` to read
+/// the last element).
+#[test]
+fn range_check_accepts_last_inbounds_index() {
+    let src = r#"
+        fn main() : void {
+            let arr : i32[5] = [0, 1, 2, 3, 4];
+            let v : i32 = arr[4];
+        }
+    "#;
+    let res = analyze(src);
+    assert!(
+        res.is_ok(),
+        "range_check fired on the last in-bounds index — boundary \
+         arithmetic regressed. Got: {:?}",
+        res.err()
+    );
+}
+
+/// **Invariant**: `range_check` rejects `arr[length]` (one past
+/// the end) with E0293. Off-by-one in the OTHER direction —
+/// matched test to the previous one to lock both boundary
+/// conditions.
+#[test]
+fn range_check_rejects_one_past_end() {
+    let src = r#"
+        fn main() : void {
+            let arr : i32[5] = [0, 1, 2, 3, 4];
+            let v : i32 = arr[5];
+        }
+    "#;
+    let errs = analyze(src).expect_err("expected E0293");
+    assert!(
+        errs.iter().any(|e| format!("{}", e.code) == "E0293"),
+        "expected E0293 (out of range) for arr[length]. Got: {:?}",
+        errs.iter()
+            .map(|e| (format!("{}", e.code), &e.message))
+            .collect::<Vec<_>>()
+    );
+}

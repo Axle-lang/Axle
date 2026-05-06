@@ -133,17 +133,6 @@ Open ledger:
   `ProgramCtx` + `FunctionCtx<'p>` + `ExprCtx<'f>`.
 - **S-03** `EmitState` 321 L, 6 caches. Split into
   `EmitStateLong` + `EmitStateScoped` with snapshot/restore.
-- ~~**S-05**~~ ✅ `expr/` flat-file grouping shipped. 23 of 24
-  files now in sub-dirs : `binary/` (5), `leaves/` (4),
-  `mem/` (2 + tests), `ctrl/` (3), `dispatch/` (3 + tests),
-  `access_grp/` (3), `coerce/` (3). Only `assignment.rs` +
-  `tests.rs` stay at the root (assignment is the dispatcher's
-  cross-cutting concern, tests are the integration suite).
-  Re-exports at `expr::` keep legacy paths resolving without a
-  workspace-wide find-and-replace.
-- **S-06** `hir_codegen/mod.rs` re-exports `ctx::*` at super::
-  Each sub-module should `use super::ctx::ProgramCodegen`
-  explicitly. ~31 importers ; mechanical churn.
 
 ### Deferred-with-rationale
 
@@ -189,9 +178,9 @@ Open ledger:
 
 ### Workflow
 
-- **W-02** Cross-pass invariants suite — 7 tests shipped in
-  `crates/axle_sema/tests/invariants.rs`. Adding more
-  (ownership → flow, range_check edge cases) is incremental.
+- **W-02** Cross-pass invariants suite — 9 tests shipped in
+  `crates/axle_sema/tests/invariants.rs`. Incremental — add
+  more as new pass orderings ship.
 
 ### Tests stress (audit §13)
 
@@ -332,8 +321,8 @@ Modules différés : `std/json`, `std/regex`, `std/encoding`,
 
 ## Resumption checklist
 
-- [ ] `cargo test --workspace` green. Baseline: 1172 tests
-      across 64 suites including 7 cross-pass invariants in
+- [ ] `cargo test --workspace` green. Baseline: ≈1174 tests
+      across 64 suites including 9 cross-pass invariants in
       `crates/axle_sema/tests/invariants.rs` and 1 visitor
       post-order regression in `crates/axle_hir/src/visitor.rs`.
 - [ ] `cargo build --workspace` zero warnings.
@@ -364,5 +353,5 @@ Modules différés : `std/json`, `std/regex`, `std/encoding`,
   `export` / `from` are no longer reserved keywords.
 - **Errors sorted deterministically.** `analyze_with_opts`
   returns errors sorted by `(span.start, code)`. Don't shuffle.
-- **7 cross-pass invariants pass** —
+- **9 cross-pass invariants pass** —
   `crates/axle_sema/tests/invariants.rs`.

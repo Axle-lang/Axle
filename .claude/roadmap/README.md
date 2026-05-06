@@ -26,7 +26,7 @@ here — keep this file forward-looking.
   multi-day refactors, deferred-with-rationale, or design
   decisions; see [`remaining.md`](remaining.md) §"Audit
   maintenance — open items".
-- **Cross-pass invariants** — 7 starter tests in
+- **Cross-pass invariants** — 9 starter tests in
   `crates/axle_sema/tests/invariants.rs` lock the pass-ordering
   contract.
 
@@ -87,9 +87,9 @@ current shipped/open status is tracked in `remaining.md` and
 
 1. `git log --oneline -40` — recent commits.
 2. `cargo test --workspace` — must return green. Baseline:
-   1172 tests across 64 suites including 7 cross-pass invariants
-   (`crates/axle_sema/tests/invariants.rs`) and 1 visitor
-   regression (`HirVisit::visit_expr_post`).
+   ≈1174 tests across 64 suites including 9 cross-pass
+   invariants (`crates/axle_sema/tests/invariants.rs`) and 1
+   visitor regression (`HirVisit::visit_expr_post`).
 3. `cargo build --workspace` — zero warnings.
 4. `cargo clippy --workspace -- -D warnings` — clean.
 5. End-to-end smoke test:
