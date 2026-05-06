@@ -1,7 +1,10 @@
 //! Unit tests for function and method call lowering.
 
-use super::*;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::dispatch::calls::*;
 use axle_ast::{Expression, ExpressionKind, NodeId};
+use axle_diagnostics::Span;
+use axle_hir::{FunctionId, HirCallTarget, HirExprKind, MethodId, TypeId};
 
 fn sp() -> Span {
     Span::new(0, 1)
@@ -64,8 +67,8 @@ fn method_call_emits_error_when_receiver_has_no_method() {
 
 #[test]
 fn method_call_resolves_class_and_method_from_tables() {
-    use super::super::super::ctx::MethodEntry;
-    use super::super::super::scope::{Symbol, SymbolKind};
+    use crate::hir_builder::ctx::MethodEntry;
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_hir::{HirType, LocalId};
     let mut ctx = LowerCtx::new();
     let counter_id = TypeId::new(5);

@@ -10,8 +10,8 @@
 //! - `*p` → the pointee type peeled one level.
 //! - refcount ops preserve the operand type.
 
-use super::super::ctx::LowerCtx;
-use super::convert_expression;
+use super::super::super::ctx::LowerCtx;
+use super::super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;

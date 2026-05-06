@@ -12,9 +12,9 @@
 //! the children of the expression are still walked so their type
 //! info propagates.
 
-use super::super::ctx::LowerCtx;
-use super::super::types::resolve_type;
-use super::convert_expression;
+use super::super::super::ctx::LowerCtx;
+use super::super::super::types::resolve_type;
+use super::super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::expression::FieldInit;

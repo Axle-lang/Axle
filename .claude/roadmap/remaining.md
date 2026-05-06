@@ -133,9 +133,14 @@ Open ledger:
   `ProgramCtx` + `FunctionCtx<'p>` + `ExprCtx<'f>`.
 - **S-03** `EmitState` 321 L, 6 caches. Split into
   `EmitStateLong` + `EmitStateScoped` with snapshot/restore.
-- **S-05** `expr/` 24 flat files → 7 thematic sub-dirs (binary,
-  leaves, coerce, access, mem, control, calls). Mechanical
-  refactor touching ~87 cross-references.
+- ~~**S-05**~~ ✅ `expr/` flat-file grouping shipped. 23 of 24
+  files now in sub-dirs : `binary/` (5), `leaves/` (4),
+  `mem/` (2 + tests), `ctrl/` (3), `dispatch/` (3 + tests),
+  `access_grp/` (3), `coerce/` (3). Only `assignment.rs` +
+  `tests.rs` stay at the root (assignment is the dispatcher's
+  cross-cutting concern, tests are the integration suite).
+  Re-exports at `expr::` keep legacy paths resolving without a
+  workspace-wide find-and-replace.
 - **S-06** `hir_codegen/mod.rs` re-exports `ctx::*` at super::
   Each sub-module should `use super::ctx::ProgramCodegen`
   explicitly. ~31 importers ; mechanical churn.

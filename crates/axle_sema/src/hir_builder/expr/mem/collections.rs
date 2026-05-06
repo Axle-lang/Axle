@@ -6,8 +6,8 @@
 //! (or `Unit` if empty), a `TupleInit` builds a `HirType::Tuple`
 //! from each child's type. A later pass can sharpen this.
 
-use super::super::ctx::LowerCtx;
-use super::convert_expression;
+use super::super::super::ctx::LowerCtx;
+use super::super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
@@ -182,7 +182,7 @@ pub fn index_access(
     // Compile-time bounds check. The actual rule lives in
     // `bounds::check_index_access` so the lvalue path (`arr[i] = …`)
     // uses the same logic.
-    super::super::bounds::check_index_access(
+    super::super::super::bounds::check_index_access(
         &receiver.ty,
         &idx,
         &ctx.bounds_scope,
@@ -206,7 +206,7 @@ pub fn index_access(
 
 #[cfg(test)]
 mod tests {
-    use super::super::literals;
+    use super::super::super::leaves::literals;
     use super::*;
 
     fn sp() -> Span {

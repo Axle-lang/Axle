@@ -5,7 +5,7 @@
 //! values, ordering requires an ordered domain. Both share a HIR
 //! variant.
 
-use super::super::ctx::LowerCtx;
+use super::super::super::ctx::LowerCtx;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
@@ -66,7 +66,7 @@ fn is_ordered(ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::literals;
+    use super::super::super::leaves::literals;
     use super::*;
 
     fn sp() -> Span {

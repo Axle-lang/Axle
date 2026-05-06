@@ -7,9 +7,9 @@
 //! `SafeFieldAccess` (the `?.` operator) shares the same field
 //! lowering for now; a later pass will desugar the null check.
 
-use super::super::ctx::LowerCtx;
-use super::super::null_scope::NullKey;
-use super::convert_expression;
+use super::super::super::ctx::LowerCtx;
+use super::super::super::null_scope::NullKey;
+use super::super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -178,7 +178,7 @@ fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Vi
 /// if any. `None` for primitives / arrays / tuples / etc. — a
 /// field access there is a genuine type error (caught by the legacy
 /// passes).
-pub(super) fn receiver_type_id(ty: &HirType) -> Option<TypeId> {
+pub(in crate::hir_builder::expr) fn receiver_type_id(ty: &HirType) -> Option<TypeId> {
     match ty {
         HirType::User(id) => Some(*id),
         HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
@@ -190,7 +190,11 @@ pub(super) fn receiver_type_id(ty: &HirType) -> Option<TypeId> {
     }
 }
 
-pub(super) fn lookup_field(ctx: &LowerCtx, id: TypeId, name: &str) -> Option<(u32, HirType)> {
+pub(in crate::hir_builder::expr) fn lookup_field(
+    ctx: &LowerCtx,
+    id: TypeId,
+    name: &str,
+) -> Option<(u32, HirType)> {
     let layout = ctx.naming.sigs.field_layouts.get(&id)?;
     layout
         .iter()
@@ -204,7 +208,7 @@ pub(super) fn lookup_field(ctx: &LowerCtx, id: TypeId, name: &str) -> Option<(u3
 /// `lvalue::convert` (lvalue) need to rewrite a bare name into an
 /// implicit `self.field` reference. Factored here so the two call
 /// sites don't duplicate the field lookup + self-receiver synthesis.
-pub(super) struct SelfFieldRef {
+pub(in crate::hir_builder::expr) struct SelfFieldRef {
     pub class_id: TypeId,
     pub index: u32,
     pub field_ty: HirType,
@@ -216,7 +220,11 @@ pub(super) struct SelfFieldRef {
 /// implicit `self.field` access. Uses `ctx.current_self_param` — set by
 /// `function::convert_method` — so the `self` receiver is never hardcoded
 /// as `ParamId(0)`.
-pub(super) fn self_field_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<SelfFieldRef> {
+pub(in crate::hir_builder::expr) fn self_field_ref(
+    ctx: &mut LowerCtx,
+    name: &str,
+    span: Span,
+) -> Option<SelfFieldRef> {
     let class_id = ctx.current_class?;
     let self_id = ctx.current_self_param?;
     let (index, field_ty) = lookup_field(ctx, class_id, name)?;
@@ -259,7 +267,7 @@ mod tests {
 
     #[test]
     fn field_access_with_layout_resolves_index_and_type() {
-        use super::super::super::ctx::FieldLayoutEntry;
+        use super::super::super::super::ctx::FieldLayoutEntry;
         let mut ctx = LowerCtx::new();
         let point_id = axle_hir::TypeId::new(3);
         ctx.naming.sigs.field_layouts.insert(
@@ -281,8 +289,8 @@ mod tests {
         // by directly building an expression.
         ctx.scope.declare(
             "p".into(),
-            super::super::super::scope::Symbol {
-                kind: super::super::super::scope::SymbolKind::Local(axle_hir::LocalId::new(0)),
+            crate::hir_builder::scope::Symbol {
+                kind: crate::hir_builder::scope::SymbolKind::Local(axle_hir::LocalId::new(0)),
                 ty: HirType::User(point_id),
                 mutability: axle_ast::Mutability::Mutable,
             },

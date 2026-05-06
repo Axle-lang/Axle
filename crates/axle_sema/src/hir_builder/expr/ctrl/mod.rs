@@ -1,12 +1,12 @@
-//! Control-flow-as-expression: `{ block }`, `cond ? a : b`,
-//! `async { block }`.
-//!
-//! Each recurses on its structural children. A ternary's resulting
-//! type is taken from the then-branch (MVP — a real unifier would
-//! reconcile both branches). A block-expression's type is `Unit`
-//! for now; once we lift the trailing expression statement into
-//! [`HirBlock.result`](axle_hir::HirBlock::result) the type will
-//! become that of the tail.
+//! Control-flow expressions, grouped per the S-05 audit
+//! recommendation : block / ternary / async block / match /
+//! lambda. The match + lambda lowerings live in dedicated
+//! sub-modules below ; the block / ternary / async-block
+//! triple stays inline because all three share the
+//! `HirConditional` / block-expression machinery.
+
+pub mod lambda;
+pub mod match_expr;
 
 use super::super::ctx::LowerCtx;
 use super::super::stmt::block;

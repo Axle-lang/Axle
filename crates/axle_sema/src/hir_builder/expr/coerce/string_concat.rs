@@ -4,8 +4,8 @@
 //! so codegen can emit a single runtime call rather than walking a
 //! left-leaning `Binary(Add)` chain.
 
-use super::super::ctx::LowerCtx;
-use super::literals;
+use super::super::super::ctx::LowerCtx;
+use super::super::leaves::literals;
 use axle_ast::expression::StringPart;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
@@ -31,7 +31,7 @@ pub fn from_interpolation(ctx: &mut LowerCtx, parts: &[StringPart], span: Span) 
         .iter()
         .map(|part| match part {
             StringPart::Literal(s) => literals::string_literal(ctx, s, span),
-            StringPart::Expression(expr) => super::convert_expression(ctx, expr),
+            StringPart::Expression(expr) => super::super::convert_expression(ctx, expr),
         })
         .collect();
     ctx.make_expr(

@@ -4,7 +4,7 @@
 //! type. The `inclusive` flag on the HIR variant distinguishes the
 //! two.
 
-use super::super::ctx::LowerCtx;
+use super::super::super::ctx::LowerCtx;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirRangeBinary, HirType};
@@ -56,7 +56,7 @@ pub fn check(ctx: &mut LowerCtx, inclusive: bool, lo: HirExpr, hi: HirExpr, span
 
 #[cfg(test)]
 mod tests {
-    use super::super::literals;
+    use super::super::super::leaves::literals;
     use super::*;
 
     fn sp() -> Span {

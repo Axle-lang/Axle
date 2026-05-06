@@ -7,10 +7,10 @@
 //! pushes a diagnostic and returns `HirLValue::Error` — no sentinel
 //! `TypeId(0)` or `LocalId(0)` flows into codegen (C-06).
 
-use super::super::ctx::LowerCtx;
-use super::super::scope::SymbolKind;
+use super::super::super::ctx::LowerCtx;
+use super::super::super::scope::SymbolKind;
+use super::super::convert_expression;
 use super::access::self_field_ref;
-use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
 use axle_diagnostics::Span;
@@ -95,7 +95,7 @@ pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
             let idx = convert_expression(ctx, index);
             // Mirror the rvalue bounds check on the write path so
             // `arr[i] = …` is rejected for the same provable cases.
-            super::super::bounds::check_index_access(
+            super::super::super::bounds::check_index_access(
                 &receiver.ty,
                 &idx,
                 &ctx.bounds_scope,
@@ -200,7 +200,7 @@ fn try_self_field_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<H
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::scope::Symbol;
+    use super::super::super::super::scope::Symbol;
     use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;

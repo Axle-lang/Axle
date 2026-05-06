@@ -11,9 +11,9 @@
 //! `HirProgram`; for now any name that isn't a local or param is an
 //! "undefined variable".
 
-use super::super::ctx::LowerCtx;
-use super::super::scope::SymbolKind;
-use super::access::self_field_ref;
+use super::super::super::ctx::LowerCtx;
+use super::super::super::scope::SymbolKind;
+use super::super::access::self_field_ref;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::naming::INTERNAL_PREFIX;
@@ -76,7 +76,7 @@ fn try_resolve_as_self_field(ctx: &mut LowerCtx, name: &str, span: Span) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::scope::Symbol;
+    use super::super::super::super::scope::Symbol;
     use super::*;
     use axle_hir::{LocalId, ParamId};
 

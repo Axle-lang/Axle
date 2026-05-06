@@ -7,9 +7,9 @@
 //! but leave the pattern untouched. The result type is taken from
 //! the first arm's body (MVP).
 
-use super::super::ctx::LowerCtx;
-use super::super::scope::{Symbol, SymbolKind};
-use super::convert_expression;
+use super::super::super::ctx::LowerCtx;
+use super::super::super::scope::{Symbol, SymbolKind};
+use super::super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::msg::pattern as pat_msg;
 use crate::error::SemanticError;
@@ -114,7 +114,7 @@ fn convert_struct_pattern(
     // Scrutinee must peel down to the same class id; otherwise the
     // pattern can never match. Without RTTI we can't check at
     // runtime, so a static mismatch is a hard error.
-    let scrutinee_class = super::access::receiver_type_id(scrutinee_ty);
+    let scrutinee_class = super::super::access::receiver_type_id(scrutinee_ty);
     if scrutinee_class != Some(class_id) {
         let actual = ctx.pretty_type(scrutinee_ty);
         ctx.err(SemanticError::struct_pattern_type_mismatch(
@@ -124,7 +124,8 @@ fn convert_struct_pattern(
     }
     let mut hir_fields = Vec::with_capacity(fields.len());
     for (field_name, sub) in fields {
-        let Some((idx, field_ty)) = super::access::lookup_field(ctx, class_id, field_name) else {
+        let Some((idx, field_ty)) = super::super::access::lookup_field(ctx, class_id, field_name)
+        else {
             ctx.err(SemanticError::field_not_found(
                 &ctx.pretty_type_id(class_id),
                 field_name,

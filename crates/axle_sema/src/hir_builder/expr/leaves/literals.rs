@@ -4,7 +4,7 @@
 //! `HirType`. No scope or context lookups needed; the shape is determined
 //! entirely by the literal value.
 
-use super::super::ctx::LowerCtx;
+use super::super::super::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 

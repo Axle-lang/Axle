@@ -5,29 +5,33 @@
 //! [`error_placeholder`] which produces a `HirExpr::Error` so the
 //! rest of the tree can still be walked.
 
-pub mod access;
-pub mod allocation;
-pub mod arith_binary;
+pub mod access_grp;
 pub mod assignment;
-pub mod bit_binary;
-pub mod calls;
-pub mod cmp_binary;
-pub mod collections;
-pub mod concurrency;
-pub mod control;
-pub mod identifier;
-pub mod lambda;
-pub mod literals;
-pub mod logic_binary;
-pub mod lvalue;
-pub mod match_expr;
-pub mod pointer_ops;
-pub mod range_binary;
-pub mod scoped_path;
-pub mod string_concat;
-pub mod this_expr;
-pub mod type_ops;
-pub mod unary;
+pub mod binary;
+pub mod coerce;
+pub mod ctrl;
+pub mod dispatch;
+pub mod leaves;
+pub mod mem;
+
+// Legacy-path re-exports : keep `expr::arith_binary::check`,
+// `expr::literals::int_literal`, `expr::allocation::new_alloc`,
+// `expr::control::block_expr`, `expr::lambda::check`, etc.
+// resolving without a workspace-wide find-and-replace.
+// New code should reach for the grouped `binary::*`,
+// `leaves::*`, `mem::*`, `ctrl::*` paths directly.
+pub use access_grp::{access, lvalue, pointer_ops};
+pub use binary::arith as arith_binary;
+pub use binary::bit as bit_binary;
+pub use binary::cmp as cmp_binary;
+pub use binary::logic as logic_binary;
+pub use binary::range as range_binary;
+pub use coerce::{string_concat, type_ops, unary};
+pub use ctrl as control;
+pub use ctrl::{lambda, match_expr};
+pub use dispatch::{calls, concurrency};
+pub use leaves::{identifier, literals, scoped_path, this_expr};
+pub use mem::{allocation, collections};
 
 use super::ctx::LowerCtx;
 use axle_ast::expression::BinaryOp as AstBinaryOp;

@@ -5,7 +5,7 @@
 //! Only bare-identifier namespaces are resolvable today — richer
 //! paths emit a diagnostic.
 
-use super::super::ctx::LowerCtx;
+use super::super::super::ctx::LowerCtx;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;

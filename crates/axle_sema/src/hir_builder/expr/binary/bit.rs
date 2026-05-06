@@ -6,7 +6,7 @@
 //! operand. Already-errored subtrees (`Unit` / `Error`) pass
 //! through without a duplicate diagnostic.
 
-use super::super::ctx::LowerCtx;
+use super::super::super::ctx::LowerCtx;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{BitOp, HirBitBinary, HirExpr, HirExprKind, HirType};
@@ -62,7 +62,7 @@ fn type_bit_width(ty: &HirType) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::literals;
+    use super::super::super::leaves::literals;
     use super::*;
     use axle_hir::HirType;
 

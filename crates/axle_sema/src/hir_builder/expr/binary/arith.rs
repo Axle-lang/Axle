@@ -6,7 +6,7 @@
 //! [`crate::assignability::promote_numeric`] — shared with the
 //! `cmp_binary` path so widening stays consistent.
 //!
-//! ## Overflow semantics (N-05 spec note)
+//! ## Overflow semantics
 //!
 //! Runtime integer arithmetic **wraps** on overflow per the
 //! 2-complement representation — codegen emits `add` / `sub` / `mul`
@@ -20,7 +20,7 @@
 //! emit `nsw` instead and let LLVM treat overflow as UB to unlock
 //! more aggressive optimisations; not landed.
 
-use super::super::ctx::LowerCtx;
+use super::super::super::ctx::LowerCtx;
 use crate::assignability::promote_numeric;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
@@ -121,7 +121,7 @@ fn is_literal_zero(e: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::literals;
+    use super::super::super::leaves::literals;
     use super::*;
     use axle_hir::HirType;
 

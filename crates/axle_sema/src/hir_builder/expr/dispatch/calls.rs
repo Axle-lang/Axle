@@ -8,8 +8,8 @@
 //! follow-up session will replace the placeholders with true lookups
 //! once the tables exist on `HirProgram`.
 
-use super::super::ctx::{CallableResolution, LowerCtx};
-use super::convert_expression;
+use super::super::super::ctx::{CallableResolution, LowerCtx};
+use super::super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
@@ -265,7 +265,7 @@ pub fn method_call(
     // walk the `extends` chain if the class didn't declare it
     // locally — so `derived.handle()` calls `Base::handle` when
     // the derived class inherits without overriding.
-    let resolution = super::access::receiver_type_id(&receiver.ty)
+    let resolution = super::super::access::receiver_type_id(&receiver.ty)
         .and_then(|id| resolve_method(ctx, id, method));
     let (class, method_id, fn_id) = match resolution {
         Some(r) => r,

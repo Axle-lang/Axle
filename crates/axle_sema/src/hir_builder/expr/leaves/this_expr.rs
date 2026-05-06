@@ -10,7 +10,7 @@
 //! `HirType::Error` placeholder so downstream checks short-circuit
 //! instead of silently propagating an untyped value.
 
-use super::super::ctx::LowerCtx;
+use super::super::super::ctx::LowerCtx;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
