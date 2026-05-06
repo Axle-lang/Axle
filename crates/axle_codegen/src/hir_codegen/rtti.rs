@@ -87,14 +87,16 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
 
 /// Peel pointer / arena / nullable wrappers off a HIR type and
 /// return the underlying `User(TypeId)` if any.
+///
+/// Delegates pointer-wrapper stripping to
+/// `HirType::peel_to_addressable_root` (the unified shared
+/// helper); `Nullable` recursion is handled here because that
+/// variant is a value-level option, not a memory indirection,
+/// and `peel_to_addressable_root` deliberately leaves it intact.
 fn peel_class_id(ty: &HirType) -> Option<TypeId> {
-    match ty {
+    match ty.peel_to_addressable_root() {
         HirType::User(id) => Some(*id),
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner)
-        | HirType::Nullable(inner) => peel_class_id(inner),
-        HirType::ArenaRef(inner, _) => peel_class_id(inner),
+        HirType::Nullable(inner) => peel_class_id(inner),
         _ => None,
     }
 }

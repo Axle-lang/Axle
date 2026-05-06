@@ -176,6 +176,25 @@ impl HirType {
         )
     }
 
+    /// Recursively strip every memory-aware pointer wrapper
+    /// (`HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef`) and
+    /// return the addressable root underneath — typically `User`,
+    /// `Array`, `Tuple`, `Nullable`, or a primitive. **Does not
+    /// peel `Nullable`**: that is a value-level option carrying
+    /// its own runtime tag, not a memory indirection. Callers
+    /// that need to look through `Nullable` (e.g. RTTI on
+    /// `Nullable<Foo>` to recover the class id) should recurse
+    /// into the inner type explicitly after calling this method.
+    pub fn peel_to_addressable_root(&self) -> &HirType {
+        match self {
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::Borrow(inner)
+            | HirType::ArenaRef(inner, _) => inner.peel_to_addressable_root(),
+            _ => self,
+        }
+    }
+
     /// Strip exactly one pointer wrapper (`HeapOwned` / `HeapShared`
     /// / `Borrow` / `ArenaRef`). Returns `None` for non-pointer
     /// types — including `Nullable`, which is a value-level option
@@ -331,6 +350,23 @@ mod tests {
         };
         let b = a.clone();
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn peel_to_addressable_root_strips_nested_wrappers() {
+        // Borrow<HeapOwned<ArenaRef<I32>>> → I32
+        let inner = HirType::I32;
+        let arena = HirType::ArenaRef(Box::new(inner.clone()), ArenaId::new(0));
+        let owned = HirType::HeapOwned(Box::new(arena));
+        let borrowed = HirType::Borrow(Box::new(owned));
+        assert_eq!(borrowed.peel_to_addressable_root(), &HirType::I32);
+
+        // Plain primitive returns itself.
+        assert_eq!(HirType::Bool.peel_to_addressable_root(), &HirType::Bool);
+
+        // Nullable is NOT peeled — it's a value-level option.
+        let nullable = HirType::Nullable(Box::new(HirType::I32));
+        assert_eq!(nullable.peel_to_addressable_root(), &nullable);
     }
 
     #[test]
