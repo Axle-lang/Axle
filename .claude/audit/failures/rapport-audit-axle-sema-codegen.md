@@ -30,23 +30,14 @@ et les transformations HIR-mut est nette.
 
 ---
 
-## Codes d'erreur — incohérences toujours ouvertes
+## Codes d'erreur — incohérences
 
-Documenter ces trous reste un changement observable utilisateur ;
-non shippé pour préserver la stabilité des codes :
-
-- E0007, E0010, E0011, E0012 retirés mais numéros réservés
-  (laissés pour ne pas re-numéroter).
-- E0517 mentionné dans `.claude/docs/04-SEMA.md` mais absent
-  de `crates/axle_sema/src/error/code.rs`.
-- E0001 utilisé pour 25+ rules différentes (fourre-tout
-  historique).
-- E0501-E0508 : E0502, E0503, E0507 skipped (réservés pour des
-  règles flow-sensitive non encore landed).
-
-Un futur sprint peut éclater l'usage générique d'E0001 en sous-codes
-(ex: E0001 type-mismatch arith → E0030, E0001 deref non-pointer
-→ E0031) — proposer comme une étape distincte.
+Audit pruning shipped 2026-05-05 : the holes (E0007, E0010-E0012,
+E0020, E0502/0503/0507, E0517) are now documented in the
+`code.rs` module-level doc-comment + the E0001 fourre-tout note.
+A future sprint may want to split the generic E0001 into
+sub-codes — that's a user-observable change deferred for an
+explicit step.
 
 ---
 

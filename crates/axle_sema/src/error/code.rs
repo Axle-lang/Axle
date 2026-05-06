@@ -1,8 +1,28 @@
 //! Numeric error codes — one variant per `Exxxx` slot.
 //!
-//! Retired codes (E0007, E0010-E0012) were only produced by
-//! constructor helpers that no pass actually called; their slots
-//! are reservable for future re-use.
+//! ## Retired / reserved slots
+//!
+//! - **E0007, E0010, E0011, E0012** — retired ; were only produced
+//!   by constructor helpers that no pass called. Slots reservable
+//!   for future re-use without re-numbering existing codes.
+//! - **E0020** — never minted (gap kept for symmetry with the
+//!   pre-0021 unreachable diagnostic).
+//! - **E0502, E0503, E0507** — reserved for flow-sensitive
+//!   ownership rules not yet landed (lattice expansion gated on
+//!   the loop-fixpoint refinement). The current set is
+//!   E0501/E0504/E0505/E0506/E0508 — see the variants below.
+//! - **E0517** — referenced in `.claude/docs/04-SEMA.md` but never
+//!   introduced ; the doc reference is historical and the slot is
+//!   free.
+//!
+//! ## E0001 fourre-tout (audit note)
+//!
+//! E0001 is used as a generic "type mismatch / shape mismatch"
+//! catch-all by 25+ named-factory helpers (cf.
+//! `error::msg::*` modules). A future audit may want to split
+//! this into sub-codes (e.g. arith mismatch → E0030, deref non-
+//! pointer → E0031) — that would be a user-observable change
+//! and is intentionally deferred.
 
 use std::fmt;
 

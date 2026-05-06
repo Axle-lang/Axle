@@ -5,24 +5,39 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
-use axle_hir::HirExpr;
+use axle_hir::HirSuperCall;
 
-/// `super(args)` inside a derived-class constructor. Resolves the
-/// base class via `cg.indices.class_bases[cg.state.current_class]`, then
-/// calls `Base::__ctor(self, args…)`.
+/// `super(args)` inside a derived-class constructor.
+///
+/// Reads the pre-resolved `base_class` / `base_ctor` fields off
+/// the HIR (sema populates them in `stmt::misc::super_call` —
+/// S-07 audit). The fall-back lookup against
+/// `cg.indices.class_bases` / `cg.indices.constructors` covers
+/// the diagnostic-only path where sema couldn't resolve (e.g.
+/// `super(...)` outside a derived class — already E0001'd).
 pub(super) fn super_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    args: &[HirExpr],
+    sc: &HirSuperCall,
 ) -> Result<(), CodegenError> {
-    let Some(class_id_raw) = cg.state.current_class else {
-        return Err(unsupported(msg::SUPER_OUTSIDE_CLASS));
-    };
-    let class_id = axle_hir::TypeId::new(class_id_raw);
-    let Some(&Some(base_id)) = cg.indices.class_bases.get(&class_id) else {
-        return Err(unsupported(msg::SUPER_BASE_MISSING));
-    };
-    let Some(&ctor_fid) = cg.indices.constructors.get(&base_id) else {
-        return Err(unsupported(msg::super_base_no_ctor(base_id.0)));
+    let ctor_fid = match sc.base_ctor {
+        Some(fid) => fid,
+        None => {
+            // Sema didn't pre-resolve : either there's no enclosing
+            // class / no base / no base ctor. Surface the same
+            // typed diagnostic as before so existing tests don't
+            // regress.
+            let Some(class_id_raw) = cg.state.current_class else {
+                return Err(unsupported(msg::SUPER_OUTSIDE_CLASS));
+            };
+            let class_id = axle_hir::TypeId::new(class_id_raw);
+            let Some(&Some(base_id)) = cg.indices.class_bases.get(&class_id) else {
+                return Err(unsupported(msg::SUPER_BASE_MISSING));
+            };
+            let Some(&fid) = cg.indices.constructors.get(&base_id) else {
+                return Err(unsupported(msg::super_base_no_ctor(base_id.0)));
+            };
+            fid
+        }
     };
     let base_ctor = cg.mcg.functions[ctor_fid.0 as usize];
 
@@ -40,7 +55,7 @@ pub(super) fn super_call<'ctx, 'hir>(
     let self_val = self_slot.read(&cg.mcg.builder, ptr_ty.into(), labels::LL_SUPER_SELF)?;
 
     // Lower the caller-supplied args and prepend `self`.
-    let lowered = cg.lower_args_prepended(self_val, args)?;
+    let lowered = cg.lower_args_prepended(self_val, &sc.args)?;
     cg.mcg
         .builder
         .build_call(base_ctor, &lowered, labels::LL_SUPER_CTOR)?;

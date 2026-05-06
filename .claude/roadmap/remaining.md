@@ -29,19 +29,12 @@ concrete sample that needs it.
 ## Priority 1 — LLVM-EH stricte (re-open when inkwell exposes funclets)
 
 The polling MVP for `try { … } catch (…)` is **shipped** and
-verified end-to-end on Windows MSVC. Mechanism details + LLVM-EH
-re-open conditions live in git history (commits `ebe662e` +
-`2305c8b`); the short version:
-
-- `__axle_throw` stashes into thread-local slots and returns
-  non-terminally.
-- `lower_llvm_call` wraps every user-fn / method call with
-  `emit_post_call_unwind_check`.
-- LLVM-EH stricte (`invoke` / `landingpad` / `resume` + MSVC SEH
-  funclets) is blocked on inkwell exposing `build_catch_pad` /
-  `build_catch_switch` / `build_cleanup_pad`. Re-open when those
-  ship or when the codegen is willing to call `LLVMBuildCatchPad`
-  / `LLVMBuildCatchSwitch` directly via `llvm-sys`.
+verified end-to-end on Windows MSVC. LLVM-EH stricte (`invoke` /
+`landingpad` / `resume` + MSVC SEH funclets) is blocked on
+inkwell exposing `build_catch_pad` / `build_catch_switch` /
+`build_cleanup_pad`. Re-open when those ship or when codegen is
+willing to call `LLVMBuildCatchPad` / `LLVMBuildCatchSwitch`
+directly via `llvm-sys`.
 
 Polling follow-up still open:
 
@@ -84,14 +77,9 @@ prelude?
 
 ## Priority 4 — Async refactor
 
-Thread-based concurrency is **live with arguments**:
-
-- `spawn fn(args...)` on any top-level function with primitive /
-  pointer / composite (boxed) args compiles end-to-end.
-- `await future` retrieves the i64 result and narrows.
-- Stdlib handle classes (AtomicInteger, UnboundedChannel, …)
-  work with their distinct i32-handle ABI.
-- `spawn new Class(args)` for user classes works.
+Thread-based concurrency is **live with arguments** (free fns,
+methods, constructors, composite returns, stdlib handle classes,
+fence-pinned acq_rel before spawn).
 
 Still open (priority order):
 
@@ -121,14 +109,14 @@ Still open (priority order):
 
 ## Audit maintenance — open items (2026-05-04 audit)
 
-Three audits landed in `.claude/audit/failures/`. Priority A1+A2
-are fully shipped (see git log `61fbbb9..HEAD`). What remains:
+A1 + A2 + A3 quick-wins shipped (see `git log 61fbbb9..HEAD`).
+Open ledger:
 
 ### Multi-day sema features
 
 - **B-SEMA-02** — `consume::check` branch-blind. Faux-positif E0280
   on `if/else` that consume separately. Fix : make `flow` the
-  default check. Multi-day rewrite.
+  default check. Multi-day rewrite ; tied to B-SEMA-06.
 - **B-SEMA-06** — flow ownership loop tracker faux-positifs on
   loops with rebind. Fix : scope-local LocalId tracking in the
   `meet`. Multi-day.
@@ -139,40 +127,18 @@ are fully shipped (see git log `61fbbb9..HEAD`). What remains:
 - **T-04** — Double `await` on the same future. Needs sema linear
   analysis. Multi-day.
 
-### Architectural rewrites (S-XX)
-
-Each is a multi-day refactor. None block correctness; all reduce
-coupling and improve test surface.
+### Architectural rewrites
 
 - **S-01** `LowerCtx` 14 pub fields. Split into
   `ProgramCtx` + `FunctionCtx<'p>` + `ExprCtx<'f>`.
-- **S-02** `program_codegen.rs` 826 L. Split into
-  `ctx/{program_codegen, llvm_caches, runtime_decls,
-  llvm_helpers, cleanup_orchestrator}.rs`.
-- **S-03** `EmitState` 280 L, 6 caches, no invariant tests
-  beyond the cross-pass suite. Split into `EmitStateLong` +
-  `EmitStateScoped` with snapshot/restore.
-- **S-04** `exceptions.rs` 567 L → `exceptions/{try_catch, throw,
-  unwind, dispatch, rethrow}.rs`.
-- **S-05** `expr/` 24 flat files → 7 thematic sub-dirs.
+- **S-03** `EmitState` 321 L, 6 caches. Split into
+  `EmitStateLong` + `EmitStateScoped` with snapshot/restore.
+- **S-05** `expr/` 24 flat files → 7 thematic sub-dirs (binary,
+  leaves, coerce, access, mem, control, calls). Mechanical
+  refactor touching ~87 cross-references.
 - **S-06** `hir_codegen/mod.rs` re-exports `ctx::*` at super::
   Each sub-module should `use super::ctx::ProgramCodegen`
-  explicitly.
-- **S-07** Enrich `HirSuperCall` with `base_class` + `base_ctor`
-  resolved by sema, so codegen reads instead of re-resolving.
-- **S-08** `callee_keeps_arg` in escape/collector too
-  conservative. Refine per-target-shape (Constructor / Method /
-  Free / Builtin / Import).
-
-### Cleanup orchestration
-
-- **B-CG-02** — Three cleanup-chain orderings (`exit.rs` /
-  `throw_stmt` / `rethrow`). Audit's R-01 corrected this to
-  intentional asymmetry, but it's untested. Fix : centralise in
-  `cleanup_orchestrator::emit_canonical_exit_chain` + add a
-  `synchronized + defer + throw` invariants test.
-- **B-CG-03** — `flush_pending_defers` doesn't snapshot/restore
-  state on `Err`. Fix : transactional pattern.
+  explicitly. ~31 importers ; mechanical churn.
 
 ### Deferred-with-rationale
 
@@ -188,12 +154,11 @@ coupling and improve test surface.
   insert. Intentional defensive guard. Converting to `Result`
   would ripple through every insert call site.
 
-### Visibility refactor (V-01..V-03)
+### Visibility refactor
 
-- **V-01..03** : `EmitState` / `ProgramCodegen::state` /
-  `IdTable::functions_by_name` exposed as `pub(crate)` direct.
-  Refactor toward method-API is invasive and laid for a
-  dedicated sprint.
+- **V-01..02** : `EmitState` / `ProgramCodegen::state` exposed
+  as `pub(crate)` direct. Refactor toward method-API is invasive
+  (~64 access sites) and laid for a dedicated sprint.
 
 ### Perf
 
@@ -215,8 +180,7 @@ coupling and improve test surface.
 - **I-02** `inkwell::types::BasicTypeEnum::ScalableVectorType`
   in match arms — silent dependency on ARM SVE LLVM types.
   Wait for inkwell to gate it behind a feature, or add an
-  `unimplemented_unreachable_branch!` macro that compiles to a
-  proper error.
+  `unimplemented_unreachable_branch!` macro.
 
 ### Workflow
 
@@ -234,11 +198,9 @@ Fixtures still missing for the rare-case scenarios:
 
 ---
 
-## SIMD — phases restantes
+## SIMD — Phase 3 + follow-ups
 
-Source : `axle_simd_spec.md`. Phase 0 (CPU native), Phase 1
-(`@noalias`), Phase 2 (`@vectorize` MVP + width + unroll), and
-Phase 4 (target detection) are DONE.
+Source : `axle_simd_spec.md`. Phase 0/1/2/4 DONE.
 
 ### Phase 3 — Types vectoriels (~1 semaine)
 
@@ -259,11 +221,9 @@ Phase 4 (target detection) are DONE.
 
 ## CLI / tooling
 
-### Sanitizers (~½ j)
+### Sanitizers
 
-- [ ] `--sanitize=address` — passer `-fsanitize=address` à `clang` lors du linking final.
-- [ ] `--sanitize=undefined` (UBSan).
-- [ ] `--sanitize=thread` (TSan).
+- [ ] `--sanitize=address` / `=undefined` / `=thread`.
 
 ### Debug info & assertions
 
@@ -275,116 +235,55 @@ Phase 4 (target detection) are DONE.
 
 ---
 
-## Stdlib redesign (Java-style)
+## Stdlib redesign — Phases 3-9
 
 Source : `.claude/audit/refonte/stdlib_redesign.md`. Phases 1-2
-landed. Open work:
+landed. Open phases:
 
-### Phase 3 — Strings (1-2 j)
+- **Phase 3** Strings (1-2 j) — `std/text/String.axle` +
+  `axle_stdlib/native/text.rs`, `class StringBuilder`, boxing
+  wrappers.
+- **Phase 4** IO (2-3 j) — `InputStream/OutputStream`,
+  `Reader/Writer`, `class File` enrichi, `Scanner`, `Console`.
+- **Phase 5** Collections (3-4 j) — wire `ArrayList/HashMap/HashSet`
+  to native impls, real `Iterator`, more containers (gated on
+  Generics).
+- **Phase 6** Concurrent (2 j) — `AtomicLong/Boolean/Reference<T>`,
+  `ReadWriteLock`, `Condition`, `CountDownLatch`, `Semaphore`,
+  `Executors`, `Future<T>` bridge, `Callable<T>`.
+- **Phase 7** Math / Random / Time (1-2 j) — `Math`, `Random`,
+  `Instant`, `Duration`, `LocalDateTime`.
+- **Phase 8** Optional / Result / Stream (gated on lambdas).
+- **Phase 9** Documentation & tests.
 
-`std/text/String.axle` + `axle_stdlib/native/text.rs` (length /
-trim / split / format / etc.), `class StringBuilder`, boxing
-wrappers `Integer/Long/Float/Double/Boolean/Char`.
-
-### Phase 4 — IO refait (2-3 j)
-
-Hiérarchies `InputStream`/`OutputStream` (raw bytes) and
-`Reader`/`Writer` (chars), `class File` enrichi, `class Scanner`,
-`class Console` facade, `class Path` (optional).
-
-### Phase 5 — Collections vraies impls (3-4 j)
-
-Brancher `ArrayList` / `HashMap` / `HashSet` côté Axle aux impls
-Rust de `axle_stdlib/native/collections.rs`. `Iterator` réel,
-`LinkedList`, `ArrayDeque`, `TreeMap/Set`, `LinkedHashMap/Set`
-(bloqué par Generics monomorphisation). `class Collections`
-static utilities. Éliminer les factory functions globales.
-
-### Phase 6 — Concurrent enrichi (2 j)
-
-`AtomicLong/Boolean/Reference<T>`, `class ReadWriteLock`,
-`Condition`, `CountDownLatch`, `Semaphore`, `class Executors`,
-`Future<T>` bridge, `interface Callable<T>`.
-
-### Phase 7 — Math / Random / Time (1-2 j)
-
-`class Math` complet, `class Random`, `class Instant`, `class
-Duration`, `class LocalDateTime`.
-
-### Phase 8 — Optional / Result / Stream (gated on lambdas)
-
-`class Optional<T>`, `class Result<T, E>`, `class Pair<A, B>`,
-`class Stream<T>`.
-
-### Phase 9 — Documentation & tests
-
-Doc-comments Markdown, samples par classe, `prelude.toml` mise à
-jour, `crates/axle_stdlib/README.md`.
-
-### Modules différés
-
-- `std/json` — `Json.parse` / `Json.stringify` + `JsonValue` ADT.
-- `std/regex` — `Pattern.compile` / `Matcher`.
-- `std/encoding` — Base64, hex.
-- `std/crypto` — SHA-256, HMAC.
-- `std/log` — Slf4j-style logger.
-- `std/db` — JDBC-style PreparedStatement / ResultSet.
+Modules différés : `std/json`, `std/regex`, `std/encoding`,
+`std/crypto`, `std/log`, `std/db`.
 
 ---
 
 ## Features manquantes (gated on bigger items)
 
-### Generics monomorphisation (~2 semaines)
-
-`MonoCache : HashMap<(FunctionId, Vec<HirType>), FunctionId>`
-dans sema, lower `AxleType::Named.generic_args` (présents en
-AST, ignorés aujourd'hui), re-lower bodies par instance.
-
-### Lambdas + closure conversion (~2 semaines)
-
-Closure conversion : générer fn anonyme + struct de capture pour
-les variables libres. Add `captures: Vec<LocalId>` à
-`HirLambda`. Walker `EscapeCollector::visit_expr` dédié pour
-`Lambda`. Branche `hir_codegen/pending.rs::FEATURE_LAMBDA` →
-vraie impl.
-
-### Enums avec données + match exhaustif (~2 semaines)
-
-Tagged-struct repr `{ i32 tag, ptr payload }`,
-`HirExprKind::EnumVariantCtor`, pattern destructuring with
-`HirPattern::EnumVariant`, sema exhaustiveness for closed
-variant sets.
-
-### Match étendu (~1 semaine)
-
-Range pattern `0..10` → `icmp sge + slt`. Struct pattern → GEP +
-field comparisons. Enum variant pattern (depends on Enums).
-
-### ImplBlock lowering (~1 semaine)
-
-Lower `axle_ast/src/declaration/impl_block.rs` (parsé, pas
-lowered).
-
-### Async Block
-
-Branche `hir_codegen/pending.rs::FEATURE_ASYNC_BLOCK`. Coroutine
-state-machine lowering pour `async fn`. Depends on closure
-conversion.
-
-### Optimisations HIR manquantes
-
-- **Dead store elimination** au HIR — déjà détecté en warning
-  `unused_variable`, passer à élagage effectif.
-- **Loop strength reduction** — `for (i of 0..n) { idx = i*stride+base; ... }`
-  → réécrire en induction variable directe.
-
-### Réseau & I/O stdlib
-
-Wrapper les primitives TCP / HTTP (handle `i32` opaque dans
-`axle_stdlib/native/net.rs`) dans des classes Axle ergonomiques.
-Couvert par stdlib redesign Phase 4.
-
-### Effort × Impact récap
+- **Generics monomorphisation** (~2 semaines) —
+  `MonoCache : HashMap<(FunctionId, Vec<HirType>), FunctionId>`
+  dans sema, lower `AxleType::Named.generic_args`, re-lower
+  bodies par instance.
+- **Lambdas + closure conversion** (~2 semaines) — fn anonyme +
+  struct de capture. `captures: Vec<LocalId>` à `HirLambda`.
+  Walker `EscapeCollector` dédié.
+- **Enums avec données + match exhaustif** (~2 semaines) —
+  tagged-struct `{ i32 tag, ptr payload }`,
+  `HirExprKind::EnumVariantCtor`, pattern destructuring,
+  exhaustiveness for closed variant sets.
+- **Match étendu** (~1 semaine) — Range pattern, Struct pattern,
+  Enum variant pattern (depends on Enums).
+- **ImplBlock lowering** (~1 semaine) — lower
+  `axle_ast/src/declaration/impl_block.rs`.
+- **Async Block** — coroutine state-machine. Depends on closure
+  conversion.
+- **HIR optimisations** — Dead-store elimination, Loop strength
+  reduction.
+- **Réseau & I/O stdlib** — wrap TCP / HTTP primitives. Covered
+  by stdlib redesign Phase 4.
 
 | Feature | Effort | Impact |
 |---|---|---|
@@ -404,29 +303,25 @@ Couvert par stdlib redesign Phase 4.
 ### Moyennes difficulté + gains réels
 
 - **`!alias.scope` / `!noalias` metadata sur les distinct calloc
-  results** — étend Opt A en attachant des scopes d'aliasing
-  distincts à chaque local heap-typé. Gain attendu : matmul
-  vectorisable même quand LLVM-O2 hésite.
+  results** — étend Opt A. Gain : matmul vectorisable même quand
+  LLVM-O2 hésite.
 - **Loop strength reduction au sema** — détecte
-  `(loop_var * const) + invariant` dans le corps de boucle et
-  émet une induction variable. Gain : **20-40%** sur matmul /
-  Pascal / GoL à -O0. ~1 jour côté sema.
+  `(loop_var * const) + invariant`. Gain : **20-40%** sur matmul
+  / Pascal / GoL à -O0. ~1 jour côté sema.
 - **Stack-promote fixed-size arrays** (`Opt G`) — étendre
-  `escape::promote_stack_allocations` aux `HirArrayRepeat`
-  petits (≤ 4 KB) qui ne s'échappent pas. Demande une nouvelle
-  variante HIR + un walker escape dédié. Gain : **20-30%** sur
-  les samples qui font beaucoup d'array temporaires.
+  `escape::promote_stack_allocations` aux `HirArrayRepeat` ≤ 4 KB
+  qui ne s'échappent pas. Gain : **20-30%** sur arrays
+  temporaires.
 
 ### Multi-jours
 
 - **Vrai mem2reg sema-side** — phi node SSA construction au
-  header de chaque loop pour les locals mutés. **Le** gros
-  bottleneck à -O0. Gain attendu **2-3×** sur le ratio O0/O2.
-  Multi-jours.
+  header de chaque loop. **Le** gros bottleneck à -O0. Gain
+  attendu **2-3×** sur le ratio O0/O2.
 - **Const propagation HIR-side** — propager littéraux à travers
   les locals.
-- **Inline expansion non-trivial** — étendre `inline_trivial`
-  aux fns de 2-3 statements simples.
+- **Inline expansion non-trivial** — étendre `inline_trivial` aux
+  fns de 2-3 statements simples.
 
 ---
 
@@ -441,7 +336,6 @@ Couvert par stdlib redesign Phase 4.
 - [ ] Smoke test: `cargo run -p axle_cli -- build
       tests/samples/compile_pass/control_flow/try_catch_basic.axle`
       + run → prints `in try` then `after`, exit 0.
-- [ ] Next in priority order: pick from the open lists above.
 
 ---
 

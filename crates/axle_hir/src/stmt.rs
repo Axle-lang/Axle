@@ -255,9 +255,23 @@ pub struct HirSynchronizedStmt {
 }
 
 /// `super(args);` payload — inside a derived-class constructor.
+///
+/// Sema resolves `base_class` + `base_ctor` once at lowering time
+/// (S-07 audit) so codegen reads them directly instead of
+/// re-walking `class_bases` / `constructors` indices on every
+/// site. Both stay `Option` so a diagnostic-only path (e.g.
+/// `super(...)` outside a class — already E0001'd) can produce
+/// well-formed HIR with `None` placeholders.
 #[derive(Debug, Clone)]
 pub struct HirSuperCall {
     pub args: Vec<HirExpr>,
+    /// Resolved base class. `None` when the surrounding context
+    /// has no base or sema couldn't resolve it (diag already
+    /// raised).
+    pub base_class: Option<crate::ids::TypeId>,
+    /// Resolved base-class constructor. `None` when `base_class`
+    /// is `None` or the base has no `__ctor` registered.
+    pub base_ctor: Option<crate::ids::FunctionId>,
 }
 
 /// Pattern binding the iteration variable in a `for-of` / `for-in`.

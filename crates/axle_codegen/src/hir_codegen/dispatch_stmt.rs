@@ -147,9 +147,7 @@ pub(super) fn lower<'ctx, 'hir>(
             // Statement itself emits no IR — the body is deferred.
             Ok(())
         }
-        HirStmtKind::SuperCall(axle_hir::HirSuperCall { args }) => {
-            super::super_call::super_call(cg, args)
-        }
+        HirStmtKind::SuperCall(sc) => super::super_call::super_call(cg, sc),
         HirStmtKind::Unset(_) => Err(unsupported(msg::UNSUPPORTED_UNSET)),
         HirStmtKind::NestedItem(item) => match item {
             // Nested functions are lifted to the top of

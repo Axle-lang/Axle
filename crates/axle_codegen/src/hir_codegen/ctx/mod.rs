@@ -26,7 +26,9 @@ mod cache_api;
 mod cleanup_chain;
 mod emit_fn_ctx;
 mod emit_state;
+mod llvm_helpers;
 mod program_codegen;
+mod resolve;
 mod runtime_attrs;
 
 pub(crate) use emit_fn_ctx::EmitFnCtx;
