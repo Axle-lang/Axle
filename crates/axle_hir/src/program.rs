@@ -352,6 +352,24 @@ impl HirProgram {
         &self.functions[id.0 as usize]
     }
 
+    /// `true` when the function `id` is in the analyzer's `may_throw`
+    /// set — i.e. its body can possibly propagate an exception to
+    /// the caller. Codegen consults this at every call site to
+    /// decide whether the post-call `axle_has_exception` polling
+    /// check is needed (skipped for statically-pure callees).
+    ///
+    /// Wraps the underlying `HashSet<FunctionId>` so the
+    /// representation can migrate to a per-function `bool` field on
+    /// [`HirFunction`] later (audit P3.5) without touching the
+    /// dozen-plus call sites that ask this question. Returns `false`
+    /// when the analyzer has not run yet (empty set means
+    /// "no analysis"); see the field doc on [`HirProgram::may_throw`]
+    /// for how that conservativeness composes with codegen's
+    /// always-instrument fallback.
+    pub fn may_throw_for(&self, id: FunctionId) -> bool {
+        self.may_throw.contains(&id)
+    }
+
     /// Look up a type definition by id.
     pub fn type_def(&self, id: TypeId) -> &HirTypeDef {
         &self.types[id.0 as usize].1

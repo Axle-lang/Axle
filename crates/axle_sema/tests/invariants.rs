@@ -175,7 +175,7 @@ fn pure_helper_marked_non_throwing() {
         .map(|f| f.id)
         .expect("pure_add must exist in HIR");
     assert!(
-        !hir.may_throw.contains(&pure_add_id),
+        !hir.may_throw_for(pure_add_id),
         "pure_add was incorrectly flagged as may_throw — codegen \
          won't skip the post-call exception poll"
     );
@@ -219,7 +219,7 @@ fn inline_trivial_runs_before_may_throw() {
         .map(|f| f.id)
         .expect("caller must exist");
     assert!(
-        !hir.may_throw.contains(&caller_id),
+        !hir.may_throw_for(caller_id),
         "caller incorrectly flagged may_throw after inline_trivial — \
          pass ordering may be broken"
     );
@@ -296,7 +296,7 @@ fn may_throw_is_transitively_closed() {
         .map(|f| f.id)
         .expect("middle must exist");
     assert!(
-        hir.may_throw.contains(&middle_id),
+        hir.may_throw_for(middle_id),
         "middle calls leaf which throws — may_throw must close \
          transitively, otherwise codegen's post-call skip would \
          silently drop the propagated exception"

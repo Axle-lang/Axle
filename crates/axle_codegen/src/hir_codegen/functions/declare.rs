@@ -47,7 +47,7 @@ fn apply_nounwind_if_pure<'ctx, 'hir>(
     if f.is_native {
         return;
     }
-    if cg.hir.may_throw.contains(&f.id) {
+    if cg.hir.may_throw_for(f.id) {
         return;
     }
     let nounwind_kind = inkwell::attributes::Attribute::get_named_enum_kind_id("nounwind");

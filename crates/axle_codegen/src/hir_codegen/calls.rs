@@ -110,7 +110,7 @@ fn call_is_pure<'ctx, 'hir>(
         HirCallTarget::Function(id) => *id,
         _ => return false,
     };
-    if cg.hir.may_throw.contains(&id) {
+    if cg.hir.may_throw_for(id) {
         return false;
     }
     args.iter().all(|a| is_by_value_scalar(&a.ty))
@@ -162,7 +162,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     // ARE indexed in `program.functions`), so both participate in
     // the skip; only the rare `None`-keyed path keeps the check.
     let skip_check = match callee_id {
-        Some(id) => !cg.hir.may_throw.contains(&id),
+        Some(id) => !cg.hir.may_throw_for(id),
         None => false,
     };
     if !skip_check {

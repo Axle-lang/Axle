@@ -352,7 +352,7 @@ fn invoke_ctor<'ctx, 'hir>(
         // user fn — consult `may_throw` to decide whether the
         // post-call check is needed. Pure ctors (e.g. `constructor(x:
         // i32) { this.x = x }`) get no instrumentation.
-        if cg.hir.may_throw.contains(&ctor_fid) {
+        if cg.hir.may_throw_for(ctor_fid) {
             super::exceptions::emit_post_call_unwind_check(cg)?;
         }
     }
