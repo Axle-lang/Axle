@@ -154,7 +154,7 @@ scepticisme actif).
 **HIR — détails non explorés** :
 - **H-01** `HirPattern::Unsupported(&'static str)` — pas de doc-comment listant les patterns non-mappés.
 - **H-02** `HirVisit` ne supporte pas les exit hooks (`visit_expr_post`).
-- **H-03** `HirStmtKind::NestedItem` — implication "no closure capture" non documentée.
+- [x] **H-03** ✅ `HirStmtKind::NestedItem` doc-comment now spells out the closure-capture restriction (sema fires E0002 on outer-binding refs) + the Type variant's codegen rejection.
 - **H-04** `HirCallTarget::Lambda` / `Import` acceptés en HIR mais rejetés codegen — asymétrie.
 - **H-05** ABI symbols cohérence sema (`fn_name::*`) ↔ codegen (`symbol::*`) à audit.
 

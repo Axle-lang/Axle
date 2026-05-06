@@ -114,7 +114,10 @@ fn locate_windows_linker() -> Result<&'static str, CodegenError> {
         return Ok(LINKER_WINDOWS_CMD);
     }
     Err(emit_err(
-        "Could not find lld-link.exe. Install LLVM 18 or ensure lld-link is in PATH.",
+        "Could not find lld-link.exe. Install a recent LLVM (any version with \
+         lld) or ensure lld-link is in PATH. On Linux→Windows cross-compile, \
+         use `clang -target x86_64-pc-windows-msvc -fuse-ld=lld-link` or invoke \
+         `lld -flavor link` directly.",
     ))
 }
 

@@ -142,6 +142,14 @@ pub enum HirStmtKind {
     /// A nested declaration (`fn`, `class`, `struct`, …) appearing
     /// inside a function body. Stored by its HirProgram index so the
     /// statement list stays shallow.
+    ///
+    /// **Closure-capture is unsupported**: a nested `fn` lowered to
+    /// a top-level [`crate::HirFunction`] cannot reach the enclosing
+    /// function's locals. Sema emits E0002 (`undefined_variable`)
+    /// when the body refers to an outer binding. The
+    /// [`NestedItemRef::Type`] variant is rejected by codegen with
+    /// `Unsupported(UNSUPPORTED_NESTED_TYPE)` — only nested
+    /// functions reach a real lowering.
     NestedItem(NestedItemRef),
 
     /// Sema emitted a diagnostic on this statement but kept the block

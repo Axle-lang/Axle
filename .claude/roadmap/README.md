@@ -60,26 +60,39 @@ blocked on inkwell exposing the funclet primitives — see
 
 Top open items in priority order:
 
-1. **Audit maintenance Priority 1** (NEW, 2026-05-04) — fix
-   immédiat (semaine 1) : B-CG-12 (struct_init UB silencieux,
-   XS), B-CG-13 (spawn size_guess fallback Err, XS), T-02
-   (spawn native fn check, XS), B-CG-01 (sync frame leak via
-   RAII, M), B-SEMA-10 (stdlib metadata diag explicite, S).
-   Voir [`remaining.md`](remaining.md) §"Audit maintenance".
-2. **Audit maintenance Priority 2** — sprint (sem 2-3) :
-   B-CG-04, B-CG-08, B-CG-11, B-CG-14, B-SEMA-01, B-SEMA-03.
-3. **LSP Phase 5 salsa** — Priority 2 historique, 1-2 weeks.
-   Debounced full re-analysis is the current fallback.
-4. **stdlib `Range<T>`** — Priority 3, blocked on design
-   decision (inclusive flag? iterator trait?).
-5. **Async refactor** — Priority 4. TryCatch polling unblocks
-   panic propagation; remaining spawn / async-block items are
+1. **Audit maintenance Priority A1 + A2** (2026-05-04) — ✅ ALL
+   SHIPPED (2026-05-05). 9 bugs landed in 11 commits :
+   B-CG-12/13/01/04/08/11/14/05/22 + T-02 + B-SEMA-10. Plus
+   3 already-fixed audit items confirmed (B-SEMA-01/07/08/09)
+   and 2 skipped with rationale (B-SEMA-03 design / B-SEMA-11
+   would-cause-false-positive).
+2. **Audit maintenance Priority A3 quick-wins** — ✅ shipped :
+   B-CG-06/17/18/21, T-03, N-01/02/03, W-03, Doc-01/02/04/05/06,
+   Perf-02, H-03, Doc-04, I-01/P-01 hint, Import sentinel doc.
+3. **Audit maintenance Priority A3 deferred / multi-jour** :
+   - **B-CG-02/03** — cleanup ordering canonicalisation (large)
+   - **B-CG-19** — linker timeout (deps decision)
+   - **B-CG-20** — opt_level threading (entry-point churn)
+   - **T-01** — spawn-borrow capture sema diagnostic (multi-day)
+   - **T-04** — double-await linear analysis (multi-day)
+   - **S-01..08** — architectural rewrites (LowerCtx split,
+     program_codegen split, EmitState split, exceptions split,
+     expr/ hierarchy)
+   - **W-02** — cross-pass invariants test suite
+   - **N-04/05, B-CG-15/16** — language-spec decisions on
+     overflow / fdiv / negative count semantics
+4. **LSP Phase 5 salsa** — 1-2 weeks. Debounced full re-analysis
+   is the current fallback.
+5. **stdlib `Range<T>`** — blocked on design (inclusive flag?
+   iterator trait?).
+6. **Async refactor** — TryCatch polling unblocks panic
+   propagation; remaining spawn / async-block items are
    independent.
-6. **Polling follow-ups** — `readonly` attr on
-   `axle_has_exception` (blocked by inkwell exposing the
-   typed `memory(read)` builder) + spawn-thunk coverage.
-   Per-fn `may_throw` analysis already shipped (Opt H).
-7. **Real LLVM-EH** — re-open when inkwell exposes MSVC SEH
+7. **Polling follow-ups** — `readonly` attr on
+   `axle_has_exception` (blocked by inkwell exposing the typed
+   `memory(read)` builder) + spawn-thunk coverage. Per-fn
+   `may_throw` analysis already shipped (Opt H).
+8. **Real LLVM-EH** — re-open when inkwell exposes MSVC SEH
    funclets.
 
 ---
