@@ -201,7 +201,7 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
         let run_ms = run_started.elapsed().as_millis();
         if timed_out {
             live_log(&format!(
-                "  ✗ build {:>5} ms · run {:>4} ms · {} (TIMEOUT after {}s)",
+                "  FAIL build {:>5} ms | run {:>4} ms | {} (TIMEOUT after {}s)",
                 compile_ms,
                 run_ms,
                 name,
@@ -214,12 +214,12 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
         if actual == Some(expected) {
             checked += 1;
             live_log(&format!(
-                "  ✓ build {:>5} ms · run {:>4} ms · {} (exit {})",
+                "  ok build {:>5} ms | run {:>4} ms | {} (exit {})",
                 compile_ms, run_ms, name, expected
             ));
         } else {
             live_log(&format!(
-                "  ✗ build {:>5} ms · run {:>4} ms · {} (expected {}, got {:?})",
+                "  FAIL build {:>5} ms | run {:>4} ms | {} (expected {}, got {:?})",
                 compile_ms, run_ms, name, expected, actual
             ));
             // Surface the captured output on failure so the user can
@@ -261,13 +261,37 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
     );
 }
 
-/// Per-file progress is written to stderr (unbuffered) so `cargo test
-/// -- --nocapture` streams sample names live instead of dumping the
-/// whole batch at the end. Set `AXLE_TEST_QUIET=1` to suppress.
+/// Per-file progress for the long-running sample harnesses.
+///
+/// `cargo test` captures stdout/stderr by default — `eprintln!`
+/// only surfaces *after* the test finishes (or never, on success).
+/// To make the per-sample names actually scroll in real time
+/// without forcing every contributor to remember `-- --nocapture`,
+/// write through the OS console device (`CONOUT$` on Windows,
+/// `/dev/tty` on Unix), which bypasses cargo's stdio redirection.
+/// Falls back to plain `eprintln!` when the device can't be opened
+/// (CI runners without a controlling terminal).
+///
+/// Set `AXLE_TEST_QUIET=1` to suppress the stream entirely.
 fn live_log(line: &str) {
-    if std::env::var_os("AXLE_TEST_QUIET").is_none() {
-        eprintln!("{}", line);
+    if std::env::var_os("AXLE_TEST_QUIET").is_some() {
+        return;
     }
+    use std::io::Write;
+    static CON: std::sync::OnceLock<std::sync::Mutex<Option<std::fs::File>>> =
+        std::sync::OnceLock::new();
+    let path = if cfg!(windows) { "CONOUT$" } else { "/dev/tty" };
+    let cell = CON.get_or_init(|| {
+        std::sync::Mutex::new(std::fs::OpenOptions::new().write(true).open(path).ok())
+    });
+    if let Ok(mut guard) = cell.lock() {
+        if let Some(f) = guard.as_mut() {
+            let _ = writeln!(f, "{}", line);
+            let _ = f.flush();
+            return;
+        }
+    }
+    eprintln!("{}", line);
 }
 
 #[test]
@@ -296,10 +320,10 @@ fn compile_pass_samples_pass_full_pipeline() {
         let elapsed_ms = started.elapsed().as_millis();
         if outcome.is_ok() {
             success_count += 1;
-            live_log(&format!("  ✓ {:>5} ms  {}", elapsed_ms, name));
+            live_log(&format!("  ok {:>5} ms  {}", elapsed_ms, name));
         } else {
             failures.push(name.clone());
-            live_log(&format!("  ✗ {:>5} ms  {}", elapsed_ms, name));
+            live_log(&format!("  FAIL {:>5} ms  {}", elapsed_ms, name));
         }
     }
 
@@ -398,14 +422,14 @@ fn compile_fail_samples_fail_as_expected() {
                 Some(code) => format!("expected {}", code),
                 None => "any error (no EXPECT_ERROR header)".into(),
             };
-            live_log(&format!("  ✓ {:>5} ms  {} ({})", elapsed_ms, name, label));
+            live_log(&format!("  ok {:>5} ms  {} ({})", elapsed_ms, name, label));
         } else {
             let detail = match expected.as_deref() {
                 Some(code) => format!("expected {}, got {}", code, outcome_summary(&outcome)),
                 None => "should have failed but passed".into(),
             };
             failures.push(format!("{}: {}", name, detail));
-            live_log(&format!("  ✗ {:>5} ms  {} ({})", elapsed_ms, name, detail));
+            live_log(&format!("  FAIL {:>5} ms  {} ({})", elapsed_ms, name, detail));
         }
     }
 
