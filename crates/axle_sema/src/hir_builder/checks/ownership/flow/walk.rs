@@ -42,12 +42,26 @@ pub(crate) fn walk_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut Stat
 fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut State) {
     const MAX_LOOP_ITERS: u32 = 8;
     let errors_before = t.errors.len();
+    // Body-introduced `let` bindings are scope-local to one
+    // iteration: a `let b = make_box(); consume(b);` shape rebinds
+    // `b` to a fresh value at the start of every turn, so the
+    // analyser must not let iter N's `b: Consumed` (or
+    // `MaybeConsumed`) leak into iter N+1's entry state via the
+    // fixpoint meet. Collect once before iterating; forget after
+    // each `walk_block` and before the meet.
+    let mut body_locals: Vec<u32> = Vec::new();
+    collect_body_locals(body, &mut body_locals);
+
     let mut iterations = 0;
     let mut converged = false;
     for _ in 0..MAX_LOOP_ITERS {
         iterations += 1;
         let prev = state.clone();
         walk_block(t, body, state);
+        // Drop body-local entries before the meet so a fresh
+        // iteration's rebind starts from a clean slot rather than
+        // widening with the previous iteration's terminal state.
+        state.forget_local_keys(&body_locals);
         // Branch-join the post-body state with the entry state, so
         // bindings that disagree across iterations widen to
         // `MaybeConsumed` (or `Dropped` / etc., per `meet`).
@@ -86,6 +100,56 @@ fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut Sta
         }
     }
     dedupe_errors_from(t.errors, errors_before);
+}
+
+/// Recursively gather every `LocalId` introduced by a
+/// `VariableDecl` reachable from `block` (through nested
+/// `if`/`else`/`while`/`for`/`switch`/`block` statements). Used by
+/// `walk_loop_body_fixpoint` to know which bindings to forget
+/// between iterations so the lattice doesn't smear a body-local's
+/// terminal state into the next turn's entry.
+fn collect_body_locals(block: &HirBlock, out: &mut Vec<u32>) {
+    for s in &block.stmts {
+        collect_stmt_locals(s, out);
+    }
+}
+
+fn collect_stmt_locals(stmt: &HirStmt, out: &mut Vec<u32>) {
+    match &stmt.kind {
+        HirStmtKind::VariableDecl(v) => out.push(v.local.0),
+        HirStmtKind::If(i) => {
+            collect_body_locals(&i.then_block, out);
+            if let Some(b) = &i.else_block {
+                collect_body_locals(b, out);
+            }
+            if let Some(ei) = &i.else_if {
+                collect_stmt_locals(ei, out);
+            }
+        }
+        HirStmtKind::While(w) => collect_body_locals(&w.body, out),
+        HirStmtKind::DoWhile(dw) => collect_body_locals(&dw.body, out),
+        HirStmtKind::ForLoop(fl) => {
+            if let Some(init) = &fl.init {
+                collect_stmt_locals(init, out);
+            }
+            collect_body_locals(&fl.body, out);
+        }
+        HirStmtKind::ForOf(fo) => collect_body_locals(&fo.body, out),
+        HirStmtKind::ForIn(fi) => collect_body_locals(&fi.body, out),
+        HirStmtKind::Switch(sw) => {
+            for c in &sw.cases {
+                collect_body_locals(&c.body, out);
+            }
+            if let Some(d) = &sw.default {
+                collect_body_locals(d, out);
+            }
+        }
+        HirStmtKind::Block(b) => collect_body_locals(b, out),
+        // Other variants either don't introduce locals or are
+        // explicitly out-of-scope for the ownership tracker
+        // (try/catch, defer, synchronized, …) — see `walk_stmt`.
+        _ => {}
+    }
 }
 
 /// Statement-level walker.
