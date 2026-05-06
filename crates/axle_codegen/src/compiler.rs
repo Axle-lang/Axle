@@ -73,8 +73,7 @@ impl OptLevel {
     /// `O0` returns `""` because `run_ir_passes` short-circuits
     /// before consulting the spec — kept consistent for type safety.
     /// Centralised here so the string survives only at the LLVM
-    /// boundary, not as a magic literal at the call site (I-03
-    /// audit follow-up).
+    /// boundary, not as a magic literal at the call site.
     pub(crate) fn pass_pipeline_spec(self) -> &'static str {
         match self {
             Self::O0 => "",

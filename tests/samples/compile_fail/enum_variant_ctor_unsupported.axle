@@ -1,9 +1,8 @@
 // EXPECT_ERROR: E0001
-// E0001: Variant constructors with payload data (`Some(42)`,
+// Variant constructors with payload data (`Some(42)`,
 // `Color::Mixed(r, g, b)`, …) are not yet lowered. Sema rejects the
 // call shape with a typed diagnostic instead of letting the user
-// hit `expression is not callable` — the actual feature is tracked
-// in `axle_unfinished_audit.md` §1.2.
+// hit `expression is not callable`.
 
 enum Result {
     Ok(i32),

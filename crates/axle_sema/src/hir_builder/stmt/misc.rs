@@ -77,9 +77,9 @@ pub fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> Hir
         .iter()
         .map(|a| expr::convert_expression(ctx, a))
         .collect();
-    // S-07 : pre-resolve the base class + ctor at sema time so
-    // codegen reads them straight off the HIR instead of re-walking
-    // the class_bases / constructors indices for every super(args)
+    // Pre-resolve the base class + ctor at sema time so codegen
+    // reads them straight off the HIR instead of re-walking the
+    // class_bases / constructors indices for every super(args)
     // site. `None` placeholders are kept for the diagnostic-only
     // path (super(...) outside a derived class — already E0001'd
     // above).

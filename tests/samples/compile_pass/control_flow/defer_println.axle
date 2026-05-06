@@ -1,4 +1,4 @@
-// Test: defer runs at function exit in LIFO order (audit V4 H.1).
+// Test: defer runs at function exit in LIFO order.
 //
 // Expected stdout:
 //   start

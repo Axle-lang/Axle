@@ -558,12 +558,11 @@ pub struct HirAwait {
 
 /// Which callable a `Call` resolves to.
 ///
-/// **Variant support asymmetry (H-04 audit note)**: not every
-/// variant is currently lowered by codegen. `Function` / `Method` /
-/// `Constructor` / `Builtin` are fully supported. `Lambda` and
-/// `Import` are accepted by sema (so analysis on partial programs
-/// keeps walking) but rejected by `axle_codegen::hir_codegen::calls`
-/// with `Unsupported(call_target_not_implemented(...))`. The HIR is
+/// Variant support asymmetry: `Function` / `Method` / `Constructor`
+/// / `Builtin` are fully supported. `Lambda` and `Import` are
+/// accepted by sema (so analysis on partial programs keeps walking)
+/// but rejected by `axle_codegen::hir_codegen::calls` with
+/// `Unsupported(call_target_not_implemented(...))`. The HIR is
 /// deliberately more expressive than the backend so closure
 /// conversion / link-time import resolution can land independently
 /// without retooling the IR shape.

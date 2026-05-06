@@ -1,10 +1,10 @@
 //! Collections framework — fast single-threaded types and their
 //! mutex-protected siblings.
 //!
-//! The split is the audit's §1.7 fix: `ArrayList<T>` was previously
-//! the only shape, and it carried `Arc<Mutex<Vec<T>>>`, paying a
-//! mutex on every operation even in single-thread code (~10-20× slower
-//! than a bare `Vec<T>`). The redesign exposes:
+//! `ArrayList<T>` was previously the only shape, and it carried
+//! `Arc<Mutex<Vec<T>>>`, paying a mutex on every operation even
+//! in single-thread code (~10-20× slower than a bare `Vec<T>`).
+//! The redesign exposes:
 //!
 //! * [`List<T>`] / [`Map<K, V>`] / [`Set<T>`] — single-threaded fast
 //!   path. Backed by a plain `Vec<T>` / `StdHashMap` / `StdHashSet`,
@@ -433,9 +433,9 @@ impl<T: Eq + Hash + Clone> Default for ConcurrentSet<T> {
 //
 // The user-facing `axle_stdlib::ArrayList` / `HashMap` / `HashSet` names
 // keep their previous behaviour (mutex-protected). When the .axle-side
-// stdlib redesign (Phase 5) wires real impls to these symbols, callers
-// can opt into the fast `List` / `Map` / `Set` shapes by name. Removing
-// the aliases happens once user code has been audited for the cost.
+// stdlib redesign wires real impls to these symbols, callers can opt
+// into the fast `List` / `Map` / `Set` shapes by name. Removing the
+// aliases happens once existing user code has been migrated.
 
 pub type ArrayList<T> = ConcurrentList<T>;
 pub type HashMap<K, V> = ConcurrentMap<K, V>;

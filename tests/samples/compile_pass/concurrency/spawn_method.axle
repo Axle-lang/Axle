@@ -1,8 +1,8 @@
 // EXPECTED_EXIT: 42
-// Audit W5.6: `spawn obj.method(args)` packs the receiver as
-// `args[0]` per the method-call HIR contract — the thunk's
-// existing GEP/load walk handles it alongside user args, no
-// special receiver-capture code path needed.
+// `spawn obj.method(args)` packs the receiver as `args[0]` per
+// the method-call HIR contract — the thunk's existing GEP/load
+// walk handles it alongside user args, no special
+// receiver-capture code path needed.
 class Counter {
     value : i32,
 

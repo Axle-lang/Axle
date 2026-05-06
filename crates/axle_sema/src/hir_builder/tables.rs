@@ -99,8 +99,10 @@ impl IdTable {
 
     /// Guard fired by every typed inserter. `assert!` (not
     /// `debug_assert!`) so the freeze contract is enforced in
-    /// release builds — a tooling regression that bypasses the
-    /// pre-passes gets caught instead of silently producing a corrupt HIR.
+    /// release builds — every caller is internal to the sema
+    /// pipeline (user input never reaches this guard), so the
+    /// abort catches structural violations the regular
+    /// diagnostic channel can't represent.
     fn assert_unfrozen(&self, what: &str) {
         assert!(
             !self.frozen,

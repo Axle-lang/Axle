@@ -5,7 +5,7 @@
 //! and the post-store cache update share their implementations
 //! with the compound-assignment path.
 //!
-//! ## Overflow (B-CG-16, see N-05)
+//! ## Overflow
 //!
 //! The `+ 1` / `- 1` step is emitted via `apply_arith_op` — same
 //! `add` / `sub` instructions as bare `x = x + 1`, no `nsw` / `nuw`

@@ -257,11 +257,11 @@ pub struct HirSynchronizedStmt {
 /// `super(args);` payload — inside a derived-class constructor.
 ///
 /// Sema resolves `base_class` + `base_ctor` once at lowering time
-/// (S-07 audit) so codegen reads them directly instead of
-/// re-walking `class_bases` / `constructors` indices on every
-/// site. Both stay `Option` so a diagnostic-only path (e.g.
-/// `super(...)` outside a class — already E0001'd) can produce
-/// well-formed HIR with `None` placeholders.
+/// so codegen reads them directly instead of re-walking
+/// `class_bases` / `constructors` indices on every site. Both stay
+/// `Option` so a diagnostic-only path (e.g. `super(...)` outside a
+/// class — already E0001'd) can produce well-formed HIR with
+/// `None` placeholders.
 #[derive(Debug, Clone)]
 pub struct HirSuperCall {
     pub args: Vec<HirExpr>,

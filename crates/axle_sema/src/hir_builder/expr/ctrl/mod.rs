@@ -1,8 +1,7 @@
-//! Control-flow expressions, grouped per the S-05 audit
-//! recommendation : block / ternary / async block / match /
-//! lambda. The match + lambda lowerings live in dedicated
-//! sub-modules below ; the block / ternary / async-block
-//! triple stays inline because all three share the
+//! Control-flow expressions: block / ternary / async block /
+//! match / lambda. The match + lambda lowerings live in
+//! dedicated sub-modules below ; the block / ternary /
+//! async-block triple stays inline because all three share the
 //! `HirConditional` / block-expression machinery.
 
 pub mod lambda;

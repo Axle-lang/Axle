@@ -5,8 +5,7 @@
 >
 > **Prereq** : Parser (03) + AST (02) complete.
 >
-> **Status** : HIR-first pipeline; the original 6-pass AST
-> analyser retired in audit v4 / v5. Everything below reflects
+> **Status** : HIR-first pipeline. Everything below reflects
 > the code as shipped.
 
 ---
@@ -18,36 +17,44 @@
 
 pub type SemanticResult<T> = Result<T, Vec<SemanticError>>;
 
-// Unified entry — every other analyze* variant is a thin wrapper.
+// The single entry point. Callers build an `AnalyzeOptions` via
+// the constructors below and pass it through.
 pub fn analyze_with_opts(
     program: &axle_ast::Program,
     opts: AnalyzeOptions<'_>,
 ) -> SemanticResult<axle_hir::HirProgram>;
 
-// Shortcuts:
-pub fn analyze(program: &Program)
-    -> SemanticResult<HirProgram>;
-pub fn analyze_with_stdlib(program: &Program, meta: StdlibMetadata)
-    -> SemanticResult<HirProgram>;
-pub fn analyze_stdlib_module(program: &Program)
-    -> SemanticResult<HirProgram>;
-
 // Options struct (lives in hir_builder, re-exported):
 pub struct AnalyzeOptions<'a> {
     pub stdlib_meta: Option<&'a StdlibMetadata>,
     pub is_stdlib_module: bool,
+    pub check_flow_ownership: bool,
+    pub inline_trivial: bool,
+    pub simd_capabilities: Option<SimdCapabilities>,
+}
+
+impl<'a> AnalyzeOptions<'a> {
+    pub fn for_user() -> Self;                                // user crate
+    pub fn for_stdlib() -> Self;                              // building stdlib
+    pub fn with_stdlib(meta: &'a StdlibMetadata) -> Self;     // user + stdlib loaded
+    pub fn with_flow_ownership(self, enabled: bool) -> Self;  // builder
+    pub fn with_inline_trivial(self, enabled: bool) -> Self;  // builder (LSP off)
 }
 ```
 
 Three things to note:
 
-- **`analyze*` returns `HirProgram` directly.** The old
-  `TypedProgram { program, hir }` wrapper was retired in v5
-  Phase M; every downstream consumer (CLI pipeline, stdlib build,
-  codegen) takes `&HirProgram`.
+- **`analyze_with_opts` returns `HirProgram` directly.** The old
+  `TypedProgram { program, hir }` wrapper has been retired; every
+  downstream consumer (CLI pipeline, stdlib build, codegen) takes
+  `&HirProgram`. The CLI uses the `analyze_capturing` /
+  `analyze_capturing_with_opts` wrappers from
+  `axle_cli::pipeline` to keep diagnostics out of the typed
+  return value.
 - **No `Analyzer` struct, no `SymbolTable`, no `pass1_declare`
-  sub-module.** They were deleted in v5 Phase L. `lib.rs` is now
-  a thin delegator.
+  sub-module.** `lib.rs` is a thin delegator that builds a
+  `LowerCtx` from `AnalyzeOptions` and calls
+  `hir_builder::build_hir_with_opts`.
 - **Errors accumulate — they don't short-circuit.** Each pass
   pushes into `ctx.errors` and we continue walking (so the user
   sees multiple diagnostics per compile).
@@ -59,47 +66,61 @@ Three things to note:
 ```
 ┌──────────────────────────────────────────────────┐
 │ analyze_with_opts(ast, opts)                     │
-│   → builds SemaCtx (with stdlib_meta if any)     │
-│   → calls hir_builder::build_with_ctx            │
+│   → builds LowerCtx (with stdlib_meta if any)    │
+│   → calls hir_builder::build_hir_with_opts       │
 └──────────────┬───────────────────────────────────┘
                │
                ▼
 ┌──────────────────────────────────────────────────┐
-│ build_with_ctx                                   │
+│ build_with_ctx (hir_builder/mod.rs)              │
 │                                                  │
-│  1. preregister_ids           (RegisterVisitor)  │
+│  0. synthesize_prelude / synthesize_imports      │
+│     → register stdlib + `use` names first so     │
+│       slots 0..N are reserved before user decls. │
+│                                                  │
+│  1. passes::preregister_ids   (RegisterVisitor)  │
 │     → mints FunctionId + TypeId, populates       │
 │       NamingCache.{types,functions,imports,      │
 │       globals}_by_name. Detects E0003/E0004      │
 │       duplicates on the way in.                  │
 │                                                  │
-│  2. preregister_signatures    (SignatureVisitor) │
+│  2. passes::preregister_signatures               │
+│                                  (SignatureVisitor)│
 │     → resolves each function's return type,      │
 │       stores NamingCache.fn_return_types.        │
-│       Needed for forward-ref: `let x : i32 =     │
-│       helper()` when helper is declared later.   │
 │                                                  │
-│  3. lower_declarations        (LowerVisitor)     │
+│  3. passes::lower_declarations                   │
 │     → walks every decl, lowers body, pushes      │
 │       HirFunction / HirTypeDef onto program.     │
 │                                                  │
-│  ── If ctx.errors non-empty at this point: ──    │
-│     return Err(errors).                          │
+│  ── ctx.naming.ids.freeze() — no more name       │
+│     registrations after this point. ──           │
 │                                                  │
-│  4. escape::promote_stack_allocations            │
+│  4. transforms::const_fold::fold_program         │
+│     → literal arithmetic (`2 + 3` → `5`).        │
+│                                                  │
+│  5. transforms::escape::promote_stack_allocations│
 │     → HirVisit + HirVisitMut: non-escaped        │
 │       HeapAlloc → StackAlloc.                    │
 │                                                  │
-│  5. ownership::{consume,mutate,flow}::check      │
-│     → E0280/E0281 + E0501-E0508 dataflow.        │
+│  6. checks::ownership::check  (E0280 / E0281     │
+│                                + E0501-E0508)    │
+│  7. checks::exception_check::check       (E0005) │
+│  8. checks::flow::check                          │
+│       → E0008 / E0013 / E0001 / E0009 (missing). │
+│  9. checks::return_type::check           (E0001) │
+│ 10. checks::range_check::check           (E0517) │
 │                                                  │
-│  6. exception_check::check                (E0005)│
-│     → ExceptionVisitor HirVisit with catch-stack.│
+│ 11. transforms::inline_trivial::run              │
+│     (opt-in; LSP keeps it off for hover queries) │
+│ 12. transforms::slot_class::run                  │
+│     → storage-class annotation (final HIR shape).│
+│ 13. analysis::may_throw::compute                 │
+│     → fixpoint over user fns; drives codegen's   │
+│       polling-skip optimisation.                 │
 │                                                  │
-│  7. range_check + return_type + flow checks      │
-│     → E0001/E0008/E0009/E0013/E0517.             │
-│                                                  │
-│  8. (debug) assert_well_formed + validate_refs.  │
+│ 14. bounds::infer + bounds::propagate            │
+│     → array-index bounds inference.              │
 │                                                  │
 │  → return Ok(HirProgram) or Err(errors).         │
 └──────────────────────────────────────────────────┘
@@ -107,18 +128,19 @@ Three things to note:
 
 All three declaration passes (1-3) share the same
 `DeclarationVisitor` trait + `walk_declarations` helper (see §3).
-All four HIR-level checks (4-7) ride on `axle_hir::HirVisit` (see
-§5). Adding a new `DeclarationKind` or `HirExprKind` variant is a
+The HIR-level checks (5-10) ride on `axle_hir::HirVisit` (see §5).
+Adding a new `DeclarationKind` or `HirExprKind` variant is a
 compile error in every pass until it's handled.
 
 ---
 
 ## 3. Declaration visitors (passes 1–3)
 
-`hir_builder/declaration_visitor.rs` owns:
+`hir_builder/declaration_visitor.rs` owns (visibility is
+`pub(super)` — the trait is internal to `hir_builder`):
 
 ```rust
-pub trait DeclarationVisitor {
+pub(super) trait DeclarationVisitor {
     fn on_function(&mut self, ctx: &mut SemaCtx, decl: &Declaration,
                    f: &FunctionDecl, span: Span) {}
     fn on_struct(&mut self, ctx: &mut SemaCtx, decl: &Declaration,
@@ -133,26 +155,28 @@ pub trait DeclarationVisitor {
     fn on_variable(&mut self, ctx, decl, v, span) {}
 }
 
-pub fn walk_declarations<V: DeclarationVisitor>(
-    ctx: &mut SemaCtx,
+pub(super) fn walk_declarations<V: DeclarationVisitor>(
+    ctx: &mut LowerCtx,
     ast: &Program,
     visitor: &mut V,
 );
 ```
 
-Three concrete visitors:
+Two concrete `DeclarationVisitor` implementors live under
+`passes/`:
 
-- **`RegisterVisitor`** (preregister_ids) — stateful counters
-  `next_type` / `next_fn`, records each decl's id in the right
-  `NamingCache` sub-table.
-- **`SignatureVisitor`** (preregister_signatures) — reads
+- **`passes::preregister_ids::RegisterVisitor`** — stateful
+  counters `next_type` / `next_fn`, records each decl's id in the
+  right `NamingCache` sub-table.
+- **`passes::preregister_signatures::SignatureVisitor`** — reads
   `NamingCache.functions_by_name` to find the `FunctionId` already
-  allocated, resolves the return type via `types::resolve_type`,
+  allocated, resolves the return type via the `types/` helpers,
   inserts into `NamingCache.fn_return_types`.
-- **`LowerVisitor`** (lower_declarations) — calls
-  `function::convert` / `type_def::struct_def` / … for each
-  variant. Delegates method lowering to
-  `function_builder::HirFunctionBuilder`.
+
+Pass 3 (`passes::lower_declarations`) is a free function — not a
+`DeclarationVisitor` impl — that walks the AST, dispatches per
+variant to `function::convert` / `type_def::struct_def` / etc.,
+and pushes the lowered HIR nodes onto the program.
 
 Synthetic decls (the legacy `synthesize_class_members` AST
 re-injection) are filtered out in `walk_declarations` via
@@ -160,12 +184,12 @@ re-injection) are filtered out in `walk_declarations` via
 
 ---
 
-## 4. `SemaCtx` — threaded state
+## 4. `LowerCtx` — threaded state
 
 ```rust
-// crates/axle_sema/src/hir_builder/ctx.rs
+// crates/axle_sema/src/hir_builder/ctx/lower_ctx.rs
 
-pub struct SemaCtx {
+pub struct LowerCtx {
     pub program: HirProgram,         // built incrementally
     pub errors: Vec<SemanticError>,
     pub scope: ScopeEnv,             // per-function, reset on begin_function
@@ -175,6 +199,9 @@ pub struct SemaCtx {
     pub stdlib_meta: StdlibMetadata,
     pub current_class: Option<TypeId>,
     pub current_self_param: Option<ParamId>,
+    pub check_flow_ownership: bool,  // wired from AnalyzeOptions
+    pub inline_trivial: bool,
+    pub simd_capabilities: Option<SimdCapabilities>,
     // private: next_hir_node_id, next_local_id, next_param_id
 }
 
@@ -191,9 +218,10 @@ pub struct NamingCache {
 }
 ```
 
-`NamingCache` (v5 Phase K) regroups the name → id tables so
-`SemaCtx` surfaces only per-function state (scope, locals, id
-counters). Callers refer to `ctx.naming.types_by_name` etc.
+`NamingCache` (defined in `hir_builder/tables.rs`) regroups the
+name → id tables so `LowerCtx` surfaces only per-function state
+(scope, locals, id counters). Callers refer to
+`ctx.naming.types_by_name` etc.
 
 ### Context helpers
 
@@ -212,11 +240,13 @@ counters). Callers refer to `ctx.naming.types_by_name` etc.
 
 ---
 
-## 5. HIR-level checks (passes 4–7)
+## 5. HIR-level checks (passes 5–10)
 
-All four files under `hir_builder/` implement `axle_hir::HirVisit`:
+All implement `axle_hir::HirVisit` and live under either
+`hir_builder/transforms/` (rewrites) or `hir_builder/checks/`
+(diagnostics):
 
-### 5.1 `escape.rs` — allocation escape analysis
+### 5.1 `transforms/escape/` — allocation escape analysis
 
 Two sub-passes per function body:
 
@@ -227,19 +257,22 @@ Two sub-passes per function body:
 - `StackPromoter` (`HirVisitMut`) — every `HeapAlloc` whose id is
   *not* in the escaped set is rewritten in place to `StackAlloc`.
 
-### 5.2 `ownership/` — E0280 / E0281 / E0501-E0508
+### 5.2 `checks::ownership/` — E0280 / E0281 / E0501-E0508
 
-- `ownership::consume::check` — counts `HirExprKind::Param(id)` +
+`checks::ownership::check(program, errors, check_flow)` is the
+single entry; it composes:
+
+- `consume::check` — counts `HirExprKind::Param(id)` +
   `HirLValue::Param(id)` per `Owned` parameter. `count > 1` →
   E0280.
-- `ownership::mutate::check` — records params that are the target
-  of an `Assign` / `Compound` / `IncDec`. A `Mutable` param with
-  no mutation → E0281.
-- `ownership::flow::check_function` — fixpoint dataflow over
-  `BindingKey` states (max 8 iters) emitting E0501-E0508 for
-  borrow / move / refcount violations.
+- `mutate::check` — records params that are the target of an
+  `Assign` / `Compound` / `IncDec`. A `Mutable` param with no
+  mutation → E0281.
+- `flow::check_function` (gated on `check_flow`) — fixpoint
+  dataflow over `BindingKey` states (max 8 iters) emitting
+  E0501-E0508 for borrow / move / refcount violations.
 
-### 5.3 `exception_check.rs` — E0005
+### 5.3 `checks::exception_check` — E0005
 
 `ExceptionVisitor` carries a `Vec<HashSet<String>>` catch-stack.
 At `HirStmtKind::TryCatch`, push the set of caught exception
@@ -248,25 +281,25 @@ with `HirCallTarget::Function(fid)`, read the callee's `throws`
 list and diagnose anything that's neither in `catch_stack` nor in
 the current function's own `throws`.
 
-### 5.4 `flow/` + `return_type.rs` + `range_check.rs` — control-flow
+### 5.4 `checks::flow/` + `checks::return_type` + `checks::range_check` — control-flow
 
 Independent `HirVisit` impls, each a focused diagnostic:
 
-- `return_type::check` — `return expr` whose type doesn't match
-  the declared return type → E0001/E0009.
-- `flow/bare_return.rs` — `Return(None)` in a non-Unit function
-  → E0009.
-- `flow/break_continue.rs` — carries `loop_depth`; `Break` /
-  `Continue` at depth 0 → E0008 / E0013. Bumps depth inside
+- `checks::return_type::check` — `return expr` whose type doesn't
+  match the declared return type → E0001.
+- `checks::flow::bare_return` — `Return(None)` in a non-Unit
+  function → E0009.
+- `checks::flow::break_continue` — carries `loop_depth`; `Break`
+  / `Continue` at depth 0 → E0008 / E0013. Bumps depth inside
   `While` / `DoWhile` / `For*` / `Switch`.
-- `flow/bool_condition.rs` — if / while / do-while / for
+- `checks::flow::bool_condition` — if / while / do-while / for
   condition not of type `Bool` → E0001.
-- `flow/reachable_return.rs` — "missing return statement" diag.
-- `range_check::check` — for-of iterable not a Range → E0517.
+- `checks::flow::reachable_return` — "missing return statement" diag.
+- `checks::range_check::check` — for-of iterable not a Range → E0517.
 
 ---
 
-## 6. Error codes (`error.rs`)
+## 6. Error codes (`error/code.rs`)
 
 ```rust
 pub enum ErrorCode {
@@ -287,6 +320,9 @@ pub enum ErrorCode {
     E0280, // own<T> parameter used more than once
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
+    E0517, // For-of iterable not a Range
+    E0501, // borrow / move / refcount flow violations …
+    // …  E0501-E0508 ownership::flow dataflow diags
 }
 ```
 
@@ -308,39 +344,69 @@ reserved in the numbering for reuse.
 
 ```
 crates/axle_sema/src/
-├── lib.rs                    // 3 free fns: analyze*, + AnalyzeOptions re-export
-├── error.rs                  // ErrorCode + SemanticError constructors
+├── lib.rs                    // analyze_with_opts + AnalyzeOptions re-export
+├── assignability.rs          // type-compat helper used by sema + LSP
+├── pretty.rs                 // HIR pretty-printer (`--emit=hir`)
 ├── span_index.rs             // LSP helper: byte offset → HirNodeId
-├── types.rs                  // AST type checker helper (small)
-├── tests/
-│   ├── core.rs               // happy / error path samples
-│   ├── error_cases.rs        // intentional-failure programs
-│   └── invariants.rs         // structural post-conditions
+├── error/                    // ErrorCode + SemanticError + msg/ catalogue
+│   ├── code.rs               //   ErrorCode enum
+│   ├── diag.rs               //   SemanticError + factories
+│   ├── mod.rs
+│   └── msg/                  //   one file per theme (arith / access /
+│                             //   bounds / flow / internal / name /
+│                             //   ownership / pattern / types)
+├── tests/                    // integration tests (incl. invariants.rs)
 └── hir_builder/
-    ├── mod.rs                // build_hir + AnalyzeOptions + SignatureVisitor
-    ├── ctx.rs                // SemaCtx + NamingCache
-    ├── scope.rs              // ScopeEnv (stack of frames)
-    ├── types.rs              // AxleType → HirType
-    ├── type_def.rs           // struct / class / interface / enum / alias lowering
-    ├── function.rs           // convert / convert_method / convert_constructor / convert_destructor
-    ├── function_builder.rs   // HirFunctionBuilder (shared body-lowering pipeline)
+    ├── mod.rs                // build_hir_with_opts + AnalyzeOptions
+    ├── ctx/                  // LowerCtx, helpers, name resolution
     ├── declaration_visitor.rs// DeclarationVisitor trait + walk_declarations
-    ├── escape.rs             // EscapeCollector + StackPromoter
-    ├── ownership/            // consume + mutate + flow/ (dataflow)
-    ├── exception_check.rs    // ExceptionVisitor (E0005)
-    ├── return_type.rs        // E0009
-    ├── range_check.rs        // E0517 (for-of non-Range)
-    ├── flow/                 // break_continue, bool_condition,
-    │                         // bare_return, reachable_return
-    ├── expr/                 // one file per theme: arith/cmp/logic/bit/range,
-    │                         // allocation, calls, access, identifier, lvalue,
-    │                         // scoped_path, type_ops, match_expr, lambda,
-    │                         // pointer_ops, string_concat, literals, this_expr, …
+    ├── tables.rs             // NamingCache + IdTable (frozen post-lower)
+    ├── scope.rs              // ScopeEnv (stack of frames)
+    ├── int_eval.rs           // const-folding helper for sema
+    ├── null_propagate.rs     // null-flow propagation
+    ├── null_scope.rs         // null-scope tracking
+    ├── type_def.rs           // struct / class / interface / enum / alias
+    ├── stdlib_class/         // stdlib-metadata class synthesis
+    ├── types/                // AxleType → HirType helpers
+    ├── util/                 // misc helpers
+    ├── function/             // convert / convert_method /
+    │                         // convert_constructor / convert_destructor
+    │                         // + HirFunctionBuilder
+    ├── passes/               // pre-Phase 2 passes
+    │   ├── preregister_ids.rs       // RegisterVisitor
+    │   ├── preregister_signatures.rs// SignatureVisitor
+    │   └── lower_decls.rs           // walks decls, calls function/type_def
+    ├── transforms/           // HirVisitMut rewriters
+    │   ├── const_fold.rs
+    │   ├── escape/                  // promote_stack_allocations
+    │   ├── inline_trivial.rs
+    │   └── slot_class.rs
+    ├── analysis/             // read-only HIR analyses
+    │   └── may_throw.rs             // fixpoint over user fns
+    ├── bounds/               // array-index bounds inference
+    │   ├── infer.rs
+    │   └── propagate.rs
+    ├── checks/               // diagnostics-emitting walkers
+    │   ├── exception_check.rs       // E0005
+    │   ├── flow/                    // break_continue, bool_condition,
+    │   │                            // bare_return, reachable_return
+    │   ├── ownership/               // consume, mutate, flow/ dataflow
+    │   ├── range_check.rs           // E0517
+    │   └── return_type.rs           // E0001
+    ├── expr/                 // one sub-tree per theme:
+    │   ├── access_grp/              // member / index / scoped path
+    │   ├── assignment.rs
+    │   ├── binary/                  // arith / cmp / logic / bit / range
+    │   ├── coerce/                  // implicit conversions
+    │   ├── ctrl/                    // control-expression lowering
+    │   ├── dispatch/                // call / method dispatch
+    │   ├── leaves/                  // literals / identifier / this / lambda
+    │   └── mem/                     // allocation / new / sizeof
     └── stmt/                 // block, var_decl, if_stmt, loops, switch,
                               // return_stmt, exceptions, misc
 ```
 
-The `expr/` and `stmt/` sub-modules each hold one narrow
+The `expr/` and `stmt/` sub-trees each hold one narrow
 responsibility; the dispatcher in `expr/mod.rs` /
 `stmt/mod.rs` is exhaustive over `ExpressionKind` /
 `StatementKind`.
@@ -353,17 +419,20 @@ responsibility; the dispatcher in `expr/mod.rs` /
    `HirExprKind` / `HirStmtKind` variant must trigger compile
    errors in `walk_hir_*` + each consumer. No hand-rolled match
    cascades.
-2. **`SemaCtx::NamingCache` is the single source of truth** for
+2. **`LowerCtx::NamingCache` is the single source of truth** for
    `types_by_name` / `functions_by_name` / `fn_return_types` /
-   etc. Don't add parallel maps on `SemaCtx` directly.
+   etc. Don't add parallel maps on `LowerCtx` directly.
 3. **`ctx.make_expr` / `ctx.make_error`** are the only way to
    emit `HirExpr`. They allocate the `HirNodeId`; direct
    construction leaks ids.
-4. **No `TypeId::new(0)` sentinels in production paths.** v5
-   Phase P purged them; the grep invariant is that the only
-   matches under `crates/axle_sema/src/hir_builder/` are inside
-   `#[cfg(test)]` blocks.
-5. **Errors accumulate, they don't abort.** A diagnostic must be
+4. **No `TypeId::new(0)` sentinels in production paths.** The
+   grep invariant is that the only matches under
+   `crates/axle_sema/src/hir_builder/` are inside `#[cfg(test)]`
+   blocks.
+5. **`naming.ids.freeze()` is irrevocable.** After
+   `lower_declarations`, no pass may mint new function / type
+   ids; `IdTable::assert_unfrozen` panics on attempts.
+6. **Errors accumulate, they don't abort.** A diagnostic must be
    pushed via `ctx.err(…)` (or `ctx.err_at(span, |s| …)`); the
    lowerer still returns a best-effort HIR node so downstream
    checks can fire too.
@@ -393,5 +462,5 @@ responsibility; the dispatcher in `expr/mod.rs` /
 5. Add a regression test under `tests/error_cases.rs` (negative
    path) and `tests/core.rs` (positive path).
 
-The `ownership/consume.rs` + `ownership/mutate.rs` files (~110 L
-combined) are good minimal models for a new walker.
+The `checks/ownership/consume.rs` + `checks/ownership/mutate.rs`
+files (~110 L combined) are good minimal models for a new walker.

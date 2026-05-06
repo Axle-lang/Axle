@@ -6,7 +6,7 @@
 //! - LLVM symbol names (what the linker resolves)
 //! - C runtime implementations (in axle_runtime and standard C library)
 //!
-//! ## `fn_name::*` vs `symbol::*` asymmetry (H-05 audit note)
+//! ## `fn_name::*` vs `symbol::*` asymmetry
 //!
 //! The two modules deliberately don't have identical entries:
 //!

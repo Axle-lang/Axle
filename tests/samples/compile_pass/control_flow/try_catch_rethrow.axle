@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 7
-// Audit W5.1 follow-up: exercise the dispatch-chain rethrow path.
+// Exercise the dispatch-chain rethrow path.
 //
 // Inner `try` declares a `catch (ErrorA e)` that does NOT match the
 // thrown `ErrorB`. The dispatch chain falls through every catch

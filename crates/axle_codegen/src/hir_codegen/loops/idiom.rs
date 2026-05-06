@@ -335,9 +335,10 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
 
 /// `true` when both pointers refer to the exact same SSA value —
 /// the only case where memcpy would alias unconditionally. Distinct
-/// SSA pointers might still alias at runtime, but that's an
-/// alias-analysis problem; we only catch the trivial textual case
-/// here so we never emit obviously-undefined memcpy IR.
+/// SSA pointers might still alias at runtime (heap re-aliasing,
+/// field-shared receivers); the trivial textual check is sound
+/// for the common case of two distinct local arrays. Real alias
+/// analysis is out of scope for the current ownership pass.
 fn is_same_buffer<'ctx>(a: PointerValue<'ctx>, b: PointerValue<'ctx>) -> bool {
     use inkwell::values::AsValueRef;
     a.as_value_ref() == b.as_value_ref()

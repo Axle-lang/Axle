@@ -1,9 +1,8 @@
 # Remaining Work
 
-Open-work ledger. Closed items live in git history (`git log
---oneline`) and the per-audit `.claude/audit/failures/*.md`
-snapshots. This file lists what's **still open** with the
-rationale for whatever's blocked.
+Open-work ledger. Closed items live in git history. This file
+lists what's **still open** with the rationale for whatever's
+blocked.
 
 ---
 
@@ -107,88 +106,81 @@ Still open (priority order):
 
 ---
 
-## Audit maintenance — open items (2026-05-04 audit)
-
-A1 + A2 + A3 quick-wins shipped (see `git log 61fbbb9..HEAD`).
-Open ledger:
+## Compiler maintenance — open items
 
 ### Multi-day sema features
 
-- **B-SEMA-02** — `consume::check` branch-blind. Faux-positif E0280
-  on `if/else` that consume separately. Fix : make `flow` the
-  default check. Multi-day rewrite ; tied to B-SEMA-06.
-- **B-SEMA-06** — flow ownership loop tracker faux-positifs on
-  loops with rebind. Fix : scope-local LocalId tracking in the
-  `meet`. Multi-day.
-- **T-01** — `spawn fn(&local, ...)` capture-borrow detection.
-  Axle has no surface `&` operator today, but escape analysis
-  may need extension when stack-allocated args reach a thread.
-  Multi-day; deferred until a concrete sample surfaces.
-- **T-04** — Double `await` on the same future. Needs sema linear
-  analysis. Multi-day.
+- `consume::check` is **branch-blind**. False positive E0280 on
+  `if/else` branches that each consume an `own<T>` exactly once.
+  Fix: make the flow-sensitive tracker the default check.
+- Flow-ownership loop tracker yields false positives on loops
+  with rebind (scope-local LocalId not tracked through the
+  `meet`).
+- `spawn fn(&local, ...)` capture-borrow detection. Axle has no
+  surface `&` operator today, but escape analysis may need
+  extension when stack-allocated args reach a thread.
+- Double `await` on the same future. Needs sema linear analysis.
 
 ### Architectural rewrites
 
-- **S-01** `LowerCtx` 14 pub fields. Split into
+- Split `LowerCtx` (14 pub fields) into
   `ProgramCtx` + `FunctionCtx<'p>` + `ExprCtx<'f>`.
-- **S-03** `EmitState` 321 L, 6 caches. Split into
+- Split `EmitState` (321 L, 6 caches) into
   `EmitStateLong` + `EmitStateScoped` with snapshot/restore.
 
-### Deferred-with-rationale
+### Deferred-with-rationale (source-side annotated)
 
-- **B-CG-09** `is_same_buffer` only catches trivial textual case.
-  Real alias analysis is multi-day; the trivial check is
-  documented as a deferral.
-- **B-CG-15** `malloc_array` runtime `count <= 0` check. Adds a
-  panic-call to every dynamic malloc. Trade-off design decision.
-- **B-CG-19** Linker subprocess timeout. No std built-in; needs
-  `wait-timeout` dep or thread+pipe. lld hangs are vanishingly
-  rare ; annotated at the spawn site.
-- **B-SEMA-05** `IdTable::freeze` panics in release on post-freeze
-  insert. Intentional defensive guard. Converting to `Result`
-  would ripple through every insert call site.
+Each carries a doc-comment at the source-of-truth site.
+
+- `is_same_buffer` (`loops/idiom.rs`) — trivial textual check;
+  real alias analysis is gated on the ownership rewrite.
+- `malloc_array` (`mem/malloc_array.rs`) — runtime count check
+  would panic on every dynamic-count site; deferred pending
+  opt-in flag.
+- Linker subprocess timeout (`binary/linker.rs`) — needs
+  `wait-timeout` dep or thread+pipe. lld hangs rare.
+- `IdTable::freeze` (`tables.rs`) — `assert!` by design;
+  structural-violation guard the diagnostic channel can't
+  represent.
 
 ### Visibility refactor
 
-- **V-01..02** : `EmitState` / `ProgramCodegen::state` exposed
-  as `pub(crate)` direct. Refactor toward method-API is invasive
-  (~64 access sites) and laid for a dedicated sprint.
+- `EmitState` / `ProgramCodegen::state` exposed as `pub(crate)`
+  direct. Method-API refactor is invasive (~64 access sites).
 
 ### Perf
 
-- **Perf-03** `string_concat` is O(N²). Add a runtime variadic
+- `string_concat` is O(N²). Add a runtime variadic
   `__axle_stdlib_io___string_concat_n(parts, count)`. Needs
   runtime-side work.
-- **Perf-04** `EmitState::locals/params` `HashMap<u32, …>` →
-  `Vec<Option<…>>`. LocalId is dense and monotone, so a vec
-  would be cache-friendlier. Invasive (every call site).
+- `EmitState::locals/params` `HashMap<u32, …>` →
+  `Vec<Option<…>>`. LocalId is dense and monotone.
 
 ### Portability
 
-- **P-02** 32-bit hosts non supportés. `B-CG-22` mitigates the
-  cache key issue ; full 32-bit support would need a target
-  audit beyond cache keys.
+- 32-bit hosts unsupported. The `u64` cache keys mitigate the
+  immediate issue; full 32-bit support needs a target sweep
+  beyond cache keys.
 
 ### Infrastructure
 
-- **I-02** `inkwell::types::BasicTypeEnum::ScalableVectorType`
-  in match arms — silent dependency on ARM SVE LLVM types.
-  Wait for inkwell to gate it behind a feature, or add an
+- `inkwell::types::BasicTypeEnum::ScalableVectorType` in match
+  arms — silent dependency on ARM SVE LLVM types. Wait for
+  inkwell to gate it behind a feature, or add an
   `unimplemented_unreachable_branch!` macro.
 
 ### Workflow
 
-- **W-02** Cross-pass invariants suite — 9 tests shipped in
-  `crates/axle_sema/tests/invariants.rs`. Incremental — add
-  more as new pass orderings ship.
+- 9 cross-pass invariants in `crates/axle_sema/tests/invariants.rs`.
+  Incremental — add more as new pass orderings ship.
 
-### Tests stress (audit §13)
+### Tests stress
 
 Fixtures still missing for the rare-case scenarios:
 - `binary_emit/` end-to-end (compile + run + exit code check)
 - `concurrency/` race fixtures (multiple spawns sharing a local,
   memory-barrier observability)
-- `linker_timeout` mock (blocked on B-CG-19 timeout machinery)
+- `linker_timeout` mock (blocked on the timeout machinery).
 
 ---
 
@@ -232,7 +224,7 @@ Source : `axle_simd_spec.md`. Phase 0/1/2/4 DONE.
 ## Stdlib redesign — Phases 3-9
 
 Source : `.claude/audit/refonte/stdlib_redesign.md`. Phases 1-2
-landed. Open phases:
+landed. Open phases :
 
 - **Phase 3** Strings (1-2 j) — `std/text/String.axle` +
   `axle_stdlib/native/text.rs`, `class StringBuilder`, boxing

@@ -14,12 +14,11 @@
 4. [Structure du Repository](#4-structure-du-repository)
 5. [Architecture — Modèle en Couches (L1-L4)](#5-architecture--modèle-en-couches-l1-l4)
 6. [8 Règles Architecturales Inviolables](#6-8-règles-architecturales-inviolables)
-7. [Violations Architecturales Détectées](#7-violations-architecturales-détectées)
-8. [Règles de Qualité de Code](#8-règles-de-qualité-de-code)
-9. [Conventions de Code Rust](#9-conventions-de-code-rust)
-10. [Setup Initial](#10-setup-initial)
-11. [CI/CD Basique](#11-cicd-basique)
-12. [Critères de Validation](#12-critères-de-validation)
+7. [Règles de Qualité de Code](#8-règles-de-qualité-de-code)
+8. [Conventions de Code Rust](#9-conventions-de-code-rust)
+9. [Setup Initial](#10-setup-initial)
+10. [CI/CD Basique](#11-cicd-basique)
+11. [Critères de Validation](#12-critères-de-validation)
 
 ---
 
@@ -208,20 +207,29 @@ type? x = null          // ❌ union doit être explicite : let x: Type | null =
 | Enums algébriques | ✅ | ❌ | ❌ |
 | Écosystème | ✅ (cargo) | ⚠️ | ✅ |
 
-**Crate LLVM : `inkwell` v0.5 avec LLVM 18** (version fixée, ne jamais changer).
+**Crate LLVM : `inkwell` v0.6 avec LLVM 18** (feature
+`llvm18-1` ; version fixée, ne jamais changer).
 
 ```toml
-[dependencies]
-inkwell    = { version = "0.5", features = ["llvm18-0"] }
+# Workspace dependencies réelles (extrait Cargo.toml).
+[workspace.dependencies]
+inkwell    = { version = "0.6", features = ["llvm18-1"] }
 logos      = "0.14"
-ariadne    = "0.4"
 clap       = { version = "4", features = ["derive"] }
 serde      = { version = "1", features = ["derive"] }
-serde_json = "1"
 colored    = "2"
-once_cell  = "1"
-num_cpus   = "1"
+thiserror  = "2"
+bincode    = "1"
+parking_lot = "0.12"
+libc       = "0.2"
+crossbeam-channel = "0.5"
+# + dépendances LSP : tower-lsp, tokio, dashmap, ropey, tracing
+# + dépendances proc-macro : quote, syn
 ```
+
+> Pas de `ariadne` (le rendu utilise `axle_diagnostics` +
+> `colored`), pas de `once_cell` (`std::sync::OnceLock` suffit),
+> pas de `num_cpus` (`std::thread::available_parallelism`).
 
 ---
 
@@ -414,7 +422,7 @@ Aucune crate L2 ne doit :
 
 ### R-03 : axle_common est l'unique source de vérité pour les types partagés
 
-`HirProgram` (dans `axle_hir`), `AxleType` (dans `axle_ast`), `Span`, `NodeId`, `CompileError` (dans `axle_common`) — jamais dupliqués. Le wrapper `TypedProgram` a été retiré (audit v5 Phase M) ; `analyze*` retourne `HirProgram` direct.
+`HirProgram` (dans `axle_hir`), `AxleType` (dans `axle_ast`), `Span`, `NodeId`, `CompileError` (dans `axle_common`) — jamais dupliqués. Le wrapper `TypedProgram` a été retiré ; `analyze*` retourne `HirProgram` direct.
 
 ### R-04 : Les noms ABI sont des constantes dans axle_common::abi
 
@@ -450,7 +458,7 @@ axle_codegen::Compiler::new(name)
 [dependencies]
 axle_common = { path = "../axle_common" }
 axle_hir    = { path = "../axle_hir" }
-inkwell     = { version = "0.5", features = ["llvm18-0"] }
+inkwell     = { workspace = true }   # 0.6 / llvm18-1
 
 # ❌ JAMAIS axle_ast, axle_sema, axle_parser, axle_lexer
 ```
@@ -621,9 +629,3 @@ jobs:
 **Syntaxe de référence** : `samples/task_manager.axle`
 **Prochaine étape** → [01-LEXER.md](01-LEXER.md)
 
----
-
-*Last Updated : 2026-04-07*
-*Phases Complétées : 00-07*
-*Tests Passants : 127+ (4 échecs sema pré-existants)*
-*Violations Actives : V-001 à V-006 (voir Section 7)*

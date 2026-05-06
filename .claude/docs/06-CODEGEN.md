@@ -51,8 +51,8 @@ impl Compiler {
 
 All entry points take `&HirProgram`. The transitional
 `compile_to_ir` / `compile_hir_to_ir` / `compile_to_binary`
-methods that consumed the retired `TypedProgram` wrapper were
-removed in v5 Phase M.
+methods that consumed the retired `TypedProgram` wrapper have
+been removed; there is no AST-driven path left.
 
 `CodegenError` is an enum (see `error.rs`) with `Internal`,
 `Unsupported`, `LlvmError`, `BuilderError(…)`, plus a
@@ -73,42 +73,62 @@ crates/axle_codegen/src/
 ├── binary/mod.rs             // module → .o → binary via lld
 ├── runtime/mod.rs            // runtime FFI declarations
 └── hir_codegen/
-    ├── mod.rs                // HirCodegen carrier + compile() pipeline
+    ├── mod.rs                // re-exports + module wiring
+    ├── ctx/                  // ProgramCodegen / EmitState / EmitFnCtx /
+    │                         // cleanup_chain — the lowering carriers (§8)
     ├── types.rs              // HirTypeMapper (HirType → LLVM type)
     ├── decl_types.rs         // Pass 1: declare LLVM struct types
-    ├── functions.rs          // Pass 2+3: declare signatures, emit bodies
-    ├── expr.rs               // HirExprKind dispatcher
-    ├── stmt.rs               // HirStmtKind dispatcher
+    ├── functions/            // Pass 2+3: declare signatures, emit bodies
+    ├── dispatch_expr.rs      // HirExprKind dispatcher (exhaustive)
+    ├── dispatch_stmt.rs      // HirStmtKind dispatcher (exhaustive)
     ├── runtime_call.rs       // RuntimeCall builder (§4.1)
     ├── allocation.rs         // HirAllocBuilder + AllocKind (§4.2)
-    ├── loops.rs              // HirLoopBuilder + LoopShape (§4.3)
-    ├── aggregates.rs         // TupleInit / ArrayInit / This / ScopedPath
-    ├── assignment.rs         // Assign / Compound / IncDec / Deref / AddrOf
+    ├── alloca.rs             // build_entry_alloca + emit_memset_zero
+    ├── loops/                // HirLoopBuilder + LoopShape (§4.3)
+    ├── aggregates/           // TupleInit / ArrayInit / This / ScopedPath
+    ├── array_storage.rs      // dynamic-array layout helpers
+    ├── assignment/           // Assign / Compound / IncDec / Deref / AddrOf
     ├── calls.rs              // HirCallTarget dispatch + lower_llvm_call
+    ├── args.rs               // call-site argument packing / spilling
     ├── casts.rs              // Cast lowering (CastKind → LLVM op)
     ├── control.rs            // Ternary / If-expr / Block-expr
     ├── logic.rs              // Short-circuit && / ||
-    ├── mem.rs                // field / index / struct_init / malloc_array
-    ├── ops.rs                // arith / cmp / bit / unary
-    ├── builtins.rs           // print / println / exit / sleep / now
+    ├── mem/                  // field / index / struct_init / malloc_array
+    ├── ops/                  // arith / cmp / bit / unary
+    ├── builtins/             // print / println / exit / sleep / now
     ├── strings.rs            // string_concat (§4.4)
+    ├── numeric.rs            // overflow-checked numeric helpers
     ├── match_expr.rs         // Match expression lowering
-    ├── exceptions.rs         // throw_stmt + try_catch_stmt (MVP)
+    ├── exceptions/           // throw + try_catch + unwind dispatch
     ├── synchronized.rs       // synchronized_stmt + mutex_call
-    ├── pending.rs            // spawn / async_block / await / lambda / type_check / range_binary → Unsupported
-    └── misc.rs               // refcount_inc/dec + free_stmt + super_call
+    ├── concurrency/          // spawn / async_block / await lowering
+    ├── rtti.rs               // `is T` / `!is T` runtime tag check
+    ├── refcount.rs           // RefcountInc / RefcountDec ops
+    ├── free_stmt.rs          // free_stmt
+    ├── super_call.rs         // super-constructor chaining
+    ├── stubs.rs              // residual variants → Unsupported
+    ├── stmt/                 // statement-specific helpers
+    ├── slot.rs               // LocalSlot / ParamSlot
+    ├── spill.rs              // value-to-memory spill helpers
+    ├── inline_hint.rs        // alwaysinline annotation
+    ├── param_attrs.rs        // LLVM parameter attributes
+    ├── exit.rs               // process-exit helpers (entry-point)
+    └── termination.rs        // return / unreachable terminator helpers
 ```
 
-Each themed file owns one responsibility. The old 620-line
-`misc.rs` was split in audit v5 Phase F — what remains is the
-residue of runtime ops that don't fit a bigger theme.
+Each themed file or sub-directory owns one responsibility. The
+flat carrier file `mod.rs` is now a re-export hub; per-function
+state lives in `ctx::EmitState`, module-level state in
+`ctx::ModuleCg` / `ctx::ProgramCodegen` (see §8).
 
 ---
 
 ## 3. Compilation pipeline
 
 ```rust
-// hir_codegen::HirCodegen::compile(hir)
+// hir_codegen::ProgramCodegen::compile(hir)
+//
+// Pseudocode — real entry lives in ctx/program_codegen.rs.
 
 fn compile(&mut self, hir: &HirProgram) -> Result<(), Vec<CodegenError>> {
     self.strings = hir.strings.clone();        // seed string pool
@@ -125,7 +145,7 @@ fn compile(&mut self, hir: &HirProgram) -> Result<(), Vec<CodegenError>> {
     // heap_alloc + super_call + this_expr.
     self.populate_class_tables(hir);
 
-    // Pass 2: emit each body.
+    // Pass 2: emit each body. EmitState is rebuilt fresh per fn.
     for (i, f) in hir.functions.iter().enumerate() {
         functions::emit_body(self, i, f)?;
     }
@@ -145,18 +165,20 @@ fn compile(&mut self, hir: &HirProgram) -> Result<(), Vec<CodegenError>> {
 - `flush_pending_defers()` + default return if the block isn't
   terminated.
 
-Expression dispatch (`expr.rs`) and statement dispatch (`stmt.rs`)
-are **exhaustive over `HirExprKind` / `HirStmtKind`** — no
-wildcard arm. Adding a HIR variant is a compile error until
-handled. Lambda / async / type-check / range-binary variants
-that the runtime doesn't yet support return
-`CodegenError::Unsupported` explicitly (audit v5 Phase F / B-03).
+Expression dispatch (`dispatch_expr.rs`) and statement dispatch
+(`dispatch_stmt.rs`) are **exhaustive over `HirExprKind` /
+`HirStmtKind`** — no wildcard arm. Adding a HIR variant is a
+compile error until handled. Lambda / async-block / range-binary
+variants that the runtime doesn't yet support return
+`CodegenError::Unsupported` explicitly via `stubs.rs`. RTTI
+(`is T` / `!is T`), spawn, and await are now implemented (see
+`rtti.rs` and `concurrency/`).
 
 ---
 
 ## 4. Key builders
 
-### 4.1 `RuntimeCall` (audit v5 Phase C)
+### 4.1 `RuntimeCall`
 
 ```rust
 RuntimeCall::new(cg, symbol, RuntimeReturn::Void)
@@ -170,7 +192,7 @@ lock / unlock, arena / shared alloc, string concat. Idempotent
 declaration via `HirCodegen::declare_runtime_fn`. Return shape
 (`Void` / `Basic(BasicTypeEnum)`) selects the `fn_type`.
 
-### 4.2 `HirAllocBuilder` (audit v5 Phase D)
+### 4.2 `HirAllocBuilder`
 
 ```rust
 pub enum AllocKind { Heap, Stack, Arena, Shared }
@@ -189,7 +211,7 @@ Escape analysis in sema (see `04-SEMA.md` §5.1) rewrites
 non-escaped `HeapAlloc` variants to `StackAlloc` before codegen
 sees them.
 
-### 4.3 `HirLoopBuilder` (audit v5 Phase E)
+### 4.3 `HirLoopBuilder`
 
 ```rust
 pub enum LoopShape { While, DoWhile, For }
@@ -216,16 +238,17 @@ so a custom stdlib can override.
 
 ## 5. Unsupported surface
 
-`hir_codegen::pending.rs` groups every variant that parses +
+`hir_codegen::stubs.rs` groups every variant that parses +
 sema-checks but fails at codegen today. Each returns
 `CodegenError::Unsupported { feature: "…" }`:
 
-- `range_binary` — `0..N` / `0..=N`. Needs stdlib `Range<T>`.
-- `spawn` / `async_block` / `await_expr` — concurrency lowering.
-- `type_check` — `is` / `!is` RTTI. Needs vtable / typeinfo.
+- `range_binary` — `0..N` / `0..=N` outside a for-of head. Needs
+  stdlib `Range<T>` as a value type.
+- `async_block` — block-level async lowering (spawn + await are
+  implemented in `concurrency/`).
 - `lambda` — closure lowering + env capture.
 
-Plus a few statement-level Unsupporteds in `stmt.rs`:
+Plus a few statement-level Unsupporteds in the `stmt/` dispatcher:
 `TryResources`, `Unset`, `NestedItem`. Removing these restrictions
 is tracked in `.claude/roadmap/remaining.md`.
 
@@ -282,8 +305,7 @@ pub fn ll_tuple_field(i: usize) -> String { format!("t.{}", i) }
 ```
 
 `grep -rn 'format!(".str.' crates/axle_codegen/src` returns zero
-matches outside `labels.rs` itself. Audit v5 Phase A closed the
-last residual inline literals.
+matches outside `labels.rs` itself.
 
 Symbol names (runtime FFI) live in `axle_common::abi::fn_name`
 and `symbol`, resolved through `AbiResolver` so the stdlib build
@@ -295,29 +317,49 @@ ctor_of, dtor_of, llvm_name, SELF_PARAM_NAME}`.
 
 ---
 
-## 8. State held by `HirCodegen`
+## 8. State carriers
+
+The carrier was split in two so per-function lowering doesn't
+fight the borrow checker over module-level data:
 
 ```rust
-pub(crate) struct HirCodegen<'ctx, 'hir> {
+// crates/axle_codegen/src/hir_codegen/ctx/program_codegen.rs
+
+pub(crate) struct ModuleCg<'ctx> {
     pub(crate) context: &'ctx Context,
     pub(crate) module: Module<'ctx>,
     pub(crate) builder: Builder<'ctx>,
     pub(crate) type_mapper: HirTypeMapper<'ctx>,
-    pub(crate) hir: &'hir HirProgram,
 
     pub(crate) functions: Vec<FunctionValue<'ctx>>,
     pub(crate) constructors: HashMap<u32, usize>,
     pub(crate) class_bases: HashMap<u32, Option<u32>>,
-    pub(crate) current_class: Option<u32>,
     pub(crate) class_by_name: HashMap<String, u32>,
     pub(crate) strings: Vec<String>,
     pub(crate) string_globals: HashMap<u32, GlobalValue<'ctx>>,
-    pub(crate) locals: HashMap<u32, PointerValue<'ctx>>,
-    pub(crate) params: HashMap<u32, PointerValue<'ctx>>,
-    pub(crate) loop_stack: Vec<LoopContext<'ctx>>,
+}
+
+pub(crate) struct ProgramCodegen<'ctx, 'hir> {
+    pub(crate) module_cg: ModuleCg<'ctx>,
+    pub(crate) hir: &'hir HirProgram,
+    pub(crate) state: EmitState<'ctx>,    // per-function (see below)
     pub(crate) stdlib_meta: StdlibMetadata,
+}
+
+// crates/axle_codegen/src/hir_codegen/ctx/emit_state.rs
+
+pub(crate) struct EmitState<'ctx> {
+    pub(crate) current_class: Option<u32>,
     pub(crate) current_this: Option<u32>,
+    pub(crate) locals: HashMap<u32, slot::LocalSlot<'ctx>>,
+    pub(crate) params: HashMap<u32, slot::ParamSlot<'ctx>>,
+    pub(crate) loop_stack: Vec<LoopContext<'ctx>>,
     pub(crate) defer_stack: Vec<Vec<HirStmt>>,
+    pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
+    pub(crate) function_uses_arena: bool,
+    pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
+    pub(crate) local_load_cache: HashMap<u32, BasicValueEnum<'ctx>>,
+    // … plus per-block GEP / heap-pointer caches.
 }
 ```
 
@@ -368,10 +410,10 @@ each stage for inspection.
    HIR.
 3. **No silent fallbacks.** Variants that don't have real
    lowering return `CodegenError::Unsupported` with a specific
-   feature string. `range_binary` / `spawn` / etc. explicitly
-   fail (audit v5 Phase F / B-03). `lower_llvm_call` on a void
+   feature string. `range_binary` / `lambda` / `async_block`
+   explicitly fail via `stubs.rs`. `lower_llvm_call` on a void
    callee with non-Unit expected type returns
-   `CodegenError::Internal` (audit v5 Phase C / B-04).
+   `CodegenError::Internal`.
 4. **All LLVM labels come from `labels.rs`.** `format!("foo.{}", i)`
    inline is a regression — use or add a factory.
 5. **All runtime FFI symbols come from `axle_common::abi`** via

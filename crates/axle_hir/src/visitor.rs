@@ -53,7 +53,7 @@ pub trait HirVisit {
     /// any pass that aggregates child results into a parent
     /// summary). Visitors that override `visit_expr` keep full
     /// control — they can call this manually if they want both
-    /// ordering hooks. (H-02 audit follow-up.)
+    /// ordering hooks.
     fn visit_expr_post(&mut self, _expr: &HirExpr) {}
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
@@ -791,7 +791,6 @@ mod tests {
     /// Records the order in which `visit_expr_post` fires, proving
     /// (a) it runs for every node the default `visit_expr` walks,
     /// (b) the order is post-order (children before parents).
-    /// H-02 audit follow-up regression.
     #[derive(Default)]
     struct PostOrderRecorder {
         seen: Vec<u32>,

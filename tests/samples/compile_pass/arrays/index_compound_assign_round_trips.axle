@@ -1,8 +1,7 @@
 // EXPECTED_EXIT: 0
 // Compound assign on arr[i] must update the GEP store-forwarding
 // cache — otherwise a subsequent `arr[i]` read returns the stale
-// pre-update value. Regression test for the inc_dec/compound bug
-// caught in the third audit pass.
+// pre-update value.
 fn main() : i32 {
     let arr : i32[4] = i32[4];
     arr[0] = 5;

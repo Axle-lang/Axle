@@ -6,8 +6,7 @@ open-work ledger and [`lsp-roadmap.md`](lsp-roadmap.md) for
 LSP-specific scope.
 
 History (what got built, why, in which commit) lives in
-`git log` and `.claude/audit/` snapshots. Don't duplicate it
-here — keep this file forward-looking.
+`git log`. Don't duplicate it here — keep this file forward-looking.
 
 ---
 
@@ -18,17 +17,11 @@ here — keep this file forward-looking.
   only LSP scope left.
 - **Import migration** — `use path::X;` is the only supported
   module-import shape.
-- **Multi-wave audit work** — every wave-style audit landed
-  before this revision is closed; per-audit follow-through
-  ledgers were retired once their checklists hit 100%.
-- **Audit maintenance (2026-05-04)** — Priorities A1, A2, and
-  A3 quick-wins shipped in 41+ commits. Remaining items are
-  multi-day refactors, deferred-with-rationale, or design
-  decisions; see [`remaining.md`](remaining.md) §"Audit
-  maintenance — open items".
 - **Cross-pass invariants** — 9 starter tests in
   `crates/axle_sema/tests/invariants.rs` lock the pass-ordering
   contract.
+- **Estimated quality note** — 80–84 / 100 (see
+  `.claude/audit/failures/notation-audit-axle.md`).
 
 ---
 
@@ -43,32 +36,27 @@ here — keep this file forward-looking.
    independent.
 4. **Real LLVM-EH** — re-open when inkwell exposes MSVC SEH
    funclets.
-5. **Audit-maintenance multi-day items** — B-CG-02/03 cleanup
-   canonicalisation, B-SEMA-02/06 ownership refinements,
-   T-01/T-04 sema features, S-01..08 architectural rewrites.
-6. **Stdlib redesign** — Phases 3-9 (strings, IO, collections,
+5. **Multi-day sema features** — branch-aware ownership,
+   spawn-borrow capture detection, double-await linear analysis.
+6. **Architectural rewrites** — `LowerCtx` split, `EmitState`
+   split.
+7. **Stdlib redesign** — Phases 3-9 (strings, IO, collections,
    concurrent, math, optional/result, docs).
 
 See [`remaining.md`](remaining.md) for the full breakdown.
 
 ---
 
-## Audit references
+## References
 
 | File | Role |
 |---|---|
 | `.claude/audit/sema_codegen_map.md` | Architecture map for sema + codegen |
 | `.claude/audit/refonte/stdlib_redesign.md` | Multi-phase stdlib redesign — Phases 1-2 landed |
 | `.claude/audit/maintenance/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, profiling, debugging |
-| `.claude/audit/failures/axle_unfinished_audit.md` | Features manquantes + zones grises (open items only) |
+| `.claude/audit/failures/axle_unfinished_audit.md` | User-visible feature gaps + silent limitations |
 | `.claude/audit/failures/axle_simd_spec.md` | SIMD spec (Phase 0/1/2/4 done; Phase 3 open) |
-| `.claude/audit/failures/rapport-audit-axle-sema-codegen.md` | Audit #1 snapshot (2026-05-04) |
-| `.claude/audit/failures/rapport-audit-axle-sema-codegen-2.md` | Audit #2 snapshot (2026-05-04) |
-| `.claude/audit/failures/notation-audit-axle.md` | Synthèse chiffrée (2026-05-04, 70/100) |
-
-The two `rapport-*` snapshots reflect their state at audit time;
-current shipped/open status is tracked in `remaining.md` and
-`git log`.
+| `.claude/audit/failures/notation-audit-axle.md` | Quality grid per crate / theme / sub-system |
 
 ---
 
@@ -120,5 +108,5 @@ current shipped/open status is tracked in `remaining.md` and
 - **No production-code `TypeId::new(0)` sentinels.**
 - **`use path::X;` is the only module-import shape.**
 - **Errors sorted deterministically** by `(span.start, code)`.
-- **6 cross-pass invariants pass** —
+- **9 cross-pass invariants pass** —
   `crates/axle_sema/tests/invariants.rs`.

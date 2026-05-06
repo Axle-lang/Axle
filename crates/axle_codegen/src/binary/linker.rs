@@ -100,7 +100,7 @@ pub(super) fn link_to_executable(
     // (CI runs measured in seconds), and adding a watchdog needs
     // either a new dep (`wait-timeout`) or a thread+pipe pattern
     // that the std doesn't expose cleanly. Re-evaluate if a
-    // production deployment hits a hang loop. (B-CG-19 deferred.)
+    // production deployment hits a hang loop.
     let result = cmd
         .output()
         .map_err(|e| emit_err(crate::error::msg::linker_spawn_failed(e)))?;
@@ -117,7 +117,7 @@ pub(super) fn link_to_executable(
 
 /// Locate the MSVC-flavoured linker for Windows targets.
 ///
-/// **Cross-compile note (Doc-07)**: a Linux host targeting Windows
+/// **Cross-compile note**: a Linux host targeting Windows
 /// won't typically have `lld-link.exe` on PATH — distros' `lld`
 /// package ships the ELF-flavoured `ld.lld` only. Two escape
 /// hatches that work today:
@@ -237,7 +237,7 @@ fn locate_ld_lld() -> Result<PathBuf, CodegenError> {
 /// Build the cc-driver invocation that links an Axle object file
 /// into a Unix executable.
 ///
-/// **Platform assumptions (P-03 / P-05)**: this codepath assumes
+/// **Platform assumptions**: this codepath assumes
 /// a glibc-style runtime environment — the cc driver injects the
 /// `_start` entry point via `crt1.o` and the libc references
 /// `pthread / dl / m / rt / util` are available as shared libs.

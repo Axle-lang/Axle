@@ -50,7 +50,7 @@ pub(super) type CalleeOwnershipMap = Vec<Vec<OwnershipKind>>;
 /// class's method table. Lets the escape collector resolve
 /// `HirCallTarget::Method { class, method }` to a
 /// `FunctionId` and consult [`CalleeOwnershipMap`] uniformly with
-/// the `Function` case (S-08 audit refinement).
+/// the `Function` case.
 pub(super) type MethodFidMap = Vec<Vec<u32>>;
 
 /// Rewrite all non-escaped `HeapAlloc` nodes in `program` to `StackAlloc`.

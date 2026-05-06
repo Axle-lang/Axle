@@ -15,14 +15,13 @@
 //!   introduced ; the doc reference is historical and the slot is
 //!   free.
 //!
-//! ## E0001 fourre-tout (audit note)
+//! ## E0001 fourre-tout
 //!
 //! E0001 is used as a generic "type mismatch / shape mismatch"
 //! catch-all by 25+ named-factory helpers (cf.
-//! `error::msg::*` modules). A future audit may want to split
-//! this into sub-codes (e.g. arith mismatch → E0030, deref non-
-//! pointer → E0031) — that would be a user-observable change
-//! and is intentionally deferred.
+//! `error::msg::*` modules). Splitting into sub-codes (e.g. arith
+//! mismatch → E0030, deref non-pointer → E0031) would be a
+//! user-observable change and is intentionally deferred.
 
 use std::fmt;
 

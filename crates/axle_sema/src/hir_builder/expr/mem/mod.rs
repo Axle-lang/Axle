@@ -1,7 +1,6 @@
 //! Memory-shape expression lowerings : allocation (new / arena /
 //! shared / stack / malloc) and collection literals
-//! (array_init / array_repeat / tuple_init). Grouped under
-//! `mem/` per the S-05 audit recommendation.
+//! (array_init / array_repeat / tuple_init).
 
 pub mod allocation;
 pub mod collections;

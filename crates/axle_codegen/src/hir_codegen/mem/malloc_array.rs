@@ -1,4 +1,9 @@
 //! `malloc<T>(count)` — typed-count array allocation on the heap.
+//!
+//! Sema rejects literal-non-positive counts. Runtime counts pass
+//! straight through to LLVM `build_array_malloc` ; `malloc(0)` is
+//! platform-dependent and a negative `count` underflows to a
+//! huge size. An opt-in runtime check would need a sema flag.
 
 use super::super::ProgramCodegen;
 use crate::error::CodegenError;

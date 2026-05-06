@@ -4,7 +4,7 @@
 //! sites stop duplicating the bounds-checked pattern. Method
 //! resolution chains through the same path so the `may_throw` skip
 //! optimisation works uniformly on both `HirCallTarget::Function`
-//! and `HirCallTarget::Method` (B-CG-04).
+//! and `HirCallTarget::Method`.
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -39,7 +39,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Same as [`Self::resolve_method`] but also surfaces the
     /// underlying `FunctionId`. Lets call-site lowering pass it to
     /// `lower_llvm_call` so the `may_throw` skip-check optimisation
-    /// works on method dispatch (B-CG-04 from the 2026-05-04 audit).
+    /// works on method dispatch.
     pub(crate) fn resolve_method_with_id(
         &self,
         class: axle_hir::TypeId,

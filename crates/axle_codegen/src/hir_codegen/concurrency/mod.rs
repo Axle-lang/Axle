@@ -54,12 +54,12 @@
 //!   handle class (`AtomicInteger`, `UnboundedChannel`, …) —
 //!   their methods use a distinct i32-handle ABI.
 //! - `spawn` on a `native` function — Rust ABI doesn't match the
-//!   thunk's GEP-based unpack convention (T-02).
+//!   thunk's GEP-based unpack convention.
 //! - `spawn` on a `Lambda` / `Import` call target — closure /
 //!   import lowering is the upstream gap.
 //!
-//! Composite return types (structs / tuples) **are** supported as
-//! of the audit cleanup: the thunk boxes the result via
+//! Composite return types (structs / tuples) **are** supported:
+//! the thunk boxes the result via
 //! `axle_raw_alloc`, ptrtoints to i64, and the matching `await`
 //! inttoptrs + loads + `axle_raw_free`. Sample
 //! `compile_pass/concurrency/spawn_struct_return.axle`.

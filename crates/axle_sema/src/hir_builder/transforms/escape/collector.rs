@@ -166,7 +166,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                     // to a top-level FunctionId via the dispatch
                     // table. Looking it up here lets the per-arg
                     // ownership refinement apply uniformly to
-                    // method calls (S-08 audit).
+                    // method calls.
                     HirCallTarget::Method { class, method } => self
                         .method_fids
                         .get(class.0 as usize)

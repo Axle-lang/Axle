@@ -1,7 +1,6 @@
 // Regression: `synchronized (lock) { return; }` must release the
-// mutex before the function returns — without the cleanup_stack fix
-// the unlock was skipped and the lock leaked permanently (audit
-// `axle_unfinished_audit.md` §1).
+// mutex before the function returns — without the cleanup_stack
+// hook the unlock was skipped and the lock leaked permanently.
 //
 // We can't observe the leak directly without a second thread, but
 // the test verifies (a) the program compiles end-to-end and (b)

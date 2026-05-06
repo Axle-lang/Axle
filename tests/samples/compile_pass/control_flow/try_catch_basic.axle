@@ -1,5 +1,5 @@
 // Test: `try { … } catch (T e) { … }` compiles end-to-end (sema +
-// codegen + link + run). Audit V4 §18 Phase H.6.
+// codegen + link + run).
 //
 // Real stack unwinding on a `throw` needs LLVM invoke/landingpad
 // + a personality function — that wiring is deferred. Today the

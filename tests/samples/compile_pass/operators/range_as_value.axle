@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 7
-// Audit W5.2 / W5.3: bare `0..10` range expressions now lower to a
+// Bare `0..10` range expressions lower to a
 // `{ T start, T end, i1 inclusive }` struct value. Sema's
-// range_check pass dropped its standalone-range rejection now that
+// range_check pass drops its standalone-range rejection now that
 // codegen can materialise the value.
 //
 // Inferred type: sema sets the local's HIR type to

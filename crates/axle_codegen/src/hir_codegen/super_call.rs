@@ -10,11 +10,11 @@ use axle_hir::HirSuperCall;
 /// `super(args)` inside a derived-class constructor.
 ///
 /// Reads the pre-resolved `base_class` / `base_ctor` fields off
-/// the HIR (sema populates them in `stmt::misc::super_call` —
-/// S-07 audit). The fall-back lookup against
-/// `cg.indices.class_bases` / `cg.indices.constructors` covers
-/// the diagnostic-only path where sema couldn't resolve (e.g.
-/// `super(...)` outside a derived class — already E0001'd).
+/// the HIR (sema populates them in `stmt::misc::super_call`).
+/// The fall-back lookup against `cg.indices.class_bases` /
+/// `cg.indices.constructors` covers the diagnostic-only path
+/// where sema couldn't resolve (e.g. `super(...)` outside a
+/// derived class — already E0001'd).
 pub(super) fn super_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     sc: &HirSuperCall,
