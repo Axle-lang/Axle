@@ -5,6 +5,31 @@
 //! - Axle-visible names (map keys in codegen)
 //! - LLVM symbol names (what the linker resolves)
 //! - C runtime implementations (in axle_runtime and standard C library)
+//!
+//! ## `fn_name::*` vs `symbol::*` asymmetry (H-05 audit note)
+//!
+//! The two modules deliberately don't have identical entries:
+//!
+//! - `fn_name::*` covers names sema reasons about (HashMap keys,
+//!   builtin dispatch, `throws`-clause matching). Includes
+//!   builtins (`PRINT`, `PRINTLN`) and the program entry-point
+//!   (`MAIN`) that have no extern decl.
+//! - `symbol::*` covers names codegen emits as LLVM externs. The
+//!   stdlib-mangled set lives in `stdlib_symbol::*` instead so
+//!   the mod-path → symbol rule has exactly one definition.
+//!
+//! Entries unique to `symbol::*` (CALLOC, SPAWN_I64, AWAIT_I64,
+//! RAW_ALLOC, RAW_FREE, SPAWN_THUNK_PREFIX) are codegen-only
+//! lowering details with no sema-side reference. Entries unique
+//! to `fn_name::*` (`PRINT`, `PRINTLN`, `MAIN`, internal-mangled
+//! `*_INTERNAL`, `ARRAY_INDEX_GET/SET`, `RANGE_EXCLUSIVE/INCLUSIVE`)
+//! are dispatched in-line by codegen or routed through
+//! `stdlib_symbol::mangle`.
+//!
+//! Same-name entries in both modules with **different values**
+//! (e.g. `fn_name::EXIT = "exit"` vs `symbol::EXIT = "__axle_exit"`)
+//! capture the user-facing → mangled mapping the codegen extern
+//! emission applies.
 
 /// Stdlib FFI symbol mangling — single source of truth for the
 /// `__axle_stdlib_*` names produced by

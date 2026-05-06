@@ -95,6 +95,12 @@ pub(super) fn link_to_executable(
         c
     };
 
+    // `cmd.output()` blocks until the linker exits; there's no
+    // built-in timeout. lld hangs are vanishingly rare in practice
+    // (CI runs measured in seconds), and adding a watchdog needs
+    // either a new dep (`wait-timeout`) or a thread+pipe pattern
+    // that the std doesn't expose cleanly. Re-evaluate if a
+    // production deployment hits a hang loop. (B-CG-19 deferred.)
     let result = cmd
         .output()
         .map_err(|e| emit_err(crate::error::msg::linker_spawn_failed(e)))?;

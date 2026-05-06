@@ -242,7 +242,17 @@ pub struct HirGlobal {
 /// references are Copy-cheap indices.
 #[derive(Debug, Clone, Default)]
 pub struct HirProgram {
+    /// Top-level user functions plus stdlib synthesis. **Invariant**
+    /// (V-04 audit note): `functions[fid.0 as usize].id == fid` for
+    /// every entry. External callers must use [`Self::push_function`]
+    /// to maintain it; pushing onto the field directly would shift
+    /// the id↔slot mapping `axle_codegen::ProgramCodegen` relies on.
     pub functions: Vec<HirFunction>,
+    /// User-defined types (struct / class / interface / enum /
+    /// alias). **Invariant**: each entry's `TypeId` matches its
+    /// position in the vec. Use [`Self::push_type`] to append; the
+    /// public field stays accessible for read-side iteration but
+    /// mutating it skips the invariant guard.
     pub types: Vec<(TypeId, HirTypeDef)>,
     pub lambdas: Vec<HirLambda>,
     /// Top-level `let` / `const` bindings, addressed by [`GlobalId`].
@@ -260,6 +270,13 @@ pub struct HirProgram {
     /// side treats each class instance as an `i32` registry index
     /// (`__axle_stdlib_xxx_Foo_new` returns one, `_get/_set/...`
     /// consume one), so the Axle side follows suit.
+    ///
+    /// **V-05 audit note**: this set is `pub` for codegen
+    /// `.contains(&ty)` queries, but only `axle_sema::stdlib_class`
+    /// should ever insert into it. External writers would corrupt
+    /// the `i32`-vs-pointer ABI assumption — every codegen path
+    /// that allocates / indexes into a handle class consults this
+    /// set as the source of truth.
     pub stdlib_handle_classes: std::collections::HashSet<TypeId>,
     /// Next available `HirNodeId` value. Sema's `LowerCtx` mints ids
     /// during AST→HIR conversion; this field is the high-water mark

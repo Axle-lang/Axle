@@ -256,3 +256,49 @@ fn late_passes_gated_on_clean_pre_pass_state() {
         messages
     );
 }
+
+/// **Invariant**: `may_throw::compute` is transitively closed —
+/// a function that calls a throwing callee is itself flagged.
+/// Codegen's polling-skip optimisation is sound only if this
+/// invariant holds : if a transitively-throwing caller were
+/// **omitted** from `may_throw`, codegen would skip the post-call
+/// exception poll and a `throw` deep in the call chain would be
+/// silently lost.
+#[test]
+fn may_throw_is_transitively_closed() {
+    let src = r#"
+        class Boom {
+            code: i32,
+            constructor(c: i32) { this.code = c; }
+        }
+        fn leaf() : i32 throws Boom {
+            throw new Boom(0);
+        }
+        fn middle() : i32 throws Boom {
+            return leaf();
+        }
+        fn main() : void {
+            try {
+                let v : i32 = middle();
+                println(v);
+            } catch (Boom e) {
+                println(0);
+            }
+        }
+    "#;
+    let tokens = tokenize(src).expect("lex");
+    let program = Parser::new(tokens).parse_program().expect("parse");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::default()).expect("must analyze cleanly");
+    let middle_id = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "middle")
+        .map(|f| f.id)
+        .expect("middle must exist");
+    assert!(
+        hir.may_throw.contains(&middle_id),
+        "middle calls leaf which throws — may_throw must close \
+         transitively, otherwise codegen's post-call skip would \
+         silently drop the propagated exception"
+    );
+}
