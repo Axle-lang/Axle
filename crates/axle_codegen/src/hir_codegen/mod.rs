@@ -44,6 +44,7 @@ pub mod match_expr;
 pub mod mem;
 pub mod numeric;
 pub mod ops;
+pub mod optimization;
 mod param_attrs;
 pub mod refcount;
 pub mod rtti;
