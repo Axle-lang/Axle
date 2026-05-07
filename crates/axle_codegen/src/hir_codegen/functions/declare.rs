@@ -2,6 +2,7 @@
 //! Signature only — bodies are emitted in pass 2 via
 //! [`super::emit_body`].
 
+use super::super::optimization::param_attrs::nullness;
 use super::super::{inline_hint, param_attrs, ProgramCodegen};
 use super::return_policy::effective_return_type;
 use crate::error::CodegenError;
@@ -23,6 +24,11 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     let llvm_fn = cg.mcg.module.add_function(&f.name, fn_ty, None);
     inline_hint::apply_if_trivial(cg.context, llvm_fn, f);
     param_attrs::apply(cg.context, llvm_fn, &f.params);
+    // Audit-opt P1.1: derive nonnull / noundef from the HIR
+    // ownership type (3.2.1, 3.2.8). Runs alongside the legacy
+    // `param_attrs::apply` so the @noalias path keeps working
+    // verbatim until P1.2 supersedes it.
+    nullness::apply(cg.context, llvm_fn, &f.params);
     apply_nounwind_if_pure(cg, llvm_fn, f);
     cg.mcg.declare_function(llvm_fn);
     Ok(())
