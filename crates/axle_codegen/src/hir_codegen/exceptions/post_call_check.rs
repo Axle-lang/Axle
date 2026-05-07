@@ -1,6 +1,7 @@
 //! Post-call exception polling — `axle_has_exception()` check
 //! inserted after every user-function call by `lower_llvm_call`.
 
+use super::super::optimization::branch_weights::{self, BranchProfile};
 use super::super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::super::ProgramCodegen;
 use super::unwind::emit_unwind_propagation;
@@ -54,9 +55,16 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx, 'hir>(
     let normal_bb = cg
         .context
         .append_basic_block(function, labels::LL_POST_CALL_CONT);
-    cg.mcg
+    let branch_inst = cg
+        .mcg
         .builder
         .build_conditional_branch(has_exc, unwind_bb, normal_bb)?;
+    // Audit-opt P1.6: tag the unwind path as cold (1 / 2000) so
+    // LLVM's CFG layout pushes the propagation block out of the
+    // hot path. Critical for the polling model — without the
+    // hint, the branch predictor + block reordering treat the two
+    // edges as equally likely.
+    branch_weights::attach(cg.context, branch_inst, BranchProfile::ExceptionUnwind);
 
     // Unwind path.
     cg.mcg.builder.position_at_end(unwind_bb);
