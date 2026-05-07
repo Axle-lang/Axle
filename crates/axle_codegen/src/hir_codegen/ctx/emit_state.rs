@@ -116,6 +116,12 @@ pub(crate) struct EmitState<'ctx> {
     /// Consumed by `aggregates::this_expr` — keeps lowering free of
     /// the hardcoded `ParamId(0)` assumption.
     pub(crate) current_this: Option<u32>,
+    /// Floating-point precision contract of the function currently
+    /// being emitted. Set from `f.fp_mode` at the start of
+    /// `emit_body`; consulted by `optimization::fast_math::apply_to_*`
+    /// at every `build_float_*` site to stamp the matching LLVM
+    /// fast-math flag bundle. Default `Contract` matches `FpMode::default()`.
+    pub(crate) current_fp_mode: axle_hir::FpMode,
     /// `LocalId.0` → its storage slot.
     ///
     /// A single map per category (idem `params`) so the

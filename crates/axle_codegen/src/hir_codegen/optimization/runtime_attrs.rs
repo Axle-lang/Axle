@@ -153,22 +153,14 @@ const STUB: RuntimeAttrSet = RuntimeAttrSet {
 
 /// Apply the catalogued attribute set for `symbol`. No-op when the
 /// symbol is absent from [`CATALOG`].
-pub(crate) fn apply<'ctx>(
-    context: &'ctx Context,
-    symbol: &str,
-    fn_val: FunctionValue<'ctx>,
-) {
+pub(crate) fn apply<'ctx>(context: &'ctx Context, symbol: &str, fn_val: FunctionValue<'ctx>) {
     let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
         return;
     };
     apply_set(context, fn_val, set);
 }
 
-fn apply_set<'ctx>(
-    context: &'ctx Context,
-    fn_val: FunctionValue<'ctx>,
-    set: RuntimeAttrSet,
-) {
+fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: RuntimeAttrSet) {
     if set.nounwind {
         add_fn_enum(context, fn_val, "nounwind");
     }

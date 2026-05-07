@@ -202,8 +202,7 @@ fn emit_signed_div_guard<'ctx, 'hir>(
         builder.build_int_compare(IntPredicate::EQ, r, neg_one, labels::LL_SDIV_GUARD_RNEG1)?;
     let l_is_min =
         builder.build_int_compare(IntPredicate::EQ, l, int_min, labels::LL_SDIV_GUARD_LMIN)?;
-    let overflow =
-        builder.build_and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
+    let overflow = builder.build_and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
     let bad = builder.build_or(r_is_zero, overflow, labels::LL_SDIV_GUARD_BAD)?;
     builder.build_conditional_branch(bad, panic_bb, ok_bb)?;
 
@@ -226,13 +225,17 @@ fn arith_float<'ctx, 'hir>(
     r: FloatValue<'ctx>,
 ) -> Result<FloatValue<'ctx>, CodegenError> {
     let b = &cg.mcg.builder;
-    Ok(match op {
+    let result = match op {
         ArithOp::Add => b.build_float_add(l, r, labels::LL_FADD)?,
         ArithOp::Sub => b.build_float_sub(l, r, labels::LL_FSUB)?,
         ArithOp::Mul => b.build_float_mul(l, r, labels::LL_FMUL)?,
         ArithOp::Div => b.build_float_div(l, r, labels::LL_FDIV)?,
         ArithOp::Mod => b.build_float_rem(l, r, labels::LL_FREM)?,
-    })
+    };
+    // Audit-opt P1.3: stamp the function's FpMode flag bundle on
+    // the freshly-built float instruction.
+    super::optimization::fast_math::apply_to_float(result, cg.state.current_fp_mode);
+    Ok(result)
 }
 
 /// Lower a comparison. Always yields an `i1` (bool).
@@ -271,16 +274,18 @@ pub(super) fn cmp<'ctx, 'hir>(
             CmpOp::Greater => FloatPredicate::OGT,
             CmpOp::GreaterEq => FloatPredicate::OGE,
         };
-        Ok(cg
-            .mcg
-            .builder
-            .build_float_compare(
-                pred,
-                l.into_float_value(),
-                r.into_float_value(),
-                labels::LL_FCMP,
-            )?
-            .into())
+        let cmp_result = cg.mcg.builder.build_float_compare(
+            pred,
+            l.into_float_value(),
+            r.into_float_value(),
+            labels::LL_FCMP,
+        )?;
+        // Audit-opt P1.3: float compares accept fast-math flags too;
+        // stamp via the underlying instruction.
+        if let Some(inst) = cmp_result.as_instruction() {
+            super::optimization::fast_math::apply_to_instruction(inst, cg.state.current_fp_mode);
+        }
+        Ok(cmp_result.into())
     } else {
         let pred = match op {
             CmpOp::Eq => IntPredicate::EQ,
@@ -370,8 +375,9 @@ pub(super) fn unary<'ctx, 'hir>(
     Ok(match op {
         UnaryOp::Neg => {
             if is_float(result_ty) {
-                b.build_float_neg(v.into_float_value(), labels::LL_FNEG)?
-                    .into()
+                let fneg = b.build_float_neg(v.into_float_value(), labels::LL_FNEG)?;
+                super::optimization::fast_math::apply_to_float(fneg, cg.state.current_fp_mode);
+                fneg.into()
             } else {
                 b.build_int_neg(v.into_int_value(), labels::LL_NEG)?.into()
             }

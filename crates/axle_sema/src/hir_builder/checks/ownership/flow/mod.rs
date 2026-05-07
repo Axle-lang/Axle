@@ -121,6 +121,7 @@ mod tests {
             is_native: false,
             locals,
             span: sp(),
+            fp_mode: axle_hir::FpMode::default(),
         }
     }
 

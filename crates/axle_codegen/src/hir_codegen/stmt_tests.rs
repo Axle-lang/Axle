@@ -46,6 +46,7 @@ fn mk(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
     }
 }
 

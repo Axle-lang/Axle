@@ -107,6 +107,7 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: Span::dummy(),
+            fp_mode: axle_hir::FpMode::default(),
         };
         let mut hir = HirProgram::new();
         hir.strings = vec!["a".into(), "b".into()];

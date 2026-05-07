@@ -99,6 +99,7 @@ mod tests {
             is_native: false,
             locals: Vec::new(),
             span: Span::dummy(),
+            fp_mode: crate::FpMode::default(),
         }
     }
 

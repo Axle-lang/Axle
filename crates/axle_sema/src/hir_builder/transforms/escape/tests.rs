@@ -35,6 +35,7 @@ fn make_program_with_body(body: HirBlock) -> HirProgram {
         is_native: false,
         locals: vec![],
         span: sp(),
+        fp_mode: axle_hir::FpMode::default(),
     });
     prog
 }
@@ -163,6 +164,7 @@ fn call_arg_to_borrowed_param_promotes_to_stack() {
         is_native: false,
         locals: vec![],
         span: sp(),
+        fp_mode: axle_hir::FpMode::default(),
     });
 
     promote_stack_allocations(&mut prog);
@@ -224,6 +226,7 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
         is_native: false,
         locals: vec![],
         span: sp(),
+        fp_mode: axle_hir::FpMode::default(),
     });
 
     promote_stack_allocations(&mut prog);

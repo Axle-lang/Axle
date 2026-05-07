@@ -91,6 +91,7 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: Span::dummy(),
+            fp_mode: axle_hir::FpMode::default(),
         };
         hir.push_function(f);
         let ctx = Context::create();
@@ -168,6 +169,7 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: Span::dummy(),
+            fp_mode: axle_hir::FpMode::default(),
         };
         hir.push_function(mk_fn("ok", ok));
         hir.push_function(mk_fn("fail", fail));
@@ -229,6 +231,7 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: Span::dummy(),
+            fp_mode: axle_hir::FpMode::default(),
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);

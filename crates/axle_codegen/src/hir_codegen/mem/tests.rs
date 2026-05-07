@@ -94,6 +94,7 @@ fn struct_init_and_field_access_compile() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
     };
     hir.push_function(f);
     let ctx = Context::create();
@@ -163,6 +164,7 @@ fn heap_alloc_invokes_registered_constructor() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
     };
     hir.push_function(ctor);
 
@@ -191,6 +193,7 @@ fn heap_alloc_invokes_registered_constructor() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
     };
     hir.push_function(make);
 
@@ -237,6 +240,7 @@ fn malloc_array_lowers_to_heap_not_stack() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -297,6 +301,7 @@ fn index_array_uses_two_index_gep() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -389,6 +394,7 @@ fn heap_ptr_load_is_cached_within_block() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);

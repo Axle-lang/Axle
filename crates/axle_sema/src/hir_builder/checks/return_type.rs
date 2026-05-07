@@ -39,12 +39,10 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
             // chain so `return subclass_instance;` into a superclass
             // slot is accepted but unrelated classes are rejected.
             let types = self.types;
-            let ok = is_assignable_checked(
-                &e.ty,
-                self.expected,
-                AssignContext::Return,
-                |sub, sup| is_subclass_of(types, sub, sup),
-            );
+            let ok =
+                is_assignable_checked(&e.ty, self.expected, AssignContext::Return, |sub, sup| {
+                    is_subclass_of(types, sub, sup)
+                });
             if !ok {
                 self.errors.push(SemanticError::return_expr_type_mismatch(
                     &pretty_type(self.types, self.expected),

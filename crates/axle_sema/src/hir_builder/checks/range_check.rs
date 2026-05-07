@@ -101,6 +101,7 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: sp(),
+            fp_mode: axle_hir::FpMode::default(),
         };
         let mut p = HirProgram::new();
         p.push_function(f);

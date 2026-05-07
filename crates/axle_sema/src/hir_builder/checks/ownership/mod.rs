@@ -72,6 +72,7 @@ mod tests {
                 slot_class: axle_hir::SlotClass::default(),
             }],
             span: sp,
+            fp_mode: axle_hir::FpMode::default(),
         };
         let mut p = HirProgram::new();
         p.push_function(f);

@@ -128,6 +128,7 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: sp,
+            fp_mode: axle_hir::FpMode::default(),
         };
         let mut hir = HirProgram::new();
         hir.push_function(main);
@@ -176,6 +177,7 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: sp,
+            fp_mode: axle_hir::FpMode::default(),
         };
         let mut hir = HirProgram::new();
         hir.push_function(main);
@@ -226,6 +228,7 @@ mod tests {
                 is_native: false,
                 locals: vec![],
                 span: sp,
+                fp_mode: axle_hir::FpMode::default(),
             };
             let mut hir = HirProgram::new();
             hir.push_function(f);
@@ -299,6 +302,7 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: sp,
+            fp_mode: axle_hir::FpMode::default(),
         };
         let mut hir = HirProgram::new();
         hir.push_function(echo);
@@ -362,6 +366,7 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: sp,
+            fp_mode: axle_hir::FpMode::default(),
         };
         let mut hir = HirProgram::new();
         hir.push_function(main);
@@ -414,6 +419,7 @@ mod tests {
                 is_native: false,
                 locals: vec![],
                 span: sp,
+                fp_mode: axle_hir::FpMode::default(),
             };
             let mut hir = HirProgram::new();
             hir.push_function(f);

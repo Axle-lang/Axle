@@ -41,11 +41,7 @@ pub(crate) fn apply<'ctx>(
     }
 }
 
-fn is_owned_pointer<'ctx>(
-    p: &HirParameter,
-    llvm_fn: FunctionValue<'ctx>,
-    index: usize,
-) -> bool {
+fn is_owned_pointer<'ctx>(p: &HirParameter, llvm_fn: FunctionValue<'ctx>, index: usize) -> bool {
     if !matches!(p.ownership, OwnershipKind::Owned) {
         return false;
     }

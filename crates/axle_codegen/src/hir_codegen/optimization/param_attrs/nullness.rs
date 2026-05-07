@@ -80,8 +80,12 @@ mod tests {
 
     #[test]
     fn nonnull_only_for_owning_pointer_types() {
-        assert!(pointer_is_nonnull(&HirType::HeapOwned(Box::new(HirType::I32))));
-        assert!(pointer_is_nonnull(&HirType::HeapShared(Box::new(HirType::I32))));
+        assert!(pointer_is_nonnull(&HirType::HeapOwned(Box::new(
+            HirType::I32
+        ))));
+        assert!(pointer_is_nonnull(&HirType::HeapShared(Box::new(
+            HirType::I32
+        ))));
         assert!(pointer_is_nonnull(&HirType::Borrow(Box::new(HirType::I32))));
         assert!(pointer_is_nonnull(&HirType::ArenaRef(
             Box::new(HirType::I32),

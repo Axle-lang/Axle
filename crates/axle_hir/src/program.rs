@@ -6,8 +6,8 @@
 //! phase in `axle_sema`.
 
 use crate::analysis::{
-    AliasingMap, DevirtCandidate, LoopShapeInfo, ParamEscapeMask, ParamMutationMask,
-    PurityInfo, TerminationInfo,
+    AliasingMap, DevirtCandidate, LoopShapeInfo, ParamEscapeMask, ParamMutationMask, PurityInfo,
+    TerminationInfo,
 };
 use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::stmt::HirBlock;
@@ -66,6 +66,34 @@ pub struct HirLocal {
     /// collapsed at `-O1+`, mirroring the existing
     /// `HirParameter::slot_class` behaviour for read-only params.
     pub slot_class: SlotClass,
+}
+
+/// Floating-point precision contract for a [`HirFunction`].
+///
+/// Maps directly to LLVM's fast-math flag bundle. `Contract` is the
+/// default — it permits fused multiply-add (`fma`) without any of
+/// the reassociation / nan / inf / signed-zero relaxations that
+/// would change observable arithmetic for code that already
+/// behaves well. `Strict` disables every relaxation; `Fast` enables
+/// all of them.
+///
+/// Audit item 3.1.14. Today every `HirFunction` carries `Contract`
+/// by default; the `@fast` / `@strict` / `@nnan` / `@ninf`
+/// annotations parse-side will drive `Fast` / `Strict` in a
+/// follow-up.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum FpMode {
+    /// All relaxations off — every FP op behaves like clang `-O0`
+    /// without `-ffast-math`. Safe for hash / crypto code.
+    Strict,
+    /// `contract` only — permits `fma` fusion but nothing else.
+    /// Default for every Axle function.
+    #[default]
+    Contract,
+    /// Full IEEE relaxations (`fast` = `nnan`/`ninf`/`nsz`/
+    /// `arcp`/`contract`/`afn`/`reassoc`). Safe for code that
+    /// doesn't care about NaNs / signed zeros / reassociation.
+    Fast,
 }
 
 /// What a `HirFunction` represents at the call/declaration site.
@@ -136,6 +164,12 @@ pub struct HirFunction {
     /// Locals introduced in the body, addressed by `LocalId`.
     pub locals: Vec<HirLocal>,
     pub span: Span,
+    /// Floating-point precision contract (audit P1.3 / 3.1.14).
+    /// Defaults to [`FpMode::Contract`] when no annotation is
+    /// present. Codegen reads this when emitting `build_float_*`
+    /// to stamp the matching LLVM fast-math flag bundle on each
+    /// instruction.
+    pub fp_mode: FpMode,
 }
 
 impl HirFunction {
@@ -301,7 +335,6 @@ pub struct HirProgram {
     // landing in P4.1-P4.7. Today every map is empty and codegen
     // ignores them. Defined ahead of time so call sites don't churn
     // when the analyses light up.
-
     /// Per-function memory-effect / purity summary (audit P4.1).
     /// Drives `memory(...)`, `nofree`, `nosync` LLVM attributes.
     pub purity: std::collections::HashMap<FunctionId, PurityInfo>,
@@ -659,6 +692,7 @@ mod tests {
             is_native: false,
             locals: Vec::new(),
             span: Span::dummy(),
+            fp_mode: FpMode::default(),
         };
         let id = p.push_function(f);
         assert_eq!(id, FunctionId::new(0));

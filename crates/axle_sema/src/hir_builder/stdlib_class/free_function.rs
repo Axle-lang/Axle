@@ -66,6 +66,7 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
         is_native: true,
         locals: Vec::new(),
         span,
+        fp_mode: axle_hir::FpMode::default(),
     };
     let fid = ctx.program.push_function(hf);
     // Register under the unmangled name so `foo(...)` in user code

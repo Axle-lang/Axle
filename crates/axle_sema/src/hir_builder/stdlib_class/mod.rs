@@ -214,6 +214,7 @@ fn register_synthetic_ctor(
         is_native: true,
         locals: Vec::new(),
         span,
+        fp_mode: axle_hir::FpMode::default(),
     };
     let fid = ctx.program.push_function(hf);
     ctx.naming.ids.insert_function(ffi_symbol, fid);
