@@ -371,6 +371,13 @@ pub struct HirProgram {
     /// redundant — codegen consults this before emitting the runtime
     /// `axle_null_check`.
     pub elided_null_checks: std::collections::HashSet<HirNodeId>,
+
+    /// `HirNodeId`s of `Call` expressions in tail position
+    /// (audit P1.5 / 3.2.27, 3.3.14). Codegen consults this set
+    /// after `build_call` and stamps the LLVM `tail` qualifier on
+    /// the call site. Sema's `analysis::tail_call::compute` is the
+    /// sole writer.
+    pub tail_call_sites: std::collections::HashSet<HirNodeId>,
 }
 
 impl HirProgram {

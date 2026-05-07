@@ -9,7 +9,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels::LL_CALL;
-use axle_hir::{HirCallTarget, HirExpr, HirType};
+use axle_hir::{HirCallTarget, HirExpr, HirNodeId, HirType};
 use inkwell::values::BasicValueEnum;
 
 pub(super) fn lower_call<'ctx, 'hir>(
@@ -17,6 +17,7 @@ pub(super) fn lower_call<'ctx, 'hir>(
     target: &HirCallTarget,
     args: &[HirExpr],
     result_ty: &HirType,
+    expr_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // The callee is opaque to the cache — it might write through any
     // alias we previously gave out via `addr_of`, or read a global
@@ -42,7 +43,7 @@ pub(super) fn lower_call<'ctx, 'hir>(
             // Sema's `may_throw` analysis decides whether the
             // post-call exception poll can be skipped — pass the
             // callee id through so `lower_llvm_call` consults it.
-            lower_llvm_call(cg, fn_val, args, result_ty, Some(*id))
+            lower_llvm_call(cg, fn_val, args, result_ty, Some(*id), expr_id)
         }
         HirCallTarget::Builtin(id) => super::builtins::lower_builtin_call(cg, *id, args),
         HirCallTarget::Method { class, method } => {
@@ -51,7 +52,7 @@ pub(super) fn lower_call<'ctx, 'hir>(
             // so `may_throw` can elide the post-call exception poll
             // when sema has proven the method non-throwing.
             let (fn_val, fid) = cg.resolve_method_with_id(*class, *method)?;
-            lower_llvm_call(cg, fn_val, args, result_ty, Some(fid))
+            lower_llvm_call(cg, fn_val, args, result_ty, Some(fid), expr_id)
         }
         HirCallTarget::Constructor(ty) => {
             // `Foo(args)` as a call expression — treat as
@@ -133,9 +134,17 @@ fn lower_llvm_call<'ctx, 'hir>(
     args: &[HirExpr],
     result_ty: &HirType,
     callee_id: Option<axle_hir::FunctionId>,
+    expr_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lowered = cg.lower_args(args)?;
     let site = cg.mcg.builder.build_call(fn_val, &lowered, LL_CALL)?;
+    // Audit-opt P1.5: stamp the LLVM `tail` qualifier on call sites
+    // sema proved are in tail position. The qualifier permits (but
+    // doesn't force) tail-call optimisation; the strict `musttail`
+    // path lands with P3.11 once the frontend can verify ABI match.
+    if cg.hir.tail_call_sites.contains(&expr_id) {
+        site.set_tail_call(true);
+    }
     let result = match (site.try_as_basic_value().left(), result_ty) {
         (Some(v), _) => v,
         // Callee returned void and HIR agrees: produce the canonical

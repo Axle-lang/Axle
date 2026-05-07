@@ -243,6 +243,10 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // inline_trivial / slot_class so the function bodies
         // observed are final.
         analysis::may_throw::compute(&mut ctx.program);
+        // Audit-opt P1.5: tail-call detector runs after every
+        // structural transform so the inlined / slot-class-final
+        // HIR is what's analysed.
+        analysis::tail_call::compute(&mut ctx.program);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();
