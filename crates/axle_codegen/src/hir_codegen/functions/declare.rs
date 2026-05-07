@@ -2,6 +2,7 @@
 //! Signature only — bodies are emitted in pass 2 via
 //! [`super::emit_body`].
 
+use super::super::optimization::fn_attrs;
 use super::super::optimization::param_attrs::{aliasing, nullness};
 use super::super::{inline_hint, param_attrs, ProgramCodegen};
 use super::return_policy::effective_return_type;
@@ -23,6 +24,11 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
         .function_type(&effective_return, &param_types)?;
     let llvm_fn = cg.mcg.module.add_function(&f.name, fn_ty, None);
     inline_hint::apply_if_trivial(cg.context, llvm_fn, f);
+    // Audit-opt P1.7: layer `inlinehint` over slightly-bigger
+    // helpers (audit 3.2.22). The legacy `inline_hint` keeps
+    // emitting `alwaysinline` on the strict trivial shape; this
+    // adds a soft suggestion for short multi-stmt bodies.
+    fn_attrs::apply(cg.context, llvm_fn, f);
     param_attrs::apply(cg.context, llvm_fn, &f.params);
     // Audit-opt P1.1: derive nonnull / noundef from the HIR
     // ownership type (3.2.1, 3.2.8). Runs alongside the legacy
