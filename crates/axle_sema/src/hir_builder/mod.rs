@@ -188,17 +188,27 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
 
     let mut errors = ctx.take_errors();
     if errors.is_empty() {
-        // Pure literal folding (`2 + 3` → `5`) before the
-        // structural / flow walkers run. Keeps the `--emit=hir`
-        // output readable at -O0 and gives the HirVisit walkers
-        // tighter trees to reason about. Folding never invents
-        // ownership edges (literal arithmetic only), so it's safe
-        // before sécurité.
-        transforms::const_fold::fold_program(&mut ctx.program);
-        // HIR-based escape analysis: rewrite non-escaping
-        // HeapAlloc → StackAlloc so storage decisions live with the
-        // HIR, not a separate AST walker.
-        transforms::escape::promote_stack_allocations(&mut ctx.program);
+        // Audit-opt P0.5: route the four extant transforms through
+        // the new TransformPipeline. The split into
+        // `run_pre_check` / `run_post_check` preserves the existing
+        // ordering invariant — const_fold + escape run before the
+        // blocking checks, inline_trivial + slot_class run after —
+        // while making future P3.x transforms a one-line addition
+        // to `pipeline.rs` rather than another insertion here.
+        let mut pipeline_cfg = transforms::pipeline::PipelineConfig::for_opt_level(0);
+        // LSP / hover paths flip `inline_trivial` off via
+        // `AnalyzeOptions::with_inline_trivial(false)` so `Call`
+        // shapes survive for signature-help queries; surface that
+        // signal to the toggleset so the pipeline honours it.
+        pipeline_cfg.transforms.inline_trivial = ctx.inline_trivial;
+
+        // Phase A + B (allocation half) — pure literal folding
+        // (`2 + 3` → `5`) and HIR-based escape analysis. Folding
+        // never invents ownership edges, so it's safe before sema's
+        // sécurité walkers; escape promotion produces the storage
+        // shape the walkers analyse against.
+        transforms::pipeline::run_pre_check(&mut ctx.program, &pipeline_cfg);
+
         // Ownership diagnostics (E0281 mut-never-mutated +
         // flow-sensitive tracker E0501-E0508). The flow tracker is
         // unconditional now that the legacy branch-blind counter
@@ -217,24 +227,15 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // Reject standalone `a..b` — range only has a codegen
         // lowering as the iterable of a for-of / for-in.
         checks::range_check::check(&ctx.program, &mut errors);
-        // Inline trivial helpers (`fn lcg(s) { s * c1 + c2 }` etc.)
-        // **after** every safety check has run. `alwaysinline` only
-        // fires at -O1+ in LLVM, so without this pass every -O0 call
-        // site pays the function-call overhead. Running BEFORE
-        // ownership / exception / flow checks risked false
-        // positives or negatives: an inlined body may surface
+
+        // Phase B (inlining half) + Phase F. Trivial inliner runs
+        // AFTER the safety walkers — an inlined body could surface
         // consume / borrow patterns the original `Call` shape never
-        // exposed. LSP / hover paths opt out via
-        // `AnalyzeOptions::with_inline_trivial(false)` so `Call`
-        // shapes survive for signature-help queries.
-        if ctx.inline_trivial {
-            transforms::inline_trivial::run(&mut ctx.program);
-        }
-        // Storage-class annotation runs LAST: it scans every body
-        // for param mutation / `&param`, so it must observe the
-        // final HIR shape (post-inline). Codegen's `bind_parameters`
-        // reads the annotation directly instead of re-walking.
-        transforms::slot_class::run(&mut ctx.program);
+        // exposed, so running it earlier would risk false
+        // positives. Storage-class annotation runs LAST so it
+        // observes the final post-inline HIR shape.
+        transforms::pipeline::run_post_check(&mut ctx.program, &pipeline_cfg);
+
         // `may_throw` fixpoint: which user functions can propagate
         // an exception. Drives codegen's polling-skip optimisation
         // — calls to non-throwing callees skip the post-call

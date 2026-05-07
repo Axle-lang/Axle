@@ -124,14 +124,31 @@ impl PipelineConfig {
     }
 }
 
-/// Run every enabled transform in canonical order (audit §6.2). Live
-/// passes today: const_fold, escape_promote, inline_trivial,
-/// slot_class — the rest are opt-in placeholders that will light up
-/// during P3.x.
+/// Run every enabled transform in canonical order (audit §6.2).
 ///
-/// The ordering matters and is documented inline so future commits
-/// know where to drop new transforms without re-reading the audit.
+/// **Composition note.** The build pipeline today interleaves
+/// blocking sema checks (ownership / exception / flow / return-type
+/// / range-check) between the structural transforms — checks
+/// observe the post-fold / post-escape HIR but the trivial inliner
+/// and slot-class annotator must run **after** the checks (an
+/// inlined body could surface borrow / consume patterns the original
+/// `Call` shape never exposed). The audit §6.3 flow preserves that
+/// invariant: transforms split into a pre-check half and a
+/// post-check half.
+///
+/// Callers that want to bypass the split (e.g. ad-hoc tests on a
+/// HIR that has no checks to run) can call this `run` and it
+/// executes both halves in one shot — equivalent to
+/// `run_pre_check` + `run_post_check`.
 pub fn run(program: &mut HirProgram, config: &PipelineConfig) {
+    run_pre_check(program, config);
+    run_post_check(program, config);
+}
+
+/// Phase A + Phase B (allocation only) — runs **before** the
+/// blocking sema checks. Today: `const_fold` + `escape_promote`.
+/// P3.x adds `const_propagate` + `peephole` here.
+pub fn run_pre_check(program: &mut HirProgram, config: &PipelineConfig) {
     let t = &config.transforms;
 
     // Phase A — scalar simplifications.
@@ -140,10 +157,22 @@ pub fn run(program: &mut HirProgram, config: &PipelineConfig) {
     }
     // const_propagate, peephole — P3.x.
 
-    // Phase B — allocation & inlining.
+    // Phase B (allocation half) — escape promotion. The inliner
+    // moves to `run_post_check` because its substituted bodies must
+    // not bypass the ownership / flow checks.
     if t.escape_promote {
         escape::promote_stack_allocations(program);
     }
+}
+
+/// Phase B (inlining) + Phase C/D/E/F — runs **after** the blocking
+/// sema checks. Today: `inline_trivial` + `slot_class`. P3.x lights
+/// up DCE / CSE / LICM / strength-reduce / bounds-check-elim /
+/// null-check-elim / refcount-elision / tail-call-elim here.
+pub fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) {
+    let t = &config.transforms;
+
+    // Phase B (inlining half).
     if t.inline_trivial {
         inline_trivial::run(program);
     }
