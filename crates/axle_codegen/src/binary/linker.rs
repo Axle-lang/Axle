@@ -158,6 +158,15 @@ fn configure_windows_linker(
     cmd.arg(LINKER_ENTRY_POINT_WINDOWS);
     cmd.arg(LINKER_SUBSYSTEM_CONSOLE);
 
+    // Sentinel honoured by `axle profile`: when set, ask lld-link to
+    // emit a sidecar `.pdb` populated from the COFF public-symbol
+    // table. blondie's PDB consumer then resolves sampled stack
+    // addresses to function names. The PDB is a side file (~hundreds
+    // of KB), so we only opt-in when the caller asked for it.
+    if std::env::var_os("AXLE_DEBUG_INFO").is_some() {
+        cmd.arg("/DEBUG");
+    }
+
     // Pulled in by Rust std + transitive deps (reqwest, tokio, …).
     cmd.arg(LINKER_LIB_KERNEL32);
     cmd.arg(LINKER_LIB_NTDLL);

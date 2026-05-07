@@ -106,6 +106,80 @@ enum Commands {
         /// Input source file (.axle)
         input: PathBuf,
     },
+
+    /// Compile and benchmark an Axle program (and optionally compare with C++/Rust)
+    Bench {
+        /// Input source file (.axle)
+        input: PathBuf,
+
+        /// IR optimization level (0 = off, 3 = aggressive). Omit to
+        /// sweep the full O0..O3 range in a single invocation.
+        #[arg(short = 'O', value_name = "LEVEL")]
+        opt_level: Option<u8>,
+
+        /// Number of measured runs (after warmup). Becomes the floor
+        /// when `--min-seconds` is set.
+        #[arg(long, default_value_t = 10)]
+        runs: u32,
+
+        /// Number of warmup runs (discarded from stats; their average
+        /// calibrates `--min-seconds`).
+        #[arg(long, default_value_t = 3)]
+        warmup: u32,
+
+        /// Auto-size the measured run count from warmup timings so the
+        /// total wall-clock spent measuring stays close to this budget
+        /// (in seconds). Short programs get more runs, long programs
+        /// fewer. Capped at 5000 runs to avoid runaway loops on
+        /// sub-millisecond programs.
+        #[arg(long, value_name = "SECS")]
+        min_seconds: Option<f64>,
+
+        /// Comma-separated languages to compare against (e.g. `cpp,rust`).
+        /// Sources are read from `<stem>.cpp` and `<stem>.rs` next to the
+        /// `.axle` input. Skipped with a warning if compiler/source missing.
+        #[arg(long, value_name = "LANGS")]
+        compare: Option<String>,
+
+        /// Output format. `json` writes the structured report to `--output`
+        /// (or stdout if `--output` is omitted).
+        #[arg(long, value_enum, default_value_t = CliBenchFormat::Text)]
+        format: CliBenchFormat,
+
+        /// JSON output file path (only used with `--format json`).
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+
+    /// Profile an Axle program and emit a flamegraph SVG (Linux + perf only)
+    Profile {
+        /// Input source file (.axle)
+        input: PathBuf,
+
+        /// IR optimization level (0 = off, 3 = aggressive).
+        #[arg(short = 'O', value_name = "LEVEL", default_value_t = 3)]
+        opt_level: u8,
+
+        /// Sampling frequency in Hz.
+        #[arg(long, default_value_t = 999)]
+        frequency: u32,
+
+        /// Output SVG path (default: `<stem>.svg`).
+        #[arg(short = 'o', long)]
+        output: Option<PathBuf>,
+
+        /// Hard timeout in seconds for the profiled process.
+        #[arg(long, default_value_t = 30)]
+        timeout: u64,
+    },
+}
+
+#[derive(Copy, Clone, Debug, ValueEnum)]
+enum CliBenchFormat {
+    /// Coloured human-readable table on stdout.
+    Text,
+    /// Structured JSON (schema_version = 1).
+    Json,
 }
 
 fn default_output_for(input: &Path, emit: EmitKind) -> String {
@@ -230,11 +304,255 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Some(Commands::Bench {
+            input,
+            opt_level,
+            runs,
+            warmup,
+            min_seconds,
+            compare,
+            format,
+            output,
+        }) => {
+            if let Err(e) = bench_command(
+                input,
+                opt_level,
+                runs,
+                warmup,
+                min_seconds,
+                compare,
+                format,
+                output,
+            ) {
+                eprintln!("{}", format!("error: {}", e).red());
+                std::process::exit(1);
+            }
+        }
+        Some(Commands::Profile {
+            input,
+            opt_level,
+            frequency,
+            output,
+            timeout,
+        }) => {
+            if let Err(e) = profile_command(input, opt_level, frequency, output, timeout) {
+                eprintln!("{}", format!("error: {}", e).red());
+                std::process::exit(1);
+            }
+        }
         None => {
             println!("{}", "Usage: axle <COMMAND>".yellow());
             println!("Run 'axle --help' for more information.");
         }
     }
+}
+
+/// Run `axle bench` and either print a coloured table or emit JSON.
+#[allow(clippy::too_many_arguments)]
+fn bench_command(
+    input: PathBuf,
+    opt_level: Option<u8>,
+    runs: u32,
+    warmup: u32,
+    min_seconds: Option<f64>,
+    compare: Option<String>,
+    format: CliBenchFormat,
+    output: Option<PathBuf>,
+) -> Result<(), String> {
+    if !input.exists() {
+        return Err(format!("input not found: {}", input.display()));
+    }
+    let compare_langs = match compare {
+        Some(raw) => axle_bench::compare::parse_compare_list(&raw).map_err(|e| format!("{}", e))?,
+        None => Vec::new(),
+    };
+    let axle_bin = std::env::current_exe()
+        .map_err(|e| format!("cannot resolve current axle binary: {}", e))?;
+
+    let opt_levels: Vec<u8> = match opt_level {
+        Some(n) => vec![n.min(3)],
+        None => vec![0, 1, 2, 3],
+    };
+    let opt_label = if opt_levels.len() == 1 {
+        format!("-O{}", opt_levels[0])
+    } else {
+        format!(
+            "-O{{{}}}",
+            opt_levels
+                .iter()
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
+    let runs_label = match min_seconds {
+        Some(secs) => format!("auto (≥{} runs, ~{}s budget per variant)", runs, secs),
+        None => format!("{} runs", runs),
+    };
+    println!(
+        "{}",
+        format!(
+            "Benchmarking {} ({}, {}, {} warmup)",
+            input.display(),
+            opt_label,
+            runs_label,
+            warmup
+        )
+        .cyan()
+    );
+
+    let spec = axle_bench::BenchSpec {
+        input: input.as_path(),
+        axle_bin: axle_bin.as_path(),
+        opt_levels,
+        runs,
+        warmup,
+        compare: compare_langs,
+        min_seconds,
+    };
+
+    let report = match format {
+        CliBenchFormat::Text => {
+            // Stream the table live: print the header eagerly, then a
+            // row per variant as soon as it finishes, then the footer
+            // (warnings) at the end. The header needs the full host
+            // snapshot, so we capture it up front.
+            use std::io::Write as _;
+            let host_snapshot = axle_bench::meta::Snapshot::capture(
+                &axle_bench::meta::probe_axle_version(axle_bin.as_path()),
+            );
+            print!(
+                "{}",
+                axle_bench::report::format_header(&input.display().to_string(), &host_snapshot)
+            );
+            let _ = std::io::stdout().flush();
+
+            // Only animate the "running …" line on an actual
+            // terminal: in pipes / file redirects the carriage-return
+            // wouldn't erase anything and we'd just emit junk.
+            use std::io::IsTerminal as _;
+            let is_tty = std::io::stdout().is_terminal();
+            let mut stdout = std::io::stdout().lock();
+            let r = axle_bench::run_benchmark_with_progress(spec, |event| {
+                match event {
+                    axle_bench::BenchEvent::VariantStarted { lang, opt_level } => {
+                        if is_tty {
+                            let _ = write!(
+                                stdout,
+                                "  {} {} -O{} ...",
+                                "running".dimmed(),
+                                lang.as_str(),
+                                opt_level
+                            );
+                            let _ = stdout.flush();
+                        }
+                    }
+                    axle_bench::BenchEvent::VariantFinished(report) => {
+                        if is_tty {
+                            // Wipe the "running …" placeholder with
+                            // \r + padding + \r, then emit the real
+                            // row (which already carries its newline).
+                            let _ = write!(stdout, "\r{:<80}\r", "");
+                        }
+                        let _ =
+                            write!(stdout, "{}", axle_bench::report::format_variant_row(report));
+                        let _ = stdout.flush();
+                    }
+                    axle_bench::BenchEvent::VariantSkipped { lang, reason } => {
+                        if is_tty {
+                            let _ = write!(stdout, "\r{:<80}\r", "");
+                        }
+                        let _ = writeln!(
+                            stdout,
+                            "  {} {}: {}",
+                            "skipped".yellow(),
+                            lang.as_str(),
+                            reason
+                        );
+                        let _ = stdout.flush();
+                    }
+                }
+            })
+            .map_err(|e| format!("{}", e))?;
+            print!(
+                "{}",
+                axle_bench::report::format_footer(r.outputs_match, &r.warnings)
+            );
+            r
+        }
+        CliBenchFormat::Json => {
+            // No live streaming for JSON — the report needs to be
+            // self-consistent before we serialise.
+            axle_bench::run_benchmark(spec).map_err(|e| format!("{}", e))?
+        }
+    };
+
+    if let CliBenchFormat::Json = format {
+        let json = report.to_json().map_err(|e| format!("{}", e))?;
+        match output {
+            Some(path) => {
+                fs::write(&path, &json).map_err(|e| format!("write {}: {}", path.display(), e))?;
+                println!(
+                    "{}",
+                    format!("✓ Report written to {}", path.display()).green()
+                );
+            }
+            None => println!("{}", json),
+        }
+    }
+    Ok(())
+}
+
+/// Run `axle profile` (Linux + perf only) and emit a flamegraph SVG.
+fn profile_command(
+    input: PathBuf,
+    opt_level: u8,
+    frequency: u32,
+    output: Option<PathBuf>,
+    timeout: u64,
+) -> Result<(), String> {
+    if !input.exists() {
+        return Err(format!("input not found: {}", input.display()));
+    }
+    let axle_bin = std::env::current_exe()
+        .map_err(|e| format!("cannot resolve current axle binary: {}", e))?;
+    let svg_path = output.unwrap_or_else(|| {
+        let stem = input
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("profile");
+        PathBuf::from(format!("{}.svg", stem))
+    });
+
+    println!(
+        "{}",
+        format!(
+            "Profiling {} (-O{}, {} Hz)",
+            input.display(),
+            opt_level,
+            frequency
+        )
+        .cyan()
+    );
+
+    let spec = axle_bench::ProfileSpec {
+        input: input.as_path(),
+        axle_bin: axle_bin.as_path(),
+        opt_level,
+        frequency,
+        output_svg: svg_path.as_path(),
+        timeout: std::time::Duration::from_secs(timeout),
+    };
+    let report = axle_bench::profile_program(spec).map_err(|e| format!("{}", e))?;
+    println!(
+        "{}",
+        format!(
+            "✓ Flamegraph written to {} ({} samples)",
+            report.svg_path, report.samples_collected
+        )
+        .green()
+    );
+    Ok(())
 }
 
 /// Build an Axle source file to the requested artefact.

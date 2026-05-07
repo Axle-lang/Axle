@@ -72,6 +72,7 @@ axle_hir.workspace = true
 # Pulls in the `pub const STDLIB_BITCODE` / `STDLIB_METADATA`
 # statics that axle.exe embeds via `include_bytes!`.
 axle_stdlib.workspace = true
+axle_bench.workspace = true
 bincode.workspace = true
 clap.workspace = true
 colored.workspace = true

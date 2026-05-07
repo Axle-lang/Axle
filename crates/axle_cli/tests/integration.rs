@@ -196,7 +196,11 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
                 name,
                 RUN_TIMEOUT.as_secs(),
             ));
-            failures.push(format!("{}: run timeout (>{}s)", name, RUN_TIMEOUT.as_secs()));
+            failures.push(format!(
+                "{}: run timeout (>{}s)",
+                name,
+                RUN_TIMEOUT.as_secs()
+            ));
             let _ = fs::remove_file(&exe);
             continue;
         }
@@ -414,7 +418,10 @@ fn compile_fail_samples_fail_as_expected() {
                 None => "should have failed but passed".into(),
             };
             failures.push(format!("{}: {}", name, detail));
-            live_log(&format!("  FAIL {:>5} ms  {} ({})", elapsed_ms, name, detail));
+            live_log(&format!(
+                "  FAIL {:>5} ms  {} ({})",
+                elapsed_ms, name, detail
+            ));
         }
     }
 
