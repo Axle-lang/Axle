@@ -45,10 +45,7 @@ pub(crate) fn attach_int_range<'ctx>(
 /// bool stored as `i8`, attach `!range !{i8 0, i8 2}` to its
 /// underlying load instruction. No-op when `value` isn't an i8
 /// load (constant, narrowed already, etc.).
-pub(crate) fn attach_bool_storage_range<'ctx>(
-    context: &'ctx Context,
-    value: BasicValueEnum<'ctx>,
-) {
+pub(crate) fn attach_bool_storage_range<'ctx>(context: &'ctx Context, value: BasicValueEnum<'ctx>) {
     let BasicValueEnum::IntValue(iv) = value else {
         return;
     };

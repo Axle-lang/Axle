@@ -5,5 +5,7 @@
 pub mod allocation;
 pub mod collections;
 
-#[cfg(test)]
-mod allocation_tests;
+// `allocation_tests.rs` is included by `allocation.rs` via
+// `#[cfg(test)] #[path = "allocation_tests.rs"] mod tests;` —
+// declaring it again here would load the file twice
+// (clippy::duplicate_mod).

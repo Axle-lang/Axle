@@ -201,10 +201,10 @@ pub(crate) fn write_module_to_file(
 /// (`tests/euler.rs`) that drive several compiles at once.
 ///
 /// PID disambiguates against other `axle` invocations; thread id
-/// + sequence guarantee uniqueness inside one process even when
-/// the system clock has too coarse a resolution to distinguish
-/// two near-simultaneous calls. The timestamp is kept for human
-/// debuggability of leftover scratch directories.
+/// plus sequence guarantee uniqueness inside one process even
+/// when the system clock has too coarse a resolution to
+/// distinguish two near-simultaneous calls. The timestamp is
+/// kept for human debuggability of leftover scratch directories.
 fn create_temp_dir() -> Result<PathBuf, CodegenError> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(0);

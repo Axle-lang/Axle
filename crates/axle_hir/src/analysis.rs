@@ -38,8 +38,8 @@ pub enum MemoryEffect {
 }
 
 /// Per-function purity result. Currently just wraps [`MemoryEffect`]
-/// + a few orthogonal flags; later phases extend with thread-safety
-/// and side-effect categorisation.
+/// plus a few orthogonal flags; later phases extend with
+/// thread-safety and side-effect categorisation.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct PurityInfo {
     pub memory_effect: MemoryEffect,

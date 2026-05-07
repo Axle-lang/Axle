@@ -21,8 +21,6 @@ use axle_ast::expression::FieldInit;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-#[cfg(test)]
-use axle_hir::TypeId;
 use axle_hir::{
     naming, ArenaId, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirFieldInit,
     HirStructInit, HirType,

@@ -61,12 +61,10 @@ pub fn host_simd_capabilities() -> axle_common::SimdCapabilities {
     // suite running 31+ programs back-to-back) used to pay the
     // LLVM CPU-feature scrape per call.
     static CACHE: std::sync::OnceLock<axle_common::SimdCapabilities> = std::sync::OnceLock::new();
-    CACHE
-        .get_or_init(|| {
-            let raw = inkwell::targets::TargetMachine::get_host_cpu_features();
-            axle_common::SimdCapabilities::from_feature_string(&raw.to_string())
-        })
-        .clone()
+    *CACHE.get_or_init(|| {
+        let raw = inkwell::targets::TargetMachine::get_host_cpu_features();
+        axle_common::SimdCapabilities::from_feature_string(&raw.to_string())
+    })
 }
 
 /// One-shot guard around `Target::initialize_all`. LLVM tolerates

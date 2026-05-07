@@ -5,5 +5,6 @@
 pub mod calls;
 pub mod concurrency;
 
-#[cfg(test)]
-mod calls_tests;
+// `calls_tests.rs` is included by `calls.rs` via
+// `#[cfg(test)] #[path = "calls_tests.rs"] mod tests;` — declaring
+// it again here would load the file twice (clippy::duplicate_mod).

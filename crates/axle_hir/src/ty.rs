@@ -191,7 +191,28 @@ impl HirType {
             | HirType::HeapShared(inner)
             | HirType::Borrow(inner)
             | HirType::ArenaRef(inner, _) => inner.peel_to_addressable_root(),
-            _ => self,
+            // Every other variant is the addressable root: an
+            // exhaustive list — wildcard would silently absorb
+            // future variants and break the strict workspace lint.
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::User(_)
+            | HirType::Error => self,
         }
     }
 

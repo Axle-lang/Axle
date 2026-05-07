@@ -86,7 +86,7 @@ mod tests {
     #[test]
     fn weights_are_directional() {
         assert_eq!(BranchProfile::ExceptionUnwind.weights(), (1, 2000));
-        assert_eq!(BranchProfile::LoopContinuation.weights().0 > 1, true);
+        assert!(BranchProfile::LoopContinuation.weights().0 > 1);
     }
 
     #[test]

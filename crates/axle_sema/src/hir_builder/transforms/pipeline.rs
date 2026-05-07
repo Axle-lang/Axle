@@ -67,7 +67,7 @@ impl TransformsToggle {
                 slot_class: true,
                 ..Self::default()
             },
-            1 | 2 | 3 => Self::for_opt_level(0),
+            1..=3 => Self::for_opt_level(0),
             _ => Self::for_opt_level(3),
         }
     }
@@ -78,16 +78,11 @@ impl TransformsToggle {
 /// to `false` via `AnalyzeOptions::with_inline_trivial`; we
 /// reproduce that signal here so a future LSP refactor can read it
 /// from one place.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum DiagnosticToggle {
+    #[default]
     All,
     ErrorsOnly,
-}
-
-impl Default for DiagnosticToggle {
-    fn default() -> Self {
-        Self::All
-    }
 }
 
 /// Top-level pipeline configuration consumed by [`run`].

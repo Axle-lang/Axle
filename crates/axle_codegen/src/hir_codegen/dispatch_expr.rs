@@ -49,9 +49,7 @@ pub(super) fn lower<'ctx, 'hir>(
         HirExprKind::Unary(u) => super::ops::unary(cg, u.op, &u.operand, &expr.ty),
         HirExprKind::LogicBinary(b) => super::logic::logic(cg, b.op, &b.lhs, &b.rhs),
 
-        HirExprKind::Call(c) => {
-            super::calls::lower_call(cg, &c.target, &c.args, &expr.ty, expr.id)
-        }
+        HirExprKind::Call(c) => super::calls::lower_call(cg, &c.target, &c.args, &expr.ty, expr.id),
 
         HirExprKind::Assign(a) => super::assignment::assign(cg, &a.target, &a.value, &expr.ty),
         HirExprKind::Compound(c) => {

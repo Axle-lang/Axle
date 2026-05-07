@@ -18,6 +18,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// Per-problem build+run outcome: `(stdout, build_ms, run_ms)` on
+/// success, or an error message string on failure. Aliased so the
+/// concurrent worker collection below stays under clippy's
+/// `type_complexity` threshold.
+type ProblemOutcome = Result<(String, u128, u128), String>;
+
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -124,7 +130,7 @@ const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Compile + run a single problem. Returns `(stdout_trimmed, build_ms,
 /// run_ms)`; on compile error the Result is Err(error_summary).
-fn build_and_run(key: &str) -> Result<(String, u128, u128), String> {
+fn build_and_run(key: &str) -> ProblemOutcome {
     let src_path = problems_dir().join(format!("{}.axle", key));
     let source =
         fs::read_to_string(&src_path).map_err(|e| format!("read {}: {}", src_path.display(), e))?;
@@ -270,11 +276,11 @@ fn problems_match_expected_output() {
     let work_ref = &work;
     let next_ref = &next;
 
-    let results: Vec<Result<(String, u128, u128), String>> = std::thread::scope(|scope| {
+    let results: Vec<ProblemOutcome> = std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(worker_count);
         for _ in 0..worker_count {
             handles.push(scope.spawn(move || {
-                let mut local: Vec<(usize, Result<(String, u128, u128), String>)> = Vec::new();
+                let mut local: Vec<(usize, ProblemOutcome)> = Vec::new();
                 loop {
                     let i = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     if i >= work_ref.len() {
@@ -286,7 +292,7 @@ fn problems_match_expected_output() {
                 local
             }));
         }
-        let mut combined: Vec<(usize, Result<(String, u128, u128), String>)> = Vec::new();
+        let mut combined: Vec<(usize, ProblemOutcome)> = Vec::new();
         for h in handles {
             combined.extend(h.join().expect("euler worker thread panicked"));
         }
