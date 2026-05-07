@@ -1,0 +1,220 @@
+//! Configurable transform pipeline for the HIR builder.
+//!
+//! P0.2 of the optimisation refonte
+//! (`.claude/audit/failures/AXLE_AUDIT_OPTIMISATION_COMPLET.md` §6.2)
+//! introduces this module **without** changing the call site in
+//! [`crate::hir_builder::build_with_ctx`]: the new types describe the
+//! pipeline shape but the live runner still invokes the four extant
+//! transforms (`const_fold`, `escape`, `inline_trivial`, `slot_class`)
+//! directly.
+//!
+//! P0.5 wires `run` in and deletes the duplicate sequence; from there
+//! every new transform (DCE / peephole / strength_reduce / …
+//! P3.1-P3.11) lights up by adding a flag to [`TransformsToggle`] and
+//! a slot to [`run`].
+//!
+//! The toggle table mirrors `TransformsToggle::for_opt_level` from the
+//! audit. Today only the four extant flags can flip to `true`; the
+//! rest stay `false` until the corresponding transform module exists.
+
+use axle_hir::HirProgram;
+
+use super::{const_fold, escape, inline_trivial, slot_class};
+
+/// Per-pass on/off table. Defaults to "everything off"; the canonical
+/// preset is [`TransformsToggle::for_opt_level`].
+#[derive(Debug, Clone, Default)]
+pub struct TransformsToggle {
+    // Phase A — scalar simplifications
+    pub const_fold: bool,
+    pub const_propagate: bool,
+    pub peephole: bool,
+
+    // Phase B — allocation & inlining
+    pub escape_promote: bool,
+    pub inline_trivial: bool,
+    pub inline_size_based: bool,
+
+    // Phase C — elimination & restructuring
+    pub dce: bool,
+    pub strength_reduce: bool,
+    pub reassoc: bool,
+    pub cse: bool,
+    pub licm: bool,
+
+    // Phase D — analyses-driven elimination
+    pub bounds_check_elim: bool,
+    pub null_check_elim: bool,
+    pub refcount_elision: bool,
+
+    // Phase E — control-flow
+    pub tail_call_elim: bool,
+
+    // Phase F — final annotations
+    pub slot_class: bool,
+}
+
+impl TransformsToggle {
+    /// Audit §6.2 preset. Only flags whose pass is implemented today
+    /// flip to `true`; the rest stay `false` until later phases ship
+    /// the matching transform module.
+    pub fn for_opt_level(level: u8) -> Self {
+        match level {
+            0 => Self {
+                const_fold: true,
+                escape_promote: true,
+                inline_trivial: true,
+                slot_class: true,
+                ..Self::default()
+            },
+            1 | 2 | 3 => Self::for_opt_level(0),
+            _ => Self::for_opt_level(3),
+        }
+    }
+}
+
+/// Diagnostic toggle. LSP / hover paths skip warnings; CLI / build
+/// paths emit them. Today the LSP path also flips `inline_trivial`
+/// to `false` via `AnalyzeOptions::with_inline_trivial`; we
+/// reproduce that signal here so a future LSP refactor can read it
+/// from one place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiagnosticToggle {
+    All,
+    ErrorsOnly,
+}
+
+impl Default for DiagnosticToggle {
+    fn default() -> Self {
+        Self::All
+    }
+}
+
+/// Top-level pipeline configuration consumed by [`run`].
+#[derive(Debug, Clone, Default)]
+pub struct PipelineConfig {
+    /// Optimisation level (0 → 3). Higher levels imply lower-level
+    /// togglesets via `for_opt_level`.
+    pub opt_level: u8,
+    /// Per-pass on/off table. Pre-fill with `for_opt_level` then
+    /// override individual flags as needed.
+    pub transforms: TransformsToggle,
+    /// Diagnostic verbosity.
+    pub diagnostics: DiagnosticToggle,
+}
+
+impl PipelineConfig {
+    /// Default for a CLI / codegen build at the given opt level.
+    pub fn for_opt_level(level: u8) -> Self {
+        Self {
+            opt_level: level,
+            transforms: TransformsToggle::for_opt_level(level),
+            diagnostics: DiagnosticToggle::All,
+        }
+    }
+
+    /// Mirror of `AnalyzeOptions::with_inline_trivial(false)` for the
+    /// LSP / hover / signature-help path: keeps `Call` shapes intact
+    /// so the IDE queries don't see substituted bodies.
+    pub fn for_lsp() -> Self {
+        let mut cfg = Self::for_opt_level(0);
+        cfg.transforms.inline_trivial = false;
+        cfg.diagnostics = DiagnosticToggle::ErrorsOnly;
+        cfg
+    }
+}
+
+/// Run every enabled transform in canonical order (audit §6.2). Live
+/// passes today: const_fold, escape_promote, inline_trivial,
+/// slot_class — the rest are opt-in placeholders that will light up
+/// during P3.x.
+///
+/// The ordering matters and is documented inline so future commits
+/// know where to drop new transforms without re-reading the audit.
+pub fn run(program: &mut HirProgram, config: &PipelineConfig) {
+    let t = &config.transforms;
+
+    // Phase A — scalar simplifications.
+    if t.const_fold {
+        const_fold::fold_program(program);
+    }
+    // const_propagate, peephole — P3.x.
+
+    // Phase B — allocation & inlining.
+    if t.escape_promote {
+        escape::promote_stack_allocations(program);
+    }
+    if t.inline_trivial {
+        inline_trivial::run(program);
+    }
+    // inline_size_based — P6.2.
+
+    // Phase C — elimination & restructuring.
+    // dce, strength_reduce, reassoc, cse, licm — P3.x.
+
+    // Phase D — analyses-driven elimination.
+    // bounds_check_elim, null_check_elim, refcount_elision — P3.x.
+
+    // Phase E — control-flow.
+    // tail_call_elim — P3.11.
+
+    // Phase F — final annotations.
+    if t.slot_class {
+        slot_class::run(program);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn for_opt_level_zero_enables_extant_passes() {
+        let t = TransformsToggle::for_opt_level(0);
+        assert!(t.const_fold);
+        assert!(t.escape_promote);
+        assert!(t.inline_trivial);
+        assert!(t.slot_class);
+    }
+
+    #[test]
+    fn for_opt_level_zero_keeps_unimplemented_off() {
+        let t = TransformsToggle::for_opt_level(0);
+        assert!(!t.dce);
+        assert!(!t.cse);
+        assert!(!t.licm);
+        assert!(!t.peephole);
+        assert!(!t.strength_reduce);
+        assert!(!t.bounds_check_elim);
+        assert!(!t.null_check_elim);
+        assert!(!t.refcount_elision);
+        assert!(!t.tail_call_elim);
+    }
+
+    #[test]
+    fn for_opt_level_higher_subsumes_lower() {
+        // Until the higher levels enable additional passes, they
+        // should at least include every flag from -O0.
+        let lo = TransformsToggle::for_opt_level(0);
+        let hi = TransformsToggle::for_opt_level(3);
+        assert_eq!(lo.const_fold, hi.const_fold);
+        assert_eq!(lo.inline_trivial, hi.inline_trivial);
+        assert_eq!(lo.slot_class, hi.slot_class);
+    }
+
+    #[test]
+    fn lsp_preset_disables_inline_trivial() {
+        let cfg = PipelineConfig::for_lsp();
+        assert!(!cfg.transforms.inline_trivial);
+        assert_eq!(cfg.diagnostics, DiagnosticToggle::ErrorsOnly);
+    }
+
+    #[test]
+    fn run_on_empty_program_is_noop() {
+        let mut program = HirProgram::new();
+        let cfg = PipelineConfig::for_opt_level(0);
+        run(&mut program, &cfg);
+        // No panic, no mutation observable on an empty program.
+        assert!(program.functions.is_empty());
+    }
+}
