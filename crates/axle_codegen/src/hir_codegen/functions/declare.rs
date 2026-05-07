@@ -2,7 +2,7 @@
 //! Signature only — bodies are emitted in pass 2 via
 //! [`super::emit_body`].
 
-use super::super::optimization::param_attrs::nullness;
+use super::super::optimization::param_attrs::{aliasing, nullness};
 use super::super::{inline_hint, param_attrs, ProgramCodegen};
 use super::return_policy::effective_return_type;
 use crate::error::CodegenError;
@@ -26,9 +26,14 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     param_attrs::apply(cg.context, llvm_fn, &f.params);
     // Audit-opt P1.1: derive nonnull / noundef from the HIR
     // ownership type (3.2.1, 3.2.8). Runs alongside the legacy
-    // `param_attrs::apply` so the @noalias path keeps working
-    // verbatim until P1.2 supersedes it.
+    // `param_attrs::apply` (the @noalias path) which keeps
+    // emitting per-annotation noalias until P1.2 widens the rule.
     nullness::apply(cg.context, llvm_fn, &f.params);
+    // Audit-opt P1.2: widen `noalias` to every `own<T>` parameter
+    // (audit 3.2.4). The Axle borrow / ownership checker forbids
+    // passing the same pointer through two `own` params at one
+    // call site, so the LLVM-level invariant holds by construction.
+    aliasing::apply(cg.context, llvm_fn, &f.params);
     apply_nounwind_if_pure(cg, llvm_fn, f);
     cg.mcg.declare_function(llvm_fn);
     Ok(())
