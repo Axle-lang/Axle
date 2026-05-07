@@ -49,6 +49,12 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
         .mcg
         .builder
         .build_load(storage_ty, gep, labels::LL_IDX_LOAD)?;
+    // Audit-opt P2.4: when the array element is a Bool stored as
+    // i8, stamp `!range !{i8 0, i8 2}` so LLVM knows the load
+    // produces 0 or 1 only — feeds zext/cmp folding downstream.
+    if matches!(result_ty, axle_hir::HirType::Bool) {
+        super::super::optimization::range_md::attach_bool_storage_range(cg.context, raw);
+    }
     // Seed the forwarding cache so a second read of the same SSA
     // GEP in the same block hits without going through the load.
     // Use the load-side seeder which doesn't invalidate the entries
