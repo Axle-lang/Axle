@@ -4,6 +4,11 @@
 //! schema (versioned via `schema_version`).
 
 use crate::compare::Lang;
+use crate::consts::{
+    COL_COMPILE, COL_EXEC, COL_LANG, COL_OPT, COL_SIZE, COL_SYSTEM, COL_USER, NA_PLACEHOLDER,
+    OUTPUTS_DIVERGED_BANNER, REPORT_TITLE, WARNING_PREFIX,
+};
+use crate::error::msg;
 use crate::error::BenchError;
 use crate::meta::Snapshot;
 use crate::timing::Stats;
@@ -51,7 +56,7 @@ impl BenchReport {
     /// Stable JSON form. `schema_version` lets external consumers gate.
     pub fn to_json(&self) -> Result<String, BenchError> {
         serde_json::to_string_pretty(self)
-            .map_err(|e| BenchError::FlamegraphFailed(format!("json serialize failed: {}", e)))
+            .map_err(|e| BenchError::FlamegraphFailed(msg::json_serialize_failed(e)))
     }
 }
 
@@ -62,7 +67,7 @@ pub fn format_header(input: &str, meta: &Snapshot) -> String {
     let _ = writeln!(
         out,
         "{}  {}",
-        "axle bench".bright_cyan().bold(),
+        REPORT_TITLE.bright_cyan().bold(),
         input.bright_white()
     );
     let _ = writeln!(
@@ -74,13 +79,13 @@ pub fn format_header(input: &str, meta: &Snapshot) -> String {
     let _ = writeln!(
         out,
         "  {:<8} {:<5} {:>14} {:>14} {:>10} {:>10} {:>10}",
-        "lang".bold(),
-        "opt".bold(),
-        "compile (ms)".bold(),
-        "exec (ms)".bold(),
-        "user".bold(),
-        "system".bold(),
-        "size (B)".bold(),
+        COL_LANG.bold(),
+        COL_OPT.bold(),
+        COL_COMPILE.bold(),
+        COL_EXEC.bold(),
+        COL_USER.bold(),
+        COL_SYSTEM.bold(),
+        COL_SIZE.bold(),
     );
     let _ = writeln!(
         out,
@@ -116,12 +121,13 @@ pub fn format_footer(outputs_match: bool, warnings: &[String]) -> String {
     if !outputs_match {
         let _ = writeln!(
             out,
-            "\n  {} variants produced different stdout — see JSON report",
-            "warning:".yellow().bold()
+            "\n  {} {}",
+            WARNING_PREFIX.yellow().bold(),
+            OUTPUTS_DIVERGED_BANNER
         );
     }
     for w in warnings {
-        let _ = writeln!(out, "  {} {}", "warning:".yellow(), w);
+        let _ = writeln!(out, "  {} {}", WARNING_PREFIX.yellow(), w);
     }
     out
 }
@@ -129,7 +135,7 @@ pub fn format_footer(outputs_match: bool, warnings: &[String]) -> String {
 fn fmt_optional_ms(v: Option<f64>) -> String {
     match v {
         Some(ms) => format!("{:>7.2}ms", ms),
-        None => "    n/a".to_string(),
+        None => NA_PLACEHOLDER.to_string(),
     }
 }
 

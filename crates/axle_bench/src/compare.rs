@@ -1,6 +1,12 @@
 //! Multi-language comparison helpers: build commands for clang++ / rustc
 //! and probe whether the compilers are reachable from `PATH`.
 
+use crate::consts::{
+    AXLE_SUBCMD_BUILD, BIN_CLANG, BIN_RUSTC, CPP_MARCH_NATIVE, CPP_STD_FLAG, EXT_AXLE, EXT_CPP,
+    EXT_RUST, FLAG_OUTPUT_SHORT, FLAG_VERSION, LANG_ALIASES_CPP, LANG_ALIASES_RUST, LANG_AXLE,
+    LANG_CPP, LANG_RUST, RUST_EDITION_FLAG, RUST_OPT_C, RUST_TARGET_CPU_NATIVE,
+};
+use crate::error::msg;
 use crate::error::BenchError;
 use serde::Serialize;
 use std::path::Path;
@@ -18,18 +24,18 @@ pub enum Lang {
 impl Lang {
     pub fn as_str(self) -> &'static str {
         match self {
-            Lang::Axle => "axle",
-            Lang::Cpp => "cpp",
-            Lang::Rust => "rust",
+            Lang::Axle => LANG_AXLE,
+            Lang::Cpp => LANG_CPP,
+            Lang::Rust => LANG_RUST,
         }
     }
 
     /// Sibling source extension expected next to the `.axle` input.
     pub fn source_extension(self) -> &'static str {
         match self {
-            Lang::Axle => "axle",
-            Lang::Cpp => "cpp",
-            Lang::Rust => "rs",
+            Lang::Axle => EXT_AXLE,
+            Lang::Cpp => EXT_CPP,
+            Lang::Rust => EXT_RUST,
         }
     }
 }
@@ -37,11 +43,15 @@ impl Lang {
 impl FromStr for Lang {
     type Err = BenchError;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "axle" => Ok(Lang::Axle),
-            "cpp" | "c++" | "cxx" => Ok(Lang::Cpp),
-            "rust" | "rs" => Ok(Lang::Rust),
-            other => Err(BenchError::UnknownLang(other.to_string())),
+        let lower = s.trim().to_ascii_lowercase();
+        if lower == LANG_AXLE {
+            Ok(Lang::Axle)
+        } else if LANG_ALIASES_CPP.contains(&lower.as_str()) {
+            Ok(Lang::Cpp)
+        } else if LANG_ALIASES_RUST.contains(&lower.as_str()) {
+            Ok(Lang::Rust)
+        } else {
+            Err(BenchError::UnknownLang(lower))
         }
     }
 }
@@ -58,9 +68,7 @@ pub fn parse_compare_list(raw: &str) -> Result<Vec<Lang>, BenchError> {
         }
         let lang = Lang::from_str(trimmed)?;
         if matches!(lang, Lang::Axle) {
-            return Err(BenchError::UnknownLang(
-                "axle (the baseline is always measured — pass only cpp/rust)".to_string(),
-            ));
+            return Err(BenchError::UnknownLang(msg::compare_axle_rejected()));
         }
         if !out.contains(&lang) {
             out.push(lang);
@@ -74,12 +82,12 @@ pub fn parse_compare_list(raw: &str) -> Result<Vec<Lang>, BenchError> {
 /// Mirrors the `O0..O3` levels the Axle CLI accepts (mapped to `-O0..-O3`).
 pub fn build_cpp_command(source: &Path, output: &Path, opt_level: u8) -> Vec<String> {
     vec![
-        "clang++".to_string(),
-        "-std=c++20".to_string(),
+        BIN_CLANG.to_string(),
+        CPP_STD_FLAG.to_string(),
         format!("-O{}", opt_level.min(3)),
-        "-march=native".to_string(),
+        CPP_MARCH_NATIVE.to_string(),
         source.display().to_string(),
-        "-o".to_string(),
+        FLAG_OUTPUT_SHORT.to_string(),
         output.display().to_string(),
     ]
 }
@@ -87,14 +95,14 @@ pub fn build_cpp_command(source: &Path, output: &Path, opt_level: u8) -> Vec<Str
 /// Build the `rustc` invocation for a single-file Rust benchmark.
 pub fn build_rust_command(source: &Path, output: &Path, opt_level: u8) -> Vec<String> {
     vec![
-        "rustc".to_string(),
-        "--edition=2021".to_string(),
-        "-C".to_string(),
+        BIN_RUSTC.to_string(),
+        RUST_EDITION_FLAG.to_string(),
+        RUST_OPT_C.to_string(),
         format!("opt-level={}", opt_level.min(3)),
-        "-C".to_string(),
-        "target-cpu=native".to_string(),
+        RUST_OPT_C.to_string(),
+        RUST_TARGET_CPU_NATIVE.to_string(),
         source.display().to_string(),
-        "-o".to_string(),
+        FLAG_OUTPUT_SHORT.to_string(),
         output.display().to_string(),
     ]
 }
@@ -102,12 +110,34 @@ pub fn build_rust_command(source: &Path, output: &Path, opt_level: u8) -> Vec<St
 /// Probe whether `name --version` runs cleanly. Returns the trimmed first
 /// line of stdout when available, `None` otherwise.
 pub fn probe_compiler(name: &str) -> Option<String> {
-    let output = Command::new(name).arg("--version").output().ok()?;
+    let output = Command::new(name).arg(FLAG_VERSION).output().ok()?;
     if !output.status.success() {
         return None;
     }
     let s = String::from_utf8_lossy(&output.stdout);
     Some(s.lines().next().unwrap_or("").trim().to_string())
+}
+
+/// Build the `axle build <input> -O <n> -o <output>` command line for
+/// the runner / profiler subprocess. Centralised so the subcommand /
+/// flag tokens live in [`crate::consts`] rather than spread across
+/// `runner.rs` and `profile.rs`.
+pub(crate) fn build_axle_build_command(
+    axle_bin: &Path,
+    input: &Path,
+    output: &Path,
+    opt_level: u8,
+) -> Vec<String> {
+    use crate::consts::FLAG_OPT_SHORT;
+    vec![
+        axle_bin.display().to_string(),
+        AXLE_SUBCMD_BUILD.to_string(),
+        input.display().to_string(),
+        FLAG_OPT_SHORT.to_string(),
+        opt_level.min(3).to_string(),
+        FLAG_OUTPUT_SHORT.to_string(),
+        output.display().to_string(),
+    ]
 }
 
 #[cfg(test)]
@@ -142,9 +172,9 @@ mod tests {
         let src = PathBuf::from("/tmp/a.cpp");
         let out = PathBuf::from("/tmp/a");
         let cmd = build_cpp_command(&src, &out, 3);
-        assert_eq!(cmd[0], "clang++");
+        assert_eq!(cmd[0], BIN_CLANG);
         assert!(cmd.contains(&"-O3".to_string()));
-        assert!(cmd.contains(&"-march=native".to_string()));
+        assert!(cmd.contains(&CPP_MARCH_NATIVE.to_string()));
     }
 
     #[test]
@@ -152,7 +182,20 @@ mod tests {
         let src = PathBuf::from("/tmp/a.rs");
         let out = PathBuf::from("/tmp/a");
         let cmd = build_rust_command(&src, &out, 2);
-        assert_eq!(cmd[0], "rustc");
+        assert_eq!(cmd[0], BIN_RUSTC);
         assert!(cmd.iter().any(|a| a == "opt-level=2"));
+    }
+
+    #[test]
+    fn axle_build_command_shape() {
+        use crate::consts::FLAG_OPT_SHORT;
+        let bin = PathBuf::from("/usr/local/bin/axle");
+        let input = PathBuf::from("/tmp/hello.axle");
+        let output = PathBuf::from("/tmp/hello");
+        let cmd = build_axle_build_command(&bin, &input, &output, 2);
+        assert_eq!(cmd[1], AXLE_SUBCMD_BUILD);
+        assert!(cmd.iter().any(|a| a == FLAG_OPT_SHORT));
+        assert!(cmd.iter().any(|a| a == "2"));
+        assert!(cmd.iter().any(|a| a == FLAG_OUTPUT_SHORT));
     }
 }

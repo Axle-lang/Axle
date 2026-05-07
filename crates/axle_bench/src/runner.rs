@@ -7,7 +7,13 @@
 //! "compiling an Axle file" means — including link-time behaviour and
 //! diagnostics.
 
-use crate::compare::{build_cpp_command, build_rust_command, probe_compiler, Lang};
+use crate::compare::{
+    build_axle_build_command, build_cpp_command, build_rust_command, probe_compiler, Lang,
+};
+use crate::consts::{
+    BENCH_BIN_SUFFIX_UNIX, BENCH_BIN_SUFFIX_WIN, BIN_CLANG, BIN_RUSTC, LANG_AXLE, SCHEMA_VERSION,
+};
+use crate::error::msg;
 use crate::error::BenchError;
 use crate::meta::{probe_axle_version, Snapshot};
 use crate::process::{time_command, RunOutcome};
@@ -16,8 +22,6 @@ use crate::timing::Stats;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::TempDir;
-
-const SCHEMA_VERSION: u32 = 1;
 
 /// Inputs for `run_benchmark`. The lifetime parameter ties the caller's
 /// path slice to the spec without forcing an allocation.
@@ -79,12 +83,10 @@ where
     F: FnMut(BenchEvent<'_>),
 {
     if spec.runs == 0 {
-        return Err(BenchError::NoSamples("--runs must be >= 1".into()));
+        return Err(BenchError::NoSamples(msg::runs_must_be_positive()));
     }
     if spec.opt_levels.is_empty() {
-        return Err(BenchError::NoSamples(
-            "no opt levels to bench (empty opt_levels)".into(),
-        ));
+        return Err(BenchError::NoSamples(msg::no_opt_levels()));
     }
 
     let tmp = TempDir::new()?;
@@ -122,33 +124,33 @@ where
                             variants.push(report);
                         }
                         Err(BenchError::CompilerNotFound(name)) => {
-                            let msg = format!("{} not found in PATH — skipping comparison", name);
+                            let warning = msg::variant_compiler_missing(&name);
                             on_event(BenchEvent::VariantSkipped {
                                 lang: *lang,
-                                reason: msg.clone(),
+                                reason: warning.clone(),
                             });
-                            warnings.push(msg);
+                            warnings.push(warning);
                             // No point retrying every opt level when
                             // the toolchain is plain absent.
                             break;
                         }
                         Err(BenchError::MissingComparisonSource { lang: lname, path }) => {
-                            let msg = format!("{} comparison source missing: {}", lname, path);
+                            let warning = msg::variant_source_missing(&lname, &path);
                             on_event(BenchEvent::VariantSkipped {
                                 lang: *lang,
-                                reason: msg.clone(),
+                                reason: warning.clone(),
                             });
-                            warnings.push(msg);
+                            warnings.push(warning);
                             break;
                         }
                         Err(e @ BenchError::CompileFailed { .. })
                         | Err(e @ BenchError::ExecFailed { .. }) => {
-                            let msg = format!("{} -O{} skipped: {}", lang.as_str(), opt, e);
+                            let warning = msg::variant_skipped(lang.as_str(), opt, &e);
                             on_event(BenchEvent::VariantSkipped {
                                 lang: *lang,
-                                reason: msg.clone(),
+                                reason: warning.clone(),
                             });
-                            warnings.push(msg);
+                            warnings.push(warning);
                         }
                         Err(e) => return Err(e),
                     }
@@ -171,19 +173,11 @@ where
 }
 
 fn bench_axle(spec: &BenchSpec<'_>, tmp: &Path, opt_level: u8) -> Result<LangReport, BenchError> {
-    let bin_path = bin_path_for(tmp, &format!("axle_O{}", opt_level));
-    let compile_cmd = vec![
-        spec.axle_bin.display().to_string(),
-        "build".to_string(),
-        spec.input.display().to_string(),
-        "-O".to_string(),
-        opt_level.min(3).to_string(),
-        "-o".to_string(),
-        bin_path.display().to_string(),
-    ];
+    let bin_path = bin_path_for(tmp, &format!("{}_O{}", LANG_AXLE, opt_level));
+    let compile_cmd = build_axle_build_command(spec.axle_bin, spec.input, &bin_path, opt_level);
 
-    let compile = measure_compile(&compile_cmd, "axle", spec)?;
-    let (exec, first_stdout) = measure_exec(&bin_path, "axle", spec)?;
+    let compile = measure_compile(&compile_cmd, LANG_AXLE, spec)?;
+    let (exec, first_stdout) = measure_exec(&bin_path, LANG_AXLE, spec)?;
     let size = std::fs::metadata(&bin_path).map(|m| m.len()).unwrap_or(0);
 
     Ok(make_lang_report(
@@ -205,8 +199,8 @@ fn bench_native(
     opt_level: u8,
 ) -> Result<LangReport, BenchError> {
     let (compiler, builder): (&str, CompileBuilder) = match lang {
-        Lang::Cpp => ("clang++", build_cpp_command),
-        Lang::Rust => ("rustc", build_rust_command),
+        Lang::Cpp => (BIN_CLANG, build_cpp_command),
+        Lang::Rust => (BIN_RUSTC, build_rust_command),
         Lang::Axle => unreachable!("bench_native only handles native compilers"),
     };
 
@@ -258,7 +252,7 @@ fn run_compile_once(cmd: &[String], lang: &str) -> Result<RunOutcome, BenchError
     let (head, tail) = cmd.split_first().ok_or_else(|| BenchError::CompileFailed {
         lang: lang.to_string(),
         code: -1,
-        stderr: "empty compile command".into(),
+        stderr: msg::empty_compile_command(),
     })?;
     let mut command = Command::new(head);
     command.args(tail);
@@ -351,11 +345,12 @@ fn run_exec_once(bin_path: &Path, lang: &str) -> Result<RunOutcome, BenchError> 
 
 fn bin_path_for(tmp: &Path, name: &str) -> PathBuf {
     let mut p = tmp.to_path_buf();
-    if cfg!(windows) {
-        p.push(format!("{}_bench.exe", name));
+    let suffix = if cfg!(windows) {
+        BENCH_BIN_SUFFIX_WIN
     } else {
-        p.push(format!("{}_bench", name));
-    }
+        BENCH_BIN_SUFFIX_UNIX
+    };
+    p.push(format!("{}{}", name, suffix));
     p
 }
 

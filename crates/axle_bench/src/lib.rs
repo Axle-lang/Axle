@@ -5,6 +5,7 @@
 //! Linux uses `perf` + `inferno` to render a flamegraph SVG.
 
 pub mod compare;
+pub(crate) mod consts;
 pub mod error;
 pub mod meta;
 pub mod process;

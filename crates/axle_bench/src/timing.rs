@@ -1,5 +1,6 @@
 //! Sample collection + descriptive statistics for benchmark runs.
 
+use crate::error::msg;
 use crate::error::BenchError;
 use serde::Serialize;
 
@@ -30,7 +31,7 @@ impl Stats {
     /// [`Self::with_cpu_breakdown`].
     pub fn from_samples(samples_ms: Vec<f64>) -> Result<Self, BenchError> {
         if samples_ms.is_empty() {
-            return Err(BenchError::NoSamples("empty sample vector".to_string()));
+            return Err(BenchError::NoSamples(msg::empty_sample_vector()));
         }
         let n = samples_ms.len() as f64;
         let mean = samples_ms.iter().sum::<f64>() / n;
