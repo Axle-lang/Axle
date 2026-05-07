@@ -32,6 +32,7 @@
 //!   `walk_hir_*` defaults.
 //!
 // === HIR modules ===
+pub mod analysis;
 pub mod builtins;
 pub mod expr;
 pub mod ids;

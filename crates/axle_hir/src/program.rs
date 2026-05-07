@@ -5,7 +5,11 @@
 //! of declaration Axle supports; AST→HIR construction is a separate
 //! phase in `axle_sema`.
 
-use crate::ids::{FunctionId, GlobalId, LambdaId, LocalId, ParamId, StringId, TypeId};
+use crate::analysis::{
+    AliasingMap, DevirtCandidate, LoopShapeInfo, ParamEscapeMask, ParamMutationMask,
+    PurityInfo, TerminationInfo,
+};
+use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
 use axle_common::OwnershipKind;
@@ -292,6 +296,48 @@ pub struct HirProgram {
     /// empty set just means "no analysis ran" — the codegen still
     /// instruments every call.
     pub may_throw: std::collections::HashSet<FunctionId>,
+
+    // ── Audit-opt P0.4 placeholders — populated by the analyses
+    // landing in P4.1-P4.7. Today every map is empty and codegen
+    // ignores them. Defined ahead of time so call sites don't churn
+    // when the analyses light up.
+
+    /// Per-function memory-effect / purity summary (audit P4.1).
+    /// Drives `memory(...)`, `nofree`, `nosync` LLVM attributes.
+    pub purity: std::collections::HashMap<FunctionId, PurityInfo>,
+
+    /// Per-function termination summary (audit P4.2). Drives
+    /// `willreturn` / `mustprogress`.
+    pub termination: std::collections::HashMap<FunctionId, TerminationInfo>,
+
+    /// Pointer-equivalence classes for scoped `!noalias` (audit P4.3).
+    pub aliasing: AliasingMap,
+
+    /// Per-function bitmask of "this parameter doesn't escape"
+    /// (audit P4.4). Drives `nocapture`.
+    pub escape_params: std::collections::HashMap<FunctionId, ParamEscapeMask>,
+
+    /// Per-function read/write bitmask per parameter (audit P4.5).
+    /// Drives `readonly` / `writeonly` per-param attributes.
+    pub param_mutation: std::collections::HashMap<FunctionId, ParamMutationMask>,
+
+    /// Devirtualisation candidates per call site (audit P4.6). Drives
+    /// `!callees` metadata + direct-call rewrites.
+    pub devirtualize: std::collections::HashMap<HirNodeId, Vec<DevirtCandidate>>,
+
+    /// Loop shape hints per loop site (audit P4.7). Drives unroll /
+    /// vectorize / `!llvm.loop.parallel_accesses`.
+    pub loop_shape: std::collections::HashMap<HirNodeId, LoopShapeInfo>,
+
+    /// Bounds-check sites that the eliminator (audit P3.8) proved
+    /// redundant — codegen consults this set before emitting the
+    /// runtime length guard.
+    pub elided_bounds_checks: std::collections::HashSet<HirNodeId>,
+
+    /// Null-check sites that the eliminator (audit P3.9) proved
+    /// redundant — codegen consults this before emitting the runtime
+    /// `axle_null_check`.
+    pub elided_null_checks: std::collections::HashSet<HirNodeId>,
 }
 
 impl HirProgram {
