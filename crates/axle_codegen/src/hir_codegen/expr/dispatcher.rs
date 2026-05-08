@@ -1,15 +1,13 @@
-//! HIR expression lowering.
+//! HIR expression dispatcher — pure `match HirExprKind` router.
 //!
-//! C.HIR.1 scope — leaf expressions only:
-//! `IntLiteral`, `FloatLiteral`, `BoolLiteral`, `CharLiteral`,
-//! `StringLiteral`, `NullLiteral`, `Local`, `Param`.
-//!
-//! Every other `HirExprKind` variant returns a TODO error so the
-//! builder never silently produces bad IR.
+//! Every variant routes to a focused lowerer in a sibling
+//! module (`ops`, `mem`, `aggregates`, `casts`, …) or, for
+//! leaves, to `expr::leaves`. The dispatcher itself emits no
+//! IR.
 
+use super::leaves;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
-use crate::labels;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -19,17 +17,17 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     expr: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match &expr.kind {
-        HirExprKind::IntLiteral(v) => lower_int_literal(cg, *v, &expr.ty),
-        HirExprKind::FloatLiteral(v) => lower_float_literal(cg, *v, &expr.ty),
+        HirExprKind::IntLiteral(v) => leaves::literals::lower_int(cg, *v, &expr.ty),
+        HirExprKind::FloatLiteral(v) => leaves::literals::lower_float(cg, *v, &expr.ty),
         HirExprKind::BoolLiteral(b) => {
             Ok(cg.context.bool_type().const_int(*b as u64, false).into())
         }
         HirExprKind::CharLiteral(c) => Ok(cg.context.i32_type().const_int(*c as u64, false).into()),
-        HirExprKind::StringLiteral(id) => lower_string_literal(cg, id.0),
+        HirExprKind::StringLiteral(id) => leaves::string_literal::lower(cg, id.0),
         HirExprKind::NullLiteral => Ok(cg.opaque_ptr_type().const_null().into()),
 
-        HirExprKind::Local(id) => load_local(cg, id.0, &expr.ty),
-        HirExprKind::Param(id) => load_param(cg, id.0, &expr.ty),
+        HirExprKind::Local(id) => leaves::locals::load_local(cg, id.0, &expr.ty),
+        HirExprKind::Param(id) => leaves::locals::load_param(cg, id.0, &expr.ty),
         // Top-level `let`/`const` get their own HIR variant;
         // module-level LLVM global emission is still a follow-up, so
         // surface as `Unsupported` rather than silently falling through.
@@ -127,113 +125,4 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         HirExprKind::Error => Err(internal_err(msg::HIR_ERROR_REACHED_CODEGEN)),
     }
-}
-
-fn lower_int_literal<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    value: i64,
-    ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let int_ty = match ty {
-        HirType::I8 => cg.context.i8_type(),
-        HirType::I16 => cg.context.i16_type(),
-        HirType::I32 => cg.context.i32_type(),
-        HirType::I64 => cg.context.i64_type(),
-        other => return Err(internal_err(msg::int_literal_non_integer_type(other))),
-    };
-    Ok(int_ty.const_int(value as u64, true).into())
-}
-
-fn lower_float_literal<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    value: f64,
-    ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let float_ty = match ty {
-        HirType::F32 => cg.context.f32_type(),
-        HirType::F64 => cg.context.f64_type(),
-        other => return Err(internal_err(msg::float_literal_non_float_type(other))),
-    };
-    Ok(float_ty.const_float(value).into())
-}
-
-fn lower_string_literal<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    id: u32,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if let Some(g) = cg.mcg.string_globals.get(&id) {
-        return Ok(g.as_pointer_value().into());
-    }
-    let s = cg
-        .hir
-        .strings
-        .get(id as usize)
-        .ok_or_else(|| internal_err(msg::string_id_out_of_range(id)))?
-        .clone();
-    // Content-level dedup: two distinct HIR string IDs holding the
-    // same body share a single module-scope global. Sema does not
-    // intern by content (each `let a = "hi"; let b = "hi";` allocates
-    // its own `HirStringId`), so without this check we'd emit a
-    // fresh `@.str.N` per occurrence. The text cache is shared with
-    // `intern_cstring` on the print path, so user `println("%d\n")`
-    // also collapses with the auto-generated `%d\n` format global.
-    if let Some(cached) = cg.mcg.cstring_cache.get(s.as_str()).copied() {
-        return Ok(cached.into());
-    }
-    let bytes = std::ffi::CString::new(s.as_bytes())
-        .map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
-    let name = labels::ll_string_global(id);
-    let global = cg
-        .mcg
-        .builder
-        .build_global_string_ptr(bytes.to_str().unwrap_or(""), &name)?;
-    cg.mcg.string_globals.insert(id, global);
-    cg.mcg.cstring_cache.insert(s, global.as_pointer_value());
-    Ok(global.as_pointer_value().into())
-}
-
-fn load_local<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    id: u32,
-    ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    // Look up the slot first so the `Direct` short-circuit doesn't
-    // spend a hash lookup against the per-block load cache for a
-    // binding that was never alloca'd. The cache only caches
-    // alloca-backed loads — Direct slots return their SSA value
-    // verbatim with no IR emitted.
-    let slot = *cg
-        .state
-        .locals
-        .get(&id)
-        .ok_or_else(|| internal_err(msg::local_not_bound("load", id)))?;
-    match slot {
-        super::slot::LocalSlot::Direct(v) => Ok(v),
-        super::slot::LocalSlot::Alloca(ptr) => {
-            if let Some(cached) = cg.cached_local_load(id) {
-                return Ok(cached);
-            }
-            let llvm_ty = cg.mcg.type_mapper.map(ty)?;
-            let value = cg
-                .mcg
-                .builder
-                .build_load(llvm_ty, ptr, &labels::ll_load_local(id))?;
-            cg.record_local_load(id, value);
-            Ok(value)
-        }
-    }
-}
-
-fn load_param<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    id: u32,
-    ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let slot = cg
-        .state
-        .params
-        .get(&id)
-        .ok_or_else(|| internal_err(msg::param_not_bound("load", id)))?;
-    let llvm_ty = cg.mcg.type_mapper.map(ty)?;
-    slot.read(&cg.mcg.builder, llvm_ty, &labels::ll_load_param(id))
 }

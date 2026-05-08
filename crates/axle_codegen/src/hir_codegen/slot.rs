@@ -151,8 +151,11 @@ mod tests {
     fn alloca_local_returns_pointer() {
         let ctx = Context::create();
         let module = ctx.create_module(labels::LL_TEST_MODULE);
-        let void_fn =
-            module.add_function(labels::LL_TEST_FN, ctx.void_type().fn_type(&[], false), None);
+        let void_fn = module.add_function(
+            labels::LL_TEST_FN,
+            ctx.void_type().fn_type(&[], false),
+            None,
+        );
         let bb = ctx.append_basic_block(void_fn, labels::LL_ENTRY_BB);
         let builder = ctx.create_builder();
         builder.position_at_end(bb);
