@@ -42,8 +42,43 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // call site, so the LLVM-level invariant holds by construction.
     aliasing::apply(cg.context, llvm_fn, &f.params);
     apply_nounwind_if_pure(cg, llvm_fn, f);
+    apply_purity_attrs(cg, llvm_fn, f);
     cg.mcg.declare_function(llvm_fn);
     Ok(())
+}
+
+/// Stamp `nofree` / `nosync` (and the `memory(none)` proxy via
+/// `readnone` once inkwell exposes the typed builder) on functions
+/// the sema-side `analysis::purity` proved pure. Conservatively
+/// silent when the analysis didn't classify this function — the
+/// pre-pass `HirProgram::purity` only carries entries that classify
+/// as `MemoryEffect::None` today.
+fn apply_purity_attrs<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    llvm_fn: inkwell::values::FunctionValue<'ctx>,
+    f: &HirFunction,
+) {
+    if f.is_native {
+        return;
+    }
+    let Some(info) = cg.hir.purity.get(&f.id) else {
+        return;
+    };
+    if info.no_free {
+        attr::api::add_fn_enum(cg.context, llvm_fn, "nofree");
+    }
+    if info.no_sync {
+        attr::api::add_fn_enum(cg.context, llvm_fn, "nosync");
+    }
+    // `memory(none)` (audit 3.2.14) needs the typed-attribute kind
+    // ID — inkwell 0.5 exposes it via the legacy `readnone` enum
+    // attribute, which LLVM still accepts as the conservative
+    // single-bit form. Once inkwell ships the `MemoryEffects`
+    // builder we'll switch to the typed `memory(none)`.
+    if matches!(info.memory_effect, axle_hir::analysis::MemoryEffect::None) {
+        attr::api::add_fn_enum(cg.context, llvm_fn, "readnone");
+        attr::api::add_fn_enum(cg.context, llvm_fn, "willreturn");
+    }
 }
 
 /// Attach LLVM's `nounwind` function attribute when sema's

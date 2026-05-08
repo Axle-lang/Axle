@@ -247,6 +247,12 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // structural transform so the inlined / slot-class-final
         // HIR is what's analysed.
         analysis::tail_call::compute(&mut ctx.program);
+        // Audit P4.1: per-fn purity classification — populates
+        // `program.purity` so codegen can stamp `memory(none)` on
+        // provably-pure helpers. Conservative: only the pure-arith
+        // shape lights up today; calls / loads / stores fall back
+        // to `Unknown`.
+        analysis::purity::run(&mut ctx.program);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();
