@@ -26,7 +26,6 @@ pub mod builtins;
 pub mod concurrency;
 mod ctx;
 pub mod decl_types;
-pub mod dispatch_stmt;
 pub mod exceptions;
 pub(crate) mod exit;
 pub mod expr;
@@ -38,6 +37,7 @@ pub mod optimization;
 pub mod runtime;
 pub(crate) mod slot;
 pub(crate) mod spill;
+pub mod stmt;
 pub(crate) mod termination;
 pub mod types;
 
@@ -59,6 +59,9 @@ pub(crate) use alloc::{free as free_stmt, heap as allocation, refcount, stack as
 // Phase J.3 — runtime/ aliases.
 #[allow(unused_imports)]
 pub(crate) use runtime::{call_builder as runtime_call, synchronized};
+// Phase J.5 — stmt/ alias.
+#[allow(unused_imports)]
+pub(crate) use stmt::dispatcher as dispatch_stmt;
 
 // Re-export every carrier / side-table type at the
 // `hir_codegen::*` level so sub-modules write

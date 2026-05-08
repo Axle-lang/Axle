@@ -12,7 +12,7 @@ use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
 
-pub(super) fn lower_block<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn lower_block<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     block: &HirBlock,
 ) -> Result<(), CodegenError> {
@@ -51,7 +51,7 @@ pub(super) fn lower_block<'ctx, 'hir>(
     Ok(())
 }
 
-pub(super) fn lower<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     stmt: &HirStmt,
 ) -> Result<(), CodegenError> {
@@ -286,7 +286,7 @@ fn lower_variable_decl<'ctx, 'hir>(
                 // Decl dominates every later use (sema scoping); use
                 // the dominator-stable variant so the entry lands in
                 // the function-scoped cache and survives across BBs.
-                cg.record_heap_ptr_dominator_stable(super::ctx::HeapPtrSlot::Local(local_id), p);
+                cg.record_heap_ptr_dominator_stable(super::HeapPtrSlot::Local(local_id), p);
             }
         }
         // Prime the per-block load cache with the init value. The
@@ -413,5 +413,5 @@ fn lower_continue<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> Result<(),
 }
 
 #[cfg(test)]
-#[path = "stmt_tests.rs"]
+#[path = "tests.rs"]
 mod tests;
