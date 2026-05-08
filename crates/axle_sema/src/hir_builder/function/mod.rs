@@ -125,15 +125,36 @@ pub fn convert_constructor(
 }
 
 /// Lower a destructor `Block` into a synthetic `HirFunction` named
-/// `{Class}::__dtor`. Destructors take no parameters.
+/// `{Class}::__dtor`. Destructors take no user parameters but receive
+/// an implicit `self : HeapOwned<User(class)>` so the body can read /
+/// write `this.field` like a method. The class is also `pin`ned on
+/// the lowering ctx so bare-name field references resolve, and the
+/// `KindTemplate::Destructor(class)` branch routes through to
+/// `HirFunctionKind::Destructor { class, self_param }` — codegen
+/// reads `f.kind.class()` / `f.kind.self_param()` to recognise the
+/// destructor without re-parsing the function name.
 pub fn convert_destructor(
     ctx: &mut LowerCtx,
     class_name: &str,
     body: &AstBlock,
     span: Span,
 ) -> HirFunction {
+    let class_type_id = match ctx.lookup_type_or_err(class_name, span) {
+        Some(id) => id,
+        // Sema couldn't resolve the class — emit a Free destructor so
+        // the rest of the build chain stays consistent. The error
+        // diagnostic was already pushed by `lookup_type_or_err`.
+        None => {
+            return HirFunctionBuilder::new(ctx, naming::dtor_of(class_name), span)
+                .with_return_type(HirType::Unit)
+                .build(body);
+        }
+    };
     HirFunctionBuilder::new(ctx, naming::dtor_of(class_name), span)
+        .with_self(class_type_id, true)
         .with_return_type(HirType::Unit)
+        .pin_class(class_type_id)
+        .with_kind(KindTemplate::Destructor(class_type_id))
         .build(body)
 }
 

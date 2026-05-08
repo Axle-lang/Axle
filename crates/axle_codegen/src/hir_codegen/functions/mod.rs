@@ -52,7 +52,7 @@ mod tests {
             id: axle_hir::FunctionId::new(0),
             name: name.to_string(),
             params: vec![],
-            return_type: ret,
+            return_type: ret.clone(),
             body: HirBlock::empty(Span::dummy()),
             throws: vec![],
             is_async: false,
@@ -61,6 +61,9 @@ mod tests {
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: ret,
         }
     }
 
@@ -123,7 +126,12 @@ mod tests {
             )],
             Span::dummy(),
         );
-        hir.push_function(fn_with_body("uses_arena", HirType::Unit, body));
+        let mut f = fn_with_body("uses_arena", HirType::Unit, body);
+        // Sema's `analysis::arena_usage::compute` would set this on a
+        // full-pipeline build. Here we drive codegen directly so set
+        // it manually — the codegen behaviour is what's under test.
+        f.uses_arena = true;
+        hir.push_function(f);
 
         let module = compile_hir_to_module(&hir, &ctx, "arena_test").expect("must compile");
         let ir = module.print_to_string().to_string();
@@ -173,7 +181,7 @@ mod tests {
             id: axle_hir::FunctionId::new(0),
             name: name.to_string(),
             params: vec![],
-            return_type: ret,
+            return_type: ret.clone(),
             body,
             throws: vec![],
             is_async: false,
@@ -182,6 +190,9 @@ mod tests {
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: ret,
         }
     }
 

@@ -165,6 +165,9 @@ pub fn for_of(
                 iterable: iter,
                 body,
                 vectorize_hint,
+                // Default false; populated by
+                // `analysis::loop_shape::run` after the body is final.
+                has_outer_continue: false,
             })
         },
     )
@@ -220,6 +223,7 @@ pub fn for_in(
                 iterable: iter,
                 body,
                 vectorize_hint,
+                has_outer_continue: false,
             })
         },
     )

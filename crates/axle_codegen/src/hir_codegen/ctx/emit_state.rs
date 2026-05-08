@@ -167,30 +167,19 @@ pub(crate) struct EmitState<'ctx> {
     /// any try-scope). See [`TryScope`] for the scope payload —
     /// slot allocas + dispatch BB.
     pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
-    /// Per-function arena-usage decision.
+    /// Per-function arena-usage flag, mirrored from the function
+    /// currently being lowered's [`axle_hir::HirFunction::uses_arena`]
+    /// at the top of `emit_body`. `true` ⇒ every return / throw /
+    /// unwind path emits a single `axle_arena_reset()` runtime
+    /// call right before the terminator. `false` ⇒
+    /// `emit_arena_reset_if_used` short-circuits.
     ///
-    /// - `None` (default) — body has not been scanned yet for the
-    ///   current function. Reading this slot before
-    ///   `emit_body::pre_scan_arena_usage` runs is a bug; every
-    ///   `emit_arena_reset_if_used` call site `debug_assert!`s on
-    ///   `Some(_)` so a regression that flushes a return before
-    ///   the pre-scan ran is caught immediately rather than
-    ///   silently emitting (or not emitting) the wrong runtime call.
-    /// - `Some(true)` — body contains at least one
-    ///   `HirExprKind::ArenaAlloc`. Every return / throw / unwind
-    ///   path emits a single `axle_arena_reset()` runtime call
-    ///   right before the terminator so the bump-pointer arena's
-    ///   chunks return to the freelist instead of leaking across
-    ///   calls.
-    /// - `Some(false)` — body never touches the arena. The
-    ///   `emit_arena_reset_if_used` short-circuit costs zero IR.
-    ///
-    /// Reset to `None` between functions via the
-    /// `EmitState::default()` baseline that
-    /// `reset_per_function_state` installs; explicitly populated
-    /// at the start of `emit_body` from
-    /// `function_body_uses_arena(&f.body)`.
-    pub(crate) function_uses_arena: Option<bool>,
+    /// The decision itself is computed by sema's
+    /// `analysis::arena_usage::compute` (audit
+    /// `AXLE_HIR_AUDIT_REPORT.md` §3.1) — codegen no longer walks
+    /// the body. Reset to `false` between functions via the
+    /// `Default` impl that `EmitFnCtx` reaches for.
+    pub(crate) current_fn_uses_arena: bool,
     /// LLVM-side cleanup stack ran on `return` / `throw`. Each
     /// `synchronized` block pushes a `MutexUnlock` cleanup; the
     /// terminator paths walk the stack top-to-bottom and emit a

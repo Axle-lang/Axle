@@ -48,6 +48,9 @@ fn mk(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
         span: Span::dummy(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     }
 }
 
@@ -119,6 +122,7 @@ fn for_of_non_range_is_rejected_with_unsupported() {
             iterable,
             body: HirBlock::new(vec![], Span::dummy()),
             vectorize_hint: None,
+            has_outer_continue: false,
         }),
         Span::dummy(),
     )];

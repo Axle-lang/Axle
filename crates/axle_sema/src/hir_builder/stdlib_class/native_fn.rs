@@ -91,6 +91,9 @@ pub(super) fn synthesise_native_fn(
         span,
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     };
     let fid = ctx.program.push_function(hf);
     ctx.naming.ids.insert_function(ffi_symbol, fid);

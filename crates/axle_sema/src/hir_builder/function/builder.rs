@@ -33,13 +33,17 @@ use axle_hir::{naming, FunctionId, HirFunction, HirFunctionKind, HirParameter, H
 /// [`HirFunctionKind`] once `self_param` is known.
 ///
 /// `Free` is the default. A `Destructor` variant is intentionally
-/// absent: `convert_destructor` currently lowers via the `Free`
-/// template (see `function::convert_destructor`).
+/// `Destructor(class)` mirrors `Constructor(class)` and tracks the
+/// implicit `self` parameter the same way. Without it,
+/// `convert_destructor` would lower to `HirFunctionKind::Free` and
+/// the body would lose its `this.field` resolution + codegen would
+/// miss the destructor classification.
 #[derive(Debug, Clone, Copy)]
 pub(in super::super) enum KindTemplate {
     Free,
     Method(TypeId),
     Constructor(TypeId),
+    Destructor(TypeId),
 }
 
 /// Builder for [`HirFunction`]. Construct one, chain setters for the
@@ -225,7 +229,10 @@ impl<'a> HirFunctionBuilder<'a> {
             (KindTemplate::Constructor(class), Some(self_param)) => {
                 HirFunctionKind::Constructor { class, self_param }
             }
-            // Defensive: a Method/Ctor template without a leading
+            (KindTemplate::Destructor(class), Some(self_param)) => {
+                HirFunctionKind::Destructor { class, self_param }
+            }
+            // Defensive: a Method/Ctor/Dtor template without a leading
             // self param means the caller forgot `with_self`. Fall
             // back to Free so the HIR stays consistent — sema will
             // surface its own diagnostic upstream.
@@ -246,6 +253,9 @@ impl<'a> HirFunctionBuilder<'a> {
             span,
             fp_mode: axle_hir::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
         }
     }
 }

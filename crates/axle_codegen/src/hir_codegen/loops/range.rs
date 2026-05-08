@@ -10,7 +10,7 @@ use super::super::dispatch_stmt::lower_block;
 use super::super::{LoopContext, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirExpr};
 use inkwell::values::{BasicValueEnum, IntValue};
 
 /// Emit `i = i + 1` on the for-of-range induction with both `nsw`
@@ -78,6 +78,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     elem_ty: &axle_hir::HirType,
     body: &HirBlock,
     vectorize_hint: Option<axle_common::VectorizeHint>,
+    body_has_outer_continue: bool,
 ) -> Result<(), CodegenError> {
     let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
     let ll_elem = cg.mcg.type_mapper.map(elem_ty)?;
@@ -115,8 +116,13 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // can `continue` to it. Without an outer `continue`, the
     // increment can be folded into the tail of `body_bb` and the
     // extra basic block (plus its unconditional branch back to
-    // header) is dead overhead at -O0. See [`body_contains_outer_continue`].
-    let body_has_continue = body_contains_outer_continue(body);
+    // header) is dead overhead at -O0. The decision was previously
+    // computed by re-walking the body at codegen time
+    // (`body_contains_outer_continue`); it now arrives as a
+    // parameter, populated by sema's
+    // `analysis::loop_shape::run`. Audit
+    // `AXLE_HIR_AUDIT_REPORT.md` §3.3.
+    let body_has_continue = body_has_outer_continue;
     let update_bb = if body_has_continue {
         Some(
             cg.context
@@ -186,68 +192,11 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     Ok(())
 }
 
-/// Walk `block` looking for a `continue` statement that targets the
-/// **enclosing** for-of loop — i.e. one not nested inside another
-/// `while` / `do-while` / `for` / `for-of` / `for-in`. Returns `true`
-/// on the first such hit. When a candidate is buried inside a nested
-/// loop, it's caught by that loop's own context and is irrelevant
-/// here, so we don't recurse into nested loop bodies.
-///
-/// `break` is handled by the existing `exit_bb` plumbing in the loop
-/// builder; this helper only cares about `continue`.
-fn body_contains_outer_continue(block: &HirBlock) -> bool {
-    block.stmts.iter().any(stmt_has_outer_continue)
-}
-
-/// Recursive worker — same contract as
-/// [`body_contains_outer_continue`] but on a single statement. Stops
-/// at any nested loop construct because their `continue` targets a
-/// different scope.
-fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
-    match &stmt.kind {
-        HirStmtKind::Continue => true,
-        HirStmtKind::Block(b) => body_contains_outer_continue(b),
-        HirStmtKind::If(i) => {
-            body_contains_outer_continue(&i.then_block)
-                || i.else_block
-                    .as_ref()
-                    .is_some_and(body_contains_outer_continue)
-                || i.else_if.as_deref().is_some_and(stmt_has_outer_continue)
-        }
-        HirStmtKind::Switch(s) => {
-            s.cases
-                .iter()
-                .any(|c| body_contains_outer_continue(&c.body))
-                || s.default.as_ref().is_some_and(body_contains_outer_continue)
-        }
-        HirStmtKind::TryCatch(t) => {
-            body_contains_outer_continue(&t.try_block)
-                || t.catches
-                    .iter()
-                    .any(|c| body_contains_outer_continue(&c.body))
-        }
-        HirStmtKind::TryResources(t) => body_contains_outer_continue(&t.body),
-        HirStmtKind::Synchronized(s) => body_contains_outer_continue(&s.body),
-        HirStmtKind::Defer(inner) => stmt_has_outer_continue(inner),
-        // Nested loops swallow their own `continue` — don't recurse.
-        HirStmtKind::While(_)
-        | HirStmtKind::DoWhile(_)
-        | HirStmtKind::ForLoop(_)
-        | HirStmtKind::ForOf(_)
-        | HirStmtKind::ForIn(_) => false,
-        // Leaves — no nested control flow.
-        HirStmtKind::Expression(_)
-        | HirStmtKind::VariableDecl(_)
-        | HirStmtKind::Return(_)
-        | HirStmtKind::Break
-        | HirStmtKind::Throw(_)
-        | HirStmtKind::Free(_)
-        | HirStmtKind::SuperCall(_)
-        | HirStmtKind::Unset(_)
-        | HirStmtKind::NestedItem(_)
-        | HirStmtKind::Error => false,
-    }
-}
+// `body_contains_outer_continue` / `stmt_has_outer_continue` were
+// retired here — the analysis lives at sema as
+// `axle_sema::hir_builder::analysis::loop_shape::run`, and the
+// boolean flows in via `for_of_range`'s `body_has_outer_continue`
+// parameter. Audit `AXLE_HIR_AUDIT_REPORT.md` §3.3.
 
 /// Step 1 — destructure for-of pattern + RangeBinary iterable.
 /// Sema must only route a RangeBinary to this lowering, so a

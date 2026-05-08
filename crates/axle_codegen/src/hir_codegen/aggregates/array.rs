@@ -159,7 +159,7 @@ fn attach_alloc_align<'ctx, 'hir>(
     elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) {
     let elem_size = static_size_bytes(elem_ty).unwrap_or(1);
-    let alignment = elem_size.min(16).max(1);
+    let alignment = elem_size.clamp(1, 16);
     let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("align");
     let attr = cg.context.create_enum_attribute(kind, alignment);
     site.add_attribute(inkwell::attributes::AttributeLoc::Return, attr);

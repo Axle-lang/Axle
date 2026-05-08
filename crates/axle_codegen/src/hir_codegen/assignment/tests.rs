@@ -71,6 +71,9 @@ fn assign_to_local_compiles() {
         span: Span::dummy(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -131,6 +134,9 @@ fn compound_add_assign_compiles() {
         span: Span::dummy(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -191,6 +197,9 @@ fn assign_to_field_of_heap_pointer_compiles() {
         span: Span::dummy(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     };
     let mut hir = HirProgram::new();
     hir.push_type(HirTypeDef::Struct {
@@ -259,6 +268,9 @@ fn post_inc_compiles() {
         span: Span::dummy(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -324,6 +336,9 @@ fn store_forward_skips_reload_in_same_block() {
         span: Span::dummy(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -388,6 +403,9 @@ fn store_forward_primes_cache_after_variable_decl() {
         span: Span::dummy(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);

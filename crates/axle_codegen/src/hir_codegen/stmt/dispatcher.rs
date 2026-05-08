@@ -95,36 +95,32 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         HirStmtKind::ForLoop(fl) => super::loops::for_loop(cg, fl),
 
+        // `for x of (lo..hi)` and `for x in (lo..hi)` share the same
+        // codegen — both require a `Range` iterable today. Audit §4.4
+        // factored the duplicated arms to one helper.
         HirStmtKind::ForOf(axle_hir::HirForOfStmt {
             pattern,
             iterable,
             body,
             vectorize_hint,
-        }) => {
-            // `for x of (lo..hi)` is the only currently-lowered shape.
-            // Anything else fails loudly. Iterator-protocol lowering
-            // is pending.
-            match &iterable.ty {
-                axle_hir::HirType::Range(elem_ty) => super::loops::for_of_range(
-                    cg,
-                    pattern,
-                    iterable,
-                    elem_ty,
-                    body,
-                    *vectorize_hint,
-                ),
-                _ => Err(unsupported(msg::UNSUPPORTED_FOR_OVER_NON_RANGE)),
-            }
-        }
-        HirStmtKind::ForIn(axle_hir::HirForInStmt {
+            has_outer_continue,
+        })
+        | HirStmtKind::ForIn(axle_hir::HirForInStmt {
             pattern,
             iterable,
             body,
             vectorize_hint,
+            has_outer_continue,
         }) => match &iterable.ty {
-            axle_hir::HirType::Range(elem_ty) => {
-                super::loops::for_of_range(cg, pattern, iterable, elem_ty, body, *vectorize_hint)
-            }
+            axle_hir::HirType::Range(elem_ty) => super::loops::for_of_range(
+                cg,
+                pattern,
+                iterable,
+                elem_ty,
+                body,
+                *vectorize_hint,
+                *has_outer_continue,
+            ),
             _ => Err(unsupported(msg::UNSUPPORTED_FOR_OVER_NON_RANGE)),
         },
 

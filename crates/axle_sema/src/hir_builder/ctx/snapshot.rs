@@ -14,6 +14,8 @@
 //! shorthand also live here — they're operationally part of the
 //! function-lifecycle dance.
 
+use super::super::bounds::BoundsScope;
+use super::super::null_scope::NullScope;
 use super::super::scope::ScopeEnv;
 use super::lower_ctx::LowerCtx;
 use axle_hir::{HirLocal, HirNodeId, LocalId, ParamId, TypeId};
@@ -22,6 +24,12 @@ use axle_hir::{HirLocal, HirNodeId, LocalId, ParamId, TypeId};
 /// by [`LowerCtx::save_function_state`] before lowering a nested
 /// declaration, restored by [`LowerCtx::restore_function_state`] once
 /// the nested body has been pushed onto `program.functions`.
+///
+/// `bounds_scope` and `null_scope` are documented as per-function
+/// frames on `LowerCtx`. Without snapshotting them, a nested fn
+/// declared inside `if (x != null) { fn helper() { … } }` would
+/// inherit the parent's null-narrowing — and conversely the parent's
+/// scope could end up mutated by the nested-body walk. Audit §4.2.
 pub struct FunctionSnapshot {
     scope: ScopeEnv,
     current_locals: Vec<HirLocal>,
@@ -29,6 +37,8 @@ pub struct FunctionSnapshot {
     next_param_id: u32,
     current_class: Option<TypeId>,
     current_self_param: Option<ParamId>,
+    bounds_scope: BoundsScope,
+    null_scope: NullScope,
 }
 
 impl LowerCtx {
@@ -104,6 +114,8 @@ impl LowerCtx {
             next_param_id: std::mem::replace(&mut self.next_param_id, 0),
             current_class: self.current_class.take(),
             current_self_param: self.current_self_param.take(),
+            bounds_scope: std::mem::replace(&mut self.bounds_scope, BoundsScope::new()),
+            null_scope: std::mem::replace(&mut self.null_scope, NullScope::new()),
         }
     }
 
@@ -115,6 +127,8 @@ impl LowerCtx {
         self.next_param_id = snap.next_param_id;
         self.current_class = snap.current_class;
         self.current_self_param = snap.current_self_param;
+        self.bounds_scope = snap.bounds_scope;
+        self.null_scope = snap.null_scope;
     }
 }
 

@@ -214,6 +214,19 @@ pub struct HirForOfStmt {
     pub iterable: HirExpr,
     pub body: HirBlock,
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
+    /// `true` when `body` reaches an outer-`continue` (i.e. one
+    /// targeting THIS loop, not a nested inner loop). Codegen reads
+    /// the flag to pick between two emission shapes:
+    ///
+    /// - `true` → dedicated `update_bb` so the `continue` has a
+    ///   stable branch target before the increment.
+    /// - `false` → fold the increment into the body's tail, saving
+    ///   a basic block + a latch branch.
+    ///
+    /// Computed by [`axle_sema::hir_builder::analysis::loop_shape::run`].
+    /// Defaults to `false`; the field stays meaningful only after
+    /// the analysis ran.
+    pub has_outer_continue: bool,
 }
 
 /// `for i in iterable { body }` payload.
@@ -223,6 +236,8 @@ pub struct HirForInStmt {
     pub iterable: HirExpr,
     pub body: HirBlock,
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
+    /// See [`HirForOfStmt::has_outer_continue`]. Same semantics.
+    pub has_outer_continue: bool,
 }
 
 /// `switch value { cases; default }` payload.

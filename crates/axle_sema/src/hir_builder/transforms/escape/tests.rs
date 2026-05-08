@@ -37,6 +37,9 @@ fn make_program_with_body(body: HirBlock) -> HirProgram {
         span: sp(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     });
     prog
 }
@@ -167,6 +170,9 @@ fn call_arg_to_borrowed_param_promotes_to_stack() {
         span: sp(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     });
 
     promote_stack_allocations(&mut prog);
@@ -230,6 +236,9 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
         span: sp(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     });
 
     promote_stack_allocations(&mut prog);

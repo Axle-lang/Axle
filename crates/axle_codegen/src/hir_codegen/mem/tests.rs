@@ -92,6 +92,9 @@ fn struct_init_and_field_access_compile() {
         span: Span::dummy(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     };
     hir.push_function(f);
     let ctx = Context::create();
@@ -159,6 +162,9 @@ fn heap_alloc_invokes_registered_constructor() {
         span: Span::dummy(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     };
     hir.push_function(ctor);
 
@@ -189,6 +195,9 @@ fn heap_alloc_invokes_registered_constructor() {
         span: Span::dummy(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     };
     hir.push_function(make);
 
@@ -237,6 +246,9 @@ fn malloc_array_lowers_to_heap_not_stack() {
         span: Span::dummy(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -299,6 +311,9 @@ fn index_array_uses_two_index_gep() {
         span: Span::dummy(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -393,6 +408,9 @@ fn heap_ptr_load_is_cached_within_block() {
         span: Span::dummy(),
         fp_mode: axle_hir::FpMode::default(),
         may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
