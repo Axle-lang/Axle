@@ -49,7 +49,7 @@ pub(crate) fn apply<'ctx>(context: &'ctx Context, llvm_fn: FunctionValue<'ctx>, 
         return;
     }
     if body_stmt_count(&f.body) <= INLINE_HINT_STMT_THRESHOLD {
-        attr::api::add_fn_enum(context, llvm_fn, "inlinehint");
+        attr::api::add_fn_enum(context, llvm_fn, attr::names::FN_INLINEHINT);
     }
 }
 

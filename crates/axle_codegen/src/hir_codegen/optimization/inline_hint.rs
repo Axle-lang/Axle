@@ -28,7 +28,7 @@ pub(in crate::hir_codegen) fn apply_if_trivial<'ctx>(
     if !is_trivial(f) {
         return;
     }
-    attr::api::add_fn_enum(context, llvm_fn, "alwaysinline");
+    attr::api::add_fn_enum(context, llvm_fn, attr::names::FN_ALWAYSINLINE);
 }
 
 /// `true` iff the body is a single `return <leaf>;`.

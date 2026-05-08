@@ -23,3 +23,4 @@
 //! skip — the user's program stays valid, just without the hint.
 
 pub mod api;
+pub mod names;

@@ -18,7 +18,7 @@
 //! the pass is a no-op for the optimiser's benefit — the rewrite
 //! ends up identical to what instcombine would emit.
 
-use axle_diagnostics::Span;
+use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     ArithOp, BitOp, HirBitBinary, HirExpr, HirExprKind, HirNodeId, HirProgram, HirType,
@@ -69,9 +69,13 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
     }
     let shift = value.trailing_zeros() as i64;
     let lit_ty = expr.ty.clone();
+    let shift_span = Span::Inherited {
+        from: expr.span.primary(),
+        reason: SyntheticReason::StrengthReduce,
+    };
     let shift_lit = HirExpr::new(
         HirNodeId::new(0),
-        Span::dummy(),
+        shift_span,
         lit_ty,
         HirExprKind::IntLiteral(shift),
     );

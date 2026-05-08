@@ -37,7 +37,7 @@ pub(crate) fn apply<'ctx>(
         // The legacy `param_attrs::apply` already emits `noalias`
         // for `p.noalias == true`; LLVM tolerates re-application
         // (idempotent), so we skip the dedup check.
-        attr::api::add_param_enum(context, llvm_fn, i, "noalias");
+        attr::api::add_param_enum(context, llvm_fn, i, attr::names::PARAM_NOALIAS);
     }
 }
 

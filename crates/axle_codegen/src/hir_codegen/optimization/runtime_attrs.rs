@@ -159,22 +159,22 @@ pub(crate) fn apply<'ctx>(context: &'ctx Context, symbol: &str, fn_val: Function
 
 fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: RuntimeAttrSet) {
     if set.nounwind {
-        attr::api::add_fn_enum(context, fn_val, "nounwind");
+        attr::api::add_fn_enum(context, fn_val, attr::names::FN_NOUNWIND);
     }
     if set.noreturn {
-        attr::api::add_fn_enum(context, fn_val, "noreturn");
+        attr::api::add_fn_enum(context, fn_val, attr::names::FN_NORETURN);
     }
     if set.nofree {
-        attr::api::add_fn_enum(context, fn_val, "nofree");
+        attr::api::add_fn_enum(context, fn_val, attr::names::FN_NOFREE);
     }
     if set.nosync {
-        attr::api::add_fn_enum(context, fn_val, "nosync");
+        attr::api::add_fn_enum(context, fn_val, attr::names::FN_NOSYNC);
     }
     if set.willreturn {
-        attr::api::add_fn_enum(context, fn_val, "willreturn");
+        attr::api::add_fn_enum(context, fn_val, attr::names::FN_WILLRETURN);
     }
     if set.returns_noalias {
-        attr::api::add_return_enum(context, fn_val, "noalias");
+        attr::api::add_return_enum(context, fn_val, attr::names::RET_NOALIAS);
     }
 }
 

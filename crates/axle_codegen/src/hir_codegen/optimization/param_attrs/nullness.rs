@@ -36,13 +36,13 @@ pub(crate) fn apply<'ctx>(
         let is_ptr = matches!(param_value.get_type(), BasicTypeEnum::PointerType(_));
 
         if is_ptr && pointer_is_nonnull(&p.ty) {
-            attr::api::add_param_enum(context, llvm_fn, i, "nonnull");
+            attr::api::add_param_enum(context, llvm_fn, i, attr::names::PARAM_NONNULL);
         }
         // `noundef` is universally safe: Axle parameters are fully
         // initialised at the call site (no `mem::uninitialized`
         // surface in the language), and `noundef` only forbids the
         // poison/undef bit-pattern, not null.
-        attr::api::add_param_enum(context, llvm_fn, i, "noundef");
+        attr::api::add_param_enum(context, llvm_fn, i, attr::names::PARAM_NOUNDEF);
     }
 }
 

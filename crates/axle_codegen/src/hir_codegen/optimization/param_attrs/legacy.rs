@@ -49,5 +49,5 @@ fn apply_noalias_if_pointer<'ctx>(
     if !matches!(param_value.get_type(), BasicTypeEnum::PointerType(_)) {
         return;
     }
-    attr::api::add_param_enum(context, llvm_fn, index, "noalias");
+    attr::api::add_param_enum(context, llvm_fn, index, attr::names::PARAM_NOALIAS);
 }

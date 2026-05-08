@@ -63,10 +63,10 @@ fn apply_purity_attrs<'ctx, 'hir>(
         return;
     };
     if info.no_free {
-        attr::api::add_fn_enum(cg.context, llvm_fn, "nofree");
+        attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_NOFREE);
     }
     if info.no_sync {
-        attr::api::add_fn_enum(cg.context, llvm_fn, "nosync");
+        attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_NOSYNC);
     }
     // `memory(none)` (audit 3.2.14) needs the typed-attribute kind
     // ID — inkwell 0.5 exposes it via the legacy `readnone` enum
@@ -74,16 +74,16 @@ fn apply_purity_attrs<'ctx, 'hir>(
     // single-bit form. Once inkwell ships the `MemoryEffects`
     // builder we'll switch to the typed `memory(none)`.
     if matches!(info.memory_effect, axle_hir::analysis::MemoryEffect::None) {
-        attr::api::add_fn_enum(cg.context, llvm_fn, "readnone");
+        attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_READNONE);
     }
     // Termination flags drive `willreturn` / `mustprogress` (audit
     // 3.2.17, 3.2.18). Filled by `analysis::termination`.
     if let Some(term) = cg.hir.termination.get(&f.id) {
         if term.will_return {
-            attr::api::add_fn_enum(cg.context, llvm_fn, "willreturn");
+            attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_WILLRETURN);
         }
         if term.must_progress {
-            attr::api::add_fn_enum(cg.context, llvm_fn, "mustprogress");
+            attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_MUSTPROGRESS);
         }
     }
 }
@@ -110,5 +110,5 @@ fn apply_nounwind_if_pure<'ctx, 'hir>(
     if cg.callee_may_throw(f.id) {
         return;
     }
-    attr::api::add_fn_enum(cg.context, llvm_fn, "nounwind");
+    attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_NOUNWIND);
 }

@@ -70,7 +70,7 @@ pub(crate) fn add_param_dereferenceable<'ctx>(
     index: usize,
     bytes: u64,
 ) {
-    let kind = Attribute::get_named_enum_kind_id("dereferenceable");
+    let kind = Attribute::get_named_enum_kind_id(super::names::PARAM_DEREFERENCEABLE);
     debug_assert!(
         kind != 0,
         "LLVM does not expose `dereferenceable` attribute kind"
