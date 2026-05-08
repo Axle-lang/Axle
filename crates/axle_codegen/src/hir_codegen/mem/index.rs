@@ -131,7 +131,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // `EmitState::heap_buf_sizes`, populated by `var_decl` when the
     // init is `T[N]` / `T[N](v)` / `malloc<T>(N)` with a const N.
     let static_buf_count = match &receiver.kind {
-        axle_hir::HirExprKind::Local(id) => cg.state.heap_buf_sizes.get(&id.0).copied(),
+        axle_hir::HirExprKind::Local(id) => cg.state.bindings.heap_buf_sizes.get(&id.0).copied(),
         _ => None,
     };
     let direct_array = receiver.ty.peel_array();
@@ -225,7 +225,7 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
 
 /// Obtain the LLVM pointer that addresses `receiver`'s backing
 /// storage. For `HirExprKind::Local` / `Param` we read the alloca
-/// directly from `cg.state.locals` / `cg.state.params` so writes through an
+/// directly from `cg.state.bindings.locals` / `cg.state.bindings.params` so writes through an
 /// `arr[i] = ...` land on the original slot instead of a fresh
 /// rvalue spill (which would silently discard the write).
 ///

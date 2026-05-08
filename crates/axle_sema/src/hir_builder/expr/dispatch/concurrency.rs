@@ -69,6 +69,7 @@ fn check_spawn_borrow_capture(ctx: &mut LowerCtx, inner: &HirExpr) {
         if let HirExprKind::AddrOf(addr_inner) = &arg.kind {
             let name = match &addr_inner.kind {
                 HirExprKind::Local(id) => ctx
+                    .fn_ctx
                     .current_locals
                     .iter()
                     .find(|l| l.id.0 == id.0)

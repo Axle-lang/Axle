@@ -106,9 +106,11 @@ impl<'ctx> TryScope<'ctx> {
     }
 }
 
-/// Per-function ephemeral codegen state.
+/// Per-function bindings + class/method context. Reset by
+/// `BindingState::reset()` between functions. Audit
+/// `AXLE_HIR_AUDIT_REPORT.md` §9.4.
 #[derive(Default)]
-pub(crate) struct EmitState<'ctx> {
+pub(crate) struct BindingState<'ctx> {
     /// `TypeId.0` of the class whose method/ctor/dtor body is being
     /// lowered, or `None` for a free function. Set from
     /// `f.kind.class()` at the start of `emit_body`.
@@ -124,201 +126,145 @@ pub(crate) struct EmitState<'ctx> {
     /// fast-math flag bundle. Default `Contract` matches `FpMode::default()`.
     pub(crate) current_fp_mode: axle_hir::FpMode,
     /// `LocalId.0` → its storage slot.
-    ///
-    /// A single map per category (idem `params`) so the
-    /// `Direct` (immutable SSA) vs `Alloca` (mutable / address-taken)
-    /// distinction lives in the type system rather than across two
-    /// parallel HashMaps that readers had to cascade through.
     pub(crate) locals: HashMap<u32, slot::LocalSlot<'ctx>>,
     /// `LocalId.0` → static element count of the heap buffer the
-    /// local addresses, when sema lowered the var-decl from a
-    /// `T[N]` / `T[N](v)` form with a constant N. Populated by
-    /// `var_decl::lower_variable_decl` from the init expression's
-    /// `HirExprKind::ArrayRepeat { count: const }` /
-    /// `MallocArray { count: const }` shape.
-    ///
-    /// Consumed by `mem::index::compute_index_gep`: when the
-    /// receiver is a `Local(id)` registered here, the GEP uses
-    /// the `[N x elem]` two-index typed shape instead of a flat
-    /// byte/elem GEP. The typed shape preserves the buffer-size
-    /// info that LLVM's SCEV / IndVarSimplify uses to widen i32
-    /// inductions to i64 + tighten the LV cost model — without it
-    /// LV mis-vectorises strided-store loops (e.g. sieve of
-    /// Eratosthenes) into N-way scatter, which scalarises on
-    /// x86-64 and ends up slower than the original scalar loop.
-    /// clang and rustc reach the same IR shape natively because
-    /// their array indexing always emits typed GEPs.
+    /// local addresses (when sema lowered the decl from a
+    /// `T[N]` / `T[N](v)` form with a constant N).
     pub(crate) heap_buf_sizes: HashMap<u32, u64>,
-    /// `ParamId.0` → its storage slot. See [`slot::ParamSlot`] for
-    /// the `Direct` vs `Alloca` rules; `param_analysis::mutated_param_ids`
-    /// is the source of truth for which kind a given param gets.
+    /// `ParamId.0` → its storage slot.
     pub(crate) params: HashMap<u32, slot::ParamSlot<'ctx>>,
+    /// Per-function arena-usage flag, mirrored from
+    /// [`axle_hir::HirFunction::uses_arena`] at `emit_body` entry.
+    pub(crate) current_fn_uses_arena: bool,
+    /// The function's entry basic block — dominance reference for
+    /// the function-wide heap-pointer cache.
+    pub(crate) entry_block: Option<BasicBlock<'ctx>>,
+    /// `LocalId.0` → its sema-decided storage class. Populated at
+    /// function-body entry from `HirFunction.locals`.
+    pub(crate) local_slot_classes: HashMap<u32, axle_hir::SlotClass>,
+    /// Stack-alloca slots registered for `@llvm.lifetime.{start,end}`
+    /// emission. Pushed by every entry alloca; popped on clean
+    /// function exit.
+    pub(crate) lifetime_slots: Vec<LifetimeSlot<'ctx>>,
+}
+
+impl<'ctx> BindingState<'ctx> {
+    /// Wipe every field back to `Default` between functions.
+    #[allow(dead_code)] // wired for symmetry with the other sub-structs; bulk
+                        // reset_per_function_state currently uses `EmitState::default()`.
+    pub(crate) fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// Per-function scope stacks. Reset between functions via
+/// [`Self::reset`]. The `assert_clean` invariant catches stack
+/// leaks across function boundaries — every push must have a
+/// matching pop, and `emit_body` exits with all four stacks empty.
+#[derive(Default)]
+pub(crate) struct ScopeStacks<'ctx> {
     /// Stack of loop contexts for `break` / `continue` resolution.
     pub(crate) loop_stack: Vec<LoopContext<'ctx>>,
     /// LIFO stack of statements registered by `defer stmt;`. Each
     /// `emit_body` pushes a fresh frame; `flush_pending_defers` pops
     /// the top before each terminator.
     pub(crate) defer_stack: Vec<Vec<axle_hir::HirStmt>>,
-    /// Stack of `try { ... } catch { ... }` scopes the
-    /// builder is currently lowering inside. A `throw` statement
-    /// emitted while this stack is non-empty branches to the
-    /// innermost scope's dispatch BB instead of the unconditional
-    /// `__axle_throw` + `unreachable` (which still applies outside
-    /// any try-scope). See [`TryScope`] for the scope payload —
-    /// slot allocas + dispatch BB.
+    /// Stack of `try { ... } catch { ... }` scopes the builder is
+    /// currently lowering inside.
     pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
-    /// Per-function arena-usage flag, mirrored from the function
-    /// currently being lowered's [`axle_hir::HirFunction::uses_arena`]
-    /// at the top of `emit_body`. `true` ⇒ every return / throw /
-    /// unwind path emits a single `axle_arena_reset()` runtime
-    /// call right before the terminator. `false` ⇒
-    /// `emit_arena_reset_if_used` short-circuits.
-    ///
-    /// The decision itself is computed by sema's
-    /// `analysis::arena_usage::compute` (audit
-    /// `AXLE_HIR_AUDIT_REPORT.md` §3.1) — codegen no longer walks
-    /// the body. Reset to `false` between functions via the
-    /// `Default` impl that `EmitFnCtx` reaches for.
-    pub(crate) current_fn_uses_arena: bool,
-    /// LLVM-side cleanup stack ran on `return` / `throw`. Each
-    /// `synchronized` block pushes a `MutexUnlock` cleanup; the
-    /// terminator paths walk the stack top-to-bottom and emit a
-    /// runtime call before the actual `ret` / `unreachable`.
-    /// Without this, an early-return inside a `synchronized` block
-    /// would leak the mutex.
+    /// LLVM-side cleanup stack ran on `return` / `throw`.
     pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
-    /// Per-basic-block load cache: avoids re-emitting `load Local`
-    /// when the same id is read more than once with no intervening
-    /// store / call / branch. Source patterns like `si * si` or
-    /// `arr[i] + arr[i + 1]` collapse to one load instead of two.
-    /// Stores are folded back into the cache as a forward — a
-    /// `local = local + 1` collapses to `add + store` instead of
-    /// `add + store + load`. Invalidation is conservative (full
-    /// clear on call, on `&local`, on block change). At -O1+ mem2reg
-    /// + GVN produce the same shape; the cache makes -O0 IR mirror it.
-    pub(crate) local_load_cache: HashMap<u32, inkwell::values::BasicValueEnum<'ctx>>,
-    /// Per-basic-block heap-pointer cache: when a `Local` / `Param`
-    /// of a heap-pointer type (`HeapOwned<T>`, `HeapShared<T>`,
-    /// `Borrow<T>`, `ArenaRef<T>`) is indexed multiple times in the
-    /// same block — e.g. `arr[i] = arr[j] + 1` or a tight `arr[idx]`
-    /// loop body — `heap_pointer_payload` would otherwise re-emit
-    /// `load ptr, ptr %slot` for every access. The cache collapses
-    /// those reloads to a single SSA pointer for the duration of
-    /// the block. Same lifecycle / invalidation rules as
-    /// `local_load_cache`; piggybacks on `load_cache_block`.
+}
+
+impl<'ctx> ScopeStacks<'ctx> {
+    /// Reset every stack to empty.
+    #[allow(dead_code)] // wired for symmetry with BindingState/BlockCaches; bulk
+                        // reset_per_function_state currently uses `EmitState::default()`.
+    pub(crate) fn reset(&mut self) {
+        self.loop_stack.clear();
+        self.defer_stack.clear();
+        self.try_catch_stack.clear();
+        self.cleanup_stack.clear();
+    }
+
+    /// Trip a `debug_assert!` if any stack still holds frames between
+    /// function bodies. Called by
+    /// `ProgramCodegen::assert_per_function_state_clean` so the
+    /// "no leaked frames between fns" invariant lives next to the
+    /// stacks themselves. Audit `AXLE_HIR_AUDIT_REPORT.md` §9.4.
+    pub(crate) fn assert_clean(&self) {
+        debug_assert!(
+            self.loop_stack.is_empty(),
+            "loop_stack leaked across functions: {} frame(s) still pending",
+            self.loop_stack.len(),
+        );
+        debug_assert!(
+            self.defer_stack.is_empty(),
+            "defer_stack leaked across functions: {} frame(s) still pending",
+            self.defer_stack.len(),
+        );
+        debug_assert!(
+            self.try_catch_stack.is_empty(),
+            "try_catch_stack leaked across functions: {} scope(s) still pending",
+            self.try_catch_stack.len(),
+        );
+        debug_assert!(
+            self.cleanup_stack.is_empty(),
+            "cleanup_stack leaked across functions: {} frame(s) still pending",
+            self.cleanup_stack.len(),
+        );
+    }
+}
+
+/// Per-block + per-function caches that speed up -O0 IR by mirroring
+/// what mem2reg / GVN do at -O1+. Reset between functions via
+/// [`Self::reset`]; the per-block sub-caches additionally rotate
+/// when the builder moves to a fresh basic block.
+#[derive(Default)]
+pub(crate) struct BlockCaches<'ctx> {
+    /// Per-basic-block load cache for `Local` reads.
+    pub(crate) local_load_cache: HashMap<u32, BasicValueEnum<'ctx>>,
+    /// Per-basic-block heap-pointer cache for indexed reads of
+    /// `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` / `ArenaRef<T>`.
     pub(crate) heap_ptr_cache: HashMap<HeapPtrSlot, PointerValue<'ctx>>,
-    /// `BasicBlock` the load + heap-ptr caches are valid for. When
-    /// the builder moves to a different block, the next access
-    /// clears both caches before reading.
+    /// `BasicBlock` the block-scoped load + heap-ptr caches are
+    /// valid for. Builder moves to a different block invalidate.
     pub(crate) load_cache_block: Option<BasicBlock<'ctx>>,
-    /// Function-scoped heap-pointer cache: holds entries whose
-    /// definition site is the function entry block (so it dominates
-    /// every other BB in the function). A `let arr : i32[N] = i32[N]`
-    /// at top-level lowers to `malloc + store` in entry; the SSA
-    /// pointer value is reusable everywhere downstream without
-    /// re-emitting `load ptr, ptr %arr`. Tight loops over the same
-    /// array (matmul, GoL, sieve) used to pay one such load per
-    /// iteration and per access at -O0.
-    ///
-    /// Invalidated only on writes through the same slot
-    /// (`Assign(Local(id), …)`) or on calls that are not provably
-    /// alias-free (any pointer-typed argument). Block changes do
-    /// **not** invalidate — the dominance contract is established
-    /// at insertion time.
+    /// Function-scoped heap-pointer cache for entries defined in
+    /// the function's entry BB (so they dominate every use site).
     pub(crate) heap_ptr_cache_fn: HashMap<HeapPtrSlot, PointerValue<'ctx>>,
-    /// The function's entry basic block. Used as the dominance
-    /// reference: any SSA value defined in this BB dominates every
-    /// other BB in the function, so it's safe to cache function-
-    /// wide. Set by `enter_function` at the start of each body
-    /// emission and cleared on exit.
-    pub(crate) entry_block: Option<BasicBlock<'ctx>>,
-    /// `LocalId.0` → its sema-decided storage class. Populated at
-    /// function-body entry from `HirFunction.locals`. Read by
-    /// `lower_variable_decl` to pick between an alloca + store +
-    /// load chain and a direct SSA binding.
-    ///
-    /// Locals absent from the map default to `Alloca` — covers
-    /// match-pattern binders that haven't been routed through the
-    /// slot_class pass yet.
-    pub(crate) local_slot_classes: HashMap<u32, axle_hir::SlotClass>,
-    /// Per-basic-block GEP CSE cache: `(base ptr identity, index
-    /// SSA identity, source element-type identity, two-index flag)`
-    /// → freshly computed `PointerValue`. GEPs are pure pointer
-    /// arithmetic — two of them with the same SSA operands and the
-    /// same source type produce equivalent results, so collapsing
-    /// repeats inside one block (e.g. `arr[i] = arr[i] + arr[i-1]`)
-    /// drops needless `getelementptr` instructions at -O0. Cleared
-    /// in lockstep with `local_load_cache` / `heap_ptr_cache` on
-    /// block change.
-    ///
-    /// The keys are raw `usize` value-ref pointers; identity
-    /// equality is enough since reused SSA values keep the same
-    /// underlying `LLVMValueRef`. Cache miss on different SSA
-    /// operands is the right behaviour even when the operands hold
-    /// the same numeric value (LLVM-O2's GVN handles structural
-    /// equivalence — at -O0 we only chase identity hits).
+    /// Per-basic-block GEP CSE cache.
     pub(crate) gep_cache: HashMap<GepCacheKey, PointerValue<'ctx>>,
-    /// Per-basic-block GEP store-forwarding cache: when a value `V`
-    /// is stored to a GEP pointer `G`, and a later load from the
-    /// **same SSA pointer** `G` occurs in the same block before any
-    /// aliasing event, return `V` directly instead of emitting a
-    /// real load.
-    ///
-    /// Source pattern: `arr[col] = arr[col] + arr[col-1]; if (arr[col] > N)`
-    /// — three GEPs, but the trailing `arr[col]` read is a load
-    /// from the SSA pointer we just stored to. At -O0 this collapses
-    /// the explicit `load i32, ptr %lv.idx` into a reuse of the
-    /// stored value; mem2reg + GVN do the same at -O1+.
-    ///
-    /// Keys are raw `LLVMValueRef` pointer-identity (`PointerValue`'s
-    /// `as_value_ref() as usize`). Identity is sufficient because two
-    /// GEPs that produce the same SSA pointer share their underlying
-    /// `LLVMValueRef`; numerically-equivalent-but-distinct GEPs
-    /// (different SSA index expressions) miss the cache, which is
-    /// the conservative answer: they could alias the same address
-    /// or not, and only LLVM's alias analysis can tell. Cache miss
-    /// in that scenario is a missed opportunity, never a wrong
-    /// value.
-    ///
-    /// Invalidation: any store to a *different* SSA GEP clears the
-    /// cache (a numerically-aliased index could overwrite); any
-    /// non-pure call clears it (alias-leaking through pointer
-    /// arguments); block change clears it (the cache is BB-scoped).
+    /// Per-basic-block GEP store-forwarding cache.
     pub(crate) gep_value_cache: HashMap<u64, BasicValueEnum<'ctx>>,
-    /// Per-basic-block arithmetic CSE: `(op_tag, lhs_id, rhs_id)` →
-    /// previously emitted result. Key components:
-    ///   * `op_tag`  — discriminant of the [`ArithOp`] (one byte) so
-    ///     `Add`/`Sub`/`Mul`/`Div`/`Mod` keep distinct cache slots.
-    ///   * `lhs_id`, `rhs_id` — `LLVMValueRef` identity of the SSA
-    ///     operands. Two arith ops with the same operator and same
-    ///     SSA operands produce the same SSA result, so we can
-    ///     reuse it.
-    ///
-    /// Drops repeated `(row-1) * 50`, `row * 32`, `row * 50`, …
-    /// computations within a single basic block — the Game-of-Life
-    /// neighbour walk and the matmul inner kernel rebuild these
-    /// expressions from the AST shape every visit, and at -O0
-    /// no GVN runs to merge them.
-    ///
-    /// Pure arithmetic has no aliasing concerns — calls and `&local`
-    /// can't change the SSA value of a previously emitted `add`/`mul`.
-    /// `clear_local_load_cache` still wipes this cache alongside the
-    /// load caches; that's over-conservative but cheap, and the cache
-    /// is naturally cleared by the per-block rotation anyway.
-    ///
-    /// Float ops are intentionally **not** cached: their result
-    /// depends on FP rounding/exception flags that the surrounding
-    /// IR may rely on, and reusing a previously emitted FP add
-    /// across distant uses can mask UB the user wanted to keep.
+    /// Per-basic-block arithmetic CSE.
     pub(crate) arith_cache: HashMap<ArithCacheKey, BasicValueEnum<'ctx>>,
-    /// Stack-alloca slots registered for `@llvm.lifetime.{start,end}`
-    /// emission (audit 3.1.8 / 3.1.9). Every
-    /// [`super::super::ProgramCodegen::build_entry_alloca`] call
-    /// pushes its slot; every clean function-exit
-    /// ([`super::super::exit::ExitReason`]) pops the whole vec and
-    /// emits a matching `lifetime.end`. Reset to empty between
-    /// functions through the `Default` impl.
-    pub(crate) lifetime_slots: Vec<LifetimeSlot<'ctx>>,
+}
+
+impl<'ctx> BlockCaches<'ctx> {
+    /// Reset every cache. Called between functions and at the
+    /// beginning of `emit_body`.
+    #[allow(dead_code)] // wired for symmetry with the other sub-structs; bulk
+                        // reset_per_function_state currently uses `EmitState::default()`.
+    pub(crate) fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// Per-function ephemeral codegen state, split into three thematic
+/// sub-structs (audit `AXLE_HIR_AUDIT_REPORT.md` §9.4):
+///
+///   * [`bindings`](BindingState) — locals / params / class context /
+///     storage classes / lifetime tracking.
+///   * [`scopes`](ScopeStacks) — loop, defer, try-catch, cleanup
+///     stacks. Empty on entry and exit of every function.
+///   * [`caches`](BlockCaches) — load / GEP / arith CSE caches.
+///     Per-block sub-caches additionally rotate on BB change.
+#[derive(Default)]
+pub(crate) struct EmitState<'ctx> {
+    pub(crate) bindings: BindingState<'ctx>,
+    pub(crate) scopes: ScopeStacks<'ctx>,
+    pub(crate) caches: BlockCaches<'ctx>,
 }
 
 /// Key for the per-block arithmetic CSE cache. `op_tag` is the

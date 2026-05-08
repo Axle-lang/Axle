@@ -226,7 +226,7 @@ fn arith_float<'ctx, 'hir>(
     };
     // Stamp the function's FpMode flag bundle on the freshly-built
     // float instruction.
-    super::optimization::fast_math::apply_to_float(result, cg.state.current_fp_mode);
+    super::optimization::fast_math::apply_to_float(result, cg.state.bindings.current_fp_mode);
     Ok(result)
 }
 
@@ -275,7 +275,10 @@ pub(super) fn cmp<'ctx, 'hir>(
         // Float compares accept fast-math flags too; stamp via the
         // underlying instruction.
         if let Some(inst) = cmp_result.as_instruction() {
-            super::optimization::fast_math::apply_to_instruction(inst, cg.state.current_fp_mode);
+            super::optimization::fast_math::apply_to_instruction(
+                inst,
+                cg.state.bindings.current_fp_mode,
+            );
         }
         Ok(cmp_result.into())
     } else {
@@ -370,7 +373,10 @@ pub(super) fn unary<'ctx, 'hir>(
         UnaryOp::Neg => {
             if is_float(result_ty) {
                 let fneg = b.build_float_neg(v.into_float_value(), labels::LL_FNEG)?;
-                super::optimization::fast_math::apply_to_float(fneg, cg.state.current_fp_mode);
+                super::optimization::fast_math::apply_to_float(
+                    fneg,
+                    cg.state.bindings.current_fp_mode,
+                );
                 fneg.into()
             } else {
                 b.build_int_neg(v.into_int_value(), labels::LL_NEG)?.into()

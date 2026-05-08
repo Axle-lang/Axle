@@ -67,7 +67,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // Cloning into a local Vec lets the borrow on `self.state` end
         // before `self.mcg.{module,builder}` are re-borrowed inside
         // `emit_end`.
-        let slots = self.state.lifetime_slots.to_vec();
+        let slots = self.state.bindings.lifetime_slots.to_vec();
         for slot in slots {
             lifetime::emit_end(self.context, &self.mcg.module, &self.mcg.builder, slot);
         }

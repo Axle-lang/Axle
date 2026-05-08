@@ -65,7 +65,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
 
         // If the arm has a guard, lower it inside `guard_bb` and
         // route true → arm_body, false → next_arm. The bindings (if
-        // any) are already in `cg.state.locals` so the guard
+        // any) are already in `cg.state.bindings.locals` so the guard
         // expression resolves them correctly.
         if let Some(guard) = &arm.guard {
             cg.mcg.builder.position_at_end(on_match_bb);
@@ -84,10 +84,10 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         for (id, prev) in bindings.into_iter().rev() {
             match prev {
                 Some(slot) => {
-                    cg.state.locals.insert(id, slot);
+                    cg.state.bindings.locals.insert(id, slot);
                 }
                 None => {
-                    cg.state.locals.remove(&id);
+                    cg.state.bindings.locals.remove(&id);
                 }
             }
         }
@@ -151,6 +151,7 @@ fn pattern_matches<'ctx, 'hir>(
                 cg.entry_alloca_init(scrutinee.get_type(), scrutinee, labels::LL_MATCH_BIND)?;
             let prev = cg
                 .state
+                .bindings
                 .locals
                 .insert(local_id.0, super::slot::LocalSlot::Alloca(alloca));
             bindings.push((local_id.0, prev));

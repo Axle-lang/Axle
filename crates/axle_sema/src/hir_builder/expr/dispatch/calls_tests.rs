@@ -82,7 +82,7 @@ fn method_call_resolves_class_and_method_from_tables() {
     );
     ctx.naming.sigs.method_tables.insert(counter_id, table);
     // Receiver `c: Counter`.
-    ctx.scope.declare(
+    ctx.fn_ctx.scope.declare(
         "c".into(),
         Symbol {
             kind: SymbolKind::Local(LocalId::new(0)),

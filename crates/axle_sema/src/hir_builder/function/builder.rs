@@ -5,13 +5,13 @@
 //! The common shape:
 //!   1. `ctx.begin_function()` — scope reset, id counters reset.
 //!   2. Optionally inject a leading `self` parameter bound to
-//!      `ctx.current_self_param`.
+//!      `ctx.fn_ctx.current_self_param`.
 //!   3. Lower user parameters (via `lower_param`) and register
 //!      them in scope.
 //!   4. Resolve return type + `throws` list.
-//!   5. Optionally pin `ctx.current_class` / `ctx.current_self_param`
+//!   5. Optionally pin `ctx.fn_ctx.current_class` / `ctx.fn_ctx.current_self_param`
 //!      around the body walk so implicit-self field access resolves.
-//!   6. Lower the body, drain `ctx.current_locals`, emit the
+//!   6. Lower the body, drain `ctx.fn_ctx.current_locals`, emit the
 //!      `HirFunction` with the computed `name`.
 //!
 //! Each `convert_*` boils down to constructing the builder with
@@ -55,7 +55,7 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     span: Span,
     /// If set, a leading `self : HeapOwned<User(class)>` is injected
     /// before user params. Stored `(class_id, pin_self_param)`: when
-    /// `pin_self_param=true`, `ctx.current_self_param` is updated
+    /// `pin_self_param=true`, `ctx.fn_ctx.current_self_param` is updated
     /// around the body walk so bare-name field access resolves.
     self_class: Option<SelfBinding>,
     user_params: &'a [Parameter],
@@ -63,7 +63,7 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     throws: Vec<HirType>,
     is_async: bool,
     is_native: bool,
-    /// Class `TypeId` to pin into `ctx.current_class` around the body
+    /// Class `TypeId` to pin into `ctx.fn_ctx.current_class` around the body
     /// walk. Set for methods, constructors, and destructors.
     pin_class: Option<TypeId>,
     /// What this function represents (Free / Method / Ctor / Dtor)
@@ -107,7 +107,7 @@ impl<'a> HirFunctionBuilder<'a> {
     }
 
     /// Inject a leading `self : HeapOwned<User(class)>` parameter.
-    /// `pin_self_param` controls whether `ctx.current_self_param` is
+    /// `pin_self_param` controls whether `ctx.fn_ctx.current_self_param` is
     /// updated for the body walk — methods need it, destructors (no
     /// user body references to `self`) can skip it.
     pub(in super::super) fn with_self(
@@ -147,7 +147,7 @@ impl<'a> HirFunctionBuilder<'a> {
         self
     }
 
-    /// Pin `ctx.current_class` to the given class `TypeId` during
+    /// Pin `ctx.fn_ctx.current_class` to the given class `TypeId` during
     /// the body walk so bare-name references to class fields resolve
     /// as implicit `this.field`.
     pub(in super::super) fn pin_class(mut self, class_type_id: TypeId) -> Self {
@@ -179,7 +179,7 @@ impl<'a> HirFunctionBuilder<'a> {
             Some(binding) => {
                 let id = ctx.alloc_param_id();
                 let ty = HirType::HeapOwned(Box::new(HirType::User(binding.class_type_id)));
-                ctx.scope.declare(
+                ctx.fn_ctx.scope.declare(
                     naming::SELF_PARAM_NAME.to_string(),
                     Symbol {
                         kind: SymbolKind::Param(id),
@@ -205,14 +205,14 @@ impl<'a> HirFunctionBuilder<'a> {
         let mut params: Vec<HirParameter> = self_param.into_iter().collect();
         params.extend(user_params.iter().map(|p| lower_param(ctx, p)));
 
-        let prev_class = pin_class.map(|c| ctx.current_class.replace(c));
-        let prev_self = self_param_id.map(|id| ctx.current_self_param.replace(id));
+        let prev_class = pin_class.map(|c| ctx.fn_ctx.current_class.replace(c));
+        let prev_self = self_param_id.map(|id| ctx.fn_ctx.current_self_param.replace(id));
         let hir_body = block::convert(ctx, body);
         if let Some(p) = prev_class {
-            ctx.current_class = p;
+            ctx.fn_ctx.current_class = p;
         }
         if let Some(p) = prev_self {
-            ctx.current_self_param = p;
+            ctx.fn_ctx.current_self_param = p;
         }
         let locals = ctx.take_current_locals();
 

@@ -168,8 +168,8 @@ fn classify_bit(op: &AstBinaryOp) -> Option<BitOp> {
 /// * `Error` — already-errored placeholder, type is `Unit`.
 pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
     match lv {
-        HirLValue::Local(id) => ctx.scope.type_of_local(*id).unwrap_or(HirType::Unit),
-        HirLValue::Param(id) => ctx.scope.type_of_param(*id).unwrap_or(HirType::Unit),
+        HirLValue::Local(id) => ctx.fn_ctx.scope.type_of_local(*id).unwrap_or(HirType::Unit),
+        HirLValue::Param(id) => ctx.fn_ctx.scope.type_of_param(*id).unwrap_or(HirType::Unit),
         HirLValue::Field { origin, index, .. } => ctx
             .naming
             .sigs
@@ -212,7 +212,7 @@ mod tests {
     }
 
     fn declare(ctx: &mut LowerCtx, name: &str, id: u32, ty: HirType) {
-        ctx.scope.declare(
+        ctx.fn_ctx.scope.declare(
             name.into(),
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(id)),

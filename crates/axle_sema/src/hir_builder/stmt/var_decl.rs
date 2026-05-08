@@ -65,11 +65,11 @@ pub fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     // Shadowing an outer scope is still allowed — the check is
     // limited to the innermost frame. Ported from legacy
     // pass2_resolution (test_duplicate_variable_same_scope).
-    if ctx.scope.has_in_top_frame(&decl.name) {
+    if ctx.fn_ctx.scope.has_in_top_frame(&decl.name) {
         ctx.err(SemanticError::duplicate_variable_in_scope(&decl.name, span));
     }
     let local = ctx.alloc_local_id();
-    ctx.scope.declare(
+    ctx.fn_ctx.scope.declare(
         decl.name.clone(),
         Symbol {
             kind: SymbolKind::Local(local),
@@ -77,7 +77,7 @@ pub fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
             mutability: decl.mutability.clone(),
         },
     );
-    ctx.current_locals.push(HirLocal {
+    ctx.fn_ctx.current_locals.push(HirLocal {
         id: local,
         name: decl.name.clone(),
         ty: ty.clone(),
@@ -94,9 +94,9 @@ pub fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     // `const` bindings retain their range).
     if matches!(decl.mutability, axle_ast::Mutability::Const) {
         if let Some(init_expr) = &init {
-            let r = super::super::bounds::infer::infer_range(init_expr, &ctx.bounds_scope);
+            let r = super::super::bounds::infer::infer_range(init_expr, &ctx.fn_ctx.bounds_scope);
             if r != super::super::bounds::IntRange::unknown() {
-                ctx.bounds_scope.bind_local(local, r);
+                ctx.fn_ctx.bounds_scope.bind_local(local, r);
             }
         }
     }
@@ -225,7 +225,7 @@ mod tests {
         let init = v.init.expect("initializer present");
         assert!(matches!(init.kind, HirExprKind::IntLiteral(42)));
         // scope must see the new binding under its LocalId.
-        let sym = ctx.scope.lookup("x").unwrap();
+        let sym = ctx.fn_ctx.scope.lookup("x").unwrap();
         assert!(matches!(sym.kind, SymbolKind::Local(id) if id == v.local));
     }
 

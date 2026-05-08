@@ -2,9 +2,9 @@
 //!
 //! Codegen used to keep four maps for function-scoped bindings —
 //!
-//! * `state.locals      : HashMap<u32, PointerValue>`   (alloca-backed)
+//! * `state.bindings.locals      : HashMap<u32, PointerValue>`   (alloca-backed)
 //! * `state.direct_locals: HashMap<u32, BasicValueEnum>` (SSA direct)
-//! * `state.params      : HashMap<u32, PointerValue>`
+//! * `state.bindings.params      : HashMap<u32, PointerValue>`
 //! * `state.direct_params: HashMap<u32, BasicValueEnum>`
 //!
 //! and every reader had to cascade `direct_*.get().or_else(*.get())`,
@@ -13,8 +13,8 @@
 //! lived in `expr.rs::load_local/load_param`, `mem.rs::receiver_base_ptr`,
 //! `assignment.rs::lvalue_ptr` / `addr_of`, plus `aggregates.rs::this_expr`.
 //!
-//! Fold the four maps into two (`state.locals: HashMap<u32, LocalSlot>`,
-//! `state.params: HashMap<u32, ParamSlot>`) and let the enum carry the
+//! Fold the four maps into two (`state.bindings.locals: HashMap<u32, LocalSlot>`,
+//! `state.bindings.params: HashMap<u32, ParamSlot>`) and let the enum carry the
 //! Direct-vs-Alloca distinction. The compiler then forces every reader
 //! through a `match` that the borrow / IR shape guards exhaustively;
 //! a future refactor that introduces a third storage class

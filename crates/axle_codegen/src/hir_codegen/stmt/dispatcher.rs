@@ -137,7 +137,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirStmtKind::Defer(inner) => {
             // Push onto the current function's defer frame. Flushed
             // in LIFO order by `lower_return` / `emit_body` fallback.
-            if let Some(frame) = cg.state.defer_stack.last_mut() {
+            if let Some(frame) = cg.state.scopes.defer_stack.last_mut() {
                 frame.push((**inner).clone());
             }
             // Statement itself emits no IR — the body is deferred.

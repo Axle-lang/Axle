@@ -1,45 +1,34 @@
 //! Per-function state snapshot machinery used to lower nested
 //! functions.
 //!
-//! [`FunctionSnapshot`] captures the parent frame's
-//! `scope` / `current_locals` / id-counters / `current_class` /
-//! `current_self_param`. [`LowerCtx::save_function_state`] resets
-//! the live fields and returns the snapshot;
-//! [`LowerCtx::restore_function_state`] swaps them back. The
-//! [`LowerFnCtx`] RAII guard wires both ends so the parent frame
-//! survives even if the nested-body lowering panics.
+//! After audit `AXLE_HIR_AUDIT_REPORT.md` §10.4 the per-function
+//! state lives on a dedicated [`FunctionCtx`] sub-struct inside
+//! `LowerCtx`. The snapshot is therefore a single
+//! `mem::replace(&mut self.fn_ctx, FunctionCtx::fresh())` — any
+//! new per-fn field added to `FunctionCtx` is captured automatically,
+//! closing the bug class from audit §4.2 (nested-function lowering
+//! used to leak `bounds_scope` and `null_scope` because
+//! `save_function_state` had to enumerate every per-fn field by
+//! hand).
 //!
 //! Per-function id allocators (`alloc_hir_node_id`, `alloc_local_id`,
 //! `alloc_param_id`) and the `begin_function` / `reset_function_ids`
 //! shorthand also live here — they're operationally part of the
 //! function-lifecycle dance.
 
-use super::super::bounds::BoundsScope;
-use super::super::null_scope::NullScope;
-use super::super::scope::ScopeEnv;
+use super::function_ctx::FunctionCtx;
 use super::lower_ctx::LowerCtx;
-use axle_hir::{HirLocal, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir::{HirNodeId, LocalId, ParamId};
 
-/// Opaque snapshot of the per-function fields of [`LowerCtx`]. Captured
+/// Opaque snapshot of the per-function state of [`LowerCtx`]. Captured
 /// by [`LowerCtx::save_function_state`] before lowering a nested
 /// declaration, restored by [`LowerCtx::restore_function_state`] once
 /// the nested body has been pushed onto `program.functions`.
 ///
-/// `bounds_scope` and `null_scope` are documented as per-function
-/// frames on `LowerCtx`. Without snapshotting them, a nested fn
-/// declared inside `if (x != null) { fn helper() { … } }` would
-/// inherit the parent's null-narrowing — and conversely the parent's
-/// scope could end up mutated by the nested-body walk. Audit §4.2.
-pub struct FunctionSnapshot {
-    scope: ScopeEnv,
-    current_locals: Vec<HirLocal>,
-    next_local_id: u32,
-    next_param_id: u32,
-    current_class: Option<TypeId>,
-    current_self_param: Option<ParamId>,
-    bounds_scope: BoundsScope,
-    null_scope: NullScope,
-}
+/// Type alias for [`FunctionCtx`] — the snapshot IS the captured
+/// per-fn state, so reusing the same type makes restore trivially
+/// `*self.fn_ctx = snap`.
+pub type FunctionSnapshot = FunctionCtx;
 
 impl LowerCtx {
     /// Mint a fresh [`HirNodeId`]. Ids start at 0 and increase
@@ -67,15 +56,15 @@ impl LowerCtx {
     /// caller's responsibility; this helper just hands out the
     /// next unused value.
     pub fn alloc_local_id(&mut self) -> LocalId {
-        let id = LocalId::new(self.next_local_id);
-        self.next_local_id += 1;
+        let id = LocalId::new(self.fn_ctx.next_local_id);
+        self.fn_ctx.next_local_id += 1;
         id
     }
 
     /// Mint a fresh [`ParamId`].
     pub fn alloc_param_id(&mut self) -> ParamId {
-        let id = ParamId::new(self.next_param_id);
-        self.next_param_id += 1;
+        let id = ParamId::new(self.fn_ctx.next_param_id);
+        self.fn_ctx.next_param_id += 1;
         id
     }
 
@@ -87,15 +76,15 @@ impl LowerCtx {
     /// `hir_codegen::aggregates::this_expr` hardcodes `Param(0)` as
     /// the implicit `self`.
     pub fn reset_function_ids(&mut self) {
-        self.next_param_id = 0;
-        self.next_local_id = 0;
+        self.fn_ctx.next_param_id = 0;
+        self.fn_ctx.next_local_id = 0;
     }
 
     /// Begin lowering a fresh function body. Consolidates the three
     /// resets every `function::convert_*` needs at the top.
     pub fn begin_function(&mut self) {
-        self.scope.reset();
-        self.current_locals.clear();
+        self.fn_ctx.scope.reset();
+        self.fn_ctx.current_locals.clear();
         self.reset_function_ids();
     }
 
@@ -107,28 +96,12 @@ impl LowerCtx {
     /// the parent's state once the nested body has been lowered
     /// and pushed onto `program.functions`.
     pub fn save_function_state(&mut self) -> FunctionSnapshot {
-        FunctionSnapshot {
-            scope: std::mem::replace(&mut self.scope, ScopeEnv::new()),
-            current_locals: std::mem::take(&mut self.current_locals),
-            next_local_id: std::mem::replace(&mut self.next_local_id, 0),
-            next_param_id: std::mem::replace(&mut self.next_param_id, 0),
-            current_class: self.current_class.take(),
-            current_self_param: self.current_self_param.take(),
-            bounds_scope: std::mem::replace(&mut self.bounds_scope, BoundsScope::new()),
-            null_scope: std::mem::replace(&mut self.null_scope, NullScope::new()),
-        }
+        self.fn_ctx.snapshot()
     }
 
     /// Restore state captured by [`Self::save_function_state`].
     pub fn restore_function_state(&mut self, snap: FunctionSnapshot) {
-        self.scope = snap.scope;
-        self.current_locals = snap.current_locals;
-        self.next_local_id = snap.next_local_id;
-        self.next_param_id = snap.next_param_id;
-        self.current_class = snap.current_class;
-        self.current_self_param = snap.current_self_param;
-        self.bounds_scope = snap.bounds_scope;
-        self.null_scope = snap.null_scope;
+        self.fn_ctx.restore(snap);
     }
 }
 

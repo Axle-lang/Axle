@@ -136,6 +136,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         .build_phi(ll_elem, labels::LL_LOOP_IND_LOAD)?;
     let i_value: BasicValueEnum<'ctx> = phi.as_basic_value();
     cg.state
+        .bindings
         .locals
         .insert(local_id.0, super::super::slot::LocalSlot::Direct(i_value));
     emit_range_compare(
@@ -177,6 +178,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // refactor that recycles LocalIds (or skips the bind) surfaces
     // immediately rather than corrupting an unrelated slot.
     cg.state
+        .bindings
         .locals
         .remove(&local_id.0)
         .expect("for-of-range induction local must be bound");
@@ -262,13 +264,13 @@ fn emit_range_body<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     cg.mcg.builder.position_at_end(body_bb);
     let cleanup_depth = cg.current_cleanup_depth();
-    cg.state.loop_stack.push(LoopContext {
+    cg.state.scopes.loop_stack.push(LoopContext {
         continue_block: continue_target,
         break_block: exit_bb,
         cleanup_depth,
     });
     lower_block(cg, body)?;
-    cg.state.loop_stack.pop();
+    cg.state.scopes.loop_stack.pop();
     Ok(())
 }
 

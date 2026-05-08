@@ -22,7 +22,7 @@ use crate::error::CodegenError;
 pub(in crate::hir_codegen) fn emit_arena_reset_if_used<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<(), CodegenError> {
-    if !cg.state.current_fn_uses_arena {
+    if !cg.state.bindings.current_fn_uses_arena {
         return Ok(());
     }
     use super::super::runtime_call::{RuntimeCall, RuntimeReturn};

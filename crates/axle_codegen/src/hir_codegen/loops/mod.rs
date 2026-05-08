@@ -143,13 +143,13 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             LoopShape::For => update_bb.unwrap_or(header_bb),
         };
         let cleanup_depth = cg.current_cleanup_depth();
-        cg.state.loop_stack.push(LoopContext {
+        cg.state.scopes.loop_stack.push(LoopContext {
             continue_block: continue_target,
             break_block: exit_bb,
             cleanup_depth,
         });
         lower_block(cg, body)?;
-        cg.state.loop_stack.pop();
+        cg.state.scopes.loop_stack.pop();
         // The body's tail closes the back-edge — that branch (or the
         // dedicated `update_bb` branch below) is the "loop latch"
         // LLVM looks at for `!llvm.loop` metadata. Capture whichever

@@ -8,7 +8,7 @@
 //!    register the binding in the top scope frame, collect the
 //!    resulting `HirParameter`.
 //! 3. Resolve the return type and `throws` list.
-//! 4. Lower the body block (this populates `ctx.current_locals` via
+//! 4. Lower the body block (this populates `ctx.fn_ctx.current_locals` via
 //!    `var_decl::check`).
 //! 5. Drain `current_locals` onto the emitted `HirFunction`.
 //!
@@ -90,7 +90,7 @@ pub fn convert_method(
 /// `self : HeapOwned<ClassType>` bound to `Param(0)` so
 /// `HirExprKind::This` resolves via `cg.params[&0]` in the
 /// codegen, followed by the user-declared arguments. The body is
-/// lowered with `ctx.current_class` pinned so `this.field` and
+/// lowered with `ctx.fn_ctx.current_class` pinned so `this.field` and
 /// bare-name self-field references work inside the body.
 ///
 /// Super-call arguments (if any) aren't yet represented in the
@@ -263,7 +263,7 @@ mod tests {
         assert_eq!(hf.locals[0].name, "y");
         assert_eq!(hf.locals[0].ty, HirType::I32);
         // `current_locals` is drained.
-        assert!(ctx.current_locals.is_empty());
+        assert!(ctx.fn_ctx.current_locals.is_empty());
     }
 
     #[test]
@@ -282,11 +282,11 @@ mod tests {
             Block::empty(sp()),
         );
         convert(&mut ctx, &f1, sp());
-        assert!(ctx.scope.lookup("p").is_some());
+        assert!(ctx.fn_ctx.scope.lookup("p").is_some());
         let f2 = decl("b", vec![], AxleType::Void, Block::empty(sp()));
         convert(&mut ctx, &f2, sp());
         // After the second function, `p` from the first no longer
         // leaks.
-        assert!(ctx.scope.lookup("p").is_none());
+        assert!(ctx.fn_ctx.scope.lookup("p").is_none());
     }
 }

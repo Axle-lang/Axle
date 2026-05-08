@@ -185,7 +185,7 @@ pub fn index_access(
     super::super::super::bounds::check_index_access(
         &receiver.ty,
         &idx,
-        &ctx.bounds_scope,
+        &ctx.fn_ctx.bounds_scope,
         &mut ctx.errors,
         span,
     );

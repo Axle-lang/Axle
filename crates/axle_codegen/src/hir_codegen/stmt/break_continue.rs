@@ -11,6 +11,7 @@ use crate::error::{internal_err, msg, CodegenError};
 pub(in crate::hir_codegen) fn lower_break(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
     let target = cg
         .state
+        .scopes
         .loop_stack
         .last()
         .copied()
@@ -25,6 +26,7 @@ pub(in crate::hir_codegen) fn lower_break(cg: &mut ProgramCodegen) -> Result<(),
 pub(in crate::hir_codegen) fn lower_continue(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
     let target = cg
         .state
+        .scopes
         .loop_stack
         .last()
         .copied()

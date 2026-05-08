@@ -25,7 +25,7 @@ pub(in crate::hir_codegen) fn throw_stmt<'ctx, 'hir>(
     };
     let class_id = super::static_class_id(&value.ty);
 
-    if let Some(scope) = cg.state.try_catch_stack.last().copied() {
+    if let Some(scope) = cg.state.scopes.try_catch_stack.last().copied() {
         // ── Try-scope dispatch path ──────────────────────────────
         // Control stays in the same function; the dispatch BB
         // takes over. Defers and the arena reset must NOT fire

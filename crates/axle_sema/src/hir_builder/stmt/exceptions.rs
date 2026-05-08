@@ -87,7 +87,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
     // exception pointer into. Without this, the bound name would
     // resolve in scope but would have no backing storage at codegen
     // time. Catalogued as L06 in `.claude/docs/limitations.md`.
-    ctx.current_locals.push(HirLocal {
+    ctx.fn_ctx.current_locals.push(HirLocal {
         id: local,
         name: c.variable_name.clone(),
         ty: exc_ty.clone(),
@@ -95,7 +95,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
         slot_class: axle_hir::SlotClass::default(),
     });
     let body = ctx.with_scope(|ctx| {
-        ctx.scope.declare(
+        ctx.fn_ctx.scope.declare(
             c.variable_name.clone(),
             Symbol {
                 kind: SymbolKind::Local(local),
@@ -118,7 +118,7 @@ fn lower_resource(ctx: &mut LowerCtx, r: &ResourceDecl) -> HirResourceDecl {
     let ty = resolve_type(ctx, &r.resource_type, r.span);
     let init = expr::convert_expression(ctx, &r.initializer);
     let local = ctx.alloc_local_id();
-    ctx.scope.declare(
+    ctx.fn_ctx.scope.declare(
         r.name.clone(),
         Symbol {
             kind: SymbolKind::Local(local),
@@ -130,7 +130,7 @@ fn lower_resource(ctx: &mut LowerCtx, r: &ResourceDecl) -> HirResourceDecl {
     // the resource binding when assembling the function. Same L06
     // rationale as `lower_catch` — without this, the name resolves
     // in scope but lacks an alloca slot.
-    ctx.current_locals.push(HirLocal {
+    ctx.fn_ctx.current_locals.push(HirLocal {
         id: local,
         name: r.name.clone(),
         ty: ty.clone(),
@@ -202,7 +202,7 @@ mod tests {
         assert_eq!(catches.len(), 1);
         assert_eq!(catches[0].variable_name, "e");
         // Outside the clause, `e` must not be visible.
-        assert!(ctx.scope.lookup("e").is_none());
+        assert!(ctx.fn_ctx.scope.lookup("e").is_none());
     }
 
     #[test]
@@ -222,7 +222,7 @@ mod tests {
         assert_eq!(resources.len(), 1);
         assert_eq!(resources[0].name, "f");
         // Out of the `try` scope now.
-        assert!(ctx.scope.lookup("f").is_none());
+        assert!(ctx.fn_ctx.scope.lookup("f").is_none());
     }
 
     /// BUG-7 regression: `try_resources` must push and pop a
@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn try_resources_preserves_bounds_scope_depth() {
         let mut ctx = LowerCtx::new();
-        let depth_before = ctx.bounds_scope.frame_count();
+        let depth_before = ctx.fn_ctx.bounds_scope.frame_count();
         let r = ResourceDecl {
             name: "f".into(),
             resource_type: AxleType::I32,
@@ -241,7 +241,7 @@ mod tests {
             span: sp(),
         };
         let _ = try_resources(&mut ctx, &[r], &AstBlock::empty(sp()), sp());
-        let depth_after = ctx.bounds_scope.frame_count();
+        let depth_after = ctx.fn_ctx.bounds_scope.frame_count();
         assert_eq!(
             depth_before, depth_after,
             "bounds_scope frame count must be balanced across try_resources"

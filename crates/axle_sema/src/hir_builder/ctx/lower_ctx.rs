@@ -4,24 +4,35 @@
 //! generators, and the program-wide [`NamingCache`] /
 //! per-function [`ScopeEnv`].
 
-use super::super::scope::ScopeEnv;
 use super::super::tables::NamingCache;
+use super::function_ctx::FunctionCtx;
 use crate::SemanticError;
 use axle_hir::stdlib_metadata::{HirFunctionExport, InternalRole, StdlibMetadata};
-use axle_hir::{HirExpr, HirExprKind, HirLocal, HirProgram, HirType, ParamId, StringId, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirLocal, HirProgram, HirType, StringId, TypeId};
 
 /// Context threaded through every AST→HIR conversion function.
+///
+/// **Per-program vs per-function split.** Audit
+/// `AXLE_HIR_AUDIT_REPORT.md` §10.4 partitions the lowering state
+/// into:
+///
+///   * Per-program state — the `HirProgram` under construction,
+///     the error sink, the naming cache, the stdlib metadata, the
+///     SIMD capability snapshot, the `next_hir_node_id` counter.
+///     These live directly on `LowerCtx`.
+///   * Per-function state — the lexical scope, the locals buffer,
+///     the current class / self / bounds / null narrowing, the
+///     per-function id counters. These live on
+///     [`FunctionCtx`] under the [`Self::fn_ctx`] field.
+///
+/// `save_function_state` / `restore_function_state` snapshot the
+/// per-fn state en bloc via `mem::replace`, so any new per-fn field
+/// is automatically captured — closing audit §4.2 structurally.
 pub struct LowerCtx {
     /// HIR program being built.
     pub program: HirProgram,
     /// Errors accumulated so far.
     pub errors: Vec<SemanticError>,
-    /// Lexical scope for name resolution (Identifier → Local/Param).
-    pub scope: ScopeEnv,
-    /// Locals introduced by the function currently being converted.
-    /// Drained and attached to the resulting `HirFunction` at the
-    /// end of function assembly.
-    pub current_locals: Vec<HirLocal>,
     /// True when the current compilation target is a stdlib
     /// `.axle` file. Stdlib sources may reference `__`-prefixed
     /// identifiers and declare free functions with prelude names;
@@ -49,33 +60,6 @@ pub struct LowerCtx {
     /// fallback list lives in sema.
     pub stdlib_meta: StdlibMetadata,
 
-    /// `Some(class_id)` while lowering the body of a class method,
-    /// else `None`. Set by `function::convert_method` around the
-    /// body walk so `identifier::check` can resolve a bare name
-    /// (`closed`) as an implicit `self.closed` when the
-    /// current class has a field of that name.
-    pub current_class: Option<TypeId>,
-
-    /// `ParamId` of the implicit `self` parameter injected by
-    /// `function::convert_method`. Used by `access::self_field_ref`
-    /// so the `this` receiver is never hardcoded as `ParamId(0)`.
-    pub current_self_param: Option<ParamId>,
-
-    /// Compile-time integer-range table for the current function.
-    /// Pushed on `if` / `for-of` entry, popped on exit; index-access
-    /// checks consult it via `bounds::infer::infer_range`.
-    pub bounds_scope: super::super::bounds::BoundsScope,
-
-    /// Null-narrowing table for the current function. Tracks which
-    /// `Local` / `Param` bindings have been proven non-null inside
-    /// the current frame. Pushed/popped in lockstep with
-    /// [`Self::bounds_scope`] (same `if` / loop / match-arm
-    /// boundaries); consumed by `expr::access::field_access` so
-    /// `if (x != null) { x.field }` works without `?.` while a bare
-    /// `x.field` on a `Nullable<T>` outside a narrowed scope is
-    /// rejected with E0001.
-    pub null_scope: super::super::null_scope::NullScope,
-
     /// SIMD capability snapshot of the compilation target. Sema's
     /// `@vectorize(width: N)` validation reads this to reject
     /// requests the host can't satisfy (E0292). `None` means no
@@ -84,8 +68,11 @@ pub struct LowerCtx {
     pub simd_capabilities: Option<axle_common::SimdCapabilities>,
 
     pub(super) next_hir_node_id: u32,
-    pub(super) next_local_id: u32,
-    pub(super) next_param_id: u32,
+
+    /// Per-function lowering state. Reset by `begin_function`,
+    /// snapshotted en bloc by `save_function_state` for nested-fn
+    /// lowering. Audit §10.4.
+    pub fn_ctx: FunctionCtx,
 }
 
 impl LowerCtx {
@@ -93,20 +80,13 @@ impl LowerCtx {
         Self {
             program: HirProgram::new(),
             errors: Vec::new(),
-            scope: ScopeEnv::new(),
-            current_locals: Vec::new(),
             is_stdlib_module: false,
             inline_trivial: true,
             naming: NamingCache::default(),
             stdlib_meta: StdlibMetadata::empty(),
-            current_class: None,
-            current_self_param: None,
-            bounds_scope: super::super::bounds::BoundsScope::new(),
-            null_scope: super::super::null_scope::NullScope::new(),
             simd_capabilities: None,
             next_hir_node_id: 0,
-            next_local_id: 0,
-            next_param_id: 0,
+            fn_ctx: FunctionCtx::fresh(),
         }
     }
 
@@ -144,13 +124,13 @@ impl LowerCtx {
     /// short-circuits; `f` returns by value here so panics are the
     /// only abrupt path.
     pub fn with_scope<R>(&mut self, f: impl FnOnce(&mut LowerCtx) -> R) -> R {
-        self.scope.push();
-        self.bounds_scope.push();
-        self.null_scope.push();
+        self.fn_ctx.scope.push();
+        self.fn_ctx.bounds_scope.push();
+        self.fn_ctx.null_scope.push();
         let r = f(self);
-        self.null_scope.pop();
-        self.bounds_scope.pop();
-        self.scope.pop();
+        self.fn_ctx.null_scope.pop();
+        self.fn_ctx.bounds_scope.pop();
+        self.fn_ctx.scope.pop();
         r
     }
 
@@ -263,7 +243,7 @@ impl LowerCtx {
     /// Drain the per-function `current_locals` buffer. Called at the
     /// end of `function::convert_*` when assembling the `HirFunction`.
     pub(crate) fn take_current_locals(&mut self) -> Vec<HirLocal> {
-        std::mem::take(&mut self.current_locals)
+        std::mem::take(&mut self.fn_ctx.current_locals)
     }
 
     /// Walk a class's `base` chain and decide whether `sub` is the

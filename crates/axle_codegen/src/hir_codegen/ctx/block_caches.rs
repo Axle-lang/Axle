@@ -52,11 +52,11 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
     /// invariant — ship a cache and forget to wire it in here, the
     /// test fails before the regression reaches CI.
     pub(crate) fn rotate_for_new_block(&mut self) {
-        self.state.local_load_cache.clear();
-        self.state.heap_ptr_cache.clear();
-        self.state.gep_cache.clear();
-        self.state.gep_value_cache.clear();
-        self.state.arith_cache.clear();
+        self.state.caches.local_load_cache.clear();
+        self.state.caches.heap_ptr_cache.clear();
+        self.state.caches.gep_cache.clear();
+        self.state.caches.gep_value_cache.clear();
+        self.state.caches.arith_cache.clear();
         // `heap_ptr_cache_fn` deliberately untouched — see field doc.
     }
 }
@@ -77,17 +77,17 @@ mod tests {
         // Seed each per-block cache. The values themselves are
         // throwaway: we only care that the maps are non-empty
         // before rotate and empty after.
-        state.local_load_cache.reserve(1);
+        state.caches.local_load_cache.reserve(1);
         // We can't easily seed BasicValueEnum / PointerValue without
         // an inkwell context, so pre-populate by reservation only —
         // the rotate path still runs and the assertion checks every
         // cache is empty post-call.
         BlockCacheRegistry::new(&mut state).rotate_for_new_block();
-        assert!(state.local_load_cache.is_empty());
-        assert!(state.heap_ptr_cache.is_empty());
-        assert!(state.gep_cache.is_empty());
-        assert!(state.gep_value_cache.is_empty());
-        assert!(state.arith_cache.is_empty());
+        assert!(state.caches.local_load_cache.is_empty());
+        assert!(state.caches.heap_ptr_cache.is_empty());
+        assert!(state.caches.gep_cache.is_empty());
+        assert!(state.caches.gep_value_cache.is_empty());
+        assert!(state.caches.arith_cache.is_empty());
         // Function-scoped cache must NOT be flushed.
         let _ = HeapPtrSlot::Local(0);
     }

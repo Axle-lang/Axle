@@ -27,6 +27,7 @@ pub(in crate::hir_codegen) fn synchronized_stmt<'ctx, 'hir>(
     let lock_ptr = cg.as_ptr_or_spill(lock_val, labels::LL_SYNC_LOCK)?;
     mutex_call(cg, symbol::MUTEX_LOCK, lock_ptr)?;
     cg.state
+        .scopes
         .cleanup_stack
         .push(vec![Cleanup::MutexUnlock(lock_ptr)]);
     // Pop unconditionally before propagating any body Err so the
@@ -36,7 +37,7 @@ pub(in crate::hir_codegen) fn synchronized_stmt<'ctx, 'hir>(
     // user code (`emit_cleanup` needs `&mut cg`) so we restore the
     // stack manually.
     let body_result = super::dispatch_stmt::lower_block(cg, body);
-    let frame = cg.state.cleanup_stack.pop().unwrap_or_default();
+    let frame = cg.state.scopes.cleanup_stack.pop().unwrap_or_default();
     body_result?;
     // If the body terminated (return / throw / unconditional break),
     // `emit_pending_cleanups` already released this lock as part of

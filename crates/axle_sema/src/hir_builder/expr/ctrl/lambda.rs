@@ -72,7 +72,7 @@ fn lower_params(ctx: &mut LowerCtx, params: &[LambdaParam], span: Span) -> Vec<H
                 .map(|t| resolve_type(ctx, t, span))
                 .unwrap_or(HirType::Unit);
             let id = ctx.alloc_param_id();
-            ctx.scope.declare(
+            ctx.fn_ctx.scope.declare(
                 p.name.clone(),
                 Symbol {
                     kind: SymbolKind::Param(id),
@@ -199,6 +199,6 @@ mod tests {
             param_type: Some(AxleType::I32),
         }];
         let _ = check(&mut ctx, &params, &body, false, sp());
-        assert!(ctx.scope.lookup("p").is_none());
+        assert!(ctx.fn_ctx.scope.lookup("p").is_none());
     }
 }

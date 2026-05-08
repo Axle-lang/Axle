@@ -149,12 +149,12 @@ mod tests {
             is_volatile: false,
             span: sp(),
         };
-        ctx.scope.push();
+        ctx.fn_ctx.scope.push();
         let _ = var_decl::check(&mut ctx, &decl, sp());
-        assert!(ctx.scope.lookup("x").is_some());
-        ctx.scope.pop();
+        assert!(ctx.fn_ctx.scope.lookup("x").is_some());
+        ctx.fn_ctx.scope.pop();
         // After the block's scope is popped, `x` should no longer be
         // reachable.
-        assert!(ctx.scope.lookup("x").is_none());
+        assert!(ctx.fn_ctx.scope.lookup("x").is_none());
     }
 }

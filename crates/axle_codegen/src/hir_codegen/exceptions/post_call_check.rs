@@ -68,7 +68,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx, 'hir>(
 
     // Unwind path.
     cg.mcg.builder.position_at_end(unwind_bb);
-    if let Some(scope) = cg.state.try_catch_stack.last().copied() {
+    if let Some(scope) = cg.state.scopes.try_catch_stack.last().copied() {
         // Emit cleanups registered *inside* the try body (above
         // the try's snapshot depth). Without this, a polled
         // exception that bubbles up through the try-scope leaks

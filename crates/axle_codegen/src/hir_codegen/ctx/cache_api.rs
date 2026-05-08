@@ -33,7 +33,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `None`" lookup helpers below.
     fn rotate_caches_for_current_block(&mut self) -> bool {
         let current = self.mcg.builder.get_insert_block();
-        if self.state.load_cache_block != current {
+        if self.state.caches.load_cache_block != current {
             // Audit Phase D: route the per-block cache flush through
             // the typed `BlockCacheRegistry` so adding a new cache
             // means adding one line in `block_caches::rotate_for_new_block`
@@ -41,7 +41,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             // having to remember which fields are per-block versus
             // function-scoped.
             super::block_caches::BlockCacheRegistry::new(&mut self.state).rotate_for_new_block();
-            self.state.load_cache_block = current;
+            self.state.caches.load_cache_block = current;
             true
         } else {
             false
@@ -59,7 +59,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if self.rotate_caches_for_current_block() {
             return None;
         }
-        self.state.local_load_cache.get(&id).copied()
+        self.state.caches.local_load_cache.get(&id).copied()
     }
 
     /// Record a freshly-emitted `Local(id)` load so the next read
@@ -71,7 +71,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         value: inkwell::values::BasicValueEnum<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
-        self.state.local_load_cache.insert(id, value);
+        self.state.caches.local_load_cache.insert(id, value);
     }
 
     /// Drop every cached load — used after function calls
@@ -82,12 +82,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// including the function-scoped cache, since the callee can
     /// observe whichever alias was passed to it.
     pub(crate) fn clear_local_load_cache(&mut self) {
-        self.state.local_load_cache.clear();
-        self.state.heap_ptr_cache.clear();
-        self.state.heap_ptr_cache_fn.clear();
-        self.state.gep_cache.clear();
-        self.state.gep_value_cache.clear();
-        self.state.arith_cache.clear();
+        self.state.caches.local_load_cache.clear();
+        self.state.caches.heap_ptr_cache.clear();
+        self.state.caches.heap_ptr_cache_fn.clear();
+        self.state.caches.gep_cache.clear();
+        self.state.caches.gep_value_cache.clear();
+        self.state.caches.arith_cache.clear();
     }
 
     /// Narrower variant of [`Self::clear_local_load_cache`] for
@@ -103,9 +103,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// by `var_decl` and force a `load ptr, ptr %arr` at every later
     /// index site in the function.
     pub(crate) fn invalidate_loads_through_buffer(&mut self) {
-        self.state.local_load_cache.clear();
-        self.state.gep_value_cache.clear();
-        self.state.arith_cache.clear();
+        self.state.caches.local_load_cache.clear();
+        self.state.caches.gep_value_cache.clear();
+        self.state.caches.arith_cache.clear();
     }
 
     /// Look up an integer-arith result previously emitted in the
@@ -119,7 +119,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if self.rotate_caches_for_current_block() {
             return None;
         }
-        self.state.arith_cache.get(&key).copied()
+        self.state.caches.arith_cache.get(&key).copied()
     }
 
     /// Record a freshly emitted integer-arith result so the next
@@ -131,7 +131,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         value: inkwell::values::BasicValueEnum<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
-        self.state.arith_cache.insert(key, value);
+        self.state.caches.arith_cache.insert(key, value);
     }
 
     /// Look up a previously-stored value at the same SSA GEP
@@ -150,7 +150,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             return None;
         }
         let key = gep.as_value_ref() as u64;
-        self.state.gep_value_cache.get(&key).copied()
+        self.state.caches.gep_value_cache.get(&key).copied()
     }
 
     /// Record the storage-typed value `value` as the most recent
@@ -172,9 +172,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // doc on `gep_value_cache` for why a store to a different
         // SSA GEP must clear unrelated entries.
         self.state
+            .caches
             .gep_value_cache
             .retain(|&existing, _| existing == key);
-        self.state.gep_value_cache.insert(key, value);
+        self.state.caches.gep_value_cache.insert(key, value);
     }
 
     /// Seed the GEP store-forwarding cache from a freshly emitted
@@ -190,7 +191,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         use inkwell::values::AsValueRef;
         self.rotate_caches_for_current_block();
         let key = gep.as_value_ref() as u64;
-        self.state.gep_value_cache.insert(key, value);
+        self.state.caches.gep_value_cache.insert(key, value);
     }
 
     /// Drop every entry in the GEP store-forwarding cache. Called
@@ -202,7 +203,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// identities those caches track.
     pub(crate) fn invalidate_all_gep_values(&mut self) {
         self.rotate_caches_for_current_block();
-        self.state.gep_value_cache.clear();
+        self.state.caches.gep_value_cache.clear();
     }
 
     /// Cache lookup for the heap-buffer pointer behind `slot`.
@@ -212,13 +213,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// function, so they're valid regardless of the current block.
     /// Falls back to the per-block cache for non-entry defs.
     pub(crate) fn cached_heap_ptr(&mut self, slot: HeapPtrSlot) -> Option<PointerValue<'ctx>> {
-        if let Some(p) = self.state.heap_ptr_cache_fn.get(&slot).copied() {
+        if let Some(p) = self.state.caches.heap_ptr_cache_fn.get(&slot).copied() {
             return Some(p);
         }
         if self.rotate_caches_for_current_block() {
             return None;
         }
-        self.state.heap_ptr_cache.get(&slot).copied()
+        self.state.caches.heap_ptr_cache.get(&slot).copied()
     }
 
     /// Per-block cache update only — used after a lazy
@@ -228,7 +229,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// later uses, so the value is cached only for the current BB.
     pub(crate) fn record_heap_ptr(&mut self, slot: HeapPtrSlot, value: PointerValue<'ctx>) {
         self.rotate_caches_for_current_block();
-        self.state.heap_ptr_cache.insert(slot, value);
+        self.state.caches.heap_ptr_cache.insert(slot, value);
     }
 
     /// Cache update for **dominator-stable** heap pointers — the
@@ -252,8 +253,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         value: PointerValue<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
-        self.state.heap_ptr_cache.insert(slot, value);
-        self.state.heap_ptr_cache_fn.insert(slot, value);
+        self.state.caches.heap_ptr_cache.insert(slot, value);
+        self.state.caches.heap_ptr_cache_fn.insert(slot, value);
     }
 
     /// Drop the cached heap-buffer pointer for `slot` after a write
@@ -261,8 +262,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// invalidates any prior buffer pointer for that local; the next
     /// `arr[i]` access must reload to observe the new buffer.
     pub(crate) fn invalidate_heap_ptr(&mut self, slot: HeapPtrSlot) {
-        self.state.heap_ptr_cache.remove(&slot);
-        self.state.heap_ptr_cache_fn.remove(&slot);
+        self.state.caches.heap_ptr_cache.remove(&slot);
+        self.state.caches.heap_ptr_cache_fn.remove(&slot);
     }
 
     /// Look up a previously-emitted GEP whose `(base, index,
@@ -276,7 +277,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if self.rotate_caches_for_current_block() {
             return None;
         }
-        self.state.gep_cache.get(&key).copied()
+        self.state.caches.gep_cache.get(&key).copied()
     }
 
     /// Record a freshly-emitted GEP so the next access with the
@@ -287,6 +288,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         value: PointerValue<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
-        self.state.gep_cache.insert(key, value);
+        self.state.caches.gep_cache.insert(key, value);
     }
 }
