@@ -13,9 +13,9 @@
 //! `nocapture` blindly would risk lying to LLVM. Stub left in place
 //! for P4.4 to populate.
 
+use crate::hir_codegen::ctx::attr;
 use axle_common::OwnershipKind;
 use axle_hir::HirParameter;
-use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::FunctionValue;
@@ -37,7 +37,7 @@ pub(crate) fn apply<'ctx>(
         // The legacy `param_attrs::apply` already emits `noalias`
         // for `p.noalias == true`; LLVM tolerates re-application
         // (idempotent), so we skip the dedup check.
-        add_param_enum_attr(context, llvm_fn, i, "noalias");
+        attr::api::add_param_enum(context, llvm_fn, i, "noalias");
     }
 }
 
@@ -49,18 +49,4 @@ fn is_owned_pointer<'ctx>(p: &HirParameter, llvm_fn: FunctionValue<'ctx>, index:
         return false;
     };
     matches!(param_value.get_type(), BasicTypeEnum::PointerType(_))
-}
-
-fn add_param_enum_attr<'ctx>(
-    context: &'ctx Context,
-    llvm_fn: FunctionValue<'ctx>,
-    index: usize,
-    name: &str,
-) {
-    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id(name);
-    if kind == 0 {
-        return;
-    }
-    let attr = context.create_enum_attribute(kind, 0);
-    llvm_fn.add_attribute(AttributeLoc::Param(index as u32), attr);
 }

@@ -15,8 +15,8 @@
 //! tag would need raw `llvm-sys` plumbing. Added in a follow-up
 //! once the codegen crate gains a `MemoryEffects` shim.
 
+use crate::hir_codegen::ctx::attr;
 use axle_common::abi::symbol as sym;
-use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
 
@@ -162,41 +162,23 @@ pub(crate) fn apply<'ctx>(context: &'ctx Context, symbol: &str, fn_val: Function
 
 fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: RuntimeAttrSet) {
     if set.nounwind {
-        add_fn_enum(context, fn_val, "nounwind");
+        attr::api::add_fn_enum(context, fn_val, "nounwind");
     }
     if set.noreturn {
-        add_fn_enum(context, fn_val, "noreturn");
+        attr::api::add_fn_enum(context, fn_val, "noreturn");
     }
     if set.nofree {
-        add_fn_enum(context, fn_val, "nofree");
+        attr::api::add_fn_enum(context, fn_val, "nofree");
     }
     if set.nosync {
-        add_fn_enum(context, fn_val, "nosync");
+        attr::api::add_fn_enum(context, fn_val, "nosync");
     }
     if set.willreturn {
-        add_fn_enum(context, fn_val, "willreturn");
+        attr::api::add_fn_enum(context, fn_val, "willreturn");
     }
     if set.returns_noalias {
-        add_return_enum(context, fn_val, "noalias");
+        attr::api::add_return_enum(context, fn_val, "noalias");
     }
-}
-
-fn add_fn_enum<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, name: &str) {
-    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id(name);
-    if kind == 0 {
-        return;
-    }
-    let attr = context.create_enum_attribute(kind, 0);
-    fn_val.add_attribute(AttributeLoc::Function, attr);
-}
-
-fn add_return_enum<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, name: &str) {
-    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id(name);
-    if kind == 0 {
-        return;
-    }
-    let attr = context.create_enum_attribute(kind, 0);
-    fn_val.add_attribute(AttributeLoc::Return, attr);
 }
 
 #[cfg(test)]

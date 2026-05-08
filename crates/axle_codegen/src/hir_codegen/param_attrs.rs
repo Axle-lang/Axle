@@ -13,8 +13,8 @@
 //! mismatch as "the hint had nothing to apply to" rather than an
 //! error.
 
+use super::ctx::attr;
 use axle_hir::HirParameter;
-use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::FunctionValue;
@@ -49,23 +49,5 @@ fn apply_noalias_if_pointer<'ctx>(
     if !matches!(param_value.get_type(), BasicTypeEnum::PointerType(_)) {
         return;
     }
-    add_param_enum_attribute(context, llvm_fn, index, "noalias");
-}
-
-/// Centralise the `get_named_enum_kind_id` lookup. On a miss
-/// (LLVM build without that attribute kind) we silently skip
-/// rather than fail codegen — the function stays valid, just
-/// without the optimisation hint.
-fn add_param_enum_attribute<'ctx>(
-    context: &'ctx Context,
-    llvm_fn: FunctionValue<'ctx>,
-    index: usize,
-    name: &str,
-) {
-    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id(name);
-    if kind == 0 {
-        return;
-    }
-    let attr = context.create_enum_attribute(kind, 0);
-    llvm_fn.add_attribute(AttributeLoc::Param(index as u32), attr);
+    attr::api::add_param_enum(context, llvm_fn, index, "noalias");
 }

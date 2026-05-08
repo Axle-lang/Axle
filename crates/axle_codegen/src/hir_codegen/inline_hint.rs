@@ -13,8 +13,8 @@
 //! `fn f(...) : T { return <leaf-or-arith-tree>; }` — see
 //! [`is_trivial`].
 
+use super::ctx::attr;
 use axle_hir::{HirBlock, HirExpr, HirFunction, HirStmt, HirStmtKind};
-use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
 
@@ -28,7 +28,7 @@ pub(super) fn apply_if_trivial<'ctx>(
     if !is_trivial(f) {
         return;
     }
-    add_function_enum_attribute(context, llvm_fn, "alwaysinline");
+    attr::api::add_fn_enum(context, llvm_fn, "alwaysinline");
 }
 
 /// `true` iff the body is a single `return <leaf>;`.
@@ -63,16 +63,3 @@ fn single_return_expr(body: &HirBlock) -> Option<&HirExpr> {
     }
 }
 
-/// Attach a Rust-name LLVM enum attribute to a function. Centralised
-/// here because every site that calls inkwell's attribute API needs
-/// the same `get_named_enum_kind_id` lookup; if it ever fails we
-/// silently skip the hint rather than fail codegen — the function
-/// stays valid, just non-inlined.
-fn add_function_enum_attribute(context: &Context, llvm_fn: FunctionValue<'_>, name: &str) {
-    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id(name);
-    if kind == 0 {
-        return;
-    }
-    let attr = context.create_enum_attribute(kind, 0);
-    llvm_fn.add_attribute(AttributeLoc::Function, attr);
-}

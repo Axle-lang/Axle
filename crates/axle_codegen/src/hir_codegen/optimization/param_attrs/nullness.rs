@@ -16,8 +16,8 @@
 //! it requires `size_of(T)` for every pointee type, which the audit
 //! tracks separately as 3.2.2.
 
+use crate::hir_codegen::ctx::attr;
 use axle_hir::{HirParameter, HirType};
-use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::FunctionValue;
@@ -36,13 +36,13 @@ pub(crate) fn apply<'ctx>(
         let is_ptr = matches!(param_value.get_type(), BasicTypeEnum::PointerType(_));
 
         if is_ptr && pointer_is_nonnull(&p.ty) {
-            add_param_enum_attr(context, llvm_fn, i, "nonnull");
+            attr::api::add_param_enum(context, llvm_fn, i, "nonnull");
         }
         // `noundef` is universally safe: Axle parameters are fully
         // initialised at the call site (no `mem::uninitialized`
         // surface in the language), and `noundef` only forbids the
         // poison/undef bit-pattern, not null.
-        add_param_enum_attr(context, llvm_fn, i, "noundef");
+        attr::api::add_param_enum(context, llvm_fn, i, "noundef");
     }
 }
 
@@ -58,20 +58,6 @@ fn pointer_is_nonnull(ty: &HirType) -> bool {
             | HirType::Borrow(_)
             | HirType::ArenaRef(_, _)
     )
-}
-
-fn add_param_enum_attr<'ctx>(
-    context: &'ctx Context,
-    llvm_fn: FunctionValue<'ctx>,
-    index: usize,
-    name: &str,
-) {
-    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id(name);
-    if kind == 0 {
-        return;
-    }
-    let attr = context.create_enum_attribute(kind, 0);
-    llvm_fn.add_attribute(AttributeLoc::Param(index as u32), attr);
 }
 
 #[cfg(test)]

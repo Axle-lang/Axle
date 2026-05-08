@@ -2,6 +2,7 @@
 //! Signature only — bodies are emitted in pass 2 via
 //! [`super::emit_body`].
 
+use super::super::ctx::attr;
 use super::super::optimization::fn_attrs;
 use super::super::optimization::param_attrs::{aliasing, nullness};
 use super::super::{inline_hint, param_attrs, ProgramCodegen};
@@ -67,9 +68,5 @@ fn apply_nounwind_if_pure<'ctx, 'hir>(
     if cg.hir.may_throw_for(f.id) {
         return;
     }
-    let nounwind_kind = inkwell::attributes::Attribute::get_named_enum_kind_id("nounwind");
-    if nounwind_kind != 0 {
-        let attr = cg.context.create_enum_attribute(nounwind_kind, 0);
-        llvm_fn.add_attribute(inkwell::attributes::AttributeLoc::Function, attr);
-    }
+    attr::api::add_fn_enum(cg.context, llvm_fn, "nounwind");
 }

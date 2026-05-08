@@ -18,8 +18,8 @@
 //!
 //! [`inline_hint::apply_if_trivial`]: super::super::inline_hint::apply_if_trivial
 
+use crate::hir_codegen::ctx::attr;
 use axle_hir::{HirBlock, HirFunction, HirStmt, HirStmtKind};
-use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
 
@@ -49,7 +49,7 @@ pub(crate) fn apply<'ctx>(context: &'ctx Context, llvm_fn: FunctionValue<'ctx>, 
         return;
     }
     if body_stmt_count(&f.body) <= INLINE_HINT_STMT_THRESHOLD {
-        add_function_enum_attribute(context, llvm_fn, "inlinehint");
+        attr::api::add_fn_enum(context, llvm_fn, "inlinehint");
     }
 }
 
@@ -80,18 +80,6 @@ fn body_stmt_count(body: &HirBlock) -> usize {
     body.stmts.len() + usize::from(body.result.is_some())
 }
 
-fn add_function_enum_attribute<'ctx>(
-    context: &'ctx Context,
-    llvm_fn: FunctionValue<'ctx>,
-    name: &str,
-) {
-    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id(name);
-    if kind == 0 {
-        return;
-    }
-    let attr = context.create_enum_attribute(kind, 0);
-    llvm_fn.add_attribute(AttributeLoc::Function, attr);
-}
 
 #[cfg(test)]
 mod tests {
