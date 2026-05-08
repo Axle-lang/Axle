@@ -19,7 +19,7 @@
 
 use axle_hir::HirProgram;
 
-use super::{const_fold, escape, inline_trivial, slot_class};
+use super::{const_fold, escape, inline_trivial, peephole, slot_class, strength_reduce};
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical
 /// preset is [`TransformsToggle::for_opt_level`].
@@ -65,6 +65,9 @@ impl TransformsToggle {
                 escape_promote: true,
                 inline_trivial: true,
                 slot_class: true,
+                // P3.x — landed:
+                peephole: true,
+                strength_reduce: true,
                 ..Self::default()
             },
             1..=3 => Self::for_opt_level(0),
@@ -150,7 +153,10 @@ pub fn run_pre_check(program: &mut HirProgram, config: &PipelineConfig) {
     if t.const_fold {
         const_fold::fold_program(program);
     }
-    // const_propagate, peephole — P3.x.
+    if t.peephole {
+        peephole::run(program);
+    }
+    // const_propagate — P3.x.
 
     // Phase B (allocation half) — escape promotion. The inliner
     // moves to `run_post_check` because its substituted bodies must
@@ -174,7 +180,10 @@ pub fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) {
     // inline_size_based — P6.2.
 
     // Phase C — elimination & restructuring.
-    // dce, strength_reduce, reassoc, cse, licm — P3.x.
+    if t.strength_reduce {
+        strength_reduce::run(program);
+    }
+    // dce, reassoc, cse, licm — P3.x.
 
     // Phase D — analyses-driven elimination.
     // bounds_check_elim, null_check_elim, refcount_elision — P3.x.
@@ -207,12 +216,17 @@ mod tests {
         assert!(!t.dce);
         assert!(!t.cse);
         assert!(!t.licm);
-        assert!(!t.peephole);
-        assert!(!t.strength_reduce);
         assert!(!t.bounds_check_elim);
         assert!(!t.null_check_elim);
         assert!(!t.refcount_elision);
         assert!(!t.tail_call_elim);
+    }
+
+    #[test]
+    fn for_opt_level_zero_enables_p3_landed() {
+        let t = TransformsToggle::for_opt_level(0);
+        assert!(t.peephole);
+        assert!(t.strength_reduce);
     }
 
     #[test]

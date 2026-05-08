@@ -6,5 +6,7 @@
 pub mod const_fold;
 pub mod escape;
 pub mod inline_trivial;
+pub mod peephole;
 pub mod pipeline;
 pub mod slot_class;
+pub mod strength_reduce;

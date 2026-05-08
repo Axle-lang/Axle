@@ -32,11 +32,7 @@ fn pointer_is_nonnull(ty: &HirType) -> bool {
 
 /// Stamp `!nonnull !{}` on `inst` when the HIR pointer type guarantees
 /// non-null. No-op for `Nullable<T>` and primitives.
-pub(crate) fn attach<'ctx>(
-    context: &'ctx Context,
-    inst: InstructionValue<'ctx>,
-    ty: &HirType,
-) {
+pub(crate) fn attach<'ctx>(context: &'ctx Context, inst: InstructionValue<'ctx>, ty: &HirType) {
     if !pointer_is_nonnull(ty) {
         return;
     }
