@@ -145,21 +145,6 @@ FFT) : **4 à 7×** par rapport au code scalaire.
 
 ---
 
-## Phase 2 — follow-up open
-
-- [ ] Self-référence dans `!llvm.loop` — inkwell 0.5/0.6 n'expose
-      pas `LLVMMDNodeInContext2` + `LLVMReplaceMDNodeOperandWith`
-      directement, donc `attach_loop_metadata` omet la self-ref
-      pour le moment. Concrètement : LLVM `LoopVectorize` lit
-      bien les propriétés `llvm.loop.vectorize.*` même sans la
-      self-ref ; certaines passes (LoopID-based dominance, loop
-      fusion debug) dépendent en revanche de l'identité de loop
-      et perdent le tracking. Bloqué jusqu'à inkwell expose les
-      primitives temp-MD ; commenté en place dans
-      `crates/axle_codegen/src/hir_codegen/loops/metadata.rs`.
-
----
-
 ## Critères de validation (Phase 3)
 
 ### Correctness

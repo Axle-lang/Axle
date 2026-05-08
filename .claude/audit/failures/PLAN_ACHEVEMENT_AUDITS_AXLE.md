@@ -178,25 +178,6 @@ Bugs qui ne se manifestent pas en pratique aujourd'hui mais sont des dettes à p
 
 ---
 
-## **TÂCHE P4.5 — Concurrency / spawn (T-01, T-02, T-03, T-04)** ✅
-
-T-02 / T-03 already shipped (see "Items confirmés appliqués" tail).
-**T-01** (spawn-borrow capture, E0509) and **T-04** (double-await, E0510)
-landed in sema:
-
-- `crates/axle_sema/src/hir_builder/expr/dispatch/concurrency.rs::check_spawn_borrow_capture`
-  walks the lowered call/heap-alloc args and emits
-  `SemanticError::spawn_borrows_caller_local` on `AddrOf(Local|Param)`.
-- `crates/axle_sema/src/hir_builder/checks/double_await.rs` is a
-  `HirVisit` walker that flags a second `await` on a Future-typed
-  binding with `SemanticError::await_consumed_future`.
-- New error codes: `E0509`, `E0510` (sema + diagnostics catalog).
-- Tests: `spawn_with_addrof_local_emits_e0509`,
-  `spawn_with_value_arg_is_clean`, `double_await_emits_e0510`,
-  `single_await_is_clean`, `awaits_on_distinct_futures_are_clean`.
-
----
-
 ## **TÂCHE P4.6 — Portabilité (B-CG-18, B-CG-22, P-01, P-05)**
 
 ### P-01 : Cross-compile Linux → Windows non documenté
@@ -327,8 +308,7 @@ fn const_fold_preserves_types(prog: HirProgram) {
 5. P3.2 — S-01 éclater LowerCtx (très gros, optionnel)
 
 ### Sprint 4 — Robustesse
-6. P4.5 — T-01, T-04 concurrency restant
-7. P4.6 — P-01, P-05 portabilité (cross-compile + glibc libs)
+6. P4.6 — P-01, P-05 portabilité (cross-compile + glibc libs)
 
 ### Sprint 5 — Surface API + Tests
 10. P5.1 — V-01, V-02 encapsuler EmitState
@@ -337,21 +317,12 @@ fn const_fold_preserves_types(prog: HirProgram) {
 13. P5.4 — Property-based testing
 
 ### Items confirmés appliqués (verified 2026-05-08)
-- ✅ P1.1 (consume::check retired, flow tracker unconditional)
-- ✅ P1.2 (body-local forgetting in walk_loop_body_fixpoint)
-- ✅ P2.2 (peel_to_addressable_root sur HirType)
-- ✅ P2.3 (is_subclass_of, walk_class_base retiré)
-- ✅ P3.3 (callee_keeps_arg ownership-aware)
-- ✅ P3.4 (pre_scan_arena_usage recompute)
-- ✅ P4.1 (malloc_array count <= 0 guard)
-- ✅ P4.3 (N-01/N-02 sdiv/srem guards, N-03 shift width check)
-- ✅ P4.2 B-CG-16 / P4.4 N-05 (spec décidée : wrap; `add` sans nsw documenté dans inc_dec.rs)
-- ✅ P4.5 T-02 (spawn native fn rejected) + T-03 (fence acq_rel)
-- ✅ P4.6 B-CG-18 (ld.lld-25/24 candidates) + B-CG-22 (cache keys u64)
-- ✅ P2.1 D-01 (resolve_local / resolve_param helpers — 7 reader sites migrated; zero remaining `.locals.get(&` / `.params.get(&` outside resolve.rs)
-- ✅ P3.5 may_throw per-function (HirFunction.may_throw mirrored from HashSet by may_throw::compute; HashSet retained as fast-path cache)
-- ✅ P5.2 V-04/V-05 (HirProgram::add_type / add_stdlib_handle_class / types_def_mut accessors; external `.types.push` / `.types.get_mut` / `.stdlib_handle_classes.insert` write sites migrated; fields kept `pub` for the dozens of read-side iterations across LSP/codegen/sema)
-- ✅ P5.3 binary-emit fixtures — `arithmetic_chain.axle`, `class_method_round_trip.axle`, `synchronized_counter_round_trip.axle` added under `tests/samples/compile_pass/{operators,oop,control_flow}/` with `// EXPECTED_EXIT: N` headers, picked up by the existing `integration.rs::compile_pass_samples_with_expected_exit_run_correctly` scanner
+- ✅ P2.1 D-01 (resolve_local / resolve_param helpers — readers migrated)
+- ✅ P3.5 may_throw per-function (HirFunction.may_throw mirrored from HashSet)
+- ✅ P4.2 B-CG-16 / P4.4 N-05 (wrap semantics decided; documented in inc_dec.rs / ops/mod.rs)
+- ✅ P4.5 T-01..T-04 concurrency (spawn-borrow E0509, double-await E0510, spawn-native rejected, fence acq_rel)
+- ✅ P5.2 V-04/V-05 (HirProgram::add_type / add_stdlib_handle_class / types_def_mut accessors)
+- ✅ P5.3 binary-emit fixtures (compile_pass/{operators,oop,control_flow}/ + EXPECTED_EXIT scanner)
 
 ---
 
