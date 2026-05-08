@@ -3362,8 +3362,9 @@ Algorithme :
 > **ÉTAT (vérifié 2026-05-08)** :
 > - ✅ Phase 0 + Phase 1 entièrement appliquées (param_attrs, fast_math, runtime_attrs catalog, tail_call attr, branch_weights).
 > - ✅ Phase 2 wire-up appliquée : `tbaa` (flat per-primitive scheme), `range_md` étendu (bool + RTTI tag), `invariant_md` (RTTI tag), `nonnull_md` (mem/field loads), `align_md` (helper prêt), `lifetime` (function-scope start/end).
+> - ⚠️ Phase 3 partiellement appliquée : `peephole` (9 patterns) ✅, `strength_reduce` (Mul→Shl) ✅, `dce` (unused-let + pure expr-stmt) ✅. À faire : CSE / LICM / bounds_check_elim / null_check_elim / refcount_elision / tail_call_elim rewriter.
 > - ⚠️ Phase 2 follow-ups : tbaa hierarchique avec offsets struct, range_md pour bounds::infer, lexical-scope lifetime.end, vtable invariant.load (pas de dispatch virtuel câblé).
-> - ❌ Phases 3-7 : non commencées (sauf 1 pattern peephole isolé : `srem_abs`).
+> - ❌ Phases 4-7 : non commencées.
 
 ```
 ═════════════════════════════════════════════════════════════════════════════
@@ -3401,69 +3402,30 @@ Algorithme :
                        exit.rs) ; lexical-scope precision deferred
 
 ═════════════════════════════════════════════════════════════════════════════
-  PHASE 3 — Passes HIR critiques (3-4 semaines, +10-20% à -O0)
+  PHASE 3 — Passes HIR critiques                              ⚠️ PARTIEL
 ═════════════════════════════════════════════════════════════════════════════
 
-Objectif : faire battre C++ -O2 par Axle -O0 sur certains workloads.
+Statut détaillé :
+  1. analysis::dominator              ❌ requis pour CSE/LICM, pas commencé
+  2. transforms::dce                  ✅ unused-let + pure expr-stmt
+                                         (transforms/dce.rs)
+  3. transforms::peephole             ✅ 9 patterns arith+bit
+                                         (x+0, x*1, x*0, x|0, x&0, x^0,
+                                          x<<0, x>>0, x-0)
+                                         follow-up : !!b, redundant casts
+  4. transforms::strength_reduce      ✅ Mul(x, 2^n) → Shl(x, n) signed
+                                         follow-up : Mod safe sub-cases
+  5. transforms::cse                  ❌ besoin dominator tree
+  6. transforms::licm                 ❌ besoin dominator tree
+  7. transforms::bounds_check_elim    ❌ scaffolding HirProgram en place,
+                                         pass non écrite
+  8. transforms::null_check_elim      ❌ extension null_propagate à faire
+  9. transforms::refcount_elision     ❌ analyse lifetime shared<T> à faire
+  10. transforms::tail_call_elim      ⚠️ detector OK (analysis/tail_call.rs
+                                          + codegen attribute set), rewriter
+                                          HIR-side pas encore écrit
 
-  1. Implémenter analysis::dominator (utility commun)
-     - DominatorTree::build via Lengauer-Tarjan ou itérative
-     - Tests : compute idom sur if/else, while, switch
-  
-  2. Implémenter transforms::dce
-     - liveness::analyze (HirVisit fixpoint)
-     - DeadCodeEliminator (HirVisitMut)
-     - Active à -O0+
-     → Test : `let x = 1+2; let y = 3;` sans usage de x ou y → x supprimé,
-       y conservé seulement si init non-pure.
-  
-  3. Implémenter transforms::peephole
-     - Catalogue de 40+ patterns (arith, cmp, logic, bit)
-     - Fixpoint runner
-     - Active à -O0+
-     → Test : `x + 0` → `x`, `x * 1` → `x`, `!!b` → `b`, `(x << 4) >> 4` → `x & 0xF`
-  
-  4. Implémenter transforms::strength_reduce
-     - Mul(x, 2^n) → Shl(x, n)
-     - Mod(x, 2^n) → BitAnd(x, mask)
-     - Active à -O0+
-     → Test : `x * 8` → IR contains `shl 3` (ou équivalent).
-  
-  5. Implémenter transforms::cse (avec dominator tree de phase 3.1)
-     - value_numbering avec canonicalisation
-     - Active à -O1+
-     → Test : `(a+b) + (a+b)` → un seul add.
-  
-  6. Implémenter transforms::licm
-     - InvariantAnalysis
-     - SafetyChecker
-     - Hoister
-     - Active à -O1+
-     → Test : `arr.len()` dans une loop est hoisté.
-  
-  7. Implémenter transforms::bounds_check_elim
-     - Consomme bounds::infer existant
-     - Marque dans program.elided_bounds_checks
-     - Codegen consulte avant d'émettre les checks
-     - Active à -O0+
-     → Test : `for i in 0..arr.len { use(arr[i]) }` → 0 bounds check IR.
-  
-  8. Implémenter transforms::null_check_elim
-     - Étendre null_propagate
-     - Active à -O0+
-     → Test : `if (p != null) { p.foo(); p.bar(); }` → 1 seul check.
-  
-  9. Implémenter transforms::refcount_elision
-     - lifetime analysis sur shared<T>
-     - Active à -O0+
-     → Test : `let y = x; foo(y);` (sans capture) → 0 refcount op.
-  
-  10. Implémenter transforms::tail_call_elim
-      - detector + rewriter
-      - Active à -O0+
-      → Test : `factorial` récursive ne stack-overflow pas même à -O0.
-  
-  Gain estimé : +20-40% à -O0, +5-10% additionnels à -O2/-O3.
+  Gain estimé restant : +15-25% à -O0 (après wire CSE/LICM/bounds-elim).
 
 ═════════════════════════════════════════════════════════════════════════════
   PHASE 4 — Analyses informationnelles (2-3 semaines, +5-10% perf)
@@ -3702,12 +3664,12 @@ PHASE 4-7 — DoD :
 | 3.2.26 | `null_pointer_is_valid` | Attr | 🟢 | tous | Trivial | 0% (decision) |
 | 3.2.27 | ✅ `tail`/`musttail` | Attr | 🟠 | -O1+ | Moyen | 1–3% |
 | 3.2.28 | Sanitize attrs | Attr | 🟢 | sanit | Facile | (sanit only) |
-| 3.3.1 | DCE HIR | Pass HIR | 🔴 | -O0+ | Facile | 5–10% |
+| 3.3.1 | ✅ DCE HIR | Pass HIR | 🔴 | -O0+ | Facile | 5–10% |
 | 3.3.2 | CSE HIR | Pass HIR | 🔴 | -O0+ | Moyen | 3–8% |
 | 3.3.3 | LICM HIR | Pass HIR | 🔴 | -O0+ | Moyen | 5–15% |
 | 3.3.4 | GVN HIR | Pass HIR | 🟠 | -O1+ | Gros | 2–5% |
-| 3.3.5 | Strength reduction | Pass HIR | 🟠 | -O0+ | Moyen | 2–5% |
-| 3.3.6 | Peephole framework | Pass HIR | 🟠 | -O0+ | Moyen | 3–6% |
+| 3.3.5 | ⚠️ Strength reduction (Mul→Shl seul) | Pass HIR | 🟠 | -O0+ | Moyen | 2–5% |
+| 3.3.6 | ⚠️ Peephole (9 patterns sur 40+) | Pass HIR | 🟠 | -O0+ | Moyen | 3–6% |
 | 3.3.7 | Inlining size-based | Pass HIR | 🟡 | -O0+ | Moyen | 2–5% |
 | 3.3.8 | Pre-hoist allocs | Pass HIR | 🟠 | -O0+ | Facile | 2–5% |
 | 3.3.9 | Sinking | Pass HIR | 🟢 | -O1+ | Moyen | 0.5–1% |
