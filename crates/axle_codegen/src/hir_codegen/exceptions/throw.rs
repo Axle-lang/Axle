@@ -1,5 +1,6 @@
 //! `throw expr;` statement lowering.
 
+use super::super::ctx::cleanup::unwind_chain;
 use super::super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::super::ProgramCodegen;
 use super::unwind::emit_unwind_terminator;
@@ -54,9 +55,7 @@ pub(in crate::hir_codegen) fn throw_stmt<'ctx, 'hir>(
     // aborts. Without this, an uncaught throw silently skips
     // `free(p)` even though the source-level expectation matches
     // a `return`.
-    cg.emit_pending_cleanups()?;
-    cg.flush_pending_defers()?;
-    super::super::functions::emit_arena_reset_if_used(cg)?;
+    unwind_chain::run(cg)?;
     emit_runtime_throw(cg, ptr, class_id)
 }
 

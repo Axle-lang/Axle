@@ -24,6 +24,7 @@
 
 pub(crate) mod attr;
 mod cache_api;
+pub(crate) mod cleanup;
 mod cleanup_chain;
 mod emit_fn_ctx;
 mod emit_state;
