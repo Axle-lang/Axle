@@ -10,18 +10,10 @@
 
 ## Statut
 
-| Niveau | Statut |
-|---|---|
-| 0 — Auto-vectorisation gratuite (CPU native dans `run_ir_passes`) | ✅ DONE |
-| 1 — `@noalias` sur paramètres pointer | ✅ DONE |
-| 2 — `@vectorize`, `@vectorize(disable)`, `@vectorize(width: N)`, `@unroll(N)` sur boucles | ✅ DONE |
-| 3 — Types vectoriels explicites (`f32x8`, etc.) | ⏳ À faire (~1s) |
-| 4 — Détection target (`SimdCapabilities::from_feature_string`) | ✅ DONE |
-
-Les niveaux DONE sont tracés dans le code (search par
-`@vectorize` / `noalias` / `SimdCapabilities` / `host_simd_capabilities`).
-Détails historiques + IR examples dans `git log` sur ce fichier
-(commit `61fbbb9` carries la spec intégrale).
+Niveaux 0, 1, 2, 4 livrés (cf. `git log` sur ce fichier — commit
+`61fbbb9` porte la spec intégrale ; chercher `@vectorize` /
+`noalias` / `SimdCapabilities` / `host_simd_capabilities` dans
+le code). Reste ouvert : niveau 3 ci-dessous.
 
 ---
 

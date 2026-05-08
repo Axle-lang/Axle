@@ -256,46 +256,6 @@ Bugs qui ne se manifestent pas en pratique aujourd'hui mais sont des dettes à p
 
 ---
 
-## **TÂCHE P4.2 — B-CG-16 : `inc_dec` ne propage pas les flags d'overflow**
-
-### Problème
-`x++` sur un `i32` à `i32::MAX` produit un overflow silencieux (UB en Axle, défini comme wrap sur les CPU x86 mais qui peut différer ailleurs). `apply_arith_op` est appelé avec `ArithOp::Add` sans flag overflow, donc `add nsw` n'est pas émis. LLVM est libre d'optimiser sur l'hypothèse "no signed wrap" ou pas — comportement inconsistant.
-
-### Localisation
-- `crates/axle_codegen/src/hir_codegen/assignment/inc_dec.rs`
-
-### Solution recommandée
-**Décider d'abord la spec Axle** sur l'overflow :
-- **Wrap** (défini) : émettre `add` plain (LLVM semantics : 2-complement wrap)
-- **Saturation** : utiliser `@llvm.sadd.sat.iN`
-- **UB** (allow optims agressives) : émettre `add nsw`
-
-Recommandation : **Wrap par défaut** (cohérent avec la majorité des langages systèmes "non-Rust"), avec un flag `--checked-arith` pour saturation/panic.
-
-Une fois décidée, propager dans `inc_dec.rs` ET `arith_binary.rs` (cohérence).
-
-### Pièges
-- La décision impacte la spec du langage. À ne pas prendre seul.
-- Si Wrap, vérifier que LLVM ne fait pas de "magic" : `add` sans flag = wrap garanti.
-
----
-
-## **TÂCHE P4.4 — N-05 : Spec décision sur integer overflow (lié à P4.2)**
-
-### Problème
-Pour les expressions runtime (`a + b` où `a` et `b` sont des locals), l'overflow n'est pas diagnostiqué — comportement = wrap silencieux à -O0, possiblement optimisé (assumed no-wrap) à -O1+ avec `nsw`.
-
-Le code émet `add` sans le flag `nsw`. C'est conservateur mais empêche certaines optims.
-
-### Localisation
-- `crates/axle_codegen/src/hir_codegen/ops/mod.rs::apply_arith_op`
-
-### Solution
-1. Décider la spec Axle (lié à P4.2)
-2. Selon décision, ajouter un flag CLI `-fno-wrap-int` qui émet `add nsw` partout, ou `--saturating-arith` pour les intrinsics, ou rester en wrap (default).
-
----
-
 ## **TÂCHE P4.5 — Concurrency / spawn (T-01, T-02, T-03, T-04)**
 
 ### T-01 : `spawn` peut capturer un pointer vers un local du caller
@@ -482,10 +442,8 @@ fn const_fold_preserves_types(prog: HirProgram) {
 5. P3.2 — S-01 éclater LowerCtx (très gros, optionnel)
 
 ### Sprint 4 — Robustesse
-6. P4.2 — B-CG-16 inc_dec overflow flags (décision spec)
-7. P4.4 — N-05 spec integer overflow (lié à P4.2)
-8. P4.5 — T-01, T-04 concurrency restant
-9. P4.6 — P-01, P-05 portabilité (cross-compile + glibc libs)
+6. P4.5 — T-01, T-04 concurrency restant
+7. P4.6 — P-01, P-05 portabilité (cross-compile + glibc libs)
 
 ### Sprint 5 — Surface API + Tests
 10. P5.1 — V-01, V-02 encapsuler EmitState
@@ -502,6 +460,7 @@ fn const_fold_preserves_types(prog: HirProgram) {
 - ✅ P3.4 (pre_scan_arena_usage recompute)
 - ✅ P4.1 (malloc_array count <= 0 guard)
 - ✅ P4.3 (N-01/N-02 sdiv/srem guards, N-03 shift width check)
+- ✅ P4.2 B-CG-16 / P4.4 N-05 (spec décidée : wrap; `add` sans nsw documenté dans inc_dec.rs)
 - ✅ P4.5 T-02 (spawn native fn rejected) + T-03 (fence acq_rel)
 - ✅ P4.6 B-CG-18 (ld.lld-25/24 candidates) + B-CG-22 (cache keys u64)
 

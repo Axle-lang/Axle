@@ -6,22 +6,16 @@
 
 ---
 
-## ✅ ÉTAT 2026-05-08 — phases largement appliquées
+## ÉTAT — phases ouvertes
 
 | Phase | Statut | Notes |
 |---|---|---|
-| **A** Centralisation poseurs d'attributs LLVM | ✅ FAIT | `ctx/attr/api.rs` + `ctx/attr/names.rs` ; les 6 helpers dupliqués collapsés ; `optimization/llvm_attrs.rs` retiré |
-| **B** Renommage `stubs.rs` | ✅ FAIT | `range_binary` extrait vers `expr/range_value.rs` ; `expr/stubs.rs` réduit aux vrais stubs (37 lignes) |
-| **C** Chaîne unwind unifiée | ✅ FAIT | `ctx/cleanup/unwind_chain::run` consommé par `exit`, `throw_stmt`, `unwind::emit_unwind_propagation`, `unwind::rethrow_exception` |
-| **D** Encapsuler les caches per-block | ❌ À FAIRE | `cache_api.rs::rotate_caches_for_current_block` existe ; pas de `BlockCacheRegistry` typé |
-| **E** Splitter les dispatchers | ✅ FAIT | `expr/leaves/{literals, string_literal, locals}.rs` + `stmt/{dispatcher, if_stmt, switch_stmt, return_stmt, var_decl, break_continue}.rs` |
-| **F1-F2** Helpers `is_stdlib_handle` / `callee_may_throw` | ✅ FAIT | Méthodes sur `ProgramCodegen` |
-| **F3-F6** Extractions diverses | ❌ À FAIRE | `array_receiver_ptr` non centralisé ; `is_array_element_target` toujours dans `assignment/assign.rs` ; `arith_op_tag` toujours dans `ops/mod.rs` ; `emit_cleanup` toujours dans `synchronized.rs` |
-| **G** Garde-fou runtime générique | ✅ FAIT | `runtime::call_builder::emit_runtime_guard` consommé par `malloc_array` + `sdiv_guard` |
-| **H** Layout spawn args partagé | ❌ À FAIRE | Pas de `SpawnArgsLayout` ; spawn.rs et thunk.rs dérivent indépendamment |
-| **I** Robustification non-fonctionnelle | ❓ partiel | À auditer cas par cas |
+| **D** Encapsuler les caches per-block | À FAIRE | `cache_api.rs::rotate_caches_for_current_block` existe ; pas de `BlockCacheRegistry` typé |
+| **F3-F6** Extractions diverses | À FAIRE | `array_receiver_ptr` non centralisé ; `is_array_element_target` toujours dans `assignment/assign.rs` ; `arith_op_tag` toujours dans `ops/mod.rs` ; `emit_cleanup` toujours dans `synchronized.rs` |
+| **H** Layout spawn args partagé | À FAIRE | Pas de `SpawnArgsLayout` ; spawn.rs et thunk.rs dérivent indépendamment |
+| **I** Robustification non-fonctionnelle | partiel | À auditer cas par cas |
 
-Les sections §2-§7 ci-dessous décrivent l'état pré-refonte ; lecture historique uniquement. La roadmap §8 est partiellement caduque — les phases A/B/C/F1-F2/G ne sont plus à exécuter.
+Les sections §2-§7 ci-dessous décrivent l'état pré-refonte ; lecture historique uniquement.
 
 ---
 
@@ -1416,20 +1410,6 @@ allocation::heap_alloc(cg, ty, args)                                      [alloc
 
 > **Règle absolue :** chaque step préserve les tests existants (unit + valid `.axle` + `is_failed`). Aucune nouvelle feature. Chaque step est *atomique* — peut shipper seul, sans casser le suivant.
 
-### Phase A — Centralisation des poseurs d'attributs LLVM ✅ FAIT
-
-`ctx/attr/api.rs` + `ctx/attr/names.rs` collapsent les 6 helpers ; `optimization/llvm_attrs.rs` retiré ; `debug_assert!(kind != 0, ...)` en place.
-
-### Phase B — Renommer `stubs.rs` ✅ FAIT
-
-`range_binary` extrait vers `expr/range_value.rs` ; `expr/stubs.rs` réduit aux 37 lignes des vrais stubs (`async_block`, `lambda`).
-
-### Phase C — Chaîne unwind unifiée ✅ FAIT
-
-`ctx/cleanup/unwind_chain::run` consommé par les 4 sites (`exit`, `throw_stmt`, `emit_unwind_propagation`, `rethrow_exception`).
-
----
-
 ### Phase D — Encapsuler les caches per-block
 
 **D1. Créer `ctx/block_caches.rs`** *(moyen)*
@@ -1451,27 +1431,12 @@ allocation::heap_alloc(cg, ty, args)                                      [alloc
 
 ---
 
-### Phase E — Splitter les dispatchers ✅ FAIT
+### Phase F — Extractions diverses (F3-F6)
 
-`expr/leaves/{literals, string_literal, locals}.rs` extraits ; `stmt/{dispatcher, if_stmt, switch_stmt, return_stmt, var_decl, break_continue}.rs` splittés ; `intern_cstring` centralisé.
-
----
-
-### Phase F — Extractions diverses ⚠️ PARTIEL
-
-**F1, F2 ✅ FAIT** : `cg.is_stdlib_handle(class_id)` et `cg.callee_may_throw(fid)` existent sur `ProgramCodegen`.
-
-**F3-F6 à faire** :
 - F3 : `cg.array_receiver_ptr(expr)` — `mem/index.rs::receiver_base_ptr` et `loops/idiom.rs::resolve_array_buffer_ptr` toujours indépendants.
 - F4 : déplacer `is_array_element_target` vers `array_storage.rs`.
 - F5 : `arith_op_tag` → `ArithCacheKey::for_op`.
 - F6 : déplacer `emit_cleanup` vers `cleanup/dispatch.rs` (laisser `synchronized.rs` parler uniquement de mutex).
-
----
-
-### Phase G — Garde-fou runtime générique ✅ FAIT
-
-`runtime::call_builder::emit_runtime_guard` consommé par `malloc_array::emit_array_size_guard` et `ops::emit_signed_div_guard`.
 
 ---
 
@@ -1508,13 +1473,8 @@ allocation::heap_alloc(cg, ty, args)                                      [alloc
 ### Ordre recommandé
 
 ```
-A (centralisation attrs)  ─→ pas de dépendance, le plus rentable
-B (renommer stubs)        ─→ indépendant
-C (chaîne unwind)         ─→ indépendant
 D (block caches)          ─→ indépendant, demande tests
-E (split dispatchers)     ─→ après A et D (utilise les helpers extraits)
-F (extractions)           ─→ peut être fait en parallèle
-G (runtime guard)         ─→ indépendant
+F (extractions F3-F6)     ─→ peut être fait en parallèle
 H (spawn layout)          ─→ indépendant
 I (robustification)       ─→ peut être fait progressivement
 ```

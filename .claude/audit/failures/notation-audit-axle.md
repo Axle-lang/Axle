@@ -98,8 +98,7 @@ Reste : runtime checks non-littéraux (design decision).
 ## Plan d'action restant
 
 ### Priorité 1 — multi-jour sema
-- ownership flow refinements (consume::check branch-blind ;
-  loop-rebind tracking)
+- ownership flow refinements (loop-rebind tracking)
 - spawn-borrow capture detection
 - double-await linear analysis
 

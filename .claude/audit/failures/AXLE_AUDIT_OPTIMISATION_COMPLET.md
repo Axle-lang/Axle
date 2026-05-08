@@ -195,12 +195,6 @@ pub(crate) trait TbaaAttacher<'ctx> {
 
 ---
 
-#### 3.1.5 — `!prof !MD_branch_weights` ✅ APPLIQUÉ
-
-> Voir `optimization/branch_weights.rs` + attache à `exceptions/post_call_check.rs:67`. (Couverture initiale exception poll ; sites supplémentaires malloc_array / sdiv guard / loop continuation peuvent encore être étendus.)
-
----
-
 #### 3.1.6 — `!llvm.loop.parallel_accesses` + `!llvm.access.group`
 
 > **Sévérité** : 🟠 important | **Niveau** : -O2+ | **Difficulté** : moyen
@@ -241,12 +235,6 @@ pub(crate) trait TbaaAttacher<'ctx> {
 **Architecture** : module `optimization/lifetime/` avec un `LifetimeTracker` qui suit les scopes lexicaux du HIR.
 
 **Gain estimé cumulé** : 2–5% (réduction stack frame + slot reuse).
-
----
-
-#### 3.1.14 — Fast-math flags ✅ APPLIQUÉ
-
-> `FpMode` + attache via `optimization/fast_math.rs` ; sites `ops/mod.rs:230,372`. Annotations `@fast / @nnan / @ninf` câblées.
 
 ---
 
@@ -350,25 +338,9 @@ pub(crate) trait TbaaAttacher<'ctx> {
 
 ### 3.2 Attributs LLVM manquants (28 items) <a name="32-attributs"></a>
 
-#### 3.2.1 — `nonnull` sur paramètres pointeurs ✅ APPLIQUÉ
-
-> Voir `optimization/param_attrs/nullness.rs` (déclenché depuis `functions/declare.rs:33`). Couvre `HeapOwned/HeapShared/Borrow/ArenaRef/Nullable/String/Array`.
-
----
-
-#### 3.2.2 — `dereferenceable(N)` sur params pointeurs ✅ APPLIQUÉ
-
-> Inclus dans `param_attrs/nullness.rs`.
-
 #### 3.2.3 — `readonly` / `writeonly` sur params pointeurs ⚠️ PARTIEL
 
 > Couvert pour les cas évidents par `param_attrs/legacy.rs`. La pass HIR `analysis::param_mutation` (computation fine read-only/write-only/read-write) reste à implémenter.
-
-#### 3.2.4 — `noalias` étendu ✅ APPLIQUÉ
-
-> Voir `optimization/param_attrs/aliasing.rs` (`functions/declare.rs:38`). `own<T>` consume → noalias automatique.
-
----
 
 #### 3.2.5 — `align(N)` sur params
 
@@ -393,10 +365,6 @@ pub(crate) trait TbaaAttacher<'ctx> {
 #### 3.2.7 — `sret` sur retours de grosses structs
 
 > Pendant à 3.2.6 pour le retour.
-
-#### 3.2.8 — `noundef` sur params ✅ APPLIQUÉ
-
-> Voir `optimization/param_attrs/safety.rs` (`functions/declare.rs:43`).
 
 #### 3.2.9 — `signext` / `zeroext` sur petits ints
 
@@ -483,10 +451,6 @@ pub(crate) trait TbaaAttacher<'ctx> {
 #### 3.2.26 — `null_pointer_is_valid`
 
 > Si Axle veut autoriser `null` comme valeur ptr valide (typiquement non).
-
-#### 3.2.27 — Tail-call attributes (`tail`, `musttail`, `notail`) ✅ APPLIQUÉ
-
-> Détection : `analysis/tail_call.rs:28` peuple `program.tail_call_sites`. Attache : `optimization/tail_call.rs` + `set_tail_call(true)` à `expr/calls.rs:146`. Reste possible : élimination HIR-side (rewriter en boucle, P3.10) — distinct de l'attribut LLVM.
 
 #### 3.2.28 — `safestack` / `nosanitize_*` / `sanitize_*`
 
@@ -802,10 +766,6 @@ Si `foo` ne capture pas `y` et `y` ne sort pas de `process`, l'inc/dec est inuti
 
 ### 3.4 Émissions IR sous-optimales (18 items) <a name="34-emissions"></a>
 
-#### 3.4.1 — Allocas dispersées vs entry-bloc
-
-> **Statut** : ✅ déjà fait via `build_entry_alloca` (BUG-CG-29 documenté).
-
 #### 3.4.2 — `arena_reset` à chaque return
 
 > **Sévérité** : 🟡 modéré | **Niveau** : -O0+ | **Difficulté** : moyen
@@ -838,10 +798,6 @@ Si `foo` ne capture pas `y` et `y` ne sort pas de `process`, l'inc/dec est inuti
 
 **Problème** : `"a" + "b" + "c" + "d"` = 3 calls à `__axle_stdlib_io___string_concat`. Mieux : un seul call à un `string_builder` runtime qui prend N args.
 
-#### 3.4.6 — `i32` ↔ `bool` widening (déjà partiellement traité par i8 storage)
-
-> Note : `array_elem_storage_type` widen `Bool→i8` pour SIMD. Bien.
-
 #### 3.4.7 — Field accesses : single-load → struct-load + extractvalue
 
 > **Sévérité** : 🟢 mineur | **Niveau** : -O0+ | **Difficulté** : moyen
@@ -858,10 +814,6 @@ Si `foo` ne capture pas `y` et `y` ne sort pas de `process`, l'inc/dec est inuti
 
 **Problème** : `let x = 1; x = 2;` génère 2 stores ; le premier est dead.
 
-#### 3.4.10 — String constant interning across modules
-
-> **Statut** : ✅ partiellement fait via `cstring_cache`. À étendre à tous les `string_globals`.
-
 #### 3.4.11 — Phi-node generation au lieu de alloca-store-load
 
 > **Sévérité** : 🟠 important | **Niveau** : -O0+ | **Difficulté** : gros chantier
@@ -869,10 +821,6 @@ Si `foo` ne capture pas `y` et `y` ne sort pas de `process`, l'inc/dec est inuti
 **Problème** : structure `if (c) { x = 1 } else { x = 2 }; use(x)` génère alloca + 2 stores + load. Mieux : un phi node directement.
 
 **Note** : c'est l'optim historique de mem2reg. Le faire HIR-side gagne du temps de compilation à -O0.
-
-#### 3.4.12 — Direct local store hoisting
-
-> Couvert par `slot_class::Direct`.
 
 #### 3.4.13 — Loop counter strength reduction (induction var)
 
@@ -896,16 +844,6 @@ Si `foo` ne capture pas `y` et `y` ne sort pas de `process`, l'inc/dec est inuti
 
 **Problème** : un ctor sans champs ne devrait rien émettre.
 
-#### 3.4.17 — Block-level GEP CSE
-
-> **Statut** : ✅ déjà fait via `GepCacheKey`.
-
-#### 3.4.18 — Heap pointer load elision via cache
-
-> **Statut** : ✅ déjà fait via `heap_ptr_cache`.
-
----
-
 ### 3.5 Codegen patterns coûteux (12 items) <a name="35-codegen-patterns"></a>
 
 #### 3.5.1 — Caches per-BB invalidées trop largement
@@ -919,10 +857,6 @@ Si `foo` ne capture pas `y` et `y` ne sort pas de `process`, l'inc/dec est inuti
 #### 3.5.2 — Arith cache trop limité (intra-BB)
 
 > **Statut** : reconnu dans la doc. À étendre cross-BB.
-
-#### 3.5.3 — `recv_ptr` re-spilled
-
-> Couvert par `as_ptr_or_spill`. OK.
 
 #### 3.5.4 — `lower_args` recalcule des args partagés
 
@@ -975,7 +909,6 @@ Si `foo` ne capture pas `y` et `y` ne sort pas de `process`, l'inc/dec est inuti
 | 4.1.1 — `is_pointer_type` check | `param_attrs.rs:49`, `mem/field.rs:69`, `slot.rs` (probable) | Centraliser sur `HirType::is_pointer_like` (existe déjà) + `BasicTypeEnum::is_pointer_type` (existe). Audit pour éliminer toutes les variantes ad-hoc. |
 | 4.1.2 — `coerce_numeric` vs `promote_pair` vs `assignability::promote_numeric` | `numeric.rs`, `axle_sema::assignability` | Unifier dans `axle_hir::numeric_promotion::promote` (à créer). |
 | 4.1.3 — Tag/discriminant logic | `ops/mod.rs::arith_op_tag`, etc. | Utiliser `std::mem::discriminant` ou un dérivé `Hash`. |
-| 4.1.4 — Heuristique inlining trivial | `axle_hir::expr::is_pure_arith_leaf` (✅ déjà unifié), `inline_hint.rs::is_trivial`, `inline_trivial::trivial_return_expr` | OK : déjà unifié via `is_pure_arith_leaf`. |
 | 4.1.5 — `add_function_enum_attribute` | `inline_hint.rs:71`, `runtime_attrs.rs:55-58`, `param_attrs.rs:59` | Centraliser dans `optimization/llvm_attrs/add_attr.rs`. |
 | 4.1.6 — Construction de `BasicMetadataValueEnum` | Multiples sites | Helper dans `optimization/metadata/build.rs`. |
 
@@ -3369,40 +3302,6 @@ Algorithme :
 
 ```
 ═════════════════════════════════════════════════════════════════════════════
-  PHASE 0 — Préparation                                              ✅ FAIT
-═════════════════════════════════════════════════════════════════════════════
-  Squelette `optimization/` + `transforms/pipeline.rs` + OptLevel +
-  champs `HirProgram` (purity/termination/aliasing/escape_params/
-  param_mutation/devirtualize/loop_shape/elided_bounds_checks/
-  elided_null_checks) tous landed (`crates/axle_hir/src/program.rs:340-373`).
-
-═════════════════════════════════════════════════════════════════════════════
-  PHASE 1 — Quick wins LLVM attributes                               ✅ FAIT
-═════════════════════════════════════════════════════════════════════════════
-  1. param_attrs::deriver  → functions/declare.rs:33,38,43
-  2. fast_math + FpMode    → optimization/fast_math.rs + ops/mod.rs:230,372
-  3. runtime_attrs catalog → ctx/program_codegen.rs:24
-  4. tail_call detector    → expr/calls.rs:146 + analysis/tail_call.rs:28
-  5. branch_weights        → exceptions/post_call_check.rs:67
-
-═════════════════════════════════════════════════════════════════════════════
-  PHASE 2 — Metadata stack                                          ✅ FAIT
-═════════════════════════════════════════════════════════════════════════════
-  1. tbaa            → optimization/tbaa.rs (flat per-primitive scheme)
-                       wired at mem/field, mem/index, assignment, var_decl
-  2. range_md        → bool (mem/index.rs:56) + RTTI tag (rtti.rs)
-                       follow-up : enum tag from sema enums + bounds::infer
-  3. invariant_md    → optimization/invariant_md.rs (RTTI tag, write-once slot)
-                       follow-up : final fields, vtable lookups (no virtual
-                       dispatch wired today)
-  4. nonnull_md      → optimization/nonnull_md.rs wired at mem/field
-                       eager + safe-field inner load
-  5. align_md        → optimization/align_md.rs helper prêt, no caller
-                       carries verified alignment yet
-  6. lifetime        → @llvm.lifetime.start/end function-scope (alloc/stack +
-                       exit.rs) ; lexical-scope precision deferred
-
-═════════════════════════════════════════════════════════════════════════════
   PHASE 3 — Passes HIR critiques                              ⚠️ PARTIEL
 ═════════════════════════════════════════════════════════════════════════════
 
@@ -3592,20 +3491,15 @@ PHASE 4-7 — DoD :
 
 | # | Item | Catégorie | Sévérité | Niveau | Difficulté | Gain estimé |
 |---|---|---|---|---|---|---|
-| 3.1.1 | ✅ `!tbaa` metadata (flat scheme) | Metadata | 🔴 | -O1+ | Moyen | 5–10% |
 | 3.1.2 | `!noalias` scoped | Metadata | 🟠 | -O2+ | Moyen | 3–7% |
 | 3.1.3 | ⚠️ `!range` sur loads (bool + RTTI tag) | Metadata | 🟠 | -O1+ | Facile | 1–3% |
 | 3.1.4 | ⚠️ `!invariant.load` (RTTI tag) | Metadata | 🟠 | -O1+ | Facile | 2–5% |
-| 3.1.5 | ✅ `!prof` branch_weights | Metadata | 🔴 | -O2+ | Facile | 1–5% |
 | 3.1.6 | `!llvm.loop.parallel_accesses` | Metadata | 🟠 | -O2+ | Moyen | 5–15% |
 | 3.1.7 | `!llvm.loop.unroll.*` | Metadata | 🟡 | -O2+ | Facile | 2–5% |
-| 3.1.8 | ✅ `@llvm.lifetime.start` (function-scope) | Metadata | 🟠 | -O1+ | Moyen | 1–2% |
-| 3.1.9 | ✅ `@llvm.lifetime.end` (function-scope) | Metadata | 🟠 | -O1+ | Moyen | 1–2% |
 | 3.1.10 | `@llvm.invariant.start` | Metadata | 🟡 | -O2+ | Facile | 0.5–1% |
 | 3.1.11 | `@llvm.invariant.end` | Metadata | 🟡 | -O2+ | Facile | 0.5–1% |
 | 3.1.12 | `@llvm.assume(i1)` | Metadata | 🟡 | -O2+ | Moyen | 1–2% |
 | 3.1.13 | `@llvm.expect.i1` | Metadata | 🟢 | -O1+ | Facile | 0.5–1% |
-| 3.1.14 | ✅ Fast-math (8 sous-flags) | Metadata | 🔴 | -O1+ | Facile (subtle) | 5–15%* |
 | 3.1.15 | `!nontemporal` | Metadata | 🟢 | -O2+ | Facile | 1–3% |
 | 3.1.16 | `!unpredictable` | Metadata | 🟢 | -O2+ | Facile | 1–2% |
 | 3.1.17 | `!callees` (devirt) | Metadata | 🟠 | -O2+ | Moyen | 3–8% |
@@ -3623,7 +3517,6 @@ PHASE 4-7 — DoD :
 | 3.1.29 | `!fpmath` precision | Metadata | 🟢 | -O2+ | Facile | 0.5–1% |
 | 3.1.30 | `!dereferenceable` (load) | Metadata | 🟠 | -O1+ | Facile | 1–2% |
 | 3.1.31 | `!dereferenceable_or_null` | Metadata | 🟢 | -O1+ | Facile | 0.5–1% |
-| 3.1.32 | ✅ `!nonnull` (load, mem/field) | Metadata | 🟠 | -O1+ | Facile | 1–2% |
 | 3.1.33 | `!align` (load ptr) | Metadata | 🟢 | -O2+ | Facile | 0.5–1% |
 | 3.1.34 | `!type` (CFI) | Metadata | 🟢 | -O3 | Moyen | (sec only) |
 | 3.1.35 | `!noundef` (load) | Metadata | 🟡 | -O2+ | Facile | 0.5–1% |
@@ -3637,35 +3530,24 @@ PHASE 4-7 — DoD :
 | 3.1.43 | `!llvm.access.group` | Metadata | 🟠 | -O2+ | Moyen | 2–5% |
 | 3.1.44 | Lifetime instr metadata | Metadata | 🟠 | -O1+ | Moyen | 0.5% |
 | 3.1.45 | `!llvm.dbg.*` complet | Metadata | 🟡 | tous | Moyen | (debug only) |
-| 3.2.1 | ✅ `nonnull` param | Attr | 🔴 | -O1+ | Trivial | 3–7% |
-| 3.2.2 | ✅ `dereferenceable(N)` param | Attr | 🔴 | -O1+ | Trivial | (couplé 3.2.1) |
 | 3.2.3 | ⚠️ `readonly`/`writeonly` param | Attr | 🟠 | -O2+ | Moyen | 2–5% |
-| 3.2.4 | ✅ `noalias` param étendu | Attr | 🟠 | -O2+ | Facile | 3–5% |
 | 3.2.5 | `align(N)` param | Attr | 🟢 | -O2+ | Facile | 0.5–1% |
 | 3.2.6 | `byval(T)` ABI | Attr | 🟠 | tous | Moyen | 2–6% |
 | 3.2.7 | `sret(T)` ABI | Attr | 🟠 | tous | Moyen | 2–6% |
-| 3.2.8 | ✅ `noundef` param | Attr | 🟡 | -O2+ | Trivial | (couplé 3.2.1) |
 | 3.2.9 | `signext`/`zeroext` | Attr | 🟢 | ABI | Facile | (ABI correct.) |
 | 3.2.10 | `nocapture` param | Attr | 🟠 | -O2+ | Moyen | 2–4% |
 | 3.2.11 | `returned` param | Attr | 🟢 | -O2+ | Moyen | 0.5–1% |
 | 3.2.12 | ⚠️ `memory(read)` (runtime cat.) | Attr | 🟠 | -O2+ | Moyen | 2–5% |
 | 3.2.13 | ⚠️ `memory(write)` (runtime cat.) | Attr | 🟢 | -O2+ | Moyen | 1–2% |
-| 3.2.14 | ✅ `memory(none)` (via readnone + analysis::purity) | Attr | 🟠 | -O2+ | Moyen | 3–5% |
 | 3.2.15 | ⚠️ `memory(argmem: read)` (runtime cat.) | Attr | 🟠 | -O2+ | Moyen | 2–4% |
 | 3.2.16 | ⚠️ `memory(inaccessiblemem: rw)` (runtime cat.) | Attr | 🟢 | -O2+ | Moyen | 1–3% |
-| 3.2.17 | ✅ `willreturn` (analysis::termination) | Attr | 🟠 | -O2+ | Facile | 2–5% |
-| 3.2.18 | ✅ `mustprogress` (analysis::termination) | Attr | 🟡 | -O2+ | Facile | 0.5–1% |
-| 3.2.19 | ✅ `nofree` (analysis::purity) | Attr | 🟢 | -O2+ | Facile | 0.5–1% |
-| 3.2.20 | ✅ `nosync` (analysis::purity) | Attr | 🟢 | -O2+ | Facile | 0.5–1% |
 | 3.2.21 | `cold`/`hot` | Attr | 🟠 | -O1+ | Facile | 1–2% |
 | 3.2.22 | `inlinehint` | Attr | 🟡 | -O1+ | Trivial | 1–2% |
 | 3.2.23 | `noinline` | Attr | 🟢 | -O1+ | Trivial | 0–1% (anti-bloat) |
 | 3.2.24 | `optsize`/`minsize` | Attr | 🟢 | tous | Facile | (size only) |
 | 3.2.25 | `naked` | Attr | 🟢 | tous | Moyen | (asm) |
 | 3.2.26 | `null_pointer_is_valid` | Attr | 🟢 | tous | Trivial | 0% (decision) |
-| 3.2.27 | ✅ `tail`/`musttail` | Attr | 🟠 | -O1+ | Moyen | 1–3% |
 | 3.2.28 | Sanitize attrs | Attr | 🟢 | sanit | Facile | (sanit only) |
-| 3.3.1 | ✅ DCE HIR | Pass HIR | 🔴 | -O0+ | Facile | 5–10% |
 | 3.3.2 | CSE HIR | Pass HIR | 🔴 | -O0+ | Moyen | 3–8% |
 | 3.3.3 | LICM HIR | Pass HIR | 🔴 | -O0+ | Moyen | 5–15% |
 | 3.3.4 | GVN HIR | Pass HIR | 🟠 | -O1+ | Gros | 2–5% |
@@ -3687,27 +3569,20 @@ PHASE 4-7 — DoD :
 | 3.3.20 | Bounds-check elim | Pass HIR | 🟠 | -O0+ | Moyen | 5–15% |
 | 3.3.21 | Null-check elim | Pass HIR | 🟠 | -O0+ | Moyen | 1–3% |
 | 3.3.22 | Refcount elision | Pass HIR | 🔴 | -O0+ | Moyen | 5–20% |
-| 3.4.1 | Allocas dans entry-bloc | Émission | ✅ | tous | — | (déjà fait) |
 | 3.4.2 | Single arena_reset BB | Émission | 🟡 | tous | Moyen | 0.5–1% |
 | 3.4.3 | Coalesce exception polls | Émission | 🟠 | -O0+ | Moyen | 2–5% |
 | 3.4.4 | memset intrinsic pour zero | Émission | 🟢 | tous | Facile | 0.5–1% |
 | 3.4.5 | String concat builder | Émission | 🟡 | tous | Moyen | 1–2% |
-| 3.4.6 | Bool→i8 widening | Émission | ✅ | tous | — | (déjà fait) |
 | 3.4.7 | Field access struct-load | Émission | 🟢 | -O0+ | Moyen | 0.5–1% |
-| 3.4.8 | Spill avoidance | Émission | ✅ | tous | — | (`as_ptr_or_spill`) |
 | 3.4.9 | Dead store elimination | Émission | 🟠 | -O0+ | Moyen | 1–3% |
 | 3.4.10 | String const interning | Émission | 🟡 | tous | Facile | 0.5–1% |
 | 3.4.11 | Phi-node generation | Émission | 🟠 | -O0+ | Gros | 2–5% (compile-time) |
-| 3.4.12 | Direct local store hoist | Émission | ✅ | tous | — | (`SlotClass::Direct`) |
 | 3.4.13 | Loop counter SR | Émission | 🟠 | -O0+ | Moyen | 1–3% |
 | 3.4.14 | Switch table for match | Émission | 🟡 | -O1+ | Facile | 1–2% |
 | 3.4.15 | Devirtualisation calls | Émission | 🟠 | -O2+ | Moyen | (couplé 3.1.17) |
 | 3.4.16 | Inline ctor for ZST | Émission | 🟢 | tous | Facile | 0.5% |
-| 3.4.17 | Block-level GEP CSE | Émission | ✅ | tous | — | (déjà fait) |
-| 3.4.18 | Heap pointer load elision | Émission | ✅ | tous | — | (déjà fait) |
 | 3.5.1 | Caches per-BB précises | Codegen | 🟠 | tous | Moyen | 1–2% (compile-time) |
 | 3.5.2 | Arith cache cross-BB | Codegen | 🟡 | tous | Moyen | 1–2% (compile-time) |
-| 3.5.3 | recv_ptr re-spill | Codegen | ✅ | tous | — | (déjà OK) |
 | 3.5.4 | Field load shared | Codegen | 🟢 | tous | Moyen | 0.5–1% |
 | 3.5.5 | Ctor + zero-init redondant | Codegen | 🟢 | tous | Facile | 0.5–1% |
 | 3.5.6 | Casts unnecessaires | Codegen | 🟢 | tous | Facile | 0.5% |
@@ -3811,180 +3686,9 @@ BIT PATTERNS
   x % 2^n  (unsigned)     → x & (2^n - 1)
 ```
 
-### 10.3 Snippets de code clés (pour implémentation Phase 1)
+### 10.3 Snippets de code clés (références d'implémentation pour passes restantes)
 
-#### 10.3.1 — `optimization::fn_attrs::deriver`
-
-```rust
-// crates/axle_codegen/src/hir_codegen/optimization/fn_attrs/deriver.rs
-
-use axle_hir::{HirFunction, HirProgram};
-use inkwell::context::Context;
-use inkwell::values::FunctionValue;
-
-pub(crate) struct FnAttrSet {
-    pub memory_effect: Option<MemoryEffect>,
-    pub will_return: bool,
-    pub must_progress: bool,
-    pub no_unwind: bool,
-    pub no_free: bool,
-    pub no_sync: bool,
-    pub no_return: bool,
-    pub linkage: LinkageHint,  // None | InlineHint | AlwaysInline | NoInline
-    pub temperature: Temperature,  // Neutral | Cold | Hot
-}
-
-#[derive(Default)]
-pub(crate) enum LinkageHint { #[default] None, InlineHint, AlwaysInline, NoInline }
-
-#[derive(Default)]
-pub(crate) enum Temperature { #[default] Neutral, Cold, Hot }
-
-pub(crate) fn derive(f: &HirFunction, hir: &HirProgram) -> FnAttrSet {
-    FnAttrSet {
-        memory_effect: hir.purity.get(&f.id).map(|p| p.memory_effect),
-        will_return: hir.termination.get(&f.id).map_or(false, |t| t.will_return),
-        must_progress: hir.termination.get(&f.id).map_or(false, |t| t.must_progress),
-        no_unwind: !hir.may_throw_for(f.id) && !f.is_native,
-        no_free: hir.purity.get(&f.id).map_or(false, |p| p.no_free),
-        no_sync: hir.purity.get(&f.id).map_or(false, |p| p.no_sync),
-        no_return: false, // détecté pour axle_unhandled_exception via runtime_attrs::catalog
-        linkage: derive_linkage(f),
-        temperature: derive_temperature(f),
-    }
-}
-
-fn derive_linkage(f: &HirFunction) -> LinkageHint {
-    if super::super::inline_hint::is_trivial(f) {
-        LinkageHint::AlwaysInline
-    } else if is_small_helper(f) {  // < 50 HIR nodes, no allocs, no sync
-        LinkageHint::InlineHint
-    } else if f.name.contains("::__dtor__") {
-        LinkageHint::NoInline
-    } else {
-        LinkageHint::None
-    }
-}
-
-fn derive_temperature(f: &HirFunction) -> Temperature {
-    if f.name.starts_with("Exception::") || f.name.contains("::__ctor__") && f.name.contains("Exception") {
-        Temperature::Cold
-    } else if f.name == axle_common::abi::fn_name::MAIN {
-        Temperature::Hot
-    } else {
-        Temperature::Neutral
-    }
-}
-
-impl FnAttrSet {
-    pub fn apply<'ctx>(self, ctx: &'ctx Context, llvm_fn: FunctionValue<'ctx>) {
-        use super::super::llvm_attrs::add_attr::{add_function_attr_str, add_function_attr_int};
-        if let Some(eff) = self.memory_effect {
-            add_function_attr_str(ctx, llvm_fn, eff.as_llvm_str());  // "memory(read)" etc.
-        }
-        if self.will_return    { add_function_attr_str(ctx, llvm_fn, "willreturn"); }
-        if self.must_progress  { add_function_attr_str(ctx, llvm_fn, "mustprogress"); }
-        if self.no_unwind      { add_function_attr_str(ctx, llvm_fn, "nounwind"); }
-        if self.no_free        { add_function_attr_str(ctx, llvm_fn, "nofree"); }
-        if self.no_sync        { add_function_attr_str(ctx, llvm_fn, "nosync"); }
-        if self.no_return      { add_function_attr_str(ctx, llvm_fn, "noreturn"); }
-        match self.linkage {
-            LinkageHint::None => {},
-            LinkageHint::InlineHint   => add_function_attr_str(ctx, llvm_fn, "inlinehint"),
-            LinkageHint::AlwaysInline => add_function_attr_str(ctx, llvm_fn, "alwaysinline"),
-            LinkageHint::NoInline     => add_function_attr_str(ctx, llvm_fn, "noinline"),
-        }
-        match self.temperature {
-            Temperature::Neutral => {},
-            Temperature::Cold    => add_function_attr_str(ctx, llvm_fn, "cold"),
-            Temperature::Hot     => add_function_attr_str(ctx, llvm_fn, "hot"),
-        }
-    }
-}
-```
-
-#### 10.3.2 — `optimization::param_attrs::deriver`
-
-```rust
-// crates/axle_codegen/src/hir_codegen/optimization/param_attrs/deriver.rs
-
-use axle_common::OwnershipKind;
-use axle_hir::{HirParameter, HirProgram, HirType};
-use inkwell::context::Context;
-use inkwell::values::FunctionValue;
-
-pub(crate) struct ParamAttrSet {
-    pub non_null: bool,
-    pub dereferenceable: Option<u64>,
-    pub deref_or_null: Option<u64>,
-    pub no_undef: bool,
-    pub no_alias: bool,
-    pub no_capture: bool,
-    pub read_only: bool,
-    pub write_only: bool,
-    pub align: Option<u32>,
-    pub by_val: Option<inkwell::types::BasicTypeEnum<'static>>, // (placeholder, vrai type)
-}
-
-pub(crate) fn derive(
-    p: &HirParameter,
-    fn_id: axle_hir::FunctionId,
-    param_index: usize,
-    hir: &HirProgram,
-    type_size: impl Fn(&HirType) -> u64,
-    type_align: impl Fn(&HirType) -> u32,
-) -> ParamAttrSet {
-    let is_pointer_like = p.ty.is_pointer_like();
-    let is_nullable = matches!(p.ty, HirType::Nullable(_));
-    
-    let non_null = is_pointer_like && !is_nullable;
-    let dereferenceable = if non_null {
-        p.ty.peel_pointer().map(&type_size)
-    } else { None };
-    let deref_or_null = if is_nullable {
-        match &p.ty { HirType::Nullable(inner) => Some(type_size(inner)), _ => None }
-    } else { None };
-    
-    let no_alias = p.ownership == OwnershipKind::Owned || p.noalias;
-    let no_capture = hir.escape_params.get(&fn_id)
-        .map_or(false, |mask| !mask.is_captured(param_index));
-    
-    let mutation = hir.param_mutation.get(&fn_id)
-        .and_then(|m| m.get(param_index));
-    let read_only  = matches!(mutation, Some(ParamMutation::ReadOnly));
-    let write_only = matches!(mutation, Some(ParamMutation::WriteOnly));
-    
-    let align = if is_pointer_like { Some(type_align(&p.ty)) } else { None };
-    
-    ParamAttrSet {
-        non_null, dereferenceable, deref_or_null,
-        no_undef: true,  // sema invariant : params init guaranteed
-        no_alias, no_capture, read_only, write_only, align,
-        by_val: None,  // calculé plus haut si nécessaire (large struct)
-    }
-}
-
-impl ParamAttrSet {
-    pub fn apply<'ctx>(&self, ctx: &'ctx Context, llvm_fn: FunctionValue<'ctx>, index: usize) {
-        use inkwell::attributes::AttributeLoc;
-        use super::super::llvm_attrs::add_attr::*;
-        
-        let loc = AttributeLoc::Param(index as u32);
-        if self.non_null         { add_param_attr(ctx, llvm_fn, loc, "nonnull"); }
-        if let Some(n) = self.dereferenceable { add_param_attr_int(ctx, llvm_fn, loc, "dereferenceable", n); }
-        if let Some(n) = self.deref_or_null   { add_param_attr_int(ctx, llvm_fn, loc, "dereferenceable_or_null", n); }
-        if self.no_undef         { add_param_attr(ctx, llvm_fn, loc, "noundef"); }
-        if self.no_alias         { add_param_attr(ctx, llvm_fn, loc, "noalias"); }
-        if self.no_capture       { add_param_attr(ctx, llvm_fn, loc, "nocapture"); }
-        if self.read_only        { add_param_attr(ctx, llvm_fn, loc, "readonly"); }
-        if self.write_only       { add_param_attr(ctx, llvm_fn, loc, "writeonly"); }
-        if let Some(a) = self.align { add_param_attr_int(ctx, llvm_fn, loc, "align", a as u64); }
-        // by_val à gérer séparément avec un type-attr
-    }
-}
-```
-
-#### 10.3.3 — `optimization::tbaa::tree`
+#### 10.3.3 — `optimization::tbaa::tree` (référence pour TBAA hiérarchique)
 
 ```rust
 // crates/axle_codegen/src/hir_codegen/optimization/tbaa/tree.rs
@@ -4096,54 +3800,15 @@ impl<'ctx> TbaaTree<'ctx> {
 }
 ```
 
-### 10.4 Quick-start checklist pour Phase 1
-
-```
-[ ] Créer crates/axle_codegen/src/hir_codegen/optimization/mod.rs (vide)
-[ ] Créer optimization/llvm_attrs/{add_attr,kind_id}.rs avec helpers centralisés
-[ ] Créer optimization/fn_attrs/{deriver,memory,lifetime,linkage,safety}.rs (stubs)
-[ ] Créer optimization/param_attrs/{deriver,nullness,aliasing,access,abi,safety}.rs
-[ ] Créer optimization/runtime_attrs/{catalog,attacher}.rs
-[ ] Créer optimization/branch_weights/{profile,catalog,attacher}.rs
-[ ] Créer optimization/fast_math/{flags,attacher}.rs
-[ ] Créer optimization/tail_call/{detector,attacher}.rs
-[ ] Créer optimization/lifetime/{tracker,intrinsics}.rs (stubs)
-[ ] Créer optimization/tbaa/{tree,struct_layout,attacher}.rs (stubs)
-[ ] Créer optimization/metadata/{range_md,invariant_md,nonnull_md,align_md,
-                                annotation_md,nontemporal,attacher}.rs (stubs)
-[ ] Étendre OptLevel avec metadata_flags()
-[ ] Étendre HirProgram avec champs purity/termination/aliasing/etc. (vides pour l'instant)
-[ ] Migrer functions/declare.rs vers la nouvelle API fn_attrs::deriver
-[ ] Migrer param_attrs.rs vers la nouvelle API param_attrs::deriver
-[ ] Migrer runtime_attrs.rs vers catalog.rs
-[ ] Wirer fast_math::attacher dans ops/mod.rs::arith_float
-[ ] Wirer tail_call::attacher dans calls/dispatch.rs::lower_llvm_call
-[ ] Wirer branch_weights::attacher dans :
-    - exceptions/post_call_check.rs (ExceptionUnwind)
-    - mem/malloc_array.rs (RuntimeErrorGuard)
-    - aggregates/array.rs (RuntimeErrorGuard)
-    - ops/mod.rs sdiv guard (RuntimeErrorGuard)
-    - loops/mod.rs while/for headers (LoopContinuation)
-[ ] Tests :
-    - cargo test --workspace passe
-    - Snapshot test : grep -c "nonnull" sur petit programme avec params HeapOwned
-    - Snapshot test : grep -c "fast" sur petit programme float
-    - Snapshot test : grep -c "tail" sur récursion terminale
-    - Snapshot test : grep -c "!prof" sur try/catch
-```
-
 ### 10.5 Tableau récapitulatif des gains par phase
 
 | Phase | Effort | Gain -O0 vs C++-O0 | Gain -O2 vs C++-O2 | Gain cumulé |
 |---|---|---|---|---|
-| **Avant refonte** | — | +30% | -15% | (état actuel) |
-| Phase 1 | 1-2 sem | +35% | -5% | +10% sur -O2 |
-| Phase 2 | 2-3 sem | +40% | +5% | +20% sur -O2 |
-| Phase 3 | 3-4 sem | **+80%** | +10% | +25% sur -O2 |
-| Phase 4 | 2-3 sem | +85% | +15% | +30% sur -O2 |
+| Phase 3 (restant) | 3-4 sem | **+80%** | +10% | +25% sur -O2 |
+| Phase 4 (restant) | 2-3 sem | +85% | +15% | +30% sur -O2 |
 | Phase 5 | 2 sem | (refactor only — qualité) | | |
 | Phase 6 | 1-2 sem | +90% | +18% | +33% sur -O2 |
-| **Cible finale** | 12-15 sem | **+100% à +120%** | **+15 à +30%** | **+45% sur -O2** |
+| **Cible finale** | restant | **+100% à +120%** | **+15 à +30%** | **+45% sur -O2** |
 
 ---
 
@@ -4171,5 +3836,5 @@ Le **plan algorithmique complet** (§8) donne l'arbre d'appel détaillé de bout
 
 Le **plan de migration** (§9) découpe la refonte en **7 phases** sur 12-15 semaines avec un *Definition of Done* strict par phase, garantissant zéro régression sur les tests existants et apportant un **gain cumulé de 30-45% à -O2** vs C++-O2.
 
-**Prochaine étape** : valider ce plan avec l'équipe, puis démarrer la Phase 0 (préparation) qui pose le squelette sans changement de comportement, suivie de la Phase 1 (quick wins LLVM attributes) qui apporte déjà +10-15% en 1-2 semaines.
+**Prochaine étape** : finir Phase 3 (CSE/LICM/bounds_check_elim/null_check_elim/refcount_elision/tail_call_elim rewriter), puis Phase 4 (analyses aliasing/escape_param/param_mutation/devirtualize/loop_shape).
 

@@ -22,7 +22,6 @@ diagnostic, all gated on bigger features. Narrative detail in
 | `async_block` toujours typé `AsyncFuture<Unit>` | Async block lowering |
 | `Pointer(T)` AST → `HeapOwned<T>` HIR | Pointer semantics |
 | `Downcast` rejeté codegen | RTTI runtime check |
-| `stubs::range_binary` pas optimisé const | stdlib `Range<T>` |
 | spawn sur stdlib handle classes rejetées | Async follow-ups |
 | `Lambda` / `Import` HirCallTarget Unsupported | Lambda lowering |
 | `match_expr::Binding` alloca cleanup | Codegen follow-up |
