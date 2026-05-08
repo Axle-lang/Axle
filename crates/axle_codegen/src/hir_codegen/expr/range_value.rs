@@ -24,7 +24,7 @@ use inkwell::values::BasicValueEnum;
 
 /// `a..b` / `a..=b` — emit a `{ T start, T end, i1 inclusive }`
 /// struct value.
-pub(super) fn range_binary<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     lo: &HirExpr,
     hi: &HirExpr,

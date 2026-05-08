@@ -19,45 +19,46 @@
 //! borrow-lifetime separation; that's queued.
 
 pub mod aggregates;
-mod alloca;
+pub(crate) mod alloca;
 pub mod allocation;
-mod args;
-mod array_storage;
+pub(crate) mod array_storage;
 pub mod assignment;
 pub mod builtins;
-pub mod calls;
-pub mod casts;
 pub mod concurrency;
-pub mod control;
 mod ctx;
 pub mod decl_types;
-pub mod dispatch_expr;
 pub mod dispatch_stmt;
 pub mod exceptions;
-mod exit;
+pub(crate) mod exit;
+pub mod expr;
 pub mod free_stmt;
 pub mod functions;
-mod inline_hint;
-pub mod logic;
+pub(crate) mod inline_hint;
 pub mod loops;
-pub mod match_expr;
 pub mod mem;
-pub mod numeric;
 pub mod ops;
 pub mod optimization;
 mod param_attrs;
-pub mod range_value;
 pub mod refcount;
-pub mod rtti;
 pub mod runtime_call;
-mod slot;
-mod spill;
-pub mod strings;
-pub mod stubs;
-pub mod super_call;
+pub(crate) mod slot;
+pub(crate) mod spill;
 pub mod synchronized;
-mod termination;
+pub(crate) mod termination;
 pub mod types;
+
+// ── Compat re-exports for the Phase J.1 reorg ────────────────────
+// Sibling modules historically imported `super::numeric::*` etc.
+// when these files lived flat at the root. After moving them under
+// `expr/`, the canonical path is `super::expr::numeric::*` — but
+// re-exporting at the parent level lets the existing 28 `super::foo`
+// call sites keep working until they migrate organically. New
+// imports should target `super::expr::*` directly.
+#[allow(unused_imports)]
+pub(crate) use expr::{
+    args, calls, casts, control, dispatcher as dispatch_expr, logic, match_expr, numeric,
+    range_value, rtti, strings, stubs, super_call,
+};
 
 // Re-export every carrier / side-table type at the
 // `hir_codegen::*` level so sub-modules write

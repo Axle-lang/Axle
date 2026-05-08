@@ -14,7 +14,7 @@ use axle_hir::HirExpr;
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 
-pub(super) fn string_concat<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn string_concat<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     parts: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

@@ -10,7 +10,7 @@ use crate::labels;
 use axle_hir::{CastKind, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
-pub(super) fn lower<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
     to: &HirType,

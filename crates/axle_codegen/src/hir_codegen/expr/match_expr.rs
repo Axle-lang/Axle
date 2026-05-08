@@ -10,7 +10,7 @@ use crate::labels;
 use axle_hir::{HirExpr, HirPattern, HirType};
 use inkwell::values::{BasicValueEnum, IntValue};
 
-pub(super) fn match_expr<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     scrutinee: &HirExpr,
     arms: &[axle_hir::HirMatchArm],

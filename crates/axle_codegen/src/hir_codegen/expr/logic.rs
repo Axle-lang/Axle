@@ -11,7 +11,7 @@ use crate::labels;
 use axle_hir::{HirExpr, LogicOp};
 use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
 
-pub(super) fn logic<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: LogicOp,
     lhs: &HirExpr,

@@ -9,7 +9,7 @@ use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirType};
 use inkwell::values::{BasicValue, BasicValueEnum};
 
-pub(super) fn ternary<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn ternary<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     cond: &HirExpr,
     then_expr: &HirExpr,
@@ -19,7 +19,7 @@ pub(super) fn ternary<'ctx, 'hir>(
     diamond(cg, cond, then_expr, else_expr, result_ty)
 }
 
-pub(super) fn if_expr<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn if_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     cond: &HirExpr,
     then_expr: &HirExpr,
@@ -34,7 +34,7 @@ pub(super) fn if_expr<'ctx, 'hir>(
 /// `lhs` is evaluated *before* the branch so its potentially
 /// expensive sub-expression runs at most once; `rhs` only runs on
 /// the null path.
-pub(super) fn null_coalesce<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     lhs: &HirExpr,
     rhs: &HirExpr,
@@ -240,7 +240,7 @@ fn lower_branch<'ctx, 'hir>(
 /// branches, loop bodies) where the value is discarded. In expression
 /// position we own the result, so we lower the stmts on our own and
 /// evaluate `result` once.
-pub(super) fn block_expr<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn block_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     block: &HirBlock,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

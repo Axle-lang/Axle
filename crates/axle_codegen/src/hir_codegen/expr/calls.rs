@@ -12,7 +12,7 @@ use crate::labels::LL_CALL;
 use axle_hir::{HirCallTarget, HirExpr, HirNodeId, HirType};
 use inkwell::values::BasicValueEnum;
 
-pub(super) fn lower_call<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirCallTarget,
     args: &[HirExpr],

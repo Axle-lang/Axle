@@ -21,7 +21,7 @@ const FEATURE_LAMBDA: &str = "lambda — closure lowering not yet implemented";
 /// named function only; `async { ... }` would require closure
 /// conversion to lift the block body into its own function. Kept
 /// `Unsupported` until that work lands.
-pub(super) fn async_block<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn async_block<'ctx, 'hir>(
     _cg: &mut ProgramCodegen<'ctx, 'hir>,
     _block: &axle_hir::HirBlock,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -30,7 +30,7 @@ pub(super) fn async_block<'ctx, 'hir>(
 
 /// `LambdaId` — real lambda lowering walks `HirProgram.lambdas[id]`
 /// and emits an LLVM function plus a closure struct.
-pub(super) fn lambda<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn lambda<'ctx, 'hir>(
     _cg: &ProgramCodegen<'ctx, 'hir>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Err(unsupported(FEATURE_LAMBDA))

@@ -14,7 +14,7 @@ use axle_hir::{HirExpr, HirExprKind, HirType};
 use inkwell::values::BasicValueEnum;
 
 /// Lower a `HirExpr` into an LLVM value.
-pub(super) fn lower<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
