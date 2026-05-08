@@ -13,14 +13,14 @@
 //! `fn f(...) : T { return <leaf-or-arith-tree>; }` — see
 //! [`is_trivial`].
 
-use super::ctx::attr;
+use super::super::ctx::attr;
 use axle_hir::{HirBlock, HirExpr, HirFunction, HirStmt, HirStmtKind};
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
 
 /// Public entry point used by `functions::declare`. No-op when the
 /// function isn't trivial.
-pub(super) fn apply_if_trivial<'ctx>(
+pub(in crate::hir_codegen) fn apply_if_trivial<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     f: &HirFunction,

@@ -15,9 +15,9 @@ pub mod synchronized;
 // Compat re-exports — see `expr/mod.rs` for rationale.
 #[allow(unused_imports)]
 pub(crate) use super::{
-    aggregates, alloc, array_storage, assignment, builtins, concurrency, decl_types,
-    dispatch_stmt, exceptions, exit, expr, functions, inline_hint, loops, mem, ops,
-    optimization, slot, spill, termination, types,
+    aggregates, alloc, array_storage, assignment, builtins, concurrency, decl_types, dispatch_stmt,
+    exceptions, exit, expr, functions, loops, mem, ops, optimization, slot, spill, termination,
+    types,
 };
 #[allow(unused_imports)]
 pub(crate) use super::{

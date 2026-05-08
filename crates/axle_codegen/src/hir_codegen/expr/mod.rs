@@ -43,8 +43,8 @@ pub mod super_call;
 #[allow(unused_imports)]
 pub(crate) use super::{
     aggregates, alloca, allocation, array_storage, assignment, builtins, concurrency, decl_types,
-    dispatch_stmt, exceptions, exit, free_stmt, functions, inline_hint, loops, mem, ops,
-    optimization, refcount, runtime_call, slot, spill, synchronized, termination, types,
+    dispatch_stmt, exceptions, exit, free_stmt, functions, loops, mem, ops, optimization, refcount,
+    runtime_call, slot, spill, synchronized, termination, types,
 };
 #[allow(unused_imports)]
 pub(crate) use super::{

@@ -33,6 +33,7 @@ pub mod align_md;
 pub mod branch_weights;
 pub mod fast_math;
 pub mod fn_attrs;
+pub mod inline_hint;
 pub mod invariant_md;
 pub mod lifetime;
 pub mod nonnull_md;

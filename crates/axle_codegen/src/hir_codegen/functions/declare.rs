@@ -3,9 +3,9 @@
 //! [`super::emit_body`].
 
 use super::super::ctx::attr;
-use super::super::optimization::fn_attrs;
-use super::super::optimization::param_attrs::{aliasing, nullness};
-use super::super::{inline_hint, param_attrs, ProgramCodegen};
+use super::super::optimization::param_attrs::{aliasing, legacy as param_attrs, nullness};
+use super::super::optimization::{fn_attrs, inline_hint};
+use super::super::ProgramCodegen;
 use super::return_policy::effective_return_type;
 use crate::error::CodegenError;
 use axle_hir::{HirFunction, HirType};

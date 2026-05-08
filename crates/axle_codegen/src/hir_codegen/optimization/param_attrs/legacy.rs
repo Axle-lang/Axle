@@ -13,7 +13,7 @@
 //! mismatch as "the hint had nothing to apply to" rather than an
 //! error.
 
-use super::ctx::attr;
+use super::super::super::ctx::attr;
 use axle_hir::HirParameter;
 use inkwell::context::Context;
 use inkwell::types::BasicTypeEnum;
@@ -22,7 +22,7 @@ use inkwell::values::FunctionValue;
 /// Apply every parameter-level attribute the HIR encodes onto the
 /// matching LLVM function parameter. Public entry point used by
 /// `functions::declare`. No-op when no parameter carries any flag.
-pub(super) fn apply<'ctx>(
+pub(in crate::hir_codegen) fn apply<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     params: &[HirParameter],

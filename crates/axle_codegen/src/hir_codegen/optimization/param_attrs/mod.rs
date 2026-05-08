@@ -12,5 +12,6 @@
 //!     — P1.1.
 
 pub mod aliasing;
+pub mod legacy;
 pub mod nullness;
 pub mod safety;

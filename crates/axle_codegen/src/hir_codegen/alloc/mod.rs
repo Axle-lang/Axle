@@ -15,14 +15,14 @@ pub mod stack;
 
 // Compat re-exports — see `expr/mod.rs` for rationale.
 #[allow(unused_imports)]
+pub(crate) use super::compile_hir_to_module;
+#[allow(unused_imports)]
 pub(crate) use super::{
-    aggregates, array_storage, assignment, builtins, concurrency, decl_types,
-    dispatch_stmt, exceptions, exit, expr, functions, inline_hint, loops, mem, ops,
-    optimization, runtime_call, slot, spill, synchronized, termination, types,
+    aggregates, array_storage, assignment, builtins, concurrency, decl_types, dispatch_stmt,
+    exceptions, exit, expr, functions, loops, mem, ops, optimization, runtime_call, slot, spill,
+    synchronized, termination, types,
 };
 #[allow(unused_imports)]
 pub(crate) use super::{
     ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen,
 };
-#[allow(unused_imports)]
-pub(crate) use super::compile_hir_to_module;
