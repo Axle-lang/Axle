@@ -92,6 +92,14 @@ pub const LL_IFX_ELSE: &str = "ifx.else";
 pub const LL_IFX_MERGE: &str = "ifx.merge";
 pub const LL_IFX_PHI: &str = "ifx.phi";
 
+/// Diagnostic branch names — used by `require_branch_exit` /
+/// `single_incoming_phi` in `expr::control` to label which branch
+/// of a value-producing `if` failed to surface an exit block.
+/// Not LLVM labels, but kept here so every `"then"` / `"else"`
+/// literal in codegen flows from one source.
+pub const DIAG_BRANCH_THEN: &str = "then";
+pub const DIAG_BRANCH_ELSE: &str = "else";
+
 /// Null-coalesce diamond — `lhs ?? rhs` builds a single
 /// `is_null lhs` check and routes through these labels for
 /// readability in the emitted IR (the value flows phi-style at

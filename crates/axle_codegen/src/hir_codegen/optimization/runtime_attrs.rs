@@ -50,9 +50,6 @@ struct RuntimeAttrSet {
 /// Per-symbol catalogue. Entries are matched by `==` against the
 /// runtime symbol name passed to [`apply`]. Symbols absent from the
 /// catalogue keep the LLVM default (pessimistic).
-///
-/// Order matches the previous `matches!` chain so an audit-style
-/// diff is trivial.
 const CATALOG: &[(&str, RuntimeAttrSet)] = &[
     // Exception state polling — never throws / always returns /
     // doesn't free anything observable.

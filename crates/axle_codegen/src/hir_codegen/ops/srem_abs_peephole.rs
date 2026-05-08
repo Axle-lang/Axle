@@ -34,6 +34,14 @@
 use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+
+/// Width-keyed `@llvm.abs` intrinsic names. Centralised here so the
+/// `match` in [`call_llvm_abs`] reads as a lookup table rather than a
+/// pile of string literals — adding a new width is one line per arm.
+const INTR_ABS_I8: &str = "llvm.abs.i8";
+const INTR_ABS_I16: &str = "llvm.abs.i16";
+const INTR_ABS_I32: &str = "llvm.abs.i32";
+const INTR_ABS_I64: &str = "llvm.abs.i64";
 use axle_hir::{
     ArithOp, CmpOp, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
     HirStmtKind, HirType, HirUnaryExpr, HirVariableDecl, LocalId, UnaryOp,
@@ -312,10 +320,10 @@ fn call_llvm_abs<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let int_ty = srem.get_type();
     let intrinsic_name = match result_ty {
-        HirType::I8 => "llvm.abs.i8",
-        HirType::I16 => "llvm.abs.i16",
-        HirType::I32 => "llvm.abs.i32",
-        HirType::I64 => "llvm.abs.i64",
+        HirType::I8 => INTR_ABS_I8,
+        HirType::I16 => INTR_ABS_I16,
+        HirType::I32 => INTR_ABS_I32,
+        HirType::I64 => INTR_ABS_I64,
         _ => return Err(internal_err(msg::SREM_ABS_UNSUPPORTED_TY)),
     };
     let bool_ty = cg.context.bool_type();

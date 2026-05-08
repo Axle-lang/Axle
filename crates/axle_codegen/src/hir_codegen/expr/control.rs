@@ -160,8 +160,8 @@ fn seal_branches_with_phi<'ctx, 'hir>(
                     ev.get_type(),
                 )));
             }
-            let t_exit = require_branch_exit(t_exit, "then")?;
-            let e_exit = require_branch_exit(e_exit, "else")?;
+            let t_exit = require_branch_exit(t_exit, labels::DIAG_BRANCH_THEN)?;
+            let e_exit = require_branch_exit(e_exit, labels::DIAG_BRANCH_ELSE)?;
             let phi = cg.mcg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
             phi.add_incoming(&[
                 (&tv as &dyn BasicValue<'ctx>, t_exit),
@@ -169,8 +169,8 @@ fn seal_branches_with_phi<'ctx, 'hir>(
             ]);
             Ok(phi.as_basic_value())
         }
-        (Some(v), None) => single_incoming_phi(cg, ty, v, t_exit, "then"),
-        (None, Some(v)) => single_incoming_phi(cg, ty, v, e_exit, "else"),
+        (Some(v), None) => single_incoming_phi(cg, ty, v, t_exit, labels::DIAG_BRANCH_THEN),
+        (None, Some(v)) => single_incoming_phi(cg, ty, v, e_exit, labels::DIAG_BRANCH_ELSE),
         (None, None) => {
             cg.mcg.builder.build_unreachable()?;
             Ok(cg.zero_of(ty))

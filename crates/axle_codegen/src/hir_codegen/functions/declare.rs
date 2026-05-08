@@ -25,21 +25,19 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
         .function_type(&effective_return, &param_types)?;
     let llvm_fn = cg.mcg.module.add_function(&f.name, fn_ty, None);
     inline_hint::apply_if_trivial(cg.context, llvm_fn, f);
-    // Audit-opt P1.7: layer `inlinehint` over slightly-bigger
-    // helpers (audit 3.2.22). The legacy `inline_hint` keeps
-    // emitting `alwaysinline` on the strict trivial shape; this
-    // adds a soft suggestion for short multi-stmt bodies.
+    // `inlinehint` over slightly-bigger helpers — `inline_hint`
+    // keeps emitting `alwaysinline` on the strict trivial shape;
+    // `fn_attrs` layers a soft suggestion for short multi-stmt bodies.
     fn_attrs::apply(cg.context, llvm_fn, f);
     param_attrs::apply(cg.context, llvm_fn, &f.params);
-    // Audit-opt P1.1: derive nonnull / noundef from the HIR
-    // ownership type (3.2.1, 3.2.8). Runs alongside the legacy
-    // `param_attrs::apply` (the @noalias path) which keeps
-    // emitting per-annotation noalias until P1.2 widens the rule.
+    // Derive `nonnull` / `noundef` from the HIR ownership type.
+    // Runs alongside `param_attrs::apply`, which still emits
+    // per-annotation `noalias`.
     nullness::apply(cg.context, llvm_fn, &f.params);
-    // Audit-opt P1.2: widen `noalias` to every `own<T>` parameter
-    // (audit 3.2.4). The Axle borrow / ownership checker forbids
-    // passing the same pointer through two `own` params at one
-    // call site, so the LLVM-level invariant holds by construction.
+    // Widen `noalias` to every `own<T>` parameter. The Axle borrow /
+    // ownership checker forbids passing the same pointer through two
+    // `own` params at one call site, so the LLVM invariant holds by
+    // construction.
     aliasing::apply(cg.context, llvm_fn, &f.params);
     apply_nounwind_if_pure(cg, llvm_fn, f);
     apply_purity_attrs(cg, llvm_fn, f);

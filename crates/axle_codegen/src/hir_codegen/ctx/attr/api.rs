@@ -1,14 +1,10 @@
 //! Single source of truth for every LLVM attribute attached by the
 //! codegen. See the parent module for rationale.
 
-// A2-A7 of the codegen-audit migration progressively consume each
-// helper here. While the migration is in flight, helpers may be
-// flagged as dead by the lint; the allow scope is local to this
-// module so unrelated dead code elsewhere still surfaces. After the
-// last migration commit (A7) the helpers that remain unused
-// (`add_call_enum`, `add_param_dereferenceable`, `add_fn_string`)
-// stay deliberately unused — they're forward-compat surface for the
-// audit-opt P1.x cohort.
+// `add_call_enum`, `add_param_dereferenceable`, and `add_fn_string`
+// stay deliberately unused — they're forward-compat surface for
+// future LLVM-attribute work. The `allow` scope is local to this
+// module so unrelated dead code elsewhere still surfaces.
 #![allow(dead_code)]
 
 use inkwell::attributes::{Attribute, AttributeLoc};

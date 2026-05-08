@@ -56,10 +56,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             None => self.mcg.builder.position_at_end(entry),
         }
         let alloca = self.mcg.builder.build_alloca(ty, name)?;
-        // Audit 3.1.8: emit `llvm.lifetime.start` right next to the
-        // alloca and remember the slot so the matching `.end` fires
-        // on every clean function-exit. Cheap no-op when the type is
-        // unsized.
+        // Emit `llvm.lifetime.start` right next to the alloca and
+        // remember the slot so the matching `.end` fires on every
+        // clean function-exit. Cheap no-op when the type is unsized.
         let slot = LifetimeSlot { ptr: alloca, ty };
         lifetime::emit_start(self.context, &self.mcg.module, &self.mcg.builder, slot);
         self.state.lifetime_slots.push(slot);

@@ -138,10 +138,10 @@ fn lower_llvm_call<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lowered = cg.lower_args(args)?;
     let site = cg.mcg.builder.build_call(fn_val, &lowered, LL_CALL)?;
-    // Audit-opt P1.5: stamp the LLVM `tail` qualifier on call sites
-    // sema proved are in tail position. The qualifier permits (but
-    // doesn't force) tail-call optimisation; the strict `musttail`
-    // path lands with P3.11 once the frontend can verify ABI match.
+    // Stamp the LLVM `tail` qualifier on call sites sema proved
+    // are in tail position. The qualifier permits (but doesn't
+    // force) tail-call optimisation; the strict `musttail` form
+    // is left for a later pass that can verify ABI match.
     if cg.hir.tail_call_sites.contains(&expr_id) {
         site.set_tail_call(true);
     }

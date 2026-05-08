@@ -225,8 +225,8 @@ fn arith_float<'ctx, 'hir>(
         ArithOp::Div => b.build_float_div(l, r, labels::LL_FDIV)?,
         ArithOp::Mod => b.build_float_rem(l, r, labels::LL_FREM)?,
     };
-    // Audit-opt P1.3: stamp the function's FpMode flag bundle on
-    // the freshly-built float instruction.
+    // Stamp the function's FpMode flag bundle on the freshly-built
+    // float instruction.
     super::optimization::fast_math::apply_to_float(result, cg.state.current_fp_mode);
     Ok(result)
 }
@@ -273,8 +273,8 @@ pub(super) fn cmp<'ctx, 'hir>(
             r.into_float_value(),
             labels::LL_FCMP,
         )?;
-        // Audit-opt P1.3: float compares accept fast-math flags too;
-        // stamp via the underlying instruction.
+        // Float compares accept fast-math flags too; stamp via the
+        // underlying instruction.
         if let Some(inst) = cmp_result.as_instruction() {
             super::optimization::fast_math::apply_to_instruction(inst, cg.state.current_fp_mode);
         }

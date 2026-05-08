@@ -63,10 +63,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.emit_pending_cleanups()?;
         super::functions::emit_arena_reset_if_used(self)?;
 
-        // Audit 3.1.9: close every alloca lifetime registered during
-        // body emission. Cloning into a local Vec lets the borrow on
-        // `self.state` end before `self.mcg.{module,builder}` are
-        // re-borrowed inside `emit_end`.
+        // Close every alloca lifetime registered during body emission.
+        // Cloning into a local Vec lets the borrow on `self.state` end
+        // before `self.mcg.{module,builder}` are re-borrowed inside
+        // `emit_end`.
         let slots = self.state.lifetime_slots.to_vec();
         for slot in slots {
             lifetime::emit_end(self.context, &self.mcg.module, &self.mcg.builder, slot);

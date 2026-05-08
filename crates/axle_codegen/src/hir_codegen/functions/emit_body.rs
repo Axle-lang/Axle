@@ -52,9 +52,9 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         None
     };
     emit.state.current_class = f.kind.class().map(|tid| tid.0);
-    // Audit-opt P1.3: snapshot the function's FP mode so every
-    // `build_float_*` lowering can stamp the matching fast-math
-    // flag bundle on the resulting instruction.
+    // Snapshot the function's FP mode so every `build_float_*`
+    // lowering can stamp the matching fast-math flag bundle on
+    // the resulting instruction.
     emit.state.current_fp_mode = f.fp_mode;
     // Snapshot each local's sema-decided storage class so
     // `lower_variable_decl` can short-circuit alloca emission for

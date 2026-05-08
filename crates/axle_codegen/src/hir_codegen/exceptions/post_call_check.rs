@@ -59,11 +59,11 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx, 'hir>(
         .mcg
         .builder
         .build_conditional_branch(has_exc, unwind_bb, normal_bb)?;
-    // Audit-opt P1.6: tag the unwind path as cold (1 / 2000) so
-    // LLVM's CFG layout pushes the propagation block out of the
-    // hot path. Critical for the polling model — without the
-    // hint, the branch predictor + block reordering treat the two
-    // edges as equally likely.
+    // Tag the unwind path as cold (1 / 2000) so LLVM's CFG layout
+    // pushes the propagation block out of the hot path. Critical
+    // for the polling model — without the hint, the branch
+    // predictor + block reordering treat the two edges as equally
+    // likely.
     branch_weights::attach(cg.context, branch_inst, BranchProfile::ExceptionUnwind);
 
     // Unwind path.
