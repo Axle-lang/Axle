@@ -19,7 +19,9 @@
 
 use axle_hir::HirProgram;
 
-use super::{const_fold, dce, escape, inline_trivial, peephole, slot_class, strength_reduce};
+use super::{
+    abs_idiom, const_fold, dce, escape, inline_trivial, peephole, slot_class, strength_reduce,
+};
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical
 /// preset is [`TransformsToggle::for_opt_level`].
@@ -163,6 +165,12 @@ pub fn run_pre_check(program: &mut HirProgram, config: &PipelineConfig) {
     }
     if t.peephole {
         peephole::run(program);
+        // `abs_idiom` is the statement-pair sibling of the
+        // expression-level `peephole` pass — same conceptual
+        // responsibility (canonicalise an expensive-but-recognisable
+        // shape into a cheaper form), so it shares the toggle.
+        // Audit `AXLE_HIR_AUDIT_REPORT.md` §3.4.
+        abs_idiom::run(program);
     }
     // const_propagate — P3.x.
 

@@ -73,14 +73,17 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
         }
         // Lambda / Import call targets are *deliberately* not
         // lowered yet — they're a missing
-        // feature, not a compiler bug. `Unsupported` carries that
-        // intent through to the user-facing diagnostic; `Internal`
-        // would have surfaced as "compiler bug, please report",
-        // misleading anyone who calls a closure or an unresolved
-        // imported symbol.
-        HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => Err(unsupported(
-            msg::call_target_not_implemented(std::mem::discriminant(target)),
-        )),
+        // Lambda is rejected by sema's
+        // `checks::unsupported_features` with E0700 — reaching this
+        // arm means the check was bypassed. Import targets are
+        // deliberately left as a sema-time citizen (deferred
+        // link-time resolution); codegen surfaces `Unsupported`
+        // until proper Import lowering lands. Audit
+        // `AXLE_HIR_AUDIT_REPORT.md` §4.6.
+        HirCallTarget::Lambda(_) => Err(internal_err(msg::LAMBDA_LEAKED_PAST_SEMA)),
+        HirCallTarget::Import(_) => Err(unsupported(msg::call_target_not_implemented(
+            std::mem::discriminant(target),
+        ))),
     }
 }
 

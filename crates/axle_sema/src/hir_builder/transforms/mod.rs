@@ -3,6 +3,7 @@
 //! parameter / local slot kinds. Each pass mutates the `HirProgram`
 //! in place and runs after the lower / sema-check phase.
 
+pub mod abs_idiom;
 pub mod const_fold;
 pub mod dce;
 pub mod escape;

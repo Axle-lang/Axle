@@ -11,6 +11,10 @@ pub const BUILTIN_NAMES: &[&str] = &[
     fn_name::EXIT,
     fn_name::SLEEP,
     fn_name::NOW,
+    // Synthesised by sema's `transforms::peephole::run` when it
+    // collapses `let v = x % c; if v < 0 { v = -v; }` into
+    // `let v = abs(x % c)`. Index 5 — append-only.
+    fn_name::ABS,
 ];
 
 pub fn id_for(name: &str) -> Option<BuiltinId> {

@@ -1,14 +1,15 @@
 //! HIR statement dispatcher — routes each `HirStmtKind` to its
 //! shape-specific lowerer in a sibling module.
 //!
-//! `lower_block` runs the multi-statement peephole pass first
-//! (`srem_abs_peephole`, …), then dispatches each remaining
-//! statement through `lower`. Both entry points sit here because
-//! the per-shape lowerings (`if_stmt`, `switch_stmt`, …) recurse
-//! back into `lower_block` to walk their bodies.
+//! `lower_block` walks `block.stmts` in source order and dispatches
+//! each statement through `lower`. The multi-statement peephole that
+//! used to live here (`srem_abs_peephole`) was retired in audit
+//! `AXLE_HIR_AUDIT_REPORT.md` §3.4 in favour of a sema-side rewrite
+//! (`axle_sema::hir_builder::transforms::abs_idiom`) that produces a
+//! single `Call(Builtin(abs), [e % c])` statement codegen lowers via
+//! the standard builtin path.
 
 use super::dispatch_expr as expr;
-use super::ops::srem_abs_peephole;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
@@ -28,30 +29,14 @@ pub(in crate::hir_codegen) fn lower_block<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     block: &HirBlock,
 ) -> Result<(), CodegenError> {
-    let mut i = 0;
-    while i < block.stmts.len() {
-        // Multi-statement peepholes run before the regular per-stmt
-        // lowering. Each peephole inspects `block.stmts[i..]` and
-        // returns the number of statements it consumed (0 for a
-        // miss). Currently registered:
-        //   * srem-then-abs (`let v = e % c; if (v < 0) v = -v;`)
-        //     → single `@llvm.abs.iN(%srem)` call.
-        let consumed = srem_abs_peephole::try_lower_pair(cg, &block.stmts[i..])?;
-        if consumed > 0 {
-            i += consumed;
-            if cg.current_block_is_terminated() {
-                return Ok(());
-            }
-            continue;
-        }
-        lower(cg, &block.stmts[i])?;
+    for stmt in &block.stmts {
+        lower(cg, stmt)?;
         if cg.current_block_is_terminated() {
             // Further statements are dead code — the HIR may still
             // carry them, but LLVM requires a fresh block before
             // more instructions can be emitted.
             return Ok(());
         }
-        i += 1;
     }
     // Trailing expression (invariant I11). We evaluate it for its
     // side effects and leave its value on the stack for the caller
@@ -142,7 +127,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { try_block, catches }) => {
             super::exceptions::try_catch_stmt(cg, try_block, catches)
         }
-        HirStmtKind::TryResources(_) => Err(unsupported(msg::UNSUPPORTED_TRY_RESOURCES)),
+        // Sema's `checks::unsupported_features` rejects with E0703
+        // before codegen runs (audit `AXLE_HIR_AUDIT_REPORT.md`
+        // §4.6); reaching this arm means the check was skipped.
+        HirStmtKind::TryResources(_) => Err(internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)),
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { lock, body }) => {
             super::synchronized::synchronized_stmt(cg, lock.as_ref(), body)
         }
@@ -156,7 +144,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             Ok(())
         }
         HirStmtKind::SuperCall(sc) => super::super_call::super_call(cg, sc),
-        HirStmtKind::Unset(_) => Err(unsupported(msg::UNSUPPORTED_UNSET)),
+        // Same rationale: rejected by sema with E0704.
+        HirStmtKind::Unset(_) => Err(internal_err(msg::UNSET_LEAKED_PAST_SEMA)),
         HirStmtKind::NestedItem(item) => match item {
             // Nested functions are lifted to the top of
             // `HirProgram.functions` during HIR construction — the
@@ -164,7 +153,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             // function walk, so the nest-point marker is a no-op
             // for codegen purposes.
             axle_hir::NestedItemRef::Function(_) => Ok(()),
-            axle_hir::NestedItemRef::Type(_) => Err(unsupported(msg::UNSUPPORTED_NESTED_TYPE)),
+            // Sema rejects with E0705.
+            axle_hir::NestedItemRef::Type(_) => {
+                Err(internal_err(msg::NESTED_TYPE_LEAKED_PAST_SEMA))
+            }
         },
         HirStmtKind::Error => Err(internal_err(msg::HIR_STMT_ERROR_REACHED_CODEGEN)),
     }

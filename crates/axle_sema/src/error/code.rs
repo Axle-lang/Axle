@@ -81,6 +81,24 @@ pub enum ErrorCode {
     /// Double-await on the same future handle — each `Future<T>`
     /// is a one-shot consumable. T-04 / P4.5.
     E0510,
+    /// Lambda / closure not yet implemented — sema rejects with a
+    /// span before codegen sees the expression. Audit
+    /// `AXLE_HIR_AUDIT_REPORT.md` §4.6 / §6.1.
+    E0700,
+    /// Async block at expression position not yet implemented.
+    /// `spawn fn(...)` and `future.await()` are supported; `async {
+    /// … }` blocks are not.
+    E0701,
+    /// `try (resource) { body }` (try-with-resources) not yet
+    /// implemented — the RAII-style resource cleanup is queued.
+    E0703,
+    /// `unset(x)` statement not yet implemented — the runtime
+    /// semantics for forcing a binding out of scope aren't pinned.
+    E0704,
+    /// Nested type declaration (`class` / `struct` / `interface`
+    /// inside a function body) not yet implemented — only nested
+    /// `fn` is lifted to a top-level item today.
+    E0705,
 }
 
 impl fmt::Display for ErrorCode {

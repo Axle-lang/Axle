@@ -306,6 +306,13 @@ pub mod fn_name {
     pub const PRINT: &str = "print";
     pub const PRINTLN: &str = "println";
 
+    /// `abs(x)` — integer absolute value, lowered to `@llvm.abs.iN`.
+    /// Synthesised by sema's `transforms::peephole::run` when it
+    /// matches the `let v = e % c; if v < 0 { v = -v; }` pair on a
+    /// signed integer with a positive literal divisor. Audit
+    /// `AXLE_HIR_AUDIT_REPORT.md` §3.4.
+    pub const ABS: &str = "__axle_abs";
+
     /// Program entry-point name. Emitted as-is by codegen (never mangled);
     /// treated specially in `effective_return_type` (`i32` even if
     /// the user declared `void`).

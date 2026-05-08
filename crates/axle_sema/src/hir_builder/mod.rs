@@ -239,6 +239,13 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // Linear-use analysis on `Future<T>` handles — reject
         // a second `await` on the same one-shot binding (E0510).
         checks::double_await::check(&ctx.program, &mut errors);
+        // Audit AXLE_HIR_AUDIT_REPORT §4.6 / §6.1: reject HIR shapes
+        // codegen doesn't yet lower (lambdas, async blocks, try-with-
+        // resources, unset, nested type decls, top-level globals,
+        // unresolved imports) with a span. E0700-E0706. Without this
+        // walker, codegen would surface a spanless
+        // `CodegenError::Unsupported`.
+        checks::unsupported_features::check(&ctx.program, &mut errors);
 
         // Phase B (inlining half) + Phase F. Trivial inliner runs
         // AFTER the safety walkers — an inlined body could surface
