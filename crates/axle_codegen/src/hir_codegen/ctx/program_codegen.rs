@@ -178,6 +178,27 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.mcg.module
     }
 
+    /// Audit-cg PF.1: single answer to *"is this `TypeId` a stdlib
+    /// handle class?"* — the question previously asked at four
+    /// scattered call sites (`types.rs`, `allocation.rs`, and
+    /// twice in `concurrency/spawn.rs`) by reaching into
+    /// `hir.stdlib_handle_classes` directly. Funnelling through
+    /// this helper gives the rest of the codegen one place to
+    /// patch when the heuristic gains nuance (additional handle
+    /// kinds, per-module gating, …).
+    pub(crate) fn is_stdlib_handle(&self, class_id: axle_hir::TypeId) -> bool {
+        self.hir.stdlib_handle_classes.contains(&class_id)
+    }
+
+    /// Audit-cg PF.2: single answer to *"can this callee throw?"*.
+    /// Wraps `hir.may_throw_for(fid)` with the same pessimistic
+    /// fallback (sema marks every native / unresolved fn as
+    /// may-throw) the legacy direct call expected. Migrated sites:
+    /// `calls.rs`, `allocation.rs`.
+    pub(crate) fn callee_may_throw(&self, fid: axle_hir::FunctionId) -> bool {
+        self.hir.may_throw_for(fid)
+    }
+
     /// Reset all per-function ("EmitState"-shape) fields to their
     /// fresh-function defaults.
     ///

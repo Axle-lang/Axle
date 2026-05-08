@@ -126,7 +126,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                     // The thunk's GEP unpack assumes pointer-typed
                     // receivers, so reject the handle classes
                     // explicitly with a pointed diagnostic.
-                    if cg.hir.stdlib_handle_classes.contains(&class) {
+                    if cg.is_stdlib_handle(class) {
                         return Err(unsupported(msg::SPAWN_HANDLE_CLASS_METHOD));
                     }
                     cg.resolve_method(class, method)?
@@ -149,7 +149,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
             ))
         }
         HirExprKind::HeapAlloc(alloc) => {
-            if cg.hir.stdlib_handle_classes.contains(&alloc.ty) {
+            if cg.is_stdlib_handle(alloc.ty) {
                 return Err(unsupported(msg::SPAWN_HANDLE_CLASS_CTOR));
             }
             let struct_ty = cg

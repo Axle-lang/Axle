@@ -205,7 +205,7 @@ pub(super) fn heap_alloc<'ctx, 'hir>(
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if cg.hir.stdlib_handle_classes.contains(&ty) {
+    if cg.is_stdlib_handle(ty) {
         return stdlib_handle_new(cg, ty, args);
     }
     build_alloc(cg, AllocKind::Heap, ty, args)
@@ -352,7 +352,7 @@ fn invoke_ctor<'ctx, 'hir>(
         // user fn — consult `may_throw` to decide whether the
         // post-call check is needed. Pure ctors (e.g. `constructor(x:
         // i32) { this.x = x }`) get no instrumentation.
-        if cg.hir.may_throw_for(ctor_fid) {
+        if cg.callee_may_throw(ctor_fid) {
             super::exceptions::emit_post_call_unwind_check(cg)?;
         }
     }

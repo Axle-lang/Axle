@@ -65,7 +65,7 @@ fn apply_nounwind_if_pure<'ctx, 'hir>(
     if f.is_native {
         return;
     }
-    if cg.hir.may_throw_for(f.id) {
+    if cg.callee_may_throw(f.id) {
         return;
     }
     attr::api::add_fn_enum(cg.context, llvm_fn, "nounwind");
