@@ -6,6 +6,25 @@
 
 ---
 
+## ✅ ÉTAT 2026-05-08 — phases largement appliquées
+
+| Phase | Statut | Notes |
+|---|---|---|
+| **A** Centralisation poseurs d'attributs LLVM | ✅ FAIT | `ctx/attr/api.rs` + `ctx/attr/names.rs` ; les 6 helpers dupliqués collapsés ; `optimization/llvm_attrs.rs` retiré |
+| **B** Renommage `stubs.rs` | ✅ FAIT | `range_binary` extrait vers `expr/range_value.rs` ; `expr/stubs.rs` réduit aux vrais stubs (37 lignes) |
+| **C** Chaîne unwind unifiée | ✅ FAIT | `ctx/cleanup/unwind_chain::run` consommé par `exit`, `throw_stmt`, `unwind::emit_unwind_propagation`, `unwind::rethrow_exception` |
+| **D** Encapsuler les caches per-block | ❌ À FAIRE | `cache_api.rs::rotate_caches_for_current_block` existe ; pas de `BlockCacheRegistry` typé |
+| **E** Splitter les dispatchers | ⚠️ PARTIEL | `expr/leaves/{string_literal, locals}.rs` extraits ; `stmt/dispatcher.rs` splitté ; littéraux numériques restent inline dans `dispatch_expr` |
+| **F1-F2** Helpers `is_stdlib_handle` / `callee_may_throw` | ✅ FAIT | Méthodes sur `ProgramCodegen` |
+| **F3-F6** Extractions diverses | ❌ À FAIRE | `array_receiver_ptr` non centralisé ; `is_array_element_target` toujours dans `assignment/assign.rs` ; `arith_op_tag` toujours dans `ops/mod.rs` ; `emit_cleanup` toujours dans `synchronized.rs` |
+| **G** Garde-fou runtime générique | ✅ FAIT | `runtime::call_builder::emit_runtime_guard` consommé par `malloc_array` + `sdiv_guard` |
+| **H** Layout spawn args partagé | ❌ À FAIRE | Pas de `SpawnArgsLayout` ; spawn.rs et thunk.rs dérivent indépendamment |
+| **I** Robustification non-fonctionnelle | ❓ partiel | À auditer cas par cas |
+
+Les sections §2-§7 ci-dessous décrivent l'état pré-refonte ; lecture historique uniquement. La roadmap §8 est partiellement caduque — les phases A/B/C/F1-F2/G ne sont plus à exécuter.
+
+---
+
 ## 1. Synthèse exécutive — TL;DR
 
 `hir_codegen` est solide sur le fond. La pipeline 3-pass (déclaration des types → déclaration des fonctions → émission des corps) tient la route. Les invariants sema↔codegen sont formalisés. Les caches per-block sont documentés. Les chemins d'erreur passent par des constantes centralisées.
@@ -1397,65 +1416,17 @@ allocation::heap_alloc(cg, ty, args)                                      [alloc
 
 > **Règle absolue :** chaque step préserve les tests existants (unit + valid `.axle` + `is_failed`). Aucune nouvelle feature. Chaque step est *atomique* — peut shipper seul, sans casser le suivant.
 
-### Phase A — Centralisation des poseurs d'attributs LLVM
+### Phase A — Centralisation des poseurs d'attributs LLVM ✅ FAIT
 
-**A1. Activer `optimization/llvm_attrs.rs`** *(petit)*
-- Retirer `#![allow(dead_code)]`.
-- Renommer module et déplacer dans `ctx/attr/api.rs`.
-- API publique : `add_fn_enum`, `add_fn_string`, `add_param_enum`, `add_param_dereferenceable`, `add_call_enum`.
-- Ajouter `debug_assert!(kind != 0, "unknown LLVM attribute: {name}")`.
+`ctx/attr/api.rs` + `ctx/attr/names.rs` collapsent les 6 helpers ; `optimization/llvm_attrs.rs` retiré ; `debug_assert!(kind != 0, ...)` en place.
 
-**A2. Migrer `inline_hint.rs`** *(trivial)*
-- Remplacer le helper local par `ctx::attr::add_fn_enum(cg, llvm_fn, "alwaysinline")`.
+### Phase B — Renommer `stubs.rs` ✅ FAIT
 
-**A3. Migrer `optimization/fn_attrs.rs`** *(trivial)*
-- Idem.
+`range_binary` extrait vers `expr/range_value.rs` ; `expr/stubs.rs` réduit aux 37 lignes des vrais stubs (`async_block`, `lambda`).
 
-**A4. Migrer `optimization/param_attrs/{aliasing,nullness,safety}.rs`** *(trivial)*
-- Tous les `add_param_enum_attr` remplacés par `ctx::attr::add_param_enum`.
+### Phase C — Chaîne unwind unifiée ✅ FAIT
 
-**A5. Migrer `param_attrs.rs` (legacy)** *(trivial)*
-- Garder le fichier (la sémantique `@noalias` annotation reste distincte d'`own<T>`).
-- Remplacer son helper local par `ctx::attr::add_param_enum`.
-
-**A6. Migrer `functions/declare.rs::apply_nounwind_if_pure`** *(trivial)*
-- Le pattern direct inline disparaît → `ctx::attr::add_fn_enum(cg, llvm_fn, "nounwind")`.
-
-**Bénéfice net.** Sept sites devenus zéro. Un changement d'inkwell = un seul edit. Tests CI capturent les régressions LLVM-version (debug_assert).
-
----
-
-### Phase B — Renommer `stubs.rs`
-
-**B1. Extraire `range_binary` vers `range_value.rs`** *(simple)*
-- Fichier dédié au lowering Range<T>-as-value.
-- Mise à jour de `dispatch_expr.rs` : `super::range_value::range_binary`.
-
-**B2. Réduire `stubs.rs` aux vrais stubs** *(trivial)*
-- Garde uniquement `async_block`, `lambda` (et ce qui s'ajoute à l'avenir).
-
-**Bénéfice.** Le fichier `stubs.rs` mérite enfin son nom. Un dev cherche le lowering Range → trouve `range_value.rs` au premier coup d'œil.
-
----
-
-### Phase C — Chaîne unwind unifiée
-
-**C1. Créer `ctx/cleanup/unwind_chain.rs`** *(petit)*
-- Une seule fonction `run(cg)` qui fait `flush_pending_defers + emit_pending_cleanups + emit_arena_reset_if_used`.
-
-**C2. Migrer `exit::emit_function_exit`** *(trivial)*
-- Appelle `unwind_chain::run`.
-
-**C3. Migrer `throw_stmt` (abort path)** *(trivial)*
-- Remplace les trois lignes manuelles par `cleanup::unwind_chain::run(cg)?`.
-
-**C4. Migrer `unwind::emit_unwind_propagation`** *(trivial)*
-- Idem.
-
-**C5. Migrer `unwind::rethrow_exception` (no outer)** *(trivial)*
-- Idem.
-
-**Bénéfice.** Quatre sites au lieu de quatre implémentations. Demain on ajoute "release arena_refs locaux" = un edit.
+`ctx/cleanup/unwind_chain::run` consommé par les 4 sites (`exit`, `throw_stmt`, `emit_unwind_propagation`, `rethrow_exception`).
 
 ---
 
@@ -1505,42 +1476,21 @@ allocation::heap_alloc(cg, ty, args)                                      [alloc
 
 ---
 
-### Phase F — Extractions diverses
+### Phase F — Extractions diverses ⚠️ PARTIEL
 
-**F1. Helper `cg.is_stdlib_handle(class_id)`** *(trivial)*
-- Méthode sur `ProgramCodegen`.
-- Migrer les 4 sites (types.rs, allocation.rs, spawn.rs ×2).
+**F1, F2 ✅ FAIT** : `cg.is_stdlib_handle(class_id)` et `cg.callee_may_throw(fid)` existent sur `ProgramCodegen`.
 
-**F2. Helper `cg.callee_may_throw(fid)`** *(trivial)*
-- Méthode sur `ProgramCodegen`.
-- Migrer calls.rs et allocation.rs.
-
-**F3. Helper `cg.array_receiver_ptr(expr)`** *(petit)*
-- Encapsule receiver_base_ptr + cache heap-ptr.
-- Migrer `mem/index.rs::receiver_base_ptr` et `loops/idiom.rs::resolve_array_buffer_ptr`.
-
-**F4. Déplacer `is_array_element_target` vers `array_storage.rs`** *(trivial)*
-
-**F5. Déplacer `arith_op_tag` vers `ArithCacheKey::for_op`** *(trivial)*
-
-**F6. Déplacer `emit_cleanup` vers `cleanup/`** *(petit)*
-- Crée `cleanup/dispatch.rs` (fn `emit_cleanup`).
-- `synchronized.rs` ne contient plus que la sémantique mutex.
+**F3-F6 à faire** :
+- F3 : `cg.array_receiver_ptr(expr)` — `mem/index.rs::receiver_base_ptr` et `loops/idiom.rs::resolve_array_buffer_ptr` toujours indépendants.
+- F4 : déplacer `is_array_element_target` vers `array_storage.rs`.
+- F5 : `arith_op_tag` → `ArithCacheKey::for_op`.
+- F6 : déplacer `emit_cleanup` vers `cleanup/dispatch.rs` (laisser `synchronized.rs` parler uniquement de mutex).
 
 ---
 
-### Phase G — Garde-fou runtime générique
+### Phase G — Garde-fou runtime générique ✅ FAIT
 
-**G1. Créer `runtime_call::emit_runtime_guard`** *(moyen)*
-- Signature : `(cg, build_condition, panic_msg, label_prefix) -> Result<()>`.
-- Encapsule le pattern `panic_bb + ok_bb + cond_branch + emit_panic_msg + position_at_end`.
-
-**G2. Migrer `mem/malloc_array.rs::emit_array_size_guard`** *(petit)*
-- Remplacer le pattern manuel par `emit_runtime_guard`.
-
-**G3. Migrer `ops/mod.rs::emit_signed_div_guard`** *(petit)*
-
-**Bénéfice.** Tous les futurs garde-fous (overflow add/sub/mul, null deref check, bounds check) passent par un seul site.
+`runtime::call_builder::emit_runtime_guard` consommé par `malloc_array::emit_array_size_guard` et `ops::emit_signed_div_guard`.
 
 ---
 

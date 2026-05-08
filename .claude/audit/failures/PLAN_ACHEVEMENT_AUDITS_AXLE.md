@@ -1,6 +1,6 @@
 # PLAN D'ACHÈVEMENT DES AUDITS AXLE — RESTE À FAIRE
 
-**Contexte** : Trois audits ont été menés (audit1 structurel ~2500 lignes, audit2 complémentaire ~1170 lignes, audit_notation chiffré). ~75% du contenu critique a déjà été appliqué dans la codebase. Ce document liste **uniquement ce qui reste à faire**, avec tous les détails nécessaires pour exécution autonome (Claude Code n'a pas accès aux 3 audits sources).
+**Contexte** : Trois audits ont été menés (audit1 structurel ~2500 lignes, audit2 complémentaire ~1170 lignes, audit_notation chiffré). La majorité du contenu critique a déjà été appliqué dans la codebase. Ce document liste **uniquement ce qui reste à faire** ; voir la section "Items confirmés appliqués" en fin de doc pour ce qui a été shipé.
 
 **Objectif** : Passer la note globale de ~78-82/100 actuelle à **85+/100** en finalisant les bugs résiduels et les dettes architecturales restantes.
 
@@ -31,172 +31,23 @@
 
 # 🔴 PRIORITÉ 1 — VRAIS BUGS LATENTS NON FIXÉS
 
-Ces 3 points sont des **bugs effectifs** documentés dans les audits qui n'ont pas été corrigés. À traiter en premier.
+Bugs effectifs documentés dans les audits. P1.1 et P1.2 sont confirmés appliqués (cf. fin de doc) ; P1.3 partiellement appliqué.
 
 ---
 
-## **TÂCHE P1.1 — B-SEMA-02 : `consume::check` est branch-blind**
+## **TÂCHE P1.3 — B-CG-03 : `flush_pending_defers` snapshot/restore complet**
 
-### Problème
-La pass E0280 (`own<T>` consommé plus d'une fois) compte les sites de consommation linéairement, sans tenir compte du flow de contrôle.
+### Statut
+Le fix immédiat (re-push du stmt sur Err) est en place dans `cleanup_chain.rs::flush_pending_defers`. Le snapshot/restore complet de `EmitState` (entries déjà pop des frames adjacents, caches mi-consommés) reste à faire — gated sur P3.1 (split d'`EmitState` qui rendra la `snapshot()` API naturelle).
 
-```axle
-fn f(own<Box> b) {
-    if (cond) { consume(b); }
-    else      { consume(b); }
-}
-```
-
-`b` est consommé **exactement une fois** sur tout chemin (chaque branche fait une consommation). Mais `consume::check` voit deux occurrences syntaxiques de `consume(b)` et fire un **faux-positif E0280**.
-
-Le tracker flow-sensitive (`ownership/flow/*.rs`) couvre ce cas correctement, mais il est gated derrière le flag `--check-flow-ownership` (dans `AnalyzeOptions`) qui est par défaut `false`. Le check par défaut reste `consume::check` qui produit le faux-positif.
-
-### Localisation
-- `crates/axle_sema/src/hir_builder/checks/ownership/consume.rs` (le check branch-blind)
-- `crates/axle_sema/src/hir_builder/checks/ownership/flow/` (le tracker correct, mais gated)
-- `crates/axle_sema/src/hir_builder/mod.rs` lignes ~104, 126, 139 où `check_flow_ownership: false` par défaut
-- `crates/axle_sema/src/hir_builder/ctx/lower_ctx.rs` ligne ~111 : `check_flow_ownership: false`
-
-### Solution recommandée (option a de l'audit)
-**Faire de `flow` le check par défaut, et retirer `consume::check` (ou le réduire au cas trivial)**.
-
-Étapes :
-1. Passer `check_flow_ownership` à `true` par défaut dans tous les call sites
-2. Retirer `consume::check` du pipeline OU le restreindre uniquement aux cas "trivialement linéaires" (no branching) avec un message d'erreur qui dit "use flow-sensitive check for branchy code"
-3. Vérifier que les tests existants `tests/samples/compile_fail/ownership/*` continuent à fire les bons E0280
-
-### Solution alternative (option b)
-Garder les deux checks, mais détecter le pattern if/else avant `consume::check` et le déléguer au flow tracker. Plus complexe.
-
-### Tests à ajouter
-- `tests/samples/compile_pass/ownership/own_in_if_else.axle` :
-  ```axle
-  fn drop_one_branch(own<Box> b, cond: bool) : void {
-      if (cond) { drop(b); }
-      else      { drop(b); }
-  }
-  ```
-  Doit compiler sans E0280.
-
-- `tests/samples/compile_fail/ownership/double_consume_linear.axle` :
-  ```axle
-  fn double_drop(own<Box> b) : void {
-      drop(b);
-      drop(b); // EXPECT_ERROR: E0280
-  }
-  ```
-  Doit toujours fire E0280.
-
-### Validation
-```bash
-cargo test --workspace
-cargo run -p axle_cli -- build tests/samples/compile_pass/ownership/own_in_if_else.axle
-# Doit compiler sans erreur
-```
-
-### Pièges
-- Le flow tracker peut produire des faux-positifs dans d'autres cas (cf. P1.2 / B-SEMA-06). Bien vérifier que ces cas ne font pas régresser les tests.
-- Si on retire `consume::check` complètement, vérifier que le numéro E0280 reste émis par le flow tracker avec le même message utilisateur.
-
----
-
-## **TÂCHE P1.2 — B-SEMA-06 : Loop fixpoint faux-positifs sur rebind**
-
-### Problème
-Le fixpoint du flow tracker itère 8 fois max, dédupe les errors par `(code, span)`, et `meet` la state à chaque tour. Le `meet` est conservatif : si une iteration consume une variable et la suivante la lit, l'état devient `MaybeConsumed`.
-
-Sur une boucle qui consume + rebind sur chaque iteration :
-```axle
-while (cond) {
-    let new_b = make_box();  // Nouveau binding à chaque iter
-    consume(new_b);
-}
-```
-
-Le fixpoint peut converger sur `MaybeConsumed` pour `new_b` parce que la rebind ne réinitialise pas la state d'un *binding différent à chaque iteration*. Faux-positif E0505.
-
-C'est un cas connu (commentaire dans `walk.rs` mentionne "le binding du body ne survit pas entre iterations") mais le code actuel ne distingue pas un rebind vs. une mutation.
-
-### Localisation
-- `crates/axle_sema/src/hir_builder/checks/ownership/flow/walk.rs::walk_loop_body_fixpoint`
-- `crates/axle_sema/src/hir_builder/checks/ownership/flow/state.rs` (BindingState, meet)
-
-### Solution recommandée
-Lors du `meet` au sortir d'une iteration, **traiter les `LocalId` introduits par un `VariableDecl` à l'intérieur du body comme "scope-local"** et les retirer de l'état avant de meeter.
-
-Implémentation conceptuelle :
-1. Avant chaque iteration du fixpoint, collecter les `LocalId` qui sont introduits par un `VariableDecl` dans le body de la boucle
-2. À la fin de l'iteration, avant de `meet` avec l'état précédent, **retirer** ces `LocalId` de l'état (ils sont scope-local)
-3. Cela demande une analyse de scope locale dans le walker, mais c'est sound
-
-### Tests à ajouter
-- `tests/samples/compile_pass/ownership/loop_rebind_consume.axle` :
-  ```axle
-  fn process_each(items: Array<own<Box>>) : void {
-      let i = 0;
-      while (i < items.length()) {
-          let b = items[i];  // rebind à chaque iter
-          drop(b);            // consume
-          i = i + 1;
-      }
-  }
-  ```
-  Doit compiler.
-
-- `tests/samples/compile_fail/ownership/loop_consume_outer.axle` :
-  ```axle
-  fn double_outer(own<Box> b) : void {
-      while (cond) {
-          drop(b);  // EXPECT_ERROR: E0505 — b consumed in loop
-      }
-  }
-  ```
-  Doit fire E0505.
-
-### Pièges
-- Il faut **vraiment** différencier un binding qui est une declaration locale au body vs. un binding qui est passé en argument à la loop. La position du `VariableDecl` dans l'AST/HIR donne l'info.
-- Attention au cas où le `VariableDecl` est dans un `if` à l'intérieur du body — il reste scope-local au point de vue ownership.
-- Les tests doivent couvrir au minimum 3 cas : (1) rebind interne pur, (2) consume d'une variable externe sans rebind, (3) imbrication if + while.
-
----
-
-## **TÂCHE P1.3 — B-CG-03 : `flush_pending_defers` ne nettoie pas son state sur Err**
-
-### Problème
-La fonction `flush_pending_defers` itère sur `defer_stack.last_mut()`, pop chaque entry et la lower. Si le lowering d'un defer retourne `Err`, le pattern actuel re-push l'entry pour ne pas perdre le state. **Mais d'autres entries déjà pop ne sont pas remises**, et le `pending_cleanups` adjacent (qui a déjà été partiellement consommé) reste dans un état mi-consommé.
-
-Sur la fonction suivante, `assert_per_function_state_clean` panique avec un message qui ne pointe pas vers la cause racine.
-
-### Localisation
-- `crates/axle_codegen/src/hir_codegen/exit.rs::flush_pending_defers`
-- `crates/axle_codegen/src/hir_codegen/exceptions/throw.rs::emit_unwind_propagation` (cherchait avant dans `exceptions.rs::emit_unwind_propagation`)
-
-### Solution recommandée
-Adopter une discipline transactionnelle :
-1. Snapshotter l'état avant le flush (longueur des stacks + caches)
-2. Si une étape `?`-fail, restaurer l'état au snapshot avant de propager l'erreur
-3. Comportement utilisateur identique mais state cohérent pour `assert_per_function_state_clean`
-
-Implémenter `EmitState::snapshot() -> EmitSnapshot` et `EmitState::restore(snap)` :
-- `EmitSnapshot` capture les longueurs (et pas les contenus) de : `defer_stack`, `cleanup_stack`, `arena_stack`, `loop_stack`, plus les caches LLVM (`local_load_cache`, `heap_ptr_cache`, etc.)
-- `restore` truncate les stacks aux longueurs snapshot et clear les caches
-
-### Tests à ajouter
-- Test unitaire qui force un `flush_pending_defers` avec une cleanup chain partielle :
-  - Arrange : push 3 defers, dont le 2e est conçu pour fail (par exemple un HIR malformé)
-  - Act : appeler `flush_pending_defers`, capturer l'`Err`
-  - Assert : `defer_stack` est dans le même état qu'avant le flush
-
-### Pièges
-- Le snapshot ne doit pas cloner les valeurs LLVM (`PointerValue`, etc.), juste capturer les longueurs. Restore = truncate, pas restore-by-value.
-- Tester aussi avec `cleanup_stack` partiellement consommé.
-- Vérifier l'interaction avec `B-CG-21` (`function_uses_arena`) — voir P3.4.
+### Reste à faire
+Implémenter `EmitState::snapshot() -> EmitSnapshot` et `restore(snap)` qui capturent les longueurs des stacks (`defer_stack`, `cleanup_stack`, `arena_stack`, `loop_stack`) + clear des caches.
 
 ---
 
 # 🟡 PRIORITÉ 2 — DOUBLONS NON FACTORISÉS
 
-3 patterns dupliqués qui n'ont pas été factorisés. ~1 jour de travail mécanique.
+P2.2 (peel_to_addressable_root) et P2.3 (renommage is_assignable) sont confirmés appliqués. Reste P2.1.
 
 ---
 
@@ -256,83 +107,6 @@ Migrer les 6+ call sites pour utiliser `cg.resolve_local(id, "expr context")?` a
 
 ---
 
-## **TÂCHE P2.2 — D-03 : `peel_to_addressable_root` helper**
-
-### Problème
-Le pattern de receiver peeling (`peel_pointer / peel_array / peel_indexable / receiver_type_id`) apparaît dans plusieurs sites avec des variantes mineures :
-- `expr/access.rs` (probablement dans `expr/access_grp/*`)
-- `mem/field.rs`
-- `mem/index.rs`
-
-### Localisation
-- À ajouter : `crates/axle_hir/src/ty.rs` (ou équivalent — fichier qui définit `HirType`)
-- À modifier : les call sites dans `axle_codegen` et probablement `axle_sema`
-
-### Solution recommandée
-Ajouter une méthode sur `HirType` :
-
-```rust
-impl HirType {
-    /// Peel pointer-like wrappers (`HeapOwned`, `HeapShared`,
-    /// `Borrow`, `ArenaRef`) until reaching an addressable root :
-    /// `User`, `Array`, `Tuple`, or a primitive.
-    pub fn peel_to_addressable_root(&self) -> &HirType {
-        match self {
-            HirType::HeapOwned(inner)
-            | HirType::HeapShared(inner)
-            | HirType::Borrow(inner)
-            | HirType::ArenaRef(inner) => inner.peel_to_addressable_root(),
-            _ => self,
-        }
-    }
-}
-```
-
-Adapter selon les variantes exactes de `HirType` dans la codebase actuelle.
-
-Migrer les 3+ call sites pour utiliser `ty.peel_to_addressable_root()` au lieu de leurs implémentations locales.
-
-### Validation
-- `cargo test --workspace`
-- Vérifier que le comportement est strictement identique (le peeling ne doit rien manquer)
-
-### Pièges
-- Si Axle a ajouté de nouveaux variantes de pointeurs (Nullable, autre), bien les inclure dans le peeling
-- Attention aux receivers qui sont déjà des primitives — ne pas les modifier
-
----
-
-## **TÂCHE P2.3 — D-05 : Renommer les 3 variantes `is_assignable*`**
-
-### Problème
-Trois entrées API pour la même question "is X assignable to Y" :
-- `LowerCtx::is_assignable_in(from, to, ctx)` — façade méthode
-- `assignability::is_assignable_with_class_base(from, to, ctx, class_base)` — function libre
-- `assignability::walk_class_base(types, sub, sup)` — pour le cas spécifique des classes
-
-Le fichier `assignability.rs` documente déjà la rationale de chaque API, mais le nommage prête à confusion.
-
-### Localisation
-- `crates/axle_sema/src/assignability.rs`
-- `crates/axle_sema/src/hir_builder/ctx/lower_ctx.rs`
-- Tous les call sites consommateurs
-
-### Solution recommandée
-Renommer en :
-- `is_assignable_in_ctx(from, to, ctx)` (méthode sur `LowerCtx`) — pour le call site qui a un `LowerCtx`
-- `is_assignable_with_classes(from, to, ctx, &[(TypeId, HirTypeDef)])` — pour les late passes
-- `is_subclass_of(types, sub, sup)` — primitive de hiérarchie de classes
-
-### Validation
-- `cargo test --workspace`
-- Recherche regex : aucune occurrence de `is_assignable_in` ou `walk_class_base` ne doit subsister
-- Le comportement est strictement identique, c'est un renommage
-
-### Pièges
-- Bien renommer toutes les occurrences (incluant les appels via `self.foo`, les imports `use`, et les `pub use`)
-- Si certaines APIs sont exportées hors du crate, marquer les anciennes comme `#[deprecated]` une release avant suppression
-
----
 
 # 🟠 PRIORITÉ 3 — DETTES ARCHITECTURALES
 
@@ -455,60 +229,6 @@ Si l'éclatement complet est trop lourd, **se limiter à** :
 
 ---
 
-## **TÂCHE P3.3 — S-08 : `callee_keeps_arg` trop conservateur**
-
-### Problème
-`callee_keeps_arg` retourne `true` (= "le callee keep le pointer, donc l'arg doit être heap") pour tout callee dont la signature n'est pas connue (import, lambda). C'est sound mais empêche la promotion stack pour beaucoup de cas légitimes.
-
-### Localisation
-- `crates/axle_sema/src/hir_builder/transforms/escape/collector.rs::callee_keeps_arg`
-
-### Solution recommandée
-Raffiner — par défaut `true` (sound), mais distinguer les cas :
-- **Constructor** → toujours `true` (le `this` lui-même garde l'arg)
-- **Method** sur class où la signature est connue → consulter `OwnershipKind` du param correspondant
-- **Free function** où la signature est connue → idem
-- **Import / Lambda** → `true` (no info)
-- **Builtin** → consulter une table (par ex. `print` keep ses args parce que printf, mais `exit` n'en keep aucun)
-
-Pour le mapping `OwnershipKind` → keeps_arg :
-- `Borrowed` → `false` (caller retient ownership)
-- `Mutable` → `false` (caller retient ownership)
-- `Owned` → `true` (transferred)
-- `Shared` → `true` (refcount augmenté)
-
-### Tests à ajouter
-- Un test qui crée une struct, l'affine via `&local`, et vérifie qu'elle est bien stack-promote dans le HIR final
-- Test négatif : un cas avec lambda où on doit rester heap
-
-### Pièges
-- L'amélioration peut révéler des bugs latents dans le codegen si certains chemins supposaient implicitement heap. Tester soigneusement.
-
----
-
-## **TÂCHE P3.4 — B-CG-21 : `function_uses_arena` ne se reset jamais**
-
-### Problème
-Le bool est set à `true` à la première rencontre d'un `HirExprKind::ArenaAlloc` dans le body. Jamais reset jusqu'à `emit_function_exit`. Si une refacto sema introduit du DCE qui retire toutes les arena_allocs, le flag reste `true` et `emit_arena_reset_if_used` émet un `axle_arena_reset` inutile.
-
-Aujourd'hui pas un bug observé, mais fragilité.
-
-### Localisation
-- `crates/axle_codegen/src/hir_codegen/ctx/emit_state.rs::function_uses_arena`
-- `crates/axle_codegen/src/hir_codegen/functions/emit_arena_reset_if_used`
-
-### Solution recommandée
-**Option 1 (recommandée)** : Recalculer le flag à partir du HIR avant `emit_arena_reset_if_used`. Walker simple sur le body qui cherche un `ArenaAlloc`.
-
-**Option 2** : Retirer le flag complètement et toujours émettre `arena_reset`, en laissant LLVM DCE le call mort si l'arena n'a jamais été touchée. Plus simple, mais émet du IR mort à -O0.
-
-Recommandation : Option 1 si impact perf à -O0 important, sinon Option 2.
-
-### Validation
-- Tests d'IR-output : vérifier que `arena_reset` est émis ssi le HIR contient au moins un `ArenaAlloc`
-
----
-
 ## **TÂCHE P3.5 — Rendre `may_throw` un champ par fonction (étape 8 du plan)**
 
 ### Problème
@@ -536,35 +256,6 @@ Bugs qui ne se manifestent pas en pratique aujourd'hui mais sont des dettes à p
 
 ---
 
-## **TÂCHE P4.1 — B-CG-15 : `malloc_array` ne vérifie pas `count` négatif/nul**
-
-### Problème
-`build_array_malloc(elem_ty, count_v, label)` lower vers `@malloc(sizeof(elem_ty) * count_v)`. Si `count_v` est négatif (signed → unsigned conversion produit un énorme nombre), `malloc` retourne soit `NULL` (échec), soit un pointer vers une zone de plusieurs Go (succès) → crash au premier accès ou usage massif de RAM.
-
-Si `count_v == 0`, `malloc(0)` est platform-dependent (libc-spec autorise NULL ou un pointer unique non-dereferenceable). Aucun check.
-
-Sema fait une partie du travail (`array_repeat_non_const`, `bounds::infer::infer_range`) mais pour les counts dynamiques, aucun check runtime.
-
-### Localisation
-- `crates/axle_codegen/src/hir_codegen/mem/malloc_array.rs`
-
-### Solution recommandée
-Émettre un check runtime conditionnel quand sema ne peut pas prouver `count > 0` :
-```
-if (count <= 0) {
-    panic_runtime("array allocation: invalid size");
-}
-ptr = malloc(sizeof(elem) * count);
-```
-
-Trade-off coût vs sûreté. Possible flag `--unsafe-no-array-checks` pour omettre le check si profilé.
-
-### Pièges
-- Vérifier que `bounds::infer` ne peut pas garantir le count > 0 dans tous les cas — sinon le check est mort code après opt
-- Le panic doit utiliser le mécanisme d'exception/abort existant, pas `abort()` brut
-
----
-
 ## **TÂCHE P4.2 — B-CG-16 : `inc_dec` ne propage pas les flags d'overflow**
 
 ### Problème
@@ -586,47 +277,6 @@ Une fois décidée, propager dans `inc_dec.rs` ET `arith_binary.rs` (cohérence)
 ### Pièges
 - La décision impacte la spec du langage. À ne pas prendre seul.
 - Si Wrap, vérifier que LLVM ne fait pas de "magic" : `add` sans flag = wrap garanti.
-
----
-
-## **TÂCHE P4.3 — Sécurité numérique runtime (N-01, N-02, N-03)**
-
-### N-01 : `srem` (signed remainder) avec `INT_MIN % -1`
-LLVM `srem` sur `INT_MIN % -1` est UB (poison value). Codegen Axle émet `srem` directement.
-
-Le peephole `srem_abs_peephole` reconnaît `let v = e % c; if (v < 0) v = -v` et émet `@llvm.abs.iN(@srem)` — invariant correct **uniquement si `c > 0`**. Le peephole ne vérifie pas que `c > 0` à compile time.
-
-**Localisation** : `crates/axle_codegen/src/hir_codegen/ops/mod.rs`, `srem_abs_peephole.rs`.
-
-**Fix** :
-- (a) la peephole doit checker que `c` est un littéral positif
-- (b) sema doit émettre un E-code (similaire à E0019 pour div) pour `% 0`
-- (c) ajouter une note dans la spec Axle sur `INT_MIN % -1`
-
-### N-02 : `sdiv` avec `INT_MIN / -1`
-Même cas que N-01 mais sur `sdiv`. UB en LLVM. Codegen Axle ne le protège pas. Sema rejette `/ 0` littéral mais pas `INT_MIN / -1`.
-
-**Fix** : émettre un check runtime conditionnel quand les opérands ne sont pas des littéraux prouvés safe :
-```
-if (b == -1 && a == INT_MIN) panic_runtime("INT_MIN / -1 overflow");
-result = a / b;
-```
-
-### N-03 : Shifts `>= width`
-LLVM `shl`, `lshr`, `ashr` avec un shift count >= la width du type produit une `poison value`. Sema doit rejeter les shifts littéraux `1 << 32` quand le type est i32.
-
-**Localisation** : `crates/axle_sema/src/hir_builder/expr/binary/bit.rs` ou similaire.
-
-**Fix** : dans le `bit_binary::check`, ajouter :
-```rust
-if shift_amount >= type_width {
-    ctx.err(SemanticError::shift_too_large(...));
-}
-```
-
-### Pièges (transverse)
-- Ces fixes peuvent émettre du code mort si sema/bounds peut prouver safe → vérifier que LLVM DCE bien
-- Si Axle vise du code performance-critical, prévoir un flag `--unsafe-arith` pour omettre les checks
 
 ---
 
@@ -659,23 +309,6 @@ Le code émet `add` sans le flag `nsw`. C'est conservateur mais empêche certain
 
 Recommandation : **Option 1** (diag clair) en premier, Option 2 plus tard.
 
-### T-02 : `spawn` sur une fonction `is_native` accepté silencieusement
-**Problème** : Le code accepte `HirCallTarget::Function(fid)` sans checker si `fid.is_native`. Une fonction native a une ABI Rust-side qui peut différer.
-
-**Localisation** : `crates/axle_codegen/src/hir_codegen/concurrency/spawn.rs::resolve_target`
-
-**Fix** : ajouter un check
-```rust
-if cg.hir.functions[fid.0].is_native {
-    return Err(unsupported("cannot spawn native functions"));
-}
-```
-
-### T-03 : Pas de barrière mémoire avant `spawn`
-**Problème** : Le compilateur peut réordonner les writes du caller avant le spawn.
-
-**Fix** : émettre `fence acq_rel` avant l'appel à `axle_spawn_i64`. Coût négligeable, soundness garantie.
-
 ### T-04 : `await` sur une future déjà await'd
 **Problème** : Si le même handle est await deux fois, comportement runtime imprévisible.
 
@@ -687,18 +320,6 @@ if cg.hir.functions[fid.0].is_native {
 ---
 
 ## **TÂCHE P4.6 — Portabilité (B-CG-18, B-CG-22, P-01, P-05)**
-
-### B-CG-18 : `LD_LLD_CANDIDATES` hardcoded versions 14-20
-Quand LLVM 21 sort, le compilateur fail.
-
-**Localisation** : `crates/axle_codegen/src/binary/linker.rs:49-58`
-
-**Fix** : utiliser `glob` ou scan dynamique de `$PATH` pour matcher `ld.lld*`. Ou élargir la liste à 25.
-
-### B-CG-22 : Caches sur `usize` non portable 32-bit
-**Localisation** : `crates/axle_codegen/src/hir_codegen/ctx/emit_state.rs::gep_value_cache`, `gep_cache::GepCacheKey`, `arith_cache::ArithCacheKey`
-
-**Fix** : utiliser `u64` directement (`value_ref as u64`) pour garantir 64 bits sur tous les targets.
 
 ### P-01 : Cross-compile Linux → Windows non documenté
 **Fix** : doc explicite sur la cross-compilation, ou accepter `clang -target x86_64-pc-windows-msvc -fuse-ld=lld-link` comme fallback.
@@ -849,35 +470,40 @@ fn const_fold_preserves_types(prog: HirProgram) {
 
 # 🎯 ORDRE D'EXÉCUTION RECOMMANDÉ
 
-### Sprint 1 — Bugs vrais (1-2 jours)
-1. P1.1 — B-SEMA-02 (consume::check branch-blind)
-2. P1.2 — B-SEMA-06 (loop fixpoint rebind)
-3. P1.3 — B-CG-03 (flush_pending_defers transactionnel)
+### Sprint 1 — Bugs vrais
+1. P1.3 — B-CG-03 (snapshot/restore complet d'`EmitState`, gated sur P3.1)
 
-### Sprint 2 — Doublons (1 jour)
-4. P2.1 — D-01 resolve_local helper
-5. P2.2 — D-03 peel_to_addressable_root
-6. P2.3 — D-05 renommage is_assignable
+### Sprint 2 — Doublons
+2. P2.1 — D-01 resolve_local helper
 
-### Sprint 3 — Architecture (2-3 jours)
-7. P3.4 — B-CG-21 function_uses_arena recompute (rapide)
-8. P3.3 — S-08 callee_keeps_arg
-9. P3.5 — may_throw en champ HirFunction
-10. P3.1 — S-03 éclater EmitState (gros)
-11. P3.2 — S-01 éclater LowerCtx (très gros, optionnel)
+### Sprint 3 — Architecture
+3. P3.5 — may_throw en champ HirFunction
+4. P3.1 — S-03 éclater EmitState (gros)
+5. P3.2 — S-01 éclater LowerCtx (très gros, optionnel)
 
-### Sprint 4 — Robustesse (2-3 jours)
-12. P4.1 — B-CG-15 malloc_array count check
-13. P4.2 — B-CG-16 inc_dec overflow flags (décision spec)
-14. P4.3 — N-01, N-02, N-03 sécurité numérique
-15. P4.5 — T-01, T-02, T-03, T-04 concurrency
-16. P4.6 — B-CG-18, P-01, P-05 portabilité
+### Sprint 4 — Robustesse
+6. P4.2 — B-CG-16 inc_dec overflow flags (décision spec)
+7. P4.4 — N-05 spec integer overflow (lié à P4.2)
+8. P4.5 — T-01, T-04 concurrency restant
+9. P4.6 — P-01, P-05 portabilité (cross-compile + glibc libs)
 
-### Sprint 5 — Surface API + Tests (1-2 jours)
-17. P5.1 — V-01, V-02 encapsuler EmitState
-18. P5.2 — V-04, V-05 encapsuler HirProgram
-19. P5.3 — Tests d'intégration end-to-end
-20. P5.4 — Property-based testing
+### Sprint 5 — Surface API + Tests
+10. P5.1 — V-01, V-02 encapsuler EmitState
+11. P5.2 — V-04, V-05 encapsuler HirProgram
+12. P5.3 — Tests d'intégration end-to-end
+13. P5.4 — Property-based testing
+
+### Items confirmés appliqués (verified 2026-05-08)
+- ✅ P1.1 (consume::check retired, flow tracker unconditional)
+- ✅ P1.2 (body-local forgetting in walk_loop_body_fixpoint)
+- ✅ P2.2 (peel_to_addressable_root sur HirType)
+- ✅ P2.3 (is_subclass_of, walk_class_base retiré)
+- ✅ P3.3 (callee_keeps_arg ownership-aware)
+- ✅ P3.4 (pre_scan_arena_usage recompute)
+- ✅ P4.1 (malloc_array count <= 0 guard)
+- ✅ P4.3 (N-01/N-02 sdiv/srem guards, N-03 shift width check)
+- ✅ P4.5 T-02 (spawn native fn rejected) + T-03 (fence acq_rel)
+- ✅ P4.6 B-CG-18 (ld.lld-25/24 candidates) + B-CG-22 (cache keys u64)
 
 ---
 
