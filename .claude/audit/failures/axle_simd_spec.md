@@ -10,14 +10,45 @@
 
 ## Statut
 
-Niveaux 0, 1, 2, 4 livrés (cf. `git log` sur ce fichier — commit
-`61fbbb9` porte la spec intégrale ; chercher `@vectorize` /
-`noalias` / `SimdCapabilities` / `host_simd_capabilities` dans
-le code). Reste ouvert : niveau 3 ci-dessous.
+Niveaux 0, 1, 2, 4 livrés (cf. `git log` — `61fbbb9` porte la
+spec intégrale ; chercher `@vectorize` / `noalias` /
+`SimdCapabilities` / `host_simd_capabilities`).
 
----
+**Niveau 3 — phase 3a livrée :**
+- `HirType::Vec { elem, lanes }` ajouté (`axle_hir::ty`).
+- Codegen lower `Vec` → `<lanes x elem>` LLVM (`hir_codegen::types`).
+- Sema parse les noms `f32x8` / `i32x4` / … en `HirType::Vec`
+  (helper `parse_simd_vec_name` dans `hir_builder::types`).
+  Couvre 64-, 128-, 256-, 512-bit shapes.
+- Code d'erreur `E0290` (vec hors contexte numérique) ajouté ;
+  `E0293` réutilisé pour load undersized array.
+- Helper codegen `simd::build_vec_fma` émet `llvm.fma.vNf{32,64}`
+  comme intrinsic LLVM pour les vecteurs flottants.
+- Labels `LL_VEC_*` centralisés dans `crates/axle_codegen/src/labels.rs`.
+- `pretty_type` + LSP `hover::format_type` rendent `Vec { f32, 8 }`
+  en `f32x8`.
 
-## Niveau 3 — Types vectoriels explicites (open work)
+## Niveau 3 — reste ouvert
+
+### Surface langage encore manquante
+
+Le syntax `f32x8.fma(a, b, c)` / `f32x8.splat(0.0)` /
+`f32x8.load(arr, i)` n'est pas encore wiré côté sema (pas de
+table de méthodes statiques sur les types primitifs vectoriels).
+La machinerie LLVM (intrinsics, lowering type, parsing nom)
+est en place ; il manque :
+
+1. Sema dispatch pour `f32x8.method(args)` — soit en passant
+   par un nouveau `HirCallTarget::VectorBuiltin { ty, op }`,
+   soit en synthétisant des fonctions natives par instantiation.
+2. Variantes `BuiltinId::F32x8Fma` / `F32x8Load` / `F32x8Store`
+   / `F32x8Splat` / `F32x8Sum` / `F32x8Max` / `F32x8Min`
+   / `F32x8Select` / `F32x8Shuffle` — l'enum est extensible.
+3. Tests d'intégration sample programs `dot_product.axle` etc.
+4. Codegen helpers manquants : `splat` (constant vector + broadcast),
+   `load`/`store` (GEP + vector load/store), `sum` (reduce.fadd),
+   `max`/`min` (reduce.fmax/fmin), `select` (select on i1 vector),
+   `shuffle` (shufflevector).
 
 ### Quand l'utiliser
 
@@ -37,6 +68,10 @@ i32x8   f32x8   i64x4   f64x4   i16x16  i8x32
 // 512 bits (AVX-512)
 i32x16  f32x16  i64x8   f64x8
 ```
+
+Tous parsés en `HirType::Vec` par sema. Le codegen lower vers
+LLVM `<lanes x elem>` quel que soit la largeur totale ; ce qui
+manque côté UX est l'API méthode (point 1 ci-dessus).
 
 ### Opérations cibles
 
@@ -96,47 +131,6 @@ fn dotProduct(a : f32[], b : f32[], n : i32) : f32 {
 }
 ```
 
-### Implémentation requise
-
-**HIR** — `axle_hir/src/ty.rs` :
-
-```rust
-pub enum HirType {
-    // ... existants ...
-    Vec { elem: Box<HirType>, lanes: u32 },
-}
-```
-
-**Sema** — `types.rs` : parser `f32x8` comme
-`HirType::Vec { elem: F32, lanes: 8 }`. Builtins : `splat`,
-`load`, `store`, `fma`, `sum`, `max`, `min`, `select`, `shuffle`.
-
-**Codegen** — `types.rs` :
-
-```rust
-HirType::Vec { elem, lanes } => {
-    let elem_ll = self.map(elem)?;
-    Ok(match elem_ll {
-        BasicTypeEnum::FloatType(ft) => ft.vec_type(*lanes).into(),
-        BasicTypeEnum::IntType(it)   => it.vec_type(*lanes).into(),
-        _ => return Err(internal_err("vec of non-scalar type")),
-    })
-}
-```
-
-Builtins → intrinsics LLVM :
-
-```rust
-BuiltinId::F32x8Fma => {
-    let fma = cg.module.get_intrinsic("llvm.fma", &[f32x8_ty])?;
-    cg.builder.build_call(fma, &[a.into(), b.into(), c.into()], "fma")
-}
-BuiltinId::F32x8Load => {
-    let gep = cg.builder.build_gep(f32_ty, ptr, &[idx], "vec.gep")?;
-    cg.builder.build_load(f32x8_ty, gep, "vec.load")
-}
-```
-
 ### Gain attendu
 
 Sur les kernels critiques (dot product, matmul, convolution,
@@ -144,27 +138,37 @@ FFT) : **4 à 7×** par rapport au code scalaire.
 
 ### Nouvelles erreurs sema
 
-| Code | Déclencheur |
-|---|---|
-| E0290 | Type vectoriel utilisé hors contexte numérique |
-| E0293 | `f32x8.load` sur un tableau de taille insuffisante |
+| Code | Déclencheur | Statut |
+|---|---|---|
+| E0290 | Type vectoriel utilisé hors contexte numérique | ✓ ajouté |
+| E0293 | `f32x8.load` sur un tableau de taille insuffisante | réutilisé (déjà existant) |
 
 ---
 
 ## Phase 2 — follow-up open
 
-- [ ] Self-référence dans `!llvm.loop` — inkwell 0.6 n'expose
-      pas `LLVMMDNodeInContext2` + `replace_all_uses_with`
-      directement ; LLVM honore la propriété sans la self-ref
-      pour `LoopVectorize`, mais certaines passes dépendent de
-      l'identité de loop.
+- [ ] Self-référence dans `!llvm.loop` — inkwell 0.5/0.6 n'expose
+      pas `LLVMMDNodeInContext2` + `LLVMReplaceMDNodeOperandWith`
+      directement, donc `attach_loop_metadata` omet la self-ref
+      pour le moment. Concrètement : LLVM `LoopVectorize` lit
+      bien les propriétés `llvm.loop.vectorize.*` même sans la
+      self-ref ; certaines passes (LoopID-based dominance, loop
+      fusion debug) dépendent en revanche de l'identité de loop
+      et perdent le tracking. Bloqué jusqu'à inkwell expose les
+      primitives temp-MD ; commenté en place dans
+      `crates/axle_codegen/src/hir_codegen/loops/metadata.rs`.
 
 ---
 
 ## Critères de validation (Phase 3)
 
 ### Correctness
-- [ ] Phase 3 (`f32x8` etc.) — gated on Phase 3.
+- [x] HIR `Vec` round-trip + Display.
+- [x] Codegen lowers `f32x8` → `<8 x float>`.
+- [x] Codegen `simd::build_vec_fma` emits `llvm.fma.v8f32`.
+- [ ] Surface langage `f32x8.fma(a, b, c)` end-to-end.
+- [ ] `splat` / `load` / `store` / `sum` / `max` / `min` /
+      `select` / `shuffle` end-to-end.
 
 ### Performance
 - [ ] Phase 3 : dot product `f32x8` manuel ≥ 5× plus rapide que

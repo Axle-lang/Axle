@@ -18,14 +18,17 @@ diagnostic, all gated on bigger features. Narrative detail in
 | Symptôme | Gated on |
 |---|---|
 | `is_covered` (E0005) basé sur le nom seul | RTTI design |
-| `lambda::check` ignore les hits sur generic params | Generics |
-| `async_block` toujours typé `AsyncFuture<Unit>` | Async block lowering |
+| `lambda::check` ignore les hits sur generic params | Generics (doc-note landed in `expr::ctrl::lambda` module header) |
 | `Pointer(T)` AST → `HeapOwned<T>` HIR | Pointer semantics |
-| `Downcast` rejeté codegen | RTTI runtime check |
+| `Downcast` rejeté codegen | RTTI runtime check (diagnostic now points to spec section) |
 | spawn sur stdlib handle classes rejetées | Async follow-ups |
 | `Lambda` / `Import` HirCallTarget Unsupported | Lambda lowering |
-| `match_expr::Binding` alloca cleanup | Codegen follow-up |
+| `match_expr::Binding` alloca cleanup | Codegen follow-up (alloca cleanup contract now documented in `expr::match_expr`; lifetime intrinsics gated on P3.1 EmitState split) |
 | `pointer_wrapper_compatible` `T ↔ HeapOwned<T>` | Assignability design |
+
+**Landed**:
+- `async_block` typed on the block's actual result type — see
+  `expr::ctrl::async_block` + `async_block_inner_type_matches_block_result`.
 
 ---
 

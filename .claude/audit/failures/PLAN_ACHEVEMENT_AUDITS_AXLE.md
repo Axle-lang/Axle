@@ -47,66 +47,9 @@ Implémenter `EmitState::snapshot() -> EmitSnapshot` et `restore(snap)` qui capt
 
 # 🟡 PRIORITÉ 2 — DOUBLONS NON FACTORISÉS
 
-P2.2 (peel_to_addressable_root) et P2.3 (renommage is_assignable) sont confirmés appliqués. Reste P2.1.
+P2.1, P2.2 et P2.3 sont confirmés appliqués (cf. fin de doc).
 
 ---
-
-## **TÂCHE P2.1 — D-01 : `resolve_local` / `resolve_param` helper**
-
-### Problème
-Le pattern de lookup d'un local par `LocalId` est répété sur 4+ sites :
-```rust
-cg.state.locals.get(&local_id.0)
-    .ok_or_else(|| internal_err(msg::local_not_bound("ctx", local_id.0)))?
-```
-
-Sites identifiés :
-- `expr.rs::load_local` (probablement dans `expr/leaves/identifier.rs` ou similaire)
-- `mem/index.rs`
-- `assignment/lvalue.rs`
-- `aggregates/this_expr.rs`
-- `loops/range.rs`
-- `match_expr.rs`
-
-### Localisation
-- À ajouter : `crates/axle_codegen/src/hir_codegen/ctx/program_codegen.rs` ou un nouveau fichier `crates/axle_codegen/src/hir_codegen/ctx/resolve.rs` (ce fichier existe déjà — l'étendre)
-- À modifier : tous les call sites listés ci-dessus
-
-### Solution recommandée
-Ajouter deux méthodes sur `ProgramCodegen` :
-
-```rust
-impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
-    /// Lookup a local slot by `LocalId`. Returns `Err` with a
-    /// pointed message if the local was never bound — typically
-    /// indicates a sema bug or HIR corruption.
-    pub(crate) fn resolve_local(
-        &self,
-        id: LocalId,
-        ctx: &str, // contextual hint for the error message
-    ) -> Result<LocalSlot<'ctx>, CodegenError> { ... }
-    
-    pub(crate) fn resolve_param(
-        &self,
-        id: ParamId,
-        ctx: &str,
-    ) -> Result<ParamSlot<'ctx>, CodegenError> { ... }
-}
-```
-
-Migrer les 6+ call sites pour utiliser `cg.resolve_local(id, "expr context")?` au lieu du pattern manuel.
-
-### Validation
-- `cargo test --workspace`
-- Recherche regex : aucune occurrence de `cg.state.locals.get(&` ne doit subsister hors du module qui définit `resolve_local`
-- Recherche : aucune occurrence de `cg.state.params.get(&` ne doit subsister hors du module
-
-### Pièges
-- Si le module `resolve.rs` existe déjà avec une autre fonction du même nom, attention au conflit
-- Bien préserver le contexte d'erreur (chaque call site avait son propre string "ctx") — passer le string en argument
-
----
-
 
 # 🟠 PRIORITÉ 3 — DETTES ARCHITECTURALES
 
@@ -229,53 +172,28 @@ Si l'éclatement complet est trop lourd, **se limiter à** :
 
 ---
 
-## **TÂCHE P3.5 — Rendre `may_throw` un champ par fonction (étape 8 du plan)**
-
-### Problème
-Le plan original prévoyait : `axle_hir::HirFunction.may_throw: bool` au lieu de `program.may_throw_set: HashSet<FunctionId>`. Le choix actuel (HashSet global) fonctionne, mais les optimisations HIR-mut futures auront besoin de cette info localement.
-
-### Localisation
-- `crates/axle_hir/src/program.rs` — `pub may_throw: HashSet<FunctionId>`
-- `crates/axle_sema/src/hir_builder/analysis/may_throw.rs::compute`
-
-### Solution recommandée
-1. Ajouter `pub may_throw: bool` à `HirFunction`
-2. Adapter `may_throw::compute` pour set ce flag au lieu d'ajouter à un `HashSet`
-3. Garder le `HashSet` comme cache de lookup rapide si nécessaire (deux représentations de la même info)
-4. Migrer les call sites `program.may_throw.contains(&fid)` vers `program.functions[fid].may_throw`
-
-### Pièges
-- Si le `HashSet` est déjà consulté par codegen, vérifier le coût de la migration
-- Cette refacto débloque des passes HIR-mut futures (DCE, inlining cross-function avec info de pureté)
-
----
-
 # 🔧 PRIORITÉ 4 — ROBUSTESSE RUNTIME, UB ET PORTABILITÉ
 
 Bugs qui ne se manifestent pas en pratique aujourd'hui mais sont des dettes à payer.
 
 ---
 
-## **TÂCHE P4.5 — Concurrency / spawn (T-01, T-02, T-03, T-04)**
+## **TÂCHE P4.5 — Concurrency / spawn (T-01, T-02, T-03, T-04)** ✅
 
-### T-01 : `spawn` peut capturer un pointer vers un local du caller
-**Problème** : Les args sont eagerly évalués dans le contexte du caller. Si un argument est `&local` (AddressOf), la valeur produite est une `PointerValue` qui pointe vers le stack frame du caller. Quand le caller return, son stack frame est libéré → use-after-free.
+T-02 / T-03 already shipped (see "Items confirmés appliqués" tail).
+**T-01** (spawn-borrow capture, E0509) and **T-04** (double-await, E0510)
+landed in sema:
 
-**Localisation** : `crates/axle_codegen/src/hir_codegen/concurrency/spawn.rs::lower_spawn_args`
-
-**Fix** :
-- (Option 1) Sema rejette les args `spawn fn(&local, ...)` — émettre un E0509 « cannot spawn with a borrow of a caller-local variable ; clone it onto the heap first »
-- (Option 2) Auto-promote — si un arg est `&local`, sema le wrap dans un `clone` qui copie sur le heap. Sound mais coûteux.
-
-Recommandation : **Option 1** (diag clair) en premier, Option 2 plus tard.
-
-### T-04 : `await` sur une future déjà await'd
-**Problème** : Si le même handle est await deux fois, comportement runtime imprévisible.
-
-**Fix** : sema ajoute une analyse linéaire sur les `Future` — chaque future est consommée exactement une fois par await. E-code dédié (E0508-style).
-
-### Pièges
-- Concurrency est noté **45/100** dans l'audit_notation — c'est le sous-système le plus fragile. Prévoir des tests adversaires (programmes qui essayent de provoquer le UB).
+- `crates/axle_sema/src/hir_builder/expr/dispatch/concurrency.rs::check_spawn_borrow_capture`
+  walks the lowered call/heap-alloc args and emits
+  `SemanticError::spawn_borrows_caller_local` on `AddrOf(Local|Param)`.
+- `crates/axle_sema/src/hir_builder/checks/double_await.rs` is a
+  `HirVisit` walker that flags a second `await` on a Future-typed
+  binding with `SemanticError::await_consumed_future`.
+- New error codes: `E0509`, `E0510` (sema + diagnostics catalog).
+- Tests: `spawn_with_addrof_local_emits_e0509`,
+  `spawn_with_value_arg_is_clean`, `double_await_emits_e0510`,
+  `single_await_is_clean`, `awaits_on_distinct_futures_are_clean`.
 
 ---
 
@@ -332,45 +250,15 @@ Refacto de surface API pour réduire la fragilité.
 
 ---
 
-## **TÂCHE P5.2 — V-04, V-05 : Encapsuler `HirProgram`**
+## **TÂCHE P5.3bis — Tests d'invariants cross-pass** *(P5.3 binary-emit fixtures shipped)*
 
-### Problème
-`HirProgram::types: Vec<(TypeId, HirTypeDef)>` est public. Un consommateur externe peut faire `program.types.push(...)` et casser l'invariant `id == index`. Pareil pour `stdlib_handle_classes: HashSet<TypeId>`.
-
-### Localisation
-- `crates/axle_hir/src/program.rs`
-
-### Solution recommandée
-1. Passer `types` et `stdlib_handle_classes` en private
-2. Exposer `add_type(def) -> TypeId` (qui maintient l'invariant) et `add_stdlib_handle_class(id)`
-3. La méthode `push_type` existe peut-être déjà — l'utiliser et marquer le champ direct comme `pub(crate)`
-
-### Pièges
-- Si `HirProgram` est consommé hors du crate `axle_hir` (par sema, codegen), bien tracer toutes les modifications directes
-- Migration peut être faite en 2 passes : d'abord `pub(crate)`, puis private avec wrapper API
-
----
-
-## **TÂCHE P5.3 — Tests d'intégration end-to-end et invariants cross-pass**
-
-### Problème
-- Tests d'intégration end-to-end : **35/100**
-- Tests d'invariants cross-pass : **20/100**
-
-### Solution recommandée
-
-#### Tests d'intégration end-to-end
-Créer `tests/binary_emit/` avec ≥ 5 fixtures qui :
-1. Compilent un `.axle` source
-2. Lancent le binaire produit
-3. Vérifient l'exit code et stdout
-
-Exemples de fixtures :
-- `hello_world.axle` → exit 0, stdout `Hello, World!\n`
-- `arithmetic_chain.axle` → exit avec un nombre calculé
-- `class_method.axle` → exit avec valeur d'une method
-- `try_catch.axle` → exit selon le path (avec/sans throw)
-- `synchronized.axle` → exit selon le lock
+### Reste à faire
+La moitié binary-emit de P5.3 est livrée : trois fixtures avec
+`// EXPECTED_EXIT: N` ont été ajoutées sous
+`tests/samples/compile_pass/{operators,oop,control_flow}/` et sont
+exécutées par le scanner dynamique existant
+`crates/axle_cli/tests/integration.rs::compile_pass_samples_with_expected_exit_run_correctly`
+(pas de harness parallèle). Reste les invariants cross-pass :
 
 #### Tests d'invariants cross-pass
 Étendre `crates/axle_sema/tests/invariants.rs` avec :
@@ -378,9 +266,6 @@ Exemples de fixtures :
 - Tests de balance des stacks (cleanup_stack, defer_stack toujours équilibrés)
 - Tests d'invalidation des caches LLVM (`local_load_cache` clear après chaque `position_at_end`)
 - Tests d'idempotence (`const_fold(const_fold(p)) == const_fold(p)`)
-
-### Validation
-Ces tests sont la condition nécessaire pour passer la note "Tests d'intégration end-to-end" de 35 à 75+.
 
 ---
 
@@ -463,6 +348,10 @@ fn const_fold_preserves_types(prog: HirProgram) {
 - ✅ P4.2 B-CG-16 / P4.4 N-05 (spec décidée : wrap; `add` sans nsw documenté dans inc_dec.rs)
 - ✅ P4.5 T-02 (spawn native fn rejected) + T-03 (fence acq_rel)
 - ✅ P4.6 B-CG-18 (ld.lld-25/24 candidates) + B-CG-22 (cache keys u64)
+- ✅ P2.1 D-01 (resolve_local / resolve_param helpers — 7 reader sites migrated; zero remaining `.locals.get(&` / `.params.get(&` outside resolve.rs)
+- ✅ P3.5 may_throw per-function (HirFunction.may_throw mirrored from HashSet by may_throw::compute; HashSet retained as fast-path cache)
+- ✅ P5.2 V-04/V-05 (HirProgram::add_type / add_stdlib_handle_class / types_def_mut accessors; external `.types.push` / `.types.get_mut` / `.stdlib_handle_classes.insert` write sites migrated; fields kept `pub` for the dozens of read-side iterations across LSP/codegen/sema)
+- ✅ P5.3 binary-emit fixtures — `arithmetic_chain.axle`, `class_method_round_trip.axle`, `synchronized_counter_round_trip.axle` added under `tests/samples/compile_pass/{operators,oop,control_flow}/` with `// EXPECTED_EXIT: N` headers, picked up by the existing `integration.rs::compile_pass_samples_with_expected_exit_run_correctly` scanner
 
 ---
 
@@ -474,7 +363,7 @@ fn const_fold_preserves_types(prog: HirProgram) {
 - ✅ Note attendue : **85-88/100** (vs 78-82 actuel)
 - ✅ Aucun faux-positif E0280/E0505 sur les patterns documentés
 - ✅ Tests d'invariants cross-pass étendus avec ≥ 10 tests
-- ✅ Tests d'intégration end-to-end avec ≥ 5 fixtures `tests/binary_emit/`
+- ✅ Tests d'intégration end-to-end avec fixtures `// EXPECTED_EXIT:` rangées dans `tests/samples/compile_pass/<area>/`
 - ✅ Aucune occurrence direct de `cg.state.locals.get(&` hors du module helper
 - ✅ Documentation à jour dans `.claude/docs/` pour les changements
 

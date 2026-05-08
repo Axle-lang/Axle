@@ -98,9 +98,14 @@ Reste : runtime checks non-littéraux (design decision).
 ## Plan d'action restant
 
 ### Priorité 1 — multi-jour sema
-- ownership flow refinements (loop-rebind tracking)
-- spawn-borrow capture detection
-- double-await linear analysis
+- ownership flow refinements (loop-rebind tracking) ✅ rebind-restore
+  via `apply_lvalue_write` covered by
+  `loop_rebind_does_not_flag_use_after_free` regression test in
+  `crates/axle_sema/src/hir_builder/checks/ownership/flow/mod.rs`.
+- spawn-borrow capture detection ✅ E0509 in
+  `expr::dispatch::concurrency::check_spawn_borrow_capture`.
+- double-await linear analysis ✅ E0510 in
+  `checks::double_await`.
 
 ### Priorité 2 — invasive
 - LowerCtx split (`ProgramCtx` + `FunctionCtx<'p>` +
