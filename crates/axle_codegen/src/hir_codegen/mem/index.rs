@@ -92,7 +92,26 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     use inkwell::types::AsTypeRef;
     use inkwell::values::AsValueRef;
-    let idx_val = cg.lower_expr(idx)?.into_int_value();
+    let idx_raw = cg.lower_expr(idx)?.into_int_value();
+    // Widen the GEP index to i64 (the canonical pointer-arithmetic
+    // width on x86-64). Without this, LLVM emits the GEP at the
+    // source-typed i32 width and IndVarSimplify keeps the loop
+    // induction narrow + sext'd, blocking SCEV-driven loop optimisations
+    // and tipping the vectoriser cost model the wrong way (sieve
+    // anti-pattern). clang/rust always emit i64 GEP indices.
+    let i64_ty = cg.context.i64_type();
+    let idx_val = if idx_raw.get_type() == i64_ty {
+        idx_raw
+    } else {
+        // All Axle integer types are signed (i8/i16/i32/i64); use
+        // sext for narrower-than-i64 indices. The LLVM optimiser
+        // strength-reduces `sext(zext(x))` and recognises the
+        // canonical "non-negative i32 sign-extended to i64" idiom
+        // for free.
+        cg.mcg
+            .builder
+            .build_int_s_extend(idx_raw, i64_ty, labels::LL_SEXT)?
+    };
     let ptr = receiver_base_ptr(cg, receiver, tmp_label)?;
     // Per-block GEP CSE — `arr[col] = arr[col] + arr[col-1]; if
     // arr[col] > …` would otherwise emit three identical

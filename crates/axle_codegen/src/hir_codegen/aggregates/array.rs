@@ -139,10 +139,30 @@ fn try_calloc_buffer<'ctx, 'hir>(
         &[nmemb.into(), size.into()],
         labels::LL_MALLOC_ARR,
     )?;
+    attach_alloc_align(cg, site, elem_ty);
     let ptr = super::super::ctx::llvm_helpers::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::CALLOC_RETURNED_NO_VALUE))?
         .into_pointer_value();
     Ok(Some(ptr))
+}
+
+/// Attach `align(N)` on the return value of a malloc/calloc call so
+/// LLVM's loads/stores through the buffer pointer get the natural
+/// element alignment. libc allocators on x86-64 guarantee at least
+/// `alignof(max_align_t)` (16 bytes); we cap at 16 because higher
+/// values would be unsound for over-aligned types we don't support.
+/// The element-type alignment is taken as `min(elem_size, 16)` —
+/// matches what clang attaches when lowering `malloc(sizeof(T) * N)`.
+fn attach_alloc_align<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    site: inkwell::values::CallSiteValue<'ctx>,
+    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+) {
+    let elem_size = static_size_bytes(elem_ty).unwrap_or(1);
+    let alignment = elem_size.min(16).max(1);
+    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("align");
+    let attr = cg.context.create_enum_attribute(kind, alignment);
+    site.add_attribute(inkwell::attributes::AttributeLoc::Return, attr);
 }
 
 /// Allocate a heap buffer big enough for `count * sizeof(elem_ty)`.
@@ -187,6 +207,7 @@ fn malloc_array_buffer<'ctx, 'hir>(
                     &[size_const.into()],
                     labels::LL_MALLOC_ARR,
                 )?;
+                attach_alloc_align(cg, site, elem_ty);
                 let ptr = super::super::ctx::llvm_helpers::call_site_basic(site)
                     .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
                     .into_pointer_value();
@@ -284,13 +305,34 @@ fn emit_memset_fill<'ctx, 'hir>(
     let elem_size = elem_ty
         .size_of()
         .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_UNSIZED_ELEMENT))?;
+    let i64_ty = elem_size.get_type();
+
+    // Constant-fold `count * sizeof(elem)` at emission time when
+    // both operands are compile-time constants. inkwell's
+    // `size_of()` returns a `ptrtoint sizeof` constexpr, so naive
+    // emission produces
+    //   `mul (i64 ptrtoint (ptr getelementptr (i8, null, i32 1) to i64),
+    //        i64 N)`
+    // which LLVM eventually folds — but pollutes the IR at every
+    // opt level below -O1 and bloats compile time. Emit `i64 N`
+    // directly when count is a literal and the elem is a known-
+    // scalar type whose byte width we can resolve at codegen time.
+    if let (Some(c), Some(s)) = (
+        count.get_zero_extended_constant(),
+        scalar_byte_size(elem_ty),
+    ) {
+        let total = i64_ty.const_int(c.saturating_mul(s), false);
+        cg.mcg.builder.build_memset(buffer, 1, byte, total)?;
+        return Ok(());
+    }
+
     // `elem_ty.size_of()` returns an `i64` constant. Bring `count`
     // up to that width so `build_int_mul` doesn't trip on
     // mismatched widths. `build_int_z_extend_or_bit_cast` is the
     // no-op when the widths already match.
     let count_i64 = cg.mcg.builder.build_int_z_extend_or_bit_cast(
         count,
-        elem_size.get_type(),
+        i64_ty,
         labels::LL_ARR_FILL_COUNT_I64,
     )?;
     let total_bytes =
@@ -303,6 +345,50 @@ fn emit_memset_fill<'ctx, 'hir>(
     // natural alignment when it can prove `buffer` was malloc'd.
     cg.mcg.builder.build_memset(buffer, 1, byte, total_bytes)?;
     Ok(())
+}
+
+/// Concrete byte size of a primitive LLVM type, when known at codegen
+/// time without going through the `ptrtoint sizeof` constexpr.
+/// Returns `None` for aggregates / pointers / vector types whose
+/// layout is data-layout dependent and best left to the LLVM optimiser.
+///
+/// Shared with `loops::idiom::compute_byte_extent` so the for-of-range
+/// memset path also folds `count * sizeof(elem)` to a literal when both
+/// are statically known. Without this, every memset emits the
+/// `mul (i64 ptrtoint (...))` constexpr that LLVM only fully resolves
+/// past the early simplification passes.
+pub(in crate::hir_codegen) fn scalar_byte_size(
+    ty: inkwell::types::BasicTypeEnum<'_>,
+) -> Option<u64> {
+    use inkwell::types::BasicTypeEnum;
+    match ty {
+        BasicTypeEnum::IntType(it) => {
+            // LLVM stores `iN` in `(N + 7) / 8` bytes, padded up to
+            // the next power of two for store width. Match LLVM's
+            // standard alloc-size rounding.
+            let bits = it.get_bit_width();
+            Some(match bits {
+                1 | 8 => 1,
+                16 => 2,
+                32 => 4,
+                64 => 8,
+                _ => return None,
+            })
+        }
+        BasicTypeEnum::FloatType(ft) => {
+            // inkwell 0.9 doesn't expose `get_bit_width` on FloatType;
+            // identify via context-equality with the canonical f32/f64.
+            let ctx_ref = ft.get_context();
+            if ft == ctx_ref.f32_type() {
+                Some(4)
+            } else if ft == ctx_ref.f64_type() {
+                Some(8)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
 }
 
 /// Fallback: open-coded fill loop for values that aren't a single

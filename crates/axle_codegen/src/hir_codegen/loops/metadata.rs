@@ -64,7 +64,8 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
     // shape; the actual contents of slot 0 get overwritten by
     // `LLVMReplaceMDNodeOperandWith`.
     let placeholder = ctx.metadata_string("axle.loop.id");
-    let mut loop_operands: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(1 + properties.len());
+    let mut loop_operands: Vec<BasicMetadataValueEnum<'ctx>> =
+        Vec::with_capacity(1 + properties.len());
     loop_operands.push(placeholder.into());
     for p in properties {
         loop_operands.push(p.into());

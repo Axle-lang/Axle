@@ -121,9 +121,25 @@ fn arith_int<'ctx, 'hir>(
 /// - `r == 0` — division by zero (LLVM produces a poison value)
 /// - `l == INT_MIN && r == -1` — signed overflow (same)
 ///
-/// Returns `false` whenever either operand is non-constant or the
-/// width is unrecognised (conservative — the runtime guard fires).
+/// Returns `false` whenever the divisor is non-constant. When the
+/// divisor is constant non-zero non-`-1`, both UB shapes are
+/// impossible regardless of the dividend, so the guard is dead and
+/// gets skipped — same conclusion clang/rustc reach. When the
+/// divisor is `-1`, the dividend's value matters; we only skip if
+/// the dividend is also a constant non-`INT_MIN`.
 fn is_const_signed_div_safe<'ctx>(l: IntValue<'ctx>, r: IntValue<'ctx>) -> bool {
+    let Some(rs) = r.get_sign_extended_constant() else {
+        return false;
+    };
+    if rs == 0 {
+        return false;
+    }
+    if rs != -1 {
+        // Non-zero, non-(-1) divisor — neither UB shape can fire.
+        return true;
+    }
+    // Divisor is -1: skip guard only if dividend is a known
+    // non-INT_MIN constant.
     let (Some(ls), Some(rs)) = (
         l.get_sign_extended_constant(),
         r.get_sign_extended_constant(),

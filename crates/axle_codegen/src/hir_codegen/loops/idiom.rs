@@ -254,7 +254,7 @@ fn emit_memset_for_range<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::MEMSET_IDIOM_UNSIZED))?;
     let buffer = resolve_array_buffer_ptr(cg, receiver)?;
 
-    let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size)?;
+    let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, storage_ty)?;
     let dst = if is_zero_constant(start_offset_bytes) {
         buffer
     } else {
@@ -269,10 +269,11 @@ fn emit_memset_for_range<'ctx, 'hir>(
         }
     };
     cg.mcg.builder.build_memset(dst, 1, byte, total_bytes)?;
-    // Memset writes through `buffer` — the GEP store-forwarding
-    // cache no longer reflects memory, so drop the per-block caches
-    // that could hand back stale loads.
-    cg.clear_local_load_cache();
+    // Memset writes through `buffer` — the value caches no longer
+    // reflect memory. The buffer-pointer SSA identity is unchanged
+    // though, so keep the heap_ptr_cache_fn primed by var_decl alive
+    // (avoids re-loading `ptr, ptr %arr` at every later index site).
+    cg.invalidate_loads_through_buffer();
     Ok(())
 }
 
@@ -300,7 +301,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
         return Ok(());
     }
 
-    let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size)?;
+    let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, storage_ty)?;
     let i8_ty = cg.context.i8_type();
     let dst_ptr = if is_zero_constant(start_offset_bytes) {
         dst_buffer
@@ -329,7 +330,9 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     cg.mcg
         .builder
         .build_memcpy(dst_ptr, 1, src_ptr, 1, total_bytes)?;
-    cg.clear_local_load_cache();
+    // Same rationale as `emit_memset_for_range`: the buffer pointer
+    // SSA identity stays constant; only memory contents change.
+    cg.invalidate_loads_through_buffer();
     Ok(())
 }
 
@@ -389,6 +392,7 @@ fn compute_byte_extent<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     range: &HirRangeBinary,
     elem_size: IntValue<'ctx>,
+    elem_storage_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<(IntValue<'ctx>, IntValue<'ctx>), CodegenError> {
     let i64_ty = cg.context.i64_type();
     let lo_v = cg.lower_expr(&range.lo)?.into_int_value();
@@ -415,6 +419,22 @@ fn compute_byte_extent<'ctx, 'hir>(
     } else {
         count
     };
+    // Fast path: when both `lo`/`count` and `sizeof(elem)` are known
+    // at codegen time, fold `lo * sizeof` and `count * sizeof` to a
+    // literal i64 instead of emitting `mul (i64 ptrtoint sizeof, ...)`
+    // which only resolves at -O1+ via instcombine. Saves IR noise + a
+    // measurable amount of compile time on the for-of-range memset
+    // idiom at -O0.
+    if let Some(s) = super::super::aggregates::array::scalar_byte_size(elem_storage_ty) {
+        if let (Some(lo_const), Some(count_const)) = (
+            lo_i64.get_zero_extended_constant(),
+            count.get_zero_extended_constant(),
+        ) {
+            let start = i64_ty.const_int(lo_const.saturating_mul(s), false);
+            let total = i64_ty.const_int(count_const.saturating_mul(s), false);
+            return Ok((start, total));
+        }
+    }
     let start_offset_bytes =
         cg.mcg
             .builder

@@ -121,10 +121,8 @@ fn classify_expr(e: &HirExpr) -> StmtClass {
     };
     // Case 1: `arr[idx] = const` — receiver and idx are simple locals.
     if let HirLValue::Index { receiver, idx } = target {
-        let receiver_is_simple = matches!(
-            receiver.kind,
-            HirExprKind::Local(_) | HirExprKind::Param(_)
-        );
+        let receiver_is_simple =
+            matches!(receiver.kind, HirExprKind::Local(_) | HirExprKind::Param(_));
         let idx_var = match &idx.kind {
             HirExprKind::Local(LocalId(id)) => IdxVar::Local(*id),
             HirExprKind::Param(p) => IdxVar::Param(p.0),
@@ -209,15 +207,30 @@ mod tests {
     }
 
     fn local(id: u32, ty: HirType) -> HirExpr {
-        HirExpr::new(HirNodeId::new(0), sp(), ty, HirExprKind::Local(LocalId::new(id)))
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            ty,
+            HirExprKind::Local(LocalId::new(id)),
+        )
     }
 
     fn int_lit(v: i64) -> HirExpr {
-        HirExpr::new(HirNodeId::new(0), sp(), HirType::I32, HirExprKind::IntLiteral(v))
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
     }
 
     fn bool_lit(b: bool) -> HirExpr {
-        HirExpr::new(HirNodeId::new(0), sp(), HirType::Bool, HirExprKind::BoolLiteral(b))
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(b),
+        )
     }
 
     fn assign_idx_const(arr: u32, idx: u32, value: HirExpr) -> HirStmt {

@@ -300,12 +300,28 @@ fn compute_abs_of_mod<'ctx, 'hir>(
     let rhs = cg.lower_expr(divisor)?;
     let lhs = super::super::numeric::coerce_numeric(cg, lhs, result_ty)?;
     let rhs = super::super::numeric::coerce_numeric(cg, rhs, result_ty)?;
-    let srem = cg.mcg.builder.build_int_signed_rem(
-        lhs.into_int_value(),
-        rhs.into_int_value(),
-        labels::LL_SREM,
-    )?;
+    let rhs_int = rhs.into_int_value();
+    let srem =
+        cg.mcg
+            .builder
+            .build_int_signed_rem(lhs.into_int_value(), rhs_int, labels::LL_SREM)?;
     let abs = call_llvm_abs(cg, result_ty, srem)?;
+    // Attach `!range !{i32 0, i32 c}` to the abs call when the
+    // divisor is a positive literal: `abs(x % c) ∈ [0, c)`.
+    // Refines downstream comparisons / array-index bound proofs
+    // (e.g. `hist[bin] = ...` after `bin = abs(x % 2500000)` has
+    // a known-safe upper bound). Skipped when the divisor is
+    // non-const or non-positive.
+    if let Some(c) = rhs_int.get_sign_extended_constant() {
+        if c > 0 {
+            if let Some(call_inst) = abs.as_instruction() {
+                let bit_width = abs.get_type().get_bit_width();
+                super::super::optimization::range_md::attach_int_range(
+                    cg.context, call_inst, bit_width, 0, c as u64,
+                );
+            }
+        }
+    }
     Ok(abs.into())
 }
 

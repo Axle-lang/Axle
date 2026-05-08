@@ -90,6 +90,24 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state.arith_cache.clear();
     }
 
+    /// Narrower variant of [`Self::clear_local_load_cache`] for
+    /// memory writes through a known buffer pointer (memset / memcpy
+    /// idioms). The buffer-pointer SSA identity is unchanged — only
+    /// the contents shift — so we drop the value caches
+    /// (`local_load_cache`, `gep_value_cache`, `arith_cache`) but keep
+    /// the pointer caches (`heap_ptr_cache`, `heap_ptr_cache_fn`)
+    /// alive so subsequent `arr[i]` accesses across BBs hit without
+    /// re-loading the alloca slot. Without this split, a `for (idx of
+    /// 0..N) { arr[idx] = c; }` zero-fill right after a `let arr =
+    /// T[N]()` would wipe the dominator-stable pointer entry primed
+    /// by `var_decl` and force a `load ptr, ptr %arr` at every later
+    /// index site in the function.
+    pub(crate) fn invalidate_loads_through_buffer(&mut self) {
+        self.state.local_load_cache.clear();
+        self.state.gep_value_cache.clear();
+        self.state.arith_cache.clear();
+    }
+
     /// Look up an integer-arith result previously emitted in the
     /// current basic block with the same `(op, lhs, rhs)` SSA
     /// operands. Returns `Some(V)` on hit, `None` after a block

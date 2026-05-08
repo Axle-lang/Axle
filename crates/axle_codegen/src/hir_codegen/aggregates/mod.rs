@@ -16,7 +16,7 @@
 //! * [`this_expr`]   — `this` / `self` receiver read.
 //! * [`scoped_path`] — `Namespace::variant` resolution.
 
-mod array;
+pub(in crate::hir_codegen) mod array;
 mod scoped_path;
 mod this_expr;
 mod tuple;
@@ -234,8 +234,11 @@ mod tests {
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
         let ir = module.print_to_string().to_string();
+        // Match either `call ptr @calloc(...)` (no return attrs) or
+        // `call align N ptr @calloc(...)` (after the align-attr fix
+        // — see `attach_alloc_align`).
         assert!(
-            ir.contains("call ptr @calloc"),
+            ir.contains("@calloc"),
             "zero-fill const-count repeat must lower to calloc — IR was:\n{}",
             ir,
         );

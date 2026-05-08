@@ -11,7 +11,37 @@ use super::super::{LoopContext, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
-use inkwell::values::BasicValueEnum;
+use inkwell::values::{BasicValueEnum, IntValue};
+
+/// Emit `i = i + 1` on the for-of-range induction with both `nsw`
+/// and `nuw` flags. Sema guarantees the induction stays in
+/// `[lo, hi)` with `hi` typed and finite, so neither signed nor
+/// unsigned overflow can occur. inkwell exposes `nsw_add` and
+/// `nuw_add` separately; we run `nsw_add` first then patch on
+/// `nuw` via `LLVMSetNUW` so the resulting instruction carries
+/// both flags. Without `nuw`, IndVarSimplify can't pick the
+/// canonical i64 widening — clang/rust emit `add nuw nsw` here too.
+fn build_induction_inc<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    i_int: IntValue<'ctx>,
+    one: IntValue<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let next = cg
+        .mcg
+        .builder
+        .build_int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
+    // SAFETY: `next` is a fresh add instruction we own; setting
+    // additional flags is a pure annotation that doesn't change
+    // result types or ABI. `LLVMSetNUW` on a non-add silently
+    // no-ops — but inkwell's `build_int_nsw_add` always returns an
+    // add instruction.
+    unsafe {
+        use inkwell::llvm_sys::core::LLVMSetNUW;
+        use inkwell::values::AsValueRef;
+        LLVMSetNUW(next.as_value_ref(), 1);
+    }
+    Ok(next)
+}
 
 /// Lower `for x of (lo..hi)` / `for x in (lo..hi)` when the iterable
 /// is a `HirType::Range(_)` whose producing expression is a
@@ -339,10 +369,7 @@ fn emit_range_update<'ctx, 'hir>(
     cg.mcg.builder.position_at_end(update_bb);
     let i_int = i_value.into_int_value();
     let one = i_int.get_type().const_int(1, false);
-    let next = cg
-        .mcg
-        .builder
-        .build_int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
+    let next = build_induction_inc(cg, i_int, one)?;
     let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
     if let Some(hint) = vectorize_hint {
         super::metadata::attach_loop_metadata(cg, latch_br, hint)?;
@@ -402,10 +429,7 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
         cg.mcg.builder.position_at_end(dead_bb);
         let i_int = i_value.into_int_value();
         let one = i_int.get_type().const_int(1, false);
-        let next = cg
-            .mcg
-            .builder
-            .build_int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
+        let next = build_induction_inc(cg, i_int, one)?;
         let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
         if let Some(hint) = vectorize_hint {
             super::metadata::attach_loop_metadata(cg, latch_br, hint)?;
@@ -415,10 +439,7 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
 
     let i_int = i_value.into_int_value();
     let one = i_int.get_type().const_int(1, false);
-    let next = cg
-        .mcg
-        .builder
-        .build_int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
+    let next = build_induction_inc(cg, i_int, one)?;
     let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
     if let Some(hint) = vectorize_hint {
         super::metadata::attach_loop_metadata(cg, latch_br, hint)?;
