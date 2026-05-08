@@ -6,27 +6,27 @@
 //! and stamps it onto the latch's `br` instruction so LLVM's loop
 //! pipeline picks up the hint.
 //!
-//! The emitted metadata mirrors the shape clang produces for
-//! `#pragma clang loop vectorize(enable)`:
+//! ## Metadata shape
+//!
+//! LLVM's `!llvm.loop` consumer (`getOptionalIntLoopAttribute`,
+//! `LoopVectorizeHints::getLoopAttribute`, …) walks the loop ID's
+//! operands with `drop_begin` — the first operand is conventionally
+//! a self-reference for loop-identity tracking, so it's skipped.
+//! The property nodes (e.g. `!{!"llvm.loop.vectorize.enable", i1 1}`)
+//! must therefore live at slot 1+.
+//!
+//! Concretely, clang emits:
 //! ```text
-//!     !{ !"llvm.loop.vectorize.enable", i1 true }
-//! ```
-//! wrapped one level deeper so the `!llvm.loop` kind handler sees a
-//! list of properties:
-//! ```text
-//!     !{ !{ !"llvm.loop.vectorize.enable", i1 true } }
+//!   !4 = distinct !{!4, !5}
+//!   !5 = !{!"llvm.loop.vectorize.enable", i1 false}
 //! ```
 //!
-//! The canonical LLVM form has the loop metadata's first operand
-//! self-reference back into itself (used by passes that need a
-//! stable loop identity). inkwell 0.6 doesn't expose the
-//! temporary-MD + replace-all-uses pattern needed to construct that
-//! shape from the safe API, so this MVP omits the self-ref. LLVM's
-//! `LoopVectorize` pass still reads the property strings out of the
-//! operand list either way; the only thing missing is loop-identity
-//! tracking across some transformation passes. A follow-up will
-//! switch to the LLVM-C `LLVMMDNodeInContext2` + `LLVMReplaceMDNodeOperandWith`
-//! primitives once they're available in inkwell.
+//! inkwell's `metadata_node(values)` builds a non-distinct,
+//! non-self-ref `MDNode`. We patch the self-reference in via the
+//! `llvm-sys` raw API (`LLVMReplaceMDNodeOperandWith`) — re-exported
+//! through `inkwell::llvm_sys` since 0.9 so we don't need a separate
+//! dependency. Without the self-ref, LLVM's `drop_begin` walk would
+//! skip our property at slot 0 and the hint would silently no-op.
 
 use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -58,9 +58,37 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
         VectorizeHint::Unroll(n) => vec![i32_property(cg, loop_hints::UNROLL_COUNT, n)],
     };
 
-    let loop_operands: Vec<BasicMetadataValueEnum<'ctx>> =
-        properties.into_iter().map(|p| p.into()).collect();
+    // Slot 0 is a placeholder we patch into a self-reference below
+    // — see the module-level doc for why. Use any non-property value
+    // so `inkwell::metadata_node` builds an MDTuple with the right
+    // shape; the actual contents of slot 0 get overwritten by
+    // `LLVMReplaceMDNodeOperandWith`.
+    let placeholder = ctx.metadata_string("axle.loop.id");
+    let mut loop_operands: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(1 + properties.len());
+    loop_operands.push(placeholder.into());
+    for p in properties {
+        loop_operands.push(p.into());
+    }
     let loop_md = ctx.metadata_node(&loop_operands);
+
+    // Patch slot 0 to point at the loop ID itself, matching the
+    // canonical `distinct !{!N, ...}` shape clang emits. Without
+    // this, LLVM's `getOptionalIntLoopAttribute` walk skips slot 0
+    // — which would be our property — and the hint silently no-ops.
+    // SAFETY: `loop_md` is a freshly-constructed MDNode-as-value we
+    // own. `LLVMValueAsMetadata` returns a non-null `LLVMMetadataRef`
+    // for a Value-form metadata. `LLVMReplaceMDNodeOperandWith` on a
+    // non-distinct MDNode in LLVM 18 mutates the operand in place;
+    // since we only call it once per node and the node is otherwise
+    // unaliased at this point, no other reader sees a torn write.
+    unsafe {
+        use inkwell::llvm_sys::core::{LLVMReplaceMDNodeOperandWith, LLVMValueAsMetadata};
+        use inkwell::values::AsValueRef;
+        let loop_md_ref = loop_md.as_value_ref();
+        let self_md = LLVMValueAsMetadata(loop_md_ref);
+        LLVMReplaceMDNodeOperandWith(loop_md_ref, 0, self_md);
+    }
+
     let kind = ctx.get_kind_id(loop_hints::KIND_LLVM_LOOP);
     latch_br
         .set_metadata(loop_md, kind)
