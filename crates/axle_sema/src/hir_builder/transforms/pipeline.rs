@@ -118,6 +118,13 @@ impl PipelineConfig {
     pub fn for_lsp() -> Self {
         let mut cfg = Self::for_opt_level(0);
         cfg.transforms.inline_trivial = false;
+        // DCE / peephole / strength-reduce rewrite or remove user
+        // expressions; the span index would lose them and IDE
+        // queries (hover, go-to-def on `let x = 42` when `x` is
+        // unused) would return nothing.
+        cfg.transforms.dce = false;
+        cfg.transforms.peephole = false;
+        cfg.transforms.strength_reduce = false;
         cfg.diagnostics = DiagnosticToggle::ErrorsOnly;
         cfg
     }

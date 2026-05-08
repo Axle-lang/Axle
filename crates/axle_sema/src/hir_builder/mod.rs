@@ -201,6 +201,15 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // shapes survive for signature-help queries; surface that
         // signal to the toggleset so the pipeline honours it.
         pipeline_cfg.transforms.inline_trivial = ctx.inline_trivial;
+        // The same signal disables transforms that rewrite or remove
+        // user expressions — DCE drops unused `let`s, peephole rewrites
+        // arith trees, strength_reduce swaps `*` for `<<` — all of
+        // which would erase nodes the LSP span index relies on.
+        if !ctx.inline_trivial {
+            pipeline_cfg.transforms.dce = false;
+            pipeline_cfg.transforms.peephole = false;
+            pipeline_cfg.transforms.strength_reduce = false;
+        }
 
         // Phase A + B (allocation half) — pure literal folding
         // (`2 + 3` → `5`) and HIR-based escape analysis. Folding

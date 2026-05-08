@@ -8,6 +8,7 @@
 //! silently drop new shapes.
 
 use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirLValue, HirMatchArm};
+use crate::pattern::HirPattern;
 use crate::program::{HirFunction, HirLambda, HirProgram};
 use crate::stmt::{
     HirBlock, HirCatchClause, HirForPattern, HirResourceDecl, HirStmt, HirStmtKind, HirSwitchCase,
@@ -353,10 +354,37 @@ pub fn walk_hir_switch_case<V: HirVisit + ?Sized>(v: &mut V, case: &HirSwitchCas
 }
 
 pub fn walk_hir_match_arm<V: HirVisit + ?Sized>(v: &mut V, arm: &HirMatchArm) {
+    walk_hir_pattern(v, &arm.pattern);
     if let Some(guard) = &arm.guard {
         v.visit_expr(guard);
     }
     v.visit_expr(&arm.body);
+}
+
+pub fn walk_hir_pattern<V: HirVisit + ?Sized>(v: &mut V, pattern: &HirPattern) {
+    match pattern {
+        HirPattern::Wildcard
+        | HirPattern::Binding(_)
+        | HirPattern::IntLiteral(_)
+        | HirPattern::BoolLiteral(_)
+        | HirPattern::CharLiteral(_)
+        | HirPattern::NullLiteral
+        | HirPattern::Unsupported(_) => {}
+        HirPattern::IntRange { lo, hi, .. } => {
+            v.visit_expr(lo);
+            v.visit_expr(hi);
+        }
+        HirPattern::Or(subs) => {
+            for sub in subs {
+                walk_hir_pattern(v, sub);
+            }
+        }
+        HirPattern::Struct { fields, .. } => {
+            for (_, sub) in fields {
+                walk_hir_pattern(v, sub);
+            }
+        }
+    }
 }
 
 pub fn walk_hir_field_init<V: HirVisit + ?Sized>(v: &mut V, init: &HirFieldInit) {
@@ -692,10 +720,37 @@ pub fn walk_hir_switch_case_mut<V: HirVisitMut + ?Sized>(v: &mut V, case: &mut H
 }
 
 pub fn walk_hir_match_arm_mut<V: HirVisitMut + ?Sized>(v: &mut V, arm: &mut HirMatchArm) {
+    walk_hir_pattern_mut(v, &mut arm.pattern);
     if let Some(guard) = &mut arm.guard {
         v.visit_expr(guard);
     }
     v.visit_expr(&mut arm.body);
+}
+
+pub fn walk_hir_pattern_mut<V: HirVisitMut + ?Sized>(v: &mut V, pattern: &mut HirPattern) {
+    match pattern {
+        HirPattern::Wildcard
+        | HirPattern::Binding(_)
+        | HirPattern::IntLiteral(_)
+        | HirPattern::BoolLiteral(_)
+        | HirPattern::CharLiteral(_)
+        | HirPattern::NullLiteral
+        | HirPattern::Unsupported(_) => {}
+        HirPattern::IntRange { lo, hi, .. } => {
+            v.visit_expr(lo);
+            v.visit_expr(hi);
+        }
+        HirPattern::Or(subs) => {
+            for sub in subs {
+                walk_hir_pattern_mut(v, sub);
+            }
+        }
+        HirPattern::Struct { fields, .. } => {
+            for (_, sub) in fields {
+                walk_hir_pattern_mut(v, sub);
+            }
+        }
+    }
 }
 
 pub fn walk_hir_field_init_mut<V: HirVisitMut + ?Sized>(v: &mut V, init: &mut HirFieldInit) {

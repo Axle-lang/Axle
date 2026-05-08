@@ -14,7 +14,7 @@
 | **B** Renommage `stubs.rs` | ✅ FAIT | `range_binary` extrait vers `expr/range_value.rs` ; `expr/stubs.rs` réduit aux vrais stubs (37 lignes) |
 | **C** Chaîne unwind unifiée | ✅ FAIT | `ctx/cleanup/unwind_chain::run` consommé par `exit`, `throw_stmt`, `unwind::emit_unwind_propagation`, `unwind::rethrow_exception` |
 | **D** Encapsuler les caches per-block | ❌ À FAIRE | `cache_api.rs::rotate_caches_for_current_block` existe ; pas de `BlockCacheRegistry` typé |
-| **E** Splitter les dispatchers | ⚠️ PARTIEL | `expr/leaves/{string_literal, locals}.rs` extraits ; `stmt/dispatcher.rs` splitté ; littéraux numériques restent inline dans `dispatch_expr` |
+| **E** Splitter les dispatchers | ✅ FAIT | `expr/leaves/{literals, string_literal, locals}.rs` + `stmt/{dispatcher, if_stmt, switch_stmt, return_stmt, var_decl, break_continue}.rs` |
 | **F1-F2** Helpers `is_stdlib_handle` / `callee_may_throw` | ✅ FAIT | Méthodes sur `ProgramCodegen` |
 | **F3-F6** Extractions diverses | ❌ À FAIRE | `array_receiver_ptr` non centralisé ; `is_array_element_target` toujours dans `assignment/assign.rs` ; `arith_op_tag` toujours dans `ops/mod.rs` ; `emit_cleanup` toujours dans `synchronized.rs` |
 | **G** Garde-fou runtime générique | ✅ FAIT | `runtime::call_builder::emit_runtime_guard` consommé par `malloc_array` + `sdiv_guard` |
@@ -1451,28 +1451,9 @@ allocation::heap_alloc(cg, ty, args)                                      [alloc
 
 ---
 
-### Phase E — Splitter les dispatchers
+### Phase E — Splitter les dispatchers ✅ FAIT
 
-**E1. Créer `dispatcher/expr.rs`** *(simple)*
-- Garde *uniquement* le `match HirExprKind` qui route. Pas de fonctions auxiliaires.
-
-**E2. Créer `leaves/literals.rs`** *(simple)*
-- `lower_int_literal`, `lower_float_literal`.
-
-**E3. Créer `leaves/string_literal.rs`** *(simple)*
-- `lower_string_literal` *et* `intern_cstring` (déduplique avec `print.rs`).
-
-**E4. Créer `leaves/locals.rs`** *(simple)*
-- `load_local`, `load_param` qui appellent `slot.read()` (la méthode existe déjà, dormante).
-
-**E5. Migrer `print.rs::intern_cstring`** *(trivial)*
-- Utilise `leaves::string_literal::intern_cstring`.
-
-**E6. Splitter `dispatch_stmt.rs`** *(simple)*
-- `stmt/{if_stmt, switch_stmt, return_stmt, var_decl, break_continue, block}.rs`.
-- Le dispatcher ne fait plus que router.
-
-**Bénéfice.** SRP respecté. Le dispatcher fait un job. Les leaves font un job. Les caches sont consultés au bon endroit.
+`expr/leaves/{literals, string_literal, locals}.rs` extraits ; `stmt/{dispatcher, if_stmt, switch_stmt, return_stmt, var_decl, break_continue}.rs` splittés ; `intern_cstring` centralisé.
 
 ---
 
