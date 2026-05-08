@@ -7,18 +7,19 @@
 //! "compiling an Axle file" means — including link-time behaviour and
 //! diagnostics.
 
-use crate::compare::{
-    build_axle_build_command, build_cpp_command, build_rust_command, probe_compiler, Lang,
-};
 use crate::consts::{
-    BENCH_BIN_SUFFIX_UNIX, BENCH_BIN_SUFFIX_WIN, BIN_CLANG, BIN_RUSTC, LANG_AXLE, SCHEMA_VERSION,
+    BENCH_BIN_OPT_SEP, BENCH_BIN_SUFFIX_UNIX, BENCH_BIN_SUFFIX_WIN, BIN_CLANG, BIN_RUSTC,
+    LANG_AXLE, SCHEMA_VERSION,
 };
 use crate::error::msg;
 use crate::error::BenchError;
+use crate::lang::{
+    build_axle_build_command, build_cpp_command, build_rust_command, probe_compiler, Lang,
+};
 use crate::meta::{probe_axle_version, Snapshot};
 use crate::process::{time_command, RunOutcome};
 use crate::report::{make_lang_report, BenchReport, LangReport};
-use crate::timing::Stats;
+use crate::stats::Stats;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::TempDir;
@@ -173,7 +174,7 @@ where
 }
 
 fn bench_axle(spec: &BenchSpec<'_>, tmp: &Path, opt_level: u8) -> Result<LangReport, BenchError> {
-    let bin_path = bin_path_for(tmp, &format!("{}_O{}", LANG_AXLE, opt_level));
+    let bin_path = bin_path_for(tmp, &variant_stem(LANG_AXLE, opt_level));
     let compile_cmd = build_axle_build_command(spec.axle_bin, spec.input, &bin_path, opt_level);
 
     let compile = measure_compile(&compile_cmd, LANG_AXLE, spec)?;
@@ -216,7 +217,7 @@ fn bench_native(
         });
     }
 
-    let bin_path = bin_path_for(tmp, &format!("{}_O{}", lang.as_str(), opt_level));
+    let bin_path = bin_path_for(tmp, &variant_stem(lang.as_str(), opt_level));
     let compile_cmd = builder(&source, &bin_path, opt_level);
 
     let compile = measure_compile(&compile_cmd, lang.as_str(), spec)?;
@@ -341,6 +342,13 @@ fn run_exec_once(bin_path: &Path, lang: &str) -> Result<RunOutcome, BenchError> 
         });
     }
     Ok(outcome)
+}
+
+/// Stem for the per-variant scratch binary: `<lang><sep><opt>`,
+/// e.g. `axle_O3`. The separator lives in [`BENCH_BIN_OPT_SEP`] so
+/// the layout is one-edit-only when it ever needs to change.
+fn variant_stem(lang: &str, opt_level: u8) -> String {
+    format!("{}{}{}", lang, BENCH_BIN_OPT_SEP, opt_level)
 }
 
 fn bin_path_for(tmp: &Path, name: &str) -> PathBuf {

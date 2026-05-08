@@ -1,6 +1,7 @@
 //! Best-effort host / toolchain snapshot embedded in JSON reports.
 
-use crate::compare::probe_compiler;
+use crate::consts::{BIN_CLANG, BIN_RUSTC, FLAG_VERSION};
+use crate::lang::probe_compiler;
 use serde::Serialize;
 use std::process::Command;
 
@@ -37,8 +38,8 @@ impl Snapshot {
                 .map(|d| d.as_secs())
                 .unwrap_or(0),
             tools: ToolVersions {
-                clang: probe_compiler("clang++"),
-                rustc: probe_compiler("rustc"),
+                clang: probe_compiler(BIN_CLANG),
+                rustc: probe_compiler(BIN_RUSTC),
             },
         }
     }
@@ -47,7 +48,7 @@ impl Snapshot {
 /// Probe `axle --version` from the binary path used to spawn child compiles.
 /// Falls back to the crate package version if probing fails.
 pub fn probe_axle_version(axle_bin: &std::path::Path) -> String {
-    if let Ok(output) = Command::new(axle_bin).arg("--version").output() {
+    if let Ok(output) = Command::new(axle_bin).arg(FLAG_VERSION).output() {
         if output.status.success() {
             let s = String::from_utf8_lossy(&output.stdout);
             if let Some(line) = s.lines().next() {

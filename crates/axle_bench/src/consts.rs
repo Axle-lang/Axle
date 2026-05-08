@@ -57,6 +57,9 @@ pub(crate) const CPP_MARCH_NATIVE: &str = "-march=native";
 pub(crate) const RUST_EDITION_FLAG: &str = "--edition=2021";
 pub(crate) const RUST_OPT_C: &str = "-C";
 pub(crate) const RUST_TARGET_CPU_NATIVE: &str = "target-cpu=native";
+/// Prefix used to format `--C opt-level=N` rustc flag and the
+/// matching `cmd.contains("opt-level=N")` test assertions.
+pub(crate) const RUST_OPT_LEVEL_PREFIX: &str = "opt-level=";
 
 // ── perf flags ────────────────────────────────────────────────────
 
@@ -76,12 +79,20 @@ pub(crate) const PROFILED_BIN_NAME: &str = "profiled_bin";
 pub(crate) const PROFILED_BIN_NAME_WIN: &str = "profiled_bin.exe";
 pub(crate) const BENCH_BIN_SUFFIX_UNIX: &str = "_bench";
 pub(crate) const BENCH_BIN_SUFFIX_WIN: &str = "_bench.exe";
+/// Stem-vs-opt separator for the per-variant scratch binary name
+/// (`{lang}_O{opt}`). Centralised so the runner and any future
+/// consumer agree on the layout.
+pub(crate) const BENCH_BIN_OPT_SEP: &str = "_O";
 
 // ── Env vars ──────────────────────────────────────────────────────
 
 pub(crate) const ENV_AXLE_DEBUG_INFO: &str = "AXLE_DEBUG_INFO";
 pub(crate) const ENV_NT_SYMBOL_PATH: &str = "_NT_SYMBOL_PATH";
 pub(crate) const ENV_LOCALAPPDATA: &str = "LOCALAPPDATA";
+/// Truthy value the `axle build` linker checks when deciding
+/// whether to emit a sidecar PDB — see
+/// `axle_codegen::binary::linker::configure_windows_linker`.
+pub(crate) const ENV_TRUTHY: &str = "1";
 
 // ── Symbol-server cache layout (Windows blondie) ──────────────────
 
@@ -106,6 +117,9 @@ pub(crate) const SCHEMA_VERSION: u32 = 1;
 pub(crate) const REPORT_TITLE: &str = "axle bench";
 pub(crate) const WARNING_PREFIX: &str = "warning:";
 pub(crate) const NA_PLACEHOLDER: &str = "    n/a";
+/// Unit suffix for milliseconds, used by the user/system column
+/// formatter (`{:>7.2}ms`).
+pub(crate) const MS_UNIT_SUFFIX: &str = "ms";
 pub(crate) const COL_LANG: &str = "lang";
 pub(crate) const COL_OPT: &str = "opt";
 pub(crate) const COL_COMPILE: &str = "compile (ms)";
