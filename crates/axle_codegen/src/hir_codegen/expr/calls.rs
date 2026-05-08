@@ -110,14 +110,31 @@ fn call_is_pure<'ctx, 'hir>(
     target: &HirCallTarget,
     args: &[HirExpr],
 ) -> bool {
-    let id = match target {
-        HirCallTarget::Function(id) => *id,
-        _ => return false,
-    };
-    if cg.callee_may_throw(id) {
-        return false;
+    match target {
+        HirCallTarget::Function(id) => {
+            if cg.callee_may_throw(*id) {
+                return false;
+            }
+            args.iter().all(|a| is_by_value_scalar(&a.ty))
+        }
+        // Builtins synthesised by sema lower to LLVM intrinsics or to
+        // stdlib FFI helpers that only touch stdio / process state /
+        // `stderr` — none of them mutate caller-visible memory the
+        // caches track (heap-pointer payloads, locals, GEPs).
+        // `print` / `println` read the format string + scalar args
+        // and write to stdout; `exit` terminates the process; `sleep`
+        // / `now` go through the clock; `abs` is the LLVM intrinsic.
+        // Treating all of them as cache-pure unlocks the hot path
+        // through `for (...) { ... println(...) }` (the cache used
+        // to be wiped by every printf in `intensive`). Audit
+        // `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-01.
+        HirCallTarget::Builtin(_) => true,
+        // Methods + constructors + lambda + import: keep the existing
+        // pessimistic clear. Method receivers are pointer-typed so
+        // an alias is possible; ctors run user code; lambda /
+        // import rejected upstream.
+        _ => false,
     }
-    args.iter().all(|a| is_by_value_scalar(&a.ty))
 }
 
 /// Scalar types that can't carry an alias: integers, floats,

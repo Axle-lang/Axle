@@ -125,6 +125,26 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
 /// `x != x` → `false`. Kept separate from the integer dispatch so
 /// the `expr.ty` gate up front documents which arm is reachable.
 fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
+    // `!CmpBinary(op, x, y)` → `CmpBinary(invert(op), x, y)` — cheaper
+    // than emitting `xor i1 ..., true` after the cmp. Audit
+    // `AXLE_OPT_GAPS_INTENSIVE.md` MED-02. Done before the `!!b`
+    // collapse so a `!(!cmp)` shape (rare but possible) folds in two
+    // bottom-up visits.
+    if let HirExprKind::Unary(outer) = &expr.kind {
+        if matches!(outer.op, UnaryOp::LogicalNot) {
+            if let HirExprKind::CmpBinary(inner) = &outer.operand.kind {
+                let inverted = invert_cmp(inner.op);
+                let lhs = inner.lhs.clone();
+                let rhs = inner.rhs.clone();
+                expr.kind = HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+                    op: inverted,
+                    lhs,
+                    rhs,
+                });
+                return;
+            }
+        }
+    }
     match &expr.kind {
         // !!b — `Unary { op: Not, operand: Unary { op: Not, .. } }`
         HirExprKind::Unary(outer) if matches!(outer.op, UnaryOp::LogicalNot) => {
@@ -141,6 +161,20 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
             _ => {}
         },
         _ => {}
+    }
+}
+
+/// Invert a comparison operator. `<` → `>=`, `==` → `!=`, etc. Used
+/// to fold `!(x < y)` into `x >= y` so codegen emits a single `icmp
+/// sge` instead of `icmp slt + xor i1 1`.
+fn invert_cmp(op: CmpOp) -> CmpOp {
+    match op {
+        CmpOp::Eq => CmpOp::NotEq,
+        CmpOp::NotEq => CmpOp::Eq,
+        CmpOp::Less => CmpOp::GreaterEq,
+        CmpOp::LessEq => CmpOp::Greater,
+        CmpOp::Greater => CmpOp::LessEq,
+        CmpOp::GreaterEq => CmpOp::Less,
     }
 }
 

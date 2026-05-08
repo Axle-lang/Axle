@@ -253,6 +253,14 @@ pub(crate) struct BlockCaches<'ctx> {
     pub(crate) gep_value_cache: HashMap<u64, BasicValueEnum<'ctx>>,
     /// Per-basic-block arithmetic CSE.
     pub(crate) arith_cache: HashMap<ArithCacheKey, BasicValueEnum<'ctx>>,
+    /// Per-basic-block CSE for *single-operand* casts
+    /// (`sext` / `zext` / `trunc`). A pure cast of the same SSA
+    /// source to the same destination width always produces the
+    /// same SSA result; without this cache the GEP-index widening
+    /// emits two `sext i32 %i to i64` for `arr[i] + brr[i]` because
+    /// the two GEPs lower independently. Audit
+    /// `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-03.
+    pub(crate) cast_cache: HashMap<CastCacheKey, BasicValueEnum<'ctx>>,
 }
 
 impl<'ctx> BlockCaches<'ctx> {
@@ -279,6 +287,25 @@ pub(crate) struct EmitState<'ctx> {
     pub(crate) bindings: BindingState<'ctx>,
     pub(crate) scopes: ScopeStacks<'ctx>,
     pub(crate) caches: BlockCaches<'ctx>,
+}
+
+/// Key for the per-block cast CSE cache. `op_tag` distinguishes
+/// `sext` / `zext` / `trunc`; `src_id` is the SSA `LLVMValueRef` of
+/// the cast source; `dst_width` is the destination integer width in
+/// bits. Audit `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-03.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct CastCacheKey {
+    pub op_tag: u8,
+    pub src_id: u64,
+    pub dst_width: u32,
+}
+
+impl CastCacheKey {
+    pub(crate) const SEXT: u8 = 0;
+    #[allow(dead_code)] // reserved for `zext` site cache wiring
+    pub(crate) const ZEXT: u8 = 1;
+    #[allow(dead_code)] // reserved for `trunc` site cache wiring
+    pub(crate) const TRUNC: u8 = 2;
 }
 
 /// Key for the per-block arithmetic CSE cache. `op_tag` is the

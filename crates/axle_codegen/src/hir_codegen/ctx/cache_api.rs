@@ -88,6 +88,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state.caches.gep_cache.clear();
         self.state.caches.gep_value_cache.clear();
         self.state.caches.arith_cache.clear();
+        // Casts of the same SSA source remain valid across calls
+        // (they don't read or write memory), but the cache is BB-
+        // scoped anyway and a non-pure call usually changes basic
+        // block — clear defensively to keep the invalidation rules
+        // uniform across the value-caches family.
+        self.state.caches.cast_cache.clear();
     }
 
     /// Narrower variant of [`Self::clear_local_load_cache`] for
@@ -132,6 +138,32 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) {
         self.rotate_caches_for_current_block();
         self.state.caches.arith_cache.insert(key, value);
+    }
+
+    /// Look up a previously-cached cast (`sext` / `zext` / `trunc`)
+    /// in the current basic block. Returns `Some(V)` when the same
+    /// `(opcode, src_ssa_id, dst_width)` triple was emitted earlier;
+    /// `None` after a block change or on first sight. Audit
+    /// `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-03.
+    pub(crate) fn cached_cast(
+        &mut self,
+        key: super::emit_state::CastCacheKey,
+    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+        if self.rotate_caches_for_current_block() {
+            return None;
+        }
+        self.state.caches.cast_cache.get(&key).copied()
+    }
+
+    /// Record a freshly-emitted cast so a subsequent identical cast
+    /// in the same block reuses the SSA result.
+    pub(crate) fn record_cast(
+        &mut self,
+        key: super::emit_state::CastCacheKey,
+        value: inkwell::values::BasicValueEnum<'ctx>,
+    ) {
+        self.rotate_caches_for_current_block();
+        self.state.caches.cast_cache.insert(key, value);
     }
 
     /// Look up a previously-stored value at the same SSA GEP

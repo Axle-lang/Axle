@@ -48,12 +48,93 @@ impl HirVisitMut for ArrayIdioms {
         // nested matchable idiom collapses to ArrayFill / ArrayCopy
         // and the outer for-of (if any) sees the rewritten form.
         walk_hir_block_mut(self, block);
-        for stmt in &mut block.stmts {
-            if let Some(rewritten) = try_rewrite_for_of(stmt) {
-                *stmt = rewritten;
+        for i in 0..block.stmts.len() {
+            if let Some(rewritten) = try_rewrite_for_of(&block.stmts[i]) {
+                block.stmts[i] = rewritten;
+            }
+        }
+        // Post-pass: drop a `ArrayFill { value: 0, dst }` when the
+        // immediately-preceding statement is a `let dst : T[N] = T[N]`
+        // (or `T[N](0)`). Sema lowers the bare `T[N]` initialiser to a
+        // `calloc` (`aggregates::array::try_calloc_buffer` in codegen),
+        // which already zero-fills the buffer. The follow-up
+        // `for (i of 0..N) { dst[i] = 0 }` peephole-becomes
+        // `ArrayFill(0)` and would otherwise re-zero the same memory.
+        // Audit `AXLE_OPT_GAPS_INTENSIVE.md` HIGH-01.
+        let mut i = 1;
+        while i < block.stmts.len() {
+            if is_dead_zero_fill_after_calloc(&block.stmts[i - 1], &block.stmts[i]) {
+                block.stmts.remove(i);
+            } else {
+                i += 1;
             }
         }
     }
+}
+
+/// `true` when `prev` is a `let dst = T[N]()` with a zero-replicable
+/// init AND `cur` is an `ArrayFill { dst, value: 0 }` targeting the
+/// same local — the second write is a no-op since calloc already
+/// zeroed every byte.
+fn is_dead_zero_fill_after_calloc(prev: &HirStmt, cur: &HirStmt) -> bool {
+    let HirStmtKind::ArrayFill(fill) = &cur.kind else {
+        return false;
+    };
+    let HirExprKind::Local(dst_id) = &fill.dst.kind else {
+        return false;
+    };
+    let HirStmtKind::VariableDecl(decl) = &prev.kind else {
+        return false;
+    };
+    if decl.local != *dst_id {
+        return false;
+    }
+    let Some(init) = &decl.init else {
+        return false;
+    };
+    if !is_zero_initialised_alloc(init) {
+        return false;
+    }
+    // Fill value must also be byte-zero.
+    is_zero_byte_literal(&fill.value, &fill.elem_ty)
+}
+
+/// `true` when `init` is a heap-array allocator that produces a
+/// fully zero-initialised buffer. Codegen lowers both shapes via
+/// `calloc(count, sizeof(elem))`, so the initial bytes are guaranteed
+/// zero — see `aggregates::array::try_calloc_buffer`.
+fn is_zero_initialised_alloc(init: &HirExpr) -> bool {
+    match &init.kind {
+        // `T[N]` (no value) → calloc by default.
+        HirExprKind::ArrayRepeat { value, count: _ } => is_zero_byte_literal_any(value),
+        // `malloc<T>(N)` is NOT zero-initialised; explicit `T[N](0)`
+        // gets the calloc path via `ArrayRepeat`. The `MallocArray`
+        // codegen does NOT zero by default, so don't peephole it.
+        _ => false,
+    }
+}
+
+/// Zero-byte check that doesn't need to know the elem type — works
+/// against the post-array-idioms `ArrayFill.value` shape.
+fn is_zero_byte_literal_any(value: &HirExpr) -> bool {
+    matches!(
+        &value.kind,
+        HirExprKind::IntLiteral(0)
+            | HirExprKind::BoolLiteral(false)
+            | HirExprKind::CharLiteral('\0')
+            | HirExprKind::NullLiteral
+    )
+}
+
+/// Same as [`is_zero_byte_literal_any`] but additionally requires
+/// the value to be byte-replicable for `elem_ty` (so `0.0_f32` is
+/// accepted as zero-bits but other floats aren't).
+fn is_zero_byte_literal(value: &HirExpr, elem_ty: &HirType) -> bool {
+    if is_zero_byte_literal_any(value) {
+        return true;
+    }
+    matches!(&value.kind, HirExprKind::FloatLiteral(f) if *f == 0.0
+        && matches!(elem_ty, HirType::F32 | HirType::F64))
 }
 
 /// Returns `Some(stmt)` when `stmt` is a `for i of lo..hi { … }`

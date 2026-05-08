@@ -382,7 +382,40 @@ pub(super) fn unary<'ctx, 'hir>(
                 b.build_int_neg(v.into_int_value(), labels::LL_NEG)?.into()
             }
         }
-        UnaryOp::LogicalNot => b.build_not(v.into_int_value(), labels::LL_LNOT)?.into(),
+        UnaryOp::LogicalNot => {
+            // `!bool[i]` peephole: when the operand is the result of
+            // a `trunc i8 → i1` (typical of indexing a `boolean[N]`
+            // array), emit `icmp eq i8 V, 0` directly and skip the
+            // intermediate `xor i1 …, true`. Same shape LLVM
+            // instcombine reaches at -O1+. Audit
+            // `AXLE_OPT_GAPS_INTENSIVE.md` HIGH-05.
+            let int_v = v.into_int_value();
+            if int_v.get_type().get_bit_width() == 1 {
+                if let Some(inst) = int_v.as_instruction() {
+                    use inkwell::values::InstructionOpcode;
+                    if inst.get_opcode() == InstructionOpcode::Trunc {
+                        if let Some(operand) = inst.get_operand(0) {
+                            if let Some(src_basic) =
+                                super::ctx::llvm_helpers::operand_value(operand)
+                            {
+                                let src_int = src_basic.into_int_value();
+                                if src_int.get_type().get_bit_width() == 8 {
+                                    let zero = src_int.get_type().const_zero();
+                                    let cmp = b.build_int_compare(
+                                        IntPredicate::EQ,
+                                        src_int,
+                                        zero,
+                                        labels::LL_LNOT,
+                                    )?;
+                                    return Ok(cmp.into());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            b.build_not(int_v, labels::LL_LNOT)?.into()
+        }
         UnaryOp::BitNot => b.build_not(v.into_int_value(), labels::LL_BNOT)?.into(),
     })
 }

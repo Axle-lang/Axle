@@ -108,9 +108,27 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         // strength-reduces `sext(zext(x))` and recognises the
         // canonical "non-negative i32 sign-extended to i64" idiom
         // for free.
-        cg.mcg
-            .builder
-            .build_int_s_extend(idx_raw, i64_ty, labels::LL_SEXT)?
+        //
+        // Per-block CSE on the cast itself: `arr[i] + brr[i]` would
+        // otherwise emit two `sext i32 %i to i64` because the two
+        // GEPs lower independently. Audit
+        // `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-03.
+        use inkwell::values::AsValueRef;
+        let cast_key = crate::hir_codegen::ctx::CastCacheKey {
+            op_tag: crate::hir_codegen::ctx::CastCacheKey::SEXT,
+            src_id: idx_raw.as_value_ref() as u64,
+            dst_width: 64,
+        };
+        if let Some(cached) = cg.cached_cast(cast_key) {
+            cached.into_int_value()
+        } else {
+            let v = cg
+                .mcg
+                .builder
+                .build_int_s_extend(idx_raw, i64_ty, labels::LL_SEXT)?;
+            cg.record_cast(cast_key, v.into());
+            v
+        }
     };
     let ptr = receiver_base_ptr(cg, receiver, tmp_label)?;
     // Per-block GEP CSE — `arr[col] = arr[col] + arr[col-1]; if
