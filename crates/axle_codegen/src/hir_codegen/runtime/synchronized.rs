@@ -7,14 +7,14 @@
 //! that escape the synchronized body — without that, an early-exit
 //! path would leak the mutex permanently.
 
-use super::runtime_call::{RuntimeCall, RuntimeReturn};
+use super::call_builder::{RuntimeCall, RuntimeReturn};
 use super::{Cleanup, ProgramCodegen};
 use crate::error::CodegenError;
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::HirExpr;
 
-pub(super) fn synchronized_stmt<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn synchronized_stmt<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     lock: Option<&HirExpr>,
     body: &axle_hir::HirBlock,

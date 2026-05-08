@@ -37,10 +37,9 @@ pub mod mem;
 pub mod ops;
 pub mod optimization;
 mod param_attrs;
-pub mod runtime_call;
+pub mod runtime;
 pub(crate) mod slot;
 pub(crate) mod spill;
-pub mod synchronized;
 pub(crate) mod termination;
 pub mod types;
 
@@ -59,6 +58,9 @@ pub(crate) use expr::{
 // Phase J.2 — alloc/ aliases mirror the pre-reorg flat paths.
 #[allow(unused_imports)]
 pub(crate) use alloc::{free as free_stmt, heap as allocation, refcount, stack as alloca};
+// Phase J.3 — runtime/ aliases.
+#[allow(unused_imports)]
+pub(crate) use runtime::{call_builder as runtime_call, synchronized};
 
 // Re-export every carrier / side-table type at the
 // `hir_codegen::*` level so sub-modules write
