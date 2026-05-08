@@ -12,6 +12,7 @@
 //! `EmitState` is held as a sub-field of `ProgramCodegen` (`cg.state`)
 //! so downstream call sites read `cg.state.locals` etc.
 
+use super::super::optimization::lifetime::LifetimeSlot;
 use super::super::slot;
 use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicValueEnum, PointerValue};
@@ -302,6 +303,14 @@ pub(crate) struct EmitState<'ctx> {
     /// IR may rely on, and reusing a previously emitted FP add
     /// across distant uses can mask UB the user wanted to keep.
     pub(crate) arith_cache: HashMap<ArithCacheKey, BasicValueEnum<'ctx>>,
+    /// Stack-alloca slots registered for `@llvm.lifetime.{start,end}`
+    /// emission (audit 3.1.8 / 3.1.9). Every
+    /// [`super::super::ProgramCodegen::build_entry_alloca`] call
+    /// pushes its slot; every clean function-exit
+    /// ([`super::super::exit::ExitReason`]) pops the whole vec and
+    /// emits a matching `lifetime.end`. Reset to empty between
+    /// functions through the `Default` impl.
+    pub(crate) lifetime_slots: Vec<LifetimeSlot<'ctx>>,
 }
 
 /// Key for the per-block arithmetic CSE cache. `op_tag` is the

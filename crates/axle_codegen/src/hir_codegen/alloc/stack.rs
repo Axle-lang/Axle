@@ -18,6 +18,7 @@
 //! These methods live on `ProgramCodegen` so all other modules can
 //! call `cg.build_entry_alloca(…)` uniformly.
 
+use super::super::optimization::lifetime::{self, LifetimeSlot};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use inkwell::types::{BasicTypeEnum, StructType};
@@ -35,7 +36,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// process overflows its stack. Every site must use this
     /// helper rather than `self.mcg.builder.build_alloca` directly.
     pub(crate) fn build_entry_alloca(
-        &self,
+        &mut self,
         ty: BasicTypeEnum<'ctx>,
         name: &str,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
@@ -55,6 +56,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             None => self.mcg.builder.position_at_end(entry),
         }
         let alloca = self.mcg.builder.build_alloca(ty, name)?;
+        // Audit 3.1.8: emit `llvm.lifetime.start` right next to the
+        // alloca and remember the slot so the matching `.end` fires
+        // on every clean function-exit. Cheap no-op when the type is
+        // unsized.
+        let slot = LifetimeSlot { ptr: alloca, ty };
+        lifetime::emit_start(self.context, &self.mcg.module, &self.mcg.builder, slot);
+        self.state.lifetime_slots.push(slot);
         self.mcg.builder.position_at_end(saved);
         Ok(alloca)
     }
@@ -92,7 +100,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// spill tmps, and other "give me a stack slot pre-loaded
     /// with this value" sites.
     pub(crate) fn entry_alloca_init(
-        &self,
+        &mut self,
         ty: BasicTypeEnum<'ctx>,
         value: BasicValueEnum<'ctx>,
         name: &str,

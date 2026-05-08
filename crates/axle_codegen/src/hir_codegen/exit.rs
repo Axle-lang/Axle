@@ -32,6 +32,7 @@
 //! arena_reset would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
 
+use super::optimization::lifetime;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use inkwell::values::BasicValueEnum;
@@ -61,6 +62,15 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.flush_pending_defers()?;
         self.emit_pending_cleanups()?;
         super::functions::emit_arena_reset_if_used(self)?;
+
+        // Audit 3.1.9: close every alloca lifetime registered during
+        // body emission. Cloning into a local Vec lets the borrow on
+        // `self.state` end before `self.mcg.{module,builder}` are
+        // re-borrowed inside `emit_end`.
+        let slots = self.state.lifetime_slots.to_vec();
+        for slot in slots {
+            lifetime::emit_end(self.context, &self.mcg.module, &self.mcg.builder, slot);
+        }
 
         match reason {
             ExitReason::Return { value: Some(v) } => {
