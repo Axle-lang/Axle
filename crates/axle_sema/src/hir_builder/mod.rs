@@ -253,6 +253,11 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // shape lights up today; calls / loads / stores fall back
         // to `Unknown`.
         analysis::purity::run(&mut ctx.program);
+        // Audit P4.2: per-fn termination — populates
+        // `program.termination` so codegen can stamp `willreturn`
+        // / `mustprogress`. Conservative: bodies with any loop or
+        // direct self-recursion fall back to `Unknown` (no flag).
+        analysis::termination::run(&mut ctx.program);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();

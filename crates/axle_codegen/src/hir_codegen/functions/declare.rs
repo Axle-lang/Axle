@@ -77,7 +77,16 @@ fn apply_purity_attrs<'ctx, 'hir>(
     // builder we'll switch to the typed `memory(none)`.
     if matches!(info.memory_effect, axle_hir::analysis::MemoryEffect::None) {
         attr::api::add_fn_enum(cg.context, llvm_fn, "readnone");
-        attr::api::add_fn_enum(cg.context, llvm_fn, "willreturn");
+    }
+    // Termination flags drive `willreturn` / `mustprogress` (audit
+    // 3.2.17, 3.2.18). Filled by `analysis::termination`.
+    if let Some(term) = cg.hir.termination.get(&f.id) {
+        if term.will_return {
+            attr::api::add_fn_enum(cg.context, llvm_fn, "willreturn");
+        }
+        if term.must_progress {
+            attr::api::add_fn_enum(cg.context, llvm_fn, "mustprogress");
+        }
     }
 }
 

@@ -4,3 +4,4 @@
 pub mod may_throw;
 pub mod purity;
 pub mod tail_call;
+pub mod termination;
