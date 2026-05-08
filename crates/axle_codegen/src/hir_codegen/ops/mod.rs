@@ -169,16 +169,8 @@ fn emit_signed_div_guard<'ctx, 'hir>(
     l: IntValue<'ctx>,
     r: IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    use crate::hir_codegen::runtime_call::emit_panic_msg;
+    use crate::hir_codegen::runtime_call::emit_runtime_guard;
     use inkwell::IntPredicate;
-
-    let function = cg.current_function()?;
-    let panic_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_SDIV_GUARD_PANIC);
-    let ok_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_SDIV_GUARD_OK);
 
     let builder = &cg.mcg.builder;
     let int_ty = l.get_type();
@@ -204,18 +196,19 @@ fn emit_signed_div_guard<'ctx, 'hir>(
         builder.build_int_compare(IntPredicate::EQ, l, int_min, labels::LL_SDIV_GUARD_LMIN)?;
     let overflow = builder.build_and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
     let bad = builder.build_or(r_is_zero, overflow, labels::LL_SDIV_GUARD_BAD)?;
-    builder.build_conditional_branch(bad, panic_bb, ok_bb)?;
 
-    cg.mcg.builder.position_at_end(panic_bb);
-    emit_panic_msg(
+    // Shared `emit_runtime_guard` (audit Phase G) owns panic_bb /
+    // ok_bb / cond_branch / position_at_end. This site only builds
+    // the diagnostic condition.
+    emit_runtime_guard(
         cg,
+        bad,
+        labels::LL_SDIV_GUARD_PANIC,
+        labels::LL_SDIV_GUARD_OK,
+        labels::LL_SDIV_GUARD_ABORT,
         "signed division: divisor is zero or operands trigger \
          INT_MIN / -1 overflow",
-        labels::LL_SDIV_GUARD_ABORT,
-    )?;
-
-    cg.mcg.builder.position_at_end(ok_bb);
-    Ok(())
+    )
 }
 
 fn arith_float<'ctx, 'hir>(

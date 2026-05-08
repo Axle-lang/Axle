@@ -150,3 +150,40 @@ pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
     cg.mcg.builder.build_unreachable()?;
     Ok(())
 }
+
+/// Emit a runtime guard:
+///
+/// ```text
+/// if bad { axle_panic_msg(panic_msg); unreachable; }
+/// // builder positioned at the ok continuation
+/// ```
+///
+/// Replaces the open-coded
+/// `panic_bb + ok_bb + cond_branch + emit_panic_msg + position_at_end`
+/// pattern that previously lived in `mem::malloc_array::emit_array_size_guard`
+/// and `ops::emit_signed_div_guard`. Any future runtime guard
+/// (overflow add/sub/mul, null deref, bounds check) lands through
+/// this single site.
+///
+/// `bad` is the i1 condition — `true` means panic. The caller
+/// builds it (typically a single `build_int_compare`); the helper
+/// owns everything else.
+pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    bad: inkwell::values::IntValue<'ctx>,
+    panic_bb_label: &str,
+    ok_bb_label: &str,
+    abort_label: &str,
+    panic_msg: &str,
+) -> Result<(), CodegenError> {
+    let function = cg.current_function()?;
+    let panic_bb = cg.context.append_basic_block(function, panic_bb_label);
+    let ok_bb = cg.context.append_basic_block(function, ok_bb_label);
+    cg.mcg
+        .builder
+        .build_conditional_branch(bad, panic_bb, ok_bb)?;
+    cg.mcg.builder.position_at_end(panic_bb);
+    emit_panic_msg(cg, panic_msg, abort_label)?;
+    cg.mcg.builder.position_at_end(ok_bb);
+    Ok(())
+}

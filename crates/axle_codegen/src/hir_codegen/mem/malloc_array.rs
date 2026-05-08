@@ -56,22 +56,18 @@ fn count_is_provably_positive(count: &HirExpr) -> bool {
     matches!(&count.kind, HirExprKind::IntLiteral(n) if *n > 0)
 }
 
-/// Emit `if (count <= 0) { axle_unhandled_exception(); unreachable; }`
-/// and leave the builder positioned in the `ok` continuation
-/// block so the caller can keep emitting the malloc.
+/// Emit `if (count <= 0) { axle_panic_msg(...); unreachable; }`
+/// and leave the builder positioned in the `ok` continuation block
+/// so the caller can keep emitting the malloc.
+///
+/// The shared `emit_runtime_guard` helper (audit Phase G) owns the
+/// panic_bb / ok_bb / cond_branch / position_at_end dance — this
+/// site only builds the `count <= 0` condition.
 fn emit_array_size_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     count_v: inkwell::values::IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    use super::super::runtime_call::emit_panic_msg;
-
-    let function = cg.current_function()?;
-    let panic_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_ARR_SIZE_PANIC);
-    let ok_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_ARR_SIZE_OK);
+    use super::super::runtime_call::emit_runtime_guard;
 
     let zero = count_v.get_type().const_zero();
     let bad = cg.mcg.builder.build_int_compare(
@@ -80,23 +76,12 @@ fn emit_array_size_guard<'ctx, 'hir>(
         zero,
         labels::LL_ARR_SIZE_CMP,
     )?;
-    cg.mcg
-        .builder
-        .build_conditional_branch(bad, panic_bb, ok_bb)?;
-
-    // Panic path: terminal abort with a specific diagnostic.
-    // `axle_panic_msg` reaches stderr as
-    // `axle: array allocation: count must be > 0`, instead of the
-    // generic `unhandled exception at 0x0` that would surface if we
-    // routed through `axle_unhandled_exception` (no exception is
-    // ever in flight at this site).
-    cg.mcg.builder.position_at_end(panic_bb);
-    emit_panic_msg(
+    emit_runtime_guard(
         cg,
-        "array allocation: count must be > 0",
+        bad,
+        labels::LL_ARR_SIZE_PANIC,
+        labels::LL_ARR_SIZE_OK,
         labels::LL_ARR_SIZE_ABORT,
-    )?;
-
-    cg.mcg.builder.position_at_end(ok_bb);
-    Ok(())
+        "array allocation: count must be > 0",
+    )
 }
