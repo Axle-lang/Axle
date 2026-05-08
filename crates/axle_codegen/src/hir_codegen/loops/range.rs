@@ -54,23 +54,26 @@ fn build_induction_inc<'ctx, 'hir>(
 ///
 /// Pipeline:
 ///
-/// 1. [`super::idiom::try_lower_array_fill_or_copy`] — short-circuit
-///    when the body is a single `arr[i] = const` / `dst[i] = src[i]`
-///    over the range, lowering the loop to a single `llvm.memset` /
-///    `llvm.memcpy` intrinsic call instead of the scalar shape below.
-/// 2. [`unpack_range_pattern`] — destructure `pattern` + `iterable`
+/// 1. [`unpack_range_pattern`] — destructure `pattern` + `iterable`
 ///    into the induction `LocalId` and the `HirRangeBinary`.
-/// 3. Append the basic blocks: always `header` / `body` / `exit`,
+/// 2. Append the basic blocks: always `header` / `body` / `exit`,
 ///    plus an optional `update` block when the body can `continue`
 ///    (see [`body_contains_outer_continue`]).
-/// 4. Header phi for `i`, bounds compare against `hi` (see
+/// 3. Header phi for `i`, bounds compare against `hi` (see
 ///    [`emit_range_compare`]), branch to body or exit.
-/// 5. [`emit_range_body`] — push loop ctx, lower body. Does NOT
+/// 4. [`emit_range_body`] — push loop ctx, lower body. Does NOT
 ///    emit the trailing branch — the increment helpers do.
-/// 6. Increment + back-edge:
+/// 5. Increment + back-edge:
 ///    * [`emit_range_update`] when a dedicated `update_bb` exists.
 ///    * [`emit_range_increment_in_body_tail`] otherwise — folds
 ///      `i = i + 1` into the body's tail BB.
+///
+/// Memset / memcpy idiom recognition no longer happens here. Sema's
+/// `transforms::array_idioms` pass rewrites the matching `for-of`
+/// shapes into [`HirStmtKind::ArrayFill`] / [`HirStmtKind::ArrayCopy`]
+/// before codegen runs, and the dispatcher routes those directly to
+/// [`super::array_fill`] / [`super::array_copy`]. Audit
+/// `AXLE_HIR_AUDIT_REPORT.md` §3.5.
 pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     pattern: &axle_hir::HirForPattern,
@@ -82,17 +85,6 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
     let ll_elem = cg.mcg.type_mapper.map(elem_ty)?;
-
-    // Loop-idiom recognition: when the body is a single
-    // `arr[i] = const` or `dst[i] = src[i]` indexed by the
-    // induction variable `i`, collapse the open-coded loop to a
-    // single `llvm.memset` / `llvm.memcpy` intrinsic call. LLVM's
-    // `loop-idiom-recognize` pass would do the same at -O2/-O3,
-    // but at -O0 we'd otherwise emit the scalar loop verbatim.
-    // See [`super::idiom`] for the matcher and emission code.
-    if super::idiom::try_lower_array_fill_or_copy(cg, local_id, range, body)? {
-        return Ok(());
-    }
 
     // Sema marks the for-of induction variable `Const` (mutate
     // check, Phase 2.4) — it's bound once per iteration and never

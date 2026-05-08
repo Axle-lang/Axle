@@ -264,4 +264,5 @@ mod auto_hint;
 mod idiom;
 mod metadata;
 mod range;
+pub(super) use idiom::{array_copy, array_fill};
 pub(super) use range::for_of_range;

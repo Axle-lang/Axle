@@ -66,10 +66,10 @@ pub use program::{
     HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, SlotClass,
 };
 pub use stmt::{
-    HirBlock, HirCatchClause, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt,
-    HirForPattern, HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSwitchCase,
-    HirSwitchStmt, HirSynchronizedStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
-    HirWhileStmt, NestedItemRef,
+    HirArrayCopyStmt, HirArrayFillStmt, HirBlock, HirCatchClause, HirDoWhileStmt, HirForInStmt,
+    HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind,
+    HirSuperCall, HirSwitchCase, HirSwitchStmt, HirSynchronizedStmt, HirTryCatchStmt,
+    HirTryResourcesStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
 };
 pub use ty::{ArraySize, FunctionSig, HirType};
 

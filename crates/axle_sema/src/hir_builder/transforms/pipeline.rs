@@ -20,7 +20,8 @@
 use axle_hir::HirProgram;
 
 use super::{
-    abs_idiom, const_fold, dce, escape, inline_trivial, peephole, slot_class, strength_reduce,
+    abs_idiom, array_idioms, const_fold, dce, escape, inline_trivial, peephole, slot_class,
+    strength_reduce,
 };
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical
@@ -171,6 +172,13 @@ pub fn run_pre_check(program: &mut HirProgram, config: &PipelineConfig) {
         // shape into a cheaper form), so it shares the toggle.
         // Audit `AXLE_HIR_AUDIT_REPORT.md` §3.4.
         abs_idiom::run(program);
+        // `array_idioms` rewrites `for-of` loops with memset / memcpy
+        // body shapes into `HirStmtKind::ArrayFill` /
+        // `HirStmtKind::ArrayCopy`, both of which lower to a single
+        // intrinsic at codegen time. Same toggle: it's a sibling
+        // canonicalisation pass. Audit
+        // `AXLE_HIR_AUDIT_REPORT.md` §3.5.
+        array_idioms::run(program);
     }
     // const_propagate — P3.x.
 

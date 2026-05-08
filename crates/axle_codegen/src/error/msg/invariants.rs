@@ -242,6 +242,8 @@ pub const MEMSET_IDIOM_UNSIZED: &str = "memset idiom: element type has no static
 pub const MEMCPY_IDIOM_UNSIZED: &str = "memcpy idiom: element type has no static size";
 pub const MEMSET_MEMCPY_RECV_NOT_PTR: &str =
     "memset/memcpy idiom: receiver did not lower to a pointer";
+pub const ARRAY_FILL_VALUE_NOT_REPLICABLE: &str =
+    "ArrayFill: value is not byte-replicable for elem_ty — sema's transforms::array_idioms must guarantee this";
 pub const FOR_OF_RANGE_NO_INSERT_BLOCK: &str = "for_of_range: no insert block";
 pub const FOR_OF_RANGE_DESTRUCTURE_UNSUPPORTED: &str =
     "destructuring for-of over Range is not supported";

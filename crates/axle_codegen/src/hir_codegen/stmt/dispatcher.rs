@@ -144,6 +144,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             Ok(())
         }
         HirStmtKind::SuperCall(sc) => super::super_call::super_call(cg, sc),
+        // Memset / memcpy idioms recognised by sema's
+        // `transforms::array_idioms`. Audit
+        // `AXLE_HIR_AUDIT_REPORT.md` §3.5.
+        HirStmtKind::ArrayFill(af) => super::loops::array_fill(cg, af),
+        HirStmtKind::ArrayCopy(ac) => super::loops::array_copy(cg, ac),
         // Same rationale: rejected by sema with E0704.
         HirStmtKind::Unset(_) => Err(internal_err(msg::UNSET_LEAKED_PAST_SEMA)),
         HirStmtKind::NestedItem(item) => match item {
