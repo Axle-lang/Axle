@@ -19,7 +19,7 @@
 
 use axle_hir::HirProgram;
 
-use super::{const_fold, escape, inline_trivial, peephole, slot_class, strength_reduce};
+use super::{const_fold, dce, escape, inline_trivial, peephole, slot_class, strength_reduce};
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical
 /// preset is [`TransformsToggle::for_opt_level`].
@@ -68,6 +68,7 @@ impl TransformsToggle {
                 // P3.x — landed:
                 peephole: true,
                 strength_reduce: true,
+                dce: true,
                 ..Self::default()
             },
             1..=3 => Self::for_opt_level(0),
@@ -183,7 +184,12 @@ pub fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) {
     if t.strength_reduce {
         strength_reduce::run(program);
     }
-    // dce, reassoc, cse, licm — P3.x.
+    if t.dce {
+        // DCE runs after strength_reduce / inline_trivial so any
+        // freshly-dead bindings created by those passes are caught.
+        dce::run(program);
+    }
+    // reassoc, cse, licm — P3.x.
 
     // Phase D — analyses-driven elimination.
     // bounds_check_elim, null_check_elim, refcount_elision — P3.x.
@@ -213,7 +219,6 @@ mod tests {
     #[test]
     fn for_opt_level_zero_keeps_unimplemented_off() {
         let t = TransformsToggle::for_opt_level(0);
-        assert!(!t.dce);
         assert!(!t.cse);
         assert!(!t.licm);
         assert!(!t.bounds_check_elim);
@@ -227,6 +232,7 @@ mod tests {
         let t = TransformsToggle::for_opt_level(0);
         assert!(t.peephole);
         assert!(t.strength_reduce);
+        assert!(t.dce);
     }
 
     #[test]

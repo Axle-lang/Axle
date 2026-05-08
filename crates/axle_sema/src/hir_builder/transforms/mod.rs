@@ -4,6 +4,7 @@
 //! in place and runs after the lower / sema-check phase.
 
 pub mod const_fold;
+pub mod dce;
 pub mod escape;
 pub mod inline_trivial;
 pub mod peephole;
