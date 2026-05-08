@@ -71,6 +71,7 @@ pub const LL_MATCH_SLOT: &str = "match.slot";
 pub const LL_MATCH_EQ: &str = "match.eq";
 pub const LL_MATCH_VAL: &str = "match.val";
 pub const LL_MATCH_BIND: &str = "match.bind";
+pub const LL_MATCH_NONEXHAUSTIVE_ABORT: &str = "match.nonexhaustive.abort";
 
 // ── SafeField (`?.`) ─────────────────────────────────────────────────────────
 pub const LL_SAFE_SLOT: &str = "safe.slot";
@@ -304,6 +305,17 @@ pub const LL_DEREF: &str = "deref";
 pub const LL_SUPER_SELF: &str = "super.self";
 pub const LL_SUPER_CTOR: &str = "super.ctor";
 pub const LL_STDLIB_HANDLE_NEW: &str = "stdlib_handle_new";
+
+// SIMD vector ops
+pub const LL_VEC_GEP: &str = "vec.gep";
+pub const LL_VEC_LOAD: &str = "vec.load";
+pub const LL_VEC_FMA: &str = "vec.fma";
+pub const LL_VEC_SPLAT: &str = "vec.splat";
+pub const LL_VEC_REDUCE_FADD: &str = "vec.reduce.fadd";
+pub const LL_VEC_REDUCE_FMAX: &str = "vec.reduce.fmax";
+pub const LL_VEC_REDUCE_FMIN: &str = "vec.reduce.fmin";
+pub const LL_VEC_SELECT: &str = "vec.select";
+pub const LL_VEC_SHUFFLE: &str = "vec.shuffle";
 
 // ── Builtins ─────────────────────────────────────────────────────────────────
 /// LLVM call-site label for the `printf` wrapper emitted by

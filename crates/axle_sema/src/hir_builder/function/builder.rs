@@ -245,6 +245,7 @@ impl<'a> HirFunctionBuilder<'a> {
             locals,
             span,
             fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         }
     }
 }

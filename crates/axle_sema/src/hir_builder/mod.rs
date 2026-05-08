@@ -236,6 +236,9 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // Reject standalone `a..b` — range only has a codegen
         // lowering as the iterable of a for-of / for-in.
         checks::range_check::check(&ctx.program, &mut errors);
+        // Linear-use analysis on `Future<T>` handles — reject
+        // a second `await` on the same one-shot binding (E0510).
+        checks::double_await::check(&ctx.program, &mut errors);
 
         // Phase B (inlining half) + Phase F. Trivial inliner runs
         // AFTER the safety walkers — an inlined body could surface

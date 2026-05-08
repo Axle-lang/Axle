@@ -9,7 +9,7 @@ pub mod srem_abs_peephole;
 
 use super::numeric::{coerce_numeric, is_float, promote_pair};
 use super::ProgramCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirType, UnaryOp};
 use inkwell::values::{BasicValueEnum, FloatValue, IntValue};
@@ -83,32 +83,17 @@ fn record_int_arith_cache<'ctx, 'hir>(
 }
 
 /// Build the cache key from `(op, lhs, rhs)`. The op tag is the
-/// enum's discriminant byte; the operand keys are SSA pointer-
-/// identity (`LLVMValueRef as usize`).
+/// enum's discriminant byte (centralised on
+/// [`super::ArithCacheKey::op_tag`] so it lives next to the key
+/// definition); the operand keys are SSA pointer-identity
+/// (`LLVMValueRef as u64`).
 fn arith_cache_key<'ctx>(
     op: ArithOp,
     lhs: IntValue<'ctx>,
     rhs: IntValue<'ctx>,
 ) -> super::ArithCacheKey {
     use inkwell::values::AsValueRef;
-    super::ArithCacheKey {
-        op_tag: arith_op_tag(op),
-        lhs_id: lhs.as_value_ref() as u64,
-        rhs_id: rhs.as_value_ref() as u64,
-    }
-}
-
-/// Stable u8 tag for an [`ArithOp`] — used in the per-block cache
-/// key. Centralised so adding a new variant fails to compile here
-/// rather than silently producing collisions.
-fn arith_op_tag(op: ArithOp) -> u8 {
-    match op {
-        ArithOp::Add => 0,
-        ArithOp::Sub => 1,
-        ArithOp::Mul => 2,
-        ArithOp::Div => 3,
-        ArithOp::Mod => 4,
-    }
+    super::ArithCacheKey::for_op(op, lhs.as_value_ref() as u64, rhs.as_value_ref() as u64)
 }
 
 fn arith_int<'ctx, 'hir>(
@@ -316,12 +301,14 @@ fn cmp_pointers<'ctx, 'hir>(
     let pred = match op {
         CmpOp::Eq => IntPredicate::EQ,
         CmpOp::NotEq => IntPredicate::NE,
-        // Ordering on pointers isn't accepted by sema (`is_ordered`),
-        // so this arm is effectively unreachable. Keep it as `EQ`
-        // so the codegen stays a total function — a sema bug would
-        // surface as a wrong-but-not-crashing comparison rather
-        // than a panic.
-        _ => IntPredicate::EQ,
+        // Ordering on pointers isn't accepted by sema (`is_ordered`
+        // only accepts numeric / char / unit), so any ordered op
+        // here is a sema/codegen drift. Fail loud with `Internal`
+        // instead of silently coercing to `EQ` (which used to mask
+        // sema bugs as wrong-but-not-crashing comparisons).
+        CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => {
+            return Err(internal_err(msg::CMP_POINTERS_ORDERED_UNSUPPORTED));
+        }
     };
     let i64_ty = cg.context.i64_type();
     let b = &cg.mcg.builder;

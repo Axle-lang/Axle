@@ -170,6 +170,22 @@ pub struct HirFunction {
     /// to stamp the matching LLVM fast-math flag bundle on each
     /// instruction.
     pub fp_mode: FpMode,
+    /// `true` when this function's body **may** propagate an
+    /// exception to its caller — direct `throw`, `throws T`
+    /// declaration, or transitive call to another may-throwing
+    /// function. Populated by
+    /// [`axle_sema::hir_builder::analysis::may_throw::compute`]
+    /// alongside the program-wide [`HirProgram::may_throw`]
+    /// HashSet (the two are kept in lockstep so a future
+    /// migration off the HashSet can flip every reader without
+    /// re-running the analysis).
+    ///
+    /// Defaults to `false` — a fresh `HirFunction` constructed
+    /// before the analysis ran is conservatively non-throwing;
+    /// any reader that depends on the analysis having run must
+    /// gate on it via the `may_throw::compute` invocation in the
+    /// HIR-builder pipeline.
+    pub may_throw: bool,
 }
 
 impl HirFunction {
@@ -279,9 +295,19 @@ pub struct HirProgram {
     pub functions: Vec<HirFunction>,
     /// User-defined types (struct / class / interface / enum /
     /// alias). **Invariant**: each entry's `TypeId` matches its
-    /// position in the vec. Use [`Self::push_type`] to append; the
+    /// position in the vec. Use [`Self::add_type`] (or its
+    /// historical alias [`Self::push_type`]) to append; the
     /// public field stays accessible for read-side iteration but
     /// mutating it skips the invariant guard.
+    ///
+    /// V-04: kept `pub` for the dozens of read-side iterations
+    /// that scan `.types` directly (LSP, codegen, pretty-print,
+    /// assignability). Writes are now routed exclusively through
+    /// [`Self::add_type`] and [`Self::types_def_mut`] — the only
+    /// in-place mutation site is `stdlib_class::register_class`
+    /// which patches a method list onto an already-registered
+    /// class definition. External code that pushes into `.types`
+    /// directly silently breaks the `id == index` invariant.
     pub types: Vec<(TypeId, HirTypeDef)>,
     pub lambdas: Vec<HirLambda>,
     /// Top-level `let` / `const` bindings, addressed by [`GlobalId`].
@@ -300,12 +326,12 @@ pub struct HirProgram {
     /// (`__axle_stdlib_xxx_Foo_new` returns one, `_get/_set/...`
     /// consume one), so the Axle side follows suit.
     ///
-    /// `pub` for codegen `.contains(&ty)` queries, but only
-    /// `axle_sema::stdlib_class` should ever insert into it.
-    /// External writers would corrupt the i32-vs-pointer ABI
-    /// assumption — every codegen path that allocates / indexes
-    /// into a handle class consults this set as the source of
-    /// truth.
+    /// V-05: kept `pub` for the read-side `.contains(&ty)` queries
+    /// (`axle_codegen::ProgramCodegen::is_stdlib_handle_class`,
+    /// `transforms::escape::promoter`). Writes are now funnelled
+    /// through [`Self::add_stdlib_handle_class`] so external code
+    /// can't accidentally smuggle a non-handle TypeId into the
+    /// set and break the i32-vs-pointer ABI.
     pub stdlib_handle_classes: std::collections::HashSet<TypeId>,
     /// Next available `HirNodeId` value. Sema's `LowerCtx` mints ids
     /// during AST→HIR conversion; this field is the high-water mark
@@ -409,6 +435,33 @@ impl HirProgram {
         let id = TypeId::new(self.types.len() as u32);
         self.types.push((id, def));
         id
+    }
+
+    /// Add a type definition and return its [`TypeId`]. V-04 alias
+    /// for [`Self::push_type`] — the API surface uses `add_*` for
+    /// invariant-maintaining mutators and `push_*` for the historical
+    /// names that pre-existing call sites still use.
+    pub fn add_type(&mut self, def: HirTypeDef) -> TypeId {
+        self.push_type(def)
+    }
+
+    /// In-place mutator for an already-registered type definition.
+    /// V-04 escape hatch: `axle_sema::stdlib_class::register_class`
+    /// allocates a class TypeId before knowing its method list, then
+    /// patches the methods in once they're synthesised. Returns
+    /// `None` for an out-of-range id so the caller can produce a
+    /// diagnostic rather than panic.
+    pub fn types_def_mut(&mut self, id: TypeId) -> Option<&mut HirTypeDef> {
+        self.types.get_mut(id.0 as usize).map(|(_, d)| d)
+    }
+
+    /// Mark `id` as a stdlib-handle class. V-05 invariant guard:
+    /// only `axle_sema::stdlib_class` should call this — every
+    /// codegen path that decides between i32-handle ABI and heap
+    /// pointer ABI consults [`Self::stdlib_handle_classes`] as
+    /// the source of truth.
+    pub fn add_stdlib_handle_class(&mut self, id: TypeId) {
+        self.stdlib_handle_classes.insert(id);
     }
 
     /// Add a lambda body and return its [`LambdaId`].
@@ -658,6 +711,7 @@ fn contains_error(ty: &HirType) -> bool {
         HirType::Function(sig) => {
             sig.params.iter().any(contains_error) || contains_error(&sig.return_type)
         }
+        HirType::Vec { elem, .. } => contains_error(elem),
         HirType::I8
         | HirType::I16
         | HirType::I32
@@ -700,6 +754,7 @@ mod tests {
             locals: Vec::new(),
             span: Span::dummy(),
             fp_mode: FpMode::default(),
+            may_throw: false,
         };
         let id = p.push_function(f);
         assert_eq!(id, FunctionId::new(0));

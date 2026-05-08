@@ -50,6 +50,9 @@ pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
                 pretty_type(types, &sig.return_type)
             )
         }
+        HirType::Vec { elem, lanes } => {
+            format!("{}x{}", pretty_type(types, elem), lanes)
+        }
     }
 }
 

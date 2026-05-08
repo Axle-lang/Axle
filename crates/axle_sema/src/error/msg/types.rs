@@ -70,6 +70,11 @@ impl SemanticError {
     def_error!(refcount_non_shared(found: &str) = E0001,
         "Refcount operations require a `shared<T>` (HeapShared) operand, got {found}");
 
+    def_error!(
+        vec_outside_numeric_ctx(found: &str) = E0290,
+        "SIMD vector type `{found}` used outside a numeric context"
+    );
+
     /// `T[count]` requires a non-negative integer literal count —
     /// emitted at sema rather than letting it through to a codegen
     /// loop that would never terminate.

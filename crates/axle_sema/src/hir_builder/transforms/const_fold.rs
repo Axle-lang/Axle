@@ -266,6 +266,7 @@ mod tests {
             }],
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         };
         ConstFolder::default().visit_function(&mut f);
         let HirStmtKind::Return(Some(ret_expr)) = &f.body.stmts[1].kind else {

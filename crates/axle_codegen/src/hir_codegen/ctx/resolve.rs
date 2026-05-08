@@ -8,6 +8,25 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::slot::{LocalSlot, ParamSlot};
+use axle_hir::{LocalId, ParamId};
+
+/// Contextual-hint strings for [`ProgramCodegen::resolve_local`] /
+/// [`ProgramCodegen::resolve_param`]. These flow into
+/// `msg::local_not_bound(ctx, …)` / `msg::param_not_bound(ctx, …)` so
+/// a sema bug that ships an unbound id still points at the offending
+/// lowering pass. Centralised here so every spelling is enforced in
+/// one place — adding a new caller picks an existing constant or
+/// declares a new one beside its peers.
+pub(crate) mod ctx_hint {
+    pub const ADDR_OF: &str = "addr_of";
+    pub const LVALUE: &str = "lvalue";
+    pub const THIS: &str = "this";
+    pub const INDEX_RECEIVER: &str = "index receiver";
+    pub const LOAD: &str = "load";
+    pub const SUPER_CALL_SELF: &str = "super_call_self";
+    pub const SREM_ABS_ASSIGN: &str = "srem-abs assign";
+}
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Resolve a top-level `FunctionId` to its LLVM `FunctionValue`.
@@ -61,5 +80,42 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .ok_or_else(|| internal_err(msg::method_out_of_range(method, class)))?;
         let fn_val = self.resolve_function(fn_id)?;
         Ok((fn_val, fn_id))
+    }
+
+    /// Look up a local binding's [`LocalSlot`] by [`LocalId`].
+    ///
+    /// Single source of truth for the `cg.state.locals.get(&id)
+    /// .ok_or_else(...)` pattern that previously lived inline at every
+    /// reader site (`expr::leaves::locals`, `assignment::lvalue`,
+    /// `mem::index`, `aggregates::this_expr`, `loops::range`,
+    /// `match_expr`, …). The `ctx` argument is the contextual hint
+    /// previously hard-coded at each call site (`"load"`,
+    /// `"lvalue"`, `"index receiver"`, …) — it surfaces in the
+    /// internal-error message so a sema bug that ships an unbound
+    /// `LocalId` still points at the offending lowering pass.
+    pub(crate) fn resolve_local(
+        &self,
+        id: LocalId,
+        ctx: &str,
+    ) -> Result<LocalSlot<'ctx>, CodegenError> {
+        self.state
+            .locals
+            .get(&id.0)
+            .copied()
+            .ok_or_else(|| internal_err(msg::local_not_bound(ctx, id.0)))
+    }
+
+    /// Look up a param binding's [`ParamSlot`] by [`ParamId`].
+    /// See [`Self::resolve_local`] for the rationale.
+    pub(crate) fn resolve_param(
+        &self,
+        id: ParamId,
+        ctx: &str,
+    ) -> Result<ParamSlot<'ctx>, CodegenError> {
+        self.state
+            .params
+            .get(&id.0)
+            .copied()
+            .ok_or_else(|| internal_err(msg::param_not_bound(ctx, id.0)))
     }
 }

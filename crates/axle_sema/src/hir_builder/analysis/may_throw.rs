@@ -114,6 +114,19 @@ pub fn compute(program: &mut HirProgram) {
         }
     }
 
+    // Mirror the result onto each `HirFunction.may_throw` flag so
+    // downstream HIR-mut passes / future readers can ask the
+    // function directly without round-tripping through the
+    // program-wide `HashSet`. The two representations are kept
+    // strictly in lockstep here — flipping a reader off the
+    // HashSet onto the per-function flag is then a one-line
+    // change with no analysis re-run needed. The HashSet stays
+    // the canonical lookup-table for callers that scan many
+    // function ids in a tight loop (codegen's
+    // `emit_post_call_unwind_check`).
+    for f in program.functions.iter_mut() {
+        f.may_throw = set.contains(&f.id);
+    }
     program.may_throw = set;
 }
 
@@ -202,6 +215,7 @@ mod tests {
             locals: vec![],
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         }
     }
 

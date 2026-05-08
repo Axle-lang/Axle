@@ -104,8 +104,9 @@ pub(super) fn reg_type(
 /// the resolved type definition once a struct / class / interface /
 /// enum / alias has been walked.
 pub(super) fn push_type(program: &mut HirProgram, def: HirTypeDef) {
-    let expected_id = TypeId::new(program.types.len() as u32);
-    program.types.push((expected_id, def));
+    // Route through `add_type` so the V-04 invariant
+    // (`id == index`) is enforced at the public API boundary.
+    let _id = program.add_type(def);
 }
 
 /// Register an `(alias_in_scope, original_name)` pair produced by

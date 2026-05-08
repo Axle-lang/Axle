@@ -344,22 +344,35 @@ fn is_same_buffer<'ctx>(a: PointerValue<'ctx>, b: PointerValue<'ctx>) -> bool {
     a.as_value_ref() == b.as_value_ref()
 }
 
-/// Resolve `receiver` to its underlying heap-buffer pointer the same
-/// way `mem::index` does: lower the expression, deref through the
-/// heap-pointer cache when the result is a pointer-typed local /
-/// param, and otherwise treat the lowered value as the buffer
-/// pointer directly. Pure thin wrapper around `lower_expr` — the
-/// real cache plumbing is in `mem::index::receiver_base_ptr`, which
-/// the caller already exercises by routing reads/writes through
-/// `compute_index_gep`.
+/// Resolve `receiver` to its underlying heap-buffer pointer.
+///
+/// Audit Phase F3 collapsed the previous thin `lower_expr` +
+/// pointer-or-spill wrapper into a delegation through
+/// [`super::super::mem::receiver_base_ptr`] so the idiom recognizer
+/// shares the per-block `heap_ptr_cache` plumbing used by the scalar
+/// read/write paths emitted via [`super::super::mem::compute_index_gep`].
+/// Without that delegation, an `arr[i] = arr[j]` memcpy peephole
+/// would re-emit `load ptr, ptr %arr` against the alloca, producing
+/// a distinct SSA pointer from the one the GEP cache keys against
+/// and silently invalidating downstream reuse.
 fn resolve_array_buffer_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let v = cg.lower_expr(receiver)?;
-    match v {
-        BasicValueEnum::PointerValue(p) => Ok(p),
-        _ => Err(internal_err(msg::MEMSET_MEMCPY_RECV_NOT_PTR)),
+    // `mem::receiver_base_ptr` covers the Local/Param fast paths
+    // plus the generic lower_expr fallback. For receiver shapes it
+    // doesn't accept (e.g. an `IntValue`-shaped lower result), keep
+    // the dedicated MEMSET_MEMCPY_RECV_NOT_PTR diagnostic so the
+    // failure message still surfaces "expected a buffer pointer".
+    match super::super::mem::receiver_base_ptr(cg, receiver, labels::LL_ARR_TMP) {
+        Ok(p) => Ok(p),
+        Err(_) => {
+            let v = cg.lower_expr(receiver)?;
+            match v {
+                BasicValueEnum::PointerValue(p) => Ok(p),
+                _ => Err(internal_err(msg::MEMSET_MEMCPY_RECV_NOT_PTR)),
+            }
+        }
     }
 }
 

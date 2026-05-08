@@ -481,6 +481,8 @@ fn hir_type_to_ref(ty: &axle_hir::HirType) -> axle_hir::stdlib_metadata::HirType
         // `Error` is a compile-time-only marker; serialize as `Void`
         // so the .bin format stays oblivious to error recovery.
         T::Error => R::Void,
+        // Stdlib API surface is scalar - SIMD types never cross the boundary.
+        T::Vec { .. } => R::Void,
     }
 }
 

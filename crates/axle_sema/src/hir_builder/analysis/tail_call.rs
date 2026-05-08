@@ -127,6 +127,7 @@ mod tests {
             locals: Vec::new(),
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         }
     }
 

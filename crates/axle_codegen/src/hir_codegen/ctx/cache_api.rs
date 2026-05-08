@@ -34,11 +34,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     fn rotate_caches_for_current_block(&mut self) -> bool {
         let current = self.mcg.builder.get_insert_block();
         if self.state.load_cache_block != current {
-            self.state.local_load_cache.clear();
-            self.state.heap_ptr_cache.clear();
-            self.state.gep_cache.clear();
-            self.state.gep_value_cache.clear();
-            self.state.arith_cache.clear();
+            // Audit Phase D: route the per-block cache flush through
+            // the typed `BlockCacheRegistry` so adding a new cache
+            // means adding one line in `block_caches::rotate_for_new_block`
+            // — the rest of the codegen reads this method without
+            // having to remember which fields are per-block versus
+            // function-scoped.
+            super::block_caches::BlockCacheRegistry::new(&mut self.state).rotate_for_new_block();
             self.state.load_cache_block = current;
             true
         } else {

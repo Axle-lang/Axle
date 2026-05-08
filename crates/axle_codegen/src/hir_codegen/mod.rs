@@ -35,6 +35,7 @@ pub mod mem;
 pub mod ops;
 pub mod optimization;
 pub mod runtime;
+pub mod simd;
 pub(crate) mod slot;
 pub(crate) mod spill;
 pub mod stmt;

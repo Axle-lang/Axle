@@ -95,15 +95,20 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         cg.mcg.builder.position_at_end(next_bb);
     }
 
-    // After every arm has been tested, no pattern matched. The HIR
-    // doesn't enforce exhaustiveness today (sema check is queued),
-    // so falling through to `merge_bb` would silently load whatever the alloca's
-    // uninitialised slot held. Emit `unreachable` instead — LLVM's
-    // backend turns this into a trap at -O0 and an `undef` value at
-    // -O1+, which at least surfaces the bug instead of returning a
-    // bogus zero / null. A future sema exhaustiveness check would
-    // make this branch dead code.
-    cg.mcg.builder.build_unreachable()?;
+    // After every arm has been tested, no pattern matched. Sema's
+    // exhaustiveness check is queued, so route through the canonical
+    // `axle_panic_msg` runtime helper (which prints the diagnostic
+    // to stderr and aborts via the shared `unreachable` marker).
+    // Without it, falling through to `merge_bb` would silently load
+    // whatever the alloca's uninitialised slot held; a bare
+    // `unreachable` lowers to `ud2` at -O0 and `undef` at -O1+,
+    // neither of which give the user any clue what went wrong. A
+    // future sema exhaustiveness check would make this branch dead.
+    super::super::runtime::call_builder::emit_panic_msg(
+        cg,
+        msg::NONEXHAUSTIVE_MATCH_PANIC,
+        labels::LL_MATCH_NONEXHAUSTIVE_ABORT,
+    )?;
 
     cg.mcg.builder.position_at_end(merge_bb);
     cg.mcg
@@ -230,8 +235,9 @@ fn match_struct<'ctx, 'hir>(
 /// Lower an or-pattern: `(scrut matches a) | (scrut matches b) | …`.
 /// Folds each branch's `i1` result with `build_or` so the dispatcher
 /// gets a single boolean back. An empty branch list is a sema bug
-/// (it would always match nothing) — we fall back to `false` rather
-/// than panic so the test surface stays honest.
+/// (it would always match nothing) — fail loudly with `Internal`
+/// instead of silently emitting `const_bool(false)`, which would
+/// compile to a match arm that never fires.
 fn match_or<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     branches: &[HirPattern],
@@ -240,7 +246,7 @@ fn match_or<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let mut iter = branches.iter();
     let Some(first) = iter.next() else {
-        return Ok(cg.const_bool(false));
+        return Err(internal_err(msg::MATCH_OR_EMPTY_BRANCHES));
     };
     let mut acc = pattern_matches(cg, first, scrutinee, bindings)?;
     for branch in iter {

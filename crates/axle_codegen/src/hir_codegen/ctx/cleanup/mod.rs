@@ -26,4 +26,7 @@
 //! warns that adding a fourth step (e.g. "release arena_refs
 //! locaux") would otherwise have to land in three places.
 
+pub(crate) mod dispatch;
 pub(crate) mod unwind_chain;
+
+pub(crate) use dispatch::emit_cleanup;

@@ -65,6 +65,7 @@ impl RegisterVisitor {
             locals: Vec::new(),
             span,
             fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         };
         let id = ctx.program.push_function(placeholder);
         debug_assert_eq!(id.0, self.next_fn, "placeholder drift");

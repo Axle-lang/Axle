@@ -8,6 +8,7 @@
 //! here and `build_thunk` consumes them across the boundary.
 
 use super::super::ProgramCodegen;
+use super::spawn_args_layout::SpawnArgsLayout;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
@@ -216,11 +217,12 @@ fn pack_args<'ctx, 'hir>(
 ) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), CodegenError> {
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let i64_ty = cg.context.i64_type();
-    if arg_llvm_tys.is_empty() {
+    let layout = SpawnArgsLayout::from_arg_types(cg.context, arg_llvm_tys);
+    if layout.is_empty() {
         return Ok((ptr_ty.const_null(), i64_ty.const_zero()));
     }
 
-    let struct_ty = cg.context.struct_type(arg_llvm_tys, false);
+    let struct_ty = layout.struct_ty;
     let size_const = struct_ty
         .size_of()
         .ok_or_else(|| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;

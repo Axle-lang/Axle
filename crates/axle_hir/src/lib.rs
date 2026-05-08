@@ -124,6 +124,7 @@ mod tests {
             locals: Vec::new(),
             span: Span::dummy(),
             fp_mode: crate::FpMode::default(),
+            may_throw: false,
         };
         let fid = p.push_function(f);
         assert_eq!(fid, FunctionId::new(0));
@@ -168,6 +169,7 @@ mod tests {
             locals: Vec::new(),
             span: Span::dummy(),
             fp_mode: crate::FpMode::default(),
+            may_throw: false,
         });
 
         #[derive(Default)]

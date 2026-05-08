@@ -33,6 +33,7 @@
 
 use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
 
 /// Width-keyed `@llvm.abs` intrinsic names. Centralised here so the
@@ -388,11 +389,7 @@ fn store_assign<'ctx, 'hir>(
     ty: &HirType,
     value: BasicValueEnum<'ctx>,
 ) -> Result<(), CodegenError> {
-    let slot = *cg
-        .state
-        .locals
-        .get(&local.0)
-        .ok_or_else(|| internal_err(msg::SREM_ABS_LOCAL_UNBOUND))?;
+    let slot = cg.resolve_local(local, ctx_hint::SREM_ABS_ASSIGN)?;
     let value = super::super::numeric::coerce_numeric(cg, value, ty)?;
     match slot {
         super::super::slot::LocalSlot::Alloca(ptr) => {

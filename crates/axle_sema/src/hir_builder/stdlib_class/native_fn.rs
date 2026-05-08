@@ -90,6 +90,7 @@ pub(super) fn synthesise_native_fn(
         locals: Vec::new(),
         span,
         fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     let fid = ctx.program.push_function(hf);
     ctx.naming.ids.insert_function(ffi_symbol, fid);

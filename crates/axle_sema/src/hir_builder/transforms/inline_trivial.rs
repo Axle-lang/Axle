@@ -288,6 +288,7 @@ mod tests {
             locals: vec![],
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         }
     }
 
@@ -347,6 +348,7 @@ mod tests {
             locals: vec![],
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         };
         let mut program = HirProgram::new();
         program.functions.push(lcg);

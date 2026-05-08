@@ -14,7 +14,22 @@
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
-use axle_hir::HirType;
+use axle_hir::{HirLValue, HirType};
+
+/// `true` when the lvalue points at an array slot — the only case
+/// where storage may be wider than the HIR element type. Other lvalue
+/// shapes (locals, fields, derefs) follow the natural HIR mapping
+/// because the alloca / GEP was emitted with that exact type.
+///
+/// Audit Phase F4 co-located this with the [`narrow_to_hir`] /
+/// [`widen_to_storage`] pair so all "is this an array-element write?"
+/// decisions live next to the widening helpers they gate. Callers
+/// (`assignment::assign`, `assignment::compound`,
+/// `assignment::inc_dec`) ask this before invoking
+/// [`widen_to_storage`].
+pub(crate) fn is_array_element_target(lv: &HirLValue) -> bool {
+    matches!(lv, HirLValue::Index { .. })
+}
 use inkwell::values::BasicValueEnum;
 
 /// Convert a value loaded from an array slot back to its HIR shape.

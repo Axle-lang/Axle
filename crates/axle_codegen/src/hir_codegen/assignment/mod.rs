@@ -21,7 +21,8 @@ pub(super) use assign::{assign, compound};
 pub(super) use inc_dec::inc_dec;
 
 use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::CodegenError;
+use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
 use axle_hir::{HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
@@ -42,17 +43,11 @@ pub(super) fn addr_of<'ctx, 'hir>(
     use axle_hir::HirExprKind;
     match &operand.kind {
         HirExprKind::Local(id) => cg
-            .state
-            .locals
-            .get(&id.0)
-            .ok_or_else(|| internal_err(msg::local_not_bound("addr_of", id.0)))?
+            .resolve_local(*id, ctx_hint::ADDR_OF)?
             .as_alloca()
             .map(|p| p.into()),
         HirExprKind::Param(id) => cg
-            .state
-            .params
-            .get(&id.0)
-            .ok_or_else(|| internal_err(msg::param_not_bound("addr_of", id.0)))?
+            .resolve_param(*id, ctx_hint::ADDR_OF)?
             .as_alloca()
             .map(|p| p.into()),
         _ => {

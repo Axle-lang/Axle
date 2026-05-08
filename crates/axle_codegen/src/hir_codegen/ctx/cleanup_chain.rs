@@ -49,7 +49,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 if to_emit == 0 {
                     return Ok(());
                 }
-                super::super::synchronized::emit_cleanup(self, *cleanup)?;
+                super::cleanup::emit_cleanup(self, *cleanup)?;
                 to_emit -= 1;
             }
         }

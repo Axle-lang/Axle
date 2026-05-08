@@ -100,6 +100,7 @@ mod tests {
             locals: Vec::new(),
             span: Span::dummy(),
             fp_mode: crate::FpMode::default(),
+            may_throw: false,
         }
     }
 

@@ -44,14 +44,42 @@ pub fn spawn(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr
         operand.kind,
         AstKind::FunctionCall { .. } | AstKind::MethodCall { .. } | AstKind::New { .. }
     ) {
-        ctx.err(SemanticError::type_mismatch(
-            "`spawn` requires a function, method, or constructor call",
-            span,
-        ));
+        ctx.err(SemanticError::spawn_requires_call(span));
     }
     let inner = convert_expression(ctx, operand);
+    check_spawn_borrow_capture(ctx, &inner);
     let ty = HirType::Future(Box::new(inner.ty.clone()));
     ctx.make_expr(span, ty, HirExprKind::Spawn(Box::new(inner)))
+}
+
+/// Walk the lowered call/heap-alloc args of a `spawn` operand and
+/// reject any that capture the address of a caller-local. The
+/// spawned thread is not bounded by the caller's stack frame —
+/// the borrow would dangle when the caller returns. T-01 / E0509.
+fn check_spawn_borrow_capture(ctx: &mut LowerCtx, inner: &HirExpr) {
+    let args: &[HirExpr] = match &inner.kind {
+        HirExprKind::Call(c) => &c.args,
+        HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
+            &a.args
+        }
+        HirExprKind::ArenaAlloc(a) => &a.args,
+        _ => return,
+    };
+    for arg in args {
+        if let HirExprKind::AddrOf(addr_inner) = &arg.kind {
+            let name = match &addr_inner.kind {
+                HirExprKind::Local(id) => ctx
+                    .current_locals
+                    .iter()
+                    .find(|l| l.id.0 == id.0)
+                    .map(|l| l.name.clone())
+                    .unwrap_or_else(|| format!("local#{}", id.0)),
+                HirExprKind::Param(id) => format!("param#{}", id.0),
+                _ => "<address-expression>".to_string(),
+            };
+            ctx.err(SemanticError::spawn_borrows_caller_local(&name, arg.span));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -92,5 +120,76 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let e = await_expr(&mut ctx, &int(0), None, sp());
         assert_eq!(e.ty, HirType::Unit);
+    }
+
+    /// T-01 / E0509: a `spawn` whose lowered Call carries an
+    /// `AddrOf(Local)` argument must produce a
+    /// `SemanticError::spawn_borrows_caller_local`. Synthesises
+    /// the HIR shape directly because AST `AddressOf` lowering
+    /// requires a typed binding fixture that's heavier than the
+    /// invariant we want to assert.
+    #[test]
+    fn spawn_with_addrof_local_emits_e0509() {
+        use axle_hir::{HirCallExpr, HirCallTarget, HirNodeId, LocalId};
+        let mut ctx = LowerCtx::new();
+        let local = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let addrof = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Borrow(Box::new(HirType::I32)),
+            HirExprKind::AddrOf(Box::new(local)),
+        );
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                args: vec![addrof],
+            }),
+        );
+        check_spawn_borrow_capture(&mut ctx, &call);
+        let codes: Vec<_> = ctx.errors.iter().map(|e| e.code).collect();
+        assert!(
+            codes.contains(&crate::error::ErrorCode::E0509),
+            "expected E0509 in {:?}",
+            codes
+        );
+    }
+
+    /// `spawn fn(value)` (no AddrOf) must NOT trigger E0509 —
+    /// pass-by-value is the canonical safe shape.
+    #[test]
+    fn spawn_with_value_arg_is_clean() {
+        use axle_hir::{HirCallExpr, HirCallTarget, HirNodeId, LocalId};
+        let mut ctx = LowerCtx::new();
+        let local = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                args: vec![local],
+            }),
+        );
+        check_spawn_borrow_capture(&mut ctx, &call);
+        assert!(
+            !ctx.errors
+                .iter()
+                .any(|e| e.code == crate::error::ErrorCode::E0509),
+            "value-arg spawn must not trigger E0509: {:?}",
+            ctx.errors
+        );
     }
 }

@@ -102,6 +102,7 @@ mod tests {
             locals: vec![],
             span: sp(),
             fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         };
         let mut p = HirProgram::new();
         p.push_function(f);

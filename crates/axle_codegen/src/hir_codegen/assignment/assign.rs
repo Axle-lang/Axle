@@ -28,7 +28,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     // Widen `Bool` to its array storage shape (i8) when writing to an
     // array element so LLVM sees consecutive byte-wide stores and can
     // vectorise / memset / memcpy them.
-    let stored = if is_array_element_target(target) {
+    let stored = if super::super::array_storage::is_array_element_target(target) {
         super::super::array_storage::widen_to_storage(cg, v, target_ty)?
     } else {
         v
@@ -180,14 +180,6 @@ pub(super) fn refresh_local_cache_after_store<'ctx, 'hir>(
         }
         _ => {}
     }
-}
-
-/// `true` when the lvalue points at an array slot — the only case
-/// where storage may be wider than the HIR element type. Other lvalue
-/// shapes (locals, fields, derefs) follow the natural HIR mapping
-/// because the alloca / GEP was emitted with that exact type.
-fn is_array_element_target(lv: &HirLValue) -> bool {
-    matches!(lv, HirLValue::Index { .. })
 }
 
 /// Apply an `ArithOp` to two same-typed scalar values, dispatching

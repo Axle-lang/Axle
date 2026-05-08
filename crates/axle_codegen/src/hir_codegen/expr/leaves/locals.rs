@@ -8,9 +8,10 @@
 
 use super::super::super::slot;
 use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::CodegenError;
+use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
-use axle_hir::HirType;
+use axle_hir::{HirType, LocalId, ParamId};
 use inkwell::values::BasicValueEnum;
 
 pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
@@ -18,11 +19,7 @@ pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let slot = *cg
-        .state
-        .locals
-        .get(&id)
-        .ok_or_else(|| internal_err(msg::local_not_bound("load", id)))?;
+    let slot = cg.resolve_local(LocalId(id), ctx_hint::LOAD)?;
     match slot {
         slot::LocalSlot::Direct(v) => Ok(v),
         slot::LocalSlot::Alloca(ptr) => {
@@ -45,11 +42,7 @@ pub(in crate::hir_codegen) fn load_param<'ctx, 'hir>(
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let slot = cg
-        .state
-        .params
-        .get(&id)
-        .ok_or_else(|| internal_err(msg::param_not_bound("load", id)))?;
+    let slot = cg.resolve_param(ParamId(id), ctx_hint::LOAD)?;
     let llvm_ty = cg.mcg.type_mapper.map(ty)?;
     slot.read(&cg.mcg.builder, llvm_ty, &labels::ll_load_param(id))
 }

@@ -111,13 +111,30 @@ impl<'ctx> HirTypeMapper<'ctx> {
                 elem_ty.array_type(len).as_basic_type_enum()
             }
             Tuple(fields) => {
-                let mut lowered = Vec::with_capacity(fields.len());
+                let mut lowered: std::vec::Vec<BasicTypeEnum<'ctx>> =
+                    std::vec::Vec::with_capacity(fields.len());
                 for f in fields {
                     lowered.push(self.map(f)?);
                 }
                 self.context
                     .struct_type(&lowered, false)
                     .as_basic_type_enum()
+            }
+            // SIMD vector lane type (introduced by the parallel
+            // SIMD-lowering work). Falls through to the integer /
+            // float vector mapping; if codegen-side SIMD support
+            // hasn't landed for this lane width yet, the type
+            // mapper rejects loudly rather than silently emitting
+            // an i8.
+            HirType::Vec { elem, lanes } => {
+                let elem_ll = self.map(elem)?;
+                match elem_ll {
+                    BasicTypeEnum::IntType(t) => t.vec_type(*lanes).as_basic_type_enum(),
+                    BasicTypeEnum::FloatType(t) => t.vec_type(*lanes).as_basic_type_enum(),
+                    _ => {
+                        return Err(internal_err(msg::vec_non_scalar_elem(elem)));
+                    }
+                }
             }
             // `Future<T>` / `AsyncFuture<T>` are represented at the
             // LLVM level as a 64-bit task handle produced by
@@ -222,5 +239,47 @@ mod tests {
         let m = HirTypeMapper::new(&ctx);
         let fty = m.function_type(&HirType::I32, &[HirType::I32]).unwrap();
         assert!(fty.get_return_type().is_some());
+    }
+
+    #[test]
+    fn f32x8_lowers_to_8_lane_float_vector() {
+        let ctx = Context::create();
+        let m = HirTypeMapper::new(&ctx);
+        let v8f32 = HirType::Vec {
+            elem: Box::new(HirType::F32),
+            lanes: 8,
+        };
+        let lowered = m.map(&v8f32).unwrap();
+        let vt = lowered.into_vector_type();
+        assert_eq!(vt.get_size(), 8);
+        assert!(vt.get_element_type().is_float_type());
+        let s = vt.print_to_string().to_string();
+        assert!(s.contains("<8 x float>"), "got: {}", s);
+    }
+
+    #[test]
+    fn i32x4_lowers_to_4_lane_i32_vector() {
+        let ctx = Context::create();
+        let m = HirTypeMapper::new(&ctx);
+        let v4i32 = HirType::Vec {
+            elem: Box::new(HirType::I32),
+            lanes: 4,
+        };
+        let lowered = m.map(&v4i32).unwrap();
+        let vt = lowered.into_vector_type();
+        assert_eq!(vt.get_size(), 4);
+        let elem = vt.get_element_type().into_int_type();
+        assert_eq!(elem.get_bit_width(), 32);
+    }
+
+    #[test]
+    fn vec_of_string_is_rejected() {
+        let ctx = Context::create();
+        let m = HirTypeMapper::new(&ctx);
+        let bad = HirType::Vec {
+            elem: Box::new(HirType::String),
+            lanes: 4,
+        };
+        assert!(m.map(&bad).is_err());
     }
 }

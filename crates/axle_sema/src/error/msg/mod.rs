@@ -8,6 +8,7 @@
 mod access;
 mod arith;
 mod bounds;
+mod concurrency;
 mod exception;
 mod flow;
 mod internal;

@@ -91,11 +91,11 @@ pub fn format_type(ty: &HirType, hir: &axle_hir::HirProgram) -> String {
             axle_hir::ty::ArraySize::Dynamic => format!("[{}]", format_type(elem, hir)),
         },
         Tuple(parts) => {
-            let inner: Vec<_> = parts.iter().map(|t| format_type(t, hir)).collect();
+            let inner: std::vec::Vec<_> = parts.iter().map(|t| format_type(t, hir)).collect();
             format!("({})", inner.join(", "))
         }
         Function(sig) => {
-            let params: Vec<_> = sig.params.iter().map(|p| format_type(p, hir)).collect();
+            let params: std::vec::Vec<_> = sig.params.iter().map(|p| format_type(p, hir)).collect();
             let ret = format_type(&sig.return_type, hir);
             let a = if sig.is_async { "async " } else { "" };
             format!("{}fn({}) : {}", a, params.join(", "), ret)
@@ -104,6 +104,7 @@ pub fn format_type(ty: &HirType, hir: &axle_hir::HirProgram) -> String {
         AsyncFuture(inner) => format!("AsyncFuture<{}>", format_type(inner, hir)),
         Nullable(inner) => format!("{}?", format_type(inner, hir)),
         Range(inner) => format!("Range<{}>", format_type(inner, hir)),
+        Vec { elem, lanes } => format!("{}x{}", format_type(elem, hir), lanes),
         User(id) => user_type_name(*id, hir),
         Error => "<type error>".into(),
     }

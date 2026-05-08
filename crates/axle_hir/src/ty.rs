@@ -90,6 +90,14 @@ pub enum HirType {
     // === Range (as produced by `start..end` / `start..=end`) ===
     Range(Box<HirType>),
 
+    // === SIMD vector types ===
+    /// Fixed-lane SIMD vector — `f32x8`, `i32x4`, … Lowers to LLVM
+    /// `<lanes x elem>`. `elem` must be a numeric scalar primitive.
+    Vec {
+        elem: Box<HirType>,
+        lanes: u32,
+    },
+
     // === User-defined types ===
     /// Reference to a Struct/Class/Interface/Enum/Alias by interned id.
     User(TypeId),
@@ -211,6 +219,7 @@ impl HirType {
             | HirType::AsyncFuture(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
+            | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::Error => self,
         }
@@ -246,6 +255,7 @@ impl HirType {
             | HirType::AsyncFuture(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
+            | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::Error => None,
         }
@@ -280,6 +290,7 @@ impl HirType {
             | HirType::Future(_)
             | HirType::AsyncFuture(_)
             | HirType::Range(_)
+            | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::Error => None,
         }
@@ -318,6 +329,7 @@ impl HirType {
                 | HirType::AsyncFuture(_)
                 | HirType::Nullable(_)
                 | HirType::Range(_)
+                | HirType::Vec { .. }
                 | HirType::User(_)
                 | HirType::Error) => inner_ty,
             }),
@@ -337,6 +349,7 @@ impl HirType {
             | HirType::Future(_)
             | HirType::AsyncFuture(_)
             | HirType::Range(_)
+            | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::Error => None,
         }
@@ -428,6 +441,21 @@ mod tests {
         assert_eq!(p_arr.peel_indexable(), Some(&HirType::I64));
         assert_eq!(p_elem.peel_indexable(), Some(&HirType::I64));
         assert_eq!(HirType::Bool.peel_indexable(), None);
+    }
+
+    #[test]
+    fn simd_vec_variant_round_trips() {
+        let v = HirType::Vec {
+            elem: Box::new(HirType::F32),
+            lanes: 8,
+        };
+        assert_eq!(v.clone(), v);
+        assert!(!v.is_pointer_like());
+        assert!(!v.is_numeric());
+        assert_eq!(v.peel_array(), None);
+        assert_eq!(v.peel_indexable(), None);
+        assert_eq!(v.peel_pointer(), None);
+        assert_eq!(v.peel_to_addressable_root(), &v);
     }
 
     #[test]

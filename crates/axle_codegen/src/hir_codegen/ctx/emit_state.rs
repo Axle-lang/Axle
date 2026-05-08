@@ -325,6 +325,31 @@ pub(crate) struct ArithCacheKey {
     pub rhs_id: u64,
 }
 
+impl ArithCacheKey {
+    /// Stable u8 tag for an [`axle_hir::ArithOp`] — co-located with the
+    /// cache key so adding a new variant fails to compile here rather
+    /// than silently producing collisions in the CSE table. Audit
+    /// Phase F5 moved this off `ops/mod.rs::arith_op_tag`.
+    pub(crate) fn op_tag(op: axle_hir::ArithOp) -> u8 {
+        match op {
+            axle_hir::ArithOp::Add => 0,
+            axle_hir::ArithOp::Sub => 1,
+            axle_hir::ArithOp::Mul => 2,
+            axle_hir::ArithOp::Div => 3,
+            axle_hir::ArithOp::Mod => 4,
+        }
+    }
+
+    /// Build a cache key from `(op, lhs_id, rhs_id)`.
+    pub(crate) fn for_op(op: axle_hir::ArithOp, lhs_id: u64, rhs_id: u64) -> Self {
+        Self {
+            op_tag: Self::op_tag(op),
+            lhs_id,
+            rhs_id,
+        }
+    }
+}
+
 /// Key for the per-block GEP CSE cache. Identity-based — two GEPs
 /// with the same `(base, index, elem_ty, shape)` produce the same
 /// SSA pointer.

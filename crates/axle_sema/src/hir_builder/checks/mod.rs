@@ -18,6 +18,7 @@
 //! - [`return_type`] — return-type assignability against the
 //!   function's declared return.
 
+pub mod double_await;
 pub mod exception_check;
 pub mod flow;
 pub mod ownership;

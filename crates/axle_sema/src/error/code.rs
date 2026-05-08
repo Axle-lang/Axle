@@ -49,6 +49,8 @@ pub enum ErrorCode {
     // alias is preserved in `axle_diagnostics::ErrorCode::legacy_name`.
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
+    /// SIMD vector type used outside a numeric context.
+    E0290,
     // ── Bounds checking.
     /// Index proven out of bounds (literal or static range overflows).
     E0293,
@@ -72,6 +74,13 @@ pub enum ErrorCode {
     /// Refcount imbalance — `__retain(x)` calls outnumber
     /// `__release(x)` calls (or vice versa) on a binding.
     E0508,
+    /// `spawn fn(&local, …)` — argument captures the address of a
+    /// caller-local. The spawned thread can outlive the caller's
+    /// stack frame, so the borrow would dangle. T-01 / P4.5.
+    E0509,
+    /// Double-await on the same future handle — each `Future<T>`
+    /// is a one-shot consumable. T-04 / P4.5.
+    E0510,
 }
 
 impl fmt::Display for ErrorCode {

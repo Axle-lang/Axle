@@ -10,6 +10,7 @@
 use super::call_builder::{RuntimeCall, RuntimeReturn};
 use super::{Cleanup, ProgramCodegen};
 use crate::error::CodegenError;
+use crate::hir_codegen::ctx::cleanup::emit_cleanup;
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::HirExpr;
@@ -47,19 +48,6 @@ pub(in crate::hir_codegen) fn synchronized_stmt<'ctx, 'hir>(
         }
     }
     Ok(())
-}
-
-/// Emit a single cleanup action at the current builder position.
-/// Centralised so the per-variant LLVM call lives in one place; the
-/// caller (`synchronized_stmt` for normal exit, `emit_pending_cleanups`
-/// for `return` / `throw`) just decides ordering.
-pub(crate) fn emit_cleanup<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    cleanup: Cleanup<'ctx>,
-) -> Result<(), CodegenError> {
-    match cleanup {
-        Cleanup::MutexUnlock(lock_ptr) => mutex_call(cg, symbol::MUTEX_UNLOCK, lock_ptr),
-    }
 }
 
 fn mutex_call<'ctx, 'hir>(

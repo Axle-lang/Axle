@@ -4,8 +4,9 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
-use axle_hir::HirSuperCall;
+use axle_hir::{HirSuperCall, ParamId};
 
 /// `super(args)` inside a derived-class constructor.
 ///
@@ -46,11 +47,7 @@ pub(in crate::hir_codegen) fn super_call<'ctx, 'hir>(
         .state
         .current_this
         .ok_or_else(|| internal_err(msg::SELF_PARAM_MISSING))?;
-    let self_slot = cg
-        .state
-        .params
-        .get(&self_param_id)
-        .ok_or_else(|| internal_err(msg::super_self_not_bound(self_param_id)))?;
+    let self_slot = cg.resolve_param(ParamId(self_param_id), ctx_hint::SUPER_CALL_SELF)?;
     let ptr_ty = cg.opaque_ptr_type();
     let self_val = self_slot.read(&cg.mcg.builder, ptr_ty.into(), labels::LL_SUPER_SELF)?;
 

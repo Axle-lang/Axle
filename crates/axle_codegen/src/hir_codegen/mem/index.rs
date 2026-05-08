@@ -18,6 +18,7 @@
 
 use super::super::{slot, HeapPtrSlot, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
 use axle_hir::{HirExpr, HirType};
 use inkwell::values::{BasicValueEnum, PointerValue};
@@ -186,7 +187,7 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
 /// For every other receiver shape we fall back to `lower_expr` +
 /// pointer-or-spill, which is correct for reads and best-effort
 /// for writes.
-fn receiver_base_ptr<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     tmp_label: &str,
@@ -200,11 +201,7 @@ fn receiver_base_ptr<'ctx, 'hir>(
         // A `LocalSlot::Direct` of pointer type already IS the buffer
         // pointer — no load to elide.
         HirExprKind::Local(id) => {
-            let s = *cg
-                .state
-                .locals
-                .get(&id.0)
-                .ok_or_else(|| internal_err(msg::local_not_bound("index receiver", id.0)))?;
+            let s = cg.resolve_local(*id, ctx_hint::INDEX_RECEIVER)?;
             match s {
                 slot::LocalSlot::Alloca(alloca) => {
                     cached_heap_pointer_payload(cg, &receiver.ty, alloca, HeapPtrSlot::Local(id.0))
@@ -213,11 +210,7 @@ fn receiver_base_ptr<'ctx, 'hir>(
             }
         }
         HirExprKind::Param(id) => {
-            let s = *cg
-                .state
-                .params
-                .get(&id.0)
-                .ok_or_else(|| internal_err(msg::param_not_bound("index receiver", id.0)))?;
+            let s = cg.resolve_param(*id, ctx_hint::INDEX_RECEIVER)?;
             match s {
                 slot::ParamSlot::Alloca(alloca) => {
                     cached_heap_pointer_payload(cg, &receiver.ty, alloca, HeapPtrSlot::Param(id.0))

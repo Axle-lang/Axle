@@ -36,19 +36,6 @@ pub fn runtime_alloc_void(symbol: impl std::fmt::Display) -> String {
     format!("runtime allocator `{}` returned void", symbol)
 }
 
-/// `this` `ParamId` resolved at sema time but the codegen's
-/// per-function `params` map doesn't carry it. Indicates the
-/// HIR / codegen `current_this` invariants are out of sync.
-pub fn this_param_not_in_map(param_id: impl std::fmt::Display) -> String {
-    format!("`this` param id {} not found in params map", param_id)
-}
-
-/// `super(...)`'s synthesised `self` ParamId missing from
-/// `cg.state.params`.
-pub fn super_self_not_bound(id: impl std::fmt::Display) -> String {
-    format!("super(...): self ParamId({}) not bound", id)
-}
-
 /// `super(...)` invoked in a class whose base class has no
 /// constructor.
 pub fn super_base_no_ctor(base_type_id: impl std::fmt::Display) -> String {
