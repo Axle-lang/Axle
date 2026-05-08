@@ -1,0 +1,114 @@
+fn lcg(state : i32) : i32 {
+    return state * 1664525 + 1013904223;
+}
+
+fn hashStep(h : i32, v : i32) : i32 {
+    return h * 31 + v;
+}
+
+fn main() : void {
+
+    let state : i32 = 12345;
+
+    // ── A : Sieve of Eratosthenes 10M (~10 Mo) ──────────────────────────
+    let sieve : boolean[10000000] = boolean[10000000];
+    for (idx of 0..10000000) { sieve[idx] = false; }
+
+    let si : i32 = 2;
+    while (si * si < 10000000) {
+        if (!sieve[si]) {
+            let sj : i32 = si * si;
+            while (sj < 10000000) {
+                sieve[sj] = true;
+                sj = sj + si;
+            }
+        }
+        si = si + 1;
+    }
+
+    let primeCount : i32 = 0;
+    let primeSinkHash : i32 = 0;
+    for (k of 2..10000000) {
+        if (!sieve[k]) {
+            primeCount = primeCount + 1;
+            primeSinkHash = primeSinkHash + k;
+            if (primeSinkHash > 1000000000) {
+                primeSinkHash = primeSinkHash - 1000000000;
+            }
+        }
+    }
+    println(primeCount);
+    println(primeSinkHash);
+
+    // ── B : Big LCG-filled array 10M × i32 (~40 Mo) ─────────────────────
+    let bigArr : i32[10000000] = i32[10000000];
+    for (idx of 0..10000000) {
+        state = lcg(state);
+        let v : i32 = state % 1000000;
+        if (v < 0) { v = 0 - v; }
+        bigArr[idx] = v;
+    }
+
+    // 5 passes successives de somme
+    let sumSink : i32 = 0;
+    for (pass of 0..5) {
+        for (idx of 0..10000000) {
+            sumSink = sumSink + bigArr[idx];
+            if (sumSink > 1000000000) {
+                sumSink = sumSink - 1000000000;
+            }
+        }
+    }
+    println(sumSink);
+
+    // ── C : Strided rolling hash on bigArr (cache-unfriendly) ───────────
+    let h : i32 = 1000003;
+    let pos : i32 = 0;
+    for (iter of 0..10000000) {
+        pos = pos + 7919;
+        if (!(pos < 10000000)) { pos = pos - 10000000; }
+        h = hashStep(h, bigArr[pos]);
+        h = h + h * 1234567;
+    }
+    println(h);
+
+    // ── D : Second big array + cross-correlation hash (~40 Mo) ──────────
+    let bigArr2 : i32[10000000] = i32[10000000];
+    for (idx of 0..10000000) {
+        state = lcg(state);
+        let v : i32 = state % 1000000;
+        if (v < 0) { v = 0 - v; }
+        bigArr2[idx] = v;
+    }
+
+    let crossSink : i32 = 0;
+    for (idx of 0..10000000) {
+        let prod : i32 = bigArr[idx] * (bigArr2[idx] % 100);
+        crossSink = crossSink + prod;
+        if (crossSink > 1000000000) {
+            crossSink = crossSink - 1000000000;
+        }
+    }
+    println(crossSink);
+
+    // ── E : Histogram + weighted sum (~10 Mo) ───────────────────────────
+    let hist : i32[2500000] = i32[2500000];
+    for (idx of 0..2500000) { hist[idx] = 0; }
+
+    for (idx of 0..10000000) {
+        let bin : i32 = bigArr[idx] % 2500000;
+        if (bin < 0) { bin = 0 - bin; }
+        hist[bin] = hist[bin] + 1;
+    }
+
+    let histSink : i32 = 0;
+    for (idx of 0..2500000) {
+        histSink = histSink + hist[idx] * idx;
+        if (histSink > 1000000000) {
+            histSink = histSink - 1000000000;
+        }
+    }
+    println(histSink);
+
+    println("Done!");
+}

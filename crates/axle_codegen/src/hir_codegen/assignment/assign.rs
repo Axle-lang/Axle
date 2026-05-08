@@ -33,7 +33,8 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     } else {
         v
     };
-    cg.mcg.builder.build_store(ptr, stored)?;
+    let store_inst = cg.mcg.builder.build_store(ptr, stored)?;
+    cg.mcg.tbaa.attach_store(cg.context, store_inst, target_ty);
     refresh_local_cache_after_store(cg, target, v);
     record_gep_store_forwarding(cg, target, ptr, stored);
     Ok(v)
@@ -54,12 +55,14 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
         .mcg
         .builder
         .build_load(llvm_ty, ptr, labels::LL_CPD_LOAD)?;
+    cg.mcg.tbaa.attach_load(cg.context, current, result_ty);
     let rhs = cg.lower_expr(value)?;
     let combined = match op {
         CompoundOp::Arith(a) => apply_arith_op(cg, a, current, rhs, result_ty, labels::LL_CPD)?,
         CompoundOp::Bit(b) => apply_bit_op(cg, b, current, rhs, result_ty)?,
     };
-    cg.mcg.builder.build_store(ptr, combined)?;
+    let store_inst = cg.mcg.builder.build_store(ptr, combined)?;
+    cg.mcg.tbaa.attach_store(cg.context, store_inst, result_ty);
     refresh_local_cache_after_store(cg, target, combined);
     record_gep_store_forwarding(cg, target, ptr, combined);
     Ok(combined)

@@ -37,6 +37,7 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
         .builder
         .build_load(llvm_ty, gep, labels::LL_FIELD_LOAD)?;
     nonnull_md::attach_to_load_value(cg.context, loaded, result_ty);
+    cg.mcg.tbaa.attach_load(cg.context, loaded, result_ty);
     Ok(loaded)
 }
 
@@ -93,7 +94,8 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     let result_llvm = cg.mcg.type_mapper.map(result_ty)?;
     let slot = cg.build_entry_alloca(result_llvm, labels::LL_SAFE_SLOT)?;
     // Null-initialise the slot so the null branch is a no-op.
-    cg.mcg.builder.build_store(slot, cg.zero_of(result_llvm))?;
+    let null_init = cg.mcg.builder.build_store(slot, cg.zero_of(result_llvm))?;
+    cg.mcg.tbaa.attach_store(cg.context, null_init, result_ty);
 
     let function = cg.current_function()?;
     let null_bb = cg
@@ -129,13 +131,17 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         .builder
         .build_load(inner_llvm, gep, labels::LL_FIELD_LOAD)?;
     nonnull_md::attach_to_load_value(cg.context, loaded, inner_hir);
-    cg.mcg.builder.build_store(slot, loaded)?;
+    cg.mcg.tbaa.attach_load(cg.context, loaded, inner_hir);
+    let store_inst = cg.mcg.builder.build_store(slot, loaded)?;
+    cg.mcg.tbaa.attach_store(cg.context, store_inst, result_ty);
     cg.mcg.builder.build_unconditional_branch(merge_bb)?;
 
     // Merge — reload the slot as the Nullable result.
     cg.mcg.builder.position_at_end(merge_bb);
-    cg.mcg
+    let merged = cg
+        .mcg
         .builder
-        .build_load(result_llvm, slot, labels::LL_SAFE_VAL)
-        .map_err(Into::into)
+        .build_load(result_llvm, slot, labels::LL_SAFE_VAL)?;
+    cg.mcg.tbaa.attach_load(cg.context, merged, result_ty);
+    Ok(merged)
 }

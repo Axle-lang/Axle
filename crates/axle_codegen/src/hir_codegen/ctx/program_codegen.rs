@@ -19,6 +19,7 @@
 //! at the type level. Future PRs can tighten visibility on
 //! `ModuleCg` so the write-once contract becomes Rust-enforced.
 
+use super::super::optimization::tbaa::TbaaTree;
 use super::super::{decl_types, functions, types};
 use super::emit_state::EmitState;
 use super::runtime_attrs::apply_runtime_purity_attrs;
@@ -91,6 +92,11 @@ pub(crate) struct ModuleCg<'ctx> {
     /// codegen-time so even private globals collapse before the
     /// LLVM `mergefunc` / global-merging pass would catch them.
     pub(crate) cstring_cache: HashMap<String, inkwell::values::PointerValue<'ctx>>,
+    /// TBAA metadata cache (audit 3.1.1). Lazily memoises root /
+    /// leaf / access-tag nodes so identical HIR types share the
+    /// same metadata identity across the module — LLVM's TBAA
+    /// semantics rely on pointer-equality of metadata nodes.
+    pub(crate) tbaa: TbaaTree<'ctx>,
 }
 
 impl<'ctx> ModuleCg<'ctx> {
@@ -166,6 +172,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 string_globals: HashMap::new(),
                 thunk_counter: 0,
                 cstring_cache: HashMap::new(),
+                tbaa: TbaaTree::new(context),
             },
             hir,
             indices: axle_hir::TypeIndices::default(),
