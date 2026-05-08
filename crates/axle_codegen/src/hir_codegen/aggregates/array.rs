@@ -139,9 +139,7 @@ fn try_calloc_buffer<'ctx, 'hir>(
         &[nmemb.into(), size.into()],
         labels::LL_MALLOC_ARR,
     )?;
-    let ptr = site
-        .try_as_basic_value()
-        .left()
+    let ptr = super::super::ctx::llvm_helpers::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::CALLOC_RETURNED_NO_VALUE))?
         .into_pointer_value();
     Ok(Some(ptr))
@@ -189,9 +187,7 @@ fn malloc_array_buffer<'ctx, 'hir>(
                     &[size_const.into()],
                     labels::LL_MALLOC_ARR,
                 )?;
-                let ptr = site
-                    .try_as_basic_value()
-                    .left()
+                let ptr = super::super::ctx::llvm_helpers::call_site_basic(site)
                     .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
                     .into_pointer_value();
                 return Ok(ptr);

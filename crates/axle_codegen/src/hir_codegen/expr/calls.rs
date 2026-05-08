@@ -145,7 +145,10 @@ fn lower_llvm_call<'ctx, 'hir>(
     if cg.hir.tail_call_sites.contains(&expr_id) {
         site.set_tail_call(true);
     }
-    let result = match (site.try_as_basic_value().left(), result_ty) {
+    let result = match (
+        super::super::ctx::llvm_helpers::call_site_basic(site),
+        result_ty,
+    ) {
         (Some(v), _) => v,
         // Callee returned void and HIR agrees: produce the canonical
         // Unit placeholder (`i8 0`) so the surrounding expression

@@ -81,7 +81,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
                 .mcg
                 .builder
                 .build_call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
-            site.try_as_basic_value().left()
+            super::super::ctx::llvm_helpers::call_site_basic(site)
         }
         SpawnKind::Constructor {
             ctor,

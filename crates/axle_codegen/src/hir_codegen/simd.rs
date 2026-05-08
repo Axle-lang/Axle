@@ -85,9 +85,7 @@ pub fn build_vec_fma<'ctx>(
     let call = builder
         .build_call(func, &args, labels::LL_VEC_FMA)
         .map_err(CodegenError::from)?;
-    let val = call
-        .try_as_basic_value()
-        .left()
+    let val = crate::hir_codegen::ctx::llvm_helpers::call_site_basic(call)
         .ok_or_else(|| internal_err(msg::SIMD_FMA_NO_BASIC_VALUE))?;
     Ok(val)
 }

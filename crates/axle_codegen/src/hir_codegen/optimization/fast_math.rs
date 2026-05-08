@@ -4,11 +4,15 @@
 //! `FastMathFlags` bit set, then stamps the bundle on every
 //! float-emitting `build_float_*` instruction site.
 //!
-//! Inkwell 0.6 doesn't expose `FastMathFlags` as a typed enum; we
-//! use the raw `LLVMSetFastMathFlags` interface via
-//! `InstructionValue::set_fast_math_flags(u32)` and encode the
-//! bits per LLVM's `FastMathFlags.h` definition (see
-//! https://llvm.org/doxygen/FMF_8h_source.html).
+//! The `FMF_*` constants below mirror LLVM's `FastMathFlags.h`
+//! bit layout (see https://llvm.org/doxygen/FMF_8h_source.html);
+//! they're kept as raw `u32` so the `flags_for` table reads as a
+//! single bitwise OR. At the use site we wrap the result in
+//! [`inkwell::values::FastMathFlags::from_bits_truncate`] — the
+//! type is `#[repr(transparent)] u32` so the wrap is a no-op cast.
+//! `set_fast_math_flags` returns `Result<(), InstructionValueError>`
+//! whose Err arm is unreachable here because every call site gates
+//! on `can_use_fast_math_flags()`.
 //!
 //! [`FpMode`]: axle_hir::FpMode
 
@@ -59,7 +63,13 @@ pub(crate) fn apply_to_float(value: FloatValue<'_>, mode: FpMode) {
     }
     if let Some(inst) = value.as_instruction() {
         if inst.can_use_fast_math_flags() {
-            inst.set_fast_math_flags(flags);
+            // inkwell 0.9 wraps the LLVM `unsigned` bitset in a typed
+            // `FastMathFlags` newtype. The underlying bit values are
+            // identical (the type is `#[repr(transparent)] u32`), so
+            // `from_bits_truncate` is a no-op cast that keeps the
+            // existing `FMF_*` constants reusable.
+            let _ =
+                inst.set_fast_math_flags(inkwell::values::FastMathFlags::from_bits_truncate(flags));
         }
     }
 }
@@ -83,7 +93,7 @@ pub(crate) fn apply_to_instruction(inst: InstructionValue<'_>, mode: FpMode) {
         return;
     }
     if inst.can_use_fast_math_flags() {
-        inst.set_fast_math_flags(flags);
+        let _ = inst.set_fast_math_flags(inkwell::values::FastMathFlags::from_bits_truncate(flags));
     }
 }
 

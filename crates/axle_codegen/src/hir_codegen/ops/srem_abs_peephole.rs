@@ -336,9 +336,7 @@ fn call_llvm_abs<'ctx, 'hir>(
         &[srem.into(), is_int_min_poison.into()],
         labels::LL_SREM,
     )?;
-    let v = site
-        .try_as_basic_value()
-        .left()
+    let v = super::super::ctx::llvm_helpers::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::LLVM_ABS_NO_VALUE))?;
     Ok(v.into_int_value())
 }

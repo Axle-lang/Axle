@@ -41,8 +41,38 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         site: inkwell::values::CallSiteValue<'ctx>,
         msg: impl Into<String>,
     ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
-        site.try_as_basic_value()
-            .left()
-            .ok_or_else(|| internal_err(msg))
+        call_site_basic(site).ok_or_else(|| internal_err(msg))
+    }
+}
+
+/// Reduce a [`CallSiteValue::try_as_basic_value`] to
+/// `Option<BasicValueEnum>` — `Some(v)` when the callee returned a
+/// non-void basic value, `None` when it returned `void`.
+///
+/// Replaces the inkwell-0.6 `Either::left()` shorthand. inkwell 0.9
+/// returns a [`ValueKind`] enum; centralising the match keeps every
+/// codegen site reading "did this call produce a value?" the same
+/// way.
+pub(crate) fn call_site_basic<'ctx>(
+    site: inkwell::values::CallSiteValue<'ctx>,
+) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+    use inkwell::values::ValueKind;
+    match site.try_as_basic_value() {
+        ValueKind::Basic(v) => Some(v),
+        ValueKind::Instruction(_) => None,
+    }
+}
+
+/// Reduce an [`InstructionValue::get_operand`] result to
+/// `Option<BasicValueEnum>` — `Some(v)` when the operand is a value,
+/// `None` when it's a basic block (used by branch / phi instructions
+/// that we never inspect this way). inkwell 0.9 swapped the
+/// `Either<BasicValueEnum, BasicBlock>` shape for an `Operand` enum.
+pub(crate) fn operand_value<'ctx>(
+    op: inkwell::values::Operand<'ctx>,
+) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+    match op {
+        inkwell::values::Operand::Value(v) => Some(v),
+        inkwell::values::Operand::Block(_) => None,
     }
 }

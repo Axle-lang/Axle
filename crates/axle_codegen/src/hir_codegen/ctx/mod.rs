@@ -29,7 +29,7 @@ pub(crate) mod cleanup;
 mod cleanup_chain;
 mod emit_fn_ctx;
 mod emit_state;
-mod llvm_helpers;
+pub(crate) mod llvm_helpers;
 mod program_codegen;
 pub(crate) mod resolve;
 mod runtime_attrs;
