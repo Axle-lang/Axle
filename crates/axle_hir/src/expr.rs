@@ -557,6 +557,15 @@ pub struct HirAwait {
 }
 
 /// Which callable a `Call` resolves to.
+///
+/// Variant support asymmetry: `Function` / `Method` / `Constructor`
+/// / `Builtin` are fully supported. `Lambda` and `Import` are
+/// accepted by sema (so analysis on partial programs keeps walking)
+/// but rejected by `axle_codegen::hir_codegen::calls` with
+/// `Unsupported(call_target_not_implemented(...))`. The HIR is
+/// deliberately more expressive than the backend so closure
+/// conversion / link-time import resolution can land independently
+/// without retooling the IR shape.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HirCallTarget {
     /// Top-level function.
@@ -567,9 +576,9 @@ pub enum HirCallTarget {
     Builtin(BuiltinId),
     /// Constructor for a class.
     Constructor(TypeId),
-    /// Closure captured as a local.
+    /// Closure captured as a local. **Codegen rejects.**
     Lambda(LocalId),
-    /// Imported symbol, resolved at link time.
+    /// Imported symbol, resolved at link time. **Codegen rejects.**
     Import(ImportId),
 }
 

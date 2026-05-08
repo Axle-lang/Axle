@@ -4,7 +4,7 @@
 //! [`super::promoter::StackPromoter`] to decide which allocations
 //! stay heap-resident vs. get rewritten to `StackAlloc`.
 
-use super::CalleeOwnershipMap;
+use super::{CalleeOwnershipMap, MethodFidMap};
 use axle_common::OwnershipKind;
 use axle_hir::expr::HirCallTarget;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -16,11 +16,13 @@ use std::collections::{HashMap, HashSet};
 pub(super) fn collect_escaped_block(
     block: &HirBlock,
     callee_ownership: &CalleeOwnershipMap,
+    method_fids: &MethodFidMap,
 ) -> HashSet<HirNodeId> {
     let local_origins = build_local_origins(block);
     let mut collector = EscapeCollector {
         escaped: HashSet::new(),
         callee_ownership,
+        method_fids,
         local_origins: &local_origins,
     };
     collector.visit_block(block);
@@ -72,6 +74,7 @@ fn origin_of_init(expr: &HirExpr, origins: &HashMap<u32, HirNodeId>) -> Option<H
 struct EscapeCollector<'a> {
     escaped: HashSet<HirNodeId>,
     callee_ownership: &'a CalleeOwnershipMap,
+    method_fids: &'a MethodFidMap,
     local_origins: &'a HashMap<u32, HirNodeId>,
 }
 
@@ -157,9 +160,26 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                 // free to live on the caller's stack. Other targets
                 // (Constructor, Method, Builtin, …) stay conservative
                 // because they have no `HirParameter` list.
-                if let HirCallTarget::Function(fid) = c.target {
+                let resolved_fid = match c.target {
+                    HirCallTarget::Function(fid) => Some(fid.0),
+                    // Methods carry a class+slot pair that resolves
+                    // to a top-level FunctionId via the dispatch
+                    // table. Looking it up here lets the per-arg
+                    // ownership refinement apply uniformly to
+                    // method calls.
+                    HirCallTarget::Method { class, method } => self
+                        .method_fids
+                        .get(class.0 as usize)
+                        .and_then(|m| m.get(method.0 as usize))
+                        .copied(),
+                    HirCallTarget::Constructor(_)
+                    | HirCallTarget::Builtin(_)
+                    | HirCallTarget::Lambda(_)
+                    | HirCallTarget::Import(_) => None,
+                };
+                if let Some(fid) = resolved_fid {
                     for (i, arg) in c.args.iter().enumerate() {
-                        if self.callee_keeps_arg(fid.0, i) {
+                        if self.callee_keeps_arg(fid, i) {
                             self.mark_if_heap(arg);
                         }
                     }

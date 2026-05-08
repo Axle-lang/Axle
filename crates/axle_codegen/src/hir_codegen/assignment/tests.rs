@@ -69,6 +69,8 @@ fn assign_to_local_compiles() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -127,6 +129,8 @@ fn compound_add_assign_compiles() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -185,6 +189,8 @@ fn assign_to_field_of_heap_pointer_compiles() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     let mut hir = HirProgram::new();
     hir.push_type(HirTypeDef::Struct {
@@ -251,6 +257,8 @@ fn post_inc_compiles() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -314,6 +322,8 @@ fn store_forward_skips_reload_in_same_block() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -376,6 +386,8 @@ fn store_forward_primes_cache_after_variable_decl() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);

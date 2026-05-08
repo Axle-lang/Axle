@@ -145,7 +145,13 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     phi.add_incoming(&[(&lo_val, preheader_bb), (&next_value, increment_bb)]);
 
     // The induction variable is out of scope past the loop exit.
-    cg.state.locals.remove(&local_id.0);
+    // `expect` rather than `remove`-and-discard so a future
+    // refactor that recycles LocalIds (or skips the bind) surfaces
+    // immediately rather than corrupting an unrelated slot.
+    cg.state
+        .locals
+        .remove(&local_id.0)
+        .expect("for-of-range induction local must be bound");
     cg.mcg.builder.position_at_end(exit_bb);
     Ok(())
 }

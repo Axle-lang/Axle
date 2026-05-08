@@ -28,18 +28,6 @@ pub struct LowerCtx {
     /// user code may not. Defaulted to `false` in `LowerCtx::new()`;
     /// the stdlib loader flips it to `true`.
     pub is_stdlib_module: bool,
-    /// When `true`, run the flow-sensitive ownership tracker
-    /// (`ownership::flow::check_function`) in addition to the
-    /// counter-based [`ownership::consume`] / [`ownership::mutate`]
-    /// checks. Loops walk their body to fixpoint via
-    /// `walk_loop_body_fixpoint` (capped at 8 iterations per
-    /// realistic lattice depth); a `debug_assert` fires if the cap
-    /// is hit so cap-induced widening is visible during dev. Ships
-    /// behind a CLI flag (`--check-flow-ownership`) until the rule
-    /// set has matured against more user code; the runtime cost is
-    /// already linear in body size with the fixpoint, so the gate
-    /// is policy-driven, not performance-driven. Default `false`.
-    pub check_flow_ownership: bool,
     /// `true` when the trivial-function HIR-level inliner should
     /// run after lowering. LSP / IDE callers set this to `false`
     /// so `Call` shapes survive for hover / signature-help. Default
@@ -108,7 +96,6 @@ impl LowerCtx {
             scope: ScopeEnv::new(),
             current_locals: Vec::new(),
             is_stdlib_module: false,
-            check_flow_ownership: false,
             inline_trivial: true,
             naming: NamingCache::default(),
             stdlib_meta: StdlibMetadata::empty(),
@@ -281,15 +268,15 @@ impl LowerCtx {
 
     /// Walk a class's `base` chain and decide whether `sub` is the
     /// same as, or a (transitive) subclass of, `sup`. Wraps
-    /// [`crate::assignability::walk_class_base`] so the late-pass
+    /// [`crate::assignability::is_subclass_of`] so the late-pass
     /// `ReturnTypeChecker` can share the same implementation.
     pub fn is_subclass_or_same(&self, sub: TypeId, sup: TypeId) -> bool {
-        crate::assignability::walk_class_base(&self.program.types, sub, sup)
+        crate::assignability::is_subclass_of(&self.program.types, sub, sup)
     }
 
     /// Context-aware assignability check that knows about the class
     /// hierarchy — delegates to
-    /// [`crate::assignability::is_assignable_with_class_base`] so the
+    /// [`crate::assignability::is_assignable_checked`] so the
     /// User↔User arm walks the `base` chain via
     /// [`Self::is_subclass_or_same`].
     pub fn is_assignable_in(
@@ -298,7 +285,7 @@ impl LowerCtx {
         to: &axle_hir::HirType,
         ctx: crate::assignability::AssignContext,
     ) -> bool {
-        crate::assignability::is_assignable_with_class_base(from, to, ctx, |sub, sup| {
+        crate::assignability::is_assignable_checked(from, to, ctx, |sub, sup| {
             self.is_subclass_or_same(sub, sup)
         })
     }

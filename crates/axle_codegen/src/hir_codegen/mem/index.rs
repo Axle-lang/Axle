@@ -18,6 +18,7 @@
 
 use super::super::{slot, HeapPtrSlot, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
 use axle_hir::{HirExpr, HirType};
 use inkwell::values::{BasicValueEnum, PointerValue};
@@ -49,6 +50,15 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
         .mcg
         .builder
         .build_load(storage_ty, gep, labels::LL_IDX_LOAD)?;
+    // When the array element is a Bool stored as i8, stamp
+    // `!range !{i8 0, i8 2}` so LLVM knows the load produces 0 or
+    // 1 only — feeds zext/cmp folding downstream.
+    if matches!(result_ty, axle_hir::HirType::Bool) {
+        super::super::optimization::range_md::attach_bool_storage_range(cg.context, raw);
+    }
+    // TBAA: the array-element load aliases only other accesses to
+    // the same primitive class.
+    cg.mcg.tbaa.attach_load(cg.context, raw, result_ty);
     // Seed the forwarding cache so a second read of the same SSA
     // GEP in the same block hits without going through the load.
     // Use the load-side seeder which doesn't invalidate the entries
@@ -91,21 +101,47 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // SSA identity. The cache key uses raw value-ref / type-ref
     // pointers; keeping any of those alive is the IR builder's
     // responsibility.
-    let two_index = receiver.ty.peel_array().is_some();
-    let elem_llvm_for_key: inkwell::types::BasicTypeEnum<'ctx> =
-        if let Some(arr_hir) = receiver.ty.peel_array() {
-            cg.mcg.type_mapper.map(arr_hir)?
-        } else {
-            let elem_hir = receiver
-                .ty
-                .peel_indexable()
-                .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
-            cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?
-        };
+    // Recognise heap-backed arrays whose static element count is
+    // known and emit a typed `[N x T] [0, i]` GEP instead of the flat
+    // `T [i]` shape. Without the typed shape, LLVM's SCEV /
+    // IndVarSimplify keep the loop induction at `i32 + sext` instead
+    // of widening to `i64`, which trips the LoopVectorize cost model
+    // into vectorising strided-store loops as N-way scatter — slower
+    // than scalar on x86-64 even with AVX-512. clang and rustc both
+    // reach the typed shape natively. The size lives on
+    // `EmitState::heap_buf_sizes`, populated by `var_decl` when the
+    // init is `T[N]` / `T[N](v)` / `malloc<T>(N)` with a const N.
+    let static_buf_count = match &receiver.kind {
+        axle_hir::HirExprKind::Local(id) => cg.state.heap_buf_sizes.get(&id.0).copied(),
+        _ => None,
+    };
+    let direct_array = receiver.ty.peel_array();
+    let two_index = direct_array.is_some() || static_buf_count.is_some();
+    let elem_llvm_for_key: inkwell::types::BasicTypeEnum<'ctx> = if let Some(arr_hir) = direct_array
+    {
+        cg.mcg.type_mapper.map(arr_hir)?
+    } else if let Some(n) = static_buf_count {
+        // Synthesise the `[N x elem]` LLVM type from the heap-pointer
+        // element. Sema's `peel_indexable` returns the wrapped element
+        // type for `HeapOwned<T>` / `HeapShared<T>` / etc.
+        let elem_hir = receiver
+            .ty
+            .peel_indexable()
+            .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
+        let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
+        use inkwell::types::BasicType;
+        elem_storage.array_type(n as u32).as_basic_type_enum()
+    } else {
+        let elem_hir = receiver
+            .ty
+            .peel_indexable()
+            .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
+        cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?
+    };
     let key = super::super::ctx::GepCacheKey {
-        base: ptr.as_value_ref() as usize,
-        index: idx_val.as_value_ref() as usize,
-        elem_ty: elem_llvm_for_key.as_type_ref() as usize,
+        base: ptr.as_value_ref() as u64,
+        index: idx_val.as_value_ref() as u64,
+        elem_ty: elem_llvm_for_key.as_type_ref() as u64,
         two_index,
         struct_field: false,
     };
@@ -151,9 +187,9 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
     use inkwell::types::AsTypeRef;
     use inkwell::values::AsValueRef;
     let key = super::super::ctx::GepCacheKey {
-        base: recv_ptr.as_value_ref() as usize,
-        index: index as usize,
-        elem_ty: struct_ty.as_type_ref() as usize,
+        base: recv_ptr.as_value_ref() as u64,
+        index: index as u64,
+        elem_ty: struct_ty.as_type_ref() as u64,
         two_index: false,
         struct_field: true,
     };
@@ -177,7 +213,7 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
 /// For every other receiver shape we fall back to `lower_expr` +
 /// pointer-or-spill, which is correct for reads and best-effort
 /// for writes.
-fn receiver_base_ptr<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     tmp_label: &str,
@@ -191,11 +227,7 @@ fn receiver_base_ptr<'ctx, 'hir>(
         // A `LocalSlot::Direct` of pointer type already IS the buffer
         // pointer — no load to elide.
         HirExprKind::Local(id) => {
-            let s = *cg
-                .state
-                .locals
-                .get(&id.0)
-                .ok_or_else(|| internal_err(msg::local_not_bound("index receiver", id.0)))?;
+            let s = cg.resolve_local(*id, ctx_hint::INDEX_RECEIVER)?;
             match s {
                 slot::LocalSlot::Alloca(alloca) => {
                     cached_heap_pointer_payload(cg, &receiver.ty, alloca, HeapPtrSlot::Local(id.0))
@@ -204,11 +236,7 @@ fn receiver_base_ptr<'ctx, 'hir>(
             }
         }
         HirExprKind::Param(id) => {
-            let s = *cg
-                .state
-                .params
-                .get(&id.0)
-                .ok_or_else(|| internal_err(msg::param_not_bound("index receiver", id.0)))?;
+            let s = cg.resolve_param(*id, ctx_hint::INDEX_RECEIVER)?;
             match s {
                 slot::ParamSlot::Alloca(alloca) => {
                     cached_heap_pointer_payload(cg, &receiver.ty, alloca, HeapPtrSlot::Param(id.0))

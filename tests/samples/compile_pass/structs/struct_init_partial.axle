@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 7
+// B-CG-12 regression: struct literal with missing fields must
+// zero-initialise the alloca, so the unspecified field reads as 0
+// instead of indeterminate stack memory.
+
+struct Pair {
+    a: i32,
+    b: i32,
+}
+
+fn main() : i32 {
+    let p : Pair = Pair { a: 7 };
+    if (p.b != 0) { exit(101); }
+    return p.a;
+}

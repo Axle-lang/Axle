@@ -68,15 +68,6 @@ pub struct AnalyzeOptions<'a> {
     /// that are referenced in `throws` clauses but not declared as
     /// classes in the same file.
     pub is_stdlib_module: bool,
-    /// `true` to enable the flow-sensitive ownership tracker
-    /// ([`ownership::flow::check_function`]). The tracker is a
-    /// vague-4 skeleton: a linear walk with a `meet` at if/else
-    /// joins but no fixpoint over loops, so it currently produces
-    /// false positives on samples that conditionally consume an
-    /// `own<T>`. Off by default until the fixpoint lands; opt in
-    /// via the `--check-flow-ownership` CLI flag when prototyping
-    /// the diagnostic.
-    pub check_flow_ownership: bool,
     /// `true` to run the trivial-function inliner. Default `true`
     /// for compilation paths (matches the "compile fast at -O0"
     /// goal). Disabled by LSP / hover / signature-help paths where
@@ -101,7 +92,6 @@ impl<'a> Default for AnalyzeOptions<'a> {
         Self {
             stdlib_meta: None,
             is_stdlib_module: false,
-            check_flow_ownership: false,
             inline_trivial: true,
             simd_capabilities: None,
         }
@@ -123,7 +113,6 @@ impl<'a> AnalyzeOptions<'a> {
         Self {
             stdlib_meta: None,
             is_stdlib_module: true,
-            check_flow_ownership: false,
             inline_trivial: true,
             simd_capabilities: None,
         }
@@ -136,16 +125,9 @@ impl<'a> AnalyzeOptions<'a> {
         Self {
             stdlib_meta: Some(meta),
             is_stdlib_module: false,
-            check_flow_ownership: false,
             inline_trivial: true,
             simd_capabilities: None,
         }
-    }
-
-    /// Builder-style toggle for the flow-sensitive ownership tracker.
-    pub fn with_flow_ownership(mut self, enabled: bool) -> Self {
-        self.check_flow_ownership = enabled;
-        self
     }
 
     /// Builder-style toggle for the trivial-function inliner. LSP
@@ -167,7 +149,6 @@ pub(crate) fn build_hir_with_opts(
         None => LowerCtx::new(),
     };
     ctx.is_stdlib_module = opts.is_stdlib_module;
-    ctx.check_flow_ownership = opts.check_flow_ownership;
     ctx.inline_trivial = opts.inline_trivial;
     ctx.simd_capabilities = opts.simd_capabilities;
     build_with_ctx(ast, ctx)
@@ -207,19 +188,41 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
 
     let mut errors = ctx.take_errors();
     if errors.is_empty() {
-        // Pure literal folding (`2 + 3` → `5`) before the
-        // structural / flow walkers run. Keeps the `--emit=hir`
-        // output readable at -O0 and gives the HirVisit walkers
-        // tighter trees to reason about. Folding never invents
-        // ownership edges (literal arithmetic only), so it's safe
-        // before sécurité.
-        transforms::const_fold::fold_program(&mut ctx.program);
-        // HIR-based escape analysis: rewrite non-escaping
-        // HeapAlloc → StackAlloc so storage decisions live with the
-        // HIR, not a separate AST walker.
-        transforms::escape::promote_stack_allocations(&mut ctx.program);
-        // Ownership diagnostics (E0280 / E0281).
-        checks::ownership::check(&ctx.program, &mut errors, ctx.check_flow_ownership);
+        // Audit-opt P0.5: route the four extant transforms through
+        // the new TransformPipeline. The split into
+        // `run_pre_check` / `run_post_check` preserves the existing
+        // ordering invariant — const_fold + escape run before the
+        // blocking checks, inline_trivial + slot_class run after —
+        // while making future P3.x transforms a one-line addition
+        // to `pipeline.rs` rather than another insertion here.
+        let mut pipeline_cfg = transforms::pipeline::PipelineConfig::for_opt_level(0);
+        // LSP / hover paths flip `inline_trivial` off via
+        // `AnalyzeOptions::with_inline_trivial(false)` so `Call`
+        // shapes survive for signature-help queries; surface that
+        // signal to the toggleset so the pipeline honours it.
+        pipeline_cfg.transforms.inline_trivial = ctx.inline_trivial;
+        // The same signal disables transforms that rewrite or remove
+        // user expressions — DCE drops unused `let`s, peephole rewrites
+        // arith trees, strength_reduce swaps `*` for `<<` — all of
+        // which would erase nodes the LSP span index relies on.
+        if !ctx.inline_trivial {
+            pipeline_cfg.transforms.dce = false;
+            pipeline_cfg.transforms.peephole = false;
+            pipeline_cfg.transforms.strength_reduce = false;
+        }
+
+        // Phase A + B (allocation half) — pure literal folding
+        // (`2 + 3` → `5`) and HIR-based escape analysis. Folding
+        // never invents ownership edges, so it's safe before sema's
+        // sécurité walkers; escape promotion produces the storage
+        // shape the walkers analyse against.
+        transforms::pipeline::run_pre_check(&mut ctx.program, &pipeline_cfg);
+
+        // Ownership diagnostics (E0281 mut-never-mutated +
+        // flow-sensitive tracker E0501-E0508). The flow tracker is
+        // unconditional now that the legacy branch-blind counter
+        // (`consume::check`, E0280) has been retired.
+        checks::ownership::check(&ctx.program, &mut errors);
         // Checked-exception propagation (E0005).
         checks::exception_check::check(&ctx.program, &mut errors);
         // Control-flow validity + reachability (E0008 / E0013
@@ -233,24 +236,18 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // Reject standalone `a..b` — range only has a codegen
         // lowering as the iterable of a for-of / for-in.
         checks::range_check::check(&ctx.program, &mut errors);
-        // Inline trivial helpers (`fn lcg(s) { s * c1 + c2 }` etc.)
-        // **after** every safety check has run. `alwaysinline` only
-        // fires at -O1+ in LLVM, so without this pass every -O0 call
-        // site pays the function-call overhead. Running BEFORE
-        // ownership / exception / flow checks risked false
-        // positives or negatives: an inlined body may surface
+        // Linear-use analysis on `Future<T>` handles — reject
+        // a second `await` on the same one-shot binding (E0510).
+        checks::double_await::check(&ctx.program, &mut errors);
+
+        // Phase B (inlining half) + Phase F. Trivial inliner runs
+        // AFTER the safety walkers — an inlined body could surface
         // consume / borrow patterns the original `Call` shape never
-        // exposed. LSP / hover paths opt out via
-        // `AnalyzeOptions::with_inline_trivial(false)` so `Call`
-        // shapes survive for signature-help queries.
-        if ctx.inline_trivial {
-            transforms::inline_trivial::run(&mut ctx.program);
-        }
-        // Storage-class annotation runs LAST: it scans every body
-        // for param mutation / `&param`, so it must observe the
-        // final HIR shape (post-inline). Codegen's `bind_parameters`
-        // reads the annotation directly instead of re-walking.
-        transforms::slot_class::run(&mut ctx.program);
+        // exposed, so running it earlier would risk false
+        // positives. Storage-class annotation runs LAST so it
+        // observes the final post-inline HIR shape.
+        transforms::pipeline::run_post_check(&mut ctx.program, &pipeline_cfg);
+
         // `may_throw` fixpoint: which user functions can propagate
         // an exception. Drives codegen's polling-skip optimisation
         // — calls to non-throwing callees skip the post-call
@@ -258,6 +255,21 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // inline_trivial / slot_class so the function bodies
         // observed are final.
         analysis::may_throw::compute(&mut ctx.program);
+        // Audit-opt P1.5: tail-call detector runs after every
+        // structural transform so the inlined / slot-class-final
+        // HIR is what's analysed.
+        analysis::tail_call::compute(&mut ctx.program);
+        // Audit P4.1: per-fn purity classification — populates
+        // `program.purity` so codegen can stamp `memory(none)` on
+        // provably-pure helpers. Conservative: only the pure-arith
+        // shape lights up today; calls / loads / stores fall back
+        // to `Unknown`.
+        analysis::purity::run(&mut ctx.program);
+        // Audit P4.2: per-fn termination — populates
+        // `program.termination` so codegen can stamp `willreturn`
+        // / `mustprogress`. Conservative: bodies with any loop or
+        // direct self-recursion fall back to `Unknown` (no flag).
+        analysis::termination::run(&mut ctx.program);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();
@@ -266,11 +278,22 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         if errors.is_empty() {
             Ok(ctx.program)
         } else {
+            sort_errors(&mut errors);
             Err(errors)
         }
     } else {
+        sort_errors(&mut errors);
         Err(errors)
     }
+}
+
+/// Stable sort by `(span.start, code)` so the error ordering is
+/// deterministic across pass reshuffles. LSP / CLI consumers can
+/// rely on the diagnostic list matching source order; tests stop
+/// breaking when a refactor accidentally reverses the visit order
+/// of two passes that report independent errors.
+fn sort_errors(errors: &mut [SemanticError]) {
+    errors.sort_by_key(|e| (e.span.start(), e.code as u32));
 }
 
 /// Pre-pass: walk every `import` / `use` directive and synthesise

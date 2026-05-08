@@ -29,7 +29,7 @@ pub const MAX_INHERITANCE_DEPTH: usize = 64;
 /// [`LowerCtx::is_subclass_or_same`](crate::hir_builder::ctx::LowerCtx::is_subclass_or_same)
 /// and the late `ReturnTypeChecker` (which holds only a
 /// `&[(TypeId, HirTypeDef)]`) share one implementation.
-pub fn walk_class_base(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) -> bool {
+pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) -> bool {
     if sub == sup {
         return true;
     }
@@ -106,11 +106,11 @@ pub enum AssignContext {
 /// identity (`a == b`). Production sema must call
 /// [`LowerCtx::is_assignable_in`](crate::hir_builder::ctx::LowerCtx::is_assignable_in)
 /// instead — it walks the class `base` chain via
-/// [`is_assignable_with_class_base`] and accepts real
+/// [`is_assignable_checked`] and accepts real
 /// subclass relationships. Test fixtures with no class hierarchy in
 /// scope can still call this directly.
 pub fn is_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
-    is_assignable_with_class_base(from, to, ctx, |sub, sup| sub == sup)
+    is_assignable_checked(from, to, ctx, |sub, sup| sub == sup)
 }
 
 /// Same shape as [`is_assignable`] but lets the caller plug in a
@@ -120,7 +120,7 @@ pub fn is_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
 ///
 /// The `class_base` closure is only consulted on the `User ↔ User`
 /// arm; every other rule is identical to [`is_assignable`].
-pub fn is_assignable_with_class_base<F>(
+pub fn is_assignable_checked<F>(
     from: &HirType,
     to: &HirType,
     ctx: AssignContext,
@@ -132,7 +132,7 @@ where
     // Funnel into the `&dyn Fn`-typed inner so recursive calls
     // through pointer-wrapper / array helpers don't keep stacking
     // `&` layers on the closure type — that path used to monomorphise
-    // `is_assignable_with_class_base::<&&&&…&F>` and hit the recursion
+    // `is_assignable_checked::<&&&&…&F>` and hit the recursion
     // limit. The dyn-trait shim erases the closure shape after one
     // hop, so all inner calls re-enter through the same instantiation.
     is_assignable_dyn(from, to, ctx, &class_base)
@@ -560,13 +560,13 @@ mod tests {
             // Cat → Animal is the only real edge.
             sub == axle_hir::TypeId::new(2) && sup == axle_hir::TypeId::new(1)
         };
-        assert!(is_assignable_with_class_base(
+        assert!(is_assignable_checked(
             &cat,
             &animal,
             AssignContext::Return,
             sub_walk,
         ));
-        assert!(!is_assignable_with_class_base(
+        assert!(!is_assignable_checked(
             &animal,
             &cat,
             AssignContext::Return,
@@ -582,7 +582,7 @@ mod tests {
         let cat = User(axle_hir::TypeId::new(1));
         let plane = User(axle_hir::TypeId::new(2));
         let no_base = |_: axle_hir::TypeId, _: axle_hir::TypeId| false;
-        assert!(!is_assignable_with_class_base(
+        assert!(!is_assignable_checked(
             &cat,
             &plane,
             AssignContext::Return,
@@ -607,13 +607,13 @@ mod tests {
         let sub_walk = |sub: axle_hir::TypeId, sup: axle_hir::TypeId| -> bool {
             sub == sup || (sub == axle_hir::TypeId::new(2) && sup == axle_hir::TypeId::new(1))
         };
-        assert!(is_assignable_with_class_base(
+        assert!(is_assignable_checked(
             &owned_cat,
             &owned_animal,
             AssignContext::VariableInit,
             sub_walk,
         ));
-        assert!(!is_assignable_with_class_base(
+        assert!(!is_assignable_checked(
             &owned_cat,
             &owned_plane,
             AssignContext::VariableInit,

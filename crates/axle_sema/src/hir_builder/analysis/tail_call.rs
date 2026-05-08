@@ -1,0 +1,178 @@
+//! Tail-call analysis — collects every `Call` expression that occurs
+//! directly as the payload of a `Return` statement so codegen can
+//! stamp the LLVM `tail` qualifier on its call site.
+//!
+//! Audit items 3.2.27 (`tail`/`musttail`) + 3.3.14 (tail-call elim
+//! prep). The detector is intentionally conservative for P1.5:
+//!
+//!   * Only `Return(Some(Call(_)))` is recognised. The block walker
+//!     descends into `Block` / `If` / `While` / loop bodies so a
+//!     return nested inside structured control flow still gets
+//!     picked up.
+//!   * The implicit-tail-result case (a block whose `result`
+//!     expression is a call when the block sits at the function
+//!     tail) is **not** tagged here. Generalising to it requires
+//!     the position-aware walker that lands with P3.11 (TCE
+//!     rewriter).
+//!
+//! Codegen treats the qualifier as a hint that permits (but doesn't
+//! force) tail-call optimisation. The strict `musttail` variant
+//! requires matching ABIs and stack-frame discipline that the
+//! frontend doesn't yet check; left for P3.11.
+
+use axle_hir::{HirBlock, HirExprKind, HirNodeId, HirProgram, HirStmtKind};
+
+/// Walk every function and populate `program.tail_call_sites`.
+/// Idempotent: clears the set first so repeated runs don't
+/// accumulate stale ids.
+pub fn compute(program: &mut HirProgram) {
+    program.tail_call_sites.clear();
+    let mut sites: std::collections::HashSet<HirNodeId> = std::collections::HashSet::new();
+    for f in &program.functions {
+        if f.is_native {
+            continue;
+        }
+        scan_block(&f.body, &mut sites);
+    }
+    program.tail_call_sites = sites;
+}
+
+/// Scan a block for `Return(Some(Call(_)))` and recurse into nested
+/// structured control flow. Doesn't differentiate "this block is at
+/// the function tail"; any return-of-call is still a tail call from
+/// LLVM's point of view because `ret <call>` is the next instruction.
+fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) {
+    for stmt in &block.stmts {
+        match &stmt.kind {
+            HirStmtKind::Return(Some(expr)) => {
+                if let HirExprKind::Call(_) = &expr.kind {
+                    out.insert(expr.id);
+                }
+            }
+            HirStmtKind::If(stmt) => {
+                scan_block(&stmt.then_block, out);
+                if let Some(else_block) = &stmt.else_block {
+                    scan_block(else_block, out);
+                }
+                if let Some(else_if) = &stmt.else_if {
+                    if let HirStmtKind::If(_) = &else_if.kind {
+                        // Wrap in a single-stmt block reuse path.
+                        let nested = HirBlock::new(vec![(**else_if).clone()], else_if.span);
+                        scan_block(&nested, out);
+                    }
+                }
+            }
+            HirStmtKind::While(stmt) => scan_block(&stmt.body, out),
+            HirStmtKind::DoWhile(stmt) => scan_block(&stmt.body, out),
+            HirStmtKind::ForOf(stmt) => scan_block(&stmt.body, out),
+            HirStmtKind::ForIn(stmt) => scan_block(&stmt.body, out),
+            HirStmtKind::TryCatch(stmt) => {
+                scan_block(&stmt.try_block, out);
+                for c in &stmt.catches {
+                    scan_block(&c.body, out);
+                }
+            }
+            // Other statement kinds (Expression / Decl / Assign /
+            // Throw / Break / Continue / Switch / Synchronized /
+            // Defer / NestedItem / Use / ForLoop / TryResources)
+            // either don't carry a sub-block we'd recurse into for
+            // P1.5, or their pattern of return-eligibility is
+            // covered by the generic walker P3.11 will introduce.
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+        HirFunctionKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+    };
+
+    fn lit(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        )
+    }
+
+    fn call(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: Vec::new(),
+            }),
+        )
+    }
+
+    fn fn_with_body(stmts: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            id: FunctionId::new(0),
+            name: "f".into(),
+            kind: HirFunctionKind::Free,
+            params: Vec::new(),
+            return_type: HirType::I32,
+            body: HirBlock::new(stmts, Span::dummy()),
+            throws: Vec::new(),
+            is_async: false,
+            is_native: false,
+            locals: Vec::new(),
+            span: Span::dummy(),
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
+        }
+    }
+
+    #[test]
+    fn return_of_call_is_tail() {
+        let mut p = HirProgram::new();
+        p.push_function(fn_with_body(vec![HirStmt::new(
+            HirStmtKind::Return(Some(call(42))),
+            Span::dummy(),
+        )]));
+        compute(&mut p);
+        assert!(p.tail_call_sites.contains(&HirNodeId::new(42)));
+    }
+
+    #[test]
+    fn return_of_literal_is_not_tail() {
+        let mut p = HirProgram::new();
+        p.push_function(fn_with_body(vec![HirStmt::new(
+            HirStmtKind::Return(Some(lit(7))),
+            Span::dummy(),
+        )]));
+        compute(&mut p);
+        assert!(p.tail_call_sites.is_empty());
+    }
+
+    #[test]
+    fn bare_return_does_not_pollute_set() {
+        let mut p = HirProgram::new();
+        p.push_function(fn_with_body(vec![HirStmt::new(
+            HirStmtKind::Return(None),
+            Span::dummy(),
+        )]));
+        compute(&mut p);
+        assert!(p.tail_call_sites.is_empty());
+    }
+
+    #[test]
+    fn idempotent_recompute() {
+        let mut p = HirProgram::new();
+        p.push_function(fn_with_body(vec![HirStmt::new(
+            HirStmtKind::Return(Some(call(42))),
+            Span::dummy(),
+        )]));
+        compute(&mut p);
+        compute(&mut p);
+        assert_eq!(p.tail_call_sites.len(), 1);
+    }
+}

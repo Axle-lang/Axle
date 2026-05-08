@@ -117,6 +117,12 @@ pub const SPAWN_CLASS_NO_CTOR: &str = "spawn on a class with no constructor is n
 pub const SPAWN_NOT_DIRECT_CALL: &str =
     "spawn expression must be a direct function call or constructor — \
      closure capture not yet implemented";
+pub const SPAWN_NATIVE_FN: &str = "spawn on a `native` function is not supported — the Rust-side \
+     ABI does not match the thunk's GEP-based unpack convention";
+
+pub const STRING_CONCAT_EMPTY: &str =
+    "StringConcat reached codegen with no parts — sema invariant violated \
+     (HIR `StringConcat` is produced from `a + b` or interpolation, ≥ 2 ops)";
 
 /// `HirExprKind::Global(id)` — top-level globals don't yet emit as
 /// LLVM module globals. The diagnostic interpolates the referenced
@@ -220,7 +226,6 @@ pub fn set_metadata_loop_failed(e: impl std::fmt::Display) -> String {
 
 pub const SREM_ABS_UNSUPPORTED_TY: &str = "srem-abs peephole: unsupported integer type";
 pub const LLVM_ABS_NO_VALUE: &str = "@llvm.abs returned no value";
-pub const SREM_ABS_LOCAL_UNBOUND: &str = "srem-abs peephole: assign target local not bound";
 pub const SREM_ABS_DIRECT_LOCAL: &str =
     "srem-abs peephole: cannot assign through a Direct local — sema invariant violated";
 
@@ -243,6 +248,43 @@ pub const STRUCT_PATTERN_SCRUTINEE_NOT_PTR: &str =
 pub const NULL_PATTERN_SCRUTINEE_NOT_PTR: &str =
     "null pattern scrutinee is not a pointer (sema must have \
      rejected the non-pointer scrutinee)";
+
+/// Panic message emitted at runtime when a `match` falls through every
+/// arm — sema's exhaustiveness check is queued, so this surfaces a
+/// real diagnostic instead of LLVM `unreachable` (which is `ud2` at
+/// -O0 and `undef` at -O1+).
+pub const NONEXHAUSTIVE_MATCH_PANIC: &str = "non-exhaustive match: scrutinee did not match any arm";
+
+/// `Or`-pattern emitted with zero branches — sema bug, would
+/// otherwise compile to a match arm that never fires.
+pub const MATCH_OR_EMPTY_BRANCHES: &str = "or-pattern emitted with zero branches (sema invariant)";
+
+/// Pointer comparison reached `cmp_pointers` with an ordering
+/// predicate (Less / Greater / …). Sema's `is_ordered` only accepts
+/// numeric / char / unit; a pointer ordering escape is a sema bug.
+pub const CMP_POINTERS_ORDERED_UNSUPPORTED: &str =
+    "ordered comparison on pointers reached codegen — sema's \
+     `is_ordered` should reject this";
+
+/// `RefcountInc` / `RefcountDec` lowered with a non-pointer SSA
+/// value. The HIR contract guarantees a pointer-typed operand;
+/// anything else is a sema/HIR drift.
+pub const REFCOUNT_OP_NOT_POINTER: &str = "refcount inc/dec lowered with a non-pointer operand \
+     (sema invariant violated)";
+
+/// `widen_value_to_i64` (spawn thunk return widening) caught a
+/// `(value, fut_ty)` pair that doesn't match any of the explicitly
+/// enumerated cases.
+pub fn spawn_widen_value_unmatched(
+    value_kind: impl std::fmt::Debug,
+    fut_ty: impl std::fmt::Debug,
+) -> String {
+    format!(
+        "spawn thunk: widen_value_to_i64 caught an unhandled \
+         (value kind, future type) pair: ({:?}, {:?})",
+        value_kind, fut_ty
+    )
+}
 
 /// `struct pattern: field index N out of range` — the lowered
 /// pattern referenced a field index past the receiver class's
@@ -274,3 +316,22 @@ pub fn direct_local_no_initialiser(name: &str) -> String {
         name
     )
 }
+
+/// SIMD vector type whose element type is not a numeric scalar.
+pub fn vec_non_scalar_elem(elem: impl std::fmt::Debug) -> String {
+    format!(
+        "HirType::Vec elem must be a numeric scalar (i8..i64 / f32 / f64), got {:?}",
+        elem
+    )
+}
+
+// ── SIMD intrinsic emission — `hir_codegen::simd` ────────────────────────
+
+/// `llvm.fma` was asked to emit on a non-f32/non-f64 lane type.
+pub const SIMD_FMA_UNSUPPORTED_LANE: &str = "unsupported FMA lane: only f32 / f64 are wired";
+/// `llvm.fma` was asked to emit on an integer vector — the intrinsic
+/// is float-only.
+pub const SIMD_FMA_INTEGER_VECTOR: &str =
+    "llvm.fma is float-only — got an integer vector lane type";
+/// `llvm.fma` returned a non-basic value (LLVM API drift).
+pub const SIMD_FMA_NO_BASIC_VALUE: &str = "llvm.fma did not return a basic value";

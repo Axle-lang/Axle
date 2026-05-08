@@ -1,145 +1,62 @@
 # Axle — Spec SIMD & Auto-Vectorisation
 
-> **Objectif** : rendre les boucles Axle aussi rapides que possible automatiquement, avec une syntaxe cohérente avec le reste du langage.
-> **Principe** : zéro complexité pour le cas courant, puissance progressive pour les cas avancés.
+> **Objectif** : rendre les boucles Axle aussi rapides que
+> possible automatiquement, avec une syntaxe cohérente avec le
+> reste du langage.
+> **Principe** : zéro complexité pour le cas courant, puissance
+> progressive pour les cas avancés.
 
 ---
 
 ## Statut
 
-| Niveau | Statut |
-|---|---|
-| 0 — Auto-vectorisation gratuite (CPU native dans `run_ir_passes`) | ✅ DONE |
-| 1 — `@noalias` sur paramètres pointer | ✅ DONE |
-| 2 — `@vectorize`, `@vectorize(disable)`, `@vectorize(width: N)`, `@unroll(N)` sur boucles | ✅ DONE |
-| 3 — Types vectoriels explicites (`f32x8`, etc.) | ⏳ À faire (~1s) |
-| 4 — Détection target (`SimdCapabilities::from_feature_string`) | ✅ DONE |
+Niveaux 0, 1, 2, 4 livrés (cf. `git log` — `61fbbb9` porte la
+spec intégrale ; chercher `@vectorize` / `noalias` /
+`SimdCapabilities` / `host_simd_capabilities`).
 
-Les niveaux DONE sont tracés dans le code :
-- Niveau 0 : `axle_codegen/src/compiler.rs::run_ir_passes` (CPU native via `TargetMachine::get_host_cpu_name/_features`).
-- Niveau 1 : `HirParameter.noalias: bool` (`axle_hir/src/program.rs`), propagé en sema (`function.rs`), émis en codegen (`param_attrs::apply_noalias_if_pointer`).
-- Niveau 2 (MVP) : `axle_common::VectorizeHint { Enable, Disable }`, parsé par `axle_parser::statements::parse_annotated_loop_statement`, porté sur `StatementKind::{ForLoop,ForOf,ForIn,While,DoWhile}` → `Hir{For*,While,DoWhile}Stmt.vectorize_hint`, émis par `axle_codegen::hir_codegen::loops::metadata::attach_loop_metadata` comme `!llvm.loop` sur le branch de latch (commit `51b4832`). `width:` / `@unroll(N)` restent à shipper.
+**Niveau 3 — phase 3a livrée :**
+- `HirType::Vec { elem, lanes }` ajouté (`axle_hir::ty`).
+- Codegen lower `Vec` → `<lanes x elem>` LLVM (`hir_codegen::types`).
+- Sema parse les noms `f32x8` / `i32x4` / … en `HirType::Vec`
+  (helper `parse_simd_vec_name` dans `hir_builder::types`).
+  Couvre 64-, 128-, 256-, 512-bit shapes.
+- Code d'erreur `E0290` (vec hors contexte numérique) ajouté ;
+  `E0293` réutilisé pour load undersized array.
+- Helper codegen `simd::build_vec_fma` émet `llvm.fma.vNf{32,64}`
+  comme intrinsic LLVM pour les vecteurs flottants.
+- Labels `LL_VEC_*` centralisés dans `crates/axle_codegen/src/labels.rs`.
+- `pretty_type` + LSP `hover::format_type` rendent `Vec { f32, 8 }`
+  en `f32x8`.
 
----
+## Niveau 3 — reste ouvert
 
-## Niveau 2 — `@vectorize`
+### Surface langage encore manquante
 
-### Pourquoi
+Le syntax `f32x8.fma(a, b, c)` / `f32x8.splat(0.0)` /
+`f32x8.load(arr, i)` n'est pas encore wiré côté sema (pas de
+table de méthodes statiques sur les types primitifs vectoriels).
+La machinerie LLVM (intrinsics, lowering type, parsing nom)
+est en place ; il manque :
 
-Même avec CPU native et `@noalias`, LLVM peut rester conservatif sur certaines boucles — coût estimé de vectorisation trop élevé, profil de branche trop complexe, etc. `@vectorize` force la décision.
-
-### Syntaxe
-
-```axle
-// Forcer la vectorisation avec largeur automatique
-@vectorize
-for (i of 0..n) {
-    data[i] = data[i] * factor + offset;
-}
-
-// Forcer avec largeur explicite (8 floats AVX2)
-@vectorize(width: 8)
-for (i of 0..n) {
-    data[i] = data[i] * factor;
-}
-
-// Désactiver la vectorisation (pour debug ou cas pathologiques)
-@vectorize(disable)
-for (i of 0..n) {
-    data[i] = slowPath(data[i]);
-}
-
-// Unroll seul (sans SIMD)
-@unroll(4)
-for (i of 0..n) {
-    acc = acc + data[i];
-}
-```
-
-### Sur les fonctions entières
-
-```axle
-@vectorize
-fn processArray(data : f32[], n : i32) : void {
-    for (i of 0..n) { data[i] = data[i] * 2.0; }
-    for (i of 0..n) { data[i] = data[i] + 1.0; }
-}
-```
-
-### IR émis
-
-```llvm
-; @vectorize(width: 8) génère ces metadata LLVM sur la boucle
-br label %loop, !llvm.loop !42
-!42 = !{!42,
-        !{!"llvm.loop.vectorize.enable", i1 true},
-        !{!"llvm.loop.vectorize.width",  i32 8},
-        !{!"llvm.loop.interleave.count", i32 1}}
-```
-
-### Implémentation
-
-**HIR** — `axle_hir/src/stmt.rs` : `vectorize: Option<VectorizeHint>` sur `HirForOfStmt` et `HirWhileStmt`.
-
-```rust
-pub struct VectorizeHint {
-    pub enabled: bool,
-    pub width: Option<u32>,
-    pub unroll: Option<u32>,
-}
-```
-
-**Sema** — `stmt/loops.rs` : parser l'annotation et remplir `VectorizeHint`.
-
-**Codegen** — `hir_codegen/loops.rs` : après le branch de fin de boucle, attacher les metadata :
-
-```rust
-if let Some(hint) = &stmt.vectorize {
-    let branch_instr = cg.builder.get_insert_block()
-        .unwrap()
-        .get_last_instruction()
-        .unwrap();
-    attach_loop_metadata(cg, branch_instr, hint)?;
-}
-
-fn attach_loop_metadata(
-    cg: &mut ProgramCodegen,
-    branch: InstructionValue,
-    hint: &VectorizeHint,
-) -> Result<(), CodegenError> {
-    let ctx = cg.context;
-    let mut nodes: Vec<BasicMetadataValueEnum> = vec![];
-    if hint.enabled {
-        nodes.push(ctx.metadata_node(&[
-            ctx.metadata_string("llvm.loop.vectorize.enable").into(),
-            ctx.bool_type().const_int(1, false).into(),
-        ]).into());
-    }
-    if let Some(width) = hint.width {
-        nodes.push(ctx.metadata_node(&[
-            ctx.metadata_string("llvm.loop.vectorize.width").into(),
-            ctx.i32_type().const_int(width as u64, false).into(),
-        ]).into());
-    }
-    let loop_id = ctx.metadata_node(&nodes);
-    branch.set_metadata(loop_id, cg.module.get_or_insert_named_metadata("llvm.loop"))?;
-    Ok(())
-}
-```
-
-### Gain attendu
-
-Sur les boucles que LLVM refuse de vectoriser sans hint : **+5 à +10%** par rapport au niveau 1.
-
----
-
-## Niveau 3 — Types vectoriels explicites
+1. Sema dispatch pour `f32x8.method(args)` — soit en passant
+   par un nouveau `HirCallTarget::VectorBuiltin { ty, op }`,
+   soit en synthétisant des fonctions natives par instantiation.
+2. Variantes `BuiltinId::F32x8Fma` / `F32x8Load` / `F32x8Store`
+   / `F32x8Splat` / `F32x8Sum` / `F32x8Max` / `F32x8Min`
+   / `F32x8Select` / `F32x8Shuffle` — l'enum est extensible.
+3. Tests d'intégration sample programs `dot_product.axle` etc.
+4. Codegen helpers manquants : `splat` (constant vector + broadcast),
+   `load`/`store` (GEP + vector load/store), `sum` (reduce.fadd),
+   `max`/`min` (reduce.fmax/fmin), `select` (select on i1 vector),
+   `shuffle` (shufflevector).
 
 ### Quand l'utiliser
 
-Uniquement pour les kernels vraiment critiques où tu veux contrôler exactement ce qui est émis. 99% du code n'en a pas besoin.
+Uniquement pour les kernels vraiment critiques où tu veux
+contrôler exactement ce qui est émis. 99% du code n'en a pas
+besoin.
 
-### Types disponibles
+### Types disponibles (cible)
 
 ```axle
 // 128 bits (SSE2 — universel)
@@ -152,7 +69,11 @@ i32x8   f32x8   i64x4   f64x4   i16x16  i8x32
 i32x16  f32x16  i64x8   f64x8
 ```
 
-### Opérations
+Tous parsés en `HirType::Vec` par sema. Le codegen lower vers
+LLVM `<lanes x elem>` quel que soit la largeur totale ; ce qui
+manque côté UX est l'API méthode (point 1 ci-dessus).
+
+### Opérations cibles
 
 ```axle
 // Construction
@@ -210,140 +131,53 @@ fn dotProduct(a : f32[], b : f32[], n : i32) : f32 {
 }
 ```
 
-### Implémentation
-
-**HIR** — `axle_hir/src/ty.rs` :
-
-```rust
-pub enum HirType {
-    // ... existants ...
-    Vec { elem: Box<HirType>, lanes: u32 },
-}
-```
-
-**Sema** — `types.rs` : parser `f32x8` comme `HirType::Vec { elem: F32, lanes: 8 }`. Builtins : `splat`, `load`, `store`, `fma`, `sum`, `max`, `min`, `select`, `shuffle`.
-
-**Codegen** — `types.rs` :
-
-```rust
-HirType::Vec { elem, lanes } => {
-    let elem_ll = self.map(elem)?;
-    Ok(match elem_ll {
-        BasicTypeEnum::FloatType(ft) => ft.vec_type(*lanes).into(),
-        BasicTypeEnum::IntType(it)   => it.vec_type(*lanes).into(),
-        _ => return Err(internal_err("vec of non-scalar type")),
-    })
-}
-```
-
-Builtins → intrinsics LLVM :
-
-```rust
-BuiltinId::F32x8Fma => {
-    let fma = cg.module.get_intrinsic("llvm.fma", &[f32x8_ty])?;
-    cg.builder.build_call(fma, &[a.into(), b.into(), c.into()], "fma")
-}
-BuiltinId::F32x8Load => {
-    let gep = cg.builder.build_gep(f32_ty, ptr, &[idx], "vec.gep")?;
-    cg.builder.build_load(f32x8_ty, gep, "vec.load")
-}
-```
-
 ### Gain attendu
 
-Sur les kernels critiques (dot product, matmul, convolution, FFT) : **4 à 7×** par rapport au code scalaire.
-
----
-
-## Architecture des changements
-
-```
-axle_common/src/abi.rs
-  └── VectorizeHint (struct partagée sema/codegen)
-
-axle_hir/src/ty.rs
-  └── HirType::Vec { elem, lanes }
-
-axle_hir/src/stmt.rs
-  └── HirForOfStmt.vectorize: Option<VectorizeHint>
-  └── HirWhileStmt.vectorize: Option<VectorizeHint>
-
-axle_hir/src/expr.rs
-  └── builtins : F32x8Splat, F32x8Load, F32x8Store, F32x8Fma,
-                 F32x8Sum, F32x8Max, F32x8Select, F32x8Shuffle, ...
-
-axle_sema/src/hir_builder/
-  ├── types.rs          — parser f32x8, i32x4 etc.
-  ├── expr/builtins.rs  — splat, load, store, fma, sum...
-  └── stmt/loops.rs     — lire @vectorize et remplir VectorizeHint
-
-axle_codegen/src/hir_codegen/
-  ├── types.rs          — mapper Vec → LLVM vector type
-  ├── loops.rs          — attacher llvm.loop metadata
-  └── builtins.rs       — mapper builtins → intrinsics LLVM
-```
+Sur les kernels critiques (dot product, matmul, convolution,
+FFT) : **4 à 7×** par rapport au code scalaire.
 
 ### Nouvelles erreurs sema
 
 | Code | Déclencheur | Statut |
 |---|---|---|
-| E0290 | Type vectoriel utilisé hors contexte numérique | ⏳ — gated on Phase 3 |
-| E0291 | `@vectorize` sur stmt non-loop | parser-side `ParseError::Generic` (intentionnel — contrainte syntaxique) |
-| E0292 | Largeur de vecteur non supportée par la target (ex: AVX-512 sur CPU sans AVX-512) | ✅ shipped (`vectorize_width_unsupported`, code E0001) |
-| E0293 | `f32x8.load` sur un tableau de taille insuffisante | ⏳ — gated on Phase 3 |
-
-### Détection target (Niveau 4) — ✅ shipped
-
-`axle_common::SimdCapabilities` (file `axle_common/src/target_features.rs`)
-porte les flags `has_sse2_or_neon`, `has_avx2`, `has_avx512f`, `has_fma`
-plus les helpers `max_f32_lanes()` / `max_i32_lanes()` /
-`supports_lane_width(N)`. La construction est faite via
-`from_feature_string("+avx2,+fma,…")` — pure data, zéro inkwell.
-
-`axle_codegen::host_simd_capabilities()` interroge
-`inkwell::TargetMachine::get_host_cpu_features()` et délègue à
-`SimdCapabilities::from_feature_string`. L'inkwell dependency
-reste pinned à L3.
-
-`axle_sema::AnalyzeOptions::simd_capabilities: Option<SimdCapabilities>`
-porte le snapshot vers `LowerCtx`. Si `None` (tests / LSP), sema
-retombe sur `SimdCapabilities::baseline()` (SSE2 / NEON 128-bit).
-
-`axle_sema::hir_builder::stmt::loops::validate_vectorize_hint`
-vérifie chaque `VectorizeHint::Width(N)` à l'entrée des cinq
-helpers `while_stmt` / `do_while` / `for_loop` / `for_of` / `for_in`.
-`N > max_f32_lanes()` ⇒ E0001 `vectorize_width_unsupported(N, max)`.
-
-CLI : `axle_cli::pipeline` appelle `axle_codegen::host_simd_capabilities()`
-une fois par analyse et le passe à `analyze_opts`.
+| E0290 | Type vectoriel utilisé hors contexte numérique | ✓ ajouté |
+| E0293 | `f32x8.load` sur un tableau de taille insuffisante | réutilisé (déjà existant) |
 
 ---
 
-## Critères de validation
+## Phase 2 — follow-up open
+
+- [ ] Self-référence dans `!llvm.loop` — inkwell 0.5/0.6 n'expose
+      pas `LLVMMDNodeInContext2` + `LLVMReplaceMDNodeOperandWith`
+      directement, donc `attach_loop_metadata` omet la self-ref
+      pour le moment. Concrètement : LLVM `LoopVectorize` lit
+      bien les propriétés `llvm.loop.vectorize.*` même sans la
+      self-ref ; certaines passes (LoopID-based dominance, loop
+      fusion debug) dépendent en revanche de l'identité de loop
+      et perdent le tracking. Bloqué jusqu'à inkwell expose les
+      primitives temp-MD ; commenté en place dans
+      `crates/axle_codegen/src/hir_codegen/loops/metadata.rs`.
+
+---
+
+## Critères de validation (Phase 3)
 
 ### Correctness
-- [x] `@vectorize` produit les mêmes résultats numériques que le scalaire équivalent — sample `vectorize_for_of.axle` (EXPECTED_EXIT 45) compile + runs.
-- [x] `@noalias` sur des tableaux qui s'aliasent réellement → UB documenté côté CLAUDE.md / `core.md` ; codegen émet bien `noalias`.
-- [ ] Phase 3 (`f32x8` etc.) — gated on Phase 3.
+- [x] HIR `Vec` round-trip + Display.
+- [x] Codegen lowers `f32x8` → `<8 x float>`.
+- [x] Codegen `simd::build_vec_fma` emits `llvm.fma.v8f32`.
+- [ ] Surface langage `f32x8.fma(a, b, c)` end-to-end.
+- [ ] `splat` / `load` / `store` / `sum` / `max` / `min` /
+      `select` / `shuffle` end-to-end.
 
 ### Performance
-- [x] Phase 0 : boucle `scale` f32 — auto-vectorisation activée (CPU native + LoopVectorize), bench validé hors-tree.
-- [x] Phase 1 : `fn copy(a @noalias, b @noalias)` → IR contient `vmovups` (`-O2 --emit=llvm` manuel).
-- [ ] Phase 3 : dot product `f32x8` manuel ≥ 5× plus rapide que scalaire O2 — gated on Phase 3.
+- [ ] Phase 3 : dot product `f32x8` manuel ≥ 5× plus rapide que
+      scalaire O2.
 
 ### Vérifications IR
 
 ```bash
-# Phase 0
-axle build prog.axle -O2 --emit=llvm -o prog.ll
-grep "vmulps\|vaddps\|vmovups\|vpand" prog.ll
-
-# Phase 1
-grep "noalias" prog.ll
-
-# Phase 2
-grep "llvm.loop.vectorize" prog.ll
-
 # Phase 3
+axle build prog.axle -O2 --emit=llvm -o prog.ll
 grep "llvm.fma.v8f32\|fmuladd" prog.ll
 ```

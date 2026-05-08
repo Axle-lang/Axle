@@ -33,7 +33,16 @@
 
 use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
+
+/// Width-keyed `@llvm.abs` intrinsic names. Centralised here so the
+/// `match` in [`call_llvm_abs`] reads as a lookup table rather than a
+/// pile of string literals — adding a new width is one line per arm.
+const INTR_ABS_I8: &str = "llvm.abs.i8";
+const INTR_ABS_I16: &str = "llvm.abs.i16";
+const INTR_ABS_I32: &str = "llvm.abs.i32";
+const INTR_ABS_I64: &str = "llvm.abs.i64";
 use axle_hir::{
     ArithOp, CmpOp, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
     HirStmtKind, HirType, HirUnaryExpr, HirVariableDecl, LocalId, UnaryOp,
@@ -57,6 +66,19 @@ pub(in crate::hir_codegen) fn try_lower_pair<'ctx, 'hir>(
         return Ok(0);
     }
     if !is_supported_signed_int(intro.ty) {
+        return Ok(0);
+    }
+    // Soundness gate: only apply when the divisor is a *positive*
+    // integer literal. The doc-comment's bound argument
+    // (`srem(x, c)` ∈ `[-(|c|-1), |c|-1]`, never INT_MIN) only holds
+    // when c > 0; for c == 0 srem is UB (sema rejects the literal
+    // case but a non-literal divisor can still be 0 at runtime), and
+    // for c == INT_MIN the bound's magnitude reaches INT_MIN+1 which
+    // is fine but the source's sign-flip on `-INT_MAX` then wraps —
+    // still soundness-bounded but the peephole stops being a clear
+    // perf win. Restrict to literal positive c, which is the only
+    // pattern realistic source code emits anyway (LCG modulus).
+    if !is_positive_int_literal(intro.divisor) {
         return Ok(0);
     }
     lower_abs_intro(cg, &intro)?;
@@ -235,6 +257,14 @@ fn is_int_literal_zero(expr: &HirExpr) -> bool {
     matches!(&expr.kind, HirExprKind::IntLiteral(0))
 }
 
+/// `true` iff `expr` is `IntLiteral(n)` with `n > 0`. Used as the
+/// peephole's soundness gate (see `try_lower_pair`). Non-literal
+/// divisors and zero / negative literals fall through to the
+/// canonical lowering instead of the abs trick.
+fn is_positive_int_literal(expr: &HirExpr) -> bool {
+    matches!(&expr.kind, HirExprKind::IntLiteral(n) if *n > 0)
+}
+
 /// Whitelist of HIR types that the `@llvm.abs.iN` intrinsic accepts
 /// directly. Smaller widths (i8 / i16) are valid LLVM-IR but Axle's
 /// arithmetic is widened to i32 by sema, so they're listed for
@@ -291,10 +321,10 @@ fn call_llvm_abs<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let int_ty = srem.get_type();
     let intrinsic_name = match result_ty {
-        HirType::I8 => "llvm.abs.i8",
-        HirType::I16 => "llvm.abs.i16",
-        HirType::I32 => "llvm.abs.i32",
-        HirType::I64 => "llvm.abs.i64",
+        HirType::I8 => INTR_ABS_I8,
+        HirType::I16 => INTR_ABS_I16,
+        HirType::I32 => INTR_ABS_I32,
+        HirType::I64 => INTR_ABS_I64,
         _ => return Err(internal_err(msg::SREM_ABS_UNSUPPORTED_TY)),
     };
     let bool_ty = cg.context.bool_type();
@@ -359,11 +389,7 @@ fn store_assign<'ctx, 'hir>(
     ty: &HirType,
     value: BasicValueEnum<'ctx>,
 ) -> Result<(), CodegenError> {
-    let slot = *cg
-        .state
-        .locals
-        .get(&local.0)
-        .ok_or_else(|| internal_err(msg::SREM_ABS_LOCAL_UNBOUND))?;
+    let slot = cg.resolve_local(local, ctx_hint::SREM_ABS_ASSIGN)?;
     let value = super::super::numeric::coerce_numeric(cg, value, ty)?;
     match slot {
         super::super::slot::LocalSlot::Alloca(ptr) => {

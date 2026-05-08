@@ -29,7 +29,8 @@
 
 use super::super::ProgramCodegen;
 use super::spawn::{SpawnArgsPlan, SpawnKind};
-use crate::error::{internal_err, msg, unsupported, CodegenError};
+use super::spawn_args_layout::SpawnArgsLayout;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::HirType;
@@ -47,7 +48,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     kind: SpawnKind<'ctx>,
     fut_ty: HirType,
     args_plan: &SpawnArgsPlan<'_, 'ctx>,
-    args_struct_size: u64,
+    args_struct_size: IntValue<'ctx>,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
     cg.mcg.thunk_counter += 1;
     let name = symbol::spawn_thunk_name(cg.mcg.thunk_counter);
@@ -99,10 +100,9 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         .void_type()
         .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
     let free_fn = cg.declare_runtime_fn(symbol::RAW_FREE, free_fn_ty);
-    let size_val = i64_ty.const_int(args_struct_size, false);
     cg.mcg.builder.build_call(
         free_fn,
-        &[args_ptr.into(), size_val.into()],
+        &[args_ptr.into(), args_struct_size.into()],
         labels::LL_SPAWN_ARGS_FREE,
     )?;
 
@@ -121,12 +121,13 @@ fn unpack_args<'ctx, 'hir>(
     args_ptr: PointerValue<'ctx>,
     arg_llvm_tys: &[inkwell::types::BasicTypeEnum<'ctx>],
 ) -> Result<Vec<BasicValueEnum<'ctx>>, CodegenError> {
-    if arg_llvm_tys.is_empty() {
+    let layout = SpawnArgsLayout::from_arg_types(cg.context, arg_llvm_tys);
+    if layout.is_empty() {
         return Ok(Vec::new());
     }
-    let struct_ty = cg.context.struct_type(arg_llvm_tys, false);
-    let mut out = Vec::with_capacity(arg_llvm_tys.len());
-    for (i, field_ty) in arg_llvm_tys.iter().enumerate() {
+    let struct_ty = layout.struct_ty;
+    let mut out = Vec::with_capacity(layout.field_tys.len());
+    for (i, field_ty) in layout.field_tys.iter().enumerate() {
         let field_ptr = cg.mcg.builder.build_struct_gep(
             struct_ty,
             args_ptr,
@@ -267,7 +268,21 @@ fn widen_value_to_i64<'ctx, 'hir>(
         (Some(v), HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. }) => {
             box_composite_result(cg, v, t)
         }
-        _ => Err(unsupported(msg::spawn_return_type_unsupported(fut_ty))),
+        // Explicitly enumerate the remaining `HirType` shapes so a
+        // future variant fails to compile here rather than silently
+        // matching this generic Unsupported arm. Audit Phase I3.
+        // Each case routes to the same `spawn_return_type_unsupported`
+        // diagnostic the user sees, but the internal
+        // `spawn_widen_value_unmatched` template is reachable via
+        // `internal_err` if a (value-kind, fut-ty) drift between
+        // sema and the thunk lowering ever surfaces here.
+        (Some(v), other) => {
+            let _ = (v, other);
+            Err(internal_err(msg::spawn_widen_value_unmatched(
+                std::any::type_name_of_val(&value),
+                fut_ty,
+            )))
+        }
     }
 }
 

@@ -99,6 +99,9 @@ pub enum SyntheticReason {
     LoopInit,
     /// Synthetic block emitted around a lowered match arm.
     MatchArmBody,
+    /// Literal synthesised by an HIR strength-reduction rewrite
+    /// (e.g. the shift-amount `n` in `Mul(x, 2^n)` → `Shl(x, n)`).
+    StrengthReduce,
 }
 
 /// Span of a HIR (or AST) node. Three variants only.

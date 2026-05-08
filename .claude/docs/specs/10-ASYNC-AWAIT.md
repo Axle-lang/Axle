@@ -941,7 +941,7 @@ Les variables capturées dans la state struct doivent respecter l'ownership Axle
 - Variables `shared<T>` : copiées dans la state struct (refcount bump).
 - Variables primitives : copiées par valeur.
 
-Cette vérification est faite par `axle_sema::hir_builder::async_escape (future HirVisit)` (une nouvelle passe à ajouter, cf. §audit §11.4).
+Cette vérification est faite par `axle_sema::hir_builder::async_escape (future HirVisit)` (une nouvelle passe à ajouter).
 
 ---
 

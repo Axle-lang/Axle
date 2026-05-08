@@ -8,12 +8,13 @@
 //! here and `build_thunk` consumes them across the boundary.
 
 use super::super::ProgramCodegen;
+use super::spawn_args_layout::SpawnArgsLayout;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
 use inkwell::types::StructType;
-use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 use inkwell::AddressSpace;
 
 /// What the thunk actually invokes. Plain function calls and
@@ -68,6 +69,17 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     let spawn_fn_ty = i64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
     let spawn_fn = cg.declare_runtime_fn(symbol::SPAWN_I64, spawn_fn_ty);
 
+    // Acquire/release fence before the runtime call. The Rust-side
+    // `axle_spawn_i64` creates an OS thread (which has its own
+    // implicit barrier), but the contract isn't promised by the IR —
+    // LLVM is free to reorder writes the caller made before the
+    // spawn around the call. The fence pins those writes to be
+    // visible to the spawned thread before it starts.
+    cg.mcg.builder.build_fence(
+        inkwell::AtomicOrdering::AcquireRelease,
+        0,
+        labels::LL_SPAWN_CALL,
+    )?;
     let thunk_ptr = thunk.as_global_value().as_pointer_value();
     let site = cg.mcg.builder.build_call(
         spawn_fn,
@@ -98,7 +110,16 @@ fn resolve_target<'a, 'ctx, 'hir>(
     match &inner.kind {
         HirExprKind::Call(call) => {
             let target_fn = match call.target {
-                HirCallTarget::Function(fid) => cg.resolve_function(fid)?,
+                HirCallTarget::Function(fid) => {
+                    // Native functions have a Rust-side ABI that doesn't
+                    // match the thunk's GEP-based unpack — reject loudly
+                    // instead of producing a thunk that ABI-mismatches at
+                    // runtime.
+                    if cg.hir.functions[fid.0 as usize].is_native {
+                        return Err(unsupported(msg::SPAWN_NATIVE_FN));
+                    }
+                    cg.resolve_function(fid)?
+                }
                 HirCallTarget::Method { class, method } => {
                     // Stdlib handle classes use a
                     // distinct i32-handle ABI; their methods take
@@ -106,7 +127,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                     // The thunk's GEP unpack assumes pointer-typed
                     // receivers, so reject the handle classes
                     // explicitly with a pointed diagnostic.
-                    if cg.hir.stdlib_handle_classes.contains(&class) {
+                    if cg.is_stdlib_handle(class) {
                         return Err(unsupported(msg::SPAWN_HANDLE_CLASS_METHOD));
                     }
                     cg.resolve_method(class, method)?
@@ -129,7 +150,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
             ))
         }
         HirExprKind::HeapAlloc(alloc) => {
-            if cg.hir.stdlib_handle_classes.contains(&alloc.ty) {
+            if cg.is_stdlib_handle(alloc.ty) {
                 return Err(unsupported(msg::SPAWN_HANDLE_CLASS_CTOR));
             }
             let struct_ty = cg
@@ -193,28 +214,28 @@ fn pack_args<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arg_llvm_tys: &[inkwell::types::BasicTypeEnum<'ctx>],
     evaluated: &[BasicValueEnum<'ctx>],
-) -> Result<(PointerValue<'ctx>, u64), CodegenError> {
+) -> Result<(PointerValue<'ctx>, IntValue<'ctx>), CodegenError> {
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
-    if arg_llvm_tys.is_empty() {
-        return Ok((ptr_ty.const_null(), 0));
+    let i64_ty = cg.context.i64_type();
+    let layout = SpawnArgsLayout::from_arg_types(cg.context, arg_llvm_tys);
+    if layout.is_empty() {
+        return Ok((ptr_ty.const_null(), i64_ty.const_zero()));
     }
 
-    let struct_ty = cg.context.struct_type(arg_llvm_tys, false);
+    let struct_ty = layout.struct_ty;
     let size_const = struct_ty
         .size_of()
         .ok_or_else(|| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
 
-    // Compile-time size of the *whole* struct, padding included,
-    // so the thunk-side `axle_raw_free` releases the same number
-    // of bytes that `axle_raw_alloc` reserved. A naïve
-    // `arg_tys.iter().map(size_of).sum()` ignores inter-field
-    // padding — e.g. `(i8, i64)` would advertise 9 bytes for a
-    // 16-byte allocation, causing the freelist to corrupt.
-    // Fall back to `1` when LLVM cannot fold the size constant
-    // (variable-length types we don't expect for spawn args today).
-    let size_guess: u64 = size_const.get_zero_extended_constant().unwrap_or(0);
-
-    let i64_ty = cg.context.i64_type();
+    // Thread the LLVM size_of expression through to the thunk's
+    // `axle_raw_free`. Previously we extracted the constant via
+    // `get_zero_extended_constant()` and rebuilt an `i64.const_int`
+    // in the thunk; that fallback returned `0` (then clamped to `1`)
+    // for any struct whose size_of LLVM hadn't yet folded — the
+    // thunk would then `axle_raw_free(ptr, 1)` and corrupt the
+    // freelist. Passing the IntValue directly preserves the
+    // `ptrtoint (gep null, 1)` constant expression all the way
+    // through codegen, and LLVM resolves it during finalisation.
     let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
     let alloc_fn = cg.declare_runtime_fn(symbol::RAW_ALLOC, alloc_fn_ty);
     let alloc_site =
@@ -235,5 +256,5 @@ fn pack_args<'ctx, 'hir>(
         cg.mcg.builder.build_store(field_ptr, *value)?;
     }
 
-    Ok((ptr, size_guess.max(1)))
+    Ok((ptr, size_const))
 }

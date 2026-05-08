@@ -47,13 +47,22 @@
 //! ## Limitations surfaced as `CodegenError::Unsupported`
 //!
 //! - `spawn expr` where `expr` is not a call / `new` expression.
-//! - `spawn builtin(args)` — see roadmap/remaining.md decision log.
+//! - `spawn builtin(args)` — by design (see decision log in
+//!   `.claude/roadmap/remaining.md`); builtins lower as inlined
+//!   IR and have no FunctionId to capture in the thunk.
 //! - `spawn obj.method(args)` where `obj`'s class is a stdlib
 //!   handle class (`AtomicInteger`, `UnboundedChannel`, …) —
 //!   their methods use a distinct i32-handle ABI.
-//! - `spawn` on a constructor / lambda / import call target.
-//! - Composite return types (structs / tuples) — need boxing,
-//!   currently register-only.
+//! - `spawn` on a `native` function — Rust ABI doesn't match the
+//!   thunk's GEP-based unpack convention.
+//! - `spawn` on a `Lambda` / `Import` call target — closure /
+//!   import lowering is the upstream gap.
+//!
+//! Composite return types (structs / tuples) **are** supported:
+//! the thunk boxes the result via
+//! `axle_raw_alloc`, ptrtoints to i64, and the matching `await`
+//! inttoptrs + loads + `axle_raw_free`. Sample
+//! `compile_pass/concurrency/spawn_struct_return.axle`.
 //!
 //! ## Module split
 //!
@@ -69,6 +78,7 @@
 
 mod await_op;
 mod spawn;
+mod spawn_args_layout;
 mod thunk;
 
 pub(super) use await_op::await_expr;

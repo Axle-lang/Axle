@@ -9,7 +9,7 @@ pub mod srem_abs_peephole;
 
 use super::numeric::{coerce_numeric, is_float, promote_pair};
 use super::ProgramCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirType, UnaryOp};
 use inkwell::values::{BasicValueEnum, FloatValue, IntValue};
@@ -83,40 +83,28 @@ fn record_int_arith_cache<'ctx, 'hir>(
 }
 
 /// Build the cache key from `(op, lhs, rhs)`. The op tag is the
-/// enum's discriminant byte; the operand keys are SSA pointer-
-/// identity (`LLVMValueRef as usize`).
+/// enum's discriminant byte (centralised on
+/// [`super::ArithCacheKey::op_tag`] so it lives next to the key
+/// definition); the operand keys are SSA pointer-identity
+/// (`LLVMValueRef as u64`).
 fn arith_cache_key<'ctx>(
     op: ArithOp,
     lhs: IntValue<'ctx>,
     rhs: IntValue<'ctx>,
 ) -> super::ArithCacheKey {
     use inkwell::values::AsValueRef;
-    super::ArithCacheKey {
-        op_tag: arith_op_tag(op),
-        lhs_id: lhs.as_value_ref() as usize,
-        rhs_id: rhs.as_value_ref() as usize,
-    }
-}
-
-/// Stable u8 tag for an [`ArithOp`] — used in the per-block cache
-/// key. Centralised so adding a new variant fails to compile here
-/// rather than silently producing collisions.
-fn arith_op_tag(op: ArithOp) -> u8 {
-    match op {
-        ArithOp::Add => 0,
-        ArithOp::Sub => 1,
-        ArithOp::Mul => 2,
-        ArithOp::Div => 3,
-        ArithOp::Mod => 4,
-    }
+    super::ArithCacheKey::for_op(op, lhs.as_value_ref() as u64, rhs.as_value_ref() as u64)
 }
 
 fn arith_int<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: IntValue<'ctx>,
     r: IntValue<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
+    if matches!(op, ArithOp::Div | ArithOp::Mod) && !is_const_signed_div_safe(l, r) {
+        emit_signed_div_guard(cg, l, r)?;
+    }
     let b = &cg.mcg.builder;
     Ok(match op {
         ArithOp::Add => b.build_int_add(l, r, labels::LL_ADD)?,
@@ -127,6 +115,87 @@ fn arith_int<'ctx, 'hir>(
     })
 }
 
+/// `true` when the constant-folded values of `l` and `r` rule out
+/// the two LLVM-`sdiv`/`srem` UB shapes:
+///
+/// - `r == 0` — division by zero (LLVM produces a poison value)
+/// - `l == INT_MIN && r == -1` — signed overflow (same)
+///
+/// Returns `false` whenever either operand is non-constant or the
+/// width is unrecognised (conservative — the runtime guard fires).
+fn is_const_signed_div_safe<'ctx>(l: IntValue<'ctx>, r: IntValue<'ctx>) -> bool {
+    let (Some(ls), Some(rs)) = (
+        l.get_sign_extended_constant(),
+        r.get_sign_extended_constant(),
+    ) else {
+        return false;
+    };
+    if rs == 0 {
+        return false;
+    }
+    let width = l.get_type().get_bit_width();
+    let min = match width {
+        8 => i8::MIN as i64,
+        16 => i16::MIN as i64,
+        32 => i32::MIN as i64,
+        64 => i64::MIN,
+        _ => return false,
+    };
+    !(ls == min && rs == -1)
+}
+
+/// Emit `if (r == 0 || (r == -1 && l == INT_MIN)) { abort; }`
+/// before a signed-div / -rem so LLVM never sees the poison shape.
+/// `axle_panic_msg` carries a specific diagnostic to stderr —
+/// the user sees the actual cause instead of the generic
+/// "unhandled exception at 0x0".
+fn emit_signed_div_guard<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    l: IntValue<'ctx>,
+    r: IntValue<'ctx>,
+) -> Result<(), CodegenError> {
+    use crate::hir_codegen::runtime_call::emit_runtime_guard;
+    use inkwell::IntPredicate;
+
+    let builder = &cg.mcg.builder;
+    let int_ty = l.get_type();
+    let zero = int_ty.const_zero();
+    let neg_one = int_ty.const_all_ones();
+    let width = int_ty.get_bit_width();
+    // INT_MIN as a width-correct constant: 1 << (width - 1) sets the
+    // sign bit and clears the rest. `const_int_arbitrary_precision`
+    // would be cleaner but `const_int(0x8000…, false)` works for
+    // every supported width and matches LLVM's IntegerType layout.
+    let int_min_u64: u64 = if width >= 64 {
+        1u64 << 63
+    } else {
+        1u64 << (width - 1)
+    };
+    let int_min = int_ty.const_int(int_min_u64, false);
+
+    let r_is_zero =
+        builder.build_int_compare(IntPredicate::EQ, r, zero, labels::LL_SDIV_GUARD_RZERO)?;
+    let r_is_neg_one =
+        builder.build_int_compare(IntPredicate::EQ, r, neg_one, labels::LL_SDIV_GUARD_RNEG1)?;
+    let l_is_min =
+        builder.build_int_compare(IntPredicate::EQ, l, int_min, labels::LL_SDIV_GUARD_LMIN)?;
+    let overflow = builder.build_and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
+    let bad = builder.build_or(r_is_zero, overflow, labels::LL_SDIV_GUARD_BAD)?;
+
+    // Shared `emit_runtime_guard` (audit Phase G) owns panic_bb /
+    // ok_bb / cond_branch / position_at_end. This site only builds
+    // the diagnostic condition.
+    emit_runtime_guard(
+        cg,
+        bad,
+        labels::LL_SDIV_GUARD_PANIC,
+        labels::LL_SDIV_GUARD_OK,
+        labels::LL_SDIV_GUARD_ABORT,
+        "signed division: divisor is zero or operands trigger \
+         INT_MIN / -1 overflow",
+    )
+}
+
 fn arith_float<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
@@ -134,13 +203,17 @@ fn arith_float<'ctx, 'hir>(
     r: FloatValue<'ctx>,
 ) -> Result<FloatValue<'ctx>, CodegenError> {
     let b = &cg.mcg.builder;
-    Ok(match op {
+    let result = match op {
         ArithOp::Add => b.build_float_add(l, r, labels::LL_FADD)?,
         ArithOp::Sub => b.build_float_sub(l, r, labels::LL_FSUB)?,
         ArithOp::Mul => b.build_float_mul(l, r, labels::LL_FMUL)?,
         ArithOp::Div => b.build_float_div(l, r, labels::LL_FDIV)?,
         ArithOp::Mod => b.build_float_rem(l, r, labels::LL_FREM)?,
-    })
+    };
+    // Stamp the function's FpMode flag bundle on the freshly-built
+    // float instruction.
+    super::optimization::fast_math::apply_to_float(result, cg.state.current_fp_mode);
+    Ok(result)
 }
 
 /// Lower a comparison. Always yields an `i1` (bool).
@@ -179,16 +252,18 @@ pub(super) fn cmp<'ctx, 'hir>(
             CmpOp::Greater => FloatPredicate::OGT,
             CmpOp::GreaterEq => FloatPredicate::OGE,
         };
-        Ok(cg
-            .mcg
-            .builder
-            .build_float_compare(
-                pred,
-                l.into_float_value(),
-                r.into_float_value(),
-                labels::LL_FCMP,
-            )?
-            .into())
+        let cmp_result = cg.mcg.builder.build_float_compare(
+            pred,
+            l.into_float_value(),
+            r.into_float_value(),
+            labels::LL_FCMP,
+        )?;
+        // Float compares accept fast-math flags too; stamp via the
+        // underlying instruction.
+        if let Some(inst) = cmp_result.as_instruction() {
+            super::optimization::fast_math::apply_to_instruction(inst, cg.state.current_fp_mode);
+        }
+        Ok(cmp_result.into())
     } else {
         let pred = match op {
             CmpOp::Eq => IntPredicate::EQ,
@@ -226,12 +301,14 @@ fn cmp_pointers<'ctx, 'hir>(
     let pred = match op {
         CmpOp::Eq => IntPredicate::EQ,
         CmpOp::NotEq => IntPredicate::NE,
-        // Ordering on pointers isn't accepted by sema (`is_ordered`),
-        // so this arm is effectively unreachable. Keep it as `EQ`
-        // so the codegen stays a total function — a sema bug would
-        // surface as a wrong-but-not-crashing comparison rather
-        // than a panic.
-        _ => IntPredicate::EQ,
+        // Ordering on pointers isn't accepted by sema (`is_ordered`
+        // only accepts numeric / char / unit), so any ordered op
+        // here is a sema/codegen drift. Fail loud with `Internal`
+        // instead of silently coercing to `EQ` (which used to mask
+        // sema bugs as wrong-but-not-crashing comparisons).
+        CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => {
+            return Err(internal_err(msg::CMP_POINTERS_ORDERED_UNSUPPORTED));
+        }
     };
     let i64_ty = cg.context.i64_type();
     let b = &cg.mcg.builder;
@@ -278,8 +355,9 @@ pub(super) fn unary<'ctx, 'hir>(
     Ok(match op {
         UnaryOp::Neg => {
             if is_float(result_ty) {
-                b.build_float_neg(v.into_float_value(), labels::LL_FNEG)?
-                    .into()
+                let fneg = b.build_float_neg(v.into_float_value(), labels::LL_FNEG)?;
+                super::optimization::fast_math::apply_to_float(fneg, cg.state.current_fp_mode);
+                fneg.into()
             } else {
                 b.build_int_neg(v.into_int_value(), labels::LL_NEG)?.into()
             }

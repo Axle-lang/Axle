@@ -19,48 +19,59 @@
 //! borrow-lifetime separation; that's queued.
 
 pub mod aggregates;
-mod alloca;
-pub mod allocation;
-mod args;
-mod array_storage;
+pub mod alloc;
+pub(crate) mod array_storage;
 pub mod assignment;
 pub mod builtins;
-pub mod calls;
-pub mod casts;
 pub mod concurrency;
-pub mod control;
 mod ctx;
 pub mod decl_types;
-pub mod dispatch_expr;
-pub mod dispatch_stmt;
 pub mod exceptions;
-mod exit;
-pub mod free_stmt;
+pub(crate) mod exit;
+pub mod expr;
 pub mod functions;
-mod inline_hint;
-pub mod logic;
 pub mod loops;
-pub mod match_expr;
 pub mod mem;
-pub mod numeric;
 pub mod ops;
-mod param_attrs;
-pub mod refcount;
-pub mod rtti;
-pub mod runtime_call;
-mod slot;
-mod spill;
-pub mod strings;
-pub mod stubs;
-pub mod super_call;
-pub mod synchronized;
-mod termination;
+pub mod optimization;
+pub mod runtime;
+pub mod simd;
+pub(crate) mod slot;
+pub(crate) mod spill;
+pub mod stmt;
+pub(crate) mod termination;
 pub mod types;
 
-// Re-export every carrier / side-table type so the historic
-// `super::ProgramCodegen` / `super::EmitFnCtx` / `super::HeapPtrSlot`
-// etc. paths used throughout the sub-modules keep resolving without
-// touching their `use` lists.
+// ── Compat re-exports for the Phase J.1 reorg ────────────────────
+// Sibling modules historically imported `super::numeric::*` etc.
+// when these files lived flat at the root. After moving them under
+// `expr/`, the canonical path is `super::expr::numeric::*` — but
+// re-exporting at the parent level lets the existing 28 `super::foo`
+// call sites keep working until they migrate organically. New
+// imports should target `super::expr::*` directly.
+#[allow(unused_imports)]
+pub(crate) use expr::{
+    args, calls, casts, control, dispatcher as dispatch_expr, logic, match_expr, numeric,
+    range_value, rtti, strings, stubs, super_call,
+};
+// Phase J.2 — alloc/ aliases mirror the pre-reorg flat paths.
+#[allow(unused_imports)]
+pub(crate) use alloc::{free as free_stmt, heap as allocation, refcount, stack as alloca};
+// Phase J.3 — runtime/ aliases.
+#[allow(unused_imports)]
+pub(crate) use runtime::{call_builder as runtime_call, synchronized};
+// Phase J.5 — stmt/ alias.
+#[allow(unused_imports)]
+pub(crate) use stmt::dispatcher as dispatch_stmt;
+
+// Re-export every carrier / side-table type at the
+// `hir_codegen::*` level so sub-modules write
+// `use super::ProgramCodegen` instead of
+// `use super::ctx::ProgramCodegen`. Intentional trade-off:
+// reduced churn during cross-cutting refactors of `ctx/`
+// against the rename-spreading risk on internal renames.
+// Adding a type here grows the crate's namespace surface
+// by exactly one symbol.
 pub(crate) use ctx::{ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen};
 
 use crate::error::CodegenError;

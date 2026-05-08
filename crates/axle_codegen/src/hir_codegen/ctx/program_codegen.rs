@@ -19,6 +19,7 @@
 //! at the type level. Future PRs can tighten visibility on
 //! `ModuleCg` so the write-once contract becomes Rust-enforced.
 
+use super::super::optimization::tbaa::TbaaTree;
 use super::super::{decl_types, functions, types};
 use super::emit_state::EmitState;
 use super::runtime_attrs::apply_runtime_purity_attrs;
@@ -91,6 +92,11 @@ pub(crate) struct ModuleCg<'ctx> {
     /// codegen-time so even private globals collapse before the
     /// LLVM `mergefunc` / global-merging pass would catch them.
     pub(crate) cstring_cache: HashMap<String, inkwell::values::PointerValue<'ctx>>,
+    /// TBAA metadata cache (audit 3.1.1). Lazily memoises root /
+    /// leaf / access-tag nodes so identical HIR types share the
+    /// same metadata identity across the module — LLVM's TBAA
+    /// semantics rely on pointer-equality of metadata nodes.
+    pub(crate) tbaa: TbaaTree<'ctx>,
 }
 
 impl<'ctx> ModuleCg<'ctx> {
@@ -166,6 +172,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 string_globals: HashMap::new(),
                 thunk_counter: 0,
                 cstring_cache: HashMap::new(),
+                tbaa: TbaaTree::new(context),
             },
             hir,
             indices: axle_hir::TypeIndices::default(),
@@ -176,6 +183,22 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     pub(crate) fn into_module(self) -> Module<'ctx> {
         self.mcg.module
+    }
+
+    /// Single answer to *"is this `TypeId` a stdlib handle class?"*.
+    /// Funnels every consumer through this helper so the heuristic
+    /// has one place to patch when it gains nuance (additional
+    /// handle kinds, per-module gating, …).
+    pub(crate) fn is_stdlib_handle(&self, class_id: axle_hir::TypeId) -> bool {
+        self.hir.stdlib_handle_classes.contains(&class_id)
+    }
+
+    /// Single answer to *"can this callee throw?"*. Wraps
+    /// `hir.may_throw_for(fid)` with a pessimistic fallback —
+    /// sema marks every native / unresolved fn as may-throw, so a
+    /// missing entry conservatively reports `true`.
+    pub(crate) fn callee_may_throw(&self, fid: axle_hir::FunctionId) -> bool {
+        self.hir.may_throw_for(fid)
     }
 
     /// Reset all per-function ("EmitState"-shape) fields to their
@@ -235,84 +258,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         expr: &axle_hir::HirExpr,
     ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
         super::super::dispatch_expr::lower(self, expr)
-    }
-
-    /// The default opaque LLVM pointer type (`ptr` in textual IR).
-    /// Centralises the `self.context.ptr_type(AddressSpace::default())`
-    /// chain so every site that just wants "a pointer" reads the same.
-    pub(crate) fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
-        self.context.ptr_type(inkwell::AddressSpace::default())
-    }
-
-    /// The canonical placeholder value for `HirType::Unit`. Unit is
-    /// size-1 at the HIR level (to keep expression slots populated),
-    /// so any site that needs "a zero of Unit" uses an `i8 0`.
-    pub(crate) fn unit_placeholder(&self) -> inkwell::values::BasicValueEnum<'ctx> {
-        self.context.i8_type().const_zero().into()
-    }
-
-    /// LLVM `i1` constant for a bool literal.
-    pub(crate) fn const_bool(&self, b: bool) -> inkwell::values::IntValue<'ctx> {
-        self.context.bool_type().const_int(b as u64, false)
-    }
-
-    /// LLVM `i32 0` — the first GEP index on array / struct address
-    /// computations.
-    pub(crate) fn const_i32_zero(&self) -> inkwell::values::IntValue<'ctx> {
-        self.context.i32_type().const_zero()
-    }
-
-    /// Extract the basic value returned by a runtime / user call,
-    /// escalating to `CodegenError::Internal(msg)` when the callee
-    /// actually returned `void`.
-    pub(crate) fn call_basic_value(
-        &self,
-        site: inkwell::values::CallSiteValue<'ctx>,
-        msg: impl Into<String>,
-    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
-        site.try_as_basic_value()
-            .left()
-            .ok_or_else(|| internal_err(msg))
-    }
-
-    /// Resolve a top-level `FunctionId` to its LLVM `FunctionValue`.
-    /// Single source of truth so call-sites can stop duplicating the
-    /// bounds-checked `self.mcg.functions.get(id.0 as usize).copied()`
-    /// pattern.
-    pub(crate) fn resolve_function(
-        &self,
-        id: axle_hir::FunctionId,
-    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
-        self.mcg
-            .functions
-            .get(id.0 as usize)
-            .copied()
-            .ok_or_else(|| internal_err(msg::function_not_registered(id)))
-    }
-
-    /// Resolve `(class TypeId, MethodId)` to its LLVM `FunctionValue`
-    /// by reading the class's method list via `TypeIndices.class_defs`
-    /// — O(1).
-    pub(crate) fn resolve_method(
-        &self,
-        class: axle_hir::TypeId,
-        method: axle_hir::MethodId,
-    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
-        let def = self
-            .indices
-            .class_defs
-            .get(&class)
-            .copied()
-            .ok_or_else(|| internal_err(msg::class_type_not_found(class)))?;
-        let methods = match def {
-            axle_hir::HirTypeDef::Class { methods, .. } => methods,
-            _ => return Err(internal_err(msg::type_id_not_class(class))),
-        };
-        let fn_id = methods
-            .get(method.0 as usize)
-            .copied()
-            .ok_or_else(|| internal_err(msg::method_out_of_range(method, class)))?;
-        self.resolve_function(fn_id)
     }
 
     /// Idempotently declare a runtime function on the current module.

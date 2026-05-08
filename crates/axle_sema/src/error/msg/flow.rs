@@ -116,8 +116,8 @@ impl SemanticError {
          (`{enum_name}::{variant}` without parentheses) reach codegen as \
          tag indices.",
         hint = "Drop the payload arguments to use the variant as a bare \
-                tag, or wait for the enum-with-data feature (audit §1.2) \
-                to ship the boxed-payload representation."
+                tag, or wait for the enum-with-data feature to ship the \
+                boxed-payload representation."
     );
 
     def_error!(

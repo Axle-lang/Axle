@@ -1,8 +1,27 @@
 //! Numeric error codes — one variant per `Exxxx` slot.
 //!
-//! Retired codes (E0007, E0010-E0012) were only produced by
-//! constructor helpers that no pass actually called; their slots
-//! are reservable for future re-use.
+//! ## Retired / reserved slots
+//!
+//! - **E0007, E0010, E0011, E0012** — retired ; were only produced
+//!   by constructor helpers that no pass called. Slots reservable
+//!   for future re-use without re-numbering existing codes.
+//! - **E0020** — never minted (gap kept for symmetry with the
+//!   pre-0021 unreachable diagnostic).
+//! - **E0502, E0503, E0507** — reserved for flow-sensitive
+//!   ownership rules not yet landed (lattice expansion gated on
+//!   the loop-fixpoint refinement). The current set is
+//!   E0501/E0504/E0505/E0506/E0508 — see the variants below.
+//! - **E0517** — referenced in `.claude/docs/04-SEMA.md` but never
+//!   introduced ; the doc reference is historical and the slot is
+//!   free.
+//!
+//! ## E0001 fourre-tout
+//!
+//! E0001 is used as a generic "type mismatch / shape mismatch"
+//! catch-all by 25+ named-factory helpers (cf.
+//! `error::msg::*` modules). Splitting into sub-codes (e.g. arith
+//! mismatch → E0030, deref non-pointer → E0031) would be a
+//! user-observable change and is intentionally deferred.
 
 use std::fmt;
 
@@ -25,9 +44,13 @@ pub enum ErrorCode {
     E0018, // Callee expression is not callable
     E0019, // Division by zero (literal RHS)
     E0021, // Unreachable code after a terminator
-    E0280, // own<T> parameter used more than once
+    // E0280 (own<T> consumed twice, counter-based) was retired in
+    // favour of the branch-aware flow tracker E0501. The legacy
+    // alias is preserved in `axle_diagnostics::ErrorCode::legacy_name`.
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
+    /// SIMD vector type used outside a numeric context.
+    E0290,
     // ── Bounds checking.
     /// Index proven out of bounds (literal or static range overflows).
     E0293,
@@ -51,6 +74,13 @@ pub enum ErrorCode {
     /// Refcount imbalance — `__retain(x)` calls outnumber
     /// `__release(x)` calls (or vice versa) on a binding.
     E0508,
+    /// `spawn fn(&local, …)` — argument captures the address of a
+    /// caller-local. The spawned thread can outlive the caller's
+    /// stack frame, so the borrow would dangle. T-01 / P4.5.
+    E0509,
+    /// Double-await on the same future handle — each `Future<T>`
+    /// is a one-shot consumable. T-04 / P4.5.
+    E0510,
 }
 
 impl fmt::Display for ErrorCode {

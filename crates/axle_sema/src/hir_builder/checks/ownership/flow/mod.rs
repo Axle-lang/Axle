@@ -121,6 +121,8 @@ mod tests {
             is_native: false,
             locals,
             span: sp(),
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         }
     }
 
@@ -242,6 +244,76 @@ mod tests {
         check_function(&HirProgram::new(), &f, &mut errors);
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].code, crate::error::ErrorCode::E0508);
+    }
+
+    /// Loop-rebind tracking. A local declared *outside* the loop,
+    /// consumed in iteration N via `free`, then **rebound** at the
+    /// start of iteration N+1, must NOT be flagged as use-after-free
+    /// across the iteration boundary — the rebind restores
+    /// `LiveOwned` before the read.
+    ///
+    /// Shape (flattened HIR):
+    /// ```text
+    /// while true {
+    ///     x = local#0;     // re-bind (Assign restores LiveOwned)
+    ///     read(x);
+    ///     free(x);
+    /// }
+    /// ```
+    /// The fixpoint widening must let the assign-then-free cycle
+    /// converge without leaking `Dropped` across iterations.
+    #[test]
+    fn loop_rebind_does_not_flag_use_after_free() {
+        use axle_hir::{HirAssignExpr, HirLValue, HirWhileStmt};
+        let cond = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let assign = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::I32,
+                    HirExprKind::IntLiteral(1),
+                )),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![
+                HirStmt::new(HirStmtKind::Expression(assign), sp()),
+                HirStmt::new(HirStmtKind::Expression(local_expr(0)), sp()),
+                HirStmt::new(HirStmtKind::Free(local_expr(0)), sp()),
+            ],
+            sp(),
+        );
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: cond,
+                body,
+                vectorize_hint: None,
+            }),
+            sp(),
+        )];
+        let f = fn_with(stmts, one_local(0));
+        let mut errors = Vec::new();
+        check_function(&HirProgram::new(), &f, &mut errors);
+        let e0506 = errors
+            .iter()
+            .filter(|e| e.code == crate::error::ErrorCode::E0506)
+            .count();
+        assert_eq!(
+            e0506, 0,
+            "rebind at top of loop body must clear the `Dropped` state \
+             before the read; got {} E0506: {:?}",
+            e0506, errors,
+        );
     }
 
     #[test]

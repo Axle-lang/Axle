@@ -2,7 +2,7 @@
 
 > **Version** : 1.0 — avril 2026
 > **Statut** : spec d'implémentation complète, destinée à être consommée par un agent de codage pour construire le module LSP Axle de bout en bout.
-> **Pré-requis** : audit V3.1 appliqué (sections Partie VI LSP-readiness terminées). Sans V3.1 → retour arrière coûteux.
+> **Pré-requis** : LSP-readiness sections de la Partie VI terminées.
 > **Effort estimé total** : 7-10 semaines full-time pour la version complète (MVP en 5 semaines).
 > **Produit final** : crate `axle_lsp`, binary autonome `axle-lsp`, extension VSCode `vscode-axle` qui le consomme.
 
@@ -3783,7 +3783,7 @@ Tout changement dans `initializationOptions` ou capabilities = version bump maje
 
 ### Phase 1 — Fondations salsa + diagnostics (2 semaines)
 
-**Pré-requis** : audit V3.1 complètement appliqué.
+**Pré-requis** : LSP-readiness sections de la Partie VI terminées.
 
 **Objectif** : diagnostics en temps réel fonctionnent dans VSCode.
 

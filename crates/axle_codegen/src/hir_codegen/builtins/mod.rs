@@ -98,6 +98,8 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: sp(),
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         }
     }
 

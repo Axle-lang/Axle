@@ -7,7 +7,7 @@ use super::super::compile_hir_to_module;
 use axle_diagnostics::Span;
 use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirNodeId,
-    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId,
+    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
 };
 use inkwell::context::Context;
 
@@ -25,27 +25,23 @@ fn struct_init_and_field_access_compile() {
     // Point { x: i32, y: i32 }; fn f() : i32 {
     //   return StructInit(Point { x:1, y:2 }).x;
     // }
-    let point_id = TypeId::new(0);
     let mut hir = HirProgram::new();
-    hir.types.push((
-        point_id,
-        HirTypeDef::Struct {
-            name: "Point".into(),
-            fields: vec![
-                HirField {
-                    name: "x".into(),
-                    ty: HirType::I32,
-                    span: Span::dummy(),
-                },
-                HirField {
-                    name: "y".into(),
-                    ty: HirType::I32,
-                    span: Span::dummy(),
-                },
-            ],
-            implements: vec![],
-        },
-    ));
+    let point_id = hir.add_type(HirTypeDef::Struct {
+        name: "Point".into(),
+        fields: vec![
+            HirField {
+                name: "x".into(),
+                ty: HirType::I32,
+                span: Span::dummy(),
+            },
+            HirField {
+                name: "y".into(),
+                ty: HirType::I32,
+                span: Span::dummy(),
+            },
+        ],
+        implements: vec![],
+    });
     let init = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -94,6 +90,8 @@ fn struct_init_and_field_access_compile() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     hir.push_function(f);
     let ctx = Context::create();
@@ -111,25 +109,21 @@ fn struct_init_and_field_access_compile() {
 fn heap_alloc_invokes_registered_constructor() {
     use axle_hir::{naming, HirParameter};
 
-    let box_id = TypeId::new(0);
     let mut hir = HirProgram::new();
 
     // Type def — `class Box { value : i32 }`.
-    hir.types.push((
-        box_id,
-        HirTypeDef::Class {
-            name: "Box".into(),
-            is_abstract: false,
-            base: None,
-            interfaces: vec![],
-            fields: vec![HirField {
-                name: "value".into(),
-                ty: HirType::I32,
-                span: Span::dummy(),
-            }],
-            methods: vec![],
-        },
-    ));
+    let box_id = hir.add_type(HirTypeDef::Class {
+        name: "Box".into(),
+        is_abstract: false,
+        base: None,
+        interfaces: vec![],
+        fields: vec![HirField {
+            name: "value".into(),
+            ty: HirType::I32,
+            span: Span::dummy(),
+        }],
+        methods: vec![],
+    });
 
     // Ctor `Box::__ctor(self : ptr<Box>, v : i32) { }`.
     let ctor = HirFunction {
@@ -163,6 +157,8 @@ fn heap_alloc_invokes_registered_constructor() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     hir.push_function(ctor);
 
@@ -191,6 +187,8 @@ fn heap_alloc_invokes_registered_constructor() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     hir.push_function(make);
 
@@ -237,6 +235,8 @@ fn malloc_array_lowers_to_heap_not_stack() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -297,6 +297,8 @@ fn index_array_uses_two_index_gep() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -389,6 +391,8 @@ fn heap_ptr_load_is_cached_within_block() {
         is_native: false,
         locals: vec![],
         span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);

@@ -13,8 +13,8 @@ inkwell.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-# Audit W6.3: axle_ast retired from dev-deps — every in-crate
-# `cargo test` now synthesises HIR directly via `axle_hir::*`. The
+# axle_ast is retired from dev-deps — every in-crate
+# `cargo test` synthesises HIR directly via `axle_hir::*`. The
 # end-to-end coverage (AST → sema → codegen) lives in
 # `crates/axle_cli/tests/integration.rs`.
 #

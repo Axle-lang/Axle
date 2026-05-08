@@ -13,6 +13,7 @@
 //! chain. Routes to an outer try-scope if available, else runs the
 //! standard cleanup chain and emits the runtime abort.
 
+use super::super::ctx::cleanup::unwind_chain;
 use super::super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -70,9 +71,7 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator<'ctx, 'hir>(
 pub(super) fn emit_unwind_propagation<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<(), CodegenError> {
-    cg.emit_pending_cleanups()?;
-    cg.flush_pending_defers()?;
-    super::super::functions::emit_arena_reset_if_used(cg)?;
+    unwind_chain::run(cg)?;
     emit_unwind_terminator(cg)
 }
 
@@ -109,9 +108,7 @@ pub(super) fn rethrow_exception<'ctx, 'hir>(
     // is `axle_unhandled_exception + unreachable`; for any other
     // function it is `return undef` so the caller's polling check
     // picks the exception up frame by frame.
-    cg.emit_pending_cleanups()?;
-    cg.flush_pending_defers()?;
-    super::super::functions::emit_arena_reset_if_used(cg)?;
+    unwind_chain::run(cg)?;
     let i32_ty = cg.context.i32_type();
     RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
         .arg_ptr(value)

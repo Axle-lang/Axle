@@ -14,6 +14,23 @@ pub const LL_ARENA_ALLOC: &str = "arena.alloc";
 pub const LL_SHARED_ALLOC: &str = "shared.alloc";
 pub const LL_ARENA_RESET_CALL: &str = "arena.reset";
 pub const LL_MALLOC_ARR: &str = "malloc.arr";
+pub const LL_ARR_SIZE_CMP: &str = "arr.size.cmp";
+pub const LL_ARR_SIZE_PANIC: &str = "arr.size.panic";
+pub const LL_ARR_SIZE_OK: &str = "arr.size.ok";
+pub const LL_ARR_SIZE_ABORT: &str = "arr.size.abort";
+
+// ── Signed div / rem runtime guard ───────────────────────────────────────────
+pub const LL_SDIV_GUARD_RZERO: &str = "sdiv.guard.rzero";
+pub const LL_SDIV_GUARD_RNEG1: &str = "sdiv.guard.rneg1";
+pub const LL_SDIV_GUARD_LMIN: &str = "sdiv.guard.lmin";
+pub const LL_SDIV_GUARD_OVF: &str = "sdiv.guard.ovf";
+pub const LL_SDIV_GUARD_BAD: &str = "sdiv.guard.bad";
+pub const LL_SDIV_GUARD_PANIC: &str = "sdiv.guard.panic";
+pub const LL_SDIV_GUARD_OK: &str = "sdiv.guard.ok";
+pub const LL_SDIV_GUARD_ABORT: &str = "sdiv.guard.abort";
+
+// Codegen-synthesised panic message (axle_panic_msg).
+pub const LL_PANIC_MSG_CSTR: &str = "panic.cstr";
 pub const LL_STRUCT_INIT: &str = "struct.init";
 pub const LL_STRUCT_LOAD: &str = "struct.load";
 
@@ -54,6 +71,7 @@ pub const LL_MATCH_SLOT: &str = "match.slot";
 pub const LL_MATCH_EQ: &str = "match.eq";
 pub const LL_MATCH_VAL: &str = "match.val";
 pub const LL_MATCH_BIND: &str = "match.bind";
+pub const LL_MATCH_NONEXHAUSTIVE_ABORT: &str = "match.nonexhaustive.abort";
 
 // ── SafeField (`?.`) ─────────────────────────────────────────────────────────
 pub const LL_SAFE_SLOT: &str = "safe.slot";
@@ -74,6 +92,14 @@ pub const LL_IFX_THEN: &str = "ifx.then";
 pub const LL_IFX_ELSE: &str = "ifx.else";
 pub const LL_IFX_MERGE: &str = "ifx.merge";
 pub const LL_IFX_PHI: &str = "ifx.phi";
+
+/// Diagnostic branch names — used by `require_branch_exit` /
+/// `single_incoming_phi` in `expr::control` to label which branch
+/// of a value-producing `if` failed to surface an exit block.
+/// Not LLVM labels, but kept here so every `"then"` / `"else"`
+/// literal in codegen flows from one source.
+pub const DIAG_BRANCH_THEN: &str = "then";
+pub const DIAG_BRANCH_ELSE: &str = "else";
 
 /// Null-coalesce diamond — `lhs ?? rhs` builds a single
 /// `is_null lhs` check and routes through these labels for
@@ -280,6 +306,17 @@ pub const LL_SUPER_SELF: &str = "super.self";
 pub const LL_SUPER_CTOR: &str = "super.ctor";
 pub const LL_STDLIB_HANDLE_NEW: &str = "stdlib_handle_new";
 
+// SIMD vector ops
+pub const LL_VEC_GEP: &str = "vec.gep";
+pub const LL_VEC_LOAD: &str = "vec.load";
+pub const LL_VEC_FMA: &str = "vec.fma";
+pub const LL_VEC_SPLAT: &str = "vec.splat";
+pub const LL_VEC_REDUCE_FADD: &str = "vec.reduce.fadd";
+pub const LL_VEC_REDUCE_FMAX: &str = "vec.reduce.fmax";
+pub const LL_VEC_REDUCE_FMIN: &str = "vec.reduce.fmin";
+pub const LL_VEC_SELECT: &str = "vec.select";
+pub const LL_VEC_SHUFFLE: &str = "vec.shuffle";
+
 // ── Builtins ─────────────────────────────────────────────────────────────────
 /// LLVM call-site label for the `printf` wrapper emitted by
 /// `emit_print_arg`. Disambiguated from `axle_common::abi::fn_name::PRINT`
@@ -340,3 +377,17 @@ pub fn ll_system_call(short_name: &str) -> String {
 pub fn ll_field_lvalue_gep(i: u32) -> String {
     format!("lv.f.{}", i)
 }
+
+// ── Test-only labels ────────────────────────────────────────────────────────
+// Used by `#[cfg(test)]` modules that build LLVM IR through inkwell to
+// pin invariants on small carrier helpers (`slot`, `ctx`, …). Centralised
+// so the test harnesses share one spelling rather than each test file
+// inventing its own `"f"` / `"x"` / `"entry"` literals.
+#[cfg(test)]
+pub const LL_TEST_FN: &str = "f";
+#[cfg(test)]
+pub const LL_TEST_MODULE: &str = "t";
+#[cfg(test)]
+pub const LL_TEST_LOCAL: &str = "x";
+#[cfg(test)]
+pub const LL_TEST_LOAD_TMP: &str = "load.tmp";

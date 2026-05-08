@@ -1,0 +1,67 @@
+//! `StringLiteral` lowering + shared `intern_cstring` helper.
+//!
+//! Two callers reach this module:
+//!   1. The `expr` dispatcher when it sees a `HirExprKind::StringLiteral`,
+//!      via [`lower`].
+//!   2. `builtins::print` when it needs to materialise an
+//!      auto-generated format string (`"%d\n"`, `"%s"`, …) without
+//!      a HIR id. It calls [`intern_cstring`] which dedups against
+//!      the same `cstring_cache`.
+//!
+//! The dedup invariant: any two LLVM globals with the same byte
+//! content collapse to one `@.str.N` definition. Sema doesn't
+//! intern by content (each `let a = "hi"; let b = "hi";` mints
+//! its own `HirStringId`), so without the cache we'd emit a
+//! fresh global per occurrence.
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
+use inkwell::values::{BasicValueEnum, PointerValue};
+
+pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    id: u32,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if let Some(g) = cg.mcg.string_globals.get(&id) {
+        return Ok(g.as_pointer_value().into());
+    }
+    let s = cg
+        .hir
+        .strings
+        .get(id as usize)
+        .ok_or_else(|| internal_err(msg::string_id_out_of_range(id)))?
+        .clone();
+    if let Some(cached) = cg.mcg.cstring_cache.get(s.as_str()).copied() {
+        return Ok(cached.into());
+    }
+    let bytes = std::ffi::CString::new(s.as_bytes())
+        .map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
+    let name = labels::ll_string_global(id);
+    let global = cg
+        .mcg
+        .builder
+        .build_global_string_ptr(bytes.to_str().unwrap_or(""), &name)?;
+    cg.mcg.string_globals.insert(id, global);
+    cg.mcg.cstring_cache.insert(s, global.as_pointer_value());
+    Ok(global.as_pointer_value().into())
+}
+
+/// Intern a borrowed string as a module-scope C-string global,
+/// reusing any prior definition with the same content. Used by
+/// the print path for auto-generated format strings; HIR-bound
+/// literals route through [`lower`] which dedups against the
+/// same cache.
+pub(in crate::hir_codegen) fn intern_cstring<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    text: &str,
+    label: &str,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    if let Some(cached) = cg.mcg.cstring_cache.get(text).copied() {
+        return Ok(cached);
+    }
+    let global = cg.mcg.builder.build_global_string_ptr(text, label)?;
+    let ptr = global.as_pointer_value();
+    cg.mcg.cstring_cache.insert(text.to_string(), ptr);
+    Ok(ptr)
+}

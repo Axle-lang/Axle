@@ -1,0 +1,189 @@
+//! Thin builder around `ProgramCodegen::declare_runtime_fn` +
+//! `build_call` that factors out the "lookup-or-declare runtime fn,
+//! then invoke it" pattern shared by `misc::{refcount_inc,
+//! refcount_dec, free_stmt, throw_stmt, synchronized_stmt}`.
+//!
+//! ## Argument shapes
+//!
+//! The typed shortcuts cover only the runtime ABI shapes that
+//! exist today —
+//!
+//! - [`Self::arg_ptr`] — pointer arg (the common case: refcount,
+//!   free, throw, etc.).
+//! - [`Self::arg_int`] — integer arg (size_t for runtime allocators).
+//!
+//! No `arg_float` or `arg_struct` (by-value) helper because no
+//! runtime primitive currently takes those — adding them would
+//! invite call sites to invent shapes that the runtime doesn't
+//! implement. If a future runtime symbol does, extend this builder
+//! rather than working around it via `declare_runtime_fn` ad-hoc.
+//! [`Self::arg`] is the escape hatch for unusual signatures.
+
+use super::ProgramCodegen;
+use crate::error::CodegenError;
+use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
+use inkwell::AddressSpace;
+
+/// Return-type shape of the runtime primitive being declared.
+#[derive(Clone, Copy)]
+pub(crate) enum RuntimeReturn<'ctx> {
+    /// `void` — no basic value is produced.
+    Void,
+    /// A non-void basic type — the callee's return value is
+    /// propagated to the caller.
+    Basic(BasicTypeEnum<'ctx>),
+}
+
+/// Fluent builder — see module docs. Construct via
+/// [`RuntimeCall::new`], then call `.arg(...)` for each argument and
+/// finally `.build(label)` to emit the call.
+pub(crate) struct RuntimeCall<'cg, 'ctx, 'hir> {
+    cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
+    symbol: &'cg str,
+    ret: RuntimeReturn<'ctx>,
+    arg_vals: Vec<BasicMetadataValueEnum<'ctx>>,
+    arg_tys: Vec<BasicMetadataTypeEnum<'ctx>>,
+}
+
+impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
+    pub(crate) fn new(
+        cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
+        symbol: &'cg str,
+        ret: RuntimeReturn<'ctx>,
+    ) -> Self {
+        Self {
+            cg,
+            symbol,
+            ret,
+            arg_vals: Vec::new(),
+            arg_tys: Vec::new(),
+        }
+    }
+
+    /// Add a generic `(value, type)` argument. Most runtime calls use
+    /// [`Self::arg_ptr`] instead.
+    pub(crate) fn arg(
+        mut self,
+        value: BasicMetadataValueEnum<'ctx>,
+        ty: BasicMetadataTypeEnum<'ctx>,
+    ) -> Self {
+        self.arg_vals.push(value);
+        self.arg_tys.push(ty);
+        self
+    }
+
+    /// Shortcut for a single pointer argument — the common case.
+    pub(crate) fn arg_ptr(self, ptr: inkwell::values::PointerValue<'ctx>) -> Self {
+        let ptr_ty = self.cg.context.ptr_type(AddressSpace::default());
+        self.arg(
+            BasicMetadataValueEnum::PointerValue(ptr),
+            BasicMetadataTypeEnum::PointerType(ptr_ty),
+        )
+    }
+
+    /// Shortcut for a single integer argument. Used by runtime
+    /// allocators (`sizeof(T)` is an `i64`).
+    pub(crate) fn arg_int(self, v: inkwell::values::IntValue<'ctx>) -> Self {
+        let ty = v.get_type();
+        self.arg(
+            BasicMetadataValueEnum::IntValue(v),
+            BasicMetadataTypeEnum::IntType(ty),
+        )
+    }
+
+    /// Idempotently declare the function and emit the call.
+    /// Returns `Some(value)` when the callee has a non-void return
+    /// and LLVM produced a basic value for it; `None` for void.
+    pub(crate) fn build(self, label: &str) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
+        let Self {
+            cg,
+            symbol,
+            ret,
+            arg_vals,
+            arg_tys,
+        } = self;
+        let fn_ty = match ret {
+            RuntimeReturn::Void => cg.context.void_type().fn_type(&arg_tys, false),
+            RuntimeReturn::Basic(b) => b.fn_type(&arg_tys, false),
+        };
+        let fn_val: FunctionValue<'ctx> = cg.declare_runtime_fn(symbol, fn_ty);
+        let site = cg.mcg.builder.build_call(fn_val, &arg_vals, label)?;
+        Ok(site.try_as_basic_value().left())
+    }
+}
+
+/// Emit `axle_panic_msg(msg_ptr); unreachable;` at the current
+/// builder position. The message is interned as a private
+/// `\0`-terminated module global (deduped against
+/// `cstring_cache`, so a panic site reusing the same text
+/// reaches the same global), and the call uses the same shared
+/// `RuntimeCall` machinery as everything else in this module.
+///
+/// Used by codegen-synthesised guards (array-size, signed-div
+/// overflow, …) where the error is **not** a user-throwable
+/// exception — calling `axle_unhandled_exception` from those
+/// sites produced the misleading "exception at 0x0" stderr line
+/// because no exception was ever in flight.
+pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    msg: &str,
+    label: &str,
+) -> Result<(), CodegenError> {
+    use axle_common::abi::symbol;
+
+    let msg_ptr = if let Some(cached) = cg.mcg.cstring_cache.get(msg).copied() {
+        cached
+    } else {
+        let global = cg
+            .mcg
+            .builder
+            .build_global_string_ptr(msg, crate::labels::LL_PANIC_MSG_CSTR)?;
+        let p = global.as_pointer_value();
+        cg.mcg.cstring_cache.insert(msg.to_string(), p);
+        p
+    };
+
+    RuntimeCall::new(cg, symbol::PANIC_MSG, RuntimeReturn::Void)
+        .arg_ptr(msg_ptr)
+        .build(label)?;
+    cg.mcg.builder.build_unreachable()?;
+    Ok(())
+}
+
+/// Emit a runtime guard:
+///
+/// ```text
+/// if bad { axle_panic_msg(panic_msg); unreachable; }
+/// // builder positioned at the ok continuation
+/// ```
+///
+/// Replaces the open-coded
+/// `panic_bb + ok_bb + cond_branch + emit_panic_msg + position_at_end`
+/// pattern that previously lived in `mem::malloc_array::emit_array_size_guard`
+/// and `ops::emit_signed_div_guard`. Any future runtime guard
+/// (overflow add/sub/mul, null deref, bounds check) lands through
+/// this single site.
+///
+/// `bad` is the i1 condition — `true` means panic. The caller
+/// builds it (typically a single `build_int_compare`); the helper
+/// owns everything else.
+pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    bad: inkwell::values::IntValue<'ctx>,
+    panic_bb_label: &str,
+    ok_bb_label: &str,
+    abort_label: &str,
+    panic_msg: &str,
+) -> Result<(), CodegenError> {
+    let function = cg.current_function()?;
+    let panic_bb = cg.context.append_basic_block(function, panic_bb_label);
+    let ok_bb = cg.context.append_basic_block(function, ok_bb_label);
+    cg.mcg
+        .builder
+        .build_conditional_branch(bad, panic_bb, ok_bb)?;
+    cg.mcg.builder.position_at_end(panic_bb);
+    emit_panic_msg(cg, panic_msg, abort_label)?;
+    cg.mcg.builder.position_at_end(ok_bb);
+    Ok(())
+}

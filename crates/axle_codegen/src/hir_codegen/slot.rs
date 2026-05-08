@@ -127,6 +127,7 @@ mod tests {
 
     use super::*;
     use crate::error::CodegenError;
+    use crate::labels;
     use inkwell::context::Context;
 
     /// Writing through a `LocalSlot::Direct` must fail loudly with
@@ -149,12 +150,18 @@ mod tests {
     #[test]
     fn alloca_local_returns_pointer() {
         let ctx = Context::create();
-        let module = ctx.create_module("t");
-        let void_fn = module.add_function("f", ctx.void_type().fn_type(&[], false), None);
-        let bb = ctx.append_basic_block(void_fn, "entry");
+        let module = ctx.create_module(labels::LL_TEST_MODULE);
+        let void_fn = module.add_function(
+            labels::LL_TEST_FN,
+            ctx.void_type().fn_type(&[], false),
+            None,
+        );
+        let bb = ctx.append_basic_block(void_fn, labels::LL_ENTRY_BB);
         let builder = ctx.create_builder();
         builder.position_at_end(bb);
-        let alloca = builder.build_alloca(ctx.i32_type(), "x").unwrap();
+        let alloca = builder
+            .build_alloca(ctx.i32_type(), labels::LL_TEST_LOCAL)
+            .unwrap();
         let slot = LocalSlot::Alloca(alloca);
         assert_eq!(
             slot.as_alloca().unwrap(),
@@ -162,7 +169,7 @@ mod tests {
             "Alloca slot must round-trip its pointer"
         );
         // Reading the slot should emit a single `load` instruction.
-        slot.read(&builder, ctx.i32_type().into(), "load.tmp")
+        slot.read(&builder, ctx.i32_type().into(), labels::LL_TEST_LOAD_TMP)
             .unwrap();
     }
 

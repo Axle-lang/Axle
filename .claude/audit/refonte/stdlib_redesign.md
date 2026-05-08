@@ -93,7 +93,7 @@ Le codegen connaît déjà `HirCallTarget::Constructor` ; aucune feature manquan
 
 ### 2.4 Champs privés
 
-Les `inner : i32` (handle registry id) qui fuitaient en API publique deviennent des champs privés (`private inner : i32`). Le sema audit P5 a déjà branché la visibility check (E0004). Reste à activer le mot-clé `private` côté parser si pas déjà.
+Les `inner : i32` (handle registry id) qui fuitaient en API publique deviennent des champs privés (`private inner : i32`). Sema a déjà branché la visibility check (E0004). Reste à activer le mot-clé `private` côté parser si pas déjà.
 
 ---
 
@@ -1057,7 +1057,7 @@ Throwable
     └── ParseException
 ```
 
-**Rule** : audit P5 sema vérifie déjà que tout `throw e` a un type qui dérive de `Exception`. Étendre la règle pour distinguer `RuntimeException` (unchecked, throws-clause optionnelle) vs `Exception` non-Runtime (checked, throws-clause obligatoire) — comme Java. C'est une feature sema (E0005 actuellement) à raffiner.
+**Rule** : sema vérifie déjà que tout `throw e` a un type qui dérive de `Exception`. Étendre la règle pour distinguer `RuntimeException` (unchecked, throws-clause optionnelle) vs `Exception` non-Runtime (checked, throws-clause obligatoire) — comme Java. C'est une feature sema (E0005 actuellement) à raffiner.
 
 ---
 
@@ -1102,7 +1102,7 @@ Throwable
 
 17. `AtomicLong`, `AtomicBoolean`, `AtomicReference<T>`.
 18. `ReadWriteLock`, `Condition`, `CountDownLatch`, `Semaphore`.
-19. `Executors` factory + `Future<T>` (bridge avec `Future` natif de l'audit P5).
+19. `Executors` factory + `Future<T>` (bridge avec le `Future` natif).
 
 ### Phase 7 — Math / Random / Time (1-2 jours)
 

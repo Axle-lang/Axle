@@ -2,6 +2,23 @@
 //!
 //! Converts HIR (produced by `axle_sema::analyze`) into LLVM IR, then to
 //! native machine code. The public entry point is the [`Compiler`] builder.
+//!
+//! ## Output flavours
+//!
+//! The crate exposes three kinds of `Compiler::compile_hir_to_*`
+//! entry points, all driven by the same builder:
+//!
+//! - **Binary** (`compile_hir_to_binary`) — full pipeline, links a
+//!   native executable via `axle_codegen::binary`. Default.
+//! - **IR text** (`compile_hir_to_ir_str`) — stops after LLVM IR
+//!   text emission. Used by `--emit=llvm` and tests that snapshot
+//!   the IR shape.
+//! - **Bitcode** (`compile_hir_to_bitcode`) — same as IR text but
+//!   in the binary `.bc` format. Used by `--emit=bitcode`.
+//!
+//! The builder's `with_opt_level` / `with_target` / `with_module_name`
+//! settings apply to every flavour; the IR / bitcode paths skip the
+//! final `binary::module_to_binary` step.
 
 // Module-level docstrings in this crate use a hanging-indent style
 // for list items where continuation lines align with the
@@ -39,8 +56,31 @@ pub use target::{Arch, Platform, TargetSpec};
 /// `SimdCapabilities::baseline()` instead of pulling in an LLVM
 /// initialisation just to populate the option.
 pub fn host_simd_capabilities() -> axle_common::SimdCapabilities {
-    let raw = inkwell::targets::TargetMachine::get_host_cpu_features();
-    axle_common::SimdCapabilities::from_feature_string(&raw.to_string())
+    // Cache: the host CPU's feature set is fixed for the lifetime
+    // of the process. Repeated test/CLI invocations (e.g. the Euler
+    // suite running 31+ programs back-to-back) used to pay the
+    // LLVM CPU-feature scrape per call.
+    static CACHE: std::sync::OnceLock<axle_common::SimdCapabilities> = std::sync::OnceLock::new();
+    *CACHE.get_or_init(|| {
+        let raw = inkwell::targets::TargetMachine::get_host_cpu_features();
+        axle_common::SimdCapabilities::from_feature_string(&raw.to_string())
+    })
+}
+
+/// One-shot guard around `Target::initialize_all`. LLVM tolerates
+/// being re-initialised, but each call still walks every registered
+/// backend (x86, AArch64, ARM, RISCV, …) to register MCAsmInfo /
+/// MCInstrInfo / etc. Wrapping the call in `std::sync::Once` makes
+/// the second-and-subsequent invocations free, which matters for
+/// long-running processes that compile many modules
+/// (`axle build` in a loop, the Euler test suite, the LSP).
+pub fn ensure_llvm_targets_initialized() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        inkwell::targets::Target::initialize_all(
+            &inkwell::targets::InitializationConfig::default(),
+        );
+    });
 }
 
 #[cfg(test)]
@@ -86,6 +126,8 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: sp,
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         };
         let mut hir = HirProgram::new();
         hir.push_function(main);
@@ -134,6 +176,8 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: sp,
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         };
         let mut hir = HirProgram::new();
         hir.push_function(main);
@@ -184,6 +228,8 @@ mod tests {
                 is_native: false,
                 locals: vec![],
                 span: sp,
+                fp_mode: axle_hir::FpMode::default(),
+                may_throw: false,
             };
             let mut hir = HirProgram::new();
             hir.push_function(f);
@@ -257,6 +303,8 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: sp,
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         };
         let mut hir = HirProgram::new();
         hir.push_function(echo);
@@ -320,6 +368,8 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: sp,
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         };
         let mut hir = HirProgram::new();
         hir.push_function(main);
@@ -372,6 +422,8 @@ mod tests {
                 is_native: false,
                 locals: vec![],
                 span: sp,
+                fp_mode: axle_hir::FpMode::default(),
+                may_throw: false,
             };
             let mut hir = HirProgram::new();
             hir.push_function(f);

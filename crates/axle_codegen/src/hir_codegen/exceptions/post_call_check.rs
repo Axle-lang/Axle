@@ -1,6 +1,7 @@
 //! Post-call exception polling — `axle_has_exception()` check
 //! inserted after every user-function call by `lower_llvm_call`.
 
+use super::super::optimization::branch_weights::{self, BranchProfile};
 use super::super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::super::ProgramCodegen;
 use super::unwind::emit_unwind_propagation;
@@ -15,9 +16,14 @@ use axle_common::abi::symbol;
 /// thread-locals) or runs the propagation chain (cleanups + return
 /// undef OR `axle_unhandled_exception` for `main`).
 ///
-/// The hot path (no exception) becomes a single load + zero-branch
-/// LLVM should fold across consecutive call sites once
-/// `axle_has_exception` is annotated as `readonly` (TODO).
+/// The hot path (no exception) becomes a single load + zero-branch.
+/// LLVM would fold the load across consecutive call sites if
+/// `axle_has_exception` carried the `memory(read)` attribute (LLVM
+/// 18 retired `readonly` as a fn-attr in favour of typed memory
+/// effects). inkwell 0.6 doesn't expose the typed builder, so the
+/// attribute is deferred — the function does carry `nounwind`
+/// today via `runtime_attrs::apply_runtime_purity_attrs`, which
+/// already lets LLVM elide unwind tables.
 pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<(), CodegenError> {
@@ -49,9 +55,16 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx, 'hir>(
     let normal_bb = cg
         .context
         .append_basic_block(function, labels::LL_POST_CALL_CONT);
-    cg.mcg
+    let branch_inst = cg
+        .mcg
         .builder
         .build_conditional_branch(has_exc, unwind_bb, normal_bb)?;
+    // Tag the unwind path as cold (1 / 2000) so LLVM's CFG layout
+    // pushes the propagation block out of the hot path. Critical
+    // for the polling model — without the hint, the branch
+    // predictor + block reordering treat the two edges as equally
+    // likely.
+    branch_weights::attach(cg.context, branch_inst, BranchProfile::ExceptionUnwind);
 
     // Unwind path.
     cg.mcg.builder.position_at_end(unwind_bb);

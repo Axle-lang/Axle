@@ -1,7 +1,7 @@
-// Audit `axle_bounds_check_audit.md` happy paths: literal-in-range,
-// for-of within array length, const local index, and arithmetic on a
-// for-of index that stays in range. None of these should trip the
-// new compile-time bounds checker.
+// Compile-time bounds checker happy paths: literal-in-range,
+// for-of within array length, const local index, and arithmetic
+// on a for-of index that stays in range. None of these should
+// trip the bounds checker.
 
 fn main() : i32 {
     let arr : i32[10] = i32[10];

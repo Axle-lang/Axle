@@ -1,9 +1,7 @@
 // EXPECT_ERROR: E0506
-// REQUIRES_FLOW_OWNERSHIP
 // E0506: Use of a binding after `free(...)` has dropped it.
 //
-// Vague 4 of the rearchitecture added a flow-sensitive ownership
-// tracker; the linear pass currently shipped catches
+// The flow-sensitive ownership tracker catches
 // `free(x); ...; use(x);` shapes and fires E0506.
 //
 // `free` requires a pointer-like operand (E0001 otherwise — see

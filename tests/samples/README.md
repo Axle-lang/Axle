@@ -23,9 +23,9 @@ by language area (`arrays/`, `control_flow/`, `imports/`, `integers/`,
 ### `compile_fail/`
 
 Each file asserts that a specific diagnostic is produced. The test
-harness verifies failure, and most rules in the audit (`AXLE_AUDIT_*`)
-require that the *error code* stay stable across refactors — a sample
-that used to emit `E0280` must keep emitting `E0280`.
+harness verifies failure, and the *error code* must stay stable
+across refactors — a sample that used to emit `E0280` must keep
+emitting `E0280`.
 
 ### `pending_features/`
 

@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// Body-local rebind across loop iterations: each turn declares a
+// fresh `b`, transfers ownership to `drop_box`, exits scope. The
+// flow tracker's loop fixpoint forgets body-introduced LocalIds
+// before the iteration meet (`State::forget_local_keys`), so
+// iter N's terminal `b: Consumed` doesn't leak into iter N+1's
+// entry — the rebind pattern is recognised as semantically clean
+// rather than smeared into `MaybeConsumed`.
+//
+// `drop_box` takes `own<Box>` so the caller's implicit
+// end-of-scope drop is suppressed (the callee's `free` is the
+// canonical release point).
+
+class Box {
+    value: i32,
+    constructor(v: i32) {
+        this.value = v;
+    }
+}
+
+fn drop_box(b : own<Box>) : void {
+    free(b);
+}
+
+fn main() : i32 {
+    let i : i32 = 0;
+    while (i < 3) {
+        let b : Box = new Box(i);
+        drop_box(b);
+        i = i + 1;
+    }
+    return 0;
+}

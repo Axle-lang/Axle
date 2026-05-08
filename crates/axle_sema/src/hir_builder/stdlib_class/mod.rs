@@ -93,7 +93,7 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, class_name: &str, span: Span) -> Op
     // `stdlib_handle_classes` set on `HirProgram` is the LLVM-level
     // marker that drives `hir_codegen::types` to lower `User(id)`
     // as `i32`. Single source of truth.
-    ctx.program.stdlib_handle_classes.insert(type_id);
+    ctx.program.add_stdlib_handle_class(type_id);
     ctx.naming.sigs.field_layouts.insert(type_id, layout);
 
     let mut method_ids =
@@ -119,10 +119,9 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, class_name: &str, span: Span) -> Op
     }
 
     // Back-fill the method list now that every method FunctionId is known.
-    // `program.push_type` already consumed the def; rewrite it in place.
-    if let Some((_, HirTypeDef::Class { methods: slot, .. })) =
-        ctx.program.types.get_mut(type_id.0 as usize)
-    {
+    // `program.add_type` already consumed the def; rewrite it in place
+    // through the V-04 mutator so the invariant guard is preserved.
+    if let Some(HirTypeDef::Class { methods: slot, .. }) = ctx.program.types_def_mut(type_id) {
         *slot = method_ids;
     }
 
@@ -137,7 +136,7 @@ fn lower_fields(
     let mut fields = Vec::with_capacity(export.fields.len());
     let mut layout = Vec::with_capacity(export.fields.len());
     for f in &export.fields {
-        let ty = lower_type_ref(ctx, &f.ty);
+        let ty = lower_type_ref(ctx, &f.ty, span);
         fields.push(HirField {
             name: f.name.clone(),
             ty: ty.clone(),
@@ -190,7 +189,7 @@ fn register_synthetic_ctor(
             params.push(HirParameter {
                 id: ctx.alloc_param_id(),
                 name: format!("arg{}", i),
-                ty: lower_type_ref(ctx, p_ty),
+                ty: lower_type_ref(ctx, p_ty, span),
                 ownership: axle_ast::OwnershipKind::default(),
                 span,
                 noalias: false,
@@ -214,6 +213,8 @@ fn register_synthetic_ctor(
         is_native: true,
         locals: Vec::new(),
         span,
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     let fid = ctx.program.push_function(hf);
     ctx.naming.ids.insert_function(ffi_symbol, fid);

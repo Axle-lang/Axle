@@ -52,6 +52,10 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         None
     };
     emit.state.current_class = f.kind.class().map(|tid| tid.0);
+    // Snapshot the function's FP mode so every `build_float_*`
+    // lowering can stamp the matching fast-math flag bundle on
+    // the resulting instruction.
+    emit.state.current_fp_mode = f.fp_mode;
     // Snapshot each local's sema-decided storage class so
     // `lower_variable_decl` can short-circuit alloca emission for
     // `Direct` locals (write-once, never address-taken). The pass
@@ -65,7 +69,12 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // emit `axle_arena_reset` without re-walking the HIR. A simple
     // recursive HirVisit picks up `ArenaAlloc` anywhere in the body
     // (statements, nested expressions, branches).
-    emit.state.function_uses_arena = function_body_uses_arena(&f.body);
+    //
+    // Stored as `Option<bool>` so the decision is distinguishable
+    // from the post-`reset_per_function_state` default `None`;
+    // `emit_arena_reset_if_used` debug-asserts the slot is `Some(_)`
+    // before consulting it.
+    emit.state.function_uses_arena = Some(function_body_uses_arena(&f.body));
 
     bind_parameters(&mut emit, llvm_fn, f)?;
 

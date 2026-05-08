@@ -18,6 +18,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// Per-problem build+run outcome: `(stdout, build_ms, run_ms)` on
+/// success, or an error message string on failure. Aliased so the
+/// concurrent worker collection below stays under clippy's
+/// `type_complexity` threshold.
+type ProblemOutcome = Result<(String, u128, u128), String>;
+
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -31,15 +37,34 @@ fn problems_dir() -> PathBuf {
     workspace_root().join("tests/samples/problems")
 }
 
-/// Process-wide lock — `axle_codegen::Compiler` and the in-proc LLD
-/// driver share per-process state that corrupts under parallel cargo
-/// test workers.
-static BUILD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
+/// Per-problem progress goes through the OS console device
+/// (`CONOUT$` on Windows, `/dev/tty` on Unix) instead of stderr so
+/// the stream stays visible even without `cargo test --
+/// --nocapture` (which is the default — cargo captures stderr
+/// and only releases it when the test finishes, defeating any
+/// `eprintln!`-based live log). The `OpenOptions` handle is
+/// guarded by a `Mutex` so worker threads' lines stay whole.
+/// Falls back to plain `eprintln!` when the console device is
+/// unavailable (CI runners without a controlling terminal).
 fn live_log(line: &str) {
-    if std::env::var_os("AXLE_TEST_QUIET").is_none() {
-        eprintln!("{}", line);
+    if std::env::var_os("AXLE_TEST_QUIET").is_some() {
+        return;
     }
+    use std::io::Write;
+    static CON: std::sync::OnceLock<std::sync::Mutex<Option<std::fs::File>>> =
+        std::sync::OnceLock::new();
+    let path = if cfg!(windows) { "CONOUT$" } else { "/dev/tty" };
+    let cell = CON.get_or_init(|| {
+        std::sync::Mutex::new(std::fs::OpenOptions::new().write(true).open(path).ok())
+    });
+    if let Ok(mut guard) = cell.lock() {
+        if let Some(f) = guard.as_mut() {
+            let _ = writeln!(f, "{}", line);
+            let _ = f.flush();
+            return;
+        }
+    }
+    eprintln!("{}", line);
 }
 
 /// Parse `solutions.txt` lines of the form `key = value`. `\n` inside
@@ -95,26 +120,17 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
 /// Per-problem run watchdog. A buggy compiled binary that loops
 /// forever (sema fold dropping a counter increment, codegen emitting
 /// `ret i8 0` from a non-Unit fn the OS then misreads, …) used to
-/// hang the entire test job. Anything correct in this suite finishes
-/// in well under a second; 10s is a generous buffer.
-const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// Best-effort kill of any leftover process holding `exe` open from
-/// a previous test run that was killed mid-execution (Ctrl-C, IDE
-/// stop, …). Without this, lld-link refuses to overwrite the file
-/// during the next compile and the test fails with a misleading
-/// "permission denied" error. Windows-only path via `taskkill /F /IM`.
-fn kill_stale_proc(exe: &Path) {
-    if let Some(name) = exe.file_name().and_then(|n| n.to_str()) {
-        let _ = Command::new("taskkill").args(["/F", "/IM", name]).output(); // ignore failure: typical case is "process not found"
-    }
-}
+/// hang the entire test job. Each correct binary finishes in well
+/// under a second when it has a core to itself; with the suite now
+/// fanning out across `available_parallelism()` workers the same
+/// binary can stretch to several seconds under contention. 30s is
+/// still tight enough to catch a true infinite loop without flaking
+/// on a busy CI host.
+const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Compile + run a single problem. Returns `(stdout_trimmed, build_ms,
 /// run_ms)`; on compile error the Result is Err(error_summary).
-fn build_and_run(key: &str) -> Result<(String, u128, u128), String> {
-    let _guard = BUILD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-
+fn build_and_run(key: &str) -> ProblemOutcome {
     let src_path = problems_dir().join(format!("{}.axle", key));
     let source =
         fs::read_to_string(&src_path).map_err(|e| format!("read {}: {}", src_path.display(), e))?;
@@ -122,11 +138,30 @@ fn build_and_run(key: &str) -> Result<(String, u128, u128), String> {
     let stem = key.replace('/', "_");
     let out_dir = std::env::temp_dir().join("axle_problems").join(&stem);
     let _ = fs::create_dir_all(&out_dir);
-    let exe = out_dir.join(format!("{}.exe", stem));
-
-    // Pre-compile cleanup: if an earlier run was killed mid-execution
-    // the exe may still be running and lock the file against overwrite.
-    kill_stale_proc(&exe);
+    // Best-effort sweep of any stale `<stem>_*.exe` left over from
+    // previous runs that crashed mid-execution (Ctrl-C, IDE stop).
+    // Locked files (an orphan still running) silently fail to
+    // delete — the new exe filename below is unique-per-run, so
+    // a leftover lock no longer blocks the build.
+    if let Ok(entries) = fs::read_dir(&out_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().map(|e| e == "exe").unwrap_or(false) {
+                let _ = fs::remove_file(&p);
+            }
+        }
+    }
+    // Per-run unique exe filename: PID + nanos suffix. Orphan
+    // processes from earlier killed runs (Ctrl-C / IDE stop) used
+    // to keep the well-known `<stem>.exe` locked, making lld-link
+    // fail the next build with "permission denied". Embedding a
+    // PID + timestamp suffix means each test run writes a fresh
+    // file and never races against a stale handle.
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let exe = out_dir.join(format!("{}_{}_{}.exe", stem, std::process::id(), nonce));
 
     let build_started = std::time::Instant::now();
     compile_to_binary(&source, &src_path.to_string_lossy(), &exe.to_string_lossy())
@@ -217,21 +252,69 @@ fn problems_match_expected_output() {
     let total_start = std::time::Instant::now();
     live_log(&format!("[problems] {} sample(s)", expectations.len()));
 
+    // Worker count: each problem compile spawns `lld-link.exe` plus
+    // a transient compiled binary, so we share the host's cores
+    // with the linker. `std::thread::available_parallelism` matches
+    // what cargo-test would have used had it been allowed to fan
+    // out at the test-fn granularity. `AXLE_PROBLEMS_THREADS=1`
+    // forces sequential mode for debugging.
+    let worker_count = std::env::var("AXLE_PROBLEMS_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .or_else(|| std::thread::available_parallelism().ok().map(|n| n.get()))
+        .unwrap_or(4)
+        .max(1);
+
+    // Stable input order so workers pull problems in BTreeMap key
+    // order; output is collected back in that same order before any
+    // failure reporting.
+    let work: Vec<(String, String)> = expectations
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work_ref = &work;
+    let next_ref = &next;
+
+    let results: Vec<ProblemOutcome> = std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(worker_count);
+        for _ in 0..worker_count {
+            handles.push(scope.spawn(move || {
+                let mut local: Vec<(usize, ProblemOutcome)> = Vec::new();
+                loop {
+                    let i = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if i >= work_ref.len() {
+                        break;
+                    }
+                    let (key, _expected) = &work_ref[i];
+                    local.push((i, build_and_run(key)));
+                }
+                local
+            }));
+        }
+        let mut combined: Vec<(usize, ProblemOutcome)> = Vec::new();
+        for h in handles {
+            combined.extend(h.join().expect("euler worker thread panicked"));
+        }
+        combined.sort_by_key(|(i, _)| *i);
+        combined.into_iter().map(|(_, r)| r).collect()
+    });
+
     let mut failures: Vec<Failure> = Vec::new();
     let mut passed = 0u32;
 
-    for (key, expected) in &expectations {
-        match build_and_run(key) {
+    for ((key, expected), result) in work.iter().zip(results.into_iter()) {
+        match result {
             Ok((stdout, build_ms, run_ms)) => {
                 if &stdout == expected {
                     passed += 1;
                     live_log(&format!(
-                        "  ✓ build {:>5} ms · run {:>5} ms · {}",
+                        "  ok build {:>5} ms | run {:>5} ms | {}",
                         build_ms, run_ms, key
                     ));
                 } else {
                     live_log(&format!(
-                        "  ✗ build {:>5} ms · run {:>5} ms · {} (got {:?}, expected {:?})",
+                        "  FAIL build {:>5} ms | run {:>5} ms | {} (got {:?}, expected {:?})",
                         build_ms, run_ms, key, stdout, expected
                     ));
                     failures.push(Failure {
@@ -244,7 +327,7 @@ fn problems_match_expected_output() {
                 }
             }
             Err(err) => {
-                live_log(&format!("  ✗ {} ({})", key, err));
+                live_log(&format!("  FAIL {} ({})", key, err));
                 failures.push(Failure {
                     key: key.clone(),
                     reason: err,

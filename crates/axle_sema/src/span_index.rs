@@ -182,6 +182,8 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: sp(src, 0, 8),
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         };
         let mut p = HirProgram::new();
         p.push_function(f);
@@ -217,6 +219,8 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: Span::new(0, 2),
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         };
         let mut p = HirProgram::new();
         p.push_function(f);

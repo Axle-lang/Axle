@@ -1,8 +1,7 @@
 // Test: `synchronized (lock) { ... }` emits axle_mutex_lock/unlock
-// around the body. Audit V4 §18 Phase H.4.
-//
-// The MVP runtime is advisory (counts acquires without blocking);
-// this sample proves sema + codegen accept the construct.
+// around the body. The MVP runtime is advisory (counts acquires
+// without blocking); this sample proves sema + codegen accept the
+// construct.
 
 class Guard {
     tag: i32,

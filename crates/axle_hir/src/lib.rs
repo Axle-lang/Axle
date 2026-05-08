@@ -32,6 +32,7 @@
 //!   `walk_hir_*` defaults.
 //!
 // === HIR modules ===
+pub mod analysis;
 pub mod builtins;
 pub mod expr;
 pub mod ids;
@@ -61,7 +62,7 @@ pub mod pattern;
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal, HirInterfaceMethod,
+    FpMode, HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal, HirInterfaceMethod,
     HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, SlotClass,
 };
 pub use stmt::{
@@ -122,6 +123,8 @@ mod tests {
             is_native: false,
             locals: Vec::new(),
             span: Span::dummy(),
+            fp_mode: crate::FpMode::default(),
+            may_throw: false,
         };
         let fid = p.push_function(f);
         assert_eq!(fid, FunctionId::new(0));
@@ -165,6 +168,8 @@ mod tests {
             is_native: false,
             locals: Vec::new(),
             span: Span::dummy(),
+            fp_mode: crate::FpMode::default(),
+            may_throw: false,
         });
 
         #[derive(Default)]

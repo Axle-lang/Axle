@@ -28,12 +28,13 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     // Widen `Bool` to its array storage shape (i8) when writing to an
     // array element so LLVM sees consecutive byte-wide stores and can
     // vectorise / memset / memcpy them.
-    let stored = if is_array_element_target(target) {
+    let stored = if super::super::array_storage::is_array_element_target(target) {
         super::super::array_storage::widen_to_storage(cg, v, target_ty)?
     } else {
         v
     };
-    cg.mcg.builder.build_store(ptr, stored)?;
+    let store_inst = cg.mcg.builder.build_store(ptr, stored)?;
+    cg.mcg.tbaa.attach_store(cg.context, store_inst, target_ty);
     refresh_local_cache_after_store(cg, target, v);
     record_gep_store_forwarding(cg, target, ptr, stored);
     Ok(v)
@@ -54,12 +55,14 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
         .mcg
         .builder
         .build_load(llvm_ty, ptr, labels::LL_CPD_LOAD)?;
+    cg.mcg.tbaa.attach_load(cg.context, current, result_ty);
     let rhs = cg.lower_expr(value)?;
     let combined = match op {
         CompoundOp::Arith(a) => apply_arith_op(cg, a, current, rhs, result_ty, labels::LL_CPD)?,
         CompoundOp::Bit(b) => apply_bit_op(cg, b, current, rhs, result_ty)?,
     };
-    cg.mcg.builder.build_store(ptr, combined)?;
+    let store_inst = cg.mcg.builder.build_store(ptr, combined)?;
+    cg.mcg.tbaa.attach_store(cg.context, store_inst, result_ty);
     refresh_local_cache_after_store(cg, target, combined);
     record_gep_store_forwarding(cg, target, ptr, combined);
     Ok(combined)
@@ -177,14 +180,6 @@ pub(super) fn refresh_local_cache_after_store<'ctx, 'hir>(
         }
         _ => {}
     }
-}
-
-/// `true` when the lvalue points at an array slot — the only case
-/// where storage may be wider than the HIR element type. Other lvalue
-/// shapes (locals, fields, derefs) follow the natural HIR mapping
-/// because the alloca / GEP was emitted with that exact type.
-fn is_array_element_target(lv: &HirLValue) -> bool {
-    matches!(lv, HirLValue::Index { .. })
 }
 
 /// Apply an `ArithOp` to two same-typed scalar values, dispatching

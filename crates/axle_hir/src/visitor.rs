@@ -8,6 +8,7 @@
 //! silently drop new shapes.
 
 use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirLValue, HirMatchArm};
+use crate::pattern::HirPattern;
 use crate::program::{HirFunction, HirLambda, HirProgram};
 use crate::stmt::{
     HirBlock, HirCatchClause, HirForPattern, HirResourceDecl, HirStmt, HirStmtKind, HirSwitchCase,
@@ -44,7 +45,17 @@ pub trait HirVisit {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         walk_hir_expr(self, expr);
+        self.visit_expr_post(expr);
     }
+
+    /// Post-order hook fired by the default [`Self::visit_expr`]
+    /// after children have been walked. Default no-op. Override
+    /// for bottom-up analyses (constant folding, type inference,
+    /// any pass that aggregates child results into a parent
+    /// summary). Visitors that override `visit_expr` keep full
+    /// control — they can call this manually if they want both
+    /// ordering hooks.
+    fn visit_expr_post(&mut self, _expr: &HirExpr) {}
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
         walk_hir_lvalue(self, lvalue);
@@ -343,10 +354,37 @@ pub fn walk_hir_switch_case<V: HirVisit + ?Sized>(v: &mut V, case: &HirSwitchCas
 }
 
 pub fn walk_hir_match_arm<V: HirVisit + ?Sized>(v: &mut V, arm: &HirMatchArm) {
+    walk_hir_pattern(v, &arm.pattern);
     if let Some(guard) = &arm.guard {
         v.visit_expr(guard);
     }
     v.visit_expr(&arm.body);
+}
+
+pub fn walk_hir_pattern<V: HirVisit + ?Sized>(v: &mut V, pattern: &HirPattern) {
+    match pattern {
+        HirPattern::Wildcard
+        | HirPattern::Binding(_)
+        | HirPattern::IntLiteral(_)
+        | HirPattern::BoolLiteral(_)
+        | HirPattern::CharLiteral(_)
+        | HirPattern::NullLiteral
+        | HirPattern::Unsupported(_) => {}
+        HirPattern::IntRange { lo, hi, .. } => {
+            v.visit_expr(lo);
+            v.visit_expr(hi);
+        }
+        HirPattern::Or(subs) => {
+            for sub in subs {
+                walk_hir_pattern(v, sub);
+            }
+        }
+        HirPattern::Struct { fields, .. } => {
+            for (_, sub) in fields {
+                walk_hir_pattern(v, sub);
+            }
+        }
+    }
 }
 
 pub fn walk_hir_field_init<V: HirVisit + ?Sized>(v: &mut V, init: &HirFieldInit) {
@@ -682,10 +720,37 @@ pub fn walk_hir_switch_case_mut<V: HirVisitMut + ?Sized>(v: &mut V, case: &mut H
 }
 
 pub fn walk_hir_match_arm_mut<V: HirVisitMut + ?Sized>(v: &mut V, arm: &mut HirMatchArm) {
+    walk_hir_pattern_mut(v, &mut arm.pattern);
     if let Some(guard) = &mut arm.guard {
         v.visit_expr(guard);
     }
     v.visit_expr(&mut arm.body);
+}
+
+pub fn walk_hir_pattern_mut<V: HirVisitMut + ?Sized>(v: &mut V, pattern: &mut HirPattern) {
+    match pattern {
+        HirPattern::Wildcard
+        | HirPattern::Binding(_)
+        | HirPattern::IntLiteral(_)
+        | HirPattern::BoolLiteral(_)
+        | HirPattern::CharLiteral(_)
+        | HirPattern::NullLiteral
+        | HirPattern::Unsupported(_) => {}
+        HirPattern::IntRange { lo, hi, .. } => {
+            v.visit_expr(lo);
+            v.visit_expr(hi);
+        }
+        HirPattern::Or(subs) => {
+            for sub in subs {
+                walk_hir_pattern_mut(v, sub);
+            }
+        }
+        HirPattern::Struct { fields, .. } => {
+            for (_, sub) in fields {
+                walk_hir_pattern_mut(v, sub);
+            }
+        }
+    }
 }
 
 pub fn walk_hir_field_init_mut<V: HirVisitMut + ?Sized>(v: &mut V, init: &mut HirFieldInit) {
@@ -776,5 +841,52 @@ mod tests {
         );
         IntZeroer.visit_expr(&mut lit);
         assert!(matches!(lit.kind, HirExprKind::IntLiteral(0)));
+    }
+
+    /// Records the order in which `visit_expr_post` fires, proving
+    /// (a) it runs for every node the default `visit_expr` walks,
+    /// (b) the order is post-order (children before parents).
+    #[derive(Default)]
+    struct PostOrderRecorder {
+        seen: Vec<u32>,
+    }
+
+    impl HirVisit for PostOrderRecorder {
+        fn visit_expr_post(&mut self, expr: &HirExpr) {
+            self.seen.push(expr.id.0);
+        }
+    }
+
+    #[test]
+    fn visit_expr_post_fires_post_order() {
+        let one = HirExpr::new(
+            HirNodeId::new(10),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(1),
+        );
+        let two = HirExpr::new(
+            HirNodeId::new(11),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(2),
+        );
+        let sum = HirExpr::new(
+            HirNodeId::new(12),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArithBinary(crate::expr::HirArithBinary {
+                op: crate::ops::ArithOp::Add,
+                lhs: Box::new(one),
+                rhs: Box::new(two),
+            }),
+        );
+
+        let mut r = PostOrderRecorder::default();
+        r.visit_expr(&sum);
+
+        // Children fire before the parent — that's the contract
+        // distinguishing `visit_expr_post` from `visit_expr`.
+        assert_eq!(r.seen, vec![10, 11, 12]);
     }
 }

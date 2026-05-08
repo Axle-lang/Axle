@@ -120,8 +120,7 @@ impl ScopeEnv {
     fn assert_invariant(&self) {
         debug_assert!(
             !self.frames.is_empty(),
-            "ScopeEnv invariant violated: frame stack is empty \
-             (audit L.1 / P-SEMA-15)"
+            "ScopeEnv invariant violated: frame stack is empty"
         );
     }
 

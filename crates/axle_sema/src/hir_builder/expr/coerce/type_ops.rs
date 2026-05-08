@@ -1,0 +1,339 @@
+//! `expr as T`, `expr is T`, `expr !is T`.
+//!
+//! The HIR `Cast` variant carries a [`CastKind`] that tells codegen
+//! which LLVM instruction to emit (integer widen / truncate,
+//! float-to-int, up / downcast, …). Picking the right kind requires
+//! both the source and target types to be known. We classify the
+//! simple numeric cases here; genuine reinterpret candidates (same
+//! shape, pointer ↔ pointer) get `Reinterpret`; everything else
+//! yields `None` and the caller emits a diagnostic.
+//!
+//! `TypeCheck` (positive) is the only AST variant — `!is` is
+//! parsed as `Unary(LogicalNot, TypeCheck(..))` by the infix
+//! handler. The `negated` param in the helper is kept for future
+//! extensions but only receives `false` from the current parser.
+
+use super::super::super::ctx::LowerCtx;
+use super::super::super::types::resolve_type;
+use super::super::convert_expression;
+use axle_ast::types::AxleType;
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck};
+
+pub fn cast(ctx: &mut LowerCtx, inner: &AstExpression, target: &AxleType, span: Span) -> HirExpr {
+    let source = convert_expression(ctx, inner);
+    let to = resolve_type(ctx, target, span);
+    // User↔User goes through a hierarchy-aware classifier first so
+    // we can distinguish upcast (safe Reinterpret) from downcast
+    // (rejected — needs RTTI we don't have yet) and from unrelated
+    // pairs (statically impossible match — invalid cast). The
+    // structural classifier `classify_cast` handles every other
+    // shape (numeric widen / truncate, pointer-pointer, …).
+    let kind = match classify_user_cast(ctx, &source.ty, &to) {
+        Some(UserCastVerdict::Reject(reason)) => {
+            let from_p = ctx.pretty_type(&source.ty);
+            let to_p = ctx.pretty_type(&to);
+            match reason {
+                UserCastReject::Downcast => ctx.err(
+                    crate::error::SemanticError::downcast_needs_rtti(&from_p, &to_p, span),
+                ),
+                UserCastReject::Unrelated => ctx.err(
+                    crate::error::SemanticError::cast_unrelated_classes(&from_p, &to_p, span),
+                ),
+            }
+            return ctx.make_error(span, to);
+        }
+        Some(UserCastVerdict::Accept(k)) => Some(k),
+        None => classify_cast(&source.ty, &to),
+    };
+    // Unclassifiable casts (`42 as bool`, `"x" as i32`) get a
+    // diagnostic rather than a silent LLVM bitcast — return an
+    // error-typed node so downstream passes don't cascade.
+    let Some(kind) = kind else {
+        let from_p = ctx.pretty_type(&source.ty);
+        let to_p = ctx.pretty_type(&to);
+        ctx.err(crate::error::SemanticError::invalid_cast(
+            &from_p, &to_p, span,
+        ));
+        return ctx.make_error(span, to);
+    };
+    ctx.make_expr(
+        span,
+        to.clone(),
+        HirExprKind::Cast(HirCastExpr {
+            expr: Box::new(source),
+            to,
+            kind,
+        }),
+    )
+}
+
+enum UserCastVerdict {
+    Accept(CastKind),
+    Reject(UserCastReject),
+}
+
+enum UserCastReject {
+    /// `child as Parent` is fine; `Parent as Child` needs a runtime
+    /// type tag (RTTI) before we can prove the conversion is sound.
+    Downcast,
+    /// Neither class is in the other's ancestor chain — the cast
+    /// can never succeed at runtime, so reject statically.
+    Unrelated,
+}
+
+/// User↔User cast classification using the class `base` chain. Peels
+/// pointer / arena wrappers from both sides so `let a : Animal* =
+/// dog as Animal*` is accepted (HeapOwned<Dog> → HeapOwned<Animal>
+/// when Dog has Animal in its base chain). Returns:
+///
+/// * `Some(Accept(Reinterpret))` for identity / upcast.
+/// * `Some(Reject(Downcast))` when target is a subclass of source.
+/// * `Some(Reject(Unrelated))` when neither side is in the other's
+///   chain.
+/// * `None` if the pair isn't a User↔User shape — the structural
+///   classifier handles those.
+fn classify_user_cast(ctx: &LowerCtx, from: &HirType, to: &HirType) -> Option<UserCastVerdict> {
+    let from_id = peel_user_id(from)?;
+    let to_id = peel_user_id(to)?;
+    if from_id == to_id {
+        return Some(UserCastVerdict::Accept(CastKind::Reinterpret));
+    }
+    // Upcast: `to` is in `from`'s base chain — child as Parent.
+    if ctx.is_subclass_or_same(from_id, to_id) {
+        return Some(UserCastVerdict::Accept(CastKind::Reinterpret));
+    }
+    // Downcast: `from` is in `to`'s base chain — Parent as Child.
+    if ctx.is_subclass_or_same(to_id, from_id) {
+        return Some(UserCastVerdict::Reject(UserCastReject::Downcast));
+    }
+    Some(UserCastVerdict::Reject(UserCastReject::Unrelated))
+}
+
+/// Peel pointer / arena / nullable wrappers down to a `User(id)`,
+/// or return `None` if the type isn't class-shaped.
+fn peel_user_id(ty: &HirType) -> Option<axle_hir::TypeId> {
+    match ty {
+        HirType::User(id) => Some(*id),
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner)
+        | HirType::Nullable(inner) => peel_user_id(inner),
+        HirType::ArenaRef(inner, _) => peel_user_id(inner),
+        _ => None,
+    }
+}
+
+pub fn type_check(
+    ctx: &mut LowerCtx,
+    inner: &AstExpression,
+    against: &AxleType,
+    negated: bool,
+    span: Span,
+) -> HirExpr {
+    let source = convert_expression(ctx, inner);
+    // `TypeCheck.against` requires a `TypeId`; only user types carry
+    // one. Primitive / structural targets (`x is i32`, `x is (int,int)`)
+    // are rejected here rather than falling back to a sentinel id
+    // that would silently reference whichever type occupies slot 0.
+    let resolved = resolve_type(ctx, against, span);
+    // Peel pointer / nullable / arena wrappers — `x is Dog` / `x is
+    // Dog*` / `x is Dog?` should all resolve to the underlying class
+    // id. The hierarchy walker on the codegen side reads the runtime
+    // tag through the receiver pointer regardless of the static
+    // wrapper shape.
+    let against_id = match peel_user_id(&resolved) {
+        Some(id) => id,
+        None => {
+            let found = ctx.pretty_type(&resolved);
+            ctx.err(crate::error::SemanticError::is_op_non_user_type(
+                &found, span,
+            ));
+            return ctx.make_error(span, HirType::Bool);
+        }
+    };
+    ctx.make_expr(
+        span,
+        HirType::Bool,
+        HirExprKind::TypeCheck(HirTypeCheck {
+            expr: Box::new(source),
+            against: against_id,
+            negated,
+        }),
+    )
+}
+
+/// Decide which [`CastKind`] lowers `from → to`, or `None` if the
+/// pair isn't a supported cast. Only genuine reinterpret candidates
+/// (same-shape identity, pointer ↔ pointer) get `Reinterpret`;
+/// everything else yields `None` so the caller can diagnose.
+fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
+    use HirType::*;
+    // Exact match is a no-op reinterpret — keeps `x as T` a trivial
+    // pass-through when `x: T`.
+    if from == to {
+        return Some(CastKind::Reinterpret);
+    }
+    let kind = match (from, to) {
+        (I8, I16) | (I8, I32) | (I8, I64) | (I16, I32) | (I16, I64) | (I32, I64) => {
+            CastKind::IntWidening
+        }
+        (I64, I32) | (I64, I16) | (I64, I8) | (I32, I16) | (I32, I8) | (I16, I8) => {
+            CastKind::IntTruncation
+        }
+        (I8, F32)
+        | (I8, F64)
+        | (I16, F32)
+        | (I16, F64)
+        | (I32, F32)
+        | (I32, F64)
+        | (I64, F32)
+        | (I64, F64) => CastKind::IntToFloat,
+        (F32, I8)
+        | (F32, I16)
+        | (F32, I32)
+        | (F32, I64)
+        | (F64, I8)
+        | (F64, I16)
+        | (F64, I32)
+        | (F64, I64) => CastKind::FloatToInt,
+        (F32, F64) => CastKind::FloatWidening,
+        // Pointer ↔ pointer is still a Reinterpret — the user is
+        // explicitly saying "treat this address as a different
+        // pointee type". User↔User shapes have already been classified
+        // via the hierarchy-aware path in `cast()`.
+        _ if is_pointer_like(from) && is_pointer_like(to) => CastKind::Reinterpret,
+        _ => return None,
+    };
+    Some(kind)
+}
+
+fn is_pointer_like(ty: &HirType) -> bool {
+    matches!(
+        ty,
+        HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::Borrow(_)
+            | HirType::ArenaRef(_, _)
+            | HirType::Nullable(_)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::{Expression, ExpressionKind, NodeId};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn int(v: i64) -> Expression {
+        Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
+    }
+
+    #[test]
+    fn i32_to_i64_is_widening() {
+        let mut ctx = LowerCtx::new();
+        let e = cast(&mut ctx, &int(1), &AxleType::I64, sp());
+        let HirExprKind::Cast(c) = e.kind else {
+            panic!();
+        };
+        assert_eq!(c.to, HirType::I64);
+        assert_eq!(c.kind, CastKind::IntWidening);
+    }
+
+    #[test]
+    fn i32_to_f64_is_int_to_float() {
+        let mut ctx = LowerCtx::new();
+        let e = cast(&mut ctx, &int(1), &AxleType::F64, sp());
+        let HirExprKind::Cast(c) = e.kind else {
+            panic!();
+        };
+        assert_eq!(c.kind, CastKind::IntToFloat);
+    }
+
+    /// Regression: `int → bool` must be rejected at sema with a
+    /// diagnostic; returning `HirExprKind::Error` keeps codegen
+    /// from lowering it to a stray LLVM bitcast.
+    #[test]
+    fn int_to_bool_cast_is_rejected() {
+        let mut ctx = LowerCtx::new();
+        let e = cast(&mut ctx, &int(1), &AxleType::Boolean, sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(ctx.errors.len(), 1);
+        assert!(
+            ctx.errors[0].message.contains("invalid cast"),
+            "expected invalid-cast diagnostic, got: {}",
+            ctx.errors[0].message,
+        );
+    }
+
+    /// Pointer ↔ pointer is still a legitimate Reinterpret — user
+    /// is explicitly saying "treat this address as a different
+    /// pointee type".
+    #[test]
+    fn pointer_to_pointer_cast_is_reinterpret() {
+        let mut ctx = LowerCtx::new();
+        // Resolve_type maps `ptr<i32>` via `AxleType::Pointer`.
+        let from_ty = AxleType::Pointer(Box::new(AxleType::I32));
+        let to_ty = AxleType::Pointer(Box::new(AxleType::I64));
+        let source = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
+        // Wrap the int in a fake pointer-typed HIR slot by round-
+        // tripping through resolve_type. Simpler: verify the
+        // classifier directly.
+        use crate::hir_builder::types::resolve_type;
+        let from = resolve_type(&mut ctx, &from_ty, sp());
+        let to = resolve_type(&mut ctx, &to_ty, sp());
+        let kind = super::classify_cast(&from, &to).expect("pointer cast should classify");
+        assert_eq!(kind, CastKind::Reinterpret);
+        // Silence the unused binding warning for `source`.
+        let _ = source;
+    }
+
+    #[test]
+    fn type_check_has_bool_type() {
+        let mut ctx = LowerCtx::new();
+        // `type_check` requires a registered user type as the
+        // target; primitive / unresolved targets produce `HirExpr::Error`.
+        ctx.naming
+            .ids
+            .insert_type("Animal".into(), axle_hir::TypeId::new(0));
+        let ty = AxleType::Named {
+            name: "Animal".into(),
+            generic_args: vec![],
+        };
+        let e = type_check(&mut ctx, &int(1), &ty, false, sp());
+        assert_eq!(e.ty, HirType::Bool);
+        let HirExprKind::TypeCheck(t) = e.kind else {
+            panic!();
+        };
+        assert!(!t.negated);
+    }
+
+    #[test]
+    fn type_check_not_has_negated_flag() {
+        let mut ctx = LowerCtx::new();
+        ctx.naming
+            .ids
+            .insert_type("Animal".into(), axle_hir::TypeId::new(0));
+        let ty = AxleType::Named {
+            name: "Animal".into(),
+            generic_args: vec![],
+        };
+        let e = type_check(&mut ctx, &int(1), &ty, true, sp());
+        let HirExprKind::TypeCheck(t) = e.kind else {
+            panic!();
+        };
+        assert!(t.negated);
+    }
+
+    #[test]
+    fn type_check_against_primitive_emits_error() {
+        let mut ctx = LowerCtx::new();
+        let e = type_check(&mut ctx, &int(1), &AxleType::I32, false, sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(ctx.errors.len(), 1);
+    }
+}

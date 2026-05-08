@@ -46,14 +46,14 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
         params.push(HirParameter {
             id: ctx.alloc_param_id(),
             name: format!("arg{}", i),
-            ty: lower_type_ref(ctx, p_ty),
+            ty: lower_type_ref(ctx, p_ty, span),
             ownership: axle_ast::OwnershipKind::default(),
             span,
             noalias: false,
             slot_class: axle_hir::SlotClass::default(),
         });
     }
-    let return_type = lower_type_ref(ctx, &export.return_type);
+    let return_type = lower_type_ref(ctx, &export.return_type, span);
     let hf = HirFunction {
         kind: axle_hir::HirFunctionKind::Free,
         id: FunctionId::new(0),
@@ -66,6 +66,8 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
         is_native: true,
         locals: Vec::new(),
         span,
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
     };
     let fid = ctx.program.push_function(hf);
     // Register under the unmangled name so `foo(...)` in user code

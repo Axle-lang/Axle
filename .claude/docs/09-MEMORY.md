@@ -89,7 +89,7 @@ TypeScript's `readonly`. It does not change ownership or generated
 code:
 
 - Sema emits **E0281** when a `mut<T>` parameter is never mutated
-  in the body (implementation: `ownership::mutate::check`).
+  in the body (implementation: `checks::ownership::mutate::check`).
 - Sema emits an error when a non-`mut` borrowed parameter is
   written to (implementation: `lvalue` lowerer with
   `SymbolKind::Param` + `Mutability::Const`).
@@ -110,7 +110,7 @@ The callee consumes the object; subsequent uses in the caller are
 rejected.
 
 - Sema emits **E0280** when an `own<T>` parameter is used more than
-  once inside the body (`ownership::consume::check` — one count
+  once inside the body (`checks::ownership::consume::check` — one count
   per `HirExprKind::Param(id)` and `HirLValue::Param(id)`).
 - Return values that close over an `own<T>` escape the callee
   frame; escape analysis sees the flow and leaves the allocation
@@ -188,7 +188,7 @@ The common path is reset: an HTTP worker serves 100 000 requests
 by bumping + resetting inside the same 64 KiB chunk, never hitting
 `malloc` after warm-up.
 
-### 3.4 When the compiler emits `axle_arena_reset` (audit P5 Tâche F)
+### 3.4 When the compiler emits `axle_arena_reset`
 
 Codegen emits exactly one `call void @axle_arena_reset()` per
 return point of every function that contains at least one
@@ -205,8 +205,7 @@ fall-through) does NOT emit a reset — there is no clean exit
 to land on.
 
 Granularity: per-function reset, not per-scope. Nested arena
-scopes (`arena { … }`) would require a finer hook. They are
-on the queued audit work, not in this revision.
+scopes (`arena { … }`) would require a finer hook — deferred.
 
 ---
 
@@ -263,10 +262,10 @@ otherwise).
 
 ### 5.1 Where it runs
 
-`axle_sema::hir_builder::escape::promote_stack_allocations`
-(audit v5 Phase J — the walker is a `HirVisit` implementation).
-Runs inside `build_with_ctx` after `lower_declarations` and before
-the other HIR checks.
+`axle_sema::hir_builder::transforms::escape::promote_stack_allocations` —
+the walker is a `HirVisit` implementation. Runs inside
+`build_with_ctx` after `lower_declarations` and before the other
+HIR checks.
 
 ### 5.2 What it does
 
@@ -278,7 +277,7 @@ Two sub-passes per function body:
    - Returned from the function (return / throw).
    - Passed as an argument to a call **whose callee parameter
      could plausibly retain it** — i.e. `Owned`, `Shared`, or an
-     unknown target (audit P5 Tâche E). `Borrowed` / `Mutable`
+     unknown target. `Borrowed` / `Mutable`
      params don't escape, so a `new T(...)` flowing into a
      read-only borrow stays on the stack.
    - Stored in a struct field (via field assignment or `StructInit`).
@@ -433,11 +432,11 @@ pub enum HirType {
 preregister_ids         // names + FunctionId / TypeId
 preregister_signatures  // return types → fn_return_types
 lower_declarations      // AST → HIR
-escape::promote_stack_allocations   // HirVisit / HirVisitMut
-ownership::{consume,mutate,flow}::check  // E0280 / E0281 / E0501-E0508
-exception_check::check                   // E0005
-return_type::check + flow::check + range_check::check
-                                         // E0001 / E0008 / E0009 / E0013 / E0517
+transforms::escape::promote_stack_allocations   // HirVisit / HirVisitMut
+checks::ownership::{consume,mutate,flow}::check  // E0280 / E0281 / E0501-E0508
+checks::exception_check::check                   // E0005
+checks::return_type::check + checks::flow::check + checks::range_check::check
+                                                 // E0001 / E0008 / E0009 / E0013 / E0517
 ```
 
 ### 9.3 Runtime symbols (in `axle_common::abi::symbol`)
@@ -461,8 +460,8 @@ return_type::check + flow::check + range_check::check
 - [x] Refcount runtime (`axle_runtime::refcount`) — 16 B header, AtomicU64 strong + weak.
 - [x] HIR variants for the four alloc kinds + refcount ops.
 - [x] `HirAllocBuilder` in codegen — single entry point for Heap / Stack / Arena / Shared.
-- [x] Escape analysis (`escape::promote_stack_allocations`) — HIR-based, HirVisit.
-- [x] Ownership diagnostics (E0280 / E0281 / E0501-E0508) — `ownership::{consume,mutate,flow}` via HirVisit.
+- [x] Escape analysis (`transforms::escape::promote_stack_allocations`) — HIR-based, HirVisit.
+- [x] Ownership diagnostics (E0280 / E0281 / E0501-E0508) — `checks::ownership::{consume,mutate,flow}` via HirVisit.
 - [x] Shared-concat / string concat via `RuntimeCall` builder.
 - [x] `defer` stack + LIFO flush at `return`.
 - [ ] **Arena scope pinning at function entry / exit** — today arenas are per-thread; per-request reset is wired in the HTTP runtime, but the compiler doesn't emit `axle_arena_reset` at request boundaries automatically. Roadmap item.

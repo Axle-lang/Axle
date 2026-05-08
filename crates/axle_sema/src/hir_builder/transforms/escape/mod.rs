@@ -45,6 +45,14 @@ use promoter::StackPromoter;
 /// `functions` vec (which we already split mutably).
 pub(super) type CalleeOwnershipMap = Vec<Vec<OwnershipKind>>;
 
+/// Class-method dispatch table indexed by `TypeId.0`. Each inner
+/// vec holds the `FunctionId.0` for `MethodId.0` slots in the
+/// class's method table. Lets the escape collector resolve
+/// `HirCallTarget::Method { class, method }` to a
+/// `FunctionId` and consult [`CalleeOwnershipMap`] uniformly with
+/// the `Function` case.
+pub(super) type MethodFidMap = Vec<Vec<u32>>;
+
 /// Rewrite all non-escaped `HeapAlloc` nodes in `program` to `StackAlloc`.
 ///
 /// Called from `build_with_ctx` after the full HIR is built.
@@ -60,6 +68,21 @@ pub fn promote_stack_allocations(program: &mut HirProgram) {
         .map(|f| f.params.iter().map(|p| p.ownership).collect())
         .collect();
 
+    // Build a TypeId → method-FunctionId table so the collector
+    // can resolve `HirCallTarget::Method { class, method }` to a
+    // FunctionId and consult `callee_ownership` uniformly.
+    // Non-class types fill an empty vec — the lookup is bounds-checked.
+    let method_fids: MethodFidMap = program
+        .types
+        .iter()
+        .map(|(_, def)| match def {
+            axle_hir::HirTypeDef::Class { methods, .. } => {
+                methods.iter().map(|fid| fid.0).collect()
+            }
+            _ => Vec::new(),
+        })
+        .collect();
+
     let HirProgram {
         functions,
         lambdas,
@@ -67,11 +90,11 @@ pub fn promote_stack_allocations(program: &mut HirProgram) {
         ..
     } = program;
     for function in functions.iter_mut() {
-        let escaped = collect_escaped_block(&function.body, &callee_ownership);
+        let escaped = collect_escaped_block(&function.body, &callee_ownership, &method_fids);
         StackPromoter::new(escaped, stdlib_handle_classes).visit_block(&mut function.body);
     }
     for lambda in lambdas.iter_mut() {
-        let escaped = collect_escaped_block(&lambda.body, &callee_ownership);
+        let escaped = collect_escaped_block(&lambda.body, &callee_ownership, &method_fids);
         StackPromoter::new(escaped, stdlib_handle_classes).visit_block(&mut lambda.body);
     }
 }

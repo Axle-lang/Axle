@@ -12,6 +12,7 @@
 //! `EmitState` is held as a sub-field of `ProgramCodegen` (`cg.state`)
 //! so downstream call sites read `cg.state.locals` etc.
 
+use super::super::optimization::lifetime::LifetimeSlot;
 use super::super::slot;
 use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicValueEnum, PointerValue};
@@ -116,6 +117,12 @@ pub(crate) struct EmitState<'ctx> {
     /// Consumed by `aggregates::this_expr` — keeps lowering free of
     /// the hardcoded `ParamId(0)` assumption.
     pub(crate) current_this: Option<u32>,
+    /// Floating-point precision contract of the function currently
+    /// being emitted. Set from `f.fp_mode` at the start of
+    /// `emit_body`; consulted by `optimization::fast_math::apply_to_*`
+    /// at every `build_float_*` site to stamp the matching LLVM
+    /// fast-math flag bundle. Default `Contract` matches `FpMode::default()`.
+    pub(crate) current_fp_mode: axle_hir::FpMode,
     /// `LocalId.0` → its storage slot.
     ///
     /// A single map per category (idem `params`) so the
@@ -123,6 +130,25 @@ pub(crate) struct EmitState<'ctx> {
     /// distinction lives in the type system rather than across two
     /// parallel HashMaps that readers had to cascade through.
     pub(crate) locals: HashMap<u32, slot::LocalSlot<'ctx>>,
+    /// `LocalId.0` → static element count of the heap buffer the
+    /// local addresses, when sema lowered the var-decl from a
+    /// `T[N]` / `T[N](v)` form with a constant N. Populated by
+    /// `var_decl::lower_variable_decl` from the init expression's
+    /// `HirExprKind::ArrayRepeat { count: const }` /
+    /// `MallocArray { count: const }` shape.
+    ///
+    /// Consumed by `mem::index::compute_index_gep`: when the
+    /// receiver is a `Local(id)` registered here, the GEP uses
+    /// the `[N x elem]` two-index typed shape instead of a flat
+    /// byte/elem GEP. The typed shape preserves the buffer-size
+    /// info that LLVM's SCEV / IndVarSimplify uses to widen i32
+    /// inductions to i64 + tighten the LV cost model — without it
+    /// LV mis-vectorises strided-store loops (e.g. sieve of
+    /// Eratosthenes) into N-way scatter, which scalarises on
+    /// x86-64 and ends up slower than the original scalar loop.
+    /// clang and rustc reach the same IR shape natively because
+    /// their array indexing always emits typed GEPs.
+    pub(crate) heap_buf_sizes: HashMap<u32, u64>,
     /// `ParamId.0` → its storage slot. See [`slot::ParamSlot`] for
     /// the `Direct` vs `Alloca` rules; `param_analysis::mutated_param_ids`
     /// is the source of truth for which kind a given param gets.
@@ -141,13 +167,30 @@ pub(crate) struct EmitState<'ctx> {
     /// any try-scope). See [`TryScope`] for the scope payload —
     /// slot allocas + dispatch BB.
     pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
-    /// Set when the function being lowered
-    /// contains any `HirExprKind::ArenaAlloc`. `lower_return` and
-    /// `emit_default_return` honour this by emitting a single
-    /// `axle_arena_reset()` runtime call right before the
-    /// terminator, so the bump-pointer arena's chunks return to the
-    /// freelist instead of leaking across calls.
-    pub(crate) function_uses_arena: bool,
+    /// Per-function arena-usage decision.
+    ///
+    /// - `None` (default) — body has not been scanned yet for the
+    ///   current function. Reading this slot before
+    ///   `emit_body::pre_scan_arena_usage` runs is a bug; every
+    ///   `emit_arena_reset_if_used` call site `debug_assert!`s on
+    ///   `Some(_)` so a regression that flushes a return before
+    ///   the pre-scan ran is caught immediately rather than
+    ///   silently emitting (or not emitting) the wrong runtime call.
+    /// - `Some(true)` — body contains at least one
+    ///   `HirExprKind::ArenaAlloc`. Every return / throw / unwind
+    ///   path emits a single `axle_arena_reset()` runtime call
+    ///   right before the terminator so the bump-pointer arena's
+    ///   chunks return to the freelist instead of leaking across
+    ///   calls.
+    /// - `Some(false)` — body never touches the arena. The
+    ///   `emit_arena_reset_if_used` short-circuit costs zero IR.
+    ///
+    /// Reset to `None` between functions via the
+    /// `EmitState::default()` baseline that
+    /// `reset_per_function_state` installs; explicitly populated
+    /// at the start of `emit_body` from
+    /// `function_body_uses_arena(&f.body)`.
+    pub(crate) function_uses_arena: Option<bool>,
     /// LLVM-side cleanup stack ran on `return` / `throw`. Each
     /// `synchronized` block pushes a `MutexUnlock` cleanup; the
     /// terminator paths walk the stack top-to-bottom and emit a
@@ -252,7 +295,7 @@ pub(crate) struct EmitState<'ctx> {
     /// cache (a numerically-aliased index could overwrite); any
     /// non-pure call clears it (alias-leaking through pointer
     /// arguments); block change clears it (the cache is BB-scoped).
-    pub(crate) gep_value_cache: HashMap<usize, BasicValueEnum<'ctx>>,
+    pub(crate) gep_value_cache: HashMap<u64, BasicValueEnum<'ctx>>,
     /// Per-basic-block arithmetic CSE: `(op_tag, lhs_id, rhs_id)` →
     /// previously emitted result. Key components:
     ///   * `op_tag`  — discriminant of the [`ArithOp`] (one byte) so
@@ -279,16 +322,51 @@ pub(crate) struct EmitState<'ctx> {
     /// IR may rely on, and reusing a previously emitted FP add
     /// across distant uses can mask UB the user wanted to keep.
     pub(crate) arith_cache: HashMap<ArithCacheKey, BasicValueEnum<'ctx>>,
+    /// Stack-alloca slots registered for `@llvm.lifetime.{start,end}`
+    /// emission (audit 3.1.8 / 3.1.9). Every
+    /// [`super::super::ProgramCodegen::build_entry_alloca`] call
+    /// pushes its slot; every clean function-exit
+    /// ([`super::super::exit::ExitReason`]) pops the whole vec and
+    /// emits a matching `lifetime.end`. Reset to empty between
+    /// functions through the `Default` impl.
+    pub(crate) lifetime_slots: Vec<LifetimeSlot<'ctx>>,
 }
 
 /// Key for the per-block arithmetic CSE cache. `op_tag` is the
 /// numeric discriminant of [`axle_hir::ArithOp`], `lhs_id` /
-/// `rhs_id` are SSA pointer-identity (`LLVMValueRef as usize`).
+/// `rhs_id` are SSA pointer-identity (`LLVMValueRef as u64`). Using
+/// `u64` (not `usize`) keeps the keys 64-bit on 32-bit hosts so the
+/// cache stays sound regardless of host pointer width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ArithCacheKey {
     pub op_tag: u8,
-    pub lhs_id: usize,
-    pub rhs_id: usize,
+    pub lhs_id: u64,
+    pub rhs_id: u64,
+}
+
+impl ArithCacheKey {
+    /// Stable u8 tag for an [`axle_hir::ArithOp`] — co-located with the
+    /// cache key so adding a new variant fails to compile here rather
+    /// than silently producing collisions in the CSE table. Audit
+    /// Phase F5 moved this off `ops/mod.rs::arith_op_tag`.
+    pub(crate) fn op_tag(op: axle_hir::ArithOp) -> u8 {
+        match op {
+            axle_hir::ArithOp::Add => 0,
+            axle_hir::ArithOp::Sub => 1,
+            axle_hir::ArithOp::Mul => 2,
+            axle_hir::ArithOp::Div => 3,
+            axle_hir::ArithOp::Mod => 4,
+        }
+    }
+
+    /// Build a cache key from `(op, lhs_id, rhs_id)`.
+    pub(crate) fn for_op(op: axle_hir::ArithOp, lhs_id: u64, rhs_id: u64) -> Self {
+        Self {
+            op_tag: Self::op_tag(op),
+            lhs_id,
+            rhs_id,
+        }
+    }
 }
 
 /// Key for the per-block GEP CSE cache. Identity-based — two GEPs
@@ -296,14 +374,14 @@ pub(crate) struct ArithCacheKey {
 /// SSA pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct GepCacheKey {
-    pub base: usize,
+    pub base: u64,
     /// For array index GEPs this is the SSA value-ref of the index
     /// expression. For struct/tuple field GEPs (`struct_field == true`)
     /// it is the literal field index — those are u32 constants, so
     /// reusing the same field name in the same block must hit the
     /// cache regardless of how the index was first lowered.
-    pub index: usize,
-    pub elem_ty: usize,
+    pub index: u64,
+    pub elem_ty: u64,
     /// `true` for the two-index `[0, i]` shape used by
     /// fixed-length arrays; `false` for the flat `[i]` shape used
     /// by every other pointer wrapper. Distinct shapes don't share

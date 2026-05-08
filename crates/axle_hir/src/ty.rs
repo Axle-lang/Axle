@@ -90,6 +90,14 @@ pub enum HirType {
     // === Range (as produced by `start..end` / `start..=end`) ===
     Range(Box<HirType>),
 
+    // === SIMD vector types ===
+    /// Fixed-lane SIMD vector — `f32x8`, `i32x4`, … Lowers to LLVM
+    /// `<lanes x elem>`. `elem` must be a numeric scalar primitive.
+    Vec {
+        elem: Box<HirType>,
+        lanes: u32,
+    },
+
     // === User-defined types ===
     /// Reference to a Struct/Class/Interface/Enum/Alias by interned id.
     User(TypeId),
@@ -176,6 +184,47 @@ impl HirType {
         )
     }
 
+    /// Recursively strip every memory-aware pointer wrapper
+    /// (`HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef`) and
+    /// return the addressable root underneath — typically `User`,
+    /// `Array`, `Tuple`, `Nullable`, or a primitive. **Does not
+    /// peel `Nullable`**: that is a value-level option carrying
+    /// its own runtime tag, not a memory indirection. Callers
+    /// that need to look through `Nullable` (e.g. RTTI on
+    /// `Nullable<Foo>` to recover the class id) should recurse
+    /// into the inner type explicitly after calling this method.
+    pub fn peel_to_addressable_root(&self) -> &HirType {
+        match self {
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::Borrow(inner)
+            | HirType::ArenaRef(inner, _) => inner.peel_to_addressable_root(),
+            // Every other variant is the addressable root: an
+            // exhaustive list — wildcard would silently absorb
+            // future variants and break the strict workspace lint.
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::Error => self,
+        }
+    }
+
     /// Strip exactly one pointer wrapper (`HeapOwned` / `HeapShared`
     /// / `Borrow` / `ArenaRef`). Returns `None` for non-pointer
     /// types — including `Nullable`, which is a value-level option
@@ -206,6 +255,7 @@ impl HirType {
             | HirType::AsyncFuture(_)
             | HirType::Nullable(_)
             | HirType::Range(_)
+            | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::Error => None,
         }
@@ -240,6 +290,7 @@ impl HirType {
             | HirType::Future(_)
             | HirType::AsyncFuture(_)
             | HirType::Range(_)
+            | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::Error => None,
         }
@@ -278,6 +329,7 @@ impl HirType {
                 | HirType::AsyncFuture(_)
                 | HirType::Nullable(_)
                 | HirType::Range(_)
+                | HirType::Vec { .. }
                 | HirType::User(_)
                 | HirType::Error) => inner_ty,
             }),
@@ -297,6 +349,7 @@ impl HirType {
             | HirType::Future(_)
             | HirType::AsyncFuture(_)
             | HirType::Range(_)
+            | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::Error => None,
         }
@@ -331,6 +384,23 @@ mod tests {
         };
         let b = a.clone();
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn peel_to_addressable_root_strips_nested_wrappers() {
+        // Borrow<HeapOwned<ArenaRef<I32>>> → I32
+        let inner = HirType::I32;
+        let arena = HirType::ArenaRef(Box::new(inner.clone()), ArenaId::new(0));
+        let owned = HirType::HeapOwned(Box::new(arena));
+        let borrowed = HirType::Borrow(Box::new(owned));
+        assert_eq!(borrowed.peel_to_addressable_root(), &HirType::I32);
+
+        // Plain primitive returns itself.
+        assert_eq!(HirType::Bool.peel_to_addressable_root(), &HirType::Bool);
+
+        // Nullable is NOT peeled — it's a value-level option.
+        let nullable = HirType::Nullable(Box::new(HirType::I32));
+        assert_eq!(nullable.peel_to_addressable_root(), &nullable);
     }
 
     #[test]
@@ -371,6 +441,21 @@ mod tests {
         assert_eq!(p_arr.peel_indexable(), Some(&HirType::I64));
         assert_eq!(p_elem.peel_indexable(), Some(&HirType::I64));
         assert_eq!(HirType::Bool.peel_indexable(), None);
+    }
+
+    #[test]
+    fn simd_vec_variant_round_trips() {
+        let v = HirType::Vec {
+            elem: Box::new(HirType::F32),
+            lanes: 8,
+        };
+        assert_eq!(v.clone(), v);
+        assert!(!v.is_pointer_like());
+        assert!(!v.is_numeric());
+        assert_eq!(v.peel_array(), None);
+        assert_eq!(v.peel_indexable(), None);
+        assert_eq!(v.peel_pointer(), None);
+        assert_eq!(v.peel_to_addressable_root(), &v);
     }
 
     #[test]

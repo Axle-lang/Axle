@@ -8,6 +8,7 @@
 
 use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
 use axle_hir::{HirExpr, HirLValue};
 use inkwell::values::PointerValue;
@@ -24,18 +25,8 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
     lv: &HirLValue,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     match lv {
-        HirLValue::Local(id) => cg
-            .state
-            .locals
-            .get(&id.0)
-            .ok_or_else(|| internal_err(msg::local_not_bound("lvalue", id.0)))?
-            .as_alloca(),
-        HirLValue::Param(id) => cg
-            .state
-            .params
-            .get(&id.0)
-            .ok_or_else(|| internal_err(msg::param_not_bound("lvalue", id.0)))?
-            .as_alloca(),
+        HirLValue::Local(id) => cg.resolve_local(*id, ctx_hint::LVALUE)?.as_alloca(),
+        HirLValue::Param(id) => cg.resolve_param(*id, ctx_hint::LVALUE)?.as_alloca(),
         HirLValue::Deref(expr) => {
             let v = cg.lower_expr(expr)?;
             Ok(v.into_pointer_value())

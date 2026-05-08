@@ -77,10 +77,64 @@ pub fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> Hir
         .iter()
         .map(|a| expr::convert_expression(ctx, a))
         .collect();
+    // Pre-resolve the base class + ctor at sema time so codegen
+    // reads them straight off the HIR instead of re-walking the
+    // class_bases / constructors indices for every super(args)
+    // site. `None` placeholders are kept for the diagnostic-only
+    // path (super(...) outside a derived class — already E0001'd
+    // above).
+    let (base_class, base_ctor) = resolve_super_target(ctx);
     HirStmt::new(
-        HirStmtKind::SuperCall(axle_hir::HirSuperCall { args: hir_args }),
+        HirStmtKind::SuperCall(axle_hir::HirSuperCall {
+            args: hir_args,
+            base_class,
+            base_ctor,
+        }),
         span,
     )
+}
+
+/// Resolve `(base_class, base_ctor)` for a `super(args)` site.
+/// Returns `(None, None)` when the surrounding context has no
+/// derived class or no base ctor.
+fn resolve_super_target(
+    ctx: &super::super::ctx::LowerCtx,
+) -> (Option<axle_hir::TypeId>, Option<axle_hir::FunctionId>) {
+    let Some(current_class) = ctx.current_class else {
+        return (None, None);
+    };
+    let Some((_, def)) = ctx.program.types.get(current_class.0 as usize) else {
+        return (None, None);
+    };
+    let base_class = match def {
+        axle_hir::HirTypeDef::Class { base, .. } => *base,
+        _ => None,
+    };
+    let Some(base) = base_class else {
+        return (None, None);
+    };
+    // Walk the base chain : the constructor may live on a more
+    // distant ancestor if the immediate base inherits one. The
+    // codegen lookup walks `constructors` directly on the resolved
+    // base ; `method_tables` holds only declared methods so we
+    // need to climb until we hit a class with `__ctor` registered.
+    let mut probe = Some(base);
+    while let Some(c) = probe {
+        if let Some(table) = ctx.naming.sigs.method_tables.get(&c) {
+            if let Some(entry) = table.get(axle_hir::naming::CTOR_NAME) {
+                return (Some(base), Some(entry.function));
+            }
+        }
+        probe = ctx
+            .program
+            .types
+            .get(c.0 as usize)
+            .and_then(|(_, d)| match d {
+                axle_hir::HirTypeDef::Class { base, .. } => *base,
+                _ => None,
+            });
+    }
+    (Some(base), None)
 }
 
 pub fn unset(ctx: &mut LowerCtx, name: &str, span: Span) -> HirStmt {
@@ -139,7 +193,7 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let a = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
         let s = super_call(&mut ctx, &[a], sp());
-        let HirStmtKind::SuperCall(axle_hir::HirSuperCall { args }) = s.kind else {
+        let HirStmtKind::SuperCall(axle_hir::HirSuperCall { args, .. }) = s.kind else {
             panic!();
         };
         assert_eq!(args.len(), 1);

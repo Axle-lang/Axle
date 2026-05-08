@@ -2,8 +2,8 @@
 //! Tests all sample .axle files organized in tests/samples/ directory
 
 use axle_cli::pipeline::{
-    analyze_capturing_with_opts, compile_emit_with_opts, run_check_pipeline, AnalysisOutcome,
-    EmitKind, PipelineOptions,
+    analyze_capturing, compile_emit_with_opts, run_check_pipeline, AnalysisOutcome, EmitKind,
+    PipelineOptions,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -85,17 +85,6 @@ fn expected_error_code(source: &str) -> Option<String> {
     None
 }
 
-/// `// REQUIRES_FLOW_OWNERSHIP` opts a sample into the
-/// flow-sensitive ownership tracker (off by default).
-/// Used by samples that exercise E0501/E0504/E0505/E0506/E0508
-/// — they only fail with the tracker enabled.
-fn requires_flow_ownership(source: &str) -> bool {
-    source
-        .lines()
-        .take(20)
-        .any(|line| line.trim_start().starts_with("// REQUIRES_FLOW_OWNERSHIP"))
-}
-
 /// Compile `source` to an executable in a per-sample temp dir and
 /// return the resulting path. Windows-only — the linker path
 /// embedded in the codegen assumes an MSVC toolchain. Serialised
@@ -160,31 +149,70 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
         let exe = compile_sample_to_exe(&name, &source, &path.to_string_lossy());
         let compile_ms = started.elapsed().as_millis();
         let run_started = std::time::Instant::now();
-        // Capture stdout/stderr instead of inheriting them so the
-        // sample's `println(...)` output doesn't pollute `cargo test`
-        // output. Set `AXLE_TEST_SHOW_STDOUT=1` to forward it again
-        // for debugging a specific runtime failure.
-        let output = if std::env::var_os("AXLE_TEST_SHOW_STDOUT").is_some() {
-            Command::new(&exe)
-                .status()
-                .map(|s| (s.code(), Vec::new(), Vec::new()))
-        } else {
-            Command::new(&exe)
-                .output()
-                .map(|o| (o.status.code(), o.stdout, o.stderr))
+        // Per-sample watchdog: a deadlocking spawn/await/synchronized
+        // sample used to freeze the entire test job since
+        // `Command::output()` waits forever for the child. Bound the
+        // run to RUN_TIMEOUT and surface a typed failure instead.
+        const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+        let mut child = match Command::new(&exe)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(e) => panic!("failed to spawn {}: {}", exe.display(), e),
         };
-        let (actual, stdout, stderr) =
-            output.unwrap_or_else(|e| panic!("failed to run {}: {}", exe.display(), e));
+        let deadline = run_started + RUN_TIMEOUT;
+        let mut timed_out = false;
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) => {
+                    if std::time::Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        timed_out = true;
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(e) => panic!("wait {}: {}", exe.display(), e),
+            }
+        }
+        let (actual, stdout, stderr) = if timed_out {
+            (None::<i32>, Vec::new(), Vec::new())
+        } else {
+            let out = child
+                .wait_with_output()
+                .unwrap_or_else(|e| panic!("wait_with_output {}: {}", exe.display(), e));
+            (out.status.code(), out.stdout, out.stderr)
+        };
         let run_ms = run_started.elapsed().as_millis();
+        if timed_out {
+            live_log(&format!(
+                "  FAIL build {:>5} ms | run {:>4} ms | {} (TIMEOUT after {}s)",
+                compile_ms,
+                run_ms,
+                name,
+                RUN_TIMEOUT.as_secs(),
+            ));
+            failures.push(format!(
+                "{}: run timeout (>{}s)",
+                name,
+                RUN_TIMEOUT.as_secs()
+            ));
+            let _ = fs::remove_file(&exe);
+            continue;
+        }
         if actual == Some(expected) {
             checked += 1;
             live_log(&format!(
-                "  ✓ build {:>5} ms · run {:>4} ms · {} (exit {})",
+                "  ok build {:>5} ms | run {:>4} ms | {} (exit {})",
                 compile_ms, run_ms, name, expected
             ));
         } else {
             live_log(&format!(
-                "  ✗ build {:>5} ms · run {:>4} ms · {} (expected {}, got {:?})",
+                "  FAIL build {:>5} ms | run {:>4} ms | {} (expected {}, got {:?})",
                 compile_ms, run_ms, name, expected, actual
             ));
             // Surface the captured output on failure so the user can
@@ -226,13 +254,37 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
     );
 }
 
-/// Per-file progress is written to stderr (unbuffered) so `cargo test
-/// -- --nocapture` streams sample names live instead of dumping the
-/// whole batch at the end. Set `AXLE_TEST_QUIET=1` to suppress.
+/// Per-file progress for the long-running sample harnesses.
+///
+/// `cargo test` captures stdout/stderr by default — `eprintln!`
+/// only surfaces *after* the test finishes (or never, on success).
+/// To make the per-sample names actually scroll in real time
+/// without forcing every contributor to remember `-- --nocapture`,
+/// write through the OS console device (`CONOUT$` on Windows,
+/// `/dev/tty` on Unix), which bypasses cargo's stdio redirection.
+/// Falls back to plain `eprintln!` when the device can't be opened
+/// (CI runners without a controlling terminal).
+///
+/// Set `AXLE_TEST_QUIET=1` to suppress the stream entirely.
 fn live_log(line: &str) {
-    if std::env::var_os("AXLE_TEST_QUIET").is_none() {
-        eprintln!("{}", line);
+    if std::env::var_os("AXLE_TEST_QUIET").is_some() {
+        return;
     }
+    use std::io::Write;
+    static CON: std::sync::OnceLock<std::sync::Mutex<Option<std::fs::File>>> =
+        std::sync::OnceLock::new();
+    let path = if cfg!(windows) { "CONOUT$" } else { "/dev/tty" };
+    let cell = CON.get_or_init(|| {
+        std::sync::Mutex::new(std::fs::OpenOptions::new().write(true).open(path).ok())
+    });
+    if let Ok(mut guard) = cell.lock() {
+        if let Some(f) = guard.as_mut() {
+            let _ = writeln!(f, "{}", line);
+            let _ = f.flush();
+            return;
+        }
+    }
+    eprintln!("{}", line);
 }
 
 #[test]
@@ -261,10 +313,10 @@ fn compile_pass_samples_pass_full_pipeline() {
         let elapsed_ms = started.elapsed().as_millis();
         if outcome.is_ok() {
             success_count += 1;
-            live_log(&format!("  ✓ {:>5} ms  {}", elapsed_ms, name));
+            live_log(&format!("  ok {:>5} ms  {}", elapsed_ms, name));
         } else {
             failures.push(name.clone());
-            live_log(&format!("  ✗ {:>5} ms  {}", elapsed_ms, name));
+            live_log(&format!("  FAIL {:>5} ms  {}", elapsed_ms, name));
         }
     }
 
@@ -334,11 +386,7 @@ fn compile_fail_samples_fail_as_expected() {
             .unwrap_or_else(|e| panic!("IO error reading {}: {}", name, e));
 
         let started = std::time::Instant::now();
-        let opts = PipelineOptions {
-            check_flow_ownership: requires_flow_ownership(&source),
-            ..PipelineOptions::default()
-        };
-        let outcome = analyze_capturing_with_opts(&source, &name, opts);
+        let outcome = analyze_capturing(&source, &name);
         let elapsed_ms = started.elapsed().as_millis();
 
         // Two-tier check:
@@ -363,14 +411,17 @@ fn compile_fail_samples_fail_as_expected() {
                 Some(code) => format!("expected {}", code),
                 None => "any error (no EXPECT_ERROR header)".into(),
             };
-            live_log(&format!("  ✓ {:>5} ms  {} ({})", elapsed_ms, name, label));
+            live_log(&format!("  ok {:>5} ms  {} ({})", elapsed_ms, name, label));
         } else {
             let detail = match expected.as_deref() {
                 Some(code) => format!("expected {}, got {}", code, outcome_summary(&outcome)),
                 None => "should have failed but passed".into(),
             };
             failures.push(format!("{}: {}", name, detail));
-            live_log(&format!("  ✗ {:>5} ms  {} ({})", elapsed_ms, name, detail));
+            live_log(&format!(
+                "  FAIL {:>5} ms  {} ({})",
+                elapsed_ms, name, detail
+            ));
         }
     }
 

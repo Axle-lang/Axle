@@ -1,9 +1,8 @@
 // EXPECT_ERROR: E0014
-// E0014: Undefined type
-// Audit AUDIT_MAINTENANCE_AXLE_v2 §2.4 — `impl Foo { ... }` where
-// `Foo` doesn't exist used to silently fall through to free-function
-// lowering and dump the user into a confusing chain of E0002s at
-// every call site. Now diagnoses the unknown impl target up-front.
+// `impl Foo { ... }` where `Foo` doesn't exist must diagnose the
+// unknown target up-front instead of falling through to
+// free-function lowering and dumping a chain of E0002s at every
+// call site.
 impl NoSuchType {
     fn bar() : i32 {
         return 42;

@@ -1,7 +1,6 @@
 // EXPECTED_EXIT: 7
-// Audit W5.1 MVP: a `throw` inside a `try { … }` body is caught
-// by class-id comparison (compile-time matching, no LLVM
-// invoke/landingpad — that is the audit's full Wave 5 follow-up).
+// A `throw` inside a `try { … }` body is caught by class-id
+// comparison (compile-time matching, no LLVM invoke/landingpad).
 // Direct throws only — throws from a function called inside the
 // try body still abort. This sample exercises the direct-throw
 // path so the catch handler runs.

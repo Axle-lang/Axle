@@ -1,0 +1,159 @@
+//! `Identifier(name)` — resolve a bare name through [`ScopeEnv`].
+//!
+//! A hit becomes either `HirExprKind::Local` or `HirExprKind::Param`,
+//! typed from the `Symbol`. A miss pushes an
+//! [`ErrorCode::E0002`](crate::error::ErrorCode) diagnostic and
+//! produces an `Error` placeholder so the rest of the tree still
+//! walks.
+//!
+//! Function / type / constant resolution will plug into this lookup
+//! chain once a future pass populates the corresponding tables on
+//! `HirProgram`; for now any name that isn't a local or param is an
+//! "undefined variable".
+
+use super::super::super::ctx::LowerCtx;
+use super::super::super::scope::SymbolKind;
+use super::super::access::self_field_ref;
+use crate::error::SemanticError;
+use axle_diagnostics::Span;
+use axle_hir::naming::INTERNAL_PREFIX;
+use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType};
+
+pub fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
+    // `__`-prefixed identifiers are reserved for the compiler and
+    // stdlib; user code must not reference them. The stdlib itself
+    // does (e.g. `__string_concat`), so the rule is gated on
+    // `is_stdlib_module`.
+    if !ctx.is_stdlib_module && name.starts_with(INTERNAL_PREFIX) {
+        ctx.err(SemanticError::reserved_internal_identifier(name, span));
+        return ctx.make_error(span, HirType::Unit);
+    }
+
+    let resolved = ctx.scope.lookup(name).cloned();
+    match resolved {
+        Some(sym) => {
+            let kind = match sym.kind {
+                SymbolKind::Local(id) => HirExprKind::Local(id),
+                SymbolKind::Param(id) => HirExprKind::Param(id),
+            };
+            ctx.make_expr(span, sym.ty, kind)
+        }
+        None => {
+            // Inside a class method, bare names that aren't locals /
+            // params resolve to implicit `self.field`. Class-method
+            // convert pins `ctx.current_class` to the enclosing
+            // TypeId; we look up `name` in that class's field layout
+            // and, on hit, rewrite the expression to a `Field
+            // { receiver: self, index, origin }` read.
+            if let Some(hir) = try_resolve_as_self_field(ctx, name, span) {
+                return hir;
+            }
+            // Top-level `let` / `const` globals — emit the dedicated
+            // `HirExprKind::Global` variant so codegen looks them up
+            // through `HirProgram.globals`.
+            if let Some((gid, ty)) = ctx.naming.ids.lookup_global(name) {
+                let ty = ty.clone();
+                return ctx.make_expr(span, ty, HirExprKind::Global(gid));
+            }
+            ctx.err(SemanticError::undefined_variable(name, span));
+            ctx.make_error(span, HirType::Unit)
+        }
+    }
+}
+
+fn try_resolve_as_self_field(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirExpr> {
+    let r = self_field_ref(ctx, name, span)?;
+    Some(ctx.make_expr(
+        span,
+        r.field_ty,
+        HirExprKind::Field(HirFieldExpr {
+            receiver: Box::new(r.receiver),
+            index: r.index,
+            origin: r.class_id,
+        }),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::super::scope::Symbol;
+    use super::*;
+    use axle_hir::{LocalId, ParamId};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    #[test]
+    fn resolves_local_to_local_variant() {
+        let mut ctx = LowerCtx::new();
+        ctx.scope.declare(
+            "x".into(),
+            Symbol {
+                kind: SymbolKind::Local(LocalId::new(3)),
+                ty: HirType::I32,
+                mutability: axle_ast::Mutability::Mutable,
+            },
+        );
+        let e = check(&mut ctx, "x", sp());
+        assert_eq!(e.ty, HirType::I32);
+        let HirExprKind::Local(id) = e.kind else {
+            panic!("expected Local");
+        };
+        assert_eq!(id.0, 3);
+    }
+
+    #[test]
+    fn resolves_param_to_param_variant() {
+        let mut ctx = LowerCtx::new();
+        ctx.scope.declare(
+            "p".into(),
+            Symbol {
+                kind: SymbolKind::Param(ParamId::new(7)),
+                ty: HirType::Bool,
+                mutability: axle_ast::Mutability::Mutable,
+            },
+        );
+        let e = check(&mut ctx, "p", sp());
+        assert_eq!(e.ty, HirType::Bool);
+        let HirExprKind::Param(id) = e.kind else {
+            panic!("expected Param");
+        };
+        assert_eq!(id.0, 7);
+    }
+
+    #[test]
+    fn unresolved_name_emits_error_and_placeholder() {
+        let mut ctx = LowerCtx::new();
+        let e = check(&mut ctx, "ghost", sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(e.ty, HirType::Unit);
+        let errs = ctx.take_errors();
+        assert_eq!(errs.len(), 1);
+        assert!(errs[0].message.contains("ghost"));
+    }
+
+    #[test]
+    fn double_underscore_identifier_rejected_in_user_code() {
+        let mut ctx = LowerCtx::new();
+        // Default ctx has is_stdlib_module = false.
+        let e = check(&mut ctx, "__string_concat", sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        let errs = ctx.take_errors();
+        assert_eq!(errs.len(), 1);
+        assert!(errs[0].message.contains("reserved"));
+    }
+
+    #[test]
+    fn double_underscore_identifier_allowed_in_stdlib_module() {
+        let mut ctx = LowerCtx::new();
+        ctx.is_stdlib_module = true;
+        // Should NOT emit a reserved-identifier error. An
+        // undefined-variable diagnostic is still expected because
+        // the scope is empty, but the error text differs.
+        let _ = check(&mut ctx, "__string_concat", sp());
+        let errs = ctx.take_errors();
+        assert_eq!(errs.len(), 1);
+        assert!(!errs[0].message.contains("reserved"));
+    }
+}

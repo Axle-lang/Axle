@@ -3,7 +3,10 @@
 > **Destinataire** : Agent Claude Code
 > **Objectif** : Implémenter la stdlib Axle — modules fournis avec le langage.
 > **Prérequis** : Compilateur fonctionnel (phases 01-07)
-> **Crate** : `crates/axle_runtime/` (Rust) + fichiers `.axle` dans `stdlib/std/`
+> **Crates** : `crates/axle_runtime/` (Rust runtime ABI),
+> `crates/axle_stdlib/` (bitcode embedded + FFI native bindings),
+> `crates/axle_stdlib_macros/` (`#[axle_native]` proc-macro),
+> `crates/axle_stdlib/axle/` (modules `.axle` source).
 > **Estimation** : 1.5-2 mois
 
 ---
@@ -86,7 +89,8 @@ Le compilateur résout `"std/collections"` → `stdlib/std/collections.axle`.
 
 ```axle
 // stdlib/std/memory.axle
-// Builtin : mappés directement sur axle_malloc() / axle_free() du runtime
+// Builtin : mappés directement sur __axle_malloc / __axle_free du runtime
+// (constantes ABI_MALLOC / ABI_FREE dans axle_common::abi).
 
 public malloc<T>(count: i64): ptr<T> | null { }
 public free<T>(p: ptr<T>): void { }
@@ -100,14 +104,14 @@ public memset(dst: ptr<byte>, val: byte, n: i64): void { }
 // crates/axle_runtime/src/allocator.rs
 
 #[no_mangle]
-pub extern "C" fn axle_malloc(size: i64) -> *mut u8 {
+pub extern "C" fn __axle_malloc(size: i64) -> *mut u8 {
     if size <= 0 { return std::ptr::null_mut(); }
     let layout = std::alloc::Layout::from_size_align(size as usize, 8).unwrap();
     unsafe { std::alloc::alloc(layout) }
 }
 
 #[no_mangle]
-pub extern "C" fn axle_free(ptr: *mut u8) {
+pub extern "C" fn __axle_free(ptr: *mut u8) {
     if ptr.is_null() { return; }
     unsafe { libc::free(ptr as *mut libc::c_void); }
 }
@@ -331,8 +335,17 @@ impl ThreadPool {
     }
 }
 
-static THREAD_POOL: once_cell::sync::Lazy<ThreadPool> =
-    once_cell::sync::Lazy::new(|| ThreadPool::new(num_cpus::get()));
+static THREAD_POOL: std::sync::OnceLock<ThreadPool> =
+    std::sync::OnceLock::new();
+
+fn pool() -> &'static ThreadPool {
+    THREAD_POOL.get_or_init(|| {
+        let n = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1);
+        ThreadPool::new(n)
+    })
+}
 
 #[no_mangle]
 pub extern "C" fn axle_spawn(fn_ptr: *const u8) -> *mut u8 {
@@ -601,8 +614,6 @@ Sem. 7-8  : std/testing, std/crypto, std/datetime, std/ffi, std/database
 - [ ] Chaque module a au moins 20 tests unitaires
 - [ ] Un programme "API REST + DB" compile et tourne
 
-**Prochaine étape** → [09-CONCURRENCY.md](09-CONCURRENCY.md)
+**Prochaine étape** → [09-MEMORY.md](09-MEMORY.md)
+(le sujet concurrence vit dans [`specs/10-ASYNC-AWAIT.md`](specs/10-ASYNC-AWAIT.md))
 
----
-
-*Last Updated : 2026-04-07*

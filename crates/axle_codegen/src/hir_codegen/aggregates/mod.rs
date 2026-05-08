@@ -32,7 +32,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId,
+        HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
     };
     use inkwell::context::Context;
 
@@ -40,31 +40,27 @@ mod tests {
     /// must lower to the variant's index (2), not `i32 0`.
     #[test]
     fn scoped_path_lowers_to_variant_index() {
-        let color_id = TypeId::new(0);
         let mut hir = HirProgram::new();
-        hir.types.push((
-            color_id,
-            HirTypeDef::Enum {
-                name: "Color".into(),
-                variants: vec![
-                    HirEnumVariant {
-                        name: "Red".into(),
-                        fields: vec![],
-                        span: Span::dummy(),
-                    },
-                    HirEnumVariant {
-                        name: "Green".into(),
-                        fields: vec![],
-                        span: Span::dummy(),
-                    },
-                    HirEnumVariant {
-                        name: "Blue".into(),
-                        fields: vec![],
-                        span: Span::dummy(),
-                    },
-                ],
-            },
-        ));
+        let color_id = hir.add_type(HirTypeDef::Enum {
+            name: "Color".into(),
+            variants: vec![
+                HirEnumVariant {
+                    name: "Red".into(),
+                    fields: vec![],
+                    span: Span::dummy(),
+                },
+                HirEnumVariant {
+                    name: "Green".into(),
+                    fields: vec![],
+                    span: Span::dummy(),
+                },
+                HirEnumVariant {
+                    name: "Blue".into(),
+                    fields: vec![],
+                    span: Span::dummy(),
+                },
+            ],
+        });
         // `fn pick() : i32 { return Color::Blue; }` — Blue is at
         // index 2 so the returned i32 must be 2.
         let sp = HirExpr::new(
@@ -91,6 +87,8 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: Span::dummy(),
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         };
         hir.push_function(f);
         let ctx = Context::create();
@@ -112,26 +110,22 @@ mod tests {
     /// Different variants must produce different indices.
     #[test]
     fn scoped_path_variants_have_distinct_indices() {
-        let status_id = TypeId::new(0);
         let mut hir = HirProgram::new();
-        hir.types.push((
-            status_id,
-            HirTypeDef::Enum {
-                name: "Status".into(),
-                variants: vec![
-                    HirEnumVariant {
-                        name: "Ok".into(),
-                        fields: vec![],
-                        span: Span::dummy(),
-                    },
-                    HirEnumVariant {
-                        name: "Fail".into(),
-                        fields: vec![],
-                        span: Span::dummy(),
-                    },
-                ],
-            },
-        ));
+        let status_id = hir.add_type(HirTypeDef::Enum {
+            name: "Status".into(),
+            variants: vec![
+                HirEnumVariant {
+                    name: "Ok".into(),
+                    fields: vec![],
+                    span: Span::dummy(),
+                },
+                HirEnumVariant {
+                    name: "Fail".into(),
+                    fields: vec![],
+                    span: Span::dummy(),
+                },
+            ],
+        });
         let ok = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -168,6 +162,8 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: Span::dummy(),
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         };
         hir.push_function(mk_fn("ok", ok));
         hir.push_function(mk_fn("fail", fail));
@@ -229,6 +225,8 @@ mod tests {
             is_native: false,
             locals: vec![],
             span: Span::dummy(),
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);

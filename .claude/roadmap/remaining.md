@@ -1,123 +1,58 @@
 # Remaining Work
 
-Open-work ledger. Everything listed here is either (a) actively
-blocked on a product decision, (b) a multi-day feature, or (c) a
-mechanical cleanup that hasn't been scheduled.
-
-Closed history lives in the git log and in `.claude/audit/` —
-consult those when you need the rationale for a past change.
+Open-work ledger. Closed items live in git history. This file
+lists what's **still open** with the rationale for whatever's
+blocked.
 
 ---
 
 ## Decision log — `spawn` argument shapes
 
 `spawn fn(args)` (free function) and `spawn obj.method(args)`
-(method receiver captured in the thunk, audit W5.6) are the
-supported call shapes. `spawn builtin(args)` against an Axle
-builtin like `println` is **intentionally** unsupported and not
-on the roadmap:
+(method receiver captured in the thunk) are the supported call
+shapes. `spawn builtin(args)` against an Axle builtin like
+`println` is **intentionally** unsupported and not on the roadmap:
 
 - Builtins lower as inlined LLVM IR or direct printf calls — they
   have no `HirCallTarget::Function` id to capture in the thunk
   struct that the worker thread invokes.
 - Wrapping each builtin in a synthetic free function just to make
   it spawnable would multiply the runtime surface for zero
-  ergonomic gain — every realistic concurrent use of `println`
-  goes through a logger or is wrapped by user code anyway.
-- Diagnostic: the codegen surfaces `spawn builtin(...)` as
-  `Unsupported(...)` with a hint pointing at the free-function
-  form.
+  ergonomic gain.
 
 Re-open only if an external crate-design pressure surfaces a
 concrete sample that needs it.
 
 ---
 
-## Priority 1 — TryCatch polling MVP **landed** ; LLVM-EH stricte = follow-up
+## Priority 1 — LLVM-EH stricte (re-open when inkwell exposes funclets)
 
-### Polling MVP — landed (commits `ebe662e` + `2305c8b`)
+The polling MVP for `try { … } catch (…)` is **shipped** and
+verified end-to-end on Windows MSVC. LLVM-EH stricte (`invoke` /
+`landingpad` / `resume` + MSVC SEH funclets) is blocked on
+inkwell exposing `build_catch_pad` / `build_catch_switch` /
+`build_cleanup_pad`. Re-open when those ship or when codegen is
+willing to call `LLVMBuildCatchPad` / `LLVMBuildCatchSwitch`
+directly via `llvm-sys`.
 
-User-visible status: `throw` inside a function called from a
-`try { … }` body is now caught by the enclosing `catch`. Verified
-end-to-end on Windows MSVC via
-`tests/samples/compile_pass/control_flow/try_catch_function_throw.axle`
-(EXPECTED_EXIT: 7). Direct in-scope throws (`try_catch_caught.axle`)
-keep their compile-time dispatch fast-path.
+Polling follow-up still open:
 
-Mechanism:
-
-- `__axle_throw(ptr, class_id)` is non-terminal — stashes both
-  into thread-local slots and returns. Polling primitives
-  (`axle_has_exception`, `axle_take_exception`,
-  `axle_current_exception_class_id`, `axle_unhandled_exception`)
-  live in `axle_runtime::exception`.
-- `lower_llvm_call` wraps every user-function / method call with
-  `emit_post_call_unwind_check`: on `axle_has_exception() == true`,
-  routes into the current try-scope's dispatch BB or runs the
-  propagation chain (cleanups + return undef ; for `main`,
-  `axle_unhandled_exception()` + `unreachable`).
-- Direct `throw` outside a try-scope stashes via `__axle_throw`
-  then emits `emit_unwind_terminator` so the caller's polling
-  picks the exception up frame by frame.
-
-Trade-off: one `axle_has_exception` load + zero-branch after every
-user-fn call. LLVM-O2 should fold across consecutive sites; the
-upcoming `readonly` attribute on `axle_has_exception` will let the
-mid-end hoist out of loops.
-
-### LLVM-EH stricte (`invoke` / `landingpad` / `resume` + MSVC SEH funclets) — future
-
-Why not setjmp/longjmp: commits `eb2416d / ca2fa71 / 4deeeeb`.
-Two walls:
-1. Wrapping `setjmp` in a Rust/C function is UB — longjmp restores
-   SP to a frame that has already returned.
-2. Emitting `_setjmp` directly on Windows MSVC needs SEH unwind
-   metadata (`.xdata` / `.pdata`) that inkwell doesn't synthesise.
-
-Why not real LLVM-EH today: inkwell 0.5 / 0.6 / 0.7 / 0.8 / 0.9 do
-**not** expose the MSVC SEH funclet primitives
-(`build_catch_pad` / `build_catch_switch` / `build_cleanup_pad`).
-Itanium-style `landingpad` works on Linux but a Windows MSVC
-linker has no personality-function support without funclets, so a
-naive `set_personality_function` + `build_invoke` produces a
-binary that traps at runtime.
-
-Re-open this priority when:
-- inkwell exposes the funclet primitives, **or**
-- the codegen is willing to call `LLVMBuildCatchPad` /
-  `LLVMBuildCatchSwitch` directly via `llvm-sys` (bypassing inkwell
-  for the EH instructions only).
-
-Then the migration is the original plan: `__axle_personality`,
-side-table mapping try-scope → landing-pad BB, convert
-`build_call` inside try-scope → `build_invoke`, lower
-`HirTryCatchStmt` to landing-pad + typeinfo chain, and minimal
-RTTI (`<ClassName>_typeinfo` globals + runtime `strcmp` dispatch).
-Net win over polling: zero per-call overhead in the no-throw path.
-
-### Polling follow-ups (small)
-
-- `readonly` attribute on `axle_has_exception` so LLVM hoists the
-  load out of loops.
-- Per-function "may_throw" analysis in sema so call sites against
-  proven non-throwing callees skip the post-call check.
-- Method calls + `Constructor` calls currently route through
-  `lower_llvm_call` (covered) but `spawn`-thunk targets and
-  builtins with side-effecting arity (e.g. async `await`) need
-  individual review before claiming full coverage.
+- `readonly` / `memory(read)` attribute on `axle_has_exception`
+  to let LLVM hoist the load out of loops (blocked on inkwell
+  0.6 exposing the typed `memory(read)` builder, or via raw
+  `LLVMAddAttributeAtIndex`).
 
 ---
 
 ## Priority 2 — LSP Phase 5 salsa incremental layer
 
-`crates/axle_lsp` ships every handler through Phase 4 of the spec
-(`.claude/docs/specs/12-TOOLING-LSP.md` §1-5). Phase 5 is the
-salsa incremental layer (spec §6-10) for O(uses) reference
+`crates/axle_lsp` ships every handler through Phase 4. Phase 5 is
+the salsa incremental layer (spec §6-10) for O(uses) reference
 lookups and sub-300-ms re-analysis on files > 1 kLOC, plus
-ancillary polish (VSCode extension, formatter, find-impl).
+ancillary polish (VSCode extension, formatter, find-impl). See
+[`lsp-roadmap.md`](lsp-roadmap.md).
 
-See [`lsp-roadmap.md`](lsp-roadmap.md) for the L.0-L.4 history and
-the remaining scope.
+Scope: 1-2 weeks. Not blocked on anything external.
 
 ---
 
@@ -127,268 +62,131 @@ the remaining scope.
 `a..b` / `a..=b` expressions (for-of / for-in iterables already
 work via `loops::for_of_range`). A real implementation needs:
 
-1. `Range<T>` struct in a new `crates/axle_stdlib/axle/range.axle`.
+1. `Range<T>` struct in `crates/axle_stdlib/axle/range.axle`.
 2. `HirExprKind::RangeBinary` lowering to a `StructInit` of the
    runtime `Range` type.
-3. `for x of 0..n` lowering in HIR builder accepts the new shape.
+3. `for x of 0..n` lowering in the HIR builder accepts the new
+   shape.
 
-**Blocked on** stdlib Range design: inclusive/exclusive flag on the
-struct? iteration via trait impl? integration with the prelude?
+**Blocked on** stdlib Range design: inclusive/exclusive flag on
+the struct? iteration via trait impl? integration with the
+prelude?
 
 ---
 
 ## Priority 4 — Async refactor
 
-Thread-based
-concurrency is **live with arguments**:
-
-- `spawn fn(args...)` on any top-level function with primitive /
-  pointer args compiles end-to-end. Args are evaluated eagerly,
-  packed into a heap struct via `axle_raw_alloc`, the thunk
-  unpacks via `struct_gep` + `load`, calls the target, frees the
-  struct, and widens the return to i64.
-- `await future` retrieves the i64 result and narrows to the
-  HIR target type (trunc / bitcast / inttoptr).
-- Five samples exercise the pipeline end-to-end under
-  `tests/samples/compile_pass/concurrency/`:
-  `spawn_await_basic`, `spawn_void`, `parallel_spawn`,
-  `spawn_with_args`, `spawn_mixed_args`.
-- See `axle_codegen::hir_codegen::concurrency` +
-  `axle_runtime::thread`.
-
-Also **live**: stdlib classes with handle-backed ABI.
-`use std::concurrent::AtomicInteger;` synthesises a
-`HirTypeDef::Class` (added to `program.stdlib_handle_classes`)
-that codegen lowers to LLVM `i32`. `new Foo(args)` routes directly
-to `__axle_stdlib_<module>_<Class>_new(args)` (a `#[axle_native]`
-symbol the Rust FFI side provides). Method calls pass the handle
-as first arg. Verified end-to-end:
-
-- `atomic_integer.axle` — single-thread counter → exit 9.
-- `atomic_across_threads.axle` — two workers share an
-  `AtomicInteger`, increment 5 each → exit 10.
-- `channel_send_receive.axle` — cross-thread i32 through
-  `UnboundedChannel` → exit 123.
-
-Also **live**: `spawn new Class(args)` for user classes. The
-thunk runs `@malloc + memset + ctor(self, args…)` on the worker,
-then widens `self` to the i64 handle. `await f` narrows back to
-the class pointer. Stdlib handle classes are still `Unsupported`
-(different FFI shape). Verified via
-`tests/samples/compile_pass/concurrency/spawn_constructor.axle`
-(exit 42).
+Thread-based concurrency is **live with arguments** (free fns,
+methods, constructors, composite returns, stdlib handle classes,
+fence-pinned acq_rel before spawn).
 
 Still open (priority order):
 
-1. **`spawn` on method / builtin / lambda / import targets** —
-   currently `Unsupported`. Method case is the next natural step:
-   same thunk shape as constructor, with `self` as arg 0 instead
-   of a fresh `malloc`.
-2. **Composite return types** from `spawn` — structs / tuples
-   don't fit in an i64, need to box into a separate result struct.
-3. **`Thread.start(runnable)` / `ThreadPoolExecutor.execute(task)`**
-   — native impls intentionally stubbed and log to stderr. A real
-   impl needs a Runnable callback ABI (Axle closure boxed + called
-   from Rust). Recommendation: **use `spawn fn()` instead** — it's
-   strictly more capable than `Thread.start` for current Axle,
-   since the class-based API carries no closure support either.
-4. **Panic propagation** — a panic in a spawned thread currently
-   logs `eprintln!` and returns `0` to await. Propagating it as an
-   Axle exception needs the real TryCatch landing-pad work
+1. **`spawn` on method / lambda / import targets** — currently
+   `Unsupported`. Method case is the next natural step (same
+   thunk shape as constructor).
+2. **`Thread.start(runnable)` / `ThreadPoolExecutor.execute(task)`**
+   — needs a Runnable callback ABI (Axle closure boxed + called
+   from Rust). Recommendation: **use `spawn fn()` instead**.
+3. **Panic propagation** — a panic in a spawned thread currently
+   logs `eprintln!` and returns `0` to await. Propagating it as
+   an Axle exception needs the real TryCatch landing-pad work
    (Priority 1).
-5. **`async fn` / `async { block }` state-machine lowering** —
+4. **`async fn` / `async { block }` state-machine lowering** —
    still returns `Unsupported`. Needs coroutine transformation.
-6. **Event-loop runtime** (`mio` / epoll) for non-blocking I/O —
+5. **Event-loop runtime** (`mio` / epoll) for non-blocking I/O —
    current `await` blocks the calling OS thread.
-7. **Non-handle stdlib classes** (if any arise later) — the
-   handle-i32 representation assumes every stdlib class is backed
-   by a Rust `handles::register` entry. Classes with different
-   native shapes (variadic fields, multi-field opaque values)
-   would need a second representation mode.
-8. **Factory-function bodies** (`atomicIntegerNew`, etc.) remain
-   in the stdlib bitcode but that bitcode isn't linked into user
-   binaries. The synthesised ctor routes around them by calling
-   the native `_new` directly, so factories are effectively
-   redundant — candidate for removal in a stdlib cleanup pass.
-9. **Data-race / escape detection** as `HirVisit` walkers inside
-   `axle_sema` (blocker cleared by the `axle_memory` removal).
+6. **Thread pool** so `for (i of 0..10000) spawn ...` doesn't
+   `pthread_create` 10k times. Tentative shipped + reverted on
+   Windows: workers in a `OnceLock<Arc<Pool>>` raced at teardown
+   against `main` returning. Ship needs a `axle_runtime_shutdown()`
+   codegen-injected before `main` return — not a simple swap.
+7. **Data-race / escape detection** as `HirVisit` walkers inside
+   `axle_sema`.
 
 ---
 
-## AUDIT_AXLE cleanup sweep — closed
+## Compiler maintenance — open items
 
-25 commits landed sur `dev` (`git log e2605e3..HEAD`) couvrent l'intégralité des sprints structurels : 5 bugs sev-high, 3 dead code, 6 bypass IdTable, 8 dups + BUG-6, 5 renames, 7 misplacements, 4 splits god-files (ctx, program_codegen, exceptions + DUP-7, function), regroupement `checks/`. 1122 tests passing / 0 failed.
+### Multi-day sema features
 
-**Reste cosmétique optionnel** (faible ROI, à reprendre si pertinent) :
+- `consume::check` is **branch-blind**. False positive E0280 on
+  `if/else` branches that each consume an `own<T>` exactly once.
+  Fix: make the flow-sensitive tracker the default check.
+- Flow-ownership loop tracker yields false positives on loops
+  with rebind (scope-local LocalId not tracked through the
+  `meet`).
+- `spawn fn(&local, ...)` capture-borrow detection. Axle has no
+  surface `&` operator today, but escape analysis may need
+  extension when stack-allocated args reach a thread.
+- Double `await` on the same future. Needs sema linear analysis.
 
-- [ ] **RENAME-8** `hir_codegen/expr.rs` & `stmt.rs` → `dispatch_*.rs` (touche 7 sites d'import).
-- [ ] **SPLIT-4** `transforms/inline_trivial.rs` (366L) → `inline_trivial/{mod, substitute, tests}.rs` — sous le seuil god-file.
+### Architectural rewrites
 
-**Bugs informationnels** ✅ DONE (commit `0b76ca9`, `.claude/docs/limitations.md`)
+- Split `LowerCtx` (14 pub fields) into
+  `ProgramCtx` + `FunctionCtx<'p>` + `ExprCtx<'f>`.
+- Split `EmitState` (321 L, 6 caches) into
+  `EmitStateLong` + `EmitStateScoped` with snapshot/restore.
 
-BUG-8 / BUG-9 / BUG-10 + L01..L17 catalogués dans `.claude/docs/limitations.md` avec stable IDs et rationale. Le doc sert de référence stable depuis tout autre doc / review.
+### Deferred-with-rationale (source-side annotated)
 
----
+Each carries a doc-comment at the source-of-truth site.
 
-## Concerns techniques résiduels
+- `is_same_buffer` (`loops/idiom.rs`) — trivial textual check;
+  real alias analysis is gated on the ownership rewrite.
+- `malloc_array` (`mem/malloc_array.rs`) — runtime count check
+  would panic on every dynamic-count site; deferred pending
+  opt-in flag.
+- Linker subprocess timeout (`binary/linker.rs`) — needs
+  `wait-timeout` dep or thread+pipe. lld hangs rare.
+- `IdTable::freeze` (`tables.rs`) — `assert!` by design;
+  structural-violation guard the diagnostic channel can't
+  represent.
 
-Source : `axle_unfinished_audit.md` §3.
+### Visibility refactor
 
-- [x] **`panic!()` en chemin de prod sema** — audit (mai 2026) : zéro `panic!()` en chemin prod sema/codegen. Toutes les occurrences `panic!()` restantes (~86) vivent dans `mod tests` ou des fonctions `#[test]`. Item closed.
-- [x] **`bounds::check_index_access` ignore les receveurs `Dynamic`** — `arr[-1]` reject désormais sur Dynamic arrays (commit `af7f53c`). Upper-bound check stays gated on static length.
-- [x] **`MAX_LOOP_ITERS = 8` widen silencieux** — `debug_assert` ajouté dans `walk_loop_body_fixpoint` (commit `af7f53c`). Surface cap-induced widening en dev ; release reste silencieux (sound).
-- [x] **`flow::check_function` gated par `--check-flow-ownership`** — décision documentée dans le doc-comment (commit `8845521`). Reste off par défaut pour policy reasons (rule maturity), pas pour perf — le fixpoint loop existe.
-- [ ] **`TypeIndices::compute` non mis en cache** — `OnceCell<TypeIndices<'static>>` créerait un cycle d'auto-référence. Bénéfice marginal (2 calls/compile). À reconsidérer si une 3e site apparaît ou si le profil pointe ce hot-spot.
-- [x] **macOS triples obsolètes** — déjà migrés à `x86_64-apple-darwin` / `aarch64-apple-darwin` dans `target.rs:34-35`. Le commentaire `28-33` justifie l'abandon des minima Lion / Big Sur (LLVM 18 libc++ requiert 13+) ; le toolchain choisit un minimum sain par défaut.
+- `EmitState` / `ProgramCodegen::state` exposed as `pub(crate)`
+  direct. Method-API refactor is invasive (~64 access sites).
 
----
+### Perf
 
-## Limitations silencieuses (zones grises)
+- `string_concat` is O(N²). Add a runtime variadic
+  `__axle_stdlib_io___string_concat_n(parts, count)`. Needs
+  runtime-side work.
+- `EmitState::locals/params` `HashMap<u32, …>` →
+  `Vec<Option<…>>`. LocalId is dense and monotone.
 
-5 / 15 zones grises shipped as typed diagnostics. Source : `axle_unfinished_audit.md` §2 + `.claude/docs/limitations.md`. Les items restants sont gatés sur des features plus larges (Generics, RTTI, Lambdas, async, stdlib `Range<T>`) ou cosmétiques codegen.
+### Portability
 
-- [ ] **L01** `is_covered` (E0005) basé sur le nom seul — décision archi (no RTTI), voir BUG-9 dans `limitations.md`.
-- [x] **L02** `type_name` peel maintenant `Nullable` / `ArenaRef` (commit `ab4eaae`).
-- [ ] **L03** `lambda::check` ignore les hits sur generic params — gated on Generics.
-- [ ] **L04** `async_block` toujours typé `AsyncFuture<Unit>` — gated on async-block lowering.
-- [ ] **L05** `Pointer(T)` → `HeapOwned<T>` — Pointer semantics question, pas un bug.
-- [x] **L06** `try_resources` / catch push désormais `current_locals` (commit `4abc246`).
-- [x] **L07** `super_call` outside method → E0001 typed (commit `103f5da`).
-- [ ] **L08** `Downcast` rejeté codegen — gated on RTTI.
-- [ ] **L09** `stubs::range_binary` pas optimisé const — gated on stdlib `Range<T>`.
-- [ ] **L10** spawn sur stdlib handle classes rejetées — gated on async follow-ups.
-- [ ] **L11** `Lambda` / `Import` HirCallTarget Unsupported — gated on Lambda lowering.
-- [ ] **L13** `match_expr::Binding` alloca cleanup — codegen follow-up.
-- [ ] **L15** `pointer_wrapper_compatible` `T ↔ HeapOwned<T>` — assignability design.
-- [x] **L16** `free` non-pointer → E0001 typed (commit `103f5da`).
-- [x] **L17** `inc_dec` non-numeric → E0001 typed (commit `103f5da`).
+- 32-bit hosts unsupported. The `u64` cache keys mitigate the
+  immediate issue; full 32-bit support needs a target sweep
+  beyond cache keys.
 
----
+### Infrastructure
 
-## Features manquantes
+- `inkwell::types::BasicTypeEnum::ScalableVectorType` in match
+  arms — silent dependency on ARM SVE LLVM types. Wait for
+  inkwell to gate it behind a feature, or add an
+  `unimplemented_unreachable_branch!` macro.
 
-Source : `axle_unfinished_audit.md` §1. Effort × impact dans le tableau récap au bas.
+### Workflow
 
-### Concurrence (fragments restants)
+- 9 cross-pass invariants in `crates/axle_sema/tests/invariants.rs`.
+  Incremental — add more as new pass orderings ship.
 
-- [ ] **Thread pool + task queue** dans `axle_runtime` ; `axle_spawn_i64` soumet au pool au lieu de `pthread_create`. Bloque la concurrence fine-grained (`for (i of 0..10000) spawn ...`).
-- [x] **Spawn avec return type composite** — shipped. Le thunk boxe `Tuple` / `User` struct / `Array<Static>` returns via `axle_raw_alloc(size_of(T))` puis ptrtoint vers i64 ; l'await inttoptr + load + `axle_raw_free`. Sample `compile_pass/concurrency/spawn_struct_return.axle`.
-- [ ] **Spawn sur stdlib handle classes** — `ArrayList`, `UnboundedChannel`, `AtomicInteger` méthodes : `concurrency.rs` retourne `unsupported(...)`.
+### Tests stress
 
-### Enums avec données
-
-- [ ] Ajouter `HirTypeDef::Enum { variants }` dans `axle_hir`.
-- [ ] Codegen via struct `{ tag: i32, payload: union }`.
-- [ ] Sema : vérification d'exhaustivité dans `match`.
-- [ ] Tagged-pattern dans `match` (dépend du Match étendu).
-
-### Lambdas / Closures (~2 semaines)
-
-- [ ] Closure conversion : générer fn anonyme + struct de capture pour les variables libres.
-- [ ] Ajouter `captures: Vec<LocalId>` à `HirLambda`.
-- [ ] Walker `EscapeCollector::visit_expr` dédié pour `Lambda` (aujourd'hui leaf — bombe à retardement quand le codegen lambda atterrira).
-- [ ] Branche `hir_codegen/pending.rs::FEATURE_LAMBDA` → vraie impl.
-
-### RTTI & `is` runtime — ✅ shipped
-
-- [x] Tag `__type_id: i32` appendé en dernier champ des struct LLVM des classes (préserve les field indices user-visible). Stamped après ctor par `allocation::stamp_type_id` et le thunk spawn ctor.
-- [x] `x is T` lowering : `rtti::type_check` charge le tag, émet une chaîne `(tag == c1) || (tag == c2) || …` sur `{ T ∪ descendants(T) }`. Sample `compile_pass/oop/is_check_runtime.axle`.
-- [x] Sema peel pointer/nullable wrappers sur le `against` type.
-- Downcast : reste bloqué statiquement (E0001 `downcast_needs_rtti`). Si la design évolue vers downcast checked-at-runtime, émettre `is` + `if (!is) throw`.
-
-### Match étendu (~1 semaine)
-
-- [ ] Range pattern `0..10` → `icmp sge + slt`.
-- [ ] Struct pattern `Point { x: 0 }` → GEP + comparaisons par champ.
-- [ ] Enum variant pattern (dépend des Enums avec données).
-- [ ] Guard pattern `n if n > 0`.
-- [ ] Sema : vérification d'exhaustivité (dépend Enums).
-
-### Collections sans mutex — ✅ split native shipped
-
-- [x] Splitter `axle_stdlib/native/collections.rs` — landed. `List<T>` / `Map<K,V>` / `Set<T>` (sans mutex, `&mut self`) cohabitent avec `ConcurrentList<T>` / `ConcurrentMap<K,V>` / `ConcurrentSet<T>` (`Arc<Mutex<…>>`, `&self`). `ArrayList<T>` / `HashMap<T>` / `HashSet<T>` restent en alias vers les `Concurrent*` shapes pour préserver les call sites Rust existants.
-- [ ] Wiring `.axle` ↔ FFI : remplacer les bodies `throws UnsupportedOperationException` dans `crates/axle_stdlib/axle/collections.axle` par des appels `#[axle_native]` aux impls natives. Couvert par `refonte/stdlib_redesign.md` Phase 5.
-
-### Types Nullable — ✅ shipped end-to-end
-
-- [x] Opérateurs `?.` (safe nav) et `??` (default) dans parser + sema + codegen (commit `3edd3be`).
-- [x] Strict null assignability — `null` flue uniquement dans `Nullable<T>`, le flag `permissive_null` retiré (commit `43e65c1`).
-- [x] `null` pattern dans `match` — sema exige scrutinee `Nullable<T>` (commit `43e65c1`).
-- [x] Smart-narrowing sema : `if (x != null) { x.field }` / `while (x != null) { … }` / `for (…; x != null; …)` (commits `7e1267c`, `30dddb1`).
-- [x] Hierarchy-aware `User as User` cast — downcast → E0001 sans RTTI, unrelated → E0001 (commit `f2a0fe0`).
-- [x] Polymorphic exception coverage — `catch (Parent e)` couvre tout subclass (commit `cd2f3f0`).
-
-### Generics monomorphisation (~2 semaines)
-
-- [ ] `MonoCache : HashMap<(FunctionId, Vec<HirType>), FunctionId>` dans sema.
-- [ ] Lower `AxleType::Named.generic_args` (présents dans l'AST, ignorés aujourd'hui).
-- [ ] Re-lower les bodies par instance.
-- [ ] Débloque `List<i32>`, `fn max<T>`, etc.
-
-### ImplBlock lowering (~1 semaine)
-
-- [ ] Lower `axle_ast/src/declaration/impl_block.rs` (parsé, pas lowered).
-- [ ] Extension de méthodes sur classes existantes ou types stdlib.
-
-### Async Block
-
-- [ ] Branche `hir_codegen/pending.rs::FEATURE_ASYNC_BLOCK` (`async { ... }` → `Unsupported`). Dépend de la closure conversion.
-- [ ] Coroutine state-machine lowering pour `async fn`.
-
-### Optimisations HIR manquantes
-
-- [ ] **Dead store elimination au HIR** — déjà détecté en warning `unused_variable`, passer à élagage effectif.
-- [ ] **Loop strength reduction** — `for (i of 0..n) { idx = i*stride+base; ... }` → réécrire en induction variable directe.
-
-### Réseau & I/O stdlib
-
-- [ ] Wrapper les primitives TCP / HTTP (handle `i32` opaque dans `axle_stdlib/native/net.rs`) dans des classes Axle ergonomiques (`http.get(url)`, `json.parse(...)`). Couvert par §"stdlib redesign" Phase 4.
-
-### Récap Effort × Impact
-
-| Feature | Effort | Impact |
-|---|---|---|
-| ~~Collections sans mutex~~ | ✅ native split | `List<T>` shape exposée côté Rust ; wiring `.axle` reste pour Phase 5 |
-| ~~Spawn return composite~~ | ✅ done | Boxed via `axle_raw_alloc` + `axle_raw_free` ; sample `spawn_struct_return.axle` |
-| Thread pool spawn | 1s | Concurrence scalable |
-| Generics monomorphisation | 2s | `List<T>`, `fn max<T>` |
-| Lambdas + closures | 2s | Callbacks, async, collections fn |
-| Enums + match exhaustif | 2s | Algebraic data types |
-| ~~Nullable + `?.` / `??`~~ | ✅ done | Null-safety end-to-end (assignability, pattern, smart-narrowing) |
-| RTTI + `is` (runtime check) | 1s | `x is T` — partial: cast hierarchy diagnostics shipped, runtime tag still TODO |
-| Match étendu | 1s | Pattern matching complet |
-| ImplBlock | 1s | Extension de types |
-
-**Séquence optimale** : Generics → Lambdas → Enums (Collections natives shippées, wiring `.axle` ↔ FFI dépend de Phase 5).
+Fixtures still missing for the rare-case scenarios:
+- `binary_emit/` end-to-end (compile + run + exit code check)
+- `concurrency/` race fixtures (multiple spawns sharing a local,
+  memory-barrier observability)
+- `linker_timeout` mock (blocked on the timeout machinery).
 
 ---
 
-## SIMD — phases restantes
+## SIMD — Phase 3 + follow-ups
 
-Source : `axle_simd_spec.md`. Phase 0 (CPU native) et Phase 1 (`@noalias`) DONE.
-
-### Phase 2 — `@vectorize` metadata ✅ MVP shipped
-
-- [x] `axle_common::VectorizeHint { Enable, Disable }` + `abi::loop_hints` constantes.
-- [x] Champ `vectorize_hint` sur les 5 variantes AST + 4 variantes Hir loops.
-- [x] Parser branche `Token::At` → `parse_vectorize_annotation` → loop parsers.
-- [x] Sema : propagation triviale du hint AST → HIR.
-- [x] Codegen : `loops::metadata::attach_loop_metadata` attache `!llvm.loop`
-      au branch de latch (`for-of` range + générique `while/for/do-while`).
-- [x] Sample `tests/samples/compile_pass/control_flow/vectorize_for_of.axle`
-      (EXPECTED_EXIT 45) + IR vérifiée (`llvm.loop.vectorize.enable, i1 true`).
-- [x] **Follow-up** `@vectorize(width: N)` — `VectorizeHint::Width(u32)`,
-      émis comme `!llvm.loop.vectorize.enable=true` + `!llvm.loop.vectorize.width=i32 N`.
-- [x] **Follow-up** `@unroll(N)` — `VectorizeHint::Unroll(u32)`,
-      émis comme `!llvm.loop.unroll.count=i32 N`.
-- [x] ~~Follow-up Sema E0291~~ — décision : laissé côté parser. La
-      contrainte est syntaxique (l'annotation ne précède qu'un loop)
-      donc `ParseError::Generic` est le bon site ; déplacer en sema
-      multiplierait les hops sans gain UX.
-- [ ] **Follow-up** Self-référence dans `!llvm.loop` — inkwell 0.6 n'expose pas
-      `LLVMMDNodeInContext2` + `replace_all_uses_with` directement ;
-      LLVM honore la propriété sans la self-ref pour `LoopVectorize`,
-      mais certaines passes dépendent de l'identité de loop.
+Source : `axle_simd_spec.md`. Phase 0/1/2/4 DONE.
 
 ### Phase 3 — Types vectoriels (~1 semaine)
 
@@ -400,372 +198,152 @@ Source : `axle_simd_spec.md`. Phase 0 (CPU native) et Phase 1 (`@noalias`) DONE.
 - [ ] `axle_codegen/src/hir_codegen/builtins.rs` — chaque builtin → intrinsic LLVM (`llvm.fma.v8f32`, etc.).
 - [ ] Test : dot product `f32x8` manuel → même résultat que scalaire, IR contient `fmuladd`/`llvm.fma.v8f32`.
 
-### Phase 4 — Détection target — ✅ shipped
+### Phase 2 follow-up
 
-- [x] `axle_common/src/target_features.rs` — `SimdCapabilities { has_sse2_or_neon, has_avx2, has_avx512f, has_fma }` + `from_feature_string` + `max_f32_lanes()` / `supports_lane_width(N)`.
-- [x] `axle_codegen::host_simd_capabilities()` interroge `TargetMachine::get_host_cpu_features()` ; CLI le pipe dans `AnalyzeOptions`.
-- [x] Sema rejette `@vectorize(width: N)` quand `N > max_f32_lanes()` via `validate_vectorize_hint` (typed E0001 `vectorize_width_unsupported`).
-
-### Critères de validation
-
-- [ ] Phase 0 : boucle `scale` f32 sur 1M éléments ≥ 4× plus rapide qu'à O0.
-- [ ] Phase 1 : `fn copy(a @noalias, b @noalias)` → IR contient `vmovups`.
-- [ ] Phase 3 : dot product `f32x8` manuel ≥ 5× plus rapide que scalaire O2.
+- [ ] Self-référence dans `!llvm.loop` — inkwell 0.6 n'expose pas
+      `LLVMMDNodeInContext2` + `replace_all_uses_with` directement.
 
 ---
 
-## CLI / tooling — flags `--emit-*`, debug info, sanitizers
+## CLI / tooling
 
-Source : `AXLE_PERF_DEBUG_GUIDE.md` §1-2 + §13-15. Les APIs codegen existent (`compile_hir_to_ir_str`, `_bitcode`, `_binary`, `link_with_stdlib`) mais ne sont pas exposées au CLI utilisateur. C'est le **premier item à shipper avant tout benchmarking sérieux**.
+### Sanitizers
 
-### Flags d'émission ✅ DONE
+- [ ] `--sanitize=address` / `=undefined` / `=thread`.
 
-- [x] `axle_cli` — enum `EmitKind { Binary, Llvm, Bitcode, Asm, Object, Hir, Ast }` (commit `68a04d5`).
-- [x] `axle build --emit=llvm foo.axle` → `.ll` texte.
-- [x] `axle build --emit=bitcode foo.axle` → `.bc`.
-- [x] `axle build --emit=asm foo.axle` → `.s` (commit `68a04d5`).
-- [x] `axle build --emit=object foo.axle` → `.o` / `.obj` (commit `68a04d5`).
-- [x] `axle build --emit=hir foo.axle` → HIR debug dump (provisional `{:#?}`).
-- [x] `axle build --emit=ast foo.axle` → AST debug dump (provisional `{:#?}`, commit `68a04d5`).
+### Debug info & assertions
 
-### Optimisation & debug info
-
-- [x] `-O0` / `-O1` / `-O2` / `-O3` flags via `-O <LEVEL>` (déjà existant).
 - [ ] `-g` / `--debug-info` — émettre DWARF (via `inkwell::debug_info::DebugInfoBuilder`).
 - [ ] `--no-strip` — ne pas strip les symboles du binaire final.
-- [x] `-v` / `--verbose` — count flag, prints per-phase timings (lex/parse/sema). Commit `dd909fa`.
-- [x] `--timings` — explicit flag, same per-phase output as `-v` (commit `dd909fa`).
-- [x] `--target` triple — override host triple. Commit `a9a69f1`.
-
-### Sanitizers (~½ j)
-
-- [ ] `--sanitize=address` — passer `-fsanitize=address` à `clang` lors du linking final.
-- [ ] `--sanitize=undefined` (UBSan).
-- [ ] `--sanitize=thread` (TSan) — pour valider la soutenance "no data races by design".
-
-### Logging / debugging
-
-- [ ] Macro `debug_log(msg)` ou `@Debug` annotation qui no-op en release (cf. PERF_DEBUG_GUIDE §13.4).
-- [ ] Syntaxe `assert(cond, msg)` native (aujourd'hui : workaround manuel `if (!cond) { println; exit(1); }`).
-- [ ] Hook `cg::memcheck::freelike_block(ptr, 0)` lors de `arena_reset` pour que valgrind comprenne le pattern arena (PERF_DEBUG_GUIDE §15.1).
+- [ ] Macro `debug_log(msg)` ou `@Debug` annotation no-op en release.
+- [ ] Syntaxe `assert(cond, msg)` native.
+- [ ] Hook `cg::memcheck::freelike_block(ptr, 0)` lors de `arena_reset` pour valgrind.
 
 ---
 
-## Stdlib redesign (Java-style)
+## Stdlib redesign — Phases 3-9
 
-Source : `.claude/audit/refonte/stdlib_redesign.md`. 9 phases, ~2-3 semaines.
+Source : `.claude/audit/refonte/stdlib_redesign.md`. Phases 1-2
+landed. Open phases :
 
-### Phase 1 — Fondations (1-2 j)
+- **Phase 3** Strings (1-2 j) — `std/text/String.axle` +
+  `axle_stdlib/native/text.rs`, `class StringBuilder`, boxing
+  wrappers.
+- **Phase 4** IO (2-3 j) — `InputStream/OutputStream`,
+  `Reader/Writer`, `class File` enrichi, `Scanner`, `Console`.
+- **Phase 5** Collections (3-4 j) — wire `ArrayList/HashMap/HashSet`
+  to native impls, real `Iterator`, more containers (gated on
+  Generics).
+- **Phase 6** Concurrent (2 j) — `AtomicLong/Boolean/Reference<T>`,
+  `ReadWriteLock`, `Condition`, `CountDownLatch`, `Semaphore`,
+  `Executors`, `Future<T>` bridge, `Callable<T>`.
+- **Phase 7** Math / Random / Time (1-2 j) — `Math`, `Random`,
+  `Instant`, `Duration`, `LocalDateTime`.
+- **Phase 8** Optional / Result / Stream (gated on lambdas).
+- **Phase 9** Documentation & tests.
 
-- [ ] Activer `private` côté parser+sema sur les champs (visibility check E0004 déjà branchée par audit P5, manque le mot-clé devant les champs).
-- [ ] Formaliser `static fn` côté parser pour les méthodes de classe (existe partiellement via prelude `exit`/`sleep`/`now`).
-- [ ] Hiérarchie d'exceptions complète dans `std/lang` : `Throwable` → `Error` (`OutOfMemoryError`, `StackOverflowError`) ; `Throwable` → `Exception` → `RuntimeException` (`NullPointer`, `IllegalArgument`, `IllegalState`, `IndexOutOfBounds`, `Arithmetic`, `ClassCast`, `UnsupportedOperation`, `NoSuchElement`, `ConcurrentModification`) ; `Exception` → `IOException` (`FileNotFound`, `EOF`, `Socket`, `Connect`, `Http`) ; `Exception` → `InterruptedException`, `TimeoutException`, `ParseException`.
-- [ ] Migrer `Exception` actuel (`code`, `message`) vers `Throwable.message` + sous-classe `Exception { code }`.
-- [ ] Sema : distinguer `RuntimeException` (unchecked, throws-clause optionnelle) vs `Exception` non-Runtime (checked, throws obligatoire) — extension d'E0005.
-
-### Phase 2 — `std/system` + `std/process` (1 j)
-
-- [ ] Refactor `std/system.axle` → `class System` propre : `now()`, `nanoTime()`, `osName()`, `osVersion()`, `arch()`, `lineSeparator()`, `fileSeparator()`, `pathSeparator()`, `stdin/stdout/stderr` static singletons, `exit(code)`, `gc()` (no-op), `getProperty/setProperty`. Supprimer le champ `placeholder : i32`.
-- [ ] Créer `std/process.axle` + `axle_stdlib/native/process.rs` : `args()` (sans binary[0]), `argv()` (avec binary[0]), `programName()`, `cwd()`, `chdir(path)`, `env(key)`, `envOrDefault`, `envAll()`, `setEnv`/`unsetEnv`, `pid()`, `parentPid()`, `exit(code)` alias, `abort()`, `sleep(ms)`. FFI via `std::env::*` Rust.
-- [ ] Remplacer le prelude `exit`/`sleep`/`now` par des fns libres déléguant à `System.exit`/`Process.sleep`/`System.now`.
-
-### Phase 3 — Strings (1-2 j)
-
-- [ ] Créer `std/text/String.axle` + `axle_stdlib/native/text.rs`. Méthodes natives : `length`, `charAt`, `trim`/`trimStart`/`trimEnd`, `toLowerCase/toUpperCase`, `startsWith/endsWith`, `contains/indexOf/lastIndexOf`, `substring`, `split`, `replace`, `repeat`, `concat`, `chars/lines`, `toBytes`, `equals/equalsIgnoreCase/hashCode/compareTo`, `valueOf` (overloaded), `fromBytes`, `join`, `format`.
-- [ ] `class StringBuilder` (`buffer : i32` opaque handle, `append`/`appendInt/Long/Float/Double/Char`, `insert`, `delete`, `reverse`, `length`, `charAt`, `clear`, `toString`).
-- [ ] Boxing wrappers `Integer/Long/Float/Double/Boolean/Char` avec `parseInt/parseLong/parseFloat/parseDouble/parseBool` + `MIN_VALUE`/`MAX_VALUE`.
-- [ ] Prelude alias `string` → `std/text::String`.
-
-### Phase 4 — IO refait (2-3 j)
-
-- [ ] Hiérarchie `InputStream` / `OutputStream` (raw bytes) avec `FileInputStream`, `FileOutputStream`, `ByteArrayInputStream`, `ByteArrayOutputStream`.
-- [ ] Hiérarchie `Reader` / `Writer` (chars). `BufferedReader implements Reader`, `BufferedWriter implements Writer`, `PrintWriter implements Writer`.
-- [ ] `class File` enrichi : `exists`, `isFile`, `isDirectory`, `canRead/Write`, `length`, `lastModified`, `getName/getParent/getAbsolutePath/getCanonicalPath`, `delete/renameTo/mkdir/mkdirs/createNewFile`, `readAllText/readAllBytes/readAllLines/writeAllText/writeAllBytes/writeAllLines/appendText`, `openReader/openWriter/openInputStream/openOutputStream`, `list/listFiles`, `static createTemp/separator/pathSeparator`.
-- [ ] `class Path` (Java 7 NIO style, optionnel).
-- [ ] `class Scanner` pour stdin (`hasNext/hasNextLine/hasNextInt`, `next/nextLine/nextInt/nextLong/nextDouble/nextBool/close`).
-- [ ] `class Console` facade : `print/println/printf/readLine/readInt/readLine(prompt)`.
-- [ ] Supprimer `BufferedReader.inner : i32` public → `private inner : i32`.
-- [ ] Migrer les samples utilisant `BufferedReader`/`BufferedWriter`.
-
-### Phase 5 — Collections vraies impls (3-4 j)
-
-- [ ] Brancher `ArrayList` / `HashMap` / `HashSet` côté Axle aux impls Rust de `axle_stdlib/native/collections.rs` (existent mais pas linkées). Générer les `axle_native` symbols par méthode.
-- [x] ~~Supprimer les stubs `return null` dans `collections.axle`~~ — migrés en `throw new UnsupportedOperationException(...)` dans le commit strict-null (43e65c1) ; les `// Stub` informels sur les booléens / int retours non-throwables (e.g. `return false; // Stub`) restent jusqu'aux vraies impls.
-- [ ] `Iterator` réel (les stubs `return null` doivent disparaître).
-- [ ] Implémenter `LinkedList`, `ArrayDeque`, `TreeMap`, `TreeSet`, `LinkedHashMap`, `LinkedHashSet` (bloqué par Generics monomorphisation).
-- [ ] `interface Deque<T> extends List<T>` avec `push/pop/peek/enqueue/dequeue/peekLast`.
-- [ ] `class Collections` (static utilities : `sort/reverse/shuffle/min/max/frequency/unmodifiable/emptyList`).
-- [ ] Éliminer les factory functions globales (`fileNew`, `socketNew`, `atomicIntegerNew`, `bufferedReaderNew`, `threadPoolExecutorNew`) → tout passe par `new Class(...)`.
-
-### Phase 6 — Concurrent enrichi (2 j)
-
-- [ ] `AtomicLong`, `AtomicBoolean`, `AtomicReference<T>` (analogues de `AtomicInteger`).
-- [ ] `class ReadWriteLock` (`readLock` / `writeLock`).
-- [ ] `interface Condition` (`awaitFor`, `awaitForMillis`, `signal`, `signalAll`).
-- [ ] `class CountDownLatch`, `class Semaphore`.
-- [ ] `class Executors` factory : `newFixedThreadPool`, `newCachedThreadPool`, `newSingleThreadExecutor`, `newScheduledThreadPool`.
-- [ ] `Future<T>` bridge avec le `Future` natif de l'audit P5.
-- [ ] `interface Callable<T> { call() : T throws Exception }`.
-
-### Phase 7 — Math / Random / Time (1-2 j)
-
-- [ ] `class Math` complet : constants `PI`/`E`/`TAU` + `abs` (overloaded i32/i64/f32/f64), `min`/`max` (overloaded), `pow`/`sqrt`/`cbrt`/`exp`/`log`/`log2`/`log10`, `sin`/`cos`/`tan`/`asin`/`acos`/`atan`/`atan2`, `floor`/`ceil`/`round`/`trunc`, `sign`/`hypot`/`random`.
-- [ ] `class Random` + `static global()` instance seeded once : `nextInt`/`nextInt(bound)`/`nextInt(min,max)`, `nextLong`/`nextFloat`/`nextDouble`/`nextBool`/`nextBytes`/`nextGaussian`/`shuffle<T>`.
-- [ ] `class Instant` (`epochMillis`, `now`, `ofEpochMillis`, `parse`, `plus/minus`, `isAfter/isBefore`, `until`, `toString` ISO-8601).
-- [ ] `class Duration` (`millis`, `toMillis/toSeconds/toMinutes/toHours`, `plus/minus/multipliedBy`, `isNegative/isZero`, `ofMillis/ofSeconds/ofMinutes/ofHours`, `between`).
-- [ ] `class LocalDateTime` (calendar-aware, optionnel) — parsing ISO-8601 via FFI Rust `chrono`.
-
-### Phase 8 — Optional / Result / Stream (gated on lambdas)
-
-- [ ] `class Optional<T>` : `isPresent/isEmpty/get/orElse/orElseThrow`, `static of/ofNullable/empty`. Méthodes `ifPresent/map/filter` ship plus tard avec lambdas.
-- [ ] `class Result<T, E>` : `isOk/isErr/unwrap/unwrapErr/unwrapOr`, `static ok/err`. `map/mapErr` plus tard.
-- [ ] `class Pair<A, B>`.
-- [ ] `class Stream<T>` complet — bloqué sur lambda lowering (cf. Features manquantes §Lambdas).
-
-### Phase 9 — Documentation & tests
-
-- [ ] Doc-comments Markdown sur chaque méthode publique.
-- [ ] Samples par classe dans `tests/samples/compile_pass/stdlib/` qui exercent l'API end-to-end.
-- [ ] Mettre à jour `prelude.toml` avec les nouveaux types auto-importés (`String`, `Array`, `ArrayList`, `HashMap`, `HashSet`, `Optional`, `Math`, `System`, `Process`, `Console`, `Exception`).
-- [ ] `crates/axle_stdlib/README.md` listant toute l'API publique avec liens vers chaque fichier source.
-
-### Modules différés
-
-- [ ] `std/json` — `Json.parse` / `Json.stringify` + `JsonValue` ADT.
-- [ ] `std/regex` — `Pattern.compile` / `Matcher`.
-- [ ] `std/encoding` — Base64, hex.
-- [ ] `std/crypto` — SHA-256, HMAC (wrappers RustCrypto).
-- [ ] `std/log` — Slf4j-style logger avec niveaux.
-- [ ] `std/db` — JDBC-style PreparedStatement / ResultSet.
-
-### Critères de succès
-
-- [ ] Tous les fichiers `.axle` sous `axle/` sans stubs `// Stub` ni `return null` non-justifiés.
-- [ ] `throw new IOException("msg")` valide partout.
-- [ ] `Process.argv()` / `Process.cwd()` / `Process.env("HOME")` fonctionnent dans un `compile_pass` sample.
-- [ ] Samples Euler n'utilisent plus de factory `xxxNew(...)` — uniquement `new Xxx(...)`.
+Modules différés : `std/json`, `std/regex`, `std/encoding`,
+`std/crypto`, `std/log`, `std/db`.
 
 ---
 
-## Codegen perf — remaining
+## Features manquantes (gated on bigger items)
 
-Suivi des sweeps perf sur l'IR -O0. Snapshot de référence : audit
-sample `tests/complexe_axle.axle`.
+- **Generics monomorphisation** (~2 semaines) —
+  `MonoCache : HashMap<(FunctionId, Vec<HirType>), FunctionId>`
+  dans sema, lower `AxleType::Named.generic_args`, re-lower
+  bodies par instance.
+- **Lambdas + closure conversion** (~2 semaines) — fn anonyme +
+  struct de capture. `captures: Vec<LocalId>` à `HirLambda`.
+  Walker `EscapeCollector` dédié.
+- **Enums avec données + match exhaustif** (~2 semaines) —
+  tagged-struct `{ i32 tag, ptr payload }`,
+  `HirExprKind::EnumVariantCtor`, pattern destructuring,
+  exhaustiveness for closed variant sets.
+- **Match étendu** (~1 semaine) — Range pattern, Struct pattern,
+  Enum variant pattern (depends on Enums).
+- **ImplBlock lowering** (~1 semaine) — lower
+  `axle_ast/src/declaration/impl_block.rs`.
+- **Async Block** — coroutine state-machine. Depends on closure
+  conversion.
+- **HIR optimisations** — Dead-store elimination, Loop strength
+  reduction.
+- **Réseau & I/O stdlib** — wrap TCP / HTTP primitives. Covered
+  by stdlib redesign Phase 4.
 
-### ✅ Landed (v0.1.34 + v0.1.35)
+| Feature | Effort | Impact |
+|---|---|---|
+| Thread pool spawn | 1s | Concurrence scalable |
+| Generics monomorphisation | 2s | `List<T>`, `fn max<T>` |
+| Lambdas + closures | 2s | Callbacks, async, collections fn |
+| Enums + match exhaustif | 2s | Algebraic data types |
+| Match étendu | 1s | Pattern matching complet |
+| ImplBlock | 1s | Extension de types |
 
-- **Opt 1** — sizeof const-fold dans `array_repeat` (literal
-  byte count au lieu du `mul (ptrtoint gep)`).
-- **Opt 2** — `calloc` au lieu de `malloc + memset(0)` pour les
-  array repeats zero-init.
-- **Opt 3** — Skip de la BB `if.else` vide quand le source n'a
-  pas d'`else` (47 → 6 BBs `if.else` sur l'audit sample).
-- **Opt 4** — Élision du roundtrip `zext(trunc i8 → i1) → i8`
-  sur les copy d'arrays boolean.
-- **Opt 5** — `local_load_cache` survit aux appels
-  alias-free (`call_is_pure` : non-throwing + args scalaires).
-- **Opt 6** — `heap_ptr_cache_fn` function-scoped pour les
-  pointeurs heap loadés depuis l'alloca d'un `let` decl
-  (dominator-stable). 80 → 0 `heap.ptr.load` sur l'audit sample.
-- **Opt 7** — GEP CSE per-BB sur `compute_index_gep` (les 3 GEPs
-  identiques `pascal[col]` collapse en 1).
-- **Opt 8** — SSA-promote des locals scalaires/pointeur jamais
-  mutés ni `addr_of`'d (sema `slot_class::run` étendu aux
-  `HirLocal`).
-- **Opt A** — `noalias` + `nounwind` sur les retours libc
-  (`malloc` / `calloc` / `free`). Débloque la vectorisation
-  `arr_a[i] = arr_b[i] * arr_c[i]` à -O2 (la AA peut prouver la
-  disjointness des calloc results).
-- **Opt B** — Trailing `\n` de `println` folded dans le fmt du
-  dernier arg : `println(int)` = 1 printf au lieu de 2.
-- **Opt D** — Dédup module-scope des cstring globals (8
-  `"%d\n"` identiques → 1 partagé).
-- **Opt H** — `nounwind` sur les user fns prouvées non-throwing
-  via `may_throw` analysis.
+**Séquence optimale** : Generics → Lambdas → Enums.
 
-### 🟢 Restantes — simples + faibles gains (1h chacune)
+---
 
-- [x] **Opt E** — GEP CSE étendu aux `struct field` GEPs (read +
-  lvalue write paths). La clé `GepCacheKey` gagne un bit
-  `struct_field` pour ne pas collider avec les array-index entries.
-  `mem/field.rs::field` / `safe_field` et `assignment/lvalue.rs::field_lvalue_ptr`
-  partagent désormais la cache, donc `obj.x = obj.x + 1` n'émet
-  plus qu'un seul `getelementptr`. Tuple init reste hors cache
-  (chaque champ est écrit une seule fois sur une alloca fraîche).
-  Gain modeste mais net sur les samples class-heavy.
-- **Opt F** — Barrett reduction pour `% const_int`. **Skip** —
-  LLVM le fait déjà à -O2 et ajouter un sema pass dupliquerait
-  le travail. Garder en mémoire pour le cas où on voudrait
-  améliorer -O0.
-- **`readonly` / `memory(read)` sur `axle_has_exception`** —
-  bloqué par inkwell 0.6 qui n'expose pas le typed builder pour
-  l'attribut `memory(read)` (LLVM 18 a déprécié `readonly` comme
-  function-attr). À reprendre quand inkwell expose le bon API ou
-  via `LLVMAddAttributeAtIndex` direct.
+## Codegen perf — restantes
 
-### 🟠 Restantes — moyenne difficulté + gains réels
+### Moyennes difficulté + gains réels
 
-- **`!alias.scope` / `!noalias` metadata sur les distinct
-  calloc results** — étend Opt A en attachant des scopes
-  d'aliasing distincts à chaque local heap-typed pour que les
-  `arr_a[i] / arr_b[i] / arr_c[i]` accesses dans la même
-  fonction soient prouvés disjoints, pas juste les retours
-  bruts de calloc. Gain attendu : matmul vectorisable même
-  quand LLVM-O2 hésite.
+- **`!alias.scope` / `!noalias` metadata sur les distinct calloc
+  results** — étend Opt A. Gain : matmul vectorisable même quand
+  LLVM-O2 hésite.
 - **Loop strength reduction au sema** — détecte
-  `(loop_var * const) + invariant` dans le corps de boucle et
-  émet une induction variable + `add` per iteration au lieu d'un
-  `mul`. Gain attendu **20-40%** sur matmul / Pascal / GoL à
-  -O0. ~1 jour côté sema.
+  `(loop_var * const) + invariant`. Gain : **20-40%** sur matmul
+  / Pascal / GoL à -O0. ~1 jour côté sema.
 - **Stack-promote fixed-size arrays** (`Opt G`) — étendre
-  `escape::promote_stack_allocations` aux `HirArrayRepeat`
-  petits (≤ 4 KB) qui ne s'échappent pas. Le sema décide, le
-  codegen émet `alloca [N x T]` au lieu de `calloc`. Demande
-  une nouvelle variante HIR (`StackArrayRepeat` ou flag) +
-  un walker escape dédié. Gain : **20-30%** sur les samples
-  qui font beaucoup d'array temporaires.
-- [x] **String literal dedup** — `lower_string_literal` consulte
-  désormais le `cstring_cache` partagé : deux `HirStringId`
-  distincts portant le même corps réutilisent un unique global,
-  et l'intern texte se partage avec les format strings de
-  `println` (les `"hello\n"` user-source collapse avec le
-  `"%s\n"` auto-généré quand les bytes correspondent).
+  `escape::promote_stack_allocations` aux `HirArrayRepeat` ≤ 4 KB
+  qui ne s'échappent pas. Gain : **20-30%** sur arrays
+  temporaires.
 
-### 🔴 Restantes — gros gain, multi-jours
+### Multi-jours
 
 - **Vrai mem2reg sema-side** — phi node SSA construction au
-  header de chaque loop, pour les locals mutés (counters, sums,
-  accumulators). C'est **le** gros bottleneck à -O0 : on pré-
-  alloca + reload chaque iteration alors que LLVM-O1 mem2reg
-  collapse en SSA pure. Gain attendu **2-3×** sur le ratio
-  O0/O2 (qui est aujourd'hui 1.5-1.7×). Multi-jours
-  (analyse de dominance + dominance frontiers + insertion
-  de phi nodes).
-- **Const propagation HIR-side** — quand sema voit
-  `let N : i32 = 32; for kk of 0..N { … N … }`, propager `N`
-  en littéral plutôt qu'en local. LLVM le fait déjà à -O2 mais
-  côté HIR ça réduit l'IR émise et déclenche de meilleures
-  décisions downstream.
-- **Inline expansion non-trivial** — `inline_trivial::run` ne
-  inline aujourd'hui que les fns à 1 statement. Étendre aux fns
-  de 2-3 statements simples. Plus complexe : preserve-les-IDs,
-  ré-écrire les ParamId locaux du callee.
-
-### Comparaison vs C++/Rust (synthèse de l'audit IR)
-
-Diagnostiqué dans la session après v0.1.34. Détails dans le git
-log de la PR Opt 1-8 + les commits perf round 2.
-
-À -O0, Axle compile une IR proche de Rust/C++ -O0 sauf :
-- ❌ Pas de mem2reg sema-side → store/load par mutation locale.
-- ❌ Pas de loop strength reduction → `row*N+col` recalculé
-  chaque iter.
-- ❌ Heap-allocated fixed arrays vs stack-allocated en C++.
-- ✅ Inlining (alwaysinline pass LLVM toujours actif).
-- ✅ Heap-pointer hoisting (Opt 6).
-- ✅ GEP CSE per-BB (Opt 7).
-
-À -O2 le ratio Axle/Rust se resserre fortement : Axle 24 ms vs
-Rust release ~20 ms attendus sur le sample audit.
-
----
-
-## Audit follow-ups explicitly deferred
-
-Items left open because they require product decisions or
-multi-day effort.
-
-| # | Topic | Reason |
-|---|---|---|
-| BUG-CG-28 Option B | RTTI | RTTI tag + typeinfo globals — feature work |
-| SafeField scalar | Nullable lowering | Requires boxed Nullable<scalar> design decision |
-
----
-
-## Small cleanups (schedule when bored)
-
-### R-09 — TODO/FIXME/MVP inventory
-
-Count dropped from 72 → ~21 after the v5 refonte + memory crate
-purge + the post-v5 sweeps. Remaining comments are mostly **MVP**
-markers documenting intentionally-scoped behaviour (e.g. "MVP:
-every AST pointer becomes HeapOwned") — they read as roadmap
-pointers, not bugs. No actionable item left; keep the grep
-invariant green as new code lands.
-
-### Reviewer-sweep items deliberately skipped
-
-1. **S3-005 — `hir_builder/expr/mod.rs` dispatcher (508 L)**
-   (do not revisit without fresh evidence). The 350-line
-   `convert_expression` match is already thematically grouped
-   with blank-line blocks (literals → identifier/this/scoped →
-   unary → binary → string → …) and each arm is 1-3 lines.
-   Splitting into sub-dispatchers adds indirection without
-   reducing navigation cost. Re-open only if a **new** code
-   smell emerges (e.g. two variants start sharing non-trivial
-   pre/post logic).
-
-2. **Coherence F-03 / P-04 Option B — split `SemaCtx` or
-   `NamingCache`** (documented non-goal). `SemaCtx` mixes
-   per-function transient state with program-wide persistent
-   state; `NamingCache` mixes name-resolution maps with semantic
-   shape tables. `save_function_state` /
-   `restore_function_state` need both clusters mutated
-   atomically, and splitting `NamingCache` would churn ~30 call
-   sites for marginal gain. Re-open only if a new pass needs to
-   consume exactly one half.
+  header de chaque loop. **Le** gros bottleneck à -O0. Gain
+  attendu **2-3×** sur le ratio O0/O2.
+- **Const propagation HIR-side** — propager littéraux à travers
+  les locals.
+- **Inline expansion non-trivial** — étendre `inline_trivial` aux
+  fns de 2-3 statements simples.
 
 ---
 
 ## Resumption checklist
 
-- [ ] `cargo test --workspace` green. Current baseline: sema 388,
-      codegen 66, hir 45, common 27, parser 73+, lexer 14, LSP 7+,
-      CLI integration 6/6. Zero warnings on
-      `cargo build --workspace`.
-- [ ] `cargo run -p axle_cli -- build
+- [ ] `cargo test --workspace` green. Baseline: ≈1174 tests
+      across 64 suites including 9 cross-pass invariants in
+      `crates/axle_sema/tests/invariants.rs` and 1 visitor
+      post-order regression in `crates/axle_hir/src/visitor.rs`.
+- [ ] `cargo build --workspace` zero warnings.
+- [ ] `cargo clippy --workspace -- -D warnings` clean.
+- [ ] Smoke test: `cargo run -p axle_cli -- build
       tests/samples/compile_pass/control_flow/try_catch_basic.axle`
       + run → prints `in try` then `after`, exit 0.
-- [ ] Next in priority order:
-      1. **LSP Phase 5 salsa** (Priority 2) — unblocked.
-      2. **stdlib `Range<T>`** (Priority 3).
-      3. **Async refactor** (Priority 4) — TryCatch polling
-         unblocks panic propagation; the spawn item set is
-         otherwise independent.
-      4. **Polling follow-ups** (`readonly` attr blocked by
-         inkwell; spawn-thunk coverage open. `may_throw`
-         analysis already landed via Opt H).
-      5. **Real LLVM-EH** (former Priority 1 strict path) —
-         re-open when inkwell exposes MSVC SEH funclets.
-
-      AUDIT_AXLE sprints 1-6 are all landed (25 commits on `dev`,
-      see `.claude/audit/failures/axle_unfinished_audit.md` §5 for
-      the residual cosmetic-only items: RENAME-8, SPLIT-4 — both
-      deferred).
 
 ---
 
 ## Invariants to preserve
 
 - **HIR is the only codegen path.** `axle_sema::analyze*` returns
-  `HirProgram` directly (v5 Phase M). Do not re-introduce a
-  `TypedProgram`-style wrapper.
-- **`try_catch_basic.axle` compiles + runs end-to-end.** Any rewrite
-  of Priority 1 must preserve at least the happy-path sample.
-- **Stdlib metadata is load-bearing.** `stdlib_metadata()` panics on
-  bad deserialisation. The `prelude.toml` → `stdlib_meta.bin` path
-  is authoritative.
+  `HirProgram` directly. Do not re-add a `TypedProgram` wrapper.
+- **`try_catch_basic.axle` + `try_catch_caught.axle` +
+  `try_catch_function_throw.axle` compile + run end-to-end.**
+- **Stdlib metadata is load-bearing.** `stdlib_metadata()` panics
+  on bad deserialisation. The `prelude.toml` → `stdlib_meta.bin`
+  path is authoritative.
 - **Builtin registry is centralised.** `axle_hir::builtins`
   `BUILTIN_NAMES` is the single source of truth.
-- **All HIR walkers ride `HirVisit`.** Adding a new `HirExprKind` /
-  `HirStmtKind` / `DeclarationKind` must fail to compile in every
-  pass that cares (sema walkers + codegen dispatchers +
-  `walk_hir_*`). No silent-if-forgotten cascades.
+- **All HIR walkers ride `HirVisit`.** Adding a new variant must
+  fail to compile in every consumer until they update.
 - **No production-code `TypeId::new(0)` sentinels.** The grep
-  invariant is that the only matches in
-  `crates/axle_sema/src/hir_builder/` are inside `#[cfg(test)]`
-  blocks.
-- **`use path::X;` is the only module-import shape.** Token, AST,
-  parser, and sema support for the legacy
-  `import { X } from "path";` syntax has been deleted. `import`,
-  `export`, and `from` are no longer reserved keywords.
+  invariant: matches in `crates/axle_sema/src/hir_builder/` are
+  inside `#[cfg(test)]` only.
+- **`use path::X;` is the only module-import shape.** `import` /
+  `export` / `from` are no longer reserved keywords.
+- **Errors sorted deterministically.** `analyze_with_opts`
+  returns errors sorted by `(span.start, code)`. Don't shuffle.
+- **9 cross-pass invariants pass** —
+  `crates/axle_sema/tests/invariants.rs`.

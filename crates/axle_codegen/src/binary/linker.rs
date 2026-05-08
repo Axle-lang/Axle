@@ -48,6 +48,11 @@ const UNIX_DRIVERS: &[&str] = &["cc", "gcc", "clang"];
 /// LLVM object files fine), so we accept any version on PATH.
 const LD_LLD_CANDIDATES: &[&str] = &[
     "ld.lld",
+    "ld.lld-25",
+    "ld.lld-24",
+    "ld.lld-23",
+    "ld.lld-22",
+    "ld.lld-21",
     "ld.lld-20",
     "ld.lld-19",
     "ld.lld-18",
@@ -90,6 +95,12 @@ pub(super) fn link_to_executable(
         c
     };
 
+    // `cmd.output()` blocks until the linker exits; there's no
+    // built-in timeout. lld hangs are vanishingly rare in practice
+    // (CI runs measured in seconds), and adding a watchdog needs
+    // either a new dep (`wait-timeout`) or a thread+pipe pattern
+    // that the std doesn't expose cleanly. Re-evaluate if a
+    // production deployment hits a hang loop.
     let result = cmd
         .output()
         .map_err(|e| emit_err(crate::error::msg::linker_spawn_failed(e)))?;
@@ -104,12 +115,32 @@ pub(super) fn link_to_executable(
 
 // ── Windows ──────────────────────────────────────────────────────────
 
+/// Locate the MSVC-flavoured linker for Windows targets.
+///
+/// **Cross-compile note**: a Linux host targeting Windows
+/// won't typically have `lld-link.exe` on PATH — distros' `lld`
+/// package ships the ELF-flavoured `ld.lld` only. Two escape
+/// hatches that work today:
+///
+///   1. Install an MSVC-flavoured lld via clang's bundle (e.g.
+///      `apt install clang-tools-N` on Debian-derived distros)
+///      and ensure `lld-link.exe` (or `lld-link` symlink) is in
+///      PATH.
+///   2. Invoke `clang -target x86_64-pc-windows-msvc -fuse-ld=lld-link`
+///      from a wrapper script and skip this codepath entirely —
+///      clang will resolve the linker itself.
+///
+/// When neither is available, the error message points the user at
+/// both options.
 fn locate_windows_linker() -> Result<&'static str, CodegenError> {
     if find_on_path(&[LINKER_WINDOWS_CMD]).is_some() {
         return Ok(LINKER_WINDOWS_CMD);
     }
     Err(emit_err(
-        "Could not find lld-link.exe. Install LLVM 18 or ensure lld-link is in PATH.",
+        "Could not find lld-link.exe. Install a recent LLVM (any version with \
+         lld) or ensure lld-link is in PATH. On Linux→Windows cross-compile, \
+         use `clang -target x86_64-pc-windows-msvc -fuse-ld=lld-link` or invoke \
+         `lld -flavor link` directly.",
     ))
 }
 
@@ -126,6 +157,15 @@ fn configure_windows_linker(
     cmd.arg(format!("/out:{}", output.display()));
     cmd.arg(LINKER_ENTRY_POINT_WINDOWS);
     cmd.arg(LINKER_SUBSYSTEM_CONSOLE);
+
+    // Sentinel honoured by `axle profile`: when set, ask lld-link to
+    // emit a sidecar `.pdb` populated from the COFF public-symbol
+    // table. blondie's PDB consumer then resolves sampled stack
+    // addresses to function names. The PDB is a side file (~hundreds
+    // of KB), so we only opt-in when the caller asked for it.
+    if std::env::var_os("AXLE_DEBUG_INFO").is_some() {
+        cmd.arg("/DEBUG");
+    }
 
     // Pulled in by Rust std + transitive deps (reqwest, tokio, …).
     cmd.arg(LINKER_LIB_KERNEL32);
@@ -196,13 +236,24 @@ fn ensure_unversioned_lld_alias(scratch_dir: &Path) -> Result<Option<PathBuf>, C
 fn locate_ld_lld() -> Result<PathBuf, CodegenError> {
     find_on_path(LD_LLD_CANDIDATES).ok_or_else(|| {
         emit_err(
-            "Could not find ld.lld on PATH (looked for ld.lld, ld.lld-20, \
-             ld.lld-19, … down to ld.lld-14). Install LLD: \
+            "Could not find ld.lld on PATH (looked for ld.lld, ld.lld-25, \
+             ld.lld-24, … down to ld.lld-14). Install LLD: \
              `sudo apt install lld` (any version ≥ 14 works).",
         )
     })
 }
 
+/// Build the cc-driver invocation that links an Axle object file
+/// into a Unix executable.
+///
+/// **Platform assumptions**: this codepath assumes
+/// a glibc-style runtime environment — the cc driver injects the
+/// `_start` entry point via `crt1.o` and the libc references
+/// `pthread / dl / m / rt / util` are available as shared libs.
+/// Targets that diverge from these assumptions (musl-static,
+/// no-libc embedded, alternative crts) need a wrapper that
+/// substitutes their own startup files; Axle doesn't yet ship
+/// per-target crt selection.
 fn configure_unix_linker(
     cmd: &mut Command,
     obj_file: &Path,
@@ -222,7 +273,11 @@ fn configure_unix_linker(
     cmd.arg(output);
     // pthread / dl / m / rt / util are usually pulled in transitively
     // by libc on glibc, but Rust std references them directly — keep
-    // them explicit so musl / static glibc setups also work.
+    // them explicit so musl / static glibc setups also work, with the
+    // caveat that musl may not ship `-lrt` / `-lutil` as separate
+    // libraries (their symbols are folded into libc itself). Until
+    // we add per-target lib lists, musl users may need to wrap with
+    // `clang -static-libgcc` and skip this codepath.
     cmd.arg("-lpthread");
     cmd.arg("-ldl");
     cmd.arg("-lm");

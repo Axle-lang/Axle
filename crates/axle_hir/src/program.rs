@@ -5,7 +5,11 @@
 //! of declaration Axle supports; AST→HIR construction is a separate
 //! phase in `axle_sema`.
 
-use crate::ids::{FunctionId, GlobalId, LambdaId, LocalId, ParamId, StringId, TypeId};
+use crate::analysis::{
+    AliasingMap, DevirtCandidate, LoopShapeInfo, ParamEscapeMask, ParamMutationMask, PurityInfo,
+    TerminationInfo,
+};
+use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
 use axle_common::OwnershipKind;
@@ -62,6 +66,34 @@ pub struct HirLocal {
     /// collapsed at `-O1+`, mirroring the existing
     /// `HirParameter::slot_class` behaviour for read-only params.
     pub slot_class: SlotClass,
+}
+
+/// Floating-point precision contract for a [`HirFunction`].
+///
+/// Maps directly to LLVM's fast-math flag bundle. `Contract` is the
+/// default — it permits fused multiply-add (`fma`) without any of
+/// the reassociation / nan / inf / signed-zero relaxations that
+/// would change observable arithmetic for code that already
+/// behaves well. `Strict` disables every relaxation; `Fast` enables
+/// all of them.
+///
+/// Audit item 3.1.14. Today every `HirFunction` carries `Contract`
+/// by default; the `@fast` / `@strict` / `@nnan` / `@ninf`
+/// annotations parse-side will drive `Fast` / `Strict` in a
+/// follow-up.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum FpMode {
+    /// All relaxations off — every FP op behaves like clang `-O0`
+    /// without `-ffast-math`. Safe for hash / crypto code.
+    Strict,
+    /// `contract` only — permits `fma` fusion but nothing else.
+    /// Default for every Axle function.
+    #[default]
+    Contract,
+    /// Full IEEE relaxations (`fast` = `nnan`/`ninf`/`nsz`/
+    /// `arcp`/`contract`/`afn`/`reassoc`). Safe for code that
+    /// doesn't care about NaNs / signed zeros / reassociation.
+    Fast,
 }
 
 /// What a `HirFunction` represents at the call/declaration site.
@@ -132,18 +164,31 @@ pub struct HirFunction {
     /// Locals introduced in the body, addressed by `LocalId`.
     pub locals: Vec<HirLocal>,
     pub span: Span,
+    /// Floating-point precision contract (audit P1.3 / 3.1.14).
+    /// Defaults to [`FpMode::Contract`] when no annotation is
+    /// present. Codegen reads this when emitting `build_float_*`
+    /// to stamp the matching LLVM fast-math flag bundle on each
+    /// instruction.
+    pub fp_mode: FpMode,
+    /// `true` when this function's body **may** propagate an
+    /// exception to its caller — direct `throw`, `throws T`
+    /// declaration, or transitive call to another may-throwing
+    /// function. Populated by
+    /// [`axle_sema::hir_builder::analysis::may_throw::compute`]
+    /// alongside the program-wide [`HirProgram::may_throw`]
+    /// HashSet (the two are kept in lockstep so a future
+    /// migration off the HashSet can flip every reader without
+    /// re-running the analysis).
+    ///
+    /// Defaults to `false` — a fresh `HirFunction` constructed
+    /// before the analysis ran is conservatively non-throwing;
+    /// any reader that depends on the analysis having run must
+    /// gate on it via the `may_throw::compute` invocation in the
+    /// HIR-builder pipeline.
+    pub may_throw: bool,
 }
 
 impl HirFunction {
-    /// Iterator over parameters declared `own<T>` — the
-    /// linear-consume / flow-tracker passes filter on this exact
-    /// shape.
-    pub fn owned_params(&self) -> impl Iterator<Item = &HirParameter> {
-        self.params
-            .iter()
-            .filter(|p| p.ownership == axle_common::OwnershipKind::Owned)
-    }
-
     /// Iterator over parameters declared `mut<T>`. Used by the
     /// E0281-emitting walker that flags `mut<T>` params declared
     /// but never assigned in the body.
@@ -242,7 +287,27 @@ pub struct HirGlobal {
 /// references are Copy-cheap indices.
 #[derive(Debug, Clone, Default)]
 pub struct HirProgram {
+    /// Top-level user functions plus stdlib synthesis.
+    /// **Invariant**: `functions[fid.0 as usize].id == fid` for
+    /// every entry. External callers must use [`Self::push_function`]
+    /// to maintain it; pushing onto the field directly would shift
+    /// the id↔slot mapping `axle_codegen::ProgramCodegen` relies on.
     pub functions: Vec<HirFunction>,
+    /// User-defined types (struct / class / interface / enum /
+    /// alias). **Invariant**: each entry's `TypeId` matches its
+    /// position in the vec. Use [`Self::add_type`] (or its
+    /// historical alias [`Self::push_type`]) to append; the
+    /// public field stays accessible for read-side iteration but
+    /// mutating it skips the invariant guard.
+    ///
+    /// V-04: kept `pub` for the dozens of read-side iterations
+    /// that scan `.types` directly (LSP, codegen, pretty-print,
+    /// assignability). Writes are now routed exclusively through
+    /// [`Self::add_type`] and [`Self::types_def_mut`] — the only
+    /// in-place mutation site is `stdlib_class::register_class`
+    /// which patches a method list onto an already-registered
+    /// class definition. External code that pushes into `.types`
+    /// directly silently breaks the `id == index` invariant.
     pub types: Vec<(TypeId, HirTypeDef)>,
     pub lambdas: Vec<HirLambda>,
     /// Top-level `let` / `const` bindings, addressed by [`GlobalId`].
@@ -260,6 +325,13 @@ pub struct HirProgram {
     /// side treats each class instance as an `i32` registry index
     /// (`__axle_stdlib_xxx_Foo_new` returns one, `_get/_set/...`
     /// consume one), so the Axle side follows suit.
+    ///
+    /// V-05: kept `pub` for the read-side `.contains(&ty)` queries
+    /// (`axle_codegen::ProgramCodegen::is_stdlib_handle_class`,
+    /// `transforms::escape::promoter`). Writes are now funnelled
+    /// through [`Self::add_stdlib_handle_class`] so external code
+    /// can't accidentally smuggle a non-handle TypeId into the
+    /// set and break the i32-vs-pointer ABI.
     pub stdlib_handle_classes: std::collections::HashSet<TypeId>,
     /// Next available `HirNodeId` value. Sema's `LowerCtx` mints ids
     /// during AST→HIR conversion; this field is the high-water mark
@@ -284,6 +356,54 @@ pub struct HirProgram {
     /// empty set just means "no analysis ran" — the codegen still
     /// instruments every call.
     pub may_throw: std::collections::HashSet<FunctionId>,
+
+    // ── Audit-opt P0.4 placeholders — populated by the analyses
+    // landing in P4.1-P4.7. Today every map is empty and codegen
+    // ignores them. Defined ahead of time so call sites don't churn
+    // when the analyses light up.
+    /// Per-function memory-effect / purity summary (audit P4.1).
+    /// Drives `memory(...)`, `nofree`, `nosync` LLVM attributes.
+    pub purity: std::collections::HashMap<FunctionId, PurityInfo>,
+
+    /// Per-function termination summary (audit P4.2). Drives
+    /// `willreturn` / `mustprogress`.
+    pub termination: std::collections::HashMap<FunctionId, TerminationInfo>,
+
+    /// Pointer-equivalence classes for scoped `!noalias` (audit P4.3).
+    pub aliasing: AliasingMap,
+
+    /// Per-function bitmask of "this parameter doesn't escape"
+    /// (audit P4.4). Drives `nocapture`.
+    pub escape_params: std::collections::HashMap<FunctionId, ParamEscapeMask>,
+
+    /// Per-function read/write bitmask per parameter (audit P4.5).
+    /// Drives `readonly` / `writeonly` per-param attributes.
+    pub param_mutation: std::collections::HashMap<FunctionId, ParamMutationMask>,
+
+    /// Devirtualisation candidates per call site (audit P4.6). Drives
+    /// `!callees` metadata + direct-call rewrites.
+    pub devirtualize: std::collections::HashMap<HirNodeId, Vec<DevirtCandidate>>,
+
+    /// Loop shape hints per loop site (audit P4.7). Drives unroll /
+    /// vectorize / `!llvm.loop.parallel_accesses`.
+    pub loop_shape: std::collections::HashMap<HirNodeId, LoopShapeInfo>,
+
+    /// Bounds-check sites that the eliminator (audit P3.8) proved
+    /// redundant — codegen consults this set before emitting the
+    /// runtime length guard.
+    pub elided_bounds_checks: std::collections::HashSet<HirNodeId>,
+
+    /// Null-check sites that the eliminator (audit P3.9) proved
+    /// redundant — codegen consults this before emitting the runtime
+    /// `axle_null_check`.
+    pub elided_null_checks: std::collections::HashSet<HirNodeId>,
+
+    /// `HirNodeId`s of `Call` expressions in tail position
+    /// (audit P1.5 / 3.2.27, 3.3.14). Codegen consults this set
+    /// after `build_call` and stamps the LLVM `tail` qualifier on
+    /// the call site. Sema's `analysis::tail_call::compute` is the
+    /// sole writer.
+    pub tail_call_sites: std::collections::HashSet<HirNodeId>,
 }
 
 impl HirProgram {
@@ -317,6 +437,33 @@ impl HirProgram {
         id
     }
 
+    /// Add a type definition and return its [`TypeId`]. V-04 alias
+    /// for [`Self::push_type`] — the API surface uses `add_*` for
+    /// invariant-maintaining mutators and `push_*` for the historical
+    /// names that pre-existing call sites still use.
+    pub fn add_type(&mut self, def: HirTypeDef) -> TypeId {
+        self.push_type(def)
+    }
+
+    /// In-place mutator for an already-registered type definition.
+    /// V-04 escape hatch: `axle_sema::stdlib_class::register_class`
+    /// allocates a class TypeId before knowing its method list, then
+    /// patches the methods in once they're synthesised. Returns
+    /// `None` for an out-of-range id so the caller can produce a
+    /// diagnostic rather than panic.
+    pub fn types_def_mut(&mut self, id: TypeId) -> Option<&mut HirTypeDef> {
+        self.types.get_mut(id.0 as usize).map(|(_, d)| d)
+    }
+
+    /// Mark `id` as a stdlib-handle class. V-05 invariant guard:
+    /// only `axle_sema::stdlib_class` should call this — every
+    /// codegen path that decides between i32-handle ABI and heap
+    /// pointer ABI consults [`Self::stdlib_handle_classes`] as
+    /// the source of truth.
+    pub fn add_stdlib_handle_class(&mut self, id: TypeId) {
+        self.stdlib_handle_classes.insert(id);
+    }
+
     /// Add a lambda body and return its [`LambdaId`].
     pub fn push_lambda(&mut self, mut l: HirLambda) -> LambdaId {
         let id = LambdaId::new(self.lambdas.len() as u32);
@@ -342,6 +489,24 @@ impl HirProgram {
     /// ids are always minted from the program itself.
     pub fn function(&self, id: FunctionId) -> &HirFunction {
         &self.functions[id.0 as usize]
+    }
+
+    /// `true` when the function `id` is in the analyzer's `may_throw`
+    /// set — i.e. its body can possibly propagate an exception to
+    /// the caller. Codegen consults this at every call site to
+    /// decide whether the post-call `axle_has_exception` polling
+    /// check is needed (skipped for statically-pure callees).
+    ///
+    /// Wraps the underlying `HashSet<FunctionId>` so the
+    /// representation can migrate to a per-function `bool` field on
+    /// [`HirFunction`] later without touching the dozen-plus call
+    /// sites that ask this question. Returns `false` when the
+    /// analyzer has not run yet (empty set means "no analysis");
+    /// see the field doc on [`HirProgram::may_throw`] for how that
+    /// conservativeness composes with codegen's always-instrument
+    /// fallback.
+    pub fn may_throw_for(&self, id: FunctionId) -> bool {
+        self.may_throw.contains(&id)
     }
 
     /// Look up a type definition by id.
@@ -546,6 +711,7 @@ fn contains_error(ty: &HirType) -> bool {
         HirType::Function(sig) => {
             sig.params.iter().any(contains_error) || contains_error(&sig.return_type)
         }
+        HirType::Vec { elem, .. } => contains_error(elem),
         HirType::I8
         | HirType::I16
         | HirType::I32
@@ -587,6 +753,8 @@ mod tests {
             is_native: false,
             locals: Vec::new(),
             span: Span::dummy(),
+            fp_mode: FpMode::default(),
+            may_throw: false,
         };
         let id = p.push_function(f);
         assert_eq!(id, FunctionId::new(0));

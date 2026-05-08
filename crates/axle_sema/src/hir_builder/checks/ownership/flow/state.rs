@@ -60,6 +60,22 @@ impl State {
         self.binds.insert(key, s);
     }
 
+    /// Drop every `Local(id)` entry whose id appears in `locals`.
+    /// Used by the loop fixpoint to discard scope-local bindings
+    /// declared inside the body before joining with the entry
+    /// state. Without this, a `let b = ...; consume(b);` shape
+    /// inside a loop leaves `b: Consumed` (or `MaybeConsumed`) at
+    /// the end of iter N; iter N+1's `prev` carries that state,
+    /// and the meet against the freshly-rebound `b` widens to
+    /// `MaybeConsumed` even though each iteration's `b` is a
+    /// distinct semantic binding. Forgetting body-locals before
+    /// the meet keeps the analyser aligned with that intent.
+    pub(super) fn forget_local_keys(&mut self, locals: &[u32]) {
+        for &id in locals {
+            self.binds.remove(&BindingKey::Local(id));
+        }
+    }
+
     /// Branch-join meet. For every key present in either side, decide
     /// the merged state per the lattice. Bindings only present on one
     /// side keep their state.

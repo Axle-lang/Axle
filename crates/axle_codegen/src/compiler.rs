@@ -34,6 +34,14 @@ pub enum OptLevel {
     O1,
     O2,
     O3,
+    /// Optimise for size — equivalent to `-Os` in clang. Picked when
+    /// binary footprint matters more than peak speed (small targets,
+    /// embedded). LLVM still applies most performance passes but
+    /// avoids those that grow code (loop unrolling, large inlining).
+    Os,
+    /// Aggressive size optimisation — equivalent to `-Oz`. Strictly
+    /// smaller output than `Os` at the cost of speed.
+    Oz,
 }
 
 impl OptLevel {
@@ -53,6 +61,97 @@ impl OptLevel {
     /// True when at least one IR optimization pass should run.
     pub fn enables_passes(self) -> bool {
         !matches!(self, Self::O0)
+    }
+
+    /// True when the level prioritises code size over speed
+    /// (`-Os`/`-Oz`). Lets call sites flip on size-tuned passes
+    /// (smaller inline thresholds, no aggressive unrolling) without
+    /// hardcoding the variant list.
+    pub fn is_size_optimised(self) -> bool {
+        matches!(self, Self::Os | Self::Oz)
+    }
+
+    /// Map to LLVM's `OptimizationLevel` for the target machine's
+    /// code-generation phase (instruction selection, scheduling).
+    /// Distinct from the IR-pass pipeline driven by `run_ir_passes`:
+    /// `-O3` should make BOTH the IR passes and the code-gen
+    /// scheduler maximally aggressive, not just the IR passes.
+    pub(crate) fn to_inkwell(self) -> inkwell::OptimizationLevel {
+        match self {
+            Self::O0 => inkwell::OptimizationLevel::None,
+            Self::O1 => inkwell::OptimizationLevel::Less,
+            // Os/Oz reuse the Default codegen tier (clang's
+            // approach): the IR pipeline string carries the
+            // size-vs-speed signal, the codegen scheduler is left
+            // at -O2-ish behaviour to keep generated code sane.
+            Self::O2 | Self::Os | Self::Oz => inkwell::OptimizationLevel::Default,
+            Self::O3 => inkwell::OptimizationLevel::Aggressive,
+        }
+    }
+
+    /// LLVM new-pass-manager pipeline spec (see `opt -passes=...`).
+    /// `O0` returns `""` because `run_ir_passes` short-circuits
+    /// before consulting the spec — kept consistent for type safety.
+    /// Centralised here so the string survives only at the LLVM
+    /// boundary, not as a magic literal at the call site.
+    pub(crate) fn pass_pipeline_spec(self) -> &'static str {
+        match self {
+            Self::O0 => "",
+            Self::O1 => "default<O1>",
+            Self::O2 => "default<O2>",
+            Self::O3 => "default<O3>",
+            // LLVM's new-pass-manager exposes `default<Os>` /
+            // `default<Oz>` shorthands that load the size-tuned
+            // pipeline (drops loop-unroll, slim inlining, etc.).
+            Self::Os => "default<Os>",
+            Self::Oz => "default<Oz>",
+        }
+    }
+}
+
+/// On/off table for emitting LLVM-level optimisation hints
+/// (metadata + attributes). Audit §7.4.
+///
+/// Constructors live ahead of their first call site (P1+), so the
+/// `unused` lint would otherwise fire — the struct is the public
+/// surface the audit's later phases plug into.
+///
+/// Pinning every flag to `false` reproduces today's behaviour: nothing
+/// in `optimization/` actually flips them on yet (P1+ does). The struct
+/// lives so call sites can already accept it without further churn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MetadataFlags {
+    pub tbaa: bool,
+    pub range: bool,
+    pub invariant_load: bool,
+    pub nonnull_load: bool,
+    pub align: bool,
+    pub lifetime: bool,
+    pub branch_weights: bool,
+    pub fast_math: bool,
+}
+
+#[allow(dead_code)] // Audited for future use — wired in P1+.
+impl MetadataFlags {
+    /// Every flag off — exact pre-refonte behaviour.
+    pub const fn all_off() -> Self {
+        Self {
+            tbaa: false,
+            range: false,
+            invariant_load: false,
+            nonnull_load: false,
+            align: false,
+            lifetime: false,
+            branch_weights: false,
+            fast_math: false,
+        }
+    }
+
+    /// Audit §7.4 preset for a given `OptLevel`. P0.3 keeps the table
+    /// fully off so this commit is iso-comportement; later phases will
+    /// populate the higher levels here.
+    pub fn for_opt_level(_level: OptLevel) -> Self {
+        Self::all_off()
     }
 }
 
@@ -84,6 +183,38 @@ mod opt_level_tests {
         assert!(OptLevel::O1.enables_passes());
         assert!(OptLevel::O2.enables_passes());
         assert!(OptLevel::O3.enables_passes());
+        // Size-tuned levels still run the IR pipeline.
+        assert!(OptLevel::Os.enables_passes());
+        assert!(OptLevel::Oz.enables_passes());
+    }
+
+    #[test]
+    fn is_size_optimised_only_for_os_oz() {
+        assert!(!OptLevel::O0.is_size_optimised());
+        assert!(!OptLevel::O3.is_size_optimised());
+        assert!(OptLevel::Os.is_size_optimised());
+        assert!(OptLevel::Oz.is_size_optimised());
+    }
+
+    #[test]
+    fn pass_pipeline_spec_known_for_size_levels() {
+        assert_eq!(OptLevel::Os.pass_pipeline_spec(), "default<Os>");
+        assert_eq!(OptLevel::Oz.pass_pipeline_spec(), "default<Oz>");
+    }
+
+    #[test]
+    fn metadata_flags_all_off_default() {
+        let flags = MetadataFlags::all_off();
+        assert!(!flags.tbaa);
+        assert!(!flags.range);
+        assert!(!flags.invariant_load);
+        assert!(!flags.nonnull_load);
+        assert!(!flags.align);
+        assert!(!flags.lifetime);
+        assert!(!flags.branch_weights);
+        assert!(!flags.fast_math);
+        // for_opt_level mirrors all_off until P1+.
+        assert_eq!(flags, MetadataFlags::for_opt_level(OptLevel::O3));
     }
 }
 
@@ -152,11 +283,9 @@ impl Compiler {
             return Ok(());
         }
         use inkwell::passes::PassBuilderOptions;
-        use inkwell::targets::{
-            CodeModel, InitializationConfig, RelocMode, Target, TargetMachine, TargetTriple,
-        };
+        use inkwell::targets::{CodeModel, RelocMode, Target, TargetMachine, TargetTriple};
 
-        Target::initialize_all(&InitializationConfig::default());
+        crate::ensure_llvm_targets_initialized();
 
         let triple = TargetTriple::create(self.effective_target().triple());
         let target = Target::from_triple(&triple).map_err(|e| {
@@ -172,12 +301,16 @@ impl Compiler {
         // -O0 stays cross-host bit-identical).
         let cpu = TargetMachine::get_host_cpu_name().to_string();
         let features = TargetMachine::get_host_cpu_features().to_string();
+        // Same opt_level on the pass-pipeline target machine as the
+        // emit target machine — `-O3` should drive both stages
+        // (instruction selection + scheduling) maximally, not have
+        // the IR pass machine stuck at `Default`.
         let machine = target
             .create_target_machine(
                 &triple,
                 &cpu,
                 &features,
-                inkwell::OptimizationLevel::Default,
+                self.opt_level.to_inkwell(),
                 RelocMode::PIC,
                 CodeModel::Small,
             )
@@ -185,12 +318,7 @@ impl Compiler {
                 codegen_err_vec(crate::error::msg::pass_manager_target_machine_failed())
             })?;
 
-        let passes = match self.opt_level {
-            OptLevel::O0 => return Ok(()),
-            OptLevel::O1 => "default<O1>",
-            OptLevel::O2 => "default<O2>",
-            OptLevel::O3 => "default<O3>",
-        };
+        let passes = self.opt_level.pass_pipeline_spec();
 
         module
             .run_passes(passes, &machine, PassBuilderOptions::create())
@@ -268,8 +396,15 @@ impl Compiler {
         } else {
             TargetCpu::Generic
         };
-        module_to_binary_with_cpu(&context, &module, &target, cpu, output)
-            .map_err(|e| codegen_err_vec(crate::error::msg::failed_to_emit_binary(e)))
+        module_to_binary_with_cpu(
+            &context,
+            &module,
+            &target,
+            cpu,
+            self.opt_level.to_inkwell(),
+            output,
+        )
+        .map_err(|e| codegen_err_vec(crate::error::msg::failed_to_emit_binary(e)))
     }
 
     /// Compile an [`axle_hir::HirProgram`] straight to LLVM bitcode.
@@ -349,7 +484,14 @@ impl Compiler {
                 })?;
             }
         }
-        crate::binary::write_module_to_file(&module, output, file_type, cpu).map_err(|e| vec![e])
+        crate::binary::write_module_to_file(
+            &module,
+            output,
+            file_type,
+            cpu,
+            self.opt_level.to_inkwell(),
+        )
+        .map_err(|e| vec![e])
     }
 
     /// Compile user HIR and link against the supplied stdlib bitcode.

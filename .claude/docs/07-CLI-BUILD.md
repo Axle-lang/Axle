@@ -76,7 +76,7 @@ pub enum Commands {
 }
 ```
 
-### Flags d'émission et d'optimisation (audit P5 Tâche A/B/C)
+### Flags d'émission et d'optimisation
 
 `axle build` produit un binaire natif par défaut. Les valeurs alternatives
 de `--emit` court-circuitent la phase de link et écrivent l'artefact
@@ -87,7 +87,10 @@ intermédiaire :
 | `--emit=binary` *(défaut)* | `.exe` / ELF | `compile_hir_to_binary` |
 | `--emit=llvm`              | LLVM IR textuel `.ll` | `compile_hir_to_ir_str` |
 | `--emit=bitcode`           | LLVM bitcode `.bc`    | `compile_hir_to_bitcode` |
-| `--emit=hir`               | Dump `{:#?}` du `HirProgram` | provisoire ; un pretty-printer dédié est queued |
+| `--emit=asm`               | Native assembly `.s`  | `TargetMachine::write_to_file(FileType::Asm)` |
+| `--emit=object`            | Native object `.o` / `.obj` (pre-link) | `TargetMachine::write_to_file(FileType::Object)` |
+| `--emit=hir`               | `axle_sema::pretty` dump du `HirProgram` | pretty-printer dédié |
+| `--emit=ast`               | Dump `{:#?}` du `axle_ast::Program` | provisoire (debug) |
 
 `-O <0..3>` choisit le niveau d'optimisation IR. `-O 0` saute toute
 passe (la sortie est bit-équivalente au pipeline pré-passes). `-O 1..3`
@@ -103,18 +106,28 @@ préserver la reproductibilité des builds (CI, stdlib bitcode).
 
 ## 2. Pipeline de Build End-to-End
 
+> **Note** : the listing below is a *pedagogical* sketch of the
+> pipeline shape. The real entry points live in
+> `crates/axle_cli/src/pipeline.rs` (`PipelineOptions`,
+> `run_pipeline_with_opts`, `compile_to_binary_with_opts`,
+> `compile_emit_with_opts`, `analyze_capturing_with_opts`).
+> Function signatures shown here are illustrative.
+
 ```rust
 //! Layer: L4 — Interface
 //! Orchestration du pipeline complet. Ne contient PAS de logique de compilation.
 
-pub struct BuildOptions {
+pub struct PipelineOptions {
     pub optimize: bool,
+    pub opt_level: u8,
     pub debug:    bool,
     pub target:   Option<String>,
     pub verbose:  bool,
+    pub check_flow_ownership: bool,
+    // … see crates/axle_cli/src/pipeline.rs for the full list
 }
 
-pub fn build(input: &str, output: &str, options: &BuildOptions)
+pub fn build(input: &str, output: &str, options: &PipelineOptions)
     -> Result<(), Vec<CompileError>>
 {
     let timer = std::time::Instant::now();
@@ -163,7 +176,8 @@ pub fn build(input: &str, output: &str, options: &BuildOptions)
     //    Retourne `HirProgram` direct — pas de wrapper TypedProgram,
     //    pas de phase `axle_safety` séparée (voir 04-SEMA et 05-SAFETY).
     let t0 = std::time::Instant::now();
-    let hir = axle_sema::analyze_with_stdlib(&program, stdlib_metadata())
+    let hir = axle_sema::analyze_with_opts(&program,
+        AnalyzeOptions::with_stdlib(stdlib_metadata()))
         .map_err(|errs| errs.into_iter().map(CompileError::sema).collect::<Vec<_>>())?;
     if options.verbose { eprintln!("[sema] {:?}", t0.elapsed()); }
 
@@ -186,7 +200,7 @@ pub fn build(input: &str, output: &str, options: &BuildOptions)
 pub fn run(input: &str, args: &[String]) -> Result<i32, Vec<CompileError>> {
     let tmp   = std::env::temp_dir().join("axle_run_tmp");
     let tmp_s = tmp.to_str().unwrap();
-    build(input, tmp_s, &BuildOptions::default())?;
+    build(input, tmp_s, &PipelineOptions::default())?;
     let status = std::process::Command::new(tmp_s).args(args).status()
         .map_err(|e| vec![CompileError::io(tmp_s, &e.to_string())])?;
     std::fs::remove_file(&tmp).ok();
@@ -240,6 +254,14 @@ portait ça initialement a été fusionnée — la séparation n'avait
 pas de raison d'être, les deux crates ont exactement les mêmes
 dépendances (inkwell + subprocess lld).
 
+Le link réel utilise **lld** :
+- Windows MSVC : `lld-link.exe` directement (`binary/linker.rs`).
+- ELF / Mach-O : `cc -fuse-ld=lld` (`clang` ou `gcc` driver), avec
+  fallback sur `ld.lld-NN` si nécessaire.
+- Pas de `cc … -lpthread -lm -ldl` brut — toutes les libs runtime
+  sont collectées par `binary/lib_lookup.rs` puis passées au
+  driver.
+
 L'entrée publique côté CLI est
 `axle_codegen::Compiler::compile_hir_to_binary(&hir, output)`.
 Exemple simplifié :
@@ -273,25 +295,23 @@ pub fn module_to_binary<'ctx>(
         .unwrap_or_else(TargetMachine::get_default_triple);
 
     Target::initialize_all(&InitializationConfig::default());
-    let target  = Target::from_triple(&triple).map_err(|e| EmitError::TargetError(e.to_string()))?;
+    let target  = Target::from_triple(&triple)
+        .map_err(|e| CodegenError::LlvmError { message: e.to_string() })?;
     let machine = target.create_target_machine(
         &triple, "generic", "",
         if options.optimize { OptimizationLevel::Default } else { OptimizationLevel::None },
         RelocMode::Default, CodeModel::Default,
-    ).ok_or(EmitError::TargetMachineError)?;
+    ).ok_or(CodegenError::Internal("target machine create failed".into()))?;
 
     let obj_path = output.with_extension("o");
     machine.write_to_file(module, FileType::Object, &obj_path)
-        .map_err(|e| EmitError::ObjectEmit(e.to_string()))?;
+        .map_err(|e| CodegenError::LlvmError { message: e.to_string() })?;
 
-    // 4. Linking (cc = clang ou gcc selon la plateforme)
-    let runtime_lib = get_runtime_lib_path();
-    let status = std::process::Command::new("cc")
-        .args([obj_path.to_str().unwrap(), "-o", output.to_str().unwrap(), &runtime_lib, "-lpthread", "-lm", "-ldl"])
-        .status()
-        .map_err(|e| EmitError::LinkerNotFound(e.to_string()))?;
-
-    if !status.success() { return Err(EmitError::LinkFailed); }
+    // 4. Linking via lld — lld-link.exe (Windows MSVC), or
+    //    `cc -fuse-ld=lld` driver (ELF / Mach-O). Library list
+    //    is built by binary/lib_lookup.rs (runtime + stdlib +
+    //    platform-specific deps).
+    binary::linker::link(&obj_path, output, &lib_list, &triple)?;
 
     // 5. Nettoyage
     std::fs::remove_file(&obj_path).ok();
@@ -308,95 +328,51 @@ fn get_runtime_lib_path() -> String {
 
 ---
 
-## 4. Messages d'Erreur (ariadne)
+## 4. Messages d'Erreur
 
 ### Format visuel
 
 ```
-error[E0210]: Type mismatch
-  ┌─ src/main.axle:15:12
-  │
-15│     const x: i32 = "hello"
-  │                    ^^^^^^^ Expected i32, found string
-  │
-  = help: Use an integer literal: const x: i32 = 42
+error[E0001]: Type mismatch
+  --> src/main.axle:15:12
+   |
+15 |     const x: i32 = "hello"
+   |                    ^^^^^^^ Expected i32, found string
+   |
+   = help: Use an integer literal: const x: i32 = 42
 ```
+
+> **Note** : le rendu utilise `axle_diagnostics` + `colored` —
+> **pas** `ariadne` (qui n'est pas une dépendance du workspace).
+> Le format ci-dessus est représentatif ; le `ariadne` plus
+> élaboré peut être réintroduit plus tard, mais aujourd'hui le
+> compilateur livre un format `cargo`-style minimal.
 
 ### Catalogue des codes d'erreur
 
-```
-// Lex
-E0001  Unexpected character
-E0002  Unterminated string literal
+Le catalogue canonique vit dans le code, pas dans ce document. Les
+trois enums sources sont :
 
-// Parse
-E0100  Unexpected token
-E0101  Missing closing bracket/brace/paren
-E0102  Invalid type expression
-E0103  Missing semicolon
-E0104  Invalid declaration
+- **Sema** : `crates/axle_sema/src/error/code.rs` (`ErrorCode`) —
+  voir `04-SEMA.md` §6.
+- **Codegen** : `crates/axle_codegen/src/error/code.rs`.
+- **Parser / Lexer** : leurs propres `ErrorCode` enums.
 
-// Sema
-E0200  Undefined variable
-E0201  Undefined function
-E0202  Undefined type
-E0203  Duplicate declaration
-E0210  Type mismatch
-E0211  Wrong argument count
-E0212  Not a function
-E0214  Unknown field
-E0215  Return type mismatch
-E0220  null assigned to non-nullable
-E0221  Nullable accessed without null check
-E0230  Assignment to final variable
-E0231  Assignment to const variable
-E0240  spawn on async function
-E0241  await in sync function
-E0243  await on Future<T> (use .get())
-E0244  .get() on AsyncFuture<T> (use await)
-E0260  Unhandled checked exception
-
-// Safety
-E0300  Use after free
-E0301  Double free
-E0302  Null pointer dereference
-E0303  Data race (shared without synchronized)
-E0304  Array index out of bounds
-
-// Warnings
-W0001  Unused variable
-W0002  Unused import
-W0006  malloc without defer or free
-```
+Sema émet les codes documentés en `04-SEMA.md` §6 (`E0001` Type
+mismatch, `E0005` Unhandled exception, `E0008` / `E0013` break /
+continue outside loop, `E0009` return type mismatch, `E0014`
+Undefined type, `E0280` / `E0281` ownership rules, `E0501`-`E0508`
+ownership flow, `E0517` non-Range iterable). Les ranges `E0200+` /
+`E0300+` historiques de cette table ont été abandonnés au profit
+des familles `E000x` / `E028x` / `E050x`.
 
 ### Implémentation
 
-```rust
-pub fn emit_error(
-    source_code: &str,
-    filename:    &str,
-    error:       &CompileError,
-) {
-    let report = Report::build(ReportKind::Error, filename, error.span.start as usize)
-        .with_code(error.code())
-        .with_message(error.message())
-        .with_label(
-            Label::new((filename, error.span.start as usize..error.span.end as usize))
-                .with_message(error.label_message())
-                .with_color(Color::Red),
-        );
-
-    let report = if let Some(help) = error.help_message() {
-        report.with_help(help)
-    } else {
-        report
-    };
-
-    report.finish()
-        .print((filename, Source::from(source_code)))
-        .unwrap();
-}
-```
+`axle_diagnostics::Diagnostic` regroupe `(code, severity, span,
+message, hint)`. Le rendu se fait via les helpers de la même
+crate. Les colorisations en TTY passent par la crate `colored`
+(le mode no-color est sélectionné automatiquement quand stderr
+n'est pas une TTY).
 
 ---
 
@@ -517,7 +493,7 @@ pub fn merge_programs(asts: Vec<(String, Program)>) -> Result<Program, Vec<Compi
 - [ ] `axle check main.axle` vérifie sans produire de binaire
 - [ ] `axle init my-project` crée `main.axle` + `axle.config.json`
 - [ ] Fichiers sans `.axle` → erreur claire
-- [ ] Messages d'erreur avec contexte source + couleurs (ariadne)
+- [ ] Messages d'erreur avec contexte source + couleurs (axle_diagnostics + colored)
 - [ ] La stdlib est chargée par `axle_cli` (pas `axle_sema`)
 - [ ] Imports `"std/..."` → résolus vers `stdlib/std/*.axle`
 - [ ] Imports relatifs `"./module"` → résolus correctement
@@ -526,8 +502,4 @@ pub fn merge_programs(asts: Vec<(String, Program)>) -> Result<Program, Vec<Compi
 - [ ] `axle build --optimize` produit un binaire avec LLVM O2
 - [ ] Temps de compilation : hello world < 500ms, 1000 lignes < 2s
 
-**Prochaine étape** → [specs/08-STDLIB.md](specs/08-STDLIB.md)
-
----
-
-*Last Updated : 2026-04-07*
+**Prochaine étape** → [08-STDLIB.md](08-STDLIB.md)

@@ -6,6 +6,7 @@
 //! ptrtoint to i64) keep the variadic boundary well-defined and
 //! sidestep the direct `printf` / ucrt.lib dependency.
 
+use super::super::expr::leaves::string_literal::intern_cstring;
 use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -42,7 +43,7 @@ pub(super) fn emit_print<'ctx, 'hir>(
     }
     if append_newline && args.is_empty() {
         let ptr_ty = cg.context.ptr_type(AddressSpace::default());
-        let nl = intern_cstring(cg, "\n")?;
+        let nl = intern_cstring(cg, "\n", labels::LL_CSTR)?;
         let printf_0 = declare_axle_printf(cg, fn_name::PRINTF_0, &[ptr_ty.into()]);
         cg.mcg
             .builder
@@ -80,9 +81,9 @@ fn emit_print_arg<'ctx, 'hir>(
         let mut owned = String::with_capacity(spec.fmt.len() + 1);
         owned.push_str(spec.fmt);
         owned.push('\n');
-        intern_cstring(cg, &owned)?
+        intern_cstring(cg, &owned, labels::LL_CSTR)?
     } else {
-        intern_cstring(cg, spec.fmt)?
+        intern_cstring(cg, spec.fmt, labels::LL_CSTR)?
     };
     let fn_val = declare_axle_printf(
         cg,
@@ -200,28 +201,4 @@ fn declare_axle_printf<'ctx, 'hir>(
 ) -> FunctionValue<'ctx> {
     let fn_ty = cg.context.i32_type().fn_type(params, false);
     cg.declare_runtime_fn(name, fn_ty)
-}
-
-/// Intern a `\0`-terminated C string literal as a private
-/// `GlobalValue` and return a pointer to its first byte.
-///
-/// Module-scoped dedup: every distinct text body reuses the same
-/// `i8*` global. Without dedup, every `println(int)` emitted its
-/// own `c"%d\0A\00"` global (many identical `@cstr.N` symbols);
-/// after dedup the second-and-onward calls hit the cache and return
-/// the previously-built pointer.
-fn intern_cstring<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    text: &str,
-) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
-    if let Some(cached) = cg.mcg.cstring_cache.get(text).copied() {
-        return Ok(cached);
-    }
-    let global = cg
-        .mcg
-        .builder
-        .build_global_string_ptr(text, labels::LL_CSTR)?;
-    let ptr = global.as_pointer_value();
-    cg.mcg.cstring_cache.insert(text.to_string(), ptr);
-    Ok(ptr)
 }
