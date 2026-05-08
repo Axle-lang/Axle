@@ -22,6 +22,7 @@
 //! `hir_codegen::*` namespace keep working without churning their
 //! `use` lists.
 
+pub(crate) mod attr;
 mod cache_api;
 mod cleanup_chain;
 mod emit_fn_ctx;

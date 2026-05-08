@@ -15,7 +15,6 @@
 //!
 //! ```text
 //!   optimization/
-//!     llvm_attrs        — helper for adding string / enum attrs uniformly
 //!     param_attrs/      — per-param derivers (nullness, aliasing, safety)
 //!     fn_attrs          — function-level (cold/hot/inlinehint/noinline)
 //!     runtime_attrs     — runtime-helper catalogue
@@ -36,7 +35,6 @@ pub mod fast_math;
 pub mod fn_attrs;
 pub mod invariant_md;
 pub mod lifetime;
-pub mod llvm_attrs;
 pub mod nonnull_md;
 pub mod param_attrs;
 pub mod range_md;
