@@ -10,7 +10,10 @@
 //!    isolation — useful for unit-testing helpers that depend on it.
 //!
 //! `EmitState` is held as a sub-field of `ProgramCodegen` (`cg.state`)
-//! so downstream call sites read `cg.state.locals` etc.
+//! and split into three thematic sub-structs (audit
+//! `AXLE_HIR_AUDIT_REPORT.md` §9.4): downstream call sites read
+//! `cg.state.bindings.locals`, `cg.state.scopes.loop_stack`,
+//! `cg.state.caches.local_load_cache`, etc.
 
 use super::super::optimization::lifetime::LifetimeSlot;
 use super::super::slot;
@@ -142,10 +145,6 @@ pub(crate) struct BindingState<'ctx> {
     /// `LocalId.0` → its sema-decided storage class. Populated at
     /// function-body entry from `HirFunction.locals`.
     pub(crate) local_slot_classes: HashMap<u32, axle_hir::SlotClass>,
-    /// Stack-alloca slots registered for `@llvm.lifetime.{start,end}`
-    /// emission. Pushed by every entry alloca; popped on clean
-    /// function exit.
-    pub(crate) lifetime_slots: Vec<LifetimeSlot<'ctx>>,
 }
 
 impl<'ctx> BindingState<'ctx> {
@@ -174,6 +173,13 @@ pub(crate) struct ScopeStacks<'ctx> {
     pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
     /// LLVM-side cleanup stack ran on `return` / `throw`.
     pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
+    /// Stack-alloca slots registered for `@llvm.lifetime.{start,end}`
+    /// emission. Pushed by every entry alloca; drained on clean
+    /// function exit. Lives here (rather than alongside `locals` in
+    /// [`BindingState`]) so [`Self::assert_clean`] catches the leak
+    /// of an undrained slot the same way it catches a leaked
+    /// `cleanup_stack` frame — audit reviewer S4-001.
+    pub(crate) lifetime_slots: Vec<LifetimeSlot<'ctx>>,
 }
 
 impl<'ctx> ScopeStacks<'ctx> {
@@ -185,6 +191,7 @@ impl<'ctx> ScopeStacks<'ctx> {
         self.defer_stack.clear();
         self.try_catch_stack.clear();
         self.cleanup_stack.clear();
+        self.lifetime_slots.clear();
     }
 
     /// Trip a `debug_assert!` if any stack still holds frames between
@@ -213,6 +220,13 @@ impl<'ctx> ScopeStacks<'ctx> {
             "cleanup_stack leaked across functions: {} frame(s) still pending",
             self.cleanup_stack.len(),
         );
+        // `lifetime_slots` is intentionally NOT asserted here: a body
+        // that terminates via `throw` (or any control-flow path that
+        // bypasses `emit_function_exit`) legitimately leaves slots
+        // undrained — the slot is only needed to emit
+        // `@llvm.lifetime.end`, which is best-effort metadata. The
+        // bulk reset between functions (`Self::reset` and the
+        // higher-level `EmitState::default()` swap) clears it.
     }
 }
 

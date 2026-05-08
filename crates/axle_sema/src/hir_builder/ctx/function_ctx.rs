@@ -28,24 +28,24 @@ use axle_hir::{HirLocal, ParamId, TypeId};
 /// to be lowered.
 pub struct FunctionCtx {
     /// Lexical scope for name resolution (Identifier → Local/Param).
-    pub scope: ScopeEnv,
+    pub(crate) scope: ScopeEnv,
     /// Locals introduced by the function currently being converted.
     /// Drained and attached to the resulting `HirFunction` at the
     /// end of function assembly.
-    pub current_locals: Vec<HirLocal>,
+    pub(crate) current_locals: Vec<HirLocal>,
     /// `Some(class_id)` while lowering the body of a class method,
     /// else `None`. Used by `identifier::check` to resolve a bare
     /// name (`closed`) as an implicit `self.closed` when the current
     /// class has a field of that name.
-    pub current_class: Option<TypeId>,
+    pub(crate) current_class: Option<TypeId>,
     /// `ParamId` of the implicit `self` parameter injected by
     /// `function::convert_method`. Used by `access::self_field_ref`
     /// so the `this` receiver is never hardcoded as `ParamId(0)`.
-    pub current_self_param: Option<ParamId>,
+    pub(crate) current_self_param: Option<ParamId>,
     /// Compile-time integer-range table for the current function.
-    pub bounds_scope: BoundsScope,
+    pub(crate) bounds_scope: BoundsScope,
     /// Null-narrowing table for the current function.
-    pub null_scope: NullScope,
+    pub(crate) null_scope: NullScope,
     /// Per-function `LocalId` counter (see
     /// `LowerCtx::reset_function_ids` for the rationale).
     pub(in crate::hir_builder) next_local_id: u32,

@@ -61,7 +61,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // clean function-exit. Cheap no-op when the type is unsized.
         let slot = LifetimeSlot { ptr: alloca, ty };
         lifetime::emit_start(self.context, &self.mcg.module, &self.mcg.builder, slot);
-        self.state.bindings.lifetime_slots.push(slot);
+        self.state.scopes.lifetime_slots.push(slot);
         self.mcg.builder.position_at_end(saved);
         Ok(alloca)
     }
