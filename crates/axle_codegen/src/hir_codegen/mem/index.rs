@@ -101,17 +101,43 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // SSA identity. The cache key uses raw value-ref / type-ref
     // pointers; keeping any of those alive is the IR builder's
     // responsibility.
-    let two_index = receiver.ty.peel_array().is_some();
-    let elem_llvm_for_key: inkwell::types::BasicTypeEnum<'ctx> =
-        if let Some(arr_hir) = receiver.ty.peel_array() {
-            cg.mcg.type_mapper.map(arr_hir)?
-        } else {
-            let elem_hir = receiver
-                .ty
-                .peel_indexable()
-                .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
-            cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?
-        };
+    // Recognise heap-backed arrays whose static element count is
+    // known and emit a typed `[N x T] [0, i]` GEP instead of the flat
+    // `T [i]` shape. Without the typed shape, LLVM's SCEV /
+    // IndVarSimplify keep the loop induction at `i32 + sext` instead
+    // of widening to `i64`, which trips the LoopVectorize cost model
+    // into vectorising strided-store loops as N-way scatter — slower
+    // than scalar on x86-64 even with AVX-512. clang and rustc both
+    // reach the typed shape natively. The size lives on
+    // `EmitState::heap_buf_sizes`, populated by `var_decl` when the
+    // init is `T[N]` / `T[N](v)` / `malloc<T>(N)` with a const N.
+    let static_buf_count = match &receiver.kind {
+        axle_hir::HirExprKind::Local(id) => cg.state.heap_buf_sizes.get(&id.0).copied(),
+        _ => None,
+    };
+    let direct_array = receiver.ty.peel_array();
+    let two_index = direct_array.is_some() || static_buf_count.is_some();
+    let elem_llvm_for_key: inkwell::types::BasicTypeEnum<'ctx> = if let Some(arr_hir) = direct_array
+    {
+        cg.mcg.type_mapper.map(arr_hir)?
+    } else if let Some(n) = static_buf_count {
+        // Synthesise the `[N x elem]` LLVM type from the heap-pointer
+        // element. Sema's `peel_indexable` returns the wrapped element
+        // type for `HeapOwned<T>` / `HeapShared<T>` / etc.
+        let elem_hir = receiver
+            .ty
+            .peel_indexable()
+            .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
+        let elem_storage = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
+        use inkwell::types::BasicType;
+        elem_storage.array_type(n as u32).as_basic_type_enum()
+    } else {
+        let elem_hir = receiver
+            .ty
+            .peel_indexable()
+            .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
+        cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?
+    };
     let key = super::super::ctx::GepCacheKey {
         base: ptr.as_value_ref() as u64,
         index: idx_val.as_value_ref() as u64,

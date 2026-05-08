@@ -34,6 +34,12 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         .unwrap_or(axle_hir::SlotClass::Alloca);
     if matches!(slot_class, axle_hir::SlotClass::Direct) {
         let init_expr = init.ok_or_else(|| internal_err(msg::direct_local_no_initialiser(name)))?;
+        // See the Alloca branch below for why this populates
+        // `heap_buf_sizes` — the typed-GEP optimisation depends on
+        // it firing regardless of slot class.
+        if let Some(n) = static_array_count(init_expr) {
+            cg.state.heap_buf_sizes.insert(local_id, n);
+        }
         let v = dispatcher::lower_expr(cg, init_expr)?;
         let v = super::numeric::coerce_numeric(cg, v, ty)?;
         cg.state
@@ -44,6 +50,14 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     let llvm_ty = cg.mcg.type_mapper.map(ty)?;
     let alloca = cg.build_entry_alloca(llvm_ty, name)?;
     if let Some(init_expr) = init {
+        // Track the static buffer size of heap-backed arrays so
+        // `mem::index::compute_index_gep` can emit a typed `[N x T]`
+        // GEP instead of a flat byte/elem GEP. The typed shape
+        // preserves the size info that SCEV / IndVarSimplify need to
+        // widen i32 inductions to i64 + tighten the LV cost model.
+        if let Some(n) = static_array_count(init_expr) {
+            cg.state.heap_buf_sizes.insert(local_id, n);
+        }
         let v = dispatcher::lower_expr(cg, init_expr)?;
         // Coerce the initialiser to the slot width — `let n : i64 = i32_expr`
         // is accepted by sema (assignability widens), but LLVM `store` needs
@@ -75,4 +89,24 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         .locals
         .insert(local_id, super::slot::LocalSlot::Alloca(alloca));
     Ok(())
+}
+
+/// Peek the constant element-count of a heap-array init expression,
+/// or `None` for any other shape. Recognises `T[N]` / `T[N](v)`
+/// (`ArrayRepeat` with a literal count) and `malloc<T>(N)`
+/// (`MallocArray` with a literal count). Falls through cleanly on
+/// runtime-sized counts and non-array initialisers.
+fn static_array_count(init: &axle_hir::HirExpr) -> Option<u64> {
+    use axle_hir::HirExprKind;
+    let count_expr = match &init.kind {
+        HirExprKind::ArrayRepeat { count, .. } => count,
+        HirExprKind::MallocArray(m) => &m.count,
+        _ => return None,
+    };
+    if let HirExprKind::IntLiteral(n) = count_expr.kind {
+        if n >= 0 {
+            return Some(n as u64);
+        }
+    }
+    None
 }

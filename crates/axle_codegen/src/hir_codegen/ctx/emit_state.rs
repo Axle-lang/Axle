@@ -130,6 +130,25 @@ pub(crate) struct EmitState<'ctx> {
     /// distinction lives in the type system rather than across two
     /// parallel HashMaps that readers had to cascade through.
     pub(crate) locals: HashMap<u32, slot::LocalSlot<'ctx>>,
+    /// `LocalId.0` → static element count of the heap buffer the
+    /// local addresses, when sema lowered the var-decl from a
+    /// `T[N]` / `T[N](v)` form with a constant N. Populated by
+    /// `var_decl::lower_variable_decl` from the init expression's
+    /// `HirExprKind::ArrayRepeat { count: const }` /
+    /// `MallocArray { count: const }` shape.
+    ///
+    /// Consumed by `mem::index::compute_index_gep`: when the
+    /// receiver is a `Local(id)` registered here, the GEP uses
+    /// the `[N x elem]` two-index typed shape instead of a flat
+    /// byte/elem GEP. The typed shape preserves the buffer-size
+    /// info that LLVM's SCEV / IndVarSimplify uses to widen i32
+    /// inductions to i64 + tighten the LV cost model — without it
+    /// LV mis-vectorises strided-store loops (e.g. sieve of
+    /// Eratosthenes) into N-way scatter, which scalarises on
+    /// x86-64 and ends up slower than the original scalar loop.
+    /// clang and rustc reach the same IR shape natively because
+    /// their array indexing always emits typed GEPs.
+    pub(crate) heap_buf_sizes: HashMap<u32, u64>,
     /// `ParamId.0` → its storage slot. See [`slot::ParamSlot`] for
     /// the `Direct` vs `Alloca` rules; `param_analysis::mutated_param_ids`
     /// is the source of truth for which kind a given param gets.
