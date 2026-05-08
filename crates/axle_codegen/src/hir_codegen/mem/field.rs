@@ -8,6 +8,7 @@
 use super::super::ProgramCodegen;
 use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::nonnull_md;
 use crate::labels;
 use axle_hir::{HirExpr, HirType, TypeId};
 use inkwell::values::BasicValueEnum;
@@ -31,10 +32,12 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
     let gep = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
-    cg.mcg
+    let loaded = cg
+        .mcg
         .builder
-        .build_load(llvm_ty, gep, labels::LL_FIELD_LOAD)
-        .map_err(Into::into)
+        .build_load(llvm_ty, gep, labels::LL_FIELD_LOAD)?;
+    nonnull_md::attach_to_load_value(cg.context, loaded, result_ty);
+    Ok(loaded)
 }
 
 /// `obj?.field` — null-guarded field access. Lowering shape:
@@ -125,6 +128,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         .mcg
         .builder
         .build_load(inner_llvm, gep, labels::LL_FIELD_LOAD)?;
+    nonnull_md::attach_to_load_value(cg.context, loaded, inner_hir);
     cg.mcg.builder.build_store(slot, loaded)?;
     cg.mcg.builder.build_unconditional_branch(merge_bb)?;
 

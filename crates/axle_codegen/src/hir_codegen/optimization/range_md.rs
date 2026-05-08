@@ -8,13 +8,12 @@
 //!   * fold downstream comparisons (`v < hi` → `true`)
 //!   * pick `jmp_table` over chained `cmp+je` for `match`/`switch`
 //!
-//! Today P2.4 wires only the boolean case: a `Bool` HIR value is
-//! stored in arrays / fields as `i8`, but the language guarantees
-//! it carries 0 or 1 only. Loads of that storage now carry
-//! `!range !{i8 0, i8 2}`. Enum-tag and bounds-driven integer
-//! ranges (audit 3.1.13) ride on the same builder once the
-//! relevant inputs (enum variant counts, `bounds::infer` ranges)
-//! reach this site — left as a follow-up wiring.
+//! P2.4 wires the boolean case (`Bool` stored as `i8` carries
+//! `!range !{i8 0, i8 2}`); the enum-tag extension (`attach_tag_range`)
+//! lands on the RTTI tag load in `expr/rtti.rs` so descendants of
+//! the loaded `i32` are constrained to `[0, n_types)`. Bounds-driven
+//! integer ranges (audit 3.1.13) ride on the same `attach_int_range`
+//! builder once `bounds::infer` data reaches load sites.
 
 use inkwell::context::Context;
 use inkwell::values::{BasicValueEnum, InstructionValue};
@@ -59,4 +58,40 @@ pub(crate) fn attach_bool_storage_range<'ctx>(context: &'ctx Context, value: Bas
         return;
     }
     attach_int_range(context, inst, 8, 0, 2);
+}
+
+/// Stamp `!range !{ iN 0, iN n_variants }` onto the load that
+/// produced `value`. Used on enum-tag and RTTI-tag loads where
+/// the language guarantees the tag stays inside `[0, n_variants)`.
+/// No-op when `value` is not the result of a Load instruction
+/// (constants, already-narrowed values, …) or when
+/// `n_variants == 0` (vacuous range — LLVM treats it as
+/// "unreachable" which we don't want to claim from codegen).
+pub(crate) fn attach_tag_range<'ctx>(
+    context: &'ctx Context,
+    value: BasicValueEnum<'ctx>,
+    n_variants: u64,
+) {
+    if n_variants == 0 {
+        return;
+    }
+    let BasicValueEnum::IntValue(iv) = value else {
+        return;
+    };
+    let bit_width = iv.get_type().get_bit_width();
+    let Some(inst) = iv.as_instruction() else {
+        return;
+    };
+    if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
+        return;
+    }
+    // Cap `n_variants` to the largest value representable in
+    // `bit_width` to stay inside LLVM's range-metadata contract.
+    let cap = if bit_width >= 64 {
+        u64::MAX
+    } else {
+        1u64 << bit_width
+    };
+    let hi = n_variants.min(cap);
+    attach_int_range(context, inst, bit_width, 0, hi);
 }

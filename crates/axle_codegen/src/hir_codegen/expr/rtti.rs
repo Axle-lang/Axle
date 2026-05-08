@@ -17,6 +17,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::{invariant_md, range_md};
 use crate::labels;
 use axle_hir::{HirExpr, HirType, HirTypeDef, TypeId};
 use inkwell::values::{BasicValueEnum, IntValue};
@@ -51,11 +52,13 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
         labels::LL_RTTI_TAG_PTR,
     )?;
     let i32_ty = cg.context.i32_type();
-    let tag = cg
+    let tag_loaded = cg
         .mcg
         .builder
-        .build_load(i32_ty, tag_ptr, labels::LL_RTTI_TAG_LOAD)?
-        .into_int_value();
+        .build_load(i32_ty, tag_ptr, labels::LL_RTTI_TAG_LOAD)?;
+    range_md::attach_tag_range(cg.context, tag_loaded, cg.hir.types.len() as u64);
+    invariant_md::attach_to_load_value(cg.context, tag_loaded);
+    let tag = tag_loaded.into_int_value();
 
     let accept = collect_descendants(cg, against);
     let mut result: Option<IntValue<'ctx>> = None;
