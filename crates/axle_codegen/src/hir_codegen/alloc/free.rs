@@ -10,7 +10,7 @@ use axle_hir::HirExpr;
 
 /// `free(expr)` — emit the libc `free(ptr)` FFI call. Sema is
 /// responsible for rejecting non-pointer operands.
-pub(super) fn free_stmt<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn free_stmt<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
 ) -> Result<(), CodegenError> {

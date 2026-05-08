@@ -19,8 +19,7 @@
 //! borrow-lifetime separation; that's queued.
 
 pub mod aggregates;
-pub(crate) mod alloca;
-pub mod allocation;
+pub mod alloc;
 pub(crate) mod array_storage;
 pub mod assignment;
 pub mod builtins;
@@ -31,7 +30,6 @@ pub mod dispatch_stmt;
 pub mod exceptions;
 pub(crate) mod exit;
 pub mod expr;
-pub mod free_stmt;
 pub mod functions;
 pub(crate) mod inline_hint;
 pub mod loops;
@@ -39,7 +37,6 @@ pub mod mem;
 pub mod ops;
 pub mod optimization;
 mod param_attrs;
-pub mod refcount;
 pub mod runtime_call;
 pub(crate) mod slot;
 pub(crate) mod spill;
@@ -59,6 +56,9 @@ pub(crate) use expr::{
     args, calls, casts, control, dispatcher as dispatch_expr, logic, match_expr, numeric,
     range_value, rtti, strings, stubs, super_call,
 };
+// Phase J.2 — alloc/ aliases mirror the pre-reorg flat paths.
+#[allow(unused_imports)]
+pub(crate) use alloc::{free as free_stmt, heap as allocation, refcount, stack as alloca};
 
 // Re-export every carrier / side-table type at the
 // `hir_codegen::*` level so sub-modules write

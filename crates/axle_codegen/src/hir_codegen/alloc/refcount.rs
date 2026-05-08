@@ -13,7 +13,7 @@ use inkwell::values::BasicValueEnum;
 
 /// `RefcountInc(e)` — emit `axle_refcount_increment(ptr)` then
 /// return the pointer unchanged.
-pub(super) fn refcount_inc<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -30,7 +30,7 @@ pub(super) fn refcount_inc<'ctx, 'hir>(
 /// return the pointer unchanged. The runtime decrements the strong
 /// count; drop insertion (destructor run on reaching zero) is a
 /// follow-up.
-pub(super) fn refcount_dec<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

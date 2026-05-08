@@ -200,7 +200,7 @@ fn ctor_initializes_all_fields<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, ty: 
 /// Stdlib handle classes short-circuit the allocator entirely: the
 /// native FFI's `_new(args)` returns a registry i32, which IS the
 /// class instance at the LLVM level. No struct is allocated.
-pub(super) fn heap_alloc<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn heap_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
@@ -257,7 +257,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
 }
 
 /// `stack Foo(args)` — stack slot via LLVM `alloca`.
-pub(super) fn stack_alloc<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn stack_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
@@ -266,7 +266,7 @@ pub(super) fn stack_alloc<'ctx, 'hir>(
 }
 
 /// `arena Foo(args)` — arena-scoped runtime allocation.
-pub(super) fn arena_alloc<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn arena_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
@@ -275,7 +275,7 @@ pub(super) fn arena_alloc<'ctx, 'hir>(
 }
 
 /// `shared Foo(args)` — refcounted runtime allocation.
-pub(super) fn shared_alloc<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn shared_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
