@@ -62,4 +62,3 @@ fn single_return_expr(body: &HirBlock) -> Option<&HirExpr> {
         _ => None,
     }
 }
-

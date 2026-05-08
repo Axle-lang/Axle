@@ -46,6 +46,7 @@ pub mod numeric;
 pub mod ops;
 pub mod optimization;
 mod param_attrs;
+pub mod range_value;
 pub mod refcount;
 pub mod rtti;
 pub mod runtime_call;

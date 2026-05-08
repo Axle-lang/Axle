@@ -22,11 +22,7 @@ use inkwell::values::{CallSiteValue, FunctionValue};
 /// resolves to `0`). A `debug_assert!` panics in debug / CI builds
 /// so a typo or LLVM-version mismatch is caught before it
 /// silently strips the optimisation hint.
-pub(crate) fn add_fn_enum<'ctx>(
-    context: &'ctx Context,
-    llvm_fn: FunctionValue<'ctx>,
-    name: &str,
-) {
+pub(crate) fn add_fn_enum<'ctx>(context: &'ctx Context, llvm_fn: FunctionValue<'ctx>, name: &str) {
     let kind = Attribute::get_named_enum_kind_id(name);
     debug_assert!(kind != 0, "unknown LLVM enum attribute: {}", name);
     if kind == 0 {
@@ -79,7 +75,10 @@ pub(crate) fn add_param_dereferenceable<'ctx>(
     bytes: u64,
 ) {
     let kind = Attribute::get_named_enum_kind_id("dereferenceable");
-    debug_assert!(kind != 0, "LLVM does not expose `dereferenceable` attribute kind");
+    debug_assert!(
+        kind != 0,
+        "LLVM does not expose `dereferenceable` attribute kind"
+    );
     if kind == 0 {
         return;
     }

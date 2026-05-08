@@ -105,7 +105,7 @@ pub(super) fn lower<'ctx, 'hir>(
                     return Err(internal_err(msg::RANGE_BINARY_NON_RANGE_TYPE));
                 }
             };
-            super::stubs::range_binary(cg, &r.lo, &r.hi, r.inclusive, elem_ty)
+            super::range_value::range_binary(cg, &r.lo, &r.hi, r.inclusive, elem_ty)
         }
         HirExprKind::StringConcat { parts } => super::strings::string_concat(cg, parts),
 

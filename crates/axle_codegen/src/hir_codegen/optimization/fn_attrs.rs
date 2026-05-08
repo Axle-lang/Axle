@@ -80,7 +80,6 @@ fn body_stmt_count(body: &HirBlock) -> usize {
     body.stmts.len() + usize::from(body.result.is_some())
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
