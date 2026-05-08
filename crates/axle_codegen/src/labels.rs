@@ -357,3 +357,17 @@ pub fn ll_system_call(short_name: &str) -> String {
 pub fn ll_field_lvalue_gep(i: u32) -> String {
     format!("lv.f.{}", i)
 }
+
+// ── Test-only labels ────────────────────────────────────────────────────────
+// Used by `#[cfg(test)]` modules that build LLVM IR through inkwell to
+// pin invariants on small carrier helpers (`slot`, `ctx`, …). Centralised
+// so the test harnesses share one spelling rather than each test file
+// inventing its own `"f"` / `"x"` / `"entry"` literals.
+#[cfg(test)]
+pub const LL_TEST_FN: &str = "f";
+#[cfg(test)]
+pub const LL_TEST_MODULE: &str = "t";
+#[cfg(test)]
+pub const LL_TEST_LOCAL: &str = "x";
+#[cfg(test)]
+pub const LL_TEST_LOAD_TMP: &str = "load.tmp";
