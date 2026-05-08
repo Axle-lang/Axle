@@ -3362,9 +3362,10 @@ Algorithme :
 > **ÉTAT (vérifié 2026-05-08)** :
 > - ✅ Phase 0 + Phase 1 entièrement appliquées (param_attrs, fast_math, runtime_attrs catalog, tail_call attr, branch_weights).
 > - ✅ Phase 2 wire-up appliquée : `tbaa` (flat per-primitive scheme), `range_md` étendu (bool + RTTI tag), `invariant_md` (RTTI tag), `nonnull_md` (mem/field loads), `align_md` (helper prêt), `lifetime` (function-scope start/end).
-> - ⚠️ Phase 3 partiellement appliquée : `peephole` (9 patterns) ✅, `strength_reduce` (Mul→Shl) ✅, `dce` (unused-let + pure expr-stmt) ✅. À faire : CSE / LICM / bounds_check_elim / null_check_elim / refcount_elision / tail_call_elim rewriter.
+> - ⚠️ Phase 3 partielle : `peephole` (14 patterns dont x±x, x&x, x|x, x==x, !!b) ✅, `strength_reduce` (Mul→Shl) ✅, `dce` (unused-let + pure expr-stmt) ✅. À faire : CSE / LICM (besoin dominator tree) / bounds_check_elim / null_check_elim / refcount_elision / tail_call_elim rewriter.
+> - ⚠️ Phase 4 partielle : `analysis::purity` ✅ (memory(none) via readnone + nofree + nosync), `analysis::termination` ✅ (willreturn + mustprogress). À faire : aliasing, escape_param (nocapture), param_mutation (readonly/writeonly), devirtualize, loop_shape.
 > - ⚠️ Phase 2 follow-ups : tbaa hierarchique avec offsets struct, range_md pour bounds::infer, lexical-scope lifetime.end, vtable invariant.load (pas de dispatch virtuel câblé).
-> - ❌ Phases 4-7 : non commencées.
+> - ❌ Phases 5-7 : non commencées.
 
 ```
 ═════════════════════════════════════════════════════════════════════════════
@@ -3649,13 +3650,13 @@ PHASE 4-7 — DoD :
 | 3.2.11 | `returned` param | Attr | 🟢 | -O2+ | Moyen | 0.5–1% |
 | 3.2.12 | ⚠️ `memory(read)` (runtime cat.) | Attr | 🟠 | -O2+ | Moyen | 2–5% |
 | 3.2.13 | ⚠️ `memory(write)` (runtime cat.) | Attr | 🟢 | -O2+ | Moyen | 1–2% |
-| 3.2.14 | ⚠️ `memory(none)` (runtime cat.) | Attr | 🟠 | -O2+ | Moyen | 3–5% |
+| 3.2.14 | ✅ `memory(none)` (via readnone + analysis::purity) | Attr | 🟠 | -O2+ | Moyen | 3–5% |
 | 3.2.15 | ⚠️ `memory(argmem: read)` (runtime cat.) | Attr | 🟠 | -O2+ | Moyen | 2–4% |
 | 3.2.16 | ⚠️ `memory(inaccessiblemem: rw)` (runtime cat.) | Attr | 🟢 | -O2+ | Moyen | 1–3% |
-| 3.2.17 | ⚠️ `willreturn` (runtime cat.) | Attr | 🟠 | -O2+ | Facile | 2–5% |
-| 3.2.18 | ⚠️ `mustprogress` (runtime cat.) | Attr | 🟡 | -O2+ | Facile | 0.5–1% |
-| 3.2.19 | ⚠️ `nofree` (runtime cat.) | Attr | 🟢 | -O2+ | Facile | 0.5–1% |
-| 3.2.20 | ⚠️ `nosync` (runtime cat.) | Attr | 🟢 | -O2+ | Facile | 0.5–1% |
+| 3.2.17 | ✅ `willreturn` (analysis::termination) | Attr | 🟠 | -O2+ | Facile | 2–5% |
+| 3.2.18 | ✅ `mustprogress` (analysis::termination) | Attr | 🟡 | -O2+ | Facile | 0.5–1% |
+| 3.2.19 | ✅ `nofree` (analysis::purity) | Attr | 🟢 | -O2+ | Facile | 0.5–1% |
+| 3.2.20 | ✅ `nosync` (analysis::purity) | Attr | 🟢 | -O2+ | Facile | 0.5–1% |
 | 3.2.21 | `cold`/`hot` | Attr | 🟠 | -O1+ | Facile | 1–2% |
 | 3.2.22 | `inlinehint` | Attr | 🟡 | -O1+ | Trivial | 1–2% |
 | 3.2.23 | `noinline` | Attr | 🟢 | -O1+ | Trivial | 0–1% (anti-bloat) |

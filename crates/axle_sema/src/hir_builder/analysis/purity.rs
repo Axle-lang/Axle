@@ -31,8 +31,8 @@
 //! a + b; }`-shape helpers, which is the most common LLVM-attr win
 //! the audit calls out.
 
-use axle_hir::{HirBlock, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind};
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
+use axle_hir::{HirBlock, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind};
 
 pub fn run(program: &mut HirProgram) {
     let mut entries = Vec::new();
@@ -179,10 +179,7 @@ mod tests {
             HirType::I32,
             HirExprKind::IntLiteral(0),
         );
-        let body = make_block(vec![HirStmt::new(
-            HirStmtKind::Free(dummy),
-            Span::dummy(),
-        )]);
+        let body = make_block(vec![HirStmt::new(HirStmtKind::Free(dummy), Span::dummy())]);
         let mut walker = PurityWalker::default();
         walker.visit_block(&body);
         assert!(walker.observed_side_effect);

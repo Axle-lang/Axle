@@ -105,10 +105,8 @@ impl TerminationWalker {
                     self.visit_stmt(ei);
                 }
             }
-            HirStmtKind::Block(b) | HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt {
-                body: b,
-                ..
-            }) => {
+            HirStmtKind::Block(b)
+            | HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { body: b, .. }) => {
                 self.visit_block(b);
             }
             HirStmtKind::Switch(s) => {
