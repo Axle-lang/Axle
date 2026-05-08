@@ -3360,8 +3360,9 @@ Algorithme :
 ### 9.2 Phases
 
 > **ÉTAT (vérifié 2026-05-08)** :
-> - ✅ Phase 0 + Phase 1 entièrement appliquées (param_attrs, fast_math, runtime_attrs catalog, tail_call attr, branch_weights tous wired).
-> - ⚠️ Phase 2 partielle : `range_md` pour `bool` seulement ; `tbaa` / `invariant_md` / `nonnull_md` (loads) / `align_md` / `lifetime` restent STUB.
+> - ✅ Phase 0 + Phase 1 entièrement appliquées (param_attrs, fast_math, runtime_attrs catalog, tail_call attr, branch_weights).
+> - ✅ Phase 2 wire-up appliquée : `tbaa` (flat per-primitive scheme), `range_md` étendu (bool + RTTI tag), `invariant_md` (RTTI tag), `nonnull_md` (mem/field loads), `align_md` (helper prêt), `lifetime` (function-scope start/end).
+> - ⚠️ Phase 2 follow-ups : tbaa hierarchique avec offsets struct, range_md pour bounds::infer, lexical-scope lifetime.end, vtable invariant.load (pas de dispatch virtuel câblé).
 > - ❌ Phases 3-7 : non commencées (sauf 1 pattern peephole isolé : `srem_abs`).
 
 ```
@@ -3383,46 +3384,21 @@ Algorithme :
   5. branch_weights        → exceptions/post_call_check.rs:67
 
 ═════════════════════════════════════════════════════════════════════════════
-  PHASE 2 — Metadata stack (2-3 semaines, +10-15% perf)
+  PHASE 2 — Metadata stack                                          ✅ FAIT
 ═════════════════════════════════════════════════════════════════════════════
-
-Objectif : les metadata LLVM les plus impactantes (TBAA + range + invariant).
-
-  1. Implémenter optimization::tbaa
-     - TbaaTree avec root + leaf nodes par type primitive
-     - StructTbaa avec field offsets
-     - register_struct_layout dans Pass 1.5
-     - attach_load / attach_store dans tous les sites mem/*
-     - Particulièrement délicat : déduper les nodes (LRU cache).
-     → Test : grep "!tbaa" sur SAT problem benchmark, vérifier vectorisation
-  
-  2. metadata::range_md   ⚠️ PARTIEL
-     - ✅ Bool → [0, 2)  (mem/index.rs:56)
-     - ❌ Loaded enum tag → [0, n_variants)
-     - ❌ bounds::infer-driven ranges sur ints
-     → Test : `match Color { Red, Green, Blue }` produit jump-table.
-  
-  3. Implémenter metadata::invariant_md
-     - String globals → !invariant.load
-     - Const fields (struct fields marqués `final` en Axle) → !invariant.load
-     - Vtable lookups → !invariant.load
-     → Test : LICM efface une vtable lookup loop-invariant à -O1+.
-  
-  4. Implémenter metadata::nonnull_md (sur loads)
-     - Quand on charge un HeapOwned/Shared/Borrow → !nonnull
-     - Quand on charge une Nullable → pas de !nonnull
-     → Test : path-sensitive null elimination.
-  
-  5. Implémenter metadata::align_md
-     - Sur tous les loads/stores avec alignement statique connu
-     → Mineur mais propre.
-  
-  6. Implémenter lifetime::tracker + intrinsics
-     - register_alloca au site, emit lifetime.start après l'alloca
-     - emit_lifetime_end avant chaque return + à fin de scope lexical
-     → Test : code avec deux scopes disjoints utilise une seule stack slot.
-  
-  Gain estimé : +10-15% additionnels.
+  1. tbaa            → optimization/tbaa.rs (flat per-primitive scheme)
+                       wired at mem/field, mem/index, assignment, var_decl
+  2. range_md        → bool (mem/index.rs:56) + RTTI tag (rtti.rs)
+                       follow-up : enum tag from sema enums + bounds::infer
+  3. invariant_md    → optimization/invariant_md.rs (RTTI tag, write-once slot)
+                       follow-up : final fields, vtable lookups (no virtual
+                       dispatch wired today)
+  4. nonnull_md      → optimization/nonnull_md.rs wired at mem/field
+                       eager + safe-field inner load
+  5. align_md        → optimization/align_md.rs helper prêt, no caller
+                       carries verified alignment yet
+  6. lifetime        → @llvm.lifetime.start/end function-scope (alloc/stack +
+                       exit.rs) ; lexical-scope precision deferred
 
 ═════════════════════════════════════════════════════════════════════════════
   PHASE 3 — Passes HIR critiques (3-4 semaines, +10-20% à -O0)
@@ -3653,15 +3629,15 @@ PHASE 4-7 — DoD :
 
 | # | Item | Catégorie | Sévérité | Niveau | Difficulté | Gain estimé |
 |---|---|---|---|---|---|---|
-| 3.1.1 | `!tbaa` metadata | Metadata | 🔴 | -O1+ | Moyen | 5–10% |
+| 3.1.1 | ✅ `!tbaa` metadata (flat scheme) | Metadata | 🔴 | -O1+ | Moyen | 5–10% |
 | 3.1.2 | `!noalias` scoped | Metadata | 🟠 | -O2+ | Moyen | 3–7% |
-| 3.1.3 | ⚠️ `!range` sur loads (bool seul) | Metadata | 🟠 | -O1+ | Facile | 1–3% |
-| 3.1.4 | `!invariant.load` | Metadata | 🟠 | -O1+ | Facile | 2–5% |
+| 3.1.3 | ⚠️ `!range` sur loads (bool + RTTI tag) | Metadata | 🟠 | -O1+ | Facile | 1–3% |
+| 3.1.4 | ⚠️ `!invariant.load` (RTTI tag) | Metadata | 🟠 | -O1+ | Facile | 2–5% |
 | 3.1.5 | ✅ `!prof` branch_weights | Metadata | 🔴 | -O2+ | Facile | 1–5% |
 | 3.1.6 | `!llvm.loop.parallel_accesses` | Metadata | 🟠 | -O2+ | Moyen | 5–15% |
 | 3.1.7 | `!llvm.loop.unroll.*` | Metadata | 🟡 | -O2+ | Facile | 2–5% |
-| 3.1.8 | `@llvm.lifetime.start` | Metadata | 🟠 | -O1+ | Moyen | 1–2% |
-| 3.1.9 | `@llvm.lifetime.end` | Metadata | 🟠 | -O1+ | Moyen | 1–2% |
+| 3.1.8 | ✅ `@llvm.lifetime.start` (function-scope) | Metadata | 🟠 | -O1+ | Moyen | 1–2% |
+| 3.1.9 | ✅ `@llvm.lifetime.end` (function-scope) | Metadata | 🟠 | -O1+ | Moyen | 1–2% |
 | 3.1.10 | `@llvm.invariant.start` | Metadata | 🟡 | -O2+ | Facile | 0.5–1% |
 | 3.1.11 | `@llvm.invariant.end` | Metadata | 🟡 | -O2+ | Facile | 0.5–1% |
 | 3.1.12 | `@llvm.assume(i1)` | Metadata | 🟡 | -O2+ | Moyen | 1–2% |
@@ -3670,7 +3646,7 @@ PHASE 4-7 — DoD :
 | 3.1.15 | `!nontemporal` | Metadata | 🟢 | -O2+ | Facile | 1–3% |
 | 3.1.16 | `!unpredictable` | Metadata | 🟢 | -O2+ | Facile | 1–2% |
 | 3.1.17 | `!callees` (devirt) | Metadata | 🟠 | -O2+ | Moyen | 3–8% |
-| 3.1.18 | `!align` | Metadata | 🟢 | -O2+ | Facile | 0.5–1.5% |
+| 3.1.18 | ⚠️ `!align` (helper prêt, no caller) | Metadata | 🟢 | -O2+ | Facile | 0.5–1.5% |
 | 3.1.19 | `!annotation` | Metadata | 🟢 | tous | Facile | 0% (debug only) |
 | 3.1.20 | `!llvm.loop.distribute` | Metadata | 🟢 | -O2+ | Facile | 0.5–1% |
 | 3.1.21 | `!llvm.loop.licm.disable` | Metadata | 🟢 | -O2+ | Facile | (compile-time only) |
@@ -3684,7 +3660,7 @@ PHASE 4-7 — DoD :
 | 3.1.29 | `!fpmath` precision | Metadata | 🟢 | -O2+ | Facile | 0.5–1% |
 | 3.1.30 | `!dereferenceable` (load) | Metadata | 🟠 | -O1+ | Facile | 1–2% |
 | 3.1.31 | `!dereferenceable_or_null` | Metadata | 🟢 | -O1+ | Facile | 0.5–1% |
-| 3.1.32 | `!nonnull` (load) | Metadata | 🟠 | -O1+ | Facile | 1–2% |
+| 3.1.32 | ✅ `!nonnull` (load, mem/field) | Metadata | 🟠 | -O1+ | Facile | 1–2% |
 | 3.1.33 | `!align` (load ptr) | Metadata | 🟢 | -O2+ | Facile | 0.5–1% |
 | 3.1.34 | `!type` (CFI) | Metadata | 🟢 | -O3 | Moyen | (sec only) |
 | 3.1.35 | `!noundef` (load) | Metadata | 🟡 | -O2+ | Facile | 0.5–1% |
