@@ -98,49 +98,65 @@ pub unsafe extern "C" fn __axle_runtime_huge_calloc(nmemb: usize, size: usize) -
     libc::calloc(nmemb, size) as *mut c_void
 }
 
-/// Linux-only: kitchen-sink huge-page allocator. Combines four
-/// mechanisms so we get THP-backed pages on any kernel >= 3.x with
-/// `transparent_hugepage` enabled, regardless of memory state.
+/// Linux-only: huge-page allocator. Two-step strategy that gets
+/// THP-backed pages on any kernel >= 3.x with
+/// `transparent_hugepage` enabled, with zero address-space waste in
+/// the common case where the kernel naturally aligns the mapping.
 ///
-/// 1. **Over-allocate + trim** — `mmap` doesn't guarantee 2 MiB
-///    alignment of its return address, only PAGE_SIZE (4 KiB). A
-///    misaligned start would force the kernel to use 4 KiB pages
-///    until the next 2 MiB boundary, leaking ~512 4 KiB faults per
-///    allocation. We over-allocate by one extra huge page, find the
-///    2 MiB-aligned offset inside, and `munmap` the unused front +
-///    back slices. Result: the returned region starts and ends on
-///    2 MiB boundaries, ready for huge-page promotion.
+/// ## Fast path (no waste)
 ///
-/// 2. **`MADV_HUGEPAGE`** — required when
-///    `/sys/kernel/mm/transparent_hugepage/enabled=madvise` (and
-///    harmless under `=always`). Without it the kernel's defrag
-///    pass leaves the VMA on 4 KiB pages.
+/// `mmap(MAP_ANONYMOUS, size)` is requested at the exact aligned
+/// size. Linux 5.x routinely returns 2 MiB-aligned addresses for
+/// large anonymous mappings (the kernel picks from a high-alignment
+/// region for sizes >= ~128 KiB). When that's the case we keep the
+/// mapping as-is and apply hints + prefault — no over-allocation,
+/// no trimming, no extra resident bytes.
 ///
-/// 3. **`MADV_POPULATE_WRITE`** (Linux 5.14+) — forces eager
-///    population of every page in the range, honouring the
-///    hugepage hint. Pre-5.14 kernels return `EINVAL` and we fall
-///    through to step 4.
+/// ## Slow path (rare misalignment)
 ///
-/// 4. **Manual prefault loop** — touch one byte at every 2 MiB
-///    boundary so each huge-page slot is faulted in *before* the
-///    timed code starts. Cheap (a few dozen volatile writes) and
-///    works on every Linux kernel including pre-5.14 / unusual
-///    configs where `MADV_POPULATE_WRITE` is a no-op.
+/// If the kernel happens to land on a non-2 MiB-aligned address,
+/// we `munmap` the region and re-issue with `aligned_size +
+/// 2 MiB`, then carve out a 2 MiB-aligned subregion and `munmap`
+/// the unused front + back slices. Costs +2 MiB transient address
+/// space; the kernel reclaims the trimmed VMAs immediately.
 ///
-/// ## Cost
+/// ## Hints applied to whichever region we keep
 ///
-/// At allocation time: +1 huge page of address-space waste during
-/// the over-allocation window, +20 to +20 000 prefault writes per
-/// allocation. The writes are dwarfed by the avoided page faults
-/// during the timed hot path (~10 µs per fault, hundreds saved).
+/// 1. `MADV_HUGEPAGE` — required when
+///    `/sys/kernel/mm/transparent_hugepage/enabled=madvise`.
+/// 2. `MADV_POPULATE_WRITE` (Linux 5.14+) — eager population
+///    honouring the hugepage hint.
+/// 3. Manual prefault loop — belt-and-braces single-byte volatile
+///    write per 2 MiB chunk. Covers pre-5.14 kernels and exotic
+///    configs where `MADV_POPULATE_WRITE` no-ops.
 #[cfg(target_os = "linux")]
 unsafe fn mmap_aligned(size: usize, _zeroed: bool) -> *mut c_void {
-    // Round the request up to a multiple of 2 MiB so the trailing
-    // bytes don't fall outside a huge-page boundary.
     let aligned_size = (size + HUGE_THRESHOLD - 1) & !(HUGE_THRESHOLD - 1);
 
-    // Over-allocate by one extra huge page so we can carve out a
-    // 2 MiB-aligned subregion regardless of where mmap landed.
+    // Fast path: ask for the exact aligned size and check whether
+    // the kernel happened to return a 2 MiB-aligned address. Saves
+    // +2 MiB of resident memory per allocation in the common case.
+    let ptr = libc::mmap(
+        std::ptr::null_mut(),
+        aligned_size,
+        libc::PROT_READ | libc::PROT_WRITE,
+        libc::MAP_ANONYMOUS | libc::MAP_PRIVATE,
+        -1,
+        0,
+    );
+    if ptr == libc::MAP_FAILED {
+        return libc::malloc(size) as *mut c_void;
+    }
+    if (ptr as usize) & (HUGE_THRESHOLD - 1) == 0 {
+        apply_huge_hints(ptr, aligned_size);
+        return ptr;
+    }
+
+    // Slow path: kernel landed on a misaligned address. Free this
+    // mapping and try again with one extra huge page of headroom
+    // so we can carve out a 2 MiB-aligned subregion.
+    let _ = libc::munmap(ptr, aligned_size);
+
     let oversize = aligned_size + HUGE_THRESHOLD;
     let raw = libc::mmap(
         std::ptr::null_mut(),
@@ -151,24 +167,17 @@ unsafe fn mmap_aligned(size: usize, _zeroed: bool) -> *mut c_void {
         0,
     );
     if raw == libc::MAP_FAILED {
-        // Fall through to libc malloc on mmap failure (typically
-        // only on address-space exhaustion). The caller doesn't
-        // observe the difference: malloc returns a valid pointer,
-        // we just lose the huge-page guarantee for this allocation.
+        // Both mmaps failed — fall through to libc malloc as a
+        // last-resort. The caller still gets a valid pointer; we
+        // just lose the huge-page guarantee for this allocation.
         return libc::malloc(size) as *mut c_void;
     }
 
-    // Compute the 2 MiB-aligned address inside the over-allocated
-    // region. `front_pad` is the slack before the aligned address;
-    // `back_pad` is the slack after `aligned_size`.
     let raw_addr = raw as usize;
     let aligned_addr = (raw_addr + HUGE_THRESHOLD - 1) & !(HUGE_THRESHOLD - 1);
     let front_pad = aligned_addr - raw_addr;
     let back_pad = oversize - front_pad - aligned_size;
 
-    // Trim the unused slack so the kernel reclaims those VMAs.
-    // Each `munmap` failure is non-fatal — worst case, we leak
-    // some address space that gets reclaimed at exit.
     if front_pad > 0 {
         let _ = libc::munmap(raw, front_pad);
     }
@@ -177,35 +186,39 @@ unsafe fn mmap_aligned(size: usize, _zeroed: bool) -> *mut c_void {
         let _ = libc::munmap(tail, back_pad);
     }
 
-    let ptr = aligned_addr as *mut c_void;
+    let aligned_ptr = aligned_addr as *mut c_void;
+    apply_huge_hints(aligned_ptr, aligned_size);
+    aligned_ptr
+}
 
-    // Step 2: mark the (now 2 MiB-aligned) VMA huge-page-eligible.
-    let _ = libc::madvise(ptr, aligned_size, libc::MADV_HUGEPAGE);
+/// Apply the THP hint chain to a 2 MiB-aligned region: madvise
+/// HUGEPAGE → madvise POPULATE_WRITE → manual prefault. Each step
+/// is best-effort; failures degrade to the next.
+#[cfg(target_os = "linux")]
+unsafe fn apply_huge_hints(ptr: *mut c_void, size: usize) {
+    // Step 1: mark the VMA huge-page-eligible. Required under
+    // `transparent_hugepage/enabled=madvise`, harmless under `always`.
+    let _ = libc::madvise(ptr, size, libc::MADV_HUGEPAGE);
 
-    // Step 3: force eager population. Combined with step 2 the
-    // kernel materialises 2 MiB pages right now so the timed hot
-    // path takes zero page faults. EINVAL on pre-5.14 → we cover
-    // the gap with the manual prefault below.
-    let populate_failed = libc::madvise(ptr, aligned_size, libc::MADV_POPULATE_WRITE) != 0;
+    // Step 2: force eager population. Pre-5.14 returns EINVAL —
+    // step 3 covers the gap.
+    let _ = libc::madvise(ptr, size, libc::MADV_POPULATE_WRITE);
 
-    // Step 4: manual prefault as belt-and-braces. Even if
-    // `MADV_POPULATE_WRITE` succeeded we keep this loop — it's
-    // cheap (one volatile write per 2 MiB chunk) and ensures the
-    // page is materialised even on kernels where the madvise
-    // call returns 0 but doesn't actually populate (some
-    // virtualised / containerised setups).
-    let _ = populate_failed;
+    // Step 3: manual prefault. One volatile zero-write per 2 MiB
+    // chunk forces each huge-page slot to be faulted in before
+    // the program's timed hot path runs. Cheap (~20 writes for
+    // a 40 MiB allocation) and works on every Linux kernel
+    // including pre-5.14 / virtualised / containerised setups
+    // where `MADV_POPULATE_WRITE` returns 0 without populating.
     let mut offset = 0usize;
-    while offset < aligned_size {
-        // SAFETY: the region `[ptr, ptr + aligned_size)` is a valid
-        // writable mmap'd region we own. `write_volatile` of zero
-        // doesn't change observable contents (mmap returns zero
-        // pages already), it just forces the page in.
+    while offset < size {
+        // SAFETY: `[ptr, ptr + size)` is a valid writable mmap'd
+        // region we own. `write_volatile` of zero doesn't change
+        // observable contents (mmap returns zero pages already);
+        // its sole purpose is forcing the page in.
         std::ptr::write_volatile((ptr as *mut u8).add(offset), 0u8);
         offset += HUGE_THRESHOLD;
     }
-
-    ptr
 }
 
 /// Pair of [`__axle_runtime_huge_alloc`] for an explicit free path.
