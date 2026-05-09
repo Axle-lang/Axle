@@ -99,9 +99,35 @@ pub unsafe extern "C" fn __axle_runtime_huge_calloc(nmemb: usize, size: usize) -
 }
 
 /// Linux-only: `mmap(MAP_ANONYMOUS)` rounded up to 2 MiB plus a
-/// `madvise(MADV_HUGEPAGE)` hint. `_zeroed` is a no-op flag — mmap
-/// always returns zero pages — but kept on the signature so the
-/// calling convention parallels `malloc` vs `calloc`.
+/// `MADV_HUGEPAGE` + `MADV_POPULATE_WRITE` pair so the resulting
+/// region is **eagerly** backed by Transparent Huge Pages — not just
+/// hinted lazily. `_zeroed` is a no-op flag (mmap always returns
+/// zero pages) kept on the signature so the calling convention
+/// parallels `malloc` vs `calloc`.
+///
+/// ## Why both madvise calls
+///
+/// `MADV_HUGEPAGE` alone marks the VMA as huge-page-eligible but
+/// the actual promotion is deferred to `khugepaged`'s ~10 s scan
+/// cadence — too slow for short-running benches whose hot loop
+/// finishes before `khugepaged` even sees the new VMA. The lazy
+/// path produces the partial-promotion we measured on
+/// `intensive.axle` (1984 page faults vs cpp's 540).
+///
+/// `MADV_POPULATE_WRITE` (Linux 5.14+) forces the kernel to fault
+/// in *every* page of the range right now, honouring whichever
+/// hugepage hint was previously applied to the VMA. The two
+/// together turn a single allocation into:
+///
+///   1. Reserve VMA (mmap, no physical backing yet).
+///   2. Mark it as huge-page-eligible (madvise HUGEPAGE).
+///   3. Populate the entire range with 2 MiB pages (madvise
+///      POPULATE_WRITE) — whatever the system can muster given
+///      current memory fragmentation.
+///
+/// On pre-5.14 kernels `MADV_POPULATE_WRITE` returns `EINVAL`; we
+/// silently fall through to the lazy path. The mapping remains
+/// valid either way.
 #[cfg(target_os = "linux")]
 unsafe fn mmap_aligned(size: usize, _zeroed: bool) -> *mut c_void {
     // Round up to a multiple of 2 MiB so the entire region falls
@@ -123,11 +149,15 @@ unsafe fn mmap_aligned(size: usize, _zeroed: bool) -> *mut c_void {
         // typically only on address-space exhaustion).
         return libc::malloc(size) as *mut c_void;
     }
-    // Eager THP hint — applied immediately so first-touch faults
-    // produce 2 MiB pages instead of 4 KiB. Failure (kernel without
-    // THP, EINVAL on misaligned input) is non-fatal: we keep the
-    // base mmap region with 4 KiB pages.
+    // Step 1: mark the VMA as eligible for huge pages. Required
+    // when `/sys/kernel/mm/transparent_hugepage/enabled=madvise` —
+    // without it the kernel won't even consider promotion.
     let _ = libc::madvise(ptr, aligned, libc::MADV_HUGEPAGE);
+    // Step 2: force eager population NOW. Combined with step 1 the
+    // kernel materialises 2 MiB pages immediately, taking the
+    // page-fault cost off the program's hot path. Pre-5.14 kernels
+    // return EINVAL and we keep the lazy mapping — no harm.
+    let _ = libc::madvise(ptr, aligned, libc::MADV_POPULATE_WRITE);
     ptr
 }
 
