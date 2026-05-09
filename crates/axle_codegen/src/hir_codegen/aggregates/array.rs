@@ -108,20 +108,100 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
         return Ok(buffer.into());
     }
     let fill_byte = byte_replicable_fill_byte(cg, v);
+    let is_zero_fill = fill_byte
+        .and_then(|b| b.get_zero_extended_constant())
+        .map(|b| b == 0)
+        .unwrap_or(false);
+    // Stack-allocation fast path: byte-replicable fills under
+    // `STACK_ALLOC_BYTES_THRESHOLD` skip the heap entirely. An entry-
+    // block alloca + `@llvm.memset` is faster than `@calloc` /
+    // `@malloc` + `@llvm.memset` because:
+    //   - no syscall (mmap / sbrk in libc),
+    //   - no page fault on first touch (stack pages are pre-faulted
+    //     by the program loader / earlier frames),
+    //   - the alloca lives in the entry block so LLVM's `mem2reg` /
+    //     `sroa` can promote individual slots to registers when the
+    //     access pattern is small and predictable.
+    // Skipped on non-zero replicable fills + small enough sizes —
+    // the codegen for those was already going through libc calloc/
+    // malloc anyway, and the threshold keeps the stack frame growth
+    // bounded so this never starves a recursive caller.
     if let Some(byte) = fill_byte {
-        if byte
-            .get_zero_extended_constant()
-            .map(|b| b == 0)
-            .unwrap_or(false)
+        if let Some(buffer) =
+            try_stack_alloc_buffer(cg, elem_storage_ty, count_v, byte, is_zero_fill)?
         {
-            if let Some(buffer) = try_calloc_buffer(cg, elem_storage_ty, count_v)? {
-                return Ok(buffer.into());
-            }
+            return Ok(buffer.into());
+        }
+    }
+    if is_zero_fill {
+        if let Some(buffer) = try_calloc_buffer(cg, elem_storage_ty, count_v)? {
+            return Ok(buffer.into());
         }
     }
     let buffer = malloc_array_buffer(cg, elem_storage_ty, count_v)?;
     fill_heap_buffer_with(cg, buffer, elem_storage_ty, count_v, v, fill_byte)?;
     Ok(buffer.into())
+}
+
+/// Stack-allocation budget for `T[N](v)` zero-fill / byte-replicable
+/// arrays. 32 KiB is comfortably below every supported target's
+/// default stack (Windows 1 MiB, Linux 8 MiB) even after several
+/// nested frames. Above this we fall through to the heap path.
+const STACK_ALLOC_BYTES_THRESHOLD: u64 = 32 * 1024;
+
+/// Stack-allocation fast path: when `count` and `sizeof(elem)` are
+/// statically known and their product is ≤ `STACK_ALLOC_BYTES_THRESHOLD`,
+/// allocate the buffer via an entry-block `alloca [N x T]` and fill
+/// it with one `@llvm.memset` of the byte-replicable `fill`.
+/// Returns `None` for dynamic counts, oversize requests, or non-
+/// byte-replicable fills (caller takes the heap path).
+fn try_stack_alloc_buffer<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    count_v: inkwell::values::IntValue<'ctx>,
+    fill: inkwell::values::IntValue<'ctx>,
+    is_zero_fill: bool,
+) -> Result<Option<inkwell::values::PointerValue<'ctx>>, CodegenError> {
+    let count_const = match count_v.get_zero_extended_constant() {
+        Some(c) => c,
+        None => return Ok(None),
+    };
+    let elem_size = match static_size_bytes(elem_ty) {
+        Some(s) => s,
+        None => return Ok(None),
+    };
+    let total = match elem_size.checked_mul(count_const) {
+        Some(t) if t <= STACK_ALLOC_BYTES_THRESHOLD => t,
+        _ => return Ok(None),
+    };
+    // Build `[N x T]` and reserve it in the function's entry block —
+    // sharing the alloca placement convention used by every other
+    // entry-block alloca in codegen. Promoting later allocas to the
+    // entry block keeps LLVM's `mem2reg` / `sroa` pass happy.
+    let arr_ty = elem_ty.array_type(count_const as u32);
+    let alloca = cg.build_entry_alloca(arr_ty.into(), labels::LL_ARRAY_ALLOCA)?;
+
+    // memset the buffer in one shot. `is_zero_fill` lets LLVM emit a
+    // shorter sequence (the `0` immediate is folded into the
+    // intrinsic), but the fill-byte path is taken for non-zero
+    // replicable values too (e.g. `i32[4](-1)` widens to byte
+    // 0xFF).
+    let i64_ty = cg.context.i64_type();
+    let len_const = i64_ty.const_int(total, false);
+    let alignment = elem_size.clamp(1, 16) as u32;
+    if is_zero_fill {
+        cg.mcg
+            .builder
+            .build_memset(alloca, alignment, fill, len_const)?;
+    } else {
+        // `build_memset` accepts any i8 fill value — the typed
+        // `fill` we got from the caller is already at the LLVM type
+        // it computed (i8 for byte-replicable patterns).
+        cg.mcg
+            .builder
+            .build_memset(alloca, alignment, fill, len_const)?;
+    }
+    Ok(Some(alloca))
 }
 
 /// Try the `calloc` fast path: when both `count_v` and
