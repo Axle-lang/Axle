@@ -39,4 +39,11 @@ pub enum VectorizeHint {
     /// `N == 0` would mean "fully unroll" in LLVM but we surface
     /// only positive counts here — the parser rejects 0.
     Unroll(u32),
+    /// Codegen-internal: `llvm.loop.unroll.disable`. Not reachable
+    /// from source syntax — auto-attached by
+    /// [`auto_hint::is_outer_pass_loop`] on small-trip-count outer
+    /// loops whose body would otherwise be fully unrolled into
+    /// hundreds of duplicated IR lines for zero perf benefit on a
+    /// memory-bound workload.
+    UnrollDisable,
 }

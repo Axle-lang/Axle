@@ -155,6 +155,13 @@ pub mod loop_hints {
     /// factor. LLVM's loop-unroll pass picks this up directly; no
     /// implicit toggling property is needed.
     pub const UNROLL_COUNT: &str = "llvm.loop.unroll.count";
+
+    /// Tag-only property emitted as a single-operand MDNode
+    /// `!{ !"llvm.loop.unroll.disable" }` (no value). Tells the
+    /// loop-unroll pass to leave the loop alone regardless of cost
+    /// model. Used by codegen's auto-hint to cap outer-loop bloat
+    /// when the body is large and the trip count is small.
+    pub const UNROLL_DISABLE: &str = "llvm.loop.unroll.disable";
 }
 
 /// Standard stdlib module path strings — single source of truth for

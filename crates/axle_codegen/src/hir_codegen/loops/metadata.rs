@@ -56,6 +56,7 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
             i32_property(cg, loop_hints::VECTORIZE_WIDTH, n),
         ],
         VectorizeHint::Unroll(n) => vec![i32_property(cg, loop_hints::UNROLL_COUNT, n)],
+        VectorizeHint::UnrollDisable => vec![tag_property(cg, loop_hints::UNROLL_DISABLE)],
     };
 
     // Slot 0 is a placeholder we patch into a self-reference below
@@ -95,6 +96,19 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
         .set_metadata(loop_md, kind)
         .map_err(|e| internal_err(msg::set_metadata_loop_failed(e)))?;
     Ok(())
+}
+
+/// Build a tag-only `!{ !"<name>" }` property node — no value
+/// operand. LLVM treats some hints (e.g. `llvm.loop.unroll.disable`)
+/// as boolean tags whose presence alone carries the meaning.
+fn tag_property<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    name: &str,
+) -> inkwell::values::MetadataValue<'ctx> {
+    let ctx = cg.context;
+    let name_md = ctx.metadata_string(name);
+    let operands: [inkwell::values::BasicMetadataValueEnum<'ctx>; 1] = [name_md.into()];
+    ctx.metadata_node(&operands)
 }
 
 /// Build a single `!{ !"<name>", i1 <value> }` property node.

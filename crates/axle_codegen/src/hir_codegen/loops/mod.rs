@@ -260,7 +260,7 @@ pub(super) fn for_loop<'ctx, 'hir>(
     b.build(&fl.body)
 }
 
-mod auto_hint;
+pub(super) mod auto_hint;
 mod idiom;
 mod metadata;
 mod range;

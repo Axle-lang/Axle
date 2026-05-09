@@ -182,6 +182,24 @@ fn attach_alloc_align<'ctx, 'hir>(
     site.add_attribute(inkwell::attributes::AttributeLoc::Return, attr);
 }
 
+/// Attach `dereferenceable_or_null(N)` on a malloc/calloc return so
+/// LLVM knows the resulting pointer either points at `N` valid bytes
+/// or is null (the libc OOM contract). Lets the optimiser hoist
+/// loads, drop redundant null checks, and feed pointer-aware passes
+/// like `MemorySSA`. clang attaches this for every `malloc(N)` /
+/// `calloc(n, s)` call where `N` is statically known. Inkwell's
+/// declared-fn-level `noalias` already propagates per call site, so
+/// only the size attribute is left to stamp here.
+fn attach_dereferenceable<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    site: inkwell::values::CallSiteValue<'ctx>,
+    bytes: u64,
+) {
+    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("dereferenceable_or_null");
+    let attr = cg.context.create_enum_attribute(kind, bytes);
+    site.add_attribute(inkwell::attributes::AttributeLoc::Return, attr);
+}
+
 /// Allocate a heap buffer big enough for `count * sizeof(elem_ty)`.
 ///
 /// Inkwell's `build_array_malloc` always emits the
@@ -225,6 +243,7 @@ fn malloc_array_buffer<'ctx, 'hir>(
                     labels::LL_MALLOC_ARR,
                 )?;
                 attach_alloc_align(cg, site, elem_ty);
+                attach_dereferenceable(cg, site, total);
                 let ptr = super::super::ctx::llvm_helpers::call_site_basic(site)
                     .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
                     .into_pointer_value();
