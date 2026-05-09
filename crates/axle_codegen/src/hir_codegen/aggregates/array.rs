@@ -150,9 +150,28 @@ fn try_calloc_buffer<'ctx, 'hir>(
     let calloc_ty = cg
         .opaque_ptr_type()
         .fn_type(&[i64_ty.into(), i64_ty.into()], false);
-    let calloc_fn = cg.declare_runtime_fn(axle_common::abi::symbol::CALLOC, calloc_ty);
+    let total_bytes = count_const.saturating_mul(elem_size);
+    // Route through the huge-page allocator for large allocations:
+    // `__axle_runtime_huge_calloc(nmemb, size)` returns a
+    // page-aligned, THP-promoted region on Linux and falls through
+    // to libc calloc on other targets / below threshold.
+    let (callee_sym, callee_fn) = if should_use_huge_allocator(total_bytes) {
+        let fn_ty = cg
+            .opaque_ptr_type()
+            .fn_type(&[i64_ty.into(), i64_ty.into()], false);
+        (
+            axle_common::abi::symbol::HUGE_CALLOC,
+            cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_CALLOC, fn_ty),
+        )
+    } else {
+        (
+            axle_common::abi::symbol::CALLOC,
+            cg.declare_runtime_fn(axle_common::abi::symbol::CALLOC, calloc_ty),
+        )
+    };
+    let _ = callee_sym;
     let site = cg.mcg.builder.build_call(
-        calloc_fn,
+        callee_fn,
         &[nmemb.into(), size.into()],
         labels::LL_MALLOC_ARR,
     )?;
@@ -160,8 +179,6 @@ fn try_calloc_buffer<'ctx, 'hir>(
     let ptr = super::super::ctx::llvm_helpers::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::CALLOC_RETURNED_NO_VALUE))?
         .into_pointer_value();
-    let total_bytes = count_const.saturating_mul(elem_size);
-    emit_huge_page_hint(cg, ptr, total_bytes)?;
     Ok(Some(ptr))
 }
 
@@ -202,39 +219,13 @@ fn attach_dereferenceable<'ctx, 'hir>(
     site.add_attribute(inkwell::attributes::AttributeLoc::Return, attr);
 }
 
-/// Emit a call to `__axle_runtime_hint_huge(ptr, size)` immediately
-/// after a malloc / calloc whose statically-known size is at least
-/// `HINT_HUGE_PAGES_MIN_BYTES` (2 MiB). The runtime function
-/// performs a `madvise(MADV_HUGEPAGE)` on Linux and is a no-op on
-/// other targets — see `axle_runtime::memory` for the cfg-gated
-/// implementation.
-///
-/// Cuts the page-fault count for a 40 MiB heap allocation from
-/// ~10 000 4 KiB faults to ~20 2 MiB faults, the dominant
-/// wall-clock factor on the `intensive.axle` bench under Linux.
-fn emit_huge_page_hint<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ptr: inkwell::values::PointerValue<'ctx>,
-    size_bytes: u64,
-) -> Result<(), CodegenError> {
-    if size_bytes < axle_common::abi::symbol::HINT_HUGE_PAGES_MIN_BYTES {
-        return Ok(());
-    }
-    // Runtime signature: `void __axle_runtime_hint_huge(ptr, usize)`.
-    // `usize` is i64 on every target Axle currently supports
-    // (x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu); the
-    // codegen never fed a 32-bit target through. Should an aarch32
-    // / wasm target appear, this needs a `target_pointer_width`
-    // gate; for now i64 is correct everywhere we actually compile.
-    let i64_ty = cg.context.i64_type();
-    let void_ty = cg.context.void_type();
-    let hint_ty = void_ty.fn_type(&[cg.opaque_ptr_type().into(), i64_ty.into()], false);
-    let hint_fn = cg.declare_runtime_fn(axle_common::abi::symbol::HINT_HUGE_PAGES, hint_ty);
-    let size_const = i64_ty.const_int(size_bytes, false);
-    cg.mcg
-        .builder
-        .build_call(hint_fn, &[ptr.into(), size_const.into()], labels::LL_NOOP)?;
-    Ok(())
+/// `true` when the statically-known allocation size in bytes is
+/// large enough to route through the `__axle_runtime_huge_*`
+/// allocator instead of plain libc malloc/calloc. Below this
+/// threshold mmap's 2 MiB rounding inflates small allocations more
+/// than the page-fault savings recoup.
+fn should_use_huge_allocator(total_bytes: u64) -> bool {
+    total_bytes >= axle_common::abi::symbol::HUGE_PAGE_MIN_BYTES
 }
 
 /// Allocate a heap buffer big enough for `count * sizeof(elem_ty)`.
@@ -267,9 +258,34 @@ fn malloc_array_buffer<'ctx, 'hir>(
         // overflow fall through to the dynamic emission path and let
         // LLVM materialise the size expression.
         if let Some(total) = elem_size_const.checked_mul(count_const) {
+            // Route through `__axle_runtime_huge_alloc(size: i64)`
+            // for large allocations (>= 2 MiB on Linux): the runtime
+            // calls `mmap(MAP_ANONYMOUS) + madvise(MADV_HUGEPAGE)`,
+            // returning a 2 MiB-aligned region the kernel actually
+            // promotes to huge pages. Below the threshold (or on
+            // non-Linux) the runtime falls through to libc `malloc`,
+            // matching the previous behaviour. The signature uses
+            // i64 for size since the runtime takes `usize` —
+            // matches every target Axle currently emits.
+            if should_use_huge_allocator(total) {
+                let i64_ty = cg.context.i64_type();
+                let size_const = i64_ty.const_int(total, false);
+                let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
+                let huge = cg.declare_runtime_fn(axle_common::abi::symbol::HUGE_ALLOC, huge_ty);
+                let site =
+                    cg.mcg
+                        .builder
+                        .build_call(huge, &[size_const.into()], labels::LL_MALLOC_ARR)?;
+                attach_alloc_align(cg, site, elem_ty);
+                attach_dereferenceable(cg, site, total);
+                let ptr = super::super::ctx::llvm_helpers::call_site_basic(site)
+                    .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
+                    .into_pointer_value();
+                return Ok(ptr);
+            }
             if total <= u32::MAX as u64 {
-                // The runtime `malloc` extern takes an `i32` size
-                // argument (see `axle_codegen::runtime`).
+                // Small-allocation fast path: the runtime `malloc`
+                // extern takes an `i32` size argument.
                 let i32_ty = cg.context.i32_type();
                 let size_const = i32_ty.const_int(total, false);
                 let malloc_ty = cg.opaque_ptr_type().fn_type(&[i32_ty.into()], false);
@@ -284,7 +300,6 @@ fn malloc_array_buffer<'ctx, 'hir>(
                 let ptr = super::super::ctx::llvm_helpers::call_site_basic(site)
                     .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
                     .into_pointer_value();
-                emit_huge_page_hint(cg, ptr, total)?;
                 return Ok(ptr);
             }
         }
