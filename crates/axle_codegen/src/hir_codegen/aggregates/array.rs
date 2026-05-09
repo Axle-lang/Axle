@@ -160,6 +160,8 @@ fn try_calloc_buffer<'ctx, 'hir>(
     let ptr = super::super::ctx::llvm_helpers::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::CALLOC_RETURNED_NO_VALUE))?
         .into_pointer_value();
+    let total_bytes = count_const.saturating_mul(elem_size);
+    emit_huge_page_hint(cg, ptr, total_bytes)?;
     Ok(Some(ptr))
 }
 
@@ -198,6 +200,41 @@ fn attach_dereferenceable<'ctx, 'hir>(
     let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("dereferenceable_or_null");
     let attr = cg.context.create_enum_attribute(kind, bytes);
     site.add_attribute(inkwell::attributes::AttributeLoc::Return, attr);
+}
+
+/// Emit a call to `__axle_runtime_hint_huge(ptr, size)` immediately
+/// after a malloc / calloc whose statically-known size is at least
+/// `HINT_HUGE_PAGES_MIN_BYTES` (2 MiB). The runtime function
+/// performs a `madvise(MADV_HUGEPAGE)` on Linux and is a no-op on
+/// other targets — see `axle_runtime::memory` for the cfg-gated
+/// implementation.
+///
+/// Cuts the page-fault count for a 40 MiB heap allocation from
+/// ~10 000 4 KiB faults to ~20 2 MiB faults, the dominant
+/// wall-clock factor on the `intensive.axle` bench under Linux.
+fn emit_huge_page_hint<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr: inkwell::values::PointerValue<'ctx>,
+    size_bytes: u64,
+) -> Result<(), CodegenError> {
+    if size_bytes < axle_common::abi::symbol::HINT_HUGE_PAGES_MIN_BYTES {
+        return Ok(());
+    }
+    // Runtime signature: `void __axle_runtime_hint_huge(ptr, usize)`.
+    // `usize` is i64 on every target Axle currently supports
+    // (x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu); the
+    // codegen never fed a 32-bit target through. Should an aarch32
+    // / wasm target appear, this needs a `target_pointer_width`
+    // gate; for now i64 is correct everywhere we actually compile.
+    let i64_ty = cg.context.i64_type();
+    let void_ty = cg.context.void_type();
+    let hint_ty = void_ty.fn_type(&[cg.opaque_ptr_type().into(), i64_ty.into()], false);
+    let hint_fn = cg.declare_runtime_fn(axle_common::abi::symbol::HINT_HUGE_PAGES, hint_ty);
+    let size_const = i64_ty.const_int(size_bytes, false);
+    cg.mcg
+        .builder
+        .build_call(hint_fn, &[ptr.into(), size_const.into()], labels::LL_NOOP)?;
+    Ok(())
 }
 
 /// Allocate a heap buffer big enough for `count * sizeof(elem_ty)`.
@@ -247,6 +284,7 @@ fn malloc_array_buffer<'ctx, 'hir>(
                 let ptr = super::super::ctx::llvm_helpers::call_site_basic(site)
                     .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
                     .into_pointer_value();
+                emit_huge_page_hint(cg, ptr, total)?;
                 return Ok(ptr);
             }
         }

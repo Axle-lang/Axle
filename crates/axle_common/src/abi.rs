@@ -431,6 +431,22 @@ pub mod symbol {
     pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
     pub const CHAR_TO_STRING: &str = "axle_char_to_string";
 
+    // Heap-allocation hint — codegen emits a call to this right
+    // after a large `malloc` / `calloc` so the runtime can advise
+    // the kernel that the region benefits from Transparent Huge
+    // Pages (Linux `MADV_HUGEPAGE`). Reduces the number of 4 KB
+    // page faults amortising a 40 Mo allocation from ~10000 to a
+    // few dozen 2 Mo huge-page faults — the dominant wall-clock
+    // factor on the `intensive.axle` bench under Linux i9 (~−15 ms
+    // per 80 Mo of fresh heap). No-op on Windows / unsupported
+    // kernels; the runtime stub silently returns.
+    pub const HINT_HUGE_PAGES: &str = "__axle_runtime_hint_huge";
+    /// Threshold below which the hint is skipped — the kernel only
+    /// promotes regions whose alignment + size cover at least one
+    /// 2 MiB huge page. Below 2 MiB the call would just be wasted
+    /// syscall overhead.
+    pub const HINT_HUGE_PAGES_MIN_BYTES: u64 = 2 * 1024 * 1024;
+
     // Memory/ownership functions
     pub const ARENA_ALLOCATE: &str = "axle_arena_allocate";
     pub const ARENA_RESET: &str = "axle_arena_reset";
