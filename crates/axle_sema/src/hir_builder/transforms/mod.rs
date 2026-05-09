@@ -5,6 +5,7 @@
 
 pub mod abs_idiom;
 pub mod array_idioms;
+pub mod bitset_pack;
 pub mod const_fold;
 pub mod dce;
 pub mod escape;

@@ -20,8 +20,8 @@
 use axle_hir::HirProgram;
 
 use super::{
-    abs_idiom, array_idioms, const_fold, dce, escape, inline_trivial, peephole, slot_class,
-    strength_reduce, uninit_alloc,
+    abs_idiom, array_idioms, bitset_pack, const_fold, dce, escape, inline_trivial, peephole,
+    slot_class, strength_reduce, uninit_alloc,
 };
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical
@@ -62,6 +62,13 @@ pub struct TransformsToggle {
     // optimizer would otherwise delete doesn't get gratuitously
     // rewritten.
     pub uninit_alloc: bool,
+
+    // Transparent bitset packing — rewrite non-escaping `boolean[N]`
+    // heap arrays to `i64[ceil(N/64)]` with bit-op read/write. See
+    // `transforms::bitset_pack`. Runs after `dce` and `uninit_alloc`
+    // (so it sees the cleaned-up shape) and before `slot_class` (so
+    // the slot annotator classifies the new i64 local correctly).
+    pub bitset_pack: bool,
 }
 
 impl TransformsToggle {
@@ -80,6 +87,16 @@ impl TransformsToggle {
                 strength_reduce: true,
                 dce: true,
                 uninit_alloc: true,
+                // bitset_pack is implemented but **off by default**:
+                // empirical bench on `intensive.axle`'s sieve showed a
+                // 3-4% regression at -O2 / -O3. The cache-footprint
+                // win (10 Mo → 1.25 Mo) doesn't repay the per-write
+                // load-modify-store on a write-heavy fill loop. Future
+                // work: gate the pass on a read-vs-write profile of
+                // the candidate buffer so it only fires when scans
+                // dominate. Leaving the toggle as a knob — flipping
+                // it to `true` here re-enables the pass globally.
+                bitset_pack: false,
                 ..Self::default()
             },
             1..=3 => Self::for_opt_level(0),
@@ -228,6 +245,13 @@ pub fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) {
         // a freshly-removed loop doesn't keep the flag set on a
         // binding whose fill pattern no longer holds.
         uninit_alloc::run(program);
+    }
+    if t.bitset_pack {
+        // Pack non-escaping `boolean[N]` heap arrays into
+        // `i64[ceil(N/64)]` with bit-op read/write. 8x less DRAM
+        // traffic on the prime-sieve hot scan. Runs late so the
+        // input is the cleaned-up post-DCE shape.
+        bitset_pack::run(program);
     }
     // reassoc, cse, licm — P3.x.
 
