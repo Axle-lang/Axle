@@ -20,8 +20,8 @@
 use axle_hir::HirProgram;
 
 use super::{
-    abs_idiom, array_idioms, const_fold, dce, escape, inline_trivial, peephole, slot_class,
-    strength_reduce, uninit_alloc,
+    abs_idiom, array_idioms, const_fold, dce, escape, inline_trivial, monotonic_break, peephole,
+    slot_class, strength_reduce, uninit_alloc,
 };
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical
@@ -62,6 +62,16 @@ pub struct TransformsToggle {
     // optimizer would otherwise delete doesn't get gratuitously
     // rewritten.
     pub uninit_alloc: bool,
+
+    // Monotonic-flag → break early-exit transform on for-of bodies.
+    // See `transforms::monotonic_break`. Targets escape-style fixed-
+    // trip loops (Mandelbrot kernel, Newton iteration with
+    // `converged` flag, …) whose body is wrapped in `if (!flag) {
+    // …; flag = true on cond; … }`. Rewrites to `if (flag) break;`
+    // form so LLVM sees the early-exit edge directly. Runs after
+    // peephole / DCE / inline_trivial so the predicate hasn't been
+    // constant-folded out.
+    pub monotonic_break: bool,
 }
 
 impl TransformsToggle {
@@ -80,6 +90,7 @@ impl TransformsToggle {
                 strength_reduce: true,
                 dce: true,
                 uninit_alloc: true,
+                monotonic_break: true,
                 ..Self::default()
             },
             1..=3 => Self::for_opt_level(0),
@@ -228,6 +239,12 @@ pub fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) {
         // a freshly-removed loop doesn't keep the flag set on a
         // binding whose fill pattern no longer holds.
         uninit_alloc::run(program);
+    }
+    if t.monotonic_break {
+        // `for { if !flag { … flag = true on cond … } }` →
+        // `for { if flag break; … }`. Saves the wasted phi-shuffle
+        // iterations after the flag flips (~85 ms on Mandelbrot).
+        monotonic_break::run(program);
     }
     // reassoc, cse, licm — P3.x.
 

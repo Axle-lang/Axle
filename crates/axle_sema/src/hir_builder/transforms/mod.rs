@@ -9,6 +9,7 @@ pub mod const_fold;
 pub mod dce;
 pub mod escape;
 pub mod inline_trivial;
+pub mod monotonic_break;
 pub mod peephole;
 pub mod pipeline;
 pub mod slot_class;
