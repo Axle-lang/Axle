@@ -113,6 +113,7 @@ pub fn array_repeat(
         HirExprKind::ArrayRepeat {
             value: Box::new(hir_value),
             count: Box::new(hir_count),
+            uninit_ok: false,
         },
     )
 }

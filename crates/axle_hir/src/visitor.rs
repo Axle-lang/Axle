@@ -301,7 +301,11 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
                 v.visit_expr(e);
             }
         }
-        HirExprKind::ArrayRepeat { value, count } => {
+        HirExprKind::ArrayRepeat {
+            value,
+            count,
+            uninit_ok: _,
+        } => {
             v.visit_expr(value);
             v.visit_expr(count);
         }
@@ -679,7 +683,11 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
                 v.visit_expr(e);
             }
         }
-        HirExprKind::ArrayRepeat { value, count } => {
+        HirExprKind::ArrayRepeat {
+            value,
+            count,
+            uninit_ok: _,
+        } => {
             v.visit_expr(value);
             v.visit_expr(count);
         }

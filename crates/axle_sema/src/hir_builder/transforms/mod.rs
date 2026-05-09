@@ -13,3 +13,4 @@ pub mod peephole;
 pub mod pipeline;
 pub mod slot_class;
 pub mod strength_reduce;
+pub mod uninit_alloc;

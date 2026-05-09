@@ -106,7 +106,7 @@ fn is_dead_zero_fill_after_calloc(prev: &HirStmt, cur: &HirStmt) -> bool {
 fn is_zero_initialised_alloc(init: &HirExpr) -> bool {
     match &init.kind {
         // `T[N]` (no value) → calloc by default.
-        HirExprKind::ArrayRepeat { value, count: _ } => is_zero_byte_literal_any(value),
+        HirExprKind::ArrayRepeat { value, .. } => is_zero_byte_literal_any(value),
         // `malloc<T>(N)` is NOT zero-initialised; explicit `T[N](0)`
         // gets the calloc path via `ArrayRepeat`. The `MallocArray`
         // codegen does NOT zero by default, so don't peephole it.

@@ -211,6 +211,7 @@ mod tests {
             HirExprKind::ArrayRepeat {
                 value: Box::new(value),
                 count: Box::new(count),
+                uninit_ok: false,
             },
         );
         let f = HirFunction {

@@ -21,7 +21,7 @@ use axle_hir::HirProgram;
 
 use super::{
     abs_idiom, array_idioms, const_fold, dce, escape, inline_trivial, peephole, slot_class,
-    strength_reduce,
+    strength_reduce, uninit_alloc,
 };
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical
@@ -55,6 +55,13 @@ pub struct TransformsToggle {
 
     // Phase F — final annotations
     pub slot_class: bool,
+
+    // Allocation peephole — drop the calloc zero-fill when the
+    // following loop overwrites every element. See
+    // `transforms::uninit_alloc`. Runs after DCE so a bind that the
+    // optimizer would otherwise delete doesn't get gratuitously
+    // rewritten.
+    pub uninit_alloc: bool,
 }
 
 impl TransformsToggle {
@@ -72,6 +79,7 @@ impl TransformsToggle {
                 peephole: true,
                 strength_reduce: true,
                 dce: true,
+                uninit_alloc: true,
                 ..Self::default()
             },
             1..=3 => Self::for_opt_level(0),
@@ -211,6 +219,15 @@ pub fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) {
         // DCE runs after strength_reduce / inline_trivial so any
         // freshly-dead bindings created by those passes are caught.
         dce::run(program);
+    }
+    if t.uninit_alloc {
+        // Drop the calloc zero-fill on `let arr = T[N];` whose every
+        // element is written by an immediately-following loop —
+        // codegen swaps `calloc` for plain `malloc`, saving 40 Mo of
+        // memset bandwidth on a `i32[10_000_000]`. Runs after DCE so
+        // a freshly-removed loop doesn't keep the flag set on a
+        // binding whose fill pattern no longer holds.
+        uninit_alloc::run(program);
     }
     // reassoc, cse, licm — P3.x.
 

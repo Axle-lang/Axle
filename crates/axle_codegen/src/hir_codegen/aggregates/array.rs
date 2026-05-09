@@ -71,10 +71,18 @@ fn array_element_hir(ty: &HirType) -> Option<&HirType> {
 /// caller's stack frame; sema already enforced the count is a
 /// non-negative integer literal, so the runtime just has to malloc,
 /// fill, and hand back the heap pointer.
+///
+/// `uninit_ok = true` is set by the sema `uninit_alloc` transform
+/// when the array is provably overwritten in full immediately after
+/// creation (the canonical `let arr = T[N]; for (i of 0..N) arr[i] = …;`
+/// shape). In that case we drop the zero-fill entirely and emit
+/// `malloc` — the user's loop is the real initialiser, the calloc
+/// `memset(0)` would be wasted bandwidth (40 Mo per `i32[10_000_000]`).
 pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: &HirExpr,
     count: &HirExpr,
+    uninit_ok: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&value.ty)?;
     let count_v = cg.lower_expr(count)?.into_int_value();
@@ -88,8 +96,17 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     //   - byte-replicable → `malloc(N) + memset(buf, byte, N)`,
     //     same as the previous fast path.
     //   - non-replicable  → `malloc(N) + open-coded loop store`.
+    //
+    // The `uninit_ok` short-circuit kicks in before any of those:
+    // sema certified that no read of the buffer can observe the
+    // initial bit pattern, so we skip both the zero-fill and the
+    // open-coded loop and return the raw malloc'd pointer.
     let v_raw = cg.lower_expr(value)?;
     let v = super::super::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
+    if uninit_ok {
+        let buffer = malloc_array_buffer(cg, elem_storage_ty, count_v)?;
+        return Ok(buffer.into());
+    }
     let fill_byte = byte_replicable_fill_byte(cg, v);
     if let Some(byte) = fill_byte {
         if byte
