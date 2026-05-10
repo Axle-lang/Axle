@@ -1,0 +1,300 @@
+//! Statement-pair peephole: rewrite the abs-after-modulo idiom into
+//! a single call to the synthesised `abs` builtin.
+//!
+//! The pattern shows up everywhere LCG-style PRNGs feed a positive
+//! array index:
+//!
+//! ```text
+//! let v = e % c;        // dividend possibly negative → srem
+//! if v < 0 { v = -v; }  // fold back into [0, |c|)
+//! ```
+//!
+//! and likewise on the assign side:
+//!
+//! ```text
+//! v = e % c;
+//! if v < 0 { v = -v; }
+//! ```
+//!
+//! Both pairs collapse to a single statement whose RHS is
+//! `Call(Builtin(abs), [e % c])`. Codegen routes `Builtin(abs)` to
+//! `@llvm.abs.iN` (see `axle_codegen::hir_codegen::builtins`).
+//!
+//! Soundness gates (mirrored from the retired codegen-side
+//! `srem_abs_peephole`):
+//!
+//!   * The induction variable's HIR type must be a signed integer
+//!     (`i8 / i16 / i32 / i64`). Unsigned and floating-point modulo
+//!     don't share the abs semantics.
+//!   * The divisor must be a *positive* integer literal: srem is UB
+//!     for `c == 0`, and the proof that `srem(x, c) ∈ [-(|c|-1),|c|-1]`
+//!     never reaches `INT_MIN` (so `@llvm.abs` with
+//!     `is_int_min_poison = false` is safe) only holds for `c > 0`.
+//!   * The negation form is matched as `0 - v` or `-v`. The if must
+//!     have neither an `else` nor an `else if` — adding either could
+//!     write a different value to `v`.
+//!
+//! Audit `AXLE_HIR_AUDIT_REPORT.md` §3.4. The matching code lives in
+//! sema (the source-level shape is what we're recognising), and
+//! codegen sees only the post-rewrite single-statement form.
+
+use axle_common::abi::fn_name;
+use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
+use axle_hir::{
+    ArithOp, BuiltinId, CmpOp, HirArithBinary, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
+    HirExpr, HirExprKind, HirIfStmt, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
+    HirUnaryExpr, HirVariableDecl, LocalId, UnaryOp,
+};
+
+pub fn run(program: &mut HirProgram) {
+    let abs_id = match abs_builtin_id() {
+        Some(id) => id,
+        // No `abs` builtin registered → nothing to rewrite. Should
+        // never happen in production (`BUILTIN_NAMES` is append-only)
+        // but a missing entry must not panic the pipeline.
+        None => return,
+    };
+    let mut p = AbsIdiom { abs_id };
+    p.visit_program(program);
+}
+
+/// Resolve `BuiltinId` for `fn_name::ABS` once per pipeline run.
+fn abs_builtin_id() -> Option<BuiltinId> {
+    axle_hir::builtins::BUILTIN_NAMES
+        .iter()
+        .position(|n| *n == fn_name::ABS)
+        .map(|i| BuiltinId::new(i as u32))
+}
+
+struct AbsIdiom {
+    abs_id: BuiltinId,
+}
+
+impl HirVisitMut for AbsIdiom {
+    fn visit_block(&mut self, block: &mut HirBlock) {
+        // Recurse into nested blocks first so inner pairs collapse
+        // before the outer scan looks at them. Mirrors the
+        // bottom-up walk used by `peephole`.
+        walk_hir_block_mut(self, block);
+        rewrite_block(block, self.abs_id);
+    }
+}
+
+/// Single linear pass over `block.stmts`. When statement `i` is the
+/// modulo intro and `i+1` is the abs-shaped if, replace `stmts[i]`
+/// with the rewritten form and drop `stmts[i+1]`.
+fn rewrite_block(block: &mut HirBlock, abs_id: BuiltinId) {
+    let mut i = 0;
+    while i + 1 < block.stmts.len() {
+        if let Some(rewritten) = try_rewrite_pair(&block.stmts[i], &block.stmts[i + 1], abs_id) {
+            block.stmts[i] = rewritten;
+            block.stmts.remove(i + 1);
+            // Don't advance `i` — the freshly rewritten stmt is a
+            // single VariableDecl/Assign; the next pair starts at
+            // (i, i+1) just like before, and a shape miss there will
+            // bump `i` normally.
+        }
+        i += 1;
+    }
+}
+
+/// Try the full match. Returns `Some(stmt)` on success, with `stmt`
+/// being a `VariableDecl` / `Expression(Assign)` whose RHS is
+/// `Call(Builtin(abs), [e % c])`.
+fn try_rewrite_pair(intro: &HirStmt, follower: &HirStmt, abs_id: BuiltinId) -> Option<HirStmt> {
+    let m = match_intro(intro)?;
+    if !match_abs_if(follower, m.local) {
+        return None;
+    }
+    if !is_supported_signed_int(&m.ty) {
+        return None;
+    }
+    if !is_positive_int_literal(&m.divisor) {
+        return None;
+    }
+    Some(rewrite(intro, &m, abs_id))
+}
+
+struct Intro {
+    local: LocalId,
+    ty: HirType,
+    /// The `e % c` expression — kept whole so the rewritten call's
+    /// argument preserves the original span / node id / type.
+    mod_expr: HirExpr,
+    divisor: HirExpr,
+    /// `true` for `let v = …`, `false` for `v = …`.
+    is_decl: bool,
+}
+
+fn match_intro(stmt: &HirStmt) -> Option<Intro> {
+    match &stmt.kind {
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local,
+            ty,
+            init: Some(init),
+            ..
+        }) => {
+            let divisor = match_mod_divisor(init)?;
+            Some(Intro {
+                local: *local,
+                ty: ty.clone(),
+                mod_expr: init.clone(),
+                divisor,
+                is_decl: true,
+            })
+        }
+        HirStmtKind::Expression(expr) => {
+            if let HirExprKind::Assign(HirAssignExpr { target, value }) = &expr.kind {
+                let HirLValue::Local(local) = target else {
+                    return None;
+                };
+                let divisor = match_mod_divisor(value)?;
+                Some(Intro {
+                    local: *local,
+                    ty: expr.ty.clone(),
+                    mod_expr: (**value).clone(),
+                    divisor,
+                    is_decl: false,
+                })
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn match_mod_divisor(expr: &HirExpr) -> Option<HirExpr> {
+    if let HirExprKind::ArithBinary(HirArithBinary {
+        op: ArithOp::Mod,
+        rhs,
+        ..
+    }) = &expr.kind
+    {
+        Some((**rhs).clone())
+    } else {
+        None
+    }
+}
+
+fn match_abs_if(stmt: &HirStmt, target: LocalId) -> bool {
+    let HirStmtKind::If(HirIfStmt {
+        condition,
+        then_block,
+        else_block,
+        else_if,
+    }) = &stmt.kind
+    else {
+        return false;
+    };
+    if else_block.is_some() || else_if.is_some() {
+        return false;
+    }
+    if !is_local_lt_zero(condition, target) {
+        return false;
+    }
+    is_solo_negation_assign(then_block, target)
+}
+
+fn is_local_lt_zero(expr: &HirExpr, target: LocalId) -> bool {
+    if let HirExprKind::CmpBinary(cb) = &expr.kind {
+        cb.op == CmpOp::Less && is_local_with_id(&cb.lhs, target) && is_int_literal_zero(&cb.rhs)
+    } else {
+        false
+    }
+}
+
+fn is_solo_negation_assign(block: &HirBlock, target: LocalId) -> bool {
+    let assign_expr = match (block.stmts.as_slice(), block.result.as_ref()) {
+        ([only], None) => match &only.kind {
+            HirStmtKind::Expression(expr) => expr,
+            _ => return false,
+        },
+        ([], Some(expr)) => expr.as_ref(),
+        _ => return false,
+    };
+    let HirExprKind::Assign(HirAssignExpr { target: lv, value }) = &assign_expr.kind else {
+        return false;
+    };
+    let HirLValue::Local(id) = lv else {
+        return false;
+    };
+    if *id != target {
+        return false;
+    }
+    is_negation_of(value, target)
+}
+
+fn is_negation_of(expr: &HirExpr, target: LocalId) -> bool {
+    match &expr.kind {
+        HirExprKind::ArithBinary(ab) if ab.op == ArithOp::Sub => {
+            is_int_literal_zero(&ab.lhs) && is_local_with_id(&ab.rhs, target)
+        }
+        HirExprKind::Unary(HirUnaryExpr {
+            op: UnaryOp::Neg,
+            operand,
+        }) => is_local_with_id(operand, target),
+        _ => false,
+    }
+}
+
+fn is_local_with_id(expr: &HirExpr, target: LocalId) -> bool {
+    matches!(&expr.kind, HirExprKind::Local(id) if *id == target)
+}
+
+fn is_int_literal_zero(expr: &HirExpr) -> bool {
+    matches!(&expr.kind, HirExprKind::IntLiteral(0))
+}
+
+fn is_positive_int_literal(expr: &HirExpr) -> bool {
+    matches!(&expr.kind, HirExprKind::IntLiteral(n) if *n > 0)
+}
+
+fn is_supported_signed_int(ty: &HirType) -> bool {
+    matches!(ty, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
+}
+
+/// Build the rewritten `let` / assign whose RHS is
+/// `Call(Builtin(abs), [mod_expr])`. The intro stmt is reused for
+/// span / node id / mutability so diagnostics keep pointing at the
+/// source `let v = …` line.
+fn rewrite(intro_stmt: &HirStmt, m: &Intro, abs_id: BuiltinId) -> HirStmt {
+    let call = HirExpr::new(
+        m.mod_expr.id,
+        m.mod_expr.span,
+        m.ty.clone(),
+        HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Builtin(abs_id),
+            args: vec![m.mod_expr.clone()],
+        }),
+    );
+    if m.is_decl {
+        // Reuse the original VariableDecl payload (mutability,
+        // name, local id) and just swap the init.
+        let HirStmtKind::VariableDecl(orig) = &intro_stmt.kind else {
+            unreachable!("match_intro filtered to VariableDecl in is_decl=true arm");
+        };
+        let new_decl = HirVariableDecl {
+            local: orig.local,
+            name: orig.name.clone(),
+            ty: orig.ty.clone(),
+            init: Some(call),
+            mutability: orig.mutability.clone(),
+        };
+        HirStmt::new(HirStmtKind::VariableDecl(new_decl), intro_stmt.span)
+    } else {
+        let HirStmtKind::Expression(orig_expr) = &intro_stmt.kind else {
+            unreachable!("match_intro filtered to Expression in is_decl=false arm");
+        };
+        let assign = HirExpr::new(
+            orig_expr.id,
+            orig_expr.span,
+            m.ty.clone(),
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(m.local),
+                value: Box::new(call),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(assign), intro_stmt.span)
+    }
+}

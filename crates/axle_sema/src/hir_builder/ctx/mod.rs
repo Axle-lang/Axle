@@ -13,10 +13,12 @@
 //!   `LowerCtx::resolve_callable` cascade.
 
 pub mod callable;
+pub mod function_ctx;
 pub mod lower_ctx;
 pub mod snapshot;
 
 pub use callable::CallableResolution;
+pub use function_ctx::FunctionCtx;
 pub use lower_ctx::LowerCtx;
 pub use snapshot::{FunctionSnapshot, LowerFnCtx};
 

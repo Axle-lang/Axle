@@ -104,7 +104,7 @@ fn trunc_from_i8_source<'ctx>(v: BasicValueEnum<'ctx>) -> Option<BasicValueEnum<
     if instr.get_opcode() != inkwell::values::InstructionOpcode::Trunc {
         return None;
     }
-    let operand = instr.get_operand(0)?.left()?;
+    let operand = crate::hir_codegen::ctx::llvm_helpers::operand_value(instr.get_operand(0)?)?;
     let src_int = match operand {
         BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() == 8 => iv,
         _ => return None,

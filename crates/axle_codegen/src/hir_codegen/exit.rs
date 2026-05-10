@@ -64,10 +64,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         super::functions::emit_arena_reset_if_used(self)?;
 
         // Close every alloca lifetime registered during body emission.
-        // Cloning into a local Vec lets the borrow on `self.state` end
-        // before `self.mcg.{module,builder}` are re-borrowed inside
-        // `emit_end`.
-        let slots = self.state.lifetime_slots.to_vec();
+        // `mem::take` empties the vec so the
+        // [`super::ctx::ScopeStacks::assert_clean`] post-condition holds
+        // — a leftover slot would surface here as an "lifetime_slots
+        // leaked across functions" panic in the next `EmitFnCtx::new`.
+        let slots = std::mem::take(&mut self.state.scopes.lifetime_slots);
         for slot in slots {
             lifetime::emit_end(self.context, &self.mcg.module, &self.mcg.builder, slot);
         }

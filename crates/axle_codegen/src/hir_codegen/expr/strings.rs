@@ -109,6 +109,9 @@ mod tests {
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
         };
         let mut hir = HirProgram::new();
         hir.strings = vec!["a".into(), "b".into()];

@@ -155,6 +155,13 @@ pub mod loop_hints {
     /// factor. LLVM's loop-unroll pass picks this up directly; no
     /// implicit toggling property is needed.
     pub const UNROLL_COUNT: &str = "llvm.loop.unroll.count";
+
+    /// Tag-only property emitted as a single-operand MDNode
+    /// `!{ !"llvm.loop.unroll.disable" }` (no value). Tells the
+    /// loop-unroll pass to leave the loop alone regardless of cost
+    /// model. Used by codegen's auto-hint to cap outer-loop bloat
+    /// when the body is large and the trip count is small.
+    pub const UNROLL_DISABLE: &str = "llvm.loop.unroll.disable";
 }
 
 /// Standard stdlib module path strings — single source of truth for
@@ -306,6 +313,13 @@ pub mod fn_name {
     pub const PRINT: &str = "print";
     pub const PRINTLN: &str = "println";
 
+    /// `abs(x)` — integer absolute value, lowered to `@llvm.abs.iN`.
+    /// Synthesised by sema's `transforms::peephole::run` when it
+    /// matches the `let v = e % c; if v < 0 { v = -v; }` pair on a
+    /// signed integer with a positive literal divisor. Audit
+    /// `AXLE_HIR_AUDIT_REPORT.md` §3.4.
+    pub const ABS: &str = "__axle_abs";
+
     /// Program entry-point name. Emitted as-is by codegen (never mangled);
     /// treated specially in `effective_return_type` (`i32` even if
     /// the user declared `void`).
@@ -416,6 +430,23 @@ pub mod symbol {
     pub const F64_TO_STRING: &str = "axle_f64_to_string";
     pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
     pub const CHAR_TO_STRING: &str = "axle_char_to_string";
+
+    // Aligned heap allocator for arrays whose statically-known size
+    // is at least `HUGE_PAGE_MIN_BYTES`. Codegen emits a call to
+    // these instead of plain `malloc` / `calloc` so the runtime can
+    // route through `mmap(MAP_ANONYMOUS)` with `MADV_HUGEPAGE` on
+    // Linux, getting page-aligned regions the kernel will actually
+    // promote to 2 MiB huge pages on first touch. Drops the
+    // page-fault count on a 40 Mo allocation from ~10000 4 KiB
+    // faults to ~20 huge-page faults — the dominant wall-clock
+    // delta on the `intensive.axle` bench under Linux i9. On
+    // Windows / macOS the runtime falls through to libc.
+    pub const HUGE_ALLOC: &str = "__axle_runtime_huge_alloc";
+    pub const HUGE_CALLOC: &str = "__axle_runtime_huge_calloc";
+    /// Threshold below which `__axle_runtime_huge_alloc` /
+    /// `__axle_runtime_huge_calloc` aren't worth using — mmap
+    /// rounds up to 2 MiB, which would inflate small allocations.
+    pub const HUGE_PAGE_MIN_BYTES: u64 = 2 * 1024 * 1024;
 
     // Memory/ownership functions
     pub const ARENA_ALLOCATE: &str = "axle_arena_allocate";

@@ -16,7 +16,7 @@
 //! * [`this_expr`]   — `this` / `self` receiver read.
 //! * [`scoped_path`] — `Namespace::variant` resolution.
 
-mod array;
+pub(in crate::hir_codegen) mod array;
 mod scoped_path;
 mod this_expr;
 mod tuple;
@@ -89,6 +89,9 @@ mod tests {
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
         };
         hir.push_function(f);
         let ctx = Context::create();
@@ -164,6 +167,9 @@ mod tests {
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
         };
         hir.push_function(mk_fn("ok", ok));
         hir.push_function(mk_fn("fail", fail));
@@ -175,36 +181,24 @@ mod tests {
         assert!(ir.contains("ret i32 1"), "Fail → index 1\n{}", ir);
     }
 
-    /// `T[count]` with a zero fill and a const count lowers to a
-    /// single `calloc(count, sizeof(elem))` libc call — no malloc +
-    /// memset and no open-coded fill loop. Big
-    /// `boolean[N] = boolean[N]` style inits at -O0 used to pay
-    /// `N` element stores; calloc stays one instruction regardless
-    /// of `N` (and skips zero-fill entirely on calloc-from-mmap
-    /// pages). Non-zero byte-replicable fills (e.g. `boolean[N](true)`)
-    /// still take the memset fast path — see
-    /// `array_repeat_byte_replicable_uses_memset`.
-    #[test]
-    fn array_repeat_zero_init_uses_calloc() {
-        let count = HirExpr::new(
+    /// Helper: build a single-statement function `fn mk(): HeapOwned<T>
+    /// { return T[count](value); }` and return its compiled module IR.
+    fn compile_repeat_ir(elem_ty: HirType, value: HirExprKind, count: i64) -> String {
+        let count_e = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::IntLiteral(500),
+            HirExprKind::IntLiteral(count),
         );
-        let value = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::Bool,
-            HirExprKind::BoolLiteral(false),
-        );
+        let value_e = HirExpr::new(HirNodeId::new(0), Span::dummy(), elem_ty.clone(), value);
         let repeat = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
-            HirType::HeapOwned(Box::new(HirType::Bool)),
+            HirType::HeapOwned(Box::new(elem_ty.clone())),
             HirExprKind::ArrayRepeat {
-                value: Box::new(value),
-                count: Box::new(count),
+                value: Box::new(value_e),
+                count: Box::new(count_e),
+                uninit_ok: false,
             },
         );
         let f = HirFunction {
@@ -212,7 +206,7 @@ mod tests {
             id: FunctionId::new(0),
             name: "mk".into(),
             params: vec![],
-            return_type: HirType::HeapOwned(Box::new(HirType::Bool)),
+            return_type: HirType::HeapOwned(Box::new(elem_ty)),
             body: HirBlock::new(
                 vec![HirStmt::new(
                     HirStmtKind::Return(Some(repeat)),
@@ -227,16 +221,53 @@ mod tests {
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
         let ctx = Context::create();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
-        let ir = module.print_to_string().to_string();
+        module.print_to_string().to_string()
+    }
+
+    /// `T[count](false)` for small `count` (under
+    /// `STACK_ALLOC_BYTES_THRESHOLD`) lowers to an entry-block
+    /// `alloca [N x T]` + a single `@llvm.memset` — no libc syscall,
+    /// no page fault on first touch, lets `mem2reg` / `sroa` promote
+    /// individual slots when access pattern allows.
+    #[test]
+    fn array_repeat_zero_init_small_uses_stack_alloca() {
+        let ir = compile_repeat_ir(HirType::Bool, HirExprKind::BoolLiteral(false), 500);
         assert!(
-            ir.contains("call ptr @calloc"),
-            "zero-fill const-count repeat must lower to calloc — IR was:\n{}",
+            ir.contains("alloca [500 x i8]"),
+            "small zero-fill must alloca [N x T] — IR was:\n{}",
+            ir,
+        );
+        assert!(
+            ir.contains("llvm.memset"),
+            "small zero-fill stack path uses memset — IR was:\n{}",
+            ir,
+        );
+        assert!(
+            !ir.contains("@calloc") && !ir.contains("@malloc"),
+            "small zero-fill must NOT call libc allocator — IR was:\n{}",
+            ir,
+        );
+    }
+
+    /// `T[count](false)` for `count` whose total bytes exceed
+    /// `STACK_ALLOC_BYTES_THRESHOLD` falls through to the
+    /// `calloc(count, sizeof(elem))` path. `boolean[40_000]` is
+    /// 40 KiB → above the 32 KiB stack budget.
+    #[test]
+    fn array_repeat_zero_init_large_uses_calloc() {
+        let ir = compile_repeat_ir(HirType::Bool, HirExprKind::BoolLiteral(false), 40_000);
+        assert!(
+            ir.contains("@calloc"),
+            "large zero-fill must lower to calloc — IR was:\n{}",
             ir,
         );
         assert!(

@@ -204,6 +204,18 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
             }
         }
         HirStmtKind::Block(b) => v.visit_block(b),
+        HirStmtKind::ArrayFill(af) => {
+            v.visit_expr(&af.dst);
+            v.visit_expr(&af.range.lo);
+            v.visit_expr(&af.range.hi);
+            v.visit_expr(&af.value);
+        }
+        HirStmtKind::ArrayCopy(ac) => {
+            v.visit_expr(&ac.dst);
+            v.visit_expr(&ac.src);
+            v.visit_expr(&ac.range.lo);
+            v.visit_expr(&ac.range.hi);
+        }
         HirStmtKind::NestedItem(item) => v.visit_nested_item(item),
         HirStmtKind::Error => {}
     }
@@ -289,7 +301,11 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
                 v.visit_expr(e);
             }
         }
-        HirExprKind::ArrayRepeat { value, count } => {
+        HirExprKind::ArrayRepeat {
+            value,
+            count,
+            uninit_ok: _,
+        } => {
             v.visit_expr(value);
             v.visit_expr(count);
         }
@@ -572,6 +588,18 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
             }
         }
         HirStmtKind::Block(b) => v.visit_block(b),
+        HirStmtKind::ArrayFill(af) => {
+            v.visit_expr(&mut af.dst);
+            v.visit_expr(&mut af.range.lo);
+            v.visit_expr(&mut af.range.hi);
+            v.visit_expr(&mut af.value);
+        }
+        HirStmtKind::ArrayCopy(ac) => {
+            v.visit_expr(&mut ac.dst);
+            v.visit_expr(&mut ac.src);
+            v.visit_expr(&mut ac.range.lo);
+            v.visit_expr(&mut ac.range.hi);
+        }
         HirStmtKind::NestedItem(item) => v.visit_nested_item(item),
         HirStmtKind::Error => {}
     }
@@ -655,7 +683,11 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
                 v.visit_expr(e);
             }
         }
-        HirExprKind::ArrayRepeat { value, count } => {
+        HirExprKind::ArrayRepeat {
+            value,
+            count,
+            uninit_ok: _,
+        } => {
             v.visit_expr(value);
             v.visit_expr(count);
         }

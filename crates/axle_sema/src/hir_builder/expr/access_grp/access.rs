@@ -61,7 +61,7 @@ fn is_receiver_proven_non_null(receiver: &HirExpr, ctx: &LowerCtx) -> bool {
         HirExprKind::Param(id) => NullKey::Param(*id),
         _ => return false,
     };
-    ctx.null_scope.is_non_null(key)
+    ctx.fn_ctx.null_scope.is_non_null(key)
 }
 
 /// `obj?.field` — null-guarded read. Shares the same field-lookup
@@ -203,7 +203,7 @@ pub(in crate::hir_builder::expr) fn lookup_field(
         .map(|(idx, e)| (idx as u32, e.ty.clone()))
 }
 
-/// Resolved form of `ctx.current_class.<name>` — the building
+/// Resolved form of `ctx.fn_ctx.current_class.<name>` — the building
 /// blocks that both `identifier::check` (rvalue) and
 /// `lvalue::convert` (lvalue) need to rewrite a bare name into an
 /// implicit `self.field` reference. Factored here so the two call
@@ -215,9 +215,9 @@ pub(in crate::hir_builder::expr) struct SelfFieldRef {
     pub receiver: HirExpr,
 }
 
-/// If `ctx.current_class` is set and the enclosing class declares a
+/// If `ctx.fn_ctx.current_class` is set and the enclosing class declares a
 /// field named `name`, return everything a caller needs to build an
-/// implicit `self.field` access. Uses `ctx.current_self_param` — set by
+/// implicit `self.field` access. Uses `ctx.fn_ctx.current_self_param` — set by
 /// `function::convert_method` — so the `self` receiver is never hardcoded
 /// as `ParamId(0)`.
 pub(in crate::hir_builder::expr) fn self_field_ref(
@@ -225,8 +225,8 @@ pub(in crate::hir_builder::expr) fn self_field_ref(
     name: &str,
     span: Span,
 ) -> Option<SelfFieldRef> {
-    let class_id = ctx.current_class?;
-    let self_id = ctx.current_self_param?;
+    let class_id = ctx.fn_ctx.current_class?;
+    let self_id = ctx.fn_ctx.current_self_param?;
     let (index, field_ty) = lookup_field(ctx, class_id, name)?;
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
     let receiver = ctx.make_expr(span, self_ty, HirExprKind::Param(self_id));
@@ -287,7 +287,7 @@ mod tests {
         );
         // A receiver of type `User(3)` — we fake one with a cast
         // by directly building an expression.
-        ctx.scope.declare(
+        ctx.fn_ctx.scope.declare(
             "p".into(),
             crate::hir_builder::scope::Symbol {
                 kind: crate::hir_builder::scope::SymbolKind::Local(axle_hir::LocalId::new(0)),

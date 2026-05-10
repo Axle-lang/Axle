@@ -75,9 +75,11 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     // LLVM is free to reorder writes the caller made before the
     // spawn around the call. The fence pins those writes to be
     // visible to the spawned thread before it starts.
+    // inkwell 0.9 swapped the second arg from a numeric SSID to a
+    // `bool` (`is_single_thread`). Cross-thread fence == `false`.
     cg.mcg.builder.build_fence(
         inkwell::AtomicOrdering::AcquireRelease,
-        0,
+        false,
         labels::LL_SPAWN_CALL,
     )?;
     let thunk_ptr = thunk.as_global_value().as_pointer_value();

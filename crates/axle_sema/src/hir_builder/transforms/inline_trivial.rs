@@ -289,6 +289,9 @@ mod tests {
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
         }
     }
 
@@ -349,6 +352,9 @@ mod tests {
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
         };
         let mut program = HirProgram::new();
         program.functions.push(lcg);

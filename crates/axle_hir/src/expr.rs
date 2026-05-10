@@ -300,9 +300,19 @@ pub enum HirExprKind {
     /// `axle_ast::ExpressionKind::ArrayRepeat`). The HIR type is
     /// `HeapOwned<elem>` because sema heap-allocates these arrays
     /// rather than letting them inflate the caller's stack frame.
+    ///
+    /// `uninit_ok` is set by the `uninit_alloc` sema transform when
+    /// the allocation is provably overwritten in full by an
+    /// immediately-following `for (i of 0..count) arr[i] = …` loop
+    /// before any read of `arr` — codegen can then skip the
+    /// zero-fill and emit `malloc` instead of `calloc`/`memset`.
+    /// Default is `false` (conservative): every fresh ArrayRepeat
+    /// keeps zero-init semantics until the transform proves it safe
+    /// to drop.
     ArrayRepeat {
         value: Box<HirExpr>,
         count: Box<HirExpr>,
+        uninit_ok: bool,
     },
     /// `(a, b)` tuple literal.
     TupleInit(Vec<HirExpr>),

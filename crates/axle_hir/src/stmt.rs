@@ -139,6 +139,20 @@ pub enum HirStmtKind {
     /// `{ nested block }`.
     Block(HirBlock),
 
+    /// `for i of lo..hi { dst[i] = byte_const; }` — recognised by
+    /// sema's `transforms::array_idioms` pass and codegen-lowered to
+    /// a single `@llvm.memset` call. The `value` is HIR-known to be
+    /// byte-replicable for `elem_ty`. Audit
+    /// `AXLE_HIR_AUDIT_REPORT.md` §3.5.
+    ArrayFill(HirArrayFillStmt),
+
+    /// `for i of lo..hi { dst[i] = src[i]; }` — recognised by sema's
+    /// `transforms::array_idioms` pass and codegen-lowered to a
+    /// single `@llvm.memcpy` call. `dst` and `src` are pointer-like
+    /// receivers of the same `elem_ty`. Audit
+    /// `AXLE_HIR_AUDIT_REPORT.md` §3.5.
+    ArrayCopy(HirArrayCopyStmt),
+
     /// A nested declaration (`fn`, `class`, `struct`, …) appearing
     /// inside a function body. Stored by its HirProgram index so the
     /// statement list stays shallow.
@@ -214,6 +228,19 @@ pub struct HirForOfStmt {
     pub iterable: HirExpr,
     pub body: HirBlock,
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
+    /// `true` when `body` reaches an outer-`continue` (i.e. one
+    /// targeting THIS loop, not a nested inner loop). Codegen reads
+    /// the flag to pick between two emission shapes:
+    ///
+    /// - `true` → dedicated `update_bb` so the `continue` has a
+    ///   stable branch target before the increment.
+    /// - `false` → fold the increment into the body's tail, saving
+    ///   a basic block + a latch branch.
+    ///
+    /// Computed by [`axle_sema::hir_builder::analysis::loop_shape::run`].
+    /// Defaults to `false`; the field stays meaningful only after
+    /// the analysis ran.
+    pub has_outer_continue: bool,
 }
 
 /// `for i in iterable { body }` payload.
@@ -223,6 +250,8 @@ pub struct HirForInStmt {
     pub iterable: HirExpr,
     pub body: HirBlock,
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
+    /// See [`HirForOfStmt::has_outer_continue`]. Same semantics.
+    pub has_outer_continue: bool,
 }
 
 /// `switch value { cases; default }` payload.
@@ -272,6 +301,37 @@ pub struct HirSuperCall {
     /// Resolved base-class constructor. `None` when `base_class`
     /// is `None` or the base has no `__ctor` registered.
     pub base_ctor: Option<crate::ids::FunctionId>,
+}
+
+/// `for i of lo..hi { dst[i] = byte_const; }` payload — a memset
+/// idiom. The pass that synthesises this stmt
+/// (`axle_sema::hir_builder::transforms::array_idioms`) guarantees:
+///   * `dst.ty` is pointer-like and `elem_ty == dst.ty.peel_indexable()`.
+///   * `value` is a literal whose storage bytes are all the same
+///     (`byte_replicable_value` in the codegen emitter).
+///   * `range.lo` / `range.hi` do not reference any local that was
+///     introduced inside the original loop body — the bounds are
+///     hoistable to the loop preheader.
+#[derive(Debug, Clone)]
+pub struct HirArrayFillStmt {
+    pub dst: HirExpr,
+    pub elem_ty: HirType,
+    pub range: crate::expr::HirRangeBinary,
+    pub value: HirExpr,
+}
+
+/// `for i of lo..hi { dst[i] = src[i]; }` payload — a memcpy idiom.
+/// Sema's synthesiser guarantees `dst.ty` and `src.ty` are both
+/// pointer-like, `elem_ty == dst.ty.peel_indexable()`, and that
+/// `dst` / `src` denote distinct buffers wherever statically
+/// observable; codegen still rejects same-SSA-pointer cases at
+/// emission time as a defensive guard.
+#[derive(Debug, Clone)]
+pub struct HirArrayCopyStmt {
+    pub dst: HirExpr,
+    pub src: HirExpr,
+    pub elem_ty: HirType,
+    pub range: crate::expr::HirRangeBinary,
 }
 
 /// Pattern binding the iteration variable in a `for-of` / `for-in`.

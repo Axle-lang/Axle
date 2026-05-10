@@ -107,11 +107,19 @@ struct MutationVisitor {
     locals_mutated: HashSet<u32>,
 }
 
-use super::super::util::root_binding::{root_binding_of_expr, root_binding_of_lvalue, RootBinding};
+use super::super::util::root_binding::{root_binding_of_expr, RootBinding};
 
 impl MutationVisitor {
+    /// Mark every binding whose **slot value** the lvalue mutates.
+    /// `arr[i] = v` writes through the pointer in `arr` but does not
+    /// change `arr` itself when the receiver type is pointer-like
+    /// (`HeapOwned<…>`, `Borrow<…>`, …) — so the slot stays
+    /// `SlotClass::Direct` candidate. Inline arrays / structs by
+    /// value still get marked because their bytes live inside the
+    /// alloca that the slot maps to. Audit
+    /// `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-02.
     fn record_lvalue_mutation(&mut self, lv: &HirLValue) {
-        if let Some(root) = root_binding_of_lvalue(lv) {
+        if let Some(root) = root_binding_of_slot_mutation(lv) {
             self.mark_root(root);
         }
     }
@@ -125,6 +133,28 @@ impl MutationVisitor {
                 self.locals_mutated.insert(id);
             }
         }
+    }
+}
+
+/// Trace an lvalue down to the binding whose slot bytes the write
+/// actually touches. Stops at the first pointer-like indirection
+/// (`Index` / `Field` on a `HeapOwned<…>` / `Borrow<…>` / …,
+/// `Deref`) since the slot only holds the pointer, not the
+/// pointee — writes through the indirection do not change the slot.
+fn root_binding_of_slot_mutation(lv: &HirLValue) -> Option<RootBinding> {
+    match lv {
+        HirLValue::Param(id) => Some(RootBinding::Param(id.0)),
+        HirLValue::Local(id) => Some(RootBinding::Local(id.0)),
+        HirLValue::Field { receiver, .. } | HirLValue::Index { receiver, .. } => {
+            if receiver.ty.is_pointer_like() {
+                None
+            } else {
+                root_binding_of_expr(receiver)
+            }
+        }
+        // `*p = v` writes through the pointer; `p` itself is unchanged.
+        HirLValue::Deref(_) => None,
+        HirLValue::Error => None,
     }
 }
 
@@ -185,6 +215,9 @@ mod tests {
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
         }
     }
 

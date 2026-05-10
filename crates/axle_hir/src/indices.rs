@@ -101,6 +101,9 @@ mod tests {
             span: Span::dummy(),
             fp_mode: crate::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
         }
     }
 

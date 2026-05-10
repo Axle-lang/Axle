@@ -33,7 +33,7 @@ régression.
 | Ownership analysis | 65 | Convertir flow en default ; loop-rebind tracking. |
 | Exception handling | 82 | Stable. |
 | Allocation strategies | 82 | Runtime malloc count check (design). |
-| **Concurrency** | **65** | spawn-borrow capture + double-await sema features. |
+| Concurrency | 78 | Stable — spawn-borrow + double-await landed. |
 | Cleanup orchestration | 82 | Stable. |
 | Casts numériques | 75 | Saturating intrinsics opt-in. |
 | **Numerical safety** | **75** | Runtime checks non-littéraux. |
@@ -77,11 +77,6 @@ régression.
 
 ## Zones de faible confiance résiduelles
 
-### Concurrency — 65
-spawn-borrow capture detection et double-await linear analysis
-restent multi-jour. Le runtime fence + native-fn rejection +
-size-threading sont en place.
-
 ### Tests d'intégration end-to-end — 45
 Compile-pass / compile-fail samples couvrent les cas usuels.
 Manquent : `tests/binary_emit/` (compile + run + exit code
@@ -96,16 +91,6 @@ Reste : runtime checks non-littéraux (design decision).
 ---
 
 ## Plan d'action restant
-
-### Priorité 1 — multi-jour sema
-- ownership flow refinements (loop-rebind tracking) ✅ rebind-restore
-  via `apply_lvalue_write` covered by
-  `loop_rebind_does_not_flag_use_after_free` regression test in
-  `crates/axle_sema/src/hir_builder/checks/ownership/flow/mod.rs`.
-- spawn-borrow capture detection ✅ E0509 in
-  `expr::dispatch::concurrency::check_spawn_borrow_capture`.
-- double-await linear analysis ✅ E0510 in
-  `checks::double_await`.
 
 ### Priorité 2 — invasive
 - LowerCtx split (`ProgramCtx` + `FunctionCtx<'p>` +

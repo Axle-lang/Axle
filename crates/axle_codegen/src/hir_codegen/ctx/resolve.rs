@@ -25,7 +25,6 @@ pub(crate) mod ctx_hint {
     pub const INDEX_RECEIVER: &str = "index receiver";
     pub const LOAD: &str = "load";
     pub const SUPER_CALL_SELF: &str = "super_call_self";
-    pub const SREM_ABS_ASSIGN: &str = "srem-abs assign";
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
@@ -84,7 +83,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Look up a local binding's [`LocalSlot`] by [`LocalId`].
     ///
-    /// Single source of truth for the `cg.state.locals.get(&id)
+    /// Single source of truth for the `cg.state.bindings.locals.get(&id)
     /// .ok_or_else(...)` pattern that previously lived inline at every
     /// reader site (`expr::leaves::locals`, `assignment::lvalue`,
     /// `mem::index`, `aggregates::this_expr`, `loops::range`,
@@ -99,6 +98,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         ctx: &str,
     ) -> Result<LocalSlot<'ctx>, CodegenError> {
         self.state
+            .bindings
             .locals
             .get(&id.0)
             .copied()
@@ -113,6 +113,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         ctx: &str,
     ) -> Result<ParamSlot<'ctx>, CodegenError> {
         self.state
+            .bindings
             .params
             .get(&id.0)
             .copied()

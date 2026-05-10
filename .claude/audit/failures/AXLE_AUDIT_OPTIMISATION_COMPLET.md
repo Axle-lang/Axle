@@ -784,14 +784,6 @@ Si `foo` ne capture pas `y` et `y` ne sort pas de `process`, l'inc/dec est inuti
 
 **Gain estimé** : 2–5%.
 
-#### 3.4.4 — Const-init de structs zero-init
-
-> **Sévérité** : 🟢 mineur | **Niveau** : -O0+ | **Difficulté** : facile
-
-**Problème** : `emit_memset_zero` émet un `store` du `const_zero` du struct. Si le struct est gros, mieux vaut un `@llvm.memset.p0.i64(ptr, i8 0, i64 N, i1 false)`.
-
-**Cible** : `alloca.rs::emit_memset_zero` — seuil de bascule (>32 bytes).
-
 #### 3.4.5 — Repeated string concat → builder
 
 > **Sévérité** : 🟡 modéré | **Niveau** : -O0+ | **Difficulté** : moyen
@@ -845,14 +837,6 @@ Si `foo` ne capture pas `y` et `y` ne sort pas de `process`, l'inc/dec est inuti
 **Problème** : un ctor sans champs ne devrait rien émettre.
 
 ### 3.5 Codegen patterns coûteux (12 items) <a name="35-codegen-patterns"></a>
-
-#### 3.5.1 — Caches per-BB invalidées trop largement
-
-> **Sévérité** : 🟠 important | **Loc** : `ctx/cache_api.rs` | **Difficulté** : moyen
-
-**Problème** : `clear_local_load_cache` est appelée à chaque call non-pure, à chaque store, à chaque alloca. Trop conservatif : un call qui n'écrit pas dans un local n'a pas besoin de tout invalider.
-
-**Architecture** : implémenter un `WriteSet` analysis qui dit *quels* locals sont invalidés, et n'effacer que ceux-là.
 
 #### 3.5.2 — Arith cache trop limité (intra-BB)
 
@@ -3571,7 +3555,6 @@ PHASE 4-7 — DoD :
 | 3.3.22 | Refcount elision | Pass HIR | 🔴 | -O0+ | Moyen | 5–20% |
 | 3.4.2 | Single arena_reset BB | Émission | 🟡 | tous | Moyen | 0.5–1% |
 | 3.4.3 | Coalesce exception polls | Émission | 🟠 | -O0+ | Moyen | 2–5% |
-| 3.4.4 | memset intrinsic pour zero | Émission | 🟢 | tous | Facile | 0.5–1% |
 | 3.4.5 | String concat builder | Émission | 🟡 | tous | Moyen | 1–2% |
 | 3.4.7 | Field access struct-load | Émission | 🟢 | -O0+ | Moyen | 0.5–1% |
 | 3.4.9 | Dead store elimination | Émission | 🟠 | -O0+ | Moyen | 1–3% |
@@ -3581,7 +3564,6 @@ PHASE 4-7 — DoD :
 | 3.4.14 | Switch table for match | Émission | 🟡 | -O1+ | Facile | 1–2% |
 | 3.4.15 | Devirtualisation calls | Émission | 🟠 | -O2+ | Moyen | (couplé 3.1.17) |
 | 3.4.16 | Inline ctor for ZST | Émission | 🟢 | tous | Facile | 0.5% |
-| 3.5.1 | Caches per-BB précises | Codegen | 🟠 | tous | Moyen | 1–2% (compile-time) |
 | 3.5.2 | Arith cache cross-BB | Codegen | 🟡 | tous | Moyen | 1–2% (compile-time) |
 | 3.5.4 | Field load shared | Codegen | 🟢 | tous | Moyen | 0.5–1% |
 | 3.5.5 | Ctor + zero-init redondant | Codegen | 🟢 | tous | Facile | 0.5–1% |

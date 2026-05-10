@@ -12,6 +12,8 @@ pub mod exception;
 #[allow(unsafe_code)]
 pub mod ffi;
 #[allow(unsafe_code)]
+pub mod memory;
+#[allow(unsafe_code)]
 pub mod mutex;
 #[allow(unsafe_code)]
 pub mod refcount;

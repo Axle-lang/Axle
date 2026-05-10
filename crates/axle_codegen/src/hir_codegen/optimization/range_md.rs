@@ -32,7 +32,17 @@ pub(crate) fn attach_int_range<'ctx>(
     lo: u64,
     hi_exclusive: u64,
 ) {
-    let int_ty = context.custom_width_int_type(bit_width);
+    // inkwell 0.9 took `bit_width: NonZeroU32` and returns
+    // `Result<IntType, &str>`. The width is sema-pinned at the call
+    // site (only `i1`/`i8`/`i16`/`i32`/`i64` reach here), so the
+    // unwrap path is unreachable in practice; surface as a no-op
+    // attach-failure rather than a panic.
+    let Some(nz_bits) = std::num::NonZeroU32::new(bit_width) else {
+        return;
+    };
+    let Ok(int_ty) = context.custom_width_int_type(nz_bits) else {
+        return;
+    };
     let lo_md = int_ty.const_int(lo, false);
     let hi_md = int_ty.const_int(hi_exclusive, false);
     let node = context.metadata_node(&[lo_md.into(), hi_md.into()]);

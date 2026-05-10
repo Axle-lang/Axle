@@ -19,7 +19,10 @@
 
 use axle_hir::HirProgram;
 
-use super::{const_fold, dce, escape, inline_trivial, peephole, slot_class, strength_reduce};
+use super::{
+    abs_idiom, array_idioms, const_fold, dce, escape, inline_trivial, monotonic_break, peephole,
+    slot_class, strength_reduce, uninit_alloc,
+};
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical
 /// preset is [`TransformsToggle::for_opt_level`].
@@ -52,6 +55,23 @@ pub struct TransformsToggle {
 
     // Phase F — final annotations
     pub slot_class: bool,
+
+    // Allocation peephole — drop the calloc zero-fill when the
+    // following loop overwrites every element. See
+    // `transforms::uninit_alloc`. Runs after DCE so a bind that the
+    // optimizer would otherwise delete doesn't get gratuitously
+    // rewritten.
+    pub uninit_alloc: bool,
+
+    // Monotonic-flag → break early-exit transform on for-of bodies.
+    // See `transforms::monotonic_break`. Targets escape-style fixed-
+    // trip loops (Mandelbrot kernel, Newton iteration with
+    // `converged` flag, …) whose body is wrapped in `if (!flag) {
+    // …; flag = true on cond; … }`. Rewrites to `if (flag) break;`
+    // form so LLVM sees the early-exit edge directly. Runs after
+    // peephole / DCE / inline_trivial so the predicate hasn't been
+    // constant-folded out.
+    pub monotonic_break: bool,
 }
 
 impl TransformsToggle {
@@ -69,6 +89,8 @@ impl TransformsToggle {
                 peephole: true,
                 strength_reduce: true,
                 dce: true,
+                uninit_alloc: true,
+                monotonic_break: true,
                 ..Self::default()
             },
             1..=3 => Self::for_opt_level(0),
@@ -163,6 +185,19 @@ pub fn run_pre_check(program: &mut HirProgram, config: &PipelineConfig) {
     }
     if t.peephole {
         peephole::run(program);
+        // `abs_idiom` is the statement-pair sibling of the
+        // expression-level `peephole` pass — same conceptual
+        // responsibility (canonicalise an expensive-but-recognisable
+        // shape into a cheaper form), so it shares the toggle.
+        // Audit `AXLE_HIR_AUDIT_REPORT.md` §3.4.
+        abs_idiom::run(program);
+        // `array_idioms` rewrites `for-of` loops with memset / memcpy
+        // body shapes into `HirStmtKind::ArrayFill` /
+        // `HirStmtKind::ArrayCopy`, both of which lower to a single
+        // intrinsic at codegen time. Same toggle: it's a sibling
+        // canonicalisation pass. Audit
+        // `AXLE_HIR_AUDIT_REPORT.md` §3.5.
+        array_idioms::run(program);
     }
     // const_propagate — P3.x.
 
@@ -195,6 +230,21 @@ pub fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) {
         // DCE runs after strength_reduce / inline_trivial so any
         // freshly-dead bindings created by those passes are caught.
         dce::run(program);
+    }
+    if t.uninit_alloc {
+        // Drop the calloc zero-fill on `let arr = T[N];` whose every
+        // element is written by an immediately-following loop —
+        // codegen swaps `calloc` for plain `malloc`, saving 40 Mo of
+        // memset bandwidth on a `i32[10_000_000]`. Runs after DCE so
+        // a freshly-removed loop doesn't keep the flag set on a
+        // binding whose fill pattern no longer holds.
+        uninit_alloc::run(program);
+    }
+    if t.monotonic_break {
+        // `for { if !flag { … flag = true on cond … } }` →
+        // `for { if flag break; … }`. Saves the wasted phi-shuffle
+        // iterations after the flag flips (~85 ms on Mandelbrot).
+        monotonic_break::run(program);
     }
     // reassoc, cse, licm — P3.x.
 

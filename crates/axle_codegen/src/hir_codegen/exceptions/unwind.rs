@@ -94,7 +94,7 @@ pub(super) fn rethrow_exception<'ctx, 'hir>(
     value: PointerValue<'ctx>,
     class_id: IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    if let Some(outer) = cg.state.try_catch_stack.last().copied() {
+    if let Some(outer) = cg.state.scopes.try_catch_stack.last().copied() {
         // Cleanups registered between the outer try and the
         // current rethrow site are leaving their scope — emit
         // them so the catch handler in the outer try sees a

@@ -10,8 +10,38 @@ use super::super::dispatch_stmt::lower_block;
 use super::super::{LoopContext, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
-use inkwell::values::BasicValueEnum;
+use axle_hir::{HirBlock, HirExpr};
+use inkwell::values::{BasicValueEnum, IntValue};
+
+/// Emit `i = i + 1` on the for-of-range induction with both `nsw`
+/// and `nuw` flags. Sema guarantees the induction stays in
+/// `[lo, hi)` with `hi` typed and finite, so neither signed nor
+/// unsigned overflow can occur. inkwell exposes `nsw_add` and
+/// `nuw_add` separately; we run `nsw_add` first then patch on
+/// `nuw` via `LLVMSetNUW` so the resulting instruction carries
+/// both flags. Without `nuw`, IndVarSimplify can't pick the
+/// canonical i64 widening — clang/rust emit `add nuw nsw` here too.
+fn build_induction_inc<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    i_int: IntValue<'ctx>,
+    one: IntValue<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let next = cg
+        .mcg
+        .builder
+        .build_int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
+    // SAFETY: `next` is a fresh add instruction we own; setting
+    // additional flags is a pure annotation that doesn't change
+    // result types or ABI. `LLVMSetNUW` on a non-add silently
+    // no-ops — but inkwell's `build_int_nsw_add` always returns an
+    // add instruction.
+    unsafe {
+        use inkwell::llvm_sys::core::LLVMSetNUW;
+        use inkwell::values::AsValueRef;
+        LLVMSetNUW(next.as_value_ref(), 1);
+    }
+    Ok(next)
+}
 
 /// Lower `for x of (lo..hi)` / `for x in (lo..hi)` when the iterable
 /// is a `HirType::Range(_)` whose producing expression is a
@@ -24,23 +54,26 @@ use inkwell::values::BasicValueEnum;
 ///
 /// Pipeline:
 ///
-/// 1. [`super::idiom::try_lower_array_fill_or_copy`] — short-circuit
-///    when the body is a single `arr[i] = const` / `dst[i] = src[i]`
-///    over the range, lowering the loop to a single `llvm.memset` /
-///    `llvm.memcpy` intrinsic call instead of the scalar shape below.
-/// 2. [`unpack_range_pattern`] — destructure `pattern` + `iterable`
+/// 1. [`unpack_range_pattern`] — destructure `pattern` + `iterable`
 ///    into the induction `LocalId` and the `HirRangeBinary`.
-/// 3. Append the basic blocks: always `header` / `body` / `exit`,
+/// 2. Append the basic blocks: always `header` / `body` / `exit`,
 ///    plus an optional `update` block when the body can `continue`
 ///    (see [`body_contains_outer_continue`]).
-/// 4. Header phi for `i`, bounds compare against `hi` (see
+/// 3. Header phi for `i`, bounds compare against `hi` (see
 ///    [`emit_range_compare`]), branch to body or exit.
-/// 5. [`emit_range_body`] — push loop ctx, lower body. Does NOT
+/// 4. [`emit_range_body`] — push loop ctx, lower body. Does NOT
 ///    emit the trailing branch — the increment helpers do.
-/// 6. Increment + back-edge:
+/// 5. Increment + back-edge:
 ///    * [`emit_range_update`] when a dedicated `update_bb` exists.
 ///    * [`emit_range_increment_in_body_tail`] otherwise — folds
 ///      `i = i + 1` into the body's tail BB.
+///
+/// Memset / memcpy idiom recognition no longer happens here. Sema's
+/// `transforms::array_idioms` pass rewrites the matching `for-of`
+/// shapes into [`HirStmtKind::ArrayFill`] / [`HirStmtKind::ArrayCopy`]
+/// before codegen runs, and the dispatcher routes those directly to
+/// [`super::array_fill`] / [`super::array_copy`]. Audit
+/// `AXLE_HIR_AUDIT_REPORT.md` §3.5.
 pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     pattern: &axle_hir::HirForPattern,
@@ -48,20 +81,10 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     elem_ty: &axle_hir::HirType,
     body: &HirBlock,
     vectorize_hint: Option<axle_common::VectorizeHint>,
+    body_has_outer_continue: bool,
 ) -> Result<(), CodegenError> {
     let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
     let ll_elem = cg.mcg.type_mapper.map(elem_ty)?;
-
-    // Loop-idiom recognition: when the body is a single
-    // `arr[i] = const` or `dst[i] = src[i]` indexed by the
-    // induction variable `i`, collapse the open-coded loop to a
-    // single `llvm.memset` / `llvm.memcpy` intrinsic call. LLVM's
-    // `loop-idiom-recognize` pass would do the same at -O2/-O3,
-    // but at -O0 we'd otherwise emit the scalar loop verbatim.
-    // See [`super::idiom`] for the matcher and emission code.
-    if super::idiom::try_lower_array_fill_or_copy(cg, local_id, range, body)? {
-        return Ok(());
-    }
 
     // Sema marks the for-of induction variable `Const` (mutate
     // check, Phase 2.4) — it's bound once per iteration and never
@@ -85,8 +108,13 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // can `continue` to it. Without an outer `continue`, the
     // increment can be folded into the tail of `body_bb` and the
     // extra basic block (plus its unconditional branch back to
-    // header) is dead overhead at -O0. See [`body_contains_outer_continue`].
-    let body_has_continue = body_contains_outer_continue(body);
+    // header) is dead overhead at -O0. The decision was previously
+    // computed by re-walking the body at codegen time
+    // (`body_contains_outer_continue`); it now arrives as a
+    // parameter, populated by sema's
+    // `analysis::loop_shape::run`. Audit
+    // `AXLE_HIR_AUDIT_REPORT.md` §3.3.
+    let body_has_continue = body_has_outer_continue;
     let update_bb = if body_has_continue {
         Some(
             cg.context
@@ -108,6 +136,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         .build_phi(ll_elem, labels::LL_LOOP_IND_LOAD)?;
     let i_value: BasicValueEnum<'ctx> = phi.as_basic_value();
     cg.state
+        .bindings
         .locals
         .insert(local_id.0, super::super::slot::LocalSlot::Direct(i_value));
     emit_range_compare(
@@ -149,6 +178,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // refactor that recycles LocalIds (or skips the bind) surfaces
     // immediately rather than corrupting an unrelated slot.
     cg.state
+        .bindings
         .locals
         .remove(&local_id.0)
         .expect("for-of-range induction local must be bound");
@@ -156,68 +186,11 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     Ok(())
 }
 
-/// Walk `block` looking for a `continue` statement that targets the
-/// **enclosing** for-of loop — i.e. one not nested inside another
-/// `while` / `do-while` / `for` / `for-of` / `for-in`. Returns `true`
-/// on the first such hit. When a candidate is buried inside a nested
-/// loop, it's caught by that loop's own context and is irrelevant
-/// here, so we don't recurse into nested loop bodies.
-///
-/// `break` is handled by the existing `exit_bb` plumbing in the loop
-/// builder; this helper only cares about `continue`.
-fn body_contains_outer_continue(block: &HirBlock) -> bool {
-    block.stmts.iter().any(stmt_has_outer_continue)
-}
-
-/// Recursive worker — same contract as
-/// [`body_contains_outer_continue`] but on a single statement. Stops
-/// at any nested loop construct because their `continue` targets a
-/// different scope.
-fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
-    match &stmt.kind {
-        HirStmtKind::Continue => true,
-        HirStmtKind::Block(b) => body_contains_outer_continue(b),
-        HirStmtKind::If(i) => {
-            body_contains_outer_continue(&i.then_block)
-                || i.else_block
-                    .as_ref()
-                    .is_some_and(body_contains_outer_continue)
-                || i.else_if.as_deref().is_some_and(stmt_has_outer_continue)
-        }
-        HirStmtKind::Switch(s) => {
-            s.cases
-                .iter()
-                .any(|c| body_contains_outer_continue(&c.body))
-                || s.default.as_ref().is_some_and(body_contains_outer_continue)
-        }
-        HirStmtKind::TryCatch(t) => {
-            body_contains_outer_continue(&t.try_block)
-                || t.catches
-                    .iter()
-                    .any(|c| body_contains_outer_continue(&c.body))
-        }
-        HirStmtKind::TryResources(t) => body_contains_outer_continue(&t.body),
-        HirStmtKind::Synchronized(s) => body_contains_outer_continue(&s.body),
-        HirStmtKind::Defer(inner) => stmt_has_outer_continue(inner),
-        // Nested loops swallow their own `continue` — don't recurse.
-        HirStmtKind::While(_)
-        | HirStmtKind::DoWhile(_)
-        | HirStmtKind::ForLoop(_)
-        | HirStmtKind::ForOf(_)
-        | HirStmtKind::ForIn(_) => false,
-        // Leaves — no nested control flow.
-        HirStmtKind::Expression(_)
-        | HirStmtKind::VariableDecl(_)
-        | HirStmtKind::Return(_)
-        | HirStmtKind::Break
-        | HirStmtKind::Throw(_)
-        | HirStmtKind::Free(_)
-        | HirStmtKind::SuperCall(_)
-        | HirStmtKind::Unset(_)
-        | HirStmtKind::NestedItem(_)
-        | HirStmtKind::Error => false,
-    }
-}
+// `body_contains_outer_continue` / `stmt_has_outer_continue` were
+// retired here — the analysis lives at sema as
+// `axle_sema::hir_builder::analysis::loop_shape::run`, and the
+// boolean flows in via `for_of_range`'s `body_has_outer_continue`
+// parameter. Audit `AXLE_HIR_AUDIT_REPORT.md` §3.3.
 
 /// Step 1 — destructure for-of pattern + RangeBinary iterable.
 /// Sema must only route a RangeBinary to this lowering, so a
@@ -291,13 +264,13 @@ fn emit_range_body<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     cg.mcg.builder.position_at_end(body_bb);
     let cleanup_depth = cg.current_cleanup_depth();
-    cg.state.loop_stack.push(LoopContext {
+    cg.state.scopes.loop_stack.push(LoopContext {
         continue_block: continue_target,
         break_block: exit_bb,
         cleanup_depth,
     });
     lower_block(cg, body)?;
-    cg.state.loop_stack.pop();
+    cg.state.scopes.loop_stack.pop();
     Ok(())
 }
 
@@ -339,10 +312,7 @@ fn emit_range_update<'ctx, 'hir>(
     cg.mcg.builder.position_at_end(update_bb);
     let i_int = i_value.into_int_value();
     let one = i_int.get_type().const_int(1, false);
-    let next = cg
-        .mcg
-        .builder
-        .build_int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
+    let next = build_induction_inc(cg, i_int, one)?;
     let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
     if let Some(hint) = vectorize_hint {
         super::metadata::attach_loop_metadata(cg, latch_br, hint)?;
@@ -402,10 +372,7 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
         cg.mcg.builder.position_at_end(dead_bb);
         let i_int = i_value.into_int_value();
         let one = i_int.get_type().const_int(1, false);
-        let next = cg
-            .mcg
-            .builder
-            .build_int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
+        let next = build_induction_inc(cg, i_int, one)?;
         let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
         if let Some(hint) = vectorize_hint {
             super::metadata::attach_loop_metadata(cg, latch_br, hint)?;
@@ -415,10 +382,7 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
 
     let i_int = i_value.into_int_value();
     let one = i_int.get_type().const_int(1, false);
-    let next = cg
-        .mcg
-        .builder
-        .build_int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
+    let next = build_induction_inc(cg, i_int, one)?;
     let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
     if let Some(hint) = vectorize_hint {
         super::metadata::attach_loop_metadata(cg, latch_br, hint)?;

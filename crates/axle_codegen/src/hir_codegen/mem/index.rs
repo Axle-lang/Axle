@@ -92,7 +92,44 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     use inkwell::types::AsTypeRef;
     use inkwell::values::AsValueRef;
-    let idx_val = cg.lower_expr(idx)?.into_int_value();
+    let idx_raw = cg.lower_expr(idx)?.into_int_value();
+    // Widen the GEP index to i64 (the canonical pointer-arithmetic
+    // width on x86-64). Without this, LLVM emits the GEP at the
+    // source-typed i32 width and IndVarSimplify keeps the loop
+    // induction narrow + sext'd, blocking SCEV-driven loop optimisations
+    // and tipping the vectoriser cost model the wrong way (sieve
+    // anti-pattern). clang/rust always emit i64 GEP indices.
+    let i64_ty = cg.context.i64_type();
+    let idx_val = if idx_raw.get_type() == i64_ty {
+        idx_raw
+    } else {
+        // All Axle integer types are signed (i8/i16/i32/i64); use
+        // sext for narrower-than-i64 indices. The LLVM optimiser
+        // strength-reduces `sext(zext(x))` and recognises the
+        // canonical "non-negative i32 sign-extended to i64" idiom
+        // for free.
+        //
+        // Per-block CSE on the cast itself: `arr[i] + brr[i]` would
+        // otherwise emit two `sext i32 %i to i64` because the two
+        // GEPs lower independently. Audit
+        // `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-03.
+        use inkwell::values::AsValueRef;
+        let cast_key = crate::hir_codegen::ctx::CastCacheKey {
+            op_tag: crate::hir_codegen::ctx::CastCacheKey::SEXT,
+            src_id: idx_raw.as_value_ref() as u64,
+            dst_width: 64,
+        };
+        if let Some(cached) = cg.cached_cast(cast_key) {
+            cached.into_int_value()
+        } else {
+            let v = cg
+                .mcg
+                .builder
+                .build_int_s_extend(idx_raw, i64_ty, labels::LL_SEXT)?;
+            cg.record_cast(cast_key, v.into());
+            v
+        }
+    };
     let ptr = receiver_base_ptr(cg, receiver, tmp_label)?;
     // Per-block GEP CSE — `arr[col] = arr[col] + arr[col-1]; if
     // arr[col] > …` would otherwise emit three identical
@@ -112,7 +149,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // `EmitState::heap_buf_sizes`, populated by `var_decl` when the
     // init is `T[N]` / `T[N](v)` / `malloc<T>(N)` with a const N.
     let static_buf_count = match &receiver.kind {
-        axle_hir::HirExprKind::Local(id) => cg.state.heap_buf_sizes.get(&id.0).copied(),
+        axle_hir::HirExprKind::Local(id) => cg.state.bindings.heap_buf_sizes.get(&id.0).copied(),
         _ => None,
     };
     let direct_array = receiver.ty.peel_array();
@@ -206,7 +243,7 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
 
 /// Obtain the LLVM pointer that addresses `receiver`'s backing
 /// storage. For `HirExprKind::Local` / `Param` we read the alloca
-/// directly from `cg.state.locals` / `cg.state.params` so writes through an
+/// directly from `cg.state.bindings.locals` / `cg.state.bindings.params` so writes through an
 /// `arr[i] = ...` land on the original slot instead of a fresh
 /// rvalue spill (which would silently discard the write).
 ///

@@ -240,13 +240,17 @@ fn measure_compile(cmd: &[String], lang: &str, spec: &BenchSpec<'_>) -> Result<S
     let mut wall_samples = Vec::with_capacity(spec.runs as usize);
     let mut user_samples: Vec<Option<f64>> = Vec::with_capacity(spec.runs as usize);
     let mut system_samples: Vec<Option<f64>> = Vec::with_capacity(spec.runs as usize);
+    let mut rss_samples: Vec<Option<u64>> = Vec::with_capacity(spec.runs as usize);
     for _ in 0..spec.runs {
         let outcome = run_compile_once(cmd, lang)?;
         wall_samples.push(outcome.elapsed_ms);
         user_samples.push(outcome.user_ms);
         system_samples.push(outcome.system_ms);
+        rss_samples.push(outcome.max_rss_kb);
     }
-    Ok(Stats::from_samples(wall_samples)?.with_cpu_breakdown(&user_samples, &system_samples))
+    Ok(Stats::from_samples(wall_samples)?
+        .with_cpu_breakdown(&user_samples, &system_samples)
+        .with_peak_rss(&rss_samples))
 }
 
 fn run_compile_once(cmd: &[String], lang: &str) -> Result<RunOutcome, BenchError> {
@@ -287,6 +291,7 @@ fn measure_exec(
     let mut wall_samples = Vec::with_capacity(target_runs as usize);
     let mut user_samples: Vec<Option<f64>> = Vec::with_capacity(target_runs as usize);
     let mut system_samples: Vec<Option<f64>> = Vec::with_capacity(target_runs as usize);
+    let mut rss_samples: Vec<Option<u64>> = Vec::with_capacity(target_runs as usize);
     let mut first_stdout = String::new();
     for i in 0..target_runs {
         let outcome = run_exec_once(bin_path, lang)?;
@@ -296,9 +301,11 @@ fn measure_exec(
         wall_samples.push(outcome.elapsed_ms);
         user_samples.push(outcome.user_ms);
         system_samples.push(outcome.system_ms);
+        rss_samples.push(outcome.max_rss_kb);
     }
-    let stats =
-        Stats::from_samples(wall_samples)?.with_cpu_breakdown(&user_samples, &system_samples);
+    let stats = Stats::from_samples(wall_samples)?
+        .with_cpu_breakdown(&user_samples, &system_samples)
+        .with_peak_rss(&rss_samples);
     Ok((stats, first_stdout))
 }
 

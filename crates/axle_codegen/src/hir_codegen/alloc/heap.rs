@@ -142,55 +142,20 @@ fn stamp_type_id<'ctx, 'hir>(
 ///   (branches, loops, nested calls — any of these could leave a
 ///   field uninitialised).
 ///
-/// Only top-level `this.<field> = value;` statements count. This
-/// rules out pathologically permissive cases (`if cond { this.x =
-/// 1 }`) at the cost of missing some legitimate
-/// always-initialised ctors. Acceptable: the worst case is a
-/// retained memset, never UB.
+/// Read sema's pre-computed "ctor initialises every field" flag.
+/// The analysis lives in `axle_sema::hir_builder::analysis::ctor_init`
+/// and writes into [`HirFunction::ctor_inits_all`]; codegen consults
+/// the flag to decide whether the pre-ctor `memset(self, 0)` can be
+/// skipped. Audit `AXLE_HIR_AUDIT_REPORT.md` §3.2.
 fn ctor_initializes_all_fields<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, ty: TypeId) -> bool {
-    use axle_hir::{HirExprKind, HirLValue, HirStmtKind, HirTypeDef};
     let Some(&ctor_fid) = cg.indices.constructors.get(&ty) else {
         return false;
     };
-    let ctor = match cg.hir.functions.get(ctor_fid.0 as usize) {
-        Some(f) => f,
-        None => return false,
-    };
-    let (field_count, has_base) = match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
-        Some(HirTypeDef::Class { fields, base, .. }) => (fields.len(), base.is_some()),
-        Some(HirTypeDef::Struct { fields, .. }) => (fields.len(), false),
-        _ => return false,
-    };
-    if field_count == 0 || has_base {
-        return false;
-    }
-    let mut written = vec![false; field_count];
-    for stmt in &ctor.body.stmts {
-        let HirStmtKind::Expression(expr) = &stmt.kind else {
-            continue;
-        };
-        let HirExprKind::Assign(a) = &expr.kind else {
-            continue;
-        };
-        let HirLValue::Field {
-            receiver,
-            index,
-            origin,
-        } = &a.target
-        else {
-            continue;
-        };
-        if *origin != ty {
-            continue;
-        }
-        if !matches!(receiver.kind, HirExprKind::This) {
-            continue;
-        }
-        if let Some(slot) = written.get_mut(*index as usize) {
-            *slot = true;
-        }
-    }
-    written.iter().all(|w| *w)
+    cg.hir
+        .functions
+        .get(ctor_fid.0 as usize)
+        .map(|f| f.ctor_inits_all)
+        .unwrap_or(false)
 }
 
 // ── Public entry points — each variant is a single `.build(…)` delegation.

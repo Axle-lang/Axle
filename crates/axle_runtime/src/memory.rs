@@ -1,0 +1,252 @@
+//! Aligned heap allocator for large arrays — bypasses libc malloc
+//! when the requested size is at least 2 MiB so the resulting region
+//! can actually be backed by Transparent Huge Pages.
+//!
+//! ## Why a custom allocator
+//!
+//! The first attempt at hinting THP was a `madvise(MADV_HUGEPAGE)`
+//! call right after `malloc(N)`. It silently failed in practice
+//! because:
+//!
+//!   * `malloc` returns 16-byte aligned pointers; the kernel only
+//!     promotes regions whose start is a 2 MiB-aligned page
+//!     boundary, so `madvise` accepted the call but produced no
+//!     effective promotion.
+//!   * `khugepaged` (the daemon that coalesces 4 KiB pages into
+//!     2 MiB hugepages post-hoc) scans every ~10 s by default; a
+//!     240 ms benchmark exits long before any scan happens.
+//!
+//! Calling `mmap(MAP_ANONYMOUS)` directly avoids both problems:
+//! the returned region is page-aligned by construction, and the
+//! `MADV_HUGEPAGE` hint applied immediately after lets the kernel
+//! map huge pages on first touch (the *eager* path, not the
+//! khugepaged *lazy* path).
+//!
+//! ## Trade-offs
+//!
+//! * `mmap` allocations are reclaimed by the kernel at process exit
+//!   so the bench-style "allocate once, never free" pattern is
+//!   sound. A future GC / explicit-free path needs a paired
+//!   `munmap` — codegen would track the allocator origin per
+//!   binding to know which deallocator to call. Not needed yet.
+//! * Below 2 MiB the call falls through to `libc::malloc` /
+//!   `libc::calloc`. mmap has page-rounded overhead, so a 1 KiB
+//!   request via mmap would inflate to a 4 KiB resident footprint —
+//!   pure waste for small allocations.
+//! * Non-Linux targets fall through to libc unconditionally —
+//!   Windows has `VirtualAlloc(MEM_LARGE_PAGES)` but it requires the
+//!   `SeLockMemoryPrivilege` token and a separate hugepage reserve
+//!   pool, which is a heavier opt-in. macOS has Mach VM hints we
+//!   don't expose. Until those targets need it, libc fallback is
+//!   the safer baseline.
+
+use std::os::raw::c_void;
+
+/// Allocator threshold matching `axle_common::abi::symbol::HINT_HUGE_PAGES_MIN_BYTES`.
+/// Kept as a private constant here so the runtime stays standalone
+/// (no `axle_common` dep — the runtime is the bottom of the stack).
+const HUGE_THRESHOLD: usize = 2 * 1024 * 1024;
+
+/// Drop-in `malloc(size)` replacement for codegen-emitted heap
+/// allocations whose size is statically known at codegen time.
+/// Returns a pointer the caller treats as opaque.
+///
+/// # Safety
+///
+/// Codegen must call this with `size > 0`. The returned pointer is
+/// page-aligned on Linux for `size >= HUGE_THRESHOLD`; smaller
+/// allocations come from libc malloc with its usual 16-byte
+/// alignment. The caller never frees the result today — when a free
+/// path lands, it must route through [`__axle_runtime_huge_free`]
+/// with the original size so the deallocator picks the right
+/// release primitive.
+#[no_mangle]
+pub unsafe extern "C" fn __axle_runtime_huge_alloc(size: usize) -> *mut c_void {
+    #[cfg(target_os = "linux")]
+    {
+        if size >= HUGE_THRESHOLD {
+            return mmap_aligned(size, false);
+        }
+    }
+    let _ = HUGE_THRESHOLD;
+    libc::malloc(size) as *mut c_void
+}
+
+/// Drop-in `calloc(nmemb, size)` replacement. `mmap(MAP_ANONYMOUS)`
+/// already zeroes the returned pages on Linux (the kernel maps
+/// shared zero pages until first write), so the calloc semantics
+/// fall out for free without an explicit memset.
+///
+/// # Safety
+///
+/// `nmemb * size` must not overflow `usize`. Codegen guarantees
+/// this via the same checked-mul guard used for the libc-calloc
+/// fast path.
+#[no_mangle]
+pub unsafe extern "C" fn __axle_runtime_huge_calloc(nmemb: usize, size: usize) -> *mut c_void {
+    let total = match nmemb.checked_mul(size) {
+        Some(v) => v,
+        None => return std::ptr::null_mut(),
+    };
+    #[cfg(target_os = "linux")]
+    {
+        if total >= HUGE_THRESHOLD {
+            return mmap_aligned(total, true);
+        }
+    }
+    let _ = total;
+    libc::calloc(nmemb, size) as *mut c_void
+}
+
+/// Linux-only: huge-page allocator. Two-step strategy that gets
+/// THP-backed pages on any kernel >= 3.x with
+/// `transparent_hugepage` enabled, with zero address-space waste in
+/// the common case where the kernel naturally aligns the mapping.
+///
+/// ## Fast path (no waste)
+///
+/// `mmap(MAP_ANONYMOUS, size)` is requested at the exact aligned
+/// size. Linux 5.x routinely returns 2 MiB-aligned addresses for
+/// large anonymous mappings (the kernel picks from a high-alignment
+/// region for sizes >= ~128 KiB). When that's the case we keep the
+/// mapping as-is and apply hints + prefault — no over-allocation,
+/// no trimming, no extra resident bytes.
+///
+/// ## Slow path (rare misalignment)
+///
+/// If the kernel happens to land on a non-2 MiB-aligned address,
+/// we `munmap` the region and re-issue with `aligned_size +
+/// 2 MiB`, then carve out a 2 MiB-aligned subregion and `munmap`
+/// the unused front + back slices. Costs +2 MiB transient address
+/// space; the kernel reclaims the trimmed VMAs immediately.
+///
+/// ## Hints applied to whichever region we keep
+///
+/// 1. `MADV_HUGEPAGE` — required when
+///    `/sys/kernel/mm/transparent_hugepage/enabled=madvise`.
+/// 2. `MADV_POPULATE_WRITE` (Linux 5.14+) — eager population
+///    honouring the hugepage hint.
+/// 3. Manual prefault loop — belt-and-braces single-byte volatile
+///    write per 2 MiB chunk. Covers pre-5.14 kernels and exotic
+///    configs where `MADV_POPULATE_WRITE` no-ops.
+#[cfg(target_os = "linux")]
+unsafe fn mmap_aligned(size: usize, _zeroed: bool) -> *mut c_void {
+    let aligned_size = (size + HUGE_THRESHOLD - 1) & !(HUGE_THRESHOLD - 1);
+
+    // Fast path: ask for the exact aligned size and check whether
+    // the kernel happened to return a 2 MiB-aligned address. Saves
+    // +2 MiB of resident memory per allocation in the common case.
+    let ptr = libc::mmap(
+        std::ptr::null_mut(),
+        aligned_size,
+        libc::PROT_READ | libc::PROT_WRITE,
+        libc::MAP_ANONYMOUS | libc::MAP_PRIVATE,
+        -1,
+        0,
+    );
+    if ptr == libc::MAP_FAILED {
+        return libc::malloc(size) as *mut c_void;
+    }
+    if (ptr as usize) & (HUGE_THRESHOLD - 1) == 0 {
+        apply_huge_hints(ptr, aligned_size);
+        return ptr;
+    }
+
+    // Slow path: kernel landed on a misaligned address. Free this
+    // mapping and try again with one extra huge page of headroom
+    // so we can carve out a 2 MiB-aligned subregion.
+    let _ = libc::munmap(ptr, aligned_size);
+
+    let oversize = aligned_size + HUGE_THRESHOLD;
+    let raw = libc::mmap(
+        std::ptr::null_mut(),
+        oversize,
+        libc::PROT_READ | libc::PROT_WRITE,
+        libc::MAP_ANONYMOUS | libc::MAP_PRIVATE,
+        -1,
+        0,
+    );
+    if raw == libc::MAP_FAILED {
+        // Both mmaps failed — fall through to libc malloc as a
+        // last-resort. The caller still gets a valid pointer; we
+        // just lose the huge-page guarantee for this allocation.
+        return libc::malloc(size) as *mut c_void;
+    }
+
+    let raw_addr = raw as usize;
+    let aligned_addr = (raw_addr + HUGE_THRESHOLD - 1) & !(HUGE_THRESHOLD - 1);
+    let front_pad = aligned_addr - raw_addr;
+    let back_pad = oversize - front_pad - aligned_size;
+
+    if front_pad > 0 {
+        let _ = libc::munmap(raw, front_pad);
+    }
+    if back_pad > 0 {
+        let tail = (aligned_addr + aligned_size) as *mut c_void;
+        let _ = libc::munmap(tail, back_pad);
+    }
+
+    let aligned_ptr = aligned_addr as *mut c_void;
+    apply_huge_hints(aligned_ptr, aligned_size);
+    aligned_ptr
+}
+
+/// Apply the THP hint chain to a 2 MiB-aligned region: madvise
+/// HUGEPAGE → madvise POPULATE_WRITE → manual prefault. Each step
+/// is best-effort; failures degrade to the next.
+#[cfg(target_os = "linux")]
+unsafe fn apply_huge_hints(ptr: *mut c_void, size: usize) {
+    // Step 1: mark the VMA huge-page-eligible. Required under
+    // `transparent_hugepage/enabled=madvise`, harmless under `always`.
+    let _ = libc::madvise(ptr, size, libc::MADV_HUGEPAGE);
+
+    // Step 2: force eager population. Pre-5.14 returns EINVAL —
+    // step 3 covers the gap.
+    let _ = libc::madvise(ptr, size, libc::MADV_POPULATE_WRITE);
+
+    // Step 3: manual prefault. One volatile zero-write per 2 MiB
+    // chunk forces each huge-page slot to be faulted in before
+    // the program's timed hot path runs. Cheap (~20 writes for
+    // a 40 MiB allocation) and works on every Linux kernel
+    // including pre-5.14 / virtualised / containerised setups
+    // where `MADV_POPULATE_WRITE` returns 0 without populating.
+    let mut offset = 0usize;
+    while offset < size {
+        // SAFETY: `[ptr, ptr + size)` is a valid writable mmap'd
+        // region we own. `write_volatile` of zero doesn't change
+        // observable contents (mmap returns zero pages already);
+        // its sole purpose is forcing the page in.
+        std::ptr::write_volatile((ptr as *mut u8).add(offset), 0u8);
+        offset += HUGE_THRESHOLD;
+    }
+}
+
+/// Pair of [`__axle_runtime_huge_alloc`] for an explicit free path.
+/// Codegen doesn't emit calls to this today (Axle's bench-style
+/// programs leak heap arrays at exit), but the symbol is exposed so
+/// a future drop-elaboration pass can wire it up without a runtime
+/// API break. `size` must match the original allocation size — the
+/// dispatch on huge-vs-libc depends on it.
+///
+/// # Safety
+///
+/// `ptr` must come from a paired call to [`__axle_runtime_huge_alloc`]
+/// or [`__axle_runtime_huge_calloc`] with the same `size`. Mixing
+/// allocators (libc-malloc'd pointer freed via this function, or
+/// vice-versa) is undefined behaviour.
+#[no_mangle]
+pub unsafe extern "C" fn __axle_runtime_huge_free(ptr: *mut c_void, size: usize) {
+    if ptr.is_null() {
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if size >= HUGE_THRESHOLD {
+            let aligned = (size + HUGE_THRESHOLD - 1) & !(HUGE_THRESHOLD - 1);
+            libc::munmap(ptr, aligned);
+            return;
+        }
+    }
+    let _ = size;
+    libc::free(ptr);
+}

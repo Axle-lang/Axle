@@ -8,7 +8,6 @@
 use super::super::dispatch_stmt as stmt;
 use super::super::exit::ExitReason;
 use super::super::{EmitFnCtx, ProgramCodegen};
-use super::arena_reset::function_body_uses_arena;
 use super::bind_params::bind_parameters;
 use super::return_policy::{effective_return_type, emit_default_return};
 use crate::error::{internal_err, msg, CodegenError};
@@ -40,22 +39,20 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // dominate every other BB in the function. Stash the entry BB
     // here so `record_heap_ptr` can promote a per-block entry to
     // the fn-scope cache when its def site is `entry`.
-    emit.state.entry_block = Some(entry);
+    emit.state.bindings.entry_block = Some(entry);
 
-    // The receiver-detection uses `f.kind.class().is_some()` rather
-    // than a name compare, so a
-    // stdlib synthesis path that names the receiver differently
-    // (e.g. `this`) still resolves correctly.
-    emit.state.current_this = if f.kind.class().is_some() {
-        f.params.first().map(|p| p.id.0)
-    } else {
-        None
-    };
-    emit.state.current_class = f.kind.class().map(|tid| tid.0);
+    // The implicit `self` parameter is recorded directly on
+    // `HirFunctionKind::{Method, Constructor, Destructor}` — read it
+    // there rather than guessing via `params.first()`. Audit §4.3:
+    // `params.first()` is fragile (any future change to param layout
+    // would silently misroute `this`) and unnecessary (the data
+    // already lives on `f.kind`).
+    emit.state.bindings.current_this = f.kind.self_param().map(|p| p.0);
+    emit.state.bindings.current_class = f.kind.class().map(|tid| tid.0);
     // Snapshot the function's FP mode so every `build_float_*`
     // lowering can stamp the matching fast-math flag bundle on
     // the resulting instruction.
-    emit.state.current_fp_mode = f.fp_mode;
+    emit.state.bindings.current_fp_mode = f.fp_mode;
     // Snapshot each local's sema-decided storage class so
     // `lower_variable_decl` can short-circuit alloca emission for
     // `Direct` locals (write-once, never address-taken). The pass
@@ -63,25 +60,25 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // slot_class::run`; locals absent from the map (match
     // pattern binders, etc.) default to Alloca.
     for l in &f.locals {
-        emit.state.local_slot_classes.insert(l.id.0, l.slot_class);
+        emit.state
+            .bindings
+            .local_slot_classes
+            .insert(l.id.0, l.slot_class);
     }
-    // Pre-scan the body so every return point can
-    // emit `axle_arena_reset` without re-walking the HIR. A simple
-    // recursive HirVisit picks up `ArenaAlloc` anywhere in the body
-    // (statements, nested expressions, branches).
-    //
-    // Stored as `Option<bool>` so the decision is distinguishable
-    // from the post-`reset_per_function_state` default `None`;
-    // `emit_arena_reset_if_used` debug-asserts the slot is `Some(_)`
-    // before consulting it.
-    emit.state.function_uses_arena = Some(function_body_uses_arena(&f.body));
+    // The "function uses arena" decision is precomputed by sema's
+    // `analysis::arena_usage::compute` and stored on
+    // `HirFunction::uses_arena`. Mirror the flag onto the per-fn
+    // `EmitState` slot so `emit_arena_reset_if_used` reads a single
+    // `bool` instead of dereferencing through `cg.hir.functions[i]`
+    // at every exit path. Audit `AXLE_HIR_AUDIT_REPORT.md` §3.1.
+    emit.state.bindings.current_fn_uses_arena = f.uses_arena;
 
     bind_parameters(&mut emit, llvm_fn, f)?;
 
     // Push a fresh defer frame for this function. `HirStmtKind::Defer`
     // appends onto `.last_mut()` and both `lower_return` and the
     // fallback below flush the frame in LIFO before the terminator.
-    emit.state.defer_stack.push(Vec::new());
+    emit.state.scopes.defer_stack.push(Vec::new());
 
     // Lower the body. When the source used an implicit tail
     // expression for a non-Unit return (`fn f() : i32 { 1 + 1 }` —
@@ -99,7 +96,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         emit_default_return(&mut emit, f, &effective_return)?;
     }
 
-    emit.state.defer_stack.pop();
+    emit.state.scopes.defer_stack.pop();
     // Catch leaks at the leak site (this function's success tail),
     // not at the next `EmitFnCtx::new`'s pre-check. Only fires on
     // the success path — a panic in Drop would abort the process

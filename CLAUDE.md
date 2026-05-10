@@ -25,12 +25,12 @@ This is a specification-first repository. All implementation decisions are docum
 ├── 01-LEXER.md        Tokenizer (logos-based)
 ├── 02-AST.md          Abstract syntax tree nodes and visitor pattern
 ├── 03-PARSER.md       Recursive descent parser with Pratt parsing
-├── 04-SEMA.md         Semantic analysis: AST → HIR, ownership/exception/type checks
-├── 05-SAFETY.md       Memory safety (retired-crate note + pointer to axle_sema walkers)
+├── 04-SEMA.md         Semantic analysis: AST → HIR, ownership/exception/type checks (incl. §6.1 retired axle_safety note)
 ├── 06-CODEGEN.md      HIR → LLVM IR generation (inkwell) + binary emission
 ├── 07-CLI-BUILD.md    CLI (axle_cli), build pipeline, imports, linking (lld)
 ├── 08-STDLIB.md       Standard library (runtime + .axle modules: collections, I/O, HTTP, JSON, …)
 ├── 09-MEMORY.md       Memory model: ownership keywords, arenas, refcount, escape analysis
+├── 10-BENCH.md        Benchmarking + profiling crate (axle_bench, axle bench / profile subcommands)
 └── specs/             Extended / forward-looking specs
     ├── 10-ASYNC-AWAIT.md      Async/await state machines + event loop
     ├── 11-LANGUAGE-DESIGN.md  Language design reference (syntax, types, OOP, modifiers)
@@ -104,7 +104,8 @@ crates/
 ├── axle_stdlib/         L3 — Stdlib (bitcode embedded + FFI native, .axle modules under axle/)
 ├── axle_stdlib_macros/  L3 — `#[axle_native]` proc-macro
 ├── axle_cli/            L4 — CLI (clap), pipeline orchestration, error display
-└── axle_lsp/            L4 — Language Server Protocol implementation
+├── axle_lsp/            L4 — Language Server Protocol implementation
+└── axle_bench/          L4 — Benchmarking + profiling harness (axle bench / profile)
 ```
 
 **This isolation is critical**:
@@ -252,10 +253,11 @@ members = [
     "crates/axle_stdlib_macros",
     "crates/axle_cli",
     "crates/axle_lsp",
+    "crates/axle_bench",
 ]
 
 [workspace.dependencies]
-inkwell   = { version = "0.5", features = ["llvm18-0"] }
+inkwell   = { version = "0.9", features = ["llvm18-1"] }
 logos     = "0.14"
 ariadne   = "0.4"
 clap      = { version = "4", features = ["derive"] }
@@ -349,8 +351,8 @@ cargo test -- --nocapture
 # Run single test
 cargo test test_parse_function_declaration -- --exact
 
-# Run benchmarks
-cargo bench -p axle_codegen
+# Run benchmarks (axle_bench crate — see 10-BENCH.md)
+cargo run --release -p axle_bench -- bench tests/debug/intensive.axle
 ```
 
 ### Code Quality
@@ -547,7 +549,7 @@ pub fn parse(source: &str) -> Result<Program, Vec<ParseError>> { ... }
 
 ```toml
 # LLVM code generation
-inkwell = { version = "0.5", features = ["llvm18-0"] }
+inkwell = { version = "0.9", features = ["llvm18-1"] }
 
 # Lexer generator (regex-like DSL compiled to fast code)
 logos = "0.14"

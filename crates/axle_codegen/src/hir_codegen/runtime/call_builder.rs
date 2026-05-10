@@ -109,7 +109,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         };
         let fn_val: FunctionValue<'ctx> = cg.declare_runtime_fn(symbol, fn_ty);
         let site = cg.mcg.builder.build_call(fn_val, &arg_vals, label)?;
-        Ok(site.try_as_basic_value().left())
+        Ok(super::super::ctx::llvm_helpers::call_site_basic(site))
     }
 }
 

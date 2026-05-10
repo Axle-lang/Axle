@@ -42,7 +42,7 @@ axle_stdlib_macros = { path = "crates/axle_stdlib_macros", version = "0.1.0" }
 axle_bench         = { path = "crates/axle_bench",         version = "0.1.0" }
 
 # ── Core compiler dependencies ──────────────────────────────────────
-inkwell = { version = "0.6", features = ["llvm18-1"] }
+inkwell = { version = "0.9", features = ["llvm18-1"] }
 logos = "0.14"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
@@ -52,7 +52,7 @@ thiserror = "2"
 tempfile = "3"
 inferno = { version = "0.11", default-features = false }
 blondie = "0.5"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_ProcessStatus"] }
 bincode = "1.3"
 parking_lot = "0.12"
 

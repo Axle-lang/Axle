@@ -3,7 +3,7 @@
 //!
 //! Each one is a thin structural wrapper. `Unset` is the only
 //! non-trivial case: it names a local by string, so we must resolve
-//! the name through `ctx.scope`. An unknown name drops a
+//! the name through `ctx.fn_ctx.scope`. An unknown name drops a
 //! `SemanticError::undefined_variable` and the resulting HIR
 //! statement becomes an `Error`-payload `Expression` placeholder.
 //!
@@ -65,8 +65,8 @@ pub fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> Hir
     // free function / non-class context has neither pinned —
     // surface a typed diagnostic before codegen reaches its own
     // `unsupported(...)` path.
-    if ctx.current_class.is_none() || ctx.current_self_param.is_none() {
-        let found = if ctx.current_class.is_none() {
+    if ctx.fn_ctx.current_class.is_none() || ctx.fn_ctx.current_self_param.is_none() {
+        let found = if ctx.fn_ctx.current_class.is_none() {
             "free function (no enclosing class)"
         } else {
             "method without `self` binding"
@@ -100,7 +100,7 @@ pub fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> Hir
 fn resolve_super_target(
     ctx: &super::super::ctx::LowerCtx,
 ) -> (Option<axle_hir::TypeId>, Option<axle_hir::FunctionId>) {
-    let Some(current_class) = ctx.current_class else {
+    let Some(current_class) = ctx.fn_ctx.current_class else {
         return (None, None);
     };
     let Some((_, def)) = ctx.program.types.get(current_class.0 as usize) else {
@@ -138,7 +138,7 @@ fn resolve_super_target(
 }
 
 pub fn unset(ctx: &mut LowerCtx, name: &str, span: Span) -> HirStmt {
-    match ctx.scope.lookup(name).cloned() {
+    match ctx.fn_ctx.scope.lookup(name).cloned() {
         Some(sym) => match sym.kind {
             SymbolKind::Local(id) => HirStmt::new(HirStmtKind::Unset(id), span),
             // Params can't be unset. Mirror the `None =>` recovery
@@ -203,7 +203,7 @@ mod tests {
     fn unset_known_local_emits_unset() {
         use axle_hir::LocalId;
         let mut ctx = LowerCtx::new();
-        ctx.scope.declare(
+        ctx.fn_ctx.scope.declare(
             "x".into(),
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(3)),
@@ -226,7 +226,7 @@ mod tests {
     fn unset_param_emits_expression_error_not_unset_zero() {
         use axle_hir::{HirExprKind, ParamId};
         let mut ctx = LowerCtx::new();
-        ctx.scope.declare(
+        ctx.fn_ctx.scope.declare(
             "p".into(),
             Symbol {
                 kind: SymbolKind::Param(ParamId::new(0)),

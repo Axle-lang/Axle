@@ -91,12 +91,43 @@ pub const SELF_PARAM_MISSING: &str =
     "super(...) called outside a method/ctor — current_this missing";
 pub const ARGV_PARAM_MISSING: &str = "thunk missing argv parameter";
 
-// ── Unsupported feature templates.
+// ── "Unlowered HIR variant leaked past sema" markers.
+//
+// Sema's `checks::unsupported_features` rejects each of these with a
+// pointed E0700-E0706 diagnostic (audit `AXLE_HIR_AUDIT_REPORT.md`
+// §4.6 / §6.1). The codegen sites below fire `internal_err(*)` only
+// in the event the check was bypassed (test fixture that builds HIR
+// directly, or a sema regression that forgets to run the check) —
+// users never see them in normal compilation.
 
-pub const UNSUPPORTED_TRY_RESOURCES: &str =
-    "try-with-resources — RAII-style resource cleanup not yet lowered";
-pub const UNSUPPORTED_UNSET: &str = "unset statement (no defined runtime semantics)";
-pub const UNSUPPORTED_NESTED_TYPE: &str = "nested type declarations (class/struct in fn)";
+pub const LAMBDA_LEAKED_PAST_SEMA: &str =
+    "HirExprKind::Lambda reached codegen — sema's `checks::unsupported_features` \
+     should have rejected with E0700";
+pub const ASYNC_BLOCK_LEAKED_PAST_SEMA: &str =
+    "HirExprKind::AsyncBlock reached codegen — sema's `checks::unsupported_features` \
+     should have rejected with E0701";
+pub const IMPORT_CALL_LEAKED_PAST_SEMA: &str =
+    "HirCallTarget::Import reached codegen — sema's `checks::unsupported_features` \
+     should have rejected with E0702";
+pub const TRY_RESOURCES_LEAKED_PAST_SEMA: &str =
+    "HirStmtKind::TryResources reached codegen — sema's `checks::unsupported_features` \
+     should have rejected with E0703";
+pub const UNSET_LEAKED_PAST_SEMA: &str =
+    "HirStmtKind::Unset reached codegen — sema's `checks::unsupported_features` \
+     should have rejected with E0704";
+pub const NESTED_TYPE_LEAKED_PAST_SEMA: &str =
+    "HirStmtKind::NestedItem(Type) reached codegen — sema's `checks::unsupported_features` \
+     should have rejected with E0705";
+pub const GLOBAL_LEAKED_PAST_SEMA: &str =
+    "HirExprKind::Global reached codegen — sema's `checks::unsupported_features` \
+     should have rejected with E0706";
+
+// ── Legacy aliases — kept for compatibility with codegen sites that
+//    haven't been migrated yet (no-op if the sema check ran).
+
+pub const UNSUPPORTED_TRY_RESOURCES: &str = TRY_RESOURCES_LEAKED_PAST_SEMA;
+pub const UNSUPPORTED_UNSET: &str = UNSET_LEAKED_PAST_SEMA;
+pub const UNSUPPORTED_NESTED_TYPE: &str = NESTED_TYPE_LEAKED_PAST_SEMA;
 
 // ── `super(...)` lowering — see `hir_codegen::super_call`.
 
@@ -211,6 +242,8 @@ pub const MEMSET_IDIOM_UNSIZED: &str = "memset idiom: element type has no static
 pub const MEMCPY_IDIOM_UNSIZED: &str = "memcpy idiom: element type has no static size";
 pub const MEMSET_MEMCPY_RECV_NOT_PTR: &str =
     "memset/memcpy idiom: receiver did not lower to a pointer";
+pub const ARRAY_FILL_VALUE_NOT_REPLICABLE: &str =
+    "ArrayFill: value is not byte-replicable for elem_ty — sema's transforms::array_idioms must guarantee this";
 pub const FOR_OF_RANGE_NO_INSERT_BLOCK: &str = "for_of_range: no insert block";
 pub const FOR_OF_RANGE_DESTRUCTURE_UNSUPPORTED: &str =
     "destructuring for-of over Range is not supported";
@@ -222,12 +255,16 @@ pub fn set_metadata_loop_failed(e: impl std::fmt::Display) -> String {
     format!("set_metadata for !llvm.loop failed: {}", e)
 }
 
-// ── srem / abs peephole invariants — `ops::srem_abs_peephole` ────────────
+// ── `abs` builtin invariants — `hir_codegen::builtins::emit_abs` ─────────
+//
+// Sema's `transforms::abs_idiom` synthesises `Call(Builtin(abs), [Mod])`
+// from the source pattern `let v = e % c; if v < 0 { v = -v; }`. The
+// codegen emitter routes that to `@llvm.abs.iN`; the messages below
+// fire only on shapes the rewriter is supposed to have filtered out.
 
-pub const SREM_ABS_UNSUPPORTED_TY: &str = "srem-abs peephole: unsupported integer type";
+pub const SREM_ABS_UNSUPPORTED_TY: &str = "abs builtin: unsupported integer type";
 pub const LLVM_ABS_NO_VALUE: &str = "@llvm.abs returned no value";
-pub const SREM_ABS_DIRECT_LOCAL: &str =
-    "srem-abs peephole: cannot assign through a Direct local — sema invariant violated";
+pub const BUILTIN_ABS_ARITY: &str = "builtin abs: expected exactly one argument";
 
 // ── Slot / direct-local invariants — `hir_codegen::slot` ─────────────────
 

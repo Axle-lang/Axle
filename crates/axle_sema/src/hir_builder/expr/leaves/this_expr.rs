@@ -2,7 +2,7 @@
 //!
 //! Maps the AST's `This` directly to `HirExprKind::This`. The
 //! expression type is the enclosing class's `HeapOwned<User(id)>`
-//! — picked up from `ctx.current_class`, which
+//! — picked up from `ctx.fn_ctx.current_class`, which
 //! `function::convert_method` and `function::convert_constructor`
 //! pin around the body walk.
 //!
@@ -16,7 +16,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 pub fn check(ctx: &mut LowerCtx, span: Span) -> HirExpr {
-    let ty = match ctx.current_class {
+    let ty = match ctx.fn_ctx.current_class {
         Some(class_id) => HirType::HeapOwned(Box::new(HirType::User(class_id))),
         None => {
             ctx.err(SemanticError::this_outside_class(span));
@@ -49,7 +49,7 @@ mod tests {
     fn this_inside_class_carries_heap_owned_user_type() {
         let mut ctx = LowerCtx::new();
         let class_id = axle_hir::TypeId::new(3);
-        ctx.current_class = Some(class_id);
+        ctx.fn_ctx.current_class = Some(class_id);
         let e = check(&mut ctx, sp());
         assert_eq!(e.ty, HirType::HeapOwned(Box::new(HirType::User(class_id))));
     }

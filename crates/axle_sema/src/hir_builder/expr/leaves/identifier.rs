@@ -29,7 +29,7 @@ pub fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
         return ctx.make_error(span, HirType::Unit);
     }
 
-    let resolved = ctx.scope.lookup(name).cloned();
+    let resolved = ctx.fn_ctx.scope.lookup(name).cloned();
     match resolved {
         Some(sym) => {
             let kind = match sym.kind {
@@ -41,7 +41,7 @@ pub fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
         None => {
             // Inside a class method, bare names that aren't locals /
             // params resolve to implicit `self.field`. Class-method
-            // convert pins `ctx.current_class` to the enclosing
+            // convert pins `ctx.fn_ctx.current_class` to the enclosing
             // TypeId; we look up `name` in that class's field layout
             // and, on hit, rewrite the expression to a `Field
             // { receiver: self, index, origin }` read.
@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn resolves_local_to_local_variant() {
         let mut ctx = LowerCtx::new();
-        ctx.scope.declare(
+        ctx.fn_ctx.scope.declare(
             "x".into(),
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(3)),
@@ -106,7 +106,7 @@ mod tests {
     #[test]
     fn resolves_param_to_param_variant() {
         let mut ctx = LowerCtx::new();
-        ctx.scope.declare(
+        ctx.fn_ctx.scope.declare(
             "p".into(),
             Symbol {
                 kind: SymbolKind::Param(ParamId::new(7)),

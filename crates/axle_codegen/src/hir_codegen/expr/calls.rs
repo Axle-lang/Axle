@@ -73,14 +73,17 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
         }
         // Lambda / Import call targets are *deliberately* not
         // lowered yet — they're a missing
-        // feature, not a compiler bug. `Unsupported` carries that
-        // intent through to the user-facing diagnostic; `Internal`
-        // would have surfaced as "compiler bug, please report",
-        // misleading anyone who calls a closure or an unresolved
-        // imported symbol.
-        HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => Err(unsupported(
-            msg::call_target_not_implemented(std::mem::discriminant(target)),
-        )),
+        // Lambda is rejected by sema's
+        // `checks::unsupported_features` with E0700 — reaching this
+        // arm means the check was bypassed. Import targets are
+        // deliberately left as a sema-time citizen (deferred
+        // link-time resolution); codegen surfaces `Unsupported`
+        // until proper Import lowering lands. Audit
+        // `AXLE_HIR_AUDIT_REPORT.md` §4.6.
+        HirCallTarget::Lambda(_) => Err(internal_err(msg::LAMBDA_LEAKED_PAST_SEMA)),
+        HirCallTarget::Import(_) => Err(unsupported(msg::call_target_not_implemented(
+            std::mem::discriminant(target),
+        ))),
     }
 }
 
@@ -107,14 +110,31 @@ fn call_is_pure<'ctx, 'hir>(
     target: &HirCallTarget,
     args: &[HirExpr],
 ) -> bool {
-    let id = match target {
-        HirCallTarget::Function(id) => *id,
-        _ => return false,
-    };
-    if cg.callee_may_throw(id) {
-        return false;
+    match target {
+        HirCallTarget::Function(id) => {
+            if cg.callee_may_throw(*id) {
+                return false;
+            }
+            args.iter().all(|a| is_by_value_scalar(&a.ty))
+        }
+        // Builtins synthesised by sema lower to LLVM intrinsics or to
+        // stdlib FFI helpers that only touch stdio / process state /
+        // `stderr` — none of them mutate caller-visible memory the
+        // caches track (heap-pointer payloads, locals, GEPs).
+        // `print` / `println` read the format string + scalar args
+        // and write to stdout; `exit` terminates the process; `sleep`
+        // / `now` go through the clock; `abs` is the LLVM intrinsic.
+        // Treating all of them as cache-pure unlocks the hot path
+        // through `for (...) { ... println(...) }` (the cache used
+        // to be wiped by every printf in `intensive`). Audit
+        // `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-01.
+        HirCallTarget::Builtin(_) => true,
+        // Methods + constructors + lambda + import: keep the existing
+        // pessimistic clear. Method receivers are pointer-typed so
+        // an alias is possible; ctors run user code; lambda /
+        // import rejected upstream.
+        _ => false,
     }
-    args.iter().all(|a| is_by_value_scalar(&a.ty))
 }
 
 /// Scalar types that can't carry an alias: integers, floats,
@@ -145,7 +165,10 @@ fn lower_llvm_call<'ctx, 'hir>(
     if cg.hir.tail_call_sites.contains(&expr_id) {
         site.set_tail_call(true);
     }
-    let result = match (site.try_as_basic_value().left(), result_ty) {
+    let result = match (
+        super::super::ctx::llvm_helpers::call_site_basic(site),
+        result_ty,
+    ) {
         (Some(v), _) => v,
         // Callee returned void and HIR agrees: produce the canonical
         // Unit placeholder (`i8 0`) so the surrounding expression
@@ -214,6 +237,9 @@ mod tests {
             span: Span::dummy(),
             fp_mode: axle_hir::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
         }
     }
 

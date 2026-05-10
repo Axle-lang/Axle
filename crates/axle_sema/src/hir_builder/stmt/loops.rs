@@ -3,7 +3,7 @@
 //! Each variant walks its structural children (condition, update,
 //! iterable, body) and emits the matching `HirStmtKind`. The
 //! iteration variable introduced by `for-of` / `for-in` gets a
-//! fresh `LocalId` registered in `ctx.scope` **inside** the body's
+//! fresh `LocalId` registered in `ctx.fn_ctx.scope` **inside** the body's
 //! pushed frame so it's visible to the body statements and then
 //! cleaned up on block exit.
 
@@ -57,13 +57,13 @@ pub fn while_stmt(
     // proved non-null. Without this, while / for-loop silently drop
     // the propagation, missing diagnostics + narrowings that sema
     // otherwise emits on the same shape inside an `if`.
-    ctx.bounds_scope.push();
-    ctx.null_scope.push();
-    super::super::bounds::propagate::propagate_from_condition(&cond, &mut ctx.bounds_scope);
-    super::super::null_propagate::propagate_from_condition(&cond, &mut ctx.null_scope);
+    ctx.fn_ctx.bounds_scope.push();
+    ctx.fn_ctx.null_scope.push();
+    super::super::bounds::propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.bounds_scope);
+    super::super::null_propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.null_scope);
     let body_hir = block::convert(ctx, body);
-    ctx.null_scope.pop();
-    ctx.bounds_scope.pop();
+    ctx.fn_ctx.null_scope.pop();
+    ctx.fn_ctx.bounds_scope.pop();
     HirStmt::new(
         HirStmtKind::While(HirWhileStmt {
             condition: cond,
@@ -89,9 +89,9 @@ pub fn do_while(
     // iteration onwards, which the propagation engine doesn't model.
     // Pushing an empty frame still gives nested constructs (an
     // `if` inside the body) a fresh frame to push onto.
-    ctx.bounds_scope.push();
+    ctx.fn_ctx.bounds_scope.push();
     let body_hir = block::convert(ctx, body);
-    ctx.bounds_scope.pop();
+    ctx.fn_ctx.bounds_scope.pop();
     let cond = expr::convert_expression(ctx, condition);
     HirStmt::new(
         HirStmtKind::DoWhile(HirDoWhileStmt {
@@ -124,8 +124,11 @@ pub fn for_loop(
         // guarded region by the time the body sees the bound), only the
         // body does.
         if let Some(c) = &cond_hir {
-            super::super::bounds::propagate::propagate_from_condition(c, &mut ctx.bounds_scope);
-            super::super::null_propagate::propagate_from_condition(c, &mut ctx.null_scope);
+            super::super::bounds::propagate::propagate_from_condition(
+                c,
+                &mut ctx.fn_ctx.bounds_scope,
+            );
+            super::super::null_propagate::propagate_from_condition(c, &mut ctx.fn_ctx.null_scope);
         }
         let update_hir = update.map(|u| expr::convert_expression(ctx, u));
         let body_hir = lower_body_same_scope(ctx, body);
@@ -165,6 +168,9 @@ pub fn for_of(
                 iterable: iter,
                 body,
                 vectorize_hint,
+                // Default false; populated by
+                // `analysis::loop_shape::run` after the body is final.
+                has_outer_continue: false,
             })
         },
     )
@@ -192,7 +198,7 @@ fn bind_induction_range(
         return;
     };
     let hi_excl = if rb.inclusive { hi + 1 } else { *hi };
-    ctx.bounds_scope.bind_local(
+    ctx.fn_ctx.bounds_scope.bind_local(
         *id,
         super::super::bounds::IntRange::from_range(*lo, hi_excl),
     );
@@ -220,6 +226,7 @@ pub fn for_in(
                 iterable: iter,
                 body,
                 vectorize_hint,
+                has_outer_continue: false,
             })
         },
     )
@@ -283,7 +290,7 @@ fn bind_pattern(ctx: &mut LowerCtx, pattern: &ForPattern, elem_ty: &HirType) -> 
     match pattern {
         ForPattern::Identifier(name) => {
             let id = ctx.alloc_local_id();
-            ctx.scope.declare(
+            ctx.fn_ctx.scope.declare(
                 name.clone(),
                 Symbol {
                     kind: SymbolKind::Local(id),
@@ -302,7 +309,7 @@ fn bind_pattern(ctx: &mut LowerCtx, pattern: &ForPattern, elem_ty: &HirType) -> 
                 .iter()
                 .map(|n| {
                     let id = ctx.alloc_local_id();
-                    ctx.scope.declare(
+                    ctx.fn_ctx.scope.declare(
                         n.clone(),
                         Symbol {
                             kind: SymbolKind::Local(id),
@@ -361,7 +368,7 @@ mod tests {
         assert!(matches!(pattern, HirForPattern::Identifier(_)));
         // binding is scoped to the loop, so after conversion it must
         // no longer be visible.
-        assert!(ctx.scope.lookup("item").is_none());
+        assert!(ctx.fn_ctx.scope.lookup("item").is_none());
     }
 
     #[test]

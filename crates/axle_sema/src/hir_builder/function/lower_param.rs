@@ -19,7 +19,7 @@ pub(in super::super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirPar
     // ParamId (see the `is_duplicate` skip on `scope.declare` below).
     // Uses E0003 (duplicate declaration) so param collisions share a
     // code with other "same name twice" errors.
-    let is_duplicate = ctx.scope.has_in_top_frame(&p.name);
+    let is_duplicate = ctx.fn_ctx.scope.has_in_top_frame(&p.name);
     if is_duplicate {
         ctx.err(crate::error::SemanticError::duplicate_parameter(
             &p.name, p.span,
@@ -40,7 +40,7 @@ pub(in super::super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirPar
     // every reference to the name would resolve to a `ParamId` that
     // disagrees with the codegen ABI slot of the first occurrence.
     if !is_duplicate {
-        ctx.scope.declare(
+        ctx.fn_ctx.scope.declare(
             p.name.clone(),
             Symbol {
                 kind: SymbolKind::Param(id),

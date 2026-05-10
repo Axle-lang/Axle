@@ -134,6 +134,31 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // Axle-runtime aligned huge-page allocators — same allocator
+    // semantics as libc malloc/calloc (fresh noalias pointer, no
+    // unwind, no free of caller-visible memory). The `mmap` /
+    // `munmap` trim path inside the runtime never observes
+    // pointers held by the caller, so `nofree` is sound.
+    (
+        sym::HUGE_ALLOC,
+        RuntimeAttrSet {
+            nounwind: true,
+            returns_noalias: true,
+            nofree: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    (
+        sym::HUGE_CALLOC,
+        RuntimeAttrSet {
+            nounwind: true,
+            returns_noalias: true,
+            nofree: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
 ];
 
 /// Identity row used to spell out partial table entries via

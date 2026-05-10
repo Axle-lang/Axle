@@ -34,6 +34,10 @@ enum Builtin {
     Exit,
     Sleep,
     Now,
+    /// `abs(x)` — synthesised by sema's `transforms::peephole::run`
+    /// from the `let v = x % c; if v < 0 { v = -v; }` shape, lowered
+    /// here to `@llvm.abs.iN`. Audit `AXLE_HIR_AUDIT_REPORT.md` §3.4.
+    Abs,
 }
 
 fn classify(id: BuiltinId) -> Option<Builtin> {
@@ -48,6 +52,8 @@ fn classify(id: BuiltinId) -> Option<Builtin> {
         Some(Builtin::Sleep)
     } else if name == fn_name::NOW {
         Some(Builtin::Now)
+    } else if name == fn_name::ABS {
+        Some(Builtin::Abs)
     } else {
         None
     }
@@ -67,7 +73,46 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
         Builtin::Exit => system::emit_stdlib_system_call(cg, fn_name::EXIT, args),
         Builtin::Sleep => system::emit_stdlib_system_call(cg, fn_name::SLEEP, args),
         Builtin::Now => system::emit_stdlib_system_call(cg, fn_name::NOW, args),
+        Builtin::Abs => emit_abs(cg, args),
     }
+}
+
+/// `abs(x)` → `@llvm.abs.iN` with `is_int_min_poison = false`. The
+/// peephole that synthesises this builtin only fires for `srem` with
+/// a positive literal divisor, so the result range
+/// `[-(c-1), c-1]` never reaches `INT_MIN` and the poison flag is
+/// trivially safe — same justification as the retired
+/// codegen-side `srem_abs_peephole`. Audit
+/// `AXLE_HIR_AUDIT_REPORT.md` §3.4.
+fn emit_abs<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if args.len() != 1 {
+        return Err(internal_err(msg::BUILTIN_ABS_ARITY));
+    }
+    let lowered = cg.lower_expr(&args[0])?;
+    let int_v = lowered.into_int_value();
+    let int_ty = int_v.get_type();
+    let intrinsic_name = match int_ty.get_bit_width() {
+        8 => "llvm.abs.i8",
+        16 => "llvm.abs.i16",
+        32 => "llvm.abs.i32",
+        64 => "llvm.abs.i64",
+        _ => return Err(internal_err(msg::SREM_ABS_UNSUPPORTED_TY)),
+    };
+    let bool_ty = cg.context.bool_type();
+    let fn_ty = int_ty.fn_type(&[int_ty.into(), bool_ty.into()], false);
+    let func = cg.declare_runtime_fn(intrinsic_name, fn_ty);
+    let is_int_min_poison = bool_ty.const_zero();
+    let site = cg.mcg.builder.build_call(
+        func,
+        &[int_v.into(), is_int_min_poison.into()],
+        crate::labels::LL_SREM,
+    )?;
+    let v = super::ctx::llvm_helpers::call_site_basic(site)
+        .ok_or_else(|| internal_err(msg::LLVM_ABS_NO_VALUE))?;
+    Ok(v)
 }
 
 #[cfg(test)]
@@ -100,6 +145,9 @@ mod tests {
             span: sp(),
             fp_mode: axle_hir::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
         }
     }
 

@@ -19,14 +19,14 @@ pub(super) fn emit_try_body_with_scope<'ctx, 'hir>(
     try_block: &HirBlock,
 ) -> Result<(), CodegenError> {
     let cleanup_depth = cg.current_cleanup_depth();
-    cg.state.try_catch_stack.push(TryScope {
+    cg.state.scopes.try_catch_stack.push(TryScope {
         value_slot: layout.value_slot,
         class_slot: layout.class_slot,
         dispatch_bb: layout.dispatch_bb,
         cleanup_depth,
     });
     let body_result = super::super::dispatch_stmt::lower_block(cg, try_block);
-    cg.state.try_catch_stack.pop();
+    cg.state.scopes.try_catch_stack.pop();
     body_result?;
     if !cg.current_block_is_terminated() {
         cg.mcg.builder.build_unconditional_branch(layout.exit_bb)?;
@@ -119,7 +119,7 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
                 .builder
                 .build_load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
         cg.mcg.builder.build_store(var_alloca, bound)?;
-        cg.state.locals.insert(
+        cg.state.bindings.locals.insert(
             catch.variable.0,
             super::super::slot::LocalSlot::Alloca(var_alloca),
         );

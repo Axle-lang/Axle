@@ -11,7 +11,7 @@ use inkwell::values::BasicValueEnum;
 ///
 /// `convert_method` injects a compiler-generated `"self"` parameter
 /// at position 0 of every method (invisible to the user who writes
-/// `this`). `emit_body` records its `ParamId` in `cg.state.current_this`
+/// `this`). `emit_body` records its `ParamId` in `cg.state.bindings.current_this`
 /// so this function never needs to assume a fixed index.
 pub(in crate::hir_codegen) fn this_expr<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
@@ -19,6 +19,7 @@ pub(in crate::hir_codegen) fn this_expr<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let self_id = cg
         .state
+        .bindings
         .current_this
         .ok_or_else(|| internal_err(msg::THIS_OUTSIDE_METHOD))?;
     // `self` is read-only in const methods (`ParamSlot::Direct`)

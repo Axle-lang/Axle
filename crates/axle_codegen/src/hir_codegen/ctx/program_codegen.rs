@@ -226,26 +226,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `EmitFnCtx::new` (pre-check before reset) and the success
     /// tail of `functions::emit_body`.
     pub(crate) fn assert_per_function_state_clean(&self) {
-        debug_assert!(
-            self.state.loop_stack.is_empty(),
-            "loop_stack leaked across functions: {} frame(s) still pending",
-            self.state.loop_stack.len(),
-        );
-        debug_assert!(
-            self.state.defer_stack.is_empty(),
-            "defer_stack leaked across functions: {} frame(s) still pending",
-            self.state.defer_stack.len(),
-        );
-        debug_assert!(
-            self.state.try_catch_stack.is_empty(),
-            "try_catch_stack leaked across functions: {} scope(s) still pending",
-            self.state.try_catch_stack.len(),
-        );
-        debug_assert!(
-            self.state.cleanup_stack.is_empty(),
-            "cleanup_stack leaked across functions: {} frame(s) still pending",
-            self.state.cleanup_stack.len(),
-        );
+        self.state.scopes.assert_clean();
     }
 
     /// Lower a [`HirExpr`] to its LLVM [`BasicValueEnum`].

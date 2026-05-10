@@ -1,37 +1,29 @@
-//! Stubs for HIR variants whose runtime lowering is deferred.
+//! Internal-error stubs for HIR variants whose runtime lowering is
+//! deferred.
 //!
-//! Grouping all `CodegenError::Unsupported` returns in one file keeps
-//! the feature boundary explicit — each function listed here is a
-//! known TODO, not a silent placeholder.
+//! Sema's `checks::unsupported_features` rejects `Lambda` (E0700) and
+//! `AsyncBlock` (E0701) with a span before codegen runs. The stubs
+//! here only fire when the check was bypassed (test fixture that
+//! builds HIR directly, or a sema regression). They surface as
+//! `internal_err` rather than `Unsupported` because in a sema-clean
+//! compilation they're unreachable. Audit
+//! `AXLE_HIR_AUDIT_REPORT.md` §4.6.
 
 use super::ProgramCodegen;
-use crate::error::{unsupported, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use inkwell::values::BasicValueEnum;
 
-// ── Feature descriptions — centralised so renaming or rewording
-// a message happens in one place and tests that pattern-match on
-// the diagnostic text stay in sync.
-
-const FEATURE_ASYNC_BLOCK: &str =
-    "async block — closure conversion for async bodies not yet implemented";
-const FEATURE_LAMBDA: &str = "lambda — closure lowering not yet implemented";
-
-/// `async { block }` — async blocks not yet lowered. The thread-based
-/// `spawn`/`await` MVP (see `concurrency.rs`) supports spawn on a
-/// named function only; `async { ... }` would require closure
-/// conversion to lift the block body into its own function. Kept
-/// `Unsupported` until that work lands.
+/// `async { block }` — sema rejects with E0701 before codegen runs.
 pub(in crate::hir_codegen) fn async_block<'ctx, 'hir>(
     _cg: &mut ProgramCodegen<'ctx, 'hir>,
     _block: &axle_hir::HirBlock,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Err(unsupported(FEATURE_ASYNC_BLOCK))
+    Err(internal_err(msg::ASYNC_BLOCK_LEAKED_PAST_SEMA))
 }
 
-/// `LambdaId` — real lambda lowering walks `HirProgram.lambdas[id]`
-/// and emits an LLVM function plus a closure struct.
+/// `LambdaId` — sema rejects with E0700 before codegen runs.
 pub(in crate::hir_codegen) fn lambda<'ctx, 'hir>(
     _cg: &ProgramCodegen<'ctx, 'hir>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Err(unsupported(FEATURE_LAMBDA))
+    Err(internal_err(msg::LAMBDA_LEAKED_PAST_SEMA))
 }

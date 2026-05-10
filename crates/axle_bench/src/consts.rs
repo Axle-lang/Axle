@@ -126,6 +126,7 @@ pub(crate) const COL_COMPILE: &str = "compile (ms)";
 pub(crate) const COL_EXEC: &str = "exec (ms)";
 pub(crate) const COL_USER: &str = "user";
 pub(crate) const COL_SYSTEM: &str = "system";
+pub(crate) const COL_MAX_RAM: &str = "max ram";
 pub(crate) const COL_SIZE: &str = "size (B)";
 pub(crate) const OUTPUTS_DIVERGED_BANNER: &str =
     "variants produced different stdout — see JSON report";

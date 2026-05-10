@@ -29,14 +29,14 @@ pub(crate) mod cleanup;
 mod cleanup_chain;
 mod emit_fn_ctx;
 mod emit_state;
-mod llvm_helpers;
+pub(crate) mod llvm_helpers;
 mod program_codegen;
 pub(crate) mod resolve;
 mod runtime_attrs;
 
 pub(crate) use emit_fn_ctx::EmitFnCtx;
 pub(crate) use emit_state::{
-    ArithCacheKey, Cleanup, GepCacheKey, HeapPtrSlot, LoopContext, TryScope,
+    ArithCacheKey, CastCacheKey, Cleanup, GepCacheKey, HeapPtrSlot, LoopContext, TryScope,
 };
 // `EmitState` itself isn't named outside this crate — `ProgramCodegen.state`
 // is the only access path. We intentionally don't re-export it here so a

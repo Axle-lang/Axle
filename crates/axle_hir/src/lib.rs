@@ -66,10 +66,10 @@ pub use program::{
     HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, SlotClass,
 };
 pub use stmt::{
-    HirBlock, HirCatchClause, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt,
-    HirForPattern, HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSwitchCase,
-    HirSwitchStmt, HirSynchronizedStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
-    HirWhileStmt, NestedItemRef,
+    HirArrayCopyStmt, HirArrayFillStmt, HirBlock, HirCatchClause, HirDoWhileStmt, HirForInStmt,
+    HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind,
+    HirSuperCall, HirSwitchCase, HirSwitchStmt, HirSynchronizedStmt, HirTryCatchStmt,
+    HirTryResourcesStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
 };
 pub use ty::{ArraySize, FunctionSig, HirType};
 
@@ -125,6 +125,9 @@ mod tests {
             span: Span::dummy(),
             fp_mode: crate::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
         };
         let fid = p.push_function(f);
         assert_eq!(fid, FunctionId::new(0));
@@ -170,6 +173,9 @@ mod tests {
             span: Span::dummy(),
             fp_mode: crate::FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
         });
 
         #[derive(Default)]

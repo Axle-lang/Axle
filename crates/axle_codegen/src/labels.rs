@@ -14,6 +14,10 @@ pub const LL_ARENA_ALLOC: &str = "arena.alloc";
 pub const LL_SHARED_ALLOC: &str = "shared.alloc";
 pub const LL_ARENA_RESET_CALL: &str = "arena.reset";
 pub const LL_MALLOC_ARR: &str = "malloc.arr";
+/// Empty label for void-returning runtime hint calls (THP advice,
+/// allocator metadata, …). LLVM accepts the empty string and won't
+/// allocate an SSA name for the call instruction.
+pub const LL_NOOP: &str = "";
 pub const LL_ARR_SIZE_CMP: &str = "arr.size.cmp";
 pub const LL_ARR_SIZE_PANIC: &str = "arr.size.panic";
 pub const LL_ARR_SIZE_OK: &str = "arr.size.ok";

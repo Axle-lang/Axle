@@ -199,7 +199,7 @@ fn identifier_hits_scope_as_local() {
     use super::super::scope::{Symbol, SymbolKind};
     use axle_hir::LocalId;
     let mut ctx = LowerCtx::new();
-    ctx.scope.declare(
+    ctx.fn_ctx.scope.declare(
         "x".into(),
         Symbol {
             kind: SymbolKind::Local(LocalId::new(2)),

@@ -18,7 +18,7 @@ use axle_hir::{HirExpr, HirExprKind, HirLValue};
 
 pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
     match &expr.kind {
-        ExpressionKind::Identifier(name) => match ctx.scope.lookup(name).cloned() {
+        ExpressionKind::Identifier(name) => match ctx.fn_ctx.scope.lookup(name).cloned() {
             Some(sym) => {
                 // Reject writes through a `const` binding. Ported from
                 // legacy pass2_resolution::expr_assignment — assignment
@@ -98,7 +98,7 @@ pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
             super::super::super::bounds::check_index_access(
                 &receiver.ty,
                 &idx,
-                &ctx.bounds_scope,
+                &ctx.fn_ctx.bounds_scope,
                 &mut ctx.errors,
                 expr.span,
             );
@@ -163,11 +163,11 @@ fn check_const_root(ctx: &mut LowerCtx, expr: &HirExpr, span: Span) {
 /// for Index / Deref since codegen already errors).
 fn const_root_name(ctx: &LowerCtx, expr: &HirExpr) -> Option<String> {
     match &expr.kind {
-        HirExprKind::Local(id) => match ctx.scope.mutability_of_local(*id)? {
+        HirExprKind::Local(id) => match ctx.fn_ctx.scope.mutability_of_local(*id)? {
             Mutability::Const => Some(name_of_local(ctx, *id).unwrap_or_else(|| "<local>".into())),
             _ => None,
         },
-        HirExprKind::Param(id) => match ctx.scope.mutability_of_param(*id)? {
+        HirExprKind::Param(id) => match ctx.fn_ctx.scope.mutability_of_param(*id)? {
             Mutability::Const => Some(name_of_param(ctx, *id).unwrap_or_else(|| "<param>".into())),
             _ => None,
         },
@@ -182,11 +182,11 @@ fn const_root_name(ctx: &LowerCtx, expr: &HirExpr) -> Option<String> {
 /// Linear in the number of in-scope bindings — only called on the
 /// error path, so the cost doesn't matter.
 fn name_of_local(ctx: &LowerCtx, id: axle_hir::LocalId) -> Option<String> {
-    ctx.scope.find_local_name(id)
+    ctx.fn_ctx.scope.find_local_name(id)
 }
 
 fn name_of_param(ctx: &LowerCtx, id: axle_hir::ParamId) -> Option<String> {
-    ctx.scope.find_param_name(id)
+    ctx.fn_ctx.scope.find_param_name(id)
 }
 
 fn try_self_field_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirLValue> {
@@ -214,7 +214,7 @@ mod tests {
     #[test]
     fn identifier_local_becomes_local_lvalue() {
         let mut ctx = LowerCtx::new();
-        ctx.scope.declare(
+        ctx.fn_ctx.scope.declare(
             "x".into(),
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(5)),
@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn identifier_param_becomes_param_lvalue() {
         let mut ctx = LowerCtx::new();
-        ctx.scope.declare(
+        ctx.fn_ctx.scope.declare(
             "p".into(),
             Symbol {
                 kind: SymbolKind::Param(ParamId::new(2)),
@@ -270,7 +270,7 @@ mod tests {
         // identifier path already rejects `arr = …`; the projection
         // path must reject `arr[0] = …` for the same reason.
         let mut ctx = LowerCtx::new();
-        ctx.scope.declare(
+        ctx.fn_ctx.scope.declare(
             "arr".into(),
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(7)),
@@ -311,7 +311,7 @@ mod tests {
     fn deref_through_const_root_emits_immutable_assignment() {
         // `let const p : *i32 = …; *p = 1;` — same logic as above.
         let mut ctx = LowerCtx::new();
-        ctx.scope.declare(
+        ctx.fn_ctx.scope.declare(
             "p".into(),
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(3)),

@@ -9,7 +9,11 @@ use serde::Serialize;
 /// `mean_user_ms` / `mean_system_ms` carry the hyperfine-style user
 /// and kernel CPU averages when the host OS exposes them
 /// ([`crate::process::time_command`]); `None` means the platform did
-/// not provide per-child resource accounting.
+/// not provide per-child resource accounting. `peak_max_rss_kb` is
+/// the **highest** peak resident-set size observed across all runs
+/// of the variant — taking the max (not the mean) so the report
+/// reflects the worst-case memory footprint, the figure most users
+/// actually want to see.
 #[derive(Debug, Clone, Serialize)]
 pub struct Stats {
     pub mean_ms: f64,
@@ -22,6 +26,8 @@ pub struct Stats {
     pub mean_user_ms: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mean_system_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peak_max_rss_kb: Option<u64>,
 }
 
 impl Stats {
@@ -58,6 +64,7 @@ impl Stats {
             samples_ms,
             mean_user_ms: None,
             mean_system_ms: None,
+            peak_max_rss_kb: None,
         })
     }
 
@@ -71,6 +78,15 @@ impl Stats {
     ) -> Self {
         self.mean_user_ms = mean_of_present(user_samples_ms);
         self.mean_system_ms = mean_of_present(system_samples_ms);
+        self
+    }
+
+    /// Attach the **peak** resident-set size observed across the
+    /// per-run samples. Max (not mean) because the user wants to see
+    /// the worst-case footprint — averaging would hide a one-off
+    /// blow-up. Slot stays `None` when no run reported a value.
+    pub fn with_peak_rss(mut self, rss_samples_kb: &[Option<u64>]) -> Self {
+        self.peak_max_rss_kb = max_of_present(rss_samples_kb);
         self
     }
 }
@@ -87,6 +103,10 @@ fn mean_of_present(values: &[Option<f64>]) -> Option<f64> {
     } else {
         Some(sum / count as f64)
     }
+}
+
+fn max_of_present(values: &[Option<u64>]) -> Option<u64> {
+    values.iter().flatten().copied().max()
 }
 
 #[cfg(test)]

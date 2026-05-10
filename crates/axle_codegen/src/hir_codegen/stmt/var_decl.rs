@@ -28,6 +28,7 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     // `LocalSlot::Direct`.
     let slot_class = cg
         .state
+        .bindings
         .local_slot_classes
         .get(&local_id)
         .copied()
@@ -38,11 +39,12 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         // `heap_buf_sizes` — the typed-GEP optimisation depends on
         // it firing regardless of slot class.
         if let Some(n) = static_array_count(init_expr) {
-            cg.state.heap_buf_sizes.insert(local_id, n);
+            cg.state.bindings.heap_buf_sizes.insert(local_id, n);
         }
         let v = dispatcher::lower_expr(cg, init_expr)?;
         let v = super::numeric::coerce_numeric(cg, v, ty)?;
         cg.state
+            .bindings
             .locals
             .insert(local_id, super::slot::LocalSlot::Direct(v));
         return Ok(());
@@ -56,7 +58,7 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         // preserves the size info that SCEV / IndVarSimplify need to
         // widen i32 inductions to i64 + tighten the LV cost model.
         if let Some(n) = static_array_count(init_expr) {
-            cg.state.heap_buf_sizes.insert(local_id, n);
+            cg.state.bindings.heap_buf_sizes.insert(local_id, n);
         }
         let v = dispatcher::lower_expr(cg, init_expr)?;
         // Coerce the initialiser to the slot width — `let n : i64 = i32_expr`
@@ -86,6 +88,7 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         cg.record_local_load(local_id, v);
     }
     cg.state
+        .bindings
         .locals
         .insert(local_id, super::slot::LocalSlot::Alloca(alloca));
     Ok(())

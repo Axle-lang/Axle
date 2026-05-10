@@ -30,7 +30,7 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
             }
             SlotClass::Direct => slot::ParamSlot::Direct(incoming),
         };
-        cg.state.params.insert(p.id.0, s);
+        cg.state.bindings.params.insert(p.id.0, s);
     }
     Ok(())
 }

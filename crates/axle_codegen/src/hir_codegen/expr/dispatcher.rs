@@ -28,9 +28,13 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         HirExprKind::Local(id) => leaves::locals::load_local(cg, id.0, &expr.ty),
         HirExprKind::Param(id) => leaves::locals::load_param(cg, id.0, &expr.ty),
-        // Top-level `let`/`const` get their own HIR variant;
-        // module-level LLVM global emission is still a follow-up, so
-        // surface as `Unsupported` rather than silently falling through.
+        // Top-level `let`/`const` globals are well-formed at sema
+        // (used by escape / ownership analyses) but module-level
+        // LLVM global emission is still queued. Surface as
+        // `Unsupported` with the referenced symbol name so the
+        // user gets a pointed message. Sema's
+        // `checks::unsupported_features` deliberately does NOT
+        // reject this shape — see audit notes there.
         HirExprKind::Global(id) => {
             let name = cg
                 .hir
@@ -68,9 +72,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::Cast(c) => super::casts::lower(cg, &c.expr, &c.to, c.kind),
         HirExprKind::TupleInit(elems) => super::aggregates::tuple_init(cg, elems, &expr.ty),
         HirExprKind::ArrayInit(elems) => super::aggregates::array_init(cg, elems, &expr.ty),
-        HirExprKind::ArrayRepeat { value, count } => {
-            super::aggregates::array_repeat(cg, value, count)
-        }
+        HirExprKind::ArrayRepeat {
+            value,
+            count,
+            uninit_ok,
+        } => super::aggregates::array_repeat(cg, value, count, *uninit_ok),
         HirExprKind::This => super::aggregates::this_expr(cg, &expr.ty),
         HirExprKind::ScopedPath { namespace, name } => {
             super::aggregates::scoped_path(cg, *namespace, name)

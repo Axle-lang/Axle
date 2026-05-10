@@ -27,7 +27,7 @@ pub(in crate::hir_codegen) fn super_call<'ctx, 'hir>(
             // class / no base / no base ctor. Surface the same
             // typed diagnostic as before so existing tests don't
             // regress.
-            let Some(class_id_raw) = cg.state.current_class else {
+            let Some(class_id_raw) = cg.state.bindings.current_class else {
                 return Err(unsupported(msg::SUPER_OUTSIDE_CLASS));
             };
             let class_id = axle_hir::TypeId::new(class_id_raw);
@@ -45,6 +45,7 @@ pub(in crate::hir_codegen) fn super_call<'ctx, 'hir>(
     // Resolve `self` — the first param of the enclosing function.
     let self_param_id = cg
         .state
+        .bindings
         .current_this
         .ok_or_else(|| internal_err(msg::SELF_PARAM_MISSING))?;
     let self_slot = cg.resolve_param(ParamId(self_param_id), ctx_hint::SUPER_CALL_SELF)?;

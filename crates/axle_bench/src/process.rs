@@ -28,6 +28,12 @@ pub struct RunOutcome {
     /// Kernel-mode CPU time consumed by the child. `None` when the
     /// host OS doesn't expose it.
     pub system_ms: Option<f64>,
+    /// Peak resident-set size of the child, in **kilobytes**. `None`
+    /// when the host OS doesn't expose it. Sourced from
+    /// `GetProcessMemoryInfo().PeakWorkingSetSize` on Windows and
+    /// `wait4().rusage.ru_maxrss` on Unix (with the macOS bytes →
+    /// KB conversion handled in [`time_command_unix_wait4`]).
+    pub max_rss_kb: Option<u64>,
     pub status: ExitStatus,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
@@ -47,6 +53,9 @@ impl RunOutcome {
 pub fn time_command(cmd: &mut Command) -> io::Result<RunOutcome> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Foundation::{FILETIME, HANDLE};
+    use windows_sys::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
     use windows_sys::Win32::System::Threading::GetProcessTimes;
 
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -104,10 +113,29 @@ pub fn time_command(cmd: &mut Command) -> io::Result<RunOutcome> {
         (None, None)
     };
 
+    // Peak working-set size — captured on the same still-live handle.
+    // `GetProcessMemoryInfo` writes the full struct on success;
+    // failure is non-fatal and downgrades the field to `None`.
+    let mut mem: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+    mem.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    // SAFETY: `handle` is the still-live process handle; `mem` is a
+    // fully writable local with `cb` set to its own size. The call
+    // either succeeds (writes every field) or fails (we leave the
+    // zeroed struct alone and surface `None`).
+    let mem_ok = unsafe { GetProcessMemoryInfo(handle, &mut mem, mem.cb) };
+    let max_rss_kb = if mem_ok != 0 {
+        // PeakWorkingSetSize is in bytes — convert to KB to match the
+        // Linux `ru_maxrss` unit users see in `time -v` output.
+        Some(mem.PeakWorkingSetSize as u64 / 1024)
+    } else {
+        None
+    };
+
     Ok(RunOutcome {
         elapsed_ms,
         user_ms,
         system_ms,
+        max_rss_kb,
         status,
         stdout: stdout_buf,
         stderr: stderr_buf,
@@ -168,11 +196,22 @@ fn time_command_unix_wait4(cmd: &mut Command) -> io::Result<RunOutcome> {
     let status = ExitStatus::from_raw(wait_status);
     let user_ms = Some(timeval_to_ms(rusage.ru_utime));
     let system_ms = Some(timeval_to_ms(rusage.ru_stime));
+    // `ru_maxrss` carries the peak resident-set size — measured in
+    // KB on Linux but **bytes** on macOS (BSD heritage); normalise
+    // to KB so report consumers don't have to know the host. iOS
+    // and the rest of the BSD family follow the macOS convention,
+    // so we pick the unit by `target_os` rather than by feature
+    // detection.
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let max_rss_kb = Some((rusage.ru_maxrss as u64).div_ceil(1024));
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let max_rss_kb = Some(rusage.ru_maxrss as u64);
 
     Ok(RunOutcome {
         elapsed_ms,
         user_ms,
         system_ms,
+        max_rss_kb,
         status,
         stdout: stdout_buf,
         stderr: stderr_buf,
@@ -193,6 +232,7 @@ pub fn time_command(cmd: &mut Command) -> io::Result<RunOutcome> {
         elapsed_ms,
         user_ms: None,
         system_ms: None,
+        max_rss_kb: None,
         status: output.status,
         stdout: output.stdout,
         stderr: output.stderr,

@@ -1,7 +1,7 @@
 //! Cleanup-stack and defer-stack flushing on function-exit terminators.
 //!
-//! `synchronized` mutex unlocks live on `state.cleanup_stack`;
-//! `defer { stmt }` payloads on `state.defer_stack`. Both stacks
+//! `synchronized` mutex unlocks live on `state.scopes.cleanup_stack`;
+//! `defer { stmt }` payloads on `state.scopes.defer_stack`. Both stacks
 //! must drain before any function-exit terminator (`return` /
 //! `throw`) so resources are released in source order.
 
@@ -24,7 +24,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// time so unwind paths can emit only the cleanups registered
     /// *inside* the try body (`emit_cleanups_above_depth`).
     pub(crate) fn current_cleanup_depth(&self) -> usize {
-        self.state.cleanup_stack.iter().map(|f| f.len()).sum()
+        self.state
+            .scopes
+            .cleanup_stack
+            .iter()
+            .map(|f| f.len())
+            .sum()
     }
 
     /// Emit pending cleanups whose stack position is **strictly
@@ -42,8 +47,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if to_emit == 0 {
             return Ok(());
         }
-        let frames: Vec<Vec<Cleanup<'ctx>>> =
-            self.state.cleanup_stack.iter().rev().cloned().collect();
+        let frames: Vec<Vec<Cleanup<'ctx>>> = self
+            .state
+            .scopes
+            .cleanup_stack
+            .iter()
+            .rev()
+            .cloned()
+            .collect();
         for frame in frames {
             for cleanup in frame.iter().rev() {
                 if to_emit == 0 {
@@ -68,6 +79,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         loop {
             let Some(stmt) = self
                 .state
+                .scopes
                 .defer_stack
                 .last_mut()
                 .and_then(|frame| frame.pop())
@@ -75,7 +87,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 return Ok(());
             };
             if let Err(e) = super::super::dispatch_stmt::lower(self, &stmt) {
-                if let Some(frame) = self.state.defer_stack.last_mut() {
+                if let Some(frame) = self.state.scopes.defer_stack.last_mut() {
                     frame.push(stmt);
                 }
                 return Err(e);

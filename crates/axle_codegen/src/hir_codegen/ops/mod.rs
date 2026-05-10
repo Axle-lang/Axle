@@ -5,8 +5,6 @@
 //! Range produces a runtime value and is punted until the stdlib
 //! wrappers land.
 
-pub mod srem_abs_peephole;
-
 use super::numeric::{coerce_numeric, is_float, promote_pair};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -121,9 +119,25 @@ fn arith_int<'ctx, 'hir>(
 /// - `r == 0` — division by zero (LLVM produces a poison value)
 /// - `l == INT_MIN && r == -1` — signed overflow (same)
 ///
-/// Returns `false` whenever either operand is non-constant or the
-/// width is unrecognised (conservative — the runtime guard fires).
+/// Returns `false` whenever the divisor is non-constant. When the
+/// divisor is constant non-zero non-`-1`, both UB shapes are
+/// impossible regardless of the dividend, so the guard is dead and
+/// gets skipped — same conclusion clang/rustc reach. When the
+/// divisor is `-1`, the dividend's value matters; we only skip if
+/// the dividend is also a constant non-`INT_MIN`.
 fn is_const_signed_div_safe<'ctx>(l: IntValue<'ctx>, r: IntValue<'ctx>) -> bool {
+    let Some(rs) = r.get_sign_extended_constant() else {
+        return false;
+    };
+    if rs == 0 {
+        return false;
+    }
+    if rs != -1 {
+        // Non-zero, non-(-1) divisor — neither UB shape can fire.
+        return true;
+    }
+    // Divisor is -1: skip guard only if dividend is a known
+    // non-INT_MIN constant.
     let (Some(ls), Some(rs)) = (
         l.get_sign_extended_constant(),
         r.get_sign_extended_constant(),
@@ -212,7 +226,7 @@ fn arith_float<'ctx, 'hir>(
     };
     // Stamp the function's FpMode flag bundle on the freshly-built
     // float instruction.
-    super::optimization::fast_math::apply_to_float(result, cg.state.current_fp_mode);
+    super::optimization::fast_math::apply_to_float(result, cg.state.bindings.current_fp_mode);
     Ok(result)
 }
 
@@ -261,7 +275,10 @@ pub(super) fn cmp<'ctx, 'hir>(
         // Float compares accept fast-math flags too; stamp via the
         // underlying instruction.
         if let Some(inst) = cmp_result.as_instruction() {
-            super::optimization::fast_math::apply_to_instruction(inst, cg.state.current_fp_mode);
+            super::optimization::fast_math::apply_to_instruction(
+                inst,
+                cg.state.bindings.current_fp_mode,
+            );
         }
         Ok(cmp_result.into())
     } else {
@@ -356,13 +373,49 @@ pub(super) fn unary<'ctx, 'hir>(
         UnaryOp::Neg => {
             if is_float(result_ty) {
                 let fneg = b.build_float_neg(v.into_float_value(), labels::LL_FNEG)?;
-                super::optimization::fast_math::apply_to_float(fneg, cg.state.current_fp_mode);
+                super::optimization::fast_math::apply_to_float(
+                    fneg,
+                    cg.state.bindings.current_fp_mode,
+                );
                 fneg.into()
             } else {
                 b.build_int_neg(v.into_int_value(), labels::LL_NEG)?.into()
             }
         }
-        UnaryOp::LogicalNot => b.build_not(v.into_int_value(), labels::LL_LNOT)?.into(),
+        UnaryOp::LogicalNot => {
+            // `!bool[i]` peephole: when the operand is the result of
+            // a `trunc i8 → i1` (typical of indexing a `boolean[N]`
+            // array), emit `icmp eq i8 V, 0` directly and skip the
+            // intermediate `xor i1 …, true`. Same shape LLVM
+            // instcombine reaches at -O1+. Audit
+            // `AXLE_OPT_GAPS_INTENSIVE.md` HIGH-05.
+            let int_v = v.into_int_value();
+            if int_v.get_type().get_bit_width() == 1 {
+                if let Some(inst) = int_v.as_instruction() {
+                    use inkwell::values::InstructionOpcode;
+                    if inst.get_opcode() == InstructionOpcode::Trunc {
+                        if let Some(operand) = inst.get_operand(0) {
+                            if let Some(src_basic) =
+                                super::ctx::llvm_helpers::operand_value(operand)
+                            {
+                                let src_int = src_basic.into_int_value();
+                                if src_int.get_type().get_bit_width() == 8 {
+                                    let zero = src_int.get_type().const_zero();
+                                    let cmp = b.build_int_compare(
+                                        IntPredicate::EQ,
+                                        src_int,
+                                        zero,
+                                        labels::LL_LNOT,
+                                    )?;
+                                    return Ok(cmp.into());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            b.build_not(int_v, labels::LL_LNOT)?.into()
+        }
         UnaryOp::BitNot => b.build_not(v.into_int_value(), labels::LL_BNOT)?.into(),
     })
 }

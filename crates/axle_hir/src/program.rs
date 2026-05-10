@@ -186,6 +186,48 @@ pub struct HirFunction {
     /// gate on it via the `may_throw::compute` invocation in the
     /// HIR-builder pipeline.
     pub may_throw: bool,
+    /// `true` when this function's body contains a reachable
+    /// `HirExprKind::ArenaAlloc`. Computed by
+    /// [`axle_sema::hir_builder::analysis::arena_usage::compute`]
+    /// once `lower_declarations` and the post-check transforms have
+    /// settled the HIR shape. Codegen consults the field at every
+    /// return / throw / unwind to decide whether to emit the
+    /// `axle_arena_reset` runtime call — without this, every exit
+    /// path would re-walk the body, an O(N×k) waste replicated
+    /// across the lowering of each fn.
+    ///
+    /// Defaults to `false` — a fresh `HirFunction` constructed
+    /// before the analysis ran is conservatively arena-free; readers
+    /// that depend on this must run the analysis first (the
+    /// hir-builder pipeline does so by default).
+    pub uses_arena: bool,
+    /// `true` when every field of the owning class is unconditionally
+    /// initialised at the top level of this constructor body. Only
+    /// meaningful for `HirFunctionKind::Constructor`; left `false`
+    /// for other kinds. Computed by
+    /// [`axle_sema::hir_builder::analysis::ctor_init::run`].
+    ///
+    /// Codegen reads the flag at every `new T(args)` site to decide
+    /// whether the pre-ctor `memset(self, 0)` can be skipped — saves
+    /// a memset per heap allocation when the ctor is provably
+    /// total. Conservative: only top-level `this.field = value`
+    /// statements count (no `if cond { this.x = 1 }` paths). Class
+    /// hierarchies (any `base` set) and zero-field structs always
+    /// stay `false`.
+    pub ctor_inits_all: bool,
+    /// Materialised LLVM-side return type, after target / runtime
+    /// promotions. Today the only promotion is `fn main() : void`
+    /// → `i32 main()` so the C runtime sees a well-formed entry
+    /// point; future targets (WASM, freestanding, …) may want
+    /// different rules and they're easier to centralise on a
+    /// single sema field than to thread through codegen call sites.
+    ///
+    /// Computed by
+    /// [`axle_sema::hir_builder::analysis::main_signature::run`]
+    /// once the function table is settled. Defaults to a clone of
+    /// `return_type` (no promotion) — the analysis overrides the
+    /// `main` slot when it runs.
+    pub effective_return_type: HirType,
 }
 
 impl HirFunction {
@@ -755,6 +797,9 @@ mod tests {
             span: Span::dummy(),
             fp_mode: FpMode::default(),
             may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
         };
         let id = p.push_function(f);
         assert_eq!(id, FunctionId::new(0));

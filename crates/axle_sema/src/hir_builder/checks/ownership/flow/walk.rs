@@ -208,6 +208,22 @@ fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
             *state = walk_switch_branches(t, sw, state.clone());
         }
         HirStmtKind::Block(b) => walk_block(t, b, state),
+        // Idiom-rewritten loops walk their constituent expressions
+        // exactly the way the original `for-of` arms do — there's no
+        // induction binding to observe, only the receivers / range /
+        // value sub-expressions.
+        HirStmtKind::ArrayFill(af) => {
+            walk_expr(t, &af.dst, state);
+            walk_expr(t, &af.range.lo, state);
+            walk_expr(t, &af.range.hi, state);
+            walk_expr(t, &af.value, state);
+        }
+        HirStmtKind::ArrayCopy(ac) => {
+            walk_expr(t, &ac.dst, state);
+            walk_expr(t, &ac.src, state);
+            walk_expr(t, &ac.range.lo, state);
+            walk_expr(t, &ac.range.hi, state);
+        }
 
         // ── Out-of-scope statement variants ───────────────────────
         // Each arm below is intentionally a no-op for the minimal

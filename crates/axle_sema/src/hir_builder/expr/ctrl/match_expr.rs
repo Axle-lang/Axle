@@ -41,7 +41,7 @@ fn convert_pattern(
         AstPattern::Wildcard => HirPattern::Wildcard,
         AstPattern::Binding(name) => {
             let local = ctx.alloc_local_id();
-            ctx.scope.declare(
+            ctx.fn_ctx.scope.declare(
                 name.clone(),
                 Symbol {
                     kind: SymbolKind::Local(local),
@@ -49,7 +49,7 @@ fn convert_pattern(
                     mutability: Mutability::Mutable,
                 },
             );
-            ctx.current_locals.push(HirLocal {
+            ctx.fn_ctx.current_locals.push(HirLocal {
                 id: local,
                 name: name.clone(),
                 ty: scrutinee_ty.clone(),
@@ -366,7 +366,7 @@ mod tests {
         let p = convert_pattern(&mut ctx, &AstPattern::Wildcard, &HirType::I32, sp());
         assert!(matches!(p, HirPattern::Wildcard));
         // Binding allocates a LocalId and registers a HirLocal.
-        let before = ctx.current_locals.len();
+        let before = ctx.fn_ctx.current_locals.len();
         let pat = convert_pattern(
             &mut ctx,
             &AstPattern::Binding("x".into()),
@@ -374,7 +374,7 @@ mod tests {
             sp(),
         );
         assert!(matches!(pat, HirPattern::Binding(_)));
-        assert_eq!(ctx.current_locals.len(), before + 1);
+        assert_eq!(ctx.fn_ctx.current_locals.len(), before + 1);
     }
 
     #[test]

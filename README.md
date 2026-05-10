@@ -59,12 +59,12 @@ cargo run -p axle_cli -- build tests/samples/compile_pass/hello.axle -o hello
 ```
 axle/
 ├── .claude/
-│   ├── docs/              Technical specifications (00-SETUP … 09-MEMORY + specs/)
+│   ├── docs/              Technical specifications (00-SETUP … 10-BENCH + specs/)
 │   ├── audit/             Multi-phase refactor reports (sema/codegen, LSP, async, perf)
 │   ├── roadmap/           Open-work ledger (remaining.md, lsp-roadmap.md)
 │   ├── agents/            @reviewer, @coherence
 │   └── rules/             core.md — Rust quality & clean-code rules
-├── crates/                Compiler implementation (13 crates)
+├── crates/                Compiler implementation (14 crates)
 │   ├── axle_common/        L1 — NodeId, AxleType, ABI constants, CompileError
 │   ├── axle_diagnostics/   L1 — Span / SourceMap / Diagnostic / ErrorCode (re-exported by axle_common)
 │   ├── axle_ast/           L1 — AST nodes + Visitor trait
@@ -77,7 +77,8 @@ axle/
 │   ├── axle_stdlib/        L3 — Stdlib compiled to bitcode (embedded) + FFI native
 │   ├── axle_stdlib_macros/ L3 — `#[axle_native]` proc-macro
 │   ├── axle_cli/           L4 — CLI (clap), pipeline orchestration
-│   └── axle_lsp/           L4 — Language Server Protocol implementation
+│   ├── axle_lsp/           L4 — Language Server Protocol implementation
+│   └── axle_bench/         L4 — Benchmarking + profiling harness (axle bench / profile)
 ├── tests/
 │   ├── samples/
 │   │   ├── compile_pass/   Programs that should compile
@@ -115,7 +116,7 @@ Source Code (.axle)
 - **L1 Domain** : `axle_common`, `axle_diagnostics`, `axle_ast`, `axle_hir` — pure types, zero external deps
 - **L2 Analysis** : `axle_lexer`, `axle_parser`, `axle_sema` — compiler passes (AST → HIR)
 - **L3 Generation** : `axle_codegen`, `axle_runtime`, `axle_stdlib`, `axle_stdlib_macros`
-- **L4 Interface** : `axle_cli`, `axle_lsp`
+- **L4 Interface** : `axle_cli`, `axle_lsp`, `axle_bench`
 
 Each crate is independent and can be tested in isolation. The 8 architectural rules (R-01 … R-08) are defined in [`.claude/docs/00-SETUP.md`](.claude/docs/00-SETUP.md) §6 and enforced by `@coherence`.
 
@@ -200,7 +201,7 @@ See [`.claude/agents/reviewer.md`](.claude/agents/reviewer.md) and [`.claude/age
 
 | Crate | Purpose | Version |
 |-------|---------|---------|
-| `inkwell` | LLVM bindings | 0.5 (LLVM 18) |
+| `inkwell` | LLVM bindings | 0.9 (LLVM 18) |
 | `logos` | Lexer generator | 0.14 |
 | `ariadne` | Error messages | 0.4 |
 | `clap` | CLI parsing | 4 |
@@ -301,7 +302,7 @@ First build is slow due to LLVM; subsequent builds are fast thanks to `cargo` in
 
 ## Documentation
 
-- **Technical Specs**: [.claude/docs/](.claude/docs/) — `00-SETUP` through `09-MEMORY`, plus `specs/` for forward-looking topics (async, LSP, GPU, language design, error UX)
+- **Technical Specs**: [.claude/docs/](.claude/docs/) — `00-SETUP` through `10-BENCH`, plus `specs/` for forward-looking topics (async, LSP, GPU, language design, error UX)
 - **Audit Reports**: [.claude/audit/](.claude/audit/) — sema/codegen rearchitecture, LSP, async, perf/debug
 - **Roadmap**: [.claude/roadmap/](.claude/roadmap/) — current open work
 - **Project Instructions**: [CLAUDE.md](CLAUDE.md)
