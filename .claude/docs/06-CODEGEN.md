@@ -2,423 +2,298 @@
 
 > **Scope** : HIR → LLVM IR → native binary / bitcode.
 >
-> **Prereq** : Sema (04) complete — input is an
-> `axle_hir::HirProgram`.
+> **Prereq** : Sema (04) finished — input is `axle_hir::HirProgram`.
 >
-> **Status** : HIR-only since `dcab07e`. The legacy AST codegen
-> (`Codegen<'ctx>`, `emit/`, `scope.rs`, …) was retired in full;
-> no fallback path remains.
+> **Status** : HIR-only. The legacy AST codegen and its
+> `TypedProgram` wrapper were retired in full; no fallback path
+> remains. `axle_codegen` has zero `axle_ast` dependency.
+
+This file is an **architecture map**, not a code reference.
+For the actual carriers / builders, the source under
+`crates/axle_codegen/src/hir_codegen/` is the canonical answer.
 
 ---
 
 ## 1. Public surface
 
-```rust
-// crates/axle_codegen/src/compiler.rs
+`Compiler` (in `compiler.rs`) is the only entry point. Construction
+sets a module name and an optional `TargetSpec`; from there four
+families of methods convert a `&HirProgram` to:
 
-pub struct Compiler {
-    module_name: String,
-    target: Option<TargetSpec>,
-}
+- LLVM IR text (`compile_hir_to_ir_str`).
+- A native binary on disk (`compile_hir_to_binary`).
+- LLVM bitcode in memory or on disk (`compile_hir_to_bitcode[_file]`).
+- Bitcode merged with the embedded stdlib bitcode
+  (`link_with_stdlib`, `merge_bitcodes`).
 
-impl Compiler {
-    pub fn new(name: impl Into<String>) -> Self;
-    pub fn with_target(self, TargetSpec) -> Self;
-
-    // HIR → LLVM IR text.
-    pub fn compile_hir_to_ir_str(&self, &HirProgram)
-        -> Result<String, Vec<CodegenError>>;
-
-    // HIR → native binary (via llc + lld).
-    pub fn compile_hir_to_binary(&self, &HirProgram, output: &Path)
-        -> Result<(), Vec<CodegenError>>;
-
-    // HIR → LLVM bitcode bytes (stdlib build uses this).
-    pub fn compile_hir_to_bitcode(&self, &HirProgram)
-        -> Result<Vec<u8>, Vec<CodegenError>>;
-    pub fn compile_hir_to_bitcode_file(&self, &HirProgram, &Path)
-        -> Result<(), Vec<CodegenError>>;
-
-    // User HIR + embedded stdlib bitcode → merged bitcode.
-    pub fn link_with_stdlib(&self, &HirProgram, stdlib_bc: &[u8])
-        -> Result<Vec<u8>, Vec<CodegenError>>;
-
-    // Fold N bitcode blobs into one.
-    pub fn merge_bitcodes(&self, &[&[u8]])
-        -> Result<Vec<u8>, Vec<CodegenError>>;
-}
-```
-
-All entry points take `&HirProgram`. The transitional
-`compile_to_ir` / `compile_hir_to_ir` / `compile_to_binary`
-methods that consumed the retired `TypedProgram` wrapper have
-been removed; there is no AST-driven path left.
-
-`CodegenError` is an enum (see `error.rs`) with `Internal`,
-`Unsupported`, `LlvmError`, `BuilderError(…)`, plus a
-`From<BuilderError>` impl so inkwell failures propagate via `?`.
+Every method returns `Result<_, Vec<CodegenError>>`. `CodegenError`
+(`error/`) covers `Internal` / `Unsupported { feature }` /
+`LlvmError` / `BuilderError` with a `From<inkwell::BuilderError>`
+impl so inkwell failures bubble through `?`. Diagnostic message
+strings are centralised under `axle_codegen::error::msg::*` — no
+inline multi-line `format!(` at diagnostic sites.
 
 ---
 
-## 2. Module layout
+## 2. Module layout (responsibility map)
 
 ```
 crates/axle_codegen/src/
-├── lib.rs                    // re-exports
-├── compiler.rs               // Compiler builder + entry points
-├── target.rs                 // TargetSpec (arch / platform)
-├── error.rs                  // CodegenError + From<BuilderError>
-├── labels.rs                 // 60+ LLVM label constants + factories
-├── abi_resolver.rs           // StdlibMetadata → symbol name lookup
-├── binary/mod.rs             // module → .o → binary via lld
-├── runtime/mod.rs            // runtime FFI declarations
-└── hir_codegen/
-    ├── mod.rs                // re-exports + module wiring
-    ├── ctx/                  // ProgramCodegen / EmitState / EmitFnCtx /
-    │                         // cleanup_chain — the lowering carriers (§8)
-    ├── types.rs              // HirTypeMapper (HirType → LLVM type)
-    ├── decl_types.rs         // Pass 1: declare LLVM struct types
-    ├── functions/            // Pass 2+3: declare signatures, emit bodies
-    ├── dispatch_expr.rs      // HirExprKind dispatcher (exhaustive)
-    ├── dispatch_stmt.rs      // HirStmtKind dispatcher (exhaustive)
-    ├── runtime_call.rs       // RuntimeCall builder (§4.1)
-    ├── allocation.rs         // HirAllocBuilder + AllocKind (§4.2)
-    ├── alloca.rs             // build_entry_alloca + emit_memset_zero
-    ├── loops/                // HirLoopBuilder + LoopShape (§4.3)
-    ├── aggregates/           // TupleInit / ArrayInit / This / ScopedPath
-    ├── array_storage.rs      // dynamic-array layout helpers
-    ├── assignment/           // Assign / Compound / IncDec / Deref / AddrOf
-    ├── calls.rs              // HirCallTarget dispatch + lower_llvm_call
-    ├── args.rs               // call-site argument packing / spilling
-    ├── casts.rs              // Cast lowering (CastKind → LLVM op)
-    ├── control.rs            // Ternary / If-expr / Block-expr
-    ├── logic.rs              // Short-circuit && / ||
-    ├── mem/                  // field / index / struct_init / malloc_array
-    ├── ops/                  // arith / cmp / bit / unary
-    ├── builtins/             // print / println / exit / sleep / now
-    ├── strings.rs            // string_concat (§4.4)
-    ├── numeric.rs            // overflow-checked numeric helpers
-    ├── match_expr.rs         // Match expression lowering
-    ├── exceptions/           // throw + try_catch + unwind dispatch
-    ├── synchronized.rs       // synchronized_stmt + mutex_call
-    ├── concurrency/          // spawn / async_block / await lowering
-    ├── rtti.rs               // `is T` / `!is T` runtime tag check
-    ├── refcount.rs           // RefcountInc / RefcountDec ops
-    ├── free_stmt.rs          // free_stmt
-    ├── super_call.rs         // super-constructor chaining
-    ├── stubs.rs              // residual variants → Unsupported
-    ├── stmt/                 // statement-specific helpers
-    ├── slot.rs               // LocalSlot / ParamSlot
-    ├── spill.rs              // value-to-memory spill helpers
-    ├── inline_hint.rs        // alwaysinline annotation
-    ├── param_attrs.rs        // LLVM parameter attributes
-    ├── exit.rs               // process-exit helpers (entry-point)
-    └── termination.rs        // return / unreachable terminator helpers
+├── lib.rs                  re-exports
+├── compiler.rs             Compiler builder + entry points
+├── target.rs               TargetSpec — arch / OS / ABI for cross-target
+├── abi_resolver.rs         StdlibMetadata → runtime symbol name lookup
+├── labels.rs               60+ LLVM label constants + factories
+├── error/                  CodegenError + centralised msg::*
+├── binary/                 module → .o (TargetMachine) → binary (lld)
+│   ├── object.rs           write_to_file(FileType::Object)
+│   ├── linker.rs           lld subprocess (lld-link / ld.lld)
+│   └── lib_lookup.rs       embedded stdlib + system lib resolution
+├── runtime/                runtime FFI declarations (one place)
+└── hir_codegen/            the lowering itself (sub-modules below)
 ```
 
-Each themed file or sub-directory owns one responsibility. The
-flat carrier file `mod.rs` is now a re-export hub; per-function
+### `hir_codegen/` sub-tree
+
+```
+ctx/             ProgramCodegen / ModuleCg / EmitState / EmitFnCtx
+                 + cleanup chain, block-level GEP / load caches
+types.rs         HirTypeMapper (HirType → BasicTypeEnum)
+decl_types.rs    Pass 0: declare every user struct in topological order
+functions/       Pass 1 (declare) + Pass 2 (emit_body, bind_params,
+                 arena_reset, return_policy)
+stmt/            statement dispatch (if / break-continue / return /
+                 switch / var_decl)
+expr/            expression dispatch (calls, casts, control, logic,
+                 match, numeric, range_value, rtti, strings, super)
+ops/             arithmetic / compare / bit / unary
+assignment/      Assign / Compound / IncDec / lvalue resolution
+mem/             field / index / struct_init / malloc_array
+aggregates/      tuple init, array init / repeat, scoped_path, this
+alloc/           heap / stack / arena / shared / refcount allocators
+                 (HirAllocBuilder funnels all four)
+loops/           HirLoopBuilder (While / DoWhile / For), range,
+                 idiom (memset/memcpy fill loops),
+                 metadata (LLVM !llvm.loop), auto_hint
+builtins/        print / println, system (exit, sleep, now)
+concurrency/     spawn / await / async-block thunks, args layout
+exceptions/      throw, try-catch, post-call check, unwind dispatch
+runtime/         RuntimeCall builder + synchronized lowering
+optimization/    LLVM-level annotations: param/fn attrs, fast-math,
+                 align, branch_weights, lifetime, nonnull/range/tbaa,
+                 inline_hint, tail_call, invariant
+slot.rs          LocalSlot / ParamSlot
+spill.rs         value-to-memory spill helper
+simd.rs          target-feature SIMD entry points
+array_storage.rs dynamic-array layout helpers
+termination.rs   ret / unreachable terminator helpers
+exit.rs          process-exit (entry-point glue)
+```
+
+Each themed file or sub-directory owns one responsibility.
+`hir_codegen/mod.rs` is now a thin re-export hub: per-function
 state lives in `ctx::EmitState`, module-level state in
-`ctx::ModuleCg` / `ctx::ProgramCodegen` (see §8).
+`ctx::ModuleCg` / `ctx::ProgramCodegen`.
 
 ---
 
 ## 3. Compilation pipeline
 
-```rust
-// hir_codegen::ProgramCodegen::compile(hir)
-//
-// Pseudocode — real entry lives in ctx/program_codegen.rs.
+`ProgramCodegen::compile(hir)` runs three passes on the immutable
+HIR:
 
-fn compile(&mut self, hir: &HirProgram) -> Result<(), Vec<CodegenError>> {
-    self.strings = hir.strings.clone();        // seed string pool
+1. **Pass 0 — declare types.** `decl_types::declare_all` registers
+   every user struct / class in the LLVM context in topological
+   order, so field references resolve when bodies emit.
+2. **Pass 1 — declare functions.** Each `HirFunction` becomes an
+   LLVM `FunctionValue` with the right linkage / signature. Class
+   tables (`constructors`, `class_bases`, `class_by_name`) are
+   populated for the lowering of `new`, `super(...)` and `this`.
+3. **Pass 2 — emit bodies.** `functions::emit_body` builds a
+   fresh `EmitState`, allocates an entry block, binds parameters
+   via `alloca`+`store`, dispatches the body through the
+   exhaustive `stmt::dispatcher` / `expr::dispatcher`, then
+   flushes pending `defer`s and emits a default terminator.
 
-    // Pass 0: declare every user struct / class type in LLVM.
-    decl_types::declare_all(self, hir)?;
-
-    // Pass 1: declare every function signature.
-    for f in &hir.functions {
-        functions::declare(self, f)?;
-    }
-
-    // Populate ctor / class-bases / class-by-name tables for
-    // heap_alloc + super_call + this_expr.
-    self.populate_class_tables(hir);
-
-    // Pass 2: emit each body. EmitState is rebuilt fresh per fn.
-    for (i, f) in hir.functions.iter().enumerate() {
-        functions::emit_body(self, i, f)?;
-    }
-
-    Ok(())
-}
-```
-
-`functions::emit_body` wires up:
-
-- Entry basic block (`LL_ENTRY_BB = "entry"`).
-- Per-function state reset: `locals` / `params` maps, `current_this`
-  (from `SELF_PARAM_NAME` lookup), `current_class` (from name
-  prefix via `naming::strip_qualifier`), `defer_stack` frame push.
-- Parameter bindings (`alloca` + `store`).
-- Delegation to `stmt::lower_block` for the body.
-- `flush_pending_defers()` + default return if the block isn't
-  terminated.
-
-Expression dispatch (`dispatch_expr.rs`) and statement dispatch
-(`dispatch_stmt.rs`) are **exhaustive over `HirExprKind` /
-`HirStmtKind`** — no wildcard arm. Adding a HIR variant is a
-compile error until handled. Lambda / async-block / range-binary
-variants that the runtime doesn't yet support return
-`CodegenError::Unsupported` explicitly via `stubs.rs`. RTTI
-(`is T` / `!is T`), spawn, and await are now implemented (see
-`rtti.rs` and `concurrency/`).
+**Exhaustiveness is invariant.** The expression and statement
+dispatchers do not contain wildcard arms over `HirExprKind` /
+`HirStmtKind` / `HirCallTarget`. Adding a HIR variant is a
+compile error in every consumer until handled. Variants that
+parse and sema-check but lack lowering (currently `range_binary`,
+`async_block`, `lambda`, plus a few statement-level cases like
+`TryResources` / `Unset` / `NestedItem`) return
+`CodegenError::Unsupported { feature }` from `expr/stubs.rs` —
+explicit, never silent.
 
 ---
 
-## 4. Key builders
+## 4. Loop lowering and per-loop metadata
 
-### 4.1 `RuntimeCall`
+`hir_codegen/loops/` is the unified lowering for `while` /
+`do-while` / `for` (all three share `HirLoopBuilder` keyed on
+`LoopShape`). Two pieces are worth calling out:
 
-```rust
-RuntimeCall::new(cg, symbol, RuntimeReturn::Void)
-    .arg_ptr(ptr)
-    .build(label)?;
-```
-
-One fluent builder for every "lookup-or-declare runtime fn + emit
-call" site: `refcount_inc/dec`, `free_stmt`, `throw_stmt`, mutex
-lock / unlock, arena / shared alloc, string concat. Idempotent
-declaration via `HirCodegen::declare_runtime_fn`. Return shape
-(`Void` / `Basic(BasicTypeEnum)`) selects the `fn_type`.
-
-### 4.2 `HirAllocBuilder`
-
-```rust
-pub enum AllocKind { Heap, Stack, Arena, Shared }
-
-// One-shot: allocate, zero-init, invoke ctor if registered.
-HirAllocBuilder::new(cg, kind, ty).build(args)?;
-```
-
-All four allocation strategies funnel through the same builder.
-`Heap` uses `build_malloc`, `Stack` uses `build_alloca`, `Arena`
-and `Shared` go through `RuntimeCall` with `axle_arena_allocate`
-/ `axle_shared_alloc`. Each path ends with `emit_memset_zero` +
-`invoke_ctor`.
-
-Escape analysis in sema (see `04-SEMA.md` §5.1) rewrites
-non-escaped `HeapAlloc` variants to `StackAlloc` before codegen
-sees them.
-
-### 4.3 `HirLoopBuilder`
-
-```rust
-pub enum LoopShape { While, DoWhile, For }
-
-HirLoopBuilder::new(cg, LoopShape::While)
-    .with_condition(&w.condition)
-    .build(&w.body)
-```
-
-One builder for `while` / `do-while` / `for`. Shape picks label
-prefix (`LL_WHILE_HEADER` / `LL_DO_COND` / `LL_FOR_HEADER`) +
-where `continue` lands. `for-loop` adds optional `init` / `update`
-hooks. `ForOf` / `ForIn` still go through the degenerate stub
-until iterator-protocol lowering lands.
-
-### 4.4 `strings::string_concat`
-
-Folds `"a" + "b" + "c"` into a chain of
-`__axle_stdlib_io___string_concat(a, b)` calls. Symbol resolved
-via `AbiResolver::resolve_internal(InternalRole::StringConcat)`
-so a custom stdlib can override.
+- **Vectorize / unroll hints** — every loop variant carries an
+  optional `axle_common::VectorizeHint`. Source `@vectorize(width)`
+  / `@unroll(factor)` annotations land on the HIR; `auto_hint`
+  fills in heuristic values when the user didn't write one
+  (e.g. random-access body → unroll disable, affine inner
+  body → vectorize hint). At lowering time the latch branch
+  receives `!llvm.loop` metadata via `metadata::attach_loop_metadata`
+  so LLVM's vectoriser / unroller actually sees the request.
+- **Idiom recognition** — `loops/idiom.rs` catches
+  `for (i of 0..N) { dst[i] = byte; }` and lowers to a single
+  `@llvm.memset.p0.i*` when the fill is a byte-replicable
+  pattern for the element type. The check piggybacks on the
+  same `byte_replicable_*` predicate used by `aggregates/array.rs`
+  for `T[N](v)` initialisation.
 
 ---
 
-## 5. Unsupported surface
+## 5. Allocation and recent codegen-side perf wins
 
-`hir_codegen::stubs.rs` groups every variant that parses +
-sema-checks but fails at codegen today. Each returns
-`CodegenError::Unsupported { feature: "…" }`:
+Every allocation, regardless of tier, flows through
+`alloc/` → `HirAllocBuilder` (kind ∈ `Heap` / `Stack` / `Arena`
+/ `Shared`). Memory model rationale lives in
+[`09-MEMORY.md`](09-MEMORY.md); the codegen-relevant landings:
 
-- `range_binary` — `0..N` / `0..=N` outside a for-of head. Needs
-  stdlib `Range<T>` as a value type.
-- `async_block` — block-level async lowering (spawn + await are
-  implemented in `concurrency/`).
-- `lambda` — closure lowering + env capture.
+- **`__axle_runtime_huge_alloc` routing for large heaps.** When
+  the codegen knows a heap allocation's byte size statically and
+  it is at or above 2 MiB, the call site swaps `malloc` for
+  `__axle_runtime_huge_alloc` (Linux: `mmap(MAP_ANONYMOUS)` +
+  `MADV_HUGEPAGE` for THP; other platforms: libc fallback).
+  This rescues large arrays from libc's 16-byte alignment, which
+  the kernel refuses to back with 2 MiB pages.
+- **Stack alloca for byte-replicable `T[N]` under 32 KiB.**
+  `aggregates/array.rs` has a `STACK_ALLOC_BYTES_THRESHOLD` of
+  32 KiB. Below it, `i32[1024]` and similar small fixed arrays
+  get an entry-block `alloca` + a single `@llvm.memset` instead
+  of `malloc` + memset — no allocator round-trip, no heap noise.
+- **`uninit_alloc` malloc-vs-calloc.** When sema's
+  `transforms::uninit_alloc` proves a `let arr = T[N];` is
+  immediately overwritten in full by a fill loop, it flips
+  `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen then drops
+  the zero-init memset entirely and emits plain `malloc(N)`,
+  saving the 40 MB memset traversal on a 10 M `i32` array. The
+  pass is a pattern-match correctness gate first, perf gate
+  second.
+- **`monotonic_break` recognition.** Sema's
+  `transforms::monotonic_break` rewrites `for { if (!flag) { … } }`
+  into `for { if (flag) break; … }` when `flag` is provably
+  monotonic (only ever flipped to `true`, never `&`-borrowed).
+  Codegen sees the rewritten HIR and emits a real early-exit;
+  on the Mandelbrot kernel that's ≈30 % of wall time recovered.
 
-Plus a few statement-level Unsupporteds in the `stmt/` dispatcher:
-`TryResources`, `Unset`, `NestedItem`. Removing these restrictions
-is tracked in `.claude/roadmap/remaining.md`.
-
-The B-04 check in `calls::lower_llvm_call` returns
-`CodegenError::Internal` when the callee is void but the HIR
-expected a non-Unit return — a sema bug that should never happen
-in a well-formed compile, but loud-fail instead of silently
-synthesising a zero.
-
----
-
-## 6. HIR → LLVM type mapping
-
-`hir_codegen/types.rs::HirTypeMapper` handles the `HirType`
-enum:
-
-| HirType | LLVM |
-|---|---|
-| `I8` / `I16` / `I32` / `I64` | `i8` / `i16` / `i32` / `i64` |
-| `F32` / `F64` | `float` / `double` |
-| `Bool` | `i1` |
-| `Char` | `i32` (Unicode codepoint) |
-| `Unit` | `i8` (placeholder — see §7) |
-| `String` | `ptr` (opaque; runtime carries the struct) |
-| `HeapOwned<T>` / `HeapShared<T>` / `ArenaRef<T>` / `Borrow<T>` | `ptr` |
-| `Array { elem, size: Static(n) }` | `[n x elem]` |
-| `Array { elem, size: Dynamic }` | `ptr` (heap-backed) |
-| `Tuple(ts)` | anonymous struct |
-| `User(TypeId)` | registered struct type |
-| `Function(sig)` | function pointer |
-| `Nullable<T>` | same as `T` (null = 0-bits) |
-| `Range<T>` | Unsupported today (see §5) |
-
-User struct types are declared in pass 0 (`decl_types::declare_all`)
-in topological order so field references resolve.
+Codegen also runs a small constellation of LLVM-level annotation
+helpers under `optimization/` — branch weights, fast-math flags
+on math-heavy expressions, `nonnull` / `range` / `tbaa` metadata
+on memory ops, function and parameter attributes for inlining and
+tail-call. None of these change semantics; they widen what LLVM
+can prove downstream.
 
 ---
 
-## 7. Labels & naming centralisation
+## 6. State carriers (`ctx/`)
 
-Every LLVM label comes from `crates/axle_codegen/src/labels.rs`:
+Lowering is split into three nested carriers so per-function
+work doesn't fight the borrow checker over module-level data:
 
-```rust
-pub const LL_ENTRY_BB: &str = "entry";
-pub const LL_IF_THEN: &str = "if.then";
-pub const LL_WHILE_HEADER: &str = "while.header";
-pub const LL_HEAP_ALLOC: &str = "heap.alloc";
-// … 60+ constants …
+- **`ModuleCg<'ctx>`** — `Context`, `Module`, `Builder`,
+  `HirTypeMapper`, declared functions, class tables, string
+  globals. Cleared once per `compile`.
+- **`EmitState<'ctx>`** — per-function: `current_class`,
+  `current_this`, `locals`, `params`, `loop_stack`,
+  `defer_stack`, `try_catch_stack`, `cleanup_stack`,
+  `function_uses_arena`, `local_load_cache`, plus block-scoped
+  GEP / heap-pointer caches. Reset at the start of each body.
+- **`ProgramCodegen<'ctx, 'hir>`** — owns the `ModuleCg`, the
+  borrowed `&HirProgram`, the active `EmitState`, and the
+  `StdlibMetadata` used to resolve internal roles
+  (`StringConcat`, `Print`, …) through `AbiResolver`.
 
-pub fn ll_field_gep(i: u32) -> String { format!("f.{}", i) }
-pub fn ll_string_global(id: u32) -> String { format!(".str.{}", id) }
-pub fn ll_tuple_field(i: usize) -> String { format!("t.{}", i) }
-// … factories for indexed labels …
-```
-
-`grep -rn 'format!(".str.' crates/axle_codegen/src` returns zero
-matches outside `labels.rs` itself.
-
-Symbol names (runtime FFI) live in `axle_common::abi::fn_name`
-and `symbol`, resolved through `AbiResolver` so the stdlib build
-can override internal roles.
-
-Function / class naming (`ClassName::method`, `ClassName::__ctor`,
-`ClassName::__dtor`) goes through `axle_hir::naming::{qualify,
-ctor_of, dtor_of, llvm_name, SELF_PARAM_NAME}`.
+`EmitFnCtx` (in `ctx/emit_fn_ctx.rs`) is a transient view used
+by helpers that need a small, fixed slice of state without
+borrowing the whole codegen — a common pattern when calling
+sub-builders from inside a `Builder` borrow.
 
 ---
 
-## 8. State carriers
+## 7. Centralisation invariants
 
-The carrier was split in two so per-function lowering doesn't
-fight the borrow checker over module-level data:
+Three centralisation rules are enforced by `grep`-able convention
+and reviewed by `@reviewer`:
 
-```rust
-// crates/axle_codegen/src/hir_codegen/ctx/program_codegen.rs
+- **All LLVM labels come from `labels.rs`** (`LL_ENTRY_BB`,
+  `LL_IF_THEN`, `LL_WHILE_HEADER`, …, plus `ll_field_gep(i)` /
+  `ll_string_global(id)` / `ll_tuple_field(i)` factories). Inline
+  `format!(".str.{}", i)` outside `labels.rs` is a regression.
+- **All runtime FFI symbols come from `axle_common::abi`** via
+  `AbiResolver`. No raw `"axle_arena_allocate"` / `"axle_print"`
+  string literals outside the ABI module.
+- **All runtime calls go through `RuntimeCall`** in
+  `runtime/call_builder.rs`. The "lookup-or-declare runtime fn +
+  emit call" pattern is consolidated; ad-hoc copies are a
+  regression. Idempotent declaration via
+  `HirCodegen::declare_runtime_fn` is the only allowed escape
+  hatch.
 
-pub(crate) struct ModuleCg<'ctx> {
-    pub(crate) context: &'ctx Context,
-    pub(crate) module: Module<'ctx>,
-    pub(crate) builder: Builder<'ctx>,
-    pub(crate) type_mapper: HirTypeMapper<'ctx>,
+Function and class naming (`ClassName::method`,
+`ClassName::__ctor`, `ClassName::__dtor`) goes through
+`axle_hir::naming::{qualify, ctor_of, dtor_of, llvm_name,
+SELF_PARAM_NAME}` — never hand-mangled at the call site.
 
-    pub(crate) functions: Vec<FunctionValue<'ctx>>,
-    pub(crate) constructors: HashMap<u32, usize>,
-    pub(crate) class_bases: HashMap<u32, Option<u32>>,
-    pub(crate) class_by_name: HashMap<String, u32>,
-    pub(crate) strings: Vec<String>,
-    pub(crate) string_globals: HashMap<u32, GlobalValue<'ctx>>,
-}
+---
 
-pub(crate) struct ProgramCodegen<'ctx, 'hir> {
-    pub(crate) module_cg: ModuleCg<'ctx>,
-    pub(crate) hir: &'hir HirProgram,
-    pub(crate) state: EmitState<'ctx>,    // per-function (see below)
-    pub(crate) stdlib_meta: StdlibMetadata,
-}
+## 8. Type mapping
 
-// crates/axle_codegen/src/hir_codegen/ctx/emit_state.rs
+`hir_codegen/types.rs::HirTypeMapper` is the only place that
+turns `HirType` into a `BasicTypeEnum`. The mapping is
+straightforward (integer widths preserved, `Bool` = `i1`,
+`Char` = `i32` codepoint, opaque `ptr` for heap / arena /
+shared / borrowed / dynamic-array references, `[N x T]` for
+static arrays, anonymous struct for tuples, registered struct
+for `User(TypeId)`, `Nullable<T>` shares `T`'s representation).
+`Range<T>` has no representation today — see §3 stubs.
 
-pub(crate) struct EmitState<'ctx> {
-    pub(crate) current_class: Option<u32>,
-    pub(crate) current_this: Option<u32>,
-    pub(crate) locals: HashMap<u32, slot::LocalSlot<'ctx>>,
-    pub(crate) params: HashMap<u32, slot::ParamSlot<'ctx>>,
-    pub(crate) loop_stack: Vec<LoopContext<'ctx>>,
-    pub(crate) defer_stack: Vec<Vec<HirStmt>>,
-    pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
-    pub(crate) function_uses_arena: bool,
-    pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
-    pub(crate) local_load_cache: HashMap<u32, BasicValueEnum<'ctx>>,
-    // … plus per-block GEP / heap-pointer caches.
-}
-```
-
-Small helper methods:
-
-- `zero_of(ty)` — zero / null constant for any `BasicTypeEnum`.
-- `as_ptr_or_spill(val, label)` — ensures the value is a pointer,
-  spilling into a fresh alloca otherwise.
-- `emit_memset_zero(ptr, st)` — store-const-zero pattern.
-- `current_block_is_terminated()` — used before emitting
-  fall-through branches.
-- `current_function()` — `FunctionValue` of the enclosing body.
-- `if_live(|cg| …)` — skip the closure when the current block is
-  already terminated.
-- `resolve_function(id)` / `resolve_method(class, method)` —
-  bounds-checked id → `FunctionValue` lookup (no mirror table;
-  methods come from `cg.hir.types[class].methods` directly).
-- `declare_runtime_fn(symbol, fn_ty)` — idempotent
-  `module.get_function().or(add_function)`.
-- `flush_pending_defers()` — LIFO-emit the current frame's deferred
-  statements before a `return` / default terminator.
+User struct types are declared in pass 0 in topological order
+so a `struct A { b: B }` resolves `B` before `A`'s body emits.
 
 ---
 
 ## 9. Binary output
 
-`compile_hir_to_binary` goes through `binary::module_to_binary`:
+`compile_hir_to_binary` walks `binary/`:
 
-1. `Module::print_to_string()` optional (debug only).
-2. `TargetMachine::write_to_file(module, FileType::Object, tmp_path)`.
-3. Spawn `lld-link` (Windows MSVC) or `ld.lld` (ELF / Mach-O)
-   with the embedded `axle_stdlib` static lib + the object file.
+1. `Module::print_to_string()` — optional, only when the caller
+   asked for IR-tee.
+2. `TargetMachine::write_to_file(module, FileType::Object, tmp)`
+   from `binary/object.rs`. Target triple comes from
+   `TargetMachine::get_default_triple()` unless the caller set
+   `.with_target(TargetSpec { arch, platform })` (cross-target
+   wired through `target.rs`).
+3. `binary/linker.rs` spawns `lld-link` (Windows MSVC) or
+   `ld.lld` (ELF / Mach-O) with the resolved object + the
+   embedded `axle_stdlib` static lib + system libs from
+   `binary/lib_lookup.rs`.
 
-The target triple comes from `TargetMachine::get_default_triple()`
-unless the caller set `.with_target(TargetSpec { arch, platform })`.
 The `axle_cli` `--emit-*` flags tee out IR / bitcode / asm at
-each stage for inspection.
+each stage for inspection — see [`07-CLI-BUILD.md`](07-CLI-BUILD.md).
 
 ---
 
-## 10. Invariants
+## 10. Invariants (review checklist)
 
-1. **Every dispatcher is exhaustive.** No wildcard match arms on
-   `HirExprKind` / `HirStmtKind` / `HirCallTarget`. A new variant
-   breaks the build in every relevant file until handled.
-2. **Only HIR, no AST.** `axle_codegen` has zero `axle_ast`
-   dependency. Anything the codegen needs must be captured in the
-   HIR.
-3. **No silent fallbacks.** Variants that don't have real
-   lowering return `CodegenError::Unsupported` with a specific
-   feature string. `range_binary` / `lambda` / `async_block`
-   explicitly fail via `stubs.rs`. `lower_llvm_call` on a void
+1. **Every dispatcher is exhaustive.** No wildcard arm on
+   `HirExprKind` / `HirStmtKind` / `HirCallTarget`.
+2. **Only HIR, no AST.** `axle_codegen`'s `Cargo.toml` has zero
+   `axle_ast` dependency. Anything codegen needs must live in HIR.
+3. **No silent fallback.** Variants without lowering return
+   `CodegenError::Unsupported`. `lower_llvm_call` on a void
    callee with non-Unit expected type returns
-   `CodegenError::Internal`.
-4. **All LLVM labels come from `labels.rs`.** `format!("foo.{}", i)`
-   inline is a regression — use or add a factory.
-5. **All runtime FFI symbols come from `axle_common::abi`** via
-   `AbiResolver`. No raw `"axle_arena_allocate"` string literals
-   outside the ABI module.
-6. **All runtime calls go through `RuntimeCall`.** The
-   "lookup-or-declare + build_call" pattern is consolidated; ad-hoc
-   copies are a regression.
+   `CodegenError::Internal` (sema bug, loud-fail).
+4. **All LLVM labels from `labels.rs`.**
+5. **All runtime FFI symbols from `axle_common::abi`.**
+6. **All runtime calls through `RuntimeCall`.**
+7. **All allocations through `HirAllocBuilder`.**
+8. **Per-loop metadata attaches at the latch branch**, never on
+   an arbitrary instruction inside the body.
