@@ -37,16 +37,6 @@ Classés par **gravité** (S = severity, 1 = bloquant prod, 5 = nice‑to‑have
 
 | #   | Chantier                                                                    | S   | Module(s) impacté(s)                                                |
 | --- | --------------------------------------------------------------------------- | --- | ------------------------------------------------------------------- |
-| 01  | **Destructeur perdu** — `convert_destructor` ne pose ni `KindTemplate::Destructor` ni `with_self`. Les destructeurs ressortent en `HirFunctionKind::Free`. | 1 | `sema/hir_builder/function/{builder.rs, mod.rs}` |
-| 02  | **Snapshot de fonction imbriquée incomplet** — `bounds_scope` et `null_scope` ne sont pas sauvegardés/restaurés. Une fn imbriquée pollue le frame parent. | 1 | `sema/hir_builder/ctx/snapshot.rs` |
-| 03  | **`current_this` calculé via `f.params.first()`** au lieu de `f.kind.self_param()`. Régression silencieuse si l'ordre des params change. | 2 | `codegen/hir_codegen/functions/emit_body.rs` |
-| 04  | **`function_body_uses_arena`** — analyse HIR exécutée au codegen, devrait être un champ pré‑calculé sur `HirFunction` par sema. | 2 | `codegen/hir_codegen/functions/arena_reset.rs` |
-| 05  | **`ctor_initializes_all_fields`** — analyse pure HIR (lecture du body du ctor) faite au codegen. À déplacer dans une `analysis::ctor_init_completeness` côté sema. | 2 | `codegen/hir_codegen/alloc/heap.rs` |
-| 06  | **`body_contains_outer_continue`** — analyse HIR (visiteur récursif) au codegen. À pré‑calculer en sema (champ sur `HirForOfStmt`). | 2 | `codegen/hir_codegen/loops/range.rs` |
-| 07  | **`srem_abs_peephole` (~400 L)** — peephole HIR (multi‑stmt) déclenché au codegen alors que la canonical form `abs(x % c)` peut être produite par `transforms::peephole`/`strength_reduce`. | 2 | `codegen/hir_codegen/ops/srem_abs_peephole.rs` |
-| 08  | **`try_lower_array_fill_or_copy`/`idiom.rs` (~500 L)** — reconnaissance de pattern HIR (memset/memcpy) pilotée au codegen. À normaliser en sema (`HirExprKind::ArrayFill`/`ArrayCopy` ou flag sur `HirForOfStmt`). | 2 | `codegen/hir_codegen/loops/idiom.rs` |
-| 09  | **`HirCallTarget::Lambda`/`Import` → `Unsupported` au codegen.** Si la feature n'est pas implémentée, sema doit refuser à la compilation (pas codegen). Sinon les erreurs n'ont pas de span source. | 3 | `codegen/hir_codegen/expr/calls.rs`, `sema/checks/` |
-| 10  | **`HirStmtKind::TryResources/Unset/NestedItem(Type)` → `Unsupported` au codegen.** Idem. À refuser ou à lower côté sema. | 3 | `codegen/hir_codegen/stmt/dispatcher.rs` |
 | 11  | **Erreurs sema en `format!("{:?}", ty)` inline** (`expr/ctrl/mod.rs:63`, `expr/binary/range.rs`). Doit passer par `error/msg/*.rs` + `pretty_type`. | 3 | `sema/hir_builder/expr/ctrl/mod.rs`, `expr/binary/range.rs` |
 | 12  | **Réexports compat (`hir_codegen::mod.rs`)** — 4 blocs `pub(crate) use` qui prétendent être temporaires (`Phase J.1/J.2/J.3/J.5`). Source de confusion permanente. À éliminer en migrant les call sites. | 4 | `codegen/hir_codegen/mod.rs` |
 
@@ -165,394 +155,12 @@ contient un `if x != null` ou un `for of 0..N`.
 > HIR comme un champ ou une table. Codegen lit le résultat, ne le
 > recalcule jamais.
 
-### 3.1 `function_body_uses_arena` — analyse au codegen
+_§3.1 — §3.6 closed: see commits 7cdb081 (§3.1‑§3.3), 16283e1 (§3.4), 006aa54 (§3.5). Sections retired._
 
-**Localisation.** `codegen/hir_codegen/functions/arena_reset.rs:56‑85`.
-
-**Symptôme.** Un `HirVisit` (struct `Detector`) parcourt récursivement
-le body de la fonction pour déterminer si un `HirExprKind::ArenaAlloc`
-est atteignable. Le résultat est stocké dans
-`EmitState::function_uses_arena: Option<bool>` au début de `emit_body`
-puis consulté à chaque `return` / `throw`.
-
-**Pourquoi c'est mal placé.**
-- Le calcul ne dépend que du HIR.
-- Le résultat est un `bool` per-fonction, parfaitement cacheable.
-- Sema a déjà la machinerie d'analyse per‑fonction (`analysis::may_throw`,
-  `analysis::tail_call`, `analysis::purity`, `analysis::termination`).
-
-**Correctif.**
-1. Ajouter un champ `pub uses_arena: bool` sur `HirFunction`.
-2. Ajouter `axle_sema::hir_builder::analysis::arena_usage::compute(&mut HirProgram)`
-   exécuté juste après `analysis::may_throw::compute` dans
-   `build_with_ctx`.
-3. Codegen lit `f.uses_arena` directement, sans visiteur. Le champ
-   `EmitState::function_uses_arena` disparaît, ainsi que
-   `function_body_uses_arena`.
-
-### 3.2 `ctor_initializes_all_fields` — analyse au codegen
-
-**Localisation.** `codegen/hir_codegen/alloc/heap.rs:150‑194`.
-
-**Symptôme.** Pour chaque `heap_alloc` / `stack_alloc` /
-`arena_alloc` / `shared_alloc`, le codegen va chercher le constructeur
-de la classe via `cg.indices.constructors.get(&ty)`, lit le body, et
-décide si toutes les fields sont initialisées au top level pour skipper
-le `memset 0`.
-
-**Pourquoi c'est mal placé.** Pure analyse HIR — lecture du body du
-ctor, classification statique. La donnée intéressante pour codegen est
-*« faut-il poser un memset avant le ctor ? »* : un `bool` par
-`(TypeId, AllocKind)` ou simplement par `TypeId`.
-
-**Correctif.**
-1. Champ `pub ctor_initializes_all_fields: bool` sur le ctor `HirFunction`
-   (rempli par sema pendant `lower_declarations` ou par une nouvelle passe
-   `analysis::ctor_init_completeness`). Alternative : flag sur la classe
-   `HirTypeDef::Class { ..., ctor_inits_all: bool }`.
-2. Codegen consulte `cg.hir.types[ty.0].ctor_inits_all` (ou via un
-   helper sur `cg.indices`).
-
-### 3.3 `body_contains_outer_continue` — visiteur récursif au codegen
-
-**Localisation.** `codegen/hir_codegen/loops/range.rs:159‑220`.
-
-**Symptôme.** Pour chaque `for x of (lo..hi)`, le codegen scanne le
-body pour décider s'il a besoin d'un `update_bb` dédié (présence d'un
-`continue` qui doit pointer vers un BB stable) ou si l'increment peut
-être folded dans le tail du body.
-
-**Correctif.** Champ pré‑calculé sur le statement HIR :
-
-```rust
-// dans axle_hir::stmt
-pub struct HirForOfStmt {
-    // … existant …
-    /// `true` quand le body contient un `continue` qui s'évade
-    /// directement vers ce for-of (pas vers une boucle nested).
-    /// Calculé par sema, conservé sur le statement.
-    pub has_outer_continue: bool,
-}
-```
-
-Sema ajoute une mini‑passe `analysis::loop_shape::compute` qui
-parcourt chaque `HirStmtKind::ForOf` / `ForIn` / `For` / `While` /
-`DoWhile` et alimente le flag. Codegen consulte simplement `s.has_outer_continue`.
-
-### 3.4 `srem_abs_peephole` — peephole multi‑stmt au codegen
-
-**Localisation.** `codegen/hir_codegen/ops/srem_abs_peephole.rs` (402 L).
-
-**Symptôme.** Le pattern :
-
-```axle
-let v = e % c;
-if (v < 0) v = -v;
-```
-
-est matché statement‑par‑statement dans `lower_block` (du dispatcher
-stmt) et collapsé en un seul `@llvm.abs.iN`. Le matcher fait :
-
-- Vérification que stmt[0] est un `VariableDecl` ou `Assign` dont le
-  RHS est un `ArithBinary { op: Mod, ... }`.
-- Vérification que stmt[1] est un `If` sans `else` dont la condition
-  est `Local(v) < 0` et dont le then est `v = 0 - v` ou `v = -v`.
-- Soundness checks sur le type, sur le signe du divisor, etc.
-
-**Pourquoi c'est mal placé.** Le pattern est **structural HIR pur**.
-La forme canonique cible (`abs(x % c)`) peut être produite à
-`transforms::peephole::run` (ou `transforms::strength_reduce::run`)
-en exposant un nouveau builtin `BuiltinId::Abs` ou en synthétisant un
-`HirExprKind::Call(Builtin(abs), [v])`. Le codegen, lui, lower
-seulement la construction canonique.
-
-**Bénéfice secondaire.** Si demain on ajoute un autre peephole HIR
-(par exemple `(x >> 31) ^ x` → `abs(x)`), il vit dans la même passe
-sema, pas en double avec le codegen.
-
-**Correctif détaillé.**
-1. Ajouter `BuiltinId::Abs` dans `axle_hir::builtins`.
-2. Étendre `transforms::peephole` :
-   - Match du pattern statement‑pair `[var/assign mod, if-abs]` ;
-   - Réécriture du couple en un seul `Expression(Assign { target, Call(Builtin(Abs), [Mod(...)]) })`.
-3. Côté codegen, `builtins/mod.rs` route `BuiltinId::Abs` vers le
-   `@llvm.abs.iN` correspondant.
-4. **Suppression** complète de `ops/srem_abs_peephole.rs` côté codegen.
-5. Le `lower_block` de `stmt/dispatcher.rs` perd sa boucle
-   « try peephole then dispatch », ne reste que `for s in stmts { lower(s) }`.
-
-### 3.5 `try_lower_array_fill_or_copy` — idiom recognition au codegen
-
-**Localisation.** `codegen/hir_codegen/loops/idiom.rs` (497 L).
-
-**Symptôme.** Pour `for (i of lo..hi) { arr[i] = expr; }` ou
-`for (i of lo..hi) { dst[i] = src[i]; }`, le codegen tente de matcher
-un `memset` / `memcpy` LLVM intrinsic. C'est ~500 lignes d'analyse
-HIR.
-
-**Correctif.** Trois options, par ordre de pureté croissant :
-
-1. **Mini.** Conserver le code mais déplacer la *décision* (`MemsetIdiom`,
-   `MemcpyIdiom`, `Generic`) dans un champ de `HirForOfStmt`. Codegen
-   consulte le champ et fait la transcription pure.
-2. **Médium (recommandé).** Introduire deux variantes HIR explicites :
-   `HirStmtKind::ArrayFill { dst, range, value }` et
-   `HirStmtKind::ArrayCopy { dst, src, range }`. Sema réécrit les
-   `for-of` qui matchent dans `transforms::array_idioms::run` (à créer).
-   Codegen a deux dispatcheurs propres et triviaux.
-3. **Maxi.** Idem médium mais le matcher est partagé avec un futur
-   `simd::vectorize` qui vit en sema.
-
-L'option **2** est la plus propre et respecte `« sema fait
-l'algorithmique »`. C'est aussi celle qui permettra aux audits
-d'optimisation futurs (loop‑idiom + reduction + SIMD) de ne pas
-dupliquer le matcher.
-
-### 3.6 Récapitulatif — analyses à déplacer en sema
-
-| Aujourd'hui (codegen)             | Demain (sema, champ HIR)                          | Pass sema           |
-| --------------------------------- | ------------------------------------------------- | ------------------- |
-| `function_body_uses_arena(body)`  | `HirFunction::uses_arena: bool`                   | `analysis::arena_usage` |
-| `ctor_initializes_all_fields(ty)` | `HirFunction::ctor_inits_all: bool` (sur le ctor) | `analysis::ctor_init_completeness` |
-| `body_contains_outer_continue`    | `HirForOfStmt::has_outer_continue: bool` (idem ForIn / While / DoWhile / For) | `analysis::loop_shape` |
-| `srem_abs_peephole` (multi‑stmt)  | Réécriture HIR vers `Call(Builtin(Abs), …)`       | `transforms::peephole` (étendu) |
-| `try_lower_array_fill_or_copy`    | `HirStmtKind::ArrayFill` / `ArrayCopy`            | `transforms::array_idioms` (nouveau) |
-
----
 
 ## 4. Bugs structurels & fragilités latentes
 
-### 4.1 `KindTemplate::Destructor` est manquant — destructeurs perdent leur classe
-
-**Fichier.** `sema/hir_builder/function/{builder.rs:38‑43, mod.rs:129‑138}`.
-
-**Détail.** L'enum `KindTemplate` contient `Free`, `Method`, `Constructor`
-mais pas `Destructor`. La fonction `convert_destructor` :
-
-```rust
-pub fn convert_destructor(ctx: &mut LowerCtx, class_name: &str, body: &AstBlock, span: Span)
-    -> HirFunction
-{
-    HirFunctionBuilder::new(ctx, naming::dtor_of(class_name), span)
-        .with_return_type(HirType::Unit)
-        .build(body)
-}
-```
-
-n'appelle ni `with_self`, ni `pin_class`, ni `with_kind`. Donc :
-
-- Le `HirFunction` produit a `kind = HirFunctionKind::Free`.
-- Aucun `self_param`, donc le body ne peut pas accéder à `this.field`.
-- Codegen, qui lit `f.kind.class()` pour décider si on peut accéder à
-  `this`, ne saura jamais que c'est un destructeur.
-
-`HirFunctionKind::Destructor { class, self_param }` existe pourtant
-dans `axle_hir::program.rs:121‑123`. C'est un trou dans la chaîne de
-construction.
-
-**Correctif.**
-
-```rust
-// dans builder.rs
-pub(in super::super) enum KindTemplate {
-    Free,
-    Method(TypeId),
-    Constructor(TypeId),
-    Destructor(TypeId),    // ← ajouter
-}
-
-// puis dans build():
-let kind = match (kind_template, self_param_alloc_id) {
-    (KindTemplate::Free, _) => HirFunctionKind::Free,
-    (KindTemplate::Method(c), Some(sp))      => HirFunctionKind::Method      { class: c, self_param: sp },
-    (KindTemplate::Constructor(c), Some(sp)) => HirFunctionKind::Constructor { class: c, self_param: sp },
-    (KindTemplate::Destructor(c),  Some(sp)) => HirFunctionKind::Destructor  { class: c, self_param: sp },
-    _ => HirFunctionKind::Free,
-};
-
-// dans function/mod.rs
-pub fn convert_destructor(ctx, class_name, body, span) -> HirFunction {
-    let class_type_id = match ctx.lookup_type_or_err(class_name, span) {
-        Some(id) => id,
-        None => return HirFunctionBuilder::new(ctx, naming::dtor_of(class_name), span)
-            .with_return_type(HirType::Unit).build(body),
-    };
-    HirFunctionBuilder::new(ctx, naming::dtor_of(class_name), span)
-        .with_self(class_type_id, true)             // ← il FAUT un self
-        .with_return_type(HirType::Unit)
-        .pin_class(class_type_id)                    // ← pour `this.x` dans le body
-        .with_kind(KindTemplate::Destructor(class_type_id))
-        .build(body)
-}
-```
-
-### 4.2 `save_function_state` oublie `bounds_scope` + `null_scope`
-
-**Fichier.** `sema/hir_builder/ctx/snapshot.rs:25‑118`.
-
-**Détail.** `FunctionSnapshot` capture :
-
-```rust
-scope, current_locals, next_local_id, next_param_id,
-current_class, current_self_param
-```
-
-mais **pas** `bounds_scope` ni `null_scope`. Or ces deux frames sont
-explicitement documentés comme « per‑function » dans `LowerCtx`. Une
-nested‑fn déclarée dans un `if (x != null) { fn helper() { … } }` va
-hériter du `null_scope` parent au lieu de partir vide, et inversement
-au retour le scope du parent peut avoir été mute par la lowering du
-helper.
-
-**Correctif.**
-
-```rust
-pub struct FunctionSnapshot {
-    scope: ScopeEnv,
-    current_locals: Vec<HirLocal>,
-    next_local_id: u32,
-    next_param_id: u32,
-    current_class: Option<TypeId>,
-    current_self_param: Option<ParamId>,
-    bounds_scope: BoundsScope,        // ← ajouter
-    null_scope: NullScope,            // ← ajouter
-}
-
-// save_function_state:
-bounds_scope: std::mem::replace(&mut self.bounds_scope, BoundsScope::new()),
-null_scope:   std::mem::replace(&mut self.null_scope, NullScope::new()),
-
-// restore_function_state:
-self.bounds_scope = snap.bounds_scope;
-self.null_scope = snap.null_scope;
-```
-
-### 4.3 `current_this` calculé via `params.first()`
-
-**Fichier.** `codegen/hir_codegen/functions/emit_body.rs:49‑53`.
-
-**Détail.**
-
-```rust
-emit.state.current_this = if f.kind.class().is_some() {
-    f.params.first().map(|p| p.id.0)
-} else {
-    None
-};
-```
-
-Le commentaire reconnaît que c'est une heuristique (« la stdlib synthesis
-path peut nommer le receiver `this` »). Mais **`HirFunctionKind::Method
-/ Constructor / Destructor` carrient déjà le `self_param: ParamId`** qui
-est l'autorité. Lire `params.first()` est :
-
-- Fragile (toute évolution du layout des params casse silencieusement).
-- Inutile (la donnée existe déjà sur `f.kind`).
-
-**Correctif.**
-
-```rust
-emit.state.current_this = f.kind.self_param().map(|p| p.0);
-emit.state.current_class = f.kind.class().map(|t| t.0);
-```
-
-(`self_param()` existe déjà sur `HirFunctionKind`, ligne 138 de
-`program.rs`.)
-
-### 4.4 Doublon `ForOf` / `ForIn` dans le dispatcher stmt
-
-**Fichier.** `codegen/hir_codegen/stmt/dispatcher.rs:98‑129`.
-
-Les deux variantes ont le même corps :
-
-```rust
-HirStmtKind::ForOf(HirForOfStmt { pattern, iterable, body, vectorize_hint }) => {
-    match &iterable.ty {
-        HirType::Range(elem_ty) => super::loops::for_of_range(cg, pattern, iterable, elem_ty, body, *vectorize_hint),
-        _ => Err(unsupported(msg::UNSUPPORTED_FOR_OVER_NON_RANGE)),
-    }
-}
-HirStmtKind::ForIn(HirForInStmt { pattern, iterable, body, vectorize_hint }) => match &iterable.ty {
-    HirType::Range(elem_ty) => super::loops::for_of_range(cg, pattern, iterable, elem_ty, body, *vectorize_hint),
-    _ => Err(unsupported(msg::UNSUPPORTED_FOR_OVER_NON_RANGE)),
-},
-```
-
-À factoriser dans un `lower_for_of_or_in(cg, pattern, iterable, body, vec)`.
-
-**Plus important encore** : le check « iterable est un Range » est
-**du sema, pas du codegen**. La passe `checks::range_check` émet déjà
-E0517 quand l'iterable n'est pas un Range. Donc le `_ => Err(unsupported(...))`
-est mort dans une compilation sema-clean : il vaut mieux qu'il soit
-`Err(internal_err(...))` parce qu'il signale un bug sema, pas une feature
-manquante.
-
-### 4.5 `EmitState::function_uses_arena: Option<bool>` est une bombe à retardement
-
-L'invariant courant est : `emit_body` met `Some(_)` au début ; tout
-chemin de retour consulte `unwrap_or_else(|| { debug_assert!(false, ...); false })`.
-
-Le `debug_assert!(false, …)` ne firre qu'en debug, et en release on
-retombe silencieusement sur `false`. Si la pré-pass avait dû dire
-`true` mais qu'un nouveau chemin oublie de la déclencher, on perd
-l'arena reset → fuite mémoire en prod.
-
-**Correctif** : déplacer la donnée sur `HirFunction::uses_arena` (déjà
-prévu en §3.1) — pas d'option, un `bool` par fonction, calculé par
-sema, lu directement par codegen.
-
-### 4.6 `Unsupported` au codegen sans span source
-
-**Fichiers concernés.**
-
-```
-codegen/hir_codegen/stmt/dispatcher.rs:149,163,164,170     (TryResources, Unset, NestedItem(Type))
-codegen/hir_codegen/expr/calls.rs:81-83                    (Lambda, Import)
-codegen/hir_codegen/expr/dispatcher.rs:34-42               (Global)
-codegen/hir_codegen/expr/stubs.rs                          (lambda, async_block)
-```
-
-`CodegenError::Unsupported { feature: String }` n'a pas de span (cf.
-`error/mod.rs:62 — pub fn span(&self) -> Option<Span> { None }`). Donc
-si l'utilisateur écrit une closure et compile, il voit :
-
-```
-Unsupported feature: lambda
-```
-
-Sans ligne, sans colonne, sans contexte. C'est inacceptable pour un
-projet « sérieux, pas un jouet ».
-
-**Correctif structurel.** Toute feature non implémentée doit être
-**rejetée par sema** avec un span source et un code d'erreur. Le code
-sema (par exemple un nouveau `checks::unsupported_features`) émet :
-
-```
-error[E0700]: closures are not yet implemented
-  --> file.axle:42:18
-   |
-42 |     let f = (x) => x + 1;
-   |             ^^^^^^^^^^^^
-```
-
-Codegen ne voit ces variantes **jamais** dans une compilation
-sema‑clean ; les arms équivalents deviennent
-`Err(internal_err(msg::*_LEAKED_PAST_SEMA))`.
-
-Pour transition douce : on peut conserver un `Err(unsupported(...))`
-au codegen pendant la migration, mais en y ajoutant un **span carry**
-(`HirExpr::span` / `HirStmt::span`) via une nouvelle variante :
-
-```rust
-// dans error/mod.rs
-pub enum CodegenError {
-    // …
-    Unsupported { feature: String, span: Option<Span> },   // ← span ajouté
-    // …
-}
-```
-
-et `pub fn unsupported_at(feature, span)` factory.
+_§4.1 — §4.6 closed: see commits 7cdb081 (§4.1‑§4.4), 16283e1 (§4.6). §4.5 (EmitState::function_uses_arena) closed by §3.1. Sections retired._
 
 ### 4.7 `cg.hir.types[ty.0 as usize]` lu en boucle, non encapsulé
 
@@ -603,31 +211,7 @@ la lecture cross‑crate. Renommer côté codegen en `freeze()` /
 Au‑delà des analyses HIR explicites (§3), plusieurs comportements
 algorithmiques se cachent dans des fichiers codegen.
 
-### 5.1 `effective_return_type` — promotion `void main` → `i32 main`
-
-**Fichier.** `codegen/hir_codegen/functions/return_policy.rs:18‑24`.
-
-```rust
-pub fn effective_return_type(f: &HirFunction) -> HirType {
-    if f.name == fn_name::MAIN && matches!(f.return_type, HirType::Unit) {
-        HirType::I32
-    } else {
-        f.return_type.clone()
-    }
-}
-```
-
-C'est une **règle de typage** (la signature externe d'`main` n'est pas
-celle déclarée) qu'on cache au fond du codegen. Si on veut un jour
-permettre `fn main() : void` sur cible WASM (où l'entry point peut
-être void), il faudra la **désactiver**. Or la décision dépend de la
-target → c'est une donnée sema, pas codegen.
-
-**Correctif.** Soit ajouter `HirFunction::effective_return_type:
-HirType` (filled by sema en lisant `target_spec`), soit faire la
-promotion dans `lower_declarations` / une nouvelle passe
-`analysis::main_signature::run`. Codegen lit
-`f.effective_return_type` directement.
+### 5.1 `effective_return_type` [DONE — commit 7cdb081 §5.1]
 
 ### 5.2 `is_by_value_scalar` / `call_is_pure` dans `expr/calls.rs`
 
@@ -672,23 +256,7 @@ candidat à instrumenter : ajouter un `assert_eq!(value.ty, target_ty,
 
 ## 6. Responsabilités mal placées / manquantes dans le sema
 
-### 6.1 `HirCallTarget::Lambda` / `Import` non vérifiés
-
-Sema accepte ces variantes (parsing → AST → HIR), mais aucun check
-sema n'émet d'erreur quand elles sont présentes. Le codegen jette un
-`Unsupported`. Ajouter `checks::unsupported_features::run` qui parcourt
-le HIR et émet :
-
-- E0700 (à réserver) — Lambda not yet implemented
-- E0701 — async block at expression position not yet implemented
-- E0702 — Import target unresolved (= la passe de résolution
-  d'imports n'a pas mappé l'import sur une fonction stdlib)
-- E0703 — TryResources not yet implemented
-- E0704 — Unset not yet implemented
-- E0705 — Nested type declaration not yet implemented
-
-Ces codes deviennent visibles à l'utilisateur, avec span, via le canal
-diagnostics standard.
+### 6.1 `HirCallTarget::Lambda` / `Import` non vérifiés [DONE — commit 16283e1]
 
 ### 6.2 La passe `lower_declarations` est une fonction libre, pas un visiteur
 
@@ -2408,28 +1976,7 @@ Pour empêcher la régression :
 > les tests. L'ordre garantit que chaque lot s'appuie sur les invariants
 > du précédent.
 
-### Lot 1 — Bugs structurels (sans nouveau code)
-
-> **Critère d'acceptation.** `cargo test` vert, mêmes tests + 4 nouveaux
-> qui couvrent les bugs §4.1, §4.2, §4.3.
-
-1. **§4.1** — Ajouter `KindTemplate::Destructor(TypeId)` dans
-   `function/builder.rs`. MAJ `convert_destructor` pour appeler
-   `.with_self(class, true).pin_class(class).with_kind(Destructor(class))`.
-2. **§4.2** — Étendre `FunctionSnapshot` avec `bounds_scope` +
-   `null_scope` ; MAJ `save_function_state` / `restore_function_state`.
-3. **§4.3** — Dans `functions/emit_body.rs`, remplacer
-   `f.params.first().map(|p| p.id.0)` par
-   `f.kind.self_param().map(|p| p.0)`.
-4. **§4.4** — Factoriser `ForOf` + `ForIn` dans le dispatcher stmt
-   codegen.
-
-**Tests à ajouter.** Un test sema vérifiant qu'un destructeur
-référencant `this.field` ne lève pas E0002. Un test sema vérifiant
-qu'une fn imbriquée dans un `if (x != null) {}` ne hérite pas du
-narrowing parent. Un test codegen synthétisant un `HirFunctionKind::Method`
-avec `self_param: ParamId(2)` et vérifiant que codegen utilise le bon
-slot.
+### Lot 1 — Bugs structurels [DONE — commit 7cdb081]
 
 ### Lot 2 — Centralisation des messages d'erreur
 
@@ -2462,98 +2009,17 @@ slot.
 4. Phase J.5 (stmt alias).
 5. Suppression complète des blocs `pub(crate) use` dans `mod.rs`.
 
-### Lot 4 — Nouvelles analyses sema (non encore branchées)
+### Lot 4 — Nouvelles analyses sema [DONE — commit 7cdb081]
 
-> **Critère d'acceptation.** Les analyses calculent les bons résultats
-> mais codegen ne les consomme pas encore.
+### Lot 5 — Migration codegen vers les champs HIR pré‑calculés [DONE — commit 7cdb081]
 
-1. **§3.1** — Ajouter champ `HirFunction::uses_arena: bool` (axle_hir).
-   Créer `analysis/arena_usage.rs` (sema). Wire dans
-   `pipeline_orchestration` après `may_throw`.
-2. **§3.2** — Ajouter champ `HirFunction::ctor_inits_all: bool`. Créer
-   `analysis/ctor_init.rs`.
-3. **§3.3** — Ajouter champ `HirForOfStmt::has_outer_continue: bool`
-   (et symétriques). Créer `analysis/loop_shape.rs`.
-4. **§5.1** — Ajouter champ `HirFunction::effective_return_type:
-   HirType`. Créer `analysis/main_signature.rs`.
+### Lot 6 — Peephole srem_abs migré en sema [DONE — commit 16283e1]
 
-Tests : asserts d'invariants dans le pipeline orchestration
-(`debug_assert!(f.uses_arena == legacy_function_body_uses_arena(&f.body))`)
-le temps de la transition. Suppression à lot 6.
+### Lot 7 — Array idioms migrés en sema [DONE — commit 006aa54]
 
-### Lot 5 — Migration codegen vers les champs HIR pré‑calculés
+### Lot 8 — Sema rejette les variantes Unsupported avec span [DONE — commit 16283e1]
 
-> **Critère d'acceptation.** Codegen lit les champs au lieu de
-> recalculer. Le fichier `arena_reset.rs` perd `function_body_uses_arena`,
-> `alloc/heap.rs` perd `ctor_initializes_all_fields`, `loops/range.rs`
-> perd `body_contains_outer_continue`, `return_policy.rs` perd
-> `effective_return_type` (lit le champ).
-
-1. **§3.1** — `arena_reset.rs` consulte `f.uses_arena` directement.
-   Le champ `EmitState::function_uses_arena` disparaît. La fn
-   `function_body_uses_arena` disparaît.
-2. **§3.2** — `alloc/heap.rs` consulte `cg.indices.constructors[ty]
-   .ctor_inits_all` (à exposer via un helper). La fn
-   `ctor_initializes_all_fields` disparaît.
-3. **§3.3** — `loops/range.rs` consulte le HIR, les fns
-   `body_contains_outer_continue` et `stmt_has_outer_continue`
-   disparaissent.
-4. **§5.1** — `return_policy::effective_return_type` devient :
-   `f.effective_return_type.clone()`.
-
-### Lot 6 — Peephole srem_abs migré en sema
-
-> **Critère d'acceptation.** Les tests qui validaient l'émission de
-> `@llvm.abs.iN` passent toujours, par un chemin différent.
-
-1. Ajouter `BuiltinId::Abs` (axle_hir).
-2. Étendre `transforms::peephole::run` (sema) pour matcher la paire
-   `[var/assign mod, if-abs]` et la réécrire en
-   `Expression(Assign { target, Call(Builtin(Abs), [Mod(...)]) })`.
-3. Routes `BuiltinId::Abs` vers `@llvm.abs.iN` dans
-   `builtins/mod.rs` (codegen).
-4. **Suppression** de `ops/srem_abs_peephole.rs` (codegen).
-5. `lower_block` (codegen) perd la boucle multi‑stmt peephole.
-
-### Lot 7 — Array idioms migrés en sema
-
-> **Critère d'acceptation.** Les tests `arena_using_function_emits_*`
-> et idiom passent toujours.
-
-1. Ajouter `HirStmtKind::ArrayFill` + `HirStmtKind::ArrayCopy` (axle_hir).
-2. Créer `transforms::array_idioms::run` (sema).
-3. Codegen lower simplement `ArrayFill` → `@llvm.memset.iN` et
-   `ArrayCopy` → `@llvm.memcpy.iN` (deux fns courtes, ~30 L chacune).
-4. **Suppression** de `loops/idiom.rs` (codegen). 497 L → 0.
-5. `loops/range/mod.rs` perd l'appel à `try_lower_array_fill_or_copy`.
-
-### Lot 8 — Sema rejette les variantes Unsupported avec span
-
-> **Critère d'acceptation.** Compiler un programme avec `let f = (x) =>
-> x + 1;` produit `error[E0700]: ... at file.axle:LINE:COL`. Les
-> codegen `Err(unsupported(...))` correspondants disparaissent.
-
-1. Ajouter codes `E0700‑E0705` dans `error/code.rs`.
-2. Créer `error/msg/unsupported.rs`.
-3. Créer `checks::unsupported_features::run` (sema), wired en phase 2
-   du pipeline (avant les transforms).
-4. Codegen : remplacer `Err(unsupported(...))` par
-   `Err(internal_err(msg::*_LEAKED_PAST_SEMA))` aux 6 sites concernés.
-5. **Suppression** de `expr/stubs.rs` (codegen) si vide.
-
-### Lot 9 — Split de `EmitState`
-
-> **Critère d'acceptation.** `EmitState` est composé de 3 sous‑structs
-> bien nommées. `cg.state.locals` devient `cg.state.bindings.locals`,
-> etc.
-
-1. Créer `ctx/emit_state/{bindings,scope_stacks,block_caches}.rs`.
-2. Migrer les champs un par un. Les lignes deviennent :
-   `cg.state.bindings.locals` / `cg.state.scopes.loop_stack` /
-   `cg.state.caches.local_load_cache`.
-3. `EmitFnCtx::new` appelle `bindings.reset()` + `scopes.reset()` +
-   `caches.reset()` (les trois `Default` sub‑structs).
-4. `assert_per_function_state_clean()` consulte `scopes.assert_clean()`.
+### Lot 9 — Split de `EmitState` [DONE — commit 7982243]
 
 ### Lot 10 — Split des fichiers > 350 L
 
@@ -2567,16 +2033,7 @@ Pour chaque fichier listé en §8 :
 3. `mod.rs` du sous‑dossier ré‑exporte la même API publique.
 4. Lancer `cargo check` puis `cargo test`.
 
-### Lot 11 — Split de `LowerCtx` en `LowerCtx + FunctionCtx`
-
-> **Critère d'acceptation.** `LowerCtx` ne contient plus que de l'état
-> per‑programme. Les champs per‑fonction vivent dans `LowerCtx::fn_ctx:
-> FunctionCtx`. `save_function_state` / `restore_function_state` font
-> juste `mem::replace` sur `fn_ctx`.
-
-C'est le plus invasif (touche tous les call sites de
-`ctx.scope` / `ctx.current_locals` / `ctx.current_class`). À faire en
-dernier, en une PR mécanique.
+### Lot 11 — Split de `LowerCtx` en `LowerCtx + FunctionCtx` [DONE — commit 7982243]
 
 ### Lot 12 — Renommage `ProgramCodegen → ProgramCg` + `mcg → cg.module`
 

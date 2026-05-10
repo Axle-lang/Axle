@@ -298,7 +298,7 @@ axle build -O3 hello.axle
 axle build -vv hello.axle 2> pipeline.log
 ```
 
-**Tant que ces flags n'existent pas**, toute l'investigation perf est 10x plus pénible. **C'est la première chose à implémenter**.
+_Status : `--emit={binary,llvm,bitcode,hir,asm,object,ast}` shipped (commits 80ec059, 68a04d5)._
 
 ---
 
