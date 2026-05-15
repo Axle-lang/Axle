@@ -240,6 +240,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
 
         // Sub-expression holders.
         HirExprKind::Field(f) | HirExprKind::SafeField(f) => v.visit_expr(&f.receiver),
+        HirExprKind::TupleAccess { base, .. } => v.visit_expr(base),
         HirExprKind::Index(i) => {
             v.visit_expr(&i.receiver);
             v.visit_expr(&i.idx);
@@ -622,6 +623,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         | HirExprKind::Error => {}
 
         HirExprKind::Field(f) | HirExprKind::SafeField(f) => v.visit_expr(&mut f.receiver),
+        HirExprKind::TupleAccess { base, .. } => v.visit_expr(base),
         HirExprKind::Index(i) => {
             v.visit_expr(&mut i.receiver);
             v.visit_expr(&mut i.idx);

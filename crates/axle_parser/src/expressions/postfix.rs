@@ -13,6 +13,31 @@ impl Parser {
         start: Span,
     ) -> Result<Expression, ParseError> {
         self.advance(); // consume .
+
+        // `expr.0` / `expr.1` — a numeric selector is a tuple element
+        // access, not a named field. The lexer never produces a
+        // negative `IntLiteral` (a leading `-` is its own token), so
+        // the only invalid case here is an index too large for `u32`.
+        if let Token::IntLiteral(n) = self.peek() {
+            self.advance();
+            let span = start.merge(self.previous_span());
+            if !(0..=i64::from(u32::MAX)).contains(&n) {
+                return Err(self.error(crate::messages::ERR_TUPLE_INDEX_TOO_LARGE));
+            }
+            return Ok(self.make_expr(
+                ExpressionKind::TupleAccess {
+                    object: Box::new(left),
+                    index: n as u32,
+                },
+                span,
+            ));
+        }
+        // `x.0.1` lexes the `0.1` as a single float literal, so a
+        // float after `.` can only be this mistake — point the user
+        // at the `(x.0).1` form rather than a cryptic parse error.
+        if matches!(self.peek(), Token::FloatLiteral(_)) {
+            return Err(self.error(crate::messages::ERR_TUPLE_CHAINED_ACCESS_AMBIGUOUS));
+        }
         let field = self.expect_identifier()?;
         // Check if method call
         if self.check(&Token::LParen) {
