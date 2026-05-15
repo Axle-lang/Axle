@@ -1,5 +1,7 @@
 // EXPECTED_EXIT: 0
 // ArrayList<i64> grown in a loop, summed back by index.
+use std::collections::ArrayList;
+
 fn main() : i32 throws IndexOutOfBoundsException {
     let l : ArrayList<i64> = new ArrayList<i64>()
     let i : i64 = 0;

@@ -1,5 +1,7 @@
 // EXPECTED_EXIT: 0
 // HashSet<string> — string membership.
+use std::collections::HashSet;
+
 fn main() : i32 {
     let s : HashSet<string> = new HashSet<string>()
     if (!s.add("red"))     { return 1; }

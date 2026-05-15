@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // HashMap<i64, string> — string values across the generic FFI.
-use std::text::stringEquals;
+use std::collections::HashMap;
 
 fn main() : i32 throws NoSuchElementException {
     let m : HashMap<i64, string> = new HashMap<i64, string>()
@@ -9,8 +9,8 @@ fn main() : i32 throws NoSuchElementException {
     m.put(3, "three")
 
     if (m.size() != 3)                       { return 1; }
-    if (!stringEquals(m.get(1), "one"))      { return 2; }
-    if (!stringEquals(m.get(3), "three"))    { return 3; }
+    if (!m.get(1).equals("one"))      { return 2; }
+    if (!m.get(3).equals("three"))    { return 3; }
     if (!m.containsKey(2))                   { return 4; }
     if (m.containsKey(99))                   { return 5; }
 

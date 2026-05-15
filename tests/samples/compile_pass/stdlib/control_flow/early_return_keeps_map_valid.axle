@@ -1,6 +1,8 @@
 // EXPECTED_EXIT: 0
 // An early return out of a loop that holds a collection handle —
 // the handle is single-owner, nothing to clean up, exit is clean.
+use std::collections::HashMap;
+
 fn first_over(m : HashMap<i64, i64>, threshold : i64) : i64 throws NoSuchElementException {
     let i : i64 = 0;
     while (i < 100) {

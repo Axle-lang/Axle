@@ -2,6 +2,8 @@
 // `HashMap.get` on an absent key throws NoSuchElementException;
 // the caller catches it. Exercises the post-call exception poll
 // after a native stdlib method that declares `throws`.
+use std::collections::HashMap;
+
 fn lookup(m : HashMap<i64, i64>, k : i64) : i64 throws NoSuchElementException {
     return m.get(k);
 }

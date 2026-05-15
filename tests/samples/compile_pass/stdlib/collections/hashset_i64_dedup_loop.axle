@@ -1,5 +1,7 @@
 // EXPECTED_EXIT: 0
 // HashSet<i64> dedup under a loop that re-inserts the same keys.
+use std::collections::HashSet;
+
 fn main() : i32 {
     let s : HashSet<i64> = new HashSet<i64>()
     let i : i64 = 0;

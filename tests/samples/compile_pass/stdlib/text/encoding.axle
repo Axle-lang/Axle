@@ -6,13 +6,12 @@ use std::text::encoding::base64Encode;
 use std::text::encoding::base64Decode;
 use std::text::encoding::base64UrlEncode;
 use std::text::encoding::base64UrlDecode;
-use std::text::stringEquals;
 
 fn main() : i32 throws ParseException {
-    if (!stringEquals(hexEncode("Hi"), "4869"))               { return 1; }
-    if (!stringEquals(hexDecode("4869"), "Hi"))               { return 2; }
-    if (!stringEquals(base64Encode("hello"), "aGVsbG8="))     { return 3; }
-    if (!stringEquals(base64Decode("aGVsbG8="), "hello"))     { return 4; }
-    if (!stringEquals(base64UrlDecode(base64UrlEncode("a/b+c")), "a/b+c")) { return 5; }
+    if (!hexEncode("Hi").equals("4869"))               { return 1; }
+    if (!hexDecode("4869").equals("Hi"))               { return 2; }
+    if (!base64Encode("hello").equals("aGVsbG8="))     { return 3; }
+    if (!base64Decode("aGVsbG8=").equals("hello"))     { return 4; }
+    if (!base64UrlDecode(base64UrlEncode("a/b+c")).equals("a/b+c")) { return 5; }
     return 0;
 }

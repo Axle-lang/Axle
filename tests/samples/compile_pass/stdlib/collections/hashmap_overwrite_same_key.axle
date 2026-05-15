@@ -1,5 +1,7 @@
 // EXPECTED_EXIT: 0
 // Overwriting a key keeps size stable and returns the latest value.
+use std::collections::HashMap;
+
 fn main() : i32 throws NoSuchElementException {
     let m : HashMap<i64, i64> = new HashMap<i64, i64>()
     m.put(5, 1)

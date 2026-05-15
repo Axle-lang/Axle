@@ -1,5 +1,7 @@
 // EXPECTED_EXIT: 0
 // clear() empties an ArrayList; it stays usable afterwards.
+use std::collections::ArrayList;
+
 fn main() : i32 {
     let l : ArrayList<i64> = new ArrayList<i64>()
     l.add(1)

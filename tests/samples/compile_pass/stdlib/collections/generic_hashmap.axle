@@ -1,5 +1,6 @@
 // EXPECTED_EXIT: 0
 // HashMap<string, i64> round-trip with missing-key throw.
+use std::collections::HashMap;
 
 fn main() : i32 throws NoSuchElementException {
     let m : HashMap<string, i64> = new HashMap<string, i64>()

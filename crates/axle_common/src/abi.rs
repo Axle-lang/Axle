@@ -520,9 +520,10 @@ pub mod fn_name {
     pub const PRINTF_LD: &str = "axle_printf_ld"; // format + i64
     pub const PRINTF_F: &str = "axle_printf_f"; // format + float
 
-    // I/O functions (builtins, not extern C — handled directly by codegen)
-    pub const PRINT: &str = "print";
-    pub const PRINTLN: &str = "println";
+    // `__`-prefixed so `id_for("println")` returns `None` — user code
+    // reaches the dispatch only via `Console.{print,println}(...)`.
+    pub const PRINT: &str = "__print";
+    pub const PRINTLN: &str = "__println";
 
     /// `abs(x)` — integer absolute value, lowered to `@llvm.abs.iN`.
     /// Synthesised by sema's `transforms::peephole::run` when it

@@ -1,5 +1,7 @@
 // EXPECTED_EXIT: 0
 // HashMap<string,i64> — string-keyed lookups.
+use std::collections::HashMap;
+
 fn main() : i32 throws NoSuchElementException {
     let m : HashMap<string, i64> = new HashMap<string, i64>()
     m.put("alpha", 1)

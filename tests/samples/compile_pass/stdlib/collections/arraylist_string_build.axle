@@ -1,5 +1,7 @@
 // EXPECTED_EXIT: 0
 // ArrayList<string> — append + index round-trip.
+use std::collections::ArrayList;
+
 fn main() : i32 throws IndexOutOfBoundsException {
     let l : ArrayList<string> = new ArrayList<string>()
     l.add("one")

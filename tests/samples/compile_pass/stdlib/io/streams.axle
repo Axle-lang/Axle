@@ -3,20 +3,23 @@
 // FileInputStream / FileOutputStream / ByteArrayInputStream /
 // ByteArrayOutputStream.
 use std::io::File;
-use std::text::stringEquals;
+use std::io::FileInputStream;
+use std::io::FileOutputStream;
+use std::io::ByteArrayInputStream;
+use std::io::ByteArrayOutputStream;
 
 fn main() : i32 throws IOException {
     // ── ByteArrayOutputStream + ByteArrayInputStream.
     let baos : ByteArrayOutputStream = new ByteArrayOutputStream()
     baos.write("alpha ")
     baos.write("beta")
-    if (!stringEquals(baos.toString(), "alpha beta")) { return 1; }
+    if (!baos.toString().equals("alpha beta")) { return 1; }
     if (baos.size() != 10) { return 2; }
 
     let bais : ByteArrayInputStream = new ByteArrayInputStream("abcdef")
-    if (!stringEquals(bais.read(3), "abc"))   { return 3; }
+    if (!bais.read(3).equals("abc"))   { return 3; }
     if (bais.available() != 3)                { return 4; }
-    if (!stringEquals(bais.readAll(), "def")) { return 5; }
+    if (!bais.readAll().equals("def")) { return 5; }
     bais.reset()
     if (bais.available() != 6)                { return 6; }
 
@@ -27,7 +30,7 @@ fn main() : i32 throws IOException {
     fos.close()
 
     let fis : FileInputStream = new FileInputStream(path)
-    if (!stringEquals(fis.readAll(), "stream test")) { return 7; }
+    if (!fis.readAll().equals("stream test")) { return 7; }
     fis.close()
 
     let f : File = new File(path)

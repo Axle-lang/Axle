@@ -110,17 +110,19 @@ ParseException                = "std/lang"
 #      the class eagerly so user code reaches it by bare name —
 #      no `use std::module::ClassName;` required.
 #   2. **Builtin-method routing** : when user code calls
-#      `Class.method(args)`, sema checks if `method` matches a
-#      `BuiltinId` (`print`, `println`, …) ; if it does, the call
-#      lowers through the codegen's typed-variadic dispatch
-#      instead of an FFI-symbol-per-overload. Methods that don't
-#      match a builtin fall through to the regular handle FFI.
+#      `Class.method(args)`, sema looks up the `__`-prefixed
+#      dispatch id (`__println`, `__print`, …) ; if it exists,
+#      the call lowers through the codegen's typed-variadic
+#      dispatch instead of an FFI-symbol-per-overload. Methods
+#      that don't match fall through to the regular handle FFI.
 #
-# Side effect : every method name on a builtin class that
-# matches a `BuiltinId` is hidden from bare-name resolution —
-# `println(x)` outside `Console.println(x)` surfaces as
-# `E0002 undefined variable` rather than silently picking up
-# the legacy free fn.
+# The `__` prefix on the dispatch ids — combined with the
+# reserved-prefix rule on user identifiers — means the
+# unsuffixed names (`println`, `print`) genuinely do not exist
+# in the user namespace : `id_for("println")` returns `None`,
+# so there is nothing to "mask". `println(x)` outside
+# `Console.println(x)` surfaces as
+# `E0002 Undefined function: println`.
 #
 # Only the system/process facades stay here. Library classes need
 # an explicit `use`:

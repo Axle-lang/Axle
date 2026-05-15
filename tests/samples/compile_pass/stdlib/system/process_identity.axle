@@ -9,8 +9,6 @@ use std::system::process::programName;
 use std::system::process::argc;
 use std::system::process::hasEnv;
 use std::system::process::envOrDefault;
-use std::text::stringLength;
-use std::text::stringEquals;
 
 fn main() : i32 {
     if (pid() <= 0)        { return 1; }
@@ -19,12 +17,12 @@ fn main() : i32 {
     if (parentPid() < 0)   { return 2; }
     if (argc() < 1)        { return 3; }
 
-    if (stringLength(cwd()) == 0)         { return 4; }
-    if (stringLength(programName()) == 0) { return 5; }
+    if (cwd().length() == 0)         { return 4; }
+    if (programName().length() == 0) { return 5; }
 
     // A variable that cannot exist → hasEnv false, envOrDefault falls back.
     if (hasEnv("AXLE_DEFINITELY_UNSET_VAR")) { return 6; }
     let v : string = envOrDefault("AXLE_DEFINITELY_UNSET_VAR", "fallback");
-    if (!stringEquals(v, "fallback")) { return 7; }
+    if (!v.equals("fallback")) { return 7; }
     return 0;
 }

@@ -5,7 +5,6 @@ use std::system::cli::argParseFlag;
 use std::system::cli::argParseOption;
 use std::system::cli::argHasOption;
 use std::system::cli::argFirstPositional;
-use std::text::stringLength;
 
 fn main() : i32 {
     // A flag the harness never passes must be absent.
@@ -13,7 +12,7 @@ fn main() : i32 {
     if (argHasOption("definitely-not-an-option")) { return 2; }
 
     // Missing option yields "" per the contract.
-    if (stringLength(argParseOption("definitely-not-an-option")) != 0) { return 3; }
+    if (argParseOption("definitely-not-an-option").length() != 0) { return 3; }
 
     // No positional args passed by the harness → -1.
     if (argFirstPositional() != -1) { return 4; }

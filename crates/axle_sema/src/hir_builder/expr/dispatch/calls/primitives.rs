@@ -28,41 +28,41 @@ use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
 fn lookup_string_method(method: &str) -> Option<(&'static str, HirType)> {
     Some(match method {
         // ── Length / emptiness ─────────────────────────────
-        "length" => ("stringLength", HirType::I32),
-        "isEmpty" => ("stringIsEmpty", HirType::Bool),
-        "isBlank" => ("stringIsBlank", HirType::Bool),
+        "length" => ("__stringLength", HirType::I32),
+        "isEmpty" => ("__stringIsEmpty", HirType::Bool),
+        "isBlank" => ("__stringIsBlank", HirType::Bool),
         // ── Slicing ────────────────────────────────────────
-        "substring" => ("stringSubstring", HirType::String),
-        "substringFrom" => ("stringSubstringFrom", HirType::String),
+        "substring" => ("__stringSubstring", HirType::String),
+        "substringFrom" => ("__stringSubstringFrom", HirType::String),
         // ── Whitespace / case ──────────────────────────────
-        "trim" => ("stringTrim", HirType::String),
-        "trimStart" => ("stringTrimStart", HirType::String),
-        "trimEnd" => ("stringTrimEnd", HirType::String),
-        "toLowerCase" => ("stringToLowerCase", HirType::String),
-        "toUpperCase" => ("stringToUpperCase", HirType::String),
+        "trim" => ("__stringTrim", HirType::String),
+        "trimStart" => ("__stringTrimStart", HirType::String),
+        "trimEnd" => ("__stringTrimEnd", HirType::String),
+        "toLowerCase" => ("__stringToLowerCase", HirType::String),
+        "toUpperCase" => ("__stringToUpperCase", HirType::String),
         // ── Search ─────────────────────────────────────────
-        "startsWith" => ("stringStartsWith", HirType::Bool),
-        "endsWith" => ("stringEndsWith", HirType::Bool),
-        "contains" => ("stringContains", HirType::Bool),
-        "indexOf" => ("stringIndexOf", HirType::I32),
-        "lastIndexOf" => ("stringLastIndexOf", HirType::I32),
+        "startsWith" => ("__stringStartsWith", HirType::Bool),
+        "endsWith" => ("__stringEndsWith", HirType::Bool),
+        "contains" => ("__stringContains", HirType::Bool),
+        "indexOf" => ("__stringIndexOf", HirType::I32),
+        "lastIndexOf" => ("__stringLastIndexOf", HirType::I32),
         // ── Transformation ─────────────────────────────────
-        "replace" => ("stringReplace", HirType::String),
-        "repeat" => ("stringRepeat", HirType::String),
-        "concat" => ("stringConcat", HirType::String),
-        "reverse" => ("stringReverse", HirType::String),
+        "replace" => ("__stringReplace", HirType::String),
+        "repeat" => ("__stringRepeat", HirType::String),
+        "concat" => ("__stringConcat", HirType::String),
+        "reverse" => ("__stringReverse", HirType::String),
         // ── Comparison ─────────────────────────────────────
-        "equals" => ("stringEquals", HirType::Bool),
-        "equalsIgnoreCase" => ("stringEqualsIgnoreCase", HirType::Bool),
-        "compareTo" => ("stringCompare", HirType::I32),
+        "equals" => ("__stringEquals", HirType::Bool),
+        "equalsIgnoreCase" => ("__stringEqualsIgnoreCase", HirType::Bool),
+        "compareTo" => ("__stringCompare", HirType::I32),
         // ── Character access ───────────────────────────────
-        "charAt" => ("stringCharAt", HirType::I32),
-        "charCodeAt" => ("stringCharAt", HirType::I32),
+        "charAt" => ("__stringCharAt", HirType::I32),
+        "charCodeAt" => ("__stringCharAt", HirType::I32),
         // ── Padding ────────────────────────────────────────
-        "padStart" => ("stringPadStart", HirType::String),
-        "padEnd" => ("stringPadEnd", HirType::String),
+        "padStart" => ("__stringPadStart", HirType::String),
+        "padEnd" => ("__stringPadEnd", HirType::String),
         // ── Hash ───────────────────────────────────────────
-        "hashCode" => ("stringHashCode", HirType::I32),
+        "hashCode" => ("__stringHashCode", HirType::I32),
         _ => return None,
     })
 }
@@ -76,10 +76,10 @@ fn lookup_numeric_method(receiver_ty: &HirType, method: &str) -> Option<(&'stati
         return None;
     }
     Some(match receiver_ty {
-        HirType::I32 => ("i32ToString", HirType::String),
-        HirType::I64 => ("i64ToString", HirType::String),
-        HirType::F64 => ("f64ToString", HirType::String),
-        HirType::Bool => ("boolToString", HirType::String),
+        HirType::I32 => ("__i32ToString", HirType::String),
+        HirType::I64 => ("__i64ToString", HirType::String),
+        HirType::F64 => ("__f64ToString", HirType::String),
+        HirType::Bool => ("__boolToString", HirType::String),
         _ => return None,
     })
 }

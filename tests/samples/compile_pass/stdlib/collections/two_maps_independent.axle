@@ -1,6 +1,8 @@
 // EXPECTED_EXIT: 0
 // Two distinct HashMap handles must not alias — direct-pointer
 // handles are independent allocations.
+use std::collections::HashMap;
+
 fn main() : i32 throws NoSuchElementException {
     let a : HashMap<i64, i64> = new HashMap<i64, i64>()
     let b : HashMap<i64, i64> = new HashMap<i64, i64>()

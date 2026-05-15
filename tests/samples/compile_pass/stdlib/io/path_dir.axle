@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // std/path::Path — directory ops: mkdir / isDirectory / rename / copy / delete.
-use std::text::stringEquals;
+use std::io::path::Path;
 
 fn main() : i32 throws IOException {
     let dir : Path = Path.from("axle_sample_path_dir")
@@ -13,7 +13,7 @@ fn main() : i32 throws IOException {
     file.copy("axle_sample_path_dir/b.txt")
     let copied : Path = dir.join("b.txt")
     if (!copied.exists())                     { return 3; }
-    if (!stringEquals(copied.readText(), "data")) { return 4; }
+    if (!copied.readText().equals("data")) { return 4; }
 
     copied.rename("axle_sample_path_dir/c.txt")
     let renamed : Path = dir.join("c.txt")

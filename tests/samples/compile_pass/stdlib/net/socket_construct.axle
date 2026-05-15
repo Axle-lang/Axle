@@ -2,6 +2,7 @@
 // Smoke-test std/net::Socket / ServerSocket construction — the
 // handle-backed ctors and non-throwing accessors. No connect()/bind()
 // so no real network access is required.
+use std::net::ServerSocket;
 
 fn main() : i32 {
     // Socket ctor surfaces host/port through accessors.

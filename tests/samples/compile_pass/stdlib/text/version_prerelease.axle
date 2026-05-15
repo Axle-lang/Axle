@@ -3,13 +3,12 @@
 use std::text::version::versionPrerelease;
 use std::text::version::versionBuild;
 use std::text::version::versionCompare;
-use std::text::stringEquals;
 
 fn main() : i32 throws ParseException {
-    if (!stringEquals(versionPrerelease("1.0.0-alpha"), "alpha")) { return 1; }
-    if (!stringEquals(versionPrerelease("1.0.0"), ""))            { return 2; }
-    if (!stringEquals(versionBuild("1.0.0+build5"), "build5"))    { return 3; }
-    if (!stringEquals(versionBuild("1.0.0"), ""))                 { return 4; }
+    if (!versionPrerelease("1.0.0-alpha").equals("alpha")) { return 1; }
+    if (!versionPrerelease("1.0.0").equals(""))            { return 2; }
+    if (!versionBuild("1.0.0+build5").equals("build5"))    { return 3; }
+    if (!versionBuild("1.0.0").equals(""))                 { return 4; }
     // prerelease sorts before release
     if (versionCompare("1.0.0-alpha", "1.0.0") >= 0)              { return 5; }
     if (versionCompare("1.0.0-alpha", "1.0.0-beta") >= 0)         { return 6; }

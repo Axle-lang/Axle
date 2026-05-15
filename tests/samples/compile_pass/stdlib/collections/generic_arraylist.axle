@@ -1,6 +1,7 @@
 // EXPECTED_EXIT: 0
 // End-to-end smoke-test for ArrayList<T> monomorphisation:
 // sema instantiation + per-T FFI mangling + Rust impl.
+use std::collections::ArrayList;
 
 fn main() : i32 throws IndexOutOfBoundsException {
     let lst : ArrayList<i32> = new ArrayList<i32>()

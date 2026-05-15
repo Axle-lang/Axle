@@ -2,7 +2,6 @@
 // std/io::PrintWriter — formatted file-output writer roundtrip.
 use std::io::File;
 use std::io::PrintWriter;
-use std::text::stringEquals;
 
 fn main() : i32 throws IOException {
     let path : string = "axle_sample_print_writer.tmp"
@@ -15,7 +14,7 @@ fn main() : i32 throws IOException {
 
     let f : File = new File(path)
     if (!f.exists())                            { return 1; }
-    if (!stringEquals(f.readAll(), "line one\nline two\n")) { return 2; }
+    if (!f.readAll().equals("line one\nline two\n")) { return 2; }
     f.delete()
     if (f.exists())                             { return 3; }
     return 0;

@@ -3,7 +3,6 @@
 // Uses a temp file relative to cwd; the harness runs binaries in a
 // scratch directory so collisions are unlikely.
 use std::io::File;
-use std::text::stringEquals;
 
 fn main() : i32 throws IOException {
     let path : string = "axle_sample_file_io.tmp"
@@ -11,7 +10,7 @@ fn main() : i32 throws IOException {
     f.writeAll("hello stdlib")
     if (!f.exists())                        { return 1; }
     if (f.length() != 12)                   { return 2; }
-    if (!stringEquals(f.readAll(), "hello stdlib")) { return 3; }
+    if (!f.readAll().equals("hello stdlib")) { return 3; }
     f.delete()
     if (f.exists())                         { return 4; }
     return 0;

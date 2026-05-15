@@ -1,5 +1,6 @@
 // EXPECTED_EXIT: 0
 // HashSet<i32> deduplication.
+use std::collections::HashSet;
 
 fn main() : i32 {
     let s : HashSet<i32> = new HashSet<i32>()

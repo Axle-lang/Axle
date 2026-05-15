@@ -1,5 +1,7 @@
 // EXPECTED_EXIT: 0
 // ArrayList<f64> — f64 mono dimension round-trip.
+use std::collections::ArrayList;
+
 fn main() : i32 throws IndexOutOfBoundsException {
     let l : ArrayList<f64> = new ArrayList<f64>()
     l.add(1.5)

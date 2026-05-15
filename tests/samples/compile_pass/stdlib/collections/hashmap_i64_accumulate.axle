@@ -1,6 +1,8 @@
 // EXPECTED_EXIT: 0
 // HashMap<i64,i64> filled in a loop, then summed back via get —
 // exercises the direct-pointer handle + ahash on the hot path.
+use std::collections::HashMap;
+
 fn main() : i32 throws NoSuchElementException {
     let m : HashMap<i64, i64> = new HashMap<i64, i64>()
     let i : i64 = 0;

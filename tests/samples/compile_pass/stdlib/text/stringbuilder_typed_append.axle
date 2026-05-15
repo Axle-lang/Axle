@@ -1,18 +1,17 @@
 // EXPECTED_EXIT: 0
 // std/text — StringBuilder typed appends (i64, f64, bool).
-use std::text::stringEquals;
-use std::text::stringContains;
+use std::text::StringBuilder;
 
 fn main() : i32 {
     let sb : StringBuilder = new StringBuilder()
     sb.appendI64(9000000000)
     sb.append(" ")
     sb.appendBool(true)
-    if (!stringContains(sb.toString(), "9000000000")) { return 1; }
-    if (!stringContains(sb.toString(), "true"))       { return 2; }
+    if (!sb.toString().contains("9000000000")) { return 1; }
+    if (!sb.toString().contains("true"))       { return 2; }
 
     let sb2 : StringBuilder = new StringBuilder()
     sb2.appendF64(1.5)
-    if (!stringContains(sb2.toString(), "1.5"))       { return 3; }
+    if (!sb2.toString().contains("1.5"))       { return 3; }
     return 0;
 }

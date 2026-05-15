@@ -34,17 +34,17 @@ fn __axle_stdlib_text___string_concat(a: AxleString, b: AxleString) -> AxleStrin
 // ─── Length / classification ────────────────────────────────
 
 #[axle_native]
-fn __axle_stdlib_text_stringLength(s: AxleString) -> i32 {
+fn __axle_stdlib_text___stringLength(s: AxleString) -> i32 {
     s.as_str().chars().count().min(i32::MAX as usize) as i32
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringIsEmpty(s: AxleString) -> bool {
+fn __axle_stdlib_text___stringIsEmpty(s: AxleString) -> bool {
     s.as_str().is_empty()
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringIsBlank(s: AxleString) -> bool {
+fn __axle_stdlib_text___stringIsBlank(s: AxleString) -> bool {
     s.as_str().chars().all(|c| c.is_whitespace())
 }
 
@@ -65,7 +65,7 @@ fn char_byte_index(s: &str, char_idx: usize) -> Option<usize> {
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringSubstring(
+fn __axle_stdlib_text___stringSubstring(
     s: AxleString,
     start: i32,
     end: i32,
@@ -95,7 +95,7 @@ fn __axle_stdlib_text_stringSubstring(
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringSubstringFrom(
+fn __axle_stdlib_text___stringSubstringFrom(
     s: AxleString,
     start: i32,
     err: *mut AxleException,
@@ -123,49 +123,49 @@ fn __axle_stdlib_text_stringSubstringFrom(
 // ─── Whitespace / case ──────────────────────────────────────
 
 #[axle_native]
-fn __axle_stdlib_text_stringTrim(s: AxleString) -> AxleString {
+fn __axle_stdlib_text___stringTrim(s: AxleString) -> AxleString {
     AxleString::from_rust(s.as_str().trim().to_string())
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringTrimStart(s: AxleString) -> AxleString {
+fn __axle_stdlib_text___stringTrimStart(s: AxleString) -> AxleString {
     AxleString::from_rust(s.as_str().trim_start().to_string())
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringTrimEnd(s: AxleString) -> AxleString {
+fn __axle_stdlib_text___stringTrimEnd(s: AxleString) -> AxleString {
     AxleString::from_rust(s.as_str().trim_end().to_string())
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringToLowerCase(s: AxleString) -> AxleString {
+fn __axle_stdlib_text___stringToLowerCase(s: AxleString) -> AxleString {
     AxleString::from_rust(s.as_str().to_lowercase())
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringToUpperCase(s: AxleString) -> AxleString {
+fn __axle_stdlib_text___stringToUpperCase(s: AxleString) -> AxleString {
     AxleString::from_rust(s.as_str().to_uppercase())
 }
 
 // ─── Search ────────────────────────────────────────────────
 
 #[axle_native]
-fn __axle_stdlib_text_stringStartsWith(s: AxleString, prefix: AxleString) -> bool {
+fn __axle_stdlib_text___stringStartsWith(s: AxleString, prefix: AxleString) -> bool {
     s.as_str().starts_with(prefix.as_str())
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringEndsWith(s: AxleString, suffix: AxleString) -> bool {
+fn __axle_stdlib_text___stringEndsWith(s: AxleString, suffix: AxleString) -> bool {
     s.as_str().ends_with(suffix.as_str())
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringContains(s: AxleString, sub: AxleString) -> bool {
+fn __axle_stdlib_text___stringContains(s: AxleString, sub: AxleString) -> bool {
     s.as_str().contains(sub.as_str())
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringIndexOf(s: AxleString, sub: AxleString) -> i32 {
+fn __axle_stdlib_text___stringIndexOf(s: AxleString, sub: AxleString) -> i32 {
     s.as_str()
         .find(sub.as_str())
         .map(|b| {
@@ -176,7 +176,7 @@ fn __axle_stdlib_text_stringIndexOf(s: AxleString, sub: AxleString) -> i32 {
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringLastIndexOf(s: AxleString, sub: AxleString) -> i32 {
+fn __axle_stdlib_text___stringLastIndexOf(s: AxleString, sub: AxleString) -> i32 {
     s.as_str()
         .rfind(sub.as_str())
         .map(|b| s.as_str()[..b].chars().count() as i32)
@@ -186,12 +186,16 @@ fn __axle_stdlib_text_stringLastIndexOf(s: AxleString, sub: AxleString) -> i32 {
 // ─── Transformation ────────────────────────────────────────
 
 #[axle_native]
-fn __axle_stdlib_text_stringReplace(s: AxleString, from: AxleString, to: AxleString) -> AxleString {
+fn __axle_stdlib_text___stringReplace(
+    s: AxleString,
+    from: AxleString,
+    to: AxleString,
+) -> AxleString {
     AxleString::from_rust(s.as_str().replace(from.as_str(), to.as_str()))
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringRepeat(s: AxleString, n: i32) -> AxleString {
+fn __axle_stdlib_text___stringRepeat(s: AxleString, n: i32) -> AxleString {
     if n <= 0 {
         return AxleString::empty();
     }
@@ -199,21 +203,21 @@ fn __axle_stdlib_text_stringRepeat(s: AxleString, n: i32) -> AxleString {
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringConcat(a: AxleString, b: AxleString) -> AxleString {
+fn __axle_stdlib_text___stringConcat(a: AxleString, b: AxleString) -> AxleString {
     let mut s = a.as_str().to_string();
     s.push_str(b.as_str());
     AxleString::from_rust(s)
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringReverse(s: AxleString) -> AxleString {
+fn __axle_stdlib_text___stringReverse(s: AxleString) -> AxleString {
     AxleString::from_rust(s.as_str().chars().rev().collect())
 }
 
 // ─── Character access ──────────────────────────────────────
 
 #[axle_native]
-fn __axle_stdlib_text_stringCharAt(s: AxleString, i: i32) -> i32 {
+fn __axle_stdlib_text___stringCharAt(s: AxleString, i: i32) -> i32 {
     if i < 0 {
         return -1;
     }
@@ -225,7 +229,7 @@ fn __axle_stdlib_text_stringCharAt(s: AxleString, i: i32) -> i32 {
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringPadStart(s: AxleString, len: i32, c: i32) -> AxleString {
+fn __axle_stdlib_text___stringPadStart(s: AxleString, len: i32, c: i32) -> AxleString {
     let pad_char = char::from_u32(c as u32).unwrap_or(' ');
     let src = s.as_str();
     let cur_len = src.chars().count();
@@ -240,7 +244,7 @@ fn __axle_stdlib_text_stringPadStart(s: AxleString, len: i32, c: i32) -> AxleStr
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringPadEnd(s: AxleString, len: i32, c: i32) -> AxleString {
+fn __axle_stdlib_text___stringPadEnd(s: AxleString, len: i32, c: i32) -> AxleString {
     let pad_char = char::from_u32(c as u32).unwrap_or(' ');
     let src = s.as_str();
     let cur_len = src.chars().count();
@@ -255,7 +259,7 @@ fn __axle_stdlib_text_stringPadEnd(s: AxleString, len: i32, c: i32) -> AxleStrin
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringHashCode(s: AxleString) -> i32 {
+fn __axle_stdlib_text___stringHashCode(s: AxleString) -> i32 {
     // Java-compatible polynomial hash: h = 31*h + c
     let mut h: i32 = 0;
     for c in s.as_str().chars() {
@@ -267,17 +271,17 @@ fn __axle_stdlib_text_stringHashCode(s: AxleString) -> i32 {
 // ─── Comparison ────────────────────────────────────────────
 
 #[axle_native]
-fn __axle_stdlib_text_stringEquals(a: AxleString, b: AxleString) -> bool {
+fn __axle_stdlib_text___stringEquals(a: AxleString, b: AxleString) -> bool {
     a.as_str() == b.as_str()
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringEqualsIgnoreCase(a: AxleString, b: AxleString) -> bool {
+fn __axle_stdlib_text___stringEqualsIgnoreCase(a: AxleString, b: AxleString) -> bool {
     a.as_str().eq_ignore_ascii_case(b.as_str())
 }
 
 #[axle_native]
-fn __axle_stdlib_text_stringCompare(a: AxleString, b: AxleString) -> i32 {
+fn __axle_stdlib_text___stringCompare(a: AxleString, b: AxleString) -> i32 {
     use std::cmp::Ordering;
     match a.as_str().cmp(b.as_str()) {
         Ordering::Less => -1,
@@ -352,22 +356,22 @@ fn __axle_stdlib_text_parseBool(s: AxleString, err: *mut AxleException) -> bool 
 // ─── Formatting ────────────────────────────────────────────
 
 #[axle_native]
-fn __axle_stdlib_text_i32ToString(v: i32) -> AxleString {
+fn __axle_stdlib_text___i32ToString(v: i32) -> AxleString {
     AxleString::from_rust(v.to_string())
 }
 
 #[axle_native]
-fn __axle_stdlib_text_i64ToString(v: i64) -> AxleString {
+fn __axle_stdlib_text___i64ToString(v: i64) -> AxleString {
     AxleString::from_rust(v.to_string())
 }
 
 #[axle_native]
-fn __axle_stdlib_text_f64ToString(v: f64) -> AxleString {
+fn __axle_stdlib_text___f64ToString(v: f64) -> AxleString {
     AxleString::from_rust(v.to_string())
 }
 
 #[axle_native]
-fn __axle_stdlib_text_boolToString(v: bool) -> AxleString {
+fn __axle_stdlib_text___boolToString(v: bool) -> AxleString {
     AxleString::from_rust(if v { "true".into() } else { "false".into() })
 }
 
@@ -499,18 +503,18 @@ mod tests {
 
     #[test]
     fn trim_strips_both_ends() {
-        let t = __axle_stdlib_text_stringTrim(s("  hi  "));
+        let t = __axle_stdlib_text___stringTrim(s("  hi  "));
         assert_eq!(t.as_str(), "hi");
     }
 
     #[test]
     fn case_round_trip() {
         assert_eq!(
-            __axle_stdlib_text_stringToLowerCase(s("Hello")).as_str(),
+            __axle_stdlib_text___stringToLowerCase(s("Hello")).as_str(),
             "hello"
         );
         assert_eq!(
-            __axle_stdlib_text_stringToUpperCase(s("Hello")).as_str(),
+            __axle_stdlib_text___stringToUpperCase(s("Hello")).as_str(),
             "HELLO"
         );
     }
@@ -518,7 +522,7 @@ mod tests {
     #[test]
     fn search_returns_char_indices() {
         // "héllo": é is one char but two bytes — char-index is 1.
-        assert_eq!(__axle_stdlib_text_stringIndexOf(s("héllo"), s("l")), 2);
+        assert_eq!(__axle_stdlib_text___stringIndexOf(s("héllo"), s("l")), 2);
     }
 
     #[test]
@@ -531,18 +535,18 @@ mod tests {
     #[test]
     fn replace_and_concat() {
         assert_eq!(
-            __axle_stdlib_text_stringReplace(s("foo bar foo"), s("foo"), s("baz")).as_str(),
+            __axle_stdlib_text___stringReplace(s("foo bar foo"), s("foo"), s("baz")).as_str(),
             "baz bar baz"
         );
         assert_eq!(
-            __axle_stdlib_text_stringConcat(s("a"), s("b")).as_str(),
+            __axle_stdlib_text___stringConcat(s("a"), s("b")).as_str(),
             "ab"
         );
     }
 
     #[test]
     fn equals_ignore_case() {
-        assert!(__axle_stdlib_text_stringEqualsIgnoreCase(
+        assert!(__axle_stdlib_text___stringEqualsIgnoreCase(
             s("HELLO"),
             s("hello")
         ));

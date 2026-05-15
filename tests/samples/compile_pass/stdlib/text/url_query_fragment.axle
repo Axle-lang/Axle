@@ -5,14 +5,13 @@ use std::text::url::urlFragment;
 use std::text::url::urlPort;
 use std::text::url::urlEncodeForm;
 use std::text::url::urlDecodeForm;
-use std::text::stringEquals;
 
 fn main() : i32 throws ParseException {
     let url : string = "https://example.com/p?k=v&x=y#sec"
-    if (!stringEquals(urlQuery(url), "k=v&x=y"))    { return 1; }
-    if (!stringEquals(urlFragment(url), "sec"))      { return 2; }
+    if (!urlQuery(url).equals("k=v&x=y"))    { return 1; }
+    if (!urlFragment(url).equals("sec"))      { return 2; }
     if (urlPort(url) != -1)                          { return 3; }
-    if (!stringEquals(urlEncodeForm("a b"), "a+b"))  { return 4; }
-    if (!stringEquals(urlDecodeForm("a+b"), "a b"))  { return 5; }
+    if (!urlEncodeForm("a b").equals("a+b"))  { return 4; }
+    if (!urlDecodeForm("a+b").equals("a b"))  { return 5; }
     return 0;
 }

@@ -8,14 +8,13 @@ use std::system::pathSeparator;
 use std::system::nanoTime;
 use std::system::sleep;
 use std::system::gc;
-use std::text::stringLength;
 
 fn main() : i32 {
-    if (stringLength(osArch()) == 0)       { return 1; }
-    if (stringLength(osVersion()) == 0)    { return 2; }
-    if (stringLength(lineSeparator()) == 0) { return 3; }
-    if (stringLength(fileSeparator()) == 0) { return 4; }
-    if (stringLength(pathSeparator()) == 0) { return 5; }
+    if (osArch().length() == 0)       { return 1; }
+    if (osVersion().length() == 0)    { return 2; }
+    if (lineSeparator().length() == 0) { return 3; }
+    if (fileSeparator().length() == 0) { return 4; }
+    if (pathSeparator().length() == 0) { return 5; }
 
     // sleep + gc are callable; nanoTime stays monotonic across sleep.
     let t0 : i64 = nanoTime();

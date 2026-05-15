@@ -5,7 +5,6 @@
 use std::io::File;
 use std::io::BufferedReader;
 use std::io::BufferedWriter;
-use std::text::stringEquals;
 
 fn main() : i32 throws IOException {
     let read_path : string = "axle_sample_buffered_in.tmp"
@@ -14,8 +13,8 @@ fn main() : i32 throws IOException {
 
     let fis : FileInputStream = new FileInputStream(read_path)
     let br : BufferedReader = new BufferedReader(fis)
-    if (!stringEquals(br.readLine(), "alpha")) { return 1; }
-    if (!stringEquals(br.readLine(), "beta"))  { return 2; }
+    if (!br.readLine().equals("alpha")) { return 1; }
+    if (!br.readLine().equals("beta"))  { return 2; }
     br.close()
     f.delete()
 

@@ -53,6 +53,7 @@ fn assert_err_contains(errs: &[SemanticError], needle: &str) {
 #[test]
 fn arraylist_i32_add_typechecks() {
     let src = r#"
+        use std::collections::ArrayList;
         fn main() : void {
             let l : ArrayList<i32> = new ArrayList<i32>();
             l.add(42);
@@ -122,6 +123,7 @@ fn arraylist_of_array_rejected_no_flat_abi() {
 #[test]
 fn hashmap_string_i64_typechecks() {
     let src = r#"
+        use std::collections::HashMap;
         fn main() : void throws NoSuchElementException {
             let m : HashMap<string, i64> = new HashMap<string, i64>();
             m.put("a", 1);

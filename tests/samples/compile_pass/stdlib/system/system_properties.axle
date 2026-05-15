@@ -3,20 +3,19 @@
 use std::system::getProperty;
 use std::system::hasProperty;
 use std::system::setProperty;
-use std::text::stringEquals;
 
 fn main() : i32 {
     if (hasProperty("axle.test.unset.key")) { return 1; }
 
     setProperty("axle.test.prop", "value1")
     if (!hasProperty("axle.test.prop")) { return 2; }
-    if (!stringEquals(getProperty("axle.test.prop"), "value1")) { return 3; }
+    if (!getProperty("axle.test.prop").equals("value1")) { return 3; }
 
     // Overwrite is visible.
     setProperty("axle.test.prop", "value2")
-    if (!stringEquals(getProperty("axle.test.prop"), "value2")) { return 4; }
+    if (!getProperty("axle.test.prop").equals("value2")) { return 4; }
 
     // System facade shares the same store.
-    if (!stringEquals(System.getProperty("axle.test.prop"), "value2")) { return 5; }
+    if (!System.getProperty("axle.test.prop").equals("value2")) { return 5; }
     return 0;
 }

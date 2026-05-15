@@ -1,19 +1,18 @@
 // EXPECTED_EXIT: 0
 // std/boxing — Long/Double constants + toString conversions not in boxing.axle.
-use std::text::stringEquals;
 use std::text::boxing::Integer;
 use std::text::boxing::Long;
 use std::text::boxing::Double;
 
 fn main() : i32 throws ParseException {
-    if (!stringEquals(Integer.toString(42), "42"))          { return 1; }
+    if (!Integer.toString(42).equals("42"))          { return 1; }
 
     if (Long.parseLongBase("ff", 16) != 255)                { return 2; }
-    if (!stringEquals(Long.toBinaryString(10), "1010"))     { return 3; }
-    if (!stringEquals(Long.toString(255), "255"))           { return 4; }
+    if (!Long.toBinaryString(10).equals("1010"))     { return 3; }
+    if (!Long.toString(255).equals("255"))           { return 4; }
     if (Long.maxValue() <= Long.minValue())                 { return 5; }
 
-    if (!stringEquals(Double.toString(2.0), "2"))           { return 6; }
+    if (!Double.toString(2.0).equals("2"))           { return 6; }
     if (Double.maxValue() <= Double.minValue())             { return 7; }
     if (!Double.isInfinite(Double.positiveInfinity()))      { return 8; }
     if (!Double.isInfinite(Double.negativeInfinity()))      { return 9; }

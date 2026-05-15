@@ -8,7 +8,6 @@ use std::time::datetime::dayOfWeek;
 use std::time::datetime::formatDate;
 use std::time::datetime::formatTime;
 use std::time::datetime::formatHttpDate;
-use std::text::stringEquals;
 
 fn main() : i32 {
     let ms : i64 = buildEpochMillis(2026, 5, 10, 14, 23, 45, 123)
@@ -17,8 +16,8 @@ fn main() : i32 {
     if (millisecondOf(ms) != 123)  { return 3; }
     // 2026-05-10 is a Sunday
     if (dayOfWeek(ms) != 0)        { return 4; }
-    if (!stringEquals(formatDate(ms), "2026-05-10"))  { return 5; }
-    if (!stringEquals(formatTime(ms), "14:23:45"))    { return 6; }
-    if (!stringEquals(formatHttpDate(ms), "Sun, 10 May 2026 14:23:45 GMT")) { return 7; }
+    if (!formatDate(ms).equals("2026-05-10"))  { return 5; }
+    if (!formatTime(ms).equals("14:23:45"))    { return 6; }
+    if (!formatHttpDate(ms).equals("Sun, 10 May 2026 14:23:45 GMT")) { return 7; }
     return 0;
 }

@@ -1,5 +1,7 @@
 // EXPECTED_EXIT: 0
 // indexOf / contains on an ArrayList<i32>.
+use std::collections::ArrayList;
+
 fn main() : i32 {
     let l : ArrayList<i32> = new ArrayList<i32>()
     l.add(100)

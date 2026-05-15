@@ -5,15 +5,14 @@ use std::text::csv::csvField;
 use std::text::csv::csvEncode;
 use std::text::csv::csvJoin2;
 use std::text::csv::csvJoin3;
-use std::text::stringEquals;
 
 fn main() : i32 throws IndexOutOfBoundsException {
     let row : string = "name,42,end"
     if (csvFieldCount(row) != 3)                       { return 1; }
-    if (!stringEquals(csvField(row, 0), "name"))       { return 2; }
-    if (!stringEquals(csvField(row, 1), "42"))         { return 3; }
-    if (!stringEquals(csvField(row, 2), "end"))        { return 4; }
-    if (!stringEquals(csvJoin2("a", "b"), "a,b"))      { return 5; }
-    if (!stringEquals(csvJoin3("a", "b", "c"), "a,b,c")) { return 6; }
+    if (!csvField(row, 0).equals("name"))       { return 2; }
+    if (!csvField(row, 1).equals("42"))         { return 3; }
+    if (!csvField(row, 2).equals("end"))        { return 4; }
+    if (!csvJoin2("a", "b").equals("a,b"))      { return 5; }
+    if (!csvJoin3("a", "b", "c").equals("a,b,c")) { return 6; }
     return 0;
 }

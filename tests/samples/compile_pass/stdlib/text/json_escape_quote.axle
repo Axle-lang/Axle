@@ -3,13 +3,11 @@
 use std::text::json::jsonEscapeString;
 use std::text::json::jsonQuoteString;
 use std::text::json::jsonF64ToString;
-use std::text::stringEquals;
-use std::text::stringContains;
 
 fn main() : i32 {
-    if (!stringEquals(jsonEscapeString("a\"b"), "a\\\"b"))      { return 1; }
-    if (!stringEquals(jsonQuoteString("hi"), "\"hi\""))          { return 2; }
-    if (!stringContains(jsonQuoteString("a\"b"), "\\\""))        { return 3; }
-    if (!stringEquals(jsonF64ToString(1.5), "1.5"))              { return 4; }
+    if (!jsonEscapeString("a\"b").equals("a\\\"b"))      { return 1; }
+    if (!jsonQuoteString("hi").equals("\"hi\""))          { return 2; }
+    if (!jsonQuoteString("a\"b").contains("\\\""))        { return 3; }
+    if (!jsonF64ToString(1.5).equals("1.5"))              { return 4; }
     return 0;
 }
