@@ -1,0 +1,315 @@
+//! FFI marshalling primitives for `#[axle_native]` shims.
+//!
+//! Lives in `axle_runtime` because the ABI between codegen and
+//! native code is the runtime's responsibility. Every
+//! `#[axle_native]` callee in `axle_stdlib` (and `axle_runtime`
+//! itself) imports `AxleString` / `AxleException` directly from
+//! this module so the wire format is single-sourced.
+//!
+//! # ABI contract — single-pointer strings, ZST exception slot
+//!
+//! Codegen lowers `HirType::String` to a plain opaque `i8*` (see
+//! `axle_codegen::hir_codegen::types::HirTypeMapper::map`). Returning
+//! or accepting a multi-word aggregate (`{ ptr, len }`) by value
+//! through `extern "C"` triggers Windows x64's hidden `sret` /
+//! by-pointer ABI for ≥ 16-byte aggregates, which LLVM does **not**
+//! match — it emits direct register passes. The two conventions
+//! disagree silently and every call site crashes. Same trap is
+//! documented for [`crate::ffi::StringStruct`] (out-param form);
+//! [`AxleString`] is the single-ptr form codegen emits for
+//! user-visible `native fn` signatures.
+//!
+//! Both types are therefore one pointer wide:
+//! - [`AxleString`] is `#[repr(transparent)]` over `*const c_char`
+//!   (null-terminated UTF-8, exactly 8 bytes — one register).
+//! - [`AxleException`] is zero-sized. The pre-ABI marshalling design
+//!   carried `err: *mut AxleException` out-parameters on every
+//!   throwing native fn, but codegen does **not** push that
+//!   argument at the call site. Reading the register at the
+//!   corresponding slot would yield garbage, so the param is
+//!   left unused (`_err`) on the Rust side and the type is sized
+//!   to zero so any leftover `*err = ...` write degenerates to a
+//!   no-op. Catchable throws flow through [`raise`] →
+//!   `axle_native_throw` (see [`crate::exception`]) instead.
+//!
+//! Ownership contract for strings:
+//! - A param `AxleString` is **borrowed** — the runtime retains
+//!   the byte buffer and is responsible for freeing it.
+//! - A returned `AxleString` is **transferred** — built with
+//!   `libc::malloc` + null terminator; the runtime frees via
+//!   `libc::free` once it drops the value.
+
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
+use std::ffi::{CStr, CString};
+use std::os::raw::c_char;
+
+/// FFI string handle — a single pointer to a null-terminated UTF-8
+/// byte sequence. See module-level doc for the ABI rationale.
+#[repr(transparent)]
+pub struct AxleString {
+    ptr: *const c_char,
+}
+
+impl AxleString {
+    /// An empty `AxleString` — owned, null-terminated, zero-length.
+    /// Used widely as the post-exception placeholder return for
+    /// shims with an `AxleString` return type.
+    pub fn empty() -> Self {
+        Self::from_rust(String::new())
+    }
+
+    /// Build an owned `AxleString` from a Rust `String`. Allocates
+    /// with `libc::malloc` and null-terminates the buffer; ownership
+    /// transfers to the Axle runtime, which frees via `libc::free`.
+    ///
+    /// Interior NUL bytes are rejected — they would silently truncate
+    /// the C-string view. Callers that need to store binary data must
+    /// use a different channel. If `s` contains a NUL byte this
+    /// raises `IllegalArgumentException` and returns an empty string.
+    pub fn from_rust(s: String) -> Self {
+        if s.contains('\0') {
+            raise(
+                axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_ARGUMENT,
+                "AxleString: interior NUL byte not permitted",
+            );
+            return Self::empty();
+        }
+        // SAFETY: `s` contains no NUL bytes (checked above).
+        let cstring = CString::new(s).unwrap_or_default();
+        let with_nul = cstring.as_bytes_with_nul();
+        // SAFETY: `libc::malloc` returns a pointer to `size` writable
+        // bytes when non-null. We copy the byte sequence verbatim and
+        // hand ownership to the caller.
+        unsafe {
+            let raw = libc::malloc(with_nul.len()) as *mut c_char;
+            if raw.is_null() {
+                return Self {
+                    ptr: std::ptr::null(),
+                };
+            }
+            std::ptr::copy_nonoverlapping(with_nul.as_ptr() as *const c_char, raw, with_nul.len());
+            Self { ptr: raw }
+        }
+    }
+
+    /// Borrowed view of the UTF-8 bytes. Returns `""` for a null
+    /// pointer or non-UTF-8 contents.
+    pub fn as_str(&self) -> &str {
+        if self.ptr.is_null() {
+            return "";
+        }
+        // SAFETY: `ptr` is non-null and the runtime guarantees the
+        // byte sequence is null-terminated and valid UTF-8.
+        unsafe { CStr::from_ptr(self.ptr).to_str().unwrap_or("") }
+    }
+
+    /// Byte length (not codepoint count). `strlen`-style — walks
+    /// the buffer until the null terminator.
+    pub fn len(&self) -> usize {
+        if self.ptr.is_null() {
+            return 0;
+        }
+        // SAFETY: null-termination guaranteed by the runtime contract.
+        unsafe { CStr::from_ptr(self.ptr).to_bytes().len() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// Zero-sized exception payload stub. See module-level doc for the
+/// ABI rationale.
+///
+/// Every factory on this type is a *throw* — the moment a caller
+/// invokes [`AxleException::raise`], [`AxleException::io_exception`]
+/// or [`AxleException::file_not_found`], the payload routes through
+/// [`raise`] which (a) emits the diagnostic to stderr, (b) stashes
+/// the pair into the test-only thread-local accessible via
+/// [`AxleException::last_raised`], and (c) hands off to
+/// `axle_native_throw` so the codegen post-call check fires the
+/// catch dispatch. The returned `Self` is a ZST — there's no
+/// payload to inspect on the Rust side; the side effect *is* the
+/// raise.
+#[repr(C)]
+#[derive(Default)]
+pub struct AxleException;
+
+impl AxleException {
+    /// Raise an exception of an arbitrary class through the native
+    /// throw bridge. The returned `Self` is a ZST stub — the actual
+    /// side effect is the throw, not the construction.
+    ///
+    /// Takes `&str` for both arguments so call sites in
+    /// `axle_stdlib/native/*.rs` don't need a trailing `.to_string()`
+    /// on the class constant (`exception_class_name::IO_EXCEPTION`,
+    /// already a `&'static str`) or on borrowed message slices.
+    pub fn raise(kind: &str, message: &str) -> Self {
+        raise(kind, message);
+        Self
+    }
+
+    /// Build a generic `std/io::IOException`.
+    pub fn io_exception(msg: &str) -> Self {
+        raise(
+            axle_hir::stdlib_metadata::exception_class_name::IO_EXCEPTION,
+            msg,
+        );
+        Self
+    }
+
+    /// Build a `std/io::ParseException`.
+    pub fn parse_exception(msg: &str) -> Self {
+        raise(
+            axle_hir::stdlib_metadata::exception_class_name::PARSE_EXCEPTION,
+            msg,
+        );
+        Self
+    }
+
+    /// Build a `std/lang::NoSuchElementException`.
+    pub fn no_such_element(msg: &str) -> Self {
+        raise(
+            axle_hir::stdlib_metadata::exception_class_name::NO_SUCH_ELEMENT,
+            msg,
+        );
+        Self
+    }
+
+    /// Build a `std/lang::IndexOutOfBoundsException`.
+    pub fn index_out_of_bounds(msg: &str) -> Self {
+        raise(
+            axle_hir::stdlib_metadata::exception_class_name::INDEX_OUT_OF_BOUNDS,
+            msg,
+        );
+        Self
+    }
+
+    /// Build a `std/io::FileNotFoundException` preformatted with the path.
+    pub fn file_not_found(path: &str) -> Self {
+        raise(
+            axle_hir::stdlib_metadata::exception_class_name::FILE_NOT_FOUND,
+            &format!("File not found: {}", path),
+        );
+        Self
+    }
+
+    /// Most recent `(class, message)` pair raised on this thread,
+    /// or `None` if no exception has been raised since the last
+    /// [`AxleException::reset_last_raised`]. Test-only readback —
+    /// the production path is `axle_native_throw`.
+    pub fn last_raised() -> Option<(String, String)> {
+        last_raised::with(|s| s.clone())
+    }
+
+    /// Clear the thread-local raise slot.
+    pub fn reset_last_raised() {
+        last_raised::set(None);
+    }
+}
+
+mod last_raised {
+    //! Thread-local mirror of the most recently raised native
+    //! exception. Stashing in a thread-local is a workaround for
+    //! the ZST design: the actual `*err` write is a no-op, so unit
+    //! tests can't read the kind/message back from the value
+    //! itself.
+    use std::cell::RefCell;
+
+    thread_local! {
+        static SLOT: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+    }
+
+    pub fn with<R>(f: impl FnOnce(&Option<(String, String)>) -> R) -> R {
+        SLOT.with(|s| f(&s.borrow()))
+    }
+
+    pub fn set(v: Option<(String, String)>) {
+        SLOT.with(|s| *s.borrow_mut() = v);
+    }
+}
+
+/// Surface a native-side error through the runtime throw path
+/// **and** stash the payload in the test-only thread-local.
+///
+/// Routes through `axle_native_throw` (declared in
+/// [`crate::exception`]), which (a) looks the class id up in the
+/// registry codegen populates at `main`-startup, (b) eprintln's the
+/// diagnostic so end users see it, and (c) stashes a placeholder in
+/// the thread-local exception slot so the next `axle_has_exception`
+/// poll fires the catch dispatch.
+pub fn raise(class: &str, message: &str) {
+    last_raised::set(Some((class.to_string(), message.to_string())));
+    let class_c = CString::new(class).unwrap_or_else(|_| CString::new("").expect("empty cstring"));
+    let msg_c = CString::new(message).unwrap_or_else(|_| CString::new("").expect("empty cstring"));
+    // SAFETY: `class_c` and `msg_c` are freshly-built `CString`s
+    // that outlive the call; `axle_native_throw` reads NUL-terminated
+    // bytes and does not retain the buffers.
+    unsafe {
+        crate::exception::axle_native_throw(class_c.as_ptr(), msg_c.as_ptr());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn axle_string_roundtrips_through_from_rust() {
+        let s = AxleString::from_rust("hello".to_string());
+        assert_eq!(s.as_str(), "hello");
+        assert_eq!(s.len(), 5);
+        assert!(!s.is_empty());
+    }
+
+    #[test]
+    fn axle_string_empty_is_safe() {
+        let s = AxleString {
+            ptr: std::ptr::null(),
+        };
+        assert_eq!(s.as_str(), "");
+        assert_eq!(s.len(), 0);
+        assert!(s.is_empty());
+    }
+
+    #[test]
+    fn axle_string_rejects_interior_nul() {
+        // Interior NULs are no longer silently stripped — they raise
+        // IllegalArgumentException and return an empty string so
+        // callers always get a valid (if empty) AxleString back.
+        let s = AxleString::from_rust("a\0b".to_string());
+        assert!(
+            s.is_empty(),
+            "expected empty string on NUL rejection, got {:?}",
+            s.as_str()
+        );
+        let raised = AxleException::last_raised();
+        assert!(
+            raised
+                .as_ref()
+                .map(|(c, _)| c.contains("IllegalArgumentException"))
+                .unwrap_or(false),
+            "expected IllegalArgumentException, got {:?}",
+            raised
+        );
+        AxleException::reset_last_raised();
+    }
+
+    #[test]
+    fn axle_string_is_one_pointer_wide() {
+        // ABI invariant. If this breaks, every native FFI call
+        // returning a string segfaults on Windows x64.
+        assert_eq!(
+            std::mem::size_of::<AxleString>(),
+            std::mem::size_of::<*const c_char>()
+        );
+    }
+
+    #[test]
+    fn axle_exception_is_zero_sized() {
+        // ABI invariant. Non-zero size would re-introduce the unsafe
+        // write through a garbage `*mut AxleException` from codegen.
+        assert_eq!(std::mem::size_of::<AxleException>(), 0);
+    }
+}

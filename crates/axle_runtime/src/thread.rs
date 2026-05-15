@@ -32,13 +32,34 @@
 
 use parking_lot::Mutex;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::OnceLock;
 use std::thread::{self, JoinHandle};
 
+/// `true` once the process has spawned at least one OS thread.
+///
+/// Flipped (and never cleared) by [`axle_spawn_i64`] *before* the
+/// thread is launched. Single-threaded programs leave it `false`
+/// forever — `axle_stdlib`'s collection handles read it to skip
+/// `Mutex` locking entirely while the process is provably
+/// single-threaded (see `handles::with_mut`). Once a thread is
+/// spawned, all collection access falls back to real locking, so
+/// the fast path is only ever taken when no second thread can
+/// exist to race with.
+static THREADS_SPAWNED: AtomicBool = AtomicBool::new(false);
+
+/// Read the [`THREADS_SPAWNED`] flag. `Acquire` so a reader that
+/// sees `true` also sees every write made before the corresponding
+/// `spawn` (which stored the flag with `Release`).
+pub fn threads_spawned() -> bool {
+    THREADS_SPAWNED.load(Ordering::Acquire)
+}
+
 /// Process-wide task registry. Populated by [`axle_spawn_i64`],
-/// drained by [`axle_await_i64`]. Double-await on the same handle
-/// returns `0` after an `eprintln!`.
+/// drained by [`axle_await_i64`]. The entry is removed on the first
+/// successful await; a second await sees an absent key and raises
+/// `IllegalStateException` (covers both "unknown handle" and
+/// "double-await" dynamically).
 static TASKS: OnceLock<Mutex<HashMap<i64, JoinHandle<i64>>>> = OnceLock::new();
 
 /// Monotonic handle allocator. Starts at `1` — `0` is a sentinel
@@ -63,6 +84,13 @@ fn tasks() -> &'static Mutex<HashMap<i64, JoinHandle<i64>>> {
 #[no_mangle]
 pub unsafe extern "C" fn axle_spawn_i64(f: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -> i64 {
     let id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+    // Announce multi-threading BEFORE the thread is launched, with
+    // `Release` ordering. From here on every collection-handle
+    // access (in any thread) takes the locked path — the spawned
+    // thread can only observe `true` (the `thread::spawn` below is
+    // a happens-before edge), and this thread, having done the
+    // store itself, sees `true` on its own subsequent reads.
+    THREADS_SPAWNED.store(true, Ordering::Release);
     // Pointers aren't `Send`; launder through `usize` and reconstitute
     // on the worker side. Safety of the target object is the thunk /
     // caller's contract.
@@ -76,24 +104,22 @@ pub unsafe extern "C" fn axle_spawn_i64(f: extern "C" fn(*mut u8) -> i64, arg: *
 }
 
 /// Wait for the task identified by `handle` to finish and return
-/// its i64 result. Removes the handle from the registry; calling
-/// `axle_await_i64` twice on the same handle logs to stderr and
-/// returns `0` — panicking would cross the `extern "C"` boundary
-/// and force a non-unwinding abort on MSVC.
+/// its i64 result. Removes the entry on first call; a second call
+/// (double-await) or a foreign handle raises `IllegalStateException`
+/// rather than silently returning 0.
 ///
 /// # Safety
 ///
-/// `handle` must be a value previously returned by
-/// [`axle_spawn_i64`]. Foreign integers miss the registry and
-/// return `0`.
+/// `handle` must be a value previously returned by [`axle_spawn_i64`].
 #[no_mangle]
 pub unsafe extern "C" fn axle_await_i64(handle: i64) -> i64 {
+    use axle_hir::stdlib_metadata::exception_class_name;
     let jh = match tasks().lock().remove(&handle) {
         Some(j) => j,
         None => {
-            eprintln!(
-                "axle_await_i64: unknown or already-awaited handle {}",
-                handle
+            crate::marshal::raise(
+                exception_class_name::ILLEGAL_STATE,
+                "axle_await_i64: unknown or already-awaited handle",
             );
             return 0;
         }
@@ -101,7 +127,10 @@ pub unsafe extern "C" fn axle_await_i64(handle: i64) -> i64 {
     match jh.join() {
         Ok(v) => v,
         Err(_) => {
-            eprintln!("axle_await_i64: awaiting task that panicked");
+            crate::marshal::raise(
+                exception_class_name::ILLEGAL_STATE,
+                "axle_await_i64: spawned thread panicked",
+            );
             0
         }
     }

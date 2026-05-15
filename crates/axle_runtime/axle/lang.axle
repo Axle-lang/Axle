@@ -1,0 +1,60 @@
+// runtime/lang — root types of the language : Object, Throwable,
+// Exception, Error. Loaded ahead of `std/lang` so the stdlib
+// exception subclass cascade extends `Exception` from here.
+
+// Marker root — every reference type extends `Object`. The
+// `handle : i32` field is the §2.2 layout marker; codegen reads
+// the slot to lay out a real type, the field itself is unused.
+class Object {
+    handle : i32,
+}
+
+class Throwable {
+    message : string,
+
+    constructor(m : string) {
+        this.message = m;
+    }
+
+    fn getMessage() : string {
+        return this.message;
+    }
+}
+
+// Canonical `Exception` for the entire compiler. Fields
+// `(code, message)` are what user code reads on catch.
+class Exception extends Throwable {
+    code : i32,
+    message : string,
+
+    constructor(c : i32, m : string) {
+        this.code = c;
+        this.message = m;
+    }
+
+    fn getCode() : i32 {
+        return this.code;
+    }
+}
+
+class Error extends Throwable {
+    message : string,
+
+    constructor(m : string) {
+        this.message = m;
+    }
+}
+
+// `Closeable` — conventional marker for resources that own an OS
+// handle (file descriptor, socket, mutex guard, …). Implementers
+// promise that `close()` releases the resource and is idempotent.
+//
+// Today the interface is documentary: Axle's `try (let r = …) { … }`
+// resource-management sugar is not yet wired, and there is no
+// runtime dispatch on the interface itself — callers must invoke
+// `close()` on the concrete type. Once try-resources lands, every
+// `Closeable` implementer becomes a valid try-resource binding
+// with a guaranteed `close()` on scope exit (success OR exception).
+interface Closeable {
+    close() : void throws IOException;
+}
