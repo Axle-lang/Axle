@@ -1,0 +1,20 @@
+// User-defined class — `this` réfère à l'instance courante.
+class Counter {
+    value : i32,
+
+    constructor(v : i32) {
+        this.value = v
+    }
+
+    fn next() : i32 {
+        this.value = this.value + 1;
+        return this.value;
+    }
+}
+
+fn main() : void {
+    let c : Counter = new Counter(10)
+    Console.printlnI32(c.next())   // 11
+    Console.printlnI32(c.next())   // 12
+    Console.printlnI32(c.value)    // 12
+}

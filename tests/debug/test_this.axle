@@ -1,0 +1,10 @@
+use std::concurrent::AtomicInteger;
+
+fn main() : void {
+    let ai : AtomicInteger = new AtomicInteger(42)
+    // Le champ `handle` est accessible — ai.handle est l'id du registre.
+    Console.printlnI32(ai.handle)   // monotone : 1, 2, 3, ... selon l'ordre d'alloc
+
+    let ai2 : AtomicInteger = new AtomicInteger(99)
+    Console.printlnI32(ai2.handle)  // handle suivant
+}
