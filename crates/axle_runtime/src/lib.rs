@@ -19,3 +19,7 @@ pub mod mutex;
 pub mod refcount;
 #[allow(unsafe_code)]
 pub mod thread;
+
+/// Runtime metadata blob merged into `StdlibMetadata` by the pipeline.
+/// Empty on this branch — runtime classes ship with the stdlib branch.
+pub const RUNTIME_METADATA: &[u8] = &[];

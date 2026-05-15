@@ -321,6 +321,8 @@ fn build_stdlib_metadata(
                         methods: method_names,
                         extends,
                         implements,
+                        ctor_params: vec![],
+                        generic_params: vec![],
                     })
                 }
                 HirTypeDef::Struct { .. }
@@ -483,6 +485,8 @@ fn hir_type_to_ref(ty: &axle_hir::HirType) -> axle_hir::stdlib_metadata::HirType
         T::Error => R::Void,
         // Stdlib API surface is scalar - SIMD types never cross the boundary.
         T::Vec { .. } => R::Void,
+        // Generic type parameters are erased at the .bin boundary.
+        T::TypeParam(_) => R::Void,
     }
 }
 
