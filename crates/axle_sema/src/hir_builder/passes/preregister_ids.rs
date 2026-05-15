@@ -240,6 +240,16 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         // import-binding path.
         let (symbols, _modules) = classify_use_bindings(&u.path, &u.tree, &ctx.stdlib_meta);
         for (alias, orig) in symbols {
+            // `__`-prefixed symbols are stdlib-internal — reject any
+            // `use` that names one as alias or target.
+            if !ctx.is_stdlib_module
+                && (alias.starts_with(naming::INTERNAL_PREFIX)
+                    || orig.starts_with(naming::INTERNAL_PREFIX))
+            {
+                ctx.errors
+                    .push(SemanticError::reserved_internal_identifier(&orig, span));
+                continue;
+            }
             register_import_binding(
                 &mut ctx.naming.ids,
                 &ctx.stdlib_meta,

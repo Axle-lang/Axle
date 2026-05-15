@@ -17,7 +17,7 @@ pub fn function_call(
     span: Span,
 ) -> HirExpr {
     // Priority for resolving a callee named `name`:
-    //   1. Builtin (print, println, exit, sleep, now) — wins first
+    //   1. Builtin (`exit`, `sleep`, `now`, `abs`) — wins first
     //      because user programs can't shadow them.
     //   2. User function (top-level or method mangled).
     //   3. Otherwise emit a diagnostic and return HirExpr::error so
@@ -25,6 +25,16 @@ pub fn function_call(
     //      without generating corrupted call targets.
     let target = match &callee.kind {
         ExpressionKind::Identifier(name) => {
+            // `__`-prefixed names are stdlib-internal; user code reaches
+            // them through their method-form receiver.
+            if !ctx.is_stdlib_module && name.starts_with(axle_hir::naming::INTERNAL_PREFIX) {
+                ctx.err(SemanticError::reserved_internal_identifier(
+                    name,
+                    callee.span,
+                ));
+                ctx.walk_args_for_errors(args);
+                return ctx.make_error(span, HirType::Unit);
+            }
             // 4-arm cascade (builtin → user fn → import alias →
             // unknown) consolidated into `LowerCtx::resolve_callable`.
             // Single source of truth — adding a fifth resolution path
@@ -45,7 +55,7 @@ pub fn function_call(
                     HirCallTarget::Import(axle_hir::ImportId::new(0))
                 }
                 CallableResolution::Unknown => {
-                    ctx.err(SemanticError::undefined_variable(name, callee.span));
+                    ctx.err(SemanticError::undefined_function(name, callee.span));
                     ctx.walk_args_for_errors(args);
                     return ctx.make_error(span, HirType::Unit);
                 }
@@ -84,7 +94,7 @@ pub fn function_call(
                             }),
                         );
                     }
-                    ctx.err(SemanticError::undefined_variable(&qualified, callee.span));
+                    ctx.err(SemanticError::undefined_function(&qualified, callee.span));
                     ctx.walk_args_for_errors(args);
                     return ctx.make_error(span, HirType::Unit);
                 }

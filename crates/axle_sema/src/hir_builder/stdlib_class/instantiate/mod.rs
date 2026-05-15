@@ -92,9 +92,20 @@ pub(in crate::hir_builder) fn try_instantiate(
     generic_args: &[AxleType],
     span: Span,
 ) -> Option<HirType> {
-    // Lazy-synthesise stdlib classes on first reference.
+    // Lazy-synthesise stdlib classes on first reference. Non-prelude
+    // library classes require an explicit `use`; synthesise anyway so
+    // downstream errors don't cascade past the actionable diagnostic.
     let template_id = ctx.naming.ids.lookup_type(name).or_else(|| {
-        if ctx.stdlib_meta.find_class_any_module(name).is_some() {
+        if let Some((module_path, _)) = ctx.stdlib_meta.find_class_any_module(name) {
+            if !ctx.stdlib_meta.is_prelude_auto_visible(name) && !ctx.is_stdlib_module {
+                let module_path = module_path.to_owned();
+                ctx.errors
+                    .push(crate::error::SemanticError::stdlib_type_needs_use(
+                        name,
+                        &module_path,
+                        span,
+                    ));
+            }
             synthesize(ctx, name, span)
         } else {
             None

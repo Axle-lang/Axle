@@ -22,16 +22,13 @@ pub fn method_call(
 ) -> HirExpr {
     // Static-style dispatch : `ClassName.method(args)`. When the
     // receiver is a bare identifier that names a known class
-    // (rather than a value), route to the static path. If the
-    // class is listed under `[builtin_classes]` in the stdlib
-    // prelude AND the method name matches a `BuiltinId`, the
-    // call lowers through the codegen's typed-variadic dispatch
-    // (no per-overload FFI symbols required). The mapping is
-    // purely data-driven — the receiver class names live in
-    // `prelude.toml`, sema derives everything else.
+    // (rather than a value), route to the static path. For classes
+    // in `[builtin_classes]`, a matching `__`-prefixed `BuiltinId`
+    // routes through codegen's typed-variadic dispatch instead of
+    // per-overload FFI symbols.
     if let ExpressionKind::Identifier(name) = &object.kind {
         if ctx.stdlib_meta.prelude.builtin_classes.contains_key(name) {
-            if let Some(id) = axle_hir::builtins::id_for(method) {
+            if let Some(id) = axle_hir::builtins::id_for_method(method) {
                 let hir_args: Vec<HirExpr> =
                     args.iter().map(|a| convert_expression(ctx, a)).collect();
                 return ctx.make_expr(

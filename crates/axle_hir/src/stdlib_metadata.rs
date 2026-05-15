@@ -207,6 +207,12 @@ impl StdlibMetadata {
         m.hir.classes.iter().find(|c| c.name == name)
     }
 
+    /// `true` if `name` is auto-visible in every user file without an
+    /// explicit `use` (entry in `[types]` or `[builtin_classes]`).
+    pub fn is_prelude_auto_visible(&self, name: &str) -> bool {
+        self.prelude.types.contains_key(name) || self.prelude.builtin_classes.contains_key(name)
+    }
+
     /// Walk every module looking for a class matching `name`, and
     /// return the first match plus the module path. Used by sema
     /// for unqualified type references after an `import { Foo }` —

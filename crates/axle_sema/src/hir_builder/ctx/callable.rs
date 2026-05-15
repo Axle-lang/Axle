@@ -46,23 +46,10 @@ impl LowerCtx {
         CallableResolution::Unknown
     }
 
-    /// Like [`axle_hir::builtins::id_for`] but hides any name
-    /// that's owned by a `[builtin_classes]` entry — owned means
-    /// the class declares a method with that name in the stdlib
-    /// metadata. Such builtins are only callable via
-    /// `Class.method(args)` ; bare-name calls (`println(x)`)
-    /// surface as `E0002 undefined variable`. Driven entirely
-    /// from the prelude / metadata — no class names hardcoded
-    /// here.
+    /// Thin wrapper — `BUILTIN_NAMES` only carries genuinely free
+    /// builtins. Class-method dispatches use `__`-prefixed ids
+    /// reachable only via [`axle_hir::builtins::id_for_method`].
     fn bare_callable_builtin(&self, name: &str) -> Option<BuiltinId> {
-        let id = axle_hir::builtins::id_for(name)?;
-        for (class_name, module_path) in &self.stdlib_meta.prelude.builtin_classes {
-            if let Some(class) = self.stdlib_meta.lookup_class(module_path, class_name) {
-                if class.methods.iter().any(|m| m == name) {
-                    return None;
-                }
-            }
-        }
-        Some(id)
+        axle_hir::builtins::id_for(name)
     }
 }

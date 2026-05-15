@@ -56,7 +56,17 @@ pub fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> HirType {
         if ctx.naming.ids.lookup_type(&name).is_some() {
             continue;
         }
-        if ctx.stdlib_meta.find_class_any_module(&name).is_some() {
+        if let Some((module_path, _)) = ctx.stdlib_meta.find_class_any_module(&name) {
+            if !ctx.stdlib_meta.is_prelude_auto_visible(&name) && !ctx.is_stdlib_module {
+                // Non-prelude library type — require explicit `use`.
+                // Synthesise anyway to suppress cascading diagnostics.
+                let module_path = module_path.to_owned();
+                ctx.err(SemanticError::stdlib_type_needs_use(
+                    &name,
+                    &module_path,
+                    span,
+                ));
+            }
             let _ = super::stdlib_class::synthesize(ctx, &name, span);
         }
     }

@@ -7,6 +7,7 @@ use axle_ast::Span;
 
 impl SemanticError {
     def_error!(undefined_variable(name: &str) = E0002, "Undefined variable: {name}");
+    def_error!(undefined_function(name: &str) = E0002, "Undefined function: {name}");
     def_error!(duplicate_declaration(name: &str) = E0003, "Duplicate declaration: {name}");
     def_error!(
         duplicate_variable_in_scope(name: &str) = E0003,
@@ -46,6 +47,17 @@ impl SemanticError {
                  be used in user code."
             ),
             span,
+        )
+    }
+
+    /// E0002 — a stdlib library type was referenced without an explicit `use`.
+    pub fn stdlib_type_needs_use(name: &str, module_path: &str, span: Span) -> Self {
+        let use_path = module_path.replace('/', "::");
+        Self::with_hint(
+            ErrorCode::E0002,
+            format!("`{name}` is not in scope"),
+            span,
+            format!("Add `use {use_path}::{name};` at the top of the file."),
         )
     }
 
