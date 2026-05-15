@@ -75,10 +75,10 @@ fn method_call_resolves_class_and_method_from_tables() {
     let mut table = std::collections::HashMap::new();
     table.insert(
         "inc".to_string(),
-        MethodEntry {
+        vec![MethodEntry {
             method: MethodId::new(1),
             function: FunctionId::new(9),
-        },
+        }],
     );
     ctx.naming.sigs.method_tables.insert(counter_id, table);
     // Receiver `c: Counter`.

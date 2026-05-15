@@ -205,6 +205,7 @@ mod tests {
                 span: Span::dummy(),
                 noalias: false,
                 slot_class: SlotClass::default(),
+                abi_attrs: axle_hir::ParamAbiAttrs::default(),
             }],
             return_type: HirType::I32,
             body,
@@ -218,6 +219,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::None,
         }
     }
 

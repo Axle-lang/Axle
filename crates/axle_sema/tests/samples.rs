@@ -59,8 +59,21 @@ fn test_sema_all_samples() {
     // `analyze(...)` call produced an empty stdlib metadata and
     // every stdlib-class annotation surfaced `E0014 Undefined
     // type`.
-    let stdlib_meta: StdlibMetadata =
+    let mut stdlib_meta: StdlibMetadata =
         bincode::deserialize(axle_stdlib::STDLIB_METADATA).expect("stdlib_meta.bin must decode");
+    // Mirror the CLI's merge so sema tests see the runtime
+    // exception roots (`Throwable` / `Exception` / `Error`,
+    // defined in `runtime/lang.axle`) — user-declared exception
+    // subclasses (`MyError extends Exception { ... }`) need
+    // them resolvable at class-declaration time.
+    if !axle_runtime::RUNTIME_METADATA.is_empty() {
+        if let Ok(runtime) = bincode::deserialize::<StdlibMetadata>(axle_runtime::RUNTIME_METADATA)
+        {
+            let mut modules = runtime.modules;
+            modules.extend(std::mem::take(&mut stdlib_meta.modules));
+            stdlib_meta.modules = modules;
+        }
+    }
     let mut passed = 0;
     let mut failed = vec![];
 

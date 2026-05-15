@@ -10,7 +10,7 @@
 use super::super::ctx::LowerCtx;
 use super::super::declaration_visitor;
 use super::super::types;
-use super::{collect_use_bindings, reg_fn, reg_type, register_import_binding};
+use super::{classify_use_bindings, reg_fn, reg_type, register_import_binding};
 use crate::error::SemanticError;
 use axle_ast::declaration::ClassMember;
 use axle_diagnostics::Span;
@@ -69,6 +69,7 @@ impl RegisterVisitor {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: axle_hir::HirType::Unit,
+            inline_hint: axle_hir::InlineHint::default(),
         };
         let id = ctx.program.push_function(placeholder);
         debug_assert_eq!(id.0, self.next_fn, "placeholder drift");
@@ -137,7 +138,13 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
                 ClassMember::Method(meth) => {
                     let qualified = naming::qualify(&c.name, &meth.name);
                     let fid = self.take_fn(ctx, &qualified, span);
-                    reg_fn(&mut ctx.naming.ids, &mut ctx.errors, qualified, fid, span);
+                    // Class methods can be overloaded — keep
+                    // method_tables (Vec<MethodEntry>) as the source
+                    // of truth and let the IdTable hold one entry
+                    // per name silently. Sema dispatches by class +
+                    // arg types, not by IdTable lookup, so the
+                    // shadowed name doesn't matter.
+                    ctx.naming.ids.insert_function(qualified, fid);
                 }
                 ClassMember::Constructor(_) => {
                     let ctor = naming::ctor_of(&c.name);
@@ -226,9 +233,13 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         u: &axle_ast::declaration::UseDecl,
         span: Span,
     ) {
-        let mut bindings: Vec<(String, String)> = Vec::new();
-        collect_use_bindings(&u.tree, &mut bindings);
-        for (alias, orig) in bindings {
+        // Module-form `use` aliases (`use std::math;` / `use std;`)
+        // are already registered in `IdTable::module_aliases` by
+        // `synthesize_module_namespace`. Only symbol-form leaves
+        // (`use std::math::sqrt;`) flow through the regular
+        // import-binding path.
+        let (symbols, _modules) = classify_use_bindings(&u.path, &u.tree, &ctx.stdlib_meta);
+        for (alias, orig) in symbols {
             register_import_binding(
                 &mut ctx.naming.ids,
                 &ctx.stdlib_meta,

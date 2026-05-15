@@ -81,27 +81,13 @@ fn test_continue_in_switch_without_loop_errors() {
     assert!(result.is_err());
 }
 
-// ============ VARIADIC FUNCTION TESTS ============
-
-#[test]
-fn test_variadic_print_one_arg() {
-    assert!(analyze_code("fn main() : void { print(\"hello\"); }").is_ok());
-}
-
-#[test]
-fn test_variadic_print_multiple_args() {
-    assert!(analyze_code("fn main() : void { print(\"hello\", 42, 3.14); }").is_ok());
-}
-
-#[test]
-fn test_variadic_println_no_args() {
-    assert!(analyze_code("fn main() : void { println(); }").is_ok());
-}
-
-#[test]
-fn test_variadic_println_many_args() {
-    assert!(analyze_code("fn main() : void { println(1, 2, 3, 4, 5, \"test\"); }").is_ok());
-}
+// ============ NON-VARIADIC ARITY TESTS ============
+//
+// The bare-name `print` / `println` builtin was retired ; all
+// output goes through `Console.print` / `Console.println` now.
+// The variadic-arity sema check still lives on the underlying
+// `BuiltinId` and is exercised through integration tests that
+// run with the real stdlib metadata loaded.
 
 #[test]
 fn test_non_variadic_exit_requires_exact_args() {
@@ -141,7 +127,7 @@ fn test_array_mixed_types_fails() {
 #[test]
 fn test_array_for_loop_rejected_until_iterator_protocol() {
     let result = analyze_code(
-        "fn main() : void { let arr : auto = [1, 2, 3]; for x in arr { println(x); } }",
+        "fn main() : void { let arr : auto = [1, 2, 3]; for x in arr { Console.println(x); } }",
     );
     assert!(
         result.is_err(),
@@ -154,20 +140,20 @@ fn test_array_for_loop_rejected_until_iterator_protocol() {
 
 #[test]
 fn test_if_without_else() {
-    assert!(analyze_code("fn main() : void { if true { println(\"yes\"); } }").is_ok());
+    assert!(analyze_code("fn main() : void { if true { Console.println(\"yes\"); } }").is_ok());
 }
 
 #[test]
 fn test_if_else_both_blocks() {
     assert!(analyze_code(
-        "fn main() : void { if true { println(\"yes\"); } else { println(\"no\"); } }"
+        "fn main() : void { if true { Console.println(\"yes\"); } else { Console.println(\"no\"); } }"
     )
     .is_ok());
 }
 
 #[test]
 fn test_if_condition_non_bool() {
-    let result = analyze_code("fn main() : void { if 42 { println(\"yes\"); } }");
+    let result = analyze_code("fn main() : void { if 42 { Console.println(\"yes\"); } }");
     assert!(result.is_err());
 }
 
@@ -190,7 +176,7 @@ fn test_do_while_loop() {
 fn test_for_loop_with_condition() {
     // Classic C-style for loop with declared loop variable
     assert!(analyze_code(
-        "fn main() : void { let i : i32 = 0; for ; i < 10; i = i + 1 { println(i); } }"
+        "fn main() : void { let i : i32 = 0; for ; i < 10; i = i + 1 { Console.println(i); } }"
     )
     .is_ok());
 }
@@ -200,9 +186,9 @@ fn test_match_same_types() {
     assert!(analyze_code(
         "fn main() : void { \
                match 1 { \
-                 1 => { println(\"one\"); } \
-                 2 => { println(\"two\"); } \
-                 _ => { println(\"other\"); } \
+                 1 => { Console.println(\"one\"); } \
+                 2 => { Console.println(\"two\"); } \
+                 _ => { Console.println(\"other\"); } \
                } \
              }"
     )
