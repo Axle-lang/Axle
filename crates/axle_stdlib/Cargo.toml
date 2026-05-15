@@ -12,7 +12,7 @@ authors.workspace = true
 #   reqwest::blocking::Client         (net.rs)
 #   #[derive(thiserror::Error)]       (errors.rs)
 [package.metadata.cargo-machete]
-ignored = ["axle_stdlib_macros", "crossbeam-channel", "parking_lot", "reqwest", "thiserror"]
+ignored = ["axle_stdlib_macros", "crossbeam-channel", "parking_lot", "regex", "reqwest", "thiserror"]
 
 [lib]
 crate-type = ["staticlib", "rlib"]
@@ -20,13 +20,24 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 axle_stdlib_macros.workspace = true
 # Runtime-exposed exception class-name constants live in
-# axle_hir::stdlib_metadata::exception_class_name; native/marshal.rs
-# uses them so the Rust side and compiler-side spellings never drift.
+# `axle_hir::stdlib_metadata::exception_class_name`; the native
+# FFI shims import them so the Rust side and the compiler-side
+# spellings never drift.
 axle_hir.workspace = true
+# `AxleString` / `AxleException` / `raise` live in
+# `axle_runtime::marshal` and are imported directly by every
+# native FFI shim. The runtime owns the ABI (StringStruct, throw
+# bridge, etc.) — stdlib is just a consumer.
+axle_runtime.workspace = true
 crossbeam-channel.workspace = true
 reqwest.workspace = true
 parking_lot.workspace = true
+paste.workspace = true
+regex.workspace = true
 thiserror.workspace = true
+# Fast random-seeded hasher backing the stdlib collections
+# (`HashMap` / `HashSet`). See the workspace Cargo.toml note.
+ahash.workspace = true
 
 # The stdlib build pipeline runs lex/parse/sema on every
 # `axle/*.axle` file and cross-checks the Rust impls in
@@ -41,8 +52,10 @@ axle_sema.workspace = true
 axle_hir.workspace = true
 axle_codegen.workspace = true
 axle_ast.workspace = true
+axle_runtime.workspace = true
 bincode.workspace = true
 syn.workspace = true
+proc-macro2.workspace = true
 
 # tests/ffi_symbols.rs parses native/*.rs to count `#[axle_native]`
 # exports (must be ≥ 50).

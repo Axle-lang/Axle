@@ -1,0 +1,117 @@
+// std/net — TCP sockets + HTTP client.
+//
+// Handle-backed classes per §2.2 — single `handle : i64` field,
+// ctor params surfaced through explicit `constructor(...)`.
+// Host-side queries (DNS resolve, reachability probes, IP literal
+// classification) live in `std/dns` as free functions.
+
+class Socket implements Closeable {
+    handle : i64,
+
+    constructor(host : string, port : i32) {
+        this.handle = 0;
+    }
+
+    native fn connect() : void throws IOException;
+
+    native fn getInputStream() : i32 throws IOException;
+
+    native fn getOutputStream() : i32 throws IOException;
+
+    native fn isConnected() : boolean;
+
+    native fn getInetAddress() : string;
+
+    native fn getPort() : i32;
+
+    native fn close() : void throws IOException;
+}
+
+class ServerSocket implements Closeable {
+    handle : i64,
+
+    constructor(port : i32) {
+        this.handle = 0;
+    }
+
+    native fn bind() : void throws IOException;
+
+    native fn accept() : Socket throws IOException;
+
+    native fn getLocalPort() : i32;
+
+    native fn close() : void throws IOException;
+}
+
+class HttpClient {
+    handle : i64,
+
+    native fn get(url : string) : string throws IOException;
+
+    native fn post(url : string, body : string) : string throws IOException;
+
+    native fn put(url : string, body : string) : string throws IOException;
+
+    native fn delete(url : string) : string throws IOException;
+
+    // Builder-driven send for customised requests. The
+    // `HttpRequest` carries url + method + headers + body.
+    native fn send(request : HttpRequest) : HttpResponse throws IOException;
+}
+
+// ─── HttpRequest / HttpResponse builders ───────────────────
+//
+// `HttpRequest` accumulates url/method/headers/body. `method`
+// is a free-form string ("GET" / "POST" / "PATCH" / …) because
+// Axle has no enums-with-data yet. `HttpResponse` is the
+// counterpart on the return side.
+class HttpRequest {
+    handle : i64,
+
+    constructor(url : string) {
+        this.handle = 0;
+    }
+
+    native fn setMethod(method : string) : HttpRequest;
+    native fn setBody(body : string) : HttpRequest;
+    native fn addHeader(name : string, value : string) : HttpRequest;
+    native fn setTimeoutMillis(millis : i32) : HttpRequest;
+
+    native fn getUrl() : string;
+    native fn getMethod() : string;
+    native fn getBody() : string;
+}
+
+class HttpResponse {
+    handle : i64,
+
+    native fn statusCode() : i32;
+    native fn body() : string;
+    native fn header(name : string) : string;
+    native fn isSuccess() : boolean;
+}
+
+// ─── InetAddress — host + IP address pair ──────────────────
+//
+// Pattern: `InetAddress.getByName(host)` resolves a hostname,
+// `InetAddress.getLocalHost()` returns the machine's primary
+// address. Static-style calls go through the synthesised
+// zero-arg ctor + method dispatch (`new InetAddress().method`).
+class InetAddress {
+    handle : i64,
+
+    // The static factories don't surface `throws IOException`
+    // because codegen's `out: *mut i32` wiring for throwing
+    // i32-return methods doesn't ship yet (BUG-CG: nullptr deref
+    // when the caller binds `let x : T = obj.method()` and `T`
+    // lowers to i32). Failure surfaces as a zero handle — caller
+    // can detect via `getHostAddress() == ""`.
+    native fn getByName(host : string) : InetAddress;
+    native fn getLocalHost() : InetAddress;
+
+    native fn getHostName() : string;
+    native fn getHostAddress() : string;
+    // Non-throwing for the same codegen reason — false on
+    // unreachable or invalid handle.
+    native fn isReachable(timeoutMillis : i32) : boolean;
+}

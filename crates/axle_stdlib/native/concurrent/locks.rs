@@ -1,0 +1,194 @@
+//! `ReentrantLock`, `ReadWriteLock`, `Semaphore`.
+//!
+//! Axle has no RAII, so the ABI exposes explicit lock / unlock
+//! pairs. The Rust impls back this with `parking_lot` primitives.
+
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
+use axle_runtime::marshal::AxleException;
+use axle_stdlib_macros::axle_native;
+use parking_lot::lock_api::{RawReentrantMutex, RawRwLock as _};
+use parking_lot::{Mutex, RawMutex, RawRwLock, RawThreadId};
+
+use crate::native::handles;
+
+// ============================================================================
+// ReentrantLock
+// ============================================================================
+//
+// Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI
+// exposes explicit `lock()` / `unlock()` pairs (no RAII), and
+// `RawReentrantMutex` is exactly that shape: lock / unlock are
+// independent operations with no guard to hold across the FFI
+// boundary. Reentrant — the owning thread may `lock()` repeatedly
+// and must `unlock()` a matching number of times, same contract as
+// Java's `ReentrantLock`.
+
+/// The concrete raw reentrant mutex stored behind a handle.
+type RawReentrant = RawReentrantMutex<RawMutex, RawThreadId>;
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReentrantLock_new() -> i64 {
+    handles::register::<RawReentrant>(RawReentrant::INIT)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReentrantLock_lock(handle: i64) {
+    handles::with::<RawReentrant, ()>(handle, |m| m.lock());
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReentrantLock_tryLock(handle: i64) -> bool {
+    handles::with::<RawReentrant, bool>(handle, |m| m.try_lock()).unwrap_or(false)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReentrantLock_unlock(handle: i64) {
+    handles::with::<RawReentrant, ()>(handle, |m| {
+        // SAFETY: the Axle `ReentrantLock` contract pairs every
+        // `unlock()` with a prior `lock()` on the same thread —
+        // identical to Java's `ReentrantLock`. Calling `unlock()`
+        // on a mutex this thread does not own is the caller's bug,
+        // not a soundness hole the stdlib can prevent.
+        unsafe { m.unlock() }
+    });
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReentrantLock_isLocked(handle: i64) -> bool {
+    handles::with::<RawReentrant, bool>(handle, |m| m.is_locked()).unwrap_or(false)
+}
+
+// ============================================================================
+// ReadWriteLock
+// ============================================================================
+//
+// `parking_lot::RawRwLock` Rust-side. The Axle ABI is explicit
+// lock/unlock pairs; we use the raw API because Axle has no RAII.
+
+pub struct ReadWriteLockHandle(pub RawRwLock);
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReadWriteLock_new() -> i64 {
+    handles::register(ReadWriteLockHandle(RawRwLock::INIT))
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReadWriteLock_readLock(handle: i64) {
+    let _ = handles::with::<ReadWriteLockHandle, ()>(handle, |l| l.0.lock_shared());
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReadWriteLock_readUnlock(handle: i64) {
+    let _ = handles::with::<ReadWriteLockHandle, ()>(handle, |l| unsafe { l.0.unlock_shared() });
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReadWriteLock_writeLock(handle: i64) {
+    let _ = handles::with::<ReadWriteLockHandle, ()>(handle, |l| l.0.lock_exclusive());
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReadWriteLock_writeUnlock(handle: i64) {
+    let _ = handles::with::<ReadWriteLockHandle, ()>(handle, |l| unsafe { l.0.unlock_exclusive() });
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReadWriteLock_tryReadLock(handle: i64) -> bool {
+    handles::with::<ReadWriteLockHandle, bool>(handle, |l| l.0.try_lock_shared()).unwrap_or(false)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReadWriteLock_tryWriteLock(handle: i64) -> bool {
+    handles::with::<ReadWriteLockHandle, bool>(handle, |l| l.0.try_lock_exclusive())
+        .unwrap_or(false)
+}
+
+// ============================================================================
+// Semaphore
+// ============================================================================
+
+pub struct Semaphore {
+    permits: Mutex<i32>,
+    cvar: parking_lot::Condvar,
+}
+
+impl Semaphore {
+    pub fn new(permits: i32) -> Self {
+        Self {
+            permits: Mutex::new(permits.max(0)),
+            cvar: parking_lot::Condvar::new(),
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Semaphore_new(permits: i32) -> i64 {
+    handles::register(Semaphore::new(permits))
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Semaphore_acquire(handle: i64, _err: *mut AxleException) -> bool {
+    handles::with_some_or_raise::<Semaphore, bool>(
+        handle,
+        handles::HandleRaise::io("Semaphore"),
+        &handles::diag::invalid_handle_for("Semaphore"),
+        false,
+        |sem| {
+            let mut guard = sem.permits.lock();
+            while *guard == 0 {
+                sem.cvar.wait(&mut guard);
+            }
+            *guard -= 1;
+            Some(true)
+        },
+    )
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Semaphore_tryAcquire(handle: i64) -> bool {
+    handles::with::<Semaphore, bool>(handle, |sem| {
+        let mut guard = sem.permits.lock();
+        if *guard > 0 {
+            *guard -= 1;
+            true
+        } else {
+            false
+        }
+    })
+    .unwrap_or(false)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Semaphore_release(handle: i64) {
+    let _ = handles::with::<Semaphore, ()>(handle, |sem| {
+        let mut guard = sem.permits.lock();
+        *guard = guard.saturating_add(1);
+        sem.cvar.notify_one();
+    });
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Semaphore_availablePermits(handle: i64) -> i32 {
+    handles::with::<Semaphore, i32>(handle, |sem| *sem.permits.lock()).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reentrant_lock_is_reentrant() {
+        let lock = RawReentrant::INIT;
+        lock.lock();
+        // Same thread re-acquires without deadlocking.
+        lock.lock();
+        assert!(lock.is_locked());
+        // SAFETY: two `lock()` calls above on this thread.
+        unsafe {
+            lock.unlock();
+            lock.unlock();
+        }
+        assert!(!lock.is_locked());
+    }
+}

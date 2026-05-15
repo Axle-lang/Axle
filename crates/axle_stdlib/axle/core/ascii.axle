@@ -1,0 +1,25 @@
+// std/ascii — ASCII character classification.
+//
+// Single-codepoint predicates that mirror C's <ctype.h>. Inputs
+// outside the ASCII range (≥ 128) always return `false` — this
+// is the conservative choice (`isAlpha('é')` is `false`); use
+// Unicode-aware classifiers when those land.
+//
+// All operations take a single character represented as `i32`
+// (codepoint). `string` operations live in `std/text`.
+
+native fn isAscii(c : i32) : boolean;
+native fn isAlpha(c : i32) : boolean;          // [A-Za-z]
+native fn isDigit(c : i32) : boolean;          // [0-9]
+native fn isAlphanumeric(c : i32) : boolean;   // alpha | digit
+native fn isWhitespace(c : i32) : boolean;     // space, \t, \n, \r, \x0b, \x0c
+native fn isUpper(c : i32) : boolean;
+native fn isLower(c : i32) : boolean;
+native fn isPunctuation(c : i32) : boolean;    // !"#$% etc.
+native fn isControl(c : i32) : boolean;        // < 0x20 or 0x7f
+native fn isHexDigit(c : i32) : boolean;       // [0-9A-Fa-f]
+native fn isPrintable(c : i32) : boolean;      // 0x20..=0x7e
+
+// Case folding (single ASCII codepoint).
+native fn toUpperAscii(c : i32) : i32;
+native fn toLowerAscii(c : i32) : i32;

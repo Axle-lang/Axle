@@ -1,0 +1,171 @@
+// std/io — file I/O with stream abstractions.
+//
+// Class-based stream API (handle-table FFI). `std/console`
+// covers the stdin/stdout/stderr case; `std/path::Path` covers
+// the path-typed filesystem surface (existence, mkdir,
+// readText / writeText, etc.).
+
+class File implements Closeable {
+    handle : i64,
+
+    constructor(path : string) {
+        this.handle = 0;
+    }
+
+    native fn exists() : boolean;
+
+    native fn length() : i64;
+
+    native fn delete() : void throws IOException;
+
+    native fn readAll() : string throws IOException;
+
+    native fn writeAll(content : string) : void throws IOException;
+
+    // `File` exposes a no-op `close()` so it satisfies the
+    // `Closeable` contract — a freshly-constructed `File` owns no
+    // OS handle (it's just a path wrapper). The body is empty.
+    native fn close() : void throws IOException;
+}
+
+// Buffered text reader. Wraps a `FileInputStream`: the BufferedReader
+// takes ownership of the underlying file handle. The original
+// FileInputStream becomes inert (its `readAll` / `readChunk` will
+// return empty); closing the BufferedReader closes the file.
+//
+// Pattern: `new BufferedReader(new FileInputStream(path))`.
+class BufferedReader implements Closeable {
+    handle : i64,
+
+    constructor(input : FileInputStream) {
+        this.handle = 0;
+    }
+
+    native fn readLine() : string throws IOException;
+
+    native fn readAll() : string throws IOException;
+
+    native fn close() : void throws IOException;
+}
+
+// Buffered text writer. Wraps a `FileOutputStream`: same ownership
+// rule as `BufferedReader` — the writer steals the inner file and
+// flushes / closes it on `close()`.
+class BufferedWriter implements Closeable {
+    handle : i64,
+
+    constructor(output : FileOutputStream) {
+        this.handle = 0;
+    }
+
+    native fn write(content : string) : void throws IOException;
+
+    native fn writeLine(content : string) : void throws IOException;
+
+    native fn flush() : void throws IOException;
+
+    native fn close() : void throws IOException;
+}
+
+// Formatted text writer over a `FileOutputStream`. :
+// `new PrintWriter(new FileOutputStream(path, false))`. For
+// stdout, use `Console.print` / `Console.println` directly —
+// PrintWriter is the file-output sibling of `Console`.
+class PrintWriter implements Closeable {
+    handle : i64,
+
+    constructor(output : FileOutputStream) {
+        this.handle = 0;
+    }
+
+    native fn print(text : string) : void throws IOException;
+
+    native fn println(text : string) : void throws IOException;
+
+    native fn printf(format : string) : void throws IOException;
+
+    native fn close() : void throws IOException;
+}
+
+// ─── Scanner — conventional stdin reader ──────────────────────
+//
+// One Scanner per program is the usual shape. The default ctor
+// binds to process stdin; methods read with the underlying
+// BufReader's line buffering so partial-line state survives
+// across calls.
+class Scanner implements Closeable {
+    handle : i64,
+
+    native fn nextLine() : string throws IOException;
+    native fn nextI32() : i32 throws IOException, ParseException;
+    native fn nextI64() : i64 throws IOException, ParseException;
+    native fn nextF64() : f64 throws IOException, ParseException;
+    native fn hasNextLine() : boolean;
+    native fn close() : void throws IOException;
+}
+
+// ─── FileInputStream / FileOutputStream — byte-oriented file I/O ──
+//
+// String-shaped read/write because Axle's `i8[]` FFI marshalling
+// isn't wired yet. `readAll()` returns the full content as a
+// UTF-8 string (file content is treated as UTF-8 bytes); chunked
+// `readChunk(maxBytes)` is the streaming form. `FileOutputStream`
+// accepts `append: boolean` at construction.
+class FileInputStream implements Closeable {
+    handle : i64,
+
+    constructor(path : string) {
+        this.handle = 0;
+    }
+
+    native fn readAll() : string throws IOException;
+    native fn readChunk(maxBytes : i32) : string throws IOException;
+    native fn available() : i32;
+    native fn close() : void throws IOException;
+}
+
+class FileOutputStream implements Closeable {
+    handle : i64,
+
+    constructor(path : string, append : boolean) {
+        this.handle = 0;
+    }
+
+    native fn write(content : string) : void throws IOException;
+    native fn flush() : void throws IOException;
+    native fn close() : void throws IOException;
+}
+
+// ─── ByteArrayInputStream — in-memory cursor ────────────────
+//
+// Counterpart to `ByteArrayOutputStream`. Built from a `string`
+// (treated as UTF-8 bytes); `read(n)` advances a cursor.
+class ByteArrayInputStream implements Closeable {
+    handle : i64,
+
+    constructor(content : string) {
+        this.handle = 0;
+    }
+
+    native fn read(maxBytes : i32) : string;
+    native fn readAll() : string;
+    native fn available() : i32;
+    native fn reset() : void;
+    native fn close() : void throws IOException;
+}
+
+// ─── ByteArrayOutputStream — in-memory byte buffer ──────────
+//
+// Same shape as `ByteArrayOutputStream` but built around
+// `string` (UTF-8 view) rather than raw byte arrays — Axle's
+// `i8[]` ABI isn't wired through FFI yet. Useful for capturing
+// formatted output then materialising it as a string.
+class ByteArrayOutputStream implements Closeable {
+    handle : i64,
+
+    native fn write(s : string) : void;
+    native fn size() : i32;
+    native fn reset() : void;
+    native fn toString() : string;
+    native fn close() : void throws IOException;
+}

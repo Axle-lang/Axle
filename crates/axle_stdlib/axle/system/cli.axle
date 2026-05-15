@@ -1,0 +1,28 @@
+// std/cli — small argv-parsing helpers.
+//
+// Layered on top of `std/process::argc` / `argAt`. Covers the
+// "does the user pass --flag?" / "what value follows --opt?"
+// cases without pulling clap-equivalent machinery into the
+// binary.
+//
+// Lookup is O(argc) — fine for the dozen-arg case typical of
+// CLI tools. Call `argParseFlag` / `argParseOption` once per
+// flag at startup.
+
+// True iff the argv contains `--name` or `-name` as a separate
+// token (not as the prefix of a `--name=value` form — for that,
+// use `argParseOption`).
+native fn argParseFlag(name : string) : boolean;
+
+// Lookup `--name <value>` or `--name=value`. Returns the value
+// if found, `""` otherwise. Caller distinguishes "missing" from
+// "set to empty" via `argHasOption`.
+native fn argParseOption(name : string) : string;
+
+native fn argHasOption(name : string) : boolean;
+
+// Index of the first argv token that doesn't start with `-`,
+// after the program name. Useful for "command" subcommand
+// dispatch (`axle build foo.axle` → first positional = "build").
+// Returns -1 if none.
+native fn argFirstPositional() : i32;

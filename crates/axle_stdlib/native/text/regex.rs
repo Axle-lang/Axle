@@ -1,0 +1,297 @@
+//! `std/regex` — conventional Pattern / Matcher around the Rust
+//! `regex` crate.
+//!
+//! Pattern compilation failure raises `IllegalArgumentException`
+//! (the standard contract for `PatternSyntaxException`, which we don't
+//! ship as a distinct class). Empty / invalid regex syntax flows
+//! through the standard exception bridge.
+
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
+use crate::native::handles;
+use axle_hir::stdlib_metadata::exception_class_name;
+use axle_runtime::marshal::{AxleException, AxleString};
+use axle_stdlib_macros::axle_native;
+use parking_lot::Mutex;
+use regex::Regex;
+
+pub struct PatternHandle(pub Regex);
+
+/// Mutable matcher iterator. Holds a borrowed pattern handle (by
+/// id, not pointer, so the handle registry stays the single owner)
+/// plus a snapshot of the input and the running cursor.
+pub struct MatcherHandle(pub Mutex<MatcherState>);
+
+pub struct MatcherState {
+    pattern_handle: i64,
+    input: String,
+    cursor: usize,
+    last_match: Option<(usize, usize)>,
+    captures: Vec<(usize, usize)>,
+}
+
+fn compile(regex: &str) -> Option<Regex> {
+    Regex::new(regex).ok()
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Pattern_new(regex: AxleString) -> i64 {
+    match compile(regex.as_str()) {
+        Some(re) => handles::register(PatternHandle(re)),
+        None => {
+            AxleException::raise(
+                exception_class_name::ILLEGAL_ARGUMENT,
+                &format!(
+                    "Pattern.compile({:?}): invalid regex syntax",
+                    regex.as_str()
+                ),
+            );
+            0
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Pattern_pattern(handle: i64) -> AxleString {
+    let out = handles::with::<PatternHandle, String>(handle, |p| p.0.as_str().to_string())
+        .unwrap_or_default();
+    AxleString::from_rust(out)
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Pattern_matches(handle: i64, input: AxleString) -> bool {
+    handles::with::<PatternHandle, bool>(handle, |p| {
+        // `Pattern.matches` requires the regex to match the
+        // entire input. The Rust crate's default is unanchored, so
+        // we wrap with `^...$` at the boundary.
+        let anchored = format!("^(?:{})$", p.0.as_str());
+        match Regex::new(&anchored) {
+            Ok(re) => re.is_match(input.as_str()),
+            Err(_) => false,
+        }
+    })
+    .unwrap_or(false)
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Pattern_find(handle: i64, input: AxleString) -> bool {
+    handles::with::<PatternHandle, bool>(handle, |p| p.0.is_match(input.as_str())).unwrap_or(false)
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Pattern_replaceAll(
+    handle: i64,
+    input: AxleString,
+    replacement: AxleString,
+) -> AxleString {
+    let out = handles::with::<PatternHandle, String>(handle, |p| {
+        p.0.replace_all(input.as_str(), replacement.as_str())
+            .into_owned()
+    })
+    .unwrap_or_else(|| input.as_str().to_string());
+    AxleString::from_rust(out)
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Pattern_replaceFirst(
+    handle: i64,
+    input: AxleString,
+    replacement: AxleString,
+) -> AxleString {
+    let out = handles::with::<PatternHandle, String>(handle, |p| {
+        p.0.replacen(input.as_str(), 1, replacement.as_str())
+            .into_owned()
+    })
+    .unwrap_or_else(|| input.as_str().to_string());
+    AxleString::from_rust(out)
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Pattern_split(handle: i64, input: AxleString) -> AxleString {
+    // Returns the parts joined by `\n` because `string[]` ABI
+    // marshalling isn't wired yet — callers split the result on
+    // the same delimiter.
+    let out = handles::with::<PatternHandle, String>(handle, |p| {
+        p.0.split(input.as_str()).collect::<Vec<_>>().join("\n")
+    })
+    .unwrap_or_else(|| input.as_str().to_string());
+    AxleString::from_rust(out)
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Pattern_close(handle: i64, _err: *mut AxleException) {
+    handles::release::<PatternHandle>(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Pattern_matcher(handle: i64, input: AxleString) -> i64 {
+    handles::register(MatcherHandle(Mutex::new(MatcherState {
+        pattern_handle: handle,
+        input: input.as_str().to_string(),
+        cursor: 0,
+        last_match: None,
+        captures: Vec::new(),
+    })))
+}
+
+// --- Matcher -----------------------------------------------------------------
+
+#[axle_native]
+fn __axle_stdlib_regex_Matcher_new() -> i64 {
+    // Unused factory — Matchers are always built via Pattern.matcher().
+    // Returning 0 keeps the synthesised zero-arg ctor type-safe.
+    0
+}
+
+fn matcher_with<R>(handle: i64, f: impl FnOnce(&mut MatcherState, &Regex) -> R) -> Option<R> {
+    handles::with::<MatcherHandle, Option<R>>(handle, |m| {
+        let mut state = m.0.lock();
+        let pat_handle = state.pattern_handle;
+        handles::with::<PatternHandle, R>(pat_handle, |p| f(&mut state, &p.0))
+    })
+    .flatten()
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Matcher_find(handle: i64) -> bool {
+    matcher_with::<bool>(handle, |state, re| {
+        if state.cursor > state.input.len() {
+            return false;
+        }
+        let slice = &state.input[state.cursor..];
+        match re.captures(slice) {
+            Some(caps) => {
+                let base = state.cursor;
+                // Group 0 is the whole match — `Captures` from a
+                // successful `captures()` always has it. Fall back
+                // to "no match" instead of panicking across the FFI
+                // boundary if the `regex` crate ever changes that.
+                let Some(m) = caps.get(0) else {
+                    return false;
+                };
+                let abs_start = base + m.start();
+                let abs_end = base + m.end();
+                state.last_match = Some((abs_start, abs_end));
+                state.captures = caps
+                    .iter()
+                    .map(|opt| match opt {
+                        Some(g) => (base + g.start(), base + g.end()),
+                        None => (usize::MAX, usize::MAX),
+                    })
+                    .collect();
+                state.cursor = if abs_end == abs_start {
+                    abs_end + 1
+                } else {
+                    abs_end
+                };
+                true
+            }
+            None => {
+                state.last_match = None;
+                state.captures.clear();
+                false
+            }
+        }
+    })
+    .unwrap_or(false)
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Matcher_matches(handle: i64) -> bool {
+    matcher_with::<bool>(handle, |state, re| {
+        let anchored = format!("^(?:{})$", re.as_str());
+        match Regex::new(&anchored) {
+            Ok(re) => re.is_match(&state.input),
+            Err(_) => false,
+        }
+    })
+    .unwrap_or(false)
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Matcher_group(handle: i64) -> AxleString {
+    let out = handles::with::<MatcherHandle, String>(handle, |m| {
+        let state = m.0.lock();
+        match state.last_match {
+            Some((s, e)) => state.input[s..e].to_string(),
+            None => String::new(),
+        }
+    })
+    .unwrap_or_default();
+    AxleString::from_rust(out)
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Matcher_groupAt(handle: i64, index: i32) -> AxleString {
+    let out = handles::with::<MatcherHandle, String>(handle, |m| {
+        let state = m.0.lock();
+        if index < 0 {
+            return String::new();
+        }
+        match state.captures.get(index as usize) {
+            Some(&(s, e)) if s != usize::MAX => state.input[s..e].to_string(),
+            _ => String::new(),
+        }
+    })
+    .unwrap_or_default();
+    AxleString::from_rust(out)
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Matcher_groupCount(handle: i64) -> i32 {
+    handles::with::<MatcherHandle, i32>(handle, |m| {
+        // `groupCount` returns the number of capture groups
+        // **excluding** group 0 — same convention.
+        let state = m.0.lock();
+        state
+            .captures
+            .len()
+            .saturating_sub(1)
+            .min(i32::MAX as usize) as i32
+    })
+    .unwrap_or(0)
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Matcher_start(handle: i64) -> i32 {
+    handles::with::<MatcherHandle, i32>(handle, |m| {
+        let state = m.0.lock();
+        state
+            .last_match
+            .map(|(s, _)| s.min(i32::MAX as usize) as i32)
+            .unwrap_or(-1)
+    })
+    .unwrap_or(-1)
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Matcher_end(handle: i64) -> i32 {
+    handles::with::<MatcherHandle, i32>(handle, |m| {
+        let state = m.0.lock();
+        state
+            .last_match
+            .map(|(_, e)| e.min(i32::MAX as usize) as i32)
+            .unwrap_or(-1)
+    })
+    .unwrap_or(-1)
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Matcher_reset(handle: i64) {
+    let _ = handles::with::<MatcherHandle, ()>(handle, |m| {
+        let mut state = m.0.lock();
+        state.cursor = 0;
+        state.last_match = None;
+        state.captures.clear();
+    });
+}
+
+#[axle_native]
+fn __axle_stdlib_regex_Matcher_replaceAll(handle: i64, replacement: AxleString) -> AxleString {
+    let out = matcher_with::<String>(handle, |state, re| {
+        re.replace_all(&state.input, replacement.as_str())
+            .into_owned()
+    })
+    .unwrap_or_default();
+    AxleString::from_rust(out)
+}
