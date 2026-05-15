@@ -1,14 +1,14 @@
 // Test: Range operator in for-in loop
 fn test_range_in_loop() {
     for (i in 1..5) {
-        println(i);
+        Console.println(i);
     }
 }
 
 // Test: Range operator in for-of loop
 fn test_range_of_loop() {
     for (i of 1..10) {
-        println(i);
+        Console.println(i);
     }
 }
 
@@ -17,7 +17,7 @@ fn test_range_expressions() {
     let start: i64 = 2;
     let end: i64 = 8;
     for (i in start..end) {
-        println(i);
+        Console.println(i);
     }
 }
 

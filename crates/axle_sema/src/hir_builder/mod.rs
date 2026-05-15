@@ -130,6 +130,22 @@ impl<'a> AnalyzeOptions<'a> {
         }
     }
 
+    /// Stdlib `.axle` source compiled against externally-supplied
+    /// metadata (e.g. the runtime metadata when stdlib classes
+    /// extend types declared in `axle_runtime/axle/lang.axle`).
+    /// Combines `for_stdlib`'s relaxations with `with_stdlib`'s
+    /// resolution table so `class IOException extends Exception`
+    /// finds `Exception` in `runtime/lang` without the stdlib
+    /// having to redeclare it.
+    pub fn for_stdlib_with(meta: &'a axle_hir::stdlib_metadata::StdlibMetadata) -> Self {
+        Self {
+            stdlib_meta: Some(meta),
+            is_stdlib_module: true,
+            inline_trivial: true,
+            simd_capabilities: None,
+        }
+    }
+
     /// Builder-style toggle for the trivial-function inliner. LSP
     /// callers set this to `false` so `Call` shapes survive into
     /// the analysis result for hover / signature-help queries.
@@ -300,6 +316,17 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // `i32 main` promotion already applied) instead of
         // re-deriving it from `f.name == "main"`.
         analysis::main_signature::run(&mut ctx.program);
+        // Audit phase 4 (maintenance): per-parameter LLVM-ABI attr
+        // summary — populates `HirParameter::abi_attrs` so codegen
+        // applies `nonnull` / `noundef` from a stamp instead of
+        // matching `HirType::HeapOwned|HeapShared|Borrow|ArenaRef`
+        // at lowering time.
+        analysis::param_abi_attrs::run(&mut ctx.program);
+        // Audit V2 phase 4 #21: per-function `alwaysinline` decision.
+        // Populates `HirFunction::inline_hint` so codegen's
+        // `optimization::inline_hint::apply_if_trivial` reads the
+        // stamp instead of recomputing the body shape.
+        analysis::inline_decision::run(&mut ctx.program);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();
@@ -340,10 +367,16 @@ fn sort_errors(errors: &mut [SemanticError]) {
 pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
     for decl in &ast.declarations {
         if let DeclarationKind::Use(u) = &decl.kind {
-            let mut bindings = Vec::new();
-            passes::collect_use_bindings(&u.tree, &mut bindings);
-            for (_alias, original) in &bindings {
+            // Snapshot the metadata behind a clone so the
+            // classifier doesn't fight the `&mut ctx` borrow that
+            // `synthesize_module_namespace` needs.
+            let stdlib = ctx.stdlib_meta.clone();
+            let (symbols, modules) = passes::classify_use_bindings(&u.path, &u.tree, &stdlib);
+            for (_alias, original) in &symbols {
                 stdlib_class::synthesize(ctx, original, decl.span);
+            }
+            for (alias, prefix) in &modules {
+                stdlib_class::synthesize_module_namespace(ctx, alias, prefix, decl.span);
             }
         }
     }
@@ -370,17 +403,6 @@ pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
     ));
     // Snapshot the names so we can iterate without holding a
     // borrow on `ctx.stdlib_meta`.
-    //
-    // Only free functions are auto-synthesised here. Type entries
-    // in `prelude.types` are tracked by `stdlib_meta` but
-    // synthesising them eagerly would force `stdlib_class::synthesize`
-    // to register them as **handle classes** (i32 backed, native
-    // FFI methods). That works for `AtomicInteger` / `Thread` /
-    // etc. but breaks for the exception hierarchy (plain user
-    // classes in `lang.axle` with no `__axle_stdlib_<module>_<Class>_*`
-    // FFI surface). Type prelude resolution stays on the
-    // `use`-driven path until that distinction is encoded in
-    // `HirClassExport`.
     let free_fns: Vec<String> = ctx
         .stdlib_meta
         .prelude
@@ -391,6 +413,31 @@ pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
     for name in free_fns {
         stdlib_class::synthesize(ctx, &name, span);
     }
+    // Auto-synthesise every class listed under `[builtin_classes]`
+    // in the prelude. The list is the canonical source of "what
+    // does the compiler treat as a built-in class" — sema doesn't
+    // know any class names directly. Adding a class to the toml
+    // is enough to make it reachable bare-name AND give its
+    // builtin-named methods (print / println / …) the typed-
+    // variadic dispatch path.
+    let builtin_classes: Vec<String> = ctx
+        .stdlib_meta
+        .prelude
+        .builtin_classes
+        .keys()
+        .cloned()
+        .collect();
+    for name in builtin_classes {
+        stdlib_class::synthesize(ctx, &name, span);
+    }
+    // Exception hierarchy + the rest of the stdlib types reach
+    // user code via lazy synthesis at the point of first
+    // reference — `class MyError extends Exception` triggers
+    // `lower_class_inheritance` → `synthesize`, and
+    // `throws X` / `catch (X e)` triggers the same path through
+    // the type resolver (`types::ResolveCtx::resolve_named` →
+    // `resolve_unknown_named` → `synthesize` when the name
+    // matches a stdlib class metadata entry).
 }
 
 #[cfg(test)]

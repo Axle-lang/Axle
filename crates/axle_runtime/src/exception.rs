@@ -29,7 +29,13 @@
 //!   `__axle_throw`.
 
 use std::cell::Cell;
+use std::collections::HashMap;
+use std::ffi::CStr;
+use std::os::raw::c_char;
 use std::ptr::null_mut;
+use std::sync::OnceLock;
+
+use parking_lot::Mutex;
 
 thread_local! {
     /// The exception object most recently passed to `__axle_throw`.
@@ -146,6 +152,131 @@ pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
     std::process::exit(1)
 }
 
+// ─── Exception class registry ───────────────────────────────
+//
+// Codegen assigns each user-program class a `TypeId`; that integer
+// drives every `catch` dispatcher's `class_id` comparison. Native
+// FFI code in `axle_stdlib` doesn't know those ids — they vary per
+// user compilation. To bridge the gap, codegen emits a prologue in
+// `main` that registers `(class_name, class_id)` pairs with the
+// runtime; native callers then look the id up by name when they
+// need to throw.
+//
+// The registry is process-wide and write-once for the lifetime of
+// a binary (re-registration just overwrites, which is harmless —
+// the same name always maps to the same id within one binary).
+
+/// Global registry. Lazily initialised on first registration call.
+static EXCEPTION_REGISTRY: OnceLock<Mutex<HashMap<String, u32>>> = OnceLock::new();
+
+fn registry() -> &'static Mutex<HashMap<String, u32>> {
+    EXCEPTION_REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Bind `class_name` (a NUL-terminated string in `.rodata`) to
+/// `class_id` (the compile-time `TypeId.0` for that class).
+///
+/// Codegen emits one call per user-visible class as the first thing
+/// `main` does. Native FFI code in `axle_stdlib` looks the binding up
+/// through [`axle_native_throw`] when it needs to throw a class the
+/// user might `catch`.
+///
+/// # Safety
+/// `name_ptr` must be NUL-terminated UTF-8 (the codegen-emitted
+/// string globals satisfy that contract). `null` is treated as a
+/// no-op so accidental zero-init globals don't panic.
+#[no_mangle]
+pub unsafe extern "C" fn axle_register_exception_class(name_ptr: *const c_char, class_id: u32) {
+    if name_ptr.is_null() {
+        return;
+    }
+    let name = match CStr::from_ptr(name_ptr).to_str() {
+        Ok(s) => s.to_string(),
+        Err(_) => return,
+    };
+    registry().lock().insert(name, class_id);
+}
+
+/// Throw an exception of class `class_name` from native FFI code.
+///
+/// Looks the class's `TypeId.0` up in the registry (populated at
+/// `main` startup via [`axle_register_exception_class`]), allocates a
+/// minimal placeholder object so the `catch (X e)` binding lands on
+/// a non-null pointer, and stashes the pair via `__axle_throw`.
+/// Codegen's post-call exception poll then dispatches normally.
+///
+/// `message` is currently surfaced to stderr only — every
+/// `Throwable` subclass in the stdlib has an empty field layout
+/// (see `crates/axle_stdlib/axle/lang/lang.axle`), so there is no
+/// `message` slot to write back into the placeholder. Once field
+/// inheritance lands, the placeholder layout will need to mirror
+/// the catchee's so `e.message` reads back the string.
+///
+/// When the class is unknown to the registry the throw uses
+/// `u32::MAX` as the class id — the dispatch chain skips every
+/// user `catch` and the program terminates via
+/// [`axle_unhandled_exception`], surfacing the stderr message.
+///
+/// # Safety
+/// Both pointers must be NUL-terminated UTF-8 or `null`.
+#[no_mangle]
+pub unsafe extern "C" fn axle_native_throw(
+    class_name_ptr: *const c_char,
+    message_ptr: *const c_char,
+) {
+    // The stdlib uses fully-qualified class names like
+    // `"std/lang::IOException"` (see `exception_class_name`) but codegen
+    // registers each class under its short name (`"IOException"` —
+    // what `HirTypeDef::Class.name` carries). Strip everything up to
+    // and including the last `::` before the lookup so both spellings
+    // resolve to the same id.
+    let class_id = if class_name_ptr.is_null() {
+        u32::MAX
+    } else {
+        match CStr::from_ptr(class_name_ptr).to_str() {
+            Ok(name) => {
+                let short = name.rsplit("::").next().unwrap_or(name);
+                registry().lock().get(short).copied().unwrap_or(u32::MAX)
+            }
+            Err(_) => u32::MAX,
+        }
+    };
+    // Mirror the diagnostic on stderr regardless of catch outcome —
+    // every native error gets at least one visible trace.
+    let class = if class_name_ptr.is_null() {
+        "<unknown>"
+    } else {
+        CStr::from_ptr(class_name_ptr).to_str().unwrap_or("<utf8?>")
+    };
+    let msg = if message_ptr.is_null() {
+        ""
+    } else {
+        CStr::from_ptr(message_ptr).to_str().unwrap_or("")
+    };
+    eprintln!("axle: [{}] {}", class, msg);
+    // Minimal placeholder so `catch (X e)` sees a non-null `e`.
+    //
+    // A *per-thread static* 16-byte cell rather than a fresh
+    // `libc::malloc` per throw: the placeholder carries no data
+    // today (native-thrown exceptions don't yet marshal their
+    // message into an Axle object), and the polling model keeps at
+    // most one exception in flight per thread between throw and
+    // catch. So one zeroed cell per thread suffices — and unlike
+    // the malloc path it can never leak (no allocation) nor produce
+    // a null `e` on OOM. 16 bytes covers the empty exception
+    // subclasses; zeroed so any future field read lands on a
+    // defined sentinel.
+    // 24 bytes covers the largest stdlib exception base layout:
+    // Exception = { string message (8), i32 code (4), [4 pad], i32 __type_id (4), [4 pad] }.
+    // All bytes are zero so any field read lands on a defined sentinel.
+    thread_local! {
+        static PLACEHOLDER: std::cell::UnsafeCell<[u8; 24]> =
+            const { std::cell::UnsafeCell::new([0u8; 24]) };
+    }
+    let placeholder = PLACEHOLDER.with(|cell| cell.get() as *mut u8);
+    __axle_throw(placeholder, class_id);
+}
+
 /// Codegen-side panic path: print a NUL-terminated message to
 /// stderr and abort with exit 1. Used by guards that can't
 /// possibly arise from user-throwable code (array-size <= 0,
@@ -160,15 +291,22 @@ pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
 /// is the program's.
 #[no_mangle]
 pub unsafe extern "C" fn axle_panic_msg(msg: *const u8) -> ! {
+    const MAX_LEN: usize = 4096;
     let text = if msg.is_null() {
-        "axle: panic"
+        "axle: panic".to_string()
     } else {
         let mut len = 0usize;
-        while *msg.add(len) != 0 {
+        while len < MAX_LEN && *msg.add(len) != 0 {
             len += 1;
         }
         let bytes = std::slice::from_raw_parts(msg, len);
-        std::str::from_utf8(bytes).unwrap_or("axle: panic (non-utf8 message)")
+        let mut s = std::str::from_utf8(bytes)
+            .unwrap_or("axle: panic (non-utf8 message)")
+            .to_string();
+        if len == MAX_LEN {
+            s.push_str("\u{2026}(truncated)");
+        }
+        s
     };
     eprintln!("axle: {}", text);
     std::process::exit(1)

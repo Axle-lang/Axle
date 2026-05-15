@@ -1,0 +1,138 @@
+// std/math — numeric utilities (static-utility-class style).
+//
+// Pure functions over scalar primitives. No state, no allocation,
+// no exceptions: every operation that would mathematically fail
+// (sqrt of a negative, log of zero, …) follows IEEE 754 semantics
+// and returns NaN / ±∞ rather than throwing. Callers who need a
+// hard error must check the result themselves.
+//
+// Constants are exposed as zero-argument fns rather than fields
+// because the parser today doesn't accept top-level `const` with
+// a value initializer; `pi()` / `e()` / `tau()` compile to direct
+// LLVM constant folds at the call site.
+
+// ─── Constants ──────────────────────────────────────────────
+
+native fn pi() : f64;       // 3.141592653589793
+native fn e() : f64;        // 2.718281828459045
+native fn tau() : f64;      // 6.283185307179586
+
+// ─── Absolute value (per primitive width) ───────────────────
+
+native fn absI32(x : i32) : i32;
+native fn absExactI32(x : i32) : i32;
+native fn absI64(x : i64) : i64;
+native fn absF32(x : f32) : f32;
+native fn absF64(x : f64) : f64;
+
+// ─── Min / max ──────────────────────────────────────────────
+
+native fn minI32(a : i32, b : i32) : i32;
+native fn maxI32(a : i32, b : i32) : i32;
+native fn minI64(a : i64, b : i64) : i64;
+native fn maxI64(a : i64, b : i64) : i64;
+native fn minF64(a : f64, b : f64) : f64;
+native fn maxF64(a : f64, b : f64) : f64;
+
+// ─── Power, roots, exp, log ─────────────────────────────────
+
+native fn pow(base : f64, exp : f64) : f64;
+native fn sqrt(x : f64) : f64;
+native fn cbrt(x : f64) : f64;
+native fn exp(x : f64) : f64;         // e^x
+native fn ln(x : f64) : f64;          // natural log
+native fn log2(x : f64) : f64;
+native fn log10(x : f64) : f64;
+native fn hypot(x : f64, y : f64) : f64;
+
+// ─── Trigonometry (radians) ─────────────────────────────────
+
+native fn sin(x : f64) : f64;
+native fn cos(x : f64) : f64;
+native fn tan(x : f64) : f64;
+native fn asin(x : f64) : f64;
+native fn acos(x : f64) : f64;
+native fn atan(x : f64) : f64;
+native fn atan2(y : f64, x : f64) : f64;
+
+// ─── Hyperbolic ─────────────────────────────────────────────
+
+native fn sinh(x : f64) : f64;
+native fn cosh(x : f64) : f64;
+native fn tanh(x : f64) : f64;
+
+// ─── Rounding ───────────────────────────────────────────────
+
+native fn floor(x : f64) : f64;
+native fn ceil(x : f64) : f64;
+native fn round(x : f64) : i64;
+native fn trunc(x : f64) : f64;
+
+// ─── Sign / classification ──────────────────────────────────
+
+native fn sign(x : f64) : f64;        // -1, 0, +1 (NaN → NaN)
+native fn isNaN(x : f64) : boolean;
+native fn isInfinite(x : f64) : boolean;
+native fn isFinite(x : f64) : boolean;
+
+// ─── Math — conventional static utility class ─────────────────
+//
+// Wraps the free functions above so user code reaches them
+// uniformly via `Math.sqrt(x)` / `Math.pi()` without an
+// explicit `use std::numeric::math::...`. Method names mirror
+// `java.lang.Math`. Free functions stay reachable as before
+// for callers that prefer the lighter shape.
+class Math {
+    handle : i64,
+
+    native fn pi() : f64;
+    native fn e() : f64;
+    native fn tau() : f64;
+
+    native fn absI32(x : i32) : i32;
+    native fn absExactI32(x : i32) : i32;
+    native fn absI64(x : i64) : i64;
+    native fn absF32(x : f32) : f32;
+    native fn absF64(x : f64) : f64;
+
+    // Typed-suffix naming matches the free-fn convention in
+    // `std/math` (no FFI overload resolution yet — distinct names
+    // are mandatory).
+    native fn minI32(a : i32, b : i32) : i32;
+    native fn maxI32(a : i32, b : i32) : i32;
+    native fn minI64(a : i64, b : i64) : i64;
+    native fn maxI64(a : i64, b : i64) : i64;
+    native fn minF64(a : f64, b : f64) : f64;
+    native fn maxF64(a : f64, b : f64) : f64;
+
+    native fn pow(base : f64, exp : f64) : f64;
+    native fn sqrt(x : f64) : f64;
+    native fn cbrt(x : f64) : f64;
+    native fn exp(x : f64) : f64;
+    native fn ln(x : f64) : f64;
+    native fn log2(x : f64) : f64;
+    native fn log10(x : f64) : f64;
+    native fn hypot(x : f64, y : f64) : f64;
+
+    native fn sin(x : f64) : f64;
+    native fn cos(x : f64) : f64;
+    native fn tan(x : f64) : f64;
+    native fn asin(x : f64) : f64;
+    native fn acos(x : f64) : f64;
+    native fn atan(x : f64) : f64;
+    native fn atan2(y : f64, x : f64) : f64;
+
+    native fn sinh(x : f64) : f64;
+    native fn cosh(x : f64) : f64;
+    native fn tanh(x : f64) : f64;
+
+    native fn floor(x : f64) : f64;
+    native fn ceil(x : f64) : f64;
+    native fn round(x : f64) : i64;
+    native fn trunc(x : f64) : f64;
+
+    native fn sign(x : f64) : f64;
+    native fn isNaN(x : f64) : boolean;
+    native fn isInfinite(x : f64) : boolean;
+    native fn isFinite(x : f64) : boolean;
+}

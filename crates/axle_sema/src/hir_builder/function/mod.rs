@@ -188,6 +188,7 @@ mod tests {
             is_synchronized: false,
             is_async: false,
             is_native: false,
+            is_static: false,
             generic_params: vec![],
         }
     }

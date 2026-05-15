@@ -1,0 +1,243 @@
+// std/concurrent — threads, channels, locks, atomics.
+//
+// Handle-backed classes per the §2.2 convention: every class
+// carries a single `handle : i64` (the registry id on the Rust
+// side) and exposes its construction parameters through an
+// explicit `constructor(...)`. Method calls pass the handle as
+// `self` to the matching `__axle_stdlib_concurrent_<Class>_<m>`
+// native binding.
+
+interface Runnable {
+    run() : void;
+}
+
+class Thread {
+    handle : i64,
+
+    // Threads are named at construction; the name flows into the
+    // OS-level thread once `start()` wires the Runnable callback
+    // ABI (deferred — see module-level comment in `native/`).
+    constructor(name : string) {
+        this.handle = 0;
+    }
+
+    // The Runnable callback ABI (routing an Axle closure through a
+    // Rust trampoline) is not implemented — `start` raises
+    // `UnsupportedOperationException`. Use the built-in `spawn fn()`
+    // for real OS threads.
+    native fn start() : void throws UnsupportedOperationException;
+
+    native fn join() : void throws InterruptedException;
+
+    native fn joinWithTimeout(millis : i64) : void throws InterruptedException;
+
+    native fn getName() : string;
+
+    native fn isAlive() : boolean;
+
+    native fn getId() : i64;
+
+    native fn isDaemon() : boolean;
+
+    native fn setDaemon(daemon : boolean) : void;
+}
+
+class ReentrantLock {
+    handle : i64,
+
+    native fn lock() : void;
+
+    native fn tryLock() : boolean;
+
+    native fn unlock() : void;
+
+    native fn isLocked() : boolean;
+}
+
+interface Condition {
+    waitFor() : void throws InterruptedException;
+    waitForMillis(millis : i64) : void throws InterruptedException;
+    signal() : void;
+    signalAll() : void;
+}
+
+interface Channel extends Closeable {
+    send(value : i32) : void throws InterruptedException;
+    receive() : i32 throws InterruptedException;
+    trySend(value : i32) : boolean;
+    tryReceive() : i32;
+    close() : void throws IOException;
+}
+
+class UnboundedChannel implements Channel {
+    handle : i64,
+
+    native fn send(value : i32) : void throws InterruptedException;
+
+    native fn receive() : i32 throws InterruptedException;
+
+    native fn trySend(value : i32) : boolean;
+
+    native fn tryReceive() : i32;
+
+    native fn close() : void throws IOException;
+}
+
+class BoundedChannel implements Channel {
+    handle : i64,
+
+    constructor(capacity : i32) {
+        this.handle = 0;
+    }
+
+    native fn send(value : i32) : void throws InterruptedException;
+
+    native fn receive() : i32 throws InterruptedException;
+
+    native fn trySend(value : i32) : boolean;
+
+    native fn tryReceive() : i32;
+
+    native fn close() : void throws IOException;
+}
+
+interface Executor {
+    execute(task : Runnable) : void throws UnsupportedOperationException;
+}
+
+class ThreadPoolExecutor implements Executor {
+    handle : i64,
+
+    constructor(core : i32, max : i32) {
+        this.handle = 0;
+    }
+
+    // The Runnable callback ABI (routing an Axle closure through a
+    // Rust trampoline) is not implemented — `execute` raises
+    // `UnsupportedOperationException`. Use the built-in `spawn fn()`
+    // for real OS threads.
+    native fn execute(task : Runnable) : void throws UnsupportedOperationException;
+
+    native fn shutdown() : void;
+
+    // Block until every queued task completes. The
+    // bounded variant
+    // below.
+    native fn waitForTermination() : void throws InterruptedException;
+
+    // Bounded wait. Returns `true` if the pool drained within
+    // the deadline, `false` if the timeout expired first (the
+    // pool may still finish later, just not synchronously).
+    native fn waitForTerminationWithTimeout(millis : i64) : boolean throws InterruptedException;
+}
+
+class AtomicInteger {
+    handle : i64,
+
+    constructor(initial : i32) {
+        this.handle = 0;
+    }
+
+    native fn get() : i32;
+
+    native fn set(newValue : i32) : void;
+
+    native fn increment() : i32;
+
+    native fn decrement() : i32;
+
+    native fn addAndGet(delta : i32) : i32;
+}
+
+/// 64-bit atomic counter. Same shape as `AtomicInteger`; different
+/// width. CAS / exchange variants land when codegen lowers them
+/// fully — for now `set` plus `incrementAndGet` cover the
+/// monotonic-counter use case.
+class AtomicLong {
+    handle : i64,
+
+    constructor(initial : i64) {
+        this.handle = 0;
+    }
+
+    native fn get() : i64;
+
+    native fn set(newValue : i64) : void;
+
+    native fn incrementAndGet() : i64;
+
+    native fn decrementAndGet() : i64;
+
+    native fn addAndGet(delta : i64) : i64;
+}
+
+/// Boolean flag with atomic load / store / CAS. Backed by an
+/// `AtomicBool` on the Rust side so a writer and a reader on
+/// different threads observe a single-step transition.
+class AtomicBoolean {
+    handle : i64,
+
+    constructor(initial : boolean) {
+        this.handle = 0;
+    }
+
+    native fn get() : boolean;
+
+    native fn set(newValue : boolean) : void;
+
+    native fn compareAndSet(expected : boolean, update : boolean) : boolean;
+}
+
+/// `CountDownLatch` — single-shot barrier. Construct with an
+/// initial count, `countDown()` decrements, `await()` blocks
+/// until the count reaches zero. conventional API.
+class CountDownLatch {
+    handle : i64,
+
+    constructor(count : i32) {
+        this.handle = 0;
+    }
+
+    native fn countDown() : void;
+
+    // `await` is reserved by the async/await sugar; the latch
+    // primitive uses `waitFor` (matches `Condition.waitFor`).
+    native fn waitFor() : void throws InterruptedException;
+
+    native fn waitForWithTimeout(millis : i64) : boolean throws InterruptedException;
+
+    native fn getCount() : i32;
+}
+
+/// `ReadWriteLock` — readers can run concurrently, the writer
+/// holds exclusive access. Backed by `parking_lot::RwLock` Rust-
+/// side. Methods take/release explicitly because Axle has no
+/// RAII guards.
+class ReadWriteLock {
+    handle : i64,
+
+    native fn readLock() : void;
+    native fn readUnlock() : void;
+    native fn writeLock() : void;
+    native fn writeUnlock() : void;
+    native fn tryReadLock() : boolean;
+    native fn tryWriteLock() : boolean;
+}
+
+/// `Semaphore` — counting permit pool. `acquire()` blocks when
+/// no permit is available; `release()` returns one to the pool.
+class Semaphore {
+    handle : i64,
+
+    constructor(permits : i32) {
+        this.handle = 0;
+    }
+
+    native fn acquire() : void throws InterruptedException;
+
+    native fn tryAcquire() : boolean;
+
+    native fn release() : void;
+
+    native fn availablePermits() : i32;
+}

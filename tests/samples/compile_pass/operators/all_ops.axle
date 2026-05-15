@@ -27,9 +27,9 @@ fn main() : i32 {
     let r8 : i32 = div(7, 2);
     let r9 : i32 = rem(-7, 3);
 
-    println(r1); println(r2); println(r3);
-    println(r4); println(r5); println(r6);
-    println(r7); println(r8); println(r9);
+    Console.println(r1); Console.println(r2); Console.println(r3);
+    Console.println(r4); Console.println(r5); Console.println(r6);
+    Console.println(r7); Console.println(r8); Console.println(r9);
 
     if (r1 != 30) { exit(101); }
     if (r2 != 20) { exit(102); }

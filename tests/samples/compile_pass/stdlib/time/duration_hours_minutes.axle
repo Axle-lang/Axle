@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 0
+// std/time — duration hour/minute conversions.
+use std::time::durationFromHours;
+use std::time::durationToHours;
+use std::time::durationToMinutes;
+use std::time::durationFromMinutes;
+
+fn main() : i32 {
+    if (durationFromHours(2) != 7200000)        { return 1; }
+    if (durationToHours(7200000) != 2)          { return 2; }
+    if (durationToMinutes(durationFromMinutes(5)) != 5) { return 3; }
+    if (durationToHours(durationFromHours(3)) != 3)     { return 4; }
+    return 0;
+}

@@ -54,6 +54,7 @@ impl SignatureVisitor {
                 span: p.span,
                 noalias: p.noalias,
                 slot_class: axle_hir::SlotClass::default(),
+                abi_attrs: axle_hir::ParamAbiAttrs::default(),
             });
         }
         if let Some(slot) = ctx.program.functions.get_mut(fid.0 as usize) {

@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// std/sysinfo memory introspection is not implemented (no
+// platform-agnostic syscall binding). Both functions raise
+// UnsupportedOperationException; this test pins that contract so
+// the day a real impl lands here, the test fails and forces a
+// behaviour decision.
+use std::system::sysinfo::totalMemory;
+use std::system::sysinfo::availableMemory;
+
+fn main() : i32 {
+    try {
+        let _ = totalMemory();
+        return 1;
+    } catch (UnsupportedOperationException e) {
+        // expected
+    }
+    try {
+        let _ = availableMemory();
+        return 2;
+    } catch (UnsupportedOperationException e) {
+        // expected
+    }
+    return 0;
+}

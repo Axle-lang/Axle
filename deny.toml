@@ -28,6 +28,13 @@ ignore = [
     # tower-lsp (axle_lsp); replacing it requires upstream tower-lsp
     # to migrate, which is out of our control. Tracked separately.
     { id = "RUSTSEC-2025-0141", reason = "transitive via tower-lsp; upstream EOL'd, no migration path" },
+    # RUSTSEC-2024-0436 — `paste` 1.0.15 archived by upstream
+    # (dtolnay). Advisory acknowledges no safe upgrade exists; the
+    # crate is feature-complete and pulled in as a direct dep by
+    # `axle_stdlib` (proc-macro for paste-style identifier
+    # concatenation). Suggested replacements (`pastey`,
+    # `with_builtin_macros`) require API churn for cosmetics.
+    { id = "RUSTSEC-2024-0436", reason = "paste is feature-complete; no safe upgrade exists per the advisory itself" },
 ]
 
 [licenses]

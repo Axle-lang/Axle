@@ -10,5 +10,5 @@ fn gcd(a : i32, b : i32) : i32 {
 }
 
 fn main() : void {
-    println(gcd(1071, 462));
+    Console.println(gcd(1071, 462));
 }

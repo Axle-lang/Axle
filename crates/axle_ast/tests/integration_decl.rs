@@ -13,6 +13,7 @@ fn test_declaration_function() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        is_static: false,
         generic_params: vec![],
     };
 
@@ -103,6 +104,7 @@ fn test_declaration_interface() {
         name: "Drawable".to_string(),
         methods: vec![method],
         generic_params: vec![],
+        extends: vec![],
     };
 
     let decl = Declaration::new(

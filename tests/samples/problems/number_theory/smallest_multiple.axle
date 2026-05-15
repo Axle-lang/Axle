@@ -16,5 +16,5 @@ fn main() : void {
     while (!divisible_by_all(n)) {
         n = n + 20;
     }
-    println(n);
+    Console.println(n);
 }

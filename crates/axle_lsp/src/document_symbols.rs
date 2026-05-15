@@ -130,7 +130,7 @@ fn type_symbol(
                 children: Some(children),
             })
         }
-        HirTypeDef::Interface { name, methods } => {
+        HirTypeDef::Interface { name, methods, .. } => {
             let span = methods.first()?.span;
             let children: Vec<_> = methods
                 .iter()

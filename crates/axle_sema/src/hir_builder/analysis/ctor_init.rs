@@ -133,6 +133,7 @@ mod tests {
                 span: sp(),
                 noalias: false,
                 slot_class: SlotClass::default(),
+                abi_attrs: axle_hir::ParamAbiAttrs::default(),
             }],
             return_type: HirType::Unit,
             body,
@@ -146,6 +147,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::None,
         }
     }
 
@@ -198,6 +200,9 @@ mod tests {
             interfaces: vec![],
             fields: field_decls,
             methods: vec![],
+            type_params: vec![],
+            type_args: vec![],
+            template_id: None,
         })
     }
 
@@ -243,6 +248,9 @@ mod tests {
                 span: sp(),
             }],
             methods: vec![],
+            type_params: vec![],
+            type_args: vec![],
+            template_id: None,
         });
         let body = HirBlock::new(vec![assign_this_field(derived, 0, lit(1))], sp());
         prog.push_function(ctor_with_body(derived, body));

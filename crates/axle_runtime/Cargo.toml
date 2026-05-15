@@ -11,3 +11,23 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 libc.workspace = true
 parking_lot.workspace = true
+# `#[axle_native]` proc-macro for the runtime's lang shims
+# (Object / Throwable / Exception methods).
+axle_stdlib_macros.workspace = true
+# `marshal::AxleException::io_exception` / `file_not_found` use
+# the canonical class-name constants from
+# `axle_hir::stdlib_metadata::exception_class_name`.
+axle_hir.workspace = true
+
+# Build pipeline (lex/parse/sema/codegen) for the runtime's
+# `.axle` sources.
+[build-dependencies]
+axle_common.workspace = true
+axle_lexer.workspace = true
+axle_parser.workspace = true
+axle_sema.workspace = true
+axle_hir.workspace = true
+axle_codegen.workspace = true
+axle_ast.workspace = true
+bincode.workspace = true
+syn.workspace = true

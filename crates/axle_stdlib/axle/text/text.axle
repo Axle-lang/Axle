@@ -1,0 +1,83 @@
+// std/text — string operations and parsing.
+//
+// Free functions over the primitive `string` type. Reach them via
+// `import std::text` (`text::stringTrim(s)`) or rely on the
+// prelude registration for the most-used helpers.
+
+// ─── Length, characters, slicing ────────────────────────────
+
+native fn __stringLength(s : string) : i32;
+native fn __stringIsEmpty(s : string) : boolean;
+native fn __stringIsBlank(s : string) : boolean;
+native fn __stringSubstring(s : string, start : i32, end : i32) : string throws IndexOutOfBoundsException;
+native fn __stringSubstringFrom(s : string, start : i32) : string throws IndexOutOfBoundsException;
+
+// ─── Whitespace / case ──────────────────────────────────────
+
+native fn __stringTrim(s : string) : string;
+native fn __stringTrimStart(s : string) : string;
+native fn __stringTrimEnd(s : string) : string;
+native fn __stringToLowerCase(s : string) : string;
+native fn __stringToUpperCase(s : string) : string;
+
+// ─── Search ────────────────────────────────────────────────
+
+native fn __stringStartsWith(s : string, prefix : string) : boolean;
+native fn __stringEndsWith(s : string, suffix : string) : boolean;
+native fn __stringContains(s : string, sub : string) : boolean;
+native fn __stringIndexOf(s : string, sub : string) : i32;       // -1 if absent
+native fn __stringLastIndexOf(s : string, sub : string) : i32;   // -1 if absent
+
+// ─── Transformation ────────────────────────────────────────
+
+native fn __stringReplace(s : string, from : string, to : string) : string;
+native fn __stringRepeat(s : string, n : i32) : string;
+native fn __stringConcat(a : string, b : string) : string;
+native fn __stringReverse(s : string) : string;
+
+// ─── Character access ──────────────────────────────────────
+
+native fn __stringCharAt(s : string, i : i32) : i32;    // Unicode codepoint, -1 if out of range
+native fn __stringPadStart(s : string, len : i32, c : i32) : string;  // pad with char c on the left
+native fn __stringPadEnd(s : string, len : i32, c : i32) : string;    // pad with char c on the right
+native fn __stringHashCode(s : string) : i32;            // Java-compatible 31-polynomial hash
+
+// ─── Comparison ────────────────────────────────────────────
+
+native fn __stringEquals(a : string, b : string) : boolean;
+native fn __stringEqualsIgnoreCase(a : string, b : string) : boolean;
+native fn __stringCompare(a : string, b : string) : i32;       // <0, 0, >0
+
+// ─── Parsing / formatting ──────────────────────────────────
+
+native fn parseI32(s : string) : i32 throws ParseException;
+native fn parseI64(s : string) : i64 throws ParseException;
+native fn parseF64(s : string) : f64 throws ParseException;
+native fn parseBool(s : string) : boolean throws ParseException;
+
+native fn __i32ToString(v : i32) : string;
+native fn __i64ToString(v : i64) : string;
+native fn __f64ToString(v : f64) : string;
+native fn __boolToString(v : boolean) : string;
+
+// ─── StringBuilder — mutable buffer for incremental concat ──
+
+// Handle-backed buffer; methods that mutate return the same
+// receiver so call chains (`sb.append("a").append("b")`) stay
+// idiomatic. Char appends are out of scope until the char ABI
+// is wired through the FFI marshaller.
+class StringBuilder {
+    handle : i64,
+
+    native fn append(s : string) : StringBuilder;
+    native fn appendChar(c : i32) : StringBuilder;  // c is a Unicode codepoint (i32)
+    native fn appendI32(v : i32) : StringBuilder;
+    native fn appendI64(v : i64) : StringBuilder;
+    native fn appendF64(v : f64) : StringBuilder;
+    native fn appendBool(v : boolean) : StringBuilder;
+    native fn length() : i32;
+    native fn isEmpty() : boolean;
+    native fn toString() : string;
+    native fn clear() : StringBuilder;
+    native fn reverse() : StringBuilder;
+}

@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/random functions not covered by random.axle:
+// nextBool, nextRangeI64, and the Random facade variants.
+use std::numeric::random::seed;
+use std::numeric::random::nextBool;
+use std::numeric::random::nextRangeI64;
+use std::numeric::random::nextI64;
+
+fn main() : i32 {
+    // nextBool is deterministic under a fixed seed.
+    seed(7)
+    let b1 : boolean = nextBool()
+    seed(7)
+    if (nextBool() != b1)        { return 1; }
+
+    // nextRangeI64 honours bounds.
+    seed(55)
+    let r : i64 = nextRangeI64(0, 100)
+    if (r < 0)                   { return 2; }
+    if (r >= 100)                { return 3; }
+
+    // Random facade shares the global stream + is deterministic.
+    Random.seed(321)
+    let v1 : i64 = Random.nextI64()
+    Random.seed(321)
+    if (Random.nextI64() != v1)  { return 4; }
+
+    // Facade range + f64 bounds.
+    Random.seed(8)
+    let rr : i32 = Random.nextRangeI32(5, 9)
+    if (rr < 5)                  { return 5; }
+    if (rr >= 9)                 { return 6; }
+
+    let f : f64 = Random.nextF64()
+    if (f < 0.0)                 { return 7; }
+    if (f >= 1.0)                { return 8; }
+
+    // Facade nextBool determinism.
+    Random.seed(2)
+    let fb : boolean = Random.nextBool()
+    Random.seed(2)
+    if (Random.nextBool() != fb) { return 9; }
+
+    // Stream advances.
+    seed(1)
+    if (nextI64() == nextI64())  { return 10; }
+    return 0;
+}

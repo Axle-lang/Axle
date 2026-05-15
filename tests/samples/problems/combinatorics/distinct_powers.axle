@@ -53,5 +53,5 @@ fn main() : void {
             }
         }
     }
-    println(count);
+    Console.println(count);
 }

@@ -11,7 +11,7 @@ use axle_hir::{BuiltinId, FunctionId};
 /// `OpaqueImport` to the same arm as `Unknown`).
 #[derive(Debug, Clone, Copy)]
 pub enum CallableResolution {
-    /// Compiler builtin (`println`, `exit`, …).
+    /// Compiler builtin (`exit`, `sleep`, …).
     Builtin(BuiltinId),
     /// Top-level user function or `Class::method` mangled name.
     Function(FunctionId),
@@ -27,23 +27,15 @@ impl LowerCtx {
     /// Resolve a bare callable name to one of four outcomes —
     /// builtin / user fn / opaque (non-stdlib) import / unknown.
     /// Centralises the lookup-cascade.
-    ///
-    /// Order:
-    ///   1. Compiler builtin (`println`, `exit`, …) — they bypass
-    ///      user shadowing intentionally.
-    ///   2. Top-level user function (free or `Class::method`
-    ///      mangled name).
-    ///   3. `use` alias — recurse on the original name.
-    ///   4. Otherwise: `Unknown`.
     pub fn resolve_callable(&self, name: &str) -> CallableResolution {
-        if let Some(bid) = axle_hir::builtins::id_for(name) {
+        if let Some(bid) = self.bare_callable_builtin(name) {
             return CallableResolution::Builtin(bid);
         }
         if let Some(fid) = self.naming.ids.lookup_function(name) {
             return CallableResolution::Function(fid);
         }
         if let Some(orig) = self.naming.ids.lookup_import(name) {
-            if let Some(bid) = axle_hir::builtins::id_for(orig) {
+            if let Some(bid) = self.bare_callable_builtin(orig) {
                 return CallableResolution::Builtin(bid);
             }
             if let Some(fid) = self.naming.ids.lookup_function(orig) {
@@ -52,5 +44,12 @@ impl LowerCtx {
             return CallableResolution::OpaqueImport;
         }
         CallableResolution::Unknown
+    }
+
+    /// Thin wrapper — `BUILTIN_NAMES` only carries genuinely free
+    /// builtins. Class-method dispatches use `__`-prefixed ids
+    /// reachable only via [`axle_hir::builtins::id_for_method`].
+    fn bare_callable_builtin(&self, name: &str) -> Option<BuiltinId> {
+        axle_hir::builtins::id_for(name)
     }
 }

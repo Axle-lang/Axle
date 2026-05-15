@@ -1,0 +1,16 @@
+// std/checksum — non-cryptographic data integrity checks.
+//
+// CRC32 follows the IEEE 802.3 polynomial (same as zlib / gzip).
+// Adler-32 is RFC 1950 (zlib's other hash). Both are
+// streaming-friendly: pass the previous result as the seed to
+// extend an existing checksum without re-hashing.
+//
+// Use `std/hashing` for HashMap keys; `std/crypto` (future) for
+// security-relevant integrity. These are for "did the file
+// arrive intact" / "is the cache stale" checks.
+
+native fn crc32(data : string) : i64;
+native fn crc32Update(seed : i64, data : string) : i64;
+
+native fn adler32(data : string) : i64;
+native fn adler32Update(seed : i64, data : string) : i64;

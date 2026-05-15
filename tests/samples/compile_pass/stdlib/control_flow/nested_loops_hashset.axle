@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// Nested loops feeding a HashSet — count distinct (i+j) sums.
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let s : HashSet<i64> = new HashSet<i64>()
+    let i : i64 = 0;
+    while (i < 10) {
+        let j : i64 = 0;
+        while (j < 10) {
+            s.add(i + j)
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    // i+j ranges 0..18 inclusive -> 19 distinct sums
+    if (s.size() != 19)   { return 1; }
+    if (!s.contains(18))  { return 2; }
+    if (s.contains(19))   { return 3; }
+    return 0;
+}

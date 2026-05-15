@@ -163,8 +163,9 @@ fn ctor_initializes_all_fields<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, ty: 
 /// `new Foo(args)` — heap allocation via `@llvm.malloc`.
 ///
 /// Stdlib handle classes short-circuit the allocator entirely: the
-/// native FFI's `_new(args)` returns a registry i32, which IS the
-/// class instance at the LLVM level. No struct is allocated.
+/// native FFI's `_new(args)` returns an `i64` raw pointer (the
+/// address of the heap-`Box`ed Rust value), which IS the class
+/// instance at the LLVM level. No struct is allocated.
 pub(in crate::hir_codegen) fn heap_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
@@ -178,7 +179,8 @@ pub(in crate::hir_codegen) fn heap_alloc<'ctx, 'hir>(
 
 /// `new Foo(args)` for a stdlib handle class — emit a direct call
 /// to the registered `__axle_stdlib_<module>_<Class>_new(args)` FFI
-/// and return its i32 result as the class instance value.
+/// and return its `i64` result (the handle pointer) as the class
+/// instance value.
 fn stdlib_handle_new<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
@@ -218,7 +220,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
         .mcg
         .builder
         .build_call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;
-    cg.call_basic_value(site, "stdlib handle `_new` must return an i32")
+    cg.call_basic_value(site, "stdlib handle `_new` must return an i64")
 }
 
 /// `stack Foo(args)` — stack slot via LLVM `alloca`.

@@ -1,0 +1,26 @@
+// std/bits — integer bit-twiddling primitives.
+//
+// Maps to LLVM's `llvm.ctpop` / `llvm.ctlz` / `llvm.cttz` /
+// `llvm.bswap` family. Free fns rather than class methods so the
+// codegen folds them when arguments are constant.
+
+native fn popcount32(x : i32) : i32;
+native fn popcount64(x : i64) : i32;
+native fn leadingZeros32(x : i32) : i32;
+native fn leadingZeros64(x : i64) : i32;
+native fn trailingZeros32(x : i32) : i32;
+native fn trailingZeros64(x : i64) : i32;
+native fn byteSwap32(x : i32) : i32;
+native fn byteSwap64(x : i64) : i64;
+native fn rotateLeft32(x : i32, n : i32) : i32;
+native fn rotateLeft64(x : i64, n : i32) : i64;
+native fn rotateRight32(x : i32, n : i32) : i32;
+native fn rotateRight64(x : i64, n : i32) : i64;
+native fn bitReverse32(x : i32) : i32;
+native fn bitReverse64(x : i64) : i64;
+
+// Power-of-two queries — useful for hash table sizing, alignment.
+native fn isPowerOfTwo32(x : i32) : boolean;
+native fn isPowerOfTwo64(x : i64) : boolean;
+native fn nextPowerOfTwo32(x : i32) : i32;
+native fn nextPowerOfTwo64(x : i64) : i64;

@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// Channel close() + tryReceive on an empty channel.
+use std::concurrent::UnboundedChannel;
+use std::concurrent::BoundedChannel;
+
+fn main() : i32 throws InterruptedException, IOException {
+    let uc : UnboundedChannel = new UnboundedChannel()
+    uc.send(7)
+    if (uc.tryReceive() != 7) { return 1; }
+    uc.close()
+
+    let bc : BoundedChannel = new BoundedChannel(1)
+    if (!bc.trySend(5))       { return 2; }
+    if (bc.trySend(6))        { return 3; }   // full
+    if (bc.receive() != 5)    { return 4; }
+    bc.close()
+    return 0;
+}

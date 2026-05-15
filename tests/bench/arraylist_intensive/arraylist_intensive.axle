@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// Intensive ArrayList benchmark — shared logic with arraylist_intensive.cpp
+// and arraylist_intensive.rs (run via `axle bench --compare cpp,rust`).
+//
+// Workload:
+//   1. 2,000,000 add() calls filling an ArrayList<i64> — capacity
+//      doubling + reallocation stress (~30+ resize events).
+//   2. 2,000,000 LCG-driven get() reads at scattered indices,
+//      accumulating a pre-write checksum.
+//   3. 500,000 LCG-driven set() overwrites at scattered indices.
+//   4. 2,000,000 more LCG-driven reads, accumulating a post-write
+//      checksum so write effects are visible in the cross-impl
+//      comparison.
+// The three printed lines (final size, pre-write checksum,
+// post-write checksum) must be byte-identical across all three
+// languages.
+
+use std::collections::ArrayList;
+
+fn main() : i32 throws IndexOutOfBoundsException {
+    let inserts : i64 = 2000000;
+    let reads   : i64 = 2000000;
+    let writes  : i64 = 500000;
+
+    let l : ArrayList<i64> = new ArrayList<i64>();
+
+    let seed : i64 = 12345;
+    let i : i64 = 0;
+    while (i < inserts) {
+        seed = (seed * 48271) % 2147483647;
+        l.add(seed % 100000);
+        i = i + 1;
+    }
+    let size64 : i64 = l.size();
+    Console.printlnI64(l.size());
+
+    let seed_r : i64 = 33333;
+    let sum1 : i64 = 0;
+    let j : i64 = 0;
+    while (j < reads) {
+        seed_r = (seed_r * 48271) % 2147483647;
+        let idx : i32 = ((seed_r % size64) as i32);
+        sum1 = sum1 + l.get(idx);
+        j = j + 1;
+    }
+    Console.printlnI64(sum1);
+
+    let seed_w : i64 = 55555;
+    let w : i64 = 0;
+    while (w < writes) {
+        seed_w = (seed_w * 48271) % 2147483647;
+        let widx : i32 = ((seed_w % size64) as i32);
+        let wval : i64 = seed_w % 100000;
+        l.set(widx, wval);
+        w = w + 1;
+    }
+
+    let seed_r2 : i64 = 99999;
+    let sum2 : i64 = 0;
+    let k : i64 = 0;
+    while (k < reads) {
+        seed_r2 = (seed_r2 * 48271) % 2147483647;
+        let kidx : i32 = ((seed_r2 % size64) as i32);
+        sum2 = sum2 + l.get(kidx);
+        k = k + 1;
+    }
+    Console.printlnI64(sum2);
+    return 0;
+}

@@ -12,7 +12,7 @@
 // runtime call; the codegen test below grep's the emitted IR for
 // that ordering.
 
-class FatalError {
+class FatalError extends Exception {
     code: i32,
     constructor(c: i32) {
         this.code = c;
@@ -20,7 +20,7 @@ class FatalError {
 }
 
 fn boom() : void {
-    defer println("deferred-cleanup")
+    defer Console.println("deferred-cleanup")
     throw new FatalError(42)
 }
 

@@ -18,9 +18,9 @@ class MyException {
 
 fn main() : void {
     try {
-        println("in try")
+        Console.println("in try")
     } catch (MyException e) {
-        println("unreachable today")
+        Console.println("unreachable today")
     }
-    println("after")
+    Console.println("after")
 }

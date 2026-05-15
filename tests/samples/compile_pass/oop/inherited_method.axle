@@ -2,9 +2,9 @@
 // class via the inheritance-chain lookup that sema and codegen now
 // both perform.
 //
-// NOTE: Axle's class layout doesn't yet embed base-class fields, so
-// this sample deliberately keeps the state (`value`) on the derived
-// class and only inherits a method that doesn't touch fields.
+// NOTE: Field inheritance (S1-13) applies when the subclass declares no own
+// fields. Bot has `value`, so it doesn't inherit Greeter's (empty) layout —
+// but the method-chain lookup still works regardless of field inheritance.
 
 class Greeter {
     // Static-like behaviour: returns a stable handle callers can
@@ -25,12 +25,12 @@ class Bot extends Greeter {
 
 fn main() : void {
     let b : Bot = new Bot(123)
-    println("b.value expected 123:")
-    println(b.value)
+    Console.println("b.value expected 123:")
+    Console.println(b.value)
 
-    println("b.handle() inherited from Greeter, expected 7:")
+    Console.println("b.handle() inherited from Greeter, expected 7:")
     let h : i32 = b.handle();
-    println(h)
+    Console.println(h)
 
-    println("Ended successfully")
+    Console.println("Ended successfully")
 }

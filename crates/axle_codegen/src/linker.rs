@@ -1,0 +1,95 @@
+//! Bitcode-level linking helpers — bridge between user codegen and
+//! the prebuilt stdlib bitcode shipped by `axle_stdlib/build.rs`.
+//!
+//! Two flows :
+//!
+//! * [`Compiler::link_with_stdlib`] — user `HirProgram` is compiled
+//!   to a fresh LLVM module, then linked with the embedded stdlib
+//!   bitcode. The result is a single bitcode blob ready for the
+//!   final object-file emit.
+//! * [`Compiler::merge_bitcodes`] — N already-built bitcode blobs
+//!   are linked into one accumulator. Used by the stdlib build
+//!   pipeline to merge per-module `.bc` artefacts into
+//!   `stdlib.bc`.
+//!
+//! Both paths run [`Compiler::run_ir_passes`] on the linked module
+//! so cross-module inlining / IPO fire on the unified output (a
+//! no-op at -O0). Extracted from `compiler.rs` (audit V2 phase 2)
+//! to slim the main file down to its public-API surface.
+
+use inkwell::context::Context;
+
+use crate::compiler::Compiler;
+use crate::error::CodegenError;
+
+fn codegen_err_vec(message: impl Into<String>) -> Vec<CodegenError> {
+    vec![CodegenError::LlvmError {
+        message: message.into(),
+    }]
+}
+
+impl Compiler {
+    /// Compile `user_hir` to a fresh LLVM module, then link the
+    /// stdlib bitcode in. Returns the merged module's bitcode bytes.
+    ///
+    /// Runs the IR-pass pipeline on the linked module so the user
+    /// sees consistent optimisation across every entry point.
+    pub fn link_with_stdlib(
+        &self,
+        user_hir: &axle_hir::HirProgram,
+        stdlib_bitcode: &[u8],
+    ) -> Result<Vec<u8>, Vec<CodegenError>> {
+        let context = Context::create();
+        let user_module = self.compile_module(user_hir, &context)?;
+
+        let stdlib_mem = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(
+            stdlib_bitcode,
+            "stdlib.bc",
+        );
+        let stdlib_module =
+            inkwell::module::Module::parse_bitcode_from_buffer(&stdlib_mem, &context).map_err(
+                |e| codegen_err_vec(crate::error::msg::failed_to_parse_stdlib_bitcode(e)),
+            )?;
+
+        user_module
+            .link_in_module(stdlib_module)
+            .map_err(|e| codegen_err_vec(crate::error::msg::llvm_link_failed(e)))?;
+
+        // Run the IR pass pipeline AFTER linking so cross-module
+        // inlining / inter-procedural opts can fire on the unified
+        // module. No-op at -O0 (`run_ir_passes` short-circuits when
+        // `opt_level.enables_passes()` is false).
+        self.run_ir_passes(&user_module)?;
+
+        Ok(user_module.write_bitcode_to_memory().as_slice().to_vec())
+    }
+
+    /// Merge N precompiled bitcode blobs into one.
+    ///
+    /// Same opt-pipeline policy as [`Self::link_with_stdlib`]: each
+    /// input was already passed through `run_ir_passes` at the time
+    /// it was emitted, but inter-module simplifications can still
+    /// fire after linking. Running the pipeline once over the
+    /// accumulator makes the merge output consistent with the
+    /// single-module path.
+    pub fn merge_bitcodes(&self, bitcodes: &[&[u8]]) -> Result<Vec<u8>, Vec<CodegenError>> {
+        let context = Context::create();
+        let accumulator = context.create_module(&self.module_name);
+
+        for (idx, bc) in bitcodes.iter().enumerate() {
+            let name = format!("merge-input-{}", idx);
+            let buf = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(bc, &name);
+            let module = inkwell::module::Module::parse_bitcode_from_buffer(&buf, &context)
+                .map_err(|e| {
+                    codegen_err_vec(crate::error::msg::failed_to_parse_bitcode(&name, e))
+                })?;
+            accumulator
+                .link_in_module(module)
+                .map_err(|e| codegen_err_vec(crate::error::msg::llvm_link_of_failed(&name, e)))?;
+        }
+
+        self.run_ir_passes(&accumulator)?;
+
+        Ok(accumulator.write_bitcode_to_memory().as_slice().to_vec())
+    }
+}

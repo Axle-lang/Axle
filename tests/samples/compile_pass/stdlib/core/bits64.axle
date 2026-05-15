@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// std/bits — 64-bit primitives + bitReverse, not covered by bits.axle.
+use std::core::bits::popcount64;
+use std::core::bits::leadingZeros64;
+use std::core::bits::trailingZeros64;
+use std::core::bits::byteSwap64;
+use std::core::bits::rotateLeft64;
+use std::core::bits::rotateRight64;
+use std::core::bits::isPowerOfTwo64;
+use std::core::bits::nextPowerOfTwo64;
+use std::core::bits::bitReverse32;
+use std::core::bits::bitReverse64;
+
+fn main() : i32 {
+    if (popcount64(255) != 8)          { return 1; }
+    if (popcount64(0) != 0)            { return 2; }
+    if (leadingZeros64(1) != 63)       { return 3; }
+    if (trailingZeros64(8) != 3)       { return 4; }
+    if (rotateLeft64(1, 4) != 16)      { return 5; }
+    if (rotateRight64(16, 4) != 1)     { return 6; }
+    if (!isPowerOfTwo64(64))           { return 7; }
+    if (isPowerOfTwo64(65))            { return 8; }
+    if (nextPowerOfTwo64(33) != 64)    { return 9; }
+    if (byteSwap64(1) == 1)            { return 10; }
+    if (bitReverse32(1) == 1)          { return 11; }
+    if (bitReverse64(1) == 1)          { return 12; }
+    return 0;
+}

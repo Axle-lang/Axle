@@ -6,7 +6,7 @@
 //! still needs a `HirFunction` slot so calls type-check and codegen
 //! has somewhere to attach the FFI signature.
 
-use super::type_ref::lower_type_ref;
+use super::type_ref::{lower_type_ref, resolve_throws_names};
 use super::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirFunctionExport;
@@ -15,7 +15,7 @@ use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter, HirType, TypeId}
 /// Build the parameter list for a native stdlib method. Param 0 is
 /// the `self` receiver typed as plain `User(class_id)` — bypassing
 /// whatever shape the metadata stored (`HeapOwned(User(_))` for
-/// regular classes) so `type_mapper` lowers it to LLVM `i32` for
+/// regular classes) so `type_mapper` lowers it to LLVM `i64` for
 /// handle-based classes, matching the native FFI's
 /// `_method(handle, …)` shape. Remaining params take their declared
 /// type via [`lower_type_ref`].
@@ -48,6 +48,7 @@ pub(super) fn make_native_params(
             span,
             noalias: false,
             slot_class: axle_hir::SlotClass::default(),
+            abi_attrs: axle_hir::ParamAbiAttrs::default(),
         });
     }
     params
@@ -72,9 +73,28 @@ pub(super) fn synthesise_native_fn(
     // `axle_stdlib/build.rs`). Recompute it here so the extern
     // decl's name matches the compiled bitcode's symbol.
     let ffi_symbol =
-        axle_common::abi::stdlib_symbol::mangle_method(module_path, class_name, method_name);
+        axle_common::abi::symbol_dispatch::mangle_method(module_path, class_name, method_name);
+
+    // Save the caller's id counters. `synthesise_native_fn` can run
+    // mid-lowering of a real function (e.g. `new HashMap()` /
+    // `m.put(...)` inside `main`), and `make_native_params` below
+    // calls `alloc_param_id`. Without save/restore, the trailing
+    // counter reset would zero the caller's `next_local_id`, so the
+    // next `let` in the caller collides on `LocalId(0)` with an
+    // earlier local — see the mirrored guard in
+    // `free_function::synthesize`.
+    let saved_local = ctx.fn_ctx.next_local_id;
+    let saved_param = ctx.fn_ctx.next_param_id;
+    // Param ids on the synthesised fn restart at 0 — it is a
+    // standalone function, not nested in the caller.
+    ctx.fn_ctx.next_param_id = 0;
+
     let params = make_native_params(ctx, class_id, export, span);
     let return_type = lower_type_ref(ctx, &export.return_type, span);
+    // Carry the declared `throws` contract into the synthesised HIR
+    // so `may_throw::compute` classifies the method correctly —
+    // without it `HashMap.get`'s post-call exception poll is dropped.
+    let throws = resolve_throws_names(ctx, &export.throws, span);
 
     let body = HirBlock::empty(span);
     let hf = HirFunction {
@@ -84,7 +104,7 @@ pub(super) fn synthesise_native_fn(
         params,
         return_type: return_type.clone(),
         body,
-        throws: Vec::new(),
+        throws,
         is_async: false,
         is_native: true,
         locals: Vec::new(),
@@ -94,12 +114,12 @@ pub(super) fn synthesise_native_fn(
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::default(),
     };
     let fid = ctx.program.push_function(hf);
     ctx.naming.ids.insert_function(ffi_symbol, fid);
-    // Reset the param id counter so subsequent real function
-    // conversions start at ParamId(0). `alloc_param_id` was only
-    // called for the synthesised method above.
-    ctx.reset_function_ids();
+    // Restore the caller's counters — see the save block above.
+    ctx.fn_ctx.next_local_id = saved_local;
+    ctx.fn_ctx.next_param_id = saved_param;
     fid
 }

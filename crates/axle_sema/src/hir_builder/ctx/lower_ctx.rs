@@ -73,6 +73,25 @@ pub struct LowerCtx {
     /// snapshotted en bloc by `save_function_state` for nested-fn
     /// lowering. Audit §10.4.
     pub fn_ctx: FunctionCtx,
+
+    /// Generic type-parameter scope of the enclosing class being
+    /// lowered. Empty at the top level; pushed when entering a
+    /// generic class's members so that `resolve_named` can map a
+    /// bare `T` to `HirType::TypeParam(idx)` instead of emitting
+    /// `E0014 undefined type`.
+    ///
+    /// Stack semantics: outer entries shadow inner ones (a method
+    /// declaring its own `<U>` generic params would push on top).
+    /// Use [`Self::with_type_param_scope`] to push/pop balanced.
+    pub type_param_scope: Vec<String>,
+
+    /// Cache of generic-class instantiations keyed by
+    /// `(template_id, mono_dims)`. A second reference to
+    /// `ArrayList<i32>` returns the same instantiation `TypeId`
+    /// instead of synthesising a fresh class — keeps memory
+    /// bounded and method-table lookups consistent across the
+    /// whole module.
+    pub generic_instances: std::collections::HashMap<(TypeId, Vec<&'static str>), TypeId>,
 }
 
 impl LowerCtx {
@@ -87,7 +106,34 @@ impl LowerCtx {
             simd_capabilities: None,
             next_hir_node_id: 0,
             fn_ctx: FunctionCtx::fresh(),
+            type_param_scope: Vec::new(),
+            generic_instances: std::collections::HashMap::new(),
         }
+    }
+
+    /// Run `f` with `params` pushed onto the type-param scope, then
+    /// pop. Balanced push/pop so `f` can short-circuit without
+    /// leaking the scope. Outer entries stay visible from inside.
+    pub fn with_type_param_scope<R>(
+        &mut self,
+        params: &[String],
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let prev_len = self.type_param_scope.len();
+        self.type_param_scope.extend(params.iter().cloned());
+        let r = f(self);
+        self.type_param_scope.truncate(prev_len);
+        r
+    }
+
+    /// `Some(idx)` if `name` is in the current type-param scope —
+    /// returned `idx` is the position in the scope (used to build
+    /// `HirType::TypeParam(idx)`).
+    pub fn lookup_type_param(&self, name: &str) -> Option<u32> {
+        self.type_param_scope
+            .iter()
+            .position(|p| p == name)
+            .map(|i| i as u32)
     }
 
     /// Construct a `LowerCtx` that uses the supplied

@@ -47,6 +47,30 @@ pub struct HirParameter {
     /// Storage class decided by sema's `slot_class_annotate` pass.
     /// See [`SlotClass`].
     pub slot_class: SlotClass,
+    /// LLVM-ABI parameter attribute summary, stamped by sema's
+    /// `analysis::param_abi_attrs::run`. Codegen reads these
+    /// fields and applies the matching `nonnull` / `noundef`
+    /// LLVM param attributes without re-deriving the rule from
+    /// the `HirType`. Audit phase 4 — "codegen reads, sema decides".
+    pub abi_attrs: ParamAbiAttrs,
+}
+
+/// LLVM-ABI parameter attribute summary. Sema computes the values
+/// from the type + ownership rules and stamps them on every
+/// `HirParameter`; codegen lowers the booleans directly to LLVM
+/// attributes (`nonnull`, `noundef`, …).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ParamAbiAttrs {
+    /// LLVM `nonnull` — the parameter's pointer value is
+    /// guaranteed non-null at every call site. True for the
+    /// owning / borrow pointer types (`HeapOwned`, `HeapShared`,
+    /// `Borrow`, `ArenaRef`) that Axle rules out a null on.
+    pub nonnull: bool,
+    /// LLVM `noundef` — the parameter is always a fully
+    /// initialised value (no `uninitialized` / `poison`).
+    /// Axle's `let x : T = …` form requires an initialiser, so
+    /// every parameter qualifies.
+    pub noundef: bool,
 }
 
 /// One local binding introduced inside a function body.
@@ -228,6 +252,23 @@ pub struct HirFunction {
     /// `return_type` (no promotion) — the analysis overrides the
     /// `main` slot when it runs.
     pub effective_return_type: HirType,
+    /// LLVM inline hint stamped by sema's
+    /// `analysis::inline_decision::run`. Codegen applies the
+    /// matching attribute (`alwaysinline` / `inlinehint`) without
+    /// re-inspecting the body. Audit V2 phase 4 #21.
+    pub inline_hint: InlineHint,
+}
+
+/// Compiler hint to the LLVM inliner — set by sema, read by codegen.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum InlineHint {
+    /// No hint — let LLVM's cost model decide.
+    #[default]
+    None,
+    /// `alwaysinline` — body is a single trivial expression, must
+    /// inline regardless of opt level (matches the legacy
+    /// `is_trivial` check in `axle_codegen::optimization::inline_hint`).
+    Always,
 }
 
 impl HirFunction {
@@ -238,6 +279,26 @@ impl HirFunction {
         self.params
             .iter()
             .filter(|p| p.ownership == axle_common::OwnershipKind::Mutable)
+    }
+
+    /// Stamp `effective_return_type` from the source return type +
+    /// the C-runtime `void main() → i32 main()` promotion rule.
+    ///
+    /// Sema's pipeline runs this once on every function via
+    /// `axle_sema::hir_builder::analysis::main_signature::run`;
+    /// the helper is also exposed here on the HIR type so test
+    /// fixtures that build `HirFunction` directly can apply the
+    /// same rule without depending on sema. Audit phase 4 —
+    /// "codegen reads, sema decides": a single source of truth
+    /// reachable from every layer that needs the answer.
+    pub fn promote_main_signature(&mut self) {
+        self.effective_return_type = if self.name == axle_common::abi::fn_name::MAIN
+            && matches!(self.return_type, HirType::Unit)
+        {
+            HirType::I32
+        } else {
+            self.return_type.clone()
+        };
     }
 }
 
@@ -278,12 +339,46 @@ pub enum HirTypeDef {
         fields: Vec<HirField>,
         /// Method ids on this class (bodies live as top-level
         /// `HirFunction` entries after sema synthesis).
+        ///
+        /// For an **instantiation** (`type_args` non-empty), this
+        /// vec **reuses the template's method ids**. The bodies
+        /// live once; codegen specialises per-call-site using the
+        /// receiver's `type_args` (stdlib: routes through FFI
+        /// mangling; user code: monomorphises at LLVM emit time).
         methods: Vec<FunctionId>,
+        /// Generic type parameter names declared on the class
+        /// (`["T"]` for `class ArrayList<T>`, `["K", "V"]` for
+        /// `class HashMap<K, V>`). Non-empty **only on templates**;
+        /// instantiations have this empty (their `type_args` is
+        /// the concrete substitution).
+        ///
+        /// Drives stdlib FFI generic mangling — codegen reads it
+        /// to decide between `mangle_method` (non-generic) and
+        /// `mangle_generic_method` (one symbol per mono dimension
+        /// instantiation).
+        type_params: Vec<String>,
+        /// Concrete type arguments for an **instantiation** of a
+        /// generic class (e.g. `[I32]` for `Box<i32>`). Always
+        /// empty for templates and for non-generic classes.
+        /// Indexed in the same order as the template's
+        /// `type_params` — `type_args[i]` is the substitution for
+        /// `TypeParam(i)`.
+        type_args: Vec<HirType>,
+        /// For an instantiation, points back to its template's
+        /// `TypeId`. `None` for templates and non-generic classes.
+        /// Used by codegen to recover the template's name (for FFI
+        /// mangling) and method bodies (for specialisation).
+        template_id: Option<TypeId>,
     },
     Interface {
         name: String,
         /// Method signatures the interface requires.
         methods: Vec<HirInterfaceMethod>,
+        /// Parent interfaces (`interface X extends A, B { ... }`).
+        /// Method inheritance is not yet propagated — sema records
+        /// the parents for future try-resources / Closeable
+        /// discovery and for cross-interface conformance checks.
+        extends: Vec<TypeId>,
     },
     Enum {
         name: String,
@@ -640,7 +735,7 @@ impl HirProgram {
                         });
                     }
                 }
-                HirTypeDef::Interface { name, methods } => {
+                HirTypeDef::Interface { name, methods, .. } => {
                     for m in methods {
                         assert_ty_no_error(&m.return_type, || {
                             format!("interface `{}` method `{}` return type", name, m.name)
@@ -764,7 +859,8 @@ fn contains_error(ty: &HirType) -> bool {
         | HirType::Char
         | HirType::Unit
         | HirType::String
-        | HirType::User(_) => false,
+        | HirType::User(_)
+        | HirType::TypeParam(_) => false,
     }
 }
 
@@ -800,6 +896,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: InlineHint::None,
         };
         let id = p.push_function(f);
         assert_eq!(id, FunctionId::new(0));

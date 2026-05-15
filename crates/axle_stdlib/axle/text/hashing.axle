@@ -1,0 +1,23 @@
+// std/hashing — non-cryptographic hashes for HashMap-style use.
+//
+// Three families :
+//   - FNV-1a (fast, well-distributed, public-domain)
+//   - djb2 (k=33 multiplier, very simple, surprisingly good)
+//   - Rust's `DefaultHasher` exposed via `hashI64` / `hashString`
+//     (SipHash-1-3 today; what `HashMap` uses internally)
+//
+// Output is `i64` for djb2 / FNV-1a and `i64` for Rust's default
+// — wider than strictly needed for FNV but keeps the API uniform.
+
+native fn fnv1aBytes(s : string) : i64;
+native fn djb2Bytes(s : string) : i64;
+
+// SipHash-1-3 via Rust's `DefaultHasher`. Stable across runs of
+// the same process but not across process boundaries (the seed
+// is randomised per process by the Rust stdlib).
+native fn hashString(s : string) : i64;
+native fn hashI64(v : i64) : i64;
+
+// Combine two hashes — useful when building a hash for a tuple
+// or struct out of its field hashes. Uses Boost's classic mixer.
+native fn hashCombine(a : i64, b : i64) : i64;

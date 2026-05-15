@@ -1,0 +1,22 @@
+// std/url — URL percent-encoding + scheme/host/path decomposition.
+//
+// `urlEncode` follows RFC 3986 unreserved set: `A-Za-z0-9-._~`
+// pass through; everything else `%HH`. `urlEncodeForm` adds
+// `+` for space (application/x-www-form-urlencoded variant).
+//
+// Decomposition is best-effort — for malformed URLs the missing
+// component is returned as `""`. Use `parseUrl(url)` then check
+// each part rather than throwing.
+
+native fn urlEncode(s : string) : string;
+native fn urlDecode(s : string) : string throws ParseException;
+native fn urlEncodeForm(s : string) : string;          // form-urlencoded variant
+native fn urlDecodeForm(s : string) : string throws ParseException;
+
+// Component extraction — returns "" if absent / malformed.
+native fn urlScheme(url : string) : string;            // "https"
+native fn urlHost(url : string) : string;              // "example.com"
+native fn urlPort(url : string) : i32;                 // -1 if absent
+native fn urlPath(url : string) : string;              // "/api/v1"
+native fn urlQuery(url : string) : string;             // "k=v&x=y"
+native fn urlFragment(url : string) : string;          // "section"

@@ -1,0 +1,21 @@
+// std/dns — host resolution helpers.
+//
+// Layered above `std/net` (Socket / HttpClient). Free functions
+// cover the hot path :
+//
+//   - resolve a hostname to its first IP for a connect() call.
+//   - check reachability with a real TCP probe + timeout.
+//   - parse / classify literal IP strings without DNS round-trips.
+
+native fn dnsResolve(host : string) : string throws IOException;     // first IP, "" on no result
+native fn dnsResolveAny(host : string) : boolean;                    // true iff at least one IP
+
+// Lazy reachability check : opens a TCP connection on `port` and
+// closes it. `timeoutMs` is enforced via `connect_timeout`. Use
+// port 80 / 443 for HTTP probes, 22 for SSH, etc.
+native fn isReachable(host : string, port : i32, timeoutMs : i32) : boolean;
+
+// IP-literal classification (no DNS round-trip).
+native fn isIpv4Literal(s : string) : boolean;
+native fn isIpv6Literal(s : string) : boolean;
+native fn isLoopback(host : string) : boolean;     // 127.0.0.0/8 or ::1 or "localhost"

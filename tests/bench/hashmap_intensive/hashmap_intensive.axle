@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// Intensive HashMap benchmark — shared logic with hashmap_intensive.cpp
+// and hashmap_intensive.rs (run via `axle bench --compare cpp,rust`).
+//
+// Workload:
+//   1. 2,000,000 inserts into a HashMap<i64, i64>, keys drawn from an
+//      800k space by a deterministic LCG (heavy overwrite + rehash
+//      pressure, ~800k live entries).
+//   2. 2,000,000 guarded lookups (containsKey + get) accumulating a
+//      checksum.
+// The two printed lines (live size, checksum) must be byte-identical
+// across all three languages — that is what `axle bench` cross-checks.
+
+use std::collections::HashMap;
+
+fn main() : i32 throws NoSuchElementException {
+    let inserts  : i64 = 2000000;
+    let lookups  : i64 = 2000000;
+    let keyspace : i64 = 800000;
+
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>();
+
+    let seed : i64 = 12345;
+    let i : i64 = 0;
+    while (i < inserts) {
+        seed = (seed * 48271) % 2147483647;
+        let key : i64 = seed % keyspace;
+        let val : i64 = seed % 100000;
+        m.put(key, val);
+        i = i + 1;
+    }
+
+    let sum : i64 = 0;
+    let j : i64 = 0;
+    while (j < lookups) {
+        let k : i64 = j % keyspace;
+        if (m.containsKey(k)) {
+            sum = sum + m.get(k);
+        }
+        j = j + 1;
+    }
+
+    Console.printlnI64(m.size());
+    Console.printlnI64(sum);
+    return 0;
+}

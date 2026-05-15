@@ -569,7 +569,7 @@ class Point {
 
 fn main() {
     let p : Point = new Point(1, 2)
-    println(p.x)
+    Console.println(p.x)
 }
 "#;
     let dir = std::env::temp_dir().join("axle_full_init_ctor");

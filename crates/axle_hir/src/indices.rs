@@ -104,6 +104,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: crate::InlineHint::None,
         }
     }
 
@@ -118,6 +119,9 @@ mod tests {
             interfaces: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
         });
         let child_id = p.push_type(HirTypeDef::Class {
             name: "Cat".into(),
@@ -126,6 +130,9 @@ mod tests {
             interfaces: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
         });
 
         // Ctor for Cat only (Animal has none).

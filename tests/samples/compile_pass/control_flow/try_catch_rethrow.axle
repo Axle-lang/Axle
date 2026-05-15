@@ -14,14 +14,14 @@
 // direct-catch sample (`try_catch_caught.axle`) takes the
 // first-handler-matches branch and never reaches rethrow.
 
-class ErrorA {
+class ErrorA extends Exception {
     code: i32,
     constructor(c: i32) {
         this.code = c;
     }
 }
 
-class ErrorB {
+class ErrorB extends Exception {
     code: i32,
     constructor(c: i32) {
         this.code = c;

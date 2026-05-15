@@ -35,7 +35,7 @@ pub(in crate::hir_codegen) fn string_concat<'ctx, 'hir>(
 }
 
 /// Declare (idempotent) + call the runtime's
-/// `__axle_stdlib_io___string_concat(i8*, i8*) -> i8*`.
+/// `__axle_stdlib_text___string_concat(i8*, i8*) -> i8*`.
 fn emit_pair<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     a: BasicValueEnum<'ctx>,
@@ -112,13 +112,14 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::None,
         };
         let mut hir = HirProgram::new();
         hir.strings = vec!["a".into(), "b".into()];
         hir.push_function(f);
 
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
-        let expected = stdlib_symbol::mangle(mod_path::IO, fn_name::STRING_CONCAT_INTERNAL);
+        let expected = stdlib_symbol::mangle(mod_path::TEXT, fn_name::STRING_CONCAT_INTERNAL);
         assert!(
             module.get_function(&expected).is_some(),
             "string_concat lowering must declare `{}`",

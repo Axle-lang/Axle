@@ -31,9 +31,9 @@ fn main() : i32 {
     let a : i32 = collatz(27);
     let b : i32 = collatz(871);
     let c : i32 = collatz(6171);
-    println(a)
-    println(b)
-    println(c)
+    Console.println(a)
+    Console.println(b)
+    Console.println(c)
     if (a != 111) { return 1; }
     if (b != 178) { return 2; }
     if (c != 261) { return 3; }

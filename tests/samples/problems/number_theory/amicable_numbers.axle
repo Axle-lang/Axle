@@ -27,5 +27,5 @@ fn main() : void {
             total = total + a + b;
         }
     }
-    println(total);
+    Console.println(total);
 }

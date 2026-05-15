@@ -16,5 +16,5 @@ fn binomial(n : i32, k : i32) : i64 {
 }
 
 fn main() : void {
-    println(binomial(28, 14));
+    Console.println(binomial(28, 14));
 }

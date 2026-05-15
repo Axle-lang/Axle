@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/system OS info + separators + sleep/gc free fns.
+use std::system::osArch;
+use std::system::osVersion;
+use std::system::lineSeparator;
+use std::system::fileSeparator;
+use std::system::pathSeparator;
+use std::system::nanoTime;
+use std::system::sleep;
+use std::system::gc;
+
+fn main() : i32 {
+    if (osArch().length() == 0)       { return 1; }
+    if (osVersion().length() == 0)    { return 2; }
+    if (lineSeparator().length() == 0) { return 3; }
+    if (fileSeparator().length() == 0) { return 4; }
+    if (pathSeparator().length() == 0) { return 5; }
+
+    // sleep + gc are callable; nanoTime stays monotonic across sleep.
+    let t0 : i64 = nanoTime();
+    sleep(1)
+    let t1 : i64 = nanoTime();
+    if (t1 < t0) { return 6; }
+    gc()
+    return 0;
+}

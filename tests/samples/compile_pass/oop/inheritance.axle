@@ -31,9 +31,9 @@ fn main() : i32 {
 
     let total : i32 = a.legs + d.barks;          // 4 + 3 = 7
 
-    println(a.legs);
-    println(d.barks);
-    println(total);
+    Console.println(a.legs);
+    Console.println(d.barks);
+    Console.println(total);
 
     if (a.legs != 4)   { exit(101); }
     if (d.barks != 3)  { exit(102); }

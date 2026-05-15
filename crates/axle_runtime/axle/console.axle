@@ -1,0 +1,54 @@
+// runtime/console — typed stdin / stdout / stderr.
+//
+// Lives in `axle_runtime` (not `axle_stdlib`) because Console
+// has no per-instance state — every method acts on the
+// process-wide stdio handles, and the runtime is already the
+// place where process-global facilities (memory, threads,
+// exceptions) live. Codegen treats `Console.print` / `println`
+// as builtins (typed-variadic dispatch via `BuiltinId`).
+//
+// Static-style C# API. Use directly on the class — no instance
+// alloc needed at the call site :
+//
+//   Console.println("Hello");
+//   Console.printlnI32(42);
+//   let line : string = Console.readLine();
+//
+// Method names use the width suffix (`printlnI32` / `printlnI64` /
+// `printlnF64` / `printlnBool`) because Axle's overload resolution
+// at the FFI boundary isn't wired yet — same-name methods that
+// differ only in arg types collide on a single FFI symbol.
+// Distinct width-suffixed names keep the dispatch unambiguous.
+// Axle doesn't ship an f32 printer.
+
+class Console {
+    handle : i64,
+
+    // ─── stdout : `print*` writes inline ; `println*` appends \n
+    native fn print(s : string) : void;
+    native fn println(s : string) : void;
+
+    native fn printI32(v : i32) : void;
+    native fn printlnI32(v : i32) : void;
+    native fn printI64(v : i64) : void;
+    native fn printlnI64(v : i64) : void;
+    native fn printF64(v : f64) : void;
+    native fn printlnF64(v : f64) : void;
+    native fn printBool(v : boolean) : void;
+    native fn printlnBool(v : boolean) : void;
+
+    // ─── stderr
+    native fn error(s : string) : void;
+    native fn errorln(s : string) : void;
+
+    // ─── stdin. `readLine` returns "" on EOF (caller inspects via
+    //    `string.length() == 0`). The throwing `readI64` form
+    //    distinguishes EOF from a malformed parse.
+    native fn readLine() : string;
+    native fn readI64() : i64 throws ParseException;
+
+    // Flush the line buffer — stdout is line-buffered, so this is
+    // only needed when emitting a partial line before a long
+    // computation.
+    native fn flush() : void;
+}

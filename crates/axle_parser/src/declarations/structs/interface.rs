@@ -13,6 +13,20 @@ impl Parser {
 
         let generic_params = self.maybe_parse_generic_params()?;
 
+        // Optional parent interfaces: `interface X extends A, B { ... }`
+        // mirrors the convention. Interface-to-interface inheritance is parsed
+        // for forward-compat; sema records the parent list on the
+        // HIR but doesn't yet propagate method signatures.
+        let extends = if self.match_token(&Token::Extends) {
+            let mut list = vec![self.parse_type()?];
+            while self.match_token(&Token::Comma) {
+                list.push(self.parse_type()?);
+            }
+            list
+        } else {
+            vec![]
+        };
+
         self.expect(Token::LBrace)?;
         let mut methods = vec![];
 
@@ -56,6 +70,7 @@ impl Parser {
             name,
             methods,
             generic_params,
+            extends,
         }))
     }
 }

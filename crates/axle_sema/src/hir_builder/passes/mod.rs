@@ -156,30 +156,89 @@ pub(super) fn register_import_binding(
     ids.insert_import(alias.to_string(), orig.to_string());
 }
 
-/// Flatten a `UseTree` into `(alias_in_scope, original_name)` pairs.
-/// The path prefix is ignored — stdlib metadata lookup is
-/// module-path-agnostic.
-pub(super) fn collect_use_bindings(
+/// Classify `use` tree leaves into **symbol** imports (a specific
+/// function / class / type) vs **module** imports (a Rust-style
+/// namespace covering one or more stdlib modules).
+///
+/// Each leaf carries its full segment path (`use std::math::sqrt`
+/// → `["std", "math", "sqrt"]`). A leaf is a *module* alias when
+/// `segments.join("/")` either matches an existing stdlib module
+/// path exactly (e.g. `std/math`) or is a strict prefix of one
+/// (e.g. `std` is a prefix of `std/math`, `std/io`, …). Otherwise
+/// it's treated as a symbol.
+///
+/// One `(alias, target)` pair recovered by `classify_use_bindings`:
+/// for a symbol binding `target` is the original function/type name,
+/// for a module alias `target` is the slash-joined namespace prefix.
+pub(super) type UseBinding = (String, String);
+
+/// Returns two vectors of [`UseBinding`]: the symbol bindings and
+/// the module aliases.
+pub(super) fn classify_use_bindings(
+    decl_path: &[axle_ast::declaration::PathSegment],
     tree: &axle_ast::declaration::UseTree,
-    out: &mut Vec<(String, String)>,
+    stdlib: &axle_hir::stdlib_metadata::StdlibMetadata,
+) -> (Vec<UseBinding>, Vec<UseBinding>) {
+    let mut symbols = Vec::new();
+    let mut modules = Vec::new();
+    let prefix: Vec<String> = decl_path.iter().map(|s| s.name.clone()).collect();
+    walk_use_classify(&prefix, tree, stdlib, &mut symbols, &mut modules);
+    (symbols, modules)
+}
+
+fn walk_use_classify(
+    prefix: &[String],
+    tree: &axle_ast::declaration::UseTree,
+    stdlib: &axle_hir::stdlib_metadata::StdlibMetadata,
+    symbols: &mut Vec<(String, String)>,
+    modules: &mut Vec<(String, String)>,
 ) {
     use axle_ast::declaration::{UseItem, UseTree};
     match tree {
         UseTree::Leaf { name, alias, .. } => {
-            let local = alias.clone().unwrap_or_else(|| name.clone());
-            out.push((local, name.clone()));
+            classify_leaf(prefix, name, alias, stdlib, symbols, modules)
         }
         UseTree::Group(items) => {
             for item in items {
                 match item {
                     UseItem::Leaf { name, alias, .. } => {
-                        let local = alias.clone().unwrap_or_else(|| name.clone());
-                        out.push((local, name.clone()));
+                        classify_leaf(prefix, name, alias, stdlib, symbols, modules)
                     }
-                    UseItem::Nested { tree, .. } => collect_use_bindings(tree, out),
+                    UseItem::Nested { segment, tree } => {
+                        let mut extended: Vec<String> = prefix.to_vec();
+                        extended.push(segment.name.clone());
+                        walk_use_classify(&extended, tree, stdlib, symbols, modules);
+                    }
                 }
             }
         }
+    }
+}
+
+fn classify_leaf(
+    prefix: &[String],
+    name: &str,
+    alias: &Option<String>,
+    stdlib: &axle_hir::stdlib_metadata::StdlibMetadata,
+    symbols: &mut Vec<(String, String)>,
+    modules: &mut Vec<(String, String)>,
+) {
+    let local = alias.clone().unwrap_or_else(|| name.to_string());
+    let full: Vec<String> = prefix
+        .iter()
+        .cloned()
+        .chain(std::iter::once(name.to_string()))
+        .collect();
+    let joined = full.join("/");
+    let exact = stdlib.modules.iter().any(|m| m.path == joined);
+    let prefix_of_some = stdlib
+        .modules
+        .iter()
+        .any(|m| m.path.starts_with(&format!("{}/", joined)));
+    if exact || prefix_of_some {
+        modules.push((local, joined));
+    } else {
+        symbols.push((local, name.to_string()));
     }
 }
 

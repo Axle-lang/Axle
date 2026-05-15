@@ -4,10 +4,8 @@
 > **Crates** : `crates/axle_stdlib/` (`.axle` signatures + Rust
 > FFI), `crates/axle_runtime/` (process-wide runtime ABI),
 > `crates/axle_stdlib_macros/` (`#[axle_native]` proc-macro).
-> **Source of truth for the *target* architecture** :
-> [`.claude/audit/refonte/stdlib_redesign.md`](../audit/refonte/stdlib_redesign.md).
 > This file is a *meta-doc* — it tracks the gap between what is
-> shipped today and where the redesign is heading. It deliberately
+> shipped today and where the design is heading. It deliberately
 > does NOT re-list every method.
 
 ---
@@ -49,7 +47,7 @@ of surface area :
 |---|---|---|
 | `lang.axle`        |  85 | `Exception` (`code, message`) + 18 marker subclasses (RuntimeException, IOException, FileNotFoundException, …). Subclasses are empty bodies — see §3 limitation. |
 | `system.axle`      |  39 | Free `native fn` : `now`, `nanoTime`, `osName`, `osArch`, `lineSeparator`, `fileSeparator`, `pathSeparator`, `exit`, `sleep`. |
-| `process.axle`     |  60 | Free `native fn` : `cwd`, `chdir`, `argc`, `argAt`, `programName`, `getEnv`, `hasEnv`, `setEnv`, `unsetEnv`, `pid`, `parentPid`, `processExit`, `processAbort`. |
+| `process.axle`     |  60 | Free `native fn` : `cwd`, `chdir`, `argc`, `argAt`, `programName`, `getEnv`, `hasEnv`, `setEnv`, `unsetEnv`, `pid`, `parentPid`, `exit`, `abort`. |
 | `io.axle`          |  77 | `class File` (exists/length/delete/readAll/writeAll), `class BufferedReader`, `class BufferedWriter`, `class PrintWriter`, factory fns `fileNew`, `bufferedReaderNew`, etc. |
 | `net.axle`         |  66 | `class Socket`, `class ServerSocket`, `class HttpClient` (skeletal). |
 | `collections.axle` | 445 | `interface Iterator` / `Collection`, `class ArrayList<T>` / `LinkedList<T>` / `HashMap<K,V>` / `HashSet<T>`. Bodies still throw `UnsupportedOperationException` for many ops — the Rust impls in `native/collections.rs` are not yet wired through `#[axle_native]`. |
@@ -117,10 +115,7 @@ each one has a stable reference :
 
 ## 4. Target architecture
 
-The full target is documented in
-[`.claude/audit/refonte/stdlib_redesign.md`](../audit/refonte/stdlib_redesign.md).
-At a glance, the redesign reorganises the stdlib into twelve
-modules :
+At a glance, the stdlib is organised into twelve modules :
 
 | Module | Headline classes |
 |---|---|
@@ -140,12 +135,10 @@ modules :
 Deferred for later phases : `std/json`, `std/regex`, `std/encoding`,
 `std/crypto`, `std/log`, `std/db`.
 
-`std/ffi` and `std/testing` are out of scope for the current
-redesign — neither has a target shape in
-`.claude/audit/refonte/stdlib_redesign.md` and no module is
-planned. FFI today goes through `extern "C"` on the user side
-(see `specs/11-LANGUAGE-DESIGN.md` §13); a unit-test framework
-remains tracked separately should the need land.
+`std/ffi` and `std/testing` are out of scope today — no module is
+planned. FFI goes through `extern "C"` on the user side (see
+`specs/11-LANGUAGE-DESIGN.md` §13); a unit-test framework remains
+tracked separately should the need land.
 
 ---
 
@@ -154,7 +147,7 @@ remains tracked separately should the need land.
 These are pulled from the redesign doc §2–§7. They drive every
 new module added to the stdlib :
 
-- **Java first, with pragmatic borrows.** Classes + interfaces
+- **Standard model first, with pragmatic borrows.** Classes + interfaces
   are first-class. Streams, exception hierarchy, AutoCloseable,
   builder pattern.
 - **Constructors, not factory functions.** `new File(path)`, not
@@ -171,7 +164,7 @@ new module added to the stdlib :
   zero-cost nullable ; `Optional<T>` is for functional pipelines.
 - **Exception hierarchy is enforced by sema.** Every `throw e`
   must carry a class type that derives from `Exception` (E0005).
-  The Java checked-vs-unchecked distinction (`RuntimeException`
+  The checked-vs-unchecked distinction (`RuntimeException`
   doesn't require `throws`) is a future sema refinement.
 - **Lambdas gate `Stream` / `Optional.map` / `forEach(consumer)`.**
   Until lambda lowering lands in codegen, the `Stream` API ships

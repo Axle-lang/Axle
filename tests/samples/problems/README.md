@@ -47,7 +47,7 @@ cargo test -p axle_cli --test euler -- --nocapture problems_match_expected_outpu
 
 ## Output format
 
-Each `.axle` prints exactly one line — the answer — via `println(...)`.
+Each `.axle` prints exactly one line — the answer — via `Console.println(...)`.
 No prefixes, no extra lines. The runner trims trailing whitespace before
 comparing.
 

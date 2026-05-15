@@ -1,0 +1,40 @@
+// std/checks — runtime assertions / preconditions / postconditions.
+//
+// Each helper throws on violation rather than aborting, so user
+// code can catch and recover when appropriate. Messages are
+// pre-formatted on the Rust side so the call site stays cheap.
+//
+// Naming follows `Objects.requireNonNull` /
+// `assert` / `Preconditions.checkArgument` conventions:
+//   - `require*` = precondition (throws IllegalArgumentException)
+//   - `check*`   = state invariant (throws IllegalStateException)
+//   - `ensure*`  = postcondition (throws IllegalStateException)
+
+native fn requireTrue(condition : boolean, message : string) : void
+    throws IllegalArgumentException;
+
+native fn requireFalse(condition : boolean, message : string) : void
+    throws IllegalArgumentException;
+
+native fn requirePositive(value : i64, message : string) : void
+    throws IllegalArgumentException;
+
+native fn requireNonNegative(value : i64, message : string) : void
+    throws IllegalArgumentException;
+
+native fn requireInRange(value : i64, min : i64, max : i64, message : string) : void
+    throws IllegalArgumentException;
+
+native fn requireNonEmpty(s : string, message : string) : void
+    throws IllegalArgumentException;
+
+// State invariants (different exception type so catch handlers can
+// distinguish a bad input from a bad object state).
+
+native fn checkState(condition : boolean, message : string) : void
+    throws IllegalStateException;
+
+// Hard fail — never returns. Useful for "unreachable" branches the
+// type checker can't prove dead.
+
+native fn fail(message : string) : void throws IllegalStateException;

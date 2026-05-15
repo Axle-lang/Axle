@@ -102,6 +102,21 @@ pub enum HirType {
     /// Reference to a Struct/Class/Interface/Enum/Alias by interned id.
     User(TypeId),
 
+    // === Generics ===
+    /// Reference to a type parameter declared on the enclosing
+    /// generic class (`T` in `class Box<T> { ... }`). `idx` is the
+    /// position in the enclosing class's `type_params` list — 0 for
+    /// `T` in `<T>`, 0 for `K` and 1 for `V` in `<K, V>`.
+    ///
+    /// User-call-site sema substitutes `TypeParam(i) → type_args[i]`
+    /// when instantiating a generic class. The substituted clones
+    /// are what codegen lowers; the template bodies still carry
+    /// `TypeParam` but are never called (codegen's `type_mapper`
+    /// renders them as an `i8` placeholder so the template bitcode
+    /// emits without crashing — see
+    /// `axle_codegen::hir_codegen::types`).
+    TypeParam(u32),
+
     // === Error recovery ===
     /// Placeholder for already-errored subtrees. Distinct from
     /// [`HirType::Unit`] so `Unit` can continue to mean "real void"
@@ -139,6 +154,62 @@ impl HirType {
     /// `true` for `String`.
     pub fn is_string(&self) -> bool {
         matches!(self, HirType::String)
+    }
+
+    /// ABI mono dimension for stdlib generic FFI mangling — the
+    /// **primitive-only** subset that needs no program context.
+    ///
+    /// Returns:
+    ///
+    /// - `"i32"` — `i8` / `i16` / `i32` / `Bool` / `Char`.
+    /// - `"i64"` — `i64`.
+    /// - `"f64"` — `f32` / `f64`.
+    /// - `"string"` — `String` (crosses as `AxleString`).
+    /// - `None` — everything else, **including class / pointer-wrapped
+    ///   types**. Class instances need the surrounding program's
+    ///   `stdlib_handle_classes` set to know whether their runtime
+    ///   representation is an i32 handle (`Some("i32")`) or an
+    ///   8-byte heap pointer (`Some("i64")`). Use the sema-level
+    ///   `mono_dimension_in(prog, ty)` helper for that.
+    ///
+    /// Aggregates (`Array`, `Tuple`, `Range`, `Function`, `Future`,
+    /// SIMD `Vec`, `Nullable`) also return `None` — they have no
+    /// flat ABI representation as a single FFI slot. A `TypeParam`
+    /// returns `None` too: reaching this method with one is a sema
+    /// bug (substitution should have happened first), and `None`
+    /// surfaces a diagnostic rather than mangling a nonsense
+    /// symbol.
+    pub fn mono_dimension(&self) -> Option<&'static str> {
+        match self {
+            HirType::I8 | HirType::I16 | HirType::I32 | HirType::Bool | HirType::Char => {
+                Some("i32")
+            }
+            HirType::I64 => Some("i64"),
+            HirType::F32 | HirType::F64 => Some("f64"),
+            HirType::String => Some("string"),
+            // Class types need program context — they collapse to
+            // `"i32"` (stdlib handle classes) or `"i64"` (heap-
+            // allocated user classes carried as 8-byte pointers).
+            // Without context we can't distinguish; defer to the
+            // sema helper.
+            HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::Borrow(_)
+            | HirType::ArenaRef(..)
+            | HirType::User(_) => None,
+            // Structural composites — no flat ABI representation.
+            HirType::Unit
+            | HirType::Error
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. } => None,
+            HirType::TypeParam(_) => None,
+        }
     }
 
     /// `true` for any of the memory-aware pointer variants.
@@ -221,7 +292,8 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
-            | HirType::Error => self,
+            | HirType::Error
+            | HirType::TypeParam(_) => self,
         }
     }
 
@@ -257,7 +329,8 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
-            | HirType::Error => None,
+            | HirType::Error
+            | HirType::TypeParam(_) => None,
         }
     }
 
@@ -292,7 +365,8 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
-            | HirType::Error => None,
+            | HirType::Error
+            | HirType::TypeParam(_) => None,
         }
     }
 
@@ -331,7 +405,8 @@ impl HirType {
                 | HirType::Range(_)
                 | HirType::Vec { .. }
                 | HirType::User(_)
-                | HirType::Error) => inner_ty,
+                | HirType::Error
+                | HirType::TypeParam(_)) => inner_ty,
             }),
             HirType::Nullable(inner) => inner.peel_indexable(),
             HirType::I8
@@ -351,7 +426,8 @@ impl HirType {
             | HirType::Range(_)
             | HirType::Vec { .. }
             | HirType::User(_)
-            | HirType::Error => None,
+            | HirType::Error
+            | HirType::TypeParam(_) => None,
         }
     }
 }
@@ -374,6 +450,50 @@ mod tests {
         let arena = HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0));
         assert!(arena.is_pointer_like());
         assert!(!HirType::I32.is_pointer_like());
+    }
+
+    #[test]
+    fn mono_dimension_primitives() {
+        assert_eq!(HirType::I8.mono_dimension(), Some("i32"));
+        assert_eq!(HirType::I16.mono_dimension(), Some("i32"));
+        assert_eq!(HirType::I32.mono_dimension(), Some("i32"));
+        assert_eq!(HirType::Bool.mono_dimension(), Some("i32"));
+        assert_eq!(HirType::Char.mono_dimension(), Some("i32"));
+        assert_eq!(HirType::I64.mono_dimension(), Some("i64"));
+        assert_eq!(HirType::F32.mono_dimension(), Some("f64"));
+        assert_eq!(HirType::F64.mono_dimension(), Some("f64"));
+        assert_eq!(HirType::String.mono_dimension(), Some("string"));
+    }
+
+    #[test]
+    fn mono_dimension_class_wrappers_return_none() {
+        // Class-type collapse is program-context-dependent (stdlib
+        // handle class → "i32", user heap class → "i64"). The pure
+        // HirType method defers — a sema helper does the real
+        // resolution with access to `stdlib_handle_classes`.
+        let user = HirType::User(TypeId::new(7));
+        assert_eq!(user.mono_dimension(), None);
+        let heap_owned_class = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(7))));
+        assert_eq!(heap_owned_class.mono_dimension(), None);
+        let heap_shared = HirType::HeapShared(Box::new(HirType::User(TypeId::new(7))));
+        assert_eq!(heap_shared.mono_dimension(), None);
+        let borrow = HirType::Borrow(Box::new(HirType::String));
+        assert_eq!(borrow.mono_dimension(), None);
+    }
+
+    #[test]
+    fn mono_dimension_unsupported_returns_none() {
+        let arr = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        };
+        assert_eq!(arr.mono_dimension(), None);
+        let tup = HirType::Tuple(vec![HirType::I32, HirType::I32]);
+        assert_eq!(tup.mono_dimension(), None);
+        assert_eq!(HirType::Unit.mono_dimension(), None);
+        assert_eq!(HirType::Error.mono_dimension(), None);
+        let nullable = HirType::Nullable(Box::new(HirType::I32));
+        assert_eq!(nullable.mono_dimension(), None);
     }
 
     #[test]

@@ -11,6 +11,7 @@ fn test_create_simple_program() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        is_static: false,
         generic_params: vec![],
     };
 
@@ -83,6 +84,7 @@ fn test_create_function_with_parameters() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        is_static: false,
         generic_params: vec![],
     };
 

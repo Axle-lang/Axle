@@ -65,6 +65,18 @@ pub struct IdTable {
     /// targets stay opaque — they resolve to a placeholder
     /// `HirCallTarget::Import` at link time.
     imports_by_name: HashMap<String, String>,
+    /// Rust-style module path imports — `use std::math;` registers
+    /// the alias `math` mapped to the stdlib path prefix `"std/math"`.
+    /// `use std;` registers `std → "std"` so `std::math::sqrt(...)`
+    /// resolves to the function in `std/math`.
+    ///
+    /// Resolution flattens the `ScopedPath` chain at the call site
+    /// (`a::b::c::name`) into a single qualified key
+    /// (`"a::b::c::name"`) and looks that key up in
+    /// `functions_by_name`. The qualified entries are pre-synthesised
+    /// by `stdlib_class::synthesize_module_namespace` for every
+    /// matching stdlib module function.
+    module_aliases: HashMap<String, String>,
     /// Top-level `let x : T = …;` declarations — seeded as the
     /// `HirGlobal` entries get pushed to `HirProgram::globals`.
     /// Identifier resolution in nested scopes reads this map to
@@ -151,6 +163,19 @@ impl IdTable {
         self.imports_by_name.insert(alias, original);
     }
 
+    /// Register a module-form `use` alias (`use std::math;` →
+    /// `("math", "std/math")`). Asserts the table is unfrozen.
+    pub fn insert_module_alias(&mut self, alias: String, prefix: String) {
+        self.assert_unfrozen(&format!("insert_module_alias({:?})", alias));
+        self.module_aliases.insert(alias, prefix);
+    }
+
+    /// Look up a module-form `use` alias. Returns the underlying
+    /// stdlib path prefix (e.g. `"std/math"`).
+    pub fn lookup_module_alias(&self, alias: &str) -> Option<&str> {
+        self.module_aliases.get(alias).map(String::as_str)
+    }
+
     /// Insert `name → (id, ty)` into `globals_by_name`, asserting
     /// the table is still unfrozen.
     pub fn insert_global(&mut self, name: String, id: GlobalId, ty: HirType) {
@@ -210,7 +235,8 @@ impl IdTable {
             Some(ConflictKind::Type)
         } else if self.globals_by_name.contains_key(name) {
             Some(ConflictKind::Global)
-        } else if self.imports_by_name.contains_key(name) {
+        } else if self.imports_by_name.contains_key(name) || self.module_aliases.contains_key(name)
+        {
             Some(ConflictKind::Import)
         } else {
             None
@@ -244,10 +270,13 @@ pub struct SignatureTable {
     /// position in the Vec is its HIR `Field.index`.
     pub field_layouts: HashMap<TypeId, Vec<FieldLayoutEntry>>,
     /// Method table for every class TypeId. Maps method name to
-    /// the pair `(MethodId, FunctionId)` — the `MethodId` is the
-    /// position in the class's method list; the `FunctionId` is
-    /// where the body lives on `HirProgram.functions`.
-    pub method_tables: HashMap<TypeId, HashMap<String, MethodEntry>>,
+    /// the list of `(MethodId, FunctionId)` overloads — multiple
+    /// entries when the class has overloaded methods (e.g.
+    /// `Console.println(string)` and `Console.println(i32)`).
+    /// The `MethodId` is the position in the class's method list;
+    /// the `FunctionId` is where the body lives on
+    /// `HirProgram.functions`.
+    pub method_tables: HashMap<TypeId, HashMap<String, Vec<MethodEntry>>>,
     /// TypeIds that correspond to `class` declarations (as opposed
     /// to `struct`). Used by `resolve_type` to emit
     /// `HeapOwned(User(id))` instead of bare `User(id)` for named
@@ -316,6 +345,7 @@ mod tests {
         assert!(nc.ids.types_by_name.is_empty());
         assert!(nc.ids.functions_by_name.is_empty());
         assert!(nc.ids.imports_by_name.is_empty());
+        assert!(nc.ids.module_aliases.is_empty());
         assert!(nc.ids.globals_by_name.is_empty());
         assert!(nc.sigs.field_layouts.is_empty());
         assert!(nc.sigs.method_tables.is_empty());

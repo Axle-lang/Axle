@@ -1,0 +1,59 @@
+// std/boxing — Integer / Long / Double / Boolean wrappers.
+//
+// Boxing for the primitive numeric / boolean types,
+// surfaced as **static-utility classes**: every method is keyed
+// to the class but doesn't touch instance state. The synthesised
+// zero-arg ctor allocates an inert handle that `Class.method`
+// dispatch routes through.
+//
+// Method naming is `parseInt` / `parseLong` / `parseDouble` /
+// `parseBool` (no overloads — the FFI doesn't ship overload
+// resolution yet). Constants like MIN_VALUE / MAX_VALUE surface
+// as zero-arg methods (`Integer.minValue()` / `maxValue()`).
+
+class Integer {
+    handle : i64,
+
+    native fn parseInt(s : string) : i32 throws ParseException;
+    native fn parseIntBase(s : string, base : i32) : i32 throws ParseException;
+    native fn toString(v : i32) : string;
+    native fn toBinaryString(v : i32) : string;
+    native fn toHexString(v : i32) : string;
+    native fn toOctalString(v : i32) : string;
+    native fn minValue() : i32;
+    native fn maxValue() : i32;
+}
+
+class Long {
+    handle : i64,
+
+    native fn parseLong(s : string) : i64 throws ParseException;
+    native fn parseLongBase(s : string, base : i32) : i64 throws ParseException;
+    native fn toString(v : i64) : string;
+    native fn toBinaryString(v : i64) : string;
+    native fn toHexString(v : i64) : string;
+    native fn minValue() : i64;
+    native fn maxValue() : i64;
+}
+
+class Double {
+    handle : i64,
+
+    native fn parseDouble(s : string) : f64 throws ParseException;
+    native fn toString(v : f64) : string;
+    native fn isNaN(v : f64) : boolean;
+    native fn isInfinite(v : f64) : boolean;
+    native fn isFinite(v : f64) : boolean;
+    native fn minValue() : f64;
+    native fn maxValue() : f64;
+    native fn positiveInfinity() : f64;
+    native fn negativeInfinity() : f64;
+    native fn notANumber() : f64;
+}
+
+class Boolean {
+    handle : i64,
+
+    native fn parseBool(s : string) : boolean throws ParseException;
+    native fn toString(v : boolean) : string;
+}

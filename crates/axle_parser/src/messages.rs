@@ -23,6 +23,11 @@ pub const ERR_EXPECTED_FUNCTION_IN_IMPL: &str = "Expected function declaration i
 // === Expression messages ===
 pub const ERR_EXPECTED_LBRACE_AFTER_ASYNC: &str = "Expected '{' after 'async' in expression";
 pub const ERR_UNEXPECTED_POSTFIX: &str = "Unexpected postfix operator";
+pub const ERR_TUPLE_INDEX_TOO_LARGE: &str =
+    "tuple element index is too large — must fit in a 32-bit unsigned integer";
+pub const ERR_TUPLE_CHAINED_ACCESS_AMBIGUOUS: &str =
+    "chained tuple access like `x.0.1` is lexed as `x` `.` `0.1` (a float literal) — \
+     parenthesise the inner access: `(x.0).1`";
 pub const ERR_EXPECTED_LAMBDA_PARAM_NAME: &str = "Expected parameter name in lambda";
 pub const ERR_NOT_A_LAMBDA: &str = "Not a lambda expression";
 

@@ -68,15 +68,26 @@ impl Parser {
     /// like a field — the caller is then responsible for parsing the
     /// field. Errors if `async` was consumed but no method shape follows.
     pub(crate) fn try_parse_method(&mut self) -> Result<Option<DeclarationKind>, ParseError> {
+        // Optional `static` modifier (class-level only). Consumed
+        // here so the rest of the method-parsing path doesn't have
+        // to thread the flag through every entry point.
+        let is_static = self.match_token(&Token::Static);
+
         if self.check(&Token::Native) || self.check(&Token::Fn) {
-            return Ok(Some(self.parse_fn_function_decl(false)?));
+            return Ok(Some(
+                self.parse_fn_function_decl_with_static(false, is_static)?,
+            ));
         }
         let is_async = self.match_token(&Token::Async);
         if self.check(&Token::Native) || self.check(&Token::Fn) {
-            return Ok(Some(self.parse_fn_function_decl(is_async)?));
+            return Ok(Some(
+                self.parse_fn_function_decl_with_static(is_async, is_static)?,
+            ));
         }
         if self.is_function_declaration() {
-            return Ok(Some(self.parse_function_decl(is_async)?));
+            return Ok(Some(
+                self.parse_function_decl_with_static(is_async, is_static)?,
+            ));
         }
         self.deny_async(is_async, "field")?;
         Ok(None)

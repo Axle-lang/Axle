@@ -196,6 +196,7 @@ impl<'a> HirFunctionBuilder<'a> {
                     span,
                     noalias: false,
                     slot_class: axle_hir::SlotClass::default(),
+                    abi_attrs: axle_hir::ParamAbiAttrs::default(),
                 };
                 (Some(p), pinned)
             }
@@ -256,6 +257,7 @@ impl<'a> HirFunctionBuilder<'a> {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::default(),
         }
     }
 }

@@ -1,0 +1,322 @@
+//! Generic-class instantiation: `ArrayList<i32>` → fresh
+//! substituted `HirTypeDef::Class`, cached on
+//! `LowerCtx::generic_instances` keyed by `(template_id, mono_dims)`
+//! so `ArrayList<MyClass>` and `ArrayList<i32>` share one
+//! instantiation (both collapse to the i32 mono dim).
+//!
+//! - Fields: cloned with `TypeParam(i) → type_args[i]`.
+//! - Methods: cloned per-instantiation with FFI symbols mangled
+//!   through `mangle_generic_method` and signatures substituted.
+//! - Method tables: rebuilt from the cloned methods so dispatch
+//!   never falls back to the template (which still carries
+//!   TypeParam in its signatures).
+//! - Inheritance hooks: `stdlib_handle_classes` /
+//!   `class_type_ids` inherited from the template.
+//!
+//! `try_instantiate` returns `Some(HirType::Error)` on type
+//! errors (arity mismatch, non-generic class with args, arg with
+//! no flat ABI representation) and `None` when the name isn't a
+//! generic class (caller falls back to the standard resolver).
+//!
+//! Split into per-concern submodules (audit V2 phase 2):
+//! * [`subst`]        — `substitute`, `remap_user_id`,
+//!                      `contains_type_param`.
+//! * [`method_clone`] — `clone_method_for_instance` +
+//!                      `parse_stdlib_method_symbol`.
+
+mod method_clone;
+mod subst;
+
+pub use subst::substitute;
+
+use super::super::ctx::LowerCtx;
+use super::synthesize;
+use crate::error::SemanticError;
+use crate::hir_builder::types::resolve_type;
+use axle_ast::AxleType;
+use axle_diagnostics::Span;
+use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
+
+use method_clone::clone_method_for_instance;
+use subst::contains_type_param;
+
+/// Context-aware mono dimension resolution.
+///
+/// Wraps [`HirType::mono_dimension`] for primitives and extends it
+/// for class types: any class id — whether an `i64`-handle stdlib
+/// class or an 8-byte heap pointer — collapses to the `i64` mono
+/// dimension, because both are 64-bit-wide values at the ABI level
+/// (`stdlib_handle_classes` lower to an `i64` raw pointer; non-handle
+/// class ids are heap pointers, also 64-bit).
+///
+/// - `User(id)` / `HeapOwned<User(id)>` / `HeapShared<User(id)>` /
+///   `Borrow<User(id)>` / `ArenaRef<User(id)>` → `Some("i64")`.
+/// - Anything else falls through to [`HirType::mono_dimension`].
+///
+/// Handle classes used to collapse to `"i32"` (when handles were
+/// registry indices); after the move to direct `i64` pointers they
+/// MUST be `"i64"` — routing `ArrayList<File>` to the `_i32` variant
+/// would truncate the 64-bit handle on store.
+pub fn mono_dimension_in(_prog: &HirProgram, ty: &HirType) -> Option<&'static str> {
+    // `_prog` is retained in the signature: Phase-3 RC handling will
+    // need it to distinguish shared vs owned class handles again.
+    let user_id = match ty {
+        HirType::User(id) => Some(*id),
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner)
+        | HirType::ArenaRef(inner, _) => match inner.as_ref() {
+            HirType::User(id) => Some(*id),
+            _ => None,
+        },
+        _ => None,
+    };
+    if user_id.is_some() {
+        return Some("i64");
+    }
+    ty.mono_dimension()
+}
+
+/// Try to instantiate a generic class. Returns:
+///
+/// - `Some(HirType::User(instantiation_id))` on success — the
+///   substituted instantiation is registered (or retrieved from
+///   cache).
+/// - `Some(HirType::Error)` on instantiation error (already
+///   reported through `ctx.errors`).
+/// - `None` when the name does NOT refer to a known generic class
+///   — caller should fall back to the standard resolver.
+pub(in crate::hir_builder) fn try_instantiate(
+    ctx: &mut LowerCtx,
+    name: &str,
+    generic_args: &[AxleType],
+    span: Span,
+) -> Option<HirType> {
+    // Lazy-synthesise stdlib classes on first reference. Non-prelude
+    // library classes require an explicit `use`; synthesise anyway so
+    // downstream errors don't cascade past the actionable diagnostic.
+    let template_id = ctx.naming.ids.lookup_type(name).or_else(|| {
+        if let Some((module_path, _)) = ctx.stdlib_meta.find_class_any_module(name) {
+            if !ctx.stdlib_meta.is_prelude_auto_visible(name) && !ctx.is_stdlib_module {
+                let module_path = module_path.to_owned();
+                ctx.errors
+                    .push(crate::error::SemanticError::stdlib_type_needs_use(
+                        name,
+                        &module_path,
+                        span,
+                    ));
+            }
+            synthesize(ctx, name, span)
+        } else {
+            None
+        }
+    })?;
+    // One snapshot of the template's class def covers every fetch
+    // below. Bounds-checked: `naming.ids` may have a pre-pass entry
+    // whose `program.types` slot isn't filled yet — bail rather
+    // than panic.
+    let template_def = ctx
+        .program
+        .types
+        .get(template_id.0 as usize)
+        .map(|(_, def)| def.clone())?;
+    let (
+        template_params,
+        template_fields,
+        template_methods,
+        template_is_abstract,
+        template_base,
+        template_interfaces,
+    ) = match template_def {
+        HirTypeDef::Class {
+            type_params,
+            fields,
+            methods,
+            is_abstract,
+            base,
+            interfaces,
+            ..
+        } if !type_params.is_empty() => {
+            (type_params, fields, methods, is_abstract, base, interfaces)
+        }
+        HirTypeDef::Class { type_params, .. } if type_params.is_empty() => {
+            ctx.errors
+                .push(SemanticError::non_generic_class_with_type_args(name, span));
+            return Some(HirType::Error);
+        }
+        // Non-class named type — let the standard resolver handle
+        // it (e.g. `Future<T>` is a builtin wrapper).
+        _ => return None,
+    };
+
+    if generic_args.len() != template_params.len() {
+        ctx.errors.push(SemanticError::generic_arity_mismatch(
+            name,
+            template_params.len(),
+            generic_args.len(),
+            span,
+        ));
+        return Some(HirType::Error);
+    }
+
+    let resolved_args: Vec<HirType> = generic_args
+        .iter()
+        .map(|g| resolve_type(ctx, g, span))
+        .collect();
+
+    // Forwarded generic (`class ArrayList<T> implements List<T>`):
+    // don't materialise — the real instantiation happens at user
+    // sites with concrete args. Return the template id unchanged.
+    if resolved_args.iter().any(contains_type_param) {
+        return Some(HirType::User(template_id));
+    }
+
+    // Refuse args with no flat ABI shape (Array, Tuple, …).
+    let mut mono_dims: Vec<&'static str> = Vec::with_capacity(resolved_args.len());
+    for (idx, arg) in resolved_args.iter().enumerate() {
+        match mono_dimension_in(&ctx.program, arg) {
+            Some(dim) => mono_dims.push(dim),
+            None => {
+                ctx.errors
+                    .push(SemanticError::generic_arg_no_flat_abi(name, idx + 1, span));
+                return Some(HirType::Error);
+            }
+        }
+    }
+
+    let cache_key = (template_id, mono_dims.clone());
+    if let Some(&existing) = ctx.generic_instances.get(&cache_key) {
+        return Some(HirType::User(existing));
+    }
+
+    let substituted_fields: Vec<HirField> = template_fields
+        .iter()
+        .map(|f| HirField {
+            name: f.name.clone(),
+            ty: substitute(&f.ty, &resolved_args),
+            span: f.span,
+        })
+        .collect();
+
+    let pretty_name = format!("{}<{}>", name, mono_dims.join(", "));
+
+    // Push first with empty `methods` — the per-method clones need
+    // `instance_id` for their `HirFunctionKind::Method.class` field.
+    let instance_id = ctx.program.push_type(HirTypeDef::Class {
+        name: pretty_name,
+        is_abstract: template_is_abstract,
+        base: template_base,
+        interfaces: template_interfaces,
+        fields: substituted_fields.clone(),
+        methods: Vec::new(),
+        type_params: Vec::new(),
+        type_args: resolved_args.clone(),
+        template_id: Some(template_id),
+    });
+
+    // Clone methods per-instantiation with substituted sigs + mangled
+    // FFI symbols. Keep a `template_fid → instance_fid` map for the
+    // dispatch-table rebuild below: re-parsing the mangled name would
+    // mis-split `…_ArrayList_i32_add` and assign the method to the
+    // key "i32_add" instead of "add".
+    let mut fid_map: std::collections::HashMap<axle_hir::FunctionId, axle_hir::FunctionId> =
+        std::collections::HashMap::new();
+    let instance_methods: Vec<axle_hir::FunctionId> = template_methods
+        .iter()
+        .filter_map(|fid| {
+            let new_fid = clone_method_for_instance(
+                ctx,
+                *fid,
+                name,
+                &mono_dims,
+                &resolved_args,
+                template_id,
+                instance_id,
+            )?;
+            fid_map.insert(*fid, new_fid);
+            Some(new_fid)
+        })
+        .collect();
+    if let Some(HirTypeDef::Class { methods: slot, .. }) = ctx.program.types_def_mut(instance_id) {
+        *slot = instance_methods;
+    }
+
+    // Inherit handle/class-type registrations from the template.
+    if ctx.program.stdlib_handle_classes.contains(&template_id) {
+        ctx.program.add_stdlib_handle_class(instance_id);
+    }
+    if ctx.naming.sigs.class_type_ids.contains(&template_id) {
+        ctx.naming.sigs.class_type_ids.insert(instance_id);
+    }
+
+    // Field layout — clone the template's entries, mapping types.
+    if let Some(layout) = ctx.naming.sigs.field_layouts.get(&template_id).cloned() {
+        let substituted_layout: Vec<_> = layout
+            .into_iter()
+            .map(|entry| crate::hir_builder::ctx::FieldLayoutEntry {
+                name: entry.name,
+                ty: substitute(&entry.ty, &resolved_args),
+                visibility: entry.visibility,
+            })
+            .collect();
+        ctx.naming
+            .sigs
+            .field_layouts
+            .insert(instance_id, substituted_layout);
+    }
+
+    // Dispatch table for the instantiation: take the template's
+    // table (which keys on the unmangled short method names like
+    // `"add"`, `"get"`) and rewrite each `MethodEntry`'s
+    // `FunctionId` through `fid_map`.
+    {
+        let template_table = ctx
+            .naming
+            .sigs
+            .method_tables
+            .get(&template_id)
+            .cloned()
+            .unwrap_or_default();
+        let mut table: std::collections::HashMap<
+            String,
+            Vec<crate::hir_builder::ctx::MethodEntry>,
+        > = std::collections::HashMap::new();
+        for (short, entries) in template_table {
+            let remapped: Vec<_> = entries
+                .into_iter()
+                .filter_map(|e| {
+                    fid_map
+                        .get(&e.function)
+                        .map(|&new_fid| crate::hir_builder::ctx::MethodEntry {
+                            method: e.method,
+                            function: new_fid,
+                        })
+                })
+                .collect();
+            if !remapped.is_empty() {
+                table.insert(short, remapped);
+            }
+        }
+        ctx.naming.sigs.method_tables.insert(instance_id, table);
+    }
+
+    ctx.generic_instances.insert(cache_key, instance_id);
+    Some(HirType::User(instance_id))
+}
+
+/// Look up a method's substituted signature given the receiver's
+/// instantiation TypeId. Used by call-site typecheck.
+///
+/// Returns `None` if the type isn't a generic instantiation —
+/// caller should use the method's raw signature.
+pub fn method_substitution(ctx: &LowerCtx, receiver: TypeId) -> Option<Vec<HirType>> {
+    let def = ctx
+        .program
+        .types
+        .get(receiver.0 as usize)
+        .map(|(_, def)| def)?;
+    match def {
+        HirTypeDef::Class { type_args, .. } if !type_args.is_empty() => Some(type_args.clone()),
+        _ => None,
+    }
+}

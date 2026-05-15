@@ -1,0 +1,20 @@
+// std/escape — string escaping for output contexts.
+//
+// One escape function per context. Each is a single-pass over
+// the input; no compiled regex / DFA, just a per-char branch.
+//
+// The contexts covered today are the ones with the highest
+// security-bug rate :
+//   - HTML body / attribute (XSS)
+//   - shell argument (command injection)
+//   - SQL string literal (SQLi — escape only ; do NOT use as
+//     a substitute for prepared statements)
+
+native fn htmlEscape(s : string) : string;             // body content + double-quoted attributes
+native fn htmlAttrEscape(s : string) : string;         // looser, single OR double quotes
+native fn htmlUnescape(s : string) : string;           // &amp; / &lt; / &gt; / &quot; / &#39; / &#xHH;
+
+native fn shellQuotePosix(s : string) : string;        // single-quote-and-escape
+native fn shellQuoteWindows(s : string) : string;      // double-quote-and-escape (cmd.exe)
+
+native fn sqlEscapeLiteral(s : string) : string;       // doubles `'` → `''`

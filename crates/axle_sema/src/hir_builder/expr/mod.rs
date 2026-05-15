@@ -126,6 +126,9 @@ pub fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
         ExpressionKind::SafeFieldAccess { object, field } => {
             access::safe_field_access(ctx, object, field, expr.span)
         }
+        ExpressionKind::TupleAccess { object, index } => {
+            access::tuple_access(ctx, object, *index, expr.span)
+        }
         ExpressionKind::Await { future, timeout } => {
             concurrency::await_expr(ctx, future, timeout.as_deref(), expr.span)
         }
@@ -141,11 +144,15 @@ pub fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
         } => calls::method_call(ctx, object, method, args, expr.span),
 
         ExpressionKind::New {
-            class_name, args, ..
-        } => allocation::new_expr(ctx, class_name, args, expr.span),
+            class_name,
+            args,
+            generic_args,
+        } => allocation::new_expr(ctx, class_name, args, generic_args, expr.span),
         ExpressionKind::ArenaAllocate {
-            class_name, args, ..
-        } => allocation::arena_allocate(ctx, class_name, args, expr.span),
+            class_name,
+            args,
+            generic_args,
+        } => allocation::arena_allocate(ctx, class_name, args, generic_args, expr.span),
         ExpressionKind::Malloc { target_type, count } => {
             allocation::malloc(ctx, target_type, count, expr.span)
         }

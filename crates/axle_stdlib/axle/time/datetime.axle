@@ -1,0 +1,70 @@
+// std/datetime — calendar-aware time formatting and parsing.
+//
+// Operates on i64 millis-since-epoch (compatible with
+// `std/time::instantNow` and `std/system::now`). All functions are
+// UTC — timezone-aware `LocalDateTime` is a future addition.
+//
+// Calendar arithmetic uses Howard Hinnant's algorithm (no chrono
+// dep). Year range is bounded to [1970, 9999] — outside that the
+// result is undefined but won't panic.
+
+// ─── ISO-8601 formatting ───────────────────────────────────
+
+native fn formatIso8601(millis : i64) : string;            // "2026-05-10T14:23:45.123Z"
+native fn formatDate(millis : i64) : string;               // "2026-05-10"
+native fn formatTime(millis : i64) : string;               // "14:23:45"
+native fn formatHttpDate(millis : i64) : string;           // RFC 7231: "Sun, 10 May 2026 14:23:45 GMT"
+
+// ─── Component extraction (UTC) ────────────────────────────
+
+native fn yearOf(millis : i64) : i32;
+native fn monthOf(millis : i64) : i32;        // 1..12
+native fn dayOf(millis : i64) : i32;          // 1..31
+native fn hourOf(millis : i64) : i32;         // 0..23
+native fn minuteOf(millis : i64) : i32;       // 0..59
+native fn secondOf(millis : i64) : i32;       // 0..59
+native fn millisecondOf(millis : i64) : i32;  // 0..999
+native fn dayOfWeek(millis : i64) : i32;      // 0=Sunday … 6=Saturday
+
+// ─── Construction ──────────────────────────────────────────
+
+native fn buildEpochMillis(year : i32, month : i32, day : i32,
+                           hour : i32, minute : i32, second : i32,
+                           millis : i32) : i64;
+
+// ─── Parsing ───────────────────────────────────────────────
+
+native fn parseIso8601(s : string) : i64 throws ParseException;
+
+// ─── LocalDateTime — calendar wrapper ──────────────────────
+//
+// conventional wrapper around `i64 millis-since-epoch`. State lives
+// in the handle registry (per §2.2: single `handle : i64`); the
+// `now()` / `fromComponents(...)` / `fromMillis(...)` factories
+// allocate; component getters and `plus*` arithmetic delegate to
+// the existing free functions. Mutations (`plusDays`, …) return a
+// fresh LocalDateTime so call chains stay immutable-style.
+class LocalDateTime {
+    handle : i64,
+
+    native fn now() : LocalDateTime;
+    native fn fromMillis(millis : i64) : LocalDateTime;
+    native fn fromComponents(year : i32, month : i32, day : i32,
+                             hour : i32, minute : i32, second : i32) : LocalDateTime;
+
+    native fn getYear() : i32;
+    native fn getMonth() : i32;
+    native fn getDay() : i32;
+    native fn getHour() : i32;
+    native fn getMinute() : i32;
+    native fn getSecond() : i32;
+    native fn toMillis() : i64;
+
+    native fn plusDays(days : i32) : LocalDateTime;
+    native fn plusHours(hours : i32) : LocalDateTime;
+    native fn plusMinutes(minutes : i32) : LocalDateTime;
+    native fn plusSeconds(seconds : i32) : LocalDateTime;
+
+    native fn formatIso() : string;
+    native fn formatDate() : string;
+}

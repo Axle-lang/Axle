@@ -38,6 +38,7 @@ fn fn_with(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     }
 }
 
@@ -141,6 +142,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         span: Span::dummy(),
         noalias: false,
         slot_class: axle_hir::SlotClass::default(),
+        abi_attrs: axle_hir::ParamAbiAttrs::default(),
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -194,6 +196,7 @@ fn arith_int_plus_float_converts_int_to_float() {
         span: Span::dummy(),
         noalias: false,
         slot_class: axle_hir::SlotClass::default(),
+        abi_attrs: axle_hir::ParamAbiAttrs::default(),
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);

@@ -25,4 +25,7 @@ thiserror.workspace = true
 # `tools/check_layers.sh` so this stays L3-clean for production.
 axle_lexer.workspace = true
 axle_parser.workspace = true
+axle_runtime.workspace = true
 axle_sema.workspace = true
+axle_stdlib.workspace = true
+bincode.workspace = true

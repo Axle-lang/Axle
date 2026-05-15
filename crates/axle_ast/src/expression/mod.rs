@@ -91,6 +91,14 @@ pub enum ExpressionKind {
         field: String,
     },
 
+    /// `expr.0`, `expr.1`, … — access the i-th element of a tuple.
+    /// Distinct from [`FieldAccess`] because the selector is a
+    /// positional index, not a declared field name.
+    TupleAccess {
+        object: Box<Expression>,
+        index: u32,
+    },
+
     /// expr?.field (safe navigation)
     SafeFieldAccess {
         object: Box<Expression>,

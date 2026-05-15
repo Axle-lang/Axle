@@ -313,6 +313,7 @@ fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {
         // Recurse through compound shapes by visiting their children.
         HirExprKind::Field(f) => walk_expr(t, &f.receiver, state),
         HirExprKind::SafeField(f) => walk_expr(t, &f.receiver, state),
+        HirExprKind::TupleAccess { base, .. } => walk_expr(t, base, state),
         HirExprKind::Index(i) => {
             walk_expr(t, &i.receiver, state);
             walk_expr(t, &i.idx, state);

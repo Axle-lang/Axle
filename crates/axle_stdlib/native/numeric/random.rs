@@ -1,0 +1,176 @@
+//! `std/random` — global pseudorandom number generator.
+//!
+//! Backed by xoshiro256** (Blackman & Vigna). Seeded at first use
+//! from `Instant::now()` nanoseconds. Lock-protected so the global
+//! state stays sound across threads.
+
+use axle_stdlib_macros::axle_native;
+use parking_lot::Mutex;
+use std::sync::OnceLock;
+
+/// 256-bit state for xoshiro256**.
+struct Xoshiro256 {
+    s: [u64; 4],
+}
+
+impl Xoshiro256 {
+    fn from_seed(seed: u64) -> Self {
+        // SplitMix64 to expand a 64-bit seed into 4×64.
+        let mut z = seed.wrapping_add(0x9E3779B97F4A7C15);
+        let mut next = || {
+            z = z.wrapping_add(0x9E3779B97F4A7C15);
+            let mut x = z;
+            x = (x ^ (x >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+            x = (x ^ (x >> 27)).wrapping_mul(0x94D049BB133111EB);
+            x ^ (x >> 31)
+        };
+        Self {
+            s: [next(), next(), next(), next()],
+        }
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        let result = self.s[1].wrapping_mul(5).rotate_left(7).wrapping_mul(9);
+        let t = self.s[1] << 17;
+        self.s[2] ^= self.s[0];
+        self.s[3] ^= self.s[1];
+        self.s[1] ^= self.s[2];
+        self.s[0] ^= self.s[3];
+        self.s[2] ^= t;
+        self.s[3] = self.s[3].rotate_left(45);
+        result
+    }
+}
+
+fn global() -> &'static Mutex<Xoshiro256> {
+    static G: OnceLock<Mutex<Xoshiro256>> = OnceLock::new();
+    G.get_or_init(|| {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0xCAFEBABE_DEADBEEF);
+        Mutex::new(Xoshiro256::from_seed(nanos))
+    })
+}
+
+#[axle_native]
+fn __axle_stdlib_random_seed(s: i64) {
+    *global().lock() = Xoshiro256::from_seed(s as u64);
+}
+
+#[axle_native]
+fn __axle_stdlib_random_nextI32() -> i32 {
+    global().lock().next_u64() as i32
+}
+
+#[axle_native]
+fn __axle_stdlib_random_nextI64() -> i64 {
+    global().lock().next_u64() as i64
+}
+
+#[axle_native]
+fn __axle_stdlib_random_nextF64() -> f64 {
+    // 53-bit mantissa: drop the low 11 bits and scale to [0, 1).
+    let bits = global().lock().next_u64() >> 11;
+    bits as f64 * (1.0 / ((1u64 << 53) as f64))
+}
+
+#[axle_native]
+fn __axle_stdlib_random_nextBool() -> bool {
+    (global().lock().next_u64() & 1) != 0
+}
+
+#[axle_native]
+fn __axle_stdlib_random_nextRangeI32(min: i32, max: i32) -> i32 {
+    if max <= min {
+        return min;
+    }
+    let span = (max as i64 - min as i64) as u64;
+    let r = global().lock().next_u64() % span;
+    min + r as i32
+}
+
+#[axle_native]
+fn __axle_stdlib_random_nextRangeI64(min: i64, max: i64) -> i64 {
+    if max <= min {
+        return min;
+    }
+    let span = (max as i128 - min as i128) as u128;
+    let r = global().lock().next_u64() as u128 % span;
+    min + r as i64
+}
+
+// ─── Random static-utility class — conventional facade ────────
+
+#[axle_native]
+fn __axle_stdlib_random_Random_new() -> i64 {
+    0
+}
+
+#[axle_native]
+fn __axle_stdlib_random_Random_seed(_self: i64, s: i64) {
+    __axle_stdlib_random_seed(s);
+}
+
+#[axle_native]
+fn __axle_stdlib_random_Random_nextI32(_self: i64) -> i32 {
+    __axle_stdlib_random_nextI32()
+}
+
+#[axle_native]
+fn __axle_stdlib_random_Random_nextI64(_self: i64) -> i64 {
+    __axle_stdlib_random_nextI64()
+}
+
+#[axle_native]
+fn __axle_stdlib_random_Random_nextF64(_self: i64) -> f64 {
+    __axle_stdlib_random_nextF64()
+}
+
+#[axle_native]
+fn __axle_stdlib_random_Random_nextBool(_self: i64) -> bool {
+    __axle_stdlib_random_nextBool()
+}
+
+#[axle_native]
+fn __axle_stdlib_random_Random_nextRangeI32(_self: i64, min: i32, max: i32) -> i32 {
+    __axle_stdlib_random_nextRangeI32(min, max)
+}
+
+#[axle_native]
+fn __axle_stdlib_random_Random_nextRangeI64(_self: i64, min: i64, max: i64) -> i64 {
+    __axle_stdlib_random_nextRangeI64(min, max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn next_f64_in_unit_interval() {
+        for _ in 0..100 {
+            let x = __axle_stdlib_random_nextF64();
+            assert!((0.0..1.0).contains(&x), "out of [0,1): {}", x);
+        }
+    }
+
+    #[test]
+    fn range_respects_bounds() {
+        for _ in 0..200 {
+            let x = __axle_stdlib_random_nextRangeI32(10, 20);
+            assert!((10..20).contains(&x));
+        }
+    }
+
+    #[test]
+    fn seed_makes_sequence_reproducible() {
+        __axle_stdlib_random_seed(42);
+        let a1 = __axle_stdlib_random_nextI64();
+        let a2 = __axle_stdlib_random_nextI64();
+        __axle_stdlib_random_seed(42);
+        let b1 = __axle_stdlib_random_nextI64();
+        let b2 = __axle_stdlib_random_nextI64();
+        assert_eq!(a1, b1);
+        assert_eq!(a2, b2);
+    }
+}

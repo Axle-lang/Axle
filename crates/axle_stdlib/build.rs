@@ -13,15 +13,39 @@
 //! is functional by construction. Any divergence (Axle parse error,
 //! Rust parse error, `.axle`/native/* coherence mismatch) causes
 //! `cargo build` to exit non-zero with an actionable message.
+//!
+//! Split into per-concern submodules under [`build_modules`]
+//! (audit V2 phase 3 #15):
+//!
+//! * [`build_modules::metadata`]    — HIR → `StdlibMetadata`
+//!   serialization, prelude TOML parsing, internal-role mapping.
+//! * [`build_modules::native_scan`] — Rust-side `#[axle_native]`
+//!   extraction + cross-checking against `.axle` declarations.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+/// Per-module map: HIR-visible function name → declared `throws`
+/// class names. Built from the **AST** (where `throws` entries are
+/// plain identifiers) rather than the sema'd HIR, because each
+/// stdlib module is compiled in isolation — a cross-module
+/// exception class like `NoSuchElementException` (in `std/lang`)
+/// can't be resolved while compiling `collections.axle`, so the HIR
+/// `throws` list degrades to `HirType::Error`. The names survive in
+/// the AST and are re-resolved on the user-compilation side.
+type ModuleThrows = HashMap<String, Vec<String>>;
+
+#[path = "build_modules/metadata.rs"]
+mod metadata;
+#[path = "build_modules/native_scan.rs"]
+mod native_scan;
 
 fn main() {
     println!("cargo:rerun-if-changed=axle/");
     println!("cargo:rerun-if-changed=native/");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=build_modules/");
 
     if let Err(e) = run_pipeline() {
         // Any divergence kills the build. `panic!` from a build
@@ -32,7 +56,7 @@ fn main() {
 }
 
 #[derive(Debug)]
-struct BuildError(String);
+pub(crate) struct BuildError(pub(crate) String);
 
 impl std::fmt::Display for BuildError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -70,7 +94,7 @@ struct ModuleSource {
 fn run_pipeline() -> Result<(), BuildError> {
     let modules = enumerate_stdlib_modules()?;
     let mut issues: Vec<String> = Vec::new();
-    let mut compiled: Vec<(String, axle_hir::HirProgram)> = Vec::new();
+    let mut compiled: Vec<(String, axle_hir::HirProgram, ModuleThrows)> = Vec::new();
 
     for m in &modules {
         match parse_axle_file(&m.axle_file) {
@@ -81,18 +105,28 @@ fn run_pipeline() -> Result<(), BuildError> {
                 // `.axle` to compare against.
                 continue;
             }
-            Ok(Some(hir)) => compiled.push((m.module_path.clone(), hir)),
-            Ok(None) => { /* sema skipped (allowlist) — no HIR to emit */ }
+            Ok((hir, throws)) => compiled.push((m.module_path.clone(), hir, throws)),
         }
         if let Some(native) = &m.native_file {
-            match extract_axle_native_symbols(native) {
-                Ok(rust_symbols) => {
-                    if let Err(e) = validate_coherence(&m.module_path, &m.axle_file, &rust_symbols)
-                    {
-                        issues.push(e.0);
-                    }
+            // A module's `native fn`s may be satisfied by symbols in
+            // its direct `.rs` pair OR by any sibling `.rs` in the
+            // same group dir — e.g. generic instantiations for
+            // `axle/collections/collections.axle` live in
+            // `native/collections/generic.rs`. The FFI namespace
+            // (`__axle_stdlib_{stem}_…`) prevents cross-module
+            // collisions, so the broader scan stays safe.
+            let mut rust_symbols = HashSet::new();
+            let to_scan = native_files_for(native);
+            for path in &to_scan {
+                match native_scan::extract_axle_native_symbols(path) {
+                    Ok(syms) => rust_symbols.extend(syms),
+                    Err(e) => issues.push(format!("scanning {}: {}", path.display(), e)),
                 }
-                Err(e) => issues.push(format!("scanning {}: {}", native.display(), e)),
+            }
+            if let Err(e) =
+                native_scan::validate_coherence(&m.module_path, &m.axle_file, &rust_symbols)
+            {
+                issues.push(e.0);
             }
         }
     }
@@ -110,16 +144,10 @@ fn run_pipeline() -> Result<(), BuildError> {
     // Emit `stdlib.bc` and `stdlib_meta.bin` next to the staticlib
     // so downstream consumers (`axle_cli::pipeline`, soak tests)
     // can `include_bytes!` them.
-    // We only reach this step when every `.axle` either passed sema
-    // or was explicitly allowlisted, so a successful emission
-    // proves every sema-clean module codegens without LLVM verify
-    // errors.
     if issues.is_empty() {
         emit_stdlib_artifacts(&compiled)?;
         Ok(())
     } else {
-        // Bundle every issue into one error so a single build
-        // surfaces the full picture.
         Err(BuildError(format!(
             "{} stdlib divergence(s):\n  - {}",
             issues.len(),
@@ -133,7 +161,9 @@ fn run_pipeline() -> Result<(), BuildError> {
 /// to `stdlib_meta.bin`. Both land in `$OUT_DIR` and are surfaced
 /// via `cargo:rustc-env` so consumers know where to
 /// `include_bytes!` them from.
-fn emit_stdlib_artifacts(compiled: &[(String, axle_hir::HirProgram)]) -> Result<(), BuildError> {
+fn emit_stdlib_artifacts(
+    compiled: &[(String, axle_hir::HirProgram, ModuleThrows)],
+) -> Result<(), BuildError> {
     use axle_codegen::Compiler;
 
     let out_dir = env_path("OUT_DIR")?;
@@ -150,12 +180,8 @@ fn emit_stdlib_artifacts(compiled: &[(String, axle_hir::HirProgram)]) -> Result<
     // - non-native stdlib fns (factories, glue) must live in the
     //   same namespace so two modules can reuse short names
     //   (`fileNew`, `socketNew`) without colliding at merge time.
-    //
-    // Input names come from the HIR builder: `ClassName.methodName`
-    // for class methods, bare name for free fns. Both shapes get
-    // dispatched to `axle_common::abi::stdlib_symbol`.
     let mut per_module: Vec<(String, Vec<u8>)> = Vec::with_capacity(compiled.len());
-    for (module_path, hir) in compiled {
+    for (module_path, hir, _throws) in compiled {
         let mut mangled = hir.clone();
         rewrite_stdlib_names(&mut mangled, module_path);
         let bytes = Compiler::new(module_path)
@@ -191,10 +217,7 @@ fn emit_stdlib_artifacts(compiled: &[(String, axle_hir::HirProgram)]) -> Result<
 
     // Metadata — minimal but typed. Each module gets its function
     // names, flagged `is_native` where the FFI symbol is known.
-    // Prelude + internal_functions stay empty here and are filled
-    // by the sema-side inline fallback today; moving them into the
-    // real blob is a follow-up that reads `prelude.toml`.
-    let metadata = build_stdlib_metadata(compiled);
+    let metadata = metadata::build_stdlib_metadata(compiled);
     let meta_bytes = bincode::serialize(&metadata)
         .map_err(|e| BuildError(format!("serialize stdlib metadata: {}", e)))?;
     let meta_path = out_dir.join("stdlib_meta.bin");
@@ -228,512 +251,182 @@ fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
     }
 }
 
-/// Build a `StdlibMetadata` from the sema-produced HIRs — each
-/// function's real signature (params + return type), the prelude
-/// list read from `axle/prelude.toml`, and the FFI symbol for
-/// every native export. Consumers (sema, codegen) read this once
-/// `axle_cli` embeds the bincode blob.
-fn build_stdlib_metadata(
-    compiled: &[(String, axle_hir::HirProgram)],
-) -> axle_hir::stdlib_metadata::StdlibMetadata {
-    use axle_hir::stdlib_metadata::{
-        HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, PreludeSpec,
-        QualifiedName, StdlibMetadata, StdlibModule, Visibility, CURRENT_SCHEMA_VERSION,
-    };
-    use axle_hir::HirTypeDef;
-    use std::collections::HashMap;
-
-    let mut modules = Vec::with_capacity(compiled.len());
-    for (path, hir) in compiled {
-        let functions: Vec<HirFunctionExport> = hir
-            .functions
-            .iter()
-            .map(|f| HirFunctionExport {
-                name: f.name.clone(),
-                params: f
-                    .params
-                    .iter()
-                    .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
-                    .collect(),
-                return_type: hir_type_to_ref_with_hir(hir, &f.return_type),
-                // `throws` list is `Vec<String>` in the metadata
-                // (a bag of type names); mapping full HirType there
-                // is deferred until sema exposes exception classes
-                // by name.
-                throws: Vec::new(),
-                is_native: f.is_native,
-                ffi_symbol: Some(f.name.clone()),
-                visibility: Visibility::Public,
-            })
-            .collect();
-
-        // Export every `class` declaration so the user-compilation
-        // sema can synthesise the type on `import` and resolve
-        // `let x : Foo = ...` + method calls. Before this, classes
-        // like `AtomicInteger` / `Thread` / `File` / `UnboundedChannel`
-        // were defined in the stdlib `.axle` sources but invisible
-        // to user code — every imported class name surfaced as
-        // `E0014 Undefined type`.
-        let classes: Vec<HirClassExport> = hir
-            .types
-            .iter()
-            .filter_map(|(_, def)| match def {
-                HirTypeDef::Class {
-                    name,
-                    fields,
-                    base,
-                    interfaces,
-                    methods,
-                    ..
-                } => {
-                    let export_fields: Vec<HirFieldExport> = fields
-                        .iter()
-                        .map(|f| HirFieldExport {
-                            name: f.name.clone(),
-                            ty: hir_type_to_ref_with_hir(hir, &f.ty),
-                            visibility: Visibility::Public,
-                        })
-                        .collect();
-                    // Class method names in the stdlib's function
-                    // table are mangled as `ClassName.methodName`.
-                    // Surface the unqualified method names so the
-                    // user-compilation synthesiser can rebuild the
-                    // qualified lookup with `format!("{class}.{m}")`.
-                    let method_names: Vec<String> = methods
-                        .iter()
-                        .filter_map(|&mid| hir.functions.get(mid.0 as usize))
-                        .map(|f| {
-                            f.name
-                                .split_once('.')
-                                .map(|(_, m)| m.to_string())
-                                .unwrap_or_else(|| f.name.clone())
-                        })
-                        .collect();
-                    let extends: Vec<String> =
-                        base.iter().filter_map(|b| type_name_of(hir, *b)).collect();
-                    let implements: Vec<String> = interfaces
-                        .iter()
-                        .filter_map(|i| type_name_of(hir, *i))
-                        .collect();
-                    Some(HirClassExport {
-                        name: name.clone(),
-                        fields: export_fields,
-                        methods: method_names,
-                        extends,
-                        implements,
-                    })
-                }
-                HirTypeDef::Struct { .. }
-                | HirTypeDef::Enum { .. }
-                | HirTypeDef::Interface { .. }
-                | HirTypeDef::Alias { .. } => None,
-            })
-            .collect();
-
-        modules.push(StdlibModule {
-            path: path.clone(),
-            hir: HirModuleExport {
-                types: Vec::new(),
-                functions,
-                classes,
-            },
-        });
-    }
-
-    // `axle/prelude.toml` is the single source of truth for the
-    // prelude + internal-role tables. The build script parses it
-    // once and folds every entry into the metadata — no hardcoded
-    // list survives in the Rust source.
-    let prelude_toml = load_prelude_toml().unwrap_or_else(|e| {
-        panic!(
-            "axle_stdlib build pipeline: failed to load axle/prelude.toml: {}",
-            e
-        )
-    });
-    let mut prelude = PreludeSpec::default();
-    for (name, module) in prelude_toml.free_fns {
-        prelude
-            .free_functions
-            .insert(name.clone(), QualifiedName::new(module, name));
-    }
-    for (name, module) in prelude_toml.types {
-        prelude.types.insert(name, module);
-    }
-
-    let mut internal_functions = HashMap::new();
-    for (name, module) in &prelude_toml.internals {
-        let Some(role) = internal_role_for(name) else {
-            panic!(
-                "axle_stdlib build pipeline: [internal] entry `{}` has no \
-                 corresponding `InternalRole` variant — add one to \
-                 `internal_role_for` in build.rs",
-                name,
-            );
-        };
-        internal_functions.insert(role, QualifiedName::new(module.clone(), name.clone()));
-    }
-
-    let mut m = StdlibMetadata::empty();
-    m.schema_version = CURRENT_SCHEMA_VERSION;
-    m.modules = modules;
-    m.prelude = prelude;
-    m.internal_functions = internal_functions;
-    m
-}
-
-/// Lower a compile-time `HirType` into the shallow serializable
-/// `HirTypeRef` used by `StdlibMetadata`. `User(TypeId)` loses the
-/// numeric id (which is session-local) and falls back to an empty
-/// name — downstream consumers only care about primitive /
-/// pointer / array shapes today.
-/// Look up the declared name of a user TypeId inside a HirProgram.
-/// Returns `None` for an out-of-range id — callers treat that as
-/// "opaque" and downgrade to `Void` in the exported type ref.
-fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> Option<String> {
-    hir.types.get(id.0 as usize).map(|(_, def)| match def {
-        axle_hir::HirTypeDef::Class { name, .. }
-        | axle_hir::HirTypeDef::Struct { name, .. }
-        | axle_hir::HirTypeDef::Interface { name, .. }
-        | axle_hir::HirTypeDef::Enum { name, .. }
-        | axle_hir::HirTypeDef::Alias { name, .. } => name.clone(),
-    })
-}
-
-/// Like [`hir_type_to_ref`] but resolves `User(TypeId)` to
-/// `HirTypeRef::User(name)` by looking the id up in the HIR. Used
-/// for fields/params/returns of exported classes so
-/// cross-class references don't collapse to `Void`.
-fn hir_type_to_ref_with_hir(
-    hir: &axle_hir::HirProgram,
-    ty: &axle_hir::HirType,
-) -> axle_hir::stdlib_metadata::HirTypeRef {
-    use axle_hir::stdlib_metadata::HirTypeRef as R;
-    use axle_hir::HirType as T;
-    match ty {
-        T::User(id) => match type_name_of(hir, *id) {
-            Some(name) => R::User(name),
-            None => R::Void,
-        },
-        T::HeapOwned(inner) => R::HeapOwned(Box::new(hir_type_to_ref_with_hir(hir, inner))),
-        T::HeapShared(inner) => R::HeapShared(Box::new(hir_type_to_ref_with_hir(hir, inner))),
-        T::Borrow(inner) => R::Borrow(Box::new(hir_type_to_ref_with_hir(hir, inner))),
-        T::ArenaRef(inner, _) => R::ArenaRef(Box::new(hir_type_to_ref_with_hir(hir, inner))),
-        T::Nullable(inner) => R::Nullable(Box::new(hir_type_to_ref_with_hir(hir, inner))),
-        T::Array { elem, size } => {
-            let size = match size {
-                axle_hir::ArraySize::Static(n) => Some(*n),
-                axle_hir::ArraySize::Dynamic => None,
-            };
-            R::Array {
-                elem: Box::new(hir_type_to_ref_with_hir(hir, elem)),
-                size,
-            }
-        }
-        T::Tuple(ts) => R::Tuple(
-            ts.iter()
-                .map(|t| hir_type_to_ref_with_hir(hir, t))
-                .collect(),
-        ),
-        T::Range(inner) => R::Range(Box::new(hir_type_to_ref_with_hir(hir, inner))),
-        T::Future(inner) => R::Future(Box::new(hir_type_to_ref_with_hir(hir, inner))),
-        T::AsyncFuture(inner) => R::AsyncFuture(Box::new(hir_type_to_ref_with_hir(hir, inner))),
-        other => hir_type_to_ref(other),
-    }
-}
-
-fn hir_type_to_ref(ty: &axle_hir::HirType) -> axle_hir::stdlib_metadata::HirTypeRef {
-    use axle_hir::stdlib_metadata::HirTypeRef as R;
-    use axle_hir::HirType as T;
-    match ty {
-        T::I8 => R::I8,
-        T::I16 => R::I16,
-        T::I32 => R::I32,
-        T::I64 => R::I64,
-        T::F32 => R::F32,
-        T::F64 => R::F64,
-        T::Bool => R::Bool,
-        T::Char => R::Char,
-        T::String => R::String,
-        T::Unit => R::Void,
-        T::HeapOwned(inner) => R::HeapOwned(Box::new(hir_type_to_ref(inner))),
-        T::HeapShared(inner) => R::HeapShared(Box::new(hir_type_to_ref(inner))),
-        T::Borrow(inner) => R::Borrow(Box::new(hir_type_to_ref(inner))),
-        T::ArenaRef(inner, _) => R::ArenaRef(Box::new(hir_type_to_ref(inner))),
-        T::Nullable(inner) => R::Nullable(Box::new(hir_type_to_ref(inner))),
-        T::Array { elem, size } => {
-            let size = match size {
-                axle_hir::ArraySize::Static(n) => Some(*n),
-                axle_hir::ArraySize::Dynamic => None,
-            };
-            R::Array {
-                elem: Box::new(hir_type_to_ref(elem)),
-                size,
-            }
-        }
-        T::Tuple(ts) => R::Tuple(ts.iter().map(hir_type_to_ref).collect()),
-        T::Range(inner) => R::Range(Box::new(hir_type_to_ref(inner))),
-        T::Future(inner) => R::Future(Box::new(hir_type_to_ref(inner))),
-        T::AsyncFuture(inner) => R::AsyncFuture(Box::new(hir_type_to_ref(inner))),
-        // `User(TypeId)` loses its numeric id at the serialization
-        // boundary — the id is session-local — and `Function`
-        // signatures are represented structurally elsewhere.
-        T::User(_) | T::Function(_) => R::Void,
-        // `Error` is a compile-time-only marker; serialize as `Void`
-        // so the .bin format stays oblivious to error recovery.
-        T::Error => R::Void,
-        // Stdlib API surface is scalar - SIMD types never cross the boundary.
-        T::Vec { .. } => R::Void,
-    }
-}
-
-/// Parsed `axle/prelude.toml`. Three lists of `(name, module)`
-/// tuples, one per declared section.
-struct PreludeToml {
-    free_fns: Vec<(String, String)>,
-    types: Vec<(String, String)>,
-    internals: Vec<(String, String)>,
-}
-
-/// Read `axle/prelude.toml` and split it by section. Mini-parser
-/// on purpose: the build script can't pull the full `toml` crate
-/// without adding a dep, and the file format is trivially
-/// regular (header + `k = "v"` lines).
-fn load_prelude_toml() -> Result<PreludeToml, String> {
-    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
-        .map_err(|_| "CARGO_MANIFEST_DIR not set".to_string())?;
-    let path = PathBuf::from(manifest_dir)
-        .join("axle")
-        .join("prelude.toml");
-    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
-    let mut out = PreludeToml {
-        free_fns: Vec::new(),
-        types: Vec::new(),
-        internals: Vec::new(),
-    };
-    let mut current: Option<&'static str> = None;
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        current = match line {
-            "[free_functions]" => Some("free_functions"),
-            "[types]" => Some("types"),
-            "[internal]" => Some("internal"),
-            s if s.starts_with('[') => None,
-            _ => {
-                // `name = "std/module"` — split on first `=` and
-                // strip quotes from both sides.
-                if let Some((lhs, rhs)) = line.split_once('=') {
-                    let name = lhs.trim().trim_matches('"').to_string();
-                    let module = rhs.trim().trim_matches('"').to_string();
-                    match current {
-                        Some("free_functions") => out.free_fns.push((name, module)),
-                        Some("types") => out.types.push((name, module)),
-                        Some("internal") => out.internals.push((name, module)),
-                        _ => {}
-                    }
-                }
-                current
-            }
-        };
-    }
-    Ok(out)
-}
-
-/// Map a `[internal]` name (the `__axle_…` intrinsic) to its
-/// corresponding `InternalRole`. The set is fixed;
-/// any future intrinsic needs both a TOML entry and a match arm
-/// here — the build fails fast if a TOML entry has no
-/// corresponding role.
-fn internal_role_for(name: &str) -> Option<axle_hir::stdlib_metadata::InternalRole> {
-    use axle_hir::stdlib_metadata::InternalRole as R;
-    Some(match name {
-        "__spawn_task" => R::SpawnTask,
-        "__await_future" => R::AwaitFuture,
-        "__make_async_future" => R::MakeAsyncFuture,
-        "__string_concat" => R::StringConcat,
-        "__array_index_get" => R::ArrayIndexGet,
-        "__array_index_set" => R::ArrayIndexSet,
-        _ => return None,
-    })
-}
-
-/// Walk `axle/` and pair every `.axle` with its `native/*.rs`
-/// sibling when one exists.
+/// Walk `axle/` recursively and pair every `.axle` with its
+/// `native/<group>/<stem>.rs` sibling. The on-disk layout groups
+/// modules by domain (`axle/text/`, `axle/io/`, `axle/system/`, …)
+/// so the source tree stays navigable; the user-visible module
+/// path stays `std/<stem>` regardless of group, which keeps the
+/// FFI mangling and the prelude / metadata schemas unchanged.
 fn enumerate_stdlib_modules() -> Result<Vec<ModuleSource>, BuildError> {
     let manifest_dir = env_path("CARGO_MANIFEST_DIR")?;
     let axle_dir = manifest_dir.join("axle");
     let native_dir = manifest_dir.join("native");
 
     let mut modules = Vec::new();
-    for entry in fs::read_dir(&axle_dir)? {
+    walk_axle_dir(&axle_dir, &native_dir, &mut modules)?;
+    modules.sort_by(|a, b| a.module_path.cmp(&b.module_path));
+    Ok(modules)
+}
+
+fn walk_axle_dir(
+    axle_dir: &Path,
+    native_dir: &Path,
+    out: &mut Vec<ModuleSource>,
+) -> Result<(), BuildError> {
+    for entry in fs::read_dir(axle_dir)? {
         let entry = entry?;
         let path = entry.path();
+        let ft = entry.file_type()?;
+        if ft.is_dir() {
+            walk_axle_dir(&path, native_dir, out)?;
+            continue;
+        }
         if path.extension().and_then(|s| s.to_str()) != Some("axle") {
             continue;
         }
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        let native_file = native_dir.join(format!("{}.rs", stem));
-        modules.push(ModuleSource {
-            module_path: format!("std/{}", stem),
+        // Native pair lives at `native/<group>/<stem>.rs` where
+        // `<group>` mirrors the `.axle`'s parent dir name (relative
+        // to `axle/`). The user-facing module path also mirrors the
+        // group, so `axle/text/regex.axle` → `std/text/regex`. Files
+        // directly under `axle/` keep the legacy flat form
+        // (`std/<stem>`, `native/<stem>.rs`).
+        let group = path
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+            .filter(|g| *g != "axle");
+        let native_file = match group {
+            Some(g) => native_dir.join(g).join(format!("{}.rs", stem)),
+            None => native_dir.join(format!("{}.rs", stem)),
+        };
+        // When the stem matches the group name, collapse the path:
+        // `axle/concurrent/concurrent.axle` is the umbrella module
+        // for the `concurrent` group, reachable as `std/concurrent`.
+        // Sub-modules in the same group (e.g. `axle/io/path.axle`)
+        // keep the full `std/<group>/<stem>` spelling.
+        let module_path = match group {
+            Some(g) if g == stem => format!("std/{}", g),
+            Some(g) => format!("std/{}/{}", g, stem),
+            None => format!("std/{}", stem),
+        };
+        out.push(ModuleSource {
+            module_path,
             axle_file: path,
             native_file: native_file.exists().then_some(native_file),
         });
     }
-    modules.sort_by(|a, b| a.module_path.cmp(&b.module_path));
-    Ok(modules)
+    Ok(())
 }
 
 /// Run lexer, parser, and sema typecheck on an `.axle` file. Each
 /// stage is a hard gate: any failure kills the build.
-fn parse_axle_file(path: &Path) -> Result<Option<axle_hir::HirProgram>, String> {
-    let _ = path; // kept for future module-context dispatch
+///
+/// Sema sees runtime metadata so cross-crate references like
+/// `class IOException extends Exception` (where `Exception` lives
+/// in `axle_runtime/axle/lang.axle`) resolve cleanly.
+fn parse_axle_file(path: &Path) -> Result<(axle_hir::HirProgram, ModuleThrows), String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let tokens = axle_lexer::tokenize(&text).map_err(|errs| format!("lex errors: {:?}", errs))?;
     let program = axle_parser::parse(tokens).map_err(|errs| format!("parse errors: {:?}", errs))?;
-    let hir = axle_sema::analyze_with_opts(&program, axle_sema::AnalyzeOptions::for_stdlib())
-        .map_err(|errs| {
-            let preview: Vec<String> = errs.iter().take(5).map(|e| format!("{}", e)).collect();
-            format!(
-                "sema errors ({} total, first {}):\n    {}",
-                errs.len(),
-                preview.len(),
-                preview.join("\n    "),
-            )
-        })?;
-    Ok(Some(hir))
-}
-
-/// Scan a `native/*.rs` file for `#[axle_native]` attributes and
-/// collect the names of the annotated functions. The coherence
-/// check is "every `native fn` in the .axle file has a
-/// correspondingly-named Rust fn"; signature cross-checking is a
-/// follow-up.
-fn extract_axle_native_symbols(path: &Path) -> Result<HashSet<String>, String> {
-    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let file: syn::File = syn::parse_str(&text).map_err(|e| e.to_string())?;
-
-    let mut out = HashSet::new();
-    for item in file.items {
-        let syn::Item::Fn(func) = item else { continue };
-        if !has_axle_native_attr(&func.attrs) {
-            continue;
-        }
-        out.insert(func.sig.ident.to_string());
-    }
-    Ok(out)
-}
-
-fn has_axle_native_attr(attrs: &[syn::Attribute]) -> bool {
-    attrs.iter().any(|a| {
-        a.path()
-            .segments
-            .last()
-            .map(|seg| seg.ident == "axle_native")
-            .unwrap_or(false)
-    })
-}
-
-/// Validator. Enforces that every `native fn` declared in the
-/// `.axle` has a Rust export under the mangled name. The reverse
-/// direction (every Rust `#[axle_native]` referenced by the
-/// `.axle`) is noisier because of compiler-internal fns like
-/// `__string_concat` and is a follow-up.
-fn validate_coherence(
-    module_path: &str,
-    axle_file: &Path,
-    rust_symbols: &HashSet<String>,
-) -> Result<(), BuildError> {
-    let text = fs::read_to_string(axle_file)?;
-    let axle_natives = collect_axle_native_names(&text);
-    let prelude_names: HashSet<String> = load_prelude_toml()
-        .map(|p| p.free_fns.into_iter().map(|(n, _)| n).collect())
-        .unwrap_or_default();
-
-    let mut issues = Vec::new();
-    for (class_or_free, method) in &axle_natives {
-        // Prelude free functions keep the flat
-        // `__axle_stdlib_{module}_{name}` shape even when they're
-        // syntactically wrapped in a class (e.g. `System.exit` in
-        // system.axle, because the parser still rejects top-level
-        // `native fn`). Accept either class-qualified or
-        // free-function mangling for prelude names.
-        let class_qualified = mangle_axle_to_ffi(module_path, class_or_free.as_deref(), method);
-        let free_style = mangle_axle_to_ffi(module_path, None, method);
-        // Prelude membership comes from `axle/prelude.toml` — the
-        // stdlib's own source of truth. Lookup is O(prelude size),
-        // i.e. trivial.
-        let is_prelude = prelude_names.contains(&method.to_string());
-
-        let hit = rust_symbols.contains(&class_qualified)
-            || (is_prelude && rust_symbols.contains(&free_style));
-        if !hit {
-            let expected_where = match class_or_free {
-                Some(cls) => format!("method `{}.{}`", cls, method),
-                None => format!("free function `{}`", method),
-            };
-            issues.push(format!(
-                "native {} in `{}` has no matching Rust symbol — expected `{}` in native/{}.rs",
-                expected_where,
-                axle_file.display(),
-                class_qualified,
-                module_path.trim_start_matches("std/"),
-            ));
-        }
-    }
-    if issues.is_empty() {
-        Ok(())
-    } else {
-        Err(BuildError(issues.join("\n")))
-    }
-}
-
-/// FFI mangling. Thin wrappers over
-/// `axle_common::abi::stdlib_symbol::{mangle, mangle_method}` so
-/// the build pipeline and the codegen consume the same canonical
-/// shape.
-///
-/// `std/io::println`             → `__axle_stdlib_io_println`
-/// `std/io::File.readAll`        → `__axle_stdlib_io_File_readAll`
-/// `std/io::__string_concat`     → `__axle_stdlib_io___string_concat`
-fn mangle_axle_to_ffi(module_path: &str, class: Option<&str>, method: &str) -> String {
-    match class {
-        Some(cls) => axle_common::abi::stdlib_symbol::mangle_method(module_path, cls, method),
-        None => axle_common::abi::stdlib_symbol::mangle(module_path, method),
-    }
-}
-
-/// Collect every `native fn` in an `.axle` file using the real
-/// `axle_parser`. Returns `(owning_class_or_none, method_name)`
-/// pairs. Running the real parser (rather than a brittle regex
-/// walker) adds ~1 ms per module — negligible against the sema +
-/// codegen pass each file already does.
-fn collect_axle_native_names(text: &str) -> Vec<(Option<String>, String)> {
-    let Ok(tokens) = axle_lexer::tokenize(text) else {
-        return Vec::new();
+    // Capture `throws` class names from the AST before sema — see
+    // `ModuleThrows`.
+    let throws = collect_throws_names(&program);
+    let runtime_meta = runtime_metadata();
+    let opts = match runtime_meta {
+        Some(m) => axle_sema::AnalyzeOptions::for_stdlib_with(m),
+        None => axle_sema::AnalyzeOptions::for_stdlib(),
     };
-    let Ok(program) = axle_parser::parse(tokens) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
+    let hir = axle_sema::analyze_with_opts(&program, opts).map_err(|errs| {
+        let preview: Vec<String> = errs.iter().take(5).map(|e| format!("{}", e)).collect();
+        format!(
+            "sema errors ({} total, first {}):\n    {}",
+            errs.len(),
+            preview.len(),
+            preview.join("\n    "),
+        )
+    })?;
+    Ok((hir, throws))
+}
+
+/// Walk a parsed `.axle` AST and collect each function's declared
+/// `throws` class names, keyed by the HIR-visible function name:
+/// free functions under their bare name, class methods under
+/// `"Class.method"` (matching `HirFunctionExport.name`).
+fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
+    use axle_ast::{AxleType, ClassMember, DeclarationKind};
+
+    fn throw_names(throws: &[AxleType]) -> Vec<String> {
+        throws
+            .iter()
+            .filter_map(|t| match t {
+                AxleType::Named { name, .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    let mut map = ModuleThrows::new();
     for decl in &program.declarations {
         match &decl.kind {
-            axle_ast::DeclarationKind::Function(f) if f.is_native => {
-                out.push((None, f.name.clone()));
+            DeclarationKind::Function(f) if !f.throws.is_empty() => {
+                map.insert(f.name.clone(), throw_names(&f.throws));
             }
-            axle_ast::DeclarationKind::Class(c) => {
-                for m in &c.members {
-                    if let axle_ast::ClassMember::Method(fd) = m {
-                        if fd.is_native {
-                            out.push((Some(c.name.clone()), fd.name.clone()));
+            DeclarationKind::Class(c) => {
+                for member in &c.members {
+                    if let ClassMember::Method(m) = member {
+                        if !m.throws.is_empty() {
+                            map.insert(format!("{}.{}", c.name, m.name), throw_names(&m.throws));
                         }
                     }
                 }
             }
             _ => {}
+        }
+    }
+    map
+}
+
+/// One-shot loader for `axle_runtime::RUNTIME_METADATA`. Returns
+/// `None` when the runtime ships no classes (empty blob). Cached
+/// so repeated `parse_axle_file` calls don't redeserialise the
+/// same bytes.
+fn runtime_metadata() -> Option<&'static axle_hir::stdlib_metadata::StdlibMetadata> {
+    use std::sync::OnceLock;
+    static CELL: OnceLock<Option<axle_hir::stdlib_metadata::StdlibMetadata>> = OnceLock::new();
+    CELL.get_or_init(|| {
+        if axle_runtime::RUNTIME_METADATA.is_empty() {
+            return None;
+        }
+        bincode::deserialize::<axle_hir::stdlib_metadata::StdlibMetadata>(
+            axle_runtime::RUNTIME_METADATA,
+        )
+        .ok()
+    })
+    .as_ref()
+}
+
+/// All `.rs` files whose `#[axle_native]` symbols may satisfy
+/// `native fn`s in the same module group. Always includes `path`
+/// itself; for files inside a group dir (`native/<group>/foo.rs`),
+/// also returns every other `.rs` in that dir.
+fn native_files_for(path: &Path) -> Vec<PathBuf> {
+    let mut out = vec![path.to_path_buf()];
+    if let Some(dir) = path.parent() {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p == path {
+                    continue;
+                }
+                let is_rs = p.extension().and_then(|s| s.to_str()) == Some("rs");
+                let is_mod = p.file_stem().and_then(|s| s.to_str()) == Some("mod");
+                if is_rs && !is_mod {
+                    out.push(p);
+                }
+            }
         }
     }
     out

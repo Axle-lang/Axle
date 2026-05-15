@@ -6,7 +6,7 @@
 // axle_has_exception check that routes into the try-scope's
 // dispatch BB, where the existing compile-time class-id matching
 // runs unchanged.
-class MyError {
+class MyError extends Exception {
     code: i32,
     message: string,
 

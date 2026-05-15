@@ -131,6 +131,7 @@ impl HirExpr {
             | HirExprKind::ArrayInit(_)
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
             | HirExprKind::Block(_)
             | HirExprKind::If(_)
             | HirExprKind::Ternary(_)
@@ -191,6 +192,7 @@ impl HirExpr {
             | HirExprKind::ArrayInit(_)
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
             | HirExprKind::Block(_)
             | HirExprKind::If(_)
             | HirExprKind::Ternary(_)
@@ -316,6 +318,13 @@ pub enum HirExprKind {
     },
     /// `(a, b)` tuple literal.
     TupleInit(Vec<HirExpr>),
+    /// `tuple.N` — read element `index` of a tuple value. `index` is
+    /// validated in bounds against the base's `HirType::Tuple` arity
+    /// during lowering, so codegen can `extractvalue` unconditionally.
+    TupleAccess {
+        base: Box<HirExpr>,
+        index: u32,
+    },
 
     // === Control flow as expression ===
     Block(Box<crate::stmt::HirBlock>),

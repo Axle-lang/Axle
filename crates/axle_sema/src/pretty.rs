@@ -25,7 +25,10 @@ pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
         HirType::F64 => "f64".into(),
         HirType::Bool => "bool".into(),
         HirType::Char => "char".into(),
-        HirType::String => "String".into(),
+        // Surface spelling matches the lexer / prelude
+        // (`string` lowercase). `String` is the boxed class form
+        // reached via `use std::io::String;`, not the primitive.
+        HirType::String => "string".into(),
         HirType::Unit => "void".into(),
         HirType::Error => "<type error>".into(),
         HirType::User(id) => pretty_type_id(types, *id),
@@ -33,6 +36,11 @@ pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
         HirType::HeapShared(inner) => format!("shared<{}>", pretty_type(types, inner)),
         HirType::Borrow(inner) => format!("&{}", pretty_type(types, inner)),
         HirType::ArenaRef(inner, _) => format!("arena<{}>", pretty_type(types, inner)),
+        // `Nullable(Unit)` is only built by the `null` literal and
+        // null-propagation fallback — render it back as the literal
+        // the user wrote (`null`) rather than the opaque internal
+        // spelling `void?`.
+        HirType::Nullable(inner) if matches!(**inner, HirType::Unit) => "null".into(),
         HirType::Nullable(inner) => format!("{}?", pretty_type(types, inner)),
         HirType::Array { elem, .. } => format!("Array<{}>", pretty_type(types, elem)),
         HirType::Tuple(elems) => {
@@ -53,6 +61,10 @@ pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
         HirType::Vec { elem, lanes } => {
             format!("{}x{}", pretty_type(types, elem), lanes)
         }
+        // Renders as `T0`, `T1`, … — this surface should normally
+        // only appear in internal-compiler diagnostics; sema
+        // substitutes every `TypeParam` before user-visible output.
+        HirType::TypeParam(idx) => format!("T{idx}"),
     }
 }
 

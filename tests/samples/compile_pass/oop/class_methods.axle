@@ -21,19 +21,19 @@ class Counter {
 fn main() : void {
     let c : Counter = new Counter(10)
 
-    println("initial value, expected 10:")
-    println(c.value)
+    Console.println("initial value, expected 10:")
+    Console.println(c.value)
 
-    println("bump() returned, expected 11:")
+    Console.println("bump() returned, expected 11:")
     let after_bump : i32 = c.bump()
-    println(after_bump)
+    Console.println(after_bump)
 
-    println("double() returned, expected 22:")
+    Console.println("double() returned, expected 22:")
     let doubled : i32 = c.double()
-    println(doubled)
+    Console.println(doubled)
 
-    println("c.value after both, expected 11:")
-    println(c.value)
+    Console.println("c.value after both, expected 11:")
+    Console.println(c.value)
 
-    println("Ended successfully")
+    Console.println("Ended successfully")
 }

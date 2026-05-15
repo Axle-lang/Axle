@@ -51,6 +51,7 @@ fn mk(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::default(),
     }
 }
 

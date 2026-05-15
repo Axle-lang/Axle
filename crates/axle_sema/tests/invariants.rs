@@ -10,12 +10,37 @@ use axle_lexer::tokenize;
 use axle_parser::Parser;
 use axle_sema::{analyze_with_opts, AnalyzeOptions};
 
+fn stdlib_metadata() -> &'static axle_hir::stdlib_metadata::StdlibMetadata {
+    use std::sync::OnceLock;
+    static CELL: OnceLock<axle_hir::stdlib_metadata::StdlibMetadata> = OnceLock::new();
+    CELL.get_or_init(|| {
+        let mut merged = bincode::deserialize::<axle_hir::stdlib_metadata::StdlibMetadata>(
+            axle_stdlib::STDLIB_METADATA,
+        )
+        .expect("test harness: stdlib_meta.bin failed to deserialise");
+        // Mirror the CLI / LSP merge so the runtime exception roots
+        // (`Throwable` / `Exception` / `Error`, defined in
+        // `runtime/lang.axle`) are visible to invariant tests that
+        // declare user exception subclasses.
+        if !axle_runtime::RUNTIME_METADATA.is_empty() {
+            if let Ok(runtime) = bincode::deserialize::<axle_hir::stdlib_metadata::StdlibMetadata>(
+                axle_runtime::RUNTIME_METADATA,
+            ) {
+                let mut modules = runtime.modules;
+                modules.extend(std::mem::take(&mut merged.modules));
+                merged.modules = modules;
+            }
+        }
+        merged
+    })
+}
+
 fn analyze(src: &str) -> Result<(), Vec<axle_sema::SemanticError>> {
     let tokens = tokenize(src).expect("lex must succeed for invariants samples");
     let program = Parser::new(tokens)
         .parse_program()
         .expect("parse must succeed for invariants samples");
-    analyze_with_opts(&program, AnalyzeOptions::default())?;
+    analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))?;
     Ok(())
 }
 
@@ -110,12 +135,13 @@ fn escape_runs_before_slot_class() {
 
         fn main() : void {
             let r : i32 = local_only();
-            println(r);
+            Console.println(r);
         }
     "#;
     let tokens = tokenize(src).expect("lex");
     let program = Parser::new(tokens).parse_program().expect("parse");
-    let hir = analyze_with_opts(&program, AnalyzeOptions::default()).expect("must analyze cleanly");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
     let local_only = hir
         .functions
         .iter()
@@ -158,12 +184,12 @@ fn pure_helper_marked_non_throwing() {
         }
         fn main() : void {
             let x : i32 = pure_add(1, 2);
-            println(x);
+            Console.println(x);
         }
     "#;
     let tokens = tokenize(src).expect("lex");
     let program = Parser::new(tokens).parse_program().expect("parse");
-    let opts = AnalyzeOptions::default();
+    let opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
     let hir = analyze_with_opts(&program, opts).expect("must analyze cleanly");
     // `pure_add` is a body-less arithmetic — no throws, no calls
     // that throw. `may_throw::compute` should *omit* it from the
@@ -203,12 +229,13 @@ fn inline_trivial_runs_before_may_throw() {
         }
         fn main() : void {
             let r : i32 = caller();
-            println(r);
+            Console.println(r);
         }
     "#;
     let tokens = tokenize(src).expect("lex");
     let program = Parser::new(tokens).parse_program().expect("parse");
-    let hir = analyze_with_opts(&program, AnalyzeOptions::default()).expect("must analyze cleanly");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
     // `caller` calls `step`. Neither throws. After inline_trivial
     // + may_throw, `caller` must NOT be in may_throw — otherwise
     // codegen would emit an unnecessary post-call exception poll.
@@ -267,7 +294,7 @@ fn late_passes_gated_on_clean_pre_pass_state() {
 #[test]
 fn may_throw_is_transitively_closed() {
     let src = r#"
-        class Boom {
+        class Boom extends Exception {
             code: i32,
             constructor(c: i32) { this.code = c; }
         }
@@ -280,15 +307,16 @@ fn may_throw_is_transitively_closed() {
         fn main() : void {
             try {
                 let v : i32 = middle();
-                println(v);
+                Console.println(v);
             } catch (Boom e) {
-                println(0);
+                Console.println(0);
             }
         }
     "#;
     let tokens = tokenize(src).expect("lex");
     let program = Parser::new(tokens).parse_program().expect("parse");
-    let hir = analyze_with_opts(&program, AnalyzeOptions::default()).expect("must analyze cleanly");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
     let middle_id = hir
         .functions
         .iter()

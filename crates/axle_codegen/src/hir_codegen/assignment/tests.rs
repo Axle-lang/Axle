@@ -74,6 +74,7 @@ fn assign_to_local_compiles() {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -137,6 +138,7 @@ fn compound_add_assign_compiles() {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -187,6 +189,7 @@ fn assign_to_field_of_heap_pointer_compiles() {
             span: Span::dummy(),
             noalias: false,
             slot_class: axle_hir::SlotClass::default(),
+            abi_attrs: axle_hir::ParamAbiAttrs::default(),
         }],
         return_type: HirType::Unit,
         body: HirBlock::new(body, Span::dummy()),
@@ -200,6 +203,7 @@ fn assign_to_field_of_heap_pointer_compiles() {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     };
     let mut hir = HirProgram::new();
     hir.push_type(HirTypeDef::Struct {
@@ -271,6 +275,7 @@ fn post_inc_compiles() {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -339,6 +344,7 @@ fn store_forward_skips_reload_in_same_block() {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -406,6 +412,7 @@ fn store_forward_primes_cache_after_variable_decl() {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);

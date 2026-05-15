@@ -14,7 +14,8 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
             walk_expression(visitor, operand);
         }
         ExpressionKind::FieldAccess { object, .. }
-        | ExpressionKind::SafeFieldAccess { object, .. } => {
+        | ExpressionKind::SafeFieldAccess { object, .. }
+        | ExpressionKind::TupleAccess { object, .. } => {
             walk_expression(visitor, object);
         }
         ExpressionKind::IndexAccess { object, index } => {

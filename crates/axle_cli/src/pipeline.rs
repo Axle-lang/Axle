@@ -43,18 +43,46 @@ pub struct PipelineOptions {
     pub target: Option<TargetSpec>,
 }
 
-/// Deserialize the embedded `stdlib_meta.bin` once per process.
-/// The bytes live in `axle_stdlib::STDLIB_METADATA` — produced by
-/// `axle_stdlib/build.rs` and linked in through `include_bytes!`.
-/// Panics on failure: a corrupt stdlib binary must not silently
-/// degrade to an inline shim and emit wrong code.
+/// Deserialize the embedded `stdlib_meta.bin` once per process,
+/// then prepend the runtime's metadata so sema sees both. The
+/// bytes live in `axle_stdlib::STDLIB_METADATA` (produced by
+/// `axle_stdlib/build.rs`) and `axle_runtime::RUNTIME_METADATA`
+/// (produced by `axle_runtime/build.rs`); both are linked in via
+/// `include_bytes!`.
+///
+/// The runtime side is empty until a follow-up populates
+/// `runtime/lang` modules with real codegen output. The merge is
+/// unconditional so the moment runtime starts emitting non-empty
+/// metadata, user sema picks it up without further pipeline edits.
+///
+/// Panics on a stdlib deserialisation failure (the canonical
+/// "binary is corrupt" case). An empty or unreadable
+/// `RUNTIME_METADATA` is treated as "no runtime classes today".
 fn stdlib_metadata() -> &'static StdlibMetadata {
     static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
-        bincode::deserialize::<StdlibMetadata>(axle_stdlib::STDLIB_METADATA).expect(
-            "stdlib_meta.bin embedded in this binary failed to deserialize. \
-             The axle binary is corrupted — please reinstall.",
-        )
+        let mut merged = bincode::deserialize::<StdlibMetadata>(axle_stdlib::STDLIB_METADATA)
+            .expect(
+                "stdlib_meta.bin embedded in this binary failed to deserialize. \
+                 The axle binary is corrupted — please reinstall.",
+            );
+        // Empty `RUNTIME_METADATA` = "no runtime classes today" (the
+        // documented pre-population state). But a *non-empty* blob
+        // that fails to deserialize means the embedded bytes are
+        // corrupt — same "binary is corrupted" case as the stdlib
+        // blob above, so fail loudly rather than silently dropping
+        // every runtime class.
+        if !axle_runtime::RUNTIME_METADATA.is_empty() {
+            let runtime = bincode::deserialize::<StdlibMetadata>(axle_runtime::RUNTIME_METADATA)
+                .expect(
+                    "runtime_meta.bin embedded in this binary failed to deserialize. \
+                     The axle binary is corrupted — please reinstall.",
+                );
+            let mut runtime_modules = runtime.modules;
+            runtime_modules.extend(std::mem::take(&mut merged.modules));
+            merged.modules = runtime_modules;
+        }
+        merged
     })
 }
 

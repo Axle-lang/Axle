@@ -63,5 +63,5 @@ fn main() : void {
             count = count + 1;
         }
     }
-    println(count);
+    Console.println(count);
 }

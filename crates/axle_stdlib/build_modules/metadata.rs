@@ -1,0 +1,426 @@
+//! HIR → `StdlibMetadata` serialization helpers.
+//!
+//! Folds every compiled `.axle` module into a single `StdlibMetadata`
+//! struct: each function's signature, every exported class with its
+//! fields / methods / inheritance, the prelude tables read from
+//! `axle/prelude.toml`, and the `internal_functions` map of intrinsic
+//! roles to their stdlib symbols.
+
+use std::fs;
+use std::path::PathBuf;
+
+/// Build a `StdlibMetadata` from the sema-produced HIRs — each
+/// function's real signature (params + return type), the prelude
+/// list read from `axle/prelude.toml`, and the FFI symbol for
+/// every native export. Consumers (sema, codegen) read this once
+/// `axle_cli` embeds the bincode blob.
+pub(crate) fn build_stdlib_metadata(
+    compiled: &[(String, axle_hir::HirProgram, super::ModuleThrows)],
+) -> axle_hir::stdlib_metadata::StdlibMetadata {
+    use axle_hir::stdlib_metadata::{
+        HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, PreludeSpec,
+        QualifiedName, StdlibMetadata, StdlibModule, Visibility, CURRENT_SCHEMA_VERSION,
+    };
+    use axle_hir::HirTypeDef;
+    use std::collections::HashMap;
+
+    let mut modules = Vec::with_capacity(compiled.len());
+    for (path, hir, throws_by_fn) in compiled {
+        let functions: Vec<HirFunctionExport> = hir
+            .functions
+            .iter()
+            .map(|f| HirFunctionExport {
+                name: f.name.clone(),
+                params: f
+                    .params
+                    .iter()
+                    .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
+                    .collect(),
+                return_type: hir_type_to_ref_with_hir(hir, &f.return_type),
+                // `throws` is a `Vec<String>` of exception class
+                // names, sourced from the AST (`collect_throws_names`
+                // in build.rs) rather than the HIR: each stdlib
+                // module is compiled in isolation, so a cross-module
+                // exception class degrades to `HirType::Error` in
+                // `f.throws` and would be lost. The user-compilation
+                // sema re-resolves each name to a `HirType` (see
+                // `resolve_throws_names`) where the full stdlib
+                // metadata IS available — keeping a native method's
+                // declared `throws` contract alive for `may_throw`.
+                throws: throws_by_fn.get(&f.name).cloned().unwrap_or_default(),
+                is_native: f.is_native,
+                ffi_symbol: Some(f.name.clone()),
+                visibility: Visibility::Public,
+            })
+            .collect();
+
+        // Export every `class` declaration so the user-compilation
+        // sema can synthesise the type on `import` and resolve
+        // `let x : Foo = ...` + method calls. Before this, classes
+        // like `AtomicInteger` / `Thread` / `File` / `UnboundedChannel`
+        // were defined in the stdlib `.axle` sources but invisible
+        // to user code — every imported class name surfaced as
+        // `E0014 Undefined type`.
+        let classes: Vec<HirClassExport> = hir
+            .types
+            .iter()
+            .filter_map(|(_, def)| match def {
+                HirTypeDef::Class {
+                    name,
+                    fields,
+                    base,
+                    interfaces,
+                    methods,
+                    type_params,
+                    ..
+                } => {
+                    let export_fields: Vec<HirFieldExport> = fields
+                        .iter()
+                        .map(|f| HirFieldExport {
+                            name: f.name.clone(),
+                            ty: hir_type_to_ref_with_hir(hir, &f.ty),
+                            visibility: Visibility::Public,
+                        })
+                        .collect();
+                    // Class method names in the stdlib's function
+                    // table are mangled as `ClassName.methodName`.
+                    // Surface the unqualified method names so the
+                    // user-compilation synthesiser can rebuild the
+                    // qualified lookup with `format!("{class}.{m}")`.
+                    //
+                    // The constructor (`__ctor`) is filtered out — the
+                    // user-compilation sema synthesises it through
+                    // `register_synthetic_ctor` directly from the
+                    // factory function's signature, not from the
+                    // class.methods list. Leaving `__ctor` in this
+                    // list would re-trigger the lookup
+                    // `<Class>.__ctor` which has no entry in
+                    // module.functions and produces a spurious
+                    // "missing from metadata" diagnostic (E0015).
+                    let method_names: Vec<String> = methods
+                        .iter()
+                        .filter_map(|&mid| hir.functions.get(mid.0 as usize))
+                        .filter(|f| !f.name.ends_with(axle_hir::naming::CTOR_SUFFIX))
+                        .filter(|f| f.name != axle_hir::naming::CTOR_NAME)
+                        .map(|f| {
+                            f.name
+                                .split_once('.')
+                                .map(|(_, m)| m.to_string())
+                                .unwrap_or_else(|| f.name.clone())
+                        })
+                        .collect();
+                    // Transitive — first entry is the immediate
+                    // parent, then up the chain. The user-compilation
+                    // sema uses this to classify a class as part of
+                    // the exception (heap-pointer) hierarchy without
+                    // a hardcoded name list; the immediate parent
+                    // alone (`IOException -> RuntimeException`) would
+                    // miss the `Throwable` ancestor.
+                    let extends: Vec<String> = transitive_extends(hir, *base);
+                    let implements: Vec<String> = interfaces
+                        .iter()
+                        .filter_map(|i| type_name_of(hir, *i))
+                        .collect();
+                    // Locate the explicit constructor (HIR name
+                    // `<Class>::__ctor`) and surface its parameter
+                    // types so user-compilation sema can drive the
+                    // synthetic ctor straight from the class
+                    // declaration — no factory function needed.
+                    // Skip the synthetic `self` parameter that the
+                    // HIR builder injects on every method (first
+                    // param when present).
+                    let ctor_params: Vec<axle_hir::stdlib_metadata::HirTypeRef> = methods
+                        .iter()
+                        .filter_map(|&mid| hir.functions.get(mid.0 as usize))
+                        .find(|f| f.name.ends_with(axle_hir::naming::CTOR_SUFFIX))
+                        .map(|f| {
+                            f.params
+                                .iter()
+                                .enumerate()
+                                .filter(|(i, p)| {
+                                    *i != 0 || p.name != axle_hir::naming::SELF_PARAM_NAME
+                                })
+                                .map(|(_, p)| hir_type_to_ref_with_hir(hir, &p.ty))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    Some(HirClassExport {
+                        name: name.clone(),
+                        fields: export_fields,
+                        methods: method_names,
+                        extends,
+                        implements,
+                        ctor_params,
+                        generic_params: type_params.clone(),
+                    })
+                }
+                HirTypeDef::Struct { .. }
+                | HirTypeDef::Enum { .. }
+                | HirTypeDef::Interface { .. }
+                | HirTypeDef::Alias { .. } => None,
+            })
+            .collect();
+
+        modules.push(StdlibModule {
+            path: path.clone(),
+            hir: HirModuleExport {
+                types: Vec::new(),
+                functions,
+                classes,
+            },
+        });
+    }
+
+    // `axle/prelude.toml` is the single source of truth for the
+    // prelude + internal-role tables. The build script parses it
+    // once and folds every entry into the metadata — no hardcoded
+    // list survives in the Rust source.
+    let prelude_toml = load_prelude_toml().unwrap_or_else(|e| {
+        panic!(
+            "axle_stdlib build pipeline: failed to load axle/prelude.toml: {}",
+            e
+        )
+    });
+    let mut prelude = PreludeSpec::default();
+    for (name, module) in prelude_toml.free_fns {
+        prelude
+            .free_functions
+            .insert(name.clone(), QualifiedName::new(module, name));
+    }
+    for (name, module) in prelude_toml.types {
+        prelude.types.insert(name, module);
+    }
+    for (name, module) in prelude_toml.builtin_classes {
+        prelude.builtin_classes.insert(name, module);
+    }
+
+    let mut internal_functions = HashMap::new();
+    for (name, module) in &prelude_toml.internals {
+        let Some(role) = internal_role_for(name) else {
+            panic!(
+                "axle_stdlib build pipeline: [internal] entry `{}` has no \
+                 corresponding `InternalRole` variant — add one to \
+                 `internal_role_for` in build.rs",
+                name,
+            );
+        };
+        internal_functions.insert(role, QualifiedName::new(module.clone(), name.clone()));
+    }
+
+    let mut m = StdlibMetadata::empty();
+    m.schema_version = CURRENT_SCHEMA_VERSION;
+    m.modules = modules;
+    m.prelude = prelude;
+    m.internal_functions = internal_functions;
+    m
+}
+
+/// Look up the declared name of a user TypeId inside a HirProgram.
+/// Returns `None` for an out-of-range id — callers treat that as
+/// "opaque" and downgrade to `Void` in the exported type ref.
+fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> Option<String> {
+    hir.types.get(id.0 as usize).map(|(_, def)| match def {
+        axle_hir::HirTypeDef::Class { name, .. }
+        | axle_hir::HirTypeDef::Struct { name, .. }
+        | axle_hir::HirTypeDef::Interface { name, .. }
+        | axle_hir::HirTypeDef::Enum { name, .. }
+        | axle_hir::HirTypeDef::Alias { name, .. } => name.clone(),
+    })
+}
+
+/// Walk a class' `base` chain and collect every ancestor class
+/// name, immediate parent first. Resolution stays within the
+/// module's own HIR — runtime roots (`Throwable` / `Exception` /
+/// …) are synthesised into it from `runtime_meta`, so an
+/// `IOException -> RuntimeException -> Exception -> Throwable`
+/// chain resolves fully. A depth cap guards against a malformed
+/// cyclic `base` link.
+fn transitive_extends(hir: &axle_hir::HirProgram, base: Option<axle_hir::TypeId>) -> Vec<String> {
+    const MAX_DEPTH: usize = 64;
+    let mut out = Vec::new();
+    let mut cur = base;
+    while let Some(id) = cur {
+        if out.len() >= MAX_DEPTH {
+            break;
+        }
+        match hir.types.get(id.0 as usize) {
+            Some((_, axle_hir::HirTypeDef::Class { name, base, .. })) => {
+                out.push(name.clone());
+                cur = *base;
+            }
+            _ => break,
+        }
+    }
+    out
+}
+
+/// Like [`hir_type_to_ref`] but resolves `User(TypeId)` to
+/// `HirTypeRef::User(name)` by looking the id up in the HIR. Used
+/// for fields/params/returns of exported classes so
+/// cross-class references don't collapse to `Void`.
+fn hir_type_to_ref_with_hir(
+    hir: &axle_hir::HirProgram,
+    ty: &axle_hir::HirType,
+) -> axle_hir::stdlib_metadata::HirTypeRef {
+    use axle_hir::stdlib_metadata::HirTypeRef as R;
+    use axle_hir::HirType as T;
+    match ty {
+        T::User(id) => match type_name_of(hir, *id) {
+            Some(name) => R::User(name),
+            None => R::Void,
+        },
+        T::HeapOwned(inner) => R::HeapOwned(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::HeapShared(inner) => R::HeapShared(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::Borrow(inner) => R::Borrow(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::ArenaRef(inner, _) => R::ArenaRef(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::Nullable(inner) => R::Nullable(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::Array { elem, size } => {
+            let size = match size {
+                axle_hir::ArraySize::Static(n) => Some(*n),
+                axle_hir::ArraySize::Dynamic => None,
+            };
+            R::Array {
+                elem: Box::new(hir_type_to_ref_with_hir(hir, elem)),
+                size,
+            }
+        }
+        T::Tuple(ts) => R::Tuple(
+            ts.iter()
+                .map(|t| hir_type_to_ref_with_hir(hir, t))
+                .collect(),
+        ),
+        T::Range(inner) => R::Range(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::Future(inner) => R::Future(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::AsyncFuture(inner) => R::AsyncFuture(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        other => hir_type_to_ref(other),
+    }
+}
+
+/// Lower a compile-time `HirType` into the shallow serializable
+/// `HirTypeRef` used by `StdlibMetadata`. `User(TypeId)` loses the
+/// numeric id (which is session-local) and falls back to an empty
+/// name — downstream consumers only care about primitive /
+/// pointer / array shapes today.
+fn hir_type_to_ref(ty: &axle_hir::HirType) -> axle_hir::stdlib_metadata::HirTypeRef {
+    use axle_hir::stdlib_metadata::HirTypeRef as R;
+    use axle_hir::HirType as T;
+    match ty {
+        T::I8 => R::I8,
+        T::I16 => R::I16,
+        T::I32 => R::I32,
+        T::I64 => R::I64,
+        T::F32 => R::F32,
+        T::F64 => R::F64,
+        T::Bool => R::Bool,
+        T::Char => R::Char,
+        T::String => R::String,
+        T::Unit => R::Void,
+        T::HeapOwned(inner) => R::HeapOwned(Box::new(hir_type_to_ref(inner))),
+        T::HeapShared(inner) => R::HeapShared(Box::new(hir_type_to_ref(inner))),
+        T::Borrow(inner) => R::Borrow(Box::new(hir_type_to_ref(inner))),
+        T::ArenaRef(inner, _) => R::ArenaRef(Box::new(hir_type_to_ref(inner))),
+        T::Nullable(inner) => R::Nullable(Box::new(hir_type_to_ref(inner))),
+        T::Array { elem, size } => {
+            let size = match size {
+                axle_hir::ArraySize::Static(n) => Some(*n),
+                axle_hir::ArraySize::Dynamic => None,
+            };
+            R::Array {
+                elem: Box::new(hir_type_to_ref(elem)),
+                size,
+            }
+        }
+        T::Tuple(ts) => R::Tuple(ts.iter().map(hir_type_to_ref).collect()),
+        T::Range(inner) => R::Range(Box::new(hir_type_to_ref(inner))),
+        T::Future(inner) => R::Future(Box::new(hir_type_to_ref(inner))),
+        T::AsyncFuture(inner) => R::AsyncFuture(Box::new(hir_type_to_ref(inner))),
+        // `User(TypeId)` loses its numeric id at the serialization
+        // boundary — the id is session-local — and `Function`
+        // signatures are represented structurally elsewhere.
+        T::User(_) | T::Function(_) => R::Void,
+        // `Error` is a compile-time-only marker; serialize as `Void`
+        // so the .bin format stays oblivious to error recovery.
+        T::Error => R::Void,
+        // Stdlib API surface is scalar - SIMD types never cross the boundary.
+        T::Vec { .. } => R::Void,
+        // Generic type parameter — preserved across the metadata
+        // round-trip so user-compilation sema can substitute the
+        // concrete type arg at each instantiation site.
+        T::TypeParam(idx) => R::TypeParam(*idx),
+    }
+}
+
+/// Parsed `axle/prelude.toml`. Three lists of `(name, module)`
+/// tuples, one per declared section.
+pub(crate) struct PreludeToml {
+    pub(crate) free_fns: Vec<(String, String)>,
+    pub(crate) types: Vec<(String, String)>,
+    pub(crate) internals: Vec<(String, String)>,
+    pub(crate) builtin_classes: Vec<(String, String)>,
+}
+
+/// Read `axle/prelude.toml` and split it by section. Mini-parser
+/// on purpose: the build script can't pull the full `toml` crate
+/// without adding a dep, and the file format is trivially
+/// regular (header + `k = "v"` lines).
+pub(crate) fn load_prelude_toml() -> Result<PreludeToml, String> {
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
+        .map_err(|_| "CARGO_MANIFEST_DIR not set".to_string())?;
+    let path = PathBuf::from(manifest_dir)
+        .join("axle")
+        .join("prelude.toml");
+    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    let mut out = PreludeToml {
+        free_fns: Vec::new(),
+        types: Vec::new(),
+        internals: Vec::new(),
+        builtin_classes: Vec::new(),
+    };
+    let mut current: Option<&'static str> = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        current = match line {
+            "[free_functions]" => Some("free_functions"),
+            "[types]" => Some("types"),
+            "[internal]" => Some("internal"),
+            "[builtin_classes]" => Some("builtin_classes"),
+            s if s.starts_with('[') => None,
+            _ => {
+                if let Some((lhs, rhs)) = line.split_once('=') {
+                    let name = lhs.trim().trim_matches('"').to_string();
+                    let module = rhs.trim().trim_matches('"').to_string();
+                    match current {
+                        Some("free_functions") => out.free_fns.push((name, module)),
+                        Some("types") => out.types.push((name, module)),
+                        Some("internal") => out.internals.push((name, module)),
+                        Some("builtin_classes") => out.builtin_classes.push((name, module)),
+                        _ => {}
+                    }
+                }
+                current
+            }
+        };
+    }
+    Ok(out)
+}
+
+/// Map a `[internal]` name (the `__axle_…` intrinsic) to its
+/// corresponding `InternalRole`. The set is fixed;
+/// any future intrinsic needs both a TOML entry and a match arm
+/// here — the build fails fast if a TOML entry has no
+/// corresponding role.
+fn internal_role_for(name: &str) -> Option<axle_hir::stdlib_metadata::InternalRole> {
+    use axle_hir::stdlib_metadata::InternalRole as R;
+    Some(match name {
+        "__spawn_task" => R::SpawnTask,
+        "__await_future" => R::AwaitFuture,
+        "__make_async_future" => R::MakeAsyncFuture,
+        "__string_concat" => R::StringConcat,
+        "__array_index_get" => R::ArrayIndexGet,
+        "__array_index_set" => R::ArrayIndexSet,
+        _ => return None,
+    })
+}

@@ -121,7 +121,10 @@ fn resolve_super_target(
     let mut probe = Some(base);
     while let Some(c) = probe {
         if let Some(table) = ctx.naming.sigs.method_tables.get(&c) {
-            if let Some(entry) = table.get(axle_hir::naming::CTOR_NAME) {
+            if let Some(entry) = table
+                .get(axle_hir::naming::CTOR_NAME)
+                .and_then(|v| v.first())
+            {
                 return (Some(base), Some(entry.function));
             }
         }

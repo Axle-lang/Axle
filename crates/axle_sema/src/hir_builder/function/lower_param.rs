@@ -57,5 +57,6 @@ pub(in super::super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirPar
         span: p.span,
         noalias: p.noalias,
         slot_class: axle_hir::SlotClass::default(),
+        abi_attrs: axle_hir::ParamAbiAttrs::default(),
     }
 }

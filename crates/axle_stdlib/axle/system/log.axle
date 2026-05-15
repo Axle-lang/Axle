@@ -1,0 +1,23 @@
+// std/log — leveled logging to stderr with timestamps.
+//
+// Format : `[ISO-8601 millis] [LEVEL] message`
+//
+// Filtering : a process-wide minimum level (`setLevel(L)`) gates
+// emission. Default is `INFO`. Calls below the threshold are
+// O(1) — the message is *not* formatted.
+//
+// Levels (lowest to highest): TRACE = 0, DEBUG = 10, INFO = 20,
+// WARN = 30, ERROR = 40.
+
+native fn setLevel(level : i32) : void;
+native fn getLevel() : i32;
+
+native fn trace(message : string) : void;
+native fn debug(message : string) : void;
+native fn info(message : string) : void;
+native fn warn(message : string) : void;
+native fn error(message : string) : void;
+
+// Returns true iff a `level(...)` call would emit. Wrap expensive
+// formatting in this guard if you build the message yourself.
+native fn isEnabled(level : i32) : boolean;
