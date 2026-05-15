@@ -241,8 +241,10 @@ mod last_raised {
 /// poll fires the catch dispatch.
 pub fn raise(class: &str, message: &str) {
     last_raised::set(Some((class.to_string(), message.to_string())));
-    let class_c = CString::new(class).unwrap_or_else(|_| CString::new("").expect("empty cstring"));
-    let msg_c = CString::new(message).unwrap_or_else(|_| CString::new("").expect("empty cstring"));
+    // `unwrap_or_default()` (not `expect`) — a panic here would
+    // unwind across the `extern "C"` boundary (UB).
+    let class_c = CString::new(class).unwrap_or_default();
+    let msg_c = CString::new(message).unwrap_or_default();
     // SAFETY: `class_c` and `msg_c` are freshly-built `CString`s
     // that outlive the call; `axle_native_throw` reads NUL-terminated
     // bytes and does not retain the buffers.

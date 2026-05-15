@@ -138,7 +138,7 @@ fn __axle_stdlib_checks_checkState(
     } else {
         raise(
             err,
-            exception_class_name::ILLEGAL_ARGUMENT, // closest available
+            exception_class_name::ILLEGAL_STATE,
             format!("checkState: {}", message.as_str()),
         )
     }
@@ -148,7 +148,7 @@ fn __axle_stdlib_checks_checkState(
 fn __axle_stdlib_checks_fail(message: AxleString, err: *mut AxleException) -> bool {
     raise(
         err,
-        exception_class_name::ILLEGAL_ARGUMENT,
+        exception_class_name::ILLEGAL_STATE,
         format!("fail: {}", message.as_str()),
     )
 }

@@ -5,17 +5,15 @@
 use axle_hir::stdlib_metadata::exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
-use std::net::{IpAddr, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, TcpStream};
 use std::time::Duration;
+
+use crate::native::net::timeout;
 
 #[axle_native]
 fn __axle_stdlib_dns_dnsResolve(host: AxleString, _err: *mut AxleException) -> AxleString {
-    // Append a dummy port so ToSocketAddrs treats `host` as a
-    // hostname (otherwise it expects "host:port"). We discard the
-    // port from the result.
-    let target = format!("{}:0", host.as_str());
-    match target.to_socket_addrs() {
-        Ok(mut iter) => match iter.next() {
+    match timeout::resolve_host_with_timeout(host.as_str(), timeout::default_timeout()) {
+        Ok(addrs) => match addrs.first() {
             Some(addr) => AxleString::from_rust(addr.ip().to_string()),
             None => AxleString::empty(),
         },
@@ -33,10 +31,8 @@ fn __axle_stdlib_dns_dnsResolve(host: AxleString, _err: *mut AxleException) -> A
 
 #[axle_native]
 fn __axle_stdlib_dns_dnsResolveAny(host: AxleString) -> bool {
-    let target = format!("{}:0", host.as_str());
-    target
-        .to_socket_addrs()
-        .map(|mut it| it.next().is_some())
+    timeout::resolve_host_with_timeout(host.as_str(), timeout::default_timeout())
+        .map(|addrs| !addrs.is_empty())
         .unwrap_or(false)
 }
 
@@ -46,13 +42,15 @@ fn __axle_stdlib_dns_isReachable(host: AxleString, port: i32, timeout_ms: i32) -
         return false;
     }
     let target = format!("{}:{}", host.as_str(), port);
-    let Ok(addrs): Result<Vec<_>, _> = target.to_socket_addrs().map(|i| i.collect()) else {
+    let connect_timeout = Duration::from_millis(timeout_ms.max(0) as u64);
+    // Bound the resolver leg by the user-supplied connect timeout so
+    // a slow DNS server cannot extend it.
+    let Ok(addrs) = timeout::resolve_with_timeout(&target, connect_timeout) else {
         return false;
     };
-    let timeout = Duration::from_millis(timeout_ms.max(0) as u64);
     addrs
         .into_iter()
-        .any(|a| TcpStream::connect_timeout(&a, timeout).is_ok())
+        .any(|a| TcpStream::connect_timeout(&a, connect_timeout).is_ok())
 }
 
 #[axle_native]

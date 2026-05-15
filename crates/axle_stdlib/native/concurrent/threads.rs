@@ -136,7 +136,10 @@ fn __axle_stdlib_concurrent_Thread_start(_handle: i64, _err: *mut AxleException)
 
 #[axle_native]
 fn __axle_stdlib_concurrent_Thread_join(_handle: i64, _err: *mut AxleException) -> bool {
-    // Stub — joins a thread that was never actually started.
+    AxleException::raise(
+        axle_hir::stdlib_metadata::exception_class_name::UNSUPPORTED_OPERATION,
+        "Thread.join(): Thread.start is not implemented — nothing to join. Use `await spawn fn()`.",
+    );
     true
 }
 
@@ -146,6 +149,10 @@ fn __axle_stdlib_concurrent_Thread_joinWithTimeout(
     _millis: i64,
     _err: *mut AxleException,
 ) -> bool {
+    AxleException::raise(
+        axle_hir::stdlib_metadata::exception_class_name::UNSUPPORTED_OPERATION,
+        "Thread.joinWithTimeout(): Thread.start is not implemented — nothing to join. Use `await spawn fn()`.",
+    );
     true
 }
 
@@ -166,12 +173,19 @@ fn __axle_stdlib_concurrent_Thread_getId(handle: i64) -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_Thread_isDaemon(_handle: i64) -> bool {
+    AxleException::raise(
+        axle_hir::stdlib_metadata::exception_class_name::UNSUPPORTED_OPERATION,
+        "Thread.isDaemon(): no started thread (Thread.start is not implemented).",
+    );
     false
 }
 
 #[axle_native]
 fn __axle_stdlib_concurrent_Thread_setDaemon(_handle: i64, _daemon: bool) {
-    // No-op — daemon status has no meaning without a real thread.
+    AxleException::raise(
+        axle_hir::stdlib_metadata::exception_class_name::UNSUPPORTED_OPERATION,
+        "Thread.setDaemon(): no started thread (Thread.start is not implemented).",
+    );
 }
 
 // ============================================================================
@@ -213,6 +227,10 @@ fn __axle_stdlib_concurrent_ThreadPoolExecutor_waitForTermination(
     _handle: i64,
     _err: *mut AxleException,
 ) -> bool {
+    AxleException::raise(
+        axle_hir::stdlib_metadata::exception_class_name::UNSUPPORTED_OPERATION,
+        "ThreadPoolExecutor.waitForTermination(): execute() is not implemented.",
+    );
     true
 }
 
@@ -222,10 +240,10 @@ fn __axle_stdlib_concurrent_ThreadPoolExecutor_waitForTerminationWithTimeout(
     _millis: i64,
     _err: *mut AxleException,
 ) -> bool {
-    // Pool is a stub today (Runnable callback ABI not wired), so
-    // the bounded wait trivially succeeds — matches the unbounded
-    // form. Once `execute(Runnable)` lands, this gates on the
-    // pool's drain queue with `Condvar::wait_timeout_ms`.
+    AxleException::raise(
+        axle_hir::stdlib_metadata::exception_class_name::UNSUPPORTED_OPERATION,
+        "ThreadPoolExecutor.waitForTerminationWithTimeout(): execute() is not implemented.",
+    );
     true
 }
 

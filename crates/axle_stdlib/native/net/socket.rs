@@ -47,12 +47,32 @@ impl Socket {
         }
     }
 
-    /// Connect to remote host
+    /// Connect to remote host. Both DNS resolution and per-addr
+    /// `connect_timeout` use the default net deadline — unbounded
+    /// `TcpStream::connect` could hang on a black-hole IP.
     pub fn connect(&mut self) -> AxleResult<()> {
-        let stream = TcpStream::connect((self.host.as_str(), self.port))?;
-        *self.stream.lock() = Some(stream);
-        self.connected = true;
-        Ok(())
+        let timeout = crate::native::net::timeout::default_timeout();
+        let target = format!("{}:{}", self.host, self.port);
+        let addrs = crate::native::net::timeout::resolve_with_timeout(&target, timeout)
+            .map_err(|e| AxleError::Network(format!("resolve {}: {}", target, e)))?;
+        let mut last_err: Option<std::io::Error> = None;
+        for addr in addrs {
+            match TcpStream::connect_timeout(&addr, timeout) {
+                Ok(stream) => {
+                    *self.stream.lock() = Some(stream);
+                    self.connected = true;
+                    return Ok(());
+                }
+                Err(e) => last_err = Some(e),
+            }
+        }
+        Err(AxleError::Network(format!(
+            "connect {}: {}",
+            target,
+            last_err
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "no address resolved".to_string()),
+        )))
     }
 
     /// Get input stream for reading

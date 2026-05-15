@@ -10,3 +10,4 @@ pub mod dns;
 pub mod http;
 pub mod inet;
 pub mod socket;
+pub mod timeout;

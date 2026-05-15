@@ -1,6 +1,7 @@
 //! `std/sysinfo` — read-only host introspection.
 
-use axle_runtime::marshal::AxleString;
+use axle_hir::stdlib_metadata::exception_class_name;
+use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 
 #[axle_native]
@@ -43,24 +44,32 @@ fn __axle_stdlib_sysinfo_username() -> AxleString {
     AxleString::from_rust(user)
 }
 
+// Named `exePath` (not `currentExe`) to avoid colliding with
+// `std/env::currentExe` — per-module FFI name shadowing routed both
+// to the same binding, producing spurious "may throw IOException"
+// errors at every sysinfo call site.
 #[axle_native]
-fn __axle_stdlib_sysinfo_currentExe() -> AxleString {
+fn __axle_stdlib_sysinfo_exePath() -> AxleString {
     std::env::current_exe()
         .map(|p| AxleString::from_rust(p.to_string_lossy().into_owned()))
         .unwrap_or_else(|_| AxleString::empty())
 }
 
 #[axle_native]
-fn __axle_stdlib_sysinfo_totalMemory() -> i64 {
-    // No platform-agnostic fast path without `sysinfo` crate; we
-    // return 0 to signal "unknown" and let callers fall back.
-    // /proc/meminfo on Linux is parseable but cargo-machete would
-    // flag a `procfs` dep for a single-line answer.
+fn __axle_stdlib_sysinfo_totalMemory(_err: *mut AxleException) -> i64 {
+    AxleException::raise(
+        exception_class_name::UNSUPPORTED_OPERATION,
+        "sysinfo::totalMemory(): not implemented — needs a platform-specific syscall binding.",
+    );
     0
 }
 
 #[axle_native]
-fn __axle_stdlib_sysinfo_availableMemory() -> i64 {
+fn __axle_stdlib_sysinfo_availableMemory(_err: *mut AxleException) -> i64 {
+    AxleException::raise(
+        exception_class_name::UNSUPPORTED_OPERATION,
+        "sysinfo::availableMemory(): not implemented — needs a platform-specific syscall binding.",
+    );
     0
 }
 
@@ -79,8 +88,8 @@ mod tests {
     }
 
     #[test]
-    fn current_exe_resolves_in_tests() {
-        let s = __axle_stdlib_sysinfo_currentExe();
+    fn exe_path_resolves_in_tests() {
+        let s = __axle_stdlib_sysinfo_exePath();
         // Inside cargo test the path resolves to the test binary.
         assert!(!s.as_str().is_empty());
     }

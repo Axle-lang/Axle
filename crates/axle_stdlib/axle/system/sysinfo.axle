@@ -9,10 +9,11 @@ native fn cpuCount() : i32;             // hardware threads available
 native fn pageSize() : i64;             // OS page size in bytes
 native fn hostname() : string;          // empty if unknown
 native fn username() : string;          // empty if $USER / $USERNAME unset
-native fn currentExe() : string;        // empty on failure (use std/env::currentExe for throwing form)
+native fn exePath() : string;           // empty on failure; non-throwing (use std/env::currentExe for throwing form)
 
-// "Big-O of free RAM" — coarse but cheap estimates. Returned as
-// bytes. `0` means the host doesn't expose it cheaply (no syscall
-// fallback today).
-native fn totalMemory() : i64;
-native fn availableMemory() : i64;
+// Free RAM introspection — not wired today (no platform-agnostic
+// syscall path without adding a sysinfo crate dep). Calling either
+// raises `UnsupportedOperationException` rather than silently
+// returning 0.
+native fn totalMemory() : i64 throws UnsupportedOperationException;
+native fn availableMemory() : i64 throws UnsupportedOperationException;

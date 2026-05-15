@@ -33,7 +33,9 @@ use std::collections::HashMap;
 use std::ffi::CStr;
 use std::os::raw::c_char;
 use std::ptr::null_mut;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
+
+use parking_lot::Mutex;
 
 thread_local! {
     /// The exception object most recently passed to `__axle_throw`.
@@ -192,9 +194,7 @@ pub unsafe extern "C" fn axle_register_exception_class(name_ptr: *const c_char, 
         Ok(s) => s.to_string(),
         Err(_) => return,
     };
-    if let Ok(mut reg) = registry().lock() {
-        reg.insert(name, class_id);
-    }
+    registry().lock().insert(name, class_id);
 }
 
 /// Throw an exception of class `class_name` from native FFI code.
@@ -236,11 +236,7 @@ pub unsafe extern "C" fn axle_native_throw(
         match CStr::from_ptr(class_name_ptr).to_str() {
             Ok(name) => {
                 let short = name.rsplit("::").next().unwrap_or(name);
-                registry()
-                    .lock()
-                    .ok()
-                    .and_then(|r| r.get(short).copied())
-                    .unwrap_or(u32::MAX)
+                registry().lock().get(short).copied().unwrap_or(u32::MAX)
             }
             Err(_) => u32::MAX,
         }

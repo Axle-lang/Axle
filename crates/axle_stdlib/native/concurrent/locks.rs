@@ -75,22 +75,59 @@ fn __axle_stdlib_concurrent_ReadWriteLock_new() -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ReadWriteLock_readLock(handle: i64) {
-    let _ = handles::with::<ReadWriteLockHandle, ()>(handle, |l| l.0.lock_shared());
+    handles::with_or_raise::<ReadWriteLockHandle, (), &str>(
+        handle,
+        handles::HandleRaise::io("ReadWriteLock"),
+        (),
+        |l| {
+            l.0.lock_shared();
+            Ok(())
+        },
+    );
 }
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ReadWriteLock_readUnlock(handle: i64) {
-    let _ = handles::with::<ReadWriteLockHandle, ()>(handle, |l| unsafe { l.0.unlock_shared() });
+    handles::with_or_raise::<ReadWriteLockHandle, (), &str>(
+        handle,
+        handles::HandleRaise::io("ReadWriteLock"),
+        (),
+        |l| {
+            // SAFETY: every `readUnlock()` is paired with a prior
+            // `readLock()` on the same thread — same contract as
+            // Java's `ReadWriteLock` + parking_lot's raw API.
+            unsafe { l.0.unlock_shared() };
+            Ok(())
+        },
+    );
 }
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ReadWriteLock_writeLock(handle: i64) {
-    let _ = handles::with::<ReadWriteLockHandle, ()>(handle, |l| l.0.lock_exclusive());
+    handles::with_or_raise::<ReadWriteLockHandle, (), &str>(
+        handle,
+        handles::HandleRaise::io("ReadWriteLock"),
+        (),
+        |l| {
+            l.0.lock_exclusive();
+            Ok(())
+        },
+    );
 }
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ReadWriteLock_writeUnlock(handle: i64) {
-    let _ = handles::with::<ReadWriteLockHandle, ()>(handle, |l| unsafe { l.0.unlock_exclusive() });
+    handles::with_or_raise::<ReadWriteLockHandle, (), &str>(
+        handle,
+        handles::HandleRaise::io("ReadWriteLock"),
+        (),
+        |l| {
+            // SAFETY: paired with a prior `writeLock()` on the same
+            // thread (see `readUnlock` for the full contract).
+            unsafe { l.0.unlock_exclusive() };
+            Ok(())
+        },
+    );
 }
 
 #[axle_native]

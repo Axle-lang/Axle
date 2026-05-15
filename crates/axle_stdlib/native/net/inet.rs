@@ -9,6 +9,7 @@ use axle_runtime::marshal::AxleString;
 use axle_stdlib_macros::axle_native;
 
 use crate::native::handles;
+use crate::native::net::timeout;
 
 pub struct InetAddressHandle {
     pub host: String,
@@ -25,10 +26,8 @@ fn __axle_stdlib_net_InetAddress_new() -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_net_InetAddress_getByName(_handle: i64, host: AxleString) -> i64 {
-    use std::net::ToSocketAddrs;
-    let target = format!("{}:0", host.as_str());
-    match target.to_socket_addrs() {
-        Ok(mut iter) => match iter.next() {
+    match timeout::resolve_host_with_timeout(host.as_str(), timeout::default_timeout()) {
+        Ok(addrs) => match addrs.first() {
             Some(sa) => handles::register(InetAddressHandle {
                 host: host.as_str().to_string(),
                 address: sa.ip().to_string(),
@@ -45,10 +44,8 @@ fn __axle_stdlib_net_InetAddress_getLocalHost(_handle: i64) -> i64 {
         .ok()
         .or_else(|| std::env::var("HOSTNAME").ok())
         .unwrap_or_else(|| "localhost".to_string());
-    use std::net::ToSocketAddrs;
-    let target = format!("{}:0", host);
-    match target.to_socket_addrs() {
-        Ok(mut iter) => match iter.next() {
+    match timeout::resolve_host_with_timeout(&host, timeout::default_timeout()) {
+        Ok(addrs) => match addrs.first() {
             Some(sa) => handles::register(InetAddressHandle {
                 host,
                 address: sa.ip().to_string(),

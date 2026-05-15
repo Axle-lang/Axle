@@ -30,15 +30,21 @@ fn __axle_stdlib_concurrent_CountDownLatch_new(count: i32) -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_CountDownLatch_countDown(handle: i64) {
-    let _ = handles::with::<CountDownLatch, ()>(handle, |latch| {
-        let mut guard = latch.count.lock();
-        if *guard > 0 {
-            *guard -= 1;
-            if *guard == 0 {
-                latch.cvar.notify_all();
+    handles::with_or_raise::<CountDownLatch, (), &str>(
+        handle,
+        handles::HandleRaise::io("CountDownLatch"),
+        (),
+        |latch| {
+            let mut guard = latch.count.lock();
+            if *guard > 0 {
+                *guard -= 1;
+                if *guard == 0 {
+                    latch.cvar.notify_all();
+                }
             }
-        }
-    });
+            Ok(())
+        },
+    );
 }
 
 #[axle_native]
@@ -87,7 +93,11 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
     });
     match res {
         Some(v) => {
-            unsafe { *out = v };
+            // SAFETY: codegen-supplied out-params are non-null +
+            // aligned; defensive null-check anyway.
+            if !out.is_null() {
+                unsafe { *out = v };
+            }
             true
         }
         None => {

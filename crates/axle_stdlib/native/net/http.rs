@@ -7,6 +7,9 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+use std::sync::OnceLock;
+use std::time::Duration;
+
 use axle_hir::stdlib_metadata::exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
@@ -16,6 +19,22 @@ use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
 
 const HTTP_CLIENT_CLASS: &str = "HttpClient";
+
+const DEFAULT_REQUEST_TIMEOUT_SECS: u64 = 30;
+
+/// Shared client for the `HttpClient::{get,post,put,delete}` verb
+/// shortcuts. Process-global so the connection pool and TLS
+/// handshakes are reused across calls; a fresh client per call
+/// also skipped the timeout configuration entirely.
+fn shared_client() -> &'static reqwest::blocking::Client {
+    static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(DEFAULT_REQUEST_TIMEOUT_SECS))
+            .build()
+            .unwrap_or_else(|_| reqwest::blocking::Client::new())
+    })
+}
 
 // ============================================================================
 // HttpClient (stateless verb helpers)
@@ -27,8 +46,7 @@ pub struct HttpClient;
 impl HttpClient {
     /// GET request
     pub fn get(url: &str) -> AxleResult<String> {
-        let client = reqwest::blocking::Client::new();
-        let resp = client
+        let resp = shared_client()
             .get(url)
             .send()
             .map_err(|e: reqwest::Error| AxleError::Network(e.to_string()))?;
@@ -38,8 +56,7 @@ impl HttpClient {
 
     /// POST request
     pub fn post(url: &str, body: &str) -> AxleResult<String> {
-        let client = reqwest::blocking::Client::new();
-        let resp = client
+        let resp = shared_client()
             .post(url)
             .body(body.to_string())
             .send()
@@ -50,8 +67,7 @@ impl HttpClient {
 
     /// PUT request
     pub fn put(url: &str, body: &str) -> AxleResult<String> {
-        let client = reqwest::blocking::Client::new();
-        let resp = client
+        let resp = shared_client()
             .put(url)
             .body(body.to_string())
             .send()
@@ -62,8 +78,7 @@ impl HttpClient {
 
     /// DELETE request
     pub fn delete(url: &str) -> AxleResult<String> {
-        let client = reqwest::blocking::Client::new();
-        let resp = client
+        let resp = shared_client()
             .delete(url)
             .send()
             .map_err(|e: reqwest::Error| AxleError::Network(e.to_string()))?;

@@ -198,11 +198,36 @@ fn __axle_stdlib_regex_Matcher_find(handle: i64) -> bool {
 
 #[axle_native]
 fn __axle_stdlib_regex_Matcher_matches(handle: i64) -> bool {
+    // `matches()` is a whole-input anchored match — equivalent to
+    // `^(?:pattern)$`. Mirror `find()` and populate `last_match` /
+    // `captures` so `group()` / `groupAt()` / `start()` / `end()`
+    // read the right state afterwards.
     matcher_with::<bool>(handle, |state, re| {
         let anchored = format!("^(?:{})$", re.as_str());
-        match Regex::new(&anchored) {
-            Ok(re) => re.is_match(&state.input),
-            Err(_) => false,
+        let anchored_re = match Regex::new(&anchored) {
+            Ok(r) => r,
+            Err(_) => return false,
+        };
+        match anchored_re.captures(&state.input) {
+            Some(caps) => {
+                let Some(m) = caps.get(0) else {
+                    return false;
+                };
+                state.last_match = Some((m.start(), m.end()));
+                state.captures = caps
+                    .iter()
+                    .map(|opt| match opt {
+                        Some(g) => (g.start(), g.end()),
+                        None => (usize::MAX, usize::MAX),
+                    })
+                    .collect();
+                true
+            }
+            None => {
+                state.last_match = None;
+                state.captures.clear();
+                false
+            }
         }
     })
     .unwrap_or(false)

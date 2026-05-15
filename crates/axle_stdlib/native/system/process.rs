@@ -23,6 +23,14 @@
 //! Axle programs that mutate env *should* do so before spawning
 //! workers — the runtime doesn't enforce it but documents it
 //! here.
+//!
+//! ## Throwing-native return convention
+//!
+//! - `-> bool` on a `throws` shim is **inverted**: `true` = exception
+//!   raised, `false` = returned cleanly. Reading `false` as success
+//!   silently suppresses every exception path.
+//! - `out: *mut T` carries the real return value; codegen supplies
+//!   non-null, aligned slots, but each shim null-checks anyway.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
@@ -94,8 +102,12 @@ fn __axle_stdlib_process_argAt(index: i32, out: *mut AxleString, _err: *mut Axle
         );
         return true;
     }
-    unsafe {
-        *out = AxleString::from_rust(args[index as usize].clone());
+    // SAFETY: out-param contract (module doc) — codegen-supplied
+    // slots are non-null and aligned. Defensive null-check anyway.
+    if !out.is_null() {
+        unsafe {
+            *out = AxleString::from_rust(args[index as usize].clone());
+        }
     }
     false
 }
