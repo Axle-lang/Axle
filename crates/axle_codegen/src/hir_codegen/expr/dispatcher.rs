@@ -71,6 +71,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         HirExprKind::Cast(c) => super::casts::lower(cg, &c.expr, &c.to, c.kind),
         HirExprKind::TupleInit(elems) => super::aggregates::tuple_init(cg, elems, &expr.ty),
+        HirExprKind::TupleAccess { base, index } => {
+            super::aggregates::tuple_access(cg, base, *index)
+        }
         HirExprKind::ArrayInit(elems) => super::aggregates::array_init(cg, elems, &expr.ty),
         HirExprKind::ArrayRepeat {
             value,

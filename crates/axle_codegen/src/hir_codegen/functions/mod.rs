@@ -24,6 +24,7 @@ mod arena_reset;
 mod bind_params;
 mod declare;
 mod emit_body;
+mod main_prologue;
 mod return_policy;
 
 // Re-exports keep the historic `super::functions::*` paths working.
@@ -64,6 +65,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: ret,
+            inline_hint: axle_hir::InlineHint::None,
         }
     }
 
@@ -193,6 +195,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: ret,
+            inline_hint: axle_hir::InlineHint::None,
         }
     }
 
@@ -267,6 +270,7 @@ mod tests {
             span: Span::dummy(),
             noalias: false,
             slot_class: axle_hir::SlotClass::default(),
+            abi_attrs: axle_hir::ParamAbiAttrs::default(),
         };
         let body = HirBlock::new(
             vec![HirStmt::new(

@@ -85,17 +85,43 @@ impl<'ctx> HirTypeMapper<'ctx> {
             // pointer — codegen keeps the distinction inside runtime
             // wrappers (refcount metadata etc.) rather than the LLVM
             // type system.
+            //
+            // Exception: stdlib handle classes carry an `i64` raw
+            // pointer (the address of the heap-`Box`ed Rust value —
+            // see `axle_stdlib/native/handles.rs`), not a heap struct
+            // pointer codegen tracks. The stdlib's own HIR lowers
+            // `class Path { ... }` with `Path` in `class_type_ids`, so
+            // every `Path`-typed return / param ends up wrapped as
+            // `HeapOwned(User(Path))` in `stdlib_meta.bin`. User code,
+            // by contrast, sees the same class through
+            // `stdlib_class::synthesize` which intentionally skips
+            // `class_type_ids` — so `let x : Path` resolves to bare
+            // `User(Path)`. Both must lower to the *same* width
+            // (`i64`): without unwrapping the wrapper here, the
+            // metadata-side `HeapOwned(User(Path))` would lower to an
+            // opaque `ptr` while the user-side bare `User(Path)`
+            // lowers to `i64` — a return/alloca width mismatch that
+            // corrupts the stack. Mirror the `User(id)` arm below so
+            // the wrapper is invariant under the stdlib metadata
+            // round-trip.
+            HeapOwned(inner) | HeapShared(inner) | Borrow(inner) | Nullable(inner) if matches!(inner.as_ref(), User(id) if self.stdlib_handle_classes.contains(&id.0)) => {
+                self.context.i64_type().as_basic_type_enum()
+            }
+            ArenaRef(inner, _) if matches!(inner.as_ref(), User(id) if self.stdlib_handle_classes.contains(&id.0)) => {
+                self.context.i64_type().as_basic_type_enum()
+            }
             HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | Nullable(_) => {
                 self.opaque_ptr_type().as_basic_type_enum()
             }
             Unit => self.context.i8_type().as_basic_type_enum(),
             User(id) => {
                 // Stdlib handle classes short-circuit the struct cache:
-                // every instance is a `i32` registry index, not a heap
-                // struct. Keeps method calls + `new Foo(args)` running
-                // on the same primitive ABI the native FFI expects.
+                // every instance is a `i64` raw pointer to the boxed
+                // Rust value, not a heap struct. Keeps method calls +
+                // `new Foo(args)` running on the same primitive ABI the
+                // native FFI expects (`handles::register` → `i64`).
                 if self.stdlib_handle_classes.contains(&id.0) {
-                    return Ok(self.context.i32_type().as_basic_type_enum());
+                    return Ok(self.context.i64_type().as_basic_type_enum());
                 }
                 match self.user_types.get(&id.0) {
                     Some(st) => st.as_basic_type_enum(),
@@ -157,6 +183,19 @@ impl<'ctx> HirTypeMapper<'ctx> {
             Error => {
                 return Err(internal_err(msg::HIR_TYPE_ERROR_REACHED_CODEGEN));
             }
+            // TypeParam in a method/field type means we're lowering
+            // a generic TEMPLATE body — the bodies live in the
+            // bitcode but are never called directly (only
+            // instantiated copies are). Map to a zero-sized
+            // placeholder so the template bitcode emits without
+            // crashing; specialised copies are generated at call
+            // sites with the concrete substitution.
+            //
+            // TODO(Phase 5): when user-defined generic codegen
+            // lands, switch this to an explicit
+            // monomorphisation-per-call-site emit pass and reject
+            // any TypeParam that reaches this point.
+            TypeParam(_) => self.context.i8_type().as_basic_type_enum(),
         };
         Ok(out)
     }

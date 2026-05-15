@@ -75,6 +75,16 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
 
     bind_parameters(&mut emit, llvm_fn, f)?;
 
+    // `main` prologue: register every user-visible class with the
+    // runtime exception-class table so native FFI throws (via
+    // `axle_native_throw`) can resolve `(class_name → class_id)` for
+    // the user-program's TypeId allocation. Skipped for every other
+    // function — the registration cost is paid once per binary.
+    // See `main_prologue` for the full rationale.
+    if f.name == axle_common::abi::fn_name::MAIN {
+        super::main_prologue::emit_class_registry(&mut emit)?;
+    }
+
     // Push a fresh defer frame for this function. `HirStmtKind::Defer`
     // appends onto `.last_mut()` and both `lower_return` and the
     // fallback below flush the frame in LIFO before the terminator.

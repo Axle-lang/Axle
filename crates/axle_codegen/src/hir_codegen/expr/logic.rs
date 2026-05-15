@@ -134,6 +134,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::default(),
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
@@ -172,6 +173,8 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+
+            inline_hint: axle_hir::InlineHint::default(),
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);

@@ -94,7 +94,7 @@ mod tests {
         let name = resolver
             .resolve_internal(InternalRole::StringConcat)
             .unwrap();
-        assert_eq!(name, "__axle_stdlib_io___string_concat");
+        assert_eq!(name, "__axle_stdlib_text___string_concat");
     }
 
     #[test]
