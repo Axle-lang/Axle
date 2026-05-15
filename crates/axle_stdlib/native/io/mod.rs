@@ -5,7 +5,7 @@
 //! * [`buffered`] — `BufferedReader`, `BufferedWriter`, `PrintWriter`
 //! * [`scanner`]  — `Scanner` over stdin
 //! * [`streams`]  — `FileInputStream`, `FileOutputStream`,
-//!                  `ByteArrayInputStream`, `ByteArrayOutputStream`
+//!   `ByteArrayInputStream`, `ByteArrayOutputStream`
 //! * [`path`]     — `Path` helpers (pre-existing)
 
 pub mod buffered;

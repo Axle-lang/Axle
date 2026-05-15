@@ -25,10 +25,8 @@ pub(crate) fn extract_axle_native_symbols(path: &Path) -> Result<HashSet<String>
     let mut out = HashSet::new();
     for item in file.items {
         match item {
-            syn::Item::Fn(func) => {
-                if has_axle_native_attr(&func.attrs) {
-                    out.insert(func.sig.ident.to_string());
-                }
+            syn::Item::Fn(func) if has_axle_native_attr(&func.attrs) => {
+                out.insert(func.sig.ident.to_string());
             }
             syn::Item::Macro(m) => collect_macro_generated_symbols(&m, &mut out),
             _ => {}

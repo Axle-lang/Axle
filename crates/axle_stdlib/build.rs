@@ -371,10 +371,8 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
     let mut map = ModuleThrows::new();
     for decl in &program.declarations {
         match &decl.kind {
-            DeclarationKind::Function(f) => {
-                if !f.throws.is_empty() {
-                    map.insert(f.name.clone(), throw_names(&f.throws));
-                }
+            DeclarationKind::Function(f) if !f.throws.is_empty() => {
+                map.insert(f.name.clone(), throw_names(&f.throws));
             }
             DeclarationKind::Class(c) => {
                 for member in &c.members {
