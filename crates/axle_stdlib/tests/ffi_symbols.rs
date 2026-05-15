@@ -18,15 +18,26 @@ use std::path::PathBuf;
 
 const MIN_EXPECTED: usize = 50;
 
-/// Walk `native/*.rs` and return all function idents whose
-/// attribute list contains an `#[axle_native]` entry.
+/// Walk `native/**/*.rs` recursively and return all function
+/// idents whose attribute list contains an `#[axle_native]` entry.
+/// The recursive walk lets `native/<group>/<stem>.rs` siblings
+/// surface alongside the legacy flat-layout files.
 fn collect_axle_native_exports() -> Vec<(PathBuf, String)> {
     let native_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("native");
     let mut out = Vec::new();
+    walk(&native_dir, &mut out);
+    out
+}
 
-    for entry in fs::read_dir(&native_dir).expect("native/ must exist") {
+fn walk(dir: &std::path::Path, out: &mut Vec<(PathBuf, String)>) {
+    for entry in fs::read_dir(dir).expect("native/ readdir") {
         let entry = entry.expect("readdir");
         let path = entry.path();
+        let ft = entry.file_type().expect("file_type");
+        if ft.is_dir() {
+            walk(&path, out);
+            continue;
+        }
         if path.extension().and_then(|s| s.to_str()) != Some("rs") {
             continue;
         }
@@ -49,7 +60,6 @@ fn collect_axle_native_exports() -> Vec<(PathBuf, String)> {
             }
         }
     }
-    out
 }
 
 #[test]
@@ -113,6 +123,11 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // Polling-model exception primitives — declared as externs by
         // the HIR codegen so the throw lowering can call them.
         "axle_unhandled_exception",
+        // Post-call check the codegen emits around any native fn
+        // declared `throws X`. Resides in axle_runtime/src/exception.rs.
+        "axle_has_exception",
+        "axle_take_exception",
+        "axle_current_exception_class_id",
     ];
     let bad: Vec<&String> = fns
         .iter()

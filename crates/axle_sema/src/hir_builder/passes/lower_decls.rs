@@ -80,57 +80,66 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
             ));
             return;
         };
-        let def = type_def::class_def(ctx, id, c, span);
-        push_type(&mut ctx.program, def);
-        for m in &c.members {
-            match m {
-                ClassMember::Method(fd) => {
-                    let key = naming::qualify(&c.name, &fd.name);
-                    let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
-                        ctx.err(SemanticError::pre_pass_missing(
-                            &format!("class method `{}`", key),
+        // Push the class's type-parameter scope before lowering
+        // any member: field types, method sigs, ctor params,
+        // method bodies. Without this, `T` inside `class Box<T>`
+        // would silently resolve to `Unit` (stdlib-mode fallback)
+        // or `E0014` (user-mode), silently breaking generic
+        // typechecking.
+        let type_params: Vec<String> = c.generic_params.iter().map(|p| p.name.clone()).collect();
+        ctx.with_type_param_scope(&type_params, |ctx| {
+            let def = type_def::class_def(ctx, id, c, span);
+            push_type(&mut ctx.program, def);
+            for m in &c.members {
+                match m {
+                    ClassMember::Method(fd) => {
+                        let key = naming::qualify(&c.name, &fd.name);
+                        let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
+                            ctx.err(SemanticError::pre_pass_missing(
+                                &format!("class method `{}`", key),
+                                span,
+                            ));
+                            continue;
+                        };
+                        let hf = function::convert_method(
+                            ctx,
+                            &function::MethodCtx {
+                                class_name: &c.name,
+                                class_type_id: id,
+                            },
+                            fd,
                             span,
-                        ));
-                        continue;
-                    };
-                    let hf = function::convert_method(
-                        ctx,
-                        &function::MethodCtx {
-                            class_name: &c.name,
-                            class_type_id: id,
-                        },
-                        fd,
-                        span,
-                    );
-                    ctx.program.set_function(reserved, hf);
+                        );
+                        ctx.program.set_function(reserved, hf);
+                    }
+                    ClassMember::Constructor(ctor) => {
+                        let key = naming::ctor_of(&c.name);
+                        let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
+                            ctx.err(SemanticError::pre_pass_missing(
+                                &format!("constructor `{}`", key),
+                                span,
+                            ));
+                            continue;
+                        };
+                        let hf = function::convert_constructor(ctx, &c.name, ctor, span);
+                        ctx.program.set_function(reserved, hf);
+                    }
+                    ClassMember::Destructor(body) => {
+                        let key = naming::dtor_of(&c.name);
+                        let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
+                            ctx.err(SemanticError::pre_pass_missing(
+                                &format!("destructor `{}`", key),
+                                span,
+                            ));
+                            continue;
+                        };
+                        let hf = function::convert_destructor(ctx, &c.name, body, span);
+                        ctx.program.set_function(reserved, hf);
+                    }
+                    ClassMember::Field(_) => {}
                 }
-                ClassMember::Constructor(ctor) => {
-                    let key = naming::ctor_of(&c.name);
-                    let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
-                        ctx.err(SemanticError::pre_pass_missing(
-                            &format!("constructor `{}`", key),
-                            span,
-                        ));
-                        continue;
-                    };
-                    let hf = function::convert_constructor(ctx, &c.name, ctor, span);
-                    ctx.program.set_function(reserved, hf);
-                }
-                ClassMember::Destructor(body) => {
-                    let key = naming::dtor_of(&c.name);
-                    let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
-                        ctx.err(SemanticError::pre_pass_missing(
-                            &format!("destructor `{}`", key),
-                            span,
-                        ));
-                        continue;
-                    };
-                    let hf = function::convert_destructor(ctx, &c.name, body, span);
-                    ctx.program.set_function(reserved, hf);
-                }
-                ClassMember::Field(_) => {}
             }
-        }
+        });
     }
 
     fn on_impl_block(
@@ -190,13 +199,13 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
                     continue;
                 };
                 let meth_id = axle_hir::MethodId::new(table.len() as u32);
-                table.insert(
-                    m.name.clone(),
-                    super::super::ctx::MethodEntry {
+                table
+                    .entry(m.name.clone())
+                    .or_default()
+                    .push(super::super::ctx::MethodEntry {
                         method: meth_id,
                         function: fn_id,
-                    },
-                );
+                    });
             }
         }
     }

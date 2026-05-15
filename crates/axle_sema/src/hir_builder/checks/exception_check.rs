@@ -75,6 +75,40 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
             self.catch_stack.pop();
             return;
         }
+        // `throw expr` — coverage check on the thrown exception's
+        // type. Only checked exceptions trigger E0005: the
+        // RuntimeException family (NullPointerException,
+        // IllegalArgumentException, …) and the Error family
+        // (OutOfMemoryError, StackOverflowError) are unchecked
+        // per the standard rules. Walks the base chain of the throw
+        // expression to decide which family applies.
+        if let HirStmtKind::Throw(e) = &stmt.kind {
+            let chain = self.thrown_name_chain(&e.ty);
+            // `throw` must target a class that descends from
+            // `Exception`. Walk the base chain; if `Exception`
+            // isn't in it, emit E0006 — bare classes (no
+            // `extends Exception`) aren't valid throw payloads.
+            // Stdlib-synthesised classes don't carry their
+            // `base` link, so we also accept any name that
+            // appears in the canonical exception list.
+            if !chain.is_empty() && !is_exception_class(&chain) {
+                let name = chain.first().cloned().unwrap_or_default();
+                self.errors
+                    .push(SemanticError::throw_non_exception(&name, e.span));
+                walk_hir_stmt(self, stmt);
+                return;
+            }
+            if !chain.is_empty()
+                && is_checked(&chain)
+                && !is_covered_chain(&chain, self.own, &self.catch_stack)
+            {
+                let name = chain.first().cloned().unwrap_or_default();
+                self.errors
+                    .push(SemanticError::unhandled_thrown_checked(&name, e.span));
+            }
+            walk_hir_stmt(self, stmt);
+            return;
+        }
         walk_hir_stmt(self, stmt);
     }
 
@@ -87,12 +121,18 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                             // Match the thrown class against the catch
                             // / throws set polymorphically — `catch
                             // (Exception e)` covers any subclass of
-                            // `Exception`, mirroring Java semantics.
+                            // `Exception`, mirroring the standard semantics.
                             // Walks `thrown`'s class `base` chain via
                             // `type_id_of_thrown` so a deep hierarchy
                             // (`IOException → Exception → Throwable`)
                             // is matched at any level.
                             let chain = self.thrown_name_chain(thrown);
+                            // Unchecked exceptions (`RuntimeException`
+                            // / `Error` family) propagate silently —
+                            // the caller doesn't need a throws clause.
+                            if !is_checked(&chain) {
+                                continue;
+                            }
                             if !is_covered_chain(&chain, self.own, &self.catch_stack) {
                                 self.errors
                                     .push(SemanticError::unhandled_exception_from_call(
@@ -174,9 +214,88 @@ fn peel_class_id(ty: &HirType) -> Option<TypeId> {
     }
 }
 
+/// `true` iff `chain` (most-derived class first, walking the
+/// `base` link upward) contains `Exception`, `Throwable`, or
+/// one of the canonical stdlib exception roots — i.e. the
+/// class is throwable per the Axle exception rule.
+///
+/// Bare classes that don't extend any exception type are
+/// rejected by the throw-must-extend-Exception sema check.
+/// Stdlib-synthesised classes don't carry their `base` link
+/// (field inheritance gap), so the canonical exception names
+/// short-circuit the walk.
+fn is_exception_class(chain: &[String]) -> bool {
+    if chain.is_empty() {
+        return false;
+    }
+    const EXCEPTION_NAMES: &[&str] = &[
+        "Exception",
+        "Throwable",
+        "Error",
+        "RuntimeException",
+        "NullPointerException",
+        "IllegalArgumentException",
+        "IllegalStateException",
+        "IndexOutOfBoundsException",
+        "ArithmeticException",
+        "ClassCastException",
+        "UnsupportedOperationException",
+        "NoSuchElementException",
+        "ConcurrentModificationException",
+        "IOException",
+        "FileNotFoundException",
+        "EOFException",
+        "SocketException",
+        "ConnectException",
+        "HttpException",
+        "InterruptedException",
+        "TimeoutException",
+        "ParseException",
+        "OutOfMemoryError",
+        "StackOverflowError",
+    ];
+    chain.iter().any(|n| EXCEPTION_NAMES.contains(&n.as_str()))
+}
+
+/// `true` iff the exception identified by `chain` (most-derived
+/// first) is **checked** per Axle's exception-family rules
+/// (see `stdlib_redesign.md` §1.9).
+///
+/// Only the `IOException` / `ParseException` / `InterruptedException`
+/// families are checked; everything else — `RuntimeException`
+/// descendants, `Error` descendants, and user-defined classes that
+/// don't inherit from any of the checked roots — is unchecked.
+/// This matches the "throws-clause optional" recommendation while
+/// keeping the diagnostic loud for the few cases where the spec
+/// requires an explicit `throws`.
+///
+/// Stdlib-synthesised classes don't carry their `base` link, so
+/// the membership is decided by name match on the entire chain
+/// rather than reachable-from-root walking. User-declared
+/// subclasses contribute their `base` chain (`thrown_name_chain`),
+/// so `class MyIo extends IOException { }` is also treated as
+/// checked.
+fn is_checked(chain: &[String]) -> bool {
+    if chain.is_empty() {
+        return false;
+    }
+    const CHECKED_ROOTS: &[&str] = &[
+        "IOException",
+        "FileNotFoundException",
+        "EOFException",
+        "SocketException",
+        "ConnectException",
+        "HttpException",
+        "ParseException",
+        "InterruptedException",
+        "TimeoutException",
+    ];
+    chain.iter().any(|n| CHECKED_ROOTS.contains(&n.as_str()))
+}
+
 /// `true` iff any name in `chain` (the thrown class plus every
 /// ancestor) appears in the function's own `throws` set or in any
-/// active `catch` frame. Polymorphic in the same direction as Java:
+/// active `catch` frame. Polymorphic upward:
 /// catching the parent covers every descendant, but catching the
 /// child does NOT cover the parent.
 fn is_covered_chain(

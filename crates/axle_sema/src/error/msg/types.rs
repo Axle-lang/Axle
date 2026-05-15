@@ -52,6 +52,15 @@ impl SemanticError {
     def_error!(invalid_cast(from: &str, to: &str) = E0001, "invalid cast: cannot cast {from} to {to}");
 
     def_error!(
+        string_concat_non_string(found: &str) = E0001,
+        "Cannot concatenate {found} with a string — no implicit \
+         conversion to `string` is available for this type",
+        hint = "Wrap the operand with one of the `std/text` stringify \
+                helpers: `i32ToString(...)`, `i64ToString(...)`, \
+                `f64ToString(...)`, `boolToString(...)`."
+    );
+
+    def_error!(
         downcast_needs_rtti(from: &str, to: &str) = E0001,
         "downcast `{from} as {to}` requires runtime type information (RTTI), \
          which Axle does not yet emit",
@@ -73,6 +82,26 @@ impl SemanticError {
     def_error!(
         vec_outside_numeric_ctx(found: &str) = E0290,
         "SIMD vector type `{found}` used outside a numeric context"
+    );
+
+    // ── Generic-class instantiation (try_instantiate) ─────────────
+
+    def_error!(
+        non_generic_class_with_type_args(name: &str) = E0001,
+        "class `{name}` is not generic; remove the `<...>` type arguments",
+        hint = "remove the type-argument list"
+    );
+
+    def_error!(
+        generic_arity_mismatch(name: &str, expected: usize, found: usize) = E0001,
+        "class `{name}` expects {expected} type argument(s), got {found}",
+        hint = "supply {expected} type argument(s) inside `<...>`"
+    );
+
+    def_error!(
+        generic_arg_no_flat_abi(name: &str, position: usize) = E0001,
+        "type argument #{position} of `{name}` has no flat ABI representation",
+        hint = "use a primitive (i32/i64/f64/string) or a class type"
     );
 
     /// `T[count]` requires a non-negative integer literal count —

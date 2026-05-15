@@ -81,7 +81,7 @@ fn test_interface_declaration() {
 #[test]
 fn test_function_no_params() {
     assert!(analyze_code(
-        "fn greet() : void { println(\"hello\"); } fn main() : void { greet(); }"
+        "fn greet() : void { Console.println(\"hello\"); } fn main() : void { greet(); }"
     )
     .is_ok());
 }
@@ -106,7 +106,7 @@ fn test_function_return_type_mismatch() {
 #[test]
 fn test_function_param_type_check() {
     let result = analyze_code(
-        "fn process(n : i32) : void { println(n); } \
+        "fn process(n : i32) : void { Console.println(n); } \
              fn main() : void { process(\"string\"); }",
     );
     assert!(result.is_err());
@@ -130,7 +130,7 @@ fn test_function_recursion() {
 fn test_nested_function_declaration() {
     assert!(analyze_code(
         "fn outer() : void { \
-               fn inner() : void { println(\"inner\"); } \
+               fn inner() : void { Console.println(\"inner\"); } \
                inner(); \
              }"
     )
@@ -156,11 +156,11 @@ fn test_nested_scope_variable_shadowing() {
                  let x : i32 = 2; \
                  { \
                    let x : i32 = 3; \
-                   println(x); \
+                   Console.println(x); \
                  } \
-                 println(x); \
+                 Console.println(x); \
                } \
-               println(x); \
+               Console.println(x); \
              }"
     )
     .is_ok());

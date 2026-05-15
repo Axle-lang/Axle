@@ -37,10 +37,10 @@ fn main() : i32 {
     let pos       : i32 = taxi(Point { x: 0 - 6, y: 8 });  // 14
     let r : Point = Point { x: p.x + 1, y: p.y - 1 };      // {4, 3}
 
-    println(plain_sum);
-    println(dot_pq);
-    println(pos);
-    println(r.x + r.y);
+    Console.println(plain_sum);
+    Console.println(dot_pq);
+    Console.println(pos);
+    Console.println(r.x + r.y);
 
     if (plain_sum != 7)        { exit(101); }
     if (dot_pq != 11)          { exit(102); }

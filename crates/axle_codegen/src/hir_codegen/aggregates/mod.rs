@@ -24,7 +24,7 @@ mod tuple;
 pub(super) use array::{array_init, array_repeat};
 pub(super) use scoped_path::scoped_path;
 pub(super) use this_expr::this_expr;
-pub(super) use tuple::tuple_init;
+pub(super) use tuple::{tuple_access, tuple_init};
 
 #[cfg(test)]
 mod tests {
@@ -35,6 +35,79 @@ mod tests {
         HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
     };
     use inkwell::context::Context;
+
+    /// `(10, 20, 30).1` must lower to an `extractvalue` of the
+    /// loaded tuple struct at index 1 — no GEP, no bounds branch.
+    /// (`compile_hir_to_module` emits unoptimised IR, so the
+    /// constant doesn't fold here — the shape is what matters.)
+    #[test]
+    fn tuple_access_lowers_to_extractvalue() {
+        let mk_int = |n: i64| {
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::IntLiteral(n),
+            )
+        };
+        let tuple_ty = HirType::Tuple(vec![HirType::I32, HirType::I32, HirType::I32]);
+        let tuple = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            tuple_ty,
+            HirExprKind::TupleInit(vec![mk_int(10), mk_int(20), mk_int(30)]),
+        );
+        let access = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::TupleAccess {
+                base: Box::new(tuple),
+                index: 1,
+            },
+        );
+        let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "pick".into(),
+            params: vec![],
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(access)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::default(),
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("extractvalue { i32, i32, i32 } %tuple.load, 1"),
+            "tuple.1 must lower via `extractvalue … %tuple.load, 1` — IR was:\n{}",
+            ir,
+        );
+        assert!(
+            ir.contains("ret i32 %tuple.elem"),
+            "the extracted element must be the returned value — IR was:\n{}",
+            ir,
+        );
+    }
 
     /// Regression: `Color::Blue` on `enum Color { Red, Green, Blue }`
     /// must lower to the variant's index (2), not `i32 0`.
@@ -92,6 +165,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::default(),
         };
         hir.push_function(f);
         let ctx = Context::create();
@@ -170,6 +244,8 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+
+            inline_hint: axle_hir::InlineHint::default(),
         };
         hir.push_function(mk_fn("ok", ok));
         hir.push_function(mk_fn("fail", fail));
@@ -224,6 +300,8 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+
+            inline_hint: axle_hir::InlineHint::default(),
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);

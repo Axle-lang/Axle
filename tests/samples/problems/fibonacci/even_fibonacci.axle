@@ -14,5 +14,5 @@ fn main() : void {
         a = b;
         b = next;
     }
-    println(total);
+    Console.println(total);
 }

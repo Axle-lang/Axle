@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// Smoke-test the std/concurrent lock primitives.
+use std::concurrent::ReentrantLock;
+use std::concurrent::ReadWriteLock;
+
+fn main() : i32 {
+    // `ReentrantLock` is backed by parking_lot's raw reentrant
+    // mutex: `lock()` / `unlock()` are explicit, paired calls and
+    // `isLocked()` reflects real state. Reentrant — the owning
+    // thread may `lock()` repeatedly and unlocks a matching count.
+    let lock : ReentrantLock = new ReentrantLock()
+    lock.lock()
+    lock.lock()
+    if (!lock.isLocked()) { return 1; }
+    lock.unlock()
+    lock.unlock()
+    if (lock.isLocked()) { return 2; }
+    if (!lock.tryLock()) { return 3; }
+    lock.unlock()
+
+    let rw : ReadWriteLock = new ReadWriteLock()
+    rw.readLock()
+    rw.readUnlock()
+    if (!rw.tryWriteLock()) { return 4; }
+    rw.writeUnlock()
+    return 0;
+}

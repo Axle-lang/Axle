@@ -2,52 +2,73 @@
 # into every user file. Serialised into `stdlib_meta.bin` at build
 # time and embedded in `axle.exe`.
 #
+# Module paths mirror the on-disk group/stem layout under
+# `axle_stdlib/axle/` (e.g. `std/text/regex` for
+# `axle/text/regex.axle`). The FFI mangling keys on the stem
+# alone, so the group prefix is a user-facing organisation only.
+#
 # Schema:
 #   [free_functions]     — stdlib free fns auto-visible to user code
 #   [types]              — stdlib types auto-resolvable by bare name
 #   [internal]           — compiler-lowered stdlib fns (prefix __)
+#
+# ── Prelude policy ──────────────────────────────────────────────
+# The prelude is the *language vocabulary*, not the library. What
+# stays auto-imported:
+#   - the exception hierarchy (so `throws X` resolves bare),
+#   - `String` (a language primitive),
+#   - the system/process facades — `Console`, `System`, `Math`,
+#     `Random`, `ProcessBuilder` and the integer-typed system /
+#     process free fns.
+# Everything else — collections (`HashMap`, `ArrayList`, …), I/O
+# streams, net, concurrent sync primitives, regex, time, boxing
+# wrappers, `Pair` / `Optional` / `Path` — is *library* and needs
+# an explicit `use std::<module>::<Name>;`.
 
 [free_functions]
-# I/O
-print    = "std/io"
-println  = "std/io"
 
 # System — runtime constants & primitives. Only the
 # primitive-typed natives are auto-imported. The string-returning
 # helpers (osName / osArch / *Separator) stay reachable via
-# `use std::system::osName` until the AxleString return ABI is
-# aligned with Axle's `string == i8*` representation.
+# `use std::system::osName` until the AxleString return
+# ABI is aligned with Axle's `string == i8*` representation.
 exit             = "std/system"
 sleep            = "std/system"
 now              = "std/system"
 nanoTime         = "std/system"
 
-# Process — argv / cwd / env / pid (refonte stdlib §3 option C).
+# Process — argv / cwd / env / pid.
 # Same caveat: the string-arg / string-return entries (cwd,
-# getEnv, setEnv, etc.) stay reachable via `use std::process`
+# getEnv, setEnv, etc.) stay reachable via `use std::system::process`
 # until the FFI marshalling for strings is unified. The
 # integer-only members ship in the prelude today.
-argc             = "std/process"
-hasEnv           = "std/process"
-pid              = "std/process"
-parentPid        = "std/process"
-processExit      = "std/process"
-processAbort     = "std/process"
+argc             = "std/system/process"
+hasEnv           = "std/system/process"
+pid              = "std/system/process"
+parentPid        = "std/system/process"
+# `exit` (std/system/system) covers process termination in the
+# prelude. `Process.exit` / `Process.abort` stay reachable via
+# `use std::system::process` for the class-form spelling.
+
+# Math / Random / Time free fns are NOT auto-imported. Bare names
+# like `pow`, `round`, `floor`, `seed`, `sin` are too common in
+# user code (cf. tests/samples/problems/arithmetic/integer_pow.axle
+# which redefines `pow`). Use the class-form facade (`Math.sqrt`,
+# `Random.nextI32`) — those classes ARE in the prelude — or
+# `use std::numeric::math;`.
 
 [types]
-String      = "std/io"
-Array       = "std/collections"
-ArrayList   = "std/collections"
-HashMap     = "std/collections"
-HashSet     = "std/collections"
-Future      = "std/concurrent"
-AsyncFuture = "std/concurrent"
+Console     = "runtime/console"
+String      = "std/text"
 
-# Exception hierarchy — std/lang §refonte. Each marker class
-# extends `Exception` (today without inheriting fields, see
-# `lang.axle` for the limitation). They're kept in the prelude
-# so `throws IOException` resolves without an explicit `use`.
-Exception                     = "std/lang"
+# Exception hierarchy. `Object` / `Throwable` / `Exception` (root)
+# live in `runtime/lang` (axle_runtime crate); the stdlib subclasses
+# under `std/lang/lang` extend them. Kept in the prelude so
+# `throws IOException` resolves without an explicit `use`.
+Object                        = "runtime/lang"
+Throwable                     = "runtime/lang"
+Exception                     = "runtime/lang"
+Error                         = "runtime/lang"
 RuntimeException              = "std/lang"
 IllegalArgumentException      = "std/lang"
 IllegalStateException         = "std/lang"
@@ -68,10 +89,67 @@ InterruptedException          = "std/lang"
 TimeoutException              = "std/lang"
 ParseException                = "std/lang"
 
+# Library types that USED to be auto-imported and now need an
+# explicit `use`:
+#   Array / ArrayList / HashMap / HashSet
+#       → `use std::collections::HashMap;`
+#   Pair / Optional
+#       → `use std::core::util::Pair;`
+#   Path
+#       → `use std::io::path::Path;`
+#   Future / AsyncFuture
+#       → `use std::concurrent::Future;`
+
+# Classes the compiler treats as built-in.
+#
+# A class listed here gets two superpowers, both data-driven from
+# this map (no per-method enumeration, no class names hardcoded
+# in sema/codegen) :
+#
+#   1. **Auto-loaded** : the user-compilation sema synthesises
+#      the class eagerly so user code reaches it by bare name —
+#      no `use std::module::ClassName;` required.
+#   2. **Builtin-method routing** : when user code calls
+#      `Class.method(args)`, sema looks up the `__`-prefixed
+#      dispatch id (`__println`, `__print`, …) ; if it exists,
+#      the call lowers through the codegen's typed-variadic
+#      dispatch instead of an FFI-symbol-per-overload. Methods
+#      that don't match fall through to the regular handle FFI.
+#
+# The `__` prefix on the dispatch ids — combined with the
+# reserved-prefix rule on user identifiers — means the
+# unsuffixed names (`println`, `print`) genuinely do not exist
+# in the user namespace : `id_for("println")` returns `None`,
+# so there is nothing to "mask". `println(x)` outside
+# `Console.println(x)` surfaces as
+# `E0002 Undefined function: println`.
+#
+# Only the system/process facades stay here. Library classes need
+# an explicit `use`:
+#   Integer/Long/Double/Boolean → `use std::text::boxing::Integer;`
+#   StringBuilder / Scanner     → `use std::text::StringBuilder;` …
+#   Pattern                     → `use std::text::regex::Pattern;`
+#   LocalDateTime               → `use std::time::datetime::LocalDateTime;`
+#   FileInputStream / …         → `use std::io::FileInputStream;` …
+#   HttpRequest / InetAddress   → `use std::net::HttpRequest;` …
+#   CountDownLatch / Semaphore  → `use std::concurrent::Semaphore;` …
+[builtin_classes]
+Console = "runtime/console"
+
+# Static-utility facades — the class-form surface
+# (`Math.sqrt`, `System.now`, `Random.nextI32`).
+Math    = "std/numeric/math"
+System  = "std/system"
+Random  = "std/numeric/random"
+
+# Process spawning and inspection.
+ProcessBuilder = "std/system/process"
+Process        = "std/system/process"
+
 [internal]
 "__spawn_task"        = "std/concurrent"
 "__await_future"      = "std/concurrent"
 "__make_async_future" = "std/concurrent"
-"__string_concat"     = "std/io"
+"__string_concat"     = "std/text"
 "__array_index_get"   = "std/collections"
 "__array_index_set"   = "std/collections"

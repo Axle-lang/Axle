@@ -1,0 +1,109 @@
+/// Collections framework — generic List / Map / Set over the four
+/// ABI mono dimensions (`i32` / `i64` / `f64` / `string`).
+///
+/// Per-T monomorphisation: sema clones each method per
+/// instantiation and mangles FFI symbols through
+/// `axle_common::abi::stdlib_symbol::mangle_generic_method`. The
+/// Rust side ships one `#[axle_native]` symbol per mono dim — e.g.
+/// `__axle_stdlib_collections_ArrayList_i32_add`. See
+/// `native/collections/generic.rs` for the storage trait + macro
+/// fan-out.
+
+// ============ INTERFACES (documentation today; functional once
+// interface dispatch lands) ============
+
+interface Iterator<T> {
+    hasNext() : boolean;
+    next() : T;
+}
+
+interface Collection<T> {
+    add(element : T) : boolean;
+    remove(element : T) : boolean;
+    clear() : void;
+    contains(element : T) : boolean;
+    size() : i32;
+    isEmpty() : boolean;
+}
+
+interface List<T> {
+    add(element : T) : boolean;
+    get(index : i32) : T throws IndexOutOfBoundsException;
+    set(index : i32, element : T) : T throws IndexOutOfBoundsException;
+    removeAt(index : i32) : T throws IndexOutOfBoundsException;
+    indexOf(element : T) : i32;
+    contains(element : T) : boolean;
+    size() : i32;
+    isEmpty() : boolean;
+    clear() : void;
+}
+
+interface Set<T> {
+    add(element : T) : boolean;
+    remove(element : T) : boolean;
+    contains(element : T) : boolean;
+    size() : i32;
+    isEmpty() : boolean;
+    clear() : void;
+}
+
+interface Map<K, V> {
+    put(key : K, value : V) : void;
+    get(key : K) : V throws NoSuchElementException;
+    remove(key : K) : boolean;
+    containsKey(key : K) : boolean;
+    size() : i32;
+    isEmpty() : boolean;
+    clear() : void;
+}
+
+// ============ ARRAYLIST ============
+
+class ArrayList<T> {
+    handle : i64,
+
+    native fn add(value : T) : void;
+    native fn get(index : i32) : T throws IndexOutOfBoundsException;
+    native fn set(index : i32, value : T) : T throws IndexOutOfBoundsException;
+    native fn removeAt(index : i32) : T throws IndexOutOfBoundsException;
+    native fn indexOf(value : T) : i32;
+    native fn contains(value : T) : boolean;
+    native fn size() : i32;
+    native fn isEmpty() : boolean;
+    native fn clear() : void;
+}
+
+// ============ HASHSET ============
+
+class HashSet<T> {
+    handle : i64,
+
+    native fn add(value : T) : boolean;
+    native fn remove(value : T) : boolean;
+    native fn contains(value : T) : boolean;
+    native fn size() : i32;
+    native fn isEmpty() : boolean;
+    native fn clear() : void;
+}
+
+// ============ HASHMAP ============
+//
+// `get(K) -> V throws NoSuchElementException` instead of Java's
+// `V | null` because Axle's V slot is non-nullable. Use
+// `containsKey` first when absence is expected. `remove` returns
+// `boolean` rather than the prior value for the same reason.
+//
+// `K = f64` is unsupported: NaN-keys and float-precision-as-equality
+// are footguns Java users hit constantly. Use i64 or string instead.
+
+class HashMap<K, V> {
+    handle : i64,
+
+    native fn put(key : K, value : V) : void;
+    native fn get(key : K) : V throws NoSuchElementException;
+    native fn remove(key : K) : boolean;
+    native fn containsKey(key : K) : boolean;
+    native fn size() : i32;
+    native fn isEmpty() : boolean;
+    native fn clear() : void;
+}

@@ -95,6 +95,7 @@ fn struct_init_and_field_access_compile() {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     };
     hir.push_function(f);
     let ctx = Context::create();
@@ -126,6 +127,9 @@ fn heap_alloc_invokes_registered_constructor() {
             span: Span::dummy(),
         }],
         methods: vec![],
+        type_params: vec![],
+        type_args: vec![],
+        template_id: None,
     });
 
     // Ctor `Box::__ctor(self : ptr<Box>, v : i32) { }`.
@@ -142,6 +146,7 @@ fn heap_alloc_invokes_registered_constructor() {
                 span: Span::dummy(),
                 noalias: false,
                 slot_class: axle_hir::SlotClass::default(),
+                abi_attrs: axle_hir::ParamAbiAttrs::default(),
             },
             HirParameter {
                 id: axle_hir::ParamId::new(1),
@@ -151,6 +156,7 @@ fn heap_alloc_invokes_registered_constructor() {
                 span: Span::dummy(),
                 noalias: false,
                 slot_class: axle_hir::SlotClass::default(),
+                abi_attrs: axle_hir::ParamAbiAttrs::default(),
             },
         ],
         return_type: HirType::Unit,
@@ -165,6 +171,7 @@ fn heap_alloc_invokes_registered_constructor() {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     };
     hir.push_function(ctor);
 
@@ -198,6 +205,7 @@ fn heap_alloc_invokes_registered_constructor() {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     };
     hir.push_function(make);
 
@@ -249,6 +257,7 @@ fn malloc_array_lowers_to_heap_not_stack() {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -314,6 +323,7 @@ fn index_array_uses_two_index_gep() {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -411,6 +421,7 @@ fn heap_ptr_load_is_cached_within_block() {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);

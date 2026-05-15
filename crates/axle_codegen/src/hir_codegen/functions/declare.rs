@@ -88,23 +88,33 @@ fn apply_purity_attrs<'ctx, 'hir>(
     }
 }
 
-/// Attach LLVM's `nounwind` function attribute when sema's
-/// `may_throw` analysis proved this function never propagates an
-/// exception. Without the attribute, every call site downstream
-/// must assume the callee may unwind — blocking inlining
-/// decisions, fold-across-call CSE, and unwind-table elision.
+/// Attach LLVM's `nounwind` function attribute. Without it every
+/// call site downstream must assume the callee may unwind —
+/// blocking inlining decisions, fold-across-call CSE, and
+/// unwind-table elision.
 ///
-/// The attribute is propagated **only** for non-native functions
-/// absent from `program.may_throw`; native FFI bodies are
-/// conservatively kept on the may-throw side (sema marks them
-/// as such), and missing analysis (empty may_throw set on a
-/// pre-pass HIR) means leave the attribute off.
+/// Two sources of `nounwind`:
+///
+/// - **Native FFI fns** (`is_native`) are *always* `nounwind`, on
+///   two independent grounds: (1) Axle has no LLVM-level unwinding —
+///   a "throw" from a native shim stashes a thread-local and
+///   **returns normally** (the polling model, see
+///   `exceptions::post_call_check`); the `throws` clause drives that
+///   poll, never stack unwinding. (2) `#[axle_native]` expands to a
+///   plain `extern "C"` fn, and since Rust 1.81 a `panic!` inside an
+///   `extern "C"` fn **aborts** the process — it cannot unwind out
+///   across the boundary. So `nounwind` holds in every build
+///   profile, not just `panic = "abort"` release builds.
+/// - **Axle fns** absent from `program.may_throw`. A missing
+///   analysis (empty set on a pre-pass HIR) leaves the attribute
+///   off, conservatively.
 fn apply_nounwind_if_pure<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     llvm_fn: inkwell::values::FunctionValue<'ctx>,
     f: &HirFunction,
 ) {
     if f.is_native {
+        attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_NOUNWIND);
         return;
     }
     if cg.callee_may_throw(f.id) {

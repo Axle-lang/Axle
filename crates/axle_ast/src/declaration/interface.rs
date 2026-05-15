@@ -9,6 +9,12 @@ pub struct InterfaceDecl {
     pub name: String,
     pub methods: Vec<InterfaceMethod>,
     pub generic_params: Vec<GenericParam>,
+    /// Parent interfaces named after `extends`. Multiple parents
+    /// are comma-separated (`interface X extends A, B { ... }`).
+    /// Method inheritance from parents is **not yet** wired —
+    /// today the field is captured for forward-compat and for
+    /// `try-resources` / `Closeable` discovery.
+    pub extends: Vec<AxleType>,
 }
 
 #[derive(Debug, Clone)]

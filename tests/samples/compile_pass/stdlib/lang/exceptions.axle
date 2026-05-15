@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// Smoke-test the exception hierarchy: a user-declared exception
+// extends `Exception` (mandatory per the throw-must-extend-Exception
+// sema rule); the same flow works with the stdlib's checked
+// `IOException` family.
+
+class MyError extends Exception {
+    constructor() { }
+}
+
+fn raise_user() : void {
+    throw new MyError()
+}
+
+fn raise_io() : void throws IOException {
+    throw new IOException()
+}
+
+fn main() : i32 {
+    let caught_user : i32 = 0;
+    try {
+        raise_user()
+    } catch (MyError e) {
+        caught_user = 1;
+    }
+    if (caught_user != 1) { return 1; }
+
+    let caught_io : i32 = 0;
+    try {
+        raise_io()
+    } catch (IOException e) {
+        caught_io = 1;
+    }
+    if (caught_io != 1) { return 2; }
+    return 0;
+}

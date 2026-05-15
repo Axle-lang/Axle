@@ -1,0 +1,67 @@
+// EXPECTED_EXIT: 0
+// Intensive HashSet benchmark — shared logic with hashset_intensive.cpp
+// and hashset_intensive.rs (run via `axle bench --compare cpp,rust`).
+//
+// Workload:
+//   1. 2,000,000 inserts into a HashSet<i64>, keys drawn from an
+//      800k space by a deterministic LCG — heavy dedup + rehash
+//      pressure (~800k live entries).
+//   2. 2,000,000 contains() probes over a 1.6M space (~50% miss rate)
+//      accumulating a checksum that depends on membership.
+//   3. 500,000 LCG-driven remove() calls followed by 500,000
+//      LCG-driven add() calls — exercises the delete + re-add path.
+// The three printed lines (size after inserts, checksum, size after
+// the remove/add cycle) must be byte-identical across all three
+// languages.
+
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let inserts  : i64 = 2000000;
+    let probes   : i64 = 2000000;
+    let cycles   : i64 = 500000;
+    let keyspace : i64 = 800000;
+    let probespace : i64 = 1600000;
+
+    let s : HashSet<i64> = new HashSet<i64>();
+
+    let seed : i64 = 12345;
+    let i : i64 = 0;
+    while (i < inserts) {
+        seed = (seed * 48271) % 2147483647;
+        s.add(seed % keyspace);
+        i = i + 1;
+    }
+    Console.printlnI64(s.size());
+
+    let checksum : i64 = 0;
+    let j : i64 = 0;
+    while (j < probes) {
+        let probe : i64 = (j * 31) % probespace;
+        if (s.contains(probe)) {
+            checksum = checksum + probe;
+        } else {
+            checksum = checksum + 1;
+        }
+        j = j + 1;
+    }
+    Console.printlnI64(checksum);
+
+    let seed_rm : i64 = 99999;
+    let r : i64 = 0;
+    while (r < cycles) {
+        seed_rm = (seed_rm * 48271) % 2147483647;
+        s.remove(seed_rm % keyspace);
+        r = r + 1;
+    }
+
+    let seed_add : i64 = 77777;
+    let p : i64 = 0;
+    while (p < cycles) {
+        seed_add = (seed_add * 48271) % 2147483647;
+        s.add(seed_add % keyspace);
+        p = p + 1;
+    }
+    Console.printlnI64(s.size());
+    return 0;
+}

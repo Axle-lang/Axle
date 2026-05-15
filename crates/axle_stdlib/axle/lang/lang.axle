@@ -1,0 +1,78 @@
+// std/lang — exception subclass cascade.
+//
+// `Object` / `Throwable` / `Exception` (the roots) live in
+// `runtime/lang` (axle_runtime). This file only carries the
+// stdlib-level subclass hierarchy : `RuntimeException` for
+// unchecked-style errors, `IOException` for the I/O branch, and
+// the standalone `InterruptedException` / `TimeoutException` /
+// `ParseException` checked errors.
+//
+//   class IoError extends Exception {
+//       path: string,
+//       constructor(c: i32, m: string, p: string) {
+//           super(c, m)
+//           this.path = p
+//       }
+//   }
+//
+// Codegen's compile-time dispatch compares class ids exactly, so a
+// `catch (Exception e)` only catches values whose static type IS
+// `Exception` — subclass dispatch is queued behind RTTI /
+// landing-pad work (Priority 1 in `.claude/roadmap/remaining.md`).
+//
+// **Field inheritance** (S1-13): a class with no own declared fields
+// inherits its immediate base's field layout automatically. So
+// `class IOException extends Exception { }` gets `code` / `message`
+// from `Exception` — `e.code` and `e.message` resolve correctly in
+// catch blocks. Constructor inheritance is a separate follow-up;
+// until then, subclasses that need a ctor must declare one explicitly
+// that assigns the inherited fields (e.g. `this.code = c`).
+
+// ─── Runtime exceptions (unchecked-style branch).
+//    The checked/unchecked distinction is enforced
+//    structurally here : every type in this branch transitively
+//    extends `RuntimeException`, so a sema rule can match on the
+//    chain ancestor without a separate flag. ─────────────────
+
+class RuntimeException extends Exception { }
+
+class IllegalArgumentException extends RuntimeException { }
+
+class IllegalStateException extends RuntimeException { }
+
+class NullPointerException extends RuntimeException { }
+
+class IndexOutOfBoundsException extends RuntimeException { }
+
+class ArithmeticException extends RuntimeException { }
+
+class ClassCastException extends RuntimeException { }
+
+class UnsupportedOperationException extends RuntimeException { }
+
+class NoSuchElementException extends RuntimeException { }
+
+class ConcurrentModificationException extends RuntimeException { }
+
+// ─── Checked exceptions — IO branch and other top-level checked
+//    types. Subclasses of `IOException` form a nested chain so
+//    `catch (IOException)` will (once landing-pad RTTI is wired)
+//    catch `FileNotFoundException` / `EOFException` / etc. ───────
+
+class IOException extends Exception { }
+
+class FileNotFoundException extends IOException { }
+
+class EOFException extends IOException { }
+
+class SocketException extends IOException { }
+
+class ConnectException extends IOException { }
+
+class HttpException extends IOException { }
+
+class InterruptedException extends Exception { }
+
+class TimeoutException extends Exception { }
+
+class ParseException extends Exception { }

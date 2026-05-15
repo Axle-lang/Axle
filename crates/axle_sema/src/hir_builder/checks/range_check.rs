@@ -107,6 +107,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::default(),
         };
         let mut p = HirProgram::new();
         p.push_function(f);

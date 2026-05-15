@@ -47,9 +47,24 @@ fn collect_samples() -> Vec<(String, PathBuf)> {
 #[test]
 fn test_codegen_compile_pass_samples() {
     use axle_codegen::Compiler;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_lexer::tokenize;
     use axle_parser::Parser;
     use axle_sema::{analyze_with_opts, AnalyzeOptions};
+
+    // Mirror the CLI's metadata merge so codegen samples that
+    // `use std::xxx::yyy;` see a resolved Function target
+    // (instead of the OpaqueImport sentinel codegen rejects).
+    let mut stdlib_meta: StdlibMetadata =
+        bincode::deserialize(axle_stdlib::STDLIB_METADATA).expect("stdlib_meta.bin must decode");
+    if !axle_runtime::RUNTIME_METADATA.is_empty() {
+        if let Ok(runtime) = bincode::deserialize::<StdlibMetadata>(axle_runtime::RUNTIME_METADATA)
+        {
+            let mut modules = runtime.modules;
+            modules.extend(std::mem::take(&mut stdlib_meta.modules));
+            stdlib_meta.modules = modules;
+        }
+    }
 
     let samples = collect_samples();
     let mut passed = 0;
@@ -70,7 +85,10 @@ fn test_codegen_compile_pass_samples() {
                         let mut parser = Parser::new(tokens);
                         match parser.parse_program() {
                             Ok(program) => {
-                                match analyze_with_opts(&program, AnalyzeOptions::for_user()) {
+                                match analyze_with_opts(
+                                    &program,
+                                    AnalyzeOptions::with_stdlib(&stdlib_meta),
+                                ) {
                                     Ok(hir) => {
                                         match Compiler::new("sample").compile_hir_to_ir_str(&hir) {
                                             Ok(_) => {

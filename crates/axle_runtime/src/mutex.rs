@@ -2,7 +2,7 @@
 //!
 //! ## Semantics
 //!
-//! Per-key **re-entrant** blocking mutex, matching Java's
+//! Per-key **re-entrant** blocking mutex with
 //! `synchronized` semantics: a thread that already owns a lock can
 //! re-enter it without blocking; a different thread that attempts to
 //! acquire the same key blocks until the owner's reentrance counter
@@ -133,12 +133,14 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
         match map.get(&key) {
             Some(e) => e.clone(),
             None => {
-                // Can't `debug_assert!` here — we're inside an
-                // `extern "C"` fn and a panic can't unwind across
-                // the FFI boundary on MSVC (the runtime aborts with
-                // STATUS_STACK_BUFFER_OVERRUN). Stderr + no-op is
-                // the only observable option.
-                eprintln!("axle_mutex_unlock: no matching lock for ptr {key:#x}");
+                // Drop the map lock before raising — `axle_native_throw`
+                // touches thread-local state and must not run while the
+                // global registry lock is held.
+                drop(map);
+                crate::marshal::raise(
+                    axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+                    "axle_mutex_unlock: unknown mutex key (double-unlock?)",
+                );
                 return;
             }
         }
@@ -146,7 +148,10 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
 
     let tid = axle_thread_id();
     if entry.owner_tid.load(Ordering::Acquire) != tid {
-        eprintln!("axle_mutex_unlock: unlock called by non-owner for ptr {key:#x}");
+        crate::marshal::raise(
+            axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+            "axle_mutex_unlock: unlock called by non-owner thread",
+        );
         return;
     }
     let prev = entry.reentries.fetch_sub(1, Ordering::AcqRel);

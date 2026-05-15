@@ -34,6 +34,65 @@ use axle_hir::{ArraySize, FunctionSig, HirType};
 ///
 /// `span` is used to locate error diagnostics (e.g. `Inferred` leak).
 pub fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> HirType {
+    // Lazy stdlib-class synthesis: walk the `AxleType` tree
+    // collecting every `Named { name }` reference and synthesise
+    // each from stdlib metadata before the read-only resolver
+    // runs. Lets user code write `throws IOException` /
+    // `catch (ParseException e)` / `class MyErr extends Exception`
+    // without an explicit `use std::lang::Exception;` —
+    // resolution stays driven by the metadata rather than a
+    // hardcoded list. Cheap: `synthesize` early-returns when the
+    // class is already registered, and the visitor never touches
+    // primitives.
+    let mut pending: Vec<String> = Vec::new();
+    collect_named_refs(ty, &mut pending);
+    for name in pending {
+        // Type-param names shadow user/stdlib types. Skip
+        // synthesis: `T` in `class Box<T>` must not trigger a
+        // stdlib lookup that might match a coincident class name.
+        if ctx.lookup_type_param(&name).is_some() {
+            continue;
+        }
+        if ctx.naming.ids.lookup_type(&name).is_some() {
+            continue;
+        }
+        if let Some((module_path, _)) = ctx.stdlib_meta.find_class_any_module(&name) {
+            if !ctx.stdlib_meta.is_prelude_auto_visible(&name) && !ctx.is_stdlib_module {
+                // Non-prelude library type — require explicit `use`.
+                // Synthesise anyway to suppress cascading diagnostics.
+                let module_path = module_path.to_owned();
+                ctx.err(SemanticError::stdlib_type_needs_use(
+                    &name,
+                    &module_path,
+                    span,
+                ));
+            }
+            let _ = super::stdlib_class::synthesize(ctx, &name, span);
+        }
+    }
+    // Type-param scope intercept: walk the AST tree and rewrite
+    // every `Named { name }` whose `name` is in scope into the
+    // `TypeParam` HIR variant. Done before the read-only resolver
+    // so we don't have to thread the scope into `resolve_type_in`.
+    if !ctx.type_param_scope.is_empty() {
+        if let Some(ty_hir) = resolve_with_type_params(ctx, ty) {
+            return ty_hir;
+        }
+    }
+    // Generic-class instantiation: if the AST type is `Name<args>`
+    // where `Name` is a generic class, resolve the args, build
+    // (or retrieve cached) the instantiation, and return a
+    // `User(instantiation_id)` reference. Falls through to the
+    // standard resolver for non-generic uses.
+    if let AxleType::Named { name, generic_args } = ty {
+        if !generic_args.is_empty() {
+            if let Some(instance) =
+                super::stdlib_class::try_instantiate(ctx, name, generic_args, span)
+            {
+                return instance;
+            }
+        }
+    }
     resolve_type_in(
         &ctx.naming.ids,
         &ctx.naming.sigs,
@@ -42,6 +101,79 @@ pub fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> HirType {
         ty,
         span,
     )
+}
+
+/// If `ty` references any in-scope type-parameter name, lower
+/// directly to the `TypeParam` form. Returns `None` when the AST
+/// type contains no scope-matching `Named`, letting the caller fall
+/// through to the standard resolver. Walks structurally — pointer,
+/// nullable, range, future, async-future wrappers — so `T*`, `T?`,
+/// `Future<T>` all surface their `T` correctly.
+///
+/// **Composites NOT walked** here: `Array<T>` / `Tuple<..., T>` /
+/// `Function<T>` / generic-class `Foo<T>`. They have no flat ABI
+/// representation today (caller must use `ArrayList<T>` style
+/// instead), so this walker treats them as leaves and the standard
+/// resolver path handles them (which currently surfaces an
+/// unknown-name diagnostic for the bare `T`).
+fn resolve_with_type_params(ctx: &mut LowerCtx, ty: &AxleType) -> Option<HirType> {
+    match ty {
+        AxleType::Named { name, generic_args } if generic_args.is_empty() => {
+            ctx.lookup_type_param(name).map(HirType::TypeParam)
+        }
+        AxleType::Pointer(inner) => {
+            resolve_with_type_params(ctx, inner).map(|i| HirType::HeapOwned(Box::new(i)))
+        }
+        AxleType::Nullable(inner) => {
+            resolve_with_type_params(ctx, inner).map(|i| HirType::Nullable(Box::new(i)))
+        }
+        AxleType::Range(inner) => {
+            resolve_with_type_params(ctx, inner).map(|i| HirType::Range(Box::new(i)))
+        }
+        AxleType::Future(inner) => {
+            resolve_with_type_params(ctx, inner).map(|i| HirType::Future(Box::new(i)))
+        }
+        AxleType::AsyncFuture(inner) => {
+            resolve_with_type_params(ctx, inner).map(|i| HirType::AsyncFuture(Box::new(i)))
+        }
+        _ => None,
+    }
+}
+
+/// Walk an `AxleType` tree and collect every `Named { name }` it
+/// contains (including nested in `Pointer` / `Array` / `Nullable` /
+/// `Range` / `Future` / `Tuple` / `Function` wrappers).
+fn collect_named_refs(ty: &AxleType, out: &mut Vec<String>) {
+    match ty {
+        AxleType::Named { name, generic_args } => {
+            out.push(name.clone());
+            for g in generic_args {
+                collect_named_refs(g, out);
+            }
+        }
+        AxleType::Pointer(inner)
+        | AxleType::Nullable(inner)
+        | AxleType::Range(inner)
+        | AxleType::Future(inner)
+        | AxleType::AsyncFuture(inner) => collect_named_refs(inner, out),
+        AxleType::Array { element_type, .. } => collect_named_refs(element_type, out),
+        AxleType::Tuple(elems) => {
+            for e in elems {
+                collect_named_refs(e, out);
+            }
+        }
+        AxleType::Function {
+            params,
+            return_type,
+            ..
+        } => {
+            for p in params {
+                collect_named_refs(p, out);
+            }
+            collect_named_refs(return_type, out);
+        }
+        _ => {}
+    }
 }
 
 /// Resolve like [`resolve_type`], but **swallow** any diagnostic

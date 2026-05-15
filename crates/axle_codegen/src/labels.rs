@@ -182,6 +182,7 @@ pub const LL_REFCOUNT_DEC: &str = "rc.dec";
 
 // ── Aggregates ───────────────────────────────────────────────────────────────
 pub const LL_TUPLE_LOAD: &str = "tuple.load";
+pub const LL_TUPLE_EXTRACT: &str = "tuple.elem";
 pub const LL_ARR_LOAD: &str = "arr.load";
 
 // ── Range<T> struct lowering ─────────────────────────────────────────────────

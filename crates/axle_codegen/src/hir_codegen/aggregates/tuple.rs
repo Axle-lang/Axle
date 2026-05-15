@@ -1,4 +1,5 @@
-//! `(a, b, c)` tuple literal lowering — alloca, populate, load.
+//! `(a, b, c)` tuple literal lowering — alloca, populate, load —
+//! plus `tuple.N` element reads via `extractvalue`.
 
 use super::super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -27,5 +28,22 @@ pub(in crate::hir_codegen) fn tuple_init<'ctx, 'hir>(
     cg.mcg
         .builder
         .build_load(llvm_ty, alloca, labels::LL_TUPLE_LOAD)
+        .map_err(Into::into)
+}
+
+/// `tuple.N` — read element `index` out of a tuple value.
+///
+/// Sema has already proven `base` has a `HirType::Tuple` whose
+/// arity covers `index`, so the LLVM aggregate is a struct value
+/// and `extractvalue` is unconditional — no GEP, no bounds branch.
+pub(in crate::hir_codegen) fn tuple_access<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    base: &HirExpr,
+    index: u32,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let agg = cg.lower_expr(base)?.into_struct_value();
+    cg.mcg
+        .builder
+        .build_extract_value(agg, index, labels::LL_TUPLE_EXTRACT)
         .map_err(Into::into)
 }

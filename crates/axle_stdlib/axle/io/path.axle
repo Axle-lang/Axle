@@ -1,0 +1,69 @@
+// std/path — handle-based file-system path.
+//
+// `Path` is the single OO surface for file-system locations.
+// Methods chain — `.parent()`, `.join(name)` — and only round-trip
+// through `string` at the boundaries (`.toString()` for display,
+// `Path.from(s)` to construct from a literal).
+//
+// Read / write helpers live as Path methods so user code reads
+// like `path.writeText(content)` without juggling free-fn
+// argument order. The pure-string `std/fs` helpers were removed
+// in favour of this class.
+
+class Path {
+    handle : i64,
+
+    // ─── Construction (static-style — sema dispatches
+    //    `Path.method(...)` as `(new Path()).method(...)`) ────
+
+    // Build a `Path` from a raw string literal — the canonical
+    // entry point. (`of` is a reserved keyword in Axle so the
+    // method is named `from` instead.)
+    native fn from(s : string) : Path;
+
+    // Current working directory.
+    native fn cwd() : Path;
+
+    // Path to the currently running executable.
+    native fn exe() : Path;
+
+    // ─── Navigation — each method returns a new `Path`. The
+    //    receiver is unchanged. ─────────────────────────────
+    native fn parent() : Path;
+    native fn join(part : string) : Path;
+    native fn fileName() : string;
+    native fn extension() : string;
+    native fn stripExtension() : Path;
+    native fn normalize() : Path;
+    native fn isAbsolute() : boolean;
+
+    // Display — converts the handle back to a `string` for
+    // logging or interop with FFI taking strings.
+    native fn toString() : string;
+
+    // ─── Predicates — silent-false on invalid handle (
+    //    silent-false predicate). I/O methods below throw. ────
+    native fn exists() : boolean;
+    native fn isFile() : boolean;
+    native fn isDirectory() : boolean;
+
+    // ─── Metadata ────────────────────────────────────────────
+    native fn size() : i64 throws IOException;
+    native fn lastModified() : i64 throws IOException;
+
+    // ─── I/O — operate on the path the handle points at. ────
+    native fn readText() : string throws IOException;
+    native fn writeText(content : string) : void throws IOException;
+    native fn appendText(content : string) : void throws IOException;
+
+    // Create / move / copy. `to` arguments are plain strings;
+    // wrap with `Path.from(s).toString()` when source paths come
+    // from Path values.
+    native fn mkdir() : void throws IOException;
+    native fn mkdirs() : void throws IOException;
+    native fn rename(to : string) : void throws IOException;
+    native fn copy(to : string) : void throws IOException;
+
+    // Delete the file or directory (recursively for directories).
+    native fn delete() : void throws IOException;
+}

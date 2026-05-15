@@ -40,6 +40,7 @@ fn make_program_with_body(body: HirBlock) -> HirProgram {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     });
     prog
 }
@@ -160,6 +161,7 @@ fn call_arg_to_borrowed_param_promotes_to_stack() {
             noalias: false,
             span: sp(),
             slot_class: axle_hir::SlotClass::default(),
+            abi_attrs: axle_hir::ParamAbiAttrs::default(),
         }],
         return_type: HirType::Unit,
         body: HirBlock::new(vec![], sp()),
@@ -173,6 +175,7 @@ fn call_arg_to_borrowed_param_promotes_to_stack() {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     });
 
     promote_stack_allocations(&mut prog);
@@ -226,6 +229,7 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
             span: sp(),
             noalias: false,
             slot_class: axle_hir::SlotClass::default(),
+            abi_attrs: axle_hir::ParamAbiAttrs::default(),
         }],
         return_type: HirType::Unit,
         body: HirBlock::new(vec![], sp()),
@@ -239,6 +243,7 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
         uses_arena: false,
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
     });
 
     promote_stack_allocations(&mut prog);

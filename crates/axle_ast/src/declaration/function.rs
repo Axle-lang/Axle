@@ -16,6 +16,13 @@ pub struct FunctionDecl {
     pub is_synchronized: bool,
     pub is_async: bool,
     pub is_native: bool,
+    /// Class-level `static fn` — no implicit `self` parameter, dispatched
+    /// via the class name (`Math.sqrt(x)`) rather than an instance. Always
+    /// `false` for free functions; the parser sets it on class members
+    /// declared with the `static` modifier. Sema/codegen still treat it
+    /// like a regular method today; the distinction is wired through the
+    /// AST so the future static-dispatch pass has the flag available.
+    pub is_static: bool,
     pub generic_params: Vec<GenericParam>,
 }
 

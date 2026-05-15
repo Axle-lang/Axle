@@ -1,6 +1,4 @@
-use std::io::println;
-
 fn main() : void {
     let result : i32 = 42;
-    println("Result computed");
+    Console.println("Result computed");
 }

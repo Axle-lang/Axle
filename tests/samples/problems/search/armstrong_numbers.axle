@@ -18,5 +18,5 @@ fn main() : void {
             total = total + n;
         }
     }
-    println(total);
+    Console.println(total);
 }

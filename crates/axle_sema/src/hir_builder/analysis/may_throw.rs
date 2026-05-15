@@ -14,18 +14,29 @@
 //! check for such callees, eliminating the per-call overhead in the
 //! common case (arithmetic helpers, accessors, pure utilities).
 //!
+//! `native` functions are classified by their **declared `throws`
+//! clause**, not assumed-worst. A native fn's body is opaque Rust,
+//! but the `.axle` `native fn` declaration's `throws` list is the
+//! FFI contract: the `#[axle_native]` impl is written against it and
+//! `axle_stdlib/build.rs` enforces the `.axle` ↔ native pairing. So
+//! a native fn with an empty `throws` is trusted exactly like an
+//! Axle fn with an empty `throws` — it cannot propagate an Axle
+//! exception. Native fns that *do* throw are seeded via the same
+//! `!f.throws.is_empty()` predicate as everything else. This lets
+//! codegen skip the `axle_has_exception` poll after non-throwing
+//! stdlib calls (`HashMap.put` / `containsKey` / `size` / …) — ~2
+//! redundant polls per iteration in collection-heavy loops.
+//!
 //! Conservative members (always added):
 //!
-//! - `is_native` functions — body is unknown FFI; assume the worst.
-//! - Methods of stdlib handle classes — same reasoning.
 //! - Builtins, runtime calls, lambdas, imports — these go through
 //!   call paths that don't pass via `lower_llvm_call` today, so they
 //!   aren't relevant for the polling skip.
 //!
 //! Algorithmic shape: `O(N + E)` where `N` is the function count and
 //! `E` the call-graph edge count. A single body walk per function
-//! collects (a) the seed predicate (native / `throws T` / direct
-//! throw / unresolved method or ctor) and (b) the set of statically
+//! collects (a) the seed predicate (`throws T` / direct throw /
+//! unresolved method or ctor) and (b) the set of statically
 //! known callees. The fixpoint is then propagated via a worklist on
 //! the *inverse* call graph (callers of a freshly-tainted function
 //! become candidates) — each function id enters the worklist at most
@@ -68,6 +79,29 @@ pub fn compute(program: &mut HirProgram) {
         })
         .collect();
 
+    // Resolve every `(class, method)` pair to its `FunctionId`,
+    // mirroring codegen's `resolve_method_with_id`: a class' method
+    // bodies live as top-level `HirFunction` entries, indexed by
+    // `MethodId` into `HirTypeDef::Class::methods`. With this,
+    // `HirCallTarget::Method` is treated as a precise call edge
+    // instead of an unconditional `unresolvable` taint — otherwise
+    // *every* function calling *any* method (e.g. `m.put(...)`)
+    // would be marked `may_throw`.
+    let method_lookup: HashMap<(axle_hir::TypeId, axle_hir::MethodId), FunctionId> = program
+        .types
+        .iter()
+        .filter_map(|(class_id, def)| match def {
+            HirTypeDef::Class { methods, .. } => Some((*class_id, methods)),
+            _ => None,
+        })
+        .flat_map(|(class_id, methods)| {
+            methods
+                .iter()
+                .enumerate()
+                .map(move |(midx, fid)| ((class_id, axle_hir::MethodId::new(midx as u32)), *fid))
+        })
+        .collect();
+
     let mut set: HashSet<FunctionId> = HashSet::new();
     let mut worklist: VecDeque<FunctionId> = VecDeque::new();
     // `callers[g]` = functions that statically call `g`. Built in the
@@ -78,18 +112,23 @@ pub fn compute(program: &mut HirProgram) {
 
     // Single body walk per function: collect seed predicate and the
     // set of statically-known callees in one pass.
+    let stdlib_handle_classes = &program.stdlib_handle_classes;
     for f in &program.functions {
         let mut scanner = BodyScanner {
             ctor_lookup: &ctor_lookup,
+            method_lookup: &method_lookup,
+            stdlib_handle_classes,
             direct_throw: false,
             unresolvable: false,
             callees: HashSet::new(),
         };
         walk_hir_block(&mut scanner, &f.body);
 
-        // Seed the set if any unconditional taint applies.
-        let seeded =
-            f.is_native || !f.throws.is_empty() || scanner.direct_throw || scanner.unresolvable;
+        // Seed the set if any unconditional taint applies. `native`
+        // fns are NOT auto-seeded: their declared `throws` clause is
+        // the FFI contract (see module docs), so `!f.throws.is_empty()`
+        // classifies them just like Axle fns.
+        let seeded = !f.throws.is_empty() || scanner.direct_throw || scanner.unresolvable;
         if seeded {
             set.insert(f.id);
             worklist.push_back(f.id);
@@ -138,11 +177,20 @@ pub fn compute(program: &mut HirProgram) {
 /// function.
 struct BodyScanner<'a> {
     ctor_lookup: &'a HashMap<axle_hir::TypeId, FunctionId>,
+    /// `(class, method)` → `FunctionId`, so a `HirCallTarget::Method`
+    /// becomes a precise call edge instead of an `unresolvable` taint.
+    method_lookup: &'a HashMap<(axle_hir::TypeId, axle_hir::MethodId), FunctionId>,
+    /// Stdlib handle classes (`HashMap`, `File`, …). Their ctor is the
+    /// synthesised FFI `_new()` — registered in `program.functions`
+    /// under the mangled symbol, NOT `ctor_of(name)`, so it never
+    /// lands in `ctor_lookup`. That miss must not taint the caller:
+    /// the synthesised `_new` ctor is `throws`-free by construction.
+    stdlib_handle_classes: &'a HashSet<axle_hir::TypeId>,
     /// `true` once a `HirStmtKind::Throw` is seen anywhere in the body.
     direct_throw: bool,
-    /// `true` once a Method call or a Constructor whose class has no
-    /// registered ctor is seen — both cases were treated as
-    /// unconditional taints by the legacy `CallScanner`.
+    /// `true` once a call target cannot be resolved to a `FunctionId`
+    /// — a method or constructor missing from its lookup table. Post
+    /// sema this should be rare; it stays a conservative taint.
     unresolvable: bool,
     /// FunctionIds called statically (via `Function(id)` or
     /// `Constructor(class with ctor)`). Used to wire inverse edges.
@@ -163,20 +211,37 @@ impl<'a> HirVisit for BodyScanner<'a> {
                 HirCallTarget::Function(id) => {
                     self.callees.insert(*id);
                 }
-                HirCallTarget::Method { .. } => {
-                    // Method targets resolve to a per-class function
-                    // id at codegen time but that id isn't on the
-                    // HirCallTarget today — be conservative.
-                    self.unresolvable = true;
+                HirCallTarget::Method { class, method } => {
+                    // Resolve the method to its `FunctionId` and treat
+                    // it as a normal call edge — the worklist then
+                    // propagates `may_throw` precisely. A genuine miss
+                    // (should not happen post-sema) stays conservative.
+                    match self.method_lookup.get(&(*class, *method)) {
+                        Some(fid) => {
+                            self.callees.insert(*fid);
+                        }
+                        None => {
+                            self.unresolvable = true;
+                        }
+                    }
                 }
                 HirCallTarget::Constructor(type_id) => match self.ctor_lookup.get(type_id) {
                     Some(ctor_id) => {
                         self.callees.insert(*ctor_id);
                     }
+                    None if self.stdlib_handle_classes.contains(type_id) => {
+                        // Stdlib handle class: its ctor is the
+                        // synthesised FFI `_new()`, registered under
+                        // the mangled symbol (not `ctor_of`) so it
+                        // misses `ctor_lookup`. `_new` is synthesised
+                        // `throws`-free — not a taint. Without this,
+                        // every function that does `new HashMap()`
+                        // was wrongly tainted `may_throw`, forcing
+                        // its callers to emit a dead exception poll.
+                    }
                     None => {
-                        // Class has no registered ctor (stdlib handle
-                        // class, empty default ctor) — same conservative
-                        // taint the legacy scanner applied.
+                        // A genuine unresolved ctor (user class with
+                        // no registered ctor) — stay conservative.
                         self.unresolvable = true;
                     }
                 },
@@ -219,6 +284,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::default(),
         }
     }
 
@@ -297,9 +363,26 @@ mod tests {
     }
 
     #[test]
-    fn native_function_is_in_set_conservatively() {
+    fn native_function_with_empty_throws_is_not_in_set() {
+        // A native fn's declared `throws` clause is its FFI contract.
+        // Empty `throws` ⇒ trusted not to propagate an exception,
+        // exactly like an Axle fn with empty `throws`.
         let mut p = HirProgram::new();
-        let mut f = dummy_fn("ffi", empty_block(), vec![]);
+        let mut f = dummy_fn("ffi_pure", empty_block(), vec![]);
+        f.is_native = true;
+        p.push_function(f);
+        compute(&mut p);
+        assert!(p.may_throw.is_empty());
+    }
+
+    #[test]
+    fn native_function_declaring_throws_is_in_set() {
+        let mut p = HirProgram::new();
+        let mut f = dummy_fn(
+            "ffi_throwy",
+            empty_block(),
+            vec![HirType::User(axle_hir::TypeId::new(1))],
+        );
         f.is_native = true;
         p.push_function(f);
         compute(&mut p);

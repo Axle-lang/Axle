@@ -32,6 +32,20 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
         User(name) => match ctx.naming.resolve_user_type(name) {
             Some(ty) => ty,
             None => {
+                // Forward reference: a class method's signature
+                // names a sibling class that hasn't been
+                // synthesised yet (typical when classes in the
+                // same stdlib module reference each other —
+                // `Pattern.matcher() : Matcher` etc.). Re-enter
+                // `synthesize` to materialise the type now; the
+                // early-return `lookup_type` guard short-circuits
+                // any cycle.
+                if ctx.stdlib_meta.find_class_any_module(name).is_some() {
+                    let _ = super::synthesize(ctx, name, span);
+                    if let Some(ty) = ctx.naming.resolve_user_type(name) {
+                        return ty;
+                    }
+                }
                 ctx.err(SemanticError::stdlib_metadata_unknown_type(name, span));
                 HirType::Error
             }
@@ -57,7 +71,47 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
         Range(inner) => HirType::Range(Box::new(lower_type_ref(ctx, inner, span))),
         Future(inner) => HirType::Future(Box::new(lower_type_ref(ctx, inner, span))),
         AsyncFuture(inner) => HirType::AsyncFuture(Box::new(lower_type_ref(ctx, inner, span))),
+        TypeParam(idx) => HirType::TypeParam(*idx),
     }
+}
+
+/// Resolve a native fn's declared `throws` class names (from
+/// [`axle_hir::stdlib_metadata::HirFunctionExport::throws`]) to
+/// `HirType`s.
+///
+/// Each entry names an exception class; resolution mirrors the
+/// `User(name)` branch of [`lower_type_ref`] — re-entering
+/// `synthesize` for a class not yet materialised. Names may be
+/// module-qualified (`"std/lang::IOException"`); only the trailing
+/// `::` segment is used.
+///
+/// This is what keeps a native stdlib method's `throws` contract
+/// alive in the synthesised HIR — `may_throw::compute` reads
+/// `HirFunction.throws`, so without this every native method would
+/// look non-throwing and codegen would drop the post-call
+/// `axle_has_exception` poll even for `HashMap.get` & friends.
+pub(super) fn resolve_throws_names(
+    ctx: &mut LowerCtx,
+    throws: &[String],
+    span: Span,
+) -> Vec<HirType> {
+    throws
+        .iter()
+        .map(|name| {
+            let short = name.rsplit("::").next().unwrap_or(name);
+            if let Some(ty) = ctx.naming.resolve_user_type(short) {
+                return ty;
+            }
+            if ctx.stdlib_meta.find_class_any_module(short).is_some() {
+                let _ = super::synthesize(ctx, short, span);
+                if let Some(ty) = ctx.naming.resolve_user_type(short) {
+                    return ty;
+                }
+            }
+            ctx.err(SemanticError::stdlib_metadata_unknown_type(short, span));
+            HirType::Error
+        })
+        .collect()
 }
 
 /// Mirror the stdlib-metadata visibility enum into the AST one used

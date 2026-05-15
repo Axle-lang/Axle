@@ -1,0 +1,53 @@
+// std/util — small utilities (Optional / Pair) and Result helpers.
+//
+// `Optional<T>` and `Pair<A, B>` are implementable in pure Axle
+// without any FFI: they're tiny generic classes whose methods are
+// straight assignments / branches over their fields. The richer
+// `Optional.map(fn)` / `Result.mapErr(fn)` variants need lambda
+// support that hasn't landed in codegen, so this module ships the
+// no-lambda subset today and grows when lambdas arrive.
+
+// ─── Pair<A, B> ─────────────────────────────────────────────
+
+class Pair<A, B> {
+    first: A,
+    second: B,
+
+    constructor(a: A, b: B) {
+        this.first = a;
+        this.second = b;
+    }
+}
+
+// ─── Optional<T> — "value or absent" ────────────
+//
+// Minimal surface today: the heavy `map` / `filter` / `ifPresent`
+// methods require lambdas (deferred). `orElse(fallback)` is the
+// only safe accessor for now — a typed `get() throws
+// NoSuchElementException` will land once the throwing-i32-return
+// gap (api/stdlib.md #9) is closed.
+
+class Optional<T> {
+    has: boolean,
+    value: T,
+
+    constructor(present: boolean, v: T) {
+        this.has = present;
+        this.value = v;
+    }
+
+    fn isPresent() : boolean {
+        return this.has;
+    }
+
+    fn isEmpty() : boolean {
+        return !this.has;
+    }
+
+    fn orElse(fallback: T) : T {
+        if (this.has) {
+            return this.value;
+        }
+        return fallback;
+    }
+}

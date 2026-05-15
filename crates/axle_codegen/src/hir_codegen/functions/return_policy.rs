@@ -1,10 +1,9 @@
 //! Function-level return type promotion + fallback terminator
 //! emission.
 //!
-//! `effective_return_type` materialises the `void main` →
-//! `i32 main` promotion the C runtime expects;
-//! `emit_default_return` wraps a body that fell off the end with
-//! a sema-correct terminator.
+//! `effective_return_type` reads sema's pre-stamped
+//! [`HirFunction::effective_return_type`]; `emit_default_return`
+//! wraps a body that fell off the end with a sema-correct terminator.
 
 use super::super::exit::ExitReason;
 use super::super::ProgramCodegen;
@@ -13,29 +12,21 @@ use axle_common::abi::fn_name;
 use axle_hir::{HirFunction, HirType};
 
 /// LLVM-side return type for `f` — read off the HIR field populated
-/// by sema's
-/// [`axle_sema::hir_builder::analysis::main_signature::run`].
+/// by sema's `analysis::main_signature::run`.
 ///
-/// Falls back to `f.return_type.clone()` when the field is left at
-/// its `Unit` default and the source return type is non-`Unit` — a
-/// situation that only occurs in unit-test fixtures that build a
-/// `HirFunction` directly without running the sema pipeline. In a
-/// real compilation the analysis runs and the field is always
-/// authoritative. The `void main` → `i32 main` promotion still
-/// applies in either case: the analysis rewrites the field in-place
-/// during a real build, and the fallback below mirrors the same
-/// promotion for direct-codegen fixtures.
+/// When the field is left at its `Unit` default (test fixtures that
+/// build `HirFunction` directly bypass the analysis), defer to the
+/// canonical promoter on `HirFunction` so the rule lives in exactly
+/// one place. Audit phase 4 — "codegen reads, sema decides": the
+/// fallback below **calls** the canonical promoter; it does not
+/// re-implement it.
 pub(in crate::hir_codegen) fn effective_return_type(f: &HirFunction) -> HirType {
-    if matches!(f.effective_return_type, HirType::Unit) && !matches!(f.return_type, HirType::Unit) {
-        return f.return_type.clone();
-    }
-    if f.name == fn_name::MAIN
-        && matches!(f.return_type, HirType::Unit)
-        && matches!(f.effective_return_type, HirType::Unit)
-    {
-        // Direct-codegen fixture for `main` without running the
-        // analysis: emit the same `void → i32` promotion sema would.
-        return HirType::I32;
+    let needs_fallback = matches!(f.effective_return_type, HirType::Unit)
+        && (!matches!(f.return_type, HirType::Unit) || f.name == fn_name::MAIN);
+    if needs_fallback {
+        let mut tmp = f.clone();
+        tmp.promote_main_signature();
+        return tmp.effective_return_type;
     }
     f.effective_return_type.clone()
 }

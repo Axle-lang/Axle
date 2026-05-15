@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// std/datetime — parseIso8601 round-trip + LocalDateTime millis/arithmetic.
+use std::time::datetime::buildEpochMillis;
+use std::time::datetime::parseIso8601;
+use std::time::datetime::formatIso8601;
+use std::time::datetime::LocalDateTime;
+
+fn main() : i32 throws ParseException {
+    let ms : i64 = buildEpochMillis(2026, 5, 10, 14, 23, 45, 0)
+    let parsed : i64 = parseIso8601("2026-05-10T14:23:45.000Z")
+    if (parsed != ms)  { return 1; }
+    if (!formatIso8601(parsed).equals("2026-05-10T14:23:45.000Z")) { return 2; }
+
+    let dt : LocalDateTime = LocalDateTime.fromMillis(ms)
+    if (dt.toMillis() != ms)   { return 3; }
+    if (dt.getYear() != 2026)  { return 4; }
+    if (dt.getHour() != 14)    { return 5; }
+
+    let m2 : LocalDateTime = dt.plusMinutes(40)
+    if (m2.getHour() != 15)    { return 6; }
+    if (m2.getMinute() != 3)   { return 7; }
+
+    let s2 : LocalDateTime = dt.plusSeconds(20)
+    if (s2.getSecond() != 5)   { return 8; }
+    if (s2.getMinute() != 24)  { return 9; }
+
+    if (!dt.formatDate().equals("2026-05-10")) { return 10; }
+    if (!dt.formatIso().equals("2026-05-10T14:23:45.000Z")) { return 11; }
+    return 0;
+}

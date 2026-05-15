@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/random — the global xoshiro256** RNG. Seeded once,
+// the stream is deterministic so two seeded sequences must agree.
+use std::numeric::random::seed;
+use std::numeric::random::nextI32;
+use std::numeric::random::nextI64;
+use std::numeric::random::nextRangeI32;
+use std::numeric::random::nextF64;
+
+fn main() : i32 {
+    seed(42)
+    let a1 : i32 = nextI32()
+    let a2 : i32 = nextI32()
+    seed(42)
+    if (nextI32() != a1)         { return 1; }
+    if (nextI32() != a2)         { return 2; }
+
+    // Range bounds are honoured.
+    seed(99)
+    let r : i32 = nextRangeI32(0, 10)
+    if (r < 0)                   { return 3; }
+    if (r >= 10)                 { return 4; }
+
+    // f64 in [0, 1).
+    let f : f64 = nextF64()
+    if (f < 0.0)                 { return 5; }
+    if (f >= 1.0)                { return 6; }
+
+    // Class facade — same global stream.
+    seed(123)
+    let v1 : i32 = nextI32()
+    Random.seed(123)
+    if (Random.nextI32() != v1)  { return 7; }
+    if (nextI64() == nextI64())  { return 8; }   // sequence must advance
+    return 0;
+}

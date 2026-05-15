@@ -6,7 +6,7 @@ fn main() : void {
         for (b of (a + 1)..500) {
             let c : i32 = 1000 - a - b;
             if (c > b && a * a + b * b == c * c) {
-                println(a * b * c);
+                Console.println(a * b * c);
                 return;
             }
         }

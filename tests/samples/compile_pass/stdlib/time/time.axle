@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/time — Instant / Duration arithmetic.
+use std::time::instantNow;
+use std::time::instantPlusMillis;
+use std::time::instantMinusMillis;
+use std::time::instantUntil;
+use std::time::durationFromSeconds;
+use std::time::durationToSeconds;
+use std::time::durationFromMinutes;
+use std::time::monotonicNanos;
+
+fn main() : i32 {
+    let t : i64 = instantNow()
+    if (t <= 0)                                     { return 1; }
+    if (instantPlusMillis(t, 1000) - t != 1000)    { return 2; }
+    if (t - instantMinusMillis(t, 500) != 500)     { return 3; }
+    if (instantUntil(t, instantPlusMillis(t, 250)) != 250) { return 4; }
+    if (durationFromSeconds(60) != 60000)          { return 5; }
+    if (durationToSeconds(120000) != 120)          { return 6; }
+    if (durationFromMinutes(1) != 60000)           { return 7; }
+    if (monotonicNanos() <= 0)                     { return 8; }
+    return 0;
+}

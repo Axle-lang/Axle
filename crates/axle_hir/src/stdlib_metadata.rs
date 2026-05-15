@@ -39,9 +39,16 @@ pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 /// exception checks both need to agree on the spelling. Centralising
 /// them here keeps the two sides in lockstep.
 pub mod exception_class_name {
-    pub const IO_EXCEPTION: &str = "std/io::IOException";
-    pub const FILE_NOT_FOUND: &str = "std/io::FileNotFoundException";
-    pub const PARSE_EXCEPTION: &str = "std/io::ParseException";
+    pub const IO_EXCEPTION: &str = "std/lang::IOException";
+    pub const FILE_NOT_FOUND: &str = "std/lang::FileNotFoundException";
+    pub const PARSE_EXCEPTION: &str = "std/lang::ParseException";
+    pub const INDEX_OUT_OF_BOUNDS: &str = "std/lang::IndexOutOfBoundsException";
+    pub const ILLEGAL_ARGUMENT: &str = "std/lang::IllegalArgumentException";
+    pub const NULL_POINTER: &str = "std/lang::NullPointerException";
+    pub const ARITHMETIC: &str = "std/lang::ArithmeticException";
+    pub const NO_SUCH_ELEMENT: &str = "std/lang::NoSuchElementException";
+    pub const UNSUPPORTED_OPERATION: &str = "std/lang::UnsupportedOperationException";
+    pub const ILLEGAL_STATE: &str = "std/lang::IllegalStateException";
 }
 
 /// Top-level container — everything `axle.exe` needs to know about
@@ -98,15 +105,24 @@ impl StdlibMetadata {
     pub fn with_defaults() -> Self {
         let mut m = Self::empty();
         // Stdlib roles — resolved via stdlib_symbol::mangle(module, name).
+        //
+        // `StringConcat` and `StringifyAndConcat` intentionally
+        // resolve to the *same* FFI symbol (`__string_concat`): the
+        // difference between the two roles is codegen-side, not
+        // callee-side. For `StringifyAndConcat`, codegen lowers each
+        // non-string operand through its primitive-to-string builtin
+        // *before* the call, so the callee always receives two
+        // already-stringified operands — there is deliberately no
+        // separate `__stringify` symbol.
         let stdlib_roles: &[(InternalRole, &str, &str)] = &[
             (
                 InternalRole::StringConcat,
-                mod_path::IO,
+                mod_path::TEXT,
                 fn_name::STRING_CONCAT_INTERNAL,
             ),
             (
                 InternalRole::StringifyAndConcat,
-                mod_path::IO,
+                mod_path::TEXT,
                 fn_name::STRING_CONCAT_INTERNAL,
             ),
             (
@@ -191,6 +207,12 @@ impl StdlibMetadata {
         m.hir.classes.iter().find(|c| c.name == name)
     }
 
+    /// `true` if `name` is auto-visible in every user file without an
+    /// explicit `use` (entry in `[types]` or `[builtin_classes]`).
+    pub fn is_prelude_auto_visible(&self, name: &str) -> bool {
+        self.prelude.types.contains_key(name) || self.prelude.builtin_classes.contains_key(name)
+    }
+
     /// Walk every module looking for a class matching `name`, and
     /// return the first match plus the module path. Used by sema
     /// for unqualified type references after an `import { Foo }` —
@@ -261,7 +283,7 @@ pub enum HirTypeExportKind {
 
 /// A class declared in a stdlib module, carrying its method
 /// table.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct HirClassExport {
     pub name: String,
     /// Declared fields with their visibility.
@@ -274,6 +296,32 @@ pub struct HirClassExport {
     pub extends: Vec<String>,
     /// Interfaces it implements.
     pub implements: Vec<String>,
+    /// Parameter types of the explicit `constructor(args) { … }`
+    /// declared on the class, in source order. Empty for classes
+    /// without an explicit constructor — the user-compilation sema
+    /// then falls back to a zero-arg synthetic ctor (or, legacy,
+    /// to a factory-derived signature).
+    ///
+    /// `#[serde(default)]` so old `stdlib_meta.bin` blobs without
+    /// this field deserialise as "no explicit ctor" rather than
+    /// failing the schema check.
+    #[serde(default)]
+    pub ctor_params: Vec<HirTypeRef>,
+    /// Type parameter names declared on the class (e.g.
+    /// `["T"]` for `class ArrayList<T>`, `["K", "V"]` for
+    /// `class HashMap<K, V>`). Empty for non-generic classes.
+    ///
+    /// When non-empty, the class is generic and its `methods`
+    /// table is **uninstantiated** — codegen must mangle FFI
+    /// call-sites through
+    /// [`axle_common::abi::stdlib_symbol::mangle_generic_method`]
+    /// with the per-call concrete `T` collapsed to its mono
+    /// dimension (see `HirType::mono_dimension`).
+    ///
+    /// `#[serde(default)]` so legacy `stdlib_meta.bin` blobs
+    /// without this field deserialise as "non-generic".
+    #[serde(default)]
+    pub generic_params: Vec<String>,
 }
 
 /// Field of a struct or class, with visibility.
@@ -355,6 +403,12 @@ pub enum HirTypeRef {
     /// Async value.
     Future(Box<HirTypeRef>),
     AsyncFuture(Box<HirTypeRef>),
+    /// Reference to a generic type parameter declared on the
+    /// enclosing class (e.g. `T` in `class ArrayList<T>`). `idx`
+    /// is the position in the class's `generic_params` list.
+    /// User-compilation sema substitutes this with the concrete
+    /// type arg at each instantiation site.
+    TypeParam(u32),
 }
 
 /// Prelude — the subset auto-imported into every user file.
@@ -364,6 +418,15 @@ pub struct PreludeSpec {
     pub free_functions: HashMap<String, QualifiedName>,
     /// Type name → module that declares it.
     pub types: HashMap<String, String>,
+    /// Class name → module path of every "builtin class".
+    /// Sema autoloads each entry (no `use` required) and routes
+    /// any of its methods whose name matches a `BuiltinId`
+    /// through the codegen's typed-variadic dispatch instead of
+    /// per-type FFI symbols. Side effect : those builtin names
+    /// are hidden from bare-name resolution so the only path to
+    /// e.g. `println(x)` is `Console.println(x)`.
+    #[serde(default)]
+    pub builtin_classes: HashMap<String, String>,
 }
 
 /// Fully-qualified pointer to a declaration.
@@ -509,6 +572,8 @@ mod tests {
                     methods: vec![],
                     extends: vec![],
                     implements: vec![],
+                    ctor_params: vec![],
+                    generic_params: vec![],
                 }],
             },
         });
@@ -523,6 +588,8 @@ mod tests {
                     methods: vec![],
                     extends: vec![],
                     implements: vec![],
+                    ctor_params: vec![],
+                    generic_params: vec![],
                 }],
             },
         });

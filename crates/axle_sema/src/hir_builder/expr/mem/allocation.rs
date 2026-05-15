@@ -13,6 +13,7 @@
 //! info propagates.
 
 use super::super::super::ctx::LowerCtx;
+use super::super::super::stdlib_class;
 use super::super::super::types::resolve_type;
 use super::super::convert_expression;
 use crate::assignability::AssignContext;
@@ -23,7 +24,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
     naming, ArenaId, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirFieldInit,
-    HirStructInit, HirType,
+    HirStructInit, HirType, TypeId,
 };
 
 /// Shape of a named-class allocation — selects the outer HIR type
@@ -46,10 +47,26 @@ fn lower_named_alloc(
     ctx: &mut LowerCtx,
     class_name: &str,
     args: &[AstExpression],
+    generic_args: &[AxleType],
     span: Span,
     shape: AllocShape,
 ) -> HirExpr {
-    let Some(ty_id) = ctx.lookup_type_or_err(class_name, span) else {
+    // `new Foo<T>(args)` must resolve to the per-T instantiation
+    // TypeId, not the template's, so the ctor + method tables on
+    // the receiver are the cloned ones. Route through
+    // `try_instantiate` for the generic case; fall back to the
+    // standard type lookup otherwise.
+    let resolved: Option<TypeId> = if generic_args.is_empty() {
+        ctx.lookup_type_or_err(class_name, span)
+    } else {
+        match stdlib_class::try_instantiate(ctx, class_name, generic_args, span) {
+            Some(HirType::User(id)) => Some(id),
+            // Both `Error` (diagnostic already emitted) and `None`
+            // (template not found) fail the allocation site silently.
+            _ => None,
+        }
+    };
+    let Some(ty_id) = resolved else {
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Unit);
     };
@@ -63,6 +80,11 @@ fn lower_named_alloc(
             // `User(id)` (no `HeapOwned` wrap) so the declared type
             // of a `let ai : AtomicInteger` matches without a cast.
             if ctx.program.stdlib_handle_classes.contains(&ty_id) {
+                // Validate the user-supplied arg count + types
+                // against the synthetic ctor — stdlib handle
+                // classes were silently accepting wrong-arity calls
+                // before this guard.
+                check_ctor_signature(ctx, class_name, &hir_args, span);
                 return ctx.make_expr(
                     span,
                     HirType::User(ty_id),
@@ -95,13 +117,16 @@ fn lower_named_alloc(
 }
 
 /// `new ClassName(args)` → heap-allocated object with a known type.
+/// `generic_args` carries `<T, ...>` when the call site is on a
+/// generic class — empty for non-generic constructors.
 pub fn new_expr(
     ctx: &mut LowerCtx,
     class_name: &str,
     args: &[AstExpression],
+    generic_args: &[AxleType],
     span: Span,
 ) -> HirExpr {
-    lower_named_alloc(ctx, class_name, args, span, AllocShape::Heap)
+    lower_named_alloc(ctx, class_name, args, generic_args, span, AllocShape::Heap)
 }
 
 /// Validate `new Class(args)` against the class's constructor signature.
@@ -165,9 +190,10 @@ pub fn arena_allocate(
     ctx: &mut LowerCtx,
     class_name: &str,
     args: &[AstExpression],
+    generic_args: &[AxleType],
     span: Span,
 ) -> HirExpr {
-    lower_named_alloc(ctx, class_name, args, span, AllocShape::Arena)
+    lower_named_alloc(ctx, class_name, args, generic_args, span, AllocShape::Arena)
 }
 
 /// `malloc<T>(count)` — typed-count array allocation on the heap.

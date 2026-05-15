@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// ReadWriteLock — explicit read/write lock + try variants.
+use std::concurrent::ReadWriteLock;
+
+fn main() : i32 {
+    let rw : ReadWriteLock = new ReadWriteLock()
+    rw.writeLock()
+    rw.writeUnlock()
+
+    if (!rw.tryReadLock())  { return 1; }
+    rw.readUnlock()
+
+    if (!rw.tryWriteLock()) { return 2; }
+    rw.writeUnlock()
+
+    rw.readLock()
+    rw.readUnlock()
+    return 0;
+}

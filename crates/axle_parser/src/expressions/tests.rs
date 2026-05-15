@@ -44,6 +44,35 @@ mod tests {
     }
 
     #[test]
+    fn test_tuple_access_numeric_selector() {
+        // `x.0` is a tuple element access, not a named field.
+        let expr = parse_expr_ok("x.0");
+        assert!(matches!(
+            expr.kind,
+            ExpressionKind::TupleAccess { index: 0, .. }
+        ));
+        let expr = parse_expr_ok("pair.1");
+        assert!(matches!(
+            expr.kind,
+            ExpressionKind::TupleAccess { index: 1, .. }
+        ));
+    }
+
+    #[test]
+    fn test_tuple_access_chains_with_field() {
+        // `a.0.b` — tuple element then a named field on the result.
+        let expr = parse_expr_ok("a.0.b");
+        let ExpressionKind::FieldAccess { object, field } = expr.kind else {
+            panic!("expected outer FieldAccess, got {:?}", expr.kind);
+        };
+        assert_eq!(field, "b");
+        assert!(matches!(
+            object.kind,
+            ExpressionKind::TupleAccess { index: 0, .. }
+        ));
+    }
+
+    #[test]
     fn test_method_call() {
         let expr = parse_expr_ok("x.foo(42)");
         assert!(matches!(expr.kind, ExpressionKind::MethodCall { .. }));

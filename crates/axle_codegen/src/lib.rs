@@ -32,14 +32,17 @@
 pub mod abi_resolver;
 pub mod binary;
 mod compiler;
+pub mod config;
 pub mod error;
 pub mod hir_codegen;
 pub mod labels;
+mod linker;
 pub(crate) mod runtime;
 pub mod target;
 
 pub use binary::{ir_to_binary, module_to_binary};
-pub use compiler::{Compiler, OptLevel};
+pub use compiler::Compiler;
+pub use config::{MetadataFlags, OptLevel};
 pub use error::CodegenError;
 pub use target::{Arch, Platform, TargetSpec};
 
@@ -131,6 +134,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::None,
         };
         let mut hir = HirProgram::new();
         hir.push_function(main);
@@ -184,6 +188,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::None,
         };
         let mut hir = HirProgram::new();
         hir.push_function(main);
@@ -239,6 +244,7 @@ mod tests {
                 uses_arena: false,
                 ctor_inits_all: false,
                 effective_return_type: HirType::Unit,
+                inline_hint: axle_hir::InlineHint::None,
             };
             let mut hir = HirProgram::new();
             hir.push_function(f);
@@ -293,6 +299,7 @@ mod tests {
                 // codegen must honor it. Hand-rolled fixture sets
                 // it explicitly because we bypass sema.
                 slot_class: axle_hir::SlotClass::Direct,
+                abi_attrs: axle_hir::ParamAbiAttrs::default(),
             }],
             return_type: HirType::I32,
             body: HirBlock::new(
@@ -317,6 +324,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::None,
         };
         let mut hir = HirProgram::new();
         hir.push_function(echo);
@@ -385,6 +393,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::None,
         };
         let mut hir = HirProgram::new();
         hir.push_function(main);
@@ -442,6 +451,7 @@ mod tests {
                 uses_arena: false,
                 ctor_inits_all: false,
                 effective_return_type: HirType::Unit,
+                inline_hint: axle_hir::InlineHint::None,
             };
             let mut hir = HirProgram::new();
             hir.push_function(f);

@@ -72,6 +72,11 @@ axle_hir.workspace = true
 # Pulls in the `pub const STDLIB_BITCODE` / `STDLIB_METADATA`
 # statics that axle.exe embeds via `include_bytes!`.
 axle_stdlib.workspace = true
+# Phase 1 of stdlib_redesign — runtime carries Object/Throwable/
+# Exception class skeletons that user sema must see alongside
+# stdlib metadata. `RUNTIME_METADATA` is empty until the runtime
+# build pipeline emits real artefacts.
+axle_runtime.workspace = true
 axle_bench.workspace = true
 bincode.workspace = true
 clap.workspace = true

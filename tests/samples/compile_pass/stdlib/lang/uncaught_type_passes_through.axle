@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// A catch clause for the wrong class lets the matching one downstream
+// handle it — class-id dispatch picks the right handler.
+fn raise() : void throws IOException {
+    throw new IOException()
+}
+
+fn main() : i32 {
+    let caught : i32 = 0;
+    try {
+        raise()
+    } catch (RuntimeException wrong) {
+        caught = 1;
+    } catch (IOException right) {
+        caught = 2;
+    }
+    if (caught != 2)   { return 1; }
+    return 0;
+}

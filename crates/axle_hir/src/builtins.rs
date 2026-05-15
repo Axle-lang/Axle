@@ -24,6 +24,15 @@ pub fn id_for(name: &str) -> Option<BuiltinId> {
         .map(|i| BuiltinId::new(i as u32))
 }
 
+/// Map a bare class-method name to its `__`-prefixed dispatch id
+/// (e.g. `"println"` → `BuiltinId::PRINTLN`). No allocation.
+pub fn id_for_method(method: &str) -> Option<BuiltinId> {
+    BUILTIN_NAMES
+        .iter()
+        .position(|n| n.strip_prefix(crate::naming::INTERNAL_PREFIX) == Some(method))
+        .map(|i| BuiltinId::new(i as u32))
+}
+
 pub fn name_for(id: BuiltinId) -> Option<&'static str> {
     BUILTIN_NAMES.get(id.0 as usize).copied()
 }

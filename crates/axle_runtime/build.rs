@@ -1,0 +1,296 @@
+//! `axle_runtime` build script.
+//!
+//! Walks `axle/*.axle`, runs lex + parse + sema + codegen on each
+//! source, mangles every function name to its
+//! `__axle_runtime_<module>_<symbol>` form, and merges the per-
+//! module bitcode into a single `runtime.bc`. The serialised
+//! metadata is written to `runtime_meta.bin`. Both blobs land in
+//! `$OUT_DIR` and are surfaced through `RUNTIME_BITCODE` /
+//! `RUNTIME_METADATA` in `src/lib.rs`.
+
+use std::fs;
+use std::path::PathBuf;
+
+fn main() {
+    println!("cargo:rerun-if-changed=axle/");
+    println!("cargo:rerun-if-changed=native/");
+    println!("cargo:rerun-if-changed=build.rs");
+
+    if let Err(e) = run_pipeline() {
+        panic!("axle_runtime build pipeline failed:\n{}", e);
+    }
+}
+
+fn run_pipeline() -> Result<(), String> {
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
+        .map_err(|_| "CARGO_MANIFEST_DIR not set".to_string())?;
+    let axle_dir = PathBuf::from(&manifest_dir).join("axle");
+    let out_dir = std::env::var_os("OUT_DIR")
+        .map(PathBuf::from)
+        .ok_or_else(|| "OUT_DIR not set".to_string())?;
+
+    // Always produce the artefact files so `include_bytes!` in
+    // src/lib.rs has stable paths. Empty blobs initially; the
+    // codegen branch below overwrites them when modules compile.
+    let bc_path = out_dir.join("runtime.bc");
+    let meta_path = out_dir.join("runtime_meta.bin");
+    fs::write(&bc_path, b"").map_err(|e| format!("write {}: {}", bc_path.display(), e))?;
+    fs::write(&meta_path, b"").map_err(|e| format!("write {}: {}", meta_path.display(), e))?;
+
+    let mut modules: Vec<String> = Vec::new();
+    let mut compiled: Vec<(String, axle_hir::HirProgram)> = Vec::new();
+
+    let entries = match fs::read_dir(&axle_dir) {
+        Ok(it) => it,
+        Err(_) => {
+            println!("cargo:rustc-env=AXLE_RUNTIME_MODULES=");
+            return Ok(());
+        }
+    };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("axle") {
+            continue;
+        }
+        let stem = match path.file_stem().and_then(|s| s.to_str()) {
+            Some(s) => s.to_string(),
+            None => continue,
+        };
+        validate_axle(&path)?;
+        let module_path = format!("runtime/{}", stem);
+        modules.push(module_path.clone());
+
+        // Sema is best-effort here — runtime class shapes use
+        // patterns the stdlib-tuned analyser doesn't fully
+        // validate (super-call delegation, base-field
+        // inheritance). A failure leaves the bitcode empty rather
+        // than killing the build — but it is surfaced as a
+        // `cargo:warning=` so a genuine syntax/sema error in a
+        // runtime `.axle` isn't silently swallowed into a distant
+        // linker error.
+        match parse_to_hir(&path) {
+            Ok(hir) => compiled.push((module_path, hir)),
+            Err(e) => println!(
+                "cargo:warning=axle_runtime: `{}` skipped (sema best-effort): {}",
+                stem, e
+            ),
+        }
+    }
+
+    modules.sort();
+    println!("cargo:rustc-env=AXLE_RUNTIME_MODULES={}", modules.join(","));
+    println!("cargo:rustc-env=AXLE_RUNTIME_BC_PATH={}", bc_path.display());
+    println!(
+        "cargo:rustc-env=AXLE_RUNTIME_META_PATH={}",
+        meta_path.display()
+    );
+
+    if !compiled.is_empty() {
+        let bc_bytes = emit_bitcode(&compiled)?;
+        fs::write(&bc_path, &bc_bytes)
+            .map_err(|e| format!("write {}: {}", bc_path.display(), e))?;
+        let meta_bytes = emit_metadata(&compiled)?;
+        fs::write(&meta_path, &meta_bytes)
+            .map_err(|e| format!("write {}: {}", meta_path.display(), e))?;
+    }
+
+    Ok(())
+}
+
+fn parse_to_hir(path: &std::path::Path) -> Result<axle_hir::HirProgram, String> {
+    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let tokens = axle_lexer::tokenize(&text).map_err(|e| format!("{:?}", e))?;
+    let program = axle_parser::parse(tokens).map_err(|e| format!("{:?}", e))?;
+    axle_sema::analyze_with_opts(&program, axle_sema::AnalyzeOptions::for_stdlib())
+        .map_err(|e| format!("{:?}", e))
+}
+
+fn emit_bitcode(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>, String> {
+    use axle_codegen::Compiler;
+
+    let mut per_module: Vec<Vec<u8>> = Vec::with_capacity(compiled.len());
+    for (module_path, hir) in compiled {
+        let mut mangled = hir.clone();
+        rewrite_runtime_names(&mut mangled, module_path);
+        let bytes = Compiler::new(module_path)
+            .compile_hir_to_bitcode(&mangled)
+            .map_err(|errs| format!("compile_hir_to_bitcode({}): {:?}", module_path, errs))?;
+        per_module.push(bytes);
+    }
+    let refs: Vec<&[u8]> = per_module.iter().map(|v| v.as_slice()).collect();
+    Compiler::new("axle_runtime")
+        .merge_bitcodes(&refs)
+        .map_err(|errs| format!("merge_bitcodes: {:?}", errs))
+}
+
+fn rewrite_runtime_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
+    for f in hir.functions.iter_mut() {
+        if let Some((class, method)) = f.name.split_once('.') {
+            f.name = axle_common::abi::runtime_symbol::mangle_method(module_path, class, method);
+        } else {
+            f.name = axle_common::abi::runtime_symbol::mangle(module_path, &f.name);
+        }
+    }
+}
+
+fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>, String> {
+    use axle_hir::stdlib_metadata::{
+        HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, StdlibMetadata,
+        StdlibModule, Visibility, CURRENT_SCHEMA_VERSION,
+    };
+    use axle_hir::HirTypeDef;
+
+    let mut out_modules = Vec::with_capacity(compiled.len());
+    for (path, hir) in compiled {
+        let functions: Vec<HirFunctionExport> = hir
+            .functions
+            .iter()
+            .map(|f| HirFunctionExport {
+                name: f.name.clone(),
+                params: f
+                    .params
+                    .iter()
+                    .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
+                    .collect(),
+                return_type: hir_type_to_ref_with_hir(hir, &f.return_type),
+                throws: Vec::new(),
+                is_native: f.is_native,
+                ffi_symbol: Some(f.name.clone()),
+                visibility: Visibility::Public,
+            })
+            .collect();
+
+        let classes: Vec<HirClassExport> = hir
+            .types
+            .iter()
+            .filter_map(|(_, def)| match def {
+                HirTypeDef::Class {
+                    name,
+                    fields,
+                    methods,
+                    type_params,
+                    ..
+                } => {
+                    let export_fields: Vec<HirFieldExport> = fields
+                        .iter()
+                        .map(|f| HirFieldExport {
+                            name: f.name.clone(),
+                            ty: hir_type_to_ref_with_hir(hir, &f.ty),
+                            visibility: Visibility::Public,
+                        })
+                        .collect();
+                    // Drop the constructor (`<Class>::__ctor`) —
+                    // the user-compilation sema synthesises it
+                    // through `register_synthetic_ctor` directly,
+                    // not from `class.methods`. Leaving it would
+                    // re-trigger an `<Class>.__ctor` lookup that
+                    // has no entry in `module.functions`.
+                    let method_names: Vec<String> = methods
+                        .iter()
+                        .filter_map(|&mid| hir.functions.get(mid.0 as usize))
+                        .filter(|f| !f.name.ends_with(axle_hir::naming::CTOR_SUFFIX))
+                        .filter(|f| f.name != axle_hir::naming::CTOR_NAME)
+                        .map(|f| {
+                            f.name
+                                .split_once('.')
+                                .map(|(_, m)| m.to_string())
+                                .unwrap_or_else(|| f.name.clone())
+                        })
+                        .collect();
+                    Some(HirClassExport {
+                        name: name.clone(),
+                        fields: export_fields,
+                        methods: method_names,
+                        extends: Vec::new(),
+                        implements: Vec::new(),
+                        ctor_params: Vec::new(),
+                        generic_params: type_params.clone(),
+                    })
+                }
+                _ => None,
+            })
+            .collect();
+
+        out_modules.push(StdlibModule {
+            path: path.clone(),
+            hir: HirModuleExport {
+                types: Vec::new(),
+                functions,
+                classes,
+            },
+        });
+    }
+
+    let mut m = StdlibMetadata::empty();
+    m.schema_version = CURRENT_SCHEMA_VERSION;
+    m.modules = out_modules;
+    bincode::serialize(&m).map_err(|e| format!("serialize: {}", e))
+}
+
+fn validate_axle(path: &std::path::Path) -> Result<(), String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    let tokens = axle_lexer::tokenize(&text)
+        .map_err(|errs| format!("{} lex: {:?}", path.display(), errs))?;
+    let _program = axle_parser::parse(tokens)
+        .map_err(|errs| format!("{} parse: {:?}", path.display(), errs))?;
+    Ok(())
+}
+
+fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> Option<String> {
+    hir.types.get(id.0 as usize).map(|(_, def)| match def {
+        axle_hir::HirTypeDef::Class { name, .. }
+        | axle_hir::HirTypeDef::Struct { name, .. }
+        | axle_hir::HirTypeDef::Interface { name, .. }
+        | axle_hir::HirTypeDef::Enum { name, .. }
+        | axle_hir::HirTypeDef::Alias { name, .. } => name.clone(),
+    })
+}
+
+fn hir_type_to_ref_with_hir(
+    hir: &axle_hir::HirProgram,
+    ty: &axle_hir::HirType,
+) -> axle_hir::stdlib_metadata::HirTypeRef {
+    use axle_hir::stdlib_metadata::HirTypeRef as R;
+    use axle_hir::HirType as T;
+    match ty {
+        T::User(id) => match type_name_of(hir, *id) {
+            Some(name) => R::User(name),
+            None => R::Void,
+        },
+        T::HeapOwned(inner) => R::HeapOwned(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::HeapShared(inner) => R::HeapShared(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::Borrow(inner) => R::Borrow(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::ArenaRef(inner, _) => R::ArenaRef(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::Nullable(inner) => R::Nullable(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::Array { elem, size } => {
+            let size = match size {
+                axle_hir::ArraySize::Static(n) => Some(*n),
+                axle_hir::ArraySize::Dynamic => None,
+            };
+            R::Array {
+                elem: Box::new(hir_type_to_ref_with_hir(hir, elem)),
+                size,
+            }
+        }
+        T::Tuple(ts) => R::Tuple(
+            ts.iter()
+                .map(|t| hir_type_to_ref_with_hir(hir, t))
+                .collect(),
+        ),
+        T::Range(inner) => R::Range(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::Future(inner) => R::Future(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::AsyncFuture(inner) => R::AsyncFuture(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::I8 => R::I8,
+        T::I16 => R::I16,
+        T::I32 => R::I32,
+        T::I64 => R::I64,
+        T::F32 => R::F32,
+        T::F64 => R::F64,
+        T::Bool => R::Bool,
+        T::Char => R::Char,
+        T::String => R::String,
+        T::Unit => R::Void,
+        _ => R::Void,
+    }
+}

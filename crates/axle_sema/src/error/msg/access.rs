@@ -32,6 +32,18 @@ impl SemanticError {
         "Undefined namespace or type: `{ns}`"
     );
 
+    def_error!(
+        tuple_access_on_non_tuple(found: &str) = E0001,
+        "`.N` element access requires a tuple value, but the receiver \
+         has type `{found}`"
+    );
+
+    def_error!(
+        tuple_index_out_of_bounds(index: u32, arity: usize) = E0016,
+        "tuple element index `{index}` is out of bounds — the tuple \
+         has {arity} element(s)"
+    );
+
     /// E0004 — visibility violation on a field access. The owning
     /// class declares the field as `private` / `protected` and the
     /// access site lies outside the class's compilation unit.

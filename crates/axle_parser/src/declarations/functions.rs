@@ -16,6 +16,7 @@ pub(crate) struct FunctionHeader {
     pub generic_params: Vec<axle_ast::GenericParam>,
     pub is_async: bool,
     pub is_native: bool,
+    pub is_static: bool,
 }
 
 impl Parser {
@@ -59,6 +60,7 @@ impl Parser {
             is_synchronized: false,
             is_async: header.is_async,
             is_native: header.is_native,
+            is_static: header.is_static,
             generic_params: header.generic_params,
         }))
     }
@@ -68,6 +70,16 @@ impl Parser {
     pub(crate) fn parse_fn_function_decl(
         &mut self,
         is_async: bool,
+    ) -> Result<DeclarationKind, ParseError> {
+        self.parse_fn_function_decl_with_static(is_async, false)
+    }
+
+    /// Like `parse_fn_function_decl` but lets the caller pass through
+    /// an `is_static` flag pre-consumed in the class member loop.
+    pub(crate) fn parse_fn_function_decl_with_static(
+        &mut self,
+        is_async: bool,
+        is_static: bool,
     ) -> Result<DeclarationKind, ParseError> {
         let is_native = self.match_token(&Token::Native);
         self.expect(Token::Fn)?;
@@ -93,6 +105,7 @@ impl Parser {
                 generic_params,
                 is_async,
                 is_native,
+                is_static,
             },
             false,
         )
@@ -102,6 +115,15 @@ impl Parser {
     pub(crate) fn parse_function_decl(
         &mut self,
         is_async: bool,
+    ) -> Result<DeclarationKind, ParseError> {
+        self.parse_function_decl_with_static(is_async, false)
+    }
+
+    /// Like `parse_function_decl` but takes the pre-consumed `is_static`.
+    pub(crate) fn parse_function_decl_with_static(
+        &mut self,
+        is_async: bool,
+        is_static: bool,
     ) -> Result<DeclarationKind, ParseError> {
         // Type-first syntax: returnType name(params) [used for variables, class methods]
         // Native not supported in type-first syntax; use "fn" syntax for native functions
@@ -121,6 +143,7 @@ impl Parser {
                 generic_params,
                 is_async,
                 is_native: false,
+                is_static,
             },
             true,
         )

@@ -1,0 +1,22 @@
+// std/encoding — text-friendly serializations of byte data.
+//
+// Pure functions over `string`. Hex is fixed-format (lowercase,
+// no spaces). Base64 follows RFC 4648 standard alphabet with
+// padding. URL-safe variant uses `-_` and strips padding.
+//
+// Operates on `string` carrying UTF-8 bytes. A future `i8[]`
+// overload lands when the array-FFI convention is settled.
+
+// ─── Hex ────────────────────────────────────────────────────
+
+native fn hexEncode(s : string) : string;
+native fn hexDecode(s : string) : string throws ParseException;
+
+// ─── Base64 ─────────────────────────────────────────────────
+
+native fn base64Encode(s : string) : string;
+native fn base64Decode(s : string) : string throws ParseException;
+
+// URL-safe variant (`-_` instead of `+/`, no padding).
+native fn base64UrlEncode(s : string) : string;
+native fn base64UrlDecode(s : string) : string throws ParseException;

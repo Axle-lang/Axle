@@ -48,34 +48,108 @@ pub mod stdlib_symbol {
     /// Shared prefix for every stdlib FFI export.
     pub const PREFIX: &str = "__axle_stdlib_";
 
+    /// Last segment of a module path — the stem under which the
+    /// FFI symbols are namespaced. `std/text/regex` → `regex`.
+    /// Stems are globally unique across the stdlib tree, so the
+    /// stem alone keeps the FFI namespace flat (and stable across
+    /// the group-dir reorganisation that introduced hierarchical
+    /// user-facing paths).
+    fn module_stem(module_path: &str) -> String {
+        module_path
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+    }
+
     /// Build a stdlib FFI name from a module path and a symbol
-    /// name (free fn or `Class.method` form).
+    /// name (free fn or `Class.method` form). The FFI namespace
+    /// keys on the module **stem** (last segment) — group dirs
+    /// in the user-facing path don't bleed into the symbol.
     ///
     /// Examples:
-    /// - `mangle("std/io", "println")` → `"__axle_stdlib_io_println"`
-    /// - `mangle("std/io", "File.readAll")` → `"__axle_stdlib_io_File_readAll"`
-    /// - `mangle("std/io", "__string_concat")` → `"__axle_stdlib_io___string_concat"`
+    /// - `mangle("std/io/io", "println")` → `"__axle_stdlib_io_println"`
+    /// - `mangle("std/io/io", "File.readAll")` → `"__axle_stdlib_io_File_readAll"`
+    /// - `mangle("std/text/text", "__string_concat")` → `"__axle_stdlib_text___string_concat"`
     pub fn mangle(module_path: &str, symbol_path: &str) -> String {
-        let module_flat = module_path
-            .trim_start_matches("std/")
-            .replace('/', "_")
-            .to_ascii_lowercase();
+        let stem = module_stem(module_path);
         let symbol_flat = symbol_path.replace('.', "_");
-        format!("{}{}_{}", PREFIX, module_flat, symbol_flat)
+        format!("{}{}_{}", PREFIX, stem, symbol_flat)
     }
 
     /// Same as [`mangle`] but for a class method — the class name
-    /// is inserted between the module and the method name.
+    /// is inserted between the module stem and the method name.
     ///
-    /// `mangle_method("std/io", "File", "readAll")`
+    /// `mangle_method("std/io/io", "File", "readAll")`
     ///   → `"__axle_stdlib_io_File_readAll"`
     pub fn mangle_method(module_path: &str, class: &str, method: &str) -> String {
-        let module_flat = module_path
-            .trim_start_matches("std/")
-            .replace('/', "_")
-            .to_ascii_lowercase();
+        let stem = module_stem(module_path);
         let method_flat = method.replace('.', "_");
-        format!("{}{}_{}_{}", PREFIX, module_flat, class, method_flat)
+        format!("{}{}_{}_{}", PREFIX, stem, class, method_flat)
+    }
+
+    /// The four ABI mono dimensions every generic stdlib class
+    /// instantiation collapses to. Order matters: it is the
+    /// canonical order used in symbol mangling.
+    ///
+    /// - `i32` absorbs `i8` / `i16` / `i32` / `boolean` / `char` and
+    ///   every Axle class type (instances are i32 handles at the
+    ///   runtime ABI, so a single `Vec<i32>` backs `Vec<MyClass>`).
+    /// - `i64` is its own slot.
+    /// - `f64` absorbs `f32` and `f64`.
+    /// - `string` flows through the `AxleString` marshalling type.
+    pub const MONO_DIMS: &[&str] = &["i32", "i64", "f64", "string"];
+
+    /// Validate that `dim` is one of the four supported mono
+    /// dimensions. Used by build.rs / codegen to refuse a malformed
+    /// mangling rather than emitting a symbol that nothing provides.
+    pub fn is_mono_dim(dim: &str) -> bool {
+        MONO_DIMS.contains(&dim)
+    }
+
+    /// Generic-method form. Mangles to
+    /// `__axle_stdlib_{stem}_{Class}_{T1}_{T2}…_{method}` where each
+    /// `Ti` is one of [`MONO_DIMS`]. Caller is responsible for having
+    /// already collapsed the user-visible type to its mono dimension
+    /// (see `axle_hir::mono_dimension`).
+    ///
+    /// Example:
+    ///   `mangle_generic_method("std/collections", "ArrayList",
+    ///                          &["i32"], "add")`
+    ///     → `"__axle_stdlib_collections_ArrayList_i32_add"`
+    ///
+    ///   `mangle_generic_method("std/collections", "HashMap",
+    ///                          &["string", "i64"], "put")`
+    ///     → `"__axle_stdlib_collections_HashMap_string_i64_put"`
+    ///
+    /// Returns `Err` if any dim is not in [`MONO_DIMS`] — the caller
+    /// is expected to validate upstream, but a malformed dim is
+    /// surfaced as a typed error rather than a process abort (a
+    /// `panic!` here would crash the whole compile pipeline; a
+    /// malformed mangling would otherwise silently produce a symbol
+    /// nobody defines).
+    pub fn mangle_generic_method(
+        module_path: &str,
+        class: &str,
+        type_args: &[&str],
+        method: &str,
+    ) -> Result<String, String> {
+        for dim in type_args {
+            if !is_mono_dim(dim) {
+                return Err(format!(
+                    "mangle_generic_method: `{}` is not a valid mono dimension \
+                     (expected one of {:?})",
+                    dim, MONO_DIMS,
+                ));
+            }
+        }
+        let stem = module_stem(module_path);
+        let method_flat = method.replace('.', "_");
+        let dims = type_args.join("_");
+        Ok(format!(
+            "{}{}_{}_{}_{}",
+            PREFIX, stem, class, dims, method_flat
+        ))
     }
 
     #[cfg(test)]
@@ -84,6 +158,8 @@ pub mod stdlib_symbol {
 
         #[test]
         fn mangles_free_function() {
+            // Umbrella module (stem == group) keys on the
+            // collapsed `std/<group>` form.
             assert_eq!(mangle("std/io", "println"), "__axle_stdlib_io_println");
             assert_eq!(mangle("std/system", "exit"), "__axle_stdlib_system_exit");
         }
@@ -99,17 +175,58 @@ pub mod stdlib_symbol {
         #[test]
         fn mangles_internal_prefix() {
             assert_eq!(
-                mangle("std/io", "__string_concat"),
-                "__axle_stdlib_io___string_concat"
+                mangle("std/text", "__string_concat"),
+                "__axle_stdlib_text___string_concat"
             );
         }
 
         #[test]
-        fn nested_module_path_is_flattened() {
+        fn nested_module_path_keys_on_stem() {
+            // Sub-module within a group keeps the full
+            // `std/<group>/<stem>` path; the FFI mangling drops
+            // the group and keys on the stem alone.
             assert_eq!(
-                mangle("std/collections/hash", "HashMap.get"),
-                "__axle_stdlib_collections_hash_HashMap_get"
+                mangle("std/text/regex", "Pattern.matches"),
+                "__axle_stdlib_regex_Pattern_matches"
             );
+        }
+
+        #[test]
+        fn mangles_generic_method_single_type_arg() {
+            assert_eq!(
+                mangle_generic_method("std/collections", "ArrayList", &["i32"], "add").unwrap(),
+                "__axle_stdlib_collections_ArrayList_i32_add"
+            );
+            assert_eq!(
+                mangle_generic_method("std/collections", "ArrayList", &["string"], "get").unwrap(),
+                "__axle_stdlib_collections_ArrayList_string_get"
+            );
+        }
+
+        #[test]
+        fn mangles_generic_method_two_type_args() {
+            assert_eq!(
+                mangle_generic_method("std/collections", "HashMap", &["string", "i64"], "put")
+                    .unwrap(),
+                "__axle_stdlib_collections_HashMap_string_i64_put"
+            );
+        }
+
+        #[test]
+        fn generic_mangling_rejects_unknown_dim() {
+            let err = mangle_generic_method("std/collections", "ArrayList", &["bogus"], "add");
+            assert!(err.is_err());
+            assert!(err.unwrap_err().contains("is not a valid mono dimension"));
+        }
+
+        #[test]
+        fn mono_dims_are_validated() {
+            for d in MONO_DIMS {
+                assert!(is_mono_dim(d));
+            }
+            assert!(!is_mono_dim("u32"));
+            assert!(!is_mono_dim("f32"));
+            assert!(!is_mono_dim("MyClass"));
         }
 
         #[test]
@@ -121,6 +238,92 @@ pub mod stdlib_symbol {
             ] {
                 assert!(mangle(module, sym).starts_with(PREFIX));
             }
+        }
+    }
+}
+
+/// FFI name mangling for the `axle_runtime` crate's user-callable
+/// classes (Phase 1 of the stdlib refonte). Parallel to
+/// `stdlib_symbol::*` — the only difference is the prefix
+/// (`__axle_runtime_` instead of `__axle_stdlib_`). Module paths
+/// are conventionally `runtime/<module>` (e.g., `runtime/lang`).
+pub mod runtime_symbol {
+    /// Shared prefix for every runtime FFI export.
+    pub const PREFIX: &str = "__axle_runtime_";
+
+    /// Build a runtime FFI name from a module path and a symbol
+    /// name. See [`super::stdlib_symbol::mangle`] for the full
+    /// description — same rules, different prefix.
+    pub fn mangle(module_path: &str, symbol_path: &str) -> String {
+        let module_flat = module_path
+            .trim_start_matches("runtime/")
+            .replace('/', "_")
+            .to_ascii_lowercase();
+        let symbol_flat = symbol_path.replace('.', "_");
+        format!("{}{}_{}", PREFIX, module_flat, symbol_flat)
+    }
+
+    /// Class-method form. See [`super::stdlib_symbol::mangle_method`].
+    pub fn mangle_method(module_path: &str, class: &str, method: &str) -> String {
+        let module_flat = module_path
+            .trim_start_matches("runtime/")
+            .replace('/', "_")
+            .to_ascii_lowercase();
+        let method_flat = method.replace('.', "_");
+        format!("{}{}_{}_{}", PREFIX, module_flat, class, method_flat)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn mangles_runtime_method() {
+            assert_eq!(
+                mangle_method("runtime/lang", "Object", "equals"),
+                "__axle_runtime_lang_Object_equals"
+            );
+        }
+
+        #[test]
+        fn mangles_runtime_free_fn() {
+            assert_eq!(
+                mangle("runtime/lang", "captureStackTrace"),
+                "__axle_runtime_lang_captureStackTrace"
+            );
+        }
+
+        #[test]
+        fn prefix_distinct_from_stdlib() {
+            assert!(mangle("runtime/lang", "x").starts_with(PREFIX));
+            assert!(!mangle("runtime/lang", "x").starts_with(super::super::stdlib_symbol::PREFIX));
+        }
+    }
+}
+
+/// Unified dispatch for stdlib + runtime FFI mangling. The module
+/// path's prefix picks the right namespace:
+/// - `"runtime/..."` → [`runtime_symbol`]
+/// - anything else (`"std/..."`, bare module name) → [`stdlib_symbol`]
+///
+/// Use this when the call site can see either kind of module — the
+/// stdlib_class synthesizer in sema does, since runtime/lang and
+/// runtime/console live in the same metadata namespace as the
+/// std/... entries.
+pub mod symbol_dispatch {
+    pub fn mangle(module_path: &str, symbol_path: &str) -> String {
+        if module_path.starts_with("runtime/") {
+            super::runtime_symbol::mangle(module_path, symbol_path)
+        } else {
+            super::stdlib_symbol::mangle(module_path, symbol_path)
+        }
+    }
+
+    pub fn mangle_method(module_path: &str, class: &str, method: &str) -> String {
+        if module_path.starts_with("runtime/") {
+            super::runtime_symbol::mangle_method(module_path, class, method)
+        } else {
+            super::stdlib_symbol::mangle_method(module_path, class, method)
         }
     }
 }
@@ -167,7 +370,15 @@ pub mod loop_hints {
 /// Standard stdlib module path strings — single source of truth for
 /// every `stdlib_symbol::mangle(module, ...)` call site.
 pub mod mod_path {
+    // User-facing module paths mirror the on-disk group/stem layout
+    // under `axle_stdlib/axle/`. When the stem matches the group
+    // name (e.g. `axle/io/io.axle`), the path collapses to the
+    // group alone (`std/io`) — the file acts as the group's
+    // umbrella module. The FFI mangling keys on the stem alone
+    // (last segment), so changing these does not move any native
+    // symbol.
     pub const IO: &str = "std/io";
+    pub const TEXT: &str = "std/text";
     pub const SYSTEM: &str = "std/system";
     pub const COLLECTIONS: &str = "std/collections";
     pub const CONCURRENT: &str = "std/concurrent";
@@ -309,9 +520,10 @@ pub mod fn_name {
     pub const PRINTF_LD: &str = "axle_printf_ld"; // format + i64
     pub const PRINTF_F: &str = "axle_printf_f"; // format + float
 
-    // I/O functions (builtins, not extern C — handled directly by codegen)
-    pub const PRINT: &str = "print";
-    pub const PRINTLN: &str = "println";
+    // `__`-prefixed so `id_for("println")` returns `None` — user code
+    // reaches the dispatch only via `Console.{print,println}(...)`.
+    pub const PRINT: &str = "__print";
+    pub const PRINTLN: &str = "__println";
 
     /// `abs(x)` — integer absolute value, lowered to `@llvm.abs.iN`.
     /// Synthesised by sema's `transforms::peephole::run` when it
@@ -391,6 +603,15 @@ pub mod fn_name {
     // wiring in a follow-up.
     pub const CURRENT_EXCEPTION: &str = "current_exception";
     pub const CLEAR_EXCEPTION: &str = "clear_exception";
+
+    // Native-FFI throw bridge. Codegen emits one
+    // `axle_register_exception_class(class_name_ptr, class_id)`
+    // call in `main`'s prologue for every user-visible class so
+    // the runtime can resolve `(class_name → class_id)` when
+    // native FFI code in `axle_stdlib` throws via
+    // `axle_native_throw(class_name, message)`.
+    pub const REGISTER_EXCEPTION_CLASS: &str = "register_exception_class";
+    pub const NATIVE_THROW: &str = "native_throw";
 }
 
 /// LLVM symbol names (what the linker resolves to C implementations).
@@ -476,6 +697,16 @@ pub mod symbol {
     /// `axle_panic_msg(*const u8) -> !` — print + abort. Pairs
     /// with `fn_name::PANIC_MSG`.
     pub const PANIC_MSG: &str = "axle_panic_msg";
+
+    /// `axle_register_exception_class(name_ptr, class_id) -> void` —
+    /// codegen emits one call per user-visible class in `main`'s
+    /// prologue so native FFI throws can resolve `(name → id)`.
+    pub const REGISTER_EXCEPTION_CLASS: &str = "axle_register_exception_class";
+    /// `axle_native_throw(class_name_ptr, message_ptr) -> void` —
+    /// catchable throw entry point for native FFI code. Looks up
+    /// the class id from the registry, allocates a placeholder,
+    /// and hands off to `__axle_throw`.
+    pub const NATIVE_THROW: &str = "axle_native_throw";
 
     // Thread-based spawn/await ABI. Uniform `i64` handle +
     // `i64`-widened return so every target fits the same
@@ -692,6 +923,26 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
+    // `axle_register_exception_class(name_ptr, class_id) -> void` —
+    // populates the runtime registry the native-FFI throw bridge
+    // consults. Codegen emits one call per user-visible class in
+    // `main`'s prologue.
+    RuntimeFnDef {
+        axle_name: fn_name::REGISTER_EXCEPTION_CLASS,
+        llvm_symbol: symbol::REGISTER_EXCEPTION_CLASS,
+        params: &[ParamTy::Ptr, ParamTy::I32],
+        ret: ReturnTy::Void,
+    },
+    // `axle_native_throw(class_name_ptr, message_ptr) -> void` —
+    // catchable throw entry point invoked by `axle_stdlib`'s
+    // `marshal::raise`. Resolves the class id via the registry
+    // and hands off to `__axle_throw`.
+    RuntimeFnDef {
+        axle_name: fn_name::NATIVE_THROW,
+        llvm_symbol: symbol::NATIVE_THROW,
+        params: &[ParamTy::Ptr, ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
     // --- String Conversions (5) ---
     // These all take an out-pointer to a `StringStruct` (16 bytes) as
     // their first argument rather than returning the struct by value.
@@ -837,8 +1088,10 @@ mod tests {
         // 24 original + 2 shared alloc/free + 4 polling-model
         // exception primitives (axle_has_exception, _take_exception,
         // _current_exception_class_id, _unhandled_exception)
-        // + 1 codegen panic (axle_panic_msg) = 31.
-        assert_eq!(RUNTIME_FUNCTIONS.len(), 31);
+        // + 1 codegen panic (axle_panic_msg)
+        // + 2 native-FFI throw bridge (axle_register_exception_class,
+        //   axle_native_throw) = 33.
+        assert_eq!(RUNTIME_FUNCTIONS.len(), 33);
     }
 
     #[test]

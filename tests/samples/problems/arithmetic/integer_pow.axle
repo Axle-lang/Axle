@@ -14,5 +14,5 @@ fn pow(base : i64, exp : i32) : i64 {
 }
 
 fn main() : void {
-    println(pow(2, 30));
+    Console.println(pow(2, 30));
 }

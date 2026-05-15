@@ -11,5 +11,5 @@ fn main() : void {
 
     exchange(x, y);
 
-    println("Multi-import test passed");
+    Console.println("Multi-import test passed");
 }

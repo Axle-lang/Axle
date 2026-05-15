@@ -50,6 +50,39 @@ pub fn field_access(
     )
 }
 
+/// `tuple.N` — read the `index`-th element of a tuple value.
+///
+/// Lowers to [`HirExprKind::TupleAccess`] with the element type
+/// pulled from the base's `HirType::Tuple`. The index is bounds-
+/// checked here so codegen can `extractvalue` unconditionally; a
+/// non-tuple receiver or an out-of-range index emits a diagnostic
+/// and returns `HirExpr::Error`.
+pub fn tuple_access(ctx: &mut LowerCtx, object: &AstExpression, index: u32, span: Span) -> HirExpr {
+    let base = convert_expression(ctx, object);
+    let HirType::Tuple(elems) = &base.ty else {
+        // A prior error already produced `HirType::Error` — stay
+        // quiet there to avoid a cascade; otherwise report.
+        if !matches!(base.ty, HirType::Error) {
+            let pretty = ctx.pretty_type(&base.ty);
+            ctx.err(SemanticError::tuple_access_on_non_tuple(&pretty, span));
+        }
+        return ctx.make_error(span, HirType::Unit);
+    };
+    let Some(elem_ty) = elems.get(index as usize).cloned() else {
+        let arity = elems.len();
+        ctx.err(SemanticError::tuple_index_out_of_bounds(index, arity, span));
+        return ctx.make_error(span, HirType::Unit);
+    };
+    ctx.make_expr(
+        span,
+        elem_ty,
+        HirExprKind::TupleAccess {
+            base: Box::new(base),
+            index,
+        },
+    )
+}
+
 /// `true` when the receiver is a `Local` / `Param` binding that the
 /// current null-narrowing scope has proven non-null. Field access
 /// chains (`a.b.c`) and call results don't have a stable identity
@@ -303,5 +336,51 @@ mod tests {
         };
         assert_eq!(f.index, 1);
         assert_eq!(f.origin, point_id);
+    }
+
+    /// `(1, true).1` — element 1 of a `(i32, bool)` tuple resolves
+    /// to `bool` and lowers to a `TupleAccess` node.
+    #[test]
+    fn tuple_access_in_bounds_resolves_element_type() {
+        let mut ctx = LowerCtx::new();
+        let b = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
+        let tuple = Expression::new(
+            ExpressionKind::TupleInit(vec![int(1), b]),
+            sp(),
+            NodeId::new(0),
+        );
+        let e = tuple_access(&mut ctx, &tuple, 1, sp());
+        assert_eq!(e.ty, HirType::Bool);
+        let HirExprKind::TupleAccess { index, .. } = e.kind else {
+            panic!("expected TupleAccess node");
+        };
+        assert_eq!(index, 1);
+        assert!(ctx.errors.is_empty(), "no diagnostic on a valid index");
+    }
+
+    /// An index past the tuple's arity emits a diagnostic and
+    /// returns an `Error` node — never an out-of-range access.
+    #[test]
+    fn tuple_access_out_of_bounds_emits_error() {
+        let mut ctx = LowerCtx::new();
+        let tuple = Expression::new(
+            ExpressionKind::TupleInit(vec![int(1), int(2)]),
+            sp(),
+            NodeId::new(0),
+        );
+        let e = tuple_access(&mut ctx, &tuple, 5, sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(ctx.errors.len(), 1, "out-of-bounds index must be reported");
+    }
+
+    /// `.N` on a non-tuple receiver is a type error, not a silent
+    /// pass-through.
+    #[test]
+    fn tuple_access_on_non_tuple_emits_error() {
+        let mut ctx = LowerCtx::new();
+        let not_a_tuple = int(7);
+        let e = tuple_access(&mut ctx, &not_a_tuple, 0, sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(ctx.errors.len(), 1, "non-tuple receiver must be reported");
     }
 }

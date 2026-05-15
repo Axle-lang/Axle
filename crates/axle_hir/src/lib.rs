@@ -63,7 +63,8 @@ pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
     FpMode, HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal, HirInterfaceMethod,
-    HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, SlotClass,
+    HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, InlineHint, ParamAbiAttrs,
+    SlotClass,
 };
 pub use stmt::{
     HirArrayCopyStmt, HirArrayFillStmt, HirBlock, HirCatchClause, HirDoWhileStmt, HirForInStmt,
@@ -128,6 +129,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: InlineHint::None,
         };
         let fid = p.push_function(f);
         assert_eq!(fid, FunctionId::new(0));
@@ -160,7 +162,7 @@ mod tests {
             Span::dummy(),
         );
         p.push_function(HirFunction {
-            kind: crate::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "main".into(),
             params: Vec::new(),
@@ -176,6 +178,7 @@ mod tests {
             uses_arena: false,
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
+            inline_hint: InlineHint::None,
         });
 
         #[derive(Default)]
