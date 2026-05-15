@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0001
+// `.N` element access requires a tuple value — applying it to a
+// plain i32 is a type error.
+fn main() : i32 {
+    let n : i32 = 7;
+    return n.0;
+}

@@ -12,5 +12,5 @@ fn main() : void {
         b = next;
         index = index + 1;
     }
-    println(index);
+    Console.println(index);
 }

@@ -191,5 +191,6 @@ fn format_type_ref(t: &axle_hir::stdlib_metadata::HirTypeRef) -> String {
         Range(inner) => format!("Range<{}>", format_type_ref(inner)),
         Future(inner) => format!("Future<{}>", format_type_ref(inner)),
         AsyncFuture(inner) => format!("AsyncFuture<{}>", format_type_ref(inner)),
+        TypeParam(idx) => format!("T{idx}"),
     }
 }

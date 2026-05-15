@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// Tuple element access: `tuple.N` reads the N-th element. Covers a
+// function returning a tuple, direct-literal access, mixed element
+// types, and a nested tuple.
+
+fn divmod(a : i32, b : i32) : (i32, i32) {
+    return (a / b, a % b);
+}
+
+fn main() : i32 {
+    // Access on a binding holding a function's tuple result.
+    let r : (i32, i32) = divmod(17, 5);
+    let q : i32 = r.0;
+    let m : i32 = r.1;
+    if (q != 3) { return 1; }
+    if (m != 2) { return 2; }
+
+    // Access straight off a tuple literal.
+    let first : i32 = (10, 20, 30).0;
+    let third : i32 = (10, 20, 30).2;
+    if (first != 10) { return 3; }
+    if (third != 30) { return 4; }
+
+    // Mixed element types — the access keeps each element's type.
+    let mixed : (i32, boolean) = (7, true);
+    if (mixed.0 != 7) { return 5; }
+    if (!mixed.1) { return 6; }
+
+    // Nested tuple: `.0` yields the inner tuple, then `.1` on that.
+    // The inner access is parenthesised — `nested.0.1` would lex
+    // `0.1` as a single float literal.
+    let nested : ((i32, i32), i32) = ((100, 200), 300);
+    let inner_second : i32 = (nested.0).1;
+    if (inner_second != 200) { return 7; }
+    if (nested.1 != 300) { return 8; }
+
+    return 0;
+}

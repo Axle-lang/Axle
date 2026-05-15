@@ -14,7 +14,7 @@ class Guard {
 fn main() : void {
     let g : Guard = new Guard(42)
     synchronized (g) {
-        println("inside critical section")
+        Console.println("inside critical section")
     }
-    println("done")
+    Console.println("done")
 }

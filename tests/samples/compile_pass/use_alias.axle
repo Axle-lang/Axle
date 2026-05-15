@@ -1,5 +1,3 @@
-use std::io::println as print;
-
 fn main() : void {
-    print("Hello from alias");
+    Console.println("Hello from alias");
 }

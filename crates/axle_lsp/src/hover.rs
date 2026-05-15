@@ -107,6 +107,7 @@ pub fn format_type(ty: &HirType, hir: &axle_hir::HirProgram) -> String {
         Vec { elem, lanes } => format!("{}x{}", format_type(elem, hir), lanes),
         User(id) => user_type_name(*id, hir),
         Error => "<type error>".into(),
+        TypeParam(idx) => format!("T{idx}"),
     }
 }
 
@@ -164,6 +165,7 @@ fn describe_kind(kind: &HirExprKind, hir: &axle_hir::HirProgram) -> String {
         ArrayInit(_) => "array literal".into(),
         ArrayRepeat { .. } => "repeated array literal".into(),
         TupleInit(_) => "tuple literal".into(),
+        TupleAccess { index, .. } => format!("tuple element access (`.{index}`)"),
         Block(_) => "block expression".into(),
         If(_) => "if expression".into(),
         Ternary(_) => "ternary expression".into(),

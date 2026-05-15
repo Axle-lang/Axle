@@ -5,11 +5,13 @@
 // try body still abort. This sample exercises the direct-throw
 // path so the catch handler runs.
 //
-// Java-style `class XYZ extends Exception { ... }` inheritance
-// from a stdlib base class is queued as a follow-up feature
-// (cross-module class inheritance + non-handle stdlib classes).
-// For now each user exception declares `code` / `message` itself.
-class MyError {
+// `class XYZ extends Exception { ... }` inheritance from the stdlib
+// base class works for direct throws (this sample). Throws from
+// *inside a constructor body* of such a class are still pending —
+// see `pending_features/codegen_incomplete/try_catch_ctor_throw.axle`.
+// Each user exception still declares its own `code` / `message`
+// fields (field inheritance is not wired yet).
+class MyError extends Exception {
     code: i32,
     message: string,
 

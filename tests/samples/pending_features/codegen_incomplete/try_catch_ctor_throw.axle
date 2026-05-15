@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 7
+//
+// Pending: when the thrown class extends the stdlib `Exception`
+// base, codegen's `new Foo(args)` lowering skips the user ctor
+// body entirely (Validator's `Console.println("ctor start")` is
+// never observed; `new Validator(-5)` returns immediately with
+// exit 0). Was a `compile_pass` sample when user exception
+// classes did NOT extend Exception; the strict
+// throw-must-extend-Exception sema rule forces the extends,
+// which exposes this codegen gap. Re-promote once heap-alloc
+// + inheritance from stdlib classes is wired end-to-end.
+//
+// Polling-model TryCatch (PR3): a `throw` from inside a constructor
+// body is caught by the enclosing try { new Foo(...) } catch (X)
+// clause. The `new` lowering invokes the ctor and emits the
+// post-call exception poll if the ctor's FunctionId is in
+// `program.may_throw` — same propagation path as a regular
+// user-function call.
+class RangeError extends Exception {
+    code: i32,
+    constructor(c: i32) {
+        this.code = c;
+    }
+}
+
+class Validator {
+    value: i32,
+    constructor(input: i32) {
+        if (input < 0) {
+            throw new RangeError(99)
+        }
+        this.value = input;
+    }
+}
+
+fn main(): i32 {
+    try {
+        let v = new Validator(-5);
+        return 0;
+    } catch (RangeError e) {
+        return 7;
+    }
+    return 1;
+}

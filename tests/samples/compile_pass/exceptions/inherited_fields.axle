@@ -1,0 +1,29 @@
+// Regression test: a class with no own fields can access and write
+// fields inherited from its immediate base class.
+//
+// Before S1-13 this failed at sema with "field not found" on `s.code`
+// and `s.text`. After the fix, empty-body subclasses carry the base
+// field layout so derived constructors and callers can access them.
+
+class Message {
+    code: i32,
+    text: string,
+    constructor(c: i32, t: string) {
+        this.code = c;
+        this.text = t;
+    }
+}
+
+// SpecialMessage declares no own fields — inherits Message's layout.
+class SpecialMessage extends Message {
+    constructor(c: i32, t: string) {
+        this.code = c;
+        this.text = t;
+    }
+}
+
+fn main() : void {
+    let s = new SpecialMessage(42, "axle");
+    if (s.code != 42) { exit(1); }
+    Console.println(s.text);
+}

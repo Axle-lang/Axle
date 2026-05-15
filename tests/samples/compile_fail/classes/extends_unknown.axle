@@ -5,5 +5,5 @@ class Cat extends NonExistent {
 }
 
 fn main() : void {
-    println("never");
+    Console.println("never");
 }

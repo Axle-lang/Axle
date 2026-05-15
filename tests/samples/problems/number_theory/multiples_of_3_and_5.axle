@@ -8,5 +8,5 @@ fn main() : void {
             sum = sum + n;
         }
     }
-    println(sum);
+    Console.println(sum);
 }

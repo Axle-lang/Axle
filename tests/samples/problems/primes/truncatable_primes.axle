@@ -75,5 +75,5 @@ fn main() : void {
         }
         n = n + 2;
     }
-    println(total);
+    Console.println(total);
 }

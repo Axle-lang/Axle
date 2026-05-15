@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0016
+// `.N` where N is past the tuple's arity is a compile-time error —
+// the 2-element tuple has no index 4.
+fn main() : i32 {
+    let pair : (i32, i32) = (1, 2);
+    return pair.4;
+}
