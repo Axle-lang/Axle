@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// Smoke-test the byte-oriented stream classes:
+// FileInputStream / FileOutputStream / ByteArrayInputStream /
+// ByteArrayOutputStream.
+use std::io::File;
+use std::text::stringEquals;
+
+fn main() : i32 throws IOException {
+    // ── ByteArrayOutputStream + ByteArrayInputStream.
+    let baos : ByteArrayOutputStream = new ByteArrayOutputStream()
+    baos.write("alpha ")
+    baos.write("beta")
+    if (!stringEquals(baos.toString(), "alpha beta")) { return 1; }
+    if (baos.size() != 10) { return 2; }
+
+    let bais : ByteArrayInputStream = new ByteArrayInputStream("abcdef")
+    if (!stringEquals(bais.read(3), "abc"))   { return 3; }
+    if (bais.available() != 3)                { return 4; }
+    if (!stringEquals(bais.readAll(), "def")) { return 5; }
+    bais.reset()
+    if (bais.available() != 6)                { return 6; }
+
+    // ── FileOutputStream + FileInputStream roundtrip.
+    let path : string = "axle_sample_stream_io.tmp"
+    let fos : FileOutputStream = new FileOutputStream(path, false)
+    fos.write("stream test")
+    fos.close()
+
+    let fis : FileInputStream = new FileInputStream(path)
+    if (!stringEquals(fis.readAll(), "stream test")) { return 7; }
+    fis.close()
+
+    let f : File = new File(path)
+    f.delete()
+    return 0;
+}

@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/checks — preconditions and state invariants.
+use std::core::checks::requireTrue;
+use std::core::checks::requireFalse;
+use std::core::checks::requirePositive;
+use std::core::checks::requireNonNegative;
+use std::core::checks::requireInRange;
+use std::core::checks::requireNonEmpty;
+use std::core::checks::checkState;
+
+fn main() : i32 {
+    // Non-throwing calls — must not raise.
+    requireTrue(true, "ok")
+    requireFalse(false, "ok")
+    requirePositive(5, "must be > 0")
+    requireNonNegative(0, "must be ≥ 0")
+    requireInRange(7, 0, 10, "in [0, 10]")
+    requireNonEmpty("hi", "non-empty")
+    checkState(true, "state ok")
+
+    // Throwing call wrapped in try/catch.
+    try {
+        requireTrue(false, "should throw")
+    } catch (IllegalArgumentException e) {
+        return 0;
+    }
+    return 1;
+}

@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// ArrayList<f64> — f64 mono dimension round-trip.
+fn main() : i32 throws IndexOutOfBoundsException {
+    let l : ArrayList<f64> = new ArrayList<f64>()
+    l.add(1.5)
+    l.add(2.5)
+    l.add(3.5)
+
+    if (l.size() != 3)        { return 1; }
+    if (l.isEmpty())          { return 2; }
+    if (l.get(0) != 1.5)      { return 3; }
+    if (l.get(2) != 3.5)      { return 4; }
+    if (!l.contains(2.5))     { return 5; }
+    if (l.contains(9.9))      { return 6; }
+
+    let old : f64 = l.set(1, 7.5)
+    if (old != 2.5)           { return 7; }
+    if (l.get(1) != 7.5)      { return 8; }
+
+    let removed : f64 = l.removeAt(0)
+    if (removed != 1.5)       { return 9; }
+    if (l.size() != 2)        { return 10; }
+
+    l.clear()
+    if (!l.isEmpty())         { return 11; }
+    return 0;
+}

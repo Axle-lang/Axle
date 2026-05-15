@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 0
+// HashSet<i64> dedup under a loop that re-inserts the same keys.
+fn main() : i32 {
+    let s : HashSet<i64> = new HashSet<i64>()
+    let i : i64 = 0;
+    while (i < 30) {
+        s.add(i % 10)
+        i = i + 1;
+    }
+    if (s.size() != 10)   { return 1; }
+    if (!s.contains(7))   { return 2; }
+    if (s.contains(10))   { return 3; }
+    return 0;
+}

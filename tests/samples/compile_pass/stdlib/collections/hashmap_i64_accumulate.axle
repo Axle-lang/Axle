@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// HashMap<i64,i64> filled in a loop, then summed back via get —
+// exercises the direct-pointer handle + ahash on the hot path.
+fn main() : i32 throws NoSuchElementException {
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>()
+    let i : i64 = 0;
+    while (i < 100) {
+        m.put(i, i * 2)
+        i = i + 1;
+    }
+    if (m.size() != 100) { return 1; }
+    let sum : i64 = 0;
+    let j : i64 = 0;
+    while (j < 100) {
+        sum = sum + m.get(j)
+        j = j + 1;
+    }
+    if (sum != 9900) { return 2; }
+    return 0;
+}

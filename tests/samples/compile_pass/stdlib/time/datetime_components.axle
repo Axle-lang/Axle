@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// std/datetime — minute/second/millisecond/dayOfWeek + date/time formatting.
+use std::time::datetime::buildEpochMillis;
+use std::time::datetime::minuteOf;
+use std::time::datetime::secondOf;
+use std::time::datetime::millisecondOf;
+use std::time::datetime::dayOfWeek;
+use std::time::datetime::formatDate;
+use std::time::datetime::formatTime;
+use std::time::datetime::formatHttpDate;
+use std::text::stringEquals;
+
+fn main() : i32 {
+    let ms : i64 = buildEpochMillis(2026, 5, 10, 14, 23, 45, 123)
+    if (minuteOf(ms) != 23)        { return 1; }
+    if (secondOf(ms) != 45)        { return 2; }
+    if (millisecondOf(ms) != 123)  { return 3; }
+    // 2026-05-10 is a Sunday
+    if (dayOfWeek(ms) != 0)        { return 4; }
+    if (!stringEquals(formatDate(ms), "2026-05-10"))  { return 5; }
+    if (!stringEquals(formatTime(ms), "14:23:45"))    { return 6; }
+    if (!stringEquals(formatHttpDate(ms), "Sun, 10 May 2026 14:23:45 GMT")) { return 7; }
+    return 0;
+}

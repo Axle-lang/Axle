@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// HashSet<i32> deduplication.
+
+fn main() : i32 {
+    let s : HashSet<i32> = new HashSet<i32>()
+    if (!s.add(42))          { return 1; }   // fresh insertion
+    if (s.add(42))           { return 2; }   // duplicate rejected
+    if (!s.add(7))           { return 3; }
+    if (s.size() != 2)       { return 4; }
+    if (!s.contains(42))     { return 5; }
+    if (s.contains(99))      { return 6; }
+    if (!s.remove(7))        { return 7; }
+    if (s.size() != 1)       { return 8; }
+
+    s.clear()
+    if (!s.isEmpty())        { return 9; }
+    return 0;
+}

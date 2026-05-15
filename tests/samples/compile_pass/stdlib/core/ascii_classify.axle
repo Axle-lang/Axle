@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// std/ascii — predicates not covered by ascii.axle: isAscii, isAlphanumeric, isControl, isPrintable.
+use std::core::ascii::isAscii;
+use std::core::ascii::isAlphanumeric;
+use std::core::ascii::isControl;
+use std::core::ascii::isPrintable;
+
+fn main() : i32 {
+    if (!isAscii(65))         { return 1; }   // 'A'
+    if (isAscii(200))         { return 2; }   // non-ASCII
+    if (!isAlphanumeric(48))  { return 3; }   // '0'
+    if (!isAlphanumeric(90))  { return 4; }   // 'Z'
+    if (isAlphanumeric(33))   { return 5; }   // '!'
+    if (!isControl(0))        { return 6; }   // NUL
+    if (!isControl(127))      { return 7; }   // DEL
+    if (isControl(65))        { return 8; }   // 'A'
+    if (!isPrintable(32))     { return 9; }   // space
+    if (!isPrintable(126))    { return 10; }  // '~'
+    if (isPrintable(31))      { return 11; }  // control
+    return 0;
+}

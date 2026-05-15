@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/version — SemVer parsing + comparison.
+use std::text::version::versionMajor;
+use std::text::version::versionMinor;
+use std::text::version::versionPatch;
+use std::text::version::versionIsValid;
+use std::text::version::versionCompare;
+
+fn main() : i32 throws ParseException {
+    if (versionMajor("1.2.3") != 1)            { return 1; }
+    if (versionMinor("1.2.3") != 2)            { return 2; }
+    if (versionPatch("1.2.3") != 3)            { return 3; }
+    if (!versionIsValid("1.2.3"))              { return 4; }
+    if (versionIsValid("garbage"))             { return 5; }
+    if (versionCompare("1.2.3", "1.2.4") >= 0) { return 6; }
+    if (versionCompare("2.0.0", "1.9.9") <= 0) { return 7; }
+    if (versionCompare("1.0.0", "1.0.0") != 0) { return 8; }
+    return 0;
+}

@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// ArrayList<string> — AxleString marshal across the generic FFI.
+use std::text::stringEquals;
+
+fn main() : i32 throws IndexOutOfBoundsException {
+    let lst : ArrayList<string> = new ArrayList<string>()
+    lst.add("alpha")
+    lst.add("beta")
+    lst.add("gamma")
+
+    if (lst.size() != 3)                            { return 1; }
+    if (!stringEquals(lst.get(0), "alpha"))         { return 2; }
+    if (!stringEquals(lst.get(2), "gamma"))         { return 3; }
+    if (!lst.contains("beta"))                      { return 4; }
+    if (lst.contains("missing"))                    { return 5; }
+    if (lst.indexOf("gamma") != 2)                  { return 6; }
+
+    return 0;
+}

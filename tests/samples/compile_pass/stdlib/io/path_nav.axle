@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// std/path::Path — navigation methods not in path.axle: join, normalize, exe.
+use std::text::stringEquals;
+
+fn main() : i32 {
+    let base : Path = Path.from("foo")
+    let joined : Path = base.join("bar.txt")
+    if (!stringEquals(joined.fileName(), "bar.txt")) { return 1; }
+
+    let messy : Path = Path.from("foo/./baz/../bar.txt")
+    let clean : Path = messy.normalize()
+    if (!stringEquals(clean.fileName(), "bar.txt"))  { return 2; }
+
+    let exe : Path = Path.exe()
+    if (!exe.exists())                               { return 3; }
+    if (!exe.isAbsolute())                           { return 4; }
+    return 0;
+}

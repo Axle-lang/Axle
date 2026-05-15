@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/math — Math static facade + free fns.
+use std::numeric::math::sqrt;
+use std::numeric::math::pow;
+use std::numeric::math::pi;
+use std::numeric::math::absI32;
+use std::numeric::math::minI32;
+
+fn main() : i32 {
+    // Free-function form.
+    if (sqrt(16.0) != 4.0)         { return 1; }
+    if (pow(2.0, 10.0) != 1024.0)  { return 2; }
+    if (pi() < 3.14)               { return 3; }
+    if (pi() > 3.15)               { return 4; }
+    if (absI32(0 - 7) != 7)        { return 5; }
+    if (minI32(3, 8) != 3)         { return 6; }
+
+    // Math static facade — same names.
+    if (Math.sqrt(81.0) != 9.0)            { return 7; }
+    if (Math.pow(3.0, 3.0) != 27.0)        { return 8; }
+    if (Math.absI32(0 - 17) != 17)         { return 9; }
+    if (Math.minI32(7, 12) != 7)           { return 10; }
+    if (Math.maxI32(7, 12) != 12)          { return 11; }
+    if (Math.minI64(99999999999, 1) != 1)  { return 12; }
+    if (Math.floor(3.7) != 3.0)            { return 13; }
+    if (Math.ceil(3.2) != 4.0)             { return 14; }
+    if (Math.round(2.0) != 2)              { return 15; }
+    if (Math.isNaN(0.0))                   { return 16; }
+    if (!Math.isFinite(1.0))               { return 17; }
+    return 0;
+}

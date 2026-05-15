@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/net::HttpRequest builder — construction, fluent
+// setters and getters. No network access: only the request object
+// is inspected.
+use std::text::stringLength;
+use std::text::stringEquals;
+
+fn main() : i32 {
+    let req : HttpRequest = new HttpRequest("http://example.com/api")
+    if (!stringEquals(req.getUrl(), "http://example.com/api")) { return 1; }
+
+    req.setMethod("POST")
+    if (!stringEquals(req.getMethod(), "POST")) { return 2; }
+
+    req.setBody("{\"k\":\"v\"}")
+    if (stringLength(req.getBody()) == 0) { return 3; }
+
+    req.addHeader("Content-Type", "application/json")
+    req.setTimeoutMillis(5000)
+    return 0;
+}

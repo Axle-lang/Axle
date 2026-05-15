@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// Smoke-test StringBuilder — mutable buffer + chaining.
+use std::text::stringEquals;
+
+fn main() : i32 {
+    let sb : StringBuilder = new StringBuilder()
+    sb.append("hello ")
+    sb.append("world ")
+    sb.appendI32(42)
+    if (!stringEquals(sb.toString(), "hello world 42"))   { return 1; }
+    if (sb.length() != 14)                                { return 2; }
+    if (sb.isEmpty())                                     { return 3; }
+
+    sb.clear()
+    if (!sb.isEmpty())                                    { return 4; }
+
+    sb.append("xyz").reverse()
+    if (!stringEquals(sb.toString(), "zyx"))              { return 5; }
+    return 0;
+}

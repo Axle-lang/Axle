@@ -1,0 +1,11 @@
+// EXPECTED_EXIT: 0
+// HashMap<i64,f64> — f64-valued map.
+fn main() : i32 throws NoSuchElementException {
+    let m : HashMap<i64, f64> = new HashMap<i64, f64>()
+    m.put(1, 1.5)
+    m.put(2, 2.25)
+    if (m.get(1) != 1.5)    { return 1; }
+    if (m.get(2) != 2.25)   { return 2; }
+    if (m.size() != 2)      { return 3; }
+    return 0;
+}

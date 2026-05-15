@@ -1,0 +1,11 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/sysinfo memory estimates — best-effort host
+// values; only non-negativity is asserted (0 = host won't say).
+use std::system::sysinfo::totalMemory;
+use std::system::sysinfo::availableMemory;
+
+fn main() : i32 {
+    if (totalMemory() < 0)     { return 1; }
+    if (availableMemory() < 0) { return 2; }
+    return 0;
+}

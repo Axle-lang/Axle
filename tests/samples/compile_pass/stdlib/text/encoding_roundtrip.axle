@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// std/encoding — hex + base64 roundtrips across padding lengths, URL-safe alphabet.
+use std::text::encoding::hexEncode;
+use std::text::encoding::hexDecode;
+use std::text::encoding::base64Encode;
+use std::text::encoding::base64Decode;
+use std::text::encoding::base64UrlEncode;
+use std::text::encoding::base64UrlDecode;
+use std::text::stringEquals;
+
+fn main() : i32 throws ParseException {
+    // Hex roundtrip on a longer string.
+    if (!stringEquals(hexDecode(hexEncode("Axle!")), "Axle!"))  { return 1; }
+
+    // Base64 padding variants: 1, 2, 0 leftover bytes.
+    if (!stringEquals(base64Decode(base64Encode("f")), "f"))    { return 2; }
+    if (!stringEquals(base64Decode(base64Encode("fo")), "fo"))  { return 3; }
+    if (!stringEquals(base64Decode(base64Encode("foo")), "foo")) { return 4; }
+
+    // Known base64 vector with double padding.
+    if (!stringEquals(base64Encode("f"), "Zg=="))               { return 5; }
+
+    // URL-safe encode strips padding.
+    if (!stringEquals(base64UrlEncode("f"), "Zg"))              { return 6; }
+    // URL-safe roundtrip preserves +/ producing bytes.
+    if (!stringEquals(base64UrlDecode(base64UrlEncode("foo")), "foo")) { return 7; }
+    return 0;
+}

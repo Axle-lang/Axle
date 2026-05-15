@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// for-of range driving HashMap inserts, then a while-loop verify.
+fn main() : i32 throws NoSuchElementException {
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>()
+    for (k of 0..40) {
+        m.put(k, k * k)
+    }
+    if (m.size() != 40)   { return 1; }
+    let i : i64 = 0;
+    while (i < 40) {
+        if (m.get(i) != i * i) { return 2; }
+        i = i + 1;
+    }
+    return 0;
+}

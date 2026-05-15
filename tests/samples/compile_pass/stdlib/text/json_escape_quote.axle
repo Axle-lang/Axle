@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// std/json — string escaping, quoting, and f64 literal conversion.
+use std::text::json::jsonEscapeString;
+use std::text::json::jsonQuoteString;
+use std::text::json::jsonF64ToString;
+use std::text::stringEquals;
+use std::text::stringContains;
+
+fn main() : i32 {
+    if (!stringEquals(jsonEscapeString("a\"b"), "a\\\"b"))      { return 1; }
+    if (!stringEquals(jsonQuoteString("hi"), "\"hi\""))          { return 2; }
+    if (!stringContains(jsonQuoteString("a\"b"), "\\\""))        { return 3; }
+    if (!stringEquals(jsonF64ToString(1.5), "1.5"))              { return 4; }
+    return 0;
+}

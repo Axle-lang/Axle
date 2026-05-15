@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// An early return out of a loop that holds a collection handle —
+// the handle is single-owner, nothing to clean up, exit is clean.
+fn first_over(m : HashMap<i64, i64>, threshold : i64) : i64 throws NoSuchElementException {
+    let i : i64 = 0;
+    while (i < 100) {
+        if (m.containsKey(i)) {
+            if (m.get(i) > threshold) {
+                return i;
+            }
+        }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn main() : i32 throws NoSuchElementException {
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>()
+    m.put(3, 5)
+    m.put(7, 500)
+    m.put(9, 50)
+    let r : i64 = first_over(m, 100)
+    if (r != 7)   { return 1; }
+    return 0;
+}

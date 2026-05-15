@@ -1,0 +1,12 @@
+// EXPECTED_EXIT: 0
+// HashSet<string> — string membership.
+fn main() : i32 {
+    let s : HashSet<string> = new HashSet<string>()
+    if (!s.add("red"))     { return 1; }
+    if (!s.add("green"))   { return 2; }
+    if (s.add("red"))      { return 3; }
+    if (!s.contains("green")) { return 4; }
+    if (s.contains("blue"))   { return 5; }
+    if (s.size() != 2)     { return 6; }
+    return 0;
+}

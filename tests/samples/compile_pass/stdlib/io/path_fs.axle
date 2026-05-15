@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// std/path::Path — filesystem I/O: writeText / readText / appendText / exists / isFile / size / delete.
+use std::text::stringEquals;
+
+fn main() : i32 throws IOException {
+    let p : Path = Path.from("axle_sample_path_fs.tmp")
+    p.writeText("hello")
+    if (!p.exists())                          { return 1; }
+    if (!p.isFile())                          { return 2; }
+    if (p.isDirectory())                      { return 3; }
+    if (!stringEquals(p.readText(), "hello")) { return 4; }
+    if (p.size() != 5)                        { return 5; }
+    p.appendText(" world")
+    if (!stringEquals(p.readText(), "hello world")) { return 6; }
+    p.delete()
+    if (p.exists())                           { return 7; }
+    return 0;
+}

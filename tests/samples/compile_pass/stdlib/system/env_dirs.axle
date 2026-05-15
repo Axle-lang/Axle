@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/env — OS-conventional directory lookups. Values
+// are host-specific; only string non-emptiness is verified.
+use std::system::env::homeDir;
+use std::system::env::tempDir;
+use std::system::env::configDir;
+use std::system::env::cacheDir;
+use std::system::env::dataDir;
+use std::text::stringLength;
+
+fn main() : i32 {
+    if (stringLength(homeDir()) == 0)   { return 1; }
+    if (stringLength(tempDir()) == 0)   { return 2; }
+    if (stringLength(configDir()) == 0) { return 3; }
+    if (stringLength(cacheDir()) == 0)  { return 4; }
+    if (stringLength(dataDir()) == 0)   { return 5; }
+    return 0;
+}

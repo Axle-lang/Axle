@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/encoding — hex + base64 roundtrips.
+use std::text::encoding::hexEncode;
+use std::text::encoding::hexDecode;
+use std::text::encoding::base64Encode;
+use std::text::encoding::base64Decode;
+use std::text::encoding::base64UrlEncode;
+use std::text::encoding::base64UrlDecode;
+use std::text::stringEquals;
+
+fn main() : i32 throws ParseException {
+    if (!stringEquals(hexEncode("Hi"), "4869"))               { return 1; }
+    if (!stringEquals(hexDecode("4869"), "Hi"))               { return 2; }
+    if (!stringEquals(base64Encode("hello"), "aGVsbG8="))     { return 3; }
+    if (!stringEquals(base64Decode("aGVsbG8="), "hello"))     { return 4; }
+    if (!stringEquals(base64UrlDecode(base64UrlEncode("a/b+c")), "a/b+c")) { return 5; }
+    return 0;
+}

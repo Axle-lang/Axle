@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/regex — Pattern + Matcher iteration.
+use std::text::stringEquals;
+
+fn main() : i32 {
+    let p : Pattern = new Pattern("[a-z]+\\d+")
+    if (!p.matches("hello42"))           { return 1; }
+    if (p.matches("HELLO42"))            { return 2; }
+    if (!p.find("xyz abc123 end"))       { return 3; }
+    if (!stringEquals(p.replaceAll("a1 b22", "X"), "X X"))    { return 4; }
+    if (!stringEquals(p.replaceFirst("a1 b22", "X"), "X b22")) { return 5; }
+
+    let m : Matcher = p.matcher("foo7 bar99 baz")
+    let count : i32 = 0;
+    while (m.find()) {
+        count = count + 1;
+    }
+    if (count != 2) { return 6; }
+    return 0;
+}

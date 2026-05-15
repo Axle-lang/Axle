@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/hashing — deterministic algorithms.
+//
+// FNV-1a, djb2, and `hashI64` are deterministic across runs.
+// `hashString` uses Rust's `DefaultHasher` which randomises per
+// process — only checked for non-zero output.
+use std::text::hashing::fnv1aBytes;
+use std::text::hashing::djb2Bytes;
+use std::text::hashing::hashI64;
+use std::text::hashing::hashString;
+use std::text::hashing::hashCombine;
+
+fn main() : i32 {
+    // FNV-1a is deterministic. Known value for empty string.
+    let h_empty : i64 = fnv1aBytes("")
+    if (h_empty == 0)            { return 1; }
+    if (fnv1aBytes("a") == h_empty) { return 2; }
+
+    // djb2 deterministic.
+    if (djb2Bytes("a") == djb2Bytes("b")) { return 3; }
+    if (djb2Bytes("hello") == 0)          { return 4; }
+
+    // hashI64 deterministic, same input → same output.
+    if (hashI64(42) != hashI64(42)) { return 5; }
+
+    // hashString — non-zero (random seed per process).
+    if (hashString("test") == 0)    { return 6; }
+
+    // hashCombine deterministic.
+    let a : i64 = hashCombine(1, 2)
+    let b : i64 = hashCombine(1, 2)
+    if (a != b)                     { return 7; }
+    if (hashCombine(1, 2) == hashCombine(2, 1)) { return 8; }
+    return 0;
+}

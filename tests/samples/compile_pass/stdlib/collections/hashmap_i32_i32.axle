@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 0
+// HashMap<i32,i32> — the i32 mono dimension.
+fn main() : i32 throws NoSuchElementException {
+    let m : HashMap<i32, i32> = new HashMap<i32, i32>()
+    let i : i32 = 0;
+    while (i < 50) {
+        m.put(i, i + 1000)
+        i = i + 1;
+    }
+    if (m.size() != 50)       { return 1; }
+    if (m.get(0) != 1000)     { return 2; }
+    if (m.get(49) != 1049)    { return 3; }
+    return 0;
+}

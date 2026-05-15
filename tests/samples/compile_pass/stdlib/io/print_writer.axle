@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// std/io::PrintWriter — formatted file-output writer roundtrip.
+use std::io::File;
+use std::io::PrintWriter;
+use std::text::stringEquals;
+
+fn main() : i32 throws IOException {
+    let path : string = "axle_sample_print_writer.tmp"
+    let fos : FileOutputStream = new FileOutputStream(path, false)
+    let pw : PrintWriter = new PrintWriter(fos)
+    pw.print("line one")
+    pw.println("")
+    pw.println("line two")
+    pw.close()
+
+    let f : File = new File(path)
+    if (!f.exists())                            { return 1; }
+    if (!stringEquals(f.readAll(), "line one\nline two\n")) { return 2; }
+    f.delete()
+    if (f.exists())                             { return 3; }
+    return 0;
+}

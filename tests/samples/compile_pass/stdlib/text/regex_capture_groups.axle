@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// std/regex — Matcher capture groups, positions, reset, split, pattern.
+use std::text::stringEquals;
+
+fn main() : i32 {
+    let p : Pattern = new Pattern("(\\w+)-(\\d+)")
+
+    // matches() as a boolean anchored check
+    let mm : Matcher = p.matcher("item-42")
+    if (!mm.matches())                         { return 1; }
+    let nm : Matcher = p.matcher("xx item-42 yy")
+    if (nm.matches())                          { return 2; }
+
+    // find() populates group state
+    let m : Matcher = p.matcher("xx item-42 yy")
+    if (!m.find())                             { return 3; }
+    if (!stringEquals(m.group(), "item-42"))   { return 4; }
+    if (!stringEquals(m.groupAt(0), "item-42")) { return 5; }
+    if (!stringEquals(m.groupAt(1), "item"))   { return 6; }
+    if (!stringEquals(m.groupAt(2), "42"))     { return 7; }
+    if (m.groupCount() != 2)                   { return 8; }
+    if (m.start() != 3)                        { return 9; }
+    if (m.end() != 10)                         { return 10; }
+
+    m.reset()
+    if (!m.find())                             { return 11; }
+
+    if (!stringEquals(p.pattern(), "(\\w+)-(\\d+)")) { return 12; }
+    return 0;
+}

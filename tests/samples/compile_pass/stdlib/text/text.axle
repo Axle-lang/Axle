@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/text — string functions.
+use std::text::stringLength;
+use std::text::stringTrim;
+use std::text::stringToUpperCase;
+use std::text::stringToLowerCase;
+use std::text::stringContains;
+use std::text::stringStartsWith;
+use std::text::stringEndsWith;
+use std::text::stringIndexOf;
+use std::text::stringReplace;
+use std::text::stringRepeat;
+use std::text::stringEquals;
+use std::text::stringReverse;
+use std::text::parseI32;
+use std::text::i32ToString;
+
+fn main() : i32 throws ParseException {
+    if (stringLength("hello") != 5)                   { return 1; }
+    if (!stringEquals(stringTrim("  x  "), "x"))      { return 2; }
+    if (!stringEquals(stringToUpperCase("ab"), "AB")) { return 3; }
+    if (!stringEquals(stringToLowerCase("AB"), "ab")) { return 4; }
+    if (!stringContains("hello world", "world"))      { return 5; }
+    if (!stringStartsWith("hello", "he"))             { return 6; }
+    if (!stringEndsWith("hello", "lo"))               { return 7; }
+    if (stringIndexOf("abcde", "cd") != 2)            { return 8; }
+    if (!stringEquals(stringReplace("a-b-c", "-", "/"), "a/b/c")) { return 9; }
+    if (!stringEquals(stringRepeat("ab", 3), "ababab")) { return 10; }
+    if (!stringEquals(stringReverse("abc"), "cba"))   { return 11; }
+    if (parseI32("42") != 42)                          { return 12; }
+    if (!stringEquals(i32ToString(7), "7"))            { return 13; }
+    return 0;
+}

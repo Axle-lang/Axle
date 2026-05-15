@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 0
+// std/regex — split joins parts with \n; Matcher.replaceAll.
+use std::text::stringEquals;
+
+fn main() : i32 {
+    let p : Pattern = new Pattern(",")
+    if (!stringEquals(p.split("a,b,c"), "a\nb\nc"))  { return 1; }
+
+    let digits : Pattern = new Pattern("\\d")
+    let m : Matcher = digits.matcher("a1b2c3")
+    if (!stringEquals(m.replaceAll("#"), "a#b#c#"))  { return 2; }
+    return 0;
+}

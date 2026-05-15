@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/sysinfo — host introspection.
+use std::system::sysinfo::cpuCount;
+use std::system::sysinfo::pageSize;
+use std::system::sysinfo::hostname;
+use std::system::sysinfo::username;
+use std::text::stringLength;
+
+fn main() : i32 {
+    if (cpuCount() <= 0)             { return 1; }
+    if (pageSize() <= 0)             { return 2; }
+    // Hostname / username are non-empty on every supported host
+    // we test on (Windows, Linux, macOS via container runs).
+    if (stringLength(hostname()) == 0) { return 3; }
+    if (stringLength(username()) == 0) { return 4; }
+    return 0;
+}

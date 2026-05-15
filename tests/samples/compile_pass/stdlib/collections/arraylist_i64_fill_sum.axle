@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// ArrayList<i64> grown in a loop, summed back by index.
+fn main() : i32 throws IndexOutOfBoundsException {
+    let l : ArrayList<i64> = new ArrayList<i64>()
+    let i : i64 = 0;
+    while (i < 64) {
+        l.add(i)
+        i = i + 1;
+    }
+    if (l.size() != 64) { return 1; }
+    let sum : i64 = 0;
+    let j : i32 = 0;
+    while (j < 64) {
+        sum = sum + l.get(j)
+        j = j + 1;
+    }
+    if (sum != 2016) { return 2; }
+    return 0;
+}

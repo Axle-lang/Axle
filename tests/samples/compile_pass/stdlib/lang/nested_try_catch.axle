@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// Nested try/catch: the inner handler swallows its exception, the
+// outer body then throws its own and is caught separately.
+fn raise() : void throws IOException {
+    throw new IOException()
+}
+
+fn main() : i32 {
+    let log : i32 = 0;
+    try {
+        try {
+            raise()
+        } catch (IOException inner) {
+            log = log + 1;
+        }
+        raise()
+    } catch (IOException outer) {
+        log = log + 10;
+    }
+    if (log != 11)   { return 1; }
+    return 0;
+}

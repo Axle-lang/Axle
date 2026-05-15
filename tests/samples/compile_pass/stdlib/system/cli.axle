@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/cli — argv parsing helpers. No flags are passed
+// by the harness, so absent-flag / no-positional results are checked.
+use std::system::cli::argParseFlag;
+use std::system::cli::argParseOption;
+use std::system::cli::argHasOption;
+use std::system::cli::argFirstPositional;
+use std::text::stringLength;
+
+fn main() : i32 {
+    // A flag the harness never passes must be absent.
+    if (argParseFlag("definitely-not-a-flag")) { return 1; }
+    if (argHasOption("definitely-not-an-option")) { return 2; }
+
+    // Missing option yields "" per the contract.
+    if (stringLength(argParseOption("definitely-not-an-option")) != 0) { return 3; }
+
+    // No positional args passed by the harness → -1.
+    if (argFirstPositional() != -1) { return 4; }
+    return 0;
+}

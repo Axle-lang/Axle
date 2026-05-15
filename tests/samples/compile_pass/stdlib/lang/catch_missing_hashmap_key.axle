@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// `HashMap.get` on an absent key throws NoSuchElementException;
+// the caller catches it. Exercises the post-call exception poll
+// after a native stdlib method that declares `throws`.
+fn lookup(m : HashMap<i64, i64>, k : i64) : i64 throws NoSuchElementException {
+    return m.get(k);
+}
+
+fn main() : i32 {
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>()
+    m.put(1, 10)
+    let caught : i32 = 0;
+    try {
+        let v : i64 = lookup(m, 999)
+    } catch (NoSuchElementException e) {
+        caught = 1;
+    }
+    if (caught != 1)            { return 1; }
+    // The map is still usable after a caught exception.
+    let present : i64 = lookup(m, 1)
+    if (present != 10)          { return 2; }
+    return 0;
+}

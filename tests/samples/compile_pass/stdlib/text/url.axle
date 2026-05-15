@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// Smoke-test std/url — encode / decode / decompose.
+use std::text::url::urlScheme;
+use std::text::url::urlHost;
+use std::text::url::urlPort;
+use std::text::url::urlPath;
+use std::text::url::urlDecode;
+use std::text::url::urlEncode;
+use std::text::stringEquals;
+
+fn main() : i32 throws ParseException {
+    let url : string = "https://example.com:8080/api?k=v"
+    if (!stringEquals(urlScheme(url), "https"))       { return 1; }
+    if (!stringEquals(urlHost(url), "example.com"))   { return 2; }
+    if (urlPort(url) != 8080)                          { return 3; }
+    if (!stringEquals(urlPath(url), "/api"))           { return 4; }
+    if (!stringEquals(urlEncode("a b"), "a%20b"))      { return 5; }
+    if (!stringEquals(urlDecode("a%20b"), "a b"))      { return 6; }
+    return 0;
+}
