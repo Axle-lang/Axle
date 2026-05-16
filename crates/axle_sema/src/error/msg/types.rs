@@ -36,6 +36,18 @@ impl SemanticError {
         "Ternary condition must be boolean, got {found}"
     );
     def_error!(
+        range_bound_not_numeric_lo(found: &str) = E0001,
+        "Range bound must be numeric, got {found} on the lower side"
+    );
+    def_error!(
+        range_bound_not_numeric_hi(found: &str) = E0001,
+        "Range bound must be numeric, got {found} on the upper side"
+    );
+    def_error!(
+        range_bounds_type_mismatch(lo: &str, hi: &str) = E0001,
+        "Range bounds must share a numeric type: lower is {lo}, upper is {hi}"
+    );
+    def_error!(
         match_arm_mismatch(first: &str, this: &str) = E0001,
         "Match arms must share a type: first is {first}, this arm is {this}"
     );

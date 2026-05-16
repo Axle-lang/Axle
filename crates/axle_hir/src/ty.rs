@@ -156,6 +156,26 @@ impl HirType {
         matches!(self, HirType::String)
     }
 
+    /// Scalar types passed by value with no aliasing potential —
+    /// integers, floats, chars, booleans, `Unit`, and the `Error`
+    /// sentinel. A callee receiving one of these cannot reach a
+    /// caller-visible address through the argument.
+    pub fn is_by_value_scalar(&self) -> bool {
+        matches!(
+            self,
+            HirType::I8
+                | HirType::I16
+                | HirType::I32
+                | HirType::I64
+                | HirType::F32
+                | HirType::F64
+                | HirType::Bool
+                | HirType::Char
+                | HirType::Unit
+                | HirType::Error
+        )
+    }
+
     /// ABI mono dimension for stdlib generic FFI mangling — the
     /// **primitive-only** subset that needs no program context.
     ///
