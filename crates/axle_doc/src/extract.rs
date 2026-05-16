@@ -37,9 +37,23 @@ pub struct Function {
     pub signature: String,
 }
 
+/// Per-field declared visibility. Matches the parser default
+/// (`axle_parser::declarations::structs::parse_field_modifiers`):
+/// no modifier ⇒ **Private**. Only `Public` reaches the rendered
+/// reference — private / protected fields are implementation
+/// detail (stdlib FFI `handle : i64` etc.) and would only pollute
+/// the public surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Visibility {
+    Public,
+    Protected,
+    Private,
+}
+
 #[derive(Debug)]
 pub struct Field {
     pub doc: Vec<String>,
+    pub visibility: Visibility,
     pub name: String,
     pub ty: String,
 }
@@ -238,8 +252,8 @@ impl<'a> Walker<'a> {
                     depth -= 1;
                     self.idx += 1;
                 }
-                Token::Identifier(_) => {
-                    // Field declaration: `name : type ,?`
+                Token::Identifier(_) | Token::Public | Token::Private | Token::Protected => {
+                    // Field declaration: `[pub|private|protected] name : type ,?`
                     if let Some(field) = self.try_parse_field() {
                         class.fields.push(field);
                     } else {
@@ -407,7 +421,30 @@ impl<'a> Walker<'a> {
     fn try_parse_field(&mut self) -> Option<Field> {
         // Snapshot — if the shape doesn't match a field, restore.
         let saved = self.idx;
-        let name = self.consume_identifier()?;
+        // Optional leading visibility modifier — matches the parser's
+        // `parse_field_modifiers`. Absence ⇒ Private (parser default).
+        let visibility = match self.peek_token() {
+            Some(Token::Public) => {
+                self.idx += 1;
+                Visibility::Public
+            }
+            Some(Token::Protected) => {
+                self.idx += 1;
+                Visibility::Protected
+            }
+            Some(Token::Private) => {
+                self.idx += 1;
+                Visibility::Private
+            }
+            _ => Visibility::Private,
+        };
+        let name = match self.consume_identifier() {
+            Some(n) => n,
+            None => {
+                self.idx = saved;
+                return None;
+            }
+        };
         if !matches!(self.peek_token(), Some(Token::Colon)) {
             self.idx = saved;
             return None;
@@ -442,6 +479,7 @@ impl<'a> Walker<'a> {
         let ty = self.source.get(ty_start..ty_end)?.trim().to_string();
         Some(Field {
             doc: std::mem::take(&mut self.pending_doc),
+            visibility,
             name,
             ty,
         })
