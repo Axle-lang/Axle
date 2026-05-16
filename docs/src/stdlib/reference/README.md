@@ -2,10 +2,12 @@
 
 This chapter is **auto-generated** by the `axle_doc` crate from
 the `.axle` sources under `crates/axle_stdlib/axle/`. Regenerate
-locally to browse the full module list:
+locally to browse the full module list (the same run also
+patches `docs/src/SUMMARY.md` so mdBook renders one HTML page
+per module):
 
 ```bash
-cargo run --release -p axle_doc -- --out docs/src/stdlib/reference
+cargo run --release -p axle_doc
 mdbook build book
 ```
 

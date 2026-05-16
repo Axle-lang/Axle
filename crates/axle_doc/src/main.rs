@@ -64,6 +64,17 @@ struct Args {
     /// Output directory for the generated markdown.
     #[arg(long, default_value = "docs/src/stdlib/reference")]
     out: PathBuf,
+    /// Path to the mdBook `SUMMARY.md` to patch with auto-generated
+    /// sub-entries. mdBook only renders chapters listed in
+    /// SUMMARY.md, so without this the per-module `.md` files exist
+    /// on disk but never become HTML pages. axle_doc inserts the
+    /// sub-entries between `<!-- AXLE_DOC_REFERENCE_BEGIN -->` and
+    /// `<!-- AXLE_DOC_REFERENCE_END -->`; if the markers are absent
+    /// it appends them after the first line ending with
+    /// `reference/README.md)` so the user only has to set up the
+    /// SUMMARY entry once.
+    #[arg(long, default_value = "docs/src/SUMMARY.md")]
+    summary: PathBuf,
     /// Print one summary line per processed file.
     #[arg(short, long)]
     verbose: bool,
@@ -133,12 +144,112 @@ fn run(args: &Args) -> Result<(), String> {
     let index_path = args.out.join("README.md");
     fs::write(&index_path, index).map_err(|e| format!("writing {}: {e}", index_path.display()))?;
 
+    // Patch SUMMARY.md so mdBook renders the per-module pages.
+    // Skipped silently when the file is missing — keeps the tool
+    // usable standalone (e.g. one-off `--out /tmp/foo` runs that
+    // don't target the book).
+    if args.summary.exists() {
+        patch_summary(&args.summary, &entries)?;
+    } else if args.verbose {
+        println!(
+            "axle_doc: --summary {} not found, skipping SUMMARY patch",
+            args.summary.display()
+        );
+    }
+
     println!(
         "axle_doc: wrote {} module file(s) + index to {}",
         entries.len(),
         args.out.display()
     );
     Ok(())
+}
+
+/// Marker comments delimiting the auto-generated reference block
+/// inside the user's SUMMARY.md. mdBook treats HTML comments as
+/// invisible — they render to nothing in the side-nav.
+const SUMMARY_BEGIN: &str = "<!-- AXLE_DOC_REFERENCE_BEGIN -->";
+const SUMMARY_END: &str = "<!-- AXLE_DOC_REFERENCE_END -->";
+
+/// Rewrite the block between `SUMMARY_BEGIN` and `SUMMARY_END` in
+/// `summary_path` with one indented sub-entry per generated module.
+/// If the markers are absent, insert them right after the line that
+/// links the auto-gen index (`./stdlib/reference/README.md`) so the
+/// user gets working nav on first run without editing the file.
+///
+/// Idempotent: re-runs replace the block in place, so module
+/// add/remove cycles converge to the current `entries` set.
+fn patch_summary(summary_path: &Path, entries: &[IndexEntry]) -> Result<(), String> {
+    let source = fs::read_to_string(summary_path)
+        .map_err(|e| format!("reading {}: {e}", summary_path.display()))?;
+
+    let block = render_summary_block(entries);
+
+    let patched = match (source.find(SUMMARY_BEGIN), source.find(SUMMARY_END)) {
+        (Some(begin), Some(end)) if end > begin => {
+            // Replace existing block (markers included so we keep
+            // the same insertion shape on the next run).
+            let end_line_end = source[end..]
+                .find('\n')
+                .map(|n| end + n + 1)
+                .unwrap_or(source.len());
+            let begin_line_start = source[..begin].rfind('\n').map(|n| n + 1).unwrap_or(0);
+            format!(
+                "{prefix}{block}{suffix}",
+                prefix = &source[..begin_line_start],
+                block = block,
+                suffix = &source[end_line_end..],
+            )
+        }
+        _ => {
+            // Insert markers + block after the line that points at
+            // the auto-gen index. If no such line exists we leave
+            // SUMMARY.md untouched and surface a hint — the user has
+            // to add the index link manually before we know where to
+            // inject the sub-entries.
+            let Some(anchor) = source
+                .lines()
+                .position(|l| l.contains("reference/README.md)"))
+            else {
+                eprintln!(
+                    "axle_doc: SUMMARY.md has no `./stdlib/reference/README.md` \
+                     link — skipping nav patch. Add the link once, then re-run."
+                );
+                return Ok(());
+            };
+            let split = source
+                .split_inclusive('\n')
+                .take(anchor + 1)
+                .collect::<String>();
+            let rest = &source[split.len()..];
+            format!("{split}{block}{rest}")
+        }
+    };
+
+    fs::write(summary_path, patched)
+        .map_err(|e| format!("writing {}: {e}", summary_path.display()))?;
+    Ok(())
+}
+
+/// Render the marker-delimited sub-entry block. Indented four
+/// spaces so mdBook nests them under the parent `[API reference]`
+/// link.
+fn render_summary_block(entries: &[IndexEntry]) -> String {
+    let mut out = String::new();
+    out.push_str("    ");
+    out.push_str(SUMMARY_BEGIN);
+    out.push('\n');
+    for entry in entries {
+        out.push_str(&format!(
+            "    - [`{label}`](./stdlib/reference/{slug}.md)\n",
+            label = entry.label,
+            slug = entry.slug,
+        ));
+    }
+    out.push_str("    ");
+    out.push_str(SUMMARY_END);
+    out.push('\n');
+    out
 }
 
 /// One line in the auto-generated index README.
