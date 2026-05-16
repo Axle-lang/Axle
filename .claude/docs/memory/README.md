@@ -24,7 +24,7 @@ The HIR has one variant per tier (`HirExprKind::{StackAlloc, ArenaAlloc, HeapAll
 - [`philosophy.md`](philosophy.md) — why no GC / no borrow checker
 - [`tiers/`](tiers/) — one file per tier (stack, heap, huge-alloc, arena, shared-refcount) + overview
 - [`ownership/`](ownership/) — keywords, escape analysis, flow lattice E0501-E0508
-- [`runtime/`](runtime/) — allocator routing (HirAllocBuilder), destructors + defer
+- [`runtime/`](runtime/) — allocator routing (HirAllocBuilder), destructors + defer, ABI parameter attributes
 
 ## Status checklist
 

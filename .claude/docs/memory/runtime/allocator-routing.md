@@ -69,3 +69,4 @@ Codegen reads the `slot_class` to decide the matching `alloca`/`malloc` site.
 - [`../tiers/overview.md`](../tiers/overview.md) — the 4 tiers
 - [`../../codegen/lowering/memory.md`](../../codegen/lowering/memory.md) — codegen detail
 - [`destructors.md`](destructors.md) — defer / drop elaboration at cleanup
+- [`abi-attributes.md`](abi-attributes.md) — sister pattern: sema decides `nonnull` / `noundef` / `noalias`, codegen stamps
