@@ -1,0 +1,45 @@
+# Axle — documentation
+
+Internal compiler specs. Not an index of the whole project — per-crate
+"what is this crate" docs live in each crate's `README.md`.
+
+## Recommended reading order
+
+1. **`overview/philosophy.md`** — language philosophy (no-GC, no-borrow-checker, Kotlin-like readability)
+2. **`overview/pipeline.md`** — how AST → HIR → LLVM fits together
+3. **`overview/crate-layout.md`** — the 14 crates and the L1-L4 layering rules
+
+## Areas
+
+| Area | Contents |
+|---|---|
+| [`overview/`](overview/) | Philosophy + pipeline + layering |
+| [`memory/`](memory/) | Memory model: 4 tiers, ownership, escape analysis (flagship) |
+| [`sema/`](sema/) | Sema internals: pipeline, transforms, checks, analyses |
+| [`codegen/`](codegen/) | LLVM codegen: lowering, optimization, binary emission |
+| [`simd/`](simd/) | SIMD types + auto-vectorize (PARTIAL) |
+| [`gpu/`](gpu/) | GPU compute (SPEC ONLY) |
+| [`errors/`](errors/) | Error code catalogue + style guide |
+| [`language.md`](language.md) | User-facing language spec |
+
+## Status convention
+
+Every file describing a not-yet-fully-shipped feature carries a
+`> **STATUS** : SPEC ONLY` or `> **STATUS** : PARTIAL — …` header.
+Files without a marker describe production code.
+
+## Per-crate docs
+
+| Crate | README |
+|---|---|
+| `axle_lexer` | `crates/axle_lexer/README.md` |
+| `axle_parser` | `crates/axle_parser/README.md` |
+| `axle_ast` | `crates/axle_ast/README.md` |
+| `axle_hir` | `crates/axle_hir/README.md` |
+| `axle_sema` | `crates/axle_sema/README.md` |
+| `axle_codegen` | `crates/axle_codegen/README.md` |
+| `axle_runtime` | `crates/axle_runtime/README.md` |
+| `axle_stdlib` | `crates/axle_stdlib/README.md` |
+| `axle_cli` | `crates/axle_cli/README.md` |
+| `axle_lsp` | `crates/axle_lsp/README.md` |
+| `axle_bench` | `crates/axle_bench/README.md` |

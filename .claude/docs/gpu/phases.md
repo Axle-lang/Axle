@@ -1,0 +1,45 @@
+# Implementation phases
+
+> **STATUS** : SPEC ONLY. No phase started.
+
+Each phase is independently shippable. Phases 1–5 deliver a usable NVIDIA-only system; phase 6 broadens the matrix.
+
+## Phase 1 — Annotation infrastructure
+
+Generic `@name` annotation slot on AST function declarations. Used immediately by `@gpu`, reusable for future `@inline` / `@cold` / `@test`.
+
+## Phase 2 — Sema restrictions
+
+All the "❌" rules in [`kernel-restrictions.md`](kernel-restrictions.md), with diagnostics in the proposed `E0600`-`E0610` range.
+
+## Phase 3 — PTX codegen path
+
+Second `EmitState`, NVPTX target, kernel blob embedding in the host binary.
+
+## Phase 4 — NVIDIA driver runtime loader
+
+`axle_gpu_enqueue_v1` + `axle_gpu_await_v1` + handle table, backed by CUDA driver API.
+
+## Phase 5 — Stdlib facade
+
+`gpu_enqueue` builtin, `Future<T>` reuse, error propagation.
+
+## Phase 6 — Cross-vendor backends
+
+SPIR-V (Vulkan / OpenCL), then AMDGPU (HIP).
+
+## Validation criteria (when the time comes)
+
+- [ ] `@gpu` annotation parses on fn declarations
+- [ ] Sema rejects each [`kernel-restrictions.md`](kernel-restrictions.md) restriction with coded diagnostic
+- [ ] A `@gpu` fn compiles to embedded PTX in the host binary
+- [ ] `gpu_enqueue` returns a `Future<T>` whose `.await()` retrieves the kernel status
+- [ ] CUDA-capable CI test machine runs at least one end-to-end kernel test
+- [ ] Memory transfer ABI (`h2d` / `d2h`) round-trips a buffer
+- [ ] Phase-1 ledger entry in `.claude/audit/` before code lands
+
+## See also
+
+- [`README.md`](README.md) — global intent
+- [`annotation.md`](annotation.md) — phase 1 detail
+- [`kernel-restrictions.md`](kernel-restrictions.md) — phase 2 detail

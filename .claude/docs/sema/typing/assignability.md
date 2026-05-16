@@ -1,0 +1,47 @@
+# Assignability — coercion + numeric promotion
+
+`crates/axle_sema/src/assignability/` — rules for deciding whether `T` is assignable to `U`, and what coercion to apply.
+
+## Coercion categories
+
+### Identity
+`T → T`: trivial, no coercion emitted.
+
+### Numeric widening
+- `i8 → i16 → i32 → i64`
+- `f32 → f64`
+- `bool → i32` (sign-extended, **known bug**: `true` sometimes prints `-1`)
+- `char → i32` (codepoint)
+
+No implicit narrowing — `i64 → i32` requires explicit `as`.
+
+### Nullable
+- `T → T?`: allowed (wraps in `Nullable<T>`)
+- `T? → T`: requires a check (`x != null` flow narrowing — see [`nullable-narrowing.md`](nullable-narrowing.md))
+- `null → T?`: allowed
+
+### Heap variants
+- `HeapOwned<T>` vs `HeapShared<T>` vs `Borrow<T>` vs `ArenaRef<T>`: all addressable as `T` behind a pointer, but assignment between them carries strict ownership rules. See [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md).
+
+### Class hierarchy
+- `Subclass → Superclass`: allowed (upcast)
+- `Superclass → Subclass`: requires explicit `as Subclass` (downcast, runtime check via RTTI — not wired today)
+- Interfaces: `Concrete → Interface` allowed if `implements` declared
+
+### Generic instantiation
+- `ArrayList<i32>` vs `ArrayList<i64>`: different `TypeId`, not assignable (invariance)
+- `ArrayList<MyClass>` vs `ArrayList<i32>`: same `TypeId` (collapses to mono dim `i32`), assignable
+
+## Rules dispatch
+
+`assignability/rules.rs` holds the main dispatcher.
+
+## Promote-pair
+
+When a binary operator receives two different numeric types (`i32 + i64`), `promote_pair` returns the common type. Same rules as widening: take the wider.
+
+## See also
+
+- [`nullable-narrowing.md`](nullable-narrowing.md) — flow tracking for `T?`
+- [`bounds-analysis.md`](bounds-analysis.md) — ranges for checks
+- [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md) — ownership rules on heap variants

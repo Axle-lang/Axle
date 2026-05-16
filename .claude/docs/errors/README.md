@@ -1,0 +1,38 @@
+# Errors — non-negotiable rules + style
+
+How Axle renders its error messages.
+
+## Five non-negotiable rules
+
+1. **No jargon.** "type mismatch" → "the variable expects an `i32`, but you gave it a `string`"
+2. **Always a hint.** Every error says **what to do** to fix it
+3. **Always the source.** Rendered via `ariadne` with contextual snippet + arrows on the spans
+4. **One message = one problem.** No cascade where a root cause spawns 10 downstream errors
+5. **Human language.** Not "expected expression, got SemicolonToken" — "missing value before the `;`"
+
+## Wire format
+
+Rendered via `ariadne` (Severity + spans + coloured labels). `Severity`:
+- `Error` — blocking
+- `Warning` — non-blocking but flagged
+- `Note` — informative
+
+## Implementation
+
+- Sema: `SemanticError::*` factories (e.g. `SemanticError::type_mismatch(span, expected, got)`)
+- Codegen: `axle_codegen::error::msg::*` constants
+
+No multi-line `format!(` inline at diagnostic sites. `grep` must return zero results.
+
+## Style guide
+
+- **No capital at the start** (ariadne rendering)
+- **Concrete type or name**, not "this thing"
+- **Hint on the next line** (ariadne separator)
+- **Multi-span when relevant**: if the error concerns two locations, put two spans with labels
+
+## See also
+
+- [`catalogue.md`](catalogue.md) — full E-code + W-code list
+- `.claude/docs/sema/checks/` — emitting checks
+- `.claude/docs/codegen/README.md` — `CodegenError` variants
