@@ -38,7 +38,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
         .type_mapper
         .user_type(recv_class.0)
         .ok_or_else(|| internal_err(msg::struct_layout_missing(recv_class)))?;
-    let recv_field_count = match cg.hir.types.get(recv_class.0 as usize).map(|(_, d)| d) {
+    let recv_field_count = match cg.type_def(recv_class) {
         Some(HirTypeDef::Class { fields, .. }) => fields.len(),
         _ => return Err(internal_err(msg::IS_CHECK_NON_CLASS_TYPEDEF)),
     };
