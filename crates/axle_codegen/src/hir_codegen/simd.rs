@@ -33,10 +33,11 @@ use inkwell::AddressSpace;
 /// Mangled name of `llvm.fma` on a vector lane type.
 ///
 /// Returns the canonical `llvm.fma.v<lanes><scalar>` string LLVM
-/// would print — kept centralised so a future intrinsic-name
-/// renaming touches one site.
+/// would print. Re-exported from this module so historical call
+/// sites still resolve; the actual formatter lives in
+/// [`crate::labels::ll_fma_intrinsic`].
 pub fn fma_intrinsic_name(lanes: u32, scalar: &str) -> String {
-    format!("llvm.fma.v{}{}", lanes, scalar)
+    crate::labels::ll_fma_intrinsic(lanes, scalar)
 }
 
 /// Emit an `llvm.fma.vNf{32,64}` call for the three vector

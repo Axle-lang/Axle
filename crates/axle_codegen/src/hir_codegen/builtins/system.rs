@@ -45,13 +45,7 @@ pub(super) fn emit_stdlib_system_call<'ctx, 'hir>(
         // Void return — call is purely for side effect.
         Ok(cg.unit_placeholder())
     } else {
-        cg.call_basic_value(
-            site,
-            format!(
-                "stdlib system fn `{}` returned void unexpectedly",
-                short_name
-            ),
-        )
+        cg.call_basic_value(site, crate::error::msg::system_fn_returned_void(short_name))
     }
 }
 
