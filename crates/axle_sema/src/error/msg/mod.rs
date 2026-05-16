@@ -11,7 +11,7 @@ mod bounds;
 mod concurrency;
 mod exception;
 mod flow;
-mod internal;
+pub mod internal;
 mod name;
 mod ownership;
 pub mod pattern;

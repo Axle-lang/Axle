@@ -59,7 +59,7 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
     for (i, p_ty) in export.params.iter().enumerate() {
         params.push(HirParameter {
             id: ctx.alloc_param_id(),
-            name: format!("arg{}", i),
+            name: axle_hir::naming::synthetic_arg_name(i),
             ty: lower_type_ref(ctx, p_ty, span),
             ownership: axle_ast::OwnershipKind::default(),
             span,
@@ -142,7 +142,7 @@ pub(super) fn synthesize_qualified(
     for (i, p_ty) in export.params.iter().enumerate() {
         params.push(HirParameter {
             id: ctx.alloc_param_id(),
-            name: format!("arg{}", i),
+            name: axle_hir::naming::synthetic_arg_name(i),
             ty: super::lower_type_ref(ctx, p_ty, span),
             ownership: axle_ast::OwnershipKind::default(),
             span,

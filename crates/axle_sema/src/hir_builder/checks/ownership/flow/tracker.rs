@@ -32,12 +32,12 @@ impl<'a> Tracker<'a> {
                 .local_names
                 .get(&id)
                 .cloned()
-                .unwrap_or_else(|| format!("local#{}", id)),
+                .unwrap_or_else(|| axle_hir::naming::fallback_local_label(id)),
             BindingKey::Param(id) => self
                 .param_names
                 .get(&id)
                 .cloned()
-                .unwrap_or_else(|| format!("param#{}", id)),
+                .unwrap_or_else(|| axle_hir::naming::fallback_param_label(id)),
         }
     }
 
