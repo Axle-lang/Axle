@@ -63,6 +63,10 @@ pub struct Class {
     pub doc: Vec<String>,
     pub name: String,
     pub generics: String,
+    /// Raw header text between the class name + generics and the
+    /// opening `{` — usually `extends Foo` or `implements Bar, Baz`
+    /// or both. Empty when the class has no parent / no interfaces.
+    pub header: String,
     pub fields: Vec<Field>,
     pub constructors: Vec<Function>,
     pub destructors: Vec<Function>,
@@ -74,6 +78,8 @@ pub struct Interface {
     pub doc: Vec<String>,
     pub name: String,
     pub generics: String,
+    /// `extends Foo, Bar` text or empty.
+    pub header: String,
     pub methods: Vec<Function>,
 }
 
@@ -192,13 +198,14 @@ impl<'a> Walker<'a> {
         self.idx += 1; // consume `class`
         let name = self.consume_identifier()?;
         let generics = self.consume_generics();
-        // Optional `extends Foo` / `implements Bar, Baz` — collect
-        // until the opening brace.
-        let _header = self.consume_until_lbrace();
+        // Optional `extends Foo` / `implements Bar, Baz` — keep
+        // verbatim so the rendered header can surface it.
+        let header = self.consume_until_lbrace();
         let mut class = Class {
             doc: std::mem::take(&mut self.pending_doc),
             name,
             generics,
+            header,
             ..Class::default()
         };
         self.parse_class_body(&mut class);
@@ -209,11 +216,12 @@ impl<'a> Walker<'a> {
         self.idx += 1; // consume `interface`
         let name = self.consume_identifier()?;
         let generics = self.consume_generics();
-        let _header = self.consume_until_lbrace();
+        let header = self.consume_until_lbrace();
         let mut iface = Interface {
             doc: std::mem::take(&mut self.pending_doc),
             name,
             generics,
+            header,
             ..Interface::default()
         };
         self.parse_interface_body(&mut iface);
