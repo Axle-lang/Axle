@@ -672,6 +672,11 @@ pub mod symbol {
     // Memory/ownership functions
     pub const ARENA_ALLOCATE: &str = "axle_arena_allocate";
     pub const ARENA_RESET: &str = "axle_arena_reset";
+    /// Tear down every thread-local arena chunk (in-use + freelist +
+    /// big_allocs). Intended for end-of-program / thread-shutdown
+    /// teardown — unlike `ARENA_RESET` which just recycles chunks
+    /// for reuse, this releases the underlying allocations.
+    pub const ARENA_FREE_ALL: &str = "axle_arena_free_all";
     pub const REFCOUNT_INCREMENT: &str = "axle_refcount_increment";
     pub const REFCOUNT_DECREMENT: &str = "axle_refcount_decrement";
     pub const SHARED_ALLOC: &str = "axle_shared_alloc";

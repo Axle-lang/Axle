@@ -151,6 +151,34 @@ pub extern "C" fn axle_arena_reset() {
     });
 }
 
+/// Tear down the thread-local arena entirely: deallocate every
+/// in-use chunk, every freelist chunk, and every outstanding big
+/// allocation. Intended for end-of-thread / end-of-program teardown
+/// when chunk reuse is no longer valuable. After this call the next
+/// `axle_arena_allocate` will start fresh.
+///
+/// Drop is also wired on `ArenaState` for implicit
+/// thread-termination cleanup; this entry point is exposed for
+/// callers that want a deterministic release before that point
+/// (test harnesses, long-lived workers that go idle).
+#[no_mangle]
+pub extern "C" fn axle_arena_free_all() {
+    ARENA.with(|cell| {
+        let mut state = cell.borrow_mut();
+        // Big allocations first — they own their own backing memory
+        // and don't depend on the chunk pool.
+        for (ptr, layout) in state.big_allocs.drain(..) {
+            // SAFETY: pair produced by `alloc` in `big_alloc`.
+            unsafe { dealloc(ptr, layout) }
+        }
+        // Dropping the chunks runs `ArenaChunk::drop`, which calls
+        // `dealloc(ptr, layout)` for each one — releasing the OS
+        // pages, not just recycling them.
+        state.chunks.clear();
+        state.freelist.clear();
+    });
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 fn big_alloc(size: usize) -> *mut u8 {
@@ -230,5 +258,29 @@ mod tests {
             assert!(!p.is_null());
         }
         axle_arena_reset();
+    }
+
+    #[test]
+    fn free_all_releases_chunks_and_big_allocs() {
+        // Run on its own thread so the thread-local pool is empty
+        // at entry and nothing from previous tests carries over.
+        std::thread::spawn(|| {
+            let small = axle_arena_allocate(64);
+            assert!(!small.is_null());
+            let big = axle_arena_allocate(CHUNK_SIZE + 1);
+            assert!(!big.is_null());
+
+            axle_arena_reset(); // chunks → freelist, big freed
+            axle_arena_free_all(); // freelist released, no leak
+
+            // After free_all, the pool is empty but still functional:
+            // the next allocate must succeed by allocating a fresh
+            // chunk, not by reusing the (now-released) freelist.
+            let after = axle_arena_allocate(64);
+            assert!(!after.is_null());
+            axle_arena_free_all();
+        })
+        .join()
+        .unwrap();
     }
 }

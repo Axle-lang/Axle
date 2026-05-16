@@ -39,6 +39,8 @@ The HIR has one variant per tier (`HirExprKind::{StackAlloc, ArenaAlloc, HeapAll
 - [x] Stack alloca for byte-replicable `T[N]` < 32 KiB
 - [x] `monotonic_break` — `for { if (!flag) … }` → early-exit
 - [x] `defer` stack with LIFO flush at `return`
+- [x] **Automatic `ArenaAlloc` promotion** — `transforms/escape/arena.rs` runs after stack promotion. Allocs whose only escape is scope-local (held by a non-frame-escaping outer alloc or local container) are routed to `axle_arena_allocate`; the per-function reset reclaims them in O(chunks). Classes with a user destructor and stdlib handle classes are skipped.
+- [x] `axle_arena_free_all` runtime entry point — releases every thread-local chunk + big-alloc; complements `axle_arena_reset`'s chunk-recycle path.
 - [ ] Drop elaboration pass — unify dtor / arena-reset / refcount-dec / defer
 - [ ] Per-scope arena pinning (`arena { … }` nested)
 - [ ] Auto-RefcountInc on collection insertion

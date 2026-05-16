@@ -28,10 +28,13 @@
 //!    kind with `StackAlloc`. The `ty` annotation is kept as-is:
 //!    codegen dispatches on kind, not on type.
 
+mod arena;
 mod collector;
 mod promoter;
 #[cfg(test)]
 mod tests;
+
+pub use arena::promote_arena_allocations;
 
 use axle_common::OwnershipKind;
 use axle_hir::{HirProgram, HirVisitMut};
@@ -53,25 +56,17 @@ pub(super) type CalleeOwnershipMap = Vec<Vec<OwnershipKind>>;
 /// the `Function` case.
 pub(super) type MethodFidMap = Vec<Vec<u32>>;
 
-/// Rewrite all non-escaped `HeapAlloc` nodes in `program` to `StackAlloc`.
-///
-/// Called from `build_with_ctx` after the full HIR is built.
-/// Splits `program` so `stdlib_handle_classes` can be borrowed
-/// while function / lambda bodies are iterated mutably.
-pub fn promote_stack_allocations(program: &mut HirProgram) {
-    // Snapshot the callee param ownership once. This unblocks the
-    // per-function loop from re-borrowing `program.functions`
-    // immutably while it already holds a mutable borrow.
+/// Build the `(callee_ownership, method_fids)` lookup pair both
+/// the stack and arena promotion passes consume. Snapshotted once
+/// per top-level pass invocation so each per-function inner loop
+/// stays O(1) instead of re-borrowing `program.functions` /
+/// `program.types`.
+pub(super) fn build_lookup_tables(program: &HirProgram) -> (CalleeOwnershipMap, MethodFidMap) {
     let callee_ownership: CalleeOwnershipMap = program
         .functions
         .iter()
         .map(|f| f.params.iter().map(|p| p.ownership).collect())
         .collect();
-
-    // Build a TypeId → method-FunctionId table so the collector
-    // can resolve `HirCallTarget::Method { class, method }` to a
-    // FunctionId and consult `callee_ownership` uniformly.
-    // Non-class types fill an empty vec — the lookup is bounds-checked.
     let method_fids: MethodFidMap = program
         .types
         .iter()
@@ -82,19 +77,37 @@ pub fn promote_stack_allocations(program: &mut HirProgram) {
             _ => Vec::new(),
         })
         .collect();
+    (callee_ownership, method_fids)
+}
 
-    let HirProgram {
-        functions,
-        lambdas,
-        stdlib_handle_classes,
-        ..
-    } = program;
-    for function in functions.iter_mut() {
-        let escaped = collect_escaped_block(&function.body, &callee_ownership, &method_fids);
-        StackPromoter::new(escaped, stdlib_handle_classes).visit_block(&mut function.body);
+/// Rewrite all non-escaped `HeapAlloc` nodes in `program` to
+/// `StackAlloc`, then promote remaining scope-only-escaping allocs
+/// to `ArenaAlloc`.
+///
+/// Called from `build_with_ctx` after the full HIR is built.
+/// Splits `program` so `stdlib_handle_classes` can be borrowed
+/// while function / lambda bodies are iterated mutably.
+pub fn promote_stack_allocations(program: &mut HirProgram) {
+    let (callee_ownership, method_fids) = build_lookup_tables(program);
+
+    {
+        let HirProgram {
+            functions,
+            lambdas,
+            stdlib_handle_classes,
+            ..
+        } = &mut *program;
+        for function in functions.iter_mut() {
+            let escaped = collect_escaped_block(&function.body, &callee_ownership, &method_fids);
+            StackPromoter::new(escaped, stdlib_handle_classes).visit_block(&mut function.body);
+        }
+        for lambda in lambdas.iter_mut() {
+            let escaped = collect_escaped_block(&lambda.body, &callee_ownership, &method_fids);
+            StackPromoter::new(escaped, stdlib_handle_classes).visit_block(&mut lambda.body);
+        }
     }
-    for lambda in lambdas.iter_mut() {
-        let escaped = collect_escaped_block(&lambda.body, &callee_ownership, &method_fids);
-        StackPromoter::new(escaped, stdlib_handle_classes).visit_block(&mut lambda.body);
-    }
+
+    // Second pass: surviving HeapAllocs whose only escape is
+    // scope-local → ArenaAlloc. Reuses the same lookup tables.
+    promote_arena_allocations(program, &callee_ownership, &method_fids);
 }
