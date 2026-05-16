@@ -13,6 +13,22 @@ pub const LL_STACK_ALLOC: &str = "stack.alloc";
 pub const LL_ARENA_ALLOC: &str = "arena.alloc";
 pub const LL_SHARED_ALLOC: &str = "shared.alloc";
 pub const LL_ARENA_RESET_CALL: &str = "arena.reset";
+// Basic-block / SSA names emitted by the inlined arena fast-path
+// (`alloc::arena_inline::emit_arena_alloc`). Centralised here so
+// the IR vocabulary stays consistent and grep-able.
+pub const LL_ARENA_FAST_BB: &str = "arena.fast";
+pub const LL_ARENA_SLOW_BB: &str = "arena.slow";
+pub const LL_ARENA_DONE_BB: &str = "arena.done";
+pub const LL_ARENA_CUR_LOAD: &str = "arena.cur";
+pub const LL_ARENA_CUR_BUMPED: &str = "arena.cur.bumped";
+pub const LL_ARENA_ALIGNED: &str = "arena.aligned";
+pub const LL_ARENA_NEW_CUR: &str = "arena.new.cur";
+pub const LL_ARENA_END_LOAD: &str = "arena.end";
+pub const LL_ARENA_FITS: &str = "arena.fits";
+pub const LL_ARENA_BASE_LOAD: &str = "arena.base";
+pub const LL_ARENA_FAST_PTR: &str = "arena.fast.ptr";
+pub const LL_ARENA_SLOW_PTR: &str = "arena.slow.ptr";
+pub const LL_ARENA_PHI: &str = "arena.alloc";
 pub const LL_MALLOC_ARR: &str = "malloc.arr";
 /// Empty label for void-returning runtime hint calls (THP advice,
 /// allocator metadata, …). LLVM accepts the empty string and won't

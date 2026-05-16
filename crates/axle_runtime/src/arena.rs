@@ -2,28 +2,70 @@
 //!
 //! # Design
 //!
-//! Each thread owns a pool of fixed-size chunks (64 KiB each).  Allocation
-//! bumps a pointer within the active chunk; when a chunk fills up the next
-//! one is taken from the freelist (or freshly mapped).  `axle_arena_reset`
-//! returns all in-use chunks to the freelist **without unmapping them**, so
-//! the backing memory is reused across request/frame boundaries.
+//! The fast path (chunk has room) is **inlined directly into the
+//! caller's LLVM IR** by `axle_codegen::hir_codegen::alloc::heap::arena_alloc`.
+//! The reset call is **atomic at the FFI boundary**:
+//! [`axle_arena_reset`] takes pointers to the three thread-local
+//! LLVM globals and zeroes them itself, so a future Rust-side
+//! caller of `axle_arena_reset(null, null, null)` is safe iff that
+//! caller hasn't also emitted inlined fast-path IR — the design
+//! never lets the chunk pool and the cursor desynchronise.
 //!
-//! Objects larger than `CHUNK_SIZE` are handled by a plain `alloc`; they are
-//! tracked in a side-vec so `arena_reset` can free them too.
+//! Codegen reads / writes three thread-local LLVM globals:
+//!
+//! - `@axle_arena_cursor   : i64`  — bytes used in the active chunk
+//! - `@axle_arena_chunk_base : ptr` — start address of the active chunk
+//! - `@axle_arena_chunk_end : i64` — chunk_base + chunk_size (cached)
+//!
+//! Each `ArenaAlloc` lowers to four LLVM instructions plus a branch:
+//!
+//! ```text
+//! cur     = load @axle_arena_cursor
+//! aligned = (cur + ALIGN-1) & ~(ALIGN-1)
+//! new_cur = aligned + sizeof(T)
+//! end     = load @axle_arena_chunk_end
+//! fits    = new_cur <= end
+//! ```
+//!
+//! When `fits` → store the new cursor and return `chunk_base + aligned`.
+//! When `!fits` → call into [`axle_arena_alloc_slow`] (this file)
+//! which pops a chunk from the freelist (or `alloc`s a fresh one),
+//! pushes it to `chunks`, and writes back the new cursor / base / end
+//! via output pointers the caller supplied.
+//!
+//! Big allocations (size > [`CHUNK_SIZE`]) bypass the pool entirely;
+//! the slow path returns a fresh `alloc` block and leaves the
+//! cursor / base / end globals untouched (so the active chunk keeps
+//! its bump position).
+//!
+//! Rust still owns the bookkeeping side (`chunks` vec, `freelist`,
+//! `big_allocs`) — those live in a thread-local `UnsafeCell`. TLS
+//! is single-threaded by construction, so the `UnsafeCell` is fine
+//! and skips the `RefCell` runtime borrow check that used to be in
+//! every hot-path call.
 //!
 //! # Safety
 //!
-//! All unsafe blocks operate on memory that was allocated through
-//! `std::alloc::{alloc, dealloc}` with the corresponding `Layout`.  Pointer
-//! arithmetic stays within the bounds of each chunk's allocation.
+//! All `unsafe` blocks operate on memory that was allocated through
+//! `std::alloc::{alloc, dealloc}` with the corresponding `Layout`.
+//! Pointer arithmetic stays within the bounds of each chunk's
+//! allocation. The `UnsafeCell` access is sound because TLS
+//! guarantees a single mutator per thread.
 
 use std::alloc::{alloc, dealloc, Layout};
-use std::cell::RefCell;
+use std::cell::UnsafeCell;
 use std::ptr;
 
 /// Size of a single arena chunk in bytes (64 KiB).
 const CHUNK_SIZE: usize = 64 * 1024;
-/// Alignment used for every arena allocation.
+/// Alignment used for every arena allocation. **Must stay in lock-
+/// step with `axle_common::abi::symbol::ARENA_ALIGN`** — codegen
+/// emits the mask `~(ARENA_ALIGN - 1)` directly in the inlined
+/// fast-path, so a divergence would corrupt every allocation.
+/// The pairing is checked at unit-test time (see `tests::abi_align_matches`)
+/// rather than via a const-assert because `axle_runtime` only has
+/// `axle_common` as a build-dependency — we do not want to pull it
+/// in as a runtime dependency just to evaluate one constant.
 const ALIGN: usize = 16;
 
 // ── Chunk ────────────────────────────────────────────────────────────────────
@@ -33,8 +75,15 @@ struct ArenaChunk {
     ptr: *mut u8,
     /// Allocation layout so we can free correctly.
     layout: Layout,
-    /// Bump cursor — byte offset into the allocation of the next free slot.
-    cursor: usize,
+    /// Bump cursor used by the **legacy** [`axle_arena_allocate`]
+    /// entry point. The inlined-fast-path callers do not touch
+    /// this field — they track their own cursor in the codegen-
+    /// emitted `@axle_arena_cursor` LLVM thread-local global.
+    /// Storing one per chunk lets the legacy path reuse a chunk
+    /// across many small allocations instead of burning one
+    /// chunk per call (which would alias every returned pointer
+    /// at offset zero).
+    legacy_cursor: usize,
 }
 
 impl ArenaChunk {
@@ -46,23 +95,28 @@ impl ArenaChunk {
         Self {
             ptr,
             layout,
-            cursor: 0,
+            legacy_cursor: 0,
         }
     }
 
-    fn try_alloc(&mut self, size: usize) -> Option<*mut u8> {
-        let aligned = align_up(self.cursor, ALIGN);
+    /// Bump-allocate `size` bytes from this chunk using the
+    /// legacy per-chunk cursor. Returns `None` if the chunk does
+    /// not have room.
+    fn legacy_try_alloc(&mut self, size: usize) -> Option<*mut u8> {
+        let aligned = align_up(self.legacy_cursor, ALIGN);
         if aligned + size > CHUNK_SIZE {
             return None;
         }
-        // SAFETY: `aligned` is within the chunk bounds.
+        // SAFETY: `aligned + size <= CHUNK_SIZE`, so the pointer
+        // stays inside the chunk's allocation.
         let slot = unsafe { self.ptr.add(aligned) };
-        self.cursor = aligned + size;
+        self.legacy_cursor = aligned + size;
         Some(slot)
     }
 
-    fn reset(&mut self) {
-        self.cursor = 0;
+    /// Reset the legacy cursor so the chunk can be reused.
+    fn reset_legacy_cursor(&mut self) {
+        self.legacy_cursor = 0;
     }
 }
 
@@ -86,72 +140,43 @@ struct ArenaState {
 }
 
 thread_local! {
-    static ARENA: RefCell<ArenaState> = RefCell::new(ArenaState::default());
+    /// Per-thread arena bookkeeping. `UnsafeCell` rather than
+    /// `RefCell`: TLS is single-mutator, so the runtime borrow
+    /// check is dead weight on every alloc.
+    static ARENA: UnsafeCell<ArenaState> = const { UnsafeCell::new(ArenaState {
+        chunks: Vec::new(),
+        freelist: Vec::new(),
+        big_allocs: Vec::new(),
+    }) };
 }
 
-// ── Public FFI ────────────────────────────────────────────────────────────────
-
-/// Allocate `size` bytes from the thread-local arena.
+/// Get a long-lived mutable reference to this thread's arena state.
 ///
-/// Returns a 16-byte-aligned pointer.  Returns null if `size == 0`.
-/// Objects larger than `CHUNK_SIZE` fall back to a direct `alloc` and are
-/// tracked for deallocation on the next `axle_arena_reset`.
-#[no_mangle]
-pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
-    if size == 0 {
-        return ptr::null_mut();
-    }
-    if size > CHUNK_SIZE {
-        return big_alloc(size);
-    }
-
+/// # Safety
+///
+/// Only sound while no other reference to the state is held on the
+/// same thread. Inside this module every caller is a top-level
+/// `extern "C"` entry point with no re-entrancy.
+///
+/// **INVARIANT — must not be called transitively from inside another
+/// `with_state` closure.** Doing so would alias `&mut ArenaState`
+/// and trigger immediate UB. Every closure body in this file is
+/// strictly leaf-only: it only reads / writes the state fields and
+/// calls helpers (`ArenaChunk::new`, `align_up`, `libc::dealloc`,
+/// `Vec::push`/`pop`) that cannot re-enter the FFI surface.
+#[inline(always)]
+unsafe fn with_state<R>(f: impl FnOnce(&mut ArenaState) -> R) -> R {
     ARENA.with(|cell| {
-        let mut state = cell.borrow_mut();
-
-        // Ensure there is at least one chunk.
-        if state.chunks.is_empty() {
-            let chunk = state.freelist.pop().unwrap_or_else(ArenaChunk::new);
-            state.chunks.push(chunk);
-        }
-
-        // Try the active (last) chunk.
-        let last = state.chunks.len() - 1;
-        if let Some(p) = state.chunks[last].try_alloc(size) {
-            return p;
-        }
-
-        // Active chunk full — get the next one.
-        let chunk = state.freelist.pop().unwrap_or_else(ArenaChunk::new);
-        state.chunks.push(chunk);
-        let last = state.chunks.len() - 1;
-        state.chunks[last]
-            .try_alloc(size)
-            .expect("fresh chunk must accommodate one allocation")
+        // SAFETY: see fn doc — single-mutator TLS, no reentrancy.
+        let state = unsafe { &mut *cell.get() };
+        f(state)
     })
 }
 
-/// Reset the arena, returning all chunks to the freelist.
-///
-/// All previously-returned pointers become dangling after this call.
-/// The caller (Axle runtime) is responsible for ensuring no live
-/// references exist before invoking this function.
-#[no_mangle]
-pub extern "C" fn axle_arena_reset() {
-    ARENA.with(|cell| {
-        let mut state = cell.borrow_mut();
-        while let Some(mut chunk) = state.chunks.pop() {
-            chunk.reset();
-            state.freelist.push(chunk);
-        }
-        // Free big allocations.
-        for (ptr, layout) in state.big_allocs.drain(..) {
-            // SAFETY: ptr + layout were produced by `alloc` in `big_alloc`.
-            unsafe { dealloc(ptr, layout) }
-        }
-    });
+#[inline]
+fn align_up(offset: usize, align: usize) -> usize {
+    (offset + align - 1) & !(align - 1)
 }
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
 
 fn big_alloc(size: usize) -> *mut u8 {
     let layout = Layout::from_size_align(size, ALIGN).expect("big_alloc layout");
@@ -161,13 +186,228 @@ fn big_alloc(size: usize) -> *mut u8 {
         !ptr.is_null(),
         "arena: out of memory (big alloc {size} bytes)"
     );
-    ARENA.with(|cell| cell.borrow_mut().big_allocs.push((ptr, layout)));
+    // SAFETY: top-level entry, no reentrancy.
+    unsafe {
+        with_state(|state| state.big_allocs.push((ptr, layout)));
+    }
     ptr
 }
 
-#[inline]
-fn align_up(offset: usize, align: usize) -> usize {
-    (offset + align - 1) & !(align - 1)
+// ── Public FFI ────────────────────────────────────────────────────────────────
+
+/// Slow-path arena allocation, called by the IR fast-path when the
+/// active chunk doesn't have room (or hasn't been initialised yet).
+///
+/// # Arguments
+/// * `size` — requested allocation size in bytes (`u64` to match the
+///   `i64` parameter declared on the LLVM side — ABI-explicit so
+///   the contract is identical on 32-bit and 64-bit targets)
+/// * `out_cursor` — pointer to the LLVM `@axle_arena_cursor` global;
+///   the slow path writes back the new cursor (bytes used after this
+///   allocation in the active chunk)
+/// * `out_base` — pointer to `@axle_arena_chunk_base`; the slow path
+///   writes the address of the chunk this allocation came from
+/// * `out_end` — pointer to `@axle_arena_chunk_end`; the slow path
+///   writes `chunk_base + CHUNK_SIZE`
+///
+/// For `size > CHUNK_SIZE` the chunk pool is bypassed: a fresh
+/// `alloc` block is returned and the active chunk's cursor / base /
+/// end are left untouched (the next small alloc resumes bumping in
+/// the previous chunk).
+///
+/// # Safety
+///
+/// `out_cursor` / `out_base` / `out_end` must be valid, aligned
+/// pointers to `i64` / `*mut u8` / `i64` respectively. Codegen
+/// passes the addresses of the thread-local globals so the
+/// alignment + validity preconditions are trivially met. The three
+/// pointers must point at distinct storage — the slow path writes
+/// each unconditionally and aliasing would produce torn values.
+#[no_mangle]
+pub unsafe extern "C" fn axle_arena_alloc_slow(
+    size: u64,
+    out_cursor: *mut i64,
+    out_base: *mut *mut u8,
+    out_end: *mut i64,
+) -> *mut u8 {
+    if size == 0 {
+        return ptr::null_mut();
+    }
+    let size_us = size as usize;
+    if size_us > CHUNK_SIZE {
+        // Big alloc — bypasses the chunk pool. Leave cursor/base/end
+        // unchanged so the next ≤CHUNK_SIZE allocation continues in
+        // the active chunk.
+        return big_alloc(size_us);
+    }
+
+    // SAFETY: contract documented on fn signature — caller passes
+    // addresses of the codegen-emitted thread-local globals.
+    unsafe {
+        with_state(|state| {
+            // Take a chunk — recycle from freelist or allocate fresh.
+            let mut chunk = state.freelist.pop().unwrap_or_else(ArenaChunk::new);
+            // Reset the legacy per-chunk cursor since this chunk is
+            // now backing the inlined fast path; the two cursors must
+            // not be desynchronised.
+            chunk.reset_legacy_cursor();
+            let base = chunk.ptr;
+            state.chunks.push(chunk);
+
+            // Bump from cursor=0 in the fresh chunk.
+            let aligned = align_up(0, ALIGN);
+            let new_cursor = aligned + size_us;
+            // SAFETY: `aligned + size_us <= CHUNK_SIZE` because
+            // `size_us <= CHUNK_SIZE` was checked above. The pointer
+            // stays within the chunk's allocation.
+            let ptr_ret = base.add(aligned);
+
+            // SAFETY: caller passes addresses of distinct thread-local
+            // globals (see fn doc).
+            *out_cursor = new_cursor as i64;
+            *out_base = base;
+            *out_end = CHUNK_SIZE as i64;
+
+            ptr_ret
+        })
+    }
+}
+
+/// Legacy single-call allocator — registered as `arena_allocate` in
+/// the runtime function table ([`axle_common::abi::RUNTIME_FUNCTIONS`])
+/// so the symbol is callable from any context that resolves runtime
+/// functions by name (stdlib FFI, test harnesses, future user-visible
+/// `arena_allocate(size)` builtin).
+///
+/// Bumps from a per-chunk cursor stored on [`ArenaChunk`]. Each
+/// returned pointer is unique, distinct from every other live
+/// allocation. The chunk pool is shared with the inlined-fast-path
+/// callers via `state.chunks` / `state.freelist`, so a chunk that
+/// was bumping under the legacy path can be recycled by the fast
+/// path after `axle_arena_reset` (and vice-versa).
+///
+/// Returns a 16-byte-aligned pointer. Returns null if `size == 0`.
+/// Objects larger than `CHUNK_SIZE` fall back to a direct `alloc`
+/// and are tracked for deallocation on the next `axle_arena_reset`.
+#[no_mangle]
+pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
+    if size == 0 {
+        return ptr::null_mut();
+    }
+    if size > CHUNK_SIZE {
+        return big_alloc(size);
+    }
+
+    // SAFETY: top-level entry, no reentrancy.
+    unsafe {
+        with_state(|state| {
+            // Try the active chunk's legacy cursor first.
+            if let Some(active) = state.chunks.last_mut() {
+                if let Some(p) = active.legacy_try_alloc(size) {
+                    return p;
+                }
+            }
+            // No active chunk or the active one is full: recycle from
+            // freelist (or allocate fresh) and reset its legacy cursor.
+            let mut fresh = state.freelist.pop().unwrap_or_else(ArenaChunk::new);
+            fresh.reset_legacy_cursor();
+            state.chunks.push(fresh);
+            // SAFETY: a freshly recycled chunk is always large enough
+            // for one ≤CHUNK_SIZE allocation (`size <= CHUNK_SIZE`
+            // was checked above).
+            state
+                .chunks
+                .last_mut()
+                .expect("just-pushed chunk must be present")
+                .legacy_try_alloc(size)
+                .expect("fresh chunk must accommodate one ≤CHUNK_SIZE allocation")
+        })
+    }
+}
+
+/// Reset the arena, returning all chunks to the freelist.
+///
+/// All previously-returned pointers become dangling after this call.
+///
+/// # Arguments
+/// * `out_cursor` / `out_base` / `out_end` — addresses of the LLVM
+///   `@axle_arena_cursor` / `@axle_arena_chunk_base` /
+///   `@axle_arena_chunk_end` thread-local globals. The function
+///   zeroes them so the next inlined-fast-path allocation falls
+///   through to [`axle_arena_alloc_slow`] and picks up a freshly
+///   recycled chunk. Pass null to skip — Rust-side callers (tests,
+///   stdlib native code that doesn't touch the inlined path) pass
+///   null and the function only resets the Rust chunk pool.
+///
+/// **DESIGN INVARIANT:** any caller that previously emitted (or
+/// transitively could emit) an inlined `ArenaAlloc` IR fast-path
+/// **must** pass the global addresses. The compiler enforces this
+/// at codegen time (`functions::arena_reset` always passes the
+/// three globals). Bypassing the globals from a hand-written FFI
+/// caller in a process that has emitted fast-paths would leave a
+/// stale cursor → use-after-free on the next allocation.
+///
+/// # Safety
+/// Each non-null output pointer must be a valid, aligned pointer to
+/// its respective type. The three pointers must point at distinct
+/// storage. Codegen passes the addresses of the thread-local
+/// globals which trivially satisfies both.
+#[no_mangle]
+pub unsafe extern "C" fn axle_arena_reset(
+    out_cursor: *mut i64,
+    out_base: *mut *mut u8,
+    out_end: *mut i64,
+) {
+    // SAFETY: top-level entry, no reentrancy.
+    unsafe {
+        with_state(|state| {
+            // Reset every chunk's legacy cursor before recycling so
+            // the next `axle_arena_allocate` call starts at offset 0.
+            while let Some(mut chunk) = state.chunks.pop() {
+                chunk.reset_legacy_cursor();
+                state.freelist.push(chunk);
+            }
+            // Free big allocations.
+            for (ptr, layout) in state.big_allocs.drain(..) {
+                // SAFETY: ptr + layout were produced by `alloc` in `big_alloc`.
+                dealloc(ptr, layout);
+            }
+        });
+        // Atomically clear the inlined-fast-path globals so the next
+        // allocation cannot bump into a now-recycled chunk. Skipped
+        // when the caller passes null (Rust-side test harness etc.).
+        if !out_cursor.is_null() {
+            // SAFETY: caller contract — valid aligned writable i64.
+            *out_cursor = 0;
+        }
+        if !out_base.is_null() {
+            // SAFETY: caller contract — valid aligned writable ptr.
+            *out_base = ptr::null_mut();
+        }
+        if !out_end.is_null() {
+            // SAFETY: caller contract — valid aligned writable i64.
+            *out_end = 0;
+        }
+    }
+}
+
+/// Tear down the thread-local arena entirely: deallocate every
+/// in-use chunk, every freelist chunk, and every outstanding big
+/// allocation. Intended for end-of-thread / end-of-program teardown
+/// when chunk reuse is no longer valuable.
+#[no_mangle]
+pub extern "C" fn axle_arena_free_all() {
+    // SAFETY: top-level entry, no reentrancy.
+    unsafe {
+        with_state(|state| {
+            for (ptr, layout) in state.big_allocs.drain(..) {
+                // SAFETY: pair produced by `alloc` in `big_alloc`.
+                dealloc(ptr, layout);
+            }
+            state.chunks.clear();
+            state.freelist.clear();
+        });
+    }
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -177,58 +417,134 @@ mod tests {
     use super::*;
 
     #[test]
-    fn allocate_and_reset_basic() {
-        let p1 = axle_arena_allocate(64);
-        assert!(!p1.is_null());
-        // SAFETY: we just allocated 64 bytes.
-        unsafe { p1.write_bytes(0xAB, 64) };
+    fn slow_path_returns_aligned_ptr_and_writes_outputs() {
+        std::thread::spawn(|| {
+            let mut cursor: i64 = 0;
+            let mut base: *mut u8 = ptr::null_mut();
+            let mut end: i64 = 0;
 
-        let p2 = axle_arena_allocate(128);
-        assert!(!p2.is_null());
-        assert_ne!(p1, p2);
-
-        axle_arena_reset();
-
-        // After reset the allocator must still work.
-        let p3 = axle_arena_allocate(64);
-        assert!(!p3.is_null());
-        axle_arena_reset();
-    }
-
-    #[test]
-    fn zero_size_returns_null() {
-        assert!(axle_arena_allocate(0).is_null());
-    }
-
-    #[test]
-    fn big_alloc_works() {
-        let size = CHUNK_SIZE + 1;
-        let p = axle_arena_allocate(size);
-        assert!(!p.is_null());
-        axle_arena_reset(); // must free without leaking
-    }
-
-    #[test]
-    fn alignment_is_respected() {
-        for _ in 0..16 {
-            let p = axle_arena_allocate(1);
-            assert_eq!(
-                p as usize % ALIGN,
-                0,
-                "allocation must be {ALIGN}-byte aligned"
-            );
-        }
-        axle_arena_reset();
-    }
-
-    #[test]
-    fn fills_multiple_chunks() {
-        // Allocate enough to spill across chunk boundaries.
-        let allocs_per_chunk = CHUNK_SIZE / ALIGN;
-        for _ in 0..allocs_per_chunk * 3 {
-            let p = axle_arena_allocate(ALIGN);
+            let p = unsafe { axle_arena_alloc_slow(64, &mut cursor, &mut base, &mut end) };
             assert!(!p.is_null());
-        }
-        axle_arena_reset();
+            assert_eq!(p as usize % ALIGN, 0);
+            assert!(!base.is_null());
+            assert_eq!(end, CHUNK_SIZE as i64);
+            assert!(cursor >= 64);
+
+            unsafe { axle_arena_reset(ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) };
+            axle_arena_free_all();
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn slow_path_big_alloc_leaves_chunk_state_untouched() {
+        std::thread::spawn(|| {
+            let mut cursor: i64 = 42;
+            let mut base: *mut u8 = 0xDEAD_BEEF as *mut u8;
+            let mut end: i64 = 1234;
+
+            let p = unsafe {
+                axle_arena_alloc_slow((CHUNK_SIZE + 1) as u64, &mut cursor, &mut base, &mut end)
+            };
+            assert!(!p.is_null());
+            // Big alloc leaves the active-chunk state intact.
+            assert_eq!(cursor, 42);
+            assert_eq!(base, 0xDEAD_BEEF as *mut u8);
+            assert_eq!(end, 1234);
+
+            unsafe { axle_arena_reset(ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) };
+            axle_arena_free_all();
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn legacy_allocate_and_reset_basic() {
+        std::thread::spawn(|| {
+            let p1 = axle_arena_allocate(64);
+            assert!(!p1.is_null());
+            unsafe { p1.write_bytes(0xAB, 64) };
+            unsafe { axle_arena_reset(ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) };
+            let p2 = axle_arena_allocate(64);
+            assert!(!p2.is_null());
+            unsafe { axle_arena_reset(ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) };
+            axle_arena_free_all();
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn zero_size_returns_null_legacy() {
+        std::thread::spawn(|| {
+            assert!(axle_arena_allocate(0).is_null());
+            let mut c: i64 = 0;
+            let mut b: *mut u8 = ptr::null_mut();
+            let mut e: i64 = 0;
+            assert!(unsafe { axle_arena_alloc_slow(0, &mut c, &mut b, &mut e) }.is_null());
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// Regression guard for review S3-003: after a reset the slow
+    /// path must hand back a freshly recycled chunk on the next
+    /// allocation. We simulate the codegen-side global-zeroing by
+    /// passing the addresses of three stack-locals to
+    /// `axle_arena_reset` and verify they come back as 0 / null / 0.
+    #[test]
+    fn reset_clears_globals_then_recycles_chunk() {
+        std::thread::spawn(|| {
+            let mut cursor: i64 = 0;
+            let mut base: *mut u8 = ptr::null_mut();
+            let mut end: i64 = 0;
+
+            let p1 = unsafe { axle_arena_alloc_slow(64, &mut cursor, &mut base, &mut end) };
+            assert!(!p1.is_null());
+            let base_before = base;
+
+            unsafe { axle_arena_reset(&mut cursor, &mut base, &mut end) };
+            assert_eq!(cursor, 0);
+            assert!(base.is_null());
+            assert_eq!(end, 0);
+
+            let p2 = unsafe { axle_arena_alloc_slow(64, &mut cursor, &mut base, &mut end) };
+            assert!(!p2.is_null());
+            // The chunk pool recycled the freelist entry — same backing
+            // memory as before.
+            assert_eq!(base, base_before);
+            axle_arena_free_all();
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// Pin the runtime's `ALIGN` to the ABI symbol so the inlined
+    /// fast-path mask emitted by codegen never diverges from the
+    /// alignment the runtime enforces.
+    #[test]
+    fn abi_align_matches() {
+        assert_eq!(ALIGN as u64, axle_common::abi::symbol::ARENA_ALIGN);
+    }
+
+    #[test]
+    fn free_all_releases_chunks_and_big_allocs() {
+        std::thread::spawn(|| {
+            let small = axle_arena_allocate(64);
+            assert!(!small.is_null());
+            let big = axle_arena_allocate(CHUNK_SIZE + 1);
+            assert!(!big.is_null());
+
+            unsafe { axle_arena_reset(ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) };
+            axle_arena_free_all();
+
+            let after = axle_arena_allocate(64);
+            assert!(!after.is_null());
+            axle_arena_free_all();
+        })
+        .join()
+        .unwrap();
     }
 }

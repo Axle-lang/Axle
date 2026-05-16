@@ -23,6 +23,49 @@ An HTTP worker serves N requests:
 
 No `malloc` after warm-up.
 
+## When sema picks the arena
+
+Sema runs two escape passes back-to-back inside
+[`transforms::escape`](../../../../crates/axle_sema/src/hir_builder/transforms/escape):
+
+1. **Stack promotion** ([`promoter::StackPromoter`]) — rewrites any
+   `HeapAlloc` whose `HirNodeId` does **not** appear in any escape
+   position to `StackAlloc`. Same long-standing pass; unchanged.
+2. **Arena promotion** ([`arena::promote_arena_allocations`]) — for
+   every `HeapAlloc` that survived the stack pass (so it escapes
+   *somewhere*), computes a **frame-escape** fixpoint over the alloc
+   dependency graph (parent ctor args, struct fields, array elements,
+   field writes through a local-receiver). An alloc whose only escape
+   paths terminate in scope-only positions — never `return`, `throw`,
+   `spawn`, a `Param`/`Deref` lvalue write, or a callee taking ownership
+   — is rewritten to `ArenaAlloc`. Classes with a user destructor or
+   stdlib handle classes are explicitly skipped.
+
+The canonical pattern that fires the promotion:
+
+```axle
+fn work(n : i64) : i64 {
+    let acc : i64 = 0;
+    let i   : i64 = 0;
+    while (i < n) {
+        // Pair → StackAlloc (no escape).
+        // Each `new Wrap(...)` is a child of the Pair's
+        // constructor args. Pair stays in-frame, so the Wraps
+        // are scope-only-escaping → ArenaAlloc.
+        let p : Pair = new Pair(new Wrap(i), new Wrap(i + 1));
+        acc = acc + p.a.value + p.b.value;
+        i = i + 1;
+    }
+    return acc;
+}
+```
+
+Before the wiring, both `new Wrap(...)` sites emitted `malloc`
+calls that were never freed (they escaped via ctor args, and no
+destructor was emitted). With the arena promotion they bump-allocate
+in the thread-local arena and the `axle_arena_reset()` at `work`'s
+exit reclaims them in one O(chunks) call.
+
 ## When codegen emits the reset
 
 Codegen emits exactly one `call void @axle_arena_reset()` per return point of any function whose body reaches an `HirExprKind::ArenaAlloc`. Detection is done by a `HirVisit` walker at `emit_body` time, cached on `EmitState::function_uses_arena` — arena-free functions pay nothing.

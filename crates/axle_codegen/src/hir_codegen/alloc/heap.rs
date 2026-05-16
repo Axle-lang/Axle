@@ -1,164 +1,35 @@
-//! Heap / stack / arena / shared allocation lowering. Each
-//! [`AllocKind`] picks the underlying LLVM pattern; [`build_alloc`]
-//! factors out the shared "allocate → zero-init → invoke ctor"
-//! sequence so the four public entry points (`heap_alloc`,
-//! `stack_alloc`, `arena_alloc`, `shared_alloc`) delegate to the
-//! same free function.
+//! Heap / stack / arena / shared allocation lowering.
 //!
-//! Arena / shared allocator calls go through [`RuntimeCall`], which
-//! takes `i64 size` and returns `ptr`.
+//! Every `new T(args)` HIR site (`HeapAlloc` / `StackAlloc` /
+//! `ArenaAlloc` / `SharedAlloc`) goes through one of the four
+//! public entry points below. They all share the same three-phase
+//! pipeline:
+//!
+//! 1. **Allocate storage** (variant-specific) — `malloc`, entry-block
+//!    `alloca`, inlined arena bump, or `axle_shared_alloc`.
+//! 2. **Initialise storage** — `memset 0` unless sema's
+//!    `ctor_inits_all` flag (`axle_sema::analysis::ctor_init`)
+//!    proved every field is written by the ctor body.
+//! 3. **Invoke the user ctor and stamp the RTTI tag** — call
+//!    `T::__ctor(self, args…)` if registered, then write the
+//!    most-derived `TypeId.0` at the trailing `__type_id` slot so
+//!    the dispatch chain sees the concrete runtime class.
+//!
+//! Stdlib *handle classes* bypass the whole pipeline: their LLVM
+//! value is the `i64` registry pointer returned by the native
+//! `<Class>_new` FFI, not a struct address — see
+//! [`stdlib_handle_new`].
 
-use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_common::abi::symbol;
-use axle_hir::{HirExpr, TypeId};
+use axle_hir::{HirExpr, HirTypeDef, TypeId};
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
-/// Allocation strategy chosen at lowering time. The four kinds
-/// correspond one-to-one with the HIR variants `HeapAlloc`,
-/// `StackAlloc`, `ArenaAlloc`, `SharedAlloc`.
-#[derive(Clone, Copy, Debug)]
-pub(super) enum AllocKind {
-    /// `build_malloc` — LLVM `call ptr @malloc(i64 sizeof(T))`.
-    Heap,
-    /// `build_alloca` — stack slot in the current function's entry frame.
-    Stack,
-    /// `axle_arena_allocate(sizeof(T))` runtime call — freed when
-    /// the arena resets.
-    Arena,
-    /// `axle_shared_alloc(sizeof(T))` runtime call — prepends a
-    /// refcount header and returns the user-visible payload ptr.
-    Shared,
-}
-
-/// Allocate storage for `ty`, zero-init it, and invoke the
-/// registered constructor (if any). The four public entry points
-/// [`heap_alloc`] / [`stack_alloc`] / [`arena_alloc`] /
-/// [`shared_alloc`] all delegate here.
-///
-/// We skip the `memset 0` zero-init when the
-/// constructor is statically known to assign every field at the
-/// top level of its body (no branches, no early return). That
-/// elides up to `sizeof(T)` redundant writes per allocation in
-/// the hot path — `new Point(x, y)` no longer pays for a 16-byte
-/// memset before the ctor overwrites the same bytes.
-fn build_alloc<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    kind: AllocKind,
-    ty: TypeId,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let st = resolve_struct_type(cg, ty)?;
-    let needs_zero = !ctor_initializes_all_fields(cg, ty);
-    let ptr = match kind {
-        AllocKind::Heap => {
-            let p = cg
-                .mcg
-                .builder
-                .build_malloc(st.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
-            if needs_zero {
-                cg.emit_memset_zero(p, st)?;
-            }
-            p
-        }
-        AllocKind::Stack => {
-            let p = cg.build_entry_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC)?;
-            if needs_zero {
-                cg.emit_memset_zero(p, st)?;
-            }
-            p
-        }
-        AllocKind::Arena => runtime_alloc(
-            cg,
-            st,
-            symbol::ARENA_ALLOCATE,
-            labels::LL_ARENA_ALLOC,
-            needs_zero,
-        )?,
-        AllocKind::Shared => runtime_alloc(
-            cg,
-            st,
-            symbol::SHARED_ALLOC,
-            labels::LL_SHARED_ALLOC,
-            needs_zero,
-        )?,
-    };
-    invoke_ctor(cg, ty, ptr, args)?;
-    // Stamp the RTTI tag *after* the ctor — a user-written
-    // `this.__type_id = …` would have been rejected by sema (the
-    // field is hidden from the user surface), but a base-class ctor
-    // call (`super(...)`) has stamped its own id at this slot, so we
-    // overwrite with the most-derived id last. `TypeCheck` walks the
-    // hierarchy via the codegen-emitted compare chain, so the id
-    // stored here is only ever the concrete runtime class.
-    if matches!(
-        cg.hir.types.get(ty.0 as usize).map(|(_, d)| d),
-        Some(axle_hir::HirTypeDef::Class { .. })
-    ) {
-        stamp_type_id(cg, ty, ptr, st)?;
-    }
-    Ok(ptr.into())
-}
-
-/// Store the class's `TypeId.0` at the trailing `__type_id` slot
-/// appended by `decl_types::declare_all`. Field index = number of
-/// user-visible fields (the slot is always last).
-fn stamp_type_id<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    ptr: PointerValue<'ctx>,
-    st: StructType<'ctx>,
-) -> Result<(), CodegenError> {
-    let field_count = match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
-        Some(axle_hir::HirTypeDef::Class { fields, .. }) => fields.len(),
-        _ => return Ok(()),
-    };
-    let i32_ty = cg.context.i32_type();
-    let tag_ptr =
-        cg.mcg
-            .builder
-            .build_struct_gep(st, ptr, field_count as u32, labels::LL_RTTI_TAG_PTR)?;
-    cg.mcg
-        .builder
-        .build_store(tag_ptr, i32_ty.const_int(ty.0 as u64, false))?;
-    Ok(())
-}
-
-/// Conservative analysis: does the registered ctor for `ty`
-/// definitely store into every declared field of `ty` along the
-/// straight-line ctor body?
-///
-/// Returns `false` when:
-/// - `ty` has no registered ctor (the user gets no init at all,
-///   so memset is required to satisfy any later field read).
-/// - `ty` has no fields recorded — defensive default, no point
-///   skipping the memset of a 0-byte struct anyway.
-/// - `ty` inherits — base-class fields aren't visible in the
-///   subclass ctor body, but they still need init. Skip the opt.
-/// - Any field is not unconditionally assigned at the top level
-///   (branches, loops, nested calls — any of these could leave a
-///   field uninitialised).
-///
-/// Read sema's pre-computed "ctor initialises every field" flag.
-/// The analysis lives in `axle_sema::hir_builder::analysis::ctor_init`
-/// and writes into [`HirFunction::ctor_inits_all`]; codegen consults
-/// the flag to decide whether the pre-ctor `memset(self, 0)` can be
-/// skipped. Audit `AXLE_HIR_AUDIT_REPORT.md` §3.2.
-fn ctor_initializes_all_fields<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, ty: TypeId) -> bool {
-    let Some(&ctor_fid) = cg.indices.constructors.get(&ty) else {
-        return false;
-    };
-    cg.hir
-        .functions
-        .get(ctor_fid.0 as usize)
-        .map(|f| f.ctor_inits_all)
-        .unwrap_or(false)
-}
-
-// ── Public entry points — each variant is a single `.build(…)` delegation.
+// ─────────────────────────────────────────────────────────────────
+// Public entry points
+// ─────────────────────────────────────────────────────────────────
 
 /// `new Foo(args)` — heap allocation via `@llvm.malloc`.
 ///
@@ -177,30 +48,241 @@ pub(in crate::hir_codegen) fn heap_alloc<'ctx, 'hir>(
     build_alloc(cg, AllocKind::Heap, ty, args)
 }
 
-/// `new Foo(args)` for a stdlib handle class — emit a direct call
-/// to the registered `__axle_stdlib_<module>_<Class>_new(args)` FFI
-/// and return its `i64` result (the handle pointer) as the class
-/// instance value.
+/// `stack Foo(args)` — stack slot via LLVM `alloca` in the entry block.
+pub(in crate::hir_codegen) fn stack_alloc<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ty: TypeId,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    build_alloc(cg, AllocKind::Stack, ty, args)
+}
+
+/// `arena Foo(args)` — arena-scoped allocation. The fast path
+/// (bump-pointer in the active chunk) is inlined into the caller's
+/// IR; the Rust runtime is only called on chunk overflow. See
+/// [`super::arena_inline`].
+pub(in crate::hir_codegen) fn arena_alloc<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ty: TypeId,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    build_alloc(cg, AllocKind::Arena, ty, args)
+}
+
+/// `shared Foo(args)` — refcounted allocation via
+/// `axle_shared_alloc`. The runtime prepends a 16-byte refcount
+/// header; the returned pointer is the user-visible payload.
+pub(in crate::hir_codegen) fn shared_alloc<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ty: TypeId,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    build_alloc(cg, AllocKind::Shared, ty, args)
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Pipeline core
+// ─────────────────────────────────────────────────────────────────
+
+/// Allocation strategy chosen at lowering time. Maps one-to-one
+/// with the HIR variants `HeapAlloc` / `StackAlloc` / `ArenaAlloc`
+/// / `SharedAlloc`.
+#[derive(Clone, Copy, Debug)]
+enum AllocKind {
+    Heap,
+    Stack,
+    Arena,
+    Shared,
+}
+
+/// Run the three-phase allocation pipeline for a class instance.
+/// Phase split keeps each step short and independently testable:
+///
+/// 1. [`allocate_storage`] — variant-specific, returns the raw `ptr`.
+/// 2. `emit_memset_zero` — gated by [`needs_zero_init`].
+/// 3. [`invoke_ctor`] + [`stamp_type_id`] — order matters: the
+///    derived-class RTTI tag must overwrite whatever the base-class
+///    ctor stamped, so we always write it AFTER the ctor returns.
+fn build_alloc<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    kind: AllocKind,
+    ty: TypeId,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let st = resolve_struct_type(cg, ty)?;
+    let ptr = allocate_storage(cg, kind, st)?;
+    if needs_zero_init(cg, ty) {
+        cg.emit_memset_zero(ptr, st)?;
+    }
+    invoke_ctor(cg, ty, ptr, args)?;
+    if is_class(cg, ty) {
+        stamp_type_id(cg, ty, ptr, st)?;
+    }
+    Ok(ptr.into())
+}
+
+/// Dispatch on [`AllocKind`] to the matching LLVM emission pattern.
+/// Each branch returns the raw payload pointer; zero-init and ctor
+/// invocation are handled uniformly by the caller.
+fn allocate_storage<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    kind: AllocKind,
+    st: StructType<'ctx>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    match kind {
+        AllocKind::Heap => Ok(cg
+            .mcg
+            .builder
+            .build_malloc(st.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?),
+        AllocKind::Stack => cg.build_entry_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC),
+        AllocKind::Arena => emit_arena_alloc(cg, st),
+        AllocKind::Shared => emit_shared_alloc(cg, st),
+    }
+}
+
+/// Inlined arena bump-pointer + slow-path branch. See
+/// [`super::arena_inline::emit_arena_alloc`] for the IR shape.
+fn emit_arena_alloc<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    st: StructType<'ctx>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let size_i64 = struct_size_i64(cg, st)?;
+    super::arena_inline::emit_arena_alloc(cg, size_i64)
+}
+
+/// `call ptr @axle_shared_alloc(i64 sizeof(T))` — refcount header
+/// prepended by the runtime; the returned pointer is the payload.
+fn emit_shared_alloc<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    st: StructType<'ctx>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    use super::runtime_call::{RuntimeCall, RuntimeReturn};
+    use axle_common::abi::symbol::SHARED_ALLOC;
+
+    let size_i64 = struct_size_i64(cg, st)?;
+    let ptr_ret = cg.opaque_ptr_type().as_basic_type_enum();
+    let ret = RuntimeCall::new(cg, SHARED_ALLOC, RuntimeReturn::Basic(ptr_ret))
+        .arg_int(size_i64)
+        .build(labels::LL_SHARED_ALLOC)?;
+    let ptr = ret
+        .ok_or_else(|| internal_err(msg::runtime_alloc_void(SHARED_ALLOC)))?
+        .into_pointer_value();
+    Ok(ptr)
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Phase 2 — zero init
+// ─────────────────────────────────────────────────────────────────
+
+/// `true` iff the fresh allocation needs a pre-ctor `memset(self, 0)`.
+///
+/// We skip the zero-fill when sema's
+/// `axle_sema::hir_builder::analysis::ctor_init` pass proved the ctor
+/// body writes every declared field along the straight-line path —
+/// the result lives on [`axle_hir::HirFunction::ctor_inits_all`].
+///
+/// Returns `true` (= memset required) for the conservative cases:
+/// no registered ctor at all, no flag set, ctor body branches /
+/// throws / leaves a field unassigned. Subclass fields inherited
+/// from a base class are handled by the base ctor's own `memset`,
+/// so a missing flag on a derived ctor still produces correct init.
+fn needs_zero_init(cg: &ProgramCodegen, ty: TypeId) -> bool {
+    let Some(&ctor_fid) = cg.indices.constructors.get(&ty) else {
+        return true;
+    };
+    let Some(ctor) = cg.hir.functions.get(ctor_fid.0 as usize) else {
+        return true;
+    };
+    !ctor.ctor_inits_all
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Phase 3 — ctor invocation + RTTI tag
+// ─────────────────────────────────────────────────────────────────
+
+/// Invoke `T::__ctor(self, args…)` if `ty` has a registered ctor.
+///
+/// Constructors are user-written code and may throw — emit the
+/// polling-model post-call exception check so a
+/// `try { new Foo(...) } catch (X)` clause routes correctly when
+/// the ctor stashes an exception. Skipped automatically by
+/// [`super::exceptions::emit_post_call_unwind_check`] for ctors
+/// whose `FunctionId` is absent from `program.may_throw`.
+fn invoke_ctor<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ty: TypeId,
+    ptr: PointerValue<'ctx>,
+    args: &[HirExpr],
+) -> Result<(), CodegenError> {
+    let Some(&ctor_fid) = cg.indices.constructors.get(&ty) else {
+        return Ok(());
+    };
+    let ctor = cg.mcg.functions[ctor_fid.0 as usize];
+    let lowered = cg.lower_args_prepended(ptr.into(), args)?;
+    cg.mcg
+        .builder
+        .build_call(ctor, &lowered, labels::LL_CTOR_CALL)?;
+    if cg.callee_may_throw(ctor_fid) {
+        super::exceptions::emit_post_call_unwind_check(cg)?;
+    }
+    Ok(())
+}
+
+/// Stamp the most-derived `TypeId.0` at the trailing `__type_id`
+/// slot appended by `decl_types::declare_all`. The slot is always
+/// at field index `fields.len()` (i.e. one past the last user
+/// field). Called AFTER [`invoke_ctor`] so the derived class's tag
+/// overwrites whatever a `super(...)` chain stamped at the same
+/// slot during base-class construction.
+fn stamp_type_id<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ty: TypeId,
+    ptr: PointerValue<'ctx>,
+    st: StructType<'ctx>,
+) -> Result<(), CodegenError> {
+    let field_count = match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
+        Some(HirTypeDef::Class { fields, .. }) => fields.len(),
+        _ => return Ok(()),
+    };
+    let i32_ty = cg.context.i32_type();
+    let tag_ptr =
+        cg.mcg
+            .builder
+            .build_struct_gep(st, ptr, field_count as u32, labels::LL_RTTI_TAG_PTR)?;
+    cg.mcg
+        .builder
+        .build_store(tag_ptr, i32_ty.const_int(ty.0 as u64, false))?;
+    Ok(())
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Stdlib handle bypass
+// ─────────────────────────────────────────────────────────────────
+
+/// `new Foo(args)` for a stdlib handle class: emit a direct call
+/// to the registered `__axle_stdlib_<module>_<Class>_new(args)`
+/// FFI and return its `i64` result (the handle pointer) as the
+/// class instance value. No struct allocation, no ctor, no RTTI
+/// stamp — the runtime owns the entire object lifecycle.
 fn stdlib_handle_new<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    // Borrow rather than clone — the closure below and the
-    // `internal_err` call only need read access to `name` and
-    // `methods`, and `cg.hir` is not mutated until `lower_args` /
-    // `build_call` later (which take `&mut cg.mcg.builder`, a
-    // disjoint field).
+    // Borrow rather than clone — the read uses below only need
+    // shared access to `name` and `methods`, and `cg.hir` is not
+    // mutated until `lower_args` / `build_call` (which take
+    // `&mut cg.mcg.builder`, a disjoint field).
     let (class_name, methods): (&str, &[axle_hir::FunctionId]) =
         match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
-            Some(axle_hir::HirTypeDef::Class { name, methods, .. }) => (name.as_str(), methods),
+            Some(HirTypeDef::Class { name, methods, .. }) => (name.as_str(), methods),
             _ => return Err(internal_err(msg::stdlib_handle_not_class(ty))),
         };
     // `stdlib_class::register_synthetic_ctor` appends the ctor
-    // FunctionId last in the class's `methods` vec and names the
-    // LLVM function with the mangled suffix from
-    // `stdlib_naming::CTOR_METHOD_SUFFIX` ("_new"). Look it up by
-    // suffix — more robust than hard-coding `methods.last()`.
+    // `FunctionId` last in the class's `methods` vec and names the
+    // LLVM function with the mangled `_new` suffix from
+    // `stdlib_naming::CTOR_METHOD_SUFFIX`. Look it up by suffix —
+    // more robust than hard-coding `methods.last()`.
     let ctor_suffix = axle_common::abi::stdlib_naming::CTOR_METHOD_SUFFIX;
     let new_fid = methods
         .iter()
@@ -223,35 +305,12 @@ fn stdlib_handle_new<'ctx, 'hir>(
     cg.call_basic_value(site, "stdlib handle `_new` must return an i64")
 }
 
-/// `stack Foo(args)` — stack slot via LLVM `alloca`.
-pub(in crate::hir_codegen) fn stack_alloc<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    build_alloc(cg, AllocKind::Stack, ty, args)
-}
+// ─────────────────────────────────────────────────────────────────
+// Small helpers
+// ─────────────────────────────────────────────────────────────────
 
-/// `arena Foo(args)` — arena-scoped runtime allocation.
-pub(in crate::hir_codegen) fn arena_alloc<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    build_alloc(cg, AllocKind::Arena, ty, args)
-}
-
-/// `shared Foo(args)` — refcounted runtime allocation.
-pub(in crate::hir_codegen) fn shared_alloc<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    build_alloc(cg, AllocKind::Shared, ty, args)
-}
-
-// ── Private helpers ────────────────────────────────────────────────
-
+/// Resolve `ty` to its LLVM `StructType`. Returns an internal
+/// error if the type wasn't materialised in `decl_types::declare_all`.
 fn resolve_struct_type<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
@@ -262,66 +321,30 @@ fn resolve_struct_type<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::struct_layout_missing(ty)))
 }
 
-/// Declare-or-reuse a runtime allocator that takes `i64 size` and
-/// returns `ptr`, invoke it, optionally zero the payload, return the
-/// pointer. `needs_zero` honours `ctor_initializes_all_fields` so
-/// arena / shared allocations match the heap / stack branches —
-/// previously they emitted an unconditional memset that the ctor
-/// then immediately overwrote.
-fn runtime_alloc<'ctx, 'hir>(
+/// `sizeof(st)` as an `i64` LLVM value. The arena and shared
+/// allocators both take an `i64` size; this helper centralises the
+/// `size_of()` lookup + the zext-or-bitcast to keep the per-variant
+/// emission functions short.
+fn struct_size_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     st: StructType<'ctx>,
-    runtime_sym: &str,
-    label: &str,
-    needs_zero: bool,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
     let size = st
         .size_of()
         .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
     let i64_ty = cg.context.i64_type();
-    let size_i64 =
-        cg.mcg
-            .builder
-            .build_int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?;
-    let ptr_ret = cg.opaque_ptr_type().as_basic_type_enum();
-    let ret = RuntimeCall::new(cg, runtime_sym, RuntimeReturn::Basic(ptr_ret))
-        .arg_int(size_i64)
-        .build(label)?;
-    let ptr = ret
-        .ok_or_else(|| internal_err(msg::runtime_alloc_void(runtime_sym)))?
-        .into_pointer_value();
-    if needs_zero {
-        cg.emit_memset_zero(ptr, st)?;
-    }
-    Ok(ptr)
+    Ok(cg
+        .mcg
+        .builder
+        .build_int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?)
 }
 
-/// Invoke `T::__ctor(ptr, args…)` if the type has a registered constructor.
-///
-/// Constructors are user-written code and may throw — emit the
-/// polling-model post-call exception check so a `try { new Foo(...) }
-/// catch (X)` clause routes correctly when the ctor stashes an
-/// exception. Skipped automatically by `emit_post_call_unwind_check`
-/// for ctors whose `FunctionId` is absent from `program.may_throw`.
-fn invoke_ctor<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    ptr: PointerValue<'ctx>,
-    args: &[HirExpr],
-) -> Result<(), CodegenError> {
-    if let Some(&ctor_fid) = cg.indices.constructors.get(&ty) {
-        let ctor = cg.mcg.functions[ctor_fid.0 as usize];
-        let lowered = cg.lower_args_prepended(ptr.into(), args)?;
-        cg.mcg
-            .builder
-            .build_call(ctor, &lowered, labels::LL_CTOR_CALL)?;
-        // Constructors live in `program.functions` like any other
-        // user fn — consult `may_throw` to decide whether the
-        // post-call check is needed. Pure ctors (e.g. `constructor(x:
-        // i32) { this.x = x }`) get no instrumentation.
-        if cg.callee_may_throw(ctor_fid) {
-            super::exceptions::emit_post_call_unwind_check(cg)?;
-        }
-    }
-    Ok(())
+/// `true` iff `ty` is a class (and thus carries the trailing
+/// `__type_id` RTTI slot stamped by [`stamp_type_id`]). Structs,
+/// enums, interfaces, aliases do not.
+fn is_class(cg: &ProgramCodegen, ty: TypeId) -> bool {
+    matches!(
+        cg.hir.types.get(ty.0 as usize).map(|(_, d)| d),
+        Some(HirTypeDef::Class { .. })
+    )
 }
