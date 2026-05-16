@@ -3,9 +3,40 @@
 # `test:fmt` does no LLVM work and skips the cargo cache; the others
 # need both LLVM (to compile axle_codegen against llvm-sys) and the
 # shared cargo cache from the workspace.
+#
+# ## Cache + DAG strategy
+#
+# Multiple parallel jobs racing on the same `pull-push` cache key
+# overwrite each other's `target/`, defeating the whole point of the
+# cache. We pick ONE writer and let the rest read:
+#
+#   test:clippy → pull-push   (writer — `cargo clippy` builds the
+#                              full workspace + tests, the warmest
+#                              possible target/)
+#   test:unit   → pull         (reader — incremental on top of clippy's
+#                              target/)
+#   pages       → pull         (reader — only needs the axle_doc binary)
+#
+# fmt / guards don't touch Rust at all → `needs: []` so they start
+# immediately rather than gating at the stage barrier. The DAG mode
+# matters more on big MRs where fmt completes in 5s while clippy
+# takes 5min.
+
+# ── Reusable cache shape (inlined per job — anchors do not cross
+# `include:` boundaries in GitLab CI). ──
+.workspace-cache-key: &workspace-cache-key
+  key:
+    files:
+      - Cargo.lock
+  paths:
+    - .cargo/registry/index
+    - .cargo/registry/cache
+    - .cargo/git/db
+    - target/
 
 test:fmt:
   stage: test
+  needs: []
   rules:
     - !reference [.rules-mr-or-default-branch, rules]
   script:
@@ -21,6 +52,7 @@ test:fmt:
 # offending line, so a single failing job pinpoints the regression.
 test:guards:
   stage: test
+  needs: []
   rules:
     - !reference [.rules-mr-or-default-branch, rules]
   script:
@@ -39,16 +71,12 @@ test:guards:
 test:clippy:
   stage: test
   rules:
-    - !reference [.rules-mr-or-default-branch, rules]
+    - !reference [.rules-rust-touch, rules]
   cache:
-    key:
-      files:
-        - Cargo.lock
-    paths:
-      - .cargo/registry/index
-      - .cargo/registry/cache
-      - .cargo/git/db
-      - target/
+    <<: *workspace-cache-key
+    # WRITER for the workspace cache. `cargo clippy --all-targets`
+    # compiles every crate + every test target, producing the warmest
+    # possible `target/` for downstream readers (test:unit, pages).
     policy: pull-push
   variables:
     LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
@@ -62,22 +90,29 @@ test:clippy:
 
 test:unit:
   stage: test
+  needs:
+    # Sequence after clippy so we hit its warm `target/` instead of
+    # racing on the same cache key. Cargo's incremental linking
+    # finishes the bench / integration test artefacts in seconds
+    # against the warm rlib outputs.
+    - job: test:clippy
+      artifacts: false
   rules:
-    - !reference [.rules-mr-or-default-branch, rules]
+    - !reference [.rules-rust-touch, rules]
   cache:
-    key:
-      files:
-        - Cargo.lock
-    paths:
-      - .cargo/registry/index
-      - .cargo/registry/cache
-      - .cargo/git/db
-      - target/
-    policy: pull-push
+    <<: *workspace-cache-key
+    # READER only — clippy wrote target/, we just consume it.
+    policy: pull
   variables:
     LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
   script:
-    - cargo test --workspace --no-fail-fast
+    # `cargo-nextest` is the fast test runner — 3-5x speedup vs
+    # `cargo test` thanks to process-per-test parallelism and a
+    # tighter scheduler. Install-if-missing keeps the YAML working
+    # before the next Docker image rebuild bakes nextest in (see
+    # `.gitlab/docker/Dockerfile`).
+    - command -v cargo-nextest || cargo install --locked cargo-nextest@^0.9
+    - cargo nextest run --workspace --no-fail-fast
 
 # Dependency hygiene — RustSec advisories, yanked crates, license
 # drift. Configured in `deny.toml`; runs `advisories`, `licenses`,
@@ -87,8 +122,9 @@ test:unit:
 # Cargo.lock rewrite during install.
 test:deny:
   stage: test
+  needs: []
   rules:
-    - !reference [.rules-mr-or-default-branch, rules]
+    - !reference [.rules-rust-touch, rules]
   cache:
     key: deny-v0.19
     paths:

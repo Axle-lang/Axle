@@ -15,6 +15,7 @@ members = [
     "crates/axle_cli",
     "crates/axle_lsp",
     "crates/axle_bench",
+    "crates/axle_doc",
 ]
 
 [workspace.package]
@@ -40,6 +41,7 @@ axle_runtime       = { path = "crates/axle_runtime",       version = "0.1.0" }
 axle_stdlib        = { path = "crates/axle_stdlib",        version = "0.1.0" }
 axle_stdlib_macros = { path = "crates/axle_stdlib_macros", version = "0.1.0" }
 axle_bench         = { path = "crates/axle_bench",         version = "0.1.0" }
+axle_doc           = { path = "crates/axle_doc",           version = "0.1.0" }
 
 # ── Core compiler dependencies ──────────────────────────────────────
 inkwell = { version = "0.9", features = ["llvm18-1"] }

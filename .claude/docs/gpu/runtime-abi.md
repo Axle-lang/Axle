@@ -1,0 +1,39 @@
+# Runtime ABI — `axle_gpu_enqueue_v1` / `axle_gpu_await_v1`
+
+> **STATUS** : SPEC ONLY.
+
+A new crate, tentatively `axle_gpu_runtime`, exposes the device-side runtime.
+
+## Public API
+
+```
+axle_gpu_enqueue_v1(kernel_id, args_ptr, args_size) -> i64 handle
+axle_gpu_await_v1(handle)                           -> i64 status
+axle_gpu_alloc(size, kind)                          -> *mut u8
+axle_gpu_free(ptr)
+axle_gpu_memcpy_h2d / d2h / d2d
+```
+
+## Backed by
+
+- **CUDA driver API** (NVIDIA path) — phase 1
+- **Vulkan compute** or **OpenCL** (cross-vendor) — phase 2+
+- **HIP** (AMD path) — phase 2+
+
+## Handle table
+
+Mirrors `thread.rs` design — same `parking_lot::Mutex<HashMap>` shape, `OnceLock` lazy init, monotonic atomic id.
+
+Reuse is intentional: the awaiter contract is identical (`Future<T>.await()` doesn't distinguish a thread handle from a GPU handle).
+
+## Versioning
+
+`_v1` suffix on symbols to reserve space for future ABI evolution without breaking:
+- `axle_gpu_enqueue_v1` — kernel ID + args buffer
+- `axle_gpu_enqueue_v2` (future) — could add explicit grid/block dim
+
+## See also
+
+- [`fat-binary.md`](fat-binary.md) — how kernel blobs are packaged
+- [`phases.md`](phases.md) — phase 1 = PTX/CUDA only
+- `crates/axle_runtime/README.md` (step 2) — existing handle table pattern

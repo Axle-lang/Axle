@@ -32,6 +32,21 @@ use inkwell::targets::{InitializationConfig, Target, TargetMachine};
 use inkwell::values::GlobalValue;
 use std::collections::HashMap;
 
+/// Lazy holder for the three thread-local globals backing the
+/// inlined arena fast-path. Populated by
+/// [`crate::hir_codegen::alloc::arena_inline::arena_globals`] on
+/// the first `ArenaAlloc` emission; consulted by every subsequent
+/// emission so all sites share the same module-level symbols.
+#[derive(Clone, Copy)]
+pub(crate) struct ArenaGlobals<'ctx> {
+    /// `@axle_arena_cursor : i64` — bytes used in the active chunk.
+    pub cursor: GlobalValue<'ctx>,
+    /// `@axle_arena_chunk_base : ptr` — start of the active chunk.
+    pub chunk_base: GlobalValue<'ctx>,
+    /// `@axle_arena_chunk_end : i64` — `chunk_base + CHUNK_SIZE`.
+    pub chunk_end: GlobalValue<'ctx>,
+}
+
 /// LLVM resources mutated during emission. Bundled together so the
 /// "write-once" intent on [`Self::functions`] and the lazy nature
 /// of [`Self::string_globals`] live next to the unconditionally
@@ -80,6 +95,16 @@ pub(crate) struct ModuleCg<'ctx> {
     /// keyed by `StringId.0`. The literal bodies themselves live on
     /// `HirProgram::strings` and are read via `cg.hir.strings[id]`.
     pub(crate) string_globals: HashMap<u32, GlobalValue<'ctx>>,
+    /// Lazily-allocated arena fast-path thread-local globals
+    /// (cursor / chunk_base / chunk_end). Created on first arena
+    /// allocation via
+    /// [`crate::hir_codegen::alloc::arena_inline::arena_globals`].
+    /// Each is `internal thread_local global` zero-initialised;
+    /// the slow path writes through their addresses, the inlined
+    /// fast path loads/stores them directly, and
+    /// [`crate::hir_codegen::functions::arena_reset`] zeroes them
+    /// after every `axle_arena_reset` call.
+    pub(crate) arena_globals: Option<ArenaGlobals<'ctx>>,
     /// Monotonic counter for synthesising unique LLVM thunk names
     /// (`__axle_spawn_thunk_<n>`). Bumped by `concurrency::spawn_expr`
     /// every time it emits a thunk.
@@ -170,6 +195,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 functions: Vec::new(),
                 functions_frozen: false,
                 string_globals: HashMap::new(),
+                arena_globals: None,
                 thunk_counter: 0,
                 cstring_cache: HashMap::new(),
                 tbaa: TbaaTree::new(context),

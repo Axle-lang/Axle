@@ -1,0 +1,47 @@
+# `tail_call` + `inline_decision`
+
+Two analyses producing hints for codegen.
+
+## `analyses/tail_call.rs`
+
+Detects whether a `return` is in tail-call position: `return callee(args)` where `callee(args)` is the function's last act (no pending cleanup, no defer).
+
+Stored as a flag on `HirCallExpr.tail_position: bool`. Codegen emits the LLVM `tail` (or `musttail` for strict guarantee) attribute on the call instruction.
+
+LLVM can then do **tail call optimisation**: reuse the current frame instead of pushing a new one. Important for terminal recursion (iterative Fibonacci, etc.) which would otherwise stack-overflow.
+
+### Limits
+
+- The HIR-side rewriter transforming terminal recursion into a loop isn't written yet (tracked in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md) Phase 3). Today it's just the LLVM `tail` attribute; LLVM does the rest if the IR allows.
+
+## `analyses/inline_decision.rs`
+
+Decides whether a function should be inlined at its call sites. Cost-model based on:
+- Body size (statements, expressions)
+- Purity
+- May_throw
+- Presence of `@alwaysinline` / `@noinline` user annotation
+
+Stored on `HirFunction.inline_hint: InlineHint`. Codegen attaches `alwaysinline` / `inlinehint` / `noinline` / (nothing) on the LLVM declaration.
+
+```rust
+pub enum InlineHint {
+    Always,         // alwaysinline attribute
+    Hint,           // inlinehint attribute
+    Never,          // noinline attribute
+    Default,        // nothing: LLVM decides
+}
+```
+
+## Why sema decides rather than LLVM alone
+
+LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-based (LoC, callee complexity). Sema additionally sees:
+- User annotations (`@alwaysinline`)
+- Purity / may_throw guarantees
+- Axle-specific patterns (e.g. trivial stdlib ctors)
+
+## See also
+
+- [`effects.md`](effects.md) — may_throw + purity (consumed by inline_decision)
+- [`../transforms/structural.md`](../transforms/structural.md) — `inline_trivial` transform (different: body substitution, not attribute)
+- [`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md) — attr emission

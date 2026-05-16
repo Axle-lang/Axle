@@ -672,6 +672,40 @@ pub mod symbol {
     // Memory/ownership functions
     pub const ARENA_ALLOCATE: &str = "axle_arena_allocate";
     pub const ARENA_RESET: &str = "axle_arena_reset";
+    /// Slow-path entry point — called by the inlined IR fast path
+    /// when the active chunk doesn't have room (or hasn't been
+    /// initialised yet). Signature:
+    ///   `ptr axle_arena_alloc_slow(i64 size, ptr cursor, ptr base, ptr end)`
+    /// Writes back the new cursor / base / end through the three
+    /// output pointers (addresses of the codegen-emitted
+    /// `@axle_arena_cursor` / `@axle_arena_chunk_base` /
+    /// `@axle_arena_chunk_end` thread-local globals).
+    pub const ARENA_ALLOC_SLOW: &str = "axle_arena_alloc_slow";
+    /// Tear down every thread-local arena chunk (in-use + freelist +
+    /// big_allocs). Intended for end-of-program / thread-shutdown
+    /// teardown — unlike `ARENA_RESET` which just recycles chunks
+    /// for reuse, this releases the underlying allocations.
+    pub const ARENA_FREE_ALL: &str = "axle_arena_free_all";
+
+    // ── Inlined arena fast-path globals ──
+    //
+    // These three LLVM thread-local globals are emitted by codegen
+    // (not by Rust) on first arena use within a module. They mirror
+    // the per-thread bump-pointer state that the slow path updates
+    // via output pointers. See `axle_runtime::arena` doc comment
+    // for the full state-machine.
+    //
+    /// `@axle_arena_cursor : i64` — bytes used in the active chunk.
+    pub const ARENA_CURSOR: &str = "axle_arena_cursor";
+    /// `@axle_arena_chunk_base : ptr` — start of the active chunk.
+    pub const ARENA_CHUNK_BASE: &str = "axle_arena_chunk_base";
+    /// `@axle_arena_chunk_end : i64` — `chunk_base + CHUNK_SIZE`,
+    /// cached so the fast-path bounds check is one load instead of
+    /// one load + one add.
+    pub const ARENA_CHUNK_END: &str = "axle_arena_chunk_end";
+    /// Arena allocation alignment (in bytes). Matches the runtime's
+    /// internal `ALIGN`. Inlined into the fast-path mask.
+    pub const ARENA_ALIGN: u64 = 16;
     pub const REFCOUNT_INCREMENT: &str = "axle_refcount_increment";
     pub const REFCOUNT_DECREMENT: &str = "axle_refcount_decrement";
     pub const SHARED_ALLOC: &str = "axle_shared_alloc";
@@ -997,7 +1031,10 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     RuntimeFnDef {
         axle_name: fn_name::ARENA_RESET,
         llvm_symbol: symbol::ARENA_RESET,
-        params: &[],
+        // (out_cursor, out_base, out_end) — pointers to the
+        // codegen-emitted thread-local globals. Pass null from
+        // callers that don't participate in the inlined fast path.
+        params: &[ParamTy::Ptr, ParamTy::Ptr, ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {

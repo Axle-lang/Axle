@@ -1,0 +1,19 @@
+[package]
+name = "axle_doc"
+version.workspace = true
+edition = "2021"
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "axle_doc"
+path = "src/main.rs"
+
+[dependencies]
+# Lexer only — we walk the token stream looking for doc-comments
+# followed by class / interface / fn / native-fn declarations.
+# Going through the full parser would add complexity without
+# meaningful gain for the API-extraction use case.
+axle_lexer.workspace = true
+axle_diagnostics.workspace = true
+clap = { workspace = true, features = ["derive"] }

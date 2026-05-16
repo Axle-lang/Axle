@@ -1,0 +1,115 @@
+# `std/io` + `std/io/path`
+
+Class-based stream + file API. All stream classes implement `Closeable`.
+
+## `class File implements Closeable`
+
+| Method | Signature | Throws |
+|---|---|---|
+| `constructor(path : string)` | `(string)` | — |
+| `exists` | `() : boolean` | — |
+| `length` | `() : i64` | `IOException` |
+| `delete` | `() : void` | `IOException` |
+| `readAll` | `() : string` | `IOException` |
+| `writeAll(content)` | `(string) : void` | `IOException` |
+| `close` | `() : void` | `IOException` — no-op release for `Closeable` contract |
+
+## `class BufferedReader implements Closeable`
+
+Wraps a `FileInputStream`. Closing the BufferedReader closes the underlying file; the inner stream is inert after construction.
+
+| Method | Signature | Throws | Notes |
+|---|---|---|---|
+| `constructor(input : FileInputStream)` | `(FileInputStream)` | — | Steals the inner file. |
+| `readLine` | `() : string` | `IOException` | Strips trailing `\r?\n`. |
+| `readAll` | `() : string` | `IOException` | |
+| `close` | `() : void` | `IOException` | |
+
+## `class BufferedWriter implements Closeable`
+
+Wraps a `FileOutputStream`. Same ownership rule as BufferedReader.
+
+| Method | Signature | Throws |
+|---|---|---|
+| `constructor(output : FileOutputStream)` | `(FileOutputStream)` | — |
+| `write(content)` | `(string) : void` | `IOException` |
+| `writeLine(content)` | `(string) : void` | `IOException` |
+| `flush` | `() : void` | `IOException` |
+| `close` | `() : void` | `IOException` |
+
+## `class PrintWriter implements Closeable`
+
+Wraps a `FileOutputStream` for formatted text output. For stdout use `Console.print` / `Console.println` directly.
+
+| Method | Signature | Throws |
+|---|---|---|
+| `constructor(output : FileOutputStream)` | `(FileOutputStream)` | — |
+| `print(text)` / `println(text)` / `printf(format)` | `(string) : void` | `IOException` |
+| `close` | `() : void` | `IOException` |
+
+## `class Scanner implements Closeable`
+
+Wraps `BufReader<Stdin>`; line buffering survives across calls.
+
+| Method | Signature | Throws |
+|---|---|---|
+| `nextLine` | `() : string` | `IOException` |
+| `nextI32` / `nextI64` / `nextF64` | `() : i32` / `() : i64` / `() : f64` | `IOException`, `ParseException` |
+| `hasNextLine` | `() : boolean` | — |
+| `close` | `() : void` | `IOException` |
+
+## `class FileInputStream implements Closeable`
+
+| Method | Signature | Throws |
+|---|---|---|
+| `constructor(path)` | `(string)` — handle 0 on missing file | — |
+| `readAll` | `() : string` | — |
+| `readChunk(maxBytes)` | `(i32) : string` — advances cursor | — |
+| `available` | `() : i32` — upper bound at open time | — |
+| `close` | `() : void` | `IOException` |
+
+## `class FileOutputStream implements Closeable`
+
+| Method | Signature | Throws |
+|---|---|---|
+| `constructor(path, append)` | `(string, boolean)` | — |
+| `write(content)` / `flush` | `(string) : void` / `() : void` | — |
+| `close` | `() : void` | `IOException` |
+
+## `class ByteArrayInputStream implements Closeable`
+
+| Method | Signature | Throws |
+|---|---|---|
+| `constructor(content)` | `(string)` | — |
+| `read(maxBytes)` | `(i32) : string` | — |
+| `readAll` / `reset` | `() : string` / `() : void` | — |
+| `available` | `() : i32` | — |
+| `close` | `() : void` | `IOException` |
+
+## `class ByteArrayOutputStream implements Closeable`
+
+| Method | Signature | Throws |
+|---|---|---|
+| `write(s)` | `(string) : void` | — |
+| `size` / `reset` / `toString` | `() : i32` / `() : void` / `() : string` | — |
+| `close` | `() : void` | `IOException` |
+
+> ❌ Missing: `interface InputStream` / `OutputStream` / `Reader` / `Writer` (gated on interface dispatch).
+
+## `std/io/path` — `class Path`
+
+Handle-backed FS path. Static-style factories desugar via zero-arg ctor.
+
+| Method | Signature | Throws |
+|---|---|---|
+| `from(s)` / `cwd` / `exe` | `(string) : Path` / `() : Path` / `() : Path` | — |
+| `parent` / `join(part)` | `() : Path` / `(string) : Path` | — |
+| `fileName` / `extension` (Node-style `.txt`) | `() : string` | — |
+| `stripExtension` / `normalize` | `() : Path` | — |
+| `isAbsolute` / `exists` / `isFile` / `isDirectory` | `() : boolean` | — |
+| `toString` | `() : string` | — |
+| `size` / `lastModified` | `() : i64` | `IOException` |
+| `readText` | `() : string` | `IOException` |
+| `writeText(content)` / `appendText(content)` | `(string) : void` | `IOException` |
+| `mkdir` / `mkdirs` / `delete` | `() : void` | `IOException` |
+| `rename(to)` / `copy(to)` | `(string) : void` | `IOException` |

@@ -1,0 +1,80 @@
+# Control flow lowering
+
+`stmt/` + `expr/ctrl/` — lowering of if/while/do-while/for/match/break/continue/return.
+
+## `if` / `else`
+
+```
+%cond = <expr>
+br i1 %cond, label %if.then, label %if.else  ; or %if.merge if no else
+
+if.then:
+  <stmts>
+  br label %if.merge
+
+if.else:                                       ; optional
+  <stmts>
+  br label %if.merge
+
+if.merge:
+  <continuation>
+```
+
+Labels via `LL_IF_THEN` / `LL_IF_ELSE` / `LL_IF_MERGE` (see [`../types/labels.md`](../types/labels.md)).
+
+## `while` / `do-while`
+
+```
+while:
+  br label %while.header
+
+while.header:
+  %cond = <expr>
+  br i1 %cond, label %while.body, label %while.exit
+
+while.body:
+  <stmts>
+  br label %while.header
+
+while.exit:
+  <continuation>
+```
+
+`do-while` jumps initially to `do.body` instead of the header. Branch metadata `!llvm.loop` attached at the latch (`br label %header` at body end) — see [`loops.md`](loops.md).
+
+## `for-of-range`
+
+Lowering of `for (i of 0..N)` via `HirLoopBuilder` (`loops/`). Shared infra with `while`; for-of-range has a specific loop shape that unlocks auto-vectorize hints ([`auto-hint.md`](auto-hint.md)).
+
+## `match` / `switch`
+
+`expr/ctrl/match.rs` (match) + `stmt/switch.rs` (C-style switch). Supported patterns:
+- Literals (int, string, char, bool)
+- Enum variants (with tag dispatch)
+- Wildcard (`_`)
+- Guards (`when cond`)
+
+Not yet: destructuring (struct patterns, tuple patterns) — gated on enums-with-data, tracked in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md).
+
+## `break` / `continue` / `return`
+
+- `break`: jump to `LL_LOOP_EXIT` of the top of `EmitState::loop_stack`
+- `continue`: jump to the loop header
+- `return`: flush defers + arena reset + `ret value`
+
+`return` orchestrates via [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md):
+1. Flush `defer_stack` LIFO
+2. Emit `axle_arena_reset()` if `function_uses_arena`
+3. Cleanup chain (refcount-dec, etc.)
+4. `ret value`
+
+## `termination` / `exit`
+
+- `termination.rs` — emits `unreachable` / `ret void` / `ret value` per context (centralised helper)
+- `exit.rs` — emits the `__main` wrapper that calls `main` and returns the exit code to the OS
+
+## See also
+
+- [`loops.md`](loops.md) — loop lowering detail
+- [`auto-hint.md`](auto-hint.md) — vectorize/unroll hints
+- [`../pipeline/dispatch.md`](../pipeline/dispatch.md) — stmt dispatcher
