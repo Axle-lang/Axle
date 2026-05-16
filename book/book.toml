@@ -1,0 +1,50 @@
+# mdBook config — sources read from `docs/src/`.
+#
+# `docs/` is the user-facing documentation source (hand-written
+# narrative + auto-generated stdlib API reference). The internal
+# specs under `.claude/docs/` are deliberately NOT pulled in: they
+# are skill / compiler-internal material, not beta-tester content.
+#
+# Build:
+#     mdbook build book              # → book/book/
+#     mdbook serve book --open       # http://localhost:3000
+#
+# Auto-generated stdlib API reference is produced by `axle_doc`
+# and dropped into `docs/src/stdlib/reference/`. Re-run before
+# every build so the reference stays in sync with the .axle sources:
+#
+#     cargo run --release -p axle_doc -- --out docs/src/stdlib/reference
+#     mdbook build book
+
+[book]
+title = "Axle Language"
+description = "The Axle programming language — guide & stdlib reference."
+authors = ["Axle Contributors"]
+language = "en"
+src = "../docs/src"
+
+[build]
+build-dir = "book"
+create-missing = false
+
+[output.html]
+default-theme = "navy"
+preferred-dark-theme = "navy"
+git-repository-url = "https://gitlab.com/axle-lang/axle"
+edit-url-template = "https://gitlab.com/axle-lang/axle/-/edit/main/docs/src/{path}"
+no-section-label = true
+mathjax-support = false
+
+[output.html.fold]
+enable = true
+level = 1
+
+[output.html.search]
+enable = true
+limit-results = 30
+use-boolean-and = true
+boost-title = 2
+boost-hierarchy = 1
+boost-paragraph = 1
+expand = true
+heading-split-level = 3

@@ -63,13 +63,20 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
     && rustup target add x86_64-unknown-linux-gnu \
     && rustup target add x86_64-pc-windows-msvc
 
-# ── Layer 3: cargo helpers (deb / xwin) ─────────────────────────────
+# ── Layer 3: cargo helpers (deb / xwin / mdbook) ────────────────────
 # Pin the binary versions so the image is reproducible across rebuilds.
 # `cargo-binstall` would be faster but adds a moving dep; one-time
 # `cargo install` cost is acceptable for a manually-rebuilt image.
+#
+# mdbook is pre-baked here so the `pages` / `pages:check` jobs don't
+# spend ~30s on a cold `cargo install mdbook` per pipeline run. The
+# pages.yml still falls back to `command -v mdbook || cargo install`
+# so the pipeline keeps working between an upstream mdbook bump and
+# the next manual image rebuild.
 RUN cargo install --locked cargo-deb@2.7.0 \
     && cargo install --locked cargo-xwin@0.18.0 \
-    && cargo install --locked --version 0.6.5 xwin
+    && cargo install --locked --version 0.6.5 xwin \
+    && cargo install --locked mdbook@0.4.43
 
 # ── Layer 4: Windows LLVM 18 static libs (cross-compile target) ─────
 # llvm-sys 181 needs the LLVM static archives built for the *target*
@@ -129,6 +136,7 @@ RUN rustc --version && cargo --version \
     && /opt/llvm-windows/bin/llvm-config --version \
     && cargo deb --version \
     && cargo xwin --version \
+    && mdbook --version \
     && wixl --version
 
 WORKDIR /work
