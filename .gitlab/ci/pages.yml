@@ -46,9 +46,13 @@ pages:
   stage: test
   needs:
     # Read-only piggyback on clippy's warm target/. If clippy fails
-    # we don't publish — desired gating.
+    # we don't publish — desired gating. `optional: true` for the
+    # case where clippy's path-rules skipped it (e.g. a manual
+    # pipeline run touching only the book) — the dep is then
+    # silently dropped instead of failing the whole pipeline.
     - job: test:clippy
       artifacts: false
+      optional: true
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
@@ -85,8 +89,15 @@ pages:
 pages:check:
   stage: test
   needs:
+    # `optional: true` is critical here: pages:check fires on
+    # doc-touching MRs (changes-rule below) while test:clippy fires
+    # on rust-touching MRs (`.rules-rust-touch`). A docs-only MR
+    # has pages:check IN the pipeline but test:clippy NOT in it,
+    # which would otherwise abort with `'pages:check' needs
+    # 'test:clippy' but 'test:clippy' does not exist`.
     - job: test:clippy
       artifacts: false
+      optional: true
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
