@@ -1,15 +1,14 @@
-# Listing exhaustif des optimisations manquantes — `intensive.axle` (passe 2)
+# Optimisations manquantes — `intensive.axle` (passe 2)
 
-> Compilation : `dev` @ commit `c3a06ef` (passe 1 du listing déjà appliquée).
-> Source : `tests/debug/intensive.axle` (113 L).
-> IR comparées : `tests/debug/intensive_O0.ll` (423 L) vs
-> `tests/debug/intensive_O2.ll` (511 L).
-> Date : 2026-05-09.
-
-État de référence après la passe 1 : 14→10 allocas, 174→155 SSA‑values
-en `main`, 0 reload heap‑pointer, 0 memset(0) redondant. Les gaps qui
-restent sont plus pointus mais plusieurs sont à coût bas. Le listing
-ci‑dessous est **intégralement nouveau** (pas un re‑listing de la passe 1).
+> **Statut** : audit d'opportunités codegen ciblé sur le bench
+> `tests/debug/intensive.axle`. Pass 1 du listing déjà appliquée (cf.
+> commit `c3a06ef`) ; les items ci-dessous sont les follow-ups
+> détectés en re-comparant l'IR `-O0`/`-O2` après pass 1. Statut
+> par item à re-vérifier — certains des `N2-MED-*` (lifetime.start
+> redondant, sext→zext nneg) sont peut-être landed depuis.
+>
+> **Source bench** : `tests/debug/intensive.axle` (113 L).
+> **Date du listing** : 2026-05-09.
 
 ---
 

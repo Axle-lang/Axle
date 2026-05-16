@@ -1,13 +1,26 @@
 # Rapport d'audit — `axle_sema/hir_builder` ↔ `axle_codegen/hir_codegen`
 
-> **Périmètre.** Audit de consolidation, sans nouvelles features.
-> Lecture de `axle_sema/hir_builder` + `axle_codegen/hir_codegen` +
-> `.claude/docs/*` (00‑SETUP → 09‑MEMORY).
+> **Statut** : audit **pré-refonte** (avant la refonte HIR-first
+> qui a livré le découpage sema en `hir_builder/{analysis,checks,
+> transforms,passes,ctx,expr,stmt,function,…}` et codegen en
+> `hir_codegen/{ctx,expr,stmt,functions,loops,mem,ops,…}`). La
+> majorité des chantiers §1-§14 sont **landed** dans `git log`
+> (refonte audit V2 + V4 + V5). Document gardé pour :
 >
-> **Objectif.** Identifier les frictions structurelles, les responsabilités
-> mal placées, les doublons, le code mort, les chaînes hardcodées, les
-> fichiers trop gros, et **proposer une architecture corrigée** pour
-> `hir_codegen` avec schémas ASCII + arbre d'appel complet.
+> - Le **call-tree exhaustif** (§11) — référence utile pour
+>   comprendre l'arbre d'appel hir_codegen actuel.
+> - Les **règles** (Annexe A) — toujours en vigueur.
+> - L'**arbre des invariants à préserver** (§15) — partiellement
+>   migré dans `remaining.md` §13.
+>
+> Les items encore ouverts ont été consolidés dans
+> `.claude/roadmap/remaining.md` (§5 Sema, §6 Codegen, §10
+> Maintenance refactors). Le **plan de migration par lots** §14
+> est essentiellement done — voir `git log` pour la trace.
+>
+> **Périmètre original.** Audit de consolidation, lecture de
+> `axle_sema/hir_builder` + `axle_codegen/hir_codegen` +
+> `.claude/docs/*` (00‑SETUP → 09‑MEMORY).
 
 ---
 
@@ -1970,79 +1983,21 @@ Pour empêcher la régression :
 
 ---
 
-## 14. Plan de migration par lots ordonnés
+## 14. Plan de migration par lots — STATUS
 
-> Chaque **lot** est un PR autonome qui doit compiler + faire passer
-> les tests. L'ordre garantit que chaque lot s'appuie sur les invariants
-> du précédent.
+> La majorité des lots originaux sont landed (refonte HIR V2 + V4 + V5).
+> Le détail des lots ouverts vit dans `.claude/roadmap/remaining.md` §10.
+> Conservé ici à titre indicatif :
 
-### Lot 1 — Bugs structurels [DONE — commit 7cdb081]
-
-### Lot 2 — Centralisation des messages d'erreur
-
-> **Critère d'acceptation.** `tools/check_no_format_in_diag.sh` (étendu)
-> passe.
-
-1. Créer `error/msg/duplicates.rs` (sema), migrer les `format!("class
-   method `{}`", key)` etc. de `passes/lower_decls.rs` et
-   `type_def/*.rs`.
-2. Créer `error/msg/ternary.rs` (sema), migrer le `format!("Ternary
-   condition must be boolean, got {:?}", cond.ty)` d'`expr/ctrl/mod.rs`.
-3. Créer `error/msg/range.rs` (sema), migrer les 3 `format!()` de
-   `expr/binary/range.rs`.
-4. Créer `error/msg/leaked_past_sema.rs` (codegen), migrer toutes les
-   constantes `*_LEAKED_PAST_SEMA` introduites en lot 4.
-5. Étendre `naming.rs` (axle_hir) avec `fallback_local_label`,
-   `fallback_param_label`, `synthetic_arg_name`,
-   `ll_user_struct_name`.
-
-### Lot 3 — Démantèlement des compat re‑exports
-
-> **Critère d'acceptation.** `axle_codegen/src/hir_codegen/mod.rs`
-> ≤ 50 lignes ; `cargo check` vert.
-
-1. Phase J.1 (expr aliases) : sed `super::numeric` →
-   `super::expr::numeric` etc., un par un.
-2. Phase J.2 (alloc aliases) : sed `super::allocation` →
-   `super::alloc::heap`, etc.
-3. Phase J.3 (runtime aliases).
-4. Phase J.5 (stmt alias).
-5. Suppression complète des blocs `pub(crate) use` dans `mod.rs`.
-
-### Lot 4 — Nouvelles analyses sema [DONE — commit 7cdb081]
-
-### Lot 5 — Migration codegen vers les champs HIR pré‑calculés [DONE — commit 7cdb081]
-
-### Lot 6 — Peephole srem_abs migré en sema [DONE — commit 16283e1]
-
-### Lot 7 — Array idioms migrés en sema [DONE — commit 006aa54]
-
-### Lot 8 — Sema rejette les variantes Unsupported avec span [DONE — commit 16283e1]
-
-### Lot 9 — Split de `EmitState` [DONE — commit 7982243]
-
-### Lot 10 — Split des fichiers > 350 L
-
-> **Critère d'acceptation.** Aucun fichier > 350 L hors tests, ni dans
-> `hir_builder` ni dans `hir_codegen`.
-
-Pour chaque fichier listé en §8 :
-
-1. Créer le sous‑dossier cible.
-2. Copier le contenu morceau par morceau dans les fichiers cibles.
-3. `mod.rs` du sous‑dossier ré‑exporte la même API publique.
-4. Lancer `cargo check` puis `cargo test`.
-
-### Lot 11 — Split de `LowerCtx` en `LowerCtx + FunctionCtx` [DONE — commit 7982243]
-
-### Lot 12 — Renommage `ProgramCodegen → ProgramCg` + `mcg → cg.module`
-
-> **Critère d'acceptation.** Symétrie avec `ProgramCg` / `ModuleCg` /
-> `BindingState` / etc.
-
-Mécanique. Une PR.
-
----
+| Lot | Sujet | Statut |
+|-----|-------|--------|
+| 1 | Bugs structurels | done (commit 7cdb081) |
+| 2 | Centralisation messages d'erreur sema | done (`error/msg/*.rs` + `tools/check_no_format_in_diag.sh`) |
+| 3 | Centralisation messages codegen | done (`axle_codegen::error::msg::*`) |
+| 4 | Centralisation labels LLVM | done (`axle_codegen::labels::*`) |
+| 5 | Centralisation symboles ABI | done (`axle_common::abi::*`) |
+| 6 | Split files >400 LoC | majorité done ; reste `LowerCtx` + `EmitState` (cf. `remaining.md` §10.3) |
+| 7 | Invariants cross-pass | 9 tests landed dans `crates/axle_sema/tests/invariants.rs` ; étendre |
 
 ## 15. Invariants à conserver / tests à préserver
 

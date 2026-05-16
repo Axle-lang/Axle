@@ -1,9 +1,20 @@
 # 🔬 AUDIT COMPLET AXLE — Optimisations, Architecture, Refactoring
 
+> **Statut** : **document de référence / vision stratégique**. Les
+> items actionnables consolidés vivent dans
+> `.claude/roadmap/remaining.md` (§6 Codegen work + §10 Maintenance
+> refactors). Phases 0-2 du plan de migration ✅, Phase 3 ⚠️
+> partielle, Phase 4 ⚠️ partielle, Phases 5-7 ouvertes — voir §9.2
+> pour le statut par item.
+>
+> Ce document reste utile comme **catalogue exhaustif** des metadata
+> LLVM / attributs / passes HIR exploitables (125 items en §3), et
+> comme **vision architecturale cible** des crates sema + codegen
+> (§6/§7). Ne pas l'utiliser comme to-do list directement —
+> beaucoup d'items y sont déjà landed.
+>
 > **Périmètre** : `crates/axle_sema` + `crates/axle_codegen` + `crates/axle_hir`
 > **Objectif** : fermer le gap C++ en `-O2/O3`, **dépasser** C++ en `-O0` grâce au HIR, refondre l'architecture pour la production.
-> **Méthode** : lecture exhaustive (~22k lignes), corrélation avec l'audit `POURQUOI_CPP_DEPASSE_AXLE.md`, identification de **120+ optimisations** manquantes (vs 12 dans l'audit initial).
-> **Statut** : production-grade required — pas de jouet.
 
 ---
 
@@ -3265,207 +3276,31 @@ Algorithme :
 
 ---
 
-## 9. PLAN DE MIGRATION EN PHASES <a name="9-migration"></a>
+## 9. PLAN DE MIGRATION — statut court <a name="9-migration"></a>
 
-### 9.1 Principe directeur
+Tableau de statut par phase. Les items actionnables ouverts sont
+dans `remaining.md` §6 (codegen work) et §10 (maintenance refactors).
 
-> **Aucune modification ne doit casser les tests existants.** À chaque phase :
-> 1. Tous les tests core / invariants / error_cases doivent passer.
-> 2. Tous les samples Axle doivent compiler et produire un binaire qui passe les tests d'intégration.
-> 3. Tous les `result.is_failed` attendus le restent (régressions silencieuses interdites).
+| Phase | Périmètre | Statut |
+|-------|-----------|--------|
+| 0 | Setup optimization arborescence, kind IDs centralisés | ✅ |
+| 1 | `param_attrs`, `fast_math`, `runtime_attrs` catalog, `tail_call` attribute, `branch_weights` | ✅ |
+| 2 | `tbaa` flat per-primitive, `range_md` (bool + RTTI tag), `invariant_md` (RTTI tag), `nonnull_md` (mem/field loads), `align_md` helper, `lifetime` function-scope | ✅ wire-up. Follow-ups : tbaa hiérarchique avec offsets struct, range_md pour `bounds::infer`, lexical-scope `lifetime.end`, vtable `invariant.load` (gated dispatch virtuel) |
+| 3 | Passes HIR critiques | ⚠️ partial — `dce`, `peephole` (14 patterns), `strength_reduce` (Mul→Shl), `tail_call` detector ✅. Ouverts : `dominator_tree`, `cse`, `licm`, `bounds_check_elim`, `null_check_elim`, `refcount_elision`, `tail_call_elim` rewriter HIR-side |
+| 4 | Analyses informationnelles | ⚠️ partial — `purity` ✅, `termination` ✅. Ouverts : `aliasing` (TBAA scoped), `escape_param` (nocapture), `param_mutation` (readonly/writeonly), `devirtualize`, `loop_shape` |
+| 5 | Refactoring architecture (file splits + helper centralisation + tunables) | ⚠️ partial — splits >400 LoC landed ; reste `LowerCtx` (33 champs) + `EmitState` (321 LoC, 6 caches) — voir `remaining.md` §10.3 |
+| 6 | Polish & micro-optims (metadata mineurs, SCCP, dead store, switch tables) | ❌ |
+| 7 | Validation & benchmarking complet vs clang/rustc/gcc à -O0/O2/O3 | ❌ |
 
-### 9.2 Phases
+**Cibles de gain** (rappel) :
+- `-O0` vs C++ `-O0` : +80% min
+- `-O0` vs C++ `-O2` : -10% à +30%
+- `-O2` vs C++ `-O2` : +10% min
+- `-O3` vs C++ `-O3` : +5% min
 
-> **ÉTAT (vérifié 2026-05-08)** :
-> - ✅ Phase 0 + Phase 1 entièrement appliquées (param_attrs, fast_math, runtime_attrs catalog, tail_call attr, branch_weights).
-> - ✅ Phase 2 wire-up appliquée : `tbaa` (flat per-primitive scheme), `range_md` étendu (bool + RTTI tag), `invariant_md` (RTTI tag), `nonnull_md` (mem/field loads), `align_md` (helper prêt), `lifetime` (function-scope start/end).
-> - ⚠️ Phase 3 partielle : `peephole` (14 patterns dont x±x, x&x, x|x, x==x, !!b) ✅, `strength_reduce` (Mul→Shl) ✅, `dce` (unused-let + pure expr-stmt) ✅. À faire : CSE / LICM (besoin dominator tree) / bounds_check_elim / null_check_elim / refcount_elision / tail_call_elim rewriter.
-> - ⚠️ Phase 4 partielle : `analysis::purity` ✅ (memory(none) via readnone + nofree + nosync), `analysis::termination` ✅ (willreturn + mustprogress). À faire : aliasing, escape_param (nocapture), param_mutation (readonly/writeonly), devirtualize, loop_shape.
-> - ⚠️ Phase 2 follow-ups : tbaa hierarchique avec offsets struct, range_md pour bounds::infer, lexical-scope lifetime.end, vtable invariant.load (pas de dispatch virtuel câblé).
-> - ❌ Phases 5-7 : non commencées.
-
-```
-═════════════════════════════════════════════════════════════════════════════
-  PHASE 3 — Passes HIR critiques                              ⚠️ PARTIEL
-═════════════════════════════════════════════════════════════════════════════
-
-Statut détaillé :
-  1. analysis::dominator              ❌ requis pour CSE/LICM, pas commencé
-  2. transforms::dce                  ✅ unused-let + pure expr-stmt
-                                         (transforms/dce.rs)
-  3. transforms::peephole             ✅ 9 patterns arith+bit
-                                         (x+0, x*1, x*0, x|0, x&0, x^0,
-                                          x<<0, x>>0, x-0)
-                                         follow-up : !!b, redundant casts
-  4. transforms::strength_reduce      ✅ Mul(x, 2^n) → Shl(x, n) signed
-                                         follow-up : Mod safe sub-cases
-  5. transforms::cse                  ❌ besoin dominator tree
-  6. transforms::licm                 ❌ besoin dominator tree
-  7. transforms::bounds_check_elim    ❌ scaffolding HirProgram en place,
-                                         pass non écrite
-  8. transforms::null_check_elim      ❌ extension null_propagate à faire
-  9. transforms::refcount_elision     ❌ analyse lifetime shared<T> à faire
-  10. transforms::tail_call_elim      ⚠️ detector OK (analysis/tail_call.rs
-                                          + codegen attribute set), rewriter
-                                          HIR-side pas encore écrit
-
-  Gain estimé restant : +15-25% à -O0 (après wire CSE/LICM/bounds-elim).
-
-═════════════════════════════════════════════════════════════════════════════
-  PHASE 4 — Analyses informationnelles (2-3 semaines, +5-10% perf)
-═════════════════════════════════════════════════════════════════════════════
-
-Objectif : informer codegen des proprietés sema-prouvables.
-
-  1. analysis::purity (memory effects)
-     - Per-fn HirVisit + recursive query
-     - Outputs : MemoryEffect enum
-     - Codegen consulte → memory(...) attribute
-  
-  2. analysis::termination (willreturn, mustprogress)
-     - Per-fn HirVisit
-     - Detect infinite loops, unbounded recursion
-  
-  3. analysis::aliasing (TBAA scoped)
-     - Build pointer-equivalence classes
-     - Codegen consulte pour scoped !noalias
-  
-  4. analysis::escape_param (nocapture)
-     - Per-param escape analysis
-  
-  5. analysis::param_mutation (readonly/writeonly)
-     - Per-param read/write analysis
-  
-  6. analysis::devirtualize (!callees)
-     - Type narrowing for method calls
-  
-  7. analysis::loop_shape (unroll/vectorize hints)
-     - Detect const-count loops
-     - Detect aligned-array loops
-  
-  Gain estimé : +5-10% additionnels.
-
-═════════════════════════════════════════════════════════════════════════════
-  PHASE 5 — Refactoring architecture & qualité de code (2 semaines)
-═════════════════════════════════════════════════════════════════════════════
-
-Objectif : nettoyer la dette technique sans changer le comportement.
-
-  1. Splits de fichiers > 300 LOC (voir §6.5 et §7.1) :
-     - assignability.rs → assignability/{numeric,pointer,nullable,array,tuple,class_walk}.rs
-     - expr/ctrl/match_expr.rs → match/{lower,patterns,exhaustiveness,binding}.rs
-     - type_def.rs → type_def/{struct,class,interface,enum,alias}.rs
-     - transforms/inline_trivial.rs → inline/{trivial,substitution,renumber}.rs
-     - checks/ownership/flow/walk.rs → flow/walk/{stmt,expr,lvalue}.rs
-     - calls.rs → calls/{dispatch,purity,post_call,tail_call}.rs
-     - ops/mod.rs → ops/{dispatch,float,int,bit,unary,cmp}.rs
-     - mem/field.rs → mem/{field,safe_field}.rs
-     - hir_codegen/loops/idiom.rs → loops/{idiom_memset,idiom_memcpy}.rs
-  
-  2. Centralisation des helpers répétés :
-     - add_function_enum_attribute → optimization::llvm_attrs::add_attr
-     - is_pointer_type checks → unifier sur HirType::is_pointer_like
-     - coerce_numeric ↔ promote_pair ↔ assignability::promote_numeric →
-       axle_hir::numeric_promotion
-  
-  3. Constantes hardcodées :
-     - INLINE_THRESHOLD (cost-model)
-     - LARGE_STRUCT_BYVAL_THRESHOLD (16 bytes)
-     - MEMSET_INTRINSIC_THRESHOLD (32 bytes)
-     - HOIST_LIFETIME_SCOPE_THRESHOLD
-     → tous centralisés dans axle_common::tunables ou optimization::tunables.
-  
-  4. Nettoyage des unwrap/expect en chemin de prod :
-     - Auditer les 159 unwrap/expect en sema → remplacer par ? + diagnostic.
-     - Idem en codegen.
-  
-  5. Documentation :
-     - README.md de chaque sous-module optimization/*
-     - Exemple d'IR avant/après pour chaque optim
-  
-  6. Tests de non-régression IR :
-     - Snapshot tests via insta sur petits programmes représentatifs.
-     - Vérifie que `grep -c '!tbaa'` produit le même nombre entre runs.
-
-═════════════════════════════════════════════════════════════════════════════
-  PHASE 6 — Polish & micro-optims (1-2 semaines)
-═════════════════════════════════════════════════════════════════════════════
-
-  1. Tous les metadata mineurs (3.1.20-3.1.45) :
-     - !nontemporal, !annotation, loop hints additionnels, etc.
-  
-  2. Inlining size-based (cost model raffiné).
-  
-  3. Reassociation pass.
-  
-  4. Constant propagation sparse (SCCP).
-  
-  5. Dead store elimination (post mem2reg-equivalent).
-  
-  6. Switch table generation pour match dense.
-
-═════════════════════════════════════════════════════════════════════════════
-  PHASE 7 — Validation & Benchmarking (1 semaine)
-═════════════════════════════════════════════════════════════════════════════
-
-  1. Suite de benchmarks :
-     - SHA256 (HPC arithmétique)
-     - Game of Life (loops + array indexing)
-     - Quicksort (récursion + branching)
-     - Web framework toy (allocation + dispatch dynamique)
-     - Code numérique HPC (vectorisation FP)
-  
-  2. Comparaison avec :
-     - clang -O0/O2/O3
-     - rustc -C opt-level=0/2/3
-     - gcc -O0/O2/O3
-  
-  3. Cibles :
-     - -O0 vs C++ -O0 : +80% min
-     - -O0 vs C++ -O2 : -10% à +30%
-     - -O2 vs C++ -O2 : +10% min
-     - -O3 vs C++ -O3 : +5% min
-  
-  4. Profiling avec perf / Instruments / VTune :
-     - Vérifier qu'on consomme le budget metadata sans gonfler les binaires
-     - Vérifier que la compile-time reste raisonnable
-
-═════════════════════════════════════════════════════════════════════════════
-  TIMELINE TOTALE : 12-15 semaines, équivalent ~3-4 mois en effectif moyen.
-═════════════════════════════════════════════════════════════════════════════
-```
-
-### 9.3 Critères de succès par phase
-
-Chaque phase a un *Definition of Done* strict :
-
-```
-PHASE 1 — Définition de Done :
-  ☐ cargo build --workspace passe
-  ☐ cargo test --workspace passe (0 régression)
-  ☐ cargo clippy --workspace -- -D warnings passe
-  ☐ Bench sur SHA256 montre +5% à -O2 ou plus
-  ☐ Tous les attributs documentés dans optimization/*/README.md
-  ☐ Code review @reviewer + @coherence sans S1/S2
-
-PHASE 2 — DoD :
-  ☐ Idem phase 1 +
-  ☐ Compteur grep "!tbaa" dans IR vs clang -O2 du même programme : ≥ 80% de parité
-  ☐ Bench Game of Life montre +8% à -O2 ou plus
-  ☐ Pas de fuite de metadata kind ID entre Context (sanity check)
-
-PHASE 3 — DoD :
-  ☐ Idem phases précédentes +
-  ☐ Bench arithmetic-heavy à -O0 montre +50% vs version pré-phase-3
-  ☐ Bench récursion-heavy à -O0 ne stack-overflow plus
-  ☐ Tous les snapshot tests IR sont à jour
-
-PHASE 4-7 — DoD :
-  ☐ Idem +
-  ☐ Bench global montre Axle ≥ C++ sur tous les workloads testés à -O2/O3
-```
-
----
+**Definition of Done minimale** par phase : `cargo build --workspace`
++ `cargo test --workspace` 0 régression + `cargo clippy --workspace -- -D warnings`
+clean + benchs spécifiques au lot de metadata/passes ajouté.
 
 ## 10. ANNEXES <a name="10-annexes"></a>
 

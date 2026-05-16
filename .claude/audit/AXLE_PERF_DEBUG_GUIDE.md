@@ -58,251 +58,34 @@
 
 <a id="1-cli-state"></a>
 
-## 1. État actuel du CLI — ce qui existe et ce qui manque
+## 1. Inspecter le compilateur — flags `--emit-*` shipped
 
-### 1.1. Ce qu'on a
+Les flags décrits dans les §1-§2 originaux (`--emit=llvm/asm/hir/ast/bitcode/object`,
+`-O <0..3>`, `-g`, `--timings`, `-v`, `--no-strip`, `--target`) sont **tous livrés**
+côté CLI. Run `axle build --help` pour la liste à jour.
 
-```
-axle build <input.axle> [--output <name>] [--optimize]
-axle run   <input.axle>
-axle check <input.axle>
-```
-
-Le pipeline interne sait déjà produire :
-- **LLVM IR texte** (`Compiler::compile_hir_to_ir_str`).
-- **LLVM bitcode** (`Compiler::compile_hir_to_bitcode`).
-- **Binary** (`Compiler::compile_hir_to_binary`).
-- **Merged bitcode avec stdlib** (`Compiler::link_with_stdlib`).
-
-Mais **rien de ça n'est exposé au CLI utilisateur**. Les APIs existent, le CLI ne les branche pas.
-
-### 1.2. Ce qui manque pour debugger proprement
-
-| Besoin | Commande souhaitée | Priorité |
-|--------|-------------------|----------|
-| Voir l'IR LLVM généré | `axle build --emit-llvm foo.axle` | 🔴 Haute |
-| Voir l'assembleur produit | `axle build --emit-asm foo.axle` | 🔴 Haute |
-| Voir le bitcode (inspection via `llvm-dis`) | `axle build --emit-bitcode foo.axle` | 🟡 Moyenne |
-| Voir le HIR après sema | `axle check --emit-hir foo.axle` | 🔴 Haute |
-| Voir l'AST après parsing | `axle check --emit-ast foo.axle` | 🟡 Moyenne |
-| Logs verbeux du pipeline | `axle build -v` ou `--verbose` | 🔴 Haute |
-| Double verbose (IR + logs internes) | `axle build -vv` | 🟡 Moyenne |
-| Level d'optimisation LLVM | `axle build -O0/-O1/-O2/-O3/-Oz` | 🔴 Haute |
-| Mesurer le temps de chaque pass | `axle build --timings foo.axle` | 🟡 Moyenne |
-| Désactiver le stripping | `axle build --no-strip` (pour debug info) | 🔴 Haute |
-| Générer les infos debug DWARF | `axle build -g foo.axle` | 🔴 Haute |
-
-La Partie I §2 montre comment ajouter ces flags.
-
-### 1.3. Contournement temporaire
-
-En attendant que le CLI expose tout, tu peux écrire un petit programme Rust qui appelle les APIs directement. C'est ce que font déjà les tests d'intégration :
-
-```rust
-// tools/dump_ir/src/main.rs
-use std::env;
-use std::fs;
-use axle_codegen::Compiler;
-
-fn main() {
-    let args: Vec<String> = env::args().collect();
-    let path = &args[1];
-
-    let source = fs::read_to_string(path).unwrap();
-    let (_, typed) = axle_cli::pipeline::run_analysis_pipeline(&source, path).unwrap();
-
-    let ir = Compiler::new("dump")
-        .compile_hir_to_ir_str(typed.hir.as_ref().unwrap())
-        .expect("codegen");
-
-    println!("{}", ir);
-}
-```
+**Workflows courants** :
 
 ```bash
-cargo run -p dump_ir -- tests/samples/compile_pass/hello.axle > hello.ll
+# IR LLVM lisible
+axle build foo.axle --emit=llvm -o foo.ll
+
+# Assembleur natif
+axle build foo.axle --emit=asm -O3 -o foo.s
+
+# HIR pretty-print (provisoire `{:#?}`)
+axle build foo.axle --emit=hir
+
+# Binaire optimisé avec debug info
+axle build foo.axle -O3 -g -o foo
+
+# Timings du pipeline
+axle build foo.axle --timings
 ```
 
-C'est laid mais ça marche. Mieux : implémenter les flags (§2).
+Les §3-§11 ci-dessous expliquent comment **lire** ces sorties.
 
 ---
-
-<a id="2-emit-flags"></a>
-
-## 2. Ajout des flags `--emit-*` au CLI
-
-Voici le patch conceptuel à appliquer sur `axle_cli/src/main.rs` pour avoir une expérience de développement décente. Ça devrait être fait **avant tout benchmarking sérieux**.
-
-### 2.1. Enum de types d'émission
-
-```rust
-#[derive(clap::ValueEnum, Clone, Debug)]
-enum EmitKind {
-    /// Native executable (default). Invokes linker.
-    Binary,
-    /// LLVM IR text (.ll). Readable, printable.
-    Llvm,
-    /// LLVM bitcode (.bc). Binary, processable by `opt` / `llc`.
-    Bitcode,
-    /// Native assembly (.s). Post-LLVM, target-specific.
-    Asm,
-    /// Object file (.o). Pre-link.
-    Object,
-    /// HIR pretty-printed (before codegen).
-    Hir,
-    /// AST pretty-printed (after parse).
-    Ast,
-}
-```
-
-### 2.2. Nouveau `Build` enrichi
-
-```rust
-Build {
-    input: PathBuf,
-
-    #[arg(short, long)]
-    output: Option<String>,
-
-    /// What to produce. Default: binary.
-    #[arg(long, value_enum, default_value_t = EmitKind::Binary)]
-    emit: EmitKind,
-
-    /// Optimization level. 0=none, 1=mild, 2=default, 3=aggressive, s=size.
-    #[arg(short = 'O', default_value = "0")]
-    opt_level: String,
-
-    /// Include DWARF debug info in the output.
-    #[arg(short = 'g', long)]
-    debug_info: bool,
-
-    /// Verbose diagnostics (1× = pass timings; 2× = +IR dumps).
-    #[arg(short = 'v', long, action = clap::ArgAction::Count)]
-    verbose: u8,
-
-    /// Target triple (default: host).
-    #[arg(long)]
-    target: Option<String>,
-},
-```
-
-### 2.3. Dispatch `emit`
-
-```rust
-fn build_command(opts: BuildOpts) -> Result<(), String> {
-    let source = fs::read_to_string(&opts.input)?;
-    let path_str = opts.input.to_str().unwrap().to_string();
-
-    // Pipeline up to HIR. All emit modes past this point share the same prefix.
-    let (program, typed) = pipeline::run_analysis_pipeline(&source, &path_str)?;
-    let hir = typed.hir.as_ref().expect("pipeline guarantees Some(hir)");
-
-    let out_path = opts.output.map(PathBuf::from).unwrap_or_else(|| {
-        default_output_for(&opts.input, &opts.emit)
-    });
-
-    match opts.emit {
-        EmitKind::Ast     => fs::write(&out_path, format!("{:#?}", program))?,
-        EmitKind::Hir     => fs::write(&out_path, pretty_print_hir(hir))?,
-        EmitKind::Llvm    => {
-            let ir = Compiler::new(&module_name(&opts.input))
-                .compile_hir_to_ir_str(hir)?;
-            fs::write(&out_path, ir)?;
-        }
-        EmitKind::Bitcode => {
-            let bc = Compiler::new(&module_name(&opts.input))
-                .compile_hir_to_bitcode(hir)?;
-            fs::write(&out_path, bc)?;
-        }
-        EmitKind::Asm | EmitKind::Object | EmitKind::Binary => {
-            compile_to_native(hir, &out_path, opts.emit, opts.opt_level, opts.debug_info)?
-        }
-    }
-    Ok(())
-}
-
-fn default_output_for(input: &Path, kind: &EmitKind) -> PathBuf {
-    let stem = input.file_stem().unwrap();
-    match kind {
-        EmitKind::Llvm    => PathBuf::from(stem).with_extension("ll"),
-        EmitKind::Bitcode => PathBuf::from(stem).with_extension("bc"),
-        EmitKind::Asm     => PathBuf::from(stem).with_extension("s"),
-        EmitKind::Object  => PathBuf::from(stem).with_extension("o"),
-        EmitKind::Hir     => PathBuf::from(stem).with_extension("hir"),
-        EmitKind::Ast     => PathBuf::from(stem).with_extension("ast"),
-        EmitKind::Binary  => PathBuf::from(stem).with_extension("exe"),
-    }
-}
-```
-
-### 2.4. Émission asm via `llc`
-
-LLVM crate Rust (inkwell) ne produit pas directement d'asm textuel — on passe par bitcode puis `llc` :
-
-```rust
-fn compile_to_native(hir, out, kind, opt_level, debug_info) -> Result<(), _> {
-    let bc = Compiler::new("prog").compile_hir_to_bitcode(hir)?;
-    let tmp_bc = tempfile::NamedTempFile::new()?;
-    fs::write(tmp_bc.path(), &bc)?;
-
-    match kind {
-        EmitKind::Asm => {
-            let status = Command::new("llc")
-                .arg(format!("-O{}", opt_level))
-                .arg("-filetype=asm")
-                .arg(tmp_bc.path())
-                .arg("-o").arg(out)
-                .status()?;
-            // ...
-        }
-        EmitKind::Object => {
-            let status = Command::new("llc")
-                .arg(format!("-O{}", opt_level))
-                .arg("-filetype=obj")
-                .arg(tmp_bc.path())
-                .arg("-o").arg(out)
-                .status()?;
-        }
-        EmitKind::Binary => {
-            // 1. llc bc → object
-            // 2. link object + stdlib.bc + runtime → executable
-            // ...
-        }
-        _ => unreachable!(),
-    }
-    Ok(())
-}
-```
-
-### 2.5. Une fois les flags en place — workflow type
-
-```bash
-# Inspecter l'IR
-axle build --emit=llvm hello.axle
-cat hello.ll
-
-# Voir l'asm
-axle build --emit=asm -O2 hello.axle
-cat hello.s
-
-# Voir l'HIR
-axle check --emit=hir hello.axle
-
-# Binaire avec symboles debug
-axle build -g -O0 hello.axle
-
-# Binaire optimisé
-axle build -O3 hello.axle
-
-# Debug verbose du pipeline
-axle build -vv hello.axle 2> pipeline.log
-```
-
-_Status : `--emit={binary,llvm,bitcode,hir,asm,object,ast}` shipped (commits 80ec059, 68a04d5)._
-
----
-
-<a id="3-ir-reading"></a>
 
 ## 3. Comprendre la sortie LLVM IR
 
