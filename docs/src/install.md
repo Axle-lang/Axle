@@ -9,9 +9,9 @@ itself, see [Build the compiler](./build.md) instead.
 
 ```bash
 sudo install -m 0755 -d /etc/apt/keyrings
-curl -fsSL https://apt.matteow.com/key.asc \
+curl -fsSL https://apt.axle-lang.dev/key.asc \
     | sudo gpg --dearmor -o /etc/apt/keyrings/axle.gpg
-echo "deb [signed-by=/etc/apt/keyrings/axle.gpg arch=amd64] https://apt.matteow.com stable main" \
+echo "deb [signed-by=/etc/apt/keyrings/axle.gpg arch=amd64] https://apt.axle-lang.dev stable main" \
     | sudo tee /etc/apt/sources.list.d/axle.list
 sudo apt update
 sudo apt install axle
@@ -38,9 +38,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 RUN install -m 0755 -d /etc/apt/keyrings \
- && curl -fsSL https://apt.matteow.com/key.asc \
+ && curl -fsSL https://apt.axle-lang.dev/key.asc \
       | gpg --dearmor -o /etc/apt/keyrings/axle.gpg \
- && echo "deb [signed-by=/etc/apt/keyrings/axle.gpg arch=amd64] https://apt.matteow.com stable main" \
+ && echo "deb [signed-by=/etc/apt/keyrings/axle.gpg arch=amd64] https://apt.axle-lang.dev stable main" \
       > /etc/apt/sources.list.d/axle.list \
  && apt-get update \
  && apt-get install -y hyperfine time \

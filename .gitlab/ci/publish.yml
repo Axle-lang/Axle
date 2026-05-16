@@ -1,5 +1,5 @@
-# Publish stage — push the signed .deb to the apt.matteow.com
-# repository over SSH. The remote side enforces a forced-command
+# Publish stage — push the signed .deb to the project's apt
+# repository (apt.axle-lang.dev) over SSH. The remote side enforces a forced-command
 # wrapper (apt-ingest), so the only thing this job is permitted to
 # do on the VPS is hand a single .deb to reprepro.
 #
