@@ -1,0 +1,267 @@
+/* Site-wide polish on top of mdBook's `navy` theme.
+ *
+ * Loaded via `book.toml` `additional-css` alongside javadoc.css.
+ * Touches the chrome only — colors, fonts, spacing, sidebar.
+ * Member-card / table styling lives in javadoc.css.
+ *
+ * Design tokens we layer on top of navy's defaults — pick a warm
+ * accent (Axle-orange) against the cool navy base so headings,
+ * links and key UI moments feel branded without retheming the
+ * whole site.
+ */
+
+:root {
+    /* Axle accent — warm amber. Used for links / heading rules /
+     * sidebar active state. Keep it bright enough on the dark
+     * navy background, muted enough on the light themes. */
+    --axle-accent:        #ffa83d;
+    --axle-accent-soft:   rgba(255, 168, 61, 0.16);
+    --axle-accent-bright: #ffbc66;
+
+    /* Refined readable body widths. Default mdbook is too narrow
+     * for tables (max-width ~ 750px → tables overflow). */
+    --page-max-width: 920px;
+
+    /* Subtle elevation — a soft border + faint shadow that works
+     * on both light and dark themes. */
+    --soft-border: rgba(127, 127, 127, 0.22);
+
+    /* Font stack — modern, readable. Inter has good i/I/1
+     * distinction; falls back to platform fonts cleanly. */
+    --site-sans: "Inter", "Segoe UI", "Helvetica Neue", system-ui, -apple-system,
+                 BlinkMacSystemFont, sans-serif;
+    --site-mono: "JetBrains Mono", "Fira Code", "Cascadia Code",
+                 "Source Code Pro", ui-monospace, SFMono-Regular,
+                 Menlo, Consolas, monospace;
+}
+
+/* Pull in Inter + JetBrains Mono from the @font-face stack if
+ * available locally; otherwise fall through to system fonts via
+ * the stack above. Avoids the FOIT a CDN @import would cause. */
+html {
+    font-family: var(--site-sans);
+}
+code, pre, kbd, samp, .hljs {
+    font-family: var(--site-mono);
+}
+
+/* ── Page body ────────────────────────────────────────────────── */
+
+main {
+    max-width: var(--page-max-width);
+    line-height: 1.6;
+}
+
+main h1 {
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin-top: 0.4em;
+    padding-bottom: 0.3em;
+    border-bottom: 2px solid var(--axle-accent);
+}
+main h2 {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    margin-top: 2em;
+    padding-bottom: 0.25em;
+    border-bottom: 1px solid var(--soft-border);
+}
+main h3 {
+    font-weight: 600;
+    margin-top: 1.6em;
+    color: var(--fg);
+}
+main h4 {
+    font-weight: 600;
+    margin-top: 1.2em;
+}
+
+main p {
+    margin: 0.8em 0;
+}
+
+/* ── Links ────────────────────────────────────────────────────── */
+main a:not(.header) {
+    color: var(--axle-accent);
+    text-decoration: none;
+    border-bottom: 1px dotted transparent;
+    transition: border-color 0.15s ease;
+}
+main a:not(.header):hover {
+    color: var(--axle-accent-bright);
+    border-bottom-color: var(--axle-accent-bright);
+}
+/* Anchor-link icons on headings — keep them subtle */
+main .header:hover::after {
+    content: "  #";
+    color: var(--axle-accent);
+    opacity: 0.6;
+    font-weight: normal;
+}
+
+/* ── Inline code ──────────────────────────────────────────────── */
+main :not(pre) > code {
+    background: var(--axle-accent-soft);
+    color: inherit;
+    padding: 0.12em 0.4em;
+    border-radius: 3px;
+    font-size: 0.92em;
+    font-weight: 500;
+}
+
+/* ── Code blocks ──────────────────────────────────────────────── */
+pre {
+    padding: 0.9em 1.1em !important;
+    border-radius: 6px;
+    border: 1px solid var(--soft-border);
+    line-height: 1.5;
+    font-size: 0.92em;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+pre > code {
+    padding: 0 !important;
+    background: transparent !important;
+}
+
+/* ── Blockquotes (Note / Tip blocks) ──────────────────────────── */
+main blockquote {
+    border-left: 4px solid var(--axle-accent);
+    background: var(--axle-accent-soft);
+    padding: 0.7em 1em;
+    margin: 1em 0;
+    border-radius: 0 4px 4px 0;
+    color: inherit;
+}
+main blockquote p {
+    margin: 0.3em 0;
+}
+main blockquote strong:first-child {
+    color: var(--axle-accent);
+}
+
+/* ── Tables (general — javadoc.css overrides for member tables) ── */
+main table {
+    border-collapse: collapse;
+    margin: 1em 0;
+    font-size: 0.93em;
+    border-radius: 4px;
+    overflow: hidden;
+    border: 1px solid var(--soft-border);
+}
+main table th {
+    background: rgba(127, 127, 127, 0.12);
+    font-weight: 600;
+    text-align: left;
+    padding: 0.55em 0.8em;
+    border-bottom: 1px solid var(--soft-border);
+    font-size: 0.88em;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+main table td {
+    padding: 0.5em 0.8em;
+    border-top: 1px solid var(--soft-border);
+}
+
+/* ── Horizontal rule ──────────────────────────────────────────── */
+main hr {
+    border: none;
+    border-top: 1px solid var(--soft-border);
+    margin: 2.2em 0;
+}
+
+/* ── Sidebar ──────────────────────────────────────────────────── */
+.sidebar {
+    font-size: 0.9em;
+}
+
+.sidebar .chapter li.chapter-item {
+    line-height: 1.45;
+    padding: 0.18em 0;
+}
+
+/* Section-group headers (e.g. `# Standard library`) — make them
+ * stand out as soft labels rather than blending into chapter
+ * items. */
+.sidebar .chapter li.part-title {
+    font-size: 0.78em;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-weight: 700;
+    color: var(--axle-accent);
+    margin-top: 1.4em;
+    margin-bottom: 0.4em;
+    padding-left: 0.5em;
+    opacity: 0.95;
+}
+
+/* Active page — colored left bar + accent text */
+.sidebar .chapter li.chapter-item.expanded > a,
+.sidebar .chapter li.chapter-item > a.active {
+    background: var(--axle-accent-soft);
+    border-left: 3px solid var(--axle-accent);
+    color: var(--axle-accent-bright) !important;
+    padding-left: calc(0.5em - 3px);
+    border-radius: 0 3px 3px 0;
+}
+
+/* Hover */
+.sidebar .chapter li.chapter-item > a:hover {
+    color: var(--axle-accent-bright);
+    background: rgba(127, 127, 127, 0.06);
+}
+
+/* Auto-generated reference sub-entries — tighter, italicised so
+ * they read as a sub-list under the parent "API reference" link. */
+.sidebar .chapter li.chapter-item ul {
+    margin-top: 0.1em;
+    padding-left: 0.8em;
+    border-left: 1px solid var(--soft-border);
+}
+.sidebar .chapter li.chapter-item ul li.chapter-item {
+    font-size: 0.88em;
+    padding: 0.1em 0;
+}
+.sidebar .chapter li.chapter-item ul li.chapter-item > a {
+    opacity: 0.9;
+}
+
+/* ── Top bar (menu + repo button) ─────────────────────────────── */
+.menu-bar {
+    border-bottom: 1px solid var(--soft-border);
+}
+.menu-title {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+/* ── Search ───────────────────────────────────────────────────── */
+#searchbar {
+    border-radius: 4px;
+    border: 1px solid var(--soft-border);
+    padding: 0.5em 0.8em;
+}
+#searchbar:focus {
+    border-color: var(--axle-accent);
+    outline: none;
+    box-shadow: 0 0 0 2px var(--axle-accent-soft);
+}
+.searchresults-header {
+    color: var(--axle-accent);
+}
+
+/* ── Print fixes ──────────────────────────────────────────────── */
+@media print {
+    main blockquote,
+    .member-detail,
+    pre {
+        page-break-inside: avoid;
+    }
+}
+
+/* ── Reduced-motion respect ───────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+    main a:not(.header) {
+        transition: none;
+    }
+}

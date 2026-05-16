@@ -37,9 +37,23 @@ pub struct Function {
     pub signature: String,
 }
 
+/// Per-field declared visibility. Matches the parser default
+/// (`axle_parser::declarations::structs::parse_field_modifiers`):
+/// no modifier ⇒ **Private**. Only `Public` reaches the rendered
+/// reference — private / protected fields are implementation
+/// detail (stdlib FFI `handle : i64` etc.) and would only pollute
+/// the public surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Visibility {
+    Public,
+    Protected,
+    Private,
+}
+
 #[derive(Debug)]
 pub struct Field {
     pub doc: Vec<String>,
+    pub visibility: Visibility,
     pub name: String,
     pub ty: String,
 }
@@ -49,6 +63,10 @@ pub struct Class {
     pub doc: Vec<String>,
     pub name: String,
     pub generics: String,
+    /// Raw header text between the class name + generics and the
+    /// opening `{` — usually `extends Foo` or `implements Bar, Baz`
+    /// or both. Empty when the class has no parent / no interfaces.
+    pub header: String,
     pub fields: Vec<Field>,
     pub constructors: Vec<Function>,
     pub destructors: Vec<Function>,
@@ -60,6 +78,8 @@ pub struct Interface {
     pub doc: Vec<String>,
     pub name: String,
     pub generics: String,
+    /// `extends Foo, Bar` text or empty.
+    pub header: String,
     pub methods: Vec<Function>,
 }
 
@@ -178,13 +198,14 @@ impl<'a> Walker<'a> {
         self.idx += 1; // consume `class`
         let name = self.consume_identifier()?;
         let generics = self.consume_generics();
-        // Optional `extends Foo` / `implements Bar, Baz` — collect
-        // until the opening brace.
-        let _header = self.consume_until_lbrace();
+        // Optional `extends Foo` / `implements Bar, Baz` — keep
+        // verbatim so the rendered header can surface it.
+        let header = self.consume_until_lbrace();
         let mut class = Class {
             doc: std::mem::take(&mut self.pending_doc),
             name,
             generics,
+            header,
             ..Class::default()
         };
         self.parse_class_body(&mut class);
@@ -195,11 +216,12 @@ impl<'a> Walker<'a> {
         self.idx += 1; // consume `interface`
         let name = self.consume_identifier()?;
         let generics = self.consume_generics();
-        let _header = self.consume_until_lbrace();
+        let header = self.consume_until_lbrace();
         let mut iface = Interface {
             doc: std::mem::take(&mut self.pending_doc),
             name,
             generics,
+            header,
             ..Interface::default()
         };
         self.parse_interface_body(&mut iface);
@@ -238,8 +260,8 @@ impl<'a> Walker<'a> {
                     depth -= 1;
                     self.idx += 1;
                 }
-                Token::Identifier(_) => {
-                    // Field declaration: `name : type ,?`
+                Token::Identifier(_) | Token::Public | Token::Private | Token::Protected => {
+                    // Field declaration: `[pub|private|protected] name : type ,?`
                     if let Some(field) = self.try_parse_field() {
                         class.fields.push(field);
                     } else {
@@ -407,7 +429,30 @@ impl<'a> Walker<'a> {
     fn try_parse_field(&mut self) -> Option<Field> {
         // Snapshot — if the shape doesn't match a field, restore.
         let saved = self.idx;
-        let name = self.consume_identifier()?;
+        // Optional leading visibility modifier — matches the parser's
+        // `parse_field_modifiers`. Absence ⇒ Private (parser default).
+        let visibility = match self.peek_token() {
+            Some(Token::Public) => {
+                self.idx += 1;
+                Visibility::Public
+            }
+            Some(Token::Protected) => {
+                self.idx += 1;
+                Visibility::Protected
+            }
+            Some(Token::Private) => {
+                self.idx += 1;
+                Visibility::Private
+            }
+            _ => Visibility::Private,
+        };
+        let name = match self.consume_identifier() {
+            Some(n) => n,
+            None => {
+                self.idx = saved;
+                return None;
+            }
+        };
         if !matches!(self.peek_token(), Some(Token::Colon)) {
             self.idx = saved;
             return None;
@@ -442,6 +487,7 @@ impl<'a> Walker<'a> {
         let ty = self.source.get(ty_start..ty_end)?.trim().to_string();
         Some(Field {
             doc: std::mem::take(&mut self.pending_doc),
+            visibility,
             name,
             ty,
         })

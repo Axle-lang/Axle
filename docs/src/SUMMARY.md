@@ -4,7 +4,8 @@
 
 # Getting started
 
-- [Install & build the compiler](./getting-started.md)
+- [Install the compiler](./install.md)
+- [Build the compiler](./build.md)
 - [Hello, Axle](./hello.md)
 
 # The Axle language

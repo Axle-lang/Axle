@@ -34,6 +34,11 @@ git-repository-url = "https://gitlab.com/axle-lang/axle"
 edit-url-template = "https://gitlab.com/axle-lang/axle/-/edit/main/docs/src/{path}"
 no-section-label = true
 mathjax-support = false
+# Custom CSS layers — loaded after the navy theme so the rules
+# override its defaults. Order matters: site polish first (chrome,
+# typography, sidebar, palette), then the Javadoc reference
+# overrides on top.
+additional-css = ["theme/site.css", "theme/javadoc.css"]
 
 [output.html.fold]
 enable = true
