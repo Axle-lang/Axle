@@ -34,6 +34,11 @@ git-repository-url = "https://gitlab.com/axle-lang/axle"
 edit-url-template = "https://gitlab.com/axle-lang/axle/-/edit/main/docs/src/{path}"
 no-section-label = true
 mathjax-support = false
+# Javadoc-style overrides for the auto-generated stdlib API
+# reference: denser summary tables, dl/dt/dd parameter blocks,
+# member-detail card framing. Loaded after the default theme so
+# the rules override navy's defaults.
+additional-css = ["theme/javadoc.css"]
 
 [output.html.fold]
 enable = true

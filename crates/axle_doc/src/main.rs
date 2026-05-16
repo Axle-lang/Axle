@@ -90,6 +90,20 @@ fn main() {
 
 fn run(args: &Args) -> Result<(), String> {
     fs::create_dir_all(&args.out).map_err(|e| format!("creating {}: {e}", args.out.display()))?;
+    // Clean stale auto-generated files (`*.md` at the top level of
+    // `--out`). Without this, renaming a module — or collapsing
+    // `text/text` to `text` — would leave the old slug file behind
+    // and the rendered nav would carry two entries pointing at the
+    // same content. We only touch markdown files in the immediate
+    // directory; the README is regenerated below.
+    if let Ok(read) = fs::read_dir(&args.out) {
+        for entry in read.flatten() {
+            let path = entry.path();
+            if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("md") {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
     let sources = collect_axle_files(&args.root)?;
     if sources.is_empty() {
         return Err(format!(
@@ -281,20 +295,33 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
-/// `numeric/random` → `numeric_random` (filename-safe).
-fn slug_from_relative(rel: &Path) -> String {
-    rel.components()
+/// Path-component vec, with the trailing duplication collapsed:
+/// `text/text` → `["text"]`, `collections/collections` → `["collections"]`.
+/// The stdlib convention is one `<name>.axle` per `<name>/` directory
+/// as the package entry point; doubling the segment in the slug /
+/// label is noise. Submodule files (`text/json.axle`) stay
+/// `text/json` because the leaf differs from its parent.
+fn parts_collapsed(rel: &Path) -> Vec<&str> {
+    let parts: Vec<&str> = rel
+        .components()
         .filter_map(|c| c.as_os_str().to_str())
-        .collect::<Vec<_>>()
-        .join("_")
+        .collect();
+    if parts.len() >= 2 && parts[parts.len() - 1] == parts[parts.len() - 2] {
+        parts[..parts.len() - 1].to_vec()
+    } else {
+        parts
+    }
+}
+
+/// `numeric/random` → `numeric_random` (filename-safe).
+/// `text/text` → `text` (parent-name collapse, see [`parts_collapsed`]).
+fn slug_from_relative(rel: &Path) -> String {
+    parts_collapsed(rel).join("_")
 }
 
 /// `numeric/random` → `std/numeric/random` (human label).
+/// `text/text` → `std/text` (parent-name collapse, see [`parts_collapsed`]).
 fn module_label_from_relative(rel: &Path) -> String {
-    let joined = rel
-        .components()
-        .filter_map(|c| c.as_os_str().to_str())
-        .collect::<Vec<_>>()
-        .join("/");
+    let joined = parts_collapsed(rel).join("/");
     format!("std/{joined}")
 }
