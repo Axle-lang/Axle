@@ -11,6 +11,11 @@
 #      Pages artifacts). The job is named `pages` and exposes
 #      `public` as an artifact, so GitLab deploys it automatically.
 #
+# Cache: READER on the workspace target/ written by `test:clippy`.
+# axle_doc only depends on `axle_lexer` + `clap`, both of which
+# clippy already compiled, so the build is essentially free against
+# the warm cache.
+#
 # Runs on the default branch and on tags; `pages:check` mirrors the
 # build on every doc-touching MR so doc-breaking changes fail the
 # pipeline without publishing.
@@ -26,8 +31,8 @@
 # to PATH — same pattern test:deny uses for cargo-deny.
 
 # Shared cache shape (inlined per job — YAML anchors do not cross
-# `include:` boundaries in GitLab CI, hence the repetition).
-.pages-cache: &pages-cache
+# `include:` boundaries in GitLab CI).
+.workspace-cache-pages: &workspace-cache-pages
   key:
     files:
       - Cargo.lock
@@ -36,22 +41,27 @@
     - .cargo/registry/cache
     - .cargo/git/db
     - target/
-  policy: pull-push
 
 pages:
   stage: test
+  needs:
+    # Read-only piggyback on clippy's warm target/. If clippy fails
+    # we don't publish — desired gating.
+    - job: test:clippy
+      artifacts: false
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
-  cache: *pages-cache
+  cache:
+    <<: *workspace-cache-pages
+    policy: pull
   variables:
     LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
   before_script:
-    # Pre-bake CARGO_HOME on PATH so `mdbook` is callable after
-    # the install — see the module doc-comment for context. `command
-    # -v mdbook` short-circuits the install when the next Docker
-    # image rebuild bakes mdbook into the image (`Dockerfile`
-    # layer 3).
+    # Prepend `$CARGO_HOME/bin` to PATH so any `cargo install` output
+    # is callable (see module doc-comment). `command -v mdbook` short-
+    # circuits the install when the Docker image has mdbook pre-baked
+    # (`Dockerfile` layer 3).
     - export PATH="$CI_PROJECT_DIR/.cargo/bin:$PATH"
     - command -v mdbook || cargo install --locked mdbook@^0.4
   script:
@@ -70,12 +80,24 @@ pages:
 # corrupting `pages:` the next time the default branch advances.
 # Skipped on code-only MRs (no docs/, book/, axle_doc, stdlib
 # .axle, or pages.yml change) — saves a full mdbook + axle_doc
-# build per unrelated MR.
+# build per unrelated MR. Default-branch / tags are handled by
+# the `pages:` job above, so this one is MR-only.
 pages:check:
   stage: test
+  needs:
+    - job: test:clippy
+      artifacts: false
   rules:
-    - !reference [.rules-docs-touch, rules]
-  cache: *pages-cache
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - "docs/**/*"
+        - "book/**/*"
+        - "crates/axle_doc/**/*"
+        - "crates/axle_stdlib/axle/**/*"
+        - ".gitlab/ci/pages.yml"
+  cache:
+    <<: *workspace-cache-pages
+    policy: pull
   variables:
     LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
   before_script:
