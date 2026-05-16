@@ -1,0 +1,193 @@
+# Axle — user language spec
+
+Consolidated spec of what the user writes. Source of truth for syntax and observable semantics.
+
+## Philosophy
+
+- **Strict static typing.** All types explicit on signatures and fields. No inference at the declaration site.
+- **Manual memory with help.** Ownership keywords (`own<T>`, `shared<T>`, `mut<T>`, default = borrow) + automatic escape analysis. No GC.
+- **Hybrid error model.** `throws` for expected errors (Java-style checked + unchecked), `panic` for bugs, future `Result<T, E>` for composability.
+
+## Identity
+
+| Property | Value |
+|---|---|
+| Extension | `.axle` |
+| Paradigm | Imperative + OOP (classes, interfaces, single inheritance) + optional low-level |
+| Inspirations | TypeScript (syntax), Java (OOP, exceptions, generics) |
+| Memory | Stack/RAII by default, arena, refcount (`shared`), manual `malloc`/`free` |
+| Concurrency | `spawn` (OS thread) + `async/await` (state machine — SPEC) |
+| Typing | Strict static, types explicit on signatures and fields |
+
+## Canonical declaration order
+
+```
+[visibility] [static] [final] [volatile] [async] Type name [= value]
+```
+
+Example:
+```axle
+public static final i32 MAX_SIZE = 1024;
+private mut<i64> counter = 0;
+```
+
+## Types
+
+### Primitives (non-nullable)
+- `i8`, `i16`, `i32`, `i64`
+- `f32`, `f64`
+- `bool`, `char`, `string`
+
+### Opt-in nullable (non-primitive)
+- `T?` (with flow-sensitive narrowing — see [`sema/typing/nullable-narrowing.md`](sema/typing/nullable-narrowing.md))
+
+### Composite
+- `T[N]` — fixed-size array
+- `T[]` — dynamic array
+- `(T, U)` — tuples (with `tuple.0` / `tuple.1` access)
+- `a..b` / `a..=b` — ranges (gated as first-class type)
+- `Future<T>` — thread handle
+- `fn(T) -> R` — fn pointer type
+
+### Generic (PARTIAL — Phase 3 mono shipped for collections)
+- `T<U>` instantiation
+- Mono dims i32 / i64 / f64 / string (user classes collapse to i32)
+
+### SIMD (PARTIAL)
+- `f32x4`, `f32x8`, `i32x4`, etc. — see [`simd/`](simd/)
+
+## Visibility / modifiers
+
+| Modifier | Effect |
+|---|---|
+| `public` | Cross-file visible |
+| `private` | File-private |
+| `protected` | Subclass-visible |
+| `static` | Class-level (not instance) |
+| `final` | Not overridable / not re-assignable |
+| `const` | Compile-time constant |
+| `volatile` | (PARTIAL — not observed by codegen) |
+| `atomic` | (SPEC) |
+| `shared` | refcount + cross-thread |
+| `async` | (PARTIAL — returns AsyncFuture<T>, body lowering not shipped) |
+
+## Function declarations
+
+```axle
+fn name(p1 : T1, p2 : T2 = default) : R throws Exc1, Exc2 {
+    // body
+}
+```
+
+- Default args supported
+- `throws` clause for checked exceptions
+- `mut<T>` / `own<T>` / `shared<T>` on params
+
+## Classes
+
+```axle
+class MyClass extends Parent implements Iface1, Iface2 {
+    field : i32,
+
+    constructor(x : i32) {
+        super(0);
+        this.field = x;
+    }
+
+    ~MyClass() {
+        // destructor
+    }
+
+    fn method(p : T) : R { ... }
+    static fn factory() : MyClass { ... }
+}
+```
+
+- Single inheritance + multiple interfaces
+- Constructors named `new`/`constructor`
+- Destructors named `~ClassName`
+- Static members with one-time init guard
+
+## Interfaces & enums
+
+```axle
+interface Drawable {
+    fn draw() : void;
+}
+
+enum Color : i32 {
+    Red,
+    Green = 5,
+    Blue,
+}
+```
+
+Exhaustive match on enum bodies supported.
+
+## Pattern matching
+
+```axle
+match x {
+    0 => "zero",
+    1..=10 => "small",
+    n when n > 100 => "huge",
+    _ => "unknown",
+}
+```
+
+- Literals, ranges, wildcards, guards
+- Not yet: destructuring (struct patterns, tuple patterns) — gated on enums-with-data
+
+## Control flow
+
+`if` / `else`, `while`, `do { } while`, `for (i of iter)`, `break`, `continue`, `return`, `match`, `try`/`catch`/`throw`, `defer`, `synchronized`.
+
+## Exceptions
+
+```axle
+fn process(path : string) : void throws IOException {
+    let f = openFile(path);          // throws IOException
+    defer f.close();
+    let content = f.readAll();
+    process(content);
+}
+```
+
+Hierarchy: `Throwable` → `Exception` / `Error`. `Exception` → `RuntimeException` (unchecked) / `IOException` / `ParseException` / `InterruptedException` / `TimeoutException` (checked).
+
+See [`memory/ownership/keywords.md`](memory/ownership/keywords.md) for ownership rules around throw paths.
+
+## Concurrency
+
+```axle
+let f1 : Future<i32> = spawn computeFn(42);
+let f2 : Future<i32> = spawn anotherFn(13);
+let r1 = await f1;
+let r2 = await f2;
+```
+
+Real OS threads (not async state-machine). See [`codegen/lowering/concurrency.md`](codegen/lowering/concurrency.md).
+
+## Lambdas — SPEC ONLY
+
+```axle
+let add = (x : i32, y : i32) => x + y;  // STATUS: E0700 rejected today
+```
+
+Gated on closure conversion + dispatch ABI. See [`.claude/roadmap/remaining.md`](../roadmap/remaining.md).
+
+## C interop
+
+```axle
+extern "C" fn libc_strlen(s : ptr<u8>) : i64;
+```
+
+`ptr<T>` is the FFI bridge. ABI names come from `axle_common::abi`.
+
+## See also
+
+- [`memory/`](memory/) — memory model
+- [`sema/`](sema/) — how each feature is checked
+- [`codegen/`](codegen/) — how lowering works
+- [`errors/catalogue.md`](errors/catalogue.md) — error codes
+- [`simd/`](simd/) + [`gpu/`](gpu/) — low-level features

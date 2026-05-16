@@ -1,0 +1,89 @@
+# Crate layout
+
+14 crates organised in 4 layers.
+
+| Crate | Layer | Role | README |
+|---|---|---|---|
+| `axle_common` | L1 | NodeId, AxleType (re-export), ABI constants, VectorizeHint | — |
+| `axle_diagnostics` | L1 | Span, SourceId, SourceMap, Diagnostic, Severity, ErrorCode | — |
+| `axle_ast` | L1 | AST nodes + AstVisitor | `crates/axle_ast/README.md` |
+| `axle_hir` | L1 | HIR nodes + HirVisit/HirVisitMut + naming + stdlib_metadata | `crates/axle_hir/README.md` |
+| `axle_lexer` | L2 | Tokenisation via logos | `crates/axle_lexer/README.md` |
+| `axle_parser` | L2 | Recursive descent + Pratt → AST | `crates/axle_parser/README.md` |
+| `axle_sema` | L2 | AST → HIR + ownership/exception/type/escape walkers | `crates/axle_sema/README.md` |
+| `axle_codegen` | L3 | HIR → LLVM IR via inkwell + binary via lld | `crates/axle_codegen/README.md` |
+| `axle_runtime` | L3 | libaxle_runtime.a: arena, refcount, mutex, exception, FFI | `crates/axle_runtime/README.md` |
+| `axle_stdlib` | L3 | Stdlib .axle + embedded bitcode + native FFI | `crates/axle_stdlib/README.md` |
+| `axle_stdlib_macros` | L3 | `#[axle_native]` proc-macro | — |
+| `axle_cli` | L4 | `axle` executable (clap), pipeline orchestration | `crates/axle_cli/README.md` |
+| `axle_lsp` | L4 | Language Server Protocol (tower-lsp) | `crates/axle_lsp/README.md` |
+| `axle_bench` | L3 | Benchmarking + profiling (perf, flamegraphs, blondie/inferno) | `crates/axle_bench/README.md` |
+
+> `axle_safety` / `axle_memory` / `axle_emit` were retired. Their responsibilities moved into `axle_sema` (HIR analyses) and `axle_codegen::binary` (emission).
+
+## Layers
+
+- **L1 (domain)** — pure, no side effects, types + traits only
+- **L2 (analysis)** — pure functions on L1 structures (lexer, parser, sema)
+- **L3 (infrastructure)** — concrete implementations (LLVM codegen, runtime FFI, stdlib)
+- **L4 (handlers)** — user entry points (CLI, LSP, bench)
+
+## Architectural rules (R-01 … R-08)
+
+### R-01 — Zero circular dependencies
+`tools/check_layers.sh` validates in CI. `Cargo.toml` files only mention crates of layer ≤ their own.
+
+### R-02 — L2 = pure functions
+No disk/network I/O, no mutable global state, no `process::exit`. Diagnostics are returned.
+
+### R-03 — Single source for shared types
+`Span`/`SourceId`/`Diagnostic` → `axle_diagnostics`. `NodeId`/ABI constants → `axle_common`. `AxleType` → `axle_ast`. `HirProgram` → `axle_hir`.
+
+### R-04 — ABI names in `axle_common::abi`
+All runtime symbols are `pub const &str` in `axle_common::abi`. Never hand-typed string literals on the codegen or runtime side.
+
+### R-05 — `IR → binary` stays in `axle_codegen::binary`
+`axle_cli` orchestrates, doesn't shell-exec `llc` / `lld` directly.
+
+### R-06 — `axle_codegen` depends only on `axle_common` + `axle_hir`
+Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in its `Cargo.toml`.
+
+### R-07 — Layer declaration in every `lib.rs`
+```rust
+//! Layer: L2 — Analysis
+//! Depends on: axle_common, axle_diagnostics, axle_ast, axle_lexer
+```
+
+### R-08 — `axle_runtime` is linked, not depended on
+Produces `libaxle_runtime.a`. No compiler crate declares it in `[dependencies]`. Linked by `axle_codegen::binary` during the user binary build.
+
+## Centralised strings
+
+| Kind | Location |
+|---|---|
+| Codegen error messages | `axle_codegen::error::msg::*` |
+| Sema error messages | `SemanticError::*` factories |
+| ABI constants | `axle_common::abi::*` |
+| LLVM labels | `axle_codegen::labels::*` |
+
+No multi-line `format!(` at diagnostic sites. `grep` must return zero results.
+
+## Toolchain
+
+| Tool | Version |
+|---|---|
+| Rust | stable (≥ 1.75) |
+| LLVM | 18 (`llvm18-1` via `inkwell`) |
+| `lld` | 18 |
+
+```bash
+# Linux
+export LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
+# macOS
+export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)
+```
+
+## See also
+
+- [`pipeline.md`](pipeline.md) — how the crates fit together
+- Detailed setup: project root `README.md`

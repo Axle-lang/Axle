@@ -1,0 +1,46 @@
+# Kernel restrictions
+
+> **STATUS** : SPEC ONLY.
+
+A `@gpu` fn must satisfy strict rules. Each restriction emits a dedicated diagnostic (proposed `E0600`-`E0610` — **not allocated until implementation starts**).
+
+## Disallowed
+
+- **Allocation** (`malloc<T>`, `new`, `arena_alloc`)
+- **String operations** (kernels operate on numeric / POD)
+- **Virtual method calls**
+- **`throws`, `try`, `panic!`**
+- **FFI** (`extern "C"`)
+- **`defer`**
+- **Capturing refs to host globals**
+- **Recursion** (or bounded only)
+
+## Allowed
+
+- `if`, `while`, `for`, `return`, `break`, `continue`
+- Arithmetic, comparison, bitwise on primitives
+- Reading / writing to `ptr<T>` parameters
+- Calling other `@gpu` fns (same-target)
+
+## Why
+
+| Restriction | Reason |
+|---|---|
+| No alloc | No reliable cross-vendor generic GPU heap |
+| No strings | No trivial cross device/host string ABI |
+| No virtual dispatch | No cross-device vtable |
+| No exceptions | No device-side stack unwinding |
+| No FFI | No device-accessible host libs |
+| No defer | Implies cleanup chain → transient alloc |
+| No host globals | Would require device copy + sync, MVP-out |
+| No recursion | GPU stack is tiny (~16 KB) |
+
+## Sema implementation
+
+Each restriction is a `HirVisit` check walking the `@gpu` fn body, emitting `SemanticError::*` with span. Not a codegen-side check (codegen errors without context are incomprehensible).
+
+## See also
+
+- [`annotation.md`](annotation.md)
+- [`phases.md`](phases.md)
+- [`../errors/catalogue.md`](../errors/catalogue.md) — E0600 range reserved

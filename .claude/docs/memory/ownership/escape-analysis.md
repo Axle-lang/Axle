@@ -1,0 +1,62 @@
+# Escape analysis & stack promotion
+
+The compiler decides automatically which `new T(...)` can live on the stack instead of the heap.
+
+## Where it runs
+
+`crates/axle_sema/src/hir_builder/transforms/escape/` — the `promote_stack_allocations` pass runs after `lower_declarations` and before the safety walkers.
+
+It's a `HirVisit` (read) + `HirVisitMut` (rewrite) pair.
+
+## Two sub-passes
+
+### 1. `EscapeCollector`
+
+Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_id` appears in an **escape position**:
+
+- Returned from the function (return / throw payload)
+- Passed to a callee whose parameter could retain it (`own<T>`, `shared<T>`, or unknown type)
+- Stored in a struct field (assignment or `StructInit`)
+- Placed in a collection (`ArrayInit`, `TupleInit`)
+- Bound to a `try-resources` declaration
+- Materialised as either branch of `Ternary` / `If`
+- Passed to `spawn` (auto-promoted shared)
+
+`borrowed` / `mut<T>` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays a stack candidate.
+
+Collects a `HashSet<HirNodeId>` of escaped allocs.
+
+### 2. `StackPromoter`
+
+Mutates the HIR. For each `HirExprKind::HeapAlloc(node_id)` **not** in the escaped set, rewrites in place to `HirExprKind::StackAlloc(...)`. The `HirAllocation` payload is preserved verbatim — codegen dispatches on the variant, not the type.
+
+## Why run before checks
+
+If escape promotion ran after the checks, the ownership walkers would see `HeapAlloc` for allocations that in reality don't leave the frame, and couldn't compute the right diagnostics. Running before lets the walkers see the tier decision already.
+
+The exact ordering lives in `transforms/pipeline.rs` — see also [`../../sema/transforms/escape-promote.md`](../../sema/transforms/escape-promote.md).
+
+## Downstream
+
+Codegen sees 4 variants in the HIR and routes each via `alloc/HirAllocBuilder`:
+
+```
+HirExprKind::HeapAlloc(...)   → AllocKind::Heap   → malloc / huge_alloc
+HirExprKind::StackAlloc(...)  → AllocKind::Stack  → alloca
+HirExprKind::ArenaAlloc(...)  → AllocKind::Arena  → axle_arena_allocate
+HirExprKind::SharedAlloc(...) → AllocKind::Shared → axle_shared_alloc
+```
+
+See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
+
+## Limits
+
+- Doesn't analyse across call boundaries (no inter-procedural escape) — function-local. A value passed to a function we don't have the source for is considered escaped.
+- Doesn't handle dynamic arrays (`MallocArray`) — always heap.
+- Classes with custom destructors stay stack-promotable but will need finer analysis to invoke the dtor correctly at frame pop (on the roadmap).
+
+## See also
+
+- [`keywords.md`](keywords.md) — why `borrowed` / `mut` don't cause escape
+- [`../tiers/stack.md`](../tiers/stack.md) — what the stack enables
+- [`flow-lattice.md`](flow-lattice.md) — E0501-E0508 use-after-move post-escape
