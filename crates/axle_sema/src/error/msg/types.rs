@@ -32,6 +32,10 @@ impl SemanticError {
         "Ternary branches have incompatible types: {then_ty} vs {else_ty}"
     );
     def_error!(
+        ternary_cond_not_bool(found: &str) = E0001,
+        "Ternary condition must be boolean, got {found}"
+    );
+    def_error!(
         match_arm_mismatch(first: &str, this: &str) = E0001,
         "Match arms must share a type: first is {first}, this arm is {this}"
     );
