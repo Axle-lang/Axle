@@ -261,6 +261,12 @@ pub(crate) struct BlockCaches<'ctx> {
     /// the two GEPs lower independently. Audit
     /// `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-03.
     pub(crate) cast_cache: HashMap<CastCacheKey, BasicValueEnum<'ctx>>,
+    /// `LocalId.0` → its most recent `store` instruction. A new
+    /// store to the same slot erases this one when no intercalated
+    /// real load / alias-leaking call / block transition has
+    /// invalidated the entry — the prior store was consumed only by
+    /// the `local_load_cache` store-forward, not by any LLVM load.
+    pub(crate) pending_local_stores: HashMap<u32, inkwell::values::InstructionValue<'ctx>>,
 }
 
 impl<'ctx> BlockCaches<'ctx> {

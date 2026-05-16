@@ -166,6 +166,33 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state.caches.cast_cache.insert(key, value);
     }
 
+    /// Set the pending-store entry for `id` to `new` and erase the
+    /// previous one if present. A surviving entry implies no
+    /// observable consumer ran between the prior store and `new`
+    /// (every such consumer would have called
+    /// [`Self::clear_local_load_cache`] /
+    /// [`Self::invalidate_loads_through_buffer`] /
+    /// [`Self::drop_pending_local_store`] / the rotate-for-new-block
+    /// hook first), so the prior store is dead and safe to erase.
+    pub(crate) fn record_pending_local_store(
+        &mut self,
+        id: u32,
+        new: inkwell::values::InstructionValue<'ctx>,
+    ) {
+        self.rotate_caches_for_current_block();
+        if let Some(prior) = self.state.caches.pending_local_stores.insert(id, new) {
+            prior.erase_from_basic_block();
+        }
+    }
+
+    /// Drop the pending entry for `id` without erasing the
+    /// instruction — called by the real-load path on cache miss so
+    /// the just-emitted load keeps the prior store live.
+    pub(crate) fn drop_pending_local_store(&mut self, id: u32) {
+        self.state.caches.pending_local_stores.remove(&id);
+    }
+
+
     /// Look up a previously-stored value at the same SSA GEP
     /// pointer for the current basic block. Returns `Some(V)` when
     /// the most recent store to `gep` carried `V` and no aliasing
