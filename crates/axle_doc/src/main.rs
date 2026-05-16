@@ -154,6 +154,13 @@ fn run(args: &Args) -> Result<(), String> {
         });
     }
 
+    // Sort by human label so a collapsed parent (`std/text`) lands
+    // BEFORE its submodules (`std/text/json`) in the index and the
+    // SUMMARY. Path-based sort would interleave `text/text.axle`
+    // alphabetically among `text/regex.axle` etc., which reads
+    // wrong in the rendered nav.
+    entries.sort_by(|a, b| a.label.cmp(&b.label));
+
     let index = render::render_index(&entries);
     let index_path = args.out.join("README.md");
     fs::write(&index_path, index).map_err(|e| format!("writing {}: {e}", index_path.display()))?;

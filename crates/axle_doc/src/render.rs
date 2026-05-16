@@ -253,7 +253,11 @@ fn render_function_detail(out: &mut String, title: &str, fns: &[Function]) {
         out.push_str("\n```\n");
         let doc = DocBlock::parse(&f.doc);
         if let Some(dep) = &doc.deprecated {
-            let _ = writeln!(out, "\n<div class=\"deprecated-banner\">{}</div>", html_escape(dep));
+            let _ = writeln!(
+                out,
+                "\n<div class=\"deprecated-banner\">{}</div>",
+                html_escape(dep)
+            );
         }
         if !doc.description.is_empty() {
             let _ = writeln!(out, "\n{}", doc.description);
@@ -469,11 +473,7 @@ fn render_tags(out: &mut String, doc: &DocBlock) {
         }
     }
     if let Some(ret) = &doc.returns {
-        let _ = writeln!(
-            out,
-            "<dt>Returns:</dt>\n<dd>{}</dd>",
-            html_escape(ret)
-        );
+        let _ = writeln!(out, "<dt>Returns:</dt>\n<dd>{}</dd>", html_escape(ret));
     }
     if !doc.throws.is_empty() {
         out.push_str("<dt>Throws:</dt>\n");
@@ -487,11 +487,7 @@ fn render_tags(out: &mut String, doc: &DocBlock) {
         }
     }
     if let Some(since) = &doc.since {
-        let _ = writeln!(
-            out,
-            "<dt>Since:</dt>\n<dd>{}</dd>",
-            html_escape(since)
-        );
+        let _ = writeln!(out, "<dt>Since:</dt>\n<dd>{}</dd>", html_escape(since));
     }
     if !doc.see.is_empty() {
         out.push_str("<dt>See Also:</dt>\n");
@@ -574,12 +570,7 @@ impl<'a> SignatureParts<'a> {
             Some(at) => (head[..at].trim_end(), head[at + 1..].trim()),
             None => (head.trim(), ""),
         };
-        let name = method
-            .split('(')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_string();
+        let name = method.split('(').next().unwrap_or("").trim().to_string();
         Self {
             native,
             method,
@@ -618,11 +609,7 @@ impl<'a> SignatureParts<'a> {
         if self.throws.is_empty() {
             format!("`{}`", self.name)
         } else {
-            format!(
-                "`{}` _throws_ `{}`",
-                self.name,
-                self.throws
-            )
+            format!("`{}` _throws_ `{}`", self.name, self.throws)
         }
     }
 }

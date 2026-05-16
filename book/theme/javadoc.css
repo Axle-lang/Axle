@@ -63,8 +63,8 @@ table.member-summary .member-desc {
 
 /* ── Class header banner ───────────────────────────────────────────── */
 .class-header {
-    background: rgba(80, 120, 200, 0.08);
-    border-left: 3px solid var(--links, #5c8dff);
+    background: var(--axle-accent-soft, rgba(255, 168, 61, 0.12));
+    border-left: 3px solid var(--axle-accent, #ffa83d);
     padding: 0.4em 0.9em;
     margin: 0.3em 0 1em 0;
     font-family: var(--mono-font, "Source Code Pro", monospace);
@@ -74,7 +74,7 @@ table.member-summary .member-desc {
 /* ── Detail block (one card per member) ────────────────────────────── */
 .member-detail {
     border: 1px solid var(--table-border-color, #444);
-    border-left: 3px solid var(--links, #5c8dff);
+    border-left: 3px solid var(--axle-accent, #ffa83d);
     border-radius: 3px;
     padding: 0.7em 1em 0.4em 1em;
     margin: 1em 0;
@@ -175,6 +175,6 @@ table.package-index td:nth-child(2) {
     margin-top: 1.6em;
     margin-bottom: 0.4em;
     font-size: 1.15em;
-    border-bottom: 2px solid var(--links, #5c8dff);
+    border-bottom: 2px solid var(--axle-accent, #ffa83d);
     padding-bottom: 0.2em;
 }

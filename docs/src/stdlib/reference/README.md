@@ -29,24 +29,3 @@ sync with the canonical source.
 The narrative [overview](../overview.md) covers the **how** and
 **why** of each module; this reference is the **what** — every
 public symbol, its signature, and its source doc comment.
-
-## What shows up here
-
-- **Free functions** in a Function Summary table at the top with
-  one-line descriptions, then a Function Detail section with
-  each function's full signature and `///` doc block.
-- **Classes / interfaces** — name, generics, `extends` /
-  `implements` clause, then per-class Summary + Detail tables
-  for constructors, methods, and fields.
-- **Public fields only.** Stdlib classes are mostly opaque
-  handles around native Rust state — their `handle : i64` cookie
-  has no place in user-facing documentation. The parser defaults
-  field visibility to **private**, so a stdlib author opts a
-  field in with `public name : T,` explicitly.
-- **Javadoc tags** parsed from `///` doc bodies:
-  `@param`, `@return`, `@throws`, `@see`, `@since`, `@deprecated`.
-  Rendered as a dedicated definition list under each member.
-- **Module path collapsing.** A package entry point named after
-  its parent directory (`text/text.axle`, `collections/collections.axle`)
-  shows as `std/text`, `std/collections` — no duplicated segment.
-  Submodule files (`text/json.axle`) keep their leaf name.
