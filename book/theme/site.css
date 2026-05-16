@@ -17,6 +17,23 @@
     --axle-accent:        #ffa83d;
     --axle-accent-soft:   rgba(255, 168, 61, 0.16);
     --axle-accent-bright: #ffbc66;
+}
+
+/* Override mdBook's per-theme accent variables so the chrome
+ * (sidebar active item, page navigation arrows, body links,
+ * search highlight) picks up the Axle accent instead of each
+ * theme's default blue / orange / pink.
+ *
+ * Each named theme has its OWN block of CSS variables — overriding
+ * `:root` alone is not enough because the theme classes override
+ * after. We re-set the four we care about on every theme. */
+:root,
+.light, .rust, .coal, .navy, .ayu {
+    --links:                 var(--axle-accent);
+    --sidebar-active:        var(--axle-accent);
+    --searchbar-border-color: var(--axle-accent);
+    --searchresults-border-color: var(--axle-accent);
+    --search-mark-bg:        var(--axle-accent-soft);
 
     /* Refined readable body widths. Default mdbook is too narrow
      * for tables (max-width ~ 750px → tables overflow). */
@@ -180,35 +197,85 @@ main hr {
     padding: 0.18em 0;
 }
 
-/* Section-group headers (e.g. `# Standard library`) — make them
- * stand out as soft labels rather than blending into chapter
- * items. */
+/* Section-group headers (e.g. `# Standard library`) — small
+ * uppercase labels. Inherit `--sidebar-fg` so the colour stays
+ * consistent across themes; reduce opacity instead of picking a
+ * fixed gray that would look off on one theme or another.
+ * Reserved for static section labels; no .active state ever
+ * applies because they're <li> not <a>. */
 .sidebar .chapter li.part-title {
-    font-size: 0.78em;
+    font-size: 0.74em;
     text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.12em;
     font-weight: 700;
-    color: var(--axle-accent);
-    margin-top: 1.4em;
+    /* Inherit the theme sidebar fg directly — no opacity hack.
+     * Half-opacity gray reads as "disabled" on dark themes; full
+     * inherited fg keeps the labels obviously readable while the
+     * tiny-uppercase shape is enough to mark them as labels, not
+     * navigation items. */
+    color: var(--sidebar-fg);
+    opacity: 1;
+    margin-top: 1.8em;
     margin-bottom: 0.4em;
     padding-left: 0.5em;
-    opacity: 0.95;
 }
 
-/* Active page — colored left bar + accent text */
-.sidebar .chapter li.chapter-item.expanded > a,
+/* Active page only — `.active` is set on the link of the
+ * currently-rendered chapter. `.expanded` was previously matched
+ * too, which highlighted every parent whose sub-tree happened to
+ * be open (every navigated section) — wrong. */
 .sidebar .chapter li.chapter-item > a.active {
-    background: var(--axle-accent-soft);
-    border-left: 3px solid var(--axle-accent);
-    color: var(--axle-accent-bright) !important;
-    padding-left: calc(0.5em - 3px);
-    border-radius: 0 3px 3px 0;
+    color: var(--axle-accent) !important;
+    font-weight: 600;
 }
 
-/* Hover */
+/* Soft hover — colour shift only, no background flash. */
 .sidebar .chapter li.chapter-item > a:hover {
     color: var(--axle-accent-bright);
-    background: rgba(127, 127, 127, 0.06);
+}
+
+/* On-this-page sub-TOC (the auto-generated h2/h3 anchors mdBook
+ * builds under the active chapter). Drop mdBook's left border
+ * entirely — it felt loud and ran the full block height. Items
+ * inherit the resting sidebar colour. The accent appears on
+ * exactly two roles:
+ *   - `.current-header`        the heading the user just scrolled past
+ *   - ancestors of current-header  (via `:has()` below)
+ * Combined with the `.active` chapter link above, the reader sees
+ * a continuous breadcrumb from chapter → section → subsection
+ * without three competing solid blocks of colour. */
+.sidebar .on-this-page {
+    border-inline-start: none;
+    padding-inline-start: 0.5em;
+}
+.sidebar .on-this-page a {
+    color: var(--sidebar-fg) !important;
+}
+.sidebar .on-this-page a:hover {
+    color: var(--axle-accent-bright) !important;
+}
+.sidebar .on-this-page a.current-header {
+    color: var(--axle-accent) !important;
+    font-weight: 600;
+}
+
+/* Highlight every ancestor heading of the current scrolled
+ * position too, so the breadcrumb reads as a continuous chain:
+ *
+ *   Build the compiler      ← amber bold        (.active chapter)
+ *     Prerequisites         ← amber, lighter    (ancestor — :has)
+ *       Linux (...)         ← amber bold        (.current-header)
+ *       macOS               ← neutral
+ *       ...
+ *
+ * The link sits inside a `.chapter-link-wrapper <span>`, so the
+ * combinator skips that intermediate node. `:has()` is a modern
+ * selector (~93% browser support since late 2023); on older
+ * engines the ancestor stays neutral — functionality unchanged,
+ * just a less explicit breadcrumb. */
+.sidebar .on-this-page li:has(a.current-header) > span > a:not(.current-header) {
+    color: var(--axle-accent-bright) !important;
+    opacity: 0.85;
 }
 
 /* Auto-generated reference sub-entries — tighter, italicised so
