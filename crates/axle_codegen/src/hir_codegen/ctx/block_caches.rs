@@ -57,6 +57,7 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
         self.state.caches.gep_cache.clear();
         self.state.caches.gep_value_cache.clear();
         self.state.caches.arith_cache.clear();
+        self.state.caches.pending_local_stores.clear();
         // `heap_ptr_cache_fn` deliberately untouched — see field doc.
     }
 }
@@ -88,6 +89,7 @@ mod tests {
         assert!(state.caches.gep_cache.is_empty());
         assert!(state.caches.gep_value_cache.is_empty());
         assert!(state.caches.arith_cache.is_empty());
+        assert!(state.caches.pending_local_stores.is_empty());
         // Function-scoped cache must NOT be flushed.
         let _ = HeapPtrSlot::Local(0);
     }

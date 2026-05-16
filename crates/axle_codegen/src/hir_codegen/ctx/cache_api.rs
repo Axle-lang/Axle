@@ -94,6 +94,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // block — clear defensively to keep the invalidation rules
         // uniform across the value-caches family.
         self.state.caches.cast_cache.clear();
+        self.state.caches.pending_local_stores.clear();
     }
 
     /// Narrower variant of [`Self::clear_local_load_cache`] for
@@ -112,6 +113,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state.caches.local_load_cache.clear();
         self.state.caches.gep_value_cache.clear();
         self.state.caches.arith_cache.clear();
+        self.state.caches.pending_local_stores.clear();
     }
 
     /// Look up an integer-arith result previously emitted in the
@@ -191,7 +193,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(crate) fn drop_pending_local_store(&mut self, id: u32) {
         self.state.caches.pending_local_stores.remove(&id);
     }
-
 
     /// Look up a previously-stored value at the same SSA GEP
     /// pointer for the current basic block. Returns `Some(V)` when

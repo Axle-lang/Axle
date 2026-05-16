@@ -32,6 +32,7 @@ pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
                 .builder
                 .build_load(llvm_ty, ptr, &labels::ll_load_local(id))?;
             cg.record_local_load(id, value);
+            cg.drop_pending_local_store(id);
             Ok(value)
         }
     }
