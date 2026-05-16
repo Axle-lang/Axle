@@ -42,4 +42,4 @@ pub(crate) use emit_state::{
 // is the only access path. We intentionally don't re-export it here so a
 // future change to its public-vs-internal split fails fast at the
 // boundary site rather than two re-exports deep.
-pub(crate) use program_codegen::ProgramCodegen;
+pub(crate) use program_codegen::{ArenaGlobals, ProgramCodegen};

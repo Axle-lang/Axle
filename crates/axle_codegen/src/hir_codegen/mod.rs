@@ -72,7 +72,9 @@ pub(crate) use stmt::dispatcher as dispatch_stmt;
 // against the rename-spreading risk on internal renames.
 // Adding a type here grows the crate's namespace surface
 // by exactly one symbol.
-pub(crate) use ctx::{ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen};
+pub(crate) use ctx::{
+    ArenaGlobals, ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen,
+};
 
 use crate::error::CodegenError;
 use axle_hir::stdlib_metadata::StdlibMetadata;

@@ -8,6 +8,7 @@
 //! shortened (`alloca` → `stack`, `allocation` → `heap`, `free_stmt`
 //! → `free`) since the `alloc::` prefix already conveys the topic.
 
+pub mod arena_inline;
 pub mod free;
 pub mod heap;
 pub mod refcount;

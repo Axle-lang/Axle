@@ -41,6 +41,7 @@ The HIR has one variant per tier (`HirExprKind::{StackAlloc, ArenaAlloc, HeapAll
 - [x] `defer` stack with LIFO flush at `return`
 - [x] **Automatic `ArenaAlloc` promotion** — `transforms/escape/arena.rs` runs after stack promotion. Allocs whose only escape is scope-local (held by a non-frame-escaping outer alloc or local container) are routed to `axle_arena_allocate`; the per-function reset reclaims them in O(chunks). Classes with a user destructor and stdlib handle classes are skipped.
 - [x] `axle_arena_free_all` runtime entry point — releases every thread-local chunk + big-alloc; complements `axle_arena_reset`'s chunk-recycle path.
+- [ ] **Per-loop iteration arena scope** — when an arena-allocated value is provably loop-iteration-local, emit `axle_arena_mark` / `axle_arena_reset_to_mark` at the loop body boundary. Today the reset only fires at function exit; a hot loop in a long-running function accumulates the per-iteration arena bytes until then (the `arena_micro` bench exposed this: 5M iterations × ~32 B ≈ 160 MiB peak RAM until restructured as a per-call helper).
 - [ ] Drop elaboration pass — unify dtor / arena-reset / refcount-dec / defer
 - [ ] Per-scope arena pinning (`arena { … }` nested)
 - [ ] Auto-RefcountInc on collection insertion

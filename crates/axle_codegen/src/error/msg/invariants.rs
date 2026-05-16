@@ -194,6 +194,10 @@ pub const FILL_HEAP_BUFFER_UNSIZED_ELEMENT: &str =
 
 pub const MALLOC_RETURNED_NO_VALUE: &str = "malloc returned no value";
 pub const CALLOC_RETURNED_NO_VALUE: &str = "calloc returned no value";
+pub const ARENA_INLINE_SLOW_VOID: &str =
+    "axle_arena_alloc_slow callsite produced no basic value (signature mismatch in slow-path declaration)";
+pub const ARENA_INLINE_NO_INSERT_BLOCK: &str =
+    "emit_arena_alloc called without an active insert block / parent function";
 
 // ── `this` / `super` / class hierarchy invariants ────────────────────────
 

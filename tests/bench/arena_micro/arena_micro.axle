@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// Arena microbench — per-call nested-ctor allocation.
+//
+// `one_step` allocates a `Pair(new Wrap, new Wrap)` and returns
+// the accumulated checksum. The arena promotion pass routes the
+// two Wraps to `axle_arena_allocate`; `axle_arena_reset` runs at
+// `one_step`'s exit so each call recycles the same chunk.
+//
+// This is the realistic shape for arena wins: short-lived helper
+// called many times. (Folding the body back into `main`'s hot
+// loop would defeat the per-call reset — see arena.md for the
+// "per-loop iteration arena scope" follow-up.)
+
+use std::system::process::argc;
+
+class Wrap {
+    value : i64,
+    constructor(v : i64) { this.value = v }
+}
+
+class Pair {
+    a : Wrap,
+    b : Wrap,
+    constructor(x : Wrap, y : Wrap) {
+        this.a = x;
+        this.b = y
+    }
+}
+
+// Per-call helper — arena reset fires at exit, so the chunk
+// stays at ~64 KiB regardless of how often we call `one_step`.
+fn one_step(seed : i64, acc : i64) : i64 {
+    let r1 : i64 = seed * 6364136223846793005 + 1442695040888963407;
+    let r2 : i64 = r1   * 6364136223846793005 + 1442695040888963407;
+    let p  : Pair = new Pair(new Wrap(r1), new Wrap(r2));
+    return acc + p.a.value + p.b.value;
+}
+
+fn main() : i32 {
+    let n : i64 = 5000000 + (argc() as i64);
+    let total : i64 = 0;
+    let i     : i64 = 0;
+    let state : i64 = 88172645463325252;
+    while (i < n) {
+        state = state * 6364136223846793005 + 1442695040888963407;
+        total = one_step(state, total);
+        i = i + 1;
+    }
+    Console.printlnI64(total);
+    return 0;
+}

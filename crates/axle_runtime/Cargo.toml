@@ -19,6 +19,14 @@ axle_stdlib_macros.workspace = true
 # `axle_hir::stdlib_metadata::exception_class_name`.
 axle_hir.workspace = true
 
+# Test-only: lets `arena::tests::abi_align_matches` pin the
+# `arena.rs::ALIGN` constant to `axle_common::abi::symbol::ARENA_ALIGN`
+# so the inlined-fast-path mask never diverges from the runtime's
+# alignment. Not promoted to `[dependencies]` because the runtime
+# is linked into user binaries and shouldn't carry compiler infra.
+[dev-dependencies]
+axle_common.workspace = true
+
 # Build pipeline (lex/parse/sema/codegen) for the runtime's
 # `.axle` sources.
 [build-dependencies]

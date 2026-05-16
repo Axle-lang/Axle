@@ -39,7 +39,9 @@
 use super::{CalleeOwnershipMap, MethodFidMap};
 use axle_common::OwnershipKind;
 use axle_hir::expr::HirCallTarget;
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, HirVisit, HirVisitMut};
+use axle_hir::visitor::{
+    walk_hir_block, walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, HirVisit, HirVisitMut,
+};
 use axle_hir::{
     ArenaId, HirAllocation, HirArenaAllocation, HirBlock, HirExpr, HirExprKind, HirFunctionKind,
     HirLValue, HirNodeId, HirProgram, HirStmt, HirStmtKind, TypeId,
@@ -165,7 +167,11 @@ impl<'a> FrameWalker<'a> {
     /// Insert every alloc-id reachable from `expr` (peeling `Cast`,
     /// `AddrOf`, and `Local`→origin) into `set`. Used by both the
     /// "direct frame escape" path and the dependency-edge builders.
-    fn collect_alloc_ids(set: &mut HashSet<HirNodeId>, expr: &HirExpr, origins: &HashMap<u32, HirNodeId>) {
+    fn collect_alloc_ids(
+        set: &mut HashSet<HirNodeId>,
+        expr: &HirExpr,
+        origins: &HashMap<u32, HirNodeId>,
+    ) {
         match &expr.kind {
             HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)
@@ -213,10 +219,10 @@ impl<'a> FrameWalker<'a> {
         let Some(params) = self.callee_ownership.get(fid as usize) else {
             return true;
         };
-        match params.get(i) {
-            Some(OwnershipKind::Borrowed) | Some(OwnershipKind::Mutable) => false,
-            _ => true,
-        }
+        !matches!(
+            params.get(i),
+            Some(OwnershipKind::Borrowed) | Some(OwnershipKind::Mutable)
+        )
     }
 }
 
@@ -372,9 +378,9 @@ impl<'a> FrameWalker<'a> {
                     // the receiver is frame-local. Conservative frame
                     // escape, matching the existing BUG-3 guarantee
                     // that `arr[i] = new T()` never silently promotes.
-                    HirExprKind::Local(_)
-                    | HirExprKind::Param(_)
-                    | HirExprKind::Deref(_) => self.mark_frame(value),
+                    HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::Deref(_) => {
+                        self.mark_frame(value)
+                    }
                     _ => self.mark_frame(value),
                 }
             }
