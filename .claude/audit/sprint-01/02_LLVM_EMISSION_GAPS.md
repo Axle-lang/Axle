@@ -4,6 +4,7 @@
 > - **E-4** (`Linkage::Internal` par défaut sur user fns) — `12d2dfe7`
 > - **F-3** (`private unnamed_addr constant` sur globals strings) — `12d2dfe7`
 > - **A-7** (`!range` metadata sur loads de `Char` depuis arrays) — `1caa9816`
+> - **A-8** (`!nonnull` sur loads de locales pointeurs heap) — `1f9e2949`
 >
 > Les sections détaillées restent pour traçabilité ; les fixes sont en `main` via `dev`.
 
