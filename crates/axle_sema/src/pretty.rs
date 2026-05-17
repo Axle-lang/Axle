@@ -14,6 +14,9 @@
 
 use axle_hir::{HirType, HirTypeDef, TypeId};
 
+mod hir_dump;
+pub use hir_dump::pretty_hir;
+
 /// Pretty-print a [`HirType`] for user-facing diagnostics.
 pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
     match ty {

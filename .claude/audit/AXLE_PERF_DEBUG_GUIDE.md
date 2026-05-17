@@ -331,72 +331,31 @@ delta fib-axle.s fib-rust.s
 
 Le HIR est la représentation après sema. Si le codegen produit du code bizarre, **90% du temps le HIR contient déjà l'anomalie**. Mieux vaut le voir tôt.
 
-### 5.1. Ajout d'un pretty-printer HIR
+### 5.1. Pretty-printer HIR — livré
 
-Aujourd'hui le HIR est imprimable via `{:#?}` (derive Debug), mais c'est ~10x trop verbeux. Il faut un pretty-printer dédié :
+Le HIR pretty-printer dédié vit dans `axle_sema::pretty::pretty_hir`
+et est branché sur `axle build --emit=hir`. Une ligne par statement,
+une par expression, types rendus via `pretty_type` (`Array<i32>`,
+`Point*`), opérateurs infix, ID `local#N` / `param#N` / `field#N`.
 
-```rust
-// axle_hir/src/pretty.rs
-
-pub fn pretty_print(program: &HirProgram) -> String {
-    let mut out = String::new();
-    out.push_str("hir_program {\n");
-
-    out.push_str("  types: [\n");
-    for (id, def) in &program.types {
-        write!(out, "    TypeId({}): ", id.0).unwrap();
-        pretty_type_def(&mut out, def, 4);
-        out.push_str(",\n");
-    }
-    out.push_str("  ],\n");
-
-    out.push_str("  functions: [\n");
-    for (i, f) in program.functions.iter().enumerate() {
-        writeln!(out, "    {}: {} {{", i, f.name).unwrap();
-        writeln!(out, "      params: {:?}", f.params).unwrap();
-        writeln!(out, "      returns: {:?}", f.return_type).unwrap();
-        if !f.throws.is_empty() {
-            writeln!(out, "      throws: {:?}", f.throws).unwrap();
-        }
-        out.push_str("      body:\n");
-        pretty_block(&mut out, &f.body, 8);
-        out.push_str("    },\n");
-    }
-    out.push_str("  ],\n");
-    out.push_str("}\n");
-    out
-}
-
-// pretty_block, pretty_stmt, pretty_expr : un visitor HirVisit qui indente.
-```
-
-Format cible : très **dense et lisible**, une ligne par statement, une par expression.
+Exemple de sortie :
 
 ```
 hir_program {
   types: [
-    TypeId(0): Class { name: "TreeNode", fields: [left: *TreeNode, right: *TreeNode] },
+    TypeId(0): Struct { name: "Point", fields: [x: i32, y: i32], implements: 0 ifaces },
   ],
   functions: [
-    0: bottomUpTree {
-      params: [depth: i32 (borrowed)]
-      returns: ArenaRef<TreeNode>
+    0: f {
+      params: [n: i32 (Borrowed)]
+      returns: i32
       body:
-        if (depth <= 0) {
-          let node = ArenaAlloc(TreeNode, [])
-          return node
-        } else {
-          let node = ArenaAlloc(TreeNode, [])
-          assign node.left = Call(bottomUpTree, [depth - 1])
-          assign node.right = Call(bottomUpTree, [depth - 1])
-          return node
-        }
+        let x : i32 = 7;
+        return local#0;
     },
   ],
 }
 ```
-
-Une fois l'appel `axle check --emit=hir` en place, tu vois directement où sema a fait une erreur — sans avoir à plonger dans le code Rust du HIR builder.
 
 ### 5.2. Invariants HIR à vérifier à l'œil
 
