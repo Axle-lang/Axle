@@ -54,8 +54,7 @@ fn emit_pair<'ctx, 'hir>(
             b.into(),
             inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty),
         )
-        .build(labels::LL_STR_CONCAT)?
-        .ok_or_else(|| internal_err(msg::STRING_CONCAT_RUNTIME_VOID))
+        .build_basic(labels::LL_STR_CONCAT)
 }
 
 #[cfg(test)]

@@ -226,17 +226,12 @@ pub const RANGE_BINARY_NON_RANGE_TYPE: &str =
     "RangeBinary expression typed as non-Range — sema/codegen invariant broken";
 pub const TAIL_RETURNS_NO_RESULT: &str = "tail_returns set but body has no result expression";
 
-// ── Exception-polling invariants — see `exceptions::post_call_check` ────
+// `runtime_basic_call_returned_void(symbol)` (see `error::msg::runtime`)
+// now folds the per-runtime-call invariant messages — the dedicated
+// `AXLE_HAS_EXCEPTION_NO_VALUE` / `AXLE_TAKE_EXCEPTION_NO_VALUE` /
+// `AXLE_CURRENT_EXC_CLASS_ID_NO_VALUE` / `STRING_CONCAT_RUNTIME_VOID`
+// constants are retired with `RuntimeCall::build_basic`.
 
-pub const AXLE_HAS_EXCEPTION_NO_VALUE: &str = "axle_has_exception returned no value";
-pub const AXLE_CURRENT_EXC_CLASS_ID_NO_VALUE: &str =
-    "axle_current_exception_class_id returned no value";
-pub const AXLE_TAKE_EXCEPTION_NO_VALUE: &str = "axle_take_exception returned no value";
-
-// ── String / runtime-helper invariants ───────────────────────────────────
-
-pub const STRING_CONCAT_RUNTIME_VOID: &str =
-    "string_concat runtime call returned void — expected ptr";
 pub const RANGE_STRUCT_LOAD_FAILED: &str = "Range struct load failed";
 
 // ── Loops invariants ─────────────────────────────────────────────────────
