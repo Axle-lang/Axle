@@ -234,7 +234,6 @@ impl<'ctx> ScopeStacks<'ctx> {
 /// what mem2reg / GVN do at -O1+. Reset between functions via
 /// [`Self::reset`]; the per-block sub-caches additionally rotate
 /// when the builder moves to a fresh basic block.
-#[derive(Default)]
 pub(crate) struct BlockCaches<'ctx> {
     /// Per-basic-block load cache for `Local` reads.
     pub(crate) local_load_cache: HashMap<u32, BasicValueEnum<'ctx>>,
@@ -261,6 +260,28 @@ pub(crate) struct BlockCaches<'ctx> {
     /// the two GEPs lower independently. Audit
     /// `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-03.
     pub(crate) cast_cache: HashMap<CastCacheKey, BasicValueEnum<'ctx>>,
+}
+
+impl<'ctx> Default for BlockCaches<'ctx> {
+    /// Pre-size every cache to a small power-of-two so the first
+    /// dozen inserts in each fresh function avoid the `HashMap`
+    /// grow + rehash. Empty `HashMap::new()` allocates lazily on the
+    /// first insert and then rehashes twice before settling — paying
+    /// 64 buckets up front is a few hundred bytes per function and
+    /// trades one alloc for none in the hot codegen path.
+    fn default() -> Self {
+        const CAP: usize = 64;
+        Self {
+            local_load_cache: HashMap::with_capacity(CAP),
+            heap_ptr_cache: HashMap::with_capacity(CAP),
+            load_cache_block: None,
+            heap_ptr_cache_fn: HashMap::with_capacity(CAP),
+            gep_cache: HashMap::with_capacity(CAP),
+            gep_value_cache: HashMap::with_capacity(CAP),
+            arith_cache: HashMap::with_capacity(CAP),
+            cast_cache: HashMap::with_capacity(CAP),
+        }
+    }
 }
 
 impl<'ctx> BlockCaches<'ctx> {
