@@ -5,7 +5,6 @@
 //! must drain before any function-exit terminator (`return` /
 //! `throw`) so resources are released in source order.
 
-use super::emit_state::Cleanup;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 
@@ -43,30 +42,25 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         target_depth: usize,
     ) -> Result<(), CodegenError> {
-        let to_emit = self.current_cleanup_depth().saturating_sub(target_depth);
+        let mut to_emit = self.current_cleanup_depth().saturating_sub(target_depth);
         if to_emit == 0 {
             return Ok(());
         }
-        // Collect the `to_emit` cleanups by value (Cleanup is Copy) so the
-        // `emit_cleanup` call below — which takes `&mut self` — doesn't
-        // overlap with the borrow on `self.state.scopes.cleanup_stack`.
-        // Replaces a former `Vec<Vec<Cleanup>>::clone()` of the whole
-        // stack: same allocation count, smaller payload (one flat Vec of
-        // `Copy` enum values vs nested Vec clones).
-        let mut pending: Vec<Cleanup<'ctx>> = Vec::with_capacity(to_emit);
-        for frame in self.state.scopes.cleanup_stack.iter().rev() {
-            for cleanup in frame.iter().rev() {
-                if pending.len() == to_emit {
-                    break;
+        // `Cleanup` is `Copy`; re-read each element from `cg.state` by
+        // index so we don't clone the whole `cleanup_stack` just to
+        // dodge the borrow held across `emit_cleanup(self, …)` (which
+        // needs `&mut self`).
+        let frame_count = self.state.scopes.cleanup_stack.len();
+        for fi in (0..frame_count).rev() {
+            let frame_len = self.state.scopes.cleanup_stack[fi].len();
+            for ci in (0..frame_len).rev() {
+                if to_emit == 0 {
+                    return Ok(());
                 }
-                pending.push(*cleanup);
+                let cleanup = self.state.scopes.cleanup_stack[fi][ci];
+                super::cleanup::emit_cleanup(self, cleanup)?;
+                to_emit -= 1;
             }
-            if pending.len() == to_emit {
-                break;
-            }
-        }
-        for cleanup in pending {
-            super::cleanup::emit_cleanup(self, cleanup)?;
         }
         Ok(())
     }

@@ -263,12 +263,11 @@ pub unsafe extern "C" fn axle_native_throw(
                 match registry().lock().get(short).copied() {
                     Some(id) => id,
                     None => {
-                        // Registry miss: dispatch will skip every user
-                        // `catch` and unwind into
-                        // `axle_unhandled_exception`. Print a dedicated
-                        // line so the developer sees the registration
-                        // mismatch instead of just the generic trace
-                        // emitted below.
+                        // Registry miss: dispatch will skip every user `catch`
+                        // and unwind into `axle_unhandled_exception`. Print a
+                        // dedicated line so the developer sees the
+                        // registration mismatch instead of only the generic
+                        // trace below.
                         eprintln!(
                             "axle: native throw of unregistered exception class `{}` — \
                              ensure axle_register_exception_class was called for it",
@@ -282,11 +281,9 @@ pub unsafe extern "C" fn axle_native_throw(
         }
     };
     // Mirror the diagnostic on stderr only when AXLE_VERBOSE is set.
-    // A throw that gets caught is silent (default Java/Python shape);
-    // the unhandled path (`axle_unhandled_exception`) still prints
-    // unconditionally, so a genuinely-uncaught exception always
-    // surfaces to the user. AXLE_VERBOSE keeps the old behaviour
-    // available for stdlib debugging.
+    // A caught throw stays silent (Java/Python shape); the unhandled
+    // path still prints unconditionally, so a genuinely-uncaught
+    // exception always surfaces to the user.
     if std::env::var_os("AXLE_VERBOSE").is_some() {
         let class = if class_name_ptr.is_null() {
             "<unknown>"
