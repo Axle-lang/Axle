@@ -612,8 +612,13 @@ fn emit_hir_writes_debug_dump() {
     .expect("--emit=hir must succeed for a trivial program");
     let body = fs::read_to_string(&out).expect("emitted .hir must be readable");
     assert!(
-        body.contains("HirProgram"),
-        "HIR dump must include `HirProgram`; got:\n{}",
+        body.starts_with("hir_program {"),
+        "HIR dump must open with the pretty-printer skeleton; got:\n{}",
+        body
+    );
+    assert!(
+        body.contains("main"),
+        "HIR dump must reference the user `main` function; got:\n{}",
         body
     );
 }
