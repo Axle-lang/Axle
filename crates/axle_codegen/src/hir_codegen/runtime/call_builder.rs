@@ -193,12 +193,22 @@ pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
     abort_label: &str,
     panic_msg: &str,
 ) -> Result<(), CodegenError> {
+    use super::super::optimization::branch_weights::{self, BranchProfile};
+
     let function = cg.current_function()?;
     let panic_bb = cg.context.append_basic_block(function, panic_bb_label);
     let ok_bb = cg.context.append_basic_block(function, ok_bb_label);
-    cg.mcg
+    let br = cg
+        .mcg
         .builder
         .build_conditional_branch(bad, panic_bb, ok_bb)?;
+    // The `RuntimeErrorGuard` profile (`(1, 1000)`) was authored for
+    // this site (see `branch_weights::BranchProfile` doc). Without it,
+    // LLVM's CFG layout treats the unwind-and-abort branch as equally
+    // likely and leaves the panic block inline with the hot path —
+    // poisoning branch prediction and stretching the I-cache window
+    // around every divisor / array-size check.
+    branch_weights::attach(cg.context, br, BranchProfile::RuntimeErrorGuard);
     cg.mcg.builder.position_at_end(panic_bb);
     emit_panic_msg(cg, panic_msg, abort_label)?;
     cg.mcg.builder.position_at_end(ok_bb);
