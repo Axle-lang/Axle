@@ -237,7 +237,7 @@ fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
         HirStmtKind::Break | HirStmtKind::Continue => {} // no binding observed
         HirStmtKind::Throw(_) | HirStmtKind::TryCatch(_) | HirStmtKind::TryResources(_) => {} // exception flow — out of scope
         HirStmtKind::Synchronized(_) => {} // lock-guarded body — out of scope
-        HirStmtKind::Defer(_) => {}        // deferred LIFO — out of scope
+        HirStmtKind::Defer(inner) => walk_stmt(t, inner, state), // deferred body still observes bindings
         HirStmtKind::SuperCall(_) => {}    // ctor delegation — out of scope
         HirStmtKind::Unset(_) => {}        // local scope removal — out of scope
         HirStmtKind::NestedItem(_) => {}   // hoisted to top-level by sema
