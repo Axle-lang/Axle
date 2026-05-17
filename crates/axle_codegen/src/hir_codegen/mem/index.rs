@@ -56,6 +56,13 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     if matches!(result_ty, axle_hir::HirType::Bool) {
         super::super::optimization::range_md::attach_bool_storage_range(cg.context, raw);
     }
+    // Same trick for `Char` (i32) — valid Unicode scalars live in
+    // `[0, 0x110000)`, tighter than what LLVM infers from `i32`
+    // alone. Helps fold downstream `c < N` comparisons and lets the
+    // backend prove range-narrowing casts redundant.
+    if matches!(result_ty, axle_hir::HirType::Char) {
+        super::super::optimization::range_md::attach_char_range(cg.context, raw);
+    }
     // TBAA: the array-element load aliases only other accesses to
     // the same primitive class.
     cg.mcg.tbaa.attach_load(cg.context, raw, result_ty);
