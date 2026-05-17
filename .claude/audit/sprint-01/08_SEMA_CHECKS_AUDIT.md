@@ -4,6 +4,7 @@
 > - **C4** (`while (true)` sans break = divergent dans `reachable_return`) — `71462158`
 > - **D2** (bounds propagate mirror form `N < i`) — `c67fbf11`
 > - **D3** (bounds propagate equality narrowing `i == N`) — `c67fbf11`
+> - **E1.defer** (ownership walker descend dans Defer body) — `9871081c`
 >
 > Les sections détaillées restent pour traçabilité.
 

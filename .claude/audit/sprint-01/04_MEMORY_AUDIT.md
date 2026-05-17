@@ -6,6 +6,8 @@
 > - **H-02** (NEXT_HANDLE overflow detection) — `75ccdee9`
 > - **J-01** (axle_shared_alloc HEADER_SIZE + user_size checked_add) — `75ccdee9`
 > - **J-05** (axle_native_throw unregistered-class diagnostic) — `a5f816c4`
+> - **A-05 / C-16** (huge_calloc malloc fallback honore le flag `zeroed`) — `a5a6d8aa`
+> - **E-04** (ownership walker descend dans Defer body) — `9871081c`
 >
 > Les sections détaillées restent pour traçabilité.
 

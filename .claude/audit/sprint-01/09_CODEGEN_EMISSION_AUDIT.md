@@ -6,6 +6,7 @@
 > - **B-1** (`effective_return_type` retourne `Cow<HirType>`) — `0fe393ae`
 > - **B-2** (`function_type` accepte `&[&HirType]`, plus de clone dans `declare`) — `0fe393ae`
 > - **C-5** (`BlockCaches` HashMaps pré-dimensionnées) — `9ec1041a`
+> - **D-6** (`RuntimeCall::build_basic` retourne `Result<BasicValueEnum>` directement) — `4f813cc1`
 >
 > Les sections détaillées restent pour traçabilité.
 
