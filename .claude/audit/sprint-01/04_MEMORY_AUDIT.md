@@ -1,5 +1,14 @@
 # MEMORY_AUDIT — Axle compiler
 
+> **Closed in dev sprint** :
+> - **B-01** (refcount increment overflow saturate-or-abort) — `75ccdee9`
+> - **B-04** (Acquire fence on last refcount drop) — `75ccdee9`
+> - **H-02** (NEXT_HANDLE overflow detection) — `75ccdee9`
+> - **J-01** (axle_shared_alloc HEADER_SIZE + user_size checked_add) — `75ccdee9`
+> - **J-05** (axle_native_throw unregistered-class diagnostic) — `a5f816c4`
+>
+> Les sections détaillées restent pour traçabilité.
+
 > **Périmètre** : runtime memory model end-to-end : arena, refcount, escape, ownership flow, FFI marshal, cleanup chain, mutex/spawn, OOM. Audit basé sur **lecture directe du code** (non délégué à un agent), focus sur les trous qu'aucun des 9 autres audits livrés n'a creusés systématiquement.
 >
 > **Conventions** : sévérité S1 (critique — leak / UB / corruption) / S2 (erreur structurelle) / S3 (warning) / S4 (info).

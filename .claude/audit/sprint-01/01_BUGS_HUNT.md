@@ -3,6 +3,7 @@
 > **Closed in dev sprint** :
 > - **B-05 / F-02** (println bool sext→zext) — `0ebc223e`
 > - **D-07** (termination walker rate self-calls dans Index/Field/StructInit) — `924e7e02`
+> - **A-01 / H-05** (fragile arena expect + Acquire fence on refcount drop) — `a5f816c4` / `75ccdee9`
 >
 > Les sections détaillées restent en place pour traçabilité ; les fixes sont en `main` via `dev`.
 

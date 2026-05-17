@@ -1,5 +1,12 @@
 # SEMA_CHECKS_AUDIT — Axle compiler (v2)
 
+> **Closed in dev sprint** :
+> - **C4** (`while (true)` sans break = divergent dans `reachable_return`) — `71462158`
+> - **D2** (bounds propagate mirror form `N < i`) — `c67fbf11`
+> - **D3** (bounds propagate equality narrowing `i == N`) — `c67fbf11`
+>
+> Les sections détaillées restent pour traçabilité.
+
 > **Périmètre** : checks sémantiques manquants, incomplets ou mal-ordonnés dans `crates/axle_sema/`. Inclut type checking, exception checking, flow analysis, range/bounds, ownership flow, generics/inheritance, stdlib metadata, analyses cross-pass, diagnostics quality, dead error codes.
 >
 > **Version 2** : audit v1 + précisions sur E1/E5 vs MEMORY, ajout de items cross-références BUGS et HIR_OPT.
