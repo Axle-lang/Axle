@@ -117,7 +117,7 @@ pub(crate) struct ModuleCg<'ctx> {
     /// codegen-time so even private globals collapse before the
     /// LLVM `mergefunc` / global-merging pass would catch them.
     pub(crate) cstring_cache: HashMap<String, inkwell::values::PointerValue<'ctx>>,
-    /// TBAA metadata cache (audit 3.1.1). Lazily memoises root /
+    /// TBAA metadata cache. Lazily memoises root /
     /// leaf / access-tag nodes so identical HIR types share the
     /// same metadata identity across the module — LLVM's TBAA
     /// semantics rely on pointer-equality of metadata nodes.
@@ -261,6 +261,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// tail of `functions::emit_body`.
     pub(crate) fn assert_per_function_state_clean(&self) {
         self.state.scopes.assert_clean();
+    }
+
+    /// Build an [`AbiResolver`] borrowing the codegen's `stdlib_meta`.
+    /// Single source of truth so callers stop hand-typing
+    /// `AbiResolver::new(&cg.stdlib_meta)` at every runtime/internal
+    /// symbol resolution site.
+    pub(crate) fn abi(&self) -> crate::abi_resolver::AbiResolver<'_> {
+        crate::abi_resolver::AbiResolver::new(&self.stdlib_meta)
     }
 
     /// Lower a [`HirExpr`] to its LLVM [`BasicValueEnum`].

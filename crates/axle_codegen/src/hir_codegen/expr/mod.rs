@@ -5,12 +5,11 @@
 //! sub-modules (`aggregates/`, `assignment/`, `mem/`, `ops/`,
 //! `loops/`, `concurrency/`, `match_expr` lives here for now).
 //!
-//! The 13 files were collected here by Phase J.1 of the codegen
-//! audit reorg: before the move they were flat at the
-//! `hir_codegen/` root, mixed in with unrelated foundational
-//! files (`types.rs`, `slot.rs`, …). Filenames are preserved
-//! verbatim except `dispatch_expr.rs` → `dispatcher.rs` which
-//! reads better at the new path.
+//! The 13 files were collected here from the `hir_codegen/` root
+//! where they had been mixed in with unrelated foundational files
+//! (`types.rs`, `slot.rs`, …). Filenames are preserved verbatim
+//! except `dispatch_expr.rs` → `dispatcher.rs` which reads better
+//! at the new path.
 
 pub mod args;
 pub mod calls;

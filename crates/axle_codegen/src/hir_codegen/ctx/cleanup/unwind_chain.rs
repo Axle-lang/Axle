@@ -9,8 +9,8 @@
 //! sequences in `exceptions::throw_stmt`,
 //! `exceptions::unwind::emit_unwind_propagation`, and
 //! `exceptions::unwind::rethrow_exception`. A future fourth step
-//! (the audit notes "release arena_refs locaux" as a candidate) now
-//! lands in exactly one place.
+//! (e.g. "release arena_refs locaux") now lands in exactly one
+//! place.
 //!
 //! NOTE on ordering: this helper preserves the **cleanups-first**
 //! order that all three unwind sites used. The clean-exit chain in

@@ -1,8 +1,7 @@
 //! Codegen configuration knobs — `OptLevel`, `MetadataFlags`.
 //!
-//! Extracted from `compiler.rs` (audit V2 phase 2) so the main
-//! file stays focused on the `Compiler` builder + its `compile_*`
-//! entry points.
+//! Extracted from `compiler.rs` so the main file stays focused on
+//! the `Compiler` builder + its `compile_*` entry points.
 
 /// IR optimization level requested by the caller. `O0` skips every
 /// IR pass and matches the legacy behaviour; the higher levels are
@@ -91,15 +90,16 @@ impl OptLevel {
 }
 
 /// On/off table for emitting LLVM-level optimisation hints
-/// (metadata + attributes). Audit §7.4.
+/// (metadata + attributes).
 ///
-/// Constructors live ahead of their first call site (P1+), so the
+/// Constructors live ahead of their first call site, so the
 /// `unused` lint would otherwise fire — the struct is the public
-/// surface the audit's later phases plug into.
+/// surface later phases plug into.
 ///
-/// Pinning every flag to `false` reproduces today's behaviour: nothing
-/// in `optimization/` actually flips them on yet (P1+ does). The struct
-/// lives so call sites can already accept it without further churn.
+/// Pinning every flag to `false` reproduces today's behaviour:
+/// nothing in `optimization/` actually flips them on yet. The
+/// struct lives so call sites can already accept it without further
+/// churn.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MetadataFlags {
     pub tbaa: bool,
@@ -112,7 +112,7 @@ pub struct MetadataFlags {
     pub fast_math: bool,
 }
 
-#[allow(dead_code)] // Audited for future use — wired in P1+.
+#[allow(dead_code)] // Reserved for future use.
 impl MetadataFlags {
     /// Every flag off — exact pre-refonte behaviour.
     pub const fn all_off() -> Self {
@@ -128,9 +128,9 @@ impl MetadataFlags {
         }
     }
 
-    /// Audit §7.4 preset for a given `OptLevel`. P0.3 keeps the table
-    /// fully off so this commit is iso-comportement; later phases will
-    /// populate the higher levels here.
+    /// Preset for a given `OptLevel`. The table is kept fully off
+    /// today (iso-comportement); later phases will populate the
+    /// higher levels here.
     pub fn for_opt_level(_level: OptLevel) -> Self {
         Self::all_off()
     }

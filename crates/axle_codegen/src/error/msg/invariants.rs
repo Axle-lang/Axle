@@ -94,11 +94,10 @@ pub const ARGV_PARAM_MISSING: &str = "thunk missing argv parameter";
 // ── "Unlowered HIR variant leaked past sema" markers.
 //
 // Sema's `checks::unsupported_features` rejects each of these with a
-// pointed E0700-E0706 diagnostic (audit `AXLE_HIR_AUDIT_REPORT.md`
-// §4.6 / §6.1). The codegen sites below fire `internal_err(*)` only
-// in the event the check was bypassed (test fixture that builds HIR
-// directly, or a sema regression that forgets to run the check) —
-// users never see them in normal compilation.
+// pointed E0700-E0706 diagnostic. The codegen sites below fire
+// `internal_err(*)` only in the event the check was bypassed (test
+// fixture that builds HIR directly, or a sema regression that forgets
+// to run the check) — users never see them in normal compilation.
 
 pub const LAMBDA_LEAKED_PAST_SEMA: &str =
     "HirExprKind::Lambda reached codegen — sema's `checks::unsupported_features` \
@@ -150,6 +149,9 @@ pub const SPAWN_NOT_DIRECT_CALL: &str =
      closure capture not yet implemented";
 pub const SPAWN_NATIVE_FN: &str = "spawn on a `native` function is not supported — the Rust-side \
      ABI does not match the thunk's GEP-based unpack convention";
+pub const SPAWN_CTOR_CLASS_LOOKUP_MISS: &str =
+    "spawn ctor thunk: class id resolves to no HirTypeDef::Class — codegen \
+     cannot stamp the __type_id slot without a class layout";
 
 pub const STRING_CONCAT_EMPTY: &str =
     "StringConcat reached codegen with no parts — sema invariant violated \
@@ -247,6 +249,8 @@ pub const FOR_OF_RANGE_NO_INSERT_BLOCK: &str = "for_of_range: no insert block";
 pub const FOR_OF_RANGE_DESTRUCTURE_UNSUPPORTED: &str =
     "destructuring for-of over Range is not supported";
 pub const FOR_OF_RANGE_NOT_RANGEBINARY: &str = "for_of_range iterable is not a RangeBinary";
+pub const FOR_OF_RANGE_INDUCTION_UNBOUND: &str =
+    "for_of_range: induction local must be bound when lowering the loop exit";
 
 /// `set_metadata` for `!llvm.loop` failed — wraps the inkwell error
 /// so the diagnostic carries the underlying cause.

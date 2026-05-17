@@ -1,9 +1,8 @@
 //! Leaf-expression lowerings.
 //!
-//! Phase E.1-E.3 of the codegen-audit reorg pulled the leaf
-//! cases out of `expr/dispatcher.rs` so the dispatcher narrows
-//! to a pure `match HirExprKind` router. The leaves split by
-//! shape:
+//! Leaf cases were pulled out of `expr/dispatcher.rs` so the
+//! dispatcher narrows to a pure `match HirExprKind` router. The
+//! leaves split by shape:
 //!
 //!   * `literals` — `IntLiteral` / `FloatLiteral`. The 1-line
 //!     `BoolLiteral` / `CharLiteral` / `NullLiteral` cases

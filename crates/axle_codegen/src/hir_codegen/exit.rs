@@ -32,7 +32,7 @@
 //! arena_reset would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
 
-use super::optimization::lifetime_intrinsics as lifetime;
+use super::optimization::lifetime;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use inkwell::values::BasicValueEnum;

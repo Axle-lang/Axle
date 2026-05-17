@@ -1,8 +1,8 @@
 //! Centralised LLVM attribute attachment API.
 //!
-//! Before the codegen-audit refactor (Phase A) the same `kind_id`
-//! lookup + `create_enum_attribute` + `add_attribute` dance was
-//! duplicated across **seven** modules:
+//! Previously the same `kind_id` lookup +
+//! `create_enum_attribute` + `add_attribute` dance was duplicated
+//! across **seven** modules:
 //! `inline_hint.rs`, `param_attrs.rs` (legacy), `optimization/llvm_attrs.rs`
 //! (the dormant centraliser), `optimization/fn_attrs.rs`,
 //! `optimization/param_attrs/{aliasing,nullness}.rs`,

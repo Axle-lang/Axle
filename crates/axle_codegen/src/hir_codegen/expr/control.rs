@@ -3,7 +3,6 @@
 //! All three produce a value and are lowered as basic-block
 //! diamonds with a phi at the merge.
 
-use super::super::optimization::branch_weights::{self, BranchProfile};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -69,13 +68,9 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
         .mcg
         .builder
         .build_is_null(lhs_ptr, labels::LL_COALESCE_IS_NULL)?;
-    let br = cg
-        .mcg
+    cg.mcg
         .builder
         .build_conditional_branch(is_null, coalesce_bb, merge_bb)?;
-    // The null path (the rare case) is taken on `true`; hint LLVM so
-    // CFG layout pushes the coalesce block out of the hot path.
-    branch_weights::attach(cg.context, br, BranchProfile::NullableRareCheck);
 
     // Coalesce branch — evaluate the fallback. Capture the actual
     // exit block (sub-expressions may push their own diamonds)

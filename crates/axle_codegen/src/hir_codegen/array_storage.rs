@@ -21,9 +21,9 @@ use axle_hir::{HirLValue, HirType};
 /// shapes (locals, fields, derefs) follow the natural HIR mapping
 /// because the alloca / GEP was emitted with that exact type.
 ///
-/// Audit Phase F4 co-located this with the [`narrow_to_hir`] /
-/// [`widen_to_storage`] pair so all "is this an array-element write?"
-/// decisions live next to the widening helpers they gate. Callers
+/// Co-located with the [`narrow_to_hir`] / [`widen_to_storage`] pair
+/// so all "is this an array-element write?" decisions live next to
+/// the widening helpers they gate. Callers
 /// (`assignment::assign`, `assignment::compound`,
 /// `assignment::inc_dec`) ask this before invoking
 /// [`widen_to_storage`].

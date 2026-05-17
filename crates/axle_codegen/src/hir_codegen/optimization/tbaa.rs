@@ -1,7 +1,6 @@
 //! Type-Based Alias Analysis metadata (`!tbaa`).
 //!
-//! Audit item 3.1.1 — the largest single perf lever in the audit
-//! (5-10 % on cache-friendly workloads). Without TBAA, LLVM must
+//! 5-10 % win on cache-friendly workloads. Without TBAA, LLVM must
 //! assume every load aliases every store, which kills CSE / LICM /
 //! vectorisation in tight loops.
 //!
@@ -25,12 +24,11 @@
 //!
 //! Struct-field offsets (the hierarchical TBAA) are deferred — they
 //! buy further wins on aggregate-heavy code but require registering
-//! the layout for every user type, which the audit tracks under
-//! 3.1.1.b. Today the helper degrades structs to the generic
-//! pointer leaf, which is still strictly better than no TBAA.
+//! the layout for every user type. Today the helper degrades
+//! structs to the generic pointer leaf, which is still strictly
+//! better than no TBAA.
 //!
-//! Scoped `!noalias` (audit 3.1.2) extends this in P2.3 once
-//! `analysis::aliasing` lands (P4.3).
+//! Scoped `!noalias` extends this once `analysis::aliasing` lands.
 
 use axle_hir::HirType;
 use inkwell::context::Context;

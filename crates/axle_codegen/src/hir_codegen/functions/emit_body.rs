@@ -43,10 +43,10 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
 
     // The implicit `self` parameter is recorded directly on
     // `HirFunctionKind::{Method, Constructor, Destructor}` — read it
-    // there rather than guessing via `params.first()`. Audit §4.3:
-    // `params.first()` is fragile (any future change to param layout
-    // would silently misroute `this`) and unnecessary (the data
-    // already lives on `f.kind`).
+    // there rather than guessing via `params.first()` — that would be
+    // fragile (any future change to param layout would silently
+    // misroute `this`) and unnecessary (the data already lives on
+    // `f.kind`).
     emit.state.bindings.current_this = f.kind.self_param().map(|p| p.0);
     emit.state.bindings.current_class = f.kind.class().map(|tid| tid.0);
     // Snapshot the function's FP mode so every `build_float_*`
@@ -70,7 +70,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // `HirFunction::uses_arena`. Mirror the flag onto the per-fn
     // `EmitState` slot so `emit_arena_reset_if_used` reads a single
     // `bool` instead of dereferencing through `cg.hir.functions[i]`
-    // at every exit path. Audit `AXLE_HIR_AUDIT_REPORT.md` §3.1.
+    // at every exit path.
     emit.state.bindings.current_fn_uses_arena = f.uses_arena;
 
     bind_parameters(&mut emit, llvm_fn, f)?;

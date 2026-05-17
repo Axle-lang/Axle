@@ -73,16 +73,16 @@ fn apply_purity_attrs<'ctx, 'hir>(
     if info.no_sync {
         attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_NOSYNC);
     }
-    // `memory(none)` (audit 3.2.14) needs the typed-attribute kind
-    // ID — inkwell 0.5 exposes it via the legacy `readnone` enum
-    // attribute, which LLVM still accepts as the conservative
-    // single-bit form. Once inkwell ships the `MemoryEffects`
-    // builder we'll switch to the typed `memory(none)`.
+    // `memory(none)` needs the typed-attribute kind ID — inkwell 0.5
+    // exposes it via the legacy `readnone` enum attribute, which LLVM
+    // still accepts as the conservative single-bit form. Once inkwell
+    // ships the `MemoryEffects` builder we'll switch to the typed
+    // `memory(none)`.
     if matches!(info.memory_effect, axle_hir::analysis::MemoryEffect::None) {
         attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_READNONE);
     }
-    // Termination flags drive `willreturn` / `mustprogress` (audit
-    // 3.2.17, 3.2.18). Filled by `analysis::termination`.
+    // Termination flags drive `willreturn` / `mustprogress`. Filled
+    // by `analysis::termination`.
     if let Some(term) = cg.hir.termination.get(&f.id) {
         if term.will_return {
             attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_WILLRETURN);

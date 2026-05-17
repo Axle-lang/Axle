@@ -1,20 +1,19 @@
 //! Function-level LLVM attributes beyond the existing `alwaysinline`.
 //!
-//! P1.7 ships the cost-based `inlinehint` deriver (audit 3.2.22): the
-//! existing [`inline_hint::apply_if_trivial`] keeps stamping
-//! `alwaysinline` on the narrow "single-return-leaf" shape, and this
-//! module layers `inlinehint` over the slightly-bigger functions
-//! whose bodies are still short enough that inlining is usually a
-//! win. LLVM treats the attribute as a soft suggestion: it raises the
-//! inliner's threshold at `-O1+` without forcing the call.
+//! Ships the cost-based `inlinehint` deriver: the existing
+//! [`inline_hint::apply_if_trivial`] keeps stamping `alwaysinline`
+//! on the narrow "single-return-leaf" shape, and this module layers
+//! `inlinehint` over the slightly-bigger functions whose bodies are
+//! still short enough that inlining is usually a win. LLVM treats
+//! the attribute as a soft suggestion: it raises the inliner's
+//! threshold at `-O1+` without forcing the call.
 //!
-//! `noinline` (audit 3.2.23) is gated on a future `@noinline` HIR
-//! annotation. The plumbing is here as a stub so the call site in
+//! `noinline` is gated on a future `@noinline` HIR annotation. The
+//! plumbing is here as a stub so the call site in
 //! `functions::declare` doesn't churn when the annotation lands.
 //!
-//! `cold` / `hot` (audit 3.2.21) and `willreturn` / `mustprogress`
-//! (audit 3.2.17 / 3.2.18) come from analyses that ship in P1.6 +
-//! P4 — left out of this commit on purpose.
+//! `cold` / `hot` and `willreturn` / `mustprogress` come from
+//! analyses that ship later — left out of this commit on purpose.
 //!
 //! [`inline_hint::apply_if_trivial`]: super::super::inline_hint::apply_if_trivial
 

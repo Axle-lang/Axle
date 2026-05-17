@@ -72,8 +72,7 @@ fn build_induction_inc<'ctx, 'hir>(
 /// `transforms::array_idioms` pass rewrites the matching `for-of`
 /// shapes into [`HirStmtKind::ArrayFill`] / [`HirStmtKind::ArrayCopy`]
 /// before codegen runs, and the dispatcher routes those directly to
-/// [`super::array_fill`] / [`super::array_copy`]. Audit
-/// `AXLE_HIR_AUDIT_REPORT.md` §3.5.
+/// [`super::array_fill`] / [`super::array_copy`].
 pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     pattern: &axle_hir::HirForPattern,
@@ -113,9 +112,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // header) is dead overhead at -O0. The decision was previously
     // computed by re-walking the body at codegen time
     // (`body_contains_outer_continue`); it now arrives as a
-    // parameter, populated by sema's
-    // `analysis::loop_shape::run`. Audit
-    // `AXLE_HIR_AUDIT_REPORT.md` §3.3.
+    // parameter, populated by sema's `analysis::loop_shape::run`.
     let body_has_continue = body_has_outer_continue;
     let update_bb = if body_has_continue {
         Some(
@@ -180,14 +177,12 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     phi.add_incoming(&[(&lo_val, preheader_bb), (&next_value, increment_bb)]);
 
     // The induction variable is out of scope past the loop exit.
-    // `expect` rather than `remove`-and-discard so a future
-    // refactor that recycles LocalIds (or skips the bind) surfaces
-    // immediately rather than corrupting an unrelated slot.
-    cg.state
-        .bindings
-        .locals
-        .remove(&local_id.0)
-        .expect("for-of-range induction local must be bound");
+    // Surface the binding miss as an internal_err rather than panicking
+    // — a future refactor that recycles LocalIds (or skips the bind) gets a
+    // diagnostic instead of a release-mode crash.
+    if cg.state.bindings.locals.remove(&local_id.0).is_none() {
+        return Err(internal_err(msg::FOR_OF_RANGE_INDUCTION_UNBOUND));
+    }
     cg.state.bindings.nonneg_locals.remove(&local_id.0);
     cg.mcg.builder.position_at_end(exit_bb);
     Ok(())
@@ -197,7 +192,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
 // retired here — the analysis lives at sema as
 // `axle_sema::hir_builder::analysis::loop_shape::run`, and the
 // boolean flows in via `for_of_range`'s `body_has_outer_continue`
-// parameter. Audit `AXLE_HIR_AUDIT_REPORT.md` §3.3.
+// parameter.
 
 /// Step 1 — destructure for-of pattern + RangeBinary iterable.
 /// Sema must only route a RangeBinary to this lowering, so a

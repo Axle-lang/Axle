@@ -14,8 +14,8 @@
 //!
 //! Both paths run [`Compiler::run_ir_passes`] on the linked module
 //! so cross-module inlining / IPO fire on the unified output (a
-//! no-op at -O0). Extracted from `compiler.rs` (audit V2 phase 2)
-//! to slim the main file down to its public-API surface.
+//! no-op at -O0). Extracted from `compiler.rs` to slim the main
+//! file down to its public-API surface.
 
 use inkwell::context::Context;
 

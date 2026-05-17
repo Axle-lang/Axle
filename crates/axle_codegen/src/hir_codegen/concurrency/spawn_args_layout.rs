@@ -1,6 +1,6 @@
 //! Shared LLVM struct layout used by both sides of a `spawn` site.
 //!
-//! Audit Phase H. Previously [`super::spawn::pack_args`] called
+//! Previously [`super::spawn::pack_args`] called
 //! `cg.context.struct_type(arg_llvm_tys, false)` at the spawn site to
 //! materialise the heap args struct, and [`super::thunk::unpack_args`]
 //! called the *same* expression independently inside the thunk to

@@ -53,8 +53,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 /// unnamed_addr`. `build_global_string_ptr` already gives us
 /// `internal` linkage by default, but neither the constant flag nor
 /// `unnamed_addr` are set — together they let lld fold equal-content
-/// globals across translation units (audit measured ~10-20 % drop in
-/// release binary size).
+/// globals across translation units (measurable drop in release
+/// binary size, especially on string-heavy programs).
 fn mark_string_global(global: GlobalValue<'_>) {
     global.set_constant(true);
     global.set_unnamed_address(UnnamedAddress::Global);

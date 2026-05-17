@@ -1,13 +1,11 @@
 //! Runtime helper machinery.
 //!
-//! Phase J.3 of the codegen-audit reorg moved here:
+//! Moved here:
 //! * `call_builder.rs` (was `runtime_call.rs`) — the `RuntimeCall`
-//!   builder + `emit_panic_msg` + `emit_runtime_guard` (audit
-//!   §3.7's generic guard added in PG).
+//!   builder + `emit_panic_msg` + `emit_runtime_guard`.
 //! * `synchronized.rs` — `synchronized` mutex lock/unlock with
-//!   `Cleanup::MutexUnlock` registration. The audit's §3.13
-//!   follow-up (extract `emit_cleanup` dispatcher into
-//!   `ctx/cleanup/`) is queued for PF.6.
+//!   `Cleanup::MutexUnlock` registration. Extracting `emit_cleanup`
+//!   dispatcher into `ctx/cleanup/` is a follow-up.
 
 pub mod call_builder;
 pub mod synchronized;

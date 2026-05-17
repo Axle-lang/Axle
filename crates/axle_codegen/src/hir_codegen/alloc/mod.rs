@@ -1,8 +1,8 @@
 //! Allocation primitives — stack, heap, free, refcount.
 //!
-//! Phase J.2 of the codegen-audit reorg gathered the four flat
-//! files (`alloca.rs`, `allocation.rs`, `free_stmt.rs`,
-//! `refcount.rs`) under one folder to reflect their shared concern:
+//! Gathered the four flat files (`alloca.rs`, `allocation.rs`,
+//! `free_stmt.rs`, `refcount.rs`) under one folder to reflect their
+//! shared concern:
 //! every entry here either reserves storage, releases it, or
 //! adjusts a refcount tied to a heap-allocated value. Filenames
 //! shortened (`alloca` → `stack`, `allocation` → `heap`, `free_stmt`

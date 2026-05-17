@@ -43,26 +43,30 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         target_depth: usize,
     ) -> Result<(), CodegenError> {
-        let mut to_emit = self.current_cleanup_depth().saturating_sub(target_depth);
+        let to_emit = self.current_cleanup_depth().saturating_sub(target_depth);
         if to_emit == 0 {
             return Ok(());
         }
-        let frames: Vec<Vec<Cleanup<'ctx>>> = self
-            .state
-            .scopes
-            .cleanup_stack
-            .iter()
-            .rev()
-            .cloned()
-            .collect();
-        for frame in frames {
+        // Collect the `to_emit` cleanups by value (Cleanup is Copy) so the
+        // `emit_cleanup` call below — which takes `&mut self` — doesn't
+        // overlap with the borrow on `self.state.scopes.cleanup_stack`.
+        // Replaces a former `Vec<Vec<Cleanup>>::clone()` of the whole
+        // stack: same allocation count, smaller payload (one flat Vec of
+        // `Copy` enum values vs nested Vec clones).
+        let mut pending: Vec<Cleanup<'ctx>> = Vec::with_capacity(to_emit);
+        for frame in self.state.scopes.cleanup_stack.iter().rev() {
             for cleanup in frame.iter().rev() {
-                if to_emit == 0 {
-                    return Ok(());
+                if pending.len() == to_emit {
+                    break;
                 }
-                super::cleanup::emit_cleanup(self, *cleanup)?;
-                to_emit -= 1;
+                pending.push(*cleanup);
             }
+            if pending.len() == to_emit {
+                break;
+            }
+        }
+        for cleanup in pending {
+            super::cleanup::emit_cleanup(self, cleanup)?;
         }
         Ok(())
     }

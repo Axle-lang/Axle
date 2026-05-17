@@ -18,12 +18,12 @@
 //!    `emit_pending_cleanups` → `flush_pending_defers` →
 //!    `emit_arena_reset_if_used` → terminator. The `cleanups-first`
 //!    ordering predates the clean-exit factorisation; consolidating
-//!    on the same order is a follow-up flagged by the audit but
-//!    deliberately out of scope here (would be a behavioural change).
+//!    on the same order is a follow-up deliberately out of scope
+//!    here (would be a behavioural change).
 //!
 //! [`unwind_chain::run`] captures shape #2 in one helper so the
-//! three unwind sites stop hand-rolling the sequence; the audit
-//! warns that adding a fourth step (e.g. "release arena_refs
+//! three unwind sites stop hand-rolling the sequence; adding a
+//! fourth step (e.g. "release arena_refs
 //! locaux") would otherwise have to land in three places.
 
 pub(crate) mod dispatch;

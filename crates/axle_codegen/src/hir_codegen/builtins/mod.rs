@@ -36,7 +36,7 @@ enum Builtin {
     Now,
     /// `abs(x)` — synthesised by sema's `transforms::peephole::run`
     /// from the `let v = x % c; if v < 0 { v = -v; }` shape, lowered
-    /// here to `@llvm.abs.iN`. Audit `AXLE_HIR_AUDIT_REPORT.md` §3.4.
+    /// here to `@llvm.abs.iN`.
     Abs,
 }
 
@@ -82,8 +82,7 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
 /// a positive literal divisor, so the result range
 /// `[-(c-1), c-1]` never reaches `INT_MIN` and the poison flag is
 /// trivially safe — same justification as the retired
-/// codegen-side `srem_abs_peephole`. Audit
-/// `AXLE_HIR_AUDIT_REPORT.md` §3.4.
+/// codegen-side `srem_abs_peephole`.
 fn emit_abs<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
@@ -311,7 +310,7 @@ mod tests {
         hir.push_function(empty_function("f", stmts, HirType::Unit));
         let ctx = Context::create();
         let errs = compile_hir_to_module(&hir, &ctx, "t").unwrap_err();
-        // F-30: assert against the structured `Internal` variant +
+        // Assert against the structured `Internal` variant +
         // its message text, not a `format!("{:?}", e)` Debug round-trip.
         // The original test would silently keep passing if the
         // CodegenError variant rename, since `{:?}` re-emits whatever

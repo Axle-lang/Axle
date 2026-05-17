@@ -11,7 +11,7 @@
 //! (`axle_sema::hir_builder::analysis::inline_decision::run`) and
 //! is stamped on `HirFunction.inline_hint`. This file reads the
 //! stamp and applies the matching LLVM attribute — no HIR-shape
-//! inspection. Audit V2 phase 4 #21 — "codegen reads, sema decides".
+//! inspection — "codegen reads, sema decides".
 
 use super::super::ctx::attr;
 use axle_hir::{HirFunction, InlineHint};

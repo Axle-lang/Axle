@@ -11,9 +11,8 @@
 //! fields are LLVM constants, which skips the alloca + 3 stores +
 //! load round-trip a `0..10` literal would otherwise pay at -O0.
 //!
-//! Until this commit the lowering lived in `stubs.rs` despite being
-//! production code — the rename addresses that misnomer (codegen
-//! audit §3.3).
+//! Until this commit the lowering lived in `stubs.rs` despite
+//! being production code — the rename addresses that misnomer.
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
