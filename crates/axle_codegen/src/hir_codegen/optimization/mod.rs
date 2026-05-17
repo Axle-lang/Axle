@@ -12,19 +12,22 @@
 //!
 //! ```text
 //!   optimization/
-//!     param_attrs/      — per-param derivers (nullness, aliasing, safety)
+//!     param_attrs/      — per-param derivers (nullness, aliasing)
 //!     fn_attrs          — function-level (cold/hot/inlinehint/noinline)
 //!     runtime_attrs     — runtime-helper catalogue
-//!     fast_math         — FpMode + builder hooks (3.1.14)
-//!     tail_call         — site.set_tail_call (3.2.27, 3.3.14)
-//!     branch_weights    — !prof attacher (3.1.5)
-//!     tbaa              — TbaaTree + StructTbaa (3.1.1, 3.1.2)
-//!     range_md          — !range on loaded scalars (3.1.3)
-//!     invariant_md      — !invariant.load + @llvm.invariant.* (3.1.4, 3.1.10-11)
-//!     nonnull_md        — !nonnull on loads (3.1.32, etc.)
-//!     align_md          — !align on memory ops (3.1.18, 3.1.33)
-//!     lifetime          — @llvm.lifetime.start/end (3.1.8, 3.1.9)
+//!     fast_math         — FpMode + builder hooks
+//!     branch_weights    — !prof attacher
+//!     tbaa              — TbaaTree + StructTbaa
+//!     range_md          — !range on loaded scalars
+//!     invariant_md      — !invariant.load + @llvm.invariant.*
+//!     nonnull_md        — !nonnull on loads
+//!     align_md          — !align on memory ops
+//!     lifetime          — @llvm.lifetime.start/end
 //! ```
+//!
+//! Tail-call emission (set_tail_call) lives directly on the call
+//! site (see `expr::calls`); the previous reserved `tail_call` stub
+//! was retired.
 
 pub mod align_md;
 pub mod branch_weights;
@@ -37,5 +40,4 @@ pub mod nonnull_md;
 pub mod param_attrs;
 pub mod range_md;
 pub mod runtime_attrs;
-pub mod tail_call;
 pub mod tbaa;
