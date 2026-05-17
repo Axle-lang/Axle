@@ -21,7 +21,6 @@
 //! "dead code goes away"; if a catch arm has a side-effect the
 //! programmer relied on running, the body wasn't dead.
 
-use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut};
 use axle_hir::{
     FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
@@ -61,8 +60,9 @@ impl<'a> HirVisitMut for TryElider<'a> {
         walk_hir_stmt_mut(self, stmt);
         if let HirStmtKind::TryCatch(tc) = &mut stmt.kind {
             if !block_can_throw(&tc.try_block, self.may_throw) {
+                let placeholder_span = tc.try_block.span;
                 let body =
-                    std::mem::replace(&mut tc.try_block, HirBlock::new(vec![], Span::dummy()));
+                    std::mem::replace(&mut tc.try_block, HirBlock::new(vec![], placeholder_span));
                 stmt.kind = HirStmtKind::Block(body);
             }
         }
@@ -134,6 +134,7 @@ impl<'a> HirVisit for ThrowScanner<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
         HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType,
