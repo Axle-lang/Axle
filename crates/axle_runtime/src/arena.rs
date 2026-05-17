@@ -301,19 +301,18 @@ pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
                 }
             }
             // No active chunk or the active one is full: recycle from
-            // freelist (or allocate fresh) and reset its legacy cursor.
+            // freelist (or allocate fresh), serve the request directly
+            // off the fresh chunk, then move it onto the active stack.
+            // Doing the allocation before the push avoids the previous
+            // `.last_mut().expect(…)` round-trip — that expect was
+            // unreachable but fragile to maintain.
             let mut fresh = state.freelist.pop().unwrap_or_else(ArenaChunk::new);
             fresh.reset_legacy_cursor();
-            state.chunks.push(fresh);
-            // SAFETY: a freshly recycled chunk is always large enough
-            // for one ≤CHUNK_SIZE allocation (`size <= CHUNK_SIZE`
-            // was checked above).
-            state
-                .chunks
-                .last_mut()
-                .expect("just-pushed chunk must be present")
+            let p = fresh
                 .legacy_try_alloc(size)
-                .expect("fresh chunk must accommodate one ≤CHUNK_SIZE allocation")
+                .expect("fresh chunk must accommodate one ≤CHUNK_SIZE allocation");
+            state.chunks.push(fresh);
+            p
         })
     }
 }

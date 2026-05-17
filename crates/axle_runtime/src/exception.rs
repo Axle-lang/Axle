@@ -230,17 +230,34 @@ pub unsafe extern "C" fn axle_native_throw(
     // what `HirTypeDef::Class.name` carries). Strip everything up to
     // and including the last `::` before the lookup so both spellings
     // resolve to the same id.
-    let class_id = if class_name_ptr.is_null() {
-        u32::MAX
+    let (class_id, unknown_class) = if class_name_ptr.is_null() {
+        (u32::MAX, false)
     } else {
         match CStr::from_ptr(class_name_ptr).to_str() {
             Ok(name) => {
                 let short = name.rsplit("::").next().unwrap_or(name);
-                registry().lock().get(short).copied().unwrap_or(u32::MAX)
+                match registry().lock().get(short).copied() {
+                    Some(id) => (id, false),
+                    // Registry miss: the dispatch chain will skip every
+                    // user `catch` and unwind into
+                    // `axle_unhandled_exception`. Surface a dedicated
+                    // diagnostic so the developer sees *why* their catch
+                    // arm didn't fire — the generic message below loses
+                    // the "registration mismatch" signal otherwise.
+                    None => {
+                        eprintln!(
+                            "axle: native throw of unregistered exception class `{}` — \
+                             ensure axle_register_exception_class was called for it",
+                            short
+                        );
+                        (u32::MAX, true)
+                    }
+                }
             }
-            Err(_) => u32::MAX,
+            Err(_) => (u32::MAX, false),
         }
     };
+    let _ = unknown_class;
     // Mirror the diagnostic on stderr regardless of catch outcome —
     // every native error gets at least one visible trace.
     let class = if class_name_ptr.is_null() {

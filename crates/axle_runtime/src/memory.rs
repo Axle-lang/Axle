@@ -125,8 +125,23 @@ pub unsafe extern "C" fn __axle_runtime_huge_calloc(nmemb: usize, size: usize) -
 /// 3. Manual prefault loop — belt-and-braces single-byte volatile
 ///    write per 2 MiB chunk. Covers pre-5.14 kernels and exotic
 ///    configs where `MADV_POPULATE_WRITE` no-ops.
+///
+/// Last-resort fallback when every `mmap` attempt in `mmap_aligned`
+/// fails. `libc::malloc` doesn't zero its result, so a caller that
+/// reached us through `__axle_runtime_huge_calloc` would otherwise
+/// silently get garbage memory. Honour the calloc semantics with an
+/// explicit `write_bytes` on the way out.
 #[cfg(target_os = "linux")]
-unsafe fn mmap_aligned(size: usize, _zeroed: bool) -> *mut c_void {
+unsafe fn malloc_fallback(size: usize, zeroed: bool) -> *mut c_void {
+    let p = libc::malloc(size);
+    if zeroed && !p.is_null() {
+        std::ptr::write_bytes(p as *mut u8, 0, size);
+    }
+    p as *mut c_void
+}
+
+#[cfg(target_os = "linux")]
+unsafe fn mmap_aligned(size: usize, zeroed: bool) -> *mut c_void {
     let aligned_size = (size + HUGE_THRESHOLD - 1) & !(HUGE_THRESHOLD - 1);
 
     // Fast path: ask for the exact aligned size and check whether
@@ -141,7 +156,7 @@ unsafe fn mmap_aligned(size: usize, _zeroed: bool) -> *mut c_void {
         0,
     );
     if ptr == libc::MAP_FAILED {
-        return libc::malloc(size) as *mut c_void;
+        return malloc_fallback(size, zeroed);
     }
     if (ptr as usize) & (HUGE_THRESHOLD - 1) == 0 {
         apply_huge_hints(ptr, aligned_size);
@@ -166,7 +181,7 @@ unsafe fn mmap_aligned(size: usize, _zeroed: bool) -> *mut c_void {
         // Both mmaps failed — fall through to libc malloc as a
         // last-resort. The caller still gets a valid pointer; we
         // just lose the huge-page guarantee for this allocation.
-        return libc::malloc(size) as *mut c_void;
+        return malloc_fallback(size, zeroed);
     }
 
     let raw_addr = raw as usize;
