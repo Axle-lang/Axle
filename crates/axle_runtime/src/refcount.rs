@@ -21,13 +21,9 @@
 //! `size`.  The `user_ptr - HEADER_SIZE` arithmetic is sound as long as the
 //! pointer originated from `axle_shared_alloc`.
 
+use axle_common::limits::{SHARED_ALIGN as ALIGN, SHARED_HEADER_SIZE as HEADER_SIZE};
 use std::alloc::{alloc, dealloc, Layout};
 use std::sync::atomic::{AtomicU64, Ordering};
-
-/// Byte size of the refcount header that precedes every shared object.
-const HEADER_SIZE: usize = 16;
-/// Alignment for shared allocations (covers AtomicU64 + any user struct).
-const ALIGN: usize = 16;
 
 #[repr(C)]
 struct Header {

@@ -40,12 +40,8 @@
 //!   don't expose. Until those targets need it, libc fallback is
 //!   the safer baseline.
 
+use axle_common::limits::HUGE_PAGE_THRESHOLD as HUGE_THRESHOLD;
 use std::os::raw::c_void;
-
-/// Allocator threshold matching `axle_common::abi::symbol::HINT_HUGE_PAGES_MIN_BYTES`.
-/// Kept as a private constant here so the runtime stays standalone
-/// (no `axle_common` dep — the runtime is the bottom of the stack).
-const HUGE_THRESHOLD: usize = 2 * 1024 * 1024;
 
 /// Drop-in `malloc(size)` replacement for codegen-emitted heap
 /// allocations whose size is statically known at codegen time.

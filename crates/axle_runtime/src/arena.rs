@@ -56,17 +56,10 @@ use std::alloc::{alloc, dealloc, Layout};
 use std::cell::UnsafeCell;
 use std::ptr;
 
-/// Size of a single arena chunk in bytes (64 KiB).
-const CHUNK_SIZE: usize = 64 * 1024;
-/// Alignment used for every arena allocation. **Must stay in lock-
-/// step with `axle_common::abi::symbol::ARENA_ALIGN`** — codegen
-/// emits the mask `~(ARENA_ALIGN - 1)` directly in the inlined
-/// fast-path, so a divergence would corrupt every allocation.
-/// The pairing is checked at unit-test time (see `tests::abi_align_matches`)
-/// rather than via a const-assert because `axle_runtime` only has
-/// `axle_common` as a build-dependency — we do not want to pull it
-/// in as a runtime dependency just to evaluate one constant.
-const ALIGN: usize = 16;
+/// Re-exports of the canonical limits from `axle_common::limits` so
+/// in-file call sites read the same short identifiers they always
+/// have. Single source of truth for both runtime and codegen.
+use axle_common::limits::{ARENA_ALIGN as ALIGN, ARENA_CHUNK_SIZE as CHUNK_SIZE};
 
 // ── Chunk ────────────────────────────────────────────────────────────────────
 

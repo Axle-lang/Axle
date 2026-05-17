@@ -20,7 +20,7 @@ use axle_hir::{HirProgram, HirType, ParamAbiAttrs};
 
 /// Stamp `abi_attrs` on every parameter of every function in
 /// `program`.
-pub fn run(program: &mut HirProgram) {
+pub fn compute(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         for p in f.params.iter_mut() {
             p.abi_attrs = derive(&p.ty);

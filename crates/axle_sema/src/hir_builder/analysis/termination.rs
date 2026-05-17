@@ -30,7 +30,7 @@ use axle_hir::{
     HirStmtKind,
 };
 
-pub fn run(program: &mut HirProgram) {
+pub fn compute(program: &mut HirProgram) {
     let mut entries = Vec::new();
     for f in &program.functions {
         if f.is_native {
