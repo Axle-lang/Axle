@@ -75,6 +75,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         ptr: PointerValue<'ctx>,
         st: StructType<'ctx>,
     ) -> Result<(), CodegenError> {
+        // Skip the store for zero-field structs: LLVM still accepts
+        // `store {} zeroinitializer`, but the instruction is dead by
+        // construction and only adds IR noise pre-`-O1`.
+        if st.count_fields() == 0 {
+            return Ok(());
+        }
         self.mcg.builder.build_store(ptr, st.const_zero())?;
         Ok(())
     }

@@ -35,6 +35,12 @@ pub enum BranchProfile {
     /// non-null branch is the common case in idiomatic code.
     /// (256 / 1).
     NullCheck,
+    /// `p == null` check on the null-coalesce (`??`) and safe-field
+    /// (`?.`) paths — the null branch is the cold one in idiomatic
+    /// code (defensive guard for a rare null). The mirror of
+    /// [`Self::NullCheck`]: same magnitude, opposite predicate
+    /// orientation. (1 / 256).
+    NullableRareCheck,
 }
 
 impl BranchProfile {
@@ -49,6 +55,7 @@ impl BranchProfile {
             BranchProfile::RuntimeErrorGuard => (1, 1000),
             BranchProfile::LoopContinuation => (1024, 1),
             BranchProfile::NullCheck => (256, 1),
+            BranchProfile::NullableRareCheck => (1, 256),
         }
     }
 }
@@ -96,6 +103,12 @@ mod tests {
 
         let (taken, not_taken) = BranchProfile::RuntimeErrorGuard.weights();
         assert!(not_taken > taken * 100, "runtime guard must be cold");
+
+        let (taken, not_taken) = BranchProfile::NullableRareCheck.weights();
+        assert!(
+            not_taken > taken * 100,
+            "null-coalesce / safe-field null branch must be cold"
+        );
     }
 
     #[test]

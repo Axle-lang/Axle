@@ -148,7 +148,7 @@ fn lower_body<'ctx, 'hir>(
     let tail = f.body.result.as_ref();
     let tail_returns = tail.is_some()
         && !matches!(f.return_type, HirType::Unit)
-        && !matches!(effective_return_type(f), HirType::Unit);
+        && !matches!(*effective_return_type(f), HirType::Unit);
     if !tail_returns {
         return stmt::lower_block(cg, &f.body);
     }

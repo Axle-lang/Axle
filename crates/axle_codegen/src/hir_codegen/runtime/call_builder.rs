@@ -20,7 +20,7 @@
 //! [`Self::arg`] is the escape hatch for unusual signatures.
 
 use super::ProgramCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
 use inkwell::AddressSpace;
@@ -95,6 +95,10 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     /// Idempotently declare the function and emit the call.
     /// Returns `Some(value)` when the callee has a non-void return
     /// and LLVM produced a basic value for it; `None` for void.
+    ///
+    /// Callers that declared `RuntimeReturn::Basic(_)` should reach
+    /// for [`Self::build_basic`] instead — it folds the `.ok_or_else`
+    /// boilerplate (and embeds the symbol name in the diagnostic).
     pub(crate) fn build(self, label: &str) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
         let Self {
             cg,
@@ -110,6 +114,19 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         let fn_val: FunctionValue<'ctx> = cg.declare_runtime_fn(symbol, fn_ty);
         let site = cg.mcg.builder.build_call(fn_val, &arg_vals, label)?;
         Ok(super::super::ctx::llvm_helpers::call_site_basic(site))
+    }
+
+    /// Emit the call and assert it produced a basic value. Convenience
+    /// over [`Self::build`] for the typed-return path — callers that
+    /// declared `RuntimeReturn::Basic(_)` always expect a value, so the
+    /// `Result<Option<…>>` shape forces them into the same
+    /// `.ok_or_else(internal_err(...))` boilerplate. Centralise it
+    /// here, embedding the runtime symbol name in the diagnostic so
+    /// the per-call-site error constant goes away.
+    pub(crate) fn build_basic(self, label: &str) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let symbol = self.symbol.to_string();
+        self.build(label)?
+            .ok_or_else(|| internal_err(msg::runtime_basic_call_returned_void(&symbol)))
     }
 }
 
@@ -176,12 +193,22 @@ pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
     abort_label: &str,
     panic_msg: &str,
 ) -> Result<(), CodegenError> {
+    use super::super::optimization::branch_weights::{self, BranchProfile};
+
     let function = cg.current_function()?;
     let panic_bb = cg.context.append_basic_block(function, panic_bb_label);
     let ok_bb = cg.context.append_basic_block(function, ok_bb_label);
-    cg.mcg
+    let br = cg
+        .mcg
         .builder
         .build_conditional_branch(bad, panic_bb, ok_bb)?;
+    // The `RuntimeErrorGuard` profile (`(1, 1000)`) was authored for
+    // this site (see `branch_weights::BranchProfile` doc). Without it,
+    // LLVM's CFG layout treats the unwind-and-abort branch as equally
+    // likely and leaves the panic block inline with the hot path —
+    // poisoning branch prediction and stretching the I-cache window
+    // around every divisor / array-size check.
+    branch_weights::attach(cg.context, br, BranchProfile::RuntimeErrorGuard);
     cg.mcg.builder.position_at_end(panic_bb);
     emit_panic_msg(cg, panic_msg, abort_label)?;
     cg.mcg.builder.position_at_end(ok_bb);

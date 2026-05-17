@@ -3,6 +3,7 @@
 //! All three produce a value and are lowered as basic-block
 //! diamonds with a phi at the merge.
 
+use super::super::optimization::branch_weights::{self, BranchProfile};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -68,9 +69,13 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
         .mcg
         .builder
         .build_is_null(lhs_ptr, labels::LL_COALESCE_IS_NULL)?;
-    cg.mcg
+    let br = cg
+        .mcg
         .builder
         .build_conditional_branch(is_null, coalesce_bb, merge_bb)?;
+    // The null path (the rare case) is taken on `true`; hint LLVM so
+    // CFG layout pushes the coalesce block out of the hot path.
+    branch_weights::attach(cg.context, br, BranchProfile::NullableRareCheck);
 
     // Coalesce branch — evaluate the fallback. Capture the actual
     // exit block (sub-expressions may push their own diamonds)
@@ -160,6 +165,15 @@ fn seal_branches_with_phi<'ctx, 'hir>(
             }
             let t_exit = require_branch_exit(t_exit, labels::DIAG_BRANCH_THEN)?;
             let e_exit = require_branch_exit(e_exit, labels::DIAG_BRANCH_ELSE)?;
+            // `cond ? v : v` (identical SSA values — typically shared
+            // constants or a read of the same local from both arms)
+            // doesn't need a φ. The value's definition dominates the
+            // branch itself, so it dominates the merge by transitivity.
+            // Skipping spares LLVM SimplifyCFG one passes' worth of work
+            // and keeps the pre-`-O1` IR lean.
+            if tv == ev {
+                return Ok(tv);
+            }
             let phi = cg.mcg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
             phi.add_incoming(&[
                 (&tv as &dyn BasicValue<'ctx>, t_exit),

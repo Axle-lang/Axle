@@ -156,6 +156,7 @@ pub const LL_LOGIC_PHI: &str = "logic.phi";
 
 // ── I/O ──────────────────────────────────────────────────────────────────────
 pub const LL_PRINT_SEXT: &str = "print.sext";
+pub const LL_PRINT_ZEXT: &str = "print.zext";
 pub const LL_PRINT_FPEXT: &str = "print.fpext";
 pub const LL_PTR_INT: &str = "ptr.int";
 pub const LL_PRINTLN_NL: &str = "println.nl";

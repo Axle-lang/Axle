@@ -70,6 +70,31 @@ pub(crate) fn attach_bool_storage_range<'ctx>(context: &'ctx Context, value: Bas
     attach_int_range(context, inst, 8, 0, 2);
 }
 
+/// Convenience: when a value loaded from memory is known to be a
+/// `Char` (HIR `Char`, lowered to `i32`), attach
+/// `!range !{i32 0, i32 0x110000}` so LLVM knows the loaded value is
+/// a valid Unicode scalar magnitude. The surrogate-pair gap
+/// (`U+D800..U+DFFF`) can't be expressed in a single contiguous
+/// range — the bound is the tightest one-range superset.
+///
+/// No-op when `value` isn't an i32 load (constant char literal,
+/// already-narrowed value, etc.).
+pub(crate) fn attach_char_range<'ctx>(context: &'ctx Context, value: BasicValueEnum<'ctx>) {
+    let BasicValueEnum::IntValue(iv) = value else {
+        return;
+    };
+    if iv.get_type().get_bit_width() != 32 {
+        return;
+    }
+    let Some(inst) = iv.as_instruction() else {
+        return;
+    };
+    if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
+        return;
+    }
+    attach_int_range(context, inst, 32, 0, 0x0011_0000);
+}
+
 /// Stamp `!range !{ iN 0, iN n_variants }` onto the load that
 /// produced `value`. Used on enum-tag and RTTI-tag loads where
 /// the language guarantees the tag stays inside `[0, n_variants)`.

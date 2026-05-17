@@ -121,9 +121,9 @@ fn coerce_print_arg<'ctx, 'hir>(
         PRINTF_CHAR_SPEC, PRINTF_D_SPEC, PRINTF_F_SPEC, PRINTF_LD_SPEC, PRINTF_S_SPEC,
     };
     match ty {
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::Bool => {
-            Ok((&PRINTF_D_SPEC, sext_to_i32(cg, value)?))
-        }
+        // Bool is i1: zero-extend, never sign-extend (sext i1 1 → -1).
+        HirType::Bool => Ok((&PRINTF_D_SPEC, zext_to_i32(cg, value)?)),
+        HirType::I8 | HirType::I16 | HirType::I32 => Ok((&PRINTF_D_SPEC, sext_to_i32(cg, value)?)),
         HirType::I64 => Ok((&PRINTF_LD_SPEC, value)),
         HirType::F32 => Ok((&PRINTF_F_SPEC, fpext_to_f64(cg, value)?)),
         HirType::F64 => Ok((&PRINTF_F_SPEC, value)),
@@ -154,6 +154,23 @@ fn sext_to_i32<'ctx, 'hir>(
             .mcg
             .builder
             .build_int_s_extend(iv, i32_ty, labels::LL_PRINT_SEXT)?
+            .into(),
+        other => other,
+    })
+}
+
+/// Zero-extend a sub-i32 integer to i32. Used for `Bool` (i1) so
+/// `true` prints as `1`, not `-1` (which `sext i1` would produce).
+fn zext_to_i32<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    value: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let i32_ty = cg.context.i32_type();
+    Ok(match value {
+        BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 32 => cg
+            .mcg
+            .builder
+            .build_int_z_extend(iv, i32_ty, labels::LL_PRINT_ZEXT)?
             .into(),
         other => other,
     })

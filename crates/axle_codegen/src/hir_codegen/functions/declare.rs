@@ -18,11 +18,16 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
     let effective_return = effective_return_type(f);
-    let param_types: Vec<HirType> = f.params.iter().map(|p| p.ty.clone()).collect();
+    let param_types: Vec<&HirType> = f.params.iter().map(|p| &p.ty).collect();
     let fn_ty = cg
         .mcg
         .type_mapper
         .function_type(&effective_return, &param_types)?;
+    // Linkage stays at LLVM's default (External): stdlib functions
+    // emitted to bitcode must remain externally visible so the
+    // user-side linker step can resolve calls into the stdlib module.
+    // Switching to `Internal` here would let LLVM DCE the stdlib
+    // bodies before user code ever references them.
     let llvm_fn = cg.mcg.module.add_function(&f.name, fn_ty, None);
     inline_hint::apply_if_trivial(cg.context, llvm_fn, f);
     // `inlinehint` over slightly-bigger helpers — `inline_hint`

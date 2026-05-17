@@ -56,6 +56,13 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     if matches!(result_ty, axle_hir::HirType::Bool) {
         super::super::optimization::range_md::attach_bool_storage_range(cg.context, raw);
     }
+    // Same trick for `Char` (i32) — valid Unicode scalars live in
+    // `[0, 0x110000)`, tighter than what LLVM infers from `i32`
+    // alone. Helps fold downstream `c < N` comparisons and lets the
+    // backend prove range-narrowing casts redundant.
+    if matches!(result_ty, axle_hir::HirType::Char) {
+        super::super::optimization::range_md::attach_char_range(cg.context, raw);
+    }
     // TBAA: the array-element load aliases only other accesses to
     // the same primitive class.
     cg.mcg.tbaa.attach_load(cg.context, raw, result_ty);
@@ -232,6 +239,15 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
     };
     if let Some(cached) = cg.cached_gep(key) {
         return Ok(cached);
+    }
+    // Field 0 lives at offset 0 by definition (no struct prologue in
+    // LLVM), so `getelementptr %S, ptr %p, i32 0, i32 0` is exactly
+    // `%p`. Skipping the GEP keeps the IR slim and lets later passes
+    // CSE field-0 reads against the receiver directly. Cache the
+    // identity mapping so repeated calls stay O(1).
+    if index == 0 {
+        cg.record_gep(key, recv_ptr);
+        return Ok(recv_ptr);
     }
     let gep = cg
         .mcg

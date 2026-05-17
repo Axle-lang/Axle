@@ -36,6 +36,17 @@ pub fn runtime_alloc_void(symbol: impl std::fmt::Display) -> String {
     format!("runtime allocator `{}` returned void", symbol)
 }
 
+/// `RuntimeCall::build_basic` was invoked on a runtime call whose
+/// LLVM site produced no basic value — typically a sema/codegen
+/// mismatch where `RuntimeReturn::Basic(_)` was declared but the
+/// runtime symbol actually returns void.
+pub fn runtime_basic_call_returned_void(symbol: impl std::fmt::Display) -> String {
+    format!(
+        "runtime call `{}` returned no value where a basic value was expected",
+        symbol
+    )
+}
+
 /// `super(...)` invoked in a class whose base class has no
 /// constructor.
 pub fn super_base_no_ctor(base_type_id: impl std::fmt::Display) -> String {
