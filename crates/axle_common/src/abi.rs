@@ -528,8 +528,7 @@ pub mod fn_name {
     /// `abs(x)` — integer absolute value, lowered to `@llvm.abs.iN`.
     /// Synthesised by sema's `transforms::peephole::run` when it
     /// matches the `let v = e % c; if v < 0 { v = -v; }` pair on a
-    /// signed integer with a positive literal divisor. Audit
-    /// `AXLE_HIR_AUDIT_REPORT.md` §3.4.
+    /// signed integer with a positive literal divisor.
     pub const ABS: &str = "__axle_abs";
 
     /// Program entry-point name. Emitted as-is by codegen (never mangled);
