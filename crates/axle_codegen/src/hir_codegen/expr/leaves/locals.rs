@@ -10,6 +10,7 @@ use super::super::super::slot;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::resolve::ctx_hint;
+use crate::hir_codegen::optimization::nonnull_md;
 use crate::labels;
 use axle_hir::{HirType, LocalId, ParamId};
 use inkwell::values::BasicValueEnum;
@@ -31,6 +32,12 @@ pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
                 .mcg
                 .builder
                 .build_load(llvm_ty, ptr, &labels::ll_load_local(id))?;
+            // `HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef`
+            // locals are statically non-null; field/index loads
+            // already stamp `!nonnull` via the same helper, but the
+            // direct local-load path bypassed it. Helper is type-
+            // driven and silent on non-pointer / `Nullable<T>` loads.
+            nonnull_md::attach_to_load_value(cg.context, value, ty);
             cg.record_local_load(id, value);
             Ok(value)
         }
