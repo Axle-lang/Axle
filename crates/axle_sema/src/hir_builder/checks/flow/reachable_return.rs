@@ -11,7 +11,7 @@
 
 use crate::error::SemanticError;
 use crate::pretty::pretty_type;
-use axle_hir::{HirBlock, HirFunction, HirStmt, HirStmtKind, HirTypeDef, TypeId};
+use axle_hir::{HirBlock, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirTypeDef, TypeId};
 
 /// Emit `E0001 missing return statement` if the function body
 /// doesn't terminate on every path.
@@ -67,10 +67,61 @@ fn stmt_terminates(stmt: &HirStmt) -> bool {
             };
             then_ok && else_ok
         }
+        // `while (true) { … }` with no `break` reachable from the
+        // body's top level never falls through — the function "ends"
+        // here in the divergence sense. Without this arm a
+        // `fn f() : i32 { while (true) { do(); } }` got a spurious
+        // E0001 even though no return is possible.
+        HirStmtKind::While(w) => {
+            matches!(w.condition.kind, HirExprKind::BoolLiteral(true))
+                && !body_can_break(&w.body)
+        }
         // Statement-expressions are side-effects only. The block's
         // tail-expression — the implicit return — lives in
         // `HirBlock::result`, not in the statement list.
         HirStmtKind::Expression(_) => false,
+        _ => false,
+    }
+}
+
+/// True iff `block` contains a `Break` reachable *at this loop's
+/// nesting level* — i.e. ignoring `Break`s inside nested loops, which
+/// target their own loop, not ours. Conservative: any `Break` we can't
+/// definitively assign to a nested loop is assumed to target us.
+fn body_can_break(block: &HirBlock) -> bool {
+    block.stmts.iter().any(stmt_can_break)
+}
+
+fn stmt_can_break(stmt: &HirStmt) -> bool {
+    match &stmt.kind {
+        HirStmtKind::Break => true,
+        HirStmtKind::Block(b) => body_can_break(b),
+        HirStmtKind::If(i) => {
+            body_can_break(&i.then_block)
+                || i.else_block.as_ref().is_some_and(body_can_break)
+                || i.else_if.as_deref().is_some_and(stmt_can_break)
+        }
+        HirStmtKind::Switch(s) => {
+            // `break` inside a `case` body targets the switch itself,
+            // not the enclosing loop, so switch arms cannot break out
+            // of us. Skip the recursion.
+            let _ = s;
+            false
+        }
+        HirStmtKind::TryCatch(tc) => {
+            body_can_break(&tc.try_block)
+                || tc.catches.iter().any(|c| body_can_break(&c.body))
+        }
+        HirStmtKind::TryResources(tr) => body_can_break(&tr.body),
+        HirStmtKind::Synchronized(s) => body_can_break(&s.body),
+        HirStmtKind::Defer(inner) => stmt_can_break(inner),
+        // Nested loops swallow their own `break` — they can't reach
+        // back out into us.
+        HirStmtKind::While(_)
+        | HirStmtKind::DoWhile(_)
+        | HirStmtKind::ForLoop(_)
+        | HirStmtKind::ForOf(_)
+        | HirStmtKind::ForIn(_) => false,
         _ => false,
     }
 }
@@ -198,6 +249,77 @@ mod tests {
             "expected missing-return diag, got {:?}",
             errs
         );
+    }
+
+    /// `while (true) {}` with no break diverges — the function
+    /// "returns" in the never-falls-through sense. Without the While
+    /// arm in `stmt_terminates` this would falsely report E0001.
+    #[test]
+    fn while_true_without_break_terminates() {
+        let cond = HirExpr::new(sp_node(), sp(), HirType::Bool, HirExprKind::BoolLiteral(true));
+        let body = HirBlock::new(vec![], sp());
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(axle_hir::HirWhileStmt { condition: cond, body, vectorize_hint: None }),
+            sp(),
+        );
+        let outer = HirBlock::new(vec![while_stmt], sp());
+        assert!(check(outer).is_empty());
+    }
+
+    /// `while (true) { break; }` does fall through; the body has a
+    /// top-level break so we must still demand a return.
+    #[test]
+    fn while_true_with_break_does_not_terminate() {
+        let cond = HirExpr::new(sp_node(), sp(), HirType::Bool, HirExprKind::BoolLiteral(true));
+        let inner = HirBlock::new(vec![HirStmt::new(HirStmtKind::Break, sp())], sp());
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(axle_hir::HirWhileStmt {
+                condition: cond,
+                body: inner,
+                vectorize_hint: None,
+            }),
+            sp(),
+        );
+        let outer = HirBlock::new(vec![while_stmt], sp());
+        let errs = check(outer);
+        assert!(
+            errs.iter().any(|e| e.message.contains("missing a return")),
+            "expected missing-return diag, got {:?}",
+            errs
+        );
+    }
+
+    /// `while (x) {}` (non-literal condition) is treated as possibly
+    /// terminating — we have no proof it never breaks out. Demand
+    /// a return after.
+    #[test]
+    fn while_variable_condition_does_not_terminate() {
+        let cond_var = HirExpr::new(
+            sp_node(),
+            sp(),
+            HirType::Bool,
+            HirExprKind::Local(axle_hir::LocalId::new(0)),
+        );
+        let body = HirBlock::new(vec![], sp());
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(axle_hir::HirWhileStmt {
+                condition: cond_var,
+                body,
+                vectorize_hint: None,
+            }),
+            sp(),
+        );
+        let outer = HirBlock::new(vec![while_stmt], sp());
+        let errs = check(outer);
+        assert!(
+            errs.iter().any(|e| e.message.contains("missing a return")),
+            "expected missing-return diag, got {:?}",
+            errs
+        );
+    }
+
+    fn sp_node() -> HirNodeId {
+        HirNodeId::new(0)
     }
 
     /// Sanity: a body with a top-level `return` IS terminating.
