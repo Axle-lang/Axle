@@ -1,10 +1,10 @@
 //! `!invariant.load` metadata.
 //!
-//! Audit items 3.1.4, 3.1.10, 3.1.11. The metadata tells LLVM the
-//! contents of the loaded memory location are immutable for the
-//! lifetime of the program — LLVM may then hoist the load out of
-//! loops, CSE it across basic blocks, or fold downstream uses into
-//! constants once it discovers the pointed-to global.
+//! Tells LLVM the contents of the loaded memory location are
+//! immutable for the lifetime of the program — LLVM may then hoist
+//! the load out of loops, CSE it across basic blocks, or fold
+//! downstream uses into constants once it discovers the pointed-to
+//! global.
 //!
 //! Sites wired today:
 //!
@@ -21,9 +21,9 @@
 //!     that does not exist today; the attacher takes the load
 //!     instruction so adding the call later is a one-liner.
 //!
-//! `@llvm.invariant.start` / `@llvm.invariant.end` (audit 3.1.10/11)
-//! ride the same module — left as a follow-up because they require
-//! an explicit lifetime tracker similar to `lifetime.rs`.
+//! `@llvm.invariant.start` / `@llvm.invariant.end` ride the same
+//! module — left as a follow-up because they require an explicit
+//! lifetime tracker similar to `lifetime.rs`.
 
 use inkwell::context::Context;
 use inkwell::values::{BasicValueEnum, InstructionValue};

@@ -1,8 +1,8 @@
 //! Fast-math flags driven by `HirFunction.fp_mode`.
 //!
-//! Audit item 3.1.14. Maps an Axle [`FpMode`] to LLVM's
-//! `FastMathFlags` bit set, then stamps the bundle on every
-//! float-emitting `build_float_*` instruction site.
+//! Maps an Axle [`FpMode`] to LLVM's `FastMathFlags` bit set, then
+//! stamps the bundle on every float-emitting `build_float_*`
+//! instruction site.
 //!
 //! The `FMF_*` constants below mirror LLVM's `FastMathFlags.h`
 //! bit layout (see https://llvm.org/doxygen/FMF_8h_source.html);
