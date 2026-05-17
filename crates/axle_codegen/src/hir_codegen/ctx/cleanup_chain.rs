@@ -5,7 +5,6 @@
 //! must drain before any function-exit terminator (`return` /
 //! `throw`) so resources are released in source order.
 
-use super::emit_state::Cleanup;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 
@@ -47,20 +46,19 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if to_emit == 0 {
             return Ok(());
         }
-        let frames: Vec<Vec<Cleanup<'ctx>>> = self
-            .state
-            .scopes
-            .cleanup_stack
-            .iter()
-            .rev()
-            .cloned()
-            .collect();
-        for frame in frames {
-            for cleanup in frame.iter().rev() {
+        // `Cleanup` is `Copy`; re-read each element from `cg.state` by
+        // index so we don't clone the whole `cleanup_stack` just to
+        // dodge the borrow held across `emit_cleanup(self, …)` (which
+        // needs `&mut self`).
+        let frame_count = self.state.scopes.cleanup_stack.len();
+        for fi in (0..frame_count).rev() {
+            let frame_len = self.state.scopes.cleanup_stack[fi].len();
+            for ci in (0..frame_len).rev() {
                 if to_emit == 0 {
                     return Ok(());
                 }
-                super::cleanup::emit_cleanup(self, *cleanup)?;
+                let cleanup = self.state.scopes.cleanup_stack[fi][ci];
+                super::cleanup::emit_cleanup(self, cleanup)?;
                 to_emit -= 1;
             }
         }
