@@ -35,7 +35,7 @@ pub mod fast_math;
 pub mod fn_attrs;
 pub mod inline_hint;
 pub mod invariant_md;
-pub mod lifetime;
+pub mod lifetime_intrinsics;
 pub mod nonnull_md;
 pub mod param_attrs;
 pub mod range_md;
