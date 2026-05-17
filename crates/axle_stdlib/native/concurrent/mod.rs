@@ -1,6 +1,6 @@
 //! `std/concurrent` group — threading, locks, channels, atomics.
 //!
-//! Split into per-class submodules (audit V2 phase 1 #6):
+//! Split into per-class submodules:
 //! * [`threads`]  — `Thread`, `ThreadPoolExecutor`
 //! * [`locks`]    — `ReentrantLock`, `ReadWriteLock`, `Semaphore`
 //! * [`channels`] — `Channel<T>` (Unbounded / Bounded, FFI `i32` payload)
