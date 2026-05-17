@@ -125,6 +125,7 @@ pub unsafe extern "C" fn __axle_runtime_huge_calloc(nmemb: usize, size: usize) -
 /// 3. Manual prefault loop — belt-and-braces single-byte volatile
 ///    write per 2 MiB chunk. Covers pre-5.14 kernels and exotic
 ///    configs where `MADV_POPULATE_WRITE` no-ops.
+///
 /// Last-resort fallback when every `mmap` attempt in `mmap_aligned`
 /// fails. `libc::malloc` doesn't zero its result, so a caller that
 /// reached us through `__axle_runtime_huge_calloc` would otherwise
