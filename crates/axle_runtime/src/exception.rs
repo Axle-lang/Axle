@@ -145,10 +145,34 @@ pub unsafe extern "C" fn __axle_throw(exception: *mut u8, class_id: u32) {
 pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
     let ptr = CURRENT_EXCEPTION.with(|c| c.get());
     let class_id = CURRENT_EXCEPTION_CLASS_ID.with(|c| c.get());
-    eprintln!(
-        "Axle runtime: unhandled exception at {:p} (class_id={})",
-        ptr, class_id
-    );
+    // Reverse-lookup the registered class name from the id so the user
+    // sees `class=IOException` instead of a bare `class_id=42`. Single
+    // scan over the existing HashMap; happens at most once per process
+    // (we're about to exit), so the cost is negligible. Falls back to
+    // id-only when the registry has no match — that path triggers when
+    // `axle_register_exception_class` was never called for this id
+    // (early-startup unhandled, or a sema/codegen drift).
+    let class_name: Option<String> = EXCEPTION_REGISTRY.get().and_then(|m| {
+        m.lock()
+            .iter()
+            .find(|(_, &id)| id == class_id)
+            .map(|(n, _)| n.clone())
+    });
+    match class_name {
+        Some(name) => eprintln!(
+            "Axle runtime: unhandled exception at {:p} (class={}, id={})",
+            ptr, name, class_id
+        ),
+        None => eprintln!(
+            "Axle runtime: unhandled exception at {:p} (class_id={})",
+            ptr, class_id
+        ),
+    }
+    // Release the thread-local arena before exiting so leak detectors
+    // (valgrind, ASAN, heap-track) don't flag the freelist chunks as
+    // still-reachable. The kernel reclaims on exit anyway, but staying
+    // quiet under the leak-check tools is worth the one extra call.
+    crate::arena::axle_arena_free_all();
     std::process::exit(1)
 }
 
@@ -235,25 +259,47 @@ pub unsafe extern "C" fn axle_native_throw(
     } else {
         match CStr::from_ptr(class_name_ptr).to_str() {
             Ok(name) => {
-                let short = name.rsplit("::").next().unwrap_or(name);
-                registry().lock().get(short).copied().unwrap_or(u32::MAX)
+                let short = name.rsplit_once("::").map_or(name, |(_, s)| s);
+                match registry().lock().get(short).copied() {
+                    Some(id) => id,
+                    None => {
+                        // Registry miss: dispatch will skip every user
+                        // `catch` and unwind into
+                        // `axle_unhandled_exception`. Print a dedicated
+                        // line so the developer sees the registration
+                        // mismatch instead of just the generic trace
+                        // emitted below.
+                        eprintln!(
+                            "axle: native throw of unregistered exception class `{}` — \
+                             ensure axle_register_exception_class was called for it",
+                            short
+                        );
+                        u32::MAX
+                    }
+                }
             }
             Err(_) => u32::MAX,
         }
     };
-    // Mirror the diagnostic on stderr regardless of catch outcome —
-    // every native error gets at least one visible trace.
-    let class = if class_name_ptr.is_null() {
-        "<unknown>"
-    } else {
-        CStr::from_ptr(class_name_ptr).to_str().unwrap_or("<utf8?>")
-    };
-    let msg = if message_ptr.is_null() {
-        ""
-    } else {
-        CStr::from_ptr(message_ptr).to_str().unwrap_or("")
-    };
-    eprintln!("axle: [{}] {}", class, msg);
+    // Mirror the diagnostic on stderr only when AXLE_VERBOSE is set.
+    // A throw that gets caught is silent (default Java/Python shape);
+    // the unhandled path (`axle_unhandled_exception`) still prints
+    // unconditionally, so a genuinely-uncaught exception always
+    // surfaces to the user. AXLE_VERBOSE keeps the old behaviour
+    // available for stdlib debugging.
+    if std::env::var_os("AXLE_VERBOSE").is_some() {
+        let class = if class_name_ptr.is_null() {
+            "<unknown>"
+        } else {
+            CStr::from_ptr(class_name_ptr).to_str().unwrap_or("<utf8?>")
+        };
+        let msg = if message_ptr.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(message_ptr).to_str().unwrap_or("")
+        };
+        eprintln!("axle: [{}] {}", class, msg);
+    }
     // Minimal placeholder so `catch (X e)` sees a non-null `e`.
     //
     // A *per-thread static* 16-byte cell rather than a fresh

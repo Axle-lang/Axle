@@ -56,10 +56,25 @@ use std::alloc::{alloc, dealloc, Layout};
 use std::cell::UnsafeCell;
 use std::ptr;
 
-/// Re-exports of the canonical limits from `axle_common::limits` so
-/// in-file call sites read the same short identifiers they always
-/// have. Single source of truth for both runtime and codegen.
-use axle_common::limits::{ARENA_ALIGN as ALIGN, ARENA_CHUNK_SIZE as CHUNK_SIZE};
+/// Size of a single arena chunk in bytes (64 KiB).
+const CHUNK_SIZE: usize = 64 * 1024;
+/// Alignment used for every arena allocation. **Must stay in lock-
+/// step with `axle_common::abi::symbol::ARENA_ALIGN`** — codegen
+/// emits the mask `~(ARENA_ALIGN - 1)` directly in the inlined
+/// fast-path, so a divergence would corrupt every allocation.
+/// The pairing is checked at unit-test time (see `tests::abi_align_matches`)
+/// rather than via a const-assert because `axle_runtime` only has
+/// `axle_common` as a build-dependency — we do not want to pull it
+/// in as a runtime dependency just to evaluate one constant.
+const ALIGN: usize = 16;
+
+/// Maximum number of chunks the per-thread freelist retains across
+/// `axle_arena_reset` calls. A pathological `arena Foo(); reset(); …`
+/// loop would otherwise grow the freelist indefinitely (1000 cycles
+/// → 64 MB per thread). Beyond the cap we drop the chunk's backing
+/// alloc rather than pool it. 8 × 64 KiB = 512 KiB resident upper
+/// bound per thread, plenty for the realistic arena-heavy workloads.
+const MAX_FREELIST_CHUNKS: usize = 8;
 
 // ── Chunk ────────────────────────────────────────────────────────────────────
 
@@ -79,10 +94,18 @@ struct ArenaChunk {
     legacy_cursor: usize,
 }
 
+// Validated at compile time: CHUNK_SIZE/ALIGN come from `axle_common::limits`
+// and are both non-zero powers of two. Editing those constants to invalid
+// values fails the build instead of panicking at runtime.
+const CHUNK_LAYOUT: Layout = match Layout::from_size_align(CHUNK_SIZE, ALIGN) {
+    Ok(l) => l,
+    Err(_) => panic!("arena chunk layout is statically invalid"),
+};
+
 impl ArenaChunk {
     fn new() -> Self {
-        let layout = Layout::from_size_align(CHUNK_SIZE, ALIGN).expect("chunk layout is valid");
-        // SAFETY: layout is non-zero and well-aligned.
+        let layout = CHUNK_LAYOUT;
+        // SAFETY: layout is non-zero and well-aligned (const-checked above).
         let ptr = unsafe { alloc(layout) };
         assert!(!ptr.is_null(), "arena: out of memory allocating chunk");
         Self {
@@ -97,13 +120,20 @@ impl ArenaChunk {
     /// not have room.
     fn legacy_try_alloc(&mut self, size: usize) -> Option<*mut u8> {
         let aligned = align_up(self.legacy_cursor, ALIGN);
-        if aligned + size > CHUNK_SIZE {
+        // Use checked arithmetic so a wrap (theoretically possible on
+        // 32-bit targets if the caller smuggles a `size` close to
+        // `usize::MAX`) cannot silently return a pointer into an
+        // overflow-sized slot. `axle_arena_allocate` bypasses the chunk
+        // path when `size > CHUNK_SIZE` so the practical guard is
+        // belt-and-braces against future regressions.
+        let end = aligned.checked_add(size)?;
+        if end > CHUNK_SIZE {
             return None;
         }
         // SAFETY: `aligned + size <= CHUNK_SIZE`, so the pointer
         // stays inside the chunk's allocation.
         let slot = unsafe { self.ptr.add(aligned) };
-        self.legacy_cursor = aligned + size;
+        self.legacy_cursor = end;
         Some(slot)
     }
 
@@ -143,6 +173,15 @@ thread_local! {
     }) };
 }
 
+#[cfg(debug_assertions)]
+thread_local! {
+    /// Dev-only reentrance counter. Bumped before invoking the
+    /// `with_state` closure, decremented after. Surfaces an aliased
+    /// `&mut ArenaState` immediately instead of relying on the doc
+    /// comment alone (UB is undebuggable; an assert is loud).
+    static ARENA_BORROW: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// Get a long-lived mutable reference to this thread's arena state.
 ///
 /// # Safety
@@ -156,14 +195,46 @@ thread_local! {
 /// and trigger immediate UB. Every closure body in this file is
 /// strictly leaf-only: it only reads / writes the state fields and
 /// calls helpers (`ArenaChunk::new`, `align_up`, `libc::dealloc`,
-/// `Vec::push`/`pop`) that cannot re-enter the FFI surface.
+/// `Vec::push`/`pop`) that cannot re-enter the FFI surface. Debug
+/// builds enforce the invariant via [`ArenaBorrowGuard`].
 #[inline(always)]
 unsafe fn with_state<R>(f: impl FnOnce(&mut ArenaState) -> R) -> R {
+    #[cfg(debug_assertions)]
+    let _guard = ArenaBorrowGuard::new();
     ARENA.with(|cell| {
         // SAFETY: see fn doc — single-mutator TLS, no reentrancy.
+        // The debug guard above asserts no nested borrow.
         let state = unsafe { &mut *cell.get() };
         f(state)
     })
+}
+
+/// RAII bump for `ARENA_BORROW`. Increments on construction, asserts
+/// the previous value was 0 (no reentrance), decrements on drop.
+/// Only compiled in debug builds.
+#[cfg(debug_assertions)]
+struct ArenaBorrowGuard;
+
+#[cfg(debug_assertions)]
+impl ArenaBorrowGuard {
+    fn new() -> Self {
+        ARENA_BORROW.with(|c| {
+            assert!(
+                c.get() == 0,
+                "arena re-entrance detected: with_state called transitively \
+                 from another with_state closure — would alias &mut ArenaState"
+            );
+            c.set(1);
+        });
+        Self
+    }
+}
+
+#[cfg(debug_assertions)]
+impl Drop for ArenaBorrowGuard {
+    fn drop(&mut self) {
+        ARENA_BORROW.with(|c| c.set(0));
+    }
 }
 
 #[inline]
@@ -301,19 +372,18 @@ pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
                 }
             }
             // No active chunk or the active one is full: recycle from
-            // freelist (or allocate fresh) and reset its legacy cursor.
+            // freelist (or allocate fresh), serve the request directly
+            // off the fresh chunk, then move it onto the active stack.
+            // Doing the allocation before the push avoids the previous
+            // `.last_mut().expect(…)` round-trip — that expect was
+            // unreachable but fragile to maintain.
             let mut fresh = state.freelist.pop().unwrap_or_else(ArenaChunk::new);
             fresh.reset_legacy_cursor();
-            state.chunks.push(fresh);
-            // SAFETY: a freshly recycled chunk is always large enough
-            // for one ≤CHUNK_SIZE allocation (`size <= CHUNK_SIZE`
-            // was checked above).
-            state
-                .chunks
-                .last_mut()
-                .expect("just-pushed chunk must be present")
+            let p = fresh
                 .legacy_try_alloc(size)
-                .expect("fresh chunk must accommodate one ≤CHUNK_SIZE allocation")
+                .expect("fresh chunk must accommodate one ≤CHUNK_SIZE allocation");
+            state.chunks.push(fresh);
+            p
         })
     }
 }
@@ -356,9 +426,16 @@ pub unsafe extern "C" fn axle_arena_reset(
         with_state(|state| {
             // Reset every chunk's legacy cursor before recycling so
             // the next `axle_arena_allocate` call starts at offset 0.
+            // Pool up to MAX_FREELIST_CHUNKS chunks; drop the rest so
+            // a pathological alloc/reset loop can't pin unbounded
+            // memory in the freelist. `ArenaChunk::drop` deallocates
+            // the backing buffer when the pop falls off the end.
             while let Some(mut chunk) = state.chunks.pop() {
-                chunk.reset_legacy_cursor();
-                state.freelist.push(chunk);
+                if state.freelist.len() < MAX_FREELIST_CHUNKS {
+                    chunk.reset_legacy_cursor();
+                    state.freelist.push(chunk);
+                }
+                // else: chunk drops here, dealloc fires automatically.
             }
             // Free big allocations.
             for (ptr, layout) in state.big_allocs.drain(..) {
