@@ -434,3 +434,88 @@ fn store_forward_primes_cache_after_variable_decl() {
         ir,
     );
 }
+
+/// Consecutive `x = …; x = …;` without an intercalated read of `x`
+/// must leave exactly one `store i32 …, ptr %x` in the IR — the
+/// prior stores have no observable consumer and are erased by the
+/// dead-store tracker.
+#[test]
+fn consecutive_stores_to_same_local_collapse_to_one() {
+    // fn f() : i32 { let x : i32 = 1; x = 2; x = 3; return x; }
+    let local = LocalId::new(0);
+    let assign = |v: i64| {
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                    target: HirLValue::Local(local),
+                    value: Box::new(int(v)),
+                }),
+            )),
+            Span::dummy(),
+        )
+    };
+    let stmts = vec![
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local,
+                name: "x".into(),
+                ty: HirType::I32,
+                init: Some(int(1)),
+                mutability: axle_common::Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        assign(2),
+        assign(3),
+        HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Local(local),
+            ))),
+            Span::dummy(),
+        ),
+    ];
+    let f = HirFunction {
+        kind: axle_hir::HirFunctionKind::Free,
+        id: FunctionId::new(0),
+        name: "f".into(),
+        params: vec![],
+        return_type: HirType::I32,
+        body: HirBlock::new(stmts, Span::dummy()),
+        throws: vec![],
+        is_async: false,
+        is_native: false,
+        locals: vec![],
+        span: Span::dummy(),
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::None,
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    let store_count = ir.matches("store i32").count();
+    assert_eq!(
+        store_count, 1,
+        "expected DSE to collapse the three stores into one — IR was:\n{}",
+        ir,
+    );
+    // The surviving store must carry the last value (`3`), and the
+    // return must reuse the SSA constant via store-forward.
+    assert!(
+        ir.contains("ret i32 3"),
+        "return should reuse the last assigned SSA constant — IR was:\n{}",
+        ir,
+    );
+}

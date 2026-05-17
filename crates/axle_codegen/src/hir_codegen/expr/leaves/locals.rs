@@ -39,6 +39,7 @@ pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
             // driven and silent on non-pointer / `Nullable<T>` loads.
             nonnull_md::attach_to_load_value(cg.context, value, ty);
             cg.record_local_load(id, value);
+            cg.drop_pending_local_store(id);
             Ok(value)
         }
     }

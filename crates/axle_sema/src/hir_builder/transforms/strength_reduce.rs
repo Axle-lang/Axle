@@ -41,16 +41,21 @@ impl HirVisitMut for StrengthReducer {
 }
 
 fn try_rewrite_in_place(expr: &mut HirExpr) {
-    let HirExprKind::ArithBinary(ab) = &expr.kind else {
-        return;
-    };
-    if !matches!(ab.op, ArithOp::Mul) {
-        return;
-    }
     if !matches!(
         expr.ty,
         HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64
     ) {
+        return;
+    }
+    // N2-HIGH-02: `x + x*c → x*(c+1)`, `x - x*c → x*(1-c)`.
+    // Runs before the `mul -> shl` rewrite below so the resulting
+    // `x*(c+1)` itself becomes `x<<n` when `c+1` is a power of two —
+    // the dispatch falls through to the Mul check unconditionally.
+    try_rewrite_self_linear_combo(expr);
+    let HirExprKind::ArithBinary(ab) = &expr.kind else {
+        return;
+    };
+    if !matches!(ab.op, ArithOp::Mul) {
         return;
     }
     // Pick the literal side. Multiplication is commutative for the
@@ -92,6 +97,117 @@ fn literal_int(expr: &HirExpr) -> Option<i64> {
         Some(*v)
     } else {
         None
+    }
+}
+
+/// `x + x*c` → `x*(c+1)` and `x*c + x` → `x*(c+1)`.
+/// `x - x*c` → `x*(1-c)` and `x*c - x` → `x*(c-1)`.
+///
+/// Returns `true` when the rewrite fired so the caller can re-check
+/// the (now `Mul`) expression against the power-of-two shl path.
+///
+/// Conservative shape: the variable side must be a pure leaf
+/// (`Local` / `Param` / `This`) — otherwise duplicating or eliding it
+/// could re-order a side effect. The literal side must be a small
+/// `IntLiteral` whose `c+1` / `1-c` doesn't overflow `i64`.
+fn try_rewrite_self_linear_combo(expr: &mut HirExpr) -> bool {
+    let HirExprKind::ArithBinary(ab) = &expr.kind else {
+        return false;
+    };
+    let outer_op = ab.op;
+    if !matches!(outer_op, ArithOp::Add | ArithOp::Sub) {
+        return false;
+    }
+    let lhs = &*ab.lhs;
+    let rhs = &*ab.rhs;
+    // Try shapes:
+    //   Add: (x, Mul(x, c))  → c+1   ; (Mul(x, c), x) → c+1
+    //   Sub: (x, Mul(x, c))  → 1-c   ; (Mul(x, c), x) → c-1
+    let (var, fold) = if let Some((v, c)) = match_self_times_lit(lhs, rhs) {
+        // shape: (x, Mul(x, c))
+        let folded = match outer_op {
+            ArithOp::Add => c.checked_add(1),
+            ArithOp::Sub => 1i64.checked_sub(c),
+            _ => None,
+        };
+        (v, folded)
+    } else if let Some((v, c)) = match_self_times_lit(rhs, lhs) {
+        // shape: (Mul(x, c), x)
+        let folded = match outer_op {
+            ArithOp::Add => c.checked_add(1),
+            ArithOp::Sub => c.checked_sub(1),
+            _ => None,
+        };
+        (v, folded)
+    } else {
+        return false;
+    };
+    let Some(new_c) = fold else {
+        return false;
+    };
+
+    let lit_ty = expr.ty.clone();
+    let span = Span::Inherited {
+        from: expr.span.primary(),
+        reason: SyntheticReason::StrengthReduce,
+    };
+    let lit_node = HirExpr::new(
+        HirNodeId::new(0),
+        span,
+        lit_ty.clone(),
+        HirExprKind::IntLiteral(new_c),
+    );
+    let var_node = HirExpr::new(HirNodeId::new(0), span, lit_ty, var.kind.clone());
+    expr.kind = HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        op: ArithOp::Mul,
+        lhs: Box::new(var_node),
+        rhs: Box::new(lit_node),
+    });
+    true
+}
+
+/// If `left` is a pure leaf `x` and `right` is `Mul(x, IntLit(c))` (or
+/// the commuted `Mul(IntLit(c), x)`), return `(x, c)`. Pure-leaf gate
+/// matches `peephole::same_pure_leaf` so the two pure-equality checks
+/// stay aligned.
+fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'a HirExpr, i64)> {
+    if !is_pure_leaf(left) {
+        return None;
+    }
+    let HirExprKind::ArithBinary(rab) = &right.kind else {
+        return None;
+    };
+    if !matches!(rab.op, ArithOp::Mul) {
+        return None;
+    }
+    // Mul(x, c)
+    if same_pure_leaf(left, &rab.lhs) {
+        if let Some(c) = literal_int(&rab.rhs) {
+            return Some((left, c));
+        }
+    }
+    // Mul(c, x)
+    if same_pure_leaf(left, &rab.rhs) {
+        if let Some(c) = literal_int(&rab.lhs) {
+            return Some((left, c));
+        }
+    }
+    None
+}
+
+fn is_pure_leaf(expr: &HirExpr) -> bool {
+    matches!(
+        expr.kind,
+        HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::This
+    )
+}
+
+fn same_pure_leaf(lhs: &HirExpr, rhs: &HirExpr) -> bool {
+    match (&lhs.kind, &rhs.kind) {
+        (HirExprKind::Local(a), HirExprKind::Local(b)) => a == b,
+        (HirExprKind::Param(a), HirExprKind::Param(b)) => a == b,
+        (HirExprKind::This, HirExprKind::This) => true,
+        _ => false,
     }
 }
 
@@ -156,6 +272,91 @@ mod tests {
         let mut e = arith(ArithOp::Add, var(), lit(8), HirType::I32);
         try_rewrite_in_place(&mut e);
         assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
+    }
+
+    /// N2-HIGH-02: `x + x*c` → `x*(c+1)`.
+    #[test]
+    fn add_self_plus_self_times_c_becomes_mul_c_plus_one() {
+        // x + x*5
+        let inner = arith(ArithOp::Mul, var(), lit(5), HirType::I32);
+        let mut e = arith(ArithOp::Add, var(), inner, HirType::I32);
+        try_rewrite_in_place(&mut e);
+        match &e.kind {
+            HirExprKind::ArithBinary(ab) => {
+                assert!(matches!(ab.op, ArithOp::Mul));
+                assert!(matches!(ab.lhs.kind, HirExprKind::Local(_)));
+                assert!(matches!(ab.rhs.kind, HirExprKind::IntLiteral(6)));
+            }
+            _ => panic!("expected Mul(x, 6), got {:?}", e.kind),
+        }
+    }
+
+    /// Commuted form: `x*c + x` → `x*(c+1)`.
+    #[test]
+    fn add_self_times_c_plus_self_becomes_mul_c_plus_one() {
+        let inner = arith(ArithOp::Mul, var(), lit(5), HirType::I32);
+        let mut e = arith(ArithOp::Add, inner, var(), HirType::I32);
+        try_rewrite_in_place(&mut e);
+        match &e.kind {
+            HirExprKind::ArithBinary(ab) => {
+                assert!(matches!(ab.op, ArithOp::Mul));
+                assert!(matches!(ab.rhs.kind, HirExprKind::IntLiteral(6)));
+            }
+            _ => panic!("expected Mul(x, 6)"),
+        }
+    }
+
+    /// `x - x*5` → `x*(1-5)` = `x*(-4)`.
+    #[test]
+    fn sub_self_minus_self_times_c_becomes_mul_one_minus_c() {
+        let inner = arith(ArithOp::Mul, var(), lit(5), HirType::I32);
+        let mut e = arith(ArithOp::Sub, var(), inner, HirType::I32);
+        try_rewrite_in_place(&mut e);
+        match &e.kind {
+            HirExprKind::ArithBinary(ab) => {
+                assert!(matches!(ab.op, ArithOp::Mul));
+                assert!(matches!(ab.rhs.kind, HirExprKind::IntLiteral(-4)));
+            }
+            _ => panic!("expected Mul(x, -4)"),
+        }
+    }
+
+    /// `x*5 - x` → `x*(5-1)` = `x*4` → power of two → `x << 2`
+    /// (the post-rewrite check feeds the existing shl pattern).
+    #[test]
+    fn sub_self_times_c_minus_self_chains_into_shl() {
+        let inner = arith(ArithOp::Mul, var(), lit(5), HirType::I32);
+        let mut e = arith(ArithOp::Sub, inner, var(), HirType::I32);
+        try_rewrite_in_place(&mut e);
+        // After the linear-combo rewrite we get `x*4`; the same
+        // `try_rewrite_in_place` invocation then reaches the
+        // power-of-two arm and converts to `x << 2`.
+        match &e.kind {
+            HirExprKind::BitBinary(bb) => {
+                assert!(matches!(bb.op, BitOp::Shl));
+                assert!(matches!(bb.rhs.kind, HirExprKind::IntLiteral(2)));
+            }
+            _ => panic!("expected `x << 2`, got {:?}", e.kind),
+        }
+    }
+
+    /// Negative case: `x + y*5` (distinct vars) — must not rewrite.
+    #[test]
+    fn distinct_vars_do_not_collapse() {
+        let y = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(1)),
+        );
+        let inner = arith(ArithOp::Mul, y, lit(5), HirType::I32);
+        let mut e = arith(ArithOp::Add, var(), inner, HirType::I32);
+        try_rewrite_in_place(&mut e);
+        // Still an Add — no rewrite.
+        match &e.kind {
+            HirExprKind::ArithBinary(ab) => assert!(matches!(ab.op, ArithOp::Add)),
+            _ => panic!("should not have rewritten"),
+        }
     }
 
     #[test]

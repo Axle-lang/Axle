@@ -407,6 +407,7 @@ pub(super) fn unary<'ctx, 'hir>(
                                         zero,
                                         labels::LL_LNOT,
                                     )?;
+                                    inst.erase_from_basic_block();
                                     return Ok(cmp.into());
                                 }
                             }

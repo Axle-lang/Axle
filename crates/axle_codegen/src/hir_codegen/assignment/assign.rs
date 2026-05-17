@@ -36,6 +36,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     let store_inst = cg.mcg.builder.build_store(ptr, stored)?;
     cg.mcg.tbaa.attach_store(cg.context, store_inst, target_ty);
     refresh_local_cache_after_store(cg, target, v);
+    track_pending_store_for_dse(cg, target, store_inst);
     record_gep_store_forwarding(cg, target, ptr, stored);
     Ok(v)
 }
@@ -64,6 +65,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     let store_inst = cg.mcg.builder.build_store(ptr, combined)?;
     cg.mcg.tbaa.attach_store(cg.context, store_inst, result_ty);
     refresh_local_cache_after_store(cg, target, combined);
+    track_pending_store_for_dse(cg, target, store_inst);
     record_gep_store_forwarding(cg, target, ptr, combined);
     Ok(combined)
 }
@@ -179,6 +181,19 @@ pub(super) fn refresh_local_cache_after_store<'ctx, 'hir>(
             cg.invalidate_heap_ptr(HeapPtrSlot::Param(id.0));
         }
         _ => {}
+    }
+}
+
+/// Register `store_inst` with the per-block dead-store tracker when
+/// the target is a `Local` — the tracker erases any prior pending
+/// store to the same slot.
+pub(super) fn track_pending_store_for_dse<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    target: &HirLValue,
+    store_inst: inkwell::values::InstructionValue<'ctx>,
+) {
+    if let HirLValue::Local(id) = target {
+        cg.record_pending_local_store(id.0, store_inst);
     }
 }
 

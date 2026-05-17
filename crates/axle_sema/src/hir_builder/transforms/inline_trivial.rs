@@ -324,6 +324,141 @@ mod tests {
         assert_eq!(next_id, 103);
     }
 
+    fn hash_step_like(id: FunctionId) -> HirFunction {
+        // fn hashStep(h : i32, v : i32) : i32 { return h * 31 + v; }
+        let h_mul_31 = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                op: ArithOp::Mul,
+                lhs: Box::new(param(0)),
+                rhs: Box::new(lit(31)),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(add(h_mul_31, param(1)))),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        HirFunction {
+            kind: HirFunctionKind::Free,
+            id,
+            name: "hashStep".into(),
+            params: vec![
+                HirParameter {
+                    id: ParamId::new(0),
+                    name: "h".into(),
+                    ty: HirType::I32,
+                    ownership: axle_common::OwnershipKind::Borrowed,
+                    span: Span::dummy(),
+                    noalias: false,
+                    slot_class: axle_hir::SlotClass::default(),
+                    abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                },
+                HirParameter {
+                    id: ParamId::new(1),
+                    name: "v".into(),
+                    ty: HirType::I32,
+                    ownership: axle_common::OwnershipKind::Borrowed,
+                    span: Span::dummy(),
+                    noalias: false,
+                    slot_class: axle_hir::SlotClass::default(),
+                    abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                },
+            ],
+            return_type: HirType::I32,
+            body,
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::None,
+        }
+    }
+
+    /// `N2-HIGH-01` regression — the audit suspected that multi-param
+    /// trivial functions (like `hashStep(h, v) → h*31 + v`) were
+    /// rejected. Confirm here that the inliner accepts them: the
+    /// `is_pure_arith_leaf` gate is shape-based, not arity-based.
+    #[test]
+    fn detects_trivial_multi_param_function() {
+        let f = hash_step_like(FunctionId::new(0));
+        assert!(
+            trivial_return_expr(&f).is_some(),
+            "hashStep-shaped function should be inlinable"
+        );
+    }
+
+    #[test]
+    fn run_inlines_multi_param_trivial_call() {
+        let hash_step = hash_step_like(FunctionId::new(0));
+        // fn main() : i32 { return hashStep(5, 9); }
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: vec![lit(5), lit(9)],
+            }),
+        );
+        let main_fn = HirFunction {
+            kind: HirFunctionKind::Free,
+            id: FunctionId::new(1),
+            name: "main".into(),
+            params: vec![],
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(call)), Span::dummy())],
+                Span::dummy(),
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::None,
+        };
+        let mut program = HirProgram::new();
+        program.functions.push(hash_step);
+        program.functions.push(main_fn);
+        run(&mut program);
+
+        let HirStmtKind::Return(Some(ret)) = &program.functions[1].body.stmts[0].kind else {
+            panic!();
+        };
+        // Expect substituted shape `Add(Mul(5, 31), 9)` — Param(0)
+        // replaced by `5`, Param(1) by `9`.
+        let HirExprKind::ArithBinary(outer) = &ret.kind else {
+            panic!(
+                "call should have been inlined to arith tree, got {:?}",
+                ret.kind
+            );
+        };
+        assert!(matches!(outer.op, ArithOp::Add));
+        let HirExprKind::ArithBinary(inner) = &outer.lhs.kind else {
+            panic!("expected Mul(5, 31) on lhs");
+        };
+        assert!(matches!(inner.op, ArithOp::Mul));
+        assert!(matches!(inner.lhs.kind, HirExprKind::IntLiteral(5)));
+        assert!(matches!(inner.rhs.kind, HirExprKind::IntLiteral(31)));
+        assert!(matches!(outer.rhs.kind, HirExprKind::IntLiteral(9)));
+    }
+
     #[test]
     fn run_inlines_trivial_call() {
         let lcg = lcg_like(FunctionId::new(0));

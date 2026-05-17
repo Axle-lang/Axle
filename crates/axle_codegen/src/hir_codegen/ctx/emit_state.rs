@@ -143,6 +143,14 @@ pub(crate) struct BindingState<'ctx> {
     /// `LocalId.0` → its sema-decided storage class. Populated at
     /// function-body entry from `HirFunction.locals`.
     pub(crate) local_slot_classes: HashMap<u32, axle_hir::SlotClass>,
+    /// `LocalId.0` of every binding currently known to hold a
+    /// non-negative integer. Populated by `for_of_range` when the
+    /// induction's `range.lo` is an `IntLiteral(v)` with `v >= 0`,
+    /// scoped to the loop body. Read by `compute_index_gep` to swap
+    /// `sext i32 → i64` for the cheaper `zext i32 → i64` on the GEP
+    /// index — both produce the same 64-bit value when the source
+    /// is non-negative and `zext` carries that fact onward.
+    pub(crate) nonneg_locals: std::collections::HashSet<u32>,
 }
 
 impl<'ctx> BindingState<'ctx> {
@@ -257,6 +265,12 @@ pub(crate) struct BlockCaches<'ctx> {
     /// emits two `sext i32 %i to i64` for `arr[i] + brr[i]` because
     /// the two GEPs lower independently.
     pub(crate) cast_cache: HashMap<CastCacheKey, BasicValueEnum<'ctx>>,
+    /// `LocalId.0` → its most recent `store` instruction. A new
+    /// store to the same slot erases this one when no intercalated
+    /// real load / alias-leaking call / block transition has
+    /// invalidated the entry — the prior store was consumed only by
+    /// the `local_load_cache` store-forward, not by any LLVM load.
+    pub(crate) pending_local_stores: HashMap<u32, inkwell::values::InstructionValue<'ctx>>,
 }
 
 impl<'ctx> Default for BlockCaches<'ctx> {

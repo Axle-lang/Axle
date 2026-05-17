@@ -86,6 +86,7 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         // ownership rules apply (cleared on block change, on
         // alias-leaking calls, on `&local`).
         cg.record_local_load(local_id, v);
+        cg.record_pending_local_store(local_id, store_inst);
     }
     cg.state
         .bindings
