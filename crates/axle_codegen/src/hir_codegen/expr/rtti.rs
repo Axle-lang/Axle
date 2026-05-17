@@ -127,7 +127,7 @@ fn collect_descendants<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, target: Type
 fn reaches<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, start: TypeId, target: TypeId) -> bool {
     let mut cur = start;
     let mut depth = 0;
-    while depth < 64 {
+    while depth < axle_common::limits::MAX_INHERITANCE_DEPTH {
         depth += 1;
         match cg.indices.class_bases.get(&cur) {
             Some(Some(base)) if *base == target => return true,

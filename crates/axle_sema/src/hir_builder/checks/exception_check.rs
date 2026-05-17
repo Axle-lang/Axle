@@ -182,7 +182,7 @@ impl<'a> ExceptionVisitor<'a> {
         while let Some(id) = cur {
             // Same depth cap as `assignability::is_subclass_of`
             // to keep a malformed HIR from spinning forever.
-            if depth > crate::assignability::MAX_INHERITANCE_DEPTH {
+            if depth > axle_common::limits::MAX_INHERITANCE_DEPTH {
                 break;
             }
             depth += 1;
