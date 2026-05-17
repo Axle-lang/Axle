@@ -11,7 +11,37 @@ Both modules are auto-imported via `prelude.toml` — user code does not need a 
 - [`console.md`](console.md) — `class Console` typed stdio
 - [`lang.md`](lang.md) — root types (`Object` / `Throwable` / `Exception` / `Error` / `Closeable`)
 
+## What `axle_runtime` ships (Rust side)
+
+The `axle_runtime` crate produces `libaxle_runtime.a`, statically linked into every user binary by `axle_codegen::binary`. Modules:
+
+| Module | Role |
+|---|---|
+| `arena/` | Thread-local bump allocator (64 KiB chunks, free-list, ≥2 MiB big-alloc fallback). `axle_arena_allocate`, `axle_arena_reset`, `axle_arena_free_all`. |
+| `refcount/` | 16 B header (strong `AtomicU64` + reserved word). `Acquire` fence on last drop; saturate-or-abort on overflow. |
+| `mutex/` | Futex-backed mutex (Linux), `SRWLOCK` (Windows). |
+| `thread/` | OS thread spawn/join API. |
+| `exception/` | Class-table dispatch; `axle_native_throw`, `axle_unhandled_exception` (calls `arena_free_all` before exit). |
+| `memory/` | `__axle_runtime_huge_alloc` (Linux THP path), `axle_calloc` with zero-fill honoured. |
+| `ffi/`, `marshal/` | C calling convention helpers, type conversion. |
+| `axle_native_lang/`, `axle_native_console/` | Native shims behind `Object` / `Exception` / `Console` user-facing classes. |
+
+Two embedded blobs:
+- `RUNTIME_BITCODE` — `include_bytes!` of the bitcode compiled from `axle_runtime/axle/*.axle` by `build.rs`.
+- `RUNTIME_METADATA` — bincode-serialised class definitions (merged with `STDLIB_METADATA` in `axle_cli::pipeline` behind a `OnceLock`).
+
+Every `unsafe` block across `arena`, `refcount`, `memory`, `exception`, `mutex`, `ffi`, `thread` and `marshal` carries an explicit `// SAFETY:` comment documenting the invariants relied on (alignment, header presence, single-writer, …).
+
+## Linkage shape (R-08)
+
+`axle_runtime` ships as `crate-type = ["staticlib", "rlib"]`.
+
+- The `staticlib` half (`libaxle_runtime.a`) is linked into every user binary by `axle_codegen::binary` via `lld`.
+- The `rlib` half is depended on by `axle_sema`, `axle_codegen`, `axle_cli` and `axle_stdlib` for shared type definitions (`AxleException`, `marshal::*`, class-name constants consumed by `axle_hir::stdlib_metadata`).
+
+What R-08 forbids is _string-literaling runtime symbol names on the compiler side_: every such name flows through `axle_common::abi::*`.
+
 ## See also
 
-- [`.claude/audit/api/runtime.md`](../../audit/api/runtime.md) — full per-method signatures
+- [`../memory/`](../memory/) — the model the runtime implements
 - [`../stdlib/`](../stdlib/) — the rest of the standard library

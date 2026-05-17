@@ -289,7 +289,7 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // codegen can stamp `willreturn` / `mustprogress`.
         // Conservative: bodies with any loop or direct self-recursion
         // fall back to `Unknown` (no flag).
-        analysis::termination::run(&mut ctx.program);
+        analysis::termination::compute(&mut ctx.program);
         // Per-fn arena usage — populates `HirFunction::uses_arena` so
         // codegen's exit paths (`emit_arena_reset_if_used`) can
         // short-circuit on a single field read instead of re-walking

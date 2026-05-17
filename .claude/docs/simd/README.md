@@ -34,5 +34,5 @@ On critical kernels: **4 to 7×** vs scalar code.
 
 ## See also
 
-- `.claude/audit/AXLE_AUDIT_OPTIMISATION_COMPLET.md` — complete metadata/optimization catalog
-- `.claude/roadmap/remaining.md` §8 — open SIMD items
+- [`../codegen/optimization/overview.md`](../codegen/optimization/overview.md) — LLVM metadata attached during emission (TBAA, `!range`, `!nonnull`, `!align`, …)
+- [`vec-types.md`](vec-types.md), [`builtins.md`](builtins.md), [`auto-vectorize.md`](auto-vectorize.md), [`target-features.md`](target-features.md) — per-area detail

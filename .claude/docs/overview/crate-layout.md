@@ -1,6 +1,6 @@
 # Crate layout
 
-14 crates organised in 4 layers.
+15 crates organised in 4 layers.
 
 | Crate | Layer | Role | README |
 |---|---|---|---|
@@ -14,12 +14,15 @@
 | `axle_codegen` | L3 | HIR → LLVM IR via inkwell + binary via lld | `crates/axle_codegen/README.md` |
 | `axle_runtime` | L3 | libaxle_runtime.a: arena, refcount, mutex, exception, FFI | `crates/axle_runtime/README.md` |
 | `axle_stdlib` | L3 | Stdlib .axle + embedded bitcode + native FFI | `crates/axle_stdlib/README.md` |
-| `axle_stdlib_macros` | L3 | `#[axle_native]` proc-macro | — |
+| `axle_stdlib_macros` | L3 | `#[axle_native]` proc-macro | `crates/axle_stdlib_macros/README.md` |
 | `axle_cli` | L4 | `axle` executable (clap), pipeline orchestration | `crates/axle_cli/README.md` |
 | `axle_lsp` | L4 | Language Server Protocol (tower-lsp) | `crates/axle_lsp/README.md` |
-| `axle_bench` | L3 | Benchmarking + profiling (perf, flamegraphs, blondie/inferno) | `crates/axle_bench/README.md` |
+| `axle_bench` | L4 | Benchmarking + profiling (perf, flamegraphs, blondie/inferno) | `crates/axle_bench/README.md` |
+| `axle_doc` | L4 | `axle_doc` binary — scans `axle_stdlib/axle/`, extracts doc-comments via `axle_lexer`, emits markdown into `docs/src/stdlib/reference/` (+ patches `SUMMARY.md`) | `crates/axle_doc/README.md` |
 
-> `axle_safety` / `axle_memory` / `axle_emit` were retired. Their responsibilities moved into `axle_sema` (HIR analyses) and `axle_codegen::binary` (emission).
+> `axle_safety` / `axle_memory` / `axle_emit` were retired. Their responsibilities moved into `axle_sema::hir_builder` (ownership / exception / type / escape walkers, now invoked from the single-pass HIR builder) and `axle_codegen::binary` (emission).
+>
+> The legacy 6-pass AST analyser is also gone. The single entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`, internally driven by `hir_builder::build_with_ctx`. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 
 ## Layers
 
@@ -54,8 +57,8 @@ Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in its `Cargo.toml
 //! Depends on: axle_common, axle_diagnostics, axle_ast, axle_lexer
 ```
 
-### R-08 — `axle_runtime` is linked, not depended on
-Produces `libaxle_runtime.a`. No compiler crate declares it in `[dependencies]`. Linked by `axle_codegen::binary` during the user binary build.
+### R-08 — `axle_runtime` is linked into user binaries
+`crate-type = ["staticlib", "rlib"]`. The `staticlib` produces `libaxle_runtime.a`, linked by `axle_codegen::binary` (via `lld`) into every user binary. The `rlib` is also depended on by `axle_sema`, `axle_codegen`, `axle_cli`, `axle_stdlib` for shared type definitions (`AxleException`, `marshal::*`, class-name constants consumed by `axle_hir::stdlib_metadata`). What R-08 actually forbids is _string-literaling runtime symbol names on the compiler side_ — those go through `axle_common::abi::*`.
 
 ## Centralised strings
 

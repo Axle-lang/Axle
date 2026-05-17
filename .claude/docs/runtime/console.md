@@ -15,7 +15,7 @@ Method names that match a `BuiltinId` (`print`, `println`) lower through codegen
 
 `print` / `println` / `printI32` / `printlnI32` / `printI64` / `printlnI64` / `printF64` / `printlnF64` / `printBool` / `printlnBool` / `error` / `errorln` / `readLine` / `readI64` (throws `ParseException`) / `flush`.
 
-Full signatures: [`.claude/audit/api/runtime.md`](../../audit/api/runtime.md#runtimeconsole---typed-stdio).
+Full signatures live next to the implementation in `crates/axle_runtime/axle/console.axle` and `crates/axle_runtime/native/console.rs`.
 
 ## Known gap
 

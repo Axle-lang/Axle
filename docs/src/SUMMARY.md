@@ -11,6 +11,8 @@
 # The Axle language
 
 - [Language tour](./language/tour.md)
+- [Memory model](./language/memory.md)
+- [Reading compiler errors](./language/errors.md)
 
 # Standard library
 

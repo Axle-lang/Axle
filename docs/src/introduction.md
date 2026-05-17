@@ -50,10 +50,10 @@ doesn't outlive its declaring scope — zero `malloc`, zero
   read the *Language tour*, then dip into the *Standard library*
   reference whenever you need a specific function.
 - **Compiler contributors** — the compiler's internal specs live
-  separately under `.claude/docs/` in the repo and are not
-  surfaced in this book. They cover sema passes, codegen lowering
-  patterns, runtime ABI, and so on; ask in the project chat if
-  you want a pointer into them.
+  alongside the source in the repository and are not surfaced in
+  this book. They cover sema passes, codegen lowering patterns,
+  runtime ABI, and so on; ask in the project chat if you want a
+  pointer into them.
 
 ## Status
 

@@ -24,6 +24,46 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 - [`checks/`](checks/) — blocking diagnostics (5 files)
 - [`analyses/`](analyses/) — read-only fact gathering (3 files)
 
+## `hir_builder/` internal layout
+
+The single-pass HIR builder is the heart of sema. Its submodules:
+
+| Sub-dir | Role |
+|---|---|
+| `mod.rs` | `build_with_ctx` orchestrator — drives the 6 stages |
+| `analysis/` | Expression/statement lowering visitors (AST → HIR shape) |
+| `bounds/` | Array / string length checks + bounds inference (`N < i` mirror, `i == N` narrowing) |
+| `checks/` | Ownership, exception, type, flow-reachability blocking walkers |
+| `ctx/` | Semantic context — scope, type tables, symbol resolution |
+| `expr/`, `stmt/`, `function/` | Phase-specific visitor specialisations |
+| `passes/` | Multi-pass walkers: `preregister_ids`, `ownership_check`, `exception_check`, `type_check`, `escape` |
+| `stdlib_class/` | Stdlib class resolution (factories, method bodies live in `axle_stdlib/axle/*.axle`) |
+| `synthesis.rs`, `scope.rs`, `tables.rs`, `int_eval/`, `null_propagate.rs`, `null_scope.rs` | Helpers |
+
+Three entry-point flavours of `AnalyzeOptions`:
+- `for_user` — standard, consumes a deserialised stdlib metadata bundle.
+- `for_stdlib` — building stdlib modules themselves (no recursive stdlib resolution).
+- `with_stdlib(meta)` — explicit metadata injection (used by CLI + LSP after `OnceLock` deserialisation).
+
+## Read-only analyses
+
+These run after the blocking checks. Their results are stamped on the HIR and consumed by codegen and later passes:
+
+- **`may_throw`** — transitive throw set per function, computed by fixpoint on the inverse call-graph.
+- **`tail_call`** — detects self-tail-recursion candidates.
+- **`purity`** — classifies pure functions. Gates the `readnone` / `readonly` LLVM attributes.
+- **`termination`** — recognises divergent shapes (`while (true)` without break, `Return`, `Throw`, all-arms-terminating `Switch` / `TryCatch`) so `reachable_return` is accurate.
+- **`escape`** (in `transforms/escape/`) — two-pass collector + promoter. Peels `Field`, `Index` and `Deref` chains; promotes non-escaping allocations to `alloca` (stack) or routes them to the per-function arena.
+
+## Blocking checks
+
+Run before any HIR rewrite that depends on their decisions. Diagnostics carry their span and an actionable hint; the checker collects every error in the function before returning, never bails on the first one.
+
+- **Ownership** — `mut<T>` / `own<T>` / `shared<T>` parameter modes; consume / borrow tracking. Descends into the bodies of `Throw`, `TryCatch`, `TryResources`, `Synchronized`, `SuperCall` and `Defer`.
+- **Exception** — checked-vs-unchecked distinction; `throws` clause matching; throwing a non-`Throwable` is rejected. The hierarchy is walked via `is_exception_class()`, not against a name allowlist.
+- **Type** — assignability, nullable narrowing, bounds inference (`N < i` mirror form, `i == N` equality narrowing on `Add` / `Sub` / `Mul`).
+- **Flow reachability** — unreachable-code detection, missing-return detection on non-`void` functions, switch / try-catch exhaustiveness.
+
 ## Layer
 
 L2. Pure. No I/O, no globals, no `process::exit`. Diagnostics returned via `Vec<SemanticError>`, never printed.

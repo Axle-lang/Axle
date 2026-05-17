@@ -7,9 +7,7 @@
 //!   - `nullness`: `nonnull` + `dereferenceable(N)` + `noundef`.
 //!   - `aliasing`: `noalias` (extension of legacy `@noalias`) +
 //!     `nocapture`.
-//!   - `safety`: `noundef` for params guaranteed initialised.
 
 pub mod aliasing;
 pub mod legacy;
 pub mod nullness;
-pub mod safety;
