@@ -291,6 +291,7 @@ impl<'ctx> Default for BlockCaches<'ctx> {
             gep_value_cache: HashMap::with_capacity(CAP),
             arith_cache: HashMap::with_capacity(CAP),
             cast_cache: HashMap::with_capacity(CAP),
+            pending_local_stores: HashMap::with_capacity(CAP),
         }
     }
 }

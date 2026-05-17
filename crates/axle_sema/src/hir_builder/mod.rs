@@ -279,6 +279,12 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // inline_trivial / slot_class so the function bodies
         // observed are final.
         analysis::may_throw::compute(&mut ctx.program);
+        // `try { body } catch (…) {…}` where `body` provably can't
+        // throw collapses to `Block(body)`. Reads `program.may_throw`,
+        // so it must run AFTER `may_throw::compute` — otherwise the
+        // empty set would make every callee look non-throwing and the
+        // rewrite would be unsound. See `transforms::elide_dead_try`.
+        transforms::elide_dead_try::run(&mut ctx.program);
         // Audit-opt P1.5: tail-call detector runs after every
         // structural transform so the inlined / slot-class-final
         // HIR is what's analysed.

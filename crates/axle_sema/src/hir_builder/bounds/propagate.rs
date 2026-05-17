@@ -26,17 +26,40 @@ pub fn propagate_from_condition(cond: &HirExpr, scope: &mut BoundsScope) {
             propagate_from_condition(&lb.rhs, scope);
         }
         HirExprKind::CmpBinary(cb) => {
-            // Match `<local> <op> <int_literal>`. The mirror form
-            // (`<int_literal> <op> <local>`) is not yet handled —
-            // would require flipping the predicate, which is fine
-            // but adds branches without immediate payoff.
-            if let (HirExprKind::Local(id), HirExprKind::IntLiteral(n)) =
-                (&cb.lhs.kind, &cb.rhs.kind)
-            {
-                apply_cmp(*id, cb.op, *n, scope);
+            if let Some((id, op, n)) = local_literal_pair(&cb.lhs, &cb.rhs, cb.op) {
+                apply_cmp(id, op, n, scope);
             }
         }
         _ => {}
+    }
+}
+
+/// Normalise a `local <op> literal` *or* `literal <op> local` pair to
+/// the canonical `(local, op, literal)` shape, mirroring the comparison
+/// op when the literal sits on the left (`5 < i` ≡ `i > 5`). Returns
+/// `None` for anything else.
+fn local_literal_pair(
+    lhs: &HirExpr,
+    rhs: &HirExpr,
+    op: CmpOp,
+) -> Option<(axle_hir::LocalId, CmpOp, i64)> {
+    match (&lhs.kind, &rhs.kind) {
+        (HirExprKind::Local(id), HirExprKind::IntLiteral(n)) => Some((*id, op, *n)),
+        (HirExprKind::IntLiteral(n), HirExprKind::Local(id)) => Some((*id, mirror_cmp(op), *n)),
+        _ => None,
+    }
+}
+
+/// Mirror a comparison op across its operands: `5 < i` viewed from the
+/// local's side is `i > 5`. `Eq` / `NotEq` are symmetric and stay as-is.
+fn mirror_cmp(op: CmpOp) -> CmpOp {
+    match op {
+        CmpOp::Less => CmpOp::Greater,
+        CmpOp::LessEq => CmpOp::GreaterEq,
+        CmpOp::Greater => CmpOp::Less,
+        CmpOp::GreaterEq => CmpOp::LessEq,
+        CmpOp::Eq => CmpOp::Eq,
+        CmpOp::NotEq => CmpOp::NotEq,
     }
 }
 
@@ -54,10 +77,8 @@ pub fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut BoundsScope)
             propagate_from_negated_condition(&lb.rhs, scope);
         }
         HirExprKind::CmpBinary(cb) => {
-            if let (HirExprKind::Local(id), HirExprKind::IntLiteral(n)) =
-                (&cb.lhs.kind, &cb.rhs.kind)
-            {
-                apply_cmp(*id, negate_cmp(cb.op), *n, scope);
+            if let Some((id, op, n)) = local_literal_pair(&cb.lhs, &cb.rhs, cb.op) {
+                apply_cmp(id, negate_cmp(op), n, scope);
             }
         }
         _ => {}
@@ -73,21 +94,29 @@ fn apply_cmp(id: axle_hir::LocalId, op: CmpOp, n: i64, scope: &mut BoundsScope) 
         CmpOp::LessEq => scope.constrain_hi(id, n + 1),
         CmpOp::Greater => scope.constrain_lo(id, n + 1),
         CmpOp::GreaterEq => scope.constrain_lo(id, n),
-        _ => {}
+        // `i == N` narrows both ends to the single point `[N, N+1)`,
+        // matching the half-open convention `constrain_hi` already
+        // uses (`hi` is exclusive).
+        CmpOp::Eq => {
+            scope.constrain_lo(id, n);
+            scope.constrain_hi(id, n + 1);
+        }
+        // `i != N` cannot tighten an interval — the resulting set is
+        // disjoint and `BoundsScope` only models a single half-open
+        // range. Documented arm so the match stays exhaustive.
+        CmpOp::NotEq => {}
     }
 }
 
-/// Inverse comparison op — `<` ↔ `>=`, `<=` ↔ `>`. Equality and
-/// inequality stay unchanged because `!=` doesn't tighten a range
-/// (the value lies outside a single point) and `==` would require
-/// a single-point range that the scope doesn't model usefully.
+/// Inverse comparison op — `<` ↔ `>=`, `<=` ↔ `>`, `==` ↔ `!=`.
 fn negate_cmp(op: CmpOp) -> CmpOp {
     match op {
         CmpOp::Less => CmpOp::GreaterEq,
         CmpOp::LessEq => CmpOp::Greater,
         CmpOp::Greater => CmpOp::LessEq,
         CmpOp::GreaterEq => CmpOp::Less,
-        other => other,
+        CmpOp::Eq => CmpOp::NotEq,
+        CmpOp::NotEq => CmpOp::Eq,
     }
 }
 
@@ -176,6 +205,40 @@ mod tests {
         let r = s.range_of(LocalId::new(0)).unwrap();
         assert_eq!(r.lo, Some(0));
         assert_eq!(r.hi, Some(10));
+    }
+
+    #[test]
+    fn mirror_form_literal_on_left() {
+        // `5 < i` ≡ `i > 5` → lower bound 6.
+        let mut s = BoundsScope::new();
+        propagate_from_condition(&cmp(CmpOp::Less, lit(5), local(0)), &mut s);
+        assert_eq!(s.range_of(LocalId::new(0)).unwrap().lo, Some(6));
+    }
+
+    #[test]
+    fn mirror_form_le_on_left() {
+        // `0 <= i` ≡ `i >= 0` → lower bound 0.
+        let mut s = BoundsScope::new();
+        propagate_from_condition(&cmp(CmpOp::LessEq, lit(0), local(0)), &mut s);
+        assert_eq!(s.range_of(LocalId::new(0)).unwrap().lo, Some(0));
+    }
+
+    #[test]
+    fn equality_narrows_both_ends() {
+        // `i == 7` → lo = 7, hi = 8 (half-open).
+        let mut s = BoundsScope::new();
+        propagate_from_condition(&cmp(CmpOp::Eq, local(0), lit(7)), &mut s);
+        let r = s.range_of(LocalId::new(0)).unwrap();
+        assert_eq!(r.lo, Some(7));
+        assert_eq!(r.hi, Some(8));
+    }
+
+    #[test]
+    fn negated_equality_does_not_narrow() {
+        // `!(i == 7)` ≡ `i != 7` — no range tightening possible.
+        let mut s = BoundsScope::new();
+        propagate_from_negated_condition(&cmp(CmpOp::Eq, local(0), lit(7)), &mut s);
+        assert!(s.range_of(LocalId::new(0)).is_none());
     }
 
     #[test]
