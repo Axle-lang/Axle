@@ -7,6 +7,7 @@
 > - **B-2** (`function_type` accepte `&[&HirType]`, plus de clone dans `declare`) — `0fe393ae`
 > - **C-5** (`BlockCaches` HashMaps pré-dimensionnées) — `9ec1041a`
 > - **D-6** (`RuntimeCall::build_basic` retourne `Result<BasicValueEnum>` directement) — `4f813cc1`
+> - **I-2** (skip phi quand les deux bras du ternaire partagent une SSA value) — `068242ab`
 >
 > Les sections détaillées restent pour traçabilité.
 
