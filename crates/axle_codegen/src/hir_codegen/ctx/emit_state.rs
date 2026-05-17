@@ -10,9 +10,8 @@
 //!    isolation — useful for unit-testing helpers that depend on it.
 //!
 //! `EmitState` is held as a sub-field of `ProgramCodegen` (`cg.state`)
-//! and split into three thematic sub-structs (audit
-//! `AXLE_HIR_AUDIT_REPORT.md` §9.4): downstream call sites read
-//! `cg.state.bindings.locals`, `cg.state.scopes.loop_stack`,
+//! and split into three thematic sub-structs: downstream call sites
+//! read `cg.state.bindings.locals`, `cg.state.scopes.loop_stack`,
 //! `cg.state.caches.local_load_cache`, etc.
 
 use super::super::optimization::lifetime_intrinsics::LifetimeSlot;
@@ -110,8 +109,7 @@ impl<'ctx> TryScope<'ctx> {
 }
 
 /// Per-function bindings + class/method context. Reset by
-/// `BindingState::reset()` between functions. Audit
-/// `AXLE_HIR_AUDIT_REPORT.md` §9.4.
+/// `BindingState::reset()` between functions.
 #[derive(Default)]
 pub(crate) struct BindingState<'ctx> {
     /// `TypeId.0` of the class whose method/ctor/dtor body is being
@@ -178,7 +176,7 @@ pub(crate) struct ScopeStacks<'ctx> {
     /// function exit. Lives here (rather than alongside `locals` in
     /// [`BindingState`]) so [`Self::assert_clean`] catches the leak
     /// of an undrained slot the same way it catches a leaked
-    /// `cleanup_stack` frame — audit reviewer S4-001.
+    /// `cleanup_stack` frame.
     pub(crate) lifetime_slots: Vec<LifetimeSlot<'ctx>>,
 }
 
@@ -198,7 +196,7 @@ impl<'ctx> ScopeStacks<'ctx> {
     /// function bodies. Called by
     /// `ProgramCodegen::assert_per_function_state_clean` so the
     /// "no leaked frames between fns" invariant lives next to the
-    /// stacks themselves. Audit `AXLE_HIR_AUDIT_REPORT.md` §9.4.
+    /// stacks themselves.
     pub(crate) fn assert_clean(&self) {
         debug_assert!(
             self.loop_stack.is_empty(),
@@ -257,8 +255,7 @@ pub(crate) struct BlockCaches<'ctx> {
     /// source to the same destination width always produces the
     /// same SSA result; without this cache the GEP-index widening
     /// emits two `sext i32 %i to i64` for `arr[i] + brr[i]` because
-    /// the two GEPs lower independently. Audit
-    /// `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-03.
+    /// the two GEPs lower independently.
     pub(crate) cast_cache: HashMap<CastCacheKey, BasicValueEnum<'ctx>>,
 }
 
@@ -295,7 +292,7 @@ impl<'ctx> BlockCaches<'ctx> {
 }
 
 /// Per-function ephemeral codegen state, split into three thematic
-/// sub-structs (audit `AXLE_HIR_AUDIT_REPORT.md` §9.4):
+/// sub-structs:
 ///
 ///   * [`bindings`](BindingState) — locals / params / class context /
 ///     storage classes / lifetime tracking.
@@ -313,7 +310,7 @@ pub(crate) struct EmitState<'ctx> {
 /// Key for the per-block cast CSE cache. `op_tag` distinguishes
 /// `sext` / `zext` / `trunc`; `src_id` is the SSA `LLVMValueRef` of
 /// the cast source; `dst_width` is the destination integer width in
-/// bits. Audit `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-03.
+/// bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct CastCacheKey {
     pub op_tag: u8,
@@ -344,8 +341,7 @@ pub(crate) struct ArithCacheKey {
 impl ArithCacheKey {
     /// Stable u8 tag for an [`axle_hir::ArithOp`] — co-located with the
     /// cache key so adding a new variant fails to compile here rather
-    /// than silently producing collisions in the CSE table. Audit
-    /// Phase F5 moved this off `ops/mod.rs::arith_op_tag`.
+    /// than silently producing collisions in the CSE table.
     pub(crate) fn op_tag(op: axle_hir::ArithOp) -> u8 {
         match op {
             axle_hir::ArithOp::Add => 0,
