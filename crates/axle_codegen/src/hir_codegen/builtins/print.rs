@@ -123,9 +123,7 @@ fn coerce_print_arg<'ctx, 'hir>(
     match ty {
         // Bool is i1: zero-extend, never sign-extend (sext i1 1 → -1).
         HirType::Bool => Ok((&PRINTF_D_SPEC, zext_to_i32(cg, value)?)),
-        HirType::I8 | HirType::I16 | HirType::I32 => {
-            Ok((&PRINTF_D_SPEC, sext_to_i32(cg, value)?))
-        }
+        HirType::I8 | HirType::I16 | HirType::I32 => Ok((&PRINTF_D_SPEC, sext_to_i32(cg, value)?)),
         HirType::I64 => Ok((&PRINTF_LD_SPEC, value)),
         HirType::F32 => Ok((&PRINTF_F_SPEC, fpext_to_f64(cg, value)?)),
         HirType::F64 => Ok((&PRINTF_F_SPEC, value)),

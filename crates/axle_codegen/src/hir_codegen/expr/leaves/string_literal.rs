@@ -17,8 +17,8 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use inkwell::values::{BasicValueEnum, GlobalValue, PointerValue};
 use inkwell::values::UnnamedAddress;
+use inkwell::values::{BasicValueEnum, GlobalValue, PointerValue};
 
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
