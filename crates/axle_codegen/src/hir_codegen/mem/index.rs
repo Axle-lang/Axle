@@ -233,6 +233,15 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
     if let Some(cached) = cg.cached_gep(key) {
         return Ok(cached);
     }
+    // Field 0 lives at offset 0 by definition (no struct prologue in
+    // LLVM), so `getelementptr %S, ptr %p, i32 0, i32 0` is exactly
+    // `%p`. Skipping the GEP keeps the IR slim and lets later passes
+    // CSE field-0 reads against the receiver directly. Cache the
+    // identity mapping so repeated calls stay O(1).
+    if index == 0 {
+        cg.record_gep(key, recv_ptr);
+        return Ok(recv_ptr);
+    }
     let gep = cg
         .mcg
         .builder
