@@ -79,8 +79,7 @@ fn consume(p : own<Point>) : void { free(p); }
 fn share(p : shared<Point>) : void { … }  // refcounted
 ```
 
-See the compiler's internal memory-model docs (under `.claude/docs/`
-in the repo) for the exact escape-analysis rules.
+See the [Memory model](./memory.md) page for the exact escape-analysis rules and the four storage tiers.
 
 ## Exceptions
 
@@ -128,5 +127,6 @@ the source directory.
 
 That's the surface. For the precise grammar and the internals
 behind it (HIR shape, sema checks, codegen lowering), the source
-of truth lives in the compiler's `.claude/docs/` tree — those
-documents are written for contributors, not language users.
+of truth lives in the compiler's contributor-side documentation
+inside the repository — written for contributors, not language
+users, and intentionally not surfaced in this book.

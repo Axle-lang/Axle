@@ -36,7 +36,7 @@ SPIR-V (Vulkan / OpenCL), then AMDGPU (HIP).
 - [ ] `gpu_enqueue` returns a `Future<T>` whose `.await()` retrieves the kernel status
 - [ ] CUDA-capable CI test machine runs at least one end-to-end kernel test
 - [ ] Memory transfer ABI (`h2d` / `d2h`) round-trips a buffer
-- [ ] Phase-1 ledger entry in `.claude/audit/` before code lands
+- [ ] Phase-1 design note added under `.claude/docs/gpu/` before code lands
 
 ## See also
 

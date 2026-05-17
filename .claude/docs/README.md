@@ -7,7 +7,7 @@ Internal compiler specs. Not an index of the whole project — per-crate
 
 1. **`overview/philosophy.md`** — language philosophy (no-GC, no-borrow-checker, Kotlin-like readability)
 2. **`overview/pipeline.md`** — how AST → HIR → LLVM fits together
-3. **`overview/crate-layout.md`** — the 14 crates and the L1-L4 layering rules
+3. **`overview/crate-layout.md`** — the 15 crates and the L1-L4 layering rules
 
 ## Areas
 
@@ -43,3 +43,5 @@ Files without a marker describe production code.
 | `axle_cli` | `crates/axle_cli/README.md` |
 | `axle_lsp` | `crates/axle_lsp/README.md` |
 | `axle_bench` | `crates/axle_bench/README.md` |
+| `axle_doc` | `crates/axle_doc/README.md` |
+| `axle_stdlib_macros` | `crates/axle_stdlib_macros/README.md` |

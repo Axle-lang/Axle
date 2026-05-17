@@ -49,4 +49,40 @@ The HIR has one variant per tier (`HirExprKind::{StackAlloc, ArenaAlloc, HeapAll
 - [ ] `try-resources` codegen lowering
 - [ ] `__axle_runtime_huge_free` codegen integration (allocator-origin tracking)
 
-Open items in [`.claude/roadmap/remaining.md`](../../roadmap/remaining.md).
+## Allocation / liberation pipeline
+
+```
+sema.escape → HIR alloc-kind → codegen.HirAllocBuilder → runtime allocator
+                   │                                          │
+                   ├── StackAlloc  → alloca                  ─→ frame pop
+                   ├── ArenaAlloc  → axle_arena_allocate     ─→ axle_arena_reset (per-fn) / axle_arena_free_all (process exit, unhandled throw)
+                   ├── HeapAlloc   → __axle_runtime_huge_alloc (≥ 2 MiB) or malloc ─→ free / dtor
+                   └── SharedAlloc → axle_shared_alloc (16 B refcount header)        ─→ refcount_dec → axle_shared_free
+```
+
+Escape analysis runs as a two-pass collector + promoter in `transforms/escape/`. The collector peels `Field`, `Index` and `Deref` chains, so `let x = obj.field.subfield` does not by itself prevent promotion of the inner alloc.
+
+## Runtime safety guarantees
+
+- **Refcount increment** saturates or aborts on overflow — never silent wrap.
+- **Last refcount drop** emits an `Acquire` fence before the destructor / free, blocking racy reads of soon-to-be-freed memory.
+- **`NEXT_HANDLE`** (the global handle counter) is overflow-checked.
+- **`axle_shared_alloc`** uses `checked_add(HEADER_SIZE, user_size)`; the header offset cannot wrap.
+- **`axle_native_throw`** emits a diagnostic when the exception class is unregistered, rather than entering UB.
+- **`axle_unhandled_exception`** calls `axle_arena_free_all` before `exit(1)` — no thread-local arena chunks leak at abnormal termination.
+- **Refcount header** is 16 B: a strong `AtomicU64` plus a reserved word (kept for layout stability across configurations).
+- **`axle_arena_reset`** null-pointer-guards every linked-list traversal.
+- **`huge_calloc`** honours `zeroed: true` on its `malloc` fallback path.
+- **Ownership walker** descends into the bodies of `Throw`, `TryCatch`, `TryResources`, `Synchronized`, `SuperCall` and `Defer`.
+- **`axle_arena_allocate(0)`** returns `null`; no header is consumed.
+- **Test-only state.** `last_raised::set` is gated behind `#[cfg(test)]`; no test-helper symbol ships in production artefacts.
+
+## Known incomplete paths
+
+The allocation side of the model is fully wired. The liberation side has three documented gaps that long-running programs can hit:
+
+1. **`AxleString` FFI** — strings round-tripped through the C FFI surface are `malloc`'d but have no `Drop` wired; they live until process exit.
+2. **`refcount_dec` return discarded** — codegen calls the decrement helper but discards the "last reference" boolean, so the destructor / `axle_shared_free` call is not emitted on the spot.
+3. **No drop insertion at scope exit for `shared<T>`** — scope-end does not synthesise the `refcount_dec` calls a full Rust-style drop elaboration would.
+
+A drop-elaboration pass (entry in the status list above) is the unifying fix.

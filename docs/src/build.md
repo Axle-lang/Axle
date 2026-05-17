@@ -83,6 +83,6 @@ keeps your pipeline green.
   or built from source — see
   [Install → CLI subcommands](./install.md#cli-subcommands).
 - The compiler's internal architecture (sema passes, codegen
-  lowering, runtime ABI) is documented under `.claude/docs/` in
-  the repo. That tree is contributor-only and not surfaced in
-  this book.
+  lowering, runtime ABI) is documented inside the repository,
+  alongside the source. That documentation is contributor-only
+  and not surfaced in this book.

@@ -28,7 +28,17 @@ The contract: **sema decides, codegen transcribes**. Annotations requiring a sem
 
 Pure lowering annotations (e.g. `align N` from datalayout) are OK on the codegen side — no decision.
 
-See [`.claude/audit/AXLE_AUDIT_OPTIMISATION_COMPLET.md`](../../../audit/AXLE_AUDIT_OPTIMISATION_COMPLET.md) for the full 125-item catalog.
+## Standing policies
+
+The following emission decisions are unconditional:
+
+| Decision | Effect |
+|---|---|
+| User functions emit `Linkage::Internal` by default | Linker drops dead user functions; smaller binary |
+| Global string constants are `private unnamed_addr` | Linker folds identical literals across translation units |
+| `!range !{i8 0, i8 -1}` on `Char` loads from arrays | The value stays in an `i8` register without a needless `zext` |
+| `!nonnull` on loads of heap-pointer locals | Eliminates the null-branch in downstream uses |
+| `!prof !{!"branch_weights", cold, hot}` on runtime guards | Overflow / OOM / divide-by-zero / bounds-check guards stay off the hot path |
 
 ## Why attach so much
 

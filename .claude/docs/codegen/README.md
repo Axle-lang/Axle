@@ -44,6 +44,15 @@ HIR-only. The legacy AST codegen and its `TypedProgram` wrapper were retired in 
 7. **All allocations through `HirAllocBuilder`.**
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
 
+## IR-shape policies
+
+- **Zero-offset GEPs are elided.** A struct-field access at offset 0 emits no `getelementptr` instruction.
+- **Zero-sized `memset` is elided.** Initialisation of empty structs / zero-length arrays produces no call.
+- **Ternary phi is skipped when both arms produce the same SSA value.** The phi degenerates to the shared value.
+- **Function-signature lowering** — `effective_return_type` returns `Cow<HirType>` (no clone on the cached path); `function_type` takes `&[&HirType]` (no per-call `Vec`).
+- **`BlockCaches`** HashMaps are pre-sized at the entry of each function.
+- **`RuntimeCall::build_basic`** returns `Result<BasicValueEnum>` directly, with no intermediate `match` on call kind.
+
 ## See also
 
 - [`../overview/pipeline.md`](../overview/pipeline.md) — codegen's place
