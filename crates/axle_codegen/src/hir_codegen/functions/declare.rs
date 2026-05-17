@@ -9,7 +9,6 @@ use super::super::ProgramCodegen;
 use super::return_policy::effective_return_type;
 use crate::error::CodegenError;
 use axle_hir::{HirFunction, HirType};
-use inkwell::module::Linkage;
 
 /// Register the LLVM function for a `HirFunction`. Stores the
 /// resulting `FunctionValue` in `ProgramCodegen.functions`, indexed by
@@ -24,17 +23,12 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
         .mcg
         .type_mapper
         .function_type(&effective_return, &param_types)?;
-    // Mark every non-native Axle function `Linkage::Internal` except
-    // `main`, the program entry point that the C runtime needs to
-    // resolve externally. Internal lets LLVM IPA reason about call
-    // sites globally (better inlining / dead-arg-elim / specialisation)
-    // and lets lld strip unused definitions in the final binary.
-    let linkage = if f.is_native || f.name == "main" {
-        None
-    } else {
-        Some(Linkage::Internal)
-    };
-    let llvm_fn = cg.mcg.module.add_function(&f.name, fn_ty, linkage);
+    // Linkage stays at LLVM's default (External): stdlib functions
+    // emitted to bitcode must remain externally visible so the
+    // user-side linker step can resolve calls into the stdlib module.
+    // Switching to `Internal` here would let LLVM DCE the stdlib
+    // bodies before user code ever references them.
+    let llvm_fn = cg.mcg.module.add_function(&f.name, fn_ty, None);
     inline_hint::apply_if_trivial(cg.context, llvm_fn, f);
     // `inlinehint` over slightly-bigger helpers — `inline_hint`
     // keeps emitting `alwaysinline` on the strict trivial shape;
