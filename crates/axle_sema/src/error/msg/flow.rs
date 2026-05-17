@@ -169,7 +169,7 @@ impl SemanticError {
     );
 
     def_error!(
-        for_of_non_range_iterable(found: &str) = E0001,
+        for_of_non_range_iterable(found: &str) = E0517,
         "`for … of <expr>` requires a `Range<T>` iterable, got `{found}`",
         hint = "Iterator-protocol lowering over arbitrary iterables \
                 (collections, strings, …) is pending. For now, use a \

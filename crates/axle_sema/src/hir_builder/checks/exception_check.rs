@@ -28,10 +28,7 @@ use std::collections::HashSet;
 /// Entry point — called by `build_with_ctx` after the HIR is built.
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let indices = TypeIndices::compute(program);
-    for f in &program.functions {
-        if f.is_native {
-            continue;
-        }
+    for f in program.iter_user_functions() {
         let own: HashSet<String> = f
             .throws
             .iter()
@@ -59,6 +56,20 @@ struct ExceptionVisitor<'a> {
 impl<'a> HirVisit for ExceptionVisitor<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::TryCatch(tc) = &stmt.kind {
+            // Catch targets must derive from `Exception`, mirroring the
+            // throw-side check (`is_exception_class`). Walking the
+            // exception-type's base chain catches bare classes like
+            // `catch (i32 e)` or `catch (MyData e)` before they ever
+            // reach codegen, where the dispatch table would silently
+            // never match.
+            for c in &tc.catches {
+                let chain = self.thrown_name_chain(&c.exception_type);
+                if !chain.is_empty() && !is_exception_class(&chain) {
+                    let name = chain.first().cloned().unwrap_or_default();
+                    self.errors
+                        .push(SemanticError::catch_non_throwable(&name, c.span));
+                }
+            }
             // Push the set of exception class names the try covers,
             // walk the try body + each catch body with that set
             // visible to `visit_expr`, then pop.

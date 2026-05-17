@@ -55,7 +55,7 @@ pub fn spawn(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr
 /// Walk the lowered call/heap-alloc args of a `spawn` operand and
 /// reject any that capture the address of a caller-local. The
 /// spawned thread is not bounded by the caller's stack frame —
-/// the borrow would dangle when the caller returns. T-01 / E0509.
+/// the borrow would dangle when the caller returns. E0509.
 fn check_spawn_borrow_capture(ctx: &mut LowerCtx, inner: &HirExpr) {
     let args: &[HirExpr] = match &inner.kind {
         HirExprKind::Call(c) => &c.args,
@@ -123,7 +123,7 @@ mod tests {
         assert_eq!(e.ty, HirType::Unit);
     }
 
-    /// T-01 / E0509: a `spawn` whose lowered Call carries an
+    /// E0509: a `spawn` whose lowered Call carries an
     /// `AddrOf(Local)` argument must produce a
     /// `SemanticError::spawn_borrows_caller_local`. Synthesises
     /// the HIR shape directly because AST `AddressOf` lowering

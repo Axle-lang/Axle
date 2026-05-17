@@ -1,6 +1,6 @@
 //! HIR Dead Code Elimination.
 //!
-//! Audit item 3.3.1. Two narrow shapes are removed today:
+//! Two narrow shapes are removed today:
 //!
 //! 1. **Unused local with pure init.** A `let x : T = pure_expr;`
 //!    whose `LocalId` never appears as `Local(_)` in any later

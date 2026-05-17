@@ -1,9 +1,9 @@
 //! Per-function purity / memory-effect classification.
 //!
-//! Audit items 3.2.12-16 (`memory(...)` LLVM attributes), 3.2.19
-//! (`nofree`), 3.2.20 (`nosync`). The goal is to populate
-//! [`HirProgram::purity`] with a [`PurityInfo`] per function that
-//! codegen can consume to attach the matching attribute.
+//! Targets `memory(...)` LLVM attributes, `nofree`, `nosync`.
+//! Populates [`HirProgram::purity`] with a [`PurityInfo`] per
+//! function that codegen can consume to attach the matching
+//! attribute.
 //!
 //! ## Classification rule (today)
 //!
@@ -25,21 +25,17 @@
 //!
 //! A real purity walker would also classify "reads via param pointers
 //! only" (`ArgMemRead`) and "writes via param pointers only"
-//! (`ArgMemWrite`) and chase through callees. Those land in P4.1
+//! (`ArgMemWrite`) and chase through callees. Those land in
 //! follow-ups. The bare `None` detector is enough to start emitting
 //! `memory(none)` on user-defined `fn add(a, b: i32) : i32 { return
-//! a + b; }`-shape helpers, which is the most common LLVM-attr win
-//! the audit calls out.
+//! a + b; }`-shape helpers, which is the most common LLVM-attr win.
 
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
 use axle_hir::{HirBlock, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind};
 
-pub fn compute(program: &mut HirProgram) {
+pub fn run(program: &mut HirProgram) {
     let mut entries = Vec::new();
-    for f in &program.functions {
-        if f.is_native {
-            continue;
-        }
+    for f in program.iter_user_functions() {
         let info = classify_function(f);
         if info != PurityInfo::default() {
             entries.push((f.id, info));

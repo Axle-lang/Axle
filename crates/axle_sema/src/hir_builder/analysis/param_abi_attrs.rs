@@ -13,14 +13,14 @@
 //!   surface in the language).
 //!
 //! Centralising the rule in sema means codegen reads two booleans
-//! per parameter and never re-inspects `HirType`. Audit phase 4
-//! — "codegen reads, sema decides".
+//! per parameter and never re-inspects `HirType` — "codegen
+//! reads, sema decides".
 
 use axle_hir::{HirProgram, HirType, ParamAbiAttrs};
 
 /// Stamp `abi_attrs` on every parameter of every function in
 /// `program`.
-pub fn compute(program: &mut HirProgram) {
+pub fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         for p in f.params.iter_mut() {
             p.abi_attrs = derive(&p.ty);

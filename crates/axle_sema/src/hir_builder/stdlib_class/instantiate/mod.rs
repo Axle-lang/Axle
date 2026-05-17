@@ -18,7 +18,7 @@
 //! no flat ABI representation) and `None` when the name isn't a
 //! generic class (caller falls back to the standard resolver).
 //!
-//! Split into per-concern submodules (audit V2 phase 2):
+//! Split into per-concern submodules:
 //! * [`subst`]        — `substitute`, `remap_user_id`,
 //!                      `contains_type_param`.
 //! * [`method_clone`] — `clone_method_for_instance` +

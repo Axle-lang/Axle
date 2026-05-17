@@ -53,9 +53,9 @@
 //!   `apply_call_consume`, `apply_lvalue_write`, `key_of`.
 
 mod diagnostics;
-mod lattice_walk;
 mod state;
 mod tracker;
+mod walk;
 
 use crate::error::SemanticError;
 use axle_hir::{HirFunction, HirProgram};
@@ -81,7 +81,7 @@ pub fn check_function(program: &HirProgram, f: &HirFunction, errors: &mut Vec<Se
         errors,
     };
 
-    lattice_walk::walk_block(&mut tracker, &f.body, &mut state);
+    walk::walk_block(&mut tracker, &f.body, &mut state);
 
     tracker.emit_refcount_imbalance(f);
 }

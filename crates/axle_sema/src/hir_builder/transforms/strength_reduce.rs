@@ -1,7 +1,7 @@
 //! Strength-reduction HIR transform.
 //!
-//! Audit item 3.3.5. Rewrites a small set of arithmetic shapes
-//! whose canonical bit-level equivalent costs strictly less:
+//! Rewrites a small set of arithmetic shapes whose canonical
+//! bit-level equivalent costs strictly less:
 //!
 //! * `Mul(x, 2^n)` → `Shl(x, n)` (signed widths only — Axle has no
 //!   unsigned integers today).
@@ -47,10 +47,10 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
     ) {
         return;
     }
-    // N2-HIGH-02: `x + x*c → x*(c+1)`, `x - x*c → x*(1-c)`.
-    // Runs before the `mul -> shl` rewrite below so the resulting
-    // `x*(c+1)` itself becomes `x<<n` when `c+1` is a power of two —
-    // the dispatch falls through to the Mul check unconditionally.
+    // `x + x*c → x*(c+1)` / `x - x*c → x*(1-c)` runs before the
+    // `mul -> shl` rewrite so the resulting `x*(c+1)` itself folds
+    // into `x<<n` when `c+1` is a power of two — the dispatch
+    // falls through to the Mul check unconditionally.
     try_rewrite_self_linear_combo(expr);
     let HirExprKind::ArithBinary(ab) = &expr.kind else {
         return;
@@ -274,7 +274,7 @@ mod tests {
         assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
     }
 
-    /// N2-HIGH-02: `x + x*c` → `x*(c+1)`.
+    /// `x + x*c` → `x*(c+1)`.
     #[test]
     fn add_self_plus_self_times_c_becomes_mul_c_plus_one() {
         // x + x*5

@@ -2,7 +2,7 @@
 //!
 //! Both lower to `HirExprKind::Call` with a `HirCallTarget` tag.
 //!
-//! Split into per-concern submodules (audit V2 phase 2):
+//! Split into per-concern submodules:
 //! * [`free_function`] — `function_call` + scoped-path flattening
 //! * [`method`]        — `method_call`, `static_method_call`,
 //!                       method-resolution + overload-pick helpers

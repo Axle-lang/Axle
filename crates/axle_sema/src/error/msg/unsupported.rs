@@ -7,7 +7,7 @@
 //! lowering yet"; codegen sites that previously emitted
 //! `Err(unsupported(...))` for these variants now emit
 //! `internal_err(*_LEAKED_PAST_SEMA)` so a sema-clean compilation
-//! never reaches them. Audit `AXLE_HIR_AUDIT_REPORT.md` §4.6 / §6.1.
+//! never reaches them.
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;

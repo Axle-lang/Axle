@@ -385,10 +385,9 @@ mod tests {
         }
     }
 
-    /// `N2-HIGH-01` regression — the audit suspected that multi-param
-    /// trivial functions (like `hashStep(h, v) → h*31 + v`) were
-    /// rejected. Confirm here that the inliner accepts them: the
-    /// `is_pure_arith_leaf` gate is shape-based, not arity-based.
+    /// Multi-param trivial functions (`hashStep(h, v) → h*31 + v`)
+    /// must be detected: `is_pure_arith_leaf` gates on shape, not
+    /// arity.
     #[test]
     fn detects_trivial_multi_param_function() {
         let f = hash_step_like(FunctionId::new(0));

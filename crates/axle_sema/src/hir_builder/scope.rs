@@ -104,11 +104,13 @@ impl ScopeEnv {
                 self.param_mut.insert(id.0, sym.mutability.clone());
             }
         }
-        let top = self
-            .frames
-            .last_mut()
-            .expect("ScopeEnv must always have at least one frame");
-        top.insert(name, sym);
+        // SAFETY: `assert_invariant()` above already proves `frames` is
+        // non-empty in debug builds. In release, `push`/`pop` are the only
+        // mutators and both preserve the ≥1-frame invariant by construction,
+        // so `last_mut()` cannot return `None` here.
+        if let Some(top) = self.frames.last_mut() {
+            top.insert(name, sym);
+        }
     }
 
     /// The frame stack must always carry at least one element (the

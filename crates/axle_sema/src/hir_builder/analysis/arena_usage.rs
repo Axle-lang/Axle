@@ -8,9 +8,9 @@
 //! here means every codegen-side exit path becomes a one-line
 //! `if f.uses_arena` check instead of a re-entrant HIR walker.
 //!
-//! Audit `AXLE_HIR_AUDIT_REPORT.md` §3.1 — the analysis was
-//! previously running at codegen time via `function_body_uses_arena`
-//! in `crates/axle_codegen/src/hir_codegen/functions/arena_reset.rs`,
+//! The analysis was previously running at codegen time via
+//! `function_body_uses_arena` in
+//! `crates/axle_codegen/src/hir_codegen/functions/arena_reset.rs`,
 //! which mixed analysis + transcription on the codegen side.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};

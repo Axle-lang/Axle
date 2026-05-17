@@ -40,10 +40,7 @@ use std::collections::HashSet;
 /// without going through this pass; the pass only downgrades, never
 /// upgrades.
 pub fn run(program: &mut HirProgram) {
-    for f in &mut program.functions {
-        if f.is_native {
-            continue;
-        }
+    for f in program.iter_user_functions_mut() {
         annotate_function(f);
     }
     for l in &mut program.lambdas {
@@ -116,8 +113,7 @@ impl MutationVisitor {
     /// (`HeapOwned<…>`, `Borrow<…>`, …) — so the slot stays
     /// `SlotClass::Direct` candidate. Inline arrays / structs by
     /// value still get marked because their bytes live inside the
-    /// alloca that the slot maps to. Audit
-    /// `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-02.
+    /// alloca that the slot maps to.
     fn record_lvalue_mutation(&mut self, lv: &HirLValue) {
         if let Some(root) = root_binding_of_slot_mutation(lv) {
             self.mark_root(root);

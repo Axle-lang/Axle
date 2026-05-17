@@ -8,10 +8,10 @@
 //! a spanless `CodegenError::Unsupported`; the user would see
 //! `Unsupported feature: lambda` with no line/column.
 //!
-//! Audit `AXLE_HIR_AUDIT_REPORT.md` §4.6 / §6.1: every "feature not
-//! lowered" case must be rejected by sema with a span. Codegen's
-//! corresponding arms become `internal_err(*_LEAKED_PAST_SEMA)` so
-//! a sema-clean compilation never reaches them.
+//! Every "feature not lowered" case must be rejected by sema with a
+//! span. Codegen's corresponding arms become
+//! `internal_err(*_LEAKED_PAST_SEMA)` so a sema-clean compilation
+//! never reaches them.
 //!
 //! Codes:
 //! * E0700 — Lambda / closure
@@ -29,10 +29,7 @@ use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDe
 /// Walk the HIR program and push an error per unlowered shape.
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let mut visitor = UnsupportedCheck { errors, program };
-    for f in &program.functions {
-        if f.is_native {
-            continue;
-        }
+    for f in program.iter_user_functions() {
         walk_hir_block(&mut visitor, &f.body);
     }
 }

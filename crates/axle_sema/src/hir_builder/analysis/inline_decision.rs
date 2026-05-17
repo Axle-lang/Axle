@@ -6,12 +6,12 @@
 //! `return <leaf-or-arith-tree>;`. The function-shape test is a
 //! sema-level decision; codegen should just read the stamp.
 //!
-//! Audit V2 phase 4 #21 — "codegen reads, sema decides".
+//! "codegen reads, sema decides".
 
 use axle_hir::{HirBlock, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind, InlineHint};
 
 /// Iterate every function and stamp `inline_hint`.
-pub fn compute(program: &mut HirProgram) {
+pub fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         f.inline_hint = decide(f);
     }

@@ -20,10 +20,7 @@ use axle_hir::HirProgram;
 
 /// Entry point — called by `build_with_ctx` after the HIR is built.
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    for f in &program.functions {
-        if f.is_native {
-            continue;
-        }
+    for f in program.iter_user_functions() {
         mutate::check_function(f, errors);
         flow::check_function(program, f, errors);
     }
