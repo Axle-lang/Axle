@@ -85,6 +85,8 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
     let ll_elem = cg.mcg.type_mapper.map(elem_ty)?;
+    let lo_is_nonneg = literal_nonneg(&range.lo);
+    let hi_is_nonneg = literal_nonneg(&range.hi);
 
     // Sema marks the for-of induction variable `Const` (mutate
     // check, Phase 2.4) — it's bound once per iteration and never
@@ -139,6 +141,9 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         .bindings
         .locals
         .insert(local_id.0, super::super::slot::LocalSlot::Direct(i_value));
+    if lo_is_nonneg {
+        cg.state.bindings.nonneg_locals.insert(local_id.0);
+    }
     emit_range_compare(
         cg,
         i_value,
@@ -147,6 +152,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         range.inclusive,
         body_bb,
         exit_bb,
+        lo_is_nonneg && hi_is_nonneg,
     )?;
 
     // `continue` lands on whichever block runs the increment — the
@@ -182,6 +188,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         .locals
         .remove(&local_id.0)
         .expect("for-of-range induction local must be bound");
+    cg.state.bindings.nonneg_locals.remove(&local_id.0);
     cg.mcg.builder.position_at_end(exit_bb);
     Ok(())
 }
@@ -215,6 +222,11 @@ fn unpack_range_pattern<'a>(
     Ok((local_id, range))
 }
 
+/// `true` when `expr` is an `IntLiteral(v)` with `v >= 0`.
+fn literal_nonneg(expr: &HirExpr) -> bool {
+    matches!(&expr.kind, axle_hir::HirExprKind::IntLiteral(v) if *v >= 0)
+}
+
 /// Header step — emit `i < hi` (or `i <= hi`) in the current
 /// block and branch to `body_bb` / `exit_bb`. The phi for `i` was
 /// already created by the caller; we just consume its SSA value.
@@ -227,13 +239,15 @@ fn emit_range_compare<'ctx, 'hir>(
     inclusive: bool,
     body_bb: inkwell::basic_block::BasicBlock<'ctx>,
     exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    both_bounds_nonneg: bool,
 ) -> Result<(), CodegenError> {
     let hi_val = cg.lower_expr(hi_expr)?;
     let hi_val = super::super::numeric::coerce_numeric(cg, hi_val, elem_ty)?;
-    let pred = if inclusive {
-        inkwell::IntPredicate::SLE
-    } else {
-        inkwell::IntPredicate::SLT
+    let pred = match (inclusive, both_bounds_nonneg) {
+        (true, true) => inkwell::IntPredicate::ULE,
+        (true, false) => inkwell::IntPredicate::SLE,
+        (false, true) => inkwell::IntPredicate::ULT,
+        (false, false) => inkwell::IntPredicate::SLT,
     };
     let cond = cg.mcg.builder.build_int_compare(
         pred,

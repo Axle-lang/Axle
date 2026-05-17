@@ -103,29 +103,43 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     let idx_val = if idx_raw.get_type() == i64_ty {
         idx_raw
     } else {
-        // All Axle integer types are signed (i8/i16/i32/i64); use
-        // sext for narrower-than-i64 indices. The LLVM optimiser
-        // strength-reduces `sext(zext(x))` and recognises the
-        // canonical "non-negative i32 sign-extended to i64" idiom
-        // for free.
+        // Pick `zext` when the index is provably non-negative
+        // (typically a for-of induction tracked in
+        // `BindingState::nonneg_locals`, or a literal `>= 0`),
+        // `sext` otherwise. Both produce the same 64-bit value
+        // for non-negative i32, but `zext` carries the
+        // non-negativity onward so SCEV / IndVarSimplify see
+        // the canonical unsigned shape.
         //
-        // Per-block CSE on the cast itself: `arr[i] + brr[i]` would
-        // otherwise emit two `sext i32 %i to i64` because the two
-        // GEPs lower independently. Audit
-        // `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-03.
-        use inkwell::values::AsValueRef;
+        // Per-block CSE on the cast itself keyed on the chosen
+        // opcode + source SSA id (`arr[i] + brr[i]` reuses the
+        // single extension across both GEPs).
+        let idx_is_nonneg = match &idx.kind {
+            axle_hir::HirExprKind::Local(id) => cg.state.bindings.nonneg_locals.contains(&id.0),
+            axle_hir::HirExprKind::IntLiteral(v) => *v >= 0,
+            _ => false,
+        };
         let cast_key = crate::hir_codegen::ctx::CastCacheKey {
-            op_tag: crate::hir_codegen::ctx::CastCacheKey::SEXT,
+            op_tag: if idx_is_nonneg {
+                crate::hir_codegen::ctx::CastCacheKey::ZEXT
+            } else {
+                crate::hir_codegen::ctx::CastCacheKey::SEXT
+            },
             src_id: idx_raw.as_value_ref() as u64,
             dst_width: 64,
         };
         if let Some(cached) = cg.cached_cast(cast_key) {
             cached.into_int_value()
         } else {
-            let v = cg
-                .mcg
-                .builder
-                .build_int_s_extend(idx_raw, i64_ty, labels::LL_SEXT)?;
+            let v = if idx_is_nonneg {
+                cg.mcg
+                    .builder
+                    .build_int_z_extend(idx_raw, i64_ty, labels::LL_ZEXT)?
+            } else {
+                cg.mcg
+                    .builder
+                    .build_int_s_extend(idx_raw, i64_ty, labels::LL_SEXT)?
+            };
             cg.record_cast(cast_key, v.into());
             v
         }
