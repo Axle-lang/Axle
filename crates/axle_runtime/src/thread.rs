@@ -84,6 +84,15 @@ fn tasks() -> &'static Mutex<HashMap<i64, JoinHandle<i64>>> {
 #[no_mangle]
 pub unsafe extern "C" fn axle_spawn_i64(f: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -> i64 {
     let id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+    // The counter is `AtomicI64` because handle 0 doubles as a "never
+    // spawned" sentinel. After `i64::MAX` spawns the counter wraps to
+    // a negative value and the next pair of handles would alias the
+    // sentinel range — a silent ID collision that's harder to debug
+    // than an abort. Real workloads will never hit this branch, but
+    // the silent-corruption case is the dangerous one.
+    if id < 0 {
+        std::process::abort();
+    }
     // Announce multi-threading BEFORE the thread is launched, with
     // `Release` ordering. From here on every collection-handle
     // access (in any thread) takes the locked path — the spawned
