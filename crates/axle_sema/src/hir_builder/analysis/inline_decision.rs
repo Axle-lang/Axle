@@ -11,7 +11,7 @@
 use axle_hir::{HirBlock, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind, InlineHint};
 
 /// Iterate every function and stamp `inline_hint`.
-pub fn run(program: &mut HirProgram) {
+pub fn compute(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         f.inline_hint = decide(f);
     }
