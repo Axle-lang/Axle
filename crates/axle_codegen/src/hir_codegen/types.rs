@@ -209,7 +209,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     pub(crate) fn function_type(
         &self,
         return_type: &HirType,
-        params: &[HirType],
+        params: &[&HirType],
     ) -> Result<inkwell::types::FunctionType<'ctx>, CodegenError> {
         let mut param_tys: Vec<BasicMetadataTypeEnum<'ctx>> = Vec::with_capacity(params.len());
         for p in params {
@@ -276,7 +276,7 @@ mod tests {
     fn i32_function_returns_i32() {
         let ctx = Context::create();
         let m = HirTypeMapper::new(&ctx);
-        let fty = m.function_type(&HirType::I32, &[HirType::I32]).unwrap();
+        let fty = m.function_type(&HirType::I32, &[&HirType::I32]).unwrap();
         assert!(fty.get_return_type().is_some());
     }
 

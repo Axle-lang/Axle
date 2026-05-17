@@ -10,6 +10,7 @@ use super::super::ProgramCodegen;
 use crate::error::CodegenError;
 use axle_common::abi::fn_name;
 use axle_hir::{HirFunction, HirType};
+use std::borrow::Cow;
 
 /// LLVM-side return type for `f` — read off the HIR field populated
 /// by sema's `analysis::main_signature::run`.
@@ -20,15 +21,18 @@ use axle_hir::{HirFunction, HirType};
 /// one place. Audit phase 4 — "codegen reads, sema decides": the
 /// fallback below **calls** the canonical promoter; it does not
 /// re-implement it.
-pub(in crate::hir_codegen) fn effective_return_type(f: &HirFunction) -> HirType {
+pub(in crate::hir_codegen) fn effective_return_type(f: &HirFunction) -> Cow<'_, HirType> {
     let needs_fallback = matches!(f.effective_return_type, HirType::Unit)
         && (!matches!(f.return_type, HirType::Unit) || f.name == fn_name::MAIN);
     if needs_fallback {
+        // Test fixtures bypass `main_signature::run`; rebuild the
+        // promoted type locally. Production HIR hits the borrow path
+        // below and avoids the clone entirely.
         let mut tmp = f.clone();
         tmp.promote_main_signature();
-        return tmp.effective_return_type;
+        return Cow::Owned(tmp.effective_return_type);
     }
-    f.effective_return_type.clone()
+    Cow::Borrowed(&f.effective_return_type)
 }
 
 /// Terminate a function body that fell off the end without an

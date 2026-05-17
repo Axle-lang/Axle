@@ -18,7 +18,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
     let effective_return = effective_return_type(f);
-    let param_types: Vec<HirType> = f.params.iter().map(|p| p.ty.clone()).collect();
+    let param_types: Vec<&HirType> = f.params.iter().map(|p| &p.ty).collect();
     let fn_ty = cg
         .mcg
         .type_mapper
