@@ -34,9 +34,9 @@
 //!     have neither an `else` nor an `else if` — adding either could
 //!     write a different value to `v`.
 //!
-//! Audit `AXLE_HIR_AUDIT_REPORT.md` §3.4. The matching code lives in
-//! sema (the source-level shape is what we're recognising), and
-//! codegen sees only the post-rewrite single-statement form.
+//! The matching code lives in sema (the source-level shape is what
+//! we're recognising), and codegen sees only the post-rewrite
+//! single-statement form.
 
 use axle_common::abi::fn_name;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};

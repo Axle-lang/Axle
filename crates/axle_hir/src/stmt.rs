@@ -142,15 +142,13 @@ pub enum HirStmtKind {
     /// `for i of lo..hi { dst[i] = byte_const; }` — recognised by
     /// sema's `transforms::array_idioms` pass and codegen-lowered to
     /// a single `@llvm.memset` call. The `value` is HIR-known to be
-    /// byte-replicable for `elem_ty`. Audit
-    /// `AXLE_HIR_AUDIT_REPORT.md` §3.5.
+    /// byte-replicable for `elem_ty`.
     ArrayFill(HirArrayFillStmt),
 
     /// `for i of lo..hi { dst[i] = src[i]; }` — recognised by sema's
     /// `transforms::array_idioms` pass and codegen-lowered to a
     /// single `@llvm.memcpy` call. `dst` and `src` are pointer-like
-    /// receivers of the same `elem_ty`. Audit
-    /// `AXLE_HIR_AUDIT_REPORT.md` §3.5.
+    /// receivers of the same `elem_ty`.
     ArrayCopy(HirArrayCopyStmt),
 
     /// A nested declaration (`fn`, `class`, `struct`, …) appearing

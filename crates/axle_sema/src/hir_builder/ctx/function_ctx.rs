@@ -1,5 +1,4 @@
-//! Per-function state extracted from [`LowerCtx`] (audit
-//! `AXLE_HIR_AUDIT_REPORT.md` §10.4).
+//! Per-function state extracted from [`LowerCtx`].
 //!
 //! `LowerCtx` historically mixed per-program state (the
 //! `HirProgram` under construction, the error sink, the naming
@@ -7,10 +6,10 @@
 //! buffer, the current class / self / bounds / null narrowing,
 //! the per-function id counters). The mixed layout meant
 //! `save_function_state` / `restore_function_state` had to enumerate
-//! every per-fn field by hand — a recurring maintenance trap (audit
-//! §4.2: nested-function lowering used to leak `bounds_scope` and
+//! every per-fn field by hand — a recurring maintenance trap where
+//! nested-function lowering used to leak `bounds_scope` and
 //! `null_scope` into the parent because both were forgotten on the
-//! save side).
+//! save side.
 //!
 //! Splitting the per-fn state into [`FunctionCtx`] makes the snapshot
 //! a `mem::replace(self, FunctionCtx::fresh())`: any new per-fn field

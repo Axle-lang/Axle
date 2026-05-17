@@ -1,18 +1,17 @@
 //! `!range` metadata on integer / bool / enum-tag loads.
 //!
-//! Audit item 3.1.3. The metadata tells LLVM the loaded integer
-//! takes values in `[lo, hi)` — strictly half-open. With that
-//! information LLVM can:
+//! The metadata tells LLVM the loaded integer takes values in
+//! `[lo, hi)` — strictly half-open. With that information LLVM can:
 //!
 //!   * eliminate redundant zero/sign extensions
 //!   * fold downstream comparisons (`v < hi` → `true`)
 //!   * pick `jmp_table` over chained `cmp+je` for `match`/`switch`
 //!
-//! P2.4 wires the boolean case (`Bool` stored as `i8` carries
-//! `!range !{i8 0, i8 2}`); the enum-tag extension (`attach_tag_range`)
-//! lands on the RTTI tag load in `expr/rtti.rs` so descendants of
-//! the loaded `i32` are constrained to `[0, n_types)`. Bounds-driven
-//! integer ranges (audit 3.1.13) ride on the same `attach_int_range`
+//! The boolean case (`Bool` stored as `i8` carries
+//! `!range !{i8 0, i8 2}`) and the enum-tag extension
+//! (`attach_tag_range`) on the RTTI tag load in `expr/rtti.rs`
+//! constrain descendants of the loaded `i32` to `[0, n_types)`.
+//! Bounds-driven integer ranges ride on the same `attach_int_range`
 //! builder once `bounds::infer` data reaches load sites.
 
 use inkwell::context::Context;

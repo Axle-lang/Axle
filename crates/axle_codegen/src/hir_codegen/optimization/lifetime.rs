@@ -1,8 +1,8 @@
 //! `@llvm.lifetime.start` / `@llvm.lifetime.end` intrinsics around
 //! stack allocations.
 //!
-//! Audit items 3.1.8, 3.1.9. Win: the LLVM stack-colouring pass can
-//! reuse a single physical slot for two disjoint Axle allocas once
+//! Win: the LLVM stack-colouring pass can reuse a single physical
+//! slot for two disjoint Axle allocas once
 //! it sees the lifetime markers — without them every alloca pins
 //! its slot for the function's full duration.
 //!

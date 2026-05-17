@@ -75,20 +75,21 @@ impl AxleString {
             );
             return Self::empty();
         }
-        // SAFETY: `s` contains no NUL bytes (checked above).
-        let cstring = CString::new(s).unwrap_or_default();
-        let with_nul = cstring.as_bytes_with_nul();
-        // SAFETY: `libc::malloc` returns a pointer to `size` writable
-        // bytes when non-null. We copy the byte sequence verbatim and
-        // hand ownership to the caller.
+        let mut bytes = s.into_bytes();
+        bytes.push(0);
+        // SAFETY: `libc::malloc` returns a pointer to `bytes.len()` writable
+        // bytes when non-null. We copy the NUL-terminated byte sequence
+        // verbatim and hand ownership to the caller. OOM still surfaces as
+        // a null `ptr` — the caller side reads that as the empty string
+        // pending an `OutOfMemoryError` class being registered runtime-side.
         unsafe {
-            let raw = libc::malloc(with_nul.len()) as *mut c_char;
+            let raw = libc::malloc(bytes.len()) as *mut c_char;
             if raw.is_null() {
                 return Self {
                     ptr: std::ptr::null(),
                 };
             }
-            std::ptr::copy_nonoverlapping(with_nul.as_ptr() as *const c_char, raw, with_nul.len());
+            std::ptr::copy_nonoverlapping(bytes.as_ptr() as *const c_char, raw, bytes.len());
             Self { ptr: raw }
         }
     }
@@ -240,6 +241,11 @@ mod last_raised {
 /// the thread-local exception slot so the next `axle_has_exception`
 /// poll fires the catch dispatch.
 pub fn raise(class: &str, message: &str) {
+    // Test-only mirror — production callers only observe the throw via
+    // `axle_native_throw`. Allocating two `String`s for every release-mode
+    // raise is gratuitous, gate it on `cfg(test)` (this crate's own tests)
+    // or the `test-mirror` feature (downstream crates' tests, e.g. axle_stdlib).
+    #[cfg(any(test, feature = "test-mirror"))]
     last_raised::set(Some((class.to_string(), message.to_string())));
     // `unwrap_or_default()` (not `expect`) — a panic here would
     // unwind across the `extern "C"` boundary (UB).

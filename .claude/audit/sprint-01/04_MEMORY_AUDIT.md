@@ -6,10 +6,19 @@
 > - **H-02** (NEXT_HANDLE overflow detection) — `75ccdee9`
 > - **J-01** (axle_shared_alloc HEADER_SIZE + user_size checked_add) — `75ccdee9`
 > - **J-05** (axle_native_throw unregistered-class diagnostic) — `a5f816c4`
-> - **A-05 / C-16** (huge_calloc malloc fallback honore le flag `zeroed`) — `a5a6d8aa`
+> - **A-05** (`axle_unhandled_exception` appelle `axle_arena_free_all` avant exit) — `0f27f285`
+> - **B-03** (`_weak` AtomicU64 dead — retiré, padding alignment) — `bceacd9c`
+> - **C-02** (`axle_arena_reset` null-pointer guards) — déjà en place
+> - **C-16** (huge_calloc malloc fallback honore le flag `zeroed`) — `a5a6d8aa`
+> - **D-01** (escape collector peel Field/Index/Deref) — `92c93de7`
+> - **E-01** (ownership walker descend dans Throw/TryCatch/TryResources/Synchronized/SuperCall) — `09a9214f`
+> - **E-02** (`apply_call_consume` couvre Method/Constructor) — `a31d2855`
+> - **E-03 / E-05** (SuperCall + Synchronized body, même commit) — `09a9214f`
 > - **E-04** (ownership walker descend dans Defer body) — `9871081c`
+> - **G-04** (`last_raised::set` gated `cfg(test)` / `test-mirror` feature) — `0f27f285`/`0de0b87f`
+> - **I-03** (`axle_arena_allocate(0)` retourne null) — déjà en place
 >
-> Les sections détaillées restent pour traçabilité.
+> Les sections détaillées de ces items ont été retirées (cf. §3 plan d'attaque pour le reste).
 
 > **Périmètre** : runtime memory model end-to-end : arena, refcount, escape, ownership flow, FFI marshal, cleanup chain, mutex/spawn, OOM. Audit basé sur **lecture directe du code** (non délégué à un agent), focus sur les trous qu'aucun des 9 autres audits livrés n'a creusés systématiquement.
 >
@@ -25,16 +34,16 @@
 
 | Cat | Sujet | S1 | S2 | S3 | S4 | Total |
 |-----|-------|----|----|----|----|------|
-| A | Drop / free pipeline (LEAKS) | **3** | 1 | 1 | 0 | **5** |
-| B | Refcount semantics | 0 | 2 | 2 | 1 | **5** |
-| C | Arena lifecycle | 0 | 1 | 2 | 2 | **5** |
-| D | Escape analysis correctness | 0 | 2 | 1 | 0 | **3** |
-| E | Ownership flow | 0 | 2 | 3 | 0 | **5** |
+| A | Drop / free pipeline (LEAKS) | **3** | 1 | 0 | 0 | **4** |
+| B | Refcount semantics | 0 | 1 | 1 | 1 | **3** |
+| C | Arena lifecycle | 0 | 0 | 2 | 2 | **4** |
+| D | Escape analysis correctness | 0 | 1 | 1 | 0 | **2** |
+| E | Ownership flow | 0 | 0 | 0 | 0 | **0** |
 | F | Exception / unwind / cleanup ordering | 1 | 1 | 2 | 1 | **5** |
-| G | FFI marshal (AxleString / AxleException) | 1 | 1 | 1 | 1 | **4** |
-| H | Mutex / spawn / thread | 0 | 1 | 2 | 1 | **4** |
-| I | Cross-cutting (OOM / overflow / sema-codegen contract) | 0 | 2 | 2 | 0 | **4** |
-|   | **TOTAL** | **5** | **12** | **15** | **6** | **38** |
+| G | FFI marshal (AxleString / AxleException) | 1 | 1 | 1 | 0 | **3** |
+| H | Mutex / spawn / thread | 0 | 1 | 1 | 1 | **3** |
+| I | Cross-cutting (OOM / overflow / sema-codegen contract) | 0 | 2 | 1 | 0 | **3** |
+|   | **TOTAL** | **5** | **7** | **9** | **5** | **26** |
 
 ### Top-5 critiques (S1)
 
@@ -313,23 +322,6 @@ fn main(): void {
 
 ---
 
-#### A-05 (S3) — `axle_unhandled_exception` n'appelle pas `axle_arena_free_all` / drops shared
-
-**Site** : `crates/axle_runtime/src/exception.rs:144-153`
-
-```rust
-pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
-    eprintln!(...);
-    std::process::exit(1)
-}
-```
-
-**Conséquence** : à exit-1, les arenas thread-local + heap shared restent allouées. Le kernel les reclaim, mais valgrind / asan / Heap Crawl tools (production debugging) signalent un leak.
-
-**Fix** : avant `process::exit(1)`, appeler `axle_arena_free_all()` (déjà exporté FFI) sur le thread courant. Pour les autres threads + shared : moins critique (process meurt).
-
----
-
 ### B. Refcount semantics
 
 #### B-01 (S2) — Refcount overflow non détecté
@@ -362,28 +354,6 @@ Le `size` doit être identique au `size` passé à `axle_shared_alloc`. Si codeg
 
 ---
 
-#### B-03 (S3) — `_weak` AtomicU64 alloué jamais utilisé
-
-**Site** : `crates/axle_runtime/src/refcount.rs:31-36`
-
-`_weak` est dans le header (8 bytes), initialisé à 0, **jamais lu ni écrit** ailleurs. Le préfixe `_` documente "reserved for future use", mais ça gaspille 8 bytes par shared object.
-
-**Fix** : soit retirer le champ et passer le header à 8 bytes (économie 8 bytes/objet × millions = MB), soit implémenter weak refs vraiment. Le `_weak` actuel est purement marketing.
-
----
-
-#### B-04 (S3) — Pas de barrière Acquire avant le drop
-
-**Site** : `crates/axle_runtime/src/refcount.rs:99-107`
-
-Rust `std::sync::Arc` pose `std::sync::atomic::fence(Acquire)` après le `fetch_sub` quand `prev == 1`, pour s'assurer que toutes les écritures faites par les autres threads sur cet objet sont visibles avant le drop. Axle utilise `AcqRel` sur le fetch_sub mais **pas de fence Acquire séparée**.
-
-`AcqRel` sur `fetch_sub` n'est pas équivalent à `Release` + `Acquire fence` pour le pattern Arc-drop : la fence est nécessaire pour synchroniser les release-stores des autres threads avec l'acquire du dernier déc.
-
-**Fix** : ajouter `std::sync::atomic::fence(Ordering::Acquire);` quand `prev == 1` avant de retourner `1`. C'est le pattern canonical dans `Arc::drop`.
-
----
-
 #### B-05 (S4) — `axle_refcount_increment` ne vérifie pas l'alignment du pointer
 
 **Site** : `crates/axle_runtime/src/refcount.rs:75-84`
@@ -412,18 +382,6 @@ Lecture rapide de `escape/arena.rs` (28K LOC, pas lu intégralement ici) suggèr
 **Fix** : 
 - Ajouter une doc top-level dans `.claude/docs/09-MEMORY.md` qui explicite "ArenaRef ne survit pas à la fonction où il a été alloué".
 - Ajouter un check sema : `return arena Foo()` ou `let f = arena Foo(); some_other_fn(f)` qui passe à une fn qui retourne le ArenaRef → erreur.
-
----
-
-#### C-02 (S3) — `axle_arena_reset` peut être appelé depuis Rust avec null pointers
-
-**Site** : `crates/axle_runtime/src/arena.rs:355-392`
-
-La signature accepte `null` pour `out_cursor` / `out_base` / `out_end`. C'est intentionnel (tests, Rust-side callers). MAIS la doc dit : "DESIGN INVARIANT : any caller that previously emitted (or transitively could emit) an inlined ArenaAlloc IR fast-path **must** pass the global addresses."
-
-Si jamais un nouveau caller Rust-side (futur stdlib native arena-using) appelle `axle_arena_reset(null, null, null)` alors que la même thread a émis du fast-path IR, le `@axle_arena_cursor` global pointe vers une chunk recyclée → UAF.
-
-**Fix** : ajouter une `debug_assert` ou un compteur "this thread emitted fast-path" et paniquer si null est passé après émission. Ou mieux, retirer l'overload null et faire une 2e fn `axle_arena_reset_rust_only()` qui n'accepte pas les globals.
 
 ---
 
@@ -470,41 +428,6 @@ Pas un bug, mais : si un futur appelant émet du fast-path IR ET appelle `axle_a
 ---
 
 ### D. Escape analysis correctness
-
-#### D-01 (S2) — `mark_if_heap` ne traverse pas Field / Index — recouvre BUGS B-01
-
-**Site** : `crates/axle_sema/src/hir_builder/transforms/escape/collector.rs:88-102`
-
-```rust
-fn mark_if_heap(&mut self, expr: &HirExpr) {
-    match &expr.kind {
-        HirExprKind::HeapAlloc(_) => { self.escaped.insert(expr.id); }
-        HirExprKind::Cast(c) => self.mark_if_heap(&c.expr),
-        HirExprKind::Local(id) => { ... }  // via local_origins
-        HirExprKind::AddrOf(inner) => self.mark_if_heap(inner),
-        _ => {}  // ← Field, Index pas traités
-    }
-}
-```
-
-**Conséquence** : 
-```axle
-fn make_pair(): SomeField {
-    let p = new T();  // HeapAlloc
-    return p.field;   // return d'un Field — pas marqué comme escape → p est stack-promoted
-}
-```
-Si `p.field` est un pointer vers une sous-structure de `p`, retourner ce pointer alors que `p` est stack-allocated = UAF.
-
-**Fix** : ajouter dans `mark_if_heap` :
-```rust
-HirExprKind::Field { base, .. } => self.mark_if_heap(base),
-HirExprKind::Index { array, .. } => self.mark_if_heap(array),
-```
-
-(Déjà vu BUGS B-01 mais classifié S2 sans repro complet — ici je précise le repro.)
-
----
 
 #### D-02 (S2) — Escape ne tient pas compte de `Compound` assignments target = Local
 
@@ -559,37 +482,7 @@ LocalId est probablement réutilisé dans les sous-scopes (à vérifier), donc o
 
 ### E. Ownership flow
 
-#### E-01 (S2) — Walker ne couvre pas Throw / TryCatch / TryResources — recouvre SEMA E1
-
-Voir SEMA E1 (S1 sema-side). Côté memory : conséquence = ownership lattice est wrong sur les paths exception → on accepte un consume sur un path et un read sur l'autre alors qu'ils sont mutuellement exclusifs runtime.
-
-**Mais aussi** : ça veut dire qu'un `consume p; throw e;` ne marque pas `p` comme consumed sur le path `throw`. Si `p` est ensuite référencé via un catch handler côté caller (qui voit p dans son scope), il croit que p est encore valide → UAF.
-
-**Fix** : voir SEMA E1. Côté memory : ajouter test `consume p; throw new Exception(); catch (e) { use(p) }` doit fail.
-
----
-
-#### E-02 (S2) — `apply_call_consume` ne couvre que `HirCallTarget::Function`
-
-Voir SEMA E5. Côté memory : Method / Constructor calls qui ont des params `consume` ne marquent rien → `let p; obj.method(consume p); use p` accepté à tort.
-
----
-
-#### E-03 (S3) — Walker rate `SuperCall` args
-
-Voir SEMA E4. Cas rare (constructor inheritance), mais peut leak du HeapOwned si super-call est dans un branch unreachable.
-
----
-
-#### E-04 (S3) — Walker rate `Defer` body (SEMA E2)
-
-Memory impact : `defer free(p)` n'est pas analysé. Si `defer free(p); free(p);` (double-free), pas détecté.
-
----
-
-#### E-05 (S3) — Walker rate `Synchronized` body (SEMA E3)
-
-`synchronized(mutex) { consume p }` : le consume n'est pas tracké → `p` reste "valid" dans la state post-block.
+> Tous les items E-01 → E-05 sont fermés ; voir header pour les commits.
 
 ---
 
@@ -753,25 +646,6 @@ OOM → on retourne `AxleString { ptr: null }` qui se présentera à l'utilisate
 
 ---
 
-#### G-04 (S4) — `AxleException::raise` `to_string()` alloue avant que `axle_native_throw` ne l'utilise
-
-**Site** : `crates/axle_runtime/src/marshal.rs:242-254`
-
-```rust
-pub fn raise(class: &str, message: &str) {
-    last_raised::set(Some((class.to_string(), message.to_string())));  // alloc test-only
-    let class_c = CString::new(class).unwrap_or_default();  // alloc
-    let msg_c = CString::new(message).unwrap_or_default();  // alloc
-    unsafe { crate::exception::axle_native_throw(class_c.as_ptr(), msg_c.as_ptr()); }
-}
-```
-
-3 allocations par raise (1 last_raised tuple, 2 CString). En hot path d'exception (rare), peu d'impact. Mais le `last_raised` n'a d'utilité qu'en tests — production paye une `Vec<u8>` × 2 par exception.
-
-**Fix** : `last_raised::set` seulement quand `cfg(test)`. Sinon retirer.
-
----
-
 ### H. Mutex / spawn / thread
 
 #### H-01 (S2) — `KEYS` HashMap croît sans borne — recouvre BUGS C-09
@@ -853,14 +727,6 @@ Sema-side, les analyses :
 **Question** : ces analyses voient-elles les `RefcountDec` que sema **devrait** insérer (cf. A-03) mais n'insère pas aujourd'hui ? Si oui, quand on ajoutera drop insertion, ces analyses devront être rerun.
 
 **Fix** : documenter "pipeline order : drop_insertion AVANT termination / tail_call". À ajouter dans `pipeline.rs`.
-
----
-
-#### I-03 (S3) — Pas de bound-check sur le `size` passé à `axle_arena_allocate(0)`
-
-`axle_arena_allocate(0)` retourne null (line 294). Codegen peut-il émettre une alloc de size 0 ? Si oui, le user code reçoit null → SEGV à la première écriture. Sema n'insère pas de check.
-
-**Fix** : sema vérifie que sizeof(T) > 0 avant émission. T = Unit ne devrait pas être alloué.
 
 ---
 

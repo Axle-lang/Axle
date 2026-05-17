@@ -1,6 +1,6 @@
 //! Per-variant dispatcher for [`super::super::Cleanup`].
 //!
-//! Audit Phase F6 moved this here from `runtime/synchronized.rs`.
+//! Moved here from `runtime/synchronized.rs`.
 //! `synchronized.rs` only knows about mutex lock/unlock; once a
 //! second `Cleanup` variant lands (`DeferredFree`, `ArenaUnpin`, …)
 //! the dispatcher would have nothing to do with mutexes anymore.

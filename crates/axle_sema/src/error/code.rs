@@ -11,10 +11,6 @@
 //!   ownership rules not yet landed (lattice expansion gated on
 //!   the loop-fixpoint refinement). The current set is
 //!   E0501/E0504/E0505/E0506/E0508 — see the variants below.
-//! - **E0517** — referenced in `.claude/docs/04-SEMA.md` but never
-//!   introduced ; the doc reference is historical and the slot is
-//!   free.
-//!
 //! ## E0001 fourre-tout
 //!
 //! E0001 is used as a generic "type mismatch / shape mismatch"
@@ -76,14 +72,17 @@ pub enum ErrorCode {
     E0508,
     /// `spawn fn(&local, …)` — argument captures the address of a
     /// caller-local. The spawned thread can outlive the caller's
-    /// stack frame, so the borrow would dangle. T-01 / P4.5.
+    /// stack frame, so the borrow would dangle.
     E0509,
     /// Double-await on the same future handle — each `Future<T>`
-    /// is a one-shot consumable. T-04 / P4.5.
+    /// is a one-shot consumable.
     E0510,
+    /// `for … of <expr>` iterable is not a `Range<T>` and the
+    /// iterator-protocol lowering for arbitrary iterables (collections,
+    /// strings, …) is not implemented yet.
+    E0517,
     /// Lambda / closure not yet implemented — sema rejects with a
-    /// span before codegen sees the expression. Audit
-    /// `AXLE_HIR_AUDIT_REPORT.md` §4.6 / §6.1.
+    /// span before codegen sees the expression.
     E0700,
     /// Async block at expression position not yet implemented.
     /// `spawn fn(...)` and `future.await()` are supported; `async {

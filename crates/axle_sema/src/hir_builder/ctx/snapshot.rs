@@ -1,16 +1,14 @@
 //! Per-function state snapshot machinery used to lower nested
 //! functions.
 //!
-//! After audit `AXLE_HIR_AUDIT_REPORT.md` §10.4 the per-function
-//! state lives on a dedicated [`FunctionCtx`] sub-struct inside
-//! `LowerCtx`. The snapshot is therefore a single
+//! The per-function state lives on a dedicated [`FunctionCtx`]
+//! sub-struct inside `LowerCtx`. The snapshot is therefore a single
 //! `mem::take(&mut self.fn_ctx)` (where `Default for FunctionCtx`
 //! is wired to [`FunctionCtx::fresh`]) — any new per-fn field
-//! added to `FunctionCtx` is captured automatically,
-//! closing the bug class from audit §4.2 (nested-function lowering
-//! used to leak `bounds_scope` and `null_scope` because
-//! `save_function_state` had to enumerate every per-fn field by
-//! hand).
+//! added to `FunctionCtx` is captured automatically, closing the
+//! bug class where nested-function lowering used to leak
+//! `bounds_scope` and `null_scope` because `save_function_state`
+//! had to enumerate every per-fn field by hand.
 //!
 //! Per-function id allocators (`alloc_hir_node_id`, `alloc_local_id`,
 //! `alloc_param_id`) and the `begin_function` / `reset_function_ids`

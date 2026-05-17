@@ -67,6 +67,14 @@ fn origin_of_init(expr: &HirExpr, origins: &HashMap<u32, HirNodeId>) -> Option<H
         HirExprKind::HeapAlloc(_) => Some(expr.id),
         HirExprKind::Cast(c) => origin_of_init(&c.expr, origins),
         HirExprKind::Local(id) => origins.get(&id.0).copied(),
+        // Peel projections so `let p = b.field;` / `let p = arr[i];` / `let
+        // p = *q;` chase the borrow back to its underlying HeapAlloc origin.
+        // Without these arms, escape analysis underestimates: a return-by-
+        // value of a heap projection wouldn't mark the parent as escaping
+        // and stack promotion would fire on still-live heap data.
+        HirExprKind::Field(f) | HirExprKind::SafeField(f) => origin_of_init(&f.receiver, origins),
+        HirExprKind::Index(i) => origin_of_init(&i.receiver, origins),
+        HirExprKind::Deref(inner) => origin_of_init(inner, origins),
         _ => None,
     }
 }

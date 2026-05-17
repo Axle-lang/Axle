@@ -205,12 +205,11 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
 
     let mut errors = ctx.take_errors();
     if errors.is_empty() {
-        // Audit-opt P0.5: route the four extant transforms through
-        // the new TransformPipeline. The split into
-        // `run_pre_check` / `run_post_check` preserves the existing
-        // ordering invariant — const_fold + escape run before the
-        // blocking checks, inline_trivial + slot_class run after —
-        // while making future P3.x transforms a one-line addition
+        // Route the four extant transforms through TransformPipeline.
+        // The split into `run_pre_check` / `run_post_check` preserves
+        // the existing ordering invariant — const_fold + escape run
+        // before the blocking checks, inline_trivial + slot_class run
+        // after — while making future transforms a one-line addition
         // to `pipeline.rs` rather than another insertion here.
         let mut pipeline_cfg = transforms::pipeline::PipelineConfig::for_opt_level(0);
         // LSP / hover paths flip `inline_trivial` off via
@@ -256,12 +255,11 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // Linear-use analysis on `Future<T>` handles — reject
         // a second `await` on the same one-shot binding (E0510).
         checks::double_await::check(&ctx.program, &mut errors);
-        // Audit AXLE_HIR_AUDIT_REPORT §4.6 / §6.1: reject HIR shapes
-        // codegen doesn't yet lower (lambdas, async blocks, try-with-
-        // resources, unset, nested type decls, top-level globals,
-        // unresolved imports) with a span. E0700-E0706. Without this
-        // walker, codegen would surface a spanless
-        // `CodegenError::Unsupported`.
+        // Reject HIR shapes codegen doesn't yet lower (lambdas, async
+        // blocks, try-with-resources, unset, nested type decls,
+        // top-level globals, unresolved imports) with a span.
+        // E0700-E0706. Without this walker, codegen would surface a
+        // spanless `CodegenError::Unsupported`.
         checks::unsupported_features::check(&ctx.program, &mut errors);
 
         // Phase B (inlining half) + Phase F. Trivial inliner runs
@@ -279,61 +277,51 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // inline_trivial / slot_class so the function bodies
         // observed are final.
         analysis::may_throw::compute(&mut ctx.program);
-        // `try { body } catch (…) {…}` where `body` provably can't
-        // throw collapses to `Block(body)`. Reads `program.may_throw`,
-        // so it must run AFTER `may_throw::compute` — otherwise the
-        // empty set would make every callee look non-throwing and the
-        // rewrite would be unsound. See `transforms::elide_dead_try`.
-        transforms::elide_dead_try::run(&mut ctx.program);
-        // Audit-opt P1.5: tail-call detector runs after every
-        // structural transform so the inlined / slot-class-final
-        // HIR is what's analysed.
+        // Tail-call detector runs after every structural transform so
+        // the inlined / slot-class-final HIR is what's analysed.
         analysis::tail_call::compute(&mut ctx.program);
-        // Audit P4.1: per-fn purity classification — populates
-        // `program.purity` so codegen can stamp `memory(none)` on
-        // provably-pure helpers. Conservative: only the pure-arith
-        // shape lights up today; calls / loads / stores fall back
-        // to `Unknown`.
-        analysis::purity::compute(&mut ctx.program);
-        // Audit P4.2: per-fn termination — populates
-        // `program.termination` so codegen can stamp `willreturn`
-        // / `mustprogress`. Conservative: bodies with any loop or
-        // direct self-recursion fall back to `Unknown` (no flag).
-        analysis::termination::compute(&mut ctx.program);
-        // Audit AXLE_HIR_AUDIT_REPORT §3.1: per-fn arena usage —
-        // populates `HirFunction::uses_arena` so codegen's exit
-        // paths (`emit_arena_reset_if_used`) can short-circuit on
-        // a single field read instead of re-walking the body.
+        // Per-fn purity classification — populates `program.purity`
+        // so codegen can stamp `memory(none)` on provably-pure
+        // helpers. Conservative: only the pure-arith shape lights up
+        // today; calls / loads / stores fall back to `Unknown`.
+        analysis::purity::run(&mut ctx.program);
+        // Per-fn termination — populates `program.termination` so
+        // codegen can stamp `willreturn` / `mustprogress`.
+        // Conservative: bodies with any loop or direct self-recursion
+        // fall back to `Unknown` (no flag).
+        analysis::termination::run(&mut ctx.program);
+        // Per-fn arena usage — populates `HirFunction::uses_arena` so
+        // codegen's exit paths (`emit_arena_reset_if_used`) can
+        // short-circuit on a single field read instead of re-walking
+        // the body.
         analysis::arena_usage::compute(&mut ctx.program);
-        // Audit AXLE_HIR_AUDIT_REPORT §3.2: per-ctor "all fields
-        // initialised" classification — populates
-        // `HirFunction::ctor_inits_all` so codegen can skip the
-        // pre-ctor `memset(self, 0)` at every `new T(args)` site
+        // Per-ctor "all fields initialised" classification —
+        // populates `HirFunction::ctor_inits_all` so codegen can skip
+        // the pre-ctor `memset(self, 0)` at every `new T(args)` site
         // when the ctor is provably total.
-        analysis::ctor_init::compute(&mut ctx.program);
-        // Audit AXLE_HIR_AUDIT_REPORT §3.3: per-loop "body has
-        // outer-continue" classification — populates
-        // `HirForOfStmt::has_outer_continue` / `HirForInStmt::…` so
-        // codegen can pick the increment-folded vs dedicated
-        // `update_bb` shape without re-walking the body.
-        analysis::loop_shape::compute(&mut ctx.program);
-        // Audit AXLE_HIR_AUDIT_REPORT §5.1: per-fn effective return
-        // type — populates `HirFunction::effective_return_type` so
-        // codegen reads the LLVM-side type (with `void main` →
-        // `i32 main` promotion already applied) instead of
-        // re-deriving it from `f.name == "main"`.
+        analysis::ctor_init::run(&mut ctx.program);
+        // Per-loop "body has outer-continue" classification —
+        // populates `HirForOfStmt::has_outer_continue` /
+        // `HirForInStmt::…` so codegen can pick the increment-folded
+        // vs dedicated `update_bb` shape without re-walking the body.
+        analysis::loop_shape::run(&mut ctx.program);
+        // Per-fn effective return type — populates
+        // `HirFunction::effective_return_type` so codegen reads the
+        // LLVM-side type (with `void main` → `i32 main` promotion
+        // already applied) instead of re-deriving it from
+        // `f.name == "main"`.
         analysis::main_signature::run(&mut ctx.program);
-        // Audit phase 4 (maintenance): per-parameter LLVM-ABI attr
-        // summary — populates `HirParameter::abi_attrs` so codegen
-        // applies `nonnull` / `noundef` from a stamp instead of
-        // matching `HirType::HeapOwned|HeapShared|Borrow|ArenaRef`
-        // at lowering time.
-        analysis::param_abi_attrs::compute(&mut ctx.program);
-        // Audit V2 phase 4 #21: per-function `alwaysinline` decision.
+        // Per-parameter LLVM-ABI attr summary — populates
+        // `HirParameter::abi_attrs` so codegen applies `nonnull` /
+        // `noundef` from a stamp instead of matching
+        // `HirType::HeapOwned|HeapShared|Borrow|ArenaRef` at lowering
+        // time.
+        analysis::param_abi_attrs::run(&mut ctx.program);
+        // Per-function `alwaysinline` decision.
         // Populates `HirFunction::inline_hint` so codegen's
         // `optimization::inline_hint::apply_if_trivial` reads the
         // stamp instead of recomputing the body shape.
-        analysis::inline_decision::compute(&mut ctx.program);
+        analysis::inline_decision::run(&mut ctx.program);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();

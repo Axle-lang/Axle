@@ -14,9 +14,9 @@
 // `module_inception` is allowed because several group directories
 // still pair an `.axle` file with a same-named `.rs` sibling
 // (`axle_stdlib::concurrent::concurrent`, `…::net::net`, …). The
-// `io` group has been split into per-class submodules (audit V2
-// phase 1 #5) but the lint allowance is kept for the remaining
-// groups until they're split too.
+// `io` group has been split into per-class submodules, but the
+// lint allowance is kept for the remaining groups until they're
+// split too.
 #![allow(clippy::module_inception)]
 
 // Mount the native/ tree as an internal `native` module so both

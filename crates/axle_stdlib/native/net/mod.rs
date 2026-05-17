@@ -1,6 +1,6 @@
 //! `std/net` group — networking (sockets, DNS, HTTP).
 //!
-//! Split into per-class submodules (audit V2 phase 1 #7):
+//! Split into per-class submodules:
 //! * [`socket`] — `Socket` (TCP client) + `ServerSocket` (TCP listener)
 //! * [`http`]   — `HttpClient`, `HttpRequest`, `HttpResponse`
 //! * [`inet`]   — `InetAddress`

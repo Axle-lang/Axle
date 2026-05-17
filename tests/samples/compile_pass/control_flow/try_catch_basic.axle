@@ -8,7 +8,7 @@
 // straight through, and the catch body still type-checks (useful
 // when we flip the switch to real unwinding).
 
-class MyException {
+class MyException extends Exception {
     message: string,
 
     constructor(m: string) {

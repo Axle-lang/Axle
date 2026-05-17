@@ -13,7 +13,7 @@
 
 use super::BoundsScope;
 use super::IntRange;
-use axle_hir::{ArithOp, HirExpr, HirExprKind, UnaryOp};
+use axle_hir::{ArithOp, BitOp, HirExpr, HirExprKind, UnaryOp};
 
 /// Infer a static range for `expr` against the current `scope`.
 /// Returns `IntRange::unknown()` for anything we can't prove.
@@ -36,6 +36,11 @@ pub fn infer_range(expr: &HirExpr, scope: &BoundsScope) -> IntRange {
             let l = infer_range(&ab.lhs, scope);
             let r = infer_range(&ab.rhs, scope);
             apply_arith(ab.op, &l, &r)
+        }
+        HirExprKind::BitBinary(bb) => {
+            let l = infer_range(&bb.lhs, scope);
+            let r = infer_range(&bb.rhs, scope);
+            apply_bit(bb.op, &l, &r)
         }
         _ => IntRange::unknown(),
     }
@@ -67,6 +72,72 @@ fn apply_arith(op: ArithOp, l: &IntRange, r: &IntRange) -> IntRange {
                 (Some(lo), Some(hi)) => IntRange::from_range(lo, hi + 1),
                 _ => IntRange::unknown(),
             }
+        }
+        // Integer division by a known-non-zero, known-positive
+        // divisor on a non-negative dividend is monotone in both
+        // operands: the smallest quotient comes from `llo / (rhi-1)`
+        // (largest divisor) and the largest from `(lhi-1) / rlo`.
+        // Anything else (divisor range includes 0, negative operands)
+        // punts to `unknown` rather than guessing.
+        ArithOp::Div if rlo > 0 && llo >= 0 => {
+            let div_max = rhi - 1;
+            if div_max <= 0 {
+                return IntRange::unknown();
+            }
+            let lo = llo / div_max;
+            let hi = (lhi - 1) / rlo;
+            IntRange::from_range(lo, hi + 1)
+        }
+        // `n % m` on positive `m` and non-negative `n` lives in
+        // `[0, m_max)`. Wider analysis (negative dividend, negative
+        // modulus) needs careful sign reasoning — punted.
+        ArithOp::Mod if rlo > 0 && llo >= 0 => IntRange::from_range(0, rhi),
+        _ => IntRange::unknown(),
+    }
+}
+
+/// Combine two `IntRange` operands through a bitwise / shift op.
+/// Conservative: tightens only the cases where the operand domain is
+/// non-negative; the rest falls through to `unknown` so HIR_OPT's
+/// downstream consumers don't accept an over-confident range.
+fn apply_bit(op: BitOp, l: &IntRange, r: &IntRange) -> IntRange {
+    let (Some(llo), Some(lhi), Some(rlo), Some(rhi)) = (l.lo, l.hi, r.lo, r.hi) else {
+        return IntRange::unknown();
+    };
+    match op {
+        // `a & b` on non-negative operands cannot exceed `min(a, b)`.
+        // The result stays in `[0, min(lhi, rhi))`. Either operand
+        // being potentially negative breaks the upper bound (sign
+        // extension propagates), so we punt.
+        BitOp::And if llo >= 0 && rlo >= 0 => IntRange::from_range(0, lhi.min(rhi)),
+        // `a | b` and `a ^ b` on non-negative operands fit in the
+        // smallest power-of-two ≥ max(lhi, rhi) - 1, but we don't
+        // need bit-width precision here — bounding the result by
+        // `2 * max(lhi, rhi)` is sound and trivial.
+        BitOp::Or | BitOp::Xor if llo >= 0 && rlo >= 0 => {
+            let cap = lhi.max(rhi);
+            match cap.checked_mul(2) {
+                Some(v) => IntRange::from_range(0, v),
+                None => IntRange::unknown(),
+            }
+        }
+        // `a << b` on a non-negative dividend and known constant
+        // shift count is exact-ish: shift the whole range by the
+        // max count for the upper bound. Anything else punts.
+        BitOp::Shl if llo >= 0 && rlo >= 0 && rhi <= 64 => {
+            let shift_max = (rhi - 1) as u32;
+            match (lhi - 1).checked_shl(shift_max) {
+                Some(hi) => IntRange::from_range(0, hi + 1),
+                None => IntRange::unknown(),
+            }
+        }
+        // `a >> b` on a non-negative dividend shrinks: the largest
+        // result is `lhi-1 >> rlo` (smallest shift), the smallest is
+        // `0` (or `llo >> (rhi-1)`).
+        BitOp::Shr if llo >= 0 && rlo >= 0 && rhi <= 64 => {
+            let shift_min = rlo as u32;
+            let hi = (lhi - 1) >> shift_min;
+            IntRange::from_range(0, hi + 1)
         }
         _ => IntRange::unknown(),
     }

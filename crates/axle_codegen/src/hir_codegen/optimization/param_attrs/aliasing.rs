@@ -1,17 +1,16 @@
 //! `noalias` on Owned parameters.
 //!
-//! Audit item 3.2.4. Today the legacy `hir_codegen::param_attrs::apply`
-//! emits `noalias` only when the user wrote the explicit `@noalias`
-//! annotation. P1.2 widens that to every `OwnershipKind::Owned`
+//! Today the legacy `hir_codegen::param_attrs::apply` emits
+//! `noalias` only when the user wrote the explicit `@noalias`
+//! annotation. This widens that to every `OwnershipKind::Owned`
 //! parameter: an `own<T>` Axle parameter transfers unique ownership
 //! to the callee, so two arguments at one call site cannot share a
-//! pointer (the borrow / ownership checker rules out the consume-twice
-//! shape statically).
+//! pointer (the borrow / ownership checker rules out the
+//! consume-twice shape statically).
 //!
-//! `nocapture` (audit 3.2.10) is gated on the per-param escape
-//! analysis landing in P4.4 — until that analysis exists, emitting
-//! `nocapture` blindly would risk lying to LLVM. Stub left in place
-//! for P4.4 to populate.
+//! `nocapture` is gated on the per-param escape analysis — until
+//! that analysis exists, emitting `nocapture` blindly would risk
+//! lying to LLVM. Stub left in place for the analysis to populate.
 
 use crate::hir_codegen::ctx::attr;
 use axle_common::OwnershipKind;
@@ -41,7 +40,7 @@ pub(crate) fn apply<'ctx>(
     }
 }
 
-fn is_owned_pointer<'ctx>(p: &HirParameter, llvm_fn: FunctionValue<'ctx>, index: usize) -> bool {
+fn is_owned_pointer(p: &HirParameter, llvm_fn: FunctionValue, index: usize) -> bool {
     if !matches!(p.ownership, OwnershipKind::Owned) {
         return false;
     }

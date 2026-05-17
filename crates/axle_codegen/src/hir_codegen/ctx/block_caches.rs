@@ -1,4 +1,4 @@
-//! Block-scoped cache registry — Audit Phase D.
+//! Block-scoped cache registry.
 //!
 //! Wraps the per-block caches that previously lived as scattered
 //! fields on [`super::emit_state::EmitState`] (`local_load_cache`,

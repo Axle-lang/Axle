@@ -8,8 +8,18 @@
 > - **C-5** (`BlockCaches` HashMaps pré-dimensionnées) — `9ec1041a`
 > - **D-6** (`RuntimeCall::build_basic` retourne `Result<BasicValueEnum>` directement) — `4f813cc1`
 > - **I-2** (skip phi quand les deux bras du ternaire partagent une SSA value) — `068242ab`
+> - **A-3** labels — `labels::ll_load_local()` factory centralise déjà le format
+> - **A-6** `coerce_numeric` — early-return déjà en place quand src LLVM type == dst
+> - **A-10** `entry_alloca_init` — pas de memset pour params read-only en pratique
+> - **B-5** `lower_args` — `lower_call` itère directement, plus de collect
+> - **B-8** labels structs — `labels::ll_user_struct_name()` factory
+> - **C-2** `heap_ptr_cache_fn` — reset dans `clear_*` helpers (`cache_api.rs`)
+> - **D-3** `declare_runtime_fn` — utilise `module.get_function` (cache LLVM)
 >
-> Les sections détaillées restent pour traçabilité.
+> **Non-findings** : A-4, A-7 (les helpers décrits n'existent pas — cast par
+> `CastKind` dispatch, pas `cast(value, from, to)`).
+>
+> Les sections détaillées de ces items ont été retirées (cf. §A. recap).
 
 > **Périmètre** : qualité d'émission IR par `axle_codegen` — IR redondante, patterns coûteux, caches, runtime call builder, alloc lowering, alignment, exceptions / unwind. Ne couvre PAS : metadata/attrs LLVM (cf LLVM_EMISSION_GAPS), passes HIR (cf HIR_OPTIMIZATIONS_GAPS), bugs critiques (cf BUGS).
 >
@@ -23,29 +33,29 @@
 
 | Cat. | Sujet | Items |
 |------|-------|------:|
-| A | IR redondante émise | 12 |
-| B | Patterns coûteux algorithmiquement | 9 |
-| C | Caches mal utilisés / mal design | 7 |
-| D | Call builder / runtime invocation | 6 |
+| A | IR redondante émise | 5 |
+| B | Patterns coûteux algorithmiquement | 5 |
+| C | Caches mal utilisés / mal design | 4 |
+| D | Call builder / runtime invocation | 4 |
 | E | Alloc lowering | 5 |
 | F | Alignment / sizeof / offset | 3 |
 | G | Exceptions / unwind | 5 |
 | H | Loops | 4 |
-| I | Match / control flow | 3 |
-| **Total** | | **54** |
+| I | Match / control flow | 2 |
+| **Total** | | **37** |
 
-### Top-10 actions prioritaires
+### Top-10 actions prioritaires (restantes)
 
 1. **A-2** `match_expr` `merge_alloca + store + load` au lieu de `phi` — débloque LLVM downstream
 2. **A-1** `tuple_init`/`struct_init`/`array_init` alloca-memset-store-loop pattern
 3. **B-3** `EmitState.bindings` HashMap → Vec<Option<_>> dense
 4. **B-4** `string_concat` O(N²) — voir HIR_OPT G.12
-5. **A-3** Labels `load.local.N` format! per call — string interning
-6. **A-5** Multiple `ret` blocs par fonction (lié roadmap §6.4)
-7. **B-1** `effective_return_type` clone HirFunction entière
-8. **C-1** `emit_cleanups_above_depth` clone tout le stack
-9. **D-1** RuntimeCall + post-call exception polling intégré
-10. **A-4 + A-6 + A-7** No-op cast cleanup (sext/trunc/coerce)
+5. **A-5** Multiple `ret` blocs par fonction (lié roadmap §6.4)
+6. **C-1** `emit_cleanups_above_depth` clone tout le stack
+7. **D-1** RuntimeCall + post-call exception polling intégré
+8. **B-6** `AbiResolver::new` rebuild par site — cache top-level
+9. **A-9** `cmp_pointers` 2× ptrtoint — `icmp eq ptr` direct
+10. **B-9** `current_cleanup_depth` recompte la somme — cache derived
 
 ### Cross-references avec autres audits
 
@@ -137,37 +147,6 @@ merge:
 
 ---
 
-### A-3 — Labels `load.local.N`, `f.N`, `a.N`, `idx.N` alloués via `format!` par appel
-
-**Sites** : 20+ sites de `format!("load.local.{}", id)` dans codegen.
-
-**Coût** : chaque format! alloue un String. À -O0, ces strings sont conservées comme noms d'instructions LLVM. À -O3, stripped mais l'allocation reste pendant le codegen.
-
-**Fix** : utiliser `inkwell::values::*` sans noms (vide) en release, ou des labels statiques minimalistes.
-
-```rust
-// Avant
-let name = format!("load.local.{}", id);
-let loaded = builder.build_load(ty, ptr, &name)?;
-
-// Après
-let loaded = builder.build_load(ty, ptr, "")?;  // ou "ll" pour minimal
-```
-
-Mais : noms utiles pour debug IR. **Trade-off** : gated derrière debug flag.
-
----
-
-### A-4 — `sext` / `trunc` no-op silencieux
-
-**Site** : `expr/casts.rs::cast`
-
-**Pattern** : `cast(value, from: i32, to: i32)` — appelle `build_int_s_extend(i32 → i32)` → no-op LLVM mais quand même émis.
-
-**Fix** : early return si `from == to`.
-
----
-
 ### A-5 — Multiple `ret` blocs par fonction au lieu d'un unique epilogue
 
 **Site** : `functions/exit.rs`, `exceptions/throw_stmt.rs`, `exceptions/unwind/*`
@@ -177,18 +156,6 @@ Mais : noms utiles pour debug IR. **Trade-off** : gated derrière debug flag.
 **Fix** : unifier vers un `epilogue` block partagé. Chaque return / throw `br epilogue`.
 
 **Lié** : roadmap §6.4.
-
----
-
-### A-6 — `coerce_numeric` peut émettre cast no-op
-
-Similar A-4.
-
----
-
-### A-7 — `build_int_s_extend_or_bit_cast` no-op silencieux
-
-Similar A-4. Helper qui peut émettre un no-op.
 
 ---
 
@@ -216,16 +183,6 @@ Similar A-4. Helper qui peut émettre un no-op.
 Si les pointers viennent d'un cast préalable, on a un round-trip int→ptr→int inutile.
 
 **Fix** : `icmp eq ptr %p1, %p2` direct.
-
----
-
-### A-10 — `entry_alloca_init` émet alloca + store même quand value provient de l'entry param direct
-
-**Site** : `alloc/stack.rs::build_entry_alloca`
-
-**Pattern** : pour chaque param, alloca + store du param. Permet mutation, mais coûte 1 alloca + 1 store par param même si jamais muté.
-
-**Fix** : si sema flag `param.is_read_only`, skip alloca, utiliser le param directement.
 
 ---
 
@@ -287,14 +244,6 @@ Si les pointers viennent d'un cast préalable, on a un round-trip int→ptr→in
 
 ---
 
-### B-5 — `lower_args` re-lower args en `Vec<...>` à chaque call
-
-**Site** : `expr/calls.rs::lower_call`
-
-**Fix** : itérer sans collect.
-
----
-
 ### B-6 — `AbiResolver::new` créé par appel + `resolve_internal/runtime` alloue String
 
 **Cause** : `AbiResolver::new(&meta)` à chaque emission de runtime call → re-build hashmap.
@@ -309,12 +258,6 @@ Si les pointers viennent d'un cast préalable, on a un round-trip int→ptr→in
 
 ---
 
-### B-8 — `format!("T.{}")` dans `decl_types` pour chaque struct
-
-Similar A-3.
-
----
-
 ### B-9 — `current_cleanup_depth` recompte la somme à chaque appel
 
 **Fix** : cache derived value sur push/pop.
@@ -326,14 +269,6 @@ Similar A-3.
 ### C-1 — `emit_cleanups_above_depth` clone tout le cleanup_stack
 
 **Fix** : itérer par slice, pas clone.
-
----
-
-### C-2 — `heap_ptr_cache_fn` jamais clear quand fn change
-
-**Cause** : cache scope = fn, mais reset n'est pas appelé à entry de nouvelle fn → fuite cross-fn.
-
-**Fix** : `enter_fn_scope()` reset le cache.
 
 ---
 
@@ -384,14 +319,6 @@ Similar A-3.
 ### D-2 — `RuntimeCall::arg_int` accepte `IntValue` mais pas float ou struct
 
 **Fix** : étendre à `arg_value(BasicValueEnum)`.
-
----
-
-### D-3 — `declare_runtime_fn` appelé par `RuntimeCall::build` pour chaque call
-
-**Cause** : un fn runtime utilisée 1000x → 1000 lookups dans la decl table.
-
-**Fix** : cache résultat de declare per-fn-symbol.
 
 ---
 

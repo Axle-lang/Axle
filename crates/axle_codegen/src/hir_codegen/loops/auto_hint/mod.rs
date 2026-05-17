@@ -6,7 +6,7 @@
 //! the source / sema-supplied hint in charge, false positives
 //! cost at most a bit of code size — none affect soundness.
 //!
-//! Split into per-pattern submodules (audit V2 phase 2 #11):
+//! Split into per-pattern submodules:
 //! * [`strided`]       — `is_strided_scatter`
 //! * [`nested`]        — `contains_heavy_inner_loop`
 //! * [`random_access`] — `has_non_affine_indexed_read`

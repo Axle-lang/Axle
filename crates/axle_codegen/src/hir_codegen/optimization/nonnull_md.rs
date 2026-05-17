@@ -5,10 +5,9 @@
 //! `ArenaRef` field the result is known non-null by Axle's
 //! ownership system. Loading a `Nullable<T>` skips the marker.
 //!
-//! Audit items 3.1.30, 3.1.31, 3.1.32, 3.1.35. The `!noundef` and
-//! `!dereferenceable` siblings are deferred — they require pointee
-//! size data the load site does not always carry today, and the
-//! audit tracks them separately.
+//! The `!noundef` and `!dereferenceable` siblings are deferred —
+//! they require pointee size data the load site does not always
+//! carry today, and are tracked separately.
 
 use axle_hir::HirType;
 use inkwell::context::Context;

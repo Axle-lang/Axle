@@ -8,6 +8,14 @@ authors.workspace = true
 [lib]
 crate-type = ["staticlib", "rlib"]
 
+[features]
+# Mirror every `raise()` into a thread-local slot so unit tests
+# (here and in `axle_stdlib`) can read the most recently raised
+# (class, message) pair back. Off by default: production callers
+# only ever observe exceptions via `axle_native_throw`, and the
+# mirror costs two `String` allocations per raise.
+test-mirror = []
+
 [dependencies]
 libc.workspace = true
 parking_lot.workspace = true
@@ -18,10 +26,13 @@ axle_stdlib_macros.workspace = true
 # the canonical class-name constants from
 # `axle_hir::stdlib_metadata::exception_class_name`.
 axle_hir.workspace = true
-# Shared compile-time constants (arena chunk size, refcount header
-# size, huge-page threshold, …) live in `axle_common::limits`. The
-# crate carries no runtime symbols; linker dead-code-strips it down
-# to whatever constants the runtime actually references.
+
+# Test-only: lets `arena::tests::abi_align_matches` pin the
+# `arena.rs::ALIGN` constant to `axle_common::abi::symbol::ARENA_ALIGN`
+# so the inlined-fast-path mask never diverges from the runtime's
+# alignment. Not promoted to `[dependencies]` because the runtime
+# is linked into user binaries and shouldn't carry compiler infra.
+[dev-dependencies]
 axle_common.workspace = true
 
 # Build pipeline (lex/parse/sema/codegen) for the runtime's

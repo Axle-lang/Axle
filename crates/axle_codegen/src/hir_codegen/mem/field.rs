@@ -8,7 +8,6 @@
 use super::super::ProgramCodegen;
 use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::optimization::nonnull_md;
 use crate::labels;
 use axle_hir::{HirExpr, HirType, TypeId};
@@ -113,13 +112,9 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         .mcg
         .builder
         .build_is_null(recv_ptr, labels::LL_SAFE_ISNULL)?;
-    let br = cg
-        .mcg
+    cg.mcg
         .builder
         .build_conditional_branch(is_null, null_bb, load_bb)?;
-    // `obj?.field` — the null path is defensive against a rare null;
-    // tag it cold so LLVM keeps the load path hot.
-    branch_weights::attach(cg.context, br, BranchProfile::NullableRareCheck);
 
     // Null branch — slot stays at its zero/null init; fall through.
     cg.mcg.builder.position_at_end(null_bb);

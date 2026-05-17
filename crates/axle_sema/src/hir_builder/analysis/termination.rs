@@ -1,8 +1,8 @@
 //! Per-function termination analysis.
 //!
-//! Audit items 3.2.17 (`willreturn`), 3.2.18 (`mustprogress`).
-//! Populates [`HirProgram::termination`] with a [`TerminationInfo`]
-//! per function so codegen can attach the matching LLVM attribute.
+//! Targets `willreturn` / `mustprogress`. Populates
+//! [`HirProgram::termination`] with a [`TerminationInfo`] per
+//! function so codegen can attach the matching LLVM attribute.
 //!
 //! ## Classification rule (today)
 //!
@@ -30,12 +30,9 @@ use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
 };
 
-pub fn compute(program: &mut HirProgram) {
+pub fn run(program: &mut HirProgram) {
     let mut entries = Vec::new();
-    for f in &program.functions {
-        if f.is_native {
-            continue;
-        }
+    for f in program.iter_user_functions() {
         let info = classify(f);
         if info != TerminationInfo::default() {
             entries.push((f.id, info));

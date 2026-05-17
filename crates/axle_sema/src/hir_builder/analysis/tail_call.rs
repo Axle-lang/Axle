@@ -2,8 +2,7 @@
 //! directly as the payload of a `Return` statement so codegen can
 //! stamp the LLVM `tail` qualifier on its call site.
 //!
-//! Audit items 3.2.27 (`tail`/`musttail`) + 3.3.14 (tail-call elim
-//! prep). The detector is intentionally conservative for P1.5:
+//! The detector is intentionally conservative:
 //!
 //!   * Only `Return(Some(Call(_)))` is recognised. The block walker
 //!     descends into `Block` / `If` / `While` / loop bodies so a
@@ -11,14 +10,13 @@
 //!     picked up.
 //!   * The implicit-tail-result case (a block whose `result`
 //!     expression is a call when the block sits at the function
-//!     tail) is **not** tagged here. Generalising to it requires
-//!     the position-aware walker that lands with P3.11 (TCE
-//!     rewriter).
+//!     tail) is **not** tagged here. Generalising to it requires a
+//!     position-aware walker that lands with the TCE rewriter.
 //!
 //! Codegen treats the qualifier as a hint that permits (but doesn't
 //! force) tail-call optimisation. The strict `musttail` variant
 //! requires matching ABIs and stack-frame discipline that the
-//! frontend doesn't yet check; left for P3.11.
+//! frontend doesn't yet check; left for the TCE rewriter.
 
 use axle_hir::{HirBlock, HirExprKind, HirNodeId, HirProgram, HirStmtKind};
 
@@ -28,10 +26,7 @@ use axle_hir::{HirBlock, HirExprKind, HirNodeId, HirProgram, HirStmtKind};
 pub fn compute(program: &mut HirProgram) {
     program.tail_call_sites.clear();
     let mut sites: std::collections::HashSet<HirNodeId> = std::collections::HashSet::new();
-    for f in &program.functions {
-        if f.is_native {
-            continue;
-        }
+    for f in program.iter_user_functions() {
         scan_block(&f.body, &mut sites);
     }
     program.tail_call_sites = sites;
@@ -75,9 +70,9 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
             // Other statement kinds (Expression / Decl / Assign /
             // Throw / Break / Continue / Switch / Synchronized /
             // Defer / NestedItem / Use / ForLoop / TryResources)
-            // either don't carry a sub-block we'd recurse into for
-            // P1.5, or their pattern of return-eligibility is
-            // covered by the generic walker P3.11 will introduce.
+            // either don't carry a sub-block we'd recurse into,
+            // or their pattern of return-eligibility is covered by
+            // the generic walker the TCE rewriter will introduce.
             _ => {}
         }
     }

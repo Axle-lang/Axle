@@ -5,8 +5,14 @@
 > - **D2** (bounds propagate mirror form `N < i`) — `c67fbf11`
 > - **D3** (bounds propagate equality narrowing `i == N`) — `c67fbf11`
 > - **E1.defer** (ownership walker descend dans Defer body) — `9871081c`
+> - **B1** (`throw <non-class>`) — déjà validé via `is_exception_class()` walk (`exception_check.rs:91-97`)
+> - **C1** (`reachable_return` Switch) — all-arms terminate check en place (`reachable_return.rs:103`)
+> - **C3** (`reachable_return` TryCatch) — try ∧ all-catches en place (`reachable_return.rs:110`)
+> - **H1** (`may_throw` transitive) — fixpoint worklist sur inverse call-graph (`may_throw.rs:146-154`)
 >
-> Les sections détaillées restent pour traçabilité.
+> **Non-finding** : **E11** (E0509 spawn(&local)) — l'audit est faux, le code EST émis (`concurrency.rs:81/160`).
+>
+> Les sections détaillées de ces items ont été retirées.
 
 > **Périmètre** : checks sémantiques manquants, incomplets ou mal-ordonnés dans `crates/axle_sema/`. Inclut type checking, exception checking, flow analysis, range/bounds, ownership flow, generics/inheritance, stdlib metadata, analyses cross-pass, diagnostics quality, dead error codes.
 >
@@ -21,29 +27,29 @@
 | Cat. | Sujet | S1 | S2 | S3 | S4 | ! | Total |
 |------|-------|---:|---:|---:|---:|---:|-----:|
 | A | Type checking | 1 | 4 | 4 | 4 | 0 | 13 |
-| B | Exception checking | 1 | 3 | 4 | 1 | 0 | 9 |
-| C | Flow analysis & reachability | 3 | 4 | 4 | 0 | 0 | 11 |
-| D | Range / Bounds | 1 | 3 | 4 | 1 | 0 | 9 |
-| E | Ownership flow | 2 | 1 | 6 | 2 | 0 | 11 |
+| B | Exception checking | 0 | 3 | 4 | 1 | 0 | 8 |
+| C | Flow analysis & reachability | 1 | 3 | 4 | 0 | 0 | 8 |
+| D | Range / Bounds | 1 | 1 | 3 | 1 | 0 | 6 |
+| E | Ownership flow | 2 | 0 | 6 | 2 | 0 | 10 |
 | F | Generics / Inheritance | 0 | 2 | 3 | 1 | 0 | 6 |
 | G | Stdlib metadata / handles | 0 | 1 | 3 | 1 | 0 | 5 |
-| H | Multi-pass interactions | 0 | 2 | 1 | 0 | 0 | 3 |
+| H | Multi-pass interactions | 0 | 1 | 1 | 0 | 0 | 2 |
 | I | Analyses raffinement | 0 | 1 | 5 | 1 | 0 | 7 |
 | J | Dead error codes / unimplemented | 0 | 0 | 0 | 4 | 4 | 8 |
 | K | Diagnostics quality | 0 | 1 | 4 | 4 | 4 | 13 |
-| **Total** | | **8** | **22** | **38** | **19** | **8** | **95** |
+| **Total** | | **5** | **17** | **37** | **19** | **8** | **86** |
 
 Légende sévérité : S1 critique (correctness), S2 erreur structurelle, S3 warning, S4 info, **!** = dead/désync code.
 
-### Top-10 actions prioritaires
+### Top-10 actions prioritaires (restantes)
 
-1. **C1-C3** `reachable_return` ignore Switch/Match/TryCatch — S1 — fixe l'analyse de terminaison
-2. **E1** Ownership tracker ne walks pas Throw/TryCatch — S1 — dual de MEMORY E-01
+1. **C2** `reachable_return` ignore Match — S1
+2. **E1** Ownership tracker ne walks pas Throw/TryCatch/Sync/SuperCall/TryResources — S1
 3. **A1** Coercion lossy i64→i32 en Return/CallArg/Ternary — S1
 4. **D1** Bounds infer ne supporte que Add/Sub/Mul — S1 — débloque HIR_OPT D.1/D.2
-5. **B1** `throw <non-class>` accepté silencieusement — S1
-6. **E5** `apply_call_consume` ne couvre que Function — S1 — dual de MEMORY E-02
-7. **C5** Pas de definite-assignment check — S1
+5. **E5** `apply_call_consume` ne couvre que Function — S1 — dual de MEMORY E-02
+6. **C5** Pas de definite-assignment check — S1
+7. **B2** Catch class doit dériver de `Throwable` — S2
 8. **A6** Type narrowing `if (x is Foo)` incomplet — S2
 9. **C9** Match exhaustiveness limitée à bool — S2
 10. **B5** `is_checked` est name-allowlist au lieu de base-walk — S2
@@ -221,35 +227,6 @@ Si `const X: i32 = some_complex_expr;` est évalué AVANT que sema résolve les 
 
 ## 3. Catégorie B — Exception checking
 
-### B1 — `throw <non-class>` accepté silencieusement — **S1**
-
-**Site** : `crates/axle_sema/src/hir_builder/checks/exception_check.rs`
-
-**Cause** : avant de register le throw, sema ne vérifie pas que le type peelé du `e` dans `throw e` est une class qui dérive de `Throwable`.
-
-**Repro** :
-```axle
-fn foo() throws Exception {
-    throw 42;   // ← devrait erreur, mais accepté ?
-}
-```
-
-**Fix** :
-```rust
-fn check_throw(e: &HirExpr, errors: &mut Vec<SemanticError>) {
-    let ty = peel_type(&e.ty);
-    if !ty.is_class() {
-        errors.push(SemanticError::ThrowNonClass(e.span));
-        return;
-    }
-    if !derives_from_throwable(&ty) {
-        errors.push(SemanticError::ThrowNonThrowable(e.span));
-    }
-}
-```
-
----
-
 ### B2 — Catch class doit dériver de `Throwable` — **S2**
 
 ```axle
@@ -331,48 +308,9 @@ Similaire B5 — pattern systémique.
 
 ## 4. Catégorie C — Flow analysis & reachability
 
-### C1 — `reachable_return` ignore `Switch` — **S1**
-
-**Site** : `crates/axle_sema/src/hir_builder/checks/flow/reachable.rs`
-
-**Cause** : si tous les arms d'un switch terminent (return/throw/break to outer), la fn est terminating. Aujourd'hui non détecté.
-
-**Repro** :
-```axle
-fn foo(x: i32): i32 {
-    switch (x) {
-        case 1: return 1;
-        case 2: return 2;
-        default: return 0;
-    }
-    // ← sema: "missing return", mais le switch couvre tout
-}
-```
-
-**Fix** : étendre `is_terminating(stmt)` pour Switch avec tous-arms-terminate.
-
----
-
 ### C2 — `reachable_return` ignore `Match` — **S1**
 
 Idem C1 pour Match.
-
----
-
-### C3 — `reachable_return` ignore `TryCatch` — **S1**
-
-```axle
-fn foo(): i32 {
-    try {
-        return ok();
-    } catch (Exception e) {
-        return err();
-    }
-    // ← sema: missing return
-}
-```
-
-**Fix** : `is_terminating(TryCatch)` = try AND all catches terminate.
 
 ---
 
@@ -624,12 +562,6 @@ Lambdas capture mode (by-value / by-reference) ambigu.
 
 ---
 
-### E11 — E0509 `spawn(&local)` réservé mais jamais émis — **S2**
-
-Error code défini mais path d'émission manquant.
-
----
-
 ## 7. Catégorie F — Generics / Inheritance
 
 ### F1 — Generic bounds checking — **S2**
@@ -684,12 +616,6 @@ Cf BUGS F-04. Interfaces missing dans metadata.
 
 ## 9. Catégorie H — Multi-pass interactions
 
-### H1 — `may_throw` doit être transitive — **S2**
-
-Si `fn foo() { bar(); }` et `bar` throws, alors foo throws (sans déclaration explicite).
-
-**Fix** : fixpoint sur le call graph.
-
 ### H2 — `purity` doit être transitive — **S2**
 
 Similar.
@@ -730,13 +656,24 @@ Voir LLVM E-1.
 
 ## 11. Catégorie J — Dead error codes
 
-### J1 — E0702 (Import call) jamais émis — **!**
+### J1 — E0702 (Import call) jamais émis — **non-finding**
 
-Code défini mais path d'émission manquant.
+Decision intentionnelle, documentée dans
+`unsupported_features.rs:83-102` : sema accepte `HirCallTarget::Import`
+(use-then-link workflow) et codegen surface un `internal_err`
+`IMPORT_CALL_LEAKED_PAST_SEMA` si le shape survit jusqu'au codegen.
+Le slot E0702 reste réservé pour quand le lowering Import landera.
 
-### J2 — E0706 (Top-level global from fn) jamais émis — **!**
+### J2 — E0706 (Top-level global from fn) jamais émis — **non-finding**
 
-### J3 — E0517 référencé en docs / pipeline-audit mais absent — **!**
+Même décision que J1 : sema accepte les reads de globals (escape /
+ownership passes en dépendent) ; codegen surface un internal_err
+`GLOBAL_LEAKED_PAST_SEMA`. Slot réservé.
+
+### J3 — E0517 référencé en docs / pipeline-audit mais absent — **fixed**
+
+Closed en `c7ce8a9d` — `for_of_non_range_iterable` factory pointe
+désormais sur E0517 au lieu d'E0001.
 
 ### J4 — E0502, E0503, E0507 réservés — **S4**
 

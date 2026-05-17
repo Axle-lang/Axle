@@ -4,9 +4,9 @@
 //! `HirStmtKind::ArrayCopy`. Codegen lowers the new variants to
 //! `@llvm.memset` / `@llvm.memcpy` directly.
 //!
-//! Audit `AXLE_HIR_AUDIT_REPORT.md` §3.5. The matching used to live
-//! in `axle_codegen::hir_codegen::loops::idiom`, which inspected
-//! loop bodies and short-circuited the scalar emission. The matcher
+//! The matching used to live in
+//! `axle_codegen::hir_codegen::loops::idiom`, which inspected loop
+//! bodies and short-circuited the scalar emission. The matcher
 //! itself is a pure HIR walk — moving it to sema keeps codegen on
 //! the principle "transcribe the HIR you're given, no body-shape
 //! recognition".
@@ -60,7 +60,6 @@ impl HirVisitMut for ArrayIdioms {
         // which already zero-fills the buffer. The follow-up
         // `for (i of 0..N) { dst[i] = 0 }` peephole-becomes
         // `ArrayFill(0)` and would otherwise re-zero the same memory.
-        // Audit `AXLE_OPT_GAPS_INTENSIVE.md` HIGH-01.
         let mut i = 1;
         while i < block.stmts.len() {
             if is_dead_zero_fill_after_calloc(&block.stmts[i - 1], &block.stmts[i]) {

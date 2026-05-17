@@ -34,8 +34,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     fn rotate_caches_for_current_block(&mut self) -> bool {
         let current = self.mcg.builder.get_insert_block();
         if self.state.caches.load_cache_block != current {
-            // Audit Phase D: route the per-block cache flush through
-            // the typed `BlockCacheRegistry` so adding a new cache
+            // Route the per-block cache flush through the typed
+            // `BlockCacheRegistry` so adding a new cache
             // means adding one line in `block_caches::rotate_for_new_block`
             // — the rest of the codegen reads this method without
             // having to remember which fields are per-block versus
@@ -145,8 +145,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Look up a previously-cached cast (`sext` / `zext` / `trunc`)
     /// in the current basic block. Returns `Some(V)` when the same
     /// `(opcode, src_ssa_id, dst_width)` triple was emitted earlier;
-    /// `None` after a block change or on first sight. Audit
-    /// `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-03.
+    /// `None` after a block change or on first sight.
     pub(crate) fn cached_cast(
         &mut self,
         key: super::emit_state::CastCacheKey,

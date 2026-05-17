@@ -34,7 +34,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // `Unsupported` with the referenced symbol name so the
         // user gets a pointed message. Sema's
         // `checks::unsupported_features` deliberately does NOT
-        // reject this shape — see audit notes there.
+        // reject this shape.
         HirExprKind::Global(id) => {
             let name = cg
                 .hir

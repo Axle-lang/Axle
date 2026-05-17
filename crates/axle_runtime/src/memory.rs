@@ -40,8 +40,12 @@
 //!   don't expose. Until those targets need it, libc fallback is
 //!   the safer baseline.
 
-use axle_common::limits::HUGE_PAGE_THRESHOLD as HUGE_THRESHOLD;
 use std::os::raw::c_void;
+
+/// Allocator threshold matching `axle_common::abi::symbol::HINT_HUGE_PAGES_MIN_BYTES`.
+/// Kept as a private constant here so the runtime stays standalone
+/// (no `axle_common` dep — the runtime is the bottom of the stack).
+const HUGE_THRESHOLD: usize = 2 * 1024 * 1024;
 
 /// Drop-in `malloc(size)` replacement for codegen-emitted heap
 /// allocations whose size is statically known at codegen time.
@@ -80,6 +84,16 @@ pub unsafe extern "C" fn __axle_runtime_huge_alloc(size: usize) -> *mut c_void {
 /// fast path.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_runtime_huge_calloc(nmemb: usize, size: usize) -> *mut c_void {
+    // Codegen is supposed to have proved nmemb*size cannot overflow at the
+    // call site (same checked_mul guard the libc-calloc fast path uses).
+    // Surface a missing guard in dev/test; release stays defensive with a
+    // null return rather than UB on a wrapped allocation.
+    debug_assert!(
+        nmemb.checked_mul(size).is_some(),
+        "huge_calloc: nmemb * size overflowed usize ({} * {})",
+        nmemb,
+        size,
+    );
     let total = match nmemb.checked_mul(size) {
         Some(v) => v,
         None => return std::ptr::null_mut(),

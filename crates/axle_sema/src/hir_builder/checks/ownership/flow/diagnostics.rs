@@ -10,7 +10,9 @@ use super::tracker::Tracker;
 use crate::error::SemanticError;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::{
+    FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirTypeDef,
+};
 
 /// Check whether `key` is in a state that admits a read at `span`.
 /// Emits the matching diagnostic on consumed / dropped /
@@ -48,7 +50,12 @@ pub(super) fn apply_call_consume(
     span: Span,
     state: &mut State,
 ) {
-    let HirCallTarget::Function(fid) = c.target else {
+    // Resolve every statically-known callee shape (Function, Method,
+    // Constructor) to its top-level FunctionId so the per-param
+    // ownership table drives the consume transitions uniformly.
+    // Builtin / Lambda / Import stay best-effort no-ops — they don't
+    // carry a HirFunction record we can introspect.
+    let Some(fid) = callee_fid(t, &c.target) else {
         return;
     };
     let Some(callee) = t.program.functions.get(fid.0 as usize) else {
@@ -109,5 +116,40 @@ pub(super) fn key_of(expr: &HirExpr) -> Option<BindingKey> {
         HirExprKind::Local(id) => Some(BindingKey::Local(id.0)),
         HirExprKind::Param(id) => Some(BindingKey::Param(id.0)),
         _ => None,
+    }
+}
+
+/// Resolve a [`HirCallTarget`] to the top-level [`FunctionId`]
+/// whose `HirFunction::params` carries the per-arg ownership table
+/// `apply_call_consume` needs. Returns `None` for Builtin / Lambda
+/// / Import (no static signature) and for out-of-range Method /
+/// Constructor lookups.
+///
+/// Method: O(1) via the class' `methods` vec. Constructor: O(F) name
+/// lookup via `naming::ctor_of` — pragmatic, runs once per ctor call
+/// in a sema pass and a TypeIndices thread-through would be a wider
+/// refactor across the tracker.
+fn callee_fid(t: &Tracker<'_>, target: &HirCallTarget) -> Option<FunctionId> {
+    match target {
+        HirCallTarget::Function(fid) => Some(*fid),
+        HirCallTarget::Method { class, method } => {
+            if let HirTypeDef::Class { methods, .. } = t.program.type_def(*class) {
+                methods.get(method.0 as usize).copied()
+            } else {
+                None
+            }
+        }
+        HirCallTarget::Constructor(class) => {
+            let HirTypeDef::Class { name, .. } = t.program.type_def(*class) else {
+                return None;
+            };
+            let qualified = axle_hir::naming::ctor_of(name);
+            t.program
+                .functions
+                .iter()
+                .find(|f| f.name == qualified)
+                .map(|f| f.id)
+        }
+        HirCallTarget::Builtin(_) | HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => None,
     }
 }

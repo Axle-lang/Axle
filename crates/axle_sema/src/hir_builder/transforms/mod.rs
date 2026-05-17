@@ -7,7 +7,6 @@ pub mod abs_idiom;
 pub mod array_idioms;
 pub mod const_fold;
 pub mod dce;
-pub mod elide_dead_try;
 pub mod escape;
 pub mod inline_trivial;
 pub mod monotonic_break;

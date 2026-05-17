@@ -18,9 +18,8 @@ use std::borrow::Cow;
 /// When the field is left at its `Unit` default (test fixtures that
 /// build `HirFunction` directly bypass the analysis), defer to the
 /// canonical promoter on `HirFunction` so the rule lives in exactly
-/// one place. Audit phase 4 — "codegen reads, sema decides": the
-/// fallback below **calls** the canonical promoter; it does not
-/// re-implement it.
+/// one place — "codegen reads, sema decides": the fallback below
+/// **calls** the canonical promoter; it does not re-implement it.
 pub(in crate::hir_codegen) fn effective_return_type(f: &HirFunction) -> Cow<'_, HirType> {
     let needs_fallback = matches!(f.effective_return_type, HirType::Unit)
         && (!matches!(f.return_type, HirType::Unit) || f.name == fn_name::MAIN);

@@ -13,9 +13,8 @@
 //! The match / soundness gates live in sema (see the rewriter for
 //! the full list); codegen now only emits the intrinsic.
 //!
-//! Audit `AXLE_HIR_AUDIT_REPORT.md` §3.5. The previous codegen-side
-//! matcher (`try_lower_array_fill_or_copy`) was retired in the same
-//! lot — codegen no longer inspects loop bodies for idioms.
+//! The previous codegen-side matcher (`try_lower_array_fill_or_copy`)
+//! was retired — codegen no longer inspects loop bodies for idioms.
 
 use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

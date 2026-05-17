@@ -6,8 +6,7 @@
 //! here only fire when the check was bypassed (test fixture that
 //! builds HIR directly, or a sema regression). They surface as
 //! `internal_err` rather than `Unsupported` because in a sema-clean
-//! compilation they're unreachable. Audit
-//! `AXLE_HIR_AUDIT_REPORT.md` §4.6.
+//! compilation they're unreachable.
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

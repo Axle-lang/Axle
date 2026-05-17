@@ -225,20 +225,54 @@ fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
             walk_expr(t, &ac.range.hi, state);
         }
 
-        // ── Out-of-scope statement variants ───────────────────────
-        // Each arm below is intentionally a no-op for the minimal
-        // tracker. They either don't reference bindings, are exception
-        // flow that the tracker doesn't model, or are concurrency /
-        // synchronisation primitives whose interaction with ownership
-        // is handled by separate passes. Keeping them as explicit arms
-        // (rather than `_ => {}`) ensures that any **new** stmt variant
-        // breaks the build until a maintainer makes a deliberate
-        // decision about its ownership semantics.
+        // ── Exception / concurrency / cleanup flow ────────────────
+        // Each arm below was previously a no-op; the tracker now
+        // descends into operand / body so that consume diagnostics
+        // surface on these paths too. The state-flow semantics are
+        // best-effort:
+        //   - Throw: walks operand; reads after the throw stay in
+        //     the same state (a meaningful "post-throw unreachable"
+        //     model would need a richer lattice).
+        //   - TryCatch: walks try-block + every catch arm from the
+        //     entry state and meets the post-arm states, the same
+        //     branch-merge shape used for Switch / If.
+        //   - TryResources: walks the resource init exprs, then the
+        //     body, sequentially (resources stay live for the body).
+        //   - Synchronized: walks the lock expression and the body.
+        //   - SuperCall: walks every argument.
+        //   - Defer: existing pre-fix descend into the deferred stmt.
         HirStmtKind::Break | HirStmtKind::Continue => {} // no binding observed
-        HirStmtKind::Throw(_) | HirStmtKind::TryCatch(_) | HirStmtKind::TryResources(_) => {} // exception flow — out of scope
-        HirStmtKind::Synchronized(_) => {} // lock-guarded body — out of scope
-        HirStmtKind::Defer(inner) => walk_stmt(t, inner, state), // deferred body still observes bindings
-        HirStmtKind::SuperCall(_) => {}                          // ctor delegation — out of scope
+        HirStmtKind::Throw(e) => walk_expr(t, e, state),
+        HirStmtKind::TryCatch(tc) => {
+            let entry = state.clone();
+            let mut try_state = entry.clone();
+            walk_block(t, &tc.try_block, &mut try_state);
+            let mut merged: State = try_state;
+            for c in &tc.catches {
+                let mut catch_state = entry.clone();
+                walk_block(t, &c.body, &mut catch_state);
+                merged = merged.meet(&catch_state);
+            }
+            *state = merged;
+        }
+        HirStmtKind::TryResources(tr) => {
+            for r in &tr.resources {
+                walk_expr(t, &r.init, state);
+            }
+            walk_block(t, &tr.body, state);
+        }
+        HirStmtKind::Synchronized(s) => {
+            if let Some(lock) = &s.lock {
+                walk_expr(t, lock, state);
+            }
+            walk_block(t, &s.body, state);
+        }
+        HirStmtKind::SuperCall(sc) => {
+            for a in &sc.args {
+                walk_expr(t, a, state);
+            }
+        }
+        HirStmtKind::Defer(inner) => walk_stmt(t, inner, state),
         HirStmtKind::Unset(_) => {} // local scope removal — out of scope
         HirStmtKind::NestedItem(_) => {} // hoisted to top-level by sema
         HirStmtKind::Error => {}    // sema diagnostic already emitted

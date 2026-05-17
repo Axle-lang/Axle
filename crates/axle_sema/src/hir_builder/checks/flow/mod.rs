@@ -28,10 +28,7 @@ use axle_hir::HirProgram;
 /// loop in `return_type::check`; called alongside it from
 /// `build_with_ctx`.
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    for f in &program.functions {
-        if f.is_native {
-            continue;
-        }
+    for f in program.iter_user_functions() {
         if is_non_unit(&f.return_type) {
             bare_return::check_function(f, errors);
             reachable_return::check_function(f, &program.types, errors);

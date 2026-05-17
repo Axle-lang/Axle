@@ -51,7 +51,7 @@ pub struct HirParameter {
     /// `analysis::param_abi_attrs::run`. Codegen reads these
     /// fields and applies the matching `nonnull` / `noundef`
     /// LLVM param attributes without re-deriving the rule from
-    /// the `HirType`. Audit phase 4 — "codegen reads, sema decides".
+    /// the `HirType` — "codegen reads, sema decides".
     pub abi_attrs: ParamAbiAttrs,
 }
 
@@ -101,10 +101,9 @@ pub struct HirLocal {
 /// behaves well. `Strict` disables every relaxation; `Fast` enables
 /// all of them.
 ///
-/// Audit item 3.1.14. Today every `HirFunction` carries `Contract`
-/// by default; the `@fast` / `@strict` / `@nnan` / `@ninf`
-/// annotations parse-side will drive `Fast` / `Strict` in a
-/// follow-up.
+/// Today every `HirFunction` carries `Contract` by default; the
+/// `@fast` / `@strict` / `@nnan` / `@ninf` annotations parse-side
+/// will drive `Fast` / `Strict` in a follow-up.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum FpMode {
     /// All relaxations off — every FP op behaves like clang `-O0`
@@ -175,9 +174,9 @@ impl HirFunctionKind {
 pub struct HirFunction {
     pub id: FunctionId,
     pub name: String,
-    /// Free / Method / Constructor / Destructor + class & self param
-    /// (vague 5 / F-37). Replaces the former pattern of re-parsing the
-    /// function name to recover the class context.
+    /// Free / Method / Constructor / Destructor + class & self param.
+    /// Replaces the former pattern of re-parsing the function name
+    /// to recover the class context.
     pub kind: HirFunctionKind,
     pub params: Vec<HirParameter>,
     pub return_type: HirType,
@@ -188,7 +187,7 @@ pub struct HirFunction {
     /// Locals introduced in the body, addressed by `LocalId`.
     pub locals: Vec<HirLocal>,
     pub span: Span,
-    /// Floating-point precision contract (audit P1.3 / 3.1.14).
+    /// Floating-point precision contract.
     /// Defaults to [`FpMode::Contract`] when no annotation is
     /// present. Codegen reads this when emitting `build_float_*`
     /// to stamp the matching LLVM fast-math flag bundle on each
@@ -255,7 +254,7 @@ pub struct HirFunction {
     /// LLVM inline hint stamped by sema's
     /// `analysis::inline_decision::run`. Codegen applies the
     /// matching attribute (`alwaysinline` / `inlinehint`) without
-    /// re-inspecting the body. Audit V2 phase 4 #21.
+    /// re-inspecting the body.
     pub inline_hint: InlineHint,
 }
 
@@ -288,9 +287,9 @@ impl HirFunction {
     /// `axle_sema::hir_builder::analysis::main_signature::run`;
     /// the helper is also exposed here on the HIR type so test
     /// fixtures that build `HirFunction` directly can apply the
-    /// same rule without depending on sema. Audit phase 4 —
-    /// "codegen reads, sema decides": a single source of truth
-    /// reachable from every layer that needs the answer.
+    /// same rule without depending on sema — "codegen reads,
+    /// sema decides": a single source of truth reachable from
+    /// every layer that needs the answer.
     pub fn promote_main_signature(&mut self) {
         self.effective_return_type = if self.name == axle_common::abi::fn_name::MAIN
             && matches!(self.return_type, HirType::Unit)
@@ -494,52 +493,50 @@ pub struct HirProgram {
     /// instruments every call.
     pub may_throw: std::collections::HashSet<FunctionId>,
 
-    // ── Audit-opt P0.4 placeholders — populated by the analyses
-    // landing in P4.1-P4.7. Today every map is empty and codegen
-    // ignores them. Defined ahead of time so call sites don't churn
-    // when the analyses light up.
-    /// Per-function memory-effect / purity summary (audit P4.1).
+    // Placeholders populated by the analyses. Today every map is
+    // empty and codegen ignores them. Defined ahead of time so call
+    // sites don't churn when the analyses light up.
+    /// Per-function memory-effect / purity summary.
     /// Drives `memory(...)`, `nofree`, `nosync` LLVM attributes.
     pub purity: std::collections::HashMap<FunctionId, PurityInfo>,
 
-    /// Per-function termination summary (audit P4.2). Drives
-    /// `willreturn` / `mustprogress`.
+    /// Per-function termination summary. Drives `willreturn` /
+    /// `mustprogress`.
     pub termination: std::collections::HashMap<FunctionId, TerminationInfo>,
 
-    /// Pointer-equivalence classes for scoped `!noalias` (audit P4.3).
+    /// Pointer-equivalence classes for scoped `!noalias`.
     pub aliasing: AliasingMap,
 
-    /// Per-function bitmask of "this parameter doesn't escape"
-    /// (audit P4.4). Drives `nocapture`.
+    /// Per-function bitmask of "this parameter doesn't escape".
+    /// Drives `nocapture`.
     pub escape_params: std::collections::HashMap<FunctionId, ParamEscapeMask>,
 
-    /// Per-function read/write bitmask per parameter (audit P4.5).
-    /// Drives `readonly` / `writeonly` per-param attributes.
+    /// Per-function read/write bitmask per parameter. Drives
+    /// `readonly` / `writeonly` per-param attributes.
     pub param_mutation: std::collections::HashMap<FunctionId, ParamMutationMask>,
 
-    /// Devirtualisation candidates per call site (audit P4.6). Drives
-    /// `!callees` metadata + direct-call rewrites.
+    /// Devirtualisation candidates per call site. Drives `!callees`
+    /// metadata + direct-call rewrites.
     pub devirtualize: std::collections::HashMap<HirNodeId, Vec<DevirtCandidate>>,
 
-    /// Loop shape hints per loop site (audit P4.7). Drives unroll /
-    /// vectorize / `!llvm.loop.parallel_accesses`.
+    /// Loop shape hints per loop site. Drives unroll / vectorize /
+    /// `!llvm.loop.parallel_accesses`.
     pub loop_shape: std::collections::HashMap<HirNodeId, LoopShapeInfo>,
 
-    /// Bounds-check sites that the eliminator (audit P3.8) proved
-    /// redundant — codegen consults this set before emitting the
-    /// runtime length guard.
+    /// Bounds-check sites that the eliminator proved redundant —
+    /// codegen consults this set before emitting the runtime length
+    /// guard.
     pub elided_bounds_checks: std::collections::HashSet<HirNodeId>,
 
-    /// Null-check sites that the eliminator (audit P3.9) proved
-    /// redundant — codegen consults this before emitting the runtime
+    /// Null-check sites that the eliminator proved redundant —
+    /// codegen consults this before emitting the runtime
     /// `axle_null_check`.
     pub elided_null_checks: std::collections::HashSet<HirNodeId>,
 
-    /// `HirNodeId`s of `Call` expressions in tail position
-    /// (audit P1.5 / 3.2.27, 3.3.14). Codegen consults this set
-    /// after `build_call` and stamps the LLVM `tail` qualifier on
-    /// the call site. Sema's `analysis::tail_call::compute` is the
-    /// sole writer.
+    /// `HirNodeId`s of `Call` expressions in tail position.
+    /// Codegen consults this set after `build_call` and stamps the
+    /// LLVM `tail` qualifier on the call site. Sema's
+    /// `analysis::tail_call::compute` is the sole writer.
     pub tail_call_sites: std::collections::HashSet<HirNodeId>,
 }
 
@@ -554,6 +551,20 @@ impl HirProgram {
         f.id = id;
         self.functions.push(f);
         id
+    }
+
+    /// Iterate user-defined (non-native) functions by shared borrow.
+    /// Every sema analysis/check that skips `is_native` fns can drop
+    /// its `for f in &program.functions { if f.is_native { continue } }`
+    /// boilerplate and use this filter directly.
+    pub fn iter_user_functions(&self) -> impl Iterator<Item = &HirFunction> {
+        self.functions.iter().filter(|f| !f.is_native)
+    }
+
+    /// Mutable counterpart of [`Self::iter_user_functions`] — same
+    /// `is_native` skip semantics.
+    pub fn iter_user_functions_mut(&mut self) -> impl Iterator<Item = &mut HirFunction> {
+        self.functions.iter_mut().filter(|f| !f.is_native)
     }
 
     /// Overwrite the function at `id` with `hf`, preserving the id.

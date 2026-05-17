@@ -1,18 +1,18 @@
 //! Static `!prof` branch-weight profiles attached to cold-path
 //! conditional branches.
 //!
-//! Audit item 3.1.5. Each profile maps a [`BranchProfile`] variant
-//! to a `(taken, not_taken)` weight pair encoded in an LLVM
-//! metadata node and stamped onto the matching `br` instruction.
-//! LLVM's CFG layout pass uses the weights to push the cold blocks
-//! out of the hot path and to seed `cold` / `hot` codegen
-//! decisions on the surrounding region.
+//! Each profile maps a [`BranchProfile`] variant to a
+//! `(taken, not_taken)` weight pair encoded in an LLVM metadata
+//! node and stamped onto the matching `br` instruction. LLVM's CFG
+//! layout pass uses the weights to push the cold blocks out of the
+//! hot path and to seed `cold` / `hot` codegen decisions on the
+//! surrounding region.
 //!
-//! Profiles ship in P1.6 wired to the post-call exception polling
-//! site (the `ExceptionUnwind` profile). The other variants
-//! (`RuntimeErrorGuard`, `LoopContinuation`, `NullCheck`) are
-//! exposed so later commits can attach them at their own sites
-//! without rewriting the encoder.
+//! The `ExceptionUnwind` profile wires into the post-call exception
+//! polling site. The other variants (`RuntimeErrorGuard`,
+//! `LoopContinuation`, `NullCheck`) are exposed so later commits
+//! can attach them at their own sites without rewriting the
+//! encoder.
 
 use inkwell::context::Context;
 use inkwell::values::InstructionValue;
@@ -35,12 +35,6 @@ pub enum BranchProfile {
     /// non-null branch is the common case in idiomatic code.
     /// (256 / 1).
     NullCheck,
-    /// `p == null` check on the null-coalesce (`??`) and safe-field
-    /// (`?.`) paths — the null branch is the cold one in idiomatic
-    /// code (defensive guard for a rare null). The mirror of
-    /// [`Self::NullCheck`]: same magnitude, opposite predicate
-    /// orientation. (1 / 256).
-    NullableRareCheck,
 }
 
 impl BranchProfile {
@@ -55,7 +49,6 @@ impl BranchProfile {
             BranchProfile::RuntimeErrorGuard => (1, 1000),
             BranchProfile::LoopContinuation => (1024, 1),
             BranchProfile::NullCheck => (256, 1),
-            BranchProfile::NullableRareCheck => (1, 256),
         }
     }
 }
@@ -103,12 +96,6 @@ mod tests {
 
         let (taken, not_taken) = BranchProfile::RuntimeErrorGuard.weights();
         assert!(not_taken > taken * 100, "runtime guard must be cold");
-
-        let (taken, not_taken) = BranchProfile::NullableRareCheck.weights();
-        assert!(
-            not_taken > taken * 100,
-            "null-coalesce / safe-field null branch must be cold"
-        );
     }
 
     #[test]

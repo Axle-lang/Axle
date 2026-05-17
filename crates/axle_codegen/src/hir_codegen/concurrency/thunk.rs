@@ -170,23 +170,26 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
         .builder
         .build_call(ctor, &call_args, labels::LL_CTOR_CALL)?;
     // Stamp the RTTI tag at the trailing `__type_id` slot (same
-    // contract as `allocation::stamp_type_id` for non-spawn paths).
-    let field_count = match cg.type_def(class_id) {
-        Some(axle_hir::HirTypeDef::Class { fields, .. }) => fields.len(),
-        _ => 0,
+    // contract as `allocation::stamp_type_id` for non-spawn paths). A
+    // class-lookup miss means sema and codegen drifted on what
+    // `class_id` refers to — silent skip would leave the spawned
+    // object with an unstamped tag and a runtime RTTI dispatch on it
+    // would return the wrong class. Surface it as `internal_err` so
+    // CI sees a diagnostic instead of a downstream UB.
+    let fields = match cg.class_def(class_id) {
+        Some(axle_hir::HirTypeDef::Class { fields, .. }) => fields,
+        _ => return Err(internal_err(msg::SPAWN_CTOR_CLASS_LOOKUP_MISS)),
     };
-    if field_count > 0 || cg.class_def(class_id).is_some() {
-        let tag_ptr = cg.mcg.builder.build_struct_gep(
-            struct_ty,
-            self_ptr,
-            field_count as u32,
-            labels::LL_RTTI_TAG_PTR,
-        )?;
-        let i32_ty = cg.context.i32_type();
-        cg.mcg
-            .builder
-            .build_store(tag_ptr, i32_ty.const_int(class_id.0 as u64, false))?;
-    }
+    let tag_ptr = cg.mcg.builder.build_struct_gep(
+        struct_ty,
+        self_ptr,
+        fields.len() as u32,
+        labels::LL_RTTI_TAG_PTR,
+    )?;
+    let i32_ty = cg.context.i32_type();
+    cg.mcg
+        .builder
+        .build_store(tag_ptr, i32_ty.const_int(class_id.0 as u64, false))?;
     Ok(self_ptr)
 }
 
@@ -265,7 +268,7 @@ fn widen_value_to_i64<'ctx, 'hir>(
         }
         // Explicitly enumerate the remaining `HirType` shapes so a
         // future variant fails to compile here rather than silently
-        // matching this generic Unsupported arm. Audit Phase I3.
+        // matching this generic Unsupported arm.
         // Each case routes to the same `spawn_return_type_unsupported`
         // diagnostic the user sees, but the internal
         // `spawn_widen_value_unmatched` template is reachable via

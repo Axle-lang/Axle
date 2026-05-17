@@ -7,12 +7,17 @@
 //!
 //! ```text
 //! bytes  0.. 8  — strong count (AtomicU64)
-//! bytes  8..16  — weak   count (AtomicU64, reserved for future use)
+//! bytes  8..16  — padding (16-byte alignment for the user payload)
 //! bytes 16..    — user data
 //! ```
 //!
 //! `axle_shared_alloc(size)` returns a pointer to the **user data**, not the
 //! header.  The header pointer is computed by subtracting `HEADER_SIZE`.
+//!
+//! The trailing 8 bytes are pure alignment padding — they previously hosted
+//! a never-read `_weak: AtomicU64` (G-05). Weak references aren't wired,
+//! and shrinking the header would force `ALIGN` down to 8, breaking user
+//! types whose alignment exceeds 8. Padding stays; the dead field is gone.
 //!
 //! # Safety
 //!
@@ -21,14 +26,19 @@
 //! `size`.  The `user_ptr - HEADER_SIZE` arithmetic is sound as long as the
 //! pointer originated from `axle_shared_alloc`.
 
-use axle_common::limits::{SHARED_ALIGN as ALIGN, SHARED_HEADER_SIZE as HEADER_SIZE};
 use std::alloc::{alloc, dealloc, Layout};
 use std::sync::atomic::{fence, AtomicU64, Ordering};
 
-#[repr(C)]
+/// Byte size of the refcount header that precedes every shared object.
+const HEADER_SIZE: usize = 16;
+/// Alignment for shared allocations (covers AtomicU64 + any user struct).
+const ALIGN: usize = 16;
+
+#[repr(C, align(16))]
 struct Header {
     strong: AtomicU64,
-    _weak: AtomicU64,
+    // No `_weak` slot: never read or written anywhere. Re-introduce it
+    // (and bump HEADER_SIZE accordingly) when weak refs land.
 }
 
 /// Compute the backing-allocation layout for a `user_size`-byte payload,
@@ -63,7 +73,6 @@ pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
     unsafe {
         let header = mem as *mut Header;
         (*header).strong.store(1, Ordering::Release);
-        (*header)._weak.store(0, Ordering::Release);
         mem.add(HEADER_SIZE)
     }
 }
@@ -81,6 +90,15 @@ pub extern "C" fn axle_refcount_increment(user_ptr: *mut u8) {
     if user_ptr.is_null() {
         return;
     }
+    // Dev-only: catch a smuggled pointer that doesn't satisfy the
+    // 16-byte alignment shared_alloc guarantees. Misaligned atomics
+    // aren't UB in Rust but their semantics are platform-dependent.
+    debug_assert!(
+        (user_ptr as usize).is_multiple_of(ALIGN),
+        "axle_refcount_increment: user_ptr {:p} not {}-byte aligned",
+        user_ptr,
+        ALIGN,
+    );
     // SAFETY: `user_ptr` originates from `axle_shared_alloc`; subtracting
     // HEADER_SIZE yields the header that was initialised there.
     unsafe {
@@ -107,6 +125,12 @@ pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
     if user_ptr.is_null() {
         return 0;
     }
+    debug_assert!(
+        (user_ptr as usize).is_multiple_of(ALIGN),
+        "axle_refcount_decrement: user_ptr {:p} not {}-byte aligned",
+        user_ptr,
+        ALIGN,
+    );
     // SAFETY: same invariant as `axle_refcount_increment`.
     unsafe {
         let header = user_ptr.sub(HEADER_SIZE) as *const Header;
@@ -117,6 +141,12 @@ pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
         // pattern std uses in `Arc::drop` (Release fetch_sub + Acquire
         // fence on the last drop).
         let prev = (*header).strong.fetch_sub(1, Ordering::Release);
+        debug_assert!(
+            prev != 0,
+            "axle_refcount_decrement: count was already 0 — double-decrement \
+             on {:p}",
+            user_ptr,
+        );
         if prev == 1 {
             fence(Ordering::Acquire);
             1

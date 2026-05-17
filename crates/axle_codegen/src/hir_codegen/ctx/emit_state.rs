@@ -14,7 +14,7 @@
 //! read `cg.state.bindings.locals`, `cg.state.scopes.loop_stack`,
 //! `cg.state.caches.local_load_cache`, etc.
 
-use super::super::optimization::lifetime_intrinsics::LifetimeSlot;
+use super::super::optimization::lifetime::LifetimeSlot;
 use super::super::slot;
 use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicValueEnum, PointerValue};

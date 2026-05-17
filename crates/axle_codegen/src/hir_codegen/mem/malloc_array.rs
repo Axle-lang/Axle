@@ -60,9 +60,9 @@ fn count_is_provably_positive(count: &HirExpr) -> bool {
 /// and leave the builder positioned in the `ok` continuation block
 /// so the caller can keep emitting the malloc.
 ///
-/// The shared `emit_runtime_guard` helper (audit Phase G) owns the
-/// panic_bb / ok_bb / cond_branch / position_at_end dance — this
-/// site only builds the `count <= 0` condition.
+/// The shared `emit_runtime_guard` helper owns the panic_bb /
+/// ok_bb / cond_branch / position_at_end dance — this site only
+/// builds the `count <= 0` condition.
 fn emit_array_size_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     count_v: inkwell::values::IntValue<'ctx>,

@@ -1,5 +1,5 @@
 //! Linear-use analysis for `Future<T>` / `AsyncFuture<T>` handles
-//! (T-04, **E0510**).
+//! (**E0510**).
 //!
 //! Each future binding (a local or parameter whose declared type
 //! is `Future<T>` or `AsyncFuture<T>`) is a one-shot consumable —
@@ -35,10 +35,7 @@ enum FutureKey {
 
 /// Run the double-await check on every function in `program`.
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    for f in &program.functions {
-        if f.is_native {
-            continue;
-        }
+    for f in program.iter_user_functions() {
         check_function(f, errors);
     }
 }

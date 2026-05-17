@@ -6,7 +6,6 @@
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
-use crate::abi_resolver::AbiResolver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::stdlib_metadata::InternalRole;
@@ -41,8 +40,7 @@ fn emit_pair<'ctx, 'hir>(
     a: BasicValueEnum<'ctx>,
     b: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let ffi_name =
-        AbiResolver::new(&cg.stdlib_meta).resolve_internal(InternalRole::StringConcat)?;
+    let ffi_name = cg.abi().resolve_internal(InternalRole::StringConcat)?;
     let ptr_ty = cg.opaque_ptr_type();
     let ret_ty = ptr_ty.as_basic_type_enum();
     RuntimeCall::new(cg, &ffi_name, RuntimeReturn::Basic(ret_ty))

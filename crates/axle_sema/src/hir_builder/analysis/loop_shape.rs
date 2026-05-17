@@ -10,8 +10,7 @@
 //! * `has_outer_continue = false` → fold the increment into the
 //!   body tail, saving a basic block and a latch branch.
 //!
-//! Audit `AXLE_HIR_AUDIT_REPORT.md` §3.3 — the analysis was
-//! previously running at codegen time via
+//! The analysis was previously running at codegen time via
 //! `body_contains_outer_continue` /  `stmt_has_outer_continue` in
 //! `crates/axle_codegen/src/hir_codegen/loops/range.rs`. Moving here
 //! keeps codegen a transcriber: every loop kind reads a single
@@ -22,7 +21,7 @@ use axle_hir::{HirBlock, HirProgram, HirStmt, HirStmtKind};
 /// Run the loop-shape analysis over every function body in
 /// `program`, mutating each `HirForOfStmt` / `HirForInStmt` in place
 /// with the correct `has_outer_continue` value.
-pub fn compute(program: &mut HirProgram) {
+pub fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         annotate_block(&mut f.body);
     }

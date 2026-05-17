@@ -23,9 +23,9 @@ fn codegen_err_vec(message: impl Into<String>) -> Vec<CodegenError> {
     }]
 }
 
-// OptLevel + MetadataFlags now live in `super::config` (audit V2
-// phase 2 split). Re-exported through `lib.rs::pub use config::*`
-// for callers that import them from the crate root.
+// OptLevel + MetadataFlags now live in `super::config`.
+// Re-exported through `lib.rs::pub use config::*` for callers that
+// import them from the crate root.
 use crate::config::OptLevel;
 
 /// Configuration for a single codegen run.
@@ -308,5 +308,4 @@ impl Compiler {
     }
 }
 
-// Bitcode linking + multi-bitcode merge live in `super::linker`
-// (audit V2 phase 2 split).
+// Bitcode linking + multi-bitcode merge live in `super::linker`.

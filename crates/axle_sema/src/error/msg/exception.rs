@@ -29,6 +29,14 @@ impl SemanticError {
     );
 
     def_error!(
+        catch_non_throwable(name: &str) = E0001,
+        "`catch ({name} e)` targets a type that does not derive from `Exception`",
+        hint = "Only classes whose base chain reaches `Exception` can be \
+                caught. Replace the catch type with `Exception` (or a \
+                checked subclass like `IOException`)."
+    );
+
+    def_error!(
         stdlib_method_missing_metadata(method: &str, class: &str, module: &str) = E0015,
         "stdlib method `{method}` declared by class `{class}` is missing \
          from module `{module}`'s metadata — method will not be registered"

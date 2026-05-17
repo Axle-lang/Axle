@@ -6,8 +6,12 @@
 > - **A-01 / H-05** (fragile arena expect + Acquire fence on refcount drop) — `a5f816c4` / `75ccdee9`
 > - **C-16** (huge_calloc malloc fallback now memset-zero) — `a5a6d8aa`
 > - **D-04** (ownership walker descend dans Defer body) — `9871081c`
+> - **A-13** (sema catches `x / 0` literal) — déjà en place dans `expr/binary/arith.rs`
+> - **B-04** (inline_trivial preserve call-site `expr.id`) — déjà en place
+> - **C-08** (NEXT_HANDLE wrap → abort) — guard en place dans `thread.rs`
+> - **C-10** (refcount overflow → abort) — guard en place dans `refcount.rs`
 >
-> Les sections détaillées restent en place pour traçabilité ; les fixes sont en `main` via `dev`.
+> Les sections détaillées de ces items ont été supprimées (cf. §8 recap pour l'historique).
 
 > **Périmètre** : `axle_sema/src/hir_builder/`, `axle_codegen/src/hir_codegen/`, `axle_runtime/src/`, `axle_hir/src/`, plus stdlib native + cli pour les chemins runtime.
 > **Méthode** : lecture ligne à ligne, *bugs uniquement* (pas d'optimisation, pas de naming). Chaque entrée est ancrée sur un site précis (`fichier:ligne`) avec, lorsque pertinent, un repro minimal en `.axle` ou Rust, et une référence à l'invariant violé.
@@ -21,15 +25,15 @@
 
 | Cat. | S1 (crit.) | S2 (err.) | S3 (warn.) | S4 (info) | Total | Dont v2-new |
 |------|-----------:|----------:|-----------:|----------:|------:|------------:|
-| A — Panics implicites / OOM | 4 | 8 | 4 | 1 | 17 | 0 |
-| B — UB / mismatch sema↔codegen | 3 | 5 | 0 | 0 | 8 | 0 |
-| C — Races / FFI / concurrence | 3 | 6 | 5 | 0 | 14 | 0 |
-| D — Ordering bugs entre passes | 0 | 6 | 4 | 0 | 10 | 0 |
+| A — Panics implicites / OOM | 3 | 6 | 4 | 1 | 14 | 0 |
+| B — UB / mismatch sema↔codegen | 2 | 3 | 0 | 0 | 5 | 0 |
+| C — Races / FFI / concurrence | 2 | 4 | 5 | 0 | 11 | 0 |
+| D — Ordering bugs entre passes | 0 | 4 | 4 | 0 | 8 | 0 |
 | E — Edge cases non couverts | 0 | 5 | 2 | 0 | 7 | 0 |
-| F — Bugs connus, root-cause identifiée | 2 | 2 | 0 | 0 | 4 | 0 |
+| F — Bugs connus, root-cause identifiée | 1 | 2 | 0 | 0 | 3 | 0 |
 | **G — Leaks systémiques (v2)** | **3** | **4** | **3** | **1** | **11** | **11** |
-| **H — Cleanup / Drop ordering (v2)** | **1** | **3** | **2** | **1** | **7** | **7** |
-| **TOTAL** | **16** | **39** | **20** | **3** | **78** | **18** |
+| **H — Cleanup / Drop ordering (v2)** | **1** | **3** | **1** | **1** | **6** | **6** |
+| **TOTAL** | **12** | **31** | **19** | **3** | **65** | **17** |
 
 ### Top-10 critiques (à traiter en priorité)
 
@@ -37,10 +41,10 @@
 2. **G-02 (v2-new)** — `refcount_dec` codegen-side ignore le return → `axle_shared_free` jamais appelé → tous les `shared<T>` fuient. Documenté comme "follow-up" dans `refcount.rs:46`. **Leak proportionnel au nombre de shared objects alloués**.
 3. **G-03 (v2-new)** — Pas de drop insertion sema-side : `RefcountDec` n'est jamais émis dans le HIR au scope-exit d'un binding `shared<T>`. C'est l'autre moitié de G-02.
 4. **H-01 (v2-new)** — Ordering divergent clean exit vs unwind exit dans `cleanup/mod.rs`. `return` fait `defers → cleanups → arena_reset`, `throw` fait `cleanups → defers → arena_reset`. Comportement observable différent. Documenté "out of scope" mais c'est une violation de sémantique.
-5. **F-02 / B-05** — `Console.println(true)` imprime `-1`. `sext_to_i32` sur i1, doit être `zext`. 3 lignes à corriger.
-6. **C-16** — `__axle_runtime_huge_calloc` retourne mémoire **non zéroée** sur fallback malloc. Le param `_zeroed` est purement décoratif.
-7. **C-04 / G-09 (v2-precise)** — Placeholder thread-local 24 bytes partagé pour TOUS les `axle_native_throw` → `e.message`/`e.code` lus comme `0`/`null`. Silencieux data loss côté user qui catch.
-8. **D-07** — `analysis::termination::run` rate les self-calls cachés dans `Index/Field/StructInit/HeapAlloc` → flag `willreturn` à tort sur fonctions récursives → LLVM autorise des transformations interdites.
+5. **C-04 / G-09 (v2-precise)** — Placeholder thread-local 24 bytes partagé pour TOUS les `axle_native_throw` → `e.message`/`e.code` lus comme `0`/`null`. Silencieux data loss côté user qui catch.
+6. **A-08** — Panic Rust sur OOM dans `axle_shared_alloc` au lieu de raise `OutOfMemoryError`.
+7. **F-01** — Field inheritance not wired : subclasses ne reçoivent pas les fields du parent.
+8. **F-04** — `ThreadPoolExecutor` "Runnable not in metadata" : interfaces absentes du blob `stdlib_meta.bin`.
 9. **G-04 (v2-new)** — `axle_unhandled_exception` → `std::process::exit(1)` sans `axle_arena_free_all` → valgrind signale leak en sortie (cosmétique mais ASAN-noisy).
 10. **G-05 (v2-new)** — `_weak` AtomicU64 alloué dans chaque Header refcount mais **jamais lu ni écrit** ailleurs → 8 bytes gaspillés × N shared objects. Memory waste pur. À retirer ou implémenter weak refs.
 
@@ -48,9 +52,8 @@
 
 ```
 crates/axle_runtime/src/
-├── arena.rs          — 4 expect/assert! prod ; UnsafeCell sans guard re-entrance (H-04 v2)
-├── refcount.rs       — Drop pipeline cassé G-02/G-03 ; weak field dead G-05 ;
-│                       Acquire fence manquant pré-drop H-05 (v2)
+├── arena.rs          — UnsafeCell sans guard re-entrance (H-04 v2)
+├── refcount.rs       — Drop pipeline cassé G-02/G-03 ; weak field dead G-05
 ├── exception.rs      — Placeholder 24B partagé ; eprintln spam même si catched ;
 │                       registry contention sur native throws G-08 (v2)
 └── marshal.rs        — AxleString sans Drop G-01 ; OOM silencieux G-06 (v2) ;
@@ -62,9 +65,8 @@ crates/axle_codegen/src/hir_codegen/
 └── concurrency/thunk.rs — RTTI stamping silencieusement skip si lookup fail
 
 crates/axle_sema/src/hir_builder/
-├── checks/ownership/flow/walk.rs — Throw/TryCatch/Synchronized/Defer/SuperCall pas walkés
-├── transforms/escape/collector.rs — origin_of_init ne pèle ni Field ni Index
-└── analysis/termination.rs — self-calls cachés non-visités
+├── checks/ownership/flow/walk.rs — Throw/TryCatch/Synchronized/SuperCall pas walkés
+└── transforms/escape/collector.rs — origin_of_init ne pèle ni Field ni Index
 ```
 
 ### Méthodologie v2
@@ -83,41 +85,6 @@ crates/axle_sema/src/hir_builder/
 ### CATÉGORIE A — Panics implicites / OOM
 
 > **Politique projet** (`.claude/rules/core.md`, `CLAUDE.md` §Error Handling, roadmap §14 tripwire #8) : **AUCUN `panic!()` / `.unwrap()` / `.expect()` en code prod hors tests**. Chaque entrée ci-dessous viole cet invariant à un degré ou un autre.
-
-#### A-01 — `expect("just-pushed chunk must be present")` en code prod
-
-- **Sévérité** : S2
-- **Localisation** : `crates/axle_runtime/src/arena.rs:321-323`
-- **Code actuel** :
-  ```rust
-  state.chunks.last_mut()
-      .expect("just-pushed chunk must be present")
-      .legacy_try_alloc(size)
-      .expect("fresh chunk must accommodate one ≤CHUNK_SIZE allocation")
-  ```
-- **Cause racine** : pattern défensif `last_mut().expect(...)` immédiatement après un `state.chunks.push(fresh)`. Sound aujourd'hui, mais **deux `.expect()`** en code prod sur le hot path d'allocation.
-- **Repro de réveil (Rust)** :
-  ```rust
-  // Un futur refactor où `state.chunks.push(fresh)` est remplacé
-  // par `state.chunks.insert(0, fresh)` (e.g. pré-allouer le slot
-  // 0) inverserait `last_mut()`. L'expect ne déclenche pas
-  // aujourd'hui mais la garde est fragile.
-  ```
-- **Correctif** :
-  ```rust
-  let Some(chunk) = state.chunks.last_mut() else {
-      return ptr::null_mut(); // path OOM existant
-  };
-  match chunk.legacy_try_alloc(size) {
-      Some(p) => p,
-      None => ptr::null_mut(),
-  }
-  ```
-- **Invariant violé** : `.claude/roadmap/remaining.md` §14 tripwire #8.
-- **Type** : latent (réveillé par refactor).
-- **Test à ajouter** : `crates/axle_runtime/tests/arena_push_invariant.rs` — assert le push-then-last_mut pattern reste cohérent.
-
----
 
 #### A-02 — `Layout::from_size_align(CHUNK_SIZE, ALIGN).expect("...")`
 
@@ -263,25 +230,6 @@ crates/axle_sema/src/hir_builder/
 
 ---
 
-#### A-13 — `emit_signed_div_guard` fires runtime check même sur divisor=0 constant
-
-- **Sévérité** : S2
-- **Localisation** : `crates/axle_codegen/src/hir_codegen/ops/mod.rs:103-114`
-- **Repro (axle)** :
-  ```axle
-  fn main() : void {
-      const z : i32 = 1 - 1;     // z = 0 après const_fold
-      let r : i32 = 10 / z;       // codegen emet une garde runtime
-                                  // qui abort toujours au runtime
-  }
-  ```
-- **Cause racine** : `is_const_signed_div_safe` retourne `false` quand divisor=0 constant. Le guard runtime est émis, abort systématiquement. Le programme **compile** alors qu'il devrait erroriser à la compilation.
-- **Correctif consolidé (v2)** : la vraie place du fix est **sema**, pas codegen. Ajouter dans `crates/axle_sema/src/hir_builder/expr/binary/arith.rs` un check `divisor.try_eval() == Some(0)` → E0xxx "division by zero literal". Codegen reste idiot et bon. Voir aussi SEMA D6.
-- **Lié** : SEMA D6 (bounds rate division), HIR_OPT A.12 (peephole div par ±1 mais oublie =0).
-- **Test à ajouter** : `tests/samples/compile_fail/arith/div_by_zero_literal.axle` expect E0xxx.
-
----
-
 #### A-14 — `ScopeEnv::declare` `.expect(frame stack non-empty)`
 
 - **Sévérité** : S2
@@ -381,33 +329,6 @@ crates/axle_sema/src/hir_builder/
 
 - **Sévérité** : S0 (non-finding)
 - **Vérification** : le slot_class downgrade respecte `&local` taking et compound assignments. Pas de bug constaté.
-
----
-
-#### B-04 — `inline_trivial` substitue `expr.id` du call site par `inlined.id`
-
-- **Sévérité** : S2
-- **Localisation** : `crates/axle_sema/src/hir_builder/transforms/inline_trivial.rs`
-- **Cause** : quand un call est inliné, l'ID de l'expression remplacée est celui du callee body, pas du call site. Conséquence : diagnostics issus de passes post-inline pointent sur le code du callee, pas du call. UX dégradée.
-- **Fix** : préserver `expr.id = original.id` après substitution. Le `inlined.span` doit aussi rester celui du call site pour les span-index LSP lookups.
-- **Test à ajouter** : `invariants.rs::inline_trivial_preserves_call_site_id`.
-
----
-
-#### B-05 — `Console.println(true)` imprime `-1` — `sext` au lieu de `zext`
-
-- **Sévérité** : S1 (= F-02, listed twice par convention)
-- **Localisation** : `crates/axle_codegen/src/hir_codegen/builtins/print.rs` (autour de `lower_bool_print`)
-- **Cause** : `build_int_s_extend(i1 → i32)` étend le bit de signe → `true` (i1=1) devient `-1`. Doit être `build_int_z_extend` (zero-extend, → `+1`).
-- **Repro (axle)** :
-  ```axle
-  fn main(): void {
-      Console.println(true);   // attendu "true\n", actuellement "-1\n"
-      Console.println(false);  // OK "0\n"
-  }
-  ```
-- **Fix** : 3 lignes (chercher `sext_to_i32` près du dispatch bool→i32 dans `print.rs`).
-- **Roadmap §11.4** : déjà connu, ne sait pas pourquoi pas fixé.
 
 ---
 
@@ -520,15 +441,6 @@ crates/axle_sema/src/hir_builder/
 
 ---
 
-#### C-08 — `axle_thread_id` AtomicI64 wrap après 2^63 threads
-
-- **Sévérité** : S3 (≈ inatteignable)
-- **Localisation** : `crates/axle_runtime/src/thread.rs:68`
-- **Cause** : `NEXT_HANDLE.fetch_add(1, Relaxed)` → wrap à `i64::MIN` (négatif) après 2^63 spawns.
-- **Fix** : `debug_assert!(id > 0)` post fetch_add, abort si négatif.
-
----
-
 #### C-09 — Mutex `KEYS` HashMap croît sans borne (= MEM H-01)
 
 - **Sévérité** : S2
@@ -536,26 +448,6 @@ crates/axle_sema/src/hir_builder/
 - **Cause** : `static KEYS: OnceLock<Mutex<HashMap<usize, Arc<PerKey>>>>` accumule une entry par adresse de mutex distincte. Pas de cleanup.
 - **Fix** : exposer `axle_mutex_destroy(usize)` FFI symbol émis par codegen au scope-exit. Plus complexe : il faut tracker la durée de vie d'un mutex côté Axle, ce qui est pas trivial pour les locks dans des structs.
 - **Pis-aller** : cap la HashMap à N entries, lock-stripe sur N buckets sans tracking précis.
-
----
-
-#### C-10 — Refcount overflow non détecté (= MEM B-01)
-
-- **Sévérité** : S2 (≈ inatteignable, mais le genre de chose qu'un fuzzer trouve)
-- **Localisation** : `crates/axle_runtime/src/refcount.rs:83`
-- **Code** :
-  ```rust
-  (*header).strong.fetch_add(1, Ordering::AcqRel);
-  ```
-- **Cause** : `fetch_add` wrap à `u64::MAX` → 0 → premature drop → UAF.
-- **Fix** :
-  ```rust
-  let prev = (*header).strong.fetch_add(1, Ordering::AcqRel);
-  if prev > u64::MAX / 2 {
-      eprintln!("axle: refcount overflow");
-      std::process::abort();
-  }
-  ```
 
 ---
 
@@ -590,17 +482,6 @@ crates/axle_sema/src/hir_builder/
 
 - **Sévérité** : S3 (= A-05)
 - **Voir** : A-05 pour le détail.
-
----
-
-#### C-16 — `__axle_runtime_huge_calloc` retourne mémoire non-zéroée sur fallback
-
-- **Sévérité** : S1
-- **Localisation** : `crates/axle_runtime/src/memory.rs` (autour de `huge_calloc`)
-- **Cause** : le paramètre `_zeroed: bool` (underscore = unused) est ignoré. Sur Linux + size ≥ 2 MiB, `mmap(MAP_ANONYMOUS)` zeroes par contrat kernel ; sur fallback `libc::calloc`, ça zero aussi. Mais si fallback `libc::malloc` (cas si on demande explicitement non-zeroed), on retourne mémoire **non-initialisée**. Or les call sites supposent zero-init.
-- **Repro** : codegen émet `huge_calloc(1, 1024)` quand on alloue un tableau `i32[256]` zero-initialized. Sur cible où le fallback va sur `malloc` (rare), garbage data.
-- **Fix** : si `_zeroed == true` et chemin `libc::malloc`, faire un `memset` explicite. Ou renommer le param sans `_` et l'utiliser.
-- **Test à ajouter** : `crates/axle_runtime/tests/huge_calloc_zeroed.rs`.
 
 ---
 
@@ -665,21 +546,6 @@ crates/axle_sema/src/hir_builder/
 
 ---
 
-#### D-04 — Ownership flow ne walk pas `Defer` body
-
-- **Sévérité** : S2
-- **Localisation** : `crates/axle_sema/src/hir_builder/checks/ownership/flow/walk.rs`
-- **Cause** : le match `walk_stmt` ne contient pas `HirStmtKind::Defer(body) => walk_stmt(body)`. Donc :
-  ```axle
-  let p = new T();
-  defer free(p);
-  free(p);  // double-free, pas détecté
-  ```
-- **Fix** : ajouter `Defer(inner) => walk_stmt(t, inner, state)` dans le match.
-- **Test à ajouter** : `tests/samples/compile_fail/ownership/defer_then_free.axle`.
-
----
-
 #### D-05 — DCE removes `let x` whose only ref is `x = …` write
 
 - **Sévérité** : S2
@@ -696,22 +562,6 @@ crates/axle_sema/src/hir_builder/
 - **Localisation** : `crates/axle_sema/src/hir_builder/analysis/may_throw.rs:248-253`
 - **Cause** : Lambda/Import call targets sont rejetés par codegen, donc l'erreur de classification est inaccessible. OK aujourd'hui.
 - **Tripwire** : si codegen light ces variants un jour, post-call exception polling doit être réémis pour ces sites. Invariant à ajouter dans `invariants.rs`.
-
----
-
-#### D-07 — `termination` ne visit pas Self-calls dans Index/Field/StructInit
-
-- **Sévérité** : S2
-- **Localisation** : `crates/axle_sema/src/hir_builder/analysis/termination.rs`
-- **Cause** : le walker `visit_expr` ne traverse pas certains variants HirExprKind. Self-recursion cachée dans `arr[self_call()]`, `obj.field = self_call()`, `new T(self_call())` → flag `willreturn` posé à tort sur fn récursive → LLVM autorise des transformations interdites (élim de loops infinis, hoisting de side-effects).
-- **Repro** :
-  ```axle
-  fn rec(n: i32): i32 {
-      return arr[rec(n - 1)];   // récursion via index expr
-  }
-  ```
-- **Fix** : étendre le visitor pour traverser Index, Field, StructInit, HeapAlloc, ArenaAlloc, SharedAlloc, ArrayInit, TupleInit, Cast.
-- **Test à ajouter** : `invariants.rs::termination_marks_recursion_through_array_init`.
 
 ---
 
@@ -824,12 +674,6 @@ crates/axle_sema/src/hir_builder/
 - **Source** : `.claude/roadmap/remaining.md` §11.4
 - **Cause** : les subclasses ne reçoivent pas les fields du parent (`code`, `message` pour Exception). Conséquence : `class IOException extends Exception` a un layout sans `message`. Le `axle_native_throw` placeholder zeroed ne peut donc même pas écrire dans ces fields qui n'existent pas.
 - **Fix** : étendre `stdlib_metadata::Class` serialization pour porter les fields inherited. Lower-level : sema doit copier les fields du parent dans l'instance layout du child à `lower_class_inheritance`.
-
----
-
-#### F-02 — `Console.println(boolean) prints -1 for true`
-
-- **Voir B-05**.
 
 ---
 
@@ -1137,26 +981,6 @@ crates/axle_sema/src/hir_builder/
 
 ---
 
-#### H-05 — Acquire fence manquant avant last refcount drop
-
-- **Sévérité** : S3
-- **Localisation** : `crates/axle_runtime/src/refcount.rs:99-107`
-- **Cause** : Rust `std::sync::Arc::drop` pose `fence(Acquire)` après le `fetch_sub` quand `prev == 1`, pour synchroniser les release-stores des autres threads. Axle utilise `AcqRel` sur `fetch_sub` mais **pas de fence séparée**.
-- **Risque concret** : sur ARM / weakly-ordered, un thread peut faire un release-store sur un champ de l'objet shared puis dec ; un autre thread dec, atteint 0, drop, lit la mémoire SANS avoir vu le release-store précédent → garbage data dans le dtor.
-- **Fix** :
-  ```rust
-  let prev = (*header).strong.fetch_sub(1, Ordering::Release);
-  if prev == 1 {
-      std::sync::atomic::fence(Ordering::Acquire);
-      1
-  } else {
-      0
-  }
-  ```
-- **Note** : changement `AcqRel` → `Release` + `Acquire` fence. C'est le pattern canonical Rust Arc.
-
----
-
 #### H-06 — Drop ordering inconsistent entre return early et fall-through
 
 - **Sévérité** : S3
@@ -1173,7 +997,7 @@ crates/axle_sema/src/hir_builder/
 
 ---
 
-## 3. Schémas ASCII — TRACEROUTE de quatre bugs clés
+## 3. Schémas ASCII — TRACEROUTE des bugs clés restants
 
 ### 3.1 — TRACEROUTE de G-01 (AxleString leak)
 
@@ -1284,34 +1108,6 @@ Path 2 — throw atteint :
 
 ---
 
-### 3.4 — TRACEROUTE de D-07 (termination rate self-recur dans Field/Index)
-
-```
-User Axle code:
-    fn rec(n: i32): i32 {
-        if (n == 0) { return 0; }
-        return arr[rec(n - 1)];      ← self-call inside Index expr
-    }
-
-Sema analysis::termination::run:
-    visit_expr(arr[rec(n-1)])
-        ↳ match HirExprKind::Index { array, index } => {
-              walk(array)  ← arr, no self-call here
-              ; index pas visité !  ← BUG
-          }
-    → fn marqué `terminates: true` à tort
-
-Codegen reads HirFunction.termination = Terminates
-    → emits LLVM attribute `willreturn`
-
-LLVM optims :
-    → can elide the call to rec() if it has no side effects (it doesn't)
-    → can hoist arithmetic out of the recursion
-    → can transform infinite recursion into deterministic UB
-```
-
-**Fix** : étendre `visit_expr` pour traverser Index `index`, Field `base`, StructInit `fields`, HeapAlloc `args`, ArenaAlloc `args`, SharedAlloc `args`, ArrayInit, TupleInit, Cast `expr`.
-
 ---
 
 ## 4. Arbre d'appel des correctifs (top-5 critiques)
@@ -1392,34 +1188,6 @@ axle_codegen/hir_codegen/ctx/cleanup/mod.rs (REFACTOR)
     - exceptions::unwind::rethrow_exception → emit_exit_chain(Unwind)
 ```
 
-### 4.4 — Fix F-02/B-05 (println bool sext→zext)
-
-```
-axle_codegen/hir_codegen/builtins/print.rs (3 lines)
-│
-└── lower_bool_print:
-    -    let i32_val = builder.build_int_s_extend(bool_val, i32_ty, "bool.sext")?;
-    +    let i32_val = builder.build_int_z_extend(bool_val, i32_ty, "bool.zext")?;
-```
-
-### 4.5 — Fix C-16 (huge_calloc non-zeroed sur fallback)
-
-```
-axle_runtime/memory.rs (REWRITE huge_calloc fallback)
-│
-└── pub unsafe extern "C" fn __axle_runtime_huge_calloc(...) -> *mut c_void
-    {
-        #[cfg(target_os = "linux")]
-        if size >= HUGE_THRESHOLD { ... }    ← mmap zeroes by contract
-
-        let ptr = libc::malloc(total_size);
-        if zeroed && !ptr.is_null() {        ← actually USE the param
-            libc::memset(ptr, 0, total_size);
-        }
-        ptr
-    }
-```
-
 ---
 
 ## 5. Bugs hors-périmètre mais à tracer (pour audits séparés)
@@ -1467,23 +1235,14 @@ ownership/
 └── consume_in_super_call.axle       [E-01]
 
 arith/
-├── div_by_zero_literal.axle         [A-13] expect E0xxx
 └── int_min_div_minus_one.axle       [A-10] should compile and not panic
-
-builtins/
-├── println_bool_true.axle           [B-05/F-02] assert stdout = "true\n"
-└── println_bool_false.axle          [B-05/F-02]
 ```
 
 ### Tests dans `crates/axle_runtime/tests/`
 
 ```
-arena_push_invariant.rs           [A-01]
 arena_reentrance_guard.rs         [C-01/H-04]
-huge_calloc_zeroed_fallback.rs    [C-16]
-refcount_overflow_aborts.rs       [C-10]
 refcount_double_dec_diagnoses.rs  [C-11]
-refcount_acquire_fence_observed.rs [H-05]
 native_throw_message_preserved.rs [C-04]
 keys_hashmap_grows_unboundedly.rs [C-09] regression test
 string_drop_frees_buffer.rs       [G-01]
@@ -1492,11 +1251,7 @@ string_drop_frees_buffer.rs       [G-01]
 ### Tests dans `crates/axle_sema/tests/invariants.rs` (cross-pass)
 
 ```
-inline_trivial_preserves_call_site_span      [B-04]
-termination_marks_recursion_through_index    [D-07]
-termination_marks_recursion_through_field    [D-07]
 ownership_flow_walks_throw_stmts             [E-01]
-ownership_flow_walks_defer_stmts             [D-04]
 every_shared_binding_has_matching_dec        [G-03]
 no_typed_program_in_codegen_path             (existant)
 errors_sorted_by_span_then_code              (existant)
@@ -1506,7 +1261,6 @@ errors_sorted_by_span_then_code              (existant)
 
 ```
 shared_drop_emits_dec_branch.rs              [G-02]
-println_bool_emits_zext.rs                   [B-05]
 cleanup_order_same_clean_and_unwind.rs       [H-01]
 ```
 
@@ -1542,15 +1296,11 @@ cleanup_order_same_clean_and_unwind.rs       [H-01]
 ## 8. Récapitulatif par sévérité (v2 final)
 
 ```
-S1 (16 critiques) :
+S1 (12 critiques) :
   A-03  OOM panic dans arena_alloc
   A-08  OOM panic dans shared_alloc
-  B-05  println(true) = -1 (= F-02)
   C-04  Placeholder partagé → e.message=null (= G-09)
-  C-16  huge_calloc non-zeroed sur fallback
-  D-07  termination rate self-recur in Field/Index
   E-01  ownership tracker rate Throw/TryCatch
-  F-02  (= B-05)
   G-01  AxleString leak garanti
   G-02  refcount_dec ignore return
   G-03  no drop insertion sema-side
@@ -1558,16 +1308,18 @@ S1 (16 critiques) :
   H-01  ordering divergent clean/unwind
   + 3 sous-items réplicqués sous F
 
-S2 (39 erreurs) : A-01, A-04, A-07, A-13, A-14, A-15, A-16, B-01, B-02, B-04, B-07, B-08,
-                  C-07, C-09, C-10, C-11, C-22, D-04, D-05, D-07 dup, E-03, E-06, E-07,
+S2 (31 erreurs) : A-04, A-07, A-14, A-15, A-16, B-01, B-02, B-07, B-08,
+                  C-07, C-09, C-11, C-22, D-05, E-03, E-06, E-07,
                   F-01, F-03, F-04, G-08, G-11, H-02, H-03, H-04, + variants
 
-S3 (20 warnings) : A-02, A-05, A-09, A-10, A-12, A-17, C-01, C-08, C-13, C-14, C-15, C-17,
-                   C-18, C-19, D-03, D-10, E-02, E-04, E-05, G-04, G-06, H-05, H-06
+S3 (19 warnings) : A-02, A-05, A-09, A-10, A-12, A-17, C-01, C-13, C-14, C-15, C-17,
+                   C-18, C-19, D-03, D-10, E-02, E-04, E-05, G-04, G-06, H-06
 
 S4 (3 infos) : A-06, A-11, G-05, G-07, H-07
 ```
 
-**Volume final** : 78 items uniques (v1: 60 + v2: 18 nouveaux).
+**Volume final** : 65 items uniques après nettoyage (78 v2 − 10 fermés dans `dev`).
 
 **Items rejetés (non-finding après vérification)** : B-03, B-06, D-01, D-02, D-08, D-09, A-10.
+
+**Items fermés dans le sprint dev** : A-01, A-13, B-04, B-05/F-02, C-08, C-10, C-16, D-04, D-07, H-05.

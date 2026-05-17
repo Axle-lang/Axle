@@ -196,9 +196,9 @@ fn emit_signed_div_guard<'ctx, 'hir>(
     let overflow = builder.build_and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
     let bad = builder.build_or(r_is_zero, overflow, labels::LL_SDIV_GUARD_BAD)?;
 
-    // Shared `emit_runtime_guard` (audit Phase G) owns panic_bb /
-    // ok_bb / cond_branch / position_at_end. This site only builds
-    // the diagnostic condition.
+    // Shared `emit_runtime_guard` owns panic_bb / ok_bb /
+    // cond_branch / position_at_end. This site only builds the
+    // diagnostic condition.
     emit_runtime_guard(
         cg,
         bad,
@@ -327,8 +327,14 @@ fn cmp_pointers<'ctx, 'hir>(
             return Err(internal_err(msg::CMP_POINTERS_ORDERED_UNSUPPORTED));
         }
     };
-    let i64_ty = cg.context.i64_type();
     let b = &cg.mcg.builder;
+    // Fast path: when both operands are pointers, LLVM accepts `icmp eq ptr`
+    // directly — no need to detour through ptrtoint + int icmp. Saves two
+    // instructions per pointer comparison.
+    if let (BasicValueEnum::PointerValue(lp), BasicValueEnum::PointerValue(rp)) = (l_raw, r_raw) {
+        return Ok(b.build_int_compare(pred, lp, rp, labels::LL_ICMP)?.into());
+    }
+    let i64_ty = cg.context.i64_type();
     let li = match l_raw {
         BasicValueEnum::PointerValue(p) => b.build_ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
         BasicValueEnum::IntValue(i) => i,
@@ -387,8 +393,7 @@ pub(super) fn unary<'ctx, 'hir>(
             // a `trunc i8 → i1` (typical of indexing a `boolean[N]`
             // array), emit `icmp eq i8 V, 0` directly and skip the
             // intermediate `xor i1 …, true`. Same shape LLVM
-            // instcombine reaches at -O1+. Audit
-            // `AXLE_OPT_GAPS_INTENSIVE.md` HIGH-05.
+            // instcombine reaches at -O1+.
             let int_v = v.into_int_value();
             if int_v.get_type().get_bit_width() == 1 {
                 if let Some(inst) = int_v.as_instruction() {

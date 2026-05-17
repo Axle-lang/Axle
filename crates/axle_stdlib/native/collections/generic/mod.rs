@@ -14,7 +14,7 @@
 //!     string}; f64 keys are intentionally not provided
 //!     (NaN-equality + precision footguns).
 //!
-//! Split into per-collection submodules (audit V2 phase 2):
+//! Split into per-collection submodules:
 //! * [`arraylist`] — ArrayList<T> × {i32, i64, f64, string}
 //! * [`hashset`]   — HashSet<T> × {i32, i64, string} + f64 fallback
 //! * [`hashmap`]   — HashMap<K, V> × 3 K dims × 4 V dims = 12

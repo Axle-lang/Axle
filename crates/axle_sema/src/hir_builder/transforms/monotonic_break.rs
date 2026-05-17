@@ -81,10 +81,7 @@ use axle_hir::{
 /// monotonic-flag → break transform in place.
 pub fn run(program: &mut HirProgram) {
     let mut next_id = program.next_node_id;
-    for f in &mut program.functions {
-        if f.is_native {
-            continue;
-        }
+    for f in program.iter_user_functions_mut() {
         process_function(f, &mut next_id);
     }
     program.next_node_id = next_id;

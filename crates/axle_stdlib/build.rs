@@ -14,8 +14,7 @@
 //! Rust parse error, `.axle`/native/* coherence mismatch) causes
 //! `cargo build` to exit non-zero with an actionable message.
 //!
-//! Split into per-concern submodules under [`build_modules`]
-//! (audit V2 phase 3 #15):
+//! Split into per-concern submodules under [`build_modules`]:
 //!
 //! * [`build_modules::metadata`]    — HIR → `StdlibMetadata`
 //!   serialization, prelude TOML parsing, internal-role mapping.

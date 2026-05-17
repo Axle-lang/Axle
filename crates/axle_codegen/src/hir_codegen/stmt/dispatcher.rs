@@ -3,8 +3,8 @@
 //!
 //! `lower_block` walks `block.stmts` in source order and dispatches
 //! each statement through `lower`. The multi-statement peephole that
-//! used to live here (`srem_abs_peephole`) was retired in audit
-//! `AXLE_HIR_AUDIT_REPORT.md` §3.4 in favour of a sema-side rewrite
+//! used to live here (`srem_abs_peephole`) was retired in favour of a
+//! sema-side rewrite
 //! (`axle_sema::hir_builder::transforms::abs_idiom`) that produces a
 //! single `Call(Builtin(abs), [e % c])` statement codegen lowers via
 //! the standard builtin path.
@@ -81,8 +81,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirStmtKind::ForLoop(fl) => super::loops::for_loop(cg, fl),
 
         // `for x of (lo..hi)` and `for x in (lo..hi)` share the same
-        // codegen — both require a `Range` iterable today. Audit §4.4
-        // factored the duplicated arms to one helper.
+        // codegen — both require a `Range` iterable today. The
+        // duplicated arms were factored to one helper.
         HirStmtKind::ForOf(axle_hir::HirForOfStmt {
             pattern,
             iterable,
@@ -178,8 +178,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             super::exceptions::try_catch_stmt(cg, try_block, catches)
         }
         // Sema's `checks::unsupported_features` rejects with E0703
-        // before codegen runs (audit `AXLE_HIR_AUDIT_REPORT.md`
-        // §4.6); reaching this arm means the check was skipped.
+        // before codegen runs; reaching this arm means the check was
+        // skipped.
         HirStmtKind::TryResources(_) => Err(internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)),
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { lock, body }) => {
             super::synchronized::synchronized_stmt(cg, lock.as_ref(), body)
@@ -195,8 +195,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         }
         HirStmtKind::SuperCall(sc) => super::super_call::super_call(cg, sc),
         // Memset / memcpy idioms recognised by sema's
-        // `transforms::array_idioms`. Audit
-        // `AXLE_HIR_AUDIT_REPORT.md` §3.5.
+        // `transforms::array_idioms`.
         HirStmtKind::ArrayFill(af) => super::loops::array_fill(cg, af),
         HirStmtKind::ArrayCopy(ac) => super::loops::array_copy(cg, ac),
         // Same rationale: rejected by sema with E0704.

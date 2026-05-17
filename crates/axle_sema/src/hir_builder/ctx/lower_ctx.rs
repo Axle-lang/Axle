@@ -12,9 +12,8 @@ use axle_hir::{HirExpr, HirExprKind, HirLocal, HirProgram, HirType, StringId, Ty
 
 /// Context threaded through every AST→HIR conversion function.
 ///
-/// **Per-program vs per-function split.** Audit
-/// `AXLE_HIR_AUDIT_REPORT.md` §10.4 partitions the lowering state
-/// into:
+/// **Per-program vs per-function split.** Partitions the lowering
+/// state into:
 ///
 ///   * Per-program state — the `HirProgram` under construction,
 ///     the error sink, the naming cache, the stdlib metadata, the
@@ -27,7 +26,7 @@ use axle_hir::{HirExpr, HirExprKind, HirLocal, HirProgram, HirType, StringId, Ty
 ///
 /// `save_function_state` / `restore_function_state` snapshot the
 /// per-fn state en bloc via `mem::replace`, so any new per-fn field
-/// is automatically captured — closing audit §4.2 structurally.
+/// is automatically captured.
 pub struct LowerCtx {
     /// HIR program being built.
     pub program: HirProgram,
@@ -71,7 +70,7 @@ pub struct LowerCtx {
 
     /// Per-function lowering state. Reset by `begin_function`,
     /// snapshotted en bloc by `save_function_state` for nested-fn
-    /// lowering. Audit §10.4.
+    /// lowering.
     pub fn_ctx: FunctionCtx,
 
     /// Generic type-parameter scope of the enclosing class being

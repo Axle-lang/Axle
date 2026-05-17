@@ -4,10 +4,10 @@
 //! readers and a couple of helpers the codegen calls in the hot
 //! post-call path.
 //!
-//! P1.4 of the optimisation refonte migrated the per-symbol
-//! `matches!` chains that used to live here to the keyed catalogue
-//! in [`super::super::optimization::runtime_attrs`]. This module
-//! is now a thin shim retained for the existing call site in
+//! The per-symbol `matches!` chains that used to live here migrated
+//! to the keyed catalogue in
+//! [`super::super::optimization::runtime_attrs`]. This module is
+//! now a thin shim retained for the existing call site in
 //! `program_codegen.rs`; new attributes belong in the catalogue.
 
 use inkwell::context::Context;

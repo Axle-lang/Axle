@@ -4,7 +4,7 @@
 //! [`axle_hir::HirFunction::promote_main_signature`] to every
 //! function. The promotion rule itself lives on the HIR type so
 //! codegen-side test fixtures can reach it without depending on
-//! sema. Audit phase 4 — "codegen reads, sema decides".
+//! sema — "codegen reads, sema decides".
 
 use axle_hir::HirProgram;
 

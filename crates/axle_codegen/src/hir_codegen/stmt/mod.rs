@@ -1,11 +1,10 @@
 //! Statement-level lowerings.
 //!
-//! Phase J.5 of the codegen-audit reorg moved `dispatch_stmt.rs`
-//! (the single 417-LOC dispatcher) here as `dispatcher.rs`. Phase
-//! E.5 will split per-shape lowerings (`if_stmt`, `switch_stmt`,
-//! `return_stmt`, `var_decl`, `break_continue`, `block`) into
-//! sibling files so the dispatcher narrows to a pure
-//! `match HirStmtKind` router.
+//! `dispatch_stmt.rs` (the single 417-LOC dispatcher) moved here as
+//! `dispatcher.rs`. A follow-up will split per-shape lowerings
+//! (`if_stmt`, `switch_stmt`, `return_stmt`, `var_decl`,
+//! `break_continue`, `block`) into sibling files so the dispatcher
+//! narrows to a pure `match HirStmtKind` router.
 
 pub mod break_continue;
 pub mod dispatcher;

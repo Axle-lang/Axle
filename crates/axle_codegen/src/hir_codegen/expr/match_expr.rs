@@ -230,7 +230,11 @@ fn match_struct<'ctx, 'hir>(
                 .build_and(prev, sub_match, labels::LL_MATCH_EQ)?,
         });
     }
-    Ok(acc.expect("non-empty fields handled above"))
+    // The `fields.is_empty()` fast-path above guarantees `acc` is `Some` by the
+    // time the loop exits. If a future refactor drops the early return, the
+    // semantically correct fallback for "no fields to compare" is "always
+    // matches" — same answer the fast-path returns — rather than a panic.
+    Ok(acc.unwrap_or_else(|| cg.const_bool(true)))
 }
 
 /// Lower an or-pattern: `(scrut matches a) | (scrut matches b) | …`.

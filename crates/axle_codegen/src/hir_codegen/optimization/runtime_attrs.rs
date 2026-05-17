@@ -1,19 +1,17 @@
 //! Catalogue of LLVM function attributes for the runtime helpers
 //! Axle's codegen emits (`axle_*`, `malloc` / `calloc` / `free`).
 //!
-//! P1.4 of the optimisation refonte
-//! (`.claude/audit/failures/AXLE_AUDIT_OPTIMISATION_COMPLET.md` §7.5)
-//! migrates the per-symbol `matches!` chains that previously lived
+//! Migrates the per-symbol `matches!` chains that previously lived
 //! in `ctx::runtime_attrs` to a single keyed table. New attributes
 //! land by adding a column to [`RuntimeAttrSet`] + a row to
 //! [`CATALOG`].
 //!
 //! Today the catalog covers `nounwind`, `noreturn`, `noalias` (on
 //! the return), `nofree`, `nosync`, and `willreturn`. The typed
-//! `memory(...)` attribute (audit 3.2.12-16) is intentionally
-//! omitted: inkwell 0.6 doesn't expose the typed builder, so the
-//! tag would need raw `llvm-sys` plumbing. Added in a follow-up
-//! once the codegen crate gains a `MemoryEffects` shim.
+//! `memory(...)` attribute is intentionally omitted: inkwell 0.6
+//! doesn't expose the typed builder, so the tag would need raw
+//! `llvm-sys` plumbing. Added in a follow-up once the codegen crate
+//! gains a `MemoryEffects` shim.
 
 use crate::hir_codegen::ctx::attr;
 use axle_common::abi::symbol as sym;

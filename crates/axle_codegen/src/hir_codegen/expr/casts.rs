@@ -131,7 +131,7 @@ fn fpext<'ctx, 'hir>(
 /// Same-category reinterpret — same-width int→int / float→float
 /// becomes a `bitcast`; pointer→pointer is a no-op since opaque
 /// pointers are typeless. Cross-category is a sema bug surfaced
-/// via [`msg::reinterpret_type_mismatch`] — see P-38 / F-38.
+/// via [`msg::reinterpret_type_mismatch`].
 fn reinterpret<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
@@ -226,7 +226,7 @@ mod tests {
         let ctx = Context::create();
         let result = compile_hir_to_module(&hir, &ctx, "t");
         let errs = result.expect_err("downcast should bail out of codegen");
-        // F-30: assert against the structured `Unsupported` variant +
+        // Assert against the structured `Unsupported` variant +
         // its `feature` payload rather than a `format!("{:?}", e)`
         // round-trip. Decouples the test from the Debug representation
         // — adding fields to the enum can no longer silently regress

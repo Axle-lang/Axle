@@ -78,8 +78,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
         // arm means the check was bypassed. Import targets are
         // deliberately left as a sema-time citizen (deferred
         // link-time resolution); codegen surfaces `Unsupported`
-        // until proper Import lowering lands. Audit
-        // `AXLE_HIR_AUDIT_REPORT.md` §4.6.
+        // until proper Import lowering lands.
         HirCallTarget::Lambda(_) => Err(internal_err(msg::LAMBDA_LEAKED_PAST_SEMA)),
         HirCallTarget::Import(_) => Err(unsupported(msg::call_target_not_implemented(
             std::mem::discriminant(target),
@@ -126,8 +125,7 @@ fn call_is_pure<'ctx, 'hir>(
         // / `now` go through the clock; `abs` is the LLVM intrinsic.
         // Treating all of them as cache-pure unlocks the hot path
         // through `for (...) { ... println(...) }` (the cache used
-        // to be wiped by every printf in `intensive`). Audit
-        // `AXLE_OPT_GAPS_INTENSIVE.md` CRIT-01.
+        // to be wiped by every printf in `intensive`).
         HirCallTarget::Builtin(_) => true,
         // Methods + constructors + lambda + import: keep the existing
         // pessimistic clear. Method receivers are pointer-typed so

@@ -10,7 +10,7 @@
 //!   `llvm.memset` intrinsic (when `value` is a byte-replicable
 //!   constant) and an open-coded element loop (everything else).
 //!
-//! Split into per-concern submodules (audit V2 phase 2):
+//! Split into per-concern submodules:
 //! * [`init`]   — `[a, b, c]` slot-by-slot lowering
 //! * [`repeat`] — `T[count](value)` orchestrator
 //! * [`alloc`]  — buffer allocation (stack / calloc / malloc / huge)

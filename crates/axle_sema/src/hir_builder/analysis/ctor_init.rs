@@ -6,8 +6,7 @@
 //! consults the flag at heap/stack/arena/shared alloc sites to decide
 //! whether to skip the pre-ctor `memset(self, 0)`.
 //!
-//! Audit `AXLE_HIR_AUDIT_REPORT.md` §3.2 — the analysis was
-//! previously running at codegen time via
+//! The analysis was previously running at codegen time via
 //! `ctor_initializes_all_fields` in
 //! `crates/axle_codegen/src/hir_codegen/alloc/heap.rs`, mixing
 //! analysis with transcription on the codegen side. Moving here lets
@@ -29,7 +28,7 @@ use axle_hir::{
 /// scans the top-level body statements and flips
 /// `ctor_inits_all = true` iff each declared field of `class` is
 /// covered by a `this.field = …` assignment.
-pub fn compute(program: &mut HirProgram) {
+pub fn run(program: &mut HirProgram) {
     // Snapshot the type table so we can read class layouts while
     // mutating `program.functions`.
     let type_layouts: Vec<Option<(usize, bool)>> = program
@@ -218,7 +217,7 @@ mod tests {
             sp(),
         );
         prog.push_function(ctor_with_body(class, body));
-        compute(&mut prog);
+        run(&mut prog);
         assert!(prog.functions[0].ctor_inits_all);
     }
 
@@ -229,7 +228,7 @@ mod tests {
         // Only writes field 0 — field 1 stays uninit.
         let body = HirBlock::new(vec![assign_this_field(class, 0, lit(1))], sp());
         prog.push_function(ctor_with_body(class, body));
-        compute(&mut prog);
+        run(&mut prog);
         assert!(!prog.functions[0].ctor_inits_all);
     }
 
@@ -254,7 +253,7 @@ mod tests {
         });
         let body = HirBlock::new(vec![assign_this_field(derived, 0, lit(1))], sp());
         prog.push_function(ctor_with_body(derived, body));
-        compute(&mut prog);
+        run(&mut prog);
         assert!(!prog.functions[0].ctor_inits_all);
     }
 
@@ -265,7 +264,7 @@ mod tests {
         let mut f = ctor_with_body(class, HirBlock::new(vec![], sp()));
         f.kind = HirFunctionKind::Free;
         prog.push_function(f);
-        compute(&mut prog);
+        run(&mut prog);
         assert!(!prog.functions[0].ctor_inits_all);
     }
 }

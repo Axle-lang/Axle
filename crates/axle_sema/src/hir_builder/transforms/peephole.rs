@@ -1,7 +1,7 @@
 //! HIR peephole optimisations.
 //!
-//! Audit item 3.3.6. Catalogue of small, locally-checkable rewrites
-//! whose canonical form is strictly cheaper. Each pattern runs in
+//! Catalogue of small, locally-checkable rewrites whose canonical
+//! form is strictly cheaper. Each pattern runs in
 //! `try_rewrite_in_place` on a single `HirExpr`; the visitor walks
 //! children first so nested patterns get folded bottom-up in one
 //! pass — `(x + 0) * 1` collapses to `x` because the inner `+0`
@@ -126,10 +126,9 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
 /// the `expr.ty` gate up front documents which arm is reachable.
 fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
     // `!CmpBinary(op, x, y)` → `CmpBinary(invert(op), x, y)` — cheaper
-    // than emitting `xor i1 ..., true` after the cmp. Audit
-    // `AXLE_OPT_GAPS_INTENSIVE.md` MED-02. Done before the `!!b`
-    // collapse so a `!(!cmp)` shape (rare but possible) folds in two
-    // bottom-up visits.
+    // than emitting `xor i1 ..., true` after the cmp. Done before the
+    // `!!b` collapse so a `!(!cmp)` shape (rare but possible) folds
+    // in two bottom-up visits.
     if let HirExprKind::Unary(outer) = &expr.kind {
         if matches!(outer.op, UnaryOp::LogicalNot) {
             if let HirExprKind::CmpBinary(inner) = &outer.operand.kind {
@@ -205,7 +204,7 @@ fn is_side_effect_free(expr: &HirExpr) -> bool {
 /// subtrees with identical structure are intentionally **not**
 /// considered equal: detecting that would need a structural-eq
 /// walker, and the wins (`(a+b) - (a+b)` → 0) are LICM / GVN
-/// territory which the audit tracks separately.
+/// territory tracked separately.
 fn same_pure_leaf(lhs: &HirExpr, rhs: &HirExpr) -> bool {
     match (&lhs.kind, &rhs.kind) {
         (HirExprKind::Local(a), HirExprKind::Local(b)) => a == b,

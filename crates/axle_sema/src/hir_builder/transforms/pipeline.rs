@@ -1,21 +1,7 @@
 //! Configurable transform pipeline for the HIR builder.
 //!
-//! P0.2 of the optimisation refonte
-//! (`.claude/audit/failures/AXLE_AUDIT_OPTIMISATION_COMPLET.md` §6.2)
-//! introduces this module **without** changing the call site in
-//! [`crate::hir_builder::build_with_ctx`]: the new types describe the
-//! pipeline shape but the live runner still invokes the four extant
-//! transforms (`const_fold`, `escape`, `inline_trivial`, `slot_class`)
-//! directly.
-//!
-//! P0.5 wires `run` in and deletes the duplicate sequence; from there
-//! every new transform (DCE / peephole / strength_reduce / …
-//! P3.1-P3.11) lights up by adding a flag to [`TransformsToggle`] and
-//! a slot to [`run`].
-//!
-//! The toggle table mirrors `TransformsToggle::for_opt_level` from the
-//! audit. Today only the four extant flags can flip to `true`; the
-//! rest stay `false` until the corresponding transform module exists.
+//! Every new transform (DCE / peephole / strength_reduce / …) lights
+//! up by adding a flag to [`TransformsToggle`] and a slot to [`run`].
 
 use axle_hir::HirProgram;
 
@@ -75,9 +61,9 @@ pub struct TransformsToggle {
 }
 
 impl TransformsToggle {
-    /// Audit §6.2 preset. Only flags whose pass is implemented today
-    /// flip to `true`; the rest stay `false` until later phases ship
-    /// the matching transform module.
+    /// Per-opt-level preset. Only flags whose pass is implemented
+    /// today flip to `true`; the rest stay `false` until later
+    /// phases ship the matching transform module.
     pub fn for_opt_level(level: u8) -> Self {
         match level {
             0 => Self {
@@ -85,7 +71,6 @@ impl TransformsToggle {
                 escape_promote: true,
                 inline_trivial: true,
                 slot_class: true,
-                // P3.x — landed:
                 peephole: true,
                 strength_reduce: true,
                 dce: true,
@@ -152,7 +137,7 @@ impl PipelineConfig {
     }
 }
 
-/// Run every enabled transform in canonical order (audit §6.2).
+/// Run every enabled transform in canonical order.
 ///
 /// **Composition note.** The build pipeline today interleaves
 /// blocking sema checks (ownership / exception / flow / return-type
@@ -160,9 +145,8 @@ impl PipelineConfig {
 /// observe the post-fold / post-escape HIR but the trivial inliner
 /// and slot-class annotator must run **after** the checks (an
 /// inlined body could surface borrow / consume patterns the original
-/// `Call` shape never exposed). The audit §6.3 flow preserves that
-/// invariant: transforms split into a pre-check half and a
-/// post-check half.
+/// `Call` shape never exposed). Transforms split into a pre-check
+/// half and a post-check half to preserve that invariant.
 ///
 /// Callers that want to bypass the split (e.g. ad-hoc tests on a
 /// HIR that has no checks to run) can call this `run` and it
@@ -175,7 +159,6 @@ pub fn run(program: &mut HirProgram, config: &PipelineConfig) {
 
 /// Phase A + Phase B (allocation only) — runs **before** the
 /// blocking sema checks. Today: `const_fold` + `escape_promote`.
-/// P3.x adds `const_propagate` + `peephole` here.
 pub fn run_pre_check(program: &mut HirProgram, config: &PipelineConfig) {
     let t = &config.transforms;
 
@@ -189,14 +172,12 @@ pub fn run_pre_check(program: &mut HirProgram, config: &PipelineConfig) {
         // expression-level `peephole` pass — same conceptual
         // responsibility (canonicalise an expensive-but-recognisable
         // shape into a cheaper form), so it shares the toggle.
-        // Audit `AXLE_HIR_AUDIT_REPORT.md` §3.4.
         abs_idiom::run(program);
         // `array_idioms` rewrites `for-of` loops with memset / memcpy
         // body shapes into `HirStmtKind::ArrayFill` /
         // `HirStmtKind::ArrayCopy`, both of which lower to a single
         // intrinsic at codegen time. Same toggle: it's a sibling
-        // canonicalisation pass. Audit
-        // `AXLE_HIR_AUDIT_REPORT.md` §3.5.
+        // canonicalisation pass.
         array_idioms::run(program);
     }
     // const_propagate — P3.x.
@@ -249,10 +230,10 @@ pub fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) {
     // reassoc, cse, licm — P3.x.
 
     // Phase D — analyses-driven elimination.
-    // bounds_check_elim, null_check_elim, refcount_elision — P3.x.
+    // bounds_check_elim, null_check_elim, refcount_elision (TBD).
 
     // Phase E — control-flow.
-    // tail_call_elim — P3.11.
+    // tail_call_elim (TBD).
 
     // Phase F — final annotations.
     if t.slot_class {
