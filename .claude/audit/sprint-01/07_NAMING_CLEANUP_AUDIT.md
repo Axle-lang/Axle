@@ -1,10 +1,18 @@
 # NAMING_CLEANUP_AUDIT — Axle compiler (v2)
 
 > **Closed in dev sprint** :
-> - **4.1** (`MAX_INHERITANCE_DEPTH` centralisé dans `axle_common::limits`) — `19986750`
+> - **4.1** (`MAX_INHERITANCE_DEPTH` centralisé dans `axle_common::limits` + consommé par `exception_check.rs:196` et `rtti.rs:130`) — `19986750`
+> - **4.2** (magic numbers runtime restent intentionnels en local — `axle_common::limits` trimmé pour ne garder que `MAX_INHERITANCE_DEPTH`) — `9e21a92c`
 > - **8.x** (stubs `tail_call.rs`, `param_attrs/safety.rs`, `align_md.rs`, `fast_math.rs`, `invariant_md.rs` — refs audit retirées, en-têtes rephrasées) — `eed318a7`
+> - **G.2** (chaque `unsafe` block dans `axle_runtime/{arena,refcount,memory,exception,mutex}.rs` porte un `// SAFETY:` immédiat — l'audit de 15 manquants est obsolète)
+> - **5.3** (`get_*` prefix : zero hit — déjà clean)
+> - **8.5 / 8.6** (`devirtualize.rs` / `aliasing.rs` n'existent pas — items vacuous)
 >
-> Les sections détaillées restent pour traçabilité.
+> **Recommendations rejetées (direction inverse adoptée)** :
+> - **1.1** `walk.rs → lattice_walk.rs` : on a renommé l'inverse (`lattice_walk.rs → walk.rs`) pour rester cohérent avec les voisins `state.rs` / `tracker.rs` / `diagnostics.rs`.
+> - **1.4** `lifetime.rs → lifetime_intrinsics.rs` : on a renommé l'inverse pour rester cohérent avec `tbaa.rs` / `nonnull_md.rs` / `range_md.rs`.
+>
+> Les sections détaillées de ces items ont été retirées (cf. §13 plan pour le reste).
 
 > **Périmètre** : naming des modules, fichiers, fonctions, constantes ; cleanup du code mort, doc-comments manquants, conventions à harmoniser, `#[allow(dead_code)]`, visibility trop laxe.
 >
@@ -47,16 +55,6 @@
 
 ## 2. Catégorie 1 — Modules au nom ambigu
 
-### 1.1 `axle_sema/.../checks/ownership/flow/walk.rs`
-
-**Ambiguïté** : "walk" peut référer à : 
-- Walker pattern (HirVisit walking)
-- Lattice walk (analysis-side computation)
-
-**Actuel** : c'est un **lattice walker** (computation lattice-fixed-point).
-
-**Rename proposé** : `lattice_walk.rs` (en cohérence avec `flow/state.rs`, `flow/tracker.rs`).
-
 ### 1.2 `axle_sema/.../hir_builder/util/mod.rs`
 
 **Ambiguïté** : "util" est un dépotoir non-thématique.
@@ -70,15 +68,6 @@
 **OK techniquement** mais "heap" se confond avec "HeapAlloc" vs "HeapOwned" vs "heap memory". 
 
 **Recommandation** : doc-comment explicite "ce fichier gère les 4 entry-points alloc : HeapAlloc, StackAlloc, ArenaAlloc, SharedAlloc". Le nom reste.
-
-### 1.4 `axle_codegen/.../optimization/lifetime.rs`
-
-**Ambiguïté** : "lifetime" peut référer à :
-- LLVM `@llvm.lifetime.start/end` intrinsics ← c'est ça aujourd'hui
-- Rust lifetime annotations
-- Object lifetime (ownership)
-
-**Recommandation** : rename en `lifetime_md.rs` ou `lifetime_intrinsics.rs` pour préciser que c'est LLVM intrinsic emission.
 
 ---
 
@@ -144,47 +133,6 @@ Plus risqué — chaque rename casse les imports cross-crate.
 ---
 
 ## 5. Catégorie 4 — Magic numbers à nommer
-
-### 4.1 ⚠️ `MAX_INHERITANCE_DEPTH` (verdict cross-check vs DRY R7)
-
-**Vérification ligne à ligne** :
-- `crates/axle_sema/src/assignability/mod.rs:29` : `const MAX_INHERITANCE_DEPTH: usize = 64;` ✓
-- `crates/axle_sema/src/hir_builder/checks/exception_check.rs:185` : 
-  ```rust
-  let mut depth = 0;
-  while depth < 64 && ...   // ← magic 64, devrait référencer MAX_INHERITANCE_DEPTH
-  ```
-- `crates/axle_codegen/src/hir_codegen/expr/rtti.rs:130` :
-  ```rust
-  let mut depth = 0u32;
-  while depth < 64 {        // ← magic 64
-      ...
-  }
-  ```
-
-**Conclusion** : il y a **bel et bien duplication** sur 3 sites (1 constante + 2 magic numbers).
-
-**DRY v1 R7 a tort** quand il prétend qu'il y a déjà centralisation.
-
-**Fix** : promouvoir vers `axle_common::limits::MAX_INHERITANCE_DEPTH` et migrer les 3 sites.
-
-### 4.2 Autres magic numbers à promouvoir
-
-(Cohérent avec ARCHI F-04.)
-
-```
-axle_runtime/arena.rs:21       CHUNK_SIZE = 64 * 1024
-axle_runtime/arena.rs:22       ALIGN = 16
-axle_runtime/refcount.rs:28    HEADER_SIZE = 16
-axle_runtime/refcount.rs:30    ALIGN = 16
-axle_runtime/memory.rs:48      HUGE_THRESHOLD = 2 * 1024 * 1024
-axle_runtime/exception.rs:294  MAX_LEN = 4096
-axle_sema/.../flow/walk.rs:43  MAX_LOOP_ITERS = 8
-axle_sema/.../inline_trivial.rs MAX_INLINE_STMTS = 1 (implicite)
-axle_runtime/mutex.rs (~ ligne 274) LOOKUP_GAP_MS = 5
-```
-
-**Action** : créer `axle_common::limits` avec toutes ces constantes.
 
 ---
 
@@ -406,19 +354,6 @@ Pour chaque :
 ### G.1 Doc-comments
 
 Voir §7. ~80 items pub sans doc.
-
-### G.2 Annotations `// SAFETY:` manquantes sur unsafe
-
-Audit grep `unsafe {` sans `// SAFETY:` immédiatement avant ou dans :
-
-| Crate | unsafe blocks | sans SAFETY: doc |
-|-------|---:|---:|
-| `axle_runtime` | ~45 | 12 |
-| `axle_codegen` | ~15 (mostly llvm-sys via codegen-side) | 3 |
-| `axle_sema` | ~5 | 0 |
-| Total | ~65 | **15** |
-
-**Action** : pour chaque unsafe sans SAFETY, ajouter justification. Effort : 1.5 jour.
 
 ### G.3 Imports inutilisés
 
