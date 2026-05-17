@@ -25,10 +25,8 @@
 //! follow-up paired with [`super::super::bounds::infer`].
 
 use axle_hir::analysis::TerminationInfo;
-use axle_hir::{
-    FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
-    HirStmtKind,
-};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
 
 pub fn compute(program: &mut HirProgram) {
     let mut entries = Vec::new();
@@ -66,71 +64,19 @@ struct TerminationWalker {
     has_self_call: bool,
 }
 
-impl TerminationWalker {
-    fn visit_block(&mut self, block: &HirBlock) {
-        for s in &block.stmts {
-            self.visit_stmt(s);
-        }
-        if let Some(r) = &block.result {
-            self.visit_expr(r);
-        }
-    }
-
+impl HirVisit for TerminationWalker {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        match &stmt.kind {
+        if matches!(
+            stmt.kind,
             HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
-            | HirStmtKind::ForOf(_)
-            | HirStmtKind::ForIn(_) => self.has_loop = true,
-            HirStmtKind::VariableDecl(d) => {
-                if let Some(e) = &d.init {
-                    self.visit_expr(e);
-                }
-            }
-            HirStmtKind::Expression(e) | HirStmtKind::Throw(e) | HirStmtKind::Free(e) => {
-                self.visit_expr(e);
-            }
-            HirStmtKind::Return(Some(e)) => {
-                self.visit_expr(e);
-            }
-            HirStmtKind::Return(None) => {}
-            HirStmtKind::If(s) => {
-                self.visit_expr(&s.condition);
-                self.visit_block(&s.then_block);
-                if let Some(b) = &s.else_block {
-                    self.visit_block(b);
-                }
-                if let Some(ei) = &s.else_if {
-                    self.visit_stmt(ei);
-                }
-            }
-            HirStmtKind::Block(b)
-            | HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { body: b, .. }) => {
-                self.visit_block(b);
-            }
-            HirStmtKind::Switch(s) => {
-                self.visit_expr(&s.value);
-                for case in &s.cases {
-                    for v in &case.values {
-                        self.visit_expr(v);
-                    }
-                    self.visit_block(&case.body);
-                }
-                if let Some(d) = &s.default {
-                    self.visit_block(d);
-                }
-            }
-            HirStmtKind::TryCatch(s) => {
-                self.visit_block(&s.try_block);
-                for c in &s.catches {
-                    self.visit_block(&c.body);
-                }
-            }
-            HirStmtKind::TryResources(s) => self.visit_block(&s.body),
-            HirStmtKind::Defer(inner) => self.visit_stmt(inner),
-            _ => {}
+                | HirStmtKind::DoWhile(_)
+                | HirStmtKind::ForLoop(_)
+                | HirStmtKind::ForOf(_)
+                | HirStmtKind::ForIn(_)
+        ) {
+            self.has_loop = true;
         }
+        walk_hir_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
@@ -140,19 +86,14 @@ impl TerminationWalker {
                     self.has_self_call = true;
                 }
             }
-            for a in &c.args {
-                self.visit_expr(a);
-            }
-            return;
         }
-        // Recurse into any sub-expressions that may themselves contain
-        // a Call. The `trivial_leaf_children` walker only descends
-        // arith/cmp/logic/bit/unary; that's enough for self-call
-        // detection because `Call` itself is matched above.
-        if let Some(children) = expr.trivial_leaf_children() {
-            for c in children {
-                self.visit_expr(c);
-            }
-        }
+        // Delegate to the generic walker so we recurse into every
+        // operand-bearing variant (Field / Index / StructInit /
+        // ArrayInit / Cast / NullCoalesce / …). Earlier code relied on
+        // `trivial_leaf_children`, which deliberately stops at those
+        // shapes — a recursive self-call buried in `a[f()]` or
+        // `MyStruct { x: f() }` slipped past, so `willreturn` was
+        // emitted for genuinely recursive functions.
+        walk_hir_expr(self, expr);
     }
 }
