@@ -10,6 +10,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use inkwell::basic_block::BasicBlock;
 use inkwell::values::FunctionValue;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
@@ -35,5 +36,22 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .get_insert_block()
             .and_then(|b| b.get_parent())
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))
+    }
+
+    /// Emit an unconditional `br` to `target` only when the current
+    /// block has not been sealed by a prior terminator. Returns
+    /// `true` when a branch was actually emitted. Callers that need
+    /// to chain additional work after the branch (e.g. tearing down
+    /// a per-loop update block) inspect the bool; the common
+    /// fall-through case discards it.
+    pub(crate) fn branch_if_live(
+        &mut self,
+        target: BasicBlock<'ctx>,
+    ) -> Result<bool, CodegenError> {
+        if self.current_block_is_terminated() {
+            return Ok(false);
+        }
+        self.mcg.builder.build_unconditional_branch(target)?;
+        Ok(true)
     }
 }

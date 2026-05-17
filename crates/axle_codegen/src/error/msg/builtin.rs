@@ -7,6 +7,12 @@ pub fn no_system_signature(name: impl std::fmt::Display) -> String {
     format!("no system signature for `{}`", name)
 }
 
+/// A stdlib system call (`now`, `cwd`, …) was expected to return
+/// a typed scalar but the LLVM call site yielded no SSA value.
+pub fn system_fn_returned_void(name: impl std::fmt::Display) -> String {
+    format!("stdlib system fn `{}` returned void unexpectedly", name)
+}
+
 /// BuiltinId indexed past `BUILTIN_NAMES`.
 pub fn builtin_id_out_of_range(id: impl std::fmt::Display) -> String {
     format!("BuiltinId({}) not in BUILTIN_NAMES", id)

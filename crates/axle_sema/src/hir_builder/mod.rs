@@ -20,6 +20,7 @@ mod passes;
 pub mod scope;
 pub mod stdlib_class;
 pub mod stmt;
+mod synthesis;
 pub mod tables;
 pub mod transforms;
 pub mod type_def;
@@ -31,7 +32,7 @@ pub use scope::{ScopeEnv, Symbol, SymbolKind};
 pub use types::resolve_type;
 
 use crate::SemanticError;
-use axle_ast::{declaration::DeclarationKind, Program};
+use axle_ast::Program;
 use axle_hir::HirProgram;
 
 /// Entry point — convert an AST program to a `HirProgram`.
@@ -182,8 +183,8 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
     // Prelude injection runs **before** explicit `use` synthesis so
     // a user `use` referring to a prelude name is harmlessly a
     // no-op (the function is already registered).
-    synthesize_prelude(&mut ctx);
-    synthesize_imports(&mut ctx, ast);
+    synthesis::synthesize_prelude(&mut ctx);
+    synthesis::synthesize_imports(&mut ctx, ast);
     passes::preregister_ids(&mut ctx, ast);
     passes::preregister_signatures(&mut ctx, ast);
     passes::lower_declarations(&mut ctx, ast);
@@ -351,93 +352,6 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
 /// of two passes that report independent errors.
 fn sort_errors(errors: &mut [SemanticError]) {
     errors.sort_by_key(|e| (e.span.start(), e.code as u32));
-}
-
-/// Pre-pass: walk every `import` / `use` directive and synthesise
-/// the stdlib type / free-function signatures the user referenced.
-///
-/// Runs **before** `passes::preregister_ids` so the stdlib ids
-/// occupy `program.functions[0..N]`; user ids reserved later start
-/// from `N`, keeping `functions_by_name` lookups consistent with
-/// the positions `lower_declarations` pushes to.
-///
-/// Each `use` directive's leaf names route through
-/// [`stdlib_class::synthesize`]; the module path is not consulted
-/// — the stdlib metadata lookup accepts plain leaf names.
-pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
-    for decl in &ast.declarations {
-        if let DeclarationKind::Use(u) = &decl.kind {
-            // Snapshot the metadata behind a clone so the
-            // classifier doesn't fight the `&mut ctx` borrow that
-            // `synthesize_module_namespace` needs.
-            let stdlib = ctx.stdlib_meta.clone();
-            let (symbols, modules) = passes::classify_use_bindings(&u.path, &u.tree, &stdlib);
-            for (_alias, original) in &symbols {
-                stdlib_class::synthesize(ctx, original, decl.span);
-            }
-            for (alias, prefix) in &modules {
-                stdlib_class::synthesize_module_namespace(ctx, alias, prefix, decl.span);
-            }
-        }
-    }
-}
-
-/// Auto-import every name in `stdlib_meta.prelude.free_functions`
-/// + `stdlib_meta.prelude.types` so user code can call them
-///   without an explicit `use std::module::name;` directive.
-///
-/// Without this, prelude entries declared in
-/// `axle_stdlib/axle/prelude.toml` would be visible only as
-/// metadata — sema's identifier resolver wouldn't find them and
-/// every `cwd()` / `pid()` call site would surface as
-/// `undefined variable`. The 5 hardcoded builtins (print /
-/// println / exit / sleep / now) bypass this path because they
-/// live in `axle_hir::builtins::BUILTIN_NAMES`; everything else
-/// — including the new `std/process` exports — has to flow
-/// through here.
-pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
-    let span = axle_diagnostics::Span::Source(axle_diagnostics::SourceSpan::new(
-        axle_diagnostics::SourceId::ANONYMOUS,
-        0,
-        0,
-    ));
-    // Snapshot the names so we can iterate without holding a
-    // borrow on `ctx.stdlib_meta`.
-    let free_fns: Vec<String> = ctx
-        .stdlib_meta
-        .prelude
-        .free_functions
-        .keys()
-        .cloned()
-        .collect();
-    for name in free_fns {
-        stdlib_class::synthesize(ctx, &name, span);
-    }
-    // Auto-synthesise every class listed under `[builtin_classes]`
-    // in the prelude. The list is the canonical source of "what
-    // does the compiler treat as a built-in class" — sema doesn't
-    // know any class names directly. Adding a class to the toml
-    // is enough to make it reachable bare-name AND give its
-    // builtin-named methods (print / println / …) the typed-
-    // variadic dispatch path.
-    let builtin_classes: Vec<String> = ctx
-        .stdlib_meta
-        .prelude
-        .builtin_classes
-        .keys()
-        .cloned()
-        .collect();
-    for name in builtin_classes {
-        stdlib_class::synthesize(ctx, &name, span);
-    }
-    // Exception hierarchy + the rest of the stdlib types reach
-    // user code via lazy synthesis at the point of first
-    // reference — `class MyError extends Exception` triggers
-    // `lower_class_inheritance` → `synthesize`, and
-    // `throws X` / `catch (X e)` triggers the same path through
-    // the type resolver (`types::ResolveCtx::resolve_named` →
-    // `resolve_unknown_named` → `synthesize` when the name
-    // matches a stdlib class metadata entry).
 }
 
 #[cfg(test)]

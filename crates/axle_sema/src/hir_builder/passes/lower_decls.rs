@@ -39,7 +39,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
         // panicking.
         let Some(reserved) = ctx.naming.ids.lookup_function(&f.name) else {
             ctx.err(SemanticError::pre_pass_missing(
-                &format!("top-level fn `{}`", f.name),
+                &crate::error::msg::internal::pre_pass_label::function(&f.name),
                 span,
             ));
             return;
@@ -57,7 +57,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
     ) {
         let Some(id) = ctx.naming.ids.lookup_type(&s.name) else {
             ctx.err(SemanticError::pre_pass_missing(
-                &format!("struct `{}`", s.name),
+                &crate::error::msg::internal::pre_pass_label::struct_decl(&s.name),
                 span,
             ));
             return;
@@ -75,7 +75,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
     ) {
         let Some(id) = ctx.naming.ids.lookup_type(&c.name) else {
             ctx.err(SemanticError::pre_pass_missing(
-                &format!("class `{}`", c.name),
+                &crate::error::msg::internal::pre_pass_label::class(&c.name),
                 span,
             ));
             return;
@@ -96,7 +96,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
                         let key = naming::qualify(&c.name, &fd.name);
                         let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
                             ctx.err(SemanticError::pre_pass_missing(
-                                &format!("class method `{}`", key),
+                                &crate::error::msg::internal::pre_pass_label::method(&key),
                                 span,
                             ));
                             continue;
@@ -116,7 +116,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
                         let key = naming::ctor_of(&c.name);
                         let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
                             ctx.err(SemanticError::pre_pass_missing(
-                                &format!("constructor `{}`", key),
+                                &crate::error::msg::internal::pre_pass_label::constructor(&key),
                                 span,
                             ));
                             continue;
@@ -128,7 +128,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
                         let key = naming::dtor_of(&c.name);
                         let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
                             ctx.err(SemanticError::pre_pass_missing(
-                                &format!("destructor `{}`", key),
+                                &crate::error::msg::internal::pre_pass_label::destructor(&key),
                                 span,
                             ));
                             continue;
@@ -164,7 +164,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
             let key = naming::qualify(&b.type_name, &m.name);
             let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
                 ctx.err(SemanticError::pre_pass_missing(
-                    &format!("impl-block method `{}`", key),
+                    &crate::error::msg::internal::pre_pass_label::impl_method(&key),
                     span,
                 ));
                 continue;

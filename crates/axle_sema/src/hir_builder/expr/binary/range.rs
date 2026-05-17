@@ -14,31 +14,18 @@ pub fn check(ctx: &mut LowerCtx, inclusive: bool, lo: HirExpr, hi: HirExpr, span
     // these checks codegen would later trip on `coerce_numeric` for
     // non-numeric ops, with a span-less internal error.
     if !lo.ty.is_numeric() {
-        ctx.err(SemanticError::type_mismatch(
-            format!(
-                "Range bound must be numeric, got {} on the lower side",
-                ctx.pretty_type(&lo.ty)
-            ),
-            lo.span,
-        ));
+        let found = ctx.pretty_type(&lo.ty);
+        ctx.err(SemanticError::range_bound_not_numeric_lo(&found, lo.span));
     }
     if !hi.ty.is_numeric() {
-        ctx.err(SemanticError::type_mismatch(
-            format!(
-                "Range bound must be numeric, got {} on the upper side",
-                ctx.pretty_type(&hi.ty)
-            ),
-            hi.span,
-        ));
+        let found = ctx.pretty_type(&hi.ty);
+        ctx.err(SemanticError::range_bound_not_numeric_hi(&found, hi.span));
     }
     if lo.ty.is_numeric() && hi.ty.is_numeric() && lo.ty != hi.ty {
-        ctx.err(SemanticError::type_mismatch(
-            format!(
-                "Range bounds must share a numeric type: lower is {}, upper is {}",
-                ctx.pretty_type(&lo.ty),
-                ctx.pretty_type(&hi.ty)
-            ),
-            span,
+        let lo_pretty = ctx.pretty_type(&lo.ty);
+        let hi_pretty = ctx.pretty_type(&hi.ty);
+        ctx.err(SemanticError::range_bounds_type_mismatch(
+            &lo_pretty, &hi_pretty, span,
         ));
     }
 

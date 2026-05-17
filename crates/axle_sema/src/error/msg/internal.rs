@@ -31,3 +31,31 @@ impl SemanticError {
          compiler. Rebuild the stdlib (clean + rebuild `axle_stdlib`)"
     );
 }
+
+/// Per-kind `pre_pass_missing` label formatters — keep the diagnostic
+/// wording identical across the seven `lower_decls` registration
+/// sites without re-inlining `format!`. The returned string is the
+/// `what` argument of [`SemanticError::pre_pass_missing`].
+pub mod pre_pass_label {
+    pub fn function(name: &str) -> String {
+        format!("top-level fn `{}`", name)
+    }
+    pub fn struct_decl(name: &str) -> String {
+        format!("struct `{}`", name)
+    }
+    pub fn class(name: &str) -> String {
+        format!("class `{}`", name)
+    }
+    pub fn method(key: &str) -> String {
+        format!("class method `{}`", key)
+    }
+    pub fn constructor(key: &str) -> String {
+        format!("constructor `{}`", key)
+    }
+    pub fn destructor(key: &str) -> String {
+        format!("destructor `{}`", key)
+    }
+    pub fn impl_method(key: &str) -> String {
+        format!("impl-block method `{}`", key)
+    }
+}

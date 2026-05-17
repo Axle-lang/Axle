@@ -59,10 +59,8 @@ pub fn ternary(
     // Ported from pass2_resolution::expr_ternary: the condition must
     // be a boolean, and both branches must produce compatible types.
     if !matches!(cond.ty, HirType::Bool) {
-        ctx.err(SemanticError::type_mismatch(
-            format!("Ternary condition must be boolean, got {:?}", cond.ty),
-            cond.span,
-        ));
+        let found = ctx.pretty_type(&cond.ty);
+        ctx.err(SemanticError::ternary_cond_not_bool(&found, cond.span));
     }
     let t = convert_expression(ctx, then_expr);
     let e = convert_expression(ctx, else_expr);

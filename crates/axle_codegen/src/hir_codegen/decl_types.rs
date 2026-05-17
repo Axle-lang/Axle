@@ -25,7 +25,9 @@ pub(super) fn declare_all<'ctx, 'hir>(
     // Phase 1 — create opaque named structs for every type id.
     for (id, def) in &hir.types {
         let name = type_name(def);
-        let st = cg.context.opaque_struct_type(&format!("T.{}", name));
+        let st = cg
+            .context
+            .opaque_struct_type(&crate::labels::ll_user_struct_name(name));
         cg.mcg.type_mapper.register_user_type(id.0, st);
     }
     // Phase 2 — fill bodies.

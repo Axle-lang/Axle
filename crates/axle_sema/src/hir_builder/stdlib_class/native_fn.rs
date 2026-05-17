@@ -35,7 +35,7 @@ pub(super) fn make_native_params(
             )
         } else {
             (
-                format!("arg{}", i - 1),
+                axle_hir::naming::synthetic_arg_name(i - 1),
                 axle_ast::OwnershipKind::default(),
                 lower_type_ref(ctx, p_ty, span),
             )

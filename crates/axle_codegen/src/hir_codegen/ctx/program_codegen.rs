@@ -60,7 +60,7 @@ pub(crate) struct ModuleCg<'ctx> {
     /// during pass 3 (`functions::emit_body`) — body emission must
     /// not mutate it. Mutation is gated through
     /// [`Self::declare_function`] which asserts
-    /// [`Self::functions_frozen`] is `false`.
+    /// [`Self::is_frozen`] is `false`.
     ///
     /// **Scope of the freeze invariant** — this Vec only tracks
     /// HIR-level user functions reached through `FunctionId`.
@@ -84,13 +84,13 @@ pub(crate) struct ModuleCg<'ctx> {
     /// `add_function` calls during pass 3 (which is by design).
     pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
     /// Set to `true` between pass 2 and pass 3 by
-    /// [`Self::freeze_functions`]. Mirrors the `IdTable::frozen`
+    /// [`Self::freeze`]. Mirrors the `IdTable::frozen`
     /// invariant in sema: a pass-3 push to
     /// [`Self::functions`] would shift `FunctionId.0` indices
     /// observed by callers already lowered, producing silent IR
     /// corruption. Enforced at runtime in release builds — cost
     /// is one bool check per declared function.
-    functions_frozen: bool,
+    frozen: bool,
     /// Lazily-allocated LLVM globals backing string literals,
     /// keyed by `StringId.0`. The literal bodies themselves live on
     /// `HirProgram::strings` and are read via `cg.hir.strings[id]`.
@@ -129,8 +129,8 @@ impl<'ctx> ModuleCg<'ctx> {
     /// table has not been frozen yet — pass 3 must not call this.
     pub(crate) fn declare_function(&mut self, f: inkwell::values::FunctionValue<'ctx>) {
         assert!(
-            !self.functions_frozen,
-            "ModuleCg::declare_function called after freeze_functions \
+            !self.frozen,
+            "ModuleCg::declare_function called after freeze \
              (function table is write-once between pass 2 and pass 3)"
         );
         self.functions.push(f);
@@ -138,9 +138,17 @@ impl<'ctx> ModuleCg<'ctx> {
 
     /// Lock the function table at the pass 2 / pass 3 boundary. Any
     /// subsequent [`Self::declare_function`] call panics — body
-    /// emission cannot register new functions.
-    pub(crate) fn freeze_functions(&mut self) {
-        self.functions_frozen = true;
+    /// emission cannot register new functions. Naming mirrors
+    /// `IdTable::freeze` on the sema side.
+    pub(crate) fn freeze(&mut self) {
+        self.frozen = true;
+    }
+
+    /// `true` once [`Self::freeze`] has run. Mirrors
+    /// `IdTable::is_frozen` on the sema side.
+    #[allow(dead_code)]
+    pub(crate) fn is_frozen(&self) -> bool {
+        self.frozen
     }
 }
 
@@ -193,7 +201,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 builder,
                 type_mapper,
                 functions: Vec::new(),
-                functions_frozen: false,
+                frozen: false,
                 string_globals: HashMap::new(),
                 arena_globals: None,
                 thunk_counter: 0,
@@ -275,7 +283,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// runtime externs are addressed by symbol name (deduplicated
     /// via `module.get_function(symbol)`), never by `FunctionId.0`,
     /// so they don't go through and don't perturb the
-    /// `mcg.functions` index protected by `functions_frozen`. See
+    /// `mcg.functions` index protected by `mcg.frozen`. See
     /// [`ModuleCg::functions`] for the freeze-scope contract.
     pub(crate) fn declare_runtime_fn(
         &mut self,
@@ -341,7 +349,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // Lock the LLVM function table — pass 3 must read indices
         // observed by callers, not push new ones. `declare_function`
         // panics on any subsequent push.
-        self.mcg.freeze_functions();
+        self.mcg.freeze();
 
         // Pass 3 — emit bodies.
         for (i, f) in hir.functions.iter().enumerate() {

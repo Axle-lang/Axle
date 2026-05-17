@@ -171,16 +171,11 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
         .build_call(ctor, &call_args, labels::LL_CTOR_CALL)?;
     // Stamp the RTTI tag at the trailing `__type_id` slot (same
     // contract as `allocation::stamp_type_id` for non-spawn paths).
-    let field_count = match cg.hir.types.get(class_id.0 as usize).map(|(_, d)| d) {
+    let field_count = match cg.type_def(class_id) {
         Some(axle_hir::HirTypeDef::Class { fields, .. }) => fields.len(),
         _ => 0,
     };
-    if field_count > 0
-        || matches!(
-            cg.hir.types.get(class_id.0 as usize).map(|(_, d)| d),
-            Some(axle_hir::HirTypeDef::Class { .. })
-        )
-    {
+    if field_count > 0 || cg.class_def(class_id).is_some() {
         let tag_ptr = cg.mcg.builder.build_struct_gep(
             struct_ty,
             self_ptr,

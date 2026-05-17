@@ -38,7 +38,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
         .type_mapper
         .user_type(recv_class.0)
         .ok_or_else(|| internal_err(msg::struct_layout_missing(recv_class)))?;
-    let recv_field_count = match cg.hir.types.get(recv_class.0 as usize).map(|(_, d)| d) {
+    let recv_field_count = match cg.type_def(recv_class) {
         Some(HirTypeDef::Class { fields, .. }) => fields.len(),
         _ => return Err(internal_err(msg::IS_CHECK_NON_CLASS_TYPEDEF)),
     };
@@ -127,7 +127,7 @@ fn collect_descendants<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, target: Type
 fn reaches<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, start: TypeId, target: TypeId) -> bool {
     let mut cur = start;
     let mut depth = 0;
-    while depth < 64 {
+    while depth < axle_common::limits::MAX_INHERITANCE_DEPTH {
         depth += 1;
         match cg.indices.class_bases.get(&cur) {
             Some(Some(base)) if *base == target => return true,

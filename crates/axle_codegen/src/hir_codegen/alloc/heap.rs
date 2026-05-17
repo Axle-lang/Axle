@@ -240,7 +240,7 @@ fn stamp_type_id<'ctx, 'hir>(
     ptr: PointerValue<'ctx>,
     st: StructType<'ctx>,
 ) -> Result<(), CodegenError> {
-    let field_count = match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
+    let field_count = match cg.type_def(ty) {
         Some(HirTypeDef::Class { fields, .. }) => fields.len(),
         _ => return Ok(()),
     };
@@ -273,11 +273,10 @@ fn stdlib_handle_new<'ctx, 'hir>(
     // shared access to `name` and `methods`, and `cg.hir` is not
     // mutated until `lower_args` / `build_call` (which take
     // `&mut cg.mcg.builder`, a disjoint field).
-    let (class_name, methods): (&str, &[axle_hir::FunctionId]) =
-        match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
-            Some(HirTypeDef::Class { name, methods, .. }) => (name.as_str(), methods),
-            _ => return Err(internal_err(msg::stdlib_handle_not_class(ty))),
-        };
+    let (class_name, methods): (&str, &[axle_hir::FunctionId]) = match cg.type_def(ty) {
+        Some(HirTypeDef::Class { name, methods, .. }) => (name.as_str(), methods),
+        _ => return Err(internal_err(msg::stdlib_handle_not_class(ty))),
+    };
     // `stdlib_class::register_synthetic_ctor` appends the ctor
     // `FunctionId` last in the class's `methods` vec and names the
     // LLVM function with the mangled `_new` suffix from
@@ -343,8 +342,5 @@ fn struct_size_i64<'ctx, 'hir>(
 /// `__type_id` RTTI slot stamped by [`stamp_type_id`]). Structs,
 /// enums, interfaces, aliases do not.
 fn is_class(cg: &ProgramCodegen, ty: TypeId) -> bool {
-    matches!(
-        cg.hir.types.get(ty.0 as usize).map(|(_, d)| d),
-        Some(HirTypeDef::Class { .. })
-    )
+    cg.class_def(ty).is_some()
 }

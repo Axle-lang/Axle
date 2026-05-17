@@ -44,9 +44,7 @@ pub(in crate::hir_codegen) fn lower_if<'ctx, 'hir>(
 
     cg.mcg.builder.position_at_end(then_bb);
     dispatcher::lower_block(cg, then_block)?;
-    if !cg.current_block_is_terminated() {
-        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
-    }
+    cg.branch_if_live(merge_bb)?;
 
     if let Some(else_bb) = else_bb {
         cg.mcg.builder.position_at_end(else_bb);
@@ -55,9 +53,7 @@ pub(in crate::hir_codegen) fn lower_if<'ctx, 'hir>(
         } else if let Some(ei) = else_if {
             dispatcher::lower(cg, ei)?;
         }
-        if !cg.current_block_is_terminated() {
-            cg.mcg.builder.build_unconditional_branch(merge_bb)?;
-        }
+        cg.branch_if_live(merge_bb)?;
     }
 
     // merge — leave the builder positioned at it even if both

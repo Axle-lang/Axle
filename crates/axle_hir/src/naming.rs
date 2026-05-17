@@ -80,6 +80,26 @@ pub fn is_internal(name: &str) -> bool {
     name.starts_with(INTERNAL_PREFIX)
 }
 
+/// Fallback display label for a local whose source name was never
+/// recorded — e.g. compiler-synthesised temporaries surfacing in a
+/// diagnostic. Format: `local#{id}`.
+pub fn fallback_local_label(id: u32) -> String {
+    format!("local#{}", id)
+}
+
+/// Fallback display label for a parameter whose source name was
+/// never recorded. Format: `param#{id}`.
+pub fn fallback_param_label(id: u32) -> String {
+    format!("param#{}", id)
+}
+
+/// Synthetic name for the `i`-th positional parameter when the
+/// frontend has no source name to attach (stdlib native bindings,
+/// generated thunks, etc.). Format: `arg{i}`.
+pub fn synthetic_arg_name(i: usize) -> String {
+    format!("arg{}", i)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

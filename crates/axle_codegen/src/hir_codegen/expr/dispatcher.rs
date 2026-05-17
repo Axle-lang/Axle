@@ -41,7 +41,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
                 .globals
                 .get(id.0 as usize)
                 .map(|g| g.name.clone())
-                .unwrap_or_else(|| format!("<GlobalId({})>", id.0));
+                .unwrap_or_else(|| crate::labels::ll_unknown_global_label(id.0));
             Err(unsupported(msg::top_level_global_unsupported(&name)))
         }
 

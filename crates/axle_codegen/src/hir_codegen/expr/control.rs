@@ -78,9 +78,7 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     cg.mcg.builder.position_at_end(coalesce_bb);
     let rhs_val = cg.lower_expr(rhs)?;
     let rhs_exit = cg.mcg.builder.get_insert_block().unwrap_or(coalesce_bb);
-    if !cg.current_block_is_terminated() {
-        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
-    }
+    cg.branch_if_live(merge_bb)?;
 
     cg.mcg.builder.position_at_end(merge_bb);
     let ty = cg.mcg.type_mapper.map(result_ty)?;

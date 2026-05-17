@@ -22,11 +22,10 @@ mod rules;
 
 use axle_hir::{HirType, HirTypeDef, TypeId};
 
-/// Depth limit for walking the class `base` chain before bailing
-/// on a cyclic / malformed HIR. 64 is an arbitrary-but-generous
-/// cap — no real inheritance chain will reach it, but a poisoned
-/// HIR won't spin forever either.
-pub const MAX_INHERITANCE_DEPTH: usize = 64;
+/// Re-export of [`axle_common::limits::MAX_INHERITANCE_DEPTH`] so
+/// historic call sites that import `crate::assignability::MAX_INHERITANCE_DEPTH`
+/// keep working. New code should reach for the canonical home.
+pub use axle_common::limits::MAX_INHERITANCE_DEPTH;
 
 /// Is `sub` the same type as `sup`, or a (transitive) subclass of
 /// it? Walks the `base` chain on `types[sub]`. Non-class user types

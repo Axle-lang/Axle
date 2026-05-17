@@ -1,10 +1,9 @@
 //! `!align` metadata on loads / stores with statically-known alignment.
 //!
-//! Audit items 3.1.18, 3.1.33. The metadata tells LLVM the
-//! pointer operand of a load / store is aligned to at least the
-//! advertised number of bytes — without it LLVM falls back to the
-//! type's ABI alignment which may be looser than what the source
-//! type actually guarantees.
+//! Tells LLVM the pointer operand of a load / store is aligned to at
+//! least the advertised number of bytes — without it LLVM falls back
+//! to the type's ABI alignment which may be looser than what the
+//! source type actually guarantees.
 //!
 //! Stamping is opportunistic: callers that already know the
 //! alignment (typically because they just emitted an `alloca` or a
@@ -21,6 +20,10 @@ const KIND_ALIGN: &str = "align";
 /// `alignment_bytes` MUST be a power of two; passing 0 or a
 /// non-power-of-two is a programming error and the helper drops
 /// the request silently.
+///
+/// Reserved API: no caller has the static alignment knowledge yet,
+/// but the helper is ready for the first emission site to land
+/// without a round-trip through review.
 #[allow(dead_code)]
 pub(crate) fn attach<'ctx>(
     context: &'ctx Context,

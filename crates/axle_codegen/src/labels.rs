@@ -275,6 +275,27 @@ pub fn ll_string_global(id: u32) -> String {
     format!(".str.{}", id)
 }
 
+/// LLVM struct name for a user-defined type: `T.{name}`. Sema
+/// already de-duplicated the user-provided name, so this is just
+/// the canonical wrapper.
+pub fn ll_user_struct_name(name: &str) -> String {
+    format!("T.{}", name)
+}
+
+/// LLVM intrinsic name for the fused-multiply-add over a vector of
+/// `lanes` × scalar — e.g. `llvm.fma.v8f32` for `lanes = 8` and
+/// `scalar = "f32"`.
+pub fn ll_fma_intrinsic(lanes: u32, scalar: &str) -> String {
+    format!("llvm.fma.v{}{}", lanes, scalar)
+}
+
+/// Fallback display label for a global whose name was not registered
+/// at codegen time. Should never be reached on well-formed HIR; the
+/// label only surfaces in diagnostics.
+pub fn ll_unknown_global_label(id: u32) -> String {
+    format!("<GlobalId({})>", id)
+}
+
 // ── Arithmetic — integer ─────────────────────────────────────────────────────
 pub const LL_ADD: &str = "add";
 pub const LL_SUB: &str = "sub";

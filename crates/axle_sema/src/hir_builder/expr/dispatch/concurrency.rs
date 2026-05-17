@@ -74,8 +74,8 @@ fn check_spawn_borrow_capture(ctx: &mut LowerCtx, inner: &HirExpr) {
                     .iter()
                     .find(|l| l.id.0 == id.0)
                     .map(|l| l.name.clone())
-                    .unwrap_or_else(|| format!("local#{}", id.0)),
-                HirExprKind::Param(id) => format!("param#{}", id.0),
+                    .unwrap_or_else(|| axle_hir::naming::fallback_local_label(id.0)),
+                HirExprKind::Param(id) => axle_hir::naming::fallback_param_label(id.0),
                 _ => "<address-expression>".to_string(),
             };
             ctx.err(SemanticError::spawn_borrows_caller_local(&name, arg.span));

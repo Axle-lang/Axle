@@ -115,7 +115,7 @@ fn call_is_pure<'ctx, 'hir>(
             if cg.callee_may_throw(*id) {
                 return false;
             }
-            args.iter().all(|a| is_by_value_scalar(&a.ty))
+            args.iter().all(|a| a.ty.is_by_value_scalar())
         }
         // Builtins synthesised by sema lower to LLVM intrinsics or to
         // stdlib FFI helpers that only touch stdio / process state /
@@ -135,17 +135,6 @@ fn call_is_pure<'ctx, 'hir>(
         // import rejected upstream.
         _ => false,
     }
-}
-
-/// Scalar types that can't carry an alias: integers, floats,
-/// chars, booleans, and `Unit`. Everything else is pointer-shaped
-/// or heap-backed and might let the callee reach a caller local.
-fn is_by_value_scalar(ty: &HirType) -> bool {
-    use axle_hir::HirType::*;
-    matches!(
-        ty,
-        I8 | I16 | I32 | I64 | F32 | F64 | Bool | Char | Unit | Error
-    )
 }
 
 fn lower_llvm_call<'ctx, 'hir>(

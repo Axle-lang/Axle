@@ -28,6 +28,25 @@ pub(crate) mod ctx_hint {
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
+    /// Borrow the `HirTypeDef` for `id`, or `None` if the id is out
+    /// of range. Replaces the
+    /// `cg.hir.types.get(id.0 as usize).map(|(_, d)| d)` pattern that
+    /// used to sit at every type-dispatch site (~10 occurrences
+    /// across `alloc/heap`, `concurrency/thunk`, `expr/rtti`, …).
+    pub(crate) fn type_def(&self, id: axle_hir::TypeId) -> Option<&'hir axle_hir::HirTypeDef> {
+        self.hir.types.get(id.0 as usize).map(|(_, d)| d)
+    }
+
+    /// Borrow the class definition for `id` when the type id refers
+    /// to a `HirTypeDef::Class`. Returns `None` for structs, enums,
+    /// interfaces, aliases — or an out-of-range id.
+    pub(crate) fn class_def(&self, id: axle_hir::TypeId) -> Option<&'hir axle_hir::HirTypeDef> {
+        match self.type_def(id) {
+            Some(def @ axle_hir::HirTypeDef::Class { .. }) => Some(def),
+            _ => None,
+        }
+    }
+
     /// Resolve a top-level `FunctionId` to its LLVM `FunctionValue`.
     /// Single source of truth so call-sites can stop duplicating the
     /// bounds-checked `self.mcg.functions.get(id.0 as usize).copied()`
