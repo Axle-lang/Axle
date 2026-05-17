@@ -160,6 +160,15 @@ fn seal_branches_with_phi<'ctx, 'hir>(
             }
             let t_exit = require_branch_exit(t_exit, labels::DIAG_BRANCH_THEN)?;
             let e_exit = require_branch_exit(e_exit, labels::DIAG_BRANCH_ELSE)?;
+            // `cond ? v : v` (identical SSA values — typically shared
+            // constants or a read of the same local from both arms)
+            // doesn't need a φ. The value's definition dominates the
+            // branch itself, so it dominates the merge by transitivity.
+            // Skipping spares LLVM SimplifyCFG one passes' worth of work
+            // and keeps the pre-`-O1` IR lean.
+            if tv == ev {
+                return Ok(tv);
+            }
             let phi = cg.mcg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
             phi.add_incoming(&[
                 (&tv as &dyn BasicValue<'ctx>, t_exit),
