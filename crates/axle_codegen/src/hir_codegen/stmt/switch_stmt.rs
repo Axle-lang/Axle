@@ -41,18 +41,14 @@ pub(in crate::hir_codegen) fn lower_switch<'ctx, 'hir>(
     for (bb, c) in case_blocks.iter().zip(cases.iter()) {
         cg.mcg.builder.position_at_end(*bb);
         dispatcher::lower_block(cg, &c.body)?;
-        if !cg.current_block_is_terminated() {
-            cg.mcg.builder.build_unconditional_branch(exit_bb)?;
-        }
+        cg.branch_if_live(exit_bb)?;
     }
 
     cg.mcg.builder.position_at_end(default_bb);
     if let Some(d) = default {
         dispatcher::lower_block(cg, d)?;
     }
-    if !cg.current_block_is_terminated() {
-        cg.mcg.builder.build_unconditional_branch(exit_bb)?;
-    }
+    cg.branch_if_live(exit_bb)?;
 
     cg.mcg.builder.position_at_end(exit_bb);
     Ok(())

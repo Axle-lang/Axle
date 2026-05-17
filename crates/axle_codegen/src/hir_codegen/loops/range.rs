@@ -306,9 +306,7 @@ fn emit_range_update<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // Close the body's fall-through if it's still open — the body
     // lowering no longer emits its own trailing branch.
-    if !cg.current_block_is_terminated() {
-        cg.mcg.builder.build_unconditional_branch(update_bb)?;
-    }
+    cg.branch_if_live(update_bb)?;
     cg.mcg.builder.position_at_end(update_bb);
     let i_int = i_value.into_int_value();
     let one = i_int.get_type().const_int(1, false);
