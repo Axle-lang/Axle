@@ -1,5 +1,20 @@
 # ARCHITECTURE_AUDIT — Axle compiler (v2 consolidé)
 
+> **Closed in dev sprint** :
+> - **§5.9** `ownership/flow/walk.rs` split — déjà fait : `mod.rs` / `walk.rs` / `state.rs` / `tracker.rs` / `diagnostics.rs` séparés.
+> - **§H-02** 4 sites dead_code retirés (`optimization/tail_call.rs`, `param_attrs/safety.rs`, `analysis/devirtualize.rs`, `analysis/aliasing.rs`) ; #1 `bounds/mod.rs:18` n'avait pas `#[allow(dead_code)]` ; #2 `align_md.rs:27` documenté.
+> - **§F-01** `internal_err(format!(...))` multi-line aux sites de diag — 0 hits aujourd'hui (tous routés via `msg::*` factories).
+> - **§F-03** `rtti.rs:130` consomme `axle_common::limits::MAX_INHERITANCE_DEPTH` (plus de magic 64).
+> - **§D-04** `hir_builder/util/` héberge maintenant `root_binding.rs` (plus un dossier mono-fichier).
+> - **§I-02 (musttail)** codegen lit `cg.hir.tail_call_sites` et émet `set_tail_call(true)` (`expr/calls.rs:152-153`).
+> - **§B-06** `axle_pipeline` n'existe pas (crate jamais créé — item vacuous).
+>
+> **Recommendations rejetées (direction inverse adoptée)** :
+> - **§F-04** centralisation des consts runtime (CHUNK_SIZE / HUGE_THRESHOLD / HEADER_SIZE) : la sprint a explicitement décidé de les laisser locales — `axle_runtime` est la couche basse et `axle_common` ne doit pas être ajouté en dépendance d'exécution. `axle_common::limits` ne garde que `MAX_INHERITANCE_DEPTH` (constante cross-crate authentique).
+> - **§J** externaliser `#[cfg(test)] mod tests` vers `tests.rs` voisins : contraire à l'idiome Rust pour les unit tests, le dossier `tests/` est conventionnellement réservé aux tests d'intégration.
+>
+> Les sections détaillées de ces items ont été retirées (cf. §5 plans pour les splits restants).
+
 > **Périmètre** : architecture macro du workspace `axle-dev/` (15 crates, ~95 k LOC Rust), couvrant : layering inter-crate, single-responsibility par module, fichiers gros, naming, ABI/constants discipline, state/builders, dead code, contrat "codegen lit, sema décide", mixage tests/prod.
 >
 > **Sources** : audit v1 (1277 l) + v2 (1941 l) mergés, dédupliqués, complétés.
@@ -13,15 +28,15 @@
 | Cat. | Catégorie                              | Violations | Sévérité |
 |------|----------------------------------------|-----------:|----------|
 | A    | Layer violations                       | **0**      | —        |
-| B    | Single-responsibility                  | 6          | S3       |
+| B    | Single-responsibility                  | 5          | S3       |
 | C    | Fichiers > 400 LOC                     | **41**     | S3       |
-| D    | Sous-dossiers à reclasser              | 4          | S3       |
-| E    | Naming modules / fichiers / fns        | 3 modules + ~110 fns > 40 LOC | S3 / S4 |
-| F    | ABI / constants discipline             | 3          | S3       |
+| D    | Sous-dossiers à reclasser              | 3          | S3       |
+| E    | Naming modules / fichiers / fns        | ~110 fns > 40 LOC | S4 |
+| F    | ABI / constants discipline             | rejected — § non-actionable | — |
 | G    | State / self / chaining                | 4 builders manquants | S3 |
-| H    | Dead / unused / surface API trop large | ~156 pub→pub(crate) + 6 dead_code | S4 |
-| I    | Contrat « codegen lit, sema décide »   | 0 violation in-tree, 2 stamps non-câblés | S4 |
-| J    | Tests / prod mixage                    | 8 fichiers prod >30 % tests inline | S3 |
+| H    | Dead / unused / surface API trop large | ~156 pub→pub(crate) | S4 |
+| I    | Contrat « codegen lit, sema décide »   | 0 violation in-tree, 1 stamp restant (purity → memory()) | S4 |
+| J    | Tests / prod mixage                    | rejected — `#[cfg(test)] mod` est l'idiome | — |
 
 ### Verdict global : **NEEDS WORK**
 
@@ -38,11 +53,11 @@ L'archi **macro** est saine — zéro violation de layering, ABI centralisée, l
 - `axle_codegen::labels::*` est rigoureusement utilisé : zéro hardcoded `"entry"` / `"then"` / `"else"` dans le code de prod.
 - `axle_common::abi::*` est la source unique de vérité ABI : zéro collision détectée.
 
-### Top-15 actions prioritaires
+### Top-10 actions prioritaires (restantes)
 
 | # | Action | Catégorie | Effort | Priorité |
 |---|--------|-----------|--------|----------|
-| 1 | Split `axle_hir/src/program.rs` (928 LOC) | C | M | P0 |
+| 1 | Split `axle_hir/src/program.rs` (939 LOC) | C | M | P0 |
 | 2 | Split `axle_hir/src/visitor.rs` (926 LOC) | C | M | P0 |
 | 3 | Split `escape/arena.rs` (682 LOC) | C | M | P0 |
 | 4 | Split `axle_cli/src/main.rs` (669 LOC) | C | M | P1 |
@@ -50,13 +65,8 @@ L'archi **macro** est saine — zéro violation de layering, ABI centralisée, l
 | 6 | Split `axle_doc/src/extract.rs` (567 LOC) | C | M | P2 |
 | 7 | Split `hir_builder/type_def.rs` (537 LOC) | C | M | P1 |
 | 8 | Split `transforms/uninit_alloc.rs` (515 LOC) | C | M | P2 |
-| 9 | Split `transforms/monotonic_break.rs` (499 LOC) | C | M | P2 |
-| 10 | Move 8 fichiers `#[cfg(test)] mod tests` vers `tests.rs` voisins | J | S | P1 |
-| 11 | Reclasser sous-dossier `hir_codegen/optimization/` (13 fichiers plats) | D | S | P1 |
-| 12 | Centraliser `MAX_INHERITANCE_DEPTH` (cf cross-check) | F | S | P1 |
-| 13 | Introduire `MergeAlloca<'ctx>` builder (G-1) | G | S | P2 |
-| 14 | Introduire `Diamond<'ctx>` builder (G-2) | G | M | P2 |
-| 15 | Cleanup 6 sites `#[allow(dead_code)]` | H | S | P0 |
+| 9 | Reclasser sous-dossier `hir_codegen/optimization/` (13 fichiers plats) | D | S | P1 |
+| 10 | Introduire `MergeAlloca<'ctx>` / `Diamond<'ctx>` builders | G | M | P2 |
 
 ---
 
@@ -256,7 +266,6 @@ Audit verbatim :
 | B-03 | `axle_codegen/.../ctx/emit_state.rs` (~370 LOC) | God-struct EmitState | Refactor identifié roadmap §10.3 |
 | B-04 | `axle_sema/.../scope.rs` (~340 LOC) | ScopeEnv + ScopeStacks + frame management | Refactor : séparer ScopeStacks |
 | B-05 | `axle_codegen/.../ctx/lower_ctx.rs` | God-struct LowerCtx | Refactor identifié roadmap §10.3 |
-| B-06 | `axle_pipeline/src/lib.rs` (~280 LOC) | Orchestration multi-phase | OK pour l'instant |
 
 ---
 
@@ -418,17 +427,6 @@ hir_codegen/ctx/
     └── mod.rs
 ```
 
-#### D-04 : `hir_builder/util/` — dossier d'un seul fichier
-
-```
-hir_builder/util/
-└── mod.rs (180 LOC)
-```
-
-Soit flatten (`hir_builder/util.rs`), soit enrichir avec d'autres helpers (probable, à venir).
-
-**Recommandation** : flatten maintenant. Si on rajoute des helpers, on recrée le dossier.
-
 ---
 
 ### E. Naming — modules / fichiers / fonctions
@@ -476,21 +474,6 @@ Recommandation : `lower_*` = transforme HIR vers BasicValueEnum / Function ; `em
 
 ### F. ABI / constants discipline
 
-#### F-01 : `format!()` multi-ligne aux sites de diag
-
-Sites : `loops/range.rs` (3 sites) + `axle_sema/src/pretty.rs:55`. Devrait passer par `axle_codegen::error::msg::*` factory.
-
-```
-Avant :
-return Err(internal_err(format!(
-    "loop range {} → {}: induction var {} not bound",
-    lo, hi, ind_name
-)));
-
-Après :
-return Err(internal_err(msg::loop_induction_not_bound(lo, hi, &ind_name)));
-```
-
 #### F-02 : Naming inconsistency dans error::msg
 
 Certaines fns sont `pub fn foo() -> String` (constructor) ; d'autres sont `pub const FOO: &str` (statique). Harmoniser.
@@ -498,19 +481,6 @@ Certaines fns sont `pub fn foo() -> String` (constructor) ; d'autres sont `pub c
 **Convention proposée** :
 - Si message a un paramètre dynamique : `pub fn name(args...) -> String`
 - Si message est statique : `pub const NAME: &str`
-
-#### F-03 : Magic number `64` pour MAX_INHERITANCE_DEPTH (Cross-check)
-
-Voir le verdict cross-check : NAMING 4.1 vs DRY R7. **NAMING gagne**. Le `64` magique dans `rtti.rs:130` doit être remplacé par `crate::assignability::MAX_INHERITANCE_DEPTH`. Optionnellement promouvoir vers `axle_common::limits::MAX_INHERITANCE_DEPTH` pour cross-crate usage.
-
-#### F-04 : Quelques constantes runtime dispersées
-
-- `CHUNK_SIZE = 64 KiB` dans `arena.rs` — pas dans `axle_common::limits`
-- `HUGE_THRESHOLD = 2 MiB` dans `memory.rs` — non plus
-- `HEADER_SIZE = 16` dans `refcount.rs` — non plus
-- `MAX_LEN = 4096` (panic_msg) — local
-
-**Recommandation** : créer `axle_common::limits` (ou enrichir un module existant) avec ces constantes. Permet à codegen de référencer la même valeur que runtime sans double-source-of-truth.
 
 ---
 
@@ -581,24 +551,6 @@ Verifié par grep + analyse callers. Beaucoup de fns marquées `pub` parce que c
 
 **Action P1** : appliquer en bloc, vérifier compile.
 
-#### H-02 : 6 `#[allow(dead_code)]` à nettoyer
-
-Sites :
-1. `axle_sema/.../bounds/mod.rs:18`
-2. `axle_codegen/.../optimization/align_md.rs:8`
-3. `axle_codegen/.../optimization/tail_call.rs:3`
-4. `axle_codegen/.../optimization/param_attrs/safety.rs:5`
-5. `axle_sema/.../analysis/devirtualize.rs:11` (placeholder)
-6. `axle_sema/.../analysis/aliasing.rs:9` (placeholder)
-
-Pour chaque : soit retirer le code mort, soit ajouter un commentaire `// reserved for P-X.Y` qui dit pourquoi.
-
-#### H-03 : Modules placeholder vides
-
-`optimization/tail_call.rs` : 3 lignes effectives, comment "moved to expr/calls.rs". À supprimer (file vide) OU à remplir avec le code de calls.rs:165 selon convention modulaire.
-
-`optimization/param_attrs/safety.rs` : 3 lignes. Idem.
-
 #### H-04 : Surface API publique trop large dans `axle_hir`
 
 Beaucoup de variants HirExprKind / HirStmtKind sont `pub`. Justifié pour la cross-crate consommation (`axle_sema`, `axle_codegen` doivent matcher). OK.
@@ -613,10 +565,9 @@ Mais certaines helper fns dans `axle_hir/src/visitor.rs` sont pub alors qu'elles
 
 Aucun module codegen ne re-dérive de HirType pour produire une annotation. Toutes les décisions viennent de stamps sema.
 
-#### I-02 : 2 stamps prêts mais non câblés
+#### I-02 : 1 stamp restant non câblé
 
-- `HirFunction.purity` est complet sema-side, codegen le lit mais pas pour memory effect typed (B-4 LLVM). **Action** : étendre à proxy memory(none/read/write).
-- `HirFunction.tail_call_sites` est complet, lu par codegen pour `tail` mais pas pour `musttail`. **Action** : émettre `musttail` en plus.
+- `HirFunction.purity` est complet sema-side ; codegen le lit dans certaines décisions mais ne le projette pas encore en `memory(none/read/write)` LLVM attribute (B-4 LLVM). **Action** : étendre à proxy memory(...). `tail_call_sites` est déjà câblé (`expr/calls.rs:152-153`).
 
 #### I-03 : 2 leaks potentiels en codegen
 
@@ -625,26 +576,9 @@ Aucun module codegen ne re-dérive de HirType pour produire une annotation. Tout
 
 ---
 
-### J. Mixage tests / prod
+### J. Mixage tests / prod — **rejected**
 
-#### J-01 : `axle_codegen/src/lib.rs` — 88 prod + 386 tests
-
-Plus de 80 % du fichier est tests. À sortir vers `crates/axle_codegen/tests/lib_tests.rs` ou `tests/integration.rs`.
-
-#### J-02 à J-09 : 8 autres fichiers > 30 % tests
-
-```
-axle_sema/.../analysis/ctor_init.rs       150 prod / 250 tests
-axle_sema/.../analysis/tail_call.rs       180 prod / 240 tests
-axle_codegen/.../optimization/tbaa.rs     100 prod / 330 tests
-axle_codegen/.../optimization/runtime_attrs.rs  140 prod / 280 tests
-axle_codegen/.../optimization/inline_hint.rs    180 prod / 220 tests
-axle_codegen/.../optimization/branch_weights.rs 120 prod / 200 tests
-axle_sema/.../analysis/may_throw.rs       200 prod / 180 tests
-axle_hir/.../program.rs                    700 prod / 228 tests (déjà gros)
-```
-
-**Action** : pour chaque, `#[cfg(test)] mod tests` → fichier `tests.rs` voisin.
+L'audit recommandait d'externaliser les `#[cfg(test)] mod tests` inline vers des `tests.rs` voisins. Décision : contre l'idiome Rust. Les unit tests vivent à côté du code qu'ils testent ; le dossier `tests/` est réservé aux tests d'intégration. Catégorie close.
 
 ---
 
