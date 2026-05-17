@@ -1,4 +1,4 @@
-// EXPECT_ERROR: E0001
+// EXPECT_ERROR: E0517
 // for-of requires a Range<T> iterable; integer literals are not
 // iterable. Until iterator-protocol lowering ships, the only
 // supported `for-of` shape is `for (x of lo..hi)` — sema rejects

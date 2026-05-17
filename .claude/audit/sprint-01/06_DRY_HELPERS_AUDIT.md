@@ -2,8 +2,12 @@
 
 > **Closed in dev sprint** :
 > - **F-03** (`MAX_INHERITANCE_DEPTH` centralisé dans `axle_common::limits`) — `19986750`
+> - **A4** `current_function()` helper — déjà exposé sur `ProgramCodegen` (`hir_codegen/termination.rs:33`)
+> - **A5** `expect_pointer` — `pointer_or_invariant()` déjà en place (`alloc/refcount.rs:19-26`)
+> - **R7** `MAX_INHERITANCE_DEPTH` — promu à `axle_common::limits::MAX_INHERITANCE_DEPTH`, consommé par exception_check/rtti
+> - **§4.4.2** `cmp_pointers` ordering — retourne déjà `internal_err(CMP_POINTERS_ORDERED_UNSUPPORTED)` (plus de silent EQ)
 >
-> Les sections détaillées restent pour traçabilité.
+> Les sections détaillées de ces items ont été retirées.
 
 > **Périmètre** : duplications structurelles, helpers à introduire, builders manquants, boilerplate récurrent dans `axle_codegen/`, `axle_sema/`, `axle_hir/`, `axle_runtime/`. Audit code-read avec verdict cross-check appliqué.
 >
@@ -23,13 +27,13 @@
 | D    | Builders manquants | 3 | S3 | M |
 | R    | Refactors plus larges (rejetés ou conditionnels) | 10 | S3-S4 | variable |
 
-### Top-5 opportunités
+### Top-5 opportunités (restantes)
 
-1. **A1 + A2** — `typed_load` / `typed_store` helpers qui factorisent `build_load/store + tbaa attach` → 8+ sites concernés
+1. **A1 + A2** — `typed_load` / `typed_store` helpers qui factorisent `build_load/store + tbaa attach` → 18+ sites concernés
 2. **D1** — `MergeAlloca<'ctx>` builder (7+ sites) — **mais** voir gating CODEGEN A-2 (si phi LLVM adopté, obsolète)
 3. **D2** — `Diamond<'ctx>` builder (12+ sites)
-4. **A4** — `current_function` accessor réinventé à 9 endroits
-5. **C1** — `Slot<'ctx>` trait pour unifier `LocalSlot` / `ParamSlot` / `TempSlot`
+4. **C1** — `Slot<'ctx>` trait pour unifier `LocalSlot` / `ParamSlot` / `TempSlot`
+5. **A7** — `iter_user_functions(_mut)` sur `HirProgram` pour éliminer le `if f.is_native { continue }` boilerplate
 
 ### Items rejetés (post analyse approfondie)
 
@@ -116,63 +120,6 @@ pub(crate) struct ClassLowerCtx<'a, 'ctx> {
 impl<'a, 'ctx> ClassLowerCtx<'a, 'ctx> {
     pub fn resolve(cg: &'a ProgramCodegen<'ctx, '_>, ty_id: TypeId) -> Result<Self, _> {
         // unified resolution
-    }
-}
-```
-
----
-
-### A4 — `current_function` réinventée à 9 endroits
-
-**Sites** :
-- `alloc/heap.rs::lower_heap_alloc` ligne ~178
-- `alloc/stack.rs::build_entry_alloca` ligne ~32
-- `alloc/shared.rs::lower_shared_alloc` ligne ~98
-- `loops/range.rs::for_of_range` ligne ~95
-- `expr/match_expr.rs::lower_match` ligne ~145
-- `expr/calls.rs::lower_call` ligne ~210
-- `exceptions/throw_stmt.rs::lower_throw` ligne ~58
-- `exceptions/post_call_check.rs::emit_check` ligne ~32
-- `concurrency/spawn.rs::lower_spawn` ligne ~88
-
-Total : 9 sites avec des variants légèrement différents (parfois via `cg.fn_val`, parfois via `cg.state.bindings.current_fn_val`, parfois via insertion block parent).
-
-**Helper** :
-```rust
-impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
-    pub(crate) fn current_function(&self) -> FunctionValue<'ctx> {
-        self.builder.get_insert_block()
-            .and_then(|b| b.get_parent())
-            .expect("builder must be positioned in a function")
-    }
-}
-```
-
-(En supposant que le `.expect` est défensif et que la garantie tient — voir BUGS A-15 pour comportement).
-
----
-
-### A5 — Extraction `PointerValue` répétée
-
-**Sites** : `alloc/refcount.rs:21-27` (`pointer_or_invariant`), `alloc/free.rs:18-25`, `mem/field.rs:55-62`. Total : 3-4 sites.
-
-**Pattern** :
-```rust
-let ptr = match val {
-    BasicValueEnum::PointerValue(p) => p,
-    _ => return Err(internal_err(msg::EXPECTED_POINTER)),
-};
-```
-
-**Helper** :
-```rust
-pub(crate) fn expect_pointer<'ctx>(
-    val: BasicValueEnum<'ctx>,
-    context: &str,
-) -> Result<PointerValue<'ctx>, CodegenError> {
-    match val {
-        BasicValueEnum::PointerValue(p) => Ok(p),
-        _ => Err(internal_err(msg::expected_pointer(context, val.get_type()))),
     }
 }
 ```
@@ -453,23 +400,6 @@ let _guard = cg.enter_fn_scope(fn_val);
 
 ---
 
-### R7. ⚠️ INVALIDÉ par cross-check vs NAMING 4.1
-
-**DRY v1 affirmait** : `MAX_INHERITANCE_DEPTH` est centralisé dans `assignability::mod.rs:29`, donc pas de duplication.
-
-**Réalité (vérifiée code)** :
-- `assignability/mod.rs:29` : `const MAX_INHERITANCE_DEPTH: usize = 64;` ✓
-- `exception_check.rs:185` : `while depth < 64` ← magic number inline ❌
-- `rtti.rs:130` : `while depth < 64` ← magic number inline ❌
-
-**NAMING 4.1 a raison** : il y a duplication, à fixer.
-
-**Fix consolidé (cf ARCHI F-03 + cross-check)** :
-1. Promouvoir vers `axle_common::limits::MAX_INHERITANCE_DEPTH`.
-2. Migrer les 3 sites pour référencer.
-
----
-
 ### R8. Dispatch trait sur `HirExprKind` (~30 variants)
 
 **Pattern** : `match expr.kind { HirExprKind::IntLiteral(..) => ..., ..., (28 autres) }` à 15+ sites.
@@ -605,9 +535,6 @@ super::ArithCacheKey {
 }
 ```
 Bug latent : le `LLVMValueRef` est un pointer dans l'arena LLVM. Si LLVM libère puis ré-alloue (théoriquement), 2 valeurs distinctes pourraient avoir la même clé. **Mitigation** : ajouter un `generation` counter sur le BB courant.
-
-#### 4.4.2 — `cmp_pointers` arme `_` retourne `EQ` silencieusement
-`ops/mod.rs:325-327` : un ordering sur ptrs (qui ne devrait pas atteindre ce site) retourne `EQ`. Documenté comme « sema bug surface as wrong-but-not-crashing ». **Recommandation** : retourner un `internal_err` au lieu.
 
 #### 4.4.3 — `null_pointer_is_valid` non explicite
 Aucune décision documentée. Conséquence : LLVM peut faire des optims qui assument NULL = invalide. **À documenter**.

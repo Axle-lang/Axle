@@ -12,7 +12,7 @@
 // catches `AppError`, but `BadInput extends AppError`, so the
 // E0005 path stays silent.
 
-class AppError {
+class AppError extends Exception {
     code: i32,
 
     constructor(c: i32) {
