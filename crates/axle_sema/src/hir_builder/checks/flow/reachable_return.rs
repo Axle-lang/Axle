@@ -73,8 +73,7 @@ fn stmt_terminates(stmt: &HirStmt) -> bool {
         // `fn f() : i32 { while (true) { do(); } }` got a spurious
         // E0001 even though no return is possible.
         HirStmtKind::While(w) => {
-            matches!(w.condition.kind, HirExprKind::BoolLiteral(true))
-                && !body_can_break(&w.body)
+            matches!(w.condition.kind, HirExprKind::BoolLiteral(true)) && !body_can_break(&w.body)
         }
         // Statement-expressions are side-effects only. The block's
         // tail-expression — the implicit return — lives in
@@ -109,8 +108,7 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
             false
         }
         HirStmtKind::TryCatch(tc) => {
-            body_can_break(&tc.try_block)
-                || tc.catches.iter().any(|c| body_can_break(&c.body))
+            body_can_break(&tc.try_block) || tc.catches.iter().any(|c| body_can_break(&c.body))
         }
         HirStmtKind::TryResources(tr) => body_can_break(&tr.body),
         HirStmtKind::Synchronized(s) => body_can_break(&s.body),
@@ -256,10 +254,19 @@ mod tests {
     /// arm in `stmt_terminates` this would falsely report E0001.
     #[test]
     fn while_true_without_break_terminates() {
-        let cond = HirExpr::new(sp_node(), sp(), HirType::Bool, HirExprKind::BoolLiteral(true));
+        let cond = HirExpr::new(
+            sp_node(),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
         let body = HirBlock::new(vec![], sp());
         let while_stmt = HirStmt::new(
-            HirStmtKind::While(axle_hir::HirWhileStmt { condition: cond, body, vectorize_hint: None }),
+            HirStmtKind::While(axle_hir::HirWhileStmt {
+                condition: cond,
+                body,
+                vectorize_hint: None,
+            }),
             sp(),
         );
         let outer = HirBlock::new(vec![while_stmt], sp());
@@ -270,7 +277,12 @@ mod tests {
     /// top-level break so we must still demand a return.
     #[test]
     fn while_true_with_break_does_not_terminate() {
-        let cond = HirExpr::new(sp_node(), sp(), HirType::Bool, HirExprKind::BoolLiteral(true));
+        let cond = HirExpr::new(
+            sp_node(),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
         let inner = HirBlock::new(vec![HirStmt::new(HirStmtKind::Break, sp())], sp());
         let while_stmt = HirStmt::new(
             HirStmtKind::While(axle_hir::HirWhileStmt {

@@ -284,6 +284,51 @@ fn late_passes_gated_on_clean_pre_pass_state() {
     );
 }
 
+/// **Invariant** (base case for `may_throw::compute`): a function
+/// whose body contains a direct `throw` is flagged `may_throw`. The
+/// transitive-closure test below proves a caller picks up its
+/// callee's throwability, but it relies on the seed step working —
+/// without this test, a regression that broke the direct-throw
+/// detection would slip past every other invariant. Codegen would
+/// then skip the post-call exception poll around `leaf()`, silently
+/// dropping the propagated exception.
+#[test]
+fn direct_throw_sets_may_throw() {
+    let src = r#"
+        class Boom extends Exception {
+            code: i32,
+            constructor(c: i32) { this.code = c; }
+        }
+        fn leaf() : i32 throws Boom {
+            throw new Boom(0);
+        }
+        fn main() : void {
+            try {
+                let v : i32 = leaf();
+                Console.println(v);
+            } catch (Boom e) {
+                Console.println(0);
+            }
+        }
+    "#;
+    let tokens = tokenize(src).expect("lex");
+    let program = Parser::new(tokens).parse_program().expect("parse");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
+    let leaf_id = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "leaf")
+        .map(|f| f.id)
+        .expect("leaf must exist");
+    assert!(
+        hir.may_throw_for(leaf_id),
+        "leaf contains a direct `throw new Boom(...)` — the seed step \
+         of `may_throw::compute` must put it in the throwing set, \
+         otherwise the transitive closure starts from an empty seed"
+    );
+}
+
 /// **Invariant**: `may_throw::compute` is transitively closed —
 /// a function that calls a throwing callee is itself flagged.
 /// Codegen's polling-skip optimisation is sound only if this
