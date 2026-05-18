@@ -17,9 +17,9 @@
 | `axle_parser` | ~4k LOC | ~60 unit | (via e2e) | 75% |
 | `axle_ast` | ~3.5k LOC | ~50 unit | — | 70% |
 | `axle_hir` | ~6k LOC | ~80 unit | (via e2e) | 75% |
-| `axle_sema` | ~15k LOC | ~200 unit + 9 invariants | ~150 e2e samples | 65% |
+| `axle_sema` | ~15k LOC | ~200 unit + 13 invariants | ~150 e2e samples | 65% |
 | `axle_codegen` | ~25k LOC | ~150 unit | ~200 e2e samples | 60% |
-| `axle_runtime` | ~3k LOC | ~50 unit | — | 75% |
+| `axle_runtime` | ~3k LOC | ~36 unit + 3 intégration | — | 75% |
 | `axle_stdlib` | ~5k LOC | ~30 unit | ~40 e2e samples | 50% |
 | `axle_pipeline` | ~2k LOC | ~10 unit | (via e2e) | 60% |
 | `axle_lsp` | ~3k LOC | ~20 unit | — | 40% |
@@ -31,10 +31,10 @@
 
 1. **§2.1** — Concurrency/race fixtures inexistantes (mutex, refcount AcqRel, spawn join)
 2. **§2.2** — Property-based tests inexistants (proptest pas configuré)
-3. **§2.3** — Fuzzing infrastructure absente
+3. ~~**§2.3** — Fuzzing infrastructure absente~~ — **DONE** : 5 targets libfuzzer (`fuzz_lexer`, `fuzz_parse`, `fuzz_sema`, `fuzz_codegen`, `fuzz_hir_meta_roundtrip`) sous `crates/axle_fuzz/` + smoke stable dans `axle_parser/tests/fuzz_smoke.rs` ; corpus seedé, pipeline GitLab `.gitlab/ci/fuzz.yml` planifié.
 4. **§2.4** — Snapshot insta tests absents (LSP/diag/IR)
-5. **§2.5** — Cross-pass invariants : seulement 11, beaucoup d'autres possibles
-6. **§2.6** — `compile_fail/` couvre les codes E majeurs mais pas les S2 nouveaux (E1, E5 ownership)
+5. **§2.5** — Cross-pass invariants : 9 → 13 (4 ajoutés : `range_check_does_not_fire_on_dynamic_index`, `may_throw_empty_on_pure_program`, `analysis_is_deterministic`, `catch_arm_binds_caught_variable`). Reste : voir liste §2.5.
+6. **§2.6** — `compile_fail/` : 6 nouveaux samples ajoutés (E0504, E0505, E0510, E0701, E0703, E0704). Reste : voir §2.6.
 7. **§2.7** — Bench harness existe mais peu de variants
 8. **§2.8** — `axle_cli` integration tests quasi-absents
 9. **§2.9** — LSP tests minimaux (hover, completion, diagnostics)
@@ -95,22 +95,24 @@ crates/axle_sema/tests/proptest/
 
 ---
 
-### 2.3 — Fuzzing infrastructure
+### 2.3 — Fuzzing infrastructure — **DONE**
 
-**Status** : 0 fuzzer aujourd'hui.
+**Status** : `crates/axle_fuzz/` ajouté (exclu du workspace, `libfuzzer-sys` nightly-only). 5 targets + smoke test stable.
 
-**Setup** :
-```
-mkdir crates/axle_parser/fuzz
-cargo +nightly fuzz init
-```
+**Fuzzers libfuzzer (nightly)** :
+- `fuzz_lexer` : utf8 → `tokenize`. Contrat : no panic + spans `0 ≤ start ≤ end ≤ src.len()` (off-by-one number-literal / raw-string crash chez `tokenize` apparaît ici avant tout render path).
+- `fuzz_parse` : utf8 → tokenize → `Parser::parse_program`. Contrat : no panic, no stack overflow sur deep nesting `((((…))))`.
+- `fuzz_sema` : utf8 + lex-ok + parse-ok → `analyze_with_opts`. Cache la stdlib+runtime metadata fusionnée dans un `OnceLock`.
+- `fuzz_codegen` : lex + parse + sema ok → `compile_hir_to_module_with_meta` + `module.verify()`. Asserte sur verify failure (capture l'input comme reproducer).
+- `fuzz_hir_meta_roundtrip` : bytes → `bincode::deserialize::<StdlibMetadata>` + roundtrip identity check (re-encode → re-encode → bytes égaux). Catches renamed-field / wrong-tag regressions silencieuses.
 
-**Fuzzers à créer** :
-- `fuzz_parse` : input = bytes random, expected = no crash (parse_or_error)
-- `fuzz_sema` : input = AST random (via fuzzgen), expected = no panic (errors OK)
-- `fuzz_codegen` : input = HIR valide, expected = no LLVM verifier error
+**Smoke stable** : `crates/axle_parser/tests/fuzz_smoke.rs` — 1k iter random bytes → tokenize + parse, plus deep-paren-nesting jusqu'à profondeur 256, lancé à chaque `cargo test --workspace` (~500 ms, pas de nightly requis).
 
-**Effort** : 3 jours setup + ongoing.
+**Corpus seed** : `bash seed_corpus.sh` peuple `corpus/<target>/` depuis `tests/samples/{compile_pass,compile_fail}/**/*.axle` (316 fichiers pour les targets front-end ; `fuzz_hir_meta_roundtrip` aspire `target/**/build/*/out/*_meta.bin` produits par `cargo build`).
+
+**CI** : `.gitlab/ci/fuzz.yml` — 5 jobs en stage `fuzz`, gated `$CI_PIPELINE_SOURCE == "schedule"` ou `$RUN_FUZZ == "true"`. `FUZZ_MAX_TOTAL_TIME` par défaut 180s / target ; cache `$CARGO_HOME` + `corpus/` par target pour éviter le scratch nightly. Configurer le cron via GitLab UI → Settings → CI/CD → Schedules.
+
+**Run local** : `cd crates/axle_fuzz && bash seed_corpus.sh && cargo +nightly fuzz run fuzz_parse` (cf README).
 
 ---
 
@@ -135,9 +137,15 @@ crates/axle_codegen/tests/ir_snapshots/
 
 ### 2.5 — Cross-pass invariants
 
-**Status** : 9 invariants dans `crates/axle_sema/tests/invariants.rs`. Bon début.
+**Status** : 13 invariants dans `crates/axle_sema/tests/invariants.rs` (9 → 13).
 
-**Liste actuelle** (lue dans le code) :
+**Ajoutés ce sprint** :
+- `range_check_does_not_fire_on_dynamic_index` — verrouille la branche conservative "unprovable → accept".
+- `may_throw_empty_on_pure_program` — un programme sans `throw` produit un `may_throw` vide, sinon codegen émet des polls post-call redondants.
+- `analysis_is_deterministic` — deux runs identiques produisent des `pretty_hir` byte-identical.
+- `catch_arm_binds_caught_variable` — `catch (Boom e) { e.code }` doit résoudre `e` dans le scope du arm.
+
+**Liste actuelle complète** :
 1. `errors_returned_in_source_order`
 2. `const_fold_runs_before_range_check`
 3. `escape_runs_before_slot_class`
@@ -147,8 +155,12 @@ crates/axle_codegen/tests/ir_snapshots/
 7. `may_throw_is_transitively_closed`
 8. `range_check_accepts_last_inbounds_index`
 9. `range_check_rejects_one_past_end`
+10. `range_check_does_not_fire_on_dynamic_index`
+11. `may_throw_empty_on_pure_program`
+12. `analysis_is_deterministic`
+13. `catch_arm_binds_caught_variable`
 
-**Invariants manquants** (cross-references aux autres audits) :
+**Invariants encore manquants** (cross-references aux autres audits) :
 - `every_shared_binding_has_matching_dec` — gated MEMORY G-03 fix
 - `termination_marks_recursion_through_index` — BUGS D-07
 - `ownership_flow_walks_throw_stmts` — BUGS E-01
@@ -159,35 +171,44 @@ crates/axle_codegen/tests/ir_snapshots/
 - `tail_call_after_termination` — pipeline ordering
 - `no_typed_program_in_codegen_path` — déjà vérifié
 - `no_TypeId_new_zero_in_prod` — déjà vérifié
-- `escape_analysis_idempotent` — proptest possible
 - `pub_visibility_minimal` — surface API check
 - `no_expect_unwrap_in_prod` — tripwire #8
 
-**Effort** : 3-5 jours.
+**Effort restant** : 2-3 jours.
 
 ---
 
 ### 2.6 — compile_fail/ coverage
 
-**Status** : ~70 samples `compile_fail/` actuels. Bon.
+**Status** : 35 samples `compile_fail/` (était 29). 25 codes uniques `EXPECT_ERROR` (était 19).
 
-**Gaps trouvés** (codes E défini mais sans fixture) :
+**Ajoutés ce sprint** :
+- `ownership/own_from_borrow.axle` (E0504)
+- `ownership/conditional_consume.axle` (E0505)
+- `concurrency/await_consumed_future.axle` (E0510)
+- `unsupported/async_block.axle` (E0701)
+- `unsupported/try_resources.axle` (E0703)
+- `unsupported/unset.axle` (E0704)
 
-```
-E0508 ownership consume in throw       ← BUGS E-01, SEMA E1
-E0509 spawn(&local)                     ← SEMA E11 (réservé, jamais émis)
-E0510 cycle in monomorph                ← SEMA A2
-E0294 generic bounds                    ← SEMA F1
-E0700 lossy return                      ← SEMA A1
-E0701 nullable narrowing                ← SEMA A7
-E0702 import call                        ← SEMA J1 (dead)
-E0703 catch non-throwable                ← SEMA B2
-E0704 catch unreachable                  ← SEMA B3
-E0705 throw non-class                    ← SEMA B1
-E0706 top-level global from fn           ← SEMA J2 (dead)
-```
+**Codes encore sans sample, mais émetteur défini** :
+- aucun, à ce jour. Les codes ci-dessous sont du *code mort* (def_error! sans call site, ou call site inaccessible depuis user code) — cf §2.7 nouvelle.
 
-**Action** : créer 8-10 nouveaux samples `compile_fail/`. ~1 jour.
+**Codes audit V1 qui n'existent pas** (corrections de doc) :
+- `E0294` est déjà couvert (`bounds/index_negative.axle`).
+- `E0702` / `E0706` ne sont **pas** définis dans `error/msg/*.rs` — uniquement mentionnés dans les commentaires de `unsupported_features.rs`.
+
+### 2.7 — Dead diagnostics (def_error! sans émetteur ou émetteur inaccessible)
+
+**Status** : 6 codes E définis sans path utilisateur. Soit retirer la définition, soit câbler/réparer l'émetteur. Aucun sample ne peut être écrit avant l'une des deux décisions.
+
+- `E0290` `vec_outside_numeric_ctx` (`types.rs:99`) — jamais émis.
+- `E0295` `index_unprovable` (`bounds.rs:20`) — jamais émis ; `range_check` accepte silencieusement.
+- `E0508` `refcount_imbalance` — défini, mais `__retain`/`__release` ne sont pas exposés en user code.
+- `E0509` `spawn_borrows_caller_local` — émis seulement depuis HIR synthétique ; le parser ne génère pas le pattern via syntaxe user (pas de `&i32` type).
+- `E0700` `lambda_not_implemented` — sema visit_expr le déclenche, mais le parser de lambdas et leur type-check rejettent avant que `HirExprKind::Lambda` atteigne `UnsupportedCheck`.
+- `E0705` `nested_type_not_implemented` — fire sur `NestedItemRef::Type`, jamais construit (`stmt/mod.rs:132` route les decls nested → `error_placeholder`).
+
+**Action** : décision par code, soit retirer le `def_error!`, soit corriger le pipeline pour atteindre le check. ~2 jours.
 
 ---
 
@@ -252,13 +273,13 @@ E0706 top-level global from fn           ← SEMA J2 (dead)
 
 ## 3. Plan d'enrichissement par phases
 
-### Phase 1 — Cheap wins, couverture de surface (~3 jours)
+### Phase 1 — Cheap wins, couverture de surface — **DONE (en partie)**
 
-| Fichier | Action | Effort |
+| Fichier | Action | Statut |
 |---------|--------|--------|
-| `tests/samples/compile_fail/` | Ajouter 8-10 nouveaux samples (cf §2.6) | 1 j |
-| `crates/axle_sema/tests/invariants.rs` | Ajouter 6 nouveaux invariants triviaux | 1 j |
-| `crates/axle_runtime/tests/` | Ajouter unit tests (arena, refcount, exception) | 1 j |
+| `tests/samples/compile_fail/` | 6 nouveaux samples (E0504/E0505/E0510/E0701/E0703/E0704) | DONE |
+| `crates/axle_sema/tests/invariants.rs` | 4 nouveaux invariants | DONE (4/6) |
+| `crates/axle_runtime/tests/` | Integration tests arena + refcount | DONE (2/3, exception pending) |
 
 ### Phase 2 — Samples ciblés (~3 jours)
 
@@ -283,9 +304,9 @@ tests/samples/compile_pass/builtins/
 ├── println_bool_false.axle           (BUGS B-05)
 ```
 
-### Phase 3 — Nouveaux invariants cross-pass (~3 jours)
+### Phase 3 — Nouveaux invariants cross-pass — **PARTIAL**
 
-Implémenter les 6-8 invariants listés en §2.5.
+4 invariants ajoutés ce sprint (cf §2.5). 12 invariants encore listés comme manquants. Effort restant : 2-3 jours.
 
 ### Phase 4 — Snapshot insta (~4 jours)
 
@@ -298,9 +319,9 @@ Implémenter les 6-8 invariants listés en §2.5.
 
 Voir §2.1.
 
-### Phase 6 — Fuzzing (~3 jours setup)
+### Phase 6 — Fuzzing — **DONE**
 
-Voir §2.3.
+3 targets (`fuzz_parse`, `fuzz_sema`, `fuzz_codegen`), corpus seedé, pipeline GitLab planifié. Voir §2.3.
 
 ### Phase 7 — Property-based (~5 jours)
 
@@ -333,11 +354,11 @@ Chaque batch doit :
 |----------|------:|----------------:|----------------:|
 | Couverture line totale | 63 % | 70 % | 85 % |
 | Couverture branch | 50 % | 60 % | 75 % |
-| `compile_fail/` samples | 70 | 80 | 100 |
+| `compile_fail/` samples | 35 | 45 | 70 |
 | `compile_pass/` samples | 320 | 340 | 400 |
-| Cross-pass invariants | 9 | 17 | 25 |
+| Cross-pass invariants | 13 | 17 | 25 |
 | Concurrency fixtures | 0 | 0 | 10 |
-| Fuzz hours/week | 0 | 0 | 24 |
+| Fuzz hours/week | ~10 min × 3 targets / day (CI cron) | id. | tunable via `FUZZ_MAX_TOTAL_TIME` |
 | Snapshot tests | 0 | 0 | 200 |
 | Memory leak (valgrind) suites | 0 | 0 | 10 |
 | LSP protocol tests | 0 | 0 | 15 |
