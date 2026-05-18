@@ -1,0 +1,277 @@
+//! Statement-side pretty-printing for [`super::pretty_hir`].
+
+use super::super::pretty_type;
+use super::expr::{expr_to_str, write_expr};
+use axle_hir::{
+    HirBlock, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt,
+    HirProgram, HirStmt, HirStmtKind, HirSuperCall, HirSwitchStmt, HirTryCatchStmt,
+    HirVariableDecl, HirWhileStmt,
+};
+use std::fmt::Write;
+
+pub(super) fn write_block(out: &mut String, program: &HirProgram, block: &HirBlock, indent: usize) {
+    for stmt in &block.stmts {
+        write_stmt(out, program, stmt, indent);
+    }
+    if let Some(result) = &block.result {
+        write_indent(out, indent);
+        let _ = writeln!(out, "= {}", expr_to_str(program, result));
+    }
+}
+
+pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt, indent: usize) {
+    match &stmt.kind {
+        HirStmtKind::VariableDecl(v) => write_variable_decl(out, program, v, indent),
+        HirStmtKind::Expression(e) => {
+            write_indent(out, indent);
+            let _ = writeln!(out, "{};", expr_to_str(program, e));
+        }
+        HirStmtKind::Return(opt) => {
+            write_indent(out, indent);
+            match opt {
+                Some(e) => {
+                    let _ = writeln!(out, "return {};", expr_to_str(program, e));
+                }
+                None => out.push_str("return;\n"),
+            }
+        }
+        HirStmtKind::If(i) => write_if(out, program, i, indent),
+        HirStmtKind::While(w) => write_while(out, program, w, indent),
+        HirStmtKind::DoWhile(dw) => write_do_while(out, program, dw, indent),
+        HirStmtKind::ForLoop(fl) => write_for_loop(out, program, fl, indent),
+        HirStmtKind::ForOf(f) => write_for_of(out, program, f, indent),
+        HirStmtKind::ForIn(f) => write_for_in(out, program, f, indent),
+        HirStmtKind::Switch(s) => write_switch(out, program, s, indent),
+        HirStmtKind::Break => {
+            write_indent(out, indent);
+            out.push_str("break;\n");
+        }
+        HirStmtKind::Continue => {
+            write_indent(out, indent);
+            out.push_str("continue;\n");
+        }
+        HirStmtKind::Throw(e) => {
+            write_indent(out, indent);
+            let _ = writeln!(out, "throw {};", expr_to_str(program, e));
+        }
+        HirStmtKind::TryCatch(t) => write_try_catch(out, program, t, indent),
+        HirStmtKind::TryResources(_) => {
+            write_indent(out, indent);
+            out.push_str("try-with-resources { … }\n");
+        }
+        HirStmtKind::Synchronized(s) => {
+            write_indent(out, indent);
+            let lock = s
+                .lock
+                .as_ref()
+                .map(|e| expr_to_str(program, e))
+                .unwrap_or_else(|| "self".into());
+            let _ = writeln!(out, "synchronized ({}) {{", lock);
+            write_block(out, program, &s.body, indent + 2);
+            write_indent(out, indent);
+            out.push_str("}\n");
+        }
+        HirStmtKind::Defer(inner) => {
+            write_indent(out, indent);
+            out.push_str("defer\n");
+            write_stmt(out, program, inner, indent + 2);
+        }
+        HirStmtKind::Free(e) => {
+            write_indent(out, indent);
+            let _ = writeln!(out, "free({});", expr_to_str(program, e));
+        }
+        HirStmtKind::SuperCall(s) => write_super_call(out, program, s, indent),
+        HirStmtKind::Block(b) => {
+            write_indent(out, indent);
+            out.push_str("{\n");
+            write_block(out, program, b, indent + 2);
+            write_indent(out, indent);
+            out.push_str("}\n");
+        }
+        HirStmtKind::ArrayFill(_) => {
+            write_indent(out, indent);
+            out.push_str("<array-fill idiom>\n");
+        }
+        HirStmtKind::ArrayCopy(_) => {
+            write_indent(out, indent);
+            out.push_str("<array-copy idiom>\n");
+        }
+        HirStmtKind::Unset(id) => {
+            write_indent(out, indent);
+            let _ = writeln!(out, "<unset local#{}>", id.0);
+        }
+        HirStmtKind::NestedItem(_) => {
+            write_indent(out, indent);
+            out.push_str("<nested-item>\n");
+        }
+        HirStmtKind::Error => {
+            write_indent(out, indent);
+            out.push_str("<stmt-error>\n");
+        }
+    }
+}
+
+fn write_variable_decl(out: &mut String, program: &HirProgram, v: &HirVariableDecl, indent: usize) {
+    write_indent(out, indent);
+    let kw = match v.mutability {
+        axle_common::Mutability::Mutable => "let",
+        axle_common::Mutability::Const => "const",
+    };
+    let _ = write!(
+        out,
+        "{} {} : {}",
+        kw,
+        v.name,
+        pretty_type(&program.types, &v.ty)
+    );
+    if let Some(init) = &v.init {
+        let _ = write!(out, " = {}", expr_to_str(program, init));
+    }
+    out.push_str(";\n");
+}
+
+fn write_if(out: &mut String, program: &HirProgram, i: &HirIfStmt, indent: usize) {
+    write_indent(out, indent);
+    let _ = writeln!(out, "if ({}) {{", expr_to_str(program, &i.condition));
+    write_block(out, program, &i.then_block, indent + 2);
+    write_indent(out, indent);
+    out.push('}');
+    if let Some(else_b) = &i.else_block {
+        out.push_str(" else {\n");
+        write_block(out, program, else_b, indent + 2);
+        write_indent(out, indent);
+        out.push('}');
+    } else if let Some(else_if) = &i.else_if {
+        out.push_str(" else\n");
+        write_stmt(out, program, else_if, indent);
+        return;
+    }
+    out.push('\n');
+}
+
+fn write_while(out: &mut String, program: &HirProgram, w: &HirWhileStmt, indent: usize) {
+    write_indent(out, indent);
+    let _ = writeln!(out, "while ({}) {{", expr_to_str(program, &w.condition));
+    write_block(out, program, &w.body, indent + 2);
+    write_indent(out, indent);
+    out.push_str("}\n");
+}
+
+fn write_do_while(out: &mut String, program: &HirProgram, dw: &HirDoWhileStmt, indent: usize) {
+    write_indent(out, indent);
+    out.push_str("do {\n");
+    write_block(out, program, &dw.body, indent + 2);
+    write_indent(out, indent);
+    let _ = writeln!(out, "}} while ({});", expr_to_str(program, &dw.condition));
+}
+
+fn write_for_loop(out: &mut String, program: &HirProgram, fl: &HirForLoopStmt, indent: usize) {
+    write_indent(out, indent);
+    out.push_str("for (");
+    if let Some(init) = &fl.init {
+        let mut init_buf = String::new();
+        write_stmt(&mut init_buf, program, init, 0);
+        out.push_str(init_buf.trim_end().trim_end_matches(';'));
+    }
+    out.push_str("; ");
+    if let Some(c) = &fl.condition {
+        out.push_str(&expr_to_str(program, c));
+    }
+    out.push_str("; ");
+    if let Some(u) = &fl.update {
+        out.push_str(&expr_to_str(program, u));
+    }
+    out.push_str(") {\n");
+    write_block(out, program, &fl.body, indent + 2);
+    write_indent(out, indent);
+    out.push_str("}\n");
+}
+
+fn write_for_of(out: &mut String, program: &HirProgram, f: &HirForOfStmt, indent: usize) {
+    write_indent(out, indent);
+    let _ = writeln!(
+        out,
+        "for {} of {} {{",
+        for_pattern_to_str(&f.pattern),
+        expr_to_str(program, &f.iterable),
+    );
+    write_block(out, program, &f.body, indent + 2);
+    write_indent(out, indent);
+    out.push_str("}\n");
+}
+
+fn write_for_in(out: &mut String, program: &HirProgram, f: &HirForInStmt, indent: usize) {
+    write_indent(out, indent);
+    let _ = writeln!(
+        out,
+        "for {} in {} {{",
+        for_pattern_to_str(&f.pattern),
+        expr_to_str(program, &f.iterable),
+    );
+    write_block(out, program, &f.body, indent + 2);
+    write_indent(out, indent);
+    out.push_str("}\n");
+}
+
+fn write_switch(out: &mut String, program: &HirProgram, s: &HirSwitchStmt, indent: usize) {
+    write_indent(out, indent);
+    let _ = writeln!(out, "switch ({}) {{", expr_to_str(program, &s.value));
+    for case in &s.cases {
+        write_indent(out, indent + 2);
+        out.push_str("case ");
+        for (i, v) in case.values.iter().enumerate() {
+            if i > 0 {
+                out.push_str(" | ");
+            }
+            write_expr(out, program, v);
+        }
+        out.push_str(":\n");
+        write_block(out, program, &case.body, indent + 4);
+    }
+    if let Some(d) = &s.default {
+        write_indent(out, indent + 2);
+        out.push_str("default:\n");
+        write_block(out, program, d, indent + 4);
+    }
+    write_indent(out, indent);
+    out.push_str("}\n");
+}
+
+fn write_try_catch(out: &mut String, program: &HirProgram, t: &HirTryCatchStmt, indent: usize) {
+    write_indent(out, indent);
+    out.push_str("try {\n");
+    write_block(out, program, &t.try_block, indent + 2);
+    for catch in &t.catches {
+        write_indent(out, indent);
+        let _ = writeln!(
+            out,
+            "}} catch ({} {}) {{",
+            pretty_type(&program.types, &catch.exception_type),
+            catch.variable_name,
+        );
+        write_block(out, program, &catch.body, indent + 2);
+    }
+    write_indent(out, indent);
+    out.push_str("}\n");
+}
+
+fn write_super_call(out: &mut String, program: &HirProgram, s: &HirSuperCall, indent: usize) {
+    write_indent(out, indent);
+    out.push_str("super(");
+    let args: Vec<String> = s.args.iter().map(|a| expr_to_str(program, a)).collect();
+    out.push_str(&args.join(", "));
+    out.push_str(");\n");
+}
+
+fn for_pattern_to_str(p: &HirForPattern) -> String {
+    match p {
+        HirForPattern::Identifier(id) => format!("local#{}", id.0),
+        HirForPattern::Destructure(_) => "(destructure)".into(),
+    }
+}
+
+pub(super) fn write_indent(out: &mut String, indent: usize) {
+    for _ in 0..indent {
+        out.push(' ');
+    }
+}

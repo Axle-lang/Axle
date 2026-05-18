@@ -6,17 +6,28 @@
 //! 3. Semantic analysis (type checking, name resolution)
 //! 4. Memory safety analysis
 //! 5. Code generation (AST → LLVM IR)
+//!
+//! Internal split:
+//! - this file: pipeline options, embedded stdlib metadata cache,
+//!   `run_analysis_pipeline` (passes 1-4), small convenience entry
+//!   points (`run_pipeline*`, `run_check_pipeline*`), and the
+//!   `analyze_capturing` test-facing driver.
+//! - [`emit`]: output-artefact emission (`EmitKind`,
+//!   `compile_to_binary*`, `compile_emit_with_opts`). Re-exported
+//!   here so the public path `axle_cli::pipeline::EmitKind` stays
+//!   unchanged.
+
+mod emit;
+
+pub use emit::{compile_emit_with_opts, compile_to_binary, compile_to_binary_with_opts, EmitKind};
 
 use crate::errors;
 use axle_ast::Program;
-use axle_codegen;
 use axle_codegen::{OptLevel, TargetSpec};
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 use axle_lexer::tokenize_with_source;
-use axle_parser;
-use axle_sema;
 use axle_sema::AnalyzeOptions;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -96,7 +107,7 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
 /// `Ok((program, hir))` if all passes succeed
 /// `Err(())` if any pass fails (errors already printed to stderr)
 #[allow(clippy::result_unit_err)]
-fn run_analysis_pipeline(
+pub(super) fn run_analysis_pipeline(
     source: &str,
     path: &str,
     opts: PipelineOptions,
@@ -164,6 +175,18 @@ fn run_analysis_pipeline(
     Ok((program, hir))
 }
 
+/// Build a `Compiler` configured with the per-invocation pipeline
+/// options (opt level + optional cross-compilation target).
+/// Centralised so every emit path applies the same configuration —
+/// adding a new knob only requires editing this one helper.
+pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen::Compiler {
+    let mut compiler = axle_codegen::Compiler::new(path).with_opt_level(opts.opt_level);
+    if let Some(target) = opts.target.clone() {
+        compiler = compiler.with_target(target);
+    }
+    compiler
+}
+
 /// Run the complete compilation pipeline.
 ///
 /// Executes passes 1-5 (lex, parse, sema, safety, codegen).
@@ -176,18 +199,6 @@ fn run_analysis_pipeline(
 /// # Returns
 /// `Ok(ir)` if compilation succeeds (LLVM IR as string)
 /// `Err(())` if any pass fails (errors already printed to stderr)
-/// Build a `Compiler` configured with the per-invocation pipeline
-/// options (opt level + optional cross-compilation target).
-/// Centralised so every emit path applies the same configuration —
-/// adding a new knob only requires editing this one helper.
-fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen::Compiler {
-    let mut compiler = axle_codegen::Compiler::new(path).with_opt_level(opts.opt_level);
-    if let Some(target) = opts.target.clone() {
-        compiler = compiler.with_target(target);
-    }
-    compiler
-}
-
 #[allow(clippy::result_unit_err)]
 pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
     run_pipeline_with_opts(source, path, PipelineOptions::default())
@@ -250,9 +261,6 @@ pub enum AnalysisOutcome {
 }
 
 pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
-    use axle_diagnostics::SourceMap;
-    use axle_lexer::tokenize_with_source;
-
     let mut source_map = SourceMap::new();
     let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
 
@@ -275,174 +283,6 @@ pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
         Ok(_) => AnalysisOutcome::Passed,
         Err(es) => AnalysisOutcome::Sema(es),
     }
-}
-
-/// Compile directly to a binary without IR string round-trip.
-///
-/// Executes passes 1-5 (lex, parse, sema, safety, codegen) and emits to binary directly.
-/// This avoids parsing errors from IR export/import cycles.
-///
-/// # Arguments
-/// * `source` - Raw Axle source code
-/// * `path` - File path (for error reporting)
-/// * `output` - Output binary path
-///
-/// # Returns
-/// `Ok(())` if compilation succeeds
-/// `Err(())` if any pass fails (errors already printed to stderr)
-#[allow(clippy::result_unit_err)]
-pub fn compile_to_binary(source: &str, path: &str, output: &str) -> Result<(), ()> {
-    compile_to_binary_with_opts(source, path, output, PipelineOptions::default())
-}
-
-/// Variant of [`compile_to_binary`] that accepts pipeline knobs.
-#[allow(clippy::result_unit_err)]
-pub fn compile_to_binary_with_opts(
-    source: &str,
-    path: &str,
-    output: &str,
-    opts: PipelineOptions,
-) -> Result<(), ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path, opts.clone())?;
-
-    // Pass 5: Code generation and emit directly to binary
-    let output_path = std::path::PathBuf::from(output);
-    match make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path) {
-        Ok(()) => Ok(()),
-        Err(codegen_errors) => {
-            errors::print_codegen_errors(path, source, &codegen_errors);
-            Err(())
-        }
-    }
-}
-
-/// What artefact `axle build --emit=…` should produce. The default
-/// (`Binary`) preserves the legacy pipeline.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum EmitKind {
-    #[default]
-    Binary,
-    Llvm,
-    Bitcode,
-    /// Native assembly text (`.s`).
-    Asm,
-    /// Native object file (`.o` / `.obj`), pre-link.
-    Object,
-    Hir,
-    /// AST debug dump (provisional `{:#?}` — same shape as `Hir`).
-    Ast,
-}
-
-/// Run the pipeline up to codegen and write the chosen artefact to
-/// `output`. Replaces the binary-only path when the user passes
-/// `--emit={llvm,bitcode,hir}`.
-#[allow(clippy::result_unit_err)]
-pub fn compile_emit_with_opts(
-    source: &str,
-    path: &str,
-    output: &str,
-    emit: EmitKind,
-    opts: PipelineOptions,
-) -> Result<(), ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path, opts.clone())?;
-
-    match emit {
-        EmitKind::Binary => {
-            let output_path = std::path::PathBuf::from(output);
-            match make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path) {
-                Ok(()) => Ok(()),
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    Err(())
-                }
-            }
-        }
-        EmitKind::Llvm => {
-            let ir = match make_compiler(path, &opts).compile_hir_to_ir_str(&hir) {
-                Ok(ir) => ir,
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    return Err(());
-                }
-            };
-            std::fs::write(output, ir).map_err(|e| {
-                eprintln!("error: failed to write {}: {}", output, e);
-            })
-        }
-        EmitKind::Bitcode => {
-            let bytes = match make_compiler(path, &opts).compile_hir_to_bitcode(&hir) {
-                Ok(bytes) => bytes,
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    return Err(());
-                }
-            };
-            std::fs::write(output, bytes).map_err(|e| {
-                eprintln!("error: failed to write {}: {}", output, e);
-            })
-        }
-        EmitKind::Hir => {
-            let dump = axle_sema::pretty::pretty_hir(&hir);
-            std::fs::write(output, dump).map_err(|e| {
-                eprintln!("error: failed to write {}: {}", output, e);
-            })
-        }
-        EmitKind::Asm => {
-            let output_path = std::path::PathBuf::from(output);
-            match make_compiler(path, &opts).compile_hir_to_asm(&hir, &output_path) {
-                Ok(()) => Ok(()),
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    Err(())
-                }
-            }
-        }
-        EmitKind::Object => {
-            let output_path = std::path::PathBuf::from(output);
-            match make_compiler(path, &opts).compile_hir_to_object(&hir, &output_path) {
-                Ok(()) => Ok(()),
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    Err(())
-                }
-            }
-        }
-        EmitKind::Ast => {
-            // `--emit=ast` runs only through lex+parse. Re-parse here
-            // so the ast pretty-print matches the analysis pipeline's
-            // input even when the analysis above filtered nothing.
-            let dump = match emit_ast(source, path) {
-                Ok(dump) => dump,
-                Err(()) => return Err(()),
-            };
-            std::fs::write(output, dump).map_err(|e| {
-                eprintln!("error: failed to write {}: {}", output, e);
-            })
-        }
-    }
-}
-
-/// Run the lex + parse phases and return a pretty-printed AST as a
-/// debug dump. Errors are surfaced through the standard pipeline
-/// diagnostic path.
-fn emit_ast(source: &str, path: &str) -> Result<String, ()> {
-    let mut source_map = SourceMap::new();
-    let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
-    let tokens = match tokenize_with_source(source, source_id) {
-        Ok(tokens) => tokens,
-        Err(lex_errors) => {
-            errors::print_lex_errors(path, source, &lex_errors);
-            return Err(());
-        }
-    };
-    let program = match axle_parser::parse(tokens) {
-        Ok(program) => program,
-        Err(parse_errors) => {
-            errors::print_parse_errors(path, source, &parse_errors);
-            return Err(());
-        }
-    };
-    Ok(format!("{:#?}\n", program))
 }
 
 #[cfg(test)]

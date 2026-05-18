@@ -1,0 +1,182 @@
+//! Wrapper-peeling helpers on [`HirType`].
+//!
+//! All four methods preserve the exhaustive-match discipline (no `_`
+//! arm) so adding a new `HirType` variant forces a compile-time
+//! decision per peeler.
+
+use super::HirType;
+
+impl HirType {
+    /// Recursively strip every memory-aware pointer wrapper
+    /// (`HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef`) and
+    /// return the addressable root underneath — typically `User`,
+    /// `Array`, `Tuple`, `Nullable`, or a primitive. **Does not
+    /// peel `Nullable`**: that is a value-level option carrying
+    /// its own runtime tag, not a memory indirection. Callers
+    /// that need to look through `Nullable` (e.g. RTTI on
+    /// `Nullable<Foo>` to recover the class id) should recurse
+    /// into the inner type explicitly after calling this method.
+    pub fn peel_to_addressable_root(&self) -> &HirType {
+        match self {
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::Borrow(inner)
+            | HirType::ArenaRef(inner, _) => inner.peel_to_addressable_root(),
+            // Every other variant is the addressable root: an
+            // exhaustive list — wildcard would silently absorb
+            // future variants and break the strict workspace lint.
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::Error
+            | HirType::TypeParam(_) => self,
+        }
+    }
+
+    /// Strip exactly one pointer wrapper (`HeapOwned` / `HeapShared`
+    /// / `Borrow` / `ArenaRef`). Returns `None` for non-pointer
+    /// types — including `Nullable`, which is a value-level option
+    /// rather than a memory wrapper.
+    pub fn peel_pointer(&self) -> Option<&HirType> {
+        match self {
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::Borrow(inner)
+            | HirType::ArenaRef(inner, _) => Some(inner),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::Error
+            | HirType::TypeParam(_) => None,
+        }
+    }
+
+    /// Peel through pointer / `Nullable` wrappers and return the
+    /// innermost `Array { elem, size }` variant itself (not the
+    /// element type — call [`HirType::peel_indexable`] for that, or
+    /// pattern-match the returned `&HirType::Array { .. }` to read
+    /// `size`). Buffer pointer wrappers (`HeapOwned<Array<T>>`,
+    /// `Borrow<Array<T>>`, …) are transparent.
+    pub fn peel_array(&self) -> Option<&HirType> {
+        match self {
+            HirType::Array { .. } => Some(self),
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::Borrow(inner)
+            | HirType::Nullable(inner) => inner.peel_array(),
+            HirType::ArenaRef(inner, _) => inner.peel_array(),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::Error
+            | HirType::TypeParam(_) => None,
+        }
+    }
+
+    /// Element type of an indexable value: array element, or the
+    /// element type behind a pointer wrapper. `Heap<Array<T>>` and
+    /// `Heap<T>` both peel to `T` — `malloc<T>(count)` produces the
+    /// latter, `T[count]` the former, and indexing wants `T` either
+    /// way. Peels through `Nullable` wrappers.
+    pub fn peel_indexable(&self) -> Option<&HirType> {
+        match self {
+            HirType::Array { elem, .. } => Some(elem),
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::Borrow(inner)
+            | HirType::ArenaRef(inner, _) => Some(match inner.as_ref() {
+                HirType::Array { elem, .. } => elem,
+                inner_ty @ (HirType::I8
+                | HirType::I16
+                | HirType::I32
+                | HirType::I64
+                | HirType::F32
+                | HirType::F64
+                | HirType::Bool
+                | HirType::Char
+                | HirType::Unit
+                | HirType::String
+                | HirType::ArenaRef(..)
+                | HirType::HeapOwned(_)
+                | HirType::HeapShared(_)
+                | HirType::Borrow(_)
+                | HirType::Tuple(_)
+                | HirType::Function(_)
+                | HirType::Future(_)
+                | HirType::AsyncFuture(_)
+                | HirType::Nullable(_)
+                | HirType::Range(_)
+                | HirType::Vec { .. }
+                | HirType::User(_)
+                | HirType::Error
+                | HirType::TypeParam(_)) => inner_ty,
+            }),
+            HirType::Nullable(inner) => inner.peel_indexable(),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::Error
+            | HirType::TypeParam(_) => None,
+        }
+    }
+}

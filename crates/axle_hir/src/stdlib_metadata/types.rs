@@ -1,0 +1,277 @@
+//! Shape definitions for the on-disk stdlib metadata blob.
+//!
+//! Pure data — no logic. Every type round-trips through bincode via
+//! the derived serde impls. Methods on [`StdlibMetadata`] live in
+//! [`super`] (lookups + builders / defaults).
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+/// Current on-disk schema version. Increment on any breaking
+/// change to the shapes below.
+pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+
+/// Top-level container — everything `axle.exe` needs to know about
+/// its stdlib, bincode-serialized into a single blob.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StdlibMetadata {
+    /// See `CURRENT_SCHEMA_VERSION`.
+    pub schema_version: u32,
+    /// All compiled stdlib modules, keyed by module path
+    /// (`"std/io"`, `"std/system"`, …).
+    pub modules: Vec<StdlibModule>,
+    /// The prelude — fns and types auto-imported into every user
+    /// file.
+    pub prelude: PreludeSpec,
+    /// Compiler-lowered intrinsics by role (e.g.
+    /// `InternalRole::SpawnTask` → `"std/concurrent::__spawn_task"`).
+    pub internal_functions: HashMap<InternalRole, QualifiedName>,
+    /// Lazy O(1) class lookup index, built on first call to
+    /// [`StdlibMetadata::find_class_any_module`]. The naive linear scan was
+    /// O(M × C) and called per `use` declaration during sema.
+    /// Cached as `(module_idx, class_idx)` because returning
+    /// `&HirClassExport` directly would borrow from `self.modules`
+    /// and conflict with the cell's interior borrow on first init.
+    ///
+    /// `serde(skip)` keeps the serialized blob unchanged — the
+    /// index is derived state, not authoritative.
+    #[serde(skip)]
+    pub(super) class_index: OnceLock<HashMap<String, (usize, usize)>>,
+}
+
+/// One module's worth of metadata.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StdlibModule {
+    /// E.g. `"std/io"`.
+    pub path: String,
+    /// Functions, types, classes declared in this module.
+    pub hir: HirModuleExport,
+}
+
+/// Export view of one HIR module. Deliberately flat and
+/// tree-allocation-free — the full bodies of non-native functions
+/// live inside `stdlib.bc`, not here.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HirModuleExport {
+    pub types: Vec<HirTypeExport>,
+    pub functions: Vec<HirFunctionExport>,
+    pub classes: Vec<HirClassExport>,
+}
+
+/// A type declared in a stdlib module (`struct`, `enum`,
+/// `type` alias, …).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirTypeExport {
+    pub name: String,
+    pub kind: HirTypeExportKind,
+}
+
+/// Flavour of a declared type.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum HirTypeExportKind {
+    /// Struct with named fields.
+    Struct { fields: Vec<(String, HirTypeRef)> },
+    /// Enum with positional variants.
+    Enum { variants: Vec<String> },
+    /// Type alias to another type.
+    Alias { target: HirTypeRef },
+    /// Opaque: user code never sees the inside — e.g. runtime
+    /// handles represented as `i64` or `i32`.
+    Opaque,
+}
+
+/// A class declared in a stdlib module, carrying its method
+/// table.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct HirClassExport {
+    pub name: String,
+    /// Declared fields with their visibility.
+    pub fields: Vec<HirFieldExport>,
+    /// Method names that live in the module's `functions` list
+    /// under the mangled name `ClassName.methodName`.
+    pub methods: Vec<String>,
+    /// Classes this one extends (transitively — first entry is
+    /// the immediate parent).
+    pub extends: Vec<String>,
+    /// Interfaces it implements.
+    pub implements: Vec<String>,
+    /// Parameter types of the explicit `constructor(args) { … }`
+    /// declared on the class, in source order. Empty for classes
+    /// without an explicit constructor — the user-compilation sema
+    /// then falls back to a zero-arg synthetic ctor (or, legacy,
+    /// to a factory-derived signature).
+    ///
+    /// `#[serde(default)]` so old `stdlib_meta.bin` blobs without
+    /// this field deserialise as "no explicit ctor" rather than
+    /// failing the schema check.
+    #[serde(default)]
+    pub ctor_params: Vec<HirTypeRef>,
+    /// Type parameter names declared on the class (e.g.
+    /// `["T"]` for `class ArrayList<T>`, `["K", "V"]` for
+    /// `class HashMap<K, V>`). Empty for non-generic classes.
+    ///
+    /// When non-empty, the class is generic and its `methods`
+    /// table is **uninstantiated** — codegen must mangle FFI
+    /// call-sites through
+    /// [`axle_common::abi::stdlib_symbol::mangle_generic_method`]
+    /// with the per-call concrete `T` collapsed to its mono
+    /// dimension (see `HirType::mono_dimension`).
+    ///
+    /// `#[serde(default)]` so legacy `stdlib_meta.bin` blobs
+    /// without this field deserialise as "non-generic".
+    #[serde(default)]
+    pub generic_params: Vec<String>,
+}
+
+/// Field of a struct or class, with visibility.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirFieldExport {
+    pub name: String,
+    pub ty: HirTypeRef,
+    pub visibility: Visibility,
+}
+
+/// Function signature as exposed to sema / codegen.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirFunctionExport {
+    /// Axle-visible name (`"println"`, `"File.readAll"`, …).
+    pub name: String,
+    pub params: Vec<HirTypeRef>,
+    pub return_type: HirTypeRef,
+    /// Fully-qualified exception names the function declares.
+    pub throws: Vec<String>,
+    /// `true` for declarations backed by a `#[axle_native]` FFI
+    /// symbol. Non-native fns (factories, glue) are compiled into
+    /// `stdlib.bc`.
+    pub is_native: bool,
+    /// Mangled `extern "C"` symbol — present iff `is_native`.
+    pub ffi_symbol: Option<String>,
+    pub visibility: Visibility,
+}
+
+/// Visibility of a class member or a module-level declaration.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Visibility {
+    #[default]
+    Public,
+    Protected,
+    Private,
+}
+
+/// Shallow reference to an Axle type. Covers every shape that
+/// can appear in a function signature, a field type, or a type
+/// alias target. Nested structure is preserved but the `User`
+/// variant is a plain name — resolution back to a
+/// `HirTypeExport` happens lazily via `StdlibMetadata::lookup_type`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum HirTypeRef {
+    Void,
+    Bool,
+    I8,
+    I16,
+    I32,
+    I64,
+    F32,
+    F64,
+    Char,
+    String,
+    /// Reference to a named type by fully-qualified name
+    /// (`"std/io::File"`). Loaders resolve against
+    /// `StdlibMetadata::lookup_type` on demand.
+    User(String),
+    /// Heap-allocated owning pointer.
+    HeapOwned(Box<HirTypeRef>),
+    /// Reference-counted shared pointer.
+    HeapShared(Box<HirTypeRef>),
+    /// Arena-allocated borrow.
+    ArenaRef(Box<HirTypeRef>),
+    /// Non-owning borrow (compiler-inferred lifetime).
+    Borrow(Box<HirTypeRef>),
+    /// Nullable wrapper — `null` is a valid inhabitant.
+    Nullable(Box<HirTypeRef>),
+    /// Fixed-size or dynamic array.
+    Array {
+        elem: Box<HirTypeRef>,
+        /// `Some(n)` for statically-sized, `None` for dynamic.
+        size: Option<u64>,
+    },
+    /// Positional tuple.
+    Tuple(Vec<HirTypeRef>),
+    /// Half-open or closed range.
+    Range(Box<HirTypeRef>),
+    /// Async value.
+    Future(Box<HirTypeRef>),
+    AsyncFuture(Box<HirTypeRef>),
+    /// Reference to a generic type parameter declared on the
+    /// enclosing class (e.g. `T` in `class ArrayList<T>`). `idx`
+    /// is the position in the class's `generic_params` list.
+    /// User-compilation sema substitutes this with the concrete
+    /// type arg at each instantiation site.
+    TypeParam(u32),
+}
+
+/// Prelude — the subset auto-imported into every user file.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PreludeSpec {
+    /// Free function name → where it comes from.
+    pub free_functions: HashMap<String, QualifiedName>,
+    /// Type name → module that declares it.
+    pub types: HashMap<String, String>,
+    /// Class name → module path of every "builtin class".
+    /// Sema autoloads each entry (no `use` required) and routes
+    /// any of its methods whose name matches a `BuiltinId`
+    /// through the codegen's typed-variadic dispatch instead of
+    /// per-type FFI symbols. Side effect : those builtin names
+    /// are hidden from bare-name resolution so the only path to
+    /// e.g. `println(x)` is `Console.println(x)`.
+    #[serde(default)]
+    pub builtin_classes: HashMap<String, String>,
+}
+
+/// Fully-qualified pointer to a declaration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QualifiedName {
+    /// Module path — e.g. `"std/io"`.
+    pub module: String,
+    /// Symbol name within the module.
+    pub name: String,
+}
+
+impl QualifiedName {
+    pub fn new(module: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            module: module.into(),
+            name: name.into(),
+        }
+    }
+}
+
+/// Compiler-lowered intrinsic roles. The sema/codegen phases ask
+/// `StdlibMetadata::internal_functions[role]` to find the
+/// fully-qualified stdlib symbol backing a language construct
+/// (`spawn` → `__spawn_task`, `a + b` on strings →
+/// `__string_concat`, …).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum InternalRole {
+    SpawnTask,
+    AwaitFuture,
+    MakeAsyncFuture,
+    StringConcat,
+    StringifyAndConcat,
+    ArrayIndexGet,
+    ArrayIndexSet,
+    RangeExclusive,
+    RangeInclusive,
+    // Runtime primitives exposed as internal roles so AbiResolver can
+    // route them through StdlibMetadata when a custom stdlib overrides them.
+    Throw,
+    Free,
+    ArenaAllocate,
+    ArenaReset,
+    SharedAllocate,
+    SharedFree,
+    RefcountInc,
+    RefcountDec,
+    FutureGet,
+}

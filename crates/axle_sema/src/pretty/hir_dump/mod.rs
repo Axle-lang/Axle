@@ -1,0 +1,312 @@
+//! Compact, indented pretty-printer for an [`HirProgram`].
+//!
+//! Replaces the `format!("{:#?}", hir)` dump the CLI used to emit
+//! for `--emit=hir`. The `Debug` impl produces 10× more lines than
+//! the structural shape warrants (one line per field, per node);
+//! this printer keeps one line per statement / expression and
+//! reuses [`super::pretty_type`] so types read as `Point*` instead
+//! of `HeapOwned(User(TypeId(3)))`.
+//!
+//! Split into:
+//! - this file: program-level entry + type-def + function shape.
+//! - [`stmt`]: every `HirStmtKind` variant.
+//! - [`expr`]: every `HirExprKind` variant + lvalue + op-string
+//!   helpers.
+
+mod expr;
+mod stmt;
+
+use super::pretty_type;
+use axle_hir::{HirFunction, HirProgram, HirTypeDef};
+use std::fmt::Write;
+use stmt::write_block;
+
+/// Pretty-print an entire [`HirProgram`] in a dense, indented shape
+/// suitable for `axle build --emit=hir`. Output is deterministic
+/// and stable across runs (sorted by id where the underlying field
+/// preserves declaration order).
+pub fn pretty_hir(program: &HirProgram) -> String {
+    let mut out = String::new();
+    out.push_str("hir_program {\n");
+
+    if !program.types.is_empty() {
+        out.push_str("  types: [\n");
+        for (id, def) in &program.types {
+            let _ = write!(out, "    TypeId({}): ", id.0);
+            write_type_def(&mut out, program, def);
+            out.push_str(",\n");
+        }
+        out.push_str("  ],\n");
+    }
+
+    if !program.globals.is_empty() {
+        out.push_str("  globals: [\n");
+        for (i, g) in program.globals.iter().enumerate() {
+            let _ = writeln!(
+                out,
+                "    GlobalId({}): {} : {}",
+                i,
+                g.name,
+                pretty_type(&program.types, &g.ty),
+            );
+        }
+        out.push_str("  ],\n");
+    }
+
+    if !program.functions.is_empty() {
+        out.push_str("  functions: [\n");
+        for (i, f) in program.functions.iter().enumerate() {
+            write_function(&mut out, program, i, f);
+        }
+        out.push_str("  ],\n");
+    }
+
+    if !program.lambdas.is_empty() {
+        let _ = writeln!(out, "  lambdas: [{} lambdas]", program.lambdas.len());
+    }
+
+    if !program.strings.is_empty() {
+        out.push_str("  strings: [\n");
+        for (i, s) in program.strings.iter().enumerate() {
+            let _ = writeln!(out, "    StringId({}): {:?}", i, s);
+        }
+        out.push_str("  ],\n");
+    }
+
+    out.push_str("}\n");
+    out
+}
+
+fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
+    match def {
+        HirTypeDef::Struct {
+            name,
+            fields,
+            implements,
+        } => {
+            let _ = write!(out, "Struct {{ name: {:?}, fields: [", name);
+            for (i, f) in fields.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                let _ = write!(out, "{}: {}", f.name, pretty_type(&program.types, &f.ty));
+            }
+            let _ = write!(out, "], implements: {} ifaces }}", implements.len());
+        }
+        HirTypeDef::Class {
+            name,
+            is_abstract,
+            base,
+            fields,
+            methods,
+            type_params,
+            ..
+        } => {
+            let _ = write!(
+                out,
+                "Class {{ name: {:?}{}{}",
+                name,
+                if *is_abstract { " (abstract)" } else { "" },
+                base.map(|b| format!(", base: TypeId({})", b.0))
+                    .unwrap_or_default(),
+            );
+            if !type_params.is_empty() {
+                let _ = write!(out, ", type_params: [{}]", type_params.join(", "));
+            }
+            out.push_str(", fields: [");
+            for (i, f) in fields.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                let _ = write!(out, "{}: {}", f.name, pretty_type(&program.types, &f.ty));
+            }
+            let _ = write!(out, "], methods: [{} fns] }}", methods.len());
+        }
+        HirTypeDef::Interface { name, methods, .. } => {
+            let _ = write!(
+                out,
+                "Interface {{ name: {:?}, methods: [{} sigs] }}",
+                name,
+                methods.len()
+            );
+        }
+        HirTypeDef::Enum { name, variants } => {
+            let _ = write!(
+                out,
+                "Enum {{ name: {:?}, variants: [{}] }}",
+                name,
+                variants
+                    .iter()
+                    .map(|v| v.name.clone())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+        HirTypeDef::Alias { name, target } => {
+            let _ = write!(
+                out,
+                "Alias {{ name: {:?}, target: {} }}",
+                name,
+                pretty_type(&program.types, target)
+            );
+        }
+    }
+}
+
+fn write_function(out: &mut String, program: &HirProgram, idx: usize, f: &HirFunction) {
+    let _ = write!(out, "    {}: ", idx);
+    if f.is_native {
+        out.push_str("native ");
+    }
+    if f.is_async {
+        out.push_str("async ");
+    }
+    let _ = writeln!(out, "{} {{", f.name);
+
+    let params: Vec<String> = f
+        .params
+        .iter()
+        .map(|p| {
+            format!(
+                "{}: {} ({:?})",
+                p.name,
+                pretty_type(&program.types, &p.ty),
+                p.ownership
+            )
+        })
+        .collect();
+    let _ = writeln!(out, "      params: [{}]", params.join(", "));
+    let _ = writeln!(
+        out,
+        "      returns: {}",
+        pretty_type(&program.types, &f.return_type)
+    );
+    if !f.throws.is_empty() {
+        let throws: Vec<String> = f
+            .throws
+            .iter()
+            .map(|t| pretty_type(&program.types, t))
+            .collect();
+        let _ = writeln!(out, "      throws: [{}]", throws.join(", "));
+    }
+    if f.may_throw {
+        out.push_str("      may_throw: true\n");
+    }
+    if f.uses_arena {
+        out.push_str("      uses_arena: true\n");
+    }
+    if !f.body.stmts.is_empty() || f.body.result.is_some() {
+        out.push_str("      body:\n");
+        write_block(out, program, &f.body, 8);
+    }
+    out.push_str("    },\n");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expr::expr_to_str;
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArithOp, FunctionId, HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction,
+        HirFunctionKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
+        HirVariableDecl, InlineHint, LocalId, ParamId, SlotClass,
+    };
+
+    fn lit(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn local_read(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    #[test]
+    fn empty_program_renders_skeleton() {
+        let p = HirProgram::new();
+        let out = pretty_hir(&p);
+        assert_eq!(out, "hir_program {\n}\n");
+    }
+
+    #[test]
+    fn function_with_let_and_return_renders_dense_shape() {
+        let mut p = HirProgram::new();
+        let body = HirBlock::new(
+            vec![
+                HirStmt::new(
+                    HirStmtKind::VariableDecl(HirVariableDecl {
+                        local: LocalId::new(0),
+                        name: "x".into(),
+                        ty: HirType::I32,
+                        init: Some(lit(7)),
+                        mutability: axle_common::Mutability::Mutable,
+                    }),
+                    Span::dummy(),
+                ),
+                HirStmt::new(HirStmtKind::Return(Some(local_read(0))), Span::dummy()),
+            ],
+            Span::dummy(),
+        );
+        let f = HirFunction {
+            kind: HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "f".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "n".into(),
+                ty: HirType::I32,
+                ownership: axle_common::OwnershipKind::Borrowed,
+                span: Span::dummy(),
+                noalias: false,
+                slot_class: SlotClass::default(),
+                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            }],
+            return_type: HirType::I32,
+            body,
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
+            inline_hint: InlineHint::None,
+        };
+        p.push_function(f);
+        let out = pretty_hir(&p);
+        assert!(out.contains("0: f {"));
+        assert!(out.contains("params: [n: i32 (Borrowed)]"));
+        assert!(out.contains("returns: i32"));
+        assert!(out.contains("let x : i32 = 7;"));
+        assert!(out.contains("return local#0;"));
+    }
+
+    #[test]
+    fn arith_renders_infix() {
+        let p = HirProgram::new();
+        let e = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                op: ArithOp::Add,
+                lhs: Box::new(local_read(0)),
+                rhs: Box::new(lit(1)),
+            }),
+        );
+        assert_eq!(expr_to_str(&p, &e), "(local#0 + 1)");
+    }
+}
