@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// Exercises the per-function arena-reset path. The `Box` allocation
+// inside the loop body escapes the inner block (used in the same
+// iteration to compute `total`) but does NOT escape the function —
+// escape analysis promotes it to arena (or stack if profitable),
+// and `emit_arena_reset_if_used` runs at function exit.
+//
+// `cargo test` only verifies that the pipeline accepts the shape +
+// the program exits 0; real "no leak" verification needs the
+// valgrind harness still parked in §2.11 of the test-coverage audit.
+
+class Box {
+    n: i32,
+
+    constructor(v: i32) {
+        this.n = v;
+    }
+}
+
+fn iter(n: i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        let b : Box = new Box(i);
+        total = total + b.n;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let s : i32 = iter(10);
+    Console.println(s);
+    if (s != 45) { return 1; }
+    return 0;
+}

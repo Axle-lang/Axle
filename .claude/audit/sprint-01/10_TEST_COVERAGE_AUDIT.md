@@ -284,27 +284,32 @@ crates/axle_codegen/tests/ir_snapshots/
 | `crates/axle_sema/tests/invariants.rs` | 4 nouveaux invariants | DONE (4/6) |
 | `crates/axle_runtime/tests/` | Integration tests arena + refcount | DONE (2/3, exception pending) |
 
-### Phase 2 — Samples ciblés (~3 jours)
+### Phase 2 — Samples ciblés (~3 jours) — **PARTIAL**
 
-Pour chaque fix de BUGS / MEMORY top-10, ajouter le sample correspondant :
+Audit verifié sample-par-sample : la plupart sont bloqués sur des fixes pas encore livrés (MEMORY A-02/A-03 drop insertion, BUGS C-04 exception field roundtrip, BUGS B-07 inherited field access). Ajoutés ce sprint :
 
 ```
 tests/samples/compile_pass/memory/
-├── string_no_leak.axle              (BUGS G-01)
-├── shared_dtor_called.axle           (BUGS G-02/G-03)
-├── arena_reset_no_leak.axle          (MEMORY C-04)
-├── exception_message_preserved.axle  (BUGS C-04)
-├── clean_vs_throw_same_order.axle    (BUGS H-01)
-├── refcount_concurrent_drop.axle     (MEMORY H-05)
-├── inherited_ctor_called.axle        (BUGS B-07)
+├── arena_reset_no_leak.axle          DONE — MEMORY C-04 smoke (arena alloc dans loop)
+```
+
+Restent bloqués :
+
+```
+├── string_no_leak.axle               BLOQUE MEMORY A-01 (cleanup wiring incomplete)
+├── shared_dtor_called.axle           BLOQUE MEMORY A-02/A-03 (drop insertion)
+├── exception_message_preserved.axle  BLOQUE BUGS C-04 (field read sur subclass)
+├── clean_vs_throw_same_order.axle    BLOQUE BUGS H-01 / MEMORY A-02
+├── refcount_concurrent_drop.axle     BLOQUE §2.1 concurrency infra
+├── inherited_ctor_called.axle        BLOQUE BUGS B-07 (field inheritance access)
 
 tests/samples/compile_fail/memory/
-├── return_arena_ref.axle             (MEMORY A-04)
-├── escape_field_heap.axle            (BUGS B-01)
+├── return_arena_ref.axle             BLOQUE MEMORY A-04
+├── escape_field_heap.axle            BLOQUE BUGS B-01
 
 tests/samples/compile_pass/builtins/
-├── println_bool_true.axle            (BUGS B-05)
-├── println_bool_false.axle           (BUGS B-05)
+├── println_bool_true.axle            DEJA COUVERT (stdlib/io/println_bool.axle)
+├── println_bool_false.axle           DEJA COUVERT (idem)
 ```
 
 ### Phase 3 — Nouveaux invariants cross-pass — **PARTIAL**

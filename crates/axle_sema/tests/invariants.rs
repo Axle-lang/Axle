@@ -545,7 +545,9 @@ fn ownership_flow_walks_throw_stmt_body() {
         errs.iter().any(|e| format!("{}", e.code) == "E0501"),
         "throw walker regressed — consume-then-read inside `throw new Boom(b.value, …)` \
          did not fire E0501. Got codes: {:?}",
-        errs.iter().map(|e| format!("{}", e.code)).collect::<Vec<_>>()
+        errs.iter()
+            .map(|e| format!("{}", e.code))
+            .collect::<Vec<_>>()
     );
 }
 
@@ -584,7 +586,9 @@ fn ownership_flow_walks_defer_stmt_body() {
         errs.iter().any(|e| format!("{}", e.code) == "E0501"),
         "defer walker regressed — consume-then-read inside `defer Console.println(b.value)` \
          did not fire E0501. Got codes: {:?}",
-        errs.iter().map(|e| format!("{}", e.code)).collect::<Vec<_>>()
+        errs.iter()
+            .map(|e| format!("{}", e.code))
+            .collect::<Vec<_>>()
     );
 }
 
@@ -617,7 +621,11 @@ fn termination_does_not_claim_unbounded_recursion_terminates() {
         .find(|f| f.name == "forever")
         .map(|f| f.id)
         .expect("forever must exist");
-    let info = hir.termination.get(&forever_id).copied().unwrap_or_default();
+    let info = hir
+        .termination
+        .get(&forever_id)
+        .copied()
+        .unwrap_or_default();
     assert!(
         !info.will_return,
         "termination analysis incorrectly proved `forever` (unbounded self-recursion) \
