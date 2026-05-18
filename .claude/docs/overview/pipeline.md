@@ -24,7 +24,7 @@ Orchestrated by [`axle_cli::pipeline`](../../crates/axle_cli/README.md).
 
 ## Key points
 
-- **HIR is the only codegen path.** The old AST → codegen + `TypedProgram` path is retired. `axle_codegen` has zero `axle_ast` dependency.
+- **HIR is the only codegen path.** `axle_codegen` has zero `axle_ast` dependency — it consumes `HirProgram` and nothing else from the upstream phases.
 - **Exceptions, strings, generics are not distinct phases.** They are `HirExprKind` / `HirStmtKind` consumed by `axle_codegen::hir_codegen::*`.
 - **Sema is pure (L2).** No I/O, no globals, no `process::exit`. Diagnostics are returned (`Result<HirProgram, Vec<SemanticError>>`).
 - **Codegen is exhaustive.** The expr/stmt dispatchers have no wildcard arms. Adding a HIR variant breaks codegen compilation until handled.
@@ -58,13 +58,29 @@ Notes:
 
 ## Architectural invariants
 
-The pipeline upholds the following invariants. They are enforced either by tooling (`tools/check_layers.sh`) or by compile-time exhaustiveness:
+The pipeline upholds the following invariants. They are enforced either by tooling or by compile-time exhaustiveness:
 
 - **Layering (R-01 … R-08).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4. `tools/check_layers.sh` rejects violations.
 - **Centralised string surfaces.** Runtime ABI symbol names live in `axle_common::abi::*`. LLVM label strings (`"entry"`, `"then"`, etc.) live in `axle_codegen::labels::*`. Codegen diagnostic strings live in `axle_codegen::error::msg::*`; sema diagnostic strings live in `SemanticError::*` factories.
-- **No legacy paths.** The AST-direct codegen path and the `TypedProgram` wrapper are removed. `axle_codegen` has zero `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` dependency.
+- **Single codegen path.** `axle_codegen` has zero `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` dependency.
 - **HIR-builder ownership of checks.** Ownership, exception, type and escape checking live in `axle_sema::hir_builder::passes::*` — invoked from the single-pass HIR builder, not from a separate analyser crate.
 - **Exhaustive dispatchers.** `HirExprKind` and `HirStmtKind` are matched without a wildcard arm in `axle_codegen::hir_codegen::*`. Adding a HIR variant fails to compile until codegen handles it.
+
+### CI watchdog scripts
+
+The `tools/check_*.sh` family validates each invariant in CI:
+
+| Script | Rule |
+|---|---|
+| `check_layers.sh` | Cross-crate dependency layering (R-01 … R-08) |
+| `check_no_hir_visit_in_codegen.sh` | Codegen never imports / impls `HirVisit` or `HirVisitMut` |
+| `check_no_inline_ll_label.sh` | LLVM labels come from `axle_codegen::labels::*` |
+| `check_no_inline_abi_symbol.sh` | FFI symbol literals (`"__axle_*"`) come from `axle_common::abi` |
+| `check_no_debug_format_in_diag.sh` | No `format!("{:?}", ty)` at diagnostic sites |
+| `check_no_format_in_diag.sh` | No multi-line `format!()` at diagnostic sites |
+| `check_no_dummy_span.sh` | No `Span::dummy()` in production code |
+| `check_unsupported_in_codegen.sh` | `CodegenError::Unsupported` count stays at baseline |
+| `check_file_lengths.sh` | Every production file ≤ 450 non-test lines |
 
 ## Memory-model guarantees emitted by the pipeline
 
@@ -81,7 +97,7 @@ The pipeline upholds the following invariants. They are enforced either by tooli
 The contract is **sema decides, codegen transcribes**.
 
 - The blocking checks (ownership, exception, flow-reachability, type) run before any HIR rewrite that depends on them. The trivial inliner runs *after* the safety walkers, so inlined consume/borrow patterns cannot bypass them.
-- Read-only analyses (`may_throw`, `tail_call`, `purity`, `termination`, `escape`) stamp facts on the HIR. Codegen reads those facts to choose function attributes (`readnone` / `readonly` / `nounwind`), branch-weight hints, and allocator routing — codegen never re-derives them.
+- Read-only analyses (`may_throw`, `tail_call`, `purity`, `termination`, `escape`) stamp facts on the HIR. Codegen reads those facts to choose function attributes (`readnone` / `readonly` / `writeonly` / `nounwind` / `willreturn` / `mustprogress`), branch-weight hints, and allocator routing — codegen never re-derives them.
 - The exception hierarchy is walked structurally via `is_exception_class()`, not against a name allowlist; user classes that extend `Throwable` are accepted automatically.
 
 ## LLVM emission policies

@@ -59,7 +59,7 @@ pub fn build_vec_fma<'ctx>(
         let ft = elem.into_float_type();
         // Disambiguate f32 vs f64 by comparing against the context's
         // canonical f32 type — `FloatType` doesn't expose a bit-width
-        // accessor on inkwell 0.5.
+        // accessor on inkwell 0.9.
         let f32_ty = module.get_context().f32_type();
         let f64_ty = module.get_context().f64_type();
         if ft == f32_ty {

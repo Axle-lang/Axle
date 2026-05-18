@@ -1,6 +1,8 @@
 # Function attributes — `alwaysinline` / `cold` / `hot` / `nounwind` / `willreturn` / `memory()`
 
-`hir_codegen/optimization/fn_attrs.rs` + `inline_hint.rs` — attaches LLVM attributes on fn `declare`/`define`.
+`hir_codegen/optimization/attrs/fn_attrs.rs` + `attrs/inline_hint.rs`
++ `functions/declare.rs::apply_purity_attrs` — attaches LLVM
+attributes on fn `declare` / `define`.
 
 ## Attached attributes
 
@@ -12,21 +14,28 @@
 | `cold` | user `@cold` annotation | source-level |
 | `hot` | user `@hot` annotation | source-level |
 | `nounwind` | `may_throw == false` | `analyses::may_throw` |
-| `willreturn` | `termination == Yes` | `analyses::termination` |
-| `mustprogress` | idem | `analyses::termination` |
-| `memory(none)` | `purity == NoAccess` | `analyses::purity` |
-| `memory(read)` | `purity == ReadOnly` | `analyses::purity` |
-| `memory(write)` | unspecified writes | (default) |
-| `readnone` | `memory(none)` (legacy) | `analyses::purity` |
-| `nofree` | no `free` in body | `analyses::purity` |
-| `nosync` | no atomic sync | `analyses::purity` |
+| `willreturn` | `termination.will_return` | `analyses::termination` |
+| `mustprogress` | `termination.must_progress` | `analyses::termination` |
+| `readnone` | `purity.memory_effect == None` | `analyses::purity` |
+| `readonly` | `purity.memory_effect == ReadOnly` or `ArgMemRead` | `analyses::purity` |
+| `writeonly` | `purity.memory_effect == WriteOnly` or `ArgMemWrite` | `analyses::purity` |
+| `nofree` | `purity.no_free` | `analyses::purity` |
+| `nosync` | `purity.no_sync` | `analyses::purity` |
+
+The `memory()` typed attribute family (`memory(none)`, `memory(read)`,
+`memory(argmem: write)`, …) is the long-term target; today inkwell 0.9
+only exposes the legacy single-bit `readnone` / `readonly` /
+`writeonly` enum form, which LLVM still accepts as the conservative
+coarse-grained equivalent. The match in `apply_purity_attrs` is
+exhaustive on every `MemoryEffect` variant, so a future swap to the
+typed builder is a one-place change.
 
 ## Why attach
 
 LLVM reads these to:
 - **Inline** more aggressively (`alwaysinline` / `inlinehint`)
-- **Hoist** calls out of loops (`memory(none)` + `nounwind` + `willreturn`)
-- **DCE** calls whose result isn't used (`memory(none)` or `readonly` + no side-effects)
+- **Hoist** calls out of loops (`readnone` + `nounwind` + `willreturn`)
+- **DCE** calls whose result isn't used (`readnone` or `readonly` + no side-effects)
 - **Optimise scheduling** (`cold` vs `hot` block placement)
 
 ## See also

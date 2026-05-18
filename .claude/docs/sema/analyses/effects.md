@@ -1,10 +1,13 @@
 # Effects — may_throw + purity + termination
 
-Three analyses computing function effects. Stored as fields on `HirFunction`. Consumed by codegen to attach LLVM attributes.
+Three analyses computing function effects. Results are stamped on
+`HirProgram` (most as maps keyed by `FunctionId`) and consumed by
+codegen to attach LLVM attributes.
 
 ## `analyses/may_throw.rs`
 
-Computes for each `HirFunction` whether it **can** throw (directly or via a transitive callee). Stored on `HirFunction.may_throw: bool`.
+Computes for each `HirFunction` whether it **can** throw (directly or
+via a transitive callee). Stored on `HirFunction.may_throw: bool`.
 
 Codegen uses it to:
 - Skip the `axle_has_exception()` post-call poll when `may_throw == false` (zero hot-path cost)
@@ -12,19 +15,33 @@ Codegen uses it to:
 
 ## `analyses/purity.rs`
 
-Computes **memory effects**:
+Computes a per-function **memory effect** summary plus side-effect
+flags. Stored on `HirProgram::purity: HashMap<FunctionId, PurityInfo>`.
 
 ```rust
 pub enum MemoryEffect {
-    None,        // memory(none) / readnone
-    ReadOnly,    // memory(read)
-    Write,       // memory(write)
+    None,            // memory(none)         — pure, no reads / writes
+    ReadOnly,        // memory(read)         — only reads memory
+    WriteOnly,       // memory(write)        — only writes memory
+    ArgMemRead,      // memory(argmem: read) — reads only via parameters
+    ArgMemWrite,     // memory(argmem: write)
+    InaccessibleMem, // memory(inaccessiblemem: rw) — runtime / syscalls
+    Unknown,         // default — conservative full r/w
+}
+
+pub struct PurityInfo {
+    pub memory_effect: MemoryEffect,
+    pub no_free: bool,
+    pub no_sync: bool,
 }
 ```
 
-Stored on `HirFunction.memory_effect`. Codegen attaches `memory(...)` LLVM attribute.
-
-Also computes `pure: bool` (no side effects, no throw, no divergence) — used by `peephole` to gate `x == x → true` and by `inline_decision`.
+Today sema's classifier is conservative — a function that's purely
+arithmetic over locals + params + literals + `this` (plus
+`Return(maybe_pure_expr)`) maps to `None`; anything else falls back to
+`Unknown`. The richer variants (`ReadOnly`, `WriteOnly`, `ArgMem*`)
+are reserved for the deeper walker that will land alongside the
+escape / alias analyses.
 
 ## `analyses/termination.rs`
 
@@ -32,9 +49,29 @@ Computes whether the function **terminates**:
 - No infinite loop without `break`
 - No detected infinite recursion
 
-Stored on `HirFunction.terminates: TerminationProof`. Codegen attaches `willreturn` + `mustprogress`.
+Stored on `HirProgram::termination: HashMap<FunctionId, TerminationInfo>`.
+Codegen attaches `willreturn` + `mustprogress`.
 
-LLVM uses this to hoist calls to fns proven terminating out of loops (otherwise it could introduce UB if the fn didn't terminate).
+LLVM uses this to hoist calls to fns proven terminating out of loops
+(otherwise it could introduce UB if the fn didn't terminate).
+
+## Codegen projection
+
+`functions/declare.rs::apply_purity_attrs` projects every
+`MemoryEffect` variant onto the LLVM attribute set exhaustively:
+
+| Variant | LLVM attribute |
+|---|---|
+| `None` | `readnone` |
+| `ReadOnly` / `ArgMemRead` | `readonly` |
+| `WriteOnly` / `ArgMemWrite` | `writeonly` |
+| `InaccessibleMem` / `Unknown` | none (LLVM treats absent attr as full r/w) |
+
+`ArgMemRead` / `ArgMemWrite` currently collapse to the coarser
+`readonly` / `writeonly` form because inkwell 0.9 lacks the typed
+`MemoryEffects` builder. When inkwell ships it the projection swaps
+in one place; sema can already produce the richer variants without
+any codegen edit.
 
 ## See also
 

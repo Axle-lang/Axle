@@ -1,6 +1,7 @@
 # Control flow lowering
 
-`stmt/` + `expr/ctrl/` — lowering of if/while/do-while/for/match/break/continue/return.
+`stmt/` + `expr/control.rs` + `expr/diamond.rs` + `expr/match_expr.rs`
+— lowering of if/while/do-while/for/match/break/continue/return.
 
 ## `if` / `else`
 
@@ -46,9 +47,20 @@ while.exit:
 
 Lowering of `for (i of 0..N)` via `HirLoopBuilder` (`loops/`). Shared infra with `while`; for-of-range has a specific loop shape that unlocks auto-vectorize hints ([`auto-hint.md`](auto-hint.md)).
 
+## Value-position `if` / ternary / `??`
+
+`expr/control.rs` lowers `cond ? a : b`, `if (cond) a else b` and
+`lhs ?? rhs` as 2-way diamonds joined by a phi at the merge block.
+Common machinery — branch lowering, single-incoming phi for branches
+that terminated early via `return` / `throw` / `break`, and the
+"both arms terminated" fall-through — lives in `expr/diamond.rs`
+(`seal_branches_with_phi`, `single_incoming_phi`, `lower_branch_expr`,
+`require_branch_exit`) so other 2-way value-producing diamond sites
+can reach the same helpers.
+
 ## `match` / `switch`
 
-`expr/ctrl/match.rs` (match) + `stmt/switch.rs` (C-style switch). Supported patterns:
+`expr/match_expr.rs` (match) + `stmt/switch.rs` (C-style switch). Supported patterns:
 - Literals (int, string, char, bool)
 - Enum variants (with tag dispatch)
 - Wildcard (`_`)

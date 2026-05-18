@@ -221,7 +221,7 @@ Sévérité gain :
 | J1 | `nounwind` | 🟧 | 🟠 | Émis pour `is_native` ET `!may_throw`. Conservativement OK. **Manque** : `nounwind` sur les call-sites individuels (`set_attribute_at_call_site(call, "nounwind")`) quand le call cible est `may_throw=false` même si la fn courante est `may_throw=true`. **Plan** : à `lower_llvm_call`, après le `build_call`, lit `cg.hir.may_throw.contains(target_id)` et attache `nounwind` sur la call instruction. |
 | J2 | `mustprogress` | 🟧 | 🟡 | Lu depuis `termination` (cf. declare.rs:91). Mais `termination` ne flippe `must_progress=true` qu'avec `will_return=true`, et ce dernier est conservatif (cf. H1). **Plan** : H1 d'abord. |
 | J3 | `willreturn` | 🟧 | 🟡 | idem J2. |
-| J4 | `memory(none/read/write)` | 🟧 | 🟠 | Stamped via `readnone` (legacy) car inkwell 0.5 n'a pas le builder typé. **Plan** : envelopper un `MemoryEffects` shim dans `optimization/attrs/memory.rs` qui appelle directement `llvm-sys::core::LLVMCreateEnumAttribute` quand disponible. |
+| J4 | `memory(none/read/write)` | 🟧 | 🟠 | Stamped via `readnone` (legacy) car inkwell 0.9 n'a pas le builder typé. **Plan** : envelopper un `MemoryEffects` shim dans `optimization/attrs/memory.rs` qui appelle directement `llvm-sys::core::LLVMCreateEnumAttribute` quand disponible. |
 | J5 | `cold` / `hot` | 🟥 | 🟡 | Pas émis. **Plan** : `cold` sur fns dont 100 % des call-sites sont dans des paths `throw` / `panic` / `unwind` ; `hot` sur fns dont call-frequency observée > seuil (heuristique-only sans profil — défaut off). |
 | J6 | `inlinehint` | 🟩 | — | `alwaysinline` émis via `inline_decision`. `inlinehint` (soft) non — peu de valeur ajoutée. |
 | J7 | `norecurse` | 🟥 | 🟡 | Pas émis. **Plan** : `analysis/call_graph.rs` calcule les fns hors-cycle, codegen stamp `norecurse`. |

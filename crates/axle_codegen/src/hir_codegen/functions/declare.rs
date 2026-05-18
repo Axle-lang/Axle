@@ -74,7 +74,7 @@ fn apply_purity_attrs<'ctx, 'hir>(
         attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_NOSYNC);
     }
     // Project the typed `memory(...)` summary onto LLVM's legacy
-    // single-bit enum attributes. inkwell 0.5 lacks the typed
+    // single-bit enum attributes. inkwell 0.9 lacks the typed
     // `MemoryEffects` builder — `readnone` / `readonly` / `writeonly`
     // are still accepted by every supported LLVM version as the
     // conservative coarse form. When inkwell ships `MemoryEffects`

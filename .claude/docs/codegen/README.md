@@ -22,7 +22,7 @@ L3. Depends on `axle_common` + `axle_hir` **only** (R-06). Zero `axle_ast`, zero
 
 ## Status
 
-HIR-only. The legacy AST codegen and its `TypedProgram` wrapper were retired in full; no fallback path.
+HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no AST fallback.
 
 ## Navigation
 
