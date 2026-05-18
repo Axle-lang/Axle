@@ -1,0 +1,231 @@
+//! `HirFunction`, `HirFunctionKind`, `FpMode`, `InlineHint`, plus
+//! the lambda body container. These describe what a top-level
+//! function (or lambda) *is*: signature, body, FP precision contract,
+//! analysis-result stamps that codegen consumes verbatim.
+
+use super::binding::HirParameter;
+use crate::ids::{FunctionId, LambdaId, ParamId, TypeId};
+use crate::stmt::HirBlock;
+use crate::ty::HirType;
+use axle_diagnostics::Span;
+
+/// Floating-point precision contract for a [`HirFunction`].
+///
+/// Maps directly to LLVM's fast-math flag bundle. `Contract` is the
+/// default — it permits fused multiply-add (`fma`) without any of
+/// the reassociation / nan / inf / signed-zero relaxations that
+/// would change observable arithmetic for code that already
+/// behaves well. `Strict` disables every relaxation; `Fast` enables
+/// all of them.
+///
+/// Today every `HirFunction` carries `Contract` by default; the
+/// `@fast` / `@strict` / `@nnan` / `@ninf` annotations parse-side
+/// will drive `Fast` / `Strict` in a follow-up.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum FpMode {
+    /// All relaxations off — every FP op behaves like clang `-O0`
+    /// without `-ffast-math`. Safe for hash / crypto code.
+    Strict,
+    /// `contract` only — permits `fma` fusion but nothing else.
+    /// Default for every Axle function.
+    #[default]
+    Contract,
+    /// Full IEEE relaxations (`fast` = `nnan`/`ninf`/`nsz`/
+    /// `arcp`/`contract`/`afn`/`reassoc`). Safe for code that
+    /// doesn't care about NaNs / signed zeros / reassociation.
+    Fast,
+}
+
+/// What a `HirFunction` represents at the call/declaration site.
+///
+/// This enum lets codegen avoid *parsing* the function name
+/// (`Class::method` / `Class::__ctor`) to recover the containing class
+/// — and avoids re-deriving `current_this` from the parameter list.
+/// The `self_param` for methods, constructors, and destructors lives
+/// directly on the kind.
+///
+/// `Free` is the dominant case (any top-level `fn` without an
+/// enclosing class).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum HirFunctionKind {
+    /// Top-level free function. No enclosing class, no implicit `self`.
+    #[default]
+    Free,
+    /// Class method — `class.method(args)` lowering. `class` is the
+    /// owning type id; `self_param` is the `ParamId` of the implicit
+    /// `self` (always param 0 in current sema, but the field is
+    /// authoritative — codegen reads it instead of guessing).
+    Method { class: TypeId, self_param: ParamId },
+    /// Class constructor — emits `_new(args) -> heap-owned class`.
+    Constructor { class: TypeId, self_param: ParamId },
+    /// Class destructor — runs at refcount → 0.
+    Destructor { class: TypeId, self_param: ParamId },
+}
+
+impl HirFunctionKind {
+    /// `Some(class)` when the function lives inside a class
+    /// (Method / Constructor / Destructor); `None` for a free fn.
+    pub fn class(self) -> Option<TypeId> {
+        match self {
+            HirFunctionKind::Free => None,
+            HirFunctionKind::Method { class, .. }
+            | HirFunctionKind::Constructor { class, .. }
+            | HirFunctionKind::Destructor { class, .. } => Some(class),
+        }
+    }
+
+    /// `Some(self_param)` for methods/ctors/dtors; `None` for free fns.
+    pub fn self_param(self) -> Option<ParamId> {
+        match self {
+            HirFunctionKind::Free => None,
+            HirFunctionKind::Method { self_param, .. }
+            | HirFunctionKind::Constructor { self_param, .. }
+            | HirFunctionKind::Destructor { self_param, .. } => Some(self_param),
+        }
+    }
+}
+
+/// A top-level function — name, signature, body, and the locals
+/// table accumulated during HIR construction.
+#[derive(Debug, Clone)]
+pub struct HirFunction {
+    pub id: FunctionId,
+    pub name: String,
+    /// Free / Method / Constructor / Destructor + class & self param.
+    /// Replaces the former pattern of re-parsing the function name
+    /// to recover the class context.
+    pub kind: HirFunctionKind,
+    pub params: Vec<HirParameter>,
+    pub return_type: HirType,
+    pub body: HirBlock,
+    pub throws: Vec<HirType>,
+    pub is_async: bool,
+    pub is_native: bool,
+    /// Locals introduced in the body, addressed by `LocalId`.
+    pub locals: Vec<super::binding::HirLocal>,
+    pub span: Span,
+    /// Floating-point precision contract.
+    /// Defaults to [`FpMode::Contract`] when no annotation is
+    /// present. Codegen reads this when emitting `build_float_*`
+    /// to stamp the matching LLVM fast-math flag bundle on each
+    /// instruction.
+    pub fp_mode: FpMode,
+    /// `true` when this function's body **may** propagate an
+    /// exception to its caller — direct `throw`, `throws T`
+    /// declaration, or transitive call to another may-throwing
+    /// function. Populated by
+    /// [`axle_sema::hir_builder::analysis::may_throw::compute`]
+    /// alongside the program-wide [`super::HirProgram::may_throw`]
+    /// HashSet (the two are kept in lockstep so a future
+    /// migration off the HashSet can flip every reader without
+    /// re-running the analysis).
+    ///
+    /// Defaults to `false` — a fresh `HirFunction` constructed
+    /// before the analysis ran is conservatively non-throwing;
+    /// any reader that depends on the analysis having run must
+    /// gate on it via the `may_throw::compute` invocation in the
+    /// HIR-builder pipeline.
+    pub may_throw: bool,
+    /// `true` when this function's body contains a reachable
+    /// `HirExprKind::ArenaAlloc`. Computed by
+    /// [`axle_sema::hir_builder::analysis::arena_usage::compute`]
+    /// once `lower_declarations` and the post-check transforms have
+    /// settled the HIR shape. Codegen consults the field at every
+    /// return / throw / unwind to decide whether to emit the
+    /// `axle_arena_reset` runtime call — without this, every exit
+    /// path would re-walk the body, an O(N×k) waste replicated
+    /// across the lowering of each fn.
+    ///
+    /// Defaults to `false` — a fresh `HirFunction` constructed
+    /// before the analysis ran is conservatively arena-free; readers
+    /// that depend on this must run the analysis first (the
+    /// hir-builder pipeline does so by default).
+    pub uses_arena: bool,
+    /// `true` when every field of the owning class is unconditionally
+    /// initialised at the top level of this constructor body. Only
+    /// meaningful for `HirFunctionKind::Constructor`; left `false`
+    /// for other kinds. Computed by
+    /// [`axle_sema::hir_builder::analysis::ctor_init::run`].
+    ///
+    /// Codegen reads the flag at every `new T(args)` site to decide
+    /// whether the pre-ctor `memset(self, 0)` can be skipped — saves
+    /// a memset per heap allocation when the ctor is provably
+    /// total. Conservative: only top-level `this.field = value`
+    /// statements count (no `if cond { this.x = 1 }` paths). Class
+    /// hierarchies (any `base` set) and zero-field structs always
+    /// stay `false`.
+    pub ctor_inits_all: bool,
+    /// Materialised LLVM-side return type, after target / runtime
+    /// promotions. Today the only promotion is `fn main() : void`
+    /// → `i32 main()` so the C runtime sees a well-formed entry
+    /// point; future targets (WASM, freestanding, …) may want
+    /// different rules and they're easier to centralise on a
+    /// single sema field than to thread through codegen call sites.
+    ///
+    /// Computed by
+    /// [`axle_sema::hir_builder::analysis::main_signature::run`]
+    /// once the function table is settled. Defaults to a clone of
+    /// `return_type` (no promotion) — the analysis overrides the
+    /// `main` slot when it runs.
+    pub effective_return_type: HirType,
+    /// LLVM inline hint stamped by sema's
+    /// `analysis::inline_decision::run`. Codegen applies the
+    /// matching attribute (`alwaysinline` / `inlinehint`) without
+    /// re-inspecting the body.
+    pub inline_hint: InlineHint,
+}
+
+/// Compiler hint to the LLVM inliner — set by sema, read by codegen.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum InlineHint {
+    /// No hint — let LLVM's cost model decide.
+    #[default]
+    None,
+    /// `alwaysinline` — body is a single trivial expression, must
+    /// inline regardless of opt level (matches the legacy
+    /// `is_trivial` check in `axle_codegen::optimization::inline_hint`).
+    Always,
+}
+
+impl HirFunction {
+    /// Iterator over parameters declared `mut<T>`. Used by the
+    /// E0281-emitting walker that flags `mut<T>` params declared
+    /// but never assigned in the body.
+    pub fn mut_params(&self) -> impl Iterator<Item = &HirParameter> {
+        self.params
+            .iter()
+            .filter(|p| p.ownership == axle_common::OwnershipKind::Mutable)
+    }
+
+    /// Stamp `effective_return_type` from the source return type +
+    /// the C-runtime `void main() → i32 main()` promotion rule.
+    ///
+    /// Sema's pipeline runs this once on every function via
+    /// `axle_sema::hir_builder::analysis::main_signature::run`;
+    /// the helper is also exposed here on the HIR type so test
+    /// fixtures that build `HirFunction` directly can apply the
+    /// same rule without depending on sema — "codegen reads,
+    /// sema decides": a single source of truth reachable from
+    /// every layer that needs the answer.
+    pub fn promote_main_signature(&mut self) {
+        self.effective_return_type = if self.name == axle_common::abi::fn_name::MAIN
+            && matches!(self.return_type, HirType::Unit)
+        {
+            HirType::I32
+        } else {
+            self.return_type.clone()
+        };
+    }
+}
+
+/// A lambda body, stored separately from the `HirExpr::Lambda(LambdaId)`
+/// reference that introduces it.
+#[derive(Debug, Clone)]
+pub struct HirLambda {
+    pub id: LambdaId,
+    pub params: Vec<HirParameter>,
+    pub return_type: HirType,
+    pub body: HirBlock,
+    pub is_async: bool,
+    pub span: Span,
+}

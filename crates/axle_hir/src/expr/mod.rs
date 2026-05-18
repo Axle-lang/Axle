@@ -22,12 +22,26 @@
 //!   it doesn't re-derive the decision.
 //! - A call's target is an enum (`HirCallTarget`) already resolved by
 //!   sema — function / method / builtin / constructor / lambda / import.
+//!
+//! The payload structs (`HirArithBinary`, `HirCallExpr`, …) live in
+//! [`payloads`]; the call-site enum and lvalue shape live in
+//! [`call_target`]. Both are re-exported here so consumers keep
+//! their `use axle_hir::expr::HirArithBinary` etc. imports
+//! unchanged.
 
-use crate::ids::{
-    ArenaId, BuiltinId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId, MethodId,
-    ParamId, StringId, TypeId,
+mod call_target;
+mod payloads;
+
+pub use call_target::{HirCallTarget, HirLValue};
+pub use payloads::{
+    CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait,
+    HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional,
+    HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLogicBinary, HirMallocArray,
+    HirMatch, HirMatchArm, HirNullCoalesce, HirRangeBinary, HirStructInit, HirTypeCheck,
+    HirUnaryExpr, IncDecOp,
 };
-use crate::ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
+
+use crate::ids::{GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::ty::HirType;
 use axle_diagnostics::Span;
 
@@ -380,272 +394,10 @@ pub enum HirExprKind {
     Error,
 }
 
-/// Field-initialiser for a struct literal.
-#[derive(Debug, Clone)]
-pub struct HirFieldInit {
-    pub index: u32,
-    pub value: HirExpr,
-    pub span: Span,
-}
-
-/// Payload shared by `HeapAlloc`, `StackAlloc`, `SharedAlloc` — the
-/// allocation kind is discriminated by the enclosing `HirExprKind`
-/// variant.
-#[derive(Debug, Clone)]
-pub struct HirAllocation {
-    pub ty: TypeId,
-    pub args: Vec<HirExpr>,
-}
-
-/// Payload for `ArenaAlloc` — like `HirAllocation` plus the arena
-/// id the object is pinned to.
-#[derive(Debug, Clone)]
-pub struct HirArenaAllocation {
-    pub ty: TypeId,
-    pub args: Vec<HirExpr>,
-    pub arena: ArenaId,
-}
-
-/// Eager arithmetic binary operator payload.
-#[derive(Debug, Clone)]
-pub struct HirArithBinary {
-    pub op: ArithOp,
-    pub lhs: Box<HirExpr>,
-    pub rhs: Box<HirExpr>,
-}
-
-/// Comparison binary operator payload.
-#[derive(Debug, Clone)]
-pub struct HirCmpBinary {
-    pub op: CmpOp,
-    pub lhs: Box<HirExpr>,
-    pub rhs: Box<HirExpr>,
-}
-
-/// Short-circuit logical binary operator payload (`&&` / `||`).
-#[derive(Debug, Clone)]
-pub struct HirLogicBinary {
-    pub op: LogicOp,
-    pub lhs: Box<HirExpr>,
-    pub rhs: Box<HirExpr>,
-}
-
-/// Bit-wise binary operator payload.
-#[derive(Debug, Clone)]
-pub struct HirBitBinary {
-    pub op: BitOp,
-    pub lhs: Box<HirExpr>,
-    pub rhs: Box<HirExpr>,
-}
-
-/// Range expression payload — `lo..hi` or `lo..=hi`.
-#[derive(Debug, Clone)]
-pub struct HirRangeBinary {
-    pub inclusive: bool,
-    pub lo: Box<HirExpr>,
-    pub hi: Box<HirExpr>,
-}
-
-/// Field access payload — `receiver.field` where `index` is the
-/// position of the field within the type identified by `origin`.
-#[derive(Debug, Clone)]
-pub struct HirFieldExpr {
-    pub receiver: Box<HirExpr>,
-    pub index: u32,
-    pub origin: TypeId,
-}
-
-/// Array / pointer index payload — `receiver[idx]`.
-#[derive(Debug, Clone)]
-pub struct HirIndexExpr {
-    pub receiver: Box<HirExpr>,
-    pub idx: Box<HirExpr>,
-}
-
-/// `lhs ?? rhs` payload. Lowered by codegen with single evaluation
-/// of `lhs` (the result feeds both the null check and the
-/// non-null path).
-#[derive(Debug, Clone)]
-pub struct HirNullCoalesce {
-    pub lhs: Box<HirExpr>,
-    pub rhs: Box<HirExpr>,
-}
-
-/// Payload shared by `If` and `Ternary` expressions — a condition plus
-/// two equal-typed branches.
-#[derive(Debug, Clone)]
-pub struct HirConditional {
-    pub cond: Box<HirExpr>,
-    pub then_expr: Box<HirExpr>,
-    pub else_expr: Box<HirExpr>,
-}
-
-/// `match scrutinee { arms… }` payload.
-#[derive(Debug, Clone)]
-pub struct HirMatch {
-    pub scrutinee: Box<HirExpr>,
-    pub arms: Vec<HirMatchArm>,
-}
-
-/// Call payload. `target` is already resolved by sema; codegen does
-/// no additional name lookup.
-#[derive(Debug, Clone)]
-pub struct HirCallExpr {
-    pub target: HirCallTarget,
-    pub args: Vec<HirExpr>,
-}
-
-/// Struct literal payload — `StructName { field: value, … }`.
-#[derive(Debug, Clone)]
-pub struct HirStructInit {
-    pub ty: TypeId,
-    pub fields: Vec<HirFieldInit>,
-}
-
-/// Assignment payload — `target = value`.
-#[derive(Debug, Clone)]
-pub struct HirAssignExpr {
-    pub target: HirLValue,
-    pub value: Box<HirExpr>,
-}
-
-/// Compound assignment payload — `target <op>= value`.
-#[derive(Debug, Clone)]
-pub struct HirCompoundExpr {
-    pub op: CompoundOp,
-    pub target: HirLValue,
-    pub value: Box<HirExpr>,
-}
-
-/// Operator family carried by [`HirCompoundExpr`] — either an
-/// arithmetic op (`+=`, `-=`, `*=`, `/=`, `%=`) or a bitwise op
-/// (`|=`, `&=`, `^=`, `<<=`, `>>=`). Unifying both under one HIR
-/// variant lets codegen reuse the single read-modify-write path
-/// (one `lvalue_ptr` evaluation, one load, one store) for both
-/// families — previously the bitwise compound desugared to a full
-/// `Assign(BitBinary(target_read, rhs))` which re-evaluated any
-/// side effects in the target's index / field path twice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CompoundOp {
-    Arith(ArithOp),
-    Bit(BitOp),
-}
-
-/// Increment / decrement payload — `x++`, `x--`, `++x`, `--x`.
-#[derive(Debug, Clone)]
-pub struct HirIncDecExpr {
-    pub target: HirLValue,
-    pub op: IncDecOp,
-}
-
-/// Unary operator payload — `-x`, `!x`, `~x`.
-#[derive(Debug, Clone)]
-pub struct HirUnaryExpr {
-    pub op: UnaryOp,
-    pub operand: Box<HirExpr>,
-}
-
-/// `malloc<T>(count)` — typed array allocation payload.
-#[derive(Debug, Clone)]
-pub struct HirMallocArray {
-    pub elem: HirType,
-    pub count: Box<HirExpr>,
-}
-
-/// `expr as T` — type cast payload.
-#[derive(Debug, Clone)]
-pub struct HirCastExpr {
-    pub expr: Box<HirExpr>,
-    pub to: HirType,
-    pub kind: CastKind,
-}
-
-/// `expr is T` / `expr !is T` — runtime type check payload.
-#[derive(Debug, Clone)]
-pub struct HirTypeCheck {
-    pub expr: Box<HirExpr>,
-    pub against: TypeId,
-    pub negated: bool,
-}
-
-/// `await future [timeout]` payload.
-#[derive(Debug, Clone)]
-pub struct HirAwait {
-    pub future: Box<HirExpr>,
-    pub timeout: Option<Box<HirExpr>>,
-}
-
-/// Which callable a `Call` resolves to.
-///
-/// Variant support asymmetry: `Function` / `Method` / `Constructor`
-/// / `Builtin` are fully supported. `Lambda` and `Import` are
-/// accepted by sema (so analysis on partial programs keeps walking)
-/// but rejected by `axle_codegen::hir_codegen::calls` with
-/// `Unsupported(call_target_not_implemented(...))`. The HIR is
-/// deliberately more expressive than the backend so closure
-/// conversion / link-time import resolution can land independently
-/// without retooling the IR shape.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HirCallTarget {
-    /// Top-level function.
-    Function(FunctionId),
-    /// Method on a class/interface.
-    Method { class: TypeId, method: MethodId },
-    /// Built-in function (`print`, `println`, …).
-    Builtin(BuiltinId),
-    /// Constructor for a class.
-    Constructor(TypeId),
-    /// Closure captured as a local. **Codegen rejects.**
-    Lambda(LocalId),
-    /// Imported symbol, resolved at link time. **Codegen rejects.**
-    Import(ImportId),
-}
-
-/// Left-hand side of an assignment / compound-assignment / inc-dec.
-#[derive(Debug, Clone)]
-pub enum HirLValue {
-    Local(LocalId),
-    Param(ParamId),
-    Field {
-        receiver: Box<HirExpr>,
-        index: u32,
-        origin: TypeId,
-    },
-    Index {
-        receiver: Box<HirExpr>,
-        idx: Box<HirExpr>,
-    },
-    Deref(Box<HirExpr>),
-    /// Sema emitted a diagnostic; this lvalue is invalid and must not
-    /// reach codegen. Analogous to `HirExprKind::Error` (C-06).
-    Error,
-}
-
-/// One arm of a `match` expression. The `pattern` field uses
-/// [`crate::pattern::HirPattern`] — the AST pattern is already
-/// lowered to HIR by `axle_sema::hir_builder::expr::match_expr`
-/// so codegen never touches `axle_ast::Pattern`.
-#[derive(Debug, Clone)]
-pub struct HirMatchArm {
-    pub pattern: crate::pattern::HirPattern,
-    pub guard: Option<HirExpr>,
-    pub body: HirExpr,
-    pub span: Span,
-}
-
-/// Kind of pre/post increment or decrement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IncDecOp {
-    PreInc,
-    PreDec,
-    PostInc,
-    PostDec,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::HirNodeId;
+    use crate::ids::{BuiltinId, FunctionId, ImportId, MethodId};
 
     #[test]
     fn construct_int_literal() {
