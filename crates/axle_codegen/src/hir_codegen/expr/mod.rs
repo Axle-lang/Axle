@@ -15,6 +15,7 @@ pub mod args;
 pub mod calls;
 pub mod casts;
 pub mod control;
+pub mod diamond;
 pub mod dispatcher;
 pub mod leaves;
 pub mod logic;
