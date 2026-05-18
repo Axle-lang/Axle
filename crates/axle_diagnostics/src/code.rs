@@ -57,12 +57,21 @@ pub enum ErrorCode {
 
     // ── Ownership / memory (5xx) ───────────────────────────────
     E0501, // own<T> consumed multiple times
-    E0502, // mut<T> never mutated
-    E0503, // Refcount op on non-refcounted type
+    // RESERVED_FUTURE: E0502 / E0503 / E0507 are defined but
+    // **never emitted today**. They are slots for flow-sensitive
+    // checks that depend on infra Axle hasn't shipped yet
+    // (definite-assignment for E0502 unused-mut, refcount-type
+    // tracking for E0503, full reachability for E0507). Rationale
+    // is also documented in `axle_sema/src/error/code.rs` top-doc;
+    // keeping the variants stable means the eventual implementation
+    // can land without a code-renumbering churn for downstream
+    // tooling / docs.
+    E0502, // mut<T> never mutated                      [RESERVED_FUTURE]
+    E0503, // Refcount op on non-refcounted type        [RESERVED_FUTURE]
     E0504, // own<T> argument from borrowed binding
     E0505, // Conditional consume
     E0506, // Use after free
-    E0507, // Free in unreachable branch
+    E0507, // Free in unreachable branch                [RESERVED_FUTURE]
     E0508, // Refcount imbalance
 
     // ── Warnings (W) ───────────────────────────────────────────

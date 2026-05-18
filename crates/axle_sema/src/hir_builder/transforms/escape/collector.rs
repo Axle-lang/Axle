@@ -180,6 +180,13 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                         .get(class.0 as usize)
                         .and_then(|m| m.get(method.0 as usize))
                         .copied(),
+                    // `Lambda(_)` arm: the lambda's body expressions
+                    // are NOT walked here; capture-escape analysis is
+                    // deferred until lambda lowering exists end-to-end.
+                    // `super::arena::mod` already disables arena
+                    // promotion inside lambda bodies for the same reason,
+                    // so the worst case today is a heap allocation that
+                    // could have been an arena one — never a use-after-free.
                     HirCallTarget::Constructor(_)
                     | HirCallTarget::Builtin(_)
                     | HirCallTarget::Lambda(_)
