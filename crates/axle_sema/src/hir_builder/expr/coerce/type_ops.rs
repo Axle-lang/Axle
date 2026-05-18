@@ -208,21 +208,19 @@ fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
         // explicitly saying "treat this address as a different
         // pointee type". User↔User shapes have already been classified
         // via the hierarchy-aware path in `cast()`.
-        _ if is_pointer_like(from) && is_pointer_like(to) => CastKind::Reinterpret,
+        _ if is_reinterpretable_ptr(from) && is_reinterpretable_ptr(to) => CastKind::Reinterpret,
         _ => return None,
     };
     Some(kind)
 }
 
-fn is_pointer_like(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::HeapOwned(_)
-            | HirType::HeapShared(_)
-            | HirType::Borrow(_)
-            | HirType::ArenaRef(_, _)
-            | HirType::Nullable(_)
-    )
+/// Cast-side superset of [`HirType::is_pointer_like`] — adds
+/// `Nullable<T>` because a nullable carries a raw pointer payload and
+/// can therefore be reinterpreted to any other pointer-shaped type
+/// at the LLVM level. The canonical predicate on `HirType` excludes
+/// `Nullable` (it's a value-level option, not a memory wrapper).
+fn is_reinterpretable_ptr(ty: &HirType) -> bool {
+    ty.is_pointer_like() || matches!(ty, HirType::Nullable(_))
 }
 
 #[cfg(test)]

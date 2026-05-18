@@ -79,12 +79,18 @@ impl AxleString {
         bytes.push(0);
         // SAFETY: `libc::malloc` returns a pointer to `bytes.len()` writable
         // bytes when non-null. We copy the NUL-terminated byte sequence
-        // verbatim and hand ownership to the caller. OOM still surfaces as
-        // a null `ptr` — the caller side reads that as the empty string
-        // pending an `OutOfMemoryError` class being registered runtime-side.
+        // verbatim and hand ownership to the caller.
         unsafe {
             let raw = libc::malloc(bytes.len()) as *mut c_char;
             if raw.is_null() {
+                // Surface OOM as an Axle-visible exception rather than the
+                // silent empty-string fallback the original sketch used. We
+                // route through `IllegalStateException` until a dedicated
+                // `OutOfMemoryError` class lands in `std/lang`.
+                raise(
+                    axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+                    "AxleString: out of memory",
+                );
                 return Self {
                     ptr: std::ptr::null(),
                 };
@@ -117,6 +123,44 @@ impl AxleString {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+}
+
+// NOTE: `AxleString` deliberately does *not* implement `Drop`.
+//
+// The ABI overloads a single `#[repr(transparent)] *const c_char`
+// shape for both owned-return values (`from_rust` → malloc'd buffer
+// transferred to the caller across FFI) and borrowed-param values
+// (foreign pointer the codegen still owns). Without a way for
+// `drop` to know which side it's on at runtime, an unconditional
+// `libc::free` would double-free on every parameter handed across
+// FFI. The owned side is freed via the dedicated
+// [`axle_string_free`] FFI symbol; codegen emits the call at
+// scope-exit of every binding that received a `from_rust`-shaped
+// value.
+
+/// Free a libc-allocated string buffer that crossed the FFI boundary
+/// as an owned `AxleString`. Codegen emits a call to this symbol at
+/// the scope-exit of every binding that holds an `AxleString` return
+/// from a `#[axle_native]` shim.
+///
+/// `ptr` must be either null (no-op) or a pointer returned by
+/// [`AxleString::from_rust`]. Calling this on a borrowed
+/// `AxleString` (a parameter the codegen still owns) is a double-free
+/// — the contract belongs to the codegen-emitted call site.
+///
+/// # Safety
+///
+/// `ptr` is null OR was produced by `libc::malloc` inside
+/// `AxleString::from_rust` (the only constructor that allocates).
+/// No other site may have freed the buffer between then and now.
+#[no_mangle]
+pub unsafe extern "C" fn axle_string_free(ptr: *const c_char) {
+    if !ptr.is_null() {
+        // SAFETY: contract on the function — `ptr` came from the
+        // `libc::malloc` in `AxleString::from_rust` and ownership
+        // sits with this call site.
+        libc::free(ptr as *mut libc::c_void);
     }
 }
 

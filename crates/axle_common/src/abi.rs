@@ -710,6 +710,12 @@ pub mod symbol {
     pub const SHARED_ALLOC: &str = "axle_shared_alloc";
     pub const SHARED_FREE: &str = "axle_shared_free";
 
+    /// Free the libc-allocated buffer behind an owned `AxleString`
+    /// (the `from_rust`-shaped return of a `#[axle_native]` shim).
+    /// Codegen emits a call to this symbol at the scope-exit of
+    /// every binding that received such an owned string.
+    pub const STRING_FREE: &str = "axle_string_free";
+
     // Synchronization.
     pub const MUTEX_LOCK: &str = "axle_mutex_lock";
     pub const MUTEX_UNLOCK: &str = "axle_mutex_unlock";
@@ -809,11 +815,13 @@ pub struct RuntimeFnDef {
     pub ret: ReturnTy,
 }
 
-/// Catalog of all 23 runtime functions.
+/// Catalog of every runtime function exposed to codegen.
 ///
-/// This is the single source of truth for runtime function declarations.
-/// The codegen's `declare_runtime_functions()` iterates over this table
-/// to create LLVM function declarations.
+/// Single source of truth for runtime function declarations. The codegen
+/// path declares each extern lazily via
+/// `ProgramCodegen::declare_runtime_fn(symbol, fn_ty)` at the first call
+/// site; this table is the authoritative reference for the signatures
+/// those sites must agree on.
 pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // --- Memory Management (4) ---
     RuntimeFnDef {

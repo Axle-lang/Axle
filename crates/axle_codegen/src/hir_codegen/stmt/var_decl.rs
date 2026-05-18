@@ -65,8 +65,7 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         // is accepted by sema (assignability widens), but LLVM `store` needs
         // an exact-width match.
         let v = super::numeric::coerce_numeric(cg, v, ty)?;
-        let store_inst = cg.mcg.builder.build_store(alloca, v)?;
-        cg.mcg.tbaa.attach_store(cg.context, store_inst, ty);
+        let store_inst = cg.typed_store(alloca, v, ty)?;
         // Heap-typed locals (`HeapOwned<T>`, `HeapShared<T>`,
         // `Borrow<T>`, `ArenaRef<T>`) cache the SSA pointer so the
         // first `arr[i]` access doesn't have to re-emit the load

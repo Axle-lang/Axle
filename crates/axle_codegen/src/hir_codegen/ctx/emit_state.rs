@@ -342,35 +342,33 @@ impl CastCacheKey {
 }
 
 /// Key for the per-block arithmetic CSE cache. `op_tag` is the
-/// numeric discriminant of [`axle_hir::ArithOp`], `lhs_id` /
-/// `rhs_id` are SSA pointer-identity (`LLVMValueRef as u64`). Using
-/// `u64` (not `usize`) keeps the keys 64-bit on 32-bit hosts so the
-/// cache stays sound regardless of host pointer width.
+/// compiler-generated discriminant of [`axle_hir::ArithOp`] (via
+/// [`std::mem::discriminant`]) so a new `ArithOp` variant gets a
+/// fresh tag automatically — no hand-maintained table to keep in
+/// sync. `lhs_id` / `rhs_id` are SSA pointer-identity
+/// (`LLVMValueRef as u64`); `u64` (not `usize`) keeps the keys
+/// 64-bit on 32-bit hosts so the cache stays sound regardless of
+/// host pointer width.
+///
+/// **ABA safety.** Reusing a raw `LLVMValueRef` as the identity is
+/// only sound because LLVM never recycles an SSA value pointer
+/// *within the same basic block*, and the cache is cleared on every
+/// block rotation by
+/// [`crate::hir_codegen::ctx::BlockCacheRegistry::rotate_for_new_block`].
+/// Any future change that lets cache entries cross BB boundaries
+/// must add a generation counter alongside the `_id` fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ArithCacheKey {
-    pub op_tag: u8,
+    pub op_tag: std::mem::Discriminant<axle_hir::ArithOp>,
     pub lhs_id: u64,
     pub rhs_id: u64,
 }
 
 impl ArithCacheKey {
-    /// Stable u8 tag for an [`axle_hir::ArithOp`] — co-located with the
-    /// cache key so adding a new variant fails to compile here rather
-    /// than silently producing collisions in the CSE table.
-    pub(in crate::hir_codegen) fn op_tag(op: axle_hir::ArithOp) -> u8 {
-        match op {
-            axle_hir::ArithOp::Add => 0,
-            axle_hir::ArithOp::Sub => 1,
-            axle_hir::ArithOp::Mul => 2,
-            axle_hir::ArithOp::Div => 3,
-            axle_hir::ArithOp::Mod => 4,
-        }
-    }
-
     /// Build a cache key from `(op, lhs_id, rhs_id)`.
     pub(in crate::hir_codegen) fn for_op(op: axle_hir::ArithOp, lhs_id: u64, rhs_id: u64) -> Self {
         Self {
-            op_tag: Self::op_tag(op),
+            op_tag: std::mem::discriminant(&op),
             lhs_id,
             rhs_id,
         }

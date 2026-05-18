@@ -33,8 +33,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     } else {
         v
     };
-    let store_inst = cg.mcg.builder.build_store(ptr, stored)?;
-    cg.mcg.tbaa.attach_store(cg.context, store_inst, target_ty);
+    let store_inst = cg.typed_store(ptr, stored, target_ty)?;
     refresh_local_cache_after_store(cg, target, v);
     track_pending_store_for_dse(cg, target, store_inst);
     record_gep_store_forwarding(cg, target, ptr, stored);
@@ -52,18 +51,13 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     // index / field path (e.g. `arr[f()] |= 1`) are evaluated once.
     let ptr = lvalue_ptr(cg, target)?;
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
-    let current = cg
-        .mcg
-        .builder
-        .build_load(llvm_ty, ptr, labels::LL_CPD_LOAD)?;
-    cg.mcg.tbaa.attach_load(cg.context, current, result_ty);
+    let current = cg.typed_load(llvm_ty, ptr, result_ty, labels::LL_CPD_LOAD)?;
     let rhs = cg.lower_expr(value)?;
     let combined = match op {
         CompoundOp::Arith(a) => apply_arith_op(cg, a, current, rhs, result_ty, labels::LL_CPD)?,
         CompoundOp::Bit(b) => apply_bit_op(cg, b, current, rhs, result_ty)?,
     };
-    let store_inst = cg.mcg.builder.build_store(ptr, combined)?;
-    cg.mcg.tbaa.attach_store(cg.context, store_inst, result_ty);
+    let store_inst = cg.typed_store(ptr, combined, result_ty)?;
     refresh_local_cache_after_store(cg, target, combined);
     track_pending_store_for_dse(cg, target, store_inst);
     record_gep_store_forwarding(cg, target, ptr, combined);

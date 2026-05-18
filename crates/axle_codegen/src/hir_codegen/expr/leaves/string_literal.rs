@@ -24,13 +24,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: u32,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if let Some(g) = cg.mcg.string_globals.get(&id) {
+    let idx = id as usize;
+    if let Some(Some(g)) = cg.mcg.string_globals.get(idx) {
         return Ok(g.as_pointer_value().into());
     }
     let s = cg
         .hir
         .strings
-        .get(id as usize)
+        .get(idx)
         .ok_or_else(|| internal_err(msg::string_id_out_of_range(id)))?
         .clone();
     if let Some(cached) = cg.mcg.cstring_cache.get(s.as_str()).copied() {
@@ -44,7 +45,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         .builder
         .build_global_string_ptr(bytes.to_str().unwrap_or(""), &name)?;
     mark_string_global(global);
-    cg.mcg.string_globals.insert(id, global);
+    if cg.mcg.string_globals.len() <= idx {
+        cg.mcg.string_globals.resize(idx + 1, None);
+    }
+    cg.mcg.string_globals[idx] = Some(global);
     cg.mcg.cstring_cache.insert(s, global.as_pointer_value());
     Ok(global.as_pointer_value().into())
 }

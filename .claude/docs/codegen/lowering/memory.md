@@ -70,6 +70,20 @@ For `StackAlloc`s, emits `@llvm.lifetime.start` at the declaration site and `@ll
 
 See [`../optimization/lifetime-fn.md`](../optimization/lifetime-fn.md) for the function-scope version.
 
+## Null-pointer treatment
+
+Axle treats the null address as **invalid**. Every dereference path
+either goes through a sema-emitted null check or has been proven
+non-null upstream by `nullable-narrowing` and the
+`nonnull_md::pointer_is_nonnull` predicate. Codegen inherits LLVM's
+default policy: address `0` is undefined behaviour and the optimiser
+is free to assume `nonnull` pointers stay non-null.
+
+Consequence: we never set the function attribute
+`"null-pointer-is-valid"="true"`. A null deref miscompiles by
+design — the compiler relies on sema's null discipline to rule out
+the case before it reaches codegen.
+
 ## See also
 
 - [`../../memory/runtime/allocator-routing.md`](../../memory/runtime/allocator-routing.md)

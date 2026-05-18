@@ -77,6 +77,12 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
 
 /// Bit-width of a float type. inkwell lacks a direct getter, so
 /// compare against the context's `f32_type` / `f64_type` singletons.
+///
+/// Axle's HIR only has `F32` / `F64`, so every float reaching here
+/// must be one of the two. A `debug_assert` traps unexpected widths
+/// (f16 / f128 / bfloat) early instead of silently returning a
+/// wrong width that would mis-route the fpext / fptrunc decision in
+/// [`coerce_numeric`].
 pub(in crate::hir_codegen) fn float_bits(ty: inkwell::types::FloatType<'_>) -> u32 {
     let ctx = ty.get_context();
     if ty == ctx.f64_type() {
@@ -84,7 +90,15 @@ pub(in crate::hir_codegen) fn float_bits(ty: inkwell::types::FloatType<'_>) -> u
     } else if ty == ctx.f32_type() {
         32
     } else {
-        // Fallback for uncommon float widths (f16 / f128).
+        debug_assert!(
+            false,
+            "float_bits hit an unexpected width — Axle's HIR only emits F32 / F64"
+        );
+        // Conservative release fallback: read the bit width from the
+        // type's `size_of` constant. `0` keeps the caller's comparison
+        // deterministic when the constant isn't foldable, at the cost
+        // of a wrong fpext/fptrunc — but the debug-assert above will
+        // already have aborted in dev / CI.
         ty.size_of().get_zero_extended_constant().unwrap_or(0) as u32 * 8
     }
 }

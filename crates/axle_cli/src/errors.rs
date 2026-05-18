@@ -26,13 +26,14 @@
 use ariadne::{Color, Label, Report, ReportKind, Source};
 use axle_diagnostics::Span;
 
-/// Convert an Axle [`Span`] to the byte range ariadne expects. The
-/// renderer keys every report on the file path so multi-file builds
-/// could pick the right `Source`; today we always have a single file
-/// at hand, but the typed `(path, range)` shape leaves the door open.
-fn span_range(span: Span) -> std::ops::Range<usize> {
-    let start = span.start() as usize;
-    let end = span.end() as usize;
+/// Convert an Axle [`Span`] (byte offsets, as produced by the lexer)
+/// into the **char**-offset range ariadne's `Source::from(&str)`
+/// expects. Mixing the two silently mislocates every diagnostic after
+/// the first multi-byte UTF-8 character in the file (e.g. box-drawing
+/// `─` in a comment shifts every later span forward by 2 positions).
+fn span_range(source: &str, span: Span) -> std::ops::Range<usize> {
+    let start = byte_to_char(source, span.start() as usize);
+    let end = byte_to_char(source, span.end() as usize);
     // ariadne degrades zero-length spans to no underline — widen to
     // 1 char so the user always sees something at the reported position.
     if end > start {
@@ -40,6 +41,23 @@ fn span_range(span: Span) -> std::ops::Range<usize> {
     } else {
         start..start.saturating_add(1)
     }
+}
+
+/// Convert a byte offset into a char offset in `source`. Offsets past
+/// the end clamp to the total char count; offsets that land inside a
+/// multi-byte sequence round down to the start of that char.
+fn byte_to_char(source: &str, byte_offset: usize) -> usize {
+    if byte_offset == 0 {
+        return 0;
+    }
+    let mut count = 0usize;
+    for (i, _) in source.char_indices() {
+        if i >= byte_offset {
+            return count;
+        }
+        count += 1;
+    }
+    count
 }
 
 /// Render a single diagnostic via ariadne. The primary span carries
@@ -55,18 +73,19 @@ fn render(
     hint: Option<&str>,
 ) {
     let path_owned = path.to_string();
-    let start = primary.start() as usize;
-    let mut report = Report::build(ReportKind::Error, (path_owned.as_str(), start..start))
+    let primary_range = span_range(source, primary);
+    let anchor = primary_range.start;
+    let mut report = Report::build(ReportKind::Error, (path_owned.as_str(), anchor..anchor))
         .with_code(code)
         .with_message(message)
         .with_label(
-            Label::new((path_owned.as_str(), span_range(primary)))
+            Label::new((path_owned.as_str(), primary_range))
                 .with_color(Color::Red)
                 .with_message(message),
         );
     for (lspan, ltext) in labels {
         report = report.with_label(
-            Label::new((path_owned.as_str(), span_range(*lspan)))
+            Label::new((path_owned.as_str(), span_range(source, *lspan)))
                 .with_color(Color::Cyan)
                 .with_message(ltext),
         );
