@@ -12,8 +12,15 @@ use super::{
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical
 /// preset is [`TransformsToggle::for_opt_level`].
+// Several toggles are read only by the `run` dispatch in this
+// module; tightening the struct to `pub(crate)` makes the dead-code
+// pass flag the as-yet-unwired knobs (cse, licm, reassoc, ...). They
+// are intentionally kept as the configuration surface so a future
+// pass implementation only needs to flip a field — not extend the
+// struct again. Permit the dead fields on the whole struct.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Default)]
-pub struct TransformsToggle {
+pub(crate) struct TransformsToggle {
     // Phase A — scalar simplifications
     pub const_fold: bool,
     pub const_propagate: bool,
@@ -90,15 +97,18 @@ impl TransformsToggle {
 /// reproduce that signal here so a future LSP refactor can read it
 /// from one place.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum DiagnosticToggle {
+pub(crate) enum DiagnosticToggle {
     #[default]
     All,
     ErrorsOnly,
 }
 
 /// Top-level pipeline configuration consumed by [`run`].
+// `opt_level` is documented for future opt-driven decisions; the
+// per-toggle subset that's wired today reads from `transforms`.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Default)]
-pub struct PipelineConfig {
+pub(crate) struct PipelineConfig {
     /// Optimisation level (0 → 3). Higher levels imply lower-level
     /// togglesets via `for_opt_level`.
     pub opt_level: u8,

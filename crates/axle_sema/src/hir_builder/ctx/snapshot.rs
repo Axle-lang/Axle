@@ -27,7 +27,7 @@ use axle_hir::{HirNodeId, LocalId, ParamId};
 /// Type alias for [`FunctionCtx`] — the snapshot IS the captured
 /// per-fn state, so reusing the same type makes restore trivially
 /// `*self.fn_ctx = snap`.
-pub type FunctionSnapshot = FunctionCtx;
+pub(crate) type FunctionSnapshot = FunctionCtx;
 
 impl LowerCtx {
     /// Mint a fresh [`HirNodeId`]. Ids start at 0 and increase
@@ -117,7 +117,7 @@ impl LowerCtx {
 /// `Deref` / `DerefMut` to `LowerCtx` so existing call sites that
 /// take `&mut LowerCtx` don't need a signature change — pass
 /// `&mut *guard` (or rely on auto-deref).
-pub struct LowerFnCtx<'a> {
+pub(crate) struct LowerFnCtx<'a> {
     ctx: &'a mut LowerCtx,
     snapshot: Option<FunctionSnapshot>,
 }

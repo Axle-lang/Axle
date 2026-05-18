@@ -25,7 +25,7 @@ use axle_hir::{HirLocal, ParamId, TypeId};
 /// at the entry of every function body; snapshotted en bloc by
 /// `LowerCtx::save_function_state` when a nested function is about
 /// to be lowered.
-pub struct FunctionCtx {
+pub(crate) struct FunctionCtx {
     /// Lexical scope for name resolution (Identifier → Local/Param).
     pub(crate) scope: ScopeEnv,
     /// Locals introduced by the function currently being converted.

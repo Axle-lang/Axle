@@ -10,7 +10,7 @@ use axle_hir::{BuiltinId, FunctionId};
 /// regression that forgets a path (e.g. silently routing an
 /// `OpaqueImport` to the same arm as `Unknown`).
 #[derive(Debug, Clone, Copy)]
-pub enum CallableResolution {
+pub(crate) enum CallableResolution {
     /// Compiler builtin (`exit`, `sleep`, …).
     Builtin(BuiltinId),
     /// Top-level user function or `Class::method` mangled name.

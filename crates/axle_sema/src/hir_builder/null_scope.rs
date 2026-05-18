@@ -26,7 +26,7 @@ use std::collections::HashSet;
 /// don't track them — narrowing on `obj.f != null` would need a
 /// purity proof on `f` to be sound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum NullKey {
+pub(crate) enum NullKey {
     Local(LocalId),
     Param(ParamId),
 }
@@ -36,7 +36,7 @@ pub enum NullKey {
 /// in any frame on the stack is considered non-null in the current
 /// expression position.
 #[derive(Debug, Default)]
-pub struct NullScope {
+pub(crate) struct NullScope {
     frames: Vec<HashSet<NullKey>>,
 }
 

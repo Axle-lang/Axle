@@ -75,7 +75,7 @@ pub(crate) fn check_index_access(
 /// `None` on either side means "unknown" — a one-sided range still
 /// helps narrow some checks but cannot prove `is_valid_index`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IntRange {
+pub(crate) struct IntRange {
     pub lo: Option<i64>,
     pub hi: Option<i64>,
 }
@@ -114,7 +114,7 @@ impl IntRange {
 /// `for-of` frames can propagate constraints without leaking them
 /// to siblings.
 #[derive(Debug, Default)]
-pub struct BoundsScope {
+pub(crate) struct BoundsScope {
     frames: Vec<HashMap<u32, IntRange>>,
 }
 
