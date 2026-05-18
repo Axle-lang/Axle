@@ -10,42 +10,32 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Comprehensive technical specifications** (`.claude/docs/`)
 - **Code review guidelines** (`.claude/rules/`)
 - **Specialized agents** (`.claude/agents/`)
-- **Audit reports & migration roadmap** (`.claude/audit/`, `.claude/roadmap/`)
-- Implementation phases for building the compiler incrementally
+- **Open-work ledger** (`.claude/roadmap/`)
 
-This is a specification-first repository. All implementation decisions are documented before coding. The `.claude/docs/` files are the source of truth for each module's design. The audit documents in `.claude/audit/` track multi-phase refactors already landed or in progress (sema/codegen rearchitecture, async, LSP, performance/debug tooling).
+This is a specification-first repository. All implementation decisions are documented before coding. The `.claude/docs/` files are the source of truth for each module's design.
 
 ---
 
 ## Repository Structure
 
 ```
-.claude/docs/          Technical specifications (ordered by implementation)
-├── 00-SETUP.md        Workspace setup, Rust/LLVM config, L1-L4 layering, 8 architectural rules
-├── 01-LEXER.md        Tokenizer (logos-based)
-├── 02-AST.md          Abstract syntax tree nodes and visitor pattern
-├── 03-PARSER.md       Recursive descent parser with Pratt parsing
-├── 04-SEMA.md         Semantic analysis: AST → HIR, ownership/exception/type checks (incl. §6.1 retired axle_safety note)
-├── 06-CODEGEN.md      HIR → LLVM IR generation (inkwell) + binary emission
-├── 07-CLI-BUILD.md    CLI (axle_cli), build pipeline, imports, linking (lld)
-├── 08-STDLIB.md       Standard library (runtime + .axle modules: collections, I/O, HTTP, JSON, …)
-├── 09-MEMORY.md       Memory model: ownership keywords, arenas, refcount, escape analysis
-├── 10-BENCH.md        Benchmarking + profiling crate (axle_bench, axle bench / profile subcommands)
-└── specs/             Extended / forward-looking specs
-    ├── 10-ASYNC-AWAIT.md      Async/await state machines + event loop
-    ├── 11-LANGUAGE-DESIGN.md  Language design reference (syntax, types, OOP, modifiers)
-    ├── 12-TOOLING-LSP.md      Language Server Protocol implementation spec
-    ├── 13-ERROR-MESSAGES.md   Developer error UX (catalog, hints)
-    └── 14-GPU.md              GPU compute design (forward-looking)
-
-.claude/audit/         Audit ledgers
-├── sema_codegen_map.md            Architecture map for sema + codegen
-├── refonte/stdlib_redesign.md     Multi-phase stdlib redesign (Java-style classes + System/Process split)
-├── maintenance/AXLE_PERF_DEBUG_GUIDE.md   Performance + LLVM inspection + debugging guide
-└── failures/                      Open failure audits (bounds-check, sema-i64, SIMD, unfinished features)
+.claude/docs/          Internal compiler specs (per-area folders)
+├── README.md          Top-level index (reading order + per-crate links)
+├── overview/          Philosophy + pipeline + crate-layout (R-01 … R-08)
+├── sema/              AST → HIR + analyses (pipeline, lowering, transforms,
+│                      checks, analyses, typing)
+├── codegen/           HIR → LLVM IR + binary (pipeline, types, lowering,
+│                      optimization, runtime-interface, binary)
+├── memory/            Ownership keywords, escape analysis, 4-tier model
+├── errors/            Catalogue + style guide (ariadne rendering)
+├── runtime/           libaxle_runtime contract (console, lang, …)
+├── stdlib/            Per-module stdlib specs (collections, io, net, …)
+├── simd/              SIMD types + auto-vectorize
+├── gpu/               GPU compute (spec only, forward-looking)
+└── language.md        User-facing language spec
 
 .claude/roadmap/       Open-work ledger
-├── README.md          Current audit state + how-to-resume
+├── README.md
 ├── remaining.md       Open items (priorities, BUG-* references)
 └── lsp-roadmap.md     LSP-specific follow-ups
 
@@ -55,6 +45,11 @@ This is a specification-first repository. All implementation decisions are docum
 .claude/agents/
 ├── reviewer.md        Harsh code review agent (S1-S4 severity levels)
 └── coherence.md       Architecture coherence and layer validation
+
+tools/                 CI watchdog scripts (`check_*.sh`) — see
+                       `.claude/docs/overview/pipeline.md` §"CI watchdog scripts"
+
+docs/                  User-facing mdbook (install / language / stdlib)
 ```
 
 ---
@@ -63,28 +58,30 @@ This is a specification-first repository. All implementation decisions are docum
 
 ### 1. Implementation Order (Strict Dependency Sequencing)
 
-Specs are numbered `00` → `09` under `.claude/docs/`, with forward-looking specs in `.claude/docs/specs/`. The HIR-first pipeline shipped in audit v4 / v5:
+Specs live under `.claude/docs/` organised by area (`overview/`,
+`sema/`, `codegen/`, `memory/`, `runtime/`, `stdlib/`, `errors/`,
+`simd/`, `gpu/`). The HIR-first pipeline:
 
 ```
-SETUP (workspace, LLVM, Cargo)
-  ↓
 LEXER → AST → PARSER
   ↓
 SEMA           AST → HIR + ownership / exception / type / escape walkers
-  ↓            (the old 6-pass AST analyser + axle_safety were retired;
-  ↓             HIR walkers live in axle_sema::hir_builder)
+  ↓            (HIR walkers live in axle_sema::hir_builder)
   ↓
 CODEGEN        HIR → LLVM IR (inkwell) → .o → binary (lld)
   ↓            exceptions, strings, generics are NOT separate phases —
   ↓            they are HirExprKind / HirStmtKind variants handled by
-  ↓            hir_codegen/{exceptions.rs, strings.rs, …}
+  ↓            hir_codegen/{exceptions, strings, …}.rs
   ↓
 RUNTIME + STDLIB (axle_runtime libaxle_runtime.a + stdlib/*.axle)
   ↓
 CLI-BUILD (axle_cli integrates everything; LSP is in axle_lsp)
 ```
 
-**Rule**: Before starting a new module, verify all blockers in its "Critères de validation" (end of each `.claude/docs/NN-*.md`) are met. In-flight audit items (sema/codegen/lsp/async) are tracked in `.claude/roadmap/remaining.md`.
+**Rule**: Before starting a new module, read the matching folder under
+`.claude/docs/` (e.g. `sema/README.md` + `sema/pipeline/overview.md`
+before touching sema). Open work is tracked in
+`.claude/roadmap/remaining.md`.
 
 ### 2. Module Structure (One Crate = One Module)
 
@@ -156,7 +153,7 @@ L4 HANDLERS       (CLI, HTTP endpoints, minimal logic)
 - L3 importing L4
 - Circular dependencies
 
-See `agents/coherence.md` for the full audit procedure.
+See `agents/coherence.md` for the full review procedure.
 
 ---
 
@@ -221,14 +218,12 @@ Before submitting work:
 
 ### 1. Read the Spec First
 
-Every module has a corresponding `.claude/docs/NN-MODULE.md` file. **Read it completely before coding.**
+Every area has its own folder under `.claude/docs/`. **Read its `README.md` (and the relevant sub-page) completely before coding.**
 
-Example: To implement the lexer, read `01-LEXER.md`. It contains:
-- Token enum definition
-- Lexing algorithm pseudocode
-- All 80+ token types
-- Edge cases and error handling
-- Test cases
+Example: when touching codegen, read `.claude/docs/codegen/README.md`
+first, then the targeted sub-page (e.g. `pipeline/dispatch.md` for
+adding a new HIR variant, `optimization/attrs-fn.md` for LLVM attribute
+work, …).
 
 ### 2. Create the Crate
 
@@ -272,22 +267,25 @@ thiserror = "2"
 - Test both happy path and error cases
 - Use snapshot testing (`insta`) for complex outputs
 
-### 4. Validate Against Checklist
+### 4. Validate Against the CI Watchdogs
 
-Each `.claude/docs/NN-MODULE.md` ends with "Critères de validation". Example:
+Each `tools/check_*.sh` enforces one invariant. They all pass against
+HEAD; any regression fails the script and the PR. The list is in
+`.claude/docs/overview/pipeline.md` §"CI watchdog scripts".
 
+```bash
+bash tools/check_layers.sh
+bash tools/check_file_lengths.sh
+bash tools/check_no_inline_abi_symbol.sh
+bash tools/check_no_inline_ll_label.sh
+bash tools/check_no_debug_format_in_diag.sh
+bash tools/check_no_format_in_diag.sh
+bash tools/check_no_dummy_span.sh
+bash tools/check_no_hir_visit_in_codegen.sh
+bash tools/check_unsupported_in_codegen.sh
 ```
-Critères de validation — Lexer terminée quand :
-☐ `cargo build` sans erreur
-☐ `cargo test` passe
-☐ Tous les 80+ tokens reconnus
-☐ Messages d'erreur incluent Span
-☐ Performance: 100K tokens/sec
-```
 
-### 5. Move to Next Phase
-
-Once validation passes, move to the next module. Previous modules are locked (only bug fixes). Active bugs on landed phases are tracked in `.claude/roadmap/remaining.md` — fix them there rather than opening ad-hoc scratch docs.
+Active bugs on landed phases are tracked in `.claude/roadmap/remaining.md` — fix them there rather than opening ad-hoc scratch docs.
 
 ---
 
@@ -351,7 +349,7 @@ cargo test -- --nocapture
 # Run single test
 cargo test test_parse_function_declaration -- --exact
 
-# Run benchmarks (axle_bench crate — see 10-BENCH.md)
+# Run benchmarks (see `crates/axle_bench/README.md`)
 cargo run --release -p axle_bench -- bench tests/debug/intensive.axle
 ```
 
@@ -374,14 +372,13 @@ cargo doc --workspace --open
 
 ### I'm starting a new module
 
-1. Read `.claude/docs/NN-MODULE.md` (the spec)
-2. Check dependencies in the README graph
-3. Verify all blockers are complete
-4. Create crate: `cargo init --lib crates/axle_<name>`
-5. Add to workspace `Cargo.toml` + dependencies
-6. Start with `lib.rs` skeleton + one test
-7. Run `cargo test` to verify setup works
-8. Implement to spec, test simultaneously
+1. Read the matching `.claude/docs/<area>/README.md` + the sub-page that owns the feature
+2. Check dependencies in the layered model (`.claude/docs/overview/crate-layout.md`)
+3. Create crate: `cargo init --lib crates/axle_<name>`
+4. Add to workspace `Cargo.toml` + dependencies
+5. Start with `lib.rs` skeleton + one test
+6. Run `cargo test` to verify setup works
+7. Implement, test simultaneously
 
 ### I found a bug
 
@@ -418,7 +415,7 @@ Example: Parser uses Lexer output.
    - Sema consumes `&axle_ast::Program` and returns `axle_hir::HirProgram`
    - Codegen consumes `&axle_hir::HirProgram` (never AST)
 
-3. **Respect the 8 architectural rules** (see `.claude/docs/00-SETUP.md` §6):
+3. **Respect the 8 architectural rules** (see `.claude/docs/overview/crate-layout.md`):
    - `axle_codegen` depends on `axle_common` + `axle_hir` only — never on AST or sema.
    - All ABI symbol names live in `axle_common::abi` (`ABI_MALLOC`, `ABI_PRINT`, …).
    - L2 crates must stay side-effect free (no I/O, no globals, no `process::exit`).
@@ -441,17 +438,15 @@ Example: Parser uses Lexer output.
 
 When starting:
 
-1. **`.claude/docs/00-SETUP.md`** — 20 min read
-   - Workspace setup + LLVM/Rust config
-   - Directory structure, L1–L4 layering
-   - The 8 architectural rules (R-01 … R-08)
+1. **`.claude/docs/overview/pipeline.md`** + **`overview/crate-layout.md`** — 20 min read
+   - The compilation pipeline, the 15 crates, the L1-L4 layering, the 8 architectural rules (R-01 … R-08)
 
-2. **`.claude/docs/04-SEMA.md` + `06-CODEGEN.md` + `09-MEMORY.md`** — core of the current pipeline
-   - How AST → HIR is built, what walkers run, and which HIR variants codegen dispatches on.
-   - The memory model (ownership keywords, arena / shared / stack / heap) and escape analysis.
+2. **`.claude/docs/sema/README.md` + `codegen/README.md` + `memory/README.md`** — core of the current pipeline
+   - How AST → HIR is built, what walkers run, and which HIR variants codegen dispatches on
+   - The memory model (ownership keywords, arena / shared / stack / heap) and escape analysis
 
 3. **`.claude/roadmap/README.md` + `remaining.md`** — current open-work ledger
-   - What's still outstanding (Priority 1-4 items, BUG-SEMA-*, BUG-CG-*).
+   - What's still outstanding (priorities, BUG-* references)
 
 4. **`.claude/rules/core.md`** — 30 min skim
    - Golden rules for Rust code quality
@@ -610,7 +605,7 @@ cargo fmt --check
 A: No. Modules have strict dependencies. Wait for blockers to clear (previous module validated).
 
 **Q: What if the spec is incomplete?**
-A: Read the entire `.claude/docs/NN-MODULE.md` file carefully. If truly unclear, open an issue with the exact question.
+A: Read the entire `.claude/docs/<area>/` folder carefully (`README.md` + the relevant sub-page). If truly unclear, open an issue with the exact question.
 
 **Q: Can I change the error handling strategy (e.g., use `anyhow!` instead)?**
 A: No. Error handling is specified in `.claude/rules/core.md`. All errors return `Vec<…Error>` (phase-specific typed enum) with Span info.
@@ -619,7 +614,7 @@ A: No. Error handling is specified in `.claude/rules/core.md`. All errors return
 A: Create integration tests in `tests/` directory (integration tests), not unit tests inside crates.
 
 **Q: When do I stop and move to the next phase?**
-A: When **all** items in "Critères de validation" are checked. Not before.
+A: When `cargo fmt --check`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace` and every `tools/check_*.sh` pass.
 
 ---
 
@@ -631,7 +626,7 @@ Use these to invoke specialized analysis:
 # Code review (quality, security, bugs)
 @reviewer on [file or directory]
 
-# Architecture audit (layer violations, circular deps)
+# Architecture review (layer violations, circular deps)
 @coherence on [file or directory or whole project]
 ```
 

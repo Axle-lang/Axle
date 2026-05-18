@@ -20,9 +20,7 @@
 | `axle_bench` | L4 | Benchmarking + profiling (perf, flamegraphs, blondie/inferno) | `crates/axle_bench/README.md` |
 | `axle_doc` | L4 | `axle_doc` binary — scans `axle_stdlib/axle/`, extracts doc-comments via `axle_lexer`, emits markdown into `docs/src/stdlib/reference/` (+ patches `SUMMARY.md`) | `crates/axle_doc/README.md` |
 
-> `axle_safety` / `axle_memory` / `axle_emit` were retired. Their responsibilities moved into `axle_sema::hir_builder` (ownership / exception / type / escape walkers, now invoked from the single-pass HIR builder) and `axle_codegen::binary` (emission).
->
-> The legacy 6-pass AST analyser is also gone. The single entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`, internally driven by `hir_builder::build_with_ctx`. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
+> The single sema entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`, internally driven by `hir_builder::build_with_ctx`. Ownership / exception / type / escape walkers all live under `axle_sema::hir_builder` and are invoked by that builder. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 
 ## Layers
 

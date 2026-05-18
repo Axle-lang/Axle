@@ -6,7 +6,7 @@ Expr and stmt dispatchers are codegen's lowering backbone. Each is **exhaustive*
 
 `hir_codegen/stmt/dispatcher.rs` — matches on `HirStmtKind`. Sub-modules:
 - `stmt/if_stmt.rs`
-- `stmt/loops.rs`
+- `stmt/loops.rs` (delegates to `loops/` for HIR-level shape)
 - `stmt/block.rs`
 - `stmt/var_decl.rs`
 - `stmt/return_stmt.rs`
@@ -16,17 +16,30 @@ Expr and stmt dispatchers are codegen's lowering backbone. Each is **exhaustive*
 
 ## `expr::dispatcher`
 
-`hir_codegen/expr/dispatcher.rs` — matches on `HirExprKind`. Sub-modules organised by "family":
-- `expr/leaves/` — literals, idents
-- `expr/binary/` — arithmetic, comparison, logical
-- `expr/access_grp/` — `.field`, `[]`, `?.`
-- `expr/coerce/` — implicit + explicit conversions
-- `expr/ctrl/` — ternary, `??`, match-as-expr
-- `expr/mem/` — `new`, `malloc`, `free`
-- `expr/dispatch/` — call resolution + method dispatch
-- `expr/assignment.rs` — `=` / `+=` / …
-- `expr/calls.rs` — call lowering
+`hir_codegen/expr/dispatcher.rs` — matches on `HirExprKind`. Sibling
+files under `expr/`:
+
+- `expr/leaves/` — literals, locals, params
+- `expr/control.rs` — ternary, `if` as expression, `??` (null coalesce)
+- `expr/diamond.rs` — reusable phi-merge helpers shared by `control.rs`
+  and any other 2-way diamond site
+- `expr/match_expr.rs` — match expressions
+- `expr/calls.rs` — call lowering (free fn / method / builtin)
 - `expr/casts.rs` — `as T`
+- `expr/logic.rs` — short-circuit `&&` / `||`
+- `expr/numeric.rs` — numeric coercion + promote-pair helpers
+- `expr/range_value.rs` — `Range<T>` as a value
+- `expr/rtti.rs` — type checks + downcasts
+- `expr/strings.rs` — concat + interpolation lowering
+- `expr/super_call.rs`
+- `expr/args.rs` — argument lowering helpers (used by `calls.rs` /
+  allocators)
+- `expr/stubs.rs` — `CodegenError::Unsupported` sites for variants
+  reaching codegen that sema should have rejected
+
+Arithmetic / bitwise / comparison / unary ops live one level up under
+`hir_codegen/ops/{arith, cmp, mod}.rs` because they're called from
+multiple expr families.
 
 ## Exhaustiveness invariant
 
@@ -40,7 +53,7 @@ When adding a new `HirExprKind::Foo`:
 
 1. The `match` in `expr/dispatcher.rs` breaks compilation.
 2. Add an arm `HirExprKind::Foo(...) => emit_foo(cg, ...)`.
-3. Create `emit_foo` in the right sub-module (`expr/<family>/foo.rs`).
+3. Create `emit_foo` in the right sibling module (`expr/<area>.rs`).
 4. Tests: add fixture in `tests/samples/compile_pass/` or compile_fail.
 
 ## See also

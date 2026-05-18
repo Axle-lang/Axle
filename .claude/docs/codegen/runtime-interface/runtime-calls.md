@@ -42,7 +42,7 @@ impl<'ctx, 'hir> RuntimeCall<'ctx, 'hir> {
 
 ## Centralisation invariant
 
-No site should call `ctx.module.add_function("axle_...", ...)` directly. Everything goes through `RuntimeCall::new(...)`. The `tools/check_no_inline_runtime_call.sh` linter (roadmap) validates.
+No site should call `ctx.module.add_function("axle_...", ...)` directly. Everything goes through `RuntimeCall::new(...)`. `tools/check_no_inline_abi_symbol.sh` rejects any `"__axle_*"` string literal outside `axle_common::abi`, which forces every runtime declaration through the typed table.
 
 ## See also
 

@@ -51,7 +51,7 @@ These run after the blocking checks. Their results are stamped on the HIR and co
 
 - **`may_throw`** — transitive throw set per function, computed by fixpoint on the inverse call-graph.
 - **`tail_call`** — detects self-tail-recursion candidates.
-- **`purity`** — classifies pure functions. Gates the `readnone` / `readonly` LLVM attributes.
+- **`purity`** — classifies pure functions and per-function memory effects. Gates the `readnone` / `readonly` / `writeonly` LLVM attributes plus `nofree` / `nosync`.
 - **`termination`** — recognises divergent shapes (`while (true)` without break, `Return`, `Throw`, all-arms-terminating `Switch` / `TryCatch`) so `reachable_return` is accurate.
 - **`escape`** (in `transforms/escape/`) — two-pass collector + promoter. Peels `Field`, `Index` and `Deref` chains; promotes non-escaping allocations to `alloca` (stack) or routes them to the per-function arena.
 
