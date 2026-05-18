@@ -19,6 +19,8 @@ pub const FN_NOSYNC: &str = "nosync";
 pub const FN_WILLRETURN: &str = "willreturn";
 pub const FN_MUSTPROGRESS: &str = "mustprogress";
 pub const FN_READNONE: &str = "readnone";
+pub const FN_READONLY: &str = "readonly";
+pub const FN_WRITEONLY: &str = "writeonly";
 pub const FN_INLINEHINT: &str = "inlinehint";
 pub const FN_ALWAYSINLINE: &str = "alwaysinline";
 
