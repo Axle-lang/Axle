@@ -26,7 +26,7 @@ use axle_hir::{
 
 /// Public entry: apply strength reduction across every function in
 /// `program`.
-pub fn run(program: &mut HirProgram) {
+pub(super) fn run(program: &mut HirProgram) {
     let mut sr = StrengthReducer;
     sr.visit_program(program);
 }

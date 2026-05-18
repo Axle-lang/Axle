@@ -33,15 +33,17 @@
 //! correctness pass first, perf pass second: a single false positive
 //! exposes uninitialised memory to user code.
 
-use axle_hir::visitor::{walk_hir_block_mut, HirVisit, HirVisitMut};
-use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForPattern, HirLValue, HirProgram, HirStmt,
-    HirStmtKind, LocalId,
-};
+mod detect;
+mod local_uses;
+
+use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
+use axle_hir::{HirBlock, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+
+use detect::{decl_array_zero_count, for_loop_writes_all};
 
 /// Public entry: scan every function body and flip `uninit_ok` on
 /// every `ArrayRepeat` that matches the fill-loop pattern.
-pub fn run(program: &mut HirProgram) {
+pub(super) fn run(program: &mut HirProgram) {
     let mut p = UninitAllocPass;
     p.visit_program(program);
 }
@@ -83,124 +85,6 @@ fn scan_block(block: &mut HirBlock) {
     }
 }
 
-/// Match `let local : T = T[N](0)` (zero-byte fill, literal count).
-/// Returns the local id and `N` so the caller can match it against
-/// the upcoming for-loop's range.
-fn decl_array_zero_count(stmt: &HirStmt) -> Option<(LocalId, i64)> {
-    let HirStmtKind::VariableDecl(decl) = &stmt.kind else {
-        return None;
-    };
-    let init = decl.init.as_ref()?;
-    let HirExprKind::ArrayRepeat {
-        value,
-        count,
-        uninit_ok,
-    } = &init.kind
-    else {
-        return None;
-    };
-    if *uninit_ok {
-        // Already flipped on a previous run — idempotent.
-        return None;
-    }
-    if !is_zero_byte_literal(value) {
-        return None;
-    }
-    let HirExprKind::IntLiteral(n) = count.kind else {
-        return None;
-    };
-    if n < 0 {
-        return None;
-    }
-    Some((decl.local, n))
-}
-
-/// `true` when `stmt` is `for (idx of 0..count) { … }` whose body
-/// covers every index of `local` exactly once and never reads
-/// `local`.
-fn for_loop_writes_all(stmt: &HirStmt, local: LocalId, count: i64) -> bool {
-    let HirStmtKind::ForOf(for_of) = &stmt.kind else {
-        return false;
-    };
-    let HirForPattern::Identifier(idx_local) = for_of.pattern else {
-        return false;
-    };
-    let HirExprKind::RangeBinary(range) = &for_of.iterable.kind else {
-        return false;
-    };
-    // Inclusive ranges (`0..=N-1`) cover the same N elements as the
-    // exclusive `0..N` shape, but we only accept the exclusive form
-    // here because the fill loops in the wild all use `0..count`.
-    if range.inclusive {
-        return false;
-    }
-    if !int_literal_eq(&range.lo, 0) || !int_literal_eq(&range.hi, count) {
-        return false;
-    }
-    let body = &for_of.body;
-    let mut total_writes = 0usize;
-    for s in &body.stmts {
-        match top_level_indexed_store(s, local, idx_local) {
-            StoreShape::Match { rhs } => {
-                total_writes += 1;
-                if expr_references_local(rhs, local) {
-                    return false;
-                }
-            }
-            StoreShape::OtherStmt(s) => {
-                if stmt_references_local(s, local) {
-                    return false;
-                }
-            }
-            StoreShape::Disqualifying => return false,
-        }
-    }
-    if let Some(tail) = &body.result {
-        if expr_references_local(tail, local) {
-            return false;
-        }
-    }
-    total_writes == 1
-}
-
-/// Classify a body statement against the `local[idx] = …` pattern.
-/// Anything that references `local` outside of that exact shape is
-/// reported back to the caller for a recursive subtree-walk check.
-enum StoreShape<'a> {
-    Match { rhs: &'a HirExpr },
-    OtherStmt(&'a HirStmt),
-    Disqualifying,
-}
-
-fn top_level_indexed_store<'a>(
-    stmt: &'a HirStmt,
-    local: LocalId,
-    idx_local: LocalId,
-) -> StoreShape<'a> {
-    let HirStmtKind::Expression(e) = &stmt.kind else {
-        return StoreShape::OtherStmt(stmt);
-    };
-    let HirExprKind::Assign(HirAssignExpr { target, value }) = &e.kind else {
-        return StoreShape::OtherStmt(stmt);
-    };
-    let HirLValue::Index { receiver, idx } = target else {
-        return StoreShape::OtherStmt(stmt);
-    };
-    let HirExprKind::Local(recv_local) = receiver.kind else {
-        return StoreShape::OtherStmt(stmt);
-    };
-    if recv_local != local {
-        return StoreShape::OtherStmt(stmt);
-    }
-    let HirExprKind::Local(used_idx) = idx.kind else {
-        return StoreShape::Disqualifying;
-    };
-    if used_idx != idx_local {
-        return StoreShape::Disqualifying;
-    }
-    StoreShape::Match { rhs: value }
-}
-
 fn flip_uninit_ok(stmt: &mut HirStmt) {
     let HirStmtKind::VariableDecl(decl) = &mut stmt.kind else {
         return;
@@ -211,74 +95,6 @@ fn flip_uninit_ok(stmt: &mut HirStmt) {
     if let HirExprKind::ArrayRepeat { uninit_ok, .. } = &mut init.kind {
         *uninit_ok = true;
     }
-}
-
-fn is_zero_byte_literal(expr: &HirExpr) -> bool {
-    match &expr.kind {
-        HirExprKind::IntLiteral(0) => true,
-        HirExprKind::BoolLiteral(false) => true,
-        HirExprKind::FloatLiteral(f) => *f == 0.0 && !f.is_sign_negative(),
-        HirExprKind::CharLiteral(c) => *c == '\0',
-        _ => false,
-    }
-}
-
-fn int_literal_eq(expr: &HirExpr, value: i64) -> bool {
-    matches!(&expr.kind, HirExprKind::IntLiteral(v) if *v == value)
-}
-
-/// Searches a sub-tree for any reference to `target`. Built on the
-/// `HirVisit` infrastructure so every variant of HIR is covered
-/// without duplicating walker logic in this module.
-struct LocalUseFinder {
-    target: LocalId,
-    found: bool,
-}
-
-impl HirVisit for LocalUseFinder {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.found {
-            return;
-        }
-        if let HirExprKind::Local(id) = &expr.kind {
-            if *id == self.target {
-                self.found = true;
-                return;
-            }
-        }
-        axle_hir::visitor::walk_hir_expr(self, expr);
-    }
-
-    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        if self.found {
-            return;
-        }
-        if let HirLValue::Local(id) = lvalue {
-            if *id == self.target {
-                self.found = true;
-                return;
-            }
-        }
-        axle_hir::visitor::walk_hir_lvalue(self, lvalue);
-    }
-}
-
-fn expr_references_local(expr: &HirExpr, local: LocalId) -> bool {
-    let mut f = LocalUseFinder {
-        target: local,
-        found: false,
-    };
-    f.visit_expr(expr);
-    f.found
-}
-
-fn stmt_references_local(stmt: &HirStmt, local: LocalId) -> bool {
-    let mut f = LocalUseFinder {
-        target: local,
-        found: false,
-    };
-    f.visit_stmt(stmt);
-    f.found
 }
 
 #[cfg(test)]

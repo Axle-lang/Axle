@@ -6,8 +6,7 @@
 //! as the function's parameter list.
 
 use super::super::ctx::LowerCtx;
-use super::lower_type_ref;
-use super::type_ref::resolve_throws_names;
+use super::type_ref::{lower_type_ref, resolve_throws_names};
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter};
 
@@ -143,7 +142,7 @@ pub(super) fn synthesize_qualified(
         params.push(HirParameter {
             id: ctx.alloc_param_id(),
             name: axle_hir::naming::synthetic_arg_name(i),
-            ty: super::lower_type_ref(ctx, p_ty, span),
+            ty: lower_type_ref(ctx, p_ty, span),
             ownership: axle_ast::OwnershipKind::default(),
             span,
             noalias: false,
@@ -151,7 +150,7 @@ pub(super) fn synthesize_qualified(
             abi_attrs: axle_hir::ParamAbiAttrs::default(),
         });
     }
-    let return_type = super::lower_type_ref(ctx, &export.return_type, span);
+    let return_type = lower_type_ref(ctx, &export.return_type, span);
     // Preserve the declared `throws` contract — see `resolve_throws_names`.
     let throws = resolve_throws_names(ctx, &export.throws, span);
     let hf = HirFunction {

@@ -1,0 +1,172 @@
+//! Per-class synthesis — turn a `HirClassExport` from the stdlib
+//! metadata into an in-program [`HirTypeDef::Class`] entry, with
+//! the right field layout (own or inherited), heap-vs-handle
+//! lowering choice, and method tables wired through
+//! [`super::register`].
+
+use super::free_function;
+use super::register::{register_methods, register_synthetic_ctor};
+use super::type_ref::{lower_type_ref, stdlib_visibility_to_ast};
+use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
+use axle_diagnostics::Span;
+use axle_hir::stdlib_metadata::HirClassExport;
+use axle_hir::{HirField, HirTypeDef, TypeId};
+
+/// Synthesise the class named `class_name` if the stdlib metadata
+/// knows about it. Returns the newly-allocated [`TypeId`] on hit
+/// and `None` if no matching class exists.
+///
+/// Safe to call redundantly — if `types_by_name` already has the
+/// name, the existing id is returned.
+pub(in crate::hir_builder) fn synthesize(
+    ctx: &mut LowerCtx,
+    class_name: &str,
+    span: Span,
+) -> Option<TypeId> {
+    if let Some(id) = ctx.naming.ids.lookup_type(class_name) {
+        return Some(id);
+    }
+    // Free-function imports (factories like `atomicIntegerNew`,
+    // top-level helpers like `println`) are handled separately —
+    // register a native HirFunction so `functions_by_name` can
+    // resolve calls to them. Returns `None` for classes so the
+    // caller can still try the class path.
+    if free_function::synthesize(ctx, class_name, span) {
+        return None;
+    }
+    let (module_path, class_export) = ctx
+        .stdlib_meta
+        .find_class_any_module(class_name)
+        .map(|(m, c)| (m.to_string(), c.clone()))?;
+
+    let (own_fields, own_layout) = lower_fields(ctx, &class_export, span);
+
+    // Inherit the immediate base class's field layout when the current class
+    // declares no fields of its own — e.g. `class IOException extends Exception { }`.
+    // We synthesise the parent first (idempotent), then prepend its fields.
+    let (fields, layout) = if own_fields.is_empty() {
+        if let Some(parent_name) = class_export.extends.first() {
+            if let Some(parent_id) = synthesize(ctx, parent_name, span) {
+                let parent_layout = ctx
+                    .naming
+                    .sigs
+                    .field_layouts
+                    .get(&parent_id)
+                    .cloned()
+                    .unwrap_or_default();
+                if !parent_layout.is_empty() {
+                    let dummy_span = Span::new(0, 0);
+                    let mut inh_fields = Vec::with_capacity(parent_layout.len());
+                    let mut inh_layout = Vec::with_capacity(parent_layout.len());
+                    for entry in parent_layout {
+                        inh_fields.push(HirField {
+                            name: entry.name.clone(),
+                            ty: entry.ty.clone(),
+                            span: dummy_span,
+                        });
+                        inh_layout.push(entry);
+                    }
+                    (inh_fields, inh_layout)
+                } else {
+                    (own_fields, own_layout)
+                }
+            } else {
+                (own_fields, own_layout)
+            }
+        } else {
+            (own_fields, own_layout)
+        }
+    } else {
+        (own_fields, own_layout)
+    };
+
+    let type_id = ctx.program.push_type(HirTypeDef::Class {
+        name: class_name.to_string(),
+        is_abstract: false,
+        base: None,
+        interfaces: Vec::new(),
+        fields: fields.clone(),
+        methods: Vec::new(),
+        type_params: class_export.generic_params.clone(),
+        // Synthesised stdlib classes are templates — the
+        // instantiation pass clones them when a `Foo<i32>` site is
+        // resolved.
+        type_args: Vec::new(),
+        template_id: None,
+    });
+    ctx.naming.ids.insert_type(class_name.to_string(), type_id);
+    // Stdlib classes are `i64` handles (`_new() -> i64`, `_method(handle, …)`
+    // — the handle is the boxed value's address) unless they're part
+    // of the Throwable hierarchy, which lowers to a heap pointer so
+    // catch dispatch can store the exception ref into the
+    // catch-variable alloca.
+    //
+    // Exception membership is detected from the (transitive) `extends`
+    // chain in the metadata, not a hardcoded name list: a class is
+    // heap-lowered iff it IS a runtime root or extends one. This is
+    // correct for any depth (`IOException -> RuntimeException ->
+    // Exception`) and for future field-bearing exception subclasses —
+    // a hardcoded `["Object","Throwable","Exception","Error"]` list
+    // would misclassify those as i32 handles and truncate the catch ref.
+    const EXCEPTION_ROOTS: &[&str] = &["Object", "Throwable", "Exception", "Error"];
+    let is_exception_heap = EXCEPTION_ROOTS.contains(&class_name)
+        || class_export
+            .extends
+            .iter()
+            .any(|e| EXCEPTION_ROOTS.contains(&e.as_str()));
+    if !class_export.fields.is_empty() && !is_exception_heap {
+        ctx.program.add_stdlib_handle_class(type_id);
+    } else {
+        ctx.naming.sigs.class_type_ids.insert(type_id);
+    }
+    ctx.naming.sigs.field_layouts.insert(type_id, layout);
+
+    let mut method_ids =
+        register_methods(ctx, type_id, class_name, &module_path, &class_export, span);
+    // Synthesise a `new` ctor: the stdlib `.axle` sources only declare
+    // non-ctor methods, but the native side exposes
+    // `__axle_stdlib_<module>_<Class>_new(args)`. MethodId placed after
+    // regular methods so it can't collide with their method_tables entries.
+    let ctor_method_idx = method_ids.len() as u32;
+    if let Some(ctor_fid) = register_synthetic_ctor(
+        ctx,
+        type_id,
+        class_name,
+        &module_path,
+        ctor_method_idx,
+        &class_export.ctor_params,
+        span,
+    ) {
+        method_ids.push(ctor_fid);
+    }
+
+    // Back-fill the method list now that every method FunctionId is known.
+    if let Some(HirTypeDef::Class { methods: slot, .. }) = ctx.program.types_def_mut(type_id) {
+        *slot = method_ids;
+    }
+
+    Some(type_id)
+}
+
+fn lower_fields(
+    ctx: &mut LowerCtx,
+    export: &HirClassExport,
+    span: Span,
+) -> (Vec<HirField>, Vec<FieldLayoutEntry>) {
+    let mut fields = Vec::with_capacity(export.fields.len());
+    let mut layout = Vec::with_capacity(export.fields.len());
+    for f in &export.fields {
+        let ty = lower_type_ref(ctx, &f.ty, span);
+        fields.push(HirField {
+            name: f.name.clone(),
+            ty: ty.clone(),
+            span,
+        });
+        layout.push(FieldLayoutEntry {
+            name: f.name.clone(),
+            ty,
+            visibility: stdlib_visibility_to_ast(f.visibility),
+        });
+    }
+    (fields, layout)
+}

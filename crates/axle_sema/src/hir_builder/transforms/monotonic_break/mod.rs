@@ -70,16 +70,18 @@
 //! constant-folded predicate isn't visible as `Unary(LogicalNot, …)`
 //! at this stage.
 
-use axle_diagnostics::{Span, SyntheticReason};
-use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr, HirVisit, HirVisitMut};
-use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue, HirNodeId,
-    HirProgram, HirStmt, HirStmtKind, HirType, HirUnaryExpr, LocalId, UnaryOp,
-};
+mod pattern;
+mod rewrite;
+
+use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
+use axle_hir::{HirFunction, HirProgram, HirStmt, HirStmtKind};
+
+use pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
+use rewrite::rewrite_body_with_break;
 
 /// Public entry: walk every function in `program` and apply the
 /// monotonic-flag → break transform in place.
-pub fn run(program: &mut HirProgram) {
+pub(super) fn run(program: &mut HirProgram) {
     let mut next_id = program.next_node_id;
     for f in program.iter_user_functions_mut() {
         process_function(f, &mut next_id);
@@ -99,71 +101,9 @@ fn process_function(f: &mut HirFunction, next_id: &mut u32) {
     rewriter.visit_block(&mut f.body);
 }
 
-/// Walks the function body once and records every `LocalId` that:
-///
-///   - is the target of `Assign(BoolLiteral(false))`, *or*
-///   - appears under `AddrOf(Local(_))`.
-///
-/// Either disqualifies the local from the monotonic-flag transform.
-struct ForbiddenLocals {
-    forbidden: std::collections::HashSet<u32>,
-}
-
-impl ForbiddenLocals {
-    fn scan(body: &HirBlock) -> Self {
-        let mut s = ForbiddenLocals {
-            forbidden: std::collections::HashSet::new(),
-        };
-        s.visit_block(body);
-        s
-    }
-
-    fn contains(&self, id: LocalId) -> bool {
-        self.forbidden.contains(&id.0)
-    }
-}
-
-impl HirVisit for ForbiddenLocals {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        match &expr.kind {
-            HirExprKind::Assign(HirAssignExpr { target, value }) => {
-                if let HirLValue::Local(id) = target {
-                    if matches!(value.kind, HirExprKind::BoolLiteral(false)) {
-                        self.forbidden.insert(id.0);
-                    }
-                }
-                walk_hir_expr(self, expr);
-            }
-            HirExprKind::Compound(c) => {
-                if let HirLValue::Local(id) = &c.target {
-                    // Compound assign on a local is conservative —
-                    // we don't try to prove the result stays true.
-                    self.forbidden.insert(id.0);
-                }
-                walk_hir_expr(self, expr);
-            }
-            HirExprKind::AddrOf(inner) => {
-                if let HirExprKind::Local(id) = &inner.kind {
-                    self.forbidden.insert(id.0);
-                }
-                walk_hir_expr(self, expr);
-            }
-            _ => walk_hir_expr(self, expr),
-        }
-    }
-}
-
-struct Rewriter<'a> {
+pub(super) struct Rewriter<'a> {
     forbidden: &'a ForbiddenLocals,
-    next_id: &'a mut u32,
-}
-
-impl<'a> Rewriter<'a> {
-    fn mint(&mut self) -> HirNodeId {
-        let id = HirNodeId::new(*self.next_id);
-        *self.next_id += 1;
-        id
-    }
+    pub(super) next_id: &'a mut u32,
 }
 
 impl<'a> HirVisitMut for Rewriter<'a> {
@@ -211,139 +151,14 @@ fn walk_hir_block_recursing(rw: &mut Rewriter<'_>, stmt: &mut HirStmt) {
     }
 }
 
-/// Returns `Some(flag_id)` when `body` matches the
-/// `if (Unary(LogicalNot, Local(flag))) { … }` shape with a flag
-/// that's monotonic across the function (per `forbidden`). `None`
-/// otherwise.
-fn detect_monotonic_flag_pattern(body: &HirBlock, forbidden: &ForbiddenLocals) -> Option<LocalId> {
-    if body.stmts.len() != 1 || body.result.is_some() {
-        return None;
-    }
-    let HirStmtKind::Expression(_) = &body.stmts[0].kind else {
-        // The wrapper is an `if` statement — not an `Expression(If)`.
-        // axle's HIR keeps `if-as-statement` as `HirStmtKind::If`,
-        // not `Expression(HirExprKind::If)`, so we look there.
-        let HirStmtKind::If(if_stmt) = &body.stmts[0].kind else {
-            return None;
-        };
-        return detect_from_if_stmt(if_stmt, forbidden);
-    };
-    None
-}
-
-fn detect_from_if_stmt(if_stmt: &HirIfStmt, forbidden: &ForbiddenLocals) -> Option<LocalId> {
-    if if_stmt.else_block.is_some() || if_stmt.else_if.is_some() {
-        return None;
-    }
-    // Condition: Unary(LogicalNot, Local(flag))
-    let HirExprKind::Unary(HirUnaryExpr { op, operand }) = &if_stmt.condition.kind else {
-        return None;
-    };
-    if !matches!(op, UnaryOp::LogicalNot) {
-        return None;
-    }
-    let HirExprKind::Local(flag_id) = &operand.kind else {
-        return None;
-    };
-    if !matches!(operand.ty, HirType::Bool) {
-        return None;
-    }
-    if forbidden.contains(*flag_id) {
-        return None;
-    }
-    // Sanity: the then_block must contain at least one assignment
-    // setting the flag to `true`. Otherwise the flag never flips and
-    // the break is dead code (still correct but no perf gain — skip
-    // to keep the IR tidy).
-    if !then_assigns_true(&if_stmt.then_block, *flag_id) {
-        return None;
-    }
-    Some(*flag_id)
-}
-
-/// `true` when `block` contains a statement that assigns
-/// `BoolLiteral(true)` to `Local(flag)` somewhere in its (recursively
-/// reachable) body. Bails on the first hit.
-fn then_assigns_true(block: &HirBlock, flag: LocalId) -> bool {
-    let mut walker = AssignTrueFinder { flag, found: false };
-    walker.visit_block(block);
-    walker.found
-}
-
-struct AssignTrueFinder {
-    flag: LocalId,
-    found: bool,
-}
-
-impl HirVisit for AssignTrueFinder {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.found {
-            return;
-        }
-        if let HirExprKind::Assign(HirAssignExpr {
-            target: HirLValue::Local(id),
-            value,
-        }) = &expr.kind
-        {
-            if *id == self.flag && matches!(value.kind, HirExprKind::BoolLiteral(true)) {
-                self.found = true;
-                return;
-            }
-        }
-        walk_hir_expr(self, expr);
-    }
-}
-
-/// Replace `body = [If(!flag, then, None, None)]` with
-/// `body = [If(flag, [Break], None, None), …then.stmts]`.
-fn rewrite_body_with_break(body: &mut HirBlock, flag: LocalId, rw: &mut Rewriter<'_>) {
-    // `body.stmts` has exactly one If stmt. Take it and decompose.
-    let if_stmt = body.stmts.remove(0);
-    let HirStmtKind::If(if_payload) = if_stmt.kind else {
-        // `detect_monotonic_flag_pattern` filtered for `If`; this
-        // branch is unreachable. Restore the stmt and bail to be
-        // defensive — surfaces no regression in pathological HIR.
-        body.stmts
-            .insert(0, HirStmt::new(if_stmt.kind, if_stmt.span));
-        return;
-    };
-    let span = if_stmt.span;
-
-    // Build the new break-check stmt: `if (flag) { break; }`.
-    let break_check = build_break_check(flag, span, rw);
-
-    // Hoist the original then-block's statements into the for body.
-    let then_block = if_payload.then_block;
-
-    let mut new_stmts = Vec::with_capacity(1 + then_block.stmts.len());
-    new_stmts.push(break_check);
-    new_stmts.extend(then_block.stmts);
-    body.stmts = new_stmts;
-    body.result = then_block.result;
-}
-
-/// Build `if (Local(flag)) { break; }` as a fresh `HirStmt`.
-fn build_break_check(flag: LocalId, src_span: Span, rw: &mut Rewriter<'_>) -> HirStmt {
-    let span = Span::Inherited {
-        from: src_span.primary(),
-        reason: SyntheticReason::StrengthReduce,
-    };
-    let cond = HirExpr::new(rw.mint(), span, HirType::Bool, HirExprKind::Local(flag));
-    let break_stmt = HirStmt::new(HirStmtKind::Break, span);
-    let then_block = HirBlock::new(vec![break_stmt], span);
-    let if_payload = HirIfStmt {
-        condition: cond,
-        then_block,
-        else_block: None,
-        else_if: None,
-    };
-    HirStmt::new(HirStmtKind::If(if_payload), span)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use axle_hir::HirAssignExpr;
+    use super::pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirNodeId, HirStmt,
+        HirStmtKind, HirType, HirUnaryExpr, LocalId, UnaryOp,
+    };
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -394,16 +209,6 @@ mod tests {
         )
     }
 
-    fn forbidden_set(false_assigned: &[u32], addr_taken: &[u32]) -> ForbiddenLocals {
-        let mut s = ForbiddenLocals {
-            forbidden: std::collections::HashSet::new(),
-        };
-        for id in false_assigned.iter().chain(addr_taken.iter()) {
-            s.forbidden.insert(*id);
-        }
-        s
-    }
-
     /// `for-of` body = `if (!flag) { flag = true; }` — canonical
     /// pattern, must trigger.
     #[test]
@@ -416,7 +221,7 @@ mod tests {
             else_if: None,
         };
         let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
-        let f = forbidden_set(&[], &[]);
+        let f = ForbiddenLocals::for_tests(&[], &[]);
         assert_eq!(
             detect_monotonic_flag_pattern(&body, &f),
             Some(LocalId::new(0))
@@ -436,7 +241,7 @@ mod tests {
             else_if: None,
         };
         let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
-        let f = forbidden_set(&[], &[]);
+        let f = ForbiddenLocals::for_tests(&[], &[]);
         assert_eq!(detect_monotonic_flag_pattern(&body, &f), None);
     }
 
@@ -458,7 +263,7 @@ mod tests {
             ],
             sp(),
         );
-        let f = forbidden_set(&[], &[]);
+        let f = ForbiddenLocals::for_tests(&[], &[]);
         assert_eq!(detect_monotonic_flag_pattern(&body, &f), None);
     }
 
@@ -474,7 +279,7 @@ mod tests {
             else_if: None,
         };
         let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
-        let f = forbidden_set(&[0], &[]); // local 0 was assigned false
+        let f = ForbiddenLocals::for_tests(&[0], &[]); // local 0 was assigned false
         assert_eq!(detect_monotonic_flag_pattern(&body, &f), None);
     }
 
@@ -490,7 +295,7 @@ mod tests {
             else_if: None,
         };
         let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
-        let f = forbidden_set(&[], &[]);
+        let f = ForbiddenLocals::for_tests(&[], &[]);
         assert_eq!(detect_monotonic_flag_pattern(&body, &f), None);
     }
 }

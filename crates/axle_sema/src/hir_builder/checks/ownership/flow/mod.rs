@@ -62,7 +62,11 @@ use axle_hir::{HirFunction, HirProgram};
 use std::collections::HashMap;
 
 /// Run the flow-sensitive ownership tracker on a single function.
-pub fn check_function(program: &HirProgram, f: &HirFunction, errors: &mut Vec<SemanticError>) {
+pub(super) fn check_function(
+    program: &HirProgram,
+    f: &HirFunction,
+    errors: &mut Vec<SemanticError>,
+) {
     // Build (id → name) maps for nicer diagnostics.
     let local_names: HashMap<u32, String> =
         f.locals.iter().map(|l| (l.id.0, l.name.clone())).collect();

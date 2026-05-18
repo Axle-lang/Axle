@@ -22,11 +22,14 @@
 //! call site we missed (recursion, dynamic dispatch, …) still
 //! compiles. LLVM removes the unused body via DCE at -O1+.
 
+mod substitute;
+
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
-    HirStmtKind, ParamId,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmtKind,
 };
+
+use substitute::substitute_params;
 
 /// Public entry point: walk every function body and inline trivial
 /// callee-bodies in place.
@@ -37,7 +40,7 @@ use axle_hir::{
 /// `f(x) + f(y)` would produce two subtrees sharing every id from
 /// `f`'s body and `validate_references` (debug) / `SpanIndex` (LSP)
 /// would observe inconsistent or colliding entries.
-pub fn run(program: &mut HirProgram) {
+pub(super) fn run(program: &mut HirProgram) {
     let candidates: Vec<(FunctionId, HirExpr)> = program
         .functions
         .iter()
@@ -152,79 +155,13 @@ fn is_pure_arg(e: &HirExpr) -> bool {
     e.is_pure_arith_leaf()
 }
 
-/// Clone `body` while replacing every `Param(idx)` with a clone of
-/// `args[idx]`, then re-allocate every `HirNodeId` in the resulting
-/// subtree from `next_node_id`. Two passes:
-///
-/// 1. [`rewrite_params_in_place`] swaps `Param(idx)` nodes for
-///    cloned arg subtrees. Arg subtrees keep their original ids
-///    here — they get fresh ones in the second pass.
-/// 2. [`renumber_in_place`] walks the substituted tree and replaces
-///    every node id, drawing from `next_node_id`. Both
-///    body-original nodes and arg-substituted nodes get unique ids
-///    so the program-wide uniqueness invariant holds.
-///
-/// The body's HIR shape is small (single arith tree) so the
-/// recursive walk has bounded depth.
-fn substitute_params(body: &HirExpr, args: &[HirExpr], next_node_id: &mut u32) -> HirExpr {
-    let mut out = body.clone();
-    rewrite_params_in_place(&mut out, args);
-    renumber_in_place(&mut out, next_node_id);
-    out
-}
-
-fn rewrite_params_in_place(expr: &mut HirExpr, args: &[HirExpr]) {
-    if let HirExprKind::Param(id) = expr.kind {
-        if let Some(arg) = arg_for_param(id, args) {
-            *expr = arg.clone();
-            return;
-        }
-    }
-    // The trivial-leaf whitelist + its child shape lives on
-    // `HirExpr::trivial_leaf_children_mut`. `try_inline_call` already
-    // rejected expressions outside the whitelist via
-    // `is_pure_arith_leaf`, so an `Option::None` here means the
-    // callee body included a non-whitelisted variant — defensive
-    // no-op keeps the inlining safe.
-    if let Some(children) = expr.trivial_leaf_children_mut() {
-        for child in children {
-            rewrite_params_in_place(child, args);
-        }
-    }
-}
-
-/// Replace every `HirNodeId` in `expr` (and recursively, every
-/// trivial-leaf descendant) with a fresh id drawn from
-/// `next_node_id`. The whitelist + recursion shape is centralised
-/// on [`HirExpr::trivial_leaf_children_mut`] — a new variant joining
-/// the whitelist updates a single match arm there, not three
-/// scattered visitors.
-fn renumber_in_place(expr: &mut HirExpr, next_node_id: &mut u32) {
-    expr.id = HirNodeId::new(*next_node_id);
-    *next_node_id += 1;
-    if let Some(children) = expr.trivial_leaf_children_mut() {
-        for child in children {
-            renumber_in_place(child, next_node_id);
-        }
-    }
-}
-
-/// Find the call argument matching a callee `Param(id)`. Sema
-/// numbers params sequentially starting at 0, mirroring positional
-/// args, so the lookup is `args[id.0]` when present. A miss means
-/// the callee referenced a param outside its arity — defensive
-/// `None` keeps the inlining safe by not substituting.
-fn arg_for_param(id: ParamId, args: &[HirExpr]) -> Option<&HirExpr> {
-    args.get(id.0 as usize)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, FunctionId, HirArithBinary, HirBlock, HirCallExpr, HirFunctionKind, HirNodeId,
-        HirParameter, HirStmt, HirType,
+        HirParameter, HirStmt, HirType, ParamId,
     };
 
     fn lit(v: i64) -> HirExpr {
@@ -308,20 +245,6 @@ mod tests {
         let mut f = lcg_like(FunctionId::new(0));
         f.is_native = true;
         assert!(trivial_return_expr(&f).is_none());
-    }
-
-    #[test]
-    fn substitutes_param_with_arg() {
-        let body = add(param(0), lit(7));
-        let mut next_id = 100;
-        let result = substitute_params(&body, &[lit(99)], &mut next_id);
-        let HirExprKind::ArithBinary(ab) = &result.kind else {
-            panic!("expected arith");
-        };
-        assert!(matches!(ab.lhs.kind, HirExprKind::IntLiteral(99)));
-        assert!(matches!(ab.rhs.kind, HirExprKind::IntLiteral(7)));
-        // Renumbering allocated 3 fresh ids: outer ArithBinary, lhs, rhs.
-        assert_eq!(next_id, 103);
     }
 
     fn hash_step_like(id: FunctionId) -> HirFunction {
