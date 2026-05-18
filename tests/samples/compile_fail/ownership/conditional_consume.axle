@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0505
+// One branch consumes `b` (via `own<Box>` transfer), the other
+// leaves it live. After the join, reading `b` is rejected with
+// E0505 — the flow tracker meets `Consumed` and `LiveOwned` to
+// `MaybeConsumed` and any subsequent read is a conditional UAF.
+
+class Box {
+    value: i32,
+    constructor(v: i32) {
+        this.value = v;
+    }
+}
+
+fn drop_it(b : own<Box>) : void {
+    free(b);
+}
+
+fn maybe_drop(cond : boolean) : void {
+    let b : Box = new Box(0);
+    if (cond) {
+        drop_it(b);
+    }
+    Console.println(b.value);
+}
+
+fn main() : void {
+    maybe_drop(true);
+}

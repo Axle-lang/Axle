@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0510
+// `Future<T>` is one-shot: the runtime drains the slot on the
+// first `await`. The second await reads through a drained promise
+// — the linear analyser tracks the future binding and rejects the
+// re-await.
+
+fn work() : i32 {
+    return 42;
+}
+
+fn main() : void {
+    let f : Future<i32> = spawn work();
+    let a : i32 = await f;
+    let b : i32 = await f;
+    Console.println(a + b);
+}

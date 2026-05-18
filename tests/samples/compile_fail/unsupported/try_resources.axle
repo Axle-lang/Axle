@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0703
+// `try (resource) { … }` (try-with-resources / RAII) is not yet
+// lowered. The user is asked to manage the resource manually:
+// acquire before the try, release in a `defer` or `catch` arm.
+
+class Handle {
+    id: i32,
+    constructor(i: i32) {
+        this.id = i;
+    }
+}
+
+fn main() : void {
+    try (h : Handle = new Handle(1)) {
+        Console.println(h.id);
+    }
+}

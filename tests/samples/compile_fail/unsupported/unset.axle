@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0704
+// `unset(x)` (explicit eager-unset) is not yet lowered. Bindings
+// fall out of scope at block end; eager-unset semantics are pinned
+// but the codegen lowering is queued.
+
+fn main() : void {
+    let x : i32 = 42;
+    Console.println(x);
+    unset x;
+}

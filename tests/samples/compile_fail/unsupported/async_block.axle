@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0701
+// `async { … }` at expression position requires coroutine
+// state-machine lowering — queued. Today's workaround is
+// `spawn fn(args)` + `future.await()`, which is what the user
+// hint points them to.
+
+fn main() : void {
+    let _b = async {
+        Console.println(42);
+    };
+}
