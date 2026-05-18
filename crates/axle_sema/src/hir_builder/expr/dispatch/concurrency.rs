@@ -9,7 +9,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirAwait, HirExpr, HirExprKind, HirType};
 
 /// `future.await(timeout?)` — block until the future resolves.
-pub fn await_expr(
+pub(crate) fn await_expr(
     ctx: &mut LowerCtx,
     future: &AstExpression,
     timeout: Option<&AstExpression>,
@@ -39,7 +39,7 @@ pub fn await_expr(
 /// Only call / constructor expressions make sense — `spawn 42`
 /// has no thread target. Diagnose eagerly here rather than
 /// surfacing a later `Unsupported` from codegen.
-pub fn spawn(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
+pub(crate) fn spawn(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     if !matches!(
         operand.kind,
         AstKind::FunctionCall { .. } | AstKind::MethodCall { .. } | AstKind::New { .. }

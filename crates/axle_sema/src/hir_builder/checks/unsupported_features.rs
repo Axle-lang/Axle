@@ -27,7 +27,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef, NestedItemRef};
 
 /// Walk the HIR program and push an error per unlowered shape.
-pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
+pub(in crate::hir_builder) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let mut visitor = UnsupportedCheck { errors, program };
     for f in program.iter_user_functions() {
         walk_hir_block(&mut visitor, &f.body);

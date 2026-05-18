@@ -20,7 +20,7 @@ pub(crate) struct EmitFnCtx<'cg, 'ctx, 'hir> {
 }
 
 impl<'cg, 'ctx, 'hir> EmitFnCtx<'cg, 'ctx, 'hir> {
-    pub(crate) fn new(cg: &'cg mut ProgramCodegen<'ctx, 'hir>) -> Self {
+    pub(in crate::hir_codegen) fn new(cg: &'cg mut ProgramCodegen<'ctx, 'hir>) -> Self {
         // Pre-check: the previous body must have left every per-fn
         // stack drained. We're not unwinding here, so a panic from
         // a leaked stack is the right failure mode — surfaces the

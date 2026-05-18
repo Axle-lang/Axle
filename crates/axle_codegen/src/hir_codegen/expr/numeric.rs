@@ -17,7 +17,7 @@ use inkwell::values::BasicValueEnum;
 ///
 /// Non-numeric operands are passed through unchanged — sema should
 /// have rejected the op before we got here.
-pub(crate) fn coerce_numeric<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
     target: &HirType,
@@ -77,7 +77,7 @@ pub(crate) fn coerce_numeric<'ctx, 'hir>(
 
 /// Bit-width of a float type. inkwell lacks a direct getter, so
 /// compare against the context's `f32_type` / `f64_type` singletons.
-pub(crate) fn float_bits(ty: inkwell::types::FloatType<'_>) -> u32 {
+pub(in crate::hir_codegen) fn float_bits(ty: inkwell::types::FloatType<'_>) -> u32 {
     let ctx = ty.get_context();
     if ty == ctx.f64_type() {
         64
@@ -90,7 +90,7 @@ pub(crate) fn float_bits(ty: inkwell::types::FloatType<'_>) -> u32 {
 }
 
 /// `true` iff `ty` is one of the HIR float types.
-pub(crate) fn is_float(ty: &HirType) -> bool {
+pub(in crate::hir_codegen) fn is_float(ty: &HirType) -> bool {
     matches!(ty, HirType::F32 | HirType::F64)
 }
 
@@ -103,7 +103,7 @@ pub(crate) fn is_float(ty: &HirType) -> bool {
 /// Returns `None` if either operand is non-numeric — the caller
 /// falls back to the original `lhs` type, matching sema's behaviour
 /// when assignability already accepted the pair.
-pub(crate) fn promote_pair(a: &HirType, b: &HirType) -> Option<HirType> {
+pub(in crate::hir_codegen) fn promote_pair(a: &HirType, b: &HirType) -> Option<HirType> {
     fn rank(t: &HirType) -> Option<(u8, bool)> {
         // (width-in-priority-order, is_float)
         Some(match t {

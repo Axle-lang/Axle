@@ -41,17 +41,17 @@ pub struct NullScope {
 }
 
 impl NullScope {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             frames: vec![HashSet::new()],
         }
     }
 
-    pub fn push(&mut self) {
+    pub(crate) fn push(&mut self) {
         self.frames.push(HashSet::new());
     }
 
-    pub fn pop(&mut self) {
+    pub(crate) fn pop(&mut self) {
         // Keep the root frame so a stray pop doesn't desync the
         // stack — mirrors `BoundsScope::pop`.
         if self.frames.len() > 1 {
@@ -60,14 +60,14 @@ impl NullScope {
     }
 
     /// Mark `key` as proven non-null in the top frame.
-    pub fn mark_non_null(&mut self, key: NullKey) {
+    pub(crate) fn mark_non_null(&mut self, key: NullKey) {
         if let Some(frame) = self.frames.last_mut() {
             frame.insert(key);
         }
     }
 
     /// `true` if any frame on the stack proves `key` non-null.
-    pub fn is_non_null(&self, key: NullKey) -> bool {
+    pub(crate) fn is_non_null(&self, key: NullKey) -> bool {
         self.frames.iter().any(|f| f.contains(&key))
     }
 

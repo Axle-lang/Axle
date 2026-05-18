@@ -33,7 +33,7 @@
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
 use axle_hir::{HirBlock, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind};
 
-pub fn run(program: &mut HirProgram) {
+pub(in crate::hir_builder) fn run(program: &mut HirProgram) {
     let mut entries = Vec::new();
     for f in program.iter_user_functions() {
         let info = classify_function(f);

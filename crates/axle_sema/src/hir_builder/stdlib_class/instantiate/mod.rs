@@ -27,7 +27,7 @@
 mod method_clone;
 mod subst;
 
-pub use subst::substitute;
+pub(crate) use subst::substitute;
 
 use super::super::ctx::LowerCtx;
 use super::synthesize;
@@ -57,7 +57,7 @@ use subst::contains_type_param;
 /// registry indices); after the move to direct `i64` pointers they
 /// MUST be `"i64"` — routing `ArrayList<File>` to the `_i32` variant
 /// would truncate the 64-bit handle on store.
-pub fn mono_dimension_in(_prog: &HirProgram, ty: &HirType) -> Option<&'static str> {
+pub(crate) fn mono_dimension_in(_prog: &HirProgram, ty: &HirType) -> Option<&'static str> {
     // `_prog` is retained in the signature: Phase-3 RC handling will
     // need it to distinguish shared vs owned class handles again.
     let user_id = match ty {
@@ -309,7 +309,7 @@ pub(in crate::hir_builder) fn try_instantiate(
 ///
 /// Returns `None` if the type isn't a generic instantiation —
 /// caller should use the method's raw signature.
-pub fn method_substitution(ctx: &LowerCtx, receiver: TypeId) -> Option<Vec<HirType>> {
+pub(crate) fn method_substitution(ctx: &LowerCtx, receiver: TypeId) -> Option<Vec<HirType>> {
     let def = ctx
         .program
         .types

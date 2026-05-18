@@ -21,7 +21,7 @@ use axle_hir::{HirBlock, HirProgram, HirStmt, HirStmtKind};
 /// Run the loop-shape analysis over every function body in
 /// `program`, mutating each `HirForOfStmt` / `HirForInStmt` in place
 /// with the correct `has_outer_continue` value.
-pub fn run(program: &mut HirProgram) {
+pub(in crate::hir_builder) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         annotate_block(&mut f.body);
     }

@@ -91,7 +91,7 @@ pub(super) fn remap_user_id(ty: &HirType, from: TypeId, to: TypeId) -> HirType {
 }
 
 /// Walk a `HirType` substituting every `TypeParam(i)` with `args[i]`.
-pub fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
+pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
     match ty {
         HirType::TypeParam(idx) => {
             let i = *idx as usize;

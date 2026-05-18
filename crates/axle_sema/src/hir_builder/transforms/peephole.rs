@@ -31,7 +31,7 @@
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirProgram, HirType, UnaryOp};
 
-pub fn run(program: &mut HirProgram) {
+pub(super) fn run(program: &mut HirProgram) {
     let mut p = Peephole;
     p.visit_program(program);
 }

@@ -1,0 +1,115 @@
+//! User-type definitions: `HirTypeDef` (struct / class / interface
+//! / enum / alias) plus the sub-shapes (`HirField`,
+//! `HirInterfaceMethod`, `HirEnumVariant`) and the top-level
+//! `HirGlobal` binding type.
+
+use super::binding::HirParameter;
+use crate::ids::{FunctionId, GlobalId, TypeId};
+use crate::ty::HirType;
+use axle_diagnostics::Span;
+
+/// One field of a struct / class layout.
+#[derive(Debug, Clone)]
+pub struct HirField {
+    pub name: String,
+    pub ty: HirType,
+    pub span: Span,
+}
+
+/// Definition of a user-defined type, addressed by [`TypeId`].
+#[derive(Debug, Clone)]
+pub enum HirTypeDef {
+    Struct {
+        name: String,
+        fields: Vec<HirField>,
+        /// Interfaces this struct implements.
+        implements: Vec<TypeId>,
+    },
+    Class {
+        name: String,
+        is_abstract: bool,
+        base: Option<TypeId>,
+        interfaces: Vec<TypeId>,
+        fields: Vec<HirField>,
+        /// Method ids on this class (bodies live as top-level
+        /// `HirFunction` entries after sema synthesis).
+        ///
+        /// For an **instantiation** (`type_args` non-empty), this
+        /// vec **reuses the template's method ids**. The bodies
+        /// live once; codegen specialises per-call-site using the
+        /// receiver's `type_args` (stdlib: routes through FFI
+        /// mangling; user code: monomorphises at LLVM emit time).
+        methods: Vec<FunctionId>,
+        /// Generic type parameter names declared on the class
+        /// (`["T"]` for `class ArrayList<T>`, `["K", "V"]` for
+        /// `class HashMap<K, V>`). Non-empty **only on templates**;
+        /// instantiations have this empty (their `type_args` is
+        /// the concrete substitution).
+        ///
+        /// Drives stdlib FFI generic mangling — codegen reads it
+        /// to decide between `mangle_method` (non-generic) and
+        /// `mangle_generic_method` (one symbol per mono dimension
+        /// instantiation).
+        type_params: Vec<String>,
+        /// Concrete type arguments for an **instantiation** of a
+        /// generic class (e.g. `[I32]` for `Box<i32>`). Always
+        /// empty for templates and for non-generic classes.
+        /// Indexed in the same order as the template's
+        /// `type_params` — `type_args[i]` is the substitution for
+        /// `TypeParam(i)`.
+        type_args: Vec<HirType>,
+        /// For an instantiation, points back to its template's
+        /// `TypeId`. `None` for templates and non-generic classes.
+        /// Used by codegen to recover the template's name (for FFI
+        /// mangling) and method bodies (for specialisation).
+        template_id: Option<TypeId>,
+    },
+    Interface {
+        name: String,
+        /// Method signatures the interface requires.
+        methods: Vec<HirInterfaceMethod>,
+        /// Parent interfaces (`interface X extends A, B { ... }`).
+        /// Method inheritance is not yet propagated — sema records
+        /// the parents for future try-resources / Closeable
+        /// discovery and for cross-interface conformance checks.
+        extends: Vec<TypeId>,
+    },
+    Enum {
+        name: String,
+        variants: Vec<HirEnumVariant>,
+    },
+    /// `type Alias = Existing` — resolves to another HirType.
+    Alias { name: String, target: HirType },
+}
+
+/// One method signature on an `interface`.
+#[derive(Debug, Clone)]
+pub struct HirInterfaceMethod {
+    pub name: String,
+    pub params: Vec<HirParameter>,
+    pub return_type: HirType,
+    pub throws: Vec<HirType>,
+    pub span: Span,
+}
+
+/// One variant of an `enum`.
+#[derive(Debug, Clone)]
+pub struct HirEnumVariant {
+    pub name: String,
+    pub fields: Vec<HirType>,
+    pub span: Span,
+}
+
+/// A top-level `let` / `const` global variable declaration.
+///
+/// Addressed by [`GlobalId`], whose numeric value is the index into
+/// [`super::HirProgram::globals`]. Stored separately from locals (which live
+/// on each [`super::HirFunction`]) so codegen can materialise them as
+/// module-level LLVM globals rather than function-scoped allocas.
+#[derive(Debug, Clone)]
+pub struct HirGlobal {
+    pub id: GlobalId,
+    pub name: String,
+    pub ty: HirType,
+    pub span: Span,
+}

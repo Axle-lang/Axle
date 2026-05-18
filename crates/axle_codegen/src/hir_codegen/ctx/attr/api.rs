@@ -18,7 +18,11 @@ use inkwell::values::{CallSiteValue, FunctionValue};
 /// resolves to `0`). A `debug_assert!` panics in debug / CI builds
 /// so a typo or LLVM-version mismatch is caught before it
 /// silently strips the optimisation hint.
-pub(crate) fn add_fn_enum<'ctx>(context: &'ctx Context, llvm_fn: FunctionValue<'ctx>, name: &str) {
+pub(in crate::hir_codegen) fn add_fn_enum<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    name: &str,
+) {
     let kind = Attribute::get_named_enum_kind_id(name);
     debug_assert!(kind != 0, "unknown LLVM enum attribute: {}", name);
     if kind == 0 {
@@ -31,7 +35,7 @@ pub(crate) fn add_fn_enum<'ctx>(context: &'ctx Context, llvm_fn: FunctionValue<'
 /// Attach a string-kind attribute (`"frame-pointer"="all"`, …) to
 /// the function. Always succeeds — string attributes are not gated
 /// by an id table.
-pub(crate) fn add_fn_string<'ctx>(
+pub(in crate::hir_codegen) fn add_fn_string<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     key: &str,
@@ -46,7 +50,7 @@ pub(crate) fn add_fn_string<'ctx>(
 ///
 /// Silent no-op when `name` is unknown to the linked LLVM build.
 /// `debug_assert!` panics to catch typos in CI.
-pub(crate) fn add_param_enum<'ctx>(
+pub(in crate::hir_codegen) fn add_param_enum<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     index: usize,
@@ -64,7 +68,7 @@ pub(crate) fn add_param_enum<'ctx>(
 /// Attach `dereferenceable(N)` to parameter `index`. Distinct from
 /// the plain enum API because it carries an integer payload (the
 /// pointee size in bytes) rather than the implicit `0`.
-pub(crate) fn add_param_dereferenceable<'ctx>(
+pub(in crate::hir_codegen) fn add_param_dereferenceable<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     index: usize,
@@ -85,7 +89,7 @@ pub(crate) fn add_param_dereferenceable<'ctx>(
 /// Attach an enum-kind attribute (`noalias`, `nonnull`, …) on the
 /// return position of `llvm_fn`. Used for libc allocator FFI
 /// declarations whose return pointer is provably distinct.
-pub(crate) fn add_return_enum<'ctx>(
+pub(in crate::hir_codegen) fn add_return_enum<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     name: &str,
@@ -102,7 +106,7 @@ pub(crate) fn add_return_enum<'ctx>(
 /// Attach an enum-kind attribute on a single call site (e.g. `cold`
 /// on a panic-path call). Distinct from the function-level variant
 /// because it's per-call rather than per-callee.
-pub(crate) fn add_call_enum<'ctx>(
+pub(in crate::hir_codegen) fn add_call_enum<'ctx>(
     context: &'ctx Context,
     call_site: CallSiteValue<'ctx>,
     name: &str,
@@ -114,6 +118,28 @@ pub(crate) fn add_call_enum<'ctx>(
     }
     let attr = context.create_enum_attribute(kind, 0);
     call_site.add_attribute(AttributeLoc::Function, attr);
+}
+
+/// Attach an enum-kind attribute on a call site's **return position**
+/// (e.g. `noalias` on an indirect-allocator call like
+/// `axle_arena_alloc_slow` whose declaration we don't own). The
+/// per-decl analogue is `add_return_enum`.
+pub(in crate::hir_codegen) fn add_call_return_enum<'ctx>(
+    context: &'ctx Context,
+    call_site: CallSiteValue<'ctx>,
+    name: &str,
+) {
+    let kind = Attribute::get_named_enum_kind_id(name);
+    debug_assert!(
+        kind != 0,
+        "unknown LLVM enum call-return attribute: {}",
+        name
+    );
+    if kind == 0 {
+        return;
+    }
+    let attr = context.create_enum_attribute(kind, 0);
+    call_site.add_attribute(AttributeLoc::Return, attr);
 }
 
 #[cfg(test)]

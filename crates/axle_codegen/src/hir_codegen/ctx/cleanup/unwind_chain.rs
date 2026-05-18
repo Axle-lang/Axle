@@ -27,7 +27,9 @@ use crate::error::CodegenError;
 /// caller is responsible for emitting the matching terminator
 /// (typically `emit_unwind_terminator` or
 /// `emit_runtime_throw`-then-terminator) after this returns.
-pub(crate) fn run<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> Result<(), CodegenError> {
+pub(in crate::hir_codegen) fn run<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+) -> Result<(), CodegenError> {
     cg.emit_pending_cleanups()?;
     cg.flush_pending_defers()?;
     crate::hir_codegen::functions::emit_arena_reset_if_used(cg)?;

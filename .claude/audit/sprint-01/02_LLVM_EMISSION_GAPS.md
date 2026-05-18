@@ -1,14 +1,5 @@
 # LLVM_EMISSION_GAPS.md (v2 — code-read)
 
-> **Closed in dev sprint** :
-> - **E-4** (`Linkage::Internal` par défaut sur user fns) — `12d2dfe7`
-> - **F-3** (`private unnamed_addr constant` sur globals strings) — `12d2dfe7`
-> - **A-7** (`!range` metadata sur loads de `Char` depuis arrays) — `1caa9816`
-> - **A-8** (`!nonnull` sur loads de locales pointeurs heap) — `1f9e2949`
-> - **A-22** (`!prof` cold branch_weights sur les runtime guards) — `f044c456`
->
-> Les sections détaillées restent pour traçabilité ; les fixes sont en `main` via `dev`.
-
 > **Périmètre** : ce que `axle_codegen` **doit encore émettre** pour débloquer les passes LLVM `-O1` → `-O3`, au-delà de l'audit existant (`.claude/audit/AXLE_AUDIT_OPTIMISATION_COMPLET.md`). Inventaire orienté **site codegen précis × annotation manquante**, avec pseudocode inkwell actionnable.
 >
 > **Contrat préservé** : *codegen lit, sema décide*. Toute décision dépendant d'une analyse sémantique est listée comme dépendance (`HirProgram.<champ>`), pas comme travail codegen. Les analyses elles-mêmes relèvent du document `HIR_OPTIMIZATIONS_GAPS`.
@@ -31,13 +22,13 @@
 
 | Cat. | Item-type                            | Items v1 | + v2-new | Total | Sites |
 |------|--------------------------------------|---------:|---------:|------:|------:|
-| A    | Metadata LLVM (inst-level)           | 28       | 5        | 33    | 26    |
+| A    | Metadata LLVM (inst-level)           | 25       | 5        | 30    | 26    |
 | B    | Attributs de fonction                | 14       | 4        | 18    | 10    |
 | C    | Attributs de paramètre / retour      | 13       | 2        | 15    | 6     |
 | D    | Intrinsics LLVM                      | 16       | 3        | 19    | 22    |
 | E    | Calling conventions / tail / module  | 7        | 1        | 8     | 7     |
-| F    | Structure IR au-delà des metadata    | 10       | 4        | 14    | 14    |
-| **Total** | —                               | **88**   | **+19**  | **107** | **~60 fichiers** |
+| F    | Structure IR au-delà des metadata    | 8        | 4        | 12    | 13    |
+| **Total** | —                               | **83**   | **+19**  | **102** | **~60 fichiers** |
 
 ### 1.2 Gain perf cumulé estimé (chiffres roadmap + corroboré par audit V2)
 
@@ -52,13 +43,12 @@
 1. **A-1** TBAA struct hierarchy — débloque CSE/LICM/vectorize cross-array. ≈ 4–8 %.
 2. **D-1** lifetime.start/end scope-précis (pas function-scope). Stack-coloring. 1–3 %. Implem cheap.
 3. **C-7 / C-8** allocsize / alloc_family sur arena_alloc_slow + shared_alloc + huge_alloc. LLVM traite alors comme malloc-like → CSE/DCE/hoist gratuits. 1–3 %.
-4. **A-12** invariant.load sur `@axle_arena_chunk_base` + `@.str.N` + vtable. Hoist hors loops. 2–5 % sur arena-heavy.
-5. **F-3 / F-4** `private unnamed_addr constant` + `set_constant(true)` sur globals strings. Permet linker-fold + unblocks A-12. Trivial, ~6 lignes.
-6. **A-22** !prof étendu (branch_weights) — partout où sema connaît une heuristique (RuntimeErrorGuard, NullCheckCold, ExceptionUnwind, LoopContinuation). 1-3 %.
-7. **D-3** @llvm.assume sur arena fast-path + post-bounds-check. Débloque CSE de `if (ptr != null)`. 1-2 %.
-8. **C-4** readonly / writeonly per-param. Débloque memory effect inference. 1-2 %.
-9. **E-4** Linkage::Internal par défaut sur user fns. Permet IPA. 0.5-1 % runtime + -10 % bin size.
-10. **D-17 (v2-new)** `@llvm.global_ctors`/`global_dtors` pour `axle_runtime_init` / `axle_runtime_shutdown`. Permet cleanup propre (lié MEMORY G-04, G-10).
+4. **F-4** aliases LLVM globaux pour const-refs (linker fold). Forward-compat.
+5. **A-22** !prof étendu (branch_weights) — sites manquants (NullCheckCold, LoopContinuation). 1-3 %.
+6. **D-3** @llvm.assume sur post-bounds-check + rtti narrowing. Débloque CSE. 1-2 %.
+7. **C-4** readonly / writeonly per-param. Débloque memory effect inference. 1-2 %.
+8. **E-4** Linkage::Internal par défaut sur user fns. Permet IPA. 0.5-1 % runtime + -10 % bin size.
+9. **D-17 (v2-new)** `@llvm.global_ctors`/`global_dtors` pour `axle_runtime_init` / `axle_runtime_shutdown`. Permet cleanup propre (lié MEMORY G-04, G-10).
 
 ### 1.4 Hot-paths à instrumenter en priorité
 
@@ -73,7 +63,6 @@ crates/axle_codegen/src/hir_codegen/
 ├── exceptions/throw.rs            — cold attr
 ├── exceptions/post_call_check.rs  — !invariant.load axle_has_exception (readonly memory)
 ├── loops/range.rs                 — !range sur phi indvar, mustprogress, parallel_accesses
-├── expr/leaves/string_literal.rs  — set_constant + Linkage::Private
 └── ctx/cleanup/                   — lifetime intrinsics scope-precis
 ```
 
@@ -260,34 +249,6 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Cause** : range_md a la mécanique générale (`attach_int_range`) mais pas de call site sur les loads d'induction.
 - **Subtilité** : LLVM accepte `!range` uniquement sur **loads et call results**, **pas sur PHI**. Donc le bénéfice n'existe que si l'induction est alloca-backed.
 
-#### A-7 — 🟥 🟡 `!range` sur `Char` (i32 codepoint, [0, 0x110000))
-
-- **Niveau** : -O1+.
-- **Sites** : toute load de `HirType::Char` (= i32 stocké).
-- **HIR data** : aucune — borne statique du langage.
-- **Pseudocode** :
-  ```rust
-  if matches!(result_ty, HirType::Char) {
-      if let Some(inst) = raw.as_instruction() {
-          range_md::attach_int_range(cg.context, inst, 32, 0, 0x110000);
-      }
-  }
-  ```
-
-#### A-8 — 🟥 🟠 `!nonnull` sur loads de **locals/params pointeurs**
-
-- **Niveau** : -O1+.
-- **Sites** : `expr/leaves/locals.rs::load_local` et `load_param` pour `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` / `ArenaRef<T>` types (jamais null par invariant).
-- **HIR data** : `HirParameter.abi_attrs.nonnull` existe ; `HirLocal` n'a pas encore l'équivalent.
-- **Pseudocode** :
-  ```rust
-  // expr/leaves/locals.rs::load_local
-  let loaded = builder.build_load(...)?;
-  if owner_type_is_nonnull(&local.ty) {
-      nonnull_md::attach_to_load_value(ctx, loaded, &local.ty);
-  }
-  ```
-
 #### A-9 — 🟥 🟠 `!align` sur loads/stores
 
 - **Niveau** : -O2+.
@@ -326,20 +287,6 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **HIR data** : aucune — invariant Axle.
 - **Action** : trivial après A-10 / A-9 (même mécanique attach).
 
-#### A-12 — 🟧 🔴 `!invariant.load` étendu sur `@axle_arena_chunk_base`
-
-- **Niveau** : -O1+.
-- **Status** : `axle_arena_chunk_base` est mutable (slow-path l'écrit) mais **invariant pour la durée d'un basic block sans alloc-slow call** intercalé. Aujourd'hui LLVM ne le sait pas → reload à chaque accès.
-- **Subtilité** : `!invariant.load` n'est pas approprié strictement (la valeur change globalement). **Solution** : `!invariant.group` pour le sous-graphe + `@llvm.assume(ne null)` pour le local hoist.
-- **HIR data** : tracking sema des allocations dans la même BB.
-- **Pseudocode** :
-  ```rust
-  // alloc/arena_inline.rs — après le load chunk_base
-  let loaded = ...;
-  let nn_check = builder.build_int_compare(...);
-  builder.build_call(assume_intrinsic, &[nn_check.into()], "");
-  ```
-
 #### A-13 — 🟥 🟠 `!llvm.loop.parallel_accesses` + `!llvm.access.group`
 
 - **Niveau** : -O2+.
@@ -347,16 +294,11 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **HIR data** : `HirProgram.loop_shape[id].parallel: bool` (placeholder).
 - **Subtilité** : nécessite **distinct MD nodes** car les access groups sont identifiables par identity. inkwell 0.6 ne expose pas `metadata_node_distinct`. Workaround `LLVMReplaceMDNodeOperandWith` via llvm-sys (déjà utilisé dans `loops/metadata.rs`).
 
-#### A-14 — 🟥 🟡 `!llvm.loop.unroll.count(N)` sur petites loops constantes
+#### A-15 — 🟧 🟡 `!llvm.loop.unroll.enable`
 
 - **Niveau** : -O2+.
-- **Sites** : `loops/range.rs` quand `hi - lo` constant ≤ 16.
-- **HIR data** : `loop_shape.const_count: Option<u64>` (placeholder).
-
-#### A-15 — 🟥 🟡 `!llvm.loop.unroll.enable` / `!llvm.loop.unroll.disable`
-
-- **Niveau** : -O2+.
-- **Sites** : `loops/auto_hint/*` quand sema détecte un body trop gros (disable) ou trivial (enable).
+- **Status** : `unroll.disable` émis via `loops/metadata.rs`. `unroll.enable` standalone (sans count) reste manquant.
+- **Sites** : `loops/auto_hint/*` quand sema détecte un body trivial.
 
 #### A-16 — 🟥 🟡 `!llvm.loop.distribute.enable`
 
@@ -392,12 +334,11 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 #### A-22 — 🟥 🟠 `!prof` (branch_weights) **étendu**
 
 - **Niveau** : -O1+.
-- **Status** : déjà émis sur `exceptions/post_call_check.rs:67` via `branch_weights::ExceptionUnwind`. Étendre aux autres patterns :
+- **Status** : déjà émis sur `exceptions/post_call_check.rs:67` (`ExceptionUnwind`) et `runtime/call_builder.rs:211` (`RuntimeErrorGuard`). Étendre aux autres patterns :
   - `LoopContinuation` (back-edge weight = N-1 vs 1)
-  - `RuntimeErrorGuard` (cold path)
   - `NullCheckCold` (assume non-null après check)
   - `RangeBoundsCheck` (assume in-range)
-- **Cause** : enum `BranchWeight` à étendre dans `optimization/branch_weights.rs`.
+- **Cause** : variantes `LoopContinuation` / `NullCheck` exposées dans `branch_weights.rs` mais sans site appelant.
 
 #### A-23 — 🟥 🟡 `!unpredictable` sur branches data-dépendantes
 
@@ -689,8 +630,8 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 #### D-3 — 🟥 🔴 `@llvm.assume(i1)` pour invariants ownership
 
 - **Niveau** : -O1+.
-- **Sites** : 
-  - Après chaque arena_alloc fast-path : `assume(ptr != null)`.
+- **Status** : `alloc/arena_inline.rs:273-278` émet déjà `@llvm.assume(base != null)` sur la fast-path arena.
+- **Sites restants** :
   - Après chaque bounds-check passé : `assume(i < len)`.
   - Après chaque is-T check : `assume(rtti_tag == T)`.
 - **HIR data** : `HirProgram.assume_sites: HashMap<HirNodeId, Predicate>` (à ajouter).
@@ -840,23 +781,6 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Cause** : codegen émet alloca + load/store pour TOUS les locals, comptant sur mem2reg LLVM-side. À -O0 mem2reg ne tourne pas → IR énorme et lent.
 - **Fix** : sema fait SSA construction pour les locals simples (pas de `&local`, pas de mutation cross-scope). Codegen émet directement phi-node.
 - **HIR data** : `HirLocal.slot_class` déjà OK (Direct vs Alloca).
-
-#### F-2 — 🟥 🟠 String interning par contenu (`StringId` dédupé)
-
-- **Niveau** : -O1+ + binary size.
-- **Status** : `expr/leaves/string_literal.rs::intern_cstring` dédup par pointer comparison, pas par content. 2 mêmes string literals dans 2 modules → 2 globals.
-- **Fix** : HashMap<String content, GlobalValue> pour dedup.
-
-#### F-3 — 🟥 🟠 `private unnamed_addr constant` sur globals strings
-
-- **Niveau** : -O1+ + binary size.
-- **Sites** : `expr/leaves/string_literal.rs`.
-- **Fix** : 6 lignes.
-  ```rust
-  global.set_constant(true);
-  global.set_unnamed_addr(true);
-  global.set_linkage(Linkage::Private);
-  ```
 
 #### F-4 — 🟥 🟡 aliases LLVM globaux pour const-refs
 
@@ -1217,7 +1141,7 @@ scope.end:
 | `readnone` (proxy `memory(none)`) | `functions/declare.rs:76-78` | ✓ |
 | `returns noalias` sur libc allocateurs | `runtime_attrs.rs` MALLOC, CALLOC, HUGE_ALLOC | ✓ |
 | Fast-math flags | `optimization/fast_math.rs` | `ops/mod.rs:227, 278, 376`. ✓ |
-| String literal dedup pointer-based | `expr/leaves/string_literal.rs::intern_cstring` | ✓ (pas content-based, voir F-2) |
+| String literal dedup content-based | `expr/leaves/string_literal.rs::intern_cstring` | ✓ via `cstring_cache` keyé sur contenu |
 | Per-block GEP CSE | `mem/index.rs` (caches) | ✓ |
 | Cast cache | `mem/index.rs:117` | ✓ |
 | `nsw nuw` sur loop-induction inc | `loops/range.rs:24-43` | Via llvm-sys patch. ✓ |
@@ -1231,7 +1155,6 @@ scope.end:
 |--------|------------|-----------|--------|
 | `optimization/align_md.rs` | `attach(ctx, inst, bytes)` | 0 (allow dead_code) | Câbler — voir A-9. |
 | `optimization/tail_call.rs` | (vide — placeholder) | 0 | Code de `expr/calls.rs:165` à déplacer si on suit la convention modulaire. |
-| `optimization/param_attrs/safety.rs` | (3 lignes) | 0 | Stub — implem `noundef` déjà dans `nullness.rs`. À remplir avec C-4 (mutation). |
 
 ### 7.3 — Sema (hors scope codegen) déjà OK
 
@@ -1250,16 +1173,12 @@ Priorité par : (1) impact perf attendu, (2) absence de blocker sema, (3) facili
 
 Tous **pure codegen**, peuvent landed avant toute analyse sema.
 
-1. **F-3** — `set_constant`/`set_unnamed_addr`/`Linkage::Private` sur string globals. **6 lignes**. → `expr/leaves/string_literal.rs`.
-2. **E-4** — `Linkage::Internal` sur fns non-publiques. **4 lignes**. → `functions/declare.rs`.
-3. **D-5** — `build_memset` avec alignment réel. **15 lignes**. → `aggregates/array/fill.rs`, `alloc/stack.rs::emit_memset_zero`.
-4. **A-7** — `!range` sur `Char`. **8 lignes**. → `mem/index.rs`, `mem/field.rs`, `expr/leaves/locals.rs`.
-5. **A-8** — `!nonnull` sur load_local/load_param (Alloca case). **6 lignes**. → `expr/leaves/locals.rs`.
-6. **A-22** — Étendre `branch_weights` aux 3 sites manquants. + 1 variante `NullCheckCold`. **25 lignes**.
-7. **E-6** — `target-features` + `target-cpu` per-fn string attrs. **8 lignes**. → `functions/declare.rs`.
-8. **F-6** — Factoriser distinct MD via `optimization/distinct_md.rs`. **~30 lignes**, neutre côté IR (prérequis P2).
-9. **D-17 (v2-new)** — `@llvm.global_ctors` / `global_dtors` pour init/shutdown runtime. **~25 lignes**. Lié MEMORY G-10.
-10. **F-2** — String interning par contenu. **~40 lignes**.
+1. **E-4** — `Linkage::Internal` sur fns non-publiques. **4 lignes**. → `functions/declare.rs`.
+2. **D-5** — `build_memset` avec alignment réel. **15 lignes**. → `aggregates/array/fill.rs`, `alloc/stack.rs::emit_memset_zero`.
+3. **A-22** — Étendre `branch_weights` aux sites `LoopContinuation` / `NullCheckCold` restants. **~20 lignes**.
+4. **E-6** — `target-features` + `target-cpu` per-fn string attrs. **8 lignes**. → `functions/declare.rs`.
+5. **F-6** — Factoriser distinct MD via `optimization/distinct_md.rs`. **~30 lignes**, neutre côté IR (prérequis P2).
+6. **D-17 (v2-new)** — `@llvm.global_ctors` / `global_dtors` pour init/shutdown runtime. **~25 lignes**. Lié MEMORY G-10.
 
 **Gain perf P1 attendu** : +2 à +5 % runtime sur loops chaudes, +10 à +20 % sur la dedup linker.
 
@@ -1483,7 +1402,7 @@ La règle architecturale audit-V2 phase 4 est respectée dans ce plan : **aucun 
 
 Les rares exceptions actuelles (`nonnull_md::pointer_is_nonnull` qui re-matche `HirType::HeapOwned`/etc en codegen) sont déjà notées dans `.claude/roadmap/remaining.md §6.2` comme « leaks à corriger ». Ce plan ne les aggrave pas — il code la lecture de stamps sema et ne re-dérive jamais.
 
-**Compteur final v2** : **107 items concrets** (88 v1 + 19 v2-new), **~60 fichiers touchés**, plan en **8 phases**, gain perf cumulé estimé **+15 à +35 %** runtime agrégé sur `-O0` → `-O3` selon le mix workload.
+**Compteur final v2** : **102 items concrets** (83 v1 + 19 v2-new), **~60 fichiers touchés**, plan en **8 phases**, gain perf cumulé estimé **+15 à +35 %** runtime agrégé sur `-O0` → `-O3` selon le mix workload.
 
 ---
 

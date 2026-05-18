@@ -127,7 +127,10 @@ pub(crate) struct ModuleCg<'ctx> {
 impl<'ctx> ModuleCg<'ctx> {
     /// Append a freshly-declared LLVM function. Asserts the function
     /// table has not been frozen yet — pass 3 must not call this.
-    pub(crate) fn declare_function(&mut self, f: inkwell::values::FunctionValue<'ctx>) {
+    pub(in crate::hir_codegen) fn declare_function(
+        &mut self,
+        f: inkwell::values::FunctionValue<'ctx>,
+    ) {
         assert!(
             !self.frozen,
             "ModuleCg::declare_function called after freeze \
@@ -140,14 +143,14 @@ impl<'ctx> ModuleCg<'ctx> {
     /// subsequent [`Self::declare_function`] call panics — body
     /// emission cannot register new functions. Naming mirrors
     /// `IdTable::freeze` on the sema side.
-    pub(crate) fn freeze(&mut self) {
+    pub(in crate::hir_codegen) fn freeze(&mut self) {
         self.frozen = true;
     }
 
     /// `true` once [`Self::freeze`] has run. Mirrors
     /// `IdTable::is_frozen` on the sema side.
     #[allow(dead_code)]
-    pub(crate) fn is_frozen(&self) -> bool {
+    pub(in crate::hir_codegen) fn is_frozen(&self) -> bool {
         self.frozen
     }
 }
@@ -176,7 +179,7 @@ pub(crate) struct ProgramCodegen<'ctx, 'hir> {
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
-    pub(crate) fn new(
+    pub(in crate::hir_codegen) fn new(
         context: &'ctx Context,
         module_name: &str,
         stdlib_meta: StdlibMetadata,
@@ -215,7 +218,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         })
     }
 
-    pub(crate) fn into_module(self) -> Module<'ctx> {
+    pub(in crate::hir_codegen) fn into_module(self) -> Module<'ctx> {
         self.mcg.module
     }
 
@@ -223,7 +226,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Funnels every consumer through this helper so the heuristic
     /// has one place to patch when it gains nuance (additional
     /// handle kinds, per-module gating, …).
-    pub(crate) fn is_stdlib_handle(&self, class_id: axle_hir::TypeId) -> bool {
+    pub(in crate::hir_codegen) fn is_stdlib_handle(&self, class_id: axle_hir::TypeId) -> bool {
         self.hir.stdlib_handle_classes.contains(&class_id)
     }
 
@@ -231,7 +234,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `hir.may_throw_for(fid)` with a pessimistic fallback —
     /// sema marks every native / unresolved fn as may-throw, so a
     /// missing entry conservatively reports `true`.
-    pub(crate) fn callee_may_throw(&self, fid: axle_hir::FunctionId) -> bool {
+    pub(in crate::hir_codegen) fn callee_may_throw(&self, fid: axle_hir::FunctionId) -> bool {
         self.hir.may_throw_for(fid)
     }
 
@@ -244,7 +247,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// would abort during unwind). The leak detection lives in
     /// `assert_per_function_state_clean`; this routine just
     /// restores the default per-function shape.
-    pub(crate) fn reset_per_function_state(&mut self) {
+    pub(in crate::hir_codegen) fn reset_per_function_state(&mut self) {
         self.state = EmitState::default();
     }
 
@@ -259,7 +262,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// error. Use it instead from non-unwinding sites:
     /// `EmitFnCtx::new` (pre-check before reset) and the success
     /// tail of `functions::emit_body`.
-    pub(crate) fn assert_per_function_state_clean(&self) {
+    pub(in crate::hir_codegen) fn assert_per_function_state_clean(&self) {
         self.state.scopes.assert_clean();
     }
 
@@ -267,7 +270,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Single source of truth so callers stop hand-typing
     /// `AbiResolver::new(&cg.stdlib_meta)` at every runtime/internal
     /// symbol resolution site.
-    pub(crate) fn abi(&self) -> crate::abi_resolver::AbiResolver<'_> {
+    pub(in crate::hir_codegen) fn abi(&self) -> crate::abi_resolver::AbiResolver<'_> {
         crate::abi_resolver::AbiResolver::new(&self.stdlib_meta)
     }
 
@@ -276,7 +279,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Thin method wrapper over [`crate::hir_codegen::expr::lower`]
     /// so call sites read `cg.lower_expr(e)` instead of
     /// `expr::lower(cg, e)`.
-    pub(crate) fn lower_expr(
+    pub(in crate::hir_codegen) fn lower_expr(
         &mut self,
         expr: &axle_hir::HirExpr,
     ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
@@ -293,7 +296,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// so they don't go through and don't perturb the
     /// `mcg.functions` index protected by `mcg.frozen`. See
     /// [`ModuleCg::functions`] for the freeze-scope contract.
-    pub(crate) fn declare_runtime_fn(
+    pub(in crate::hir_codegen) fn declare_runtime_fn(
         &mut self,
         symbol: &str,
         fn_ty: inkwell::types::FunctionType<'ctx>,
@@ -322,7 +325,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// — callers that observe `Err` should not feed `into_module()`
     /// downstream. A future PR (the full `ProgramCg`/`ModuleCg`
     /// split) will make that contract type-system enforced.
-    pub(crate) fn compile(&mut self, hir: &'hir HirProgram) -> Result<(), Vec<CodegenError>> {
+    pub(in crate::hir_codegen) fn compile(
+        &mut self,
+        hir: &'hir HirProgram,
+    ) -> Result<(), Vec<CodegenError>> {
         let mut errors = Vec::new();
 
         // Pass 1 — declare LLVM struct types for every user type.

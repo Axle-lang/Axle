@@ -119,7 +119,7 @@ fn lower_named_alloc(
 /// `new ClassName(args)` → heap-allocated object with a known type.
 /// `generic_args` carries `<T, ...>` when the call site is on a
 /// generic class — empty for non-generic constructors.
-pub fn new_expr(
+pub(crate) fn new_expr(
     ctx: &mut LowerCtx,
     class_name: &str,
     args: &[AstExpression],
@@ -186,7 +186,7 @@ fn check_arg_types(ctx: &mut LowerCtx, args: &[HirExpr], param_types: &[HirType]
 
 /// Compiler-inserted arena allocation (pass 5 decides to keep an
 /// object stack-local in its arena).
-pub fn arena_allocate(
+pub(crate) fn arena_allocate(
     ctx: &mut LowerCtx,
     class_name: &str,
     args: &[AstExpression],
@@ -197,7 +197,12 @@ pub fn arena_allocate(
 }
 
 /// `malloc<T>(count)` — typed-count array allocation on the heap.
-pub fn malloc(ctx: &mut LowerCtx, target: &AxleType, count: &AstExpression, span: Span) -> HirExpr {
+pub(crate) fn malloc(
+    ctx: &mut LowerCtx,
+    target: &AxleType,
+    count: &AstExpression,
+    span: Span,
+) -> HirExpr {
     let elem = resolve_type(ctx, target, span);
     let count_hir = convert_expression(ctx, count);
     // The count is the number of elements — it must be integer.
@@ -221,7 +226,12 @@ pub fn malloc(ctx: &mut LowerCtx, target: &AxleType, count: &AstExpression, span
 }
 
 /// `StructName { field: value, ... }` — struct literal.
-pub fn struct_init(ctx: &mut LowerCtx, name: &str, fields: &[FieldInit], span: Span) -> HirExpr {
+pub(crate) fn struct_init(
+    ctx: &mut LowerCtx,
+    name: &str,
+    fields: &[FieldInit],
+    span: Span,
+) -> HirExpr {
     let Some(ty_id) = ctx.lookup_type_or_err(name, span) else {
         for f in fields {
             let _ = convert_expression(ctx, &f.value);

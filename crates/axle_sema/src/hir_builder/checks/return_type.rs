@@ -12,7 +12,7 @@ use crate::pretty::pretty_type;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
 
-pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
+pub(in crate::hir_builder) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     for f in program.iter_user_functions() {
         ReturnTypeChecker {
             expected: &f.return_type,

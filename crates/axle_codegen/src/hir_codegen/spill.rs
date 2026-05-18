@@ -20,7 +20,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// The spill alloca is placed in the function's entry BB via
     /// [`ProgramCodegen::build_entry_alloca`] so repeat calls in a
     /// loop don't leak one stack slot per iteration.
-    pub(crate) fn as_ptr_or_spill(
+    pub(in crate::hir_codegen) fn as_ptr_or_spill(
         &mut self,
         val: BasicValueEnum<'ctx>,
         label: &str,

@@ -34,7 +34,7 @@ use axle_hir::{
     HirStmtKind, HirType, LocalId,
 };
 
-pub fn run(program: &mut HirProgram) {
+pub(super) fn run(program: &mut HirProgram) {
     let mut p = ArrayIdioms;
     p.visit_program(program);
 }

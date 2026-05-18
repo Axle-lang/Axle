@@ -8,7 +8,13 @@ use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLogicBinary, HirType, LogicOp};
 
-pub fn check(ctx: &mut LowerCtx, op: LogicOp, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
+pub(crate) fn check(
+    ctx: &mut LowerCtx,
+    op: LogicOp,
+    lhs: HirExpr,
+    rhs: HirExpr,
+    span: Span,
+) -> HirExpr {
     // Both operands of `&&` / `||` must be boolean. Ported from
     // pass2_resolution::expr_binary_logic.
     if !matches!(lhs.ty, HirType::Bool) {

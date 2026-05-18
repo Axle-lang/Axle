@@ -18,7 +18,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// carries a terminator (`ret`, `br`, `unreachable`, …).
     /// Callers consult this before emitting a fall-through branch
     /// that LLVM would reject on a block that is already sealed.
-    pub(crate) fn current_block_is_terminated(&self) -> bool {
+    pub(in crate::hir_codegen) fn current_block_is_terminated(&self) -> bool {
         self.mcg
             .builder
             .get_insert_block()
@@ -30,7 +30,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// lowered. Fails with `CodegenError::Internal` if no block
     /// is positioned — a programming error, not a user-facing
     /// one.
-    pub(crate) fn current_function(&self) -> Result<FunctionValue<'ctx>, CodegenError> {
+    pub(in crate::hir_codegen) fn current_function(
+        &self,
+    ) -> Result<FunctionValue<'ctx>, CodegenError> {
         self.mcg
             .builder
             .get_insert_block()
@@ -44,7 +46,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// to chain additional work after the branch (e.g. tearing down
     /// a per-loop update block) inspect the bool; the common
     /// fall-through case discards it.
-    pub(crate) fn branch_if_live(
+    pub(in crate::hir_codegen) fn branch_if_live(
         &mut self,
         target: BasicBlock<'ctx>,
     ) -> Result<bool, CodegenError> {

@@ -64,7 +64,7 @@ impl TransformsToggle {
     /// Per-opt-level preset. Only flags whose pass is implemented
     /// today flip to `true`; the rest stay `false` until later
     /// phases ship the matching transform module.
-    pub fn for_opt_level(level: u8) -> Self {
+    pub(crate) fn for_opt_level(level: u8) -> Self {
         match level {
             0 => Self {
                 const_fold: true,
@@ -111,7 +111,7 @@ pub struct PipelineConfig {
 
 impl PipelineConfig {
     /// Default for a CLI / codegen build at the given opt level.
-    pub fn for_opt_level(level: u8) -> Self {
+    pub(crate) fn for_opt_level(level: u8) -> Self {
         Self {
             opt_level: level,
             transforms: TransformsToggle::for_opt_level(level),
@@ -122,7 +122,8 @@ impl PipelineConfig {
     /// Mirror of `AnalyzeOptions::with_inline_trivial(false)` for the
     /// LSP / hover / signature-help path: keeps `Call` shapes intact
     /// so the IDE queries don't see substituted bodies.
-    pub fn for_lsp() -> Self {
+    #[allow(dead_code)] // exposed for the LSP integration path (in progress) + the unit test below
+    pub(crate) fn for_lsp() -> Self {
         let mut cfg = Self::for_opt_level(0);
         cfg.transforms.inline_trivial = false;
         // DCE / peephole / strength-reduce rewrite or remove user
@@ -152,14 +153,15 @@ impl PipelineConfig {
 /// HIR that has no checks to run) can call this `run` and it
 /// executes both halves in one shot — equivalent to
 /// `run_pre_check` + `run_post_check`.
-pub fn run(program: &mut HirProgram, config: &PipelineConfig) {
+#[allow(dead_code)] // ad-hoc test convenience wrapper; production paths use run_pre_check / run_post_check
+pub(crate) fn run(program: &mut HirProgram, config: &PipelineConfig) {
     run_pre_check(program, config);
     run_post_check(program, config);
 }
 
 /// Phase A + Phase B (allocation only) — runs **before** the
 /// blocking sema checks. Today: `const_fold` + `escape_promote`.
-pub fn run_pre_check(program: &mut HirProgram, config: &PipelineConfig) {
+pub(crate) fn run_pre_check(program: &mut HirProgram, config: &PipelineConfig) {
     let t = &config.transforms;
 
     // Phase A — scalar simplifications.
@@ -194,7 +196,7 @@ pub fn run_pre_check(program: &mut HirProgram, config: &PipelineConfig) {
 /// sema checks. Today: `inline_trivial` + `slot_class`. P3.x lights
 /// up DCE / CSE / LICM / strength-reduce / bounds-check-elim /
 /// null-check-elim / refcount-elision / tail-call-elim here.
-pub fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) {
+pub(crate) fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) {
     let t = &config.transforms;
 
     // Phase B (inlining half).

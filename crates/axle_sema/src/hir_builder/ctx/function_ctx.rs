@@ -54,7 +54,7 @@ pub struct FunctionCtx {
 
 impl FunctionCtx {
     /// Fresh per-fn state — a blank slate for a new function body.
-    pub fn fresh() -> Self {
+    pub(crate) fn fresh() -> Self {
         Self {
             scope: ScopeEnv::new(),
             current_locals: Vec::new(),
@@ -72,12 +72,12 @@ impl FunctionCtx {
     /// is the whole point of this struct: any new per-fn field is
     /// snapshotted automatically without having to update
     /// `save_function_state` by hand.
-    pub fn snapshot(&mut self) -> FunctionCtx {
+    pub(crate) fn snapshot(&mut self) -> FunctionCtx {
         std::mem::take(self)
     }
 
     /// Restore a previously-captured snapshot.
-    pub fn restore(&mut self, snap: FunctionCtx) {
+    pub(crate) fn restore(&mut self, snap: FunctionCtx) {
         *self = snap;
     }
 }

@@ -15,7 +15,7 @@ use axle_hir::{HirBlock, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType
 
 /// Emit `E0001 missing return statement` if the function body
 /// doesn't terminate on every path.
-pub fn check_function(
+pub(super) fn check_function(
     f: &HirFunction,
     types: &[(TypeId, HirTypeDef)],
     errors: &mut Vec<SemanticError>,

@@ -9,7 +9,13 @@ use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirRangeBinary, HirType};
 
-pub fn check(ctx: &mut LowerCtx, inclusive: bool, lo: HirExpr, hi: HirExpr, span: Span) -> HirExpr {
+pub(crate) fn check(
+    ctx: &mut LowerCtx,
+    inclusive: bool,
+    lo: HirExpr,
+    hi: HirExpr,
+    span: Span,
+) -> HirExpr {
     // Both bounds must be numeric and share the same type. Without
     // these checks codegen would later trip on `coerce_numeric` for
     // non-numeric ops, with a span-less internal error.

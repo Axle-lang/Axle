@@ -1,0 +1,290 @@
+//! `ClassDecl` → `HirTypeDef::Class` lowering.
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
+use axle_ast::declaration::{ClassDecl, ClassMember};
+use axle_diagnostics::Span;
+use axle_hir::{naming, FunctionId, HirField, HirTypeDef, MethodId, TypeId};
+
+use super::{as_named, lower_field, record_field_layout_with_vis};
+
+pub(in crate::hir_builder) fn class_def(
+    ctx: &mut LowerCtx,
+    id: TypeId,
+    decl: &ClassDecl,
+    span: Span,
+) -> HirTypeDef {
+    let members = lower_class_members(ctx, decl, span);
+
+    // Resolve inheritance *before* recording the field layout so we can
+    // prepend the base's fields when the derived class has none of its own.
+    // Resolving the base may lazily synthesise a stdlib class — that's fine
+    // since only the base's layout matters here, not the current class's.
+    let (base, interfaces) = lower_class_inheritance(ctx, decl, span);
+
+    let (fields, layout) = if members.fields.is_empty() {
+        if let Some(base_id) = base {
+            prepend_base_fields(ctx, base_id, members.fields, members.layout)
+        } else {
+            (members.fields, members.layout)
+        }
+    } else {
+        (members.fields, members.layout)
+    };
+
+    record_field_layout_with_vis(ctx, id, layout);
+    ctx.naming
+        .sigs
+        .method_tables
+        .insert(id, members.method_table);
+    ctx.naming.sigs.class_type_ids.insert(id);
+
+    let type_params: Vec<String> = decl.generic_params.iter().map(|p| p.name.clone()).collect();
+    HirTypeDef::Class {
+        name: decl.name.clone(),
+        is_abstract: decl.is_abstract,
+        base,
+        interfaces,
+        fields,
+        methods: members.method_ids,
+        type_params,
+        // User-declared classes start as templates: no concrete
+        // instantiation, no template id. Sema's instantiation pass
+        // (`stdlib_class::instantiate`) clones them with these two
+        // fields populated when `Foo<i32>` is referenced.
+        type_args: Vec::new(),
+        template_id: None,
+    }
+}
+
+/// Prepend the immediate base-class fields to `own_fields`/`own_layout`
+/// so derived-class instances with no own fields can access inherited ones.
+///
+/// Uses the layout table (not the HIR program's type vec) to get visibility
+/// data for access checks. Returns the inputs unmodified if the base has no
+/// registered layout yet (forward declaration, circular reference, etc.).
+fn prepend_base_fields(
+    ctx: &LowerCtx,
+    base_id: TypeId,
+    own_fields: Vec<HirField>,
+    own_layout: Vec<FieldLayoutEntry>,
+) -> (Vec<HirField>, Vec<FieldLayoutEntry>) {
+    let Some(base_layout) = ctx.naming.sigs.field_layouts.get(&base_id) else {
+        return (own_fields, own_layout);
+    };
+    if base_layout.is_empty() {
+        return (own_fields, own_layout);
+    }
+    let inherited_span = Span::new(0, 0);
+    let mut fields = Vec::with_capacity(base_layout.len() + own_fields.len());
+    let mut layout = Vec::with_capacity(base_layout.len() + own_layout.len());
+    for entry in base_layout {
+        fields.push(HirField {
+            name: entry.name.clone(),
+            ty: entry.ty.clone(),
+            span: inherited_span,
+        });
+        layout.push(entry.clone());
+    }
+    fields.extend(own_fields);
+    layout.extend(own_layout);
+    (fields, layout)
+}
+
+/// Aggregated output of `lower_class_members`. The four fields are
+/// returned together so the caller can install the class's HIR
+/// def + the matching layout/method tables in one go.
+struct LoweredClassMembers {
+    fields: Vec<HirField>,
+    layout: Vec<FieldLayoutEntry>,
+    method_ids: Vec<FunctionId>,
+    method_table: std::collections::HashMap<String, Vec<MethodEntry>>,
+}
+
+/// Walk every member of a class declaration and split into:
+/// - the field layout (HirField + visibility for access checks),
+/// - the method id list (in declaration order),
+/// - the per-class method table mapping method name → (id, fn).
+///
+/// Each method/ctor/dtor reference looks up the placeholder id
+/// reserved by pass 1; a missed lookup emits `E0014` (pre-pass
+/// missing) and skips the member rather than poisoning later
+/// dispatch.
+fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> LoweredClassMembers {
+    let mut fields: Vec<HirField> = Vec::new();
+    let mut layout: Vec<FieldLayoutEntry> = Vec::new();
+    let mut method_ids: Vec<FunctionId> = Vec::new();
+    let mut method_table: std::collections::HashMap<String, Vec<MethodEntry>> =
+        std::collections::HashMap::new();
+
+    for member in &decl.members {
+        match member {
+            ClassMember::Field(f) => {
+                let hir_field = lower_field(ctx, f, span);
+                layout.push(FieldLayoutEntry {
+                    name: hir_field.name.clone(),
+                    ty: hir_field.ty.clone(),
+                    visibility: f.visibility,
+                });
+                fields.push(hir_field);
+            }
+            ClassMember::Method(m) => {
+                let key = naming::qualify(&decl.name, &m.name);
+                register_class_method(ctx, &key, &m.name, span, &mut method_ids, &mut method_table);
+            }
+            ClassMember::Constructor(_) => {
+                let key = axle_hir::naming::ctor_of(&decl.name);
+                let display_key = format!("constructor `{}`", key);
+                register_class_member_fn(
+                    ctx,
+                    &key,
+                    &display_key,
+                    axle_hir::naming::CTOR_NAME,
+                    span,
+                    &mut method_ids,
+                    &mut method_table,
+                );
+            }
+            ClassMember::Destructor(_) => {
+                let key = naming::dtor_of(&decl.name);
+                let display_key = format!("destructor `{}`", key);
+                register_class_member_fn(
+                    ctx,
+                    &key,
+                    &display_key,
+                    naming::DTOR_NAME,
+                    span,
+                    &mut method_ids,
+                    &mut method_table,
+                );
+            }
+        }
+    }
+
+    LoweredClassMembers {
+        fields,
+        layout,
+        method_ids,
+        method_table,
+    }
+}
+
+/// Resolve `decl.base_class` and `decl.interfaces` to concrete
+/// `TypeId`s via the `IdTable`. Unknown names silently drop —
+/// the duplicate diagnostic would have already fired during
+/// preregister; emitting again here would double-report.
+fn lower_class_inheritance(
+    ctx: &mut LowerCtx,
+    decl: &ClassDecl,
+    span: Span,
+) -> (Option<TypeId>, Vec<TypeId>) {
+    let base = decl
+        .base_class
+        .as_ref()
+        .and_then(|t| resolve_inherited_type(ctx, t, span));
+    let interfaces = decl
+        .interfaces
+        .iter()
+        .filter_map(|t| resolve_inherited_type(ctx, t, span))
+        .collect();
+    (base, interfaces)
+}
+
+/// Resolve a base-class / interface reference to a registered
+/// `TypeId`. An unnamed (e.g. structural / tuple / function) base
+/// pushes E0001 and an unknown named base pushes E0014; both return
+/// `None` so the caller keeps walking the rest of the inheritance
+/// list without poisoning the HIR.
+fn resolve_inherited_type(
+    ctx: &mut LowerCtx,
+    ty: &axle_ast::AxleType,
+    span: Span,
+) -> Option<TypeId> {
+    let Some(name) = as_named(ty) else {
+        ctx.err(SemanticError::type_mismatch(
+            "class base must be a named type (interfaces or classes)",
+            span,
+        ));
+        return None;
+    };
+    if let Some(id) = ctx.naming.ids.lookup_type(name) {
+        return Some(id);
+    }
+    // Stdlib `.axle` sources can extend classes that live in
+    // sibling modules — e.g. `class IOException extends Exception`
+    // where `Exception` is declared in `runtime/lang`. The full
+    // resolution table isn't available during single-module sema
+    // (each stdlib file is analysed in isolation), so under
+    // `is_stdlib_module` we silently drop unknown bases rather
+    // than throwing E0014. The codegen pass that materialises the
+    // class layout sees the merged metadata and binds the parent
+    // properly there.
+    if ctx.is_stdlib_module {
+        return None;
+    }
+    // User code path: lazy-synthesise the stdlib class so user
+    // declarations like `class MyError extends Exception { ... }`
+    // resolve without an explicit `use std::lang::Exception;`.
+    // `find_class_any_module` is the gate — interfaces / enums
+    // fall through silently and the E0014 below fires.
+    if ctx.stdlib_meta.find_class_any_module(name).is_some() {
+        crate::hir_builder::stdlib_class::synthesize(ctx, name, span);
+        if let Some(id) = ctx.naming.ids.lookup_type(name) {
+            return Some(id);
+        }
+    }
+    ctx.err(SemanticError::undefined_type(name, span));
+    None
+}
+
+/// Body shared by Method / Constructor / Destructor registration
+/// — look up the pre-reserved `FunctionId`, append it to the
+/// method id list, and bind it in the method table under
+/// `table_key`. On a miss, emit `pre_pass_missing(display_key)`
+/// and skip the member.
+fn register_class_member_fn(
+    ctx: &mut LowerCtx,
+    lookup_key: &str,
+    display_key: &str,
+    table_key: &str,
+    span: Span,
+    method_ids: &mut Vec<FunctionId>,
+    method_table: &mut std::collections::HashMap<String, Vec<MethodEntry>>,
+) {
+    let Some(fn_id) = ctx.naming.ids.lookup_function(lookup_key) else {
+        ctx.err(SemanticError::pre_pass_missing(display_key, span));
+        return;
+    };
+    let meth_id = MethodId::new(method_ids.len() as u32);
+    method_ids.push(fn_id);
+    method_table
+        .entry(table_key.to_string())
+        .or_default()
+        .push(MethodEntry {
+            method: meth_id,
+            function: fn_id,
+        });
+}
+
+/// Method-specific wrapper around [`register_class_member_fn`] —
+/// the display message format and table key both derive from the
+/// method's own name.
+fn register_class_method(
+    ctx: &mut LowerCtx,
+    lookup_key: &str,
+    method_name: &str,
+    span: Span,
+    method_ids: &mut Vec<FunctionId>,
+    method_table: &mut std::collections::HashMap<String, Vec<MethodEntry>>,
+) {
+    let display_key = format!("class method `{}`", lookup_key);
+    register_class_member_fn(
+        ctx,
+        lookup_key,
+        &display_key,
+        method_name,
+        span,
+        method_ids,
+        method_table,
+    );
+}

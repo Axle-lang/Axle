@@ -17,7 +17,7 @@ use axle_hir::{ArithOp, BitOp, HirExpr, HirExprKind, UnaryOp};
 
 /// Infer a static range for `expr` against the current `scope`.
 /// Returns `IntRange::unknown()` for anything we can't prove.
-pub fn infer_range(expr: &HirExpr, scope: &BoundsScope) -> IntRange {
+pub(crate) fn infer_range(expr: &HirExpr, scope: &BoundsScope) -> IntRange {
     match &expr.kind {
         HirExprKind::IntLiteral(v) => IntRange::exact(*v),
         HirExprKind::Local(id) => scope.range_of(*id).unwrap_or_else(IntRange::unknown),

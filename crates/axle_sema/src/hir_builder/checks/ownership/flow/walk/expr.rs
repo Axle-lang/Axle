@@ -1,0 +1,178 @@
+//! Expression-level walker for the ownership lattice.
+
+use super::super::diagnostics::{apply_call_consume, apply_lvalue_write, check_readable, key_of};
+use super::super::state::{BindingKey, State};
+use super::super::tracker::Tracker;
+use super::walk_block;
+use axle_hir::{HirExpr, HirExprKind};
+
+pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {
+    match &expr.kind {
+        HirExprKind::Local(id) => {
+            check_readable(t, BindingKey::Local(id.0), expr.span, state);
+        }
+        HirExprKind::Param(id) => {
+            check_readable(t, BindingKey::Param(id.0), expr.span, state);
+        }
+        HirExprKind::Call(c) => {
+            // Walk args first so reads on the args (themselves Local/
+            // Param) get checked against the entry state.
+            for a in &c.args {
+                walk_expr(t, a, state);
+            }
+            apply_call_consume(t, c, expr.span, state);
+        }
+        HirExprKind::Assign(a) => {
+            walk_expr(t, &a.value, state);
+            apply_lvalue_write(&a.target, state);
+        }
+        HirExprKind::Compound(c) => {
+            walk_expr(t, &c.value, state);
+            // Compound is a read-then-write of the same target — keep
+            // it readable.
+            apply_lvalue_write(&c.target, state);
+        }
+        HirExprKind::IncDec(d) => {
+            apply_lvalue_write(&d.target, state);
+        }
+        HirExprKind::RefcountInc(inner) => {
+            walk_expr(t, inner, state);
+            if let Some(key) = key_of(inner) {
+                *t.retain_counts.entry(key).or_insert(0) += 1;
+            }
+        }
+        HirExprKind::RefcountDec(inner) => {
+            walk_expr(t, inner, state);
+            if let Some(key) = key_of(inner) {
+                *t.release_counts.entry(key).or_insert(0) += 1;
+            }
+        }
+        // Recurse through compound shapes by visiting their children.
+        HirExprKind::Field(f) => walk_expr(t, &f.receiver, state),
+        HirExprKind::SafeField(f) => walk_expr(t, &f.receiver, state),
+        HirExprKind::TupleAccess { base, .. } => walk_expr(t, base, state),
+        HirExprKind::Index(i) => {
+            walk_expr(t, &i.receiver, state);
+            walk_expr(t, &i.idx, state);
+        }
+        HirExprKind::ArithBinary(a) => {
+            walk_expr(t, &a.lhs, state);
+            walk_expr(t, &a.rhs, state);
+        }
+        HirExprKind::CmpBinary(c) => {
+            walk_expr(t, &c.lhs, state);
+            walk_expr(t, &c.rhs, state);
+        }
+        HirExprKind::LogicBinary(l) => {
+            walk_expr(t, &l.lhs, state);
+            walk_expr(t, &l.rhs, state);
+        }
+        HirExprKind::BitBinary(b) => {
+            walk_expr(t, &b.lhs, state);
+            walk_expr(t, &b.rhs, state);
+        }
+        HirExprKind::RangeBinary(r) => {
+            walk_expr(t, &r.lo, state);
+            walk_expr(t, &r.hi, state);
+        }
+        HirExprKind::Unary(u) => walk_expr(t, &u.operand, state),
+        HirExprKind::Cast(c) => walk_expr(t, &c.expr, state),
+        HirExprKind::TypeCheck(c) => walk_expr(t, &c.expr, state),
+        HirExprKind::If(c) | HirExprKind::Ternary(c) => {
+            walk_expr(t, &c.cond, state);
+            // Branch-clone — same shape as the if-stmt above.
+            let mut then_s = state.clone();
+            walk_expr(t, &c.then_expr, &mut then_s);
+            let mut else_s = state.clone();
+            walk_expr(t, &c.else_expr, &mut else_s);
+            *state = then_s.meet(&else_s);
+        }
+
+        // ── Recurse-only variants ─────────────────────────────────
+        // No binding state changes here, but each carries
+        // `HirExpr` children whose reads the tracker must observe
+        // (use-after-free / use-after-consume) so it issues
+        // E0506 / E0508 in aggregate / pointer / branch / async /
+        // match positions. Pure leaves remain `=> {}`. Adding a
+        // new variant below must be a deliberate decision: leaf
+        // or recurse — never silent fall-through.
+        HirExprKind::StringConcat { parts } => {
+            for p in parts {
+                walk_expr(t, p, state);
+            }
+        }
+        HirExprKind::StackAlloc(a) | HirExprKind::HeapAlloc(a) | HirExprKind::SharedAlloc(a) => {
+            for arg in &a.args {
+                walk_expr(t, arg, state);
+            }
+        }
+        HirExprKind::ArenaAlloc(a) => {
+            for arg in &a.args {
+                walk_expr(t, arg, state);
+            }
+        }
+        HirExprKind::MallocArray(m) => walk_expr(t, &m.count, state),
+        HirExprKind::StructInit(s) => {
+            for f in &s.fields {
+                walk_expr(t, &f.value, state);
+            }
+        }
+        HirExprKind::ArrayInit(xs) | HirExprKind::TupleInit(xs) => {
+            for x in xs {
+                walk_expr(t, x, state);
+            }
+        }
+        HirExprKind::ArrayRepeat { value, .. } => walk_expr(t, value, state),
+        HirExprKind::Block(b) => walk_block(t, b, state),
+        HirExprKind::Match(m) => {
+            walk_expr(t, &m.scrutinee, state);
+            // Branch-clone per arm and meet the post-states so a
+            // consume in one arm is widened to MaybeConsumed
+            // across the merge — same shape as If / Ternary.
+            let mut merged: Option<State> = None;
+            for arm in &m.arms {
+                let mut arm_state = state.clone();
+                if let Some(g) = &arm.guard {
+                    walk_expr(t, g, &mut arm_state);
+                }
+                walk_expr(t, &arm.body, &mut arm_state);
+                merged = Some(match merged {
+                    None => arm_state,
+                    Some(prev) => prev.meet(&arm_state),
+                });
+            }
+            if let Some(out) = merged {
+                *state = out;
+            }
+        }
+        HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => walk_expr(t, inner, state),
+        HirExprKind::Spawn(inner) => walk_expr(t, inner, state),
+        HirExprKind::AsyncBlock(b) => walk_block(t, b, state),
+        HirExprKind::Await(a) => {
+            walk_expr(t, &a.future, state);
+            if let Some(timeout) = &a.timeout {
+                walk_expr(t, timeout, state);
+            }
+        }
+
+        // ── Pure leaves ────────────────────────────────────────────
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral => {}
+        HirExprKind::Global(_) | HirExprKind::This | HirExprKind::ScopedPath { .. } => {}
+        HirExprKind::Lambda(_) => {} // captures live on HirProgram.lambdas, walked separately
+        HirExprKind::NullCoalesce(nc) => {
+            // Both sides are read in the source order: `lhs` once
+            // unconditionally, `rhs` only on the null path. The
+            // ownership tracker treats this as a sequential read of
+            // both subexpressions — the runtime branch doesn't
+            // change which bindings could have been consumed.
+            walk_expr(t, &nc.lhs, state);
+            walk_expr(t, &nc.rhs, state);
+        }
+        HirExprKind::Error => {} // sema diagnostic already emitted
+    }
+}

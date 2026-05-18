@@ -34,7 +34,7 @@ enum FutureKey {
 }
 
 /// Run the double-await check on every function in `program`.
-pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
+pub(in crate::hir_builder) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     for f in program.iter_user_functions() {
         check_function(f, errors);
     }

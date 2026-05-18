@@ -1,43 +1,28 @@
 //! Centralised home for every LLVM-level optimisation hint axle_codegen emits.
 //!
-//! Previously the attribute / metadata logic was scattered across
-//! `param_attrs.rs`, `inline_hint.rs`, `runtime_attrs.rs` and
-//! `loops/metadata.rs`.
+//! Three thematic buckets :
 //!
-//! The scaffolding lives here so new attribute deriver / metadata
-//! attacher modules can drop into a single namespace without
-//! churning the call sites again.
+//! * [`metadata`]   — per-instruction `!xxx` MD attachers
+//!   (`tbaa`, `range_md`, `nonnull_md`, `invariant_md`,
+//!   `align_md`, `branch_weights`).
+//! * [`attrs`]      — function- and parameter-level attribute derivers
+//!   (`fn_attrs`, `inline_hint`, `runtime_attrs`, `param_attrs`).
+//! * [`intrinsics`] — module-level / FP / lifetime intrinsics
+//!   (`fast_math`, `lifetime`).
 //!
-//! Layout:
-//!
-//! ```text
-//!   optimization/
-//!     param_attrs/      — per-param derivers (nullness, aliasing)
-//!     fn_attrs          — function-level (cold/hot/inlinehint/noinline)
-//!     runtime_attrs     — runtime-helper catalogue
-//!     fast_math         — FpMode + builder hooks
-//!     branch_weights    — !prof attacher
-//!     tbaa              — TbaaTree + StructTbaa
-//!     range_md          — !range on loaded scalars
-//!     invariant_md      — !invariant.load + @llvm.invariant.*
-//!     nonnull_md        — !nonnull on loads
-//!     align_md          — !align on memory ops
-//!     lifetime          — @llvm.lifetime.start/end
-//! ```
+//! `pub use` ré-expose chaque sous-module au chemin historique
+//! `optimization::<name>::*` afin que tous les call sites existants
+//! restent valides — la réorganisation est purement structurelle.
 //!
 //! Tail-call emission (set_tail_call) lives directly on the call
-//! site (see `expr::calls`); the previous reserved `tail_call` stub
-//! was retired.
+//! site (see `expr::calls`).
 
-pub mod align_md;
-pub mod branch_weights;
-pub mod fast_math;
-pub mod fn_attrs;
-pub mod inline_hint;
-pub mod invariant_md;
-pub mod lifetime;
-pub mod nonnull_md;
-pub mod param_attrs;
-pub mod range_md;
-pub mod runtime_attrs;
-pub mod tbaa;
+pub mod attrs;
+pub mod intrinsics;
+pub mod metadata;
+
+// Backward-compatible flat paths : `optimization::range_md::...`
+// keeps working alongside the new `optimization::metadata::range_md::...`.
+pub use attrs::{fn_attrs, inline_hint, param_attrs, runtime_attrs};
+pub use intrinsics::{fast_math, lifetime};
+pub use metadata::{align_md, branch_weights, invariant_md, nonnull_md, range_md, tbaa};

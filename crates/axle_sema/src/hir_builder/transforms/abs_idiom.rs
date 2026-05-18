@@ -46,7 +46,7 @@ use axle_hir::{
     HirUnaryExpr, HirVariableDecl, LocalId, UnaryOp,
 };
 
-pub fn run(program: &mut HirProgram) {
+pub(super) fn run(program: &mut HirProgram) {
     let abs_id = match abs_builtin_id() {
         Some(id) => id,
         // No `abs` builtin registered → nothing to rewrite. Should

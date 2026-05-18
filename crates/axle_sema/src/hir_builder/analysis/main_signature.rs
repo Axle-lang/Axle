@@ -11,7 +11,7 @@ use axle_hir::HirProgram;
 /// Run the main-signature promotion over every function in
 /// `program`, writing the result to each
 /// [`axle_hir::HirFunction::effective_return_type`].
-pub fn run(program: &mut HirProgram) {
+pub(in crate::hir_builder) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         f.promote_main_signature();
     }

@@ -19,7 +19,7 @@ use axle_diagnostics::Span;
 use axle_hir::naming::INTERNAL_PREFIX;
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType};
 
-pub fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
+pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
     // `__`-prefixed identifiers are reserved for the compiler and
     // stdlib; user code must not reference them. The stdlib itself
     // does (e.g. `__string_concat`), so the rule is gated on

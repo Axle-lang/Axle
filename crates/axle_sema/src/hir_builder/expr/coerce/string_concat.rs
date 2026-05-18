@@ -18,7 +18,7 @@ use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
 /// `boolToString`) — matches standard implicit-concat rules.
 /// Operands whose type has no stringify path surface a typed E0001
 /// pointing at `std/text` for the right helper.
-pub fn concat_two(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
+pub(crate) fn concat_two(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
     let lhs = ensure_string(ctx, lhs);
     let rhs = ensure_string(ctx, rhs);
     ctx.make_expr(
@@ -118,7 +118,7 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
 /// `StringConcat` of its parts. Literal segments become
 /// interned `StringLiteral`s; embedded expressions are converted
 /// recursively.
-pub fn from_interpolation(ctx: &mut LowerCtx, parts: &[StringPart], span: Span) -> HirExpr {
+pub(crate) fn from_interpolation(ctx: &mut LowerCtx, parts: &[StringPart], span: Span) -> HirExpr {
     let hir_parts: Vec<HirExpr> = parts
         .iter()
         .map(|part| match part {

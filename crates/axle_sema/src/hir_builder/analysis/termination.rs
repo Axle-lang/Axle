@@ -30,7 +30,7 @@ use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
 };
 
-pub fn compute(program: &mut HirProgram) {
+pub(in crate::hir_builder) fn compute(program: &mut HirProgram) {
     let mut entries = Vec::new();
     for f in program.iter_user_functions() {
         let info = classify(f);

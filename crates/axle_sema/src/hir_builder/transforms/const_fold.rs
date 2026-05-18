@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 /// Public entry point: fold every literal arithmetic tree in
 /// `program` to a single `IntLiteral`.
-pub fn fold_program(program: &mut HirProgram) {
+pub(super) fn fold_program(program: &mut HirProgram) {
     let mut folder = ConstFolder::default();
     folder.visit_program(program);
 }

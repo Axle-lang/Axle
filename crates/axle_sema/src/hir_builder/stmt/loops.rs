@@ -42,7 +42,7 @@ fn validate_vectorize_hint(ctx: &mut LowerCtx, hint: &Option<VectorizeHint>, spa
     }
 }
 
-pub fn while_stmt(
+pub(crate) fn while_stmt(
     ctx: &mut LowerCtx,
     condition: &AstExpression,
     body: &AstBlock,
@@ -74,7 +74,7 @@ pub fn while_stmt(
     )
 }
 
-pub fn do_while(
+pub(crate) fn do_while(
     ctx: &mut LowerCtx,
     body: &AstBlock,
     condition: &AstExpression,
@@ -103,7 +103,7 @@ pub fn do_while(
     )
 }
 
-pub fn for_loop(
+pub(crate) fn for_loop(
     ctx: &mut LowerCtx,
     init: Option<&AstStatement>,
     condition: Option<&AstExpression>,
@@ -146,7 +146,7 @@ pub fn for_loop(
     )
 }
 
-pub fn for_of(
+pub(crate) fn for_of(
     ctx: &mut LowerCtx,
     pattern: &ForPattern,
     iterable: &AstExpression,
@@ -204,7 +204,7 @@ fn bind_induction_range(
     );
 }
 
-pub fn for_in(
+pub(crate) fn for_in(
     ctx: &mut LowerCtx,
     pattern: &ForPattern,
     iterable: &AstExpression,

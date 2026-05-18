@@ -26,7 +26,13 @@ use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind, HirType};
 
-pub fn check(ctx: &mut LowerCtx, op: ArithOp, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
+pub(crate) fn check(
+    ctx: &mut LowerCtx,
+    op: ArithOp,
+    lhs: HirExpr,
+    rhs: HirExpr,
+    span: Span,
+) -> HirExpr {
     // Reject obvious primitive mismatches (`"str" * 2`, `10 - "5"`).
     // String+anything goes through StringConcat, not ArithBinary, so
     // a non-numeric landing here is a real error.

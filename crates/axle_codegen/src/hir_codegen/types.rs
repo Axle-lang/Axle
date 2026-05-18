@@ -26,7 +26,7 @@ pub(crate) struct HirTypeMapper<'ctx> {
 }
 
 impl<'ctx> HirTypeMapper<'ctx> {
-    pub(crate) fn new(context: &'ctx Context) -> Self {
+    pub(in crate::hir_codegen) fn new(context: &'ctx Context) -> Self {
         Self {
             context,
             user_types: HashMap::new(),
@@ -36,7 +36,10 @@ impl<'ctx> HirTypeMapper<'ctx> {
 
     /// Seed the stdlib-handle marker set from the HIR. Called from
     /// `ProgramCodegen::new` before any type lowering runs.
-    pub(crate) fn set_stdlib_handle_classes(&mut self, ids: &HashSet<axle_hir::TypeId>) {
+    pub(in crate::hir_codegen) fn set_stdlib_handle_classes(
+        &mut self,
+        ids: &HashSet<axle_hir::TypeId>,
+    ) {
         self.stdlib_handle_classes = ids.iter().map(|t| t.0).collect();
     }
 
@@ -56,7 +59,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// `<N x i1>` shape is technically valid but the vectorizer
     /// bails on it). Read / write sites convert i1 ↔ i8 at the
     /// boundary.
-    pub(crate) fn array_elem_storage_type(
+    pub(in crate::hir_codegen) fn array_elem_storage_type(
         &self,
         elem: &HirType,
     ) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
@@ -69,7 +72,10 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// Map a HIR type to its LLVM representation. `Unit` is
     /// represented by `i8` so it has a unique size-1 footprint that
     /// won't clash with LLVM's `void` sentinel.
-    pub(crate) fn map(&self, ty: &HirType) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+    pub(in crate::hir_codegen) fn map(
+        &self,
+        ty: &HirType,
+    ) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
         use HirType::*;
         let out: BasicTypeEnum<'ctx> = match ty {
             Bool => self.context.bool_type().as_basic_type_enum(),
@@ -206,7 +212,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// other shape we return the basic mapping. For now `Unit` is
     /// always mapped to `void` at the function-type level — HIR
     /// functions that want a "real" unit value return `i8`.
-    pub(crate) fn function_type(
+    pub(in crate::hir_codegen) fn function_type(
         &self,
         return_type: &HirType,
         params: &[&HirType],
@@ -221,11 +227,18 @@ impl<'ctx> HirTypeMapper<'ctx> {
         })
     }
 
-    pub(crate) fn register_user_type(&mut self, id: u32, st: inkwell::types::StructType<'ctx>) {
+    pub(in crate::hir_codegen) fn register_user_type(
+        &mut self,
+        id: u32,
+        st: inkwell::types::StructType<'ctx>,
+    ) {
         self.user_types.insert(id, st);
     }
 
-    pub(crate) fn user_type(&self, id: u32) -> Option<inkwell::types::StructType<'ctx>> {
+    pub(in crate::hir_codegen) fn user_type(
+        &self,
+        id: u32,
+    ) -> Option<inkwell::types::StructType<'ctx>> {
         self.user_types.get(&id).copied()
     }
 }

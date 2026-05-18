@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 /// Walk one function body and emit E0281 for every `mut<T>`
 /// parameter whose binding is never on the LHS of a write.
-pub fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
+pub(super) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
     let muts: Vec<_> = f.mut_params().collect();
     if muts.is_empty() {
         return;

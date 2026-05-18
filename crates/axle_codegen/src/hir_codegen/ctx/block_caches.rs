@@ -36,7 +36,7 @@ pub(crate) struct BlockCacheRegistry<'a, 'ctx> {
 }
 
 impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
-    pub(crate) fn new(state: &'a mut EmitState<'ctx>) -> Self {
+    pub(in crate::hir_codegen) fn new(state: &'a mut EmitState<'ctx>) -> Self {
         Self { state }
     }
 
@@ -51,7 +51,7 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
     /// `rotate_clears_all_per_block_caches` below pins the
     /// invariant — ship a cache and forget to wire it in here, the
     /// test fails before the regression reaches CI.
-    pub(crate) fn rotate_for_new_block(&mut self) {
+    pub(in crate::hir_codegen) fn rotate_for_new_block(&mut self) {
         self.state.caches.local_load_cache.clear();
         self.state.caches.heap_ptr_cache.clear();
         self.state.caches.gep_cache.clear();

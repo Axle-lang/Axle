@@ -57,7 +57,7 @@ impl<'ctx> LocalSlot<'ctx> {
     /// a generic "read this binding" helper) don't have to re-derive
     /// the dispatch.
     #[allow(dead_code)]
-    pub(crate) fn read(
+    pub(in crate::hir_codegen) fn read(
         &self,
         builder: &Builder<'ctx>,
         llvm_ty: BasicTypeEnum<'ctx>,
@@ -74,7 +74,7 @@ impl<'ctx> LocalSlot<'ctx> {
     /// SSA binding is a sema bug; the diagnostic path runs through
     /// `param_analysis` and `loops::for_of_range` which both mark
     /// their respective bindings `Const`.
-    pub(crate) fn as_alloca(&self) -> Result<PointerValue<'ctx>, CodegenError> {
+    pub(in crate::hir_codegen) fn as_alloca(&self) -> Result<PointerValue<'ctx>, CodegenError> {
         match self {
             LocalSlot::Alloca(p) => Ok(*p),
             LocalSlot::Direct(_) => Err(internal_err(msg::DIRECT_LOCAL_ADDR_OF)),
@@ -97,7 +97,7 @@ pub(crate) enum ParamSlot<'ctx> {
 }
 
 impl<'ctx> ParamSlot<'ctx> {
-    pub(crate) fn read(
+    pub(in crate::hir_codegen) fn read(
         &self,
         builder: &Builder<'ctx>,
         llvm_ty: BasicTypeEnum<'ctx>,
@@ -109,7 +109,7 @@ impl<'ctx> ParamSlot<'ctx> {
         }
     }
 
-    pub(crate) fn as_alloca(&self) -> Result<PointerValue<'ctx>, CodegenError> {
+    pub(in crate::hir_codegen) fn as_alloca(&self) -> Result<PointerValue<'ctx>, CodegenError> {
         match self {
             ParamSlot::Alloca(p) => Ok(*p),
             ParamSlot::Direct(_) => Err(internal_err(msg::DIRECT_PARAM_ADDR_OF)),

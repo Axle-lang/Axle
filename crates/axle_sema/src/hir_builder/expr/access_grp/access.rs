@@ -15,7 +15,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
 
-pub fn field_access(
+pub(crate) fn field_access(
     ctx: &mut LowerCtx,
     object: &AstExpression,
     field: &str,
@@ -57,7 +57,12 @@ pub fn field_access(
 /// checked here so codegen can `extractvalue` unconditionally; a
 /// non-tuple receiver or an out-of-range index emits a diagnostic
 /// and returns `HirExpr::Error`.
-pub fn tuple_access(ctx: &mut LowerCtx, object: &AstExpression, index: u32, span: Span) -> HirExpr {
+pub(crate) fn tuple_access(
+    ctx: &mut LowerCtx,
+    object: &AstExpression,
+    index: u32,
+    span: Span,
+) -> HirExpr {
     let base = convert_expression(ctx, object);
     let HirType::Tuple(elems) = &base.ty else {
         // A prior error already produced `HirType::Error` — stay
@@ -103,7 +108,7 @@ fn is_receiver_proven_non_null(receiver: &HirExpr, ctx: &LowerCtx) -> bool {
 /// when the receiver is `null` instead of dereferencing). The result
 /// type is wrapped in `Nullable<T>` so the caller can chain further
 /// `?.` reads.
-pub fn safe_field_access(
+pub(crate) fn safe_field_access(
     ctx: &mut LowerCtx,
     object: &AstExpression,
     field: &str,

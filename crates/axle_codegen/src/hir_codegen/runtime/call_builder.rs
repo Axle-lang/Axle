@@ -47,7 +47,7 @@ pub(crate) struct RuntimeCall<'cg, 'ctx, 'hir> {
 }
 
 impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
-    pub(crate) fn new(
+    pub(in crate::hir_codegen) fn new(
         cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
         symbol: &'cg str,
         ret: RuntimeReturn<'ctx>,
@@ -63,7 +63,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
 
     /// Add a generic `(value, type)` argument. Most runtime calls use
     /// [`Self::arg_ptr`] instead.
-    pub(crate) fn arg(
+    pub(in crate::hir_codegen) fn arg(
         mut self,
         value: BasicMetadataValueEnum<'ctx>,
         ty: BasicMetadataTypeEnum<'ctx>,
@@ -74,7 +74,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     }
 
     /// Shortcut for a single pointer argument — the common case.
-    pub(crate) fn arg_ptr(self, ptr: inkwell::values::PointerValue<'ctx>) -> Self {
+    pub(in crate::hir_codegen) fn arg_ptr(self, ptr: inkwell::values::PointerValue<'ctx>) -> Self {
         let ptr_ty = self.cg.context.ptr_type(AddressSpace::default());
         self.arg(
             BasicMetadataValueEnum::PointerValue(ptr),
@@ -84,7 +84,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
 
     /// Shortcut for a single integer argument. Used by runtime
     /// allocators (`sizeof(T)` is an `i64`).
-    pub(crate) fn arg_int(self, v: inkwell::values::IntValue<'ctx>) -> Self {
+    pub(in crate::hir_codegen) fn arg_int(self, v: inkwell::values::IntValue<'ctx>) -> Self {
         let ty = v.get_type();
         self.arg(
             BasicMetadataValueEnum::IntValue(v),
@@ -99,7 +99,10 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     /// Callers that declared `RuntimeReturn::Basic(_)` should reach
     /// for [`Self::build_basic`] instead — it folds the `.ok_or_else`
     /// boilerplate (and embeds the symbol name in the diagnostic).
-    pub(crate) fn build(self, label: &str) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
+    pub(in crate::hir_codegen) fn build(
+        self,
+        label: &str,
+    ) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
         let Self {
             cg,
             symbol,
@@ -123,7 +126,10 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     /// `.ok_or_else(internal_err(...))` boilerplate. Centralise it
     /// here, embedding the runtime symbol name in the diagnostic so
     /// the per-call-site error constant goes away.
-    pub(crate) fn build_basic(self, label: &str) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    pub(in crate::hir_codegen) fn build_basic(
+        self,
+        label: &str,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let symbol = self.symbol.to_string();
         self.build(label)?
             .ok_or_else(|| internal_err(msg::runtime_basic_call_returned_void(&symbol)))

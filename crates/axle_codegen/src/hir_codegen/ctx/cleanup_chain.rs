@@ -14,7 +14,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// top-to-bottom; frames stay in place so the owning
     /// `synchronized_stmt` can still pop on normal block exit (the
     /// `current_block_is_terminated` guard there avoids double-emission).
-    pub(crate) fn emit_pending_cleanups(&mut self) -> Result<(), CodegenError> {
+    pub(in crate::hir_codegen) fn emit_pending_cleanups(&mut self) -> Result<(), CodegenError> {
         self.emit_cleanups_above_depth(0)
     }
 
@@ -22,7 +22,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// every frame on `cleanup_stack`. Snapshot at try-scope push
     /// time so unwind paths can emit only the cleanups registered
     /// *inside* the try body (`emit_cleanups_above_depth`).
-    pub(crate) fn current_cleanup_depth(&self) -> usize {
+    pub(in crate::hir_codegen) fn current_cleanup_depth(&self) -> usize {
         self.state
             .scopes
             .cleanup_stack
@@ -38,7 +38,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// (etc.): the englobing scope's cleanup will fire on its own
     /// normal-fall-through or on a later, function-leaving unwind,
     /// so emitting it here would cause a double-unlock.
-    pub(crate) fn emit_cleanups_above_depth(
+    pub(in crate::hir_codegen) fn emit_cleanups_above_depth(
         &mut self,
         target_depth: usize,
     ) -> Result<(), CodegenError> {
@@ -69,7 +69,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// frame in LIFO order, without popping the frame itself (`return`
     /// may be the first of several terminators in a body). Returns
     /// early on the first error so partial emission stays consistent.
-    pub(crate) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
+    pub(in crate::hir_codegen) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
         // ★ KEY FIX: if `stmt::lower` returns Err, the popped stmt would be lost.
         // We restore it on the failure path so the defer stack stays
         // coherent — a later retry can resume from the same point

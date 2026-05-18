@@ -20,7 +20,7 @@ use axle_hir::{HirProgram, HirType, ParamAbiAttrs};
 
 /// Stamp `abi_attrs` on every parameter of every function in
 /// `program`.
-pub fn run(program: &mut HirProgram) {
+pub(in crate::hir_builder) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         for p in f.params.iter_mut() {
             p.abi_attrs = derive(&p.ty);
@@ -31,7 +31,7 @@ pub fn run(program: &mut HirProgram) {
 /// Per-type rule. Pulled out as a `pub fn` so unit tests (and any
 /// future caller that needs to inspect a single type) can reuse it
 /// without rebuilding a `HirProgram`.
-pub fn derive(ty: &HirType) -> ParamAbiAttrs {
+pub(super) fn derive(ty: &HirType) -> ParamAbiAttrs {
     ParamAbiAttrs {
         nonnull: is_nonnull_pointer(ty),
         // Axle guarantees every parameter is initialised at the

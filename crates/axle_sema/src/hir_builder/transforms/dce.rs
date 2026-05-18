@@ -31,7 +31,7 @@ use std::collections::HashSet;
 
 const MAX_FIXEDPOINT_ITERATIONS: u32 = 3;
 
-pub fn run(program: &mut HirProgram) {
+pub(super) fn run(program: &mut HirProgram) {
     for f in &mut program.functions {
         run_on_function(f);
     }

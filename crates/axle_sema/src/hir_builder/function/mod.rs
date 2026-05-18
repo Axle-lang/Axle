@@ -42,7 +42,7 @@ pub struct MethodCtx<'a> {
 /// Build a `HirFunction` from an AST function declaration. The
 /// caller is expected to install it on `ctx.program` via
 /// `push_function` to get a real id.
-pub fn convert(ctx: &mut LowerCtx, decl: &AstFunctionDecl, span: Span) -> HirFunction {
+pub(crate) fn convert(ctx: &mut LowerCtx, decl: &AstFunctionDecl, span: Span) -> HirFunction {
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
     HirFunctionBuilder::new(ctx, decl.name.clone(), span)
@@ -65,7 +65,7 @@ pub fn convert(ctx: &mut LowerCtx, decl: &AstFunctionDecl, span: Span) -> HirFun
 /// codegen treats it as an extern declaration whose LLVM name
 /// matches the mangled FFI symbol set by the post-sema
 /// `rewrite_native_names` pass in the stdlib build script.
-pub fn convert_method(
+pub(crate) fn convert_method(
     ctx: &mut LowerCtx,
     mc: &MethodCtx<'_>,
     decl: &AstFunctionDecl,
@@ -97,7 +97,7 @@ pub fn convert_method(
 /// HIR signature — the legacy passes still enforce the super
 /// contract; a future commit will surface them as an implicit
 /// head statement.
-pub fn convert_constructor(
+pub(crate) fn convert_constructor(
     ctx: &mut LowerCtx,
     class_name: &str,
     decl: &ConstructorDecl,
@@ -133,7 +133,7 @@ pub fn convert_constructor(
 /// `HirFunctionKind::Destructor { class, self_param }` — codegen
 /// reads `f.kind.class()` / `f.kind.self_param()` to recognise the
 /// destructor without re-parsing the function name.
-pub fn convert_destructor(
+pub(crate) fn convert_destructor(
     ctx: &mut LowerCtx,
     class_name: &str,
     body: &AstBlock,

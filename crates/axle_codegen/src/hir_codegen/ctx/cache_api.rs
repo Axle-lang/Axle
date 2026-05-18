@@ -52,7 +52,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// basic block. Returns `None` if no cache entry exists or the
     /// builder has moved to a different block since the cache was
     /// populated.
-    pub(crate) fn cached_local_load(
+    pub(in crate::hir_codegen) fn cached_local_load(
         &mut self,
         id: u32,
     ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
@@ -65,7 +65,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Record a freshly-emitted `Local(id)` load so the next read
     /// in the same block can short-circuit. Mirrors
     /// [`Self::cached_local_load`]'s block-change reset.
-    pub(crate) fn record_local_load(
+    pub(in crate::hir_codegen) fn record_local_load(
         &mut self,
         id: u32,
         value: inkwell::values::BasicValueEnum<'ctx>,
@@ -81,7 +81,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// behind our back, so any cached buffer pointer is suspect —
     /// including the function-scoped cache, since the callee can
     /// observe whichever alias was passed to it.
-    pub(crate) fn clear_local_load_cache(&mut self) {
+    pub(in crate::hir_codegen) fn clear_local_load_cache(&mut self) {
         self.state.caches.local_load_cache.clear();
         self.state.caches.heap_ptr_cache.clear();
         self.state.caches.heap_ptr_cache_fn.clear();
@@ -109,7 +109,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// T[N]()` would wipe the dominator-stable pointer entry primed
     /// by `var_decl` and force a `load ptr, ptr %arr` at every later
     /// index site in the function.
-    pub(crate) fn invalidate_loads_through_buffer(&mut self) {
+    pub(in crate::hir_codegen) fn invalidate_loads_through_buffer(&mut self) {
         self.state.caches.local_load_cache.clear();
         self.state.caches.gep_value_cache.clear();
         self.state.caches.arith_cache.clear();
@@ -120,7 +120,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// current basic block with the same `(op, lhs, rhs)` SSA
     /// operands. Returns `Some(V)` on hit, `None` after a block
     /// change or on first sight.
-    pub(crate) fn cached_arith(
+    pub(in crate::hir_codegen) fn cached_arith(
         &mut self,
         key: super::emit_state::ArithCacheKey,
     ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
@@ -133,7 +133,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Record a freshly emitted integer-arith result so the next
     /// occurrence of the same `(op, lhs, rhs)` in the same block
     /// reuses it.
-    pub(crate) fn record_arith(
+    pub(in crate::hir_codegen) fn record_arith(
         &mut self,
         key: super::emit_state::ArithCacheKey,
         value: inkwell::values::BasicValueEnum<'ctx>,
@@ -146,7 +146,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// in the current basic block. Returns `Some(V)` when the same
     /// `(opcode, src_ssa_id, dst_width)` triple was emitted earlier;
     /// `None` after a block change or on first sight.
-    pub(crate) fn cached_cast(
+    pub(in crate::hir_codegen) fn cached_cast(
         &mut self,
         key: super::emit_state::CastCacheKey,
     ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
@@ -158,7 +158,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Record a freshly-emitted cast so a subsequent identical cast
     /// in the same block reuses the SSA result.
-    pub(crate) fn record_cast(
+    pub(in crate::hir_codegen) fn record_cast(
         &mut self,
         key: super::emit_state::CastCacheKey,
         value: inkwell::values::BasicValueEnum<'ctx>,
@@ -175,7 +175,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// [`Self::invalidate_loads_through_buffer`] /
     /// [`Self::drop_pending_local_store`] / the rotate-for-new-block
     /// hook first), so the prior store is dead and safe to erase.
-    pub(crate) fn record_pending_local_store(
+    pub(in crate::hir_codegen) fn record_pending_local_store(
         &mut self,
         id: u32,
         new: inkwell::values::InstructionValue<'ctx>,
@@ -189,7 +189,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Drop the pending entry for `id` without erasing the
     /// instruction — called by the real-load path on cache miss so
     /// the just-emitted load keeps the prior store live.
-    pub(crate) fn drop_pending_local_store(&mut self, id: u32) {
+    pub(in crate::hir_codegen) fn drop_pending_local_store(&mut self, id: u32) {
         self.state.caches.pending_local_stores.remove(&id);
     }
 
@@ -200,7 +200,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// different SSA GEP). The returned value is the **storage-typed**
     /// payload — callers that work in HIR-typed values must run it
     /// through [`super::super::array_storage::narrow_to_hir`].
-    pub(crate) fn cached_gep_value(
+    pub(in crate::hir_codegen) fn cached_gep_value(
         &mut self,
         gep: inkwell::values::PointerValue<'ctx>,
     ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
@@ -219,7 +219,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// reads through any other SSA GEP must reload — they could
     /// numerically alias `gep` and pre-store stale values would now
     /// be wrong.
-    pub(crate) fn record_gep_value(
+    pub(in crate::hir_codegen) fn record_gep_value(
         &mut self,
         gep: inkwell::values::PointerValue<'ctx>,
         value: inkwell::values::BasicValueEnum<'ctx>,
@@ -242,7 +242,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// GEPs. Two reads of distinct SSA pointers don't conflict —
     /// the load doesn't change memory, so existing cached values
     /// for other GEPs remain valid.
-    pub(crate) fn seed_gep_value_from_load(
+    pub(in crate::hir_codegen) fn seed_gep_value_from_load(
         &mut self,
         gep: inkwell::values::PointerValue<'ctx>,
         value: inkwell::values::BasicValueEnum<'ctx>,
@@ -260,7 +260,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// caches (local-load, heap-ptr, GEP CSE, arith) stay live —
     /// only memory contents may have changed, not the SSA value-
     /// identities those caches track.
-    pub(crate) fn invalidate_all_gep_values(&mut self) {
+    pub(in crate::hir_codegen) fn invalidate_all_gep_values(&mut self) {
         self.rotate_caches_for_current_block();
         self.state.caches.gep_value_cache.clear();
     }
@@ -271,7 +271,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// established at entry-block defs and dominate every BB in the
     /// function, so they're valid regardless of the current block.
     /// Falls back to the per-block cache for non-entry defs.
-    pub(crate) fn cached_heap_ptr(&mut self, slot: HeapPtrSlot) -> Option<PointerValue<'ctx>> {
+    pub(in crate::hir_codegen) fn cached_heap_ptr(
+        &mut self,
+        slot: HeapPtrSlot,
+    ) -> Option<PointerValue<'ctx>> {
         if let Some(p) = self.state.caches.heap_ptr_cache_fn.get(&slot).copied() {
             return Some(p);
         }
@@ -286,7 +289,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// arbitrary access site. The def BB may be any control-flow
     /// branch (if.then, loop body, etc.) that does not dominate
     /// later uses, so the value is cached only for the current BB.
-    pub(crate) fn record_heap_ptr(&mut self, slot: HeapPtrSlot, value: PointerValue<'ctx>) {
+    pub(in crate::hir_codegen) fn record_heap_ptr(
+        &mut self,
+        slot: HeapPtrSlot,
+        value: PointerValue<'ctx>,
+    ) {
         self.rotate_caches_for_current_block();
         self.state.caches.heap_ptr_cache.insert(slot, value);
     }
@@ -306,7 +313,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `invalidate_heap_ptr`; alias-leaking calls clear via
     /// `clear_local_load_cache`. Both correctly tear down the
     /// fn-scope cache when the dominance assumption no longer holds.
-    pub(crate) fn record_heap_ptr_dominator_stable(
+    pub(in crate::hir_codegen) fn record_heap_ptr_dominator_stable(
         &mut self,
         slot: HeapPtrSlot,
         value: PointerValue<'ctx>,
@@ -320,7 +327,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// through the same alloca. A `local = otherArr` style assignment
     /// invalidates any prior buffer pointer for that local; the next
     /// `arr[i]` access must reload to observe the new buffer.
-    pub(crate) fn invalidate_heap_ptr(&mut self, slot: HeapPtrSlot) {
+    pub(in crate::hir_codegen) fn invalidate_heap_ptr(&mut self, slot: HeapPtrSlot) {
         self.state.caches.heap_ptr_cache.remove(&slot);
         self.state.caches.heap_ptr_cache_fn.remove(&slot);
     }
@@ -329,7 +336,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// elem_ty, shape)` operands match. Returns the cached pointer
     /// when the cache is fresh for the current block; `None` after
     /// a block change.
-    pub(crate) fn cached_gep(
+    pub(in crate::hir_codegen) fn cached_gep(
         &mut self,
         key: super::emit_state::GepCacheKey,
     ) -> Option<PointerValue<'ctx>> {
@@ -341,7 +348,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Record a freshly-emitted GEP so the next access with the
     /// same operands in the same block reuses the SSA pointer.
-    pub(crate) fn record_gep(
+    pub(in crate::hir_codegen) fn record_gep(
         &mut self,
         key: super::emit_state::GepCacheKey,
         value: PointerValue<'ctx>,

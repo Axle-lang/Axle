@@ -18,7 +18,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirCatchClause, HirLocal, HirResourceDecl, HirStmt, HirStmtKind, HirType};
 
-pub fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
+pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
     let v = expr::convert_expression(ctx, value);
     // `throw` only makes sense for a throwable object — in practice
     // a `new SomeException(...)` producing `HeapOwned<User>`. Codegen
@@ -33,7 +33,7 @@ pub fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
     HirStmt::new(HirStmtKind::Throw(v), span)
 }
 
-pub fn try_catch(
+pub(crate) fn try_catch(
     ctx: &mut LowerCtx,
     try_block: &AstBlock,
     catches: &[CatchClause],
@@ -50,7 +50,7 @@ pub fn try_catch(
     )
 }
 
-pub fn try_resources(
+pub(crate) fn try_resources(
     ctx: &mut LowerCtx,
     resources: &[ResourceDecl],
     body: &AstBlock,

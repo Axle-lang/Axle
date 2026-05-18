@@ -27,7 +27,7 @@ impl LowerCtx {
     /// Resolve a bare callable name to one of four outcomes —
     /// builtin / user fn / opaque (non-stdlib) import / unknown.
     /// Centralises the lookup-cascade.
-    pub fn resolve_callable(&self, name: &str) -> CallableResolution {
+    pub(crate) fn resolve_callable(&self, name: &str) -> CallableResolution {
         if let Some(bid) = self.bare_callable_builtin(name) {
             return CallableResolution::Builtin(bid);
         }

@@ -53,9 +53,27 @@ use inkwell::values::{FunctionValue, GlobalValue, IntValue, PointerValue};
 use inkwell::{AddressSpace, IntPredicate};
 
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::attr;
 use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
+use inkwell::context::Context;
+
+/// LLVM symbol for the i1 `@llvm.assume(i1 %cond)` intrinsic.
+/// Declared lazily on first use; module-scope (one decl per
+/// compilation).
+const INTR_ASSUME: &str = "llvm.assume";
+
+/// Idempotently fetch / declare `@llvm.assume(i1)` on the module.
+fn intr_assume<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> FunctionValue<'ctx> {
+    if let Some(f) = module.get_function(INTR_ASSUME) {
+        return f;
+    }
+    let i1_ty = context.bool_type();
+    let void_ty = context.void_type();
+    let fn_ty = void_ty.fn_type(&[i1_ty.into()], false);
+    module.add_function(INTR_ASSUME, fn_ty, None)
+}
 
 // ─────────────────────────────────────────────────────────────────
 // Module-level lazy state
@@ -130,9 +148,15 @@ fn slow_path_fn<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> FunctionValu
         &[i64_ty.into(), ptr_ty.into(), ptr_ty.into(), ptr_ty.into()],
         false,
     );
-    cg.mcg
+    let f = cg
+        .mcg
         .module
-        .add_function(symbol::ARENA_ALLOC_SLOW, fn_ty, None)
+        .add_function(symbol::ARENA_ALLOC_SLOW, fn_ty, None);
+    // The slow-path allocator always returns a freshly-claimed pointer
+    // that doesn't alias any other live allocation. Stamp `noalias` on
+    // the decl so downstream CSE / GVN don't have to re-prove it.
+    attr::api::add_return_enum(cg.context, f, attr::names::RET_NOALIAS);
+    f
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -231,6 +255,7 @@ fn emit_fast_path<'ctx, 'hir>(
 ) -> Result<(BasicBlock<'ctx>, PointerValue<'ctx>), CodegenError> {
     let ptr_ty = cg.opaque_ptr_type();
     let i8_ty = cg.context.i8_type();
+    let assume_fn = intr_assume(cg.context, &cg.mcg.module);
     let builder = &cg.mcg.builder;
     builder.position_at_end(sites.fast);
     let base = builder
@@ -240,6 +265,17 @@ fn emit_fast_path<'ctx, 'hir>(
             labels::LL_ARENA_BASE_LOAD,
         )?
         .into_pointer_value();
+    // `@axle_arena_chunk_base` is mutable so `!invariant.load` would
+    // be unsound; but the fits ULE check above implies the chunk was
+    // initialised, so `base` is non-null for the duration of the fast
+    // path. Telling LLVM via @llvm.assume lets downstream null-check
+    // elimination drop any redundant `base != null` guards later.
+    let is_nonnull = builder.build_is_not_null(base, labels::LL_ARENA_BASE_NONNULL)?;
+    builder.build_call(
+        assume_fn,
+        &[is_nonnull.into()],
+        labels::LL_ARENA_BASE_ASSUME,
+    )?;
     builder.build_store(globals.cursor.as_pointer_value(), sites.new_cur)?;
     // SAFETY: the `arena.fits` ULE check above guarantees
     // `aligned + size_const <= chunk_end == base + CHUNK_SIZE`, so

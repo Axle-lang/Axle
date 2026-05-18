@@ -35,7 +35,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// new stack slot per iteration — after ~60k iterations the
     /// process overflows its stack. Every site must use this
     /// helper rather than `self.mcg.builder.build_alloca` directly.
-    pub(crate) fn build_entry_alloca(
+    pub(in crate::hir_codegen) fn build_entry_alloca(
         &mut self,
         ty: BasicTypeEnum<'ctx>,
         name: &str,
@@ -70,7 +70,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Equivalent to `memset(ptr, 0, sizeof(*ptr))` for LLVM
     /// structs. Used by all four alloc paths in `allocation.rs`
     /// before invoking the constructor.
-    pub(crate) fn emit_memset_zero(
+    pub(in crate::hir_codegen) fn emit_memset_zero(
         &mut self,
         ptr: PointerValue<'ctx>,
         st: StructType<'ctx>,
@@ -88,7 +88,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Return the zero / null constant for `ty`. Covers every
     /// `BasicTypeEnum` arm; useful for default-initialisation paths
     /// that need a type-correct sentinel.
-    pub(crate) fn zero_of(&self, ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
+    pub(in crate::hir_codegen) fn zero_of(&self, ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
         match ty {
             BasicTypeEnum::IntType(it) => it.const_zero().into(),
             BasicTypeEnum::FloatType(ft) => ft.const_zero().into(),
@@ -104,7 +104,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// covers param binding, loop counters,
     /// spill tmps, and other "give me a stack slot pre-loaded
     /// with this value" sites.
-    pub(crate) fn entry_alloca_init(
+    pub(in crate::hir_codegen) fn entry_alloca_init(
         &mut self,
         ty: BasicTypeEnum<'ctx>,
         value: BasicValueEnum<'ctx>,

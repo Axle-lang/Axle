@@ -13,7 +13,7 @@ use axle_hir::{HirExpr, HirFunction, HirStmt, HirStmtKind, HirType, HirTypeDef, 
 
 /// Walk one function body and emit `E0001` for every non-bool
 /// condition.
-pub fn check_function(
+pub(super) fn check_function(
     f: &HirFunction,
     types: &[(TypeId, HirTypeDef)],
     errors: &mut Vec<SemanticError>,

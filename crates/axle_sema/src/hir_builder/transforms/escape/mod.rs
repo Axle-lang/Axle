@@ -34,7 +34,7 @@ mod promoter;
 #[cfg(test)]
 mod tests;
 
-pub use arena::promote_arena_allocations;
+use arena::promote_arena_allocations;
 
 use axle_common::OwnershipKind;
 use axle_hir::{HirProgram, HirVisitMut};
@@ -87,7 +87,7 @@ pub(super) fn build_lookup_tables(program: &HirProgram) -> (CalleeOwnershipMap, 
 /// Called from `build_with_ctx` after the full HIR is built.
 /// Splits `program` so `stdlib_handle_classes` can be borrowed
 /// while function / lambda bodies are iterated mutably.
-pub fn promote_stack_allocations(program: &mut HirProgram) {
+pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
     let (callee_ownership, method_fids) = build_lookup_tables(program);
 
     {

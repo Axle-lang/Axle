@@ -11,7 +11,7 @@
 use axle_hir::{HirBlock, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind, InlineHint};
 
 /// Iterate every function and stamp `inline_hint`.
-pub fn run(program: &mut HirProgram) {
+pub(in crate::hir_builder) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         f.inline_hint = decide(f);
     }
@@ -20,7 +20,7 @@ pub fn run(program: &mut HirProgram) {
 /// Per-function rule. Pulled out as `pub fn` so test fixtures that
 /// build a `HirFunction` directly can reuse it without rebuilding
 /// a `HirProgram`.
-pub fn decide(f: &HirFunction) -> InlineHint {
+pub(super) fn decide(f: &HirFunction) -> InlineHint {
     if is_trivial(f) {
         InlineHint::Always
     } else {

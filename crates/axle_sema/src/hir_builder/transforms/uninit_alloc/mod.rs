@@ -1,0 +1,331 @@
+//! Drop the zero-fill from `let arr = T[N];` when sema can prove the
+//! buffer is overwritten in full by an immediately-following loop —
+//! the canonical
+//!
+//! ```text
+//! let bigArr : i32[N] = i32[N];
+//! for (idx of 0..N) { bigArr[idx] = …; }
+//! ```
+//!
+//! shape that shows up at the head of every benchmark / numerical
+//! kernel. Without this pass, codegen emits `calloc(N, sizeof(T))`
+//! and the libc `memset(0)` traversal wastes 40 Mo of bandwidth on a
+//! `i32[10_000_000]` whose every element is overwritten three lines
+//! later. Setting `uninit_ok = true` on the [`HirExprKind::ArrayRepeat`]
+//! lets `aggregates::array::array_repeat` short-circuit to plain
+//! `malloc` — no zero-fill, no memset.
+//!
+//! ## What we accept
+//!
+//! For each `VariableDecl(local, ArrayRepeat { value: 0, count: N })`
+//! followed immediately by a `ForOf` over an exclusive literal range
+//! whose endpoints match `0..N`, the body must:
+//!
+//! * Contain a top-level `local[idx] = <expr>` assignment whose
+//!   index is the loop's pattern binding.
+//! * Not reference `local` anywhere else (no read, no `&local`,
+//!   no nested `local[idx]`, no other write).
+//! * Not nest the canonical store inside an `if` / `while` / `for` —
+//!   a conditional store would leave some elements observing the
+//!   pre-init bit pattern.
+//!
+//! Anything outside that narrow shape falls through. This is a
+//! correctness pass first, perf pass second: a single false positive
+//! exposes uninitialised memory to user code.
+
+mod detect;
+mod local_uses;
+
+use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
+use axle_hir::{HirBlock, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+
+use detect::{decl_array_zero_count, for_loop_writes_all};
+
+/// Public entry: scan every function body and flip `uninit_ok` on
+/// every `ArrayRepeat` that matches the fill-loop pattern.
+pub(super) fn run(program: &mut HirProgram) {
+    let mut p = UninitAllocPass;
+    p.visit_program(program);
+}
+
+struct UninitAllocPass;
+
+impl HirVisitMut for UninitAllocPass {
+    fn visit_block(&mut self, block: &mut HirBlock) {
+        // Recurse first so nested blocks (`if`/`for`/`while` bodies)
+        // get their own pattern scans before we inspect the parent
+        // statement list. The pattern is intentionally local: we only
+        // look at consecutive `decl ; for` pairs at the same nesting
+        // level.
+        walk_hir_block_mut(self, block);
+        scan_block(block);
+    }
+}
+
+/// Walk `block.stmts` looking for `decl ; for` pairs and rewrite the
+/// matching `ArrayRepeat` in place when the fill loop is exhaustive.
+fn scan_block(block: &mut HirBlock) {
+    let n = block.stmts.len();
+    if n < 2 {
+        return;
+    }
+    // Collect indices to mutate, then mutate in a second pass — we
+    // can't borrow the slice mutably while still peeking at `[i+1]`.
+    let mut to_mark: Vec<usize> = Vec::new();
+    for i in 0..n - 1 {
+        let Some((local, count)) = decl_array_zero_count(&block.stmts[i]) else {
+            continue;
+        };
+        if for_loop_writes_all(&block.stmts[i + 1], local, count) {
+            to_mark.push(i);
+        }
+    }
+    for i in to_mark {
+        flip_uninit_ok(&mut block.stmts[i]);
+    }
+}
+
+fn flip_uninit_ok(stmt: &mut HirStmt) {
+    let HirStmtKind::VariableDecl(decl) = &mut stmt.kind else {
+        return;
+    };
+    let Some(init) = decl.init.as_mut() else {
+        return;
+    };
+    if let HirExprKind::ArrayRepeat { uninit_ok, .. } = &mut init.kind {
+        *uninit_ok = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_common::Mutability;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArithOp, HirArithBinary, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForOfStmt,
+        HirForPattern, HirIndexExpr, HirLValue, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind,
+        HirType, HirVariableDecl, LocalId,
+    };
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn lit_int(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn local_expr(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn array_repeat_zero(count: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirExprKind::ArrayRepeat {
+                value: Box::new(lit_int(0)),
+                count: Box::new(lit_int(count)),
+                uninit_ok: false,
+            },
+        )
+    }
+
+    fn decl(local_id: u32, init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(local_id),
+                name: format!("v{}", local_id),
+                ty: HirType::HeapOwned(Box::new(HirType::I32)),
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    fn store_arr_idx(arr: u32, idx: u32, value: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Index {
+                        receiver: Box::new(local_expr(arr)),
+                        idx: Box::new(local_expr(idx)),
+                    },
+                    value: Box::new(value),
+                }),
+            )),
+            sp(),
+        )
+    }
+
+    fn for_of_zero_to_n(idx_local: u32, count: i64, body: HirBlock) -> HirStmt {
+        let range = HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(lit_int(0)),
+            hi: Box::new(lit_int(count)),
+        };
+        let iterable = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::RangeBinary(range),
+        );
+        HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(idx_local)),
+                iterable,
+                body,
+                vectorize_hint: None,
+                has_outer_continue: false,
+            }),
+            sp(),
+        )
+    }
+
+    fn extract_uninit_ok(stmt: &HirStmt) -> Option<bool> {
+        let HirStmtKind::VariableDecl(d) = &stmt.kind else {
+            return None;
+        };
+        let HirExprKind::ArrayRepeat { uninit_ok, .. } = &d.init.as_ref()?.kind else {
+            return None;
+        };
+        Some(*uninit_ok)
+    }
+
+    /// `let arr = i32[N]; for (idx of 0..N) arr[idx] = 0;` — every
+    /// element written, no read of `arr`. Pass should flip the flag.
+    #[test]
+    fn fully_overwriting_loop_flips_flag() {
+        let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp());
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(10)),
+                for_of_zero_to_n(1, 10, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
+    }
+
+    /// Range mismatch (`0..N+1` instead of `0..N`) — partial cover,
+    /// can't drop the zero-init.
+    #[test]
+    fn range_mismatch_keeps_calloc() {
+        let body = HirBlock::new(vec![store_arr_idx(0, 1, lit_int(7))], sp());
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(10)),
+                for_of_zero_to_n(1, 11, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+
+    /// `arr` read on the rhs of its own store — observes the
+    /// pre-init bit pattern, must keep the calloc.
+    #[test]
+    fn self_read_in_rhs_keeps_calloc() {
+        let body = HirBlock::new(
+            vec![store_arr_idx(
+                0,
+                1,
+                HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::I32,
+                    HirExprKind::Index(HirIndexExpr {
+                        receiver: Box::new(local_expr(0)),
+                        idx: Box::new(local_expr(1)),
+                    }),
+                ),
+            )],
+            sp(),
+        );
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(10)),
+                for_of_zero_to_n(1, 10, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+
+    /// Body has additional non-touching statements — still safe.
+    #[test]
+    fn extra_unrelated_stmts_still_match() {
+        let other_assign = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(2)),
+                    value: Box::new(HirExpr::new(
+                        HirNodeId::new(0),
+                        sp(),
+                        HirType::I32,
+                        HirExprKind::ArithBinary(HirArithBinary {
+                            op: ArithOp::Add,
+                            lhs: Box::new(local_expr(2)),
+                            rhs: Box::new(lit_int(1)),
+                        }),
+                    )),
+                }),
+            )),
+            sp(),
+        );
+        let body = HirBlock::new(vec![other_assign, store_arr_idx(0, 1, lit_int(7))], sp());
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(10)),
+                for_of_zero_to_n(1, 10, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(true));
+    }
+
+    /// Two writes in the same iteration — not a clean exhaustive
+    /// fill; reject conservatively.
+    #[test]
+    fn double_write_keeps_calloc() {
+        let body = HirBlock::new(
+            vec![
+                store_arr_idx(0, 1, lit_int(7)),
+                store_arr_idx(0, 1, lit_int(8)),
+            ],
+            sp(),
+        );
+        let mut block = HirBlock::new(
+            vec![
+                decl(0, array_repeat_zero(10)),
+                for_of_zero_to_n(1, 10, body),
+            ],
+            sp(),
+        );
+        scan_block(&mut block);
+        assert_eq!(extract_uninit_ok(&block.stmts[0]), Some(false));
+    }
+}

@@ -26,7 +26,7 @@ use axle_hir::{ArithOp, HirExpr, HirExprKind, UnaryOp};
 /// function, or would overflow / divide-by-zero during the fold —
 /// the caller should treat `None` as "we can't say" rather than
 /// "the program is fine".
-pub fn try_eval(expr: &HirExpr) -> Option<i64> {
+pub(crate) fn try_eval(expr: &HirExpr) -> Option<i64> {
     match &expr.kind {
         HirExprKind::IntLiteral(v) => Some(*v),
         HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) => {

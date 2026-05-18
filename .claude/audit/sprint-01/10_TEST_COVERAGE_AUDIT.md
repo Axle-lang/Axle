@@ -17,7 +17,7 @@
 | `axle_parser` | ~4k LOC | ~60 unit | (via e2e) | 75% |
 | `axle_ast` | ~3.5k LOC | ~50 unit | — | 70% |
 | `axle_hir` | ~6k LOC | ~80 unit | (via e2e) | 75% |
-| `axle_sema` | ~15k LOC | ~200 unit + 11 invariants | ~150 e2e samples | 65% |
+| `axle_sema` | ~15k LOC | ~200 unit + 9 invariants | ~150 e2e samples | 65% |
 | `axle_codegen` | ~25k LOC | ~150 unit | ~200 e2e samples | 60% |
 | `axle_runtime` | ~3k LOC | ~50 unit | — | 75% |
 | `axle_stdlib` | ~5k LOC | ~30 unit | ~40 e2e samples | 50% |
@@ -25,7 +25,7 @@
 | `axle_lsp` | ~3k LOC | ~20 unit | — | 40% |
 | `axle_doc` | ~1k LOC | ~10 unit | — | 50% |
 | `axle_cli` | ~1.5k LOC | ~5 unit | (via integration) | 30% |
-| **Total** | **~95k LOC** | **~730 unit + 11 inv + ~390 samples** | **~63 %** |
+| **Total** | **~95k LOC** | **~730 unit + 9 inv + ~390 samples** | **~63 %** |
 
 ### Top-10 gaps
 
@@ -135,19 +135,18 @@ crates/axle_codegen/tests/ir_snapshots/
 
 ### 2.5 — Cross-pass invariants
 
-**Status** : 11 invariants dans `crates/axle_sema/tests/invariants.rs`. Bon début.
+**Status** : 9 invariants dans `crates/axle_sema/tests/invariants.rs`. Bon début.
 
 **Liste actuelle** (lue dans le code) :
-1. `const_fold_before_range_check`
-2. `escape_before_slot_class`
-3. `inline_trivial_before_may_throw`
-4. `may_throw_transitive_closure`
-5. `errors_sorted_by_span_then_code`
-6. `range_check_boundaries`
-7. `late_passes_gated`
-8. `every_function_has_termination_flag`
-9. `every_function_has_purity_flag`
-... (3 autres)
+1. `errors_returned_in_source_order`
+2. `const_fold_runs_before_range_check`
+3. `escape_runs_before_slot_class`
+4. `pure_helper_marked_non_throwing`
+5. `inline_trivial_runs_before_may_throw`
+6. `late_passes_gated_on_clean_pre_pass_state`
+7. `may_throw_is_transitively_closed`
+8. `range_check_accepts_last_inbounds_index`
+9. `range_check_rejects_one_past_end`
 
 **Invariants manquants** (cross-references aux autres audits) :
 - `every_shared_binding_has_matching_dec` — gated MEMORY G-03 fix
@@ -197,7 +196,6 @@ E0706 top-level global from fn           ← SEMA J2 (dead)
 **Status** : `bench/perf/all.axle` + variants existent. ~10 benchmarks.
 
 **Manquants** :
-- Comparaison avec C++ équivalent (matmul C++ vs Axle)
 - Comparaison `-O0` Axle vs `-O2` C++
 - Régression alert (bench fait par PR, alert si > 5% slow)
 - Memory profile : RSS peak measurement (lié MEMORY)
@@ -337,7 +335,7 @@ Chaque batch doit :
 | Couverture branch | 50 % | 60 % | 75 % |
 | `compile_fail/` samples | 70 | 80 | 100 |
 | `compile_pass/` samples | 320 | 340 | 400 |
-| Cross-pass invariants | 11 | 17 | 25 |
+| Cross-pass invariants | 9 | 17 | 25 |
 | Concurrency fixtures | 0 | 0 | 10 |
 | Fuzz hours/week | 0 | 0 | 24 |
 | Snapshot tests | 0 | 0 | 200 |

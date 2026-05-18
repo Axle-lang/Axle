@@ -22,7 +22,7 @@ use axle_common::abi::symbol;
 /// `emit_cleanups_above_depth` for `return` / `throw` paths) is
 /// responsible for ordering — this helper only owns the per-variant
 /// LLVM emission.
-pub(crate) fn emit_cleanup<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn emit_cleanup<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     cleanup: Cleanup<'ctx>,
 ) -> Result<(), CodegenError> {
