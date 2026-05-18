@@ -22,12 +22,12 @@
 //!   and its static class id into the scope's allocas, branch to
 //!   the scope's dispatch BB. Compile-time only.
 //! - **try { B } catch (T1 e1) { H1 } catch (T2 e2) { H2 }** is
-//!   orchestrated by [`try_catch::try_catch_stmt`] — see the body
+//!   orchestrated by [`try_catch::lower_try_catch`] — see the body
 //!   of that function for the per-phase blow-by-blow.
 //!
 //! ## Module map
 //!
-//! - [`throw`] — `throw_stmt` + the runtime-stash helper.
+//! - [`throw`] — `lower_throw` + the runtime-stash helper.
 //! - [`try_catch`] — orchestrator for `try / catch` lowering.
 //! - [`try_layout`] — `TryCatchLayout` allocas + BB allocation.
 //! - [`dispatch`] — body / dispatch-chain / handler emission.
@@ -45,8 +45,8 @@ pub(super) mod unwind;
 
 // Public surface used by `expr::lower` / `stmt::lower` / `calls::lower_call`.
 pub(in crate::hir_codegen) use post_call_check::emit_post_call_unwind_check;
-pub(in crate::hir_codegen) use throw::throw_stmt;
-pub(in crate::hir_codegen) use try_catch::try_catch_stmt;
+pub(in crate::hir_codegen) use throw::lower_throw;
+pub(in crate::hir_codegen) use try_catch::lower_try_catch;
 // `unwind::emit_unwind_terminator` is `pub(in crate::hir_codegen)` directly
 // from its defining module; no need to re-export it here.
 

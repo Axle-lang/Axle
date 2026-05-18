@@ -17,13 +17,13 @@
 //! branching invited a regression as soon as a future construct could
 //! push a cleanup frame in expression position.
 //!
-//! `Throw` is **not** routed through here. Its ordering is
-//! genuinely different — synchronized cleanups must fire even on
-//! the try-scope dispatch path, so [`super::exceptions::throw_stmt`]
-//! emits cleanups first, then branches based on whether a try scope
-//! is active. Folding `Throw` into [`ExitReason`] would require a
-//! second ordering branch and obscure the canonical clean-exit
-//! invariant — kept separate on purpose.
+//! `Throw` is **not** routed through here. The unwind chain
+//! ([`super::ctx::cleanup::unwind_chain::run`]) now uses the same
+//! defers → cleanups → arena_reset order as this clean-exit chain,
+//! but the throw site still needs to branch on try-scope presence
+//! (dispatch vs propagate) before emitting the chain — folding it
+//! into [`ExitReason`] would obscure that branch without removing
+//! it, so the two helpers stay separate.
 //!
 //! `unreachable` (used for sema-bug fall-through paths where no
 //! clean exit is possible) is also not in [`ExitReason`] — those

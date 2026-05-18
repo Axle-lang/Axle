@@ -31,7 +31,7 @@ mod return_policy;
 // External callers of this module:
 //
 //   * `mod.rs::compile` calls `declare` + `emit_body`.
-//   * `stmt.rs::lower_return` and `exceptions.rs::throw_stmt` call
+//   * `stmt.rs::lower_return` and `exceptions::lower_throw` call
 //     `emit_arena_reset_if_used`.
 //   * Inline-hint / param-attrs reference `effective_return_type`
 //     in their docs but don't import it; kept exported for

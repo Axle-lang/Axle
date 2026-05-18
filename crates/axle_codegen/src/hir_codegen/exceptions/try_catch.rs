@@ -8,7 +8,7 @@ use super::try_layout::TryCatchLayout;
 use crate::error::CodegenError;
 use axle_hir::{HirBlock, HirCatchClause};
 
-pub(in crate::hir_codegen) fn try_catch_stmt<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn lower_try_catch<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     try_block: &HirBlock,
     catches: &[HirCatchClause],

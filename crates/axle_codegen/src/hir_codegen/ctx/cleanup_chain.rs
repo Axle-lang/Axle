@@ -10,9 +10,9 @@ use crate::error::CodegenError;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Emit every pending [`Cleanup`] before a function-exit
-    /// terminator (`lower_return` / `throw_stmt`). Walks the stack
+    /// terminator (`lower_return` / `lower_throw`). Walks the stack
     /// top-to-bottom; frames stay in place so the owning
-    /// `synchronized_stmt` can still pop on normal block exit (the
+    /// `lower_synchronized` can still pop on normal block exit (the
     /// `current_block_is_terminated` guard there avoids double-emission).
     pub(in crate::hir_codegen) fn emit_pending_cleanups(&mut self) -> Result<(), CodegenError> {
         self.emit_cleanups_above_depth(0)

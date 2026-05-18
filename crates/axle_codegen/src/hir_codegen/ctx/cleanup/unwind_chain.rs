@@ -2,36 +2,35 @@
 //!
 //! Replaces the three hand-rolled
 //! ```ignore
-//! cg.emit_pending_cleanups()?;
 //! cg.flush_pending_defers()?;
+//! cg.emit_pending_cleanups()?;
 //! super::super::functions::emit_arena_reset_if_used(cg)?;
 //! ```
-//! sequences in `exceptions::throw_stmt`,
+//! sequences in `exceptions::lower_throw`,
 //! `exceptions::unwind::emit_unwind_propagation`, and
 //! `exceptions::unwind::rethrow_exception`. A future fourth step
 //! (e.g. "release arena_refs locaux") now lands in exactly one
 //! place.
 //!
-//! NOTE on ordering: this helper preserves the **cleanups-first**
-//! order that all three unwind sites used. The clean-exit chain in
-//! [`super::super::super::exit`] runs **defers-first** instead. The
-//! mismatch is documented as a follow-up; consolidating on a single
-//! order would change observable behaviour and is out of scope for
-//! the cleanup-only Phase C of the codegen audit.
+//! Ordering matches the clean-exit chain in
+//! [`super::super::super::exit`]: **defers first**, then
+//! `synchronized` unlocks, then the per-function arena reset. Both
+//! chains now agree, so a `synchronized (m) { defer X; throw }`
+//! observes the same sequence on the throw path as a `return`
+//! taken from the same body — `X` runs before the mutex unlock in
+//! both directions.
 
 use super::super::ProgramCodegen;
 use crate::error::CodegenError;
 
-/// Run the standard unwind cleanup chain: `synchronized` unlocks,
-/// pending `defer` blocks, then the per-function arena reset. The
+/// Run the standard unwind cleanup chain: pending `defer` blocks,
+/// `synchronized` unlocks, then the per-function arena reset. The
 /// caller is responsible for emitting the matching terminator
 /// (typically `emit_unwind_terminator` or
 /// `emit_runtime_throw`-then-terminator) after this returns.
-pub(in crate::hir_codegen) fn run<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-) -> Result<(), CodegenError> {
-    cg.emit_pending_cleanups()?;
+pub(in crate::hir_codegen) fn run(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
     cg.flush_pending_defers()?;
+    cg.emit_pending_cleanups()?;
     crate::hir_codegen::functions::emit_arena_reset_if_used(cg)?;
     Ok(())
 }

@@ -1,6 +1,6 @@
 //! `TryCatchLayout` — allocas and basic blocks owned by a single
 //! `try { … } catch …` site. Allocated up front in
-//! [`super::try_catch::try_catch_stmt`] and threaded through the
+//! [`super::try_catch::lower_try_catch`] and threaded through the
 //! body / dispatch / handler emission phases.
 
 use super::super::ProgramCodegen;

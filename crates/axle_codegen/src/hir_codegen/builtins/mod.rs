@@ -68,12 +68,12 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
         return Err(internal_err(msg::builtin_id_out_of_range(id.0)));
     };
     match which {
-        Builtin::Print => print::emit_print(cg, args, false),
-        Builtin::Println => print::emit_print(cg, args, true),
-        Builtin::Exit => system::emit_stdlib_system_call(cg, fn_name::EXIT, args),
-        Builtin::Sleep => system::emit_stdlib_system_call(cg, fn_name::SLEEP, args),
-        Builtin::Now => system::emit_stdlib_system_call(cg, fn_name::NOW, args),
-        Builtin::Abs => emit_abs(cg, args),
+        Builtin::Print => print::lower_print(cg, args, false),
+        Builtin::Println => print::lower_print(cg, args, true),
+        Builtin::Exit => system::lower_stdlib_system_call(cg, fn_name::EXIT, args),
+        Builtin::Sleep => system::lower_stdlib_system_call(cg, fn_name::SLEEP, args),
+        Builtin::Now => system::lower_stdlib_system_call(cg, fn_name::NOW, args),
+        Builtin::Abs => lower_abs(cg, args),
     }
 }
 
@@ -83,7 +83,7 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
 /// `[-(c-1), c-1]` never reaches `INT_MIN` and the poison flag is
 /// trivially safe — same justification as the retired
 /// codegen-side `srem_abs_peephole`.
-fn emit_abs<'ctx, 'hir>(
+fn lower_abs<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

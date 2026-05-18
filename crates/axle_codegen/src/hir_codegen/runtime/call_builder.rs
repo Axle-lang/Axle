@@ -1,7 +1,7 @@
 //! Thin builder around `ProgramCodegen::declare_runtime_fn` +
 //! `build_call` that factors out the "lookup-or-declare runtime fn,
 //! then invoke it" pattern shared by `misc::{refcount_inc,
-//! refcount_dec, free_stmt, throw_stmt, synchronized_stmt}`.
+//! refcount_dec, lower_free, lower_throw, lower_synchronized}`.
 //!
 //! ## Argument shapes
 //!

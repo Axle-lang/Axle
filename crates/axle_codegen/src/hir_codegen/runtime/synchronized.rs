@@ -15,7 +15,7 @@ use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::HirExpr;
 
-pub(in crate::hir_codegen) fn synchronized_stmt<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn lower_synchronized<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     lock: Option<&HirExpr>,
     body: &axle_hir::HirBlock,

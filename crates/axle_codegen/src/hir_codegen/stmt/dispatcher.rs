@@ -165,8 +165,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             default,
         }) => super::switch_stmt::lower_switch(cg, value, cases, default.as_ref()),
 
-        HirStmtKind::Throw(e) => super::exceptions::throw_stmt(cg, e),
-        HirStmtKind::Free(e) => super::free_stmt::free_stmt(cg, e),
+        HirStmtKind::Throw(e) => super::exceptions::lower_throw(cg, e),
+        HirStmtKind::Free(e) => super::free_stmt::lower_free(cg, e),
 
         // Statements whose runtime implementation is pending fail
         // loudly with `CodegenError::Unsupported` — silently walking
@@ -175,14 +175,14 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // `try { … } catch { … }` that never catches, a
         // `defer free(ptr)` that runs eagerly).
         HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { try_block, catches }) => {
-            super::exceptions::try_catch_stmt(cg, try_block, catches)
+            super::exceptions::lower_try_catch(cg, try_block, catches)
         }
         // Sema's `checks::unsupported_features` rejects with E0703
         // before codegen runs; reaching this arm means the check was
         // skipped.
         HirStmtKind::TryResources(_) => Err(internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)),
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { lock, body }) => {
-            super::synchronized::synchronized_stmt(cg, lock.as_ref(), body)
+            super::synchronized::lower_synchronized(cg, lock.as_ref(), body)
         }
         HirStmtKind::Defer(inner) => {
             // Push onto the current function's defer frame. Flushed

@@ -17,6 +17,31 @@
 //! don't have to change. A future split would carve `ProgramCodegen`
 //! further into `ProgramCtx` / `ModuleCtx` / `EmitState` for stricter
 //! borrow-lifetime separation; that's queued.
+//!
+//! # Naming convention: `lower_*` vs `emit_*`
+//!
+//! Function prefixes follow a strict rule that's enforced socially
+//! (no CI watchdog — grep is the regression guard):
+//!
+//! - **`lower_*`** — HIR → LLVM value. Returns `BasicValueEnum`,
+//!   `FunctionValue`, or another concrete LLVM type the caller
+//!   threads into subsequent IR. Examples: `lower_expr`,
+//!   `lower_call`, `lower_abs`, `lower_print`.
+//!   **Dispatcher exception**: per-`HirStmtKind` handlers
+//!   (`lower_break`, `lower_continue`, `lower_if`, `lower_return`,
+//!   `lower_switch`) are also named `lower_<stmt>` even though
+//!   they return `()` — dispatcher consistency trumps the strict
+//!   rule because every entry in [`stmt::dispatcher::lower`] maps
+//!   `HirStmtKind::Foo => lower_foo(…)`.
+//!
+//! - **`emit_*`** — pure side-effect on the builder. Returns
+//!   `Result<(), CodegenError>` or `()`. Reserved for helpers
+//!   below the dispatcher layer that emit IR without producing a
+//!   threaded value. Examples: `emit_print_arg`, `emit_cleanup`,
+//!   `emit_arena_reset_if_used`, `emit_function_exit`.
+//!
+//! If grep ever shows `fn emit_* … -> BasicValueEnum` (or any
+//! non-unit return), rename it to `lower_*`.
 
 pub mod aggregates;
 pub mod alloc;

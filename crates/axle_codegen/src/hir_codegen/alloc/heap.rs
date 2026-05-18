@@ -45,7 +45,7 @@ pub(in crate::hir_codegen) fn heap_alloc<'ctx, 'hir>(
     if cg.is_stdlib_handle(ty) {
         return stdlib_handle_new(cg, ty, args);
     }
-    build_alloc(cg, AllocKind::Heap, ty, args)
+    lower_alloc(cg, AllocKind::Heap, ty, args)
 }
 
 /// `stack Foo(args)` — stack slot via LLVM `alloca` in the entry block.
@@ -54,7 +54,7 @@ pub(in crate::hir_codegen) fn stack_alloc<'ctx, 'hir>(
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    build_alloc(cg, AllocKind::Stack, ty, args)
+    lower_alloc(cg, AllocKind::Stack, ty, args)
 }
 
 /// `arena Foo(args)` — arena-scoped allocation. The fast path
@@ -66,7 +66,7 @@ pub(in crate::hir_codegen) fn arena_alloc<'ctx, 'hir>(
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    build_alloc(cg, AllocKind::Arena, ty, args)
+    lower_alloc(cg, AllocKind::Arena, ty, args)
 }
 
 /// `shared Foo(args)` — refcounted allocation via
@@ -77,7 +77,7 @@ pub(in crate::hir_codegen) fn shared_alloc<'ctx, 'hir>(
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    build_alloc(cg, AllocKind::Shared, ty, args)
+    lower_alloc(cg, AllocKind::Shared, ty, args)
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -103,7 +103,7 @@ enum AllocKind {
 /// 3. [`invoke_ctor`] + [`stamp_type_id`] — order matters: the
 ///    derived-class RTTI tag must overwrite whatever the base-class
 ///    ctor stamped, so we always write it AFTER the ctor returns.
-fn build_alloc<'ctx, 'hir>(
+fn lower_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     kind: AllocKind,
     ty: TypeId,

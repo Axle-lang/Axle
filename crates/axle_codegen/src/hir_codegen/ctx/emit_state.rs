@@ -55,7 +55,7 @@ pub(crate) enum HeapPtrSlot {
 /// the try body is being lowered. The `throw` lowerer reads the
 /// stack to decide whether to short-circuit into a dispatch BB or
 /// fall back to the abort-via-runtime path. Cleared when the
-/// `try_catch_stmt` lowering pops its scope.
+/// `lower_try_catch` lowering pops its scope.
 ///
 /// Implementation note: this is a compile-time matching scheme —
 /// each catch's expected class id is known statically, and each

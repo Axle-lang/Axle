@@ -22,7 +22,7 @@ use inkwell::AddressSpace;
 /// appends a final `\n` via `axle_printf_0`. Variadic by design —
 /// zero-arg `print()` is a no-op and zero-arg `println()` just
 /// emits the newline.
-pub(super) fn emit_print<'ctx, 'hir>(
+pub(super) fn lower_print<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
     append_newline: bool,

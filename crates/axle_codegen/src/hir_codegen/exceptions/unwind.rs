@@ -99,7 +99,7 @@ pub(super) fn rethrow_exception<'ctx, 'hir>(
         // current rethrow site are leaving their scope — emit
         // them so the catch handler in the outer try sees a
         // consistent state. (Cleanups englobing the outer try
-        // remain pending; same reasoning as the throw_stmt path.)
+        // remain pending; same reasoning as the lower_throw path.)
         cg.emit_cleanups_above_depth(outer.cleanup_depth)?;
         return outer.store_and_branch(cg, value, class_id);
     }

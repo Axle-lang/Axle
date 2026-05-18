@@ -18,7 +18,7 @@ use inkwell::values::BasicValueEnum;
 /// with the expected LLVM signature. Fails if the argument count
 /// or types don't match, so a sema regression surfaces
 /// immediately at codegen.
-pub(super) fn emit_stdlib_system_call<'ctx, 'hir>(
+pub(super) fn lower_stdlib_system_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     short_name: &str,
     args: &[HirExpr],

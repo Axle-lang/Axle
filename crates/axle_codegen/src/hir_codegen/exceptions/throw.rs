@@ -10,7 +10,7 @@ use axle_common::abi::symbol;
 use axle_hir::HirExpr;
 use inkwell::values::{BasicValueEnum, PointerValue};
 
-pub(in crate::hir_codegen) fn throw_stmt<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: &HirExpr,
 ) -> Result<(), CodegenError> {
