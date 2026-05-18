@@ -1,0 +1,16 @@
+//! CLI subcommand handlers. `main.rs` dispatches each `Commands::*`
+//! variant to one of these. Every command owns its own file so the
+//! per-command print formatting / error paths don't churn a single
+//! `main.rs`.
+
+mod bench;
+mod build;
+mod check;
+mod profile;
+mod run;
+
+pub(crate) use bench::{bench_command, CliBenchFormat};
+pub(crate) use build::build_command;
+pub(crate) use check::check_command;
+pub(crate) use profile::profile_command;
+pub(crate) use run::run_command;
