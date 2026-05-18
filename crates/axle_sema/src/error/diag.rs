@@ -11,13 +11,21 @@ use super::code::ErrorCode;
 use axle_ast::Span;
 use std::fmt;
 
-/// Semantic error with optional hint.
+/// Semantic error with optional hint and additional labeled spans.
 #[derive(Debug, Clone)]
 pub struct SemanticError {
     pub code: ErrorCode,
     pub message: String,
+    /// Primary span — where the diagnostic "points at" for `--> file:line:col`
+    /// reporting.
     pub span: Span,
     pub hint: Option<String>,
+    /// Additional labeled spans rendered alongside `span`. Used to point at
+    /// related source locations — e.g. "declared as i32 here" on the type
+    /// annotation while the primary span underlines the offending expression.
+    /// Empty for single-span diagnostics, which still render with the source
+    /// snippet + underline of `span` alone.
+    pub labels: Vec<(Span, String)>,
 }
 
 impl SemanticError {
@@ -28,6 +36,7 @@ impl SemanticError {
             message: message.into(),
             span,
             hint: None,
+            labels: Vec::new(),
         }
     }
 
@@ -44,7 +53,15 @@ impl SemanticError {
             message: message.into(),
             span,
             hint: Some(hint.into()),
+            labels: Vec::new(),
         }
+    }
+
+    /// Attach a secondary labeled span (e.g. "declared as i32 here").
+    /// Renders alongside the primary `span` underline.
+    pub fn with_label(mut self, span: Span, label: impl Into<String>) -> Self {
+        self.labels.push((span, label.into()));
+        self
     }
 }
 

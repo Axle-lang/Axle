@@ -56,7 +56,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // explicit `let x : T = init` must have `init.ty` assignable to T.
     if declared.is_some() {
         if let Some(init_expr) = &init {
-            check_assignability(ctx, init_expr, &ty);
+            check_assignability(ctx, init_expr, &ty, span);
             check_const_overflow(ctx, init_expr, &ty);
         }
     }
@@ -116,17 +116,26 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
 /// E0001 if `init.ty` is not assignable to the declared `slot_ty`.
 /// Pulled out so `check::variable_decl` stays a high-level driver
 /// and the type-mismatch path doesn't sit beside an unrelated check.
-fn check_assignability(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &HirType) {
+///
+/// `decl_span` covers the whole `let x : T = init;` statement and is
+/// attached as a secondary label so the renderer points at the
+/// declared-type side as well as the offending expression.
+fn check_assignability(
+    ctx: &mut LowerCtx,
+    init: &axle_hir::HirExpr,
+    slot_ty: &HirType,
+    decl_span: Span,
+) {
     if ctx.is_assignable_in(&init.ty, slot_ty, AssignContext::VariableInit) {
         return;
     }
     let declared_pretty = ctx.pretty_type(slot_ty);
     let init_pretty = ctx.pretty_type(&init.ty);
-    ctx.err(SemanticError::var_decl_type_mismatch(
-        &declared_pretty,
-        &init_pretty,
-        init.span,
-    ));
+    let label = format!("declared as {}", declared_pretty);
+    ctx.err(
+        SemanticError::var_decl_type_mismatch(&declared_pretty, &init_pretty, init.span)
+            .with_label(decl_span, label),
+    );
 }
 
 /// Detect `let x : iN = constant_expression` where the folded value

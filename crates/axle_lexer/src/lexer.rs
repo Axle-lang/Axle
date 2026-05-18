@@ -28,12 +28,25 @@ impl fmt::Display for SpannedToken {
 pub struct LexError {
     pub message: String,
     pub span: Span,
+    /// Additional labeled spans rendered alongside `span`. Empty for
+    /// single-span diagnostics.
+    pub labels: Vec<(Span, String)>,
 }
 
 impl LexError {
     /// Create a new lex error
     pub fn new(message: String, span: Span) -> Self {
-        Self { message, span }
+        Self {
+            message,
+            span,
+            labels: Vec::new(),
+        }
+    }
+
+    /// Attach a secondary labeled span.
+    pub fn with_label(mut self, span: Span, label: impl Into<String>) -> Self {
+        self.labels.push((span, label.into()));
+        self
     }
 }
 
