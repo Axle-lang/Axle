@@ -40,7 +40,7 @@ use axle_diagnostics::Span;
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirType, IncDecOp, LogicOp};
 
 /// Convert an AST expression to its HIR counterpart.
-pub fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
+pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
     match &expr.kind {
         ExpressionKind::IntLiteral(v) => literals::int_literal(ctx, *v, expr.span),
         ExpressionKind::FloatLiteral(v) => literals::float_literal(ctx, *v, expr.span),

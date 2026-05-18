@@ -15,7 +15,7 @@ use crate::pretty::pretty_type;
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType};
 
-pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
+pub(in crate::hir_builder) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let mut v = RangeChecker {
         errors,
         types: &program.types,

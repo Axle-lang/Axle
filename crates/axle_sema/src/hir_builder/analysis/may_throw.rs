@@ -54,7 +54,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 /// Populate `program.may_throw` with every function id whose body
 /// can possibly propagate an exception. Idempotent — call once
 /// after `slot_class::run`.
-pub fn compute(program: &mut HirProgram) {
+pub(in crate::hir_builder) fn compute(program: &mut HirProgram) {
     // Resolve each class' ctor `FunctionId` so the call-graph scan
     // can treat `new Foo(args)` precisely. Only the ctor map is
     // needed here — avoid the full `TypeIndices::compute` (codegen

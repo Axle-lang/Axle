@@ -100,13 +100,8 @@ impl IdTable {
     /// Freeze the table at the end of the pre-pass. Subsequent
     /// `insert_*` calls trip an `assert!` (release + debug),
     /// surfacing any post-freeze drift loudly.
-    pub fn freeze(&mut self) {
+    pub(crate) fn freeze(&mut self) {
         self.frozen = true;
-    }
-
-    /// `true` once [`Self::freeze`] has been called.
-    pub fn is_frozen(&self) -> bool {
-        self.frozen
     }
 
     /// Guard fired by every typed inserter. `assert!` (not
@@ -126,7 +121,7 @@ impl IdTable {
 
     /// Insert `name → id` into `functions_by_name`, asserting the
     /// table is still unfrozen.
-    pub fn insert_function(&mut self, name: String, id: FunctionId) {
+    pub(crate) fn insert_function(&mut self, name: String, id: FunctionId) {
         self.assert_unfrozen(&format!("insert_function({:?})", name));
         self.functions_by_name.insert(name, id);
     }
@@ -135,14 +130,14 @@ impl IdTable {
     /// already taken (so the caller can emit `E0003` without
     /// peeking at the underlying HashMap). Like
     /// [`Self::insert_function`], asserts the table is unfrozen.
-    pub fn try_insert_function(&mut self, name: String, id: FunctionId) -> bool {
+    pub(crate) fn try_insert_function(&mut self, name: String, id: FunctionId) -> bool {
         self.assert_unfrozen(&format!("try_insert_function({:?})", name));
         self.functions_by_name.insert(name, id).is_some()
     }
 
     /// Insert `name → id` into `types_by_name`, asserting the
     /// table is still unfrozen.
-    pub fn insert_type(&mut self, name: String, id: TypeId) {
+    pub(crate) fn insert_type(&mut self, name: String, id: TypeId) {
         self.assert_unfrozen(&format!("insert_type({:?})", name));
         self.types_by_name.insert(name, id);
         self.type_ids.insert(id.0);
@@ -150,7 +145,7 @@ impl IdTable {
 
     /// Insert `name → id` and return `true` when the name was
     /// already taken. Symmetric with [`Self::try_insert_function`].
-    pub fn try_insert_type(&mut self, name: String, id: TypeId) -> bool {
+    pub(crate) fn try_insert_type(&mut self, name: String, id: TypeId) -> bool {
         self.assert_unfrozen(&format!("try_insert_type({:?})", name));
         self.type_ids.insert(id.0);
         self.types_by_name.insert(name, id).is_some()
@@ -158,27 +153,27 @@ impl IdTable {
 
     /// Insert `alias → original` into `imports_by_name`, asserting
     /// the table is still unfrozen.
-    pub fn insert_import(&mut self, alias: String, original: String) {
+    pub(crate) fn insert_import(&mut self, alias: String, original: String) {
         self.assert_unfrozen(&format!("insert_import({:?})", alias));
         self.imports_by_name.insert(alias, original);
     }
 
     /// Register a module-form `use` alias (`use std::math;` →
     /// `("math", "std/math")`). Asserts the table is unfrozen.
-    pub fn insert_module_alias(&mut self, alias: String, prefix: String) {
+    pub(crate) fn insert_module_alias(&mut self, alias: String, prefix: String) {
         self.assert_unfrozen(&format!("insert_module_alias({:?})", alias));
         self.module_aliases.insert(alias, prefix);
     }
 
     /// Look up a module-form `use` alias. Returns the underlying
     /// stdlib path prefix (e.g. `"std/math"`).
-    pub fn lookup_module_alias(&self, alias: &str) -> Option<&str> {
+    pub(crate) fn lookup_module_alias(&self, alias: &str) -> Option<&str> {
         self.module_aliases.get(alias).map(String::as_str)
     }
 
     /// Insert `name → (id, ty)` into `globals_by_name`, asserting
     /// the table is still unfrozen.
-    pub fn insert_global(&mut self, name: String, id: GlobalId, ty: HirType) {
+    pub(crate) fn insert_global(&mut self, name: String, id: GlobalId, ty: HirType) {
         self.assert_unfrozen(&format!("insert_global({:?})", name));
         self.globals_by_name.insert(name, (id, ty));
     }
@@ -186,26 +181,26 @@ impl IdTable {
     /// Look up a top-level function by name. Replaces the
     /// `ctx.naming.ids.functions_by_name.get(name).copied()` pattern
     /// scattered across the lowering passes.
-    pub fn lookup_function(&self, name: &str) -> Option<FunctionId> {
+    pub(crate) fn lookup_function(&self, name: &str) -> Option<FunctionId> {
         self.functions_by_name.get(name).copied()
     }
 
     /// Look up a top-level type (struct / class / interface / enum /
     /// alias) by name.
-    pub fn lookup_type(&self, name: &str) -> Option<TypeId> {
+    pub(crate) fn lookup_type(&self, name: &str) -> Option<TypeId> {
         self.types_by_name.get(name).copied()
     }
 
     /// Look up a `use`-bound name and return the original symbol it
     /// aliases (e.g. `use std::io::println as log;` →
     /// `lookup_import("log") == Some("println")`).
-    pub fn lookup_import(&self, alias: &str) -> Option<&str> {
+    pub(crate) fn lookup_import(&self, alias: &str) -> Option<&str> {
         self.imports_by_name.get(alias).map(String::as_str)
     }
 
     /// Look up a top-level global declaration. Returns its id and
     /// declared type without cloning.
-    pub fn lookup_global(&self, name: &str) -> Option<(GlobalId, &HirType)> {
+    pub(crate) fn lookup_global(&self, name: &str) -> Option<(GlobalId, &HirType)> {
         self.globals_by_name.get(name).map(|(id, ty)| (*id, ty))
     }
 
@@ -214,7 +209,7 @@ impl IdTable {
     /// field-visibility check (`access::is_field_visible_here`) to
     /// decide whether the owning class was declared in the same
     /// compilation unit.
-    pub fn contains_type_id(&self, id: TypeId) -> bool {
+    pub(crate) fn contains_type_id(&self, id: TypeId) -> bool {
         self.type_ids.contains(&id.0)
     }
 
@@ -228,7 +223,7 @@ impl IdTable {
     /// Funnel every collision check through this helper so the
     /// rule lives in one call site, not four repeated `contains_key`
     /// chains scattered across the pre-pass.
-    pub fn is_name_taken(&self, name: &str) -> Option<ConflictKind> {
+    pub(crate) fn is_name_taken(&self, name: &str) -> Option<ConflictKind> {
         if self.functions_by_name.contains_key(name) {
             Some(ConflictKind::Function)
         } else if self.types_by_name.contains_key(name) {
@@ -284,20 +279,6 @@ pub struct SignatureTable {
     pub class_type_ids: HashSet<TypeId>,
 }
 
-impl SignatureTable {
-    /// Read-only access to a type's field layout. Returns the slice
-    /// directly so callers don't need to clone the `Vec` for the
-    /// common "iterate fields" use case.
-    pub fn layout_of(&self, id: TypeId) -> Option<&[FieldLayoutEntry]> {
-        self.field_layouts.get(&id).map(Vec::as_slice)
-    }
-
-    /// `true` when `id` was registered as a `class` (vs `struct`).
-    pub fn is_class(&self, id: TypeId) -> bool {
-        self.class_type_ids.contains(&id)
-    }
-}
-
 /// Façade combining [`IdTable`] (phase 1) and [`SignatureTable`]
 /// (phase 2) — kept so existing call sites that reach
 /// `ctx.naming.<field>` continue to compile. New code should consume
@@ -314,7 +295,7 @@ impl NamingCache {
     /// reference types. Returns `None` when the name is unregistered
     /// — callers decide whether to emit `E0014` or fall back to
     /// `HirType::Error`.
-    pub fn resolve_user_type(&self, name: &str) -> Option<HirType> {
+    pub(crate) fn resolve_user_type(&self, name: &str) -> Option<HirType> {
         resolve_user_type_in(&self.ids, &self.sigs, name)
     }
 }
@@ -322,7 +303,7 @@ impl NamingCache {
 /// Free-function version of [`NamingCache::resolve_user_type`] for
 /// call sites that hold the sub-tables borrowed separately
 /// (e.g. `types::ResolveCtx`).
-pub fn resolve_user_type_in(ids: &IdTable, sigs: &SignatureTable, name: &str) -> Option<HirType> {
+pub(crate) fn resolve_user_type_in(ids: &IdTable, sigs: &SignatureTable, name: &str) -> Option<HirType> {
     ids.lookup_type(name).map(|id| {
         if sigs.class_type_ids.contains(&id) {
             HirType::HeapOwned(Box::new(HirType::User(id)))

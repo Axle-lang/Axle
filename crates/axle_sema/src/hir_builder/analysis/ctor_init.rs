@@ -28,7 +28,7 @@ use axle_hir::{
 /// scans the top-level body statements and flips
 /// `ctor_inits_all = true` iff each declared field of `class` is
 /// covered by a `this.field = …` assignment.
-pub fn run(program: &mut HirProgram) {
+pub(in crate::hir_builder) fn run(program: &mut HirProgram) {
     // Snapshot the type table so we can read class layouts while
     // mutating `program.functions`.
     let type_layouts: Vec<Option<(usize, bool)>> = program

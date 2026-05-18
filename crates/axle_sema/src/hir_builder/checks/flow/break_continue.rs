@@ -16,7 +16,7 @@ use axle_hir::{HirFunction, HirStmt, HirStmtKind};
 
 /// Walk one function body and emit E0008 / E0013 for every stray
 /// `break` / `continue`.
-pub fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
+pub(super) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
     BreakContinueChecker {
         loop_depth: 0,
         switch_depth: 0,

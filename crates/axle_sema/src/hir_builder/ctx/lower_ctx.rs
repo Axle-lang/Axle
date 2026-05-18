@@ -94,7 +94,7 @@ pub struct LowerCtx {
 }
 
 impl LowerCtx {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             program: HirProgram::new(),
             errors: Vec::new(),
@@ -113,7 +113,7 @@ impl LowerCtx {
     /// Run `f` with `params` pushed onto the type-param scope, then
     /// pop. Balanced push/pop so `f` can short-circuit without
     /// leaking the scope. Outer entries stay visible from inside.
-    pub fn with_type_param_scope<R>(
+    pub(crate) fn with_type_param_scope<R>(
         &mut self,
         params: &[String],
         f: impl FnOnce(&mut Self) -> R,
@@ -128,7 +128,7 @@ impl LowerCtx {
     /// `Some(idx)` if `name` is in the current type-param scope —
     /// returned `idx` is the position in the scope (used to build
     /// `HirType::TypeParam(idx)`).
-    pub fn lookup_type_param(&self, name: &str) -> Option<u32> {
+    pub(crate) fn lookup_type_param(&self, name: &str) -> Option<u32> {
         self.type_param_scope
             .iter()
             .position(|p| p == name)
@@ -139,7 +139,7 @@ impl LowerCtx {
     /// `StdlibMetadata`. Preferred over [`Self::new`] when the
     /// caller already owns a real stdlib metadata blob (e.g.
     /// deserialized from `stdlib_meta.bin`).
-    pub fn with_stdlib_metadata(meta: StdlibMetadata) -> Self {
+    pub(crate) fn with_stdlib_metadata(meta: StdlibMetadata) -> Self {
         let mut ctx = Self::new();
         ctx.stdlib_meta = meta;
         ctx
@@ -147,7 +147,7 @@ impl LowerCtx {
 
     /// Return `true` if `name` is a prelude free function (sugar
     /// for `self.stdlib_meta.prelude.free_functions.contains_key(name)`).
-    pub fn prelude_has(&self, name: &str) -> bool {
+    pub(crate) fn prelude_has(&self, name: &str) -> bool {
         self.stdlib_meta.prelude.free_functions.contains_key(name)
     }
 
@@ -155,7 +155,8 @@ impl LowerCtx {
     /// construct (`spawn`, `await`, `__string_concat`, …). Returns
     /// `None` when the metadata has no entry (stdlib doesn't expose
     /// the role yet; codegen falls back to its inline lowering).
-    pub fn lookup_internal(&self, role: InternalRole) -> Option<&HirFunctionExport> {
+    #[allow(dead_code)] // exercised by the unit tests below; production caller (codegen string-concat) lands later
+    pub(crate) fn lookup_internal(&self, role: InternalRole) -> Option<&HirFunctionExport> {
         let qn = self.stdlib_meta.internal_functions.get(&role)?;
         self.stdlib_meta.lookup_function(&qn.module, &qn.name)
     }
@@ -168,7 +169,7 @@ impl LowerCtx {
     /// catch). Both frames pop in the right order even if `f`
     /// short-circuits; `f` returns by value here so panics are the
     /// only abrupt path.
-    pub fn with_scope<R>(&mut self, f: impl FnOnce(&mut LowerCtx) -> R) -> R {
+    pub(crate) fn with_scope<R>(&mut self, f: impl FnOnce(&mut LowerCtx) -> R) -> R {
         self.fn_ctx.scope.push();
         self.fn_ctx.bounds_scope.push();
         self.fn_ctx.null_scope.push();
@@ -180,23 +181,23 @@ impl LowerCtx {
     }
 
     /// Push an error onto the sink without aborting.
-    pub fn err(&mut self, e: SemanticError) {
+    pub(crate) fn err(&mut self, e: SemanticError) {
         self.errors.push(e);
     }
 
     /// Intern a string literal via the underlying [`HirProgram`].
-    pub fn intern_string(&mut self, s: String) -> StringId {
+    pub(crate) fn intern_string(&mut self, s: String) -> StringId {
         self.program.intern_string(s)
     }
 
     /// Drain the accumulated errors, leaving `self.errors` empty.
-    pub fn take_errors(&mut self) -> Vec<SemanticError> {
+    pub(crate) fn take_errors(&mut self) -> Vec<SemanticError> {
         std::mem::take(&mut self.errors)
     }
 
     /// Allocate a fresh [`HirNodeId`] and wrap `(kind, ty, span)` into
     /// a [`HirExpr`].
-    pub fn make_expr(
+    pub(crate) fn make_expr(
         &mut self,
         span: axle_diagnostics::Span,
         ty: HirType,
@@ -208,7 +209,7 @@ impl LowerCtx {
     /// Allocate a fresh [`HirNodeId`] and produce an `HirExpr::Error`
     /// placeholder — used when an expression cannot be lowered
     /// (undefined type, missing symbol, …).
-    pub fn make_error(&mut self, span: axle_diagnostics::Span, ty: HirType) -> HirExpr {
+    pub(crate) fn make_error(&mut self, span: axle_diagnostics::Span, ty: HirType) -> HirExpr {
         HirExpr::error(self.alloc_hir_node_id(), span, ty)
     }
 
@@ -218,7 +219,7 @@ impl LowerCtx {
     /// never synthesise a `TypeId::new(0)` sentinel (reintroducing
     /// one re-opens the silent-aliasing bug the purge was meant to
     /// fix).
-    pub fn lookup_type_or_err(
+    pub(crate) fn lookup_type_or_err(
         &mut self,
         name: &str,
         span: axle_diagnostics::Span,
@@ -237,39 +238,15 @@ impl LowerCtx {
     /// own diagnostic and wants the argument expressions type-checked
     /// so their own errors surface in the same compile pass, even
     /// though the containing expression is being discarded.
-    pub fn walk_args_for_errors(&mut self, args: &[axle_ast::Expression]) {
+    pub(crate) fn walk_args_for_errors(&mut self, args: &[axle_ast::Expression]) {
         for a in args {
             let _ = super::super::expr::convert_expression(self, a);
         }
     }
 
-    /// Look up a top-level function by bare name, emitting `E0002`
-    /// (undefined variable) on miss. Callers use let-else to
-    /// early-return when the name fails to resolve.
-    pub fn lookup_function_or_err(
-        &mut self,
-        name: &str,
-        span: axle_diagnostics::Span,
-    ) -> Option<axle_hir::FunctionId> {
-        match self.naming.ids.lookup_function(name) {
-            Some(id) => Some(id),
-            None => {
-                self.err(SemanticError::undefined_variable(name, span));
-                None
-            }
-        }
-    }
-
-    /// Reverse-lookup: read the declared name of a user type out of
-    /// `program.types`. Thin wrapper over [`crate::pretty::type_name`]
-    /// — the canonical implementation lives there.
-    pub fn type_name(&self, id: TypeId) -> Option<&str> {
-        crate::pretty::type_name(&self.program.types, id)
-    }
-
     /// Render a [`TypeId`] for user-facing diagnostics. Thin wrapper
     /// over [`crate::pretty::pretty_type_id`].
-    pub fn pretty_type_id(&self, id: TypeId) -> String {
+    pub(crate) fn pretty_type_id(&self, id: TypeId) -> String {
         crate::pretty::pretty_type_id(&self.program.types, id)
     }
 
@@ -281,7 +258,7 @@ impl LowerCtx {
     /// canonical implementation lives there so late-pass checkers
     /// (`flow`, `return_type`, …) can format diagnostics without
     /// holding a `&LowerCtx`.
-    pub fn pretty_type(&self, ty: &axle_hir::HirType) -> String {
+    pub(crate) fn pretty_type(&self, ty: &axle_hir::HirType) -> String {
         crate::pretty::pretty_type(&self.program.types, ty)
     }
 
@@ -295,7 +272,7 @@ impl LowerCtx {
     /// same as, or a (transitive) subclass of, `sup`. Wraps
     /// [`crate::assignability::is_subclass_of`] so the late-pass
     /// `ReturnTypeChecker` can share the same implementation.
-    pub fn is_subclass_or_same(&self, sub: TypeId, sup: TypeId) -> bool {
+    pub(crate) fn is_subclass_or_same(&self, sub: TypeId, sup: TypeId) -> bool {
         crate::assignability::is_subclass_of(&self.program.types, sub, sup)
     }
 
@@ -304,7 +281,7 @@ impl LowerCtx {
     /// [`crate::assignability::is_assignable_checked`] so the
     /// User↔User arm walks the `base` chain via
     /// [`Self::is_subclass_or_same`].
-    pub fn is_assignable_in(
+    pub(crate) fn is_assignable_in(
         &self,
         from: &axle_hir::HirType,
         to: &axle_hir::HirType,

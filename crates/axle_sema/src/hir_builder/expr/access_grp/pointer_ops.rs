@@ -17,13 +17,13 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
-pub fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
+pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
     let ty = HirType::HeapOwned(Box::new(inner.ty.clone()));
     ctx.make_expr(span, ty, HirExprKind::AddrOf(Box::new(inner)))
 }
 
-pub fn dereference(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
+pub(crate) fn dereference(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
     // A non-pointer operand must diagnose rather than silently
     // re-using the operand type. Skip when the operand has already
@@ -41,7 +41,7 @@ pub fn dereference(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> H
     ctx.make_expr(span, ty, HirExprKind::Deref(Box::new(inner)))
 }
 
-pub fn refcount_inc(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
+pub(crate) fn refcount_inc(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
     // Refcount ops require HeapShared<T> (the refcount header lives
     // on the shared-alloc side only).
@@ -50,7 +50,7 @@ pub fn refcount_inc(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> 
     ctx.make_expr(span, ty, HirExprKind::RefcountInc(Box::new(inner)))
 }
 
-pub fn refcount_dec(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
+pub(crate) fn refcount_dec(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
     check_heap_shared(ctx, &inner.ty, span);
     let ty = inner.ty.clone();

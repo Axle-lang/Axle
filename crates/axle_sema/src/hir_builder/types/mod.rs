@@ -33,7 +33,7 @@ use axle_hir::{ArraySize, FunctionSig, HirType};
 /// + `&SignatureTable` should call [`resolve_type_in`] directly.
 ///
 /// `span` is used to locate error diagnostics (e.g. `Inferred` leak).
-pub fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> HirType {
+pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> HirType {
     // Lazy stdlib-class synthesis: walk the `AxleType` tree
     // collecting every `Named { name }` reference and synthesise
     // each from stdlib metadata before the read-only resolver
@@ -190,7 +190,7 @@ fn collect_named_refs(ty: &AxleType, out: &mut Vec<String>) {
 /// Pass 2 is purely informational (it fills placeholder
 /// signatures so recursive calls see the right arity); the canonical
 /// source of type-resolution diagnostics is pass 3.
-pub fn resolve_type_silent(ctx: &LowerCtx, ty: &AxleType, span: Span) -> HirType {
+pub(crate) fn resolve_type_silent(ctx: &LowerCtx, ty: &AxleType, span: Span) -> HirType {
     let mut sink: Vec<SemanticError> = Vec::new();
     resolve_type_in(
         &ctx.naming.ids,
@@ -214,7 +214,7 @@ pub fn resolve_type_silent(ctx: &LowerCtx, ty: &AxleType, span: Span) -> HirType
 /// * `errors` — append-only diagnostic sink.
 /// * `is_stdlib_module` — `true` when compiling a stdlib `.axle`
 ///   source: suppresses `E0014` for implicit exception types.
-pub fn resolve_type_in(
+pub(crate) fn resolve_type_in(
     ids: &IdTable,
     sigs: &SignatureTable,
     errors: &mut Vec<SemanticError>,

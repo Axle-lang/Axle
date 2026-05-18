@@ -36,7 +36,7 @@ use std::collections::HashMap;
 /// out-of-range, for-of range overflow, provably-negative index). The
 /// "unprovable" arm (E0295) is intentionally silent for now — it would
 /// reject realistic loops that mutate the index.
-pub fn check_index_access(
+pub(crate) fn check_index_access(
     receiver_ty: &HirType,
     idx: &HirExpr,
     scope: &BoundsScope,
@@ -81,27 +81,28 @@ pub struct IntRange {
 }
 
 impl IntRange {
-    pub fn exact(v: i64) -> Self {
+    pub(crate) fn exact(v: i64) -> Self {
         Self {
             lo: Some(v),
             hi: Some(v + 1),
         }
     }
 
-    pub fn from_range(lo: i64, hi: i64) -> Self {
+    pub(crate) fn from_range(lo: i64, hi: i64) -> Self {
         Self {
             lo: Some(lo),
             hi: Some(hi),
         }
     }
 
-    pub fn unknown() -> Self {
+    pub(crate) fn unknown() -> Self {
         Self { lo: None, hi: None }
     }
 
     /// `true` iff the range is fully contained in `[0, len[` —
     /// proving an index access is safe at compile time.
-    pub fn is_valid_index(&self, len: u64) -> bool {
+    #[allow(dead_code)] // exercised by the unit tests below; production caller (bce) lands later
+    pub(crate) fn is_valid_index(&self, len: u64) -> bool {
         match (self.lo, self.hi) {
             (Some(lo), Some(hi)) => lo >= 0 && hi <= len as i64,
             _ => false,
@@ -118,17 +119,17 @@ pub struct BoundsScope {
 }
 
 impl BoundsScope {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             frames: vec![HashMap::new()],
         }
     }
 
-    pub fn push(&mut self) {
+    pub(crate) fn push(&mut self) {
         self.frames.push(HashMap::new());
     }
 
-    pub fn pop(&mut self) {
+    pub(crate) fn pop(&mut self) {
         // Keep the root frame so a stray pop doesn't desync the stack.
         if self.frames.len() > 1 {
             self.frames.pop();
@@ -144,7 +145,7 @@ impl BoundsScope {
 
     /// Record a range for `id` in the top frame. Overwrites any
     /// shadowed range from a parent frame within this scope.
-    pub fn bind_local(&mut self, id: LocalId, range: IntRange) {
+    pub(crate) fn bind_local(&mut self, id: LocalId, range: IntRange) {
         if let Some(frame) = self.frames.last_mut() {
             frame.insert(id.0, range);
         }
@@ -153,7 +154,7 @@ impl BoundsScope {
     /// Tighten the upper bound of `id` (used when `propagate` sees
     /// `i < N`). Searches frames from innermost to outermost; on
     /// miss, seeds a fresh entry in the top frame.
-    pub fn constrain_hi(&mut self, id: LocalId, hi: i64) {
+    pub(crate) fn constrain_hi(&mut self, id: LocalId, hi: i64) {
         for frame in self.frames.iter_mut().rev() {
             if let Some(r) = frame.get_mut(&id.0) {
                 r.hi = Some(r.hi.map(|e| e.min(hi)).unwrap_or(hi));
@@ -172,7 +173,7 @@ impl BoundsScope {
     }
 
     /// Symmetric to `constrain_hi` for `i >= N` / `i > N`.
-    pub fn constrain_lo(&mut self, id: LocalId, lo: i64) {
+    pub(crate) fn constrain_lo(&mut self, id: LocalId, lo: i64) {
         for frame in self.frames.iter_mut().rev() {
             if let Some(r) = frame.get_mut(&id.0) {
                 r.lo = Some(r.lo.map(|e| e.max(lo)).unwrap_or(lo));
@@ -192,7 +193,7 @@ impl BoundsScope {
 
     /// Look up `id` from innermost frame outward. `None` if no
     /// frame ever bound or constrained it.
-    pub fn range_of(&self, id: LocalId) -> Option<IntRange> {
+    pub(crate) fn range_of(&self, id: LocalId) -> Option<IntRange> {
         for frame in self.frames.iter().rev() {
             if let Some(r) = frame.get(&id.0) {
                 return Some(r.clone());

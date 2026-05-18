@@ -15,7 +15,7 @@ use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
-pub fn check(ctx: &mut LowerCtx, span: Span) -> HirExpr {
+pub(crate) fn check(ctx: &mut LowerCtx, span: Span) -> HirExpr {
     let ty = match ctx.fn_ctx.current_class {
         Some(class_id) => HirType::HeapOwned(Box::new(HirType::User(class_id))),
         None => {

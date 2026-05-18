@@ -58,7 +58,7 @@ pub struct ScopeEnv {
 }
 
 impl ScopeEnv {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             frames: vec![HashMap::new()],
             local_types: HashMap::new(),
@@ -69,7 +69,7 @@ impl ScopeEnv {
     }
 
     /// Enter a new inner scope. Must be paired with a [`Self::pop`].
-    pub fn push(&mut self) {
+    pub(crate) fn push(&mut self) {
         self.assert_invariant();
         self.frames.push(HashMap::new());
     }
@@ -83,7 +83,7 @@ impl ScopeEnv {
     /// binding; keeping them simplifies `type_of_local` without
     /// changing observable behaviour. The real cleanup is done by
     /// [`reset`](Self::reset) between function bodies.
-    pub fn pop(&mut self) {
+    pub(crate) fn pop(&mut self) {
         self.assert_invariant();
         if self.frames.len() > 1 {
             self.frames.pop();
@@ -92,7 +92,7 @@ impl ScopeEnv {
 
     /// Install `name -> sym` in the innermost frame. Shadows any
     /// outer binding with the same name.
-    pub fn declare(&mut self, name: String, sym: Symbol) {
+    pub(crate) fn declare(&mut self, name: String, sym: Symbol) {
         self.assert_invariant();
         match &sym.kind {
             SymbolKind::Local(id) => {
@@ -129,7 +129,7 @@ impl ScopeEnv {
     /// `true` if the innermost frame already has `name`. Used by the
     /// var-decl lowering to reject duplicate declarations in the
     /// same scope. Outer-scope bindings are allowed to be shadowed.
-    pub fn has_in_top_frame(&self, name: &str) -> bool {
+    pub(crate) fn has_in_top_frame(&self, name: &str) -> bool {
         self.frames
             .last()
             .map(|f| f.contains_key(name))
@@ -137,7 +137,7 @@ impl ScopeEnv {
     }
 
     /// Walk frames innermost → outermost and return the first hit.
-    pub fn lookup(&self, name: &str) -> Option<&Symbol> {
+    pub(crate) fn lookup(&self, name: &str) -> Option<&Symbol> {
         for frame in self.frames.iter().rev() {
             if let Some(sym) = frame.get(name) {
                 return Some(sym);
@@ -147,7 +147,7 @@ impl ScopeEnv {
     }
 
     /// Reset to an empty root frame. Call between function bodies.
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.frames.clear();
         self.frames.push(HashMap::new());
         self.local_types.clear();
@@ -161,12 +161,12 @@ impl ScopeEnv {
     /// Used by [`crate::hir_builder::expr::assignment::lvalue_type`]
     /// so `x++` / `x += v` / `x = v` can produce a result typed from
     /// the lvalue rather than a hardcoded `I32`.
-    pub fn type_of_local(&self, id: LocalId) -> Option<HirType> {
+    pub(crate) fn type_of_local(&self, id: LocalId) -> Option<HirType> {
         self.local_types.get(&id.0).cloned()
     }
 
     /// Find the type of a parameter by its [`ParamId`] in O(1).
-    pub fn type_of_param(&self, id: ParamId) -> Option<HirType> {
+    pub(crate) fn type_of_param(&self, id: ParamId) -> Option<HirType> {
         self.param_types.get(&id.0).cloned()
     }
 
@@ -176,20 +176,20 @@ impl ScopeEnv {
     /// `*my_const = …`). Returns `None` if the id was minted outside
     /// the current function frame (already-errored bindings,
     /// builtins).
-    pub fn mutability_of_local(&self, id: LocalId) -> Option<Mutability> {
+    pub(crate) fn mutability_of_local(&self, id: LocalId) -> Option<Mutability> {
         self.local_mut.get(&id.0).cloned()
     }
 
     /// Mutability of a parameter by its [`ParamId`]. Same design
     /// as [`mutability_of_local`](Self::mutability_of_local).
-    pub fn mutability_of_param(&self, id: ParamId) -> Option<Mutability> {
+    pub(crate) fn mutability_of_param(&self, id: ParamId) -> Option<Mutability> {
         self.param_mut.get(&id.0).cloned()
     }
 
     /// Reverse-lookup a local's source name by walking the frames.
     /// Linear in the number of in-scope bindings — used only on the
     /// `Const`-root diagnostic path, so the cost is irrelevant.
-    pub fn find_local_name(&self, id: LocalId) -> Option<String> {
+    pub(crate) fn find_local_name(&self, id: LocalId) -> Option<String> {
         for frame in self.frames.iter().rev() {
             for (name, sym) in frame.iter() {
                 if let SymbolKind::Local(lid) = &sym.kind {
@@ -204,7 +204,7 @@ impl ScopeEnv {
 
     /// Reverse-lookup a parameter's source name. Same design as
     /// [`find_local_name`](Self::find_local_name).
-    pub fn find_param_name(&self, id: ParamId) -> Option<String> {
+    pub(crate) fn find_param_name(&self, id: ParamId) -> Option<String> {
         for frame in self.frames.iter().rev() {
             for (name, sym) in frame.iter() {
                 if let SymbolKind::Param(pid) = &sym.kind {

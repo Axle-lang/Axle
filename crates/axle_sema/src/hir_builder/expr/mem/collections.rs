@@ -14,7 +14,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType};
 
-pub fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
+pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     let hir_elems: Vec<HirExpr> = elements
         .iter()
         .map(|e| convert_expression(ctx, e))
@@ -59,7 +59,7 @@ pub fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) ->
 /// memset. The heap path stays the default for big / dynamic /
 /// non-primitive arrays so `boolean[2_000_000]` still survives
 /// the 1 MiB Windows stack.
-pub fn array_repeat(
+pub(crate) fn array_repeat(
     ctx: &mut LowerCtx,
     value: &AstExpression,
     count: &AstExpression,
@@ -155,7 +155,7 @@ fn is_side_effect_free(expr: &HirExpr) -> bool {
     )
 }
 
-pub fn tuple_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
+pub(crate) fn tuple_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     let hir_elems: Vec<HirExpr> = elements
         .iter()
         .map(|e| convert_expression(ctx, e))
@@ -164,7 +164,7 @@ pub fn tuple_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) ->
     ctx.make_expr(span, ty, HirExprKind::TupleInit(hir_elems))
 }
 
-pub fn index_access(
+pub(crate) fn index_access(
     ctx: &mut LowerCtx,
     object: &AstExpression,
     index: &AstExpression,

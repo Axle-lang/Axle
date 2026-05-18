@@ -38,7 +38,7 @@ impl LowerCtx {
     /// and is transferred to `HirProgram::next_node_id` at the end
     /// of `build_with_ctx` so Phase 2 passes (`inline_trivial`) can
     /// mint additional ids on top of the same high-water mark.
-    pub fn alloc_hir_node_id(&mut self) -> HirNodeId {
+    pub(crate) fn alloc_hir_node_id(&mut self) -> HirNodeId {
         let id = HirNodeId::new(self.next_hir_node_id);
         self.next_hir_node_id += 1;
         id
@@ -47,21 +47,21 @@ impl LowerCtx {
     /// Read-only view on the next-id counter, used by
     /// `build_with_ctx` to seed `HirProgram::next_node_id` once
     /// lowering is done.
-    pub fn next_hir_node_id(&self) -> u32 {
+    pub(crate) fn next_hir_node_id(&self) -> u32 {
         self.next_hir_node_id
     }
 
     /// Mint a fresh [`LocalId`]. Per-function numbering is the
     /// caller's responsibility; this helper just hands out the
     /// next unused value.
-    pub fn alloc_local_id(&mut self) -> LocalId {
+    pub(crate) fn alloc_local_id(&mut self) -> LocalId {
         let id = LocalId::new(self.fn_ctx.next_local_id);
         self.fn_ctx.next_local_id += 1;
         id
     }
 
     /// Mint a fresh [`ParamId`].
-    pub fn alloc_param_id(&mut self) -> ParamId {
+    pub(crate) fn alloc_param_id(&mut self) -> ParamId {
         let id = ParamId::new(self.fn_ctx.next_param_id);
         self.fn_ctx.next_param_id += 1;
         id
@@ -74,14 +74,14 @@ impl LowerCtx {
     /// indexes `cg.params` by raw `ParamId.0`, and
     /// `hir_codegen::aggregates::this_expr` hardcodes `Param(0)` as
     /// the implicit `self`.
-    pub fn reset_function_ids(&mut self) {
+    pub(crate) fn reset_function_ids(&mut self) {
         self.fn_ctx.next_param_id = 0;
         self.fn_ctx.next_local_id = 0;
     }
 
     /// Begin lowering a fresh function body. Consolidates the three
     /// resets every `function::convert_*` needs at the top.
-    pub fn begin_function(&mut self) {
+    pub(crate) fn begin_function(&mut self) {
         self.fn_ctx.scope.reset();
         self.fn_ctx.current_locals.clear();
         self.reset_function_ids();
@@ -94,12 +94,12 @@ impl LowerCtx {
     /// `function::convert` can run normally — the caller restores
     /// the parent's state once the nested body has been lowered
     /// and pushed onto `program.functions`.
-    pub fn save_function_state(&mut self) -> FunctionSnapshot {
+    pub(crate) fn save_function_state(&mut self) -> FunctionSnapshot {
         self.fn_ctx.snapshot()
     }
 
     /// Restore state captured by [`Self::save_function_state`].
-    pub fn restore_function_state(&mut self, snap: FunctionSnapshot) {
+    pub(crate) fn restore_function_state(&mut self, snap: FunctionSnapshot) {
         self.fn_ctx.restore(snap);
     }
 }
@@ -125,7 +125,7 @@ pub struct LowerFnCtx<'a> {
 impl<'a> LowerFnCtx<'a> {
     /// Snapshot the parent's per-function state and reset to a
     /// blank slate ready for lowering a nested fn.
-    pub fn new(ctx: &'a mut LowerCtx) -> Self {
+    pub(crate) fn new(ctx: &'a mut LowerCtx) -> Self {
         let snapshot = Some(ctx.save_function_state());
         Self { ctx, snapshot }
     }

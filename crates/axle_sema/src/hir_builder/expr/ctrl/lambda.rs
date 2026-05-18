@@ -21,7 +21,7 @@ use axle_hir::{
     FunctionSig, HirBlock, HirExpr, HirExprKind, HirLambda, HirParameter, HirType, LambdaId,
 };
 
-pub fn check(
+pub(crate) fn check(
     ctx: &mut LowerCtx,
     params: &[LambdaParam],
     body: &LambdaBody,

@@ -23,7 +23,7 @@ use axle_hir::{HirBlock, HirExprKind, HirNodeId, HirProgram, HirStmtKind};
 /// Walk every function and populate `program.tail_call_sites`.
 /// Idempotent: clears the set first so repeated runs don't
 /// accumulate stale ids.
-pub fn compute(program: &mut HirProgram) {
+pub(in crate::hir_builder) fn compute(program: &mut HirProgram) {
     program.tail_call_sites.clear();
     let mut sites: std::collections::HashSet<HirNodeId> = std::collections::HashSet::new();
     for f in program.iter_user_functions() {

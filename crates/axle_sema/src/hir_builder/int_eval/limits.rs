@@ -9,7 +9,7 @@ use axle_hir::HirType;
 /// Inclusive `[min, max]` range for a signed integer type.
 /// Returns `None` for non-integer or unsupported types — callers
 /// should treat that as "no constraint to check".
-pub fn signed_range_of(ty: &HirType) -> Option<(i64, i64)> {
+pub(crate) fn signed_range_of(ty: &HirType) -> Option<(i64, i64)> {
     Some(match ty {
         HirType::I8 => (i8::MIN as i64, i8::MAX as i64),
         HirType::I16 => (i16::MIN as i64, i16::MAX as i64),
@@ -21,7 +21,7 @@ pub fn signed_range_of(ty: &HirType) -> Option<(i64, i64)> {
 
 /// `true` iff `value` fits in the inclusive range of `ty`.
 /// Non-integer / unsupported types pass through (no constraint).
-pub fn fits(value: i64, ty: &HirType) -> bool {
+pub(crate) fn fits(value: i64, ty: &HirType) -> bool {
     signed_range_of(ty).is_none_or(|(lo, hi)| value >= lo && value <= hi)
 }
 

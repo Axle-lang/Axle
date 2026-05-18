@@ -23,7 +23,7 @@ use axle_hir::{CmpOp, HirExpr, HirExprKind, LogicOp};
 /// Tighten `scope` based on the truth of `cond`. Idempotent: calling
 /// twice with the same condition is harmless — `mark_non_null` is a
 /// set insert.
-pub fn propagate_from_condition(cond: &HirExpr, scope: &mut NullScope) {
+pub(crate) fn propagate_from_condition(cond: &HirExpr, scope: &mut NullScope) {
     match &cond.kind {
         HirExprKind::LogicBinary(lb) if matches!(lb.op, LogicOp::And) => {
             propagate_from_condition(&lb.lhs, scope);
@@ -38,7 +38,7 @@ pub fn propagate_from_condition(cond: &HirExpr, scope: &mut NullScope) {
 /// else-branch of an `if`. Flips the comparison op (`==` ↔ `!=`)
 /// before delegating so `!(x == null)` ≡ `x != null` marks `x` as
 /// non-null in the else frame.
-pub fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut NullScope) {
+pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut NullScope) {
     match &cond.kind {
         // `!(a || b)` ≡ `!a && !b` — propagate both halves negated.
         HirExprKind::LogicBinary(lb) if matches!(lb.op, LogicOp::Or) => {

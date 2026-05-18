@@ -10,7 +10,7 @@ use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
 use super::return_ty::{fn_return_type, resolve_return_type};
 use super::signature::{check_builtin_signature, check_call_signature};
 
-pub fn function_call(
+pub(crate) fn function_call(
     ctx: &mut LowerCtx,
     callee: &AstExpression,
     args: &[AstExpression],

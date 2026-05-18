@@ -12,7 +12,7 @@ use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_diagnostics::Span;
 use axle_hir::{HirIfStmt, HirStmt, HirStmtKind};
 
-pub fn check(
+pub(crate) fn check(
     ctx: &mut LowerCtx,
     condition: &AstExpression,
     then_block: &AstBlock,

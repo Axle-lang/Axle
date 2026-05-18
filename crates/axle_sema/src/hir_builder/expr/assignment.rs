@@ -21,7 +21,7 @@ use axle_hir::{
     HirIncDecExpr, HirLValue, HirType, IncDecOp,
 };
 
-pub fn assign(
+pub(crate) fn assign(
     ctx: &mut LowerCtx,
     target: &AstExpression,
     value: &AstExpression,
@@ -48,7 +48,7 @@ pub fn assign(
     )
 }
 
-pub fn compound(
+pub(crate) fn compound(
     ctx: &mut LowerCtx,
     target: &AstExpression,
     op: &AstBinaryOp,
@@ -109,7 +109,7 @@ pub fn compound(
     ctx.make_error(span, HirType::Unit)
 }
 
-pub fn inc_dec(ctx: &mut LowerCtx, target: &AstExpression, op: IncDecOp, span: Span) -> HirExpr {
+pub(crate) fn inc_dec(ctx: &mut LowerCtx, target: &AstExpression, op: IncDecOp, span: Span) -> HirExpr {
     let lv = lvalue::convert(ctx, target);
     let ty = lvalue_type(ctx, &lv);
     // Reject non-numeric operands. `Error` is the post-error

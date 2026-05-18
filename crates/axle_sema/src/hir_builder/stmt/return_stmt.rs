@@ -12,7 +12,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirStmt, HirStmtKind};
 
-pub fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Span) -> HirStmt {
+pub(crate) fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Span) -> HirStmt {
     let hir = value.map(|e| expr::convert_expression(ctx, e));
     HirStmt::new(HirStmtKind::Return(hir), span)
 }

@@ -11,7 +11,7 @@ use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
-pub fn check(ctx: &mut LowerCtx, namespace: &AstExpression, name: &str, span: Span) -> HirExpr {
+pub(crate) fn check(ctx: &mut LowerCtx, namespace: &AstExpression, name: &str, span: Span) -> HirExpr {
     // Typical shape is `Color::Red` — a bare `Identifier` holding
     // the enum / class name. We look that up in the type table;
     // anything more structured (`Module::Color::Red`) is not yet

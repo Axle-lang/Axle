@@ -22,7 +22,7 @@ use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType};
 
-pub fn synchronized(
+pub(crate) fn synchronized(
     ctx: &mut LowerCtx,
     lock: Option<&AstExpression>,
     body: &AstBlock,
@@ -39,12 +39,12 @@ pub fn synchronized(
     )
 }
 
-pub fn defer(ctx: &mut LowerCtx, inner: &AstStatement, span: Span) -> HirStmt {
+pub(crate) fn defer(ctx: &mut LowerCtx, inner: &AstStatement, span: Span) -> HirStmt {
     let inner_hir = Box::new(convert_statement(ctx, inner));
     HirStmt::new(HirStmtKind::Defer(inner_hir), span)
 }
 
-pub fn free(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
+pub(crate) fn free(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
     let v = expr::convert_expression(ctx, value);
     // `free(expr)` must take a pointer-like operand. Codegen rejects
     // non-pointer operands as `internal_err` — surfacing the mismatch
@@ -58,7 +58,7 @@ pub fn free(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
     HirStmt::new(HirStmtKind::Free(v), span)
 }
 
-pub fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> HirStmt {
+pub(crate) fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> HirStmt {
     // `super(...)` must live inside a method or constructor of a
     // derived class (the body lowerer pins `current_class` for each
     // such body, and `with_self` injects `current_self_param`). A
@@ -140,7 +140,7 @@ fn resolve_super_target(
     (Some(base), None)
 }
 
-pub fn unset(ctx: &mut LowerCtx, name: &str, span: Span) -> HirStmt {
+pub(crate) fn unset(ctx: &mut LowerCtx, name: &str, span: Span) -> HirStmt {
     match ctx.fn_ctx.scope.lookup(name).cloned() {
         Some(sym) => match sym.kind {
             SymbolKind::Local(id) => HirStmt::new(HirStmtKind::Unset(id), span),

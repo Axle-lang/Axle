@@ -17,7 +17,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirConditional, HirExpr, HirExprKind, HirType};
 
-pub fn block_expr(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> HirExpr {
+pub(crate) fn block_expr(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> HirExpr {
     let hb = block::convert(ctx, body);
     // If the block lifted a trailing expression into `hb.result`,
     // the whole block-expression inherits that type. Empty /
@@ -30,7 +30,7 @@ pub fn block_expr(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> HirExpr {
     ctx.make_expr(span, ty, HirExprKind::Block(Box::new(hb)))
 }
 
-pub fn async_block(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> HirExpr {
+pub(crate) fn async_block(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> HirExpr {
     let hb = block::convert(ctx, body);
     // Type the future on the block's actual result type rather
     // than the legacy hard-coded `Unit`. `async { 42 }` resolves
@@ -48,7 +48,7 @@ pub fn async_block(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> HirExpr {
     )
 }
 
-pub fn ternary(
+pub(crate) fn ternary(
     ctx: &mut LowerCtx,
     condition: &AstExpression,
     then_expr: &AstExpression,

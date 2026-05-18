@@ -22,7 +22,7 @@ use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
 
-pub fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
+pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     // `auto x = expr` parses as `Some(AxleType::Inferred)` (see
     // axle_parser/src/types.rs). Route it through the same
     // "infer from initializer" path as explicit `None` so the HIR

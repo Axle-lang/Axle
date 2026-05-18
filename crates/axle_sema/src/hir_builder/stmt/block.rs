@@ -16,7 +16,7 @@ use crate::error::SemanticError;
 use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, StatementKind};
 use axle_hir::{HirBlock, HirStmt};
 
-pub fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
+pub(crate) fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
     // Split the AST statements into "leading stmts" + optional
     // "trailing expression" if the last statement is an unpunctuated
     // expression. Today the AST doesn't carry a "had semicolon" flag,

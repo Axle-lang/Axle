@@ -26,7 +26,7 @@ use axle_hir::{
 use std::collections::HashSet;
 
 /// Entry point — called by `build_with_ctx` after the HIR is built.
-pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
+pub(in crate::hir_builder) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let indices = TypeIndices::compute(program);
     for f in program.iter_user_functions() {
         let own: HashSet<String> = f

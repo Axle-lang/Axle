@@ -14,7 +14,7 @@ use axle_ast::{statement::Block as AstBlock, Expression as AstExpression};
 use axle_diagnostics::Span;
 use axle_hir::{HirStmt, HirStmtKind, HirSwitchCase};
 
-pub fn check(
+pub(crate) fn check(
     ctx: &mut LowerCtx,
     value: &AstExpression,
     cases: &[SwitchCase],

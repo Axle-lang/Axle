@@ -21,7 +21,7 @@ use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram};
 ///
 /// Idempotent — a second invocation overwrites the previous result
 /// with the same value provided the HIR didn't change in between.
-pub fn compute(program: &mut HirProgram) {
+pub(in crate::hir_builder) fn compute(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         if f.is_native {
             f.uses_arena = false;

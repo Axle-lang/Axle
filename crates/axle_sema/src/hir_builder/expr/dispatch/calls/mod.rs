@@ -15,8 +15,8 @@ mod primitives;
 mod return_ty;
 mod signature;
 
-pub use free_function::function_call;
-pub use method::method_call;
+pub(crate) use free_function::function_call;
+pub(crate) use method::method_call;
 
 #[cfg(test)]
 #[path = "../calls_tests.rs"]

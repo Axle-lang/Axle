@@ -21,7 +21,7 @@ use axle_ast::{Statement as AstStatement, StatementKind};
 use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType};
 
 /// Convert an AST statement to its HIR counterpart.
-pub fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirStmt {
+pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirStmt {
     match &stmt.kind {
         StatementKind::VariableDecl(decl) => var_decl::check(ctx, decl, stmt.span),
 

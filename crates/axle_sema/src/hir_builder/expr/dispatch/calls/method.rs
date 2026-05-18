@@ -13,7 +13,7 @@ use axle_hir::{
 use super::return_ty::fn_return_type;
 use super::signature::{check_call_signature, check_call_signature_subst};
 
-pub fn method_call(
+pub(crate) fn method_call(
     ctx: &mut LowerCtx,
     object: &AstExpression,
     method: &str,

@@ -17,7 +17,7 @@ use axle_hir::{HirExpr, HirExprKind, HirType};
 ///    otherwise a literal like `600851475143` would be typed `I32`
 ///    and silently wrap before being widened at codegen time.
 /// 3. Else I32 (the default for code that never crosses 2^31).
-pub fn int_literal_with_target(
+pub(crate) fn int_literal_with_target(
     ctx: &mut LowerCtx,
     value: i64,
     target: Option<&HirType>,
@@ -44,7 +44,7 @@ pub fn int_literal_with_target(
 /// Backward-compatible wrapper that propagates no target context.
 /// Call sites that know the target should invoke
 /// [`int_literal_with_target`] directly.
-pub fn int_literal(ctx: &mut LowerCtx, value: i64, span: Span) -> HirExpr {
+pub(crate) fn int_literal(ctx: &mut LowerCtx, value: i64, span: Span) -> HirExpr {
     int_literal_with_target(ctx, value, None, span)
 }
 
@@ -52,24 +52,24 @@ fn is_sized_int(t: &HirType) -> bool {
     matches!(t, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
 }
 
-pub fn float_literal(ctx: &mut LowerCtx, value: f64, span: Span) -> HirExpr {
+pub(crate) fn float_literal(ctx: &mut LowerCtx, value: f64, span: Span) -> HirExpr {
     ctx.make_expr(span, HirType::F64, HirExprKind::FloatLiteral(value))
 }
 
-pub fn bool_literal(ctx: &mut LowerCtx, value: bool, span: Span) -> HirExpr {
+pub(crate) fn bool_literal(ctx: &mut LowerCtx, value: bool, span: Span) -> HirExpr {
     ctx.make_expr(span, HirType::Bool, HirExprKind::BoolLiteral(value))
 }
 
-pub fn char_literal(ctx: &mut LowerCtx, value: char, span: Span) -> HirExpr {
+pub(crate) fn char_literal(ctx: &mut LowerCtx, value: char, span: Span) -> HirExpr {
     ctx.make_expr(span, HirType::Char, HirExprKind::CharLiteral(value))
 }
 
-pub fn string_literal(ctx: &mut LowerCtx, value: &str, span: Span) -> HirExpr {
+pub(crate) fn string_literal(ctx: &mut LowerCtx, value: &str, span: Span) -> HirExpr {
     let id = ctx.intern_string(value.to_string());
     ctx.make_expr(span, HirType::String, HirExprKind::StringLiteral(id))
 }
 
-pub fn null_literal(ctx: &mut LowerCtx, span: Span) -> HirExpr {
+pub(crate) fn null_literal(ctx: &mut LowerCtx, span: Span) -> HirExpr {
     ctx.make_expr(
         span,
         HirType::Nullable(Box::new(HirType::Unit)),

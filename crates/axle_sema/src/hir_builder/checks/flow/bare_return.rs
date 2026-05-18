@@ -11,7 +11,7 @@ use axle_hir::{HirFunction, HirStmt, HirStmtKind};
 
 /// Walk one function body and emit E0009 for every `return;` whose
 /// surrounding function expects a value.
-pub fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
+pub(super) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
     BareReturnChecker { errors }.visit_block(&f.body);
 }
 

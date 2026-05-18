@@ -16,7 +16,7 @@ use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLValue};
 
-pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
+pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
     match &expr.kind {
         ExpressionKind::Identifier(name) => match ctx.fn_ctx.scope.lookup(name).cloned() {
             Some(sym) => {

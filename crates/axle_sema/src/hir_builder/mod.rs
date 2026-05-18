@@ -27,9 +27,7 @@ pub mod type_def;
 pub mod types;
 pub(crate) mod util;
 
-pub use ctx::LowerCtx;
-pub use scope::{ScopeEnv, Symbol, SymbolKind};
-pub use types::resolve_type;
+pub(crate) use ctx::LowerCtx;
 
 use crate::SemanticError;
 use axle_ast::Program;
@@ -157,7 +155,7 @@ impl<'a> AnalyzeOptions<'a> {
 }
 
 /// Unified entry point — wired through `crate::analyze_with_opts`.
-pub(crate) fn build_hir_with_opts(
+pub fn build_hir_with_opts(
     ast: &Program,
     opts: AnalyzeOptions<'_>,
 ) -> Result<HirProgram, Vec<SemanticError>> {

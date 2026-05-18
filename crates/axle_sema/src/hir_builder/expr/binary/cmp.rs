@@ -11,11 +11,11 @@ use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, HirType};
 
-pub fn equality(ctx: &mut LowerCtx, op: CmpOp, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
+pub(crate) fn equality(ctx: &mut LowerCtx, op: CmpOp, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
     build(ctx, op, lhs, rhs, span, /* require_ordered */ false)
 }
 
-pub fn ordering(ctx: &mut LowerCtx, op: CmpOp, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
+pub(crate) fn ordering(ctx: &mut LowerCtx, op: CmpOp, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
     build(ctx, op, lhs, rhs, span, /* require_ordered */ true)
 }
 

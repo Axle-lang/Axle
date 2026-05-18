@@ -19,7 +19,7 @@ use axle_hir::{CmpOp, HirExpr, HirExprKind, LogicOp};
 
 /// Tighten `scope` based on the truth of `cond`. Idempotent: calling
 /// twice with the same condition is harmless.
-pub fn propagate_from_condition(cond: &HirExpr, scope: &mut BoundsScope) {
+pub(crate) fn propagate_from_condition(cond: &HirExpr, scope: &mut BoundsScope) {
     match &cond.kind {
         HirExprKind::LogicBinary(lb) if matches!(lb.op, LogicOp::And) => {
             propagate_from_condition(&lb.lhs, scope);
@@ -69,7 +69,7 @@ fn mirror_cmp(op: CmpOp) -> CmpOp {
 /// negation of an OR is the conjunction of the negated parts.
 /// `&&` negation expands to `!a || !b` which would require unions
 /// in `BoundsScope` — skipped intentionally.
-pub fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut BoundsScope) {
+pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut BoundsScope) {
     match &cond.kind {
         // `!(a || b)` ≡ `!a && !b` — propagate both halves negated.
         HirExprKind::LogicBinary(lb) if matches!(lb.op, LogicOp::Or) => {
