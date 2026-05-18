@@ -17,12 +17,11 @@ pub mod function_ctx;
 pub mod lower_ctx;
 pub mod snapshot;
 
-pub use callable::CallableResolution;
-pub use function_ctx::FunctionCtx;
-pub use lower_ctx::LowerCtx;
-pub use snapshot::{FunctionSnapshot, LowerFnCtx};
+pub(crate) use callable::CallableResolution;
+pub(crate) use lower_ctx::LowerCtx;
+pub(crate) use snapshot::LowerFnCtx;
 
 // Re-export the naming-table types that historically lived on
 // `ctx`'s public surface so call sites that read `super::ctx::IdTable`
 // keep resolving without touching their `use` lists.
-pub use super::tables::{FieldLayoutEntry, IdTable, MethodEntry, NamingCache, SignatureTable};
+pub(crate) use super::tables::{FieldLayoutEntry, IdTable, MethodEntry, SignatureTable};

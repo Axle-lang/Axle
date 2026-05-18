@@ -73,13 +73,30 @@ fn apply_purity_attrs<'ctx, 'hir>(
     if info.no_sync {
         attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_NOSYNC);
     }
-    // `memory(none)` needs the typed-attribute kind ID — inkwell 0.5
-    // exposes it via the legacy `readnone` enum attribute, which LLVM
-    // still accepts as the conservative single-bit form. Once inkwell
-    // ships the `MemoryEffects` builder we'll switch to the typed
-    // `memory(none)`.
-    if matches!(info.memory_effect, axle_hir::analysis::MemoryEffect::None) {
-        attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_READNONE);
+    // Project the typed `memory(...)` summary onto LLVM's legacy
+    // single-bit enum attributes. inkwell 0.5 lacks the typed
+    // `MemoryEffects` builder — `readnone` / `readonly` / `writeonly`
+    // are still accepted by every supported LLVM version as the
+    // conservative coarse form. When inkwell ships `MemoryEffects`
+    // we'll swap each branch for the typed variant in one place.
+    //
+    // `ArgMemRead` / `ArgMemWrite` / `InaccessibleMem` have no single
+    // enum equivalent — they need the typed builder; deliberately
+    // leave them as no-op (LLVM treats the absent attribute as the
+    // conservative full r/w). `Unknown` is the default and means
+    // "don't claim anything".
+    use axle_hir::analysis::MemoryEffect;
+    match info.memory_effect {
+        MemoryEffect::None => {
+            attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_READNONE);
+        }
+        MemoryEffect::ReadOnly | MemoryEffect::ArgMemRead => {
+            attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_READONLY);
+        }
+        MemoryEffect::WriteOnly | MemoryEffect::ArgMemWrite => {
+            attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_WRITEONLY);
+        }
+        MemoryEffect::InaccessibleMem | MemoryEffect::Unknown => {}
     }
     // Termination flags drive `willreturn` / `mustprogress`. Filled
     // by `analysis::termination`.

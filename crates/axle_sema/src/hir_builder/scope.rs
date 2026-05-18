@@ -15,14 +15,14 @@ use std::collections::HashMap;
 
 /// What a name resolves to in the current scope.
 #[derive(Debug, Clone)]
-pub enum SymbolKind {
+pub(crate) enum SymbolKind {
     Local(LocalId),
     Param(ParamId),
 }
 
 /// A resolved identifier: its kind, type, and mutability.
 #[derive(Debug, Clone)]
-pub struct Symbol {
+pub(crate) struct Symbol {
     pub kind: SymbolKind,
     pub ty: HirType,
     /// Whether the binding was declared `let mut` / `var` (or
@@ -35,7 +35,7 @@ pub struct Symbol {
 /// Stack of scope frames. Frame 0 is the function-top frame;
 /// nested blocks push additional frames.
 #[derive(Debug, Default)]
-pub struct ScopeEnv {
+pub(crate) struct ScopeEnv {
     frames: Vec<HashMap<String, Symbol>>,
     /// `LocalId.0 → HirType` reverse index for O(1)
     /// [`type_of_local`](Self::type_of_local). Populated on

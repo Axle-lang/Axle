@@ -13,6 +13,9 @@
 
 mod binding;
 mod function;
+#[cfg(debug_assertions)]
+mod invariants;
+mod queries;
 mod type_def;
 
 pub use binding::{HirLocal, HirParameter, ParamAbiAttrs, SlotClass};
@@ -24,7 +27,6 @@ use crate::analysis::{
     TerminationInfo,
 };
 use crate::ids::{FunctionId, HirNodeId, LambdaId, StringId, TypeId};
-use crate::ty::HirType;
 
 /// Top-level HIR container. Every item is addressed by id;
 /// references are Copy-cheap indices.
@@ -240,252 +242,17 @@ impl HirProgram {
         id
     }
 
-    /// Look up a function by id. Panics on out-of-range ids because
-    /// ids are always minted from the program itself.
-    pub fn function(&self, id: FunctionId) -> &HirFunction {
-        &self.functions[id.0 as usize]
-    }
-
-    /// `true` when the function `id` is in the analyzer's `may_throw`
-    /// set — i.e. its body can possibly propagate an exception to
-    /// the caller. Codegen consults this at every call site to
-    /// decide whether the post-call `axle_has_exception` polling
-    /// check is needed (skipped for statically-pure callees).
-    ///
-    /// Wraps the underlying `HashSet<FunctionId>` so the
-    /// representation can migrate to a per-function `bool` field on
-    /// [`HirFunction`] later without touching the dozen-plus call
-    /// sites that ask this question. Returns `false` when the
-    /// analyzer has not run yet (empty set means "no analysis");
-    /// see the field doc on [`HirProgram::may_throw`] for how that
-    /// conservativeness composes with codegen's always-instrument
-    /// fallback.
-    pub fn may_throw_for(&self, id: FunctionId) -> bool {
-        self.may_throw.contains(&id)
-    }
-
-    /// Look up a type definition by id.
-    pub fn type_def(&self, id: TypeId) -> &HirTypeDef {
-        &self.types[id.0 as usize].1
-    }
-
-    /// Look up a lambda body by id.
-    pub fn lambda(&self, id: LambdaId) -> &HirLambda {
-        &self.lambdas[id.0 as usize]
-    }
-
-    /// Look up an interned string by id.
-    pub fn string(&self, id: StringId) -> &str {
-        &self.strings[id.0 as usize]
-    }
-
-    /// Mint a fresh [`HirNodeId`] using the program's high-water
-    /// mark. Used by Phase 2 passes that introduce new nodes after
-    /// AST→HIR lowering — most notably `inline_trivial`, which
-    /// re-allocates ids for cloned trivial-fn subtrees so the
-    /// "globally unique node id" invariant holds across inlining.
-    pub fn alloc_node_id(&mut self) -> crate::HirNodeId {
-        let id = crate::HirNodeId::new(self.next_node_id);
-        self.next_node_id += 1;
-        id
-    }
-
-    /// Verify structural invariants in debug builds.
-    ///
-    /// Checks that all ID vectors are dense — i.e. `functions[i].id.0 == i`
-    /// for every element. This catches off-by-one bugs in the HIR builder
-    /// allocator early, before codegen emits wrong function references.
-    ///
-    /// Called at the end of `build_hir` (sema) and could be called at the
-    /// entry of `compile_to_ir` (codegen) without runtime cost in release
-    /// builds (`#[cfg(debug_assertions)]`).
-    #[cfg(debug_assertions)]
-    pub fn assert_well_formed(&self) {
-        for (i, f) in self.functions.iter().enumerate() {
-            assert_eq!(
-                f.id.0 as usize, i,
-                "FunctionId({}) at index {} — function IDs must be dense",
-                f.id.0, i
-            );
-        }
-        for (i, l) in self.lambdas.iter().enumerate() {
-            assert_eq!(
-                l.id.0 as usize, i,
-                "LambdaId({}) at index {} — lambda IDs must be dense",
-                l.id.0, i
-            );
-        }
-        for (i, (type_id, _)) in self.types.iter().enumerate() {
-            assert_eq!(
-                type_id.0 as usize, i,
-                "TypeId({}) at index {} — type IDs must be dense",
-                type_id.0, i
-            );
-        }
-        // Once sema emits any diagnostic it bails out before we get
-        // here, so a clean `HirProgram` reaching this assert must
-        // not carry any `HirType::Error` on a function signature,
-        // local, field, or interface method — those would crash
-        // codegen downstream. Catch the leak at sema time with a
-        // pointer to the site instead.
-        for f in &self.functions {
-            assert_ty_no_error(&f.return_type, || {
-                format!("function `{}` return type", f.name)
-            });
-            for p in &f.params {
-                assert_ty_no_error(&p.ty, || {
-                    format!("function `{}` param `{}`", f.name, p.name)
-                });
-            }
-            for l in &f.locals {
-                assert_ty_no_error(&l.ty, || {
-                    format!("function `{}` local `{}`", f.name, l.name)
-                });
-            }
-        }
-        for (tid, def) in &self.types {
-            match def {
-                HirTypeDef::Struct { name, fields, .. }
-                | HirTypeDef::Class { name, fields, .. } => {
-                    for fld in fields {
-                        assert_ty_no_error(&fld.ty, || {
-                            format!("type `{}` (TypeId({})) field `{}`", name, tid.0, fld.name)
-                        });
-                    }
-                }
-                HirTypeDef::Interface { name, methods, .. } => {
-                    for m in methods {
-                        assert_ty_no_error(&m.return_type, || {
-                            format!("interface `{}` method `{}` return type", name, m.name)
-                        });
-                        for p in &m.params {
-                            assert_ty_no_error(&p.ty, || {
-                                format!(
-                                    "interface `{}` method `{}` param `{}`",
-                                    name, m.name, p.name
-                                )
-                            });
-                        }
-                    }
-                }
-                HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {}
-            }
-        }
-    }
-
-    /// Return the direct base-class `TypeId` of a class type, if any.
-    /// Returns `None` for non-class types and root classes.
-    pub fn class_base(&self, id: TypeId) -> Option<TypeId> {
-        match self.types.get(id.0 as usize)?.1 {
-            HirTypeDef::Class { base, .. } => base,
-            HirTypeDef::Struct { .. }
-            | HirTypeDef::Interface { .. }
-            | HirTypeDef::Enum { .. }
-            | HirTypeDef::Alias { .. } => None,
-        }
-    }
-
-    /// Return the `FunctionId` of the first method named `method_name`
-    /// on class `class_id`. Checks `methods` on the `Class` variant;
-    /// returns `None` if the type is not a class or has no such method.
-    ///
-    /// Compares name suffixes via slices against the `LLVM_SEP`
-    /// byte — zero allocations per candidate, O(M) scan.
-    pub fn method_fn_id(&self, class_id: TypeId, method_name: &str) -> Option<FunctionId> {
-        let HirTypeDef::Class { methods, .. } = &self.types.get(class_id.0 as usize)?.1 else {
-            return None;
-        };
-        let sep = crate::naming::LLVM_SEP.as_bytes();
-        debug_assert_eq!(sep.len(), 1, "LLVM_SEP must be single-byte ASCII");
-        let sep_byte = sep[0];
-        methods.iter().copied().find(|&fid| {
-            let Some(f) = self.functions.get(fid.0 as usize) else {
-                return false;
-            };
-            let suffix_len = method_name.len() + 1; // +1 for the separator
-            if f.name.len() < suffix_len {
-                return false;
-            }
-            let start = f.name.len() - suffix_len;
-            let bytes = f.name.as_bytes();
-            bytes[start] == sep_byte && &f.name[start + 1..] == method_name
-        })
-    }
-
-    /// Verify that every `FunctionId` referenced inside type definitions
-    /// points to a valid entry in `self.functions`.
-    ///
-    /// Only active in debug builds; called by the HIR builder after
-    /// construction to catch dangling references early.
-    #[cfg(debug_assertions)]
-    pub fn validate_references(&self) {
-        for (type_id, def) in &self.types {
-            if let HirTypeDef::Class { methods, .. } = def {
-                for &mid in methods {
-                    assert!(
-                        (mid.0 as usize) < self.functions.len(),
-                        "Class TypeId({}) references FunctionId({}) which is out of range \
-                         (program has {} functions)",
-                        type_id.0,
-                        mid.0,
-                        self.functions.len()
-                    );
-                }
-            }
-        }
-    }
-}
-
-/// Recursive check: `HirType::Error` must not appear anywhere in
-/// the tree. Used by `assert_well_formed`.
-#[cfg(debug_assertions)]
-fn assert_ty_no_error(ty: &HirType, label: impl FnOnce() -> String) {
-    if contains_error(ty) {
-        panic!(
-            "HirType::Error leaked into {}; sema must have emitted a diagnostic \
-             and returned before reaching `assert_well_formed`",
-            label()
-        );
-    }
-}
-
-#[cfg(debug_assertions)]
-fn contains_error(ty: &HirType) -> bool {
-    match ty {
-        HirType::Error => true,
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner)
-        | HirType::Nullable(inner)
-        | HirType::Range(inner)
-        | HirType::AsyncFuture(inner)
-        | HirType::Future(inner) => contains_error(inner),
-        HirType::ArenaRef(inner, _) => contains_error(inner),
-        HirType::Array { elem, .. } => contains_error(elem),
-        HirType::Tuple(elems) => elems.iter().any(contains_error),
-        HirType::Function(sig) => {
-            sig.params.iter().any(contains_error) || contains_error(&sig.return_type)
-        }
-        HirType::Vec { elem, .. } => contains_error(elem),
-        HirType::I8
-        | HirType::I16
-        | HirType::I32
-        | HirType::I64
-        | HirType::F32
-        | HirType::F64
-        | HirType::Bool
-        | HirType::Char
-        | HirType::Unit
-        | HirType::String
-        | HirType::User(_)
-        | HirType::TypeParam(_) => false,
-    }
+    // Read-side accessors (function, type_def, lambda, string,
+    // may_throw_for, alloc_node_id, class_base, method_fn_id) live
+    // in [`queries`]. Debug-only invariants (assert_well_formed,
+    // validate_references) live in [`invariants`].
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::stmt::HirBlock;
+    use crate::ty::HirType;
     use axle_diagnostics::Span;
 
     #[test]

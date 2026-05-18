@@ -81,6 +81,7 @@ axle_bench.workspace = true
 bincode.workspace = true
 clap.workspace = true
 colored.workspace = true
+ariadne.workspace = true
 
 [dev-dependencies]
 # `hir_ab.rs` test reconstructs the pipeline to compare AST vs HIR

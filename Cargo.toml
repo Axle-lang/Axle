@@ -50,6 +50,7 @@ clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 colored = "2"
+ariadne = "0.5"
 thiserror = "2"
 tempfile = "3"
 inferno = { version = "0.11", default-features = false }

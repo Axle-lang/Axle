@@ -27,7 +27,7 @@ use axle_hir::{HirExpr, HirExprKind, HirLocal, HirProgram, HirType, StringId, Ty
 /// `save_function_state` / `restore_function_state` snapshot the
 /// per-fn state en bloc via `mem::replace`, so any new per-fn field
 /// is automatically captured.
-pub struct LowerCtx {
+pub(crate) struct LowerCtx {
     /// HIR program being built.
     pub program: HirProgram,
     /// Errors accumulated so far.

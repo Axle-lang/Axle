@@ -1,0 +1,267 @@
+//! Serializable stdlib metadata — the payload of `stdlib_meta.bin`.
+//!
+//! Produced by the stdlib's build pipeline and embedded verbatim in
+//! `axle.exe` via `include_bytes!`. Sema reads it once at process
+//! start (through a `OnceLock`) to populate the prelude and expose
+//! stdlib symbols to user code without ever re-parsing an `.axle`
+//! file.
+//!
+//! Design rules:
+//!
+//! - Every type in this module implements `Serialize + Deserialize`
+//!   via serde so a single `bincode::serialize` / `::deserialize`
+//!   round-trips the whole graph.
+//! - HIR types are mirrored as **shallow export structs** rather
+//!   than re-using the full `HirType` / `HirFunction` types — the
+//!   latter hold `Box<Self>` / `Vec<HirStmt>` trees that aren't
+//!   meant to leave the compile session. [`HirTypeRef`] covers the
+//!   shallow subset that user programs actually observe at link
+//!   time.
+//! - `schema_version` is a monotonic integer. Bumping it invalidates
+//!   every previously built `stdlib_meta.bin`. The loader compares
+//!   against [`CURRENT_SCHEMA_VERSION`] and refuses mismatches
+//!   loudly: a `axle.exe` with stale metadata is broken by
+//!   construction.
+//!
+//! Internal split:
+//! - this file: lookups + `empty()` constructor + tests + the
+//!   `exception_class_name` re-export module.
+//! - [`types`][]: every serializable data shape.
+//! - [`defaults`][]: [`StdlibMetadata::with_defaults`].
+
+mod defaults;
+mod types;
+
+pub use types::*;
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+/// Fully-qualified names of stdlib-defined exception classes.
+///
+/// Runtime Rust code (`axle_stdlib/native/marshal.rs`) and HIR-level
+/// exception checks both need to agree on the spelling. Centralising
+/// them here keeps the two sides in lockstep.
+pub mod exception_class_name {
+    pub const IO_EXCEPTION: &str = "std/lang::IOException";
+    pub const FILE_NOT_FOUND: &str = "std/lang::FileNotFoundException";
+    pub const PARSE_EXCEPTION: &str = "std/lang::ParseException";
+    pub const INDEX_OUT_OF_BOUNDS: &str = "std/lang::IndexOutOfBoundsException";
+    pub const ILLEGAL_ARGUMENT: &str = "std/lang::IllegalArgumentException";
+    pub const NULL_POINTER: &str = "std/lang::NullPointerException";
+    pub const ARITHMETIC: &str = "std/lang::ArithmeticException";
+    pub const NO_SUCH_ELEMENT: &str = "std/lang::NoSuchElementException";
+    pub const UNSUPPORTED_OPERATION: &str = "std/lang::UnsupportedOperationException";
+    pub const ILLEGAL_STATE: &str = "std/lang::IllegalStateException";
+}
+
+impl StdlibMetadata {
+    /// Build an empty metadata blob stamped with the current
+    /// schema version. Used as the "no stdlib loaded" fallback
+    /// during tests and when the build-time pipeline isn't wired
+    /// yet.
+    pub fn empty() -> Self {
+        Self {
+            schema_version: CURRENT_SCHEMA_VERSION,
+            modules: Vec::new(),
+            prelude: PreludeSpec::default(),
+            internal_functions: HashMap::new(),
+            class_index: OnceLock::new(),
+        }
+    }
+
+    /// Locate a function by its fully-qualified name. Returns
+    /// `None` if either the module or the function is missing.
+    pub fn lookup_function(&self, module: &str, name: &str) -> Option<&HirFunctionExport> {
+        let m = self.modules.iter().find(|m| m.path == module)?;
+        m.hir.functions.iter().find(|f| f.name == name)
+    }
+
+    /// Locate a user type by module + name.
+    pub fn lookup_type(&self, module: &str, name: &str) -> Option<&HirTypeExport> {
+        let m = self.modules.iter().find(|m| m.path == module)?;
+        m.hir.types.iter().find(|t| t.name == name)
+    }
+
+    /// Locate a class by module + name.
+    pub fn lookup_class(&self, module: &str, name: &str) -> Option<&HirClassExport> {
+        let m = self.modules.iter().find(|m| m.path == module)?;
+        m.hir.classes.iter().find(|c| c.name == name)
+    }
+
+    /// `true` if `name` is auto-visible in every user file without an
+    /// explicit `use` (entry in `[types]` or `[builtin_classes]`).
+    pub fn is_prelude_auto_visible(&self, name: &str) -> bool {
+        self.prelude.types.contains_key(name) || self.prelude.builtin_classes.contains_key(name)
+    }
+
+    /// Walk every module looking for a class matching `name`, and
+    /// return the first match plus the module path. Used by sema
+    /// for unqualified type references after an `import { Foo }` —
+    /// import doesn't carry the module of each symbol, and we'd
+    /// rather not reject the import vs a user type with the same
+    /// name at parse time.
+    pub fn find_class_any_module(&self, name: &str) -> Option<(&str, &HirClassExport)> {
+        let idx = self.class_index.get_or_init(|| {
+            let mut map =
+                HashMap::with_capacity(self.modules.iter().map(|m| m.hir.classes.len()).sum());
+            // Walk in module order so the *first* class with a
+            // given name wins — same shadowing behaviour the
+            // legacy linear scan had.
+            for (mi, m) in self.modules.iter().enumerate() {
+                for (ci, c) in m.hir.classes.iter().enumerate() {
+                    map.entry(c.name.clone()).or_insert((mi, ci));
+                }
+            }
+            map
+        });
+        let (mi, ci) = *idx.get(name)?;
+        let m = self.modules.get(mi)?;
+        let c = m.hir.classes.get(ci)?;
+        Some((m.path.as_str(), c))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> StdlibMetadata {
+        let mut m = StdlibMetadata::empty();
+        m.modules.push(StdlibModule {
+            path: "std/io".to_string(),
+            hir: HirModuleExport {
+                types: vec![HirTypeExport {
+                    name: "File".into(),
+                    kind: HirTypeExportKind::Opaque,
+                }],
+                functions: vec![HirFunctionExport {
+                    name: "println".into(),
+                    params: vec![HirTypeRef::String],
+                    return_type: HirTypeRef::Void,
+                    throws: vec![],
+                    is_native: true,
+                    ffi_symbol: Some("__axle_stdlib_io_println".into()),
+                    visibility: Visibility::Public,
+                }],
+                classes: vec![],
+            },
+        });
+        m.prelude
+            .free_functions
+            .insert("println".into(), QualifiedName::new("std/io", "println"));
+        m.internal_functions.insert(
+            InternalRole::StringConcat,
+            QualifiedName::new("std/io", "__string_concat"),
+        );
+        m
+    }
+
+    #[test]
+    fn empty_metadata_has_current_schema() {
+        let m = StdlibMetadata::empty();
+        assert_eq!(m.schema_version, CURRENT_SCHEMA_VERSION);
+        assert!(m.modules.is_empty());
+        assert!(m.prelude.free_functions.is_empty());
+    }
+
+    #[test]
+    fn roundtrips_through_bincode() {
+        let original = fixture();
+        let bytes = bincode::serialize(&original).expect("serialize");
+        let restored: StdlibMetadata = bincode::deserialize(&bytes).expect("deserialize");
+        assert_eq!(restored.modules.len(), 1);
+        assert_eq!(restored.modules[0].path, "std/io");
+        assert_eq!(
+            restored.prelude.free_functions.get("println").unwrap().name,
+            "println"
+        );
+    }
+
+    #[test]
+    fn lookup_function_finds_known_symbol() {
+        let m = fixture();
+        let f = m.lookup_function("std/io", "println").expect("println");
+        assert_eq!(f.ffi_symbol.as_deref(), Some("__axle_stdlib_io_println"));
+        assert!(f.is_native);
+    }
+
+    #[test]
+    fn lookup_function_misses_return_none() {
+        let m = fixture();
+        assert!(m.lookup_function("std/io", "ghost").is_none());
+        assert!(m.lookup_function("std/ghost", "println").is_none());
+    }
+
+    #[test]
+    fn lookup_type_finds_opaque_file() {
+        let m = fixture();
+        let t = m.lookup_type("std/io", "File").expect("File");
+        assert!(matches!(t.kind, HirTypeExportKind::Opaque));
+    }
+
+    /// `find_class_any_module` must agree with the linear scan
+    /// (which it now caches). Two modules, each declaring a class —
+    /// the lookup picks the first one (shadowing semantics
+    /// preserved) and returns `None` for missing names.
+    #[test]
+    fn find_class_any_module_uses_cached_index() {
+        let mut m = StdlibMetadata::empty();
+        m.modules.push(StdlibModule {
+            path: "std/io".into(),
+            hir: HirModuleExport {
+                types: vec![],
+                functions: vec![],
+                classes: vec![HirClassExport {
+                    name: "File".into(),
+                    fields: vec![],
+                    methods: vec![],
+                    extends: vec![],
+                    implements: vec![],
+                    ctor_params: vec![],
+                    generic_params: vec![],
+                }],
+            },
+        });
+        m.modules.push(StdlibModule {
+            path: "std/net".into(),
+            hir: HirModuleExport {
+                types: vec![],
+                functions: vec![],
+                classes: vec![HirClassExport {
+                    name: "Socket".into(),
+                    fields: vec![],
+                    methods: vec![],
+                    extends: vec![],
+                    implements: vec![],
+                    ctor_params: vec![],
+                    generic_params: vec![],
+                }],
+            },
+        });
+
+        // Hits the cold path (cache miss → build the index).
+        let (path, class) = m.find_class_any_module("Socket").expect("Socket present");
+        assert_eq!(path, "std/net");
+        assert_eq!(class.name, "Socket");
+
+        // Hits the warm path (cache populated).
+        let (path2, class2) = m.find_class_any_module("File").expect("File present");
+        assert_eq!(path2, "std/io");
+        assert_eq!(class2.name, "File");
+
+        // Miss returns None and doesn't panic.
+        assert!(m.find_class_any_module("Ghost").is_none());
+    }
+
+    #[test]
+    fn internal_roles_are_hashable_as_map_keys() {
+        let m = fixture();
+        let qn = m
+            .internal_functions
+            .get(&InternalRole::StringConcat)
+            .unwrap();
+        assert_eq!(qn.module, "std/io");
+        assert_eq!(qn.name, "__string_concat");
+    }
+}

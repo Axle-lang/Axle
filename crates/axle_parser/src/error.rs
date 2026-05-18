@@ -8,6 +8,9 @@ pub struct ParseError {
     pub message: String,
     pub span: Span,
     pub hint: Option<String>,
+    /// Additional labeled spans rendered alongside `span`. Empty for
+    /// single-span diagnostics.
+    pub labels: Vec<(Span, String)>,
 }
 
 impl ParseError {
@@ -16,6 +19,7 @@ impl ParseError {
             message: message.into(),
             span,
             hint: None,
+            labels: Vec::new(),
         }
     }
 
@@ -24,7 +28,15 @@ impl ParseError {
             message: message.into(),
             span,
             hint: Some(hint.into()),
+            labels: Vec::new(),
         }
+    }
+
+    /// Attach a secondary labeled span (e.g. "opening `{` here" on a
+    /// missing-`}` diagnostic).
+    pub fn with_label(mut self, span: Span, label: impl Into<String>) -> Self {
+        self.labels.push((span, label.into()));
+        self
     }
 }
 

@@ -20,7 +20,7 @@ use std::collections::{HashMap, HashSet};
 
 /// One record in a type's field layout.
 #[derive(Debug, Clone)]
-pub struct FieldLayoutEntry {
+pub(crate) struct FieldLayoutEntry {
     pub name: String,
     pub ty: HirType,
     /// Captured from the AST `StructField.visibility` at registration
@@ -31,7 +31,7 @@ pub struct FieldLayoutEntry {
 
 /// One record in a class's method table.
 #[derive(Debug, Clone, Copy)]
-pub struct MethodEntry {
+pub(crate) struct MethodEntry {
     pub method: MethodId,
     pub function: FunctionId,
 }
@@ -50,7 +50,7 @@ pub struct MethodEntry {
 /// module-private to force callers through the typed setters
 /// / lookups (`insert_*` / `lookup_*`).
 #[derive(Default)]
-pub struct IdTable {
+pub(crate) struct IdTable {
     /// Top-level type name → `TypeId`. Populated by the pre-pass in
     /// `build_hir` so declaration order no longer matters.
     types_by_name: HashMap<String, TypeId>,
@@ -246,7 +246,7 @@ impl IdTable {
 /// `SemanticError::duplicate_declaration`, but the categorisation
 /// gives the future diagnostic split a typed handle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConflictKind {
+pub(crate) enum ConflictKind {
     Function,
     Type,
     Global,
@@ -260,7 +260,7 @@ pub enum ConflictKind {
 /// declaration, and consumed by the expression-level type checks
 /// in `hir_builder/expr/`.
 #[derive(Default)]
-pub struct SignatureTable {
+pub(crate) struct SignatureTable {
     /// Field layout for every struct / class TypeId. The entry's
     /// position in the Vec is its HIR `Field.index`.
     pub field_layouts: HashMap<TypeId, Vec<FieldLayoutEntry>>,
@@ -284,7 +284,7 @@ pub struct SignatureTable {
 /// `ctx.naming.<field>` continue to compile. New code should consume
 /// `&IdTable` or `&SignatureTable` directly.
 #[derive(Default)]
-pub struct NamingCache {
+pub(crate) struct NamingCache {
     pub ids: IdTable,
     pub sigs: SignatureTable,
 }

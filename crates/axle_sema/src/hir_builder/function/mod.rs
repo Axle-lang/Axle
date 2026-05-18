@@ -34,7 +34,7 @@ use builder::{resolve_throws, HirFunctionBuilder, KindTemplate};
 
 /// Bundles the class-specific inputs to `convert_method` so the
 /// function stays under the 4-argument limit.
-pub struct MethodCtx<'a> {
+pub(crate) struct MethodCtx<'a> {
     pub class_name: &'a str,
     pub class_type_id: TypeId,
 }
