@@ -33,14 +33,20 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `cg.hir.types.get(id.0 as usize).map(|(_, d)| d)` pattern that
     /// used to sit at every type-dispatch site (~10 occurrences
     /// across `alloc/heap`, `concurrency/thunk`, `expr/rtti`, …).
-    pub(in crate::hir_codegen) fn type_def(&self, id: axle_hir::TypeId) -> Option<&'hir axle_hir::HirTypeDef> {
+    pub(in crate::hir_codegen) fn type_def(
+        &self,
+        id: axle_hir::TypeId,
+    ) -> Option<&'hir axle_hir::HirTypeDef> {
         self.hir.types.get(id.0 as usize).map(|(_, d)| d)
     }
 
     /// Borrow the class definition for `id` when the type id refers
     /// to a `HirTypeDef::Class`. Returns `None` for structs, enums,
     /// interfaces, aliases — or an out-of-range id.
-    pub(in crate::hir_codegen) fn class_def(&self, id: axle_hir::TypeId) -> Option<&'hir axle_hir::HirTypeDef> {
+    pub(in crate::hir_codegen) fn class_def(
+        &self,
+        id: axle_hir::TypeId,
+    ) -> Option<&'hir axle_hir::HirTypeDef> {
         match self.type_def(id) {
             Some(def @ axle_hir::HirTypeDef::Class { .. }) => Some(def),
             _ => None,

@@ -23,7 +23,12 @@ use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType}
 
 use pattern_lower::convert_pattern;
 
-pub(crate) fn check(ctx: &mut LowerCtx, value: &AstExpression, arms: &[MatchArm], span: Span) -> HirExpr {
+pub(crate) fn check(
+    ctx: &mut LowerCtx,
+    value: &AstExpression,
+    arms: &[MatchArm],
+    span: Span,
+) -> HirExpr {
     let scrutinee = convert_expression(ctx, value);
     let scrutinee_ty = scrutinee.ty.clone();
     let hir_arms: Vec<HirMatchArm> = arms

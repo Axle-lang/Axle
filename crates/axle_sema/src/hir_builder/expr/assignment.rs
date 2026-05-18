@@ -109,7 +109,12 @@ pub(crate) fn compound(
     ctx.make_error(span, HirType::Unit)
 }
 
-pub(crate) fn inc_dec(ctx: &mut LowerCtx, target: &AstExpression, op: IncDecOp, span: Span) -> HirExpr {
+pub(crate) fn inc_dec(
+    ctx: &mut LowerCtx,
+    target: &AstExpression,
+    op: IncDecOp,
+    span: Span,
+) -> HirExpr {
     let lv = lvalue::convert(ctx, target);
     let ty = lvalue_type(ctx, &lv);
     // Reject non-numeric operands. `Error` is the post-error

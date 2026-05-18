@@ -21,7 +21,12 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck};
 
-pub(crate) fn cast(ctx: &mut LowerCtx, inner: &AstExpression, target: &AxleType, span: Span) -> HirExpr {
+pub(crate) fn cast(
+    ctx: &mut LowerCtx,
+    inner: &AstExpression,
+    target: &AxleType,
+    span: Span,
+) -> HirExpr {
     let source = convert_expression(ctx, inner);
     let to = resolve_type(ctx, target, span);
     // User↔User goes through a hierarchy-aware classifier first so

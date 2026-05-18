@@ -11,7 +11,13 @@ use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{BitOp, HirBitBinary, HirExpr, HirExprKind, HirType};
 
-pub(crate) fn check(ctx: &mut LowerCtx, op: BitOp, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
+pub(crate) fn check(
+    ctx: &mut LowerCtx,
+    op: BitOp,
+    lhs: HirExpr,
+    rhs: HirExpr,
+    span: Span,
+) -> HirExpr {
     if !is_integer_or_deferred(&lhs.ty) || !is_integer_or_deferred(&rhs.ty) {
         let lhs_p = ctx.pretty_type(&lhs.ty);
         let rhs_p = ctx.pretty_type(&rhs.ty);

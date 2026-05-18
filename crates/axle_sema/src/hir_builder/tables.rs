@@ -303,7 +303,11 @@ impl NamingCache {
 /// Free-function version of [`NamingCache::resolve_user_type`] for
 /// call sites that hold the sub-tables borrowed separately
 /// (e.g. `types::ResolveCtx`).
-pub(crate) fn resolve_user_type_in(ids: &IdTable, sigs: &SignatureTable, name: &str) -> Option<HirType> {
+pub(crate) fn resolve_user_type_in(
+    ids: &IdTable,
+    sigs: &SignatureTable,
+    name: &str,
+) -> Option<HirType> {
     ids.lookup_type(name).map(|id| {
         if sigs.class_type_ids.contains(&id) {
             HirType::HeapOwned(Box::new(HirType::User(id)))

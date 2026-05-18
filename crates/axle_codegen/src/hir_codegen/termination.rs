@@ -30,7 +30,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// lowered. Fails with `CodegenError::Internal` if no block
     /// is positioned — a programming error, not a user-facing
     /// one.
-    pub(in crate::hir_codegen) fn current_function(&self) -> Result<FunctionValue<'ctx>, CodegenError> {
+    pub(in crate::hir_codegen) fn current_function(
+        &self,
+    ) -> Result<FunctionValue<'ctx>, CodegenError> {
         self.mcg
             .builder
             .get_insert_block()
