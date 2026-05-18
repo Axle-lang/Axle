@@ -710,6 +710,12 @@ pub mod symbol {
     pub const SHARED_ALLOC: &str = "axle_shared_alloc";
     pub const SHARED_FREE: &str = "axle_shared_free";
 
+    /// Free the libc-allocated buffer behind an owned `AxleString`
+    /// (the `from_rust`-shaped return of a `#[axle_native]` shim).
+    /// Codegen emits a call to this symbol at the scope-exit of
+    /// every binding that received such an owned string.
+    pub const STRING_FREE: &str = "axle_string_free";
+
     // Synchronization.
     pub const MUTEX_LOCK: &str = "axle_mutex_lock";
     pub const MUTEX_UNLOCK: &str = "axle_mutex_unlock";
