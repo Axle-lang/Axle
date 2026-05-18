@@ -50,19 +50,10 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
         .mcg
         .builder
         .build_load(storage_ty, gep, labels::LL_IDX_LOAD)?;
-    // When the array element is a Bool stored as i8, stamp
-    // `!range !{i8 0, i8 2}` so LLVM knows the load produces 0 or
-    // 1 only — feeds zext/cmp folding downstream.
-    if matches!(result_ty, axle_hir::HirType::Bool) {
-        super::super::optimization::range_md::attach_bool_storage_range(cg.context, raw);
-    }
-    // Same trick for `Char` (i32) — valid Unicode scalars live in
-    // `[0, 0x110000)`, tighter than what LLVM infers from `i32`
-    // alone. Helps fold downstream `c < N` comparisons and lets the
-    // backend prove range-narrowing casts redundant.
-    if matches!(result_ty, axle_hir::HirType::Char) {
-        super::super::optimization::range_md::attach_char_range(cg.context, raw);
-    }
+    // Attach the `!range` implied by the HIR element type (Bool → i8
+    // [0,2) ; Char → i32 [0,0x110000)). The dispatcher is the single
+    // source of bounds — bool/char no longer hand-wired here.
+    super::super::optimization::range_md::attach_for_hir_load(cg.context, raw, result_ty);
     // TBAA: the array-element load aliases only other accesses to
     // the same primitive class.
     cg.mcg.tbaa.attach_load(cg.context, raw, result_ty);

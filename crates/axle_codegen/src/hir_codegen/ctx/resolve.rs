@@ -33,14 +33,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `cg.hir.types.get(id.0 as usize).map(|(_, d)| d)` pattern that
     /// used to sit at every type-dispatch site (~10 occurrences
     /// across `alloc/heap`, `concurrency/thunk`, `expr/rtti`, …).
-    pub(crate) fn type_def(&self, id: axle_hir::TypeId) -> Option<&'hir axle_hir::HirTypeDef> {
+    pub(in crate::hir_codegen) fn type_def(&self, id: axle_hir::TypeId) -> Option<&'hir axle_hir::HirTypeDef> {
         self.hir.types.get(id.0 as usize).map(|(_, d)| d)
     }
 
     /// Borrow the class definition for `id` when the type id refers
     /// to a `HirTypeDef::Class`. Returns `None` for structs, enums,
     /// interfaces, aliases — or an out-of-range id.
-    pub(crate) fn class_def(&self, id: axle_hir::TypeId) -> Option<&'hir axle_hir::HirTypeDef> {
+    pub(in crate::hir_codegen) fn class_def(&self, id: axle_hir::TypeId) -> Option<&'hir axle_hir::HirTypeDef> {
         match self.type_def(id) {
             Some(def @ axle_hir::HirTypeDef::Class { .. }) => Some(def),
             _ => None,
@@ -51,7 +51,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Single source of truth so call-sites can stop duplicating the
     /// bounds-checked `self.mcg.functions.get(id.0 as usize).copied()`
     /// pattern.
-    pub(crate) fn resolve_function(
+    pub(in crate::hir_codegen) fn resolve_function(
         &self,
         id: axle_hir::FunctionId,
     ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
@@ -65,7 +65,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Resolve `(class TypeId, MethodId)` to its LLVM `FunctionValue`
     /// by reading the class's method list via `TypeIndices.class_defs`
     /// — O(1).
-    pub(crate) fn resolve_method(
+    pub(in crate::hir_codegen) fn resolve_method(
         &self,
         class: axle_hir::TypeId,
         method: axle_hir::MethodId,
@@ -77,7 +77,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// underlying `FunctionId`. Lets call-site lowering pass it to
     /// `lower_llvm_call` so the `may_throw` skip-check optimisation
     /// works on method dispatch.
-    pub(crate) fn resolve_method_with_id(
+    pub(in crate::hir_codegen) fn resolve_method_with_id(
         &self,
         class: axle_hir::TypeId,
         method: axle_hir::MethodId,
@@ -111,7 +111,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `"lvalue"`, `"index receiver"`, …) — it surfaces in the
     /// internal-error message so a sema bug that ships an unbound
     /// `LocalId` still points at the offending lowering pass.
-    pub(crate) fn resolve_local(
+    pub(in crate::hir_codegen) fn resolve_local(
         &self,
         id: LocalId,
         ctx: &str,
@@ -126,7 +126,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Look up a param binding's [`ParamSlot`] by [`ParamId`].
     /// See [`Self::resolve_local`] for the rationale.
-    pub(crate) fn resolve_param(
+    pub(in crate::hir_codegen) fn resolve_param(
         &self,
         id: ParamId,
         ctx: &str,

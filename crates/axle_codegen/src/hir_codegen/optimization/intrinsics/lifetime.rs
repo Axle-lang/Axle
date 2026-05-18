@@ -75,7 +75,7 @@ fn intr_end<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> FunctionValu
 /// rejects. Stack-colouring still benefits from the `-1` form: the
 /// pass uses lifetime markers to bound *when* the slot is live, not
 /// to know its exact size.
-pub(crate) fn emit_start<'ctx>(
+pub(in crate::hir_codegen) fn emit_start<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
     builder: &inkwell::builder::Builder<'ctx>,
@@ -91,7 +91,7 @@ pub(crate) fn emit_start<'ctx>(
 
 /// Emit `llvm.lifetime.end(i64 -1, ptr)`. Symmetric counterpart to
 /// [`emit_start`].
-pub(crate) fn emit_end<'ctx>(
+pub(in crate::hir_codegen) fn emit_end<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
     builder: &inkwell::builder::Builder<'ctx>,

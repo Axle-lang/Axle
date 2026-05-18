@@ -11,32 +11,32 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// The default opaque LLVM pointer type (`ptr` in textual IR).
     /// Centralises the `self.context.ptr_type(AddressSpace::default())`
     /// chain so every site that just wants "a pointer" reads the same.
-    pub(crate) fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
+    pub(in crate::hir_codegen) fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
         self.context.ptr_type(inkwell::AddressSpace::default())
     }
 
     /// The canonical placeholder value for `HirType::Unit`. Unit is
     /// size-1 at the HIR level (to keep expression slots populated),
     /// so any site that needs "a zero of Unit" uses an `i8 0`.
-    pub(crate) fn unit_placeholder(&self) -> inkwell::values::BasicValueEnum<'ctx> {
+    pub(in crate::hir_codegen) fn unit_placeholder(&self) -> inkwell::values::BasicValueEnum<'ctx> {
         self.context.i8_type().const_zero().into()
     }
 
     /// LLVM `i1` constant for a bool literal.
-    pub(crate) fn const_bool(&self, b: bool) -> inkwell::values::IntValue<'ctx> {
+    pub(in crate::hir_codegen) fn const_bool(&self, b: bool) -> inkwell::values::IntValue<'ctx> {
         self.context.bool_type().const_int(b as u64, false)
     }
 
     /// LLVM `i32 0` — the first GEP index on array / struct address
     /// computations.
-    pub(crate) fn const_i32_zero(&self) -> inkwell::values::IntValue<'ctx> {
+    pub(in crate::hir_codegen) fn const_i32_zero(&self) -> inkwell::values::IntValue<'ctx> {
         self.context.i32_type().const_zero()
     }
 
     /// Extract the basic value returned by a runtime / user call,
     /// escalating to `CodegenError::Internal(msg)` when the callee
     /// actually returned `void`.
-    pub(crate) fn call_basic_value(
+    pub(in crate::hir_codegen) fn call_basic_value(
         &self,
         site: inkwell::values::CallSiteValue<'ctx>,
         msg: impl Into<String>,
@@ -53,7 +53,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 /// returns a [`ValueKind`] enum; centralising the match keeps every
 /// codegen site reading "did this call produce a value?" the same
 /// way.
-pub(crate) fn call_site_basic<'ctx>(
+pub(in crate::hir_codegen) fn call_site_basic<'ctx>(
     site: inkwell::values::CallSiteValue<'ctx>,
 ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
     use inkwell::values::ValueKind;
@@ -68,9 +68,9 @@ pub(crate) fn call_site_basic<'ctx>(
 /// `None` when it's a basic block (used by branch / phi instructions
 /// that we never inspect this way). inkwell 0.9 swapped the
 /// `Either<BasicValueEnum, BasicBlock>` shape for an `Operand` enum.
-pub(crate) fn operand_value<'ctx>(
-    op: inkwell::values::Operand<'ctx>,
-) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+pub(in crate::hir_codegen) fn operand_value(
+    op: inkwell::values::Operand,
+) -> Option<inkwell::values::BasicValueEnum> {
     match op {
         inkwell::values::Operand::Value(v) => Some(v),
         inkwell::values::Operand::Block(_) => None,

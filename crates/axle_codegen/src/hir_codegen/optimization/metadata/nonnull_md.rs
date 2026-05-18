@@ -31,7 +31,11 @@ fn pointer_is_nonnull(ty: &HirType) -> bool {
 
 /// Stamp `!nonnull !{}` on `inst` when the HIR pointer type guarantees
 /// non-null. No-op for `Nullable<T>` and primitives.
-pub(crate) fn attach<'ctx>(context: &'ctx Context, inst: InstructionValue<'ctx>, ty: &HirType) {
+pub(in crate::hir_codegen) fn attach<'ctx>(
+    context: &'ctx Context,
+    inst: InstructionValue<'ctx>,
+    ty: &HirType,
+) {
     if !pointer_is_nonnull(ty) {
         return;
     }
@@ -43,7 +47,7 @@ pub(crate) fn attach<'ctx>(context: &'ctx Context, inst: InstructionValue<'ctx>,
 /// Convenience: when `value` is a freshly-loaded pointer, attach
 /// `!nonnull` if the originating HIR type guarantees non-null. No-op
 /// for non-Load instructions, non-pointer values, and Nullable types.
-pub(crate) fn attach_to_load_value<'ctx>(
+pub(in crate::hir_codegen) fn attach_to_load_value<'ctx>(
     context: &'ctx Context,
     value: BasicValueEnum<'ctx>,
     ty: &HirType,

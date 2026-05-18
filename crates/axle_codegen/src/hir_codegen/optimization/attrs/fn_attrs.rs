@@ -38,7 +38,11 @@ const INLINE_HINT_STMT_THRESHOLD: usize = 5;
 ///     the resume thunk, not the entry function;
 ///   - trivial functions already carry `alwaysinline` (a strict
 ///     superset of `inlinehint`).
-pub(crate) fn apply<'ctx>(context: &'ctx Context, llvm_fn: FunctionValue<'ctx>, f: &HirFunction) {
+pub(in crate::hir_codegen) fn apply<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    f: &HirFunction,
+) {
     if f.is_native || f.is_async {
         return;
     }

@@ -93,7 +93,7 @@ impl<'ctx> TryScope<'ctx> {
     /// into the matching catch" sequence — used by direct in-scope
     /// `throw`, by the post-call polling unwind path, and by the
     /// rethrow tail when an outer try-scope is on the stack.
-    pub(crate) fn store_and_branch<'hir>(
+    pub(in crate::hir_codegen) fn store_and_branch<'hir>(
         &self,
         cg: &super::ProgramCodegen<'ctx, 'hir>,
         value: PointerValue<'ctx>,
@@ -157,7 +157,7 @@ impl<'ctx> BindingState<'ctx> {
     /// Wipe every field back to `Default` between functions.
     #[allow(dead_code)] // wired for symmetry with the other sub-structs; bulk
                         // reset_per_function_state currently uses `EmitState::default()`.
-    pub(crate) fn reset(&mut self) {
+    pub(in crate::hir_codegen) fn reset(&mut self) {
         *self = Self::default();
     }
 }
@@ -192,7 +192,7 @@ impl<'ctx> ScopeStacks<'ctx> {
     /// Reset every stack to empty.
     #[allow(dead_code)] // wired for symmetry with BindingState/BlockCaches; bulk
                         // reset_per_function_state currently uses `EmitState::default()`.
-    pub(crate) fn reset(&mut self) {
+    pub(in crate::hir_codegen) fn reset(&mut self) {
         self.loop_stack.clear();
         self.defer_stack.clear();
         self.try_catch_stack.clear();
@@ -205,7 +205,7 @@ impl<'ctx> ScopeStacks<'ctx> {
     /// `ProgramCodegen::assert_per_function_state_clean` so the
     /// "no leaked frames between fns" invariant lives next to the
     /// stacks themselves.
-    pub(crate) fn assert_clean(&self) {
+    pub(in crate::hir_codegen) fn assert_clean(&self) {
         debug_assert!(
             self.loop_stack.is_empty(),
             "loop_stack leaked across functions: {} frame(s) still pending",
@@ -301,7 +301,7 @@ impl<'ctx> BlockCaches<'ctx> {
     /// beginning of `emit_body`.
     #[allow(dead_code)] // wired for symmetry with the other sub-structs; bulk
                         // reset_per_function_state currently uses `EmitState::default()`.
-    pub(crate) fn reset(&mut self) {
+    pub(in crate::hir_codegen) fn reset(&mut self) {
         *self = Self::default();
     }
 }
@@ -357,7 +357,7 @@ impl ArithCacheKey {
     /// Stable u8 tag for an [`axle_hir::ArithOp`] — co-located with the
     /// cache key so adding a new variant fails to compile here rather
     /// than silently producing collisions in the CSE table.
-    pub(crate) fn op_tag(op: axle_hir::ArithOp) -> u8 {
+    pub(in crate::hir_codegen) fn op_tag(op: axle_hir::ArithOp) -> u8 {
         match op {
             axle_hir::ArithOp::Add => 0,
             axle_hir::ArithOp::Sub => 1,
@@ -368,7 +368,7 @@ impl ArithCacheKey {
     }
 
     /// Build a cache key from `(op, lhs_id, rhs_id)`.
-    pub(crate) fn for_op(op: axle_hir::ArithOp, lhs_id: u64, rhs_id: u64) -> Self {
+    pub(in crate::hir_codegen) fn for_op(op: axle_hir::ArithOp, lhs_id: u64, rhs_id: u64) -> Self {
         Self {
             op_tag: Self::op_tag(op),
             lhs_id,

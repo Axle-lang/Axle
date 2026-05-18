@@ -63,7 +63,7 @@ const KIND_PROF: &str = "prof";
 /// metadata layer rejects the attachment (e.g. the instruction is
 /// no longer a terminator); errors are non-fatal — the branch stays
 /// valid, just unannotated.
-pub(crate) fn attach<'ctx>(
+pub(in crate::hir_codegen) fn attach<'ctx>(
     context: &'ctx Context,
     branch_inst: InstructionValue<'ctx>,
     profile: BranchProfile,

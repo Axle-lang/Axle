@@ -27,14 +27,14 @@ use axle_hir::{HirLValue, HirType};
 /// (`assignment::assign`, `assignment::compound`,
 /// `assignment::inc_dec`) ask this before invoking
 /// [`widen_to_storage`].
-pub(crate) fn is_array_element_target(lv: &HirLValue) -> bool {
+pub(in crate::hir_codegen) fn is_array_element_target(lv: &HirLValue) -> bool {
     matches!(lv, HirLValue::Index { .. })
 }
 use inkwell::values::BasicValueEnum;
 
 /// Convert a value loaded from an array slot back to its HIR shape.
 /// Currently a `trunc i8 → i1` for `Bool`; pass-through otherwise.
-pub(crate) fn narrow_to_hir<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn narrow_to_hir<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
     target: &HirType,
@@ -65,7 +65,7 @@ pub(crate) fn narrow_to_hir<'ctx, 'hir>(
 /// operand directly. Skips an emitted `zext i1 → i8` instruction
 /// that LLVM-O0 would otherwise carry through to the binary, and
 /// drops the dead trunc once nothing else uses it.
-pub(crate) fn widen_to_storage<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn widen_to_storage<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
     elem_ty: &HirType,

@@ -29,4 +29,4 @@
 pub(crate) mod dispatch;
 pub(crate) mod unwind_chain;
 
-pub(crate) use dispatch::emit_cleanup;
+pub(in crate::hir_codegen) use dispatch::emit_cleanup;

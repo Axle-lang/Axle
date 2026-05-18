@@ -157,6 +157,21 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // `axle_shared_alloc` — refcounted-heap counterpart of malloc.
+    // Returns a fresh, noalias user pointer (the runtime allocates
+    // header + payload via std::alloc::alloc and hands back the
+    // payload offset, so two distinct calls never alias). Never
+    // unwinds; never frees caller-visible memory.
+    (
+        sym::SHARED_ALLOC,
+        RuntimeAttrSet {
+            nounwind: true,
+            returns_noalias: true,
+            nofree: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
 ];
 
 /// Identity row used to spell out partial table entries via
@@ -173,7 +188,11 @@ const STUB: RuntimeAttrSet = RuntimeAttrSet {
 
 /// Apply the catalogued attribute set for `symbol`. No-op when the
 /// symbol is absent from [`CATALOG`].
-pub(crate) fn apply<'ctx>(context: &'ctx Context, symbol: &str, fn_val: FunctionValue<'ctx>) {
+pub(in crate::hir_codegen) fn apply<'ctx>(
+    context: &'ctx Context,
+    symbol: &str,
+    fn_val: FunctionValue<'ctx>,
+) {
     let Some(set) = CATALOG.iter().find(|(s, _)| *s == symbol).map(|(_, a)| *a) else {
         return;
     };

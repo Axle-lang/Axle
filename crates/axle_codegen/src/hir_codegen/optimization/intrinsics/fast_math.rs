@@ -44,7 +44,7 @@ const FMF_FAST_ALL: u32 = FMF_ALLOW_REASSOC
     | FMF_APPROX_FUNC;
 
 /// Map an [`FpMode`] to the LLVM fast-math flag bundle.
-pub(crate) fn flags_for(mode: FpMode) -> u32 {
+pub(in crate::hir_codegen) fn flags_for(mode: FpMode) -> u32 {
     match mode {
         FpMode::Strict => 0,
         FpMode::Contract => FMF_ALLOW_CONTRACT,
@@ -56,7 +56,7 @@ pub(crate) fn flags_for(mode: FpMode) -> u32 {
 /// underlying instruction. Silently no-ops when the value isn't a
 /// genuine LLVM instruction (constants don't accept fast-math
 /// flags) — same conservative shape as `loops::metadata`.
-pub(crate) fn apply_to_float(value: FloatValue<'_>, mode: FpMode) {
+pub(in crate::hir_codegen) fn apply_to_float(value: FloatValue<'_>, mode: FpMode) {
     let flags = flags_for(mode);
     if flags == 0 {
         return;
@@ -78,7 +78,7 @@ pub(crate) fn apply_to_float(value: FloatValue<'_>, mode: FpMode) {
 /// callers that pass a generic value (post-coerce float ops) can
 /// use this without the explicit float-type narrowing.
 #[allow(dead_code)]
-pub(crate) fn apply_to_basic(value: BasicValueEnum<'_>, mode: FpMode) {
+pub(in crate::hir_codegen) fn apply_to_basic(value: BasicValueEnum<'_>, mode: FpMode) {
     if let BasicValueEnum::FloatValue(fv) = value {
         apply_to_float(fv, mode);
     }
@@ -87,7 +87,7 @@ pub(crate) fn apply_to_basic(value: BasicValueEnum<'_>, mode: FpMode) {
 /// Stamp directly on an [`InstructionValue`] when the caller
 /// already holds one (e.g. `build_float_compare` returns an
 /// `IntValue` whose owning instruction is the fcmp).
-pub(crate) fn apply_to_instruction(inst: InstructionValue<'_>, mode: FpMode) {
+pub(in crate::hir_codegen) fn apply_to_instruction(inst: InstructionValue<'_>, mode: FpMode) {
     let flags = flags_for(mode);
     if flags == 0 {
         return;

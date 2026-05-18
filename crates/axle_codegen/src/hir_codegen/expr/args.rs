@@ -24,7 +24,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `BasicMetadataValueEnum` shape `Builder::build_call`
     /// expects. Single allocation with `Vec::with_capacity` so
     /// repeated `push` doesn't grow the vec.
-    pub(crate) fn lower_args(
+    pub(in crate::hir_codegen) fn lower_args(
         &mut self,
         args: &[HirExpr],
     ) -> Result<Vec<BasicMetadataValueEnum<'ctx>>, CodegenError> {
@@ -38,7 +38,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Variant that prepends one already-lowered value before the
     /// args — typical for method calls where the receiver is
     /// supplied separately and threaded as the first slot.
-    pub(crate) fn lower_args_prepended(
+    pub(in crate::hir_codegen) fn lower_args_prepended(
         &mut self,
         first: BasicValueEnum<'ctx>,
         args: &[HirExpr],

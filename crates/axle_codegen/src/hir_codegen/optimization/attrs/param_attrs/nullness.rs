@@ -19,7 +19,7 @@ use inkwell::values::FunctionValue;
 
 /// Apply `nonnull` / `noundef` to every parameter that supports them.
 /// No-op when the LLVM build doesn't expose either attribute kind id.
-pub(crate) fn apply<'ctx>(
+pub(in crate::hir_codegen) fn apply<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     params: &[HirParameter],

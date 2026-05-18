@@ -25,7 +25,7 @@ const KIND_ALIGN: &str = "align";
 /// but the helper is ready for the first emission site to land
 /// without a round-trip through review.
 #[allow(dead_code)]
-pub(crate) fn attach<'ctx>(
+pub(in crate::hir_codegen) fn attach<'ctx>(
     context: &'ctx Context,
     inst: InstructionValue<'ctx>,
     alignment_bytes: u32,

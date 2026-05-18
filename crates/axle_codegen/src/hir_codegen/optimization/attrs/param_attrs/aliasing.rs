@@ -24,7 +24,7 @@ use inkwell::values::FunctionValue;
 /// accepts `own<i32>` even though the LLVM lowering loses the
 /// information — same convention as `param_attrs::apply` for the
 /// legacy `@noalias`).
-pub(crate) fn apply<'ctx>(
+pub(in crate::hir_codegen) fn apply<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     params: &[HirParameter],

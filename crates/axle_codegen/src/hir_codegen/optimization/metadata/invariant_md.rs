@@ -40,7 +40,7 @@ const KIND_INVARIANT_LOAD: &str = "invariant.load";
 /// re-stored) so LLVM may CSE / hoist the tag fetch across
 /// repeated `is T` checks.
 #[allow(dead_code)]
-pub(crate) fn attach<'ctx>(context: &'ctx Context, inst: InstructionValue<'ctx>) {
+pub(in crate::hir_codegen) fn attach<'ctx>(context: &'ctx Context, inst: InstructionValue<'ctx>) {
     let kind = context.get_kind_id(KIND_INVARIANT_LOAD);
     let node = context.metadata_node(&[]);
     inst.set_metadata(node, kind).ok();
@@ -50,7 +50,10 @@ pub(crate) fn attach<'ctx>(context: &'ctx Context, inst: InstructionValue<'ctx>)
 /// `!invariant.load` on the underlying instruction. No-op for
 /// constants, GEPs, or anything that didn't come straight out of a
 /// `load`. Mirrors the safety pattern used by `range_md::attach_*`.
-pub(crate) fn attach_to_load_value<'ctx>(context: &'ctx Context, value: BasicValueEnum<'ctx>) {
+pub(in crate::hir_codegen) fn attach_to_load_value<'ctx>(
+    context: &'ctx Context,
+    value: BasicValueEnum<'ctx>,
+) {
     let inst = match value {
         BasicValueEnum::IntValue(v) => v.as_instruction(),
         BasicValueEnum::FloatValue(v) => v.as_instruction(),

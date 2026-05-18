@@ -13,7 +13,7 @@
 //! stamp and applies the matching LLVM attribute — no HIR-shape
 //! inspection — "codegen reads, sema decides".
 
-use super::super::ctx::attr;
+use super::super::super::ctx::attr;
 use axle_hir::{HirFunction, InlineHint};
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;

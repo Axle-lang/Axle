@@ -108,7 +108,7 @@ pub(crate) struct TbaaTree<'ctx> {
 }
 
 impl<'ctx> TbaaTree<'ctx> {
-    pub(crate) fn new(context: &'ctx Context) -> Self {
+    pub(in crate::hir_codegen) fn new(context: &'ctx Context) -> Self {
         let root_name = context.metadata_string(TBAA_ROOT_NAME);
         let root = context.metadata_node(&[root_name.into()]);
         Self {
@@ -143,7 +143,7 @@ impl<'ctx> TbaaTree<'ctx> {
     /// Stamp `!tbaa` on the load instruction backing `value`. No-op
     /// when `value` is not a Load result or when the HIR type maps
     /// to `Unknown`. Mirrors the safety pattern of `range_md`.
-    pub(crate) fn attach_load(
+    pub(in crate::hir_codegen) fn attach_load(
         &mut self,
         context: &'ctx Context,
         value: BasicValueEnum<'ctx>,
@@ -175,7 +175,7 @@ impl<'ctx> TbaaTree<'ctx> {
     /// passes the store's `InstructionValue` directly because
     /// inkwell's `build_store` returns it (no need to round-trip
     /// through `BasicValueEnum`).
-    pub(crate) fn attach_store(
+    pub(in crate::hir_codegen) fn attach_store(
         &mut self,
         context: &'ctx Context,
         store_inst: inkwell::values::InstructionValue<'ctx>,
