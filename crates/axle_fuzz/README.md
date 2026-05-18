@@ -1,0 +1,109 @@
+# axle-fuzz
+
+Coverage-guided fuzz harnesses for the Axle front-end. Excluded from
+the parent workspace because `libfuzzer-sys` is nightly-only.
+
+## One-time setup
+
+```bash
+rustup install nightly
+cargo install cargo-fuzz
+```
+
+LLVM 18 + lld are already required by the main build; nothing extra
+beyond the nightly toolchain.
+
+## Seed the corpus
+
+The targets converge orders of magnitude faster when bootstrapped
+from inputs that already exercise diverse pipeline paths. Seed once
+from the existing samples (idempotent):
+
+```bash
+bash seed_corpus.sh
+```
+
+This populates `corpus/<target>/` with every `.axle` file under
+`tests/samples/{compile_pass,compile_fail}/`. cargo-fuzz dedupes by
+hash, so re-running is safe.
+
+## Run
+
+From this directory (`crates/axle_fuzz/`):
+
+```bash
+cargo +nightly fuzz run fuzz_lexer              # tokenize only — fastest, ~10x throughput vs parse
+cargo +nightly fuzz run fuzz_parse              # lex + parse, panics / stack overflow
+cargo +nightly fuzz run fuzz_sema               # lex + parse + sema, panics in analysis
+cargo +nightly fuzz run fuzz_codegen            # full pipeline + module.verify()
+cargo +nightly fuzz run fuzz_hir_meta_roundtrip # bincode roundtrip for StdlibMetadata
+```
+
+The runner stays in the foreground; press `Ctrl-C` to stop. Corpus
+and reproducers land under `corpus/<target>/` and `artifacts/<target>/`
+(both gitignored).
+
+## Targets
+
+| target                      | gates on                                | exercises                          |
+|-----------------------------|-----------------------------------------|------------------------------------|
+| `fuzz_lexer`                | utf-8 bytes                             | `tokenize` + span-validity asserts |
+| `fuzz_parse`                | utf-8 bytes                             | lexer + parser                     |
+| `fuzz_sema`                 | utf-8 + lex ok + parse ok               | full sema pipeline                 |
+| `fuzz_codegen`              | utf-8 + lex + parse + sema all clean    | full codegen + `module.verify()`   |
+| `fuzz_hir_meta_roundtrip`   | raw bytes                               | `StdlibMetadata` bincode roundtrip |
+
+`fuzz_codegen` is the harshest contract: a *sema-clean* HIR that
+emits LLVM IR but fails `module.verify()` is a backend bug. The
+target asserts on verify failure so cargo-fuzz captures the input as
+a reproducer.
+
+`fuzz_hir_meta_roundtrip` seeds from `target/**/build/*/out/*_meta.bin`
+— run `cargo build --workspace` once before the seed script to have
+real metadata blobs to mutate.
+
+## Stable-side smoke test
+
+`crates/axle_parser/tests/fuzz_smoke.rs` runs a 1k-iteration
+deterministic random-bytes loop through `tokenize` + `parse_program`
+on every `cargo test --workspace`. Same panic contract as the
+libfuzzer targets, no nightly required, ~500 ms. Catches the easiest
+regressions on every PR. The libfuzzer targets above are the
+heavy-duty coverage-guided complement.
+
+## CI
+
+`.gitlab/ci/fuzz.yml` defines five jobs (`fuzz:lexer`, `fuzz:parse`,
+`fuzz:sema`, `fuzz:codegen`, `fuzz:hir_meta_roundtrip`) gated on
+`$CI_PIPELINE_SOURCE == "schedule"` or `$RUN_FUZZ == "true"`. Each
+gets `FUZZ_MAX_TOTAL_TIME` seconds of libfuzzer time (default 180s)
+plus a 20-minute hard CI timeout.
+
+Set up the recurring run from **Settings → CI/CD → Schedules** in
+the GitLab UI; the schedule provides the `CI_PIPELINE_SOURCE`
+condition. For a one-shot run, hit **Build → Pipelines → Run
+pipeline** and add `RUN_FUZZ=true` as a variable (with optional
+`FUZZ_MAX_TOTAL_TIME` override).
+
+Artifacts (the failing input under `artifacts/<target>/`) are
+uploaded on failure with a 30-day retention.
+
+Add a new target by:
+
+1. Creating `fuzz_targets/<name>.rs` with a `fuzz_target!(...)` body.
+2. Appending a `[[bin]]` entry to `Cargo.toml`.
+
+## Reproducing a crash
+
+`cargo fuzz run` writes the failing input to
+`artifacts/<target>/crash-<sha>`. Replay it deterministically:
+
+```bash
+cargo +nightly fuzz run fuzz_parse artifacts/fuzz_parse/crash-XXXX
+```
+
+Or minimise:
+
+```bash
+cargo +nightly fuzz tmin fuzz_parse artifacts/fuzz_parse/crash-XXXX
+```

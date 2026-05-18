@@ -19,7 +19,7 @@ fn multi_alloc_then_reset_then_realloc() {
         let p = axle_arena_allocate(64);
         assert!(!p.is_null(), "axle_arena_allocate(64) returned null");
         assert!(
-            (p as usize) % 16 == 0,
+            (p as usize).is_multiple_of(16),
             "axle_arena_allocate must return 16-byte-aligned pointers; got {:p}",
             p,
         );

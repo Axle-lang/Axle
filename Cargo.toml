@@ -17,6 +17,12 @@ members = [
     "crates/axle_bench",
     "crates/axle_doc",
 ]
+# Nightly-only cargo-fuzz crate — see crates/axle_fuzz/README.md.
+# Kept outside the workspace so `cargo build --workspace` on stable
+# doesn't try to pull `libfuzzer-sys`.
+exclude = [
+    "crates/axle_fuzz",
+]
 
 [workspace.package]
 version = "0.1.0"

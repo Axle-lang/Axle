@@ -20,6 +20,7 @@ stages:
   - build
   - package
   - release
+  - fuzz
 
 default:
   image: $CI_REGISTRY_IMAGE/ci:latest
@@ -104,3 +105,4 @@ include:
   - local: .gitlab/ci/publish.yml
   - local: .gitlab/ci/release.yml
   - local: .gitlab/ci/pages.yml
+  - local: .gitlab/ci/fuzz.yml

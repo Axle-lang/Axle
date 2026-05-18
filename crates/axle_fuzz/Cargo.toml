@@ -1,0 +1,64 @@
+[package]
+name = "axle-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Excluded from the parent workspace via `[workspace] exclude` so the
+# nightly-only `libfuzzer-sys` dep doesn't leak into stable `cargo
+# build --workspace`. Explicit empty `[workspace]` here pins the
+# resolver to this crate alone.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+axle_lexer = { path = "../axle_lexer" }
+axle_parser = { path = "../axle_parser" }
+axle_sema = { path = "../axle_sema" }
+axle_hir = { path = "../axle_hir" }
+axle_codegen = { path = "../axle_codegen" }
+axle_stdlib = { path = "../axle_stdlib" }
+axle_runtime = { path = "../axle_runtime" }
+inkwell = { version = "0.9", features = ["llvm18-1"] }
+bincode = "1.3"
+
+[[bin]]
+name = "fuzz_lexer"
+path = "fuzz_targets/fuzz_lexer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_parse"
+path = "fuzz_targets/fuzz_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_sema"
+path = "fuzz_targets/fuzz_sema.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_codegen"
+path = "fuzz_targets/fuzz_codegen.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_hir_meta_roundtrip"
+path = "fuzz_targets/fuzz_hir_meta_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1
