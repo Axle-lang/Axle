@@ -167,6 +167,16 @@ pub extern "C" fn axle_shared_free(user_ptr: *mut u8, size: usize) {
     if user_ptr.is_null() {
         return;
     }
+    // Dev-only: catch a free called with the wrong base pointer
+    // (anything not 16-byte aligned can't have come from
+    // `axle_shared_alloc`). Cheaper than threading the size into
+    // the header for runtime cross-check.
+    debug_assert!(
+        (user_ptr as usize).is_multiple_of(ALIGN),
+        "axle_shared_free: user_ptr {:p} not {}-byte aligned",
+        user_ptr,
+        ALIGN,
+    );
     // SAFETY: `user_ptr` originated from `axle_shared_alloc(size)`, so the
     // matching layout was already validated there — `layout_for` cannot
     // fail here without the caller having passed a size that never came

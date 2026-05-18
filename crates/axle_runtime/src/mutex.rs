@@ -81,7 +81,15 @@ fn axle_thread_id() -> u64 {
     thread_local! {
         static TID: u64 = {
             static NEXT: AtomicU64 = AtomicU64::new(1);
-            NEXT.fetch_add(1, Ordering::Relaxed)
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            // Saturate-then-abort: a wrap past `u64::MAX` would mint `0`,
+            // collide with the "no owner" sentinel, and let two threads
+            // pretend to own the same lock. Unreachable in practice
+            // (would take ~10^11 years at 1 thread/ns) — defensive.
+            if id == 0 {
+                std::process::abort();
+            }
+            id
         };
     }
     TID.with(|v| *v)
@@ -165,6 +173,41 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
     }
 }
 
+/// Remove the lock associated with `lock_ptr` from the runtime
+/// registry. Codegen emits this at the end of the lock's owning
+/// scope so the per-key `HashMap` doesn't grow unbounded for the
+/// program's lifetime. Idempotent: a destroy on an unknown key is
+/// a silent no-op (covers double-destroy and never-locked paths).
+///
+/// # Safety
+/// `lock_ptr` is used as an opaque key. It need not dereference.
+/// Caller must ensure no other thread is mid-`axle_mutex_lock` /
+/// `_unlock` on the same key — the source-level scope-exit ordering
+/// (`synchronized` exit followed by destroy) provides that.
+#[no_mangle]
+pub unsafe extern "C" fn axle_mutex_destroy(lock_ptr: *const c_void) {
+    let key = lock_ptr as usize;
+    let mut map = keys().lock();
+    if let Some(entry) = map.get(&key) {
+        // Dev-only: catch destroy-while-held, which would leak the
+        // re-entrance state and silently break the next acquire if
+        // the same key address gets reused.
+        debug_assert!(
+            entry.owner_tid.load(Ordering::Acquire) == 0,
+            "axle_mutex_destroy: lock {:p} still held by tid={}",
+            lock_ptr,
+            entry.owner_tid.load(Ordering::Acquire),
+        );
+    }
+    map.remove(&key);
+}
+
+/// Expose the current registry size for tests / debugging.
+#[doc(hidden)]
+pub fn registry_len() -> usize {
+    KEYS.get().map(|m| m.lock().len()).unwrap_or(0)
+}
+
 /// Reset the debug counters and drop the registry. Exposed for
 /// tests only.
 #[doc(hidden)]
@@ -240,6 +283,32 @@ mod tests {
                 assert_eq!(locks_count(), 2);
                 assert_eq!(unlocks_count(), 2);
             }
+        });
+    }
+
+    #[test]
+    fn destroy_removes_registry_entry() {
+        with_fresh_state(|| {
+            let ptr = 0x5000 as *const c_void;
+            unsafe {
+                axle_mutex_lock(ptr);
+                axle_mutex_unlock(ptr);
+                assert_eq!(registry_len(), 1);
+                axle_mutex_destroy(ptr);
+                assert_eq!(registry_len(), 0);
+            }
+        });
+    }
+
+    #[test]
+    fn destroy_on_unknown_key_is_noop() {
+        with_fresh_state(|| {
+            let ptr = 0x5100 as *const c_void;
+            unsafe {
+                axle_mutex_destroy(ptr);
+                axle_mutex_destroy(ptr);
+            }
+            assert_eq!(registry_len(), 0);
         });
     }
 

@@ -38,6 +38,19 @@
 //! cursor / base / end globals untouched (so the active chunk keeps
 //! its bump position).
 //!
+//! # Lifetime model
+//!
+//! An `ArenaRef<T>` is bound to the **function-level arena scope**
+//! in which it was allocated. It does not survive that function:
+//! [`axle_arena_reset`] runs at every clean exit (return / tail) and
+//! at every unwind exit, returning all bump chunks for the function
+//! back to the freelist. Returning an `ArenaRef` to a caller is
+//! rejected by sema (`hir_builder/transforms/escape/arena/`): the
+//! allocation is promoted to a heap allocation, or — when promotion
+//! would change observable semantics — surfaced as an explicit
+//! escape error. Codegen never has to deal with cross-function arena
+//! pointers.
+//!
 //! Rust still owns the bookkeeping side (`chunks` vec, `freelist`,
 //! `big_allocs`) — those live in a thread-local `UnsafeCell`. TLS
 //! is single-threaded by construction, so the `UnsafeCell` is fine
@@ -465,6 +478,18 @@ pub unsafe extern "C" fn axle_arena_reset(
 /// in-use chunk, every freelist chunk, and every outstanding big
 /// allocation. Intended for end-of-thread / end-of-program teardown
 /// when chunk reuse is no longer valuable.
+///
+/// **Does NOT zero the inlined fast-path TLS globals**
+/// (`@axle_arena_cursor` / `@axle_arena_chunk_base` /
+/// `@axle_arena_chunk_end`). Those live on the LLVM side
+/// (`set_thread_local(true)`) and are not reachable from Rust. The
+/// only current caller is [`crate::exception::axle_unhandled_exception`],
+/// which terminates the process immediately after — the stale TLS
+/// values never get read. If a future caller wants to keep running
+/// after free-all, codegen must emit a paired
+/// `axle_arena_reset(&cursor, &base, &end)` at the same site so the
+/// fast path doesn't dereference a freed chunk on its next
+/// allocation.
 #[no_mangle]
 pub extern "C" fn axle_arena_free_all() {
     // SAFETY: top-level entry, no reentrancy.

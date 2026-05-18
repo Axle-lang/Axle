@@ -719,6 +719,11 @@ pub mod symbol {
     // Synchronization.
     pub const MUTEX_LOCK: &str = "axle_mutex_lock";
     pub const MUTEX_UNLOCK: &str = "axle_mutex_unlock";
+    /// `axle_mutex_destroy(lock_ptr) -> void` — remove a lock's
+    /// runtime registry entry so the per-key `HashMap` doesn't grow
+    /// unbounded over the program's lifetime. Idempotent: a destroy
+    /// on an unknown key is a silent no-op.
+    pub const MUTEX_DESTROY: &str = "axle_mutex_destroy";
 
     // Exception runtime. Post-call polling model — `__axle_throw`
     // stashes (ptr, class_id) into thread-locals and returns
