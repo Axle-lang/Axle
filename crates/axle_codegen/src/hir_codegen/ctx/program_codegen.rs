@@ -92,9 +92,15 @@ pub(crate) struct ModuleCg<'ctx> {
     /// is one bool check per declared function.
     frozen: bool,
     /// Lazily-allocated LLVM globals backing string literals,
-    /// keyed by `StringId.0`. The literal bodies themselves live on
+    /// indexed by `StringId.0`. The literal bodies themselves live on
     /// `HirProgram::strings` and are read via `cg.hir.strings[id]`.
-    pub(crate) string_globals: HashMap<u32, GlobalValue<'ctx>>,
+    ///
+    /// Dense `Vec<Option<_>>` instead of a `HashMap` — `StringId.0`
+    /// values are monotonic and contiguous from sema's interning, so
+    /// O(1) index lookup beats the hash + probe path. `None` until
+    /// the literal is first materialised in
+    /// [`crate::hir_codegen::expr::leaves::string_literal::lower`].
+    pub(crate) string_globals: Vec<Option<GlobalValue<'ctx>>>,
     /// Lazily-allocated arena fast-path thread-local globals
     /// (cursor / chunk_base / chunk_end). Created on first arena
     /// allocation via
@@ -205,7 +211,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 type_mapper,
                 functions: Vec::new(),
                 frozen: false,
-                string_globals: HashMap::new(),
+                string_globals: Vec::new(),
                 arena_globals: None,
                 thunk_counter: 0,
                 cstring_cache: HashMap::new(),

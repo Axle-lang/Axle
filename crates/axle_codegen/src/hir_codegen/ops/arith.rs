@@ -75,11 +75,10 @@ fn record_int_arith_cache<'ctx, 'hir>(
     cg.record_arith(arith_cache_key(op, lhs, rhs), result);
 }
 
-/// Build the cache key from `(op, lhs, rhs)`. The op tag is the
-/// enum's discriminant byte (centralised on
-/// [`super::super::ArithCacheKey::op_tag`] so it lives next to the
-/// key definition); the operand keys are SSA pointer-identity
-/// (`LLVMValueRef as u64`).
+/// Build the cache key from `(op, lhs, rhs)`. The op tag comes from
+/// [`std::mem::discriminant`] (see [`super::super::ArithCacheKey`])
+/// so a new `ArithOp` variant gets a distinct tag automatically; the
+/// operand keys are SSA pointer-identity (`LLVMValueRef as u64`).
 fn arith_cache_key<'ctx>(
     op: ArithOp,
     lhs: IntValue<'ctx>,
