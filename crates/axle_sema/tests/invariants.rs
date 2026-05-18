@@ -375,3 +375,161 @@ fn range_check_rejects_one_past_end() {
             .collect::<Vec<_>>()
     );
 }
+
+/// **Invariant**: `range_check` stays silent on a *dynamic*
+/// index (`for i of 0..n { arr[i] }` where the upper bound is a
+/// run-time value). The static analyser must fall back to the
+/// "unprovable → accept" branch rather than guess. A regression
+/// that flipped the default to "reject when unprovable" would
+/// break every loop that indexes by induction variable.
+#[test]
+fn range_check_does_not_fire_on_dynamic_index() {
+    // Two shapes locked together:
+    //   (a) `arr[i]` where `i` is a loop induction variable in a
+    //       Range<i32> with a dynamic upper bound — the analyser
+    //       has no static lower/upper to compare against, must
+    //       accept silently.
+    //   (b) `arr[n]` where `n` is a plain parameter — same
+    //       "unprovable" verdict.
+    //
+    // If a regression flipped the default to "reject on
+    // unprovable", *both* would fire E0293 and the assertion
+    // would surface both. Keeping them in one test prevents a
+    // partial fix from being declared a full fix.
+    let src = r#"
+        fn read_dynamic(arr : i32[10], n : i32, k : i32) : i32 {
+            let acc : i32 = 0;
+            for (i of 0..n) {
+                acc = acc + arr[i];
+            }
+            return acc + arr[k];
+        }
+        fn main() : void {
+            let arr : i32[10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            let _ : i32 = read_dynamic(arr, 3, 0);
+        }
+    "#;
+    let res = analyze(src);
+    assert!(
+        res.is_ok(),
+        "range_check fired on a dynamic index (loop-induction or \
+         parameter) — the conservative `unprovable → accept` branch \
+         regressed. Got: {:?}",
+        res.err()
+    );
+}
+
+/// **Invariant**: a program with no `throw` and no `throws`
+/// clause produces an empty `may_throw` set across all user
+/// functions. Codegen's polling-skip optimisation depends on this
+/// — if a benign program leaked a single may_throw entry,
+/// every call site would emit a redundant post-call exception
+/// poll.
+#[test]
+fn may_throw_empty_on_pure_program() {
+    let src = r#"
+        fn add(a : i32, b : i32) : i32 {
+            return a + b;
+        }
+        fn mul(a : i32, b : i32) : i32 {
+            return a * b;
+        }
+        fn main() : void {
+            let _r : i32 = add(mul(2, 3), 4);
+        }
+    "#;
+    // No stdlib calls in `main` — keeps the invariant scoped to
+    // *user-defined* throwing-ness rather than to a stdlib contract
+    // (a future stdlib build that flagged `Console.println` as
+    // throwing would otherwise fail this test spuriously, even
+    // though the invariant about user code is unchanged).
+    let tokens = tokenize(src).expect("lex");
+    let program = Parser::new(tokens).parse_program().expect("parse");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
+    for f in hir.iter_user_functions() {
+        assert!(
+            !hir.may_throw_for(f.id),
+            "user fn `{}` was flagged may_throw in a program with no throw / no throws — \
+             codegen will emit redundant post-call polls",
+            f.name
+        );
+    }
+}
+
+/// **Invariant**: `analyze_with_opts` is deterministic. Two
+/// independent runs over the same source produce HIR programs
+/// whose [`pretty_hir`] dumps are identical byte-for-byte. A
+/// regression introducing non-determinism (HashMap iteration
+/// leaks, NodeId counter reset issues, escape-promotion drift)
+/// would break this guarantee — and would also break snapshot
+/// testing, incremental compilation, and reproducible builds.
+#[test]
+fn analysis_is_deterministic() {
+    let src = r#"
+        class Box {
+            value: i32,
+            constructor(v: i32) { this.value = v; }
+        }
+        fn local_only() : i32 {
+            let b : Box = new Box(42);
+            return b.value;
+        }
+        fn main() : void {
+            let r : i32 = local_only();
+            Console.println(r);
+        }
+    "#;
+    let run_once = || {
+        let tokens = tokenize(src).expect("lex");
+        let program = Parser::new(tokens).parse_program().expect("parse");
+        let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+            .expect("must analyze cleanly");
+        axle_sema::pretty::pretty_hir(&hir)
+    };
+    let first = run_once();
+    let second = run_once();
+    assert_eq!(
+        first, second,
+        "analyze_with_opts produced different HIR on identical input — \
+         the pipeline is non-deterministic"
+    );
+}
+
+/// **Invariant**: catching a user exception class binds the
+/// caught variable into the arm's scope, so reads of its fields
+/// type-check cleanly. A regression that dropped the
+/// catch-binding (or scoped it outside the arm) would surface
+/// here as an `undefined_variable` on `e.code` rather than a
+/// silent miscompile.
+#[test]
+fn catch_arm_binds_caught_variable() {
+    let src = r#"
+        class Boom extends Exception {
+            code: i32,
+            message: string,
+            constructor(c: i32, m: string) {
+                this.code = c;
+                this.message = m;
+            }
+        }
+        fn risky() : i32 throws Boom {
+            throw new Boom(7, "boom");
+        }
+        fn main() : void {
+            try {
+                let v : i32 = risky();
+                Console.println(v);
+            } catch (Boom e) {
+                Console.println(e.code);
+            }
+        }
+    "#;
+    let res = analyze(src);
+    assert!(
+        res.is_ok(),
+        "catch arm failed to bind `e` for field access — \
+         catch-variable scoping regressed. Got: {:?}",
+        res.err()
+    );
+}
