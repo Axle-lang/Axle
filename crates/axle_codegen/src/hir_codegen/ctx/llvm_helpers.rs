@@ -43,6 +43,36 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
         call_site_basic(site).ok_or_else(|| internal_err(msg))
     }
+
+    /// `build_load(ty, ptr, label) + tbaa.attach_load(hir_ty)` in one
+    /// call. Callers that need richer per-load metadata
+    /// (`nonnull_md::attach_to_load_value`, `range_md::attach_for_hir_load`)
+    /// chain those after the returned value at the call site.
+    pub(in crate::hir_codegen) fn typed_load(
+        &mut self,
+        ty: inkwell::types::BasicTypeEnum<'ctx>,
+        ptr: inkwell::values::PointerValue<'ctx>,
+        hir_ty: &axle_hir::HirType,
+        label: &str,
+    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+        let loaded = self.mcg.builder.build_load(ty, ptr, label)?;
+        self.mcg.tbaa.attach_load(self.context, loaded, hir_ty);
+        Ok(loaded)
+    }
+
+    /// `build_store(ptr, value) + tbaa.attach_store(hir_ty)` in one
+    /// call. Returns the freshly-built `InstructionValue` so callers
+    /// can track it for DSE / post-store metadata as needed.
+    pub(in crate::hir_codegen) fn typed_store(
+        &mut self,
+        ptr: inkwell::values::PointerValue<'ctx>,
+        value: inkwell::values::BasicValueEnum<'ctx>,
+        hir_ty: &axle_hir::HirType,
+    ) -> Result<inkwell::values::InstructionValue<'ctx>, CodegenError> {
+        let inst = self.mcg.builder.build_store(ptr, value)?;
+        self.mcg.tbaa.attach_store(self.context, inst, hir_ty);
+        Ok(inst)
+    }
 }
 
 /// Reduce a [`CallSiteValue::try_as_basic_value`] to
@@ -53,9 +83,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 /// returns a [`ValueKind`] enum; centralising the match keeps every
 /// codegen site reading "did this call produce a value?" the same
 /// way.
-pub(in crate::hir_codegen) fn call_site_basic<'ctx>(
-    site: inkwell::values::CallSiteValue<'ctx>,
-) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+pub(in crate::hir_codegen) fn call_site_basic(
+    site: inkwell::values::CallSiteValue,
+) -> Option<inkwell::values::BasicValueEnum> {
     use inkwell::values::ValueKind;
     match site.try_as_basic_value() {
         ValueKind::Basic(v) => Some(v),

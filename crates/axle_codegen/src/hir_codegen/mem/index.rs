@@ -46,17 +46,11 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
         return super::super::array_storage::narrow_to_hir(cg, forwarded, result_ty);
     }
     let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(result_ty)?;
-    let raw = cg
-        .mcg
-        .builder
-        .build_load(storage_ty, gep, labels::LL_IDX_LOAD)?;
+    let raw = cg.typed_load(storage_ty, gep, result_ty, labels::LL_IDX_LOAD)?;
     // Attach the `!range` implied by the HIR element type (Bool → i8
     // [0,2) ; Char → i32 [0,0x110000)). The dispatcher is the single
     // source of bounds — bool/char no longer hand-wired here.
     super::super::optimization::range_md::attach_for_hir_load(cg.context, raw, result_ty);
-    // TBAA: the array-element load aliases only other accesses to
-    // the same primitive class.
-    cg.mcg.tbaa.attach_load(cg.context, raw, result_ty);
     // Seed the forwarding cache so a second read of the same SSA
     // GEP in the same block hits without going through the load.
     // Use the load-side seeder which doesn't invalidate the entries
