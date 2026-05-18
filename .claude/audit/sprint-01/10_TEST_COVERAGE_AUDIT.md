@@ -25,7 +25,7 @@
 | `axle_lsp` | ~3k LOC | ~20 unit | — | 40% |
 | `axle_doc` | ~1k LOC | ~10 unit | — | 50% |
 | `axle_cli` | ~1.5k LOC | ~5 unit | (via integration) | 30% |
-| **Total** | **~95k LOC** | **~730 unit + 9 inv + ~390 samples** | **~63 %** |
+| **Total** | **~95k LOC** | **~730 unit + 13 inv + ~390 samples** | **~63 %** |
 
 ### Top-10 gaps
 
@@ -35,10 +35,11 @@
 4. **§2.4** — Snapshot insta tests absents (LSP/diag/IR)
 5. **§2.5** — Cross-pass invariants : 9 → 13 (4 ajoutés : `range_check_does_not_fire_on_dynamic_index`, `may_throw_empty_on_pure_program`, `analysis_is_deterministic`, `catch_arm_binds_caught_variable`). Reste : voir liste §2.5.
 6. **§2.6** — `compile_fail/` : 6 nouveaux samples ajoutés (E0504, E0505, E0510, E0701, E0703, E0704). Reste : voir §2.6.
-7. **§2.7** — Bench harness existe mais peu de variants
-8. **§2.8** — `axle_cli` integration tests quasi-absents
-9. **§2.9** — LSP tests minimaux (hover, completion, diagnostics)
-10. **§2.10** — Memory leak tests (valgrind harness) absent
+7. **§2.7** — `def_error!` codes morts (6 codes sans émetteur ou inaccessibles depuis user code) — décision par code.
+8. **§2.8** — Bench harness existe mais peu de variants
+9. **§2.9** — `axle_cli` integration tests quasi-absents
+10. **§2.10** — LSP tests minimaux (hover, completion, diagnostics)
+11. **§2.11** — Memory leak tests (valgrind harness) absent
 
 ---
 
@@ -199,20 +200,22 @@ crates/axle_codegen/tests/ir_snapshots/
 
 ### 2.7 — Dead diagnostics (def_error! sans émetteur ou émetteur inaccessible)
 
-**Status** : 6 codes E définis sans path utilisateur. Soit retirer la définition, soit câbler/réparer l'émetteur. Aucun sample ne peut être écrit avant l'une des deux décisions.
+**Status** : 6 codes E audités. Verdict par code (grep complet sur `crates/` — emit sites + tests) :
 
-- `E0290` `vec_outside_numeric_ctx` (`types.rs:99`) — jamais émis.
-- `E0295` `index_unprovable` (`bounds.rs:20`) — jamais émis ; `range_check` accepte silencieusement.
-- `E0508` `refcount_imbalance` — défini, mais `__retain`/`__release` ne sont pas exposés en user code.
-- `E0509` `spawn_borrows_caller_local` — émis seulement depuis HIR synthétique ; le parser ne génère pas le pattern via syntaxe user (pas de `&i32` type).
-- `E0700` `lambda_not_implemented` — sema visit_expr le déclenche, mais le parser de lambdas et leur type-check rejettent avant que `HirExprKind::Lambda` atteigne `UnsupportedCheck`.
-- `E0705` `nested_type_not_implemented` — fire sur `NestedItemRef::Type`, jamais construit (`stmt/mod.rs:132` route les decls nested → `error_placeholder`).
+| Code | Verdict | Justif |
+|------|---------|--------|
+| `E0290` `vec_outside_numeric_ctx` (`types.rs:99`) | **REMOVE** | Jamais émis, jamais testé. |
+| `E0295` `index_unprovable` (`bounds.rs:20`) | **REMOVE** | Jamais émis ; `range_check` accepte silencieusement les indices unprovable. |
+| `E0508` `refcount_imbalance` (`ownership.rs:45`) | **KEEP** | Testé activement à `flow/mod.rs:254`. |
+| `E0509` `spawn_borrows_caller_local` (`concurrency.rs:22`) | **KEEP** | Testé à `expr/dispatch/concurrency.rs:160-191` (3 assertions). |
+| `E0700` `lambda_not_implemented` (`unsupported.rs:17`) | **REMOVE** | Parser + typecheck rejettent avant que `HirExprKind::Lambda` n'atteigne le check. |
+| `E0705` `nested_type_not_implemented` (`unsupported.rs:50`) | **REMOVE** | `stmt/mod.rs:132` route les decls nested → `error_placeholder` ; `NestedItemRef::Type` jamais construit. |
 
-**Action** : décision par code, soit retirer le `def_error!`, soit corriger le pipeline pour atteindre le check. ~2 jours.
+**Action** : suppression des 4 `def_error!` + des variants `ErrorCode::E0290/E0295/E0700/E0705` dans `axle_diagnostics::code`. Cleanup commit séparé (touche le `match` exhaustif sur `ErrorCode`). ~½ jour.
 
 ---
 
-### 2.7 — Bench harness
+### 2.8 — Bench harness
 
 **Status** : `bench/perf/all.axle` + variants existent. ~10 benchmarks.
 
@@ -225,7 +228,7 @@ crates/axle_codegen/tests/ir_snapshots/
 
 ---
 
-### 2.8 — `axle_cli` integration tests
+### 2.9 — `axle_cli` integration tests
 
 **Status** : ~5 tests, principalement smoke tests "le CLI compile et tourne".
 
@@ -241,7 +244,7 @@ crates/axle_codegen/tests/ir_snapshots/
 
 ---
 
-### 2.9 — LSP tests
+### 2.10 — LSP tests
 
 **Status** : ~20 unit tests + 0 e2e protocol test.
 
@@ -256,7 +259,7 @@ crates/axle_codegen/tests/ir_snapshots/
 
 ---
 
-### 2.10 — Memory leak tests (valgrind)
+### 2.11 — Memory leak tests (valgrind)
 
 **Status** : 0 valgrind harness aujourd'hui.
 
@@ -321,7 +324,7 @@ Voir §2.1.
 
 ### Phase 6 — Fuzzing — **DONE**
 
-3 targets (`fuzz_parse`, `fuzz_sema`, `fuzz_codegen`), corpus seedé, pipeline GitLab planifié. Voir §2.3.
+5 targets (`fuzz_lexer`, `fuzz_parse`, `fuzz_sema`, `fuzz_codegen`, `fuzz_hir_meta_roundtrip`) + smoke test stable dans `axle_parser/tests/fuzz_smoke.rs`, corpus seedé, pipeline GitLab planifié. Voir §2.3.
 
 ### Phase 7 — Property-based (~5 jours)
 
@@ -329,11 +332,11 @@ Voir §2.2.
 
 ### Phase 8 — LSP e2e + bench régression (~5 jours)
 
-Voir §2.7, §2.9.
+Voir §2.8, §2.10.
 
 ### Phase 9 — Valgrind harness (~2 jours)
 
-Voir §2.10.
+Voir §2.11.
 
 ---
 
