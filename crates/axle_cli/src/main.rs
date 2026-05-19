@@ -19,7 +19,7 @@ use commands::{
 #[derive(Parser)]
 #[command(name = "axle")]
 #[command(about = "The Axle programming language compiler", long_about = None)]
-#[command(version)]
+#[command(version = env!("AXLE_VERSION_STRING"))]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
