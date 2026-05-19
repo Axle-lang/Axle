@@ -24,6 +24,14 @@
 //! Debug counters (`LOCKS` / `UNLOCKS`) are preserved so the existing
 //! balance test in `axle_codegen` still works — every
 //! `synchronized` entry still calls exactly one lock and one unlock.
+//!
+//! ## Lifetime of registry entries
+//!
+//! Each distinct `lock_ptr` address stays in the map until a matching
+//! [`axle_mutex_destroy`] runs. A program that mints fresh lock
+//! addresses without ever destroying them grows `KEYS` linearly. Debug
+//! builds assert against a 64 Ki entry cap so stress tests surface the
+//! leak; in release the map is unbounded.
 
 use parking_lot::lock_api::RawMutex as _;
 use parking_lot::{Mutex, RawMutex};
@@ -108,6 +116,14 @@ pub unsafe extern "C" fn axle_mutex_lock(lock_ptr: *const c_void) {
 
     let entry = {
         let mut map = keys().lock();
+        // Dev-only cap: a long-running program minting fresh
+        // `lock_ptr` addresses without `axle_mutex_destroy` leaks
+        // entries silently otherwise. 64 Ki is well past any
+        // realistic live-lock fan-out.
+        debug_assert!(
+            map.len() < 65_536,
+            "mutex registry exceeded 64Ki entries — missing axle_mutex_destroy?"
+        );
         map.entry(key)
             .or_insert_with(|| Arc::new(PerKey::new()))
             .clone()

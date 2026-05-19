@@ -1071,7 +1071,9 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     RuntimeFnDef {
         axle_name: fn_name::SHARED_FREE,
         llvm_symbol: symbol::SHARED_FREE,
-        params: &[ParamTy::Ptr, ParamTy::I64],
+        // size lives in the per-object header — the runtime recovers
+        // it instead of trusting a call-site argument.
+        params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
 ];

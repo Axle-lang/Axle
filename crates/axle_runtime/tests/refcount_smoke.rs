@@ -14,8 +14,7 @@ use axle_runtime::refcount::{
 
 #[test]
 fn one_drop_signal_at_count_zero() {
-    let size = 64;
-    let p = axle_shared_alloc(size);
+    let p = axle_shared_alloc(64);
     assert!(!p.is_null(), "axle_shared_alloc returned null");
 
     // Bump the count to 101 (1 from alloc + 100 increments).
@@ -43,5 +42,5 @@ fn one_drop_signal_at_count_zero() {
 
     // Only the drop signal authorises freeing; releasing here
     // mirrors what codegen emits at the destructor exit.
-    axle_shared_free(p, size);
+    axle_shared_free(p);
 }

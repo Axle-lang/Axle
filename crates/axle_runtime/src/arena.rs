@@ -116,16 +116,25 @@ const CHUNK_LAYOUT: Layout = match Layout::from_size_align(CHUNK_SIZE, ALIGN) {
 };
 
 impl ArenaChunk {
-    fn new() -> Self {
+    /// Allocate a fresh 64 KiB chunk. Returns `None` on OOM after
+    /// raising `IllegalStateException` so the call site can fall
+    /// through to a null return rather than aborting the process.
+    fn new() -> Option<Self> {
         let layout = CHUNK_LAYOUT;
         // SAFETY: layout is non-zero and well-aligned (const-checked above).
         let ptr = unsafe { alloc(layout) };
-        assert!(!ptr.is_null(), "arena: out of memory allocating chunk");
-        Self {
+        if ptr.is_null() {
+            crate::marshal::raise(
+                axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+                "arena: out of memory allocating chunk",
+            );
+            return None;
+        }
+        Some(Self {
             ptr,
             layout,
             legacy_cursor: 0,
-        }
+        })
     }
 
     /// Bump-allocate `size` bytes from this chunk using the
@@ -232,8 +241,9 @@ struct ArenaBorrowGuard;
 impl ArenaBorrowGuard {
     fn new() -> Self {
         ARENA_BORROW.with(|c| {
-            assert!(
-                c.get() == 0,
+            assert_eq!(
+                c.get(),
+                0,
                 "arena re-entrance detected: with_state called transitively \
                  from another with_state closure — would alias &mut ArenaState"
             );
@@ -256,13 +266,22 @@ fn align_up(offset: usize, align: usize) -> usize {
 }
 
 fn big_alloc(size: usize) -> *mut u8 {
-    let layout = Layout::from_size_align(size, ALIGN).expect("big_alloc layout");
+    let Ok(layout) = Layout::from_size_align(size, ALIGN) else {
+        crate::marshal::raise(
+            axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+            "arena: invalid big-alloc layout",
+        );
+        return ptr::null_mut();
+    };
     // SAFETY: layout is non-zero.
     let ptr = unsafe { alloc(layout) };
-    assert!(
-        !ptr.is_null(),
-        "arena: out of memory (big alloc {size} bytes)"
-    );
+    if ptr.is_null() {
+        crate::marshal::raise(
+            axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+            "arena: out of memory (big alloc)",
+        );
+        return ptr::null_mut();
+    }
     // SAFETY: top-level entry, no reentrancy.
     unsafe {
         with_state(|state| state.big_allocs.push((ptr, layout)));
@@ -322,8 +341,15 @@ pub unsafe extern "C" fn axle_arena_alloc_slow(
     // addresses of the codegen-emitted thread-local globals.
     unsafe {
         with_state(|state| {
-            // Take a chunk — recycle from freelist or allocate fresh.
-            let mut chunk = state.freelist.pop().unwrap_or_else(ArenaChunk::new);
+            // Recycle from freelist or allocate fresh. OOM in
+            // `ArenaChunk::new` already raised; propagate null.
+            let mut chunk = match state.freelist.pop() {
+                Some(c) => c,
+                None => match ArenaChunk::new() {
+                    Some(c) => c,
+                    None => return ptr::null_mut(),
+                },
+            };
             // Reset the legacy per-chunk cursor since this chunk is
             // now backing the inlined fast path; the two cursors must
             // not be desynchronised.
@@ -390,11 +416,21 @@ pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
             // Doing the allocation before the push avoids the previous
             // `.last_mut().expect(…)` round-trip — that expect was
             // unreachable but fragile to maintain.
-            let mut fresh = state.freelist.pop().unwrap_or_else(ArenaChunk::new);
+            let mut fresh = match state.freelist.pop() {
+                Some(c) => c,
+                None => match ArenaChunk::new() {
+                    Some(c) => c,
+                    None => return ptr::null_mut(),
+                },
+            };
             fresh.reset_legacy_cursor();
-            let p = fresh
-                .legacy_try_alloc(size)
-                .expect("fresh chunk must accommodate one ≤CHUNK_SIZE allocation");
+            // A fresh CHUNK_SIZE-byte chunk always serves any
+            // ≤CHUNK_SIZE request (`size > CHUNK_SIZE` was routed to
+            // `big_alloc` above). A `None` here is an internal
+            // invariant violation, not user-reachable.
+            let Some(p) = fresh.legacy_try_alloc(size) else {
+                return ptr::null_mut();
+            };
             state.chunks.push(fresh);
             p
         })

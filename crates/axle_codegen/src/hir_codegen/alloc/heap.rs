@@ -214,8 +214,22 @@ fn invoke_ctor<'ctx, 'hir>(
     ptr: PointerValue<'ctx>,
     args: &[HirExpr],
 ) -> Result<(), CodegenError> {
-    let Some(&ctor_fid) = cg.indices.constructors.get(&ty) else {
-        return Ok(());
+    // A subclass without its own ctor must invoke the nearest
+    // ancestor's so inherited fields get initialised. Skip silently
+    // when no ctor exists anywhere in the chain (`base = None` or
+    // non-class type-def).
+    let mut cur = Some(ty);
+    let ctor_fid = loop {
+        let Some(t) = cur else {
+            return Ok(());
+        };
+        if let Some(&fid) = cg.indices.constructors.get(&t) {
+            break fid;
+        }
+        cur = match cg.type_def(t) {
+            Some(axle_hir::HirTypeDef::Class { base, .. }) => *base,
+            _ => None,
+        };
     };
     let ctor = cg.mcg.functions[ctor_fid.0 as usize];
     let lowered = cg.lower_args_prepended(ptr.into(), args)?;
