@@ -31,7 +31,7 @@ fn classify(x : i32) : string {
 }
 ```
 
-## `flow/loop_context.rs` — E0008 (break/continue outside loop)
+## `flow/break_continue.rs` — E0008 / E0013 (break / continue outside loop)
 
 Trivial: track `loop_depth` during the walk. If `break` / `continue` at `loop_depth == 0`, E0008.
 

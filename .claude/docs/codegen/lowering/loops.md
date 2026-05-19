@@ -6,12 +6,14 @@
 
 ```
 loops/
-├── lowering.rs       — HirLoopBuilder
+├── mod.rs            — HirLoopBuilder + while / do-while lowering
 ├── range.rs          — for-of-range specialised
 ├── idiom.rs          — memset/memcpy recognition
 ├── metadata.rs       — attach !llvm.loop at latch
 └── auto_hint/        — see auto-hint.md
 ```
+
+There is no `lowering.rs` file — `HirLoopBuilder` lives in `mod.rs`.
 
 ## `HirLoopBuilder`
 

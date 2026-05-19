@@ -1,6 +1,20 @@
 # Stdlib class synthesis
 
-`hir_builder/stdlib_class.rs` synthesises `HirType` for stdlib classes referenced by user code without explicit `use`.
+`hir_builder/stdlib_class/` synthesises `HirType` for stdlib classes referenced by user code without explicit `use`. Split into role-specific sub-modules:
+
+```
+stdlib_class/
+├── mod.rs                   — entry / dispatch
+├── free_function.rs         — synthesise prelude free functions
+├── native_fn.rs             — wrap `#[axle_native]` declarations
+├── register.rs              — register synthesised types into the IdTable
+├── synthesize.rs            — build the HirTypeDef from metadata
+├── type_ref.rs              — turn `HirTypeRef` (metadata) into `HirType`
+└── instantiate/
+    ├── mod.rs               — `try_instantiate` orchestrator
+    ├── method_clone.rs      — clone a method body per mono dim
+    └── subst.rs             — substitute type params in signatures
+```
 
 ## The need
 

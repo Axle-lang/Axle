@@ -53,9 +53,11 @@ For `arr[i]`:
 %val = load <type>, ptr %gep, align <N>
 ```
 
-For dynamic arrays (`T[]`), a header carries size + len. See `array_storage.rs`.
+For dynamic arrays (`T[]`), a header carries size + len. The layout
+helpers live under `hir_codegen/aggregates/array/` (not a separate
+`mem/array_storage.rs`).
 
-## `array_storage.rs` — dynamic-array layout
+## Dynamic-array layout
 
 ```
 [ i64 capacity | i64 length ] [ T x capacity ]
@@ -66,9 +68,13 @@ Codegen GEPs with negative offset to access the header (`arr.length`).
 
 ## Lifetime intrinsics
 
-For `StackAlloc`s, emits `@llvm.lifetime.start` at the declaration site and `@llvm.lifetime.end` at scope exit. Lets LLVM stack-color.
+For `StackAlloc`s, emits `@llvm.lifetime.start` at the function's
+entry block (after the alloca) and `@llvm.lifetime.end` immediately
+before every function-exit terminator. Granularity is
+**function-scope** today — lexical-scope emission (which would let
+LLVM stack-color disjoint bindings) is queued.
 
-See [`../optimization/lifetime-fn.md`](../optimization/lifetime-fn.md) for the function-scope version.
+See [`../optimization/lifetime-fn.md`](../optimization/lifetime-fn.md).
 
 ## Null-pointer treatment
 

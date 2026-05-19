@@ -27,13 +27,25 @@ For classes `extends Parent`, also checks a `super(...)` is called first (unless
 
 ## `loop_shape.rs`
 
-Classifies each loop:
-- **Affine**: `for (i of 0..N)` with `i++` induction
-- **Strided**: `for (i of 0..N step k)`
-- **Random access**: non-monotone index (`arr[hash(i)]`)
-- **Generic**: none of the above
+Walks every `for-of` / `for-in` body and stamps a single boolean:
+`has_outer_continue` (true when the body contains a `continue` whose
+target is this loop, traversing nested `if` / `switch` / `try` but
+**not** nested loops). Stored on
+`HirForOfStmt.has_outer_continue` / `HirForInStmt.has_outer_continue`.
 
-Stored on `HirLoop.shape: LoopShape`. Consumed by [`../../codegen/lowering/auto-hint.md`](../../codegen/lowering/auto-hint.md).
+Codegen consumes the flag in `loops/range.rs`:
+- `has_outer_continue = true`  → emit a dedicated `update_bb` so the
+  increment is reachable from a `continue`.
+- `has_outer_continue = false` → fold the increment into the body's
+  fall-through edge (one fewer BB, friendlier to LLVM).
+
+The richer `LoopShape { Affine, Strided, RandomAccess, Generic }`
+classification proposed in earlier drafts is **not** implemented;
+`axle_hir::analysis::LoopShapeInfo` exists as a placeholder struct
+but is not populated. Codegen's auto-hint pass
+(`loops/auto_hint/`) performs its own per-loop classification at the
+moment it emits the IR — there is no sema → codegen handoff for loop
+shape today beyond the `has_outer_continue` bit.
 
 ## `main_signature.rs`
 

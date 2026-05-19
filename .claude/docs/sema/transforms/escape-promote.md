@@ -5,9 +5,10 @@ The pass that decides which `new T(...)` can live on the stack.
 ## Where
 
 `crates/axle_sema/src/hir_builder/transforms/escape/`
-- `collector.rs` — `EscapeCollector` (HirVisit read-only)
-- `promoter.rs` — `StackPromoter` (HirVisitMut rewrite)
-- `mod.rs` — orchestration
+- `collector.rs` — `EscapeCollector` (HirVisit read-only) for the heap → stack pass
+- `promoter.rs` — `StackPromoter` (HirVisitMut rewrite) for the heap → stack pass
+- `mod.rs` — orchestration; runs the heap→stack pass then the arena sub-pass
+- `arena/` — second sub-pass that promotes post-stack-promotion allocations from `StackAlloc` to `ArenaAlloc` inside functions that already use an arena. Layout: `arena/{mod, escape, promote}.rs`.
 
 ## When
 

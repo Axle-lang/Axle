@@ -2,25 +2,42 @@
 
 `hir_codegen/optimization/` — LLVM annotations (metadata + attributes) attached to the IR to give the backend context.
 
-## Catalog
+## Layout
 
-| Module | Attaches what | On what |
+The folder is partitioned by *what kind of LLVM annotation* the
+module emits — function/parameter **attribute**, instruction
+**metadata** (`!node`), or **intrinsic** (`@llvm.*` call):
+
+```
+optimization/
+├── attrs/
+│   ├── fn_attrs.rs          # nounwind / willreturn / memory(...) on fn decls
+│   ├── inline_hint.rs       # alwaysinline / cold / hot
+│   ├── runtime_attrs.rs     # pre-computed attr bundles for runtime fns
+│   └── param_attrs/
+│       ├── aliasing.rs      # noalias / nocapture
+│       ├── annotated.rs     # ParamAbiAttrs → LLVM (nonnull / noundef)
+│       ├── nullness.rs      # nonnull bookkeeping
+│       └── mod.rs
+├── metadata/
+│   ├── align_md.rs          # align N on loads / stores
+│   ├── branch_weights.rs    # !prof !{!"branch_weights", N1, N2}
+│   ├── invariant_md.rs      # !invariant.load
+│   ├── nonnull_md.rs        # !nonnull
+│   ├── range_md.rs          # !range
+│   └── tbaa.rs              # !tbaa (root/leaf/access-tag nodes)
+└── intrinsics/
+    ├── fast_math.rs         # nnan/ninf/nsz/arcp/contract/afn/reassoc flags
+    └── lifetime.rs          # @llvm.lifetime.{start,end}
+```
+
+Rule of thumb:
+
+| Kind | Where | Applied to |
 |---|---|---|
-| `param_attrs/` | `noalias` / `nonnull` / `nocapture` / `dereferenceable` | fn params |
-| `fn_attrs.rs` / `inline_hint.rs` | `alwaysinline` / `cold` / `hot` / `nounwind` / `willreturn` / `memory(none/read/write)` | fn declarations |
-| `runtime_attrs.rs` | Pre-computed attribute catalog for runtime fns | runtime fn declarations |
-| `tbaa.rs` | `!tbaa` (type-based alias analysis) | typed loads / stores |
-| `range_md.rs` | `!range` (known bounds) | bool loads, RTTI tag, bounded inductions |
-| `invariant_md.rs` | `!invariant.load` | immutable object loads |
-| `nonnull_md.rs` | `!nonnull` | proven non-null pointer loads |
-| `fast_math.rs` | fast-math flags (`nnan`, `ninf`, `nsz`, `arcp`, `contract`, `afn`, `reassoc`) | float ops |
-| `branch_weights.rs` | `!prof !{!"branch_weights", i32 N1, i32 N2}` | `br` / `switch` |
-| `align.rs` | `align N` | loads / stores |
-| `lifetime.rs` | `@llvm.lifetime.start/end` | StackAlloc bindings |
-
-## Centralisation
-
-All attribute helpers eventually go through `optimization/llvm_attrs/add_attr.rs` (some scattered today, see [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md) §10).
+| attribute | `attrs/` | function or parameter declaration |
+| metadata  | `metadata/` | a specific instruction (load / store / br / switch / call) |
+| intrinsic | `intrinsics/` | a call to an `@llvm.*` symbol |
 
 ## Sema → codegen contract
 
@@ -48,7 +65,8 @@ Axle has a structural advantage: the static ownership system (`HeapOwned<T>`, `H
 
 ## See also
 
-- [`attrs-fn.md`](attrs-fn.md)
-- [`attrs-param.md`](attrs-param.md)
-- [`metadata.md`](metadata.md)
-- [`lifetime-fn.md`](lifetime-fn.md)
+- [`attrs-fn.md`](attrs-fn.md) — function-level attributes (`attrs/fn_attrs.rs`, `attrs/inline_hint.rs`)
+- [`attrs-param.md`](attrs-param.md) — parameter attributes (`attrs/param_attrs/`)
+- [`metadata.md`](metadata.md) — `!node` metadata catalog (`metadata/*.rs`)
+- [`lifetime-fn.md`](lifetime-fn.md) — `@llvm.lifetime.*` intrinsics (`intrinsics/lifetime.rs`)
+- [`runtime-attrs.md`](runtime-attrs.md) — runtime-fn attribute bundles (`attrs/runtime_attrs.rs`)

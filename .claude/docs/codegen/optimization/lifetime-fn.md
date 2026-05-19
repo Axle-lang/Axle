@@ -1,6 +1,6 @@
 # Lifetime intrinsics — function-scope
 
-`hir_codegen/optimization/lifetime.rs` — emits `@llvm.lifetime.start.p0` / `@llvm.lifetime.end.p0` around `alloca`s.
+`hir_codegen/optimization/intrinsics/lifetime.rs` — emits `@llvm.lifetime.start.p0` / `@llvm.lifetime.end.p0` around `alloca`s.
 
 ## Format
 

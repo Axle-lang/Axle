@@ -11,7 +11,7 @@ pub fn analyze_with_opts(
 ) -> Result<HirProgram, Vec<SemanticError>>;
 ```
 
-`AnalyzeOptions` constructors: `for_user`, `for_stdlib`, `with_stdlib(meta)`, `with_inline_trivial(bool)`.
+`AnalyzeOptions` constructors / builders: `for_user`, `for_stdlib`, `with_stdlib(meta)`, `for_stdlib_with(meta)`, plus the builder-style toggles `with_inline_trivial(bool)` and `with_require_main(bool)`. The struct also carries `simd_capabilities: Option<SimdCapabilities>` — populated by the CLI from the codegen-side host scrape, defaulted to `None` in tests.
 
 Callers never reach into `hir_builder` — everything goes through `analyze_with_opts`. The CLI uses `for_user` / `with_stdlib`; the LSP uses `for_user().with_inline_trivial(false)` to preserve original Call shapes for hover / signature-help.
 
@@ -31,7 +31,7 @@ The single-pass HIR builder is the heart of sema. Its submodules:
 | Sub-dir | Role |
 |---|---|
 | `mod.rs` | `build_with_ctx` orchestrator — drives the 6 stages |
-| `analysis/` | Post-check read-only analyses: `may_throw`, `tail_call`, `purity`, `termination`, `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `param_abi_attrs`, `inline_decision` |
+| `analysis/` | Post-check read-only analyses: `may_throw`, `tail_call`, `purity`, `termination`, `arena_usage`, `ctor_init`, `loop_shape` (stamps `has_outer_continue` on for-of / for-in), `main_signature` (promotes `fn main(): void` to `: i32`), `param_abi_attrs` (stamps `ParamAbiAttrs` with `nonnull` / `noundef` for codegen), `inline_decision` |
 | `bounds/` | Array / string length checks + bounds inference (`N < i` mirror, `i == N` narrowing) |
 | `checks/` | Blocking walkers: `ownership/` (with `flow/`), `exception_check`, `return_type`, `flow/` (reachability), `double_await`, `main_present`, `range_check`, `unsupported_features` |
 | `ctx/` | Semantic context — scope, type tables, symbol resolution |
@@ -42,10 +42,11 @@ The single-pass HIR builder is the heart of sema. Its submodules:
 | `stdlib_class/` | Stdlib class resolution (factories, method bodies live in `axle_stdlib/axle/*.axle`) |
 | `int_eval/`, `scope.rs`, `tables.rs`, `synthesis.rs`, `declaration_visitor.rs`, `null_propagate.rs`, `null_scope.rs`, `util/` | Helpers |
 
-Three entry-point flavours of `AnalyzeOptions`:
-- `for_user` — standard, consumes a deserialised stdlib metadata bundle.
-- `for_stdlib` — building stdlib modules themselves (no recursive stdlib resolution).
-- `with_stdlib(meta)` — explicit metadata injection (used by CLI + LSP after `OnceLock` deserialisation).
+Entry-point flavours of `AnalyzeOptions`:
+- `for_user` — standard, no stdlib metadata wired (tests / early bring-up).
+- `for_stdlib` — building stdlib modules themselves; relaxes `E0014` for implicit exception classes; flips `require_main` off.
+- `with_stdlib(meta)` — user program against an externally-supplied stdlib (production CLI / LSP path after `OnceLock` deserialisation).
+- `for_stdlib_with(meta)` — stdlib `.axle` source compiled against externally-supplied metadata (e.g. when stdlib classes extend types declared in `axle_runtime/axle/lang.axle`).
 
 ## Read-only analyses
 
