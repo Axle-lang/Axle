@@ -64,6 +64,9 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
             .bindings
             .local_slot_classes
             .insert(l.id.0, l.slot_class);
+        if l.owns_ffi_string {
+            emit.state.bindings.owned_ffi_string_locals.insert(l.id.0);
+        }
     }
     // The "function uses arena" decision is precomputed by sema's
     // `analysis::arena_usage::compute` and stored on

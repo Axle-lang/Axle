@@ -31,6 +31,7 @@ use crate::error::CodegenError;
 pub(in crate::hir_codegen) fn run(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
     cg.flush_pending_defers()?;
     cg.emit_pending_cleanups()?;
+    cg.emit_owned_ffi_string_frees()?;
     crate::hir_codegen::functions::emit_arena_reset_if_used(cg)?;
     Ok(())
 }

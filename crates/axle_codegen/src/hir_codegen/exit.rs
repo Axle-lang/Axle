@@ -61,6 +61,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // synchronized unlocks, then the per-function arena reset.
         self.flush_pending_defers()?;
         self.emit_pending_cleanups()?;
+        self.emit_owned_ffi_string_frees()?;
         super::functions::emit_arena_reset_if_used(self)?;
 
         // Close every alloca lifetime registered during body emission.

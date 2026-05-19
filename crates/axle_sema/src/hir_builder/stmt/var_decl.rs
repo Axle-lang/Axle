@@ -81,6 +81,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         ty: ty.clone(),
         span,
         slot_class: axle_hir::SlotClass::default(),
+        owns_ffi_string: false,
     });
 
     // Bind the local's static range when the initialiser has one. A

@@ -36,7 +36,9 @@ pub(crate) struct LoopContext<'ctx> {
 
 /// LLVM-side cleanup action emitted before any function-exit
 /// terminator. Currently only mutex release; future variants might
-/// cover refcount drops or arena pin/unpin.
+/// cover refcount drops or arena pin/unpin. Owned-`AxleString`
+/// frees live on `ScopeStacks::owned_ffi_strings` (function-scoped,
+/// not block-scoped — see that field's doc).
 #[derive(Clone, Copy)]
 pub(crate) enum Cleanup<'ctx> {
     MutexUnlock(PointerValue<'ctx>),
@@ -143,6 +145,13 @@ pub(crate) struct BindingState<'ctx> {
     /// `LocalId.0` → its sema-decided storage class. Populated at
     /// function-body entry from `HirFunction.locals`.
     pub(crate) local_slot_classes: HashMap<u32, axle_hir::SlotClass>,
+    /// `LocalId.0` of every binding sema flagged as owning an
+    /// `AxleString` returned from a `#[axle_native]` shim. Populated
+    /// at `emit_body` entry from
+    /// [`axle_hir::HirLocal::owns_ffi_string`]; consumed by
+    /// `lower_variable_decl` to push the alloca onto
+    /// [`ScopeStacks::owned_ffi_strings`].
+    pub(crate) owned_ffi_string_locals: std::collections::HashSet<u32>,
     /// `LocalId.0` of every binding currently known to hold a
     /// non-negative integer. Populated by `for_of_range` when the
     /// induction's `range.lo` is an `IntLiteral(v)` with `v >= 0`,
@@ -170,6 +179,13 @@ pub(crate) struct ScopeStacks<'ctx> {
     pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
     /// LLVM-side cleanup stack ran on `return` / `throw`.
     pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
+    /// Allocas of locals sema flagged `owns_ffi_string`. Codegen
+    /// emits `axle_string_free` against each at every function-exit
+    /// path so the libc buffer behind the `AxleString` is released.
+    /// Kept outside `cleanup_stack` so the scope-nesting depth math
+    /// used by try-scope dispatch (`emit_cleanups_above_depth`) isn't
+    /// perturbed — these are function-scoped, not block-scoped.
+    pub(crate) owned_ffi_strings: Vec<inkwell::values::PointerValue<'ctx>>,
     /// Stack-alloca slots registered for `@llvm.lifetime.{start,end}`
     /// emission. Pushed by every entry alloca; drained on clean
     /// function exit. Lives here (rather than alongside `locals` in
@@ -206,6 +222,11 @@ impl<'ctx> ScopeStacks<'ctx> {
             "cleanup_stack leaked across functions: {} frame(s) still pending",
             self.cleanup_stack.len(),
         );
+        // `owned_ffi_strings` is intentionally NOT asserted: a body
+        // with multiple `return` sites emits each from a non-draining
+        // `emit_owned_ffi_string_frees`, so the vec legitimately
+        // stays populated through `emit_body`. Reset between fns
+        // clears it (`EmitState::default()` swap).
         // `lifetime_slots` is intentionally NOT asserted here: a body
         // that terminates via `throw` (or any control-flow path that
         // bypasses `emit_function_exit`) legitimately leaves slots

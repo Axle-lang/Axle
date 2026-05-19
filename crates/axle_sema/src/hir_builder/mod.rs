@@ -318,6 +318,10 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // short-circuit on a single field read instead of re-walking
         // the body.
         analysis::arena_usage::compute(&mut ctx.program);
+        // Per-fn FFI-string ownership — flags locals that hold an
+        // owned `AxleString` returned from a `#[axle_native]` shim so
+        // codegen can free the libc buffer at function exit.
+        analysis::ffi_string_ownership::compute(&mut ctx.program);
         // Per-ctor "all fields initialised" classification —
         // populates `HirFunction::ctor_inits_all` so codegen can skip
         // the pre-ctor `memset(self, 0)` at every `new T(args)` site

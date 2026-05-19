@@ -372,6 +372,10 @@ pub const LL_CSTR: &str = "cstr";
 // ── Synchronized ─────────────────────────────────────────────────────────────
 pub const LL_SYNC_CALL: &str = "sync.call";
 
+// ── FFI string ownership cleanup ─────────────────────────────────────────────
+pub const LL_FFI_STR_PTR: &str = "ffi_str.ptr";
+pub const LL_FFI_STR_FREE_CALL: &str = "ffi_str.free";
+
 // ── Concurrency: spawn / await ───────────────────────────────────────────────
 pub const LL_SPAWN_CALL: &str = "spawn_call";
 pub const LL_AWAIT_CALL: &str = "await_call";

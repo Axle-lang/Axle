@@ -65,6 +65,46 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(())
     }
 
+    /// Emit one `axle_string_free` per owned-`AxleString` local
+    /// registered by `lower_variable_decl`. Each entry is loaded
+    /// fresh from its alloca and handed to the runtime free; the
+    /// runtime tolerates a null pointer so no init-check is needed.
+    /// Does not drain — the vec is read on every exit path; it's
+    /// emptied by [`super::super::EmitFnCtx`]'s reset between fns.
+    pub(in crate::hir_codegen) fn emit_owned_ffi_string_frees(
+        &mut self,
+    ) -> Result<(), CodegenError> {
+        if self.state.scopes.owned_ffi_strings.is_empty() {
+            return Ok(());
+        }
+        let opaque_ptr_ty = self.opaque_ptr_type();
+        let len = self.state.scopes.owned_ffi_strings.len();
+        for i in (0..len).rev() {
+            let alloca = self.state.scopes.owned_ffi_strings[i];
+            let buf = self.mcg.builder.build_load(
+                opaque_ptr_ty,
+                alloca,
+                crate::labels::LL_FFI_STR_PTR,
+            )?;
+            let buf_ptr = match buf {
+                inkwell::values::BasicValueEnum::PointerValue(p) => p,
+                _ => {
+                    return Err(crate::error::internal_err(
+                        crate::error::msg::FFI_STRING_FREE_NON_PTR,
+                    ));
+                }
+            };
+            crate::hir_codegen::runtime_call::RuntimeCall::new(
+                self,
+                axle_common::abi::symbol::STRING_FREE,
+                crate::hir_codegen::runtime_call::RuntimeReturn::Void,
+            )
+            .arg_ptr(buf_ptr)
+            .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
+        }
+        Ok(())
+    }
+
     /// Emit any deferred statements registered in the current function
     /// frame in LIFO order, without popping the frame itself (`return`
     /// may be the first of several terminators in a body). Returns
