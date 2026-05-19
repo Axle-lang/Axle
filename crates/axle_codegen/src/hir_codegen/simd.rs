@@ -2,12 +2,10 @@
 //!
 //! This module exposes a small Rust-level API that targets LLVM's
 //! polymorphic vector intrinsics — `llvm.fma.vNTy`,
-//! `llvm.vector.reduce.fadd.vNTy`, and friends. The full sema-side
-//! plumbing for `f32x8.fma(a, b, c)` source syntax is queued under
-//! Phase 3 of `.claude/audit/failures/axle_simd_spec.md`; until that
-//! lands, codegen helpers can call into these primitives directly
-//! (e.g. from a future `BuiltinId` dispatch table or auto-vectorisation
-//! transform).
+//! `llvm.vector.reduce.fadd.vNTy`, and friends. Source-level syntax
+//! such as `f32x8.fma(a, b, c)` is not yet wired through sema, so
+//! these helpers are only reachable via auto-vectorisation transforms
+//! and internal builtin dispatch, never directly from user code.
 //!
 //! Intrinsic names match the canonical LLVM mangling produced by
 //! `Function::get_intrinsic_declaration` (e.g. `llvm.fma.v8f32`).

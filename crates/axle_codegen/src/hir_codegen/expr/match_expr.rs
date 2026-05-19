@@ -1,8 +1,9 @@
-//! `match value { arm... }` chained-compare lowering. Honours
-//! `HirPattern::{Wildcard, Binding, IntLiteral, BoolLiteral,
-//! CharLiteral}`; `HirPattern::Unsupported` fails loudly via
-//! `CodegenError::Unsupported` so uncovered patterns never silently
-//! compile as "never match".
+//! `match value { arm... }` chained-compare lowering. Handles every
+//! supported `HirPattern` variant: `Wildcard`, `Binding`, the literal
+//! family (`IntLiteral`, `BoolLiteral`, `CharLiteral`, `NullLiteral`),
+//! `IntRange`, `Or`, and `Struct`. `HirPattern::Unsupported` fails
+//! loudly via `CodegenError::Unsupported` so uncovered patterns never
+//! silently compile as "never match".
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};

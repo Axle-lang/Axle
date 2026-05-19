@@ -20,8 +20,7 @@ pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
     match &expr.kind {
         ExpressionKind::Identifier(name) => match ctx.fn_ctx.scope.lookup(name).cloned() {
             Some(sym) => {
-                // Reject writes through a `const` binding. Ported from
-                // legacy pass2_resolution::expr_assignment — assignment
+                // Reject writes through a `const` binding. Assignment
                 // (`x = v`, `x += v`, `x++`) of an immutable local is
                 // E0004. Method-param mutability is driven by
                 // `OwnershipKind`: only `mut<T>` makes it Mutable; the

@@ -205,9 +205,9 @@ mod promote_tests {
 
     #[test]
     fn equal_ranks_pick_left() {
-        // Stable behaviour: ties resolve to `a` so callers passing
-        // `(lhs.ty, rhs.ty)` get the lhs type on a tie (matches the
-        // pre-refactor behaviour of `ty = lhs.ty.clone()`).
+        // Ties resolve to `a` so callers passing `(lhs.ty, rhs.ty)`
+        // get the lhs type on a tie — keeps the result type stable
+        // for `x op x` where both operands have identical rank.
         assert_eq!(promote_numeric(&I32, &I32), Some(I32));
     }
 }

@@ -119,9 +119,8 @@ mod tests {
     }
 
     /// `async { 42 }` must surface the trailing expression's type
-    /// as the future's resolution type, not the legacy hard-coded
-    /// `Unit`. Regression for the audit_unfinished entry "async_block
-    /// always typed AsyncFuture<Unit>".
+    /// as the future's resolution type. Regression guard against
+    /// the earlier hard-coded `AsyncFuture<Unit>` lowering.
     #[test]
     fn async_block_inner_type_matches_block_result() {
         use axle_ast::statement::{Statement, StatementKind};

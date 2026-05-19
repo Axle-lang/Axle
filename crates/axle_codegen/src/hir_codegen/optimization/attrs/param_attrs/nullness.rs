@@ -4,12 +4,13 @@
 //! (`axle_sema::hir_builder::analysis::param_abi_attrs`) and is
 //! stamped onto each [`HirParameter::abi_attrs`] before codegen
 //! runs. This file reads the stamp and applies the matching LLVM
-//! attributes; it does NOT inspect `HirType` itself. Audit
-//! phase 4 — "codegen reads, sema decides".
+//! attributes; it does NOT inspect `HirType` itself — keeping the
+//! decision in sema means the classification is testable without
+//! standing up an LLVM context.
 //!
-//! `dereferenceable(N)` is intentionally deferred to a follow-up:
-//! it requires `size_of(T)` for every pointee type, which the audit
-//! tracks separately as 3.2.2.
+//! `dereferenceable(N)` is intentionally deferred: it requires
+//! `size_of(T)` for every pointee type, which the layout module
+//! does not yet expose.
 
 use crate::hir_codegen::ctx::attr;
 use axle_hir::HirParameter;

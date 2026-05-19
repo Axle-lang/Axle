@@ -126,9 +126,9 @@ pub(super) fn key_of(expr: &HirExpr) -> Option<BindingKey> {
 /// Constructor lookups.
 ///
 /// Method: O(1) via the class' `methods` vec. Constructor: O(F) name
-/// lookup via `naming::ctor_of` — pragmatic, runs once per ctor call
-/// in a sema pass and a TypeIndices thread-through would be a wider
-/// refactor across the tracker.
+/// lookup via `naming::ctor_of` — runs once per ctor call site in a
+/// sema pass, so the linear scan stays well below the cost of
+/// threading `TypeIndices` into the tracker.
 fn callee_fid(t: &Tracker<'_>, target: &HirCallTarget) -> Option<FunctionId> {
     match target {
         HirCallTarget::Function(fid) => Some(*fid),

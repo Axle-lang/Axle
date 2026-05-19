@@ -19,11 +19,10 @@
 //! integration test below catches a future cache that someone
 //! forgets to wire into `rotate`.
 //!
-//! Implementation note: we don't move ownership of the underlying
-//! HashMaps (that would churn every cache caller in the same patch)
-//! — instead the registry takes a `&mut EmitState` and dispatches
-//! the rotation through one named method that future audits can
-//! reuse.
+//! Implementation note: ownership of the underlying HashMaps stays
+//! on `EmitState` — the registry only takes a `&mut EmitState`
+//! borrow and dispatches the rotation through one named method.
+//! Moving the maps would churn every cache caller for no payoff.
 
 use super::emit_state::EmitState;
 

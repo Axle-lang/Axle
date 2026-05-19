@@ -28,9 +28,7 @@ pub fn reinterpret_type_mismatch(
 pub const DOWNCAST_NEEDS_RTTI: &str = "downcast (parent -> child) requires a runtime type check; \
      RTTI lowering (TypeId tag slot + typeinfo globals + ClassCastException throw) \
      is not yet implemented. Use a sema-side `is`-check fallback or a tagged enum \
-     until the RTTI feature lands. Tracked in \
-     `.claude/audit/failures/axle_unfinished_audit.md` (Downcast / RTTI runtime check) \
-     and the language-design spec at `.claude/docs/specs/11-LANGUAGE-DESIGN.md`.";
+     until the RTTI feature lands.";
 
 /// Numeric coercion's source value isn't an int/float when
 /// the target is float — internal type-mapper bug.
