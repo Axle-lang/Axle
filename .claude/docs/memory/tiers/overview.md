@@ -5,7 +5,7 @@
 | **Stack** | Object proven local by escape analysis | LLVM `alloca` | Frame pop | none |
 | **Arena** | Request-scoped, ≥1 lifetime crossing | `axle_arena_allocate(size)` | `axle_arena_reset` (O(chunks)) | none |
 | **Heap (owned)** | `new T(...)` that's neither stack nor arena | `__axle_runtime_huge_alloc` (≥2 MiB) or `malloc` | explicit `free` / dtor | none |
-| **Shared** | Long-lived collections, cross-thread `spawn`, ctor return | `axle_shared_alloc(size)` | atomic refcount → `axle_shared_free` | 16 B (strong + weak `AtomicU64`) |
+| **Shared** | Long-lived collections, cross-thread `spawn`, ctor return | `axle_shared_alloc(size)` | atomic refcount → `axle_shared_free(ptr)` | 16 B (strong `AtomicU64` + payload `size`) |
 
 The HIR carries one variant per tier:
 
@@ -31,7 +31,7 @@ Codegen dispatches via [`allocator-routing.md`](../runtime/allocator-routing.md)
 - [`heap.md`](heap.md) — `malloc` + ctor + dtor
 - [`huge-alloc.md`](huge-alloc.md) — `__axle_runtime_huge_alloc` THP (Linux ≥ 2 MiB)
 - [`arena.md`](arena.md) — bump + freelist + 64 KiB chunks + reset
-- [`shared-refcount.md`](shared-refcount.md) — 16 B header, AtomicU64 strong/weak
+- [`shared-refcount.md`](shared-refcount.md) — 16 B header, AtomicU64 strong + payload size
 
 ## See also
 

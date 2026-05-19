@@ -47,8 +47,10 @@ See [`../tiers/arena.md`](../tiers/arena.md) for reset detail.
 ### Shared
 ```
 axle_shared_alloc(sizeof T)
-  → 16 B header (strong=1, weak=0) zeroed by the runtime
+  → 16 B header (strong=1, size=sizeof T) written by the runtime
   → returned ptr points at the payload, not the header
+  → matching free is axle_shared_free(ptr); the size is recovered
+    from the header so the call site doesn't have to remember it
 ```
 
 See [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md).

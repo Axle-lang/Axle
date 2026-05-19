@@ -156,14 +156,19 @@ below; these properties hold without any user opt-in.
 ### Refcount (shared)
 
 - **16-byte header** in front of the user payload: 8 bytes
-  `AtomicU64` for the strong count, 8 bytes reserved (kept for
-  alignment and future weak-ref wiring).
+  `AtomicU64` for the strong count, 8 bytes carrying the
+  user-payload size so the runtime can rebuild the matching
+  deallocation layout without help from the call site.
 - **Acquire/Release ordering on inc/dec; full `Acquire` fence on
   the last drop**, matching the `Arc` discipline. The destructor
   sees every write performed by sibling threads.
 - **Overflow aborts.** Reaching `u64::MAX` calls `abort()`; the
   alternative — wrap-to-zero — would cause the next decrement to
   free a still-live object.
+- **OOM is observable, not fatal.** `axle_shared_alloc` (and the
+  arena allocator) raise `IllegalStateException` and return null
+  on allocation failure rather than panicking the process — user
+  code that catches the exception can recover.
 
 ### Huge allocations
 

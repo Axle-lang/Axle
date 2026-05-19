@@ -50,6 +50,17 @@ fn process() {
 }
 ```
 
+## `checks/main_present.rs` — no entry point
+
+`hir_builder/checks/main_present.rs` rejects programs that declare no top-level `fn main(): i32` or `fn main(): void`, anchored at the file-start span so the diagnostic renderer always has something to point at. Without it the CLI would compile the source to an object file and fail late with an undefined-`main` linker error.
+
+The check is gated by `AnalyzeOptions::require_main` (default `true`): off for stdlib modules (libraries by construction — the user binary brings its own entry point) and off for the LSP path (mid-edit sources naturally lack `main` and shouldn't drown the diagnostics view).
+
+```axle
+// no fn main, no fn at all
+class Foo {}                     // E0001: no `main` function defined
+```
+
 ## See also
 
 - [`exception-and-return.md`](exception-and-return.md) — return type compat (different E0001)

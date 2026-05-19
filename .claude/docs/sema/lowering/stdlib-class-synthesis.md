@@ -30,6 +30,12 @@ Concrete types collapse to the 4 mono dims (`i32` / `i64` / `f64` / `string`); a
 
 The `LowerCtx::generic_instances` cache (keyed by `(template_id, mono_dims)`) ensures `ArrayList<MyClass>` and `ArrayList<i32>` share the same instantiated `TypeId`.
 
+A `LowerCtx::instantiate_depth` counter bounds `try_instantiate` recursion at 64 levels — a self-referential generic such as `class Bad<T> { x: Bad<Box<T>>; }` is rejected with `E0001 generic_instantiation_too_deep` before it blows the stack, instead of recursing forever.
+
+## Interfaces
+
+`StdlibMetadata.modules[*].hir.interfaces: Vec<HirInterfaceExport>` carries every stdlib interface declaration (`Runnable`, `Closeable`, …) and is reachable through `lookup_interface(module, name)` / `find_interface_any_module(name)`. Implementing-class metadata holds the interface names in `HirClassExport.implements`, so `class X implements Runnable` can be validated against the actual stdlib `Runnable` signature rather than treated as opaque.
+
 ## FFI mangling
 
 Cloned methods carry the mangled name `__axle_stdlib_<mod>_<Class>_<dim>_<method>`. See `crates/axle_stdlib/README.md` (step 2) for FFI detail.

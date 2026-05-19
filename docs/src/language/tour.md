@@ -102,6 +102,24 @@ The throws set is part of the signature — the compiler tracks it
 across calls. See [`std/lang`](../stdlib/reference/lang_lang.md)
 for the built-in exception hierarchy.
 
+## Deferred cleanup
+
+```axle
+fn read(path : string) : string throws IOException {
+    let f = openFile(path);
+    defer f.close();              // runs at every exit of `read`
+    return f.readAll();
+}
+```
+
+`defer` registers a statement to run when the **enclosing function**
+exits — whether through a normal return, an uncaught throw, or
+fall-through at the end of the body. Multiple defers fire in
+LIFO order. A `defer` written inside a nested block (`if`, `for`,
+`{ … }`) still runs at function exit, not at the inner block's
+end. Conditional cleanup needs an explicit `if` around the
+resource acquisition, not around the `defer` itself.
+
 ## Concurrency
 
 ```axle

@@ -41,6 +41,10 @@ If the write counter (`x.field = ...`, `x.method_that_mutates()`) is 0, warn.
 - Inconsistent states at join (one branch moves, the other doesn't)
 - Move from within destructor (cycle)
 
+The walker handles short-circuiting branch shapes (`If`, `Ternary`, `Match`, `??` / `NullCoalesce`) with a clone-and-meet pattern: the per-arm state is forked from the post-condition state, walked independently, then joined through the lattice `meet`. A consume that only happens on the rhs of `a ?? b` widens to `MaybeConsumed` past the merge instead of polluting the lhs-succeeded path.
+
+The walker also descends into the bodies of `Throw`, `TryCatch`, `TryResources`, `Synchronized`, `SuperCall` and `Defer`, plus the `ArrayFill` / `ArrayCopy` statements emitted by the `array_idioms` transform — every HIR statement variant that can move or borrow a binding is covered.
+
 See [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md) for code and algorithm detail.
 
 ## See also

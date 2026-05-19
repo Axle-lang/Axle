@@ -142,6 +142,23 @@ match x {
 
 `if` / `else`, `while`, `do { } while`, `for (i of iter)`, `break`, `continue`, `return`, `match`, `try`/`catch`/`throw`, `defer`, `synchronized`.
 
+### `defer` is function-scoped
+
+`defer stmt;` registers `stmt` to run when the **enclosing function** exits — return, throw, or end-of-body. A `defer` written inside a nested block (`if`, `for`, `{ … }`, …) still fires at function exit, not at the inner block's end. This matches Go's defer semantics and the codegen implementation (`emit_state::defer_stack` is per-function, not per-block).
+
+```axle
+fn read(path : string) : string throws IOException {
+    let f = openFile(path);
+    if (someGuard) {
+        defer f.close();         // fires when `read` returns or throws
+        return f.readAll();       // close() runs after readAll, before the return value escapes
+    }
+    return "";                    // f.close() did NOT register on this path
+}
+```
+
+Multiple defers in the same function fire in LIFO order (last registered → first to run).
+
 ## Exceptions
 
 ```axle
