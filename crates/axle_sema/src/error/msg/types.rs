@@ -120,6 +120,15 @@ impl SemanticError {
         hint = "use a primitive (i32/i64/f64/string) or a class type"
     );
 
+    def_error!(
+        generic_instantiation_too_deep(name: &str, max_depth: u32) = E0001,
+        "generic instantiation of `{name}` exceeds the maximum nesting \
+         depth ({max_depth} levels) — likely a self-referential generic",
+        hint = "break the recursion by introducing a non-generic wrapper \
+                class or using a boxed indirection \
+                (`shared<T>`/`HeapOwned<T>`) on the recursive field."
+    );
+
     /// `T[count]` requires a non-negative integer literal count —
     /// emitted at sema rather than letting it through to a codegen
     /// loop that would never terminate.

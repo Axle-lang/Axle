@@ -40,6 +40,13 @@ use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
 use method_clone::clone_method_for_instance;
 use subst::contains_type_param;
 
+// Hard cap on `try_instantiate` recursion depth. A self-referential
+// generic like `class Bad<T> { x: Bad<Box<T>>; }` would otherwise
+// recurse forever (each step adds a `Box<_>` layer). 64 levels is
+// well past any realistic nesting (`HashMap<i32, ArrayList<File>>`
+// peaks at 3) and small enough to bound stack growth.
+const MAX_INSTANTIATE_DEPTH: u32 = 64;
+
 /// Context-aware mono dimension resolution.
 ///
 /// Wraps [`HirType::mono_dimension`] for primitives and extends it
@@ -87,6 +94,28 @@ pub(crate) fn mono_dimension_in(_prog: &HirProgram, ty: &HirType) -> Option<&'st
 /// - `None` when the name does NOT refer to a known generic class
 ///   — caller should fall back to the standard resolver.
 pub(in crate::hir_builder) fn try_instantiate(
+    ctx: &mut LowerCtx,
+    name: &str,
+    generic_args: &[AxleType],
+    span: Span,
+) -> Option<HirType> {
+    ctx.instantiate_depth += 1;
+    if ctx.instantiate_depth > MAX_INSTANTIATE_DEPTH {
+        ctx.errors
+            .push(SemanticError::generic_instantiation_too_deep(
+                name,
+                MAX_INSTANTIATE_DEPTH,
+                span,
+            ));
+        ctx.instantiate_depth -= 1;
+        return Some(HirType::Error);
+    }
+    let result = try_instantiate_inner(ctx, name, generic_args, span);
+    ctx.instantiate_depth -= 1;
+    result
+}
+
+fn try_instantiate_inner(
     ctx: &mut LowerCtx,
     name: &str,
     generic_args: &[AxleType],

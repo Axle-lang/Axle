@@ -35,7 +35,14 @@ fn stdlib_metadata() -> &'static axle_hir::stdlib_metadata::StdlibMetadata {
 pub(super) fn analyze_code(source: &str) -> SemanticResult<HirProgram> {
     let tokens = tokenize(source).map_err(|_| vec![])?;
     let program = parse(tokens).map_err(|_| vec![])?;
-    analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+    // Most fixtures are fragments (a class, a non-`main` free fn,
+    // a single statement) — enabling the no-main check here would
+    // force every test to embed a stub `main`. The HIR-builder
+    // tests cover that path explicitly.
+    analyze_with_opts(
+        &program,
+        AnalyzeOptions::with_stdlib(stdlib_metadata()).with_require_main(false),
+    )
 }
 
 mod core;

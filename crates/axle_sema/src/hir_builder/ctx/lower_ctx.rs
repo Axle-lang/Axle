@@ -43,6 +43,11 @@ pub(crate) struct LowerCtx {
     /// so `Call` shapes survive for hover / signature-help. Default
     /// `true` (compilation paths get the perf win).
     pub inline_trivial: bool,
+    /// `true` when the post-pipeline `main_present` checker should
+    /// emit `E0001` for programs lacking an entry point. CLI /
+    /// codegen turn this on; LSP / partial-edit analysis flips it
+    /// off so mid-edit sources don't spam diagnostics.
+    pub require_main: bool,
     /// Grouped naming / layout tables — see [`NamingCache`].
     pub naming: NamingCache,
     /// Serialized stdlib shape used for (1) prelude injection
@@ -91,6 +96,12 @@ pub(crate) struct LowerCtx {
     /// bounded and method-table lookups consistent across the
     /// whole module.
     pub generic_instances: std::collections::HashMap<(TypeId, Vec<&'static str>), TypeId>,
+
+    /// Recursion depth of `try_instantiate`. Bumped at entry,
+    /// decremented at exit; capped so a self-referential generic
+    /// such as `class Bad<T> { x: Bad<Box<T>>; }` surfaces as a
+    /// diagnostic instead of blowing the stack.
+    pub instantiate_depth: u32,
 }
 
 impl LowerCtx {
@@ -100,6 +111,7 @@ impl LowerCtx {
             errors: Vec::new(),
             is_stdlib_module: false,
             inline_trivial: true,
+            require_main: true,
             naming: NamingCache::default(),
             stdlib_meta: StdlibMetadata::empty(),
             simd_capabilities: None,
@@ -107,6 +119,7 @@ impl LowerCtx {
             fn_ctx: FunctionCtx::fresh(),
             type_param_scope: Vec::new(),
             generic_instances: std::collections::HashMap::new(),
+            instantiate_depth: 0,
         }
     }
 

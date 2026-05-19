@@ -169,6 +169,16 @@ impl SemanticError {
     );
 
     def_error!(
+        no_main_function() = E0001,
+        "no `main` function defined — every Axle program must declare \
+         a top-level `fn main(): i32` or `fn main(): void`",
+        hint = "Add `fn main(): i32 {{ return 0; }}` at the top level. \
+                Library / multi-file compilation isn't supported yet — \
+                each source must be self-contained and provide its own \
+                entry point."
+    );
+
+    def_error!(
         for_of_non_range_iterable(found: &str) = E0517,
         "`for … of <expr>` requires a `Range<T>` iterable, got `{found}`",
         hint = "Iterator-protocol lowering over arbitrary iterables \

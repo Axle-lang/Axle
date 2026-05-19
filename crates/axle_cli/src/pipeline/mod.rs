@@ -290,18 +290,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_pipeline_empty_program() {
+    fn test_pipeline_empty_program_rejects_no_main() {
+        // Sema surfaces "no main function" as E0001 instead of
+        // letting the linker fail late. Library compilation isn't
+        // supported yet, so every user-facing source must carry
+        // its own entry point.
         let source = "// empty";
         let result = run_pipeline(source, "test.axle");
-        // Empty program should succeed (no declarations)
-        assert!(result.is_ok());
+        assert!(result.is_err());
     }
 
     #[test]
-    fn test_check_pipeline_empty_program() {
+    fn test_check_pipeline_empty_program_rejects_no_main() {
         let source = "// empty";
         let result = run_check_pipeline(source, "test.axle");
-        assert!(result.is_ok());
+        assert!(result.is_err());
     }
 
     #[test]
