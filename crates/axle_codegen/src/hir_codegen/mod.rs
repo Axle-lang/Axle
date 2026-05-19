@@ -78,10 +78,14 @@ pub(crate) mod types;
 // re-exporting at the parent level lets the existing 28 `super::foo`
 // call sites keep working until they migrate organically. New
 // imports should target `super::expr::*` directly.
+// 2026-05 audit: `args` alias dropped — no remaining
+// `super::args` call sites in the tree. Other aliases (`calls`,
+// `casts`, …, `alloca`) stay because descendants still reach them
+// via `super::Foo` (re-exported again at expr/stmt mod.rs).
 #[allow(unused_imports)]
 pub(crate) use expr::{
-    args, calls, casts, control, dispatcher as dispatch_expr, logic, match_expr, numeric,
-    range_value, rtti, strings, stubs, super_call,
+    calls, casts, control, dispatcher as dispatch_expr, logic, match_expr, numeric, range_value,
+    rtti, strings, stubs, super_call,
 };
 // Phase J.2 — alloc/ aliases mirror the pre-reorg flat paths.
 #[allow(unused_imports)]

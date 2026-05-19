@@ -62,10 +62,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::Deref(inner) => super::assignment::deref(cg, inner, &expr.ty),
 
         HirExprKind::Ternary(c) => {
-            super::control::ternary(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
+            super::control::lower_diamond(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
         }
         HirExprKind::If(c) => {
-            super::control::if_expr(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
+            super::control::lower_diamond(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
         }
         HirExprKind::Block(b) => super::control::block_expr(cg, b),
 

@@ -24,6 +24,13 @@ pub(super) struct TryCatchLayout<'ctx> {
     pub(super) exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
     /// One entry per catch clause.
     pub(super) handler_bbs: Vec<inkwell::basic_block::BasicBlock<'ctx>>,
+    /// Tail block reached when no catch clause matched. Allocated
+    /// here (not inside `emit_dispatch_chain`) so the label is
+    /// minted once per try-site — sharing the `LL_TRY_RETHROW`
+    /// literal across nested try-catches would let LLVM auto-rename
+    /// the collisions and break the per-block CSE identity assumed
+    /// by the cache subsystems.
+    pub(super) rethrow_bb: inkwell::basic_block::BasicBlock<'ctx>,
 }
 
 impl<'ctx> TryCatchLayout<'ctx> {
@@ -53,12 +60,16 @@ impl<'ctx> TryCatchLayout<'ctx> {
                     .append_basic_block(function, &labels::ll_try_handler(i)),
             );
         }
+        let rethrow_bb = cg
+            .context
+            .append_basic_block(function, labels::LL_TRY_RETHROW);
         Ok(Self {
             value_slot,
             class_slot,
             dispatch_bb,
             exit_bb,
             handler_bbs,
+            rethrow_bb,
         })
     }
 }

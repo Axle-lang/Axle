@@ -31,12 +31,12 @@
 
 pub mod abi_resolver;
 pub mod binary;
+mod bitcode_link;
 mod compiler;
 pub mod config;
 pub mod error;
 pub mod hir_codegen;
 pub mod labels;
-mod linker;
 pub mod target;
 
 pub use binary::{ir_to_binary, module_to_binary};

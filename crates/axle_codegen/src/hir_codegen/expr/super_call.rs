@@ -40,7 +40,7 @@ pub(in crate::hir_codegen) fn super_call<'ctx, 'hir>(
             fid
         }
     };
-    let base_ctor = cg.mcg.functions[ctor_fid.0 as usize];
+    let base_ctor = cg.resolve_function(ctor_fid)?;
 
     // Resolve `self` — the first param of the enclosing function.
     let self_param_id = cg

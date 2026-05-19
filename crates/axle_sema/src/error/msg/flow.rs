@@ -5,7 +5,6 @@
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
 use axle_ast::Span;
-use std::fmt;
 
 impl SemanticError {
     /// `break` outside any loop frame.
@@ -24,23 +23,8 @@ impl SemanticError {
         Self::new(ErrorCode::E0009, "Missing return value", span)
     }
 
-    /// Bare `return;` whose enclosing function declares a non-Unit
-    /// return type but the caller passed `expected/found` for a
-    /// richer message.
-    pub fn return_type_mismatch(
-        expected: impl fmt::Display,
-        found: impl fmt::Display,
-        span: Span,
-    ) -> Self {
-        Self::new(
-            ErrorCode::E0009,
-            format!("Return type mismatch: expected {expected}, found {found}"),
-            span,
-        )
-    }
-
     def_error!(
-        missing_return(fn_name: &str, return_ty: &str) = E0001,
+        missing_return(fn_name: &str, return_ty: &str) = E0009,
         "Function '{fn_name}' with return type '{return_ty}' is missing a return statement"
     );
 

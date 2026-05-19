@@ -38,8 +38,14 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<(), CodegenError> {
     let function = cg.current_function()?;
-    let name = function.get_name().to_str().unwrap_or("");
-    if name == axle_common::abi::fn_name::MAIN {
+    // Compare bytes against the canonical `fn_name::MAIN` literal:
+    // a non-UTF-8 function name (which the LLVM API permits in
+    // principle, even if our pipeline never produces one) can never
+    // equal the UTF-8 literal `MAIN`, so byte-comparison short-
+    // circuits to the non-main branch without silently masking the
+    // anomaly behind a `.unwrap_or("")` fallback.
+    let is_main = function.get_name().to_bytes() == axle_common::abi::fn_name::MAIN.as_bytes();
+    if is_main {
         RuntimeCall::new(cg, symbol::UNHANDLED_EXCEPTION, RuntimeReturn::Void)
             .build(labels::LL_THROW_CALL)?;
         cg.mcg.builder.build_unreachable()?;

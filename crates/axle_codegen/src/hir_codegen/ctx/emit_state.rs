@@ -153,15 +153,6 @@ pub(crate) struct BindingState<'ctx> {
     pub(crate) nonneg_locals: std::collections::HashSet<u32>,
 }
 
-impl<'ctx> BindingState<'ctx> {
-    /// Wipe every field back to `Default` between functions.
-    #[allow(dead_code)] // wired for symmetry with the other sub-structs; bulk
-                        // reset_per_function_state currently uses `EmitState::default()`.
-    pub(in crate::hir_codegen) fn reset(&mut self) {
-        *self = Self::default();
-    }
-}
-
 /// Per-function scope stacks. Reset between functions via
 /// [`Self::reset`]. The `assert_clean` invariant catches stack
 /// leaks across function boundaries — every push must have a
@@ -189,17 +180,6 @@ pub(crate) struct ScopeStacks<'ctx> {
 }
 
 impl<'ctx> ScopeStacks<'ctx> {
-    /// Reset every stack to empty.
-    #[allow(dead_code)] // wired for symmetry with BindingState/BlockCaches; bulk
-                        // reset_per_function_state currently uses `EmitState::default()`.
-    pub(in crate::hir_codegen) fn reset(&mut self) {
-        self.loop_stack.clear();
-        self.defer_stack.clear();
-        self.try_catch_stack.clear();
-        self.cleanup_stack.clear();
-        self.lifetime_slots.clear();
-    }
-
     /// Trip a `debug_assert!` if any stack still holds frames between
     /// function bodies. Called by
     /// `ProgramCodegen::assert_per_function_state_clean` so the
@@ -296,16 +276,6 @@ impl<'ctx> Default for BlockCaches<'ctx> {
     }
 }
 
-impl<'ctx> BlockCaches<'ctx> {
-    /// Reset every cache. Called between functions and at the
-    /// beginning of `emit_body`.
-    #[allow(dead_code)] // wired for symmetry with the other sub-structs; bulk
-                        // reset_per_function_state currently uses `EmitState::default()`.
-    pub(in crate::hir_codegen) fn reset(&mut self) {
-        *self = Self::default();
-    }
-}
-
 /// Per-function ephemeral codegen state, split into three thematic
 /// sub-structs:
 ///
@@ -337,8 +307,6 @@ impl CastCacheKey {
     pub(crate) const SEXT: u8 = 0;
     #[allow(dead_code)] // reserved for `zext` site cache wiring
     pub(crate) const ZEXT: u8 = 1;
-    #[allow(dead_code)] // reserved for `trunc` site cache wiring
-    pub(crate) const TRUNC: u8 = 2;
 }
 
 /// Key for the per-block arithmetic CSE cache. `op_tag` is the

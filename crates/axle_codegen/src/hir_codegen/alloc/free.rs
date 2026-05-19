@@ -23,7 +23,8 @@ pub(in crate::hir_codegen) fn lower_free<'ctx, 'hir>(
             )));
         }
     };
-    RuntimeCall::new(cg, fn_name::FREE, RuntimeReturn::Void)
+    let sym = cg.abi().resolve_runtime(fn_name::FREE)?;
+    RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
         .arg_ptr(arg)
         .build(labels::LL_FREE_CALL)?;
     Ok(())

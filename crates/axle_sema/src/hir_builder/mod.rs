@@ -230,21 +230,17 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // before the blocking checks, inline_trivial + slot_class run
         // after — while making future transforms a one-line addition
         // to `pipeline.rs` rather than another insertion here.
-        let mut pipeline_cfg = transforms::pipeline::PipelineConfig::for_opt_level(0);
         // LSP / hover paths flip `inline_trivial` off via
         // `AnalyzeOptions::with_inline_trivial(false)` so `Call`
-        // shapes survive for signature-help queries; surface that
-        // signal to the toggleset so the pipeline honours it.
-        pipeline_cfg.transforms.inline_trivial = ctx.inline_trivial;
-        // The same signal disables transforms that rewrite or remove
-        // user expressions — DCE drops unused `let`s, peephole rewrites
-        // arith trees, strength_reduce swaps `*` for `<<` — all of
-        // which would erase nodes the LSP span index relies on.
-        if !ctx.inline_trivial {
-            pipeline_cfg.transforms.dce = false;
-            pipeline_cfg.transforms.peephole = false;
-            pipeline_cfg.transforms.strength_reduce = false;
-        }
+        // shapes survive for signature-help queries; the
+        // `for_lsp()` preset also disables DCE / peephole /
+        // strength-reduce because those rewrite or remove user
+        // expressions the LSP span index relies on.
+        let pipeline_cfg = if ctx.inline_trivial {
+            transforms::pipeline::PipelineConfig::for_opt_level(0)
+        } else {
+            transforms::pipeline::PipelineConfig::for_lsp()
+        };
 
         // Phase A + B (allocation half) — pure literal folding
         // (`2 + 3` → `5`) and HIR-based escape analysis. Folding

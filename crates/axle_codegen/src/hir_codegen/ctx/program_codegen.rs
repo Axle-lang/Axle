@@ -152,13 +152,6 @@ impl<'ctx> ModuleCg<'ctx> {
     pub(in crate::hir_codegen) fn freeze(&mut self) {
         self.frozen = true;
     }
-
-    /// `true` once [`Self::freeze`] has run. Mirrors
-    /// `IdTable::is_frozen` on the sema side.
-    #[allow(dead_code)]
-    pub(in crate::hir_codegen) fn is_frozen(&self) -> bool {
-        self.frozen
-    }
 }
 
 pub(crate) struct ProgramCodegen<'ctx, 'hir> {

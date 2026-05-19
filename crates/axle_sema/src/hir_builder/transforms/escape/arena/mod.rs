@@ -85,12 +85,11 @@ pub(super) fn promote_arena_allocations(
         ArenaPromoter::new(frame, &classes_with_dtor, stdlib_handle_classes)
             .visit_block(&mut f.body);
     }
-    for lam in lambdas.iter_mut() {
-        // Lambdas execute in a captured-environment frame; conservatively
-        // disable arena promotion inside their bodies for now — the
-        // closure / capture analysis hasn't been integrated.
-        let _ = lam;
-    }
+    // Lambdas are intentionally skipped: they execute in a captured-
+    // environment frame, and arena promotion inside their bodies is
+    // gated on the closure / capture analysis (see roadmap). Touching
+    // `lambdas` here would be a no-op — the loop is omitted entirely.
+    let _ = lambdas;
 }
 
 /// Set of class `TypeId`s declaring a user destructor — those classes

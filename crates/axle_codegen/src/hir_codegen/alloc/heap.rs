@@ -231,7 +231,7 @@ fn invoke_ctor<'ctx, 'hir>(
             _ => None,
         };
     };
-    let ctor = cg.mcg.functions[ctor_fid.0 as usize];
+    let ctor = cg.resolve_function(ctor_fid)?;
     let lowered = cg.lower_args_prepended(ptr.into(), args)?;
     cg.mcg
         .builder

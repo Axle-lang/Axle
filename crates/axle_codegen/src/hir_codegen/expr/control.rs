@@ -10,26 +10,6 @@ use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
-pub(in crate::hir_codegen) fn ternary<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    cond: &HirExpr,
-    then_expr: &HirExpr,
-    else_expr: &HirExpr,
-    result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    diamond(cg, cond, then_expr, else_expr, result_ty)
-}
-
-pub(in crate::hir_codegen) fn if_expr<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    cond: &HirExpr,
-    then_expr: &HirExpr,
-    else_expr: &HirExpr,
-    result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    diamond(cg, cond, then_expr, else_expr, result_ty)
-}
-
 /// `lhs ?? rhs` — evaluate `lhs` once, branch on null, fall through
 /// to `rhs` when null. The phi at the merge picks the live value.
 /// `lhs` is evaluated *before* the branch so its potentially
@@ -88,7 +68,7 @@ pub(in crate::hir_codegen) fn null_coalesce<'ctx, 'hir>(
     Ok(phi.as_basic_value())
 }
 
-fn diamond<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     cond: &HirExpr,
     then_expr: &HirExpr,

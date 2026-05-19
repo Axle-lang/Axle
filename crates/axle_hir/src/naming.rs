@@ -100,6 +100,16 @@ pub fn synthetic_arg_name(i: usize) -> String {
     format!("arg{}", i)
 }
 
+/// Root class names of the Throwable / Exception hierarchy. A
+/// synthesised stdlib class is heap-lowered (rather than treated as
+/// an `i64` handle) iff its name is in this list or any of its
+/// `extends` ancestors is.
+///
+/// Lives in `axle_hir::naming` so the sema and codegen sides can
+/// agree on the same canonical list rather than duplicating the
+/// literal at each call site.
+pub const EXCEPTION_CLASS_ROOTS: &[&str] = &["Object", "Throwable", "Exception", "Error"];
+
 #[cfg(test)]
 mod tests {
     use super::*;

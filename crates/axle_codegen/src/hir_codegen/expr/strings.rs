@@ -28,14 +28,14 @@ pub(in crate::hir_codegen) fn string_concat<'ctx, 'hir>(
     let mut acc = cg.lower_expr(&parts[0])?;
     for rest in &parts[1..] {
         let next = cg.lower_expr(rest)?;
-        acc = emit_pair(cg, acc, next)?;
+        acc = lower_pair(cg, acc, next)?;
     }
     Ok(acc)
 }
 
 /// Declare (idempotent) + call the runtime's
 /// `__axle_stdlib_text___string_concat(i8*, i8*) -> i8*`.
-fn emit_pair<'ctx, 'hir>(
+fn lower_pair<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     a: BasicValueEnum<'ctx>,
     b: BasicValueEnum<'ctx>,

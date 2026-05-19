@@ -51,7 +51,7 @@ impl SemanticError {
         Self::new(
             ErrorCode::E0004,
             format!(
-                "Cannot access field `{}` — it is `{:?}` and \
+                "Cannot access field `{}` — it is `{}` and \
                  its owning class was not declared in this module.",
                 field, visibility
             ),
