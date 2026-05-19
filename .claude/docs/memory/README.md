@@ -33,7 +33,7 @@ The HIR has one variant per tier (`HirExprKind::{StackAlloc, ArenaAlloc, HeapAll
 - [x] HIR variants for the 4 tiers + refcount ops
 - [x] `HirAllocBuilder` — single funnel Heap/Stack/Arena/Shared
 - [x] Escape analysis (`transforms/escape/` — collector + promoter)
-- [x] Ownership diagnostics (E0280 / E0281 / E0501-E0508)
+- [x] Ownership diagnostics (E0281 / E0501-E0508; E0280 is a retired alias on E0501)
 - [x] `__axle_runtime_huge_alloc` THP path (Linux ≥ 2 MiB)
 - [x] `uninit_alloc` — skip zero-fill when overwrite proven
 - [x] Stack alloca for byte-replicable `T[N]` < 32 KiB

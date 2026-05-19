@@ -1,6 +1,6 @@
 # Flow lattice — E0501 to E0508
 
-Dataflow analysis catching use-after-move, double-move, and ownership-flow patterns the simple counters (E0280/E0281) miss.
+Dataflow analysis catching use-after-move, double-move, and ownership-flow patterns. Replaces the retired counter-based E0280 with a branch-aware, fixpoint walker.
 
 ## Where it lives
 
@@ -45,9 +45,9 @@ It's branch-aware: a binding can be `Moved` on one branch and `Live` on the othe
 
 (Actual list may vary — [`../../errors/catalogue.md`](../../errors/catalogue.md) is the source of truth.)
 
-## Why a dedicated walker vs E0280
+## Why a dedicated walker (and what E0280 used to do)
 
-`E0280` (consume.rs) is a simple counter: an `own<T>` referenced > 1 time in the body. Enough for the trivial pattern. But it misses:
+E0280 was an earlier counter-based check: an `own<T>` referenced > 1 time in the body. Cheap, but it misses every flow-sensitive pattern below — and would also miss valid programs that move on one branch but not the other. It has been retired in favour of this walker; the code remains as a legacy alias on E0501 so older diagnostics still resolve. Cases the counter never caught:
 
 - Moves hidden behind a diverging `if/else` (move in branch A, not in B, then use after merge)
 - Moves through loops (move in iter k, use in iter k+1)

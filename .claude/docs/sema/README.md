@@ -31,14 +31,16 @@ The single-pass HIR builder is the heart of sema. Its submodules:
 | Sub-dir | Role |
 |---|---|
 | `mod.rs` | `build_with_ctx` orchestrator — drives the 6 stages |
-| `analysis/` | Expression/statement lowering visitors (AST → HIR shape) |
+| `analysis/` | Post-check read-only analyses: `may_throw`, `tail_call`, `purity`, `termination`, `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `param_abi_attrs`, `inline_decision` |
 | `bounds/` | Array / string length checks + bounds inference (`N < i` mirror, `i == N` narrowing) |
-| `checks/` | Ownership, exception, type, flow-reachability blocking walkers |
+| `checks/` | Blocking walkers: `ownership/` (with `flow/`), `exception_check`, `return_type`, `flow/` (reachability), `double_await`, `main_present`, `range_check`, `unsupported_features` |
 | `ctx/` | Semantic context — scope, type tables, symbol resolution |
 | `expr/`, `stmt/`, `function/` | Phase-specific visitor specialisations |
-| `passes/` | Multi-pass walkers: `preregister_ids`, `ownership_check`, `exception_check`, `type_check`, `escape` |
+| `passes/` | Pre-passes that allocate ids before lowering: `preregister_ids`, `preregister_signatures`, `lower_decls` |
+| `transforms/` | Pre-check and post-check HIR rewrites (const-fold, escape promote, slot-class, peephole, …) |
+| `type_def/`, `types/` | User-type registration + HirType resolution helpers |
 | `stdlib_class/` | Stdlib class resolution (factories, method bodies live in `axle_stdlib/axle/*.axle`) |
-| `synthesis.rs`, `scope.rs`, `tables.rs`, `int_eval/`, `null_propagate.rs`, `null_scope.rs` | Helpers |
+| `int_eval/`, `scope.rs`, `tables.rs`, `synthesis.rs`, `declaration_visitor.rs`, `null_propagate.rs`, `null_scope.rs`, `util/` | Helpers |
 
 Three entry-point flavours of `AnalyzeOptions`:
 - `for_user` — standard, consumes a deserialised stdlib metadata bundle.

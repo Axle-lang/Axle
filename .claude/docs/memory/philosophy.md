@@ -25,7 +25,7 @@ Four storage tiers picked by the compiler:
 
 ## What the language prevents *by construction*
 
-- **Cross-function use-after-free** — an `own<T>` consumed twice raises E0280.
+- **Cross-function use-after-free** — an `own<T>` consumed twice is caught by the ownership-flow walker (E0501-E0508; see [`ownership/flow-lattice.md`](ownership/flow-lattice.md)).
 - **Double-free** — impossible. At most one `axle_shared_free` per `shared<T>` path. Arenas don't free individually. `free` on a borrowed pointer is a type error.
 - **Null dereference** — primitives non-nullable. `Nullable<T>` is opt-in with flow-sensitive narrowing.
 - **Data race on `shared<T>`** — refcount ops are atomic. `synchronized` + keyword rules prevent sending a `mut<T>` across `spawn`.

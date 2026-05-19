@@ -8,27 +8,26 @@ Function parameters take 3 optional keywords that express ownership. Default (no
 |---|---|---|
 | (none) | Borrow read-only. Caller keeps ownership. | Writes to a non-`mut` borrow are rejected by the lvalue lowerer. Zero-cost, just a pointer copy. |
 | `mut<T>` | Borrow with mutation. Caller keeps ownership. | E0281 — `mut<T>` parameter never mutated in the body (`checks/ownership/mutate.rs`). |
-| `own<T>` | Move / consume. Callee takes ownership. | E0280 — `own<T>` parameter referenced more than once in the body (`checks/ownership/consume.rs`). |
+| `own<T>` | Move / consume. Callee takes ownership. | E0501-E0508 — branch-aware use-after-move / double-move via the ownership-flow walker (`checks/ownership/flow/`). |
 | `shared<T>` | Refcounted reference. Cross-thread safe. | Auto-applied to elements of long-lived collections (`ArrayList<T>`, `HashMap<K, V>`). |
 
 ## Subtleties
 
 - Passing `mut<T>` across `spawn` is rejected (`E0509`).
 - Returning a value that closes over an `own<T>` escapes the callee frame — escape analysis sees the flow.
-- Ownership-flow dataflow (E0501-E0508) catches use-after-move and double-move patterns the simple consume counter misses. See [`flow-lattice.md`](flow-lattice.md).
+- The flow walker (E0501-E0508) replaces the earlier counter-based E0280 check. E0280 remains as a legacy alias on E0501 so older docs / diagnostics still resolve.
 
 ## Where it lives in the code
 
-- `checks/ownership/consume.rs` — naive counter for E0280
-- `checks/ownership/mutate.rs` — naive counter for E0281
-- `checks/ownership/flow/` — fixpoint walker on `BindingKey` states for E0501-E0508
+- `checks/ownership/mutate.rs` — `mut<T>` un-used check (E0281)
+- `checks/ownership/flow/` — fixpoint walker on `BindingKey` states (E0501-E0508)
 
 ## Examples
 
 ```axle
 fn read_only(x : MyClass)       { x.field }              // borrow by default
 fn mutate(mut<MyClass> x)       { x.field = 42 }         // mutate via borrow
-fn consume(own<MyClass> x)      { /* x moved here */ }   // E0280 if reused after
+fn consume(own<MyClass> x)      { /* x moved here */ }   // E0501 if reused after
 fn share(shared<MyClass> x)     { /* auto refcount inc/dec */ }
 ```
 

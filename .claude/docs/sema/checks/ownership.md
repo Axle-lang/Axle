@@ -1,27 +1,15 @@
-# Ownership checks — E0280 / E0281 + flow lattice E0501-E0508
+# Ownership checks — E0281 + flow lattice E0501-E0508
 
 Details the ownership walkers in `hir_builder/checks/ownership/`.
 
-## Three sub-modules
+## Sub-modules
 
-| Sub-module | Code | Role |
+| Sub-module | Codes | Role |
 |---|---|---|
-| `consume.rs` | E0280 | Naive counter: `own<T>` parameter referenced > 1 time |
 | `mutate.rs` | E0281 | Naive counter: `mut<T>` parameter never mutated |
-| `flow/` | E0501-E0508 | Fixpoint walker on `Live/Moved` lattice |
+| `flow/` | E0501-E0508 (E0280 alias) | Fixpoint walker on `Live/Moved` lattice |
 
-The first two are simple linters; the third is real flow analysis.
-
-## E0280 — `own<T>` consumed more than once
-
-```axle
-fn process(own<MyClass> x) {
-    x.field;
-    x.other;            // E0280: 'x' is own<T>, second use rejected
-}
-```
-
-Counter on `HirExprKind::Param(id)` + `HirLValue::Param(id)`. Trivial.
+`mutate.rs` is a simple linter; `flow/` is real flow-sensitive analysis. The earlier `consume.rs` counter (E0280, `own<T>` referenced > 1 time) has been retired — the flow walker covers everything it caught plus the branch-/loop-sensitive cases it missed. E0280 remains as `ErrorCode::E0501::legacy_name()` so older diagnostics still resolve.
 
 ## E0281 — `mut<T>` never mutated
 
@@ -35,7 +23,7 @@ If the write counter (`x.field = ...`, `x.method_that_mutates()`) is 0, warn.
 
 ## Flow lattice E0501-E0508
 
-`flow/` — fixpoint walker catching patterns the counters miss:
+`flow/` — fixpoint walker catching patterns the counter-based check missed:
 - Use-after-move on a CFG path
 - Double-move on a path
 - Inconsistent states at join (one branch moves, the other doesn't)

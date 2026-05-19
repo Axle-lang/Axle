@@ -14,7 +14,7 @@ Module-level. Cleared once per `compile`.
 
 ## `EmitState<'ctx>`
 
-Per-function. Reset on each `emit_body`. 321 lines total.
+Per-function. Reset on each `emit_body`.
 
 ### Long-lived (survives the whole fn)
 - `current_class`, `current_this`, `current_locals`, `current_params`
