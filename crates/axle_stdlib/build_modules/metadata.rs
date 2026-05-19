@@ -18,8 +18,9 @@ pub(crate) fn build_stdlib_metadata(
     compiled: &[(String, axle_hir::HirProgram, super::ModuleThrows)],
 ) -> axle_hir::stdlib_metadata::StdlibMetadata {
     use axle_hir::stdlib_metadata::{
-        HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, PreludeSpec,
-        QualifiedName, StdlibMetadata, StdlibModule, Visibility, CURRENT_SCHEMA_VERSION,
+        HirClassExport, HirFieldExport, HirFunctionExport, HirInterfaceExport,
+        HirInterfaceMethodExport, HirModuleExport, PreludeSpec, QualifiedName, StdlibMetadata,
+        StdlibModule, Visibility, CURRENT_SCHEMA_VERSION,
     };
     use axle_hir::HirTypeDef;
     use std::collections::HashMap;
@@ -161,12 +162,63 @@ pub(crate) fn build_stdlib_metadata(
             })
             .collect();
 
+        // Interface declarations are surfaced so user-compilation
+        // sema can validate `class X implements Y` and type-check
+        // arguments of stdlib functions taking interface receivers.
+        let interfaces: Vec<HirInterfaceExport> = hir
+            .types
+            .iter()
+            .filter_map(|(_, def)| match def {
+                HirTypeDef::Interface {
+                    name,
+                    methods,
+                    extends,
+                } => {
+                    let method_exports: Vec<HirInterfaceMethodExport> = methods
+                        .iter()
+                        .map(|m| HirInterfaceMethodExport {
+                            name: m.name.clone(),
+                            params: m
+                                .params
+                                .iter()
+                                .filter(|p| p.name != axle_hir::naming::SELF_PARAM_NAME)
+                                .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
+                                .collect(),
+                            return_type: hir_type_to_ref_with_hir(hir, &m.return_type),
+                            throws: m
+                                .throws
+                                .iter()
+                                .map(|t| match t {
+                                    axle_hir::HirType::User(id) => {
+                                        type_name_of(hir, *id).unwrap_or_default()
+                                    }
+                                    _ => String::new(),
+                                })
+                                .filter(|s| !s.is_empty())
+                                .collect(),
+                        })
+                        .collect();
+                    let extends_names: Vec<String> = extends
+                        .iter()
+                        .filter_map(|id| type_name_of(hir, *id))
+                        .collect();
+                    Some(HirInterfaceExport {
+                        name: name.clone(),
+                        methods: method_exports,
+                        extends: extends_names,
+                    })
+                }
+                _ => None,
+            })
+            .collect();
+
         modules.push(StdlibModule {
             path: path.clone(),
             hir: HirModuleExport {
                 types: Vec::new(),
                 functions,
                 classes,
+                interfaces,
             },
         });
     }

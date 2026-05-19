@@ -89,6 +89,29 @@ impl StdlibMetadata {
         m.hir.classes.iter().find(|c| c.name == name)
     }
 
+    /// Locate an interface by module + name. Used by user-compilation
+    /// sema to validate `class X implements Y` against the stdlib
+    /// declaration and to type-check arguments of functions taking
+    /// an interface receiver.
+    pub fn lookup_interface(&self, module: &str, name: &str) -> Option<&HirInterfaceExport> {
+        let m = self.modules.iter().find(|m| m.path == module)?;
+        m.hir.interfaces.iter().find(|i| i.name == name)
+    }
+
+    /// Walk every module looking for an interface matching `name`.
+    /// Same shadowing rule as [`Self::find_class_any_module`] —
+    /// first match wins. Linear scan; interfaces are far rarer than
+    /// classes so the per-module index built for classes isn't
+    /// worth replicating here.
+    pub fn find_interface_any_module(&self, name: &str) -> Option<(&str, &HirInterfaceExport)> {
+        for m in &self.modules {
+            if let Some(i) = m.hir.interfaces.iter().find(|i| i.name == name) {
+                return Some((m.path.as_str(), i));
+            }
+        }
+        None
+    }
+
     /// `true` if `name` is auto-visible in every user file without an
     /// explicit `use` (entry in `[types]` or `[builtin_classes]`).
     pub fn is_prelude_auto_visible(&self, name: &str) -> bool {
@@ -145,6 +168,16 @@ mod tests {
                     visibility: Visibility::Public,
                 }],
                 classes: vec![],
+                interfaces: vec![HirInterfaceExport {
+                    name: "Runnable".into(),
+                    methods: vec![HirInterfaceMethodExport {
+                        name: "run".into(),
+                        params: vec![],
+                        return_type: HirTypeRef::Void,
+                        throws: vec![],
+                    }],
+                    extends: vec![],
+                }],
             },
         });
         m.prelude
@@ -176,6 +209,29 @@ mod tests {
             restored.prelude.free_functions.get("println").unwrap().name,
             "println"
         );
+    }
+
+    #[test]
+    fn roundtrip_preserves_interfaces() {
+        let original = fixture();
+        let bytes = bincode::serialize(&original).expect("serialize");
+        let restored: StdlibMetadata = bincode::deserialize(&bytes).expect("deserialize");
+        let runnable = restored
+            .lookup_interface("std/io", "Runnable")
+            .expect("Runnable survives roundtrip");
+        assert_eq!(runnable.methods.len(), 1);
+        assert_eq!(runnable.methods[0].name, "run");
+    }
+
+    #[test]
+    fn find_interface_any_module_walks_modules() {
+        let m = fixture();
+        let (path, iface) = m
+            .find_interface_any_module("Runnable")
+            .expect("Runnable found across modules");
+        assert_eq!(path, "std/io");
+        assert_eq!(iface.name, "Runnable");
+        assert!(m.find_interface_any_module("Ghost").is_none());
     }
 
     #[test]
@@ -221,6 +277,7 @@ mod tests {
                     ctor_params: vec![],
                     generic_params: vec![],
                 }],
+                interfaces: vec![],
             },
         });
         m.modules.push(StdlibModule {
@@ -237,6 +294,7 @@ mod tests {
                     ctor_params: vec![],
                     generic_params: vec![],
                 }],
+                interfaces: vec![],
             },
         });
 
