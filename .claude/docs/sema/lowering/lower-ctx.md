@@ -9,7 +9,7 @@ Survives the whole sema run.
 - `program: HirProgram` (under construction)
 - `naming: NamingCache` (ids + signatures, frozen after pre-passes)
 - `errors: Vec<SemanticError>`
-- `stdlib_meta: Option<&StdlibMetadata>`
+- `stdlib_meta: StdlibMetadata` (empty `default()` by construction; populated by `with_stdlib_metadata()`)
 - `is_stdlib_module: bool`
 - `simd_capabilities: Option<SimdCapabilities>`
 

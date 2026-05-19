@@ -23,10 +23,9 @@ pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: S
         .first()
         .map(|e| e.ty.clone())
         .unwrap_or(HirType::Unit);
-    // Array-literal element-type homogeneity. Ported from legacy
-    // pass2_resolution::expr_array_init — every element must share
-    // the first element's type (numeric widening allowed, so int
-    // literals can sit alongside typed int slots).
+    // Array-literal element-type homogeneity: every element must
+    // share the first element's type. Numeric widening is allowed,
+    // so int literals can sit alongside typed int slots.
     for e in hir_elems.iter().skip(1) {
         if !ctx.is_assignable_in(&e.ty, &elem_ty, AssignContext::MatchArm) {
             let first = ctx.pretty_type(&elem_ty);
@@ -126,7 +125,7 @@ const STACK_ARRAY_BYTES_THRESHOLD: u64 = 512;
 
 /// Byte size of a primitive HIR type, or `None` for anything we
 /// can't size without running codegen's `HirTypeMapper`. Returning
-/// `None` falls back to the legacy heap path — never UB.
+/// `None` keeps the array on the heap path — conservative, never UB.
 fn primitive_byte_size(ty: &HirType) -> Option<u64> {
     match ty {
         HirType::Bool => Some(1),

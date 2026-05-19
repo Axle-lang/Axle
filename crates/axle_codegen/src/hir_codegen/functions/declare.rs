@@ -3,7 +3,7 @@
 //! [`super::emit_body`].
 
 use super::super::ctx::attr;
-use super::super::optimization::param_attrs::{aliasing, legacy as param_attrs, nullness};
+use super::super::optimization::param_attrs::{aliasing, annotated as param_attrs, nullness};
 use super::super::optimization::{fn_attrs, inline_hint};
 use super::super::ProgramCodegen;
 use super::return_policy::effective_return_type;
@@ -36,8 +36,8 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     fn_attrs::apply(cg.context, llvm_fn, f);
     param_attrs::apply(cg.context, llvm_fn, &f.params);
     // Derive `nonnull` / `noundef` from the HIR ownership type.
-    // Runs alongside `param_attrs::apply`, which still emits
-    // per-annotation `noalias`.
+    // Runs alongside `param_attrs::apply`, which emits the
+    // user-annotated `@noalias`.
     nullness::apply(cg.context, llvm_fn, &f.params);
     // Widen `noalias` to every `own<T>` parameter. The Axle borrow /
     // ownership checker forbids passing the same pointer through two
@@ -73,12 +73,12 @@ fn apply_purity_attrs<'ctx, 'hir>(
     if info.no_sync {
         attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_NOSYNC);
     }
-    // Project the typed `memory(...)` summary onto LLVM's legacy
-    // single-bit enum attributes. inkwell 0.9 lacks the typed
-    // `MemoryEffects` builder — `readnone` / `readonly` / `writeonly`
-    // are still accepted by every supported LLVM version as the
-    // conservative coarse form. When inkwell ships `MemoryEffects`
-    // we'll swap each branch for the typed variant in one place.
+    // Project the typed `memory(...)` summary onto LLVM's single-bit
+    // enum attributes. inkwell 0.9 lacks the typed `MemoryEffects`
+    // builder — `readnone` / `readonly` / `writeonly` are still
+    // accepted by every supported LLVM version as the conservative
+    // coarse form. When inkwell ships `MemoryEffects` each branch
+    // becomes a one-line swap.
     //
     // `ArgMemRead` / `ArgMemWrite` / `InaccessibleMem` have no single
     // enum equivalent — they need the typed builder; deliberately

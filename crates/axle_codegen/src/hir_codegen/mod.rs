@@ -13,10 +13,10 @@
 //!
 //! The carrier types (`ProgramCodegen`, `EmitState`, `EmitFnCtx`,
 //! and the side-table enums) live in [`ctx`]; this module re-exports
-//! them at the legacy `super::*` paths so sub-modules' `use` lists
-//! don't have to change. A future split would carve `ProgramCodegen`
-//! further into `ProgramCtx` / `ModuleCtx` / `EmitState` for stricter
-//! borrow-lifetime separation; that's queued.
+//! them at the `super::*` paths so sub-modules can `use super::Foo`
+//! instead of naming the carrier sub-tree explicitly. A future split
+//! into `ProgramCtx` / `ModuleCtx` / `EmitState` (for stricter
+//! borrow-lifetime separation) would land behind the same re-exports.
 //!
 //! # Naming convention: `lower_*` vs `emit_*`
 //!
@@ -43,29 +43,33 @@
 //! If grep ever shows `fn emit_* … -> BasicValueEnum` (or any
 //! non-unit return), rename it to `lower_*`.
 
-pub mod aggregates;
-pub mod alloc;
+// Every sub-module is crate-internal: the public surface of
+// `axle_codegen::hir_codegen` is the `compile_hir_to_module*`
+// free functions re-exported below. Down-stream crates that need
+// to drive codegen go through `Compiler` in the crate root.
+pub(crate) mod aggregates;
+pub(crate) mod alloc;
 pub(crate) mod array_storage;
-pub mod assignment;
-pub mod builtins;
-pub mod concurrency;
+pub(crate) mod assignment;
+pub(crate) mod builtins;
+pub(crate) mod concurrency;
 mod ctx;
-pub mod decl_types;
-pub mod exceptions;
+pub(crate) mod decl_types;
+pub(crate) mod exceptions;
 pub(crate) mod exit;
-pub mod expr;
-pub mod functions;
-pub mod loops;
-pub mod mem;
-pub mod ops;
-pub mod optimization;
-pub mod runtime;
-pub mod simd;
+pub(crate) mod expr;
+pub(crate) mod functions;
+pub(crate) mod loops;
+pub(crate) mod mem;
+pub(crate) mod ops;
+pub(crate) mod optimization;
+pub(crate) mod runtime;
+pub(crate) mod simd;
 pub(crate) mod slot;
 pub(crate) mod spill;
-pub mod stmt;
+pub(crate) mod stmt;
 pub(crate) mod termination;
-pub mod types;
+pub(crate) mod types;
 
 // ── Compat re-exports for the Phase J.1 reorg ────────────────────
 // Sibling modules historically imported `super::numeric::*` etc.

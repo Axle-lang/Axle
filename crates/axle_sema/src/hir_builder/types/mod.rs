@@ -360,11 +360,12 @@ impl<'a> ResolveCtx<'a> {
     }
 
     /// Stdlib files reference implicit exception types (IOException,
-    /// …) that are not declared as classes in the same file — keep
-    /// the legacy `Unit` fallback so the bitcode-producing
+    /// …) that are not declared as classes in the same file. In that
+    /// context we fall back to `Unit` so the bitcode-producing
     /// `axle_stdlib` build doesn't break. User code always gets
-    /// E0014 + `HirType::Error` (so assignability doesn't silently
-    /// accept `let x : UnknownType = 42` via Unit-absorbs-anything).
+    /// E0014 + `HirType::Error` instead — otherwise assignability
+    /// would silently accept `let x : UnknownType = 42` via the
+    /// Unit-absorbs-anything coercion.
     fn resolve_unknown_named(&mut self, name: &str) -> HirType {
         if !self.is_stdlib_module {
             self.errors

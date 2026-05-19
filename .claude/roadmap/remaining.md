@@ -450,7 +450,7 @@ Source : `axle_simd_spec.md`. Phase 0 / 1 / 2 / 4 DONE.
 
 ### Phase 2 follow-up
 
-- [ ] Self-référence dans `!llvm.loop` — inkwell 0.6 n'expose pas
+- [ ] Self-référence dans `!llvm.loop` — inkwell 0.9 n'expose pas
       `LLVMMDNodeInContext2` + `replace_all_uses_with` directement.
 
 ---

@@ -292,7 +292,7 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Niveau** : -O2+.
 - **Sites** : `loops/range.rs` (latch metadata) + per-access dans le body.
 - **HIR data** : `HirProgram.loop_shape[id].parallel: bool` (placeholder).
-- **Subtilité** : nécessite **distinct MD nodes** car les access groups sont identifiables par identity. inkwell 0.6 ne expose pas `metadata_node_distinct`. Workaround `LLVMReplaceMDNodeOperandWith` via llvm-sys (déjà utilisé dans `loops/metadata.rs`).
+- **Subtilité** : nécessite **distinct MD nodes** car les access groups sont identifiables par identity. inkwell 0.9 ne expose pas `metadata_node_distinct`. Workaround `LLVMReplaceMDNodeOperandWith` via llvm-sys (déjà utilisé dans `loops/metadata.rs`).
 
 #### A-15 — 🟧 🟡 `!llvm.loop.unroll.enable`
 
@@ -429,7 +429,7 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 #### B-4 — 🟥 🔴 `memory(none/read/write/argmem/inaccessiblemem)` typé
 
 - **Niveau** : -O2+.
-- **Status** : inkwell 0.6 n'expose pas l'attribut `memory(...)` typé. **Workaround** : proxies legacy `readonly`, `readnone`, `writeonly`, `argmemonly`, `inaccessiblememonly`.
+- **Status** : inkwell 0.9 n'expose pas l'attribut `memory(...)` typé. **Workaround** : proxies legacy `readonly`, `readnone`, `writeonly`, `argmemonly`, `inaccessiblememonly`.
 - **Sites** : `functions/declare.rs:76-78` (déjà pose `readnone` quand purity=`Pure`). Étendre aux autres niveaux.
 - **HIR data** : `HirProgram.purity[fid].memory_effect: MemoryEffect` (placeholder à étendre).
 
@@ -1063,7 +1063,7 @@ scope.end:
 
 ## 6. Blockers
 
-### 6.1 — Inkwell 0.6 — manques
+### 6.1 — inkwell 0.9 — manques
 
 - **`memory(...)` typé** : non exposé. **Mitigation** : utiliser les proxies legacy `readnone` (déjà fait), `readonly`, `writeonly`, `argmemonly`, `inaccessiblememonly`. → B-4.
 - **`create_type_attribute`** : nécessaire pour `byval(T)` / `sret(T)`. Vérifier dispo en 0.6. → C-9, C-10.
@@ -1109,7 +1109,7 @@ scope.end:
 
 ### 6.4 — Manques LLVM (pas inkwell)
 
-- **`distinct` MD nodes** sans `LLVMReplaceMDNodeOperandWith` : inkwell 0.6 n'expose pas `metadata_node_distinct`. La factorisation `optimization/distinct_md.rs` reste obligatoire.
+- **`distinct` MD nodes** sans `LLVMReplaceMDNodeOperandWith` : inkwell 0.9 n'expose pas `metadata_node_distinct`. La factorisation `optimization/distinct_md.rs` reste obligatoire.
 - **`!callees` semantics** : LLVM lit ce nœud comme un *whitelist* conservateur. Émettre un set incomplet est un bug.
 
 ---

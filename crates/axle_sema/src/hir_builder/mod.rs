@@ -254,9 +254,9 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         transforms::pipeline::run_pre_check(&mut ctx.program, &pipeline_cfg);
 
         // Ownership diagnostics (E0281 mut-never-mutated +
-        // flow-sensitive tracker E0501-E0508). The flow tracker is
-        // unconditional now that the legacy branch-blind counter
-        // (`consume::check`, E0280) has been retired.
+        // flow-sensitive tracker E0501-E0508). The branch-blind
+        // counter (E0280) is retired; the flow tracker is the sole
+        // path now.
         checks::ownership::check(&ctx.program, &mut errors);
         // Checked-exception propagation (E0005).
         checks::exception_check::check(&ctx.program, &mut errors);

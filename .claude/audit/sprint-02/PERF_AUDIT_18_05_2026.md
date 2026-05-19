@@ -374,7 +374,7 @@ forme value.
 - **Impact** : Élevé
 - **Catégorie** : attribut de fonction (`memory(read)` / legacy `readonly`)
 - **Localisation Rust** :
-  - `crates/axle_codegen/src/hir_codegen/optimization/runtime_attrs.rs:13-14` ("inkwell 0.6 doesn't expose the typed builder" — note datée, le crate est désormais en 0.9)
+  - `crates/axle_codegen/src/hir_codegen/optimization/runtime_attrs.rs:13-14` ("inkwell 0.9 doesn't expose the typed builder" — note datée, le crate est désormais en 0.9)
 - **Pattern actuel** :
 
   ```llvm

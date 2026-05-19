@@ -48,8 +48,9 @@ pub(super) fn register_synthetic_ctor(
     // Mirrors the user-defined ctor shape: implicit `self` at index 0
     // (required — `check_ctor_signature` does `params.iter().skip(1)`),
     // then user args. Prefer the explicit `constructor(args)` declared
-    // on the class; fall back to the legacy `<lowerFirst(name)>New`
-    // factory's signature when the class hasn't migrated yet.
+    // on the class; fall back to the `<lowerFirst(name)>New` factory's
+    // signature for stdlib classes that still expose only the factory
+    // form in their metadata.
     let mut params = vec![HirParameter {
         id: ctx.alloc_param_id(),
         name: axle_hir::naming::SELF_PARAM_NAME.to_string(),

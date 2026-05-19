@@ -37,7 +37,6 @@ pub mod error;
 pub mod hir_codegen;
 pub mod labels;
 mod linker;
-pub(crate) mod runtime;
 pub mod target;
 
 pub use binary::{ir_to_binary, module_to_binary};

@@ -8,7 +8,7 @@
 //!
 //! Today the catalog covers `nounwind`, `noreturn`, `noalias` (on
 //! the return), `nofree`, `nosync`, and `willreturn`. The typed
-//! `memory(...)` attribute is intentionally omitted: inkwell 0.6
+//! `memory(...)` attribute is intentionally omitted: inkwell 0.9
 //! doesn't expose the typed builder, so the tag would need raw
 //! `llvm-sys` plumbing. Added in a follow-up once the codegen crate
 //! gains a `MemoryEffects` shim.

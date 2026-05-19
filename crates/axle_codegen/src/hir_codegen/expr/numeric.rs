@@ -50,11 +50,12 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
             }
         }
         HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 => {
-            // `v` may be a pointer (e.g. `null` literal stored into a numeric
-            // slot — sema lets that through for some legacy paths). Only
-            // sext / trunc when the source is genuinely integer-shaped;
-            // otherwise pass through and let the later `into_*_value`
-            // dispatch surface the mismatch.
+            // `v` may be a pointer (e.g. `null` literal flowing into a
+            // numeric slot — sema lets that through on a handful of
+            // tolerant paths). Only sext / trunc when the source is
+            // genuinely integer-shaped; otherwise pass through and
+            // let the later `into_*_value` dispatch surface the
+            // mismatch.
             let BasicValueEnum::IntValue(i) = v else {
                 return Ok(v);
             };

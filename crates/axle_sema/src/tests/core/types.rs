@@ -1,7 +1,4 @@
 //! Type inference, type checking, complex types, coercion, pointers.
-//!
-//! Extracted from the legacy `tests/core.rs` (1294 L) — same
-//! tests, organized thematically.
 
 use super::super::analyze_code;
 

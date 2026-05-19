@@ -206,8 +206,7 @@ pub(crate) fn malloc(
     let elem = resolve_type(ctx, target, span);
     let count_hir = convert_expression(ctx, count);
     // The count is the number of elements — it must be integer.
-    // Floats / strings / objects / null land here as hard errors
-    // (legacy pass2_resolution::expr_malloc).
+    // Floats / strings / objects / null land here as hard errors.
     if !count_hir.ty.is_integer() && !matches!(count_hir.ty, HirType::Unit) {
         let found = ctx.pretty_type(&count_hir.ty);
         ctx.err(SemanticError::malloc_count_not_integer(

@@ -31,9 +31,11 @@ use inkwell::AddressSpace;
 /// Mangled name of `llvm.fma` on a vector lane type.
 ///
 /// Returns the canonical `llvm.fma.v<lanes><scalar>` string LLVM
-/// would print. Re-exported from this module so historical call
-/// sites still resolve; the actual formatter lives in
-/// [`crate::labels::ll_fma_intrinsic`].
+/// would print. Thin wrapper over [`crate::labels::ll_fma_intrinsic`]
+/// kept in this module as the SIMD-facing entry point — currently
+/// exercised only by the in-module tests, but ready for the first
+/// SIMD lowering site that wants the intrinsic name.
+#[allow(dead_code)]
 pub fn fma_intrinsic_name(lanes: u32, scalar: &str) -> String {
     crate::labels::ll_fma_intrinsic(lanes, scalar)
 }
@@ -42,7 +44,11 @@ pub fn fma_intrinsic_name(lanes: u32, scalar: &str) -> String {
 /// operands, returning the resulting vector SSA value.
 ///
 /// All three operands must share the same `VectorType`. The intrinsic
-/// is declared lazily on first use within the module.
+/// is declared lazily on first use within the module. Reserved API:
+/// no codegen site invokes it today, but the helper is held in place
+/// so SIMD lowering can opt in without re-paving the intrinsic
+/// declaration dance.
+#[allow(dead_code)]
 pub fn build_vec_fma<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,

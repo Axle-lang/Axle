@@ -51,10 +51,11 @@ pub(super) fn is_assignable_dyn(
     }
 
     // User↔User: either the caller-supplied hierarchy walker says
-    // `from` is a subclass of `to`, or the caller didn't pass one
-    // (bare `is_assignable`) and we accept anything — the looser
-    // behaviour is only used in tests and in legacy call sites that
-    // haven't been migrated to `ctx.is_assignable_in`.
+    // `from` is a subclass of `to`, or the caller is the bare
+    // `is_assignable` test helper (no hierarchy plumbing) — in that
+    // case the rule degrades to "accept any User↔User pair". All
+    // production call sites go through `ctx.is_assignable_in`, which
+    // does plug in the walker.
     if let (HirType::User(a), HirType::User(b)) = (from, to) {
         return class_base(*a, *b);
     }

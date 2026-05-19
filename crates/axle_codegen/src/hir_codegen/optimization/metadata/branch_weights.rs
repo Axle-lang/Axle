@@ -19,6 +19,12 @@ use inkwell::values::InstructionValue;
 
 /// Per-profile branch weight pair. `(true_taken, false_taken)`
 /// matches the operand order of `build_conditional_branch`.
+//
+// Only `ExceptionUnwind` and `RuntimeErrorGuard` are attached at
+// real sites today; the remaining variants are part of the encoder
+// surface so future loop / null-check sites can opt in without
+// touching the metadata plumbing.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BranchProfile {
     /// Post-call `axle_has_exception` poll: the throw path is

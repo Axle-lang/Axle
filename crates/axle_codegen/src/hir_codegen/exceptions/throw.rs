@@ -80,9 +80,9 @@ pub(super) fn emit_runtime_stash<'ctx, 'hir>(
 }
 
 /// Stash via `__axle_throw` and emit the matching abort terminator
-/// (`axle_unhandled_exception` + `unreachable`). The legacy "throw
-/// outside any try-scope" path; cleanups must be flushed by the
-/// caller.
+/// (`axle_unhandled_exception` + `unreachable`). Used when the throw
+/// has no enclosing try-scope to land in — cleanups must be flushed
+/// by the caller before invoking this.
 pub(super) fn emit_runtime_throw<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: PointerValue<'ctx>,

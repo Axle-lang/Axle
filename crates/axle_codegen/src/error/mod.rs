@@ -81,6 +81,14 @@ pub fn llvm_err(message: impl Into<String>) -> CodegenError {
     }
 }
 
+/// Driver-boundary variant of [`llvm_err`]: wraps the same
+/// `LlvmError` in a single-element `Vec`, matching the
+/// `Result<_, Vec<CodegenError>>` shape returned by the public
+/// `Compiler::compile_*` entry points.
+pub fn llvm_err_vec(message: impl Into<String>) -> Vec<CodegenError> {
+    vec![llvm_err(message)]
+}
+
 /// Helper to create a `CodegenError::EmitError` without inline `.to_string()`.
 ///
 /// Reduces boilerplate in `.map_err(|_| emit_err("message"))` patterns.

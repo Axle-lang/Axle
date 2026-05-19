@@ -77,8 +77,8 @@ pub(crate) fn method_call(
     // Peel the receiver type to a concrete `User(TypeId)` so we can
     // look up the method table for that class. Anything else — a
     // primitive, array, lambda, unknown — falls back to the
-    // placeholder (class=0, method=0). Codegen will emit a dispatch
-    // error that matches the legacy behaviour.
+    // placeholder (class=0, method=0); codegen turns that into a
+    // dispatch error rather than a silent miscompile.
     // Look up the method on the receiver's concrete class, then
     // walk the `extends` chain if the class didn't declare it
     // locally — so `derived.handle()` calls `Base::handle` when

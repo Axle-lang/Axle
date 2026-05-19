@@ -32,10 +32,9 @@ pub(crate) fn block_expr(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> Hir
 
 pub(crate) fn async_block(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> HirExpr {
     let hb = block::convert(ctx, body);
-    // Type the future on the block's actual result type rather
-    // than the legacy hard-coded `Unit`. `async { 42 }` resolves
-    // to `AsyncFuture<i32>`; statement-only blocks stay
-    // `AsyncFuture<Unit>`.
+    // Type the future on the block's actual result expression so
+    // `async { 42 }` resolves to `AsyncFuture<i32>`; statement-only
+    // blocks fall back to `AsyncFuture<Unit>`.
     let inner_ty = hb
         .result
         .as_ref()

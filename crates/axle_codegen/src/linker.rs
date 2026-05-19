@@ -20,13 +20,7 @@
 use inkwell::context::Context;
 
 use crate::compiler::Compiler;
-use crate::error::CodegenError;
-
-fn codegen_err_vec(message: impl Into<String>) -> Vec<CodegenError> {
-    vec![CodegenError::LlvmError {
-        message: message.into(),
-    }]
-}
+use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
 
 impl Compiler {
     /// Compile `user_hir` to a fresh LLVM module, then link the

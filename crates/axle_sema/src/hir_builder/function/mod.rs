@@ -93,10 +93,9 @@ pub(crate) fn convert_method(
 /// lowered with `ctx.fn_ctx.current_class` pinned so `this.field` and
 /// bare-name self-field references work inside the body.
 ///
-/// Super-call arguments (if any) aren't yet represented in the
-/// HIR signature — the legacy passes still enforce the super
-/// contract; a future commit will surface them as an implicit
-/// head statement.
+/// Super-call arguments are lowered as `HirStmtKind::SuperCall`
+/// statements inside the body (see `stmt::misc::super_call`); they
+/// do not appear in the function signature.
 pub(crate) fn convert_constructor(
     ctx: &mut LowerCtx,
     class_name: &str,

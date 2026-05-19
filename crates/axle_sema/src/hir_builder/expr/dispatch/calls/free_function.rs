@@ -136,8 +136,8 @@ pub(crate) fn function_call(
         }
     };
     let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-    // Arity + arg-type checks, ported from legacy pass2_resolution::expr_call
-    // so callers with the wrong shape surface E0006 / E0001 before codegen.
+    // Arity + arg-type checks so callers with the wrong shape surface
+    // E0006 / E0001 here rather than blowing up in codegen.
     // `check_call_signature` may also rewrite individual args with an
     // implicit-widening `Cast` so codegen sees the right LLVM type.
     match &target {

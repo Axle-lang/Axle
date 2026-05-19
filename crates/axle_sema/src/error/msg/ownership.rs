@@ -1,10 +1,10 @@
 //! Ownership / refcount diagnostics — E0281-E0282 + the
 //! flow-sensitive E0501-E0508 family.
 //!
-//! E0280 (own<T> consumed multiple times — counter-based) was
-//! retired together with the legacy `consume::check`. Its branch-blind
-//! semantics produced false positives on conditional-consume; the
-//! flow-sensitive E0501 (`use_after_consume`) supersedes it.
+//! E0280 (own<T> consumed multiple times) is retired: its branch-blind
+//! counter-based semantics produced false positives on conditional
+//! consume. The flow-sensitive E0501 (`use_after_consume`) supersedes
+//! it and is the diagnostic emitted today.
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;

@@ -197,10 +197,10 @@ impl<'ctx> HirTypeMapper<'ctx> {
             // crashing; specialised copies are generated at call
             // sites with the concrete substitution.
             //
-            // TODO(Phase 5): when user-defined generic codegen
-            // lands, switch this to an explicit
-            // monomorphisation-per-call-site emit pass and reject
-            // any TypeParam that reaches this point.
+            // User-defined generics will eventually monomorphise per
+            // call site, at which point a `TypeParam` reaching codegen
+            // becomes a hard error. Until that lands, the i8
+            // placeholder lets stdlib template bitcode survive.
             TypeParam(_) => self.context.i8_type().as_basic_type_enum(),
         };
         Ok(out)

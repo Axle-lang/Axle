@@ -17,7 +17,7 @@ Every typed setter asserts `assert_unfrozen` to prevent transforms from minting 
 1. Check local scope env (locals, params, imported fns)
 2. Else, check `IdTable` (top-level types / fns)
 3. Else, check builtin classes via [`stdlib-class-synthesis.md`](stdlib-class-synthesis.md)
-4. Else, emit `E0014` — except in stdlib context where `Named { "T" }` can be a tolerated type-param treated as `Unit` (TODO: replace with proper `TypeParam(u32)`)
+4. Else, emit `E0014` — except in stdlib context, where an unresolved `Named { "X" }` is tolerated and lowered to `Unit` so stdlib template bitcode still emits. Once user-defined generics monomorphise per call site, this fallback collapses into a hard `E0014` and the proper `HirType::TypeParam` carries the binding.
 
 ## Caching
 

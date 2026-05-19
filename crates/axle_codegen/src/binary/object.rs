@@ -25,10 +25,10 @@ const BUILD_DIR_PREFIX: &str = "build_";
 
 const GENERIC_CPU: &str = "generic";
 
-/// Which CPU to target when emitting object code. `Generic` keeps
-/// the legacy reproducibility-first behaviour; `Native` switches to
-/// the host CPU + features — which costs portability
-/// but unlocks AVX/SSE in tight loops.
+/// Which CPU to target when emitting object code. `Generic` favours
+/// reproducibility (same bytes on any x86-64 host); `Native` switches
+/// to the host CPU + features, costing portability but unlocking
+/// AVX/SSE in tight loops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TargetCpu {
     #[default]
@@ -68,8 +68,8 @@ pub fn module_to_binary(
 /// CPU-aware variant of [`module_to_binary`]. `Compiler` calls this
 /// directly so `-O >= 1` can opt into the host CPU + features and
 /// hand the user-requested `OptimizationLevel` to LLVM's code-gen
-/// scheduler. `OptimizationLevel::Default` matches the legacy
-/// behaviour for ad-hoc callers of [`module_to_binary`].
+/// scheduler. Ad-hoc callers of [`module_to_binary`] keep the
+/// default `OptimizationLevel::Default` / `TargetCpu::Generic` mix.
 pub fn module_to_binary_with_cpu(
     _context: &Context,
     module: &Module,
@@ -253,8 +253,9 @@ mod tests {
     }
 
     /// `TargetCpu::default()` keeps the generic CPU — an accidental
-    /// flip to `Native` would change reproducibility for every
-    /// caller of the legacy `module_to_binary` entry point.
+    /// flip to `Native` would silently change reproducibility for
+    /// every caller of `module_to_binary` (which forwards the
+    /// default).
     #[test]
     fn default_target_cpu_is_generic() {
         assert_eq!(TargetCpu::default(), TargetCpu::Generic);
