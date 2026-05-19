@@ -496,6 +496,143 @@ fn analysis_is_deterministic() {
     );
 }
 
+/// **Invariant**: the ownership flow walker descends into the
+/// `HirStmtKind::Throw(e)` expression. If the walker skipped
+/// throw-statement bodies, a use-after-consume inside the throw
+/// argument would go undiagnosed and the codegen-emitted throw
+/// would silently read a freed binding.
+///
+/// `walk/stmt.rs:118` does the descent today (`walk_expr(t, e,
+/// state)`). This test proves the descent by constructing a
+/// program where the *only* consumed-binding read sits inside the
+/// throw's argument. If the walker stops at the throw boundary,
+/// no E0501 fires and the test fails.
+#[test]
+fn ownership_flow_walks_throw_stmt_body() {
+    let src = r#"
+        class Boom extends Exception {
+            code: i32,
+            message: string,
+            constructor(c: i32, m: string) {
+                this.code = c;
+                this.message = m;
+            }
+        }
+        class Box {
+            value: i32,
+            constructor(v: i32) {
+                this.value = v;
+            }
+        }
+        fn drop_it(b : own<Box>) : void {
+            free(b);
+        }
+        fn risky(b : own<Box>) : void throws Boom {
+            drop_it(b);
+            throw new Boom(b.value, "from-b");
+        }
+        fn main() : void {
+            try {
+                let b : Box = new Box(7);
+                risky(b);
+            } catch (Boom e) {
+                Console.println(e.code);
+            }
+        }
+    "#;
+    let errs = analyze(src).expect_err("expected E0501 inside throw arg");
+    assert!(
+        errs.iter().any(|e| format!("{}", e.code) == "E0501"),
+        "throw walker regressed — consume-then-read inside `throw new Boom(b.value, …)` \
+         did not fire E0501. Got codes: {:?}",
+        errs.iter()
+            .map(|e| format!("{}", e.code))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// **Invariant**: the ownership flow walker descends into the
+/// `HirStmtKind::Defer(inner)` statement body. If defer bodies
+/// were skipped, a consume-then-use chain that lives inside a
+/// `defer` would compile cleanly and then crash at unwind / clean
+/// exit when the runtime evaluated the deferred read against the
+/// already-freed binding.
+///
+/// `walk/stmt.rs:148` does the descent today (`walk_stmt(t,
+/// inner, state)`).
+#[test]
+fn ownership_flow_walks_defer_stmt_body() {
+    let src = r#"
+        class Box {
+            value: i32,
+            constructor(v: i32) {
+                this.value = v;
+            }
+        }
+        fn drop_it(b : own<Box>) : void {
+            free(b);
+        }
+        fn risky(b : own<Box>) : void {
+            drop_it(b);
+            defer Console.println(b.value);
+        }
+        fn main() : void {
+            let b : Box = new Box(7);
+            risky(b);
+        }
+    "#;
+    let errs = analyze(src).expect_err("expected E0501 inside defer body");
+    assert!(
+        errs.iter().any(|e| format!("{}", e.code) == "E0501"),
+        "defer walker regressed — consume-then-read inside `defer Console.println(b.value)` \
+         did not fire E0501. Got codes: {:?}",
+        errs.iter()
+            .map(|e| format!("{}", e.code))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// **Invariant**: termination analysis stays *conservative* on
+/// unbounded recursion. A function that recurses to itself with
+/// no base case prior to the call must NOT be flagged
+/// `will_return`; otherwise codegen would project `willreturn` /
+/// `mustprogress` onto an LLVM declaration and let the optimiser
+/// assume the call terminates — a soundness bug.
+///
+/// `analysis/termination.rs` is the producer. We exercise the
+/// public `HirProgram::termination` map.
+#[test]
+fn termination_does_not_claim_unbounded_recursion_terminates() {
+    let src = r#"
+        fn forever(n : i32) : i32 {
+            return forever(n + 1);
+        }
+        fn main() : void {
+            let _ : i32 = forever(0);
+        }
+    "#;
+    let tokens = tokenize(src).expect("lex");
+    let program = Parser::new(tokens).parse_program().expect("parse");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
+    let forever_id = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "forever")
+        .map(|f| f.id)
+        .expect("forever must exist");
+    let info = hir
+        .termination
+        .get(&forever_id)
+        .copied()
+        .unwrap_or_default();
+    assert!(
+        !info.will_return,
+        "termination analysis incorrectly proved `forever` (unbounded self-recursion) \
+         terminates — codegen would emit a wrong `willreturn` attribute"
+    );
+}
+
 /// **Invariant**: catching a user exception class binds the
 /// caught variable into the arm's scope, so reads of its fields
 /// type-check cleanly. A regression that dropped the

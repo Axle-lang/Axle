@@ -67,6 +67,10 @@ test:guards:
     # `axle_sema::pretty::pretty_type`, never via `{:?}`. The Debug
     # representation leaks internal HIR enum variants.
     - bash tools/check_no_debug_format_in_diag.sh
+    # `TypeId::new(0)` is the unresolved-type sentinel — a leak
+    # into prod aliases the pre-seeded 'Object' slot and corrupts
+    # GEPs / vtable lookups.
+    - bash tools/check_no_typeid_zero.sh
 
 test:clippy:
   stage: test
