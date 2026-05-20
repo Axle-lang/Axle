@@ -7,6 +7,7 @@
 //! pipeline using the [`super::HirLoopBuilder`].
 
 use super::super::dispatch_stmt::lower_block;
+use super::super::optimization::metadata::branch_weights::{self, BranchProfile};
 use super::super::{LoopContext, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -250,9 +251,11 @@ fn emit_range_compare<'ctx, 'hir>(
         hi_val.into_int_value(),
         labels::LL_LOOP_IND_CMP,
     )?;
-    cg.mcg
+    let br = cg
+        .mcg
         .builder
         .build_conditional_branch(cond, body_bb, exit_bb)?;
+    branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
     Ok(())
 }
 

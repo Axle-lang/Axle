@@ -77,19 +77,7 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
     // canonical `distinct !{!N, ...}` shape clang emits. Without
     // this, LLVM's `getOptionalIntLoopAttribute` walk skips slot 0
     // — which would be our property — and the hint silently no-ops.
-    // SAFETY: `loop_md` is a freshly-constructed MDNode-as-value we
-    // own. `LLVMValueAsMetadata` returns a non-null `LLVMMetadataRef`
-    // for a Value-form metadata. `LLVMReplaceMDNodeOperandWith` on a
-    // non-distinct MDNode in LLVM 18 mutates the operand in place;
-    // since we only call it once per node and the node is otherwise
-    // unaliased at this point, no other reader sees a torn write.
-    unsafe {
-        use inkwell::llvm_sys::core::{LLVMReplaceMDNodeOperandWith, LLVMValueAsMetadata};
-        use inkwell::values::AsValueRef;
-        let loop_md_ref = loop_md.as_value_ref();
-        let self_md = LLVMValueAsMetadata(loop_md_ref);
-        LLVMReplaceMDNodeOperandWith(loop_md_ref, 0, self_md);
-    }
+    super::super::optimization::metadata::distinct_md::patch_self_reference(loop_md);
 
     let kind = ctx.get_kind_id(loop_hints::KIND_LLVM_LOOP);
     latch_br

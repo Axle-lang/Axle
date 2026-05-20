@@ -6,6 +6,7 @@
 
 pub mod align_md;
 pub mod branch_weights;
+pub mod distinct_md;
 pub mod invariant_md;
 pub mod nonnull_md;
 pub mod range_md;

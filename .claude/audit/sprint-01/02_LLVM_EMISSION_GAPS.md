@@ -331,14 +331,20 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Niveau** : -O3.
 - **Cause** : aujourd'hui les loops émises avec `vectorize.enable` mais sans le bit qui dit "déjà fait" → LLVM peut re-tenter.
 
-#### A-22 — 🟥 🟠 `!prof` (branch_weights) **étendu**
+#### A-22 — 🟧 🟠 `!prof` (branch_weights) **étendu**
 
 - **Niveau** : -O1+.
-- **Status** : déjà émis sur `exceptions/post_call_check.rs:67` (`ExceptionUnwind`) et `runtime/call_builder.rs:211` (`RuntimeErrorGuard`). Étendre aux autres patterns :
-  - `LoopContinuation` (back-edge weight = N-1 vs 1)
-  - `NullCheckCold` (assume non-null après check)
-  - `RangeBoundsCheck` (assume in-range)
-- **Cause** : variantes `LoopContinuation` / `NullCheck` exposées dans `branch_weights.rs` mais sans site appelant.
+- **Status** : `ExceptionUnwind` (`exceptions/post_call_check.rs:67`),
+  `RuntimeErrorGuard` (`runtime/call_builder.rs:211`), and
+  `LoopContinuation` (3 sites — `loops/mod.rs::lower_while` /
+  `lower_do_while` and `loops/range.rs::for_of_range`) are stamped.
+  Reste open :
+  - `NullCheck` (assume non-null après narrowing) — exposed in
+    `branch_weights.rs::BranchProfile::NullCheck` but no codegen
+    caller wired yet ; needs `null_scope`-narrowed `BinaryOp`
+    detection at branch emission.
+  - `RangeBoundsCheck` (assume in-range) — new variant + site
+    wiring on `compute_index_gep` bounds-check path.
 
 #### A-23 — 🟥 🟡 `!unpredictable` sur branches data-dépendantes
 
@@ -799,11 +805,14 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Niveau** : -O3.
 - **Voir E-5**.
 
-#### F-6 — 🟥 🟠 `distinct !{}` MD nodes pour scopes/groups
+#### F-6 — 🟩 🟠 `distinct !{}` MD nodes pour scopes/groups
 
 - **Niveau** : prérequis pour A-2, A-13.
-- **Sites** : factoriser dans `optimization/distinct_md.rs`.
-- **Status** : `LLVMReplaceMDNodeOperandWith` via llvm-sys déjà utilisé sporadiquement (`loops/metadata.rs:86-91`).
+- **Status** : closed (`optimization/metadata/distinct_md.rs::patch_self_reference`).
+  The single `LLVMReplaceMDNodeOperandWith` call previously inlined in
+  `loops/metadata.rs:86-91` now routes through the shared helper ;
+  future TBAA struct hierarchy (A-1) and `!llvm.access.group` (A-13)
+  sites can use the same `patch_self_reference(node)` call.
 
 #### F-7 — 🟥 🟡 `llvm.module.flags` — Dwarf Version, PIC Level
 

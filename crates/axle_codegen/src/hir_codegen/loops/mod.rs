@@ -7,6 +7,7 @@
 //! back, land on the exit block.
 
 use super::dispatch_stmt::lower_block;
+use super::optimization::metadata::branch_weights::{self, BranchProfile};
 use super::LoopContext;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -118,9 +119,11 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                     // Infinite loop — fall through to the body.
                     None => cg.const_bool(true),
                 };
-                cg.mcg
+                let br = cg
+                    .mcg
                     .builder
                     .build_conditional_branch(cond, body_bb, exit_bb)?;
+                branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
             }
             LoopShape::DoWhile => {
                 // The header block is the post-body condition. We
@@ -129,9 +132,11 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                 let cond_expr =
                     condition.ok_or_else(|| internal_err(msg::DO_WHILE_NO_CONDITION))?;
                 let cond = cg.lower_expr(cond_expr)?.into_int_value();
-                cg.mcg
+                let br = cg
+                    .mcg
                     .builder
                     .build_conditional_branch(cond, body_bb, exit_bb)?;
+                branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
             }
         }
 
