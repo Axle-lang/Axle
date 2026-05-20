@@ -57,6 +57,19 @@ struct RuntimeAttrSet {
     /// hoist : LLVM can reason about the returned buffer's size
     /// without re-deriving it from the allocator's body.
     allocsize_args: Option<(u32, Option<u32>)>,
+    /// `allockind` value (`"alloc,uninitialized"` for malloc /
+    /// arena / shared / huge_alloc ; `"alloc,zeroed"` for calloc /
+    /// huge_calloc). Tells LLVM the function is a fresh allocation
+    /// returning either uninitialized or zero-initialised memory.
+    /// Pairs with `alloc_family` to partition the allocator graph.
+    allockind: Option<&'static str>,
+    /// `alloc-family` value (`"malloc"`, `"axle_shared"`,
+    /// `"axle_huge"`). LLVM uses the family tag to know that two
+    /// allocators from different families never share a free
+    /// function — `axle_shared_alloc` returns can't be `free`d,
+    /// `__axle_runtime_huge_alloc` returns can't be `axle_shared_free`d,
+    /// etc.
+    alloc_family: Option<&'static str>,
 }
 
 /// Per-symbol catalogue. Entries are matched by `==` against the
@@ -152,6 +165,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `malloc(size)` — single size argument at index 0.
             allocsize_args: Some((0, None)),
+            allockind: Some("alloc,uninitialized"),
+            alloc_family: Some("malloc"),
             ..STUB
         },
     ),
@@ -165,6 +180,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             // `calloc(nmemb, size)` — total = nmemb * size, so
             // ElemSize = arg 1 (size), NumElts = arg 0 (nmemb).
             allocsize_args: Some((1, Some(0))),
+            allockind: Some("alloc,zeroed"),
+            alloc_family: Some("malloc"),
             ..STUB
         },
     ),
@@ -191,6 +208,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `__axle_runtime_huge_alloc(size)` — single size arg.
             allocsize_args: Some((0, None)),
+            allockind: Some("alloc,uninitialized"),
+            alloc_family: Some("axle_huge"),
             ..STUB
         },
     ),
@@ -203,6 +222,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `__axle_runtime_huge_calloc(nmemb, size)` — calloc shape.
             allocsize_args: Some((1, Some(0))),
+            allockind: Some("alloc,zeroed"),
+            alloc_family: Some("axle_huge"),
             ..STUB
         },
     ),
@@ -220,6 +241,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `axle_shared_alloc(size)` — single size arg.
             allocsize_args: Some((0, None)),
+            allockind: Some("alloc,uninitialized"),
+            alloc_family: Some("axle_shared"),
             ..STUB
         },
     ),
@@ -237,6 +260,8 @@ const STUB: RuntimeAttrSet = RuntimeAttrSet {
     willreturn: false,
     cold: false,
     allocsize_args: None,
+    allockind: None,
+    alloc_family: None,
 };
 
 /// Apply the catalogued attribute set for `symbol`. No-op when the
@@ -276,6 +301,12 @@ fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: Run
     }
     if let Some((elt, num)) = set.allocsize_args {
         attr::api::add_fn_allocsize(context, fn_val, elt, num);
+    }
+    if let Some(kind) = set.allockind {
+        attr::api::add_fn_string(context, fn_val, "allockind", kind);
+    }
+    if let Some(family) = set.alloc_family {
+        attr::api::add_fn_string(context, fn_val, "alloc-family", family);
     }
 }
 
@@ -345,6 +376,38 @@ mod tests {
                 "{} must carry allocsize({:?})",
                 name,
                 expected
+            );
+        }
+    }
+
+    /// `alloc-family` partitions the allocator graph so LLVM
+    /// knows e.g. `axle_shared_alloc` returns can't be freed
+    /// through `free`, and `__axle_runtime_huge_alloc` returns
+    /// can't be `axle_shared_free`'d. Lock the partition here so
+    /// a future allocator added to the wrong family fails the
+    /// test instead of producing silently-incorrect aliasing
+    /// assumptions downstream.
+    #[test]
+    fn allocators_carry_alloc_family() {
+        let by_family = [
+            ("malloc", sym::MALLOC),
+            ("malloc", sym::CALLOC),
+            ("axle_huge", sym::HUGE_ALLOC),
+            ("axle_huge", sym::HUGE_CALLOC),
+            ("axle_shared", sym::SHARED_ALLOC),
+        ];
+        for (family, name) in by_family {
+            let entry = CATALOG
+                .iter()
+                .find(|(s, _)| *s == name)
+                .map(|(_, a)| *a)
+                .unwrap_or_else(|| panic!("catalog missing entry for {}", name));
+            assert_eq!(
+                entry.alloc_family,
+                Some(family),
+                "{} must carry alloc-family={:?}",
+                name,
+                family
             );
         }
     }

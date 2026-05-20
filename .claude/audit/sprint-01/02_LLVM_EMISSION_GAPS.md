@@ -567,16 +567,21 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
   Future allocators (eg. `axle_arena_allocate` if it ever appears
   in the runtime CATALOG) just add the matching tuple.
 
-#### C-8 — 🟥 🟠 `allockind("alloc")` + `alloc_family("axle_arena" / "axle_shared")`
+#### C-8 — 🟩 🟠 `allockind` + `alloc-family`
 
 - **Niveau** : -O2+.
-- **Sites** : mêmes que C-7.
-- **HIR data** : aucune.
-- **Pseudocode** :
-  ```rust
-  fn_val.add_string_attribute("allockind", "alloc,uninitialized");
-  fn_val.add_string_attribute("alloc-family", "axle_arena");
-  ```
+- **Status** : closed. `RuntimeAttrSet` carries
+  `allockind: Option<&'static str>` and
+  `alloc_family: Option<&'static str>` ; stamps on every allocator
+  in the CATALOG :
+  - `malloc`     → `allockind="alloc,uninitialized"` `alloc-family="malloc"`
+  - `calloc`     → `allockind="alloc,zeroed"` `alloc-family="malloc"`
+  - `huge_alloc` → `allockind="alloc,uninitialized"` `alloc-family="axle_huge"`
+  - `huge_calloc`→ `allockind="alloc,zeroed"` `alloc-family="axle_huge"`
+  - `shared_alloc`→`allockind="alloc,uninitialized"` `alloc-family="axle_shared"`
+  Test `allocators_carry_alloc_family` regression-locks the
+  partition so a future allocator added to the wrong family
+  trips CI.
 
 #### C-9 — 🟥 🟠 `byval(T)` / `byref(T)` (param ABI)
 
