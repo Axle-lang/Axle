@@ -80,6 +80,7 @@ The `tools/check_*.sh` family validates each invariant in CI:
 | `check_no_format_in_diag.sh` | No multi-line `format!()` at diagnostic sites |
 | `check_no_dummy_span.sh` | No `Span::dummy()` in production code |
 | `check_unsupported_in_codegen.sh` | `CodegenError::Unsupported` count stays at baseline |
+| `check_no_typeid_zero.sh` | No `TypeId::new(0)` / `TypeId(0)` literals — the sentinel-id slot is reserved for `axle_hir`'s pre-seeded types |
 | `check_file_lengths.sh` | Every production file ≤ 450 non-test lines |
 
 ## Memory-model guarantees emitted by the pipeline

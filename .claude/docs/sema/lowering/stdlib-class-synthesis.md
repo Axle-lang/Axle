@@ -4,11 +4,13 @@
 
 ```
 stdlib_class/
-├── mod.rs                   — entry / dispatch
+├── mod.rs                   — entry / dispatch (also: `synthesize_module_namespace`
+│                              for `use std::module` reachability)
 ├── free_function.rs         — synthesise prelude free functions
 ├── native_fn.rs             — wrap `#[axle_native]` declarations
 ├── register.rs              — register synthesised types into the IdTable
-├── synthesize.rs            — build the HirTypeDef from metadata
+├── synthesize.rs            — build the HirTypeDef::Class from metadata
+├── synthesize_interface.rs  — build the HirTypeDef::Interface from metadata
 ├── type_ref.rs              — turn `HirTypeRef` (metadata) into `HirType`
 └── instantiate/
     ├── mod.rs               — `try_instantiate` orchestrator
@@ -30,9 +32,15 @@ Same for auto-imported classes (`Console`, `Math`, `Random`, etc.) listed in `pr
 
 ## How it works
 
-1. When `resolve_type` or a `catch (X e)` encounters a `Named { "IOException" }` not resolved locally, it checks `stdlib_meta.lookup_class_any_module("IOException")`.
-2. If found, `stdlib_class::try_instantiate` synthesises a `HirTypeDef::Class` in the current program, registers it in the `IdTable` at a new `TypeId`, and returns `HirType::User(id)`.
-3. The resulting HIR is indistinguishable from a locally-declared class — codegen can emit `__ctor` / `__dtor` / method calls normally.
+1. When `resolve_type` or a `catch (X e)` encounters a `Named { "IOException" }` not resolved locally, `type_ref::lower_type_ref` checks `stdlib_meta.find_class_any_module("IOException")`.
+2. If found, `synthesize::synthesize` materialises a `HirTypeDef::Class` in the current program, registers it in the `IdTable` at a new `TypeId`, and returns `HirType::User(id)`.
+3. If no class matches, the same path falls back to `stdlib_meta.find_interface_any_module(name)` and calls `synthesize_interface::synthesize_interface` — stdlib functions taking an interface receiver (`ThreadPoolExecutor.execute(Runnable)`, `try-with-resources` on `Closeable`, …) reach this fallback. Only after both lookups miss does sema raise `stdlib_metadata_unknown_type`.
+4. **Inheritance.** `synthesize` always prepends the immediate base class's field layout to the child's own — `synthesize` short-circuits on `lookup_type`, so the parent walk is idempotent. The fix matters as soon as a child declares its own fields *and* extends a parent that has fields : `class HttpException extends IOException { code: i32; }` now builds `[message, cause, code]` rather than dropping the parent's `[message, cause]`. Inherited entries are attributed to the call-site span (the user reference that triggered synthesis), not the parent class's source span.
+5. The resulting HIR is indistinguishable from a locally-declared class — codegen can emit `__ctor` / `__dtor` / method calls normally. Interfaces yield a `HirTypeDef::Interface` with method signatures only ; bodies live in the implementing class.
+
+### Module-namespace reachability (`use std;` / `use std::concurrent;`)
+
+`synthesize_module_namespace` (in `mod.rs`) walks every function the namespace covers and pulls a function in iff **every** user-type reference in its signature is synthesisable — i.e. resolves to a stdlib class **or** a stdlib interface. Functions whose signatures bottom out in something we can't materialise (enums, type aliases) stay reachable only through an explicit `use std::module::fn;`.
 
 ## Generic instantiation (Phase 2 mono)
 
@@ -49,6 +57,8 @@ A `LowerCtx::instantiate_depth` counter bounds `try_instantiate` recursion at 64
 ## Interfaces
 
 `StdlibMetadata.modules[*].hir.interfaces: Vec<HirInterfaceExport>` carries every stdlib interface declaration (`Runnable`, `Closeable`, …) and is reachable through `lookup_interface(module, name)` / `find_interface_any_module(name)`. Implementing-class metadata holds the interface names in `HirClassExport.implements`, so `class X implements Runnable` can be validated against the actual stdlib `Runnable` signature rather than treated as opaque.
+
+`synthesize_interface` mirrors the class synthesis path : it reserves the `TypeId` and registers the name early so recursive method-signature lowering can resolve self-references, lowers each method through `with_saved_fn_counters` (param-id allocation is local to the method — see also `register::register_synthetic_ctor` and `native_fn::synthesise_native_fn` for the same shape), then back-fills the `methods` + `extends` slots once every nested signature is resolved. Parent interfaces are recursed transitively ; each recursive call is idempotent and counter-safe.
 
 ## FFI mangling
 

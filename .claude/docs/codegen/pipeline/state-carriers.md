@@ -59,10 +59,14 @@ Per-function bindings + class/method context.
 - `current_this: Option<u32>` — `ParamId.0` of the implicit `self`.
 - `current_fp_mode: FpMode` — floating-point precision contract,
   consulted by `optimization::fast_math` at every `build_float_*` site.
-- `locals: HashMap<u32, LocalSlot<'ctx>>` — `LocalId.0` → storage slot.
+- `locals: DenseMap<LocalSlot<'ctx>>` — `LocalId.0` → storage slot.
+  Vec-backed map (drop-in `HashMap<u32, _>` API surface) — sema's
+  `IdTable::next_local_id` produces monotone ids, so direct indexing
+  beats hashing.
 - `heap_buf_sizes: HashMap<u32, u64>` — static element count for
-  heap-buffer locals.
-- `params: HashMap<u32, ParamSlot<'ctx>>` — `ParamId.0` → storage slot.
+  heap-buffer locals (sparse — only `T[N]` / `T[N](v)` decls).
+- `params: DenseMap<ParamSlot<'ctx>>` — `ParamId.0` → storage slot.
+  Same dense-monotone rationale as `locals`.
 - `current_fn_uses_arena: bool` — mirror of `HirFunction.uses_arena`.
 - `entry_block: Option<BasicBlock<'ctx>>` — dominance reference for
   the function-wide heap-pointer cache.

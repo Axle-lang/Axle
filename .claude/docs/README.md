@@ -30,6 +30,10 @@ Files without a marker describe production code.
 
 ## Per-crate docs
 
+The workspace has 15 crates. The two pure-L1 type crates (`axle_common`,
+`axle_diagnostics`) ship no README — their surface is documented inline
+through `cargo doc`. Every other crate has one :
+
 | Crate | README |
 |---|---|
 | `axle_lexer` | `crates/axle_lexer/README.md` |

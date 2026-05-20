@@ -14,6 +14,7 @@ Compiler::new(module_name: impl Into<String>) -> Self
     .with_target(spec: TargetSpec)         -> Self
     .with_stdlib(meta: StdlibMetadata)     -> Self   // override default metadata
     .with_opt_level(level: OptLevel)       -> Self
+    .with_internal_linkage_default(on)     -> Self   // stamp `Linkage::Internal` on user fns
     .opt_level(&self)                      -> OptLevel  // accessor
 
 // Terminal emitters

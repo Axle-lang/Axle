@@ -1,50 +1,73 @@
 # Runtime attrs — catalog for runtime fns
 
-`hir_codegen/optimization/attrs/runtime_attrs.rs` — table of pre-defined LLVM attributes for each runtime fn declaration. The table is internal; callers reach it through `apply_runtime_purity_attrs(ctx, symbol, fn_val)` (the helper invoked by `declare_runtime_fn`).
+`hir_codegen/optimization/attrs/runtime_attrs.rs` — keyed table of pre-defined LLVM attributes for each runtime fn declaration. The table is internal; callers reach it through `apply(ctx, symbol, fn_val)`, invoked by `ProgramCodegen::declare_runtime_fn` at declaration time.
 
 ## Why a separate catalog
 
-Runtime fns (`axle_arena_allocate`, `__axle_runtime_huge_alloc`, `axle_shared_alloc`, `axle_throw`, `axle_mutex_lock`, etc.) have **fixed, known** semantics. No need to infer via sema analyses — we hardcode.
+Runtime fns (`axle_arena_alloc_slow`, `__axle_runtime_huge_alloc`, `axle_shared_alloc`, `axle_throw`, `axle_mutex_lock`, …) have **fixed, known** semantics. No need to infer via sema analyses — we hardcode the attribute set per symbol.
 
 ## Shape
 
-There is no public `FnAttr` / `ReturnAttr` enum — the module builds
-inkwell `Attribute` values directly and attaches them to the
-`FunctionValue` (or its return slot) via the inkwell API:
-
 ```rust
-// optimization/attrs/runtime_attrs.rs (sketch)
-pub(crate) fn apply_runtime_purity_attrs(
-    ctx: &Context,
-    symbol: &str,
-    f: FunctionValue<'_>,
-) {
-    match symbol {
-        s if s == symbol::ARENA_ALLOCATE => {
-            attach_fn_attr(ctx, f, "nounwind");
-            attach_fn_attr(ctx, f, "willreturn");
-            attach_fn_attr(ctx, f, "memory(write)");
-            attach_ret_attr(ctx, f, "noalias");
-        }
-        s if s == symbol::THROW => {
-            attach_fn_attr(ctx, f, "noreturn");
-            attach_fn_attr(ctx, f, "cold");
-        }
-        // ...
-    }
+// optimization/attrs/runtime_attrs.rs
+struct RuntimeAttrSet {
+    nounwind: bool,
+    noreturn: bool,
+    returns_noalias: bool,          // `noalias` on the return slot
+    nofree: bool,
+    nosync: bool,
+    willreturn: bool,
+    cold: bool,                     // throw / panic / abort paths
+    allocsize_args: Option<(u32, Option<u32>)>,
+                                    // `Some((i, None))`     = `allocsize(i)` (malloc-shape)
+                                    // `Some((i, Some(j)))`  = `allocsize(i, j)` (calloc-shape)
+    allockind: Option<&'static str>,// "alloc,uninitialized" / "alloc,zeroed"
+    alloc_family: Option<&'static str>,
+                                    // "malloc" / "axle_shared" / "axle_huge" / "axle_arena"
+    readonly: bool,                 // observes memory but writes nothing caller-visible
 }
+
+const CATALOG: &[(&str, RuntimeAttrSet)] = &[ /* one row per symbol */ ];
+
+pub(in crate::hir_codegen) fn apply<'ctx>(
+    context: &'ctx Context,
+    symbol: &str,
+    fn_val: FunctionValue<'ctx>,
+);
 ```
 
-The symbol literals come from `axle_common::abi::symbol::*` — never
-hand-typed at the call site.
+Symbol literals come from `axle_common::abi::symbol::*` — never hand-typed at the call site.
+
+## What lands per symbol
+
+| Symbol | nounwind | noreturn | returns_noalias | nofree | nosync | willreturn | cold | allocsize | allockind | alloc-family | readonly |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `axle_has_exception` / `axle_current_exception` / `..._class_id` | ✓ | — | — | ✓ | ✓ | ✓ | — | — | — | — | ✓ |
+| `axle_take_exception` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
+| `axle_unhandled_exception` | ✓ | ✓ | — | — | — | — | ✓ | — | — | — | — |
+| `__axle_throw` | ✓ | — | — | — | — | — | ✓ | — | — | — | — |
+| `axle_native_throw` | ✓ | — | — | — | — | — | ✓ | — | — | — | — |
+| `axle_panic_msg` | ✓ | ✓ | — | — | — | — | ✓ | — | — | — | — |
+| `malloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `malloc` | — |
+| `calloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(1, 0)` | `alloc,zeroed` | `malloc` | — |
+| `free` | ✓ | — | — | — | — | ✓ | — | — | — | — | — |
+| `__axle_runtime_huge_alloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_huge` | — |
+| `__axle_runtime_huge_calloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(1, 0)` | `alloc,zeroed` | `axle_huge` | — |
+| `axle_shared_alloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_shared` | — |
+| `axle_arena_alloc_slow` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_arena` | — |
+
+`memory(...)` (the typed LLVM 16+ attribute) is intentionally absent — inkwell 0.9 has no builder for it. The `readonly` single-bit proxy survives ; `argmemonly` / `inaccessiblememonly` were dropped in LLVM 16 and inkwell can't currently round-trip the typed `memory(...)` replacement. Tracked as `LLVM_EMISSION_GAPS.md` B-4.
 
 ## Benefit
 
-With `noalias` + `dereferenceable` on `axle_shared_alloc`'s return, LLVM proves two freshly-allocated objects don't alias. Critical for vectorisation and inter-allocation CSE.
+- `returns_noalias` lets LLVM prove two freshly-allocated buffers don't alias — critical for vectorisation and inter-allocation CSE.
+- `allocsize` lets LLVM know the returned buffer's size at the call site without re-deriving from the allocator body (CSE / DCE / hoist of allocator calls).
+- `alloc-family` partitions the allocator graph so LLVM knows e.g. `axle_shared_alloc` returns can't be `free`d, `__axle_runtime_huge_alloc` returns can't be `axle_shared_free`'d.
+- `cold` on throw / panic / abort paths lets the block-layout pass keep their bodies off the hot icache line and discourages inlining.
 
 ## Extensibility
 
-Adding a new runtime fn → add an entry to `apply_runtime_purity_attrs`. Attrs are auto-attached at declaration time by `ProgramCodegen::declare_runtime_fn`, which is the only path used by `RuntimeCall` and the panic / guard helpers.
+Adding a new runtime fn → add a row to `CATALOG` keyed by the `axle_common::abi::symbol::*` constant. The attribute set is automatically applied at declaration time by `ProgramCodegen::declare_runtime_fn`. Regression tests in `runtime_attrs::tests` lock the partition (one test per family of invariant : allocator allocsize, allocator alloc-family, exception-path cold, exception-poller readonly, `free` is NOT `nofree`).
 
 ## See also
 

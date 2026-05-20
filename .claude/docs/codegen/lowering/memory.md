@@ -10,7 +10,8 @@ Single funnel for the 4 allocation variants. Conceptual view in [`../../memory/r
 match alloc_kind {
     AllocKind::Heap   => HeapAllocBuilder.emit(),    // malloc / huge_alloc
     AllocKind::Stack  => StackAllocBuilder.emit(),   // alloca entry-block
-    AllocKind::Arena  => ArenaAllocBuilder.emit(),   // axle_arena_allocate
+    AllocKind::Arena  => ArenaAllocBuilder.emit(),   // inline bump (alloc/arena_inline.rs)
+                                                     // → axle_arena_alloc_slow on chunk-exhaustion
     AllocKind::Shared => SharedAllocBuilder.emit(),  // axle_shared_alloc
 }
 ```

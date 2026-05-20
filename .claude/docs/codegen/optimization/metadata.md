@@ -1,6 +1,6 @@
-# LLVM metadata — `!tbaa` + `!range` + `!invariant.load` + `!nonnull` + `!prof` + fast-math
+# LLVM metadata — `!tbaa` + `!range` + `!invariant.load` + `!nonnull` + `!noundef` + `!align` + `!prof` + `distinct !{}` + fast-math
 
-`hir_codegen/optimization/metadata/{tbaa,range_md,invariant_md,nonnull_md,branch_weights,align_md}.rs` — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
+`hir_codegen/optimization/metadata/{tbaa,range_md,invariant_md,nonnull_md,noundef_md,branch_weights,align_md,distinct_md}.rs` — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
 
 ## `!tbaa` (Type-Based Alias Analysis)
 
@@ -40,13 +40,28 @@ LLVM can hoist these loads out of loops.
 
 `optimization/metadata/nonnull_md.rs` — on loads whose result value is guaranteed non-null. Computed from type (same rules as `pointer_is_nonnull` in [`attrs-param.md`](attrs-param.md)).
 
+## `!noundef`
+
+`optimization/metadata/noundef_md.rs` — stamped unconditionally on every value produced by `ctx::llvm_helpers::typed_load`. Sound because Axle's type system enforces init-at-decl (every `let` carries an initialiser ; struct literals zero-fill unset fields ; locals can't be observed before their first store), so the loaded value is never `undef` / `poison`. Lets LLVM fold `select` / phi simplifications and comparisons against the loaded value without the "could be poison" escape hatch.
+
+## `!align`
+
+`optimization/metadata/align_md.rs` — stamped on every pointer-valued `typed_load` (Axle's heap / arena / borrow / nullable / string types — all 8-byte aligned `ptr` on 64-bit targets). Describes the **loaded pointer**'s alignment ; the LLVM verifier rejects `!align` on non-pointer loads.
+
 ## `!prof` — branch weights
 
-`optimization/metadata/branch_weights.rs` — on `br` / `switch` when hints exist:
-- Heuristic: `if (err != null)` → low-prob to else (error path = cold)
-- `for-of-range`: back-edge probability `(N-1)/N`
+`optimization/metadata/branch_weights.rs` — on `br` / `switch` instructions for the known cold/hot patterns the codegen owns without sema input. The `BranchProfile` enum catalogs the supported sites :
 
-LLVM uses for scheduling (cold path placement outside hot loop).
+- `ExceptionUnwind` — the throw path after a `axle_has_exception` poll
+- `RuntimeErrorGuard` — divide-by-zero / OOM / bounds-check / arena trim guards
+- `LoopContinuation` — back-edge branches of `while` / `do-while` / `for-of-range`
+- `NullCheck` — `??` / `?.` branches built on `is_null` (true=null=cold). Stamped via `attach_flipped`, which swaps the `(true, false)` weight pair so the physical branch order encodes the cold-when-null intent
+
+LLVM uses these for cold-path placement (off the hot icache line), inlining, and register-allocation priority.
+
+## `distinct !{}` — identity-pinned MDNodes
+
+`optimization/metadata/distinct_md.rs::patch_self_reference` — `!llvm.loop` / `!tbaa` / `!llvm.access.group` consumers identify nodes by *identity*, not by structural equality. inkwell 0.9 has no `metadata_node_distinct` builder, so we patch the self-reference operand in via `LLVMReplaceMDNodeOperandWith` (the only `unsafe` block in `optimization/`). Used by `loops/metadata.rs::attach_loop_metadata` ; reserved for future TBAA-struct-hierarchy and access-group emission sites.
 
 ## Fast-math flags
 

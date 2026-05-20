@@ -22,13 +22,17 @@ optimization/
 ├── metadata/
 │   ├── align_md.rs          # align N on loads / stores
 │   ├── branch_weights.rs    # !prof !{!"branch_weights", N1, N2}
+│   ├── distinct_md.rs       # patch_self_reference — `distinct !{!N, …}` shape
 │   ├── invariant_md.rs      # !invariant.load
 │   ├── nonnull_md.rs        # !nonnull
+│   ├── noundef_md.rs        # !noundef on every typed_load
 │   ├── range_md.rs          # !range
 │   └── tbaa.rs              # !tbaa (root/leaf/access-tag nodes)
 └── intrinsics/
+    ├── assume.rs            # @llvm.assume(i1 cond)
     ├── fast_math.rs         # nnan/ninf/nsz/arcp/contract/afn/reassoc flags
-    └── lifetime.rs          # @llvm.lifetime.{start,end}
+    ├── lifetime.rs          # @llvm.lifetime.{start,end}
+    └── memcpy_inline.rs     # @llvm.memcpy.inline for small const-size copies (≤ 64 B)
 ```
 
 Rule of thumb:
@@ -51,7 +55,9 @@ The following emission decisions are unconditional:
 
 | Decision | Effect |
 |---|---|
-| User functions emit `Linkage::Internal` by default | Linker drops dead user functions; smaller binary |
+| End-user compiles flip `with_internal_linkage_default(true)` so user functions emit `Linkage::Internal` (CLI default ; the stdlib bitcode build leaves it off) | Linker drops dead user functions; smaller binary |
+| `!noundef` on every `typed_load` value | Axle's init-at-decl invariant makes every load defined ; LLVM can fold comparisons / phi ins without a poison escape hatch |
+| Per-fn `"target-cpu"` / `"target-features"` string attrs when opt passes are enabled | LLVM's IR-level pass pipeline sees the host CPU choice before object emission ; `-O0` stays empty for reproducible builds |
 | Global string constants are `private unnamed_addr` | Linker folds identical literals across translation units |
 | `!range !{i8 0, i8 -1}` on `Char` loads from arrays | The value stays in an `i8` register without a needless `zext` |
 | `!nonnull` on loads of heap-pointer locals | Eliminates the null-branch in downstream uses |
