@@ -70,6 +70,12 @@ struct RuntimeAttrSet {
     /// `__axle_runtime_huge_alloc` returns can't be `axle_shared_free`d,
     /// etc.
     alloc_family: Option<&'static str>,
+    /// Stamp `readonly` — observes memory but writes nothing the
+    /// caller can see. The narrower `argmemonly` /
+    /// `inaccessiblememonly` location qualifiers were removed in
+    /// LLVM 16 (typed `memory(...)` replaces them, not exposed by
+    /// inkwell 0.9). See `LLVM_EMISSION_GAPS.md` B-4.
+    readonly: bool,
 }
 
 /// Per-symbol catalogue. Entries are matched by `==` against the
@@ -85,6 +91,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             nosync: true,
             willreturn: true,
+            // Pure read of the thread-local exception slot.
+            readonly: true,
             ..STUB
         },
     ),
@@ -95,6 +103,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             nosync: true,
             willreturn: true,
+            readonly: true,
             ..STUB
         },
     ),
@@ -105,6 +114,7 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             nosync: true,
             willreturn: true,
+            readonly: true,
             ..STUB
         },
     ),
@@ -277,6 +287,7 @@ const STUB: RuntimeAttrSet = RuntimeAttrSet {
     allocsize_args: None,
     allockind: None,
     alloc_family: None,
+    readonly: false,
 };
 
 /// Apply the catalogued attribute set for `symbol`. No-op when the
@@ -322,6 +333,9 @@ fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: Run
     }
     if let Some(family) = set.alloc_family {
         attr::api::add_fn_string(context, fn_val, "alloc-family", family);
+    }
+    if set.readonly {
+        attr::api::add_fn_enum(context, fn_val, attr::names::FN_READONLY);
     }
 }
 
@@ -447,6 +461,23 @@ mod tests {
                 .map(|(_, a)| *a)
                 .unwrap_or_else(|| panic!("catalog missing entry for {}", s));
             assert!(entry.cold, "{} must carry the `cold` attribute", s);
+        }
+    }
+
+    /// B-4 : exception-state pollers stamp `readonly`.
+    #[test]
+    fn exception_pollers_are_readonly() {
+        for s in &[
+            sym::HAS_EXCEPTION,
+            sym::CURRENT_EXCEPTION,
+            sym::CURRENT_EXCEPTION_CLASS_ID,
+        ] {
+            let entry = CATALOG
+                .iter()
+                .find(|(name, _)| name == s)
+                .map(|(_, a)| *a)
+                .unwrap_or_else(|| panic!("catalog missing entry for {}", s));
+            assert!(entry.readonly, "{} must carry `readonly`", s);
         }
     }
 

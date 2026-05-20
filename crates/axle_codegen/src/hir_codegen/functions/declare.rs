@@ -32,6 +32,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
         None
     };
     let llvm_fn = cg.mcg.module.add_function(&f.name, fn_ty, linkage);
+    apply_target_attrs(cg, llvm_fn);
     inline_hint::apply_if_trivial(cg.context, llvm_fn, f);
     // `inlinehint` over slightly-bigger helpers — `inline_hint`
     // keeps emitting `alwaysinline` on the strict trivial shape;
@@ -51,6 +52,20 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     apply_purity_attrs(cg, llvm_fn, f);
     cg.mcg.declare_function(llvm_fn);
     Ok(())
+}
+
+/// Stamp `"target-cpu"` / `"target-features"` from `cg.opts`. No-op
+/// at `-O0` (both fields `None`).
+fn apply_target_attrs<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    llvm_fn: inkwell::values::FunctionValue<'ctx>,
+) {
+    if let Some(cpu) = &cg.opts.target_cpu {
+        attr::api::add_fn_string(cg.context, llvm_fn, "target-cpu", cpu);
+    }
+    if let Some(feats) = &cg.opts.target_features {
+        attr::api::add_fn_string(cg.context, llvm_fn, "target-features", feats);
+    }
 }
 
 /// Stamp `nofree` / `nosync` (and the `memory(none)` proxy via

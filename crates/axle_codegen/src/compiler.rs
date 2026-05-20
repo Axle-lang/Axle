@@ -160,6 +160,18 @@ impl Compiler {
                 &default_meta
             }
         };
+        // Host CPU + features for per-fn `target-cpu`/`target-features`.
+        // `-O0` stays empty so unoptimised builds remain reproducible.
+        let (target_cpu, target_features) = if self.opt_level.enables_passes() {
+            let cpu = inkwell::targets::TargetMachine::get_host_cpu_name().to_string();
+            let feats = inkwell::targets::TargetMachine::get_host_cpu_features().to_string();
+            (
+                if cpu.is_empty() { None } else { Some(cpu) },
+                if feats.is_empty() { None } else { Some(feats) },
+            )
+        } else {
+            (None, None)
+        };
         crate::hir_codegen::compile_hir_to_module_with_meta_and_opts(
             hir,
             context,
@@ -167,6 +179,8 @@ impl Compiler {
             meta,
             crate::hir_codegen::CodegenOptions {
                 internal_linkage_default: self.internal_linkage_default,
+                target_cpu,
+                target_features,
             },
         )
     }

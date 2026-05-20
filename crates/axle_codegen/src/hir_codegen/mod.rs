@@ -117,9 +117,14 @@ use inkwell::module::Module;
 
 /// Codegen tunables threaded into [`ProgramCodegen`]. Defaults
 /// reproduce the pre-knob behaviour byte-for-byte.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 pub struct CodegenOptions {
     pub internal_linkage_default: bool,
+    /// `"target-cpu"` string attribute stamped on every fn. `None`
+    /// at `-O0` to keep unoptimised builds host-independent.
+    pub target_cpu: Option<String>,
+    /// `"target-features"` string attribute. Paired with `target_cpu`.
+    pub target_features: Option<String>,
 }
 
 /// Compile an HIR program into a fresh LLVM module (empty stdlib metadata).

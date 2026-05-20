@@ -68,11 +68,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
         let loaded = self.mcg.builder.build_load(ty, ptr, label)?;
         self.mcg.tbaa.attach_load(self.context, loaded, hir_ty);
-        if let (Some(align), Some(inst)) = (
-            loaded_pointer_alignment(hir_ty),
-            loaded.as_instruction_value(),
-        ) {
-            super::super::optimization::metadata::align_md::attach(self.context, inst, align);
+        if let Some(inst) = loaded.as_instruction_value() {
+            // Axle enforces init-at-decl, so every typed_load value is defined.
+            super::super::optimization::metadata::noundef_md::attach(self.context, inst);
+            if let Some(align) = loaded_pointer_alignment(hir_ty) {
+                super::super::optimization::metadata::align_md::attach(self.context, inst, align);
+            }
         }
         Ok(loaded)
     }

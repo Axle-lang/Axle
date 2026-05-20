@@ -549,4 +549,81 @@ mod tests {
             ir
         );
     }
+
+    /// Regression-locks audit E-6: when an opt level enabling passes
+    /// is set, every emitted fn carries `"target-cpu"` and
+    /// `"target-features"` string attrs sourced from the host. At
+    /// `-O0` (default) no such attrs leak through — unoptimised
+    /// builds stay reproducible across machines.
+    #[test]
+    fn target_attrs_track_opt_level() {
+        use axle_diagnostics::Span;
+        use axle_hir::{
+            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
+            HirStmt, HirStmtKind, HirType,
+        };
+
+        fn mk_fn(name: &str, id: u32) -> HirFunction {
+            let sp = Span::dummy();
+            HirFunction {
+                kind: axle_hir::HirFunctionKind::Free,
+                id: FunctionId::new(id),
+                name: name.into(),
+                params: vec![],
+                return_type: HirType::I32,
+                body: HirBlock::new(
+                    vec![HirStmt::new(
+                        HirStmtKind::Return(Some(HirExpr::new(
+                            HirNodeId::new(0),
+                            sp,
+                            HirType::I32,
+                            HirExprKind::IntLiteral(0),
+                        ))),
+                        sp,
+                    )],
+                    sp,
+                ),
+                throws: vec![],
+                is_async: false,
+                is_native: false,
+                locals: vec![],
+                span: sp,
+                fp_mode: axle_hir::FpMode::default(),
+                may_throw: false,
+                uses_arena: false,
+                ctor_inits_all: false,
+                effective_return_type: HirType::Unit,
+                inline_hint: axle_hir::InlineHint::None,
+            }
+        }
+
+        let mut hir = HirProgram::new();
+        hir.push_function(mk_fn("main", 0));
+
+        // -O0 default — no target attrs.
+        let ir_o0 = Compiler::new("e6_o0")
+            .compile_hir_to_ir_str(&hir)
+            .expect("O0 IR must emit");
+        assert!(
+            !ir_o0.contains("\"target-cpu\""),
+            "O0 build must not stamp target-cpu; got:\n{}",
+            ir_o0
+        );
+        assert!(
+            !ir_o0.contains("\"target-features\""),
+            "O0 build must not stamp target-features; got:\n{}",
+            ir_o0
+        );
+
+        // -O2 — host CPU + features attached.
+        let ir_o2 = Compiler::new("e6_o2")
+            .with_opt_level(OptLevel::O2)
+            .compile_hir_to_ir_str(&hir)
+            .expect("O2 IR must emit");
+        assert!(
+            ir_o2.contains("\"target-cpu\""),
+            "O2 build must stamp target-cpu on user fns; got:\n{}",
+            ir_o2
+        );
+    }
 }

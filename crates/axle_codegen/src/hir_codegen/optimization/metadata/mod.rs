@@ -9,5 +9,6 @@ pub mod branch_weights;
 pub mod distinct_md;
 pub mod invariant_md;
 pub mod nonnull_md;
+pub mod noundef_md;
 pub mod range_md;
 pub mod tbaa;

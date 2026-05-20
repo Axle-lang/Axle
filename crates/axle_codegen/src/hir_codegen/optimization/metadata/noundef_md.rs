@@ -1,0 +1,57 @@
+//! `!noundef` metadata on loads — asserts the loaded value is not
+//! `undef` / `poison`. Sound because Axle requires init-at-decl, so
+//! every `typed_load` reads memory the type system already filled.
+
+use inkwell::context::Context;
+use inkwell::values::InstructionValue;
+
+const KIND_NOUNDEF: &str = "noundef";
+
+/// Attach `!noundef !{}` to the load instruction. The metadata
+/// node carries no operands — its presence alone is the assertion.
+pub(in crate::hir_codegen) fn attach<'ctx>(context: &'ctx Context, inst: InstructionValue<'ctx>) {
+    let node = context.metadata_node(&[]);
+    let kind = context.get_kind_id(KIND_NOUNDEF);
+    inst.set_metadata(node, kind).ok();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inkwell::context::Context;
+    use inkwell::values::BasicValue;
+    use inkwell::AddressSpace;
+
+    #[test]
+    fn noundef_is_stamped_on_load() {
+        let context = Context::create();
+        let module = context.create_module("noundef_md_test");
+        let builder = context.create_builder();
+
+        let i32_ty = context.i32_type();
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let fn_ty = i32_ty.fn_type(&[ptr_ty.into()], false);
+        let f = module.add_function("load_one", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+
+        let ptr = f.get_nth_param(0).unwrap().into_pointer_value();
+        let loaded = builder
+            .build_load(i32_ty, ptr, "v")
+            .expect("build_load must succeed");
+        let inst = loaded
+            .as_instruction_value()
+            .expect("load lowers to an instruction");
+        attach(&context, inst);
+        builder
+            .build_return(Some(&loaded))
+            .expect("build_return must succeed");
+
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("!noundef"),
+            "load must carry !noundef metadata; got:\n{}",
+            ir
+        );
+    }
+}
