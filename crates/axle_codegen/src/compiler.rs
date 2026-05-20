@@ -16,12 +16,7 @@ use axle_hir::stdlib_metadata::StdlibMetadata;
 use inkwell::context::Context;
 use std::path::Path;
 
-/// Convenience helper for the repeated error-wrapping idiom.
-fn codegen_err_vec(message: impl Into<String>) -> Vec<CodegenError> {
-    vec![CodegenError::LlvmError {
-        message: message.into(),
-    }]
-}
+use crate::error::llvm_err_vec as codegen_err_vec;
 
 // OptLevel + MetadataFlags now live in `super::config`.
 // Re-exported through `lib.rs::pub use config::*` for callers that
@@ -80,13 +75,13 @@ impl Compiler {
     /// `self.opt_level`. `O0` short-circuits — no passes run, no IR
     /// is touched.
     ///
-    /// LLVM 18 has retired the legacy `PassManager` accessors
-    /// (`add_promote_memory_to_register_pass`, …); only the New
-    /// Pass Manager remains. We invoke it via
-    /// `Module::run_passes("default<O…>", …)` which matches `opt
-    /// -passes=default<O…>` exactly. The pipeline already covers
-    /// every transform we want (mem2reg, instcombine, inlining,
-    /// LICM, DSE, simplifycfg, GVN, loop-unroll, …) plus
+    /// LLVM 18 has dropped the per-pass `PassManager` accessors
+    /// (`add_promote_memory_to_register_pass`, …) in favour of the
+    /// New Pass Manager. We invoke it via
+    /// `Module::run_passes("default<O…>", …)` which mirrors
+    /// `opt -passes=default<O…>` exactly. That pipeline already
+    /// covers every transform we want (mem2reg, instcombine,
+    /// inlining, LICM, DSE, simplifycfg, GVN, loop-unroll, …) plus
     /// vectorisation we'd otherwise miss.
     pub(crate) fn run_ir_passes(
         &self,

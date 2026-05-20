@@ -4,15 +4,20 @@ Expr and stmt dispatchers are codegen's lowering backbone. Each is **exhaustive*
 
 ## `stmt::dispatcher`
 
-`hir_codegen/stmt/dispatcher.rs` — matches on `HirStmtKind`. Sub-modules:
+`hir_codegen/stmt/dispatcher.rs` — matches on `HirStmtKind`. Sibling
+files in `stmt/`:
+
 - `stmt/if_stmt.rs`
-- `stmt/loops.rs` (delegates to `loops/` for HIR-level shape)
-- `stmt/block.rs`
 - `stmt/var_decl.rs`
+- `stmt/switch_stmt.rs`
 - `stmt/return_stmt.rs`
-- `stmt/exceptions.rs` (throw, try-catch)
-- `stmt/switch.rs`
-- `stmt/misc.rs` (break, continue, etc.)
+- `stmt/break_continue.rs`
+- `stmt/mod.rs` (re-exports + the public `lower_block` entry point)
+- `stmt/tests.rs`
+
+Loops, throw / try-catch and block lowering live in dedicated
+top-level dirs (`loops/`, `exceptions/`, `dispatch_stmt::lower_block`)
+rather than under `stmt/`.
 
 ## `expr::dispatcher`
 

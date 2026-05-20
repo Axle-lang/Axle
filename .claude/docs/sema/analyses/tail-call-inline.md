@@ -4,9 +4,9 @@ Two analyses producing hints for codegen.
 
 ## `analyses/tail_call.rs`
 
-Detects whether a `return` is in tail-call position: `return callee(args)` where `callee(args)` is the function's last act (no pending cleanup, no defer).
+Detects whether a `return` is in tail-call position: `return callee(args)` where `callee(args)` is the function's last act (no pending cleanup, no defer). The pass only considers the canonical `Return(Some(Call(_)))` HIR shape — wrapped tail calls (e.g. `return f() + 0;`) are not normalised back into tail position.
 
-Stored as a flag on `HirCallExpr.tail_position: bool`. Codegen emits the LLVM `tail` (or `musttail` for strict guarantee) attribute on the call instruction.
+Stored as a set of `HirNodeId`s on `program.tail_call_sites: HashSet<HirNodeId>` (no per-call boolean on `HirCallExpr`). Codegen consults `cg.hir.tail_call_sites.contains(&expr_id)` at every call site and emits the LLVM `tail` attribute on the matching call instruction.
 
 LLVM can then do **tail call optimisation**: reuse the current frame instead of pushing a new one. Important for terminal recursion (iterative Fibonacci, etc.) which would otherwise stack-overflow.
 

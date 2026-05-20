@@ -88,13 +88,27 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
             write_indent(out, indent);
             out.push_str("}\n");
         }
-        HirStmtKind::ArrayFill(_) => {
+        HirStmtKind::ArrayFill(s) => {
             write_indent(out, indent);
-            out.push_str("<array-fill idiom>\n");
+            let _ = writeln!(
+                out,
+                "{}[{}..{}] = {};",
+                expr_to_str(program, &s.dst),
+                expr_to_str(program, &s.range.lo),
+                expr_to_str(program, &s.range.hi),
+                expr_to_str(program, &s.value),
+            );
         }
-        HirStmtKind::ArrayCopy(_) => {
+        HirStmtKind::ArrayCopy(s) => {
             write_indent(out, indent);
-            out.push_str("<array-copy idiom>\n");
+            let _ = writeln!(
+                out,
+                "{}[{lo}..{hi}] = {}[{lo}..{hi}];",
+                expr_to_str(program, &s.dst),
+                expr_to_str(program, &s.src),
+                lo = expr_to_str(program, &s.range.lo),
+                hi = expr_to_str(program, &s.range.hi),
+            );
         }
         HirStmtKind::Unset(id) => {
             write_indent(out, indent);

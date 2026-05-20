@@ -5,7 +5,7 @@ use super::super::ctx::TryScope;
 use super::super::ProgramCodegen;
 use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirBlock, HirCatchClause};
 use inkwell::IntPredicate;
@@ -50,16 +50,28 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
         .builder
         .build_load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?
         .into_int_value();
+    // No catches: route the dispatch entry directly to the rethrow
+    // tail so the rethrow_bb is reachable in the CFG.
+    if catches.is_empty() {
+        cg.mcg
+            .builder
+            .build_unconditional_branch(layout.rethrow_bb)?;
+        cg.mcg.builder.position_at_end(layout.rethrow_bb);
+        return Ok(());
+    }
     for (i, catch) in catches.iter().enumerate() {
+        // Sema is contracted to reject non-class catch types — a
+        // `continue` here would orphan `handler_bbs[i]` in the CFG
+        // and the LLVM verifier would reject the module. Surface
+        // the breach as an Internal error instead.
         let Some(expected_id) = super::static_class_id(&catch.exception_type) else {
-            continue; // skip catches with non-class types
+            return Err(internal_err(msg::CATCH_NON_CLASS_TYPE.to_string()));
         };
         let next_bb = if i + 1 < catches.len() {
             cg.context
                 .append_basic_block(function, &labels::ll_try_dispatch_next(i))
         } else {
-            cg.context
-                .append_basic_block(function, labels::LL_TRY_RETHROW)
+            layout.rethrow_bb
         };
         let expected_const = i32_ty.const_int(expected_id as u64, false);
         let cond = cg.mcg.builder.build_int_compare(

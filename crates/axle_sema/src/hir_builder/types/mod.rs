@@ -21,7 +21,7 @@ use super::ctx::{IdTable, LowerCtx, SignatureTable};
 use crate::SemanticError;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::naming::{ASYNC_FUTURE_TYPE_NAME, FUTURE_TYPE_NAME};
+use axle_hir::naming::{ASYNC_FUTURE_TYPE_NAME, FUTURE_TYPE_NAME, SHARED_TYPE_NAME};
 #[cfg(test)]
 use axle_hir::TypeId;
 use axle_hir::{ArraySize, FunctionSig, HirType};
@@ -355,16 +355,18 @@ impl<'a> ResolveCtx<'a> {
         match name {
             FUTURE_TYPE_NAME => HirType::Future(resolved_inner),
             ASYNC_FUTURE_TYPE_NAME => HirType::AsyncFuture(resolved_inner),
+            SHARED_TYPE_NAME => HirType::HeapShared(resolved_inner),
             _ => unreachable!("builtin_generic_wrapper returned Some for unknown name"),
         }
     }
 
     /// Stdlib files reference implicit exception types (IOException,
-    /// …) that are not declared as classes in the same file — keep
-    /// the legacy `Unit` fallback so the bitcode-producing
+    /// …) that are not declared as classes in the same file. In that
+    /// context we fall back to `Unit` so the bitcode-producing
     /// `axle_stdlib` build doesn't break. User code always gets
-    /// E0014 + `HirType::Error` (so assignability doesn't silently
-    /// accept `let x : UnknownType = 42` via Unit-absorbs-anything).
+    /// E0014 + `HirType::Error` instead — otherwise assignability
+    /// would silently accept `let x : UnknownType = 42` via the
+    /// Unit-absorbs-anything coercion.
     fn resolve_unknown_named(&mut self, name: &str) -> HirType {
         if !self.is_stdlib_module {
             self.errors
@@ -415,7 +417,11 @@ fn builtin_generic_wrapper<'a>(
     generic_args: &'a [axle_ast::types::AxleType],
 ) -> Option<&'a axle_ast::types::AxleType> {
     match (name, generic_args) {
-        (n, [inner]) if n == FUTURE_TYPE_NAME || n == ASYNC_FUTURE_TYPE_NAME => Some(inner),
+        (n, [inner])
+            if n == FUTURE_TYPE_NAME || n == ASYNC_FUTURE_TYPE_NAME || n == SHARED_TYPE_NAME =>
+        {
+            Some(inner)
+        }
         _ => None,
     }
 }

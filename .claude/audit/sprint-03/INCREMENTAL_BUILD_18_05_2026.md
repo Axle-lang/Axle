@@ -994,7 +994,7 @@ Liste exhaustive des refactors **prérequis** à introduire avant d'enclencher l
 
 - **Description.** Aujourd'hui `emit_body(self, i, f)` mute `mcg.module` global. Pour cacher le bitcode par fn, on doit isoler l'émission : un mini-`Module` LLVM par fonction.
 - **Refactor proposé.** Restructurer `ProgramCodegen::compile` : pass 1 (decl_types) et pass 2 (declare functions) restent globales (elles sont rapides) ; pass 3 (emit_body) émet **dans un sous-module LLVM frais par fonction**, sérialise en bitcode, persiste. Une dernière étape "assemble" link les bitcodes en un seul `Module` via `inkwell::Module::link_in_module`.
-- **Hint LLVM/inkwell.** Le pattern "thinLTO" de Clang/LLVM fait exactement ça. `llvm::Linker` est exposé via `inkwell::module::Module::link_in_module` (inkwell 0.4+).
+- **Hint LLVM/inkwell.** Le pattern "thinLTO" de Clang/LLVM fait exactement ça. `llvm::Linker` est exposé via `inkwell::module::Module::link_in_module` (inkwell 0.9+).
 - **Caveat.** Les globals (string literals, arena thread-locals, cstring cache, etc.) doivent être partagés. Solution : pré-déclarer dans un *header module* avant l'émission des fns, et chaque fn `link_in_module`-ée le re-importe.
 - **Scope.** `axle_codegen/src/hir_codegen/{mod, ctx/program_codegen, functions/{declare,emit_body}}.rs`.
 - **Complexité.** L (1-2 semaines). C'est le plus invasif.

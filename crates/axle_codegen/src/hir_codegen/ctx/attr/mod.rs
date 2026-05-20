@@ -1,15 +1,13 @@
 //! Centralised LLVM attribute attachment API.
 //!
-//! Previously the same `kind_id` lookup +
-//! `create_enum_attribute` + `add_attribute` dance was duplicated
-//! across **seven** modules:
-//! `inline_hint.rs`, `param_attrs.rs` (legacy), `optimization/llvm_attrs.rs`
-//! (the dormant centraliser), `optimization/fn_attrs.rs`,
-//! `optimization/param_attrs/{aliasing,nullness}.rs`,
-//! `optimization/runtime_attrs.rs`, plus an inline pattern in
-//! `functions/declare.rs::apply_nounwind_if_pure`.
+//! All attribute attachments funnel through [`api`] — without it the
+//! same `kind_id` lookup + `create_enum_attribute` + `add_attribute`
+//! dance would be duplicated across `inline_hint`, the three
+//! `optimization/param_attrs/*` modules, `optimization/fn_attrs`,
+//! `optimization/runtime_attrs`, and ad-hoc spots like
+//! `functions/declare::apply_nounwind_if_pure`.
 //!
-//! Today every attribute attachment funnels through [`api`]:
+//! Entry points:
 //!   - [`api::add_fn_enum`]              — function enum attr.
 //!   - [`api::add_fn_string`]            — function string attr.
 //!   - [`api::add_param_enum`]           — per-param enum attr.

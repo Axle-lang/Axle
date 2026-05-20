@@ -93,6 +93,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
         ty: exc_ty.clone(),
         span: c.span,
         slot_class: axle_hir::SlotClass::default(),
+        owns_ffi_string: false,
     });
     let body = ctx.with_scope(|ctx| {
         ctx.fn_ctx.scope.declare(
@@ -136,6 +137,7 @@ fn lower_resource(ctx: &mut LowerCtx, r: &ResourceDecl) -> HirResourceDecl {
         ty: ty.clone(),
         span: r.span,
         slot_class: axle_hir::SlotClass::default(),
+        owns_ffi_string: false,
     });
     HirResourceDecl {
         local,

@@ -52,8 +52,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         None => init.as_ref().map(|e| e.ty.clone()).unwrap_or(HirType::Unit),
     };
 
-    // Port of legacy pass2_typecheck::variable_decl type check: an
-    // explicit `let x : T = init` must have `init.ty` assignable to T.
+    // Explicit `let x : T = init` requires `init.ty` to be assignable to T.
     if declared.is_some() {
         if let Some(init_expr) = &init {
             check_assignability(ctx, init_expr, &ty, span);
@@ -63,8 +62,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
 
     // Reject duplicate declarations within the same scope frame.
     // Shadowing an outer scope is still allowed — the check is
-    // limited to the innermost frame. Ported from legacy
-    // pass2_resolution (test_duplicate_variable_same_scope).
+    // limited to the innermost frame.
     if ctx.fn_ctx.scope.has_in_top_frame(&decl.name) {
         ctx.err(SemanticError::duplicate_variable_in_scope(&decl.name, span));
     }
@@ -83,6 +81,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         ty: ty.clone(),
         span,
         slot_class: axle_hir::SlotClass::default(),
+        owns_ffi_string: false,
     });
 
     // Bind the local's static range when the initialiser has one. A

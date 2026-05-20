@@ -110,16 +110,13 @@ fn peel_class_id(ty: &HirType) -> Option<TypeId> {
 /// times the average inheritance depth — fine at codegen time.
 fn collect_descendants<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, target: TypeId) -> Vec<TypeId> {
     let mut out = vec![target];
-    for (id, base_opt) in &cg.indices.class_bases {
-        if *id == target {
+    for &id in cg.indices.class_bases.keys() {
+        if id == target {
             continue;
         }
-        if reaches(cg, *id, target) {
-            out.push(*id);
+        if reaches(cg, id, target) {
+            out.push(id);
         }
-        // Avoid an unused-warning when `base_opt` is `None` for some
-        // entries — the loop relies on `reaches` to walk the chain.
-        let _ = base_opt;
     }
     out
 }

@@ -1,33 +1,21 @@
-# Ownership checks — E0280 / E0281 + flow lattice E0501-E0508
+# Ownership checks — E0281 + flow lattice E0501-E0508
 
 Details the ownership walkers in `hir_builder/checks/ownership/`.
 
-## Three sub-modules
+## Sub-modules
 
-| Sub-module | Code | Role |
+| Sub-module | Codes | Role |
 |---|---|---|
-| `consume.rs` | E0280 | Naive counter: `own<T>` parameter referenced > 1 time |
-| `mutate.rs` | E0281 | Naive counter: `mut<T>` parameter never mutated |
-| `flow/` | E0501-E0508 | Fixpoint walker on `Live/Moved` lattice |
+| `mutate.rs` | E0281 | Naive counter: `mut` parameter never mutated |
+| `flow/` | E0501-E0508 (E0280 alias) | Fixpoint walker on `Live/Moved` lattice |
 
-The first two are simple linters; the third is real flow analysis.
+`mutate.rs` is a simple linter; `flow/` is real flow-sensitive analysis. The earlier `consume.rs` counter (E0280, `own` parameter referenced > 1 time) has been retired — the flow walker covers everything it caught plus the branch-/loop-sensitive cases it missed. E0280 remains as `ErrorCode::E0501::legacy_name()` so older diagnostics still resolve.
 
-## E0280 — `own<T>` consumed more than once
-
-```axle
-fn process(own<MyClass> x) {
-    x.field;
-    x.other;            // E0280: 'x' is own<T>, second use rejected
-}
-```
-
-Counter on `HirExprKind::Param(id)` + `HirLValue::Param(id)`. Trivial.
-
-## E0281 — `mut<T>` never mutated
+## E0281 — `mut` parameter never mutated
 
 ```axle
-fn maybeUpdate(mut<MyClass> x) {
-    x.field;            // E0281: 'x' is mut<T> but never mutated — use borrow instead
+fn maybeUpdate(mut x : MyClass) {
+    x.field;            // E0281: 'x' is `mut` but never mutated — use borrow instead
 }
 ```
 
@@ -35,11 +23,15 @@ If the write counter (`x.field = ...`, `x.method_that_mutates()`) is 0, warn.
 
 ## Flow lattice E0501-E0508
 
-`flow/` — fixpoint walker catching patterns the counters miss:
+`flow/` — fixpoint walker catching patterns the counter-based check missed:
 - Use-after-move on a CFG path
 - Double-move on a path
 - Inconsistent states at join (one branch moves, the other doesn't)
 - Move from within destructor (cycle)
+
+The walker handles short-circuiting branch shapes (`If`, `Ternary`, `Match`, `??` / `NullCoalesce`) with a clone-and-meet pattern: the per-arm state is forked from the post-condition state, walked independently, then joined through the lattice `meet`. A consume that only happens on the rhs of `a ?? b` widens to `MaybeConsumed` past the merge instead of polluting the lhs-succeeded path.
+
+The walker also descends into the bodies of `Throw`, `TryCatch`, `TryResources`, `Synchronized`, `SuperCall` and `Defer`, plus the `ArrayFill` / `ArrayCopy` statements emitted by the `array_idioms` transform — every HIR statement variant that can move or borrow a binding is covered.
 
 See [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md) for code and algorithm detail.
 

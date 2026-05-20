@@ -25,4 +25,8 @@ pub mod metadata;
 // keeps working alongside the new `optimization::metadata::range_md::...`.
 pub use attrs::{fn_attrs, inline_hint, param_attrs, runtime_attrs};
 pub use intrinsics::{fast_math, lifetime};
-pub use metadata::{align_md, branch_weights, invariant_md, nonnull_md, range_md, tbaa};
+// `align_md` is a reserved-API helper with no current call sites
+// (see its module docstring) — re-introduce it here the day a
+// caller wants to import it at the short `optimization::align_md`
+// path.
+pub use metadata::{branch_weights, invariant_md, nonnull_md, range_md, tbaa};

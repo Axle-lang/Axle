@@ -11,14 +11,14 @@ Two paths:
 Sema produces `HirExprKind::HeapAlloc` by default. The [`escape::promote_stack_allocations`](../ownership/escape-analysis.md) pass rewrites it to `HirExprKind::StackAlloc` for any alloc that doesn't reach an **escape position**:
 
 - Returned from the function (return / throw payload)
-- Passed to a callee that could retain it (`own<T>`, `shared<T>`, unknown parameter)
+- Passed to a callee that could retain it (`own` param, `Shared<T>` arg, unknown parameter)
 - Stored in a struct field
 - Placed in a collection
 - Bound to a `try-resources`
 - Materialised as a `Ternary` / `If` branch
 - Passed to `spawn` (auto-promoted to shared)
 
-`borrowed` / `mut<T>` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays on the stack.
+Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays on the stack.
 
 ### 2. Byte-replicable threshold for `T[N]`
 
@@ -38,7 +38,7 @@ HirExprKind::StackAlloc(...) → AllocKind::Stack → alloca in entry-block
                                                 + invoke_ctor
 ```
 
-All allocas live in the function's **entry block** (not in intermediate blocks) — LLVM convention so mem2reg can promote them to registers. `llvm.lifetime.start` is emitted at the declaration site, `llvm.lifetime.end` at scope exit.
+All allocas live in the function's **entry block** (not in intermediate blocks) — LLVM convention so mem2reg can promote them to registers. `llvm.lifetime.start` is emitted in the entry block right after the alloca, `llvm.lifetime.end` immediately before each function-exit terminator (return / unreachable). Granularity today is **function-scope**, not lexical-scope — LLVM stack-coloring of disjoint bindings is queued (lexical-scope lifetime emission requires per-`BlockCaches` rotation that the lifetime path doesn't do yet).
 
 ## Limits
 

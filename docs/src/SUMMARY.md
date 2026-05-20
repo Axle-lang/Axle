@@ -12,6 +12,7 @@
 
 - [Language tour](./language/tour.md)
 - [Memory model](./language/memory.md)
+    - [`Shared<T>` reference counting](./language/shared.md)
 - [Reading compiler errors](./language/errors.md)
 
 # Standard library

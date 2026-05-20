@@ -36,9 +36,14 @@ No implicit narrowing — `i64 → i32` requires explicit `as`.
 
 `assignability/rules.rs` holds the main dispatcher.
 
-## Promote-pair
+## Numeric promotion
 
-When a binary operator receives two different numeric types (`i32 + i64`), `promote_pair` returns the common type. Same rules as widening: take the wider.
+When a binary operator receives two different numeric types
+(`i32 + i64`), `promote_numeric(a: &HirType, b: &HirType) ->
+Option<HirType>` returns the common type. Same rules as widening:
+take the wider. Returns `None` when neither operand is numeric (e.g.
+`bool + i32` or `string + i32` — those go through dedicated paths
+such as `StringifyAndConcat`).
 
 ## See also
 

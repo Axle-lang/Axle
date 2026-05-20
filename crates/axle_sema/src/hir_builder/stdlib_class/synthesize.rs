@@ -9,6 +9,7 @@ use super::register::{register_methods, register_synthetic_ctor};
 use super::type_ref::{lower_type_ref, stdlib_visibility_to_ast};
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use axle_diagnostics::Span;
+use axle_hir::naming::EXCEPTION_CLASS_ROOTS;
 use axle_hir::stdlib_metadata::HirClassExport;
 use axle_hir::{HirField, HirTypeDef, TypeId};
 
@@ -55,14 +56,18 @@ pub(in crate::hir_builder) fn synthesize(
                     .cloned()
                     .unwrap_or_default();
                 if !parent_layout.is_empty() {
-                    let dummy_span = Span::new(0, 0);
+                    // Inherited fields have no source form in the child class
+                    // declaration — attribute them to the call-site span (the
+                    // user reference that triggered synthesis) rather than the
+                    // legacy `(0, 0)` sentinel.
+                    let inherited_span = span;
                     let mut inh_fields = Vec::with_capacity(parent_layout.len());
                     let mut inh_layout = Vec::with_capacity(parent_layout.len());
                     for entry in parent_layout {
                         inh_fields.push(HirField {
                             name: entry.name.clone(),
                             ty: entry.ty.clone(),
-                            span: dummy_span,
+                            span: inherited_span,
                         });
                         inh_layout.push(entry);
                     }
@@ -108,12 +113,11 @@ pub(in crate::hir_builder) fn synthesize(
     // Exception`) and for future field-bearing exception subclasses —
     // a hardcoded `["Object","Throwable","Exception","Error"]` list
     // would misclassify those as i32 handles and truncate the catch ref.
-    const EXCEPTION_ROOTS: &[&str] = &["Object", "Throwable", "Exception", "Error"];
-    let is_exception_heap = EXCEPTION_ROOTS.contains(&class_name)
+    let is_exception_heap = EXCEPTION_CLASS_ROOTS.contains(&class_name)
         || class_export
             .extends
             .iter()
-            .any(|e| EXCEPTION_ROOTS.contains(&e.as_str()));
+            .any(|e| EXCEPTION_CLASS_ROOTS.contains(&e.as_str()));
     if !class_export.fields.is_empty() && !is_exception_heap {
         ctx.program.add_stdlib_handle_class(type_id);
     } else {

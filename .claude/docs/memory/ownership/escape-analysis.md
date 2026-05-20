@@ -8,27 +8,37 @@ The compiler decides automatically which `new T(...)` can live on the stack inst
 
 It's a `HirVisit` (read) + `HirVisitMut` (rewrite) pair.
 
-## Two sub-passes
+## Three sub-passes
 
 ### 1. `EscapeCollector`
 
 Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_id` appears in an **escape position**:
 
 - Returned from the function (return / throw payload)
-- Passed to a callee whose parameter could retain it (`own<T>`, `shared<T>`, or unknown type)
+- Passed to a callee whose parameter could retain it (`own name: T`, a `Shared<T>` argument, or unknown type)
 - Stored in a struct field (assignment or `StructInit`)
 - Placed in a collection (`ArrayInit`, `TupleInit`)
 - Bound to a `try-resources` declaration
 - Materialised as either branch of `Ternary` / `If`
 - Passed to `spawn` (auto-promoted shared)
 
-`borrowed` / `mut<T>` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays a stack candidate.
+Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays a stack candidate.
 
 Collects a `HashSet<HirNodeId>` of escaped allocs.
 
 ### 2. `StackPromoter`
 
 Mutates the HIR. For each `HirExprKind::HeapAlloc(node_id)` **not** in the escaped set, rewrites in place to `HirExprKind::StackAlloc(...)`. The `HirAllocation` payload is preserved verbatim — codegen dispatches on the variant, not the type.
+
+### 3. `arena/` sub-pass
+
+`transforms/escape/arena/{mod, escape, promote}.rs` — a third sub-pass
+runs after the heap → stack rewrite. Inside a function that already
+uses an arena, it promotes still-`StackAlloc` allocations whose
+non-trivial destructors would otherwise have to fire at frame pop to
+`ArenaAlloc` (deferred reset at function exit). Functions that don't
+touch an arena are unaffected — the pass walks only `uses_arena`
+bodies.
 
 ## Why run before checks
 

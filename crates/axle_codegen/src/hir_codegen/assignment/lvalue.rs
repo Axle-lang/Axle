@@ -49,11 +49,10 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
 /// If the receiver is already a `PointerValue` (the common case
 /// for class instances via `HirType::HeapOwned`), we GEP directly.
 /// Otherwise we spill the by-value struct into a fresh alloca so
-/// the GEP has a valid base pointer. The alloca write is
-/// discarded at end of function, which mirrors the semantics of
-/// mutating a non-reference struct literal: the write compiles
-/// but has no observable effect. That's consistent with how the
-/// legacy codegen treats the same pattern.
+/// the GEP has a valid base pointer. The alloca write is discarded
+/// at end of function, which matches the semantics of mutating a
+/// non-reference struct literal: the write compiles but has no
+/// observable effect.
 fn field_lvalue_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,

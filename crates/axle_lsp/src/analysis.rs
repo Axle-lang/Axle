@@ -77,7 +77,9 @@ pub fn analyze_once(source: &str, path: &str) -> AnalysisReport {
     };
 
     let stdlib = crate::stdlib::stdlib().clone();
-    let opts = axle_sema::AnalyzeOptions::with_stdlib(&stdlib).with_inline_trivial(false);
+    let opts = axle_sema::AnalyzeOptions::with_stdlib(&stdlib)
+        .with_inline_trivial(false)
+        .with_require_main(false);
     match axle_sema::analyze_with_opts(&program, opts) {
         Ok(hir) => {
             let span_index = SpanIndex::build(&hir);

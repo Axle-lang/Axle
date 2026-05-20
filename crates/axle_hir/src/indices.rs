@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use crate::naming::ctor_of;
+use crate::naming::{ctor_of, dtor_of};
 use crate::program::{HirProgram, HirTypeDef};
 use crate::{FunctionId, TypeId};
 
@@ -26,6 +26,10 @@ pub struct TypeIndices<'hir> {
     /// `{ClassName}::__ctor` function; stdlib handle classes and
     /// classes whose ctor synthesis failed early will be absent.
     pub constructors: HashMap<TypeId, FunctionId>,
+
+    /// Class `TypeId` → its `__dtor` [`FunctionId`]. Populated only
+    /// for classes that declared an explicit `destructor` block.
+    pub destructors: HashMap<TypeId, FunctionId>,
 
     /// Class `TypeId` → parent `TypeId` (`None` for root classes).
     pub class_bases: HashMap<TypeId, Option<TypeId>>,
@@ -62,15 +66,19 @@ impl<'hir> TypeIndices<'hir> {
             }
         }
 
-        // Pass 2 — resolve each class' ctor by looking up its
-        // qualified name `{ClassName}::__ctor` in the function
-        // table. This is the same convention `RegisterVisitor`
-        // uses in sema (see `axle_hir::naming::ctor_of`).
+        // Pass 2 — resolve each class' ctor + dtor by looking up
+        // its qualified name in the function table. Same convention
+        // `RegisterVisitor` uses in sema
+        // (`axle_hir::naming::ctor_of` / `dtor_of`).
         for (class_id, def) in &program.types {
             if let HirTypeDef::Class { name, .. } = def {
-                let qualified = ctor_of(name);
-                if let Some(ctor_fn) = program.functions.iter().find(|f| f.name == qualified) {
+                let qualified_ctor = ctor_of(name);
+                if let Some(ctor_fn) = program.functions.iter().find(|f| f.name == qualified_ctor) {
                     indices.constructors.insert(*class_id, ctor_fn.id);
+                }
+                let qualified_dtor = dtor_of(name);
+                if let Some(dtor_fn) = program.functions.iter().find(|f| f.name == qualified_dtor) {
+                    indices.destructors.insert(*class_id, dtor_fn.id);
                 }
             }
         }

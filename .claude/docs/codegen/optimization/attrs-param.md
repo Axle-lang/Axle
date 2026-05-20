@@ -1,12 +1,12 @@
 # Parameter attributes — `noalias` / `nonnull` / `nocapture` / `dereferenceable`
 
-`hir_codegen/optimization/param_attrs/` — attaches LLVM attributes to pointer parameters.
+`hir_codegen/optimization/attrs/param_attrs/` — attaches LLVM attributes to pointer parameters. Split into sub-modules by concern: `aliasing.rs` (`noalias` / `nocapture`), `nullness.rs` (the `pointer_is_nonnull(ty)` predicate), and `annotated.rs` (reads the sema-stamped `ParamAbiAttrs` and lowers them to LLVM `nonnull` / `noundef`).
 
 ## Attached attributes
 
 | Attribute | When | Source |
 |---|---|---|
-| `noalias` | `own<T>` params (sole caller) | ownership keyword |
+| `noalias` | `own` params (sole caller) | ownership keyword |
 | `nonnull` | params whose non-`Nullable` type is pointer-like | type inference |
 | `nocapture` | params escape analysis proves don't escape past call | escape analysis (future) |
 | `dereferenceable(N)` | pointer params with known layout | type size lookup |
@@ -24,7 +24,12 @@ Computes `nonnull` from the type. `pointer_is_nonnull(ty)` returns `true` for:
 - `ArenaRef<T>` (always non-null)
 - **Not** `Nullable<T>` (can be null)
 
-This "from-the-type" computation is a **slight leak** of responsibility — sema should stamp the `nonnull: bool` bit on the HIR, and codegen would just read it. Tracking: `HirAccess.metadata.nonnull` future field, see [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md) §6.2.
+The sema-stamped path is `annotated.rs`: it reads
+`HirParameter.abi_attrs: ParamAbiAttrs` (populated by
+`axle_sema::hir_builder::analysis::param_abi_attrs::run`) and lowers
+the booleans to the matching LLVM attribute. Codegen does not
+re-derive the rule from `HirType` when the sema annotation is
+available — "sema decides, codegen transcribes".
 
 ## Why attach
 

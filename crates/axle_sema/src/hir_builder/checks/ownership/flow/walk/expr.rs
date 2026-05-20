@@ -165,13 +165,14 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         HirExprKind::Global(_) | HirExprKind::This | HirExprKind::ScopedPath { .. } => {}
         HirExprKind::Lambda(_) => {} // captures live on HirProgram.lambdas, walked separately
         HirExprKind::NullCoalesce(nc) => {
-            // Both sides are read in the source order: `lhs` once
-            // unconditionally, `rhs` only on the null path. The
-            // ownership tracker treats this as a sequential read of
-            // both subexpressions — the runtime branch doesn't
-            // change which bindings could have been consumed.
+            // Short-circuit: rhs only runs when lhs == null. Clone-
+            // and-meet so a consume on the rhs branch doesn't
+            // pollute the lhs-succeeded path — same shape as `If` /
+            // `Ternary` / `Match` above.
             walk_expr(t, &nc.lhs, state);
-            walk_expr(t, &nc.rhs, state);
+            let mut rhs_state = state.clone();
+            walk_expr(t, &nc.rhs, &mut rhs_state);
+            *state = state.meet(&rhs_state);
         }
         HirExprKind::Error => {} // sema diagnostic already emitted
     }

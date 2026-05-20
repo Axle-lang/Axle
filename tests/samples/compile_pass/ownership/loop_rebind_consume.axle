@@ -7,7 +7,7 @@
 // entry — the rebind pattern is recognised as semantically clean
 // rather than smeared into `MaybeConsumed`.
 //
-// `drop_box` takes `own<Box>` so the caller's implicit
+// `drop_box` takes `own b: Box` so the caller's implicit
 // end-of-scope drop is suppressed (the callee's `free` is the
 // canonical release point).
 
@@ -18,7 +18,7 @@ class Box {
     }
 }
 
-fn drop_box(b : own<Box>) : void {
+fn drop_box(own b : Box) : void {
     free(b);
 }
 

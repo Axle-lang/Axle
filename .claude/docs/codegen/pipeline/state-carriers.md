@@ -1,49 +1,123 @@
-# State carriers — `ProgramCodegen` / `ModuleCg` / `EmitState` / `EmitFnCtx`
+# State carriers — `ProgramCodegen` / `ModuleCg` / `EmitState`
 
-Three nested carriers so per-function work doesn't fight the borrow checker against module-level data.
-
-## `ModuleCg<'ctx>`
-
-Module-level. Cleared once per `compile`.
-- `context`, `module`, `builder`
-- `type_mapper: HirTypeMapper`
-- `functions: Vec<FunctionValue>`
-- `class_tables`
-- `string_globals: HashMap<StringId, GlobalValue>`
-- `functions_frozen: bool`
-
-## `EmitState<'ctx>`
-
-Per-function. Reset on each `emit_body`. 321 lines total.
-
-### Long-lived (survives the whole fn)
-- `current_class`, `current_this`, `current_locals`, `current_params`
-- `entry_block`, `function_uses_arena`
-- `local_slot_classes`
-
-### Stacks (push/pop around blocks)
-- `loop_stack`, `defer_stack`, `cleanup_stack`, `try_catch_stack`
-
-### Block-scoped caches (cleared on position_at_end)
-- `local_load_cache`, `heap_ptr_cache`, `heap_ptr_cache_fn`
-- `gep_cache`, `gep_value_cache`, `arith_cache`
-- `load_cache_block` — current-BB marker for invalidation
-
-Planned split into `EmitStateLong` + `EmitStateScoped` (with snapshot/restore API) — see [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md) §10.3.
+Two nested carriers so per-function work doesn't fight the borrow
+checker against module-level data.
 
 ## `ProgramCodegen<'ctx, 'hir>`
 
-Owns `ModuleCg`, the borrowed `&HirProgram`, the active `EmitState`, and the `StdlibMetadata` for resolving internal roles via `AbiResolver`.
+The outermost carrier. Lives for the whole `compile`. Holds:
 
-## `EmitFnCtx<'ctx, 'p>`
+| Field | Role |
+|---|---|
+| `context: &'ctx Context` | LLVM inkwell context |
+| `mcg: ModuleCg<'ctx>` | LLVM-resource bundle (see below) |
+| `hir: &'hir HirProgram` | borrowed input HIR |
+| `indices: axle_hir::TypeIndices<'hir>` | pre-computed type/ctor/base-chain indices, populated by `compile` after pass 2 |
+| `stdlib_meta: StdlibMetadata` | metadata used by `AbiResolver` to resolve internal roles to LLVM symbol names |
+| `state: EmitState<'ctx>` | per-function ephemeral state (see below); reset at the start of every `emit_body` via `reset_per_function_state` |
 
-Transient view used by helpers that need a fixed slice of state without borrowing the whole codegen. Common pattern when calling sub-builders from inside a `Builder` borrow.
+`ProgramCodegen::abi()` returns an `AbiResolver` borrowing
+`stdlib_meta`. The `is_stdlib_handle`, `callee_may_throw`, and
+`declare_runtime_fn` helpers are the read paths exposed to
+sub-emitters.
+
+## `ModuleCg<'ctx>`
+
+LLVM resources mutated during emission. Reached as `cg.mcg.<field>`.
+
+| Field | Role |
+|---|---|
+| `module` | the LLVM `Module<'ctx>` |
+| `builder` | the LLVM IR builder |
+| `type_mapper: HirTypeMapper<'ctx>` | HirType → LLVM type cache |
+| `functions: Vec<FunctionValue<'ctx>>` | LLVM user-function table indexed by `FunctionId.0`. Write-once: pushed in pass 2 via `declare_function`, locked by `freeze()` at the pass 2/3 boundary. Runtime externs and spawn thunks deliberately bypass this Vec — they're addressed by symbol name, not by `FunctionId`. |
+| `frozen: bool` (private) | mirrors `IdTable::frozen` on the sema side; flipped by `freeze()`, asserted by `declare_function` |
+| `string_globals: Vec<Option<GlobalValue<'ctx>>>` | lazily-allocated string-literal globals, indexed by `StringId.0` |
+| `arena_globals: Option<ArenaGlobals<'ctx>>` | lazily-allocated thread-local globals backing the inlined arena fast-path |
+| `thunk_counter: u32` | monotonic counter for `__axle_spawn_thunk_<n>` |
+| `cstring_cache: HashMap<String, PointerValue<'ctx>>` | module-scoped C-string interning |
+| `tbaa: TbaaTree<'ctx>` | TBAA metadata cache (root / leaf / access-tag node identities) |
+
+The freeze invariant only protects the **index stability** of
+`FunctionId.0`, not the absence of `add_function` calls during pass 3
+— runtime externs and spawn thunks are added on demand and don't
+shift any caller's `FunctionId`.
+
+## `EmitState<'ctx>`
+
+Per-function ephemeral state, reset by
+`ProgramCodegen::reset_per_function_state`. Split into three thematic
+sub-structs — call sites read `cg.state.bindings.locals`,
+`cg.state.scopes.loop_stack`, `cg.state.caches.local_load_cache`, etc.
+
+### `bindings: BindingState<'ctx>`
+
+Per-function bindings + class/method context.
+
+- `current_class: Option<u32>` — `TypeId.0` of the class whose
+  method/ctor/dtor body is being lowered.
+- `current_this: Option<u32>` — `ParamId.0` of the implicit `self`.
+- `current_fp_mode: FpMode` — floating-point precision contract,
+  consulted by `optimization::fast_math` at every `build_float_*` site.
+- `locals: HashMap<u32, LocalSlot<'ctx>>` — `LocalId.0` → storage slot.
+- `heap_buf_sizes: HashMap<u32, u64>` — static element count for
+  heap-buffer locals.
+- `params: HashMap<u32, ParamSlot<'ctx>>` — `ParamId.0` → storage slot.
+- `current_fn_uses_arena: bool` — mirror of `HirFunction.uses_arena`.
+- `entry_block: Option<BasicBlock<'ctx>>` — dominance reference for
+  the function-wide heap-pointer cache.
+- `local_slot_classes: HashMap<u32, SlotClass>` — populated at
+  function-body entry from `HirFunction.locals`.
+- `nonneg_locals: HashSet<u32>` — locals proven non-negative (e.g.
+  range induction with `lo >= 0`), so GEP indices use `zext` instead
+  of `sext`.
+
+### `scopes: ScopeStacks<'ctx>`
+
+Per-function scope stacks. Empty on entry and exit of every function;
+`assert_clean` catches leaks at the function boundary.
+
+- `loop_stack: Vec<LoopContext<'ctx>>` — break/continue targets.
+- `defer_stack: Vec<Vec<HirStmt>>` — LIFO of `defer stmt;` blocks
+  per scope.
+- `try_catch_stack: Vec<TryScope<'ctx>>` — active try-scopes
+  (value slot + class slot + dispatch BB + cleanup depth snapshot).
+- `cleanup_stack: Vec<Vec<Cleanup<'ctx>>>` — LLVM-side cleanups run
+  on `return` / `throw` (e.g. mutex unlock).
+- `lifetime_slots: Vec<LifetimeSlot<'ctx>>` — stack allocas
+  registered for `@llvm.lifetime.{start,end}` emission.
+
+### `caches: BlockCaches<'ctx>`
+
+Per-block + per-function caches that mirror what mem2reg / GVN do at
+-O1+. Per-block sub-caches rotate when the builder moves to a fresh
+basic block; the function-scoped cache rides on entry-block-defined
+values.
+
+- `local_load_cache: HashMap<u32, BasicValueEnum<'ctx>>` — per-BB.
+- `heap_ptr_cache: HashMap<HeapPtrSlot, PointerValue<'ctx>>` — per-BB.
+- `load_cache_block: Option<BasicBlock<'ctx>>` — current-BB marker
+  for invalidation.
+- `heap_ptr_cache_fn: HashMap<HeapPtrSlot, PointerValue<'ctx>>` —
+  function-scoped (entry-BB defines).
+- `gep_cache: HashMap<GepCacheKey, PointerValue<'ctx>>` — GEP CSE.
+- `gep_value_cache: HashMap<u64, BasicValueEnum<'ctx>>` — GEP
+  store-forwarding.
+- `arith_cache: HashMap<ArithCacheKey, BasicValueEnum<'ctx>>` —
+  arithmetic CSE.
+- `cast_cache: HashMap<CastCacheKey, BasicValueEnum<'ctx>>` — CSE
+  for single-operand casts (`sext` / `zext` / `trunc`).
+- `pending_local_stores: HashMap<u32, InstructionValue<'ctx>>` —
+  recent store-to-local instruction, eraseable when no real load /
+  alias-leaking call / block transition intervened.
 
 ## Block-scoped cache invalidation
 
-The `local_load_cache` (and other scoped caches) must be cleared on each `position_at_end(new_bb)`. Otherwise cached reads would survive across a BB boundary that makes them invalid.
-
-The `load_cache_block` field tracks the current BB; the `position_at_end` helper clears if different.
+The block-scoped caches must be cleared on each
+`position_at_end(new_bb)`. Otherwise cached reads would survive
+across a BB boundary that makes them invalid. `load_cache_block`
+tracks the current BB; the helper that moves the builder clears the
+caches when the field changes.
 
 ## See also
 

@@ -1,13 +1,15 @@
-//! Per-parameter attribute deriver — split by category.
+//! Per-parameter LLVM attribute derivers, split by category:
 //!
-//! The existing `hir_codegen::param_attrs::apply` (the legacy
-//! `@noalias`-only path) keeps wiring parameters; the sub-modules
-//! here cover:
+//!   - [`annotated`] — the `@noalias` applier driven by the
+//!                     user-declared HIR flag.
+//!   - [`aliasing`]  — extended `noalias` + `nocapture` inferred from
+//!                     ownership / borrow shape (not the user flag).
+//!   - [`nullness`]  — `nonnull`, `dereferenceable(N)`, `noundef`
+//!                     derived from pointer-non-null evidence.
 //!
-//!   - `nullness`: `nonnull` + `dereferenceable(N)` + `noundef`.
-//!   - `aliasing`: `noalias` (extension of legacy `@noalias`) +
-//!     `nocapture`.
+//! The three modules run side-by-side in `functions::declare`; they
+//! emit non-overlapping attribute sets.
 
 pub mod aliasing;
-pub mod legacy;
+pub mod annotated;
 pub mod nullness;

@@ -43,6 +43,17 @@ pub enum Visibility {
     Protected,
 }
 
+impl std::fmt::Display for Visibility {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = match self {
+            Visibility::Public => "public",
+            Visibility::Private => "private",
+            Visibility::Protected => "protected",
+        };
+        f.write_str(s)
+    }
+}
+
 /// Top-level or block-scoped declaration.
 #[derive(Debug, Clone)]
 pub struct Declaration {

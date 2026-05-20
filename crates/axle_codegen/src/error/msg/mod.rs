@@ -8,8 +8,8 @@
 //! to inline `format!("struct layout for TypeId({}) missing", ty.0)`.
 //!
 //! Grouped by topic across seven sub-files; the top-level module
-//! flat-re-exports everything so legacy `error::msg::FOO` paths keep
-//! resolving without touching call sites.
+//! flat-re-exports everything so call sites can stay on the short
+//! `error::msg::FOO` path without naming the sub-file.
 //!
 //! * [`layout`]     — id-table / struct-layout lookup misses.
 //! * [`runtime`]    — runtime / ABI / `super` / `this` failures.

@@ -1,7 +1,4 @@
 //! Scope, shadowing, mutability, globals, variables.
-//!
-//! Extracted from the legacy `tests/core.rs` (1294 L) — same
-//! tests, organized thematically.
 
 use super::super::analyze_code;
 

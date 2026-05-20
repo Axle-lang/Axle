@@ -218,6 +218,7 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
                 types: Vec::new(),
                 functions,
                 classes,
+                interfaces: Vec::new(),
             },
         });
     }

@@ -66,6 +66,36 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(alloca)
     }
 
+    /// Store a null pointer into `alloca` right after the alloca
+    /// instruction itself. Used by owned-`AxleString` locals so the
+    /// exit-path `axle_string_free` reads a defined null on any
+    /// control-flow path that didn't pass through the var_decl yet
+    /// (e.g. an early `return` upstream of the decl).
+    pub(in crate::hir_codegen) fn zero_init_alloca_in_entry(
+        &mut self,
+        alloca: PointerValue<'ctx>,
+    ) -> Result<(), CodegenError> {
+        let saved = self
+            .mcg
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
+        let alloca_inst = alloca
+            .as_instruction()
+            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
+        // Position right after the alloca: the store lands in the
+        // same entry block, immediately downstream of the alloca's
+        // def site, with no chance of overwriting a later init store
+        // (which is emitted in a different BB or further along entry).
+        self.mcg
+            .builder
+            .position_at(alloca_inst.get_parent().unwrap_or(saved), &alloca_inst);
+        let null = self.opaque_ptr_type().const_null();
+        self.mcg.builder.build_store(alloca, null)?;
+        self.mcg.builder.position_at_end(saved);
+        Ok(())
+    }
+
     /// Zero-initialise a pointer target via a single `store`.
     /// Equivalent to `memset(ptr, 0, sizeof(*ptr))` for LLVM
     /// structs. Used by all four alloc paths in `allocation.rs`

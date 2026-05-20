@@ -69,17 +69,25 @@ match value {
 
 ## Ownership keywords on parameters
 
-Parameter types accept a leading ownership keyword. Borrowed is
-the default when no keyword is present.
+A parameter name can carry an optional prefix keyword that
+declares the calling-convention contract. Borrowed (no keyword)
+is the default.
 
 ```axle
 fn read(p : Point) : i64 { … }            // borrowed (read-only)
-fn move(p : mut<Point>) : void { … }      // mutable (still no consume)
-fn consume(p : own<Point>) : void { free(p); }
-fn share(p : shared<Point>) : void { … }  // refcounted
+fn modify(mut p : Point) : void { … }     // mutable (still no consume)
+fn consume(own p : Point) : void { free(p); }
+fn share(p : Shared<Point>) : void { … }  // refcounted handle
 ```
 
-See the [Memory model](./memory.md) page for the exact escape-analysis rules and the four storage tiers.
+`mut` and `own` are prefix qualifiers — they don't change the
+runtime representation, only the contract. `Shared<T>` is a real
+type wrapper (refcounted, 16-byte header) — written in the type
+position, not as a prefix.
+
+See the [Memory model](./memory.md) for the escape-analysis rules
+and storage tiers, and [`Shared<T>` reference counting](./shared.md)
+for the refcount lifecycle in detail.
 
 ## Exceptions
 
@@ -101,6 +109,24 @@ fn safe() : i32 {
 The throws set is part of the signature — the compiler tracks it
 across calls. See [`std/lang`](../stdlib/reference/lang_lang.md)
 for the built-in exception hierarchy.
+
+## Deferred cleanup
+
+```axle
+fn read(path : string) : string throws IOException {
+    let f = openFile(path);
+    defer f.close();              // runs at every exit of `read`
+    return f.readAll();
+}
+```
+
+`defer` registers a statement to run when the **enclosing function**
+exits — whether through a normal return, an uncaught throw, or
+fall-through at the end of the body. Multiple defers fire in
+LIFO order. A `defer` written inside a nested block (`if`, `for`,
+`{ … }`) still runs at function exit, not at the inner block's
+end. Conditional cleanup needs an explicit `if` around the
+resource acquisition, not around the `defer` itself.
 
 ## Concurrency
 

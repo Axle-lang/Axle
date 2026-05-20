@@ -23,6 +23,10 @@ pub(super) enum BindingKey {
 pub(super) enum BindingState {
     LiveOwned,
     LiveBorrow,
+    /// Reserved for refcounted-binding aliasing tracking once the
+    /// flow walker is taught to fold `RefcountInc` / `RefcountDec`
+    /// into the lattice.
+    #[allow(dead_code)]
     LiveShared,
     Consumed {
         at: Span,
@@ -123,14 +127,13 @@ impl State {
 }
 
 /// Produce the entry state for a function from its parameter
-/// ownership annotations. `Owned` → LiveOwned, Mutable/Borrowed →
-/// LiveBorrow, Shared → LiveShared.
+/// ownership annotations. `Owned` → `LiveOwned`; `Mutable` /
+/// `Borrowed` → `LiveBorrow`.
 pub(super) fn seed_params(params: &[axle_hir::HirParameter], state: &mut State) {
     for p in params {
         let s = match p.ownership {
             OwnershipKind::Owned => BindingState::LiveOwned,
             OwnershipKind::Mutable | OwnershipKind::Borrowed => BindingState::LiveBorrow,
-            OwnershipKind::Shared => BindingState::LiveShared,
         };
         state.set(BindingKey::Param(p.id.0), s);
     }

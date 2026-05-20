@@ -40,10 +40,15 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     let bytes = std::ffi::CString::new(s.as_bytes())
         .map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
     let name = labels::ll_string_global(id);
-    let global = cg
-        .mcg
-        .builder
-        .build_global_string_ptr(bytes.to_str().unwrap_or(""), &name)?;
+    // `CString::new` was built from `s.as_bytes()`, which `s` (a
+    // `String`) guarantees is valid UTF-8. The `to_str` round-trip
+    // is therefore infallible; surface a typed Internal error if a
+    // future change ever breaks that invariant rather than silently
+    // emitting an empty global.
+    let utf8 = bytes
+        .to_str()
+        .map_err(|e| internal_err(msg::string_utf8_invalid(e)))?;
+    let global = cg.mcg.builder.build_global_string_ptr(utf8, &name)?;
     mark_string_global(global);
     if cg.mcg.string_globals.len() <= idx {
         cg.mcg.string_globals.resize(idx + 1, None);

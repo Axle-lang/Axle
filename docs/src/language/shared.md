@@ -1,0 +1,329 @@
+# `Shared<T>` reference counting
+
+`Shared<T>` is Axle's refcounted-pointer type. Use it when a
+single object needs more than one live owner — a long-lived
+collection, a cache reachable from several worker threads, a
+graph node referenced by multiple parents, anything where the
+escape-analysis tiers (stack / arena / heap-owned) don't fit.
+
+It's the only memory model in Axle that costs you an explicit
+keyword. The compiler will never silently insert refcount ops
+behind your back; you write `Shared<T>` or `new shared T(...)`
+exactly where you want them.
+
+---
+
+## TL;DR
+
+```axle
+class Cell {
+    n : i32,
+    constructor(v : i32) { this.n = v; }
+}
+
+fn main() : i32 {
+    let p = new shared Cell(42);    // refcount = 1
+    println(p.n);
+    return 0;
+}                                    // scope exit → refcount = 0
+                                     // → destructor (if any) → free
+```
+
+Three things to remember:
+
+1. **Allocate** with `new shared T(...)`.
+2. **Annotate** with `Shared<T>` when the type isn't inferred
+   (fields, return types, generic args).
+3. **Drop** is automatic — the compiler inserts the decrement
+   at every scope exit; the runtime frees on the last drop.
+
+---
+
+## Why `Shared<T>` is a type and not a prefix
+
+The other ownership keywords — `mut`, `own`, the default borrow —
+are **prefixes** on parameter names. They share the same machine
+representation (one pointer per parameter); only the calling
+convention contract differs.
+
+`Shared<T>` is fundamentally different. The runtime allocates a
+**16-byte header** in front of every shared object:
+
+```text
+[ AtomicU64 strong | u64 size ] [  user payload, 16-B aligned  ]
+                                ^
+                                you receive this pointer
+```
+
+That header is real memory. It's atomically incremented every
+time a new owner takes a reference and decremented every time
+one drops out of scope. When the count hits zero, the runtime
+runs the destructor (if the class declared one) and calls
+`axle_shared_free`.
+
+Because `Shared<T>` has a representation that's distinct from
+plain `T`, it's spelled as a real type — capital `S`, generic
+brackets — not a keyword qualifier. You'd write `List<Shared<T>>`
+the same way you'd write `List<Future<T>>`: a wrapper that
+changes both the storage shape and the lifecycle.
+
+---
+
+## Allocating a `Shared<T>`
+
+The constructor sugar `new shared T(args)` produces a fresh
+shared allocation with `refcount = 1`:
+
+```axle
+let cache = new shared Cache();              // type inferred: Shared<Cache>
+let p : Shared<Cell> = new shared Cell(42);  // type written explicitly
+```
+
+You can drop the annotation when the right-hand side is itself a
+`new shared` — sema infers `Shared<T>` from the allocation. You
+must write the annotation when:
+
+- the binding gets its value from somewhere other than a `new`
+  expression (a function return, a field load, a method call);
+- the binding is a field, parameter, or return type, where Axle
+  has no inference at the declaration site;
+- you need the type to disambiguate generics
+  (`List<Shared<Cell>>` is not the same as `List<Cell>`).
+
+---
+
+## Storing `Shared<T>` in fields and collections
+
+`Shared<T>` composes with the regular type system. The
+canonical use case is a long-lived container whose elements
+outlive any individual function:
+
+```axle
+class Connection {
+    id : i32,
+    constructor(id : i32) { this.id = id; }
+}
+
+class Pool {
+    entries : List<Shared<Connection>>,
+
+    constructor() {
+        this.entries = new List<Shared<Connection>>();
+    }
+
+    fn add(conn : Shared<Connection>) : void {
+        this.entries.add(conn);
+    }
+}
+```
+
+A `List<Shared<Connection>>` holds refcount-bumped pointers
+to each connection. Releasing the list releases each entry,
+and the last drop on any individual connection frees it.
+
+---
+
+## Passing `Shared<T>` across threads
+
+Refcount operations are atomic, so a `Shared<T>` is safe to send
+through `spawn`:
+
+```axle
+fn worker(cache : Shared<Cache>) : void throws InterruptedException {
+    while (true) {
+        let key = next_key();
+        let val = cache.lookup(key);
+        process(val);
+    }
+}
+
+fn main() : i32 {
+    let cache = new shared Cache();
+    let h = spawn worker(cache);
+    do_other_work(cache);    // both threads hold a live ref
+    h.join();
+    return 0;
+}                            // main and worker both released
+                             // → refcount drops to 0 → free
+```
+
+This is the one tier that crosses thread boundaries. Arena
+allocations are per-thread (a value allocated in thread A's
+arena cannot be referenced from thread B); heap-owned has no
+synchronization on the drop side. If you need to share, use
+`Shared<T>`.
+
+---
+
+## Returning a `Shared<T>` (transfer of ownership)
+
+A function that returns a `Shared<T>` hands its refcount to the
+caller. The compiler does **not** dec the local at function
+exit when the return value is exactly that binding — the caller
+inherits the existing count.
+
+```axle
+fn build_cache() : Shared<Cache> {
+    let c = new shared Cache();     // refcount = 1
+    c.warm_up();
+    return c;                       // count NOT dec'd here —
+                                    // ownership transferred
+}
+
+fn main() : i32 {
+    let cache = build_cache();      // still refcount = 1
+    use(cache);
+    return 0;
+}                                    // dec → 0 → drop
+```
+
+If you instead return `c.field` or any derived expression, the
+binding the field belongs to stays alive until after the read —
+the compiler proves the dec doesn't fire before the value is
+materialised.
+
+---
+
+## Destructors
+
+When the refcount reaches zero, the runtime invokes the class
+destructor (if declared) before freeing. The destructor runs
+exactly once.
+
+```axle
+class TempFile {
+    path : string,
+
+    constructor(path : string) {
+        this.path = path;
+        fs::create(path);
+    }
+
+    // Cleanup wired automatically: when the last Shared<TempFile>
+    // drops, this destructor runs before the storage is freed.
+    destructor {
+        fs::remove(this.path);
+    }
+}
+```
+
+(Surface syntax for destructors is currently limited — Axle's
+own classes can declare them through stdlib hooks; full
+user-facing syntax is on the roadmap. The drop machinery itself
+is wired and tested.)
+
+---
+
+## Current limitations
+
+`Shared<T>` is a young feature in Axle. Two patterns work today,
+two don't:
+
+### ✅ Works: single-binding lifecycle
+
+```axle
+fn main() : i32 {
+    {
+        let c = new shared Cell(42);
+        use(c);
+    }                              // dec → free
+    {
+        let c : Shared<Cell> = new shared Cell(7);
+        use(c);
+    }                              // dec → free
+    return 0;
+}
+```
+
+Allocation, scope-exit drop, dtor + free — the whole pipeline
+fires correctly.
+
+### ✅ Works: transfer through return
+
+```axle
+fn make() : Shared<Cell> { return new shared Cell(42); }
+
+fn main() : i32 {
+    let c = make();                // refcount stays at 1
+    use(c);
+    return 0;
+}                                   // dec → free
+```
+
+### ❌ Not yet wired: aliasing
+
+```axle
+// This will UAF today:
+let p = new shared Cell(42);
+let q = p;                         // alias — should bump refcount but doesn't
+use(q);
+// scope exit: TWO decs fire, count goes from 1 → 0 → -1.
+// First dec frees the memory; second dec touches freed memory.
+```
+
+The compiler doesn't yet insert a `RefcountInc` at the alias
+site. Until that lands, **don't alias a `Shared<T>` binding**.
+Pass it as a parameter instead — the called function's own
+binding inherits the live count from the caller's slot for the
+duration of the call (the caller's dec at scope-exit is the
+single owning drop).
+
+### ❌ Not yet wired: cycles
+
+```axle
+// Memory leak today (and inherent to non-cycle-aware refcount):
+class Node {
+    next : Shared<Node>?,
+    constructor() { this.next = null; }
+}
+
+let a = new shared Node();
+let b = new shared Node();
+a.next = b;
+b.next = a;                        // cycle: a→b→a→…
+                                   // neither will ever reach refcount 0
+```
+
+Strong refcounting doesn't break cycles. Two `Shared<T>` values
+that reference each other will never reach refcount 0 and will
+leak their backing storage. Weak references aren't wired today;
+the user is responsible for structuring graphs to avoid purely-
+strong cycles (typically by breaking the back edge with a
+nullable indirection that the parent explicitly clears).
+
+---
+
+## Performance notes
+
+- **One atomic op per inc, one per dec.** On x86 that's a
+  `lock`-prefixed instruction (~5–20 ns + a cache-line
+  invalidation). On a hot single-threaded loop where every
+  iteration touches a `Shared<T>`, that's measurable. Prefer
+  the default tiers when you don't need cross-thread sharing
+  or multiple owners.
+- **Header overhead is 16 B per object.** For very small
+  payloads (a few bytes) that's a real overhead ratio. Bundle
+  small objects into a single shared container instead of
+  refcounting each one.
+- **The destructor + free path is branch-predicted false on
+  every dec except the last.** The drop block only enters when
+  the runtime's `i32` return signals "you just hit zero", so
+  in steady state you pay one cmp + one branch in addition to
+  the atomic op.
+
+If you find yourself reaching for `Shared<T>` to avoid thinking
+about ownership, stop and check: does the value actually outlive
+its caller? Does it really cross thread boundaries? If not, the
+default escape analysis is faster and just as correct.
+
+---
+
+## See also
+
+- [Memory model](./memory.md) — the four storage tiers and how
+  the compiler picks between them.
+- [Language tour](./tour.md) — the ownership prefixes on
+  parameters that pair with this page.
+- [Reading compiler errors](./errors.md) — E0501–E0508 cover
+  the move/use diagnostics that interact with `Shared<T>`
+  bindings.

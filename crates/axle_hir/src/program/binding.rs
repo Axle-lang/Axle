@@ -85,4 +85,9 @@ pub struct HirLocal {
     /// collapsed at `-O1+`, mirroring the existing
     /// `HirParameter::slot_class` behaviour for read-only params.
     pub slot_class: SlotClass,
+    /// `true` when this local owns an `AxleString` returned from a
+    /// `#[axle_native]` shim. Codegen emits `axle_string_free` at
+    /// function exit. Populated by
+    /// `analysis::ffi_string_ownership::compute`.
+    pub owns_ffi_string: bool,
 }

@@ -147,7 +147,8 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
             class_name,
             args,
             generic_args,
-        } => allocation::new_expr(ctx, class_name, args, generic_args, expr.span),
+            shared,
+        } => allocation::new_expr(ctx, class_name, args, generic_args, *shared, expr.span),
         ExpressionKind::ArenaAllocate {
             class_name,
             args,

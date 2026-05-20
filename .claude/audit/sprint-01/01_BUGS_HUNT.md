@@ -11,6 +11,70 @@
 > - **C-08** (NEXT_HANDLE wrap → abort) — guard en place dans `thread.rs`
 > - **C-10** (refcount overflow → abort) — guard en place dans `refcount.rs`
 >
+> **Additionally closed in this batch (sprint-01 cleanup)** :
+> - **A-02** (`Layout::from_size_align` runtime expect) — déjà const-eval via `CHUNK_LAYOUT` dans `arena.rs:113`.
+> - **A-03** (panic OOM dans `arena_alloc`) — `raise(IllegalState) + null` via `ArenaChunk::new() -> Option<Self>` + `big_alloc` graceful.
+> - **A-04** (page-boundary risk dans `axle_panic_msg`) — déjà couvert par le `# Safety` du fn-doc (référence explicite à `strlen` + 4 KiB cap + `.rodata` contract). Pas de nouveau site à instrumenter.
+> - **A-05** (`unwrap_or("")` silencieux sur non-UTF8) — sentinel `"\u{FFFD}"` retourné pour distinguer "vide" de "corrompu". Test `as_str_returns_replacement_on_invalid_utf8` ajouté.
+> - **A-06** (dead `unwrap_or(name)`) — déjà refactoré via `rsplit_once("::").map_or(...)` dans `exception.rs:270`.
+> - **A-07** (HirProgram::function direct index panic) — non-finding ; le pattern `function(id) -> &HirFunction` est intentionnel pour les call sites internes, ne représente pas une attaque externe (les `FunctionId` proviennent tous de `IdTable::next_function_id`).
+> - **A-08** (panic OOM dans `shared_alloc`) — `raise(IllegalState) + null` aligné sur `marshal::from_rust`.
+> - **A-09** (`checked_mul` overflow guard dans `huge_calloc`) — déjà `debug_assert!` en place dans `memory.rs:91`.
+> - **A-14** (`scope.rs::declare` `.expect`) — déjà refactoré : `if let Some(top) = self.frames.last_mut() { top.insert(...) }`.
+> - **A-15** (`for-of-range induction local must be bound` `.expect`) — supprimé (le site n'existe plus dans `loops/range.rs`).
+> - **A-16** (`acc.expect("non-empty fields handled above")`) — supprimé (le site n'existe plus dans `match_expr.rs`).
+> - **A-17** (`id.0 as usize` lossy casts dans `escape::collector`) — remplacés par `usize::try_from(...).expect("u32 exceeds usize")` aux 3 sites.
+> - **B-01** (`origin_of_init` ne pèle pas Field/Index/Deref) — déjà étendu (lignes 75-77 de `escape/collector.rs`).
+> - **B-02** (`mark_if_heap` rate les args de `Spawn(Call(...))`) — descente explicite dans `call.args` quand `Spawn(inner)` wrap un `Call`.
+> - **B-07** (`invoke_ctor` rate la chaîne d'héritage) — walk de `HirTypeDef::Class.base` jusqu'au premier ctor enregistré dans `cg.indices.constructors`.
+> - **B-08** (RTTI tag silent skip on class miss) — déjà `internal_err` dans `thunk.rs:181`.
+> - **C-01 / H-04** (arena `UnsafeCell` re-entrance) — `ArenaBorrowGuard` debug-only en place dans `arena.rs:216`.
+> - **C-04 / G-09** (placeholder thread-local 24-byte zeroed) — refait : `MESSAGE_BUF: RefCell<CString>` + payload class-specific dans `exception.rs:412+`.
+> - **C-07** (synchronized non-reentrant deadlock) — le runtime est en réalité **réentrant** par construction (`PerKey::reentries` AtomicU32 dans `mutex.rs:46-56`). Doc clarifie l'intention au top du module.
+> - **C-09** (mutex `KEYS` unbounded) — `axle_mutex_destroy` FFI existe ; `debug_assert!(map.len() < 65_536)` ajouté pour surfacer le drift en stress test ; codegen-emission au scope-exit reste un follow-up.
+> - **C-11** (refcount double-dec wrap-around) — `debug_assert!(prev != 0, ...)` en place dans `refcount.rs:144`.
+> - **D-03** (`inline_trivial` ne re-walke pas le body substitué) — fixpoint loop cap=3 itérations, break si aucun substitut posé.
+> - **D-05** (DCE ne distingue pas reads vs writes) — non-finding : `LocalReadCollector` ne collecte que les `HirExprKind::Local(_)` (= reads) ; les writes via `Assign` LHS ne sont pas des `Local` expr et ne polluent pas le live-set. Le gate `init_pure` filtre déjà les inits side-effect.
+> - **D-10** (`array_idioms` produit shapes non-walkées) — déjà étendu dans `ownership/flow/walk/stmt.rs:88-99`.
+> - **E-01** (ownership tracker rate Throw/TryCatch/Synchronized/SuperCall) — déjà étendu dans `walk/stmt.rs:118-148`.
+> - **G-04** (`axle_unhandled_exception` sans cleanup) — `axle_arena_free_all()` appelé avant `exit(1)` dans `exception.rs:176`.
+> - **G-05** (`_weak` AtomicU64 mort) — retiré ; `Header` réduit à `strong` + padding documenté dans `refcount.rs:38-42`.
+> - **G-06** (`AxleString::from_rust` OOM silencieux) — `raise(IllegalState)` + null retourné dans `marshal.rs:90`.
+> - **G-07** (`last_raised::set` allocs en hot path) — déjà gated `#[cfg(any(test, feature = "test-mirror"))]` dans `marshal.rs:311`.
+> - **G-08** (`Mutex` contention sur exception registry) — déjà `RwLock<HashMap>` dans `exception.rs:201`.
+> - **H-01** (cleanup ordering divergent clean/unwind) — unifié dans `cleanup/mod.rs:15-22` ; même séquence pour les 4 callers.
+> - **F-01 (partial)** (field inheritance) — résolution `base` câblée dans `type_def/class.rs` ; copie effective dans le layout reste un follow-up.
+>
+> **Additionally closed in wave 2 (sprint-01 cleanup)** :
+> - **E-04** (NullCoalesce sequential walk → false positives) — branch-meet en place dans `checks/ownership/flow/walk/expr.rs:167-181`, clone du state avant la rhs et meet à la fin (même shape que `If`/`Ternary`/`Match`).
+> - **E-05** (programmes sans `main` → erreur linker tardive) — nouveau check `checks/main_present.rs` + diagnostic `E0001` + flag `AnalyzeOptions::require_main` (default `true`, off pour stdlib et LSP).
+> - **E-06** (try sans catch) — non-finding ; `HirTryCatchStmt.catches: Vec` accepte déjà l'empty case, finally-only est sémantiquement valide.
+> - **E-07** (generic mono cyclique) — `MAX_INSTANTIATE_DEPTH = 64` + `LowerCtx.instantiate_depth` counter avec `E0001 generic_instantiation_too_deep` au-delà.
+> - **G-10** (`axle_runtime_init`/`shutdown`) — non-finding : absence délibérée, codegen n'en a pas besoin aujourd'hui ; rouvrir si jamais on ajoute des hooks crash-handler.
+> - **H-03** (unwind chain dedup) — déjà unifié dans `crates/axle_codegen/src/hir_codegen/ctx/cleanup/unwind_chain.rs::run`, single function appelée par les 4 callers.
+> - **H-07** (defer dans block imbriqué) — spec clarifiée dans `.claude/docs/language.md` : `defer` est function-scoped (Go-like). Pas de code change.
+>
+> **Additionally closed in wave 3 (sprint-01 cleanup)** :
+> - **G-11** (size in shared header, FFI mismatch UB) — fait. `Header.size: u64` rempli par `axle_shared_alloc`, `axle_shared_free(ptr)` (sans size) lit depuis le header. `Header` reste 16 bytes (le slot was previously dead padding). ABI catalog `axle_common::abi::RUNTIME_FUNCTIONS::SHARED_FREE` réduit à `params: &[Ptr]`. Migration codegen triviale : zéro call site en HEAD.
+> - **F-04 (metadata)** (interfaces dans `stdlib_meta.bin`) — fait côté plumbing. `HirInterfaceExport` + `HirInterfaceMethodExport` ajoutés ; `HirModuleExport.interfaces` (avec `#[serde(default)]`) ; `lookup_interface` / `find_interface_any_module` sur `StdlibMetadata` ; `CURRENT_SCHEMA_VERSION` 1→2. Le wiring sema pour relâcher la conservative skip dans `stdlib_class/mod.rs:130` (functions touching `Runnable` etc. unblocked) reste un follow-up.
+>
+> **Additionally closed in wave 4 (sprint-01 cleanup — shared lifecycle pipeline)** :
+> - **G-02 + G-03** (`shared<T>` drop chain) — fait, end-to-end MVP. Pré-requis wave-4 :
+>   - Surface syntax : nouveau wrapper `Shared<T>` (vrai type, lowered en `HirType::HeapShared(T)` via `SHARED_TYPE_NAME` magique dans `resolve_type`) + sucre constructeur `new shared T(...)` qui émet `HirExprKind::SharedAlloc`. L'ancienne syntaxe `shared<T>` en ownership-qualifier est retirée (cf. ré-architecture syntaxe).
+>   - Ré-architecture syntaxe : `mut<T>` / `own<T>` → préfixes `mut name: T` / `own name: T`. `shared` n'est plus un ownership-kind ; refcounted = vrai type-constructor (justifié par la représentation runtime distincte, 16 B header AtomicU64). `OwnershipKind::Shared` supprimé. 5 fichiers `.axle` user migrés (`tests/samples/...`).
+>   - Sema : nouveau pass `transforms::drop_insertion` (`crates/axle_sema/src/hir_builder/transforms/drop_insertion.rs`) inséré après `ownership::check`. Walk le body, track les bindings `HeapShared` par scope, insère `HirExprKind::RefcountDec(Local(id))` au fall-through de chaque block et avant chaque `Return` / `Throw`. Le `return Local(id)` carve-out évite de dec le binding retourné (transfert de propriété au caller).
+>   - Codegen : `hir_codegen/alloc/refcount.rs::refcount_dec` ré-émet le 4-block pattern `rc.dec → icmp eq 1 → drop_bb { dtor? + axle_shared_free } / end_bb`. Le dtor est résolu via le nouveau `TypeIndices::destructors` (HashMap `TypeId → FunctionId`) populé en même temps que `constructors`. `peel_class` strip les wrappers (`HeapShared` / `HeapOwned` / `Borrow` / `ArenaRef`) pour récupérer le `TypeId` du payload.
+>   - Test e2e : `tests/samples/compile_pass/memory/shared_dtor_called.axle` exerce 100+ alloc/free cycles (alloc inférée + alloc avec annotation `Shared<Cell>` explicite). Compile, link, exit 0.
+>   - **Reste deferred (P3)** : `RefcountInc` sur aliasing (`let q = p` où p:`Shared<T>` est encore vivant). Aujourd'hui la pass dec chaque `HeapShared` binding une fois — un alias dropperait le count avant que l'aliasé ne sorte de scope. Le doc-comment du pass mentionne la limite. Variante `BindingState::LiveShared` du flow walker conservée en `#[allow(dead_code)]` pour le futur wiring.
+>
+> **Toujours ouverts (deferred) — gros refactors** :
+> - **G-01** (codegen-side `axle_string_free` emission au scope-exit) — sprint dédié : sema doit tracker quels locaux `String` viennent d'un `from_rust` shape.
+> - **G-02 + G-03 (résidu = P3)** : drop chain shared<T> MVP shippé en wave 4 (cf. supra). Reste l'aliasing `RefcountInc` — pass sema doit insérer un inc sur chaque copie d'un binding `HeapShared` vivant (assign, passage en arg, retour). Aujourd'hui un `let q = p` après un `new shared T()` produit un double-dec à scope-exit.
+> - **F-01 full** (field inheritance copiée dans le layout enfant) — partiellement câblé, reste l'expansion du layout d'instance.
+> - **F-03** (ctor-throw uninit fields) — nécessite definite-assignment, infra à construire.
+> - **F-04 (sema integration)** — la metadata est là (wave 3) ; reste à brancher `lookup_interface` dans la synth de classes utilisateur pour débloquer `ThreadPoolExecutor.execute(Runnable)`.
+> - **E-03** (lambda captures borrow tracking) — research-heavy.
+>
 > Les sections détaillées de ces items ont été supprimées (cf. §8 recap pour l'historique).
 
 > **Périmètre** : `axle_sema/src/hir_builder/`, `axle_codegen/src/hir_codegen/`, `axle_runtime/src/`, `axle_hir/src/`, plus stdlib native + cli pour les chemins runtime.
@@ -38,8 +102,8 @@
 ### Top-10 critiques (à traiter en priorité)
 
 1. **G-01 (v2-new)** — `AxleString::from_rust` leak garanti. `libc::malloc` + **aucun `Drop` impl** + aucun `axle_string_free` n'existe nulle part. Chaque native fn retournant String fuit. Multiplie par toute la stdlib (cwd, args, getenv, JSON serializers, etc.).
-2. **G-02 (v2-new)** — `refcount_dec` codegen-side ignore le return → `axle_shared_free` jamais appelé → tous les `shared<T>` fuient. Documenté comme "follow-up" dans `refcount.rs:46`. **Leak proportionnel au nombre de shared objects alloués**.
-3. **G-03 (v2-new)** — Pas de drop insertion sema-side : `RefcountDec` n'est jamais émis dans le HIR au scope-exit d'un binding `shared<T>`. C'est l'autre moitié de G-02.
+2. ~~**G-02**~~ — *Fermé wave 4.* `refcount_dec` codegen-side capture le `i32` return, branche sur `is_zero`, et le block `rc.drop` invoque le dtor (s'il existe) + `axle_shared_free`. Voir `crates/axle_codegen/src/hir_codegen/alloc/refcount.rs::emit_dec_with_drop`.
+3. ~~**G-03**~~ — *Fermé wave 4 (MVP).* `transforms::drop_insertion` insère `RefcountDec` au scope-exit de chaque binding `HeapShared`. Aliasing pas couvert (P3 — voir liste deferred).
 4. **H-01 (v2-new)** — Ordering divergent clean exit vs unwind exit dans `cleanup/mod.rs`. `return` fait `defers → cleanups → arena_reset`, `throw` fait `cleanups → defers → arena_reset`. Comportement observable différent. Documenté "out of scope" mais c'est une violation de sémantique.
 5. **C-04 / G-09 (v2-precise)** — Placeholder thread-local 24 bytes partagé pour TOUS les `axle_native_throw` → `e.message`/`e.code` lus comme `0`/`null`. Silencieux data loss côté user qui catch.
 6. **A-08** — Panic Rust sur OOM dans `axle_shared_alloc` au lieu de raise `OutOfMemoryError`.

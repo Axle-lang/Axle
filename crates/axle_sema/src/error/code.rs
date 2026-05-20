@@ -11,7 +11,12 @@
 //!   ownership rules not yet landed (lattice expansion gated on
 //!   the loop-fixpoint refinement). The current set is
 //!   E0501/E0504/E0505/E0506/E0508 — see the variants below.
-//! ## E0001 fourre-tout
+//! - **E0702** — reserved (not yet assigned). The surrounding
+//!   E0700/E0701/E0703/E0704/E0705 codes cover language-feature
+//!   "not yet implemented" diagnostics; E0702 is left open for a
+//!   future addition to that family.
+//!
+//! ## E0001 — generic catch-all
 //!
 //! E0001 is used as a generic "type mismatch / shape mismatch"
 //! catch-all by 25+ named-factory helpers (cf.
@@ -40,13 +45,12 @@ pub enum ErrorCode {
     E0018, // Callee expression is not callable
     E0019, // Division by zero (literal RHS)
     E0021, // Unreachable code after a terminator
-    // E0280 (own<T> consumed twice, counter-based) was retired in
-    // favour of the branch-aware flow tracker E0501. The legacy
-    // alias is preserved in `axle_diagnostics::ErrorCode::legacy_name`.
+    // E0280 (own<T> consumed twice, counter-based) is retired in
+    // favour of the branch-aware flow tracker E0501. The retired
+    // alias is preserved in `axle_diagnostics::ErrorCode::legacy_name`
+    // so old snapshot tests and external references keep resolving.
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
-    /// SIMD vector type used outside a numeric context.
-    E0290,
     // ── Bounds checking.
     /// Index proven out of bounds (literal or static range overflows).
     E0293,

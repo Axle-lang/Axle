@@ -31,7 +31,7 @@ fn classify(x : i32) : string {
 }
 ```
 
-## `flow/loop_context.rs` — E0008 (break/continue outside loop)
+## `flow/break_continue.rs` — E0008 / E0013 (break / continue outside loop)
 
 Trivial: track `loop_depth` during the walk. If `break` / `continue` at `loop_depth == 0`, E0008.
 
@@ -48,6 +48,17 @@ fn process() {
     return;
     let x = 42;                  // E0013: unreachable
 }
+```
+
+## `checks/main_present.rs` — no entry point
+
+`hir_builder/checks/main_present.rs` rejects programs that declare no top-level `fn main(): i32` or `fn main(): void`, anchored at the file-start span so the diagnostic renderer always has something to point at. Without it the CLI would compile the source to an object file and fail late with an undefined-`main` linker error.
+
+The check is gated by `AnalyzeOptions::require_main` (default `true`): off for stdlib modules (libraries by construction — the user binary brings its own entry point) and off for the LSP path (mid-edit sources naturally lack `main` and shouldn't drown the diagnostics view).
+
+```axle
+// no fn main, no fn at all
+class Foo {}                     // E0001: no `main` function defined
 ```
 
 ## See also

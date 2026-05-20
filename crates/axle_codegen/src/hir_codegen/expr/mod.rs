@@ -27,19 +27,16 @@ pub mod strings;
 pub mod stubs;
 pub mod super_call;
 
-// ── Compat re-exports for the Phase J.1 reorg ────────────────────
-// The 13 lowering files moved here from `hir_codegen/`'s root used
-// `super::ProgramCodegen` / `super::runtime_call` / `super::ops` /
-// `super::mem` / etc. to reach siblings at the old root. After the
-// move `super` resolves to this `expr/` module rather than
-// `hir_codegen`. These re-exports keep the legacy path syntax
-// working without an exhaustive sweep of the 28 affected import
-// sites — a follow-up commit can migrate them to
-// `super::super::foo` (or absolute paths) and drop the aliases.
+// ── Compat re-exports so descendants can keep using `super::Foo` ──
+// The lowering files in this directory reach sibling helpers
+// (`ProgramCodegen`, `runtime_call`, `ops`, `mem`, …) that actually
+// live one level up in `hir_codegen`. Re-exporting them here lets a
+// child say `use super::ProgramCodegen` without naming the parent
+// module explicitly.
 //
-// `#[allow(unused_imports)]` is intentional: the descendants
-// reach these via `super::Foo`, which the unused-import lint
-// doesn't credit back to the `pub(crate) use` here.
+// `#[allow(unused_imports)]` is intentional: the descendants reach
+// these via `super::Foo`, which the unused-import lint doesn't
+// credit back to the `pub(crate) use` here.
 
 #[allow(unused_imports)]
 pub(crate) use super::{

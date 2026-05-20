@@ -17,10 +17,9 @@
 //! Flow-sensitivity is intentionally coarse: the current tracker
 //! treats a single-binding await as "consumed for the rest of the
 //! function" rather than per-branch. Branch-aware widening would
-//! require the full lattice machinery from `ownership::flow`;
-//! every realistic double-await caught in audits is the
-//! sequential `await x; await x;` shape, which the simple walker
-//! catches.
+//! require the full lattice machinery from `ownership::flow`, and
+//! the sequential `await x; await x;` shape — which the simple
+//! walker catches — covers every observed mis-use.
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
@@ -128,6 +127,7 @@ mod tests {
             ty: HirType::Future(Box::new(HirType::I32)),
             span: sp(),
             slot_class: axle_hir::SlotClass::default(),
+            owns_ffi_string: false,
         }
     }
 

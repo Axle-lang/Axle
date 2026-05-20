@@ -17,9 +17,9 @@ The `axle_runtime` crate produces `libaxle_runtime.a`, statically linked into ev
 
 | Module | Role |
 |---|---|
-| `arena/` | Thread-local bump allocator (64 KiB chunks, free-list, ≥2 MiB big-alloc fallback). `axle_arena_allocate`, `axle_arena_reset`, `axle_arena_free_all`. |
-| `refcount/` | 16 B header (strong `AtomicU64` + reserved word). `Acquire` fence on last drop; saturate-or-abort on overflow. |
-| `mutex/` | Futex-backed mutex (Linux), `SRWLOCK` (Windows). |
+| `arena/` | Thread-local bump allocator (64 KiB chunks, free-list, ≥2 MiB big-alloc fallback). `axle_arena_allocate`, `axle_arena_reset`, `axle_arena_free_all`. OOM raises `IllegalStateException` and returns null instead of aborting. |
+| `refcount/` | 16 B header (strong `AtomicU64` + payload `size`). `Acquire` fence on last drop; saturate-or-abort on overflow. `axle_shared_free(ptr)` reads the size back from the header so call sites don't have to thread it through; OOM in `axle_shared_alloc` raises `IllegalStateException`. |
+| `mutex/` | Re-entrant per-key mutex (`parking_lot::RawMutex` + owner-tid + reentries counter). `axle_mutex_lock` / `_unlock` / `_destroy`. |
 | `thread/` | OS thread spawn/join API. |
 | `exception/` | Class-table dispatch; `axle_native_throw`, `axle_unhandled_exception` (calls `arena_free_all` before exit). |
 | `memory/` | `__axle_runtime_huge_alloc` (Linux THP path), `axle_calloc` with zero-fill honoured. |

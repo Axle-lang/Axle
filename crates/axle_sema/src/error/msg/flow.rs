@@ -5,7 +5,6 @@
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
 use axle_ast::Span;
-use std::fmt;
 
 impl SemanticError {
     /// `break` outside any loop frame.
@@ -24,23 +23,8 @@ impl SemanticError {
         Self::new(ErrorCode::E0009, "Missing return value", span)
     }
 
-    /// Bare `return;` whose enclosing function declares a non-Unit
-    /// return type but the caller passed `expected/found` for a
-    /// richer message.
-    pub fn return_type_mismatch(
-        expected: impl fmt::Display,
-        found: impl fmt::Display,
-        span: Span,
-    ) -> Self {
-        Self::new(
-            ErrorCode::E0009,
-            format!("Return type mismatch: expected {expected}, found {found}"),
-            span,
-        )
-    }
-
     def_error!(
-        missing_return(fn_name: &str, return_ty: &str) = E0001,
+        missing_return(fn_name: &str, return_ty: &str) = E0009,
         "Function '{fn_name}' with return type '{return_ty}' is missing a return statement"
     );
 
@@ -166,6 +150,16 @@ impl SemanticError {
         "`??` right-hand side must produce `{expected}`, got `{actual}`",
         hint = "The fallback expression must be assignable to the \
                 non-null inner type of the left-hand side."
+    );
+
+    def_error!(
+        no_main_function() = E0001,
+        "no `main` function defined — every Axle program must declare \
+         a top-level `fn main(): i32` or `fn main(): void`",
+        hint = "Add `fn main(): i32 {{ return 0; }}` at the top level. \
+                Library / multi-file compilation isn't supported yet — \
+                each source must be self-contained and provide its own \
+                entry point."
     );
 
     def_error!(

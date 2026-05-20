@@ -1,12 +1,11 @@
 //! Codegen configuration knobs — `OptLevel`, `MetadataFlags`.
 //!
-//! Extracted from `compiler.rs` so the main file stays focused on
-//! the `Compiler` builder + its `compile_*` entry points.
+//! Kept separate from `compiler.rs` so the main file stays focused
+//! on the `Compiler` builder + its `compile_*` entry points.
 
 /// IR optimization level requested by the caller. `O0` skips every
-/// IR pass and matches the legacy behaviour; the higher levels are
-/// wired by the LLVM `PassManager` plumbing (see `compiler.rs`
-/// pass pipeline) once that lands.
+/// IR pass; `O1`..`O3` / `Os` / `Oz` invoke the LLVM `PassManager`
+/// pipeline assembled in `compiler.rs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OptLevel {
     #[default]

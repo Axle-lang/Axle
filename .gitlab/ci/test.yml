@@ -42,6 +42,64 @@ test:fmt:
   script:
     - cargo fmt --all -- --check
 
+# Block main commits that don't bump `[workspace.package].version`
+# past every released tag. Once `v$VERSION` exists on the remote,
+# the next push to main MUST bump Cargo.toml or this job fails
+# loudly — protects against "merged a fix but forgot to bump"
+# mistakes that would otherwise surface only at `release:trigger`
+# (and the trigger guard refuses the same-version retag too, so
+# without this gate you'd discover the missing bump only at release
+# time).
+#
+# Skipped on MRs and tag pipelines: MRs are allowed to land without
+# bumping (the bump can be a separate commit), and a tag pipeline
+# is by definition running ON the version we want to ship.
+test:version-not-released:
+  stage: test
+  needs: []
+  rules:
+    # Direct push to main (e.g. forced merge / fast-forward without MR).
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    # MR pipelines targeting main — blocks the merge if the source
+    # branch still carries an already-released version. Catches the
+    # mistake before it lands instead of failing the post-merge
+    # main pipeline.
+    - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - |
+        set -euo pipefail
+        VERSION=$(awk '
+            /^\[workspace\.package\]/ { in_section = 1; next }
+            /^\[/                     { in_section = 0 }
+            in_section && /^version[[:space:]]*=/ {
+                gsub(/"/, "", $3); print $3; exit
+            }
+        ' Cargo.toml)
+        if [ -z "$VERSION" ]; then
+            echo "ERROR: could not extract [workspace.package].version from Cargo.toml" >&2
+            exit 1
+        fi
+        TAG="v$VERSION"
+        echo "Workspace version: $VERSION (checking tag $TAG)"
+        # `git fetch --tags` is needed because GitLab's CI clone is
+        # shallow (GIT_DEPTH=20) and may not pull every tag by
+        # default. The `GIT_DEPTH: "0"` override above only deepens
+        # the commit history; tags are fetched explicitly here.
+        git fetch --tags --quiet origin
+        if git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null; then
+            echo "" >&2
+            echo "ERROR: version $VERSION is already released (tag $TAG exists)." >&2
+            echo "" >&2
+            echo "Bump [workspace.package].version in Cargo.toml before pushing" >&2
+            echo "further work to $CI_DEFAULT_BRANCH. The release pipeline" >&2
+            echo "('release:trigger' on a main pipeline) requires a tag that" >&2
+            echo "does not exist yet." >&2
+            exit 1
+        fi
+        echo "OK: $TAG not yet released — safe to push."
+
 # Architectural guard scripts. They live in `tools/` and run pure
 # bash + grep — no LLVM, no cargo, so they fit cleanly alongside
 # `test:fmt`. Wired in audit Wave 1.4 because every one of them was

@@ -33,7 +33,15 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         .get(&local_id)
         .copied()
         .unwrap_or(axle_hir::SlotClass::Alloca);
-    if matches!(slot_class, axle_hir::SlotClass::Direct) {
+    let owns_ffi_string = cg
+        .state
+        .bindings
+        .owned_ffi_string_locals
+        .contains(&local_id);
+    // Force `Alloca` for owned-`AxleString` locals — the exit-path
+    // free needs a stable pointer to load from, which `Direct` SSA
+    // bindings don't provide.
+    if matches!(slot_class, axle_hir::SlotClass::Direct) && !owns_ffi_string {
         let init_expr = init.ok_or_else(|| internal_err(msg::direct_local_no_initialiser(name)))?;
         // See the Alloca branch below for why this populates
         // `heap_buf_sizes` — the typed-GEP optimisation depends on
@@ -91,6 +99,18 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         .bindings
         .locals
         .insert(local_id, super::slot::LocalSlot::Alloca(alloca));
+    // Sema flagged this local as owning a malloc'd `AxleString`
+    // buffer returned from a `#[axle_native]` shim — register the
+    // alloca so `emit_owned_ffi_string_frees` releases it at every
+    // function-exit path. The vec is read at every exit even when
+    // control flow skipped the var_decl (e.g. an early `return`
+    // upstream that lowered earlier), so the alloca MUST hold a
+    // valid free-able pointer on every path: zero-init in the
+    // entry block. `axle_string_free(null)` is a no-op.
+    if owns_ffi_string {
+        cg.zero_init_alloca_in_entry(alloca)?;
+        cg.state.scopes.owned_ffi_strings.push(alloca);
+    }
     Ok(())
 }
 

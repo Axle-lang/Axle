@@ -213,9 +213,9 @@ fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Vi
 }
 
 /// Peel any pointer wrapping and return the underlying user-type id,
-/// if any. `None` for primitives / arrays / tuples / etc. — a
-/// field access there is a genuine type error (caught by the legacy
-/// passes).
+/// if any. `None` for primitives / arrays / tuples / etc. — a field
+/// access there is a genuine type error, surfaced by the field-access
+/// type check earlier in this module.
 pub(in crate::hir_builder::expr) fn receiver_type_id(ty: &HirType) -> Option<TypeId> {
     match ty {
         HirType::User(id) => Some(*id),

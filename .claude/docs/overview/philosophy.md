@@ -12,7 +12,7 @@ Without paying either the price of a GC, or the cognitive load of a user-facing 
 Axle rejects GC. Stop-the-world pauses are incompatible with the p99 tail-latencies of a server under load. Instead: static compile-time analysis + deterministic cleanup via RAII / `defer` / destructors.
 
 ### No user-facing borrow checker
-Rust-style borrow checkers are correct but costly to learn. Axle uses simple **ownership keywords** (`own<T>`, `shared<T>`, `mut<T>`, default = borrow) that cover the common patterns without lifetime annotations.
+Rust-style borrow checkers are correct but costly to learn. Axle uses two simple **ownership prefix keywords** on params (`own`, `mut`, default = borrow) plus the `Shared<T>` type wrapper for refcounted pointers. Covers the common patterns without lifetime annotations.
 
 ### Everything proved in sema
 All semantic decisions (typing, ownership, escape, effects, inlining, const-folding) happen during **semantic analysis** on the HIR. The LLVM codegen is a transcriber: it reads the enriched HIR and emits the corresponding IR. No semantic logic at the backend.

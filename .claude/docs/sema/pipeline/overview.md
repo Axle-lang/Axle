@@ -28,6 +28,7 @@
 │ 5. Analyses (analysis/)                                    │
 │    may_throw · tail_call · purity · termination            │
 │    arena_usage · ctor_init · loop_shape · main_signature   │
+│    param_abi_attrs · inline_decision                       │
 ├────────────────────────────────────────────────────────────┤
 │ 6. Debug invariants                                        │
 │    program.assert_well_formed / validate_references        │

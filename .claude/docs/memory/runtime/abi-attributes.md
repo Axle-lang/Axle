@@ -27,7 +27,7 @@ The `analysis::param_abi_attrs::run` pass walks every `HirFunction` and fills th
 |---|---|
 | `nonnull` | Type is `HeapOwned`, `HeapShared`, `Borrow`, or `ArenaRef` — Axle's type system rules out a null value for these. |
 | `noundef` | Always — `let x : T = …` requires an initialiser, so every parameter is fully defined. |
-| `noalias` | Parameter ownership is `own<T>` (unique) **and** no other parameter is a borrow of the same backing type. |
+| `noalias` | Parameter ownership is `own` (unique) **and** no other parameter is a borrow of the same backing type. |
 
 `bool`, `i32`, etc. get `noundef` but neither `nonnull` (not a pointer) nor `noalias` (not a reference).
 
@@ -39,7 +39,7 @@ Each attribute unlocks specific LLVM optimizations:
 - **`noundef`** → lets LLVM's value-tracker prove branches one-sided; kills dead `if (param == undef)` checks.
 - **`noalias`** → enables load/store reordering across two pointer parameters (TBAA-equivalent for owned references).
 
-On the HTTP-handler microbench, stamping `noalias` on `own<Request>` shaved ~6% off `-O2` runtime by letting LLVM hoist a field-read out of the request-validation loop.
+On the HTTP-handler microbench, stamping `noalias` on an `own req: Request` param shaved ~6% off `-O2` runtime by letting LLVM hoist a field-read out of the request-validation loop.
 
 ## Codegen consumption
 

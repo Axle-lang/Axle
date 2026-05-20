@@ -82,10 +82,15 @@ pub(in crate::hir_codegen) fn emit_start<'ctx>(
     slot: LifetimeSlot<'ctx>,
 ) {
     let f = intr_start(context, module);
-    let size = context.i64_type().const_int(u64::MAX, true); // i64 -1
+    // Size operand `-1` is LLVM's "whole allocation" sentinel.
+    let size = context.i64_type().const_int(u64::MAX, true);
+    // Builder error is swallowed by design: lifetime markers are a
+    // pure stack-colouring hint to LLVM. A failure to emit one
+    // pessimises layout but cannot produce incorrect code, so we
+    // never want to abort compilation over it.
     let _ = builder.build_call(f, &[size.into(), slot.ptr.into()], "");
-    // Suppress the unused-import lint when `BasicType::size_of` is
-    // gone — keeps the file compiling either way.
+    // `slot.ty` is part of the public signature; bind it so the
+    // unused-arg lint stays quiet when the size-of path is dropped.
     let _: BasicTypeEnum<'_> = slot.ty;
 }
 
@@ -99,6 +104,7 @@ pub(in crate::hir_codegen) fn emit_end<'ctx>(
 ) {
     let f = intr_end(context, module);
     let size = context.i64_type().const_int(u64::MAX, true);
+    // See `emit_start` for why the builder error is swallowed.
     let _ = builder.build_call(f, &[size.into(), slot.ptr.into()], "");
     let _: BasicTypeEnum<'_> = slot.ty;
 }

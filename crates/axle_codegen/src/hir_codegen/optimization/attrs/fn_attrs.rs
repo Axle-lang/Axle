@@ -76,9 +76,8 @@ fn is_trivial_single_return(body: &HirBlock) -> bool {
 
 /// Approximate body size — top-level statements only. A nested block
 /// counts as one statement; recursing inside would mis-classify
-/// short outer bodies whose inner block is large. The audit's later
-/// cost-model phase (P6.2) replaces this with a real instruction
-/// count.
+/// short outer bodies whose inner block is large. A proper LLVM
+/// instruction-count cost model is the long-term replacement.
 fn body_stmt_count(body: &HirBlock) -> usize {
     body.stmts.len() + usize::from(body.result.is_some())
 }

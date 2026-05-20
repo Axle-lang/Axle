@@ -132,7 +132,6 @@ impl PipelineConfig {
     /// Mirror of `AnalyzeOptions::with_inline_trivial(false)` for the
     /// LSP / hover / signature-help path: keeps `Call` shapes intact
     /// so the IDE queries don't see substituted bodies.
-    #[allow(dead_code)] // exposed for the LSP integration path (in progress) + the unit test below
     pub(crate) fn for_lsp() -> Self {
         let mut cfg = Self::for_opt_level(0);
         cfg.transforms.inline_trivial = false;

@@ -95,11 +95,6 @@ impl SemanticError {
     def_error!(refcount_non_shared(found: &str) = E0001,
         "Refcount operations require a `shared<T>` (HeapShared) operand, got {found}");
 
-    def_error!(
-        vec_outside_numeric_ctx(found: &str) = E0290,
-        "SIMD vector type `{found}` used outside a numeric context"
-    );
-
     // ── Generic-class instantiation (try_instantiate) ─────────────
 
     def_error!(
@@ -118,6 +113,15 @@ impl SemanticError {
         generic_arg_no_flat_abi(name: &str, position: usize) = E0001,
         "type argument #{position} of `{name}` has no flat ABI representation",
         hint = "use a primitive (i32/i64/f64/string) or a class type"
+    );
+
+    def_error!(
+        generic_instantiation_too_deep(name: &str, max_depth: u32) = E0001,
+        "generic instantiation of `{name}` exceeds the maximum nesting \
+         depth ({max_depth} levels) — likely a self-referential generic",
+        hint = "break the recursion by introducing a non-generic wrapper \
+                class or using a boxed indirection \
+                (`shared<T>`/`HeapOwned<T>`) on the recursive field."
     );
 
     /// `T[count]` requires a non-negative integer literal count —

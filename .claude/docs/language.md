@@ -5,7 +5,7 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 ## Philosophy
 
 - **Strict static typing.** All types explicit on signatures and fields. No inference at the declaration site.
-- **Manual memory with help.** Ownership keywords (`own<T>`, `shared<T>`, `mut<T>`, default = borrow) + automatic escape analysis. No GC.
+- **Manual memory with help.** Two ownership prefixes (`own`, `mut`, default = borrow) on params, plus the `Shared<T>` type for refcounted pointers + automatic escape analysis. No GC.
 - **Hybrid error model.** `throws` for expected errors (Java-style checked + unchecked), `panic` for bugs, future `Result<T, E>` for composability.
 
 ## Identity
@@ -15,7 +15,7 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 | Extension | `.axle` |
 | Paradigm | Imperative + OOP (classes, interfaces, single inheritance) + optional low-level |
 | Inspirations | TypeScript (syntax), Java (OOP, exceptions, generics) |
-| Memory | Stack/RAII by default, arena, refcount (`shared`), manual `malloc`/`free` |
+| Memory | Stack/RAII by default, arena, refcount (`Shared<T>`), manual `malloc`/`free` |
 | Concurrency | `spawn` (OS thread) + `async/await` (state machine — SPEC) |
 | Typing | Strict static, types explicit on signatures and fields |
 
@@ -28,7 +28,7 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 Example:
 ```axle
 public static final i32 MAX_SIZE = 1024;
-private mut<i64> counter = 0;
+private counter : i64 = 0;
 ```
 
 ## Types
@@ -68,7 +68,7 @@ private mut<i64> counter = 0;
 | `const` | Compile-time constant |
 | `volatile` | (PARTIAL — not observed by codegen) |
 | `atomic` | (SPEC) |
-| `shared` | refcount + cross-thread |
+| `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`memory/tiers/shared-refcount.md`](memory/tiers/shared-refcount.md)) |
 | `async` | (PARTIAL — returns AsyncFuture<T>, body lowering not shipped) |
 
 ## Function declarations
@@ -81,7 +81,8 @@ fn name(p1 : T1, p2 : T2 = default) : R throws Exc1, Exc2 {
 
 - Default args supported
 - `throws` clause for checked exceptions
-- `mut<T>` / `own<T>` / `shared<T>` on params
+- Ownership prefixes on params: `mut name: T` (mutable borrow), `own name: T` (move/consume), nothing (read-only borrow)
+- Refcounted handles use the `Shared<T>` type (not a prefix): `fn f(x: Shared<Cell>)`
 
 ## Classes
 
@@ -141,6 +142,23 @@ match x {
 ## Control flow
 
 `if` / `else`, `while`, `do { } while`, `for (i of iter)`, `break`, `continue`, `return`, `match`, `try`/`catch`/`throw`, `defer`, `synchronized`.
+
+### `defer` is function-scoped
+
+`defer stmt;` registers `stmt` to run when the **enclosing function** exits — return, throw, or end-of-body. A `defer` written inside a nested block (`if`, `for`, `{ … }`, …) still fires at function exit, not at the inner block's end. This matches Go's defer semantics and the codegen implementation (`emit_state::defer_stack` is per-function, not per-block).
+
+```axle
+fn read(path : string) : string throws IOException {
+    let f = openFile(path);
+    if (someGuard) {
+        defer f.close();         // fires when `read` returns or throws
+        return f.readAll();       // close() runs after readAll, before the return value escapes
+    }
+    return "";                    // f.close() did NOT register on this path
+}
+```
+
+Multiple defers in the same function fire in LIFO order (last registered → first to run).
 
 ## Exceptions
 

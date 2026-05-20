@@ -62,6 +62,14 @@ pub fn interior_nul_in_string(err: impl std::fmt::Display) -> String {
     format!("interior NUL in string literal: {}", err)
 }
 
+/// String literal bytes did not round-trip through UTF-8.
+/// HIR strings are expected to be UTF-8 (sema guarantees it) —
+/// surface the breach loudly rather than silently emitting an
+/// empty global.
+pub fn string_utf8_invalid(err: impl std::fmt::Display) -> String {
+    format!("string literal is not valid UTF-8: {}", err)
+}
+
 /// LLVM didn't return a parameter at the index the HIR call
 /// arity claimed — codegen / inkwell out-of-sync.
 pub fn param_index_missing(i: impl std::fmt::Display) -> String {
@@ -90,6 +98,8 @@ pub const NO_ENCLOSING_FUNCTION: &str = "no enclosing function (builder has no i
 pub const SELF_PARAM_MISSING: &str =
     "super(...) called outside a method/ctor — current_this missing";
 pub const ARGV_PARAM_MISSING: &str = "thunk missing argv parameter";
+pub const FFI_STRING_FREE_NON_PTR: &str =
+    "owned_ffi_strings alloca loaded a non-pointer value — sema flagged a non-String local";
 
 // ── "Unlowered HIR variant leaked past sema" markers.
 //
@@ -311,6 +321,16 @@ pub const CMP_POINTERS_ORDERED_UNSUPPORTED: &str =
 /// anything else is a sema/HIR drift.
 pub const REFCOUNT_OP_NOT_POINTER: &str = "refcount inc/dec lowered with a non-pointer operand \
      (sema invariant violated)";
+
+/// `axle_refcount_decrement` returned `Void` to the RuntimeCall
+/// builder, but its ABI declares an `i32` strong-count signal.
+pub const REFCOUNT_DEC_VOID_RETURN: &str =
+    "axle_refcount_decrement returned void; expected i32 strong-count signal";
+
+/// The codegen builder lost its insert block before emitting the
+/// refcount-drop branch.
+pub const REFCOUNT_DEC_NO_INSERT_BLOCK: &str =
+    "refcount_dec emitted with no active LLVM insert block";
 
 /// `widen_value_to_i64` (spawn thunk return widening) caught a
 /// `(value, fut_ty)` pair that doesn't match any of the explicitly

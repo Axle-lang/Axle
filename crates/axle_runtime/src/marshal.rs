@@ -100,15 +100,18 @@ impl AxleString {
         }
     }
 
-    /// Borrowed view of the UTF-8 bytes. Returns `""` for a null
-    /// pointer or non-UTF-8 contents.
+    /// Borrowed view of the UTF-8 bytes. Returns `""` on a null
+    /// pointer and the replacement codepoint `"\u{FFFD}"` on invalid
+    /// UTF-8 so callers can distinguish "empty" from "corrupt".
     pub fn as_str(&self) -> &str {
         if self.ptr.is_null() {
             return "";
         }
-        // SAFETY: `ptr` is non-null and the runtime guarantees the
-        // byte sequence is null-terminated and valid UTF-8.
-        unsafe { CStr::from_ptr(self.ptr).to_str().unwrap_or("") }
+        // SAFETY: non-null ptr, null-terminated by the runtime
+        // contract. UTF-8 validity is not asserted — corrupt input
+        // surfaces the replacement sentinel instead of an empty
+        // string so the boundary-layer corruption is visible.
+        unsafe { std::str::from_utf8(CStr::from_ptr(self.ptr).to_bytes()).unwrap_or("\u{FFFD}") }
     }
 
     /// Byte length (not codepoint count). `strlen`-style — walks
@@ -365,6 +368,17 @@ mod tests {
             raised
         );
         AxleException::reset_last_raised();
+    }
+
+    #[test]
+    fn as_str_returns_replacement_on_invalid_utf8() {
+        // Build a NUL-terminated buffer with deliberately invalid
+        // UTF-8 bytes (lone continuation + truncated 2-byte lead).
+        let bytes = [0xFFu8, 0xFE, 0xC2, 0x00];
+        let s = AxleString {
+            ptr: bytes.as_ptr() as *const c_char,
+        };
+        assert_eq!(s.as_str(), "\u{FFFD}");
     }
 
     #[test]

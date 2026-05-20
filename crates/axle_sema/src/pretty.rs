@@ -36,7 +36,7 @@ pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
         HirType::Error => "<type error>".into(),
         HirType::User(id) => pretty_type_id(types, *id),
         HirType::HeapOwned(inner) => format!("{}*", pretty_type(types, inner)),
-        HirType::HeapShared(inner) => format!("shared<{}>", pretty_type(types, inner)),
+        HirType::HeapShared(inner) => format!("Shared<{}>", pretty_type(types, inner)),
         HirType::Borrow(inner) => format!("&{}", pretty_type(types, inner)),
         HirType::ArenaRef(inner, _) => format!("arena<{}>", pretty_type(types, inner)),
         // `Nullable(Unit)` is only built by the `null` literal and
@@ -82,8 +82,13 @@ pub fn pretty_type_id(types: &[(TypeId, HirTypeDef)], id: TypeId) -> String {
 
 /// Reverse-lookup the declared name of a user type out of the program
 /// type table. `None` if the id hasn't been registered yet.
+///
+/// Uses a linear scan over `(TypeId, HirTypeDef)` pairs — the table is
+/// not guaranteed to be index-aligned (`types[n].0 == TypeId(n)` is not
+/// an enforced invariant) so direct indexing would be unsound when ids
+/// are sparse or re-ordered.
 pub fn type_name(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<&str> {
-    let (_, def) = types.get(id.0 as usize)?;
+    let (_, def) = types.iter().find(|(tid, _)| *tid == id)?;
     Some(match def {
         HirTypeDef::Struct { name, .. }
         | HirTypeDef::Class { name, .. }

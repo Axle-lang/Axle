@@ -7,17 +7,17 @@
 //!
 //! ```text
 //! bytes  0.. 8  — strong count (AtomicU64)
-//! bytes  8..16  — padding (16-byte alignment for the user payload)
+//! bytes  8..16  — user-payload size (u64) — written by axle_shared_alloc,
+//!                  read by axle_shared_free to recompute the dealloc Layout
 //! bytes 16..    — user data
 //! ```
 //!
 //! `axle_shared_alloc(size)` returns a pointer to the **user data**, not the
 //! header.  The header pointer is computed by subtracting `HEADER_SIZE`.
 //!
-//! The trailing 8 bytes are pure alignment padding — they previously hosted
-//! a never-read `_weak: AtomicU64` (G-05). Weak references aren't wired,
-//! and shrinking the header would force `ALIGN` down to 8, breaking user
-//! types whose alignment exceeds 8. Padding stays; the dead field is gone.
+//! The size slot lets `axle_shared_free` rebuild the dealloc layout without
+//! a caller-supplied argument — a mismatch between alloc and free sizes
+//! is physically impossible.
 //!
 //! # Safety
 //!
@@ -37,8 +37,10 @@ const ALIGN: usize = 16;
 #[repr(C, align(16))]
 struct Header {
     strong: AtomicU64,
-    // No `_weak` slot: never read or written anywhere. Re-introduce it
-    // (and bump HEADER_SIZE accordingly) when weak refs land.
+    /// User-payload size in bytes, stashed by `axle_shared_alloc` so
+    /// `axle_shared_free` can recompute the matching dealloc layout
+    /// without trusting a caller-supplied size.
+    size: u64,
 }
 
 /// Compute the backing-allocation layout for a `user_size`-byte payload,
@@ -68,11 +70,23 @@ pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
     };
     // SAFETY: layout is non-zero and well-aligned.
     let mem = unsafe { alloc(layout) };
-    assert!(!mem.is_null(), "shared_alloc: out of memory");
+    if mem.is_null() {
+        // Surface OOM as a catchable Axle exception (matching the
+        // graceful path in `marshal::AxleString::from_rust` and the
+        // arena allocator) rather than aborting the process.
+        crate::marshal::raise(
+            axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+            "shared_alloc: out of memory",
+        );
+        return std::ptr::null_mut();
+    }
     // SAFETY: `mem` points to `HEADER_SIZE + size` bytes just allocated.
     unsafe {
         let header = mem as *mut Header;
         (*header).strong.store(1, Ordering::Release);
+        // Stash the user-payload size so `axle_shared_free` can rebuild
+        // the matching `Layout` without a caller-supplied argument.
+        (*header).size = size as u64;
         mem.add(HEADER_SIZE)
     }
 }
@@ -158,33 +172,33 @@ pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
 
 /// Free the backing memory of a shared object.
 ///
-/// Must only be called **after** the destructor has already run.
-/// The `size` parameter must match the value passed to `axle_shared_alloc`.
-/// No-op if `user_ptr` is null.
+/// Must only be called **after** the destructor has already run. The
+/// original allocation size is recovered from the header — callers
+/// don't have to track it. No-op if `user_ptr` is null.
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
-pub extern "C" fn axle_shared_free(user_ptr: *mut u8, size: usize) {
+pub extern "C" fn axle_shared_free(user_ptr: *mut u8) {
     if user_ptr.is_null() {
         return;
     }
     // Dev-only: catch a free called with the wrong base pointer
     // (anything not 16-byte aligned can't have come from
-    // `axle_shared_alloc`). Cheaper than threading the size into
-    // the header for runtime cross-check.
+    // `axle_shared_alloc`).
     debug_assert!(
         (user_ptr as usize).is_multiple_of(ALIGN),
         "axle_shared_free: user_ptr {:p} not {}-byte aligned",
         user_ptr,
         ALIGN,
     );
-    // SAFETY: `user_ptr` originated from `axle_shared_alloc(size)`, so the
-    // matching layout was already validated there — `layout_for` cannot
-    // fail here without the caller having passed a size that never came
-    // from us. Bail silently in that adversarial case rather than abort.
-    let Some(layout) = layout_for(size) else {
-        return;
-    };
+    // SAFETY: `user_ptr` originated from `axle_shared_alloc`, so the
+    // preceding `HEADER_SIZE` bytes host a valid `Header` whose
+    // `size` matches the alloc-time `layout_for`.
     unsafe {
+        let header = user_ptr.sub(HEADER_SIZE) as *const Header;
+        let size = (*header).size as usize;
+        let Some(layout) = layout_for(size) else {
+            return;
+        };
         let mem = user_ptr.sub(HEADER_SIZE);
         dealloc(mem, layout);
     }
@@ -206,7 +220,7 @@ mod tests {
             (*header).strong.load(Ordering::Acquire)
         };
         assert_eq!(count, 1);
-        axle_shared_free(p, 64);
+        axle_shared_free(p);
     }
 
     #[test]
@@ -217,14 +231,14 @@ mod tests {
         assert_eq!(axle_refcount_decrement(p), 0);
         // count is now 1 — decrement should signal drop
         assert_eq!(axle_refcount_decrement(p), 1);
-        axle_shared_free(p, 32);
+        axle_shared_free(p);
     }
 
     #[test]
     fn null_ptr_is_safe() {
         axle_refcount_increment(std::ptr::null_mut());
         assert_eq!(axle_refcount_decrement(std::ptr::null_mut()), 0);
-        axle_shared_free(std::ptr::null_mut(), 0);
+        axle_shared_free(std::ptr::null_mut());
     }
 
     #[test]

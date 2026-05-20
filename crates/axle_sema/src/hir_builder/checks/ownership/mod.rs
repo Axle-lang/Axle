@@ -6,11 +6,11 @@
 //!   refcount balance).
 //!
 //! [`check`] is the entry point and runs every wired rule sequentially
-//! against each non-native function. The flow tracker is now
-//! unconditional: the legacy counter-based `consume::check` was
-//! retired (it was branch-blind and produced false positives on
-//! conditional consume), and its E0280 diagnostic is superseded by
-//! the flow tracker's branch-aware E0501.
+//! against each non-native function. The flow tracker is the sole
+//! consume analysis: the counter-based predecessor was branch-blind
+//! and produced false positives on conditional consume, so its E0280
+//! diagnostic has been superseded by the flow tracker's branch-aware
+//! E0501.
 
 pub mod flow;
 pub mod mutate;
@@ -67,6 +67,7 @@ mod tests {
                 ty: HirType::I32,
                 span: sp,
                 slot_class: axle_hir::SlotClass::default(),
+                owns_ffi_string: false,
             }],
             span: sp,
             fp_mode: axle_hir::FpMode::default(),

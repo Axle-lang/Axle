@@ -66,6 +66,10 @@ pub const FUTURE_TYPE_NAME: &str = "Future";
 /// form of `Future` (spawn handle for an `async` lambda body).
 pub const ASYNC_FUTURE_TYPE_NAME: &str = "AsyncFuture";
 
+/// Built-in single-arg generic wrapper: `Shared<T>` — refcounted
+/// heap pointer. Sema lowers `Shared<T>` to `HirType::HeapShared(T)`.
+pub const SHARED_TYPE_NAME: &str = "Shared";
+
 /// Return the LLVM symbol name for a class method.
 ///
 /// Uses `.` as separator (distinct from the HIR key which uses `::`).
@@ -99,6 +103,16 @@ pub fn fallback_param_label(id: u32) -> String {
 pub fn synthetic_arg_name(i: usize) -> String {
     format!("arg{}", i)
 }
+
+/// Root class names of the Throwable / Exception hierarchy. A
+/// synthesised stdlib class is heap-lowered (rather than treated as
+/// an `i64` handle) iff its name is in this list or any of its
+/// `extends` ancestors is.
+///
+/// Lives in `axle_hir::naming` so the sema and codegen sides can
+/// agree on the same canonical list rather than duplicating the
+/// literal at each call site.
+pub const EXCEPTION_CLASS_ROOTS: &[&str] = &["Object", "Throwable", "Exception", "Error"];
 
 #[cfg(test)]
 mod tests {

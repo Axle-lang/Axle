@@ -5,9 +5,10 @@ The pass that decides which `new T(...)` can live on the stack.
 ## Where
 
 `crates/axle_sema/src/hir_builder/transforms/escape/`
-- `collector.rs` — `EscapeCollector` (HirVisit read-only)
-- `promoter.rs` — `StackPromoter` (HirVisitMut rewrite)
-- `mod.rs` — orchestration
+- `collector.rs` — `EscapeCollector` (HirVisit read-only) for the heap → stack pass
+- `promoter.rs` — `StackPromoter` (HirVisitMut rewrite) for the heap → stack pass
+- `mod.rs` — orchestration; runs the heap→stack pass then the arena sub-pass
+- `arena/` — second sub-pass that promotes post-stack-promotion allocations from `StackAlloc` to `ArenaAlloc` inside functions that already use an arena. Layout: `arena/{mod, escape, promote}.rs`.
 
 ## When
 
@@ -18,14 +19,14 @@ Pre-check, after `array_idioms`, before safety walkers.
 ### Phase 1: EscapeCollector
 Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks if in an escape position:
 - Return (return / throw)
-- Argument of a retaining callee (`own<T>`, `shared<T>`, unknown)
+- Argument of a retaining callee (`own` param, `Shared<T>` arg, unknown)
 - Stored in struct field
 - Pushed to a collection (`ArrayInit`, `TupleInit`)
 - Bound to try-resources
 - Materialised as `Ternary` / `If` branch
 - `spawn` argument (auto-promoted shared)
 
-`borrowed` / `mut<T>` parameters do **not** cause escape.
+Borrowed (default) / `mut` parameters do **not** cause escape.
 
 Collects a `HashSet<HirNodeId>` of escaped allocs.
 

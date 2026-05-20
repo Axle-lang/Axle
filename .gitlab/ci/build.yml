@@ -27,6 +27,9 @@ build:linux-x64:
     policy: pull-push
   variables:
     LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
+    # axle_cli's build.rs reads this to print a clean `axle X.Y.Z`
+    # instead of `axle X.Y.Z-dev (<sha>)` for the shipped binary.
+    AXLE_RELEASE_BUILD: "1"
   script:
     - rustup target add x86_64-unknown-linux-gnu
     - cargo build --release --target x86_64-unknown-linux-gnu --workspace
@@ -59,6 +62,7 @@ build:windows-x64-cross:
     LLVM_SYS_181_PREFIX: /opt/llvm-windows
     XWIN_CACHE_DIR: /opt/xwin-cache
     CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: lld-link
+    AXLE_RELEASE_BUILD: "1"
   before_script:
     # Sanity-check the shim is the version we expect, so a stale
     # image (forgot to docker push) fails fast instead of producing

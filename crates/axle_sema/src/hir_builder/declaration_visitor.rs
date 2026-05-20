@@ -72,9 +72,10 @@ pub(super) trait DeclarationVisitor {
     }
 }
 
-/// Walk `ast.declarations`, skipping synthetic class-method decls
-/// (legacy `synthesize_class_members` re-injection), and dispatch
-/// each to the appropriate `DeclarationVisitor` method.
+/// Walk `ast.declarations`, skipping synthetic class-member decls
+/// (they are re-injected siblings of their parent class and lowering
+/// them again would double-register the member), and dispatch each
+/// to the appropriate `DeclarationVisitor` method.
 pub(super) fn walk_declarations<V: DeclarationVisitor>(
     ctx: &mut LowerCtx,
     ast: &Program,

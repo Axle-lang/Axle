@@ -34,6 +34,9 @@ enum AllocShape {
     /// `new ClassName(args)` → `HeapOwned<User(ty)>` + `HeapAlloc`.
     /// Also validates the ctor arity against the registered signature.
     Heap,
+    /// `new shared ClassName(args)` → `HeapShared<User(ty)>` +
+    /// `SharedAlloc`. Routes through the atomic-refcount runtime.
+    Shared,
     /// Compiler-inserted arena allocation → `ArenaRef<User(ty), 0>` +
     /// `ArenaAlloc`.
     Arena,
@@ -72,6 +75,17 @@ fn lower_named_alloc(
     };
     let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     match shape {
+        AllocShape::Shared => {
+            check_ctor_signature(ctx, class_name, &hir_args, span);
+            ctx.make_expr(
+                span,
+                HirType::HeapShared(Box::new(HirType::User(ty_id))),
+                HirExprKind::SharedAlloc(HirAllocation {
+                    ty: ty_id,
+                    args: hir_args,
+                }),
+            )
+        }
         AllocShape::Heap => {
             // Stdlib handle classes are i32 registry handles at the
             // LLVM level — `new AtomicInteger(7)` lowers to a direct
@@ -119,14 +133,24 @@ fn lower_named_alloc(
 /// `new ClassName(args)` → heap-allocated object with a known type.
 /// `generic_args` carries `<T, ...>` when the call site is on a
 /// generic class — empty for non-generic constructors.
+///
+/// `shared = true` selects the refcounted tier: emits
+/// `HirExprKind::SharedAlloc` typed `HeapShared<T>`. Default
+/// (`shared = false`) emits `HeapAlloc` typed `HeapOwned<T>`.
 pub(crate) fn new_expr(
     ctx: &mut LowerCtx,
     class_name: &str,
     args: &[AstExpression],
     generic_args: &[AxleType],
+    shared: bool,
     span: Span,
 ) -> HirExpr {
-    lower_named_alloc(ctx, class_name, args, generic_args, span, AllocShape::Heap)
+    let shape = if shared {
+        AllocShape::Shared
+    } else {
+        AllocShape::Heap
+    };
+    lower_named_alloc(ctx, class_name, args, generic_args, span, shape)
 }
 
 /// Validate `new Class(args)` against the class's constructor signature.
@@ -206,8 +230,7 @@ pub(crate) fn malloc(
     let elem = resolve_type(ctx, target, span);
     let count_hir = convert_expression(ctx, count);
     // The count is the number of elements — it must be integer.
-    // Floats / strings / objects / null land here as hard errors
-    // (legacy pass2_resolution::expr_malloc).
+    // Floats / strings / objects / null land here as hard errors.
     if !count_hir.ty.is_integer() && !matches!(count_hir.ty, HirType::Unit) {
         let found = ctx.pretty_type(&count_hir.ty);
         ctx.err(SemanticError::malloc_count_not_integer(

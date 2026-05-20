@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 /// Current on-disk schema version. Increment on any breaking
 /// change to the shapes below.
-pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -57,6 +57,10 @@ pub struct HirModuleExport {
     pub types: Vec<HirTypeExport>,
     pub functions: Vec<HirFunctionExport>,
     pub classes: Vec<HirClassExport>,
+    /// `#[serde(default)]` so older blobs without this field
+    /// deserialise as "no interfaces".
+    #[serde(default)]
+    pub interfaces: Vec<HirInterfaceExport>,
 }
 
 /// A type declared in a stdlib module (`struct`, `enum`,
@@ -122,6 +126,35 @@ pub struct HirClassExport {
     /// without this field deserialise as "non-generic".
     #[serde(default)]
     pub generic_params: Vec<String>,
+}
+
+/// An interface declared in a stdlib module — exposes the method
+/// signatures sema needs to validate `class X implements Y` and to
+/// type-check arguments to functions taking the interface
+/// (`ThreadPoolExecutor.execute(Runnable)`).
+///
+/// Bodies aren't carried — stdlib interfaces don't have default
+/// methods today; if that changes the export gains an optional
+/// `default_body` field per method.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HirInterfaceExport {
+    pub name: String,
+    pub methods: Vec<HirInterfaceMethodExport>,
+    /// Parent interfaces, flattened transitively (immediate parent
+    /// first). Empty for root interfaces.
+    pub extends: Vec<String>,
+}
+
+/// One method slot declared by a stdlib interface — signature
+/// only, mirroring `HirFunctionExport` without the FFI / visibility
+/// fields (interface members are always public and never carry an
+/// FFI symbol of their own; implementing classes do).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirInterfaceMethodExport {
+    pub name: String,
+    pub params: Vec<HirTypeRef>,
+    pub return_type: HirTypeRef,
+    pub throws: Vec<String>,
 }
 
 /// Field of a struct or class, with visibility.

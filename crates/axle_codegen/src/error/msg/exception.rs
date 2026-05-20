@@ -20,6 +20,13 @@ pub fn free_operand_not_pointer(ty: impl std::fmt::Debug) -> String {
     )
 }
 
+/// A `catch (T x)` clause's exception type is not a class — sema
+/// should have rejected this before codegen. Surfaced loudly
+/// because silently skipping the clause would leave its handler
+/// basic block orphaned in the CFG (LLVM verifier reject).
+pub const CATCH_NON_CLASS_TYPE: &str =
+    "catch clause's exception type is not a class — sema must reject this";
+
 /// `?.` safe-field operator applied to a non-pointer field
 /// type. The runtime null guard requires a nullable pointer
 /// receiver; primitive fields go through the normal `.` op.

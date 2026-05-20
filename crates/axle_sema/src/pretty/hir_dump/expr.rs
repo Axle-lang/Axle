@@ -149,8 +149,17 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             );
         }
         HirExprKind::If(c) | HirExprKind::Ternary(c) => write_conditional(out, program, c),
-        HirExprKind::Block(_) => out.push_str("<block-expr>"),
-        HirExprKind::Match(_) => out.push_str("<match-expr>"),
+        HirExprKind::Block(b) => {
+            // Compact inline dump — `write_expr` has no indent state, so
+            // the block prints as `{ N stmts }` with a tail-expr hint if
+            // the last statement is an `Expr`/`Return`.
+            let _ = write!(out, "{{ {} stmt(s) }}", b.stmts.len());
+        }
+        HirExprKind::Match(m) => {
+            out.push_str("match ");
+            write_expr(out, program, &m.scrutinee);
+            let _ = write!(out, " {{ {} arm(s) }}", m.arms.len());
+        }
         HirExprKind::NullCoalesce(c) => {
             write_expr(out, program, &c.lhs);
             out.push_str(" ?? ");

@@ -1,8 +1,9 @@
-//! `match value { arm... }` chained-compare lowering. Honours
-//! `HirPattern::{Wildcard, Binding, IntLiteral, BoolLiteral,
-//! CharLiteral}`; `HirPattern::Unsupported` fails loudly via
-//! `CodegenError::Unsupported` so uncovered patterns never silently
-//! compile as "never match".
+//! `match value { arm... }` chained-compare lowering. Handles every
+//! supported `HirPattern` variant: `Wildcard`, `Binding`, the literal
+//! family (`IntLiteral`, `BoolLiteral`, `CharLiteral`, `NullLiteral`),
+//! `IntRange`, `Or`, and `Struct`. `HirPattern::Unsupported` fails
+//! loudly via `CodegenError::Unsupported` so uncovered patterns never
+//! silently compile as "never match".
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
@@ -17,7 +18,6 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let scrutinee_val = cg.lower_expr(scrutinee)?;
-    let scrutinee_ll_ty = cg.mcg.type_mapper.map(&scrutinee.ty)?;
     let llvm_result_ty = cg.mcg.type_mapper.map(result_ty)?;
 
     let current_fn = cg.current_function()?;
@@ -47,7 +47,6 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         // restore on arm exit, keeping every binding scoped to its
         // arm. Catalogued as L13 in `.claude/docs/limitations.md`.
         let mut bindings: Vec<(u32, Option<super::slot::LocalSlot<'ctx>>)> = Vec::new();
-        let _ = scrutinee_ll_ty; // kept in scope for diagnostics
         let matches = pattern_matches(cg, &arm.pattern, scrutinee_val, &mut bindings)?;
 
         // Routing depends on whether the arm has a guard: a guarded

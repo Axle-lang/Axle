@@ -8,7 +8,59 @@
 use super::super::ctx::LowerCtx;
 use super::type_ref::{lower_type_ref, resolve_throws_names};
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter};
+use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter, HirType};
+
+/// Run `f` with `ctx.fn_ctx`'s `next_local_id` / `next_param_id` saved
+/// and restored. Used by every stdlib-class / free-function synthesis
+/// site so a mid-lowering synthesise call cannot leak its id counters
+/// into the active function being lowered.
+pub(super) fn with_saved_fn_counters<R>(
+    ctx: &mut LowerCtx,
+    f: impl FnOnce(&mut LowerCtx) -> R,
+) -> R {
+    let saved_local = ctx.fn_ctx.next_local_id;
+    let saved_param = ctx.fn_ctx.next_param_id;
+    // Param ids on the synthesised fn restart at 0 — the fn is
+    // standalone, not nested inside the caller.
+    ctx.fn_ctx.next_param_id = 0;
+    let out = f(ctx);
+    ctx.fn_ctx.next_local_id = saved_local;
+    ctx.fn_ctx.next_param_id = saved_param;
+    out
+}
+
+/// Build a `native` (extern-body) `HirFunction` carrying the FFI
+/// symbol name. Shared by free-function synthesis (`synthesize`,
+/// `synthesize_qualified`) and the synthetic-ctor synthesis in
+/// `register.rs` — only the `name`, params, return type and `throws`
+/// vary between call sites; every other field has the same default.
+pub(super) fn build_native_hir_function(
+    ffi_symbol: String,
+    params: Vec<HirParameter>,
+    return_type: HirType,
+    throws: Vec<HirType>,
+    span: Span,
+) -> HirFunction {
+    HirFunction {
+        kind: axle_hir::HirFunctionKind::Free,
+        id: FunctionId::new(0),
+        name: ffi_symbol,
+        params,
+        return_type,
+        body: HirBlock::empty(span),
+        throws,
+        is_async: false,
+        is_native: true,
+        locals: Vec::new(),
+        span,
+        fp_mode: axle_hir::FpMode::default(),
+        may_throw: false,
+        uses_arena: false,
+        ctor_inits_all: false,
+        effective_return_type: HirType::Unit,
+        inline_hint: axle_hir::InlineHint::default(),
+    }
+}
 
 /// Try to register a `HirFunction` for a stdlib free function named
 /// `name`. Returns `true` if a matching function existed in any
@@ -41,63 +93,30 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
     // carries. See `rewrite_stdlib_names` in `axle_stdlib/build.rs`.
     let ffi_symbol = axle_common::abi::symbol_dispatch::mangle(&module_path, &export.name);
 
-    // Save the caller's next_local_id / next_param_id so the
-    // synth's `alloc_param_id` calls below don't leak into the
-    // active function's counters. Without this guard, calling
-    // `synthesize` mid-lowering (e.g. through the primitive-method
-    // dispatch for `"x".repeat(n)`) used to reset the caller's
-    // local-id counter to zero, causing every `let` after the
-    // chained method call to collide on `LocalId(0)`.
-    let saved_local = ctx.fn_ctx.next_local_id;
-    let saved_param = ctx.fn_ctx.next_param_id;
-    // Param ids on the synthesised fn restart at 0 — the fn is
-    // standalone, not nested inside the caller. We restore the
-    // caller's counters at the bottom.
-    ctx.fn_ctx.next_param_id = 0;
-    let mut params = Vec::with_capacity(export.params.len());
-    for (i, p_ty) in export.params.iter().enumerate() {
-        params.push(HirParameter {
-            id: ctx.alloc_param_id(),
-            name: axle_hir::naming::synthetic_arg_name(i),
-            ty: lower_type_ref(ctx, p_ty, span),
-            ownership: axle_ast::OwnershipKind::default(),
-            span,
-            noalias: false,
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
-        });
-    }
-    let return_type = lower_type_ref(ctx, &export.return_type, span);
-    // Preserve the declared `throws` contract — see `resolve_throws_names`.
-    let throws = resolve_throws_names(ctx, &export.throws, span);
-    let hf = HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
-        id: FunctionId::new(0),
-        name: ffi_symbol.clone(),
-        params,
-        return_type: return_type.clone(),
-        body: HirBlock::empty(span),
-        throws,
-        is_async: false,
-        is_native: true,
-        locals: Vec::new(),
-        span,
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: axle_hir::HirType::Unit,
-
-        inline_hint: axle_hir::InlineHint::default(),
-    };
-    let fid = ctx.program.push_function(hf);
-    // Register under the unmangled name so `foo(...)` in user code
-    // resolves. The `ffi_symbol` is what the LLVM decl carries.
-    ctx.naming.ids.insert_function(name.to_string(), fid);
-    ctx.naming.ids.insert_function(ffi_symbol, fid);
-    // Restore the caller's counters — see the save block above.
-    ctx.fn_ctx.next_local_id = saved_local;
-    ctx.fn_ctx.next_param_id = saved_param;
+    with_saved_fn_counters(ctx, |ctx| {
+        let mut params = Vec::with_capacity(export.params.len());
+        for (i, p_ty) in export.params.iter().enumerate() {
+            params.push(HirParameter {
+                id: ctx.alloc_param_id(),
+                name: axle_hir::naming::synthetic_arg_name(i),
+                ty: lower_type_ref(ctx, p_ty, span),
+                ownership: axle_ast::OwnershipKind::default(),
+                span,
+                noalias: false,
+                slot_class: axle_hir::SlotClass::default(),
+                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            });
+        }
+        let return_type = lower_type_ref(ctx, &export.return_type, span);
+        // Preserve the declared `throws` contract — see `resolve_throws_names`.
+        let throws = resolve_throws_names(ctx, &export.throws, span);
+        let hf = build_native_hir_function(ffi_symbol.clone(), params, return_type, throws, span);
+        let fid = ctx.program.push_function(hf);
+        // Register under the unmangled name so `foo(...)` in user code
+        // resolves. The `ffi_symbol` is what the LLVM decl carries.
+        ctx.naming.ids.insert_function(name.to_string(), fid);
+        ctx.naming.ids.insert_function(ffi_symbol, fid);
+    });
     true
 }
 
@@ -130,54 +149,28 @@ pub(super) fn synthesize_qualified(
             .insert_function(qualified_key.to_string(), fid);
         return;
     }
-    // Save/restore the caller's id counters — `synthesize_qualified`
-    // runs mid-lowering of a real function, and a bare
-    // `reset_function_ids()` at the bottom would zero the caller's
-    // `next_local_id` (see the mirrored guard in `synthesize`).
-    let saved_local = ctx.fn_ctx.next_local_id;
-    let saved_param = ctx.fn_ctx.next_param_id;
-    ctx.fn_ctx.next_param_id = 0;
-    let mut params = Vec::with_capacity(export.params.len());
-    for (i, p_ty) in export.params.iter().enumerate() {
-        params.push(HirParameter {
-            id: ctx.alloc_param_id(),
-            name: axle_hir::naming::synthetic_arg_name(i),
-            ty: lower_type_ref(ctx, p_ty, span),
-            ownership: axle_ast::OwnershipKind::default(),
-            span,
-            noalias: false,
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
-        });
-    }
-    let return_type = lower_type_ref(ctx, &export.return_type, span);
-    // Preserve the declared `throws` contract — see `resolve_throws_names`.
-    let throws = resolve_throws_names(ctx, &export.throws, span);
-    let hf = HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
-        id: FunctionId::new(0),
-        name: ffi_symbol.clone(),
-        params,
-        return_type: return_type.clone(),
-        body: HirBlock::empty(span),
-        throws,
-        is_async: false,
-        is_native: true,
-        locals: Vec::new(),
-        span,
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: axle_hir::HirType::Unit,
-
-        inline_hint: axle_hir::InlineHint::default(),
-    };
-    let fid = ctx.program.push_function(hf);
-    ctx.naming
-        .ids
-        .insert_function(qualified_key.to_string(), fid);
-    ctx.naming.ids.insert_function(ffi_symbol, fid);
-    ctx.fn_ctx.next_local_id = saved_local;
-    ctx.fn_ctx.next_param_id = saved_param;
+    with_saved_fn_counters(ctx, |ctx| {
+        let mut params = Vec::with_capacity(export.params.len());
+        for (i, p_ty) in export.params.iter().enumerate() {
+            params.push(HirParameter {
+                id: ctx.alloc_param_id(),
+                name: axle_hir::naming::synthetic_arg_name(i),
+                ty: lower_type_ref(ctx, p_ty, span),
+                ownership: axle_ast::OwnershipKind::default(),
+                span,
+                noalias: false,
+                slot_class: axle_hir::SlotClass::default(),
+                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            });
+        }
+        let return_type = lower_type_ref(ctx, &export.return_type, span);
+        // Preserve the declared `throws` contract — see `resolve_throws_names`.
+        let throws = resolve_throws_names(ctx, &export.throws, span);
+        let hf = build_native_hir_function(ffi_symbol.clone(), params, return_type, throws, span);
+        let fid = ctx.program.push_function(hf);
+        ctx.naming
+            .ids
+            .insert_function(qualified_key.to_string(), fid);
+        ctx.naming.ids.insert_function(ffi_symbol, fid);
+    });
 }

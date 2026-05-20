@@ -120,12 +120,13 @@ impl<'a> EscapeCollector<'a> {
     fn callee_keeps_arg(&self, callee_fid: u32, arg_index: usize) -> bool {
         // Unknown callee → must-escape (conservative): metadata-less
         // callee may genuinely store the argument past return.
-        let Some(params) = self.callee_ownership.get(callee_fid as usize) else {
+        let idx = usize::try_from(callee_fid).expect("FunctionId u32 exceeds usize on this target");
+        let Some(params) = self.callee_ownership.get(idx) else {
             return true;
         };
         match params.get(arg_index) {
             Some(OwnershipKind::Borrowed) | Some(OwnershipKind::Mutable) => false,
-            Some(OwnershipKind::Owned) | Some(OwnershipKind::Shared) | None => true,
+            Some(OwnershipKind::Owned) | None => true,
         }
     }
 }
@@ -175,11 +176,13 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                     // table. Looking it up here lets the per-arg
                     // ownership refinement apply uniformly to
                     // method calls.
-                    HirCallTarget::Method { class, method } => self
-                        .method_fids
-                        .get(class.0 as usize)
-                        .and_then(|m| m.get(method.0 as usize))
-                        .copied(),
+                    HirCallTarget::Method { class, method } => {
+                        let ci = usize::try_from(class.0)
+                            .expect("TypeId u32 exceeds usize on this target");
+                        let mi = usize::try_from(method.0)
+                            .expect("MethodId u32 exceeds usize on this target");
+                        self.method_fids.get(ci).and_then(|m| m.get(mi)).copied()
+                    }
                     // `Lambda(_)` arm: the lambda's body expressions
                     // are NOT walked here; capture-escape analysis is
                     // deferred until lambda lowering exists end-to-end.
@@ -250,7 +253,17 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             {
                 self.mark_if_heap(&c.value);
             }
-            HirExprKind::Spawn(inner) => self.mark_if_heap(inner),
+            HirExprKind::Spawn(inner) => {
+                // The spawned expression and — when the target is a
+                // direct call — each of its arguments escape: the
+                // thunk captures them past the current frame.
+                self.mark_if_heap(inner);
+                if let HirExprKind::Call(call) = &inner.kind {
+                    for arg in &call.args {
+                        self.mark_if_heap(arg);
+                    }
+                }
+            }
             HirExprKind::Ternary(c) | HirExprKind::If(c) => {
                 self.mark_if_heap(&c.then_expr);
                 self.mark_if_heap(&c.else_expr);

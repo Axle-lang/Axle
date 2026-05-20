@@ -1,17 +1,20 @@
-# `unsupported_features` — E0700 to E0705
+# `unsupported_features` — E0700 to E0706
 
-Rejects HIR shapes codegen can't (yet) lower, with a span. Without this check, codegen would surface a spanless `CodegenError::Unsupported`.
+Rejects HIR shapes codegen can't (yet) lower, with a span. Without
+this check, codegen would surface a spanless
+`CodegenError::Unsupported`.
 
 ## Codes
 
-| Code | Trigger | Status |
-|---|---|---|
-| E0700 | Lambda expression | SPEC ONLY |
-| E0701 | Async block expression | SPEC ONLY |
-| E0702 | (reserved) | gap |
-| E0703 | Try-with-resources | SPEC partial |
-| E0704 | Top-level non-const global | SPEC ONLY |
-| E0705 | Nested type declaration | SPEC ONLY |
+| Code | Trigger |
+|---|---|
+| E0700 | Lambda / closure expression |
+| E0701 | `async { … }` block at expression position |
+| E0702 | Unresolved `Import` call target |
+| E0703 | `try (resource) { … }` (try-with-resources) |
+| E0704 | `unset(x)` |
+| E0705 | Nested type declaration (`class` / `struct` / … in fn body) |
+| E0706 | Top-level global referenced from a function body |
 
 ## Why a dedicated check rather than let codegen raise
 
@@ -27,5 +30,5 @@ Codegen's `CodegenError::Unsupported { feature: "lambda" }` doesn't carry a span
 
 ## See also
 
-- [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0700-E0705 detail
+- [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0700-E0706 detail
 - [`../../errors/README.md`](../../errors/README.md) — code-add discipline

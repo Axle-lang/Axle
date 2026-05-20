@@ -1,6 +1,93 @@
 # Release stage — publish the .deb and .msi as a GitLab Release on
 # every `v*.*.*` tag.
 #
+# Two entry points exist:
+#
+#   1. Push a `v*.*.*` tag → the full build/package/release/publish
+#      pipeline runs against that tag's commit.
+#   2. From a pipeline on `main`, click the manual `release:trigger`
+#      job → it reads the workspace version from `Cargo.toml`,
+#      creates `v$VERSION` against the current commit via the GitLab
+#      API, and the tag pipeline takes over from there.
+#
+# The manual job is the canonical way to ship: bump
+# `[workspace.package].version` in `Cargo.toml`, merge to `main`,
+# click `release:trigger`. The tag is just the side effect.
+#
+# Tag creation uses `CI_JOB_TOKEN` against the tags API — the project
+# must allow CI_JOB_TOKEN write access to itself (Settings → CI/CD →
+# Job token permissions → allow this project to access its own
+# resources via CI_JOB_TOKEN). No long-lived PAT to manage.
+
+# Manual button on `main` — creates `v$VERSION` from Cargo.toml so the
+# normal tag-driven release pipeline runs against the current main
+# commit. Reads the workspace version (root `[workspace.package]`),
+# fails loudly if the tag already exists, and refuses to run from any
+# branch other than the default one.
+release:trigger:
+  stage: release
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+  variables:
+    GIT_STRATEGY: fetch
+  script:
+    - |
+        set -euo pipefail
+
+        # Read `version = "X.Y.Z"` from the `[workspace.package]`
+        # section of the root Cargo.toml. A custom awk script keeps
+        # the dependency footprint zero (no `cargo metadata`, no `tq`)
+        # — the pattern is stable across cargo versions.
+        VERSION=$(awk '
+            /^\[workspace\.package\]/ { in_section = 1; next }
+            /^\[/                     { in_section = 0 }
+            in_section && /^version[[:space:]]*=/ {
+                # `version = "0.1.0"` → strip quotes from the third field.
+                gsub(/"/, "", $3); print $3; exit
+            }
+        ' Cargo.toml)
+        if [ -z "$VERSION" ]; then
+            echo "ERROR: could not extract [workspace.package].version from Cargo.toml" >&2
+            exit 1
+        fi
+        TAG="v$VERSION"
+        echo "Resolved workspace version: $VERSION  →  tag $TAG"
+
+        # Refuse if the tag already exists — re-releasing the same
+        # version is almost always a forgotten Cargo.toml bump.
+        EXISTS_CODE=$(curl -sS -o /tmp/tag.json -w '%{http_code}' \
+            --header "JOB-TOKEN: $CI_JOB_TOKEN" \
+            "$CI_API_V4_URL/projects/$CI_PROJECT_ID/repository/tags/$TAG")
+        if [ "$EXISTS_CODE" = "200" ]; then
+            echo "ERROR: tag $TAG already exists. Bump [workspace.package].version in Cargo.toml first." >&2
+            exit 1
+        fi
+        if [ "$EXISTS_CODE" != "404" ]; then
+            echo "ERROR: unexpected status $EXISTS_CODE while probing tag $TAG:" >&2
+            cat /tmp/tag.json >&2
+            exit 1
+        fi
+
+        # Create the tag at the current main HEAD. The follow-up
+        # pipeline triggered by the tag handles the rest.
+        CREATE_CODE=$(curl -sS -o /tmp/create.json -w '%{http_code}' \
+            --request POST \
+            --header "JOB-TOKEN: $CI_JOB_TOKEN" \
+            --data-urlencode "tag_name=$TAG" \
+            --data-urlencode "ref=$CI_COMMIT_SHA" \
+            --data-urlencode "message=Release $TAG (triggered from $CI_COMMIT_SHORT_SHA on $CI_DEFAULT_BRANCH)" \
+            "$CI_API_V4_URL/projects/$CI_PROJECT_ID/repository/tags")
+        if [ "$CREATE_CODE" != "201" ]; then
+            echo "ERROR: tag creation failed (HTTP $CREATE_CODE):" >&2
+            cat /tmp/create.json >&2
+            exit 1
+        fi
+        echo "Created $TAG → pipeline on the tag will run build → package → release → publish."
+
+
+#
 # Uses the official `release-cli` image — the only thing the job is
 # allowed to do is compose the Release. The actual asset upload goes
 # through the `release:assets:links:url` references, which point at

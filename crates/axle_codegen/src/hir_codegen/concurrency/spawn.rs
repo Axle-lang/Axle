@@ -69,16 +69,16 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     let spawn_fn_ty = i64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
     let spawn_fn = cg.declare_runtime_fn(symbol::SPAWN_I64, spawn_fn_ty);
 
-    // Acquire/release fence before the runtime call. The Rust-side
-    // `axle_spawn_i64` creates an OS thread (which has its own
-    // implicit barrier), but the contract isn't promised by the IR —
-    // LLVM is free to reorder writes the caller made before the
-    // spawn around the call. The fence pins those writes to be
-    // visible to the spawned thread before it starts.
+    // Release fence before the runtime call. The Rust-side
+    // `axle_spawn_i64` creates an OS thread, and OS thread creation
+    // is a synchronisation event that constitutes an implicit
+    // Acquire on the child side. A Release here is sufficient to pin
+    // the parent's pre-spawn writes visible to the child before it
+    // starts — no Acquire is needed on the parent.
     // inkwell 0.9 swapped the second arg from a numeric SSID to a
     // `bool` (`is_single_thread`). Cross-thread fence == `false`.
     cg.mcg.builder.build_fence(
-        inkwell::AtomicOrdering::AcquireRelease,
+        inkwell::AtomicOrdering::Release,
         false,
         labels::LL_SPAWN_CALL,
     )?;

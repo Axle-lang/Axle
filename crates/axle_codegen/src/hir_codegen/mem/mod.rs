@@ -15,10 +15,11 @@
 //! * [`struct_init`] — `StructName { f: v, … }` literal.
 //! * [`malloc_array`] — `malloc<T>(count)` typed array allocation.
 //!
-//! Re-exports below preserve the legacy `super::mem::*` call
-//! sites in `expr.rs` and `assignment.rs`. New code can also
-//! import directly through `crate::hir_codegen::mem::index::*`
-//! etc. when one specific helper is needed.
+//! The re-exports below expose every helper at the short
+//! `super::mem::*` path so call sites in `expr.rs` and
+//! `assignment.rs` can stay terse. Importing directly through
+//! `crate::hir_codegen::mem::index::*` etc. is equally valid when
+//! one specific helper is needed.
 
 mod field;
 mod index;

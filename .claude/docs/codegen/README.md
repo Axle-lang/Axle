@@ -4,17 +4,32 @@ Codegen consumes `HirProgram` (produced by sema) and emits LLVM IR, which become
 
 ## Public surface
 
-`Compiler` (in `compiler.rs`) is the only entry point. Four method families:
+`Compiler` (in `compiler.rs`) is the only entry point. Build with
+`Compiler::new(module_name)` then chain the builders, finally one of
+the terminal `compile_hir_to_*` methods.
 
 ```rust
-Compiler::new(module_name).with_target(spec)
-    .compile_hir_to_ir_str(&hir)     -> String        // LLVM IR text
-    .compile_hir_to_bitcode(&hir)    -> Vec<u8>       // LLVM bitcode
-    .compile_hir_to_binary(&hir, &path) -> ()         // Native binary
-    .link_with_stdlib(user, stdlib)  -> Vec<u8>       // Merged bitcode
+// Builders
+Compiler::new(module_name: impl Into<String>) -> Self
+    .with_target(spec: TargetSpec)         -> Self
+    .with_stdlib(meta: StdlibMetadata)     -> Self   // override default metadata
+    .with_opt_level(level: OptLevel)       -> Self
+    .opt_level(&self)                      -> OptLevel  // accessor
+
+// Terminal emitters
+.compile_hir_to_ir_str(&hir)               -> Result<String,   Vec<CodegenError>>  // LLVM IR text
+.compile_hir_to_bitcode(&hir)              -> Result<Vec<u8>,  Vec<CodegenError>>  // LLVM bitcode bytes
+.compile_hir_to_bitcode_file(&hir, &path)  -> Result<(),       Vec<CodegenError>>  // bitcode → file
+.compile_hir_to_asm(&hir)                  -> Result<String,   Vec<CodegenError>>  // target asm text
+.compile_hir_to_object(&hir, &path)        -> Result<(),       Vec<CodegenError>>  // .o file
+.compile_hir_to_binary(&hir, &path)        -> Result<(),       Vec<CodegenError>>  // native executable
 ```
 
-Each method returns `Result<_, Vec<CodegenError>>`. `CodegenError` covers `Internal` / `Unsupported { feature }` / `LlvmError` / `BuilderError`.
+`CodegenError` covers `Internal` / `Unsupported { feature }` /
+`LlvmError` / `BuilderError`. There is no public `link_with_stdlib`
+method on `Compiler` — bitcode merging in production happens via the
+top-level `ir_to_binary` / `module_to_binary` re-exports from
+`axle_codegen::binary`.
 
 ## Layer
 

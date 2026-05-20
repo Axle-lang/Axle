@@ -55,15 +55,27 @@ pub(super) fn run(program: &mut HirProgram) {
     // write back. The walk borrows `&mut program.functions` which
     // would prevent simultaneous `&mut program.next_node_id`.
     let mut next_id = program.next_node_id;
-    let mut inliner = TrivialInliner {
-        bodies: &trivial_bodies,
-        next_node_id: &mut next_id,
-    };
-    for f in &mut program.functions {
-        inliner.visit_block(&mut f.body);
-    }
-    for l in &mut program.lambdas {
-        inliner.visit_block(&mut l.body);
+    // Fixpoint loop: a substituted body may itself contain a
+    // trivial call (`fn a(x) = b(x); fn b(x) = x + 1`). A single
+    // pass replaces `a(3)` with `b(3)` but leaves the inner call
+    // un-inlined. Cap at 3 — chains deeper than that are
+    // pathological and outside this pass's perf budget.
+    const MAX_ITERATIONS: u32 = 3;
+    for _ in 0..MAX_ITERATIONS {
+        let mut inliner = TrivialInliner {
+            bodies: &trivial_bodies,
+            next_node_id: &mut next_id,
+            substituted: false,
+        };
+        for f in &mut program.functions {
+            inliner.visit_block(&mut f.body);
+        }
+        for l in &mut program.lambdas {
+            inliner.visit_block(&mut l.body);
+        }
+        if !inliner.substituted {
+            break;
+        }
     }
     program.next_node_id = next_id;
 }
@@ -92,6 +104,10 @@ fn trivial_return_expr(f: &HirFunction) -> Option<&HirExpr> {
 struct TrivialInliner<'a> {
     bodies: &'a std::collections::HashMap<u32, HirExpr>,
     next_node_id: &'a mut u32,
+    /// Set to `true` whenever a `Call` is replaced with an inlined
+    /// body. The outer fixpoint loop reads this to decide whether
+    /// another iteration could expose more inlinings.
+    substituted: bool,
 }
 
 impl<'a> HirVisitMut for TrivialInliner<'a> {
@@ -112,7 +128,9 @@ impl<'a> HirVisitMut for TrivialInliner<'a> {
         // Walk children first so nested calls are inlined bottom-up
         // and the substituted shape is what the outer pass sees.
         walk_hir_expr_mut(self, expr);
-        try_inline_call(expr, self.bodies, self.next_node_id);
+        if try_inline_call(expr, self.bodies, self.next_node_id) {
+            self.substituted = true;
+        }
     }
 }
 
@@ -124,18 +142,18 @@ fn try_inline_call(
     expr: &mut HirExpr,
     bodies: &std::collections::HashMap<u32, HirExpr>,
     next_node_id: &mut u32,
-) {
+) -> bool {
     let HirExprKind::Call(call) = &expr.kind else {
-        return;
+        return false;
     };
     let HirCallTarget::Function(fid) = call.target else {
-        return;
+        return false;
     };
     let Some(body) = bodies.get(&fid.0) else {
-        return;
+        return false;
     };
     if !call.args.iter().all(is_pure_arg) {
-        return;
+        return false;
     }
     let inlined = substitute_params(body, &call.args, next_node_id);
     // `substitute_params` → `renumber_in_place` already allocated a
@@ -146,6 +164,7 @@ fn try_inline_call(
     // was discarded).
     expr.id = inlined.id;
     expr.kind = inlined.kind;
+    true
 }
 
 /// `true` for arguments cheap to duplicate: no allocation, no

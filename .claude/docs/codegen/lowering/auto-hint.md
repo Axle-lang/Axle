@@ -33,7 +33,15 @@ Body with non-monotone index (e.g. `arr[hash(i)]`) gets `unroll.disable` — no 
 
 ## Loop shape input
 
-Pre-classification happens on the sema side via [`../../sema/analyses/shape.md`](../../sema/analyses/shape.md) (`HirLoop.shape: LoopShape`). Codegen reads `LoopShape` to route to the right auto_hint module.
+Each `auto_hint` sub-module performs its own classification on the
+HIR shape at the moment it emits IR — there is no precomputed
+`LoopShape` enum on the HIR. The sema side
+([`../../sema/analyses/shape.md`](../../sema/analyses/shape.md)) only
+stamps the `has_outer_continue` boolean on `HirForOfStmt` /
+`HirForInStmt`; that bit controls the BB layout of the lowered loop
+(`loops/range.rs`), not the auto-hint metadata. Re-classifying inside
+codegen keeps the hint decision colocated with the IR shape it
+annotates.
 
 ## User overrides
 

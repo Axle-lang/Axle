@@ -10,6 +10,11 @@ use axle_hir::HirParameter;
 /// Lower one AST `Parameter` into a `HirParameter` and register
 /// it in the current scope frame. Shared by `convert`,
 /// `convert_method`, and `convert_constructor`.
+///
+/// `mut` / `own` are recorded in `ownership` (calling convention,
+/// no type wrapper). `Shared<T>` arrives as a regular type — sema's
+/// type resolver lowers it to `HirType::HeapShared(T)` directly, so
+/// nothing extra is needed here.
 pub(in super::super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirParameter {
     let ty = resolve_type(ctx, &p.param_type, p.span);
     let id = ctx.alloc_param_id();

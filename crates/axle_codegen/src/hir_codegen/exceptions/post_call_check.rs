@@ -20,7 +20,7 @@ use axle_common::abi::symbol;
 /// LLVM would fold the load across consecutive call sites if
 /// `axle_has_exception` carried the `memory(read)` attribute (LLVM
 /// 18 retired `readonly` as a fn-attr in favour of typed memory
-/// effects). inkwell 0.6 doesn't expose the typed builder, so the
+/// effects). inkwell 0.9 doesn't expose the typed builder, so the
 /// attribute is deferred — the function does carry `nounwind`
 /// today via `runtime_attrs::apply_runtime_purity_attrs`, which
 /// already lets LLVM elide unwind tables.

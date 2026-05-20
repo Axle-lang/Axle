@@ -15,9 +15,9 @@ use crate::error::{internal_err, msg, unsupported, CodegenError};
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 use inkwell::values::BasicValueEnum;
 
-/// Re-export of `expr::lower` so sibling shape files use a stable
-/// name (`dispatcher::lower_expr`) without importing the legacy
-/// `dispatch_expr` alias themselves.
+/// Re-export of `expr::lower` so sibling shape files reach it by
+/// the stable name `dispatcher::lower_expr` instead of repeating
+/// the cross-module import.
 pub(in crate::hir_codegen) fn lower_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     e: &axle_hir::HirExpr,

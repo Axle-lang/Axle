@@ -1,6 +1,6 @@
 # Compile-time integer evaluator
 
-`hir_builder/int_eval.rs` — evaluates constant integer expressions at compile time.
+`hir_builder/int_eval/` (split into `mod.rs` + `limits.rs`) — evaluates constant integer expressions at compile time.
 
 ## Used for
 

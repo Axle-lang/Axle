@@ -524,10 +524,10 @@ fn ownership_flow_walks_throw_stmt_body() {
                 this.value = v;
             }
         }
-        fn drop_it(b : own<Box>) : void {
+        fn drop_it(own b : Box) : void {
             free(b);
         }
-        fn risky(b : own<Box>) : void throws Boom {
+        fn risky(own b : Box) : void throws Boom {
             drop_it(b);
             throw new Boom(b.value, "from-b");
         }
@@ -569,10 +569,10 @@ fn ownership_flow_walks_defer_stmt_body() {
                 this.value = v;
             }
         }
-        fn drop_it(b : own<Box>) : void {
+        fn drop_it(own b : Box) : void {
             free(b);
         }
-        fn risky(b : own<Box>) : void {
+        fn risky(own b : Box) : void {
             drop_it(b);
             defer Console.println(b.value);
         }

@@ -23,8 +23,8 @@ use inkwell::context::Context;
 /// returns the already-attributed function. Symbols not in the
 /// purity set keep the LLVM default (pessimistic, conservative).
 ///
-/// LLVM 18 dropped the legacy `readonly` function-attribute name
-/// in favour of `memory(read)`, which inkwell 0.6 doesn't expose
+/// LLVM 18 replaced the single-bit `readonly` function attribute
+/// with the richer `memory(read)`, which inkwell 0.9 doesn't expose
 /// via a typed builder. We therefore only apply `nounwind` here —
 /// it lets LLVM fold the calls across throwing user-fn calls in
 /// the same basic block and avoid emitting unwind-table entries

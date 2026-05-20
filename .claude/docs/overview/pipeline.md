@@ -88,6 +88,8 @@ The `tools/check_*.sh` family validates each invariant in CI:
 - **Refcount last-drop.** An `Acquire` fence is emitted before the destructor / free, so readers on other threads cannot observe a freed object.
 - **Handle table.** `NEXT_HANDLE` is overflow-checked.
 - **Shared allocator size math.** `axle_shared_alloc` uses `checked_add(HEADER_SIZE, user_size)` so the header offset can never wrap.
+- **Shared free is size-free at the call site.** `axle_shared_free(ptr)` recovers the original allocation size from the header — the codegen call site cannot pass a stale size and trigger a `Layout` mismatch in the `dealloc`.
+- **Allocator OOM is catchable.** `axle_arena_allocate` / `axle_shared_alloc` / `AxleString::from_rust` raise `IllegalStateException` and return null on allocation failure rather than panicking the process.
 - **Unhandled throw.** `axle_unhandled_exception` calls `axle_arena_free_all` before `exit(1)`; no thread-local arena chunks are leaked at abnormal exit.
 - **Zero-byte arena alloc.** `axle_arena_allocate(0)` returns `null`; no header is consumed.
 - **`huge_calloc` fallback.** When the THP-backed path falls back to plain `malloc`, the implementation honours `zeroed: true` itself.

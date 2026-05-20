@@ -576,6 +576,11 @@ pub mod fn_name {
     pub const F64_TO_STRING: &str = "axle_f64_to_string";
     pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
     pub const CHAR_TO_STRING: &str = "axle_char_to_string";
+    /// Free the libc-allocated buffer behind an owned `AxleString`
+    /// returned by a `#[axle_native]` shim. Codegen emits the call
+    /// at function-exit of every binding sema flagged
+    /// `owns_ffi_string`.
+    pub const STRING_FREE: &str = "axle_string_free";
 
     // Collection / range internal symbols (mangled via mod_path::COLLECTIONS).
     pub const ARRAY_INDEX_GET: &str = "__array_index_get";
@@ -1071,7 +1076,16 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     RuntimeFnDef {
         axle_name: fn_name::SHARED_FREE,
         llvm_symbol: symbol::SHARED_FREE,
-        params: &[ParamTy::Ptr, ParamTy::I64],
+        // size lives in the per-object header — the runtime recovers
+        // it instead of trusting a call-site argument.
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    // --- FFI string ownership (1) ---
+    RuntimeFnDef {
+        axle_name: fn_name::STRING_FREE,
+        llvm_symbol: symbol::STRING_FREE,
+        params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
 ];
@@ -1139,8 +1153,9 @@ mod tests {
         // _current_exception_class_id, _unhandled_exception)
         // + 1 codegen panic (axle_panic_msg)
         // + 2 native-FFI throw bridge (axle_register_exception_class,
-        //   axle_native_throw) = 33.
-        assert_eq!(RUNTIME_FUNCTIONS.len(), 33);
+        //   axle_native_throw)
+        // + 1 FFI string free (axle_string_free) = 34.
+        assert_eq!(RUNTIME_FUNCTIONS.len(), 34);
     }
 
     #[test]

@@ -171,10 +171,10 @@ pub(in crate::hir_builder) fn compute(program: &mut HirProgram) {
 
 /// Single-pass body scanner — collects the may_throw seed predicate
 /// (`direct_throw`, `unresolvable`) and the set of statically-known
-/// callees in one walk per function. Replaces the old pair of
-/// helpers (`contains_direct_throw` + `calls_any_in_set`) that each
-/// re-walked the body, on every fixpoint iteration, for every
-/// function.
+/// callees in one walk per function. One walk replaces an earlier
+/// re-walk-per-fixpoint-iteration shape; the seed sets are immutable
+/// after the initial scan so the fixpoint only re-evaluates predicate
+/// implications, not the bodies.
 struct BodyScanner<'a> {
     ctor_lookup: &'a HashMap<axle_hir::TypeId, FunctionId>,
     /// `(class, method)` → `FunctionId`, so a `HirCallTarget::Method`

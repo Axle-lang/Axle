@@ -1,16 +1,17 @@
 //! `noalias` on Owned parameters.
 //!
-//! Today the legacy `hir_codegen::param_attrs::apply` emits
-//! `noalias` only when the user wrote the explicit `@noalias`
-//! annotation. This widens that to every `OwnershipKind::Owned`
-//! parameter: an `own<T>` Axle parameter transfers unique ownership
-//! to the callee, so two arguments at one call site cannot share a
-//! pointer (the borrow / ownership checker rules out the
-//! consume-twice shape statically).
+//! The sibling `param_attrs::annotated::apply` only emits `noalias` when
+//! the user wrote the explicit `@noalias` annotation. This module
+//! widens the attribute to every `OwnershipKind::Owned` parameter:
+//! an `own<T>` Axle parameter transfers unique ownership to the
+//! callee, so two arguments at one call site cannot share a pointer
+//! — the ownership checker rules out the consume-twice shape
+//! statically.
 //!
-//! `nocapture` is gated on the per-param escape analysis — until
-//! that analysis exists, emitting `nocapture` blindly would risk
-//! lying to LLVM. Stub left in place for the analysis to populate.
+//! `nocapture` would also fit on `own<T>` pointers but is gated on a
+//! per-param escape analysis we don't run yet; emitting it blindly
+//! would lie to LLVM. The hook is left in place for that analysis
+//! to populate.
 
 use crate::hir_codegen::ctx::attr;
 use axle_common::OwnershipKind;
@@ -22,8 +23,8 @@ use inkwell::values::FunctionValue;
 /// Apply `noalias` to every `own<T>` parameter that lowers to a
 /// pointer. No-op when the param is a value type (Axle silently
 /// accepts `own<i32>` even though the LLVM lowering loses the
-/// information — same convention as `param_attrs::apply` for the
-/// legacy `@noalias`).
+/// information — same convention as `param_attrs::annotated::apply`
+/// for the user-flagged `@noalias`).
 pub(in crate::hir_codegen) fn apply<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
@@ -33,9 +34,9 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
         if !is_owned_pointer(p, llvm_fn, i) {
             continue;
         }
-        // The legacy `param_attrs::apply` already emits `noalias`
-        // for `p.noalias == true`; LLVM tolerates re-application
-        // (idempotent), so we skip the dedup check.
+        // `param_attrs::annotated::apply` already emits `noalias` when
+        // the user wrote `@noalias`; LLVM tolerates re-application
+        // (idempotent), so we skip the dedup check here.
         attr::api::add_param_enum(context, llvm_fn, i, attr::names::PARAM_NOALIAS);
     }
 }

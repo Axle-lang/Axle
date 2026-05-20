@@ -1,51 +1,105 @@
-# RuntimeCall builder
+# `RuntimeCall` builder
 
-`hir_codegen/runtime/call_builder.rs::RuntimeCall` — single entry point for calling runtime fns.
+`hir_codegen/runtime/call_builder.rs::RuntimeCall` — fluent single
+entry point for emitting runtime-function calls.
 
 ## The pattern
 
 Before `RuntimeCall`, every site wanting to call a runtime fn had to:
+
 1. `declare` the fn if not yet seen
 2. Look up the `FunctionValue`
-3. Emit the call
-4. Attach attributes (`nounwind`, `noalias`, etc.)
+3. Build the call site
+4. Unwrap the `Option<BasicValueEnum>` (or assert it's `None` for void)
 
-This was duplicated everywhere. `RuntimeCall` consolidates:
-
-```rust
-RuntimeCall::new(cg, "axle_arena_allocate")
-    .with_arg(size_value)
-    .call_returning_ptr()
-```
+`RuntimeCall` consolidates all four steps behind a fluent API.
 
 ## API
 
 ```rust
-impl<'ctx, 'hir> RuntimeCall<'ctx, 'hir> {
-    pub fn new(cg: &mut ProgramCodegen<'ctx, 'hir>, name: &str) -> Self;
+pub(crate) enum RuntimeReturn<'ctx> {
+    Void,
+    Basic(BasicTypeEnum<'ctx>),
+}
 
-    pub fn with_arg(self, v: BasicValueEnum<'ctx>) -> Self;
-    pub fn with_args(self, vs: &[BasicValueEnum<'ctx>]) -> Self;
+impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
+    pub fn new(
+        cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
+        symbol: &'cg str,
+        ret: RuntimeReturn<'ctx>,
+    ) -> Self;
 
-    pub fn call(self) -> CallSiteValue<'ctx>;
-    pub fn call_returning_ptr(self) -> PointerValue<'ctx>;
-    pub fn call_returning_int(self) -> IntValue<'ctx>;
-    pub fn call_returning_void(self);
+    // Argument shapes
+    pub fn arg(self, value: BasicMetadataValueEnum<'ctx>,
+                     ty:    BasicMetadataTypeEnum<'ctx>) -> Self;
+    pub fn arg_ptr(self, ptr: PointerValue<'ctx>)        -> Self;
+    pub fn arg_int(self, v:   IntValue<'ctx>)            -> Self;
+
+    // Terminal builders
+    pub fn build(self, label: &str)
+        -> Result<Option<BasicValueEnum<'ctx>>, CodegenError>;
+    pub fn build_basic(self, label: &str)
+        -> Result<BasicValueEnum<'ctx>, CodegenError>;
 }
 ```
 
+Typical call:
+
+```rust
+RuntimeCall::new(cg, symbol::ARENA_ALLOCATE,
+                 RuntimeReturn::Basic(ptr_ty.as_basic_type_enum()))
+    .arg_int(size_value)
+    .build_basic(labels::LL_ARENA_ALLOC_CALL)?;
+```
+
+For void:
+
+```rust
+RuntimeCall::new(cg, symbol::PANIC_MSG, RuntimeReturn::Void)
+    .arg_ptr(msg_ptr)
+    .build(label)?;
+```
+
+`build` returns `Result<Option<_>, _>` so the caller can pattern-match
+both void and value-returning variants. `build_basic` is the
+convenience wrapper for `RuntimeReturn::Basic` — it folds the
+"value must be present" `ok_or_else` boilerplate and embeds the symbol
+name in the diagnostic.
+
+The typed shortcuts (`arg_ptr`, `arg_int`) cover the only argument
+shapes the runtime ABI uses today. `arg` is the escape hatch for
+unusual signatures — no `arg_float` / `arg_struct` exists because no
+runtime primitive needs them.
+
+## Sibling helpers in the same module
+
+| Helper | Purpose |
+|---|---|
+| `emit_panic_msg(cg, msg, label)` | `axle_panic_msg(c_string); unreachable;` — used by codegen-synthesised guards (array-size, signed-div overflow) where no user exception is in flight |
+| `emit_runtime_guard(cg, bad_i1, panic_label, ok_label, abort_label, msg)` | `if bad { axle_panic_msg(msg); unreachable; }` + reposition builder at the OK continuation. Attaches the `RuntimeErrorGuard` branch-weight profile so LLVM keeps the panic block off the hot path. |
+
 ## Idempotent declaration
 
-`declare_runtime_fn` is idempotent — if the fn is already declared in the module, returns the existing `FunctionValue`. Otherwise declares with:
-- Signature from `axle_common::abi::*`
-- Attributes from [`../optimization/runtime-attrs.md`](../optimization/runtime-attrs.md)
+`ProgramCodegen::declare_runtime_fn(symbol, fn_ty)` is idempotent —
+returns the existing `FunctionValue` if the module already binds the
+symbol, otherwise `module.add_function(symbol, fn_ty, None)` followed
+by `apply_runtime_purity_attrs` from
+[`../optimization/runtime-attrs.md`](../optimization/runtime-attrs.md).
+Bypasses `ModuleCg::declare_function` (and its freeze assert) by
+design — runtime externs are addressed by symbol name, never by
+`FunctionId`.
 
 ## Centralisation invariant
 
-No site should call `ctx.module.add_function("axle_...", ...)` directly. Everything goes through `RuntimeCall::new(...)`. `tools/check_no_inline_abi_symbol.sh` rejects any `"__axle_*"` string literal outside `axle_common::abi`, which forces every runtime declaration through the typed table.
+No site calls `cg.mcg.module.add_function("axle_…", …)` directly.
+Every runtime declaration funnels through `RuntimeCall::new(...)` (or
+the two sibling helpers above). `tools/check_no_inline_abi_symbol.sh`
+rejects any `"axle_*"` / `"__axle_*"` string literal outside
+`axle_common::abi::symbol`, which forces every site to import the
+typed constant.
 
 ## See also
 
 - [`ffi-resolver.md`](ffi-resolver.md) — resolution of stdlib symbols (non-runtime)
-- [`../optimization/runtime-attrs.md`](../optimization/runtime-attrs.md) — attached attrs
+- [`../optimization/runtime-attrs.md`](../optimization/runtime-attrs.md) — attached attributes
 - [`synchronized.md`](synchronized.md) — synchronized blocks lowering via RuntimeCall

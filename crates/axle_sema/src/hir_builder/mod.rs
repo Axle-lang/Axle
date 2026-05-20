@@ -84,6 +84,14 @@ pub struct AnalyzeOptions<'a> {
     /// execute. `None` falls back to
     /// `SimdCapabilities::baseline()` (SSE2 / NEON 128-bit).
     pub simd_capabilities: Option<axle_common::SimdCapabilities>,
+
+    /// `true` to require a top-level `fn main(): i32 | void`. The
+    /// CLI/codegen path keeps this on so missing-entry-point errors
+    /// surface as E0001 instead of late linker failures. LSP /
+    /// hover / partial-edit analysis paths flip this off — an
+    /// in-progress source mid-edit naturally lacks `main` and
+    /// shouldn't flood diagnostics.
+    pub require_main: bool,
 }
 
 impl<'a> Default for AnalyzeOptions<'a> {
@@ -93,6 +101,7 @@ impl<'a> Default for AnalyzeOptions<'a> {
             is_stdlib_module: false,
             inline_trivial: true,
             simd_capabilities: None,
+            require_main: true,
         }
     }
 }
@@ -114,6 +123,7 @@ impl<'a> AnalyzeOptions<'a> {
             is_stdlib_module: true,
             inline_trivial: true,
             simd_capabilities: None,
+            require_main: false,
         }
     }
 
@@ -126,6 +136,7 @@ impl<'a> AnalyzeOptions<'a> {
             is_stdlib_module: false,
             inline_trivial: true,
             simd_capabilities: None,
+            require_main: true,
         }
     }
 
@@ -142,6 +153,7 @@ impl<'a> AnalyzeOptions<'a> {
             is_stdlib_module: true,
             inline_trivial: true,
             simd_capabilities: None,
+            require_main: false,
         }
     }
 
@@ -150,6 +162,14 @@ impl<'a> AnalyzeOptions<'a> {
     /// the analysis result for hover / signature-help queries.
     pub fn with_inline_trivial(mut self, enabled: bool) -> Self {
         self.inline_trivial = enabled;
+        self
+    }
+
+    /// Builder-style toggle for the no-main check. LSP / partial-edit
+    /// analysis paths set this to `false` so an in-progress source
+    /// without a top-level `main` doesn't drown the diagnostics view.
+    pub fn with_require_main(mut self, enabled: bool) -> Self {
+        self.require_main = enabled;
         self
     }
 }
@@ -166,6 +186,7 @@ pub fn build_hir_with_opts(
     ctx.is_stdlib_module = opts.is_stdlib_module;
     ctx.inline_trivial = opts.inline_trivial;
     ctx.simd_capabilities = opts.simd_capabilities;
+    ctx.require_main = opts.require_main;
     build_with_ctx(ast, ctx)
 }
 
@@ -209,21 +230,17 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // before the blocking checks, inline_trivial + slot_class run
         // after — while making future transforms a one-line addition
         // to `pipeline.rs` rather than another insertion here.
-        let mut pipeline_cfg = transforms::pipeline::PipelineConfig::for_opt_level(0);
         // LSP / hover paths flip `inline_trivial` off via
         // `AnalyzeOptions::with_inline_trivial(false)` so `Call`
-        // shapes survive for signature-help queries; surface that
-        // signal to the toggleset so the pipeline honours it.
-        pipeline_cfg.transforms.inline_trivial = ctx.inline_trivial;
-        // The same signal disables transforms that rewrite or remove
-        // user expressions — DCE drops unused `let`s, peephole rewrites
-        // arith trees, strength_reduce swaps `*` for `<<` — all of
-        // which would erase nodes the LSP span index relies on.
-        if !ctx.inline_trivial {
-            pipeline_cfg.transforms.dce = false;
-            pipeline_cfg.transforms.peephole = false;
-            pipeline_cfg.transforms.strength_reduce = false;
-        }
+        // shapes survive for signature-help queries; the
+        // `for_lsp()` preset also disables DCE / peephole /
+        // strength-reduce because those rewrite or remove user
+        // expressions the LSP span index relies on.
+        let pipeline_cfg = if ctx.inline_trivial {
+            transforms::pipeline::PipelineConfig::for_opt_level(0)
+        } else {
+            transforms::pipeline::PipelineConfig::for_lsp()
+        };
 
         // Phase A + B (allocation half) — pure literal folding
         // (`2 + 3` → `5`) and HIR-based escape analysis. Folding
@@ -233,10 +250,15 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         transforms::pipeline::run_pre_check(&mut ctx.program, &pipeline_cfg);
 
         // Ownership diagnostics (E0281 mut-never-mutated +
-        // flow-sensitive tracker E0501-E0508). The flow tracker is
-        // unconditional now that the legacy branch-blind counter
-        // (`consume::check`, E0280) has been retired.
+        // flow-sensitive tracker E0501-E0508). The branch-blind
+        // counter (E0280) is retired; the flow tracker is the sole
+        // path now.
         checks::ownership::check(&ctx.program, &mut errors);
+        // Refcount drop insertion. Runs after `ownership::check` so
+        // the walker observes the user-visible binding shape, and
+        // before `may_throw` so the freshly-inserted dec calls are
+        // counted in the propagation.
+        transforms::drop_insertion::run(&mut ctx.program);
         // Checked-exception propagation (E0005).
         checks::exception_check::check(&ctx.program, &mut errors);
         // Control-flow validity + reachability (E0008 / E0013
@@ -259,6 +281,14 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // E0700-E0706. Without this walker, codegen would surface a
         // spanless `CodegenError::Unsupported`.
         checks::unsupported_features::check(&ctx.program, &mut errors);
+        // Surface "no main function" as a sema diagnostic instead of
+        // a late linker error. Off for stdlib modules (libraries —
+        // the user binary brings its own main) and for LSP /
+        // partial-edit analysis (mid-edit sources naturally lack
+        // `main`).
+        if ctx.require_main && !ctx.is_stdlib_module {
+            checks::main_present::check(&ctx.program, &mut errors);
+        }
 
         // Phase B (inlining half) + Phase F. Trivial inliner runs
         // AFTER the safety walkers — an inlined body could surface
@@ -293,6 +323,10 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // short-circuit on a single field read instead of re-walking
         // the body.
         analysis::arena_usage::compute(&mut ctx.program);
+        // Per-fn FFI-string ownership — flags locals that hold an
+        // owned `AxleString` returned from a `#[axle_native]` shim so
+        // codegen can free the libc buffer at function exit.
+        analysis::ffi_string_ownership::compute(&mut ctx.program);
         // Per-ctor "all fields initialised" classification —
         // populates `HirFunction::ctor_inits_all` so codegen can skip
         // the pre-ctor `memset(self, 0)` at every `new T(args)` site
@@ -353,11 +387,26 @@ mod tests {
 
     #[test]
     fn build_hir_returns_empty_program_for_empty_ast() {
+        // Disable the no-main check — this exercises HIR shape on an
+        // empty AST, not the entry-point rule.
         let ast = Program::empty(Span::dummy());
-        let hir = build_hir_with_opts(&ast, AnalyzeOptions::default())
-            .expect("empty program should not error");
+        let opts = AnalyzeOptions::default().with_require_main(false);
+        let hir = build_hir_with_opts(&ast, opts).expect("empty program should not error");
         assert!(hir.functions.is_empty());
         assert!(hir.types.is_empty());
         assert!(hir.lambdas.is_empty());
+    }
+
+    #[test]
+    fn build_hir_rejects_empty_program_when_require_main() {
+        let ast = Program::empty(Span::dummy());
+        let err = build_hir_with_opts(&ast, AnalyzeOptions::default())
+            .expect_err("empty program should error when require_main is on");
+        assert!(
+            err.iter()
+                .any(|e| e.message.contains("no `main` function defined")),
+            "expected NoMainFunction diagnostic, got {:?}",
+            err
+        );
     }
 }

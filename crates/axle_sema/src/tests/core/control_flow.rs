@@ -1,7 +1,4 @@
 //! Function calls, returns, control flow, variadic, arrays.
-//!
-//! Extracted from the legacy `tests/core.rs` (1294 L) — same
-//! tests, organized thematically.
 
 use super::super::analyze_code;
 

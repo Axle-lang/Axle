@@ -1,10 +1,11 @@
 //! Ownership / refcount diagnostics — E0281-E0282 + the
 //! flow-sensitive E0501-E0508 family.
 //!
-//! E0280 (own<T> consumed multiple times — counter-based) was
-//! retired together with the legacy `consume::check`. Its branch-blind
-//! semantics produced false positives on conditional-consume; the
-//! flow-sensitive E0501 (`use_after_consume`) supersedes it.
+//! E0280 (`own` parameter consumed multiple times) is retired: its
+//! branch-blind counter-based semantics produced false positives on
+//! conditional consume. The flow-sensitive E0501
+//! (`use_after_consume`) supersedes it and is the diagnostic emitted
+//! today.
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;
@@ -12,20 +13,20 @@ use crate::error::SemanticError;
 impl SemanticError {
     def_error!(
         mut_param_never_mutated(name: &str) = E0281,
-        "mut<> parameter '{name}' is never mutated; drop the 'mut<>' qualifier"
+        "`mut` parameter '{name}' is never mutated; drop the `mut` qualifier"
     );
 
     def_error!(
         use_after_consume(name: &str) = E0501,
-        "Use of '{name}' after it was consumed by an `own<T>` argument earlier on this path",
+        "Use of '{name}' after it was consumed by an `own` argument earlier on this path",
         hint = "Move the read above the consuming call, or clone the value before passing it."
     );
 
     def_error!(
         own_from_borrow(name: &str) = E0504,
-        "Cannot transfer ownership of '{name}' to an `own<T>` parameter — \
+        "Cannot transfer ownership of '{name}' to an `own` parameter — \
          the caller only borrowed it",
-        hint = "Receive the binding as `own<T>` yourself, or clone before passing."
+        hint = "Receive the binding as `own` yourself, or clone before passing."
     );
 
     def_error!(

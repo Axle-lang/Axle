@@ -251,6 +251,33 @@ this needs to be a compile-time assertion against
 
 ## 5. Sema work
 
+### 5.0 `Shared<T>` aliasing — `RefcountInc` on copy
+
+`transforms::drop_insertion` inserts a `RefcountDec` at scope-exit
+for every `HeapShared` binding; codegen branches on the runtime's
+`i32` return to emit the dtor + `axle_shared_free` when the count
+hits zero. The remaining gap is aliasing: `let q = p` on a
+`Shared<T>` binding doesn't yet insert a `RefcountInc` at the
+alias site, so the per-scope dec would drop the count below the
+actual reachable references.
+
+To wire it:
+
+1. Walk every `HirStmtKind::VariableDecl` whose init reads a
+   `HeapShared` binding (Local/Param read on the rhs) and whose
+   `decl.ty` is also `HeapShared`. Insert
+   `HirExprKind::RefcountInc(Local(src))` as a side-effect before
+   the decl (or fold into the init expression).
+2. Same for assignment statements and function-call argument
+   passing where the callee param is `HeapShared`.
+3. `BindingState::LiveShared` is reserved in
+   `checks/ownership/flow/state.rs` for the future link with the
+   flow walker.
+
+Until this lands, aliasing a `Shared<T>` binding triggers a UAF
+at the dec site (count drops to zero while the alias is still
+live). Programs using `Shared<T>` without aliasing are unaffected.
+
 ### 5.1 Module-qualified import access
 
 `use std::math; math::sqrt(2.0)` is rejected — sema only handles
@@ -450,7 +477,7 @@ Source : `axle_simd_spec.md`. Phase 0 / 1 / 2 / 4 DONE.
 
 ### Phase 2 follow-up
 
-- [ ] Self-référence dans `!llvm.loop` — inkwell 0.6 n'expose pas
+- [ ] Self-référence dans `!llvm.loop` — inkwell 0.9 n'expose pas
       `LLVMMDNodeInContext2` + `replace_all_uses_with` directement.
 
 ---
