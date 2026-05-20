@@ -19,12 +19,9 @@ const KIND_ALIGN: &str = "align";
 /// Stamp `!align !{ i64 N }` on the load / store instruction.
 /// `alignment_bytes` MUST be a power of two; passing 0 or a
 /// non-power-of-two is a programming error and the helper drops
-/// the request silently.
-///
-/// Reserved API: no caller has the static alignment knowledge yet,
-/// but the helper is ready for the first emission site to land
-/// without a round-trip through review.
-#[allow(dead_code)]
+/// the request silently. Called by `typed_load` / `typed_store`
+/// for every HIR primitive scalar whose natural alignment is
+/// statically known.
 pub(in crate::hir_codegen) fn attach<'ctx>(
     context: &'ctx Context,
     inst: InstructionValue<'ctx>,

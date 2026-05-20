@@ -249,21 +249,21 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Cause** : range_md a la mécanique générale (`attach_int_range`) mais pas de call site sur les loads d'induction.
 - **Subtilité** : LLVM accepte `!range` uniquement sur **loads et call results**, **pas sur PHI**. Donc le bénéfice n'existe que si l'induction est alloca-backed.
 
-#### A-9 — 🟥 🟠 `!align` sur loads/stores
+#### A-9 — 🟧 🟠 `!align` sur loads/stores
 
 - **Niveau** : -O2+.
-- **Sites** : tous les `build_load` / `build_store`. Aujourd'hui aucun alignment metadata explicite (LLVM utilise le default = type alignment).
-- **HIR data** : `StructLayout.align` (lié A-1).
-- **Pseudocode** :
-  ```rust
-  // optimization/align_md.rs — déjà esquissé (DEAD CODE actuellement)
-  pub(crate) fn attach<'ctx>(ctx: &'ctx Context, inst: InstructionValue<'ctx>, bytes: u32) {
-      let md = ctx.metadata_node(&[ctx.i64_type().const_int(bytes as u64, false).into()]);
-      let kind = ctx.get_kind_id("align");
-      inst.set_metadata(md, kind).ok();
-  }
-  ```
-- **Câbler dans** : `mem/field.rs`, `mem/index.rs`, `assignment/assign.rs`, `expr/leaves/locals.rs`, etc.
+- **Status** : `!align` is stamped on every pointer-valued
+  `typed_load` (Axle's heap / arena / borrow / nullable / string
+  types — all 8-byte aligned `ptr` on 64-bit targets). The
+  metadata describes the **loaded pointer**'s alignment ; LLVM's
+  verifier rejects `!align` on non-pointer loads, so primitive
+  scalar loads stay unattributed (their load-site alignment is
+  already carried by `build_load`'s `align` argument, which
+  inkwell sets from the type ABI).
+- **Reste open** : `StructLayout.align` for aggregate field loads
+  (gated on the TBAA struct hierarchy A-1) — once the layout is
+  exposed, a struct-field load can stamp the field's offset-aware
+  alignment.
 
 #### A-10 — 🟥 🟠 `!dereferenceable` / `!dereferenceable_or_null` sur loads pointer
 

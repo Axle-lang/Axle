@@ -6,6 +6,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, CodegenError};
+use inkwell::values::BasicValue;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// The default opaque LLVM pointer type (`ptr` in textual IR).
@@ -44,10 +45,20 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         call_site_basic(site).ok_or_else(|| internal_err(msg))
     }
 
-    /// `build_load(ty, ptr, label) + tbaa.attach_load(hir_ty)` in one
-    /// call. Callers that need richer per-load metadata
-    /// (`nonnull_md::attach_to_load_value`, `range_md::attach_for_hir_load`)
-    /// chain those after the returned value at the call site.
+    /// `build_load(ty, ptr, label) + tbaa.attach_load(hir_ty) +
+    /// align_md::attach` in one call. Callers that need richer
+    /// per-load metadata (`nonnull_md::attach_to_load_value`,
+    /// `range_md::attach_for_hir_load`) chain those after the
+    /// returned value at the call site.
+    ///
+    /// `!align` fires only when the **loaded value** is a pointer
+    /// (Axle's heap / arena / borrow / nullable / string types) —
+    /// LLVM's verifier rejects `!align` on non-pointer loads
+    /// because the metadata describes the alignment of the loaded
+    /// pointer, not the load instruction itself. Stamping it on
+    /// every pointer-typed load lets transitive GEP / loads see
+    /// the alignment without re-deriving from the original
+    /// allocation site.
     pub(in crate::hir_codegen) fn typed_load(
         &mut self,
         ty: inkwell::types::BasicTypeEnum<'ctx>,
@@ -57,12 +68,18 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
         let loaded = self.mcg.builder.build_load(ty, ptr, label)?;
         self.mcg.tbaa.attach_load(self.context, loaded, hir_ty);
+        if let (Some(align), Some(inst)) = (
+            loaded_pointer_alignment(hir_ty),
+            loaded.as_instruction_value(),
+        ) {
+            super::super::optimization::metadata::align_md::attach(self.context, inst, align);
+        }
         Ok(loaded)
     }
 
-    /// `build_store(ptr, value) + tbaa.attach_store(hir_ty)` in one
-    /// call. Returns the freshly-built `InstructionValue` so callers
-    /// can track it for DSE / post-store metadata as needed.
+    /// `build_store(ptr, value) + tbaa.attach_store(hir_ty)` in
+    /// one call. Returns the freshly-built `InstructionValue` so
+    /// callers can track it for DSE / post-store metadata as needed.
     pub(in crate::hir_codegen) fn typed_store(
         &mut self,
         ptr: inkwell::values::PointerValue<'ctx>,
@@ -72,6 +89,24 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let inst = self.mcg.builder.build_store(ptr, value)?;
         self.mcg.tbaa.attach_store(self.context, inst, hir_ty);
         Ok(inst)
+    }
+}
+
+/// Alignment guarantee on the **loaded value** when `hir_ty` is
+/// itself a pointer kind. Returns `None` for primitive scalars and
+/// aggregates : `!align` metadata is rejected by LLVM's verifier
+/// on those loads (it annotates the alignment of the loaded
+/// pointer, not the load instruction).
+///
+/// All Axle heap / arena / borrow / nullable / string pointers
+/// lower to LLVM `ptr` which is 8-byte aligned on every 64-bit
+/// target. Stamping it explicitly lets transitive GEP / loads see
+/// the alignment without re-deriving from the original allocation.
+fn loaded_pointer_alignment(ty: &axle_hir::HirType) -> Option<u32> {
+    use axle_hir::HirType::*;
+    match ty {
+        HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | Nullable(_) | String => Some(8),
+        _ => None,
     }
 }
 
