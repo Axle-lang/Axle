@@ -53,7 +53,6 @@ use inkwell::values::{FunctionValue, GlobalValue, IntValue, PointerValue};
 use inkwell::{AddressSpace, IntPredicate};
 
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::attr;
 use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
 use crate::hir_codegen::optimization::intrinsics::assume::intr_assume;
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
@@ -123,24 +122,13 @@ fn define_tls_global<'ctx>(
 /// Declare-or-fetch the `axle_arena_alloc_slow` external function.
 /// Signature: `ptr (i64 size, ptr cursor, ptr base, ptr end)`.
 fn slow_path_fn<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> FunctionValue<'ctx> {
-    if let Some(f) = cg.mcg.module.get_function(symbol::ARENA_ALLOC_SLOW) {
-        return f;
-    }
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.opaque_ptr_type();
     let fn_ty = ptr_ty.fn_type(
         &[i64_ty.into(), ptr_ty.into(), ptr_ty.into(), ptr_ty.into()],
         false,
     );
-    let f = cg
-        .mcg
-        .module
-        .add_function(symbol::ARENA_ALLOC_SLOW, fn_ty, None);
-    // The slow-path allocator always returns a freshly-claimed pointer
-    // that doesn't alias any other live allocation. Stamp `noalias` on
-    // the decl so downstream CSE / GVN don't have to re-prove it.
-    attr::api::add_return_enum(cg.context, f, attr::names::RET_NOALIAS);
-    f
+    cg.declare_runtime_fn(symbol::ARENA_ALLOC_SLOW, fn_ty)
 }
 
 // ─────────────────────────────────────────────────────────────────

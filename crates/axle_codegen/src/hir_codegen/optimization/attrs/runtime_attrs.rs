@@ -246,6 +246,21 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // `axle_arena_alloc_slow(size, cursor, base, end)` — slow path
+    // for the inlined arena bump pointer. Behaves like malloc.
+    (
+        sym::ARENA_ALLOC_SLOW,
+        RuntimeAttrSet {
+            nounwind: true,
+            returns_noalias: true,
+            nofree: true,
+            willreturn: true,
+            allocsize_args: Some((0, None)),
+            allockind: Some("alloc,uninitialized"),
+            alloc_family: Some("axle_arena"),
+            ..STUB
+        },
+    ),
 ];
 
 /// Identity row used to spell out partial table entries via
@@ -363,6 +378,7 @@ mod tests {
             (sym::HUGE_ALLOC, (0, None)),
             (sym::HUGE_CALLOC, (1, Some(0))),
             (sym::SHARED_ALLOC, (0, None)),
+            (sym::ARENA_ALLOC_SLOW, (0, None)),
         ];
         for (name, expected) in allocators {
             let entry = CATALOG
@@ -395,6 +411,7 @@ mod tests {
             ("axle_huge", sym::HUGE_ALLOC),
             ("axle_huge", sym::HUGE_CALLOC),
             ("axle_shared", sym::SHARED_ALLOC),
+            ("axle_arena", sym::ARENA_ALLOC_SLOW),
         ];
         for (family, name) in by_family {
             let entry = CATALOG
