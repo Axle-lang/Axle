@@ -44,10 +44,10 @@
 2. **D-1** lifetime.start/end scope-précis (pas function-scope). Stack-coloring. 1–3 %. Implem cheap.
 3. **C-7 / C-8** allocsize / alloc_family sur arena_alloc_slow + shared_alloc + huge_alloc. LLVM traite alors comme malloc-like → CSE/DCE/hoist gratuits. 1–3 %.
 4. **F-4** aliases LLVM globaux pour const-refs (linker fold). Forward-compat.
-5. **A-22** !prof étendu (branch_weights) — sites manquants (NullCheckCold, LoopContinuation). 1-3 %.
+5. **A-22** ✅ partial — `NullCheck` wired at `??` + `?.` sites. Narrowing-aware user branches still gated on sema.
 6. **D-3** @llvm.assume sur post-bounds-check + rtti narrowing. Débloque CSE. 1-2 %.
 7. **C-4** readonly / writeonly per-param. Débloque memory effect inference. 1-2 %.
-8. **E-4** Linkage::Internal par défaut sur user fns. Permet IPA. 0.5-1 % runtime + -10 % bin size.
+8. **E-4** ✅ closed (`Compiler::with_internal_linkage_default`). Linkage::Internal par défaut sur user fns. Permet IPA. 0.5-1 % runtime + -10 % bin size.
 9. **D-17 (v2-new)** `@llvm.global_ctors`/`global_dtors` pour `axle_runtime_init` / `axle_runtime_shutdown`. Permet cleanup propre (lié MEMORY G-04, G-10).
 
 ### 1.4 Hot-paths à instrumenter en priorité
@@ -193,20 +193,21 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
   ```
 - **AliasClass** : `Heap`, `Shared`, `Stack`, `Arena`, `Param`, `Global`. Sema infère par site.
 
-#### A-3 — 🟧 🟠 `!noalias` au retour des allocateurs runtime (call-site)
+#### A-3 — 🟩 🟠 `!noalias` au retour des allocateurs runtime (call-site)
 
 - **Niveau** : -O2+.
-- **Status** : `runtime_attrs.rs` pose `RET_NOALIAS` sur la **déclaration** de `malloc`/`calloc`/`huge_alloc`. ✅ Mais **pas** sur les call-sites `axle_arena_alloc_slow` ni `axle_shared_alloc`.
-- **Sites** : `alloc/arena_inline.rs:272-281` (call slow_fn), `alloc/heap.rs:159-167` (shared_alloc).
-- **HIR data** : aucune — pure transformation codegen.
-- **Pseudocode** :
-  ```rust
-  // alloc/heap.rs::emit_shared_alloc, après build:
-  use inkwell::attributes::AttributeLoc;
-  let kind = Attribute::get_named_enum_kind_id("noalias");
-  let attr = cg.context.create_enum_attribute(kind, 0);
-  site.add_attribute(AttributeLoc::Return, attr);
-  ```
+- **Status** : closed. Every allocator declared in the CATALOG
+  (`malloc`, `calloc`, `huge_alloc`, `huge_calloc`, `shared_alloc`,
+  `arena_alloc_slow`) now carries `returns_noalias` on its
+  declaration via `runtime_attrs::apply`, which call sites
+  automatically inherit. `arena_alloc_slow` was the last hold-out
+  — it bypassed the catalog via a hand-rolled `add_function` in
+  `alloc/arena_inline.rs::slow_path_fn`; now routed through
+  `declare_runtime_fn` so the whole CATALOG row (`nounwind`,
+  `willreturn`, `nofree`, `allocsize(0)`, `allockind`,
+  `alloc-family="axle_arena"`) applies in one shot.
+  Test `allocators_carry_allocsize` / `allocators_carry_alloc_family`
+  extended to include `ARENA_ALLOC_SLOW`.
 
 #### A-4 — 🟥 🟠 `!invariant.load` sur chargements de globals constants
 
@@ -335,14 +336,21 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 
 - **Niveau** : -O1+.
 - **Status** : `ExceptionUnwind` (`exceptions/post_call_check.rs:67`),
-  `RuntimeErrorGuard` (`runtime/call_builder.rs:211`), and
+  `RuntimeErrorGuard` (`runtime/call_builder.rs:211`),
   `LoopContinuation` (3 sites — `loops/mod.rs::lower_while` /
-  `lower_do_while` and `loops/range.rs::for_of_range`) are stamped.
+  `lower_do_while` and `loops/range.rs::for_of_range`),
+  and `NullCheck` are stamped. `NullCheck` lands at the two
+  `is_null`-shaped sites that codegen owns without sema input —
+  `expr/control.rs::null_coalesce` (`a ?? b`) and
+  `mem/field.rs::safe_field` (`obj?.x`) — both via
+  `branch_weights::attach_flipped` because the physical branch
+  has `cond=true=null`, so the (256, 1) profile is swapped to
+  (1, 256) cold-when-null. Test
+  `flipped_attachment_emits_inverse_weights_in_ir` regression-locks
+  the swap in emitted IR.
   Reste open :
-  - `NullCheck` (assume non-null après narrowing) — exposed in
-    `branch_weights.rs::BranchProfile::NullCheck` but no codegen
-    caller wired yet ; needs `null_scope`-narrowed `BinaryOp`
-    detection at branch emission.
+  - Narrowing-aware `if (p != null)` user branches — needs sema
+    `null_scope` analysis at branch emission.
   - `RangeBoundsCheck` (assume in-range) — new variant + site
     wiring on `compute_index_gep` bounds-check path.
 
@@ -771,12 +779,21 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Niveau** : -O2+.
 - **Use case** : throw paths, panic helpers.
 
-#### E-4 — 🟥 🟠 `Linkage::Internal` par défaut sur user fns
+#### E-4 — 🟩 🟠 `Linkage::Internal` par défaut sur user fns
 
 - **Niveau** : -O1+ + binary size.
-- **Sites** : `functions/declare.rs`.
-- **Cause** : aujourd'hui toutes les user fns sont `External`, ce qui empêche IPA + interprocedural opts.
-- **Fix** : `Internal` par défaut, `External` seulement pour `main` + fns explicitement marquées `pub` (futur).
+- **Status** : closed. `Compiler::with_internal_linkage_default(bool)`
+  threads a `CodegenOptions { internal_linkage_default }` flag down
+  to `functions/declare.rs`. When set, every user fn other than
+  `main` and `is_native` FFI declarations is stamped
+  `Linkage::Internal` at `add_function` time — unlocks LLVM IPA
+  (function-attr inference, IPSCCP), `globaldce` on unused helpers,
+  and lld symbol-table fold. The CLI's `pipeline::make_compiler`
+  flips it on; the stdlib bitcode build path leaves it off so
+  post-link symbol resolution still binds the user's call sites to
+  the stdlib bodies. Test `internal_linkage_default_keeps_main_external`
+  regression-locks the policy (main External, helper Internal,
+  native shim untouched).
 
 #### E-5 — 🟥 🟠 `section(.hot)` / `.cold` pour partitionnement
 

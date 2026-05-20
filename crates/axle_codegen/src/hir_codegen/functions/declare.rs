@@ -23,12 +23,15 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
         .mcg
         .type_mapper
         .function_type(&effective_return, &param_types)?;
-    // Linkage stays at LLVM's default (External): stdlib functions
-    // emitted to bitcode must remain externally visible so the
-    // user-side linker step can resolve calls into the stdlib module.
-    // Switching to `Internal` here would let LLVM DCE the stdlib
-    // bodies before user code ever references them.
-    let llvm_fn = cg.mcg.module.add_function(&f.name, fn_ty, None);
+    let linkage = if cg.opts.internal_linkage_default
+        && !f.is_native
+        && f.name != axle_common::abi::fn_name::MAIN
+    {
+        Some(inkwell::module::Linkage::Internal)
+    } else {
+        None
+    };
+    let llvm_fn = cg.mcg.module.add_function(&f.name, fn_ty, linkage);
     inline_hint::apply_if_trivial(cg.context, llvm_fn, f);
     // `inlinehint` over slightly-bigger helpers — `inline_hint`
     // keeps emitting `alwaysinline` on the strict trivial shape;

@@ -470,4 +470,83 @@ mod tests {
         assert_eq!(&merged[..4], &[0x42, 0x43, 0xC0, 0xDE]);
         assert!(merged.len() > 4);
     }
+
+    /// Regression-locks audit E-4: with the knob on, every user fn
+    /// except `main` + `is_native` declarations gets `internal`.
+    #[test]
+    fn internal_linkage_default_keeps_main_external() {
+        use axle_diagnostics::Span;
+        use axle_hir::{
+            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
+            HirStmt, HirStmtKind, HirType,
+        };
+
+        fn mk_fn(name: &str, id: u32, is_native: bool) -> HirFunction {
+            let sp = Span::dummy();
+            HirFunction {
+                kind: axle_hir::HirFunctionKind::Free,
+                id: FunctionId::new(id),
+                name: name.into(),
+                params: vec![],
+                return_type: HirType::I32,
+                body: HirBlock::new(
+                    vec![HirStmt::new(
+                        HirStmtKind::Return(Some(HirExpr::new(
+                            HirNodeId::new(0),
+                            sp,
+                            HirType::I32,
+                            HirExprKind::IntLiteral(0),
+                        ))),
+                        sp,
+                    )],
+                    sp,
+                ),
+                throws: vec![],
+                is_async: false,
+                is_native,
+                locals: vec![],
+                span: sp,
+                fp_mode: axle_hir::FpMode::default(),
+                may_throw: false,
+                uses_arena: false,
+                ctor_inits_all: false,
+                effective_return_type: HirType::Unit,
+                inline_hint: axle_hir::InlineHint::None,
+            }
+        }
+
+        let mut hir = HirProgram::new();
+        hir.push_function(mk_fn("main", 0, false));
+        hir.push_function(mk_fn("helper", 1, false));
+        hir.push_function(mk_fn("native_shim", 2, true));
+
+        let ir_default = Compiler::new("e4_default")
+            .compile_hir_to_ir_str(&hir)
+            .expect("default IR must emit");
+        assert!(
+            !ir_default.contains("define internal "),
+            "default build must not introduce `internal` definitions; got:\n{}",
+            ir_default
+        );
+
+        let ir = Compiler::new("e4_on")
+            .with_internal_linkage_default(true)
+            .compile_hir_to_ir_str(&hir)
+            .expect("internal-default IR must emit");
+        assert!(
+            ir.contains("define i32 @main"),
+            "main must stay External; got:\n{}",
+            ir
+        );
+        assert!(
+            ir.contains("define internal i32 @helper"),
+            "helper must be internal; got:\n{}",
+            ir
+        );
+        assert!(
+            !ir.contains("internal i32 @native_shim"),
+            "native FFI declaration must stay External; got:\n{}",
+            ir
+        );
+    }
 }

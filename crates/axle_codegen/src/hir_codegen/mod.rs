@@ -115,6 +115,13 @@ use axle_hir::HirProgram;
 use inkwell::context::Context;
 use inkwell::module::Module;
 
+/// Codegen tunables threaded into [`ProgramCodegen`]. Defaults
+/// reproduce the pre-knob behaviour byte-for-byte.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct CodegenOptions {
+    pub internal_linkage_default: bool,
+}
+
 /// Compile an HIR program into a fresh LLVM module (empty stdlib metadata).
 ///
 /// The caller owns the [`Context`] so multiple modules can share one.
@@ -135,8 +142,25 @@ pub fn compile_hir_to_module_with_meta<'ctx>(
     module_name: &str,
     meta: &StdlibMetadata,
 ) -> Result<Module<'ctx>, Vec<CodegenError>> {
-    let mut cg =
-        ProgramCodegen::new(context, module_name, meta.clone(), hir).map_err(|e| vec![e])?;
+    compile_hir_to_module_with_meta_and_opts(
+        hir,
+        context,
+        module_name,
+        meta,
+        CodegenOptions::default(),
+    )
+}
+
+/// Most-general entry point — also accepts [`CodegenOptions`].
+pub fn compile_hir_to_module_with_meta_and_opts<'ctx>(
+    hir: &HirProgram,
+    context: &'ctx Context,
+    module_name: &str,
+    meta: &StdlibMetadata,
+    opts: CodegenOptions,
+) -> Result<Module<'ctx>, Vec<CodegenError>> {
+    let mut cg = ProgramCodegen::new_with_opts(context, module_name, meta.clone(), hir, opts)
+        .map_err(|e| vec![e])?;
     cg.compile(hir)?;
     Ok(cg.into_module())
 }

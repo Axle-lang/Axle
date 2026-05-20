@@ -171,6 +171,8 @@ pub(crate) struct ProgramCodegen<'ctx, 'hir> {
     /// Stdlib metadata used by [`crate::abi_resolver::AbiResolver`] to
     /// resolve internal roles to LLVM symbol names.
     pub(crate) stdlib_meta: StdlibMetadata,
+    /// Tunables propagated from [`crate::Compiler`].
+    pub(crate) opts: super::super::CodegenOptions,
     /// Per-function ephemeral state. Reset by
     /// [`Self::reset_per_function_state`] at the start of every
     /// `emit_body`.
@@ -178,11 +180,12 @@ pub(crate) struct ProgramCodegen<'ctx, 'hir> {
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
-    pub(in crate::hir_codegen) fn new(
+    pub(in crate::hir_codegen) fn new_with_opts(
         context: &'ctx Context,
         module_name: &str,
         stdlib_meta: StdlibMetadata,
         hir: &'hir HirProgram,
+        opts: super::super::CodegenOptions,
     ) -> Result<Self, CodegenError> {
         // Initialize the native target so the module carries a valid
         // triple for `binary::compile_module_to_object`. Propagate
@@ -213,6 +216,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             hir,
             indices: axle_hir::TypeIndices::default(),
             stdlib_meta,
+            opts,
             state: EmitState::default(),
         })
     }

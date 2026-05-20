@@ -34,6 +34,10 @@ pub struct Compiler {
     /// feed their own metadata in without skipping `Compiler`.
     stdlib_meta: Option<StdlibMetadata>,
     opt_level: OptLevel,
+    /// Off by default. Must stay off for the stdlib bitcode build —
+    /// `link_in_module` renames Internal symbols and breaks the
+    /// post-link user-side resolution against stdlib bodies.
+    internal_linkage_default: bool,
 }
 
 impl Compiler {
@@ -43,6 +47,7 @@ impl Compiler {
             target: None,
             stdlib_meta: None,
             opt_level: OptLevel::O0,
+            internal_linkage_default: false,
         }
     }
 
@@ -69,6 +74,11 @@ impl Compiler {
     /// pass pipeline.
     pub fn opt_level(&self) -> OptLevel {
         self.opt_level
+    }
+
+    pub fn with_internal_linkage_default(mut self, on: bool) -> Self {
+        self.internal_linkage_default = on;
+        self
     }
 
     /// Run the LLVM optimisation pipeline on `module` according to
@@ -150,7 +160,15 @@ impl Compiler {
                 &default_meta
             }
         };
-        crate::hir_codegen::compile_hir_to_module_with_meta(hir, context, &self.module_name, meta)
+        crate::hir_codegen::compile_hir_to_module_with_meta_and_opts(
+            hir,
+            context,
+            &self.module_name,
+            meta,
+            crate::hir_codegen::CodegenOptions {
+                internal_linkage_default: self.internal_linkage_default,
+            },
+        )
     }
 
     /// Resolve the effective target spec — the one set via

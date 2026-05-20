@@ -180,7 +180,9 @@ pub(super) fn run_analysis_pipeline(
 /// Centralised so every emit path applies the same configuration —
 /// adding a new knob only requires editing this one helper.
 pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen::Compiler {
-    let mut compiler = axle_codegen::Compiler::new(path).with_opt_level(opts.opt_level);
+    let mut compiler = axle_codegen::Compiler::new(path)
+        .with_opt_level(opts.opt_level)
+        .with_internal_linkage_default(true);
     if let Some(target) = opts.target.clone() {
         compiler = compiler.with_target(target);
     }
