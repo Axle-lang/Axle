@@ -218,5 +218,15 @@ pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
     cg.mcg.builder.position_at_end(panic_bb);
     emit_panic_msg(cg, panic_msg, abort_label)?;
     cg.mcg.builder.position_at_end(ok_bb);
+    // The guard passed, so `bad` is statically false in every
+    // block dominated by `ok_bb`. `@llvm.assume(!bad)` lets LLVM
+    // propagate that invariant downstream — e.g. a `count <= 0`
+    // guard turns every later `count` use into a known-positive
+    // value (drops redundant null checks on the alloc result,
+    // unlocks loop range narrowing, etc.).
+    let i1_ty = cg.context.bool_type();
+    let one = i1_ty.const_int(1, false);
+    let not_bad = cg.mcg.builder.build_xor(bad, one, crate::labels::LL_NOOP)?;
+    super::super::optimization::intrinsics::assume::emit_assume(cg, not_bad)?;
     Ok(())
 }

@@ -638,14 +638,26 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Sites** : après le store init d'un `let const x = ...`.
 - **HIR data** : `HirLocal.constness: Const | Mut` (à vérifier si existe).
 
-#### D-3 — 🟥 🔴 `@llvm.assume(i1)` pour invariants ownership
+#### D-3 — 🟧 🔴 `@llvm.assume(i1)` pour invariants ownership
 
 - **Niveau** : -O1+.
-- **Status** : `alloc/arena_inline.rs:273-278` émet déjà `@llvm.assume(base != null)` sur la fast-path arena.
-- **Sites restants** :
-  - Après chaque bounds-check passé : `assume(i < len)`.
-  - Après chaque is-T check : `assume(rtti_tag == T)`.
-- **HIR data** : `HirProgram.assume_sites: HashMap<HirNodeId, Predicate>` (à ajouter).
+- **Status** : two sites stamped.
+  - `alloc/arena_inline.rs::emit_fast_path` (existing) — emits
+    `@llvm.assume(base != null)` on the arena fast-path so
+    downstream null-check elimination drops redundant guards.
+  - `runtime/call_builder.rs::emit_runtime_guard` (new) — every
+    runtime-guard `ok_bb` now opens with `@llvm.assume(!bad)`,
+    so LLVM propagates the guarded invariant downstream
+    (e.g. after a `count > 0` check, every later `count` use
+    knows it's positive).
+  Both call sites route through the shared
+  `optimization::intrinsics::assume` module
+  (`intr_assume` + `emit_assume`).
+- **Reste open** :
+  - Après chaque `is T` check : `assume(rtti_tag == T)` — gated
+    on sema type-test narrowing (roadmap §5.6).
+  - Per-bounds-check assume on the `mem/index.rs` path — gated
+    on the bounds-check sema work (roadmap §6.4).
 
 #### D-4 — 🟥 🟠 `@llvm.expect.i1` (alternative à !prof)
 

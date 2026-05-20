@@ -5,5 +5,6 @@
 //! `@llvm.lifetime.start/end`). These straddle "attribute" and
 //! "instruction emission" and are grouped here as a residual bucket.
 
+pub mod assume;
 pub mod fast_math;
 pub mod lifetime;

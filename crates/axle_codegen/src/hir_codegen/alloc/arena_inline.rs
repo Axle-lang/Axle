@@ -55,25 +55,9 @@ use inkwell::{AddressSpace, IntPredicate};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::attr;
 use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
+use crate::hir_codegen::optimization::intrinsics::assume::intr_assume;
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
-use inkwell::context::Context;
-
-/// LLVM symbol for the i1 `@llvm.assume(i1 %cond)` intrinsic.
-/// Declared lazily on first use; module-scope (one decl per
-/// compilation).
-const INTR_ASSUME: &str = "llvm.assume";
-
-/// Idempotently fetch / declare `@llvm.assume(i1)` on the module.
-fn intr_assume<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> FunctionValue<'ctx> {
-    if let Some(f) = module.get_function(INTR_ASSUME) {
-        return f;
-    }
-    let i1_ty = context.bool_type();
-    let void_ty = context.void_type();
-    let fn_ty = void_ty.fn_type(&[i1_ty.into()], false);
-    module.add_function(INTR_ASSUME, fn_ty, None)
-}
 
 // ─────────────────────────────────────────────────────────────────
 // Module-level lazy state
