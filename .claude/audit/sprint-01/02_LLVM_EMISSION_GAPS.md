@@ -552,23 +552,20 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Niveau** : -O2+.
 - **HIR data** : `static_size_of(&HirType)` exposable.
 
-#### C-7 — 🟥 🔴 `allocsize(...)` sur allocateurs
+#### C-7 — 🟩 🔴 `allocsize(...)` sur allocateurs
 
 - **Niveau** : -O2+ (le levier le plus payant).
-- **Sites** : déclarations runtime helpers : `axle_arena_alloc_slow`, `axle_arena_allocate`, `axle_shared_alloc`, `__axle_runtime_huge_alloc`, `__axle_runtime_huge_calloc`, `malloc`, `calloc`.
-- **HIR data** : aucune — pure codegen.
-- **Pseudocode** :
-  ```rust
-  // optimization/runtime_attrs.rs — étendre RuntimeAttrSet
-  pub fn add_alloc_size(fn_val: FunctionValue<'ctx>, size_arg: u32, count_arg: Option<u32>) {
-      let attr = if let Some(c) = count_arg {
-          Attribute::AllocSize { size_arg, count_arg: Some(c) }
-      } else {
-          Attribute::AllocSize { size_arg, count_arg: None }
-      };
-      fn_val.add_attribute(AttributeLoc::Function, attr);
-  }
-  ```
+- **Status** : closed. `RuntimeAttrSet.allocsize_args: Option<(u32, Option<u32>)>`
+  + `attr::api::add_fn_allocsize` encode the `(elt << 32) | num`
+  shape LLVM expects. CATALOG entries :
+  - `malloc(size)` → `allocsize(0)`
+  - `calloc(nmemb, size)` → `allocsize(1, 0)`
+  - `__axle_runtime_huge_alloc(size)` → `allocsize(0)`
+  - `__axle_runtime_huge_calloc(nmemb, size)` → `allocsize(1, 0)`
+  - `axle_shared_alloc(size)` → `allocsize(0)`
+  Test `allocators_carry_allocsize` regression-locks the set.
+  Future allocators (eg. `axle_arena_allocate` if it ever appears
+  in the runtime CATALOG) just add the matching tuple.
 
 #### C-8 — 🟥 🟠 `allockind("alloc")` + `alloc_family("axle_arena" / "axle_shared")`
 

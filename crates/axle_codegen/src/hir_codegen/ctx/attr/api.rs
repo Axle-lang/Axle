@@ -32,6 +32,31 @@ pub(in crate::hir_codegen) fn add_fn_enum<'ctx>(
     llvm_fn.add_attribute(AttributeLoc::Function, attr);
 }
 
+/// Attach the `allocsize(elt_size_arg [, num_elts_arg])` attribute
+/// on `llvm_fn`. LLVM encodes the two argument indices in the
+/// attribute's `u64` value : `(elt_size << 32) | num_elts`, with
+/// `num_elts = 0xFFFFFFFF` meaning "no count argument" (single-arg
+/// `allocsize(elt_size)` form, like `malloc`). The two-arg form
+/// (`allocsize(elt_size, num_elts)`) is for `calloc`-like allocators.
+///
+/// Silently no-ops when the LLVM build doesn't expose `allocsize`.
+pub(in crate::hir_codegen) fn add_fn_allocsize<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    elt_size_arg: u32,
+    num_elts_arg: Option<u32>,
+) {
+    let kind = Attribute::get_named_enum_kind_id("allocsize");
+    debug_assert!(kind != 0, "LLVM build does not expose `allocsize`");
+    if kind == 0 {
+        return;
+    }
+    let num_elts = num_elts_arg.unwrap_or(u32::MAX) as u64;
+    let value = ((elt_size_arg as u64) << 32) | num_elts;
+    let attr = context.create_enum_attribute(kind, value);
+    llvm_fn.add_attribute(AttributeLoc::Function, attr);
+}
+
 /// Attach a string-kind attribute (`"frame-pointer"="all"`, …) to
 /// the function. Always succeeds — string attributes are not gated
 /// by an id table.

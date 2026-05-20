@@ -49,6 +49,14 @@ struct RuntimeAttrSet {
     /// `noreturn` — a cold helper that returns (e.g. the polling
     /// `axle_native_throw`) still benefits.
     cold: bool,
+    /// `allocsize(elt_size_arg [, num_elts_arg])` — tells LLVM the
+    /// allocation size at the call site is computed from the given
+    /// argument indices. `Some((i, None))` is the `malloc`-shape
+    /// (single size arg) ; `Some((i, Some(j)))` is the `calloc`-shape
+    /// (total = arg[j] * arg[i]). Critical for malloc-like CSE/DCE/
+    /// hoist : LLVM can reason about the returned buffer's size
+    /// without re-deriving it from the allocator's body.
+    allocsize_args: Option<(u32, Option<u32>)>,
 }
 
 /// Per-symbol catalogue. Entries are matched by `==` against the
@@ -142,6 +150,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             returns_noalias: true,
             nofree: true,
             willreturn: true,
+            // `malloc(size)` — single size argument at index 0.
+            allocsize_args: Some((0, None)),
             ..STUB
         },
     ),
@@ -152,6 +162,9 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             returns_noalias: true,
             nofree: true,
             willreturn: true,
+            // `calloc(nmemb, size)` — total = nmemb * size, so
+            // ElemSize = arg 1 (size), NumElts = arg 0 (nmemb).
+            allocsize_args: Some((1, Some(0))),
             ..STUB
         },
     ),
@@ -176,6 +189,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             returns_noalias: true,
             nofree: true,
             willreturn: true,
+            // `__axle_runtime_huge_alloc(size)` — single size arg.
+            allocsize_args: Some((0, None)),
             ..STUB
         },
     ),
@@ -186,6 +201,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             returns_noalias: true,
             nofree: true,
             willreturn: true,
+            // `__axle_runtime_huge_calloc(nmemb, size)` — calloc shape.
+            allocsize_args: Some((1, Some(0))),
             ..STUB
         },
     ),
@@ -201,6 +218,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             returns_noalias: true,
             nofree: true,
             willreturn: true,
+            // `axle_shared_alloc(size)` — single size arg.
+            allocsize_args: Some((0, None)),
             ..STUB
         },
     ),
@@ -217,6 +236,7 @@ const STUB: RuntimeAttrSet = RuntimeAttrSet {
     nosync: false,
     willreturn: false,
     cold: false,
+    allocsize_args: None,
 };
 
 /// Apply the catalogued attribute set for `symbol`. No-op when the
@@ -253,6 +273,9 @@ fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: Run
     }
     if set.cold {
         attr::api::add_fn_enum(context, fn_val, attr::names::FN_COLD);
+    }
+    if let Some((elt, num)) = set.allocsize_args {
+        attr::api::add_fn_allocsize(context, fn_val, elt, num);
     }
 }
 
@@ -294,6 +317,36 @@ mod tests {
             .expect("unhandled in catalog");
         assert!(u.noreturn);
         assert!(u.nounwind);
+    }
+
+    /// Every allocator entry carries `allocsize` so LLVM can
+    /// reason about the returned buffer's size at the call site
+    /// without re-deriving from the allocator body. Locks the
+    /// invariant : a new allocator-shaped entry that forgets the
+    /// flag fails this test.
+    #[test]
+    fn allocators_carry_allocsize() {
+        let allocators = [
+            (sym::MALLOC, (0, None)),
+            (sym::CALLOC, (1, Some(0))),
+            (sym::HUGE_ALLOC, (0, None)),
+            (sym::HUGE_CALLOC, (1, Some(0))),
+            (sym::SHARED_ALLOC, (0, None)),
+        ];
+        for (name, expected) in allocators {
+            let entry = CATALOG
+                .iter()
+                .find(|(s, _)| *s == name)
+                .map(|(_, a)| *a)
+                .unwrap_or_else(|| panic!("catalog missing entry for {}", name));
+            assert_eq!(
+                entry.allocsize_args,
+                Some(expected),
+                "{} must carry allocsize({:?})",
+                name,
+                expected
+            );
+        }
     }
 
     /// Every exception / abort path is cold — LLVM can then keep
