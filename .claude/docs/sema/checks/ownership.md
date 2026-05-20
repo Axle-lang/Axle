@@ -6,16 +6,16 @@ Details the ownership walkers in `hir_builder/checks/ownership/`.
 
 | Sub-module | Codes | Role |
 |---|---|---|
-| `mutate.rs` | E0281 | Naive counter: `mut<T>` parameter never mutated |
+| `mutate.rs` | E0281 | Naive counter: `mut` parameter never mutated |
 | `flow/` | E0501-E0508 (E0280 alias) | Fixpoint walker on `Live/Moved` lattice |
 
-`mutate.rs` is a simple linter; `flow/` is real flow-sensitive analysis. The earlier `consume.rs` counter (E0280, `own<T>` referenced > 1 time) has been retired — the flow walker covers everything it caught plus the branch-/loop-sensitive cases it missed. E0280 remains as `ErrorCode::E0501::legacy_name()` so older diagnostics still resolve.
+`mutate.rs` is a simple linter; `flow/` is real flow-sensitive analysis. The earlier `consume.rs` counter (E0280, `own` parameter referenced > 1 time) has been retired — the flow walker covers everything it caught plus the branch-/loop-sensitive cases it missed. E0280 remains as `ErrorCode::E0501::legacy_name()` so older diagnostics still resolve.
 
-## E0281 — `mut<T>` never mutated
+## E0281 — `mut` parameter never mutated
 
 ```axle
-fn maybeUpdate(mut<MyClass> x) {
-    x.field;            // E0281: 'x' is mut<T> but never mutated — use borrow instead
+fn maybeUpdate(mut x : MyClass) {
+    x.field;            // E0281: 'x' is `mut` but never mutated — use borrow instead
 }
 ```
 

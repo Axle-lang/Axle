@@ -58,9 +58,18 @@
 > - **G-11** (size in shared header, FFI mismatch UB) — fait. `Header.size: u64` rempli par `axle_shared_alloc`, `axle_shared_free(ptr)` (sans size) lit depuis le header. `Header` reste 16 bytes (le slot was previously dead padding). ABI catalog `axle_common::abi::RUNTIME_FUNCTIONS::SHARED_FREE` réduit à `params: &[Ptr]`. Migration codegen triviale : zéro call site en HEAD.
 > - **F-04 (metadata)** (interfaces dans `stdlib_meta.bin`) — fait côté plumbing. `HirInterfaceExport` + `HirInterfaceMethodExport` ajoutés ; `HirModuleExport.interfaces` (avec `#[serde(default)]`) ; `lookup_interface` / `find_interface_any_module` sur `StdlibMetadata` ; `CURRENT_SCHEMA_VERSION` 1→2. Le wiring sema pour relâcher la conservative skip dans `stdlib_class/mod.rs:130` (functions touching `Runnable` etc. unblocked) reste un follow-up.
 >
+> **Additionally closed in wave 4 (sprint-01 cleanup — shared lifecycle pipeline)** :
+> - **G-02 + G-03** (`shared<T>` drop chain) — fait, end-to-end MVP. Pré-requis wave-4 :
+>   - Surface syntax : nouveau wrapper `Shared<T>` (vrai type, lowered en `HirType::HeapShared(T)` via `SHARED_TYPE_NAME` magique dans `resolve_type`) + sucre constructeur `new shared T(...)` qui émet `HirExprKind::SharedAlloc`. L'ancienne syntaxe `shared<T>` en ownership-qualifier est retirée (cf. ré-architecture syntaxe).
+>   - Ré-architecture syntaxe : `mut<T>` / `own<T>` → préfixes `mut name: T` / `own name: T`. `shared` n'est plus un ownership-kind ; refcounted = vrai type-constructor (justifié par la représentation runtime distincte, 16 B header AtomicU64). `OwnershipKind::Shared` supprimé. 5 fichiers `.axle` user migrés (`tests/samples/...`).
+>   - Sema : nouveau pass `transforms::drop_insertion` (`crates/axle_sema/src/hir_builder/transforms/drop_insertion.rs`) inséré après `ownership::check`. Walk le body, track les bindings `HeapShared` par scope, insère `HirExprKind::RefcountDec(Local(id))` au fall-through de chaque block et avant chaque `Return` / `Throw`. Le `return Local(id)` carve-out évite de dec le binding retourné (transfert de propriété au caller).
+>   - Codegen : `hir_codegen/alloc/refcount.rs::refcount_dec` ré-émet le 4-block pattern `rc.dec → icmp eq 1 → drop_bb { dtor? + axle_shared_free } / end_bb`. Le dtor est résolu via le nouveau `TypeIndices::destructors` (HashMap `TypeId → FunctionId`) populé en même temps que `constructors`. `peel_class` strip les wrappers (`HeapShared` / `HeapOwned` / `Borrow` / `ArenaRef`) pour récupérer le `TypeId` du payload.
+>   - Test e2e : `tests/samples/compile_pass/memory/shared_dtor_called.axle` exerce 100+ alloc/free cycles (alloc inférée + alloc avec annotation `Shared<Cell>` explicite). Compile, link, exit 0.
+>   - **Reste deferred (P3)** : `RefcountInc` sur aliasing (`let q = p` où p:`Shared<T>` est encore vivant). Aujourd'hui la pass dec chaque `HeapShared` binding une fois — un alias dropperait le count avant que l'aliasé ne sorte de scope. Le doc-comment du pass mentionne la limite. Variante `BindingState::LiveShared` du flow walker conservée en `#[allow(dead_code)]` pour le futur wiring.
+>
 > **Toujours ouverts (deferred) — gros refactors** :
 > - **G-01** (codegen-side `axle_string_free` emission au scope-exit) — sprint dédié : sema doit tracker quels locaux `String` viennent d'un `from_rust` shape.
-> - **G-02 + G-03** (shared<T> drop chain) — sprint dédié : sema `drop_insertion` pass + codegen branch sur dec result.
+> - **G-02 + G-03 (résidu = P3)** : drop chain shared<T> MVP shippé en wave 4 (cf. supra). Reste l'aliasing `RefcountInc` — pass sema doit insérer un inc sur chaque copie d'un binding `HeapShared` vivant (assign, passage en arg, retour). Aujourd'hui un `let q = p` après un `new shared T()` produit un double-dec à scope-exit.
 > - **F-01 full** (field inheritance copiée dans le layout enfant) — partiellement câblé, reste l'expansion du layout d'instance.
 > - **F-03** (ctor-throw uninit fields) — nécessite definite-assignment, infra à construire.
 > - **F-04 (sema integration)** — la metadata est là (wave 3) ; reste à brancher `lookup_interface` dans la synth de classes utilisateur pour débloquer `ThreadPoolExecutor.execute(Runnable)`.
@@ -93,8 +102,8 @@
 ### Top-10 critiques (à traiter en priorité)
 
 1. **G-01 (v2-new)** — `AxleString::from_rust` leak garanti. `libc::malloc` + **aucun `Drop` impl** + aucun `axle_string_free` n'existe nulle part. Chaque native fn retournant String fuit. Multiplie par toute la stdlib (cwd, args, getenv, JSON serializers, etc.).
-2. **G-02 (v2-new)** — `refcount_dec` codegen-side ignore le return → `axle_shared_free` jamais appelé → tous les `shared<T>` fuient. Documenté comme "follow-up" dans `refcount.rs:46`. **Leak proportionnel au nombre de shared objects alloués**.
-3. **G-03 (v2-new)** — Pas de drop insertion sema-side : `RefcountDec` n'est jamais émis dans le HIR au scope-exit d'un binding `shared<T>`. C'est l'autre moitié de G-02.
+2. ~~**G-02**~~ — *Fermé wave 4.* `refcount_dec` codegen-side capture le `i32` return, branche sur `is_zero`, et le block `rc.drop` invoque le dtor (s'il existe) + `axle_shared_free`. Voir `crates/axle_codegen/src/hir_codegen/alloc/refcount.rs::emit_dec_with_drop`.
+3. ~~**G-03**~~ — *Fermé wave 4 (MVP).* `transforms::drop_insertion` insère `RefcountDec` au scope-exit de chaque binding `HeapShared`. Aliasing pas couvert (P3 — voir liste deferred).
 4. **H-01 (v2-new)** — Ordering divergent clean exit vs unwind exit dans `cleanup/mod.rs`. `return` fait `defers → cleanups → arena_reset`, `throw` fait `cleanups → defers → arena_reset`. Comportement observable différent. Documenté "out of scope" mais c'est une violation de sémantique.
 5. **C-04 / G-09 (v2-precise)** — Placeholder thread-local 24 bytes partagé pour TOUS les `axle_native_throw` → `e.message`/`e.code` lus comme `0`/`null`. Silencieux data loss côté user qui catch.
 6. **A-08** — Panic Rust sur OOM dans `axle_shared_alloc` au lieu de raise `OutOfMemoryError`.

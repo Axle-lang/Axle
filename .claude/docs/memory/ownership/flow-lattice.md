@@ -37,7 +37,7 @@ It's branch-aware: a binding can be `Moved` on one branch and `Live` on the othe
 | E0501 | Use after move on a path |
 | E0502 | Double move on a path |
 | E0503 | Move out of a borrow (forbidden) |
-| E0504 | Move out of a field via `mut<T>` (subtle) |
+| E0504 | Move out of a field via a `mut` borrow (subtle) |
 | E0505 | Closure capture move while caller still needs the binding |
 | E0506 | Inconsistent states at join |
 | E0507 | Move from a destructor (cycle) |
@@ -47,7 +47,7 @@ It's branch-aware: a binding can be `Moved` on one branch and `Live` on the othe
 
 ## Why a dedicated walker (and what E0280 used to do)
 
-E0280 was an earlier counter-based check: an `own<T>` referenced > 1 time in the body. Cheap, but it misses every flow-sensitive pattern below — and would also miss valid programs that move on one branch but not the other. It has been retired in favour of this walker; the code remains as a legacy alias on E0501 so older diagnostics still resolve. Cases the counter never caught:
+E0280 was an earlier counter-based check: an `own` parameter referenced > 1 time in the body. Cheap, but it misses every flow-sensitive pattern below — and would also miss valid programs that move on one branch but not the other. It has been retired in favour of this walker; the code remains as a legacy alias on E0501 so older diagnostics still resolve. Cases the counter never caught:
 
 - Moves hidden behind a diverging `if/else` (move in branch A, not in B, then use after merge)
 - Moves through loops (move in iter k, use in iter k+1)
@@ -64,6 +64,6 @@ The flow walker does fixpoint on the lattice state at each BB until convergence.
 
 ## See also
 
-- [`keywords.md`](keywords.md) — `own<T>` / `shared<T>` / `mut<T>` that trigger these analyses
+- [`keywords.md`](keywords.md) — `own` / `mut` prefixes and the `Shared<T>` type that trigger these analyses
 - [`../../sema/checks/ownership.md`](../../sema/checks/ownership.md) — the walker's place in the sema pipeline
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0501-E0508 detail

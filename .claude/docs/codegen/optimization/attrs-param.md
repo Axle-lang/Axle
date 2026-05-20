@@ -6,7 +6,7 @@
 
 | Attribute | When | Source |
 |---|---|---|
-| `noalias` | `own<T>` params (sole caller) | ownership keyword |
+| `noalias` | `own` params (sole caller) | ownership keyword |
 | `nonnull` | params whose non-`Nullable` type is pointer-like | type inference |
 | `nocapture` | params escape analysis proves don't escape past call | escape analysis (future) |
 | `dereferenceable(N)` | pointer params with known layout | type size lookup |

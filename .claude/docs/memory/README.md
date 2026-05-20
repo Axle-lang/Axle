@@ -4,7 +4,7 @@ The Axle memory model on one page.
 
 Axle rejects **both** GC and user-facing borrow checker. Instead:
 
-- **Ownership** is expressed with 3 keywords on parameters: `mut<T>`, `own<T>`, `shared<T>`. Default = borrowed read-only.
+- **Ownership** is expressed with 2 prefix keywords on parameters (`mut`, `own`) plus the `Shared<T>` type wrapper for refcounted handles. Default (no prefix) = borrowed read-only. See [`ownership/keywords.md`](ownership/keywords.md).
 - The **storage tier** (stack / arena / heap / shared) is picked by the compiler via escape analysis.
 - **Cleanup** is deterministic: RAII + `defer` + destructors, never a GC pause.
 
@@ -82,10 +82,7 @@ Escape analysis runs as a two-pass collector + promoter in `transforms/escape/`.
 
 ## Known incomplete paths
 
-The allocation side of the model is fully wired. The liberation side has open gaps that long-running programs can hit:
+The allocation side of the model is fully wired. The liberation side has the following remaining gaps:
 
 1. **Codegen emission of `axle_string_free`** — the runtime symbol exists and frees a buffer correctly, but codegen does not yet emit the call at the scope exit of every binding that holds an owned `AxleString` returned from a `#[axle_native]` shim. Strings round-tripped through the FFI surface live until process exit today.
-2. **`refcount_dec` return discarded** — codegen calls the decrement helper but discards the "last reference" boolean, so the destructor / `axle_shared_free(ptr)` call is not emitted on the spot.
-3. **No drop insertion at scope exit for `shared<T>`** — scope-end does not synthesise the `refcount_dec` calls a full Rust-style drop elaboration would.
-
-A drop-elaboration pass (entry in the status list above) is the unifying fix.
+2. **`Shared<T>` aliasing** — `let q = p` on a refcounted binding doesn't yet emit a matching `RefcountInc` at the alias site, so the per-scope `RefcountDec` insertion would drop the count below the actual live refs. Programs that opt into `Shared<T>` without aliasing work end-to-end.

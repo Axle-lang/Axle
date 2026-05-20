@@ -19,14 +19,14 @@ Pre-check, after `array_idioms`, before safety walkers.
 ### Phase 1: EscapeCollector
 Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks if in an escape position:
 - Return (return / throw)
-- Argument of a retaining callee (`own<T>`, `shared<T>`, unknown)
+- Argument of a retaining callee (`own` param, `Shared<T>` arg, unknown)
 - Stored in struct field
 - Pushed to a collection (`ArrayInit`, `TupleInit`)
 - Bound to try-resources
 - Materialised as `Ternary` / `If` branch
 - `spawn` argument (auto-promoted shared)
 
-`borrowed` / `mut<T>` parameters do **not** cause escape.
+Borrowed (default) / `mut` parameters do **not** cause escape.
 
 Collects a `HashSet<HirNodeId>` of escaped allocs.
 

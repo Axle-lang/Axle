@@ -15,14 +15,14 @@ It's a `HirVisit` (read) + `HirVisitMut` (rewrite) pair.
 Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_id` appears in an **escape position**:
 
 - Returned from the function (return / throw payload)
-- Passed to a callee whose parameter could retain it (`own<T>`, `shared<T>`, or unknown type)
+- Passed to a callee whose parameter could retain it (`own name: T`, a `Shared<T>` argument, or unknown type)
 - Stored in a struct field (assignment or `StructInit`)
 - Placed in a collection (`ArrayInit`, `TupleInit`)
 - Bound to a `try-resources` declaration
 - Materialised as either branch of `Ternary` / `If`
 - Passed to `spawn` (auto-promoted shared)
 
-`borrowed` / `mut<T>` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays a stack candidate.
+Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays a stack candidate.
 
 Collects a `HashSet<HirNodeId>` of escaped allocs.
 

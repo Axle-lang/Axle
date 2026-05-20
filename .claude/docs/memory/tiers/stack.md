@@ -11,14 +11,14 @@ Two paths:
 Sema produces `HirExprKind::HeapAlloc` by default. The [`escape::promote_stack_allocations`](../ownership/escape-analysis.md) pass rewrites it to `HirExprKind::StackAlloc` for any alloc that doesn't reach an **escape position**:
 
 - Returned from the function (return / throw payload)
-- Passed to a callee that could retain it (`own<T>`, `shared<T>`, unknown parameter)
+- Passed to a callee that could retain it (`own` param, `Shared<T>` arg, unknown parameter)
 - Stored in a struct field
 - Placed in a collection
 - Bound to a `try-resources`
 - Materialised as a `Ternary` / `If` branch
 - Passed to `spawn` (auto-promoted to shared)
 
-`borrowed` / `mut<T>` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays on the stack.
+Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)` flowing into a read-only borrow stays on the stack.
 
 ### 2. Byte-replicable threshold for `T[N]`
 

@@ -1,39 +1,71 @@
 # Ownership keywords
 
-Function parameters take 3 optional keywords that express ownership. Default (none) = borrow read-only.
+Function parameters take **2 optional prefix keywords** that express the calling-convention contract. Default (no keyword) = borrow read-only.
+
+```
+[mut|own] name : T
+```
+
+The keyword sits *before* the parameter name. It records the contract on the binding; it does **not** change the runtime representation. `Shared<T>` is **not** an ownership keyword — it's a type wrapper (see §"Shared is a type, not a qualifier" below).
 
 ## Table
 
-| Keyword | Semantics | Compile-time enforcement |
+| Form | Semantics | Compile-time enforcement |
 |---|---|---|
-| (none) | Borrow read-only. Caller keeps ownership. | Writes to a non-`mut` borrow are rejected by the lvalue lowerer. Zero-cost, just a pointer copy. |
-| `mut<T>` | Borrow with mutation. Caller keeps ownership. | E0281 — `mut<T>` parameter never mutated in the body (`checks/ownership/mutate.rs`). |
-| `own<T>` | Move / consume. Callee takes ownership. | E0501-E0508 — branch-aware use-after-move / double-move via the ownership-flow walker (`checks/ownership/flow/`). |
-| `shared<T>` | Refcounted reference. Cross-thread safe. | Auto-applied to elements of long-lived collections (`ArrayList<T>`, `HashMap<K, V>`). |
+| `x : T` (no keyword) | Borrow read-only. Caller keeps ownership. | Writes to a non-`mut` borrow are rejected by the lvalue lowerer. Zero-cost, just a pointer copy. |
+| `mut x : T` | Borrow with mutation. Caller keeps ownership. | E0281 — `mut` parameter never mutated in the body (`checks/ownership/mutate.rs`). |
+| `own x : T` | Move / consume. Callee takes ownership. | E0501-E0508 — branch-aware use-after-move / double-move via the ownership-flow walker (`checks/ownership/flow/`). |
+
+The three forms share **the same runtime representation** (one pointer). Only the contract differs. That's why they're spelled as prefix qualifiers, not as types.
 
 ## Subtleties
 
-- Passing `mut<T>` across `spawn` is rejected (`E0509`).
-- Returning a value that closes over an `own<T>` escapes the callee frame — escape analysis sees the flow.
+- Passing a `mut` borrow across `spawn` is rejected (`E0509`) — cross-thread mutable aliasing would race.
+- Returning a value that closes over an `own` parameter escapes the callee frame — escape analysis sees the flow.
 - The flow walker (E0501-E0508) replaces the earlier counter-based E0280 check. E0280 remains as a legacy alias on E0501 so older docs / diagnostics still resolve.
 
 ## Where it lives in the code
 
-- `checks/ownership/mutate.rs` — `mut<T>` un-used check (E0281)
+- `checks/ownership/mutate.rs` — `mut` un-used check (E0281)
 - `checks/ownership/flow/` — fixpoint walker on `BindingKey` states (E0501-E0508)
+- `axle_common::OwnershipKind` — the 3-variant enum (`Borrowed` / `Mutable` / `Owned`)
 
 ## Examples
 
 ```axle
-fn read_only(x : MyClass)       { x.field }              // borrow by default
-fn mutate(mut<MyClass> x)       { x.field = 42 }         // mutate via borrow
-fn consume(own<MyClass> x)      { /* x moved here */ }   // E0501 if reused after
-fn share(shared<MyClass> x)     { /* auto refcount inc/dec */ }
+fn read_only(x : MyClass)             { x.field }              // borrow by default
+fn mutate(mut x : MyClass)            { x.field = 42 }         // mutate via borrow
+fn consume(own x : MyClass)           { /* x moved here */ }   // E0501 if reused after
+fn share(x : Shared<MyClass>)         { /* x is a refcounted handle */ }
 ```
 
-## Why 3 keywords and not more
+## Shared is a type, not a qualifier
 
-Axle aims at Kotlin-shaped ergonomics. Three keywords (plus the default borrow) cover the common patterns — read, mutate, consume, share — without introducing Rust-style lifetime annotations.
+`Shared<T>` has a **distinct runtime representation** (a 16-byte `AtomicU64 strong + u64 size` header in front of the payload), while `mut` / `own` / borrow all compile to the same pointer with different contracts. So `Shared<T>` is a real type-constructor (capital S, generic-like brackets) — not a prefix keyword. It composes naturally with containers:
+
+```axle
+class Pool {
+    entries : List<Shared<Entry>>
+}
+
+fn process(cache : Shared<Cache>, mut counter : i32) {
+    counter = counter + 1
+    cache.lookup(counter)
+}
+```
+
+The constructor sugar `new shared T(...)` is the way to *produce* a `Shared<T>` value:
+
+```axle
+let p : Shared<Cell> = new shared Cell(42)
+let q = new shared Cell(7)              // type inferred as Shared<Cell>
+```
+
+See [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md) for the runtime header layout, the dtor+free drop pipeline, and the current aliasing limitations.
+
+## Why 2 keywords and not more
+
+Axle aims at Kotlin-shaped ergonomics. Two prefix qualifiers (plus the default borrow) cover read/mutate/consume; `Shared<T>` covers the cross-thread / aliased case as a real type. No Rust-style lifetime annotations.
 
 Rare patterns (temporary mutable aliasing, pointer arithmetic, unsafe blocks) are not exposed at the language surface today. They'll be added via `unsafe { ... }` when the need arises (see [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md)).
 

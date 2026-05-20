@@ -4,17 +4,17 @@
 
 - **Garbage collectors ruin p99.** Stop-the-world pauses are incompatible with the tail-latencies of a 100 k req/s server. No GC.
 - **Borrow checkers are correct but costly.** Rust gets the semantics right, but the learning cost is high. Axle aims at TypeScript-shaped ergonomics without paying that price.
-- **Arenas match HTTP semantics.** Allocate, run, release. The compiler infers this shape without annotations — request-scoped is the default, cross-request needs `shared<T>`.
+- **Arenas match HTTP semantics.** Allocate, run, release. The compiler infers this shape without annotations — request-scoped is the default, cross-request needs `Shared<T>`.
 - **Escape analysis cleans up the residue.** Provably-local objects fall to `alloca`; the rest stays on heap or shared.
 
 ## The tradeoff
 
-Three keywords (`mut<T>`, `own<T>`, `shared<T>`) cover the common patterns:
+Two ownership prefixes on params (`mut`, `own`) + the `Shared<T>` type wrapper cover the common patterns:
 
-- **borrowed (default)** — read-only, caller keeps ownership
-- **`mut<T>`** — borrow with mutation, caller keeps ownership
-- **`own<T>`** — move / consume, callee takes ownership
-- **`shared<T>`** — refcounted reference, cross-thread safe
+- **borrowed (default, no prefix)** — read-only, caller keeps ownership
+- **`mut name: T`** — borrow with mutation, caller keeps ownership
+- **`own name: T`** — move / consume, callee takes ownership
+- **`Shared<T>`** — refcounted reference, cross-thread safe. Spelled as a *type*, not as a prefix, because the runtime representation is distinct (16-byte AtomicU64 header).
 
 Four storage tiers picked by the compiler:
 
@@ -25,10 +25,10 @@ Four storage tiers picked by the compiler:
 
 ## What the language prevents *by construction*
 
-- **Cross-function use-after-free** — an `own<T>` consumed twice is caught by the ownership-flow walker (E0501-E0508; see [`ownership/flow-lattice.md`](ownership/flow-lattice.md)).
-- **Double-free** — impossible. At most one `axle_shared_free` per `shared<T>` path. Arenas don't free individually. `free` on a borrowed pointer is a type error.
+- **Cross-function use-after-free** — an `own` param consumed twice is caught by the ownership-flow walker (E0501-E0508; see [`ownership/flow-lattice.md`](ownership/flow-lattice.md)).
+- **Double-free** — impossible. At most one `axle_shared_free` per `Shared<T>` path. Arenas don't free individually. `free` on a borrowed pointer is a type error.
 - **Null dereference** — primitives non-nullable. `Nullable<T>` is opt-in with flow-sensitive narrowing.
-- **Data race on `shared<T>`** — refcount ops are atomic. `synchronized` + keyword rules prevent sending a `mut<T>` across `spawn`.
+- **Data race on `Shared<T>`** — refcount ops are atomic. `synchronized` + keyword rules prevent sending a `mut` borrow across `spawn`.
 
 ## What's still on the user (or future walkers)
 
@@ -41,6 +41,6 @@ See [`.claude/roadmap/remaining.md`](../../roadmap/remaining.md) §5 for trackin
 ## See also
 
 - [`tiers/overview.md`](tiers/overview.md) — comparative table of the 4 tiers
-- [`ownership/keywords.md`](ownership/keywords.md) — `own` / `shared` / `mut` / `borrow` detail
+- [`ownership/keywords.md`](ownership/keywords.md) — `own` / `mut` / borrow detail (and why `Shared<T>` is a type)
 - [`ownership/escape-analysis.md`](ownership/escape-analysis.md) — how the compiler decides
 - [`ownership/flow-lattice.md`](ownership/flow-lattice.md) — E0501-E0508 use-after-move, double-move

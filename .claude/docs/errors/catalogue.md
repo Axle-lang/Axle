@@ -27,10 +27,10 @@ Master index of error codes. Source of truth: `axle_sema::error::code` and `axle
 
 | Code | Trigger |
 |---|---|
-| E0281 | `mut<T>` never mutated |
+| E0281 | `mut` parameter never mutated |
 | E0282 | Refcount op coercion error |
 
-> E0280 (`own<T>` consumed > 1 time, counter-based) was retired in favour of the branch-aware flow walker E0501. The name is preserved as a legacy alias on `ErrorCode::E0501::legacy_name()` so older diagnostics still resolve.
+> E0280 (`own` parameter consumed > 1 time, counter-based) was retired in favour of the branch-aware flow walker E0501. The name is preserved as a legacy alias on `ErrorCode::E0501::legacy_name()` so older diagnostics still resolve.
 
 ## SIMD & bounds (E0290-E0295)
 

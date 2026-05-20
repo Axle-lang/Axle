@@ -81,16 +81,16 @@ The `unreachable` terminator (panic / abort fall-through) does **not** emit a re
 
 `axle_arena_reset()` is a **bulk free**: chunks are returned to the freelist as raw bytes. The runtime has no record of what objects lived in them, so **no destructor runs**. This is intentional — it's the whole point of the arena's O(chunks) reset cost — but it means:
 
-- Classes that own an OS resource (file handle, socket, mmap, mutex, child process) **must not** be allocated in an arena. Sema rejects this when the class's destructor is non-trivial; if you bypass the check with `mut<T>` you leak the resource.
+- Classes that own an OS resource (file handle, socket, mmap, mutex, child process) **must not** be allocated in an arena. Sema rejects this when the class's destructor is non-trivial; if you bypass the check with a `mut` borrow you leak the resource.
 - For arena-allocated objects that do need cleanup, use an explicit `defer obj.close()` — `defer`s flush LIFO **before** the arena reset (see [`../runtime/destructors.md`](../runtime/destructors.md)).
-- Long-lived collections, anything threaded, anything with a non-trivial dtor → use `shared<T>`, not the arena.
+- Long-lived collections, anything threaded, anything with a non-trivial dtor → use `Shared<T>`, not the arena.
 
 This is **not** a roadmap item to fix — running per-object dtors would defeat the bulk-reset performance model. The fix is the type-system check that routes resource-owning classes away from the arena.
 
 ## Current limits
 
 - **Per-function granularity.** Reset happens at the function return that contains the `ArenaAlloc`. Nested `arena { … }` blocks (per-scope arena pinning) are not wired; tracked in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md).
-- **Per-thread.** A value produced in thread A's arena and referenced from thread B must be promoted to `shared<T>`. Sema detects the flow and either auto-promotes or rejects depending on context.
+- **Per-thread.** A value produced in thread A's arena and referenced from thread B must be re-allocated as `Shared<T>`. Sema detects the flow and either rejects the cross-thread arena reference or (planned) auto-promotes.
 
 ## Chunk layout
 

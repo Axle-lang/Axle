@@ -21,7 +21,7 @@ Auto-invoked before `free` when a `HeapAlloc`/`SharedAlloc` object is released, 
 ### Limit: arena objects
 
 Arena objects **do not** run their destructor on `axle_arena_reset` — the arena resets blindly. Any class owning an external resource must be:
-- `shared<T>` (refcount frees dtor)
+- a `Shared<T>` handle (refcount drop branch runs the dtor)
 - explicitly released via `defer ... .close()`
 - not in an arena at all
 

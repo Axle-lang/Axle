@@ -2,6 +2,23 @@
 
 For objects stored in long-lived collections, passed through `spawn`, or returned by constructors. Atomic strong refcount, 16-byte header.
 
+## Surface syntax
+
+`Shared<T>` is a **type-constructor** (capital S, not a keyword qualifier). Produce values via the constructor sugar `new shared T(...)`:
+
+```axle
+let p : Shared<Cell> = new shared Cell(42)
+let q = new shared Cell(7)              // type inferred as Shared<Cell>
+
+class Pool {
+    entries : List<Shared<Entry>>
+}
+
+fn process(cache : Shared<Cache>) { … }
+```
+
+Sema lowers `Shared<T>` to `HirType::HeapShared(T)` via `SHARED_TYPE_NAME` in [`naming.rs`](../../../../crates/axle_hir/src/naming.rs); the `new shared T(...)` form emits `HirExprKind::SharedAlloc`. The keyword `shared` is **not** an ownership qualifier (cf. [`../ownership/keywords.md`](../ownership/keywords.md) §"Shared is a type, not a qualifier").
+
 ## Layout
 
 ```
@@ -37,25 +54,37 @@ OOM in `axle_shared_alloc` raises `IllegalStateException` through the runtime ex
 
 Refcount HIR variants:
 
-| HIR variant | LLVM call |
+| HIR variant | LLVM emission |
 |---|---|
-| `HirExprKind::SharedAlloc(...)` | `axle_shared_alloc(sizeof T)` + ctor |
+| `HirExprKind::SharedAlloc(...)` | `axle_shared_alloc(sizeof T)` + ctor + RTTI stamp |
 | `HirExprKind::RefcountInc(inner)` | `axle_refcount_increment(ptr)` |
-| `HirExprKind::RefcountDec(inner)` | `axle_refcount_decrement(ptr)` |
+| `HirExprKind::RefcountDec(inner)` | `axle_refcount_decrement(ptr)` then branch on `i32 == 1` → `drop_bb { dtor? + axle_shared_free } / end_bb` |
 | `HirStmtKind::Free(ptr)` | `libc::free(ptr)` |
 
 All routed via `runtime/call_builder.rs::RuntimeCall` (see [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md)).
 
+### Drop pipeline
+
+Sema's [`transforms::drop_insertion`](../../../../crates/axle_sema/src/hir_builder/transforms/drop_insertion.rs) walks each function body and inserts `HirStmtKind::Expression(HirExprKind::RefcountDec(Local(id)))` at every scope-exit of a binding typed `HeapShared` — at block fall-through and just before `Return` / `Throw`. Bindings still read by the exit expression are skipped, so the read outlives the dec.
+
+Codegen's [`alloc::refcount::refcount_dec`](../../../../crates/axle_codegen/src/hir_codegen/alloc/refcount.rs) captures the runtime's `i32` return, compares against `1`, and emits the 4-block pattern shown above. The dtor lookup uses `TypeIndices::destructors`; `peel_class` walks `HeapShared` / `HeapOwned` / `Borrow` / `ArenaRef` wrappers to find the class `TypeId`.
+
+Limitations:
+
+- Aliasing (`let q = p` on a shared binding) is not yet wired — no `RefcountInc` is inserted at the copy site, so both bindings would dec at their respective scope-exits and the count would drop below the actual reachable references.
+- `break` / `continue` do not emit decs for bindings declared above them inside the loop body.
+- The auto-promotion of long-lived collection elements to `Shared<T>` is not implemented — users today opt in explicitly with a `Shared<T>` annotation or the `new shared T(...)` constructor.
+
 ## Cross-thread sharing
 
-`shared<T>` is safe to send across `spawn` because refcount ops are atomic. Arenas are not — a spawned task gets its own thread-local arena. A value produced in thread A's arena and referenced from thread B must be promoted to `shared<T>`; sema detects the flow.
+`Shared<T>` is safe to send across `spawn` because refcount ops are atomic. Arenas are not — a spawned task gets its own thread-local arena. A value produced in thread A's arena and referenced from thread B must be re-allocated as `Shared<T>`; sema detects the flow.
 
 ## Cycles
 
-Strong refcounting doesn't break cycles. Two `shared<T>` values that point at each other never reach refcount 0 and leak their backing storage. The user is responsible for structuring graphs to avoid purely-strong cycles (typically by breaking the back edge into an `own<T>` or a manual nullable indirection). A weak-ref or cycle-detector layer is a future addition.
+Strong refcounting doesn't break cycles. Two `Shared<T>` values that point at each other never reach refcount 0 and leak their backing storage. The user is responsible for structuring graphs to avoid purely-strong cycles (typically by breaking the back edge into an `own` move or a manual nullable indirection). A weak-ref or cycle-detector layer is a future addition.
 
 ## See also
 
-- [`../ownership/keywords.md`](../ownership/keywords.md) — `shared<T>` parametrisation
+- [`../ownership/keywords.md`](../ownership/keywords.md) — why `Shared<T>` is a type and `mut`/`own` are prefix qualifiers
 - [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — RuntimeCall builder
 - [`../runtime/destructors.md`](../runtime/destructors.md) — destructors invoked at refcount=0

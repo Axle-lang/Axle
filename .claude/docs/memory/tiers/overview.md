@@ -21,9 +21,10 @@ Codegen dispatches via [`allocator-routing.md`](../runtime/allocator-routing.md)
 ## How the tier is picked
 
 1. The user writes `let x = new Foo()` — sema emits `HirExprKind::HeapAlloc` by default.
-2. The [`escape::promote_stack_allocations`](../ownership/escape-analysis.md) pass rewrites heap allocs that don't escape into `StackAlloc`.
-3. Long-lived containers auto-promote their elements to `shared<T>` (refcount).
+2. The user writes `let x = new shared Foo()` (sugar) or `let x : Shared<Foo> = new shared Foo()` (annotated) — sema emits `HirExprKind::SharedAlloc` typed `HeapShared<Foo>`.
+3. The [`escape::promote_stack_allocations`](../ownership/escape-analysis.md) pass rewrites `HeapAlloc`s that don't escape into `StackAlloc`.
 4. The compiler emits `HirExprKind::ArenaAlloc` when context (request lifetime, frame) justifies.
+5. *Planned, not yet wired:* long-lived containers auto-promote their elements to `Shared<T>`.
 
 ## Per-tier detail
 
