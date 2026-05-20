@@ -41,10 +41,12 @@ mod instantiate;
 mod native_fn;
 mod register;
 mod synthesize;
+mod synthesize_interface;
 mod type_ref;
 
 pub(super) use instantiate::{method_substitution, substitute, try_instantiate};
 pub(super) use synthesize::synthesize;
+pub(in crate::hir_builder) use synthesize_interface::synthesize_interface;
 
 use super::ctx::LowerCtx;
 use axle_diagnostics::Span;
@@ -103,31 +105,27 @@ pub(super) fn synthesize_module_namespace(
             } else {
                 format!("{}::{}::{}", alias, suffix, export.name)
             };
-            // Walk the function's signature for any `User(name)`
-            // references. `use std;` / `use std::concurrent;` pulls
+            // Walk the function's signature for every `User(name)`
+            // reference. `use std;` / `use std::concurrent;` pulls
             // in every function the namespace covers, and many
             // touch handle classes (`File`, `Socket`, …) or
-            // interfaces (`Runnable`) the user never explicitly
-            // imported. Only functions whose every user-type
-            // reference is a synthesisable class are pulled in —
-            // anything depending on an interface / enum / type
-            // alias stays unreachable through the namespace until
-            // the user adds an explicit `use std::module::fn;`.
+            // interfaces (`Runnable`, `Closeable`). A function is
+            // reachable through the namespace iff every user-type
+            // reference resolves to a synthesisable class **or**
+            // interface in the stdlib metadata ; names that bottom
+            // out in something we can't materialise yet (enums,
+            // type aliases) keep the function reachable only
+            // through an explicit `use std::module::fn;`.
             let mut referenced_classes: Vec<String> = Vec::new();
             for p in &export.params {
                 collect_user_class_refs(p, &mut referenced_classes);
             }
             collect_user_class_refs(&export.return_type, &mut referenced_classes);
-            // Conservative for now: only pull in functions whose
-            // signature is entirely primitives / strings / arrays of
-            // primitives. Stdlib functions taking a `Runnable`,
-            // `File`, etc. transitively require class synthesis
-            // that can cascade into unresolved interface refs (see
-            // `std/concurrent::ThreadPoolExecutor.execute(Runnable)`);
-            // until class-synth handles non-class type refs
-            // gracefully, those functions stay reachable only
-            // through an explicit `use std::module::fn;`.
-            if !referenced_classes.is_empty() {
+            let all_synthesisable = referenced_classes.iter().all(|n| {
+                ctx.stdlib_meta.find_class_any_module(n).is_some()
+                    || ctx.stdlib_meta.find_interface_any_module(n).is_some()
+            });
+            if !all_synthesisable {
                 continue;
             }
             free_function::synthesize_qualified(ctx, &module_path, &export, &qualified, span);

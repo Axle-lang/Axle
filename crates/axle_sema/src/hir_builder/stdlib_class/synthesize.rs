@@ -42,48 +42,40 @@ pub(in crate::hir_builder) fn synthesize(
 
     let (own_fields, own_layout) = lower_fields(ctx, &class_export, span);
 
-    // Inherit the immediate base class's field layout when the current class
-    // declares no fields of its own — e.g. `class IOException extends Exception { }`.
-    // We synthesise the parent first (idempotent), then prepend its fields.
-    let (fields, layout) = if own_fields.is_empty() {
-        if let Some(parent_name) = class_export.extends.first() {
-            if let Some(parent_id) = synthesize(ctx, parent_name, span) {
-                let parent_layout = ctx
-                    .naming
-                    .sigs
-                    .field_layouts
-                    .get(&parent_id)
-                    .cloned()
-                    .unwrap_or_default();
-                if !parent_layout.is_empty() {
-                    // Inherited fields have no source form in the child class
-                    // declaration — attribute them to the call-site span (the
-                    // user reference that triggered synthesis) rather than the
-                    // legacy `(0, 0)` sentinel.
-                    let inherited_span = span;
-                    let mut inh_fields = Vec::with_capacity(parent_layout.len());
-                    let mut inh_layout = Vec::with_capacity(parent_layout.len());
-                    for entry in parent_layout {
-                        inh_fields.push(HirField {
-                            name: entry.name.clone(),
-                            ty: entry.ty.clone(),
-                            span: inherited_span,
-                        });
-                        inh_layout.push(entry);
-                    }
-                    (inh_fields, inh_layout)
-                } else {
-                    (own_fields, own_layout)
-                }
-            } else {
-                (own_fields, own_layout)
-            }
-        } else {
-            (own_fields, own_layout)
-        }
-    } else {
-        (own_fields, own_layout)
-    };
+    // Prepend the immediate base class's field layout regardless of
+    // whether the child declares its own fields — otherwise
+    // `class HttpException extends IOException { code: i32; }` would
+    // build a layout missing `message` / `cause` and every
+    // `e.message` read from a catch handler would hit the wrong slot.
+    // We synthesise the parent first (idempotent — `synthesize`
+    // short-circuits on `lookup_type`), copy its layout entries,
+    // then append the child's own.
+    //
+    // Inherited fields have no source form in the child class
+    // declaration — attribute them to the call-site span (the user
+    // reference that triggered synthesis) rather than a `(0, 0)`
+    // sentinel. The parent's `extends` chain has already been
+    // flattened into its own layout, so a single immediate-parent
+    // lookup gathers every ancestor field transitively.
+    let parent_id = class_export
+        .extends
+        .first()
+        .and_then(|parent_name| synthesize(ctx, parent_name, span));
+    let parent_layout = parent_id
+        .and_then(|pid| ctx.naming.sigs.field_layouts.get(&pid).cloned())
+        .unwrap_or_default();
+    let mut fields = Vec::with_capacity(parent_layout.len() + own_fields.len());
+    let mut layout = Vec::with_capacity(parent_layout.len() + own_layout.len());
+    for entry in parent_layout {
+        fields.push(HirField {
+            name: entry.name.clone(),
+            ty: entry.ty.clone(),
+            span,
+        });
+        layout.push(entry);
+    }
+    fields.extend(own_fields);
+    layout.extend(own_layout);
 
     let type_id = ctx.program.push_type(HirTypeDef::Class {
         name: class_name.to_string(),

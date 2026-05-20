@@ -46,6 +46,19 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
                         return ty;
                     }
                 }
+                // Interface fallback — stdlib functions taking an
+                // interface receiver (`ThreadPoolExecutor.execute(Runnable)`,
+                // `try-with-resources` on `Closeable`, …) reach here
+                // with `User("Runnable")` / `User("Closeable")`. Synthesise
+                // a `HirTypeDef::Interface` from `stdlib_meta.bin` so the
+                // resolution yields a real `User(TypeId)` instead of
+                // pushing `stdlib_metadata_unknown_type`.
+                if ctx.stdlib_meta.find_interface_any_module(name).is_some() {
+                    let _ = super::synthesize_interface(ctx, name, span);
+                    if let Some(ty) = ctx.naming.resolve_user_type(name) {
+                        return ty;
+                    }
+                }
                 ctx.err(SemanticError::stdlib_metadata_unknown_type(name, span));
                 HirType::Error
             }
