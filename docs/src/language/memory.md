@@ -2,10 +2,15 @@
 
 Axle has neither a garbage collector nor a user-facing borrow
 checker. The compiler decides *for you* where each object lives
-and frees it deterministically when its lifetime ends. This page
-covers everything you can rely on as a user: the tier rules, the
-ownership keywords, the compiler optimisations that touch
-allocations, and the runtime guarantees that hold underneath.
+and frees it deterministically when its lifetime ends. The one
+case where you opt in is `Shared<T>` — refcounted handles for
+cross-thread or aliased lifetime; see the dedicated
+[`Shared<T>` page](./shared.md).
+
+This page covers everything you can rely on as a user: the tier
+rules, the ownership prefixes on parameters, the compiler
+optimisations that touch allocations, and the runtime guarantees
+that hold underneath.
 
 ---
 
@@ -14,46 +19,59 @@ allocations, and the runtime guarantees that hold underneath.
 Every `new T(...)` ends up in exactly one of these tiers. You
 don't choose — the compiler proves the right one.
 
-| Tier             | When the compiler picks it                                                                                          | What "free" looks like                                                                          |
-|------------------|---------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
-| **Stack**        | The object provably never escapes its declaring scope.                                                              | Frame pop. Zero `malloc`, zero `free`.                                                          |
-| **Arena**        | The object's lifetime is bounded by a single function call.                                                         | Function exit triggers `axle_arena_reset`. **All** arena objects released in `O(chunks)` time. |
-| **Heap (owned)** | The object outlives its scope but only one owner ever holds it.                                                     | Single owner is dropped → `free`.                                                               |
-| **Shared**       | The object is reachable from multiple owners (long-lived collection, passed to `spawn`, returned from a constructor). | Atomic refcount decrement; last drop runs the destructor and frees.                             |
+| Tier             | When the compiler picks it                                                                       | What "free" looks like                                                                          |
+|------------------|--------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
+| **Stack**        | The object provably never escapes its declaring scope.                                           | Frame pop. Zero `malloc`, zero `free`.                                                          |
+| **Arena**        | The object's lifetime is bounded by a single function call.                                      | Function exit triggers `axle_arena_reset`. **All** arena objects released in `O(chunks)` time. |
+| **Heap (owned)** | The object outlives its scope but only one owner ever holds it.                                  | Single owner is dropped → `free`.                                                               |
+| **Shared**       | You wrote `new shared T(...)` (or the binding type is `Shared<T>`). Refcounted, cross-thread safe. | Atomic refcount decrement; last drop runs the destructor and frees.                            |
 
 In practice: short-lived locals → stack, intermediate
-allocations inside a function → arena, long-lived structures
-and cross-thread sharing → shared. Pure heap (owned) is the
-fallback when none of the others fits — usually because the
-class declares a destructor that cannot run from an arena.
+allocations inside a function → arena. The first three tiers are
+all compiler decisions — you write `new T()` and the right one is
+picked. The Shared tier is the one place you opt in explicitly,
+because refcounted handles cost an atomic op per copy and you
+should know when you're paying that. See
+[`Shared<T>` reference counting](./shared.md) for the full
+treatment.
 
 ---
 
 ## Ownership keywords on parameters
 
+A parameter name can carry an optional **prefix keyword** that
+declares the calling-convention contract:
+
 ```axle
 fn read   (p : Point)         : i64  { return p.x + p.y; }   // default: borrowed, read-only
-fn modify (p : mut<Point>)    : void { p.x = p.x + 1; }      // mutable in place
-fn take   (p : own<Point>)    : void { /* consumes p */ }    // takes unique ownership
-fn share  (p : shared<Point>) : void { /* refcounted */ }    // refcounted clone
+fn modify (mut p : Point)     : void { p.x = p.x + 1; }      // mutable in place
+fn take   (own p : Point)     : void { /* consumes p */ }    // takes unique ownership
+fn share  (p : Shared<Point>) : void { /* refcounted handle */ }
 ```
 
-What the compiler enforces:
+`mut` and `own` are **prefix qualifiers** (sit before the name).
+They don't change the runtime representation — a parameter still
+compiles to one pointer regardless of which keyword you used.
+Only the *contract* differs:
 
 - **Borrowed (default)** params cannot be stored, returned, or
   sent to threads — they end with the call. Because the callee
   cannot retain a borrow, allocations passed through a borrowed
   parameter are *proven not to escape the caller's frame* and
   can be stack-promoted.
-- **`mut<T>`** allows in-place mutation but does not transfer
+- **`mut`** allows in-place mutation but does not transfer
   ownership.
-- **`own<T>`** consumes the value; using it after the call is a
+- **`own`** consumes the value; using it after the call is a
   sema error.
-- **`shared<T>`** participates in refcounting; the compiler
-  inserts the inc/dec for you.
 
-You **never** annotate lifetimes, storage tiers, or `free`
-calls.
+`Shared<T>` is a **type wrapper**, not a prefix — it has a real
+runtime cost (atomic refcount, 16-byte header). It composes with
+generics like any other type (`List<Shared<Cell>>`, `Shared<Cache>`
+as a field, …). See [its dedicated page](./shared.md).
+
+You **never** annotate lifetimes, storage tiers, or `free` calls.
+The only memory-relevant annotation you can write is `Shared<T>`,
+and that's the rare opt-in case.
 
 ---
 
@@ -213,8 +231,10 @@ first.
 
 ## Common surprises
 
-- **`shared<T>` is not free.** Each refcount inc/dec is an
-  atomic op. If you can prove single ownership, prefer `own<T>`.
+- **`Shared<T>` is not free.** Each refcount inc/dec is an
+  atomic op. If you can prove single ownership, drop the `Shared`
+  wrapper and let the compiler stack- or arena-promote the
+  allocation.
 - **Arena objects do not run destructors.** If your class has
   cleanup logic (file handle, mutex, network socket), the
   compiler routes it to heap instead of arena, even if escape

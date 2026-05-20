@@ -62,7 +62,7 @@ The catalogue is organised by concern, not by phase:
 | Range          | Concern                                                                           |
 |----------------|-----------------------------------------------------------------------------------|
 | `E0001`–`E0021` | Typing, shape, naming, arity, unreachable code, missing `super(...)`, compile-time arithmetic overflow / division by zero |
-| `E0280`–`E0282` | Ownership declaration (`own<T>` consumed twice, `mut<T>` never mutated, refcount coercion) |
+| `E0280`–`E0282` | Ownership declaration (`own` consumed twice, `mut` never mutated, refcount coercion) |
 | `E0290`–`E0295` | SIMD and bounds analysis (compile-time index out of bounds, vec type misuse)      |
 | `E0501`–`E0508` | Ownership flow lattice (use-after-move, double-move, move-out-of-borrow, …)       |
 | `E0509`–`E0510` | Concurrency (`spawn` capturing a local borrow, …)                                 |
