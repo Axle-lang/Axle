@@ -21,7 +21,7 @@ fn new_emits_heap_alloc() {
     let mut ctx = LowerCtx::new();
     let point_id = TypeId::new(0);
     ctx.naming.ids.insert_type("Point".into(), point_id);
-    let e = new_expr(&mut ctx, "Point", &[int(1), int(2)], &[], sp());
+    let e = new_expr(&mut ctx, "Point", &[int(1), int(2)], &[], false, sp());
     let HirExprKind::HeapAlloc(alloc) = e.kind else {
         panic!("expected HeapAlloc node");
     };
@@ -33,7 +33,7 @@ fn new_emits_heap_alloc() {
 #[test]
 fn new_emits_error_for_unknown_type() {
     let mut ctx = LowerCtx::new();
-    let e = new_expr(&mut ctx, "Ghost", &[int(1)], &[], sp());
+    let e = new_expr(&mut ctx, "Ghost", &[int(1)], &[], false, sp());
     assert!(matches!(e.kind, HirExprKind::Error));
     assert_eq!(ctx.errors.len(), 1);
 }

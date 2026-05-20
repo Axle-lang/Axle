@@ -66,6 +66,10 @@ pub const FUTURE_TYPE_NAME: &str = "Future";
 /// form of `Future` (spawn handle for an `async` lambda body).
 pub const ASYNC_FUTURE_TYPE_NAME: &str = "AsyncFuture";
 
+/// Built-in single-arg generic wrapper: `Shared<T>` — refcounted
+/// heap pointer. Sema lowers `Shared<T>` to `HirType::HeapShared(T)`.
+pub const SHARED_TYPE_NAME: &str = "Shared";
+
 /// Return the LLVM symbol name for a class method.
 ///
 /// Uses `.` as separator (distinct from the HIR key which uses `::`).

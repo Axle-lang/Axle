@@ -232,6 +232,7 @@ fn test_expr_new() {
             class_name: "MyClass".to_string(),
             args: vec![],
             generic_args: vec![],
+            shared: false,
         },
         Span::new(0, 9),
         NodeId::new(0),

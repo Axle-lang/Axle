@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0504
-// Forwarding a borrowed binding to an `own<T>` parameter is rejected
+// Forwarding a borrowed binding to an `own name: T` parameter is rejected
 // — the caller doesn't own the value, so it can't transfer ownership.
 // The borrowed entry state comes from the default ownership kind
 // (`Borrowed`) on a plain `b: Box` parameter.
@@ -11,7 +11,7 @@ class Box {
     }
 }
 
-fn drop_it(b : own<Box>) : void {
+fn drop_it(own b : Box) : void {
     free(b);
 }
 

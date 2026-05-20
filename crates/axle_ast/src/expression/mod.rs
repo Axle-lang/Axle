@@ -140,11 +140,15 @@ pub enum ExpressionKind {
         count: Box<Expression>,
     },
 
-    /// new ClassName(args)
+    /// new ClassName(args)  /  new shared ClassName(args)
+    ///
+    /// `shared = true` selects the refcounted tier and lowers to
+    /// `HirExprKind::SharedAlloc` with type `HirType::HeapShared<T>`.
     New {
         class_name: String,
         args: Vec<Expression>,
         generic_args: Vec<AxleType>,
+        shared: bool,
     },
 
     // === Ownership & Memory ===

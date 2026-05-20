@@ -218,9 +218,9 @@ fn test_nested_function_preserves_outer_return_type() {
     assert!(result.is_ok(), "expected ok, got {:?}", result);
 }
 
-/// G2: consuming an `own<T>` parameter twice via two `own<T>`
+/// G2: consuming an `own` parameter twice via two `own`
 /// argument transfers must produce a flow-sensitive ownership
-/// error (E0501 use-after-consume). Plain reads of an `own<T>`
+/// error (E0501 use-after-consume). Plain reads of an `own`
 /// param do *not* count as consumes — the flow tracker only
 /// transitions a binding to `Consumed` when it crosses an
 /// `OwnershipKind::Owned` callee parameter (see
@@ -228,8 +228,8 @@ fn test_nested_function_preserves_outer_return_type() {
 #[test]
 fn test_owned_param_consumed_twice_rejected() {
     let result = analyze_code(
-        "fn drop(x : own<i32>) : void { } \
-         fn caller(x : own<i32>) : void { drop(x); drop(x); }",
+        "fn drop(own x : i32) : void { } \
+         fn caller(own x : i32) : void { drop(x); drop(x); }",
     );
     assert!(
         result.is_err(),
@@ -244,11 +244,11 @@ fn test_owned_param_consumed_twice_rejected() {
     );
 }
 
-/// T9: `mut<T>` parameter never mutated → diagnostic.
+/// T9: `mut` parameter never mutated → diagnostic.
 #[test]
 fn test_mut_param_never_mutated_rejected() {
-    let result = analyze_code("fn f(x : mut<i32>) : void { let a : i32 = x; }");
-    assert!(result.is_err(), "expected mut<> warning, got {:?}", result);
+    let result = analyze_code("fn f(mut x : i32) : void { let a : i32 = x; }");
+    assert!(result.is_err(), "expected mut warning, got {:?}", result);
     let errs = result.unwrap_err();
     assert!(
         errs.iter().any(|e| e.message.contains("never mutated")),
@@ -257,10 +257,10 @@ fn test_mut_param_never_mutated_rejected() {
     );
 }
 
-/// T9: `mut<T>` parameter assigned to in the body is accepted.
+/// T9: `mut` parameter assigned to in the body is accepted.
 #[test]
 fn test_mut_param_mutated_ok() {
-    let result = analyze_code("fn f(x : mut<i32>) : void { x = 42; }");
+    let result = analyze_code("fn f(mut x : i32) : void { x = 42; }");
     assert!(result.is_ok(), "expected ok, got {:?}", result);
 }
 
@@ -309,10 +309,10 @@ fn test_duplicate_param_names_emit_one_error() {
     );
 }
 
-/// G2: using an `own<T>` parameter exactly once is fine.
+/// G2: using an `own` parameter exactly once is fine.
 #[test]
 fn test_owned_param_used_once_ok() {
-    let result = analyze_code("fn take(x : own<i32>) : void { let a : i32 = x; }");
+    let result = analyze_code("fn take(own x : i32) : void { let a : i32 = x; }");
     assert!(result.is_ok(), "expected ok, got {:?}", result);
 }
 

@@ -32,10 +32,11 @@ impl Parser {
         ))
     }
 
-    /// Parse new ClassName(args)
+    /// Parse `new ClassName(args)` or `new shared ClassName(args)`.
     pub(super) fn parse_new(&mut self) -> Result<Expression, ParseError> {
         let start = self.current_span();
         self.expect(Token::New)?;
+        let shared = self.match_token(&Token::Shared);
         let class_name = self.expect_identifier()?;
         let generic_args = self.maybe_parse_type_args()?;
         let args = self.parse_call_args()?;
@@ -44,6 +45,7 @@ impl Parser {
                 class_name,
                 args,
                 generic_args,
+                shared,
             },
             start,
         ))

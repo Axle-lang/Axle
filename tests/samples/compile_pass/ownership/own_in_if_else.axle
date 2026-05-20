@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // Conditional consume on disjoint branches: each `if`/`else` branch
-// drops the `own<Box>` exactly once, so on every concrete path the
+// drops the `own b: Box` exactly once, so on every concrete path the
 // binding is consumed once. The legacy counter-based check
 // (`consume::check`, retired) was branch-blind and fired a false
 // E0280 here because it counted `free(b)` syntactically. The
@@ -14,7 +14,7 @@ class Box {
     }
 }
 
-fn drop_one_branch(b : own<Box>, cond : boolean) : void {
+fn drop_one_branch(own b : Box, cond : boolean) : void {
     if (cond) { free(b); }
     else      { free(b); }
 }

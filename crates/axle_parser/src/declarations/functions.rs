@@ -169,7 +169,12 @@ impl Parser {
         true
     }
 
-    /// Parse parameter list
+    /// Parse the comma-separated parameter list.
+    ///
+    /// Per-parameter syntax: `[mut|own] name : type`. `mut` / `own`
+    /// are calling-convention prefix qualifiers; the type position
+    /// holds an ordinary `AxleType` (refcounted handles are spelled
+    /// as the `Shared<T>` type, not as a qualifier).
     pub(crate) fn parse_parameter_list(&mut self) -> Result<Vec<Parameter>, ParseError> {
         let mut params = vec![];
 
@@ -177,15 +182,16 @@ impl Parser {
             loop {
                 let param_start = self.current_span();
 
-                // Optional `@noalias` annotation precedes the param
-                // name. Promises LLVM the pointer doesn't alias other
-                // params — the same invariant C's `restrict` enables.
+                // Optional `@noalias` annotation precedes the
+                // ownership keyword. Promises LLVM the pointer
+                // doesn't alias other params — the same invariant
+                // C's `restrict` enables.
                 let noalias = self.match_param_noalias_annotation();
 
-                // Official syntax: "name : type" or "name : ownership<type>"
+                let ownership = self.parse_ownership_prefix();
                 let name = self.expect_identifier()?;
                 self.expect(Token::Colon)?;
-                let (ownership, param_type) = self.parse_ownership_and_type()?;
+                let param_type = self.parse_type()?;
 
                 params.push(Parameter {
                     name,
@@ -204,37 +210,16 @@ impl Parser {
         Ok(params)
     }
 
-    /// Parse ownership qualifier and type: mut<T>, own<T>, shared<T>, or plain type
-    /// Returns (OwnershipKind, InnerType)
-    pub(crate) fn parse_ownership_and_type(
-        &mut self,
-    ) -> Result<(OwnershipKind, AxleType), ParseError> {
-        // Check if the next token is an ownership qualifier (mut, own, shared) followed by <
-        let is_ownership_qualifier = matches!(self.peek_ahead(1), Token::Less);
-
-        let ownership = match self.peek() {
-            Token::Mut if is_ownership_qualifier => {
-                self.advance(); // consume 'mut'
-                self.advance(); // consume '<'
-                OwnershipKind::Mutable
-            }
-            Token::Own if is_ownership_qualifier => {
-                self.advance(); // consume 'own'
-                self.advance(); // consume '<'
-                OwnershipKind::Owned
-            }
-            Token::Shared if is_ownership_qualifier => {
-                self.advance(); // consume 'shared'
-                self.advance(); // consume '<'
-                OwnershipKind::Shared
-            }
-            _ => return Ok((OwnershipKind::Borrowed, self.parse_type()?)),
-        };
-
-        // Parse the inner type
-        let inner_type = self.parse_type()?;
-        self.expect(Token::Greater)?;
-        Ok((ownership, inner_type))
+    /// Consume the optional `mut` / `own` prefix on a parameter
+    /// name. Absent prefix → default `Borrowed`.
+    fn parse_ownership_prefix(&mut self) -> OwnershipKind {
+        if self.match_token(&Token::Mut) {
+            OwnershipKind::Mutable
+        } else if self.match_token(&Token::Own) {
+            OwnershipKind::Owned
+        } else {
+            OwnershipKind::Borrowed
+        }
     }
 
     /// Parse exception list (for throws)

@@ -36,7 +36,7 @@ pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
         HirType::Error => "<type error>".into(),
         HirType::User(id) => pretty_type_id(types, *id),
         HirType::HeapOwned(inner) => format!("{}*", pretty_type(types, inner)),
-        HirType::HeapShared(inner) => format!("shared<{}>", pretty_type(types, inner)),
+        HirType::HeapShared(inner) => format!("Shared<{}>", pretty_type(types, inner)),
         HirType::Borrow(inner) => format!("&{}", pretty_type(types, inner)),
         HirType::ArenaRef(inner, _) => format!("arena<{}>", pretty_type(types, inner)),
         // `Nullable(Unit)` is only built by the `null` literal and

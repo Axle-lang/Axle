@@ -175,8 +175,10 @@ fn format_type_ref(t: &axle_hir::stdlib_metadata::HirTypeRef) -> String {
         Char => "char".into(),
         String => "string".into(),
         User(name) => name.clone(),
-        HeapOwned(inner) => format!("own<{}>", format_type_ref(inner)),
-        HeapShared(inner) => format!("shared<{}>", format_type_ref(inner)),
+        // Owning heap pointer is the default — render the bare
+        // inner so the spelling matches the source.
+        HeapOwned(inner) => format_type_ref(inner),
+        HeapShared(inner) => format!("Shared<{}>", format_type_ref(inner)),
         ArenaRef(inner) => format!("arena<{}>", format_type_ref(inner)),
         Borrow(inner) => format!("&{}", format_type_ref(inner)),
         Nullable(inner) => format!("{}?", format_type_ref(inner)),

@@ -83,8 +83,10 @@ pub fn format_type(ty: &HirType, hir: &axle_hir::HirProgram) -> String {
         Unit => "void".into(),
         String => "string".into(),
         ArenaRef(inner, _) => format!("arena<{}>", format_type(inner, hir)),
-        HeapOwned(inner) => format!("own<{}>", format_type(inner, hir)),
-        HeapShared(inner) => format!("shared<{}>", format_type(inner, hir)),
+        // Owning heap pointer is the default — render the bare
+        // inner so the spelling matches the source.
+        HeapOwned(inner) => format_type(inner, hir),
+        HeapShared(inner) => format!("Shared<{}>", format_type(inner, hir)),
         Borrow(inner) => format!("&{}", format_type(inner, hir)),
         Array { elem, size } => match size {
             axle_hir::ty::ArraySize::Static(n) => format!("[{}; {}]", format_type(elem, hir), n),

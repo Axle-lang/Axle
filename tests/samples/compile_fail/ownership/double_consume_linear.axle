@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0501
-// Two consecutive `own<Box>` argument transfers consume the same
+// Two consecutive `own b: Box` argument transfers consume the same
 // binding twice; the flow tracker transitions `b` to `Consumed`
 // after the first call and rejects the second with E0501
 // (`use_after_consume`). Replaces the legacy E0280 emitted by the
@@ -12,11 +12,11 @@ class Box {
     }
 }
 
-fn drop_box(b : own<Box>) : void {
+fn drop_box(own b : Box) : void {
     free(b);
 }
 
-fn double_drop(b : own<Box>) : void {
+fn double_drop(own b : Box) : void {
     drop_box(b);
     drop_box(b);
 }

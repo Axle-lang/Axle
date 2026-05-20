@@ -126,7 +126,7 @@ impl<'a> EscapeCollector<'a> {
         };
         match params.get(arg_index) {
             Some(OwnershipKind::Borrowed) | Some(OwnershipKind::Mutable) => false,
-            Some(OwnershipKind::Owned) | Some(OwnershipKind::Shared) | None => true,
+            Some(OwnershipKind::Owned) | None => true,
         }
     }
 }

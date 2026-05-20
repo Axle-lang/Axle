@@ -21,7 +21,7 @@ use super::ctx::{IdTable, LowerCtx, SignatureTable};
 use crate::SemanticError;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::naming::{ASYNC_FUTURE_TYPE_NAME, FUTURE_TYPE_NAME};
+use axle_hir::naming::{ASYNC_FUTURE_TYPE_NAME, FUTURE_TYPE_NAME, SHARED_TYPE_NAME};
 #[cfg(test)]
 use axle_hir::TypeId;
 use axle_hir::{ArraySize, FunctionSig, HirType};
@@ -355,6 +355,7 @@ impl<'a> ResolveCtx<'a> {
         match name {
             FUTURE_TYPE_NAME => HirType::Future(resolved_inner),
             ASYNC_FUTURE_TYPE_NAME => HirType::AsyncFuture(resolved_inner),
+            SHARED_TYPE_NAME => HirType::HeapShared(resolved_inner),
             _ => unreachable!("builtin_generic_wrapper returned Some for unknown name"),
         }
     }
@@ -416,7 +417,11 @@ fn builtin_generic_wrapper<'a>(
     generic_args: &'a [axle_ast::types::AxleType],
 ) -> Option<&'a axle_ast::types::AxleType> {
     match (name, generic_args) {
-        (n, [inner]) if n == FUTURE_TYPE_NAME || n == ASYNC_FUTURE_TYPE_NAME => Some(inner),
+        (n, [inner])
+            if n == FUTURE_TYPE_NAME || n == ASYNC_FUTURE_TYPE_NAME || n == SHARED_TYPE_NAME =>
+        {
+            Some(inner)
+        }
         _ => None,
     }
 }

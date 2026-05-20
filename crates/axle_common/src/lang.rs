@@ -22,17 +22,19 @@ pub enum Mutability {
 
 /// Ownership kind for function parameters.
 ///
-/// Inferred from qualifier syntax: `mut<T>`, `own<T>`, `shared<T>`,
-/// or default (Borrowed).
+/// Inferred from the prefix-keyword syntax in the param list:
+/// `mut name: T`, `own name: T`, or default (`name: T` = Borrowed).
+/// The three variants share the same machine representation; only
+/// the calling-convention contract differs. Refcounted handles are
+/// not an ownership kind — they are the `Shared<T>` type wrapper.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OwnershipKind {
     /// Default — read-only borrow, caller retains ownership.
     #[default]
     Borrowed,
-    /// `mut<T>` — mutable borrow, caller retains ownership.
+    /// `mut name: T` — mutable borrow, caller retains ownership.
     Mutable,
-    /// `own<T>` — ownership transfer, caller loses variable after call.
+    /// `own name: T` — ownership transfer, caller loses variable
+    /// after the call.
     Owned,
-    /// `shared<T>` — reference-counted, multi-accessor.
-    Shared,
 }
