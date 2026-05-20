@@ -5,6 +5,7 @@
 //! doc-comment. Read-only — writes through `Field` go through
 //! `assignment::lvalue` instead.
 
+use super::super::optimization::metadata::branch_weights::{self, BranchProfile};
 use super::super::ProgramCodegen;
 use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};
@@ -108,9 +109,11 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         .mcg
         .builder
         .build_is_null(recv_ptr, labels::LL_SAFE_ISNULL)?;
-    cg.mcg
+    let br = cg
+        .mcg
         .builder
         .build_conditional_branch(is_null, null_bb, load_bb)?;
+    branch_weights::attach_flipped(cg.context, br, BranchProfile::NullCheck);
 
     // Null branch — slot stays at its zero/null init; fall through.
     cg.mcg.builder.position_at_end(null_bb);

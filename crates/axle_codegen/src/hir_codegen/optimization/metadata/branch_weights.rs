@@ -8,11 +8,9 @@
 //! hot path and to seed `cold` / `hot` codegen decisions on the
 //! surrounding region.
 //!
-//! The `ExceptionUnwind` profile wires into the post-call exception
-//! polling site. The other variants (`RuntimeErrorGuard`,
-//! `LoopContinuation`, `NullCheck`) are exposed so later commits
-//! can attach them at their own sites without rewriting the
-//! encoder.
+//! `NullCheck` encodes "branch tested as `p != null`, true path is
+//! hot". Sites whose physical branch is built on `is_null` (true =
+//! null = cold) attach via [`attach_flipped`].
 
 use inkwell::context::Context;
 use inkwell::values::InstructionValue;
@@ -20,11 +18,6 @@ use inkwell::values::InstructionValue;
 /// Per-profile branch weight pair. `(true_taken, false_taken)`
 /// matches the operand order of `build_conditional_branch`.
 //
-// `ExceptionUnwind`, `RuntimeErrorGuard`, and `LoopContinuation`
-// are attached at real sites ; `NullCheck` is part of the encoder
-// surface so future narrowing-aware sites can opt in without
-// touching the metadata plumbing.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BranchProfile {
     /// Post-call `axle_has_exception` poll: the throw path is
@@ -75,6 +68,27 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
     profile: BranchProfile,
 ) {
     let (taken, not_taken) = profile.weights();
+    stamp(context, branch_inst, taken, not_taken);
+}
+
+/// Like [`attach`] but with the (true, false) weights swapped. Used
+/// at sites whose conditional was built on the inverse predicate
+/// (e.g. `is_null` where `cond=true` is the cold null path).
+pub(in crate::hir_codegen) fn attach_flipped<'ctx>(
+    context: &'ctx Context,
+    branch_inst: InstructionValue<'ctx>,
+    profile: BranchProfile,
+) {
+    let (taken, not_taken) = profile.weights();
+    stamp(context, branch_inst, not_taken, taken);
+}
+
+fn stamp<'ctx>(
+    context: &'ctx Context,
+    branch_inst: InstructionValue<'ctx>,
+    taken: u32,
+    not_taken: u32,
+) {
     let i32_ty = context.i32_type();
     let weights_node = context.metadata_node(&[
         context.metadata_string("branch_weights").into(),
@@ -111,5 +125,100 @@ mod tests {
 
         let (taken, not_taken) = BranchProfile::NullCheck.weights();
         assert!(taken > not_taken * 100, "non-null branch must be hot");
+    }
+
+    /// `attach_flipped` must IR-stamp the (true, false) pair swapped
+    /// vs `attach` for the same profile. Locks the API for sites
+    /// built on `is_null` (cold-when-true) such as `??` and `?.`.
+    #[test]
+    fn flipped_attachment_emits_inverse_weights_in_ir() {
+        use crate::Compiler;
+        use axle_common::OwnershipKind;
+        use axle_diagnostics::Span;
+        use axle_hir::{
+            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter,
+            HirProgram, HirStmt, HirStmtKind, HirType, ParamId,
+        };
+
+        let sp = Span::dummy();
+        let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "coalesce".into(),
+            params: vec![
+                HirParameter {
+                    id: ParamId::new(0),
+                    name: "p".into(),
+                    ty: HirType::Nullable(Box::new(HirType::String)),
+                    ownership: OwnershipKind::Borrowed,
+                    span: sp,
+                    noalias: false,
+                    slot_class: axle_hir::SlotClass::Direct,
+                    abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                },
+                HirParameter {
+                    id: ParamId::new(1),
+                    name: "fallback".into(),
+                    ty: HirType::String,
+                    ownership: OwnershipKind::Borrowed,
+                    span: sp,
+                    noalias: false,
+                    slot_class: axle_hir::SlotClass::Direct,
+                    abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                },
+            ],
+            return_type: HirType::String,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(HirExpr::new(
+                        HirNodeId::new(0),
+                        sp,
+                        HirType::String,
+                        HirExprKind::NullCoalesce(axle_hir::HirNullCoalesce {
+                            lhs: Box::new(HirExpr::new(
+                                HirNodeId::new(1),
+                                sp,
+                                HirType::Nullable(Box::new(HirType::String)),
+                                HirExprKind::Param(ParamId::new(0)),
+                            )),
+                            rhs: Box::new(HirExpr::new(
+                                HirNodeId::new(2),
+                                sp,
+                                HirType::String,
+                                HirExprKind::Param(ParamId::new(1)),
+                            )),
+                        }),
+                    ))),
+                    sp,
+                )],
+                sp,
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: sp,
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::String,
+            inline_hint: axle_hir::InlineHint::None,
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+
+        let ir = Compiler::new("nc")
+            .compile_hir_to_ir_str(&hir)
+            .expect("must compile");
+
+        let (taken, not_taken) = BranchProfile::NullCheck.weights();
+        let expected = format!("!\"branch_weights\", i32 {}, i32 {}", not_taken, taken);
+        assert!(
+            ir.contains(&expected),
+            "expected flipped branch_weights `{}`; IR:\n{}",
+            expected,
+            ir
+        );
     }
 }
