@@ -43,6 +43,12 @@ struct RuntimeAttrSet {
     /// Function is guaranteed to return (no infinite loops, no
     /// unbounded recursion). Pairs naturally with `nounwind`.
     willreturn: bool,
+    /// Function is on the cold path (throw / panic / abort).
+    /// LLVM lays the body off the hot icache line and skips it for
+    /// inlining unless explicitly forced. Independent of
+    /// `noreturn` — a cold helper that returns (e.g. the polling
+    /// `axle_native_throw`) still benefits.
+    cold: bool,
 }
 
 /// Per-symbol catalogue. Entries are matched by `==` against the
@@ -98,6 +104,32 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         RuntimeAttrSet {
             nounwind: true,
             noreturn: true,
+            cold: true,
+            ..STUB
+        },
+    ),
+    (
+        sym::THROW,
+        RuntimeAttrSet {
+            nounwind: true,
+            cold: true,
+            ..STUB
+        },
+    ),
+    (
+        sym::NATIVE_THROW,
+        RuntimeAttrSet {
+            nounwind: true,
+            cold: true,
+            ..STUB
+        },
+    ),
+    (
+        sym::PANIC_MSG,
+        RuntimeAttrSet {
+            nounwind: true,
+            noreturn: true,
+            cold: true,
             ..STUB
         },
     ),
@@ -184,6 +216,7 @@ const STUB: RuntimeAttrSet = RuntimeAttrSet {
     nofree: false,
     nosync: false,
     willreturn: false,
+    cold: false,
 };
 
 /// Apply the catalogued attribute set for `symbol`. No-op when the
@@ -217,6 +250,9 @@ fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: Run
     }
     if set.returns_noalias {
         attr::api::add_return_enum(context, fn_val, attr::names::RET_NOALIAS);
+    }
+    if set.cold {
+        attr::api::add_fn_enum(context, fn_val, attr::names::FN_COLD);
     }
 }
 
@@ -258,6 +294,27 @@ mod tests {
             .expect("unhandled in catalog");
         assert!(u.noreturn);
         assert!(u.nounwind);
+    }
+
+    /// Every exception / abort path is cold — LLVM can then keep
+    /// the bodies off the hot icache lines. Regression-locked here
+    /// so a future entry that mirrors one of these helpers can't
+    /// silently drop the flag.
+    #[test]
+    fn exception_paths_are_cold() {
+        for s in &[
+            sym::UNHANDLED_EXCEPTION,
+            sym::THROW,
+            sym::NATIVE_THROW,
+            sym::PANIC_MSG,
+        ] {
+            let entry = CATALOG
+                .iter()
+                .find(|(name, _)| name == s)
+                .map(|(_, a)| *a)
+                .unwrap_or_else(|| panic!("catalog missing entry for {}", s));
+            assert!(entry.cold, "{} must carry the `cold` attribute", s);
+        }
     }
 
     #[test]

@@ -530,11 +530,14 @@ Three high-value annotations missing from codegen's emission path:
   alias scope on distinct `calloc` / `arena_alloc` results so LLVM
   can vectorise loops over independent buffers without falling
   back to runtime checks. Expected +1–3% on matmul / GEMV.
-- **`cold` attribute on exception-path functions** (B-5). Stamp
-  `axle_native_throw`, every `__axle_unwind_*`,
-  `axle_unhandled_exception`, and any user fn provably terminating
-  in an unconditional throw. Lets LLVM lay out hot/cold paths
-  separately.
+- **`cold` attribute on user fns ending in an unconditional
+  throw** (B-5). The runtime helpers are stamped today via the
+  `runtime_attrs` catalog (`axle_unhandled_exception`,
+  `__axle_throw`, `axle_native_throw`, `axle_panic_msg`).
+  Remaining work : sema populates
+  `HirProgram.cold_functions: HashSet<FunctionId>` for user
+  fns whose body terminates in `throw`, codegen stamps via the
+  same `FN_COLD` attribute name in `functions/declare.rs`.
 - **`nofree` on user functions provably non-freeing** (B-7). New
   sema analysis : a function is `nofree` iff its transitive callee
   set contains no `axle_arena_reset`, no `axle_shared_free`, no

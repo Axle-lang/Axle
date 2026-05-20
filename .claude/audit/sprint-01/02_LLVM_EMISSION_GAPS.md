@@ -433,13 +433,16 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Sites** : `functions/declare.rs:76-78` (déjà pose `readnone` quand purity=`Pure`). Étendre aux autres niveaux.
 - **HIR data** : `HirProgram.purity[fid].memory_effect: MemoryEffect` (placeholder à étendre).
 
-#### B-5 — 🟥 🟠 `cold` sur exception-ctor / throw paths
+#### B-5 — 🟧 🟠 `cold` sur exception-ctor / throw paths
 
 - **Niveau** : -O2+.
-- **Sites** :
-  - Toute fn qui throw inconditionnellement (raise IOException, etc.) → `cold`.
-  - `__axle_throw`, `axle_unhandled_exception` runtime helpers.
-- **HIR data** : `HirProgram.cold_functions: HashSet<FunctionId>` (à ajouter, sema détecte via "fn body = throw").
+- **Status** : runtime helpers stamped via `optimization/attrs/runtime_attrs.rs::CATALOG` — `axle_unhandled_exception`, `__axle_throw`, `axle_native_throw`, `axle_panic_msg` carry `cold`. Test
+  `exception_paths_are_cold` regression-locks the set.
+- **Reste open** : user-fn detection. Sema must populate
+  `HirProgram.cold_functions: HashSet<FunctionId>` (a fn whose
+  body unconditionally raises gets the flag). Codegen reads
+  the set in `functions/declare.rs` and stamps via the same
+  `FN_COLD` attribute name.
 
 #### B-6 — 🟥 🟡 `hot` sur fns marquées `@hot` ou détectées PGO
 

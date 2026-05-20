@@ -23,6 +23,10 @@ pub const FN_READONLY: &str = "readonly";
 pub const FN_WRITEONLY: &str = "writeonly";
 pub const FN_INLINEHINT: &str = "inlinehint";
 pub const FN_ALWAYSINLINE: &str = "alwaysinline";
+/// Hint to LLVM that the function is rarely executed — typically
+/// the throw / panic / abort path. Drives cold-path block layout
+/// (off the hot icache line) and discourages inlining.
+pub const FN_COLD: &str = "cold";
 
 // ── Parameter-position enum attributes ───────────────────────────────────────
 pub const PARAM_NONNULL: &str = "nonnull";
