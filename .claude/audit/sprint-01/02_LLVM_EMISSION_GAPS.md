@@ -838,10 +838,16 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Niveau** : cosmétique.
 - **Use case** : embed axle compiler version in object files. Permet `axle version` à introspecter un binaire.
 
-#### F-9 — 🟥 🟠 `private linkage` sur strings + module-internal helpers
+#### F-9 — 🟧 🟠 `private linkage` sur strings + module-internal helpers
 
 - **Niveau** : -O1+ + binary size.
-- **Voir F-3**.
+- **Status** : strings closed. `expr/leaves/string_literal.rs::mark_string_global`
+  now stamps the full triple `private` + `constant` +
+  `unnamed_addr`, letting lld fold equal-content globals across
+  TUs and drop the symbol table entries entirely. Module-internal
+  helpers still default to `External` linkage ; tightening them
+  to `Internal` is gated on the stdlib-bitcode-vs-user-build flag
+  (cf. E-4).
 
 #### F-10 — 🟥 🟡 Const folding des sizeof via `ConstantExpr` plutôt que numérique pre-computed
 

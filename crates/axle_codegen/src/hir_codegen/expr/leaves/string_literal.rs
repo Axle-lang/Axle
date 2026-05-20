@@ -17,6 +17,7 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use inkwell::module::Linkage;
 use inkwell::values::UnnamedAddress;
 use inkwell::values::{BasicValueEnum, GlobalValue, PointerValue};
 
@@ -59,13 +60,23 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 }
 
 /// Tighten every interned string global to `private constant
-/// unnamed_addr`. `build_global_string_ptr` already gives us
-/// `internal` linkage by default, but neither the constant flag nor
-/// `unnamed_addr` are set — together they let lld fold equal-content
-/// globals across translation units (measurable drop in release
-/// binary size, especially on string-heavy programs).
+/// unnamed_addr`. The triple :
+///
+/// - `set_constant(true)` — the byte sequence never mutates after
+///   init, so LLVM can hoist loads out of loops and skip alias
+///   analysis on the global.
+/// - `set_linkage(Private)` — the global is invisible to the
+///   linker's symbol table. `private` is strictly tighter than
+///   the default `internal` `build_global_string_ptr` ships ;
+///   it lets lld drop the symbol table entry entirely.
+/// - `set_unnamed_address(Global)` — semantically the global has
+///   no identity, only contents. Lets lld fold equal-content
+///   globals across translation units even when the post-LTO
+///   linker sees multiple copies (string-heavy programs see a
+///   measurable binary-size drop).
 fn mark_string_global(global: GlobalValue<'_>) {
     global.set_constant(true);
+    global.set_linkage(Linkage::Private);
     global.set_unnamed_address(UnnamedAddress::Global);
 }
 
