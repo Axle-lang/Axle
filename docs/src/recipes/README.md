@@ -1,0 +1,36 @@
+# Recipes
+
+Task-oriented examples. Each page focuses on one theme and shows
+patterns you can paste into a `.axle` file and run.
+
+If you're new, read the [Language tour](../language/tour.md) and
+[Conventions](../language/conventions.md) first — they cover the
+shape of the language and the style every recipe assumes.
+
+## Index
+
+| Recipe | What you'll learn |
+|---|---|
+| [Multithreading](./multithreading.md) | `spawn` / `await` / `Shared<T>` / `synchronized` |
+| [Concurrency primitives](./concurrency-primitives.md) | atomics, locks, channels, latches, semaphores |
+| [Collections](./collections.md) | `ArrayList`, `HashMap`, `HashSet`, iteration patterns |
+| [Error handling](./error-handling.md) | `try` / `catch` / `throw`, `defer`, custom exceptions |
+| [Object-oriented programming](./oop.md) | classes, inheritance, interfaces, generics |
+| [Files and I/O](./io-files.md) | `File`, `BufferedReader` / `Writer`, streams |
+| [Strings and text](./strings-text.md) | string ops, `StringBuilder`, parsing, regex, JSON |
+| [Numeric and time](./numeric-time.md) | `Math`, `Random`, `LocalDateTime`, timestamps |
+| [CLI tools and system](./cli-system.md) | argv, env, paths, child processes, logging |
+
+## How to read these
+
+Every example is a self-contained snippet. Where it would compile
+as a full program, it's shown as a `fn main() : i32`. Where it
+illustrates a method or class fragment, just paste it into a
+larger program.
+
+Throws clauses are listed when they're non-obvious — the compiler
+will tell you if you miss one.
+
+Most examples don't show error handling for `IOException` /
+`IndexOutOfBoundsException` etc. ; in real code, propagate or
+catch them per [error-handling.md](./error-handling.md).

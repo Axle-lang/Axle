@@ -1,0 +1,349 @@
+# Collections
+
+`std/collections` ships three generic containers — `ArrayList<T>`,
+`HashMap<K, V>`, `HashSet<T>` — backed by Rust's `Vec` / `HashMap` /
+`HashSet` for cache-friendly performance. The four monomorphisation
+dimensions are `i32` / `i64` / `f64` / `string` ; user classes
+collapse to `i32` handles at the runtime ABI.
+
+## `ArrayList<T>` — dynamic array
+
+```axle
+use std::collections::ArrayList;
+
+fn main() : i32 throws IndexOutOfBoundsException {
+    let list : ArrayList<i32> = new ArrayList<i32>();
+    list.add(10);
+    list.add(20);
+    list.add(30);
+
+    if (list.size() != 3)       { return 1; }
+    if (list.get(0) != 10)      { return 2; }
+    if (!list.contains(20))     { return 3; }
+
+    list.set(1, 200);
+    let removed : i32 = list.removeAt(0);       // returns 10
+    if (removed != 10)          { return 4; }
+    if (list.size() != 2)       { return 5; }
+
+    list.clear();
+    if (!list.isEmpty())        { return 6; }
+    return 0;
+}
+```
+
+API surface :
+
+| Method | Effect |
+|---|---|
+| `add(v)` | append |
+| `get(i)` | indexed read (throws `IndexOutOfBoundsException`) |
+| `set(i, v)` | indexed write, returns old value |
+| `removeAt(i)` | delete at index, returns removed value |
+| `indexOf(v)` | first index of `v`, or `-1` |
+| `contains(v)` | membership query |
+| `size()` / `isEmpty()` | size queries |
+| `clear()` | empties the list |
+
+### Iteration
+
+```axle
+fn sum(list : ArrayList<i64>) : i64 throws IndexOutOfBoundsException {
+    let total : i64 = 0;
+    let i : i32 = 0;
+    while (i < list.size()) {
+        total = total + list.get(i);
+        i = i + 1;
+    }
+    return total;
+}
+```
+
+`for (x of list) { … }` syntax does not work over user collection
+types today — explicit index loops are the idiom.
+
+### Building from a range
+
+```axle
+fn fibs(n : i32) : ArrayList<i64> {
+    let out : ArrayList<i64> = new ArrayList<i64>();
+    let a : i64 = 0;
+    let b : i64 = 1;
+    for (i of 0..n) {
+        out.add(a);
+        let next : i64 = a + b;
+        a = b;
+        b = next;
+    }
+    return out;
+}
+```
+
+### Filtering / mapping
+
+No combinator API — write the loop :
+
+```axle
+fn evens(list : ArrayList<i32>) : ArrayList<i32> throws IndexOutOfBoundsException {
+    let out : ArrayList<i32> = new ArrayList<i32>();
+    let i : i32 = 0;
+    while (i < list.size()) {
+        let v : i32 = list.get(i);
+        if (v % 2 == 0) { out.add(v); }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn squared(list : ArrayList<i32>) : ArrayList<i32> throws IndexOutOfBoundsException {
+    let out : ArrayList<i32> = new ArrayList<i32>();
+    let i : i32 = 0;
+    while (i < list.size()) {
+        out.add(list.get(i) * list.get(i));
+        i = i + 1;
+    }
+    return out;
+}
+```
+
+## `HashMap<K, V>` — key → value
+
+```axle
+use std::collections::HashMap;
+use std::lang::NoSuchElementException;
+
+fn main() : i32 throws NoSuchElementException {
+    let scores : HashMap<string, i32> = new HashMap<string, i32>();
+    scores.put("alice", 90);
+    scores.put("bob", 85);
+    scores.put("carol", 92);
+
+    if (scores.size() != 3)              { return 1; }
+    if (!scores.containsKey("alice"))    { return 2; }
+    if (scores.get("alice") != 90)       { return 3; }
+
+    scores.put("alice", 95);                    // overwrite
+    if (scores.get("alice") != 95)       { return 4; }
+
+    let existed : boolean = scores.remove("bob");
+    if (!existed)                         { return 5; }
+    if (scores.containsKey("bob"))        { return 6; }
+
+    return 0;
+}
+```
+
+API surface :
+
+| Method | Effect |
+|---|---|
+| `put(k, v)` | insert or overwrite |
+| `get(k)` | lookup ; throws `NoSuchElementException` if absent |
+| `containsKey(k)` | membership query |
+| `remove(k)` | delete ; returns `true` if it existed |
+| `size()` / `isEmpty()` | size queries |
+| `clear()` | empties the map |
+
+### Avoiding `NoSuchElementException` on lookup
+
+Always check `containsKey` first when the key may be absent :
+
+```axle
+fn lookup(map : HashMap<string, i32>, key : string) : i32 {
+    if (!map.containsKey(key)) {
+        return -1;                              // sentinel
+    }
+    try {
+        return map.get(key);
+    } catch (NoSuchElementException e) {
+        return -1;                              // unreachable in practice
+    }
+}
+```
+
+The `try { get(key) }` form is the alternative if you want to
+distinguish "absent" from "present but maps to -1".
+
+### Counting word frequencies
+
+```axle
+use std::collections::HashMap;
+use std::lang::NoSuchElementException;
+
+fn wordCount(words : ArrayList<string>) : HashMap<string, i32>
+    throws IndexOutOfBoundsException, NoSuchElementException
+{
+    let counts : HashMap<string, i32> = new HashMap<string, i32>();
+    let i : i32 = 0;
+    while (i < words.size()) {
+        let w : string = words.get(i);
+        if (counts.containsKey(w)) {
+            counts.put(w, counts.get(w) + 1);
+        } else {
+            counts.put(w, 1);
+        }
+        i = i + 1;
+    }
+    return counts;
+}
+```
+
+### `HashMap<i64, T>` — integer keys for caches
+
+```axle
+use std::collections::HashMap;
+
+class Session { token : string, /* … */ }
+
+fn lookupSession(cache : HashMap<i64, Session>, id : i64) : boolean {
+    return cache.containsKey(id);
+}
+```
+
+## `HashSet<T>` — unique values
+
+```axle
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let seen : HashSet<string> = new HashSet<string>();
+    let added1 : boolean = seen.add("alpha");      // true — new entry
+    let added2 : boolean = seen.add("alpha");      // false — duplicate
+    let added3 : boolean = seen.add("beta");       // true
+
+    if (seen.size() != 2)               { return 1; }
+    if (!seen.contains("alpha"))        { return 2; }
+    if (seen.contains("gamma"))         { return 3; }
+
+    let removed : boolean = seen.remove("alpha");
+    if (!removed)                        { return 4; }
+    if (seen.size() != 1)               { return 5; }
+
+    return 0;
+}
+```
+
+API surface :
+
+| Method | Effect |
+|---|---|
+| `add(v)` | insert ; returns `true` if new |
+| `remove(v)` | delete ; returns `true` if it existed |
+| `contains(v)` | membership query |
+| `size()` / `isEmpty()` | size queries |
+| `clear()` | empties the set |
+
+### Deduplicating an `ArrayList`
+
+```axle
+fn unique(list : ArrayList<string>) : ArrayList<string>
+    throws IndexOutOfBoundsException
+{
+    let seen : HashSet<string> = new HashSet<string>();
+    let out  : ArrayList<string> = new ArrayList<string>();
+    let i : i32 = 0;
+    while (i < list.size()) {
+        let v : string = list.get(i);
+        if (seen.add(v)) {
+            out.add(v);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+```
+
+`seen.add(v)` returns `true` exactly when `v` is being inserted
+for the first time — combine with an `ArrayList` to keep insertion
+order.
+
+## Collections of user classes
+
+User class types are passed as `i32` handles at the runtime ABI :
+
+```axle
+class Task {
+    id   : i32,
+    body : string,
+    constructor(id : i32, body : string) {
+        this.id = id;
+        this.body = body;
+    }
+}
+
+fn main() : i32 throws IndexOutOfBoundsException {
+    let tasks : ArrayList<Task> = new ArrayList<Task>();
+    tasks.add(new Task(1, "first"));
+    tasks.add(new Task(2, "second"));
+
+    let t : Task = tasks.get(0);
+    return t.id;                                 // 1
+}
+```
+
+Lifetime : the `ArrayList` keeps a strong reference (heap or shared
+depending on construction) ; entries stay alive until the list is
+cleared, the entry is removed, or the list itself is dropped.
+
+## Building a small index
+
+```axle
+class Index {
+    byId   : HashMap<i64, string>,
+    byName : HashMap<string, i64>,
+
+    constructor() {
+        this.byId   = new HashMap<i64, string>();
+        this.byName = new HashMap<string, i64>();
+    }
+
+    fn add(id : i64, name : string) : void {
+        this.byId.put(id, name);
+        this.byName.put(name, id);
+    }
+
+    fn lookupById(id : i64) : string throws NoSuchElementException {
+        return this.byId.get(id);
+    }
+
+    fn lookupByName(name : string) : i64 throws NoSuchElementException {
+        return this.byName.get(name);
+    }
+}
+```
+
+Keep the two maps in sync on every `add` — the type system can't
+enforce the invariant, so wrap mutation in a single helper.
+
+## Choosing the right container
+
+| Pattern | Container |
+|---|---|
+| ordered list, access by position | `ArrayList<T>` |
+| set membership, dedup | `HashSet<T>` |
+| key → value lookup | `HashMap<K, V>` |
+| both ordered AND set semantics | `ArrayList<T>` + `HashSet<T>` parallel |
+| fixed compile-time size | `T[N]` (built-in fixed array) |
+| count occurrences | `HashMap<T, i32>` |
+
+## Fixed arrays — built-in, no `use` needed
+
+```axle
+fn main() : i32 throws IndexOutOfBoundsException {
+    let buf : i32[16] = i32[16](0);              // 16 zeros
+    buf[0] = 7;
+    buf[15] = 42;
+    return buf[0] + buf[15];                     // 49
+}
+```
+
+Fixed arrays live on the stack when small, otherwise on the heap
+via the same escape rules as classes. Use them when the size is
+known at compile time ; reach for `ArrayList<T>` when the size
+grows dynamically.
+
+## See also
+
+- [`std/collections` reference](../stdlib/reference/collections.md)
+- [Strings & text](./strings-text.md) — `StringBuilder` is a related buffer type
+- [Memory patterns](./memory-patterns.md) — when collections go on shared / heap / arena

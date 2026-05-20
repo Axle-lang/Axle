@@ -1,0 +1,395 @@
+# Strings and text
+
+`string` is a built-in immutable UTF-8 type. The full operator and
+method surface lives in `std/text` — the most-used members are
+auto-imported, so basic operations need no `use`.
+
+## Equality and ordering
+
+```axle
+let a : string = "hello";
+let b : string = "Hello";
+
+if (a.equals(b))                  { /* false */ }
+if (a.equalsIgnoreCase(b))        { /* true  */ }
+
+let cmp : i32 = a.compare(b);     // <0, 0, >0 — lexicographic, byte-order
+```
+
+**Never use `==` on strings** for value comparison — it compares
+pointer identity, not content. Always use `equals` /
+`equalsIgnoreCase`.
+
+## Length and emptiness
+
+```axle
+let s : string = "héllo";
+
+let n : i32 = s.length();                       // 6 bytes (UTF-8 — `é` = 2)
+if (s.isEmpty()) { /* false */ }
+if ("   ".isBlank())   { /* true — only whitespace */ }
+```
+
+`length()` returns the **byte** count, not the codepoint count.
+For codepoint iteration, see "Character access" below.
+
+## Slicing
+
+```axle
+let s : string = "hello world";
+
+let hello : string = s.substring(0, 5);          // "hello" — [start, end)
+let rest  : string = s.substringFrom(6);         // "world"
+```
+
+Both throw `IndexOutOfBoundsException` on out-of-range indices.
+
+## Trimming and case
+
+```axle
+"  hello  ".trim()        // "hello"
+"  hello  ".trimStart()   // "hello  "
+"  hello  ".trimEnd()     // "  hello"
+
+"AxLe".toLowerCase()      // "axle"
+"AxLe".toUpperCase()      // "AXLE"
+```
+
+## Search
+
+```axle
+let path : string = "/usr/local/bin/axle";
+
+path.startsWith("/usr")                // true
+path.endsWith("/axle")                 // true
+path.contains("local")                 // true
+path.indexOf("/")                      // 0     (first match)
+path.lastIndexOf("/")                  // 14    (last match)
+path.indexOf("nope")                   // -1    (sentinel)
+```
+
+`indexOf` / `lastIndexOf` return `-1` when the substring is absent.
+
+## Transformation
+
+```axle
+"hello, world".replace(",", ";")       // "hello; world"
+"ab".repeat(3)                         // "ababab"
+"hello".reverse()                      // "olleh"   (codepoint-aware reverse)
+```
+
+`replace` substitutes every occurrence. There's no
+"first-only" variant — use `indexOf` + slicing if needed.
+
+## Character access
+
+`charAt(i)` returns the **codepoint** at byte index `i`, or `-1`
+if `i` is past the end :
+
+```axle
+let s : string = "AB";
+let a : i32 = s.charAt(0);                       // 65
+let b : i32 = s.charAt(1);                       // 66
+let z : i32 = s.charAt(2);                       // -1
+```
+
+To iterate **codepoints** (not bytes) safely, walk via `charAt`
+and your own index — UTF-8 boundary handling is up to you today.
+
+## Padding
+
+```axle
+"42".padStart(5, 48)                              // "00042" (48 = '0')
+"42".padEnd(5, 32)                                // "42   " (32 = space)
+```
+
+The pad character is a Unicode codepoint (`i32`).
+
+## Parsing
+
+```axle
+use std::lang::ParseException;
+
+fn readNumbers() : i32 throws ParseException {
+    let n   : i32     = std::text::parseI32("42");
+    let big : i64     = std::text::parseI64("1234567890123");
+    let f   : f64     = std::text::parseF64("3.14");
+    let b   : boolean = std::text::parseBool("true");
+    return n;
+}
+```
+
+`parseXxx(s)` throws `ParseException` if `s` doesn't represent a
+value of the target type.
+
+## Conversion to string
+
+```axle
+let n : i32     = 42;
+let f : f64     = 3.14;
+let b : boolean = true;
+
+let s1 : string = n as string;                    // "42"
+let s2 : string = f as string;                    // "3.14"
+let s3 : string = b as string;                    // "true"
+```
+
+The cast goes through the equivalent of `__i32ToString` /
+`__f64ToString` / `__boolToString` — same output format as Java.
+
+## Concatenation
+
+`+` on strings is left-to-right concat :
+
+```axle
+let name : string = "Alice";
+let id   : i32    = 7;
+let line : string = "user " + name + " id=" + (id as string);
+// "user Alice id=7"
+```
+
+`+` with a mixed left-side primitive **does** work : the left
+operand is stringified when one operand is `string`.
+
+```axle
+let n  : i32    = 42;
+let s  : string = "n=" + n;                       // "n=42"
+let s2 : string = n + " is the answer";           // "42 is the answer"
+```
+
+Caveat — for long iterative concat, use `StringBuilder` :
+
+## Building strings — `StringBuilder`
+
+```axle
+use std::text::StringBuilder;
+
+fn buildCsv(rows : ArrayList<i32>) : string throws IndexOutOfBoundsException {
+    let sb : StringBuilder = new StringBuilder();
+    let i : i32 = 0;
+    while (i < rows.size()) {
+        if (i > 0) { sb.append(","); }
+        sb.appendI32(rows.get(i));
+        i = i + 1;
+    }
+    return sb.toString();
+}
+```
+
+API surface :
+
+| Method | Effect |
+|---|---|
+| `append(s)` | append a string |
+| `appendChar(c)` | append a codepoint (`i32`) |
+| `appendI32(v)` / `appendI64(v)` | append an int |
+| `appendF64(v)` | append a float |
+| `appendBool(v)` | append `"true"` / `"false"` |
+| `length()` / `isEmpty()` | size queries |
+| `toString()` | freeze into an immutable `string` |
+| `clear()` | reset the buffer for reuse |
+| `reverse()` | in-place reverse |
+
+All `append*` methods return `this` so you can chain :
+
+```axle
+let s : string = new StringBuilder()
+    .append("[")
+    .appendI32(42)
+    .append(", ")
+    .appendF64(3.14)
+    .append("]")
+    .toString();
+```
+
+`StringBuilder` is O(n) for n total characters ; iterative `+`
+on `string` is O(n²). Use the builder for loops with more than a
+handful of iterations.
+
+## JSON
+
+```axle
+use std::text::json;
+
+fn buildPayload(name : string, age : i32) : string {
+    let sb : StringBuilder = new StringBuilder();
+    sb.append("{\"name\":");
+    sb.append(json::jsonQuoteString(name));     // produces `"Alice"` with quotes
+    sb.append(",\"age\":");
+    sb.appendI32(age);
+    sb.append("}");
+    return sb.toString();
+}
+
+fn isValid(payload : string) : boolean {
+    return json::jsonValidate(payload);
+}
+```
+
+`std/text/json` exposes :
+- `jsonValidate(text)` — `true` iff `text` is valid JSON.
+- `jsonQuoteString(s)` — wraps `s` in JSON-escaped quotes
+  (`"hi"` → `"hi"` with quotes ; embedded `"` becomes `\"`).
+- `jsonEscapeString(s)` — escapes `"` / `\` / control chars without
+  adding outer quotes.
+- `jsonI64ToString(v)` / `jsonF64ToString(v)` — JSON-compliant
+  numeric formatting (`NaN` / `Inf` → `"null"`).
+
+No high-level parser today — for value extraction, use a regex or
+the upcoming object/array iteration API (see `std/text/json`
+reference for the in-development surface).
+
+## Regex
+
+```axle
+use std::text::regex;
+
+fn extractDigits(s : string) : string {
+    // Replace anything that's not a digit with empty.
+    return regex::regexReplaceAll(s, "[^0-9]", "");
+}
+
+fn matches(s : string, pattern : string) : boolean {
+    return regex::regexMatches(s, pattern);     // anchored
+}
+
+fn find(s : string, pattern : string) : string {
+    return regex::regexFind(s, pattern);        // first match, "" if none
+}
+```
+
+Regex syntax follows Rust's `regex` crate (PCRE-like, but no
+backreferences or lookaround). Patterns are compiled per-call ;
+for hot loops, see the `regexCompile` / cached-pattern API in the
+full reference.
+
+## Encoding helpers
+
+```axle
+use std::text::encoding;
+
+let bytes : string = encoding::base64Encode("Hello");
+let plain : string = encoding::base64Decode(bytes);     // "Hello"
+
+let hex : string = encoding::hexEncode("AB");           // "4142"
+```
+
+## URLs
+
+```axle
+use std::text::url;
+
+let escaped : string = url::urlEncode("hello world&foo=bar");
+// "hello%20world%26foo%3Dbar"
+
+let raw : string = url::urlDecode("a%20b");
+// "a b"
+```
+
+## Hashing
+
+```axle
+use std::text::hashing;
+
+let h : i32 = hashing::hash32("hello");          // Java-compatible 31-poly hash
+```
+
+For cryptographic hashes, see `std/text/checksum`.
+
+## Patterns
+
+### Splitting
+
+There's no built-in `split` today. Pattern :
+
+```axle
+fn split(s : string, sep : string) : ArrayList<string> throws IndexOutOfBoundsException {
+    let parts : ArrayList<string> = new ArrayList<string>();
+    let cur   : i32 = 0;
+    let sepN  : i32 = sep.length();
+
+    while (true) {
+        let next : i32 = s.indexOf(sep);        // searches from 0 each time — replace with a smarter search
+        if (next < 0) {
+            parts.add(s.substringFrom(cur));
+            break;
+        }
+        parts.add(s.substring(cur, next));
+        cur = next + sepN;
+        // re-slice s from cur — see real implementation in std/text in future versions
+        break;                                  // sketch only — needs cur-relative indexOf
+    }
+    return parts;
+}
+```
+
+The native split helpers are scheduled for `std/text` ; until then,
+use regex or the helper pattern above.
+
+### Joining
+
+```axle
+fn join(parts : ArrayList<string>, sep : string) : string
+    throws IndexOutOfBoundsException
+{
+    let sb : StringBuilder = new StringBuilder();
+    let i : i32 = 0;
+    while (i < parts.size()) {
+        if (i > 0) { sb.append(sep); }
+        sb.append(parts.get(i));
+        i = i + 1;
+    }
+    return sb.toString();
+}
+```
+
+### Formatting numbers with padding
+
+```axle
+fn formatI32Padded(v : i32, width : i32) : string {
+    return (v as string).padStart(width, 48);    // 48 = '0'
+}
+```
+
+## Common pitfalls
+
+### `==` instead of `equals`
+
+```axle
+let a : string = "hello";
+let b : string = "hello";
+if (a == b) { /* may be false depending on interning */ }
+```
+
+Use `a.equals(b)`.
+
+### Mixing `length()` and codepoints
+
+```axle
+let s : string = "café";
+let n : i32 = s.length();                        // 5 — `é` is 2 bytes !
+```
+
+`length()` is byte count. If you need codepoint count, walk via
+`charAt` until you hit `-1` — there's no direct codepoint-length
+method yet.
+
+### Iterative `+` in a loop
+
+```axle
+// BAD — quadratic.
+let s : string = "";
+for (i of 0..1000) { s = s + " " + (i as string); }
+
+// GOOD — linear.
+let sb : StringBuilder = new StringBuilder();
+for (i of 0..1000) { sb.append(" ").appendI32(i); }
+let s : string = sb.toString();
+```
+
+## See also
+
+- [`std/text` reference](../stdlib/reference/text.md) — full string surface
+- [`std/text/json` reference](../stdlib/reference/text_json.md) — JSON helpers
+- [`std/text/regex` reference](../stdlib/reference/text_regex.md) — regex API
+- [Collections § HashMap word counter](./collections.md) — practical string keys
