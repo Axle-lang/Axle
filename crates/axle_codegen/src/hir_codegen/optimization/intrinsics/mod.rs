@@ -8,3 +8,4 @@
 pub mod assume;
 pub mod fast_math;
 pub mod lifetime;
+pub mod memcpy_inline;

@@ -200,6 +200,20 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
             )?
         }
     };
+    // Small constant-size copies route through `@llvm.memcpy.inline`
+    // so LLVM lowers them to a fixed load+store sequence rather than
+    // a libc memcpy call. Larger / dynamic sizes fall back to the
+    // regular intrinsic where LLVM's own heuristics pick the form.
+    use super::super::optimization::intrinsics::memcpy_inline::{
+        emit_memcpy_inline, MEMCPY_INLINE_MAX_BYTES,
+    };
+    if let Some(n) = total_bytes.get_zero_extended_constant() {
+        if n > 0 && n <= MEMCPY_INLINE_MAX_BYTES {
+            emit_memcpy_inline(cg, dst_ptr, src_ptr, n, align)?;
+            cg.invalidate_loads_through_buffer();
+            return Ok(());
+        }
+    }
     cg.mcg
         .builder
         .build_memcpy(dst_ptr, align, src_ptr, align, total_bytes)?;
