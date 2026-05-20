@@ -25,7 +25,7 @@ use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 /// Entry point for `HirStmtKind::ArrayFill`. Sema guarantees `value`
 /// is byte-replicable for `elem_ty` and `dst.ty` is pointer-like.
-pub(in crate::hir_codegen) fn array_fill<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn lower_array_fill<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     af: &HirArrayFillStmt,
 ) -> Result<(), CodegenError> {
@@ -38,7 +38,7 @@ pub(in crate::hir_codegen) fn array_fill<'ctx, 'hir>(
 /// receivers are pointer-like and share the same element type. The
 /// same-SSA-pointer guard remains here as a defensive check — sema
 /// can only filter on textual identity, not LLVM SSA identity.
-pub(in crate::hir_codegen) fn array_copy<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn lower_array_copy<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ac: &HirArrayCopyStmt,
 ) -> Result<(), CodegenError> {

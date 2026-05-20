@@ -202,7 +202,7 @@ fn labels_for(shape: LoopShape) -> (&'static str, &'static str, &'static str) {
 
 // ── Public entry points ────────────────────────────────────────────
 
-pub(super) fn while_stmt<'ctx, 'hir>(
+pub(super) fn lower_while<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     w: &axle_hir::HirWhileStmt,
 ) -> Result<(), CodegenError> {
@@ -213,7 +213,7 @@ pub(super) fn while_stmt<'ctx, 'hir>(
         .build(&w.body)
 }
 
-pub(super) fn do_while<'ctx, 'hir>(
+pub(super) fn lower_do_while<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     dw: &axle_hir::HirDoWhileStmt,
 ) -> Result<(), CodegenError> {
@@ -243,7 +243,7 @@ fn effective_vectorize_hint(
     None
 }
 
-pub(super) fn for_loop<'ctx, 'hir>(
+pub(super) fn lower_for_loop<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fl: &axle_hir::HirForLoopStmt,
 ) -> Result<(), CodegenError> {
@@ -264,5 +264,5 @@ pub(super) mod auto_hint;
 mod idiom;
 mod metadata;
 mod range;
-pub(super) use idiom::{array_copy, array_fill};
+pub(super) use idiom::{lower_array_copy, lower_array_fill};
 pub(super) use range::for_of_range;

@@ -110,6 +110,50 @@ impl<'ctx> TryScope<'ctx> {
     }
 }
 
+/// Dense vec-backed map keyed by a monotone u32 (LocalId / ParamId).
+/// API mirrors the relevant subset of `HashMap<u32, T>` so call
+/// sites are drop-in : `.get(&id)` / `.insert(id, v)` / `.remove(&id)`.
+/// Resizes on insert when the id is beyond the current length,
+/// padding with `None`. The `T: Copy` bound lets `Vec::resize` clone
+/// the `None` filler in O(N) without invoking a user `Drop` impl
+/// (both `LocalSlot` and `ParamSlot` are `#[derive(Copy)]`).
+pub(crate) struct DenseMap<T: Copy> {
+    entries: Vec<Option<T>>,
+}
+
+impl<T: Copy> Default for DenseMap<T> {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+        }
+    }
+}
+
+impl<T: Copy> DenseMap<T> {
+    /// HashMap-style lookup by reference to the key — keeps existing
+    /// `bindings.locals.get(&id.0)` call sites unchanged.
+    pub(crate) fn get(&self, id: &u32) -> Option<&T> {
+        self.entries.get(*id as usize).and_then(|opt| opt.as_ref())
+    }
+
+    /// HashMap-style insert : returns the previous occupant, if any.
+    /// Grows the backing vec with `None` padding when `id` is past
+    /// the current end — monotone ids keep that growth amortised.
+    pub(crate) fn insert(&mut self, id: u32, value: T) -> Option<T> {
+        let idx = id as usize;
+        if idx >= self.entries.len() {
+            self.entries.resize(idx + 1, None);
+        }
+        self.entries[idx].replace(value)
+    }
+
+    /// HashMap-style remove by reference — returns the prior value
+    /// if it was set. No vec shrink ; the slot just becomes `None`.
+    pub(crate) fn remove(&mut self, id: &u32) -> Option<T> {
+        self.entries.get_mut(*id as usize).and_then(|o| o.take())
+    }
+}
+
 /// Per-function bindings + class/method context. Reset by
 /// `BindingState::reset()` between functions.
 #[derive(Default)]
@@ -128,14 +172,18 @@ pub(crate) struct BindingState<'ctx> {
     /// at every `build_float_*` site to stamp the matching LLVM
     /// fast-math flag bundle. Default `Contract` matches `FpMode::default()`.
     pub(crate) current_fp_mode: axle_hir::FpMode,
-    /// `LocalId.0` → its storage slot.
-    pub(crate) locals: HashMap<u32, slot::LocalSlot<'ctx>>,
+    /// `LocalId.0` → its storage slot. Dense vec-backed map —
+    /// `LocalId` / `ParamId` are monotone u32s produced by sema's
+    /// `IdTable::next_local_id` / `next_param_id`, so a HashMap was
+    /// paying probe-and-hash for what amounts to direct indexing.
+    pub(crate) locals: DenseMap<slot::LocalSlot<'ctx>>,
     /// `LocalId.0` → static element count of the heap buffer the
     /// local addresses (when sema lowered the decl from a
     /// `T[N]` / `T[N](v)` form with a constant N).
     pub(crate) heap_buf_sizes: HashMap<u32, u64>,
-    /// `ParamId.0` → its storage slot.
-    pub(crate) params: HashMap<u32, slot::ParamSlot<'ctx>>,
+    /// `ParamId.0` → its storage slot. Same dense-monotone story
+    /// as [`Self::locals`].
+    pub(crate) params: DenseMap<slot::ParamSlot<'ctx>>,
     /// Per-function arena-usage flag, mirrored from
     /// [`axle_hir::HirFunction::uses_arena`] at `emit_body` entry.
     pub(crate) current_fn_uses_arena: bool,

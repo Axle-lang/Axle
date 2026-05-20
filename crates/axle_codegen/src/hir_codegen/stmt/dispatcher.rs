@@ -70,15 +70,15 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             i.else_if.as_deref(),
         ),
 
-        HirStmtKind::While(w) => super::loops::while_stmt(cg, w),
-        HirStmtKind::DoWhile(dw) => super::loops::do_while(cg, dw),
+        HirStmtKind::While(w) => super::loops::lower_while(cg, w),
+        HirStmtKind::DoWhile(dw) => super::loops::lower_do_while(cg, dw),
 
         HirStmtKind::Break => super::break_continue::lower_break(cg),
         HirStmtKind::Continue => super::break_continue::lower_continue(cg),
 
         HirStmtKind::Block(b) => lower_block(cg, b),
 
-        HirStmtKind::ForLoop(fl) => super::loops::for_loop(cg, fl),
+        HirStmtKind::ForLoop(fl) => super::loops::lower_for_loop(cg, fl),
 
         // `for x of (lo..hi)` and `for x in (lo..hi)` share the same
         // codegen — both require a `Range` iterable today. The
@@ -193,11 +193,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             // Statement itself emits no IR — the body is deferred.
             Ok(())
         }
-        HirStmtKind::SuperCall(sc) => super::super_call::super_call(cg, sc),
+        HirStmtKind::SuperCall(sc) => super::super_call::lower_super_call(cg, sc),
         // Memset / memcpy idioms recognised by sema's
         // `transforms::array_idioms`.
-        HirStmtKind::ArrayFill(af) => super::loops::array_fill(cg, af),
-        HirStmtKind::ArrayCopy(ac) => super::loops::array_copy(cg, ac),
+        HirStmtKind::ArrayFill(af) => super::loops::lower_array_fill(cg, af),
+        HirStmtKind::ArrayCopy(ac) => super::loops::lower_array_copy(cg, ac),
         // Same rationale: rejected by sema with E0704.
         HirStmtKind::Unset(_) => Err(internal_err(msg::UNSET_LEAKED_PAST_SEMA)),
         HirStmtKind::NestedItem(item) => match item {

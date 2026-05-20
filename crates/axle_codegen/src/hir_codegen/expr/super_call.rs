@@ -16,7 +16,7 @@ use axle_hir::{HirSuperCall, ParamId};
 /// `cg.indices.constructors` covers the diagnostic-only path
 /// where sema couldn't resolve (e.g. `super(...)` outside a
 /// derived class — already E0001'd).
-pub(in crate::hir_codegen) fn super_call<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     sc: &HirSuperCall,
 ) -> Result<(), CodegenError> {

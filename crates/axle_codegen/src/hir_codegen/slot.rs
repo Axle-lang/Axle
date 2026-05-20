@@ -13,8 +13,9 @@
 //! lived in `expr.rs::load_local/load_param`, `mem.rs::receiver_base_ptr`,
 //! `assignment.rs::lvalue_ptr` / `addr_of`, plus `aggregates.rs::this_expr`.
 //!
-//! Fold the four maps into two (`state.bindings.locals: HashMap<u32, LocalSlot>`,
-//! `state.bindings.params: HashMap<u32, ParamSlot>`) and let the enum carry the
+//! Fold the four maps into two (`state.bindings.locals: DenseMap<LocalSlot>`,
+//! `state.bindings.params: DenseMap<ParamSlot>` — vec-backed since
+//! ids are monotone) and let the enum carry the
 //! Direct-vs-Alloca distinction. The compiler then forces every reader
 //! through a `match` that the borrow / IR shape guards exhaustively;
 //! a future refactor that introduces a third storage class
