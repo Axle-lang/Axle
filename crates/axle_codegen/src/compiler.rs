@@ -76,6 +76,11 @@ impl Compiler {
         self.opt_level
     }
 
+    /// Stamp `Linkage::Internal` on every emitted user fn except
+    /// `main` and `is_native` declarations. Off by default — the
+    /// stdlib bitcode build must leave it off so `link_in_module`'s
+    /// post-link resolution still binds user calls to the stdlib
+    /// bodies. The CLI flips it on for end-user compiles.
     pub fn with_internal_linkage_default(mut self, on: bool) -> Self {
         self.internal_linkage_default = on;
         self

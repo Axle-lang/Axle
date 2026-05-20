@@ -56,6 +56,9 @@ pub(in crate::hir_codegen) fn emit_assume<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     cond: IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
+    if matches!(cond.get_zero_extended_constant(), Some(1)) {
+        return Ok(());
+    }
     let assume_fn = intr_assume(cg.context, &cg.mcg.module);
     cg.mcg
         .builder

@@ -89,6 +89,49 @@ pub fn ensure_llvm_targets_initialized() {
 mod tests {
     use super::*;
 
+    /// Builds a minimal `fn(name) -> i32 { return 0 }` HIR function.
+    /// Shared by the E-4 / E-6 regression tests below — both only
+    /// care about the function's *declaration shape* (linkage,
+    /// target attrs), not its body.
+    fn mk_trivial_int_return_fn(name: &str, id: u32, is_native: bool) -> axle_hir::HirFunction {
+        use axle_diagnostics::Span;
+        use axle_hir::{
+            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt,
+            HirStmtKind, HirType,
+        };
+        let sp = Span::dummy();
+        HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(id),
+            name: name.into(),
+            params: vec![],
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(HirExpr::new(
+                        HirNodeId::new(0),
+                        sp,
+                        HirType::I32,
+                        HirExprKind::IntLiteral(0),
+                    ))),
+                    sp,
+                )],
+                sp,
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native,
+            locals: vec![],
+            span: sp,
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::None,
+        }
+    }
+
     /// `compile_hir_to_ir` consumes an `HirProgram` through the
     /// codegen path and produces valid IR.
     ///
@@ -475,50 +518,12 @@ mod tests {
     /// except `main` + `is_native` declarations gets `internal`.
     #[test]
     fn internal_linkage_default_keeps_main_external() {
-        use axle_diagnostics::Span;
-        use axle_hir::{
-            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
-            HirStmt, HirStmtKind, HirType,
-        };
-
-        fn mk_fn(name: &str, id: u32, is_native: bool) -> HirFunction {
-            let sp = Span::dummy();
-            HirFunction {
-                kind: axle_hir::HirFunctionKind::Free,
-                id: FunctionId::new(id),
-                name: name.into(),
-                params: vec![],
-                return_type: HirType::I32,
-                body: HirBlock::new(
-                    vec![HirStmt::new(
-                        HirStmtKind::Return(Some(HirExpr::new(
-                            HirNodeId::new(0),
-                            sp,
-                            HirType::I32,
-                            HirExprKind::IntLiteral(0),
-                        ))),
-                        sp,
-                    )],
-                    sp,
-                ),
-                throws: vec![],
-                is_async: false,
-                is_native,
-                locals: vec![],
-                span: sp,
-                fp_mode: axle_hir::FpMode::default(),
-                may_throw: false,
-                uses_arena: false,
-                ctor_inits_all: false,
-                effective_return_type: HirType::Unit,
-                inline_hint: axle_hir::InlineHint::None,
-            }
-        }
+        use axle_hir::HirProgram;
 
         let mut hir = HirProgram::new();
-        hir.push_function(mk_fn("main", 0, false));
-        hir.push_function(mk_fn("helper", 1, false));
-        hir.push_function(mk_fn("native_shim", 2, true));
+        hir.push_function(mk_trivial_int_return_fn("main", 0, false));
+        hir.push_function(mk_trivial_int_return_fn("helper", 1, false));
+        hir.push_function(mk_trivial_int_return_fn("native_shim", 2, true));
 
         let ir_default = Compiler::new("e4_default")
             .compile_hir_to_ir_str(&hir)
@@ -557,48 +562,10 @@ mod tests {
     /// builds stay reproducible across machines.
     #[test]
     fn target_attrs_track_opt_level() {
-        use axle_diagnostics::Span;
-        use axle_hir::{
-            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
-            HirStmt, HirStmtKind, HirType,
-        };
-
-        fn mk_fn(name: &str, id: u32) -> HirFunction {
-            let sp = Span::dummy();
-            HirFunction {
-                kind: axle_hir::HirFunctionKind::Free,
-                id: FunctionId::new(id),
-                name: name.into(),
-                params: vec![],
-                return_type: HirType::I32,
-                body: HirBlock::new(
-                    vec![HirStmt::new(
-                        HirStmtKind::Return(Some(HirExpr::new(
-                            HirNodeId::new(0),
-                            sp,
-                            HirType::I32,
-                            HirExprKind::IntLiteral(0),
-                        ))),
-                        sp,
-                    )],
-                    sp,
-                ),
-                throws: vec![],
-                is_async: false,
-                is_native: false,
-                locals: vec![],
-                span: sp,
-                fp_mode: axle_hir::FpMode::default(),
-                may_throw: false,
-                uses_arena: false,
-                ctor_inits_all: false,
-                effective_return_type: HirType::Unit,
-                inline_hint: axle_hir::InlineHint::None,
-            }
-        }
+        use axle_hir::HirProgram;
 
         let mut hir = HirProgram::new();
-        hir.push_function(mk_fn("main", 0));
+        hir.push_function(mk_trivial_int_return_fn("main", 0, false));
 
         // -O0 default — no target attrs.
         let ir_o0 = Compiler::new("e6_o0")
