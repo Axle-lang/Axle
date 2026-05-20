@@ -76,12 +76,22 @@ fn emit_memset_fill<'ctx, 'hir>(
     // opt level below -O1 and bloats compile time. Emit `i64 N`
     // directly when count is a literal and the elem is a known-
     // scalar type whose byte width we can resolve at codegen time.
+    // Buffer is a typed array `[N x elem_ty]` (heap from
+    // `build_array_malloc` or stack alloca). Its alignment is at
+    // least the element's natural alignment, which for primitive
+    // scalars equals their byte size (i32 → 4, i64 → 8, f32 → 4,
+    // f64 → 8, bool/char/i8 → 1). Pass that through to LLVM so the
+    // memset lowering can widen to vector stores ; aggregates fall
+    // back to align 1 — LLVM can still widen when it proves the
+    // buffer's provenance, but it has nothing to start from.
+    let align = scalar_byte_size(elem_ty).unwrap_or(1) as u32;
+
     if let (Some(c), Some(s)) = (
         count.get_zero_extended_constant(),
         scalar_byte_size(elem_ty),
     ) {
         let total = i64_ty.const_int(c.saturating_mul(s), false);
-        cg.mcg.builder.build_memset(buffer, 1, byte, total)?;
+        cg.mcg.builder.build_memset(buffer, align, byte, total)?;
         return Ok(());
     }
 
@@ -100,9 +110,9 @@ fn emit_memset_fill<'ctx, 'hir>(
             .build_int_mul(count_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
     // `build_memset(dest, align, val, size)` lowers to
     // `@llvm.memset.p0.iN(ptr, i8 val, iN size, i1 isvolatile)`.
-    // Alignment 1 is conservative; LLVM widens the access to the
-    // natural alignment when it can prove `buffer` was malloc'd.
-    cg.mcg.builder.build_memset(buffer, 1, byte, total_bytes)?;
+    cg.mcg
+        .builder
+        .build_memset(buffer, align, byte, total_bytes)?;
     Ok(())
 }
 

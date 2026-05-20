@@ -125,6 +125,11 @@ fn emit_memset_for_range<'ctx, 'hir>(
         .size_of()
         .ok_or_else(|| internal_err(msg::MEMSET_IDIOM_UNSIZED))?;
     let buffer = resolve_array_buffer_ptr(cg, receiver)?;
+    // Buffer is a typed array of `storage_ty` — its natural alignment
+    // is the element's byte size for primitive scalars (i32 → 4,
+    // i64 → 8, f64 → 8, …). Pass that through so LLVM can widen
+    // the lowered memset to vector stores ; aggregates fall back to 1.
+    let align = super::super::aggregates::array::scalar_byte_size(storage_ty).unwrap_or(1) as u32;
 
     let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, storage_ty)?;
     let dst = if is_zero_constant(start_offset_bytes) {
@@ -140,7 +145,7 @@ fn emit_memset_for_range<'ctx, 'hir>(
             )?
         }
     };
-    cg.mcg.builder.build_memset(dst, 1, byte, total_bytes)?;
+    cg.mcg.builder.build_memset(dst, align, byte, total_bytes)?;
     cg.invalidate_loads_through_buffer();
     Ok(())
 }
@@ -156,6 +161,10 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     let elem_size = storage_ty
         .size_of()
         .ok_or_else(|| internal_err(msg::MEMCPY_IDIOM_UNSIZED))?;
+    // Same natural-alignment logic as `emit_memset_for_range` —
+    // both arrays carry the same element type so a single align
+    // value applies to both `dst` and `src`.
+    let align = super::super::aggregates::array::scalar_byte_size(storage_ty).unwrap_or(1) as u32;
     let dst_buffer = resolve_array_buffer_ptr(cg, dst_recv)?;
     let src_buffer = resolve_array_buffer_ptr(cg, src_recv)?;
     if is_same_buffer(dst_buffer, src_buffer) {
@@ -193,7 +202,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     };
     cg.mcg
         .builder
-        .build_memcpy(dst_ptr, 1, src_ptr, 1, total_bytes)?;
+        .build_memcpy(dst_ptr, align, src_ptr, align, total_bytes)?;
     cg.invalidate_loads_through_buffer();
     Ok(())
 }

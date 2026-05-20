@@ -644,11 +644,15 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Niveau** : -O2+.
 - **Use case** : forme alternative de `!prof` pour les branches user-marked. Aujourd'hui Axle n'a pas de `@likely`/`@unlikely`.
 
-#### D-5 — 🟧 🟠 `@llvm.memcpy` / `@llvm.memset` **avec alignement correct**
+#### D-5 — 🟩 🟠 `@llvm.memcpy` / `@llvm.memset` **avec alignement correct**
 
 - **Niveau** : -O2+.
-- **Status** : émis via `aggregates/array/fill.rs::build_memset` et `alloc/stack.rs::emit_memset_zero` mais avec `align=1` par défaut → LLVM ne peut pas vectoriser.
-- **Fix** : passer l'alignment effective (4 pour i32 array, 8 pour i64, etc.).
+- **Status** : closed. The 4 `build_memset` / `build_memcpy` sites
+  (`aggregates/array/{alloc,fill}.rs`, `loops/idiom.rs` x2) now pass
+  the element's natural alignment via `scalar_byte_size(elem_ty)`
+  (i32 → 4, i64 → 8, f64 → 8, …). Aggregates fall back to 1.
+  `alloc/stack.rs::emit_memset_zero` was always store-based, not a
+  memset — no fix needed there (audit pointer was stale).
 
 #### D-6 — 🟥 🟠 `@llvm.memcpy.inline` pour petits copies struct
 
