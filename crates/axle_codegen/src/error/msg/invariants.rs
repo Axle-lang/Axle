@@ -322,6 +322,16 @@ pub const CMP_POINTERS_ORDERED_UNSUPPORTED: &str =
 pub const REFCOUNT_OP_NOT_POINTER: &str = "refcount inc/dec lowered with a non-pointer operand \
      (sema invariant violated)";
 
+/// `axle_refcount_decrement` returned `Void` to the RuntimeCall
+/// builder, but its ABI declares an `i32` strong-count signal.
+pub const REFCOUNT_DEC_VOID_RETURN: &str =
+    "axle_refcount_decrement returned void; expected i32 strong-count signal";
+
+/// The codegen builder lost its insert block before emitting the
+/// refcount-drop branch.
+pub const REFCOUNT_DEC_NO_INSERT_BLOCK: &str =
+    "refcount_dec emitted with no active LLVM insert block";
+
 /// `widen_value_to_i64` (spawn thunk return widening) caught a
 /// `(value, fut_ty)` pair that doesn't match any of the explicitly
 /// enumerated cases.

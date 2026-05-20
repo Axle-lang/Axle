@@ -254,6 +254,11 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // counter (E0280) is retired; the flow tracker is the sole
         // path now.
         checks::ownership::check(&ctx.program, &mut errors);
+        // Refcount drop insertion. Runs after `ownership::check` so
+        // the walker observes the user-visible binding shape, and
+        // before `may_throw` so the freshly-inserted dec calls are
+        // counted in the propagation.
+        transforms::drop_insertion::run(&mut ctx.program);
         // Checked-exception propagation (E0005).
         checks::exception_check::check(&ctx.program, &mut errors);
         // Control-flow validity + reachability (E0008 / E0013

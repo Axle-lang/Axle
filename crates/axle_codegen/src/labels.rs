@@ -198,6 +198,11 @@ pub fn ll_try_dispatch_cmp(i: usize) -> String {
 }
 pub const LL_REFCOUNT_INC: &str = "rc.inc";
 pub const LL_REFCOUNT_DEC: &str = "rc.dec";
+pub const LL_REFCOUNT_IS_ZERO: &str = "rc.is_zero";
+pub const LL_REFCOUNT_DROP_BB: &str = "rc.drop";
+pub const LL_REFCOUNT_END_BB: &str = "rc.end";
+pub const LL_REFCOUNT_DTOR_CALL: &str = "rc.dtor.call";
+pub const LL_REFCOUNT_FREE_CALL: &str = "rc.shared.free";
 
 // ── Aggregates ───────────────────────────────────────────────────────────────
 pub const LL_TUPLE_LOAD: &str = "tuple.load";
