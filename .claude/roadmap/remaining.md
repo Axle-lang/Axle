@@ -343,6 +343,57 @@ Until this lands, aliasing a `Shared<T>` binding triggers a UAF
 at the dec site (count drops to zero while the alias is still
 live). Programs using `Shared<T>` without aliasing are unaffected.
 
+### 5.0a `Shared<T>[]` — element walk before `Free(arr)` + per-store refcount hooks
+
+`transforms::drop_insertion::mk_dec_stmt` emits a shallow
+`HirStmtKind::Free(local)` for any `HirType::Array { Dynamic, .. }`
+regardless of `elem`. The codegen `Free` lowering
+(`alloc/free.rs`) calls libc `free(ptr)` with no per-slot walk, so
+each non-null `HeapShared` slot orphans its allocation (refcount
+never reaches zero, dtor never runs, payload + 16 B header leak).
+Independently, `arr[i] = x` lowers through
+`assignment/assign.rs::lower_assign` with a plain `typed_store`,
+no `RefcountInc` on the new value and no `RefcountDec` on the
+slot's prior value.
+
+Both gaps must close together — a walker added without store-side
+hooks would dec below zero on a slot that was rebound after init.
+
+To wire:
+
+1. Extend `drop_insertion::mk_dec_stmt` (or split off a sibling
+   helper) so that `Array { Dynamic, elem }` with a refcounted
+   `elem` (peel through `HeapShared` / `HeapOwned`-with-dtor) emits
+   a slot-iteration `for i in 0..len { if arr[i] != null { dec } }`
+   ahead of the `Free`. Mirror the loop in codegen's `lower_free`.
+2. Extend `assignment/assign.rs::lower_assign` to insert
+   `RefcountDec(load(target))` before the store and
+   `RefcountInc(value)` after, when the target lvalue is an
+   `Index { base : T[], elem }` with refcounted `elem`. Same
+   shape as the planned shared-binding `let` hooks (5.0).
+3. Lift the sema `E0512` gate from
+   `hir_builder/expr/mem/allocation.rs::malloc` once both passes
+   land and a `tests/samples/run_pass/memory/shared_array.axle`
+   round-trips without leaks under valgrind.
+
+Spec: `.claude/docs/memory/tiers/dynamic-arrays.md`
+§"Refcounted element walk" + §"Refcount on element assignment".
+
+### 5.0b `drop_insertion` origin-map — double-free on `let a : T[] = b`
+
+`drop_insertion` tracks per-binding ownership, not per-allocation
+origin. So `let alias : T[] = buf` on a dynamic array makes both
+`buf` and `alias` get a `Free(...)` at scope exit; the first frees
+the libc slot and the second use-after-frees it (allocator-
+dependent abort).
+
+Fix: collapse aliasing bindings onto a single cleanup site via an
+origin map (mirroring `transforms::escape::collector`). Until it
+lands, sema would gate `let a : T[] = b` with a dedicated code.
+No production stdlib / test code hits the shape yet.
+
+Spec: `.claude/docs/memory/tiers/dynamic-arrays.md` §"Aliasing".
+
 ### 5.1 Module-qualified import access
 
 `use std::math; math::sqrt(2.0)` is rejected — sema only handles
@@ -448,6 +499,42 @@ permanent or doing a stdlib-wide migration to typed widths.
 ---
 
 ## 6. Codegen work
+
+### 6.0 Stdlib bitcode pipeline fixes — **CLOSED (May 2026)**
+
+Phase 1 A-grade migration unblocked. Two bugs found and fixed :
+
+1. **Bitwise / shift width mismatch.** `axle_codegen::hir_codegen::
+   ops::bit` did not reconcile operand widths before emitting
+   `shl` / `ashr` / `and` / `or` / `xor`. With `a : i64` and a
+   small-literal RHS (typed `i32` by sema's default), codegen
+   emitted `shl i64 %0, i32 6` / `and i64 %0, i32 1`. The IR text
+   printer accepted it (verifier short-circuits the width
+   diagnostic), but the bitcode writer encoded mismatched record
+   arities and the reader rejected with `Invalid record (Producer
+   / Reader LLVM 18.1.8)`. Fix : `reconcile_bitop_widths`
+   (`sext` narrow→wide for `and`/`or`/`xor`) and `match_shift_width`
+   (`zext` / `trunc` for shift counts).
+2. **`stdlib.bc` was never linked into user binaries.** The CLI
+   path `compile_hir_to_binary` called `module_to_binary_with_cpu`
+   directly with the user module, never folding in
+   `axle_stdlib::STDLIB_BITCODE`. So Axle-defined non-native fns
+   (added by Phase 1+ migration) produced an unresolved-symbol
+   error at lld time. The `link_with_stdlib` mechanism existed
+   but was test-only. Fix : new `Compiler::with_extra_bitcode`
+   builder method ; CLI's `make_compiler` calls it with
+   `STDLIB_BITCODE` + `RUNTIME_BITCODE`. `compile_hir_to_binary`
+   now `link_in_module`s every extra blob before running the
+   pass pipeline.
+
+Phase 1 modules migrated under this fix : `core/ascii`,
+`text/hashing`, `text/checksum`. End-to-end smoke tests in
+`tests/samples/compile_pass/stdlib/{ascii,checksum,hash_*}_axle.axle`
+all green; FNV-1a / CRC32 / Adler-32 canonical vectors match
+bit-for-bit.
+
+Reproducer kept locally on a scratch branch; do not commit
+broken stdlib state.
 
 ### 6.1 LLVM-EH stricte (re-open when inkwell exposes funclets)
 

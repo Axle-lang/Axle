@@ -57,6 +57,7 @@ Today those concerns live as ad-hoc emissions in `functions/return_policy.rs` an
 - [x] Destructors invoked for `HeapAlloc` / `SharedAlloc`
 - [ ] Destructors for `StackAlloc` at frame pop
 - [ ] Destructors for arena objects (impossible by design?)
+- [ ] Destructors for elements of a `User<T>[]` / `Shared<T>[]` — `Free(arr)` is shallow, dtors on the slots never fire. See [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md) §"Refcounted element walk". Sema gates the unsafe shape with `E0512`.
 - [ ] `try-resources` codegen
 - [ ] Unified drop elaboration pass
 

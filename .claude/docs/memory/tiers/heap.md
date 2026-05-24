@@ -31,9 +31,10 @@ The matching is intentionally narrow: top-level `local[idx] = expr` inside the c
 
 ## Free path
 
-- If the type has a destructor (`~ClassName()`), it compiles to `ClassName::__dtor(self)` (mangled by `axle_hir::naming::dtor_of`). Auto-invoked before `free` at scope exit (drop elaboration, partial today).
+- If the type has a destructor (`~ClassName()`), it compiles to `ClassName::__dtor(self)` (mangled by `axle_hir::naming::dtor_of`). Auto-invoked before `free` at scope exit (drop elaboration partial — see [`../README.md`](../README.md) §"Known incomplete paths").
 - Otherwise, plain `libc::free(ptr)`.
-- For dynamic arrays, `axle_runtime` exposes `__axle_runtime_huge_free` (allocator-origin tracking in progress — see roadmap).
+- For dynamic arrays (`malloc<T>(n)`), the auto-emitted `free(arr)` is shallow — the `T` slots are never visited. The element-type safety matrix and the `E0512` gate for refcounted element types live in [`dynamic-arrays.md`](dynamic-arrays.md).
+- `axle_runtime` also exposes `__axle_runtime_huge_free`; codegen wiring (allocator-origin tracking) is tracked in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md).
 
 ## See also
 

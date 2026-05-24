@@ -33,6 +33,7 @@ Codegen dispatches via [`allocator-routing.md`](../runtime/allocator-routing.md)
 - [`huge-alloc.md`](huge-alloc.md) — `__axle_runtime_huge_alloc` THP (Linux ≥ 2 MiB)
 - [`arena.md`](arena.md) — bump + freelist + 64 KiB chunks + reset
 - [`shared-refcount.md`](shared-refcount.md) — 16 B header, AtomicU64 strong + payload size
+- [`dynamic-arrays.md`](dynamic-arrays.md) — `malloc<T>(n)` / `free(arr)` element-type safety matrix + `E0512` gate
 
 ## See also
 

@@ -73,7 +73,8 @@ Limitations:
 
 - Aliasing (`let q = p` on a shared binding) is not yet wired — no `RefcountInc` is inserted at the copy site, so both bindings would dec at their respective scope-exits and the count would drop below the actual reachable references.
 - `break` / `continue` do not emit decs for bindings declared above them inside the loop body.
-- The auto-promotion of long-lived collection elements to `Shared<T>` is not implemented — users today opt in explicitly with a `Shared<T>` annotation or the `new shared T(...)` constructor.
+- The auto-promotion of long-lived collection elements to `Shared<T>` is not implemented — users opt in explicitly with a `Shared<T>` annotation or the `new shared T(...)` constructor.
+- `Shared<T>[]` is rejected at sema by `E0512` (see [`dynamic-arrays.md`](dynamic-arrays.md) §"Safety gate"). Two paths must land together to lift the gate: the slot-iteration walker that `drop_insertion` would insert before `Free(arr)`, and the per-store `RefcountInc` / `RefcountDec` on `arr[i] = x` lowering in [`assignment/assign.rs`](../../../crates/axle_codegen/src/hir_codegen/assignment/assign.rs).
 
 ## Cross-thread sharing
 
