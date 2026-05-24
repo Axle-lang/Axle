@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// Phase 1 : `std::text::checksum` migrated to pure Axle.
+// Validates against canonical CRC32 / Adler-32 vectors.
+
+use std::text::checksum::crc32;
+use std::text::checksum::adler32;
+
+fn main() : i32 {
+    // CRC32(IEEE) of "" is 0.
+    if (crc32("") != 0) { return 1; }
+
+    // CRC32 of "123456789" is 0xCBF43926 = 3421780262.
+    if (crc32("123456789") != 3421780262) { return 2; }
+
+    // Adler-32 of "" is 1.
+    if (adler32("") != 1) { return 3; }
+
+    // Adler-32 of "Wikipedia" is 0x11E60398 = 300286872.
+    if (adler32("Wikipedia") != 300286872) { return 4; }
+
+    return 0;
+}

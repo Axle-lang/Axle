@@ -1,25 +1,88 @@
 // std/ascii — ASCII character classification.
 //
 // Single-codepoint predicates that mirror C's <ctype.h>. Inputs
-// outside the ASCII range (≥ 128) always return `false` — this
-// is the conservative choice (`isAlpha('é')` is `false`); use
+// outside the ASCII range (≥ 128) always return `false` — this is
+// the conservative choice (`isAlpha('é')` is `false`); use
 // Unicode-aware classifiers when those land.
 //
 // All operations take a single character represented as `i32`
-// (codepoint). `string` operations live in `std/text`.
+// (codepoint). Phase 1 migration : pure Axle, no FFI.
 
-native fn isAscii(c : i32) : boolean;
-native fn isAlpha(c : i32) : boolean;          // [A-Za-z]
-native fn isDigit(c : i32) : boolean;          // [0-9]
-native fn isAlphanumeric(c : i32) : boolean;   // alpha | digit
-native fn isWhitespace(c : i32) : boolean;     // space, \t, \n, \r, \x0b, \x0c
-native fn isUpper(c : i32) : boolean;
-native fn isLower(c : i32) : boolean;
-native fn isPunctuation(c : i32) : boolean;    // !"#$% etc.
-native fn isControl(c : i32) : boolean;        // < 0x20 or 0x7f
-native fn isHexDigit(c : i32) : boolean;       // [0-9A-Fa-f]
-native fn isPrintable(c : i32) : boolean;      // 0x20..=0x7e
+fn isAscii(c : i32) : boolean {
+    return c >= 0 && c <= 127;
+}
 
-// Case folding (single ASCII codepoint).
-native fn toUpperAscii(c : i32) : i32;
-native fn toLowerAscii(c : i32) : i32;
+fn isUpper(c : i32) : boolean {
+    return c >= 65 && c <= 90;          // 'A'..'Z'
+}
+
+fn isLower(c : i32) : boolean {
+    return c >= 97 && c <= 122;         // 'a'..'z'
+}
+
+fn isAlpha(c : i32) : boolean {
+    return isUpper(c) || isLower(c);
+}
+
+fn isDigit(c : i32) : boolean {
+    return c >= 48 && c <= 57;          // '0'..'9'
+}
+
+fn isAlphanumeric(c : i32) : boolean {
+    return isAlpha(c) || isDigit(c);
+}
+
+fn isHexDigit(c : i32) : boolean {
+    if (isDigit(c)) { return true; }
+    if (c >= 65 && c <= 70) { return true; }   // 'A'..'F'
+    if (c >= 97 && c <= 102) { return true; }  // 'a'..'f'
+    return false;
+}
+
+// space, \t, \n, \v, \f, \r — the C `isspace` set.
+fn isWhitespace(c : i32) : boolean {
+    if (c == 32) { return true; }   // space
+    if (c == 9) { return true; }    // \t
+    if (c == 10) { return true; }   // \n
+    if (c == 11) { return true; }   // \v
+    if (c == 12) { return true; }   // \f
+    if (c == 13) { return true; }   // \r
+    return false;
+}
+
+// Control : 0..0x1f or 0x7f.
+fn isControl(c : i32) : boolean {
+    if (c >= 0 && c <= 31) { return true; }
+    if (c == 127) { return true; }
+    return false;
+}
+
+// Printable : 0x20..=0x7e.
+fn isPrintable(c : i32) : boolean {
+    return c >= 32 && c <= 126;
+}
+
+// Punctuation : printable ASCII minus alphanumeric and space —
+// i.e. !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~
+fn isPunctuation(c : i32) : boolean {
+    if (!isPrintable(c)) { return false; }
+    if (c == 32) { return false; }       // space
+    if (isAlphanumeric(c)) { return false; }
+    return true;
+}
+
+// Case folding (single ASCII codepoint). Non-ASCII passes through
+// unchanged.
+fn toUpperAscii(c : i32) : i32 {
+    if (isLower(c)) {
+        return c - 32;
+    }
+    return c;
+}
+
+fn toLowerAscii(c : i32) : i32 {
+    if (isUpper(c)) {
+        return c + 32;
+    }
+    return c;
+}

@@ -1,8 +1,10 @@
 // std/checks — runtime assertions / preconditions / postconditions.
 //
 // Each helper throws on violation rather than aborting, so user
-// code can catch and recover when appropriate. Messages are
-// pre-formatted on the Rust side so the call site stays cheap.
+// code can catch and recover when appropriate. The throw uses the
+// zero-arg ctor — `e.message` reads back the default; richer
+// message plumbing lands once formatted-string ctor calls are
+// wired through the stdlib build.
 //
 // Naming follows `Objects.requireNonNull` /
 // `assert` / `Preconditions.checkArgument` conventions:
@@ -10,31 +12,65 @@
 //   - `check*`   = state invariant (throws IllegalStateException)
 //   - `ensure*`  = postcondition (throws IllegalStateException)
 
-native fn requireTrue(condition : boolean, message : string) : void
-    throws IllegalArgumentException;
+fn requireTrue(condition : boolean, message : string) : void
+    throws IllegalArgumentException
+{
+    if (!condition) {
+        throw new IllegalArgumentException();
+    }
+}
 
-native fn requireFalse(condition : boolean, message : string) : void
-    throws IllegalArgumentException;
+fn requireFalse(condition : boolean, message : string) : void
+    throws IllegalArgumentException
+{
+    if (condition) {
+        throw new IllegalArgumentException();
+    }
+}
 
-native fn requirePositive(value : i64, message : string) : void
-    throws IllegalArgumentException;
+fn requirePositive(value : i64, message : string) : void
+    throws IllegalArgumentException
+{
+    if (value <= 0) {
+        throw new IllegalArgumentException();
+    }
+}
 
-native fn requireNonNegative(value : i64, message : string) : void
-    throws IllegalArgumentException;
+fn requireNonNegative(value : i64, message : string) : void
+    throws IllegalArgumentException
+{
+    if (value < 0) {
+        throw new IllegalArgumentException();
+    }
+}
 
-native fn requireInRange(value : i64, min : i64, max : i64, message : string) : void
-    throws IllegalArgumentException;
-
-native fn requireNonEmpty(s : string, message : string) : void
-    throws IllegalArgumentException;
+fn requireInRange(value : i64, min : i64, max : i64, message : string) : void
+    throws IllegalArgumentException
+{
+    if (value < min) { throw new IllegalArgumentException(); }
+    if (value > max) { throw new IllegalArgumentException(); }
+}
 
 // State invariants (different exception type so catch handlers can
 // distinguish a bad input from a bad object state).
 
-native fn checkState(condition : boolean, message : string) : void
-    throws IllegalStateException;
+fn checkState(condition : boolean, message : string) : void
+    throws IllegalStateException
+{
+    if (!condition) {
+        throw new IllegalStateException();
+    }
+}
 
 // Hard fail — never returns. Useful for "unreachable" branches the
 // type checker can't prove dead.
+fn fail(message : string) : void throws IllegalStateException {
+    throw new IllegalStateException();
+}
 
-native fn fail(message : string) : void throws IllegalStateException;
+// `requireNonEmpty` still routes through a native helper — pure Axle
+// doesn't yet have a string-length primitive callable from stdlib
+// scope without dragging in `text/text`. Gated on cross-module fn refs
+// (different from cross-module class refs which now work).
+native fn requireNonEmpty(s : string, message : string) : void
+    throws IllegalArgumentException;
