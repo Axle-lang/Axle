@@ -7,7 +7,8 @@ use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_hir::{HirBlock, HirCatchClause};
+use axle_hir::{HirBlock, HirCatchClause, TypeId};
+use inkwell::values::IntValue;
 use inkwell::IntPredicate;
 
 /// Phase 2 — push the try-scope, lower the body, pop, and bridge
@@ -73,19 +74,50 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
         } else {
             layout.rethrow_bb
         };
-        let expected_const = i32_ty.const_int(expected_id as u64, false);
-        let cond = cg.mcg.builder.build_int_compare(
-            IntPredicate::EQ,
-            class_val,
-            expected_const,
-            &labels::ll_try_dispatch_cmp(i),
-        )?;
+        // Match against `expected_id` AND every subclass so
+        // `catch (Exception e)` covers descendants, mirroring
+        // sema's polymorphic exception_check.
+        let ids = super::catch_id_set(cg.hir, TypeId::new(expected_id));
+        let cond = match_any_id(cg, class_val, &ids, i)?;
         cg.mcg
             .builder
             .build_conditional_branch(cond, layout.handler_bbs[i], next_bb)?;
         cg.mcg.builder.position_at_end(next_bb);
     }
     Ok(())
+}
+
+/// Emit `class_val == ids[0] || class_val == ids[1] || …` as a chain
+/// of `icmp eq` reduced with `or`. `ids` must be non-empty —
+/// `catch_id_set` guarantees this since it seeds with `expected`.
+/// `dispatch_idx` is the enclosing catch's position; it's threaded
+/// into the label namespace so a try with multiple catches doesn't
+/// produce IR-name collisions across the chain.
+fn match_any_id<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    class_val: IntValue<'ctx>,
+    ids: &[u32],
+    dispatch_idx: usize,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let i32_ty = cg.context.i32_type();
+    let mut acc: Option<IntValue<'ctx>> = None;
+    for (j, id) in ids.iter().enumerate() {
+        let cmp = cg.mcg.builder.build_int_compare(
+            IntPredicate::EQ,
+            class_val,
+            i32_ty.const_int(*id as u64, false),
+            &labels::ll_try_dispatch_cmp_sub(dispatch_idx, j),
+        )?;
+        acc = Some(match acc {
+            None => cmp,
+            Some(prev) => {
+                cg.mcg
+                    .builder
+                    .build_or(prev, cmp, &labels::ll_try_dispatch_or(dispatch_idx, j))?
+            }
+        });
+    }
+    Ok(acc.expect("catch_id_set always returns at least `expected_id`"))
 }
 
 /// Phase 4a — sitting on the rethrow block (last `next_bb` from

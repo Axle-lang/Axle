@@ -3,6 +3,8 @@
 //!
 //! Each submodule owns one diagnostic family:
 //!
+//! - [`closeable_check`] — `E0511` resource leak (a `Closeable`
+//!   local that never observed a `close()` call).
 //! - [`exception_check`] — `E0005` uncaught throw / catch type
 //!   coverage.
 //! - [`flow`] — `E0001` missing-return, `E0008/E0013`
@@ -18,6 +20,7 @@
 //! - [`return_type`] — return-type assignability against the
 //!   function's declared return.
 
+pub mod closeable_check;
 pub mod double_await;
 pub mod exception_check;
 pub mod flow;

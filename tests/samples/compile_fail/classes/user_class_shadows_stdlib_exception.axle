@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0001
+// A user-declared class whose name shadows a stdlib throwable
+// (`EOFException`) is NOT throwable unless it actually extends
+// `Exception`. Sema rejects the `throw` site even though the name
+// appears in the stdlib's canonical exception list — the check is
+// id-based, not name-based. `EOFException` is chosen because it is
+// in the canonical list but isn't pre-synthesised here (no `use`),
+// so the user declaration doesn't collide.
+
+class EOFException {
+    code : i32,
+
+    constructor(c : i32) {
+        this.code = c;
+    }
+}
+
+fn main() : void {
+    throw new EOFException(7);
+}

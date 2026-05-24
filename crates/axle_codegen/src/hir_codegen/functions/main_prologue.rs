@@ -1,20 +1,21 @@
-//! `main` prologue — register every user-visible class with the
-//! runtime exception-class table before the user's body runs.
+//! `main` prologue — register every user-visible throwable class
+//! with the runtime exception-class table before the user's body
+//! runs.
 //!
 //! Codegen emits one call to `axle_register_exception_class(name_ptr,
-//! class_id)` per `HirTypeDef::Class` in `HirProgram.types`. The
-//! runtime stashes the pair in a name→id `HashMap` that
-//! `axle_native_throw` (called by `axle_stdlib::native::marshal::raise`)
-//! consults when a native FFI function needs to surface an error as
-//! a catchable Axle exception.
+//! class_id)` per `HirTypeDef::Class` in `HirProgram.types` that
+//! transitively extends a `Throwable` root. The runtime stashes
+//! the pair in a name→id `HashMap` that `axle_native_throw`
+//! (called by `axle_stdlib::native::marshal::raise`) consults when
+//! a native FFI function needs to surface an error as a catchable
+//! Axle exception.
 //!
-//! Why every class instead of only `Throwable` subclasses: walking
-//! the base chain to filter would force codegen to depend on
-//! sema's class-hierarchy walker, which we'd rather keep out of the
-//! emitter. The registry lookup is O(1) and an unused entry costs
-//! a `String` + a `u32` — negligible next to the rest of the
-//! per-program LLVM module. The runtime simply never queries the
-//! non-exception names.
+//! Non-throwable classes (`Console`, `Math`, `Random`, `System`,
+//! `ProcessBuilder`, …) carry no `throw`-able payload, so their
+//! entries in the registry would never be queried. Filtering via
+//! `HirProgram::class_is_throwable` skips ~30 dead registrations
+//! per program (the prelude pulls in the full exception hierarchy
+//! plus the system facades).
 //!
 //! The prologue is emitted only when `f.name == "main"`. Other
 //! functions stay untouched so the cost is paid exactly once per
@@ -37,12 +38,17 @@ pub(in crate::hir_codegen) fn emit_class_registry<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     // Snapshot (id, name) pairs to drop the immutable borrow on `cg`
     // before any of the per-class emission re-borrows it mutably.
+    // Filter to throwable classes only — non-exception names like
+    // `Console` / `Math` / `Random` would never be queried by the
+    // runtime's `axle_native_throw` lookup.
     let pairs: Vec<(u32, String)> = cg
         .hir
         .types
         .iter()
         .filter_map(|(id, def)| match def {
-            HirTypeDef::Class { name, .. } => Some((id.0, name.clone())),
+            HirTypeDef::Class { name, .. } if cg.hir.class_is_throwable(*id) => {
+                Some((id.0, name.clone()))
+            }
             _ => None,
         })
         .collect();

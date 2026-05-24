@@ -37,14 +37,8 @@ use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 pub(in crate::hir_codegen) fn emit_unwind_terminator<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<(), CodegenError> {
+    let is_main = cg.state.bindings.current_fn_is_program_entry;
     let function = cg.current_function()?;
-    // Compare bytes against the canonical `fn_name::MAIN` literal:
-    // a non-UTF-8 function name (which the LLVM API permits in
-    // principle, even if our pipeline never produces one) can never
-    // equal the UTF-8 literal `MAIN`, so byte-comparison short-
-    // circuits to the non-main branch without silently masking the
-    // anomaly behind a `.unwrap_or("")` fallback.
-    let is_main = function.get_name().to_bytes() == axle_common::abi::fn_name::MAIN.as_bytes();
     if is_main {
         RuntimeCall::new(cg, symbol::UNHANDLED_EXCEPTION, RuntimeReturn::Void)
             .build(labels::LL_THROW_CALL)?;
@@ -59,7 +53,7 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator<'ctx, 'hir>(
             let undef: BasicValueEnum<'ctx> = match ret_ty {
                 inkwell::types::BasicTypeEnum::IntType(t) => t.get_undef().into(),
                 inkwell::types::BasicTypeEnum::FloatType(t) => t.get_undef().into(),
-                inkwell::types::BasicTypeEnum::PointerType(t) => t.const_null().into(),
+                inkwell::types::BasicTypeEnum::PointerType(t) => t.get_undef().into(),
                 inkwell::types::BasicTypeEnum::ArrayType(t) => t.get_undef().into(),
                 inkwell::types::BasicTypeEnum::StructType(t) => t.get_undef().into(),
                 inkwell::types::BasicTypeEnum::VectorType(t) => t.get_undef().into(),
@@ -74,9 +68,7 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator<'ctx, 'hir>(
 /// Emit the standard cleanup chain (synchronized unlocks, defers,
 /// arena reset) followed by `emit_unwind_terminator`. Used by the
 /// post-call polling check when no try-scope is active.
-pub(super) fn emit_unwind_propagation<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-) -> Result<(), CodegenError> {
+pub(super) fn emit_unwind_propagation(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
     unwind_chain::run(cg)?;
     emit_unwind_terminator(cg)
 }

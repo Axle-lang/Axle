@@ -56,8 +56,10 @@ pub enum ErrorCode {
     E0293,
     /// Index proven negative.
     E0294,
-    /// Index not statically provable; user must add an `if` guard.
-    E0295,
+    // E0295 (unprovable index) was retired — sema's `range_check`
+    // accepts silently when the bound can't be proven, so the
+    // diagnostic was never emitted. Slot reservable for a future
+    // opt-in strict-mode bounds check.
     // ── Flow-sensitive ownership diagnostics.
     /// `own<T>` consumed multiple times along a control-flow path.
     /// Refines E0280 with branch-awareness.
@@ -81,6 +83,18 @@ pub enum ErrorCode {
     /// Double-await on the same future handle — each `Future<T>`
     /// is a one-shot consumable.
     E0510,
+    /// A local of a `Closeable`-implementing class went out of scope
+    /// without a visible `close()` call. The runtime resource (file
+    /// descriptor, socket, mutex guard, …) would leak.
+    E0511,
+    /// `malloc<T>(n)` where `T` carries an ownership header
+    /// (`Shared<U>` / a user class with a destructor). The shallow
+    /// `Free(arr)` lowering would orphan every non-null slot's
+    /// allocation (refcount never reaches zero, dtor never runs).
+    /// Gate stays in place until the per-element walk + per-store
+    /// refcount hooks land — see
+    /// `.claude/docs/memory/tiers/dynamic-arrays.md`.
+    E0512,
     /// `for … of <expr>` iterable is not a `Range<T>` and the
     /// iterator-protocol lowering for arbitrary iterables (collections,
     /// strings, …) is not implemented yet.

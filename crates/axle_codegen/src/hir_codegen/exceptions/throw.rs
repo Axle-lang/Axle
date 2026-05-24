@@ -1,13 +1,14 @@
 //! `throw expr;` statement lowering.
 
 use super::super::ctx::cleanup::unwind_chain;
+use super::super::expr::leaves::string_literal::intern_cstring;
 use super::super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::super::ProgramCodegen;
 use super::unwind::emit_unwind_terminator;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
-use axle_hir::HirExpr;
+use axle_hir::{HirExpr, HirType, HirTypeDef};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
 pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
@@ -56,7 +57,65 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
     // `free(p)` even though the source-level expectation matches
     // a `return`.
     unwind_chain::run(cg)?;
+    // Cross-module class identity: a throw of a stdlib exception
+    // class compiled into stdlib bitcode carries the **stdlib
+    // module**'s local `TypeId`. User-program `catch` clauses see
+    // the user-program's own `TypeId` for the same class — the two
+    // don't match, so the catch falls through to
+    // `axle_unhandled_exception`. Routing through
+    // `axle_native_throw(name, "", 0)` shifts class-id resolution to
+    // the runtime's name→id registry (populated by `main`'s class
+    // prologue), so the catch matches by name regardless of which
+    // module emitted the throw. Only stdlib exception classes need
+    // this — user-defined exception classes are defined in the
+    // user's own program and use the same id on both sides.
+    if let Some(name) = stdlib_exception_name(cg, &value.ty) {
+        return emit_native_throw_and_unwind(cg, &name);
+    }
     emit_runtime_throw(cg, ptr, class_id)
+}
+
+/// Return the class name if `ty` refers to a stdlib exception class
+/// in the current program — the catch dispatch's cross-module id
+/// canonicalisation pivots on this.
+fn stdlib_exception_name<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    ty: &HirType,
+) -> Option<String> {
+    let id = match ty {
+        HirType::User(id) => *id,
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner)
+        | HirType::ArenaRef(inner, _)
+        | HirType::Nullable(inner) => return stdlib_exception_name(cg, inner),
+        _ => return None,
+    };
+    if !cg.hir.stdlib_exception_classes.contains(&id) {
+        return None;
+    }
+    match cg.hir.types.get(id.0 as usize) {
+        Some((_, HirTypeDef::Class { name, .. })) => Some(name.clone()),
+        _ => None,
+    }
+}
+
+/// Call `axle_native_throw(class_name, "", 0)` and emit the matching
+/// abort terminator. The runtime looks up the class id from its
+/// name→id registry (populated by `main`'s class prologue), so the
+/// throw carries the **user-side** class id regardless of which
+/// module emitted the call.
+fn emit_native_throw_and_unwind<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    class_name: &str,
+) -> Result<(), CodegenError> {
+    let name_ptr = intern_cstring(cg, class_name, labels::LL_CSTR)?;
+    let empty_ptr = intern_cstring(cg, "", labels::LL_CSTR)?;
+    RuntimeCall::new(cg, symbol::NATIVE_THROW, RuntimeReturn::Void)
+        .arg_ptr(name_ptr)
+        .arg_ptr(empty_ptr)
+        .build(labels::LL_THROW_CALL)?;
+    emit_unwind_terminator(cg)
 }
 
 /// Stash `(ptr, class_id)` into the runtime thread-local slots via
