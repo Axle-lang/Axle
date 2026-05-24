@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 0
+// `string.byteAt(i)` returns the raw byte at index `i` (0..255),
+// or -1 if out of range. "A" is ASCII 65.
+
+fn main() : i32 {
+    let s : string = "Axle";
+    let b0 : i32 = s.byteAt(0);   // 65 = 'A'
+    let b1 : i32 = s.byteAt(1);   // 120 = 'x'
+    let oob : i32 = s.byteAt(10); // -1
+    if (b0 != 65) { return 1; }
+    if (b1 != 120) { return 2; }
+    if (oob != -1) { return 3; }
+    return 0;
+}

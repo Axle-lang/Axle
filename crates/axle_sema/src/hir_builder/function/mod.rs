@@ -26,11 +26,41 @@ pub(super) mod lower_param;
 
 use super::ctx::LowerCtx;
 use super::types::resolve_type;
-use axle_ast::declaration::{ConstructorDecl, FunctionDecl as AstFunctionDecl};
+use axle_ast::declaration::{
+    Annotation, AnnotationArg, ConstructorDecl, FunctionDecl as AstFunctionDecl,
+};
+use axle_ast::expression::ExpressionKind;
 use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirType, TypeId};
 use builder::{resolve_throws, HirFunctionBuilder, KindTemplate};
+
+/// Look up a `@link_name("symbol")` annotation on a declaration's
+/// attribute list and return the literal symbol. Returns `None` when
+/// the annotation is absent, malformed (no args, non-string arg, or
+/// named-arg form), or when the symbol string is empty.
+///
+/// Used by `convert` to thread the override into `HirFunctionBuilder`
+/// so a `native fn` carrying `@link_name("malloc")` emits a direct
+/// `declare ptr @malloc(i64)` instead of the standard
+/// `__axle_stdlib_*` mangling.
+pub(crate) fn extract_link_name(annotations: &[Annotation]) -> Option<String> {
+    for a in annotations {
+        if a.name != "link_name" {
+            continue;
+        }
+        let Some(AnnotationArg::Positional(expr)) = a.args.first() else {
+            return None;
+        };
+        if let ExpressionKind::StringLiteral(s) = &expr.kind {
+            if !s.is_empty() {
+                return Some(s.clone());
+            }
+        }
+        return None;
+    }
+    None
+}
 
 /// Bundles the class-specific inputs to `convert_method` so the
 /// function stays under the 4-argument limit.
@@ -42,15 +72,22 @@ pub(crate) struct MethodCtx<'a> {
 /// Build a `HirFunction` from an AST function declaration. The
 /// caller is expected to install it on `ctx.program` via
 /// `push_function` to get a real id.
-pub(crate) fn convert(ctx: &mut LowerCtx, decl: &AstFunctionDecl, span: Span) -> HirFunction {
+pub(crate) fn convert(
+    ctx: &mut LowerCtx,
+    decl: &AstFunctionDecl,
+    annotations: &[Annotation],
+    span: Span,
+) -> HirFunction {
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
+    let link_name = extract_link_name(annotations);
     HirFunctionBuilder::new(ctx, decl.name.clone(), span)
         .with_params(&decl.params)
         .with_return_type(return_type)
         .with_throws(throws)
         .async_flag(decl.is_async)
         .native_flag(decl.is_native)
+        .with_link_name(link_name)
         .build(&decl.body)
 }
 
@@ -73,16 +110,27 @@ pub(crate) fn convert_method(
 ) -> HirFunction {
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
-    HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
-        .with_self(mc.class_type_id, true)
-        .with_params(&decl.params)
-        .with_return_type(return_type)
-        .with_throws(throws)
-        .async_flag(decl.is_async)
-        .native_flag(decl.is_native)
-        .pin_class(mc.class_type_id)
-        .with_kind(KindTemplate::Method(mc.class_type_id))
-        .build(&decl.body)
+    let mut builder =
+        HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
+            .with_params(&decl.params)
+            .with_return_type(return_type)
+            .with_throws(throws)
+            .async_flag(decl.is_async)
+            .native_flag(decl.is_native)
+            .pin_class(mc.class_type_id);
+    // `static fn` declared inside a class body: no implicit `self`,
+    // no `with_self` injection. Call-site dispatch in
+    // `expr::dispatch::calls::method::static_method_call` skips the
+    // receiver synthesis so the IR call passes exactly the user
+    // args. Instance methods keep their leading `self` param.
+    builder = if decl.is_static {
+        builder.with_kind(KindTemplate::StaticMethod(mc.class_type_id))
+    } else {
+        builder
+            .with_self(mc.class_type_id, true)
+            .with_kind(KindTemplate::Method(mc.class_type_id))
+    };
+    builder.build(&decl.body)
 }
 
 /// Lower a `ConstructorDecl` into a synthetic `HirFunction` named
@@ -196,7 +244,7 @@ mod tests {
     fn empty_function_i32_noop() {
         let mut ctx = LowerCtx::new();
         let f = decl("main", vec![], AxleType::I32, Block::empty(sp()));
-        let hf = convert(&mut ctx, &f, sp());
+        let hf = convert(&mut ctx, &f, &[], sp());
         assert_eq!(hf.name, "main");
         assert_eq!(hf.return_type, HirType::I32);
         assert!(hf.params.is_empty());
@@ -224,7 +272,7 @@ mod tests {
             },
         ];
         let f = decl("f", params, AxleType::Void, Block::empty(sp()));
-        let hf = convert(&mut ctx, &f, sp());
+        let hf = convert(&mut ctx, &f, &[], sp());
         assert_eq!(hf.params.len(), 2);
         assert_eq!(hf.params[0].name, "x");
         assert_eq!(hf.params[0].ty, HirType::I32);
@@ -258,7 +306,7 @@ mod tests {
             sp(),
         );
         let f = decl("with_local", vec![], AxleType::Void, body);
-        let hf = convert(&mut ctx, &f, sp());
+        let hf = convert(&mut ctx, &f, &[], sp());
         assert_eq!(hf.locals.len(), 1);
         assert_eq!(hf.locals[0].name, "y");
         assert_eq!(hf.locals[0].ty, HirType::I32);
@@ -281,10 +329,10 @@ mod tests {
             AxleType::Void,
             Block::empty(sp()),
         );
-        convert(&mut ctx, &f1, sp());
+        convert(&mut ctx, &f1, &[], sp());
         assert!(ctx.fn_ctx.scope.lookup("p").is_some());
         let f2 = decl("b", vec![], AxleType::Void, Block::empty(sp()));
-        convert(&mut ctx, &f2, sp());
+        convert(&mut ctx, &f2, &[], sp());
         // After the second function, `p` from the first no longer
         // leaks.
         assert!(ctx.fn_ctx.scope.lookup("p").is_none());

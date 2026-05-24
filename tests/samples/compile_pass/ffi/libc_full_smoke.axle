@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// Combined Phase 0 smoke test: every introduced primitive exercised.
+//   - @link_name → resolves direct libc / libm symbols
+//   - ptr        → opaque raw pointer type
+//   - unsafe { } → block-level marker
+//   - byteAt     → raw-byte indexer on string
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::mem::libc_memset;
+use std::ffi::libc::math::libm_sqrt;
+use std::ffi::libc::math::libm_pow;
+
+fn main() : i32 {
+    // 1. libm: sqrt(pow(3, 2) + pow(4, 2)) == 5  (Pythagorean triple)
+    let h : f64 = libm_sqrt(libm_pow(3.0, 2.0) + libm_pow(4.0, 2.0));
+    if ((h as i32) != 5) { return 1; }
+
+    // 2. libc heap round-trip through ptr
+    unsafe {
+        let buf : ptr = libc_malloc(128);
+        libc_memset(buf, 0, 128);
+        libc_free(buf);
+    }
+
+    // 3. byteAt on string
+    let s : string = "AB";
+    if (s.byteAt(0) != 65) { return 2; }
+    if (s.byteAt(1) != 66) { return 3; }
+
+    return 0;
+}

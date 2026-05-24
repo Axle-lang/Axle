@@ -1,8 +1,44 @@
 //! Type predicates and ABI-dimension classification on [`HirType`].
 
 use super::HirType;
+use crate::TypeId;
 
 impl HirType {
+    /// Peel pointer / nullable / arena wrappers down to the
+    /// underlying class id, if any. Returns `None` for primitives,
+    /// tuples, arrays, function types, … — surfaces a "this isn't
+    /// a class shape" without the caller doing the match itself.
+    pub fn peel_class_id(&self) -> Option<TypeId> {
+        match self {
+            HirType::User(id) => Some(*id),
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::Borrow(inner)
+            | HirType::Nullable(inner) => inner.peel_class_id(),
+            HirType::ArenaRef(inner, _) => inner.peel_class_id(),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::Error
+            | HirType::String
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::Ptr(_)
+            | HirType::TypeParam(_) => None,
+        }
+    }
+
     /// `true` for any signed integer primitive.
     pub fn is_integer(&self) -> bool {
         matches!(
@@ -103,6 +139,11 @@ impl HirType {
             | HirType::Nullable(_)
             | HirType::Range(_)
             | HirType::Vec { .. } => None,
+            // Raw pointers have a concrete ABI slot (`i64` / `ptr`),
+            // but they are not part of the stdlib-generics mono
+            // dimension set today — collections / hashmaps do not
+            // instantiate over `ptr<T>`.
+            HirType::Ptr(_) => None,
             HirType::TypeParam(_) => None,
         }
     }
@@ -116,6 +157,28 @@ impl HirType {
                 | HirType::HeapShared(_)
                 | HirType::Borrow(_)
         )
+    }
+
+    /// `true` for types that carry a freeable heap allocation —
+    /// the [`is_pointer_like`] set plus `Array<T>` (lowered as
+    /// `malloc<T>(n)`) and the raw `ptr` type (libc bindings).
+    /// `String` is deliberately excluded: it owns its buffer
+    /// through the `AxleString` ABI and is freed by
+    /// `axle_string_free` at scope exit, not by user `free(...)`.
+    ///
+    /// Distinct from `is_pointer_like` because the latter is also
+    /// queried by ownership / borrow checks that have stricter
+    /// semantics — accepting `Array` there would let it appear in
+    /// `own<T>` slots where the analysis isn't ready to track it.
+    pub fn is_freeable(&self) -> bool {
+        self.is_pointer_like() || matches!(self, HirType::Array { .. } | HirType::Ptr(_))
+    }
+
+    /// Mirror of [`is_pointer_like`] kept for backwards-compatibility
+    /// with call sites that pre-date [`is_freeable`].
+    #[doc(hidden)]
+    pub fn is_pointer_like_strict(&self) -> bool {
+        self.is_pointer_like()
     }
 
     /// `true` for HIR types whose runtime representation is a single
@@ -147,6 +210,7 @@ impl HirType {
                 | HirType::Borrow(_)
                 | HirType::ArenaRef(..)
                 | HirType::Nullable(_)
+                | HirType::Ptr(_)
         )
     }
 }

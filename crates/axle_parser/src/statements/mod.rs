@@ -41,6 +41,18 @@ impl Parser {
                     start.merge(self.previous_span()),
                 ))
             }
+            // `unsafe { ... }` — syntactic marker that lowers to a
+            // plain block today. Sema gates (raw-pointer deref,
+            // pointer ↔ i64 casts, bounds-check elision) ride on
+            // this block once they land.
+            Token::Unsafe => {
+                self.advance();
+                let block = self.parse_block()?;
+                Ok(self.make_stmt(
+                    StatementKind::Block(Box::new(block)),
+                    start.merge(self.previous_span()),
+                ))
+            }
             Token::If => self.parse_if(),
             Token::For => self.parse_for_or_foreach(None),
             Token::While => self.parse_while(None),

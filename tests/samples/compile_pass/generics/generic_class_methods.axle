@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 99
+// User-defined generic class with body, mutation, multiple methods.
+// Validates the sema-level monomorphisation pipeline end-to-end:
+//   * constructor signature substituted (T → i32)
+//   * field type substituted
+//   * method bodies cloned with type substitution + Field.origin remap
+//   * per-instance method dispatch through the rebuilt method_table
+
+class Box<T> {
+    value : T,
+    constructor(v : T) { this.value = v }
+    fn get() : T { return this.value; }
+    fn setOne(v : T) : void { this.value = v; }
+}
+
+fn main() : i32 {
+    let b : Box<i32> = new Box<i32>(42);
+    b.setOne(99);
+    return b.get();
+}

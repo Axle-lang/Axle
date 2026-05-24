@@ -25,16 +25,20 @@ pub(crate) mod structs;
 pub(crate) mod use_decl;
 
 use crate::error::ParseError;
-use crate::messages::ERR_EXPECTED_TYPE_AFTER_ASYNC;
+use crate::messages::{self, ERR_EXPECTED_TYPE_AFTER_ASYNC};
 use crate::parser::Parser;
 use axle_ast::{Declaration, DeclarationKind};
 use axle_lexer::Token;
 
 impl Parser {
-    /// Check if the current token can be denied for async (syntactic check only)
-    fn deny_async(&self, is_async: bool, decl_type: &str) -> Result<(), ParseError> {
+    /// Emit a parse error if `is_async` is set. `message` is one of
+    /// the `ERR_ASYNC_ON_*` constants — every declaration kind has
+    /// its own pre-formatted entry in `messages.rs` so adding a
+    /// new kind requires one new constant + one call site, not a
+    /// duplicated label literal at the dispatch.
+    fn deny_async(&self, is_async: bool, message: &str) -> Result<(), ParseError> {
         if is_async {
-            Err(self.error(&format!("async cannot be applied to {}", decl_type)))
+            Err(self.error(message))
         } else {
             Ok(())
         }
@@ -79,40 +83,40 @@ impl Parser {
                 if self.is_function_declaration() {
                     self.parse_function_decl(is_async)?
                 } else {
-                    self.deny_async(is_async, "variable declaration")?;
+                    self.deny_async(is_async, messages::ERR_ASYNC_ON_VARIABLE_DECL)?;
                     DeclarationKind::Variable(self.parse_variable_decl()?)
                 }
             }
             Token::Class => {
-                self.deny_async(is_async, "class")?;
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_CLASS)?;
                 self.parse_class_decl()?
             }
             Token::Struct => {
-                self.deny_async(is_async, "struct")?;
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_STRUCT)?;
                 self.parse_struct_decl()?
             }
             Token::Interface => {
-                self.deny_async(is_async, "interface")?;
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_INTERFACE)?;
                 self.parse_interface_decl()?
             }
             Token::Enum => {
-                self.deny_async(is_async, "enum")?;
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_ENUM)?;
                 self.parse_enum_decl()?
             }
             Token::TypeAlias => {
-                self.deny_async(is_async, "type alias")?;
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_TYPE_ALIAS)?;
                 self.parse_type_alias()?
             }
             Token::Impl => {
-                self.deny_async(is_async, "impl block")?;
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_IMPL_BLOCK)?;
                 self.parse_impl_block()?
             }
             Token::Use => {
-                self.deny_async(is_async, "use")?;
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_USE)?;
                 self.parse_use()?
             }
             _ if self.is_variable_decl_start() => {
-                self.deny_async(is_async, "variable declaration")?;
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_VARIABLE_DECL)?;
                 let var_decl = self.parse_variable_decl()?;
                 DeclarationKind::Variable(var_decl)
             }

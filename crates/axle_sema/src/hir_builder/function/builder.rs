@@ -24,7 +24,6 @@ use super::super::types::resolve_type;
 use super::lower_param::lower_param;
 use axle_ast::declaration::Parameter;
 use axle_ast::statement::Block as AstBlock;
-use axle_ast::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{naming, FunctionId, HirFunction, HirFunctionKind, HirParameter, HirType, TypeId};
 
@@ -42,6 +41,13 @@ use axle_hir::{naming, FunctionId, HirFunction, HirFunctionKind, HirParameter, H
 pub(in super::super) enum KindTemplate {
     Free,
     Method(TypeId),
+    /// `static fn …` declared inside `class C { … }`. No implicit
+    /// `self` parameter — the call-site dispatch in
+    /// [`crate::hir_builder::expr::dispatch::calls::method::method_call`]
+    /// skips the synthesised receiver, and the FFI signature
+    /// matches a plain free function with the class only in the
+    /// LLVM symbol mangling.
+    StaticMethod(TypeId),
     Constructor(TypeId),
     Destructor(TypeId),
 }
@@ -70,6 +76,12 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     /// — finalised in [`HirFunctionBuilder::build`] once the
     /// implicit `self_param` id is allocated.
     kind_template: KindTemplate,
+    /// Explicit LLVM symbol override extracted from a `@link_name("...")`
+    /// annotation. When `Some`, codegen and the stdlib build pipeline
+    /// skip the standard `__axle_stdlib_*` mangling and emit the symbol
+    /// verbatim, enabling direct libc / libm bindings without a Rust
+    /// wrapper.
+    link_name: Option<String>,
 }
 
 struct SelfBinding {
@@ -95,7 +107,17 @@ impl<'a> HirFunctionBuilder<'a> {
             is_native: false,
             pin_class: None,
             kind_template: KindTemplate::Free,
+            link_name: None,
         }
+    }
+
+    /// Stamp the LLVM symbol override from a `@link_name("...")`
+    /// annotation. Codegen will emit the function as
+    /// `declare <ret> @<symbol>(...)` instead of the standard
+    /// stdlib-mangled form.
+    pub(in super::super) fn with_link_name(mut self, link_name: Option<String>) -> Self {
+        self.link_name = link_name;
+        self
     }
 
     /// Tag the function with its role (Method / Constructor /
@@ -171,6 +193,7 @@ impl<'a> HirFunctionBuilder<'a> {
             is_native,
             pin_class,
             kind_template,
+            link_name,
         } = self;
 
         ctx.begin_function();
@@ -188,15 +211,13 @@ impl<'a> HirFunctionBuilder<'a> {
                     },
                 );
                 let pinned = binding.pin_self_param.then_some(id);
+                // Use the named constructor + override the
+                // pre-allocated id (the call counter is owned by
+                // `ctx.fn_ctx`, not `ParamId::new(0)`).
                 let p = HirParameter {
                     id,
-                    name: naming::SELF_PARAM_NAME.to_string(),
                     ty,
-                    ownership: OwnershipKind::Borrowed,
-                    span,
-                    noalias: false,
-                    slot_class: axle_hir::SlotClass::default(),
-                    abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                    ..HirParameter::self_param(binding.class_type_id, span)
                 };
                 (Some(p), pinned)
             }
@@ -224,6 +245,7 @@ impl<'a> HirFunctionBuilder<'a> {
         let self_param_alloc_id = params.first().map(|p| p.id);
         let kind = match (kind_template, self_param_alloc_id) {
             (KindTemplate::Free, _) => HirFunctionKind::Free,
+            (KindTemplate::StaticMethod(class), _) => HirFunctionKind::StaticMethod { class },
             (KindTemplate::Method(class), Some(self_param)) => {
                 HirFunctionKind::Method { class, self_param }
             }
@@ -252,12 +274,8 @@ impl<'a> HirFunctionBuilder<'a> {
             is_native,
             locals,
             span,
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::default(),
+            link_name,
+            ..Default::default()
         }
     }
 }

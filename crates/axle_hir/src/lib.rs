@@ -33,6 +33,7 @@
 //!
 // === HIR modules ===
 pub mod analysis;
+pub mod array_fill;
 pub mod builtins;
 pub mod expr;
 pub mod ids;
@@ -130,6 +131,7 @@ mod tests {
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
             inline_hint: InlineHint::None,
+            link_name: None,
         };
         let fid = p.push_function(f);
         assert_eq!(fid, FunctionId::new(0));
@@ -179,6 +181,7 @@ mod tests {
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
             inline_hint: InlineHint::None,
+            link_name: None,
         });
 
         #[derive(Default)]

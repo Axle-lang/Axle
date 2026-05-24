@@ -1,0 +1,38 @@
+// libc memory primitives. All bindings use `@link_name` to resolve
+// directly against libc — no Rust wrapper. Callers wrap usage in
+// `unsafe { }` blocks.
+//
+// Reference: https://en.cppreference.com/w/c/memory
+
+@link_name("malloc")
+native fn libc_malloc(n : i64) : ptr;
+
+@link_name("calloc")
+native fn libc_calloc(count : i64, size : i64) : ptr;
+
+@link_name("realloc")
+native fn libc_realloc(p : ptr, n : i64) : ptr;
+
+@link_name("free")
+native fn libc_free(p : ptr) : void;
+
+@link_name("memcpy")
+native fn libc_memcpy(dst : ptr, src : ptr, n : i64) : ptr;
+
+@link_name("memmove")
+native fn libc_memmove(dst : ptr, src : ptr, n : i64) : ptr;
+
+@link_name("memset")
+native fn libc_memset(dst : ptr, c : i32, n : i64) : ptr;
+
+@link_name("memcmp")
+native fn libc_memcmp(a : ptr, b : ptr, n : i64) : i32;
+
+@link_name("strlen")
+native fn libc_strlen(s : ptr) : i64;
+
+@link_name("strcmp")
+native fn libc_strcmp(a : ptr, b : ptr) : i32;
+
+@link_name("strncmp")
+native fn libc_strncmp(a : ptr, b : ptr, n : i64) : i32;
