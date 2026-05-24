@@ -117,26 +117,30 @@ impl Parser {
                 self.advance();
                 Ok(name)
             }
-            // Allow certain keywords to be used as identifiers.
+            // Allow certain keywords to be used as identifiers —
+            // spellings sourced from `axle_lexer::token::kw` so the
+            // identifier-form string matches the lexer's
+            // `#[token(...)]` exactly (a future keyword rename
+            // updates one place).
             Token::Shared => {
                 self.advance();
-                Ok("shared".to_string())
+                Ok(axle_lexer::token::kw::SHARED.to_string())
             }
             Token::Ptr => {
                 self.advance();
-                Ok("ptr".to_string())
+                Ok(axle_lexer::token::kw::PTR.to_string())
             }
             Token::Volatile => {
                 self.advance();
-                Ok("volatile".to_string())
+                Ok(axle_lexer::token::kw::VOLATILE.to_string())
             }
             Token::New => {
                 self.advance();
-                Ok("new".to_string())
+                Ok(axle_lexer::token::kw::NEW.to_string())
             }
             Token::This => {
                 self.advance();
-                Ok("this".to_string())
+                Ok(axle_lexer::token::kw::THIS.to_string())
             }
             _ => Err(ParseError::new(
                 format!("Expected identifier, got {:?}", self.peek()),

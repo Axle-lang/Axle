@@ -20,6 +20,23 @@ pub const ERR_WHERE_CLAUSES_UNIMPLEMENTED: &str =
 pub const HINT_WHERE_CLAUSES: &str = "remove the 'where' clause";
 pub const ERR_EXPECTED_FUNCTION_IN_IMPL: &str = "Expected function declaration in impl block";
 
+// === `async` on a declaration that doesn't accept it ===
+// One full pre-formatted message per declaration kind. Routed
+// through `parse_declaration`'s `deny_async(is_async, message)`
+// helper — the kind label and the template ("async cannot be
+// applied to …") used to be concatenated at every call site with
+// nine literal duplicates of the kind label. Centralising avoids
+// drift in the diagnostic phrasing when a new declaration kind
+// joins the dispatch.
+pub const ERR_ASYNC_ON_VARIABLE_DECL: &str = "async cannot be applied to variable declaration";
+pub const ERR_ASYNC_ON_CLASS: &str = "async cannot be applied to class";
+pub const ERR_ASYNC_ON_STRUCT: &str = "async cannot be applied to struct";
+pub const ERR_ASYNC_ON_INTERFACE: &str = "async cannot be applied to interface";
+pub const ERR_ASYNC_ON_ENUM: &str = "async cannot be applied to enum";
+pub const ERR_ASYNC_ON_TYPE_ALIAS: &str = "async cannot be applied to type alias";
+pub const ERR_ASYNC_ON_IMPL_BLOCK: &str = "async cannot be applied to impl block";
+pub const ERR_ASYNC_ON_USE: &str = "async cannot be applied to use";
+
 // === Expression messages ===
 pub const ERR_EXPECTED_LBRACE_AFTER_ASYNC: &str = "Expected '{' after 'async' in expression";
 pub const ERR_UNEXPECTED_POSTFIX: &str = "Unexpected postfix operator";

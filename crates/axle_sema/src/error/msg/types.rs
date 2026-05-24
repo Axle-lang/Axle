@@ -52,6 +52,10 @@ impl SemanticError {
         "Match arms must share a type: first is {first}, this arm is {this}"
     );
     def_error!(malloc_count_not_integer(found: &str) = E0001, "malloc count must be an integer, got {found}");
+    def_error!(
+        malloc_refcounted_elem(elem: &str) = E0512,
+        "malloc<{elem}>(n) — element type carries an ownership header (refcount or destructor). The auto-emitted free(arr) is shallow (libc free()), so every non-null slot would orphan its allocation. Gate stays in place until the element walk in drop_insertion + per-store refcount hooks in assignment land. Workaround: store the handle as an i64 / class id instead, or use Shared<T> on the array container rather than per-element."
+    );
     def_error!(array_index_not_integer(found: &str) = E0001, "Array index must be an integer, got {found}");
     def_error!(
         array_heterogeneous(first: &str, found: &str) = E0001,

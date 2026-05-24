@@ -17,12 +17,6 @@ impl SemanticError {
     }
 
     def_error!(
-        index_unprovable(len: u64) = E0295,
-        "Cannot prove index is in bounds for array of length {len}",
-        hint = "Wrap the access in `if (i >= 0 && i < {len}) {{ … }}` so sema can prove the bound."
-    );
-
-    def_error!(
         const_int_overflow(value: i64, ty_pretty: &str) = E0001,
         "Constant expression evaluates to {value} which overflows type {ty_pretty}",
         hint = "Widen the declared type, or split the expression so each \

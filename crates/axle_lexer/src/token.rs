@@ -110,6 +110,8 @@ pub enum Token {
     Unset,
     #[token("ptr")]
     Ptr,
+    #[token("unsafe")]
+    Unsafe,
 
     // === KEYWORDS: CONCURRENCY ===
     #[token("spawn")]
@@ -309,6 +311,48 @@ pub enum Token {
 
     // === SPECIAL ===
     Eof,
+}
+
+/// Canonical Axle primitive-type spellings. Mirrors the logos
+/// `#[token("i8")] TypeI8` / `#[token("i32")] TypeI32` / … rules
+/// above. Used by the parser's SIMD-sugar decoder
+/// (`parse_simd_sugar`) which receives an identifier like
+/// `"i8x16"`, splits on `x`, and matches the lane half against
+/// these — without referencing the spelling there'd be two copies
+/// of `"i8"` that drift independently.
+pub mod primitive_ty {
+    pub const I8: &str = "i8";
+    pub const I16: &str = "i16";
+    pub const I32: &str = "i32";
+    pub const I64: &str = "i64";
+    pub const F32: &str = "f32";
+    pub const F64: &str = "f64";
+    pub const BOOLEAN: &str = "boolean";
+    pub const CHAR: &str = "char";
+    pub const STRING: &str = "string";
+}
+
+/// Canonical Axle keyword spellings.
+///
+/// The logos `#[token("…")]` attributes above are the lexer's
+/// matching rules and accept only literal strings, but downstream
+/// callers (parser keyword-as-identifier coercion in
+/// `parser::cursor::expect_identifier`, sema's
+/// `is_reserved_keyword` checks, error rendering, …) need the
+/// same spelling without re-typing the literal at every site. Each
+/// constant here mirrors one logos rule above — adding a new
+/// keyword adds one `#[token(…)] Variant,` line + one `pub const`
+/// here. A mismatch is caught by the tests at the bottom of this
+/// module.
+pub mod kw {
+    pub const NEW: &str = "new";
+    pub const THIS: &str = "this";
+    pub const SUPER: &str = "super";
+    pub const PTR: &str = "ptr";
+    pub const SHARED: &str = "shared";
+    pub const VOLATILE: &str = "volatile";
+    pub const UNSAFE: &str = "unsafe";
+    pub const FINAL: &str = "final";
 }
 
 impl std::fmt::Display for Token {

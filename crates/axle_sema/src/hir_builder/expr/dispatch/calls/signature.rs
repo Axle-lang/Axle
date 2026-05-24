@@ -21,11 +21,13 @@ pub(super) fn check_builtin_signature(
         None => return,
     };
     // (name, expected_params, variadic)
+    //
+    // `exit` / `sleep` / `now` used to live here back when they were
+    // bare-name builtins. They're now prelude free fns dispatched
+    // through the standard `check_call_signature` path with the
+    // stdlib's declared signature — no special-case needed.
     let sig: (&[HirType], bool) = match name {
-        "print" | "println" => (&[], true),
-        "exit" => (&[HirType::I32], false),
-        "sleep" => (&[HirType::I64], false),
-        "now" => (&[], false),
+        "__print" | "__println" => (&[], true),
         _ => return,
     };
     let (params, variadic) = sig;
