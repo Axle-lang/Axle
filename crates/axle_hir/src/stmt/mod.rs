@@ -32,7 +32,7 @@ use axle_diagnostics::Span;
 /// expression position (e.g. `let x = { compute(); answer };`). A
 /// plain block without trailing expression has `result: None` and
 /// is typed `HirType::Unit` by the containing expression / function.
-#[derive(Debug, Clone)]
+#[derive(Debug, Default, Clone)]
 pub struct HirBlock {
     pub stmts: Vec<HirStmt>,
     /// Trailing expression: its value is the block's value.

@@ -670,3 +670,172 @@ fn catch_arm_binds_caught_variable() {
         res.err()
     );
 }
+
+/// **Invariant**: `(x: i32) => x + 1` reaches `HirExprKind::Lambda`
+/// and is rejected by sema's `checks::unsupported_features` walker
+/// with E0700, *before* codegen runs.
+///
+/// `hir_builder::expr::ctrl::lambda::check` builds
+/// `HirExprKind::Lambda(LambdaId)` ; the walker at
+/// `checks::unsupported_features::visit_expr` is the unique
+/// gatekeeper that produces a span-pointed diagnostic. Without it,
+/// codegen would surface a spanless `Unsupported feature: lambda`.
+#[test]
+fn lambda_rejected_with_e0700_via_unsupported_walker() {
+    let src = r#"
+        fn main() : void {
+            let f = (a, b) => a + b;
+        }
+    "#;
+    let errs = analyze(src).expect_err("lambda expression must produce diagnostics");
+    assert!(
+        errs.iter()
+            .any(|e| e.code == axle_sema::error::ErrorCode::E0700),
+        "lambda was not rejected by `checks::unsupported_features` \
+         with E0700 — the gatekeeper that prevents codegen from \
+         seeing `HirExprKind::Lambda` has regressed. Diagnostics: {:?}",
+        errs.iter()
+            .map(|e| (e.code, &e.message))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// **Invariant**: `tail_call::compute` and `termination::compute`
+/// both run *after* the structural rewrite phase, so a function whose
+/// last statement is `return helper()` ends up with:
+///   1. `helper()`'s `HirNodeId` recorded in `program.tail_call_sites`,
+///   2. `termination[id].will_return == true`.
+///
+/// Why this matters: per `analysis/mod.rs` docs, both passes assume
+/// each block's last statement is its real terminator. A future
+/// transform that inserts a synthetic trailing statement (drop /
+/// cleanup insertion for refcounted bindings being the obvious
+/// upcoming case) must land in `transforms/`, *not* `analysis/`, so
+/// that termination and tail_call see the cleaned-up tail. If a
+/// drop-insertion lands in the wrong phase, the call would no longer
+/// be the syntactic tail and this assertion fails — `tail_call_sites`
+/// would be empty, and codegen would lose the LLVM `tail` qualifier
+/// on what should have been a tail call.
+#[test]
+fn tail_call_and_termination_see_clean_terminators() {
+    // `helper` has a side-effecting first statement so
+    // `transforms::inline_trivial` declines to inline it — the
+    // call survives into `caller` and tail_call can find it.
+    let src = r#"
+        fn helper(n : i32) : i32 {
+            Console.println(n);
+            return n + 1;
+        }
+        fn caller(n : i32) : i32 {
+            return helper(n);
+        }
+        fn main() : void {
+            Console.println(caller(0));
+        }
+    "#;
+    let tokens = tokenize(src).expect("lex");
+    let program = Parser::new(tokens).parse_program().expect("parse");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
+
+    let caller = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "caller")
+        .expect("caller must exist");
+
+    // 1. termination must classify `caller` as `will_return: true`.
+    let term = hir.termination.get(&caller.id).copied().unwrap_or_default();
+    assert!(
+        term.will_return,
+        "termination did not classify `caller` (single `return helper()`) \
+         as will_return — the analysis may have run before transforms \
+         finalised the tail, or a drop slipped past the terminator."
+    );
+
+    // 2. The `helper(n)` call inside `caller`'s return must be in
+    //    `tail_call_sites`. Find the call node id by walking caller's
+    //    return statement.
+    use axle_hir::{HirExprKind, HirStmtKind};
+    // The HIR may wrap the call (e.g. in an implicit cast / coercion
+    // node), so unwrap one common layer if present.
+    fn find_return_call(stmts: &[axle_hir::HirStmt]) -> Option<axle_hir::HirNodeId> {
+        for s in stmts {
+            if let HirStmtKind::Return(Some(e)) = &s.kind {
+                let mut cur = e;
+                // Peel through trivial wrappers (`Cast` / parens).
+                while let HirExprKind::Cast(inner) = &cur.kind {
+                    cur = &inner.expr;
+                }
+                if let HirExprKind::Call(_) = &cur.kind {
+                    return Some(cur.id);
+                }
+            }
+        }
+        None
+    }
+    let call_id = find_return_call(&caller.body.stmts).expect(
+        "caller's body did not end in `return Call(_)` — \
+         a transform may have rewritten the tail (e.g. inline_trivial \
+         fired on `helper`, which should be prevented by the side-effecting \
+         first stmt in the fixture)",
+    );
+    assert!(
+        hir.tail_call_sites.contains(&call_id),
+        "tail_call_sites missing the `helper(n)` call in caller — \
+         either the analysis didn't run, or a synthetic statement \
+         was inserted after the call, breaking the syntactic-tail \
+         invariant. Sites: {:?}",
+        hir.tail_call_sites
+    );
+}
+
+/// **Invariant**: `const_fold` fully reduces literal arithmetic trees
+/// to a single `IntLiteral` in one pass — a second hypothetical run
+/// would be a no-op. We can't call the private `fold_program` twice
+/// from a public test, but the post-condition is observable: after
+/// `analyze_with_opts`, the HIR for `1 + 2 + 3` must contain *no*
+/// `ArithBinary` nodes whose operands are both literals.
+///
+/// Why this matters: if `const_fold` were not a fixpoint (e.g. it
+/// folded `1+2` to `3` but left the outer `3+3` un-rewalked), every
+/// downstream pass that pattern-matches `IntLiteral` (range_check,
+/// inline_trivial, may_throw) would partially miss the simplification
+/// and codegen would emit redundant arithmetic at -O0.
+#[test]
+fn const_fold_is_idempotent_on_literal_arith() {
+    let src = r#"
+        fn main() : void {
+            let x : i32 = 1 + 2 + 3;
+            Console.println(x);
+        }
+    "#;
+    let tokens = tokenize(src).expect("lex");
+    let program = Parser::new(tokens).parse_program().expect("parse");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
+    let main = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("main must exist");
+    use axle_hir::{HirExprKind, HirStmtKind};
+    let init = main
+        .body
+        .stmts
+        .iter()
+        .find_map(|s| match &s.kind {
+            HirStmtKind::VariableDecl(v) if v.name == "x" => v.init.as_ref(),
+            _ => None,
+        })
+        .expect("`let x` must be present");
+    match &init.kind {
+        HirExprKind::IntLiteral(_) => { /* fully folded — OK */ }
+        other => panic!(
+            "const_fold did not reach a fixpoint on `1 + 2 + 3` — \
+             HIR still contains {:?}. A two-level literal tree must \
+             collapse in one pass.",
+            std::mem::discriminant(other)
+        ),
+    }
+}

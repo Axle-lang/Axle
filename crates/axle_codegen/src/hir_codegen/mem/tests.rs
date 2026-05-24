@@ -6,8 +6,8 @@
 use super::super::compile_hir_to_module;
 use axle_diagnostics::Span;
 use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirNodeId,
-    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
+    HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirNodeId, HirProgram,
+    HirStmt, HirStmtKind, HirType, HirTypeDef,
 };
 use inkwell::context::Context;
 
@@ -73,10 +73,7 @@ fn struct_init_and_field_access_compile() {
         }),
     );
     let f = HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
-        id: FunctionId::new(0),
         name: "f".into(),
-        params: vec![],
         return_type: HirType::I32,
         body: HirBlock::new(
             vec![HirStmt::new(
@@ -85,17 +82,8 @@ fn struct_init_and_field_access_compile() {
             )],
             Span::dummy(),
         ),
-        throws: vec![],
-        is_async: false,
-        is_native: false,
-        locals: vec![],
         span: Span::dummy(),
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::None,
+        ..Default::default()
     };
     hir.push_function(f);
     let ctx = Context::create();
@@ -134,8 +122,6 @@ fn heap_alloc_invokes_registered_constructor() {
 
     // Ctor `Box::__ctor(self : ptr<Box>, v : i32) { }`.
     let ctor = HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
-        id: FunctionId::new(0),
         name: "Box::__ctor".into(),
         params: vec![
             HirParameter {
@@ -161,17 +147,8 @@ fn heap_alloc_invokes_registered_constructor() {
         ],
         return_type: HirType::Unit,
         body: HirBlock::new(vec![], Span::dummy()),
-        throws: vec![],
-        is_async: false,
-        is_native: false,
-        locals: vec![],
         span: Span::dummy(),
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::None,
+        ..Default::default()
     };
     hir.push_function(ctor);
 
@@ -186,26 +163,14 @@ fn heap_alloc_invokes_registered_constructor() {
         }),
     );
     let make = HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
-        id: FunctionId::new(0),
         name: "make".into(),
-        params: vec![],
         return_type: HirType::Unit,
         body: HirBlock::new(
             vec![HirStmt::new(HirStmtKind::Expression(alloc), Span::dummy())],
             Span::dummy(),
         ),
-        throws: vec![],
-        is_async: false,
-        is_native: false,
-        locals: vec![],
         span: Span::dummy(),
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::None,
+        ..Default::default()
     };
     hir.push_function(make);
 
@@ -235,10 +200,7 @@ fn malloc_array_lowers_to_heap_not_stack() {
         }),
     );
     let f = HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
-        id: FunctionId::new(0),
         name: "mk".into(),
-        params: vec![],
         return_type: HirType::HeapOwned(Box::new(HirType::I32)),
         body: HirBlock::new(
             vec![HirStmt::new(
@@ -247,17 +209,8 @@ fn malloc_array_lowers_to_heap_not_stack() {
             )],
             Span::dummy(),
         ),
-        throws: vec![],
-        is_async: false,
-        is_native: false,
-        locals: vec![],
         span: Span::dummy(),
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::None,
+        ..Default::default()
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -304,26 +257,14 @@ fn index_array_uses_two_index_gep() {
         }),
     );
     let f = HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
-        id: FunctionId::new(0),
         name: "g".into(),
-        params: vec![],
         return_type: HirType::I32,
         body: HirBlock::new(
             vec![HirStmt::new(HirStmtKind::Return(Some(ix)), Span::dummy())],
             Span::dummy(),
         ),
-        throws: vec![],
-        is_async: false,
-        is_native: false,
-        locals: vec![],
         span: Span::dummy(),
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::None,
+        ..Default::default()
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -405,23 +346,11 @@ fn heap_ptr_load_is_cached_within_block() {
         HirStmt::new(HirStmtKind::Return(Some(sum)), Span::dummy()),
     ];
     let f = HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
-        id: FunctionId::new(0),
         name: "sum2".into(),
-        params: vec![],
         return_type: HirType::I32,
         body: HirBlock::new(stmts, Span::dummy()),
-        throws: vec![],
-        is_async: false,
-        is_native: false,
-        locals: vec![],
         span: Span::dummy(),
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::None,
+        ..Default::default()
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);

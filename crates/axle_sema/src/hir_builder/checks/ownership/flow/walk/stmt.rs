@@ -113,7 +113,9 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         //     body, sequentially (resources stay live for the body).
         //   - Synchronized: walks the lock expression and the body.
         //   - SuperCall: walks every argument.
-        //   - Defer: existing pre-fix descend into the deferred stmt.
+        //   - Defer: walked on a cloned state, result discarded —
+        //     `defer` fires at scope exit, so consumes inside it
+        //     must not leak into the rest of the enclosing block.
         HirStmtKind::Break | HirStmtKind::Continue => {} // no binding observed
         HirStmtKind::Throw(e) => walk_expr(t, e, state),
         HirStmtKind::TryCatch(tc) => {
@@ -145,7 +147,10 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
                 walk_expr(t, a, state);
             }
         }
-        HirStmtKind::Defer(inner) => walk_stmt(t, inner, state),
+        HirStmtKind::Defer(inner) => {
+            let mut deferred = state.clone();
+            walk_stmt(t, inner, &mut deferred);
+        }
         HirStmtKind::Unset(_) => {} // local scope removal — out of scope
         HirStmtKind::NestedItem(_) => {} // hoisted to top-level by sema
         HirStmtKind::Error => {}    // sema diagnostic already emitted

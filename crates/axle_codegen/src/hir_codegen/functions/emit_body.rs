@@ -75,6 +75,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // `bool` instead of dereferencing through `cg.hir.functions[i]`
     // at every exit path.
     emit.state.bindings.current_fn_uses_arena = f.uses_arena;
+    emit.state.bindings.current_fn_is_program_entry = f.name == axle_common::abi::fn_name::MAIN;
 
     bind_parameters(&mut emit, llvm_fn, f)?;
 
@@ -86,6 +87,14 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // See `main_prologue` for the full rationale.
     if f.name == axle_common::abi::fn_name::MAIN {
         super::main_prologue::emit_class_registry(&mut emit)?;
+        // Initialise `@axle_hash_seed` with a process-random i64
+        // before any user statement runs. Inline `hash_key(int)`
+        // sites load this global; without the prologue write they
+        // would all collapse onto the zero seed and lose HashDoS
+        // resistance. The runtime call is paid once per binary —
+        // cheap enough to emit unconditionally rather than walk the
+        // function bodies to detect a hash_key user.
+        crate::hir_codegen::builtins::emit_hash_seed_init(&mut emit.cg)?;
     }
 
     // Push a fresh defer frame for this function. `HirStmtKind::Defer`

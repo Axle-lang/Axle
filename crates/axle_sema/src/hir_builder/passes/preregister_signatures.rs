@@ -37,13 +37,36 @@ impl SignatureVisitor {
         ast_params: &[axle_ast::declaration::Parameter],
         span: Span,
     ) {
+        Self::record_with_self(ctx, fn_name, return_ty, ast_params, span, None)
+    }
+
+    /// Variant that prepends a synthetic `self : User(class_id)`
+    /// parameter at position 0 — the shape every class method /
+    /// constructor / destructor gets at lowering time. Without
+    /// recording it here, a forward call like `this.helper()` from a
+    /// sibling method declared earlier sees the placeholder's empty
+    /// `params` vec; `check_call_signature` then compares
+    /// `expected (0) != found (1)` and surfaces a spurious
+    /// `E0006 wrong argument count`.
+    fn record_with_self(
+        ctx: &mut LowerCtx,
+        fn_name: &str,
+        return_ty: axle_hir::HirType,
+        ast_params: &[axle_ast::declaration::Parameter],
+        span: Span,
+        self_class: Option<axle_hir::TypeId>,
+    ) {
         let Some(fid) = ctx.naming.ids.lookup_function(fn_name) else {
             return;
         };
 
         // Lower the AST params to HIR so the placeholder carries the
         // right arity for `check_call_signature`.
-        let mut hir_params: Vec<axle_hir::HirParameter> = Vec::with_capacity(ast_params.len());
+        let mut hir_params: Vec<axle_hir::HirParameter> =
+            Vec::with_capacity(ast_params.len() + usize::from(self_class.is_some()));
+        if let Some(class_id) = self_class {
+            hir_params.push(axle_hir::HirParameter::self_param(class_id, span));
+        }
         for p in ast_params {
             let ty = types::resolve_type_silent(ctx, &p.param_type, p.span);
             hir_params.push(axle_hir::HirParameter {
@@ -53,8 +76,7 @@ impl SignatureVisitor {
                 ownership: p.ownership,
                 span: p.span,
                 noalias: p.noalias,
-                slot_class: axle_hir::SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                ..Default::default()
             });
         }
         if let Some(slot) = ctx.program.functions.get_mut(fid.0 as usize) {
@@ -84,29 +106,38 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         c: &axle_ast::declaration::ClassDecl,
         span: Span,
     ) {
+        // Class methods / ctors / dtors all take an implicit `self`.
+        // Look the class id up once so every member records the same
+        // shape (`fn(self, …)`); `lookup_type` returns `None` only when
+        // the class itself is forward-referenced before its `class C`
+        // declaration is registered, which `preregister_ids` rules out
+        // by walking the AST in declaration order before this pass.
+        let self_class = ctx.naming.ids.lookup_type(&c.name);
         for m in &c.members {
             match m {
                 ClassMember::Method(meth) => {
                     let ty = types::resolve_type_silent(ctx, &meth.return_type, span);
                     let key = naming::qualify(&c.name, &meth.name);
-                    Self::record(ctx, &key, ty, &meth.params, span);
+                    Self::record_with_self(ctx, &key, ty, &meth.params, span, self_class);
                 }
                 ClassMember::Constructor(ctor) => {
-                    Self::record(
+                    Self::record_with_self(
                         ctx,
                         &naming::ctor_of(&c.name),
                         axle_hir::HirType::Unit,
                         &ctor.params,
                         span,
+                        self_class,
                     );
                 }
                 ClassMember::Destructor(_) => {
-                    Self::record(
+                    Self::record_with_self(
                         ctx,
                         &naming::dtor_of(&c.name),
                         axle_hir::HirType::Unit,
                         &[],
                         span,
+                        self_class,
                     );
                 }
                 ClassMember::Field(_) => {}
@@ -121,10 +152,11 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         b: &axle_ast::declaration::ImplBlockDecl,
         span: Span,
     ) {
+        let self_class = ctx.naming.ids.lookup_type(&b.type_name);
         for m in &b.methods {
             let ty = types::resolve_type_silent(ctx, &m.return_type, span);
             let key = naming::qualify(&b.type_name, &m.name);
-            Self::record(ctx, &key, ty, &m.params, span);
+            Self::record_with_self(ctx, &key, ty, &m.params, span, self_class);
         }
     }
 }

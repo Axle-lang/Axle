@@ -180,7 +180,7 @@ pub(crate) fn for_of(
 /// iterable is a `RangeBinary` over two integer literals. Anything
 /// more complex (range over computed expressions, non-Range iterables)
 /// is left as `unknown` and the body's index checks fall back to
-/// `index_unprovable`.
+/// the silent-accept path in `bounds::check_index_access`.
 fn bind_induction_range(
     ctx: &mut LowerCtx,
     pat: &axle_hir::HirForPattern,

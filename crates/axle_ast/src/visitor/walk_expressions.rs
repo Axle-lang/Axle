@@ -148,9 +148,10 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
 pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
     visitor.visit_type(ty);
     match ty {
-        AxleType::Pointer(inner) => {
+        AxleType::Pointer(Some(inner)) => {
             walk_type(visitor, inner);
         }
+        AxleType::Pointer(None) => {}
         AxleType::Array { element_type, .. } => {
             walk_type(visitor, element_type);
         }

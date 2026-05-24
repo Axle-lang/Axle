@@ -33,9 +33,10 @@ use std::collections::HashMap;
 /// so both surfaces enforce the same compile-time guarantees.
 ///
 /// Emits hard errors only for *provably* bad accesses (literal
-/// out-of-range, for-of range overflow, provably-negative index). The
-/// "unprovable" arm (E0295) is intentionally silent for now — it would
-/// reject realistic loops that mutate the index.
+/// out-of-range, for-of range overflow, provably-negative index).
+/// Unprovable indices are accepted silently — a strict-mode bounds
+/// check would reject realistic loops that mutate the index, so the
+/// "needs an `if` guard" diagnostic is deferred (slot E0295 retired).
 pub(crate) fn check_index_access(
     receiver_ty: &HirType,
     idx: &HirExpr,

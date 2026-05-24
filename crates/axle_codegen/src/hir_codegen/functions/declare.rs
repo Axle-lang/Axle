@@ -31,7 +31,17 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     } else {
         None
     };
-    let llvm_fn = cg.mcg.module.add_function(&f.name, fn_ty, linkage);
+    // `@link_name("X")` overrides the LLVM symbol name with `X` — the
+    // function is resolved by the system linker against an external
+    // (libc / libm) export instead of through the standard
+    // `__axle_stdlib_*` mangling. The stdlib build rewrites the HIR
+    // name pre-codegen via `rewrite_stdlib_names`, but user programs
+    // declare `@link_name("sincos") native fn libm_sincos(...)` and
+    // sema keeps `link_name` separate from `name`. Without honouring
+    // it here the user binary would emit a call to the bare-name
+    // symbol (`libm_sincos`) which the linker can't resolve.
+    let llvm_name = f.link_name.as_deref().unwrap_or(&f.name);
+    let llvm_fn = cg.mcg.module.add_function(llvm_name, fn_ty, linkage);
     apply_target_attrs(cg, llvm_fn);
     inline_hint::apply_if_trivial(cg.context, llvm_fn, f);
     // `inlinehint` over slightly-bigger helpers — `inline_hint`

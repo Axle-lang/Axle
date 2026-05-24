@@ -27,15 +27,23 @@ pub(super) fn make_native_params(
 ) -> Vec<HirParameter> {
     let mut params: Vec<HirParameter> = Vec::with_capacity(export.params.len());
     for (i, p_ty) in export.params.iter().enumerate() {
-        let (name, ownership, ty) = if i == 0 {
+        // For instance methods, param 0 is the implicit `self`
+        // receiver, typed as plain `User(class_id)` so handle-
+        // based classes lower to LLVM `i64`. For `static fn`
+        // declarations (`export.is_static`), every entry in
+        // `export.params` is a user-visible param — no `self`
+        // prefix, no receiver name.
+        let is_self_slot = i == 0 && !export.is_static;
+        let (name, ownership, ty) = if is_self_slot {
             (
                 axle_hir::naming::SELF_PARAM_NAME.to_string(),
                 axle_ast::OwnershipKind::Borrowed,
                 HirType::User(class_id),
             )
         } else {
+            let user_idx = if export.is_static { i } else { i - 1 };
             (
-                axle_hir::naming::synthetic_arg_name(i - 1),
+                axle_hir::naming::synthetic_arg_name(user_idx),
                 axle_ast::OwnershipKind::default(),
                 lower_type_ref(ctx, p_ty, span),
             )
@@ -97,24 +105,28 @@ pub(super) fn synthesise_native_fn(
     let throws = resolve_throws_names(ctx, &export.throws, span);
 
     let body = HirBlock::empty(span);
+    // Static stdlib methods get the `StaticMethod` kind so the
+    // call-site dispatch knows to skip receiver synthesis; the
+    // legacy default keeps `Free` for instance methods (their
+    // `self` slot is already materialised in `params[0]` by
+    // `make_native_params`, so the kind only carries class-
+    // grouping metadata and doesn't drive call-site behaviour).
+    let kind = if export.is_static {
+        axle_hir::HirFunctionKind::StaticMethod { class: class_id }
+    } else {
+        axle_hir::HirFunctionKind::Free
+    };
     let hf = HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
+        kind,
         id: FunctionId::new(0),
         name: ffi_symbol.clone(),
         params,
-        return_type: return_type.clone(),
+        return_type,
         body,
         throws,
-        is_async: false,
         is_native: true,
-        locals: Vec::new(),
         span,
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::default(),
+        ..Default::default()
     };
     let fid = ctx.program.push_function(hf);
     ctx.naming.ids.insert_function(ffi_symbol, fid);

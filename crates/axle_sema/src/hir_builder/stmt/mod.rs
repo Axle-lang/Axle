@@ -152,7 +152,7 @@ fn lower_nested_function(
     span: axle_diagnostics::Span,
 ) -> HirStmt {
     let mut nested = super::ctx::LowerFnCtx::new(ctx);
-    let hf = super::function::convert(&mut nested, fdecl, span);
+    let hf = super::function::convert(&mut nested, fdecl, &[], span);
     let fid = nested.program.push_function(hf);
     // Later-declared nested name wins over any earlier registration
     // in `functions_by_name` — acceptable for an MVP where the rare

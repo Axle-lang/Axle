@@ -135,6 +135,20 @@ fn call_is_pure<'ctx, 'hir>(
     }
 }
 
+/// LLVM's `tail` qualifier promises the called function won't touch
+/// pointers into the caller's stack frame after the tail jump — the
+/// optimiser is then free to deallocate the caller's allocas before
+/// the jump. Passing a pointer to a caller alloca (e.g.
+/// `return this.method()` where `this` aliases a stack-promoted
+/// `new T(...)`) violates the contract: the alloca's bytes are
+/// freed, and the callee's first stack push clobbers them.
+///
+/// Conservative gate: refuse the qualifier whenever any argument is
+/// a pointer-shaped HIR type. By-value scalars stay eligible.
+fn tail_call_safe_for_args(args: &[HirExpr]) -> bool {
+    args.iter().all(|a| a.ty.is_by_value_scalar())
+}
+
 fn lower_llvm_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fn_val: inkwell::values::FunctionValue<'ctx>,
@@ -149,7 +163,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     // are in tail position. The qualifier permits (but doesn't
     // force) tail-call optimisation; the strict `musttail` form
     // is left for a later pass that can verify ABI match.
-    if cg.hir.tail_call_sites.contains(&expr_id) {
+    if cg.hir.tail_call_sites.contains(&expr_id) && tail_call_safe_for_args(args) {
         site.set_tail_call(true);
     }
     let result = match (
@@ -228,6 +242,7 @@ mod tests {
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
             inline_hint: axle_hir::InlineHint::None,
+            link_name: None,
         }
     }
 

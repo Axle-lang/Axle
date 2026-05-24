@@ -111,7 +111,7 @@ fn convert_struct_pattern(
     // Scrutinee must peel down to the same class id; otherwise the
     // pattern can never match. Without RTTI we can't check at
     // runtime, so a static mismatch is a hard error.
-    let scrutinee_class = super::super::super::access::receiver_type_id(scrutinee_ty);
+    let scrutinee_class = scrutinee_ty.peel_class_id();
     if scrutinee_class != Some(class_id) {
         let actual = ctx.pretty_type(scrutinee_ty);
         ctx.err(SemanticError::struct_pattern_type_mismatch(

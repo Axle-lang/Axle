@@ -29,10 +29,8 @@ pub(crate) mod ctx_hint {
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Borrow the `HirTypeDef` for `id`, or `None` if the id is out
-    /// of range. Replaces the
-    /// `cg.hir.types.get(id.0 as usize).map(|(_, d)| d)` pattern that
-    /// used to sit at every type-dispatch site (~10 occurrences
-    /// across `alloc/heap`, `concurrency/thunk`, `expr/rtti`, …).
+    /// of range. Single source of truth for the
+    /// `cg.hir.types.get(id.0 as usize).map(|(_, d)| d)` pattern.
     pub(in crate::hir_codegen) fn type_def(
         &self,
         id: axle_hir::TypeId,
@@ -108,15 +106,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Look up a local binding's [`LocalSlot`] by [`LocalId`].
     ///
-    /// Single source of truth for the `cg.state.bindings.locals.get(&id)
-    /// .ok_or_else(...)` pattern that previously lived inline at every
-    /// reader site (`expr::leaves::locals`, `assignment::lvalue`,
-    /// `mem::index`, `aggregates::this_expr`, `loops::range`,
-    /// `match_expr`, …). The `ctx` argument is the contextual hint
-    /// previously hard-coded at each call site (`"load"`,
-    /// `"lvalue"`, `"index receiver"`, …) — it surfaces in the
-    /// internal-error message so a sema bug that ships an unbound
-    /// `LocalId` still points at the offending lowering pass.
+    /// `ctx` is a short label (`"load"`, `"lvalue"`, `"index
+    /// receiver"`, …) that surfaces in the internal-error message
+    /// so a sema bug shipping an unbound `LocalId` still points at
+    /// the offending lowering pass.
     pub(in crate::hir_codegen) fn resolve_local(
         &self,
         id: LocalId,

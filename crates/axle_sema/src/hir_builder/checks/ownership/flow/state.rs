@@ -13,7 +13,9 @@ use std::collections::{HashMap, HashSet};
 /// Typed key for the binding state map.
 /// `BindingKey::{Local, Param}` carries the binding's id and kind
 /// at every call site without bias arithmetic.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+// `Ord` so `tracker::emit_refcount_imbalance` can collect keys into
+// a `BTreeSet` and emit E0508 diagnostics in a deterministic order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum BindingKey {
     Local(u32),
     Param(u32),
@@ -114,11 +116,24 @@ impl State {
                 // One side missing, take the other.
                 (None, Some(b)) => b,
                 (Some(a), None) => a,
-                // Both readable but distinct subtype (LiveOwned vs LiveBorrow):
-                // pick the more conservative — Borrow wins so we don't
-                // accidentally allow a transfer on a path that came in
-                // borrowed.
-                (Some(_), Some(_)) => BindingState::LiveBorrow,
+                // Both readable but distinct subtype. The only
+                // construction-reachable pair is (LiveOwned, LiveBorrow);
+                // `LiveShared` is pinned at the binding's declaration
+                // site and can't appear on only one path. Fall back
+                // to the conservative `LiveBorrow` in release so a
+                // stray corruption surfaces as E0504 on the next
+                // consume, not an internal panic.
+                (Some(a), Some(b)) => {
+                    debug_assert!(
+                        matches!(
+                            (a, b),
+                            (BindingState::LiveOwned, BindingState::LiveBorrow)
+                                | (BindingState::LiveBorrow, BindingState::LiveOwned)
+                        ),
+                        "ownership lattice meet hit an unreachable pair: {a:?} × {b:?}"
+                    );
+                    BindingState::LiveBorrow
+                }
             };
             out.set(k, merged);
         }

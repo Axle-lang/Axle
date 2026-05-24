@@ -192,7 +192,7 @@ fn test_generic_types() {
         size: Some(10),
     };
 
-    let ptr_type = AxleType::Pointer(Box::new(array_type));
+    let ptr_type = AxleType::Pointer(Some(Box::new(array_type)));
 
     assert!(!ptr_type.is_primitive());
 }

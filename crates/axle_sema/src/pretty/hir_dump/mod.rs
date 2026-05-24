@@ -245,7 +245,7 @@ mod tests {
     use axle_hir::{
         ArithOp, FunctionId, HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction,
         HirFunctionKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-        HirVariableDecl, InlineHint, LocalId, ParamId, SlotClass,
+        HirVariableDecl, LocalId, ParamId,
     };
 
     fn lit(v: i64) -> HirExpr {
@@ -302,23 +302,12 @@ mod tests {
                 ty: HirType::I32,
                 ownership: axle_common::OwnershipKind::Borrowed,
                 span: Span::dummy(),
-                noalias: false,
-                slot_class: SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                ..Default::default()
             }],
             return_type: HirType::I32,
             body,
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: InlineHint::None,
+            ..Default::default()
         };
         p.push_function(f);
         let out = pretty_hir(&p);

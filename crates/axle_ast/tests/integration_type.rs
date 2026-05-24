@@ -24,7 +24,7 @@ fn test_type_array() {
 
 #[test]
 fn test_type_pointer() {
-    let ptr_type = AxleType::Pointer(Box::new(AxleType::I32));
+    let ptr_type = AxleType::Pointer(Some(Box::new(AxleType::I32)));
     assert!(matches!(ptr_type, AxleType::Pointer(_)));
 }
 

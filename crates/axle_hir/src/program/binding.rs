@@ -31,7 +31,7 @@ pub enum SlotClass {
 }
 
 /// One parameter of a function — resolved name, type, ownership, id.
-#[derive(Debug, Clone)]
+#[derive(Debug, Default, Clone)]
 pub struct HirParameter {
     pub id: ParamId,
     pub name: String,
@@ -48,6 +48,29 @@ pub struct HirParameter {
     /// LLVM param attributes without re-deriving the rule from
     /// the `HirType` — "codegen reads, sema decides".
     pub abi_attrs: ParamAbiAttrs,
+}
+
+impl HirParameter {
+    /// Build the implicit `self` parameter for an instance method
+    /// on `class`. Uses [`ParamId::new(0)`] (always the first
+    /// slot), the canonical `SELF_PARAM_NAME`, and
+    /// `OwnershipKind::Borrowed`. Mirrors the spelling sema's HIR
+    /// builder emits, so call sites that need the same shape (the
+    /// preregister-signatures pass, the stdlib synthesiser, ad-hoc
+    /// tests) reach for one constructor instead of redeclaring
+    /// every field. Every field is canonical at this call —
+    /// there's no per-site choice to make, so positional args
+    /// stay readable.
+    pub fn self_param(class: crate::ids::TypeId, span: Span) -> Self {
+        Self {
+            id: ParamId::new(0),
+            name: crate::naming::SELF_PARAM_NAME.to_string(),
+            ty: HirType::User(class),
+            ownership: OwnershipKind::Borrowed,
+            span,
+            ..Default::default()
+        }
+    }
 }
 
 /// LLVM-ABI parameter attribute summary. Sema computes the values

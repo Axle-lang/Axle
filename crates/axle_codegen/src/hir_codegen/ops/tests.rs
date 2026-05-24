@@ -39,6 +39,7 @@ fn fn_with(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
         inline_hint: axle_hir::InlineHint::None,
+        link_name: None,
     }
 }
 

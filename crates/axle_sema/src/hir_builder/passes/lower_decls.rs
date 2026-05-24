@@ -27,7 +27,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
     fn on_function(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        decl: &axle_ast::Declaration,
         f: &axle_ast::declaration::FunctionDecl,
         span: Span,
     ) {
@@ -44,7 +44,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
             ));
             return;
         };
-        let hf = function::convert(ctx, f, span);
+        let hf = function::convert(ctx, f, &decl.annotations, span);
         ctx.program.set_function(reserved, hf);
     }
 
@@ -90,17 +90,35 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
         ctx.with_type_param_scope(&type_params, |ctx| {
             let def = type_def::class_def(ctx, id, c, span);
             push_type(&mut ctx.program, def);
+            // Pre-resolve per-method fids from the declaration-order
+            // table populated by `preregister_ids`. The IdTable
+            // `lookup_function(class::name)` only sees the
+            // last-inserted overload, so we'd write every overload's
+            // body to the same slot if we relied on it.
+            let method_fids: Vec<axle_hir::FunctionId> = ctx
+                .naming
+                .sigs
+                .class_method_decl_fids
+                .get(&id)
+                .cloned()
+                .unwrap_or_default();
+            let mut method_pos: usize = 0;
             for m in &c.members {
                 match m {
                     ClassMember::Method(fd) => {
-                        let key = naming::qualify(&c.name, &fd.name);
-                        let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
-                            ctx.err(SemanticError::pre_pass_missing(
-                                &crate::error::msg::internal::pre_pass_label::method(&key),
-                                span,
-                            ));
-                            continue;
+                        let reserved = match method_fids.get(method_pos) {
+                            Some(fid) => *fid,
+                            None => {
+                                let key = naming::qualify(&c.name, &fd.name);
+                                ctx.err(SemanticError::pre_pass_missing(
+                                    &crate::error::msg::internal::pre_pass_label::method(&key),
+                                    span,
+                                ));
+                                method_pos += 1;
+                                continue;
+                            }
                         };
+                        method_pos += 1;
                         let hf = function::convert_method(
                             ctx,
                             &function::MethodCtx {
@@ -180,34 +198,19 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
                     span,
                 )
             } else {
-                function::convert(ctx, m, span)
+                function::convert(ctx, m, &[], span)
             };
             ctx.program.set_function(reserved, hf);
         }
-        // Reuse the lookup result captured above instead of querying
-        // the IdTable a second time. Extend the method_table only
-        // when the class actually resolved.
-        if let Some(type_id) = class_type_id {
-            let table = ctx.naming.sigs.method_tables.entry(type_id).or_default();
-            for m in &b.methods {
-                let key = naming::qualify(&b.type_name, &m.name);
-                let Some(fn_id) = ctx.naming.ids.lookup_function(&key) else {
-                    // Skip silently here — the diagnostic already
-                    // fired in the loop above when we tried to
-                    // convert the body. Adding a second error would
-                    // only duplicate noise.
-                    continue;
-                };
-                let meth_id = axle_hir::MethodId::new(table.len() as u32);
-                table
-                    .entry(m.name.clone())
-                    .or_default()
-                    .push(super::super::ctx::MethodEntry {
-                        method: meth_id,
-                        function: fn_id,
-                    });
-            }
-        }
+        // `method_tables` is now populated up-front by
+        // `preregister_ids::on_class`, with one `MethodEntry` per
+        // declared overload — that's the only place that sees
+        // each overload's distinct `FunctionId` before the
+        // IdTable collapses same-name methods onto a single
+        // entry. Re-populating here would round-trip through
+        // `lookup_function` (last-write-wins) and double every
+        // entry with the wrong fid.
+        let _ = class_type_id;
     }
 
     fn on_interface(

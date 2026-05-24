@@ -277,6 +277,17 @@ pub(crate) struct SignatureTable {
     /// `HeapOwned(User(id))` instead of bare `User(id)` for named
     /// class types — classes are always reference types in Axle.
     pub class_type_ids: HashSet<TypeId>,
+    /// Per-class declaration-order map : the i-th entry is the
+    /// `FunctionId` reserved by `preregister_ids` for the i-th
+    /// `ClassMember::Method` in source order. Consumed by
+    /// `lower_decls::on_class` to write each overload's body to
+    /// its own slot — the IdTable's `class::method` key can only
+    /// hold one fid, so it collapses overloads onto the last
+    /// declared. Without this side table, `Hasher.hash(i64)` and
+    /// `Hasher.hash(i32)` both bodied into the same slot and
+    /// every dispatch routed to whichever overload won the
+    /// IdTable race.
+    pub class_method_decl_fids: HashMap<TypeId, Vec<axle_hir::FunctionId>>,
 }
 
 /// Façade combining [`IdTable`] (phase 1) and [`SignatureTable`]

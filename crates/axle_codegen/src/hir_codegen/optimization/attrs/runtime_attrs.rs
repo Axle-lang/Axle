@@ -175,8 +175,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `malloc(size)` — single size argument at index 0.
             allocsize_args: Some((0, None)),
-            allockind: Some("alloc,uninitialized"),
-            alloc_family: Some("malloc"),
+            allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
+            alloc_family: Some(attr::names::ALLOC_FAMILY_MALLOC),
             ..STUB
         },
     ),
@@ -190,8 +190,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             // `calloc(nmemb, size)` — total = nmemb * size, so
             // ElemSize = arg 1 (size), NumElts = arg 0 (nmemb).
             allocsize_args: Some((1, Some(0))),
-            allockind: Some("alloc,zeroed"),
-            alloc_family: Some("malloc"),
+            allockind: Some(attr::names::ALLOCKIND_ZEROED),
+            alloc_family: Some(attr::names::ALLOC_FAMILY_MALLOC),
             ..STUB
         },
     ),
@@ -218,8 +218,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `__axle_runtime_huge_alloc(size)` — single size arg.
             allocsize_args: Some((0, None)),
-            allockind: Some("alloc,uninitialized"),
-            alloc_family: Some("axle_huge"),
+            allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
+            alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_HUGE),
             ..STUB
         },
     ),
@@ -232,8 +232,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `__axle_runtime_huge_calloc(nmemb, size)` — calloc shape.
             allocsize_args: Some((1, Some(0))),
-            allockind: Some("alloc,zeroed"),
-            alloc_family: Some("axle_huge"),
+            allockind: Some(attr::names::ALLOCKIND_ZEROED),
+            alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_HUGE),
             ..STUB
         },
     ),
@@ -251,8 +251,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `axle_shared_alloc(size)` — single size arg.
             allocsize_args: Some((0, None)),
-            allockind: Some("alloc,uninitialized"),
-            alloc_family: Some("axle_shared"),
+            allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
+            alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_SHARED),
             ..STUB
         },
     ),
@@ -266,8 +266,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             allocsize_args: Some((0, None)),
-            allockind: Some("alloc,uninitialized"),
-            alloc_family: Some("axle_arena"),
+            allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
+            alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_ARENA),
             ..STUB
         },
     ),
@@ -329,10 +329,10 @@ fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: Run
         attr::api::add_fn_allocsize(context, fn_val, elt, num);
     }
     if let Some(kind) = set.allockind {
-        attr::api::add_fn_string(context, fn_val, "allockind", kind);
+        attr::api::add_fn_string(context, fn_val, attr::names::FN_ALLOCKIND, kind);
     }
     if let Some(family) = set.alloc_family {
-        attr::api::add_fn_string(context, fn_val, "alloc-family", family);
+        attr::api::add_fn_string(context, fn_val, attr::names::FN_ALLOC_FAMILY, family);
     }
     if set.readonly {
         attr::api::add_fn_enum(context, fn_val, attr::names::FN_READONLY);

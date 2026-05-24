@@ -59,58 +59,8 @@ fn byte_replicable_value<'ctx, 'hir>(
     value: &HirExpr,
     elem_hir: &HirType,
 ) -> Option<IntValue<'ctx>> {
-    let byte = try_extract_byte_from_hir(value, elem_hir)?;
+    let byte = axle_hir::array_fill::extract_fill_byte(value, elem_hir)?;
     Some(cg.context.i8_type().const_int(byte as u64, false))
-}
-
-/// Storage byte size of an array element type. Only the primitives
-/// the array-init lowerer actually accepts.
-fn storage_byte_size(elem: &HirType) -> Option<u32> {
-    Some(match elem {
-        HirType::Bool | HirType::I8 => 1,
-        HirType::I16 => 2,
-        HirType::I32 | HirType::F32 | HirType::Char => 4,
-        HirType::I64 | HirType::F64 => 8,
-        _ => return None,
-    })
-}
-
-fn try_extract_byte_from_hir(value: &HirExpr, elem_hir: &HirType) -> Option<u8> {
-    use axle_hir::HirExprKind;
-    let bytes = storage_byte_size(elem_hir)?;
-    let raw: u64 = match &value.kind {
-        HirExprKind::IntLiteral(v) => *v as u64,
-        HirExprKind::BoolLiteral(b) => {
-            if *b {
-                1
-            } else {
-                0
-            }
-        }
-        HirExprKind::CharLiteral(c) => *c as u32 as u64,
-        HirExprKind::NullLiteral => 0,
-        HirExprKind::FloatLiteral(f) => match elem_hir {
-            HirType::F32 => (*f as f32).to_bits() as u64,
-            HirType::F64 => f.to_bits(),
-            _ => return None,
-        },
-        _ => return None,
-    };
-    let lowest = (raw & 0xFF) as u8;
-    let mut tiled: u64 = 0;
-    for i in 0..bytes {
-        tiled |= (lowest as u64) << (i * 8);
-    }
-    let mask: u64 = if bytes >= 8 {
-        u64::MAX
-    } else {
-        (1u64 << (bytes * 8)) - 1
-    };
-    if (raw & mask) == (tiled & mask) {
-        Some(lowest)
-    } else {
-        None
-    }
 }
 
 fn emit_memset_for_range<'ctx, 'hir>(
@@ -294,7 +244,7 @@ fn compute_byte_extent<'ctx, 'hir>(
     Ok((start_offset_bytes, total_bytes))
 }
 
-fn is_zero_constant<'ctx>(v: IntValue<'ctx>) -> bool {
+fn is_zero_constant(v: IntValue) -> bool {
     if !v.is_const() {
         return false;
     }
@@ -314,36 +264,60 @@ mod tests {
     #[test]
     fn non_replicable_i32_returns_none() {
         let e = lit(HirExprKind::IntLiteral(0x12345678), HirType::I32);
-        assert_eq!(try_extract_byte_from_hir(&e, &HirType::I32), None);
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&e, &HirType::I32),
+            None
+        );
     }
 
     #[test]
     fn replicable_i32_returns_byte() {
         let e = lit(HirExprKind::IntLiteral(0x01010101), HirType::I32);
-        assert_eq!(try_extract_byte_from_hir(&e, &HirType::I32), Some(0x01));
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&e, &HirType::I32),
+            Some(0x01)
+        );
         let z = lit(HirExprKind::IntLiteral(0), HirType::I64);
-        assert_eq!(try_extract_byte_from_hir(&z, &HirType::I64), Some(0));
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&z, &HirType::I64),
+            Some(0)
+        );
         let neg1 = lit(HirExprKind::IntLiteral(-1), HirType::I8);
-        assert_eq!(try_extract_byte_from_hir(&neg1, &HirType::I8), Some(0xFF));
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&neg1, &HirType::I8),
+            Some(0xFF)
+        );
     }
 
     #[test]
     fn bool_literal_is_replicable() {
         let t = lit(HirExprKind::BoolLiteral(true), HirType::Bool);
-        assert_eq!(try_extract_byte_from_hir(&t, &HirType::Bool), Some(1));
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&t, &HirType::Bool),
+            Some(1)
+        );
         let f = lit(HirExprKind::BoolLiteral(false), HirType::Bool);
-        assert_eq!(try_extract_byte_from_hir(&f, &HirType::Bool), Some(0));
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&f, &HirType::Bool),
+            Some(0)
+        );
     }
 
     #[test]
     fn null_literal_is_replicable_zero() {
         let n = lit(HirExprKind::NullLiteral, HirType::I64);
-        assert_eq!(try_extract_byte_from_hir(&n, &HirType::I64), Some(0));
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&n, &HirType::I64),
+            Some(0)
+        );
     }
 
     #[test]
     fn non_literal_expression_returns_none() {
         let local = lit(HirExprKind::Local(axle_hir::LocalId::new(0)), HirType::I32);
-        assert_eq!(try_extract_byte_from_hir(&local, &HirType::I32), None);
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&local, &HirType::I32),
+            None
+        );
     }
 }

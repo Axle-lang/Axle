@@ -64,6 +64,14 @@ fn lower_named_alloc(
     } else {
         match stdlib_class::try_instantiate(ctx, class_name, generic_args, span) {
             Some(HirType::User(id)) => Some(id),
+            // `try_instantiate` wraps user-class instantiations in
+            // `HeapOwned` so `let x : Box<i32> = …` typechecks against
+            // the same reference shape a non-generic `let x : Bag` gets;
+            // for the allocation site we still need the bare TypeId.
+            Some(HirType::HeapOwned(inner)) => match *inner {
+                HirType::User(id) => Some(id),
+                _ => None,
+            },
             // Both `Error` (diagnostic already emitted) and `None`
             // (template not found) fail the allocation site silently.
             _ => None,
@@ -76,7 +84,7 @@ fn lower_named_alloc(
     let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     match shape {
         AllocShape::Shared => {
-            check_ctor_signature(ctx, class_name, &hir_args, span);
+            check_ctor_signature_on(ctx, class_name, ty_id, &hir_args, span);
             ctx.make_expr(
                 span,
                 HirType::HeapShared(Box::new(HirType::User(ty_id))),
@@ -98,7 +106,7 @@ fn lower_named_alloc(
                 // against the synthetic ctor — stdlib handle
                 // classes were silently accepting wrong-arity calls
                 // before this guard.
-                check_ctor_signature(ctx, class_name, &hir_args, span);
+                check_ctor_signature_on(ctx, class_name, ty_id, &hir_args, span);
                 return ctx.make_expr(
                     span,
                     HirType::User(ty_id),
@@ -108,7 +116,7 @@ fn lower_named_alloc(
                     }),
                 );
             }
-            check_ctor_signature(ctx, class_name, &hir_args, span);
+            check_ctor_signature_on(ctx, class_name, ty_id, &hir_args, span);
             ctx.make_expr(
                 span,
                 HirType::HeapOwned(Box::new(HirType::User(ty_id))),
@@ -161,8 +169,20 @@ pub(crate) fn new_expr(
 /// implicitly — user args compare against `params.len() - 1`. No-op
 /// when the ctor hasn't been registered yet (forward reference /
 /// parameterless default).
-fn check_ctor_signature(ctx: &mut LowerCtx, class_name: &str, args: &[HirExpr], span: Span) {
-    let Some(param_types) = ctor_user_param_types(ctx, class_name) else {
+/// Class-typed variant of [`check_ctor_signature`]. Looks the ctor
+/// up via the **instance**'s method table (`new` key) before falling
+/// back to the bare-name function lookup — generic-class
+/// instantiations like `Box<i32>` carry a cloned ctor whose params
+/// have already been substituted (`T → i32`), and that's the
+/// signature the call site must compare against, not the template's.
+fn check_ctor_signature_on(
+    ctx: &mut LowerCtx,
+    class_name: &str,
+    class_id: TypeId,
+    args: &[HirExpr],
+    span: Span,
+) {
+    let Some(param_types) = ctor_user_param_types_on(ctx, class_name, class_id) else {
         return;
     };
     if !check_arity(ctx, param_types.len(), args.len(), span) {
@@ -171,11 +191,33 @@ fn check_ctor_signature(ctx: &mut LowerCtx, class_name: &str, args: &[HirExpr], 
     check_arg_types(ctx, args, &param_types);
 }
 
-/// Look up the constructor's user-visible parameter types (i.e.
-/// every parameter except the implicit `this` receiver). Returns
-/// `None` when the ctor symbol or its lowered slot isn't reachable
-/// yet — both cases are silent on purpose.
-fn ctor_user_param_types(ctx: &LowerCtx, class_name: &str) -> Option<Vec<HirType>> {
+/// Same as [`ctor_user_param_types`] but resolves the ctor through
+/// the class's method table first — needed for generic
+/// instantiations whose ctor was cloned per-`<T>` and is NOT
+/// registered under the bare `Class::__ctor` key.
+fn ctor_user_param_types_on(
+    ctx: &LowerCtx,
+    class_name: &str,
+    class_id: TypeId,
+) -> Option<Vec<HirType>> {
+    // Two ctor-registry conventions live side-by-side:
+    //   - User-declared ctors land under `CTOR_NAME` (`"__ctor"`)
+    //     via `lower_class_members`.
+    //   - Stdlib synthetic ctors land under
+    //     `stdlib_naming::CTOR_METHOD_KEY` (`"new"`) via
+    //     `stdlib_class::register::register_synthetic_ctor`.
+    // Probe both so generic-class instantiations resolve regardless
+    // of which path produced the original ctor.
+    let table = ctx.naming.sigs.method_tables.get(&class_id);
+    let entry = table
+        .and_then(|m| m.get(axle_hir::naming::CTOR_NAME))
+        .or_else(|| table.and_then(|m| m.get(axle_common::abi::stdlib_naming::CTOR_METHOD_KEY)))
+        .and_then(|entries| entries.first());
+    if let Some(entry) = entry {
+        if let Some(func) = ctx.program.functions.get(entry.function.0 as usize) {
+            return Some(func.params.iter().skip(1).map(|p| p.ty.clone()).collect());
+        }
+    }
     let ctor_name = naming::ctor_of(class_name);
     let fid = ctx.naming.ids.lookup_function(&ctor_name)?;
     let func = ctx.program.functions.get(fid.0 as usize)?;
@@ -238,6 +280,17 @@ pub(crate) fn malloc(
             count_hir.span,
         ));
     }
+    // E0512 safety gate — refcounted element types in a dynamic
+    // array would leak under the shallow Free(arr) lowering. The
+    // walker + per-store hooks needed to lift this are tracked in
+    // `.claude/docs/memory/tiers/dynamic-arrays.md`. TypeParam is
+    // skipped because the concrete type is only known after sema's
+    // mono pass; the per-instantiation site re-runs against the
+    // substituted type elsewhere in the lowering chain.
+    if is_refcounted_elem(&elem) {
+        let pretty = ctx.pretty_type(&elem);
+        ctx.err(SemanticError::malloc_refcounted_elem(&pretty, span));
+    }
     ctx.make_expr(
         span,
         HirType::HeapOwned(Box::new(elem.clone())),
@@ -246,6 +299,17 @@ pub(crate) fn malloc(
             count: Box::new(count_hir),
         }),
     )
+}
+
+/// `true` when the element would orphan a refcount header on the
+/// shallow `free(arr)` path. Today : explicit `HeapShared<...>`
+/// (the `Shared<T>` type wrapper). `User<class>` is intentionally
+/// allowed — the bulk of stdlib collection values are plain
+/// classes without per-instance refcount, so blanket-rejecting
+/// them would block too many shapes. The remaining gap (user
+/// classes with a destructor) is tracked in the same doc.
+fn is_refcounted_elem(elem: &HirType) -> bool {
+    matches!(elem, HirType::HeapShared(_))
 }
 
 /// `StructName { field: value, ... }` — struct literal.

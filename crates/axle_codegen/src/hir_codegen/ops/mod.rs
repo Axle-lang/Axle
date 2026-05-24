@@ -14,7 +14,7 @@
 mod arith;
 mod cmp;
 
-pub(in crate::hir_codegen) use arith::arith;
+pub(in crate::hir_codegen) use arith::{arith, arith_int};
 pub(in crate::hir_codegen) use cmp::cmp;
 
 use super::ProgramCodegen;
@@ -27,6 +27,26 @@ use inkwell::IntPredicate;
 use super::numeric::is_float;
 
 /// Lower a bitwise op. Shifts use arithmetic (signed) right.
+///
+/// LLVM's `and` / `or` / `xor` / `shl` / `lshr` / `ashr`
+/// instructions all require both operands to have the same integer
+/// type. Sema does not always insert an explicit cast — `a & 1` or
+/// `a << 6` typically arrive with `a : i64` and a small literal
+/// typed `i32` by default. Without the reconciliation below,
+/// codegen emits `and i64 %0, i32 1` : the LLVM IR text printer
+/// accepts it (the verifier short-circuits the width-mismatch
+/// diagnostic), but the binary bitcode writer encodes it with
+/// mismatched record arities and the bitcode reader rejects the
+/// result with `Invalid record (Producer / Reader …)`. Reconcile
+/// widths up-front so every bitwise op round-trips through bitcode.
+///
+/// Reconciliation policy : widen the narrow side to the wider type
+/// via `sext` (for the symmetric ops where sign matters semantically
+/// — and / or / xor on signed ints) or `zext` for shift counts (the
+/// count is always non-negative). When the narrow side is also the
+/// constant, sema's default literal type is `i32` and we widen it ;
+/// when both are dynamic with mismatched widths the result is the
+/// wider type, matching C's usual-arithmetic-conversion rule.
 pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: BitOp,
@@ -37,12 +57,84 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
     let r = cg.lower_expr(rhs)?.into_int_value();
     let b = &cg.mcg.builder;
     Ok(match op {
-        BitOp::And => b.build_and(l, r, labels::LL_AND)?.into(),
-        BitOp::Or => b.build_or(l, r, labels::LL_OR)?.into(),
-        BitOp::Xor => b.build_xor(l, r, labels::LL_XOR)?.into(),
-        BitOp::Shl => b.build_left_shift(l, r, labels::LL_SHL)?.into(),
-        BitOp::Shr => b.build_right_shift(l, r, true, labels::LL_ASHR)?.into(),
+        BitOp::And => {
+            let (l, r) = reconcile_bitop_widths(b, l, r)?;
+            b.build_and(l, r, labels::LL_AND)?.into()
+        }
+        BitOp::Or => {
+            let (l, r) = reconcile_bitop_widths(b, l, r)?;
+            b.build_or(l, r, labels::LL_OR)?.into()
+        }
+        BitOp::Xor => {
+            let (l, r) = reconcile_bitop_widths(b, l, r)?;
+            b.build_xor(l, r, labels::LL_XOR)?.into()
+        }
+        BitOp::Shl => {
+            let r = match_shift_width(b, l, r)?;
+            b.build_left_shift(l, r, labels::LL_SHL)?.into()
+        }
+        BitOp::Shr => {
+            let r = match_shift_width(b, l, r)?;
+            b.build_right_shift(l, r, true, labels::LL_ASHR)?.into()
+        }
     })
+}
+
+/// Sign-extend the narrower operand to the wider type so LLVM's
+/// `and` / `or` / `xor` see same-typed operands. Bitwise semantics
+/// over a sign-extended value match the source language (every
+/// representable bit pattern is preserved on widening), so `sext`
+/// is the correct widening op even for unsigned-looking literals
+/// like `0xff` — the constant fits in `i32`, and `sext i32 0xff to
+/// i64` yields `0x00000000_000000ff`.
+fn reconcile_bitop_widths<'ctx>(
+    b: &inkwell::builder::Builder<'ctx>,
+    l: inkwell::values::IntValue<'ctx>,
+    r: inkwell::values::IntValue<'ctx>,
+) -> Result<
+    (
+        inkwell::values::IntValue<'ctx>,
+        inkwell::values::IntValue<'ctx>,
+    ),
+    CodegenError,
+> {
+    let lhs_bits = l.get_type().get_bit_width();
+    let rhs_bits = r.get_type().get_bit_width();
+    if lhs_bits == rhs_bits {
+        return Ok((l, r));
+    }
+    if lhs_bits < rhs_bits {
+        let l_ext = b.build_int_s_extend(l, r.get_type(), labels::LL_BITOP_LHS_SEXT)?;
+        Ok((l_ext, r))
+    } else {
+        let r_ext = b.build_int_s_extend(r, l.get_type(), labels::LL_BITOP_RHS_SEXT)?;
+        Ok((l, r_ext))
+    }
+}
+
+/// Truncate or zero-extend the shift count `r` to the bit width of
+/// `l` so LLVM's `shl` / `ashr` / `lshr` see same-typed operands.
+/// `zext` for narrow → wide (the count is always non-negative), and
+/// `trunc` for wide → narrow — anything above the LHS bit width is
+/// poison behaviour by the LLVM langref anyway, so trimming high
+/// bits matches the language semantics.
+fn match_shift_width<'ctx>(
+    b: &inkwell::builder::Builder<'ctx>,
+    l: inkwell::values::IntValue<'ctx>,
+    r: inkwell::values::IntValue<'ctx>,
+) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+    let lhs_bits = l.get_type().get_bit_width();
+    let rhs_bits = r.get_type().get_bit_width();
+    if lhs_bits == rhs_bits {
+        return Ok(r);
+    }
+    let lhs_ty = l.get_type();
+    let cast = if rhs_bits < lhs_bits {
+        b.build_int_z_extend(r, lhs_ty, labels::LL_SHIFT_COUNT_ZEXT)?
+    } else {
+        b.build_int_truncate(r, lhs_ty, labels::LL_SHIFT_COUNT_TRUNC)?
+    };
+    Ok(cast)
 }
 
 pub(in crate::hir_codegen) fn unary<'ctx, 'hir>(

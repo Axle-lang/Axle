@@ -14,7 +14,7 @@
 use super::state::BindingKey;
 use crate::error::SemanticError;
 use axle_hir::{HirFunction, HirProgram};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 pub(super) struct Tracker<'a> {
     pub(super) program: &'a HirProgram,
@@ -45,12 +45,16 @@ impl<'a> Tracker<'a> {
     /// counts diverge over the function. Called once at function
     /// exit so the count totals are final.
     pub(super) fn emit_refcount_imbalance(&mut self, f: &HirFunction) {
+        // `BTreeSet` (not `HashSet`) so multiple E0508 diagnostics
+        // from the same function span keep a deterministic order —
+        // `sort_errors` only re-sorts by `(span.start, code)`, the
+        // insertion order here is what survives.
         let keys = self
             .retain_counts
             .keys()
             .chain(self.release_counts.keys())
             .copied()
-            .collect::<HashSet<_>>();
+            .collect::<BTreeSet<_>>();
         for k in keys {
             let r = self.retain_counts.get(&k).copied().unwrap_or(0);
             let d = self.release_counts.get(&k).copied().unwrap_or(0);

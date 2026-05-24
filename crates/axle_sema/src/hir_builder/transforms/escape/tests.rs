@@ -27,20 +27,9 @@ fn make_program_with_body(body: HirBlock) -> HirProgram {
         kind: axle_hir::HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: "f".into(),
-        params: vec![],
-        return_type: HirType::Unit,
         body,
-        throws: vec![],
-        is_async: false,
-        is_native: false,
-        locals: vec![],
         span: sp(),
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::None,
+        ..Default::default()
     });
     prog
 }
@@ -158,24 +147,12 @@ fn call_arg_to_borrowed_param_promotes_to_stack() {
             name: "p".into(),
             ty: HirType::User(ty),
             ownership: OwnershipKind::Borrowed,
-            noalias: false,
             span: sp(),
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            ..Default::default()
         }],
-        return_type: HirType::Unit,
         body: HirBlock::new(vec![], sp()),
-        throws: vec![],
-        is_async: false,
-        is_native: false,
-        locals: vec![],
         span: sp(),
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::None,
+        ..Default::default()
     });
 
     promote_stack_allocations(&mut prog);
@@ -227,23 +204,11 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
             ty: HirType::User(ty),
             ownership: OwnershipKind::Owned,
             span: sp(),
-            noalias: false,
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            ..Default::default()
         }],
-        return_type: HirType::Unit,
         body: HirBlock::new(vec![], sp()),
-        throws: vec![],
-        is_async: false,
-        is_native: false,
-        locals: vec![],
         span: sp(),
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::None,
+        ..Default::default()
     });
 
     promote_stack_allocations(&mut prog);

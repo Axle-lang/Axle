@@ -66,6 +66,7 @@ mod tests {
             ctor_inits_all: false,
             effective_return_type: ret,
             inline_hint: axle_hir::InlineHint::None,
+            link_name: None,
         }
     }
 
@@ -196,6 +197,7 @@ mod tests {
             ctor_inits_all: false,
             effective_return_type: ret,
             inline_hint: axle_hir::InlineHint::None,
+            link_name: None,
         }
     }
 

@@ -158,7 +158,22 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         axle_hir::HirExprKind::Local(id) => cg.state.bindings.heap_buf_sizes.get(&id.0).copied(),
         _ => None,
     };
-    let direct_array = receiver.ty.peel_array();
+    // `peel_array` returns `Some` for both static `T[N]` and dynamic
+    // `T[]` shapes. Only STATIC arrays sit inline in their parent
+    // storage — they use the typed `[N x T] [0, i]` GEP. Dynamic
+    // arrays lower to an opaque pointer (the heap buffer's address)
+    // and must use the flat `T [i]` GEP through the element type;
+    // emitting `[0 x T] [0, i]` here would walk a zero-sized array
+    // and silently corrupt anything stored after the pointer slot.
+    let direct_array = receiver.ty.peel_array().filter(|t| {
+        matches!(
+            t,
+            axle_hir::HirType::Array {
+                size: axle_hir::ArraySize::Static(_),
+                ..
+            }
+        )
+    });
     let two_index = direct_array.is_some() || static_buf_count.is_some();
     let elem_llvm_for_key: inkwell::types::BasicTypeEnum<'ctx> = if let Some(arr_hir) = direct_array
     {
@@ -333,7 +348,21 @@ fn cached_heap_pointer_payload<'ctx, 'hir>(
     slot_ptr: PointerValue<'ctx>,
     cache_key: HeapPtrSlot,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    if !receiver_ty.is_pointer_like() {
+    // Dynamic-sized arrays (`T[]`) lower to an opaque pointer at the
+    // LLVM level — the local / param alloca holds the heap-buffer
+    // address, not the inline buffer. Treat them the same as the
+    // pointer-like wrappers: load the slot once, GEP through the
+    // loaded buffer. Without this, `local[i]` GEPs into the alloca's
+    // pointer-storage slot instead of the heap buffer, corrupting
+    // memory the moment a write hits an "index ≥ 1" cell.
+    let is_dynamic_array = matches!(
+        receiver_ty,
+        HirType::Array {
+            size: axle_hir::ArraySize::Dynamic,
+            ..
+        }
+    );
+    if !receiver_ty.is_pointer_like() && !is_dynamic_array {
         // Inline arrays / scalars: no load to elide, no cache entry
         // to maintain. Skip the cache machinery.
         return Ok(slot_ptr);

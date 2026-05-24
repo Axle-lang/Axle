@@ -147,6 +147,12 @@ pub const LL_LOOP_IND_CMP: &str = "loop.i.cmp";
 pub const LL_LOOP_IND_INC: &str = "loop.i.inc";
 pub const LL_LOOP_BODY: &str = "loop.body";
 pub const LL_LOOP_EXIT: &str = "loop.exit";
+/// `__string_byte_len`'s open-coded strlen CFG — the scan-step
+/// block and the post-NUL exit block.
+pub const LL_STRLEN_LOOP: &str = "strlen.loop";
+pub const LL_STRLEN_EXIT: &str = "strlen.exit";
+/// PHI / cmp labels used by the same strlen lowering.
+pub const LL_STRLEN_INDEX: &str = "strlen.i";
 pub const LL_DO_BODY: &str = "do.body";
 pub const LL_DO_COND: &str = "do.cond";
 pub const LL_DO_EXIT: &str = "do.exit";
@@ -195,6 +201,17 @@ pub fn ll_try_dispatch_next(i: usize) -> String {
 }
 pub fn ll_try_dispatch_cmp(i: usize) -> String {
     format!("try.dispatch.cmp.{}", i)
+}
+/// Sub-indexed compare for the `j`-th id in catch `i`'s id set
+/// (subclasses of the declared catch type). Distinct from
+/// `ll_try_dispatch_cmp` so a chain of `icmp eq` + `or` doesn't
+/// share a base SSA name across instructions in the same BB.
+pub fn ll_try_dispatch_cmp_sub(i: usize, j: usize) -> String {
+    format!("try.dispatch.cmp.{}.{}", i, j)
+}
+/// Reduction node for the `j`-th `or` in catch `i`'s id chain.
+pub fn ll_try_dispatch_or(i: usize, j: usize) -> String {
+    format!("try.dispatch.or.{}.{}", i, j)
 }
 pub const LL_REFCOUNT_INC: &str = "rc.inc";
 pub const LL_REFCOUNT_DEC: &str = "rc.dec";
@@ -322,6 +339,7 @@ pub const LL_FREM: &str = "frem";
 pub const LL_ICMP: &str = "icmp";
 pub const LL_FCMP: &str = "fcmp";
 pub const LL_PTR_TO_INT: &str = "ptrtoint";
+pub const LL_INT_TO_PTR: &str = "inttoptr";
 
 // ── Bitwise ──────────────────────────────────────────────────────────────────
 pub const LL_AND: &str = "and";
@@ -329,6 +347,10 @@ pub const LL_OR: &str = "or";
 pub const LL_XOR: &str = "xor";
 pub const LL_SHL: &str = "shl";
 pub const LL_ASHR: &str = "ashr";
+pub const LL_SHIFT_COUNT_ZEXT: &str = "shift.count.zext";
+pub const LL_SHIFT_COUNT_TRUNC: &str = "shift.count.trunc";
+pub const LL_BITOP_LHS_SEXT: &str = "bitop.lhs.sext";
+pub const LL_BITOP_RHS_SEXT: &str = "bitop.rhs.sext";
 
 // ── Unary ────────────────────────────────────────────────────────────────────
 pub const LL_NEG: &str = "neg";

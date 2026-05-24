@@ -9,7 +9,7 @@ use super::register::{register_methods, register_synthetic_ctor};
 use super::type_ref::{lower_type_ref, stdlib_visibility_to_ast};
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use axle_diagnostics::Span;
-use axle_hir::naming::EXCEPTION_CLASS_ROOTS;
+use axle_hir::naming::{EXCEPTION_CLASS_ROOTS, STDLIB_EXCEPTION_NAMES};
 use axle_hir::stdlib_metadata::HirClassExport;
 use axle_hir::{HirField, HirTypeDef, TypeId};
 
@@ -105,15 +105,26 @@ pub(in crate::hir_builder) fn synthesize(
     // Exception`) and for future field-bearing exception subclasses —
     // a hardcoded `["Object","Throwable","Exception","Error"]` list
     // would misclassify those as i32 handles and truncate the catch ref.
-    let is_exception_heap = EXCEPTION_CLASS_ROOTS.contains(&class_name)
+    // `Throwable`-hierarchy membership: the canonical name list
+    // covers stdlib classes whose `extends` link is unresolved across
+    // the stdlib / runtime crate boundary; the `extends`-ancestor and
+    // parent-id checks cover transitive synthesis.
+    let parent_is_exception = parent_id
+        .map(|pid| ctx.program.stdlib_exception_classes.contains(&pid))
+        .unwrap_or(false);
+    let is_exception_heap = STDLIB_EXCEPTION_NAMES.contains(&class_name)
         || class_export
             .extends
             .iter()
-            .any(|e| EXCEPTION_CLASS_ROOTS.contains(&e.as_str()));
+            .any(|e| EXCEPTION_CLASS_ROOTS.contains(&e.as_str()))
+        || parent_is_exception;
     if !class_export.fields.is_empty() && !is_exception_heap {
         ctx.program.add_stdlib_handle_class(type_id);
     } else {
         ctx.naming.sigs.class_type_ids.insert(type_id);
+    }
+    if is_exception_heap {
+        ctx.program.add_stdlib_exception_class(type_id);
     }
     ctx.naming.sigs.field_layouts.insert(type_id, layout);
 

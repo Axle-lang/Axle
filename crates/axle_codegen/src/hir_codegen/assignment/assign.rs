@@ -223,16 +223,13 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         };
         Ok(out.into())
     } else {
-        let b = &cg.mcg.builder;
+        // Delegate to the standalone arith path so the signed-div /
+        // signed-rem guard fires on compound `x /= y` too. `label` is
+        // unused here — the shared helper picks the canonical per-op
+        // label.
         let l = lhs.into_int_value();
         let r = rhs.into_int_value();
-        let out: IntValue<'ctx> = match op {
-            ArithOp::Add => b.build_int_add(l, r, label)?,
-            ArithOp::Sub => b.build_int_sub(l, r, label)?,
-            ArithOp::Mul => b.build_int_mul(l, r, label)?,
-            ArithOp::Div => b.build_int_signed_div(l, r, label)?,
-            ArithOp::Mod => b.build_int_signed_rem(l, r, label)?,
-        };
+        let out = super::super::ops::arith_int(cg, op, l, r)?;
         Ok(out.into())
     }
 }

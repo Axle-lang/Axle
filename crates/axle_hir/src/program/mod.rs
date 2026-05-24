@@ -78,6 +78,15 @@ pub struct HirProgram {
     /// can't accidentally smuggle a non-handle TypeId into the
     /// set and break the i32-vs-pointer ABI.
     pub stdlib_handle_classes: std::collections::HashSet<TypeId>,
+    /// TypeIds of stdlib-synthesised classes in the `Throwable`
+    /// hierarchy. A separate marker is needed because synthesised
+    /// stdlib classes carry `base: None` (their parent's fields are
+    /// flattened into the child's layout), so the chain walker can't
+    /// distinguish them from a user-declared bare class that happens
+    /// to share a name. Populated by
+    /// `axle_sema::stdlib_class::synthesize`; consumed by
+    /// [`Self::class_is_throwable`].
+    pub stdlib_exception_classes: std::collections::HashSet<TypeId>,
     /// Next available `HirNodeId` value. Sema's `LowerCtx` mints ids
     /// during AST→HIR conversion; this field is the high-water mark
     /// after lowering finishes, available to Phase 2 passes that
@@ -221,6 +230,97 @@ impl HirProgram {
         self.stdlib_handle_classes.insert(id);
     }
 
+    /// Mark `id` as a stdlib-synthesised throwable class.
+    /// Only `axle_sema::stdlib_class::synthesize` should call this —
+    /// see [`Self::stdlib_exception_classes`] for the rationale.
+    pub fn add_stdlib_exception_class(&mut self, id: TypeId) {
+        self.stdlib_exception_classes.insert(id);
+    }
+
+    /// Walk `id`'s `base` chain, most-derived first. Yields `id`,
+    /// then its immediate parent, then its grandparent, … Stops at
+    /// the first non-class or at `MAX_INHERITANCE_DEPTH` (guard
+    /// against a malformed cyclic chain).
+    pub fn base_chain(&self, id: TypeId) -> impl Iterator<Item = TypeId> + '_ {
+        let mut cur = Some(id);
+        let mut depth = 0;
+        std::iter::from_fn(move || {
+            let next = cur?;
+            if depth > axle_common::limits::MAX_INHERITANCE_DEPTH {
+                cur = None;
+                return None;
+            }
+            depth += 1;
+            cur = match self.type_def(next) {
+                HirTypeDef::Class { base: Some(b), .. } => Some(*b),
+                HirTypeDef::Class { base: None, .. }
+                | HirTypeDef::Struct { .. }
+                | HirTypeDef::Interface { .. }
+                | HirTypeDef::Enum { .. }
+                | HirTypeDef::Alias { .. } => None,
+            };
+            Some(next)
+        })
+    }
+
+    /// `true` iff `id` is a stdlib-synthesised throwable class or
+    /// transitively extends one. User-declared classes are
+    /// recognised iff their `extends` chain reaches a stdlib
+    /// throwable root — a bare `class Foo {}` returns `false` even
+    /// if its name shadows a stdlib exception.
+    pub fn class_is_throwable(&self, id: TypeId) -> bool {
+        self.base_chain(id)
+            .any(|c| self.stdlib_exception_classes.contains(&c))
+    }
+
+    /// `true` iff `id`'s `base` chain reaches `ancestor`. Strict —
+    /// `class_extends(id, id) == false`.
+    pub fn class_extends(&self, id: TypeId, ancestor: TypeId) -> bool {
+        self.base_chain(id).skip(1).any(|c| c == ancestor)
+    }
+
+    /// `true` iff `class_id` (or any of its base classes) implements
+    /// `iface`, walking transitively through `interface … extends …`
+    /// chains. A `class Pattern implements Closeable { … }` returns
+    /// `true` for `iface = Closeable`; a `class Foo extends Pattern`
+    /// also returns `true` (inherits the implementation).
+    pub fn class_implements(&self, class_id: TypeId, iface: TypeId) -> bool {
+        for cls in self.base_chain(class_id) {
+            let HirTypeDef::Class { interfaces, .. } = self.type_def(cls) else {
+                continue;
+            };
+            if interfaces
+                .iter()
+                .any(|&i| self.interface_chain_reaches(i, iface))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `true` iff starting from interface `start` and walking
+    /// `extends` reaches `target`. Reflexive (`start == target` →
+    /// `true`). Depth-capped to keep a malformed cyclic interface
+    /// graph from spinning forever.
+    fn interface_chain_reaches(&self, start: TypeId, target: TypeId) -> bool {
+        let mut stack = vec![start];
+        let mut depth = 0;
+        while let Some(i) = stack.pop() {
+            if i == target {
+                return true;
+            }
+            if depth > axle_common::limits::MAX_INHERITANCE_DEPTH {
+                return false;
+            }
+            depth += 1;
+            if let HirTypeDef::Interface { extends, .. } = self.type_def(i) {
+                stack.extend_from_slice(extends);
+            }
+        }
+        false
+    }
+
     /// Add a lambda body and return its [`LambdaId`].
     pub fn push_lambda(&mut self, mut l: HirLambda) -> LambdaId {
         let id = LambdaId::new(self.lambdas.len() as u32);
@@ -284,6 +384,7 @@ mod tests {
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
             inline_hint: InlineHint::None,
+            link_name: None,
         };
         let id = p.push_function(f);
         assert_eq!(id, FunctionId::new(0));

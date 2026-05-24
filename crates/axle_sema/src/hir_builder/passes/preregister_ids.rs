@@ -56,20 +56,9 @@ impl RegisterVisitor {
             kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: name.to_string(),
-            params: Vec::new(),
-            return_type: axle_hir::HirType::Unit,
             body: axle_hir::HirBlock::empty(span),
-            throws: Vec::new(),
-            is_async: false,
-            is_native: false,
-            locals: Vec::new(),
             span,
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: axle_hir::HirType::Unit,
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         };
         let id = ctx.program.push_function(placeholder);
         debug_assert_eq!(id.0, self.next_fn, "placeholder drift");
@@ -138,13 +127,21 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
                 ClassMember::Method(meth) => {
                     let qualified = naming::qualify(&c.name, &meth.name);
                     let fid = self.take_fn(ctx, &qualified, span);
-                    // Class methods can be overloaded — keep
-                    // method_tables (Vec<MethodEntry>) as the source
-                    // of truth and let the IdTable hold one entry
-                    // per name silently. Sema dispatches by class +
-                    // arg types, not by IdTable lookup, so the
-                    // shadowed name doesn't matter.
+                    // Class methods can be overloaded. The IdTable
+                    // maps `class::method` to one fid (last write
+                    // wins) — fine for dispatch because the source
+                    // of truth lives in `class_method_decl_fids`,
+                    // which records the per-declaration-position fid
+                    // so `type_def::class::lower_class_members` can
+                    // hand each overload its own slot without
+                    // rounding through the lossy IdTable lookup.
                     ctx.naming.ids.insert_function(qualified, fid);
+                    ctx.naming
+                        .sigs
+                        .class_method_decl_fids
+                        .entry(id)
+                        .or_default()
+                        .push(fid);
                 }
                 ClassMember::Constructor(_) => {
                     let ctor = naming::ctor_of(&c.name);

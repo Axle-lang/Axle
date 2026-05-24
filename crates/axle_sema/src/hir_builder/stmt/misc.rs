@@ -51,7 +51,7 @@ pub(crate) fn free(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hir
     // here gives the user a typed E0001 with their span instead of a
     // codegen-internal trace. `Error` is the post-error placeholder
     // upstream; skip the redundant message.
-    if !matches!(v.ty, HirType::Error) && !v.ty.is_pointer_like() {
+    if !matches!(v.ty, HirType::Error) && !v.ty.is_freeable() {
         let found = ctx.pretty_type(&v.ty);
         ctx.err(SemanticError::free_not_pointer(&found, span));
     }

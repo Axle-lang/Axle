@@ -268,23 +268,11 @@ mod tests {
 
     fn dummy_fn(name: &str, body: HirBlock, throws: Vec<HirType>) -> HirFunction {
         HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: name.into(),
-            params: vec![],
-            return_type: HirType::Unit,
             body,
             throws,
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         }
     }
 

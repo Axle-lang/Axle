@@ -368,7 +368,9 @@ mod tests {
             return_type: axle_hir::stdlib_metadata::HirTypeRef::String,
             throws: Vec::new(),
             is_native: true,
+            is_static: false,
             ffi_symbol: Some("__axle_stdlib_io___string_concat".into()),
+            link_name: None,
             visibility: axle_hir::stdlib_metadata::Visibility::Public,
         });
         meta.modules.push(io);

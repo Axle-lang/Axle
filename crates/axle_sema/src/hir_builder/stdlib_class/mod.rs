@@ -44,8 +44,9 @@ mod synthesize;
 mod synthesize_interface;
 mod type_ref;
 
-pub(super) use instantiate::{method_substitution, substitute, try_instantiate};
-pub(super) use synthesize::synthesize;
+pub(in crate::hir_builder) use instantiate::try_instantiate;
+pub(super) use instantiate::{method_substitution, substitute};
+pub(in crate::hir_builder) use synthesize::synthesize;
 pub(in crate::hir_builder) use synthesize_interface::synthesize_interface;
 
 use super::ctx::LowerCtx;

@@ -47,7 +47,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         }
     });
 
-    let ty = match declared_ty.clone() {
+    let ty = match declared_ty {
         Some(t) => promote_array_size(t, init.as_ref().map(|e| &e.ty)),
         None => init.as_ref().map(|e| e.ty.clone()).unwrap_or(HirType::Unit),
     };

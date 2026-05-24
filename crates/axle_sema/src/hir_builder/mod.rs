@@ -204,6 +204,15 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
     // no-op (the function is already registered).
     synthesis::synthesize_prelude(&mut ctx);
     synthesis::synthesize_imports(&mut ctx, ast);
+    // Force-materialise stdlib classes referenced by user `extends`
+    // / `implements` clauses **before** `preregister_ids` assigns
+    // user TypeIds. Lazy synthesis at lowering time used to land the
+    // stdlib class in a slot the user class had already reserved,
+    // shifting `program.types` so naming-table ids stopped matching
+    // the actual positions — every `new Foo(...)` / `catch (Foo e)`
+    // would then resolve through the wrong TypeId. Closing the
+    // window here keeps the id ↔ position invariant tight.
+    synthesis::synthesize_user_class_bases(&mut ctx, ast);
     passes::preregister_ids(&mut ctx, ast);
     passes::preregister_signatures(&mut ctx, ast);
     passes::lower_declarations(&mut ctx, ast);
@@ -275,6 +284,9 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // Linear-use analysis on `Future<T>` handles — reject
         // a second `await` on the same one-shot binding (E0510).
         checks::double_await::check(&ctx.program, &mut errors);
+        // Reject a `Closeable`-implementing local that never observes
+        // a `close()` call (E0511) — resource leak.
+        checks::closeable_check::check(&ctx.program, &mut errors);
         // Reject HIR shapes codegen doesn't yet lower (lambdas, async
         // blocks, try-with-resources, unset, nested type decls,
         // top-level globals, unresolved imports) with a span.

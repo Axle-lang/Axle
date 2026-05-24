@@ -28,7 +28,7 @@ fn test_type_bool() {
 #[test]
 fn test_type_pointer() {
     let inner = Box::new(AxleType::I32);
-    let ty = AxleType::Pointer(inner);
+    let ty = AxleType::Pointer(Some(inner));
     assert!(matches!(ty, AxleType::Pointer(_)));
 }
 

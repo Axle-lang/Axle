@@ -61,8 +61,8 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FpMode, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
-        HirNodeId, HirStmt, HirStmtKind, HirType, TypeId,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType,
+        TypeId,
     };
 
     fn sp() -> Span {
@@ -71,23 +71,10 @@ mod tests {
 
     fn make_fn(body: HirBlock) -> HirFunction {
         HirFunction {
-            id: FunctionId::new(0),
             name: "f".into(),
-            kind: HirFunctionKind::Free,
-            params: vec![],
-            return_type: HirType::Unit,
             body,
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: sp(),
-            fp_mode: FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         }
     }
 

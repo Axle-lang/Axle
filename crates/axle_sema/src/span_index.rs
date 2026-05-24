@@ -174,20 +174,10 @@ mod tests {
             kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
-            params: vec![],
             return_type: HirType::I32,
             body,
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: sp(src, 0, 8),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         };
         let mut p = HirProgram::new();
         p.push_function(f);
@@ -215,21 +205,10 @@ mod tests {
             kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
-            params: vec![],
             return_type: HirType::I32,
             body,
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: Span::new(0, 2),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         };
         let mut p = HirProgram::new();
         p.push_function(f);

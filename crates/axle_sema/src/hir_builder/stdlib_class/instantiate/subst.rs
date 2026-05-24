@@ -33,6 +33,8 @@ pub(super) fn contains_type_param(ty: &HirType) -> bool {
         HirType::Function(sig) => {
             sig.params.iter().any(contains_type_param) || contains_type_param(&sig.return_type)
         }
+        HirType::Ptr(Some(i)) => contains_type_param(i),
+        HirType::Ptr(None) => false,
         HirType::I8
         | HirType::I16
         | HirType::I32
@@ -129,6 +131,8 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
             elem: Box::new(substitute(elem, args)),
             lanes: *lanes,
         },
+        HirType::Ptr(Some(inner)) => HirType::Ptr(Some(Box::new(substitute(inner, args)))),
+        HirType::Ptr(None) => HirType::Ptr(None),
         // Ground types unchanged.
         HirType::I8
         | HirType::I16

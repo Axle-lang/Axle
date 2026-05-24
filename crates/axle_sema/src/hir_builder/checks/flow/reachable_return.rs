@@ -94,6 +94,13 @@ fn stmt_terminates(stmt: &HirStmt) -> bool {
         HirStmtKind::While(w) => {
             matches!(w.condition.kind, HirExprKind::BoolLiteral(true)) && !body_can_break(&w.body)
         }
+        // `do { … } while (true)` — symmetric to the While(true) arm.
+        HirStmtKind::DoWhile(dw) => {
+            matches!(dw.condition.kind, HirExprKind::BoolLiteral(true)) && !body_can_break(&dw.body)
+        }
+        // C-style `for (init; ; update) { … }` — no condition is the
+        // canonical infinite-loop idiom, same shape as `while (true)`.
+        HirStmtKind::ForLoop(fl) => fl.condition.is_none() && !body_can_break(&fl.body),
         // Statement-expressions are side-effects only. The block's
         // tail-expression — the implicit return — lives in
         // `HirBlock::result`, not in the statement list.
@@ -132,6 +139,13 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
         HirStmtKind::TryResources(tr) => body_can_break(&tr.body),
         HirStmtKind::Synchronized(s) => body_can_break(&s.body),
         HirStmtKind::Defer(inner) => stmt_can_break(inner),
+        // Statement-position expressions can carry a `Block` or
+        // control-flow expression whose own stmts include a `Break`
+        // (`let _ = { break; 0 };`). Recurse through control-flow
+        // expression carriers.
+        HirStmtKind::Expression(e) => expr_can_break(e),
+        HirStmtKind::Return(Some(e)) => expr_can_break(e),
+        HirStmtKind::VariableDecl(v) => v.init.as_ref().is_some_and(expr_can_break),
         // Nested loops swallow their own `break` — they can't reach
         // back out into us.
         HirStmtKind::While(_)
@@ -139,6 +153,24 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
         | HirStmtKind::ForLoop(_)
         | HirStmtKind::ForOf(_)
         | HirStmtKind::ForIn(_) => false,
+        _ => false,
+    }
+}
+
+/// True iff `expr` carries a control-flow shape (Block / If / Match /
+/// Ternary) whose nested statements contain a `Break` reachable at the
+/// enclosing loop's nesting level. Arithmetic / call / literal exprs
+/// can't carry statements, so they return `false` unconditionally.
+fn expr_can_break(expr: &axle_hir::HirExpr) -> bool {
+    match &expr.kind {
+        HirExprKind::Block(b) => body_can_break(b),
+        HirExprKind::If(c) | HirExprKind::Ternary(c) => {
+            expr_can_break(&c.then_expr) || expr_can_break(&c.else_expr)
+        }
+        HirExprKind::Match(m) => m
+            .arms
+            .iter()
+            .any(|a| expr_can_break(&a.body) || a.guard.as_ref().is_some_and(expr_can_break)),
         _ => false,
     }
 }
@@ -165,17 +197,8 @@ mod tests {
             params: vec![],
             return_type: HirType::I32,
             body,
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: sp(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         }
     }
 
@@ -292,6 +315,46 @@ mod tests {
         assert!(check(outer).is_empty());
     }
 
+    /// `while (true) { let _ = { break; 0 }; }` — the break is buried
+    /// inside an Expression-statement carrying a Block expr, but
+    /// `body_can_break` must still observe it.
+    #[test]
+    fn while_true_with_break_inside_block_expr_does_not_terminate() {
+        let cond = HirExpr::new(
+            sp_node(),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let inner_block = HirBlock::new(vec![HirStmt::new(HirStmtKind::Break, sp())], sp());
+        let block_expr = HirExpr::new(
+            sp_node(),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Block(Box::new(inner_block)),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(block_expr), sp())],
+            sp(),
+        );
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(axle_hir::HirWhileStmt {
+                condition: cond,
+                body,
+                vectorize_hint: None,
+            }),
+            sp(),
+        );
+        let outer = HirBlock::new(vec![while_stmt], sp());
+        let errs = check(outer);
+        assert!(
+            errs.iter().any(|e| e.message.contains("missing a return")),
+            "expected missing-return diag (loop can break via nested \
+             block expr), got {:?}",
+            errs
+        );
+    }
+
     /// `while (true) { break; }` does fall through; the body has a
     /// top-level break so we must still demand a return.
     #[test]
@@ -351,6 +414,48 @@ mod tests {
 
     fn sp_node() -> HirNodeId {
         HirNodeId::new(0)
+    }
+
+    /// `do { … } while (true)` without break diverges — mirror of
+    /// the existing `while (true)` case.
+    #[test]
+    fn do_while_true_without_break_terminates() {
+        let cond = HirExpr::new(
+            sp_node(),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let body = HirBlock::new(vec![], sp());
+        let dw = HirStmt::new(
+            HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+                body,
+                condition: cond,
+                vectorize_hint: None,
+            }),
+            sp(),
+        );
+        let outer = HirBlock::new(vec![dw], sp());
+        assert!(check(outer).is_empty());
+    }
+
+    /// `for (;;) { … }` (no condition) diverges — canonical
+    /// C-style infinite loop.
+    #[test]
+    fn for_no_condition_without_break_terminates() {
+        let body = HirBlock::new(vec![], sp());
+        let fl = HirStmt::new(
+            HirStmtKind::ForLoop(axle_hir::HirForLoopStmt {
+                init: None,
+                condition: None,
+                update: None,
+                body,
+                vectorize_hint: None,
+            }),
+            sp(),
+        );
+        let outer = HirBlock::new(vec![fl], sp());
+        assert!(check(outer).is_empty());
     }
 
     /// Sanity: a body with a top-level `return` IS terminating.

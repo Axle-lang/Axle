@@ -187,6 +187,11 @@ pub(crate) struct BindingState<'ctx> {
     /// Per-function arena-usage flag, mirrored from
     /// [`axle_hir::HirFunction::uses_arena`] at `emit_body` entry.
     pub(crate) current_fn_uses_arena: bool,
+    /// `true` while the program-entry function is being lowered.
+    /// Sourced from the HIR (`name == fn_name::MAIN`) at `emit_body`
+    /// entry so the unwind terminator doesn't depend on LLVM-side
+    /// mangling staying in sync with `fn_name::MAIN`.
+    pub(crate) current_fn_is_program_entry: bool,
     /// The function's entry basic block — dominance reference for
     /// the function-wide heap-pointer cache.
     pub(crate) entry_block: Option<BasicBlock<'ctx>>,

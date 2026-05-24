@@ -243,57 +243,15 @@ fn same_element_type(a: &HirType, b: &HirType) -> bool {
     ea == eb
 }
 
-/// Storage byte size of an element type — only the primitives the
-/// memset emitter accepts. Anything else (composites, pointer-like
-/// payloads) returns `None` and disqualifies the fill rewrite.
-fn storage_byte_size(elem: &HirType) -> Option<u32> {
-    Some(match elem {
-        HirType::Bool | HirType::I8 => 1,
-        HirType::I16 => 2,
-        HirType::I32 | HirType::F32 | HirType::Char => 4,
-        HirType::I64 | HirType::F64 => 8,
-        _ => return None,
-    })
-}
-
 /// `true` iff `value` is a literal HIR expression whose storage
 /// bytes (for `elem_ty`) are all identical — the only shape that
-/// memset can fill in one call. Mirrors codegen's
-/// `try_extract_byte_from_hir`; both must agree on the predicate so
-/// codegen's defensive guard never fires in production.
+/// memset can fill in one call. Delegates to the canonical
+/// predicate in [`axle_hir::array_fill::extract_fill_byte`] so
+/// sema's rewrite decision and codegen's emit decision can never
+/// drift; sema only needs the boolean, codegen needs the byte
+/// value too.
 fn is_byte_replicable_literal(value: &HirExpr, elem_ty: &HirType) -> bool {
-    let Some(bytes) = storage_byte_size(elem_ty) else {
-        return false;
-    };
-    let raw: u64 = match &value.kind {
-        HirExprKind::IntLiteral(v) => *v as u64,
-        HirExprKind::BoolLiteral(b) => {
-            if *b {
-                1
-            } else {
-                0
-            }
-        }
-        HirExprKind::CharLiteral(c) => *c as u32 as u64,
-        HirExprKind::NullLiteral => 0,
-        HirExprKind::FloatLiteral(f) => match elem_ty {
-            HirType::F32 => (*f as f32).to_bits() as u64,
-            HirType::F64 => f.to_bits(),
-            _ => return false,
-        },
-        _ => return false,
-    };
-    let lowest = (raw & 0xFF) as u8;
-    let mut tiled: u64 = 0;
-    for i in 0..bytes {
-        tiled |= (lowest as u64) << (i * 8);
-    }
-    let mask: u64 = if bytes >= 8 {
-        u64::MAX
-    } else {
-        (1u64 << (bytes * 8)) - 1
-    };
-    (raw & mask) == (tiled & mask)
+    axle_hir::array_fill::extract_fill_byte(value, elem_ty).is_some()
 }
 
 fn clone_range(r: &HirRangeBinary) -> HirRangeBinary {

@@ -119,6 +119,11 @@ impl<'ctx> HirTypeMapper<'ctx> {
             HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | Nullable(_) => {
                 self.opaque_ptr_type().as_basic_type_enum()
             }
+            // Raw libc / libm pointer — both `ptr` and `ptr<T>`
+            // collapse to LLVM opaque `ptr`. The Axle-side element
+            // type is a typing constraint only; codegen treats it
+            // as opaque memory until an `unsafe { }` deref / cast.
+            Ptr(_) => self.opaque_ptr_type().as_basic_type_enum(),
             Unit => self.context.i8_type().as_basic_type_enum(),
             User(id) => {
                 // Stdlib handle classes short-circuit the struct cache:
@@ -134,14 +139,24 @@ impl<'ctx> HirTypeMapper<'ctx> {
                     None => return Err(internal_err(msg::unresolved_user_type(*id))),
                 }
             }
-            Array { elem, size } => {
-                let elem_ty = self.array_elem_storage_type(elem)?;
-                let len = match size {
-                    ArraySize::Static(n) => *n as u32,
-                    ArraySize::Dynamic => 0,
-                };
-                elem_ty.array_type(len).as_basic_type_enum()
-            }
+            Array { elem, size } => match size {
+                ArraySize::Static(n) => {
+                    let elem_ty = self.array_elem_storage_type(elem)?;
+                    elem_ty.array_type(*n as u32).as_basic_type_enum()
+                }
+                // Dynamic-sized arrays (`T[]`) lower to an opaque
+                // pointer: the underlying storage is always heap-
+                // allocated through `malloc<T>(n)`, and the value
+                // carried at the field / local site is the heap
+                // buffer's address. Mapping to `[0 x T]` (a zero-
+                // sized array) corrupts class layout — the next
+                // field's offset collides with where the actual
+                // pointer ends up stored. Indexing through the
+                // pointer uses the element type at the GEP site,
+                // not on the struct slot, so the type-erased ptr
+                // is sufficient.
+                ArraySize::Dynamic => self.opaque_ptr_type().as_basic_type_enum(),
+            },
             Tuple(fields) => {
                 let mut lowered: std::vec::Vec<BasicTypeEnum<'ctx>> =
                     std::vec::Vec::with_capacity(fields.len());

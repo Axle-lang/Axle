@@ -187,6 +187,7 @@ mod tests {
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
             inline_hint: axle_hir::InlineHint::default(),
+            link_name: None,
         }
     }
 

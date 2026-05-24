@@ -233,23 +233,12 @@ mod tests {
                 ty: HirType::I32,
                 ownership: axle_common::OwnershipKind::Borrowed,
                 span: Span::dummy(),
-                noalias: false,
-                slot_class: axle_hir::SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                ..Default::default()
             }],
             return_type: HirType::I32,
             body,
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::None,
+            ..Default::default()
         }
     }
 
@@ -296,9 +285,7 @@ mod tests {
                     ty: HirType::I32,
                     ownership: axle_common::OwnershipKind::Borrowed,
                     span: Span::dummy(),
-                    noalias: false,
-                    slot_class: axle_hir::SlotClass::default(),
-                    abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                    ..Default::default()
                 },
                 HirParameter {
                     id: ParamId::new(1),
@@ -306,24 +293,13 @@ mod tests {
                     ty: HirType::I32,
                     ownership: axle_common::OwnershipKind::Borrowed,
                     span: Span::dummy(),
-                    noalias: false,
-                    slot_class: axle_hir::SlotClass::default(),
-                    abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                    ..Default::default()
                 },
             ],
             return_type: HirType::I32,
             body,
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::None,
+            ..Default::default()
         }
     }
 
@@ -356,23 +332,13 @@ mod tests {
             kind: HirFunctionKind::Free,
             id: FunctionId::new(1),
             name: "main".into(),
-            params: vec![],
             return_type: HirType::I32,
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Return(Some(call)), Span::dummy())],
                 Span::dummy(),
             ),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::None,
+            ..Default::default()
         };
         let mut program = HirProgram::new();
         program.functions.push(hash_step);
@@ -417,23 +383,13 @@ mod tests {
             kind: HirFunctionKind::Free,
             id: FunctionId::new(1),
             name: "main".into(),
-            params: vec![],
             return_type: HirType::I32,
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Return(Some(call)), Span::dummy())],
                 Span::dummy(),
             ),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::None,
+            ..Default::default()
         };
         let mut program = HirProgram::new();
         program.functions.push(lcg);

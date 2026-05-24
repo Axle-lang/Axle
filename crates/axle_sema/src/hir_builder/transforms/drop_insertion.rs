@@ -1,31 +1,60 @@
-//! Insert `HirExprKind::RefcountDec` at scope-exit for every local
-//! binding typed `HirType::HeapShared`.
+//! Insert end-of-scope cleanup for every local binding that owns
+//! a heap allocation :
 //!
-//! Pairs with the codegen-side decrement-and-drop pattern in
-//! `axle_codegen::hir_codegen::alloc::refcount`: when the strong
-//! count reaches zero the codegen block invokes the destructor (if
-//! any) then calls `axle_shared_free`.
+//! * `HirType::HeapShared` locals → `HirExprKind::RefcountDec`,
+//!   which pairs with the codegen-side decrement-and-drop in
+//!   `axle_codegen::hir_codegen::alloc::refcount`: when the strong
+//!   count reaches zero the codegen block invokes the destructor
+//!   (if any) then calls `axle_shared_free`.
+//! * `HirType::Array { .. }` locals → `HirStmtKind::Free(local)`,
+//!   lowered straight to libc `free()` by codegen. Arrays come
+//!   from `malloc<T>(n)` or from rebinding a `T[]` field/local;
+//!   without this pass every `let buf : T[] = malloc(…)` leaked.
 //!
-//! Insertion points:
+//! Insertion points (uniform for both kinds):
 //!
 //! - **Fall-through** at the end of the block that declared the
 //!   binding (skipped when the block already ends on a terminator).
-//! - **Before `Return`** for every shared binding still in scope.
+//! - **Before `Return`** for every owning binding still in scope.
 //!   Bindings that the returned expression still reads are skipped
-//!   — the read must outlive the dec.
+//!   — the read must outlive the cleanup, or the caller would
+//!   receive freed memory.
 //! - **Before `Throw`** — same rule.
 //!
-//! Bindings inherited from the function's parameters are not dec'd:
-//! the caller passed in an existing reference and keeps ownership
-//! of the count.
+//! Bindings inherited from the function's parameters are not
+//! cleaned up: the caller passed in an existing reference and
+//! keeps ownership.
+//!
+//! Aliasing trap: this is a conservative cleanup, not an alias
+//! analysis. `let a : T[] = b;` (where `b : T[]`) treats `a` as
+//! its own owner — both `a` and `b` will free the same buffer at
+//! scope exit, producing a double-free. Today no production code
+//! hits this shape ; if it ever does, the analysis needs an
+//! origin map (mirroring `transforms::escape::collector`) that
+//! collapses `a` onto `b`'s origin so only one cleanup fires.
 
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirVisit, LocalId,
+    ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId, HirProgram,
+    HirStmt, HirStmtKind, HirType, HirVisit, LocalId,
 };
+
+/// `true` for heap-allocated array types — `T[]` with
+/// `ArraySize::Dynamic`. Static-size arrays (`i32[5]`, …) come
+/// from inline literals laid out on the stack ; calling `free`
+/// on them would mistake a stack pointer for a libc heap slot
+/// and crash.
+fn is_heap_array(ty: &HirType) -> bool {
+    matches!(
+        ty,
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            ..
+        }
+    )
+}
 
 pub fn run(program: &mut HirProgram) {
     let mut cursor = program.next_node_id;
@@ -101,7 +130,11 @@ impl<'a> Walker<'a> {
         let span = stmt.span;
         match stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
-                if matches!(decl.ty, HirType::HeapShared(_)) {
+                // Track every binding whose type carries a heap
+                // allocation we own. The emit-site looks the type
+                // back up to pick the right cleanup shape
+                // (`RefcountDec` for shared, `Free` for arrays).
+                if matches!(decl.ty, HirType::HeapShared(_)) || is_heap_array(&decl.ty) {
                     self.scopes
                         .last_mut()
                         .expect("scope stack is non-empty")
@@ -203,15 +236,28 @@ impl<'a> Walker<'a> {
 
     fn mk_dec_stmt(&mut self, local: LocalId, span: Span) -> HirStmt {
         // Stamp the inner expression with the binding's recorded
-        // `HeapShared<User(id)>` so codegen can peel the inner
-        // `TypeId` for the destructor lookup.
+        // type so codegen can peel the right shape — `HeapShared
+        // <User(id)>` carries the destructor lookup, `Array<T>`
+        // carries the buffer pointer for `free`.
         let local_ty = self
             .local_tys
             .iter()
             .find(|(id, _)| *id == local)
             .map(|(_, ty)| ty.clone())
             .unwrap_or_else(|| HirType::HeapShared(Box::new(HirType::Unit)));
-        let inner = HirExpr::new(self.fresh_id(), span, local_ty, HirExprKind::Local(local));
+        let inner = HirExpr::new(
+            self.fresh_id(),
+            span,
+            local_ty.clone(),
+            HirExprKind::Local(local),
+        );
+        // Heap arrays (`Dynamic`-sized) own a raw libc buffer —
+        // emit `Free(local)` and let codegen route through libc
+        // `free`. Everything else tracked here is a `HeapShared`
+        // and goes through the refcount-dec path.
+        if is_heap_array(&local_ty) {
+            return HirStmt::new(HirStmtKind::Free(inner), span);
+        }
         let dec = HirExpr::new(
             self.fresh_id(),
             span,

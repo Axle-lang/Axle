@@ -88,7 +88,11 @@ fn arith_cache_key<'ctx>(
     super::super::ArithCacheKey::for_op(op, lhs.as_value_ref() as u64, rhs.as_value_ref() as u64)
 }
 
-fn arith_int<'ctx, 'hir>(
+/// Lower an integer arithmetic op with the shared signed-div /
+/// signed-rem UB guard. Used by both the standalone `BinaryArith`
+/// path and the compound `x /= y` path so they share the same abort
+/// shape on `r == 0` and `INT_MIN / -1`.
+pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: IntValue<'ctx>,

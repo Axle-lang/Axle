@@ -314,11 +314,3 @@ fn emit_merge_phi<'ctx, 'hir>(
     Ok(phi.as_basic_value().into_pointer_value())
 }
 
-// `emit_global_reset` used to be here — it stored zeroes into the
-// three globals after every `call @axle_arena_reset()`. The split
-// (Rust call + IR-side stores) created a window where a Rust-side
-// caller of the no-arg `axle_arena_reset` could leave the globals
-// stale → use-after-free on the next allocation (review S1-003).
-// The new `axle_arena_reset(out_cursor, out_base, out_end)` takes
-// the global addresses and zeroes them itself — atomic at the FFI
-// boundary. See `functions/arena_reset.rs` for the emission site.

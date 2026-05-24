@@ -107,9 +107,8 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FpMode, FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
-        HirFunctionKind, HirLValue, HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType,
-        ParamId, SlotClass, TypeId,
+        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirFunctionKind,
+        HirLValue, HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType, ParamId, TypeId,
     };
 
     fn sp() -> Span {
@@ -118,35 +117,18 @@ mod tests {
 
     fn ctor_with_body(class: TypeId, body: HirBlock) -> HirFunction {
         HirFunction {
-            id: FunctionId::new(0),
             name: "T::__ctor".into(),
             kind: HirFunctionKind::Constructor {
                 class,
                 self_param: ParamId::new(0),
             },
             params: vec![HirParameter {
-                id: ParamId::new(0),
-                name: "self".into(),
                 ty: HirType::HeapOwned(Box::new(HirType::User(class))),
-                ownership: axle_common::OwnershipKind::Borrowed,
-                span: sp(),
-                noalias: false,
-                slot_class: SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                ..HirParameter::self_param(class, sp())
             }],
-            return_type: HirType::Unit,
             body,
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: sp(),
-            fp_mode: FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::None,
+            ..Default::default()
         }
     }
 
