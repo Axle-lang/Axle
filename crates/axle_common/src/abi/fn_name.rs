@@ -1,0 +1,162 @@
+//! Axle-visible function names (used as HashMap keys in code generation).
+
+// Standard C library functions
+pub const MALLOC: &str = "malloc";
+pub const FREE: &str = "free";
+pub const MEMCPY: &str = "memcpy";
+pub const MEMSET: &str = "memset";
+
+// Axle printf variants (format string + typed arguments)
+pub const PRINTF_0: &str = "axle_printf_0"; // format only
+pub const PRINTF_S: &str = "axle_printf_s"; // format + string
+pub const PRINTF_D: &str = "axle_printf_d"; // format + i32
+pub const PRINTF_LD: &str = "axle_printf_ld"; // format + i64
+pub const PRINTF_F: &str = "axle_printf_f"; // format + float
+
+// `__`-prefixed so `id_for("println")` returns `None` — user code
+// reaches the dispatch only via `Console.{print,println}(...)`.
+pub const PRINT: &str = "__print";
+pub const PRINTLN: &str = "__println";
+
+/// `abs(x)` — integer absolute value, lowered to `@llvm.abs.iN`.
+/// Synthesised by sema's `transforms::peephole::run` when it
+/// matches the `let v = e % c; if v < 0 { v = -v; }` pair on a
+/// signed integer with a positive literal divisor.
+pub const ABS: &str = "__axle_abs";
+
+/// SIMD vector intrinsics — bare-name builtins that lower to
+/// LLVM `<lanes x elem>` ops directly (no Rust runtime hop).
+/// Each name encodes the type pair it operates on so the
+/// dispatch in `axle_codegen::hir_codegen::builtins::simd`
+/// can pick the right lowering without re-inspecting arg types.
+pub const SIMD_LOAD_I8X16: &str = "simd_load_i8x16";
+pub const SIMD_SPLAT_I8X16: &str = "simd_splat_i8x16";
+pub const SIMD_EQ_I8X16: &str = "simd_eq_i8x16";
+pub const SIMD_MOVEMASK_I8X16: &str = "simd_movemask_i8x16";
+
+/// Generic-key hash builtin — dispatches at codegen time based on
+/// the argument type (i32 / i64 / string) to the right stdlib
+/// native (`hashI64` or `hashString`). Enables a pure-Axle generic
+/// `HashMap<K, V>` to write `hash_key(k)` with zero runtime
+/// type test : the monomorphisation produces one specialised body
+/// per K, and codegen picks the backend at lowering. Bare name (no
+/// `__` prefix) so user code in the stdlib can call it through the
+/// normal builtin-id resolver.
+pub const HASH_KEY: &str = "hash_key";
+
+/// Bit-counting intrinsics — single-instruction LLVM lowerings
+/// (`@llvm.cttz`, `@llvm.ctlz`, `@llvm.ctpop`) that the stdlib's
+/// `trailingZeros*` / `leadingZeros*` / `popCount*` wrappers call
+/// through. The pure-Axle loop body that previously implemented
+/// those wrappers compiled to a 50-line `testb`-chain switch
+/// rather than a single `tzcnt` / `lzcnt` / `popcnt`; routing
+/// through the builtin recovers the intended one-instruction
+/// lowering across every call site in the stdlib (HashMap probe,
+/// bit-set iteration, …).
+pub const CTTZ_I32: &str = "cttz_i32";
+pub const CTTZ_I64: &str = "cttz_i64";
+pub const CTLZ_I32: &str = "ctlz_i32";
+pub const CTLZ_I64: &str = "ctlz_i64";
+pub const POPCNT_I32: &str = "popcnt_i32";
+pub const POPCNT_I64: &str = "popcnt_i64";
+
+/// Inline byte-level primitives over an `AxleString`'s null-
+/// terminated buffer. Both lower to direct LLVM memory ops (one
+/// `gep i8 + load i8` / open-coded `strlen` scan), no Rust-side
+/// boundary. Reserved-prefix `__` so they are only reachable from
+/// stdlib sources (user code calling them lands on E0002) — the
+/// pure-Axle FNV-1a in `text/hashing.axle` is the sole caller.
+///
+/// `__string_byte_len` returns the BYTE count (raw strlen) and is
+/// distinct from `String.length()`'s UTF-8 char count. `__string
+/// _byte_at` is unchecked (no `-1` on OOB — that's `.byteAt(i)`'s
+/// FFI variant, kept for the public method). Both are byte-level
+/// because hashing operates on bytes regardless of UTF-8 boundary.
+pub const STRING_BYTE_AT: &str = "__string_byte_at";
+pub const STRING_BYTE_LEN: &str = "__string_byte_len";
+
+/// Program entry-point name. Emitted as-is by codegen (never mangled);
+/// treated specially in `effective_return_type` (`i32` even if
+/// the user declared `void`).
+pub const MAIN: &str = "main";
+
+// Axle runtime functions (may have different LLVM symbols for namespace)
+pub const EXIT: &str = "exit";
+pub const SLEEP: &str = "sleep";
+pub const NOW: &str = "now";
+
+// Concurrency functions
+pub const SPAWN: &str = "spawn";
+pub const FUTURE_GET: &str = "future_get";
+/// Internal stdlib symbol for spawning a task (mangled via mod_path::CONCURRENT).
+pub const SPAWN_TASK_INTERNAL: &str = "__spawn_task";
+/// Internal stdlib symbol for awaiting a future (mangled via mod_path::CONCURRENT).
+pub const FUTURE_GET_INTERNAL: &str = "__future_get";
+
+// Exception functions
+pub const THROW: &str = "throw";
+/// C-level FFI symbol emitted by throw lowering in codegen.
+/// Distinct from the user-level `THROW = "throw"` and from
+/// the Rust internal `__axle_throw` in axle_runtime.
+pub const AXLE_THROW: &str = "axle_throw";
+/// Polling-model exception runtime — fast `has` check + `take`
+/// + non-clearing class id read + terminal unhandled abort.
+pub const HAS_EXCEPTION: &str = "has_exception";
+pub const TAKE_EXCEPTION: &str = "take_exception";
+pub const CURRENT_EXCEPTION_CLASS_ID: &str = "current_exception_class_id";
+pub const UNHANDLED_EXCEPTION: &str = "unhandled_exception";
+/// Codegen-emitted runtime panic with a static message —
+/// used by guards that can't arise from user-throwable code
+/// (array-size, signed-div overflow, …) so the diagnostic
+/// is more specific than `unhandled_exception`'s generic
+/// "exception at 0x0" output.
+pub const PANIC_MSG: &str = "panic_msg";
+
+// String functions
+pub const STRING_CONCAT: &str = "axle_string_concat";
+/// Internal stdlib name passed to `stdlib_symbol::mangle(mod_path::IO, …)`.
+pub const STRING_CONCAT_INTERNAL: &str = "__string_concat";
+pub const I64_TO_STRING: &str = "axle_i64_to_string";
+pub const F64_TO_STRING: &str = "axle_f64_to_string";
+pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
+pub const CHAR_TO_STRING: &str = "axle_char_to_string";
+/// Free the libc-allocated buffer behind an owned `AxleString`
+/// returned by a `#[axle_native]` shim. Codegen emits the call
+/// at function-exit of every binding sema flagged
+/// `owns_ffi_string`.
+pub const STRING_FREE: &str = "axle_string_free";
+
+// Collection / range internal symbols (mangled via mod_path::COLLECTIONS).
+pub const ARRAY_INDEX_GET: &str = "__array_index_get";
+pub const ARRAY_INDEX_SET: &str = "__array_index_set";
+pub const RANGE_EXCLUSIVE: &str = "__range_exclusive";
+pub const RANGE_INCLUSIVE: &str = "__range_inclusive";
+
+// Memory/ownership functions
+pub const ARENA_ALLOCATE: &str = "arena_allocate";
+pub const ARENA_RESET: &str = "arena_reset";
+pub const REFCOUNT_INCREMENT: &str = "refcount_increment";
+pub const REFCOUNT_DECREMENT: &str = "refcount_decrement";
+pub const SHARED_ALLOC: &str = "shared_alloc";
+pub const SHARED_FREE: &str = "shared_free";
+
+// Synchronization. Mutex lock/unlock bracket the body of a
+// `synchronized (lock) { … }` statement; the runtime impl is
+// in axle_runtime::mutex.
+pub const MUTEX_LOCK: &str = "mutex_lock";
+pub const MUTEX_UNLOCK: &str = "mutex_unlock";
+
+// Exception runtime. Only the current-exception slot accessors
+// are live — real propagation needs LLVM invoke/landingpad
+// wiring in a follow-up.
+pub const CURRENT_EXCEPTION: &str = "current_exception";
+pub const CLEAR_EXCEPTION: &str = "clear_exception";
+
+// Native-FFI throw bridge. Codegen emits one
+// `axle_register_exception_class(class_name_ptr, class_id)`
+// call in `main`'s prologue for every user-visible class so
+// the runtime can resolve `(class_name → class_id)` when
+// native FFI code in `axle_stdlib` throws via
+// `axle_native_throw(class_name, message)`.
+pub const REGISTER_EXCEPTION_CLASS: &str = "register_exception_class";
+pub const NATIVE_THROW: &str = "native_throw";
