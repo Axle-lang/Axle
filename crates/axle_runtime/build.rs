@@ -136,8 +136,9 @@ fn rewrite_runtime_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
 
 fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>, String> {
     use axle_hir::stdlib_metadata::{
-        HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, StdlibMetadata,
-        StdlibModule, Visibility, CURRENT_SCHEMA_VERSION,
+        HirClassExport, HirFieldExport, HirFunctionExport, HirInterfaceExport,
+        HirInterfaceMethodExport, HirModuleExport, StdlibMetadata, StdlibModule, Visibility,
+        CURRENT_SCHEMA_VERSION,
     };
     use axle_hir::HirTypeDef;
 
@@ -156,7 +157,9 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
                 return_type: hir_type_to_ref_with_hir(hir, &f.return_type),
                 throws: Vec::new(),
                 is_native: f.is_native,
+                is_static: matches!(f.kind, axle_hir::HirFunctionKind::StaticMethod { .. }),
                 ffi_symbol: Some(f.name.clone()),
+                link_name: f.link_name.clone(),
                 visibility: Visibility::Public,
             })
             .collect();
@@ -212,13 +215,70 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
             })
             .collect();
 
+        let interfaces: Vec<HirInterfaceExport> = hir
+            .types
+            .iter()
+            .filter_map(|(_, def)| match def {
+                HirTypeDef::Interface {
+                    name,
+                    methods,
+                    extends,
+                } => {
+                    let method_exports: Vec<HirInterfaceMethodExport> = methods
+                        .iter()
+                        .map(|m| HirInterfaceMethodExport {
+                            name: m.name.clone(),
+                            params: m
+                                .params
+                                .iter()
+                                .filter(|p| p.name != axle_hir::naming::SELF_PARAM_NAME)
+                                .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
+                                .collect(),
+                            return_type: hir_type_to_ref_with_hir(hir, &m.return_type),
+                            throws: m
+                                .throws
+                                .iter()
+                                .filter_map(|t| match t {
+                                    axle_hir::HirType::User(id) => {
+                                        hir.types.get(id.0 as usize).and_then(|(_, d)| match d {
+                                            HirTypeDef::Class { name, .. }
+                                            | HirTypeDef::Interface { name, .. } => {
+                                                Some(name.clone())
+                                            }
+                                            _ => None,
+                                        })
+                                    }
+                                    _ => None,
+                                })
+                                .collect(),
+                        })
+                        .collect();
+                    let extends_names: Vec<String> = extends
+                        .iter()
+                        .filter_map(|id| {
+                            hir.types.get(id.0 as usize).and_then(|(_, d)| match d {
+                                HirTypeDef::Interface { name, .. } => Some(name.clone()),
+                                _ => None,
+                            })
+                        })
+                        .collect();
+                    Some(HirInterfaceExport {
+                        name: name.clone(),
+                        methods: method_exports,
+                        extends: extends_names,
+                    })
+                }
+                _ => None,
+            })
+            .collect();
+
         out_modules.push(StdlibModule {
             path: path.clone(),
             hir: HirModuleExport {
                 types: Vec::new(),
                 functions,
                 classes,
-                interfaces: Vec::new(),
+                interfaces,
             },
         });
     }

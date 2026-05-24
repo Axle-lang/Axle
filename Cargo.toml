@@ -60,7 +60,7 @@ ariadne = "0.5"
 thiserror = "2"
 tempfile = "3"
 inferno = { version = "0.11", default-features = false }
-blondie = "0.5"
+blondie = { version = "0.5", default-features = false }
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_ProcessStatus"] }
 bincode = "1.3"
 parking_lot = "0.12"
@@ -96,6 +96,17 @@ tokio = { version = "1", default-features = false, features = ["io-std", "rt-mul
 tower-lsp = "0.20"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[patch.crates-io]
+# Local fork of blondie 0.5.3 that gates the `symsrv` symbol-server
+# download path behind an opt-in cargo feature. The upstream crate
+# unconditionally pulls symsrv + tokio + (transitively) reqwest 0.12
+# + hyper 1.x + tower-http + rustls — ~25-30s of clean-build time
+# for a code path that's already runtime-gated by `_NT_SYMBOL_PATH`
+# and that the vast majority of `axle profile` users never trigger.
+# Build with `--features blondie/symsrv` if you need MSFT symbol
+# server downloads.
+blondie = { path = "vendor/blondie" }
 
 [profile.release]
 # `opt-level = 3` across the board. The compiler binary itself is
@@ -154,6 +165,16 @@ opt-level = 1
 [workspace.lints.clippy]
 wildcard_enum_match_arm = "deny"
 match_wildcard_for_single_variants = "deny"
+# Catch the obvious form of "clone() that doesn't need to be a clone"
+# at CI time. `clone_on_copy` is the cheap static check (cloning a
+# `Copy` newtype like `TypeId`); `redundant_clone` is the dataflow
+# check (last-use clone where ownership can move). Together they
+# block the regression where the borrow-checker-escape clone pattern
+# sneaks back into sema / codegen — every legitimate clone in the
+# tree today has a real reason (ownership transfer, flow lattice
+# snapshot, multi-use copy) and survives both lints unchanged.
+clone_on_copy = "deny"
+redundant_clone = "deny"
 
 [workspace.lints.rust]
 unreachable_patterns = "deny"

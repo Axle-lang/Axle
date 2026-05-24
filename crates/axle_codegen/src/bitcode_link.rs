@@ -57,8 +57,7 @@ impl Compiler {
         // inlining / inter-procedural opts can fire on the unified
         // module. No-op at -O0 (`run_ir_passes` short-circuits when
         // `opt_level.enables_passes()` is false).
-        self.run_ir_passes(&user_module)?;
-
+        self.run_passes(&user_module, self.pass_target_machine()?.as_ref())?;
         Ok(user_module.write_bitcode_to_memory().as_slice().to_vec())
     }
 
@@ -86,7 +85,7 @@ impl Compiler {
                 .map_err(|e| codegen_err_vec(crate::error::msg::llvm_link_of_failed(&name, e)))?;
         }
 
-        self.run_ir_passes(&accumulator)?;
+        self.run_passes(&accumulator, self.pass_target_machine()?.as_ref())?;
 
         Ok(accumulator.write_bitcode_to_memory().as_slice().to_vec())
     }

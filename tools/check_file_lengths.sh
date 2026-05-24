@@ -29,6 +29,8 @@ ORGANIC_ALLOWLIST=(
     'crates/axle_runtime/src/arena.rs'        # allocator impl
     'crates/axle_stdlib/build.rs'             # build pipeline
     'crates/axle_stdlib/native/'              # FFI shim modules
+    'crates/axle_stdlib/build_modules/metadata.rs'  # stdlib metadata table — dense, no natural split
+    'crates/axle_runtime/src/exception.rs'    # exception state machine — single cohesive responsibility
     'crates/axle_bench/src/runner.rs'         # benchmark harness
 )
 

@@ -1,0 +1,52 @@
+[package]
+edition = "2021"
+name = "blondie"
+version = "0.5.3"
+description = "Collect CPU callstack samples from a windows process (axle fork: symsrv gated)"
+license = "MIT OR Apache-2.0 OR BSL-1.0 OR MPL-2.0 OR Zlib OR Unlicense"
+repository = "https://github.com/nico-abram/blondie/"
+
+# Local fork: gates the `symsrv` symbol-server download path
+# behind an opt-in cargo feature. Upstream pulls symsrv + tokio +
+# (transitively) reqwest 0.12 + hyper 1.x + tower-http + rustls,
+# ~25-30s of compile per clean build, all for a code path that is
+# already runtime-gated by `_NT_SYMBOL_PATH`. Disabling the
+# default makes `axle profile` resolve only local PDBs, which is
+# the only path users without `_NT_SYMBOL_PATH` ever exercised.
+[features]
+default = []
+symsrv = ["dep:symsrv", "dep:tokio"]
+
+[lib]
+name = "blondie"
+path = "src/lib.rs"
+
+[dependencies]
+object = "0.38"
+pdb-addr2line = "0.11"
+rustc-hash = "2"
+
+[dependencies.symsrv]
+version = "0.5"
+optional = true
+
+[dependencies.tokio]
+version = "1.17.0"
+features = ["fs", "rt"]
+optional = true
+
+[dependencies.windows]
+version = "0.62.2"
+features = [
+    "Win32_System_Diagnostics_Etw",
+    "Win32_Foundation",
+    "Win32_System_Time",
+    "Win32_System_Threading",
+    "Win32_Security",
+    "Win32_System_SystemServices",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_WindowsProgramming",
+    "Win32_Storage_FileSystem",
+    "Win32_System_SystemInformation",
+]

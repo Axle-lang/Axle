@@ -195,7 +195,15 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Target::initialize_native(&InitializationConfig::default())
             .map_err(|e| internal_err(msg::llvm_native_target_init(e)))?;
         let module = context.create_module(module_name);
-        module.set_triple(&TargetMachine::get_default_triple());
+        // Pin the triple AND data layout BEFORE any IR is emitted.
+        // LLVM bakes the ABI alignment into each load/store at
+        // instruction-creation time from the module's data layout,
+        // not at print time — overriding the triple/layout later
+        // (`Compiler::compile_hir_to_*`) leaves the already-emitted
+        // instructions stuck with whatever default they captured.
+        // See `crate::pin_module_layout` for the full rationale.
+        let default_triple = TargetMachine::get_default_triple();
+        crate::pin_module_layout(&module, &default_triple.as_str().to_string_lossy());
         let builder = context.create_builder();
         let mut type_mapper = types::HirTypeMapper::new(context);
         type_mapper.set_stdlib_handle_classes(&hir.stdlib_handle_classes);
@@ -378,6 +386,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             if f.is_native {
                 continue;
             }
+            // Skip generic-class template methods — they carry
+            // unsubstituted `TypeParam(i)` types in their body and
+            // are never called directly. Sema's `try_instantiate`
+            // has already cloned a fully-substituted instance per
+            // `Class<T1,…>` site; only the instance is reachable.
+            if is_generic_template_method(hir, f) {
+                continue;
+            }
             if let Err(e) = functions::emit_body(self, i, f) {
                 errors.push(e);
             }
@@ -388,4 +404,26 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
         Ok(())
     }
+}
+
+/// `true` when `f` is a method (instance/static/ctor/dtor) of a
+/// generic class template — i.e. the class still carries
+/// `type_params` and no `type_args` (the latter being populated
+/// only on the cloned instantiation). Template bodies hold
+/// `TypeParam(i)` annotations that codegen has no LLVM mapping for.
+fn is_generic_template_method(hir: &axle_hir::HirProgram, f: &axle_hir::HirFunction) -> bool {
+    let Some(class) = f.kind.class() else {
+        return false;
+    };
+    let Some((_, def)) = hir.types.get(class.0 as usize) else {
+        return false;
+    };
+    matches!(
+        def,
+        axle_hir::HirTypeDef::Class {
+            type_params,
+            type_args,
+            ..
+        } if !type_params.is_empty() && type_args.is_empty(),
+    )
 }

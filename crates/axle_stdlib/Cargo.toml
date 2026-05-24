@@ -9,10 +9,19 @@ authors.workspace = true
 #   axle_stdlib_macros::axle_native  (proc-macro attribute)
 #   crossbeam_channel::{bounded, …}  (concurrent.rs)
 #   parking_lot::Mutex                (collections.rs, concurrent.rs, net.rs)
-#   reqwest::blocking::Client         (net.rs)
+#   reqwest::blocking::Client         (net/http.rs — gated on `net`)
 #   #[derive(thiserror::Error)]       (errors.rs)
 [package.metadata.cargo-machete]
 ignored = ["axle_stdlib_macros", "crossbeam-channel", "parking_lot", "regex", "reqwest", "thiserror"]
+
+[features]
+# `net` keeps the HTTP client wrapper (`native/net/http.rs`) — that
+# alone pulls reqwest + hyper + rustls + h2 (~70 s of compile in
+# release mode). `axle_lsp` only needs `STDLIB_METADATA` (a
+# `&'static [u8]` constant) so it disables the feature; binary
+# builds keep it on by default for the full surface.
+default = ["net"]
+net = ["dep:reqwest"]
 
 [lib]
 crate-type = ["staticlib", "rlib"]
@@ -30,7 +39,7 @@ axle_hir.workspace = true
 # bridge, etc.) — stdlib is just a consumer.
 axle_runtime.workspace = true
 crossbeam-channel.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, optional = true }
 parking_lot.workspace = true
 paste.workspace = true
 regex.workspace = true
