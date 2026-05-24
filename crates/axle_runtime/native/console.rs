@@ -1,108 +1,25 @@
-//! `runtime/console` — stdin / stdout / stderr.
+//! `runtime/console` — stdin shims only.
 //!
-//! `class Console` has no per-instance state — every method
-//! acts on the process-wide stdio handles. Lives in
-//! `axle_runtime` because the stdio facility is part of the OS
-//! interface (alongside the throw bridge, mutex primitives and
-//! thread shims) rather than a user-state-bearing library.
+//! Every `class Console` method that has a libc primitive
+//! (`print`, `println`, `error`, `errorln`, `flush`) is
+//! implemented in pure Axle in `axle_runtime/axle/console.axle`
+//! and resolves to the corresponding libc symbol at link time.
+//! The Rust side only carries the two stdin shims that need
+//! heap-allocated string handling (`AxleString::from_rust`) or
+//! exception propagation — primitives that aren't comfortable
+//! to express as `static fn` bodies in Axle today.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use crate::marshal::{AxleException, AxleString};
 use axle_hir::stdlib_metadata::exception_class_name;
 use axle_stdlib_macros::axle_native;
-use std::io::{BufRead, Write};
-
-/// `Console` carries no per-instance state — `new Console()`
-/// returns a sentinel handle that the methods ignore.
-#[axle_native]
-fn __axle_runtime_console_Console_new() -> i64 {
-    0
-}
-
-// ─── stdout ─────────────────────────────────────────────────
-
-#[axle_native]
-fn __axle_runtime_console_Console_print(_handle: i64, s: AxleString) {
-    let mut out = std::io::stdout().lock();
-    let _ = out.write_all(s.as_str().as_bytes());
-    let _ = out.flush();
-}
-
-#[axle_native]
-fn __axle_runtime_console_Console_println(_handle: i64, s: AxleString) {
-    let mut out = std::io::stdout().lock();
-    let _ = out.write_all(s.as_str().as_bytes());
-    let _ = out.write_all(b"\n");
-}
-
-#[axle_native]
-fn __axle_runtime_console_Console_printI32(_handle: i64, v: i32) {
-    let mut out = std::io::stdout().lock();
-    let _ = write!(out, "{}", v);
-}
-
-#[axle_native]
-fn __axle_runtime_console_Console_printlnI32(_handle: i64, v: i32) {
-    let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "{}", v);
-}
-
-#[axle_native]
-fn __axle_runtime_console_Console_printI64(_handle: i64, v: i64) {
-    let mut out = std::io::stdout().lock();
-    let _ = write!(out, "{}", v);
-}
-
-#[axle_native]
-fn __axle_runtime_console_Console_printlnI64(_handle: i64, v: i64) {
-    let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "{}", v);
-}
-
-#[axle_native]
-fn __axle_runtime_console_Console_printF64(_handle: i64, v: f64) {
-    let mut out = std::io::stdout().lock();
-    let _ = write!(out, "{}", v);
-}
-
-#[axle_native]
-fn __axle_runtime_console_Console_printlnF64(_handle: i64, v: f64) {
-    let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "{}", v);
-}
-
-#[axle_native]
-fn __axle_runtime_console_Console_printBool(_handle: i64, v: bool) {
-    let mut out = std::io::stdout().lock();
-    let _ = out.write_all(if v { b"true" } else { b"false" });
-}
-
-#[axle_native]
-fn __axle_runtime_console_Console_printlnBool(_handle: i64, v: bool) {
-    let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "{}", if v { "true" } else { "false" });
-}
-
-// ─── stderr ─────────────────────────────────────────────────
-
-#[axle_native]
-fn __axle_runtime_console_Console_error(_handle: i64, s: AxleString) {
-    let mut err = std::io::stderr().lock();
-    let _ = err.write_all(s.as_str().as_bytes());
-}
-
-#[axle_native]
-fn __axle_runtime_console_Console_errorln(_handle: i64, s: AxleString) {
-    let mut err = std::io::stderr().lock();
-    let _ = err.write_all(s.as_str().as_bytes());
-    let _ = err.write_all(b"\n");
-}
+use std::io::BufRead;
 
 // ─── stdin ──────────────────────────────────────────────────
 
 #[axle_native]
-fn __axle_runtime_console_Console_readLine(_handle: i64) -> AxleString {
+fn __axle_runtime_console_Console_readLine() -> AxleString {
     let mut line = String::new();
     let stdin = std::io::stdin();
     let mut h = stdin.lock();
@@ -123,8 +40,8 @@ fn __axle_runtime_console_Console_readLine(_handle: i64) -> AxleString {
 }
 
 #[axle_native]
-fn __axle_runtime_console_Console_readI64(handle: i64, _err: *mut AxleException) -> i64 {
-    let line = __axle_runtime_console_Console_readLine(handle);
+fn __axle_runtime_console_Console_readI64(_err: *mut AxleException) -> i64 {
+    let line = __axle_runtime_console_Console_readLine();
     match line.as_str().trim().parse::<i64>() {
         Ok(v) => v,
         Err(e) => {
@@ -138,9 +55,4 @@ fn __axle_runtime_console_Console_readI64(handle: i64, _err: *mut AxleException)
             0
         }
     }
-}
-
-#[axle_native]
-fn __axle_runtime_console_Console_flush(_handle: i64) {
-    let _ = std::io::stdout().lock().flush();
 }
