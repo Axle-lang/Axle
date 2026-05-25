@@ -181,6 +181,13 @@ pub struct HirArrayFillStmt {
     pub elem_ty: HirType,
     pub range: HirRangeBinary,
     pub value: HirExpr,
+    /// Pre-extracted memset byte. The synthesiser
+    /// (`transforms::array_idioms::recognise_fill`) only emits the
+    /// stmt when `value` is byte-replicable for `elem_ty`, so this
+    /// is always `Some` in well-formed HIR. Codegen reads the field
+    /// directly instead of re-running
+    /// `axle_hir::array_fill::extract_fill_byte` at lowering time.
+    pub fill_byte: u8,
 }
 
 /// `for i of lo..hi { dst[i] = src[i]; }` payload — a memcpy idiom.

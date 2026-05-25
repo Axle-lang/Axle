@@ -23,14 +23,15 @@ use axle_hir::{HirArrayCopyStmt, HirArrayFillStmt, HirExpr, HirRangeBinary, HirT
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-/// Entry point for `HirStmtKind::ArrayFill`. Sema guarantees `value`
-/// is byte-replicable for `elem_ty` and `dst.ty` is pointer-like.
+/// Entry point for `HirStmtKind::ArrayFill`. Sema's
+/// `transforms::array_idioms` extracted the memset byte at synthesis
+/// time and stamped it on `af.fill_byte`; codegen reads the field
+/// directly instead of re-running `extract_fill_byte`.
 pub(in crate::hir_codegen) fn lower_array_fill<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     af: &HirArrayFillStmt,
 ) -> Result<(), CodegenError> {
-    let byte = byte_replicable_value(cg, &af.value, &af.elem_ty)
-        .ok_or_else(|| internal_err(msg::ARRAY_FILL_VALUE_NOT_REPLICABLE))?;
+    let byte = cg.context.i8_type().const_int(af.fill_byte as u64, false);
     emit_memset_for_range(cg, &af.dst, &af.range, &af.elem_ty, byte)
 }
 
@@ -48,23 +49,11 @@ pub(in crate::hir_codegen) fn lower_array_copy<'ctx, 'hir>(
     emit_memcpy_for_range(cg, &ac.dst, &ac.src, &ac.range, &ac.elem_ty)
 }
 
-/// Returns `Some(byte)` if `value` is a constant literal whose
-/// storage bytes are all the same — that's the only shape
-/// `llvm.memset` can fill in one call.
-///
-/// All analysis happens at the HIR level: we never call `lower_expr`
-/// here. Earlier versions lowered first and inspected the LLVM
-/// `IntValue`, leaving orphan IR in the current basic block whenever
-/// the byte check then failed. The HIR-only path keeps the BB clean
-/// when the memset idiom doesn't apply.
-fn byte_replicable_value<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    value: &HirExpr,
-    elem_hir: &HirType,
-) -> Option<IntValue<'ctx>> {
-    let byte = axle_hir::array_fill::extract_fill_byte(value, elem_hir)?;
-    Some(cg.context.i8_type().const_int(byte as u64, false))
-}
+// `byte_replicable_value` lived here as a re-extraction of the
+// memset byte from `HirArrayFillStmt.value`. Sema's
+// `transforms::array_idioms` now stamps the byte directly on
+// `HirArrayFillStmt.fill_byte`; codegen reads the field and the
+// duplication is gone.
 
 fn emit_memset_for_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

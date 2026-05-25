@@ -169,13 +169,14 @@ fn try_rewrite_for_of(stmt: &HirStmt) -> Option<HirStmt> {
     }
     let elem_ty = receiver.ty.peel_indexable()?.clone();
 
-    if is_byte_replicable_literal(&assign.value, &elem_ty) {
+    if let Some(fill_byte) = axle_hir::array_fill::extract_fill_byte(&assign.value, &elem_ty) {
         return Some(HirStmt::new(
             HirStmtKind::ArrayFill(HirArrayFillStmt {
                 dst: receiver.clone(),
                 elem_ty,
                 range: clone_range(range),
                 value: (*assign.value).clone(),
+                fill_byte,
             }),
             stmt.span,
         ));
@@ -238,17 +239,6 @@ fn same_element_type(a: &HirType, b: &HirType) -> bool {
         return false;
     };
     ea == eb
-}
-
-/// `true` iff `value` is a literal HIR expression whose storage
-/// bytes (for `elem_ty`) are all identical — the only shape that
-/// memset can fill in one call. Delegates to the canonical
-/// predicate in [`axle_hir::array_fill::extract_fill_byte`] so
-/// sema's rewrite decision and codegen's emit decision can never
-/// drift; sema only needs the boolean, codegen needs the byte
-/// value too.
-fn is_byte_replicable_literal(value: &HirExpr, elem_ty: &HirType) -> bool {
-    axle_hir::array_fill::extract_fill_byte(value, elem_ty).is_some()
 }
 
 fn clone_range(r: &HirRangeBinary) -> HirRangeBinary {
