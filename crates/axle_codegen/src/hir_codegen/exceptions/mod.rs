@@ -50,7 +50,7 @@ pub(in crate::hir_codegen) use try_catch::lower_try_catch;
 // `unwind::emit_unwind_terminator` is `pub(in crate::hir_codegen)` directly
 // from its defining module; no need to re-export it here.
 
-use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirType, TypeId};
 
 /// Extract the user `TypeId.0` from a thrown value's HIR type.
 /// Returns `None` for non-class throws (the abort path doesn't
@@ -68,17 +68,15 @@ pub(super) fn static_class_id(ty: &HirType) -> Option<u32> {
     }
 }
 
-/// Collect `expected` plus every class id whose `base` chain reaches
-/// it — the set a `catch (Expected e)` clause must match against so
-/// `catch (Exception e)` covers every subclass. Iteration order
-/// follows `program.types` (declaration order) for a stable IR.
+/// `expected` plus every class id whose `base` chain reaches it —
+/// the set a `catch (Expected e)` clause must match against so
+/// `catch (Exception e)` covers every subclass. Reads the closure
+/// stamped by sema's `analysis::subclass_closure`. Returns `[expected]`
+/// alone when the closure has no entry (unregistered TypeId, e.g.
+/// stdlib root type in a test harness).
 pub(super) fn catch_id_set(program: &HirProgram, expected: TypeId) -> Vec<u32> {
-    std::iter::once(expected.0)
-        .chain(program.types.iter().filter_map(|(id, def)| {
-            matches!(def, HirTypeDef::Class { .. })
-                .then_some(*id)
-                .filter(|id| *id != expected && program.class_extends(*id, expected))
-                .map(|id| id.0)
-        }))
-        .collect()
+    match program.subclass_closure.get(&expected) {
+        Some(ids) => ids.iter().map(|t| t.0).collect(),
+        None => vec![expected.0],
+    }
 }

@@ -402,6 +402,12 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // `optimization::inline_hint::apply_if_trivial` reads the
         // stamp instead of recomputing the body shape.
         analysis::inline_decision::run(&mut ctx.program);
+        // Per-class subclass closure — populates
+        // `HirProgram::subclass_closure` so codegen's exception
+        // dispatch looks up the matching class set in O(1) per catch
+        // instead of recomputing the transitive `extends` closure
+        // (O(N×K) for N classes and K catches in the program).
+        analysis::subclass_closure::run(&mut ctx.program);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();

@@ -34,5 +34,6 @@ pub mod main_signature;
 pub mod may_throw;
 pub mod param_abi_attrs;
 pub mod purity;
+pub mod subclass_closure;
 pub mod tail_call;
 pub mod termination;

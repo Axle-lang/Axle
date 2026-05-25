@@ -158,6 +158,13 @@ pub struct HirProgram {
     /// LLVM `tail` qualifier on the call site. Sema's
     /// `analysis::tail_call::compute` is the sole writer.
     pub tail_call_sites: std::collections::HashSet<HirNodeId>,
+
+    /// For each class `TypeId`, the list of every class whose `base`
+    /// chain reaches it (transitively), starting with the parent
+    /// itself. Codegen's exception dispatch reads `subclass_closure[Expected]`
+    /// instead of recomputing the transitive closure per catch arm.
+    /// Sema's `analysis::subclass_closure::run` is the sole writer.
+    pub subclass_closure: std::collections::HashMap<TypeId, Vec<TypeId>>,
 }
 
 impl HirProgram {
