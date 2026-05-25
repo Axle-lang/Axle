@@ -313,4 +313,3 @@ fn emit_merge_phi<'ctx, 'hir>(
     ]);
     Ok(phi.as_basic_value().into_pointer_value())
 }
-

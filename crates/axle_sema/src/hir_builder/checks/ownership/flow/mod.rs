@@ -83,6 +83,7 @@ pub(super) fn check_function(
         retain_counts: HashMap::new(),
         release_counts: HashMap::new(),
         errors,
+        deferred_frames: Vec::new(),
     };
 
     walk::walk_block(&mut tracker, &f.body, &mut state);

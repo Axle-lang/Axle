@@ -33,11 +33,11 @@ pub mod abi_resolver;
 pub mod binary;
 mod bitcode_link;
 mod compiler;
-mod post_link;
 pub mod config;
 pub mod error;
 pub mod hir_codegen;
 pub mod labels;
+mod post_link;
 pub mod target;
 
 pub use binary::{ir_to_binary, module_to_binary};

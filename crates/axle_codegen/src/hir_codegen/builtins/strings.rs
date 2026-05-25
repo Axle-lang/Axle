@@ -48,12 +48,9 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     // those bounds, `gep i8 + load i8` is always in-bounds of the
     // backing allocation, so `build_in_bounds_gep` is sound.
     let elem_ptr = unsafe {
-        cg.mcg.builder.build_in_bounds_gep(
-            i8_ty,
-            s_ptr,
-            &[i_val],
-            labels::LL_NOOP,
-        )?
+        cg.mcg
+            .builder
+            .build_in_bounds_gep(i8_ty, s_ptr, &[i_val], labels::LL_NOOP)?
     };
     let byte = cg
         .mcg
@@ -125,9 +122,7 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     // allocation) or earlier; `gep i8 + load i8` walks bytes
     // strictly inside the buffer plus the trailing NUL byte the
     // allocator includes. Hence `build_in_bounds_gep` is sound.
-    let elem_ptr = unsafe {
-        builder.build_in_bounds_gep(i8_ty, s_ptr, &[i_val], labels::LL_NOOP)?
-    };
+    let elem_ptr = unsafe { builder.build_in_bounds_gep(i8_ty, s_ptr, &[i_val], labels::LL_NOOP)? };
     let byte = builder
         .build_load(i8_ty, elem_ptr, labels::LL_NOOP)?
         .into_int_value();

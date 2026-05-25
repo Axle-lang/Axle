@@ -74,6 +74,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn emit_owned_ffi_string_frees(
         &mut self,
     ) -> Result<(), CodegenError> {
+        use super::llvm_helpers::BasicValueExt;
         if self.state.scopes.owned_ffi_strings.is_empty() {
             return Ok(());
         }
@@ -86,14 +87,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 alloca,
                 crate::labels::LL_FFI_STR_PTR,
             )?;
-            let buf_ptr = match buf {
-                inkwell::values::BasicValueEnum::PointerValue(p) => p,
-                _ => {
-                    return Err(crate::error::internal_err(
-                        crate::error::msg::FFI_STRING_FREE_NON_PTR,
-                    ));
-                }
-            };
+            let buf_ptr = buf.expect_pointer("ffi_string_free")?;
             crate::hir_codegen::runtime_call::RuntimeCall::new(
                 self,
                 axle_common::abi::symbol::STRING_FREE,
@@ -110,11 +104,53 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// may be the first of several terminators in a body). Returns
     /// early on the first error so partial emission stays consistent.
     pub(in crate::hir_codegen) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
-        // ★ KEY FIX: if `stmt::lower` returns Err, the popped stmt would be lost.
-        // We restore it on the failure path so the defer stack stays
-        // coherent — a later retry can resume from the same point
-        // instead of silently dropping the deferred statement.
         loop {
+            let Some(stmt) = self
+                .state
+                .scopes
+                .defer_stack
+                .last_mut()
+                .and_then(|frame| frame.pop())
+            else {
+                return Ok(());
+            };
+            if let Err(e) = super::super::dispatch_stmt::lower(self, &stmt) {
+                // Restore the popped statement on the failure path so
+                // the defer stack stays coherent — a later retry can
+                // resume from the same point instead of silently
+                // dropping the deferred body.
+                if let Some(frame) = self.state.scopes.defer_stack.last_mut() {
+                    frame.push(stmt);
+                }
+                return Err(e);
+            }
+        }
+    }
+
+    /// Total number of deferred statements pending across every
+    /// frame of `defer_stack`. Snapshotted at loop entry so
+    /// `lower_break` / `lower_continue` only fire the defers
+    /// registered inside the loop body.
+    pub(in crate::hir_codegen) fn current_defer_depth(&self) -> usize {
+        self.state
+            .scopes
+            .defer_stack
+            .iter()
+            .map(|f| f.len())
+            .sum()
+    }
+
+    /// Pop and emit every deferred statement registered strictly
+    /// above `floor`. Restores popped statements on error so the
+    /// stack stays coherent.
+    pub(in crate::hir_codegen) fn flush_pending_defers_above_depth(
+        &mut self,
+        floor: usize,
+    ) -> Result<(), CodegenError> {
+        loop {
+            if self.current_defer_depth() <= floor {
+                return Ok(());
+            }
             let Some(stmt) = self
                 .state
                 .scopes
@@ -131,5 +167,38 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 return Err(e);
             }
         }
+    }
+
+    /// Emit `axle_string_free` for every owned `AxleString`
+    /// registered strictly above `floor`. Mirrors the function-exit
+    /// path's [`Self::emit_owned_ffi_string_frees`] but bounded to
+    /// the entries pushed inside the enclosing loop body.
+    pub(in crate::hir_codegen) fn emit_owned_ffi_string_frees_above_depth(
+        &mut self,
+        floor: usize,
+    ) -> Result<(), CodegenError> {
+        use super::llvm_helpers::BasicValueExt;
+        let len = self.state.scopes.owned_ffi_strings.len();
+        if len <= floor {
+            return Ok(());
+        }
+        let opaque_ptr_ty = self.opaque_ptr_type();
+        for i in (floor..len).rev() {
+            let alloca = self.state.scopes.owned_ffi_strings[i];
+            let buf = self.mcg.builder.build_load(
+                opaque_ptr_ty,
+                alloca,
+                crate::labels::LL_FFI_STR_PTR,
+            )?;
+            let buf_ptr = buf.expect_pointer("ffi_string_free")?;
+            crate::hir_codegen::runtime_call::RuntimeCall::new(
+                self,
+                axle_common::abi::symbol::STRING_FREE,
+                crate::hir_codegen::runtime_call::RuntimeReturn::Void,
+            )
+            .arg_ptr(buf_ptr)
+            .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
+        }
+        Ok(())
     }
 }

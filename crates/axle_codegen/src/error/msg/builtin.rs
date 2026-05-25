@@ -98,8 +98,15 @@ pub fn bit_intrinsic_no_value(intrinsic: impl std::fmt::Display) -> String {
 /// `string_byte_at(s, i)` / `string_len(s)` reached codegen with
 /// the wrong arity. Sema enforces 2 / 1 args respectively; another
 /// count is a builder bug.
-pub fn string_intrinsic_arity(intrinsic: impl std::fmt::Display, expected: usize, got: usize) -> String {
-    format!("{}: expected {} argument(s), got {}", intrinsic, expected, got)
+pub fn string_intrinsic_arity(
+    intrinsic: impl std::fmt::Display,
+    expected: usize,
+    got: usize,
+) -> String {
+    format!(
+        "{}: expected {} argument(s), got {}",
+        intrinsic, expected, got
+    )
 }
 
 /// `__string_byte_len` lowering invoked outside an active basic

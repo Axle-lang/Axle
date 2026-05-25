@@ -3,7 +3,7 @@
 use super::super::diagnostics::key_of;
 use super::super::state::{BindingKey, BindingState, State};
 use super::super::tracker::Tracker;
-use super::branches::{walk_loop_body_fixpoint, walk_switch_branches};
+use super::branches::{collect_block_locals, walk_loop_body_fixpoint, walk_switch_branches};
 use super::expr::walk_expr;
 use super::walk_block;
 use axle_hir::{HirStmt, HirStmtKind};
@@ -40,9 +40,15 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             walk_expr(t, &i.condition, state);
             let mut then_state = state.clone();
             walk_block(t, &i.then_block, &mut then_state);
+            let mut then_locals: Vec<u32> = Vec::new();
+            collect_block_locals(&i.then_block, &mut then_locals);
+            then_state.forget_local_keys(&then_locals);
             let mut else_state = state.clone();
             if let Some(b) = &i.else_block {
                 walk_block(t, b, &mut else_state);
+                let mut else_locals: Vec<u32> = Vec::new();
+                collect_block_locals(b, &mut else_locals);
+                else_state.forget_local_keys(&else_locals);
             } else if let Some(ei) = &i.else_if {
                 walk_stmt(t, ei, &mut else_state);
             }
@@ -122,10 +128,16 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             let entry = state.clone();
             let mut try_state = entry.clone();
             walk_block(t, &tc.try_block, &mut try_state);
+            let mut try_locals: Vec<u32> = Vec::new();
+            collect_block_locals(&tc.try_block, &mut try_locals);
+            try_state.forget_local_keys(&try_locals);
             let mut merged: State = try_state;
             for c in &tc.catches {
                 let mut catch_state = entry.clone();
                 walk_block(t, &c.body, &mut catch_state);
+                let mut catch_locals: Vec<u32> = Vec::new();
+                collect_block_locals(&c.body, &mut catch_locals);
+                catch_state.forget_local_keys(&catch_locals);
                 merged = merged.meet(&catch_state);
             }
             *state = merged;
@@ -148,11 +160,28 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             }
         }
         HirStmtKind::Defer(inner) => {
-            let mut deferred = state.clone();
-            walk_stmt(t, inner, &mut deferred);
+            // `defer stmt;` does not affect the current scope's
+            // state at the registration point ; its consume / borrow
+            // / refcount transitions apply at scope exit. Stash a
+            // clone of the inner statement on the current frame ;
+            // `walk_block` drains the frame LIFO and walks each
+            // deferred body on the post-scope state.
+            if let Some(frame) = t.deferred_frames.last_mut() {
+                frame.push((**inner).clone());
+            }
         }
         HirStmtKind::Unset(_) => {} // local scope removal — out of scope
         HirStmtKind::NestedItem(_) => {} // hoisted to top-level by sema
-        HirStmtKind::Error => {}    // sema diagnostic already emitted
+        // Cleanup-pass-inserted statements : they release a binding
+        // the ownership walker already classified, so the walk is a
+        // no-op on the lattice. The release happens after the
+        // ownership check, so an alias still readable past the
+        // cleanup would already have been flagged earlier on a
+        // direct read.
+        HirStmtKind::FreeArray { ptr, .. }
+        | HirStmtKind::StringFree(ptr)
+        | HirStmtKind::MutexDestroy(ptr) => walk_expr(t, ptr, state),
+        HirStmtKind::StackDtor { ptr, .. } => walk_expr(t, ptr, state),
+        HirStmtKind::Error => {} // sema diagnostic already emitted
     }
 }

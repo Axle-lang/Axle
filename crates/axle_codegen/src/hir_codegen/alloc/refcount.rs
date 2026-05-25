@@ -22,19 +22,13 @@
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
 use axle_common::abi::fn_name;
-use axle_hir::{HirExpr, HirType, TypeId};
+use axle_hir::{HirExpr, TypeId};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, PointerValue};
 use inkwell::IntPredicate;
-
-fn pointer_or_invariant(val: BasicValueEnum) -> Result<PointerValue, CodegenError> {
-    match val {
-        BasicValueEnum::PointerValue(p) => Ok(p),
-        _ => Err(internal_err(msg::REFCOUNT_OP_NOT_POINTER)),
-    }
-}
 
 /// `RefcountInc(e)` — emit `axle_refcount_increment(ptr)` then
 /// return the pointer unchanged.
@@ -44,7 +38,7 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
     let sym = cg.abi().resolve_runtime(fn_name::REFCOUNT_INCREMENT)?;
-    let ptr = pointer_or_invariant(val)?;
+    let ptr = val.expect_pointer("refcount_inc")?;
     RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
         .arg_ptr(ptr)
         .build(labels::LL_REFCOUNT_INC)?;
@@ -58,26 +52,9 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
-    let ptr = pointer_or_invariant(val)?;
-    emit_dec_with_drop(cg, ptr, peel_class(&inner.ty))?;
+    let ptr = val.expect_pointer("refcount_dec")?;
+    emit_dec_with_drop(cg, ptr, inner.ty.peel_class_id())?;
     Ok(val)
-}
-
-/// Strip pointer wrappers to recover the inner `TypeId` for the
-/// destructor lookup. Returns `None` when the inner shape is not a
-/// class — the dec still fires, only the dtor call is skipped.
-fn peel_class(ty: &HirType) -> Option<TypeId> {
-    let mut cur = ty;
-    loop {
-        match cur {
-            HirType::HeapShared(inner) | HirType::HeapOwned(inner) | HirType::Borrow(inner) => {
-                cur = inner.as_ref()
-            }
-            HirType::ArenaRef(inner, _) => cur = inner.as_ref(),
-            HirType::User(id) => return Some(*id),
-            _ => return None,
-        }
-    }
 }
 
 fn emit_dec_with_drop<'ctx, 'hir>(

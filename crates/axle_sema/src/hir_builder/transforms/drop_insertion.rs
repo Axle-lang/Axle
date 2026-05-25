@@ -35,6 +35,7 @@
 
 use std::collections::HashSet;
 
+use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId, HirProgram,
@@ -56,7 +57,7 @@ fn is_heap_array(ty: &HirType) -> bool {
     )
 }
 
-pub fn run(program: &mut HirProgram) {
+pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     let mut cursor = program.next_node_id;
     for f in &mut program.functions {
         // A destructor must not decrement `this` — it would re-enter
@@ -65,18 +66,21 @@ pub fn run(program: &mut HirProgram) {
         if matches!(f.kind, HirFunctionKind::Destructor { .. }) {
             continue;
         }
-        rewrite_function(f, &mut cursor);
+        rewrite_function(f, &mut cursor, errors);
     }
     program.next_node_id = cursor;
 }
 
-fn rewrite_function(f: &mut HirFunction, cursor: &mut u32) {
+fn rewrite_function(f: &mut HirFunction, cursor: &mut u32, errors: &mut Vec<SemanticError>) {
     let local_tys: Vec<(LocalId, HirType)> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
     let mut walker = Walker {
         cursor,
         scopes: Vec::new(),
         local_tys,
+        errors,
+        fn_span: f.span,
+        loop_scope_depth: Vec::new(),
     };
     walker.walk_block(&mut f.body);
 }
@@ -87,6 +91,18 @@ struct Walker<'a> {
     /// order, popped LIFO at fall-through).
     scopes: Vec<Vec<LocalId>>,
     local_tys: Vec<(LocalId, HirType)>,
+    errors: &'a mut Vec<SemanticError>,
+    /// Span anchoring `cleanup_local_type_missing` diagnostics when
+    /// the per-function local-type table loses a binding registered
+    /// in the scope stack. Defends against a pre-pass drift ; never
+    /// fires in a sema-clean compilation.
+    fn_span: Span,
+    /// Snapshot of `scopes.len()` taken at the entry of each
+    /// enclosing loop body. `Break` / `Continue` flush every
+    /// binding registered above the top of this stack so the
+    /// allocation each loop iteration owned releases before the
+    /// branch out of the loop.
+    loop_scope_depth: Vec<usize>,
 }
 
 impl<'a> Walker<'a> {
@@ -169,24 +185,32 @@ impl<'a> Walker<'a> {
                 out.push(HirStmt::new(HirStmtKind::If(s), span));
             }
             HirStmtKind::While(mut s) => {
-                self.walk_block(&mut s.body);
+                self.walk_loop_body(&mut s.body);
                 out.push(HirStmt::new(HirStmtKind::While(s), span));
             }
             HirStmtKind::DoWhile(mut s) => {
-                self.walk_block(&mut s.body);
+                self.walk_loop_body(&mut s.body);
                 out.push(HirStmt::new(HirStmtKind::DoWhile(s), span));
             }
             HirStmtKind::ForLoop(mut s) => {
-                self.walk_block(&mut s.body);
+                self.walk_loop_body(&mut s.body);
                 out.push(HirStmt::new(HirStmtKind::ForLoop(s), span));
             }
             HirStmtKind::ForOf(mut s) => {
-                self.walk_block(&mut s.body);
+                self.walk_loop_body(&mut s.body);
                 out.push(HirStmt::new(HirStmtKind::ForOf(s), span));
             }
             HirStmtKind::ForIn(mut s) => {
-                self.walk_block(&mut s.body);
+                self.walk_loop_body(&mut s.body);
                 out.push(HirStmt::new(HirStmtKind::ForIn(s), span));
+            }
+            HirStmtKind::Break => {
+                self.emit_loop_exit_decs(out, span);
+                out.push(HirStmt::new(HirStmtKind::Break, span));
+            }
+            HirStmtKind::Continue => {
+                self.emit_loop_exit_decs(out, span);
+                out.push(HirStmt::new(HirStmtKind::Continue, span));
             }
             HirStmtKind::Switch(mut s) => {
                 for case in &mut s.cases {
@@ -234,27 +258,70 @@ impl<'a> Walker<'a> {
         }
     }
 
+    /// Walk a loop body : push the current scope depth so any
+    /// `Break` / `Continue` inside the body knows where the loop
+    /// frame starts, then walk normally. The pop runs even if the
+    /// walk short-circuits because each loop kind owns its own
+    /// `walk_loop_body` call.
+    fn walk_loop_body(&mut self, body: &mut HirBlock) {
+        self.loop_scope_depth.push(self.scopes.len());
+        self.walk_block(body);
+        self.loop_scope_depth.pop();
+    }
+
+    /// Emit decs for every binding registered inside the enclosing
+    /// loop body before a `Break` / `Continue` branches out. The
+    /// floor is the scope depth recorded by `walk_loop_body` at
+    /// loop entry ; bindings declared in outer scopes are released
+    /// by their own scope's fall-through or by the function-exit
+    /// chain on `Return` / `Throw`.
+    fn emit_loop_exit_decs(&mut self, out: &mut Vec<HirStmt>, span: Span) {
+        let Some(&floor) = self.loop_scope_depth.last() else {
+            return;
+        };
+        let to_dec: Vec<LocalId> = self
+            .scopes
+            .iter()
+            .enumerate()
+            .filter(|(idx, _)| *idx >= floor)
+            .rev()
+            .flat_map(|(_, s)| s.iter().rev().copied())
+            .collect();
+        for local in to_dec {
+            let dec = self.mk_dec_stmt(local, span);
+            out.push(dec);
+        }
+    }
+
     fn mk_dec_stmt(&mut self, local: LocalId, span: Span) -> HirStmt {
-        // Stamp the inner expression with the binding's recorded
-        // type so codegen can peel the right shape — `HeapShared
-        // <User(id)>` carries the destructor lookup, `Array<T>`
-        // carries the buffer pointer for `free`.
-        let local_ty = self
+        // The binding's recorded type drives the emitted cleanup
+        // shape : `HeapShared<User(id)>` lets codegen peel for the
+        // destructor lookup, `Array<T>` carries the buffer pointer
+        // for `libc::free`. Reaching this code with a `LocalId` the
+        // function never declared means the scope tracker drifted
+        // from the function's local table — surface a typed
+        // diagnostic and emit an `Error` statement so the rest of
+        // the block still walks.
+        let Some(local_ty) = self
             .local_tys
             .iter()
             .find(|(id, _)| *id == local)
             .map(|(_, ty)| ty.clone())
-            .unwrap_or_else(|| HirType::HeapShared(Box::new(HirType::Unit)));
+        else {
+            self.errors
+                .push(SemanticError::cleanup_local_type_missing(local.0, self.fn_span));
+            return HirStmt::new(HirStmtKind::Error, span);
+        };
         let inner = HirExpr::new(
             self.fresh_id(),
             span,
             local_ty.clone(),
             HirExprKind::Local(local),
         );
-        // Heap arrays (`Dynamic`-sized) own a raw libc buffer —
-        // emit `Free(local)` and let codegen route through libc
-        // `free`. Everything else tracked here is a `HeapShared`
-        // and goes through the refcount-dec path.
+        // Heap arrays (`Dynamic`-sized) own a raw libc buffer ; emit
+        // `Free(local)` and route through libc `free`. Every other
+        // shape tracked here is a `HeapShared` and goes through the
+        // refcount-dec path.
         if is_heap_array(&local_ty) {
             return HirStmt::new(HirStmtKind::Free(inner), span);
         }

@@ -242,6 +242,23 @@ pub const LL_ARR_FILL_CUR: &str = "arr.fill.cur";
 pub const LL_ARR_FILL_CMP: &str = "arr.fill.cmp";
 pub const LL_ARR_FILL_GEP: &str = "arr.fill.gep";
 pub const LL_ARR_FILL_NEXT: &str = "arr.fill.next";
+// `alloc/array_free.rs::emit_element_walk` — the per-element
+// cleanup loop emitted before `libc::free(arr)` when the element
+// type carries an ownership header (refcount) or a destructor.
+pub const LL_ARR_FREE_LEN_GEP: &str = "arr.free.len.gep";
+pub const LL_ARR_FREE_LEN: &str = "arr.free.len";
+pub const LL_ARR_FREE_I_SLOT: &str = "arr.free.i.slot";
+pub const LL_ARR_FREE_IV: &str = "arr.free.iv";
+pub const LL_ARR_FREE_IN_RANGE: &str = "arr.free.in_range";
+pub const LL_ARR_FREE_SLOT_GEP: &str = "arr.free.slot.gep";
+pub const LL_ARR_FREE_ELEM: &str = "arr.free.elem";
+pub const LL_ARR_FREE_IS_NULL: &str = "arr.free.is_null";
+pub const LL_ARR_FREE_NEXT: &str = "arr.free.next";
+pub const LL_ARR_FREE_HEADER_BB: &str = "arr.free.header";
+pub const LL_ARR_FREE_BODY_BB: &str = "arr.free.body";
+pub const LL_ARR_FREE_CLEANUP_BB: &str = "arr.free.cleanup";
+pub const LL_ARR_FREE_CONT_BB: &str = "arr.free.cont";
+pub const LL_ARR_FREE_EXIT_BB: &str = "arr.free.exit";
 // Memset fast path (`fill_heap_buffer` → `emit_memset_fill`): the
 // element count widened to `i64` and the resulting byte count fed
 // to `llvm.memset`. Distinct from `LL_ARR_FILL_*` so the two

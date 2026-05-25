@@ -119,10 +119,7 @@ fn hash_seed_global<'ctx>(cg: &ProgramCodegen<'ctx, '_>) -> GlobalValue<'ctx> {
         return g;
     }
     let i64_ty = cg.context.i64_type();
-    let g = cg
-        .mcg
-        .module
-        .add_global(i64_ty, None, HASH_SEED_GLOBAL);
+    let g = cg.mcg.module.add_global(i64_ty, None, HASH_SEED_GLOBAL);
     g.set_linkage(Linkage::Internal);
     g.set_initializer(&i64_ty.const_zero());
     g
@@ -139,15 +136,10 @@ pub(in crate::hir_codegen) fn emit_hash_seed_init<'ctx, 'hir>(
     let fn_ty = i64_ty.fn_type(&[], false);
     let symbol = stdlib_symbol::mangle(RANDOM_MODULE, "nextI64");
     let func = cg.declare_runtime_fn(&symbol, fn_ty);
-    let site = cg
-        .mcg
-        .builder
-        .build_call(func, &[], labels::LL_NOOP)?;
+    let site = cg.mcg.builder.build_call(func, &[], labels::LL_NOOP)?;
     let seed = cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE.to_string())?;
     let g = hash_seed_global(cg);
-    cg.mcg
-        .builder
-        .build_store(g.as_pointer_value(), seed)?;
+    cg.mcg.builder.build_store(g.as_pointer_value(), seed)?;
     Ok(())
 }
 
@@ -173,18 +165,21 @@ fn inline_mix_i64<'ctx, 'hir>(
     // c1 = 0xbf58476d1ce4e5b9 (signed: -4658895280553007687)
     let c1 = i64_ty.const_int(0xbf58476d1ce4e5b9u64, false);
     let h1 = {
-        let shifted = builder.build_right_shift(h0, i64_ty.const_int(30, false), false, labels::LL_NOOP)?;
+        let shifted =
+            builder.build_right_shift(h0, i64_ty.const_int(30, false), false, labels::LL_NOOP)?;
         let xored = builder.build_xor(h0, shifted, labels::LL_NOOP)?;
         builder.build_int_mul(xored, c1, labels::LL_NOOP)?
     };
     // c2 = 0x94d049bb133111eb (signed: -7723592293110705685)
     let c2 = i64_ty.const_int(0x94d049bb133111ebu64, false);
     let h2 = {
-        let shifted = builder.build_right_shift(h1, i64_ty.const_int(27, false), false, labels::LL_NOOP)?;
+        let shifted =
+            builder.build_right_shift(h1, i64_ty.const_int(27, false), false, labels::LL_NOOP)?;
         let xored = builder.build_xor(h1, shifted, labels::LL_NOOP)?;
         builder.build_int_mul(xored, c2, labels::LL_NOOP)?
     };
-    let shifted = builder.build_right_shift(h2, i64_ty.const_int(31, false), false, labels::LL_NOOP)?;
+    let shifted =
+        builder.build_right_shift(h2, i64_ty.const_int(31, false), false, labels::LL_NOOP)?;
     let h3 = builder.build_xor(h2, shifted, labels::LL_NOOP)?;
     Ok(h3.into())
 }

@@ -4,12 +4,11 @@
 //! [`super::promoter::StackPromoter`] to decide which allocations
 //! stay heap-resident vs. get rewritten to `StackAlloc`.
 
-use super::{CalleeOwnershipMap, MethodFidMap};
-use axle_common::OwnershipKind;
+use super::{CalleeOwnershipMap, MethodFidMap, OriginMap, OriginVariants};
 use axle_hir::expr::HirCallTarget;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 /// Run a read-only escape walk on `block` and return the set of
 /// `HirNodeId`s of `HeapAlloc` nodes that escape.
@@ -18,7 +17,7 @@ pub(super) fn collect_escaped_block(
     callee_ownership: &CalleeOwnershipMap,
     method_fids: &MethodFidMap,
 ) -> HashSet<HirNodeId> {
-    let local_origins = build_local_origins(block);
+    let local_origins = OriginMap::build(block, OriginVariants::HeapOnly);
     let mut collector = EscapeCollector {
         escaped: HashSet::new(),
         callee_ownership,
@@ -29,61 +28,11 @@ pub(super) fn collect_escaped_block(
     collector.escaped
 }
 
-/// Map every `LocalId.0` whose `let`-init ultimately resolves to a
-/// `HeapAlloc` (possibly through `Cast` peels or a chain of
-/// re-bindings `let p = q;`) to that `HeapAlloc`'s `HirNodeId`.
-/// `EscapeCollector::mark_if_heap` consults this map when it sees
-/// a `Local(id)` read in an escape position so the originating
-/// `HeapAlloc` is marked even though the read is one indirection
-/// removed (`let p = new T(); return p;`).
-fn build_local_origins(block: &HirBlock) -> HashMap<u32, HirNodeId> {
-    struct Builder {
-        origins: HashMap<u32, HirNodeId>,
-    }
-    impl HirVisit for Builder {
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if let HirStmtKind::VariableDecl(v) = &stmt.kind {
-                if let Some(init) = &v.init {
-                    if let Some(origin) = origin_of_init(init, &self.origins) {
-                        self.origins.insert(v.local.0, origin);
-                    }
-                }
-            }
-            walk_hir_stmt(self, stmt);
-        }
-    }
-    let mut b = Builder {
-        origins: HashMap::new(),
-    };
-    b.visit_block(block);
-    b.origins
-}
-
-/// Resolve the `HeapAlloc` origin of an init expression — peeling
-/// `Cast` wrappers and following `Local(prev)` re-bindings via the
-/// origins map already populated by earlier `let`s in the block.
-fn origin_of_init(expr: &HirExpr, origins: &HashMap<u32, HirNodeId>) -> Option<HirNodeId> {
-    match &expr.kind {
-        HirExprKind::HeapAlloc(_) => Some(expr.id),
-        HirExprKind::Cast(c) => origin_of_init(&c.expr, origins),
-        HirExprKind::Local(id) => origins.get(&id.0).copied(),
-        // Peel projections so `let p = b.field;` / `let p = arr[i];` / `let
-        // p = *q;` chase the borrow back to its underlying HeapAlloc origin.
-        // Without these arms, escape analysis underestimates: a return-by-
-        // value of a heap projection wouldn't mark the parent as escaping
-        // and stack promotion would fire on still-live heap data.
-        HirExprKind::Field(f) | HirExprKind::SafeField(f) => origin_of_init(&f.receiver, origins),
-        HirExprKind::Index(i) => origin_of_init(&i.receiver, origins),
-        HirExprKind::Deref(inner) => origin_of_init(inner, origins),
-        _ => None,
-    }
-}
-
 struct EscapeCollector<'a> {
     escaped: HashSet<HirNodeId>,
     callee_ownership: &'a CalleeOwnershipMap,
     method_fids: &'a MethodFidMap,
-    local_origins: &'a HashMap<u32, HirNodeId>,
+    local_origins: &'a OriginMap,
 }
 
 impl<'a> EscapeCollector<'a> {
@@ -100,8 +49,8 @@ impl<'a> EscapeCollector<'a> {
             }
             HirExprKind::Cast(c) => self.mark_if_heap(&c.expr),
             HirExprKind::Local(id) => {
-                if let Some(origin) = self.local_origins.get(&id.0) {
-                    self.escaped.insert(*origin);
+                if let Some(origin) = self.local_origins.lookup_local(id.0) {
+                    self.escaped.insert(origin);
                 }
             }
             HirExprKind::AddrOf(inner) => self.mark_if_heap(inner),
@@ -110,24 +59,21 @@ impl<'a> EscapeCollector<'a> {
     }
 
     /// A borrowed/mutable parameter cannot outlive the call (the
-    /// callee never gets to store it past return), so a `HeapAlloc`
-    /// passed in that slot doesn't escape the caller's frame.
-    /// Owned/Shared/unspecified stay conservative — the callee may
-    /// park them in a long-lived container.
-    ///
-    /// `None` (unknown callee, out-of-bounds param index) falls
-    /// back to the conservative "must escape" path.
+    /// callee releases the reference before returning), so a
+    /// `HeapAlloc` passed in that slot doesn't escape the caller's
+    /// frame. `Owned` parameters stay conservative — the callee may
+    /// park the value in a long-lived container. Unknown callee or
+    /// out-of-bounds param index falls back to the conservative
+    /// "must escape" path.
     fn callee_keeps_arg(&self, callee_fid: u32, arg_index: usize) -> bool {
-        // Unknown callee → must-escape (conservative): metadata-less
-        // callee may genuinely store the argument past return.
         let idx = usize::try_from(callee_fid).expect("FunctionId u32 exceeds usize on this target");
         let Some(params) = self.callee_ownership.get(idx) else {
             return true;
         };
-        match params.get(arg_index) {
-            Some(OwnershipKind::Borrowed) | Some(OwnershipKind::Mutable) => false,
-            Some(OwnershipKind::Owned) | None => true,
-        }
+        params
+            .get(arg_index)
+            .map(|k| k.retains_argument())
+            .unwrap_or(true)
     }
 }
 

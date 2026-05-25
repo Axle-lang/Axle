@@ -4,14 +4,13 @@
 //! Allocations in that set must stay on the heap; everything else can
 //! be safely promoted to arena by the rewriter in `promote.rs`.
 
-use crate::hir_builder::transforms::escape::{CalleeOwnershipMap, MethodFidMap};
-use axle_common::OwnershipKind;
+use crate::hir_builder::transforms::escape::{
+    CalleeOwnershipMap, MethodFidMap, OriginMap, OriginVariants,
+};
 use axle_hir::expr::HirCallTarget;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
 use std::collections::{HashMap, HashSet};
-
-use super::build_local_origins;
 
 pub(super) struct FrameWalker<'a> {
     /// Allocs that directly appear in a frame-escape position.
@@ -24,7 +23,7 @@ pub(super) struct FrameWalker<'a> {
     /// / indexed slot. If the local's origin alloc frame-escapes,
     /// so does child.
     held_by_local: HashMap<u32, Vec<HirNodeId>>,
-    local_origins: &'a HashMap<u32, HirNodeId>,
+    local_origins: &'a OriginMap,
     callee_ownership: &'a CalleeOwnershipMap,
     method_fids: &'a MethodFidMap,
     /// Stack of currently visited alloc nodes — top is the parent
@@ -33,14 +32,11 @@ pub(super) struct FrameWalker<'a> {
 }
 
 impl<'a> FrameWalker<'a> {
-    /// Insert every alloc-id reachable from `expr` (peeling `Cast`,
-    /// `AddrOf`, and `Local`→origin) into `set`. Used by both the
-    /// "direct frame escape" path and the dependency-edge builders.
-    fn collect_alloc_ids(
-        set: &mut HashSet<HirNodeId>,
-        expr: &HirExpr,
-        origins: &HashMap<u32, HirNodeId>,
-    ) {
+    /// Insert every alloc-id reachable from `expr` into `set`,
+    /// peeling `Cast` / `AddrOf` / `Local` → origin. Used by both
+    /// the "direct frame escape" path and the dependency-edge
+    /// builders.
+    fn collect_alloc_ids(set: &mut HashSet<HirNodeId>, expr: &HirExpr, origins: &OriginMap) {
         match &expr.kind {
             HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)
@@ -51,8 +47,8 @@ impl<'a> FrameWalker<'a> {
             HirExprKind::Cast(c) => Self::collect_alloc_ids(set, &c.expr, origins),
             HirExprKind::AddrOf(inner) => Self::collect_alloc_ids(set, inner, origins),
             HirExprKind::Local(id) => {
-                if let Some(origin) = origins.get(&id.0) {
-                    set.insert(*origin);
+                if let Some(origin) = origins.lookup_local(id.0) {
+                    set.insert(origin);
                 }
             }
             _ => {}
@@ -83,15 +79,15 @@ impl<'a> FrameWalker<'a> {
 
     /// `true` when the callee may store arg `i` past return — same
     /// classification used by `super::collector::EscapeCollector`.
-    /// Unknown callee or `own`/`shared` param → frame-escape.
+    /// Unknown callee or `Owned` param → frame-escape.
     fn callee_keeps(&self, fid: u32, i: usize) -> bool {
         let Some(params) = self.callee_ownership.get(fid as usize) else {
             return true;
         };
-        !matches!(
-            params.get(i),
-            Some(OwnershipKind::Borrowed) | Some(OwnershipKind::Mutable)
-        )
+        params
+            .get(i)
+            .map(|k| k.retains_argument())
+            .unwrap_or(true)
     }
 
     fn handle_assign(&mut self, target: &HirLValue, value: &HirExpr) {
@@ -109,14 +105,14 @@ impl<'a> FrameWalker<'a> {
                     // Local-receiver with a known origin alloc: the
                     // write lifecycle is tied to that alloc's
                     // escape status (handled by the fixpoint).
-                    HirExprKind::Local(id) if self.local_origins.contains_key(&id.0) => {
+                    HirExprKind::Local(id) if self.local_origins.contains_local(id.0) => {
                         self.add_local_dep(id.0, value);
                     }
                     // Local with no recorded origin (parameter
-                    // alias, untracked re-bind, etc.) → can't prove
+                    // alias, untracked re-bind, etc.) → cannot prove
                     // the receiver is frame-local. Conservative frame
-                    // escape, matching the existing BUG-3 guarantee
-                    // that `arr[i] = new T()` never silently promotes.
+                    // escape so `arr[i] = new T()` never silently
+                    // promotes a still-reachable allocation.
                     HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::Deref(_) => {
                         self.mark_frame(value)
                     }
@@ -264,7 +260,7 @@ pub(super) fn collect_frame_escape(
     callee_ownership: &CalleeOwnershipMap,
     method_fids: &MethodFidMap,
 ) -> HashSet<HirNodeId> {
-    let local_origins = build_local_origins(block);
+    let local_origins = OriginMap::build(block, OriginVariants::AllFour);
     let mut w = FrameWalker {
         direct: HashSet::new(),
         held_by_alloc: HashMap::new(),
@@ -289,9 +285,9 @@ pub(super) fn collect_frame_escape(
                 }
             }
         }
-        for (local, origin) in &local_origins {
-            if frame.contains(origin) {
-                if let Some(children) = w.held_by_local.get(local) {
+        for (local, origin) in local_origins.iter_locals() {
+            if frame.contains(&origin) {
+                if let Some(children) = w.held_by_local.get(&local) {
                     for &c in children {
                         frame.insert(c);
                     }

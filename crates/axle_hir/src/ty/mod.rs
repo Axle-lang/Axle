@@ -24,6 +24,9 @@
 
 mod classify;
 mod peel;
+mod tier;
+
+pub use tier::Tier;
 
 use crate::ids::{ArenaId, TypeId};
 

@@ -38,3 +38,17 @@ pub enum OwnershipKind {
     /// after the call.
     Owned,
 }
+
+impl OwnershipKind {
+    /// `true` when the callee may retain the argument past return.
+    ///
+    /// Used by escape analysis to decide whether a heap allocation
+    /// passed in this parameter slot can be stack-promoted at the
+    /// caller. `Borrowed` and `Mutable` are guaranteed to release
+    /// the reference before the callee returns ; `Owned` may park
+    /// the value in a long-lived container.
+    pub fn retains_argument(self) -> bool {
+        matches!(self, OwnershipKind::Owned)
+    }
+}
+

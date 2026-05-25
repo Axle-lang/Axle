@@ -80,6 +80,40 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
             write_indent(out, indent);
             let _ = writeln!(out, "free({});", expr_to_str(program, e));
         }
+        HirStmtKind::FreeArray {
+            ptr,
+            element_cleanup,
+        } => {
+            write_indent(out, indent);
+            match element_cleanup {
+                None => {
+                    let _ = writeln!(out, "free_array({});", expr_to_str(program, ptr));
+                }
+                Some(block) => {
+                    let _ = writeln!(out, "free_array({}) {{", expr_to_str(program, ptr));
+                    write_block(out, program, block, indent + 2);
+                    write_indent(out, indent);
+                    out.push_str("}\n");
+                }
+            }
+        }
+        HirStmtKind::StringFree(e) => {
+            write_indent(out, indent);
+            let _ = writeln!(out, "string_free({});", expr_to_str(program, e));
+        }
+        HirStmtKind::MutexDestroy(e) => {
+            write_indent(out, indent);
+            let _ = writeln!(out, "mutex_destroy({});", expr_to_str(program, e));
+        }
+        HirStmtKind::StackDtor { class, ptr } => {
+            write_indent(out, indent);
+            let _ = writeln!(
+                out,
+                "stack_dtor[class#{}]({});",
+                class.0,
+                expr_to_str(program, ptr)
+            );
+        }
         HirStmtKind::SuperCall(s) => write_super_call(out, program, s, indent),
         HirStmtKind::Block(b) => {
             write_indent(out, indent);

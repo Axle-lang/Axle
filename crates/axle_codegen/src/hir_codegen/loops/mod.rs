@@ -148,10 +148,14 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             LoopShape::For => update_bb.unwrap_or(header_bb),
         };
         let cleanup_depth = cg.current_cleanup_depth();
+        let defer_depth = cg.current_defer_depth();
+        let ffi_string_depth = cg.state.scopes.owned_ffi_strings.len();
         cg.state.scopes.loop_stack.push(LoopContext {
             continue_block: continue_target,
             break_block: exit_bb,
             cleanup_depth,
+            defer_depth,
+            ffi_string_depth,
         });
         lower_block(cg, body)?;
         cg.state.scopes.loop_stack.pop();

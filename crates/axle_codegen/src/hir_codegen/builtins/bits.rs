@@ -75,7 +75,10 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
     needs_is_zero_poison: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if args.len() != 1 {
-        return Err(internal_err(msg::bit_intrinsic_arity(intrinsic, args.len())));
+        return Err(internal_err(msg::bit_intrinsic_arity(
+            intrinsic,
+            args.len(),
+        )));
     }
     let raw = cg.lower_expr(&args[0])?.into_int_value();
     // Widen / narrow to the intrinsic's exact bit width — sema accepts

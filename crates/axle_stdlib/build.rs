@@ -371,9 +371,7 @@ fn parse_generic_instance_name(name: &str) -> Option<(&str, Vec<String>, &str)> 
     }
     dims.push(inside[start..].trim().to_string());
     let rest = &name[gt + 1..];
-    let method = rest
-        .strip_prefix("::")
-        .or_else(|| rest.strip_prefix('.'))?;
+    let method = rest.strip_prefix("::").or_else(|| rest.strip_prefix('.'))?;
     Some((class, dims, method))
 }
 

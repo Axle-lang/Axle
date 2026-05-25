@@ -39,7 +39,6 @@ pub mod printf_spec;
 pub mod runtime_fn;
 pub mod runtime_symbol;
 pub mod stdlib_naming;
-pub mod stdlib_text;
 /// Stdlib FFI symbol mangling — single source of truth for the
 /// `__axle_stdlib_*` names produced by
 /// `crates/axle_stdlib/native/*.rs` and consumed by
@@ -54,6 +53,7 @@ pub mod stdlib_text;
 /// built at the call site via [`mangle`] / [`mangle_method`] so the
 /// rule has exactly one definition in the codebase.
 pub mod stdlib_symbol;
+pub mod stdlib_text;
 pub mod symbol;
 pub mod symbol_dispatch;
 

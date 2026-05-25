@@ -32,6 +32,16 @@ pub(crate) struct LoopContext<'ctx> {
     pub(crate) continue_block: BasicBlock<'ctx>,
     pub(crate) break_block: BasicBlock<'ctx>,
     pub(crate) cleanup_depth: usize,
+    /// Snapshot of `defer_stack` total length (sum of frame
+    /// lengths) at loop entry. `lower_break` / `lower_continue`
+    /// flush every deferred statement registered above this floor
+    /// so the deferred bodies fire on the way out of the loop,
+    /// matching the runtime contract of `defer`.
+    pub(crate) defer_depth: usize,
+    /// Snapshot of `owned_ffi_strings` length at loop entry. Break
+    /// and continue free every owned `AxleString` registered inside
+    /// the body before branching out.
+    pub(crate) ffi_string_depth: usize,
 }
 
 /// LLVM-side cleanup action emitted before any function-exit

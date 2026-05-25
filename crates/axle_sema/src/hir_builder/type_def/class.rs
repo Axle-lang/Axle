@@ -297,4 +297,3 @@ fn register_class_member_fn(
             function: fn_id,
         });
 }
-

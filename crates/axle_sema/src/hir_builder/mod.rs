@@ -263,11 +263,18 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // counter (E0280) is retired; the flow tracker is the sole
         // path now.
         checks::ownership::check(&ctx.program, &mut errors);
+        // Insert `RefcountInc` at every alias site of a HeapShared
+        // binding so the scope-exit `RefcountDec` emitted by
+        // `drop_insertion` lands on a count that matches the live
+        // reference set. Runs between the ownership walker (which
+        // observes the user-visible shape) and `drop_insertion`
+        // (which consumes the balanced incs).
+        transforms::refcount_balance::run(&mut ctx.program);
         // Refcount drop insertion. Runs after `ownership::check` so
         // the walker observes the user-visible binding shape, and
         // before `may_throw` so the freshly-inserted dec calls are
         // counted in the propagation.
-        transforms::drop_insertion::run(&mut ctx.program);
+        transforms::drop_insertion::run(&mut ctx.program, &mut errors);
         // Checked-exception propagation (E0005).
         checks::exception_check::check(&ctx.program, &mut errors);
         // Control-flow validity + reachability (E0008 / E0013

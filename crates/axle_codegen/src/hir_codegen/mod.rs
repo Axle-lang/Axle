@@ -76,12 +76,12 @@ pub(crate) mod types;
 // without churning every call site. New imports should prefer the
 // canonical nested path (`super::expr::numeric`, …).
 #[allow(unused_imports)]
+pub(crate) use alloc::{free as free_stmt, heap as allocation, refcount, stack as alloca};
+#[allow(unused_imports)]
 pub(crate) use expr::{
     calls, casts, control, dispatcher as dispatch_expr, logic, match_expr, numeric, range_value,
     rtti, strings, stubs, super_call,
 };
-#[allow(unused_imports)]
-pub(crate) use alloc::{free as free_stmt, heap as allocation, refcount, stack as alloca};
 #[allow(unused_imports)]
 pub(crate) use runtime::{call_builder as runtime_call, synchronized};
 #[allow(unused_imports)]

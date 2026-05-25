@@ -22,10 +22,19 @@ use super::tracker::Tracker;
 use axle_hir::HirBlock;
 
 pub(crate) fn walk_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut State) {
+    // Defers introduced inside the block stack onto a fresh frame ;
+    // at scope exit the frame drains LIFO so each deferred body is
+    // walked on the post-scope state, matching the runtime fire
+    // order of `defer`.
+    t.deferred_frames.push(Vec::new());
     for s in &block.stmts {
         stmt::walk_stmt(t, s, state);
     }
     if let Some(result) = &block.result {
         expr::walk_expr(t, result, state);
+    }
+    let frame = t.deferred_frames.pop().unwrap_or_default();
+    for deferred in frame.into_iter().rev() {
+        stmt::walk_stmt(t, &deferred, state);
     }
 }

@@ -24,6 +24,14 @@ impl SemanticError {
          the compiled `stdlib_meta.bin` is out of sync with the running \
          compiler. Rebuild the stdlib (clean + rebuild `axle_stdlib`)"
     );
+
+    def_error!(
+        cleanup_local_type_missing(local_id: u32) = E0001,
+        "internal: cleanup pass observed LocalId({local_id}) registered for \
+         scope-exit cleanup but absent from the function's local type table; \
+         the per-function local table fell out of sync with the scope tracker. \
+         This is a compiler bug — please report it"
+    );
 }
 
 /// Per-kind `pre_pass_missing` label formatters — keep the diagnostic

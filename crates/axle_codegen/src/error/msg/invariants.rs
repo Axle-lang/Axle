@@ -322,6 +322,32 @@ pub const CMP_POINTERS_ORDERED_UNSUPPORTED: &str =
 pub const REFCOUNT_OP_NOT_POINTER: &str = "refcount inc/dec lowered with a non-pointer operand \
      (sema invariant violated)";
 
+/// Generic "expected a pointer value at this codegen site, got
+/// something else" diagnostic. `site` names the call site (e.g.
+/// `"refcount_dec"`, `"free"`, `"ffi_string_free"`) ; `ty` is the
+/// actual LLVM type. The HIR invariant for every site that calls
+/// `expect_pointer` is "the operand lowers to a pointer" ; reaching
+/// this branch always points at a sema/HIR drift.
+pub fn expected_pointer_at(site: &'static str, ty: impl std::fmt::Debug) -> String {
+    format!(
+        "{site}: expected a pointer SSA value, got {ty:?} \
+         — sema invariant violated"
+    )
+}
+
+/// `HirStmtKind::StackDtor` reached codegen with a class that
+/// carries no registered destructor. Sema's cleanup pass only
+/// emits `StackDtor` when `has_destructor(class)` holds ; reaching
+/// this branch means the registry drifted from the cleanup
+/// classifier.
+pub fn stack_dtor_no_destructor(class: axle_hir::TypeId) -> String {
+    format!(
+        "StackDtor reached codegen for class TypeId({}) but no destructor \
+         is registered — sema cleanup classifier drifted",
+        class.0
+    )
+}
+
 /// `axle_refcount_decrement` returned `Void` to the RuntimeCall
 /// builder, but its ABI declares an `i32` strong-count signal.
 pub const REFCOUNT_DEC_VOID_RETURN: &str =

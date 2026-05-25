@@ -13,7 +13,7 @@
 
 use super::state::BindingKey;
 use crate::error::SemanticError;
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::{HirFunction, HirProgram, HirStmt};
 use std::collections::{BTreeSet, HashMap};
 
 pub(super) struct Tracker<'a> {
@@ -23,6 +23,14 @@ pub(super) struct Tracker<'a> {
     pub(super) retain_counts: HashMap<BindingKey, usize>,
     pub(super) release_counts: HashMap<BindingKey, usize>,
     pub(super) errors: &'a mut Vec<SemanticError>,
+    /// Stack of deferred-body frames, one per enclosing scope.
+    /// `defer stmt;` pushes a clone of `stmt` onto the top frame ;
+    /// `walk_block` pops the frame at scope exit and walks each
+    /// deferred body in LIFO order on the post-scope state,
+    /// mirroring the runtime fire order of `defer`. The clone keeps
+    /// the walker free of cross-scope lifetime threading at a small
+    /// per-defer cost (defer bodies are rare and shallow).
+    pub(super) deferred_frames: Vec<Vec<HirStmt>>,
 }
 
 impl<'a> Tracker<'a> {

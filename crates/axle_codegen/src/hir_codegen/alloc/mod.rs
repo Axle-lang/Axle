@@ -9,6 +9,7 @@
 //! → `free`) since the `alloc::` prefix already conveys the topic.
 
 pub mod arena_inline;
+pub mod array_free;
 pub mod free;
 pub mod heap;
 pub mod refcount;

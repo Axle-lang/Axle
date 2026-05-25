@@ -110,7 +110,11 @@ mod tests {
             F64_TO_STRING,
             BOOL_TO_STRING,
         ] {
-            assert!(s.starts_with("__"), "symbol must use internal prefix: {}", s);
+            assert!(
+                s.starts_with("__"),
+                "symbol must use internal prefix: {}",
+                s
+            );
         }
     }
 }

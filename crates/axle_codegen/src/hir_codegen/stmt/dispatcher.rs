@@ -167,6 +167,17 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         HirStmtKind::Throw(e) => super::exceptions::lower_throw(cg, e),
         HirStmtKind::Free(e) => super::free_stmt::lower_free(cg, e),
+        HirStmtKind::FreeArray {
+            ptr,
+            element_cleanup,
+        } => crate::hir_codegen::alloc::array_free::lower_free_array(
+            cg,
+            ptr,
+            element_cleanup.as_deref(),
+        ),
+        HirStmtKind::StringFree(e) => lower_string_free(cg, e),
+        HirStmtKind::MutexDestroy(e) => lower_mutex_destroy(cg, e),
+        HirStmtKind::StackDtor { class, ptr } => lower_stack_dtor(cg, *class, ptr),
 
         // Statements whose runtime implementation is pending fail
         // loudly with `CodegenError::Unsupported` — silently walking
@@ -214,6 +225,69 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         },
         HirStmtKind::Error => Err(internal_err(msg::HIR_STMT_ERROR_REACHED_CODEGEN)),
     }
+}
+
+/// `HirStmtKind::StringFree(e)` lowering — emit
+/// `axle_string_free(ptr)` on the buffer behind an owned
+/// `AxleString` binding.
+fn lower_string_free<'ctx, 'hir>(
+    cg: &mut super::ProgramCodegen<'ctx, 'hir>,
+    operand: &axle_hir::HirExpr,
+) -> Result<(), CodegenError> {
+    use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+    let v = cg.lower_expr(operand)?;
+    let ptr = v.expect_pointer("string_free")?;
+    crate::hir_codegen::runtime_call::RuntimeCall::new(
+        cg,
+        axle_common::abi::symbol::STRING_FREE,
+        crate::hir_codegen::runtime_call::RuntimeReturn::Void,
+    )
+    .arg_ptr(ptr)
+    .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
+    Ok(())
+}
+
+/// `HirStmtKind::MutexDestroy(e)` lowering — emit
+/// `axle_mutex_destroy(lock_ptr)` so the runtime registry releases
+/// its per-key entry at the owning scope-exit.
+fn lower_mutex_destroy<'ctx, 'hir>(
+    cg: &mut super::ProgramCodegen<'ctx, 'hir>,
+    operand: &axle_hir::HirExpr,
+) -> Result<(), CodegenError> {
+    use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+    let v = cg.lower_expr(operand)?;
+    let ptr = v.expect_pointer("mutex_destroy")?;
+    crate::hir_codegen::runtime_call::RuntimeCall::new(
+        cg,
+        axle_common::abi::symbol::MUTEX_DESTROY,
+        crate::hir_codegen::runtime_call::RuntimeReturn::Void,
+    )
+    .arg_ptr(ptr)
+    .build(crate::labels::LL_SYNC_CALL)?;
+    Ok(())
+}
+
+/// `HirStmtKind::StackDtor { class, ptr }` lowering — call the
+/// user destructor `<class>::__dtor(ptr)` at frame pop. No `free`
+/// follows : the alloca is reclaimed by the LLVM frame.
+fn lower_stack_dtor<'ctx, 'hir>(
+    cg: &mut super::ProgramCodegen<'ctx, 'hir>,
+    class: axle_hir::TypeId,
+    ptr: &axle_hir::HirExpr,
+) -> Result<(), CodegenError> {
+    use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+    let v = cg.lower_expr(ptr)?;
+    let ptr_val = v.expect_pointer("stack_dtor")?;
+    let Some(&dtor_fid) = cg.indices.destructors.get(&class) else {
+        return Err(internal_err(msg::stack_dtor_no_destructor(class)));
+    };
+    let dtor_fn = cg.resolve_function(dtor_fid)?;
+    cg.mcg.builder.build_call(
+        dtor_fn,
+        &[ptr_val.into()],
+        crate::labels::LL_REFCOUNT_DTOR_CALL,
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

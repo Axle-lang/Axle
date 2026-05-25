@@ -53,14 +53,10 @@ pub fn return_type_for(id: BuiltinId) -> Option<crate::HirType> {
         Some(HirType::I32)
     } else if name == fn_name::HASH_KEY {
         Some(HirType::I64)
-    } else if name == fn_name::CTTZ_I32
-        || name == fn_name::CTLZ_I32
-        || name == fn_name::POPCNT_I32
+    } else if name == fn_name::CTTZ_I32 || name == fn_name::CTLZ_I32 || name == fn_name::POPCNT_I32
     {
         Some(HirType::I32)
-    } else if name == fn_name::CTTZ_I64
-        || name == fn_name::CTLZ_I64
-        || name == fn_name::POPCNT_I64
+    } else if name == fn_name::CTTZ_I64 || name == fn_name::CTLZ_I64 || name == fn_name::POPCNT_I64
     {
         Some(HirType::I64)
     } else if name == fn_name::STRING_BYTE_AT {

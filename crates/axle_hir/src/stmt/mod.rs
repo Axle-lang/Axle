@@ -21,7 +21,7 @@ pub use payloads::{
 };
 
 use crate::expr::HirExpr;
-use crate::ids::LocalId;
+use crate::ids::{LocalId, TypeId};
 use axle_diagnostics::Span;
 
 /// A sequence of statements — the body of a function, block
@@ -142,6 +142,38 @@ pub enum HirStmtKind {
 
     /// `free(expr);`.
     Free(HirExpr),
+
+    /// Compiler-inserted release of a dynamic-array buffer with an
+    /// optional per-element cleanup walk. `element_cleanup`, when
+    /// present, is emitted as a `for-i in 0..len` loop **before**
+    /// `libc::free(ptr)` so refcounted / destructor-bearing element
+    /// types release their per-slot allocation before the array
+    /// buffer is freed. When `element_cleanup` is `None` the
+    /// behaviour collapses to a plain `libc::free(ptr)` (same as
+    /// [`Self::Free`]) — the variant carries the option so codegen
+    /// dispatches uniformly on one statement shape regardless of
+    /// element type.
+    FreeArray {
+        ptr: HirExpr,
+        element_cleanup: Option<Box<HirBlock>>,
+    },
+
+    /// Compiler-inserted release of an owned `AxleString` buffer
+    /// (`axle_string_free(ptr)`). Inserted at the scope exit of
+    /// every binding sema flagged as owning an FFI-returned string.
+    StringFree(HirExpr),
+
+    /// Compiler-inserted release of a `Mutex` runtime registry
+    /// entry (`axle_mutex_destroy(lock_ptr)`). Inserted at the
+    /// owning scope-exit of every `let lock = new Mutex()` so the
+    /// per-key registry never grows past the live lock set.
+    MutexDestroy(HirExpr),
+
+    /// Compiler-inserted destructor call for a stack-promoted user
+    /// class instance at frame pop. Emits `<class>::__dtor(ptr)`
+    /// without an accompanying `free` — the alloca is reclaimed by
+    /// the LLVM frame.
+    StackDtor { class: TypeId, ptr: HirExpr },
 
     /// `super(args);` — inside a derived-class constructor.
     SuperCall(HirSuperCall),
