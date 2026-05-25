@@ -12,9 +12,7 @@
 //!   header ; otherwise undo the dec with
 //!   `axle_refcount_increment` and return `Nullable::None`.
 //!
-//! Sema-side dispatch (`Shared::wrap(...)` / `Shared::try_unwrap(...)`
-//! call sites → these HIR variants) is the missing wiring : when
-//! that lands the lowerers below get exercised by user code.
+//! Sema dispatch from source-level `Shared.wrap(...)` / `Shared.try_unwrap(...)` call sites to these HIR variants is in place (see `axle_sema::hir_builder::expr::dispatch::calls::method::shared_transition_call`). The lowerers below still error out with the unsupported-feature helper ; user code that calls `Shared.wrap` / `Shared.try_unwrap` compiles through sema and surfaces the codegen error cleanly. The inkwell corps (memcpy + RTTI stamp + libc free for wrap ; speculative refcount-dec diamond for try_unwrap) is the open follow-up.
 
 use super::ProgramCodegen;
 use crate::error::{unsupported, CodegenError};
@@ -27,7 +25,7 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     _result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Err(unsupported(
-        "Shared::wrap(own) codegen — sema dispatch pending",
+        "Shared::wrap(own) codegen — inkwell corps not yet emitted",
     ))
 }
 
@@ -37,6 +35,6 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     _result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Err(unsupported(
-        "Shared::try_unwrap codegen — sema dispatch pending",
+        "Shared::try_unwrap codegen — inkwell corps not yet emitted",
     ))
 }

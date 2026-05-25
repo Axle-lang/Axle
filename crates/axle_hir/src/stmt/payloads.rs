@@ -37,6 +37,12 @@ pub struct HirWhileStmt {
     /// attaches an `!llvm.loop` metadata node carrying the matching
     /// `llvm.loop.vectorize.enable` property when this is `Some`.
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
+    /// `true` when every arena allocation in the body is provably
+    /// confined to one iteration. Codegen wraps the body between
+    /// `axle_arena_mark` and `axle_arena_reset_to_mark`, capping
+    /// peak arena RSS at one iteration's footprint. Computed by
+    /// [`axle_sema::hir_builder::analysis::loop_arena_scope::compute`].
+    pub arena_per_iteration: bool,
 }
 
 /// `do { body } while cond` payload.
@@ -45,6 +51,8 @@ pub struct HirDoWhileStmt {
     pub body: HirBlock,
     pub condition: HirExpr,
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
+    /// See [`HirWhileStmt::arena_per_iteration`].
+    pub arena_per_iteration: bool,
 }
 
 /// C-style `for (init; cond; update) { body }` payload.
@@ -55,6 +63,8 @@ pub struct HirForLoopStmt {
     pub update: Option<HirExpr>,
     pub body: HirBlock,
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
+    /// See [`HirWhileStmt::arena_per_iteration`].
+    pub arena_per_iteration: bool,
 }
 
 /// `for x of iterable { body }` payload.
@@ -77,6 +87,8 @@ pub struct HirForOfStmt {
     /// Defaults to `false`; the field stays meaningful only after
     /// the analysis ran.
     pub has_outer_continue: bool,
+    /// See [`HirWhileStmt::arena_per_iteration`].
+    pub arena_per_iteration: bool,
 }
 
 /// `for i in iterable { body }` payload.
@@ -88,6 +100,8 @@ pub struct HirForInStmt {
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
     /// See [`HirForOfStmt::has_outer_continue`]. Same semantics.
     pub has_outer_continue: bool,
+    /// See [`HirWhileStmt::arena_per_iteration`].
+    pub arena_per_iteration: bool,
 }
 
 /// `switch value { cases; default }` payload.

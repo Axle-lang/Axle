@@ -89,6 +89,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             body,
             vectorize_hint,
             has_outer_continue,
+            arena_per_iteration: _,
         })
         | HirStmtKind::ForIn(axle_hir::HirForInStmt {
             pattern,
@@ -96,6 +97,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             body,
             vectorize_hint,
             has_outer_continue,
+            arena_per_iteration: _,
         }) => match &iterable.ty {
             axle_hir::HirType::Range(elem_ty) => {
                 // Auto-attach `llvm.loop.unroll.disable` on small-trip

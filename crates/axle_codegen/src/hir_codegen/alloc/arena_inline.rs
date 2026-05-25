@@ -145,6 +145,57 @@ struct AllocSites<'ctx> {
     done: BasicBlock<'ctx>,
 }
 
+/// Emit a `%mark = call i64 @axle_arena_mark()` snapshot of the
+/// arena's current state. Paired with [`emit_arena_reset_to_mark`]
+/// at every exit edge of a per-iteration-arena-scoped loop body
+/// (`HirWhileStmt::arena_per_iteration` & siblings).
+pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let i64_ty = cg.context.i64_type();
+    let ret = crate::hir_codegen::runtime::call_builder::RuntimeCall::new(
+        cg,
+        symbol::ARENA_MARK,
+        crate::hir_codegen::runtime::call_builder::RuntimeReturn::Basic(
+            i64_ty.as_basic_type_enum(),
+        ),
+    )
+    .build(labels::LL_ARENA_MARK_CALL)?
+    .ok_or_else(|| internal_err(msg::ARENA_MARK_VOID_RETURN))?;
+    Ok(ret.into_int_value())
+}
+
+/// Emit `call void @axle_arena_reset_to_mark(i64 mark, ptr cursor,
+/// ptr base, ptr end)`. The cursor / base / end addresses come
+/// from the lazily-created module globals ; if no `ArenaAlloc` was
+/// lowered yet the globals don't exist and we pass null pointers
+/// so the runtime skips the writeback.
+pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    mark: IntValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let null = cg.opaque_ptr_type().const_null();
+    let (cursor_ptr, base_ptr, end_ptr) =
+        arena_globals_if_present(cg).map_or((null, null, null), |g| {
+            (
+                g.cursor.as_pointer_value(),
+                g.chunk_base.as_pointer_value(),
+                g.chunk_end.as_pointer_value(),
+            )
+        });
+    crate::hir_codegen::runtime::call_builder::RuntimeCall::new(
+        cg,
+        symbol::ARENA_RESET_TO_MARK,
+        crate::hir_codegen::runtime::call_builder::RuntimeReturn::Void,
+    )
+    .arg_int(mark)
+    .arg_ptr(cursor_ptr)
+    .arg_ptr(base_ptr)
+    .arg_ptr(end_ptr)
+    .build(labels::LL_ARENA_RESET_TO_MARK_CALL)?;
+    Ok(())
+}
+
 /// Emit the inlined arena fast-path + slow-path branch for one
 /// allocation. Returns the resulting `ptr` (phi merge of the two
 /// paths).

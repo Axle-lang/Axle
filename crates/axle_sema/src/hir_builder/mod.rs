@@ -356,6 +356,13 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // `HirForInStmt::…` so codegen can pick the increment-folded
         // vs dedicated `update_bb` shape without re-walking the body.
         analysis::loop_shape::run(&mut ctx.program);
+        // Per-loop arena-scope classification — stamps
+        // `arena_per_iteration = true` on loop variants whose body
+        // allocates into the arena without leaking refs past the
+        // iteration boundary. Codegen wraps the body between
+        // `axle_arena_mark` / `axle_arena_reset_to_mark` so peak
+        // arena RSS stays bounded by one iteration's footprint.
+        analysis::loop_arena_scope::compute(&mut ctx.program);
         // Per-fn effective return type — populates
         // `HirFunction::effective_return_type` so codegen reads the
         // LLVM-side type (with `void main` → `i32 main` promotion

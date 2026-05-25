@@ -400,6 +400,21 @@ impl<'a> Walker<'a> {
             HirExprKind::Local(local),
         );
         if let Some(&class) = self.stack_dtor_classes.get(&local) {
+            // A binding ends up in `stack_dtor_classes` only when
+            // its init is `HirExprKind::StackAlloc(...)` of a user
+            // class with a registered destructor — never a heap
+            // array. The invariant is documented in
+            // `stack_alloc_class_with_dtor` ; this assert pins it
+            // so a future change to that helper can't silently
+            // route a dynamic array through `StackDtor` (which
+            // would call the dtor on the array head pointer and
+            // skip the per-slot walk).
+            debug_assert!(
+                !is_heap_array(&local_ty),
+                "stack_dtor binding {local:?} is a dynamic array — \
+                 stack_alloc_class_with_dtor should never register \
+                 array bindings"
+            );
             return HirStmt::new(HirStmtKind::StackDtor { class, ptr: inner }, span);
         }
         // Dynamic arrays own a libc buffer ; the element type

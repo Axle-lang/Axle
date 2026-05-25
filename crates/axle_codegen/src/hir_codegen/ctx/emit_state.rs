@@ -42,6 +42,13 @@ pub(crate) struct LoopContext<'ctx> {
     /// and continue free every owned `AxleString` registered inside
     /// the body before branching out.
     pub(crate) ffi_string_depth: usize,
+    /// `Some(mark)` when the loop's body was stamped
+    /// `arena_per_iteration = true` by sema's
+    /// `analysis::loop_arena_scope`. The runtime `mark` value is
+    /// emitted at body entry ; every exit edge (break / continue /
+    /// fall-through) calls `axle_arena_reset_to_mark(mark, …)` to
+    /// rewind the bump allocator to its pre-iteration state.
+    pub(crate) arena_mark: Option<inkwell::values::IntValue<'ctx>>,
 }
 
 /// LLVM-side cleanup action emitted before any function-exit

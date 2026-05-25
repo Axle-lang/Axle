@@ -283,6 +283,12 @@ fn emit_range_body<'ctx, 'hir>(
         cleanup_depth,
         defer_depth,
         ffi_string_depth,
+        // For-of / for-in over ranges don't go through `HirLoopBuilder` ;
+        // the `arena_per_iteration` flag on `HirForOfStmt` /
+        // `HirForInStmt` is not yet wired into this lower path. When
+        // it lands, mirror the `mod.rs::HirLoopBuilder::build` shape
+        // (emit_arena_mark before lowering, reset on exit edges).
+        arena_mark: None,
     });
     lower_block(cg, body)?;
     cg.state.scopes.loop_stack.pop();

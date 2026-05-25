@@ -192,6 +192,7 @@ mod tests {
                 iterable,
                 body,
                 vectorize_hint: None,
+                arena_per_iteration: false,
                 has_outer_continue: false,
             }),
             sp(),

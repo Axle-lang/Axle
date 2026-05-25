@@ -34,6 +34,19 @@ use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 /// `(code, span)` after convergence — keeps the user-facing
 /// output to one diagnostic per real source location regardless
 /// of how many iterations the lattice took to settle.
+///
+/// **Defer interaction**. Each `walk_block` call on the body
+/// pushes its own deferred-frames layer and drains it at the end
+/// of that single iteration — so any `defer` registered inside
+/// the body fires once per iteration on the per-iteration exit
+/// state, then the meet folds that exit state back into the
+/// fixpoint entry. A `defer` whose body reads a loop-body local
+/// that the post-iteration `forget_local_keys` then evicts is
+/// modelled correctly because the deferred walk runs **before**
+/// the forget (inside `walk_block` itself). A future change that
+/// hoists `forget_local_keys` into `walk_block`'s tail must keep
+/// that ordering or the deferred walk would observe a forgotten
+/// state.
 pub(super) fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut State) {
     const MAX_LOOP_ITERS: u32 = 8;
     let errors_before = t.errors.len();

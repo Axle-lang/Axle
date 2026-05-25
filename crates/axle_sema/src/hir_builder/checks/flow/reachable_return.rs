@@ -308,6 +308,7 @@ mod tests {
                 condition: cond,
                 body,
                 vectorize_hint: None,
+                arena_per_iteration: false,
             }),
             sp(),
         );
@@ -342,6 +343,7 @@ mod tests {
                 condition: cond,
                 body,
                 vectorize_hint: None,
+                arena_per_iteration: false,
             }),
             sp(),
         );
@@ -371,6 +373,7 @@ mod tests {
                 condition: cond,
                 body: inner,
                 vectorize_hint: None,
+                arena_per_iteration: false,
             }),
             sp(),
         );
@@ -400,6 +403,7 @@ mod tests {
                 condition: cond_var,
                 body,
                 vectorize_hint: None,
+                arena_per_iteration: false,
             }),
             sp(),
         );
@@ -432,6 +436,7 @@ mod tests {
                 body,
                 condition: cond,
                 vectorize_hint: None,
+                arena_per_iteration: false,
             }),
             sp(),
         );
@@ -451,6 +456,7 @@ mod tests {
                 update: None,
                 body,
                 vectorize_hint: None,
+                arena_per_iteration: false,
             }),
             sp(),
         );

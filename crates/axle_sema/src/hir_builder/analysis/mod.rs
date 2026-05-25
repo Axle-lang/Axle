@@ -25,6 +25,7 @@ pub mod arena_usage;
 pub mod ctor_init;
 pub mod ffi_string_ownership;
 pub mod inline_decision;
+pub mod loop_arena_scope;
 pub mod loop_shape;
 pub mod main_signature;
 pub mod may_throw;

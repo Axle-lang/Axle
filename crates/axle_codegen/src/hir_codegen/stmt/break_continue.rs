@@ -28,6 +28,9 @@ pub(in crate::hir_codegen) fn lower_break(cg: &mut ProgramCodegen) -> Result<(),
     cg.flush_pending_defers_above_depth(target.defer_depth)?;
     cg.emit_owned_ffi_string_frees_above_depth(target.ffi_string_depth)?;
     cg.emit_cleanups_above_depth(target.cleanup_depth)?;
+    if let Some(mark) = target.arena_mark {
+        crate::hir_codegen::alloc::arena_inline::emit_arena_reset_to_mark(cg, mark)?;
+    }
     cg.mcg
         .builder
         .build_unconditional_branch(target.break_block)?;
@@ -45,6 +48,9 @@ pub(in crate::hir_codegen) fn lower_continue(cg: &mut ProgramCodegen) -> Result<
     cg.flush_pending_defers_above_depth(target.defer_depth)?;
     cg.emit_owned_ffi_string_frees_above_depth(target.ffi_string_depth)?;
     cg.emit_cleanups_above_depth(target.cleanup_depth)?;
+    if let Some(mark) = target.arena_mark {
+        crate::hir_codegen::alloc::arena_inline::emit_arena_reset_to_mark(cg, mark)?;
+    }
     cg.mcg
         .builder
         .build_unconditional_branch(target.continue_block)?;

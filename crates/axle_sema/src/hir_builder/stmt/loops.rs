@@ -69,6 +69,7 @@ pub(crate) fn while_stmt(
             condition: cond,
             body: body_hir,
             vectorize_hint,
+            arena_per_iteration: false,
         }),
         span,
     )
@@ -98,6 +99,7 @@ pub(crate) fn do_while(
             body: body_hir,
             condition: cond,
             vectorize_hint,
+            arena_per_iteration: false,
         }),
         span,
     )
@@ -141,6 +143,7 @@ pub(crate) fn for_loop(
             update: update_hir,
             body: body_hir,
             vectorize_hint,
+            arena_per_iteration: false,
         }),
         span,
     )
@@ -171,6 +174,7 @@ pub(crate) fn for_of(
                 // Default false; populated by
                 // `analysis::loop_shape::run` after the body is final.
                 has_outer_continue: false,
+                arena_per_iteration: false,
             })
         },
     )
@@ -227,6 +231,7 @@ pub(crate) fn for_in(
                 body,
                 vectorize_hint,
                 has_outer_continue: false,
+                arena_per_iteration: false,
             })
         },
     )

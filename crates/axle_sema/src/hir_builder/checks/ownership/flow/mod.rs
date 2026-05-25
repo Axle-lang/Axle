@@ -178,6 +178,7 @@ mod tests {
                 condition: cond,
                 body,
                 vectorize_hint: None,
+                arena_per_iteration: false,
             }),
             sp(),
         )];
@@ -298,6 +299,7 @@ mod tests {
                 condition: cond,
                 body,
                 vectorize_hint: None,
+                arena_per_iteration: false,
             }),
             sp(),
         )];

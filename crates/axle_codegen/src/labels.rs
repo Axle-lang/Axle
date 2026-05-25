@@ -13,6 +13,8 @@ pub const LL_STACK_ALLOC: &str = "stack.alloc";
 pub const LL_ARENA_ALLOC: &str = "arena.alloc";
 pub const LL_SHARED_ALLOC: &str = "shared.alloc";
 pub const LL_ARENA_RESET_CALL: &str = "arena.reset";
+pub const LL_ARENA_MARK_CALL: &str = "arena.mark";
+pub const LL_ARENA_RESET_TO_MARK_CALL: &str = "arena.reset.to.mark";
 // Basic-block / SSA names emitted by the inlined arena fast-path
 // (`alloc::arena_inline::emit_arena_alloc`). Centralised here so
 // the IR vocabulary stays consistent and grep-able.

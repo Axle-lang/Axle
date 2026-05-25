@@ -89,6 +89,7 @@ mod tests {
                         iterable,
                         body: HirBlock::new(vec![], sp()),
                         vectorize_hint: None,
+                        arena_per_iteration: false,
                         has_outer_continue: false,
                     }),
                     sp(),
