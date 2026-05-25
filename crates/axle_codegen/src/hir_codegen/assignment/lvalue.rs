@@ -36,7 +36,11 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
             index,
             origin,
         } => field_lvalue_ptr(cg, receiver, *index, origin.0),
-        HirLValue::Index { receiver, idx } => index_lvalue_ptr(cg, receiver, idx),
+        HirLValue::Index {
+            receiver,
+            idx,
+            idx_signedness,
+        } => index_lvalue_ptr(cg, receiver, idx, *idx_signedness),
         HirLValue::Error => Err(internal_err(msg::HIR_LVALUE_ERROR_REACHED_CODEGEN)),
     }
 }
@@ -85,11 +89,13 @@ fn index_lvalue_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     idx: &HirExpr,
+    idx_signedness: axle_hir::IndexSignedness,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     super::super::mem::compute_index_gep(
         cg,
         receiver,
         idx,
+        idx_signedness,
         labels::LL_LV_ARR_TMP,
         labels::LL_LV_IDX,
     )

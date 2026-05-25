@@ -258,6 +258,7 @@ mod tests {
             HirExprKind::Index(HirIndexExpr {
                 receiver: Box::new(recv),
                 idx: Box::new(idx),
+                idx_signedness: axle_hir::IndexSignedness::default(),
             }),
         );
         let addr = HirExpr::new(

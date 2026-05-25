@@ -67,6 +67,7 @@ pub use program::{
     HirInterfaceMethod, HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, InlineHint,
     MallocRuntimeCheck, ParamAbiAttrs, SlotClass,
 };
+pub use expr::{IndexSignedness, RangeSignedness};
 pub use stmt::{
     ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock, HirCatchClause,
     HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt,

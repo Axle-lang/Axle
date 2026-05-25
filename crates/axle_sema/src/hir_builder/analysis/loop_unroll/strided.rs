@@ -76,7 +76,7 @@ fn classify_expr(e: &HirExpr) -> StmtClass {
     let HirExprKind::Assign(HirAssignExpr { target, value }) = &e.kind else {
         return StmtClass::Other;
     };
-    if let HirLValue::Index { receiver, idx } = target {
+    if let HirLValue::Index { receiver, idx, .. } = target {
         let receiver_is_simple =
             matches!(receiver.kind, HirExprKind::Local(_) | HirExprKind::Param(_));
         let idx_var = match &idx.kind {

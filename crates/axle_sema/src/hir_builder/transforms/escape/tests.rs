@@ -260,6 +260,7 @@ fn assign_to_index_lvalue_keeps_alloc_on_heap() {
             target: HirLValue::Index {
                 receiver: Box::new(arr_local),
                 idx: Box::new(index_at_zero),
+                idx_signedness: axle_hir::IndexSignedness::default(),
             },
             value: Box::new(alloc),
         }),

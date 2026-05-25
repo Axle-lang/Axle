@@ -367,7 +367,7 @@ fn write_lvalue(out: &mut String, program: &HirProgram, lv: &HirLValue) {
             write_expr(out, program, receiver);
             let _ = write!(out, ".field#{}", index);
         }
-        HirLValue::Index { receiver, idx } => {
+        HirLValue::Index { receiver, idx, .. } => {
             write_expr(out, program, receiver);
             out.push('[');
             write_expr(out, program, idx);

@@ -260,6 +260,7 @@ fn index_array_uses_two_index_gep() {
         HirExprKind::Index(HirIndexExpr {
             receiver: Box::new(arr_init),
             idx: Box::new(int(2)),
+            idx_signedness: axle_hir::IndexSignedness::default(),
         }),
     );
     let f = HirFunction {
@@ -327,6 +328,7 @@ fn heap_ptr_load_is_cached_within_block() {
                     HirExprKind::Local(arr_local),
                 )),
                 idx: Box::new(int(i)),
+                idx_signedness: axle_hir::IndexSignedness::default(),
             }),
         )
     };

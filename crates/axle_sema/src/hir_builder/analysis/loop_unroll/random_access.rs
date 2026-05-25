@@ -94,7 +94,7 @@ fn collect_lvalue_write(lv: &HirLValue, indexed: &mut HashSet<u32>, written: &mu
         HirLValue::Local(LocalId(id)) => {
             written.insert(*id);
         }
-        HirLValue::Index { receiver, idx } => {
+        HirLValue::Index { receiver, idx, .. } => {
             collect_expr(receiver, indexed, written);
             collect_expr(idx, indexed, written);
         }
@@ -107,7 +107,7 @@ fn collect_lvalue_write(lv: &HirLValue, indexed: &mut HashSet<u32>, written: &mu
 fn collect_expr(e: &HirExpr, indexed: &mut HashSet<u32>, written: &mut HashSet<u32>) {
     use axle_hir::HirIndexExpr;
     match &e.kind {
-        HirExprKind::Index(HirIndexExpr { receiver, idx }) => {
+        HirExprKind::Index(HirIndexExpr { receiver, idx, .. }) => {
             if let HirExprKind::Local(LocalId(id)) = &idx.kind {
                 indexed.insert(*id);
             }

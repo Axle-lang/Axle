@@ -92,7 +92,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::SafeField(f) => {
             super::mem::safe_field(cg, &f.receiver, f.index, f.origin, &expr.ty)
         }
-        HirExprKind::Index(i) => super::mem::index(cg, &i.receiver, &i.idx, &expr.ty),
+        HirExprKind::Index(i) => {
+            super::mem::index(cg, &i.receiver, &i.idx, i.idx_signedness, &expr.ty)
+        }
         HirExprKind::StructInit(s) => super::mem::struct_init(cg, s.ty, &s.fields),
         HirExprKind::HeapAlloc(a) => super::allocation::heap_alloc(cg, a.ty, &a.args),
         HirExprKind::StackAlloc(a) => super::allocation::stack_alloc(cg, a.ty, &a.args),

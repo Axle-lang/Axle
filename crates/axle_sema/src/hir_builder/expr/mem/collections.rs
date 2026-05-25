@@ -201,6 +201,7 @@ pub(crate) fn index_access(
         HirExprKind::Index(HirIndexExpr {
             receiver: Box::new(receiver),
             idx: Box::new(idx),
+            idx_signedness: axle_hir::IndexSignedness::default(),
         }),
     )
 }
@@ -271,6 +272,7 @@ mod tests {
             HirExprKind::Index(HirIndexExpr {
                 receiver: Box::new(arr),
                 idx: Box::new(idx),
+                idx_signedness: axle_hir::IndexSignedness::default(),
             }),
         );
         assert_eq!(e.ty, HirType::I32);

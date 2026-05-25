@@ -24,6 +24,7 @@
 pub mod alloc_routing;
 pub mod arena_usage;
 pub mod ctor_init;
+pub mod index_signedness;
 pub mod loop_unroll;
 pub mod ffi_string_ownership;
 pub mod inline_decision;

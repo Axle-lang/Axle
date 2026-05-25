@@ -351,7 +351,7 @@ pub fn walk_hir_lvalue<V: HirVisit + ?Sized>(v: &mut V, lvalue: &HirLValue) {
     match lvalue {
         HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
         HirLValue::Field { receiver, .. } => v.visit_expr(receiver),
-        HirLValue::Index { receiver, idx } => {
+        HirLValue::Index { receiver, idx, .. } => {
             v.visit_expr(receiver);
             v.visit_expr(idx);
         }

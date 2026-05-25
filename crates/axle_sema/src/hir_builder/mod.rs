@@ -378,6 +378,13 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // non-affine indexed read, strided scatter) into a single
         // `LoopUnrollDirective` codegen reads off the loop payload.
         analysis::loop_unroll::run(&mut ctx.program);
+        // Per-expression signedness stamps on `HirIndexExpr` /
+        // `HirRangeBinary` plus the per-local `known_nonneg` flag.
+        // Codegen reads the stamps to pick `zext` vs `sext` and
+        // `ULT`/`SLT` (audit §G.7) — the historic
+        // `BindingState::nonneg_locals` repopulated by every
+        // `for_of_range` is replaced with a sema decision.
+        analysis::index_signedness::run(&mut ctx.program);
         // Per-fn effective return type — populates
         // `HirFunction::effective_return_type` so codegen reads the
         // LLVM-side type (with `void main` → `i32 main` promotion

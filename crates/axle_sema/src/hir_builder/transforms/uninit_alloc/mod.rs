@@ -167,6 +167,7 @@ mod tests {
                     target: HirLValue::Index {
                         receiver: Box::new(local_expr(arr)),
                         idx: Box::new(local_expr(idx)),
+                        idx_signedness: axle_hir::IndexSignedness::default(),
                     },
                     value: Box::new(value),
                 }),
@@ -180,6 +181,7 @@ mod tests {
             inclusive: false,
             lo: Box::new(lit_int(0)),
             hi: Box::new(lit_int(count)),
+            signedness: axle_hir::RangeSignedness::default(),
         };
         let iterable = HirExpr::new(
             HirNodeId::new(0),
@@ -258,6 +260,7 @@ mod tests {
                     HirExprKind::Index(HirIndexExpr {
                         receiver: Box::new(local_expr(0)),
                         idx: Box::new(local_expr(1)),
+                        idx_signedness: axle_hir::IndexSignedness::default(),
                     }),
                 ),
             )],

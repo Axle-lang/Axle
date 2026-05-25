@@ -105,6 +105,7 @@ pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
             HirLValue::Index {
                 receiver: Box::new(receiver),
                 idx: Box::new(idx),
+                idx_signedness: axle_hir::IndexSignedness::default(),
             }
         }
         ExpressionKind::Dereference(inner) => {

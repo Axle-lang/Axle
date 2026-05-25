@@ -9,6 +9,7 @@ pub(super) fn small_const_zero_to_n(iter: &HirExpr) -> Option<u32> {
         inclusive: false,
         lo,
         hi,
+        ..
     }) = &iter.kind
     else {
         return None;

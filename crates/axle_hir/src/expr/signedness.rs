@@ -1,0 +1,31 @@
+//! Signedness witnesses stamped on index / range expressions by
+//! sema, read by codegen to pick between `zext` / `sext` widenings
+//! and unsigned / signed integer comparisons.
+
+/// Decision for an array index — picks `zext` vs `sext` when
+/// widening the i32 index to i64 for a GEP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IndexSignedness {
+    /// Sema proved the index is ≥ 0 (literal ≥ 0, induction of a
+    /// non-negative range, …). Codegen emits `zext` so SCEV /
+    /// IndVarSimplify see the canonical unsigned shape.
+    KnownNonNeg,
+    /// Default — codegen emits `sext`. Required when the index can
+    /// legitimately be negative (signed integer locals fed from
+    /// arbitrary expressions).
+    #[default]
+    Signed,
+}
+
+/// Decision for the bounds of a `lo..hi` / `lo..=hi` expression.
+/// Picks ULT/ULE vs SLT/SLE for the loop's bounds compare.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RangeSignedness {
+    /// Both bounds proven ≥ 0 — codegen emits the unsigned
+    /// predicate so the comparison feeds SCEV correctly.
+    BothNonNeg,
+    /// Default — at least one bound may be negative; codegen emits
+    /// the signed predicate.
+    #[default]
+    MixedSigned,
+}

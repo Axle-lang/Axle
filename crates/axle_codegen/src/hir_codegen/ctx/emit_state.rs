@@ -222,14 +222,6 @@ pub(crate) struct BindingState<'ctx> {
     /// `lower_variable_decl` to push the alloca onto
     /// [`ScopeStacks::owned_ffi_strings`].
     pub(crate) owned_ffi_string_locals: std::collections::HashSet<u32>,
-    /// `LocalId.0` of every binding currently known to hold a
-    /// non-negative integer. Populated by `for_of_range` when the
-    /// induction's `range.lo` is an `IntLiteral(v)` with `v >= 0`,
-    /// scoped to the loop body. Read by `compute_index_gep` to swap
-    /// `sext i32 → i64` for the cheaper `zext i32 → i64` on the GEP
-    /// index — both produce the same 64-bit value when the source
-    /// is non-negative and `zext` carries that fact onward.
-    pub(crate) nonneg_locals: std::collections::HashSet<u32>,
 }
 
 /// Per-function scope stacks. Reset between functions via

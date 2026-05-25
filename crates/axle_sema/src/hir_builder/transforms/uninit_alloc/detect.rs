@@ -112,7 +112,7 @@ fn top_level_indexed_store<'a>(
     let HirExprKind::Assign(HirAssignExpr { target, value }) = &e.kind else {
         return StoreShape::OtherStmt(stmt);
     };
-    let HirLValue::Index { receiver, idx } = target else {
+    let HirLValue::Index { receiver, idx, .. } = target else {
         return StoreShape::OtherStmt(stmt);
     };
     let HirExprKind::Local(recv_local) = receiver.kind else {

@@ -39,9 +39,17 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     idx: &HirExpr,
+    idx_signedness: axle_hir::IndexSignedness,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let gep = compute_index_gep(cg, receiver, idx, labels::LL_ARR_TMP, labels::LL_INDEX_GEP)?;
+    let gep = compute_index_gep(
+        cg,
+        receiver,
+        idx,
+        idx_signedness,
+        labels::LL_ARR_TMP,
+        labels::LL_INDEX_GEP,
+    )?;
     if let Some(forwarded) = cg.cached_gep_value(gep) {
         return super::super::array_storage::narrow_to_hir(cg, forwarded, result_ty);
     }
@@ -79,6 +87,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     idx: &HirExpr,
+    idx_signedness: axle_hir::IndexSignedness,
     tmp_label: &str,
     gep_label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
@@ -106,11 +115,11 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         // Per-block CSE on the cast itself keyed on the chosen
         // opcode + source SSA id (`arr[i] + brr[i]` reuses the
         // single extension across both GEPs).
-        let idx_is_nonneg = match &idx.kind {
-            axle_hir::HirExprKind::Local(id) => cg.state.bindings.nonneg_locals.contains(&id.0),
-            axle_hir::HirExprKind::IntLiteral(v) => *v >= 0,
-            _ => false,
-        };
+        // The signedness comes from the sema-stamped
+        // `HirIndexExpr.idx_signedness` (audit §G.7) — codegen
+        // no longer matches on the HIR shape to decide.
+        let idx_is_nonneg =
+            matches!(idx_signedness, axle_hir::IndexSignedness::KnownNonNeg);
         let cast_key = crate::hir_codegen::ctx::CastCacheKey {
             op_tag: if idx_is_nonneg {
                 crate::hir_codegen::ctx::CastCacheKey::ZEXT

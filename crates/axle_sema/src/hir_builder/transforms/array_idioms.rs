@@ -158,7 +158,7 @@ fn try_rewrite_for_of(stmt: &HirStmt) -> Option<HirStmt> {
     };
     let assign = single_index_assign(body)?;
     let (receiver, idx) = match &assign.target {
-        HirLValue::Index { receiver, idx } => (receiver.as_ref(), idx.as_ref()),
+        HirLValue::Index { receiver, idx, .. } => (receiver.as_ref(), idx.as_ref()),
         _ => return None,
     };
     if !is_local_with_id(idx, induction) {
@@ -224,7 +224,9 @@ fn is_local_with_id(expr: &HirExpr, target: LocalId) -> bool {
 
 fn matching_index_load(value: &HirExpr, induction: LocalId) -> Option<&HirExpr> {
     match &value.kind {
-        HirExprKind::Index(HirIndexExpr { receiver, idx }) if is_local_with_id(idx, induction) => {
+        HirExprKind::Index(HirIndexExpr { receiver, idx, .. })
+            if is_local_with_id(idx, induction) =>
+        {
             Some(receiver.as_ref())
         }
         _ => None,
@@ -246,5 +248,6 @@ fn clone_range(r: &HirRangeBinary) -> HirRangeBinary {
         inclusive: r.inclusive,
         lo: r.lo.clone(),
         hi: r.hi.clone(),
+        signedness: r.signedness,
     }
 }

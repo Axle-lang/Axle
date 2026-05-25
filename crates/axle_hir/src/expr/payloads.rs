@@ -95,6 +95,12 @@ pub struct HirRangeBinary {
     pub inclusive: bool,
     pub lo: Box<HirExpr>,
     pub hi: Box<HirExpr>,
+    /// Signedness witness stamped by sema's
+    /// `analysis::range_signedness`. Codegen reads this to pick
+    /// `ULE`/`ULT` (both ≥ 0) vs `SLE`/`SLT` (mixed). Default
+    /// `MixedSigned` so a HIR constructed before the analysis ran
+    /// produces correct (if pessimistic) IR.
+    pub signedness: super::signedness::RangeSignedness,
 }
 
 /// Field access payload — `receiver.field` where `index` is the
@@ -111,6 +117,11 @@ pub struct HirFieldExpr {
 pub struct HirIndexExpr {
     pub receiver: Box<HirExpr>,
     pub idx: Box<HirExpr>,
+    /// Sema-stamped signedness for the i32→i64 widening codegen
+    /// emits before the GEP. Sema's
+    /// `analysis::index_signedness` propagates known-nonneg via
+    /// the for-of induction set and IntLiteral ≥ 0 leaves.
+    pub idx_signedness: super::signedness::IndexSignedness,
 }
 
 /// `lhs ?? rhs` payload. Lowered by codegen with single evaluation

@@ -31,6 +31,7 @@
 
 mod call_target;
 mod payloads;
+mod signedness;
 
 pub use call_target::{HirCallTarget, HirLValue};
 pub use payloads::{
@@ -40,6 +41,7 @@ pub use payloads::{
     HirMatch, HirMatchArm, HirNullCoalesce, HirRangeBinary, HirStructInit, HirTypeCheck,
     HirUnaryExpr, IncDecOp,
 };
+pub use signedness::{IndexSignedness, RangeSignedness};
 
 use crate::ids::{GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::ty::HirType;
