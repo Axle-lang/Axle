@@ -170,6 +170,12 @@ below; these properties hold without any user opt-in.
   doesn't pay for chunk allocation on every invocation.
 - **`axle_arena_allocate(0)`** returns null — no header is consumed for a
   zero-byte request.
+- **Per-loop scoping.** When the compiler proves a loop body
+  allocates into the arena without leaking refs past the iteration
+  boundary, it brackets the body with `axle_arena_mark()` and
+  `axle_arena_reset_to_mark()`. Peak arena RSS then stays bounded
+  by one iteration's footprint rather than growing across the
+  loop — no user opt-in required.
 
 ### Refcount (shared)
 
@@ -243,12 +249,13 @@ first.
 - **Escape through return demotes from stack to heap.** A
   function that returns a `new T()` cannot stack-allocate it —
   the value must survive the frame pop.
-- **Long-running loops with arena allocations.** The arena
-  resets at function exit, not at loop iteration. A hot loop
-  inside a long-running function that arena-allocates per
-  iteration will hold ~32 B × iterations in RAM until the
-  function returns. If that matters, factor the loop body into
-  a helper function: each call's arena resets independently.
+- **Long-running loops with arena allocations.** Per-loop arena
+  scoping (mark/reset around the body) handles the common case
+  where allocations don't escape the iteration — peak RSS stays
+  bounded by one iteration. The compiler bails on the scoping
+  when it can't prove non-escape ; allocations then accumulate
+  until the function exit reset. Factor the loop body into a
+  helper if you want a strict per-call reset.
 - **Refcount overflow aborts.** Holding > 2⁶⁴ live references
   to one object is not a useful program — the runtime treats it
   as a bug and exits.

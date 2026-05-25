@@ -139,6 +139,7 @@ API surface :
 |---|---|
 | `put(k, v)` | insert or overwrite |
 | `get(k)` | lookup ; throws `NoSuchElementException` if absent |
+| `getOrDefault(k, default)` | lookup ; returns `default` on miss — preferred for hot paths |
 | `containsKey(k)` | membership query |
 | `remove(k)` | delete ; returns `true` if it existed |
 | `size()` / `isEmpty()` | size queries |
@@ -146,42 +147,47 @@ API surface :
 
 ### Avoiding `NoSuchElementException` on lookup
 
-Always check `containsKey` first when the key may be absent :
+`getOrDefault(key, default)` is the idiomatic miss-tolerant lookup —
+one SwissTable probe per call, no exception machinery on the miss
+path :
 
 ```axle
 fn lookup(map : HashMap<string, i32>, key : string) : i32 {
-    if (!map.containsKey(key)) {
-        return -1;                              // sentinel
-    }
-    try {
-        return map.get(key);
-    } catch (NoSuchElementException e) {
-        return -1;                              // unreachable in practice
-    }
+    return map.getOrDefault(key, -1);          // sentinel on miss
 }
 ```
 
-The `try { get(key) }` form is the alternative if you want to
-distinguish "absent" from "present but maps to -1".
+The `containsKey` + `get` pair (or the `try { get(k) } catch (…)`
+form) is the alternative if you need to distinguish "absent" from
+"present but maps to the sentinel value" :
+
+```axle
+fn lookupOrError(map : HashMap<string, i32>, key : string) : i32
+    throws NoSuchElementException
+{
+    if (!map.containsKey(key)) {
+        return -1;
+    }
+    return map.get(key);                       // guaranteed present
+}
+```
+
+Note the guard is two SwissTable probes per hit ; reach for it only
+when the sentinel-vs-absent distinction matters.
 
 ### Counting word frequencies
 
 ```axle
 use std::collections::HashMap;
-use std::lang::NoSuchElementException;
 
 fn wordCount(words : ArrayList<string>) : HashMap<string, i32>
-    throws IndexOutOfBoundsException, NoSuchElementException
+    throws IndexOutOfBoundsException
 {
     let counts : HashMap<string, i32> = new HashMap<string, i32>();
     let i : i32 = 0;
     while (i < words.size()) {
         let w : string = words.get(i);
-        if (counts.containsKey(w)) {
-            counts.put(w, counts.get(w) + 1);
-        } else {
-            counts.put(w, 1);
-        }
+        counts.put(w, counts.getOrDefault(w, 0) + 1);
         i = i + 1;
     }
     return counts;

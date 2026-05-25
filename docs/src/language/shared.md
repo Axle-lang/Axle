@@ -214,6 +214,47 @@ is wired and tested.)
 
 ---
 
+## Owned ↔ Shared transitions
+
+You can promote a uniquely-owned value into a `Shared<T>` and —
+when you hold the last reference — try to recover unique
+ownership back.
+
+```axle
+class Cache { /* … */ }
+
+fn promote() : Shared<Cache> {
+    let owned : own Cache = new Cache();       // uniquely owned
+    return Shared::wrap(owned);                // → Shared<Cache>, refcount = 1
+}
+
+fn maybe_recover(s : Shared<Cache>) : own Cache? {
+    // Returns Some(own) only if `s` was the sole strong reference.
+    // Other holders see a refcount that was momentarily decremented
+    // and bumped back up — the `Shared<Cache>` they hold remains
+    // valid for the rest of their scope.
+    return Shared::try_unwrap(s);
+}
+```
+
+- **`Shared::wrap(own T) → Shared<T>`** allocates a fresh refcount
+  header, memcpy's the payload, and frees the original owned slot.
+  Always succeeds. The source binding is consumed at sema time —
+  no scope-exit cleanup runs on it.
+- **`Shared::try_unwrap(Shared<T>) → own T?`** speculatively
+  decrements the refcount. If the result is 0 (last reference),
+  it copies the payload into a fresh `own` slot, frees the shared
+  cell, and returns `Some(own T)`. Otherwise it re-increments to
+  undo the speculative dec and returns `None`. Thread-safe: the
+  refcount op is atomic.
+
+Both lower to dedicated HIR variants — codegen emits the malloc /
+refcount-bump pair without invoking the constructor again, so the
+identity (field values) is preserved bit-for-bit across the
+transition.
+
+---
+
 ## Current limitations
 
 `Shared<T>` is a young feature in Axle. Two patterns work today,
