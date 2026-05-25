@@ -1,6 +1,6 @@
 # Library lookup — stdlib + system libs
 
-`hir_codegen/binary/lib_lookup.rs` — resolves paths to `libaxle_runtime.a` / `libaxle_stdlib.a` + system libs.
+`crates/axle_codegen/src/binary/lib_lookup.rs` — resolves paths to `libaxle_runtime.a` / `libaxle_stdlib.a` + system libs.
 
 ## Stdlib + runtime resolution
 

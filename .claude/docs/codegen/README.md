@@ -26,11 +26,13 @@ Compiler::new(module_name: impl Into<String>) -> Self
 .compile_hir_to_binary(&hir, &path)        -> Result<(),       Vec<CodegenError>>  // native executable
 ```
 
-`CodegenError` covers `Internal` / `Unsupported { feature }` /
-`LlvmError` / `BuilderError`. There is no public `link_with_stdlib`
-method on `Compiler` — bitcode merging in production happens via the
-top-level `ir_to_binary` / `module_to_binary` re-exports from
-`axle_codegen::binary`.
+`CodegenError` has five variants: `LlvmError`, `EmitError`,
+`Unsupported { feature }`, `Internal`, and `RuntimeLibNotFound`.
+`inkwell::builder::BuilderError` converts into `LlvmError` through a
+`From` impl, so call sites use `?` without naming the inkwell type.
+There is no public `link_with_stdlib` method on `Compiler` — bitcode
+merging in production happens via the top-level `ir_to_binary` /
+`module_to_binary` re-exports from `axle_codegen::binary`.
 
 ## Layer
 

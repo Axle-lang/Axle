@@ -1,20 +1,27 @@
-# `unsupported_features` — E0700 to E0706
+# `unsupported_features` — E0700 / E0701 / E0703 / E0704 / E0705
 
 Rejects HIR shapes codegen can't (yet) lower, with a span. Without
 this check, codegen would surface a spanless
 `CodegenError::Unsupported`.
 
-## Codes
+## Codes emitted by sema
 
 | Code | Trigger |
 |---|---|
 | E0700 | Lambda / closure expression |
 | E0701 | `async { … }` block at expression position |
-| E0702 | Unresolved `Import` call target |
 | E0703 | `try (resource) { … }` (try-with-resources) |
 | E0704 | `unset(x)` |
 | E0705 | Nested type declaration (`class` / `struct` / … in fn body) |
-| E0706 | Top-level global referenced from a function body |
+
+## Codegen-only leak markers (E0702, E0706)
+
+Two HIR shapes are intentionally **not** rejected by sema:
+
+- **`HirExprKind::Global`** — sema accepts top-level `let x = …` and reads from function bodies. The shape is well-formed and consumed by escape / ownership before codegen runs. If codegen still sees it, that is a codegen regression, not a user error.
+- **`HirCallTarget::Import`** — opaque link-time imports (`use std::foo::bar` for an unresolved `bar`) deliberately stay as `Import(_)` so the "use-then-link" workflow keeps working.
+
+If either reaches codegen, the corresponding `GLOBAL_LEAKED_PAST_SEMA` / `IMPORT_CALL_LEAKED_PAST_SEMA` marker in `axle_codegen::error::msg::invariants` fires through `CodegenError::Internal`. Those messages reference slots E0706 / E0702 for symmetry, but neither slot is allocated in `axle_sema::error::code::ErrorCode` — the codes are codegen-side mnemonics only.
 
 ## Why a dedicated check rather than let codegen raise
 

@@ -67,6 +67,22 @@ helpers live under `hir_codegen/aggregates/array/` (not a separate
 
 Codegen GEPs with negative offset to access the header (`arr.length`).
 
+## Array free — `alloc/array_free.rs`
+
+Two HIR shapes reach codegen for dynamic-array release :
+
+- `HirStmtKind::Free(ptr)` — POD element type. Lowered as a single `libc::free(ptr)`.
+- `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` — refcounted or destructor-bearing element type. Lowered as a per-slot loop : load the slot, null-check, run `element_cleanup` (a `RefcountDec` for `Shared<U>` elements ; a `<class>::__dtor + libc::free` pair for user classes with `~U()`), then `libc::free(arr)` once the walk completes.
+
+## Transitions — `alloc/transitions.rs`
+
+`HirExprKind::ShareOwned(inner)` and `HirExprKind::TryUnwrapShared(inner)` lower the `own ↔ Shared<T>` boundary :
+
+- `emit_share_owned` : `axle_shared_alloc(sizeof T)` + memcpy + `stamp_type_id` + `libc::free(src)`. The source operand was `Consumed` at sema time, so no scope-exit cleanup fires on it later.
+- `emit_try_unwrap` : speculative `axle_refcount_decrement` → branch on `== 1`. Unique branch : `libc::malloc` + memcpy + `axle_shared_free` → `Nullable::Some(own_ptr)`. Shared-lives branch : `axle_refcount_increment` to undo the speculative dec → `Nullable::None`.
+
+`HirStmtKind::StackDtor { class, ptr }` is the frame-pop destructor for stack-promoted user classes : a direct `<class>::__dtor(ptr)` call without `free` (the alloca is reclaimed by the LLVM frame).
+
 ## Lifetime intrinsics
 
 For `StackAlloc`s, emits `@llvm.lifetime.start` at the function's
@@ -95,4 +111,6 @@ the case before it reaches codegen.
 
 - [`../../memory/runtime/allocator-routing.md`](../../memory/runtime/allocator-routing.md)
 - [`../../memory/tiers/heap.md`](../../memory/tiers/heap.md)
+- [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md) — element-cleanup walk
+- [`../../memory/ownership/transitions.md`](../../memory/ownership/transitions.md) — `Shared::wrap` / `Shared::try_unwrap` HIR forms
 - [`exceptions.md`](exceptions.md) — cleanup on exception

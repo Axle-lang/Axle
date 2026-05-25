@@ -56,7 +56,7 @@ Symbol literals come from `axle_common::abi::symbol::*` — never hand-typed at 
 | `axle_shared_alloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_shared` | — |
 | `axle_arena_alloc_slow` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_arena` | — |
 
-`memory(...)` (the typed LLVM 16+ attribute) is intentionally absent — inkwell 0.9 has no builder for it. The `readonly` single-bit proxy survives ; `argmemonly` / `inaccessiblememonly` were dropped in LLVM 16 and inkwell can't currently round-trip the typed `memory(...)` replacement. Tracked as `LLVM_EMISSION_GAPS.md` B-4.
+`memory(...)` (the typed LLVM 16+ attribute) is intentionally absent — inkwell 0.9 has no builder for it. The `readonly` single-bit proxy survives ; `argmemonly` / `inaccessiblememonly` were dropped in LLVM 16 and inkwell can't currently round-trip the typed `memory(...)` replacement. The catalog will swap to the typed builder when inkwell exposes it; no codegen-call-site change is needed (the projection is exhaustive on `MemoryEffect`).
 
 ## Benefit
 

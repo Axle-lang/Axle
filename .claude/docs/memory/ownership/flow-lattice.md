@@ -1,6 +1,6 @@
 # Flow lattice — E0501 to E0508
 
-Dataflow analysis catching use-after-move, double-move, and ownership-flow patterns. Replaces the retired counter-based E0280 with a branch-aware, fixpoint walker.
+Dataflow analysis catching use-after-move, double-move, refcount imbalance, and ownership-flow patterns. Branch-aware fixpoint walker over a typed binding lattice.
 
 ## Where it lives
 
@@ -8,59 +8,77 @@ Dataflow analysis catching use-after-move, double-move, and ownership-flow patte
 
 ## The lattice
 
-Each binding is in one of these states at every program point:
+Each binding holds one of these states at every program point :
 
 ```
-   ┌───────────┐
-   │   Init    │  (just bound)
-   └─────┬─────┘
-         │
-   ┌─────▼─────┐
-   │   Live    │  (usable, owns)
-   └─────┬─────┘
-    move │
-   ┌─────▼─────┐
-   │  Moved    │  (consumed, no longer usable)
-   └─────┬─────┘
-   moved │
-   ┌─────▼─────┐  (second move = E0502)
-   │  Error    │
-   └───────────┘
+                  ┌───────────────────────────────┐
+                  │              Live             │   (entry state for declared bindings)
+                  └──┬───────────┬───────────┬────┘
+                     │           │           │
+              ┌──────▼─┐   ┌─────▼─────┐  ┌──▼──────────┐
+              │LiveOwn │   │ LiveBorrow│  │ LiveShared  │
+              └────┬───┘   └─────┬─────┘  └─────┬───────┘
+                   │             │              │
+            move   │             │              │ Inc / Dec
+                   ▼             │              ▼
+              ┌────────┐         │       (count balanced
+              │ Moved  │         │        by refcount_balance
+              │ {at}   │         │        + cleanup ; otherwise
+              └────┬───┘         │        E0508 at fn exit)
+                   │             │
+                   │             │ free(b)
+                   ▼             ▼
+              ┌────────┐    ┌─────────┐
+              │Dropped │    │ E0503   │   (free on borrow rejected)
+              │ {at}   │    └─────────┘
+              └────┬───┘
+                   │
+                   ▼
+              ┌──────────────┐
+              │MaybeConsumed │   (branch join reached via meet)
+              │ {at}         │
+              └──────────────┘
 ```
 
-It's branch-aware: a binding can be `Moved` on one branch and `Live` on the other. At the join point, the state must be consistent — otherwise E0506.
+`LiveShared` participates in transitions through the `RefcountInc` / `RefcountDec` HIR statements inserted by `transforms::refcount_balance` (inc on alias / arg-pass) and `transforms::cleanup` (dec at scope exit). The walker counts both per-binding and emits E0508 if any binding ends the function with retains ≠ releases.
 
-## Codes E0501 to E0508
+A binding is **branch-aware** : it can be `Moved` on one path and `Live` on the other. At the join point, the lattice `meet` widens to `MaybeConsumed` (E0505 on any subsequent read) ; `Dropped` always wins over readable variants.
+
+## Codes the walker emits today
 
 | Code | Trigger |
 |---|---|
-| E0501 | Use after move on a path |
-| E0502 | Double move on a path |
-| E0503 | Move out of a borrow (forbidden) |
-| E0504 | Move out of a field via a `mut` borrow (subtle) |
-| E0505 | Closure capture move while caller still needs the binding |
-| E0506 | Inconsistent states at join |
-| E0507 | Move from a destructor (cycle) |
-| E0508 | Self-reference cycle detected |
+| E0501 | `own<T>` consumed on more than one control-flow path (refines retired E0280 with branch-awareness) |
+| E0504 | `own<T>` argument transferred from a binding the caller only borrowed |
+| E0505 | Conditional consume — one branch consumed, another reached past it, a later read merges them into `MaybeConsumed` |
+| E0506 | Use after free — read through a binding after `free(x)` dropped it |
+| E0508 | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` (or vice versa) on a binding |
 
-(Actual list may vary — [`../../errors/catalogue.md`](../../errors/catalogue.md) is the source of truth.)
+**Reserved in the same range, never minted today**: E0502, E0503, E0507. The slots are kept open for lattice expansions gated on the loop-fixpoint refinement. The authoritative source is `axle_sema::error::code::ErrorCode` (mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
 
-## Why a dedicated walker (and what E0280 used to do)
+## `defer` semantics
 
-E0280 was an earlier counter-based check: an `own` parameter referenced > 1 time in the body. Cheap, but it misses every flow-sensitive pattern below — and would also miss valid programs that move on one branch but not the other. It has been retired in favour of this walker; the code remains as a legacy alias on E0501 so older diagnostics still resolve. Cases the counter never caught:
+`defer { stmt }` registers a deferred frame on the binding state. The walker does **not** apply the defer body's consume / borrow transitions at the registration point — `defer` runs at scope exit. When the scope pops, the walker drains the deferred frames LIFO and walks each body on the post-scope state. A `defer { consume(x); }` followed by a later `consume(x);` in the same scope therefore lands as a double-consume and surfaces E0502.
 
-- Moves hidden behind a diverging `if/else` (move in branch A, not in B, then use after merge)
-- Moves through loops (move in iter k, use in iter k+1)
-- Partial-move patterns on structs (move one field, use another)
-- Closure captures that move a binding still needed after
+## Switch / TryCatch / If branch joins
 
-The flow walker does fixpoint on the lattice state at each BB until convergence. More expensive but much more precise.
+Each arm walk runs on a clone of the entry state. Locals declared inside a branch are forgotten from the per-arm state before `meet`, so the join state never carries dead-binding entries.
+
+## Why a dedicated walker
+
+The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught nothing that depended on a path. The fixpoint walker covers :
+
+- Moves hidden behind a diverging `if` / `else` (move on branch A, not on B, then use after merge → E0505 via `MaybeConsumed`).
+- Moves through loops (move on iter k, use on iter k+1 → E0501 after fixpoint).
+- Partial-move patterns on struct fields.
+- Closure-capture moves that conflict with later caller-side reads.
+
+`E0280` is retired ; the code remains as a legacy alias on E0501 so older snapshots resolve.
 
 ## Current limits
 
-- **Branch-aware** but **not value-aware**: doesn't reason on condition values.
-- No region inference (Rust-style lifetimes) — we don't track how long a reference stays valid after a borrow.
-- Tracking on loops with in-scope rebinding sometimes produces false positives — tracked in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md).
+- **Branch-aware**, not value-aware : conditions are not evaluated symbolically.
+- No region inference (Rust-style lifetimes) ; reference lifetimes are not tracked beyond the borrow's owning scope.
 
 ## See also
 

@@ -31,8 +31,8 @@ stack and double-freeing a stack address corrupts the allocator.
 | `i8` / `i16` / `i32` / `i64` / `boolean` / `char` | safe | safe | POD bytes, no inner ownership |
 | `f32` / `f64`                        | safe | safe | POD bytes |
 | `string`                             | safe | safe | `string` is an `i64` handle to an immutable global string — no refcount, no per-slot cleanup needed |
-| `Shared<MyClass>` (`HeapShared<T>`)  | leaks (no `RefcountInc`) | leaks per non-null slot (no walk before `free`) | Rejected by sema with `E0512`. See §"Safety gate". |
-| `User<MyClass>` (`new`-allocated, not `shared`) | leaks per slot | leaks per slot (no walk → no dtor) | Rejected by sema with `E0512`. |
+| `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` / `RefcountDec(old)` on every store | walk increments-and-frees each non-null slot before `libc::free(arr)` | Lowered through `FreeArrayWithRefcountWalk` ; no leak |
+| `User<MyClass>` (`new`-allocated, not `shared`) with `~MyClass()` | dtor on overwritten slot, copy of incoming handle | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | Lowered through `FreeArrayWithDtorWalk(class)` ; no leak |
 | Pointer / `ptr<T>` / opaque handles  | safe | safe | The array owns the handle bytes, not what they point at |
 
 `string` sits in the safe column because of how Axle represents the
@@ -44,82 +44,36 @@ anything; the underlying bytes outlive the process. This is the
 property that lets the SwissTable `HashMap<i64, string>` /
 `HashMap<string, i64>` rehash by re-`free`-ing the old buffers.
 
-## The `free()` is shallow — what that means
+## Element cleanup walk
 
-`free(buf)` lowers to one libc `free(ptr)` call
-([`alloc/free.rs`](../../../crates/axle_codegen/src/hir_codegen/alloc/free.rs)).
-The codegen does not look at `T` ; the runtime does not look at the
-slot bytes. Concretely, calling `malloc<Shared<Buf>>(8)` then
-populating each slot and freeing the array leaves every `Buf`
-allocation orphaned : nothing decrements their refcounts, so they
-never reach 0, so the dtor + `axle_shared_free` path never runs and
-the payloads plus their 16 B refcount headers leak for the lifetime
-of the process. The same applies to a user class allocated through
-`new MyClass(...)` and stored in a `User<MyClass>[]` slot.
+For element types that carry ownership (`HeapShared<U>` or a user class with `~U()`), `transforms::cleanup` emits a slot-iteration sub-block before `libc::free(arr)`. The HIR shape is `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` ; codegen lowers it to :
 
-## Refcounted element walk — the gap
-
-To make `Shared<T>[]` / `User<T>[]` safe,
-`transforms::drop_insertion::mk_dec_stmt` would emit a slot-iteration
-loop **before** `Free(arr)` when the element type carries an
-ownership header :
-
-```text
+```llvm
 for i in 0..len(arr) {
-    if arr[i] != null { RefcountDec(arr[i]) }
+    let elem = arr[i]
+    if elem != null {
+        ; element_cleanup block — RefcountDec(elem) or <class>::__dtor(elem) + libc::free(elem)
+    }
 }
-free(arr)
+libc::free(arr)
 ```
 
-This path is not wired.
-[`drop_insertion.rs:49-57`](../../../crates/axle_sema/src/hir_builder/transforms/drop_insertion.rs#L49-L57)
-classifies element types only as `Dynamic` vs `Static` — it never
-peels into the `elem`. The matching codegen entry would extend
-[`alloc/free.rs`](../../../crates/axle_codegen/src/hir_codegen/alloc/free.rs)
-to take an element-type discriminator. Sema rejects
-`malloc<Shared<T>>(n)` with `E0512` (§"Safety gate" below) so the
-leak cannot ship without the walker.
+The element-cleanup shape is decided by `transforms::cleanup::classify::classify_cleanup` exhaustively on `elem.peel_class_id()` + presence of a destructor / refcount header.
 
-## Refcount on element assignment — second gap
+## Refcount on element assignment
 
-Independently of the walker, `arr[i] = x` does not run refcount ops :
-the store goes through
-[`assignment/assign.rs::lower_assign`](../../../crates/axle_codegen/src/hir_codegen/assignment/assign.rs)
-which copies the handle bytes via `typed_store(ptr, value, T)`
-without an `axle_refcount_increment` on the new value or an
-`axle_refcount_decrement` on the slot's prior value. Rebinding a
-slot of a `Shared<T>[]` leaks the old value AND under-counts the new
-one ; a later walker-before-free would then dec the count below 0
-and abort. Both hooks (walker, store-side inc/dec) must land
-together before refcounted element types pass sema.
+`arr[i] = x` for an element type that carries a refcount header runs both sides of the rebind through `transforms::refcount_balance` : `RefcountDec(load(target))` fires on the slot's prior value before the store, and `RefcountInc(rhs)` fires on the new value after. Codegen materialises both in `assignment/assign.rs::lower_assign`.
 
 ## Aliasing — `let a = b` on a dynamic array
 
-`drop_insertion` tracks per-binding ownership, not per-allocation
-origin. So :
+`transforms::cleanup` resolves the init expression of every `let` through the shared `OriginMap`. When the resolved origin matches an already-tracked binding, the new binding is registered as an alias and does not receive its own cleanup ; a single `libc::free(arr)` fires at scope exit, regardless of how many local names refer to the buffer.
 
 ```axle
 let buf : i64[] = malloc<i64>(16)
 let alias : i64[] = buf
-// Both `buf` and `alias` get a `Free(...)` emitted at scope exit.
-// First free succeeds; second free is a use-after-free of a libc
-// heap slot — UB or abort depending on allocator hardening.
+// Single `Free(...)` emitted at scope exit, attributed to the
+// origin of `malloc<i64>(16)`. `buf` and `alias` are sibling views.
 ```
-
-The fix is either to reject `let a = b` on a dynamic-array local at
-sema or to run an origin map (mirror of
-[`transforms::escape::collector`](../../../crates/axle_sema/src/hir_builder/transforms/escape/collector.rs))
-that collapses both bindings onto a single cleanup site.
-
-## Safety gate — `E0512`
-
-Sema emits `E0512 — refcounted element type in dynamic array` for any
-`malloc<T>(n)` where `T` is `HeapShared<...>` or a user class with a
-destructor. The gate keeps the leak from compiling until the
-element-walk + per-slot refcount hooks land. The escape hatch is to
-box the refcounted handle into a non-shared wrapper (e.g. an `i64`
-handle table) — the same pattern the stdlib's pre-pure-Axle native
-collections used.
 
 ## Why not `axle_arena_allocate` for the buffer?
 

@@ -1,4 +1,4 @@
-# Flow & reachability — E0001 + E0008 + E0009 + E0013
+# Flow & reachability — E0001 + E0008 + E0013 + E0021
 
 `hir_builder/checks/flow/` — checks reachability, missing return, break/continue in the right context, non-bool condition.
 
@@ -6,10 +6,10 @@
 
 | Code | Trigger |
 |---|---|
-| E0001 | Missing return at end of non-void function |
-| E0008 | `break` / `continue` outside a loop |
-| E0009 | Non-bool condition in `if` / `while` |
-| E0013 | Unreachable statement detected (e.g. code after an unconditional `return`) |
+| E0001 | Missing return at end of non-void function, or non-bool condition in `if` / `while` / `do-while` / `for` |
+| E0008 | `break` outside a loop |
+| E0013 | `continue` outside a loop |
+| E0021 | Unreachable code after a terminator (e.g. statements after an unconditional `return`) |
 
 ## `flow/reachable_return.rs` — E0001 (missing return)
 
@@ -33,20 +33,20 @@ fn classify(x : i32) : string {
 
 ## `flow/break_continue.rs` — E0008 / E0013 (break / continue outside loop)
 
-Trivial: track `loop_depth` during the walk. If `break` / `continue` at `loop_depth == 0`, E0008.
+Tracks `loop_depth` during the walk. `break` at `loop_depth == 0` emits **E0008**; `continue` at `loop_depth == 0` emits **E0013**.
 
-## E0009 — non-bool condition
+## `flow/bool_condition.rs` — E0001 (non-bool condition)
 
-Checks `if (cond)`, `while (cond)`, `do { } while (cond)` have `bool` `cond`. No JavaScript-style truthy coercion (`if (0)`, `if ("")` rejected).
+Checks `if (cond)`, `while (cond)`, `do { } while (cond)`, `for (...; cond; ...)` have a `bool` `cond`. No JavaScript-style truthy coercion: `if (0)` and `if ("")` are rejected. The diagnostic shares E0001 with the generic type-mismatch family — splitting into a dedicated code is intentionally deferred (cf. [`../../errors/catalogue.md`](../../errors/catalogue.md) §"E0001 generic catch-all").
 
-## E0013 — unreachable
+## E0021 — unreachable
 
-If a statement appears after `return` / `throw` / `panic` / an infinite loop with detected unreachable `break`, E0013.
+If a statement appears after `return` / `throw` / a divergent call / an infinite loop without a reachable exit, E0021.
 
 ```axle
 fn process() {
     return;
-    let x = 42;                  // E0013: unreachable
+    let x = 42;                  // E0021: unreachable
 }
 ```
 

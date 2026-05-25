@@ -8,10 +8,10 @@
 `T → T`: trivial, no coercion emitted.
 
 ### Numeric widening
-- `i8 → i16 → i32 → i64`
+- `i8 → i16 → i32 → i64` — sign-extended
 - `f32 → f64`
-- `bool → i32` (sign-extended, **known bug**: `true` sometimes prints `-1`)
-- `char → i32` (codepoint)
+- `bool → i32` — zero-extended (`true` → `1`, `false` → `0`)
+- `char → i32` (codepoint) — zero-extended
 
 No implicit narrowing — `i64 → i32` requires explicit `as`.
 

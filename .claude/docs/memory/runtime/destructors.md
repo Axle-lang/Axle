@@ -16,14 +16,16 @@ class Buffer {
 }
 ```
 
-Auto-invoked before `free` when a `HeapAlloc`/`SharedAlloc` object is released, and before frame pop for `StackAlloc` (drop elaboration partial).
+Auto-invoked at every scope exit by `transforms::cleanup` :
 
-### Limit: arena objects
+- **`HeapShared` binding** → `RefcountDec` ; on `count == 0` the dec branch calls the destructor then `axle_shared_free`.
+- **`HeapAlloc` / `MallocArray`** → `libc::free(ptr)` ; if the type carries a `~Class()`, the destructor fires from the dec branch of an enclosing `Shared<T>` wrapper.
+- **`StackAlloc` of a user class with `~Class()`** → `StackDtor` cleanup kind ; codegen emits a direct `<class>::__dtor(ptr)` at frame pop, no `free` (the alloca is reclaimed by the LLVM frame).
+- **`T[]` with refcounted or destructor-bearing element type** → element walk before `libc::free(arr)` ; each non-null slot is dec'd or destructed individually. See [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md) §"Element cleanup walk".
 
-Arena objects **do not** run their destructor on `axle_arena_reset` — the arena resets blindly. Any class owning an external resource must be:
-- a `Shared<T>` handle (refcount drop branch runs the dtor)
-- explicitly released via `defer ... .close()`
-- not in an arena at all
+### Arena objects
+
+Arena objects **do not** run their destructor on `axle_arena_reset` — the arena resets blindly. `transforms::escape::arena` refuses to promote classes that carry a user destructor for this reason ; they stay on the heap and follow the normal `dtor + free` path. A class owning an external resource (file handle, socket, mutex guard, …) is therefore allocated on the heap or behind `Shared<T>`, never in an arena.
 
 ## `defer`
 
@@ -39,27 +41,21 @@ fn process(path : string) {
 
 ## `try-resources`
 
-Sema accepts and lowers; codegen returns `CodegenError::Unsupported` until real lowering lands. Bodies that don't need resource cleanup compile fine via plain `try`.
+Sema accepts and lowers ; codegen returns `CodegenError::Unsupported` until the resource-cleanup machinery lands. Bodies that do not need it compile fine via plain `try`.
 
-## Drop elaboration (in progress)
+## Cleanup ordering at function exit
 
-A planned **drop elaboration** pass will fold into a single ordered cleanup chain at each exit point:
-- destructor calls per binding
-- `axle_arena_reset`
-- refcount-dec
-- `defer` flushes
+A single chain fires at every function-exit terminator (`Return` / `Throw` / unwind), in this order :
 
-Today those concerns live as ad-hoc emissions in `functions/return_policy.rs` and `EmitState::cleanup_stack`. Unifying is tracked in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md).
+```
+flush_pending_defers         (LIFO over defer_stack)
+  → emit_pending_cleanups    (synchronized unlocks, MutexDestroy, …)
+  → emit_owned_ffi_string_frees
+  → emit_arena_reset_if_used (or reset_to_mark for per-loop scopes)
+  → terminator               (ret / resume)
+```
 
-## Status
-
-- [x] `defer` stack with LIFO flush at `return`
-- [x] Destructors invoked for `HeapAlloc` / `SharedAlloc`
-- [ ] Destructors for `StackAlloc` at frame pop
-- [ ] Destructors for arena objects (impossible by design?)
-- [ ] Destructors for elements of a `User<T>[]` / `Shared<T>[]` — `Free(arr)` is shallow, dtors on the slots never fire. See [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md) §"Refcounted element walk". Sema gates the unsafe shape with `E0512`.
-- [ ] `try-resources` codegen
-- [ ] Unified drop elaboration pass
+`Break` / `Continue` follow the same chain bounded to the enclosing loop's frame. `defer` bodies always fire before any other cleanup at their scope's exit so a `defer free(p)` runs before the `synchronized` unlock that englobes it.
 
 ## See also
 
