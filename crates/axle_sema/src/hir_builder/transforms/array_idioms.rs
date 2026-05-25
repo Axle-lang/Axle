@@ -268,10 +268,18 @@ fn pick_bulk_mode(range: &HirRangeBinary, elem_ty: &HirType) -> ArrayBulkMode {
     let (Some(lo), Some(hi)) = (lo, hi) else {
         return ArrayBulkMode::RuntimeIntrinsic;
     };
-    if hi < lo {
+    // `checked_sub` guards against an `(lo=-1, hi=i64::MAX)` pairing
+    // that overflows i64 in debug builds. Idiomatic Axle ranges are
+    // non-negative and small, but `HirRangeBinary` is permissive
+    // enough at construction that the i64 subtraction could trip
+    // without this guard.
+    let Some(raw_diff) = hi.checked_sub(lo) else {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    };
+    if raw_diff < 0 {
         return ArrayBulkMode::RuntimeIntrinsic;
     }
-    let raw_count = (hi - lo) as u64;
+    let raw_count = raw_diff as u64;
     let count = if range.inclusive {
         raw_count.saturating_add(1)
     } else {
