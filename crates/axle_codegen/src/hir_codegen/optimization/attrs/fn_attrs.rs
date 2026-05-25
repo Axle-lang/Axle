@@ -22,12 +22,7 @@ use axle_hir::{HirBlock, HirFunction, HirStmt, HirStmtKind};
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
 
-/// Body-statement count above which `inlinehint` is **not** emitted.
-/// Picked at the low end of clang's typical "small function" range —
-/// generous enough to cover the bulk of getters / one-liners /
-/// short helpers, conservative enough that LLVM's own cost model
-/// picks up the slack on bigger bodies.
-const INLINE_HINT_STMT_THRESHOLD: usize = 5;
+use axle_common::limits::INLINE_HINT_STMT_THRESHOLD;
 
 /// Apply `inlinehint` (and, in the future, `noinline`) when the
 /// function body matches the corresponding heuristic.

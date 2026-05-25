@@ -48,10 +48,11 @@ pub const CHAR_TO_STRING: &str = "axle_char_to_string";
 // Windows / macOS the runtime falls through to libc.
 pub const HUGE_ALLOC: &str = "__axle_runtime_huge_alloc";
 pub const HUGE_CALLOC: &str = "__axle_runtime_huge_calloc";
-/// Threshold below which `__axle_runtime_huge_alloc` /
-/// `__axle_runtime_huge_calloc` aren't worth using — mmap
-/// rounds up to 2 MiB, which would inflate small allocations.
-pub const HUGE_PAGE_MIN_BYTES: u64 = 2 * 1024 * 1024;
+/// Re-export of the canonical huge-page threshold so call sites
+/// that pull in the ABI module can read it without touching
+/// `axle_common::limits` separately. Source of truth lives in
+/// [`crate::limits::HUGE_PAGE_MIN_BYTES`].
+pub use crate::limits::HUGE_PAGE_MIN_BYTES;
 
 // Memory/ownership functions
 pub const ARENA_ALLOCATE: &str = "axle_arena_allocate";

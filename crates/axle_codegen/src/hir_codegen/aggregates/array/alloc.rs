@@ -17,14 +17,10 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Stack-allocation budget for `T[N](v)` zero-fill / byte-replicable
-/// arrays. 32 KiB is comfortably below every supported target's
-/// default stack (Windows 1 MiB, Linux 8 MiB) even after several
-/// nested frames. Above this we fall through to the heap path.
-const STACK_ALLOC_BYTES_THRESHOLD: u64 = 32 * 1024;
+use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 
 /// Stack-allocation fast path: when `count` and `sizeof(elem)` are
-/// statically known and their product is ≤ `STACK_ALLOC_BYTES_THRESHOLD`,
+/// statically known and their product is ≤ `STACK_ALLOC_BYTES_MAX`,
 /// allocate the buffer via an entry-block `alloca [N x T]` and fill
 /// it with one `@llvm.memset` of the byte-replicable `fill`.
 /// Returns `None` for dynamic counts, oversize requests, or non-
@@ -45,7 +41,7 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
         None => return Ok(None),
     };
     let total = match elem_size.checked_mul(count_const) {
-        Some(t) if t <= STACK_ALLOC_BYTES_THRESHOLD => t,
+        Some(t) if t <= STACK_ALLOC_BYTES_MAX => t,
         _ => return Ok(None),
     };
     // Build `[N x T]` and reserve it in the function's entry block —
