@@ -182,7 +182,14 @@ impl<'a> Walker<'a> {
                 | Some(HirStmtKind::Continue)
         );
 
-        let scope = self.scopes.pop().expect("scope stack is non-empty");
+        let scope = match self.scopes.pop() {
+            Some(s) => s,
+            None => {
+                self.errors
+                    .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span));
+                Vec::new()
+            }
+        };
         if !ends_on_terminator {
             for &local in scope.iter().rev() {
                 let dec = self.mk_dec_stmt(local, block.span);
@@ -202,10 +209,12 @@ impl<'a> Walker<'a> {
                 // (`RefcountDec` / `FreeArray` / `LibcFree`).
                 if let Some(class) = self.stack_alloc_class_with_dtor(&decl) {
                     self.stack_dtor_classes.insert(decl.local, class);
-                    self.scopes
-                        .last_mut()
-                        .expect("scope stack is non-empty")
-                        .push(decl.local);
+                    match self.scopes.last_mut() {
+                        Some(scope) => scope.push(decl.local),
+                        None => self.errors.push(
+                            SemanticError::drop_insertion_scope_imbalance(self.fn_span),
+                        ),
+                    }
                     out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
                     return;
                 }
@@ -231,10 +240,12 @@ impl<'a> Walker<'a> {
                         if let Some(o) = origin {
                             self.owned_origins.insert(o);
                         }
-                        self.scopes
-                            .last_mut()
-                            .expect("scope stack is non-empty")
-                            .push(decl.local);
+                        match self.scopes.last_mut() {
+                            Some(scope) => scope.push(decl.local),
+                            None => self.errors.push(
+                                SemanticError::drop_insertion_scope_imbalance(self.fn_span),
+                            ),
+                        }
                     }
                 }
                 out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
