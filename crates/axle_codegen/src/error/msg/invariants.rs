@@ -145,20 +145,22 @@ pub const SUPER_BASE_MISSING: &str = "super(...) in a class with no base";
 
 // ── `spawn` lowering — see `hir_codegen::concurrency::spawn`.
 
-pub const SPAWN_HANDLE_CLASS_METHOD: &str =
-    "spawn on a stdlib handle-class method is not supported — \
-     call the method outside the spawn and pass the result";
-pub const SPAWN_TARGET_NOT_DIRECT: &str = "spawn supports top-level functions, methods, and \
-     `spawn new Class(args)` — this call shape is not handled";
-pub const SPAWN_HANDLE_CLASS_CTOR: &str = "spawn on a stdlib handle class is not supported — \
-     construct it outside the spawn and pass the handle";
+// The user-facing rejection for these shapes now lives in sema
+// (`checks::unsupported_features`, codes E0710..E0713). Codegen only
+// reaches these constants if a HIR rejected by sema somehow leaks
+// past — surfaced as an internal error so the regression is loud.
+pub const SPAWN_HANDLE_CLASS_METHOD_LEAKED_PAST_SEMA: &str =
+    "internal: spawn on stdlib handle-class method reached codegen — sema E0711 should have rejected it";
+pub const SPAWN_TARGET_NOT_DIRECT_LEAKED_PAST_SEMA: &str =
+    "internal: spawn on a non-direct call target reached codegen — sema E0713 should have rejected it";
+pub const SPAWN_HANDLE_CLASS_CTOR_LEAKED_PAST_SEMA: &str =
+    "internal: spawn on stdlib handle-class constructor reached codegen — sema E0712 should have rejected it";
 pub const SPAWN_CLASS_NO_CTOR: &str = "spawn on a class with no constructor is not supported — \
      default-init isn't defined for concurrent construction";
-pub const SPAWN_NOT_DIRECT_CALL: &str =
-    "spawn expression must be a direct function call or constructor — \
-     closure capture not yet implemented";
-pub const SPAWN_NATIVE_FN: &str = "spawn on a `native` function is not supported — the Rust-side \
-     ABI does not match the thunk's GEP-based unpack convention";
+pub const SPAWN_NOT_DIRECT_CALL_LEAKED_PAST_SEMA: &str =
+    "internal: spawn on a non-call / non-`new` expression reached codegen — sema E0713 should have rejected it";
+pub const SPAWN_NATIVE_FN_LEAKED_PAST_SEMA: &str =
+    "internal: spawn on a `native` function reached codegen — sema E0710 should have rejected it";
 pub const SPAWN_CTOR_CLASS_LOOKUP_MISS: &str =
     "spawn ctor thunk: class id resolves to no HirTypeDef::Class — codegen \
      cannot stamp the __type_id slot without a class layout";

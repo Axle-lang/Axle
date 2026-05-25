@@ -114,6 +114,21 @@ pub enum ErrorCode {
     /// inside a function body) not yet implemented — only nested
     /// `fn` is lifted to a top-level item today.
     E0705,
+    /// `spawn` cannot schedule a `#[axle_native]` function — the
+    /// Rust-side ABI does not match the spawn thunk's argument
+    /// unpack.
+    E0710,
+    /// `spawn` cannot schedule a method on a stdlib handle class
+    /// (the receiver is an i32 registry handle, not a pointer).
+    E0711,
+    /// `spawn new T(...)` is not supported when `T` is a stdlib
+    /// handle class — the i32-handle constructor ABI doesn't match
+    /// the spawn thunk.
+    E0712,
+    /// `spawn` requires a direct function / method call or
+    /// `new ClassName(...)`. Constructor / builtin / lambda / import
+    /// targets are not lowered.
+    E0713,
 }
 
 impl fmt::Display for ErrorCode {

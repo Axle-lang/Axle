@@ -113,24 +113,18 @@ fn resolve_target<'a, 'ctx, 'hir>(
         HirExprKind::Call(call) => {
             let target_fn = match call.target {
                 HirCallTarget::Function(fid) => {
-                    // Native functions have a Rust-side ABI that doesn't
-                    // match the thunk's GEP-based unpack — reject loudly
-                    // instead of producing a thunk that ABI-mismatches at
-                    // runtime.
+                    // Sema's E0710 rejects spawn of a native fn — if it
+                    // reaches us, that's an internal invariant break.
                     if cg.hir.functions[fid.0 as usize].is_native {
-                        return Err(unsupported(msg::SPAWN_NATIVE_FN));
+                        return Err(internal_err(msg::SPAWN_NATIVE_FN_LEAKED_PAST_SEMA));
                     }
                     cg.resolve_function(fid)?
                 }
                 HirCallTarget::Method { class, method } => {
-                    // Stdlib handle classes use a
-                    // distinct i32-handle ABI; their methods take
-                    // the handle as `i32` first arg, not a pointer.
-                    // The thunk's GEP unpack assumes pointer-typed
-                    // receivers, so reject the handle classes
-                    // explicitly with a pointed diagnostic.
+                    // Sema's E0711 rejects spawn of a stdlib handle
+                    // class method.
                     if cg.is_stdlib_handle(class) {
-                        return Err(unsupported(msg::SPAWN_HANDLE_CLASS_METHOD));
+                        return Err(internal_err(msg::SPAWN_HANDLE_CLASS_METHOD_LEAKED_PAST_SEMA));
                     }
                     cg.resolve_method(class, method)?
                 }
@@ -138,7 +132,9 @@ fn resolve_target<'a, 'ctx, 'hir>(
                 | HirCallTarget::Builtin(_)
                 | HirCallTarget::Lambda(_)
                 | HirCallTarget::Import(_) => {
-                    return Err(unsupported(msg::SPAWN_TARGET_NOT_DIRECT));
+                    // Sema's E0713 rejects these call-target shapes
+                    // before they reach codegen.
+                    return Err(internal_err(msg::SPAWN_TARGET_NOT_DIRECT_LEAKED_PAST_SEMA));
                 }
             };
             let arg_llvm_tys = lower_arg_types(cg, &call.args)?;
@@ -153,7 +149,9 @@ fn resolve_target<'a, 'ctx, 'hir>(
         }
         HirExprKind::HeapAlloc(alloc) => {
             if cg.is_stdlib_handle(alloc.ty) {
-                return Err(unsupported(msg::SPAWN_HANDLE_CLASS_CTOR));
+                // Sema's E0712 rejects spawn new T(...) when T is a
+                // stdlib handle class — should never reach here.
+                return Err(internal_err(msg::SPAWN_HANDLE_CLASS_CTOR_LEAKED_PAST_SEMA));
             }
             let struct_ty = cg
                 .mcg
@@ -180,7 +178,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                 },
             ))
         }
-        _ => Err(unsupported(msg::SPAWN_NOT_DIRECT_CALL)),
+        _ => Err(internal_err(msg::SPAWN_NOT_DIRECT_CALL_LEAKED_PAST_SEMA)),
     }
 }
 

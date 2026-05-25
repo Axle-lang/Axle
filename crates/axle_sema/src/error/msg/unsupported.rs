@@ -53,4 +53,36 @@ impl SemanticError {
                 lifted to a top-level item today; nested `class` / \
                 `struct` / `interface` / `enum` are queued."
     );
+
+    def_error!(
+        spawn_native_fn() = E0710,
+        "`spawn` cannot schedule a native function",
+        hint = "Native (`#[axle_native]`) functions use a Rust-side ABI \
+                that doesn't match the spawn thunk's argument unpack. \
+                Wrap the call in an Axle function and `spawn` that wrapper."
+    );
+
+    def_error!(
+        spawn_handle_class_method() = E0711,
+        "`spawn` cannot schedule a method on a stdlib handle class",
+        hint = "Stdlib handle classes use an i32-handle ABI that doesn't \
+                match the spawn thunk's pointer-typed receiver. Wrap the \
+                method call in an Axle function and `spawn` that wrapper."
+    );
+
+    def_error!(
+        spawn_handle_class_ctor() = E0712,
+        "`spawn new T(...)` is not supported when `T` is a stdlib handle class",
+        hint = "Stdlib handle classes are constructed via an i32-handle ABI. \
+                Construct the value on the calling thread, then `spawn` an \
+                Axle function that uses it."
+    );
+
+    def_error!(
+        spawn_target_not_direct() = E0713,
+        "`spawn` requires a direct function / method call or `new ClassName(...)`",
+        hint = "Wrap the expression in an Axle function and `spawn fn(args)`. \
+                Constructor / builtin / lambda / import targets are not \
+                currently lowered by the spawn thunk generator."
+    );
 }
