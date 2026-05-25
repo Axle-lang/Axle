@@ -125,12 +125,12 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             out.push('&');
             write_expr(out, program, inner);
         }
-        HirExprKind::RefcountInc(inner) => {
+        HirExprKind::RefcountInc { inner, .. } => {
             out.push_str("refcount_inc(");
             write_expr(out, program, inner);
             out.push(')');
         }
-        HirExprKind::RefcountDec(inner) => {
+        HirExprKind::RefcountDec { inner, .. } => {
             out.push_str("refcount_dec(");
             write_expr(out, program, inner);
             out.push(')');

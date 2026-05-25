@@ -102,8 +102,12 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             super::mem::malloc_array(cg, &m.elem, &m.count, m.runtime_check)
         }
 
-        HirExprKind::RefcountInc(inner) => super::refcount::refcount_inc(cg, inner),
-        HirExprKind::RefcountDec(inner) => super::refcount::refcount_dec(cg, inner),
+        HirExprKind::RefcountInc { class_id, inner } => {
+            super::refcount::refcount_inc(cg, *class_id, inner)
+        }
+        HirExprKind::RefcountDec { class_id, inner } => {
+            super::refcount::refcount_dec(cg, *class_id, inner)
+        }
         HirExprKind::ShareOwned(inner) => {
             crate::hir_codegen::alloc::transitions::emit_share_owned(cg, inner, &expr.ty)
         }

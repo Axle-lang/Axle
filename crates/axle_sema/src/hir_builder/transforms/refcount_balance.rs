@@ -156,12 +156,16 @@ impl<'a> Walker<'a> {
     }
 
     fn mk_inc_stmt(&mut self, local: LocalId, local_ty: HirType, span: Span) -> HirStmt {
+        let class_id = local_ty.peel_class_id();
         let inner = HirExpr::new(self.fresh_id(), span, local_ty, HirExprKind::Local(local));
         let inc = HirExpr::new(
             self.fresh_id(),
             span,
             HirType::Unit,
-            HirExprKind::RefcountInc(Box::new(inner)),
+            HirExprKind::RefcountInc {
+                class_id,
+                inner: Box::new(inner),
+            },
         );
         HirStmt::new(HirStmtKind::Expression(inc), span)
     }

@@ -238,11 +238,12 @@ fn visit_expr(expr: &mut HirExpr) {
         HirExprKind::Compound(c) => visit_expr(&mut c.value),
         HirExprKind::Deref(inner)
         | HirExprKind::AddrOf(inner)
-        | HirExprKind::RefcountInc(inner)
-        | HirExprKind::RefcountDec(inner)
         | HirExprKind::ShareOwned(inner)
         | HirExprKind::TryUnwrapShared(inner)
         | HirExprKind::Spawn(inner) => visit_expr(inner),
+        HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
+            visit_expr(inner)
+        }
         HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => visit_block(b),
         HirExprKind::If(c) | HirExprKind::Ternary(c) => {
             visit_expr(&mut c.cond);

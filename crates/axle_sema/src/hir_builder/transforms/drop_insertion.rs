@@ -447,11 +447,15 @@ impl<'a> Walker<'a> {
                 span,
             );
         }
+        let class_id = inner.ty.peel_class_id();
         let dec = HirExpr::new(
             self.fresh_id(),
             span,
             HirType::Unit,
-            HirExprKind::RefcountDec(Box::new(inner)),
+            HirExprKind::RefcountDec {
+                class_id,
+                inner: Box::new(inner),
+            },
         );
         HirStmt::new(HirStmtKind::Expression(dec), span)
     }

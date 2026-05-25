@@ -30,10 +30,14 @@ use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, PointerValue};
 use inkwell::IntPredicate;
 
-/// `RefcountInc(e)` — emit `axle_refcount_increment(ptr)` then
-/// return the pointer unchanged.
+/// `RefcountInc { class_id, inner }` — emit
+/// `axle_refcount_increment(ptr)` then return the pointer
+/// unchanged. `class_id` is unused at the inc site (only the dec
+/// site fires the destructor) but kept on the variant for
+/// uniformity with `RefcountDec`.
 pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
+    _class_id: Option<TypeId>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
@@ -45,15 +49,18 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
     Ok(val)
 }
 
-/// `RefcountDec(e)` — emit the conditional drop pattern documented
-/// in the module header. Returns the input pointer unchanged.
+/// `RefcountDec { class_id, inner }` — emit the conditional drop
+/// pattern documented in the module header. `class_id` is read
+/// directly from the HIR variant; the previous codegen-side
+/// `peel_class_id()` call on `inner.ty` is gone.
 pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
+    class_id: Option<TypeId>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
     let ptr = val.expect_pointer("refcount_dec")?;
-    emit_dec_with_drop(cg, ptr, inner.ty.peel_class_id())?;
+    emit_dec_with_drop(cg, ptr, class_id)?;
     Ok(val)
 }
 

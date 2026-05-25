@@ -155,8 +155,8 @@ impl HirExpr {
             | HirExprKind::IncDec(_)
             | HirExprKind::Deref(_)
             | HirExprKind::AddrOf(_)
-            | HirExprKind::RefcountInc(_)
-            | HirExprKind::RefcountDec(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
             | HirExprKind::ShareOwned(_)
             | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::Cast(_)
@@ -218,8 +218,8 @@ impl HirExpr {
             | HirExprKind::IncDec(_)
             | HirExprKind::Deref(_)
             | HirExprKind::AddrOf(_)
-            | HirExprKind::RefcountInc(_)
-            | HirExprKind::RefcountDec(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
             | HirExprKind::ShareOwned(_)
             | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::Cast(_)
@@ -376,11 +376,22 @@ pub enum HirExprKind {
     Deref(Box<HirExpr>),
     AddrOf(Box<HirExpr>),
     /// Compiler-inserted: increment refcount when a `shared<T>` value
-    /// is stored into a collection.
-    RefcountInc(Box<HirExpr>),
+    /// is stored into a collection. `class_id` is the resolved
+    /// `User(class)` peeled from `inner.ty` at construction time;
+    /// `None` when the shared payload has no registered class
+    /// (e.g. primitive-shared, not currently producible). Codegen
+    /// reads the field directly instead of peeling `inner.ty`.
+    RefcountInc {
+        class_id: Option<TypeId>,
+        inner: Box<HirExpr>,
+    },
     /// Compiler-inserted: decrement refcount when a `shared<T>` value
-    /// leaves a collection.
-    RefcountDec(Box<HirExpr>),
+    /// leaves a collection. See [`Self::RefcountInc`] for the
+    /// `class_id` contract.
+    RefcountDec {
+        class_id: Option<TypeId>,
+        inner: Box<HirExpr>,
+    },
     /// `Shared::wrap(own x)` — consume an `own T` allocation and
     /// move its payload into a freshly-allocated refcounted slot
     /// (`axle_shared_alloc(sizeof T)` + memcpy + `libc::free` on

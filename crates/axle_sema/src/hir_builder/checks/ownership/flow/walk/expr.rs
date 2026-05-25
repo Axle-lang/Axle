@@ -35,13 +35,13 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         HirExprKind::IncDec(d) => {
             apply_lvalue_write(&d.target, state);
         }
-        HirExprKind::RefcountInc(inner) => {
+        HirExprKind::RefcountInc { inner, .. } => {
             walk_expr(t, inner, state);
             if let Some(key) = key_of(inner) {
                 *t.retain_counts.entry(key).or_insert(0) += 1;
             }
         }
-        HirExprKind::RefcountDec(inner) => {
+        HirExprKind::RefcountDec { inner, .. } => {
             walk_expr(t, inner, state);
             if let Some(key) = key_of(inner) {
                 *t.release_counts.entry(key).or_insert(0) += 1;

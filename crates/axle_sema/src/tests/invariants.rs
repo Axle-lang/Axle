@@ -389,14 +389,14 @@ where
 
 fn is_refcount_dec_stmt(stmt: &axle_hir::HirStmt) -> bool {
     if let HirStmtKind::Expression(e) = &stmt.kind {
-        return matches!(e.kind, HirExprKind::RefcountDec(_));
+        return matches!(e.kind, HirExprKind::RefcountDec { .. });
     }
     false
 }
 
 fn is_refcount_inc_stmt(stmt: &axle_hir::HirStmt) -> bool {
     if let HirStmtKind::Expression(e) = &stmt.kind {
-        return matches!(e.kind, HirExprKind::RefcountInc(_));
+        return matches!(e.kind, HirExprKind::RefcountInc { .. });
     }
     false
 }
