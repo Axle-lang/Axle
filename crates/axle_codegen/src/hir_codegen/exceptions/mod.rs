@@ -50,23 +50,7 @@ pub(in crate::hir_codegen) use try_catch::lower_try_catch;
 // `unwind::emit_unwind_terminator` is `pub(in crate::hir_codegen)` directly
 // from its defining module; no need to re-export it here.
 
-use axle_hir::{HirProgram, HirType, TypeId};
-
-/// Extract the user `TypeId.0` from a thrown value's HIR type.
-/// Returns `None` for non-class throws (the abort path doesn't
-/// need a class id, and the dispatch chain treats `u32::MAX` as
-/// "doesn't match any catch").
-pub(super) fn static_class_id(ty: &HirType) -> Option<u32> {
-    match ty {
-        HirType::User(id) => Some(id.0),
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner)
-        | HirType::ArenaRef(inner, _)
-        | HirType::Nullable(inner) => static_class_id(inner),
-        _ => None,
-    }
-}
+use axle_hir::{HirProgram, TypeId};
 
 /// `expected` plus every class id whose `base` chain reaches it —
 /// the set a `catch (Expected e)` clause must match against so

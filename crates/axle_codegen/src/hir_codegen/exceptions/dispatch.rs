@@ -65,7 +65,7 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
         // `continue` here would orphan `handler_bbs[i]` in the CFG
         // and the LLVM verifier would reject the module. Surface
         // the breach as an Internal error instead.
-        let Some(expected_id) = super::static_class_id(&catch.exception_type) else {
+        let Some(expected_id) = catch.exception_type.peel_class_id().map(|t| t.0) else {
             return Err(internal_err(msg::CATCH_NON_CLASS_TYPE.to_string()));
         };
         let next_bb = if i + 1 < catches.len() {

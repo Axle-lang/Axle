@@ -24,7 +24,7 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
             )));
         }
     };
-    let class_id = super::static_class_id(&value.ty);
+    let class_id = value.ty.peel_class_id().map(|t| t.0);
 
     if let Some(scope) = cg.state.scopes.try_catch_stack.last().copied() {
         // ── Try-scope dispatch path ──────────────────────────────
