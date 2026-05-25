@@ -113,9 +113,10 @@ impl NonNegCollector {
             }
             HirStmtKind::Synchronized(s) => self.collect_block(&s.body),
             HirStmtKind::Defer(inner) => self.collect_stmt(inner),
-            HirStmtKind::Expression(e) | HirStmtKind::Throw(e) | HirStmtKind::Return(Some(e)) => {
+            HirStmtKind::Expression(e) | HirStmtKind::Return(Some(e)) => {
                 self.collect_expr(e);
             }
+            HirStmtKind::Throw(t) => self.collect_expr(&t.value),
             HirStmtKind::Free(e) | HirStmtKind::StringFree(e) | HirStmtKind::MutexDestroy(e) => {
                 self.collect_expr(e);
             }

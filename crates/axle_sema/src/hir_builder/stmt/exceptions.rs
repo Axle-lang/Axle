@@ -30,7 +30,14 @@ pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hi
         let found = ctx.pretty_type(&v.ty);
         ctx.err(SemanticError::throw_not_throwable(&found, v.span));
     }
-    HirStmt::new(HirStmtKind::Throw(v), span)
+    let thrown_class = v.ty.peel_class_id();
+    HirStmt::new(
+        HirStmtKind::Throw(axle_hir::HirThrowStmt {
+            value: v,
+            thrown_class,
+        }),
+        span,
+    )
 }
 
 pub(crate) fn try_catch(

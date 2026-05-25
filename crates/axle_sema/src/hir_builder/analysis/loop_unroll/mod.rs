@@ -107,9 +107,10 @@ fn annotate_stmt(stmt: &mut HirStmt) {
         }
         HirStmtKind::Synchronized(s) => annotate_block(&mut s.body),
         HirStmtKind::Defer(inner) => annotate_stmt(inner),
-        HirStmtKind::Expression(e) | HirStmtKind::Throw(e) | HirStmtKind::Return(Some(e)) => {
+        HirStmtKind::Expression(e) | HirStmtKind::Return(Some(e)) => {
             annotate_expr(e);
         }
+        HirStmtKind::Throw(t) => annotate_expr(&mut t.value),
         _ => {}
     }
 }

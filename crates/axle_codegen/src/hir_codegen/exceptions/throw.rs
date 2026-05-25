@@ -8,13 +8,14 @@ use super::unwind::emit_unwind_terminator;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
-use axle_hir::{HirExpr, HirType, HirTypeDef};
+use axle_hir::{HirThrowStmt, HirType, HirTypeDef};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
 pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: &HirExpr,
+    throw: &HirThrowStmt,
 ) -> Result<(), CodegenError> {
+    let value = &throw.value;
     let v = cg.lower_expr(value)?;
     let ptr = match v {
         BasicValueEnum::PointerValue(p) => p,
@@ -24,7 +25,7 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
             )));
         }
     };
-    let class_id = value.ty.peel_class_id().map(|t| t.0);
+    let class_id = throw.thrown_class.map(|t| t.0);
 
     if let Some(scope) = cg.state.scopes.try_catch_stack.last().copied() {
         // ── Try-scope dispatch path ──────────────────────────────

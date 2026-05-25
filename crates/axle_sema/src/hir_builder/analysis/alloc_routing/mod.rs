@@ -108,7 +108,7 @@ fn visit_stmt(stmt: &mut HirStmt) {
             visit_block(&mut s.body);
         }
         HirStmtKind::Defer(inner) => visit_stmt(inner),
-        HirStmtKind::Throw(e) => visit_expr(e),
+        HirStmtKind::Throw(t) => visit_expr(&mut t.value),
         HirStmtKind::Free(e)
         | HirStmtKind::StringFree(e)
         | HirStmtKind::MutexDestroy(e) => visit_expr(e),

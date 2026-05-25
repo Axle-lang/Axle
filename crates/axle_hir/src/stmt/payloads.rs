@@ -4,10 +4,22 @@
 
 use super::{HirBlock, HirStmt};
 use crate::expr::{HirExpr, HirRangeBinary};
-use crate::ids::LocalId;
+use crate::ids::{LocalId, TypeId};
 use crate::ty::HirType;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
+
+/// `throw expr;` payload. `thrown_class` is the resolved class id
+/// after sema peels pointer/nullable wrappers off `value.ty` — the
+/// id codegen passes to `__axle_throw`. `None` for non-class throws
+/// (the abort path doesn't need a class id, and the dispatch chain
+/// treats it as "doesn't match any catch"). Sema's `stmt::exceptions`
+/// is the sole writer.
+#[derive(Debug, Clone)]
+pub struct HirThrowStmt {
+    pub value: HirExpr,
+    pub thrown_class: Option<TypeId>,
+}
 
 /// Variable declaration payload — `let` / `const`.
 #[derive(Debug, Clone)]

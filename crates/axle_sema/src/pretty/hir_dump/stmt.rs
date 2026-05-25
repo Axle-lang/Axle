@@ -50,9 +50,9 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
             write_indent(out, indent);
             out.push_str("continue;\n");
         }
-        HirStmtKind::Throw(e) => {
+        HirStmtKind::Throw(throw) => {
             write_indent(out, indent);
-            let _ = writeln!(out, "throw {};", expr_to_str(program, e));
+            let _ = writeln!(out, "throw {};", expr_to_str(program, &throw.value));
         }
         HirStmtKind::TryCatch(t) => write_try_catch(out, program, t, indent),
         HirStmtKind::TryResources(_) => {

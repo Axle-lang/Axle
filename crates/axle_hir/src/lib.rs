@@ -72,8 +72,8 @@ pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,
     HirCatchClause, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern,
     HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSwitchCase, HirSwitchStmt,
-    HirSynchronizedStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl, HirWhileStmt,
-    LoopUnrollDirective, NestedItemRef,
+    HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
+    HirWhileStmt, LoopUnrollDirective, NestedItemRef,
 };
 pub use ty::{ArraySize, FunctionSig, HirType};
 

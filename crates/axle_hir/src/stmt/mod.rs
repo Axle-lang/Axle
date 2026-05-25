@@ -19,8 +19,8 @@ pub use loop_unroll::LoopUnrollDirective;
 pub use payloads::{
     ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirCatchClause, HirDoWhileStmt,
     HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirResourceDecl,
-    HirSuperCall, HirSwitchCase, HirSwitchStmt, HirSynchronizedStmt, HirTryCatchStmt,
-    HirTryResourcesStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
+    HirSuperCall, HirSwitchCase, HirSwitchStmt, HirSynchronizedStmt, HirThrowStmt,
+    HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
 };
 
 use crate::expr::HirExpr;
@@ -149,7 +149,7 @@ pub enum HirStmtKind {
     Continue,
 
     /// `throw expr;`.
-    Throw(HirExpr),
+    Throw(HirThrowStmt),
 
     /// `try { try_block } catch(T e) { body } …`.
     TryCatch(HirTryCatchStmt),

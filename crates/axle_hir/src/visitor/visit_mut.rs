@@ -158,7 +158,7 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
             }
         }
         HirStmtKind::Break | HirStmtKind::Continue | HirStmtKind::Unset(_) => {}
-        HirStmtKind::Throw(e) => v.visit_expr(e),
+        HirStmtKind::Throw(t) => v.visit_expr(&mut t.value),
         HirStmtKind::TryCatch(tc) => {
             v.visit_block(&mut tc.try_block);
             for clause in tc.catches.iter_mut() {

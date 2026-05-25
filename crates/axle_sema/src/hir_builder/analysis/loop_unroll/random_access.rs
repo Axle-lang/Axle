@@ -84,7 +84,8 @@ fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>, written: &mut HashSet<u
         }
         HirStmtKind::Block(b) => collect_block(b, indexed, written),
         HirStmtKind::Return(Some(e)) => collect_expr(e, indexed, written),
-        HirStmtKind::Throw(e) | HirStmtKind::Free(e) => collect_expr(e, indexed, written),
+        HirStmtKind::Throw(t) => collect_expr(&t.value, indexed, written),
+        HirStmtKind::Free(e) => collect_expr(e, indexed, written),
         _ => {}
     }
 }

@@ -68,10 +68,10 @@ impl Walker<'_> {
                 self.emit_exit_decs(out, &referenced, span);
                 out.push(HirStmt::new(HirStmtKind::Return(expr), span));
             }
-            HirStmtKind::Throw(expr) => {
-                let referenced = collect_locals(&expr);
+            HirStmtKind::Throw(throw) => {
+                let referenced = collect_locals(&throw.value);
                 self.emit_exit_decs(out, &referenced, span);
-                out.push(HirStmt::new(HirStmtKind::Throw(expr), span));
+                out.push(HirStmt::new(HirStmtKind::Throw(throw), span));
             }
             HirStmtKind::If(mut s) => {
                 self.walk_block(&mut s.then_block);

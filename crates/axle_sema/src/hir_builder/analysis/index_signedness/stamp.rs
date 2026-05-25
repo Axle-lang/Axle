@@ -80,7 +80,8 @@ fn stamp_stmt(stmt: &mut HirStmt, nonneg: &HashSet<LocalId>) {
         }
         HirStmtKind::Synchronized(s) => stamp_block(&mut s.body, nonneg),
         HirStmtKind::Defer(inner) => stamp_stmt(inner, nonneg),
-        HirStmtKind::Expression(e) | HirStmtKind::Throw(e) => stamp_expr(e, nonneg),
+        HirStmtKind::Expression(e) => stamp_expr(e, nonneg),
+        HirStmtKind::Throw(t) => stamp_expr(&mut t.value, nonneg),
         HirStmtKind::Free(e) | HirStmtKind::StringFree(e) | HirStmtKind::MutexDestroy(e) => {
             stamp_expr(e, nonneg);
         }

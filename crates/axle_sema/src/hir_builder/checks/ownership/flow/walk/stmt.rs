@@ -123,7 +123,7 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         //     `defer` fires at scope exit, so consumes inside it
         //     must not leak into the rest of the enclosing block.
         HirStmtKind::Break | HirStmtKind::Continue => {} // no binding observed
-        HirStmtKind::Throw(e) => walk_expr(t, e, state),
+        HirStmtKind::Throw(thr) => walk_expr(t, &thr.value, state),
         HirStmtKind::TryCatch(tc) => {
             let entry = state.clone();
             let mut try_state = entry.clone();

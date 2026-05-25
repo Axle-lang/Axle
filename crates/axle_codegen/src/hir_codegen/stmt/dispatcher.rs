@@ -128,7 +128,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             default,
         }) => super::switch_stmt::lower_switch(cg, value, cases, default.as_ref()),
 
-        HirStmtKind::Throw(e) => super::exceptions::lower_throw(cg, e),
+        HirStmtKind::Throw(t) => super::exceptions::lower_throw(cg, t),
         HirStmtKind::Free(e) => super::free_stmt::lower_free(cg, e),
         HirStmtKind::FreeArray {
             ptr,

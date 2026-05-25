@@ -310,7 +310,13 @@ mod tests {
             HirExprKind::IntLiteral(0),
         );
         let body = HirBlock::new(
-            vec![HirStmt::new(HirStmtKind::Throw(throw_expr), Span::dummy())],
+            vec![HirStmt::new(
+                HirStmtKind::Throw(axle_hir::HirThrowStmt {
+                    value: throw_expr,
+                    thrown_class: None,
+                }),
+                Span::dummy(),
+            )],
             Span::dummy(),
         );
         p.push_function(dummy_fn("direct_throw", body, vec![]));

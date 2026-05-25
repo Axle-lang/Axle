@@ -96,7 +96,8 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
         // (OutOfMemoryError, StackOverflowError) are unchecked
         // per the standard rules. Walks the base chain of the throw
         // expression to decide which family applies.
-        if let HirStmtKind::Throw(e) = &stmt.kind {
+        if let HirStmtKind::Throw(t) = &stmt.kind {
+            let e = &t.value;
             let chain = self.thrown_name_chain(&e.ty);
             if !self.type_is_throwable(&e.ty) {
                 let name = chain.first().cloned().unwrap_or_default();

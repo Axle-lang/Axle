@@ -135,7 +135,8 @@ impl<'a> HirVisit for FrameWalker<'a> {
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
-            HirStmtKind::Return(Some(e)) | HirStmtKind::Throw(e) => self.mark_frame(e),
+            HirStmtKind::Return(Some(e)) => self.mark_frame(e),
+            HirStmtKind::Throw(t) => self.mark_frame(&t.value),
             HirStmtKind::SuperCall(sc) => {
                 for a in &sc.args {
                     self.mark_frame(a);
