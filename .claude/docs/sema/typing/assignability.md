@@ -45,6 +45,14 @@ take the wider. Returns `None` when neither operand is numeric (e.g.
 `bool + i32` or `string + i32` — those go through dedicated paths
 such as `StringifyAndConcat`).
 
+The resolved common type is stamped on the binary node itself —
+`HirArithBinary::unified_ty` and `HirCmpBinary::unified_ty` — so
+codegen reads the field directly. Earlier revisions kept a
+`promote_pair` mirror in `axle_codegen::expr::numeric` that
+re-derived the same answer at emit time ; sema is now the sole
+writer and codegen emits `sext` / `zext` / `fpext` / `trunc` based
+solely on `unified_ty` vs the operand type.
+
 ## See also
 
 - [`nullable-narrowing.md`](nullable-narrowing.md) — flow tracking for `T?`
