@@ -8,6 +8,7 @@ use super::call_target::HirLValue;
 use super::HirExpr;
 use crate::ids::{ArenaId, TypeId};
 use crate::ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
+use crate::program::{HirAllocStrategy, MallocRuntimeCheck};
 use crate::ty::HirType;
 use axle_diagnostics::Span;
 
@@ -26,6 +27,12 @@ pub struct HirFieldInit {
 pub struct HirAllocation {
     pub ty: TypeId,
     pub args: Vec<HirExpr>,
+    /// Routing strategy finalised by
+    /// `axle_sema::hir_builder::analysis::alloc_routing`. Codegen
+    /// dispatches on the variant; the default
+    /// [`HirAllocStrategy::LibcMalloc`] is overridden by sema for
+    /// every reachable allocation site.
+    pub strategy: HirAllocStrategy,
 }
 
 /// Payload for `ArenaAlloc` — like `HirAllocation` plus the arena
@@ -35,6 +42,9 @@ pub struct HirArenaAllocation {
     pub ty: TypeId,
     pub args: Vec<HirExpr>,
     pub arena: ArenaId,
+    /// Always [`HirAllocStrategy::ArenaBump`]. The field exists so
+    /// codegen reads every allocation variant the same way.
+    pub strategy: HirAllocStrategy,
 }
 
 /// Eager arithmetic binary operator payload.
@@ -181,6 +191,13 @@ pub struct HirUnaryExpr {
 pub struct HirMallocArray {
     pub elem: HirType,
     pub count: Box<HirExpr>,
+    /// Routing strategy finalised by
+    /// `axle_sema::hir_builder::analysis::alloc_routing::decide_malloc_array`.
+    pub strategy: HirAllocStrategy,
+    /// Whether codegen must emit a runtime guard on `count`. Sema
+    /// downgrades to [`MallocRuntimeCheck::None`] when `count` is
+    /// provably positive.
+    pub runtime_check: MallocRuntimeCheck,
 }
 
 /// `expr as T` — type cast payload.

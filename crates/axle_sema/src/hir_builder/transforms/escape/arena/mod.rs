@@ -123,7 +123,11 @@ mod tests {
             HirNodeId::new(id),
             sp(),
             HirType::HeapOwned(Box::new(HirType::User(ty))),
-            HirExprKind::HeapAlloc(HirAllocation { ty, args: vec![] }),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty,
+                args: vec![],
+                strategy: axle_hir::HirAllocStrategy::default(),
+            }),
         )
     }
 

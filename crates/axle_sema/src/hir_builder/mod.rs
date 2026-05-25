@@ -356,6 +356,15 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // `HirForInStmt::…` so codegen can pick the increment-folded
         // vs dedicated `update_bb` shape without re-walking the body.
         analysis::loop_shape::run(&mut ctx.program);
+        // Per-allocation-site tier decision — populates
+        // `HirAllocation::strategy`, `HirArenaAllocation::strategy`,
+        // `HirMallocArray::{strategy, runtime_check}` and
+        // `HirExprKind::ArrayRepeat::strategy` so codegen dispatches
+        // on the variant instead of re-running the codegen-side
+        // size/threshold waterfall. Must run after `uninit_alloc`
+        // (the transforms phase) so the classifier sees the final
+        // `ArrayRepeat.uninit_ok` value.
+        analysis::alloc_routing::run(&mut ctx.program);
         // Per-loop arena-scope classification — stamps
         // `arena_per_iteration = true` on loop variants whose body
         // allocates into the arena without leaking refs past the

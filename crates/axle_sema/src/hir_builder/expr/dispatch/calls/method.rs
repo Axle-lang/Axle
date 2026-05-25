@@ -270,6 +270,7 @@ fn static_method_call(
             HirExprKind::HeapAlloc(axle_hir::HirAllocation {
                 ty: class_id,
                 args: Vec::new(),
+                strategy: axle_hir::HirAllocStrategy::default(),
             }),
         );
         std::iter::once(receiver).chain(user_hir_args).collect()

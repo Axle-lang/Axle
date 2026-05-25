@@ -1,90 +1,83 @@
-//! `T[count]` / `T[count](value)` orchestrator — dispatches between
-//! the stack-alloc, calloc, malloc, and huge-alloc fast paths and
-//! drives the fill phase.
+//! `T[count]` / `T[count](value)` orchestrator — dispatches on the
+//! sema-stamped [`HirAllocStrategy`] to the matching emission path.
+//!
+//! The decision (stack / calloc / malloc / huge-alloc tier) was
+//! lifted out of codegen by
+//! `axle_sema::hir_builder::analysis::alloc_routing`. Codegen is now
+//! a transcripteur: it matches on the variant and emits the
+//! corresponding LLVM IR sequence.
 
-use axle_hir::HirExpr;
+use axle_hir::{HirAllocStrategy, HirExpr};
 use inkwell::values::BasicValueEnum;
 
 use super::alloc::{malloc_array_buffer, try_calloc_buffer, try_stack_alloc_buffer};
 use super::fill::{byte_replicable_fill_byte, fill_heap_buffer_with};
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 
-/// `T[count]` / `T[count](value)` lowering. The parser normalised the
-/// surface form so we always have a concrete `value` expression
-/// alongside the count. The result is `HeapOwned<T>` so large arrays
-/// (`boolean[2_000_000]`) live on the heap rather than burning the
-/// caller's stack frame; sema already enforced the count is a
-/// non-negative integer literal, so the runtime just has to malloc,
-/// fill, and hand back the heap pointer.
+/// `T[count]` / `T[count](value)` lowering. Reads the
+/// sema-finalised `strategy` and routes to the matching emitter.
 ///
-/// `uninit_ok = true` is set by the sema `uninit_alloc` transform
-/// when the array is provably overwritten in full immediately after
-/// creation (the canonical `let arr = T[N]; for (i of 0..N) arr[i] = …;`
-/// shape). In that case we drop the zero-fill entirely and emit
-/// `malloc` — the user's loop is the real initialiser, the calloc
-/// `memset(0)` would be wasted bandwidth (40 Mo per `i32[10_000_000]`).
+/// `uninit_ok = true` means sema has proved the fresh buffer is
+/// overwritten in full before any read; the fill is skipped.
 pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: &HirExpr,
     count: &HirExpr,
     uninit_ok: bool,
+    strategy: HirAllocStrategy,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&value.ty)?;
     let count_v = cg.lower_expr(count)?.into_int_value();
-    // Lower the fill value once and decide between three emission
-    // paths depending on its bit pattern:
-    //
-    //   - all-zero bytes  → `calloc(count, sizeof(elem))` when
-    //     `count` and `sizeof(elem)` are statically known. One
-    //     libc call replaces malloc + memset and skips zero-fill
-    //     entirely on calloc-from-mmap pages.
-    //   - byte-replicable → `malloc(N) + memset(buf, byte, N)`,
-    //     same as the previous fast path.
-    //   - non-replicable  → `malloc(N) + open-coded loop store`.
-    //
-    // The `uninit_ok` short-circuit kicks in before any of those:
-    // sema certified that no read of the buffer can observe the
-    // initial bit pattern, so we skip both the zero-fill and the
-    // open-coded loop and return the raw malloc'd pointer.
     let v_raw = cg.lower_expr(value)?;
     let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
+
+    // `uninit_ok` always short-circuits to a raw malloc/huge_alloc:
+    // the user's loop is the real initialiser, no fill needed.
     if uninit_ok {
         let buffer = malloc_array_buffer(cg, elem_storage_ty, count_v)?;
         return Ok(buffer.into());
     }
-    let fill_byte = byte_replicable_fill_byte(cg, v);
-    let is_zero_fill = fill_byte
-        .and_then(|b| b.get_zero_extended_constant())
-        .map(|b| b == 0)
-        .unwrap_or(false);
-    // Stack-allocation fast path: byte-replicable fills under
-    // `STACK_ALLOC_BYTES_THRESHOLD` skip the heap entirely. An entry-
-    // block alloca + `@llvm.memset` is faster than `@calloc` /
-    // `@malloc` + `@llvm.memset` because:
-    //   - no syscall (mmap / sbrk in libc),
-    //   - no page fault on first touch (stack pages are pre-faulted
-    //     by the program loader / earlier frames),
-    //   - the alloca lives in the entry block so LLVM's `mem2reg` /
-    //     `sroa` can promote individual slots to registers when the
-    //     access pattern is small and predictable.
-    // Skipped on non-zero replicable fills + small enough sizes —
-    // the codegen for those was already going through libc calloc/
-    // malloc anyway, and the threshold keeps the stack frame growth
-    // bounded so this never starves a recursive caller.
-    if let Some(byte) = fill_byte {
-        if let Some(buffer) =
-            try_stack_alloc_buffer(cg, elem_storage_ty, count_v, byte, is_zero_fill)?
-        {
-            return Ok(buffer.into());
+
+    match strategy {
+        HirAllocStrategy::StackAlloca => {
+            let byte = byte_replicable_fill_byte(cg, v).ok_or_else(|| {
+                internal_err(msg::ARRAY_REPEAT_STACK_ALLOCA_NON_REPLICABLE_FILL)
+            })?;
+            let is_zero_fill = byte
+                .get_zero_extended_constant()
+                .map(|b| b == 0)
+                .unwrap_or(false);
+            let buffer =
+                try_stack_alloc_buffer(cg, elem_storage_ty, count_v, byte, is_zero_fill)?
+                    .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_STACK_ALLOCA_FAILED))?;
+            Ok(buffer.into())
+        }
+        HirAllocStrategy::LibcCalloc | HirAllocStrategy::HugeCalloc => {
+            // try_calloc_buffer internally routes between libc calloc
+            // and huge_calloc on the same threshold sema used, so it
+            // produces the matching call.
+            let buffer = try_calloc_buffer(cg, elem_storage_ty, count_v)?
+                .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_CALLOC_FAILED))?;
+            Ok(buffer.into())
+        }
+        HirAllocStrategy::LibcMalloc | HirAllocStrategy::HugeAlloc => {
+            // malloc_array_buffer internally routes between
+            // malloc and huge_alloc on the same threshold sema used.
+            let buffer = malloc_array_buffer(cg, elem_storage_ty, count_v)?;
+            let fill_byte = byte_replicable_fill_byte(cg, v);
+            fill_heap_buffer_with(cg, buffer, elem_storage_ty, count_v, v, fill_byte)?;
+            Ok(buffer.into())
+        }
+        // ArrayRepeat does not produce SharedAlloc / ArenaBump /
+        // StdlibFfiHandle today — sema would never stamp those on a
+        // T[count] expression. Treat them as internal errors so a
+        // regression is caught loudly rather than silently producing
+        // the wrong tier.
+        HirAllocStrategy::SharedAlloc
+        | HirAllocStrategy::ArenaBump
+        | HirAllocStrategy::StdlibFfiHandle => {
+            Err(internal_err(msg::ARRAY_REPEAT_UNEXPECTED_STRATEGY))
         }
     }
-    if is_zero_fill {
-        if let Some(buffer) = try_calloc_buffer(cg, elem_storage_ty, count_v)? {
-            return Ok(buffer.into());
-        }
-    }
-    let buffer = malloc_array_buffer(cg, elem_storage_ty, count_v)?;
-    fill_heap_buffer_with(cg, buffer, elem_storage_ty, count_v, v, fill_byte)?;
-    Ok(buffer.into())
 }

@@ -54,7 +54,7 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
         }
 
         let old = std::mem::replace(&mut expr.kind, HirExprKind::Error);
-        if let HirExprKind::HeapAlloc(HirAllocation { ty, args }) = old {
+        if let HirExprKind::HeapAlloc(HirAllocation { ty, args, .. }) = old {
             expr.kind = HirExprKind::ArenaAlloc(HirArenaAllocation {
                 ty,
                 args,
@@ -62,6 +62,7 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
                 // the `arena` field, matches the existing
                 // `arena_allocate` lowering at allocation.rs:113.
                 arena: ArenaId::new(0),
+                strategy: axle_hir::HirAllocStrategy::ArenaBump,
             });
             // Type annotation stays as the original `HeapOwned<T>`
             // — codegen dispatches on `kind`, not `ty`, mirroring

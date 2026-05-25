@@ -206,6 +206,14 @@ pub const FILL_HEAP_BUFFER_UNSIZED_ELEMENT: &str =
 
 pub const MALLOC_RETURNED_NO_VALUE: &str = "malloc returned no value";
 pub const CALLOC_RETURNED_NO_VALUE: &str = "calloc returned no value";
+pub const ARRAY_REPEAT_STACK_ALLOCA_NON_REPLICABLE_FILL: &str =
+    "array_repeat: sema picked StackAlloca but the lowered fill is not byte-replicable";
+pub const ARRAY_REPEAT_STACK_ALLOCA_FAILED: &str =
+    "array_repeat: sema picked StackAlloca but try_stack_alloc_buffer rejected the count/size";
+pub const ARRAY_REPEAT_CALLOC_FAILED: &str =
+    "array_repeat: sema picked LibcCalloc/HugeCalloc but try_calloc_buffer rejected the count/size";
+pub const ARRAY_REPEAT_UNEXPECTED_STRATEGY: &str =
+    "array_repeat: sema stamped a strategy variant that cannot occur on an ArrayRepeat node";
 pub const ARENA_INLINE_SLOW_VOID: &str =
     "axle_arena_alloc_slow callsite produced no basic value (signature mismatch in slow-path declaration)";
 pub const ARENA_INLINE_NO_INSERT_BLOCK: &str =

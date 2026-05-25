@@ -63,9 +63,9 @@ pub mod pattern;
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    FpMode, HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal, HirInterfaceMethod,
-    HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, InlineHint, ParamAbiAttrs,
-    SlotClass,
+    FpMode, HirAllocStrategy, HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal,
+    HirInterfaceMethod, HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, InlineHint,
+    MallocRuntimeCheck, ParamAbiAttrs, SlotClass,
 };
 pub use stmt::{
     ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock, HirCatchClause,

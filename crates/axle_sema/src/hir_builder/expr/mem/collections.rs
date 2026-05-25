@@ -113,6 +113,7 @@ pub(crate) fn array_repeat(
             value: Box::new(hir_value),
             count: Box::new(hir_count),
             uninit_ok: false,
+            strategy: axle_hir::HirAllocStrategy::default(),
         },
     )
 }

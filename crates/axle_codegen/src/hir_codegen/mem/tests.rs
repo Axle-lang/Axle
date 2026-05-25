@@ -160,6 +160,7 @@ fn heap_alloc_invokes_registered_constructor() {
         HirExprKind::HeapAlloc(axle_hir::HirAllocation {
             ty: box_id,
             args: vec![int(7)],
+            strategy: axle_hir::HirAllocStrategy::default(),
         }),
     );
     let make = HirFunction {
@@ -197,6 +198,11 @@ fn malloc_array_lowers_to_heap_not_stack() {
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
             elem: HirType::I32,
             count: Box::new(int(16)),
+            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+            // Literal-positive count: sema's alloc_routing would
+            // stamp `None`; the test bypasses the analysis pass so
+            // we mirror the decision here.
+            runtime_check: axle_hir::MallocRuntimeCheck::None,
         }),
     );
     let f = HirFunction {
@@ -304,6 +310,8 @@ fn heap_ptr_load_is_cached_within_block() {
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
             elem: HirType::I32,
             count: Box::new(int(2)),
+            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+            runtime_check: axle_hir::MallocRuntimeCheck::None,
         }),
     );
     let read = |i: i64| -> HirExpr {

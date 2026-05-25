@@ -113,6 +113,7 @@ mod tests {
             kind_ctor(HirAllocation {
                 ty: TypeId::new(0),
                 args: vec![],
+                strategy: crate::HirAllocStrategy::default(),
             }),
         )
     }

@@ -21,6 +21,7 @@
 //! Adding a new transform that inserts statements: land it in
 //! `super::transforms`, not here.
 
+pub mod alloc_routing;
 pub mod arena_usage;
 pub mod ctor_init;
 pub mod ffi_string_ownership;

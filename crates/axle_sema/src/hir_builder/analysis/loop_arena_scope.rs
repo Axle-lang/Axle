@@ -330,6 +330,7 @@ mod tests {
                 ty: TypeId::new(0),
                 args: vec![],
                 arena: ArenaId::new(0),
+                strategy: axle_hir::HirAllocStrategy::ArenaBump,
             }),
             HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
         )

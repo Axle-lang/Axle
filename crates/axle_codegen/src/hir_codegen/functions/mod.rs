@@ -120,6 +120,7 @@ mod tests {
                 ty,
                 arena: arena_id,
                 args: vec![],
+                strategy: axle_hir::HirAllocStrategy::ArenaBump,
             }),
         );
         let body = HirBlock::new(

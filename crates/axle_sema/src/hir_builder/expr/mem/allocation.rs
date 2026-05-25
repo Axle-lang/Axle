@@ -23,8 +23,8 @@ use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    naming, ArenaId, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirFieldInit,
-    HirStructInit, HirType, TypeId,
+    naming, ArenaId, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
+    HirFieldInit, HirStructInit, HirType, TypeId,
 };
 
 /// Shape of a named-class allocation — selects the outer HIR type
@@ -91,6 +91,7 @@ fn lower_named_alloc(
                 HirExprKind::SharedAlloc(HirAllocation {
                     ty: ty_id,
                     args: hir_args,
+                    strategy: HirAllocStrategy::default(),
                 }),
             )
         }
@@ -113,6 +114,7 @@ fn lower_named_alloc(
                     HirExprKind::HeapAlloc(HirAllocation {
                         ty: ty_id,
                         args: hir_args,
+                        strategy: HirAllocStrategy::default(),
                     }),
                 );
             }
@@ -123,6 +125,7 @@ fn lower_named_alloc(
                 HirExprKind::HeapAlloc(HirAllocation {
                     ty: ty_id,
                     args: hir_args,
+                    strategy: HirAllocStrategy::default(),
                 }),
             )
         }
@@ -133,6 +136,7 @@ fn lower_named_alloc(
                 ty: ty_id,
                 args: hir_args,
                 arena: ArenaId::new(0),
+                strategy: HirAllocStrategy::ArenaBump,
             }),
         ),
     }
@@ -292,6 +296,8 @@ pub(crate) fn malloc(
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
             elem,
             count: Box::new(count_hir),
+            strategy: HirAllocStrategy::default(),
+            runtime_check: axle_hir::MallocRuntimeCheck::default(),
         }),
     )
 }

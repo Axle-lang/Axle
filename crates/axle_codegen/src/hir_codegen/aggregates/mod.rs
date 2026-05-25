@@ -222,7 +222,12 @@ mod tests {
 
     /// Helper: build a single-statement function `fn mk(): HeapOwned<T>
     /// { return T[count](value); }` and return its compiled module IR.
-    fn compile_repeat_ir(elem_ty: HirType, value: HirExprKind, count: i64) -> String {
+    fn compile_repeat_ir(
+        elem_ty: HirType,
+        value: HirExprKind,
+        count: i64,
+        strategy: axle_hir::HirAllocStrategy,
+    ) -> String {
         let count_e = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -238,6 +243,7 @@ mod tests {
                 value: Box::new(value_e),
                 count: Box::new(count_e),
                 uninit_ok: false,
+                strategy,
             },
         );
         let f = HirFunction {
@@ -268,7 +274,12 @@ mod tests {
     /// individual slots when access pattern allows.
     #[test]
     fn array_repeat_zero_init_small_uses_stack_alloca() {
-        let ir = compile_repeat_ir(HirType::Bool, HirExprKind::BoolLiteral(false), 500);
+        let ir = compile_repeat_ir(
+            HirType::Bool,
+            HirExprKind::BoolLiteral(false),
+            500,
+            axle_hir::HirAllocStrategy::StackAlloca,
+        );
         assert!(
             ir.contains("alloca [500 x i8]"),
             "small zero-fill must alloca [N x T] — IR was:\n{}",
@@ -292,7 +303,12 @@ mod tests {
     /// 40 KiB → above the 32 KiB stack budget.
     #[test]
     fn array_repeat_zero_init_large_uses_calloc() {
-        let ir = compile_repeat_ir(HirType::Bool, HirExprKind::BoolLiteral(false), 40_000);
+        let ir = compile_repeat_ir(
+            HirType::Bool,
+            HirExprKind::BoolLiteral(false),
+            40_000,
+            axle_hir::HirAllocStrategy::LibcCalloc,
+        );
         assert!(
             ir.contains("@calloc"),
             "large zero-fill must lower to calloc — IR was:\n{}",

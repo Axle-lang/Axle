@@ -17,7 +17,11 @@ fn heap_node(id: u32, ty: TypeId) -> HirExpr {
         HirNodeId::new(id),
         sp(),
         HirType::HeapOwned(Box::new(HirType::User(ty))),
-        HirExprKind::HeapAlloc(axle_hir::HirAllocation { ty, args: vec![] }),
+        HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            ty,
+            args: vec![],
+            strategy: axle_hir::HirAllocStrategy::default(),
+        }),
     )
 }
 

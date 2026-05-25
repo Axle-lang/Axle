@@ -96,6 +96,7 @@ mod tests {
                 ty: TypeId::new(0),
                 args: vec![],
                 arena: axle_hir::ArenaId::new(0),
+                strategy: axle_hir::HirAllocStrategy::ArenaBump,
             }),
         );
         let body = HirBlock::new(

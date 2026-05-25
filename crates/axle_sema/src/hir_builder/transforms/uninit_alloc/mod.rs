@@ -139,6 +139,7 @@ mod tests {
                 value: Box::new(lit_int(0)),
                 count: Box::new(lit_int(count)),
                 uninit_ok: false,
+                strategy: axle_hir::HirAllocStrategy::default(),
             },
         )
     }

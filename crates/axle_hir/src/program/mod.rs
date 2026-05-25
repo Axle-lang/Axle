@@ -11,6 +11,7 @@
 //! re-exported here so the historical
 //! `use axle_hir::program::HirFunction` paths keep working.
 
+mod alloc_strategy;
 mod binding;
 mod function;
 #[cfg(debug_assertions)]
@@ -18,6 +19,7 @@ mod invariants;
 mod queries;
 mod type_def;
 
+pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use binding::{HirLocal, HirParameter, ParamAbiAttrs, SlotClass};
 pub use function::{FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint};
 pub use type_def::{HirEnumVariant, HirField, HirGlobal, HirInterfaceMethod, HirTypeDef};

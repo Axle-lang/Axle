@@ -333,6 +333,10 @@ pub enum HirExprKind {
         value: Box<HirExpr>,
         count: Box<HirExpr>,
         uninit_ok: bool,
+        /// Routing strategy finalised by
+        /// `axle_sema::hir_builder::analysis::alloc_routing::decide_array_repeat`.
+        /// Codegen dispatches the alloc + fill emission on this variant.
+        strategy: crate::HirAllocStrategy,
     },
     /// `(a, b)` tuple literal.
     TupleInit(Vec<HirExpr>),

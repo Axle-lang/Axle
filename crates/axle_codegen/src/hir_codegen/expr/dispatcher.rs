@@ -79,7 +79,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             value,
             count,
             uninit_ok,
-        } => super::aggregates::array_repeat(cg, value, count, *uninit_ok),
+            strategy,
+        } => super::aggregates::array_repeat(cg, value, count, *uninit_ok, *strategy),
         HirExprKind::This => super::aggregates::this_expr(cg, &expr.ty),
         HirExprKind::ScopedPath { namespace, name } => {
             super::aggregates::scoped_path(cg, *namespace, name)
@@ -97,7 +98,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::StackAlloc(a) => super::allocation::stack_alloc(cg, a.ty, &a.args),
         HirExprKind::ArenaAlloc(a) => super::allocation::arena_alloc(cg, a.ty, &a.args),
         HirExprKind::SharedAlloc(a) => super::allocation::shared_alloc(cg, a.ty, &a.args),
-        HirExprKind::MallocArray(m) => super::mem::malloc_array(cg, &m.elem, &m.count),
+        HirExprKind::MallocArray(m) => {
+            super::mem::malloc_array(cg, &m.elem, &m.count, m.runtime_check)
+        }
 
         HirExprKind::RefcountInc(inner) => super::refcount::refcount_inc(cg, inner),
         HirExprKind::RefcountDec(inner) => super::refcount::refcount_dec(cg, inner),
