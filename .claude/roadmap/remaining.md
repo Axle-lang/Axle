@@ -81,25 +81,14 @@ that still need investigation or are dependent on bigger fixes:
   ABI for `execute(task: Runnable)` — both gated on lambdas
   (§3.5).
 
-- **`Defer` walker treats body as non-deferred (sprint-02
-  AUDIT_BUGS BUG-003).** Sema walks `HirStmtKind::Defer.body` in the
-  enclosing scope's state instead of deferring it; false E0501 "use
-  after consume" when body consumes `x` and `x` is used post-defer.
-  Fix in `checks/ownership/flow/walk/stmt.rs`.
-
-- **Refcount imbalance diagnostics non-deterministic (sprint-02
-  AUDIT_BUGS BUG-002).** `emit_refcount_imbalance` unions HashSet
-  keys → iteration order varies between runs. Switch to `BTreeSet`
-  or explicit `(span.start, code)` sort to honour the determinism
-  invariant.
-
-- **`axle_mutex_destroy` codegen cabling missing (sprint-01
-  MEMORY H-01).** Runtime FFI exists ; codegen never emits the
-  call at lock-owner scope-exit, so the `KEYS` HashMap grows
-  unbounded over a program's lifetime. The
-  `ctx::cleanup_chain` scaffolding now drops both
-  `AxleString` and `Shared<T>` at scope-exit ; mutexes are a
-  third resource to plumb into the same chain.
+- **`axle_mutex_destroy` codegen cabling missing.** Runtime FFI
+  + `HirStmtKind::MutexDestroy` variant + codegen lowering all
+  exist ; the cleanup-pass producer side (recognising a binding
+  whose lifetime owns a mutex slot) is the open hook. No user
+  surface today produces such bindings — `synchronized (lock)`
+  operates on stable globals or struct fields, so the runtime
+  registry doesn't grow under current programs. Will require
+  wiring once a stdlib `Mutex<T>` user API lands.
 
 - **Exception payload heap cleanup for subclass layouts > base
   size (sprint-01 MEMORY G-01).** Today every native throw shares
@@ -315,84 +304,6 @@ landing (§11.4).
 ---
 
 ## 5. Sema work
-
-### 5.0 `Shared<T>` aliasing — `RefcountInc` on copy
-
-`transforms::drop_insertion` inserts a `RefcountDec` at scope-exit
-for every `HeapShared` binding; codegen branches on the runtime's
-`i32` return to emit the dtor + `axle_shared_free` when the count
-hits zero. The remaining gap is aliasing: `let q = p` on a
-`Shared<T>` binding doesn't yet insert a `RefcountInc` at the
-alias site, so the per-scope dec would drop the count below the
-actual reachable references.
-
-To wire it:
-
-1. Walk every `HirStmtKind::VariableDecl` whose init reads a
-   `HeapShared` binding (Local/Param read on the rhs) and whose
-   `decl.ty` is also `HeapShared`. Insert
-   `HirExprKind::RefcountInc(Local(src))` as a side-effect before
-   the decl (or fold into the init expression).
-2. Same for assignment statements and function-call argument
-   passing where the callee param is `HeapShared`.
-3. `BindingState::LiveShared` is reserved in
-   `checks/ownership/flow/state.rs` for the future link with the
-   flow walker.
-
-Until this lands, aliasing a `Shared<T>` binding triggers a UAF
-at the dec site (count drops to zero while the alias is still
-live). Programs using `Shared<T>` without aliasing are unaffected.
-
-### 5.0a `Shared<T>[]` — element walk before `Free(arr)` + per-store refcount hooks
-
-`transforms::drop_insertion::mk_dec_stmt` emits a shallow
-`HirStmtKind::Free(local)` for any `HirType::Array { Dynamic, .. }`
-regardless of `elem`. The codegen `Free` lowering
-(`alloc/free.rs`) calls libc `free(ptr)` with no per-slot walk, so
-each non-null `HeapShared` slot orphans its allocation (refcount
-never reaches zero, dtor never runs, payload + 16 B header leak).
-Independently, `arr[i] = x` lowers through
-`assignment/assign.rs::lower_assign` with a plain `typed_store`,
-no `RefcountInc` on the new value and no `RefcountDec` on the
-slot's prior value.
-
-Both gaps must close together — a walker added without store-side
-hooks would dec below zero on a slot that was rebound after init.
-
-To wire:
-
-1. Extend `drop_insertion::mk_dec_stmt` (or split off a sibling
-   helper) so that `Array { Dynamic, elem }` with a refcounted
-   `elem` (peel through `HeapShared` / `HeapOwned`-with-dtor) emits
-   a slot-iteration `for i in 0..len { if arr[i] != null { dec } }`
-   ahead of the `Free`. Mirror the loop in codegen's `lower_free`.
-2. Extend `assignment/assign.rs::lower_assign` to insert
-   `RefcountDec(load(target))` before the store and
-   `RefcountInc(value)` after, when the target lvalue is an
-   `Index { base : T[], elem }` with refcounted `elem`. Same
-   shape as the planned shared-binding `let` hooks (5.0).
-3. Lift the sema `E0512` gate from
-   `hir_builder/expr/mem/allocation.rs::malloc` once both passes
-   land and a `tests/samples/run_pass/memory/shared_array.axle`
-   round-trips without leaks under valgrind.
-
-Spec: `.claude/docs/memory/tiers/dynamic-arrays.md`
-§"Refcounted element walk" + §"Refcount on element assignment".
-
-### 5.0b `drop_insertion` origin-map — double-free on `let a : T[] = b`
-
-`drop_insertion` tracks per-binding ownership, not per-allocation
-origin. So `let alias : T[] = buf` on a dynamic array makes both
-`buf` and `alias` get a `Free(...)` at scope exit; the first frees
-the libc slot and the second use-after-frees it (allocator-
-dependent abort).
-
-Fix: collapse aliasing bindings onto a single cleanup site via an
-origin map (mirroring `transforms::escape::collector`). Until it
-lands, sema would gate `let a : T[] = b` with a dedicated code.
-No production stdlib / test code hits the shape yet.
-
-Spec: `.claude/docs/memory/tiers/dynamic-arrays.md` §"Aliasing".
 
 ### 5.1 Module-qualified import access
 
