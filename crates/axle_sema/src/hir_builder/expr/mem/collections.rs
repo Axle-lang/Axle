@@ -118,11 +118,7 @@ pub(crate) fn array_repeat(
     )
 }
 
-/// Stack promotion thresholds for `T[N]`. `count <= 64` keeps the
-/// at-sema-time clone overhead bounded; `bytes <= 512` keeps the
-/// stack frame growth predictable across nested calls.
-const STACK_ARRAY_MAX_COUNT: u64 = 64;
-const STACK_ARRAY_BYTES_THRESHOLD: u64 = 512;
+use axle_common::limits::{STACK_ARRAY_BYTES_THRESHOLD, STACK_ARRAY_MAX_COUNT};
 
 /// Byte size of a primitive HIR type, or `None` for anything we
 /// can't size without running codegen's `HirTypeMapper`. Returning

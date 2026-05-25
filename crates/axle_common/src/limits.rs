@@ -37,3 +37,14 @@ pub const MEMCPY_INLINE_MAX_BYTES: u64 = 64;
 /// threshold the inline decision falls back to `InlineHint::None`
 /// and LLVM's cost model takes over.
 pub const INLINE_HINT_STMT_THRESHOLD: usize = 5;
+
+/// Maximum count `N` for sema to stack-promote a `T[N]` literal in
+/// `expr::mem::collections`. Pairs with
+/// [`STACK_ARRAY_BYTES_THRESHOLD`] : both gates must hold. Bounds the
+/// at-sema-time clone overhead under a synthesised stack initialiser.
+pub const STACK_ARRAY_MAX_COUNT: u64 = 64;
+
+/// Byte budget for a stack-promoted `T[N]` literal. Pairs with
+/// [`STACK_ARRAY_MAX_COUNT`]. Keeps the synthesised stack frame
+/// growth predictable across nested calls.
+pub const STACK_ARRAY_BYTES_THRESHOLD: u64 = 512;
