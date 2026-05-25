@@ -330,6 +330,40 @@ class HashMap<K, V> {
         throw new NoSuchElementException();
     }
 
+    // Single-probe variant of `get` — returns `defaultValue` on miss
+    // instead of throwing. Matches Java's `Map.getOrDefault` shape so
+    // hot-path lookup loops can avoid the `containsKey + get` double
+    // probe (the only safe way to use `get` without catching the
+    // exception). Algorithm body is identical to `get` ; the only
+    // difference is the miss branch.
+    fn getOrDefault(key : K, defaultValue : V) : V {
+        let h : i64 = hash_key(key);
+        let h2_i : i32 = (h & 127) as i32;
+        let h2 : i8 = h2_i as i8;
+        let h1 : i64 = h >> 7;
+        let pos : i64 = h1 & this.mask;
+        let needle : i8x16 = simd_splat_i8x16(h2 as i32);
+        let empty_needle : i8x16 = simd_splat_i8x16(-128);
+        let probed : i64 = 0;
+        while (probed < this.cap) {
+            let group : i8x16 = simd_load_i8x16(this.meta, pos);
+            let match_mask : i32 =
+                simd_movemask_i8x16(simd_eq_i8x16(group, needle));
+            while (match_mask != 0) {
+                let lane : i64 = (cttz_i32(match_mask)) as i64;
+                let slot : i64 = (pos + lane) & this.mask;
+                if (this.keys[slot] == key) { return this.values[slot]; }
+                match_mask = match_mask & (match_mask - 1);
+            }
+            let empty_mask : i32 =
+                simd_movemask_i8x16(simd_eq_i8x16(group, empty_needle));
+            if (empty_mask != 0) { return defaultValue; }
+            pos = (pos + 16) & this.mask;
+            probed = probed + 16;
+        }
+        return defaultValue;
+    }
+
     fn remove(key : K) : boolean {
         let h : i64 = hash_key(key);
         let h2_i : i32 = (h & 127) as i32;

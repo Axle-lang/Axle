@@ -13,8 +13,9 @@
 //   2. 500,000 inserts into a HashMap<string, i64> using keys
 //      drawn from that pool by a deterministic LCG (heavy
 //      overwrite + rehash pressure).
-//   3. 500,000 guarded lookups (containsKey + get) accumulating
-//      a checksum that the printed output exposes.
+//   3. 500,000 single-probe lookups via `getOrDefault(k, 0)`,
+//      matching the `if let Some(v) = m.get(&k)` shape of the
+//      Rust reference (one hash probe per iteration).
 //
 // 4× smaller than `hashmap_int` because string hashing /
 // equality is intrinsically ~4× more work per op vs i64 (Rust
@@ -27,7 +28,7 @@
 use std::collections::HashMap;
 use std::text::boxing::Long;
 
-fn main() : i32 throws NoSuchElementException {
+fn main() : i32 {
     let inserts  : i64 = 500000;
     let lookups  : i64 = 500000;
     let keyspace : i64 = 200000;
@@ -56,9 +57,7 @@ fn main() : i32 throws NoSuchElementException {
     let j : i64 = 0;
     while (j < lookups) {
         let k : string = keys[j % keyspace];
-        if (m.containsKey(k)) {
-            sum = sum + m.get(k);
-        }
+        sum = sum + m.getOrDefault(k, 0);
         j = j + 1;
     }
 
