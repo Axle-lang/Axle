@@ -67,6 +67,15 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         if l.owns_ffi_string {
             emit.state.bindings.owned_ffi_string_locals.insert(l.id.0);
         }
+        // Sema's `var_decl::lower` peeked the constant element count
+        // of `T[N]` / `T[N](v)` / `malloc<T>(N)` initialisers and
+        // stamped it on `HirLocal::static_buf_count`. Mirror it onto
+        // the per-fn EmitState so `mem::index` reads a single
+        // HashMap lookup. Codegen no longer runs its own
+        // `static_array_count` helper.
+        if let Some(n) = l.static_buf_count {
+            emit.state.bindings.heap_buf_sizes.insert(l.id.0, n);
+        }
     }
     // The "function uses arena" decision is precomputed by sema's
     // `analysis::arena_usage::compute` and stored on

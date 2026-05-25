@@ -126,8 +126,7 @@ mod tests {
             name: format!("f{}", id),
             ty: HirType::Future(Box::new(HirType::I32)),
             span: sp(),
-            slot_class: axle_hir::SlotClass::default(),
-            owns_ffi_string: false,
+            ..Default::default()
         }
     }
 

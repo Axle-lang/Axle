@@ -113,4 +113,32 @@ pub struct HirLocal {
     /// function exit. Populated by
     /// `analysis::ffi_string_ownership::compute`.
     pub owns_ffi_string: bool,
+    /// `Some(N)` when the local was initialised by a `T[N]` /
+    /// `T[N](v)` / `malloc<T>(N)` expression with a constant `N`.
+    /// Codegen uses this to emit typed `[N x T]` GEPs that preserve
+    /// the static size info for LLVM's SCEV / IndVarSimplify.
+    /// Populated by `axle_sema::hir_builder::stmt::var_decl` at
+    /// lowering time. `None` for dynamic / non-array initialisers.
+    pub static_buf_count: Option<u64>,
+    /// `true` when sema has proved every value this local can carry
+    /// is ≥ 0 — typically the induction variable of a `for-of` over
+    /// a non-negative range. Codegen uses this to pick `zext` (vs
+    /// `sext`) when widening the local before a GEP index. Populated
+    /// by `analysis::index_signedness`.
+    pub known_nonneg: bool,
+}
+
+impl Default for HirLocal {
+    fn default() -> Self {
+        Self {
+            id: LocalId::new(0),
+            name: String::new(),
+            ty: HirType::default(),
+            span: Span::dummy(),
+            slot_class: SlotClass::default(),
+            owns_ffi_string: false,
+            static_buf_count: None,
+            known_nonneg: false,
+        }
+    }
 }

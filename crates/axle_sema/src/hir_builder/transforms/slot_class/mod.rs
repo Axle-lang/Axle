@@ -223,6 +223,8 @@ mod tests {
             span: Span::dummy(),
             slot_class: SlotClass::default(),
             owns_ffi_string: false,
+            static_buf_count: None,
+            known_nonneg: false,
         });
         annotate_function(&mut f);
         assert_eq!(f.locals[0].slot_class, SlotClass::Direct);
@@ -318,6 +320,8 @@ mod tests {
             span: Span::dummy(),
             slot_class: SlotClass::default(),
             owns_ffi_string: false,
+            static_buf_count: None,
+            known_nonneg: false,
         });
         annotate_function(&mut f);
         assert_eq!(f.locals[0].slot_class, SlotClass::Alloca);

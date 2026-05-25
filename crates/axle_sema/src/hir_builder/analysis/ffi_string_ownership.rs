@@ -232,8 +232,7 @@ mod tests {
             name: format!("l{}", id),
             ty,
             span: sp(),
-            slot_class: SlotClass::default(),
-            owns_ffi_string: false,
+            ..Default::default()
         }
     }
 
