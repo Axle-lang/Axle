@@ -10,15 +10,14 @@
 //!   - `HashSet<T>`    → `Mutex<HashSet<S>>` for hashable T; f64
 //!     falls back to `Mutex<Vec<S>>` (linear scan) so the FFI
 //!     surface stays uniform across the four mono dimensions.
-//!   - `HashMap<K, V>` → `Mutex<HashMap<KS, VS>>`. K ∈ {i32, i64,
-//!     string}; f64 keys are intentionally not provided
-//!     (NaN-equality + precision footguns).
+//!
+//! `HashMap<K, V>` is pure Axle (SwissTable in
+//! `crates/axle_stdlib/axle/collections/collections.axle`) and
+//! therefore not present here.
 //!
 //! Split into per-collection submodules:
 //! * [`arraylist`] — ArrayList<T> × {i32, i64, f64, string}
 //! * [`hashset`]   — HashSet<T> × {i32, i64, string} + f64 fallback
-//! * [`hashmap`]   — HashMap<K, V> × 3 K dims × 4 V dims = 12
 
 mod arraylist;
-mod hashmap;
 mod hashset;

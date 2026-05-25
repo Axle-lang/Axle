@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// HashMap<string, i64> stress test — exercises the stdlib's pure-Axle
+// SwissTable on the string-key path (`hash_key(string)` → ahash
+// via the runtime).
+//
+// Workload :
+//   1. Pre-allocate `keyspace` string keys via `Long.toString(i)`
+//      so the put/get loop measures the HashMap algorithm, not
+//      string allocation. (Without precompute, the FFI-returned
+//      `AxleString` buffers leak — `axle_string_free` codegen
+//      emission is still pending — and `Long.toString` dominates
+//      the timing on both Axle and JVM.)
+//   2. 500,000 inserts into a HashMap<string, i64> using keys
+//      drawn from that pool by a deterministic LCG (heavy
+//      overwrite + rehash pressure).
+//   3. 500,000 guarded lookups (containsKey + get) accumulating
+//      a checksum that the printed output exposes.
+//
+// 4× smaller than `hashmap_int` because string hashing /
+// equality is intrinsically ~4× more work per op vs i64 (Rust
+// hashbrown shows the same ratio).
+//
+// The two printed lines (live size, checksum) are byte-identical
+// across `hashmap_string.cpp` / `hashmap_string.rs` so
+// `axle bench --compare cpp,rust` can cross-validate.
+
+use std::collections::HashMap;
+use std::text::boxing::Long;
+
+fn main() : i32 throws NoSuchElementException {
+    let inserts  : i64 = 500000;
+    let lookups  : i64 = 500000;
+    let keyspace : i64 = 200000;
+
+    // Pre-allocate the key pool — one string per (0..keyspace).
+    let keys : string[] = malloc<string>(keyspace);
+    let p : i64 = 0;
+    while (p < keyspace) {
+        keys[p] = Long.toString(p);
+        p = p + 1;
+    }
+
+    let m : HashMap<string, i64> = new HashMap<string, i64>();
+
+    let seed : i64 = 12345;
+    let i : i64 = 0;
+    while (i < inserts) {
+        seed = (seed * 48271) % 2147483647;
+        let key : string = keys[seed % keyspace];
+        let val : i64 = seed % 100000;
+        m.put(key, val);
+        i = i + 1;
+    }
+
+    let sum : i64 = 0;
+    let j : i64 = 0;
+    while (j < lookups) {
+        let k : string = keys[j % keyspace];
+        if (m.containsKey(k)) {
+            sum = sum + m.get(k);
+        }
+        j = j + 1;
+    }
+
+    Console.println(m.size());
+    Console.println(sum);
+    return 0;
+}

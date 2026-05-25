@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// Phase 1 : `fnv1aBytes` is now pure Axle. Validates byte-iteration
+// + cross-module FFI (`__stringLength` / `__stringByteAt` bound via
+// `@link_name`).
+
+use std::text::hashing::fnv1aBytes;
+use std::text::hashing::djb2Bytes;
+
+fn main() : i32 {
+    // FNV-1a 64 of "a" is 0xaf63dc4c8601ec8c.
+    //              = -5808556873153909620 as signed i64
+    let h1 : i64 = fnv1aBytes("a");
+    if (h1 != -5808556873153909620) { return 1; }
+
+    // FNV-1a 64 of "" is the offset = 0xcbf29ce484222325.
+    //                = -3750763034362895579 as signed i64
+    let h2 : i64 = fnv1aBytes("");
+    if (h2 != -3750763034362895579) { return 2; }
+
+    // djb2 of "foo" / "bar" must differ.
+    let a : i64 = djb2Bytes("foo");
+    let b : i64 = djb2Bytes("bar");
+    if (a == b) { return 3; }
+
+    // Determinism.
+    if (fnv1aBytes("axle") != fnv1aBytes("axle")) { return 4; }
+
+    return 0;
+}

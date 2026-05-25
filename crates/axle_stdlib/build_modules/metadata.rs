@@ -16,6 +16,7 @@ use std::path::PathBuf;
 /// `axle_cli` embeds the bincode blob.
 pub(crate) fn build_stdlib_metadata(
     compiled: &[(String, axle_hir::HirProgram, super::ModuleThrows)],
+    own_by_module: &std::collections::HashMap<String, super::ModuleOwnNames>,
 ) -> axle_hir::stdlib_metadata::StdlibMetadata {
     use axle_hir::stdlib_metadata::{
         HirClassExport, HirFieldExport, HirFunctionExport, HirInterfaceExport,
@@ -26,10 +27,31 @@ pub(crate) fn build_stdlib_metadata(
     use std::collections::HashMap;
 
     let mut modules = Vec::with_capacity(compiled.len());
+    // Empty fallback for modules that declare nothing (e.g. utility
+    // modules whose entire surface is `@link_name` FFI). `is_own_*`
+    // closures below use it to mean "drop everything synthesised by
+    // sema into this module's HIR".
+    let empty_own = super::ModuleOwnNames::default();
     for (path, hir, throws_by_fn) in compiled {
+        let own = own_by_module.get(path).unwrap_or(&empty_own);
+        // A function belongs to this module iff its (pre-mangling)
+        // HIR name appears in the AST. Class-method names mangle to
+        // `Class.method` in the HIR; free fn names stay bare. Names
+        // already mangled with the FFI prefix come from sema
+        // synthesising a sibling-module class — drop them, the real
+        // declaration owns the symbol elsewhere.
+        let is_own_fn = |hir_name: &str| -> bool {
+            if hir_name.starts_with(axle_common::abi::stdlib_symbol::PREFIX) {
+                return false;
+            }
+            own.functions.contains(hir_name)
+        };
+        let is_own_class = |name: &str| -> bool { own.classes.contains(name) };
+        let is_own_interface = |name: &str| -> bool { own.interfaces.contains(name) };
         let functions: Vec<HirFunctionExport> = hir
             .functions
             .iter()
+            .filter(|f| is_own_fn(&f.name))
             .map(|f| HirFunctionExport {
                 name: f.name.clone(),
                 params: f
@@ -50,7 +72,9 @@ pub(crate) fn build_stdlib_metadata(
                 // declared `throws` contract alive for `may_throw`.
                 throws: throws_by_fn.get(&f.name).cloned().unwrap_or_default(),
                 is_native: f.is_native,
+                is_static: matches!(f.kind, axle_hir::HirFunctionKind::StaticMethod { .. }),
                 ffi_symbol: Some(f.name.clone()),
+                link_name: f.link_name.clone(),
                 visibility: Visibility::Public,
             })
             .collect();
@@ -74,7 +98,7 @@ pub(crate) fn build_stdlib_metadata(
                     methods,
                     type_params,
                     ..
-                } => {
+                } if is_own_class(name) => {
                     let export_fields: Vec<HirFieldExport> = fields
                         .iter()
                         .map(|f| HirFieldExport {
@@ -155,7 +179,8 @@ pub(crate) fn build_stdlib_metadata(
                         generic_params: type_params.clone(),
                     })
                 }
-                HirTypeDef::Struct { .. }
+                HirTypeDef::Class { .. }
+                | HirTypeDef::Struct { .. }
                 | HirTypeDef::Enum { .. }
                 | HirTypeDef::Interface { .. }
                 | HirTypeDef::Alias { .. } => None,
@@ -173,7 +198,7 @@ pub(crate) fn build_stdlib_metadata(
                     name,
                     methods,
                     extends,
-                } => {
+                } if is_own_interface(name) => {
                     let method_exports: Vec<HirInterfaceMethodExport> = methods
                         .iter()
                         .map(|m| HirInterfaceMethodExport {
@@ -344,6 +369,8 @@ fn hir_type_to_ref_with_hir(
         T::Range(inner) => R::Range(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::Future(inner) => R::Future(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::AsyncFuture(inner) => R::AsyncFuture(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::Ptr(None) => R::Ptr(None),
+        T::Ptr(Some(inner)) => R::Ptr(Some(Box::new(hir_type_to_ref_with_hir(hir, inner)))),
         other => hir_type_to_ref(other),
     }
 }
@@ -386,6 +413,8 @@ fn hir_type_to_ref(ty: &axle_hir::HirType) -> axle_hir::stdlib_metadata::HirType
         T::Range(inner) => R::Range(Box::new(hir_type_to_ref(inner))),
         T::Future(inner) => R::Future(Box::new(hir_type_to_ref(inner))),
         T::AsyncFuture(inner) => R::AsyncFuture(Box::new(hir_type_to_ref(inner))),
+        T::Ptr(None) => R::Ptr(None),
+        T::Ptr(Some(inner)) => R::Ptr(Some(Box::new(hir_type_to_ref(inner)))),
         // `User(TypeId)` loses its numeric id at the serialization
         // boundary — the id is session-local — and `Function`
         // signatures are represented structurally elsewhere.

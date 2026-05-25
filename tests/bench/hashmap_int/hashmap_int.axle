@@ -1,15 +1,19 @@
 // EXPECTED_EXIT: 0
-// Intensive HashMap benchmark — shared logic with hashmap_intensive.cpp
-// and hashmap_intensive.rs (run via `axle bench --compare cpp,rust`).
+// HashMap<i64, i64> stress test — exercises the stdlib's pure-Axle
+// SwissTable on the integer-key path (`hash_key(i64)` → inline
+// SplitMix64 with the process-random seed).
 //
-// Workload:
-//   1. 2,000,000 inserts into a HashMap<i64, i64>, keys drawn from an
-//      800k space by a deterministic LCG (heavy overwrite + rehash
-//      pressure, ~800k live entries).
+// Workload :
+//   1. 2,000,000 inserts into a HashMap<i64, i64>; keys drawn from
+//      an 800k space by a deterministic LCG (heavy overwrite +
+//      rehash pressure, ~800k live entries at end).
 //   2. 2,000,000 guarded lookups (containsKey + get) accumulating a
-//      checksum.
-// The two printed lines (live size, checksum) must be byte-identical
-// across all three languages — that is what `axle bench` cross-checks.
+//      checksum that the printed output exposes to keep optimisers
+//      from collapsing the loop.
+//
+// The two printed lines (live size, checksum) are byte-identical
+// across `hashmap_int.cpp` / `hashmap_int.rs` so
+// `axle bench --compare cpp,rust` can cross-validate.
 
 use std::collections::HashMap;
 
@@ -40,7 +44,7 @@ fn main() : i32 throws NoSuchElementException {
         j = j + 1;
     }
 
-    Console.printlnI64(m.size());
-    Console.printlnI64(sum);
+    Console.println(m.size());
+    Console.println(sum);
     return 0;
 }

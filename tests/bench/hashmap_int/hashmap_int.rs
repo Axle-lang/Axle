@@ -1,7 +1,3 @@
-// Intensive HashMap benchmark — Rust reference variant.
-// Shared logic with hashmap_intensive.axle / hashmap_intensive.cpp.
-// See the .axle file for the workload description.
-
 use std::collections::HashMap;
 
 fn main() {

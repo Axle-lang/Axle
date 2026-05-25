@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// Phase 1 migration : `hashCombine` is now pure Axle (Boost mixer).
+// End-to-end smoke that the stdlib bitcode pipeline carries
+// Axle-defined free fn bodies through to the user binary.
+
+use std::text::hashing::hashCombine;
+
+fn main() : i32 {
+    let h : i64 = hashCombine(1, 2);
+    // Deterministic — verify against Rust impl :
+    // (1) ^ (2 + 0x9e3779b9 + (1<<6) + (1>>2))
+    //   = 1 ^ (2 + 2654435769 + 64 + 0)
+    //   = 1 ^ 2654435835
+    //   = 2654435834
+    if (h != 2654435834) { return 1; }
+    // Symmetry break: combine(2,1) != combine(1,2)
+    let h2 : i64 = hashCombine(2, 1);
+    if (h == h2) { return 2; }
+    return 0;
+}
