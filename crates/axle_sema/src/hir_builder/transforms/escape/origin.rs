@@ -31,7 +31,7 @@ use std::collections::HashMap;
 /// Which `HirExprKind::*Alloc` variants count as origin nodes for
 /// the consuming pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum OriginVariants {
+pub(in crate::hir_builder::transforms) enum OriginVariants {
     /// Stack promotion pass — only `HeapAlloc` is a recognisable
     /// origin ; the other allocation variants do not appear in the
     /// HIR yet at this stage.
@@ -46,7 +46,7 @@ pub(super) enum OriginVariants {
 ///
 /// Build once with [`OriginMap::build`] ; query as many times as
 /// needed through [`OriginMap::resolve`].
-pub(super) struct OriginMap {
+pub(in crate::hir_builder::transforms) struct OriginMap {
     origins: HashMap<u32, HirNodeId>,
     variants: OriginVariants,
 }
@@ -54,7 +54,7 @@ pub(super) struct OriginMap {
 impl OriginMap {
     /// Walk `block` and record the origin of every `VariableDecl`
     /// whose init resolves to a recognised alloc node.
-    pub(super) fn build(block: &HirBlock, variants: OriginVariants) -> Self {
+    pub(in crate::hir_builder::transforms) fn build(block: &HirBlock, variants: OriginVariants) -> Self {
         let mut m = OriginMap {
             origins: HashMap::new(),
             variants,
@@ -67,20 +67,20 @@ impl OriginMap {
     /// Returns the alloc `HirNodeId` the binding ultimately points
     /// at, or `None` when the binding was initialised from a value
     /// expression that does not lead back to an alloc.
-    pub(super) fn lookup_local(&self, local_id: u32) -> Option<HirNodeId> {
+    pub(in crate::hir_builder::transforms) fn lookup_local(&self, local_id: u32) -> Option<HirNodeId> {
         self.origins.get(&local_id).copied()
     }
 
     /// `true` when `local_id` was recorded as pointing at a known
     /// alloc origin.
-    pub(super) fn contains_local(&self, local_id: u32) -> bool {
+    pub(in crate::hir_builder::transforms) fn contains_local(&self, local_id: u32) -> bool {
         self.origins.contains_key(&local_id)
     }
 
     /// Iterator over every `(local_id, origin)` pair the map carries.
     /// The arena frame-escape fixpoint uses this to propagate
     /// container escape through local-receiver writes.
-    pub(super) fn iter_locals(&self) -> impl Iterator<Item = (u32, HirNodeId)> + '_ {
+    pub(in crate::hir_builder::transforms) fn iter_locals(&self) -> impl Iterator<Item = (u32, HirNodeId)> + '_ {
         self.origins.iter().map(|(id, origin)| (*id, *origin))
     }
 
@@ -89,7 +89,7 @@ impl OriginMap {
     /// `Field` / `SafeField` / `Index` / `Deref` / `AddrOf` chains.
     /// Returns `None` when the chain bottoms out on a value
     /// expression with no recognisable alloc origin.
-    pub(super) fn resolve(&self, expr: &HirExpr) -> Option<HirNodeId> {
+    pub(in crate::hir_builder::transforms) fn resolve(&self, expr: &HirExpr) -> Option<HirNodeId> {
         match &expr.kind {
             HirExprKind::HeapAlloc(_) => Some(expr.id),
             HirExprKind::StackAlloc(_)

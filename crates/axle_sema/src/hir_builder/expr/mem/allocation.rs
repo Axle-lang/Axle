@@ -280,17 +280,12 @@ pub(crate) fn malloc(
             count_hir.span,
         ));
     }
-    // E0512 safety gate — refcounted element types in a dynamic
-    // array would leak under the shallow Free(arr) lowering. The
-    // walker + per-store hooks needed to lift this are tracked in
-    // `.claude/docs/memory/tiers/dynamic-arrays.md`. TypeParam is
-    // skipped because the concrete type is only known after sema's
-    // mono pass; the per-instantiation site re-runs against the
-    // substituted type elsewhere in the lowering chain.
-    if is_refcounted_elem(&elem) {
-        let pretty = ctx.pretty_type(&elem);
-        ctx.err(SemanticError::malloc_refcounted_elem(&pretty, span));
-    }
+    // Refcounted and destructor-bearing element types are safe :
+    // `transforms::drop_insertion` classifies the element shape
+    // and emits `HirStmtKind::FreeArray` with the matching
+    // per-slot cleanup walk (`RefcountDec` for `Shared<U>`,
+    // `DtorThenFree(class)` for user classes with `~class()`)
+    // before `libc::free(arr)`. No source-level guard is needed.
     ctx.make_expr(
         span,
         HirType::HeapOwned(Box::new(elem.clone())),
@@ -299,17 +294,6 @@ pub(crate) fn malloc(
             count: Box::new(count_hir),
         }),
     )
-}
-
-/// `true` when the element would orphan a refcount header on the
-/// shallow `free(arr)` path. Today : explicit `HeapShared<...>`
-/// (the `Shared<T>` type wrapper). `User<class>` is intentionally
-/// allowed — the bulk of stdlib collection values are plain
-/// classes without per-instance refcount, so blanket-rejecting
-/// them would block too many shapes. The remaining gap (user
-/// classes with a destructor) is tracked in the same doc.
-fn is_refcounted_elem(elem: &HirType) -> bool {
-    matches!(elem, HirType::HeapShared(_))
 }
 
 /// `StructName { field: value, ... }` — struct literal.

@@ -24,6 +24,26 @@ use crate::expr::HirExpr;
 use crate::ids::{LocalId, TypeId};
 use axle_diagnostics::Span;
 
+/// Per-element cleanup discriminator for [`HirStmtKind::FreeArray`].
+///
+/// Sema's cleanup classifier picks one variant per `T[]` binding at
+/// scope exit based on the element type. Codegen consumes the
+/// discriminator in `alloc::array_free::lower_free_array` to emit
+/// the matching per-slot LLVM IR.
+#[derive(Debug, Clone)]
+pub enum ArrayElementCleanup {
+    /// POD element type — slot release is a no-op, only the array
+    /// buffer is freed.
+    None,
+    /// `Shared<T>` element — `axle_refcount_decrement(slot)` runs
+    /// on every non-null slot before the buffer is freed.
+    RefcountDec,
+    /// User class with `~Class()` — the destructor is called on
+    /// every non-null slot, followed by `libc::free(slot)`, before
+    /// the buffer is freed.
+    DtorThenFree(TypeId),
+}
+
 /// A sequence of statements — the body of a function, block
 /// expression, `if`-branch, loop body, etc.
 ///
@@ -144,18 +164,14 @@ pub enum HirStmtKind {
     Free(HirExpr),
 
     /// Compiler-inserted release of a dynamic-array buffer with an
-    /// optional per-element cleanup walk. `element_cleanup`, when
-    /// present, is emitted as a `for-i in 0..len` loop **before**
-    /// `libc::free(ptr)` so refcounted / destructor-bearing element
-    /// types release their per-slot allocation before the array
-    /// buffer is freed. When `element_cleanup` is `None` the
-    /// behaviour collapses to a plain `libc::free(ptr)` (same as
-    /// [`Self::Free`]) — the variant carries the option so codegen
-    /// dispatches uniformly on one statement shape regardless of
-    /// element type.
+    /// optional per-element cleanup walk. When `element_cleanup` is
+    /// not [`ArrayElementCleanup::None`], codegen emits a
+    /// `for-i in 0..len` loop **before** `libc::free(ptr)` so the
+    /// refcount header or destructor of every non-null slot runs
+    /// before the buffer is freed.
     FreeArray {
         ptr: HirExpr,
-        element_cleanup: Option<Box<HirBlock>>,
+        element_cleanup: ArrayElementCleanup,
     },
 
     /// Compiler-inserted release of an owned `AxleString` buffer

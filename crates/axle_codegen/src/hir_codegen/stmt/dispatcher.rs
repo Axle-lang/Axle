@@ -170,11 +170,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirStmtKind::FreeArray {
             ptr,
             element_cleanup,
-        } => crate::hir_codegen::alloc::array_free::lower_free_array(
-            cg,
-            ptr,
-            element_cleanup.as_deref(),
-        ),
+        } => crate::hir_codegen::alloc::array_free::lower_free_array(cg, ptr, element_cleanup),
         HirStmtKind::StringFree(e) => lower_string_free(cg, e),
         HirStmtKind::MutexDestroy(e) => lower_mutex_destroy(cg, e),
         HirStmtKind::StackDtor { class, ptr } => lower_stack_dtor(cg, *class, ptr),

@@ -36,7 +36,7 @@ mod promoter;
 mod tests;
 
 use arena::promote_arena_allocations;
-use origin::{OriginMap, OriginVariants};
+pub(in crate::hir_builder::transforms) use origin::{OriginMap, OriginVariants};
 
 use axle_common::OwnershipKind;
 use axle_hir::{HirProgram, HirVisitMut};

@@ -1,43 +1,56 @@
 //! `HirStmtKind::FreeArray` lowering — release a dynamic-array
 //! buffer with an optional per-element cleanup walk.
 //!
-//! Two HIR shapes reach this lowerer :
+//! The variant tag on `ArrayElementCleanup` selects the per-slot
+//! shape :
 //!
-//! * `FreeArray { ptr, element_cleanup: None }` — POD element type.
-//!   Collapses to a single `libc::free(ptr)` (the same shape as
-//!   [`super::free::lower_free`]).
-//! * `FreeArray { ptr, element_cleanup: Some(block) }` — element
-//!   type carries an ownership header (refcount) or a destructor.
-//!   Codegen emits a `for-i in 0..len` loop that, for every
-//!   non-null slot, runs `block` (whose body is a `RefcountDec` or
-//!   a `<class>::__dtor + libc::free` pair, built by the cleanup
-//!   pass), then releases the buffer.
+//! * `None` — POD element type. Collapses to a single
+//!   `libc::free(ptr)` (same as [`super::free::lower_free`]).
+//! * `RefcountDec` — `Shared<U>` element. Codegen emits
+//!   `axle_refcount_decrement(slot)` on every non-null slot ; the
+//!   strong count's `== 1` branch fires `axle_shared_free(slot)`
+//!   before the buffer is freed.
+//! * `DtorThenFree(class)` — user class with `~Class()`. Codegen
+//!   emits `<class>::__dtor(slot) + libc::free(slot)` on every
+//!   non-null slot before the buffer is freed.
 //!
 //! The walk reads the dynamic-array length from the `i64`
-//! immediately above the user-visible pointer — codegen's array
-//! layout is `[ i64 capacity | i64 length ] [ T x capacity ]`.
+//! immediately above the user-visible pointer — the array layout
+//! is `[ i64 capacity | i64 length ] [ T x capacity ]`.
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
 use axle_common::abi::fn_name;
-use axle_hir::{HirBlock, HirExpr};
+use axle_hir::{ArrayElementCleanup, HirExpr};
+use inkwell::types::BasicType;
+use inkwell::values::PointerValue;
+use inkwell::IntPredicate;
 
-/// `FreeArray` lowering. `element_cleanup` is `None` for POD
-/// element types ; `Some(block)` for refcounted / destructor-bearing
-/// element types.
+/// `FreeArray` lowering. The `element_cleanup` tag drives the per-
+/// slot release shape ; the trailing `libc::free(arr_ptr)` is
+/// always emitted.
 pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr_expr: &HirExpr,
-    element_cleanup: Option<&HirBlock>,
+    element_cleanup: &ArrayElementCleanup,
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(ptr_expr)?;
     let arr_ptr = v.expect_pointer("free_array")?;
 
-    if let Some(block) = element_cleanup {
-        emit_element_walk(cg, arr_ptr, block)?;
+    match element_cleanup {
+        ArrayElementCleanup::None => {}
+        ArrayElementCleanup::RefcountDec => {
+            emit_element_walk(cg, arr_ptr, emit_refcount_dec_slot)?;
+        }
+        ArrayElementCleanup::DtorThenFree(class) => {
+            let class = *class;
+            emit_element_walk(cg, arr_ptr, move |cg, slot_ptr| {
+                emit_dtor_then_free_slot(cg, slot_ptr, class)
+            })?;
+        }
     }
 
     let sym = cg.abi().resolve_runtime(fn_name::FREE)?;
@@ -47,16 +60,95 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
     Ok(())
 }
 
-/// Emit the per-element cleanup loop : load the array length from
-/// the `i64` slot at offset `-8`, iterate `0..len`, run `block` for
-/// every non-null slot.
-fn emit_element_walk<'ctx, 'hir>(
+/// Per-slot `RefcountDec + drop` shape for `Shared<U>` elements.
+/// Mirrors `alloc::refcount::refcount_dec` minus the dtor lookup —
+/// the dtor for a class in a `Shared<T>` slot fires through the
+/// runtime's own drop path, not from this site.
+fn emit_refcount_dec_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    arr_ptr: inkwell::values::PointerValue<'ctx>,
-    block: &HirBlock,
+    slot_ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    use inkwell::IntPredicate;
+    let i32_ty = cg.context.i32_type();
+    let dec_sym = cg.abi().resolve_runtime(fn_name::REFCOUNT_DECREMENT)?;
+    let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
 
+    let dec_ret = RuntimeCall::new(cg, &dec_sym, RuntimeReturn::Basic(i32_ty.as_basic_type_enum()))
+        .arg_ptr(slot_ptr)
+        .build(labels::LL_REFCOUNT_DEC)?
+        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?
+        .into_int_value();
+
+    let parent_fn = cg
+        .mcg
+        .builder
+        .get_insert_block()
+        .and_then(|bb| bb.get_parent())
+        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
+    let drop_bb = cg
+        .context
+        .append_basic_block(parent_fn, labels::LL_REFCOUNT_DROP_BB);
+    let end_bb = cg
+        .context
+        .append_basic_block(parent_fn, labels::LL_REFCOUNT_END_BB);
+
+    let one = i32_ty.const_int(1, false);
+    let is_zero = cg.mcg.builder.build_int_compare(
+        IntPredicate::EQ,
+        dec_ret,
+        one,
+        labels::LL_REFCOUNT_IS_ZERO,
+    )?;
+    cg.mcg
+        .builder
+        .build_conditional_branch(is_zero, drop_bb, end_bb)?;
+
+    cg.mcg.builder.position_at_end(drop_bb);
+    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
+        .arg_ptr(slot_ptr)
+        .build(labels::LL_REFCOUNT_FREE_CALL)?;
+    cg.mcg.builder.build_unconditional_branch(end_bb)?;
+
+    cg.mcg.builder.position_at_end(end_bb);
+    Ok(())
+}
+
+/// Per-slot `<class>::__dtor(slot) + libc::free(slot)` for user
+/// classes with a registered destructor. The dtor lookup is silent
+/// when the class has none registered — the slot was unreachable
+/// from the cleanup classifier's eyes anyway (only classes with a
+/// dtor reach `DtorThenFree`), so a missing entry would surface
+/// elsewhere as a sema/codegen drift.
+fn emit_dtor_then_free_slot<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    slot_ptr: PointerValue<'ctx>,
+    class: axle_hir::TypeId,
+) -> Result<(), CodegenError> {
+    if let Some(&dtor_fid) = cg.indices.destructors.get(&class) {
+        let dtor_fn = cg.resolve_function(dtor_fid)?;
+        cg.mcg.builder.build_call(
+            dtor_fn,
+            &[slot_ptr.into()],
+            labels::LL_REFCOUNT_DTOR_CALL,
+        )?;
+    }
+    let free_sym = cg.abi().resolve_runtime(fn_name::FREE)?;
+    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
+        .arg_ptr(slot_ptr)
+        .build(labels::LL_FREE_CALL)?;
+    Ok(())
+}
+
+/// Emit the per-element cleanup loop : load the array length from
+/// the `i64` slot at offset `-8`, iterate `0..len`, load each
+/// slot's pointer, run `body` for every non-null slot.
+fn emit_element_walk<'ctx, 'hir, F>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    arr_ptr: PointerValue<'ctx>,
+    mut body: F,
+) -> Result<(), CodegenError>
+where
+    F: FnMut(&mut ProgramCodegen<'ctx, 'hir>, PointerValue<'ctx>) -> Result<(), CodegenError>,
+{
     let i64_ty = cg.context.i64_type();
     let opaque_ptr_ty = cg.opaque_ptr_type();
 
@@ -82,9 +174,7 @@ fn emit_element_walk<'ctx, 'hir>(
         .builder
         .get_insert_block()
         .and_then(|bb| bb.get_parent())
-        .ok_or_else(|| {
-            crate::error::internal_err(crate::error::msg::REFCOUNT_DEC_NO_INSERT_BLOCK)
-        })?;
+        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
     let header_bb = cg
         .context
         .append_basic_block(parent_fn, labels::LL_ARR_FREE_HEADER_BB);
@@ -101,9 +191,6 @@ fn emit_element_walk<'ctx, 'hir>(
         .context
         .append_basic_block(parent_fn, labels::LL_ARR_FREE_EXIT_BB);
 
-    // Induction storage : an alloca initialised to 0, incremented at
-    // the loop tail. Cheaper than a phi here because the walk emits
-    // few iterations of straight-line IR.
     let i_slot = cg
         .mcg
         .builder
@@ -128,7 +215,7 @@ fn emit_element_walk<'ctx, 'hir>(
         .build_conditional_branch(in_range, body_bb, exit_bb)?;
 
     cg.mcg.builder.position_at_end(body_bb);
-    let slot_ptr = unsafe {
+    let slot_gep = unsafe {
         cg.mcg.builder.build_gep(
             opaque_ptr_ty,
             arr_ptr,
@@ -139,7 +226,7 @@ fn emit_element_walk<'ctx, 'hir>(
     let elem = cg
         .mcg
         .builder
-        .build_load(opaque_ptr_ty, slot_ptr, labels::LL_ARR_FREE_ELEM)?
+        .build_load(opaque_ptr_ty, slot_gep, labels::LL_ARR_FREE_ELEM)?
         .into_pointer_value();
     let is_null = cg
         .mcg
@@ -150,7 +237,7 @@ fn emit_element_walk<'ctx, 'hir>(
         .build_conditional_branch(is_null, cont_bb, cleanup_bb)?;
 
     cg.mcg.builder.position_at_end(cleanup_bb);
-    crate::hir_codegen::dispatch_stmt::lower_block(cg, block)?;
+    body(cg, elem)?;
     if !cg.current_block_is_terminated() {
         cg.mcg.builder.build_unconditional_branch(cont_bb)?;
     }

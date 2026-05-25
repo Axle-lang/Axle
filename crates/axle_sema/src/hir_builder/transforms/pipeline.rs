@@ -162,7 +162,7 @@ impl PipelineConfig {
 /// HIR that has no checks to run) can call this `run` and it
 /// executes both halves in one shot — equivalent to
 /// `run_pre_check` + `run_post_check`.
-#[allow(dead_code)] // ad-hoc test convenience wrapper; production paths use run_pre_check / run_post_check
+#[cfg(test)]
 pub(crate) fn run(program: &mut HirProgram, config: &PipelineConfig) {
     run_pre_check(program, config);
     run_post_check(program, config);

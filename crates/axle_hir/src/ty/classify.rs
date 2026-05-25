@@ -172,13 +172,6 @@ impl HirType {
         self.is_pointer_like() || matches!(self, HirType::Array { .. } | HirType::Ptr(_))
     }
 
-    /// Mirror of [`is_pointer_like`] kept for backwards-compatibility
-    /// with call sites that pre-date [`is_freeable`].
-    #[doc(hidden)]
-    pub fn is_pointer_like_strict(&self) -> bool {
-        self.is_pointer_like()
-    }
-
     /// `true` for HIR types whose runtime representation is a single
     /// SSA value at the LLVM level — scalars (integers, floats, bool,
     /// char, unit), `String`, the pointer-like wrappers

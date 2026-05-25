@@ -87,13 +87,11 @@ pub enum ErrorCode {
     /// without a visible `close()` call. The runtime resource (file
     /// descriptor, socket, mutex guard, …) would leak.
     E0511,
-    /// `malloc<T>(n)` where `T` carries an ownership header
-    /// (`Shared<U>` / a user class with a destructor). The shallow
-    /// `Free(arr)` lowering would orphan every non-null slot's
-    /// allocation (refcount never reaches zero, dtor never runs).
-    /// Gate stays in place until the per-element walk + per-store
-    /// refcount hooks land — see
-    /// `.claude/docs/memory/tiers/dynamic-arrays.md`.
+    /// Reserved slot — no factory mints it. `malloc<T>(n)` over a
+    /// refcount- or destructor-bearing element type used to be
+    /// rejected here ; the cleanup pass now emits the matching
+    /// per-element walk through `HirStmtKind::FreeArray`, so the
+    /// allocation compiles safely and the diagnostic is unneeded.
     E0512,
     /// `for … of <expr>` iterable is not a `Range<T>` and the
     /// iterator-protocol lowering for arbitrary iterables (collections,

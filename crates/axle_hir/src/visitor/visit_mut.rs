@@ -179,12 +179,7 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
         }
         HirStmtKind::Defer(inner) => v.visit_stmt(inner),
         HirStmtKind::Free(e) => v.visit_expr(e),
-        HirStmtKind::FreeArray { ptr, element_cleanup } => {
-            v.visit_expr(ptr);
-            if let Some(block) = element_cleanup.as_mut() {
-                v.visit_block(block);
-            }
-        }
+        HirStmtKind::FreeArray { ptr, .. } => v.visit_expr(ptr),
         HirStmtKind::StringFree(e) | HirStmtKind::MutexDestroy(e) => v.visit_expr(e),
         HirStmtKind::StackDtor { ptr, .. } => v.visit_expr(ptr),
         HirStmtKind::SuperCall(sc) => {

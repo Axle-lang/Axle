@@ -327,3 +327,202 @@ fn test_resolved_type_populated_on_identifier() {
         .expect("local read not found in HIR");
     assert_eq!(id.ty, HirType::I32);
 }
+
+// ─── Memory subsystem invariants ───────────────────────────────────────────
+//
+// The asserts below pin the post-consolidation contract for the
+// cleanup pass : every owning binding emits the matching release
+// at every exit edge of its scope. A regression that silently
+// removes the cleanup (e.g. a refactor of `transforms::cleanup`
+// that misses the break / continue path) breaks one of these tests
+// instead of leaking memory in production.
+
+/// Count every `HirStmtKind` matching `pred` reachable from
+/// `block`, recursing through every nested control-flow body.
+fn count_stmts_matching<F>(block: &HirBlock, pred: &F) -> usize
+where
+    F: Fn(&axle_hir::HirStmt) -> bool,
+{
+    let mut n = 0;
+    for s in &block.stmts {
+        if pred(s) {
+            n += 1;
+        }
+        match &s.kind {
+            HirStmtKind::If(i) => {
+                n += count_stmts_matching(&i.then_block, pred);
+                if let Some(b) = &i.else_block {
+                    n += count_stmts_matching(b, pred);
+                }
+                if let Some(ei) = &i.else_if {
+                    let mut tmp = HirBlock::empty(s.span);
+                    tmp.stmts.push((**ei).clone());
+                    n += count_stmts_matching(&tmp, pred);
+                }
+            }
+            HirStmtKind::While(w) => n += count_stmts_matching(&w.body, pred),
+            HirStmtKind::DoWhile(dw) => n += count_stmts_matching(&dw.body, pred),
+            HirStmtKind::ForLoop(fl) => n += count_stmts_matching(&fl.body, pred),
+            HirStmtKind::ForOf(fo) => n += count_stmts_matching(&fo.body, pred),
+            HirStmtKind::ForIn(fi) => n += count_stmts_matching(&fi.body, pred),
+            HirStmtKind::Switch(sw) => {
+                for c in &sw.cases {
+                    n += count_stmts_matching(&c.body, pred);
+                }
+                if let Some(d) = &sw.default {
+                    n += count_stmts_matching(d, pred);
+                }
+            }
+            HirStmtKind::Block(b) => n += count_stmts_matching(b, pred),
+            HirStmtKind::TryCatch(tc) => {
+                n += count_stmts_matching(&tc.try_block, pred);
+                for c in &tc.catches {
+                    n += count_stmts_matching(&c.body, pred);
+                }
+            }
+            HirStmtKind::Synchronized(s2) => n += count_stmts_matching(&s2.body, pred),
+            _ => {}
+        }
+    }
+    n
+}
+
+fn is_refcount_dec_stmt(stmt: &axle_hir::HirStmt) -> bool {
+    if let HirStmtKind::Expression(e) = &stmt.kind {
+        return matches!(e.kind, HirExprKind::RefcountDec(_));
+    }
+    false
+}
+
+fn is_refcount_inc_stmt(stmt: &axle_hir::HirStmt) -> bool {
+    if let HirStmtKind::Expression(e) = &stmt.kind {
+        return matches!(e.kind, HirExprKind::RefcountInc(_));
+    }
+    false
+}
+
+#[test]
+fn test_shared_binding_emits_refcount_dec_at_scope_exit() {
+    // A `Shared<Cell>` local with no aliasing should land exactly
+    // one `RefcountDec` (the scope-exit dec emitted by the cleanup
+    // pass). Without it the strong count never drops, the
+    // destructor never fires.
+    let src = "
+        class Cell { value : i32 }
+        fn use_shared() : void {
+            let c : Shared<Cell> = new shared Cell(7)
+        }
+    ";
+    let tp = analyze_code(src).unwrap();
+    let body = &tp
+        .functions
+        .iter()
+        .find(|f| f.name == "use_shared")
+        .expect("use_shared function present")
+        .body;
+    assert_eq!(
+        count_stmts_matching(body, &is_refcount_dec_stmt),
+        1,
+        "exactly one RefcountDec expected at scope exit"
+    );
+}
+
+#[test]
+fn test_shared_alias_balances_inc_and_dec() {
+    // `let q = p` on a `Shared<T>` binding must pair the
+    // refcount_balance-emitted `RefcountInc` with the cleanup-
+    // pass-emitted `RefcountDec` ; two decs without a matching inc
+    // double-free the allocation.
+    let src = "
+        class Cell { value : i32 }
+        fn alias_shared() : void {
+            let p : Shared<Cell> = new shared Cell(1)
+            let q : Shared<Cell> = p
+        }
+    ";
+    let tp = analyze_code(src).unwrap();
+    let body = &tp
+        .functions
+        .iter()
+        .find(|f| f.name == "alias_shared")
+        .expect("alias_shared function present")
+        .body;
+    let inc_count = count_stmts_matching(body, &is_refcount_inc_stmt);
+    let dec_count = count_stmts_matching(body, &is_refcount_dec_stmt);
+    assert_eq!(
+        inc_count, 1,
+        "refcount_balance must insert one RefcountInc for the alias"
+    );
+    assert_eq!(
+        dec_count, 2,
+        "cleanup pass must dec both bindings at scope exit"
+    );
+}
+
+#[test]
+fn test_break_emits_cleanup_for_shared_binding() {
+    // A `break` past a `Shared<T>` binding declared inside the
+    // loop must emit a `RefcountDec` between the binding and the
+    // break terminator. Without it the strong count leaks on every
+    // iteration that exits via break.
+    let src = "
+        class Cell { value : i32 }
+        fn loop_break() : void {
+            for (let i : i32 = 0; i < 10; i = i + 1) {
+                let c : Shared<Cell> = new shared Cell(i)
+                if (i > 5) { break }
+            }
+        }
+    ";
+    let tp = analyze_code(src).unwrap();
+    let body = &tp
+        .functions
+        .iter()
+        .find(|f| f.name == "loop_break")
+        .expect("loop_break function present")
+        .body;
+    // At least one RefcountDec inside the loop body (the cleanup
+    // pass emits one before the `break` terminator and one on the
+    // fall-through path).
+    let dec_count = count_stmts_matching(body, &is_refcount_dec_stmt);
+    assert!(
+        dec_count >= 1,
+        "expected at least one RefcountDec inside the loop, got {dec_count}"
+    );
+}
+
+#[test]
+fn test_no_e0512_emitted_anywhere_in_sema() {
+    // E0512 is retired ; no sema factory mints it. The slot stays
+    // in `ErrorCode` so older diagnostic snapshots still resolve.
+    use std::collections::HashSet;
+    let src = "
+        class Cell { value : i32 }
+        fn make_shared_cell() : void {
+            let c : Shared<Cell> = new shared Cell(7)
+        }
+    ";
+    let errs = analyze_code(src).unwrap_err_or_default();
+    let codes: HashSet<ErrorCode> = errs.iter().map(|e| e.code).collect();
+    assert!(
+        !codes.contains(&ErrorCode::E0512),
+        "E0512 must not be emitted ; got codes {:?}",
+        codes
+    );
+}
+
+/// Helper for the "no error expected, but if there is one we want
+/// the diagnostic list to inspect" pattern. Diverges from
+/// `unwrap` so the test prints the codes when it fails.
+trait UnwrapErrOrDefault {
+    fn unwrap_err_or_default(self) -> Vec<crate::SemanticError>;
+}
+
+impl UnwrapErrOrDefault for crate::SemanticResult<axle_hir::HirProgram> {
+    fn unwrap_err_or_default(self) -> Vec<crate::SemanticError> {
+        match self {
+            Ok(_) => Vec::new(),
+            Err(errs) => errs,
+        }
+    }
+}

@@ -68,10 +68,11 @@ pub use program::{
     SlotClass,
 };
 pub use stmt::{
-    HirArrayCopyStmt, HirArrayFillStmt, HirBlock, HirCatchClause, HirDoWhileStmt, HirForInStmt,
-    HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind,
-    HirSuperCall, HirSwitchCase, HirSwitchStmt, HirSynchronizedStmt, HirTryCatchStmt,
-    HirTryResourcesStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
+    ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock, HirCatchClause,
+    HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt,
+    HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSwitchCase, HirSwitchStmt,
+    HirSynchronizedStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl, HirWhileStmt,
+    NestedItemRef,
 };
 pub use ty::{ArraySize, FunctionSig, HirType};
 

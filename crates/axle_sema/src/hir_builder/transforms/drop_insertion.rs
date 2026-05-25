@@ -33,13 +33,14 @@
 //! origin map (mirroring `transforms::escape::collector`) that
 //! collapses `a` onto `b`'s origin so only one cleanup fires.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use super::escape::{OriginMap, OriginVariants};
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirVisit, LocalId,
+    ArrayElementCleanup, ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
+    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVisit, LocalId, TypeId, TypeIndices,
 };
 
 /// `true` for heap-allocated array types — `T[]` with
@@ -59,6 +60,14 @@ fn is_heap_array(ty: &HirType) -> bool {
 
 pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     let mut cursor = program.next_node_id;
+    // Snapshot the destructor registry once so the per-function
+    // walker can decide between `RefcountDec` / `DtorThenFree` for
+    // array-element cleanups without a re-walk.
+    let destructors: HashMap<TypeId, ()> = TypeIndices::compute(program)
+        .destructors
+        .iter()
+        .map(|(&t, _)| (t, ()))
+        .collect();
     for f in &mut program.functions {
         // A destructor must not decrement `this` — it would re-enter
         // the free path. Codegen invokes dtors with the receiver as
@@ -66,14 +75,25 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         if matches!(f.kind, HirFunctionKind::Destructor { .. }) {
             continue;
         }
-        rewrite_function(f, &mut cursor, errors);
+        rewrite_function(f, &mut cursor, errors, &destructors);
     }
     program.next_node_id = cursor;
 }
 
-fn rewrite_function(f: &mut HirFunction, cursor: &mut u32, errors: &mut Vec<SemanticError>) {
+fn rewrite_function(
+    f: &mut HirFunction,
+    cursor: &mut u32,
+    errors: &mut Vec<SemanticError>,
+    destructors: &HashMap<TypeId, ()>,
+) {
     let local_tys: Vec<(LocalId, HirType)> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
+    // The escape pass has already rewritten any non-escaping
+    // `HeapAlloc` to `StackAlloc` (and scope-local survivors to
+    // `ArenaAlloc`), so `AllFour` is the right variant here : the
+    // origin map must recognise every allocation kind that can back
+    // a `T[]` / `Shared<T>` / class binding.
+    let origins = OriginMap::build(&f.body, OriginVariants::AllFour);
     let mut walker = Walker {
         cursor,
         scopes: Vec::new(),
@@ -81,14 +101,19 @@ fn rewrite_function(f: &mut HirFunction, cursor: &mut u32, errors: &mut Vec<Sema
         errors,
         fn_span: f.span,
         loop_scope_depth: Vec::new(),
+        origins,
+        owned_origins: HashSet::new(),
+        destructors,
     };
     walker.walk_block(&mut f.body);
 }
 
 struct Walker<'a> {
     cursor: &'a mut u32,
-    /// Stack of per-block shared bindings (`LocalId`s in declaration
-    /// order, popped LIFO at fall-through).
+    /// Stack of per-block bindings flagged for cleanup. Each entry
+    /// stores the local id alone — the type and originating
+    /// allocation are resolved at emit time through `local_tys` and
+    /// `origins`.
     scopes: Vec<Vec<LocalId>>,
     local_tys: Vec<(LocalId, HirType)>,
     errors: &'a mut Vec<SemanticError>,
@@ -103,6 +128,23 @@ struct Walker<'a> {
     /// allocation each loop iteration owned releases before the
     /// branch out of the loop.
     loop_scope_depth: Vec<usize>,
+    /// Local-id → originating allocation map shared with the escape
+    /// passes. Consumed by [`Self::handle_stmt`] to recognise
+    /// `let a = b` array aliases and emit a single cleanup per
+    /// underlying allocation rather than one per binding.
+    origins: OriginMap,
+    /// Set of allocation `HirNodeId`s already claimed by a live
+    /// binding in the current cleanup chain. A later alias of the
+    /// same origin reuses the existing cleanup rather than emitting
+    /// its own free / dec — eliminates the double-free on
+    /// `let a : T[] = b`.
+    owned_origins: HashSet<HirNodeId>,
+    /// Class `TypeId`s that own a user destructor. Read at array
+    /// cleanup classification time to decide between
+    /// `RefcountDec` (for `Shared<U>` elements) and
+    /// `DtorThenFree(class)` (for `User<class>` elements with
+    /// `~class()`).
+    destructors: &'a HashMap<TypeId, ()>,
 }
 
 impl<'a> Walker<'a> {
@@ -149,12 +191,34 @@ impl<'a> Walker<'a> {
                 // Track every binding whose type carries a heap
                 // allocation we own. The emit-site looks the type
                 // back up to pick the right cleanup shape
-                // (`RefcountDec` for shared, `Free` for arrays).
+                // (`RefcountDec` / `FreeArray` / `LibcFree`).
                 if matches!(decl.ty, HirType::HeapShared(_)) || is_heap_array(&decl.ty) {
-                    self.scopes
-                        .last_mut()
-                        .expect("scope stack is non-empty")
-                        .push(decl.local);
+                    // Origin collapse only applies to single-owner
+                    // backings : a `T[]` libc buffer is freed once
+                    // regardless of how many local names reach it,
+                    // so aliasing must not multiply the `free`. A
+                    // `Shared<T>` binding is the opposite — each
+                    // alias is a distinct refcount slot tracked by
+                    // `transforms::refcount_balance`, so every
+                    // alias keeps its own scope-exit dec.
+                    let collapse_eligible = is_heap_array(&decl.ty);
+                    let origin = if collapse_eligible {
+                        decl.init
+                            .as_ref()
+                            .and_then(|init| self.origins.resolve(init))
+                    } else {
+                        None
+                    };
+                    let is_alias = matches!(origin, Some(o) if self.owned_origins.contains(&o));
+                    if !is_alias {
+                        if let Some(o) = origin {
+                            self.owned_origins.insert(o);
+                        }
+                        self.scopes
+                            .last_mut()
+                            .expect("scope stack is non-empty")
+                            .push(decl.local);
+                    }
                 }
                 out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             }
@@ -295,13 +359,11 @@ impl<'a> Walker<'a> {
 
     fn mk_dec_stmt(&mut self, local: LocalId, span: Span) -> HirStmt {
         // The binding's recorded type drives the emitted cleanup
-        // shape : `HeapShared<User(id)>` lets codegen peel for the
-        // destructor lookup, `Array<T>` carries the buffer pointer
-        // for `libc::free`. Reaching this code with a `LocalId` the
-        // function never declared means the scope tracker drifted
-        // from the function's local table — surface a typed
-        // diagnostic and emit an `Error` statement so the rest of
-        // the block still walks.
+        // shape. Reaching this code with a `LocalId` the function
+        // never declared means the scope tracker drifted from the
+        // function's local table — surface a typed diagnostic and
+        // emit an `Error` statement so the rest of the block still
+        // walks.
         let Some(local_ty) = self
             .local_tys
             .iter()
@@ -318,12 +380,24 @@ impl<'a> Walker<'a> {
             local_ty.clone(),
             HirExprKind::Local(local),
         );
-        // Heap arrays (`Dynamic`-sized) own a raw libc buffer ; emit
-        // `Free(local)` and route through libc `free`. Every other
-        // shape tracked here is a `HeapShared` and goes through the
-        // refcount-dec path.
-        if is_heap_array(&local_ty) {
-            return HirStmt::new(HirStmtKind::Free(inner), span);
+        // Dynamic arrays own a libc buffer ; the element type
+        // discriminator picks the per-slot release shape so a
+        // `Shared<U>[]` releases each refcount and a `User<U>[]`
+        // with `~U()` calls the destructor per slot before the
+        // buffer is freed.
+        if let HirType::Array {
+            size: ArraySize::Dynamic,
+            elem,
+        } = &local_ty
+        {
+            let element_cleanup = self.classify_array_element(elem);
+            return HirStmt::new(
+                HirStmtKind::FreeArray {
+                    ptr: inner,
+                    element_cleanup,
+                },
+                span,
+            );
         }
         let dec = HirExpr::new(
             self.fresh_id(),
@@ -332,6 +406,23 @@ impl<'a> Walker<'a> {
             HirExprKind::RefcountDec(Box::new(inner)),
         );
         HirStmt::new(HirStmtKind::Expression(dec), span)
+    }
+
+    /// Pick the per-slot cleanup variant for a dynamic-array
+    /// element. The order matters : `Shared<U>` shapes match before
+    /// the dtor lookup so a `Shared<UserClass>` with `~Class()`
+    /// routes through the refcount path (the runtime's drop branch
+    /// calls the dtor) rather than calling the dtor twice.
+    fn classify_array_element(&self, elem: &HirType) -> ArrayElementCleanup {
+        if matches!(elem, HirType::HeapShared(_)) {
+            return ArrayElementCleanup::RefcountDec;
+        }
+        if let Some(class) = elem.peel_class_id() {
+            if self.destructors.contains_key(&class) {
+                return ArrayElementCleanup::DtorThenFree(class);
+            }
+        }
+        ArrayElementCleanup::None
     }
 }
 
