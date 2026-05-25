@@ -15,28 +15,17 @@ use inkwell::values::{BasicValueEnum, InstructionValue};
 
 const KIND_NONNULL: &str = "nonnull";
 
-/// `true` when the loaded HIR pointer type is statically non-null.
-/// Same predicate as `param_attrs::nullness::pointer_is_nonnull`,
-/// duplicated here to keep the optimisation modules independent
-/// (the param-side helper is private to its module).
-fn pointer_is_nonnull(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::HeapOwned(_)
-            | HirType::HeapShared(_)
-            | HirType::Borrow(_)
-            | HirType::ArenaRef(_, _)
-    )
-}
-
 /// Stamp `!nonnull !{}` on `inst` when the HIR pointer type guarantees
-/// non-null. No-op for `Nullable<T>` and primitives.
+/// non-null. No-op for `Nullable<T>` and primitives. The predicate
+/// itself lives on `HirType::is_nonnull_pointer`; sema's
+/// `analysis::param_abi_attrs` reads the same method, so the two
+/// sites stay in lockstep.
 pub(in crate::hir_codegen) fn attach<'ctx>(
     context: &'ctx Context,
     inst: InstructionValue<'ctx>,
     ty: &HirType,
 ) {
-    if !pointer_is_nonnull(ty) {
+    if !ty.is_nonnull_pointer() {
         return;
     }
     let kind = context.get_kind_id(KIND_NONNULL);
@@ -70,14 +59,13 @@ mod tests {
 
     #[test]
     fn predicate_matches_param_side() {
-        assert!(pointer_is_nonnull(&HirType::HeapOwned(Box::new(
-            HirType::I32
-        ))));
-        assert!(pointer_is_nonnull(&HirType::Borrow(Box::new(HirType::I32))));
-        assert!(!pointer_is_nonnull(&HirType::Nullable(Box::new(
-            HirType::HeapOwned(Box::new(HirType::I32))
-        ))));
-        assert!(!pointer_is_nonnull(&HirType::I32));
-        assert!(!pointer_is_nonnull(&HirType::String));
+        assert!(HirType::HeapOwned(Box::new(HirType::I32)).is_nonnull_pointer());
+        assert!(HirType::Borrow(Box::new(HirType::I32)).is_nonnull_pointer());
+        assert!(
+            !HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::I32))))
+                .is_nonnull_pointer()
+        );
+        assert!(!HirType::I32.is_nonnull_pointer());
+        assert!(!HirType::String.is_nonnull_pointer());
     }
 }

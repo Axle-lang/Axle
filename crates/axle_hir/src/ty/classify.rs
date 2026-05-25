@@ -67,6 +67,22 @@ impl HirType {
         matches!(self, HirType::String)
     }
 
+    /// `true` when `self` lowers to an LLVM pointer Axle's ownership
+    /// rules prove is never null. The four owning / borrowing pointer
+    /// wrappers qualify; `Nullable<T>` and non-pointer primitives do
+    /// not. Single source of truth for the `nonnull` LLVM attribute
+    /// (parameters) and the `!nonnull` load-instruction metadata —
+    /// both sites used to carry a private copy of this matches!.
+    pub fn is_nonnull_pointer(&self) -> bool {
+        matches!(
+            self,
+            HirType::HeapOwned(_)
+                | HirType::HeapShared(_)
+                | HirType::Borrow(_)
+                | HirType::ArenaRef(_, _)
+        )
+    }
+
     /// Scalar types passed by value with no aliasing potential —
     /// integers, floats, chars, booleans, `Unit`, and the `Error`
     /// sentinel. A callee receiving one of these cannot reach a
