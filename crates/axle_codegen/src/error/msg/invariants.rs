@@ -255,6 +255,8 @@ pub const MEMSET_MEMCPY_RECV_NOT_PTR: &str =
     "memset/memcpy idiom: receiver did not lower to a pointer";
 pub const ARRAY_FILL_VALUE_NOT_REPLICABLE: &str =
     "ArrayFill: value is not byte-replicable for elem_ty — sema's transforms::array_idioms must guarantee this";
+pub const ARRAY_COPY_NON_POINTER_RECEIVER: &str =
+    "ArrayCopy: dst or src is not pointer-like — sema's transforms::array_idioms must guarantee this before synthesising the variant";
 pub const FOR_OF_RANGE_NO_INSERT_BLOCK: &str = "for_of_range: no insert block";
 pub const FOR_OF_RANGE_DESTRUCTURE_UNSUPPORTED: &str =
     "destructuring for-of over Range is not supported";

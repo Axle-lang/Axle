@@ -42,6 +42,9 @@ pub(in crate::hir_codegen) fn lower_array_copy<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ac: &HirArrayCopyStmt,
 ) -> Result<(), CodegenError> {
+    if !ac.dst.ty.is_pointer_like() || !ac.src.ty.is_pointer_like() {
+        return Err(internal_err(msg::ARRAY_COPY_NON_POINTER_RECEIVER));
+    }
     emit_memcpy_for_range(cg, &ac.dst, &ac.src, &ac.range, &ac.elem_ty)
 }
 
