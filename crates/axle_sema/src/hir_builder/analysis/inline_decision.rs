@@ -31,6 +31,7 @@
 //!    to inline an `External`-linkage function this size; the
 //!    explicit `alwaysinline` overrides that.
 
+use axle_common::limits::INLINE_HINT_STMT_THRESHOLD;
 use axle_hir::stmt::HirIfStmt;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, InlineHint,
@@ -46,12 +47,35 @@ pub(in crate::hir_builder) fn run(program: &mut HirProgram) {
 /// Per-function rule. Pulled out as `pub fn` so test fixtures that
 /// build a `HirFunction` directly can reuse it without rebuilding
 /// a `HirProgram`.
+///
+/// Three-tier decision:
+///   - `Always`: the trivial-inline shapes documented in the
+///     module header (single-return-leaf, thin wrapper, branch-then-
+///     return).
+///   - `Hint`: bodies with ≤ `INLINE_HINT_STMT_THRESHOLD` top-level
+///     statements that don't qualify for `Always` — codegen used
+///     to compute this itself in `optimization::attrs::fn_attrs`.
+///   - `None`: anything larger.
 pub(super) fn decide(f: &HirFunction) -> InlineHint {
-    if is_trivial(f) {
-        InlineHint::Always
-    } else {
-        InlineHint::None
+    if f.is_native || f.is_async {
+        return InlineHint::None;
     }
+    if is_trivial(f) {
+        return InlineHint::Always;
+    }
+    if body_stmt_count(&f.body) <= INLINE_HINT_STMT_THRESHOLD {
+        return InlineHint::Hint;
+    }
+    InlineHint::None
+}
+
+/// Approximate body size — top-level statements only. A nested
+/// block counts as one statement; recursing inside would mis-
+/// classify short outer bodies whose inner block is large. A
+/// proper LLVM instruction-count cost model is the long-term
+/// replacement. Moved verbatim from codegen.
+fn body_stmt_count(body: &HirBlock) -> usize {
+    body.stmts.len() + usize::from(body.result.is_some())
 }
 
 /// `true` iff the body matches one of the inline-friendly shapes

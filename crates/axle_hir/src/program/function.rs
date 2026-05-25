@@ -227,9 +227,13 @@ pub enum InlineHint {
     /// No hint — let LLVM's cost model decide.
     #[default]
     None,
+    /// `inlinehint` — soft suggestion. Sema picks this when the
+    /// body has at most `axle_common::limits::INLINE_HINT_STMT_THRESHOLD`
+    /// statements but isn't a single-return-leaf.
+    Hint,
     /// `alwaysinline` — body is a single trivial expression, must
     /// inline regardless of opt level (matches the legacy
-    /// `is_trivial` check in `axle_codegen::optimization::inline_hint`).
+    /// `is_trivial` check that previously lived in codegen).
     Always,
 }
 
