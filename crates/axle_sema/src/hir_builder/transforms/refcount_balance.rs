@@ -95,8 +95,10 @@ impl<'a> Walker<'a> {
                     self.walk_block(b);
                 }
                 if let Some(else_if) = s.else_if.as_mut() {
-                    let inner =
-                        std::mem::replace(else_if.as_mut(), HirStmt::new(HirStmtKind::Error, stmt.span));
+                    let inner = std::mem::replace(
+                        else_if.as_mut(),
+                        HirStmt::new(HirStmtKind::Error, stmt.span),
+                    );
                     let mut scratch: Vec<HirStmt> = Vec::new();
                     self.handle_stmt(inner, &mut scratch);
                     if let Some(first) = scratch.into_iter().next() {
@@ -154,12 +156,7 @@ impl<'a> Walker<'a> {
     }
 
     fn mk_inc_stmt(&mut self, local: LocalId, local_ty: HirType, span: Span) -> HirStmt {
-        let inner = HirExpr::new(
-            self.fresh_id(),
-            span,
-            local_ty,
-            HirExprKind::Local(local),
-        );
+        let inner = HirExpr::new(self.fresh_id(), span, local_ty, HirExprKind::Local(local));
         let inc = HirExpr::new(
             self.fresh_id(),
             span,

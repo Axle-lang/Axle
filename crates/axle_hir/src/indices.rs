@@ -98,7 +98,9 @@ impl<'hir> TypeIndices<'hir> {
                     );
                     indices.destructors.entry(class).or_insert(f.id);
                 }
-                _ => {}
+                HirFunctionKind::Free
+                | HirFunctionKind::Method { .. }
+                | HirFunctionKind::StaticMethod { .. } => {}
             }
         }
         for (class_id, def) in &program.types {

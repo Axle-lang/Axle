@@ -104,6 +104,7 @@ fn rewrite_function(
         origins,
         owned_origins: HashSet::new(),
         destructors,
+        stack_dtor_classes: HashMap::new(),
     };
     walker.walk_block(&mut f.body);
 }
@@ -145,6 +146,13 @@ struct Walker<'a> {
     /// `DtorThenFree(class)` (for `User<class>` elements with
     /// `~class()`).
     destructors: &'a HashMap<TypeId, ()>,
+    /// Bindings whose initializer is a `StackAlloc` of a class that
+    /// owns a destructor. Their scope-exit cleanup emits
+    /// `HirStmtKind::StackDtor { class, ptr }` rather than the
+    /// default `RefcountDec` — there's no refcount header on a stack
+    /// allocation, just the user-defined dtor that must run before
+    /// the frame pops.
+    stack_dtor_classes: HashMap<LocalId, TypeId>,
 }
 
 impl<'a> Walker<'a> {
@@ -192,6 +200,15 @@ impl<'a> Walker<'a> {
                 // allocation we own. The emit-site looks the type
                 // back up to pick the right cleanup shape
                 // (`RefcountDec` / `FreeArray` / `LibcFree`).
+                if let Some(class) = self.stack_alloc_class_with_dtor(&decl) {
+                    self.stack_dtor_classes.insert(decl.local, class);
+                    self.scopes
+                        .last_mut()
+                        .expect("scope stack is non-empty")
+                        .push(decl.local);
+                    out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+                    return;
+                }
                 if matches!(decl.ty, HirType::HeapShared(_)) || is_heap_array(&decl.ty) {
                     // Origin collapse only applies to single-owner
                     // backings : a `T[]` libc buffer is freed once
@@ -370,8 +387,10 @@ impl<'a> Walker<'a> {
             .find(|(id, _)| *id == local)
             .map(|(_, ty)| ty.clone())
         else {
-            self.errors
-                .push(SemanticError::cleanup_local_type_missing(local.0, self.fn_span));
+            self.errors.push(SemanticError::cleanup_local_type_missing(
+                local.0,
+                self.fn_span,
+            ));
             return HirStmt::new(HirStmtKind::Error, span);
         };
         let inner = HirExpr::new(
@@ -380,6 +399,9 @@ impl<'a> Walker<'a> {
             local_ty.clone(),
             HirExprKind::Local(local),
         );
+        if let Some(&class) = self.stack_dtor_classes.get(&local) {
+            return HirStmt::new(HirStmtKind::StackDtor { class, ptr: inner }, span);
+        }
         // Dynamic arrays own a libc buffer ; the element type
         // discriminator picks the per-slot release shape so a
         // `Shared<U>[]` releases each refcount and a `User<U>[]`
@@ -406,6 +428,23 @@ impl<'a> Walker<'a> {
             HirExprKind::RefcountDec(Box::new(inner)),
         );
         HirStmt::new(HirStmtKind::Expression(dec), span)
+    }
+
+    /// Returns the class `TypeId` if `decl.init` is a `StackAlloc`
+    /// of a class that owns a user destructor. The cleanup pass
+    /// pairs that binding with a `HirStmtKind::StackDtor` so the
+    /// dtor runs before the frame pops — without this hook the
+    /// dtor would never fire for stack-promoted objects.
+    fn stack_alloc_class_with_dtor(&self, decl: &axle_hir::HirVariableDecl) -> Option<TypeId> {
+        let init = decl.init.as_ref()?;
+        let HirExprKind::StackAlloc(alloc) = &init.kind else {
+            return None;
+        };
+        if self.destructors.contains_key(&alloc.ty) {
+            Some(alloc.ty)
+        } else {
+            None
+        }
     }
 
     /// Pick the per-slot cleanup variant for a dynamic-array

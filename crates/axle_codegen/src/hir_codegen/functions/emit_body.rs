@@ -94,7 +94,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         // resistance. The runtime call is paid once per binary —
         // cheap enough to emit unconditionally rather than walk the
         // function bodies to detect a hash_key user.
-        crate::hir_codegen::builtins::emit_hash_seed_init(&mut emit.cg)?;
+        crate::hir_codegen::builtins::emit_hash_seed_init(emit.cg)?;
     }
 
     // Push a fresh defer frame for this function. `HirStmtKind::Defer`

@@ -32,6 +32,7 @@ use crate::{HirExpr, HirExprKind, HirType};
 /// the *declared* element type, which has already been resolved by
 /// sema's type checker before the rewrite or emission runs.
 pub fn storage_byte_size(elem: &HirType) -> Option<u32> {
+    #[allow(clippy::wildcard_enum_match_arm)]
     Some(match elem {
         HirType::Bool | HirType::I8 => 1,
         HirType::I16 => 2,
@@ -56,6 +57,7 @@ pub fn storage_byte_size(elem: &HirType) -> Option<u32> {
 /// `i32` like `0x01020304`).
 pub fn extract_fill_byte(value: &HirExpr, elem_ty: &HirType) -> Option<u8> {
     let bytes = storage_byte_size(elem_ty)?;
+    #[allow(clippy::wildcard_enum_match_arm)]
     let raw: u64 = match &value.kind {
         HirExprKind::IntLiteral(v) => *v as u64,
         HirExprKind::BoolLiteral(b) => {
@@ -67,11 +69,15 @@ pub fn extract_fill_byte(value: &HirExpr, elem_ty: &HirType) -> Option<u8> {
         }
         HirExprKind::CharLiteral(c) => *c as u32 as u64,
         HirExprKind::NullLiteral => 0,
-        HirExprKind::FloatLiteral(f) => match elem_ty {
-            HirType::F32 => (*f as f32).to_bits() as u64,
-            HirType::F64 => f.to_bits(),
-            _ => return None,
-        },
+        HirExprKind::FloatLiteral(f) =>
+        {
+            #[allow(clippy::wildcard_enum_match_arm)]
+            match elem_ty {
+                HirType::F32 => (*f as f32).to_bits() as u64,
+                HirType::F64 => f.to_bits(),
+                _ => return None,
+            }
+        }
         _ => return None,
     };
     let lowest = (raw & 0xFF) as u8;

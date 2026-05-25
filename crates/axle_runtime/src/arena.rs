@@ -536,12 +536,7 @@ pub unsafe extern "C" fn axle_arena_reset(
 ///   bits 32..48 — `big_allocs.len()`
 ///   bits  0..32 — `legacy_cursor` of the active chunk
 ///
-/// The packing trades off "very small per-mark cost" (one u64 load
-/// + one u64 store, both ABI-friendly) against the small risk of
-/// overflow on a thread that has minted more than 65 535 chunks or
-/// big allocations without a reset. Either count is realistic only
-/// in pathological code ; debug builds will hit the cap loudly via
-/// the `debug_assert!` below.
+/// The packing trades off "very small per-mark cost" (one u64 load + one u64 store, both ABI-friendly) against the small risk of overflow on a thread that has minted more than 65 535 chunks or big allocations without a reset. Either count is realistic only in pathological code ; debug builds will hit the cap loudly via the `debug_assert!` below.
 ///
 /// **Inlined-fast-path globals are read separately :** the LLVM
 /// `@axle_arena_cursor` snapshot must be taken at the call site
@@ -610,10 +605,7 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
             // floor — `ArenaChunk::drop` deallocates the backing
             // buffer either way.
             while state.chunks.len() > target_chunks {
-                let mut chunk = state
-                    .chunks
-                    .pop()
-                    .expect("loop guard guarantees a chunk");
+                let mut chunk = state.chunks.pop().expect("loop guard guarantees a chunk");
                 if state.freelist.len() < MAX_FREELIST_CHUNKS {
                     chunk.reset_legacy_cursor();
                     state.freelist.push(chunk);

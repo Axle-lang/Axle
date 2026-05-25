@@ -145,7 +145,7 @@ fn resolve_with_type_params(ctx: &mut LowerCtx, ty: &AxleType) -> Option<HirType
         AxleType::Array { element_type, size } => {
             let elem = resolve_with_type_params(ctx, element_type)?;
             let hir_size = match size {
-                Some(n) => axle_hir::ArraySize::Static(*n as u64),
+                Some(n) => axle_hir::ArraySize::Static(*n),
                 None => axle_hir::ArraySize::Dynamic,
             };
             Some(HirType::Array {

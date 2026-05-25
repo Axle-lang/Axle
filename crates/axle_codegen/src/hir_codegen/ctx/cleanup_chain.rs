@@ -132,12 +132,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `lower_break` / `lower_continue` only fire the defers
     /// registered inside the loop body.
     pub(in crate::hir_codegen) fn current_defer_depth(&self) -> usize {
-        self.state
-            .scopes
-            .defer_stack
-            .iter()
-            .map(|f| f.len())
-            .sum()
+        self.state.scopes.defer_stack.iter().map(|f| f.len()).sum()
     }
 
     /// Pop and emit every deferred statement registered strictly

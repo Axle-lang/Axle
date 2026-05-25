@@ -50,6 +50,7 @@ impl HirExpr {
     /// fresh allocation's storage tier. `None` for every other
     /// expression kind.
     pub fn alloc_tier(&self) -> Option<Tier> {
+        #[allow(clippy::wildcard_enum_match_arm)]
         match &self.kind {
             HirExprKind::StackAlloc(_) => Some(Tier::Stack),
             HirExprKind::ArenaAlloc(_) => Some(Tier::Arena),
@@ -70,7 +71,29 @@ impl HirType {
             HirType::HeapOwned(_) => Some(Tier::Heap),
             HirType::HeapShared(_) => Some(Tier::Shared),
             HirType::ArenaRef(..) => Some(Tier::Arena),
-            _ => None,
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => None,
         }
     }
 }

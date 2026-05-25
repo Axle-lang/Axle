@@ -51,4 +51,3 @@ impl OwnershipKind {
         matches!(self, OwnershipKind::Owned)
     }
 }
-

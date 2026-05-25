@@ -238,6 +238,11 @@ extern "C" {
 }
 
 /// Portable accessor for libc's `stdout` handle.
+///
+/// # Safety
+/// Returns libc's static `stdout` pointer ; the caller must
+/// respect libc threading rules when reading or writing through
+/// the returned handle.
 #[no_mangle]
 pub unsafe extern "C" fn axle_libc_stdout() -> *mut libc::FILE {
     #[cfg(unix)]
@@ -251,6 +256,11 @@ pub unsafe extern "C" fn axle_libc_stdout() -> *mut libc::FILE {
 }
 
 /// Portable accessor for libc's `stderr` handle.
+///
+/// # Safety
+/// Returns libc's static `stderr` pointer ; the caller must
+/// respect libc threading rules when reading or writing through
+/// the returned handle.
 #[no_mangle]
 pub unsafe extern "C" fn axle_libc_stderr() -> *mut libc::FILE {
     #[cfg(unix)]
@@ -264,6 +274,11 @@ pub unsafe extern "C" fn axle_libc_stderr() -> *mut libc::FILE {
 }
 
 /// Portable accessor for libc's `stdin` handle.
+///
+/// # Safety
+/// Returns libc's static `stdin` pointer ; the caller must
+/// respect libc threading rules when reading through the
+/// returned handle.
 #[no_mangle]
 pub unsafe extern "C" fn axle_libc_stdin() -> *mut libc::FILE {
     #[cfg(unix)]

@@ -72,11 +72,15 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
     let dec_sym = cg.abi().resolve_runtime(fn_name::REFCOUNT_DECREMENT)?;
     let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
 
-    let dec_ret = RuntimeCall::new(cg, &dec_sym, RuntimeReturn::Basic(i32_ty.as_basic_type_enum()))
-        .arg_ptr(slot_ptr)
-        .build(labels::LL_REFCOUNT_DEC)?
-        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?
-        .into_int_value();
+    let dec_ret = RuntimeCall::new(
+        cg,
+        &dec_sym,
+        RuntimeReturn::Basic(i32_ty.as_basic_type_enum()),
+    )
+    .arg_ptr(slot_ptr)
+    .build(labels::LL_REFCOUNT_DEC)?
+    .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_VOID_RETURN))?
+    .into_int_value();
 
     let parent_fn = cg
         .mcg
@@ -125,11 +129,9 @@ fn emit_dtor_then_free_slot<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     if let Some(&dtor_fid) = cg.indices.destructors.get(&class) {
         let dtor_fn = cg.resolve_function(dtor_fid)?;
-        cg.mcg.builder.build_call(
-            dtor_fn,
-            &[slot_ptr.into()],
-            labels::LL_REFCOUNT_DTOR_CALL,
-        )?;
+        cg.mcg
+            .builder
+            .build_call(dtor_fn, &[slot_ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
     }
     let free_sym = cg.abi().resolve_runtime(fn_name::FREE)?;
     RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
@@ -216,12 +218,9 @@ where
 
     cg.mcg.builder.position_at_end(body_bb);
     let slot_gep = unsafe {
-        cg.mcg.builder.build_gep(
-            opaque_ptr_ty,
-            arr_ptr,
-            &[iv],
-            labels::LL_ARR_FREE_SLOT_GEP,
-        )?
+        cg.mcg
+            .builder
+            .build_gep(opaque_ptr_ty, arr_ptr, &[iv], labels::LL_ARR_FREE_SLOT_GEP)?
     };
     let elem = cg
         .mcg
@@ -243,11 +242,10 @@ where
     }
 
     cg.mcg.builder.position_at_end(cont_bb);
-    let next = cg.mcg.builder.build_int_add(
-        iv,
-        i64_ty.const_int(1, false),
-        labels::LL_ARR_FREE_NEXT,
-    )?;
+    let next =
+        cg.mcg
+            .builder
+            .build_int_add(iv, i64_ty.const_int(1, false), labels::LL_ARR_FREE_NEXT)?;
     cg.mcg.builder.build_store(i_slot, next)?;
     cg.mcg.builder.build_unconditional_branch(header_bb)?;
 

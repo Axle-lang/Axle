@@ -26,7 +26,9 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     _inner: &HirExpr,
     _result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Err(unsupported("Shared::wrap(own) codegen — sema dispatch pending"))
+    Err(unsupported(
+        "Shared::wrap(own) codegen — sema dispatch pending",
+    ))
 }
 
 pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(

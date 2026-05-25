@@ -84,10 +84,7 @@ impl<'a> FrameWalker<'a> {
         let Some(params) = self.callee_ownership.get(fid as usize) else {
             return true;
         };
-        params
-            .get(i)
-            .map(|k| k.retains_argument())
-            .unwrap_or(true)
+        params.get(i).map(|k| k.retains_argument()).unwrap_or(true)
     }
 
     fn handle_assign(&mut self, target: &HirLValue, value: &HirExpr) {

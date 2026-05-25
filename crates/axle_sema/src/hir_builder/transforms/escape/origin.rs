@@ -54,7 +54,10 @@ pub(in crate::hir_builder::transforms) struct OriginMap {
 impl OriginMap {
     /// Walk `block` and record the origin of every `VariableDecl`
     /// whose init resolves to a recognised alloc node.
-    pub(in crate::hir_builder::transforms) fn build(block: &HirBlock, variants: OriginVariants) -> Self {
+    pub(in crate::hir_builder::transforms) fn build(
+        block: &HirBlock,
+        variants: OriginVariants,
+    ) -> Self {
         let mut m = OriginMap {
             origins: HashMap::new(),
             variants,
@@ -67,7 +70,10 @@ impl OriginMap {
     /// Returns the alloc `HirNodeId` the binding ultimately points
     /// at, or `None` when the binding was initialised from a value
     /// expression that does not lead back to an alloc.
-    pub(in crate::hir_builder::transforms) fn lookup_local(&self, local_id: u32) -> Option<HirNodeId> {
+    pub(in crate::hir_builder::transforms) fn lookup_local(
+        &self,
+        local_id: u32,
+    ) -> Option<HirNodeId> {
         self.origins.get(&local_id).copied()
     }
 
@@ -80,7 +86,9 @@ impl OriginMap {
     /// Iterator over every `(local_id, origin)` pair the map carries.
     /// The arena frame-escape fixpoint uses this to propagate
     /// container escape through local-receiver writes.
-    pub(in crate::hir_builder::transforms) fn iter_locals(&self) -> impl Iterator<Item = (u32, HirNodeId)> + '_ {
+    pub(in crate::hir_builder::transforms) fn iter_locals(
+        &self,
+    ) -> impl Iterator<Item = (u32, HirNodeId)> + '_ {
         self.origins.iter().map(|(id, origin)| (*id, *origin))
     }
 
