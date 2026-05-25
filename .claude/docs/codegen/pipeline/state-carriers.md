@@ -59,22 +59,38 @@ Per-function bindings + class/method context.
 - `current_this: Option<u32>` — `ParamId.0` of the implicit `self`.
 - `current_fp_mode: FpMode` — floating-point precision contract,
   consulted by `optimization::fast_math` at every `build_float_*` site.
+- `current_fn_id: Option<FunctionId>` — set at `emit_body` entry so
+  `current_local(id)` can resolve a `HirLocal` through `cg.hir.functions`
+  without re-threading the id at every call site. Cleared on function
+  exit by `reset_per_function_state`.
 - `locals: DenseMap<LocalSlot<'ctx>>` — `LocalId.0` → storage slot.
   Vec-backed map (drop-in `HashMap<u32, _>` API surface) — sema's
   `IdTable::next_local_id` produces monotone ids, so direct indexing
   beats hashing.
-- `heap_buf_sizes: HashMap<u32, u64>` — static element count for
-  heap-buffer locals (sparse — only `T[N]` / `T[N](v)` decls).
 - `params: DenseMap<ParamSlot<'ctx>>` — `ParamId.0` → storage slot.
   Same dense-monotone rationale as `locals`.
 - `current_fn_uses_arena: bool` — mirror of `HirFunction.uses_arena`.
 - `entry_block: Option<BasicBlock<'ctx>>` — dominance reference for
   the function-wide heap-pointer cache.
-- `local_slot_classes: HashMap<u32, SlotClass>` — populated at
-  function-body entry from `HirFunction.locals`.
-- `nonneg_locals: HashSet<u32>` — locals proven non-negative (e.g.
-  range induction with `lo >= 0`), so GEP indices use `zext` instead
-  of `sext`.
+
+### Removed mirrors
+
+Four per-function HashMaps that used to live here were dropped once
+their data became directly readable from the sema-stamped HIR:
+
+- `nonneg_locals: HashSet<u32>` → read via `HirLocal::known_nonneg`
+  (stamped by `analysis::index_signedness`).
+- `heap_buf_sizes: HashMap<u32, u64>` → read via `HirLocal::static_buf_count`
+  (stamped at lowering by sema's `stmt::var_decl`).
+- `local_slot_classes: HashMap<u32, SlotClass>` → read via `HirLocal::slot_class`
+  (stamped by sema's `transforms::slot_class`).
+- `owned_ffi_string_locals: HashSet<u32>` → read via `HirLocal::owns_ffi_string`
+  (stamped by `analysis::ffi_string_ownership`).
+
+Codegen accesses each through `cg.current_local(id)` so the
+`current_fn_id` lookup is the only indirection. The
+`check_no_state_mirror_in_emit_state.sh` watchdog refuses any
+re-introduction of these names.
 
 ### `scopes: ScopeStacks<'ctx>`
 

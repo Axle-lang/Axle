@@ -7,10 +7,10 @@
 ```
 loops/
 ├── mod.rs            — HirLoopBuilder + while / do-while lowering
-├── range.rs          — for-of-range specialised
-├── idiom.rs          — memset/memcpy recognition
-├── metadata.rs       — attach !llvm.loop at latch
-└── auto_hint/        — see auto-hint.md
+├── range.rs          — for-of-range specialised (zext / sext from
+│                       HirIndexExpr.idx_signedness)
+├── idiom.rs          — ArrayFill / ArrayCopy emission (memset / memcpy)
+└── metadata.rs       — attach !llvm.loop at latch
 ```
 
 There is no `lowering.rs` file — `HirLoopBuilder` lives in `mod.rs`.
@@ -25,21 +25,34 @@ Common pattern:
 5. Attach `!llvm.loop` metadata at latch
 6. Position at exit for continuation
 
-## Idiom recognition
+## Idiom emission
 
-`loops/idiom.rs` catches `for (i of 0..N) { dst[i] = byte; }` patterns (byte-replicable fill) and lowers directly to `@llvm.memset.p0.i*`. For patterns already rewritten by sema ([`../../sema/transforms/array-idioms.md`](../../sema/transforms/array-idioms.md)), codegen lowers them directly.
+`loops/idiom.rs` lowers `HirStmtKind::ArrayFill` and `HirStmtKind::ArrayCopy`
+to `@llvm.memset` / `@llvm.memcpy`. Sema's `transforms::array_idioms`
+recognised the source-level pattern and pre-stamped both the
+extracted memset byte (`HirArrayFillStmt.fill_byte`) and the lowering
+shape (`HirArrayCopyStmt.lower_mode: ArrayBulkMode`). Codegen reads
+the variant and emits — no shape inspection at lowering time.
+
+`ArrayBulkMode::Inline { bytes }` routes through `@llvm.memcpy.inline`
+for small constant byte counts ; `RuntimeIntrinsic` falls back to
+`@llvm.memcpy`. The cutoff lives in `axle_common::limits::MEMCPY_INLINE_MAX_BYTES`.
 
 ## Per-loop metadata
 
-Each loop variant carries an `Option<VectorizeHint>`:
-- User-written: `@vectorize(width)` / `@unroll(factor)`
-- Heuristic: `auto_hint` fills in the absence
-
-The hint translates to `!llvm.loop.vectorize.enable` / `!llvm.loop.unroll.count` / `!llvm.loop.unroll.disable` at the latch via `metadata::attach_loop_metadata`. **Attached at the latch branch**, never at the body.
+`HirForOfStmt` / `HirForInStmt` carry a sema-stamped
+`LoopUnrollDirective` (`@vectorize` / `@unroll` user annotation
+combined with the heuristic detectors `analysis::loop_unroll` runs :
+small-trip + nested, non-affine indexed read, strided scatter). The
+directive translates to `!llvm.loop.vectorize.enable` /
+`!llvm.loop.unroll.count` / `!llvm.loop.unroll.disable` at the latch
+via `metadata::attach_loop_metadata`. **Attached at the latch branch**,
+never at the body.
 
 ## See also
 
-- [`auto-hint.md`](auto-hint.md) — heuristics
 - [`control-flow.md`](control-flow.md)
+- [`memory.md`](memory.md) — `ArrayBulkMode` + `HirIndexExpr.idx_signedness`
 - [`../../sema/transforms/array-idioms.md`](../../sema/transforms/array-idioms.md)
-- [`../../sema/analyses/shape.md`](../../sema/analyses/shape.md) — loop_shape
+- [`../../sema/analyses/shape.md`](../../sema/analyses/shape.md) — `loop_shape`
+- [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md) — `loop_unroll`, `index_signedness`, …

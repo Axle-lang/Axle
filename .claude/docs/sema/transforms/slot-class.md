@@ -71,10 +71,11 @@ downgrades — it never upgrades a `Direct` back to `Alloca`.
 - `functions/bind_params.rs` reads `HirParameter.slot_class` and
   emits either `ParamSlot::Direct(incoming)` or
   `ParamSlot::Alloca(entry_alloca + store)`.
-- `stmt/var_decl.rs` reads `HirLocal.slot_class` from
-  `EmitState.bindings.local_slot_classes` (populated at body entry)
-  and skips the alloca/store/load chain for `Direct` locals — the
-  init's SSA value flows straight into `BindingState.locals`.
+- `stmt/var_decl.rs` reads `HirLocal.slot_class` directly through
+  `cg.current_local(id)` (no `EmitState` mirror — the historical
+  `local_slot_classes` HashMap was dropped) and skips the
+  alloca/store/load chain for `Direct` locals — the init's SSA value
+  flows straight into `BindingState.locals`.
 
 ## See also
 

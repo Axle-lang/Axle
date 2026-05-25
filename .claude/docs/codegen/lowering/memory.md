@@ -2,21 +2,28 @@
 
 `hir_codegen/alloc/` + `hir_codegen/mem/` — all memory goes through here.
 
-## `HirAllocBuilder`
+## Allocation dispatch
 
-Single funnel for the 4 allocation variants. Conceptual view in [`../../memory/runtime/allocator-routing.md`](../../memory/runtime/allocator-routing.md).
+Codegen reads the sema-stamped `HirAllocStrategy` variant and emits the
+matching IR sequence — no size/threshold inspection at lowering time.
+Conceptual view in [`../../memory/runtime/allocator-routing.md`](../../memory/runtime/allocator-routing.md).
 
 ```rust
-match alloc_kind {
-    AllocKind::Heap   => HeapAllocBuilder.emit(),    // malloc / huge_alloc
-    AllocKind::Stack  => StackAllocBuilder.emit(),   // alloca entry-block
-    AllocKind::Arena  => ArenaAllocBuilder.emit(),   // inline bump (alloc/arena_inline.rs)
-                                                     // → axle_arena_alloc_slow on chunk-exhaustion
-    AllocKind::Shared => SharedAllocBuilder.emit(),  // axle_shared_alloc
+match strategy {
+    HirAllocStrategy::StackAlloca       => alloca [N x T] (+ optional memset)
+    HirAllocStrategy::LibcCalloc        => calloc(count, sizeof T)
+    HirAllocStrategy::HugeCalloc        => __axle_runtime_huge_calloc(count, sizeof T)
+    HirAllocStrategy::LibcMalloc        => malloc(count * sizeof T) (+ optional fill)
+    HirAllocStrategy::HugeAlloc         => __axle_runtime_huge_alloc(size)
+    HirAllocStrategy::ArenaBump         => inline bump (alloc/arena_inline.rs)
+                                         → axle_arena_alloc_slow on chunk-exhaustion
+    HirAllocStrategy::SharedAlloc       => axle_shared_alloc (16-byte refcount header)
+    HirAllocStrategy::StdlibFfiHandle   => __axle_stdlib_<Class>_new(args)
 }
 ```
 
-Common tail: zero-init (unless `uninit_ok`) + `invoke_ctor`.
+`analysis::alloc_routing` is the sole writer. Common tail: zero-init
+(skipped when sema stamped `uninit_ok`) + `invoke_ctor`.
 
 ## Field GEP — `mem/field.rs`
 
@@ -54,9 +61,33 @@ For `arr[i]`:
 %val = load <type>, ptr %gep, align <N>
 ```
 
-For dynamic arrays (`T[]`), a header carries size + len. The layout
-helpers live under `hir_codegen/aggregates/array/` (not a separate
-`mem/array_storage.rs`).
+The i32→i64 widening picks `zext` when `HirIndexExpr.idx_signedness`
+is `KnownNonNeg`, `sext` otherwise. Sema stamps the field once via
+`analysis::index_signedness` (literals ≥ 0, for-of induction over
+non-negative range, …). Codegen emits the matching cast with no
+shape inspection.
+
+For dynamic arrays (`T[]`), a header carries size + len. The static
+element count for `T[N]` / `T[N](v)` / `malloc<T>(N)` locals is read
+from `HirLocal::static_buf_count` (sema stamps it at lowering) so
+codegen can emit the typed `[N x T] [0, i]` GEP rather than the flat
+`T [i]` shape — keeps SCEV / IndVarSimplify on the i64 induction
+path. The layout helpers live under `hir_codegen/aggregates/array/`
+(not a separate `mem/array_storage.rs`).
+
+## Bulk memory operations — `loops/idiom.rs`
+
+`HirStmtKind::ArrayFill` and `HirStmtKind::ArrayCopy` are synthesised
+by sema's `transforms::array_idioms` from `for i of lo..hi { arr[i] = … }`
+patterns. Both carry sema-stamped fields codegen reads :
+
+- `HirArrayFillStmt.fill_byte: u8` — the memset byte, pre-extracted
+  by `axle_hir::array_fill::extract_fill_byte` at synthesis.
+- `HirArrayCopyStmt.lower_mode: ArrayBulkMode` —
+  `Inline { bytes }` routes through `@llvm.memcpy.inline` ;
+  `RuntimeIntrinsic` falls back to `@llvm.memcpy`. Sema decides by
+  folding `(hi - lo) * sizeof(elem)` against
+  `axle_common::limits::MEMCPY_INLINE_MAX_BYTES`.
 
 ## Dynamic-array layout
 
@@ -98,9 +129,13 @@ See [`../optimization/lifetime-fn.md`](../optimization/lifetime-fn.md).
 Axle treats the null address as **invalid**. Every dereference path
 either goes through a sema-emitted null check or has been proven
 non-null upstream by `nullable-narrowing` and the
-`nonnull_md::pointer_is_nonnull` predicate. Codegen inherits LLVM's
-default policy: address `0` is undefined behaviour and the optimiser
-is free to assume `nonnull` pointers stay non-null.
+`HirType::is_nonnull_pointer` predicate (single source of truth, shared
+between the param-side `nonnull` attribute and the load-side
+`!nonnull` metadata). For field loads the verdict is pre-stamped on
+`HirFieldExpr.load_attrs.nonnull` by `analysis::load_abi_attrs` so
+codegen never re-inspects `HirType` at emit time. Codegen inherits
+LLVM's default policy: address `0` is undefined behaviour and the
+optimiser is free to assume `nonnull` pointers stay non-null.
 
 Consequence: we never set the function attribute
 `"null-pointer-is-valid"="true"`. A null deref miscompiles by

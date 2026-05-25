@@ -45,7 +45,7 @@ while.exit:
 
 ## `for-of-range`
 
-Lowering of `for (i of 0..N)` via `HirLoopBuilder` (`loops/`). Shared infra with `while`; for-of-range has a specific loop shape that unlocks auto-vectorize hints ([`auto-hint.md`](auto-hint.md)).
+Lowering of `for (i of 0..N)` via `HirLoopBuilder` (`loops/`). Shared infra with `while`; the loop payload carries a sema-stamped `LoopUnrollDirective` ([`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md)) that codegen reads at the latch to attach `!llvm.loop.vectorize.enable` / `!llvm.loop.unroll.count` metadata.
 
 ## Value-position `if` / ternary / `??`
 
@@ -88,5 +88,5 @@ Not yet: destructuring (struct patterns, tuple patterns) — gated on enums-with
 ## See also
 
 - [`loops.md`](loops.md) — loop lowering detail
-- [`auto-hint.md`](auto-hint.md) — vectorize/unroll hints
+- [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md) — `loop_unroll` heuristics + `LoopUnrollDirective` stamp
 - [`../pipeline/dispatch.md`](../pipeline/dispatch.md) — stmt dispatcher
