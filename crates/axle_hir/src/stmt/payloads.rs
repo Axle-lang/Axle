@@ -202,6 +202,28 @@ pub struct HirArrayCopyStmt {
     pub src: HirExpr,
     pub elem_ty: HirType,
     pub range: HirRangeBinary,
+    /// Lowering shape sema picked for the copy. `Inline { bytes }`
+    /// when sema proved a static byte count below
+    /// `axle_common::limits::MEMCPY_INLINE_MAX_BYTES` so codegen
+    /// routes through `@llvm.memcpy.inline` ; `RuntimeIntrinsic`
+    /// otherwise (dynamic count, large count, or non-primitive
+    /// element whose storage size sema can't fold). The decision
+    /// used to live in codegen as `if let Some(n) = total_bytes.get_zero_extended_constant() { … }`.
+    pub lower_mode: ArrayBulkMode,
+}
+
+/// Lowering shape for a bulk memory operation (`ArrayCopy`).
+///
+/// `Inline { bytes }` routes through `@llvm.memcpy.inline` (LLVM
+/// guarantees expansion to a fixed load+store sequence) ;
+/// `RuntimeIntrinsic` falls back to `@llvm.memcpy` where LLVM's
+/// own heuristics pick the form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrayBulkMode {
+    /// Static byte count `bytes ∈ 1..=MEMCPY_INLINE_MAX_BYTES`.
+    Inline { bytes: u32 },
+    /// Dynamic count, zero count, or count above the inline cap.
+    RuntimeIntrinsic,
 }
 
 /// Pattern binding the iteration variable in a `for-of` / `for-in`.

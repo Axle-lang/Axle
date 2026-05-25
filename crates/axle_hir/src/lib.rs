@@ -69,9 +69,9 @@ pub use program::{
 };
 pub use expr::{IndexSignedness, RangeSignedness};
 pub use stmt::{
-    ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock, HirCatchClause,
-    HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt,
-    HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSwitchCase, HirSwitchStmt,
+    ArrayBulkMode, ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,
+    HirCatchClause, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern,
+    HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSwitchCase, HirSwitchStmt,
     HirSynchronizedStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl, HirWhileStmt,
     LoopUnrollDirective, NestedItemRef,
 };

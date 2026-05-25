@@ -25,10 +25,11 @@
 //!     the SSA-equal case and emits nothing.
 
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
+use axle_common::limits::MEMCPY_INLINE_MAX_BYTES;
 use axle_hir::{
-    HirArrayCopyStmt, HirArrayFillStmt, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-    HirForOfStmt, HirForPattern, HirIndexExpr, HirLValue, HirProgram, HirRangeBinary, HirStmt,
-    HirStmtKind, HirType, LocalId,
+    ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirAssignExpr, HirBlock, HirExpr,
+    HirExprKind, HirForOfStmt, HirForPattern, HirIndexExpr, HirLValue, HirProgram, HirRangeBinary,
+    HirStmt, HirStmtKind, HirType, LocalId,
 };
 
 pub(super) fn run(program: &mut HirProgram) {
@@ -189,12 +190,14 @@ fn try_rewrite_for_of(stmt: &HirStmt) -> Option<HirStmt> {
         if !same_element_type(&receiver.ty, &src_recv.ty) {
             return None;
         }
+        let lower_mode = pick_bulk_mode(range, &elem_ty);
         return Some(HirStmt::new(
             HirStmtKind::ArrayCopy(HirArrayCopyStmt {
                 dst: receiver.clone(),
                 src: src_recv.clone(),
                 elem_ty,
                 range: clone_range(range),
+                lower_mode,
             }),
             stmt.span,
         ));
@@ -249,5 +252,48 @@ fn clone_range(r: &HirRangeBinary) -> HirRangeBinary {
         lo: r.lo.clone(),
         hi: r.hi.clone(),
         signedness: r.signedness,
+    }
+}
+
+/// Pick the `ArrayBulkMode` codegen will emit for an `ArrayCopy`.
+/// Returns `Inline { bytes }` when sema can prove a static byte
+/// count of `1..=MEMCPY_INLINE_MAX_BYTES` ; the codegen path then
+/// routes through `@llvm.memcpy.inline`. Falls back to
+/// `RuntimeIntrinsic` for dynamic bounds, zero-byte ranges, oversized
+/// counts, and non-primitive elements whose storage size sema can't
+/// fold here.
+fn pick_bulk_mode(range: &HirRangeBinary, elem_ty: &HirType) -> ArrayBulkMode {
+    let lo = const_int(&range.lo);
+    let hi = const_int(&range.hi);
+    let (Some(lo), Some(hi)) = (lo, hi) else {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    };
+    if hi < lo {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    }
+    let raw_count = (hi - lo) as u64;
+    let count = if range.inclusive {
+        raw_count.saturating_add(1)
+    } else {
+        raw_count
+    };
+    let Some(elem_bytes) = axle_hir::array_fill::storage_byte_size(elem_ty) else {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    };
+    let Some(total) = (elem_bytes as u64).checked_mul(count) else {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    };
+    if total == 0 || total > MEMCPY_INLINE_MAX_BYTES {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    }
+    ArrayBulkMode::Inline {
+        bytes: total as u32,
+    }
+}
+
+fn const_int(expr: &HirExpr) -> Option<i64> {
+    match &expr.kind {
+        HirExprKind::IntLiteral(n) => Some(*n),
+        _ => None,
     }
 }

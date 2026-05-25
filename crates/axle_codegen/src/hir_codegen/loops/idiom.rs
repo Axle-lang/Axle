@@ -19,7 +19,7 @@
 use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_hir::{HirArrayCopyStmt, HirArrayFillStmt, HirExpr, HirRangeBinary, HirType};
+use axle_hir::{ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirExpr, HirRangeBinary, HirType};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
@@ -46,7 +46,7 @@ pub(in crate::hir_codegen) fn lower_array_copy<'ctx, 'hir>(
     if !ac.dst.ty.is_pointer_like() || !ac.src.ty.is_pointer_like() {
         return Err(internal_err(msg::ARRAY_COPY_NON_POINTER_RECEIVER));
     }
-    emit_memcpy_for_range(cg, &ac.dst, &ac.src, &ac.range, &ac.elem_ty)
+    emit_memcpy_for_range(cg, &ac.dst, &ac.src, &ac.range, &ac.elem_ty, ac.lower_mode)
 }
 
 // `byte_replicable_value` lived here as a re-extraction of the
@@ -98,6 +98,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     src_recv: &HirExpr,
     range: &HirRangeBinary,
     elem_hir: &HirType,
+    lower_mode: ArrayBulkMode,
 ) -> Result<(), CodegenError> {
     let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
     let elem_size = storage_ty
@@ -142,23 +143,21 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
             )?
         }
     };
-    // Small constant-size copies route through `@llvm.memcpy.inline`
-    // so LLVM lowers them to a fixed load+store sequence rather than
-    // a libc memcpy call. Larger / dynamic sizes fall back to the
-    // regular intrinsic where LLVM's own heuristics pick the form.
-    use super::super::optimization::intrinsics::memcpy_inline::{
-        emit_memcpy_inline, MEMCPY_INLINE_MAX_BYTES,
-    };
-    if let Some(n) = total_bytes.get_zero_extended_constant() {
-        if n > 0 && n <= MEMCPY_INLINE_MAX_BYTES {
-            emit_memcpy_inline(cg, dst_ptr, src_ptr, n, align)?;
-            cg.invalidate_loads_through_buffer();
-            return Ok(());
+    // Sema picked the lowering shape : `Inline { bytes }` routes
+    // through `@llvm.memcpy.inline` (LLVM lowers to a fixed
+    // load+store sequence) ; `RuntimeIntrinsic` falls back to
+    // `@llvm.memcpy` where LLVM's own heuristics pick the form.
+    use super::super::optimization::intrinsics::memcpy_inline::emit_memcpy_inline;
+    match lower_mode {
+        ArrayBulkMode::Inline { bytes } => {
+            emit_memcpy_inline(cg, dst_ptr, src_ptr, bytes as u64, align)?;
+        }
+        ArrayBulkMode::RuntimeIntrinsic => {
+            cg.mcg
+                .builder
+                .build_memcpy(dst_ptr, align, src_ptr, align, total_bytes)?;
         }
     }
-    cg.mcg
-        .builder
-        .build_memcpy(dst_ptr, align, src_ptr, align, total_bytes)?;
     cg.invalidate_loads_through_buffer();
     Ok(())
 }
@@ -245,7 +244,7 @@ fn is_zero_constant(v: IntValue) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType};
 
