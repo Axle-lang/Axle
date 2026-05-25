@@ -43,6 +43,11 @@ pub struct HirWhileStmt {
     /// peak arena RSS at one iteration's footprint. Computed by
     /// [`axle_sema::hir_builder::analysis::loop_arena_scope::compute`].
     pub arena_per_iteration: bool,
+    /// Final unroll / vectorise directive, decided by
+    /// `axle_sema::hir_builder::analysis::loop_unroll`. Codegen
+    /// attaches the matching `!llvm.loop` metadata without
+    /// inspecting the body.
+    pub unroll_directive: super::LoopUnrollDirective,
 }
 
 /// `do { body } while cond` payload.
@@ -53,6 +58,8 @@ pub struct HirDoWhileStmt {
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
     /// See [`HirWhileStmt::arena_per_iteration`].
     pub arena_per_iteration: bool,
+    /// See [`HirWhileStmt::unroll_directive`].
+    pub unroll_directive: super::LoopUnrollDirective,
 }
 
 /// C-style `for (init; cond; update) { body }` payload.
@@ -65,6 +72,8 @@ pub struct HirForLoopStmt {
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
     /// See [`HirWhileStmt::arena_per_iteration`].
     pub arena_per_iteration: bool,
+    /// See [`HirWhileStmt::unroll_directive`].
+    pub unroll_directive: super::LoopUnrollDirective,
 }
 
 /// `for x of iterable { body }` payload.
@@ -89,6 +98,8 @@ pub struct HirForOfStmt {
     pub has_outer_continue: bool,
     /// See [`HirWhileStmt::arena_per_iteration`].
     pub arena_per_iteration: bool,
+    /// See [`HirWhileStmt::unroll_directive`].
+    pub unroll_directive: super::LoopUnrollDirective,
 }
 
 /// `for i in iterable { body }` payload.
@@ -102,6 +113,8 @@ pub struct HirForInStmt {
     pub has_outer_continue: bool,
     /// See [`HirWhileStmt::arena_per_iteration`].
     pub arena_per_iteration: bool,
+    /// See [`HirWhileStmt::unroll_directive`].
+    pub unroll_directive: super::LoopUnrollDirective,
 }
 
 /// `switch value { cases; default }` payload.

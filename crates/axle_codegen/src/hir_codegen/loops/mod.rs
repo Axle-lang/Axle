@@ -238,7 +238,7 @@ pub(super) fn lower_while<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     w: &axle_hir::HirWhileStmt,
 ) -> Result<(), CodegenError> {
-    let hint = effective_vectorize_hint(w.vectorize_hint, &w.body);
+    let hint = vectorize_hint_from_directive(w.unroll_directive);
     HirLoopBuilder::new(cg, LoopShape::While)
         .with_condition(&w.condition)
         .with_vectorize_hint(hint)
@@ -250,7 +250,7 @@ pub(super) fn lower_do_while<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     dw: &axle_hir::HirDoWhileStmt,
 ) -> Result<(), CodegenError> {
-    let hint = effective_vectorize_hint(dw.vectorize_hint, &dw.body);
+    let hint = vectorize_hint_from_directive(dw.unroll_directive);
     HirLoopBuilder::new(cg, LoopShape::DoWhile)
         .with_condition(&dw.condition)
         .with_vectorize_hint(hint)
@@ -258,31 +258,30 @@ pub(super) fn lower_do_while<'ctx, 'hir>(
         .build(&dw.body)
 }
 
-/// Combine the source-supplied `@vectorize` hint with the
-/// codegen-side anti-pattern detector. An explicit source hint
-/// always wins; otherwise we auto-disable LV on bodies whose shape
-/// matches `auto_hint::is_strided_scatter` — see that module for
-/// the rationale (LLVM mis-vectorises strided-store scatters on
-/// x86-64 even with AVX-512).
-fn effective_vectorize_hint(
-    source: Option<axle_common::VectorizeHint>,
-    body: &HirBlock,
+/// Convert the sema-stamped `LoopUnrollDirective` into the
+/// `Option<VectorizeHint>` shape `HirLoopBuilder::with_vectorize_hint`
+/// expects. `Scatter` maps to `Disable` to preserve the historic
+/// behaviour of `effective_vectorize_hint`.
+pub(in crate::hir_codegen) fn vectorize_hint_from_directive(
+    directive: axle_hir::LoopUnrollDirective,
 ) -> Option<axle_common::VectorizeHint> {
-    if source.is_some() {
-        return source;
+    use axle_common::VectorizeHint;
+    match directive {
+        axle_hir::LoopUnrollDirective::Inherit => None,
+        axle_hir::LoopUnrollDirective::Source(h) => Some(h),
+        axle_hir::LoopUnrollDirective::Disable => Some(VectorizeHint::UnrollDisable),
+        axle_hir::LoopUnrollDirective::Boost(n) => Some(VectorizeHint::Unroll(n.get())),
+        axle_hir::LoopUnrollDirective::Scatter => Some(VectorizeHint::Disable),
     }
-    if auto_hint::is_strided_scatter(body) {
-        return Some(axle_common::VectorizeHint::Disable);
-    }
-    None
 }
 
 pub(super) fn lower_for_loop<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fl: &axle_hir::HirForLoopStmt,
 ) -> Result<(), CodegenError> {
+    let hint = vectorize_hint_from_directive(fl.unroll_directive);
     let mut b = HirLoopBuilder::new(cg, LoopShape::For)
-        .with_vectorize_hint(fl.vectorize_hint)
+        .with_vectorize_hint(hint)
         .with_arena_per_iteration(fl.arena_per_iteration);
     if let Some(i) = fl.init.as_deref() {
         b = b.with_init(i);
@@ -296,7 +295,6 @@ pub(super) fn lower_for_loop<'ctx, 'hir>(
     b.build(&fl.body)
 }
 
-pub(super) mod auto_hint;
 mod idiom;
 mod metadata;
 mod range;

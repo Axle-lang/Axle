@@ -11,7 +11,10 @@
 //! consumers keep their `use axle_hir::stmt::HirIfStmt` etc imports
 //! unchanged.
 
+mod loop_unroll;
 mod payloads;
+
+pub use loop_unroll::LoopUnrollDirective;
 
 pub use payloads::{
     HirArrayCopyStmt, HirArrayFillStmt, HirCatchClause, HirDoWhileStmt, HirForInStmt,

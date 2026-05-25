@@ -1,13 +1,10 @@
-//! Detector for small-trip `0..K` outer loops where full unroll
-//! would bloat IR for no perf gain.
+//! Detector for small-trip `0..K` outer loops. Moved from
+//! `axle_codegen::hir_codegen::loops::auto_hint::small_unroll`.
 
 use axle_hir::{HirExpr, HirExprKind, HirRangeBinary};
 
-/// `true` when an outer loop's iterable is `0..K` for a small literal
-/// `K` (≤ 8) — a trip count where LLVM's UnrollPass is most likely to
-/// fully unroll the body and bloat the IR. Returns the trip count for
-/// caller-side logging / metadata.
-pub(in crate::hir_codegen) fn small_const_zero_to_n(iter: &HirExpr) -> Option<u32> {
+/// `true` when `iter` is `0..K` for a small literal `K` (1..=8).
+pub(super) fn small_const_zero_to_n(iter: &HirExpr) -> Option<u32> {
     let HirExprKind::RangeBinary(HirRangeBinary {
         inclusive: false,
         lo,

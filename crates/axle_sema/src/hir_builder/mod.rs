@@ -372,6 +372,12 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // `axle_arena_mark` / `axle_arena_reset_to_mark` so peak
         // arena RSS stays bounded by one iteration's footprint.
         analysis::loop_arena_scope::compute(&mut ctx.program);
+        // Per-loop unroll/vectorize directive — combines the
+        // source-level `@vectorize` hint with the heuristic
+        // detectors moved out of codegen (small-trip + nested,
+        // non-affine indexed read, strided scatter) into a single
+        // `LoopUnrollDirective` codegen reads off the loop payload.
+        analysis::loop_unroll::run(&mut ctx.program);
         // Per-fn effective return type — populates
         // `HirFunction::effective_return_type` so codegen reads the
         // LLVM-side type (with `void main` → `i32 main` promotion

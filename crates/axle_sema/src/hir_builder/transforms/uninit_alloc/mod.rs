@@ -194,6 +194,7 @@ mod tests {
                 body,
                 vectorize_hint: None,
                 arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
                 has_outer_continue: false,
             }),
             sp(),

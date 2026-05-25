@@ -354,6 +354,7 @@ mod tests {
                 body: inner_body,
                 vectorize_hint: None,
                 arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             }),
             sp(),
         );
@@ -390,6 +391,7 @@ mod tests {
                 body: inner_body,
                 vectorize_hint: None,
                 arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             }),
             sp(),
         );
@@ -428,6 +430,7 @@ mod tests {
                 body: inner_body,
                 vectorize_hint: None,
                 arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             }),
             sp(),
         );
@@ -448,6 +451,7 @@ mod tests {
                 body: outer_body,
                 vectorize_hint: None,
                 arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             }),
             sp(),
         );
@@ -486,6 +490,7 @@ mod tests {
                 body: inner_body,
                 vectorize_hint: None,
                 arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             }),
             sp(),
         );

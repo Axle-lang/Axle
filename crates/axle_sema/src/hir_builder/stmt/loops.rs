@@ -70,6 +70,7 @@ pub(crate) fn while_stmt(
             body: body_hir,
             vectorize_hint,
             arena_per_iteration: false,
+            unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
         }),
         span,
     )
@@ -100,6 +101,7 @@ pub(crate) fn do_while(
             condition: cond,
             vectorize_hint,
             arena_per_iteration: false,
+            unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
         }),
         span,
     )
@@ -144,6 +146,7 @@ pub(crate) fn for_loop(
             body: body_hir,
             vectorize_hint,
             arena_per_iteration: false,
+            unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
         }),
         span,
     )
@@ -175,6 +178,7 @@ pub(crate) fn for_of(
                 // `analysis::loop_shape::run` after the body is final.
                 has_outer_continue: false,
                 arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             })
         },
     )
@@ -232,6 +236,7 @@ pub(crate) fn for_in(
                 vectorize_hint,
                 has_outer_continue: false,
                 arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             })
         },
     )

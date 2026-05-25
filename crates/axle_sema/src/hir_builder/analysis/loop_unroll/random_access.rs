@@ -1,34 +1,21 @@
-//! Random-access detector — bumps unroll factor on loops whose
-//! body holds an indexed read `arr[v]` where `v` is a mutable
-//! local (not the for-of induction variable).
+//! Random-access detector — moved from
+//! `axle_codegen::hir_codegen::loops::auto_hint::random_access`.
 //!
-//! LLVM's default unroll factor (2×) under-saturates the OoO core's
-//! load buffer for these, since each load is likely to miss cache
-//! (~150 cycles on x86-64). Bumping to 8× lets ~8 outstanding loads
-//! hide the DRAM latency.
+//! Identifies loops whose body holds an indexed read `arr[v]` where
+//! `v` is a local that is **not** the for-of induction variable.
+//! Such loads are likely to miss cache; bumping the unroll factor
+//! lets multiple outstanding loads hide DRAM latency.
 
 use std::collections::HashSet;
 
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 
-/// `true` when `body` contains an indexed read `arr[v]` where `v` is
-/// a local that is **not** the for-of loop induction variable —
-/// signalling random / non-affine access.
-///
-/// The detector is intentionally narrow: the index must be a bare
-/// `Local(_)`. False negatives just leave the default unroll factor;
-/// false positives only cost a bit of code size at no perf risk
-/// (LLVM's UnrollPass still respects legality).
-pub(in crate::hir_codegen) fn has_non_affine_indexed_read(
-    body: &HirBlock,
-    induction: LocalId,
-) -> bool {
+/// `true` when `body` contains an indexed read whose index local
+/// differs from the for-of `induction` local.
+pub(super) fn has_non_affine_indexed_read(body: &HirBlock, induction: LocalId) -> bool {
     let mut indexed_locals: HashSet<u32> = HashSet::new();
     let mut written_locals: HashSet<u32> = HashSet::new();
     collect_block(body, &mut indexed_locals, &mut written_locals);
-    // Affine = the index is exactly the for-of induction. Anything
-    // else (a different local — including one initialised from
-    // `bigArr[i] % K` or any other compute) is treated as random.
     indexed_locals.iter().any(|id| *id != induction.0)
 }
 
@@ -44,10 +31,6 @@ fn collect_block(b: &HirBlock, indexed: &mut HashSet<u32>, written: &mut HashSet
 fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>, written: &mut HashSet<u32>) {
     match &s.kind {
         HirStmtKind::Expression(e) => {
-            // Expression-position assigns: track lvalue write side
-            // separately so `arr[v] = …` registers the *write* on the
-            // lvalue local rather than treating its sub-receiver as a
-            // value read.
             if let HirExprKind::Assign(a) = &e.kind {
                 collect_lvalue_write(&a.target, indexed, written);
                 collect_expr(&a.value, indexed, written);
@@ -65,9 +48,6 @@ fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>, written: &mut HashSet<u
             collect_expr(e, indexed, written);
         }
         HirStmtKind::VariableDecl(d) => {
-            // `let v = init` — the binding itself isn't a "write" in
-            // the random-access sense (it's the initial bind). Walk
-            // the init for nested reads.
             if let Some(init) = &d.init {
                 collect_expr(init, indexed, written);
             }
@@ -115,9 +95,6 @@ fn collect_lvalue_write(lv: &HirLValue, indexed: &mut HashSet<u32>, written: &mu
             written.insert(*id);
         }
         HirLValue::Index { receiver, idx } => {
-            // `arr[i] = …` — the local being written is whatever
-            // backs `arr` (if any); idx itself is *read*. Walk both
-            // sides for nested reads.
             collect_expr(receiver, indexed, written);
             collect_expr(idx, indexed, written);
         }
@@ -131,9 +108,6 @@ fn collect_expr(e: &HirExpr, indexed: &mut HashSet<u32>, written: &mut HashSet<u
     use axle_hir::HirIndexExpr;
     match &e.kind {
         HirExprKind::Index(HirIndexExpr { receiver, idx }) => {
-            // The index local — that's the one we care about. Only
-            // count bare `Local(_)` indices; computed indices have
-            // a more complex update profile we don't model.
             if let HirExprKind::Local(LocalId(id)) = &idx.kind {
                 indexed.insert(*id);
             }
@@ -149,13 +123,7 @@ fn collect_expr(e: &HirExpr, indexed: &mut HashSet<u32>, written: &mut HashSet<u
             collect_expr(&c.value, indexed, written);
         }
         HirExprKind::IncDec(d) => collect_lvalue_write(&d.target, indexed, written),
-        _ => {
-            // Generic recursive walk via the visitor would re-emit
-            // this whole match; keep the leaf cases in-line and
-            // recurse only into the sub-shapes that can host nested
-            // expressions.
-            walk_expr_children(e, &mut |sub| collect_expr(sub, indexed, written));
-        }
+        _ => walk_expr_children(e, &mut |sub| collect_expr(sub, indexed, written)),
     }
 }
 

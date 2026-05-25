@@ -87,67 +87,28 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             pattern,
             iterable,
             body,
-            vectorize_hint,
+            vectorize_hint: _,
             has_outer_continue,
             arena_per_iteration: _,
+            unroll_directive,
         })
         | HirStmtKind::ForIn(axle_hir::HirForInStmt {
             pattern,
             iterable,
             body,
-            vectorize_hint,
+            vectorize_hint: _,
             has_outer_continue,
             arena_per_iteration: _,
+            unroll_directive,
         }) => match &iterable.ty {
             axle_hir::HirType::Range(elem_ty) => {
-                // Auto-attach `llvm.loop.unroll.disable` on small-trip
-                // outer loops whose body holds a heavy inner loop —
-                // LLVM's UnrollPass would otherwise duplicate the body
-                // K times for zero perf benefit on a memory-bound
-                // workload (the inner loop's DRAM traffic dominates).
-                // Source-level `@vectorize` / `@unroll` always wins.
-                use super::loops::auto_hint::{
-                    contains_heavy_inner_loop, has_non_affine_indexed_read, small_const_zero_to_n,
-                };
-                // Two complementary auto-hints (mutually exclusive
-                // because a small-trip outer loop with a heavy inner
-                // body wouldn't itself benefit from inner-style
-                // unroll). Source `@vectorize` / `@unroll` always wins.
-                //
-                //   1. Cap unroll on small-trip outer loops whose
-                //      body holds a heavy inner loop — LLVM would
-                //      otherwise duplicate the body K times for zero
-                //      perf gain on a memory-bound workload.
-                //   2. Bump unroll on bodies whose indexed read goes
-                //      through a mutable index (random-access via
-                //      `arr[v]` where `v` is written in the same
-                //      body). The default 2× under-saturates the
-                //      out-of-order core's load buffer; 8× lets ~8
-                //      cache-miss loads stay in flight, hiding the
-                //      ~150-cycle DRAM latency.
-                let effective_hint = if vectorize_hint.is_some() {
-                    *vectorize_hint
-                } else if small_const_zero_to_n(iterable).is_some()
-                    && contains_heavy_inner_loop(body)
-                {
-                    Some(axle_common::VectorizeHint::UnrollDisable)
-                } else {
-                    // Random-access lookup gate: only fires when the
-                    // for-of's induction local can be identified
-                    // (single-binding pattern). Destructure patterns
-                    // never carry the simple-induction shape, so
-                    // they fall through to no-hint.
-                    let bumped = if let axle_hir::HirForPattern::Identifier(ind) = pattern {
-                        has_non_affine_indexed_read(body, *ind)
-                    } else {
-                        false
-                    };
-                    if bumped {
-                        Some(axle_common::VectorizeHint::Unroll(8))
-                    } else {
-                        None
-                    }
-                };
+                // Sema has already combined the source-level
+                // `@vectorize` hint with the heuristic detectors
+                // (small-trip + nested → disable, non-affine indexed
+                // read → boost) into one decision attached to the
+                // loop payload. Codegen just reads it.
+                let effective_hint =
+                    super::loops::vectorize_hint_from_directive(*unroll_directive);
                 super::loops::for_of_range(
                     cg,
                     pattern,
