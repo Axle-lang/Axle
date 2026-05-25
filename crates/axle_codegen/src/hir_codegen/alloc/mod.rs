@@ -14,6 +14,7 @@ pub mod free;
 pub mod heap;
 pub mod refcount;
 pub mod stack;
+pub mod transitions;
 
 // Compat re-exports — see `expr/mod.rs` for rationale.
 #[allow(unused_imports)]

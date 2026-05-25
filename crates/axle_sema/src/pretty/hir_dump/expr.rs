@@ -135,6 +135,16 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             write_expr(out, program, inner);
             out.push(')');
         }
+        HirExprKind::ShareOwned(inner) => {
+            out.push_str("Shared::wrap(");
+            write_expr(out, program, inner);
+            out.push(')');
+        }
+        HirExprKind::TryUnwrapShared(inner) => {
+            out.push_str("Shared::try_unwrap(");
+            write_expr(out, program, inner);
+            out.push(')');
+        }
         HirExprKind::Cast(c) => {
             write_expr(out, program, &c.expr);
             let _ = write!(out, " as {}", pretty_type(&program.types, &c.to));

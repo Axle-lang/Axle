@@ -181,6 +181,8 @@ fn describe_kind(kind: &HirExprKind, hir: &axle_hir::HirProgram) -> String {
         AddrOf(_) => "address-of".into(),
         RefcountInc(_) => "refcount increment (compiler-inserted)".into(),
         RefcountDec(_) => "refcount decrement (compiler-inserted)".into(),
+        ShareOwned(_) => "Shared::wrap(own) — own → Shared transition".into(),
+        TryUnwrapShared(_) => "Shared::try_unwrap → Nullable<own>".into(),
         Cast(_) => "cast".into(),
         TypeCheck(_) => "runtime type check".into(),
         Spawn(_) => "spawn".into(),

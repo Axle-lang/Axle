@@ -157,6 +157,8 @@ impl HirExpr {
             | HirExprKind::AddrOf(_)
             | HirExprKind::RefcountInc(_)
             | HirExprKind::RefcountDec(_)
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::Spawn(_)
@@ -218,6 +220,8 @@ impl HirExpr {
             | HirExprKind::AddrOf(_)
             | HirExprKind::RefcountInc(_)
             | HirExprKind::RefcountDec(_)
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::Spawn(_)
@@ -373,6 +377,20 @@ pub enum HirExprKind {
     /// Compiler-inserted: decrement refcount when a `shared<T>` value
     /// leaves a collection.
     RefcountDec(Box<HirExpr>),
+    /// `Shared::wrap(own x)` — consume an `own T` allocation and
+    /// move its payload into a freshly-allocated refcounted slot
+    /// (`axle_shared_alloc(sizeof T)` + memcpy + `libc::free` on
+    /// the original heap buffer). The inner expression's type
+    /// becomes `Consumed` in the ownership flow lattice ; the
+    /// result type is `Shared<T>`.
+    ShareOwned(Box<HirExpr>),
+    /// `Shared::try_unwrap(s)` — speculative `axle_refcount_decrement`
+    /// returning `Nullable<own T>` : on the `count == 1` branch
+    /// the runtime gives ownership back to the caller (memcpy the
+    /// payload into a fresh `libc::malloc` buffer and release the
+    /// refcount header). On any other branch the dec is undone via
+    /// `axle_refcount_increment` and the result is `Nullable::None`.
+    TryUnwrapShared(Box<HirExpr>),
 
     // === Cast / type-check ===
     Cast(HirCastExpr),
