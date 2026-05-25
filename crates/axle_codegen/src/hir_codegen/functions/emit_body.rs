@@ -53,30 +53,12 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // lowering can stamp the matching fast-math flag bundle on
     // the resulting instruction.
     emit.state.bindings.current_fp_mode = f.fp_mode;
-    // Snapshot each local's sema-decided storage class so
-    // `lower_variable_decl` can short-circuit alloca emission for
-    // `Direct` locals (write-once, never address-taken). The pass
-    // that fills `HirLocal.slot_class` is `axle_sema::hir_builder::
-    // slot_class::run`; locals absent from the map (match
-    // pattern binders, etc.) default to Alloca.
-    for l in &f.locals {
-        emit.state
-            .bindings
-            .local_slot_classes
-            .insert(l.id.0, l.slot_class);
-        if l.owns_ffi_string {
-            emit.state.bindings.owned_ffi_string_locals.insert(l.id.0);
-        }
-        // Sema's `var_decl::lower` peeked the constant element count
-        // of `T[N]` / `T[N](v)` / `malloc<T>(N)` initialisers and
-        // stamped it on `HirLocal::static_buf_count`. Mirror it onto
-        // the per-fn EmitState so `mem::index` reads a single
-        // HashMap lookup. Codegen no longer runs its own
-        // `static_array_count` helper.
-        if let Some(n) = l.static_buf_count {
-            emit.state.bindings.heap_buf_sizes.insert(l.id.0, n);
-        }
-    }
+    // Set the current-fn anchor so `cg.current_local(id)` can
+    // resolve to the matching `HirLocal` in `f.locals`. Replaces
+    // the per-function HashMap mirrors of `slot_class`,
+    // `owns_ffi_string`, and `static_buf_count` that used to be
+    // populated here.
+    emit.state.bindings.current_fn_id = Some(f.id);
     // The "function uses arena" decision is precomputed by sema's
     // `analysis::arena_usage::compute` and stored on
     // `HirFunction::uses_arena`. Mirror the flag onto the per-fn

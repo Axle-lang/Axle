@@ -26,26 +26,21 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     // Skip the alloca + store + load chain that mem2reg would have
     // folded at -O1+; bind the SSA value directly via
     // `LocalSlot::Direct`.
-    let slot_class = cg
-        .state
-        .bindings
-        .local_slot_classes
-        .get(&local_id)
-        .copied()
+    // Read the sema-stamped fields straight off `HirLocal` for the
+    // current function. Bindings absent from the table (match-arm
+    // binders never go through var_decl, but a future refactor that
+    // shares this code path would land here) default to `Alloca`
+    // and non-owning.
+    let hir_local = cg.current_local(axle_hir::LocalId::new(local_id));
+    let slot_class = hir_local
+        .map(|l| l.slot_class)
         .unwrap_or(axle_hir::SlotClass::Alloca);
-    let owns_ffi_string = cg
-        .state
-        .bindings
-        .owned_ffi_string_locals
-        .contains(&local_id);
+    let owns_ffi_string = hir_local.map(|l| l.owns_ffi_string).unwrap_or(false);
     // Force `Alloca` for owned-`AxleString` locals — the exit-path
     // free needs a stable pointer to load from, which `Direct` SSA
     // bindings don't provide.
     if matches!(slot_class, axle_hir::SlotClass::Direct) && !owns_ffi_string {
         let init_expr = init.ok_or_else(|| internal_err(msg::direct_local_no_initialiser(name)))?;
-        // `heap_buf_sizes` is now populated at `emit_body` entry from
-        // sema-stamped `HirLocal::static_buf_count` — no per-decl
-        // computation needed here.
         let v = dispatcher::lower_expr(cg, init_expr)?;
         let v = super::numeric::coerce_numeric(cg, v, ty)?;
         cg.state
@@ -57,9 +52,6 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     let llvm_ty = cg.mcg.type_mapper.map(ty)?;
     let alloca = cg.build_entry_alloca(llvm_ty, name)?;
     if let Some(init_expr) = init {
-        // `heap_buf_sizes` is now populated at `emit_body` entry from
-        // sema-stamped `HirLocal::static_buf_count` (see G.8 in the
-        // sema↔codegen audit) — no per-decl computation here.
         let v = dispatcher::lower_expr(cg, init_expr)?;
         // Coerce the initialiser to the slot width — `let n : i64 = i32_expr`
         // is accepted by sema (assignability widens), but LLVM `store` needs
@@ -109,4 +101,5 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
 // `static_array_count` moved to
 // `axle_sema::hir_builder::stmt::var_decl` so the constant element
 // count is stamped on `HirLocal::static_buf_count` once at lowering.
-// `emit_body` mirrors the value onto `EmitState::heap_buf_sizes`.
+// Codegen reads the value through `cg.current_local(id)` — no
+// per-function HashMap mirror anymore.

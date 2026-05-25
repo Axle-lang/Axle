@@ -194,13 +194,17 @@ pub(crate) struct BindingState<'ctx> {
     /// `IdTable::next_local_id` / `next_param_id`, so a HashMap was
     /// paying probe-and-hash for what amounts to direct indexing.
     pub(crate) locals: DenseMap<slot::LocalSlot<'ctx>>,
-    /// `LocalId.0` → static element count of the heap buffer the
-    /// local addresses (when sema lowered the decl from a
-    /// `T[N]` / `T[N](v)` form with a constant N).
-    pub(crate) heap_buf_sizes: HashMap<u32, u64>,
     /// `ParamId.0` → its storage slot. Same dense-monotone story
     /// as [`Self::locals`].
     pub(crate) params: DenseMap<slot::ParamSlot<'ctx>>,
+    /// `FunctionId` of the body currently being emitted, or `None`
+    /// outside an active `emit_body` frame. Set at the start of
+    /// `emit_body`; lets the lowering helpers look up the current
+    /// function's `HirLocal[i]` directly via
+    /// `cg.hir.functions[id.0 as usize].locals[..]` instead of
+    /// duplicating the sema stamps (`slot_class`, `owns_ffi_string`,
+    /// `static_buf_count`, …) onto per-function HashMap mirrors.
+    pub(crate) current_fn_id: Option<axle_hir::FunctionId>,
     /// Per-function arena-usage flag, mirrored from
     /// [`axle_hir::HirFunction::uses_arena`] at `emit_body` entry.
     pub(crate) current_fn_uses_arena: bool,
@@ -212,16 +216,6 @@ pub(crate) struct BindingState<'ctx> {
     /// The function's entry basic block — dominance reference for
     /// the function-wide heap-pointer cache.
     pub(crate) entry_block: Option<BasicBlock<'ctx>>,
-    /// `LocalId.0` → its sema-decided storage class. Populated at
-    /// function-body entry from `HirFunction.locals`.
-    pub(crate) local_slot_classes: HashMap<u32, axle_hir::SlotClass>,
-    /// `LocalId.0` of every binding sema flagged as owning an
-    /// `AxleString` returned from a `#[axle_native]` shim. Populated
-    /// at `emit_body` entry from
-    /// [`axle_hir::HirLocal::owns_ffi_string`]; consumed by
-    /// `lower_variable_decl` to push the alloca onto
-    /// [`ScopeStacks::owned_ffi_strings`].
-    pub(crate) owned_ffi_string_locals: std::collections::HashSet<u32>,
 }
 
 /// Per-function scope stacks. Reset between functions via

@@ -160,11 +160,15 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // of widening to `i64`, which trips the LoopVectorize cost model
     // into vectorising strided-store loops as N-way scatter — slower
     // than scalar on x86-64 even with AVX-512. clang and rustc both
-    // reach the typed shape natively. The size lives on
-    // `EmitState::heap_buf_sizes`, populated by `var_decl` when the
-    // init is `T[N]` / `T[N](v)` / `malloc<T>(N)` with a const N.
+    // reach the typed shape natively. The size is stamped on
+    // `HirLocal::static_buf_count` by sema's `stmt::var_decl::lower`
+    // when the init is `T[N]` / `T[N](v)` / `malloc<T>(N)` with a
+    // const N; codegen reads the field directly through
+    // `cg.current_local(...)`.
     let static_buf_count = match &receiver.kind {
-        axle_hir::HirExprKind::Local(id) => cg.state.bindings.heap_buf_sizes.get(&id.0).copied(),
+        axle_hir::HirExprKind::Local(id) => {
+            cg.current_local(*id).and_then(|l| l.static_buf_count)
+        }
         _ => None,
     };
     // `peel_array` returns `Some` for both static `T[N]` and dynamic
