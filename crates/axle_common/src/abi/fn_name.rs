@@ -135,6 +135,8 @@ pub const RANGE_INCLUSIVE: &str = "__range_inclusive";
 // Memory/ownership functions
 pub const ARENA_ALLOCATE: &str = "arena_allocate";
 pub const ARENA_RESET: &str = "arena_reset";
+pub const ARENA_MARK: &str = "arena_mark";
+pub const ARENA_RESET_TO_MARK: &str = "arena_reset_to_mark";
 pub const REFCOUNT_INCREMENT: &str = "refcount_increment";
 pub const REFCOUNT_DECREMENT: &str = "refcount_decrement";
 pub const SHARED_ALLOC: &str = "shared_alloc";

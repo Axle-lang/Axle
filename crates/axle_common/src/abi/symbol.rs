@@ -70,6 +70,19 @@ pub const ARENA_ALLOC_SLOW: &str = "axle_arena_alloc_slow";
 /// teardown — unlike `ARENA_RESET` which just recycles chunks
 /// for reuse, this releases the underlying allocations.
 pub const ARENA_FREE_ALL: &str = "axle_arena_free_all";
+/// Snapshot the arena state into an opaque `u64` mark. Codegen
+/// emits a call at the entry of a loop body whose `ArenaAlloc` are
+/// provably iteration-local ; the mark feeds the matching
+/// [`ARENA_RESET_TO_MARK`] at every exit edge of the body.
+/// Signature : `u64 axle_arena_mark()`.
+pub const ARENA_MARK: &str = "axle_arena_mark";
+/// Rewind the arena to a previously-taken mark, releasing every
+/// chunk and big allocation pushed since. Codegen passes the
+/// addresses of the three fast-path TLS globals so the inlined
+/// bump-pointer site keeps tracking the rewound active chunk.
+/// Signature :
+///   `void axle_arena_reset_to_mark(u64 mark, ptr cursor, ptr base, ptr end)`.
+pub const ARENA_RESET_TO_MARK: &str = "axle_arena_reset_to_mark";
 
 // ── Inlined arena fast-path globals ──
 //
