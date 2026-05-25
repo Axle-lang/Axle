@@ -29,6 +29,15 @@
 - [Numeric and time](./recipes/numeric-time.md)
 - [CLI tools and system](./recipes/cli-system.md)
 
+# Under the hood
+
+- [Overview](./internals/README.md)
+- [Escape analysis and promotion](./internals/escape-and-promotion.md)
+- [Loop and idiom rewrites](./internals/loop-and-idiom-rewrites.md)
+- [Inlining and tail calls](./internals/inlining-and-tail-calls.md)
+- [Refcount and transitions](./internals/refcount-and-transitions.md)
+- [Exception dispatch](./internals/exception-dispatch.md)
+
 # Standard library
 
 - [Overview](./stdlib/overview.md)

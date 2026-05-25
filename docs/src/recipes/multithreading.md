@@ -84,18 +84,16 @@ class Counter {
     fn read() : i32 { return this.value; }
 }
 
+fn worker(c : Shared<Counter>) : i32 {
+    synchronized (c) { c.bump(); }
+    return 0;
+}
+
 fn main() : i32 {
     let c : Shared<Counter> = new shared Counter();
 
-    let f1 : Future<i32> = spawn (() : i32 => {
-        synchronized (c) { c.bump(); }
-        return 0;
-    })();
-
-    let f2 : Future<i32> = spawn (() : i32 => {
-        synchronized (c) { c.bump(); }
-        return 0;
-    })();
+    let f1 : Future<i32> = spawn worker(c);
+    let f2 : Future<i32> = spawn worker(c);
 
     await f1;
     await f2;
@@ -128,16 +126,17 @@ class Config {
     }
 }
 
-fn worker(cfg : Shared<Config>) : void {
+fn worker(cfg : Shared<Config>) : i32 {
     // Reading immutable fields — no synchronization required.
     connect(cfg.host, cfg.port);
+    return 0;
 }
 
 fn main() : i32 {
     let cfg : Shared<Config> = new shared Config("api.example.com", 443);
 
-    let f1 : Future<i32> = spawn (() : i32 => { worker(cfg); return 0; })();
-    let f2 : Future<i32> = spawn (() : i32 => { worker(cfg); return 0; })();
+    let f1 : Future<i32> = spawn worker(cfg);
+    let f2 : Future<i32> = spawn worker(cfg);
 
     await f1;
     await f2;
@@ -163,20 +162,22 @@ fn fetch(url : string) : i32 {
     return url.length();
 }
 
-fn main() : i32 throws InterruptedException {
-    let urls : ArrayList<string> = loadUrls();
-    let sem  : Semaphore         = new Semaphore(4);   // 4 in flight max
+fn boundedFetch(sem : Shared<Semaphore>, url : string) : i32
+    throws InterruptedException
+{
+    sem.acquire();
+    defer sem.release();
+    return fetch(url);
+}
+
+fn main() : i32 throws InterruptedException, IndexOutOfBoundsException {
+    let urls : ArrayList<string>   = loadUrls();
+    let sem  : Shared<Semaphore>   = new shared Semaphore(4);   // 4 in flight max
 
     let futures : ArrayList<Future<i32>> = new ArrayList<Future<i32>>();
     let i : i32 = 0;
     while (i < urls.size()) {
-        let url : string = urls.get(i);
-        let f : Future<i32> = spawn (() : i32 => {
-            sem.acquire();
-            defer sem.release();
-            return fetch(url);
-        })();
-        futures.add(f);
+        futures.add(spawn boundedFetch(sem, urls.get(i)));
         i = i + 1;
     }
 
@@ -212,15 +213,16 @@ fn consumer(ch : Shared<BoundedChannel>) : i32 throws InterruptedException {
     return sum;
 }
 
+fn runProducer(ch : Shared<BoundedChannel>) : i32 throws InterruptedException {
+    producer(ch);
+    return 0;
+}
+
 fn main() : i32 throws InterruptedException {
     let ch : Shared<BoundedChannel> = new shared BoundedChannel(4);
 
-    let fp : Future<i32> = spawn (() : i32 => {
-        producer(ch);
-        return 0;
-    })();
-
-    let fc : Future<i32> = spawn (() : i32 => consumer(ch))();
+    let fp : Future<i32> = spawn runProducer(ch);
+    let fc : Future<i32> = spawn consumer(ch);
 
     await fp;
     return await fc;                    // 0+1+…+9 = 45
@@ -239,17 +241,19 @@ counter hits zero, then proceed forever after :
 ```axle
 use std::concurrent::CountDownLatch;
 
+fn latchedWork(latch : Shared<CountDownLatch>) : i32 {
+    doSomeWork();
+    latch.countDown();
+    return 0;
+}
+
 fn main() : i32 throws InterruptedException {
     let workers : i32 = 3;
     let latch : Shared<CountDownLatch> = new shared CountDownLatch(workers);
 
     let i : i32 = 0;
     while (i < workers) {
-        spawn (() : i32 => {
-            doSomeWork();
-            latch.countDown();
-            return 0;
-        })();
+        spawn latchedWork(latch);
         i = i + 1;
     }
 
@@ -278,18 +282,20 @@ Fix : either lock the read too, or use `AtomicInteger`.
 
 ```axle
 // BUG: holds the lock while the worker thread tries to take it too.
+fn readUnderLock(state : Shared<State>) : i32 {
+    synchronized (state) { return state.read(); }
+}
+
 synchronized (state) {
-    let f : Future<i32> = spawn (() : i32 => {
-        synchronized (state) { return state.read(); }   // deadlock !
-    })();
+    let f : Future<i32> = spawn readUnderLock(state);   // deadlocks here
     let v : i32 = await f;
 }
 ```
 
-Lock is reentrant **per thread** — the worker thread is a different
-thread, so it blocks on `synchronized (state)` and the awaiter is
-already holding it. Solution : release before `await`, or restructure
-so the worker doesn't need the same lock.
+The lock is reentrant **per thread** — the worker thread is a
+different thread, so it blocks on `synchronized (state)` while the
+awaiter is already holding the lock. Solution : release before
+`await`, or restructure so the worker doesn't need the same lock.
 
 ### 3. Using a plain `T` across threads
 
@@ -310,5 +316,5 @@ survives the spawn.
 
 - [`Shared<T>` reference counting](../language/shared.md) — refcount internals
 - [Concurrency primitives](./concurrency-primitives.md) — locks / channels / atomics
-- [Memory patterns](./memory-patterns.md) — tier selection
+- [Memory model](../language/memory.md) — tier selection + arena reset rules
 - [`std/concurrent` reference](../stdlib/reference/concurrent.md) — full API

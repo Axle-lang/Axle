@@ -194,7 +194,6 @@ is the safe baseline ; reach for atomics only when the access is a
 single primitive operation :
 
 ```axle
-// Lifetime + mutation — the standard pattern.
 class Counter {
     value : i32,
     constructor() { this.value = 0; }
@@ -202,19 +201,16 @@ class Counter {
     fn read() : i32 { return this.value; }
 }
 
+fn worker(c : Shared<Counter>) : i32 {
+    synchronized (c) { c.bump(); }
+    return 0;
+}
+
 fn main() : i32 throws InterruptedException {
-    let c    : Shared<Counter> = new shared Counter();
-    let lock : Shared<Counter> = c;             // any object works as a lock
+    let c : Shared<Counter> = new shared Counter();
 
-    let f1 : Future<i32> = spawn (() : i32 => {
-        synchronized (lock) { c.bump(); }
-        return 0;
-    })();
-
-    let f2 : Future<i32> = spawn (() : i32 => {
-        synchronized (lock) { c.bump(); }
-        return 0;
-    })();
+    let f1 : Future<i32> = spawn worker(c);
+    let f2 : Future<i32> = spawn worker(c);
 
     await f1;
     await f2;
@@ -225,7 +221,8 @@ fn main() : i32 throws InterruptedException {
 The lock is just an object — its **identity** keys the per-pointer
 reentrant mutex inside the runtime. A common pattern is to lock on
 the same `Shared<T>` you're mutating, so the lock travels with the
-data.
+data. `spawn fn(args)` packs the args struct into a thunk that the
+worker thread runs ; no lambda machinery needed for this shape.
 
 For single-primitive shared state, an atomic class is one
 instruction instead of a lock dance :
@@ -303,16 +300,12 @@ use std::collections::ArrayList;
 use std::collections::HashMap;
 use std::io::File;
 use std::lang::IOException;
-
-// Prefer a focused import to the module-wildcard form.
-//   use std::collections;      // pulls in every public symbol — avoid
-//   use std::collections::*;   // same — avoid
 ```
 
-Inside a single `use std::collections`, both `ArrayList` and
-`HashMap` become visible — but they pollute the local namespace.
-Listing the specific names makes greps for callers faster and
-documents intent.
+One symbol per `use`. The compiler accepts `use std::collections::*;`
+for wildcard imports but the convention is to spell every imported
+name out — greps for callers are faster and the diff says exactly
+what each file pulls in.
 
 ## Test files
 

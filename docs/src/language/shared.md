@@ -228,30 +228,26 @@ fn promote() : Shared<Cache> {
     return Shared::wrap(owned);                // → Shared<Cache>, refcount = 1
 }
 
-fn maybe_recover(s : Shared<Cache>) : own Cache? {
+fn maybeRecover(s : Shared<Cache>) : own Cache? {
     // Returns Some(own) only if `s` was the sole strong reference.
-    // Other holders see a refcount that was momentarily decremented
-    // and bumped back up — the `Shared<Cache>` they hold remains
-    // valid for the rest of their scope.
+    // Other holders' `Shared<Cache>` references stay valid.
     return Shared::try_unwrap(s);
 }
 ```
 
-- **`Shared::wrap(own T) → Shared<T>`** allocates a fresh refcount
-  header, memcpy's the payload, and frees the original owned slot.
-  Always succeeds. The source binding is consumed at sema time —
-  no scope-exit cleanup runs on it.
-- **`Shared::try_unwrap(Shared<T>) → own T?`** speculatively
-  decrements the refcount. If the result is 0 (last reference),
-  it copies the payload into a fresh `own` slot, frees the shared
-  cell, and returns `Some(own T)`. Otherwise it re-increments to
-  undo the speculative dec and returns `None`. Thread-safe: the
-  refcount op is atomic.
+- **`Shared::wrap(own T) → Shared<T>`** always succeeds. The source
+  binding is consumed — using it after the wrap is a compile-time
+  error.
+- **`Shared::try_unwrap(Shared<T>) → own T?`** returns `Some(own T)`
+  if you held the sole strong reference, `None` otherwise. The
+  refcount check is atomic, so the result is correct even when
+  other threads might be cloning concurrently.
 
-Both lower to dedicated HIR variants — codegen emits the malloc /
-refcount-bump pair without invoking the constructor again, so the
-identity (field values) is preserved bit-for-bit across the
-transition.
+Both transitions preserve the object's identity bit-for-bit — no
+constructor re-runs, no fields are reinitialised. They are
+metadata moves, not deep copies. See
+[Refcount and transitions](../internals/refcount-and-transitions.md)
+for what the compiler actually emits.
 
 ---
 

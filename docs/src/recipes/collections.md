@@ -1,8 +1,10 @@
 # Collections
 
 `std/collections` ships three generic containers — `ArrayList<T>`,
-`HashMap<K, V>`, `HashSet<T>` — backed by Rust's `Vec` / `HashMap` /
-`HashSet` for cache-friendly performance. The four monomorphisation
+`HashMap<K, V>`, `HashSet<T>`. `ArrayList` and `HashSet` are backed
+by Rust's `Vec` / `HashSet` through the FFI handle registry ;
+`HashMap` is a pure-Axle SwissTable with SIMD-i8x16 group probing
+(same algorithm as `hashbrown` / Abseil). The four monomorphisation
 dimensions are `i32` / `i64` / `f64` / `string` ; user classes
 collapse to `i32` handles at the runtime ABI.
 

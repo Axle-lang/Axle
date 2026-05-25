@@ -25,7 +25,7 @@ class Point {
 fn main() : i32 {
     let a : Point = new Point(0, 0);
     let b : Point = new Point(3, 4);
-    Console.printlnI64(a.distance(b));
+    Console.println(a.distance(b));
     return 0;
 }
 ```
