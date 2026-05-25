@@ -106,11 +106,11 @@ pub(super) fn synthesise_native_fn(
 
     let body = HirBlock::empty(span);
     // Static stdlib methods get the `StaticMethod` kind so the
-    // call-site dispatch knows to skip receiver synthesis; the
-    // legacy default keeps `Free` for instance methods (their
-    // `self` slot is already materialised in `params[0]` by
-    // `make_native_params`, so the kind only carries class-
-    // grouping metadata and doesn't drive call-site behaviour).
+    // call-site dispatch knows to skip receiver synthesis. Instance
+    // methods stay `Free`: their `self` slot is already materialised
+    // as `params[0]` by `make_native_params`, so the kind here only
+    // carries class-grouping metadata and never drives call-site
+    // behaviour.
     let kind = if export.is_static {
         axle_hir::HirFunctionKind::StaticMethod { class: class_id }
     } else {

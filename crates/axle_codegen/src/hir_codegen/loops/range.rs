@@ -108,12 +108,11 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     let body_bb = cg.context.append_basic_block(function, labels::LL_FOR_BODY);
     // The dedicated update block is **only** appended when the body
     // can `continue` to it. Without an outer `continue`, the
-    // increment can be folded into the tail of `body_bb` and the
-    // extra basic block (plus its unconditional branch back to
-    // header) is dead overhead at -O0. The decision was previously
-    // computed by re-walking the body at codegen time
-    // (`body_contains_outer_continue`); it now arrives as a
-    // parameter, populated by sema's `analysis::loop_shape::run`.
+    // increment folds into the tail of `body_bb` and the extra
+    // basic block (plus its unconditional branch back to the
+    // header) is dead overhead at -O0. The flag arrives precomputed
+    // from sema (`analysis::loop_shape::run`), so codegen never has
+    // to re-walk the body to make this decision.
     let body_has_continue = body_has_outer_continue;
     let update_bb = if body_has_continue {
         Some(

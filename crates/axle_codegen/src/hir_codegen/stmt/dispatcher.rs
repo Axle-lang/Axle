@@ -2,12 +2,12 @@
 //! shape-specific lowerer in a sibling module.
 //!
 //! `lower_block` walks `block.stmts` in source order and dispatches
-//! each statement through `lower`. The multi-statement peephole that
-//! used to live here (`srem_abs_peephole`) was retired in favour of a
-//! sema-side rewrite
-//! (`axle_sema::hir_builder::transforms::abs_idiom`) that produces a
-//! single `Call(Builtin(abs), [e % c])` statement codegen lowers via
-//! the standard builtin path.
+//! each statement through `lower`. Multi-statement peepholes
+//! (e.g. `srem` → `abs`) live in
+//! `axle_sema::hir_builder::transforms::abs_idiom`: they emit a
+//! single `Call(Builtin(abs), …)` HIR that codegen lowers via the
+//! standard builtin path, so this dispatcher stays a strict
+//! one-statement-in / one-shape-out transcriber.
 
 use super::dispatch_expr as expr;
 use super::ProgramCodegen;

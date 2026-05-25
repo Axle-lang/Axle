@@ -4,8 +4,9 @@
 //! found in `ctx.naming.sigs.field_layouts`; unknown fields emit a
 //! diagnostic and return `HirExpr::Error` — no sentinel `TypeId(0)`
 //! that could silently reach codegen.
-//! `SafeFieldAccess` (the `?.` operator) shares the same field
-//! lowering for now; a later pass will desugar the null check.
+//! `SafeFieldAccess` (the `?.` operator) reuses the same field
+//! lowering; the null guard is materialised by a later desugar
+//! pass rather than at this lowering site.
 
 use super::super::super::ctx::LowerCtx;
 use super::super::super::null_scope::NullKey;

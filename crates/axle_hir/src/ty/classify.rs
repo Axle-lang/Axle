@@ -97,11 +97,9 @@ impl HirType {
     /// - `"f64"` — `f32` / `f64`.
     /// - `"string"` — `String` (crosses as `AxleString`).
     /// - `None` — everything else, **including class / pointer-wrapped
-    ///   types**. Class instances need the surrounding program's
-    ///   `stdlib_handle_classes` set to know whether their runtime
-    ///   representation is an i32 handle (`Some("i32")`) or an
-    ///   8-byte heap pointer (`Some("i64")`). Use the sema-level
-    ///   `mono_dimension_in(prog, ty)` helper for that.
+    ///   types**. Every class instance is a 64-bit value at the ABI
+    ///   level (handle or heap pointer); the sema-side helper
+    ///   `mono_dimension_in(ty)` collapses them onto `Some("i64")`.
     ///
     /// Aggregates (`Array`, `Tuple`, `Range`, `Function`, `Future`,
     /// SIMD `Vec`, `Nullable`) also return `None` — they have no

@@ -118,8 +118,11 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
         // into a fresh top-level `HirFunction`, registered in
         // `functions_by_name` so subsequent calls resolve, and
         // represented at the nest point by a `NestedItem(Function)`
-        // marker. Other nested shapes (nested class / struct / enum)
-        // fall through to `error_placeholder` — unsupported for now.
+        // marker. Nested types (class / struct / enum / interface /
+        // alias / impl) and nested `let` / `use` are not part of the
+        // language surface; reaching them here means the parser let
+        // through something the language forbids, so we emit an
+        // error placeholder.
         StatementKind::Declaration(decl) => match &decl.kind {
             axle_ast::DeclarationKind::Function(f) => lower_nested_function(ctx, f, stmt.span),
             axle_ast::DeclarationKind::Class(_)

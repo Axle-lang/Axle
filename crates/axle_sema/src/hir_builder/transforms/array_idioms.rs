@@ -4,12 +4,9 @@
 //! `HirStmtKind::ArrayCopy`. Codegen lowers the new variants to
 //! `@llvm.memset` / `@llvm.memcpy` directly.
 //!
-//! The matching used to live in
-//! `axle_codegen::hir_codegen::loops::idiom`, which inspected loop
-//! bodies and short-circuited the scalar emission. The matcher
-//! itself is a pure HIR walk — moving it to sema keeps codegen on
-//! the principle "transcribe the HIR you're given, no body-shape
-//! recognition".
+//! The matcher is a pure HIR walk and lives in sema rather than in
+//! codegen so codegen stays a strict transcriber — it never inspects
+//! loop body shape, it just lowers whichever variant sema produced.
 //!
 //! Soundness gates (mirrored from the retired codegen-side matcher):
 //!

@@ -97,11 +97,12 @@ fn cmp_pointers<'ctx, 'hir>(
     let pred = match op {
         CmpOp::Eq => IntPredicate::EQ,
         CmpOp::NotEq => IntPredicate::NE,
-        // Ordering on pointers isn't accepted by sema (`is_ordered`
-        // only accepts numeric / char / unit), so any ordered op
-        // here is a sema/codegen drift. Fail loud with `Internal`
-        // instead of silently coercing to `EQ` (which used to mask
-        // sema bugs as wrong-but-not-crashing comparisons).
+        // Ordering on pointers is rejected by sema (`is_ordered`
+        // only accepts numeric / char / unit). Reaching this arm
+        // therefore signals a sema/codegen drift, and we fail loud
+        // with `Internal` rather than silently coerce to `EQ` —
+        // coercing would mask the upstream bug as a
+        // wrong-but-not-crashing comparison.
         CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => {
             return Err(internal_err(msg::CMP_POINTERS_ORDERED_UNSUPPORTED));
         }

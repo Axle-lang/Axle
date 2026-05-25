@@ -14,9 +14,7 @@
 //! The carrier types (`ProgramCodegen`, `EmitState`, `EmitFnCtx`,
 //! and the side-table enums) live in [`ctx`]; this module re-exports
 //! them at the `super::*` paths so sub-modules can `use super::Foo`
-//! instead of naming the carrier sub-tree explicitly. A future split
-//! into `ProgramCtx` / `ModuleCtx` / `EmitState` (for stricter
-//! borrow-lifetime separation) would land behind the same re-exports.
+//! instead of naming the carrier sub-tree explicitly.
 //!
 //! # Naming convention: `lower_*` vs `emit_*`
 //!
@@ -71,40 +69,29 @@ pub(crate) mod stmt;
 pub(crate) mod termination;
 pub(crate) mod types;
 
-// ── Compat re-exports for the Phase J.1 reorg ────────────────────
-// Sibling modules historically imported `super::numeric::*` etc.
-// when these files lived flat at the root. After moving them under
-// `expr/`, the canonical path is `super::expr::numeric::*` — but
-// re-exporting at the parent level lets the existing 28 `super::foo`
-// call sites keep working until they migrate organically. New
-// imports should target `super::expr::*` directly.
-// 2026-05 audit: `args` alias dropped — no remaining
-// `super::args` call sites in the tree. Other aliases (`calls`,
-// `casts`, …, `alloca`) stay because descendants still reach them
-// via `super::Foo` (re-exported again at expr/stmt mod.rs).
+// Flattened re-exports of nested codegen submodules. Many call
+// sites in this crate reach lowerers through `super::<name>` rather
+// than the full `super::<group>::<name>` path; the aliases below
+// keep both spellings valid and let the file tree be reorganised
+// without churning every call site. New imports should prefer the
+// canonical nested path (`super::expr::numeric`, …).
 #[allow(unused_imports)]
 pub(crate) use expr::{
     calls, casts, control, dispatcher as dispatch_expr, logic, match_expr, numeric, range_value,
     rtti, strings, stubs, super_call,
 };
-// Phase J.2 — alloc/ aliases mirror the pre-reorg flat paths.
 #[allow(unused_imports)]
 pub(crate) use alloc::{free as free_stmt, heap as allocation, refcount, stack as alloca};
-// Phase J.3 — runtime/ aliases.
 #[allow(unused_imports)]
 pub(crate) use runtime::{call_builder as runtime_call, synchronized};
-// Phase J.5 — stmt/ alias.
 #[allow(unused_imports)]
 pub(crate) use stmt::dispatcher as dispatch_stmt;
 
-// Re-export every carrier / side-table type at the
-// `hir_codegen::*` level so sub-modules write
-// `use super::ProgramCodegen` instead of
-// `use super::ctx::ProgramCodegen`. Intentional trade-off:
-// reduced churn during cross-cutting refactors of `ctx/`
-// against the rename-spreading risk on internal renames.
-// Adding a type here grows the crate's namespace surface
-// by exactly one symbol.
+// Carrier / side-table types are re-exported at the `hir_codegen::*`
+// level so sub-modules write `use super::ProgramCodegen` instead of
+// `use super::ctx::ProgramCodegen`. The trade-off is deliberate:
+// internal reorganisations of `ctx/` cost zero call-site churn,
+// against a slightly wider crate namespace surface.
 pub(crate) use ctx::{
     ArenaGlobals, ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen,
 };

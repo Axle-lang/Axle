@@ -133,8 +133,7 @@ mod tests {
         assert_eq!(**inner, HirType::I32);
     }
 
-    /// Empty async block stays `AsyncFuture<Unit>` — same shape as
-    /// before the typing fix.
+    /// Empty async block stays `AsyncFuture<Unit>`.
     #[test]
     fn async_block_empty_stays_unit() {
         let mut ctx = LowerCtx::new();

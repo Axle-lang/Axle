@@ -218,13 +218,23 @@ pub extern "C" fn axle_printf_0(format: *const c_char) -> c_int {
 
 // MSVC CRT exposes `stdout` / `stderr` / `stdin` via the
 // `__acrt_iob_func(idx)` accessor — `stdio.h` defines them as
-// `#define stderr (__acrt_iob_func(2))` etc. The `libc` crate
-// doesn't surface a portable wrapper, so bind the accessor
-// here for the Windows path. POSIX uses the `extern static`
-// form (`libc::stdout` / etc.) directly.
+// `#define stderr (__acrt_iob_func(2))` etc.
 #[cfg(windows)]
 extern "C" {
     fn __acrt_iob_func(idx: u32) -> *mut libc::FILE;
+}
+
+// POSIX exposes `stdout` / `stderr` / `stdin` as `extern FILE*`
+// symbols. The `libc` crate stopped re-declaring them in 0.2.186
+// (they are `<stdio.h>` macros in C and were never guaranteed to
+// link reliably on every libc flavour), so we declare them
+// ourselves at the runtime boundary. glibc / musl / macOS-libSystem
+// all export the bare names as resolvable globals.
+#[cfg(unix)]
+extern "C" {
+    static stdout: *mut libc::FILE;
+    static stderr: *mut libc::FILE;
+    static stdin: *mut libc::FILE;
 }
 
 /// Portable accessor for libc's `stdout` handle.
@@ -232,7 +242,7 @@ extern "C" {
 pub unsafe extern "C" fn axle_libc_stdout() -> *mut libc::FILE {
     #[cfg(unix)]
     {
-        libc::stdout
+        stdout
     }
     #[cfg(windows)]
     {
@@ -245,7 +255,7 @@ pub unsafe extern "C" fn axle_libc_stdout() -> *mut libc::FILE {
 pub unsafe extern "C" fn axle_libc_stderr() -> *mut libc::FILE {
     #[cfg(unix)]
     {
-        libc::stderr
+        stderr
     }
     #[cfg(windows)]
     {
@@ -258,7 +268,7 @@ pub unsafe extern "C" fn axle_libc_stderr() -> *mut libc::FILE {
 pub unsafe extern "C" fn axle_libc_stdin() -> *mut libc::FILE {
     #[cfg(unix)]
     {
-        libc::stdin
+        stdin
     }
     #[cfg(windows)]
     {

@@ -27,16 +27,17 @@ use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
 use axle_hir::{naming, FunctionId, HirFunction, HirFunctionKind, HirParameter, HirType, TypeId};
 
-/// "Phase-1" kind tag used by the builder before the `self_param`
-/// id is allocated. `build()` converts the template into a concrete
-/// [`HirFunctionKind`] once `self_param` is known.
+/// Provisional kind tag carried by the builder while the implicit
+/// `self_param` id is still being allocated. `build()` resolves the
+/// template into a concrete [`HirFunctionKind`] once `self_param` is
+/// known.
 ///
-/// `Free` is the default. A `Destructor` variant is intentionally
-/// `Destructor(class)` mirrors `Constructor(class)` and tracks the
-/// implicit `self` parameter the same way. Without it,
-/// `convert_destructor` would lower to `HirFunctionKind::Free` and
-/// the body would lose its `this.field` resolution + codegen would
-/// miss the destructor classification.
+/// `Destructor(class)` mirrors `Constructor(class)` so the implicit
+/// `self` parameter is tracked the same way for both. Without that
+/// dedicated variant, `convert_destructor` would lower to
+/// `HirFunctionKind::Free` and the body would lose its `this.field`
+/// resolution — and codegen would miss the destructor
+/// classification it needs to wire the dtor table.
 #[derive(Debug, Clone, Copy)]
 pub(in super::super) enum KindTemplate {
     Free,

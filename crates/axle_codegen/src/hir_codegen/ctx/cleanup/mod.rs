@@ -1,8 +1,8 @@
 //! Function-exit cleanup machinery.
 //!
-//! Two shapes of "exit chain" exist in the codegen and they have
-//! historically been implemented inline at every site that needs
-//! one:
+//! Two shapes of "exit chain" exist in the codegen, both routed
+//! through this module so the ordering invariant is enforced at one
+//! site:
 //!
 //! 1. **Clean exit** (return / tail expr) — used by
 //!    [`super::super::exit::emit_function_exit`].

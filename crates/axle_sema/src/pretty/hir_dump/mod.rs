@@ -1,11 +1,10 @@
 //! Compact, indented pretty-printer for an [`HirProgram`].
 //!
-//! Replaces the `format!("{:#?}", hir)` dump the CLI used to emit
-//! for `--emit=hir`. The `Debug` impl produces 10× more lines than
-//! the structural shape warrants (one line per field, per node);
-//! this printer keeps one line per statement / expression and
-//! reuses [`super::pretty_type`] so types read as `Point*` instead
-//! of `HeapOwned(User(TypeId(3)))`.
+//! Drives `--emit=hir`. A `Debug` dump of the HIR is ten times
+//! longer than the structural shape warrants (one line per field
+//! per node); this printer keeps one line per statement /
+//! expression and reuses [`super::pretty_type`] so types read as
+//! `Point*` instead of `HeapOwned(User(TypeId(3)))`.
 //!
 //! Split into:
 //! - this file: program-level entry + type-def + function shape.

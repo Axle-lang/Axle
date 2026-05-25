@@ -1,17 +1,14 @@
 //! Catalogue of LLVM function attributes for the runtime helpers
 //! Axle's codegen emits (`axle_*`, `malloc` / `calloc` / `free`).
 //!
-//! Migrates the per-symbol `matches!` chains that previously lived
-//! in `ctx::runtime_attrs` to a single keyed table. New attributes
-//! land by adding a column to [`RuntimeAttrSet`] + a row to
-//! [`CATALOG`].
-//!
-//! Today the catalog covers `nounwind`, `noreturn`, `noalias` (on
-//! the return), `nofree`, `nosync`, and `willreturn`. The typed
-//! `memory(...)` attribute is intentionally omitted: inkwell 0.9
-//! doesn't expose the typed builder, so the tag would need raw
-//! `llvm-sys` plumbing. Added in a follow-up once the codegen crate
-//! gains a `MemoryEffects` shim.
+//! Centralises every per-symbol attribute decision into a single
+//! keyed table — new attributes land by adding a column to
+//! [`RuntimeAttrSet`] + a row to [`CATALOG`]. The catalog covers
+//! `nounwind`, `noreturn`, return-position `noalias`, `nofree`,
+//! `nosync`, `willreturn`, `cold`, `allocsize`, `allockind`, and
+//! `alloc_family`. The typed `memory(...)` attribute is omitted
+//! because inkwell 0.9 has no builder for it; the catalog will gain
+//! it once a `MemoryEffects` shim is exposed.
 
 use crate::hir_codegen::ctx::attr;
 use axle_common::abi::symbol as sym;
@@ -73,8 +70,9 @@ struct RuntimeAttrSet {
     /// Stamp `readonly` — observes memory but writes nothing the
     /// caller can see. The narrower `argmemonly` /
     /// `inaccessiblememonly` location qualifiers were removed in
-    /// LLVM 16 (typed `memory(...)` replaces them, not exposed by
-    /// inkwell 0.9). See `LLVM_EMISSION_GAPS.md` B-4.
+    /// LLVM 16 (the typed `memory(...)` attribute replaces them, but
+    /// inkwell 0.9 has no builder for it), so the coarse `readonly`
+    /// is the most precise marker the codegen can emit today.
     readonly: bool,
 }
 

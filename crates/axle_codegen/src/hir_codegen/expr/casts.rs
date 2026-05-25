@@ -37,21 +37,21 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     }
 }
 
-/// `i<small> → i<big>` — sign-extend.
+/// `i<small> → i<big>` — sign-extend, except `i1` (bool) which uses
+/// zero-extension so `true` widens to `1` instead of `-1`.
 fn sext<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Ok(cg
-        .mcg
-        .builder
-        .build_int_s_extend(
-            v.into_int_value(),
-            target_ty.into_int_type(),
-            labels::LL_SEXT,
-        )?
-        .into())
+    let i = v.into_int_value();
+    let target = target_ty.into_int_type();
+    let b = &cg.mcg.builder;
+    if i.get_type().get_bit_width() == 1 {
+        Ok(b.build_int_z_extend(i, target, labels::LL_ZEXT)?.into())
+    } else {
+        Ok(b.build_int_s_extend(i, target, labels::LL_SEXT)?.into())
+    }
 }
 
 /// `i<big> → i<small>` — truncate.

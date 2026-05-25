@@ -241,8 +241,8 @@ mod tests {
         assert_eq!(ctx.errors.len(), 1);
         let HirStmtKind::Expression(e) = s.kind else {
             panic!(
-                "expected Expression(Error), got {:?}; the old sentinel \
-                 LocalId::new(0) path must not fire",
+                "expected Expression(Error), got {:?}; a `LocalId::new(0)` \
+                 sentinel must never be minted on an unresolved name",
                 s.kind,
             );
         };

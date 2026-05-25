@@ -1,15 +1,10 @@
 //! Expression-level lowerings.
 //!
 //! Houses the `HirExprKind` dispatcher plus every expression-shape
-//! lowering that doesn't fit one of the more specialised
-//! sub-modules (`aggregates/`, `assignment/`, `mem/`, `ops/`,
-//! `loops/`, `concurrency/`, `match_expr` lives here for now).
-//!
-//! The 13 files were collected here from the `hir_codegen/` root
-//! where they had been mixed in with unrelated foundational files
-//! (`types.rs`, `slot.rs`, …). Filenames are preserved verbatim
-//! except `dispatch_expr.rs` → `dispatcher.rs` which reads better
-//! at the new path.
+//! lowering that does not have its own dedicated sibling module.
+//! Specialised flavours live under `aggregates/`, `assignment/`,
+//! `mem/`, `ops/`, `loops/`, `concurrency/`; everything else —
+//! including `match_expr` — sits here.
 
 pub mod args;
 pub mod calls;

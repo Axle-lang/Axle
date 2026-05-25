@@ -10,13 +10,11 @@
 //! * `has_outer_continue = false` → fold the increment into the
 //!   body tail, saving a basic block and a latch branch.
 //!
-//! The analysis was previously running at codegen time via
-//! `body_contains_outer_continue` /  `stmt_has_outer_continue` in
-//! `crates/axle_codegen/src/hir_codegen/loops/range.rs`. Moving here
-//! keeps codegen a transcriber: every loop kind reads a single
-//! `bool` instead of recursing through the body.
+//! Running the analysis in sema (rather than during codegen) keeps
+//! codegen a transcriber: every loop kind reads a single `bool`
+//! instead of recursing through the body.
 
-use axle_hir::{HirBlock, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
 
 /// Run the loop-shape analysis over every function body in
 /// `program`, mutating each `HirForOfStmt` / `HirForInStmt` in place
@@ -31,13 +29,36 @@ fn annotate_block(block: &mut HirBlock) {
     for stmt in &mut block.stmts {
         annotate_stmt(stmt);
     }
-    if let Some(tail) = block.result.as_mut() {
-        // The block's tail expression may itself contain nested
-        // loops via `Block` / `If` / etc.; we only flag for-loops at
-        // statement positions today. Tail loops aren't supported as
-        // expressions, so this branch is a no-op for now — kept for
-        // forward compatibility.
-        let _ = tail;
+    // A for-loop is a statement, never an expression, so it cannot
+    // appear directly in `block.result`. It can still be reached
+    // transitively through expression variants that nest blocks
+    // (`Block`, `If`, `Match`); walk into them so a for-loop buried
+    // in a tail-position diamond still gets annotated.
+    if let Some(tail) = block.result.as_deref_mut() {
+        annotate_expr(tail);
+    }
+}
+
+fn annotate_expr(expr: &mut HirExpr) {
+    match &mut expr.kind {
+        HirExprKind::Block(b) => annotate_block(b),
+        HirExprKind::If(cond) => {
+            annotate_expr(&mut cond.then_expr);
+            annotate_expr(&mut cond.else_expr);
+        }
+        HirExprKind::Match(m) => {
+            for arm in m.arms.iter_mut() {
+                annotate_expr(&mut arm.body);
+                if let Some(g) = arm.guard.as_mut() {
+                    annotate_expr(g);
+                }
+            }
+        }
+        // Every other expression variant either has no nested block
+        // (literals, locals, BinaryOp, …) or carries blocks that
+        // can't host a `for` statement (Lambda is rejected by sema's
+        // unsupported-features check before this pass runs).
+        _ => {}
     }
 }
 

@@ -159,12 +159,18 @@ impl Compiler {
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
         let module = self.compile_module(hir, context)?;
         crate::pin_module_layout(&module, self.effective_target().triple());
+        let stdlib_merged = !self.extra_bitcodes.is_empty();
         self.link_extra_bitcodes(&module, context)?;
         prune_dead_externals(&module);
-        // See `post_link::internalize_post_link` for the full
-        // rationale — required so `globaldce` can drop pre-
-        // monomorphised stdlib bodies the user never references.
-        internalize_post_link(&module);
+        // `internalize_post_link` exists to let `globaldce` drop
+        // pre-monomorphised stdlib bodies the user never references.
+        // It only earns its keep when stdlib bitcode was actually
+        // folded in; without that merge, demoting every user fn to
+        // `Internal` would silently change the linkage of helpers
+        // the caller may still want externally visible.
+        if stdlib_merged {
+            internalize_post_link(&module);
+        }
         Ok(module)
     }
 

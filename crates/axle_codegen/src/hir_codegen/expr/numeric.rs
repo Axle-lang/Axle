@@ -65,7 +65,15 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
             if src_w == dst_w {
                 Ok(i.into())
             } else if src_w < dst_w {
-                Ok(b.build_int_s_extend(i, i_target, labels::LL_SEXT)?.into())
+                // i1 (bool) must zero-extend: `true` is the bit
+                // pattern `1`, so sign-extending would yield `-1`
+                // instead of `1` for the wider type. Every other
+                // integer width is signed in Axle and uses sext.
+                if src_w == 1 {
+                    Ok(b.build_int_z_extend(i, i_target, labels::LL_ZEXT)?.into())
+                } else {
+                    Ok(b.build_int_s_extend(i, i_target, labels::LL_SEXT)?.into())
+                }
             } else {
                 Ok(b.build_int_truncate(i, i_target, labels::LL_TRUNC)?.into())
             }

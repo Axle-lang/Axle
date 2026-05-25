@@ -1,9 +1,8 @@
 //! Themed factories on `SemanticError`. Each submodule declares an
-//! `impl SemanticError` block; collectively they replace the
-//! 47-factory monolith that used to live in `error.rs`.
-//!
-//! Rust merges these `impl` blocks at compile time — callers keep
-//! using `SemanticError::name(...)` and don't see the split.
+//! `impl SemanticError` block grouping diagnostics by family
+//! (`types`, `ownership`, `flow`, …). Rust merges the blocks at
+//! compile time, so callers see a single `SemanticError::*` surface
+//! and stay agnostic to the split.
 
 mod access;
 mod arith;

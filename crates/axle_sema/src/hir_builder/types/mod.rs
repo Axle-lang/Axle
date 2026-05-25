@@ -28,9 +28,11 @@ use axle_hir::{ArraySize, FunctionSig, HirType};
 
 /// Resolve an `AxleType` into its `HirType` counterpart.
 ///
-/// Façade over [`resolve_type_in`] that takes a `&mut LowerCtx` for
-/// the 59 existing call sites. New code that only needs `&IdTable`
-/// + `&SignatureTable` should call [`resolve_type_in`] directly.
+/// Façade over [`resolve_type_in`] that takes a `&mut LowerCtx` —
+/// most of the AST→HIR walk holds the full context anyway. Phases
+/// that only need `&IdTable` + `&SignatureTable` (e.g. signature
+/// pre-pass) should call [`resolve_type_in`] directly to avoid the
+/// detour through `LowerCtx`.
 ///
 /// `span` is used to locate error diagnostics (e.g. `Inferred` leak).
 pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> HirType {
@@ -248,9 +250,10 @@ pub(crate) fn resolve_type_in(
     ctx.resolve(ty)
 }
 
-/// Bundle of context flowed through every recursive `resolve_type_in`
-/// call. Avoids the 6-arg signature noise that the previous shape
-/// repeated at every recursion site (≈ 12 occurrences).
+/// Bundle of context threaded through every recursive `resolve_type_in`
+/// call. The recursion is dense (every type constructor recurses on its
+/// component types), so carrying the four references as fields lets each
+/// recursion site stay a single-argument `self.resolve(inner)` call.
 struct ResolveCtx<'a> {
     ids: &'a IdTable,
     sigs: &'a SignatureTable,

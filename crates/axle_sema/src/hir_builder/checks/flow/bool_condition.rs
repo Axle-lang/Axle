@@ -1,10 +1,9 @@
 //! **E0001 non-bool condition** on `if` / `while` / `do-while` / `for`.
 //!
 //! Surfaced through a `HirVisit` walk that fires `require_bool` on
-//! every condition expression. Technically a typing rule rather than
-//! a flow rule — the eventual home is `check/types/cond.rs`. Lives
-//! under `flow/` for now to keep the existing `check::flow::run`
-//! orchestration intact.
+//! every condition expression. Strictly speaking this is a typing
+//! rule, but it ships under `flow/` because the same walk already
+//! visits every control-flow construct that owns a condition.
 
 use crate::error::SemanticError;
 use crate::pretty::pretty_type;

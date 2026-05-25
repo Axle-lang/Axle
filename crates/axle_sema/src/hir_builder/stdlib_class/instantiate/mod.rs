@@ -36,7 +36,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::types::resolve_type;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirField, HirType, HirTypeDef, TypeId};
 
 use method_clone::clone_method_for_instance;
 use subst::contains_type_param;
@@ -61,13 +61,11 @@ const MAX_INSTANTIATE_DEPTH: u32 = 64;
 ///   `Borrow<User(id)>` / `ArenaRef<User(id)>` → `Some("i64")`.
 /// - Anything else falls through to [`HirType::mono_dimension`].
 ///
-/// Handle classes used to collapse to `"i32"` (when handles were
-/// registry indices); after the move to direct `i64` pointers they
-/// MUST be `"i64"` — routing `ArrayList<File>` to the `_i32` variant
-/// would truncate the 64-bit handle on store.
-pub(crate) fn mono_dimension_in(_prog: &HirProgram, ty: &HirType) -> Option<&'static str> {
-    // `_prog` is retained in the signature: Phase-3 RC handling will
-    // need it to distinguish shared vs owned class handles again.
+/// Handle classes MUST collapse to `"i64"`, never `"i32"`: a
+/// 64-bit raw pointer routed through the `_i32` mono dimension
+/// would silently truncate every `ArrayList<File>` / `HashMap<…,
+/// Socket>` store at the call boundary.
+pub(crate) fn mono_dimension_in(ty: &HirType) -> Option<&'static str> {
     let user_id = match ty {
         HirType::User(id) => Some(*id),
         HirType::HeapOwned(inner)
@@ -204,7 +202,7 @@ fn try_instantiate_inner(
     // Refuse args with no flat ABI shape (Array, Tuple, …).
     let mut mono_dims: Vec<&'static str> = Vec::with_capacity(resolved_args.len());
     for (idx, arg) in resolved_args.iter().enumerate() {
-        match mono_dimension_in(&ctx.program, arg) {
+        match mono_dimension_in(arg) {
             Some(dim) => mono_dims.push(dim),
             None => {
                 ctx.errors
