@@ -68,8 +68,9 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
     // the dispatcher sees the underlying value type. The ABI
     // representation is the same — `i32` handle for user classes,
     // raw bytes for primitives — so the lowering is identical
-    // either way.
-    let arg_ty = peel_for_hash(args[0].ty.clone());
+    // either way. `HirType::peel_hash_key` is the single source of
+    // truth for the predicate (mirrors `is_nonnull_pointer`).
+    let arg_ty = args[0].ty.peel_hash_key().clone();
     let lowered = cg.lower_expr(&args[0])?;
     match arg_ty {
         HirType::String => call_hash_string(cg, lowered),
@@ -96,18 +97,6 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
             inline_mix_i64(cg, int_v.into())
         }
         other => Err(internal_err(msg::hash_key_unsupported_ty(other))),
-    }
-}
-
-/// Strip `HeapOwned` / `HeapShared` / `Borrow` wrappers from a key
-/// type so the dispatcher matches on the underlying primitive /
-/// user-class shape. Recursive in case sema ever nests them.
-fn peel_for_hash(ty: HirType) -> HirType {
-    match ty {
-        HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
-            peel_for_hash(*inner)
-        }
-        other => other,
     }
 }
 

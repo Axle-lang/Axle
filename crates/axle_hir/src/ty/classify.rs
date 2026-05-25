@@ -67,6 +67,37 @@ impl HirType {
         matches!(self, HirType::String)
     }
 
+    /// Element type of a bare `HirType::Array { elem, .. }` — returns
+    /// `None` for pointer-wrapped arrays and non-array types. Strict
+    /// match (no peeling) ; callers that want to look through
+    /// `HeapOwned<Array<T>>` / `Borrow<Array<T>>` / … should reach
+    /// for [`Self::peel_indexable`] instead. Single source of truth
+    /// for the array-init lowering path which receives a bare
+    /// `HirType::Array` from the synthesiser and needs the element
+    /// type for storage widening.
+    pub fn array_element(&self) -> Option<&HirType> {
+        match self {
+            HirType::Array { elem, .. } => Some(elem),
+            _ => None,
+        }
+    }
+
+    /// Peel `HeapOwned` / `HeapShared` / `Borrow` ownership wrappers
+    /// to reach the value at the bottom — the canonical "hash key"
+    /// shape (`hash(HeapOwned<User(_)>) == hash(User(_))`). Stops
+    /// at `Nullable` / `ArenaRef` / primitives ; both have distinct
+    /// hash semantics from the bare class (Nullable's `None` arm,
+    /// arena-scoped identity for ArenaRef). Single source of truth
+    /// for the `hash(key)` builtin's type dispatcher in codegen.
+    pub fn peel_hash_key(&self) -> &HirType {
+        match self {
+            HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
+                inner.peel_hash_key()
+            }
+            _ => self,
+        }
+    }
+
     /// `true` when `self` lowers to an LLVM pointer Axle's ownership
     /// rules prove is never null. The four owning / borrowing pointer
     /// wrappers qualify; `Nullable<T>` and non-pointer primitives do
