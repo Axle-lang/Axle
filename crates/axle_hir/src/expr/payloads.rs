@@ -110,6 +110,24 @@ pub struct HirFieldExpr {
     pub receiver: Box<HirExpr>,
     pub index: u32,
     pub origin: TypeId,
+    /// LLVM-attribute summary codegen attaches to the load
+    /// instruction that materialises the field's value. Stamped by
+    /// sema's `analysis::load_abi_attrs::run` so codegen reads
+    /// `load_attrs.nonnull` instead of consulting
+    /// `HirType::is_nonnull_pointer` at emit time. `noundef` and
+    /// `dereferenceable` slots are reserved for when the load site
+    /// carries pointee-size data.
+    pub load_attrs: LoadAbiAttrs,
+}
+
+/// LLVM attribute summary for a memory load that materialises a
+/// pointer-typed value. The fields mirror the LLVM `!nonnull`,
+/// `!noundef`, and `!dereferenceable` metadata. Only `nonnull` is
+/// currently populated ; the other two need pointee-size data the
+/// load site does not always carry today.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LoadAbiAttrs {
+    pub nonnull: bool,
 }
 
 /// Array / pointer index payload — `receiver[idx]`.

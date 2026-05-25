@@ -11,18 +11,21 @@ use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::nonnull_md;
 use crate::labels;
-use axle_hir::{HirExpr, HirType, TypeId};
+use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
 use inkwell::values::BasicValueEnum;
 
 /// `obj.field` — receiver must resolve to a value-or-pointer of a
 /// user type. We GEP at the given field index on the struct layout
-/// registered for `origin`, then load.
+/// registered for `origin`, then load. `load_attrs` is the
+/// sema-stamped LLVM attribute summary; codegen reads it instead
+/// of inspecting `result_ty` shape.
 pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     index: u32,
     origin: TypeId,
     result_ty: &HirType,
+    load_attrs: LoadAbiAttrs,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let st = cg
         .mcg
@@ -34,7 +37,7 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     let gep = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
     let loaded = cg.typed_load(llvm_ty, gep, result_ty, labels::LL_FIELD_LOAD)?;
-    nonnull_md::attach_to_load_value(cg.context, loaded, result_ty);
+    nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs);
     Ok(loaded)
 }
 
@@ -58,6 +61,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     index: u32,
     origin: TypeId,
     result_ty: &HirType,
+    load_attrs: LoadAbiAttrs,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // The field stored in the struct has type `inner` where
     // `result_ty == Nullable(inner)` (or result_ty itself if inner
@@ -126,7 +130,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     cg.mcg.builder.position_at_end(load_bb);
     let gep = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let loaded = cg.typed_load(inner_llvm, gep, inner_hir, labels::LL_FIELD_LOAD)?;
-    nonnull_md::attach_to_load_value(cg.context, loaded, inner_hir);
+    nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs);
     cg.typed_store(slot, loaded, result_ty)?;
     cg.mcg.builder.build_unconditional_branch(merge_bb)?;
 

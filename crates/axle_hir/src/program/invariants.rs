@@ -120,6 +120,7 @@ impl HirProgram {
         assert!(r.index_signedness, "analysis::index_signedness did not run");
         assert!(r.main_signature, "analysis::main_signature did not run");
         assert!(r.param_abi_attrs, "analysis::param_abi_attrs did not run");
+        assert!(r.load_abi_attrs, "analysis::load_abi_attrs did not run");
         assert!(r.inline_decision, "analysis::inline_decision did not run");
         assert!(r.subclass_closure, "analysis::subclass_closure did not run");
     }

@@ -229,6 +229,7 @@ mod tests {
                 receiver: Box::new(local(0)),
                 index: 0,
                 origin: TypeId::new(0),
+                load_attrs: Default::default(),
             }),
         );
         let mut s = NullScope::new();

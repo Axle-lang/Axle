@@ -71,6 +71,7 @@ fn try_resolve_as_self_field(ctx: &mut LowerCtx, name: &str, span: Span) -> Opti
             receiver: Box::new(r.receiver),
             index: r.index,
             origin: r.class_id,
+            load_attrs: Default::default(),
         }),
     ))
 }

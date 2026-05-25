@@ -70,6 +70,7 @@ fn struct_init_and_field_access_compile() {
             receiver: Box::new(init),
             index: 0,
             origin: point_id,
+            load_attrs: Default::default(),
         }),
     );
     let f = HirFunction {

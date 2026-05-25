@@ -86,11 +86,13 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             super::aggregates::scoped_path(cg, *namespace, name)
         }
 
-        HirExprKind::Field(f) => super::mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty),
+        HirExprKind::Field(f) => {
+            super::mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
+        }
         // `?.` emits a real null-guard diamond — null → null, else
         // GEP + load. See `mem::safe_field`.
         HirExprKind::SafeField(f) => {
-            super::mem::safe_field(cg, &f.receiver, f.index, f.origin, &expr.ty)
+            super::mem::safe_field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
         }
         HirExprKind::Index(i) => {
             super::mem::index(cg, &i.receiver, &i.idx, i.idx_signedness, &expr.ty)

@@ -9,7 +9,7 @@
 //! they require pointee size data the load site does not always
 //! carry today, and are tracked separately.
 
-use axle_hir::HirType;
+use axle_hir::{HirType, LoadAbiAttrs};
 use inkwell::context::Context;
 use inkwell::values::{BasicValueEnum, InstructionValue};
 
@@ -51,6 +51,33 @@ pub(in crate::hir_codegen) fn attach_to_load_value<'ctx>(
         return;
     }
     attach(context, inst, ty);
+}
+
+/// Stamp `!nonnull` from a sema-stamped [`LoadAbiAttrs`] — codegen
+/// reads the field's pre-decided attribute summary instead of
+/// re-running `HirType::is_nonnull_pointer` on the result type.
+/// Sibling of [`attach_to_load_value`] for sites that have a
+/// `HirFieldExpr.load_attrs` to consult.
+pub(in crate::hir_codegen) fn attach_from_stamp<'ctx>(
+    context: &'ctx Context,
+    value: BasicValueEnum<'ctx>,
+    load_attrs: LoadAbiAttrs,
+) {
+    if !load_attrs.nonnull {
+        return;
+    }
+    let BasicValueEnum::PointerValue(pv) = value else {
+        return;
+    };
+    let Some(inst) = pv.as_instruction() else {
+        return;
+    };
+    if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
+        return;
+    }
+    let kind = context.get_kind_id(KIND_NONNULL);
+    let node = context.metadata_node(&[]);
+    inst.set_metadata(node, kind).ok();
 }
 
 #[cfg(test)]

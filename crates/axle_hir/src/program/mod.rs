@@ -197,6 +197,7 @@ pub struct AnalysesRun {
     pub index_signedness: bool,
     pub main_signature: bool,
     pub param_abi_attrs: bool,
+    pub load_abi_attrs: bool,
     pub inline_decision: bool,
     pub subclass_closure: bool,
 }

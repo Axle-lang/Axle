@@ -317,113 +317,15 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // observes the final post-inline HIR shape.
         transforms::pipeline::run_post_check(&mut ctx.program, &pipeline_cfg);
 
-        // `may_throw` fixpoint: which user functions can propagate
-        // an exception. Drives codegen's polling-skip optimisation
-        // — calls to non-throwing callees skip the post-call
-        // `axle_has_exception` check entirely. Runs after
-        // inline_trivial / slot_class so the function bodies
-        // observed are final.
-        analysis::may_throw::compute(&mut ctx.program);
-        ctx.program.analyses_run.may_throw = true;
-        // Tail-call detector runs after every structural transform so
-        // the inlined / slot-class-final HIR is what's analysed.
-        analysis::tail_call::compute(&mut ctx.program);
-        ctx.program.analyses_run.tail_call = true;
-        // Per-fn purity classification — populates `program.purity`
-        // so codegen can stamp `memory(none)` on provably-pure
-        // helpers. Conservative: only the pure-arith shape lights up
-        // today; calls / loads / stores fall back to `Unknown`.
-        analysis::purity::run(&mut ctx.program);
-        ctx.program.analyses_run.purity = true;
-        // Per-fn termination — populates `program.termination` so
-        // codegen can stamp `willreturn` / `mustprogress`.
-        // Conservative: bodies with any loop or direct self-recursion
-        // fall back to `Unknown` (no flag).
-        analysis::termination::compute(&mut ctx.program);
-        ctx.program.analyses_run.termination = true;
-        // Per-fn arena usage — populates `HirFunction::uses_arena` so
-        // codegen's exit paths (`emit_arena_reset_if_used`) can
-        // short-circuit on a single field read instead of re-walking
-        // the body.
-        analysis::arena_usage::compute(&mut ctx.program);
-        ctx.program.analyses_run.arena_usage = true;
-        // Per-fn FFI-string ownership — flags locals that hold an
-        // owned `AxleString` returned from a `#[axle_native]` shim so
-        // codegen can free the libc buffer at function exit.
-        analysis::ffi_string_ownership::compute(&mut ctx.program);
-        ctx.program.analyses_run.ffi_string_ownership = true;
-        // Per-ctor "all fields initialised" classification —
-        // populates `HirFunction::ctor_inits_all` so codegen can skip
-        // the pre-ctor `memset(self, 0)` at every `new T(args)` site
-        // when the ctor is provably total.
-        analysis::ctor_init::run(&mut ctx.program);
-        ctx.program.analyses_run.ctor_init = true;
-        // Per-loop "body has outer-continue" classification —
-        // populates `HirForOfStmt::has_outer_continue` /
-        // `HirForInStmt::…` so codegen can pick the increment-folded
-        // vs dedicated `update_bb` shape without re-walking the body.
-        analysis::loop_shape::run(&mut ctx.program);
-        ctx.program.analyses_run.loop_shape = true;
-        // Per-allocation-site tier decision — populates
-        // `HirAllocation::strategy`, `HirArenaAllocation::strategy`,
-        // `HirMallocArray::{strategy, runtime_check}` and
-        // `HirExprKind::ArrayRepeat::strategy` so codegen dispatches
-        // on the variant instead of re-running the codegen-side
-        // size/threshold waterfall. Must run after `uninit_alloc`
-        // (the transforms phase) so the classifier sees the final
-        // `ArrayRepeat.uninit_ok` value.
-        analysis::alloc_routing::run(&mut ctx.program);
-        ctx.program.analyses_run.alloc_routing = true;
-        // Per-loop arena-scope classification — stamps
-        // `arena_per_iteration = true` on loop variants whose body
-        // allocates into the arena without leaking refs past the
-        // iteration boundary. Codegen wraps the body between
-        // `axle_arena_mark` / `axle_arena_reset_to_mark` so peak
-        // arena RSS stays bounded by one iteration's footprint.
-        analysis::loop_arena_scope::compute(&mut ctx.program);
-        ctx.program.analyses_run.loop_arena_scope = true;
-        // Per-loop unroll/vectorize directive — combines the
-        // source-level `@vectorize` hint with the heuristic
-        // detectors moved out of codegen (small-trip + nested,
-        // non-affine indexed read, strided scatter) into a single
-        // `LoopUnrollDirective` codegen reads off the loop payload.
-        analysis::loop_unroll::run(&mut ctx.program);
-        ctx.program.analyses_run.loop_unroll = true;
-        // Per-expression signedness stamps on `HirIndexExpr` /
-        // `HirRangeBinary` plus the per-local `known_nonneg` flag.
-        // Codegen reads the stamps to pick `zext` vs `sext` and
-        // `ULT`/`SLT` — the historic `BindingState::nonneg_locals`
-        // repopulated by every `for_of_range` is replaced with a
-        // sema decision.
-        analysis::index_signedness::run(&mut ctx.program);
-        ctx.program.analyses_run.index_signedness = true;
-        // Per-fn effective return type — populates
-        // `HirFunction::effective_return_type` so codegen reads the
-        // LLVM-side type (with `void main` → `i32 main` promotion
-        // already applied) instead of re-deriving it from
-        // `f.name == "main"`.
-        analysis::main_signature::run(&mut ctx.program);
-        ctx.program.analyses_run.main_signature = true;
-        // Per-parameter LLVM-ABI attr summary — populates
-        // `HirParameter::abi_attrs` so codegen applies `nonnull` /
-        // `noundef` from a stamp instead of matching
-        // `HirType::HeapOwned|HeapShared|Borrow|ArenaRef` at lowering
-        // time.
-        analysis::param_abi_attrs::run(&mut ctx.program);
-        ctx.program.analyses_run.param_abi_attrs = true;
-        // Per-function `alwaysinline` decision.
-        // Populates `HirFunction::inline_hint` so codegen's
-        // `optimization::inline_hint::apply_if_trivial` reads the
-        // stamp instead of recomputing the body shape.
-        analysis::inline_decision::run(&mut ctx.program);
-        ctx.program.analyses_run.inline_decision = true;
-        // Per-class subclass closure — populates
-        // `HirProgram::subclass_closure` so codegen's exception
-        // dispatch looks up the matching class set in O(1) per catch
-        // instead of recomputing the transitive `extends` closure
-        // (O(N×K) for N classes and K catches in the program).
-        analysis::subclass_closure::run(&mut ctx.program);
-        ctx.program.analyses_run.subclass_closure = true;
+        // Run every read-only analysis. The driver lives in
+        // `analysis::run_all` so the per-pass invocation order, the
+        // doc-comments and the `analyses_run` bit-flips stay
+        // co-located with the analyses themselves. The pipeline
+        // expects every prior transform (slot_class, escape, etc.)
+        // to have already mutated the HIR — running an analysis
+        // before its transform precondition is held would observe
+        // a pre-rewrite shape.
+        analysis::run_all(&mut ctx.program);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();

@@ -39,7 +39,7 @@ pub use payloads::{
     HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional,
     HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLogicBinary, HirMallocArray,
     HirMatch, HirMatchArm, HirNullCoalesce, HirRangeBinary, HirStructInit, HirTypeCheck,
-    HirUnaryExpr, IncDecOp,
+    HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
 pub use signedness::{IndexSignedness, RangeSignedness};
 

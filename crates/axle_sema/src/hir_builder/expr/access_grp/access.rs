@@ -47,6 +47,7 @@ pub(crate) fn field_access(
             receiver: Box::new(receiver),
             index,
             origin: class_id,
+            load_attrs: Default::default(),
         }),
     )
 }
@@ -133,6 +134,7 @@ pub(crate) fn safe_field_access(
             receiver: Box::new(receiver),
             index,
             origin: class_id,
+            load_attrs: Default::default(),
         }),
     )
 }
