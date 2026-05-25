@@ -27,6 +27,17 @@ pub(crate) fn method_call(
     // routes through codegen's typed-variadic dispatch instead of
     // per-overload FFI symbols.
     if let ExpressionKind::Identifier(name) = &object.kind {
+        // `Shared::wrap(x)` / `Shared::try_unwrap(s)` are compiler
+        // intrinsics that move ownership across the `own ↔
+        // Shared<T>` boundary. They lower to dedicated HIR variants
+        // — codegen turns them into `axle_shared_alloc` + memcpy +
+        // `libc::free` (wrap) and speculative
+        // `axle_refcount_decrement` + diamond (try_unwrap).
+        if name == "Shared" {
+            if let Some(call) = shared_transition_call(ctx, method, args, span) {
+                return call;
+            }
+        }
         if ctx.stdlib_meta.prelude.builtin_classes.contains_key(name) {
             if let Some(id) = axle_hir::builtins::id_for_method(method) {
                 let hir_args: Vec<HirExpr> =
@@ -153,6 +164,66 @@ pub(crate) fn method_call(
 /// handles the rest. Allocation is cheap (an i32 handle) and the
 /// underlying class methods (e.g. `Console`) ignore the handle
 /// since they act on process-wide stdio state.
+/// Compiler-intrinsic dispatch for `Shared::wrap(x)` and
+/// `Shared::try_unwrap(s)`. Both move ownership across the `own
+/// ↔ Shared<T>` boundary. Returns `Some(expr)` when the
+/// (method, args) shape matches ; `None` when sema should fall
+/// through to the regular static-method path (no `Shared` class
+/// exists in the user table today, so a `None` would surface as
+/// a `method_not_found` diagnostic — letting that happen rather
+/// than recognising a bogus shape silently).
+fn shared_transition_call(
+    ctx: &mut LowerCtx,
+    method: &str,
+    args: &[AstExpression],
+    span: Span,
+) -> Option<HirExpr> {
+    match method {
+        "wrap" => {
+            if args.len() != 1 {
+                ctx.err(SemanticError::shared_wrap_arity(args.len(), span));
+                ctx.walk_args_for_errors(args);
+                return Some(ctx.make_error(span, HirType::Unit));
+            }
+            let inner = convert_expression(ctx, &args[0]);
+            // The wrapped payload's element type is the operand's
+            // type — sema validates that the operand is actually
+            // `own T` (i.e. `HeapOwned(T)`) further down the
+            // ownership walker. The result type is `Shared<T>` =
+            // `HeapShared(T)`.
+            let elem_ty = match &inner.ty {
+                HirType::HeapOwned(inner_ty) => (**inner_ty).clone(),
+                // The walker will surface a typed diagnostic ; for
+                // the HIR we still produce a Shared<T> wrapper
+                // around the operand's surface type so downstream
+                // typechecks see a coherent shape.
+                other => other.clone(),
+            };
+            let result_ty = HirType::HeapShared(Box::new(elem_ty));
+            Some(ctx.make_expr(span, result_ty, HirExprKind::ShareOwned(Box::new(inner))))
+        }
+        "try_unwrap" => {
+            if args.len() != 1 {
+                ctx.err(SemanticError::shared_try_unwrap_arity(args.len(), span));
+                ctx.walk_args_for_errors(args);
+                return Some(ctx.make_error(span, HirType::Unit));
+            }
+            let inner = convert_expression(ctx, &args[0]);
+            let owned_ty = match &inner.ty {
+                HirType::HeapShared(inner_ty) => (**inner_ty).clone(),
+                other => other.clone(),
+            };
+            let result_ty = HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(owned_ty))));
+            Some(ctx.make_expr(
+                span,
+                result_ty,
+                HirExprKind::TryUnwrapShared(Box::new(inner)),
+            ))
+        }
+        _ => None,
+    }
+}
+
 fn static_method_call(
     ctx: &mut LowerCtx,
     class_id: TypeId,
