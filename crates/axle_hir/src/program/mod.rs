@@ -165,6 +165,40 @@ pub struct HirProgram {
     /// instead of recomputing the transitive closure per catch arm.
     /// Sema's `analysis::subclass_closure::run` is the sole writer.
     pub subclass_closure: std::collections::HashMap<TypeId, Vec<TypeId>>,
+
+    /// Per-analysis "has-run" flags. `assert_well_formed` consults
+    /// this in debug builds to flag a HirProgram reaching codegen
+    /// without every required sema analysis having executed —
+    /// without the bitmask we could not catch the case (every
+    /// stamped enum has a valid default that doubles as a sentinel,
+    /// so a missing analysis silently lets codegen consume the
+    /// conservative-but-wrong default).
+    pub analyses_run: AnalysesRun,
+}
+
+/// One bit per sema analysis. Defaults to `none` ; each analysis's
+/// `run` / `compute` entry point flips its bit. The bitmask is
+/// expanded as new analyses land — adding a new analysis means
+/// adding its bit AND its flip in the `run` site AND a check in
+/// [`HirProgram::assert_analyses_ran`].
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct AnalysesRun {
+    pub may_throw: bool,
+    pub tail_call: bool,
+    pub purity: bool,
+    pub termination: bool,
+    pub arena_usage: bool,
+    pub ffi_string_ownership: bool,
+    pub ctor_init: bool,
+    pub loop_shape: bool,
+    pub alloc_routing: bool,
+    pub loop_arena_scope: bool,
+    pub loop_unroll: bool,
+    pub index_signedness: bool,
+    pub main_signature: bool,
+    pub param_abi_attrs: bool,
+    pub inline_decision: bool,
+    pub subclass_closure: bool,
 }
 
 impl HirProgram {

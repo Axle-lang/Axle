@@ -95,6 +95,35 @@ impl HirProgram {
         }
     }
 
+    /// Trip a `debug_assert!` if any sema analysis bit is unset by
+    /// the time `assert_well_formed` runs. Caller is responsible for
+    /// having called every analysis's `run` / `compute` entry point
+    /// at least once on this `HirProgram` ; missing bits mean codegen
+    /// would consume a default-but-conservative value (e.g. every
+    /// alloc routed to `LibcMalloc`) and silently regress.
+    pub fn assert_analyses_ran(&self) {
+        let r = &self.analyses_run;
+        assert!(r.may_throw, "analysis::may_throw did not run");
+        assert!(r.tail_call, "analysis::tail_call did not run");
+        assert!(r.purity, "analysis::purity did not run");
+        assert!(r.termination, "analysis::termination did not run");
+        assert!(r.arena_usage, "analysis::arena_usage did not run");
+        assert!(
+            r.ffi_string_ownership,
+            "analysis::ffi_string_ownership did not run"
+        );
+        assert!(r.ctor_init, "analysis::ctor_init did not run");
+        assert!(r.loop_shape, "analysis::loop_shape did not run");
+        assert!(r.alloc_routing, "analysis::alloc_routing did not run");
+        assert!(r.loop_arena_scope, "analysis::loop_arena_scope did not run");
+        assert!(r.loop_unroll, "analysis::loop_unroll did not run");
+        assert!(r.index_signedness, "analysis::index_signedness did not run");
+        assert!(r.main_signature, "analysis::main_signature did not run");
+        assert!(r.param_abi_attrs, "analysis::param_abi_attrs did not run");
+        assert!(r.inline_decision, "analysis::inline_decision did not run");
+        assert!(r.subclass_closure, "analysis::subclass_closure did not run");
+    }
+
     /// Verify that every `FunctionId` referenced inside type definitions
     /// points to a valid entry in `self.functions`.
     ///
