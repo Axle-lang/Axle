@@ -116,8 +116,8 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         // opcode + source SSA id (`arr[i] + brr[i]` reuses the
         // single extension across both GEPs).
         // The signedness comes from the sema-stamped
-        // `HirIndexExpr.idx_signedness` (audit §G.7) — codegen
-        // no longer matches on the HIR shape to decide.
+        // `HirIndexExpr.idx_signedness` — codegen no longer
+        // matches on the HIR shape to decide.
         let idx_is_nonneg =
             matches!(idx_signedness, axle_hir::IndexSignedness::KnownNonNeg);
         let cast_key = crate::hir_codegen::ctx::CastCacheKey {

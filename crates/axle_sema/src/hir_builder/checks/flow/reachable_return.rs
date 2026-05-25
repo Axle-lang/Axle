@@ -208,12 +208,10 @@ mod tests {
         errors
     }
 
-    /// BUG-1 regression — a body whose only stmt is `Expression(_)`
-    /// (no `result`) must NOT count as terminating: statement-position
-    /// expressions are side-effects only, the implicit-return value
-    /// lives in `block.result`. Before the fix, `stmt_terminates`
-    /// returned `true` on `Expression(_)`, accepting non-Unit
-    /// functions that never returned.
+    /// A body whose only stmt is `Expression(_)` (no `result`) must
+    /// NOT count as terminating: statement-position expressions are
+    /// side-effects only, the implicit-return value lives in
+    /// `block.result`.
     #[test]
     fn expression_stmt_alone_does_not_terminate_block() {
         let body = HirBlock::new(

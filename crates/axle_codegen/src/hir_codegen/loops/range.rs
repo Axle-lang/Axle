@@ -88,7 +88,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // The sema-stamped `RangeSignedness` already encodes the
     // `lo_is_nonneg && hi_is_nonneg` decision codegen used to compute
     // via `literal_nonneg(...)`. Same with the induction's nonneg
-    // flag on `HirLocal::known_nonneg` (audit §G.7).
+    // flag on `HirLocal::known_nonneg`.
     let both_bounds_nonneg = matches!(
         range.signedness,
         axle_hir::RangeSignedness::BothNonNeg

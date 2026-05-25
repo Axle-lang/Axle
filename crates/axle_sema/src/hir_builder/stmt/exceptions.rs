@@ -225,11 +225,11 @@ mod tests {
         assert!(ctx.fn_ctx.scope.lookup("f").is_none());
     }
 
-    /// BUG-7 regression: `try_resources` must push and pop a
-    /// `bounds_scope` frame around its body. Without it, range
-    /// constraints inferred inside the body would leak into the
-    /// enclosing scope (asymmetry vs `block` / `if` / `while` /
-    /// `for_loop` / `for_of` / `for_in`).
+    /// `try_resources` must push and pop a `bounds_scope` frame
+    /// around its body. Without it, range constraints inferred
+    /// inside the body would leak into the enclosing scope
+    /// (asymmetry vs `block` / `if` / `while` / `for_loop` /
+    /// `for_of` / `for_in`).
     #[test]
     fn try_resources_preserves_bounds_scope_depth() {
         let mut ctx = LowerCtx::new();

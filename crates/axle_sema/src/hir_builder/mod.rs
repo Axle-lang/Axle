@@ -381,9 +381,9 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // Per-expression signedness stamps on `HirIndexExpr` /
         // `HirRangeBinary` plus the per-local `known_nonneg` flag.
         // Codegen reads the stamps to pick `zext` vs `sext` and
-        // `ULT`/`SLT` (audit §G.7) — the historic
-        // `BindingState::nonneg_locals` repopulated by every
-        // `for_of_range` is replaced with a sema decision.
+        // `ULT`/`SLT` — the historic `BindingState::nonneg_locals`
+        // repopulated by every `for_of_range` is replaced with a
+        // sema decision.
         analysis::index_signedness::run(&mut ctx.program);
         // Per-fn effective return type — populates
         // `HirFunction::effective_return_type` so codegen reads the

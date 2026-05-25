@@ -757,9 +757,8 @@ mod tests {
         .unwrap();
     }
 
-    /// Regression guard for review S3-003: after a reset the slow
-    /// path must hand back a freshly recycled chunk on the next
-    /// allocation. We simulate the codegen-side global-zeroing by
+    /// After a reset the slow path must hand back a freshly
+    /// recycled chunk on the next allocation. We simulate the codegen-side global-zeroing by
     /// passing the addresses of three stack-locals to
     /// `axle_arena_reset` and verify they come back as 0 / null / 0.
     #[test]

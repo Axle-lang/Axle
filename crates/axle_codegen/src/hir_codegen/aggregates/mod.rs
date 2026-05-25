@@ -268,7 +268,7 @@ mod tests {
     }
 
     /// `T[count](false)` for small `count` (under
-    /// `STACK_ALLOC_BYTES_THRESHOLD`) lowers to an entry-block
+    /// `STACK_ALLOC_BYTES_MAX`) lowers to an entry-block
     /// `alloca [N x T]` + a single `@llvm.memset` — no libc syscall,
     /// no page fault on first touch, lets `mem2reg` / `sroa` promote
     /// individual slots when access pattern allows.
@@ -298,7 +298,7 @@ mod tests {
     }
 
     /// `T[count](false)` for `count` whose total bytes exceed
-    /// `STACK_ALLOC_BYTES_THRESHOLD` falls through to the
+    /// `STACK_ALLOC_BYTES_MAX` falls through to the
     /// `calloc(count, sizeof(elem))` path. `boolean[40_000]` is
     /// 40 KiB → above the 32 KiB stack budget.
     #[test]

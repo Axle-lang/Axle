@@ -230,11 +230,11 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
     );
 }
 
-/// BUG-3 regression: assigning a `HeapAlloc` through an `Index`
-/// l-value (e.g. `obj.arr[i] = new T()`) must mark the alloc as
-/// escaped. Before the fix, `EscapeCollector::visit_expr` only matched
-/// `HirLValue::Field`, missing `Index`/`Deref` and silently
-/// stack-promoting allocations whose lifetime escapes the frame.
+/// Assigning a `HeapAlloc` through an `Index` l-value
+/// (e.g. `obj.arr[i] = new T()`) must mark the alloc as escaped:
+/// `EscapeCollector::visit_expr` must match `Index` / `Deref` as
+/// well as `Field`, otherwise allocations whose lifetime escapes
+/// the frame get silently stack-promoted.
 #[test]
 fn assign_to_index_lvalue_keeps_alloc_on_heap() {
     use axle_hir::{HirAssignExpr, HirLValue, LocalId};
@@ -285,8 +285,8 @@ fn assign_to_index_lvalue_keeps_alloc_on_heap() {
     );
 }
 
-/// BUG-3 regression: assigning a `HeapAlloc` through a `Deref`
-/// l-value (`*ptr = new T()`) must mark the alloc as escaped.
+/// Assigning a `HeapAlloc` through a `Deref` l-value
+/// (`*ptr = new T()`) must mark the alloc as escaped.
 #[test]
 fn assign_to_deref_lvalue_keeps_alloc_on_heap() {
     use axle_hir::{HirAssignExpr, HirLValue, LocalId};
