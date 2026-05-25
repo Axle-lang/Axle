@@ -53,6 +53,13 @@ pub struct HirArithBinary {
     pub op: ArithOp,
     pub lhs: Box<HirExpr>,
     pub rhs: Box<HirExpr>,
+    /// Unified type the two operands must be coerced to before the
+    /// operation. Computed by sema (using
+    /// `axle_sema::assignability::promote_numeric`) at lowering time;
+    /// codegen reads the field instead of re-running the promotion
+    /// rule. Defaults to `Unit` when sema couldn't promote — codegen
+    /// then falls back to `lhs.ty` to preserve the historic behaviour.
+    pub unified_ty: HirType,
 }
 
 /// Comparison binary operator payload.
@@ -61,6 +68,9 @@ pub struct HirCmpBinary {
     pub op: CmpOp,
     pub lhs: Box<HirExpr>,
     pub rhs: Box<HirExpr>,
+    /// Common operand type for the comparison. See
+    /// [`HirArithBinary::unified_ty`].
+    pub unified_ty: HirType,
 }
 
 /// Short-circuit logical binary operator payload (`&&` / `||`).

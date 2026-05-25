@@ -338,6 +338,7 @@ fn heap_ptr_load_is_cached_within_block() {
             op: axle_hir::ArithOp::Add,
             lhs: Box::new(read(0)),
             rhs: Box::new(read(1)),
+            unified_ty: HirType::I32,
         }),
     );
     let stmts = vec![

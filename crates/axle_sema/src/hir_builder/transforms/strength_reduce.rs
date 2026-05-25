@@ -157,11 +157,12 @@ fn try_rewrite_self_linear_combo(expr: &mut HirExpr) -> bool {
         lit_ty.clone(),
         HirExprKind::IntLiteral(new_c),
     );
-    let var_node = HirExpr::new(HirNodeId::new(0), span, lit_ty, var.kind.clone());
+    let var_node = HirExpr::new(HirNodeId::new(0), span, lit_ty.clone(), var.kind.clone());
     expr.kind = HirExprKind::ArithBinary(axle_hir::HirArithBinary {
         op: ArithOp::Mul,
         lhs: Box::new(var_node),
         rhs: Box::new(lit_node),
+        unified_ty: lit_ty,
     });
     true
 }
@@ -238,11 +239,12 @@ mod tests {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
-            ty,
+            ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
+                unified_ty: ty,
             }),
         )
     }

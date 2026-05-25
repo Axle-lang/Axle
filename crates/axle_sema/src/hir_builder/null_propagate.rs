@@ -133,6 +133,7 @@ mod tests {
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
             }),
         )
     }

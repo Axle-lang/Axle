@@ -46,7 +46,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         }
 
         HirExprKind::ArithBinary(b) => super::ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty),
-        HirExprKind::CmpBinary(b) => super::ops::cmp(cg, b.op, &b.lhs, &b.rhs),
+        HirExprKind::CmpBinary(b) => super::ops::cmp(cg, b.op, &b.lhs, &b.rhs, &b.unified_ty),
         HirExprKind::BitBinary(b) => super::ops::bit(cg, b.op, &b.lhs, &b.rhs),
         HirExprKind::Unary(u) => super::ops::unary(cg, u.op, &u.operand, &expr.ty),
         HirExprKind::LogicBinary(b) => super::logic::logic(cg, b.op, &b.lhs, &b.rhs),

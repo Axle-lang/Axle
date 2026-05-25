@@ -72,6 +72,7 @@ mod tests {
                 op: crate::ops::ArithOp::Add,
                 lhs: Box::new(one),
                 rhs: Box::new(two),
+                unified_ty: HirType::I32,
             }),
         );
 
@@ -142,6 +143,7 @@ mod tests {
                 op: crate::ops::ArithOp::Add,
                 lhs: Box::new(one),
                 rhs: Box::new(two),
+                unified_ty: HirType::I32,
             }),
         );
 

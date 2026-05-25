@@ -83,6 +83,11 @@ pub(crate) fn check(
             }
         }
     }
+    // The promoted type IS the result type, IS the type both
+    // operands must be coerced to before the op. Stamp it on the
+    // payload so codegen reads one field instead of re-running the
+    // promotion rule with its `promote_pair` duplicate.
+    let unified_ty = ty.clone();
     ctx.make_expr(
         span,
         ty,
@@ -90,6 +95,7 @@ pub(crate) fn check(
             op,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
+            unified_ty,
         }),
     )
 }

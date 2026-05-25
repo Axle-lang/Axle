@@ -162,6 +162,7 @@ mod tests {
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
             }),
         )
     }
@@ -202,6 +203,7 @@ mod tests {
                     HirType::I8,
                     HirExprKind::IntLiteral(1),
                 )),
+                unified_ty: HirType::I8,
             }),
         );
         try_fold_in_place(&mut e);

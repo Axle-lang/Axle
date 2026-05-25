@@ -1,25 +1,24 @@
 //! Comparison op lowering: numeric `cmp` + dedicated pointer-pair
 //! `cmp_pointers` path.
 
-use super::super::numeric::{coerce_numeric, is_float, promote_pair};
+use super::super::numeric::{coerce_numeric, is_float};
 use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_hir::{CmpOp, HirExpr};
+use axle_hir::{CmpOp, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 use inkwell::{FloatPredicate, IntPredicate};
 
 /// Lower a comparison. Always yields an `i1` (bool).
 ///
-/// Both operands are promoted to a common numeric type through
-/// `numeric::coerce_numeric` before dispatch, mirroring `arith` —
-/// mixed pairs like `x == 1.5` (where `x: i32`) would otherwise
-/// feed mismatched value kinds to inkwell.
+/// `unified_ty` is the sema-stamped common operand type — codegen
+/// reads it directly instead of re-running the promotion rule.
 pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CmpOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
+    unified_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let l_raw = cg.lower_expr(lhs)?;
     let r_raw = cg.lower_expr(rhs)?;
@@ -33,7 +32,7 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     {
         return cmp_pointers(cg, op, l_raw, r_raw);
     }
-    let common_ty = promote_pair(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
+    let common_ty = unified_ty.clone();
     let l = coerce_numeric(cg, l_raw, &common_ty)?;
     let r = coerce_numeric(cg, r_raw, &common_ty)?;
     if is_float(&common_ty) {

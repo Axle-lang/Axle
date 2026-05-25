@@ -210,6 +210,7 @@ mod tests {
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
             }),
         )
     }
@@ -265,6 +266,7 @@ mod tests {
                 op: ArithOp::Mul,
                 lhs: Box::new(param(0)),
                 rhs: Box::new(lit(31)),
+                unified_ty: HirType::I32,
             }),
         );
         let body = HirBlock::new(
