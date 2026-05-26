@@ -57,20 +57,35 @@ ptr<T>          unsafe raw pointer for FFI (gated behind `unsafe { }`)
 
 ## Variables
 
+Two declaration forms:
+
+- `let` — mutable binding. Reassignment is allowed.
+- `const` — immutable binding. Reassignment is rejected at compile
+  time with **E0004 "Cannot assign to immutable variable"**, whether
+  the write is direct (`x = …`), through a field (`x.f = …`), an
+  index (`x[0] = …`), or a deref (`*x = …`).
+
 ```axle
-let count = 0;                    // `let` binds, reassignment is fine
-count = 1;                        // OK
-let name : string = "Alice";      // type annotation is optional but recommended
-let pi   : f64    = 3.14159;
+let count : i32 = 0;                 // mutable
+count = 1;                           // ✓ allowed
+
+const MAX_LINES : i32 = 1000;        // immutable
+// MAX_LINES = 0;                    // ✗ E0004
+
+let name = "Alice";                  // type inferred → string
+const pi  = 3.14159;                 // type inferred → f64
 ```
 
-`let` declares a binding; there is no separate `mut` qualifier on
-locals — every `let` binding is reassignable. The ownership keywords
-described below (`own` / `mut` on parameters) are about
+`let` declares a reassignable binding; there is no separate `mut`
+qualifier on locals — every `let` binding is mutable. The ownership
+keywords described below (`own` / `mut` on parameters) are about
 calling-convention contracts, not local-binding mutability.
 
-`const` declares a compile-time constant ; the right-hand side
-must fold at sema time.
+Prefer `const` for any binding you don't intend to mutate — the
+compiler then propagates its value/range across the scope and
+refuses accidental writes through the binding. When the right-hand
+side folds at sema time, the `const` also participates in
+compile-time expressions like `T[N]` array sizes.
 
 ## Control flow
 

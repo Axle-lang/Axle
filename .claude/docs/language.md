@@ -65,11 +65,58 @@ private counter : i64 = 0;
 | `protected` | Subclass-visible |
 | `static` | Class-level (not instance) |
 | `final` | Not overridable / not re-assignable |
-| `const` | Compile-time constant |
+| `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
 | `volatile` | (PARTIAL — not observed by codegen) |
 | `atomic` | (SPEC) |
 | `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`memory/tiers/shared-refcount.md`](memory/tiers/shared-refcount.md)) |
 | `async` | (PARTIAL — returns AsyncFuture<T>, body lowering not shipped) |
+
+## Variable declarations
+
+Two forms — `let` for mutable bindings, `const` for immutable ones.
+The type annotation is optional; it is inferred from the initialiser
+when absent.
+
+```axle
+let x : i32 = 0           // mutable; reassignment allowed
+let y = "hello"           // type inferred → string
+
+const MAX : i32 = 1024    // immutable; reassignment is E0004
+const pi = 3.14159        // type inferred → f64
+```
+
+`let mut x = …` is accepted as a redundant-but-legal form of `let x = …`
+(both produce a mutable binding); `const` is the only way to opt into
+immutability.
+
+### `const` semantics
+
+- **Immutable root.** Sema rejects every write that bottoms out on a
+  `const` binding — direct (`MAX = 7`), through a field
+  (`MAX.field = 7`), through an index (`MAX[0] = 7`), or through a
+  deref (`*MAX = 7`). All four surface as **E0004
+  "Cannot assign to immutable variable"**.
+- **Range tracking.** Because the value cannot change after init, sema
+  carries the inferred `[lo, hi]` range of the initialiser across the
+  whole scope and uses it for bounds analysis on later reads. Mutable
+  bindings would need invalidation on every write, so the analysis is
+  intentionally limited to `const`.
+- **Compile-time `const`.** When the initialiser is a constant
+  integer expression, the value participates in `T[N]` array sizes
+  and other compile-time slots — see
+  [`sema/lowering/int-eval.md`](sema/lowering/int-eval.md).
+- **Function parameters.** Parameters without `mut` are also
+  immutable; the same E0004 fires on parameter reassignment.
+
+```axle
+fn main() : void {
+    const limit : i32 = 10
+    for (i of 0..limit) {
+        print(i)
+    }
+    // limit = 20      // ❌ E0004 — Cannot assign to immutable variable 'limit'
+}
+```
 
 ## Function declarations
 
