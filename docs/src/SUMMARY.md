@@ -14,6 +14,9 @@
 - [Conventions](./language/conventions.md)
 - [Memory model](./language/memory.md)
     - [`Shared<T>` reference counting](./language/shared.md)
+- [SIMD and auto-vectorisation](./language/simd.md)
+- [FFI — calling C from Axle](./language/ffi.md)
+- [Annotations reference](./language/annotations.md)
 - [Reading compiler errors](./language/errors.md)
 
 # Recipes

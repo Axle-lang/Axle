@@ -199,7 +199,7 @@ wrap :
 
 ```axle
 @link_name("write")
-unsafe native fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
+native fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
 
 fn writeBytes(fd : i32, msg : string) : i64 {
     unsafe {
@@ -208,11 +208,28 @@ fn writeBytes(fd : i32, msg : string) : i64 {
 }
 ```
 
-- `unsafe` gates raw pointer access ; sema rejects `ptr<T>`
-  dereference outside an `unsafe { }` block.
-- `@link_name` controls the imported symbol name when it differs
-  from the Axle binding (Axle's `libc_write` → C's `write`).
-- `static fn` on a class declares a method that doesn't take `this`.
+The four building blocks — `native fn`, `@link_name`, `ptr<T>` /
+`ptr`, and `unsafe { }` — are covered in the dedicated
+[FFI page](./ffi.md). `static fn` (class method without `this`)
+is the recommended home for FFI wrappers that conceptually belong
+to a class.
+
+## Performance hints
+
+Two annotations attach to loops :
+
+```axle
+@vectorize         for (i of 0..n) { out[i] = a[i] + b[i]; }
+@vectorize(width: 8)
+                   for (i of 0..n) { out[i] = a[i] * b[i]; }
+@vectorize(disable)
+                   for (i of 0..n) { state = mix(state, table[i]); }
+@unroll(4)         for (i of 0..count) { accum = accum + xs[i]; }
+```
+
+See [SIMD and auto-vectorisation](./simd.md) for what each one
+maps to and how target-feature detection caps the permitted
+widths.
 
 ---
 
