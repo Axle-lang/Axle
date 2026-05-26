@@ -187,7 +187,10 @@ impl<'a> ExceptionVisitor<'a> {
                 }
             }
             HirCallTarget::Constructor(class) => self.indices.constructors.get(class).copied(),
-            HirCallTarget::Builtin(_) | HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => None,
+            HirCallTarget::Builtin(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Lambda(_)
+            | HirCallTarget::Import(_) => None,
         }
     }
 

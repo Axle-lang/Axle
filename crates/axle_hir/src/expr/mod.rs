@@ -32,6 +32,7 @@
 mod call_target;
 mod payloads;
 mod signedness;
+mod vector_op;
 
 pub use call_target::{HirCallTarget, HirLValue};
 pub use payloads::{
@@ -42,6 +43,7 @@ pub use payloads::{
     HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
 pub use signedness::{IndexSignedness, RangeSignedness};
+pub use vector_op::{VectorElem, VectorOp};
 
 use crate::ids::{GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::ty::HirType;

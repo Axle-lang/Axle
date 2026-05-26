@@ -139,6 +139,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                     // could have been an arena one — never a use-after-free.
                     HirCallTarget::Constructor(_)
                     | HirCallTarget::Builtin(_)
+                    | HirCallTarget::VectorBuiltin { .. }
                     | HirCallTarget::Lambda(_)
                     | HirCallTarget::Import(_) => None,
                 };

@@ -132,6 +132,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                 }
                 HirCallTarget::Constructor(_)
                 | HirCallTarget::Builtin(_)
+                | HirCallTarget::VectorBuiltin { .. }
                 | HirCallTarget::Lambda(_)
                 | HirCallTarget::Import(_) => {
                     // Sema's E0713 rejects these call-target shapes

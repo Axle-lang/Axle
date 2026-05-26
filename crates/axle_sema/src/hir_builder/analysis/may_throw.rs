@@ -245,11 +245,16 @@ impl<'a> HirVisit for BodyScanner<'a> {
                         self.unresolvable = true;
                     }
                 },
-                HirCallTarget::Builtin(_) | HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => {
+                HirCallTarget::Builtin(_)
+                | HirCallTarget::VectorBuiltin { .. }
+                | HirCallTarget::Lambda(_)
+                | HirCallTarget::Import(_) => {
                     // Builtins are pure printf wrappers etc. — never
-                    // throw. Lambdas / imports go through paths that
-                    // aren't polling-instrumented today; treat them
-                    // as not-throwing for the may_throw analysis.
+                    // throw. VectorBuiltin lowers to LLVM vector
+                    // intrinsics that cannot throw either. Lambdas /
+                    // imports go through paths that aren't
+                    // polling-instrumented today; treat them as
+                    // not-throwing for the may_throw analysis.
                 }
             }
         }

@@ -150,6 +150,9 @@ fn callee_fid(t: &Tracker<'_>, target: &HirCallTarget) -> Option<FunctionId> {
                 .find(|f| f.name == qualified)
                 .map(|f| f.id)
         }
-        HirCallTarget::Builtin(_) | HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => None,
+        HirCallTarget::Builtin(_)
+        | HirCallTarget::VectorBuiltin { .. }
+        | HirCallTarget::Lambda(_)
+        | HirCallTarget::Import(_) => None,
     }
 }

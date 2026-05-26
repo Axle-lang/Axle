@@ -46,6 +46,9 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             lower_llvm_call(cg, fn_val, args, result_ty, Some(*id), expr_id)
         }
         HirCallTarget::Builtin(id) => super::builtins::lower_builtin_call(cg, *id, args),
+        HirCallTarget::VectorBuiltin { elem, lanes, op } => {
+            super::super::vector_builtins::lower(cg, *elem, *lanes, *op, args, result_ty, expr_id)
+        }
         HirCallTarget::Method { class, method } => {
             // Methods *do* carry a top-level FunctionId (the dispatch
             // table indexes into `program.functions`). Pass it through
@@ -127,6 +130,13 @@ fn call_is_pure<'ctx, 'hir>(
         // through `for (...) { ... println(...) }` (the cache used
         // to be wiped by every printf in `intensive`).
         HirCallTarget::Builtin(_) => true,
+        // VectorBuiltin lowers to LLVM vector intrinsics
+        // (`llvm.fma.vNfM`, `llvm.vector.reduce.*`), pure
+        // `shufflevector` / `select`, or `insertelement` chains —
+        // none of them touch caller-visible memory EXCEPT `Store`,
+        // which writes through the `(buf, idx)` pointer arg and
+        // therefore must clear the load cache.
+        HirCallTarget::VectorBuiltin { op, .. } => !op.has_side_effect(),
         // Methods + constructors + lambda + import: keep the existing
         // pessimistic clear. Method receivers are pointer-typed so
         // an alias is possible; ctors run user code; lambda /

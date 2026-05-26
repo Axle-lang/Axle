@@ -267,8 +267,25 @@ fn call_target_str(program: &HirProgram, t: &HirCallTarget) -> String {
         ),
         HirCallTarget::Builtin(id) => format!("@builtin#{:?}", id),
         HirCallTarget::Constructor(ty) => pretty_type_id(&program.types, *ty),
+        HirCallTarget::VectorBuiltin { elem, lanes, op } => {
+            // Render as `@vec.{elem}x{lanes}.{op}` — mirrors the
+            // user-visible surface `f32x8.splat` etc.
+            format!("@vec.{}x{}.{:?}", vec_elem_name(*elem), lanes, op)
+        }
         HirCallTarget::Lambda(id) => format!("lambda#{}", id.0),
         HirCallTarget::Import(id) => format!("import#{:?}", id),
+    }
+}
+
+fn vec_elem_name(e: axle_hir::VectorElem) -> &'static str {
+    use axle_hir::VectorElem::*;
+    match e {
+        I8 => "i8",
+        I16 => "i16",
+        I32 => "i32",
+        I64 => "i64",
+        F32 => "f32",
+        F64 => "f64",
     }
 }
 

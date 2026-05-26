@@ -67,7 +67,7 @@ fn call_target_span(target: &HirCallTarget, hir: &HirProgram) -> Option<Span> {
         Function(id) => hir.functions.get(id.0 as usize).map(|f| f.span),
         Method { class, .. } => type_span(*class, hir),
         Constructor(id) => type_span(*id, hir),
-        Builtin(_) | Lambda(_) | Import(_) => None,
+        Builtin(_) | VectorBuiltin { .. } | Lambda(_) | Import(_) => None,
     }
 }
 

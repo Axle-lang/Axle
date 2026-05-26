@@ -1,0 +1,131 @@
+//! Sema dispatch for SIMD vector method calls + literal-list
+//! constructor. Covers the happy paths for the surface forms
+//! introduced in Commit 1 (Splat / Fma / Sum / LiteralConstruct)
+//! and the five new error codes (E0714 … E0718).
+//!
+//! Float lane tests use `f64x4` because Axle today rejects implicit
+//! `f64 → f32` narrowing (`let x : f32 = 0.0` fails with E0001),
+//! and the language has no `0.0f32` literal yet. `f32x8` paths
+//! exercise the same dispatch — only the lane scalar differs.
+
+use super::super::analyze_code;
+
+// ============ Happy paths ============
+
+#[test]
+fn simd_splat_f64x4_typechecks() {
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4.splat(0.0); \
+               }";
+    assert!(
+        analyze_code(src).is_ok(),
+        "f64x4.splat(0.0) should typecheck"
+    );
+}
+
+#[test]
+fn simd_fma_f64x4_typechecks() {
+    let src = "fn main() : void { \
+                   let a : f64x4 = f64x4.splat(1.0); \
+                   let b : f64x4 = f64x4.splat(2.0); \
+                   let c : f64x4 = f64x4.splat(3.0); \
+                   let r : f64x4 = f64x4.fma(a, b, c); \
+               }";
+    assert!(
+        analyze_code(src).is_ok(),
+        "f64x4.fma(a, b, c) should typecheck"
+    );
+}
+
+#[test]
+fn simd_sum_f64x4_returns_scalar_f64() {
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4.splat(1.5); \
+                   let s : f64 = f64x4.sum(v); \
+               }";
+    assert!(
+        analyze_code(src).is_ok(),
+        "f64x4.sum(v) should reduce to f64"
+    );
+}
+
+#[test]
+fn simd_literal_construct_f64x4() {
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0); \
+               }";
+    assert!(
+        analyze_code(src).is_ok(),
+        "f64x4(1.0, …, 4.0) literal-list constructor"
+    );
+}
+
+#[test]
+fn simd_splat_i32x4_integer_lane() {
+    let src = "fn main() : void { \
+                   let v : i32x4 = i32x4.splat(7); \
+               }";
+    assert!(analyze_code(src).is_ok(), "i32x4.splat(7) should typecheck");
+}
+
+// ============ Error paths ============
+
+#[test]
+fn simd_unknown_method_is_e0714() {
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4.frobnicate(0.0); \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "f64x4.frobnicate() must be rejected"
+    );
+}
+
+#[test]
+fn simd_fma_arity_is_e0715() {
+    let src = "fn main() : void { \
+                   let a : f64x4 = f64x4.splat(1.0); \
+                   let b : f64x4 = f64x4.splat(2.0); \
+                   let r : f64x4 = f64x4.fma(a, b); \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "f64x4.fma with 2 args must be rejected (E0715)"
+    );
+}
+
+#[test]
+fn simd_literal_lane_mismatch_is_e0717() {
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4(1.0, 2.0); \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "f64x4(1.0, 2.0) must be rejected (E0717: 2 args, expected 4)"
+    );
+}
+
+#[test]
+fn simd_fma_on_integer_vector_is_e0718() {
+    let src = "fn main() : void { \
+                   let a : i32x4 = i32x4.splat(1); \
+                   let b : i32x4 = i32x4.splat(2); \
+                   let c : i32x4 = i32x4.splat(3); \
+                   let r : i32x4 = i32x4.fma(a, b, c); \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "i32x4.fma must be rejected (E0718: FMA requires float)"
+    );
+}
+
+#[test]
+fn simd_splat_wrong_scalar_type_is_e0716() {
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4.splat(\"oops\"); \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "f64x4.splat(string) must be rejected (E0716)"
+    );
+}

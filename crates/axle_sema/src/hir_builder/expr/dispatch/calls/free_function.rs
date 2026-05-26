@@ -35,6 +35,12 @@ pub(crate) fn function_call(
                 ctx.walk_args_for_errors(args);
                 return ctx.make_error(span, HirType::Unit);
             }
+            // SIMD literal-list constructor `f32x8(1.0, 2.0, …)`:
+            // dispatched by name shape (parse_simd_vec_name). Lowers
+            // straight to HirCallTarget::VectorBuiltin{op:LiteralConstruct}.
+            if let Some(call) = super::vector_builtin::try_vector_construct(ctx, name, args, span) {
+                return call;
+            }
             // 4-arm cascade (builtin → user fn → import alias →
             // unknown) consolidated into `LowerCtx::resolve_callable`.
             // Single source of truth — adding a fifth resolution path

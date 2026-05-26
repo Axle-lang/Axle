@@ -1,7 +1,7 @@
 //! Return-type lookup helpers for resolved call targets.
 
 use crate::hir_builder::ctx::LowerCtx;
-use axle_hir::{FunctionId, HirCallTarget, HirType};
+use axle_hir::{FunctionId, HirCallTarget, HirType, VectorOp};
 
 /// Best-effort lookup of a call's return type.
 ///
@@ -34,8 +34,33 @@ pub(super) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
             axle_hir::builtins::return_type_for(*id).unwrap_or(HirType::Unit)
         }
         HirCallTarget::Constructor(ty_id) => HirType::User(*ty_id),
+        HirCallTarget::VectorBuiltin { elem, lanes, op } => {
+            vector_builtin_return_type(*elem, *lanes, *op)
+        }
         HirCallTarget::Lambda(_) => HirType::Unit,
         HirCallTarget::Import(_) => HirType::Unit,
+    }
+}
+
+/// Return type of a SIMD vector builtin given its lane shape and op.
+///
+/// `Splat` / `Load` / `Fma` / `Select` / `Shuffle` /
+/// `LiteralConstruct` produce a `Vec<elem, lanes>`. `Sum` / `Max` /
+/// `Min` reduce to a `elem` scalar. `Store` returns `Unit`.
+fn vector_builtin_return_type(elem: axle_hir::VectorElem, lanes: u32, op: VectorOp) -> HirType {
+    let vec_ty = HirType::Vec {
+        elem: Box::new(elem.to_hir_type()),
+        lanes,
+    };
+    match op {
+        VectorOp::Splat
+        | VectorOp::Load
+        | VectorOp::Fma
+        | VectorOp::Select
+        | VectorOp::Shuffle
+        | VectorOp::LiteralConstruct => vec_ty,
+        VectorOp::Sum | VectorOp::Max | VectorOp::Min => elem.to_hir_type(),
+        VectorOp::Store => HirType::Unit,
     }
 }
 

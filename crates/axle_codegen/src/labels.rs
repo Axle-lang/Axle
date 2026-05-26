@@ -333,6 +333,50 @@ pub fn ll_fma_intrinsic(lanes: u32, scalar: &str) -> String {
     format!("llvm.fma.v{}{}", lanes, scalar)
 }
 
+/// LLVM intrinsic name for the horizontal float-add reduction —
+/// e.g. `llvm.vector.reduce.fadd.v8f32`. Takes an initial accumulator
+/// argument; the lowering passes a `0.0` scalar.
+pub fn ll_reduce_fadd_intrinsic(lanes: u32, scalar: &str) -> String {
+    format!("llvm.vector.reduce.fadd.v{}{}", lanes, scalar)
+}
+
+/// LLVM intrinsic name for the horizontal float-max reduction —
+/// e.g. `llvm.vector.reduce.fmax.v8f32`.
+pub fn ll_reduce_fmax_intrinsic(lanes: u32, scalar: &str) -> String {
+    format!("llvm.vector.reduce.fmax.v{}{}", lanes, scalar)
+}
+
+/// LLVM intrinsic name for the horizontal float-min reduction —
+/// e.g. `llvm.vector.reduce.fmin.v8f32`.
+pub fn ll_reduce_fmin_intrinsic(lanes: u32, scalar: &str) -> String {
+    format!("llvm.vector.reduce.fmin.v{}{}", lanes, scalar)
+}
+
+/// LLVM intrinsic name for the horizontal signed-int-max reduction —
+/// e.g. `llvm.vector.reduce.smax.v4i32`. `scalar` is the integer
+/// width tag (`i8` / `i16` / `i32` / `i64`).
+pub fn ll_reduce_smax_intrinsic(lanes: u32, scalar: &str) -> String {
+    format!("llvm.vector.reduce.smax.v{}{}", lanes, scalar)
+}
+
+/// LLVM intrinsic name for the horizontal signed-int-min reduction.
+pub fn ll_reduce_smin_intrinsic(lanes: u32, scalar: &str) -> String {
+    format!("llvm.vector.reduce.smin.v{}{}", lanes, scalar)
+}
+
+/// LLVM intrinsic name for the horizontal unsigned-int-max
+/// reduction (kept for future hashing / popcount paths).
+pub fn ll_reduce_umax_intrinsic(lanes: u32, scalar: &str) -> String {
+    format!("llvm.vector.reduce.umax.v{}{}", lanes, scalar)
+}
+
+/// LLVM intrinsic name for the horizontal int-add reduction —
+/// e.g. `llvm.vector.reduce.add.v4i32`. Same intrinsic for signed
+/// and unsigned (two's complement addition).
+pub fn ll_reduce_iadd_intrinsic(lanes: u32, scalar: &str) -> String {
+    format!("llvm.vector.reduce.add.v{}{}", lanes, scalar)
+}
+
 /// Fallback display label for a global whose name was not registered
 /// at codegen time. Should never be reached on well-formed HIR; the
 /// label only surfaces in diagnostics.

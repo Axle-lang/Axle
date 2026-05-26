@@ -5,15 +5,17 @@
 //! lvalue-write walker — splitting them out from the payload structs
 //! makes the call-site / lvalue surface obvious at a glance.
 
+use super::vector_op::{VectorElem, VectorOp};
 use super::HirExpr;
 use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
 
 /// Which callable a `Call` resolves to.
 ///
 /// Variant support asymmetry: `Function` / `Method` / `Constructor`
-/// / `Builtin` are fully supported. `Lambda` and `Import` are
-/// accepted by sema (so analysis on partial programs keeps walking)
-/// but rejected by `axle_codegen::hir_codegen::calls` with
+/// / `Builtin` / `VectorBuiltin` are fully supported. `Lambda` and
+/// `Import` are accepted by sema (so analysis on partial programs
+/// keeps walking) but rejected by
+/// `axle_codegen::hir_codegen::calls` with
 /// `Unsupported(call_target_not_implemented(...))`. The HIR is
 /// deliberately more expressive than the backend so closure
 /// conversion / link-time import resolution can land independently
@@ -28,6 +30,16 @@ pub enum HirCallTarget {
     Builtin(BuiltinId),
     /// Constructor for a class.
     Constructor(TypeId),
+    /// SIMD vector op resolved by sema's `vector_builtin` dispatch
+    /// (`f32x8.splat(0.0)`, `v.fma(a, b, c)`, `f32x8(1.0, …, 8.0)`, …).
+    /// `(elem, lanes)` parameterises the lane shape; `op` selects the
+    /// builtin. Codegen lowers via
+    /// `crates/axle_codegen/src/hir_codegen/vector_builtins.rs`.
+    VectorBuiltin {
+        elem: VectorElem,
+        lanes: u32,
+        op: VectorOp,
+    },
     /// Closure captured as a local. **Codegen rejects.**
     Lambda(LocalId),
     /// Imported symbol, resolved at link time. **Codegen rejects.**

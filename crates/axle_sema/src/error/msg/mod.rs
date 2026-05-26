@@ -14,5 +14,6 @@ pub mod internal;
 mod name;
 mod ownership;
 pub mod pattern;
+mod simd;
 mod types;
 mod unsupported;

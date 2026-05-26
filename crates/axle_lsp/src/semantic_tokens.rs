@@ -98,6 +98,7 @@ impl HirVisit for TokenCollector {
                     }
                     HirCallTarget::Method { .. } => self.push(expr.span, T_METHOD),
                     HirCallTarget::Constructor(_) => self.push(expr.span, T_TYPE),
+                    HirCallTarget::VectorBuiltin { .. } => self.push(expr.span, T_FUNCTION),
                     HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => {}
                 },
                 HirExprKind::StringLiteral(_) => self.push(expr.span, T_STRING),

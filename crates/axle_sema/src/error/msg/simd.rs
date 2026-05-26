@@ -1,0 +1,42 @@
+//! SIMD vector method dispatch diagnostics — E0714 … E0718.
+//!
+//! Every factory mints a `SemanticError` with the legacy `Exxxx`
+//! code in the user-facing string so the dispatcher emitting them
+//! (`hir_builder/expr/dispatch/calls/vector_builtin.rs`) stays a
+//! thin caller — no inline `format!` strings.
+
+use crate::error::diag::def_error;
+use crate::error::{ErrorCode, SemanticError};
+use axle_ast::Span;
+
+impl SemanticError {
+    def_error!(
+        vector_method_unknown(vec_type: &str, method: &str) = E0714,
+        "Vector type `{vec_type}` has no method `{method}`"
+    );
+
+    def_error!(
+        vector_method_arity(vec_type: &str, method: &str, expected: usize, got: usize) = E0715,
+        "`{vec_type}.{method}` expects {expected} argument(s), got {got}"
+    );
+
+    def_error!(
+        vector_method_arg_type(vec_type: &str, method: &str, expected: &str, got: &str) = E0716,
+        "`{vec_type}.{method}` expects {expected}, got {got}"
+    );
+
+    def_error!(
+        vector_literal_lane_mismatch(vec_type: &str, expected: u32, got: usize) = E0717,
+        "Literal-list constructor for `{vec_type}` expects {expected} lane(s), got {got}"
+    );
+
+    /// E0718 — FMA / float-only op invoked on an integer-lane vector.
+    pub fn vector_op_requires_float(vec_type: &str, op: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0718,
+            format!("`{vec_type}.{op}` requires a floating-point lane type (f32 / f64)"),
+            span,
+            "Use the matching scalar arithmetic on integer-lane vectors instead.",
+        )
+    }
+}

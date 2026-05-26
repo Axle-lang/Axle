@@ -136,6 +136,7 @@ impl<'a> UnsupportedCheck<'a> {
                 }
                 HirCallTarget::Constructor(_)
                 | HirCallTarget::Builtin(_)
+                | HirCallTarget::VectorBuiltin { .. }
                 | HirCallTarget::Lambda(_)
                 | HirCallTarget::Import(_) => {
                     self.errors

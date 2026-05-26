@@ -21,4 +21,5 @@ mod error_cases;
 mod imports;
 mod operators;
 mod scope;
+mod simd;
 mod types;

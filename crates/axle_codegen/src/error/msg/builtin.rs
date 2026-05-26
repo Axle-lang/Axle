@@ -80,6 +80,32 @@ pub const SIMD_LOAD_NO_INSTRUCTION: &str =
 pub const SIMD_LOAD_SET_ALIGNMENT_FAILED: &str =
     "simd_load_i8x16: set_alignment(1) rejected by inkwell";
 
+/// `VectorBuiltin` lowering reached codegen with an unsupported
+/// `(elem, op)` combination — sema's `vector_builtin` dispatch must
+/// have let it through. Every legal pair is enumerated in
+/// `axle_codegen::hir_codegen::vector_builtins`; new ops should add
+/// their lowering there rather than hit this branch.
+pub const VECTOR_BUILTIN_UNSUPPORTED_OP: &str =
+    "vector_builtin: (elem, op) combination not yet lowered";
+
+/// `VectorBuiltin` reduce/intrinsic call site produced no SSA value
+/// — the intrinsic was declared with a void return type or the
+/// inkwell `call_site_basic` extractor failed.
+pub const VECTOR_BUILTIN_NO_BASIC_VALUE: &str =
+    "vector_builtin: intrinsic call returned no basic value";
+
+/// `VectorBuiltin` lane-shape lowered through `HirTypeMapper::map`
+/// produced a non-vector LLVM type — would mean `HirType::Vec`
+/// itself routed somewhere other than `vec_type(lanes)`.
+pub const VECTOR_BUILTIN_BAD_LANE_TYPE: &str =
+    "vector_builtin: lane shape did not lower to an LLVM vector type";
+
+/// `VectorBuiltin::Fma` received a non-float element kind.
+/// Sema's `vector_builtin` dispatch rejects this with E0718; if
+/// codegen sees it, the sema check was bypassed.
+pub const VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA: &str =
+    "vector_builtin::Fma: integer element kind leaked past sema E0718 check";
+
 /// `cttz_iN` / `ctlz_iN` / `popcnt_iN` invoked with the wrong
 /// arity. Sema enforces one arg at the call site, so reaching
 /// codegen with another count is a builder bug.

@@ -108,7 +108,10 @@ fn resolve_callee<'a>(call: &HirCallExpr, hir: &'a HirProgram) -> Option<&'a Hir
             let fid = methods.get(method.0 as usize).copied()?;
             hir.functions.get(fid.0 as usize)
         }
-        HirCallTarget::Builtin(_) | HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => None,
+        HirCallTarget::Builtin(_)
+        | HirCallTarget::VectorBuiltin { .. }
+        | HirCallTarget::Lambda(_)
+        | HirCallTarget::Import(_) => None,
     }
 }
 

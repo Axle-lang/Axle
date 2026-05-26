@@ -129,6 +129,24 @@ pub enum ErrorCode {
     /// `new ClassName(...)`. Constructor / builtin / lambda / import
     /// targets are not lowered.
     E0713,
+    // ── SIMD vector method dispatch (E0714 .. E0718) ─────────────────────────
+    /// `f32x8.frobnicate()` — method name not in the SIMD builtin
+    /// table for the given vector type.
+    E0714,
+    /// `f32x8.fma(a, b)` — wrong number of arguments for a SIMD
+    /// vector builtin.
+    E0715,
+    /// `f32x8.fma(i32, f32x8, f32x8)` — argument type doesn't match
+    /// the SIMD builtin's expected signature.
+    E0716,
+    /// `f32x8(1.0, 2.0)` — literal-list constructor lane count
+    /// doesn't match the vector type's `lanes`.
+    E0717,
+    /// `i32x4.fma(a, b, c)` — FMA / float-only op invoked on an
+    /// integer-lane vector. (Promotes the codegen-side
+    /// `SIMD_FMA_INTEGER_VECTOR` `internal_err` to a sema-time
+    /// diagnostic.)
+    E0718,
 }
 
 impl fmt::Display for ErrorCode {
