@@ -2,7 +2,16 @@
 
 `Shared<T>` is a refcounted handle. This page covers what's
 actually allocated, how the atomics are ordered, and how the
-explicit `Shared::wrap` / `Shared::try_unwrap` transitions lower.
+explicit `Shared.wrap` / `Shared.try_unwrap` transitions lower.
+
+> **Status.** The HIR variants (`ShareOwned` / `TryUnwrapShared`)
+> are wired and sema dispatches `Shared.wrap(...)` /
+> `Shared.try_unwrap(...)` onto them. The codegen lowering
+> described below is the planned shape ; today it surfaces as
+> `CodegenError::Unsupported` (the inkwell emission of the
+> memcpy + atomic dance is the open follow-up). User code that
+> calls these methods compiles through sema and trips on the
+> codegen error.
 
 ## Header layout
 
@@ -29,14 +38,20 @@ required from the call site.
 
 | Op | Order | Why |
 |---|---|---|
-| `inc` (clone) | `Relaxed` | Only ordering with respect to other inc/dec on the same counter ; no payload visibility yet |
-| `dec` (drop, count > 1) | `Release` | Establishes a happens-before with the eventual last-drop's destructor |
-| `dec` (last drop, count == 1) | `Acquire` + full fence | The destructor about to run must observe every write any prior holder made |
-| `compareAndSet` | `AcqRel` | Same shape as `Arc::compare_and_swap` in Rust |
+| Init (`axle_shared_alloc`) | `Release` store of `1` | First observer of the freshly published pointer sees the initialised header |
+| `inc` (clone, `fetch_add`) | `AcqRel` | Strict enough to interlock with the speculative `Release` dec used by `try_unwrap` |
+| `dec` (drop, count > 1) | `Release` `fetch_sub` | Publishes the dropper's writes ; pairs with the last-drop fence |
+| `dec` (last drop, count == 1) | `Acquire` `fence` after the `Release` `fetch_sub` | The destructor about to run must observe every write any prior holder made |
 
-The discipline matches `Arc<T>`'s. The acquire fence on the last
-drop is load-bearing : it guarantees the destructor sees the
-fields' final values, not stale cached copies on another core.
+The drop side mirrors `Rust`'s `Arc<T>` exactly. The clone side
+diverges : `Arc::clone` uses `Relaxed` plus the abort-on-overflow
+branch, while the Axle refcount uses `AcqRel` so the speculative
+dec in `Shared.try_unwrap` doesn't have to lift cloners' ordering
+to enforce the happens-before chain.
+
+The Acquire fence on the last drop is load-bearing : it
+guarantees the destructor sees the fields' final values, not stale
+cached copies on another core.
 
 ## Overflow
 
@@ -45,33 +60,35 @@ wrap-to-zero — would cause the next decrement to free a still-live
 object. A program with > 2⁶⁴ live references to one object is
 already broken ; aborting is the safer failure mode.
 
-## `Shared::wrap(own T)` lowering
+## `Shared.wrap(own T)` lowering — planned
 
 ```axle
 let owned : own Cache = new Cache();
-let s     : Shared<Cache> = Shared::wrap(owned);
+let s     : Shared<Cache> = Shared.wrap(owned);
 ```
 
-Codegen emits :
+The planned codegen sequence :
 
 1. `axle_shared_alloc(sizeof Cache)` — fresh refcount header
    (count = 1) + uninitialised payload.
 2. `memcpy` from `owned` into the new payload slot.
 3. `libc::free(owned)` to release the original owned cell.
-4. Returns the `Shared<Cache>` pointer.
+4. Return the `Shared<Cache>` pointer.
 
 The source binding is consumed at sema time (`own` semantics) —
 no scope-exit cleanup runs on it later. The class identity is
-preserved bit-for-bit ; no constructor is re-invoked.
+preserved bit-for-bit ; no constructor is re-invoked. Today the
+emit lands as `CodegenError::Unsupported` ; the wire-up is the
+open follow-up.
 
-## `Shared::try_unwrap(Shared<T>)` lowering
+## `Shared.try_unwrap(Shared<T>)` lowering — planned
 
 ```axle
-let owned : own Cache? = Shared::try_unwrap(s);
+let owned : own Cache? = Shared.try_unwrap(s);
 ```
 
-Codegen speculatively decrements the refcount and branches on the
-post-dec value :
+The planned codegen speculatively decrements the refcount and
+branches on the post-dec value :
 
 - **`old_count == 1`** (last reference) → the dec succeeded
   unconditionally. Codegen `malloc`s a fresh owned cell, memcpy's
@@ -82,8 +99,11 @@ post-dec value :
   stay valid.
 
 The atomic dec is the same `Release`-ordered op as any drop. The
-re-increment on the `> 1` branch uses `Relaxed` (the count was
-already at the safe level before the speculative dec).
+re-increment on the `> 1` branch uses `AcqRel` to match the
+clone-side ordering.
+
+Same `CodegenError::Unsupported` status as `wrap` ; sema sees the
+shape, codegen wiring is pending.
 
 ## See also
 

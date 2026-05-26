@@ -62,15 +62,27 @@ for (i of 0..n) {
 Same semantics, the compiler proves the body is a no-op after
 `found = true`.
 
-## `abs_idiom`
+## `abs_idiom` — absolute-value after modulo
 
 ```axle
-let v = expression;
+let v = e % c;        // c > 0 literal ; srem may yield a negative result
 if (v < 0) { v = -v; }
 ```
 
-Collapses to a single `@llvm.abs.iN` intrinsic — one instruction,
-no branch.
+The "modulo then absolute-value" shape — common in LCG-style PRNGs
+fed into a positive array index — collapses to a single
+`Call(Builtin(abs), [e % c])`, which codegen lowers to
+`@llvm.abs.iN` (one instruction, no branch). The assign-form
+`v = e % c; if (v < 0) { v = -v; }` (binding declared earlier)
+is recognised too.
+
+Soundness gates : the dividend must be a signed integer
+(`i8 / i16 / i32 / i64`) and the divisor must be a positive integer
+literal — `srem` is UB on zero, and the
+`srem(x, c) ∈ [-(|c|-1), |c|-1]` range proof only holds for
+`c > 0`. The transform does **not** fire on a bare
+`if (v < 0) { v = -v; }` whose `v` came from somewhere other than
+`srem` against a positive literal.
 
 ## Arithmetic peepholes
 
