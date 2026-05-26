@@ -5,7 +5,7 @@
 //! lvalue-write walker — splitting them out from the payload structs
 //! makes the call-site / lvalue surface obvious at a glance.
 
-use super::vector_op::{VectorElem, VectorOp};
+use super::vector_op::{VectorOp, VectorShape};
 use super::HirExpr;
 use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
 
@@ -32,14 +32,10 @@ pub enum HirCallTarget {
     Constructor(TypeId),
     /// SIMD vector op resolved by sema's `vector_builtin` dispatch
     /// (`f32x8.splat(0.0)`, `v.fma(a, b, c)`, `f32x8(1.0, …, 8.0)`, …).
-    /// `(elem, lanes)` parameterises the lane shape; `op` selects the
-    /// builtin. Codegen lowers via
-    /// `crates/axle_codegen/src/hir_codegen/vector_builtins.rs`.
-    VectorBuiltin {
-        elem: VectorElem,
-        lanes: u32,
-        op: VectorOp,
-    },
+    /// `shape` carries the lane element kind + lane count; `op` selects
+    /// the builtin. Codegen lowers via
+    /// `crates/axle_codegen/src/hir_codegen/vector_builtin/`.
+    VectorBuiltin { shape: VectorShape, op: VectorOp },
     /// Closure captured as a local. **Codegen rejects.**
     Lambda(LocalId),
     /// Imported symbol, resolved at link time. **Codegen rejects.**

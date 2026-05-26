@@ -10,14 +10,13 @@
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_hir::{HirExpr, IndexSignedness, VectorElem};
+use axle_hir::{HirExpr, IndexSignedness, VectorShape};
 use inkwell::values::BasicValueEnum;
 
 /// `Tx<L>.load(buf, i)` — typed `<L x T>` load at `&buf[i]`.
 pub(super) fn lower_load<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    elem: VectorElem,
-    lanes: u32,
+    shape: VectorShape,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if args.len() != 2 {
@@ -33,7 +32,7 @@ pub(super) fn lower_load<'ctx, 'hir>(
         labels::LL_VEC_GEP,
         labels::LL_VEC_GEP,
     )?;
-    let vec_ty = vec_llvm_ty(cg, elem, lanes)?;
+    let vec_ty = vec_llvm_ty(cg, shape)?;
     let loaded = cg
         .mcg
         .builder
@@ -55,8 +54,7 @@ pub(super) fn lower_load<'ctx, 'hir>(
 /// Returns `Unit` (lowered as the `i8` constant zero).
 pub(super) fn lower_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    _elem: VectorElem,
-    _lanes: u32,
+    _shape: VectorShape,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if args.len() != 3 {

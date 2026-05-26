@@ -62,7 +62,6 @@ pub(crate) mod mem;
 pub(crate) mod ops;
 pub(crate) mod optimization;
 pub(crate) mod runtime;
-pub(crate) mod simd;
 pub(crate) mod slot;
 pub(crate) mod spill;
 pub(crate) mod stmt;

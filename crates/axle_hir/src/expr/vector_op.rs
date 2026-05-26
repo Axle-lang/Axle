@@ -36,6 +36,70 @@ pub enum VectorElem {
     F64,
 }
 
+/// Lane-shape descriptor: the `(element-kind, lane-count)` pair that
+/// every SIMD op needs to carry around. Centralised here so the
+/// dispatch path (sema + codegen) stops threading two scalar args
+/// through every helper signature.
+///
+/// Use [`VectorShape::vec`] to construct the matching
+/// [`crate::ty::HirType::Vec`], [`VectorShape::name`] for the
+/// user-facing type spelling (`"f32x8"`), and the comparison helpers
+/// to write `if a.shape() == b.shape()` instead of
+/// `a.elem == b.elem && a.lanes == b.lanes`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct VectorShape {
+    pub elem: VectorElem,
+    pub lanes: u32,
+}
+
+impl VectorShape {
+    /// Constructor — purely for `let s = VectorShape::new(F32, 8);`
+    /// ergonomics, equivalent to the struct literal.
+    pub const fn new(elem: VectorElem, lanes: u32) -> Self {
+        Self { elem, lanes }
+    }
+
+    /// Build the corresponding [`crate::ty::HirType::Vec`] — boxes
+    /// `elem` once so callers don't repeat `Box::new`.
+    pub fn vec(self) -> crate::ty::HirType {
+        crate::ty::HirType::Vec {
+            elem: Box::new(self.elem.to_hir_type()),
+            lanes: self.lanes,
+        }
+    }
+
+    /// Source-level type name — `"f32x8"`, `"i64x2"`, …
+    pub fn name(self) -> String {
+        format!("{}x{}", self.elem.name(), self.lanes)
+    }
+
+    /// `true` when `ty` is exactly `Vec<elem, lanes>` matching this
+    /// shape. Used by sema's per-op arg validators.
+    pub fn matches_vec(self, ty: &crate::ty::HirType) -> bool {
+        if let crate::ty::HirType::Vec { elem, lanes } = ty {
+            *lanes == self.lanes && VectorElem::from_hir_type(elem) == Some(self.elem)
+        } else {
+            false
+        }
+    }
+
+    /// Integer-lane shape paired with this value-lane shape — the
+    /// type LLVM `select` expects for the mask. `f32xN` ↔ `i32xN`,
+    /// `f64xN` ↔ `i64xN`; integer shapes return themselves.
+    pub fn integer_mask(self) -> Self {
+        let mask_elem = match self.elem {
+            VectorElem::F32 | VectorElem::I32 => VectorElem::I32,
+            VectorElem::F64 | VectorElem::I64 => VectorElem::I64,
+            VectorElem::I8 => VectorElem::I8,
+            VectorElem::I16 => VectorElem::I16,
+        };
+        Self {
+            elem: mask_elem,
+            lanes: self.lanes,
+        }
+    }
+}
+
 impl VectorElem {
     /// Bit width of a single lane.
     pub fn bits(self) -> u32 {
@@ -189,6 +253,49 @@ impl VectorOp {
     pub fn requires_float(self) -> bool {
         matches!(self, VectorOp::Fma)
     }
+
+    /// User-facing method name — the spelling that appears after
+    /// the receiver dot (`f32x8.<name>(…)`). Centralises the
+    /// `"splat"` / `"fma"` / `"load"` / … literals that sema's
+    /// dispatcher and diagnostics would otherwise duplicate.
+    ///
+    /// `LiteralConstruct` returns `"literal"` — there's no method
+    /// for it (it's the bare `f32x8(…)` constructor) but the name
+    /// keeps diagnostics readable.
+    pub fn method_name(self) -> &'static str {
+        match self {
+            VectorOp::Splat => "splat",
+            VectorOp::Load => "load",
+            VectorOp::Store => "store",
+            VectorOp::Fma => "fma",
+            VectorOp::Sum => "sum",
+            VectorOp::Max => "max",
+            VectorOp::Min => "min",
+            VectorOp::Select => "select",
+            VectorOp::Shuffle => "shuffle",
+            VectorOp::LiteralConstruct => "literal",
+        }
+    }
+
+    /// Runtime-symbol "op tag" for ops that have a multi-versioned
+    /// kernel in `axle_runtime::simd_dispatch`. `Sum` → `"fadd"`,
+    /// `Max` → `"fmax"`, `Min` → `"fmin"`; everything else returns
+    /// `None` (those either inline LLVM or have no runtime
+    /// trampoline).
+    pub fn reduce_op_tag(self) -> Option<&'static str> {
+        match self {
+            VectorOp::Sum => Some("fadd"),
+            VectorOp::Max => Some("fmax"),
+            VectorOp::Min => Some("fmin"),
+            VectorOp::Splat
+            | VectorOp::Load
+            | VectorOp::Store
+            | VectorOp::Fma
+            | VectorOp::Select
+            | VectorOp::Shuffle
+            | VectorOp::LiteralConstruct => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -240,6 +347,63 @@ mod tests {
             VectorOp::LiteralConstruct,
         ] {
             assert!(!op.has_side_effect(), "{:?}", op);
+        }
+    }
+
+    #[test]
+    fn shape_name_matches_user_syntax() {
+        assert_eq!(VectorShape::new(VectorElem::F32, 8).name(), "f32x8");
+        assert_eq!(VectorShape::new(VectorElem::I64, 2).name(), "i64x2");
+        assert_eq!(VectorShape::new(VectorElem::I8, 16).name(), "i8x16");
+    }
+
+    #[test]
+    fn shape_vec_round_trips_via_hir_type() {
+        let s = VectorShape::new(VectorElem::F64, 4);
+        let ty = s.vec();
+        assert!(s.matches_vec(&ty));
+        let other = VectorShape::new(VectorElem::F32, 4);
+        assert!(!other.matches_vec(&ty));
+    }
+
+    #[test]
+    fn integer_mask_shape_pairs_widths() {
+        assert_eq!(
+            VectorShape::new(VectorElem::F32, 8).integer_mask(),
+            VectorShape::new(VectorElem::I32, 8),
+        );
+        assert_eq!(
+            VectorShape::new(VectorElem::F64, 4).integer_mask(),
+            VectorShape::new(VectorElem::I64, 4),
+        );
+        // Integer shapes mask to themselves.
+        let i16x8 = VectorShape::new(VectorElem::I16, 8);
+        assert_eq!(i16x8.integer_mask(), i16x8);
+    }
+
+    #[test]
+    fn op_method_name_matches_user_syntax() {
+        assert_eq!(VectorOp::Splat.method_name(), "splat");
+        assert_eq!(VectorOp::Fma.method_name(), "fma");
+        assert_eq!(VectorOp::Sum.method_name(), "sum");
+        assert_eq!(VectorOp::LiteralConstruct.method_name(), "literal");
+    }
+
+    #[test]
+    fn op_reduce_tag_only_for_reductions() {
+        assert_eq!(VectorOp::Sum.reduce_op_tag(), Some("fadd"));
+        assert_eq!(VectorOp::Max.reduce_op_tag(), Some("fmax"));
+        assert_eq!(VectorOp::Min.reduce_op_tag(), Some("fmin"));
+        for op in [
+            VectorOp::Splat,
+            VectorOp::Load,
+            VectorOp::Store,
+            VectorOp::Fma,
+            VectorOp::Select,
+            VectorOp::Shuffle,
+            VectorOp::LiteralConstruct,
+        ] {
+            assert_eq!(op.reduce_op_tag(), None, "{:?}", op);
         }
     }
 

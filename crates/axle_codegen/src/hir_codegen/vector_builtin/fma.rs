@@ -6,42 +6,68 @@
 //!   f32x4/f32x8/f64x2/f64x4), emit a `call` to the pointer-ABI
 //!   trampoline `__axle_simd_fma_<elem>x<lanes>` so the runtime
 //!   CPU-feature probe picks AVX2 / FMA / AVX-512 transparently.
-//! - Otherwise, fall back to the inline `llvm.fma.vNfM` intrinsic
-//!   via [`crate::hir_codegen::simd::build_vec_fma`]. LLVM then
+//! - Otherwise, emit the inline `llvm.fma.vNfM` intrinsic — LLVM
 //!   legalises per the compile-time `target-features` baseline.
 
 use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
-use axle_hir::{HirExpr, VectorElem};
+use axle_hir::{HirExpr, VectorShape};
 use inkwell::types::VectorType;
-use inkwell::values::{BasicValueEnum, VectorValue};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, VectorValue};
 use inkwell::AddressSpace;
 
 pub(super) fn lower_fma<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    elem: VectorElem,
-    lanes: u32,
+    shape: VectorShape,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    if !elem.is_float() {
+    if !shape.elem.is_float() {
         return Err(internal_err(
             msg::VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA,
         ));
     }
-    let vec_ty = vec_llvm_ty(cg, elem, lanes)?;
+    let vec_ty = vec_llvm_ty(cg, shape)?;
     let a = cg.lower_expr(&args[0])?.into_vector_value();
     let b = cg.lower_expr(&args[1])?.into_vector_value();
     let c = cg.lower_expr(&args[2])?.into_vector_value();
-    if has_runtime_kernel(elem, lanes) {
-        emit_runtime_fma(cg, elem, lanes, vec_ty, a, b, c)
+    if has_runtime_kernel(shape) {
+        emit_runtime_fma(cg, shape, vec_ty, a, b, c)
     } else {
-        crate::hir_codegen::simd::build_vec_fma(&cg.mcg.module, &cg.mcg.builder, vec_ty, a, b, c)
+        emit_llvm_fma(cg, shape, vec_ty, a, b, c)
     }
+}
+
+/// Emit `call llvm.fma.v<lanes>f<bits>(a, b, c)` against the inline
+/// intrinsic. Used as the fallback when no multi-versioned runtime
+/// kernel is registered for `shape`. `shape.elem` is guaranteed
+/// `F32` or `F64` by the sema E0718 check; the caller (`lower_fma`)
+/// also rejects integer shapes before reaching here.
+fn emit_llvm_fma<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    shape: VectorShape,
+    vec_ty: VectorType<'ctx>,
+    a: VectorValue<'ctx>,
+    b: VectorValue<'ctx>,
+    c: VectorValue<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let intrinsic_name = labels::ll_fma_intrinsic(shape.lanes, shape.elem.name());
+    let module = &cg.mcg.module;
+    let func = module.get_function(&intrinsic_name).unwrap_or_else(|| {
+        let fty = vec_ty.fn_type(&[vec_ty.into(), vec_ty.into(), vec_ty.into()], false);
+        module.add_function(&intrinsic_name, fty, None)
+    });
+    let metadata: [BasicMetadataValueEnum<'ctx>; 3] = [a.into(), b.into(), c.into()];
+    let call = cg
+        .mcg
+        .builder
+        .build_call(func, &metadata, labels::LL_VEC_FMA)?;
+    crate::hir_codegen::ctx::llvm_helpers::call_site_basic(call)
+        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
 }
 
 /// Emit a call to `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)`.
@@ -52,8 +78,7 @@ pub(super) fn lower_fma<'ctx, 'hir>(
 /// instead of materialising a fresh memory roundtrip.
 fn emit_runtime_fma<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    elem: VectorElem,
-    lanes: u32,
+    shape: VectorShape,
     vec_ty: VectorType<'ctx>,
     a: VectorValue<'ctx>,
     b: VectorValue<'ctx>,
@@ -74,7 +99,7 @@ fn emit_runtime_fma<'ctx, 'hir>(
         &[ptr_ty.into(), ptr_ty.into(), ptr_ty.into(), ptr_ty.into()],
         false,
     );
-    let sym = symbol::simd_fma_symbol(elem.name(), lanes);
+    let sym = symbol::simd_fma_symbol(shape.elem.name(), shape.lanes);
     let f = cg.declare_runtime_fn(&sym, fn_ty);
     let _ = cg.mcg.builder.build_call(
         f,

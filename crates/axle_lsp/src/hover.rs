@@ -205,9 +205,7 @@ fn describe_call_target(target: &axle_hir::HirCallTarget, hir: &axle_hir::HirPro
         Method { class, .. } => format!("call — method on {}", user_type_name(*class, hir)),
         Builtin(_) => "call — builtin".into(),
         Constructor(id) => format!("call — constructor {}", user_type_name(*id, hir)),
-        VectorBuiltin { elem, lanes, op } => {
-            format!("call — SIMD {:?}x{} {:?}", elem, lanes, op)
-        }
+        VectorBuiltin { shape, op } => format!("call — SIMD {}.{}", shape.name(), op.method_name()),
         Lambda(_) => "call — lambda".into(),
         Import(_) => "call — imported symbol".into(),
     }

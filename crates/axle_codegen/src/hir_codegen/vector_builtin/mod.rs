@@ -3,8 +3,9 @@
 //! Sema's `vector_builtin` dispatch resolves the surface forms
 //! `f32x8.splat(0.0)`, `v.fma(a, b, c)`, `v.sum()`, `f32x8(1.0, …)`,
 //! `f64x4.load(buf, i)`, etc. into one HIR call carrying a
-//! `(elem, lanes, op)` triple. This module consumes that triple and
-//! emits the matching LLVM vector IR via `inkwell`.
+//! [`axle_hir::VectorShape`] + a [`axle_hir::VectorOp`]. This module
+//! consumes that pair and emits the matching LLVM vector IR via
+//! `inkwell`.
 //!
 //! # Layout
 //!
@@ -43,7 +44,7 @@
 //!   `HirType::Vec` shape — no hand-rolled `vec_type(lanes)` inside
 //!   this module either.
 //! - Lane scalar name (`"f32"`, `"i64"`, …) comes from
-//!   [`axle_hir::VectorElem::name`] / `vec_type_name` — never
+//!   [`axle_hir::VectorElem::name`] / `VectorShape::name` — never
 //!   re-derived locally.
 
 mod blend;
@@ -54,35 +55,34 @@ mod splat;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use axle_hir::{HirExpr, HirNodeId, HirType, VectorElem, VectorOp};
+use axle_hir::{HirExpr, HirNodeId, HirType, VectorElem, VectorOp, VectorShape};
 use inkwell::types::VectorType;
 use inkwell::values::BasicValueEnum;
 
 /// Dispatch entry consumed by `super::expr::calls::lower_call`.
 ///
 /// `_result_ty` and `_expr_id` are passed through for parity with the
-/// other `HirCallTarget` arms but the lowering for each `VectorOp`
-/// re-derives the result LLVM type from `(elem, lanes, op)` directly.
+/// other `HirCallTarget` arms but each per-op lowering re-derives the
+/// result LLVM type from `shape` + `op` directly.
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    elem: VectorElem,
-    lanes: u32,
+    shape: VectorShape,
     op: VectorOp,
     args: &[HirExpr],
     _result_ty: &HirType,
     _expr_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match op {
-        VectorOp::Splat => splat::lower_splat(cg, elem, lanes, args),
-        VectorOp::LiteralConstruct => splat::lower_literal_construct(cg, elem, lanes, args),
-        VectorOp::Fma => fma::lower_fma(cg, elem, lanes, args),
-        VectorOp::Sum => reduce::lower_sum(cg, elem, lanes, args),
-        VectorOp::Max => reduce::lower_reduce_minmax(cg, elem, lanes, args, /*is_max=*/ true),
-        VectorOp::Min => reduce::lower_reduce_minmax(cg, elem, lanes, args, /*is_max=*/ false),
-        VectorOp::Load => memory::lower_load(cg, elem, lanes, args),
-        VectorOp::Store => memory::lower_store(cg, elem, lanes, args),
-        VectorOp::Select => blend::lower_select(cg, elem, lanes, args),
-        VectorOp::Shuffle => blend::lower_shuffle(cg, elem, lanes, args),
+        VectorOp::Splat => splat::lower_splat(cg, shape, args),
+        VectorOp::LiteralConstruct => splat::lower_literal_construct(cg, shape, args),
+        VectorOp::Fma => fma::lower_fma(cg, shape, args),
+        VectorOp::Sum => reduce::lower_sum(cg, shape, args),
+        VectorOp::Max => reduce::lower_reduce_minmax(cg, shape, args, /*is_max=*/ true),
+        VectorOp::Min => reduce::lower_reduce_minmax(cg, shape, args, /*is_max=*/ false),
+        VectorOp::Load => memory::lower_load(cg, shape, args),
+        VectorOp::Store => memory::lower_store(cg, shape, args),
+        VectorOp::Select => blend::lower_select(cg, shape, args),
+        VectorOp::Shuffle => blend::lower_shuffle(cg, shape, args),
     }
 }
 
@@ -91,9 +91,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 /// CPU-dispatched runtime trampoline; for any other shape we keep
 /// emitting the inline LLVM intrinsic (LLVM legalises it per the
 /// host's compile-time `target-features`).
-pub(super) fn has_runtime_kernel(elem: VectorElem, lanes: u32) -> bool {
+pub(super) fn has_runtime_kernel(shape: VectorShape) -> bool {
     matches!(
-        (elem, lanes),
+        (shape.elem, shape.lanes),
         (VectorElem::F32, 4) | (VectorElem::F32, 8) | (VectorElem::F64, 2) | (VectorElem::F64, 4)
     )
 }
@@ -103,14 +103,9 @@ pub(super) fn has_runtime_kernel(elem: VectorElem, lanes: u32) -> bool {
 /// lowering rule.
 pub(super) fn vec_llvm_ty<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    elem: VectorElem,
-    lanes: u32,
+    shape: VectorShape,
 ) -> Result<VectorType<'ctx>, CodegenError> {
-    let ty = HirType::Vec {
-        elem: Box::new(elem.to_hir_type()),
-        lanes,
-    };
-    let mapped = cg.mcg.type_mapper.map(&ty)?;
+    let mapped = cg.mcg.type_mapper.map(&shape.vec())?;
     if !mapped.is_vector_type() {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }

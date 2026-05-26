@@ -7,7 +7,7 @@
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_hir::{HirExpr, VectorElem};
+use axle_hir::{HirExpr, VectorShape};
 use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
 
@@ -21,8 +21,7 @@ use inkwell::IntPredicate;
 /// `select` shapes silently.
 pub(super) fn lower_select<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    elem: VectorElem,
-    lanes: u32,
+    shape: VectorShape,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if args.len() != 3 {
@@ -43,7 +42,7 @@ pub(super) fn lower_select<'ctx, 'hir>(
         .mcg
         .builder
         .build_select(cmp, a_vec, b_vec, labels::LL_VEC_SELECT)?;
-    let want = vec_llvm_ty(cg, elem, lanes)?;
+    let want = vec_llvm_ty(cg, shape)?;
     if blended.get_type() != want.into() {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
@@ -60,8 +59,7 @@ pub(super) fn lower_select<'ctx, 'hir>(
 /// the module at link time.
 pub(super) fn lower_shuffle<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    elem: VectorElem,
-    lanes: u32,
+    shape: VectorShape,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if args.len() != 2 {
@@ -69,7 +67,7 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
     }
     let v_in = cg.lower_expr(&args[0])?.into_vector_value();
     let mask = cg.lower_expr(&args[1])?.into_vector_value();
-    let undef = vec_llvm_ty(cg, elem, lanes)?.get_undef();
+    let undef = vec_llvm_ty(cg, shape)?.get_undef();
     let out = cg
         .mcg
         .builder

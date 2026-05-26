@@ -53,7 +53,7 @@ pub use expr::{
     HirConditional, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr,
     HirLValue, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirNullCoalesce,
     HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, VectorElem,
-    VectorOp,
+    VectorOp, VectorShape,
 };
 pub use ids::{
     ArenaId, BuiltinId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId, MethodId,

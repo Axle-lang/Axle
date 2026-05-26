@@ -43,7 +43,7 @@ pub use payloads::{
     HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
 pub use signedness::{IndexSignedness, RangeSignedness};
-pub use vector_op::{VectorElem, VectorOp};
+pub use vector_op::{VectorElem, VectorOp, VectorShape};
 
 use crate::ids::{GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::ty::HirType;

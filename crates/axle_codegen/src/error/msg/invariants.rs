@@ -428,13 +428,8 @@ pub fn vec_non_scalar_elem(elem: impl std::fmt::Debug) -> String {
     )
 }
 
-// ── SIMD intrinsic emission — `hir_codegen::simd` ────────────────────────
-
-/// `llvm.fma` was asked to emit on a non-f32/non-f64 lane type.
-pub const SIMD_FMA_UNSUPPORTED_LANE: &str = "unsupported FMA lane: only f32 / f64 are wired";
-/// `llvm.fma` was asked to emit on an integer vector — the intrinsic
-/// is float-only.
-pub const SIMD_FMA_INTEGER_VECTOR: &str =
-    "llvm.fma is float-only — got an integer vector lane type";
-/// `llvm.fma` returned a non-basic value (LLVM API drift).
-pub const SIMD_FMA_NO_BASIC_VALUE: &str = "llvm.fma did not return a basic value";
+// SIMD intrinsic emission diagnostics live in `error::msg::builtin`
+// alongside the rest of the `VECTOR_BUILTIN_*` family — see
+// `VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA` etc. The historical
+// `SIMD_FMA_*` constants were retired when `vector_builtin/fma.rs`
+// absorbed the legacy `hir_codegen::simd::build_vec_fma` helper.

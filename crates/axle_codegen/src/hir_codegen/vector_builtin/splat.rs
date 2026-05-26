@@ -9,28 +9,27 @@
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_hir::{HirExpr, VectorElem};
+use axle_hir::{HirExpr, VectorShape};
 use inkwell::values::BasicValueEnum;
 
 /// `Tx<L>.splat(v)` — replicate `v` across every lane.
 pub(super) fn lower_splat<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    elem: VectorElem,
-    lanes: u32,
+    shape: VectorShape,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if args.len() != 1 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
     let scalar = cg.lower_expr(&args[0])?;
-    let vec_ty = vec_llvm_ty(cg, elem, lanes)?;
+    let vec_ty = vec_llvm_ty(cg, shape)?;
     let undef = vec_ty.get_undef();
     let zero_i32 = cg.context.i32_type().const_zero();
     let single =
         cg.mcg
             .builder
             .build_insert_element(undef, scalar, zero_i32, labels::LL_VEC_SPLAT)?;
-    let mask = cg.context.i32_type().vec_type(lanes).const_zero();
+    let mask = cg.context.i32_type().vec_type(shape.lanes).const_zero();
     let splatted =
         cg.mcg
             .builder
@@ -42,14 +41,13 @@ pub(super) fn lower_splat<'ctx, 'hir>(
 /// `insertelement` from a constant `undef` base to fill each lane.
 pub(super) fn lower_literal_construct<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    elem: VectorElem,
-    lanes: u32,
+    shape: VectorShape,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if args.len() as u32 != lanes {
+    if args.len() as u32 != shape.lanes {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
-    let vec_ty = vec_llvm_ty(cg, elem, lanes)?;
+    let vec_ty = vec_llvm_ty(cg, shape)?;
     let mut cur: BasicValueEnum<'ctx> = vec_ty.get_undef().into();
     for (i, arg) in args.iter().enumerate() {
         let val = cg.lower_expr(arg)?;
