@@ -38,6 +38,7 @@ native fn __stringReverse(s : string) : string;
 // ─── Character access ──────────────────────────────────────
 
 native fn __stringCharAt(s : string, i : i32) : i32;    // Unicode codepoint, -1 if out of range
+native fn __stringByteAt(s : string, i : i64) : i32;    // Raw byte 0..255, -1 if out of range
 native fn __stringPadStart(s : string, len : i32, c : i32) : string;  // pad with char c on the left
 native fn __stringPadEnd(s : string, len : i32, c : i32) : string;    // pad with char c on the right
 native fn __stringHashCode(s : string) : i32;            // Java-compatible 31-polynomial hash

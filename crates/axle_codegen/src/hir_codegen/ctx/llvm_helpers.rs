@@ -5,8 +5,30 @@
 //! through every emit path.
 
 use super::ProgramCodegen;
-use crate::error::{internal_err, CodegenError};
-use inkwell::values::BasicValue;
+use crate::error::{internal_err, msg, CodegenError};
+use inkwell::values::{BasicValue, BasicValueEnum, PointerValue};
+
+/// Pointer-shape downcast for `BasicValueEnum`. Replaces the
+/// open-coded `match v { PointerValue(p) => p, _ => Err(...) }`
+/// pattern that recurred at refcount / free / FFI-string sites.
+/// The `site` argument is folded into the diagnostic so the
+/// invariant-violation surfaces the exact origin of the
+/// non-pointer load.
+pub(in crate::hir_codegen) trait BasicValueExt<'ctx> {
+    fn expect_pointer(self, site: &'static str) -> Result<PointerValue<'ctx>, CodegenError>;
+}
+
+impl<'ctx> BasicValueExt<'ctx> for BasicValueEnum<'ctx> {
+    fn expect_pointer(self, site: &'static str) -> Result<PointerValue<'ctx>, CodegenError> {
+        match self {
+            BasicValueEnum::PointerValue(p) => Ok(p),
+            _ => Err(internal_err(msg::expected_pointer_at(
+                site,
+                self.get_type(),
+            ))),
+        }
+    }
+}
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// The default opaque LLVM pointer type (`ptr` in textual IR).

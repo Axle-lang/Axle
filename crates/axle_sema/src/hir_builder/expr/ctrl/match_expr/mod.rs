@@ -1,11 +1,10 @@
 //! `match value { arm1, arm2, ... }` — match expression.
 //!
-//! The HIR's `HirMatchArm` still carries the AST `Pattern` verbatim
-//! (see the `NOTE` on `HirMatchArm` in `axle_hir::expr`): there is
-//! no `HirPattern` yet, so pattern matching semantics remain an
-//! AST-level concern for now. We walk each arm's guard and body,
-//! but leave the pattern untouched. The result type is taken from
-//! the first arm's body (MVP).
+//! `HirMatchArm` carries the AST `Pattern` verbatim: there is no
+//! dedicated `HirPattern` node, so pattern semantics are evaluated
+//! against the AST shape downstream. Each arm's guard and body are
+//! lowered into HIR; the pattern itself is forwarded untouched. The
+//! result type is taken from the first arm's body.
 //!
 //! Pattern-lowering helpers live in [`pattern_lower`]; the
 //! orchestrator + exhaustiveness check stay here.
@@ -247,9 +246,10 @@ mod tests {
     #[test]
     fn unsupported_patterns_surface_clearly() {
         let mut ctx = LowerCtx::new();
-        // Variant patterns still aren't supported — the original
-        // shape used to assert here. Keeps the structural invariant
-        // (every unimplemented shape lands as `Unsupported`) live.
+        // Variant patterns are not lowered yet. Pin the contract:
+        // every unimplemented pattern shape must land as
+        // `HirPattern::Unsupported(_)` rather than panic, so the
+        // diagnostic surfaces cleanly through the match check.
         let variant = AstPattern::Variant {
             name: "Some".into(),
             bindings: vec!["v".into()],

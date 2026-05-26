@@ -180,9 +180,8 @@ mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FpMode, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr,
-        HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirLocal, HirNodeId, HirStmt,
-        HirStmtKind, HirVariableDecl, SlotClass,
+        FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+        HirFunction, HirLValue, HirLocal, HirNodeId, HirStmt, HirStmtKind, HirVariableDecl,
     };
 
     fn sp() -> Span {
@@ -191,23 +190,13 @@ mod tests {
 
     fn dummy_fn(name: &str, body: HirBlock, is_native: bool, ret: HirType) -> HirFunction {
         HirFunction {
-            id: FunctionId::new(0),
             name: name.into(),
-            kind: HirFunctionKind::Free,
-            params: vec![],
             return_type: ret.clone(),
             body,
-            throws: vec![],
-            is_async: false,
             is_native,
-            locals: vec![],
             span: sp(),
-            fp_mode: FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
             effective_return_type: ret,
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         }
     }
 
@@ -242,8 +231,7 @@ mod tests {
             name: format!("l{}", id),
             ty,
             span: sp(),
-            slot_class: SlotClass::default(),
-            owns_ffi_string: false,
+            ..Default::default()
         }
     }
 

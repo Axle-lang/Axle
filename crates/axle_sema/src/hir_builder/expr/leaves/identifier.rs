@@ -6,10 +6,11 @@
 //! produces an `Error` placeholder so the rest of the tree still
 //! walks.
 //!
-//! Function / type / constant resolution will plug into this lookup
-//! chain once a future pass populates the corresponding tables on
-//! `HirProgram`; for now any name that isn't a local or param is an
-//! "undefined variable".
+//! Bare identifiers resolve only against the local/parameter scope.
+//! Free-function names go through the dedicated call dispatcher;
+//! type and constant lookups have their own resolution paths. Any
+//! name reaching this lookup that is neither a local nor a parameter
+//! is, by construction, an undefined variable.
 
 use super::super::super::ctx::LowerCtx;
 use super::super::super::scope::SymbolKind;
@@ -70,6 +71,7 @@ fn try_resolve_as_self_field(ctx: &mut LowerCtx, name: &str, span: Span) -> Opti
             receiver: Box::new(r.receiver),
             index: r.index,
             origin: r.class_id,
+            load_attrs: Default::default(),
         }),
     ))
 }

@@ -45,20 +45,17 @@ fn main() : i32 {
 Cross-thread example :
 
 ```axle
+fn bump1000(hits : Shared<AtomicInteger>) : i32 {
+    let i : i32 = 0;
+    while (i < 1000) { hits.increment(); i = i + 1; }
+    return 0;
+}
+
 fn main() : i32 {
     let hits : Shared<AtomicInteger> = new shared AtomicInteger(0);
 
-    let f1 : Future<i32> = spawn (() : i32 => {
-        let i : i32 = 0;
-        while (i < 1000) { hits.increment(); i = i + 1; }
-        return 0;
-    })();
-
-    let f2 : Future<i32> = spawn (() : i32 => {
-        let i : i32 = 0;
-        while (i < 1000) { hits.increment(); i = i + 1; }
-        return 0;
-    })();
+    let f1 : Future<i32> = spawn bump1000(hits);
+    let f2 : Future<i32> = spawn bump1000(hits);
 
     await f1;
     await f2;

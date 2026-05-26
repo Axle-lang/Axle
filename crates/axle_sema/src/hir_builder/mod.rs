@@ -204,6 +204,15 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
     // no-op (the function is already registered).
     synthesis::synthesize_prelude(&mut ctx);
     synthesis::synthesize_imports(&mut ctx, ast);
+    // Force-materialise stdlib classes referenced by user `extends`
+    // / `implements` clauses **before** `preregister_ids` assigns
+    // user TypeIds. Lazy synthesis at lowering time used to land the
+    // stdlib class in a slot the user class had already reserved,
+    // shifting `program.types` so naming-table ids stopped matching
+    // the actual positions — every `new Foo(...)` / `catch (Foo e)`
+    // would then resolve through the wrong TypeId. Closing the
+    // window here keeps the id ↔ position invariant tight.
+    synthesis::synthesize_user_class_bases(&mut ctx, ast);
     passes::preregister_ids(&mut ctx, ast);
     passes::preregister_signatures(&mut ctx, ast);
     passes::lower_declarations(&mut ctx, ast);
@@ -254,11 +263,18 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // counter (E0280) is retired; the flow tracker is the sole
         // path now.
         checks::ownership::check(&ctx.program, &mut errors);
+        // Insert `RefcountInc` at every alias site of a HeapShared
+        // binding so the scope-exit `RefcountDec` emitted by
+        // `drop_insertion` lands on a count that matches the live
+        // reference set. Runs between the ownership walker (which
+        // observes the user-visible shape) and `drop_insertion`
+        // (which consumes the balanced incs).
+        transforms::refcount_balance::run(&mut ctx.program);
         // Refcount drop insertion. Runs after `ownership::check` so
         // the walker observes the user-visible binding shape, and
         // before `may_throw` so the freshly-inserted dec calls are
         // counted in the propagation.
-        transforms::drop_insertion::run(&mut ctx.program);
+        transforms::drop_insertion::run(&mut ctx.program, &mut errors);
         // Checked-exception propagation (E0005).
         checks::exception_check::check(&ctx.program, &mut errors);
         // Control-flow validity + reachability (E0008 / E0013
@@ -275,6 +291,9 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // Linear-use analysis on `Future<T>` handles — reject
         // a second `await` on the same one-shot binding (E0510).
         checks::double_await::check(&ctx.program, &mut errors);
+        // Reject a `Closeable`-implementing local that never observes
+        // a `close()` call (E0511) — resource leak.
+        checks::closeable_check::check(&ctx.program, &mut errors);
         // Reject HIR shapes codegen doesn't yet lower (lambdas, async
         // blocks, try-with-resources, unset, nested type decls,
         // top-level globals, unresolved imports) with a span.
@@ -298,65 +317,19 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // observes the final post-inline HIR shape.
         transforms::pipeline::run_post_check(&mut ctx.program, &pipeline_cfg);
 
-        // `may_throw` fixpoint: which user functions can propagate
-        // an exception. Drives codegen's polling-skip optimisation
-        // — calls to non-throwing callees skip the post-call
-        // `axle_has_exception` check entirely. Runs after
-        // inline_trivial / slot_class so the function bodies
-        // observed are final.
-        analysis::may_throw::compute(&mut ctx.program);
-        // Tail-call detector runs after every structural transform so
-        // the inlined / slot-class-final HIR is what's analysed.
-        analysis::tail_call::compute(&mut ctx.program);
-        // Per-fn purity classification — populates `program.purity`
-        // so codegen can stamp `memory(none)` on provably-pure
-        // helpers. Conservative: only the pure-arith shape lights up
-        // today; calls / loads / stores fall back to `Unknown`.
-        analysis::purity::run(&mut ctx.program);
-        // Per-fn termination — populates `program.termination` so
-        // codegen can stamp `willreturn` / `mustprogress`.
-        // Conservative: bodies with any loop or direct self-recursion
-        // fall back to `Unknown` (no flag).
-        analysis::termination::compute(&mut ctx.program);
-        // Per-fn arena usage — populates `HirFunction::uses_arena` so
-        // codegen's exit paths (`emit_arena_reset_if_used`) can
-        // short-circuit on a single field read instead of re-walking
-        // the body.
-        analysis::arena_usage::compute(&mut ctx.program);
-        // Per-fn FFI-string ownership — flags locals that hold an
-        // owned `AxleString` returned from a `#[axle_native]` shim so
-        // codegen can free the libc buffer at function exit.
-        analysis::ffi_string_ownership::compute(&mut ctx.program);
-        // Per-ctor "all fields initialised" classification —
-        // populates `HirFunction::ctor_inits_all` so codegen can skip
-        // the pre-ctor `memset(self, 0)` at every `new T(args)` site
-        // when the ctor is provably total.
-        analysis::ctor_init::run(&mut ctx.program);
-        // Per-loop "body has outer-continue" classification —
-        // populates `HirForOfStmt::has_outer_continue` /
-        // `HirForInStmt::…` so codegen can pick the increment-folded
-        // vs dedicated `update_bb` shape without re-walking the body.
-        analysis::loop_shape::run(&mut ctx.program);
-        // Per-fn effective return type — populates
-        // `HirFunction::effective_return_type` so codegen reads the
-        // LLVM-side type (with `void main` → `i32 main` promotion
-        // already applied) instead of re-deriving it from
-        // `f.name == "main"`.
-        analysis::main_signature::run(&mut ctx.program);
-        // Per-parameter LLVM-ABI attr summary — populates
-        // `HirParameter::abi_attrs` so codegen applies `nonnull` /
-        // `noundef` from a stamp instead of matching
-        // `HirType::HeapOwned|HeapShared|Borrow|ArenaRef` at lowering
-        // time.
-        analysis::param_abi_attrs::run(&mut ctx.program);
-        // Per-function `alwaysinline` decision.
-        // Populates `HirFunction::inline_hint` so codegen's
-        // `optimization::inline_hint::apply_if_trivial` reads the
-        // stamp instead of recomputing the body shape.
-        analysis::inline_decision::run(&mut ctx.program);
+        // Run every read-only analysis. The driver lives in
+        // `analysis::run_all` so the per-pass invocation order, the
+        // doc-comments and the `analyses_run` bit-flips stay
+        // co-located with the analyses themselves. The pipeline
+        // expects every prior transform (slot_class, escape, etc.)
+        // to have already mutated the HIR — running an analysis
+        // before its transform precondition is held would observe
+        // a pre-rewrite shape.
+        analysis::run_all(&mut ctx.program);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();
+            ctx.program.assert_analyses_ran();
             ctx.program.validate_references();
         }
         if errors.is_empty() {

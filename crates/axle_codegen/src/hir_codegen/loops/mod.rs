@@ -38,6 +38,7 @@ pub(super) struct HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
     condition: Option<&'r HirExpr>,
     update: Option<&'r HirExpr>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
+    arena_per_iteration: bool,
 }
 
 impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
@@ -49,6 +50,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             condition: None,
             update: None,
             vectorize_hint: None,
+            arena_per_iteration: false,
         }
     }
 
@@ -72,6 +74,11 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         self
     }
 
+    pub(super) fn with_arena_per_iteration(mut self, flag: bool) -> Self {
+        self.arena_per_iteration = flag;
+        self
+    }
+
     /// Emit the full loop — BBs, terminators, body, and the break /
     /// continue context — then leave the builder positioned on the
     /// exit block so subsequent statements drop in naturally.
@@ -83,6 +90,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             condition,
             update,
             vectorize_hint,
+            arena_per_iteration,
         } = self;
 
         if let Some(i) = init {
@@ -148,12 +156,31 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             LoopShape::For => update_bb.unwrap_or(header_bb),
         };
         let cleanup_depth = cg.current_cleanup_depth();
+        let defer_depth = cg.current_defer_depth();
+        let ffi_string_depth = cg.state.scopes.owned_ffi_strings.len();
+        let arena_mark = if arena_per_iteration {
+            Some(super::alloc::arena_inline::emit_arena_mark(cg)?)
+        } else {
+            None
+        };
         cg.state.scopes.loop_stack.push(LoopContext {
             continue_block: continue_target,
             break_block: exit_bb,
             cleanup_depth,
+            defer_depth,
+            ffi_string_depth,
+            arena_mark,
         });
         lower_block(cg, body)?;
+        // Fall-through path : emit `axle_arena_reset_to_mark(mark)`
+        // before the back-edge branch so the natural end-of-iteration
+        // rewinds the bump allocator, matching the break / continue
+        // paths handled in `stmt::break_continue`.
+        if !cg.current_block_is_terminated() {
+            if let Some(mark) = arena_mark {
+                super::alloc::arena_inline::emit_arena_reset_to_mark(cg, mark)?;
+            }
+        }
         cg.state.scopes.loop_stack.pop();
         // The body's tail closes the back-edge — that branch (or the
         // dedicated `update_bb` branch below) is the "loop latch"
@@ -211,10 +238,11 @@ pub(super) fn lower_while<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     w: &axle_hir::HirWhileStmt,
 ) -> Result<(), CodegenError> {
-    let hint = effective_vectorize_hint(w.vectorize_hint, &w.body);
+    let hint = vectorize_hint_from_directive(w.unroll_directive);
     HirLoopBuilder::new(cg, LoopShape::While)
         .with_condition(&w.condition)
         .with_vectorize_hint(hint)
+        .with_arena_per_iteration(w.arena_per_iteration)
         .build(&w.body)
 }
 
@@ -222,37 +250,39 @@ pub(super) fn lower_do_while<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     dw: &axle_hir::HirDoWhileStmt,
 ) -> Result<(), CodegenError> {
-    let hint = effective_vectorize_hint(dw.vectorize_hint, &dw.body);
+    let hint = vectorize_hint_from_directive(dw.unroll_directive);
     HirLoopBuilder::new(cg, LoopShape::DoWhile)
         .with_condition(&dw.condition)
         .with_vectorize_hint(hint)
+        .with_arena_per_iteration(dw.arena_per_iteration)
         .build(&dw.body)
 }
 
-/// Combine the source-supplied `@vectorize` hint with the
-/// codegen-side anti-pattern detector. An explicit source hint
-/// always wins; otherwise we auto-disable LV on bodies whose shape
-/// matches `auto_hint::is_strided_scatter` — see that module for
-/// the rationale (LLVM mis-vectorises strided-store scatters on
-/// x86-64 even with AVX-512).
-fn effective_vectorize_hint(
-    source: Option<axle_common::VectorizeHint>,
-    body: &HirBlock,
+/// Convert the sema-stamped `LoopUnrollDirective` into the
+/// `Option<VectorizeHint>` shape `HirLoopBuilder::with_vectorize_hint`
+/// expects. `Scatter` maps to `Disable` to preserve the historic
+/// behaviour of `effective_vectorize_hint`.
+pub(in crate::hir_codegen) fn vectorize_hint_from_directive(
+    directive: axle_hir::LoopUnrollDirective,
 ) -> Option<axle_common::VectorizeHint> {
-    if source.is_some() {
-        return source;
+    use axle_common::VectorizeHint;
+    match directive {
+        axle_hir::LoopUnrollDirective::Inherit => None,
+        axle_hir::LoopUnrollDirective::Source(h) => Some(h),
+        axle_hir::LoopUnrollDirective::Disable => Some(VectorizeHint::UnrollDisable),
+        axle_hir::LoopUnrollDirective::Boost(n) => Some(VectorizeHint::Unroll(n.get())),
+        axle_hir::LoopUnrollDirective::Scatter => Some(VectorizeHint::Disable),
     }
-    if auto_hint::is_strided_scatter(body) {
-        return Some(axle_common::VectorizeHint::Disable);
-    }
-    None
 }
 
 pub(super) fn lower_for_loop<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fl: &axle_hir::HirForLoopStmt,
 ) -> Result<(), CodegenError> {
-    let mut b = HirLoopBuilder::new(cg, LoopShape::For).with_vectorize_hint(fl.vectorize_hint);
+    let hint = vectorize_hint_from_directive(fl.unroll_directive);
+    let mut b = HirLoopBuilder::new(cg, LoopShape::For)
+        .with_vectorize_hint(hint)
+        .with_arena_per_iteration(fl.arena_per_iteration);
     if let Some(i) = fl.init.as_deref() {
         b = b.with_init(i);
     }
@@ -265,7 +295,6 @@ pub(super) fn lower_for_loop<'ctx, 'hir>(
     b.build(&fl.body)
 }
 
-pub(super) mod auto_hint;
 mod idiom;
 mod metadata;
 mod range;

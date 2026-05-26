@@ -1,0 +1,328 @@
+//! Runtime function descriptors — `ParamTy`, `ReturnTy`,
+//! `RuntimeFnDef` and the `RUNTIME_FUNCTIONS` catalogue.
+//!
+//! Single source of truth for every runtime-side function the
+//! codegen pipeline declares as an LLVM extern. Adding or
+//! modifying a runtime function requires only updating this
+//! table; the codegen extern emission, the call-site lowering,
+//! and `resolve_symbol` all walk the same array.
+
+/// Abstract LLVM parameter type independent of inkwell Context.
+///
+/// Used in `RUNTIME_FUNCTIONS` to abstractly describe function signatures
+/// without depending on LLVM's runtime types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamTy {
+    Ptr, // opaque pointer
+    I32, // 32-bit integer
+    I64, // 64-bit integer
+    F64, // 64-bit float
+}
+
+/// Abstract LLVM return type independent of inkwell Context.
+///
+/// Used in `RUNTIME_FUNCTIONS` to abstractly describe function signatures
+/// without depending on LLVM's runtime types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReturnTy {
+    Void,
+    Ptr,
+    I32,
+    I64,
+    Bool,         // i1 — used by polling primitives like axle_has_exception
+    StringStruct, // { ptr<i8>, i64 } — used by string conversion functions
+}
+
+/// Static descriptor of one runtime function.
+///
+/// This is the source of truth for all 23 runtime function signatures.
+/// Adding or modifying a runtime function requires only updating this table.
+#[derive(Debug)]
+pub struct RuntimeFnDef {
+    /// Axle-visible name (used as HashMap key in codegen).
+    pub axle_name: &'static str,
+    /// LLVM symbol name (what the linker resolves).
+    pub llvm_symbol: &'static str,
+    /// Parameter types in order.
+    pub params: &'static [ParamTy],
+    /// Return type.
+    pub ret: ReturnTy,
+}
+
+/// Catalog of every runtime function exposed to codegen.
+///
+/// Single source of truth for runtime function declarations. The codegen
+/// path declares each extern lazily via
+/// `ProgramCodegen::declare_runtime_fn(symbol, fn_ty)` at the first call
+/// site; this table is the authoritative reference for the signatures
+/// those sites must agree on.
+pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
+    // --- Memory Management (4) ---
+    RuntimeFnDef {
+        axle_name: super::fn_name::MALLOC,
+        llvm_symbol: super::symbol::MALLOC,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::FREE,
+        llvm_symbol: super::symbol::FREE,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::MEMCPY,
+        llvm_symbol: super::symbol::MEMCPY,
+        params: &[ParamTy::Ptr, ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::MEMSET,
+        llvm_symbol: super::symbol::MEMSET,
+        params: &[ParamTy::Ptr, ParamTy::I32, ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    // --- I/O / Printf (4) ---
+    RuntimeFnDef {
+        axle_name: super::fn_name::PRINTF_0,
+        llvm_symbol: super::symbol::PRINTF_0,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::I32,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::PRINTF_S,
+        llvm_symbol: super::symbol::PRINTF_S,
+        params: &[ParamTy::Ptr, ParamTy::Ptr],
+        ret: ReturnTy::I32,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::PRINTF_D,
+        llvm_symbol: super::symbol::PRINTF_D,
+        params: &[ParamTy::Ptr, ParamTy::I32],
+        ret: ReturnTy::I32,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::PRINTF_LD,
+        llvm_symbol: super::symbol::PRINTF_LD,
+        params: &[ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::I32,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::PRINTF_F,
+        llvm_symbol: super::symbol::PRINTF_F,
+        params: &[ParamTy::Ptr, ParamTy::F64],
+        ret: ReturnTy::I32,
+    },
+    // --- System Functions (3) ---
+    RuntimeFnDef {
+        axle_name: super::fn_name::EXIT,
+        llvm_symbol: super::symbol::EXIT,
+        params: &[ParamTy::I32],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::SLEEP,
+        llvm_symbol: super::symbol::SLEEP,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::NOW,
+        llvm_symbol: super::symbol::NOW,
+        params: &[],
+        ret: ReturnTy::I64,
+    },
+    // --- Concurrency (2) ---
+    RuntimeFnDef {
+        axle_name: super::fn_name::SPAWN,
+        llvm_symbol: super::symbol::SPAWN,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::FUTURE_GET,
+        llvm_symbol: super::symbol::FUTURE_GET,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Ptr,
+    },
+    // --- Exception Handling (5) ---
+    // `__axle_throw(ptr, class_id) -> void` — non-terminal: stashes
+    // (ptr, class_id) into thread-locals; the codegen epilogue
+    // routes propagation via the polling primitives below.
+    RuntimeFnDef {
+        axle_name: super::fn_name::THROW,
+        llvm_symbol: super::symbol::THROW,
+        params: &[ParamTy::Ptr, ParamTy::I32],
+        ret: ReturnTy::Void,
+    },
+    // `axle_has_exception() -> bool` — fast post-call check.
+    RuntimeFnDef {
+        axle_name: super::fn_name::HAS_EXCEPTION,
+        llvm_symbol: super::symbol::HAS_EXCEPTION,
+        params: &[],
+        ret: ReturnTy::Bool,
+    },
+    // `axle_take_exception() -> ptr` — load + clear. Used by catch
+    // dispatchers committing to handle the exception.
+    RuntimeFnDef {
+        axle_name: super::fn_name::TAKE_EXCEPTION,
+        llvm_symbol: super::symbol::TAKE_EXCEPTION,
+        params: &[],
+        ret: ReturnTy::Ptr,
+    },
+    // `axle_current_exception_class_id() -> i32` — non-clearing
+    // read used by the dispatch chain before binding.
+    RuntimeFnDef {
+        axle_name: super::fn_name::CURRENT_EXCEPTION_CLASS_ID,
+        llvm_symbol: super::symbol::CURRENT_EXCEPTION_CLASS_ID,
+        params: &[],
+        ret: ReturnTy::I32,
+    },
+    // `axle_unhandled_exception() -> !` — terminal abort emitted
+    // by the codegen epilogue of `main` when the slot is set on
+    // exit. Replaces the old `process::exit` that lived inside
+    // `__axle_throw`.
+    RuntimeFnDef {
+        axle_name: super::fn_name::UNHANDLED_EXCEPTION,
+        llvm_symbol: super::symbol::UNHANDLED_EXCEPTION,
+        params: &[],
+        ret: ReturnTy::Void,
+    },
+    // `axle_panic_msg(*const u8) -> !` — codegen-side panic for
+    // synthetic guards (array-size <= 0, signed-div overflow, …)
+    // that aren't user-throwable. Prints the static message and
+    // aborts so the diagnostic names the actual cause.
+    RuntimeFnDef {
+        axle_name: super::fn_name::PANIC_MSG,
+        llvm_symbol: super::symbol::PANIC_MSG,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    // `axle_register_exception_class(name_ptr, class_id) -> void` —
+    // populates the runtime registry the native-FFI throw bridge
+    // consults. Codegen emits one call per user-visible class in
+    // `main`'s prologue.
+    RuntimeFnDef {
+        axle_name: super::fn_name::REGISTER_EXCEPTION_CLASS,
+        llvm_symbol: super::symbol::REGISTER_EXCEPTION_CLASS,
+        params: &[ParamTy::Ptr, ParamTy::I32],
+        ret: ReturnTy::Void,
+    },
+    // `axle_native_throw(class_name_ptr, message_ptr) -> void` —
+    // catchable throw entry point invoked by `axle_stdlib`'s
+    // `marshal::raise`. Resolves the class id via the registry
+    // and hands off to `__axle_throw`.
+    RuntimeFnDef {
+        axle_name: super::fn_name::NATIVE_THROW,
+        llvm_symbol: super::symbol::NATIVE_THROW,
+        params: &[ParamTy::Ptr, ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    // --- String Conversions (5) ---
+    // These all take an out-pointer to a `StringStruct` (16 bytes) as
+    // their first argument rather than returning the struct by value.
+    // Rust's `extern "C"` on Windows x64 uses a hidden `sret` pointer
+    // for returns that don't fit in two registers, whereas LLVM's
+    // direct struct-return emits a register pair — the two ABIs
+    // disagree and the call segfaults. Passing the output location
+    // explicitly sidesteps the mismatch on every platform.
+    RuntimeFnDef {
+        axle_name: super::fn_name::STRING_CONCAT,
+        llvm_symbol: super::symbol::STRING_CONCAT,
+        params: &[
+            ParamTy::Ptr,
+            ParamTy::Ptr,
+            ParamTy::I64,
+            ParamTy::Ptr,
+            ParamTy::I64,
+        ],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::I64_TO_STRING,
+        llvm_symbol: super::symbol::I64_TO_STRING,
+        params: &[ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::F64_TO_STRING,
+        llvm_symbol: super::symbol::F64_TO_STRING,
+        params: &[ParamTy::Ptr, ParamTy::F64],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::BOOL_TO_STRING,
+        llvm_symbol: super::symbol::BOOL_TO_STRING,
+        params: &[ParamTy::Ptr, ParamTy::I32],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::CHAR_TO_STRING,
+        llvm_symbol: super::symbol::CHAR_TO_STRING,
+        params: &[ParamTy::Ptr, ParamTy::I32],
+        ret: ReturnTy::Void,
+    },
+    // --- Memory/Ownership (4) ---
+    RuntimeFnDef {
+        axle_name: super::fn_name::ARENA_ALLOCATE,
+        llvm_symbol: super::symbol::ARENA_ALLOCATE,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::ARENA_RESET,
+        llvm_symbol: super::symbol::ARENA_RESET,
+        // (out_cursor, out_base, out_end) — pointers to the
+        // codegen-emitted thread-local globals. Pass null from
+        // callers that don't participate in the inlined fast path.
+        params: &[ParamTy::Ptr, ParamTy::Ptr, ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::REFCOUNT_INCREMENT,
+        llvm_symbol: super::symbol::REFCOUNT_INCREMENT,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::REFCOUNT_DECREMENT,
+        llvm_symbol: super::symbol::REFCOUNT_DECREMENT,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::I32,
+    },
+    // --- Shared (refcounted) allocation (2) ---
+    RuntimeFnDef {
+        axle_name: super::fn_name::SHARED_ALLOC,
+        llvm_symbol: super::symbol::SHARED_ALLOC,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: super::fn_name::SHARED_FREE,
+        llvm_symbol: super::symbol::SHARED_FREE,
+        // size lives in the per-object header — the runtime recovers
+        // it instead of trusting a call-site argument.
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    // --- FFI string ownership (1) ---
+    RuntimeFnDef {
+        axle_name: super::fn_name::STRING_FREE,
+        llvm_symbol: super::symbol::STRING_FREE,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+];
+
+/// Resolve an Axle function name to its LLVM symbol name.
+///
+/// Returns `None` if the function is not in the known set of runtime functions.
+///
+/// This is derived from the `RUNTIME_FUNCTIONS` catalog, ensuring consistency
+/// between function descriptors and symbol resolution.
+pub fn resolve_symbol(axle_name: &str) -> Option<&'static str> {
+    RUNTIME_FUNCTIONS
+        .iter()
+        .find(|def| def.axle_name == axle_name)
+        .map(|def| def.llvm_symbol)
+}

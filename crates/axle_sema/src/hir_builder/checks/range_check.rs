@@ -82,8 +82,6 @@ mod tests {
             id: FunctionId::new(0),
             name: "f".into(),
             kind: HirFunctionKind::Free,
-            params: vec![],
-            return_type: HirType::Unit,
             body: HirBlock::new(
                 vec![HirStmt::new(
                     HirStmtKind::ForOf(HirForOfStmt {
@@ -91,23 +89,16 @@ mod tests {
                         iterable,
                         body: HirBlock::new(vec![], sp()),
                         vectorize_hint: None,
+                        arena_per_iteration: false,
+                        unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
                         has_outer_continue: false,
                     }),
                     sp(),
                 )],
                 sp(),
             ),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: sp(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         };
         let mut p = HirProgram::new();
         p.push_function(f);

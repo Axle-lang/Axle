@@ -42,10 +42,10 @@ Codegen consumes the flag in `loops/range.rs`:
 The richer `LoopShape { Affine, Strided, RandomAccess, Generic }`
 classification proposed in earlier drafts is **not** implemented;
 `axle_hir::analysis::LoopShapeInfo` exists as a placeholder struct
-but is not populated. Codegen's auto-hint pass
-(`loops/auto_hint/`) performs its own per-loop classification at the
-moment it emits the IR — there is no sema → codegen handoff for loop
-shape today beyond the `has_outer_continue` bit.
+but is not populated. The vectorize / unroll decision is owned by
+`analysis::loop_unroll` (see [`lowering-stamps.md`](lowering-stamps.md))
+which stamps a `LoopUnrollDirective` on the loop ; codegen reads the
+variant at the latch and attaches the matching `!llvm.loop` metadata.
 
 ## `main_signature.rs`
 
@@ -59,5 +59,5 @@ Needed because codegen emits an `__main` wrapper that calls `main` and returns a
 ## See also
 
 - [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md)
-- [`../../codegen/lowering/auto-hint.md`](../../codegen/lowering/auto-hint.md) — loop_shape consumed
+- [`lowering-stamps.md`](lowering-stamps.md) — `loop_unroll`, `loop_arena_scope`, …
 - [`../../codegen/lowering/control-flow.md`](../../codegen/lowering/control-flow.md) — main wrapper

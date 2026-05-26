@@ -1,26 +1,144 @@
 // std/bits — integer bit-twiddling primitives.
 //
-// Maps to LLVM's `llvm.ctpop` / `llvm.ctlz` / `llvm.cttz` /
-// `llvm.bswap` family. Free fns rather than class methods so the
-// codegen folds them when arguments are constant.
+// Population count + leading/trailing-zero count + (when applicable)
+// byte swap route through the matching `cttz_*` / `ctlz_*` /
+// `popcnt_*` compiler builtin. Each lowers to one LLVM intrinsic
+// (`@llvm.cttz` / `@llvm.ctlz` / `@llvm.ctpop`), which the backend
+// further compiles to a single native instruction (`tzcnt` /
+// `lzcnt` / `popcnt` on x86 BMI1+POPCNT). The previous pure-Axle
+// loop bodies survived to -O3 as a 50-line `testb`-chain switch
+// in every SwissTable probe; routing through the builtin reclaims
+// the intended one-instruction lowering.
+//
+// All functions take signed `i32` / `i64` but treat the operand
+// as a raw bit pattern. `leadingZerosN(0) = N` / `trailingZerosN(0)
+// = N` by convention (matches LLVM's `is_zero_poison = false`).
 
-native fn popcount32(x : i32) : i32;
-native fn popcount64(x : i64) : i32;
-native fn leadingZeros32(x : i32) : i32;
-native fn leadingZeros64(x : i64) : i32;
-native fn trailingZeros32(x : i32) : i32;
-native fn trailingZeros64(x : i64) : i32;
-native fn byteSwap32(x : i32) : i32;
-native fn byteSwap64(x : i64) : i64;
-native fn rotateLeft32(x : i32, n : i32) : i32;
-native fn rotateLeft64(x : i64, n : i32) : i64;
-native fn rotateRight32(x : i32, n : i32) : i32;
-native fn rotateRight64(x : i64, n : i32) : i64;
-native fn bitReverse32(x : i32) : i32;
-native fn bitReverse64(x : i64) : i64;
+// ─── Population count (Hamming weight) ──────────────────────
 
-// Power-of-two queries — useful for hash table sizing, alignment.
-native fn isPowerOfTwo32(x : i32) : boolean;
-native fn isPowerOfTwo64(x : i64) : boolean;
-native fn nextPowerOfTwo32(x : i32) : i32;
-native fn nextPowerOfTwo64(x : i64) : i64;
+fn popcount32(x : i32) : i32 { return popcnt_i32(x); }
+fn popcount64(x : i64) : i32 { return popcnt_i64(x) as i32; }
+
+// ─── Leading / trailing zero count ──────────────────────────
+
+fn leadingZeros32(x : i32) : i32 { return ctlz_i32(x); }
+fn leadingZeros64(x : i64) : i32 { return ctlz_i64(x) as i32; }
+
+fn trailingZeros32(x : i32) : i32 { return cttz_i32(x); }
+fn trailingZeros64(x : i64) : i32 { return cttz_i64(x) as i32; }
+
+// ─── Byte swap (endianness flip) ────────────────────────────
+
+fn byteSwap32(x : i32) : i32 {
+    let mask : i32 = 255;       // 0xff
+    let b0 : i32 = (x >> 24) & mask;
+    let b1 : i32 = (x >> 16) & mask;
+    let b2 : i32 = (x >> 8) & mask;
+    let b3 : i32 = x & mask;
+    return (b3 << 24) | (b2 << 16) | (b1 << 8) | b0;
+}
+
+fn byteSwap64(x : i64) : i64 {
+    let mask : i64 = 255;
+    let b0 : i64 = (x >> 56) & mask;
+    let b1 : i64 = (x >> 48) & mask;
+    let b2 : i64 = (x >> 40) & mask;
+    let b3 : i64 = (x >> 32) & mask;
+    let b4 : i64 = (x >> 24) & mask;
+    let b5 : i64 = (x >> 16) & mask;
+    let b6 : i64 = (x >> 8) & mask;
+    let b7 : i64 = x & mask;
+    return (b7 << 56) | (b6 << 48) | (b5 << 40) | (b4 << 32) |
+           (b3 << 24) | (b2 << 16) | (b1 << 8) | b0;
+}
+
+// ─── Rotates ────────────────────────────────────────────────
+//
+// `n` is taken modulo the operand width ; matches the standard
+// rotate semantics where rotating by the full width is a no-op.
+
+fn rotateLeft32(x : i32, n : i32) : i32 {
+    let k : i32 = n & 31;
+    if (k == 0) { return x; }
+    let mask32 : i64 = 4294967295;
+    let xv : i64 = (x as i64) & mask32;
+    let left : i64 = (xv << k) & mask32;
+    let right : i64 = xv >> (32 - k);
+    return (left | right) as i32;
+}
+
+fn rotateLeft64(x : i64, n : i32) : i64 {
+    let k : i32 = n & 63;
+    if (k == 0) { return x; }
+    let left : i64 = x << k;
+    // Logical right shift via mask : drop the sign bits.
+    let right_shift : i32 = 64 - k;
+    let right : i64 = x >> right_shift;
+    // For an arithmetic shift, the top `k` bits of `right` carry
+    // the sign of `x`. Mask them off so the high bits come solely
+    // from the wrapped low bits of the input.
+    let keep_bits : i32 = k;
+    let right_mask : i64 = (1 << keep_bits) - 1;
+    return left | (right & right_mask);
+}
+
+fn rotateRight32(x : i32, n : i32) : i32 {
+    let k : i32 = n & 31;
+    if (k == 0) { return x; }
+    return rotateLeft32(x, 32 - k);
+}
+
+fn rotateRight64(x : i64, n : i32) : i64 {
+    let k : i32 = n & 63;
+    if (k == 0) { return x; }
+    return rotateLeft64(x, 64 - k);
+}
+
+// ─── Bit reverse ────────────────────────────────────────────
+
+fn bitReverse32(x : i32) : i32 {
+    let r : i32 = 0;
+    for (i of 0..32) {
+        let bit : i32 = (x >> i) & 1;
+        r = r | (bit << (31 - i));
+    }
+    return r;
+}
+
+fn bitReverse64(x : i64) : i64 {
+    let r : i64 = 0;
+    for (i of 0..64) {
+        let bit : i64 = (x >> i) & 1;
+        r = r | (bit << (63 - i));
+    }
+    return r;
+}
+
+// ─── Power-of-two queries ───────────────────────────────────
+
+fn isPowerOfTwo32(x : i32) : boolean {
+    return x > 0 && (x & (x - 1)) == 0;
+}
+
+fn isPowerOfTwo64(x : i64) : boolean {
+    return x > 0 && (x & (x - 1)) == 0;
+}
+
+// Smallest power of two ≥ x. `nextPowerOfTwo*(0) = 1` by
+// convention. Saturates at the type's max power of two (no overflow
+// promotion to a wider type).
+fn nextPowerOfTwo32(x : i32) : i32 {
+    if (x <= 1) { return 1; }
+    return 1 << (32 - leadingZeros32(x - 1));
+}
+
+fn nextPowerOfTwo64(x : i64) : i64 {
+    // The `1 as i64` casts force the literal and the shift result to
+    // i64 so codegen returns an i64-typed value matching the function
+    // signature. Bare `return 1;` and `return 1 << shift;` emit
+    // `ret i32` from an i64-typed function (lli rejects ; the static
+    // linker accepts but the wider use case is fragile).
+    if (x <= 1) { return 1 as i64; }
+    let shift : i32 = 64 - leadingZeros64(x - 1);
+    return (1 as i64) << shift;
+}

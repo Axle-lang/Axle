@@ -61,6 +61,12 @@ fn build(
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::equality_incompatible(&l, &r, span));
     }
+    // Common operand type — `promote_numeric` for the numeric case,
+    // `lhs.ty` otherwise (equality on classes / nullable / Bool …).
+    // Codegen reads this field and skips the duplicated promotion
+    // rule that previously lived in `expr::numeric::promote_pair`.
+    let unified_ty =
+        crate::assignability::promote_numeric(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
     ctx.make_expr(
         span,
         HirType::Bool,
@@ -68,6 +74,7 @@ fn build(
             op,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
+            unified_ty,
         }),
     )
 }

@@ -47,4 +47,10 @@ impl SemanticError {
         "Refcount imbalance on '{name}': {retains} `__retain` vs {releases} `__release`",
         hint = "Match every `__retain` with exactly one `__release`."
     );
+
+    def_error!(
+        closeable_not_closed(name: &str) = E0511,
+        "Resource '{name}' implements `Closeable` but no `close()` call is visible on this path",
+        hint = "Call `{name}.close()` before the binding leaves scope, or pass it to a function that consumes and closes it."
+    );
 }

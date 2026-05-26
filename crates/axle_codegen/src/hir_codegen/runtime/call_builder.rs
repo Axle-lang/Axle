@@ -181,12 +181,11 @@ pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
 /// // builder positioned at the ok continuation
 /// ```
 ///
-/// Replaces the open-coded
-/// `panic_bb + ok_bb + cond_branch + emit_panic_msg + position_at_end`
-/// pattern that previously lived in `mem::malloc_array::emit_array_size_guard`
-/// and `ops::emit_signed_div_guard`. Any future runtime guard
-/// (overflow add/sub/mul, null deref, bounds check) lands through
-/// this single site.
+/// Single entry point for the open-coded `panic_bb + ok_bb +
+/// cond_branch + emit_panic_msg + position_at_end` pattern. Every
+/// runtime guard (array-size, signed div-by-zero, future overflow /
+/// null-deref / bounds-check guards) routes through here so the
+/// branch-weight profile and panic-bb shape stay consistent.
 ///
 /// `bad` is the i1 condition — `true` means panic. The caller
 /// builds it (typically a single `build_int_compare`); the helper

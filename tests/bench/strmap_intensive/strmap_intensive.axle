@@ -1,0 +1,197 @@
+// Pure-Axle HashMap<string, i32> stress workload.
+// Mirrors strmap_intensive.cpp / strmap_intensive.rs so the
+// pure-Axle implementation can be benched against the language-
+// stdlib hash maps without any stdlib backing.
+//
+// Workload : 50_000 inserts + 500_000 mixed-hit/miss lookups over
+// a 20_000-key namespace; checksum the values to keep optimisers
+// honest.
+use std::text::hashing::hashString;
+use std::text::text::StringBuilder;
+
+class StrMap {
+    keys   : string[],
+    values : i32[],
+    hashes : i64[],
+    states : i32[],
+    cap    : i32,
+    len    : i32,
+    mask   : i32,
+
+    constructor(initial_cap : i32) {
+        let c : i32 = initial_cap;
+        if (c < 4) { c = 4; }
+        let p : i32 = 1;
+        while (p < c) { p = p * 2; }
+        this.cap  = p;
+        this.mask = p - 1;
+        this.len  = 0;
+        this.keys   = malloc<string>(p);
+        this.values = malloc<i32>(p);
+        this.hashes = malloc<i64>(p);
+        this.states = malloc<i32>(p);
+        let i : i32 = 0;
+        while (i < p) { this.states[i] = 0; i = i + 1; }
+    }
+
+    fn insertCached(key : string, value : i32, h : i64) : void {
+        let m : i32 = this.mask;
+        let i : i32 = (h as i32) & m;
+        while (true) {
+            if (this.states[i] == 0) {
+                this.keys[i]   = key;
+                this.values[i] = value;
+                this.hashes[i] = h;
+                this.states[i] = 1;
+                this.len = this.len + 1;
+                return;
+            }
+            i = (i + 1) & m;
+        }
+    }
+
+    fn rehashInto(new_cap : i32) : void {
+        let old_cap    : i32     = this.cap;
+        let old_keys   : string[] = this.keys;
+        let old_values : i32[]    = this.values;
+        let old_hashes : i64[]    = this.hashes;
+        let old_states : i32[]    = this.states;
+        this.cap    = new_cap;
+        this.mask   = new_cap - 1;
+        this.len    = 0;
+        this.keys   = malloc<string>(new_cap);
+        this.values = malloc<i32>(new_cap);
+        this.hashes = malloc<i64>(new_cap);
+        this.states = malloc<i32>(new_cap);
+        let j : i32 = 0;
+        while (j < new_cap) { this.states[j] = 0; j = j + 1; }
+        let r : i32 = 0;
+        while (r < old_cap) {
+            if (old_states[r] == 1) {
+                this.insertCached(old_keys[r], old_values[r], old_hashes[r]);
+            }
+            r = r + 1;
+        }
+    }
+
+    fn put(key : string, value : i32) : void {
+        if ((this.len * 4) >= (this.cap * 3)) {
+            this.rehashInto(this.cap * 2);
+        }
+        let h : i64 = hashString(key);
+        let m : i32 = this.mask;
+        let i : i32 = (h as i32) & m;
+        while (true) {
+            let st : i32 = this.states[i];
+            if (st == 0) {
+                this.keys[i]   = key;
+                this.values[i] = value;
+                this.hashes[i] = h;
+                this.states[i] = 1;
+                this.len = this.len + 1;
+                return;
+            }
+            if (st == 1) {
+                if (this.hashes[i] == h) {
+                    if (this.keys[i].equals(key)) {
+                        this.values[i] = value;
+                        return;
+                    }
+                }
+            }
+            i = (i + 1) & m;
+        }
+    }
+
+    fn get(key : string) : i32 {
+        let h : i64 = hashString(key);
+        let m : i32 = this.mask;
+        let i : i32 = (h as i32) & m;
+        let probed : i32 = 0;
+        while (probed < this.cap) {
+            let st : i32 = this.states[i];
+            if (st == 0) { return 0 - 1; }
+            if (st == 1) {
+                if (this.hashes[i] == h) {
+                    if (this.keys[i].equals(key)) { return this.values[i]; }
+                }
+            }
+            i = (i + 1) & m;
+            probed = probed + 1;
+        }
+        return 0 - 1;
+    }
+
+    fn containsKey(key : string) : boolean {
+        let h : i64 = hashString(key);
+        let m : i32 = this.mask;
+        let i : i32 = (h as i32) & m;
+        let probed : i32 = 0;
+        while (probed < this.cap) {
+            let st : i32 = this.states[i];
+            if (st == 0) { return false; }
+            if (st == 1) {
+                if (this.hashes[i] == h) {
+                    if (this.keys[i].equals(key)) { return true; }
+                }
+            }
+            i = (i + 1) & m;
+            probed = probed + 1;
+        }
+        return false;
+    }
+
+    fn size() : i32 { return this.len; }
+}
+
+fn main() : void {
+    let inserts  : i32 = 50000;
+    let lookups  : i32 = 500000;
+    let keyspace : i32 = 20000;
+
+    // Pre-build the keyspace as a `string[N]` array so the
+    // inner loop only pays for hash + probe, not the per-iter
+    // string-formatting cost.
+    let pool : string[20000] = string[20000];
+    let setup : i32 = 0;
+    while (setup < keyspace) {
+        let sb : StringBuilder = new StringBuilder();
+        sb.append("key_").appendI32(setup);
+        pool[setup] = sb.toString();
+        setup = setup + 1;
+    }
+
+    let m : StrMap = new StrMap(16);
+
+    // Park-Miller LCG over i64 so the multiplication doesn't wrap
+    // on the first iteration — an i32 state takes one step to flip
+    // negative and the modulus then stops covering the keyspace.
+    let seed : i64 = 12345;
+    let i : i32 = 0;
+    while (i < inserts) {
+        seed = (seed * 48271) % 2147483647;
+        let key_idx : i32 = (seed % (keyspace as i64)) as i32;
+        let value   : i32 = (seed % 100000) as i32;
+        m.put(pool[key_idx], value);
+        i = i + 1;
+    }
+
+    // Lookups: half hit the pool (in-range index), half miss
+    // (index ≥ keyspace simulated by mod 2*keyspace and reaching
+    // for a "key_<huge>" never inserted).
+    let sum : i64 = 0;
+    let hits : i32 = 0;
+    let j : i32 = 0;
+    while (j < lookups) {
+        let idx : i32 = j % keyspace;
+        if (m.containsKey(pool[idx])) {
+            hits = hits + 1;
+            sum = sum + (m.get(pool[idx]) as i64);
+        }
+        j = j + 1;
+    }
+
+    Console.println(m.size());
+    Console.println(hits);
+    Console.println(sum);
+}

@@ -24,6 +24,7 @@
 //! * [`method_clone`] — `clone_method_for_instance` +
 //!                      `parse_stdlib_method_symbol`.
 
+mod body_subst;
 mod method_clone;
 mod subst;
 
@@ -35,7 +36,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::types::resolve_type;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirField, HirType, HirTypeDef, TypeId};
 
 use method_clone::clone_method_for_instance;
 use subst::contains_type_param;
@@ -60,13 +61,11 @@ const MAX_INSTANTIATE_DEPTH: u32 = 64;
 ///   `Borrow<User(id)>` / `ArenaRef<User(id)>` → `Some("i64")`.
 /// - Anything else falls through to [`HirType::mono_dimension`].
 ///
-/// Handle classes used to collapse to `"i32"` (when handles were
-/// registry indices); after the move to direct `i64` pointers they
-/// MUST be `"i64"` — routing `ArrayList<File>` to the `_i32` variant
-/// would truncate the 64-bit handle on store.
-pub(crate) fn mono_dimension_in(_prog: &HirProgram, ty: &HirType) -> Option<&'static str> {
-    // `_prog` is retained in the signature: Phase-3 RC handling will
-    // need it to distinguish shared vs owned class handles again.
+/// Handle classes MUST collapse to `"i64"`, never `"i32"`: a
+/// 64-bit raw pointer routed through the `_i32` mono dimension
+/// would silently truncate every `ArrayList<File>` / `HashMap<…,
+/// Socket>` store at the call boundary.
+pub(crate) fn mono_dimension_in(ty: &HirType) -> Option<&'static str> {
     let user_id = match ty {
         HirType::User(id) => Some(*id),
         HirType::HeapOwned(inner)
@@ -203,7 +202,7 @@ fn try_instantiate_inner(
     // Refuse args with no flat ABI shape (Array, Tuple, …).
     let mut mono_dims: Vec<&'static str> = Vec::with_capacity(resolved_args.len());
     for (idx, arg) in resolved_args.iter().enumerate() {
-        match mono_dimension_in(&ctx.program, arg) {
+        match mono_dimension_in(arg) {
             Some(dim) => mono_dims.push(dim),
             None => {
                 ctx.errors
@@ -215,7 +214,7 @@ fn try_instantiate_inner(
 
     let cache_key = (template_id, mono_dims.clone());
     if let Some(&existing) = ctx.generic_instances.get(&cache_key) {
-        return Some(HirType::User(existing));
+        return Some(wrap_class_or_handle(ctx, existing));
     }
 
     let substituted_fields: Vec<HirField> = template_fields
@@ -236,7 +235,7 @@ fn try_instantiate_inner(
         is_abstract: template_is_abstract,
         base: template_base,
         interfaces: template_interfaces,
-        fields: substituted_fields.clone(),
+        fields: substituted_fields,
         methods: Vec::new(),
         type_params: Vec::new(),
         type_args: resolved_args.clone(),
@@ -248,21 +247,20 @@ fn try_instantiate_inner(
     // dispatch-table rebuild below: re-parsing the mangled name would
     // mis-split `…_ArrayList_i32_add` and assign the method to the
     // key "i32_add" instead of "add".
+    let inst = method_clone::Instantiation {
+        template_class_name: name,
+        mono_dims: &mono_dims,
+        resolved_args: &resolved_args,
+        template_id,
+        instance_id,
+    };
     let mut fid_map: std::collections::HashMap<axle_hir::FunctionId, axle_hir::FunctionId> =
         std::collections::HashMap::new();
     let instance_methods: Vec<axle_hir::FunctionId> = template_methods
         .iter()
-        .filter_map(|fid| {
-            let new_fid = clone_method_for_instance(
-                ctx,
-                *fid,
-                name,
-                &mono_dims,
-                &resolved_args,
-                template_id,
-                instance_id,
-            )?;
-            fid_map.insert(*fid, new_fid);
+        .filter_map(|&fid| {
+            let new_fid = clone_method_for_instance(ctx, fid, &inst)?;
+            fid_map.insert(fid, new_fid);
             Some(new_fid)
         })
         .collect();
@@ -330,7 +328,24 @@ fn try_instantiate_inner(
     }
 
     ctx.generic_instances.insert(cache_key, instance_id);
-    Some(HirType::User(instance_id))
+    Some(wrap_class_or_handle(ctx, instance_id))
+}
+
+/// Mirror [`super::super::tables::resolve_user_type_in`]: when the
+/// resolved id is a class type (recorded in
+/// `sigs.class_type_ids` — both user-declared classes and stdlib
+/// non-handle classes go there), wrap the bare `User(id)` in
+/// `HeapOwned` so callers downstream (variable-decl typing, method
+/// dispatch, escape analysis) treat the generic instance the same
+/// way a non-generic class would. Stdlib handle classes
+/// (`stdlib_handle_classes`) stay bare — they lower to an `i64`
+/// value at the ABI layer and aren't reference types.
+fn wrap_class_or_handle(ctx: &LowerCtx, id: TypeId) -> HirType {
+    if ctx.naming.sigs.class_type_ids.contains(&id) {
+        HirType::HeapOwned(Box::new(HirType::User(id)))
+    } else {
+        HirType::User(id)
+    }
 }
 
 /// Look up a method's substituted signature given the receiver's

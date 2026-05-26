@@ -84,6 +84,8 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
         Range(inner) => HirType::Range(Box::new(lower_type_ref(ctx, inner, span))),
         Future(inner) => HirType::Future(Box::new(lower_type_ref(ctx, inner, span))),
         AsyncFuture(inner) => HirType::AsyncFuture(Box::new(lower_type_ref(ctx, inner, span))),
+        Ptr(None) => HirType::Ptr(None),
+        Ptr(Some(inner)) => HirType::Ptr(Some(Box::new(lower_type_ref(ctx, inner, span)))),
         TypeParam(idx) => HirType::TypeParam(*idx),
     }
 }

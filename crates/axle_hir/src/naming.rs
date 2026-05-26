@@ -114,6 +114,68 @@ pub fn synthetic_arg_name(i: usize) -> String {
 /// literal at each call site.
 pub const EXCEPTION_CLASS_ROOTS: &[&str] = &["Object", "Throwable", "Exception", "Error"];
 
+/// Name of the runtime-declared interface whose `close()` method
+/// marks a class as a managed resource. Used by sema's
+/// `checks::closeable_check` (E0511) to identify locals that own a
+/// releasable handle.
+pub const CLOSEABLE_INTERFACE_NAME: &str = "Closeable";
+
+/// Canonical names of the throwable stdlib classes — the
+/// [`EXCEPTION_CLASS_ROOTS`] roots plus every concrete subclass
+/// declared under `std::lang::lang`. Used only by
+/// `axle_sema::stdlib_class::synthesize` to mark a synthesised class
+/// as throwable when its `extends` chain can't be resolved across
+/// the stdlib / runtime crate boundary (the runtime hosts the roots).
+/// User code is checked id-based via
+/// `HirProgram::stdlib_exception_classes`, not by name.
+/// Subset of [`STDLIB_EXCEPTION_NAMES`] that follow the
+/// "checked-exception" rule: every function that may throw one of
+/// these (directly or by extending one) must list it in its
+/// `throws` clause — sema's `exception_check::is_checked` keys on
+/// this list. Mirrors Java's `IOException` hierarchy plus the
+/// async/networking additions. Unchecked exceptions
+/// (`NullPointerException`, `IllegalArgumentException`, …) stay
+/// outside the contract and can propagate unannotated.
+pub const CHECKED_EXCEPTION_NAMES: &[&str] = &[
+    "IOException",
+    "FileNotFoundException",
+    "EOFException",
+    "SocketException",
+    "ConnectException",
+    "HttpException",
+    "ParseException",
+    "InterruptedException",
+    "TimeoutException",
+];
+
+pub const STDLIB_EXCEPTION_NAMES: &[&str] = &[
+    "Object",
+    "Throwable",
+    "Exception",
+    "Error",
+    "RuntimeException",
+    "NullPointerException",
+    "IllegalArgumentException",
+    "IllegalStateException",
+    "IndexOutOfBoundsException",
+    "ArithmeticException",
+    "ClassCastException",
+    "UnsupportedOperationException",
+    "NoSuchElementException",
+    "ConcurrentModificationException",
+    "IOException",
+    "FileNotFoundException",
+    "EOFException",
+    "SocketException",
+    "ConnectException",
+    "HttpException",
+    "InterruptedException",
+    "TimeoutException",
+    "ParseException",
+    "OutOfMemoryError",
+    "StackOverflowError",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;

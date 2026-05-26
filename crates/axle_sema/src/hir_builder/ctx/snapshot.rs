@@ -51,6 +51,15 @@ impl LowerCtx {
         self.next_hir_node_id
     }
 
+    /// Write-back the next-id counter after an out-of-band id minting
+    /// session (generic-instantiation body substitution). The caller
+    /// owns the increment loop; this method only republishes the
+    /// post-loop high-water mark so subsequent `alloc_hir_node_id`
+    /// calls keep handing out fresh ids.
+    pub(crate) fn set_next_hir_node_id(&mut self, v: u32) {
+        self.next_hir_node_id = v;
+    }
+
     /// Mint a fresh [`LocalId`]. Per-function numbering is the
     /// caller's responsibility; this helper just hands out the
     /// next unused value.

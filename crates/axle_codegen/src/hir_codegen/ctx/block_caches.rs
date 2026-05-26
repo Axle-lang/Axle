@@ -1,28 +1,18 @@
 //! Block-scoped cache registry.
 //!
-//! Wraps the per-block caches that previously lived as scattered
-//! fields on [`super::emit_state::EmitState`] (`local_load_cache`,
-//! `heap_ptr_cache`, `gep_cache`, `gep_value_cache`, `arith_cache`)
-//! plus the function-scoped `heap_ptr_cache_fn`. The point isn't a
-//! data-shape change — every cache still lives on `EmitState` so
-//! existing accesses work — but a single
-//! [`BlockCacheRegistry::rotate_for_new_block`] entry point that
-//! lists each per-block cache exactly once.
+//! Single entry point ([`BlockCacheRegistry::rotate_for_new_block`])
+//! that flushes every per-block cache on [`super::emit_state::EmitState`]
+//! (`local_load_cache`, `heap_ptr_cache`, `gep_cache`,
+//! `gep_value_cache`, `arith_cache`) plus the function-scoped
+//! `heap_ptr_cache_fn`. Forgetting to flush a cache on rotation
+//! would surface as a silent miscompile in branchy code (a cache
+//! hit from a dominator-disjoint block) — centralising the
+//! enumeration here means a new cache only has to be wired in one
+//! place, and the integration test below catches a future cache
+//! that doesn't get listed.
 //!
-//! Why the indirection: the previous
-//! `rotate_caches_for_current_block` body had to enumerate every
-//! per-block field by hand. Adding a seventh cache and forgetting to
-//! flush it on rotation would have introduced silent miscompiles in
-//! branchy code (a cache hit from a dominator-disjoint block).
-//! Concentrating the enumeration on a typed registry view of
-//! `EmitState` makes "what is per-block" structural — and the
-//! integration test below catches a future cache that someone
-//! forgets to wire into `rotate`.
-//!
-//! Implementation note: ownership of the underlying HashMaps stays
-//! on `EmitState` — the registry only takes a `&mut EmitState`
-//! borrow and dispatches the rotation through one named method.
-//! Moving the maps would churn every cache caller for no payoff.
+//! Ownership of the underlying HashMaps stays on `EmitState`; the
+//! registry only takes a `&mut EmitState` borrow.
 
 use super::emit_state::EmitState;
 

@@ -1,6 +1,7 @@
 //! Tail-call analysis — collects every `Call` expression that occurs
-//! directly as the payload of a `Return` statement so codegen can
-//! stamp the LLVM `tail` qualifier on its call site.
+//! directly as the payload of a `Return` statement AND whose arguments
+//! are all by-value scalars, so codegen can stamp the LLVM `tail`
+//! qualifier on its call site.
 //!
 //! The detector is intentionally conservative:
 //!
@@ -8,6 +9,12 @@
 //!     descends into `Block` / `If` / `While` / loop bodies so a
 //!     return nested inside structured control flow still gets
 //!     picked up.
+//!   * Every argument's HIR type must be a by-value scalar. Passing
+//!     a pointer into a caller alloca through a `tail` call lets LLVM
+//!     deallocate that alloca before the jump — the callee's first
+//!     stack push then clobbers the bytes. Codegen used to re-derive
+//!     this gate from the HIR; the check now happens here so the set
+//!     only holds sites codegen can stamp unconditionally.
 //!   * The implicit-tail-result case (a block whose `result`
 //!     expression is a call when the block sits at the function
 //!     tail) is **not** tagged here. Generalising to it requires a
@@ -18,7 +25,7 @@
 //! requires matching ABIs and stack-frame discipline that the
 //! frontend doesn't yet check; left for the TCE rewriter.
 
-use axle_hir::{HirBlock, HirExprKind, HirNodeId, HirProgram, HirStmtKind};
+use axle_hir::{HirBlock, HirCallExpr, HirExprKind, HirNodeId, HirProgram, HirStmtKind};
 
 /// Walk every function and populate `program.tail_call_sites`.
 /// Idempotent: clears the set first so repeated runs don't
@@ -40,8 +47,10 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
     for stmt in &block.stmts {
         match &stmt.kind {
             HirStmtKind::Return(Some(expr)) => {
-                if let HirExprKind::Call(_) = &expr.kind {
-                    out.insert(expr.id);
+                if let HirExprKind::Call(call) = &expr.kind {
+                    if args_are_by_value_scalar(call) {
+                        out.insert(expr.id);
+                    }
                 }
             }
             HirStmtKind::If(stmt) => {
@@ -78,13 +87,22 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
     }
 }
 
+/// `true` when every argument's HIR type is a by-value scalar.
+/// Passing a pointer into a caller alloca through a `tail` call
+/// violates LLVM's contract: the caller's allocas may be freed
+/// before the jump, and the callee's first stack push clobbers the
+/// bytes. Refuse the qualifier whenever any argument is pointer-shaped.
+fn args_are_by_value_scalar(call: &HirCallExpr) -> bool {
+    call.args.iter().all(|a| a.ty.is_by_value_scalar())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-        HirFunctionKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+        HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
     };
 
     fn lit(id: u32) -> HirExpr {
@@ -110,23 +128,11 @@ mod tests {
 
     fn fn_with_body(stmts: Vec<HirStmt>) -> HirFunction {
         HirFunction {
-            id: FunctionId::new(0),
             name: "f".into(),
-            kind: HirFunctionKind::Free,
-            params: Vec::new(),
             return_type: HirType::I32,
             body: HirBlock::new(stmts, Span::dummy()),
-            throws: Vec::new(),
-            is_async: false,
-            is_native: false,
-            locals: Vec::new(),
             span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         }
     }
 

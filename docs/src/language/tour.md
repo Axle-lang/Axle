@@ -2,7 +2,7 @@
 
 A whirlwind tour of the surface syntax. The
 [stdlib reference](../stdlib/reference/README.md) covers the
-library types; this page is just the language proper.
+library types ; this page is just the language proper.
 
 ## Top-level declarations
 
@@ -16,41 +16,61 @@ fn add(a : i32, b : i32) : i32 {     // free function
 class Counter {
     value : i32,                     // field
     constructor(initial : i32) {
-        this.value = initial
+        this.value = initial;
     }
     fn bump(delta : i32) : i32 {     // method
         return this.value + delta;
     }
 }
 
-interface Iterator<T> {              // interface
-    hasNext() : boolean;
-    next() : T;
+interface Iterator<T> {              // interface — `interface` is the
+    hasNext() : boolean;             // shape contract ; classes opt in
+    next() : T;                      // via `implements`
 }
 ```
+
+Free functions, classes, interfaces, and `enum` declarations all
+live at the top level of a `.axle` file. Inside classes : fields
+first (each terminated by `,`), then `constructor` / `destructor`,
+then methods.
 
 ## Primitive types
 
 ```text
-i8 / i16 / i32 / i64                 signed integers (i64 wraps on overflow)
-f32 / f64                            IEEE-754 floats
-boolean                              true / false
-char                                 a single UTF-32 code point
-string                               immutable UTF-8
-void                                 statement-position only
+i8 / i16 / i32 / i64            signed integers (wrap on overflow)
+f32 / f64                       IEEE-754 floats
+boolean                         true / false
+char                            a single UTF-32 code point
+string                          immutable, UTF-8, refcounted
+void                            statement-position only — never a value
 ```
 
-Plus pointer-like types: `T` for class instances, `T[N]` for
-fixed arrays, `Future<T>` for spawned tasks.
+Composite shapes :
+
+```text
+T[N]            fixed-size array, count known at compile time
+T[]             dynamic array (`malloc<T>(n)`), header carries length
+Shared<T>       refcounted handle — see the dedicated chapter
+Future<T>       result of `spawn expr`
+ptr<T>          unsafe raw pointer for FFI (gated behind `unsafe { }`)
+```
 
 ## Variables
 
 ```axle
-let count : i32 = 0;                 // immutable by default
-count = 1;                           // mutation allowed because there's no `let`-bound mut keyword today
-let name : string = "Alice";
+let count = 0;                    // `let` binds, reassignment is fine
+count = 1;                        // OK
+let name : string = "Alice";      // type annotation is optional but recommended
 let pi   : f64    = 3.14159;
 ```
+
+`let` declares a binding; there is no separate `mut` qualifier on
+locals — every `let` binding is reassignable. The ownership keywords
+described below (`own` / `mut` on parameters) are about
+calling-convention contracts, not local-binding mutability.
+
+`const` declares a compile-time constant ; the right-hand side
+must fold at sema time.
 
 ## Control flow
 
@@ -58,7 +78,12 @@ let pi   : f64    = 3.14159;
 if (x > 0) { … } else if (x == 0) { … } else { … }
 
 while (i < n) { … i = i + 1; }
+do { … } while (cond);
+
 for (idx of 0..n) { … }              // exclusive upper bound
+for (idx of 0..=n) { … }             // inclusive upper bound
+for (x of list) { … }                // iterate any indexable
+for (entry in map) { … }             // iterate key/value pairs
 
 match value {
     0     => "zero",
@@ -67,17 +92,20 @@ match value {
 }
 ```
 
+`break` and `continue` work in any loop ; nested loops are
+swallowed by the inner-most.
+
 ## Ownership keywords on parameters
 
 A parameter name can carry an optional prefix keyword that
 declares the calling-convention contract. Borrowed (no keyword)
-is the default.
+is the default and the most common.
 
 ```axle
-fn read(p : Point) : i64 { … }            // borrowed (read-only)
-fn modify(mut p : Point) : void { … }     // mutable (still no consume)
-fn consume(own p : Point) : void { free(p); }
-fn share(p : Shared<Point>) : void { … }  // refcounted handle
+fn read   (p : Point)        : i64  { … }    // borrowed — read-only
+fn modify (mut p : Point)    : void { … }    // mutable in place
+fn consume(own p : Point)    : void { … }    // takes ownership
+fn share  (p : Shared<Point>): void { … }    // refcounted handle
 ```
 
 `mut` and `own` are prefix qualifiers — they don't change the
@@ -106,9 +134,13 @@ fn safe() : i32 {
 }
 ```
 
-The throws set is part of the signature — the compiler tracks it
-across calls. See [`std/lang`](../stdlib/reference/lang_lang.md)
-for the built-in exception hierarchy.
+`throws` is part of the signature — every callee whose throws set
+isn't a subset of the caller's must be wrapped in `try` / `catch`.
+The compiler enforces it statically ; no silently-propagated
+exceptions.
+
+See [`std/lang`](../stdlib/reference/lang.md) for the built-in
+exception hierarchy.
 
 ## Deferred cleanup
 
@@ -121,38 +153,88 @@ fn read(path : string) : string throws IOException {
 ```
 
 `defer` registers a statement to run when the **enclosing function**
-exits — whether through a normal return, an uncaught throw, or
-fall-through at the end of the body. Multiple defers fire in
-LIFO order. A `defer` written inside a nested block (`if`, `for`,
-`{ … }`) still runs at function exit, not at the inner block's
-end. Conditional cleanup needs an explicit `if` around the
-resource acquisition, not around the `defer` itself.
+exits — through a normal return, an uncaught throw, or fall-through
+at the end of the body. Multiple defers fire in LIFO order.
+
+A `defer` written inside a nested block (`if`, `for`, `{ … }`)
+still runs at function exit, not at the inner block's end.
+Conditional cleanup needs an explicit `if` around the resource
+acquisition, not around the `defer` itself.
+
+For deterministic per-block cleanup of `Closeable` resources,
+`try (resource = open()) { … }` calls `resource.close()` exactly
+once at the block's end (on every exit path).
 
 ## Concurrency
 
 ```axle
 fn main() : i32 {
-    let f : Future<i32> = spawn heavy_work(42);
-    let other : i32 = quick_work();
+    let f : Future<i32> = spawn heavyWork(42);
+    let other : i32 = quickWork();
     let result : i32 = await f;          // blocks until the task finishes
     return result + other;
 }
 ```
 
-`spawn` runs the expression on a worker thread; `await` blocks
-the current thread until the future resolves.
+`spawn` runs the expression on a worker thread ; `await` blocks
+the current thread until the future resolves. The synchronisation
+primitives (`Mutex`, `AtomicInteger`, `BoundedChannel`, …) live in
+`std::concurrent` — see the
+[concurrency primitives recipe](../recipes/concurrency-primitives.md).
 
-## Modules
+## Modules and imports
 
-The compiler resolves `use std::collections::ArrayList` against
-the `.axle` files under `crates/axle_stdlib/axle/` (built into
-the runtime). User modules follow the same pattern relative to
-the source directory.
+The compiler resolves `use std::collections::ArrayList` against the
+`.axle` files under `crates/axle_stdlib/axle/` (compiled into the
+runtime as embedded bitcode). User modules follow the same pattern
+relative to the source directory passed on the CLI.
+
+Glob imports (`use std::collections::*`) and aliasing
+(`use std::collections::ArrayList as List`) are accepted.
+
+## FFI
+
+For talking to libc / OS APIs that the stdlib doesn't already
+wrap :
+
+```axle
+@link_name("write")
+native fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
+
+fn writeBytes(fd : i32, msg : string) : i64 {
+    unsafe {
+        return libc_write(fd, msg.bytesPtr(), msg.byteLength());
+    }
+}
+```
+
+The four building blocks — `native fn`, `@link_name`, `ptr<T>` /
+`ptr`, and `unsafe { }` — are covered in the dedicated
+[FFI page](./ffi.md). `static fn` (class method without `this`)
+is the recommended home for FFI wrappers that conceptually belong
+to a class.
+
+## Performance hints
+
+Two annotations attach to loops :
+
+```axle
+@vectorize         for (i of 0..n) { out[i] = a[i] + b[i]; }
+@vectorize(width: 8)
+                   for (i of 0..n) { out[i] = a[i] * b[i]; }
+@vectorize(disable)
+                   for (i of 0..n) { state = mix(state, table[i]); }
+@unroll(4)         for (i of 0..count) { accum = accum + xs[i]; }
+```
+
+See [SIMD and auto-vectorisation](./simd.md) for what each one
+maps to and how target-feature detection caps the permitted
+widths.
 
 ---
 
-That's the surface. For the precise grammar and the internals
-behind it (HIR shape, sema checks, codegen lowering), the source
-of truth lives in the compiler's contributor-side documentation
-inside the repository — written for contributors, not language
-users, and intentionally not surfaced in this book.
+That's the surface. The precise grammar and the internals behind it
+(HIR shape, sema checks, codegen lowering) live in the compiler's
+contributor-side documentation inside the repository — written for
+contributors, not language users, and intentionally not surfaced in
+this book.

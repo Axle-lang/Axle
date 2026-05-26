@@ -56,6 +56,15 @@ pub enum HirFunctionKind {
     /// `self` (always param 0 in current sema, but the field is
     /// authoritative — codegen reads it instead of guessing).
     Method { class: TypeId, self_param: ParamId },
+    /// Class **static** method — declared `static fn …` inside a
+    /// class body. Lives in the class namespace (resolved through
+    /// `ClassName.method(args)`) but takes no implicit `self`: the
+    /// receiver is **not** synthesised at the call site, and the
+    /// FFI signature has no extra leading `ptr` parameter. The
+    /// owning `class` stays so existing helpers
+    /// (`HirFunctionKind::class()`, method-table lookup, codegen
+    /// dispatch) can still group static methods with their class.
+    StaticMethod { class: TypeId },
     /// Class constructor — emits `_new(args) -> heap-owned class`.
     Constructor { class: TypeId, self_param: ParamId },
     /// Class destructor — runs at refcount → 0.
@@ -64,30 +73,59 @@ pub enum HirFunctionKind {
 
 impl HirFunctionKind {
     /// `Some(class)` when the function lives inside a class
-    /// (Method / Constructor / Destructor); `None` for a free fn.
+    /// (Method / StaticMethod / Constructor / Destructor); `None`
+    /// for a free fn.
     pub fn class(self) -> Option<TypeId> {
         match self {
             HirFunctionKind::Free => None,
             HirFunctionKind::Method { class, .. }
+            | HirFunctionKind::StaticMethod { class }
             | HirFunctionKind::Constructor { class, .. }
             | HirFunctionKind::Destructor { class, .. } => Some(class),
         }
     }
 
-    /// `Some(self_param)` for methods/ctors/dtors; `None` for free fns.
+    /// `Some(self_param)` for instance methods / ctors / dtors;
+    /// `None` for free fns **and** for static methods (no
+    /// implicit receiver).
     pub fn self_param(self) -> Option<ParamId> {
         match self {
-            HirFunctionKind::Free => None,
+            HirFunctionKind::Free | HirFunctionKind::StaticMethod { .. } => None,
             HirFunctionKind::Method { self_param, .. }
             | HirFunctionKind::Constructor { self_param, .. }
             | HirFunctionKind::Destructor { self_param, .. } => Some(self_param),
         }
     }
+
+    /// `true` if this kind is specifically a `static fn` declared
+    /// inside a class body — i.e. a class-scoped function that
+    /// takes no implicit `self`. Method-call dispatch in sema
+    /// reads this to decide whether to synthesise a receiver
+    /// before emitting the call.
+    ///
+    /// Distinct from "has no `self_param`" because [`Free`] also
+    /// has no self but isn't a class method — stdlib free-fn
+    /// synthesis (`native_fn::synthesize`, `free_function::…`)
+    /// keeps `Free` for class methods whose kind metadata is not
+    /// preserved through serialization, and those still need the
+    /// receiver injected at the call site.
+    pub fn is_static_method(self) -> bool {
+        matches!(self, HirFunctionKind::StaticMethod { .. })
+    }
 }
 
 /// A top-level function — name, signature, body, and the locals
 /// table accumulated during HIR construction.
-#[derive(Debug, Clone)]
+///
+/// `Default` produces a free function named `""` with no params,
+/// no body, return type [`HirType::Unit`], and every analysis flag
+/// (`may_throw`, `uses_arena`, `ctor_inits_all`) at its conservative
+/// false. Test fixtures use `..Default::default()` to override the
+/// one or two fields they care about; production builders go
+/// through [`super::super::HirFunctionKind`] via the sema
+/// `HirFunctionBuilder` so the kind/self-param invariants stay
+/// tight.
+#[derive(Debug, Default, Clone)]
 pub struct HirFunction {
     pub id: FunctionId,
     pub name: String,
@@ -173,6 +211,14 @@ pub struct HirFunction {
     /// matching attribute (`alwaysinline` / `inlinehint`) without
     /// re-inspecting the body.
     pub inline_hint: InlineHint,
+    /// Bypass FFI symbol mangling: when set, the function's LLVM
+    /// symbol is exactly this string instead of the standard
+    /// `__axle_stdlib_*` / `__axle_runtime_*` mangling. Populated by
+    /// the AST→HIR builder when a `native fn` carries an
+    /// `@link_name("...")` annotation — the mechanism that lets
+    /// stdlib code declare direct libc / libm bindings without a
+    /// Rust wrapper.
+    pub link_name: Option<String>,
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.
@@ -181,9 +227,13 @@ pub enum InlineHint {
     /// No hint — let LLVM's cost model decide.
     #[default]
     None,
+    /// `inlinehint` — soft suggestion. Sema picks this when the
+    /// body has at most `axle_common::limits::INLINE_HINT_STMT_THRESHOLD`
+    /// statements but isn't a single-return-leaf.
+    Hint,
     /// `alwaysinline` — body is a single trivial expression, must
     /// inline regardless of opt level (matches the legacy
-    /// `is_trivial` check in `axle_codegen::optimization::inline_hint`).
+    /// `is_trivial` check that previously lived in codegen).
     Always,
 }
 

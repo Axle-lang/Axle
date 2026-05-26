@@ -47,7 +47,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         }
     });
 
-    let ty = match declared_ty.clone() {
+    let ty = match declared_ty {
         Some(t) => promote_array_size(t, init.as_ref().map(|e| &e.ty)),
         None => init.as_ref().map(|e| e.ty.clone()).unwrap_or(HirType::Unit),
     };
@@ -75,6 +75,13 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
             mutability: decl.mutability.clone(),
         },
     );
+    // Peek the constant element count of an array-init expression
+    // (`T[N]` / `T[N](v)` / `malloc<T>(N)` with literal N). Codegen
+    // uses this to emit typed `[N x T]` GEPs that preserve SCEV
+    // info — was previously a codegen-side `static_array_count`
+    // helper; codegen now reads `HirLocal::static_buf_count` via
+    // `cg.current_local(id)`.
+    let static_buf_count = init.as_ref().and_then(static_array_count);
     ctx.fn_ctx.current_locals.push(HirLocal {
         id: local,
         name: decl.name.clone(),
@@ -82,15 +89,17 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         span,
         slot_class: axle_hir::SlotClass::default(),
         owns_ffi_string: false,
+        static_buf_count,
+        known_nonneg: false,
     });
 
-    // Bind the local's static range when the initialiser has one. A
-    // `const x : i32 = 7;` becomes an exact range; a non-const local
-    // with a known initialiser also benefits — sema rejects later
-    // writes through `Mutability::Const` already, so the range stays
-    // accurate at every read site for `const`. For `let mut`, the
-    // bound is conservatively dropped on first write (for now, only
-    // `const` bindings retain their range).
+    // Bind the local's static range when the initialiser has one.
+    // Only `const` bindings carry a range past the declaration site:
+    // sema rejects every reassignment through `Mutability::Const`,
+    // so the inferred bound stays valid at every read. `let` /
+    // `let mut` would need range invalidation on each write, which
+    // is intentionally not attempted here — the cost outweighs the
+    // current uses of the range.
     if matches!(decl.mutability, axle_ast::Mutability::Const) {
         if let Some(init_expr) = &init {
             let r = super::super::bounds::infer::infer_range(init_expr, &ctx.fn_ctx.bounds_scope);
@@ -110,6 +119,30 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         }),
         span,
     )
+}
+
+/// Peek the constant element-count of a heap-array init expression,
+/// or `None` for any other shape. Recognises `T[N]` / `T[N](v)`
+/// (`ArrayRepeat` with a literal count) and `malloc<T>(N)`
+/// (`MallocArray` with a literal count). Falls through cleanly on
+/// runtime-sized counts and non-array initialisers.
+///
+/// Moved here from `axle_codegen::stmt::var_decl::static_array_count`
+/// so the binding stamps the value once and codegen reads it from
+/// `HirLocal::static_buf_count`.
+fn static_array_count(init: &axle_hir::HirExpr) -> Option<u64> {
+    use axle_hir::HirExprKind;
+    let count_expr = match &init.kind {
+        HirExprKind::ArrayRepeat { count, .. } => count,
+        HirExprKind::MallocArray(m) => &m.count,
+        _ => return None,
+    };
+    if let HirExprKind::IntLiteral(n) = count_expr.kind {
+        if n >= 0 {
+            return Some(n as u64);
+        }
+    }
+    None
 }
 
 /// E0001 if `init.ty` is not assignable to the declared `slot_ty`.

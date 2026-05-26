@@ -78,7 +78,7 @@ pub fn module_to_binary_with_cpu(
     opt: OptimizationLevel,
     output: &Path,
 ) -> Result<(), CodegenError> {
-    module.set_triple(&inkwell::targets::TargetTriple::create(target.triple()));
+    crate::pin_module_layout(module, target.triple());
 
     // Wrap the scratch dir in a Drop guard so a `?` short-circuit out of
     // `compile_module_to_object` or `link_to_executable` still cleans up.
@@ -90,6 +90,31 @@ pub fn module_to_binary_with_cpu(
     });
 
     compile_module_to_object(module, &obj_file, cpu, opt)?;
+    link_to_executable(target, scratch.path(), &obj_file, output)?;
+    Ok(())
+}
+
+/// Variant of [`module_to_binary_with_cpu`] that reuses a target
+/// machine the caller already built. Lets `Compiler::compile_hir_to_binary`
+/// share the same machine across `run_ir_passes` AND object emit,
+/// skipping a second `create_target_machine` call (~5-15 ms with
+/// host CPU + features).
+pub fn module_to_binary_with_machine(
+    module: &Module,
+    target: &TargetSpec,
+    machine: &inkwell::targets::TargetMachine,
+    output: &Path,
+) -> Result<(), CodegenError> {
+    crate::pin_module_layout(module, target.triple());
+    let scratch = TempBuildDir::new()?;
+    let obj_file = scratch.path().join(if target.is_windows() {
+        OBJ_FILE_WINDOWS
+    } else {
+        OBJ_FILE_UNIX
+    });
+    machine
+        .write_to_file(module, FileType::Object, &obj_file)
+        .map_err(|e| emit_err(crate::error::msg::emit_object_failed(e)))?;
     link_to_executable(target, scratch.path(), &obj_file, output)?;
     Ok(())
 }
@@ -157,9 +182,11 @@ pub(crate) fn write_module_to_file(
     cpu: TargetCpu,
     opt: OptimizationLevel,
 ) -> Result<(), CodegenError> {
-    crate::ensure_llvm_targets_initialized();
-
     let target_triple = module.get_triple();
+    // Triple-aware init: native-only for the host (cheap), full init
+    // for cross-compile (paid once per process). Avoids forcing every
+    // host build to pay the heavyweight all-targets registration.
+    crate::ensure_targets_for_triple(&target_triple.as_str().to_string_lossy());
     let target = Target::from_triple(&target_triple)
         .map_err(|e| emit_err(crate::error::msg::target_lookup_failed(e)))?;
 

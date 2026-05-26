@@ -1,98 +1,134 @@
-# Error catalogue — E0xxx + W01xx
+# Error catalogue — E0xxx
 
-Master index of error codes. Source of truth: `axle_sema::error::code` and `axle_codegen::error`.
+Master index of error codes. Source of truth: `axle_sema::error::code::ErrorCode` and `axle_codegen::error::CodegenError`.
 
-## Type & shape (E0001-E0019)
+Codes are grouped by family (the leading `E0xxx` digit pair has no semantic meaning beyond grouping). Slots tagged "retired" remain reserved — see [`README.md`](README.md) §"Adding a code" for the allocation procedure.
+
+## Type & shape (E0001-E0021)
 
 | Code | Trigger |
 |---|---|
-| E0001 | Type / return / shape mismatch (to split) |
-| E0002 | Undefined name |
+| E0001 | Generic type / shape mismatch — used by 25+ named factories (`type_mismatch`, `var_decl_type_mismatch`, `argument_type_mismatch`, `invalid_cast`, non-bool condition, …) |
+| E0002 | Undefined variable |
 | E0003 | Duplicate declaration |
-| E0004 | Catch subtype dispatch limitation (gated on RTTI) |
-| E0005 | Checked exception not declared / not caught |
-| E0006 | Wrong arity |
-| E0008 | break / continue outside loop |
-| E0009 | Non-bool condition |
-| E0013 | Unreachable statement |
-| E0014 | Undefined type / namespace |
-| E0015 | Generic type arg mismatch |
-| E0016 | Invalid type expression |
-| E0017 | Field not in struct |
-| E0018 | Method not on class |
-| E0019 | Compile-time arithmetic overflow / div by zero |
-| E0021 | Missing super(...) call |
+| E0004 | Cannot assign to immutable / access violation |
+| E0005 | Unhandled / undeclared exception |
+| E0006 | Wrong number of arguments |
+| E0008 | `break` outside a loop |
+| E0009 | Return-type mismatch |
+| E0013 | `continue` outside a loop |
+| E0014 | Undefined type |
+| E0015 | Method not found on type |
+| E0016 | Field not found on type |
+| E0017 | Undefined namespace |
+| E0018 | Callee expression is not callable |
+| E0019 | Division by zero (literal RHS) |
+| E0021 | Unreachable code after a terminator |
+
+**Retired in this range** : E0007, E0010, E0011, E0012 (constructor helpers that no pass ever called). E0020 was never minted (gap kept for symmetry with the pre-0021 unreachable diagnostic).
 
 ## Ownership declaration (E0281-E0282)
 
 | Code | Trigger |
 |---|---|
-| E0281 | `mut` parameter never mutated |
-| E0282 | Refcount op coercion error |
+| E0281 | `mut<T>` parameter declared but never mutated |
+| E0282 | Refcount operation on non-`Shared<T>` operand |
 
-> E0280 (`own` parameter consumed > 1 time, counter-based) was retired in favour of the branch-aware flow walker E0501. The name is preserved as a legacy alias on `ErrorCode::E0501::legacy_name()` so older diagnostics still resolve.
+**Retired** : E0280 (`own<T>` consumed twice, counter-based) — superseded by the branch-aware flow walker E0501. The legacy name resolves through `axle_diagnostics::ErrorCode::legacy_name` so old snapshot tests and external references keep working.
 
-## SIMD & bounds (E0290-E0295)
-
-| Code | Trigger |
-|---|---|
-| E0290 | Vec type outside numeric context |
-| E0293 | load on insufficient-size array |
-| E0294 | Index range out-of-bounds (compile-time) |
-| E0295 | Bounds analysis violation |
-
-## Ownership flow lattice (E0501-E0508)
+## Bounds (E0293-E0294)
 
 | Code | Trigger |
 |---|---|
-| E0501 | Use after move |
-| E0502 | Double move |
-| E0503 | Move out of borrow |
-| E0504 | Move out of field via mut |
-| E0505 | Closure capture move conflicts with caller |
-| E0506 | Inconsistent flow states at join |
-| E0507 | Move from within destructor |
-| E0508 | Self-reference cycle |
+| E0293 | Index proven out of bounds (literal index or static range overflow) |
+| E0294 | Index proven negative |
+
+**Retired** : E0295 — sema's `range_check` accepts silently when the bound cannot be proven, so the diagnostic was never emitted. The slot is reservable for a future opt-in strict-mode bounds check.
+
+## Ownership flow lattice (E0501-E0512)
+
+| Code | Trigger |
+|---|---|
+| E0501 | `own<T>` consumed on more than one control-flow path (refines retired E0280 with branch-awareness) |
+| E0504 | `own<T>` argument transferred from a binding the caller only borrowed |
+| E0505 | Conditional consume — one branch consumed, another reached past it, a later read merges them into `MaybeConsumed` |
+| E0506 | Use after free — read through a binding after `free(x)` dropped it |
+| E0508 | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` (or vice versa) on a binding |
+| E0511 | Local of a `Closeable`-implementing class went out of scope without a visible `close()` |
+
+**Reserved** : E0502, E0503, E0507 — lattice expansions gated on the loop-fixpoint refinement. **Retired** : E0512 — refcounted / destructor-bearing element types in `T[]` are lowered safely via the element-cleanup walk, so no diagnostic is needed.
+
+## `own ↔ Shared<T>` transitions (E0520-E0522)
+
+| Code | Trigger |
+|---|---|
+| E0520 | `Shared::try_unwrap(s)` on a `Shared<T>` whose uniqueness cannot be proven at the call site and the source lacks a runtime-check escape hatch |
+| E0521 | `Shared::wrap(x)` where `x` is borrowed ; cannot promote a borrow into a refcounted owner. Hint : `clone()` first |
+| E0522 | `Shared::wrap(x)` where `x` was consumed earlier on this path ; double-consume |
 
 ## Concurrency (E0509-E0510)
 
 | Code | Trigger |
 |---|---|
-| E0509 | spawn with captured local borrow |
-| E0510 | Double await on same Future |
+| E0509 | `spawn fn(&local, …)` — argument captures a caller-local address; the spawned thread can outlive the caller's frame |
+| E0510 | Double `await` on the same `Future<T>` handle (each handle is a one-shot consumable) |
 
-## Unsupported gates (E0700-E0705)
-
-| Code | Trigger | Status |
-|---|---|---|
-| E0700 | Lambda expression | SPEC ONLY |
-| E0701 | Async block | SPEC ONLY |
-| E0702 | (reserved) | gap |
-| E0703 | Try-with-resources | SPEC partial |
-| E0704 | Top-level non-const global | SPEC ONLY |
-| E0705 | Nested type declaration | SPEC ONLY |
-
-## Reserved for GPU (E0600-E0610)
-
-Reserved range for `@gpu` kernel restrictions — **not allocated until implementation starts**. See [`../gpu/kernel-restrictions.md`](../gpu/kernel-restrictions.md).
-
-## Warnings (W01xx)
+## Iteration (E0517)
 
 | Code | Trigger |
 |---|---|
-| W0101 | Unused let binding |
-| W0102 | Dead code after return |
-| W0103 | Shadowing without explicit `let` |
+| E0517 | `for … of <expr>` iterable is not a `Range<T>`; the iterator-protocol lowering for arbitrary iterables is not implemented |
+
+## Aliasing (E0526)
+
+| Code | Trigger |
+|---|---|
+| E0526 | `let a : T[] = b` (or any dynamic-array alias) reaches the cleanup pass with an init expression that the origin map cannot resolve to a known owning binding ; the safe lowering is unavailable, so the call site is rejected with a hint to restructure the alias. |
+
+## Unimplemented language features (E0700-E0706)
+
+These are sema-side rejections with a precise span for shapes the parser accepts but codegen does not lower yet.
+
+| Code | Trigger | Status |
+|---|---|---|
+| E0700 | Lambda / closure expression | SPEC ONLY |
+| E0701 | `async { … }` block at expression position (`spawn fn(...)` + `future.await()` are supported) | SPEC ONLY |
+| E0703 | `try (resource) { … }` (try-with-resources) | SPEC ONLY |
+| E0704 | `unset(x)` statement | SPEC ONLY |
+| E0705 | Nested type declaration (nested `class` / `struct` / `interface` — only nested `fn` is lifted today) | SPEC ONLY |
+
+**Reserved / referenced but never minted** :
+- **E0702** — slot kept open for the `HirCallTarget::Import` codegen-leak case; sema intentionally accepts unresolved imports as deferred. Codegen's `IMPORT_CALL_LEAKED_PAST_SEMA` marker mentions the code but no sema factory mints it.
+- **E0706** — same shape for `HirExprKind::Global` reaching codegen. `GLOBAL_LEAKED_PAST_SEMA` references the code; sema accepts globals as well-formed HIR consumed by escape / ownership before codegen.
+
+## Reserved for GPU (E0600-E0610)
+
+Range reserved for `@gpu` kernel restrictions. **Not allocated until implementation starts**. See [`../gpu/kernel-restrictions.md`](../gpu/kernel-restrictions.md).
+
+## Codegen errors
+
+Codegen does not allocate `Exxxx` slots. It emits typed `CodegenError` variants:
+
+| Variant | Trigger |
+|---|---|
+| `LlvmError { message }` | `inkwell::BuilderError` or any LLVM-side failure wrapped at the call site |
+| `EmitError { message }` | Module emission failure (`TargetMachine::write_to_file`, bitcode serialisation, …) |
+| `Unsupported { feature }` | HIR variant accepted by sema but not yet lowered (the corresponding sema rejection is the `E07xx` family above) |
+| `Internal { message }` | Invariant violation — sema bug that slipped through, or a contract breach between codegen helpers |
+| `RuntimeLibNotFound { lib_name, searched }` | `libaxle_runtime.a` / `libaxle_stdlib.a` missing from the search path |
+
+Message templates live in `axle_codegen::error::msg::*` (one submodule per topic: `layout`, `runtime`, `cast`, `builtin`, `exception`, `linker`, `invariants`). The `*_LEAKED_PAST_SEMA` markers in `invariants.rs` cover the codegen-side counterpart of each `E07xx` sema rejection — if a sema-clean compilation triggers one, sema regressed.
 
 ## Implementation — adding a code
 
-1. Allocate the slot in `axle_sema::error::code` (or `axle_codegen::error`)
-2. Write the check in `crates/axle_sema/src/hir_builder/checks/`
-3. Add factory `SemanticError::*` (no inline `format!`)
-4. Add fixture in `tests/samples/compile_fail/`
-5. Update this catalogue
+1. Allocate the variant in `axle_sema::error::code::ErrorCode` (keep the slot's first-line comment so the catalogue can be regenerated mechanically).
+2. Add the named factory in `crates/axle_sema/src/error/msg/<topic>.rs` — never inline `format!` at the diagnostic site.
+3. Wire the check in `crates/axle_sema/src/hir_builder/checks/` (or the analysis / transform that owns the rule).
+4. Add a fixture in `tests/samples/compile_fail/`.
+5. Update this catalogue.
 
 ## See also
 
-- [`README.md`](README.md) — 5 non-negotiable rules
-- `.claude/docs/sema/checks/`
+- [`README.md`](README.md) — the 5 non-negotiable rules
+- `crates/axle_sema/src/error/code.rs` — the authoritative enum
+- `crates/axle_codegen/src/error/msg/` — codegen message templates

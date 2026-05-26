@@ -39,6 +39,7 @@ fn fn_with(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
         inline_hint: axle_hir::InlineHint::None,
+        link_name: None,
     }
 }
 
@@ -53,6 +54,7 @@ fn arith_add_compiles() {
             op: ArithOp::Add,
             lhs: Box::new(int_lit(2)),
             rhs: Box::new(int_lit(3)),
+            unified_ty: HirType::I32,
         }),
     );
     let ret = HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy());
@@ -73,6 +75,7 @@ fn cmp_less_than_compiles() {
             op: CmpOp::Less,
             lhs: Box::new(int_lit(1)),
             rhs: Box::new(int_lit(2)),
+            unified_ty: HirType::I32,
         }),
     );
     let ret = HirStmt::new(HirStmtKind::Return(Some(cmp)), Span::dummy());
@@ -130,6 +133,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
             op: ArithOp::Add,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
+            unified_ty: HirType::I64,
         }),
     );
     let ret = HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy());
@@ -184,6 +188,7 @@ fn arith_int_plus_float_converts_int_to_float() {
             op: ArithOp::Add,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
+            unified_ty: HirType::F64,
         }),
     );
     let ret = HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy());

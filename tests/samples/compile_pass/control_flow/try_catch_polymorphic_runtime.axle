@@ -1,0 +1,27 @@
+// Runtime polymorphic catch. A `throw new Child()` inside a
+// `try { } catch (Parent e) { … }` must execute the handler — the
+// dispatch chain matches the thrown id against `Parent`'s id AND
+// every transitive subclass id.
+
+class AppError extends Exception {
+    constructor() {}
+}
+
+class BadInput extends AppError {
+    constructor() {}
+}
+
+fn mayThrow() : i32 throws BadInput {
+    throw new BadInput();
+}
+
+fn main() : i32 {
+    let caught : i32 = 0;
+    try {
+        let _ : i32 = mayThrow();
+    } catch (AppError e) {
+        caught = 1;
+    }
+    if (caught != 1) { return 99; }
+    return 0;
+}

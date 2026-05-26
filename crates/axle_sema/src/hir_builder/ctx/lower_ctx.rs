@@ -229,9 +229,10 @@ impl LowerCtx {
     /// Look up a type by name, emitting `E0014` on miss and returning
     /// `None`. Callers that must keep lowering despite a miss wrap
     /// the expression in `ctx.make_error(span, HirType::Error)` —
-    /// never synthesise a `TypeId::new(0)` sentinel (reintroducing
-    /// one re-opens the silent-aliasing bug the purge was meant to
-    /// fix).
+    /// never synthesise a `TypeId::new(0)` sentinel. `TypeId(0)` is
+    /// reserved for the pre-seeded primitive types in `axle_hir`, so
+    /// minting it as a fallback aliases unrelated values onto the
+    /// same type slot and lets the silent mismatch reach codegen.
     pub(crate) fn lookup_type_or_err(
         &mut self,
         name: &str,
@@ -368,7 +369,9 @@ mod tests {
             return_type: axle_hir::stdlib_metadata::HirTypeRef::String,
             throws: Vec::new(),
             is_native: true,
+            is_static: false,
             ffi_symbol: Some("__axle_stdlib_io___string_concat".into()),
+            link_name: None,
             visibility: axle_hir::stdlib_metadata::Visibility::Public,
         });
         meta.modules.push(io);

@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// `unsafe { }` block — currently a syntactic marker that lowers
+// to a plain block. Lets libc-style code be wrapped without later
+// breaking changes when raw-pointer ops gate on it.
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::mem::libc_memset;
+
+fn main() : i32 {
+    unsafe {
+        let p : ptr = libc_malloc(64);
+        libc_memset(p, 0, 64);
+        libc_free(p);
+    }
+    return 0;
+}

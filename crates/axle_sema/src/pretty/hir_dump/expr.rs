@@ -125,13 +125,23 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             out.push('&');
             write_expr(out, program, inner);
         }
-        HirExprKind::RefcountInc(inner) => {
+        HirExprKind::RefcountInc { inner, .. } => {
             out.push_str("refcount_inc(");
             write_expr(out, program, inner);
             out.push(')');
         }
-        HirExprKind::RefcountDec(inner) => {
+        HirExprKind::RefcountDec { inner, .. } => {
             out.push_str("refcount_dec(");
+            write_expr(out, program, inner);
+            out.push(')');
+        }
+        HirExprKind::ShareOwned(inner) => {
+            out.push_str("Shared::wrap(");
+            write_expr(out, program, inner);
+            out.push(')');
+        }
+        HirExprKind::TryUnwrapShared(inner) => {
+            out.push_str("Shared::try_unwrap(");
             write_expr(out, program, inner);
             out.push(')');
         }
@@ -357,7 +367,7 @@ fn write_lvalue(out: &mut String, program: &HirProgram, lv: &HirLValue) {
             write_expr(out, program, receiver);
             let _ = write!(out, ".field#{}", index);
         }
-        HirLValue::Index { receiver, idx } => {
+        HirLValue::Index { receiver, idx, .. } => {
             write_expr(out, program, receiver);
             out.push('[');
             write_expr(out, program, idx);

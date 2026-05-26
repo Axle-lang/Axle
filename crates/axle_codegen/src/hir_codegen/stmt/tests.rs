@@ -52,6 +52,7 @@ fn mk(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
         ctor_inits_all: false,
         effective_return_type: HirType::Unit,
         inline_hint: axle_hir::InlineHint::default(),
+        link_name: None,
     }
 }
 
@@ -93,6 +94,8 @@ fn while_with_break_compiles() {
                     Span::dummy(),
                 ),
                 vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             }),
             Span::dummy(),
         ),
@@ -123,6 +126,8 @@ fn for_of_non_range_is_rejected_with_unsupported() {
             iterable,
             body: HirBlock::new(vec![], Span::dummy()),
             vectorize_hint: None,
+            arena_per_iteration: false,
+            unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             has_outer_continue: false,
         }),
         Span::dummy(),
@@ -153,6 +158,8 @@ fn do_while_with_continue_compiles() {
                 ),
                 condition: bool_lit(false),
                 vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             }),
             Span::dummy(),
         ),

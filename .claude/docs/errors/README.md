@@ -12,10 +12,7 @@ How Axle renders its error messages.
 
 ## Wire format
 
-Rendered via `ariadne` (Severity + spans + coloured labels). `Severity`:
-- `Error` — blocking
-- `Warning` — non-blocking but flagged
-- `Note` — informative
+Rendered via `ariadne` (Severity + spans + coloured labels). `Severity` values are exposed by `axle_diagnostics` (`Error` / `Warning` / `Note`); sema only emits `Error` today — the warning channel is reserved for future passes.
 
 ## Implementation
 
@@ -33,6 +30,6 @@ No multi-line `format!(` inline at diagnostic sites. `grep` must return zero res
 
 ## See also
 
-- [`catalogue.md`](catalogue.md) — full E-code + W-code list
+- [`catalogue.md`](catalogue.md) — full E-code list (sema) + codegen `CodegenError` variants
 - `.claude/docs/sema/checks/` — emitting checks
 - `.claude/docs/codegen/README.md` — `CodegenError` variants

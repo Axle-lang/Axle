@@ -1,6 +1,6 @@
 # Linker — `lld-link` / `ld.lld` subprocess
 
-`hir_codegen/binary/linker.rs` — invokes `lld` as a subprocess to link the object file into a binary.
+`crates/axle_codegen/src/binary/linker.rs` — invokes `lld` as a subprocess to link the object file into a binary.
 
 ## Per-platform
 

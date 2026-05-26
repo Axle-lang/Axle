@@ -17,10 +17,6 @@ Method names that match a `BuiltinId` (`print`, `println`) lower through codegen
 
 Full signatures live next to the implementation in `crates/axle_runtime/axle/console.axle` and `crates/axle_runtime/native/console.rs`.
 
-## Known gap
-
-`Console.println(boolean)` via the typed-variadic builtin path prints `-1` for `true` (codegen bool→i32 sign-extension bug). Use `printlnBool` until fixed.
-
 ## See also
 
 - [`lang.md`](lang.md) — root types

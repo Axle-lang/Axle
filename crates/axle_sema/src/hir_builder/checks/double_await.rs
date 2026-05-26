@@ -126,8 +126,7 @@ mod tests {
             name: format!("f{}", id),
             ty: HirType::Future(Box::new(HirType::I32)),
             span: sp(),
-            slot_class: axle_hir::SlotClass::default(),
-            owns_ffi_string: false,
+            ..Default::default()
         }
     }
 
@@ -154,20 +153,10 @@ mod tests {
             id: FunctionId::new(0),
             name: "f".into(),
             kind: HirFunctionKind::Free,
-            params: vec![],
-            return_type: HirType::Unit,
             body: HirBlock::new(stmts, sp()),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
             locals,
             span: sp(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         }
     }
 

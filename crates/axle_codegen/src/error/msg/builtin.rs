@@ -45,3 +45,77 @@ pub fn await_cannot_produce(other: impl std::fmt::Debug) -> String {
 pub fn await_timeout_unsupported() -> String {
     "await with timeout (no runtime support)".to_string()
 }
+
+/// `hash_key(k)` invoked with the wrong arity. Sema enforces 1
+/// arg at the call site, so reaching codegen with another count
+/// is a builder bug rather than a user error.
+pub fn hash_key_arity(got: usize) -> String {
+    format!("hash_key: expected 1 argument, got {}", got)
+}
+
+/// `hash_key(k)` with a key type the static dispatcher can't
+/// resolve to an ahash backend (e.g. `f64` — intentionally
+/// rejected, see `builtins::hash` doc).
+pub fn hash_key_unsupported_ty(ty: impl std::fmt::Debug) -> String {
+    format!("hash_key: unsupported key type {:?}", ty)
+}
+
+/// `hash_key` lowering called the stdlib `hashI64` / `hashString`
+/// native but the LLVM call site yielded no SSA value (extern
+/// declared with the wrong return type).
+pub const HASH_KEY_NATIVE_NO_VALUE: &str = "hash_key: stdlib native returned void unexpectedly";
+
+/// `simd_load_i8x16` lowering produced a load whose returned
+/// value carries no LLVM instruction handle. Means inkwell's
+/// `build_load` shape changed under us (loads always lower to an
+/// instruction in practice); the alignment override below is
+/// unreachable without that handle.
+pub const SIMD_LOAD_NO_INSTRUCTION: &str =
+    "simd_load_i8x16: build_load returned a value with no instruction handle";
+
+/// `simd_load_i8x16` failed to override the load's alignment to 1
+/// — inkwell rejected the new alignment. SwissTable probes at
+/// arbitrary byte offsets, so an aligned load would segfault; if
+/// this fires the override path needs a different LLVM API.
+pub const SIMD_LOAD_SET_ALIGNMENT_FAILED: &str =
+    "simd_load_i8x16: set_alignment(1) rejected by inkwell";
+
+/// `cttz_iN` / `ctlz_iN` / `popcnt_iN` invoked with the wrong
+/// arity. Sema enforces one arg at the call site, so reaching
+/// codegen with another count is a builder bug.
+pub fn bit_intrinsic_arity(intrinsic: impl std::fmt::Display, got: usize) -> String {
+    format!("{}: expected 1 argument, got {}", intrinsic, got)
+}
+
+/// `cttz_iN` / `ctlz_iN` / `popcnt_iN` lowering called the LLVM
+/// intrinsic but the call site yielded no SSA value — would
+/// happen if the intrinsic was declared with a void return type
+/// by mistake.
+pub fn bit_intrinsic_no_value(intrinsic: impl std::fmt::Display) -> String {
+    format!("{}: LLVM intrinsic returned void unexpectedly", intrinsic)
+}
+
+/// `string_byte_at(s, i)` / `string_len(s)` reached codegen with
+/// the wrong arity. Sema enforces 2 / 1 args respectively; another
+/// count is a builder bug.
+pub fn string_intrinsic_arity(
+    intrinsic: impl std::fmt::Display,
+    expected: usize,
+    got: usize,
+) -> String {
+    format!(
+        "{}: expected {} argument(s), got {}",
+        intrinsic, expected, got
+    )
+}
+
+/// `__string_byte_len` lowering invoked outside an active basic
+/// block — the inkwell builder had no insertion point. Means a
+/// previous codegen step left the builder un-positioned; the
+/// strlen CFG can't be attached anywhere.
+pub const STRLEN_NO_INSERT_BLOCK: &str = "__string_byte_len: builder has no active insert block";
+
+/// `__string_byte_len`'s active insert block had no parent
+/// function — a free-standing block that isn't owned by any LLVM
+/// function. Can't append the strlen sub-blocks without a parent.
+pub const STRLEN_NO_PARENT_FN: &str = "__string_byte_len: insert block has no parent function";

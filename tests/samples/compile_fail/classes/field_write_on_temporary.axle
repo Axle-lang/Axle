@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0001
+// A field write on a by-value temporary (the struct returned by
+// `get_p()`) silently became a throw-away alloca write at codegen
+// time. Sema now rejects the shape via `cannot_mutate_temporary_field`
+// — only receivers that ultimately ground in a Local / Param / This /
+// Global / Deref / projection thereof have stable backing memory.
+
+struct P {
+    x : i32,
+    y : i32,
+}
+
+fn get_p() : P {
+    return P { x: 1, y: 2 };
+}
+
+fn main() : void {
+    get_p().x = 42;
+}

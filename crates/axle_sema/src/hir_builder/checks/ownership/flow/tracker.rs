@@ -13,8 +13,8 @@
 
 use super::state::BindingKey;
 use crate::error::SemanticError;
-use axle_hir::{HirFunction, HirProgram};
-use std::collections::{HashMap, HashSet};
+use axle_hir::{HirFunction, HirProgram, HirStmt};
+use std::collections::{BTreeSet, HashMap};
 
 pub(super) struct Tracker<'a> {
     pub(super) program: &'a HirProgram,
@@ -23,6 +23,14 @@ pub(super) struct Tracker<'a> {
     pub(super) retain_counts: HashMap<BindingKey, usize>,
     pub(super) release_counts: HashMap<BindingKey, usize>,
     pub(super) errors: &'a mut Vec<SemanticError>,
+    /// Stack of deferred-body frames, one per enclosing scope.
+    /// `defer stmt;` pushes a clone of `stmt` onto the top frame ;
+    /// `walk_block` pops the frame at scope exit and walks each
+    /// deferred body in LIFO order on the post-scope state,
+    /// mirroring the runtime fire order of `defer`. The clone keeps
+    /// the walker free of cross-scope lifetime threading at a small
+    /// per-defer cost (defer bodies are rare and shallow).
+    pub(super) deferred_frames: Vec<Vec<HirStmt>>,
 }
 
 impl<'a> Tracker<'a> {
@@ -45,12 +53,16 @@ impl<'a> Tracker<'a> {
     /// counts diverge over the function. Called once at function
     /// exit so the count totals are final.
     pub(super) fn emit_refcount_imbalance(&mut self, f: &HirFunction) {
+        // `BTreeSet` (not `HashSet`) so multiple E0508 diagnostics
+        // from the same function span keep a deterministic order —
+        // `sort_errors` only re-sorts by `(span.start, code)`, the
+        // insertion order here is what survives.
         let keys = self
             .retain_counts
             .keys()
             .chain(self.release_counts.keys())
             .copied()
-            .collect::<HashSet<_>>();
+            .collect::<BTreeSet<_>>();
         for k in keys {
             let r = self.retain_counts.get(&k).copied().unwrap_or(0);
             let d = self.release_counts.get(&k).copied().unwrap_or(0);

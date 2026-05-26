@@ -50,9 +50,9 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
             write_indent(out, indent);
             out.push_str("continue;\n");
         }
-        HirStmtKind::Throw(e) => {
+        HirStmtKind::Throw(throw) => {
             write_indent(out, indent);
-            let _ = writeln!(out, "throw {};", expr_to_str(program, e));
+            let _ = writeln!(out, "throw {};", expr_to_str(program, &throw.value));
         }
         HirStmtKind::TryCatch(t) => write_try_catch(out, program, t, indent),
         HirStmtKind::TryResources(_) => {
@@ -79,6 +79,49 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
         HirStmtKind::Free(e) => {
             write_indent(out, indent);
             let _ = writeln!(out, "free({});", expr_to_str(program, e));
+        }
+        HirStmtKind::FreeArray {
+            ptr,
+            element_cleanup,
+        } => {
+            write_indent(out, indent);
+            match element_cleanup {
+                axle_hir::ArrayElementCleanup::None => {
+                    let _ = writeln!(out, "free_array({});", expr_to_str(program, ptr));
+                }
+                axle_hir::ArrayElementCleanup::RefcountDec => {
+                    let _ = writeln!(
+                        out,
+                        "free_array({}) [refcount_dec];",
+                        expr_to_str(program, ptr)
+                    );
+                }
+                axle_hir::ArrayElementCleanup::DtorThenFree(id) => {
+                    let _ = writeln!(
+                        out,
+                        "free_array({}) [dtor_then_free class#{}];",
+                        expr_to_str(program, ptr),
+                        id.0
+                    );
+                }
+            }
+        }
+        HirStmtKind::StringFree(e) => {
+            write_indent(out, indent);
+            let _ = writeln!(out, "string_free({});", expr_to_str(program, e));
+        }
+        HirStmtKind::MutexDestroy(e) => {
+            write_indent(out, indent);
+            let _ = writeln!(out, "mutex_destroy({});", expr_to_str(program, e));
+        }
+        HirStmtKind::StackDtor { class, ptr } => {
+            write_indent(out, indent);
+            let _ = writeln!(
+                out,
+                "stack_dtor[class#{}]({});",
+                class.0,
+                expr_to_str(program, ptr)
+            );
         }
         HirStmtKind::SuperCall(s) => write_super_call(out, program, s, indent),
         HirStmtKind::Block(b) => {

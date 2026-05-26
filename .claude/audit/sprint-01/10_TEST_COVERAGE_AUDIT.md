@@ -138,7 +138,7 @@ crates/axle_codegen/tests/ir_snapshots/
 
 ### 2.5 — Cross-pass invariants
 
-**Status** : 13 invariants dans `crates/axle_sema/tests/invariants.rs` (9 → 13).
+**Status** : 16 invariants dans `crates/axle_sema/tests/invariants.rs` (9 → 13 → 16).
 
 **Ajoutés ce sprint** :
 - `range_check_does_not_fire_on_dynamic_index` — verrouille la branche conservative "unprovable → accept".
@@ -160,6 +160,9 @@ crates/axle_codegen/tests/ir_snapshots/
 11. `may_throw_empty_on_pure_program`
 12. `analysis_is_deterministic`
 13. `catch_arm_binds_caught_variable`
+14. `lambda_rejected_with_e0700_via_unsupported_walker` *(ajouté ce sprint — verrouille la correction du verdict §2.7 audit-V1)*
+15. `const_fold_is_idempotent_on_literal_arith` *(ajouté ce sprint — fixpoint sur `1+2+3` en un seul pass)*
+16. `tail_call_and_termination_see_clean_terminators` *(ajouté ce sprint — pipeline ordering : transforms → analysis)*
 
 **Invariants encore manquants** (cross-references aux autres audits) :
 - `every_shared_binding_has_matching_dec` — gated MEMORY G-03 fix
@@ -169,11 +172,11 @@ crates/axle_codegen/tests/ir_snapshots/
 - `inline_trivial_preserves_call_site_id` — BUGS B-04
 - `every_codegen_alloc_has_drop_path` — MEMORY A-02
 - `arena_uses_implies_arena_reset_at_exit` — MEMORY C-01
-- `tail_call_after_termination` — pipeline ordering
-- `no_typed_program_in_codegen_path` — déjà vérifié
-- `no_TypeId_new_zero_in_prod` — déjà vérifié
+- ~~`tail_call_after_termination` — pipeline ordering~~ **DONE** : couvert par `tail_call_and_termination_see_clean_terminators`.
+- `no_typed_program_in_codegen_path` — déjà vérifié (`check_no_hir_visit_in_codegen.sh`)
+- `no_TypeId_new_zero_in_prod` — déjà vérifié (`check_no_typeid_zero.sh`)
 - `pub_visibility_minimal` — surface API check
-- `no_expect_unwrap_in_prod` — tripwire #8
+- ~~`no_expect_unwrap_in_prod` — tripwire #8~~ **DONE** : `tools/check_no_unwrap.sh` ajouté (`.expect("…")` toléré car le message est la justification per `core.md` §2.1).
 
 **Effort restant** : 2-3 jours.
 
@@ -200,18 +203,18 @@ crates/axle_codegen/tests/ir_snapshots/
 
 ### 2.7 — Dead diagnostics (def_error! sans émetteur ou émetteur inaccessible)
 
-**Status** : 6 codes E audités. Verdict par code (grep complet sur `crates/` — emit sites + tests) :
+**Status** : 6 codes E audités, re-vérifiés par grep complet `crates/**/*.rs` :
 
 | Code | Verdict | Justif |
 |------|---------|--------|
-| `E0290` `vec_outside_numeric_ctx` (`types.rs:99`) | **REMOVE** | Jamais émis, jamais testé. |
-| `E0295` `index_unprovable` (`bounds.rs:20`) | **REMOVE** | Jamais émis ; `range_check` accepte silencieusement les indices unprovable. |
+| `E0290` `vec_outside_numeric_ctx` | **N/A** | Déjà absent de `error/code.rs` et `error/msg/`. Cleanup antérieur. |
+| `E0295` `index_unprovable` | **REMOVED** | Jamais émis (`range_check` accepte silencieusement). `def_error!` + variant `ErrorCode::E0295` + doc refs retirés ce sprint. |
 | `E0508` `refcount_imbalance` (`ownership.rs:45`) | **KEEP** | Testé activement à `flow/mod.rs:254`. |
 | `E0509` `spawn_borrows_caller_local` (`concurrency.rs:22`) | **KEEP** | Testé à `expr/dispatch/concurrency.rs:160-191` (3 assertions). |
-| `E0700` `lambda_not_implemented` (`unsupported.rs:17`) | **REMOVE** | Parser + typecheck rejettent avant que `HirExprKind::Lambda` n'atteigne le check. |
-| `E0705` `nested_type_not_implemented` (`unsupported.rs:50`) | **REMOVE** | `stmt/mod.rs:132` route les decls nested → `error_placeholder` ; `NestedItemRef::Type` jamais construit. |
+| `E0700` `lambda_not_implemented` (`unsupported.rs:17`) | **KEEP** (audit corrigé) | `hir_builder/ctrl/lambda.rs:62` construit bien `HirExprKind::Lambda(LambdaId)` ; le check à `unsupported_features.rs:75-78` est l'unique gatekeeper qui rejette avant codegen. Sans lui, codegen surface un `Unsupported` sans span. |
+| `E0705` `nested_type_not_implemented` (`unsupported.rs:50`) | **KEEP** (audit corrigé) | `NestedItemRef::Type` n'est jamais construit par sema (`stmt/mod.rs:132` route → `error_placeholder`), donc le check `unsupported_features.rs:53-67` est defense-in-depth. Conservé : pas de gain à retirer, et la branche codegen `internal_err(NESTED_TYPE_LEAKED_PAST_SEMA)` reste comme filet final. |
 
-**Action** : suppression des 4 `def_error!` + des variants `ErrorCode::E0290/E0295/E0700/E0705` dans `axle_diagnostics::code`. Cleanup commit séparé (touche le `match` exhaustif sur `ErrorCode`). ~½ jour.
+**Action effective** : E0295 supprimé (def_error + variant + doc refs). Build + 1458 tests workspace passent.
 
 ---
 

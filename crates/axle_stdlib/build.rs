@@ -35,6 +35,25 @@ use std::path::{Path, PathBuf};
 /// the AST and are re-resolved on the user-compilation side.
 type ModuleThrows = HashMap<String, Vec<String>>;
 
+/// Per-module declared-symbol filter — captured lexically from the
+/// source AST so [`build_stdlib_metadata`] can drop everything that
+/// sema synthesised into a consuming module's HIR (e.g.
+/// `IllegalArgumentException` synthesised into `std/core/checks`
+/// because that module throws it). Without the filter, the final
+/// `stdlib_meta.bin` ends up listing every cross-module class /
+/// function under every consumer too, and `find_class_any_module`
+/// returns the synthesised stub rather than the real declaration.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct ModuleOwnNames {
+    pub(crate) classes: HashSet<String>,
+    /// Mangled HIR-visible function names: bare `name` for free
+    /// fns, `Class.method` for class methods. Matches the shape
+    /// `HirProgram.functions.name` carries before
+    /// `rewrite_stdlib_names` post-processes them into their FFI form.
+    pub(crate) functions: HashSet<String>,
+    pub(crate) interfaces: HashSet<String>,
+}
+
 #[path = "build_modules/metadata.rs"]
 mod metadata;
 #[path = "build_modules/native_scan.rs"]
@@ -95,8 +114,18 @@ fn run_pipeline() -> Result<(), BuildError> {
     let mut issues: Vec<String> = Vec::new();
     let mut compiled: Vec<(String, axle_hir::HirProgram, ModuleThrows)> = Vec::new();
 
+    // Lexical class-discovery pass. Walks every `.axle` AST and
+    // surfaces its class declarations into a transient
+    // `StdlibMetadata` (merged on top of the runtime metadata).
+    // Sema for each module then sees every stdlib class declared
+    // anywhere in the tree — including sibling modules — so pure
+    // Axle bodies can `throw new IllegalArgumentException(...)` and
+    // resolve the class even though `lang.axle` hasn't been compiled
+    // yet at this point in the pipeline.
+    let (discovered_meta, own_by_module) = prediscover_stdlib_classes(&modules, runtime_metadata());
+
     for m in &modules {
-        match parse_axle_file(&m.axle_file) {
+        match parse_axle_file(&m.axle_file, &discovered_meta) {
             Err(e) => {
                 issues.push(format!("parsing {}: {}", m.axle_file.display(), e));
                 // Keep scanning other modules; skip the coherence
@@ -144,7 +173,7 @@ fn run_pipeline() -> Result<(), BuildError> {
     // so downstream consumers (`axle_cli::pipeline`, soak tests)
     // can `include_bytes!` them.
     if issues.is_empty() {
-        emit_stdlib_artifacts(&compiled)?;
+        emit_stdlib_artifacts(&compiled, &own_by_module)?;
         Ok(())
     } else {
         Err(BuildError(format!(
@@ -162,6 +191,7 @@ fn run_pipeline() -> Result<(), BuildError> {
 /// `include_bytes!` them from.
 fn emit_stdlib_artifacts(
     compiled: &[(String, axle_hir::HirProgram, ModuleThrows)],
+    own_by_module: &HashMap<String, ModuleOwnNames>,
 ) -> Result<(), BuildError> {
     use axle_codegen::Compiler;
 
@@ -216,7 +246,7 @@ fn emit_stdlib_artifacts(
 
     // Metadata — minimal but typed. Each module gets its function
     // names, flagged `is_native` where the FFI symbol is known.
-    let metadata = metadata::build_stdlib_metadata(compiled);
+    let metadata = metadata::build_stdlib_metadata(compiled, own_by_module);
     let meta_bytes = bincode::serialize(&metadata)
         .map_err(|e| BuildError(format!("serialize stdlib metadata: {}", e)))?;
     let meta_path = out_dir.join("stdlib_meta.bin");
@@ -242,12 +272,107 @@ fn emit_stdlib_artifacts(
 ///   via `stdlib_symbol::mangle`.
 fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
     for f in hir.functions.iter_mut() {
+        // `@link_name("...")` overrides the standard mangling — the
+        // symbol is whatever the user wrote. Used by stdlib FFI modules
+        // (`std/ffi/libc/*`) to declare direct libc / libm bindings
+        // without a Rust wrapper.
+        if let Some(sym) = &f.link_name {
+            f.name = sym.clone();
+            continue;
+        }
+        // Generic-class instantiations (sema's `try_instantiate`
+        // produces names like `Class<i32, i64>.method` /
+        // `Class<i32, i64>::__ctor`) must match the canonical
+        // `__axle_stdlib_<stem>_<Class>_<dim1>_<dim2>_<method>`
+        // form the user side declares as extern. The plain
+        // `mangle_method` path below would keep the angle-bracket
+        // form which lld refuses to resolve.
+        if let Some((class, dims, method)) = parse_generic_instance_name(&f.name) {
+            // Keep `__ctor` as the method suffix so the cloned
+            // in-place ctor lands at a symbol distinct from the
+            // `_new` factory shim (which carries an explicit
+            // `@link_name` in the .axle source).
+            let dim_refs: Vec<&str> = dims.iter().map(|s| s.as_str()).collect();
+            match axle_common::abi::stdlib_symbol::mangle_generic_method(
+                module_path,
+                class,
+                &dim_refs,
+                method,
+            ) {
+                Ok(sym) => {
+                    f.name = sym;
+                    continue;
+                }
+                Err(e) => panic!(
+                    "rewrite_stdlib_names: cannot mangle generic instance `{}`: {}",
+                    f.name, e,
+                ),
+            }
+        }
         if let Some((class, method)) = f.name.split_once('.') {
             f.name = axle_common::abi::stdlib_symbol::mangle_method(module_path, class, method);
         } else {
             f.name = axle_common::abi::stdlib_symbol::mangle(module_path, &f.name);
         }
     }
+}
+
+/// Parse a generic-instance HIR function name produced by sema's
+/// `try_instantiate` + `rebrand_user_class_symbol`. Two shapes:
+///
+///   `Class<dim, dim>.method`      → method ("." separator)
+///   `Class<dim, dim>::__ctor`     → ctor / dtor ("::" separator)
+///
+/// Returns `(base_class, mono_dims, short_method)`. `None` on a
+/// name that doesn't look like a generic instantiation — caller
+/// falls back to the standard non-generic mangling.
+///
+/// Depth-aware bracket matching so nested generics
+/// (`Container<ArrayList<i32>>`) don't split on the inner `>`.
+/// Mismatched brackets return `None`.
+fn parse_generic_instance_name(name: &str) -> Option<(&str, Vec<String>, &str)> {
+    let bytes = name.as_bytes();
+    let lt = bytes.iter().position(|&b| b == b'<')?;
+    // Walk from `lt` keeping a depth counter so nested generics
+    // resolve to the matching outer `>`, not the first inner one.
+    let mut depth: u32 = 0;
+    let mut gt: Option<usize> = None;
+    for (i, &b) in bytes.iter().enumerate().skip(lt) {
+        match b {
+            b'<' => depth += 1,
+            b'>' => {
+                depth -= 1;
+                if depth == 0 {
+                    gt = Some(i);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let gt = gt?;
+    let class = &name[..lt];
+    // Top-level comma split — same depth tracking so
+    // `Pair<i32, i64>, string` splits into two entries, not three.
+    let inside = &name[lt + 1..gt];
+    let mut dims: Vec<String> = Vec::new();
+    let mut start = 0;
+    let mut sub_depth: u32 = 0;
+    for (i, &b) in inside.as_bytes().iter().enumerate() {
+        match b {
+            b'<' => sub_depth += 1,
+            b'>' => sub_depth = sub_depth.saturating_sub(1),
+            b',' if sub_depth == 0 => {
+                dims.push(inside[start..i].trim().to_string());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    dims.push(inside[start..].trim().to_string());
+    let rest = &name[gt + 1..];
+    let method = rest.strip_prefix("::").or_else(|| rest.strip_prefix('.'))?;
+    Some((class, dims, method))
 }
 
 /// Walk `axle/` recursively and pair every `.axle` with its
@@ -326,18 +451,17 @@ fn walk_axle_dir(
 /// Sema sees runtime metadata so cross-crate references like
 /// `class IOException extends Exception` (where `Exception` lives
 /// in `axle_runtime/axle/lang.axle`) resolve cleanly.
-fn parse_axle_file(path: &Path) -> Result<(axle_hir::HirProgram, ModuleThrows), String> {
+fn parse_axle_file(
+    path: &Path,
+    discovered_meta: &axle_hir::stdlib_metadata::StdlibMetadata,
+) -> Result<(axle_hir::HirProgram, ModuleThrows), String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let tokens = axle_lexer::tokenize(&text).map_err(|errs| format!("lex errors: {:?}", errs))?;
     let program = axle_parser::parse(tokens).map_err(|errs| format!("parse errors: {:?}", errs))?;
     // Capture `throws` class names from the AST before sema — see
     // `ModuleThrows`.
     let throws = collect_throws_names(&program);
-    let runtime_meta = runtime_metadata();
-    let opts = match runtime_meta {
-        Some(m) => axle_sema::AnalyzeOptions::for_stdlib_with(m),
-        None => axle_sema::AnalyzeOptions::for_stdlib(),
-    };
+    let opts = axle_sema::AnalyzeOptions::for_stdlib_with(discovered_meta);
     let hir = axle_sema::analyze_with_opts(&program, opts).map_err(|errs| {
         let preview: Vec<String> = errs.iter().take(5).map(|e| format!("{}", e)).collect();
         format!(
@@ -386,6 +510,185 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
         }
     }
     map
+}
+
+/// Lexical class-discovery — walks every stdlib `.axle` AST and
+/// extends a base [`StdlibMetadata`] with every declared class.
+/// Sema for each module then sees stdlib classes from sibling
+/// modules without needing a built-and-compiled metadata blob, so
+/// `class IllegalArgumentException` declared in `lang.axle` is
+/// visible to `checks.axle`'s `throw new IllegalArgumentException(...)`
+/// at the same build pass.
+///
+/// Field / parameter types are resolved with a deliberately shallow
+/// AST → `HirTypeRef` lowering: primitives map directly, every
+/// other `Named { name, .. }` collapses to `HirTypeRef::User(name)`.
+/// That's enough for sema's `find_class_any_module` lookup +
+/// `synthesize` to register the class; full type fidelity comes
+/// later, when [`build_stdlib_metadata`] re-derives the metadata
+/// from the sema'd HIR (the authoritative blob shipped in
+/// `stdlib_meta.bin`).
+fn prediscover_stdlib_classes(
+    modules: &[ModuleSource],
+    base: Option<&axle_hir::stdlib_metadata::StdlibMetadata>,
+) -> (
+    axle_hir::stdlib_metadata::StdlibMetadata,
+    HashMap<String, ModuleOwnNames>,
+) {
+    use axle_ast::{ClassMember, DeclarationKind};
+    use axle_hir::stdlib_metadata::{
+        HirClassExport, HirFieldExport, HirModuleExport, HirTypeRef, StdlibMetadata, StdlibModule,
+        Visibility,
+    };
+
+    let mut meta = match base {
+        Some(m) => m.clone(),
+        None => StdlibMetadata::empty(),
+    };
+    let mut own_by_module: HashMap<String, ModuleOwnNames> = HashMap::new();
+
+    for m in modules {
+        let Ok(text) = fs::read_to_string(&m.axle_file) else {
+            continue;
+        };
+        let Ok(tokens) = axle_lexer::tokenize(&text) else {
+            continue;
+        };
+        let Ok(program) = axle_parser::parse(tokens) else {
+            continue;
+        };
+
+        let mut classes: Vec<HirClassExport> = Vec::new();
+        let own = own_by_module.entry(m.module_path.clone()).or_default();
+
+        for decl in &program.declarations {
+            // Capture free functions + interfaces too — these are
+            // needed by `build_stdlib_metadata` to filter out
+            // synthesised stubs that sema dropped into a consuming
+            // module's HIR (see `ModuleOwnNames`).
+            match &decl.kind {
+                DeclarationKind::Function(f) => {
+                    own.functions.insert(f.name.clone());
+                }
+                DeclarationKind::Interface(i) => {
+                    own.interfaces.insert(i.name.clone());
+                }
+                _ => {}
+            }
+            let DeclarationKind::Class(c) = &decl.kind else {
+                continue;
+            };
+            own.classes.insert(c.name.clone());
+            for memb in &c.members {
+                if let ClassMember::Method(f) = memb {
+                    own.functions.insert(format!("{}.{}", c.name, f.name));
+                }
+            }
+            let fields: Vec<HirFieldExport> = c
+                .members
+                .iter()
+                .filter_map(|memb| match memb {
+                    ClassMember::Field(f) => Some(HirFieldExport {
+                        name: f.name.clone(),
+                        ty: ast_type_to_shallow_ref(&f.field_type),
+                        visibility: Visibility::Public,
+                    }),
+                    _ => None,
+                })
+                .collect();
+            let methods: Vec<String> = c
+                .members
+                .iter()
+                .filter_map(|memb| match memb {
+                    ClassMember::Method(f) => Some(f.name.clone()),
+                    _ => None,
+                })
+                .collect();
+            let ctor_params: Vec<HirTypeRef> = c
+                .members
+                .iter()
+                .find_map(|memb| match memb {
+                    ClassMember::Constructor(ctor) => Some(
+                        ctor.params
+                            .iter()
+                            .map(|p| ast_type_to_shallow_ref(&p.param_type))
+                            .collect(),
+                    ),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            let extends: Vec<String> = match &c.base_class {
+                Some(axle_ast::AxleType::Named { name, .. }) => vec![name.clone()],
+                _ => Vec::new(),
+            };
+            let implements: Vec<String> = c
+                .interfaces
+                .iter()
+                .filter_map(|iface| match iface {
+                    axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
+                    _ => None,
+                })
+                .collect();
+            classes.push(HirClassExport {
+                name: c.name.clone(),
+                fields,
+                methods,
+                extends,
+                implements,
+                ctor_params,
+                generic_params: c.generic_params.iter().map(|g| g.name.clone()).collect(),
+            });
+        }
+
+        if classes.is_empty() {
+            continue;
+        }
+
+        match meta.modules.iter_mut().find(|sm| sm.path == m.module_path) {
+            Some(sm) => sm.hir.classes.extend(classes),
+            None => meta.modules.push(StdlibModule {
+                path: m.module_path.clone(),
+                hir: HirModuleExport {
+                    classes,
+                    ..Default::default()
+                },
+            }),
+        }
+    }
+
+    (meta, own_by_module)
+}
+
+/// Shallow AST type → `HirTypeRef`. Handles the primitives directly;
+/// every other shape collapses to `User(name)` (or a best-effort
+/// recursive wrapper for `Nullable` / `Array`). Used by the lexical
+/// class discovery pass — full type resolution happens later via sema.
+fn ast_type_to_shallow_ref(t: &axle_ast::AxleType) -> axle_hir::stdlib_metadata::HirTypeRef {
+    use axle_ast::AxleType;
+    use axle_hir::stdlib_metadata::HirTypeRef;
+    match t {
+        AxleType::Void => HirTypeRef::Void,
+        AxleType::Boolean => HirTypeRef::Bool,
+        AxleType::I8 => HirTypeRef::I8,
+        AxleType::I16 => HirTypeRef::I16,
+        AxleType::I32 => HirTypeRef::I32,
+        AxleType::I64 => HirTypeRef::I64,
+        AxleType::F32 => HirTypeRef::F32,
+        AxleType::F64 => HirTypeRef::F64,
+        AxleType::Char => HirTypeRef::Char,
+        AxleType::String => HirTypeRef::String,
+        AxleType::Named { name, .. } => HirTypeRef::User(name.clone()),
+        AxleType::Nullable(inner) => HirTypeRef::Nullable(Box::new(ast_type_to_shallow_ref(inner))),
+        AxleType::Array { element_type, size } => HirTypeRef::Array {
+            elem: Box::new(ast_type_to_shallow_ref(element_type)),
+            size: *size,
+        },
+        // Fall through for everything we don't model precisely yet.
+        // The class skeleton only needs enough fidelity for
+        // `find_class_any_module` to resolve names; precise types
+        // are reconstructed by sema in `build_stdlib_metadata`.
+        _ => HirTypeRef::User(String::new()),
+    }
 }
 
 /// One-shot loader for `axle_runtime::RUNTIME_METADATA`. Returns

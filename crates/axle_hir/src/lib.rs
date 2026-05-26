@@ -33,6 +33,7 @@
 //!
 // === HIR modules ===
 pub mod analysis;
+pub mod array_fill;
 pub mod builtins;
 pub mod expr;
 pub mod ids;
@@ -51,7 +52,7 @@ pub use expr::{
     HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirCompoundExpr,
     HirConditional, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr,
     HirLValue, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirNullCoalesce,
-    HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp,
+    HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
 pub use ids::{
     ArenaId, BuiltinId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId, MethodId,
@@ -59,18 +60,20 @@ pub use ids::{
 };
 pub use indices::TypeIndices;
 pub mod pattern;
+pub use expr::{IndexSignedness, RangeSignedness};
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    FpMode, HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal, HirInterfaceMethod,
-    HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, InlineHint, ParamAbiAttrs,
-    SlotClass,
+    FpMode, HirAllocStrategy, HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal,
+    HirInterfaceMethod, HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, InlineHint,
+    MallocRuntimeCheck, ParamAbiAttrs, SlotClass,
 };
 pub use stmt::{
-    HirArrayCopyStmt, HirArrayFillStmt, HirBlock, HirCatchClause, HirDoWhileStmt, HirForInStmt,
-    HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind,
-    HirSuperCall, HirSwitchCase, HirSwitchStmt, HirSynchronizedStmt, HirTryCatchStmt,
-    HirTryResourcesStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
+    ArrayBulkMode, ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,
+    HirCatchClause, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern,
+    HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSwitchCase, HirSwitchStmt,
+    HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
+    HirWhileStmt, LoopUnrollDirective, NestedItemRef,
 };
 pub use ty::{ArraySize, FunctionSig, HirType};
 
@@ -130,6 +133,7 @@ mod tests {
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
             inline_hint: InlineHint::None,
+            link_name: None,
         };
         let fid = p.push_function(f);
         assert_eq!(fid, FunctionId::new(0));
@@ -179,6 +183,7 @@ mod tests {
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
             inline_hint: InlineHint::None,
+            link_name: None,
         });
 
         #[derive(Default)]

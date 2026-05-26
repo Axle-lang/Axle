@@ -65,7 +65,15 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
             if src_w == dst_w {
                 Ok(i.into())
             } else if src_w < dst_w {
-                Ok(b.build_int_s_extend(i, i_target, labels::LL_SEXT)?.into())
+                // i1 (bool) must zero-extend: `true` is the bit
+                // pattern `1`, so sign-extending would yield `-1`
+                // instead of `1` for the wider type. Every other
+                // integer width is signed in Axle and uses sext.
+                if src_w == 1 {
+                    Ok(b.build_int_z_extend(i, i_target, labels::LL_ZEXT)?.into())
+                } else {
+                    Ok(b.build_int_s_extend(i, i_target, labels::LL_SEXT)?.into())
+                }
             } else {
                 Ok(b.build_int_truncate(i, i_target, labels::LL_TRUNC)?.into())
             }
@@ -91,16 +99,13 @@ pub(in crate::hir_codegen) fn float_bits(ty: inkwell::types::FloatType<'_>) -> u
     } else if ty == ctx.f32_type() {
         32
     } else {
-        debug_assert!(
-            false,
-            "float_bits hit an unexpected width — Axle's HIR only emits F32 / F64"
-        );
-        // Conservative release fallback: read the bit width from the
-        // type's `size_of` constant. `0` keeps the caller's comparison
-        // deterministic when the constant isn't foldable, at the cost
-        // of a wrong fpext/fptrunc — but the debug-assert above will
-        // already have aborted in dev / CI.
-        ty.size_of().get_zero_extended_constant().unwrap_or(0) as u32 * 8
+        // The contract documented above pins Axle's HIR to F32 / F64
+        // only — any other float type reaching this site is a
+        // compiler bug. Silent fallback (`.unwrap_or(0) as u32 * 8`)
+        // used to mask it ; the strict `unreachable!` fails loudly in
+        // both dev and release so a stray fpext/fptrunc never
+        // silently misroutes.
+        unreachable!("float_bits: Axle's HIR only emits F32 / F64, got an unexpected float type")
     }
 }
 
@@ -109,29 +114,8 @@ pub(in crate::hir_codegen) fn is_float(ty: &HirType) -> bool {
     matches!(ty, HirType::F32 | HirType::F64)
 }
 
-/// Pick the wider of two numeric types so both operands can coerce
-/// to a common LLVM shape before dispatching to int vs float
-/// arithmetic / comparison. Mirrors
-/// `axle_sema::assignability::promote_numeric` without pulling the
-/// `axle_sema` dependency across the layer boundary.
-///
-/// Returns `None` if either operand is non-numeric — the caller
-/// falls back to the original `lhs` type, matching sema's behaviour
-/// when assignability already accepted the pair.
-pub(in crate::hir_codegen) fn promote_pair(a: &HirType, b: &HirType) -> Option<HirType> {
-    fn rank(t: &HirType) -> Option<(u8, bool)> {
-        // (width-in-priority-order, is_float)
-        Some(match t {
-            HirType::I8 => (1, false),
-            HirType::I16 => (2, false),
-            HirType::I32 => (3, false),
-            HirType::I64 => (4, false),
-            HirType::F32 => (5, true),
-            HirType::F64 => (6, true),
-            _ => return None,
-        })
-    }
-    let (ra, _) = rank(a)?;
-    let (rb, _) = rank(b)?;
-    Some(if ra >= rb { a.clone() } else { b.clone() })
-}
+// `promote_pair` lived here as a mirror of
+// `axle_sema::assignability::promote_numeric`. Sema now stamps the
+// promoted type on `HirArithBinary::unified_ty` /
+// `HirCmpBinary::unified_ty` at lowering time, so codegen reads
+// the field directly and the duplicated rule is gone.

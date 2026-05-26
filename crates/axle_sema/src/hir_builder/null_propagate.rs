@@ -133,6 +133,7 @@ mod tests {
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
             }),
         )
     }
@@ -228,6 +229,7 @@ mod tests {
                 receiver: Box::new(local(0)),
                 index: 0,
                 origin: TypeId::new(0),
+                load_attrs: Default::default(),
             }),
         );
         let mut s = NullScope::new();

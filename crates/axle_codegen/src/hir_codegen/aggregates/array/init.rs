@@ -17,7 +17,7 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     let alloca = cg.build_entry_alloca(llvm_ty, labels::LL_ARRAY_ALLOCA)?;
 
     let arr_ty = llvm_ty.into_array_type();
-    let elem_hir = array_element_hir(array_ty);
+    let elem_hir = array_ty.array_element();
     let i32_ty = cg.context.i32_type();
     for (i, e) in elements.iter().enumerate() {
         let v_raw = cg.lower_expr(e)?;
@@ -41,15 +41,4 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
         .builder
         .build_load(llvm_ty, alloca, labels::LL_ARR_LOAD)
         .map_err(Into::into)
-}
-
-/// Pull the HIR element type out of an `Array` so callers can ask
-/// the storage helpers whether it needs widening. Non-array types
-/// (the caller hit `array_init` through an unusual path) return
-/// `None` and the caller stores the value as-is.
-fn array_element_hir(ty: &HirType) -> Option<&HirType> {
-    match ty {
-        HirType::Array { elem, .. } => Some(elem),
-        _ => None,
-    }
 }

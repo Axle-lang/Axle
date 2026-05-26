@@ -59,7 +59,7 @@ pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
                 return HirLValue::Error;
             }
             check_const_root(ctx, &receiver, expr.span);
-            let origin = super::access::receiver_type_id(&receiver.ty);
+            let origin = receiver.ty.peel_class_id();
             // Destructure `origin` first so the success arm holds the
             // id directly — no `unwrap` whose invariant is "origin was
             // Some when lookup_field returned Some".
@@ -105,6 +105,7 @@ pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
             HirLValue::Index {
                 receiver: Box::new(receiver),
                 idx: Box::new(idx),
+                idx_signedness: axle_hir::IndexSignedness::default(),
             }
         }
         ExpressionKind::Dereference(inner) => {

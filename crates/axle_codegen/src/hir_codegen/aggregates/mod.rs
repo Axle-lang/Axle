@@ -31,8 +31,8 @@ mod tests {
     use super::super::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
+        HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
+        HirStmt, HirStmtKind, HirType, HirTypeDef,
     };
     use inkwell::context::Context;
 
@@ -67,10 +67,7 @@ mod tests {
             },
         );
         let f = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: "pick".into(),
-            params: vec![],
             return_type: HirType::I32,
             body: HirBlock::new(
                 vec![HirStmt::new(
@@ -79,17 +76,8 @@ mod tests {
                 )],
                 Span::dummy(),
             ),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
@@ -146,26 +134,14 @@ mod tests {
             },
         );
         let f = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: "pick".into(),
-            params: vec![],
             return_type: HirType::I32,
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Return(Some(sp)), Span::dummy())],
                 Span::dummy(),
             ),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         };
         hir.push_function(f);
         let ctx = Context::create();
@@ -222,10 +198,7 @@ mod tests {
             },
         );
         let mk_fn = |name: &str, body_expr: HirExpr| HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: name.into(),
-            params: vec![],
             return_type: HirType::I32,
             body: HirBlock::new(
                 vec![HirStmt::new(
@@ -234,18 +207,8 @@ mod tests {
                 )],
                 Span::dummy(),
             ),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         };
         hir.push_function(mk_fn("ok", ok));
         hir.push_function(mk_fn("fail", fail));
@@ -259,7 +222,12 @@ mod tests {
 
     /// Helper: build a single-statement function `fn mk(): HeapOwned<T>
     /// { return T[count](value); }` and return its compiled module IR.
-    fn compile_repeat_ir(elem_ty: HirType, value: HirExprKind, count: i64) -> String {
+    fn compile_repeat_ir(
+        elem_ty: HirType,
+        value: HirExprKind,
+        count: i64,
+        strategy: axle_hir::HirAllocStrategy,
+    ) -> String {
         let count_e = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -275,13 +243,11 @@ mod tests {
                 value: Box::new(value_e),
                 count: Box::new(count_e),
                 uninit_ok: false,
+                strategy,
             },
         );
         let f = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: "mk".into(),
-            params: vec![],
             return_type: HirType::HeapOwned(Box::new(elem_ty)),
             body: HirBlock::new(
                 vec![HirStmt::new(
@@ -290,18 +256,8 @@ mod tests {
                 )],
                 Span::dummy(),
             ),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
@@ -312,13 +268,18 @@ mod tests {
     }
 
     /// `T[count](false)` for small `count` (under
-    /// `STACK_ALLOC_BYTES_THRESHOLD`) lowers to an entry-block
+    /// `STACK_ALLOC_BYTES_MAX`) lowers to an entry-block
     /// `alloca [N x T]` + a single `@llvm.memset` — no libc syscall,
     /// no page fault on first touch, lets `mem2reg` / `sroa` promote
     /// individual slots when access pattern allows.
     #[test]
     fn array_repeat_zero_init_small_uses_stack_alloca() {
-        let ir = compile_repeat_ir(HirType::Bool, HirExprKind::BoolLiteral(false), 500);
+        let ir = compile_repeat_ir(
+            HirType::Bool,
+            HirExprKind::BoolLiteral(false),
+            500,
+            axle_hir::HirAllocStrategy::StackAlloca,
+        );
         assert!(
             ir.contains("alloca [500 x i8]"),
             "small zero-fill must alloca [N x T] — IR was:\n{}",
@@ -337,12 +298,17 @@ mod tests {
     }
 
     /// `T[count](false)` for `count` whose total bytes exceed
-    /// `STACK_ALLOC_BYTES_THRESHOLD` falls through to the
+    /// `STACK_ALLOC_BYTES_MAX` falls through to the
     /// `calloc(count, sizeof(elem))` path. `boolean[40_000]` is
     /// 40 KiB → above the 32 KiB stack budget.
     #[test]
     fn array_repeat_zero_init_large_uses_calloc() {
-        let ir = compile_repeat_ir(HirType::Bool, HirExprKind::BoolLiteral(false), 40_000);
+        let ir = compile_repeat_ir(
+            HirType::Bool,
+            HirExprKind::BoolLiteral(false),
+            40_000,
+            axle_hir::HirAllocStrategy::LibcCalloc,
+        );
         assert!(
             ir.contains("@calloc"),
             "large zero-fill must lower to calloc — IR was:\n{}",

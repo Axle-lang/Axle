@@ -64,6 +64,8 @@ pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
         HirType::Vec { elem, lanes } => {
             format!("{}x{}", pretty_type(types, elem), lanes)
         }
+        HirType::Ptr(None) => "ptr".into(),
+        HirType::Ptr(Some(inner)) => format!("ptr<{}>", pretty_type(types, inner)),
         // Renders as `T0`, `T1`, … — this surface should normally
         // only appear in internal-compiler diagnostics; sema
         // substitutes every `TypeParam` before user-visible output.

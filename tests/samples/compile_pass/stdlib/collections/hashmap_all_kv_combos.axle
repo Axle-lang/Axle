@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// Exhaustive HashMap<K,V> coverage across the 12 supported (K,V)
+// pairs (K in {i32, i64, string} ; V in {i32, i64, f64, string}).
+// Each entry exercises put then get to confirm static hash_key
+// dispatch picks the right backend per K with no runtime branching.
+use std::collections::HashMap;
+
+fn main() : i32 throws NoSuchElementException {
+    let a : HashMap<i32, i32>    = new HashMap<i32, i32>();    a.put(0, 0);
+    let b : HashMap<i32, i64>    = new HashMap<i32, i64>();    b.put(0, 0);
+    let c : HashMap<i32, f64>    = new HashMap<i32, f64>();    c.put(0, 0.0);
+    let d : HashMap<i32, string> = new HashMap<i32, string>(); d.put(0, "");
+    let e : HashMap<i64, i32>    = new HashMap<i64, i32>();    e.put(0, 0);
+    let f : HashMap<i64, i64>    = new HashMap<i64, i64>();    f.put(0, 0);
+    let g : HashMap<i64, f64>    = new HashMap<i64, f64>();    g.put(0, 0.0);
+    let h : HashMap<i64, string> = new HashMap<i64, string>(); h.put(0, "");
+    let i : HashMap<string, i32>    = new HashMap<string, i32>();    i.put("", 0);
+    let j : HashMap<string, i64>    = new HashMap<string, i64>();    j.put("", 0);
+    let k : HashMap<string, f64>    = new HashMap<string, f64>();    k.put("", 0.0);
+    let l : HashMap<string, string> = new HashMap<string, string>(); l.put("", "");
+
+    if (a.get(0)  != 0)   { return 1;  }
+    if (b.get(0)  != 0)   { return 2;  }
+    if (c.get(0)  != 0.0) { return 3;  }
+    if (d.get(0)  != "")  { return 4;  }
+    if (e.get(0)  != 0)   { return 5;  }
+    if (f.get(0)  != 0)   { return 6;  }
+    if (g.get(0)  != 0.0) { return 7;  }
+    if (h.get(0)  != "")  { return 8;  }
+    if (i.get("") != 0)   { return 9;  }
+    if (j.get("") != 0)   { return 10; }
+    if (k.get("") != 0.0) { return 11; }
+    if (l.get("") != "")  { return 12; }
+    return 0;
+}

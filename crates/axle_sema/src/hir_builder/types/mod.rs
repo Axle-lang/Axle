@@ -28,9 +28,11 @@ use axle_hir::{ArraySize, FunctionSig, HirType};
 
 /// Resolve an `AxleType` into its `HirType` counterpart.
 ///
-/// Façade over [`resolve_type_in`] that takes a `&mut LowerCtx` for
-/// the 59 existing call sites. New code that only needs `&IdTable`
-/// + `&SignatureTable` should call [`resolve_type_in`] directly.
+/// Façade over [`resolve_type_in`] that takes a `&mut LowerCtx` —
+/// most of the AST→HIR walk holds the full context anyway. Phases
+/// that only need `&IdTable` + `&SignatureTable` (e.g. signature
+/// pre-pass) should call [`resolve_type_in`] directly to avoid the
+/// detour through `LowerCtx`.
 ///
 /// `span` is used to locate error diagnostics (e.g. `Inferred` leak).
 pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> HirType {
@@ -110,19 +112,23 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
 /// nullable, range, future, async-future wrappers — so `T*`, `T?`,
 /// `Future<T>` all surface their `T` correctly.
 ///
-/// **Composites NOT walked** here: `Array<T>` / `Tuple<..., T>` /
+/// **Composites NOT walked** here: `Tuple<..., T>` /
 /// `Function<T>` / generic-class `Foo<T>`. They have no flat ABI
 /// representation today (caller must use `ArrayList<T>` style
 /// instead), so this walker treats them as leaves and the standard
 /// resolver path handles them (which currently surfaces an
-/// unknown-name diagnostic for the bare `T`).
+/// unknown-name diagnostic for the bare `T`). `Array<T>` IS walked
+/// because heap arrays of a type-param (`T[]` in a generic class
+/// field) are a load-bearing pattern for pure-Axle collections
+/// (SwissTable HashMap, etc.).
 fn resolve_with_type_params(ctx: &mut LowerCtx, ty: &AxleType) -> Option<HirType> {
     match ty {
         AxleType::Named { name, generic_args } if generic_args.is_empty() => {
             ctx.lookup_type_param(name).map(HirType::TypeParam)
         }
-        AxleType::Pointer(inner) => {
-            resolve_with_type_params(ctx, inner).map(|i| HirType::HeapOwned(Box::new(i)))
+        AxleType::Pointer(None) => Some(HirType::Ptr(None)),
+        AxleType::Pointer(Some(inner)) => {
+            resolve_with_type_params(ctx, inner).map(|i| HirType::Ptr(Some(Box::new(i))))
         }
         AxleType::Nullable(inner) => {
             resolve_with_type_params(ctx, inner).map(|i| HirType::Nullable(Box::new(i)))
@@ -135,6 +141,17 @@ fn resolve_with_type_params(ctx: &mut LowerCtx, ty: &AxleType) -> Option<HirType
         }
         AxleType::AsyncFuture(inner) => {
             resolve_with_type_params(ctx, inner).map(|i| HirType::AsyncFuture(Box::new(i)))
+        }
+        AxleType::Array { element_type, size } => {
+            let elem = resolve_with_type_params(ctx, element_type)?;
+            let hir_size = match size {
+                Some(n) => axle_hir::ArraySize::Static(*n),
+                None => axle_hir::ArraySize::Dynamic,
+            };
+            Some(HirType::Array {
+                elem: Box::new(elem),
+                size: hir_size,
+            })
         }
         _ => None,
     }
@@ -151,8 +168,9 @@ fn collect_named_refs(ty: &AxleType, out: &mut Vec<String>) {
                 collect_named_refs(g, out);
             }
         }
-        AxleType::Pointer(inner)
-        | AxleType::Nullable(inner)
+        AxleType::Pointer(Some(inner)) => collect_named_refs(inner, out),
+        AxleType::Pointer(None) => {}
+        AxleType::Nullable(inner)
         | AxleType::Range(inner)
         | AxleType::Future(inner)
         | AxleType::AsyncFuture(inner) => collect_named_refs(inner, out),
@@ -232,9 +250,10 @@ pub(crate) fn resolve_type_in(
     ctx.resolve(ty)
 }
 
-/// Bundle of context flowed through every recursive `resolve_type_in`
-/// call. Avoids the 6-arg signature noise that the previous shape
-/// repeated at every recursion site (≈ 12 occurrences).
+/// Bundle of context threaded through every recursive `resolve_type_in`
+/// call. The recursion is dense (every type constructor recurses on its
+/// component types), so carrying the four references as fields lets each
+/// recursion site stay a single-argument `self.resolve(inner)` call.
 struct ResolveCtx<'a> {
     ids: &'a IdTable,
     sigs: &'a SignatureTable,
@@ -257,10 +276,13 @@ impl<'a> ResolveCtx<'a> {
             AxleType::String => HirType::String,
             AxleType::Void => HirType::Unit,
 
-            // MVP: every AST pointer becomes an owning heap pointer.
-            // Pass 6 (memory) narrows this to Borrow / HeapShared /
-            // ArenaRef based on escape analysis.
-            AxleType::Pointer(inner) => HirType::HeapOwned(Box::new(self.resolve(inner))),
+            // Raw pointer (libc / libm FFI bindings). `None` =
+            // opaque (`*mut void`-like), `Some(T)` = element type
+            // known. Both lower to LLVM opaque `ptr` in codegen.
+            // Carries no ownership / lifetime — distinct from
+            // `HeapOwned` / `HeapShared` / `Borrow`.
+            AxleType::Pointer(None) => HirType::Ptr(None),
+            AxleType::Pointer(Some(inner)) => HirType::Ptr(Some(Box::new(self.resolve(inner)))),
 
             AxleType::Array { element_type, size } => self.resolve_array(element_type, *size),
 
@@ -281,6 +303,34 @@ impl<'a> ResolveCtx<'a> {
             } => self.resolve_function_type(params, return_type, *is_async, *is_variadic),
 
             AxleType::Named { name, generic_args } => self.resolve_named(name, generic_args),
+
+            AxleType::Simd { lane, lanes } => {
+                let lane_hir = self.resolve(lane);
+                // Lane must be a numeric primitive — the codegen
+                // `type_mapper` rejects vectors over composites with
+                // an internal error, so surface the rule at sema time
+                // with a typed message.
+                let lane_ok = matches!(
+                    lane_hir,
+                    HirType::I8
+                        | HirType::I16
+                        | HirType::I32
+                        | HirType::I64
+                        | HirType::F32
+                        | HirType::F64
+                );
+                if !lane_ok {
+                    self.errors.push(SemanticError::type_mismatch(
+                        "SIMD vector lane must be a numeric primitive (i8..i64 / f32 / f64)",
+                        self.span,
+                    ));
+                    return HirType::Error;
+                }
+                HirType::Vec {
+                    elem: Box::new(lane_hir),
+                    lanes: *lanes,
+                }
+            }
 
             AxleType::Inferred => {
                 self.errors.push(SemanticError::type_mismatch(

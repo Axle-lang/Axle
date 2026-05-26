@@ -2,12 +2,12 @@
 //! shape-specific lowerer in a sibling module.
 //!
 //! `lower_block` walks `block.stmts` in source order and dispatches
-//! each statement through `lower`. The multi-statement peephole that
-//! used to live here (`srem_abs_peephole`) was retired in favour of a
-//! sema-side rewrite
-//! (`axle_sema::hir_builder::transforms::abs_idiom`) that produces a
-//! single `Call(Builtin(abs), [e % c])` statement codegen lowers via
-//! the standard builtin path.
+//! each statement through `lower`. Multi-statement peepholes
+//! (e.g. `srem` → `abs`) live in
+//! `axle_sema::hir_builder::transforms::abs_idiom`: they emit a
+//! single `Call(Builtin(abs), …)` HIR that codegen lowers via the
+//! standard builtin path, so this dispatcher stays a strict
+//! one-statement-in / one-shape-out transcriber.
 
 use super::dispatch_expr as expr;
 use super::ProgramCodegen;
@@ -87,65 +87,27 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             pattern,
             iterable,
             body,
-            vectorize_hint,
+            vectorize_hint: _,
             has_outer_continue,
+            arena_per_iteration: _,
+            unroll_directive,
         })
         | HirStmtKind::ForIn(axle_hir::HirForInStmt {
             pattern,
             iterable,
             body,
-            vectorize_hint,
+            vectorize_hint: _,
             has_outer_continue,
+            arena_per_iteration: _,
+            unroll_directive,
         }) => match &iterable.ty {
             axle_hir::HirType::Range(elem_ty) => {
-                // Auto-attach `llvm.loop.unroll.disable` on small-trip
-                // outer loops whose body holds a heavy inner loop —
-                // LLVM's UnrollPass would otherwise duplicate the body
-                // K times for zero perf benefit on a memory-bound
-                // workload (the inner loop's DRAM traffic dominates).
-                // Source-level `@vectorize` / `@unroll` always wins.
-                use super::loops::auto_hint::{
-                    contains_heavy_inner_loop, has_non_affine_indexed_read, small_const_zero_to_n,
-                };
-                // Two complementary auto-hints (mutually exclusive
-                // because a small-trip outer loop with a heavy inner
-                // body wouldn't itself benefit from inner-style
-                // unroll). Source `@vectorize` / `@unroll` always wins.
-                //
-                //   1. Cap unroll on small-trip outer loops whose
-                //      body holds a heavy inner loop — LLVM would
-                //      otherwise duplicate the body K times for zero
-                //      perf gain on a memory-bound workload.
-                //   2. Bump unroll on bodies whose indexed read goes
-                //      through a mutable index (random-access via
-                //      `arr[v]` where `v` is written in the same
-                //      body). The default 2× under-saturates the
-                //      out-of-order core's load buffer; 8× lets ~8
-                //      cache-miss loads stay in flight, hiding the
-                //      ~150-cycle DRAM latency.
-                let effective_hint = if vectorize_hint.is_some() {
-                    *vectorize_hint
-                } else if small_const_zero_to_n(iterable).is_some()
-                    && contains_heavy_inner_loop(body)
-                {
-                    Some(axle_common::VectorizeHint::UnrollDisable)
-                } else {
-                    // Random-access lookup gate: only fires when the
-                    // for-of's induction local can be identified
-                    // (single-binding pattern). Destructure patterns
-                    // never carry the simple-induction shape, so
-                    // they fall through to no-hint.
-                    let bumped = if let axle_hir::HirForPattern::Identifier(ind) = pattern {
-                        has_non_affine_indexed_read(body, *ind)
-                    } else {
-                        false
-                    };
-                    if bumped {
-                        Some(axle_common::VectorizeHint::Unroll(8))
-                    } else {
-                        None
-                    }
-                };
+                // Sema has already combined the source-level
+                // `@vectorize` hint with the heuristic detectors
+                // (small-trip + nested → disable, non-affine indexed
+                // read → boost) into one decision attached to the
+                // loop payload. Codegen just reads it.
+                let effective_hint = super::loops::vectorize_hint_from_directive(*unroll_directive);
                 super::loops::for_of_range(
                     cg,
                     pattern,
@@ -165,8 +127,15 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             default,
         }) => super::switch_stmt::lower_switch(cg, value, cases, default.as_ref()),
 
-        HirStmtKind::Throw(e) => super::exceptions::lower_throw(cg, e),
+        HirStmtKind::Throw(t) => super::exceptions::lower_throw(cg, t),
         HirStmtKind::Free(e) => super::free_stmt::lower_free(cg, e),
+        HirStmtKind::FreeArray {
+            ptr,
+            element_cleanup,
+        } => crate::hir_codegen::alloc::array_free::lower_free_array(cg, ptr, element_cleanup),
+        HirStmtKind::StringFree(e) => lower_string_free(cg, e),
+        HirStmtKind::MutexDestroy(e) => lower_mutex_destroy(cg, e),
+        HirStmtKind::StackDtor { class, ptr } => lower_stack_dtor(cg, *class, ptr),
 
         // Statements whose runtime implementation is pending fail
         // loudly with `CodegenError::Unsupported` — silently walking
@@ -214,6 +183,69 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         },
         HirStmtKind::Error => Err(internal_err(msg::HIR_STMT_ERROR_REACHED_CODEGEN)),
     }
+}
+
+/// `HirStmtKind::StringFree(e)` lowering — emit
+/// `axle_string_free(ptr)` on the buffer behind an owned
+/// `AxleString` binding.
+fn lower_string_free<'ctx, 'hir>(
+    cg: &mut super::ProgramCodegen<'ctx, 'hir>,
+    operand: &axle_hir::HirExpr,
+) -> Result<(), CodegenError> {
+    use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+    let v = cg.lower_expr(operand)?;
+    let ptr = v.expect_pointer("string_free")?;
+    crate::hir_codegen::runtime_call::RuntimeCall::new(
+        cg,
+        axle_common::abi::symbol::STRING_FREE,
+        crate::hir_codegen::runtime_call::RuntimeReturn::Void,
+    )
+    .arg_ptr(ptr)
+    .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
+    Ok(())
+}
+
+/// `HirStmtKind::MutexDestroy(e)` lowering — emit
+/// `axle_mutex_destroy(lock_ptr)` so the runtime registry releases
+/// its per-key entry at the owning scope-exit.
+fn lower_mutex_destroy<'ctx, 'hir>(
+    cg: &mut super::ProgramCodegen<'ctx, 'hir>,
+    operand: &axle_hir::HirExpr,
+) -> Result<(), CodegenError> {
+    use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+    let v = cg.lower_expr(operand)?;
+    let ptr = v.expect_pointer("mutex_destroy")?;
+    crate::hir_codegen::runtime_call::RuntimeCall::new(
+        cg,
+        axle_common::abi::symbol::MUTEX_DESTROY,
+        crate::hir_codegen::runtime_call::RuntimeReturn::Void,
+    )
+    .arg_ptr(ptr)
+    .build(crate::labels::LL_SYNC_CALL)?;
+    Ok(())
+}
+
+/// `HirStmtKind::StackDtor { class, ptr }` lowering — call the
+/// user destructor `<class>::__dtor(ptr)` at frame pop. No `free`
+/// follows : the alloca is reclaimed by the LLVM frame.
+fn lower_stack_dtor<'ctx, 'hir>(
+    cg: &mut super::ProgramCodegen<'ctx, 'hir>,
+    class: axle_hir::TypeId,
+    ptr: &axle_hir::HirExpr,
+) -> Result<(), CodegenError> {
+    use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+    let v = cg.lower_expr(ptr)?;
+    let ptr_val = v.expect_pointer("stack_dtor")?;
+    let Some(&dtor_fid) = cg.indices.destructors.get(&class) else {
+        return Err(internal_err(msg::stack_dtor_no_destructor(class)));
+    };
+    let dtor_fn = cg.resolve_function(dtor_fid)?;
+    cg.mcg.builder.build_call(
+        dtor_fn,
+        &[ptr_val.into()],
+        crate::labels::LL_REFCOUNT_DTOR_CALL,
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

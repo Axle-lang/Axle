@@ -19,18 +19,21 @@
 use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_hir::{HirArrayCopyStmt, HirArrayFillStmt, HirExpr, HirRangeBinary, HirType};
+use axle_hir::{
+    ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirExpr, HirRangeBinary, HirType,
+};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-/// Entry point for `HirStmtKind::ArrayFill`. Sema guarantees `value`
-/// is byte-replicable for `elem_ty` and `dst.ty` is pointer-like.
+/// Entry point for `HirStmtKind::ArrayFill`. Sema's
+/// `transforms::array_idioms` extracted the memset byte at synthesis
+/// time and stamped it on `af.fill_byte`; codegen reads the field
+/// directly instead of re-running `extract_fill_byte`.
 pub(in crate::hir_codegen) fn lower_array_fill<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     af: &HirArrayFillStmt,
 ) -> Result<(), CodegenError> {
-    let byte = byte_replicable_value(cg, &af.value, &af.elem_ty)
-        .ok_or_else(|| internal_err(msg::ARRAY_FILL_VALUE_NOT_REPLICABLE))?;
+    let byte = cg.context.i8_type().const_int(af.fill_byte as u64, false);
     emit_memset_for_range(cg, &af.dst, &af.range, &af.elem_ty, byte)
 }
 
@@ -42,76 +45,17 @@ pub(in crate::hir_codegen) fn lower_array_copy<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ac: &HirArrayCopyStmt,
 ) -> Result<(), CodegenError> {
-    emit_memcpy_for_range(cg, &ac.dst, &ac.src, &ac.range, &ac.elem_ty)
-}
-
-/// Returns `Some(byte)` if `value` is a constant literal whose
-/// storage bytes are all the same — that's the only shape
-/// `llvm.memset` can fill in one call.
-///
-/// All analysis happens at the HIR level: we never call `lower_expr`
-/// here. Earlier versions lowered first and inspected the LLVM
-/// `IntValue`, leaving orphan IR in the current basic block whenever
-/// the byte check then failed. The HIR-only path keeps the BB clean
-/// when the memset idiom doesn't apply.
-fn byte_replicable_value<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    value: &HirExpr,
-    elem_hir: &HirType,
-) -> Option<IntValue<'ctx>> {
-    let byte = try_extract_byte_from_hir(value, elem_hir)?;
-    Some(cg.context.i8_type().const_int(byte as u64, false))
-}
-
-/// Storage byte size of an array element type. Only the primitives
-/// the array-init lowerer actually accepts.
-fn storage_byte_size(elem: &HirType) -> Option<u32> {
-    Some(match elem {
-        HirType::Bool | HirType::I8 => 1,
-        HirType::I16 => 2,
-        HirType::I32 | HirType::F32 | HirType::Char => 4,
-        HirType::I64 | HirType::F64 => 8,
-        _ => return None,
-    })
-}
-
-fn try_extract_byte_from_hir(value: &HirExpr, elem_hir: &HirType) -> Option<u8> {
-    use axle_hir::HirExprKind;
-    let bytes = storage_byte_size(elem_hir)?;
-    let raw: u64 = match &value.kind {
-        HirExprKind::IntLiteral(v) => *v as u64,
-        HirExprKind::BoolLiteral(b) => {
-            if *b {
-                1
-            } else {
-                0
-            }
-        }
-        HirExprKind::CharLiteral(c) => *c as u32 as u64,
-        HirExprKind::NullLiteral => 0,
-        HirExprKind::FloatLiteral(f) => match elem_hir {
-            HirType::F32 => (*f as f32).to_bits() as u64,
-            HirType::F64 => f.to_bits(),
-            _ => return None,
-        },
-        _ => return None,
-    };
-    let lowest = (raw & 0xFF) as u8;
-    let mut tiled: u64 = 0;
-    for i in 0..bytes {
-        tiled |= (lowest as u64) << (i * 8);
+    if !ac.dst.ty.is_pointer_like() || !ac.src.ty.is_pointer_like() {
+        return Err(internal_err(msg::ARRAY_COPY_NON_POINTER_RECEIVER));
     }
-    let mask: u64 = if bytes >= 8 {
-        u64::MAX
-    } else {
-        (1u64 << (bytes * 8)) - 1
-    };
-    if (raw & mask) == (tiled & mask) {
-        Some(lowest)
-    } else {
-        None
-    }
+    emit_memcpy_for_range(cg, &ac.dst, &ac.src, &ac.range, &ac.elem_ty, ac.lower_mode)
 }
+
+// `byte_replicable_value` lived here as a re-extraction of the
+// memset byte from `HirArrayFillStmt.value`. Sema's
+// `transforms::array_idioms` now stamps the byte directly on
+// `HirArrayFillStmt.fill_byte`; codegen reads the field and the
+// duplication is gone.
 
 fn emit_memset_for_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -156,6 +100,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     src_recv: &HirExpr,
     range: &HirRangeBinary,
     elem_hir: &HirType,
+    lower_mode: ArrayBulkMode,
 ) -> Result<(), CodegenError> {
     let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
     let elem_size = storage_ty
@@ -200,23 +145,21 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
             )?
         }
     };
-    // Small constant-size copies route through `@llvm.memcpy.inline`
-    // so LLVM lowers them to a fixed load+store sequence rather than
-    // a libc memcpy call. Larger / dynamic sizes fall back to the
-    // regular intrinsic where LLVM's own heuristics pick the form.
-    use super::super::optimization::intrinsics::memcpy_inline::{
-        emit_memcpy_inline, MEMCPY_INLINE_MAX_BYTES,
-    };
-    if let Some(n) = total_bytes.get_zero_extended_constant() {
-        if n > 0 && n <= MEMCPY_INLINE_MAX_BYTES {
-            emit_memcpy_inline(cg, dst_ptr, src_ptr, n, align)?;
-            cg.invalidate_loads_through_buffer();
-            return Ok(());
+    // Sema picked the lowering shape : `Inline { bytes }` routes
+    // through `@llvm.memcpy.inline` (LLVM lowers to a fixed
+    // load+store sequence) ; `RuntimeIntrinsic` falls back to
+    // `@llvm.memcpy` where LLVM's own heuristics pick the form.
+    use super::super::optimization::intrinsics::memcpy_inline::emit_memcpy_inline;
+    match lower_mode {
+        ArrayBulkMode::Inline { bytes } => {
+            emit_memcpy_inline(cg, dst_ptr, src_ptr, bytes as u64, align)?;
+        }
+        ArrayBulkMode::RuntimeIntrinsic => {
+            cg.mcg
+                .builder
+                .build_memcpy(dst_ptr, align, src_ptr, align, total_bytes)?;
         }
     }
-    cg.mcg
-        .builder
-        .build_memcpy(dst_ptr, align, src_ptr, align, total_bytes)?;
     cg.invalidate_loads_through_buffer();
     Ok(())
 }
@@ -294,7 +237,7 @@ fn compute_byte_extent<'ctx, 'hir>(
     Ok((start_offset_bytes, total_bytes))
 }
 
-fn is_zero_constant<'ctx>(v: IntValue<'ctx>) -> bool {
+fn is_zero_constant(v: IntValue) -> bool {
     if !v.is_const() {
         return false;
     }
@@ -303,7 +246,7 @@ fn is_zero_constant<'ctx>(v: IntValue<'ctx>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType};
 
@@ -314,36 +257,60 @@ mod tests {
     #[test]
     fn non_replicable_i32_returns_none() {
         let e = lit(HirExprKind::IntLiteral(0x12345678), HirType::I32);
-        assert_eq!(try_extract_byte_from_hir(&e, &HirType::I32), None);
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&e, &HirType::I32),
+            None
+        );
     }
 
     #[test]
     fn replicable_i32_returns_byte() {
         let e = lit(HirExprKind::IntLiteral(0x01010101), HirType::I32);
-        assert_eq!(try_extract_byte_from_hir(&e, &HirType::I32), Some(0x01));
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&e, &HirType::I32),
+            Some(0x01)
+        );
         let z = lit(HirExprKind::IntLiteral(0), HirType::I64);
-        assert_eq!(try_extract_byte_from_hir(&z, &HirType::I64), Some(0));
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&z, &HirType::I64),
+            Some(0)
+        );
         let neg1 = lit(HirExprKind::IntLiteral(-1), HirType::I8);
-        assert_eq!(try_extract_byte_from_hir(&neg1, &HirType::I8), Some(0xFF));
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&neg1, &HirType::I8),
+            Some(0xFF)
+        );
     }
 
     #[test]
     fn bool_literal_is_replicable() {
         let t = lit(HirExprKind::BoolLiteral(true), HirType::Bool);
-        assert_eq!(try_extract_byte_from_hir(&t, &HirType::Bool), Some(1));
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&t, &HirType::Bool),
+            Some(1)
+        );
         let f = lit(HirExprKind::BoolLiteral(false), HirType::Bool);
-        assert_eq!(try_extract_byte_from_hir(&f, &HirType::Bool), Some(0));
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&f, &HirType::Bool),
+            Some(0)
+        );
     }
 
     #[test]
     fn null_literal_is_replicable_zero() {
         let n = lit(HirExprKind::NullLiteral, HirType::I64);
-        assert_eq!(try_extract_byte_from_hir(&n, &HirType::I64), Some(0));
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&n, &HirType::I64),
+            Some(0)
+        );
     }
 
     #[test]
     fn non_literal_expression_returns_none() {
         let local = lit(HirExprKind::Local(axle_hir::LocalId::new(0)), HirType::I32);
-        assert_eq!(try_extract_byte_from_hir(&local, &HirType::I32), None);
+        assert_eq!(
+            axle_hir::array_fill::extract_fill_byte(&local, &HirType::I32),
+            None
+        );
     }
 }

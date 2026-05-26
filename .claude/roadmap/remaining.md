@@ -81,25 +81,14 @@ that still need investigation or are dependent on bigger fixes:
   ABI for `execute(task: Runnable)` — both gated on lambdas
   (§3.5).
 
-- **`Defer` walker treats body as non-deferred (sprint-02
-  AUDIT_BUGS BUG-003).** Sema walks `HirStmtKind::Defer.body` in the
-  enclosing scope's state instead of deferring it; false E0501 "use
-  after consume" when body consumes `x` and `x` is used post-defer.
-  Fix in `checks/ownership/flow/walk/stmt.rs`.
-
-- **Refcount imbalance diagnostics non-deterministic (sprint-02
-  AUDIT_BUGS BUG-002).** `emit_refcount_imbalance` unions HashSet
-  keys → iteration order varies between runs. Switch to `BTreeSet`
-  or explicit `(span.start, code)` sort to honour the determinism
-  invariant.
-
-- **`axle_mutex_destroy` codegen cabling missing (sprint-01
-  MEMORY H-01).** Runtime FFI exists ; codegen never emits the
-  call at lock-owner scope-exit, so the `KEYS` HashMap grows
-  unbounded over a program's lifetime. The
-  `ctx::cleanup_chain` scaffolding now drops both
-  `AxleString` and `Shared<T>` at scope-exit ; mutexes are a
-  third resource to plumb into the same chain.
+- **`axle_mutex_destroy` codegen cabling missing.** Runtime FFI
+  + `HirStmtKind::MutexDestroy` variant + codegen lowering all
+  exist ; the cleanup-pass producer side (recognising a binding
+  whose lifetime owns a mutex slot) is the open hook. No user
+  surface today produces such bindings — `synchronized (lock)`
+  operates on stable globals or struct fields, so the runtime
+  registry doesn't grow under current programs. Will require
+  wiring once a stdlib `Mutex<T>` user API lands.
 
 - **Exception payload heap cleanup for subclass layouts > base
   size (sprint-01 MEMORY G-01).** Today every native throw shares
@@ -316,33 +305,6 @@ landing (§11.4).
 
 ## 5. Sema work
 
-### 5.0 `Shared<T>` aliasing — `RefcountInc` on copy
-
-`transforms::drop_insertion` inserts a `RefcountDec` at scope-exit
-for every `HeapShared` binding; codegen branches on the runtime's
-`i32` return to emit the dtor + `axle_shared_free` when the count
-hits zero. The remaining gap is aliasing: `let q = p` on a
-`Shared<T>` binding doesn't yet insert a `RefcountInc` at the
-alias site, so the per-scope dec would drop the count below the
-actual reachable references.
-
-To wire it:
-
-1. Walk every `HirStmtKind::VariableDecl` whose init reads a
-   `HeapShared` binding (Local/Param read on the rhs) and whose
-   `decl.ty` is also `HeapShared`. Insert
-   `HirExprKind::RefcountInc(Local(src))` as a side-effect before
-   the decl (or fold into the init expression).
-2. Same for assignment statements and function-call argument
-   passing where the callee param is `HeapShared`.
-3. `BindingState::LiveShared` is reserved in
-   `checks/ownership/flow/state.rs` for the future link with the
-   flow walker.
-
-Until this lands, aliasing a `Shared<T>` binding triggers a UAF
-at the dec site (count drops to zero while the alias is still
-live). Programs using `Shared<T>` without aliasing are unaffected.
-
 ### 5.1 Module-qualified import access
 
 `use std::math; math::sqrt(2.0)` is rejected — sema only handles
@@ -448,6 +410,42 @@ permanent or doing a stdlib-wide migration to typed widths.
 ---
 
 ## 6. Codegen work
+
+### 6.0 Stdlib bitcode pipeline fixes — **CLOSED (May 2026)**
+
+Phase 1 A-grade migration unblocked. Two bugs found and fixed :
+
+1. **Bitwise / shift width mismatch.** `axle_codegen::hir_codegen::
+   ops::bit` did not reconcile operand widths before emitting
+   `shl` / `ashr` / `and` / `or` / `xor`. With `a : i64` and a
+   small-literal RHS (typed `i32` by sema's default), codegen
+   emitted `shl i64 %0, i32 6` / `and i64 %0, i32 1`. The IR text
+   printer accepted it (verifier short-circuits the width
+   diagnostic), but the bitcode writer encoded mismatched record
+   arities and the reader rejected with `Invalid record (Producer
+   / Reader LLVM 18.1.8)`. Fix : `reconcile_bitop_widths`
+   (`sext` narrow→wide for `and`/`or`/`xor`) and `match_shift_width`
+   (`zext` / `trunc` for shift counts).
+2. **`stdlib.bc` was never linked into user binaries.** The CLI
+   path `compile_hir_to_binary` called `module_to_binary_with_cpu`
+   directly with the user module, never folding in
+   `axle_stdlib::STDLIB_BITCODE`. So Axle-defined non-native fns
+   (added by Phase 1+ migration) produced an unresolved-symbol
+   error at lld time. The `link_with_stdlib` mechanism existed
+   but was test-only. Fix : new `Compiler::with_extra_bitcode`
+   builder method ; CLI's `make_compiler` calls it with
+   `STDLIB_BITCODE` + `RUNTIME_BITCODE`. `compile_hir_to_binary`
+   now `link_in_module`s every extra blob before running the
+   pass pipeline.
+
+Phase 1 modules migrated under this fix : `core/ascii`,
+`text/hashing`, `text/checksum`. End-to-end smoke tests in
+`tests/samples/compile_pass/stdlib/{ascii,checksum,hash_*}_axle.axle`
+all green; FNV-1a / CRC32 / Adler-32 canonical vectors match
+bit-for-bit.
+
+Reproducer kept locally on a scratch branch; do not commit
+broken stdlib state.
 
 ### 6.1 LLVM-EH stricte (re-open when inkwell exposes funclets)
 

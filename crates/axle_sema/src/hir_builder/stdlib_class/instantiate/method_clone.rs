@@ -1,42 +1,95 @@
-//! Per-instantiation method cloning — `ArrayList<i32>.add`'s
-//! signature substituted from `T → i32`, FFI symbol mangled
-//! through `mangle_generic_method` so codegen reaches the right
-//! Rust shim.
+//! Per-instantiation method cloning.
+//!
+//! Two flavours, both reached through [`clone_method_for_instance`]:
+//!
+//! - **Stdlib generic methods** carry the FFI-mangled symbol
+//!   `__axle_stdlib_<stem>_<Class>_<method>` and an empty `native`
+//!   body. We re-mangle the symbol through
+//!   `mangle_generic_method(stem, Class, mono_dims, method)` so
+//!   codegen reaches the right Rust mono shim, and the substituted
+//!   signature is enough — there's no body to walk.
+//!
+//! - **User-defined generic methods** (post-Phase-5) ship a real
+//!   HIR body. The symbol is the unmangled HIR name
+//!   (`Box::__ctor`, `Box.get`, …); we append the mono-dim suffix
+//!   so distinct instantiations don't collide in
+//!   `naming.ids.functions_by_name`, then walk the body through
+//!   [`super::body_subst::BodySubstituter`] to substitute
+//!   `TypeParam(i) → args[i]` and `User(template) → User(instance)`
+//!   throughout.
 
 use crate::hir_builder::ctx::LowerCtx;
-use axle_hir::{HirType, TypeId};
+use axle_hir::visitor::HirVisitMut;
+use axle_hir::{HirFunction, HirType, TypeId};
 
+use super::body_subst::BodySubstituter;
 use super::subst::{remap_user_id, substitute};
 
-/// Clone a template method per-instantiation: signature substituted,
-/// FFI symbol mangled through `mangle_generic_method`, `kind.class`
-/// rebound to the instantiation. Body untouched — native stdlib
-/// methods have none; user-defined generic class bodies are Phase 5.
+/// Per-instantiation context shared by every method clone within
+/// the same `ClassName<T1, T2, ...>` site. Bundles the five
+/// fields that stay invariant across the iteration so
+/// [`clone_method_for_instance`] doesn't drag a seven-arg
+/// positional call through every map closure.
 ///
-/// Returns `None` if the template's FFI symbol can't be parsed
-/// (non-stdlib-mangled name); caller drops silently.
+/// Borrowed lifetimes are kept distinct from `ctx`'s `&mut`
+/// borrow — the struct holds shared refs into the
+/// instantiation-site locals (`name`, `mono_dims`,
+/// `resolved_args`) while sema mutates `ctx.program` per clone.
+pub(super) struct Instantiation<'a> {
+    pub(super) template_class_name: &'a str,
+    pub(super) mono_dims: &'a [&'a str],
+    pub(super) resolved_args: &'a [HirType],
+    pub(super) template_id: TypeId,
+    pub(super) instance_id: TypeId,
+}
+
+/// Clone a template method per-instantiation: signature substituted,
+/// FFI symbol regenerated (mangled for stdlib classes, suffix-mono'd
+/// for user-defined), `kind.class` rebound to the instantiation, and
+/// the body walked with `TypeParam → args[i]` substitution.
 pub(super) fn clone_method_for_instance(
     ctx: &mut LowerCtx,
     template_fid: axle_hir::FunctionId,
-    template_class_name: &str,
-    mono_dims: &[&str],
-    resolved_args: &[HirType],
-    template_id: TypeId,
-    instance_id: TypeId,
+    inst: &Instantiation<'_>,
 ) -> Option<axle_hir::FunctionId> {
-    use axle_hir::HirFunctionKind;
-    let template_fn = ctx.program.functions.get(template_fid.0 as usize)?.clone();
-    let (stem, short_method) = parse_stdlib_method_symbol(&template_fn.name, template_class_name)?;
-    // `mono_dims` come from `mono_dimension_in`, which only ever
-    // yields valid mono dimensions — but a malformed dim degrades to
-    // dropping this method rather than aborting the compiler.
-    let new_symbol = axle_common::abi::stdlib_symbol::mangle_generic_method(
-        &stem,
+    let Instantiation {
         template_class_name,
         mono_dims,
-        &short_method,
-    )
-    .ok()?;
+        resolved_args,
+        template_id,
+        instance_id,
+    } = *inst;
+    use axle_hir::HirFunctionKind;
+    let template_fn = ctx.program.functions.get(template_fid.0 as usize)?.clone();
+
+    // Pick a per-instantiation symbol. Stdlib FFI symbols re-mangle
+    // through `mangle_generic_method` so codegen lands on the right
+    // Rust shim; user-defined symbols (HIR names like `Box.get` /
+    // `Box::__ctor`) substitute the template class name with the
+    // instance's pretty name (`Box<i32>`) so `TypeIndices::compute`
+    // — which keys on `ctor_of(class.name) = "Box<i32>::__ctor"` —
+    // finds the cloned ctor.
+    let instance_pretty_name = match ctx.program.types.get(instance_id.0 as usize) {
+        Some((_, axle_hir::HirTypeDef::Class { name, .. })) => name.clone(),
+        _ => format!("{}<{}>", template_class_name, mono_dims.join(",")),
+    };
+    let new_symbol = if let Some((stem, short_method)) =
+        parse_stdlib_method_symbol(&template_fn.name, template_class_name)
+    {
+        axle_common::abi::stdlib_symbol::mangle_generic_method(
+            &stem,
+            template_class_name,
+            mono_dims,
+            &short_method,
+        )
+        .ok()?
+    } else {
+        rebrand_user_class_symbol(
+            &template_fn.name,
+            template_class_name,
+            &instance_pretty_name,
+        )
+    };
 
     // Rewrite `User(template_id)` → `User(instance_id)` in the
     // signature — the `self` param's type is `User(template_id)`
@@ -62,6 +115,9 @@ pub(super) fn clone_method_for_instance(
             class: instance_id,
             self_param,
         },
+        HirFunctionKind::StaticMethod { .. } => {
+            HirFunctionKind::StaticMethod { class: instance_id }
+        }
         HirFunctionKind::Constructor { self_param, .. } => HirFunctionKind::Constructor {
             class: instance_id,
             self_param,
@@ -73,17 +129,97 @@ pub(super) fn clone_method_for_instance(
         HirFunctionKind::Free => HirFunctionKind::Free,
     };
 
-    let mut new_fn = template_fn.clone();
-    new_fn.name = new_symbol.clone();
-    new_fn.params = new_params;
-    new_fn.return_type = new_return;
-    new_fn.throws = new_throws;
-    new_fn.kind = new_kind;
+    // Build the instantiated function as a single struct literal
+    // so every cloned-from-template field is visible at the call
+    // site. The five fields above (`name`, `kind`, `params`,
+    // `return_type`, `throws`) are the only signature-shape
+    // changes — everything else is intentionally inherited from
+    // the template via `..template_fn.clone()`. The
+    // body-substitution step below rewrites `body` + `locals` in
+    // place; the remaining annotations (`is_async`, `is_native`,
+    // `span`, `fp_mode`, `inline_hint`, `link_name`, plus the
+    // analysis flags `may_throw` / `uses_arena` / `ctor_inits_all`)
+    // do not depend on the type-argument substitution and stay
+    // valid for the clone.
+    let mut new_fn = HirFunction {
+        name: new_symbol.clone(),
+        kind: new_kind,
+        params: new_params,
+        return_type: new_return,
+        throws: new_throws,
+        ..template_fn.clone()
+    };
+
+    // Walk the body and substitute the types every `HirExpr` carries.
+    // Stdlib `native fn` bodies are empty so the walker is a no-op
+    // there; user-declared generic class methods carry real bodies.
+    if !template_fn.is_native {
+        let mut next_id = ctx.next_hir_node_id();
+        let mut subst = BodySubstituter {
+            args: resolved_args,
+            template_id,
+            instance_id,
+            next_node_id: &mut next_id,
+        };
+        subst.visit_block(&mut new_fn.body);
+        // Param / local annotations the visitor doesn't reach —
+        // `HirVisitMut` walks the body's `HirExpr` / `HirStmt`
+        // tree, but `HirLocal` / `HirParameter` live on the
+        // function struct itself and stay frozen. Param types
+        // were already substituted above (`new_params` is built
+        // through `map_ty`); locals carry `ty: HirType` which
+        // would still hold `TypeParam` / `User(template_id)`
+        // entries from the template body and need rewriting too.
+        // No production reader consults `HirLocal.ty` today, but
+        // leaving the stale annotations in place would silently
+        // miscompile any future pass that does (e.g. a
+        // type-driven slot-class refinement keyed on the local's
+        // declared type rather than on its init expression).
+        for p in &mut new_fn.params {
+            p.id = axle_hir::ParamId::new(p.id.0);
+            // type already rewritten above
+        }
+        for l in &mut new_fn.locals {
+            l.ty = subst.rewrite_ty(&l.ty);
+        }
+        // Sync both the live `LowerCtx` counter and its published
+        // snapshot on `HirProgram` so subsequent `alloc_hir_node_id`
+        // calls (whether inside this lowering session or in a later
+        // Phase 2 pass) keep handing out fresh ids past the ones the
+        // body substituter consumed. Writing to `program.next_node_id`
+        // alone would leave the ctx field stale and cause id
+        // collisions on the next clone.
+        ctx.program.next_node_id = next_id;
+        ctx.set_next_hir_node_id(next_id);
+    }
+
     let new_fid = ctx.program.push_function(new_fn);
 
     ctx.naming.ids.insert_function(new_symbol, new_fid);
 
     Some(new_fid)
+}
+
+/// Swap a template class name for an instance pretty-name inside a
+/// user-defined method symbol. Handles the two HIR conventions:
+///
+///   `Box::__ctor` → `Box<i32>::__ctor` (ctors / dtors, `::` separator)
+///   `Box.get`    → `Box<i32>.get`     (methods, `.` separator,
+///                                       `llvm_name` style)
+///
+/// Falls back to suffixing the template name with the mono dims when
+/// neither separator matches — keeps the clone uniquely named so two
+/// instantiations of an exotic HIR shape can still coexist.
+fn rebrand_user_class_symbol(template_name: &str, from: &str, to: &str) -> String {
+    let from_ctor = format!("{}::", from);
+    let from_method = format!("{}.", from);
+    if let Some(rest) = template_name.strip_prefix(&from_ctor) {
+        return format!("{}::{}", to, rest);
+    }
+    if let Some(rest) = template_name.strip_prefix(&from_method) {
+        return format!("{}.{}", to, rest);
+    }
+    format!("{}::<{}>", template_name, to)
 }
 
 /// Parse a stdlib-mangled FFI symbol of the form
@@ -92,8 +228,8 @@ pub(super) fn clone_method_for_instance(
 ///
 /// Symbols that don't follow the shape (free functions, non-stdlib
 /// names, classes whose name happens to share a prefix with the
-/// stem) return `None` — the caller falls back to defaulting that
-/// method on the instantiation.
+/// stem) return `None` — the caller falls back to the user-defined
+/// path (HIR-name suffix).
 fn parse_stdlib_method_symbol(symbol: &str, class_name: &str) -> Option<(String, String)> {
     let after_prefix = symbol.strip_prefix(axle_common::abi::stdlib_symbol::PREFIX)?;
     let class_marker = format!("_{}_", class_name);

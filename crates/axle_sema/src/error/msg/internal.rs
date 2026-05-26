@@ -24,6 +24,42 @@ impl SemanticError {
          the compiled `stdlib_meta.bin` is out of sync with the running \
          compiler. Rebuild the stdlib (clean + rebuild `axle_stdlib`)"
     );
+
+    def_error!(
+        cleanup_local_type_missing(local_id: u32) = E0001,
+        "internal: cleanup pass observed LocalId({local_id}) registered for \
+         scope-exit cleanup but absent from the function's local type table; \
+         the per-function local table fell out of sync with the scope tracker. \
+         This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        drop_insertion_scope_imbalance() = E0001,
+        "internal: drop_insertion observed an empty scope stack at a \
+         pop / last_mut site where one was expected; the per-block push / \
+         pop discipline drifted. This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        stdlib_metadata_missing() = E0001,
+        "internal: StringConcat lowering needs stdlib metadata that was \
+         not injected before sema ran (typically a partial LSP bring-up \
+         path). This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        field_layouts_missing(type_id: u32) = E0001,
+        "internal: type_def lowering observed TypeId({type_id}) without \
+         a registered field layout; preregister_signatures did not run \
+         to completion. This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        pointer_peel_failed() = E0001,
+        "internal: pointer-op lowering received a non-pointer-like \
+         operand at codegen prep time. Sema should have rejected it. \
+         This is a compiler bug — please report it"
+    );
 }
 
 /// Per-kind `pre_pass_missing` label formatters — keep the diagnostic

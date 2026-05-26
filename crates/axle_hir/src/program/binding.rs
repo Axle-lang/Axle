@@ -31,7 +31,7 @@ pub enum SlotClass {
 }
 
 /// One parameter of a function — resolved name, type, ownership, id.
-#[derive(Debug, Clone)]
+#[derive(Debug, Default, Clone)]
 pub struct HirParameter {
     pub id: ParamId,
     pub name: String,
@@ -48,6 +48,29 @@ pub struct HirParameter {
     /// LLVM param attributes without re-deriving the rule from
     /// the `HirType` — "codegen reads, sema decides".
     pub abi_attrs: ParamAbiAttrs,
+}
+
+impl HirParameter {
+    /// Build the implicit `self` parameter for an instance method
+    /// on `class`. Uses [`ParamId::new(0)`] (always the first
+    /// slot), the canonical `SELF_PARAM_NAME`, and
+    /// `OwnershipKind::Borrowed`. Mirrors the spelling sema's HIR
+    /// builder emits, so call sites that need the same shape (the
+    /// preregister-signatures pass, the stdlib synthesiser, ad-hoc
+    /// tests) reach for one constructor instead of redeclaring
+    /// every field. Every field is canonical at this call —
+    /// there's no per-site choice to make, so positional args
+    /// stay readable.
+    pub fn self_param(class: crate::ids::TypeId, span: Span) -> Self {
+        Self {
+            id: ParamId::new(0),
+            name: crate::naming::SELF_PARAM_NAME.to_string(),
+            ty: HirType::User(class),
+            ownership: OwnershipKind::Borrowed,
+            span,
+            ..Default::default()
+        }
+    }
 }
 
 /// LLVM-ABI parameter attribute summary. Sema computes the values
@@ -90,4 +113,32 @@ pub struct HirLocal {
     /// function exit. Populated by
     /// `analysis::ffi_string_ownership::compute`.
     pub owns_ffi_string: bool,
+    /// `Some(N)` when the local was initialised by a `T[N]` /
+    /// `T[N](v)` / `malloc<T>(N)` expression with a constant `N`.
+    /// Codegen uses this to emit typed `[N x T]` GEPs that preserve
+    /// the static size info for LLVM's SCEV / IndVarSimplify.
+    /// Populated by `axle_sema::hir_builder::stmt::var_decl` at
+    /// lowering time. `None` for dynamic / non-array initialisers.
+    pub static_buf_count: Option<u64>,
+    /// `true` when sema has proved every value this local can carry
+    /// is ≥ 0 — typically the induction variable of a `for-of` over
+    /// a non-negative range. Codegen uses this to pick `zext` (vs
+    /// `sext`) when widening the local before a GEP index. Populated
+    /// by `analysis::index_signedness`.
+    pub known_nonneg: bool,
+}
+
+impl Default for HirLocal {
+    fn default() -> Self {
+        Self {
+            id: LocalId::new(0),
+            name: String::new(),
+            ty: HirType::default(),
+            span: Span::dummy(),
+            slot_class: SlotClass::default(),
+            owns_ffi_string: false,
+            static_buf_count: None,
+            known_nonneg: false,
+        }
+    }
 }

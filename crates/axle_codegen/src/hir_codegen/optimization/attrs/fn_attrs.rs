@@ -1,139 +1,39 @@
 //! Function-level LLVM attributes beyond the existing `alwaysinline`.
 //!
-//! Ships the cost-based `inlinehint` deriver: the existing
-//! [`inline_hint::apply_if_trivial`] keeps stamping `alwaysinline`
-//! on the narrow "single-return-leaf" shape, and this module layers
-//! `inlinehint` over the slightly-bigger functions whose bodies are
-//! still short enough that inlining is usually a win. LLVM treats
-//! the attribute as a soft suggestion: it raises the inliner's
-//! threshold at `-O1+` without forcing the call.
+//! Sema's `analysis::inline_decision` stamps `HirFunction::inline_hint`
+//! with one of three variants:
+//!   - `Always`  → `alwaysinline`     (handled by `inline_hint::apply_if_trivial`)
+//!   - `Hint`    → `inlinehint`       (handled here)
+//!   - `None`    → no attribute
 //!
-//! `noinline` is gated on a future `@noinline` HIR annotation. The
-//! plumbing is here as a stub so the call site in
-//! `functions::declare` doesn't churn when the annotation lands.
-//!
-//! `cold` / `hot` and `willreturn` / `mustprogress` come from
-//! analyses that ship later — left out of this commit on purpose.
-//!
-//! [`inline_hint::apply_if_trivial`]: super::super::inline_hint::apply_if_trivial
+//! This module's sole job is to translate the `Hint` variant into the
+//! LLVM enum attribute. The two-detector duplication that previously
+//! lived here (`is_trivial_single_return` + `body_stmt_count`) is
+//! gone — sema owns the decision.
 
 use crate::hir_codegen::ctx::attr;
-use axle_hir::{HirBlock, HirFunction, HirStmt, HirStmtKind};
+use axle_hir::{HirFunction, InlineHint};
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
 
-/// Body-statement count above which `inlinehint` is **not** emitted.
-/// Picked at the low end of clang's typical "small function" range —
-/// generous enough to cover the bulk of getters / one-liners /
-/// short helpers, conservative enough that LLVM's own cost model
-/// picks up the slack on bigger bodies.
-const INLINE_HINT_STMT_THRESHOLD: usize = 5;
-
-/// Apply `inlinehint` (and, in the future, `noinline`) when the
-/// function body matches the corresponding heuristic.
-///
-/// No-op for native / async / trivial functions:
-///   - native bodies are FFI declarations, no body to inline;
-///   - async lowerings are state machines whose hot path lives in
-///     the resume thunk, not the entry function;
-///   - trivial functions already carry `alwaysinline` (a strict
-///     superset of `inlinehint`).
+/// Translate the sema-stamped [`InlineHint::Hint`] variant into the
+/// LLVM `inlinehint` enum attribute. `Always` and `None` are
+/// handled elsewhere (resp. `inline_hint::apply_if_trivial` and
+/// the empty-stamp short-circuit).
 pub(in crate::hir_codegen) fn apply<'ctx>(
     context: &'ctx Context,
     llvm_fn: FunctionValue<'ctx>,
     f: &HirFunction,
 ) {
-    if f.is_native || f.is_async {
-        return;
-    }
-    if is_trivial_single_return(&f.body) {
-        // `alwaysinline` already lives there; `inlinehint` would be
-        // redundant + potentially confuse the inliner cost model.
-        return;
-    }
-    if body_stmt_count(&f.body) <= INLINE_HINT_STMT_THRESHOLD {
+    if matches!(f.inline_hint, InlineHint::Hint) {
         attr::api::add_fn_enum(context, llvm_fn, attr::names::FN_INLINEHINT);
     }
 }
 
-/// Mirror of `inline_hint::is_trivial`'s shape detector — kept local
-/// to avoid pulling that whole module into a public surface for one
-/// predicate. The two heuristics MUST agree on what "trivial" means
-/// so we don't both stamp `alwaysinline` and `inlinehint` on the
-/// same fn.
-fn is_trivial_single_return(body: &HirBlock) -> bool {
-    if body.stmts.len() != 1 || body.result.is_some() {
-        return false;
-    }
-    matches!(
-        &body.stmts[0],
-        HirStmt {
-            kind: HirStmtKind::Return(Some(_)),
-            ..
-        }
-    )
-}
-
-/// Approximate body size — top-level statements only. A nested block
-/// counts as one statement; recursing inside would mis-classify
-/// short outer bodies whose inner block is large. A proper LLVM
-/// instruction-count cost model is the long-term replacement.
-fn body_stmt_count(body: &HirBlock) -> usize {
-    body.stmts.len() + usize::from(body.result.is_some())
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType};
-
-    fn empty_block() -> HirBlock {
-        HirBlock::new(Vec::new(), Span::dummy())
-    }
-
-    fn one_stmt_block() -> HirBlock {
-        let expr = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::IntLiteral(1),
-        );
-        HirBlock::new(
-            vec![HirStmt::new(HirStmtKind::Return(Some(expr)), Span::dummy())],
-            Span::dummy(),
-        )
-    }
-
-    fn n_stmt_block(n: usize) -> HirBlock {
-        let stmts: Vec<HirStmt> = (0..n)
-            .map(|i| {
-                let e = HirExpr::new(
-                    HirNodeId::new(i as u32),
-                    Span::dummy(),
-                    HirType::I32,
-                    HirExprKind::IntLiteral(i as i64),
-                );
-                HirStmt::new(HirStmtKind::Expression(e), Span::dummy())
-            })
-            .collect();
-        HirBlock::new(stmts, Span::dummy())
-    }
-
-    #[test]
-    fn trivial_single_return_detected() {
-        assert!(is_trivial_single_return(&one_stmt_block()));
-    }
-
-    #[test]
-    fn empty_body_not_trivial() {
-        assert!(!is_trivial_single_return(&empty_block()));
-    }
-
-    #[test]
-    fn body_stmt_count_basic() {
-        assert_eq!(body_stmt_count(&empty_block()), 0);
-        assert_eq!(body_stmt_count(&one_stmt_block()), 1);
-        assert_eq!(body_stmt_count(&n_stmt_block(4)), 4);
-    }
+    // The two detectors that lived here moved to sema's
+    // `analysis::inline_decision`; their unit tests live with the
+    // decision logic. The remaining `apply` is a one-line
+    // attribute-translation and doesn't need its own fixture.
 }

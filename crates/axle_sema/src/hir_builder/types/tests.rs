@@ -33,10 +33,19 @@ fn primitives_map_one_to_one() {
 }
 
 #[test]
-fn pointer_becomes_heap_owned() {
+fn pointer_becomes_raw_ptr() {
+    // `AxleType::Pointer` maps to `HirType::Ptr` (raw libc-style
+    // pointer). Both `ptr` (opaque) and `ptr<T>` (typed) lower to
+    // opaque LLVM `ptr` in codegen ; sema-side typing only.
     let mut c = ctx();
-    let resolved = resolve_type(&mut c, &AxleType::Pointer(Box::new(AxleType::I32)), sp());
-    assert_eq!(resolved, HirType::HeapOwned(Box::new(HirType::I32)));
+    let typed = resolve_type(
+        &mut c,
+        &AxleType::Pointer(Some(Box::new(AxleType::I32))),
+        sp(),
+    );
+    assert_eq!(typed, HirType::Ptr(Some(Box::new(HirType::I32))));
+    let opaque = resolve_type(&mut c, &AxleType::Pointer(None), sp());
+    assert_eq!(opaque, HirType::Ptr(None));
 }
 
 #[test]

@@ -33,7 +33,7 @@ use crate::labels::LL_ARENA_RESET_CALL;
 /// this into a no-arg reset plus three IR-side stores, which left
 /// a window where a non-codegen caller of `axle_arena_reset` could
 /// leave a stale cursor and produce a use-after-free on the next
-/// allocation (see review S1-003).
+/// allocation.
 ///
 /// When no `ArenaAlloc` was emitted in this module the lazy
 /// globals haven't been created; we pass null and the runtime

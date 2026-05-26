@@ -46,7 +46,7 @@ pub(in crate::hir_codegen) fn add_fn_allocsize<'ctx>(
     elt_size_arg: u32,
     num_elts_arg: Option<u32>,
 ) {
-    let kind = Attribute::get_named_enum_kind_id("allocsize");
+    let kind = Attribute::get_named_enum_kind_id(super::names::FN_ALLOCSIZE);
     debug_assert!(kind != 0, "LLVM build does not expose `allocsize`");
     if kind == 0 {
         return;

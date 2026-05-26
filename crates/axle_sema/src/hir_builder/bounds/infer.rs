@@ -190,6 +190,7 @@ mod tests {
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
             }),
         );
         // 2 + 3 = exact 5 → [5, 6[
@@ -214,6 +215,7 @@ mod tests {
                 op: ArithOp::Add,
                 lhs: Box::new(local),
                 rhs: Box::new(lit(1)),
+                unified_ty: HirType::I32,
             }),
         );
         assert_eq!(infer_range(&add, &s), IntRange::unknown());

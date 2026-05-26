@@ -47,14 +47,30 @@ pub(crate) fn refcount_inc(ctx: &mut LowerCtx, operand: &AstExpression, span: Sp
     // on the shared-alloc side only).
     check_heap_shared(ctx, &inner.ty, span);
     let ty = inner.ty.clone();
-    ctx.make_expr(span, ty, HirExprKind::RefcountInc(Box::new(inner)))
+    let class_id = ty.peel_class_id();
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::RefcountInc {
+            class_id,
+            inner: Box::new(inner),
+        },
+    )
 }
 
 pub(crate) fn refcount_dec(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
     check_heap_shared(ctx, &inner.ty, span);
     let ty = inner.ty.clone();
-    ctx.make_expr(span, ty, HirExprKind::RefcountDec(Box::new(inner)))
+    let class_id = ty.peel_class_id();
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::RefcountDec {
+            class_id,
+            inner: Box::new(inner),
+        },
+    )
 }
 
 fn check_heap_shared(ctx: &mut LowerCtx, ty: &HirType, span: Span) {

@@ -1,11 +1,10 @@
 //! Compact, indented pretty-printer for an [`HirProgram`].
 //!
-//! Replaces the `format!("{:#?}", hir)` dump the CLI used to emit
-//! for `--emit=hir`. The `Debug` impl produces 10× more lines than
-//! the structural shape warrants (one line per field, per node);
-//! this printer keeps one line per statement / expression and
-//! reuses [`super::pretty_type`] so types read as `Point*` instead
-//! of `HeapOwned(User(TypeId(3)))`.
+//! Drives `--emit=hir`. A `Debug` dump of the HIR is ten times
+//! longer than the structural shape warrants (one line per field
+//! per node); this printer keeps one line per statement /
+//! expression and reuses [`super::pretty_type`] so types read as
+//! `Point*` instead of `HeapOwned(User(TypeId(3)))`.
 //!
 //! Split into:
 //! - this file: program-level entry + type-def + function shape.
@@ -245,7 +244,7 @@ mod tests {
     use axle_hir::{
         ArithOp, FunctionId, HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction,
         HirFunctionKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-        HirVariableDecl, InlineHint, LocalId, ParamId, SlotClass,
+        HirVariableDecl, LocalId, ParamId,
     };
 
     fn lit(v: i64) -> HirExpr {
@@ -302,23 +301,12 @@ mod tests {
                 ty: HirType::I32,
                 ownership: axle_common::OwnershipKind::Borrowed,
                 span: Span::dummy(),
-                noalias: false,
-                slot_class: SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                ..Default::default()
             }],
             return_type: HirType::I32,
             body,
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: InlineHint::None,
+            ..Default::default()
         };
         p.push_function(f);
         let out = pretty_hir(&p);
@@ -340,6 +328,7 @@ mod tests {
                 op: ArithOp::Add,
                 lhs: Box::new(local_read(0)),
                 rhs: Box::new(lit(1)),
+                unified_ty: HirType::I32,
             }),
         );
         assert_eq!(expr_to_str(&p, &e), "(local#0 + 1)");

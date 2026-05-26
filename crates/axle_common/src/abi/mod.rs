@@ -1,0 +1,64 @@
+//! Axle Runtime ABI — Centralized function symbols and names.
+//!
+//! Defines all function names and LLVM symbols used in the Axle runtime,
+//! ensuring consistency between:
+//! - Axle-visible names (map keys in codegen)
+//! - LLVM symbol names (what the linker resolves)
+//! - C runtime implementations (in axle_runtime and standard C library)
+//!
+//! ## `fn_name::*` vs `symbol::*` asymmetry
+//!
+//! The two modules deliberately don't have identical entries:
+//!
+//! - `fn_name::*` covers names sema reasons about (HashMap keys,
+//!   builtin dispatch, `throws`-clause matching). Includes
+//!   builtins (`PRINT`, `PRINTLN`) and the program entry-point
+//!   (`MAIN`) that have no extern decl.
+//! - `symbol::*` covers names codegen emits as LLVM externs. The
+//!   stdlib-mangled set lives in `stdlib_symbol::*` instead so
+//!   the mod-path → symbol rule has exactly one definition.
+//!
+//! Entries unique to `symbol::*` (CALLOC, SPAWN_I64, AWAIT_I64,
+//! RAW_ALLOC, RAW_FREE, SPAWN_THUNK_PREFIX) are codegen-only
+//! lowering details with no sema-side reference. Entries unique
+//! to `fn_name::*` (`PRINT`, `PRINTLN`, `MAIN`, internal-mangled
+//! `*_INTERNAL`, `ARRAY_INDEX_GET/SET`, `RANGE_EXCLUSIVE/INCLUSIVE`)
+//! are dispatched in-line by codegen or routed through
+//! `stdlib_symbol::mangle`.
+//!
+//! Same-name entries in both modules with **different values**
+//! (e.g. `fn_name::EXIT = "exit"` vs `symbol::EXIT = "__axle_exit"`)
+//! capture the user-facing → mangled mapping the codegen extern
+//! emission applies.
+
+pub mod fn_name;
+pub mod libraries;
+pub mod loop_hints;
+pub mod mod_path;
+pub mod printf_spec;
+pub mod runtime_fn;
+pub mod runtime_symbol;
+pub mod stdlib_naming;
+/// Stdlib FFI symbol mangling — single source of truth for the
+/// `__axle_stdlib_*` names produced by
+/// `crates/axle_stdlib/native/*.rs` and consumed by
+/// `axle_codegen::hir_codegen`.
+///
+/// Mangling rule: `__axle_stdlib_{module_flat}_{symbol_flat}` where
+/// `module_flat` is the `"std/…"` path with `/` → `_` and lowercased,
+/// and `symbol_flat` is the Axle symbol path with `.` → `_` and the
+/// original casing preserved.
+///
+/// Only the prefix is exposed as a constant — every other name is
+/// built at the call site via [`mangle`] / [`mangle_method`] so the
+/// rule has exactly one definition in the codebase.
+pub mod stdlib_symbol;
+pub mod stdlib_text;
+pub mod symbol;
+pub mod symbol_dispatch;
+
+// Preserve the pre-split flat path:
+//   axle_common::abi::ParamTy / ReturnTy / RuntimeFnDef
+//   axle_common::abi::RUNTIME_FUNCTIONS
+//   axle_common::abi::resolve_symbol
+pub use runtime_fn::*;

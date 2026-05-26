@@ -27,6 +27,17 @@ pub(crate) fn method_call(
     // routes through codegen's typed-variadic dispatch instead of
     // per-overload FFI symbols.
     if let ExpressionKind::Identifier(name) = &object.kind {
+        // `Shared::wrap(x)` / `Shared::try_unwrap(s)` are compiler
+        // intrinsics that move ownership across the `own ↔
+        // Shared<T>` boundary. They lower to dedicated HIR variants
+        // — codegen turns them into `axle_shared_alloc` + memcpy +
+        // `libc::free` (wrap) and speculative
+        // `axle_refcount_decrement` + diamond (try_unwrap).
+        if name == "Shared" {
+            if let Some(call) = shared_transition_call(ctx, method, args, span) {
+                return call;
+            }
+        }
         if ctx.stdlib_meta.prelude.builtin_classes.contains_key(name) {
             if let Some(id) = axle_hir::builtins::id_for_method(method) {
                 let hir_args: Vec<HirExpr> =
@@ -85,14 +96,29 @@ pub(crate) fn method_call(
     // the derived class inherits without overriding.
     // Convert args first so overload resolution can match on
     // their HIR types.
-    let prelim_args: Vec<HirExpr> = std::iter::once(receiver.clone())
-        .chain(args.iter().map(|a| convert_expression(ctx, a)))
-        .collect();
-    let resolution =
-        crate::hir_builder::expr::access::receiver_type_id(&receiver.ty).and_then(|id| {
-            resolve_overload(ctx, id, method, &prelim_args)
-                .or_else(|| resolve_method(ctx, id, method))
-        });
+    let user_hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    let resolution = receiver.ty.peel_class_id().and_then(|id| {
+        resolve_overload(ctx, id, method, id, &user_hir_args)
+            .or_else(|| resolve_method(ctx, id, method))
+    });
+    // Rebuild the full arg list now that resolution has decided
+    // which method this is. Instance methods get the receiver
+    // prepended; static methods (rare on a value receiver — would
+    // mean the user wrote `value.staticMethod()` — accept it the
+    // same way `ClassName.staticMethod()` does) just take the
+    // user args.
+    let is_static = resolution
+        .as_ref()
+        .and_then(|(_, _, fn_id)| ctx.program.functions.get(fn_id.0 as usize))
+        .map(|f| f.kind.is_static_method())
+        .unwrap_or(false);
+    let prelim_args: Vec<HirExpr> = if is_static {
+        user_hir_args
+    } else {
+        std::iter::once(receiver.clone())
+            .chain(user_hir_args)
+            .collect()
+    };
     let (class, method_id, fn_id) = match resolution {
         Some(r) => r,
         None => {
@@ -138,6 +164,66 @@ pub(crate) fn method_call(
 /// handles the rest. Allocation is cheap (an i32 handle) and the
 /// underlying class methods (e.g. `Console`) ignore the handle
 /// since they act on process-wide stdio state.
+/// Compiler-intrinsic dispatch for `Shared::wrap(x)` and
+/// `Shared::try_unwrap(s)`. Both move ownership across the `own
+/// ↔ Shared<T>` boundary. Returns `Some(expr)` when the
+/// (method, args) shape matches ; `None` when sema should fall
+/// through to the regular static-method path (no `Shared` class
+/// exists in the user table today, so a `None` would surface as
+/// a `method_not_found` diagnostic — letting that happen rather
+/// than recognising a bogus shape silently).
+fn shared_transition_call(
+    ctx: &mut LowerCtx,
+    method: &str,
+    args: &[AstExpression],
+    span: Span,
+) -> Option<HirExpr> {
+    match method {
+        "wrap" => {
+            if args.len() != 1 {
+                ctx.err(SemanticError::shared_wrap_arity(args.len(), span));
+                ctx.walk_args_for_errors(args);
+                return Some(ctx.make_error(span, HirType::Unit));
+            }
+            let inner = convert_expression(ctx, &args[0]);
+            // The wrapped payload's element type is the operand's
+            // type — sema validates that the operand is actually
+            // `own T` (i.e. `HeapOwned(T)`) further down the
+            // ownership walker. The result type is `Shared<T>` =
+            // `HeapShared(T)`.
+            let elem_ty = match &inner.ty {
+                HirType::HeapOwned(inner_ty) => (**inner_ty).clone(),
+                // The walker will surface a typed diagnostic ; for
+                // the HIR we still produce a Shared<T> wrapper
+                // around the operand's surface type so downstream
+                // typechecks see a coherent shape.
+                other => other.clone(),
+            };
+            let result_ty = HirType::HeapShared(Box::new(elem_ty));
+            Some(ctx.make_expr(span, result_ty, HirExprKind::ShareOwned(Box::new(inner))))
+        }
+        "try_unwrap" => {
+            if args.len() != 1 {
+                ctx.err(SemanticError::shared_try_unwrap_arity(args.len(), span));
+                ctx.walk_args_for_errors(args);
+                return Some(ctx.make_error(span, HirType::Unit));
+            }
+            let inner = convert_expression(ctx, &args[0]);
+            let owned_ty = match &inner.ty {
+                HirType::HeapShared(inner_ty) => (**inner_ty).clone(),
+                other => other.clone(),
+            };
+            let result_ty = HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(owned_ty))));
+            Some(ctx.make_expr(
+                span,
+                result_ty,
+                HirExprKind::TryUnwrapShared(Box::new(inner)),
+            ))
+        }
+        _ => None,
+    }
+}
+
 fn static_method_call(
     ctx: &mut LowerCtx,
     class_id: TypeId,
@@ -145,23 +231,13 @@ fn static_method_call(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    // Synthesised receiver : `new ClassName()` — a zero-arg ctor
-    // call typed as `User(class_id)`. Real allocation; the class
-    // is expected to have a zero-arg constructor so the call-site
-    // cost is one handle table entry.
-    let receiver = ctx.make_expr(
-        span,
-        HirType::User(class_id),
-        HirExprKind::HeapAlloc(axle_hir::HirAllocation {
-            ty: class_id,
-            args: Vec::new(),
-        }),
-    );
-    let prelim_args: Vec<HirExpr> = std::iter::once(receiver)
-        .chain(args.iter().map(|a| convert_expression(ctx, a)))
-        .collect();
+    // Convert user args first — they are the same in both the
+    // static and the instance dispatch shapes. Receiver synthesis
+    // only happens once we know the resolved method is an instance
+    // method (`StaticMethod` kinds skip it entirely).
+    let user_hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
 
-    let resolution = resolve_overload(ctx, class_id, method, &prelim_args)
+    let resolution = resolve_overload(ctx, class_id, method, class_id, &user_hir_args)
         .or_else(|| resolve_method(ctx, class_id, method));
     let (class, method_id, fn_id) = match resolution {
         Some(r) => r,
@@ -172,8 +248,33 @@ fn static_method_call(
             return ctx.make_error(span, HirType::Unit);
         }
     };
+    let is_static = ctx
+        .program
+        .functions
+        .get(fn_id.0 as usize)
+        .map(|f| f.kind.is_static_method())
+        .unwrap_or(false);
     let ty = fn_return_type(ctx, fn_id);
-    let mut hir_args = prelim_args;
+    let mut hir_args = if is_static {
+        // `static fn` — no implicit receiver. The Call's args are
+        // exactly the user args, matching the FFI / Axle signature.
+        user_hir_args
+    } else {
+        // Instance method — synthesise `new ClassName()` as the
+        // receiver. Real allocation; the class is expected to have
+        // a zero-arg constructor so the call-site cost is one
+        // handle table entry.
+        let receiver = ctx.make_expr(
+            span,
+            HirType::User(class_id),
+            HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+                ty: class_id,
+                args: Vec::new(),
+                strategy: axle_hir::HirAllocStrategy::default(),
+            }),
+        );
+        std::iter::once(receiver).chain(user_hir_args).collect()
+    };
     check_call_signature(ctx, fn_id, &mut hir_args, span);
     ctx.make_expr(
         span,
@@ -227,15 +328,24 @@ fn resolve_method(
 
 /// Resolve a method on `class` by name AND user-arg types. Walks
 /// the inheritance chain. Returns the unique overload whose
-/// non-`self` parameter types match the supplied `args`. When
-/// multiple overloads match we pick the first (no ambiguity
-/// detection yet) ; when none match the caller falls back to
-/// `resolve_method` for a generic "method not found" diagnostic.
+/// user-visible parameter types match the supplied `user_args`
+/// (the args excluding the implicit receiver — uniform for both
+/// static and instance methods). When multiple overloads match
+/// we pick the first (no ambiguity detection yet) ; when none
+/// match the caller falls back to `resolve_method` for a generic
+/// "method not found" diagnostic.
+///
+/// `receiver_class` is the user-typed class identifier from the
+/// call site (`ClassName.method(...)`); it is the slack-match
+/// fallback for non-static methods whose declared `self`
+/// parameter type may not be `User(class)` exactly after generic
+/// instantiation.
 fn resolve_overload(
     ctx: &LowerCtx,
     class: TypeId,
     method: &str,
-    args: &[HirExpr],
+    receiver_class: TypeId,
+    user_args: &[HirExpr],
 ) -> Option<(TypeId, MethodId, FunctionId)> {
     if let Some(entries) = ctx
         .naming
@@ -245,7 +355,7 @@ fn resolve_overload(
         .and_then(|m| m.get(method))
     {
         for entry in entries {
-            if method_matches_args(ctx, entry.function, args) {
+            if method_matches_args(ctx, entry.function, receiver_class, user_args) {
                 return Some((class, entry.method, entry.function));
             }
         }
@@ -258,27 +368,41 @@ fn resolve_overload(
             axle_hir::HirTypeDef::Class { base, .. } => *base,
             _ => None,
         })?;
-    resolve_overload(ctx, base, method, args)
+    resolve_overload(ctx, base, method, receiver_class, user_args)
 }
 
 /// Compare the user-visible parameter types of `fn_id` against
-/// `args` (the args excluding the implicit `self` receiver) to
-/// decide if the overload is compatible. Compatibility is "exact
-/// match" today — a future pass adds widening (i32 → i64,
-/// implicit string coercion) here.
-fn method_matches_args(ctx: &LowerCtx, fn_id: FunctionId, args: &[HirExpr]) -> bool {
+/// `user_args` (the call-site args, excluding any implicit
+/// receiver). For instance methods, `func.params[0]` is the
+/// `self` receiver — checked separately against `receiver_class`
+/// — and the user-visible params start at index 1. For static
+/// methods, every entry in `func.params` is a user param, so the
+/// receiver-skip is unnecessary. Compatibility is "exact match"
+/// today — a future pass adds widening (i32 → i64, implicit
+/// string coercion) here.
+fn method_matches_args(
+    ctx: &LowerCtx,
+    fn_id: FunctionId,
+    _receiver_class: TypeId,
+    user_args: &[HirExpr],
+) -> bool {
     let Some(func) = ctx.program.functions.get(fn_id.0 as usize) else {
         return false;
     };
-    // `func.params[0]` is the implicit receiver — skip it; user-
-    // visible params start at index 1.
-    let user_params: Vec<&HirType> = func.params.iter().skip(1).map(|p| &p.ty).collect();
-    if user_params.len() != args.len().saturating_sub(1) {
+    // Instance methods carry `self` as `func.params[0]`; static
+    // methods (or `Free`) don't. The receiver itself is implicit
+    // at the call site for both shapes (the call-site dispatch
+    // synthesises one when needed), so we only compare the user-
+    // visible params against the user-visible args here. The
+    // owning class has already filtered the candidate set through
+    // the `method_tables` lookup keyed by `class`, so we don't
+    // need to re-validate the receiver type here.
+    let skip = if func.kind.is_static_method() { 0 } else { 1 };
+    let user_params: Vec<&HirType> = func.params.iter().skip(skip).map(|p| &p.ty).collect();
+    if user_params.len() != user_args.len() {
         return false;
     }
-    // `args[0]` is the (synthesised or real) receiver, also
-    // skipped here.
-    for (param_ty, arg) in user_params.iter().zip(args.iter().skip(1)) {
+    for (param_ty, arg) in user_params.iter().zip(user_args.iter()) {
         if !types_compatible(param_ty, &arg.ty) {
             return false;
         }

@@ -1,0 +1,120 @@
+//! FFI symbol names for the primitive-receiver method dispatch
+//! (`"abc".length()` / `42.toString()` etc.).
+//!
+//! `axle/text/text.axle` declares each as `native fn __stringX` /
+//! `native fn __<ty>ToString` ; sema's
+//! `expr::dispatch::calls::primitives` maps the Axle method name
+//! (`"length"`, `"byteAt"`, `"toString"`) to the right symbol
+//! through these constants. Single source of truth so a new
+//! spelling lives in exactly one place across the codebase.
+
+// ── String: length / emptiness ──────────────────────────────
+pub const STRING_LENGTH: &str = "__stringLength";
+pub const STRING_IS_EMPTY: &str = "__stringIsEmpty";
+pub const STRING_IS_BLANK: &str = "__stringIsBlank";
+
+// ── String: slicing ─────────────────────────────────────────
+pub const STRING_SUBSTRING: &str = "__stringSubstring";
+pub const STRING_SUBSTRING_FROM: &str = "__stringSubstringFrom";
+
+// ── String: whitespace / case ───────────────────────────────
+pub const STRING_TRIM: &str = "__stringTrim";
+pub const STRING_TRIM_START: &str = "__stringTrimStart";
+pub const STRING_TRIM_END: &str = "__stringTrimEnd";
+pub const STRING_TO_LOWER_CASE: &str = "__stringToLowerCase";
+pub const STRING_TO_UPPER_CASE: &str = "__stringToUpperCase";
+
+// ── String: search ──────────────────────────────────────────
+pub const STRING_STARTS_WITH: &str = "__stringStartsWith";
+pub const STRING_ENDS_WITH: &str = "__stringEndsWith";
+pub const STRING_CONTAINS: &str = "__stringContains";
+pub const STRING_INDEX_OF: &str = "__stringIndexOf";
+pub const STRING_LAST_INDEX_OF: &str = "__stringLastIndexOf";
+
+// ── String: transformation ──────────────────────────────────
+pub const STRING_REPLACE: &str = "__stringReplace";
+pub const STRING_REPEAT: &str = "__stringRepeat";
+pub const STRING_CONCAT: &str = "__stringConcat";
+pub const STRING_REVERSE: &str = "__stringReverse";
+
+// ── String: comparison ──────────────────────────────────────
+pub const STRING_EQUALS: &str = "__stringEquals";
+pub const STRING_EQUALS_IGNORE_CASE: &str = "__stringEqualsIgnoreCase";
+pub const STRING_COMPARE: &str = "__stringCompare";
+
+// ── String: character / byte access ─────────────────────────
+pub const STRING_CHAR_AT: &str = "__stringCharAt";
+/// Byte-offset indexer (returns 0..255 or -1 on OOB). Distinct
+/// from `STRING_CHAR_AT` which walks codepoints — `byteAt` is the
+/// hand-rolled-parser primitive for CSV / JSON / base64 / checksum
+/// scanning the raw UTF-8 buffer.
+pub const STRING_BYTE_AT: &str = "__stringByteAt";
+
+// ── String: padding ─────────────────────────────────────────
+pub const STRING_PAD_START: &str = "__stringPadStart";
+pub const STRING_PAD_END: &str = "__stringPadEnd";
+
+// ── String: hash ────────────────────────────────────────────
+pub const STRING_HASH_CODE: &str = "__stringHashCode";
+
+// ── Numeric .toString() entries ─────────────────────────────
+//
+// Routed by `try_numeric_method` for `i32 / i64 / f64 / bool`
+// receivers. Each lowers to a `native fn __<ty>ToString` declared
+// in `axle/text/text.axle`.
+pub const I32_TO_STRING: &str = "__i32ToString";
+pub const I64_TO_STRING: &str = "__i64ToString";
+pub const F64_TO_STRING: &str = "__f64ToString";
+pub const BOOL_TO_STRING: &str = "__boolToString";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every constant carries the `__` internal-prefix the stdlib
+    /// reserves for non-user-visible symbols, so user code calling
+    /// e.g. `stringLength(s)` directly surfaces as
+    /// `E0002 Undefined function`.
+    #[test]
+    fn every_symbol_carries_internal_prefix() {
+        for s in [
+            STRING_LENGTH,
+            STRING_IS_EMPTY,
+            STRING_IS_BLANK,
+            STRING_SUBSTRING,
+            STRING_SUBSTRING_FROM,
+            STRING_TRIM,
+            STRING_TRIM_START,
+            STRING_TRIM_END,
+            STRING_TO_LOWER_CASE,
+            STRING_TO_UPPER_CASE,
+            STRING_STARTS_WITH,
+            STRING_ENDS_WITH,
+            STRING_CONTAINS,
+            STRING_INDEX_OF,
+            STRING_LAST_INDEX_OF,
+            STRING_REPLACE,
+            STRING_REPEAT,
+            STRING_CONCAT,
+            STRING_REVERSE,
+            STRING_EQUALS,
+            STRING_EQUALS_IGNORE_CASE,
+            STRING_COMPARE,
+            STRING_CHAR_AT,
+            STRING_BYTE_AT,
+            STRING_PAD_START,
+            STRING_PAD_END,
+            STRING_HASH_CODE,
+            I32_TO_STRING,
+            I64_TO_STRING,
+            F64_TO_STRING,
+            BOOL_TO_STRING,
+        ] {
+            assert!(
+                s.starts_with("__"),
+                "symbol must use internal prefix: {}",
+                s
+            );
+        }
+    }
+}

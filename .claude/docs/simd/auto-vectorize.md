@@ -26,9 +26,12 @@ for (i of 0..n) {
 
 Forces LLVM to unroll the loop by 4. Emits `!llvm.loop.unroll.count = 4`.
 
-## Auto-hint heuristics (codegen)
+## Auto-hint heuristics
 
-If the user doesn't write an annotation, codegen [`../codegen/lowering/auto-hint.md`](../codegen/lowering/auto-hint.md) fills a hint per the `LoopShape` ([`../sema/analyses/shape.md`](../sema/analyses/shape.md)).
+If the user doesn't write an annotation, sema's `analysis::loop_unroll`
+([`../sema/analyses/lowering-stamps.md`](../sema/analyses/lowering-stamps.md))
+stamps a `LoopUnrollDirective` on the loop ; codegen reads the variant
+at the latch and translates it to `!llvm.loop.*` metadata.
 
 - **Affine** + small body → vectorize.enable + unroll
 - **Nested** → outer unroll.disable + inner vectorize
@@ -48,4 +51,4 @@ See [`target-features.md`](target-features.md).
 
 - [`vec-types.md`](vec-types.md) — manual vec types
 - [`builtins.md`](builtins.md) — manual SIMD
-- [`../codegen/lowering/auto-hint.md`](../codegen/lowering/auto-hint.md) — codegen heuristics
+- [`../sema/analyses/lowering-stamps.md`](../sema/analyses/lowering-stamps.md) — `loop_unroll` directive stamp

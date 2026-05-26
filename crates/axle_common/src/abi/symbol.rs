@@ -1,0 +1,177 @@
+//! LLVM symbol names (what the linker resolves to C implementations).
+//!
+//! Standard C functions use their standard names (malloc, free, etc.).
+//! Axle-specific functions are prefixed with `__axle_` to avoid collisions.
+
+// Standard C library symbols (use standard names)
+pub const MALLOC: &str = "malloc";
+pub const CALLOC: &str = "calloc";
+pub const FREE: &str = "free";
+pub const MEMCPY: &str = "memcpy";
+pub const MEMSET: &str = "memset";
+
+// Axle printf variants (also standard names, just typed versions)
+pub const PRINTF_0: &str = "axle_printf_0";
+pub const PRINTF_S: &str = "axle_printf_s";
+pub const PRINTF_D: &str = "axle_printf_d";
+pub const PRINTF_LD: &str = "axle_printf_ld";
+pub const PRINTF_F: &str = "axle_printf_f";
+
+// Axle runtime functions (prefixed with __axle_ to avoid collisions)
+pub const EXIT: &str = "__axle_exit";
+pub const SLEEP: &str = "__axle_sleep";
+pub const NOW: &str = "__axle_now";
+
+// Concurrency functions
+pub const SPAWN: &str = "__axle_spawn";
+pub const FUTURE_GET: &str = "__axle_future_get";
+
+// Exception functions
+pub const THROW: &str = "__axle_throw";
+
+// String functions
+pub const STRING_CONCAT: &str = "axle_string_concat";
+pub const I64_TO_STRING: &str = "axle_i64_to_string";
+pub const F64_TO_STRING: &str = "axle_f64_to_string";
+pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
+pub const CHAR_TO_STRING: &str = "axle_char_to_string";
+
+// Aligned heap allocator for arrays whose statically-known size
+// is at least `HUGE_PAGE_MIN_BYTES`. Codegen emits a call to
+// these instead of plain `malloc` / `calloc` so the runtime can
+// route through `mmap(MAP_ANONYMOUS)` with `MADV_HUGEPAGE` on
+// Linux, getting page-aligned regions the kernel will actually
+// promote to 2 MiB huge pages on first touch. Drops the
+// page-fault count on a 40 Mo allocation from ~10000 4 KiB
+// faults to ~20 huge-page faults — the dominant wall-clock
+// delta on the `intensive.axle` bench under Linux i9. On
+// Windows / macOS the runtime falls through to libc.
+pub const HUGE_ALLOC: &str = "__axle_runtime_huge_alloc";
+pub const HUGE_CALLOC: &str = "__axle_runtime_huge_calloc";
+/// Re-export of the canonical huge-page threshold so call sites
+/// that pull in the ABI module can read it without touching
+/// `axle_common::limits` separately. Source of truth lives in
+/// [`crate::limits::HUGE_PAGE_MIN_BYTES`].
+pub use crate::limits::HUGE_PAGE_MIN_BYTES;
+
+// Memory/ownership functions
+pub const ARENA_ALLOCATE: &str = "axle_arena_allocate";
+pub const ARENA_RESET: &str = "axle_arena_reset";
+/// Slow-path entry point — called by the inlined IR fast path
+/// when the active chunk doesn't have room (or hasn't been
+/// initialised yet). Signature:
+///   `ptr axle_arena_alloc_slow(i64 size, ptr cursor, ptr base, ptr end)`
+/// Writes back the new cursor / base / end through the three
+/// output pointers (addresses of the codegen-emitted
+/// `@axle_arena_cursor` / `@axle_arena_chunk_base` /
+/// `@axle_arena_chunk_end` thread-local globals).
+pub const ARENA_ALLOC_SLOW: &str = "axle_arena_alloc_slow";
+/// Tear down every thread-local arena chunk (in-use + freelist +
+/// big_allocs). Intended for end-of-program / thread-shutdown
+/// teardown — unlike `ARENA_RESET` which just recycles chunks
+/// for reuse, this releases the underlying allocations.
+pub const ARENA_FREE_ALL: &str = "axle_arena_free_all";
+/// Snapshot the arena state into an opaque `u64` mark. Codegen
+/// emits a call at the entry of a loop body whose `ArenaAlloc` are
+/// provably iteration-local ; the mark feeds the matching
+/// [`ARENA_RESET_TO_MARK`] at every exit edge of the body.
+/// Signature : `u64 axle_arena_mark()`.
+pub const ARENA_MARK: &str = "axle_arena_mark";
+/// Rewind the arena to a previously-taken mark, releasing every
+/// chunk and big allocation pushed since. Codegen passes the
+/// addresses of the three fast-path TLS globals so the inlined
+/// bump-pointer site keeps tracking the rewound active chunk.
+/// Signature :
+///   `void axle_arena_reset_to_mark(u64 mark, ptr cursor, ptr base, ptr end)`.
+pub const ARENA_RESET_TO_MARK: &str = "axle_arena_reset_to_mark";
+
+// ── Inlined arena fast-path globals ──
+//
+// These three LLVM thread-local globals are emitted by codegen
+// (not by Rust) on first arena use within a module. They mirror
+// the per-thread bump-pointer state that the slow path updates
+// via output pointers. See `axle_runtime::arena` doc comment
+// for the full state-machine.
+//
+/// `@axle_arena_cursor : i64` — bytes used in the active chunk.
+pub const ARENA_CURSOR: &str = "axle_arena_cursor";
+/// `@axle_arena_chunk_base : ptr` — start of the active chunk.
+pub const ARENA_CHUNK_BASE: &str = "axle_arena_chunk_base";
+/// `@axle_arena_chunk_end : i64` — `chunk_base + CHUNK_SIZE`,
+/// cached so the fast-path bounds check is one load instead of
+/// one load + one add.
+pub const ARENA_CHUNK_END: &str = "axle_arena_chunk_end";
+/// Arena allocation alignment (in bytes). Matches the runtime's
+/// internal `ALIGN`. Inlined into the fast-path mask.
+pub const ARENA_ALIGN: u64 = 16;
+pub const REFCOUNT_INCREMENT: &str = "axle_refcount_increment";
+pub const REFCOUNT_DECREMENT: &str = "axle_refcount_decrement";
+pub const SHARED_ALLOC: &str = "axle_shared_alloc";
+pub const SHARED_FREE: &str = "axle_shared_free";
+
+/// Free the libc-allocated buffer behind an owned `AxleString`
+/// (the `from_rust`-shaped return of a `#[axle_native]` shim).
+/// Codegen emits a call to this symbol at the scope-exit of
+/// every binding that received such an owned string.
+pub const STRING_FREE: &str = "axle_string_free";
+
+// Synchronization.
+pub const MUTEX_LOCK: &str = "axle_mutex_lock";
+pub const MUTEX_UNLOCK: &str = "axle_mutex_unlock";
+/// `axle_mutex_destroy(lock_ptr) -> void` — remove a lock's
+/// runtime registry entry so the per-key `HashMap` doesn't grow
+/// unbounded over the program's lifetime. Idempotent: a destroy
+/// on an unknown key is a silent no-op.
+pub const MUTEX_DESTROY: &str = "axle_mutex_destroy";
+
+// Exception runtime. Post-call polling model — `__axle_throw`
+// stashes (ptr, class_id) into thread-locals and returns
+// normally; codegen emits a `axle_has_exception` check after
+// every call inside a may-throw function. `axle_take_exception`
+// /`axle_current_exception_class_id` feed the dispatch chain;
+// `axle_unhandled_exception` is the terminal abort path called
+// by the codegen epilogue when an exception escapes `main`.
+pub const CURRENT_EXCEPTION: &str = "axle_current_exception";
+pub const CLEAR_EXCEPTION: &str = "axle_clear_exception";
+pub const HAS_EXCEPTION: &str = "axle_has_exception";
+pub const TAKE_EXCEPTION: &str = "axle_take_exception";
+pub const CURRENT_EXCEPTION_CLASS_ID: &str = "axle_current_exception_class_id";
+pub const UNHANDLED_EXCEPTION: &str = "axle_unhandled_exception";
+/// `axle_panic_msg(*const u8) -> !` — print + abort. Pairs
+/// with `fn_name::PANIC_MSG`.
+pub const PANIC_MSG: &str = "axle_panic_msg";
+
+/// `axle_register_exception_class(name_ptr, class_id) -> void` —
+/// codegen emits one call per user-visible class in `main`'s
+/// prologue so native FFI throws can resolve `(name → id)`.
+pub const REGISTER_EXCEPTION_CLASS: &str = "axle_register_exception_class";
+/// `axle_native_throw(class_name_ptr, message_ptr) -> void` —
+/// catchable throw entry point for native FFI code. Looks up
+/// the class id from the registry, allocates a placeholder,
+/// and hands off to `__axle_throw`.
+pub const NATIVE_THROW: &str = "axle_native_throw";
+
+// Thread-based spawn/await ABI. Uniform `i64` handle +
+// `i64`-widened return so every target fits the same
+// `i64 (*mut u8) -> i64` thunk signature.
+/// `axle_spawn_i64(thunk_ptr, args_ptr) -> i64` — register a thread.
+pub const SPAWN_I64: &str = "axle_spawn_i64";
+/// `axle_await_i64(handle) -> i64` — block until the handle resolves.
+pub const AWAIT_I64: &str = "axle_await_i64";
+/// `axle_raw_alloc(size) -> ptr` — untyped heap alloc for the
+/// spawn args struct. Pairs with [`RAW_FREE`].
+pub const RAW_ALLOC: &str = "axle_raw_alloc";
+/// `axle_raw_free(ptr, size) -> void` — release the args struct
+/// emitted by [`RAW_ALLOC`].
+pub const RAW_FREE: &str = "axle_raw_free";
+
+/// Prefix used for the internal-linkage thunks generated by
+/// `spawn fn(args...)`. Each spawn site emits a unique thunk
+/// named `{SPAWN_THUNK_PREFIX}{idx}` that unpacks the heap
+/// args struct and calls the real target.
+pub const SPAWN_THUNK_PREFIX: &str = "__axle_spawn_thunk_";
+
+/// Build the spawn thunk symbol for a given spawn-site index.
+pub fn spawn_thunk_name(idx: u32) -> String {
+    format!("{}{}", SPAWN_THUNK_PREFIX, idx)
+}

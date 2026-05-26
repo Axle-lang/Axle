@@ -53,21 +53,12 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // lowering can stamp the matching fast-math flag bundle on
     // the resulting instruction.
     emit.state.bindings.current_fp_mode = f.fp_mode;
-    // Snapshot each local's sema-decided storage class so
-    // `lower_variable_decl` can short-circuit alloca emission for
-    // `Direct` locals (write-once, never address-taken). The pass
-    // that fills `HirLocal.slot_class` is `axle_sema::hir_builder::
-    // slot_class::run`; locals absent from the map (match
-    // pattern binders, etc.) default to Alloca.
-    for l in &f.locals {
-        emit.state
-            .bindings
-            .local_slot_classes
-            .insert(l.id.0, l.slot_class);
-        if l.owns_ffi_string {
-            emit.state.bindings.owned_ffi_string_locals.insert(l.id.0);
-        }
-    }
+    // Set the current-fn anchor so `cg.current_local(id)` can
+    // resolve to the matching `HirLocal` in `f.locals`. Replaces
+    // the per-function HashMap mirrors of `slot_class`,
+    // `owns_ffi_string`, and `static_buf_count` that used to be
+    // populated here.
+    emit.state.bindings.current_fn_id = Some(f.id);
     // The "function uses arena" decision is precomputed by sema's
     // `analysis::arena_usage::compute` and stored on
     // `HirFunction::uses_arena`. Mirror the flag onto the per-fn
@@ -75,6 +66,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // `bool` instead of dereferencing through `cg.hir.functions[i]`
     // at every exit path.
     emit.state.bindings.current_fn_uses_arena = f.uses_arena;
+    emit.state.bindings.current_fn_is_program_entry = f.name == axle_common::abi::fn_name::MAIN;
 
     bind_parameters(&mut emit, llvm_fn, f)?;
 
@@ -86,6 +78,14 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // See `main_prologue` for the full rationale.
     if f.name == axle_common::abi::fn_name::MAIN {
         super::main_prologue::emit_class_registry(&mut emit)?;
+        // Initialise `@axle_hash_seed` with a process-random i64
+        // before any user statement runs. Inline `hash_key(int)`
+        // sites load this global; without the prologue write they
+        // would all collapse onto the zero seed and lose HashDoS
+        // resistance. The runtime call is paid once per binary —
+        // cheap enough to emit unconditionally rather than walk the
+        // function bodies to detect a hash_key user.
+        crate::hir_codegen::builtins::emit_hash_seed_init(emit.cg)?;
     }
 
     // Push a fresh defer frame for this function. `HirStmtKind::Defer`

@@ -1,0 +1,91 @@
+//! Allocation strategy stamped by sema, read by codegen.
+//!
+//! Sema decides *where* an object is allocated (stack / arena / heap /
+//! huge-page / refcount / stdlib-FFI) by combining escape analysis,
+//! static size, and the required tier. Codegen reads the variant and
+//! emits the matching call/intrinsic — it no longer inspects the
+//! count/size to choose a tier.
+//!
+//! See `axle_sema::hir_builder::analysis::alloc_routing` for the
+//! classifier that fills these fields.
+
+/// Finalised allocation mode. Each variant maps 1:1 onto a precise
+/// LLVM emission path — no codegen-side fallback, no post-hoc
+/// inference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HirAllocStrategy {
+    /// Entry-block `alloca [N x T]` (+ optional memset). Reserved
+    /// for `T[N](v)` arrays where N is constant and
+    /// `N * sizeof(T) <= axle_common::limits::STACK_ALLOC_BYTES_MAX`.
+    /// Escape analysis must have proved the buffer does not outlive
+    /// its frame before this strategy becomes eligible.
+    StackAlloca,
+
+    /// libc `calloc(count, size)` — zero-initialised in one call.
+    /// Selected when both `count` and `size` are constants and the
+    /// product is below the huge-page threshold. If
+    /// `uninit_alloc` has proved that the immediately-following
+    /// initialisation overwrites every element, sema downgrades to
+    /// [`Self::LibcMalloc`].
+    LibcCalloc,
+
+    /// `__axle_runtime_huge_calloc(count, size)` — mmap +
+    /// MADV_HUGEPAGE + zero-fill. Selected when
+    /// `count * size >= axle_common::limits::HUGE_PAGE_MIN_BYTES`
+    /// and both operands are constants.
+    HugeCalloc,
+
+    /// libc `malloc(N)`. Used for dynamic-count arrays, and for
+    /// constant-count arrays above the stack threshold and below
+    /// the huge-page threshold (when the zero-init can be skipped).
+    LibcMalloc,
+
+    /// `__axle_runtime_huge_alloc(size)` — allocation only, no
+    /// zero-fill. Used when the allocation is above the huge-page
+    /// threshold but `uninit_alloc` proved zero-init is unnecessary.
+    HugeAlloc,
+
+    /// Bump-allocation in the function's arena. Selected by
+    /// `transforms::escape::arena` when the value never escapes the
+    /// arena-anchored scope.
+    ArenaBump,
+
+    /// `axle_shared_alloc(size)` — 16-byte refcount header + payload.
+    /// Used for `Shared<T>`.
+    SharedAlloc,
+
+    /// Stdlib FFI construction: `__axle_stdlib_<Class>_new(args)`
+    /// returns an integer handle. No alloca/malloc emitted on the
+    /// Axle side.
+    StdlibFfiHandle,
+}
+
+impl Default for HirAllocStrategy {
+    /// `LibcMalloc` — the most conservative strategy (always correct,
+    /// not always fastest). `alloc_routing::run` overrides the
+    /// default for every reachable allocation site.
+    fn default() -> Self {
+        Self::LibcMalloc
+    }
+}
+
+/// Runtime guard for `malloc<T>(count)`. Sema decides whether a
+/// dynamic `count > 0` check must be emitted; codegen reads the
+/// field and elides the guard when sema marked it [`Self::None`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MallocRuntimeCheck {
+    /// No runtime guard — sema proved `count` is non-zero (typically
+    /// a positive literal).
+    None,
+    /// Guard required — codegen emits `if count <= 0 { panic }`.
+    RequireNonZero,
+}
+
+impl Default for MallocRuntimeCheck {
+    /// Conservative default: emit the guard. `alloc_routing::run`
+    /// downgrades to [`Self::None`] when the count is provably
+    /// positive.
+    fn default() -> Self {
+        Self::RequireNonZero
+    }
+}

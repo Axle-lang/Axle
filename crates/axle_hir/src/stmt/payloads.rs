@@ -4,10 +4,22 @@
 
 use super::{HirBlock, HirStmt};
 use crate::expr::{HirExpr, HirRangeBinary};
-use crate::ids::LocalId;
+use crate::ids::{LocalId, TypeId};
 use crate::ty::HirType;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
+
+/// `throw expr;` payload. `thrown_class` is the resolved class id
+/// after sema peels pointer/nullable wrappers off `value.ty` — the
+/// id codegen passes to `__axle_throw`. `None` for non-class throws
+/// (the abort path doesn't need a class id, and the dispatch chain
+/// treats it as "doesn't match any catch"). Sema's `stmt::exceptions`
+/// is the sole writer.
+#[derive(Debug, Clone)]
+pub struct HirThrowStmt {
+    pub value: HirExpr,
+    pub thrown_class: Option<TypeId>,
+}
 
 /// Variable declaration payload — `let` / `const`.
 #[derive(Debug, Clone)]
@@ -37,6 +49,17 @@ pub struct HirWhileStmt {
     /// attaches an `!llvm.loop` metadata node carrying the matching
     /// `llvm.loop.vectorize.enable` property when this is `Some`.
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
+    /// `true` when every arena allocation in the body is provably
+    /// confined to one iteration. Codegen wraps the body between
+    /// `axle_arena_mark` and `axle_arena_reset_to_mark`, capping
+    /// peak arena RSS at one iteration's footprint. Computed by
+    /// [`axle_sema::hir_builder::analysis::loop_arena_scope::compute`].
+    pub arena_per_iteration: bool,
+    /// Final unroll / vectorise directive, decided by
+    /// `axle_sema::hir_builder::analysis::loop_unroll`. Codegen
+    /// attaches the matching `!llvm.loop` metadata without
+    /// inspecting the body.
+    pub unroll_directive: super::LoopUnrollDirective,
 }
 
 /// `do { body } while cond` payload.
@@ -45,6 +68,10 @@ pub struct HirDoWhileStmt {
     pub body: HirBlock,
     pub condition: HirExpr,
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
+    /// See [`HirWhileStmt::arena_per_iteration`].
+    pub arena_per_iteration: bool,
+    /// See [`HirWhileStmt::unroll_directive`].
+    pub unroll_directive: super::LoopUnrollDirective,
 }
 
 /// C-style `for (init; cond; update) { body }` payload.
@@ -55,6 +82,10 @@ pub struct HirForLoopStmt {
     pub update: Option<HirExpr>,
     pub body: HirBlock,
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
+    /// See [`HirWhileStmt::arena_per_iteration`].
+    pub arena_per_iteration: bool,
+    /// See [`HirWhileStmt::unroll_directive`].
+    pub unroll_directive: super::LoopUnrollDirective,
 }
 
 /// `for x of iterable { body }` payload.
@@ -77,6 +108,10 @@ pub struct HirForOfStmt {
     /// Defaults to `false`; the field stays meaningful only after
     /// the analysis ran.
     pub has_outer_continue: bool,
+    /// See [`HirWhileStmt::arena_per_iteration`].
+    pub arena_per_iteration: bool,
+    /// See [`HirWhileStmt::unroll_directive`].
+    pub unroll_directive: super::LoopUnrollDirective,
 }
 
 /// `for i in iterable { body }` payload.
@@ -88,6 +123,10 @@ pub struct HirForInStmt {
     pub vectorize_hint: Option<axle_common::VectorizeHint>,
     /// See [`HirForOfStmt::has_outer_continue`]. Same semantics.
     pub has_outer_continue: bool,
+    /// See [`HirWhileStmt::arena_per_iteration`].
+    pub arena_per_iteration: bool,
+    /// See [`HirWhileStmt::unroll_directive`].
+    pub unroll_directive: super::LoopUnrollDirective,
 }
 
 /// `switch value { cases; default }` payload.
@@ -154,6 +193,13 @@ pub struct HirArrayFillStmt {
     pub elem_ty: HirType,
     pub range: HirRangeBinary,
     pub value: HirExpr,
+    /// Pre-extracted memset byte. The synthesiser
+    /// (`transforms::array_idioms::recognise_fill`) only emits the
+    /// stmt when `value` is byte-replicable for `elem_ty`, so this
+    /// is always `Some` in well-formed HIR. Codegen reads the field
+    /// directly instead of re-running
+    /// `axle_hir::array_fill::extract_fill_byte` at lowering time.
+    pub fill_byte: u8,
 }
 
 /// `for i of lo..hi { dst[i] = src[i]; }` payload — a memcpy idiom.
@@ -168,6 +214,28 @@ pub struct HirArrayCopyStmt {
     pub src: HirExpr,
     pub elem_ty: HirType,
     pub range: HirRangeBinary,
+    /// Lowering shape sema picked for the copy. `Inline { bytes }`
+    /// when sema proved a static byte count below
+    /// `axle_common::limits::MEMCPY_INLINE_MAX_BYTES` so codegen
+    /// routes through `@llvm.memcpy.inline` ; `RuntimeIntrinsic`
+    /// otherwise (dynamic count, large count, or non-primitive
+    /// element whose storage size sema can't fold). The decision
+    /// used to live in codegen as `if let Some(n) = total_bytes.get_zero_extended_constant() { … }`.
+    pub lower_mode: ArrayBulkMode,
+}
+
+/// Lowering shape for a bulk memory operation (`ArrayCopy`).
+///
+/// `Inline { bytes }` routes through `@llvm.memcpy.inline` (LLVM
+/// guarantees expansion to a fixed load+store sequence) ;
+/// `RuntimeIntrinsic` falls back to `@llvm.memcpy` where LLVM's
+/// own heuristics pick the form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrayBulkMode {
+    /// Static byte count `bytes ∈ 1..=MEMCPY_INLINE_MAX_BYTES`.
+    Inline { bytes: u32 },
+    /// Dynamic count, zero count, or count above the inline cap.
+    RuntimeIntrinsic,
 }
 
 /// Pattern binding the iteration variable in a `for-of` / `for-in`.

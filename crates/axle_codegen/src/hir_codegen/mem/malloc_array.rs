@@ -8,17 +8,19 @@
 //! eventual segfault on access" into a clean abort at the
 //! offending call site.
 //!
-//! The guard is elided when `count` is a non-negative integer
-//! literal — sema already rejects literal-zero/negative, so a
-//! literal `count` reaching codegen is statically `> 0` and
-//! emitting the check would be dead IR (LLVM DCE handles it at
-//! `-O1+` but the IR snapshot tests are clearer if we don't emit
-//! it in the first place).
+//! The guard is elided when sema's
+//! `axle_sema::hir_builder::analysis::alloc_routing` stamps
+//! [`MallocRuntimeCheck::None`] on the call site — sema already
+//! rejects literal-zero/negative, so a literal positive `count`
+//! propagates a `None` runtime check and codegen emits the bare
+//! `build_array_malloc`. Dynamic counts carry
+//! [`MallocRuntimeCheck::RequireNonZero`] and codegen emits the
+//! guard.
 
 use super::super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirType, MallocRuntimeCheck};
 use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
 
@@ -30,15 +32,16 @@ use inkwell::IntPredicate;
 /// same `@malloc` declaration the single-element `HeapAlloc` path
 /// uses, so the buffer survives the function that asked for it.
 ///
-/// Emits a runtime `count > 0` guard in front of the malloc when
-/// the count isn't statically known positive — see module docs.
+/// Emits a runtime `count > 0` guard when sema stamped
+/// `MallocRuntimeCheck::RequireNonZero` — see module docs.
 pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
     count: &HirExpr,
+    runtime_check: MallocRuntimeCheck,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let count_v = cg.lower_expr(count)?.into_int_value();
-    if !count_is_provably_positive(count) {
+    if matches!(runtime_check, MallocRuntimeCheck::RequireNonZero) {
         emit_array_size_guard(cg, count_v)?;
     }
     let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
@@ -47,13 +50,6 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
         .build_array_malloc(elem_ty, count_v, labels::LL_MALLOC_ARR)
         .map(|p| p.into())
         .map_err(Into::into)
-}
-
-/// `true` when sema can already prove `count > 0` at compile
-/// time — the literal-positive path. Conservative: anything
-/// non-literal returns `false` so the runtime guard fires.
-fn count_is_provably_positive(count: &HirExpr) -> bool {
-    matches!(&count.kind, HirExprKind::IntLiteral(n) if *n > 0)
 }
 
 /// Emit `if (count <= 0) { axle_panic_msg(...); unreachable; }`

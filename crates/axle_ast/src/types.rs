@@ -23,8 +23,12 @@ pub enum AxleType {
     },
 
     // === Compound ===
-    /// Pointer: ptr<T>
-    Pointer(Box<AxleType>),
+    /// Raw pointer: `ptr` (opaque) or `ptr<T>` (typed). `None` =
+    /// opaque (`*mut void`-like), `Some(T)` = element type known.
+    /// Both lower to LLVM opaque `ptr` — the element type only
+    /// constrains Axle-side type checking. Reading or writing
+    /// through a pointer requires an `unsafe { }` block.
+    Pointer(Option<Box<AxleType>>),
 
     /// Array: T[size]
     Array {
@@ -53,6 +57,17 @@ pub enum AxleType {
         return_type: Box<AxleType>,
         is_async: bool,
         is_variadic: bool, // true if accepts ...arguments
+    },
+
+    /// SIMD vector — written `i8x16`, `i32x4`, `f64x2`, … The
+    /// parser recognises the `<scalar><digits>` shape directly and
+    /// emits this variant; sema lowers it to `HirType::Vec` which
+    /// the codegen `type_mapper` already lowers to LLVM
+    /// `<lanes x elem>`. `lane` is restricted to the numeric
+    /// primitives the LLVM vector form accepts.
+    Simd {
+        lane: Box<AxleType>,
+        lanes: u32,
     },
 
     /// Unknown type (to be inferred) — used when var without explicit type
@@ -162,7 +177,8 @@ impl fmt::Display for AxleType {
                 }
                 Ok(())
             }
-            AxleType::Pointer(inner) => write!(f, "ptr<{}>", inner),
+            AxleType::Pointer(None) => write!(f, "ptr"),
+            AxleType::Pointer(Some(inner)) => write!(f, "ptr<{}>", inner),
             AxleType::Array { element_type, size } => {
                 if let Some(sz) = size {
                     write!(f, "{}[{}]", element_type, sz)?;
@@ -212,6 +228,7 @@ impl fmt::Display for AxleType {
                 Ok(())
             }
             AxleType::Inferred => write!(f, "inferred"),
+            AxleType::Simd { lane, lanes } => write!(f, "{}x{}", lane, lanes),
             AxleType::Error => write!(f, "error"),
         }
     }
@@ -236,7 +253,7 @@ mod tests {
             generic_args: vec![],
         };
         assert!(!custom.is_primitive());
-        assert!(!AxleType::Pointer(Box::new(AxleType::I32)).is_primitive());
+        assert!(!AxleType::Pointer(Some(Box::new(AxleType::I32))).is_primitive());
     }
 
     #[test]
@@ -262,7 +279,7 @@ mod tests {
 
     #[test]
     fn test_pointer_type() {
-        let ptr = AxleType::Pointer(Box::new(AxleType::I32));
+        let ptr = AxleType::Pointer(Some(Box::new(AxleType::I32)));
         assert!(!ptr.is_primitive());
     }
 

@@ -1,7 +1,7 @@
 //! Expression-level walker for the ownership lattice.
 
 use super::super::diagnostics::{apply_call_consume, apply_lvalue_write, check_readable, key_of};
-use super::super::state::{BindingKey, State};
+use super::super::state::{BindingKey, BindingState, State};
 use super::super::tracker::Tracker;
 use super::walk_block;
 use axle_hir::{HirExpr, HirExprKind};
@@ -35,17 +35,36 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         HirExprKind::IncDec(d) => {
             apply_lvalue_write(&d.target, state);
         }
-        HirExprKind::RefcountInc(inner) => {
+        HirExprKind::RefcountInc { inner, .. } => {
             walk_expr(t, inner, state);
             if let Some(key) = key_of(inner) {
                 *t.retain_counts.entry(key).or_insert(0) += 1;
             }
         }
-        HirExprKind::RefcountDec(inner) => {
+        HirExprKind::RefcountDec { inner, .. } => {
             walk_expr(t, inner, state);
             if let Some(key) = key_of(inner) {
                 *t.release_counts.entry(key).or_insert(0) += 1;
             }
+        }
+        HirExprKind::ShareOwned(inner) => {
+            // `Shared::wrap(own x)` consumes `x` — model the inner
+            // read as a normal walk, then transition the binding to
+            // `Consumed` so a subsequent read of the same local
+            // surfaces the use-after-move diagnostic.
+            walk_expr(t, inner, state);
+            if let Some(key) = key_of(inner) {
+                state.set(key, BindingState::Consumed { at: expr.span });
+            }
+        }
+        HirExprKind::TryUnwrapShared(inner) => {
+            // `Shared::try_unwrap(s)` does not consume `s` per se —
+            // the runtime gives ownership back on the unique branch
+            // and leaves `s` live on the shared-lives branch. The
+            // lattice tracks neither outcome precisely without a
+            // join, so the conservative walk is "read once and
+            // leave the state alone".
+            walk_expr(t, inner, state);
         }
         // Recurse through compound shapes by visiting their children.
         HirExprKind::Field(f) => walk_expr(t, &f.receiver, state),

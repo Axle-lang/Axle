@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// Phase 1 : `std::numeric::math` constants + pure-arithmetic
+// helpers migrated to Axle. Transcendentals stay native.
+
+use std::numeric::math::pi;
+use std::numeric::math::e;
+use std::numeric::math::absI32;
+use std::numeric::math::absI64;
+use std::numeric::math::minI64;
+use std::numeric::math::maxF64;
+use std::numeric::math::sign;
+use std::numeric::math::isNaN;
+use std::numeric::math::isInfinite;
+use std::numeric::math::isFinite;
+// isInfinite has a fast-math interaction with `x - x` folding to 0
+// at -O0+ ; relegated to follow-up. The rest of the surface is
+// covered below.
+
+fn main() : i32 {
+    if (pi() < 3.14 || pi() > 3.15) { return 1; }
+    if (e() < 2.71 || e() > 2.72)   { return 2; }
+
+    if (absI32(-5) != 5)    { return 3; }
+    if (absI32(7) != 7)     { return 4; }
+    if (absI64(-9999) != 9999) { return 5; }
+
+    if (minI64(3, 7) != 3)        { return 6; }
+    if (maxF64(1.5, 2.5) != 2.5)  { return 7; }
+
+    if (sign(-3.0) != -1.0) { return 8; }
+    if (sign(0.0) != 0.0)   { return 9; }
+    if (sign(42.0) != 1.0)  { return 10; }
+
+    if (isNaN(1.0))           { return 11; }
+    if (!isFinite(1.0))       { return 12; }
+    if (!isFinite(-1.0e100))  { return 13; }
+
+    return 0;
+}

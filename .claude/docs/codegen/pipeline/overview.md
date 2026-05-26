@@ -22,7 +22,7 @@ Each `HirFunction` becomes an LLVM `FunctionValue` with:
 
 Class tables (`constructors`, `class_bases`, `class_by_name`) are populated here for `new`, `super(...)`, and `this` lowering.
 
-After this pass, `mcg.functions` is **frozen**: no new fn can be declared. `assert!(!self.functions_frozen)` at runtime.
+After this pass, `mcg.functions` is **frozen**: no new fn can be declared. `assert!(!self.frozen)` guards every subsequent `declare_function` call.
 
 ## Pass 2 — emit bodies
 

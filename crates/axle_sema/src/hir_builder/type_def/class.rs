@@ -117,6 +117,20 @@ fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> Lowe
     let mut method_table: std::collections::HashMap<String, Vec<MethodEntry>> =
         std::collections::HashMap::new();
 
+    // Method overload disambiguation : the IdTable maps
+    // `class::method` to one fid (last write wins), so two
+    // overloads of `hash` both look up to the same id. Sema's
+    // `preregister_ids::on_class` records the per-declaration-
+    // position fid in `class_method_decl_fids` so we can pick the
+    // right one here instead of going through the lossy IdTable
+    // lookup. Ctor / dtor stay on the lookup path — they're unique
+    // per class so the IdTable holds the correct id by construction.
+    let class_id = ctx.naming.ids.lookup_type(&decl.name);
+    let method_fids: Vec<FunctionId> = class_id
+        .and_then(|id| ctx.naming.sigs.class_method_decl_fids.get(&id).cloned())
+        .unwrap_or_default();
+    let mut method_pos: usize = 0;
+
     for member in &decl.members {
         match member {
             ClassMember::Field(f) => {
@@ -129,8 +143,26 @@ fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> Lowe
                 fields.push(hir_field);
             }
             ClassMember::Method(m) => {
-                let key = naming::qualify(&decl.name, &m.name);
-                register_class_method(ctx, &key, &m.name, span, &mut method_ids, &mut method_table);
+                let fid = method_fids.get(method_pos).copied();
+                method_pos += 1;
+                let Some(fid) = fid else {
+                    ctx.err(SemanticError::pre_pass_missing(
+                        &crate::error::msg::internal::pre_pass_label::method(&naming::qualify(
+                            &decl.name, &m.name,
+                        )),
+                        span,
+                    ));
+                    continue;
+                };
+                let meth_id = MethodId::new(method_ids.len() as u32);
+                method_ids.push(fid);
+                method_table
+                    .entry(m.name.clone())
+                    .or_default()
+                    .push(MethodEntry {
+                        method: meth_id,
+                        function: fid,
+                    });
             }
             ClassMember::Constructor(_) => {
                 let key = axle_hir::naming::ctor_of(&decl.name);
@@ -264,27 +296,4 @@ fn register_class_member_fn(
             method: meth_id,
             function: fn_id,
         });
-}
-
-/// Method-specific wrapper around [`register_class_member_fn`] —
-/// the display message format and table key both derive from the
-/// method's own name.
-fn register_class_method(
-    ctx: &mut LowerCtx,
-    lookup_key: &str,
-    method_name: &str,
-    span: Span,
-    method_ids: &mut Vec<FunctionId>,
-    method_table: &mut std::collections::HashMap<String, Vec<MethodEntry>>,
-) {
-    let display_key = format!("class method `{}`", lookup_key);
-    register_class_member_fn(
-        ctx,
-        lookup_key,
-        &display_key,
-        method_name,
-        span,
-        method_ids,
-        method_table,
-    );
 }

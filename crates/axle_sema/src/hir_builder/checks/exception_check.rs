@@ -56,16 +56,19 @@ struct ExceptionVisitor<'a> {
 impl<'a> HirVisit for ExceptionVisitor<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::TryCatch(tc) = &stmt.kind {
-            // Catch targets must derive from `Exception`, mirroring the
-            // throw-side check (`is_exception_class`). Walking the
-            // exception-type's base chain catches bare classes like
-            // `catch (i32 e)` or `catch (MyData e)` before they ever
-            // reach codegen, where the dispatch table would silently
-            // never match.
+            // Catch targets must derive from `Exception` — covers bare
+            // user classes (`catch (MyData e)`) and bare names that
+            // shadow a stdlib exception (`catch (EOFException e)` for
+            // a user `class EOFException {}` without `extends`).
+            // Codegen's dispatch table would silently never match
+            // otherwise.
             for c in &tc.catches {
-                let chain = self.thrown_name_chain(&c.exception_type);
-                if !chain.is_empty() && !is_exception_class(&chain) {
-                    let name = chain.first().cloned().unwrap_or_default();
+                if !self.type_is_throwable(&c.exception_type) {
+                    let name = self
+                        .thrown_name_chain(&c.exception_type)
+                        .first()
+                        .cloned()
+                        .unwrap_or_default();
                     self.errors
                         .push(SemanticError::catch_non_throwable(&name, c.span));
                 }
@@ -93,16 +96,10 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
         // (OutOfMemoryError, StackOverflowError) are unchecked
         // per the standard rules. Walks the base chain of the throw
         // expression to decide which family applies.
-        if let HirStmtKind::Throw(e) = &stmt.kind {
+        if let HirStmtKind::Throw(t) = &stmt.kind {
+            let e = &t.value;
             let chain = self.thrown_name_chain(&e.ty);
-            // `throw` must target a class that descends from
-            // `Exception`. Walk the base chain; if `Exception`
-            // isn't in it, emit E0006 — bare classes (no
-            // `extends Exception`) aren't valid throw payloads.
-            // Stdlib-synthesised classes don't carry their
-            // `base` link, so we also accept any name that
-            // appears in the canonical exception list.
-            if !chain.is_empty() && !is_exception_class(&chain) {
+            if !self.type_is_throwable(&e.ty) {
                 let name = chain.first().cloned().unwrap_or_default();
                 self.errors
                     .push(SemanticError::throw_non_exception(&name, e.span));
@@ -162,6 +159,18 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
 }
 
 impl<'a> ExceptionVisitor<'a> {
+    /// `true` iff `ty` peels to a class that derives from one of the
+    /// stdlib throwable roots. Non-class types (`i32`, tuples, …)
+    /// also return `true` here so the caller's "is_some && !throwable"
+    /// shape only fires on classes — non-class catch types are
+    /// reported elsewhere.
+    fn type_is_throwable(&self, ty: &HirType) -> bool {
+        match ty.peel_class_id() {
+            Some(id) => self.program.class_is_throwable(id),
+            None => true,
+        }
+    }
+
     /// Map a [`HirCallTarget`] to the [`FunctionId`] backing it
     /// when the callee carries a checked-throws clause we can
     /// inspect. Returns `None` for `Builtin` / `Lambda` / `Import`
@@ -188,7 +197,7 @@ impl<'a> ExceptionVisitor<'a> {
     /// `catch (Exception e)` clause higher up the hierarchy.
     fn thrown_name_chain(&self, thrown: &HirType) -> Vec<String> {
         let mut out = Vec::new();
-        let mut cur = peel_class_id(thrown);
+        let mut cur = thrown.peel_class_id();
         let mut depth = 0;
         while let Some(id) = cur {
             // Same depth cap as `assignability::is_subclass_of`
@@ -207,65 +216,6 @@ impl<'a> ExceptionVisitor<'a> {
         }
         out
     }
-}
-
-/// Peel pointer / arena / nullable wrappers down to the underlying
-/// `User(id)` for a thrown / caught exception. Mirrors
-/// `expr::access::receiver_type_id` but local to this module so the
-/// chain walker stays self-contained.
-fn peel_class_id(ty: &HirType) -> Option<TypeId> {
-    match ty {
-        HirType::User(id) => Some(*id),
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner)
-        | HirType::Nullable(inner)
-        | HirType::ArenaRef(inner, _) => peel_class_id(inner),
-        _ => None,
-    }
-}
-
-/// `true` iff `chain` (most-derived class first, walking the
-/// `base` link upward) contains `Exception`, `Throwable`, or
-/// one of the canonical stdlib exception roots — i.e. the
-/// class is throwable per the Axle exception rule.
-///
-/// Bare classes that don't extend any exception type are
-/// rejected by the throw-must-extend-Exception sema check.
-/// Stdlib-synthesised classes don't carry their `base` link
-/// (field inheritance gap), so the canonical exception names
-/// short-circuit the walk.
-fn is_exception_class(chain: &[String]) -> bool {
-    if chain.is_empty() {
-        return false;
-    }
-    const EXCEPTION_NAMES: &[&str] = &[
-        "Exception",
-        "Throwable",
-        "Error",
-        "RuntimeException",
-        "NullPointerException",
-        "IllegalArgumentException",
-        "IllegalStateException",
-        "IndexOutOfBoundsException",
-        "ArithmeticException",
-        "ClassCastException",
-        "UnsupportedOperationException",
-        "NoSuchElementException",
-        "ConcurrentModificationException",
-        "IOException",
-        "FileNotFoundException",
-        "EOFException",
-        "SocketException",
-        "ConnectException",
-        "HttpException",
-        "InterruptedException",
-        "TimeoutException",
-        "ParseException",
-        "OutOfMemoryError",
-        "StackOverflowError",
-    ];
-    chain.iter().any(|n| EXCEPTION_NAMES.contains(&n.as_str()))
 }
 
 /// `true` iff the exception identified by `chain` (most-derived
@@ -290,18 +240,9 @@ fn is_checked(chain: &[String]) -> bool {
     if chain.is_empty() {
         return false;
     }
-    const CHECKED_ROOTS: &[&str] = &[
-        "IOException",
-        "FileNotFoundException",
-        "EOFException",
-        "SocketException",
-        "ConnectException",
-        "HttpException",
-        "ParseException",
-        "InterruptedException",
-        "TimeoutException",
-    ];
-    chain.iter().any(|n| CHECKED_ROOTS.contains(&n.as_str()))
+    chain
+        .iter()
+        .any(|n| axle_hir::naming::CHECKED_EXCEPTION_NAMES.contains(&n.as_str()))
 }
 
 /// `true` iff any name in `chain` (the thrown class plus every
@@ -328,15 +269,7 @@ fn is_covered_chain(
 /// implementation stopped at HeapOwned / HeapShared / Borrow only,
 /// missing Nullable wrappers around throwables).
 fn type_name(program: &HirProgram, ty: &HirType) -> Option<String> {
-    match ty {
-        HirType::User(id) => class_name(program, *id),
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner)
-        | HirType::Nullable(inner)
-        | HirType::ArenaRef(inner, _) => type_name(program, inner),
-        _ => None,
-    }
+    ty.peel_class_id().and_then(|id| class_name(program, id))
 }
 
 fn class_name(program: &HirProgram, id: TypeId) -> Option<String> {

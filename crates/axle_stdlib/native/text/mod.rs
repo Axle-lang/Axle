@@ -5,7 +5,6 @@ pub mod checksum;
 pub mod csv;
 pub mod encoding;
 pub mod escape;
-pub mod hashing;
 pub mod json;
 pub mod regex;
 pub mod text;

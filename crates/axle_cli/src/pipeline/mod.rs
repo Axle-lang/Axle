@@ -182,7 +182,9 @@ pub(super) fn run_analysis_pipeline(
 pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen::Compiler {
     let mut compiler = axle_codegen::Compiler::new(path)
         .with_opt_level(opts.opt_level)
-        .with_internal_linkage_default(true);
+        .with_internal_linkage_default(true)
+        .with_extra_bitcode(axle_stdlib::STDLIB_BITCODE)
+        .with_extra_bitcode(axle_runtime::RUNTIME_BITCODE);
     if let Some(target) = opts.target.clone() {
         compiler = compiler.with_target(target);
     }

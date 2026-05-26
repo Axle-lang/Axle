@@ -228,6 +228,19 @@ fn __axle_stdlib_text___stringCharAt(s: AxleString, i: i32) -> i32 {
         .unwrap_or(-1)
 }
 
+/// Raw-byte indexer: returns the byte at byte-index `i` in `s` as
+/// `0..255`, or `-1` if out of range. Distinct from `charAt` which
+/// walks UTF-8 codepoints — `byteAt` is what hand-rolled parsers
+/// (CSV, JSON, base64, …) use to scan the underlying buffer.
+#[axle_native]
+fn __axle_stdlib_text___stringByteAt(s: AxleString, i: i64) -> i32 {
+    if i < 0 {
+        return -1;
+    }
+    let bytes = s.as_str().as_bytes();
+    bytes.get(i as usize).map(|b| *b as i32).unwrap_or(-1)
+}
+
 #[axle_native]
 fn __axle_stdlib_text___stringPadStart(s: AxleString, len: i32, c: i32) -> AxleString {
     let pad_char = char::from_u32(c as u32).unwrap_or(' ');

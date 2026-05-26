@@ -83,6 +83,7 @@ pub(super) fn check_function(
         retain_counts: HashMap::new(),
         release_counts: HashMap::new(),
         errors,
+        deferred_frames: Vec::new(),
     };
 
     walk::walk_block(&mut tracker, &f.body, &mut state);
@@ -117,20 +118,10 @@ mod tests {
             id: FunctionId::new(0),
             name: "f".into(),
             kind: HirFunctionKind::Free,
-            params: vec![],
-            return_type: HirType::Unit,
             body: HirBlock::new(stmts, sp()),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
             locals,
             span: sp(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         }
     }
 
@@ -142,6 +133,8 @@ mod tests {
             span: sp(),
             slot_class: axle_hir::SlotClass::default(),
             owns_ffi_string: false,
+            static_buf_count: None,
+            known_nonneg: false,
         }]
     }
 
@@ -187,6 +180,8 @@ mod tests {
                 condition: cond,
                 body,
                 vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             }),
             sp(),
         )];
@@ -225,7 +220,10 @@ mod tests {
                     HirNodeId::new(0),
                     sp(),
                     HirType::Unit,
-                    HirExprKind::RefcountInc(Box::new(local_expr(0))),
+                    HirExprKind::RefcountInc {
+                        class_id: None,
+                        inner: Box::new(local_expr(0)),
+                    },
                 )),
                 sp(),
             ),
@@ -234,7 +232,10 @@ mod tests {
                     HirNodeId::new(0),
                     sp(),
                     HirType::Unit,
-                    HirExprKind::RefcountInc(Box::new(local_expr(0))),
+                    HirExprKind::RefcountInc {
+                        class_id: None,
+                        inner: Box::new(local_expr(0)),
+                    },
                 )),
                 sp(),
             ),
@@ -243,7 +244,10 @@ mod tests {
                     HirNodeId::new(0),
                     sp(),
                     HirType::Unit,
-                    HirExprKind::RefcountDec(Box::new(local_expr(0))),
+                    HirExprKind::RefcountDec {
+                        class_id: None,
+                        inner: Box::new(local_expr(0)),
+                    },
                 )),
                 sp(),
             ),
@@ -307,6 +311,8 @@ mod tests {
                 condition: cond,
                 body,
                 vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             }),
             sp(),
         )];
@@ -333,7 +339,10 @@ mod tests {
                     HirNodeId::new(0),
                     sp(),
                     HirType::Unit,
-                    HirExprKind::RefcountInc(Box::new(local_expr(0))),
+                    HirExprKind::RefcountInc {
+                        class_id: None,
+                        inner: Box::new(local_expr(0)),
+                    },
                 )),
                 sp(),
             ),
@@ -342,7 +351,10 @@ mod tests {
                     HirNodeId::new(0),
                     sp(),
                     HirType::Unit,
-                    HirExprKind::RefcountDec(Box::new(local_expr(0))),
+                    HirExprKind::RefcountDec {
+                        class_id: None,
+                        inner: Box::new(local_expr(0)),
+                    },
                 )),
                 sp(),
             ),

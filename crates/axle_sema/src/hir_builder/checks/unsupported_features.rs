@@ -24,7 +24,10 @@
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef, NestedItemRef};
+use axle_hir::{
+    HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
+    NestedItemRef,
+};
 
 /// Walk the HIR program and push an error per unlowered shape.
 pub(in crate::hir_builder) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
@@ -80,6 +83,10 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
                 self.errors
                     .push(SemanticError::async_block_not_implemented(expr.span));
             }
+            HirExprKind::Spawn(inner) => {
+                self.check_spawn_target(inner, expr.span);
+                walk_hir_expr(self, inner);
+            }
             // `HirExprKind::Global` and `HirCallTarget::Import` are
             // intentionally NOT rejected here:
             //
@@ -101,6 +108,54 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
             // other E07xx leak markers, but the rejection is
             // codegen-scoped, not sema-scoped.
             _ => walk_hir_expr(self, expr),
+        }
+    }
+}
+
+impl<'a> UnsupportedCheck<'a> {
+    /// Classify the `spawn`'s direct target shape and emit the
+    /// matching E0710..E0713 when codegen would have rejected it.
+    /// Sema fires the diagnostic with the spawn-site span so the
+    /// error surfaces at the user's call site rather than at link
+    /// time.
+    fn check_spawn_target(&mut self, inner: &HirExpr, span: axle_diagnostics::Span) {
+        match &inner.kind {
+            HirExprKind::Call(call) => match call.target {
+                HirCallTarget::Function(fid) => {
+                    if let Some(f) = self.program.functions.get(fid.0 as usize) {
+                        if f.is_native {
+                            self.errors.push(SemanticError::spawn_native_fn(span));
+                        }
+                    }
+                }
+                HirCallTarget::Method { class, .. } => {
+                    if self.program.stdlib_handle_classes.contains(&class) {
+                        self.errors
+                            .push(SemanticError::spawn_handle_class_method(span));
+                    }
+                }
+                HirCallTarget::Constructor(_)
+                | HirCallTarget::Builtin(_)
+                | HirCallTarget::Lambda(_)
+                | HirCallTarget::Import(_) => {
+                    self.errors
+                        .push(SemanticError::spawn_target_not_direct(span));
+                }
+            },
+            HirExprKind::HeapAlloc(alloc) => {
+                if self.program.stdlib_handle_classes.contains(&alloc.ty) {
+                    self.errors
+                        .push(SemanticError::spawn_handle_class_ctor(span));
+                }
+            }
+            // Sema treats any other inner shape as "not a direct
+            // call / ctor" — codegen has a fallback diagnostic for
+            // it (SPAWN_NOT_DIRECT_CALL) that we mirror here with a
+            // span.
+            _ => {
+                self.errors
+                    .push(SemanticError::spawn_target_not_direct(span));
+            }
         }
     }
 }

@@ -1,17 +1,14 @@
 //! Catalogue of LLVM function attributes for the runtime helpers
 //! Axle's codegen emits (`axle_*`, `malloc` / `calloc` / `free`).
 //!
-//! Migrates the per-symbol `matches!` chains that previously lived
-//! in `ctx::runtime_attrs` to a single keyed table. New attributes
-//! land by adding a column to [`RuntimeAttrSet`] + a row to
-//! [`CATALOG`].
-//!
-//! Today the catalog covers `nounwind`, `noreturn`, `noalias` (on
-//! the return), `nofree`, `nosync`, and `willreturn`. The typed
-//! `memory(...)` attribute is intentionally omitted: inkwell 0.9
-//! doesn't expose the typed builder, so the tag would need raw
-//! `llvm-sys` plumbing. Added in a follow-up once the codegen crate
-//! gains a `MemoryEffects` shim.
+//! Centralises every per-symbol attribute decision into a single
+//! keyed table — new attributes land by adding a column to
+//! [`RuntimeAttrSet`] + a row to [`CATALOG`]. The catalog covers
+//! `nounwind`, `noreturn`, return-position `noalias`, `nofree`,
+//! `nosync`, `willreturn`, `cold`, `allocsize`, `allockind`, and
+//! `alloc_family`. The typed `memory(...)` attribute is omitted
+//! because inkwell 0.9 has no builder for it; the catalog will gain
+//! it once a `MemoryEffects` shim is exposed.
 
 use crate::hir_codegen::ctx::attr;
 use axle_common::abi::symbol as sym;
@@ -73,8 +70,9 @@ struct RuntimeAttrSet {
     /// Stamp `readonly` — observes memory but writes nothing the
     /// caller can see. The narrower `argmemonly` /
     /// `inaccessiblememonly` location qualifiers were removed in
-    /// LLVM 16 (typed `memory(...)` replaces them, not exposed by
-    /// inkwell 0.9). See `LLVM_EMISSION_GAPS.md` B-4.
+    /// LLVM 16 (the typed `memory(...)` attribute replaces them, but
+    /// inkwell 0.9 has no builder for it), so the coarse `readonly`
+    /// is the most precise marker the codegen can emit today.
     readonly: bool,
 }
 
@@ -175,8 +173,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `malloc(size)` — single size argument at index 0.
             allocsize_args: Some((0, None)),
-            allockind: Some("alloc,uninitialized"),
-            alloc_family: Some("malloc"),
+            allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
+            alloc_family: Some(attr::names::ALLOC_FAMILY_MALLOC),
             ..STUB
         },
     ),
@@ -190,8 +188,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             // `calloc(nmemb, size)` — total = nmemb * size, so
             // ElemSize = arg 1 (size), NumElts = arg 0 (nmemb).
             allocsize_args: Some((1, Some(0))),
-            allockind: Some("alloc,zeroed"),
-            alloc_family: Some("malloc"),
+            allockind: Some(attr::names::ALLOCKIND_ZEROED),
+            alloc_family: Some(attr::names::ALLOC_FAMILY_MALLOC),
             ..STUB
         },
     ),
@@ -218,8 +216,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `__axle_runtime_huge_alloc(size)` — single size arg.
             allocsize_args: Some((0, None)),
-            allockind: Some("alloc,uninitialized"),
-            alloc_family: Some("axle_huge"),
+            allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
+            alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_HUGE),
             ..STUB
         },
     ),
@@ -232,8 +230,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `__axle_runtime_huge_calloc(nmemb, size)` — calloc shape.
             allocsize_args: Some((1, Some(0))),
-            allockind: Some("alloc,zeroed"),
-            alloc_family: Some("axle_huge"),
+            allockind: Some(attr::names::ALLOCKIND_ZEROED),
+            alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_HUGE),
             ..STUB
         },
     ),
@@ -251,8 +249,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `axle_shared_alloc(size)` — single size arg.
             allocsize_args: Some((0, None)),
-            allockind: Some("alloc,uninitialized"),
-            alloc_family: Some("axle_shared"),
+            allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
+            alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_SHARED),
             ..STUB
         },
     ),
@@ -266,8 +264,8 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             allocsize_args: Some((0, None)),
-            allockind: Some("alloc,uninitialized"),
-            alloc_family: Some("axle_arena"),
+            allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
+            alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_ARENA),
             ..STUB
         },
     ),
@@ -329,10 +327,10 @@ fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: Run
         attr::api::add_fn_allocsize(context, fn_val, elt, num);
     }
     if let Some(kind) = set.allockind {
-        attr::api::add_fn_string(context, fn_val, "allockind", kind);
+        attr::api::add_fn_string(context, fn_val, attr::names::FN_ALLOCKIND, kind);
     }
     if let Some(family) = set.alloc_family {
-        attr::api::add_fn_string(context, fn_val, "alloc-family", family);
+        attr::api::add_fn_string(context, fn_val, attr::names::FN_ALLOC_FAMILY, family);
     }
     if set.readonly {
         attr::api::add_fn_enum(context, fn_val, attr::names::FN_READONLY);

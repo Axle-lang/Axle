@@ -20,12 +20,14 @@ pub(super) fn check_builtin_signature(
         Some(n) => n,
         None => return,
     };
-    // (name, expected_params, variadic)
+    // Only the typed-variadic `__print` / `__println` builtins need a
+    // bespoke arity / type check here — every other prelude entry
+    // (`exit`, `sleep`, `now`, …) reaches dispatch through the
+    // standard free-function path with a real stdlib signature.
+    //
+    // Format: (name, expected_params, variadic).
     let sig: (&[HirType], bool) = match name {
-        "print" | "println" => (&[], true),
-        "exit" => (&[HirType::I32], false),
-        "sleep" => (&[HirType::I64], false),
-        "now" => (&[], false),
+        "__print" | "__println" => (&[], true),
         _ => return,
     };
     let (params, variadic) = sig;

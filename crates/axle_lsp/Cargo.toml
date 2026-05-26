@@ -19,7 +19,10 @@ axle_hir.workspace         = true
 axle_lexer.workspace       = true
 axle_parser.workspace      = true
 axle_sema.workspace        = true
-axle_stdlib.workspace      = true
+# LSP only reads `STDLIB_METADATA` (a `&'static [u8]` constant). The
+# `net` feature pulls reqwest + hyper + rustls + h2 (~70 s of release
+# compile) which the LSP doesn't need.
+axle_stdlib = { workspace = true, default-features = false }
 
 bincode.workspace = true
 dashmap.workspace = true

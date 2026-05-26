@@ -1,7 +1,39 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
 use axle_ast::{AxleType, GenericParam};
+use axle_lexer::token::primitive_ty as prim;
 use axle_lexer::Token;
+
+/// Try to decode `i8x16` / `i32x4` / `f64x2` / … and friends as a
+/// SIMD vector type. Returns `None` for any identifier that
+/// doesn't fit the `<scalar><digits>` shape so the caller can
+/// fall through to the regular `Named` resolution.
+///
+/// Only the lane sizes LLVM accepts at the IR level
+/// (and that map to a real CPU register on the supported
+/// targets) are recognised — 2 / 4 / 8 / 16 / 32 / 64 lanes
+/// covering the SSE/AVX/AVX-512 widths. A 5-lane or 100-lane
+/// vector is a typo, not a SIMD intent.
+fn parse_simd_sugar(name: &str) -> Option<AxleType> {
+    let (lane_str, lanes_str) = name.split_once('x')?;
+    let lane = match lane_str {
+        prim::I8 => AxleType::I8,
+        prim::I16 => AxleType::I16,
+        prim::I32 => AxleType::I32,
+        prim::I64 => AxleType::I64,
+        prim::F32 => AxleType::F32,
+        prim::F64 => AxleType::F64,
+        _ => return None,
+    };
+    let lanes: u32 = lanes_str.parse().ok()?;
+    if !matches!(lanes, 2 | 4 | 8 | 16 | 32 | 64) {
+        return None;
+    }
+    Some(AxleType::Simd {
+        lane: Box::new(lane),
+        lanes,
+    })
+}
 
 impl Parser {
     /// Parse type annotation (with suffixes like [] and | null)
@@ -68,17 +100,19 @@ impl Parser {
                 Ok(AxleType::Inferred)
             }
             Token::Ptr => {
-                // Only parse as ptr<T> type if actually followed by <
-                // Otherwise, it's not a type (maybe a variable name)
-                if matches!(self.peek_ahead(1), Token::Less) {
-                    self.advance();
+                // `ptr` (opaque) or `ptr<T>` (typed). The element
+                // type only constrains Axle-side type checking;
+                // both lower to LLVM opaque `ptr`. Reading or
+                // writing through a pointer requires an
+                // `unsafe { }` block.
+                self.advance();
+                if matches!(self.peek(), Token::Less) {
                     self.expect(Token::Less)?;
                     let inner = self.parse_type()?;
                     self.expect(Token::Greater)?;
-                    Ok(AxleType::Pointer(Box::new(inner)))
+                    Ok(AxleType::Pointer(Some(Box::new(inner))))
                 } else {
-                    // Ptr is not followed by <, so it's not a valid type here
-                    Err(self.error("Expected type"))
+                    Ok(AxleType::Pointer(None))
                 }
             }
             Token::LParen => {
@@ -94,6 +128,17 @@ impl Parser {
             Token::Identifier(name) => {
                 let name = name.clone();
                 self.advance();
+                // SIMD vector sugar : `i8x16` / `i32x4` / `f64x2`
+                // and friends. The lexer's identifier regex eats
+                // the whole word (`i8x16` is longer than the `i8`
+                // token), so we re-parse the shape here. Only the
+                // numeric primitives + plausible lane counts are
+                // accepted ; anything else falls through to the
+                // normal `Named` path so the diagnostic lands on
+                // the user's actual misspelling.
+                if let Some(simd) = parse_simd_sugar(&name) {
+                    return Ok(simd);
+                }
                 let generic_args = self.maybe_parse_type_args()?;
                 Ok(AxleType::Named { name, generic_args })
             }

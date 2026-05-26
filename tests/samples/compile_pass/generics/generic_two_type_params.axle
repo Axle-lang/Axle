@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 107
+// Two-parameter generic class with mixed monomorphisation
+// (Pair<i32, i64>). Exercises:
+//   * arity-2 type-parameter substitution
+//   * narrowing cast i32 → i64 inside the substituted body
+//   * tuple-style field layout across two distinct mono dimensions
+
+class Pair<K, V> {
+    key   : K,
+    value : V,
+    constructor(k : K, v : V) { this.key = k; this.value = v }
+    fn getKey()   : K { return this.key; }
+    fn getValue() : V { return this.value; }
+}
+
+fn main() : i32 {
+    let p : Pair<i32, i64> = new Pair<i32, i64>(7, 100);
+    let s : i64 = (p.getKey() as i64) + p.getValue();
+    return s as i32;
+}

@@ -39,9 +39,17 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     idx: &HirExpr,
+    idx_signedness: axle_hir::IndexSignedness,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let gep = compute_index_gep(cg, receiver, idx, labels::LL_ARR_TMP, labels::LL_INDEX_GEP)?;
+    let gep = compute_index_gep(
+        cg,
+        receiver,
+        idx,
+        idx_signedness,
+        labels::LL_ARR_TMP,
+        labels::LL_INDEX_GEP,
+    )?;
     if let Some(forwarded) = cg.cached_gep_value(gep) {
         return super::super::array_storage::narrow_to_hir(cg, forwarded, result_ty);
     }
@@ -79,6 +87,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     idx: &HirExpr,
+    idx_signedness: axle_hir::IndexSignedness,
     tmp_label: &str,
     gep_label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
@@ -106,11 +115,10 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         // Per-block CSE on the cast itself keyed on the chosen
         // opcode + source SSA id (`arr[i] + brr[i]` reuses the
         // single extension across both GEPs).
-        let idx_is_nonneg = match &idx.kind {
-            axle_hir::HirExprKind::Local(id) => cg.state.bindings.nonneg_locals.contains(&id.0),
-            axle_hir::HirExprKind::IntLiteral(v) => *v >= 0,
-            _ => false,
-        };
+        // The signedness comes from the sema-stamped
+        // `HirIndexExpr.idx_signedness` — codegen no longer
+        // matches on the HIR shape to decide.
+        let idx_is_nonneg = matches!(idx_signedness, axle_hir::IndexSignedness::KnownNonNeg);
         let cast_key = crate::hir_codegen::ctx::CastCacheKey {
             op_tag: if idx_is_nonneg {
                 crate::hir_codegen::ctx::CastCacheKey::ZEXT
@@ -151,14 +159,31 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // of widening to `i64`, which trips the LoopVectorize cost model
     // into vectorising strided-store loops as N-way scatter — slower
     // than scalar on x86-64 even with AVX-512. clang and rustc both
-    // reach the typed shape natively. The size lives on
-    // `EmitState::heap_buf_sizes`, populated by `var_decl` when the
-    // init is `T[N]` / `T[N](v)` / `malloc<T>(N)` with a const N.
+    // reach the typed shape natively. The size is stamped on
+    // `HirLocal::static_buf_count` by sema's `stmt::var_decl::lower`
+    // when the init is `T[N]` / `T[N](v)` / `malloc<T>(N)` with a
+    // const N; codegen reads the field directly through
+    // `cg.current_local(...)`.
     let static_buf_count = match &receiver.kind {
-        axle_hir::HirExprKind::Local(id) => cg.state.bindings.heap_buf_sizes.get(&id.0).copied(),
+        axle_hir::HirExprKind::Local(id) => cg.current_local(*id).and_then(|l| l.static_buf_count),
         _ => None,
     };
-    let direct_array = receiver.ty.peel_array();
+    // `peel_array` returns `Some` for both static `T[N]` and dynamic
+    // `T[]` shapes. Only STATIC arrays sit inline in their parent
+    // storage — they use the typed `[N x T] [0, i]` GEP. Dynamic
+    // arrays lower to an opaque pointer (the heap buffer's address)
+    // and must use the flat `T [i]` GEP through the element type;
+    // emitting `[0 x T] [0, i]` here would walk a zero-sized array
+    // and silently corrupt anything stored after the pointer slot.
+    let direct_array = receiver.ty.peel_array().filter(|t| {
+        matches!(
+            t,
+            axle_hir::HirType::Array {
+                size: axle_hir::ArraySize::Static(_),
+                ..
+            }
+        )
+    });
     let two_index = direct_array.is_some() || static_buf_count.is_some();
     let elem_llvm_for_key: inkwell::types::BasicTypeEnum<'ctx> = if let Some(arr_hir) = direct_array
     {
@@ -333,7 +358,21 @@ fn cached_heap_pointer_payload<'ctx, 'hir>(
     slot_ptr: PointerValue<'ctx>,
     cache_key: HeapPtrSlot,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    if !receiver_ty.is_pointer_like() {
+    // Dynamic-sized arrays (`T[]`) lower to an opaque pointer at the
+    // LLVM level — the local / param alloca holds the heap-buffer
+    // address, not the inline buffer. Treat them the same as the
+    // pointer-like wrappers: load the slot once, GEP through the
+    // loaded buffer. Without this, `local[i]` GEPs into the alloca's
+    // pointer-storage slot instead of the heap buffer, corrupting
+    // memory the moment a write hits an "index ≥ 1" cell.
+    let is_dynamic_array = matches!(
+        receiver_ty,
+        HirType::Array {
+            size: axle_hir::ArraySize::Dynamic,
+            ..
+        }
+    );
+    if !receiver_ty.is_pointer_like() && !is_dynamic_array {
         // Inline arrays / scalars: no load to elide, no cache entry
         // to maintain. Skip the cache machinery.
         return Ok(slot_ptr);

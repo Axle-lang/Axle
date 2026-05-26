@@ -138,10 +138,10 @@ where
 {
     // Funnel into the `&dyn Fn`-typed inner so recursive calls
     // through pointer-wrapper / array helpers don't keep stacking
-    // `&` layers on the closure type — that path used to monomorphise
-    // `is_assignable_checked::<&&&&…&F>` and hit the recursion
-    // limit. The dyn-trait shim erases the closure shape after one
-    // hop, so all inner calls re-enter through the same instantiation.
+    // `&` layers on the closure type and re-monomorphising
+    // `is_assignable_checked::<&&&…&F>` — the trait-object shim
+    // erases the closure shape after one hop, so every inner call
+    // re-enters through the same instantiation.
     rules::is_assignable_dyn(from, to, ctx, &class_base)
 }
 

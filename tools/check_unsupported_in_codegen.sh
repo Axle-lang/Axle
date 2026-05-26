@@ -25,7 +25,7 @@ ROOT="${1:-$(pwd)}"
 TARGET_DIR="${ROOT}/crates/axle_codegen/src"
 
 # Bump only with deliberate review — every new entry is technical debt.
-BASELINE_COUNT=16
+BASELINE_COUNT=13
 
 HITS=$(mktemp)
 trap 'rm -f "$HITS"' EXIT

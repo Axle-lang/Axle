@@ -8,9 +8,9 @@ Three sequential walkers over the AST, before any body is fully lowered. Avoids 
 |---|---|
 | `preregister_ids` | Allocate `TypeId` for each struct/class/interface/enum/alias and `FunctionId` for each fn (incl. mangled class methods). Bodies untouched. |
 | `preregister_signatures` | Resolve parameter / return types so call-site type checks have signatures available before bodies are walked. |
-| `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirType` payloads in the reserved slots. |
+| `lower_decls` | Walks bodies. Builds `HirFunction` / `HirType` payloads in the reserved slots. |
 
-## `freeze()` after `lower_declarations`
+## `freeze()` after `lower_decls`
 
 ```rust
 ctx.naming.ids.freeze()
@@ -22,7 +22,7 @@ Locks the name → id tables. Every typed setter on `IdTable` asserts `assert_un
 
 - `crates/axle_sema/src/hir_builder/passes/preregister_ids.rs`
 - `crates/axle_sema/src/hir_builder/passes/preregister_signatures.rs`
-- `crates/axle_sema/src/hir_builder/passes/lower_declarations.rs`
+- `crates/axle_sema/src/hir_builder/passes/lower_decls.rs`
 
 ## See also
 

@@ -1,6 +1,6 @@
 # stdlib — `std/*` modules
 
-33 `.axle` modules under `crates/axle_stdlib/axle/`, mirrored by Rust shims under `crates/axle_stdlib/native/` (~630 `#[axle_native]` exports).
+35 `.axle` modules under `crates/axle_stdlib/axle/`, mirrored by Rust shims under `crates/axle_stdlib/native/` (~550 `#[axle_native]` exports across 56 source files).
 
 Module paths mirror the on-disk layout: `axle/text/regex.axle` → `std/text/regex`, reachable from user code via `use std::text::regex`. When a group's own `.axle` file shares the group name (`axle/io/io.axle`), the path collapses to the umbrella (`std/io`).
 

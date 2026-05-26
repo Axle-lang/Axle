@@ -22,12 +22,12 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 ## Canonical declaration order
 
 ```
-[visibility] [static] [final] [volatile] [async] Type name [= value]
+[visibility] [static] [final] [volatile] [async] name : Type [= value]
 ```
 
 Example:
 ```axle
-public static final i32 MAX_SIZE = 1024;
+public static final MAX_SIZE : i32 = 1024;
 private counter : i64 = 0;
 ```
 

@@ -34,6 +34,19 @@ use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 /// `(code, span)` after convergence — keeps the user-facing
 /// output to one diagnostic per real source location regardless
 /// of how many iterations the lattice took to settle.
+///
+/// **Defer interaction**. Each `walk_block` call on the body
+/// pushes its own deferred-frames layer and drains it at the end
+/// of that single iteration — so any `defer` registered inside
+/// the body fires once per iteration on the per-iteration exit
+/// state, then the meet folds that exit state back into the
+/// fixpoint entry. A `defer` whose body reads a loop-body local
+/// that the post-iteration `forget_local_keys` then evicts is
+/// modelled correctly because the deferred walk runs **before**
+/// the forget (inside `walk_block` itself). A future change that
+/// hoists `forget_local_keys` into `walk_block`'s tail must keep
+/// that ordering or the deferred walk would observe a forgotten
+/// state.
 pub(super) fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut State) {
     const MAX_LOOP_ITERS: u32 = 8;
     let errors_before = t.errors.len();
@@ -45,7 +58,7 @@ pub(super) fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, stat
     // fixpoint meet. Collect once before iterating; forget after
     // each `walk_block` and before the meet.
     let mut body_locals: Vec<u32> = Vec::new();
-    collect_body_locals(body, &mut body_locals);
+    collect_block_locals(body, &mut body_locals);
 
     let mut iterations = 0;
     let mut converged = false;
@@ -101,16 +114,23 @@ pub(super) fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, stat
 /// `VariableDecl` reachable from `block` — through nested control
 /// flow (`if`/`while`/`for`/`switch`) **and** through expression
 /// positions that can contain blocks (a `let`-rhs whose initialiser
-/// is a `Block` expression, a `match` arm body, …). Used by
-/// `walk_loop_body_fixpoint` to know which bindings to forget
-/// between iterations so the lattice doesn't smear a body-local's
-/// terminal state into the next turn's entry.
+/// is a `Block` expression, a `match` arm body, …).
+///
+/// Two callers consume the list :
+///
+/// - `walk_loop_body_fixpoint` forgets these between iterations so
+///   the lattice doesn't smear a body-local's terminal state into
+///   the next turn's entry.
+/// - `walk_stmt`'s `If` / `Switch` / `TryCatch` / `TryResources`
+///   arms forget per-arm bindings before the branch `meet`, so the
+///   join state never carries entries for locals that are not in
+///   scope after the branch.
 ///
 /// Implementation rides `HirVisit` so every nested `HirStmt` /
 /// `HirExpr` reachable from the body is visited automatically —
 /// adding a new HIR variant that can carry a `VariableDecl`
 /// inherits coverage without touching this collector.
-fn collect_body_locals(block: &HirBlock, out: &mut Vec<u32>) {
+pub(super) fn collect_block_locals(block: &HirBlock, out: &mut Vec<u32>) {
     use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 
     struct Collector<'a> {
@@ -142,6 +162,9 @@ pub(super) fn walk_switch_branches(
     for c in &sw.cases {
         let mut s = entry.clone();
         walk_block(t, &c.body, &mut s);
+        let mut case_locals: Vec<u32> = Vec::new();
+        collect_block_locals(&c.body, &mut case_locals);
+        s.forget_local_keys(&case_locals);
         merged = Some(match merged {
             None => s,
             Some(m) => m.meet(&s),
@@ -150,6 +173,9 @@ pub(super) fn walk_switch_branches(
     if let Some(d) = &sw.default {
         let mut s = entry.clone();
         walk_block(t, d, &mut s);
+        let mut default_locals: Vec<u32> = Vec::new();
+        collect_block_locals(d, &mut default_locals);
+        s.forget_local_keys(&default_locals);
         merged = Some(match merged {
             None => s,
             Some(m) => m.meet(&s),

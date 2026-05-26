@@ -46,7 +46,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         }
 
         HirExprKind::ArithBinary(b) => super::ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty),
-        HirExprKind::CmpBinary(b) => super::ops::cmp(cg, b.op, &b.lhs, &b.rhs),
+        HirExprKind::CmpBinary(b) => super::ops::cmp(cg, b.op, &b.lhs, &b.rhs, &b.unified_ty),
         HirExprKind::BitBinary(b) => super::ops::bit(cg, b.op, &b.lhs, &b.rhs),
         HirExprKind::Unary(u) => super::ops::unary(cg, u.op, &u.operand, &expr.ty),
         HirExprKind::LogicBinary(b) => super::logic::logic(cg, b.op, &b.lhs, &b.rhs),
@@ -79,28 +79,45 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             value,
             count,
             uninit_ok,
-        } => super::aggregates::array_repeat(cg, value, count, *uninit_ok),
+            strategy,
+        } => super::aggregates::array_repeat(cg, value, count, *uninit_ok, *strategy),
         HirExprKind::This => super::aggregates::this_expr(cg, &expr.ty),
         HirExprKind::ScopedPath { namespace, name } => {
             super::aggregates::scoped_path(cg, *namespace, name)
         }
 
-        HirExprKind::Field(f) => super::mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty),
+        HirExprKind::Field(f) => {
+            super::mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
+        }
         // `?.` emits a real null-guard diamond — null → null, else
         // GEP + load. See `mem::safe_field`.
         HirExprKind::SafeField(f) => {
-            super::mem::safe_field(cg, &f.receiver, f.index, f.origin, &expr.ty)
+            super::mem::safe_field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
         }
-        HirExprKind::Index(i) => super::mem::index(cg, &i.receiver, &i.idx, &expr.ty),
+        HirExprKind::Index(i) => {
+            super::mem::index(cg, &i.receiver, &i.idx, i.idx_signedness, &expr.ty)
+        }
         HirExprKind::StructInit(s) => super::mem::struct_init(cg, s.ty, &s.fields),
         HirExprKind::HeapAlloc(a) => super::allocation::heap_alloc(cg, a.ty, &a.args),
         HirExprKind::StackAlloc(a) => super::allocation::stack_alloc(cg, a.ty, &a.args),
         HirExprKind::ArenaAlloc(a) => super::allocation::arena_alloc(cg, a.ty, &a.args),
         HirExprKind::SharedAlloc(a) => super::allocation::shared_alloc(cg, a.ty, &a.args),
-        HirExprKind::MallocArray(m) => super::mem::malloc_array(cg, &m.elem, &m.count),
+        HirExprKind::MallocArray(m) => {
+            super::mem::malloc_array(cg, &m.elem, &m.count, m.runtime_check)
+        }
 
-        HirExprKind::RefcountInc(inner) => super::refcount::refcount_inc(cg, inner),
-        HirExprKind::RefcountDec(inner) => super::refcount::refcount_dec(cg, inner),
+        HirExprKind::RefcountInc { class_id, inner } => {
+            super::refcount::refcount_inc(cg, *class_id, inner)
+        }
+        HirExprKind::RefcountDec { class_id, inner } => {
+            super::refcount::refcount_dec(cg, *class_id, inner)
+        }
+        HirExprKind::ShareOwned(inner) => {
+            crate::hir_codegen::alloc::transitions::emit_share_owned(cg, inner, &expr.ty)
+        }
+        HirExprKind::TryUnwrapShared(inner) => {
+            crate::hir_codegen::alloc::transitions::emit_try_unwrap(cg, inner, &expr.ty)
+        }
 
         HirExprKind::RangeBinary(r) => {
             // Lower as a `{ T, T, i1 }` struct value. The element

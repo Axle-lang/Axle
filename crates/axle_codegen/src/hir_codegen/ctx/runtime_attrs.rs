@@ -1,14 +1,6 @@
-//! LLVM function attributes for runtime externs whose observable
-//! effects are narrower than "may read and write arbitrary memory
-//! and unwind". Today this covers the polling-model exception-state
-//! readers and a couple of helpers the codegen calls in the hot
-//! post-call path.
-//!
-//! The per-symbol `matches!` chains that used to live here migrated
-//! to the keyed catalogue in
-//! [`super::super::optimization::runtime_attrs`]. This module is
-//! now a thin shim retained for the existing call site in
-//! `program_codegen.rs`; new attributes belong in the catalogue.
+//! Thin shim that forwards to the keyed catalogue in
+//! [`super::super::optimization::runtime_attrs`]. New attributes
+//! belong in the catalogue.
 
 use inkwell::context::Context;
 

@@ -13,6 +13,8 @@ pub const LL_STACK_ALLOC: &str = "stack.alloc";
 pub const LL_ARENA_ALLOC: &str = "arena.alloc";
 pub const LL_SHARED_ALLOC: &str = "shared.alloc";
 pub const LL_ARENA_RESET_CALL: &str = "arena.reset";
+pub const LL_ARENA_MARK_CALL: &str = "arena.mark";
+pub const LL_ARENA_RESET_TO_MARK_CALL: &str = "arena.reset.to.mark";
 // Basic-block / SSA names emitted by the inlined arena fast-path
 // (`alloc::arena_inline::emit_arena_alloc`). Centralised here so
 // the IR vocabulary stays consistent and grep-able.
@@ -147,6 +149,12 @@ pub const LL_LOOP_IND_CMP: &str = "loop.i.cmp";
 pub const LL_LOOP_IND_INC: &str = "loop.i.inc";
 pub const LL_LOOP_BODY: &str = "loop.body";
 pub const LL_LOOP_EXIT: &str = "loop.exit";
+/// `__string_byte_len`'s open-coded strlen CFG — the scan-step
+/// block and the post-NUL exit block.
+pub const LL_STRLEN_LOOP: &str = "strlen.loop";
+pub const LL_STRLEN_EXIT: &str = "strlen.exit";
+/// PHI / cmp labels used by the same strlen lowering.
+pub const LL_STRLEN_INDEX: &str = "strlen.i";
 pub const LL_DO_BODY: &str = "do.body";
 pub const LL_DO_COND: &str = "do.cond";
 pub const LL_DO_EXIT: &str = "do.exit";
@@ -196,6 +204,17 @@ pub fn ll_try_dispatch_next(i: usize) -> String {
 pub fn ll_try_dispatch_cmp(i: usize) -> String {
     format!("try.dispatch.cmp.{}", i)
 }
+/// Sub-indexed compare for the `j`-th id in catch `i`'s id set
+/// (subclasses of the declared catch type). Distinct from
+/// `ll_try_dispatch_cmp` so a chain of `icmp eq` + `or` doesn't
+/// share a base SSA name across instructions in the same BB.
+pub fn ll_try_dispatch_cmp_sub(i: usize, j: usize) -> String {
+    format!("try.dispatch.cmp.{}.{}", i, j)
+}
+/// Reduction node for the `j`-th `or` in catch `i`'s id chain.
+pub fn ll_try_dispatch_or(i: usize, j: usize) -> String {
+    format!("try.dispatch.or.{}.{}", i, j)
+}
 pub const LL_REFCOUNT_INC: &str = "rc.inc";
 pub const LL_REFCOUNT_DEC: &str = "rc.dec";
 pub const LL_REFCOUNT_IS_ZERO: &str = "rc.is_zero";
@@ -225,6 +244,23 @@ pub const LL_ARR_FILL_CUR: &str = "arr.fill.cur";
 pub const LL_ARR_FILL_CMP: &str = "arr.fill.cmp";
 pub const LL_ARR_FILL_GEP: &str = "arr.fill.gep";
 pub const LL_ARR_FILL_NEXT: &str = "arr.fill.next";
+// `alloc/array_free.rs::emit_element_walk` — the per-element
+// cleanup loop emitted before `libc::free(arr)` when the element
+// type carries an ownership header (refcount) or a destructor.
+pub const LL_ARR_FREE_LEN_GEP: &str = "arr.free.len.gep";
+pub const LL_ARR_FREE_LEN: &str = "arr.free.len";
+pub const LL_ARR_FREE_I_SLOT: &str = "arr.free.i.slot";
+pub const LL_ARR_FREE_IV: &str = "arr.free.iv";
+pub const LL_ARR_FREE_IN_RANGE: &str = "arr.free.in_range";
+pub const LL_ARR_FREE_SLOT_GEP: &str = "arr.free.slot.gep";
+pub const LL_ARR_FREE_ELEM: &str = "arr.free.elem";
+pub const LL_ARR_FREE_IS_NULL: &str = "arr.free.is_null";
+pub const LL_ARR_FREE_NEXT: &str = "arr.free.next";
+pub const LL_ARR_FREE_HEADER_BB: &str = "arr.free.header";
+pub const LL_ARR_FREE_BODY_BB: &str = "arr.free.body";
+pub const LL_ARR_FREE_CLEANUP_BB: &str = "arr.free.cleanup";
+pub const LL_ARR_FREE_CONT_BB: &str = "arr.free.cont";
+pub const LL_ARR_FREE_EXIT_BB: &str = "arr.free.exit";
 // Memset fast path (`fill_heap_buffer` → `emit_memset_fill`): the
 // element count widened to `i64` and the resulting byte count fed
 // to `llvm.memset`. Distinct from `LL_ARR_FILL_*` so the two
@@ -322,6 +358,7 @@ pub const LL_FREM: &str = "frem";
 pub const LL_ICMP: &str = "icmp";
 pub const LL_FCMP: &str = "fcmp";
 pub const LL_PTR_TO_INT: &str = "ptrtoint";
+pub const LL_INT_TO_PTR: &str = "inttoptr";
 
 // ── Bitwise ──────────────────────────────────────────────────────────────────
 pub const LL_AND: &str = "and";
@@ -329,6 +366,10 @@ pub const LL_OR: &str = "or";
 pub const LL_XOR: &str = "xor";
 pub const LL_SHL: &str = "shl";
 pub const LL_ASHR: &str = "ashr";
+pub const LL_SHIFT_COUNT_ZEXT: &str = "shift.count.zext";
+pub const LL_SHIFT_COUNT_TRUNC: &str = "shift.count.trunc";
+pub const LL_BITOP_LHS_SEXT: &str = "bitop.lhs.sext";
+pub const LL_BITOP_RHS_SEXT: &str = "bitop.rhs.sext";
 
 // ── Unary ────────────────────────────────────────────────────────────────────
 pub const LL_NEG: &str = "neg";

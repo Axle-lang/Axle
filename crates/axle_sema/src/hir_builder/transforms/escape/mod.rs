@@ -30,11 +30,13 @@
 
 mod arena;
 mod collector;
+mod origin;
 mod promoter;
 #[cfg(test)]
 mod tests;
 
 use arena::promote_arena_allocations;
+pub(in crate::hir_builder::transforms) use origin::{OriginMap, OriginVariants};
 
 use axle_common::OwnershipKind;
 use axle_hir::{HirProgram, HirVisitMut};

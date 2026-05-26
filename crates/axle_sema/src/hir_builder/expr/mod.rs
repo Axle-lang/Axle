@@ -14,12 +14,12 @@ pub mod dispatch;
 pub mod leaves;
 pub mod mem;
 
-// Legacy-path re-exports : keep `expr::arith_binary::check`,
-// `expr::literals::int_literal`, `expr::allocation::new_alloc`,
-// `expr::control::block_expr`, `expr::lambda::check`, etc.
-// resolving without a workspace-wide find-and-replace.
-// New code should reach for the grouped `binary::*`,
-// `leaves::*`, `mem::*`, `ctrl::*` paths directly.
+// Flat re-exports of the grouped sub-modules. The canonical path
+// is the nested one (`binary::*`, `leaves::*`, `mem::*`, `ctrl::*`,
+// `coerce::*`, `dispatch::*`, `access_grp::*`) — these aliases let
+// call sites stay on the shorter `super::<name>` spelling and keep
+// internal reorganisations of the sub-tree free of cross-module
+// import churn.
 pub use access_grp::{access, lvalue, pointer_ops};
 pub use binary::arith as arith_binary;
 pub use binary::bit as bit_binary;

@@ -24,12 +24,6 @@ use inkwell::AddressSpace;
 /// LLVM symbol for the `i64`-length `@llvm.memcpy.inline` intrinsic.
 const INTR_MEMCPY_INLINE: &str = "llvm.memcpy.inline.p0.p0.i64";
 
-/// Upper bound on the inline length. Picked to match the audit's
-/// `LLVM_EMISSION_GAPS.md` D-6 recommendation : copies up to 64
-/// bytes inline cleanly as 1–4 vector stores on x86-64 / aarch64,
-/// past that LLVM's heuristics favour the libc memcpy.
-pub(in crate::hir_codegen) const MEMCPY_INLINE_MAX_BYTES: u64 = 64;
-
 /// Idempotently fetch / declare `@llvm.memcpy.inline.p0.p0.i64` on
 /// the module.
 fn intr_memcpy_inline<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> FunctionValue<'ctx> {

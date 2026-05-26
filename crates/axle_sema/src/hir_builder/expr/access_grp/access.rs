@@ -4,8 +4,9 @@
 //! found in `ctx.naming.sigs.field_layouts`; unknown fields emit a
 //! diagnostic and return `HirExpr::Error` — no sentinel `TypeId(0)`
 //! that could silently reach codegen.
-//! `SafeFieldAccess` (the `?.` operator) shares the same field
-//! lowering for now; a later pass will desugar the null check.
+//! `SafeFieldAccess` (the `?.` operator) reuses the same field
+//! lowering; the null guard is materialised by a later desugar
+//! pass rather than at this lowering site.
 
 use super::super::super::ctx::LowerCtx;
 use super::super::super::null_scope::NullKey;
@@ -46,6 +47,7 @@ pub(crate) fn field_access(
             receiver: Box::new(receiver),
             index,
             origin: class_id,
+            load_attrs: Default::default(),
         }),
     )
 }
@@ -132,6 +134,7 @@ pub(crate) fn safe_field_access(
             receiver: Box::new(receiver),
             index,
             origin: class_id,
+            load_attrs: Default::default(),
         }),
     )
 }
@@ -151,7 +154,7 @@ fn resolve_field_or_error(
     field: &str,
     span: Span,
 ) -> Option<(u32, HirType, TypeId)> {
-    let Some(class_id) = receiver_type_id(&receiver.ty) else {
+    let Some(class_id) = receiver.ty.peel_class_id() else {
         ctx.err(SemanticError::field_not_found(
             "(non-object type)",
             field,
@@ -209,22 +212,6 @@ fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Vi
             // user's own class — private access allowed.
             ctx.naming.ids.contains_type_id(owner)
         }
-    }
-}
-
-/// Peel any pointer wrapping and return the underlying user-type id,
-/// if any. `None` for primitives / arrays / tuples / etc. — a field
-/// access there is a genuine type error, surfaced by the field-access
-/// type check earlier in this module.
-pub(in crate::hir_builder::expr) fn receiver_type_id(ty: &HirType) -> Option<TypeId> {
-    match ty {
-        HirType::User(id) => Some(*id),
-        HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
-            receiver_type_id(inner)
-        }
-        HirType::ArenaRef(inner, _) => receiver_type_id(inner),
-        HirType::Nullable(inner) => receiver_type_id(inner),
-        _ => None,
     }
 }
 

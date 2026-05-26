@@ -36,3 +36,37 @@ pub const PARAM_DEREFERENCEABLE: &str = "dereferenceable";
 
 // ── Return-position enum attributes ──────────────────────────────────────────
 pub const RET_NOALIAS: &str = "noalias";
+
+/// `@llvm.allocsize` — typed-enum attribute key fetched via
+/// `Attribute::get_named_enum_kind_id`. Kind id is non-zero iff
+/// the host LLVM build exposes the attribute; the caller asserts
+/// non-zero in debug builds rather than silently shipping a
+/// kind=0 (skip-attach) attribute.
+pub const FN_ALLOCSIZE: &str = "allocsize";
+
+// ── Function-position STRING attributes ──────────────────────────────────────
+//
+// LLVM accepts a free-form key/value string-attribute slot
+// alongside the enumerated kinds. Allocator-aware functions
+// (malloc, calloc, axle_*_alloc, …) use `allockind` + `alloc-family`
+// to drive LLVM's `MemoryBuiltins` + `LoadStoreVectorizer` passes —
+// the keys are LLVM-mandated spellings, the values are described
+// in the LLVM Language Reference under "allockind".
+pub const FN_ALLOCKIND: &str = "allockind";
+pub const FN_ALLOC_FAMILY: &str = "alloc-family";
+
+/// `allockind` values — `alloc,uninitialized` for malloc-shape
+/// allocators that return uninitialised memory; `alloc,zeroed` for
+/// calloc-shape allocators that return memory pre-filled with 0.
+pub const ALLOCKIND_UNINITIALIZED: &str = "alloc,uninitialized";
+pub const ALLOCKIND_ZEROED: &str = "alloc,zeroed";
+
+/// `alloc-family` tags — groups allocators that participate in the
+/// same alloc/free pairing so LLVM never folds an `axle_arena`
+/// pointer through a `malloc` family check. The libc `malloc` /
+/// `calloc` / `free` triplet shares the `malloc` family; each Axle
+/// runtime allocator gets its own tag.
+pub const ALLOC_FAMILY_MALLOC: &str = "malloc";
+pub const ALLOC_FAMILY_AXLE_HUGE: &str = "axle_huge";
+pub const ALLOC_FAMILY_AXLE_SHARED: &str = "axle_shared";
+pub const ALLOC_FAMILY_AXLE_ARENA: &str = "axle_arena";

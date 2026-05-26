@@ -8,6 +8,7 @@ use super::call_target::HirLValue;
 use super::HirExpr;
 use crate::ids::{ArenaId, TypeId};
 use crate::ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
+use crate::program::{HirAllocStrategy, MallocRuntimeCheck};
 use crate::ty::HirType;
 use axle_diagnostics::Span;
 
@@ -26,6 +27,12 @@ pub struct HirFieldInit {
 pub struct HirAllocation {
     pub ty: TypeId,
     pub args: Vec<HirExpr>,
+    /// Routing strategy finalised by
+    /// `axle_sema::hir_builder::analysis::alloc_routing`. Codegen
+    /// dispatches on the variant; the default
+    /// [`HirAllocStrategy::LibcMalloc`] is overridden by sema for
+    /// every reachable allocation site.
+    pub strategy: HirAllocStrategy,
 }
 
 /// Payload for `ArenaAlloc` — like `HirAllocation` plus the arena
@@ -35,6 +42,9 @@ pub struct HirArenaAllocation {
     pub ty: TypeId,
     pub args: Vec<HirExpr>,
     pub arena: ArenaId,
+    /// Always [`HirAllocStrategy::ArenaBump`]. The field exists so
+    /// codegen reads every allocation variant the same way.
+    pub strategy: HirAllocStrategy,
 }
 
 /// Eager arithmetic binary operator payload.
@@ -43,6 +53,13 @@ pub struct HirArithBinary {
     pub op: ArithOp,
     pub lhs: Box<HirExpr>,
     pub rhs: Box<HirExpr>,
+    /// Unified type the two operands must be coerced to before the
+    /// operation. Computed by sema (using
+    /// `axle_sema::assignability::promote_numeric`) at lowering time;
+    /// codegen reads the field instead of re-running the promotion
+    /// rule. Defaults to `Unit` when sema couldn't promote — codegen
+    /// then falls back to `lhs.ty` to preserve the historic behaviour.
+    pub unified_ty: HirType,
 }
 
 /// Comparison binary operator payload.
@@ -51,6 +68,9 @@ pub struct HirCmpBinary {
     pub op: CmpOp,
     pub lhs: Box<HirExpr>,
     pub rhs: Box<HirExpr>,
+    /// Common operand type for the comparison. See
+    /// [`HirArithBinary::unified_ty`].
+    pub unified_ty: HirType,
 }
 
 /// Short-circuit logical binary operator payload (`&&` / `||`).
@@ -75,6 +95,12 @@ pub struct HirRangeBinary {
     pub inclusive: bool,
     pub lo: Box<HirExpr>,
     pub hi: Box<HirExpr>,
+    /// Signedness witness stamped by sema's
+    /// `analysis::range_signedness`. Codegen reads this to pick
+    /// `ULE`/`ULT` (both ≥ 0) vs `SLE`/`SLT` (mixed). Default
+    /// `MixedSigned` so a HIR constructed before the analysis ran
+    /// produces correct (if pessimistic) IR.
+    pub signedness: super::signedness::RangeSignedness,
 }
 
 /// Field access payload — `receiver.field` where `index` is the
@@ -84,6 +110,24 @@ pub struct HirFieldExpr {
     pub receiver: Box<HirExpr>,
     pub index: u32,
     pub origin: TypeId,
+    /// LLVM-attribute summary codegen attaches to the load
+    /// instruction that materialises the field's value. Stamped by
+    /// sema's `analysis::load_abi_attrs::run` so codegen reads
+    /// `load_attrs.nonnull` instead of consulting
+    /// `HirType::is_nonnull_pointer` at emit time. `noundef` and
+    /// `dereferenceable` slots are reserved for when the load site
+    /// carries pointee-size data.
+    pub load_attrs: LoadAbiAttrs,
+}
+
+/// LLVM attribute summary for a memory load that materialises a
+/// pointer-typed value. The fields mirror the LLVM `!nonnull`,
+/// `!noundef`, and `!dereferenceable` metadata. Only `nonnull` is
+/// currently populated ; the other two need pointee-size data the
+/// load site does not always carry today.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LoadAbiAttrs {
+    pub nonnull: bool,
 }
 
 /// Array / pointer index payload — `receiver[idx]`.
@@ -91,6 +135,11 @@ pub struct HirFieldExpr {
 pub struct HirIndexExpr {
     pub receiver: Box<HirExpr>,
     pub idx: Box<HirExpr>,
+    /// Sema-stamped signedness for the i32→i64 widening codegen
+    /// emits before the GEP. Sema's
+    /// `analysis::index_signedness` propagates known-nonneg via
+    /// the for-of induction set and IntLiteral ≥ 0 leaves.
+    pub idx_signedness: super::signedness::IndexSignedness,
 }
 
 /// `lhs ?? rhs` payload. Lowered by codegen with single evaluation
@@ -181,6 +230,13 @@ pub struct HirUnaryExpr {
 pub struct HirMallocArray {
     pub elem: HirType,
     pub count: Box<HirExpr>,
+    /// Routing strategy finalised by
+    /// `axle_sema::hir_builder::analysis::alloc_routing::decide_malloc_array`.
+    pub strategy: HirAllocStrategy,
+    /// Whether codegen must emit a runtime guard on `count`. Sema
+    /// downgrades to [`MallocRuntimeCheck::None`] when `count` is
+    /// provably positive.
+    pub runtime_check: MallocRuntimeCheck,
 }
 
 /// `expr as T` — type cast payload.

@@ -30,7 +30,14 @@ pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hi
         let found = ctx.pretty_type(&v.ty);
         ctx.err(SemanticError::throw_not_throwable(&found, v.span));
     }
-    HirStmt::new(HirStmtKind::Throw(v), span)
+    let thrown_class = v.ty.peel_class_id();
+    HirStmt::new(
+        HirStmtKind::Throw(axle_hir::HirThrowStmt {
+            value: v,
+            thrown_class,
+        }),
+        span,
+    )
 }
 
 pub(crate) fn try_catch(
@@ -92,8 +99,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
         name: c.variable_name.clone(),
         ty: exc_ty.clone(),
         span: c.span,
-        slot_class: axle_hir::SlotClass::default(),
-        owns_ffi_string: false,
+        ..Default::default()
     });
     let body = ctx.with_scope(|ctx| {
         ctx.fn_ctx.scope.declare(
@@ -136,8 +142,7 @@ fn lower_resource(ctx: &mut LowerCtx, r: &ResourceDecl) -> HirResourceDecl {
         name: r.name.clone(),
         ty: ty.clone(),
         span: r.span,
-        slot_class: axle_hir::SlotClass::default(),
-        owns_ffi_string: false,
+        ..Default::default()
     });
     HirResourceDecl {
         local,
@@ -227,11 +232,11 @@ mod tests {
         assert!(ctx.fn_ctx.scope.lookup("f").is_none());
     }
 
-    /// BUG-7 regression: `try_resources` must push and pop a
-    /// `bounds_scope` frame around its body. Without it, range
-    /// constraints inferred inside the body would leak into the
-    /// enclosing scope (asymmetry vs `block` / `if` / `while` /
-    /// `for_loop` / `for_of` / `for_in`).
+    /// `try_resources` must push and pop a `bounds_scope` frame
+    /// around its body. Without it, range constraints inferred
+    /// inside the body would leak into the enclosing scope
+    /// (asymmetry vs `block` / `if` / `while` / `for_loop` /
+    /// `for_of` / `for_in`).
     #[test]
     fn try_resources_preserves_bounds_scope_depth() {
         let mut ctx = LowerCtx::new();

@@ -33,24 +33,11 @@ pub(in crate::hir_builder) fn run(program: &mut HirProgram) {
 /// without rebuilding a `HirProgram`.
 pub(super) fn derive(ty: &HirType) -> ParamAbiAttrs {
     ParamAbiAttrs {
-        nonnull: is_nonnull_pointer(ty),
+        nonnull: ty.is_nonnull_pointer(),
         // Axle guarantees every parameter is initialised at the
         // call site — `noundef` is safe across the board.
         noundef: true,
     }
-}
-
-/// `true` when `ty` lowers to an LLVM pointer that Axle rules out
-/// a null value on. The four owning / borrowing pointer variants
-/// qualify; `Nullable<T>` and primitives do not.
-fn is_nonnull_pointer(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::HeapOwned(_)
-            | HirType::HeapShared(_)
-            | HirType::Borrow(_)
-            | HirType::ArenaRef(_, _)
-    )
 }
 
 #[cfg(test)]

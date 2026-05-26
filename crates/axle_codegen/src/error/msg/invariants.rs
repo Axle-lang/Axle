@@ -145,20 +145,22 @@ pub const SUPER_BASE_MISSING: &str = "super(...) in a class with no base";
 
 // ── `spawn` lowering — see `hir_codegen::concurrency::spawn`.
 
-pub const SPAWN_HANDLE_CLASS_METHOD: &str =
-    "spawn on a stdlib handle-class method is not supported — \
-     call the method outside the spawn and pass the result";
-pub const SPAWN_TARGET_NOT_DIRECT: &str = "spawn supports top-level functions, methods, and \
-     `spawn new Class(args)` — this call shape is not handled";
-pub const SPAWN_HANDLE_CLASS_CTOR: &str = "spawn on a stdlib handle class is not supported — \
-     construct it outside the spawn and pass the handle";
+// The user-facing rejection for these shapes now lives in sema
+// (`checks::unsupported_features`, codes E0710..E0713). Codegen only
+// reaches these constants if a HIR rejected by sema somehow leaks
+// past — surfaced as an internal error so the regression is loud.
+pub const SPAWN_HANDLE_CLASS_METHOD_LEAKED_PAST_SEMA: &str =
+    "internal: spawn on stdlib handle-class method reached codegen — sema E0711 should have rejected it";
+pub const SPAWN_TARGET_NOT_DIRECT_LEAKED_PAST_SEMA: &str =
+    "internal: spawn on a non-direct call target reached codegen — sema E0713 should have rejected it";
+pub const SPAWN_HANDLE_CLASS_CTOR_LEAKED_PAST_SEMA: &str =
+    "internal: spawn on stdlib handle-class constructor reached codegen — sema E0712 should have rejected it";
 pub const SPAWN_CLASS_NO_CTOR: &str = "spawn on a class with no constructor is not supported — \
      default-init isn't defined for concurrent construction";
-pub const SPAWN_NOT_DIRECT_CALL: &str =
-    "spawn expression must be a direct function call or constructor — \
-     closure capture not yet implemented";
-pub const SPAWN_NATIVE_FN: &str = "spawn on a `native` function is not supported — the Rust-side \
-     ABI does not match the thunk's GEP-based unpack convention";
+pub const SPAWN_NOT_DIRECT_CALL_LEAKED_PAST_SEMA: &str =
+    "internal: spawn on a non-call / non-`new` expression reached codegen — sema E0713 should have rejected it";
+pub const SPAWN_NATIVE_FN_LEAKED_PAST_SEMA: &str =
+    "internal: spawn on a `native` function reached codegen — sema E0710 should have rejected it";
 pub const SPAWN_CTOR_CLASS_LOOKUP_MISS: &str =
     "spawn ctor thunk: class id resolves to no HirTypeDef::Class — codegen \
      cannot stamp the __type_id slot without a class layout";
@@ -206,6 +208,14 @@ pub const FILL_HEAP_BUFFER_UNSIZED_ELEMENT: &str =
 
 pub const MALLOC_RETURNED_NO_VALUE: &str = "malloc returned no value";
 pub const CALLOC_RETURNED_NO_VALUE: &str = "calloc returned no value";
+pub const ARRAY_REPEAT_STACK_ALLOCA_NON_REPLICABLE_FILL: &str =
+    "array_repeat: sema picked StackAlloca but the lowered fill is not byte-replicable";
+pub const ARRAY_REPEAT_STACK_ALLOCA_FAILED: &str =
+    "array_repeat: sema picked StackAlloca but try_stack_alloc_buffer rejected the count/size";
+pub const ARRAY_REPEAT_CALLOC_FAILED: &str =
+    "array_repeat: sema picked LibcCalloc/HugeCalloc but try_calloc_buffer rejected the count/size";
+pub const ARRAY_REPEAT_UNEXPECTED_STRATEGY: &str =
+    "array_repeat: sema stamped a strategy variant that cannot occur on an ArrayRepeat node";
 pub const ARENA_INLINE_SLOW_VOID: &str =
     "axle_arena_alloc_slow callsite produced no basic value (signature mismatch in slow-path declaration)";
 pub const ARENA_INLINE_NO_INSERT_BLOCK: &str =
@@ -255,6 +265,8 @@ pub const MEMSET_MEMCPY_RECV_NOT_PTR: &str =
     "memset/memcpy idiom: receiver did not lower to a pointer";
 pub const ARRAY_FILL_VALUE_NOT_REPLICABLE: &str =
     "ArrayFill: value is not byte-replicable for elem_ty — sema's transforms::array_idioms must guarantee this";
+pub const ARRAY_COPY_NON_POINTER_RECEIVER: &str =
+    "ArrayCopy: dst or src is not pointer-like — sema's transforms::array_idioms must guarantee this before synthesising the variant";
 pub const FOR_OF_RANGE_NO_INSERT_BLOCK: &str = "for_of_range: no insert block";
 pub const FOR_OF_RANGE_DESTRUCTURE_UNSUPPORTED: &str =
     "destructuring for-of over Range is not supported";
@@ -322,10 +334,41 @@ pub const CMP_POINTERS_ORDERED_UNSUPPORTED: &str =
 pub const REFCOUNT_OP_NOT_POINTER: &str = "refcount inc/dec lowered with a non-pointer operand \
      (sema invariant violated)";
 
+/// Generic "expected a pointer value at this codegen site, got
+/// something else" diagnostic. `site` names the call site (e.g.
+/// `"refcount_dec"`, `"free"`, `"ffi_string_free"`) ; `ty` is the
+/// actual LLVM type. The HIR invariant for every site that calls
+/// `expect_pointer` is "the operand lowers to a pointer" ; reaching
+/// this branch always points at a sema/HIR drift.
+pub fn expected_pointer_at(site: &'static str, ty: impl std::fmt::Debug) -> String {
+    format!(
+        "{site}: expected a pointer SSA value, got {ty:?} \
+         — sema invariant violated"
+    )
+}
+
+/// `HirStmtKind::StackDtor` reached codegen with a class that
+/// carries no registered destructor. Sema's cleanup pass only
+/// emits `StackDtor` when `has_destructor(class)` holds ; reaching
+/// this branch means the registry drifted from the cleanup
+/// classifier.
+pub fn stack_dtor_no_destructor(class: axle_hir::TypeId) -> String {
+    format!(
+        "StackDtor reached codegen for class TypeId({}) but no destructor \
+         is registered — sema cleanup classifier drifted",
+        class.0
+    )
+}
+
 /// `axle_refcount_decrement` returned `Void` to the RuntimeCall
 /// builder, but its ABI declares an `i32` strong-count signal.
 pub const REFCOUNT_DEC_VOID_RETURN: &str =
     "axle_refcount_decrement returned void; expected i32 strong-count signal";
+
+/// `axle_arena_mark` returned `Void` to the RuntimeCall builder,
+/// but its ABI declares an `i64` packed mark value.
+pub const ARENA_MARK_VOID_RETURN: &str =
+    "axle_arena_mark returned void; expected i64 packed mark value";
 
 /// The codegen builder lost its insert block before emitting the
 /// refcount-drop branch.

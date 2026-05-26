@@ -135,10 +135,12 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
                 let inverted = invert_cmp(inner.op);
                 let lhs = inner.lhs.clone();
                 let rhs = inner.rhs.clone();
+                let unified_ty = inner.unified_ty.clone();
                 expr.kind = HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
                     op: inverted,
                     lhs,
                     rhs,
+                    unified_ty,
                 });
                 return;
             }
@@ -249,6 +251,7 @@ mod tests {
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
             }),
         )
     }

@@ -31,6 +31,7 @@
 
 mod call_target;
 mod payloads;
+mod signedness;
 
 pub use call_target::{HirCallTarget, HirLValue};
 pub use payloads::{
@@ -38,8 +39,9 @@ pub use payloads::{
     HirBitBinary, HirCallExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional,
     HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLogicBinary, HirMallocArray,
     HirMatch, HirMatchArm, HirNullCoalesce, HirRangeBinary, HirStructInit, HirTypeCheck,
-    HirUnaryExpr, IncDecOp,
+    HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
+pub use signedness::{IndexSignedness, RangeSignedness};
 
 use crate::ids::{GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::ty::HirType;
@@ -155,8 +157,10 @@ impl HirExpr {
             | HirExprKind::IncDec(_)
             | HirExprKind::Deref(_)
             | HirExprKind::AddrOf(_)
-            | HirExprKind::RefcountInc(_)
-            | HirExprKind::RefcountDec(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::Spawn(_)
@@ -216,8 +220,10 @@ impl HirExpr {
             | HirExprKind::IncDec(_)
             | HirExprKind::Deref(_)
             | HirExprKind::AddrOf(_)
-            | HirExprKind::RefcountInc(_)
-            | HirExprKind::RefcountDec(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::Spawn(_)
@@ -329,6 +335,10 @@ pub enum HirExprKind {
         value: Box<HirExpr>,
         count: Box<HirExpr>,
         uninit_ok: bool,
+        /// Routing strategy finalised by
+        /// `axle_sema::hir_builder::analysis::alloc_routing::decide_array_repeat`.
+        /// Codegen dispatches the alloc + fill emission on this variant.
+        strategy: crate::HirAllocStrategy,
     },
     /// `(a, b)` tuple literal.
     TupleInit(Vec<HirExpr>),
@@ -368,11 +378,36 @@ pub enum HirExprKind {
     Deref(Box<HirExpr>),
     AddrOf(Box<HirExpr>),
     /// Compiler-inserted: increment refcount when a `shared<T>` value
-    /// is stored into a collection.
-    RefcountInc(Box<HirExpr>),
+    /// is stored into a collection. `class_id` is the resolved
+    /// `User(class)` peeled from `inner.ty` at construction time;
+    /// `None` when the shared payload has no registered class
+    /// (e.g. primitive-shared, not currently producible). Codegen
+    /// reads the field directly instead of peeling `inner.ty`.
+    RefcountInc {
+        class_id: Option<TypeId>,
+        inner: Box<HirExpr>,
+    },
     /// Compiler-inserted: decrement refcount when a `shared<T>` value
-    /// leaves a collection.
-    RefcountDec(Box<HirExpr>),
+    /// leaves a collection. See [`Self::RefcountInc`] for the
+    /// `class_id` contract.
+    RefcountDec {
+        class_id: Option<TypeId>,
+        inner: Box<HirExpr>,
+    },
+    /// `Shared::wrap(own x)` — consume an `own T` allocation and
+    /// move its payload into a freshly-allocated refcounted slot
+    /// (`axle_shared_alloc(sizeof T)` + memcpy + `libc::free` on
+    /// the original heap buffer). The inner expression's type
+    /// becomes `Consumed` in the ownership flow lattice ; the
+    /// result type is `Shared<T>`.
+    ShareOwned(Box<HirExpr>),
+    /// `Shared::try_unwrap(s)` — speculative `axle_refcount_decrement`
+    /// returning `Nullable<own T>` : on the `count == 1` branch
+    /// the runtime gives ownership back to the caller (memcpy the
+    /// payload into a fresh `libc::malloc` buffer and release the
+    /// refcount header). On any other branch the dec is undone via
+    /// `axle_refcount_increment` and the result is `Nullable::None`.
+    TryUnwrapShared(Box<HirExpr>),
 
     // === Cast / type-check ===
     Cast(HirCastExpr),

@@ -65,15 +65,15 @@ All routed via `runtime/call_builder.rs::RuntimeCall` (see [`../runtime/allocato
 
 ### Drop pipeline
 
-Sema's [`transforms::drop_insertion`](../../../../crates/axle_sema/src/hir_builder/transforms/drop_insertion.rs) walks each function body and inserts `HirStmtKind::Expression(HirExprKind::RefcountDec(Local(id)))` at every scope-exit of a binding typed `HeapShared` — at block fall-through and just before `Return` / `Throw`. Bindings still read by the exit expression are skipped, so the read outlives the dec.
+`transforms::cleanup` walks each function body and registers a `RefcountDec(Local(id))` cleanup for every binding typed `HeapShared` at every exit edge of its scope : block fall-through, `Return`, `Throw`, `Break`, `Continue`, and `defer` body flushed at scope exit. Bindings still read by the exit expression are skipped so the read outlives the dec.
 
-Codegen's [`alloc::refcount::refcount_dec`](../../../../crates/axle_codegen/src/hir_codegen/alloc/refcount.rs) captures the runtime's `i32` return, compares against `1`, and emits the 4-block pattern shown above. The dtor lookup uses `TypeIndices::destructors`; `peel_class` walks `HeapShared` / `HeapOwned` / `Borrow` / `ArenaRef` wrappers to find the class `TypeId`.
+`transforms::refcount_balance` inserts a matching `RefcountInc(Local(src))` at every alias site : `let q = p`, `q = p` lvalue assignment, and call argument passed to a `HeapShared` parameter. The `ownership::flow` lattice tracks the resulting `LiveShared` state and emits **E0508** when retains ≠ releases on a binding across the function exit.
 
-Limitations:
+Codegen's `alloc::refcount::refcount_dec` captures the runtime's `i32` return, compares against `1`, and emits the 4-block pattern shown above. The destructor lookup uses `TypeIndices::destructors` ; the inner class is resolved through `HirType::peel_class_id`, which covers `HeapShared` / `HeapOwned` / `Borrow` / `ArenaRef` and `Nullable<…>` wrappers.
 
-- Aliasing (`let q = p` on a shared binding) is not yet wired — no `RefcountInc` is inserted at the copy site, so both bindings would dec at their respective scope-exits and the count would drop below the actual reachable references.
-- `break` / `continue` do not emit decs for bindings declared above them inside the loop body.
-- The auto-promotion of long-lived collection elements to `Shared<T>` is not implemented — users today opt in explicitly with a `Shared<T>` annotation or the `new shared T(...)` constructor.
+### Refcounted arrays
+
+`Shared<T>[]` is supported. `transforms::cleanup` emits a per-element refcount walk before `libc::free(arr)` — see [`dynamic-arrays.md`](dynamic-arrays.md) §"Element cleanup walk". Per-store `RefcountInc(new) / RefcountDec(old)` fires through `assignment/assign.rs::lower_assign` for any `arr[i] = x` where the element carries an ownership header.
 
 ## Cross-thread sharing
 

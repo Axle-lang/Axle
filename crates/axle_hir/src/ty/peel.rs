@@ -45,6 +45,7 @@ impl HirType {
             | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::Error
+            | HirType::Ptr(_)
             | HirType::TypeParam(_) => self,
         }
     }
@@ -59,6 +60,11 @@ impl HirType {
             | HirType::HeapShared(inner)
             | HirType::Borrow(inner)
             | HirType::ArenaRef(inner, _) => Some(inner),
+            // Typed raw pointer (`ptr<T>`) — deref/store both project
+            // through the element type. Opaque `ptr` (`Ptr(None)`) has
+            // no pointee, callers handle it with the standard
+            // "needs a cast" diagnostic.
+            HirType::Ptr(Some(inner)) => Some(inner),
             HirType::I8
             | HirType::I16
             | HirType::I32
@@ -79,6 +85,7 @@ impl HirType {
             | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::Error
+            | HirType::Ptr(None)
             | HirType::TypeParam(_) => None,
         }
     }
@@ -115,6 +122,7 @@ impl HirType {
             | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::Error
+            | HirType::Ptr(_)
             | HirType::TypeParam(_) => None,
         }
     }
@@ -155,6 +163,7 @@ impl HirType {
                 | HirType::Vec { .. }
                 | HirType::User(_)
                 | HirType::Error
+                | HirType::Ptr(_)
                 | HirType::TypeParam(_)) => inner_ty,
             }),
             HirType::Nullable(inner) => inner.peel_indexable(),
@@ -176,6 +185,7 @@ impl HirType {
             | HirType::Vec { .. }
             | HirType::User(_)
             | HirType::Error
+            | HirType::Ptr(_)
             | HirType::TypeParam(_) => None,
         }
     }

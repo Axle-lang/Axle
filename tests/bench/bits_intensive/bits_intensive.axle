@@ -1,0 +1,44 @@
+// Bit-twiddling stress test — hammers every fn that Phase 1 of the
+// stdlib Rust → Axle migration moved out of `#[axle_native]` and
+// into pure Axle: popcount64 / leadingZeros64 / trailingZeros64 /
+// byteSwap64 / rotateLeft64 / bitReverse64.
+//
+// Axle's loop-based implementations are correctness-first; the
+// matching `.cpp` / `.rs` versions use the host's
+// `__builtin_popcountll` / `u64::count_ones` family which lower to a
+// single instruction. The gap measured here is the cost we pay for
+// the migration today — replacing the loop bodies with intrinsic
+// bindings (`@link_name("llvm.ctpop.i64")`) closes it without
+// changing the public surface.
+//
+// 5 M iterations × 6 bit ops. Deterministic LCG drives the input so
+// the final accumulator matches byte-for-byte between languages.
+
+use std::core::bits::popcount64;
+use std::core::bits::leadingZeros64;
+use std::core::bits::trailingZeros64;
+use std::core::bits::byteSwap64;
+use std::core::bits::rotateLeft64;
+use std::core::bits::bitReverse64;
+
+fn main() : void {
+    let N : i32 = 5000000;
+    // LCG state (signed i64; wrapping arithmetic is i64-default).
+    //   mul = 6364136223846793005, add = 1442695040888963407
+    // These are Knuth's MMIX constants — widely-used full-period LCG.
+    let mul : i64 = 6364136223846793005;
+    let add : i64 = 1442695040888963407;
+    let state : i64 = 12345;
+    let acc : i64 = 0;
+    for (i of 0..N) {
+        state = state * mul + add;
+        let x : i64 = state;
+        acc = acc + (popcount64(x) as i64);
+        acc = acc + (leadingZeros64(x) as i64);
+        acc = acc + (trailingZeros64(x) as i64);
+        acc = acc ^ byteSwap64(x);
+        acc = acc ^ rotateLeft64(x, 17);
+        acc = acc ^ bitReverse64(x);
+    }
+    Console.println(acc);
+}

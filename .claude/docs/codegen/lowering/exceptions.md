@@ -28,8 +28,24 @@ them as string literals.
 
 There is **no** `axle_is_subclass` or `axle_get_exception_class_id`
 runtime helper. The static class id of the thrown value is known to
-sema and stamped into the IR directly; the dispatch chain is a plain
-`i32 == expected_id` compare (see below).
+sema and stamped on the throw stmt itself; the dispatch chain is a
+plain `i32 == expected_id` compare (see below).
+
+## HIR shape
+
+`HirStmtKind::Throw(HirThrowStmt { value, thrown_class })` carries
+both the operand and the resolved class id. Sema's
+`stmt::exceptions::throw_stmt` peels the value's `HirType` through
+`peel_class_id` at lowering time so codegen reads `throw.thrown_class.map(|t| t.0)`
+without re-walking the type. `None` means a non-class throw — the
+abort path doesn't need a class id, and the dispatch chain treats
+the absence as "doesn't match any catch".
+
+`program.subclass_closure: HashMap<TypeId, Vec<TypeId>>` (populated
+by [`analysis::subclass_closure`](../../sema/analyses/lowering-stamps.md))
+caches the per-class transitive `extends` list ; the catch chain
+reads `program.subclass_closure[&expected]` instead of recomputing
+the closure per arm.
 
 ## The polling
 
@@ -58,8 +74,10 @@ non-throwing → zero cost for the normal hot path.
 
 `try { stmts } catch (X e) { handler }` lowers to a value-slot, a
 class-slot, and a chain of `i32` compares. The expected class id of
-each catch clause is resolved statically from the catch's
-`HirType::User(TypeId)` (`exceptions::static_class_id`):
+each catch clause is resolved statically via
+`HirType::peel_class_id` (the same predicate `thrown_class` is
+stamped from), and the subclass closure cached on `HirProgram`
+turns the per-class `extends` lookup into an O(1) HashMap hit:
 
 ```
 try.body:

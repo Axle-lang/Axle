@@ -17,7 +17,11 @@ fn heap_node(id: u32, ty: TypeId) -> HirExpr {
         HirNodeId::new(id),
         sp(),
         HirType::HeapOwned(Box::new(HirType::User(ty))),
-        HirExprKind::HeapAlloc(axle_hir::HirAllocation { ty, args: vec![] }),
+        HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            ty,
+            args: vec![],
+            strategy: axle_hir::HirAllocStrategy::default(),
+        }),
     )
 }
 
@@ -27,20 +31,9 @@ fn make_program_with_body(body: HirBlock) -> HirProgram {
         kind: axle_hir::HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: "f".into(),
-        params: vec![],
-        return_type: HirType::Unit,
         body,
-        throws: vec![],
-        is_async: false,
-        is_native: false,
-        locals: vec![],
         span: sp(),
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::None,
+        ..Default::default()
     });
     prog
 }
@@ -158,24 +151,12 @@ fn call_arg_to_borrowed_param_promotes_to_stack() {
             name: "p".into(),
             ty: HirType::User(ty),
             ownership: OwnershipKind::Borrowed,
-            noalias: false,
             span: sp(),
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            ..Default::default()
         }],
-        return_type: HirType::Unit,
         body: HirBlock::new(vec![], sp()),
-        throws: vec![],
-        is_async: false,
-        is_native: false,
-        locals: vec![],
         span: sp(),
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::None,
+        ..Default::default()
     });
 
     promote_stack_allocations(&mut prog);
@@ -227,23 +208,11 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
             ty: HirType::User(ty),
             ownership: OwnershipKind::Owned,
             span: sp(),
-            noalias: false,
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            ..Default::default()
         }],
-        return_type: HirType::Unit,
         body: HirBlock::new(vec![], sp()),
-        throws: vec![],
-        is_async: false,
-        is_native: false,
-        locals: vec![],
         span: sp(),
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::None,
+        ..Default::default()
     });
 
     promote_stack_allocations(&mut prog);
@@ -261,11 +230,11 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
     );
 }
 
-/// BUG-3 regression: assigning a `HeapAlloc` through an `Index`
-/// l-value (e.g. `obj.arr[i] = new T()`) must mark the alloc as
-/// escaped. Before the fix, `EscapeCollector::visit_expr` only matched
-/// `HirLValue::Field`, missing `Index`/`Deref` and silently
-/// stack-promoting allocations whose lifetime escapes the frame.
+/// Assigning a `HeapAlloc` through an `Index` l-value
+/// (e.g. `obj.arr[i] = new T()`) must mark the alloc as escaped:
+/// `EscapeCollector::visit_expr` must match `Index` / `Deref` as
+/// well as `Field`, otherwise allocations whose lifetime escapes
+/// the frame get silently stack-promoted.
 #[test]
 fn assign_to_index_lvalue_keeps_alloc_on_heap() {
     use axle_hir::{HirAssignExpr, HirLValue, LocalId};
@@ -291,6 +260,7 @@ fn assign_to_index_lvalue_keeps_alloc_on_heap() {
             target: HirLValue::Index {
                 receiver: Box::new(arr_local),
                 idx: Box::new(index_at_zero),
+                idx_signedness: axle_hir::IndexSignedness::default(),
             },
             value: Box::new(alloc),
         }),
@@ -315,8 +285,8 @@ fn assign_to_index_lvalue_keeps_alloc_on_heap() {
     );
 }
 
-/// BUG-3 regression: assigning a `HeapAlloc` through a `Deref`
-/// l-value (`*ptr = new T()`) must mark the alloc as escaped.
+/// Assigning a `HeapAlloc` through a `Deref` l-value
+/// (`*ptr = new T()`) must mark the alloc as escaped.
 #[test]
 fn assign_to_deref_lvalue_keeps_alloc_on_heap() {
     use axle_hir::{HirAssignExpr, HirLValue, LocalId};

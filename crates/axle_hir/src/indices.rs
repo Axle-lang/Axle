@@ -66,19 +66,60 @@ impl<'hir> TypeIndices<'hir> {
             }
         }
 
-        // Pass 2 — resolve each class' ctor + dtor by looking up
-        // its qualified name in the function table. Same convention
-        // `RegisterVisitor` uses in sema
-        // (`axle_hir::naming::ctor_of` / `dtor_of`).
+        // Pass 2 — resolve each class' ctor + dtor.
+        //
+        // Key off `HirFunctionKind::Constructor { class }` /
+        // `Destructor { class }` first so post-rewrite names (the
+        // stdlib build mangles cloned `Class<i64, f64>::__ctor`
+        // into the canonical FFI symbol, dropping the `::__ctor`
+        // suffix the name lookup relies on) still resolve. The
+        // name-based fallback below covers functions that don't
+        // carry a `Constructor` / `Destructor` kind.
+        use crate::program::HirFunctionKind;
+        for f in &program.functions {
+            match f.kind {
+                HirFunctionKind::Constructor { class, .. } => {
+                    // Two ctors claiming the same TypeId is a sema
+                    // invariant violation — surface it in debug
+                    // builds so the upstream bug is caught here
+                    // rather than as a missing ctor body downstream.
+                    debug_assert!(
+                        !indices.constructors.contains_key(&class),
+                        "two Constructor functions for class TypeId({})",
+                        class.0,
+                    );
+                    indices.constructors.entry(class).or_insert(f.id);
+                }
+                HirFunctionKind::Destructor { class, .. } => {
+                    debug_assert!(
+                        !indices.destructors.contains_key(&class),
+                        "two Destructor functions for class TypeId({})",
+                        class.0,
+                    );
+                    indices.destructors.entry(class).or_insert(f.id);
+                }
+                HirFunctionKind::Free
+                | HirFunctionKind::Method { .. }
+                | HirFunctionKind::StaticMethod { .. } => {}
+            }
+        }
         for (class_id, def) in &program.types {
             if let HirTypeDef::Class { name, .. } = def {
-                let qualified_ctor = ctor_of(name);
-                if let Some(ctor_fn) = program.functions.iter().find(|f| f.name == qualified_ctor) {
-                    indices.constructors.insert(*class_id, ctor_fn.id);
+                if !indices.constructors.contains_key(class_id) {
+                    let qualified_ctor = ctor_of(name);
+                    if let Some(ctor_fn) =
+                        program.functions.iter().find(|f| f.name == qualified_ctor)
+                    {
+                        indices.constructors.insert(*class_id, ctor_fn.id);
+                    }
                 }
-                let qualified_dtor = dtor_of(name);
-                if let Some(dtor_fn) = program.functions.iter().find(|f| f.name == qualified_dtor) {
-                    indices.destructors.insert(*class_id, dtor_fn.id);
+                if !indices.destructors.contains_key(class_id) {
+                    let qualified_dtor = dtor_of(name);
+                    if let Some(dtor_fn) =
+                        program.functions.iter().find(|f| f.name == qualified_dtor)
+                    {
+                        indices.destructors.insert(*class_id, dtor_fn.id);
+                    }
                 }
             }
         }
@@ -113,6 +154,7 @@ mod tests {
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
             inline_hint: crate::InlineHint::None,
+            link_name: None,
         }
     }
 

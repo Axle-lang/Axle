@@ -162,6 +162,7 @@ mod tests {
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
             }),
         )
     }
@@ -202,6 +203,7 @@ mod tests {
                     HirType::I8,
                     HirExprKind::IntLiteral(1),
                 )),
+                unified_ty: HirType::I8,
             }),
         );
         try_fold_in_place(&mut e);
@@ -251,12 +253,8 @@ mod tests {
             kind: axle_hir::HirFunctionKind::Free,
             id: axle_hir::FunctionId::new(0),
             name: "f".into(),
-            params: vec![],
             return_type: HirType::I32,
             body,
-            throws: vec![],
-            is_async: false,
-            is_native: false,
             locals: vec![HirLocal {
                 id: n_id,
                 name: "N".into(),
@@ -264,14 +262,11 @@ mod tests {
                 span: Span::dummy(),
                 slot_class: axle_hir::SlotClass::default(),
                 owns_ffi_string: false,
+                static_buf_count: None,
+                known_nonneg: false,
             }],
             span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::default(),
+            ..Default::default()
         };
         ConstFolder::default().visit_function(&mut f);
         let HirStmtKind::Return(Some(ret_expr)) = &f.body.stmts[1].kind else {

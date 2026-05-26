@@ -87,10 +87,24 @@ The `unreachable` terminator (panic / abort fall-through) does **not** emit a re
 
 This is **not** a roadmap item to fix — running per-object dtors would defeat the bulk-reset performance model. The fix is the type-system check that routes resource-owning classes away from the arena.
 
-## Current limits
+## Scoping
 
-- **Per-function granularity.** Reset happens at the function return that contains the `ArenaAlloc`. Nested `arena { … }` blocks (per-scope arena pinning) are not wired; tracked in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md).
-- **Per-thread.** A value produced in thread A's arena and referenced from thread B must be re-allocated as `Shared<T>`. Sema detects the flow and either rejects the cross-thread arena reference or (planned) auto-promotes.
+- **Per-function reset.** Every function with an `ArenaAlloc` ends on
+  `axle_arena_reset` so the chunks return to the freelist.
+- **Per-loop scope.** When sema's `analysis::loop_arena_scope::compute`
+  proves a loop body allocates into the arena without leaking refs
+  past the iteration boundary, codegen wraps the body between
+  `axle_arena_mark()` and `axle_arena_reset_to_mark(mark)`. Peak
+  arena RSS stays bounded by one iteration's footprint rather than
+  growing across the loop. The two primitives are exposed by the
+  runtime (`axle_runtime/src/arena.rs`).
+- **Per-thread isolation.** A value produced in thread A's arena and
+  referenced from thread B must be re-allocated as `Shared<T>`. Sema
+  detects the flow and either rejects the cross-thread arena
+  reference or (planned) auto-promotes.
+
+Nested `arena { … }` user-block syntax is not yet exposed; per-loop
+scoping covers the dominant per-iteration allocation pattern.
 
 ## Chunk layout
 

@@ -152,6 +152,7 @@ mod tests {
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
             }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(sum)), Span::dummy());

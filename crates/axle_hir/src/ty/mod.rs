@@ -24,6 +24,9 @@
 
 mod classify;
 mod peel;
+mod tier;
+
+pub use tier::Tier;
 
 use crate::ids::{ArenaId, TypeId};
 
@@ -55,7 +58,7 @@ pub struct FunctionSig {
 /// `Vec<HirType>` so strict `Eq` on floating-point-embedded types
 /// would need more care. Callers that key maps on types should
 /// intern via [`TypeId`] instead.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub enum HirType {
     // === Primitives ===
     I8,
@@ -68,6 +71,10 @@ pub enum HirType {
     /// Unicode codepoint (32 bits).
     Char,
     /// Unit / void — emitted whenever a statement needs an expression.
+    /// The `Default` for `HirType` so freshly-constructed
+    /// parameters / locals start as `Unit` until sema resolves
+    /// their declared type.
+    #[default]
     Unit,
     /// Runtime-managed string ({ ptr<i8>, i64 length }).
     String,
@@ -81,6 +88,14 @@ pub enum HirType {
     HeapShared(Box<HirType>),
     /// Borrowed reference (`&T`) — transient, non-owning.
     Borrow(Box<HirType>),
+    /// Raw pointer: opaque (`None`) or element-typed (`Some(T)`).
+    /// Lowers to LLVM opaque `ptr` regardless of `T` — the element
+    /// type is an Axle-side typing constraint only. Carries no
+    /// ownership / lifetime semantics; reading or writing through
+    /// it requires an `unsafe { }` block. Introduced for direct
+    /// libc / libm bindings (`malloc`, `read`, …) — see
+    /// `axle/ffi/libc.axle`.
+    Ptr(Option<Box<HirType>>),
 
     // === Composites ===
     Array {
@@ -215,7 +230,7 @@ mod tests {
     fn peel_to_addressable_root_strips_nested_wrappers() {
         // Borrow<HeapOwned<ArenaRef<I32>>> → I32
         let inner = HirType::I32;
-        let arena = HirType::ArenaRef(Box::new(inner.clone()), ArenaId::new(0));
+        let arena = HirType::ArenaRef(Box::new(inner), ArenaId::new(0));
         let owned = HirType::HeapOwned(Box::new(arena));
         let borrowed = HirType::Borrow(Box::new(owned));
         assert_eq!(borrowed.peel_to_addressable_root(), &HirType::I32);

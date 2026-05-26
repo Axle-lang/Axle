@@ -37,21 +37,21 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     }
 }
 
-/// `i<small> → i<big>` — sign-extend.
+/// `i<small> → i<big>` — sign-extend, except `i1` (bool) which uses
+/// zero-extension so `true` widens to `1` instead of `-1`.
 fn sext<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Ok(cg
-        .mcg
-        .builder
-        .build_int_s_extend(
-            v.into_int_value(),
-            target_ty.into_int_type(),
-            labels::LL_SEXT,
-        )?
-        .into())
+    let i = v.into_int_value();
+    let target = target_ty.into_int_type();
+    let b = &cg.mcg.builder;
+    if i.get_type().get_bit_width() == 1 {
+        Ok(b.build_int_z_extend(i, target, labels::LL_ZEXT)?.into())
+    } else {
+        Ok(b.build_int_s_extend(i, target, labels::LL_SEXT)?.into())
+    }
 }
 
 /// `i<big> → i<small>` — truncate.
@@ -158,6 +158,20 @@ fn reinterpret<'ctx, 'hir>(
             .builder
             .build_bit_cast(v, target_ty, labels::LL_BITCAST)?),
         (BasicValueEnum::PointerValue(_), inkwell::types::BasicTypeEnum::PointerType(_)) => Ok(v),
+        // `ptr → i64` — LLVM `ptrtoint`. Used by user-side `unsafe`
+        // code doing explicit pointer arith (`(p as i64 + i*4) as ptr<T>`).
+        (BasicValueEnum::PointerValue(p), inkwell::types::BasicTypeEnum::IntType(it)) => Ok(cg
+            .mcg
+            .builder
+            .build_ptr_to_int(p, it, labels::LL_PTR_TO_INT)?
+            .into()),
+        // `i64 → ptr` — LLVM `inttoptr`. Other half of the same
+        // pointer-arith roundtrip.
+        (BasicValueEnum::IntValue(iv), inkwell::types::BasicTypeEnum::PointerType(pt)) => Ok(cg
+            .mcg
+            .builder
+            .build_int_to_ptr(iv, pt, labels::LL_INT_TO_PTR)?
+            .into()),
         (got, expected) => Err(internal_err(msg::reinterpret_type_mismatch(got, expected))),
     }
 }
@@ -220,6 +234,7 @@ mod tests {
             effective_return_type: HirType::Unit,
 
             inline_hint: axle_hir::InlineHint::default(),
+            link_name: None,
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
@@ -281,6 +296,7 @@ mod tests {
             effective_return_type: HirType::Unit,
 
             inline_hint: axle_hir::InlineHint::default(),
+            link_name: None,
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);

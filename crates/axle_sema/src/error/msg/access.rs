@@ -89,4 +89,14 @@ impl SemanticError {
         wrong_argument_count(expected: usize, found: usize) = E0006,
         "Wrong number of arguments: expected {expected}, found {found}"
     );
+
+    def_error!(
+        shared_wrap_arity(found: usize) = E0006,
+        "`Shared::wrap` takes exactly one `own T` argument, found {found}"
+    );
+
+    def_error!(
+        shared_try_unwrap_arity(found: usize) = E0006,
+        "`Shared::try_unwrap` takes exactly one `Shared<T>` argument, found {found}"
+    );
 }

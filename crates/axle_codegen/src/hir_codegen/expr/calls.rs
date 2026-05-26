@@ -146,9 +146,10 @@ fn lower_llvm_call<'ctx, 'hir>(
     let lowered = cg.lower_args(args)?;
     let site = cg.mcg.builder.build_call(fn_val, &lowered, LL_CALL)?;
     // Stamp the LLVM `tail` qualifier on call sites sema proved
-    // are in tail position. The qualifier permits (but doesn't
-    // force) tail-call optimisation; the strict `musttail` form
-    // is left for a later pass that can verify ABI match.
+    // are eligible (tail-position Return + by-value-scalar args).
+    // The qualifier permits (but doesn't force) tail-call
+    // optimisation; the strict `musttail` form is left for a later
+    // pass that can verify ABI match.
     if cg.hir.tail_call_sites.contains(&expr_id) {
         site.set_tail_call(true);
     }
@@ -228,6 +229,7 @@ mod tests {
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
             inline_hint: axle_hir::InlineHint::None,
+            link_name: None,
         }
     }
 

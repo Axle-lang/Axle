@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// HashMap<i64, i64> stress test — exercises the stdlib's pure-Axle
+// SwissTable on the integer-key path (`hash_key(i64)` → inline
+// SplitMix64 with the process-random seed).
+//
+// Workload :
+//   1. 2,000,000 inserts into a HashMap<i64, i64>; keys drawn from
+//      an 800k space by a deterministic LCG (heavy overwrite +
+//      rehash pressure, ~800k live entries at end).
+//   2. 2,000,000 single-probe lookups via `getOrDefault(k, 0)` so
+//      the inner loop matches the `if let Some(v) = m.get(&k)` shape
+//      of the Rust reference and does ONE hash probe per iteration.
+//      Earlier revisions used `containsKey + get` (two probes per
+//      hit) to dodge the `NoSuchElementException` `get` throws on
+//      miss ; that doubled the work versus the Rust bench and made
+//      `axle bench --compare rust` falsely conclude Axle was slower.
+//
+// The two printed lines (live size, checksum) are byte-identical
+// across `hashmap_int.cpp` / `hashmap_int.rs` so
+// `axle bench --compare cpp,rust` can cross-validate.
+
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let inserts  : i64 = 2000000;
+    let lookups  : i64 = 2000000;
+    let keyspace : i64 = 800000;
+
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>();
+
+    let seed : i64 = 12345;
+    let i : i64 = 0;
+    while (i < inserts) {
+        seed = (seed * 48271) % 2147483647;
+        let key : i64 = seed % keyspace;
+        let val : i64 = seed % 100000;
+        m.put(key, val);
+        i = i + 1;
+    }
+
+    let sum : i64 = 0;
+    let j : i64 = 0;
+    while (j < lookups) {
+        let k : i64 = j % keyspace;
+        sum = sum + m.getOrDefault(k, 0);
+        j = j + 1;
+    }
+
+    Console.println(m.size());
+    Console.println(sum);
+    return 0;
+}

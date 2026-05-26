@@ -8,10 +8,10 @@
 `T → T`: trivial, no coercion emitted.
 
 ### Numeric widening
-- `i8 → i16 → i32 → i64`
+- `i8 → i16 → i32 → i64` — sign-extended
 - `f32 → f64`
-- `bool → i32` (sign-extended, **known bug**: `true` sometimes prints `-1`)
-- `char → i32` (codepoint)
+- `bool → i32` — zero-extended (`true` → `1`, `false` → `0`)
+- `char → i32` (codepoint) — zero-extended
 
 No implicit narrowing — `i64 → i32` requires explicit `as`.
 
@@ -44,6 +44,14 @@ Option<HirType>` returns the common type. Same rules as widening:
 take the wider. Returns `None` when neither operand is numeric (e.g.
 `bool + i32` or `string + i32` — those go through dedicated paths
 such as `StringifyAndConcat`).
+
+The resolved common type is stamped on the binary node itself —
+`HirArithBinary::unified_ty` and `HirCmpBinary::unified_ty` — so
+codegen reads the field directly. Earlier revisions kept a
+`promote_pair` mirror in `axle_codegen::expr::numeric` that
+re-derived the same answer at emit time ; sema is now the sole
+writer and codegen emits `sext` / `zext` / `fpext` / `trunc` based
+solely on `unified_ty` vs the operand type.
 
 ## See also
 

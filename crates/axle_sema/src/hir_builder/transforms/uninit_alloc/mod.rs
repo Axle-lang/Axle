@@ -139,6 +139,7 @@ mod tests {
                 value: Box::new(lit_int(0)),
                 count: Box::new(lit_int(count)),
                 uninit_ok: false,
+                strategy: axle_hir::HirAllocStrategy::default(),
             },
         )
     }
@@ -166,6 +167,7 @@ mod tests {
                     target: HirLValue::Index {
                         receiver: Box::new(local_expr(arr)),
                         idx: Box::new(local_expr(idx)),
+                        idx_signedness: axle_hir::IndexSignedness::default(),
                     },
                     value: Box::new(value),
                 }),
@@ -179,6 +181,7 @@ mod tests {
             inclusive: false,
             lo: Box::new(lit_int(0)),
             hi: Box::new(lit_int(count)),
+            signedness: axle_hir::RangeSignedness::default(),
         };
         let iterable = HirExpr::new(
             HirNodeId::new(0),
@@ -192,6 +195,8 @@ mod tests {
                 iterable,
                 body,
                 vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
                 has_outer_continue: false,
             }),
             sp(),
@@ -255,6 +260,7 @@ mod tests {
                     HirExprKind::Index(HirIndexExpr {
                         receiver: Box::new(local_expr(0)),
                         idx: Box::new(local_expr(1)),
+                        idx_signedness: axle_hir::IndexSignedness::default(),
                     }),
                 ),
             )],
@@ -289,6 +295,7 @@ mod tests {
                             op: ArithOp::Add,
                             lhs: Box::new(local_expr(2)),
                             rhs: Box::new(lit_int(1)),
+                            unified_ty: HirType::I32,
                         }),
                     )),
                 }),

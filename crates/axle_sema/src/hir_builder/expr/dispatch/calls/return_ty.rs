@@ -30,7 +30,9 @@ pub(super) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
                 .unwrap_or(HirType::Unit),
             _ => HirType::Unit,
         },
-        HirCallTarget::Builtin(_) => HirType::Unit,
+        HirCallTarget::Builtin(id) => {
+            axle_hir::builtins::return_type_for(*id).unwrap_or(HirType::Unit)
+        }
         HirCallTarget::Constructor(ty_id) => HirType::User(*ty_id),
         HirCallTarget::Lambda(_) => HirType::Unit,
         HirCallTarget::Import(_) => HirType::Unit,

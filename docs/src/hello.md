@@ -46,11 +46,15 @@ fn main() : i32 throws IndexOutOfBoundsException {
         sum = sum + xs.get(j);
         j = j + 1;
     }
-    Console.printlnI64(sum);   // 285
+    Console.println(sum);      // 285
     return 0;
 }
 ```
 
+`Console.println` is overloaded over `string` / `i32` / `i64` /
+`f64` / `boolean`; the compiler picks the matching dispatcher
+at the call site, no per-type variant name.
+
 `ArrayList` lives in `std::collections` — see the
-[API reference](./stdlib/reference/collections_collections.md)
-for the complete method list.
+[API reference](./stdlib/reference/collections.md) for the
+complete method list.

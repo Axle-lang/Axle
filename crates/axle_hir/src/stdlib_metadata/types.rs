@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 /// Current on-disk schema version. Increment on any breaking
 /// change to the shapes below.
-pub const CURRENT_SCHEMA_VERSION: u32 = 2;
+pub const CURRENT_SCHEMA_VERSION: u32 = 3;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -178,8 +178,23 @@ pub struct HirFunctionExport {
     /// symbol. Non-native fns (factories, glue) are compiled into
     /// `stdlib.bc`.
     pub is_native: bool,
+    /// `true` for class methods declared `static fn` — no implicit
+    /// `self`, no receiver synthesis at the call site. Serialised
+    /// with `#[serde(default)]` so older metadata blobs without
+    /// this field deserialise as `false` (the existing instance-
+    /// method behaviour).
+    #[serde(default)]
+    pub is_static: bool,
     /// Mangled `extern "C"` symbol — present iff `is_native`.
     pub ffi_symbol: Option<String>,
+    /// Explicit LLVM symbol override from a `@link_name("...")`
+    /// annotation. When `Some`, user-compilation sema and codegen
+    /// emit the symbol verbatim, skipping the usual
+    /// `__axle_stdlib_*` mangling. This is the mechanism that lets
+    /// stdlib FFI modules declare direct libc / libm bindings
+    /// (`malloc`, `read`, `sin`, …) without a Rust wrapper.
+    #[serde(default)]
+    pub link_name: Option<String>,
     pub visibility: Visibility,
 }
 
@@ -236,6 +251,11 @@ pub enum HirTypeRef {
     /// Async value.
     Future(Box<HirTypeRef>),
     AsyncFuture(Box<HirTypeRef>),
+    /// Raw pointer: opaque (`None`) or element-typed (`Some(T)`).
+    /// Lowers to LLVM opaque `ptr` regardless of `T` — the inner
+    /// type is an Axle-side typing constraint only. Used by stdlib
+    /// FFI declarations to expose libc / libm signatures.
+    Ptr(Option<Box<HirTypeRef>>),
     /// Reference to a generic type parameter declared on the
     /// enclosing class (e.g. `T` in `class ArrayList<T>`). `idx`
     /// is the position in the class's `generic_params` list.

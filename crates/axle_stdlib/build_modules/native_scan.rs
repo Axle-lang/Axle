@@ -253,6 +253,14 @@ struct NativeFnRef {
     method: String,
 }
 
+/// Return `true` if a declaration carries a `@link_name("symbol")`
+/// annotation — those declarations resolve to a direct linker symbol
+/// (libc, libm, …) and do not require a matching Rust `#[axle_native]`
+/// export. The coherence check skips them.
+fn has_link_name_attr(decl: &axle_ast::Declaration) -> bool {
+    decl.annotations.iter().any(|a| a.name == "link_name")
+}
+
 /// Collect every `native fn` in an `.axle` file using the real
 /// `axle_parser`. Running the real parser (rather than a regex
 /// walker) adds ~1 ms per module — negligible against sema +
@@ -266,6 +274,13 @@ fn collect_axle_native_names(text: &str) -> Vec<NativeFnRef> {
     };
     let mut out = Vec::new();
     for decl in &program.declarations {
+        // `@link_name(...)` bypasses the standard
+        // `__axle_stdlib_*` mangling and resolves to a direct linker
+        // symbol (libc / libm). No Rust `#[axle_native]` export is
+        // expected — skip the coherence check.
+        if has_link_name_attr(decl) {
+            continue;
+        }
         match &decl.kind {
             axle_ast::DeclarationKind::Function(f) if f.is_native => {
                 out.push(NativeFnRef {

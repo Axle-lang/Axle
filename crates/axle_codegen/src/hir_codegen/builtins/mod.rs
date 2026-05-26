@@ -1,22 +1,30 @@
 //! Real-call lowering for `HirCallTarget::Builtin(id)`.
 //!
-//! The five builtins registered by
-//! `axle_sema::hir_builder::builtins::BUILTIN_NAMES` get routed to
-//! concrete LLVM calls:
+//! Each entry in `axle_hir::builtins::BUILTIN_NAMES` routes
+//! through this dispatcher to a concrete LLVM lowering:
 //!
-//! - `print` / `println` → typed `axle_printf_*` wrappers from
-//!   `axle_runtime.lib` (see [`print`]). Sub-i32 ints sext to i32,
-//!   `f32` promotes to `f64`, pointer kinds go through `ptrtoint i64`
+//! - `__print` / `__println` — reachable only through
+//!   `Console.print` / `Console.println` method dispatch (see
+//!   `axle_sema::method_call`). Lower to typed `axle_printf_*`
+//!   wrappers (see [`print`]). Sub-i32 ints sext to i32, `f32`
+//!   promotes to `f64`, pointer kinds go through `ptrtoint i64`
 //!   so the variadic boundary stays well-defined.
-//! - `exit` / `sleep` / `now` → `__axle_stdlib_system_*` FFI
-//!   externs (see [`system`]).
+//! - `abs` — synthesised by sema's peephole over `srem`; lowers
+//!   to `@llvm.abs.iN`.
+//! - SIMD i8x16 / bit-counting / string-byte / hash-key
+//!   intrinsics — each forwards to a per-area helper module.
 //!
 //! Every extern declaration is idempotent: the helpers look the
 //! function up in the current module and reuse it, creating it
 //! once per compilation unit.
 
+mod bits;
+mod hash;
 mod print;
-mod system;
+mod simd;
+mod strings;
+
+pub(in crate::hir_codegen) use hash::emit_hash_seed_init;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -31,13 +39,38 @@ use inkwell::values::BasicValueEnum;
 enum Builtin {
     Print,
     Println,
-    Exit,
-    Sleep,
-    Now,
     /// `abs(x)` — synthesised by sema's `transforms::peephole::run`
     /// from the `let v = x % c; if v < 0 { v = -v; }` shape, lowered
     /// here to `@llvm.abs.iN`.
     Abs,
+    /// SIMD vector intrinsics — bare-name builtins backing the
+    /// `i8x16` SwissTable probing loop. Each lowers to a single
+    /// LLVM vector instruction.
+    SimdLoadI8x16,
+    SimdSplatI8x16,
+    SimdEqI8x16,
+    SimdMovemaskI8x16,
+    /// `__hash_key(k) : i64` — static dispatch from a generic
+    /// key's compile-time type to the right ahash backend (see
+    /// `builtins::hash`).
+    HashKey,
+    /// `cttz_i32` / `cttz_i64` — count trailing zeros, lowered to
+    /// `@llvm.cttz` (one `tzcnt` on x86 BMI1).
+    CttzI32,
+    CttzI64,
+    /// `ctlz_i32` / `ctlz_i64` — count leading zeros (`@llvm.ctlz`).
+    CtlzI32,
+    CtlzI64,
+    /// `popcnt_i32` / `popcnt_i64` — bit population count
+    /// (`@llvm.ctpop`).
+    PopcntI32,
+    PopcntI64,
+    /// `__string_byte_at(s, i) : i32` / `__string_byte_len(s) : i64`
+    /// — inline byte-level accessors over an `AxleString` ptr. No
+    /// FFI. Reserved-prefix names so user code can't reach them by
+    /// bare name; reached from stdlib hash sources only.
+    StringByteAt,
+    StringByteLen,
 }
 
 fn classify(id: BuiltinId) -> Option<Builtin> {
@@ -46,14 +79,34 @@ fn classify(id: BuiltinId) -> Option<Builtin> {
         Some(Builtin::Print)
     } else if name == fn_name::PRINTLN {
         Some(Builtin::Println)
-    } else if name == fn_name::EXIT {
-        Some(Builtin::Exit)
-    } else if name == fn_name::SLEEP {
-        Some(Builtin::Sleep)
-    } else if name == fn_name::NOW {
-        Some(Builtin::Now)
     } else if name == fn_name::ABS {
         Some(Builtin::Abs)
+    } else if name == fn_name::SIMD_LOAD_I8X16 {
+        Some(Builtin::SimdLoadI8x16)
+    } else if name == fn_name::SIMD_SPLAT_I8X16 {
+        Some(Builtin::SimdSplatI8x16)
+    } else if name == fn_name::SIMD_EQ_I8X16 {
+        Some(Builtin::SimdEqI8x16)
+    } else if name == fn_name::SIMD_MOVEMASK_I8X16 {
+        Some(Builtin::SimdMovemaskI8x16)
+    } else if name == fn_name::HASH_KEY {
+        Some(Builtin::HashKey)
+    } else if name == fn_name::CTTZ_I32 {
+        Some(Builtin::CttzI32)
+    } else if name == fn_name::CTTZ_I64 {
+        Some(Builtin::CttzI64)
+    } else if name == fn_name::CTLZ_I32 {
+        Some(Builtin::CtlzI32)
+    } else if name == fn_name::CTLZ_I64 {
+        Some(Builtin::CtlzI64)
+    } else if name == fn_name::POPCNT_I32 {
+        Some(Builtin::PopcntI32)
+    } else if name == fn_name::POPCNT_I64 {
+        Some(Builtin::PopcntI64)
+    } else if name == fn_name::STRING_BYTE_AT {
+        Some(Builtin::StringByteAt)
+    } else if name == fn_name::STRING_BYTE_LEN {
+        Some(Builtin::StringByteLen)
     } else {
         None
     }
@@ -70,10 +123,20 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
     match which {
         Builtin::Print => print::lower_print(cg, args, false),
         Builtin::Println => print::lower_print(cg, args, true),
-        Builtin::Exit => system::lower_stdlib_system_call(cg, fn_name::EXIT, args),
-        Builtin::Sleep => system::lower_stdlib_system_call(cg, fn_name::SLEEP, args),
-        Builtin::Now => system::lower_stdlib_system_call(cg, fn_name::NOW, args),
         Builtin::Abs => lower_abs(cg, args),
+        Builtin::SimdLoadI8x16 => simd::lower_load_i8x16(cg, args),
+        Builtin::SimdSplatI8x16 => simd::lower_splat_i8x16(cg, args),
+        Builtin::SimdEqI8x16 => simd::lower_eq_i8x16(cg, args),
+        Builtin::SimdMovemaskI8x16 => simd::lower_movemask_i8x16(cg, args),
+        Builtin::HashKey => hash::lower_hash_key(cg, args),
+        Builtin::CttzI32 => bits::lower_cttz_i32(cg, args),
+        Builtin::CttzI64 => bits::lower_cttz_i64(cg, args),
+        Builtin::CtlzI32 => bits::lower_ctlz_i32(cg, args),
+        Builtin::CtlzI64 => bits::lower_ctlz_i64(cg, args),
+        Builtin::PopcntI32 => bits::lower_popcnt_i32(cg, args),
+        Builtin::PopcntI64 => bits::lower_popcnt_i64(cg, args),
+        Builtin::StringByteAt => strings::lower_string_byte_at(cg, args),
+        Builtin::StringByteLen => strings::lower_string_byte_len(cg, args),
     }
 }
 
@@ -117,7 +180,7 @@ fn lower_abs<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use super::super::compile_hir_to_module;
-    use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
+    use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{
         BuiltinId, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction,
@@ -148,6 +211,7 @@ mod tests {
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
             inline_hint: axle_hir::InlineHint::None,
+            link_name: None,
         }
     }
 
@@ -259,47 +323,6 @@ mod tests {
             module.get_function(fn_name::PRINTF_D).is_none(),
             "no typed printers for zero args",
         );
-    }
-
-    #[test]
-    fn exit_routes_to_stdlib_system_exit() {
-        // fn f() : void { exit(0); }
-        let zero = HirExpr::new(
-            HirNodeId::new(0),
-            sp(),
-            HirType::I32,
-            HirExprKind::IntLiteral(0),
-        );
-        let stmts = vec![HirStmt::new(
-            HirStmtKind::Expression(call_builtin(2, vec![zero], HirType::Unit)),
-            sp(),
-        )];
-        let mut hir = HirProgram::new();
-        hir.push_function(empty_function("f", stmts, HirType::Unit));
-        let ctx = Context::create();
-        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
-        module.verify().unwrap();
-        assert!(
-            module
-                .get_function(&stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::EXIT))
-                .is_some(),
-            "exit must declare the FFI symbol",
-        );
-    }
-
-    #[test]
-    fn now_returns_i64_from_stdlib_system_now() {
-        // fn f() : i64 { return now(); }
-        let call = call_builtin(4, vec![], HirType::I64);
-        let stmts = vec![HirStmt::new(HirStmtKind::Return(Some(call)), sp())];
-        let mut hir = HirProgram::new();
-        hir.push_function(empty_function("f", stmts, HirType::I64));
-        let ctx = Context::create();
-        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
-        module.verify().unwrap();
-        assert!(module
-            .get_function(&stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::NOW))
-            .is_some());
     }
 
     #[test]

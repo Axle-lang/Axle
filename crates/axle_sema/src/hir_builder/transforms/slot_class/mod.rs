@@ -117,23 +117,12 @@ mod tests {
                 ty: HirType::I32,
                 ownership: axle_common::OwnershipKind::Borrowed,
                 span: Span::dummy(),
-                noalias: false,
-                slot_class: SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                ..Default::default()
             }],
             return_type: HirType::I32,
             body,
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::None,
+            ..Default::default()
         }
     }
 
@@ -234,6 +223,8 @@ mod tests {
             span: Span::dummy(),
             slot_class: SlotClass::default(),
             owns_ffi_string: false,
+            static_buf_count: None,
+            known_nonneg: false,
         });
         annotate_function(&mut f);
         assert_eq!(f.locals[0].slot_class, SlotClass::Direct);
@@ -267,6 +258,7 @@ mod tests {
             HirExprKind::Index(HirIndexExpr {
                 receiver: Box::new(recv),
                 idx: Box::new(idx),
+                idx_signedness: axle_hir::IndexSignedness::default(),
             }),
         );
         let addr = HirExpr::new(
@@ -329,6 +321,8 @@ mod tests {
             span: Span::dummy(),
             slot_class: SlotClass::default(),
             owns_ffi_string: false,
+            static_buf_count: None,
+            known_nonneg: false,
         });
         annotate_function(&mut f);
         assert_eq!(f.locals[0].slot_class, SlotClass::Alloca);

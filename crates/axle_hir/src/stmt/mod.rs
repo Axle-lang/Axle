@@ -11,18 +11,41 @@
 //! consumers keep their `use axle_hir::stmt::HirIfStmt` etc imports
 //! unchanged.
 
+mod loop_unroll;
 mod payloads;
 
+pub use loop_unroll::LoopUnrollDirective;
+
 pub use payloads::{
-    HirArrayCopyStmt, HirArrayFillStmt, HirCatchClause, HirDoWhileStmt, HirForInStmt,
-    HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirResourceDecl, HirSuperCall,
-    HirSwitchCase, HirSwitchStmt, HirSynchronizedStmt, HirTryCatchStmt, HirTryResourcesStmt,
-    HirVariableDecl, HirWhileStmt, NestedItemRef,
+    ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirCatchClause, HirDoWhileStmt,
+    HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirResourceDecl,
+    HirSuperCall, HirSwitchCase, HirSwitchStmt, HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt,
+    HirTryResourcesStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
 };
 
 use crate::expr::HirExpr;
-use crate::ids::LocalId;
+use crate::ids::{LocalId, TypeId};
 use axle_diagnostics::Span;
+
+/// Per-element cleanup discriminator for [`HirStmtKind::FreeArray`].
+///
+/// Sema's cleanup classifier picks one variant per `T[]` binding at
+/// scope exit based on the element type. Codegen consumes the
+/// discriminator in `alloc::array_free::lower_free_array` to emit
+/// the matching per-slot LLVM IR.
+#[derive(Debug, Clone)]
+pub enum ArrayElementCleanup {
+    /// POD element type — slot release is a no-op, only the array
+    /// buffer is freed.
+    None,
+    /// `Shared<T>` element — `axle_refcount_decrement(slot)` runs
+    /// on every non-null slot before the buffer is freed.
+    RefcountDec,
+    /// User class with `~Class()` — the destructor is called on
+    /// every non-null slot, followed by `libc::free(slot)`, before
+    /// the buffer is freed.
+    DtorThenFree(TypeId),
+}
 
 /// A sequence of statements — the body of a function, block
 /// expression, `if`-branch, loop body, etc.
@@ -32,7 +55,7 @@ use axle_diagnostics::Span;
 /// expression position (e.g. `let x = { compute(); answer };`). A
 /// plain block without trailing expression has `result: None` and
 /// is typed `HirType::Unit` by the containing expression / function.
-#[derive(Debug, Clone)]
+#[derive(Debug, Default, Clone)]
 pub struct HirBlock {
     pub stmts: Vec<HirStmt>,
     /// Trailing expression: its value is the block's value.
@@ -126,7 +149,7 @@ pub enum HirStmtKind {
     Continue,
 
     /// `throw expr;`.
-    Throw(HirExpr),
+    Throw(HirThrowStmt),
 
     /// `try { try_block } catch(T e) { body } …`.
     TryCatch(HirTryCatchStmt),
@@ -142,6 +165,34 @@ pub enum HirStmtKind {
 
     /// `free(expr);`.
     Free(HirExpr),
+
+    /// Compiler-inserted release of a dynamic-array buffer with an
+    /// optional per-element cleanup walk. When `element_cleanup` is
+    /// not [`ArrayElementCleanup::None`], codegen emits a
+    /// `for-i in 0..len` loop **before** `libc::free(ptr)` so the
+    /// refcount header or destructor of every non-null slot runs
+    /// before the buffer is freed.
+    FreeArray {
+        ptr: HirExpr,
+        element_cleanup: ArrayElementCleanup,
+    },
+
+    /// Compiler-inserted release of an owned `AxleString` buffer
+    /// (`axle_string_free(ptr)`). Inserted at the scope exit of
+    /// every binding sema flagged as owning an FFI-returned string.
+    StringFree(HirExpr),
+
+    /// Compiler-inserted release of a `Mutex` runtime registry
+    /// entry (`axle_mutex_destroy(lock_ptr)`). Inserted at the
+    /// owning scope-exit of every `let lock = new Mutex()` so the
+    /// per-key registry never grows past the live lock set.
+    MutexDestroy(HirExpr),
+
+    /// Compiler-inserted destructor call for a stack-promoted user
+    /// class instance at frame pop. Emits `<class>::__dtor(ptr)`
+    /// without an accompanying `free` — the alloca is reclaimed by
+    /// the LLVM frame.
+    StackDtor { class: TypeId, ptr: HirExpr },
 
     /// `super(args);` — inside a derived-class constructor.
     SuperCall(HirSuperCall),

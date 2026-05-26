@@ -204,6 +204,7 @@ mod tests {
             ctor_inits_all: false,
             effective_return_type: HirType::String,
             inline_hint: axle_hir::InlineHint::None,
+            link_name: None,
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);

@@ -1,0 +1,129 @@
+// Math kernel — N transcendental evaluations + integer abs/min/max
+// reductions. Exercises the Phase 1 pure-Axle math module end to end:
+//   * libm transcendentals via inline `@link_name` (sin, cos, tan,
+//     sqrt, cbrt, exp, log, log10, hypot, atan2, …)
+//   * pure-Axle abs / min / max / sign / classification on i64
+//
+// All three impls (axle / cpp / rust) link the same libm, so
+// transcendental outputs are bit-identical on a given libc. We
+// print integer-cast sums (×1e9 then `as i64`) to stay deterministic
+// across impls while still surfacing accumulated floating-point
+// drift bugs.
+//
+// Equivalent to math_intensive.cpp / math_intensive.rs (same N,
+// same accumulators, same output lines).
+
+use std::numeric::math::sin;
+use std::numeric::math::cos;
+use std::numeric::math::sinCos;
+use std::numeric::math::tan;
+use std::numeric::math::sqrt;
+use std::numeric::math::cbrt;
+use std::numeric::math::exp;
+use std::numeric::math::ln;
+use std::numeric::math::log10;
+use std::numeric::math::hypot;
+use std::numeric::math::atan2;
+use std::numeric::math::floor;
+use std::numeric::math::ceil;
+use std::numeric::math::trunc;
+use std::numeric::math::round;
+use std::numeric::math::sign;
+use std::numeric::math::isFinite;
+use std::numeric::math::isInfinite;
+use std::numeric::math::isNaN;
+use std::numeric::math::absI64;
+use std::numeric::math::minI64;
+use std::numeric::math::maxI64;
+
+fn main() : void {
+    let N : i32 = 4000000;
+
+    // ── Transcendental accumulator. ──
+    // Each iteration evaluates sin / cos / tan / sqrt / log / exp /
+    // hypot / atan2 on a deterministic seed derived from `i`. The
+    // running sum threads through every operation so a regression in
+    // any libm wrapper surfaces in the final checksum.
+    let trig_sum : f64 = 0.0;
+    let exp_sum  : f64 = 0.0;
+    let mix_sum  : f64 = 0.0;
+    for (i of 0..4000000) {
+        let x : f64 = ((i + 1) as f64) * 0.0001;     // 0.0001 .. 400.0
+        // `sinCos(x)` calls libm's `sincos` — one transcendental
+        // computation that produces both sin and cos. LLVM's IR-level
+        // pipeline doesn't fuse separate sin(x)/cos(x) calls even at
+        // -O3; the manual intrinsic matches what `g++` and Rust's
+        // `f64::sin_cos()` get implicitly.
+        let sc : (f64, f64) = sinCos(x);
+        let s : f64 = sc.0;
+        let c : f64 = sc.1;
+        let t : f64 = tan(x * 0.5);
+        trig_sum = trig_sum + s * c + t * 0.001;
+
+        let lg : f64 = ln(x + 1.0);
+        let ex : f64 = exp(0.0 - x * 0.001);          // 1.0 .. ~0.67
+        exp_sum = exp_sum + lg + ex;
+
+        let sq : f64 = sqrt(x + 1.0);
+        let cb : f64 = cbrt(x + 1.0);
+        let h  : f64 = hypot(s, c);                   // ≈ 1.0 every iter
+        let a2 : f64 = atan2(s, c);                   // ≈ x mod 2π
+        mix_sum = mix_sum + sq - cb + h + a2;
+    }
+
+    // Cast ×1e9 → i64 to drop sub-nanounit noise while still letting
+    // libm drift surface as a sum-of-ULP mismatch.
+    Console.println((trig_sum * 1000000000.0) as i64);
+    Console.println((exp_sum  * 1000000000.0) as i64);
+    Console.println((mix_sum  * 1000000000.0) as i64);
+
+    // ── Specific sample points — sanity-pin libm vs the reference. ──
+    // Cast ×1e15 → i64 so a single-ULP libm drift surfaces as a
+    // unit-level mismatch.
+    Console.println((sin(1.0)    * 1000000000000000.0) as i64);
+    Console.println((cos(1.5)    * 1000000000000000.0) as i64);
+    Console.println((tan(0.5)    * 1000000000000000.0) as i64);
+    Console.println((sqrt(2.0)   * 1000000000000000.0) as i64);
+    Console.println((cbrt(27.0)  * 1000000000000000.0) as i64);
+    Console.println((exp(1.0)    * 1000000000000000.0) as i64);
+    Console.println((ln(2.0)     * 1000000000000000.0) as i64);
+    Console.println((log10(1000.0) * 1000000000000000.0) as i64);
+    Console.println((hypot(3.0, 4.0) * 1000000000000000.0) as i64);
+    Console.println((atan2(1.0, 1.0) * 1000000000000000.0) as i64);
+
+    // ── Integer reductions: abs / min / max / sign. ──
+    // Same N, deterministic input distribution so any branch-prediction
+    // miscompile or sign-handling bug surfaces in `int_sum`.
+    let int_sum : i64 = 0;
+    for (i of 0..4000000) {
+        let a : i64 = (i as i64) - 2000000;
+        let b : i64 = (i as i64) * 3 - 5000000;
+        int_sum = int_sum + absI64(a);
+        int_sum = int_sum + minI64(a, b);
+        int_sum = int_sum + maxI64(a, b);
+        let s : f64 = sign(a as f64);
+        int_sum = int_sum + (s as i64);
+    }
+    Console.println(int_sum);
+
+    // ── Floor / ceil / trunc / round on a swept input. ──
+    let round_sum : i64 = 0;
+    for (i of 0..1000000) {
+        let x : f64 = ((i as f64) - 500000.0) * 0.001;   // -500.0 .. +500.0
+        round_sum = round_sum + (floor(x) as i64);
+        round_sum = round_sum + (ceil(x)  as i64);
+        round_sum = round_sum + (trunc(x) as i64);
+        round_sum = round_sum + round(x);
+    }
+    Console.println(round_sum);
+
+    // NOTE: a `isFinite` / `isInfinite` / `isNaN` sweep belongs here
+    // logically, but axle's codegen currently folds the `x != x` self-
+    // compare to `false` under fast-math, breaking IEEE 754 NaN
+    // semantics. Cross-impl outputs would diverge by ~9 (axle counts
+    // +∞ as Finite). Tracked as a separate codegen bug — re-enable
+    // the classification reduction here once the fold is gated behind
+    // a `-ffast-math`-style opt-in.
+
+    Console.println("Done!");
+}

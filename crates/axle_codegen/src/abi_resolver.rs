@@ -65,6 +65,8 @@ impl<'a> AbiResolver<'a> {
             fn_name::MALLOC => symbol::MALLOC.to_string(),
             fn_name::ARENA_ALLOCATE => symbol::ARENA_ALLOCATE.to_string(),
             fn_name::ARENA_RESET => symbol::ARENA_RESET.to_string(),
+            fn_name::ARENA_MARK => symbol::ARENA_MARK.to_string(),
+            fn_name::ARENA_RESET_TO_MARK => symbol::ARENA_RESET_TO_MARK.to_string(),
             fn_name::REFCOUNT_INCREMENT => symbol::REFCOUNT_INCREMENT.to_string(),
             fn_name::REFCOUNT_DECREMENT => symbol::REFCOUNT_DECREMENT.to_string(),
             fn_name::SHARED_ALLOC => symbol::SHARED_ALLOC.to_string(),

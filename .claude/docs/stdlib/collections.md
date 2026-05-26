@@ -40,10 +40,14 @@ V ∈ {i32, i64, f64, string}. 12 K/V pairs total.
 |---|---|---|
 | `put(key, value)` | `(K, V) : void` | — |
 | `get(key)` | `(K) : V` | `NoSuchElementException` |
+| `getOrDefault(key, defaultValue)` | `(K, V) : V` — returns `defaultValue` on miss | — |
 | `remove(key)` | `(K) : boolean` — true iff key was present | — |
 | `containsKey(key)` | `(K) : boolean` | — |
 | `size` / `isEmpty` | `() : i32` / `() : boolean` | — |
 | `clear` | `() : void` | — |
+
+Use `getOrDefault` for hot-path lookups : it does one SwissTable probe
+per call whereas the `containsKey + get` guard pattern does two.
 
 ## Reserved interfaces
 

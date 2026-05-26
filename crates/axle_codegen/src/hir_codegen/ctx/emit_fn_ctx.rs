@@ -52,11 +52,11 @@ impl<'cg, 'ctx, 'hir> Drop for EmitFnCtx<'cg, 'ctx, 'hir> {
         // **Drop must never panic.** If `emit_body` was unwinding
         // because of a panic deeper in the lowering, panicking here
         // (panic-in-panic) aborts the whole process and masks the
-        // original error. The leak asserts that used to live in
-        // `reset_per_function_state` were moved to the dedicated
-        // `assert_per_function_state_clean` helper, called by the
-        // success path (`emit_body`) and by the next `EmitFnCtx::new`
-        // — both of which run with no unwind in flight.
+        // original error. The per-function leak asserts therefore
+        // live in `assert_per_function_state_clean`, called only by
+        // the success path (`emit_body`) and by the next
+        // `EmitFnCtx::new` — both of which run with no unwind in
+        // flight.
         //
         // The reset itself is just an assignment to `EmitState::default()`,
         // which can't panic (no allocator failure paths reachable from

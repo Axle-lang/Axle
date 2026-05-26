@@ -69,6 +69,8 @@ pub(crate) fn while_stmt(
             condition: cond,
             body: body_hir,
             vectorize_hint,
+            arena_per_iteration: false,
+            unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
         }),
         span,
     )
@@ -98,6 +100,8 @@ pub(crate) fn do_while(
             body: body_hir,
             condition: cond,
             vectorize_hint,
+            arena_per_iteration: false,
+            unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
         }),
         span,
     )
@@ -141,6 +145,8 @@ pub(crate) fn for_loop(
             update: update_hir,
             body: body_hir,
             vectorize_hint,
+            arena_per_iteration: false,
+            unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
         }),
         span,
     )
@@ -171,6 +177,8 @@ pub(crate) fn for_of(
                 // Default false; populated by
                 // `analysis::loop_shape::run` after the body is final.
                 has_outer_continue: false,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             })
         },
     )
@@ -180,7 +188,7 @@ pub(crate) fn for_of(
 /// iterable is a `RangeBinary` over two integer literals. Anything
 /// more complex (range over computed expressions, non-Range iterables)
 /// is left as `unknown` and the body's index checks fall back to
-/// `index_unprovable`.
+/// the silent-accept path in `bounds::check_index_access`.
 fn bind_induction_range(
     ctx: &mut LowerCtx,
     pat: &axle_hir::HirForPattern,
@@ -227,6 +235,8 @@ pub(crate) fn for_in(
                 body,
                 vectorize_hint,
                 has_outer_continue: false,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             })
         },
     )

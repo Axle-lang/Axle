@@ -1,0 +1,57 @@
+// libm math primitives. Cross-platform (POSIX + MSVCRT export the
+// same symbol set). Used by Phase 1+ Axle-side migrations of
+// `std::math` transcendental functions.
+
+@link_name("sqrt")
+native fn libm_sqrt(x : f64) : f64;
+
+@link_name("sin")
+native fn libm_sin(x : f64) : f64;
+
+@link_name("cos")
+native fn libm_cos(x : f64) : f64;
+
+@link_name("tan")
+native fn libm_tan(x : f64) : f64;
+
+@link_name("asin")
+native fn libm_asin(x : f64) : f64;
+
+@link_name("acos")
+native fn libm_acos(x : f64) : f64;
+
+@link_name("atan")
+native fn libm_atan(x : f64) : f64;
+
+@link_name("atan2")
+native fn libm_atan2(y : f64, x : f64) : f64;
+
+@link_name("exp")
+native fn libm_exp(x : f64) : f64;
+
+@link_name("log")
+native fn libm_log(x : f64) : f64;
+
+@link_name("log2")
+native fn libm_log2(x : f64) : f64;
+
+@link_name("log10")
+native fn libm_log10(x : f64) : f64;
+
+@link_name("pow")
+native fn libm_pow(base : f64, exponent : f64) : f64;
+
+@link_name("floor")
+native fn libm_floor(x : f64) : f64;
+
+@link_name("ceil")
+native fn libm_ceil(x : f64) : f64;
+
+@link_name("round")
+native fn libm_round(x : f64) : f64;
+
+@link_name("fabs")
+native fn libm_fabs(x : f64) : f64;
+
+@link_name("fmod")
+native fn libm_fmod(x : f64, y : f64) : f64;

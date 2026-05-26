@@ -49,10 +49,8 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
     raw: IntValue<'ctx>,
     target_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
-
     match target_ty {
-        HirType::Unit => Ok(i64_ty.const_zero().into()),
+        HirType::Unit => Ok(cg.unit_placeholder()),
         HirType::Bool => Ok(cg
             .mcg
             .builder

@@ -526,6 +526,143 @@ pub unsafe extern "C" fn axle_arena_reset(
 /// `axle_arena_reset(&cursor, &base, &end)` at the same site so the
 /// fast path doesn't dereference a freed chunk on its next
 /// allocation.
+/// Snapshot the current arena state into a single opaque `u64`
+/// "mark" that [`axle_arena_reset_to_mark`] uses to rewind the
+/// allocator back to this point.
+///
+/// The encoding packs three counters :
+///
+///   bits 48..64 — `chunks.len()` (in-use chunk count)
+///   bits 32..48 — `big_allocs.len()`
+///   bits  0..32 — `legacy_cursor` of the active chunk
+///
+/// The packing trades off "very small per-mark cost" (one u64 load + one u64 store, both ABI-friendly) against the small risk of overflow on a thread that has minted more than 65 535 chunks or big allocations without a reset. Either count is realistic only in pathological code ; debug builds will hit the cap loudly via the `debug_assert!` below.
+///
+/// **Inlined-fast-path globals are read separately :** the LLVM
+/// `@axle_arena_cursor` snapshot must be taken at the call site
+/// (codegen passes the captured value to `reset_to_mark`).
+#[no_mangle]
+pub extern "C" fn axle_arena_mark() -> u64 {
+    // SAFETY: top-level entry, no reentrancy.
+    unsafe {
+        with_state(|state| {
+            debug_assert!(
+                state.chunks.len() <= u16::MAX as usize,
+                "axle_arena_mark: chunks.len() {} exceeds u16 capacity",
+                state.chunks.len()
+            );
+            debug_assert!(
+                state.big_allocs.len() <= u16::MAX as usize,
+                "axle_arena_mark: big_allocs.len() {} exceeds u16 capacity",
+                state.big_allocs.len()
+            );
+            let chunks_len = state.chunks.len() as u64;
+            let bigs_len = state.big_allocs.len() as u64;
+            let cursor = state
+                .chunks
+                .last()
+                .map(|c| c.legacy_cursor as u64)
+                .unwrap_or(0);
+            (chunks_len << 48) | (bigs_len << 32) | (cursor & 0xFFFF_FFFF)
+        })
+    }
+}
+
+/// Rewind the arena back to a snapshot taken by [`axle_arena_mark`].
+/// Releases every chunk and big allocation pushed since the mark ;
+/// the active chunk's cursor is restored to the marked value so
+/// allocations between the mark and the reset are reclaimed in
+/// O(chunks-since-mark) without touching the system allocator.
+///
+/// Output pointer parameters mirror [`axle_arena_reset`] :
+/// codegen passes the addresses of the three thread-local fast-path
+/// globals so the inlined bump-pointer site keeps tracking the
+/// active chunk.
+///
+/// # Safety
+///
+/// Each non-null output pointer must be a valid, aligned pointer to
+/// its respective type. `mark` must have been produced by an
+/// earlier [`axle_arena_mark`] call on the same thread — passing a
+/// foreign or stale value is undefined behaviour (the encoding does
+/// not carry a thread identifier or counter).
+#[no_mangle]
+pub unsafe extern "C" fn axle_arena_reset_to_mark(
+    mark: u64,
+    out_cursor: *mut i64,
+    out_base: *mut *mut u8,
+    out_end: *mut i64,
+) {
+    // SAFETY: top-level entry, no reentrancy.
+    unsafe {
+        with_state(|state| {
+            let target_chunks = (mark >> 48) as usize;
+            let target_bigs = ((mark >> 32) & 0xFFFF) as usize;
+            let target_cursor = (mark & 0xFFFF_FFFF) as usize;
+
+            // Pop chunks pushed past the mark. Recycle into the
+            // freelist (subject to the freelist cap) or drop on the
+            // floor — `ArenaChunk::drop` deallocates the backing
+            // buffer either way.
+            while state.chunks.len() > target_chunks {
+                let mut chunk = state.chunks.pop().expect("loop guard guarantees a chunk");
+                if state.freelist.len() < MAX_FREELIST_CHUNKS {
+                    chunk.reset_legacy_cursor();
+                    state.freelist.push(chunk);
+                }
+            }
+            // Release big allocations pushed past the mark.
+            while state.big_allocs.len() > target_bigs {
+                let (ptr, layout) = state
+                    .big_allocs
+                    .pop()
+                    .expect("loop guard guarantees an entry");
+                // SAFETY: ptr / layout were produced by `alloc` in
+                // `big_alloc`.
+                dealloc(ptr, layout);
+            }
+            // Restore the legacy cursor on the surviving active
+            // chunk so the `axle_arena_allocate` path resumes from
+            // the marked offset.
+            if let Some(chunk) = state.chunks.last_mut() {
+                chunk.legacy_cursor = target_cursor;
+            }
+        });
+
+        // Update the inlined-fast-path globals so the next
+        // allocation through the bump pointer reflects the rewound
+        // state. The cursor and chunk_end are derived from the
+        // active chunk ; codegen passes the captured base/end for
+        // efficiency (the runtime would otherwise need to recompute
+        // them).
+        if !out_cursor.is_null() {
+            *out_cursor = (mark & 0xFFFF_FFFF) as i64;
+        }
+        if !out_base.is_null() {
+            // Active chunk base after the rewind. Null when no
+            // chunks remain (mark was taken before any allocation).
+            let base = with_state(|state| {
+                state
+                    .chunks
+                    .last()
+                    .map(|c| c.ptr)
+                    .unwrap_or(ptr::null_mut())
+            });
+            *out_base = base;
+        }
+        if !out_end.is_null() {
+            let end = with_state(|state| {
+                state
+                    .chunks
+                    .last()
+                    .map(|chunk| chunk.ptr as i64 + chunk.layout.size() as i64)
+                    .unwrap_or(0)
+            });
+            *out_end = end;
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn axle_arena_free_all() {
     // SAFETY: top-level entry, no reentrancy.
@@ -620,9 +757,8 @@ mod tests {
         .unwrap();
     }
 
-    /// Regression guard for review S3-003: after a reset the slow
-    /// path must hand back a freshly recycled chunk on the next
-    /// allocation. We simulate the codegen-side global-zeroing by
+    /// After a reset the slow path must hand back a freshly
+    /// recycled chunk on the next allocation. We simulate the codegen-side global-zeroing by
     /// passing the addresses of three stack-locals to
     /// `axle_arena_reset` and verify they come back as 0 / null / 0.
     #[test]
@@ -658,6 +794,72 @@ mod tests {
     #[test]
     fn abi_align_matches() {
         assert_eq!(ALIGN as u64, axle_common::abi::symbol::ARENA_ALIGN);
+    }
+
+    #[test]
+    fn mark_at_start_reset_to_start_is_a_noop() {
+        std::thread::spawn(|| {
+            let m = axle_arena_mark();
+            assert_eq!(m, 0, "fresh thread mark must be zero");
+            let mut cursor: i64 = 99;
+            let mut base: *mut u8 = ptr::null_mut();
+            let mut end: i64 = 1234;
+            unsafe { axle_arena_reset_to_mark(m, &mut cursor, &mut base, &mut end) };
+            assert_eq!(cursor, 0);
+            assert!(base.is_null());
+            assert_eq!(end, 0);
+            axle_arena_free_all();
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn reset_to_mark_rewinds_intra_chunk_allocations() {
+        std::thread::spawn(|| {
+            let p0 = axle_arena_allocate(64);
+            assert!(!p0.is_null());
+            let m = axle_arena_mark();
+            let p1 = axle_arena_allocate(128);
+            let p2 = axle_arena_allocate(128);
+            assert!(!p1.is_null());
+            assert!(!p2.is_null());
+            let mut cursor: i64 = 0;
+            let mut base: *mut u8 = ptr::null_mut();
+            let mut end: i64 = 0;
+            unsafe { axle_arena_reset_to_mark(m, &mut cursor, &mut base, &mut end) };
+            // After rewind, the legacy bump pointer should land back
+            // where the mark was taken — the next `axle_arena_allocate`
+            // reuses the slot `p1` previously held.
+            let p3 = axle_arena_allocate(128);
+            assert_eq!(p3, p1, "rewound allocator must reuse the post-mark slot");
+            axle_arena_free_all();
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn reset_to_mark_releases_post_mark_big_allocs() {
+        std::thread::spawn(|| {
+            let m = axle_arena_mark();
+            let big = axle_arena_allocate(CHUNK_SIZE + 1);
+            assert!(!big.is_null());
+            // The big-alloc was tracked ; the mark predates it, so a
+            // rewind must release it (the registry shrinks back to
+            // the marked length).
+            let mut cursor: i64 = 0;
+            let mut base: *mut u8 = ptr::null_mut();
+            let mut end: i64 = 0;
+            unsafe { axle_arena_reset_to_mark(m, &mut cursor, &mut base, &mut end) };
+            // Re-allocate; the freed big-alloc slot may or may not be
+            // returned, but the allocator must not crash.
+            let p = axle_arena_allocate(64);
+            assert!(!p.is_null());
+            axle_arena_free_all();
+        })
+        .join()
+        .unwrap();
     }
 
     #[test]

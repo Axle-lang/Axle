@@ -56,8 +56,10 @@ pub enum ErrorCode {
     E0293,
     /// Index proven negative.
     E0294,
-    /// Index not statically provable; user must add an `if` guard.
-    E0295,
+    // E0295 (unprovable index) was retired — sema's `range_check`
+    // accepts silently when the bound can't be proven, so the
+    // diagnostic was never emitted. Slot reservable for a future
+    // opt-in strict-mode bounds check.
     // ── Flow-sensitive ownership diagnostics.
     /// `own<T>` consumed multiple times along a control-flow path.
     /// Refines E0280 with branch-awareness.
@@ -81,6 +83,16 @@ pub enum ErrorCode {
     /// Double-await on the same future handle — each `Future<T>`
     /// is a one-shot consumable.
     E0510,
+    /// A local of a `Closeable`-implementing class went out of scope
+    /// without a visible `close()` call. The runtime resource (file
+    /// descriptor, socket, mutex guard, …) would leak.
+    E0511,
+    /// Reserved slot — no factory mints it. `malloc<T>(n)` over a
+    /// refcount- or destructor-bearing element type used to be
+    /// rejected here ; the cleanup pass now emits the matching
+    /// per-element walk through `HirStmtKind::FreeArray`, so the
+    /// allocation compiles safely and the diagnostic is unneeded.
+    E0512,
     /// `for … of <expr>` iterable is not a `Range<T>` and the
     /// iterator-protocol lowering for arbitrary iterables (collections,
     /// strings, …) is not implemented yet.
@@ -102,6 +114,21 @@ pub enum ErrorCode {
     /// inside a function body) not yet implemented — only nested
     /// `fn` is lifted to a top-level item today.
     E0705,
+    /// `spawn` cannot schedule a `#[axle_native]` function — the
+    /// Rust-side ABI does not match the spawn thunk's argument
+    /// unpack.
+    E0710,
+    /// `spawn` cannot schedule a method on a stdlib handle class
+    /// (the receiver is an i32 registry handle, not a pointer).
+    E0711,
+    /// `spawn new T(...)` is not supported when `T` is a stdlib
+    /// handle class — the i32-handle constructor ABI doesn't match
+    /// the spawn thunk.
+    E0712,
+    /// `spawn` requires a direct function / method call or
+    /// `new ClassName(...)`. Constructor / builtin / lambda / import
+    /// targets are not lowered.
+    E0713,
 }
 
 impl fmt::Display for ErrorCode {

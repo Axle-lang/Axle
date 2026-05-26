@@ -85,8 +85,11 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
     let ll_elem = cg.mcg.type_mapper.map(elem_ty)?;
-    let lo_is_nonneg = literal_nonneg(&range.lo);
-    let hi_is_nonneg = literal_nonneg(&range.hi);
+    // The sema-stamped `RangeSignedness` already encodes the
+    // `lo_is_nonneg && hi_is_nonneg` decision codegen used to compute
+    // via `literal_nonneg(...)`. Same with the induction's nonneg
+    // flag on `HirLocal::known_nonneg`.
+    let both_bounds_nonneg = matches!(range.signedness, axle_hir::RangeSignedness::BothNonNeg);
 
     // Sema marks the for-of induction variable `Const` (mutate
     // check, Phase 2.4) — it's bound once per iteration and never
@@ -108,12 +111,11 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     let body_bb = cg.context.append_basic_block(function, labels::LL_FOR_BODY);
     // The dedicated update block is **only** appended when the body
     // can `continue` to it. Without an outer `continue`, the
-    // increment can be folded into the tail of `body_bb` and the
-    // extra basic block (plus its unconditional branch back to
-    // header) is dead overhead at -O0. The decision was previously
-    // computed by re-walking the body at codegen time
-    // (`body_contains_outer_continue`); it now arrives as a
-    // parameter, populated by sema's `analysis::loop_shape::run`.
+    // increment folds into the tail of `body_bb` and the extra
+    // basic block (plus its unconditional branch back to the
+    // header) is dead overhead at -O0. The flag arrives precomputed
+    // from sema (`analysis::loop_shape::run`), so codegen never has
+    // to re-walk the body to make this decision.
     let body_has_continue = body_has_outer_continue;
     let update_bb = if body_has_continue {
         Some(
@@ -139,9 +141,10 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         .bindings
         .locals
         .insert(local_id.0, super::super::slot::LocalSlot::Direct(i_value));
-    if lo_is_nonneg {
-        cg.state.bindings.nonneg_locals.insert(local_id.0);
-    }
+    // The induction's nonneg-ness is already stamped on
+    // `HirLocal.known_nonneg` by sema's `index_signedness`
+    // analysis — codegen no longer maintains its own ephemeral
+    // `nonneg_locals` set.
     emit_range_compare(
         cg,
         i_value,
@@ -150,7 +153,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         range.inclusive,
         body_bb,
         exit_bb,
-        lo_is_nonneg && hi_is_nonneg,
+        both_bounds_nonneg,
     )?;
 
     // `continue` lands on whichever block runs the increment — the
@@ -184,7 +187,6 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     if cg.state.bindings.locals.remove(&local_id.0).is_none() {
         return Err(internal_err(msg::FOR_OF_RANGE_INDUCTION_UNBOUND));
     }
-    cg.state.bindings.nonneg_locals.remove(&local_id.0);
     cg.mcg.builder.position_at_end(exit_bb);
     Ok(())
 }
@@ -218,10 +220,8 @@ fn unpack_range_pattern<'a>(
     Ok((local_id, range))
 }
 
-/// `true` when `expr` is an `IntLiteral(v)` with `v >= 0`.
-fn literal_nonneg(expr: &HirExpr) -> bool {
-    matches!(&expr.kind, axle_hir::HirExprKind::IntLiteral(v) if *v >= 0)
-}
+// `literal_nonneg` retired — the decision now lives on
+// `HirRangeBinary::signedness` (sema's `index_signedness` analysis).
 
 /// Header step — emit `i < hi` (or `i <= hi`) in the current
 /// block and branch to `body_bb` / `exit_bb`. The phi for `i` was
@@ -276,10 +276,20 @@ fn emit_range_body<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     cg.mcg.builder.position_at_end(body_bb);
     let cleanup_depth = cg.current_cleanup_depth();
+    let defer_depth = cg.current_defer_depth();
+    let ffi_string_depth = cg.state.scopes.owned_ffi_strings.len();
     cg.state.scopes.loop_stack.push(LoopContext {
         continue_block: continue_target,
         break_block: exit_bb,
         cleanup_depth,
+        defer_depth,
+        ffi_string_depth,
+        // For-of / for-in over ranges don't go through `HirLoopBuilder` ;
+        // the `arena_per_iteration` flag on `HirForOfStmt` /
+        // `HirForInStmt` is not yet wired into this lower path. When
+        // it lands, mirror the `mod.rs::HirLoopBuilder::build` shape
+        // (emit_arena_mark before lowering, reset on exit edges).
+        arena_mark: None,
     });
     lower_block(cg, body)?;
     cg.state.scopes.loop_stack.pop();

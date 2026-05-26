@@ -54,13 +54,6 @@ allow = [
     # Copyleft but file-scoped (only attached to inferno's own files);
     # no contagion onto axle's MIT/Apache stack.
     "CDDL-1.0",
-    # Pulled in by the `ring` / `rustls` / `untrusted` / `rustls-webpki`
-    # chain via `reqwest` → `symsrv` → `blondie` (axle_bench's Windows
-    # ETW profiling). Permissive (OSI + FSF Free), MIT-compatible.
-    "ISC",
-    # Pulled in by `webpki-roots` (Mozilla CA root bundle, transitive
-    # via rustls). Permissive data-licence, no source contagion.
-    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.8
 

@@ -4,12 +4,9 @@
 //! `HirStmtKind::ArrayCopy`. Codegen lowers the new variants to
 //! `@llvm.memset` / `@llvm.memcpy` directly.
 //!
-//! The matching used to live in
-//! `axle_codegen::hir_codegen::loops::idiom`, which inspected loop
-//! bodies and short-circuited the scalar emission. The matcher
-//! itself is a pure HIR walk — moving it to sema keeps codegen on
-//! the principle "transcribe the HIR you're given, no body-shape
-//! recognition".
+//! The matcher is a pure HIR walk and lives in sema rather than in
+//! codegen so codegen stays a strict transcriber — it never inspects
+//! loop body shape, it just lowers whichever variant sema produced.
 //!
 //! Soundness gates (mirrored from the retired codegen-side matcher):
 //!
@@ -27,11 +24,12 @@
 //!     the rewrite (the `arr[i] = arr[i]` no-op) — codegen catches
 //!     the SSA-equal case and emits nothing.
 
+use axle_common::limits::MEMCPY_INLINE_MAX_BYTES;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
-    HirArrayCopyStmt, HirArrayFillStmt, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-    HirForOfStmt, HirForPattern, HirIndexExpr, HirLValue, HirProgram, HirRangeBinary, HirStmt,
-    HirStmtKind, HirType, LocalId,
+    ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirAssignExpr, HirBlock, HirExpr,
+    HirExprKind, HirForOfStmt, HirForPattern, HirIndexExpr, HirLValue, HirProgram, HirRangeBinary,
+    HirStmt, HirStmtKind, HirType, LocalId,
 };
 
 pub(super) fn run(program: &mut HirProgram) {
@@ -161,7 +159,7 @@ fn try_rewrite_for_of(stmt: &HirStmt) -> Option<HirStmt> {
     };
     let assign = single_index_assign(body)?;
     let (receiver, idx) = match &assign.target {
-        HirLValue::Index { receiver, idx } => (receiver.as_ref(), idx.as_ref()),
+        HirLValue::Index { receiver, idx, .. } => (receiver.as_ref(), idx.as_ref()),
         _ => return None,
     };
     if !is_local_with_id(idx, induction) {
@@ -172,13 +170,14 @@ fn try_rewrite_for_of(stmt: &HirStmt) -> Option<HirStmt> {
     }
     let elem_ty = receiver.ty.peel_indexable()?.clone();
 
-    if is_byte_replicable_literal(&assign.value, &elem_ty) {
+    if let Some(fill_byte) = axle_hir::array_fill::extract_fill_byte(&assign.value, &elem_ty) {
         return Some(HirStmt::new(
             HirStmtKind::ArrayFill(HirArrayFillStmt {
                 dst: receiver.clone(),
                 elem_ty,
                 range: clone_range(range),
                 value: (*assign.value).clone(),
+                fill_byte,
             }),
             stmt.span,
         ));
@@ -191,12 +190,14 @@ fn try_rewrite_for_of(stmt: &HirStmt) -> Option<HirStmt> {
         if !same_element_type(&receiver.ty, &src_recv.ty) {
             return None;
         }
+        let lower_mode = pick_bulk_mode(range, &elem_ty);
         return Some(HirStmt::new(
             HirStmtKind::ArrayCopy(HirArrayCopyStmt {
                 dst: receiver.clone(),
                 src: src_recv.clone(),
                 elem_ty,
                 range: clone_range(range),
+                lower_mode,
             }),
             stmt.span,
         ));
@@ -226,7 +227,9 @@ fn is_local_with_id(expr: &HirExpr, target: LocalId) -> bool {
 
 fn matching_index_load(value: &HirExpr, induction: LocalId) -> Option<&HirExpr> {
     match &value.kind {
-        HirExprKind::Index(HirIndexExpr { receiver, idx }) if is_local_with_id(idx, induction) => {
+        HirExprKind::Index(HirIndexExpr { receiver, idx, .. })
+            if is_local_with_id(idx, induction) =>
+        {
             Some(receiver.as_ref())
         }
         _ => None,
@@ -243,63 +246,62 @@ fn same_element_type(a: &HirType, b: &HirType) -> bool {
     ea == eb
 }
 
-/// Storage byte size of an element type — only the primitives the
-/// memset emitter accepts. Anything else (composites, pointer-like
-/// payloads) returns `None` and disqualifies the fill rewrite.
-fn storage_byte_size(elem: &HirType) -> Option<u32> {
-    Some(match elem {
-        HirType::Bool | HirType::I8 => 1,
-        HirType::I16 => 2,
-        HirType::I32 | HirType::F32 | HirType::Char => 4,
-        HirType::I64 | HirType::F64 => 8,
-        _ => return None,
-    })
-}
-
-/// `true` iff `value` is a literal HIR expression whose storage
-/// bytes (for `elem_ty`) are all identical — the only shape that
-/// memset can fill in one call. Mirrors codegen's
-/// `try_extract_byte_from_hir`; both must agree on the predicate so
-/// codegen's defensive guard never fires in production.
-fn is_byte_replicable_literal(value: &HirExpr, elem_ty: &HirType) -> bool {
-    let Some(bytes) = storage_byte_size(elem_ty) else {
-        return false;
-    };
-    let raw: u64 = match &value.kind {
-        HirExprKind::IntLiteral(v) => *v as u64,
-        HirExprKind::BoolLiteral(b) => {
-            if *b {
-                1
-            } else {
-                0
-            }
-        }
-        HirExprKind::CharLiteral(c) => *c as u32 as u64,
-        HirExprKind::NullLiteral => 0,
-        HirExprKind::FloatLiteral(f) => match elem_ty {
-            HirType::F32 => (*f as f32).to_bits() as u64,
-            HirType::F64 => f.to_bits(),
-            _ => return false,
-        },
-        _ => return false,
-    };
-    let lowest = (raw & 0xFF) as u8;
-    let mut tiled: u64 = 0;
-    for i in 0..bytes {
-        tiled |= (lowest as u64) << (i * 8);
-    }
-    let mask: u64 = if bytes >= 8 {
-        u64::MAX
-    } else {
-        (1u64 << (bytes * 8)) - 1
-    };
-    (raw & mask) == (tiled & mask)
-}
-
 fn clone_range(r: &HirRangeBinary) -> HirRangeBinary {
     HirRangeBinary {
         inclusive: r.inclusive,
         lo: r.lo.clone(),
         hi: r.hi.clone(),
+        signedness: r.signedness,
+    }
+}
+
+/// Pick the `ArrayBulkMode` codegen will emit for an `ArrayCopy`.
+/// Returns `Inline { bytes }` when sema can prove a static byte
+/// count of `1..=MEMCPY_INLINE_MAX_BYTES` ; the codegen path then
+/// routes through `@llvm.memcpy.inline`. Falls back to
+/// `RuntimeIntrinsic` for dynamic bounds, zero-byte ranges, oversized
+/// counts, and non-primitive elements whose storage size sema can't
+/// fold here.
+fn pick_bulk_mode(range: &HirRangeBinary, elem_ty: &HirType) -> ArrayBulkMode {
+    let lo = const_int(&range.lo);
+    let hi = const_int(&range.hi);
+    let (Some(lo), Some(hi)) = (lo, hi) else {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    };
+    // `checked_sub` guards against an `(lo=-1, hi=i64::MAX)` pairing
+    // that overflows i64 in debug builds. Idiomatic Axle ranges are
+    // non-negative and small, but `HirRangeBinary` is permissive
+    // enough at construction that the i64 subtraction could trip
+    // without this guard.
+    let Some(raw_diff) = hi.checked_sub(lo) else {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    };
+    if raw_diff < 0 {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    }
+    let raw_count = raw_diff as u64;
+    let count = if range.inclusive {
+        raw_count.saturating_add(1)
+    } else {
+        raw_count
+    };
+    let Some(elem_bytes) = axle_hir::array_fill::storage_byte_size(elem_ty) else {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    };
+    let Some(total) = (elem_bytes as u64).checked_mul(count) else {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    };
+    if total == 0 || total > MEMCPY_INLINE_MAX_BYTES {
+        return ArrayBulkMode::RuntimeIntrinsic;
+    }
+    ArrayBulkMode::Inline {
+        bytes: total as u32,
+    }
+}
+
+fn const_int(expr: &HirExpr) -> Option<i64> {
+    match &expr.kind {
+        HirExprKind::IntLiteral(n) => Some(*n),
+        _ => None,
     }
 }

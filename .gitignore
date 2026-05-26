@@ -154,7 +154,8 @@ token.txt
 ################################################################################
 
 # Rust deps
-vendor/
+vendor/*
+!vendor/blondie/
 /deps/
 
 # Lockfiles

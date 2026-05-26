@@ -38,8 +38,10 @@
 //!
 //! ## Layout
 //!
-//! - `mod.rs` — entry `promote_arena_allocations` + shared helpers
-//!   (`build_local_origins`, `origin_of`, `collect_destructor_classes`).
+//! - `mod.rs` — entry `promote_arena_allocations` + destructor-class
+//!   lookup. The local-origin map comes from the shared
+//!   [`super::OriginMap`] so the stack and arena passes see the
+//!   same alias graph.
 //! - `escape.rs` — `FrameWalker` + `collect_frame_escape`.
 //! - `promote.rs` — `ArenaPromoter` HirVisitMut.
 
@@ -47,12 +49,9 @@ mod escape;
 mod promote;
 
 use super::{CalleeOwnershipMap, MethodFidMap};
-use axle_hir::visitor::{walk_hir_stmt, HirVisit, HirVisitMut};
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-    TypeId,
-};
-use std::collections::{HashMap, HashSet};
+use axle_hir::visitor::HirVisitMut;
+use axle_hir::{HirFunctionKind, HirProgram, TypeId};
+use std::collections::HashSet;
 
 use escape::collect_frame_escape;
 use promote::ArenaPromoter;
@@ -105,49 +104,6 @@ fn collect_destructor_classes(program: &HirProgram) -> HashSet<TypeId> {
     s
 }
 
-/// Map every `LocalId.0` whose `let`-init resolves to an alloc node
-/// to that alloc's `HirNodeId`. Used by the frame-escape walker to
-/// link writes through a local-receiver back to the alloc the local
-/// originally held.
-pub(super) fn build_local_origins(block: &HirBlock) -> HashMap<u32, HirNodeId> {
-    struct B {
-        origins: HashMap<u32, HirNodeId>,
-    }
-    impl HirVisit for B {
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if let HirStmtKind::VariableDecl(v) = &stmt.kind {
-                if let Some(init) = &v.init {
-                    if let Some(origin) = origin_of(init, &self.origins) {
-                        self.origins.insert(v.local.0, origin);
-                    }
-                }
-            }
-            walk_hir_stmt(self, stmt);
-        }
-    }
-    let mut b = B {
-        origins: HashMap::new(),
-    };
-    b.visit_block(block);
-    b.origins
-}
-
-/// Peel `Cast` and follow re-binds (`let p = q;`) back to the alloc
-/// `HirNodeId` that ultimately materialised the value, if any.
-/// Accepts `HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc`
-/// because the local origins are built after the stack pass.
-fn origin_of(expr: &HirExpr, origins: &HashMap<u32, HirNodeId>) -> Option<HirNodeId> {
-    match &expr.kind {
-        HirExprKind::HeapAlloc(_)
-        | HirExprKind::StackAlloc(_)
-        | HirExprKind::ArenaAlloc(_)
-        | HirExprKind::SharedAlloc(_) => Some(expr.id),
-        HirExprKind::Cast(c) => origin_of(&c.expr, origins),
-        HirExprKind::Local(id) => origins.get(&id.0).copied(),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,7 +123,11 @@ mod tests {
             HirNodeId::new(id),
             sp(),
             HirType::HeapOwned(Box::new(HirType::User(ty))),
-            HirExprKind::HeapAlloc(HirAllocation { ty, args: vec![] }),
+            HirExprKind::HeapAlloc(HirAllocation {
+                ty,
+                args: vec![],
+                strategy: axle_hir::HirAllocStrategy::default(),
+            }),
         )
     }
 
@@ -177,20 +137,9 @@ mod tests {
             kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
-            params: vec![],
-            return_type: HirType::Unit,
             body,
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: sp(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::None,
+            ..Default::default()
         });
         prog
     }
@@ -231,7 +180,7 @@ mod tests {
         let mf = method_fids(&prog);
         promote_arena_allocations(&mut prog, &co, &mf);
         let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
-            panic!();
+            unreachable!("test fixture inserted a Return(Some(_)) above");
         };
         assert!(
             matches!(e.kind, HirExprKind::HeapAlloc(_)),
@@ -258,7 +207,7 @@ mod tests {
         let mf = method_fids(&prog);
         promote_arena_allocations(&mut prog, &co, &mf);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
-            panic!();
+            unreachable!("test fixture inserted an Expression statement above");
         };
         assert!(
             matches!(e.kind, HirExprKind::ArenaAlloc(_)),
@@ -294,30 +243,18 @@ mod tests {
                 name: "self".into(),
                 ty: HirType::HeapOwned(Box::new(HirType::User(ty))),
                 ownership: OwnershipKind::Owned,
-                noalias: false,
                 span: sp(),
-                slot_class: axle_hir::SlotClass::default(),
-                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                ..Default::default()
             }],
-            return_type: HirType::Unit,
             body: HirBlock::new(vec![], sp()),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
             span: sp(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::None,
+            ..Default::default()
         });
         let co = callee_ownership(&prog);
         let mf = method_fids(&prog);
         promote_arena_allocations(&mut prog, &co, &mf);
         let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
-            panic!();
+            unreachable!("test fixture inserted an Expression statement above");
         };
         assert!(
             matches!(e.kind, HirExprKind::HeapAlloc(_)),

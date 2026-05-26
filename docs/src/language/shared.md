@@ -214,6 +214,49 @@ is wired and tested.)
 
 ---
 
+## Owned ↔ Shared transitions
+
+You can promote a uniquely-owned value into a `Shared<T>` and —
+when you hold the last reference — try to recover unique
+ownership back.
+
+```axle
+class Cache { /* … */ }
+
+fn promote() : Shared<Cache> {
+    let owned : own Cache = new Cache();       // uniquely owned
+    return Shared.wrap(owned);                 // → Shared<Cache>, refcount = 1
+}
+
+fn maybeRecover(s : Shared<Cache>) : own Cache? {
+    // Returns Some(own) only if `s` was the sole strong reference.
+    // Other holders' `Shared<Cache>` references stay valid.
+    return Shared.try_unwrap(s);
+}
+```
+
+- **`Shared.wrap(own T) → Shared<T>`** always succeeds. The source
+  binding is consumed — using it after the wrap is a compile-time
+  error.
+- **`Shared.try_unwrap(Shared<T>) → own T?`** returns `Some(own T)`
+  if you held the sole strong reference, `None` otherwise. The
+  refcount check is atomic, so the result is correct even when
+  other threads might be cloning concurrently.
+
+Both transitions preserve the object's identity bit-for-bit — no
+constructor re-runs, no fields are reinitialised. They are
+metadata moves, not deep copies.
+
+> **Status.** Sema recognises both calls and dispatches them onto
+> dedicated HIR variants ; the codegen lowering (memcpy + atomic
+> ordering dance) is the open follow-up. User code that calls them
+> compiles through sema and surfaces `CodegenError::Unsupported`
+> at emit time. See
+> [Refcount and transitions](../internals/refcount-and-transitions.md)
+> for the planned shape.
+
+---
+
 ## Current limitations
 
 `Shared<T>` is a young feature in Axle. Two patterns work today,

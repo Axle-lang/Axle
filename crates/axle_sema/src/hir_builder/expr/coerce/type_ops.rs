@@ -100,8 +100,8 @@ enum UserCastReject {
 /// * `None` if the pair isn't a User↔User shape — the structural
 ///   classifier handles those.
 fn classify_user_cast(ctx: &LowerCtx, from: &HirType, to: &HirType) -> Option<UserCastVerdict> {
-    let from_id = peel_user_id(from)?;
-    let to_id = peel_user_id(to)?;
+    let from_id = from.peel_class_id()?;
+    let to_id = to.peel_class_id()?;
     if from_id == to_id {
         return Some(UserCastVerdict::Accept(CastKind::Reinterpret));
     }
@@ -114,20 +114,6 @@ fn classify_user_cast(ctx: &LowerCtx, from: &HirType, to: &HirType) -> Option<Us
         return Some(UserCastVerdict::Reject(UserCastReject::Downcast));
     }
     Some(UserCastVerdict::Reject(UserCastReject::Unrelated))
-}
-
-/// Peel pointer / arena / nullable wrappers down to a `User(id)`,
-/// or return `None` if the type isn't class-shaped.
-fn peel_user_id(ty: &HirType) -> Option<axle_hir::TypeId> {
-    match ty {
-        HirType::User(id) => Some(*id),
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner)
-        | HirType::Nullable(inner) => peel_user_id(inner),
-        HirType::ArenaRef(inner, _) => peel_user_id(inner),
-        _ => None,
-    }
 }
 
 pub(crate) fn type_check(
@@ -148,7 +134,7 @@ pub(crate) fn type_check(
     // id. The hierarchy walker on the codegen side reads the runtime
     // tag through the receiver pointer regardless of the static
     // wrapper shape.
-    let against_id = match peel_user_id(&resolved) {
+    let against_id = match resolved.peel_class_id() {
         Some(id) => id,
         None => {
             let found = ctx.pretty_type(&resolved);
@@ -209,6 +195,14 @@ fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
         // pointee type". User↔User shapes have already been classified
         // via the hierarchy-aware path in `cast()`.
         _ if is_reinterpretable_ptr(from) && is_reinterpretable_ptr(to) => CastKind::Reinterpret,
+        // Pointer ↔ i64 — needed by user `unsafe` code that does
+        // explicit pointer arithmetic (`(p as i64 + i * 4) as ptr<T>`).
+        // Codegen lowers via LLVM `ptrtoint` / `inttoptr`. Only `i64`
+        // is accepted as the integer side so a portable pointer width
+        // is the only knob — `i32 as ptr` would silently truncate on
+        // a 64-bit host.
+        _ if is_reinterpretable_ptr(from) && matches!(to, I64) => CastKind::Reinterpret,
+        _ if matches!(from, I64) && is_reinterpretable_ptr(to) => CastKind::Reinterpret,
         _ => return None,
     };
     Some(kind)
@@ -220,7 +214,7 @@ fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
 /// at the LLVM level. The canonical predicate on `HirType` excludes
 /// `Nullable` (it's a value-level option, not a memory wrapper).
 fn is_reinterpretable_ptr(ty: &HirType) -> bool {
-    ty.is_pointer_like() || matches!(ty, HirType::Nullable(_))
+    ty.is_pointer_like() || matches!(ty, HirType::Nullable(_) | HirType::Ptr(_))
 }
 
 #[cfg(test)]
@@ -280,8 +274,8 @@ mod tests {
     fn pointer_to_pointer_cast_is_reinterpret() {
         let mut ctx = LowerCtx::new();
         // Resolve_type maps `ptr<i32>` via `AxleType::Pointer`.
-        let from_ty = AxleType::Pointer(Box::new(AxleType::I32));
-        let to_ty = AxleType::Pointer(Box::new(AxleType::I64));
+        let from_ty = AxleType::Pointer(Some(Box::new(AxleType::I32)));
+        let to_ty = AxleType::Pointer(Some(Box::new(AxleType::I64)));
         let source = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
         // Wrap the int in a fake pointer-typed HIR slot by round-
         // tripping through resolve_type. Simpler: verify the

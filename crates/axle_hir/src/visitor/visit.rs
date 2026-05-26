@@ -171,7 +171,7 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
             }
         }
         HirStmtKind::Break | HirStmtKind::Continue | HirStmtKind::Unset(_) => {}
-        HirStmtKind::Throw(e) => v.visit_expr(e),
+        HirStmtKind::Throw(t) => v.visit_expr(&t.value),
         HirStmtKind::TryCatch(tc) => {
             v.visit_block(&tc.try_block);
             for clause in &tc.catches {
@@ -192,6 +192,9 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
         }
         HirStmtKind::Defer(inner) => v.visit_stmt(inner),
         HirStmtKind::Free(e) => v.visit_expr(e),
+        HirStmtKind::FreeArray { ptr, .. } => v.visit_expr(ptr),
+        HirStmtKind::StringFree(e) | HirStmtKind::MutexDestroy(e) => v.visit_expr(e),
+        HirStmtKind::StackDtor { ptr, .. } => v.visit_expr(ptr),
         HirStmtKind::SuperCall(sc) => {
             for a in &sc.args {
                 v.visit_expr(a);
@@ -300,6 +303,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
             value,
             count,
             uninit_ok: _,
+            strategy: _,
         } => {
             v.visit_expr(value);
             v.visit_expr(count);
@@ -327,9 +331,12 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         HirExprKind::IncDec(d) => v.visit_lvalue(&d.target),
         HirExprKind::Deref(inner)
         | HirExprKind::AddrOf(inner)
-        | HirExprKind::RefcountInc(inner)
-        | HirExprKind::RefcountDec(inner)
+        | HirExprKind::ShareOwned(inner)
+        | HirExprKind::TryUnwrapShared(inner)
         | HirExprKind::Spawn(inner) => v.visit_expr(inner),
+        HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
+            v.visit_expr(inner)
+        }
         HirExprKind::Cast(c) => v.visit_expr(&c.expr),
         HirExprKind::TypeCheck(t) => v.visit_expr(&t.expr),
         HirExprKind::Await(a) => {
@@ -345,7 +352,7 @@ pub fn walk_hir_lvalue<V: HirVisit + ?Sized>(v: &mut V, lvalue: &HirLValue) {
     match lvalue {
         HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
         HirLValue::Field { receiver, .. } => v.visit_expr(receiver),
-        HirLValue::Index { receiver, idx } => {
+        HirLValue::Index { receiver, idx, .. } => {
             v.visit_expr(receiver);
             v.visit_expr(idx);
         }

@@ -23,31 +23,24 @@ The HIR has one variant per tier (`HirExprKind::{StackAlloc, ArenaAlloc, HeapAll
 
 - [`philosophy.md`](philosophy.md) — why no GC / no borrow checker
 - [`tiers/`](tiers/) — one file per tier (stack, heap, huge-alloc, arena, shared-refcount) + overview
-- [`ownership/`](ownership/) — keywords, escape analysis, flow lattice E0501-E0508
-- [`runtime/`](runtime/) — allocator routing (HirAllocBuilder), destructors + defer, ABI parameter attributes
+- [`ownership/`](ownership/) — keywords, escape analysis, flow lattice E0501-E0508, `own ↔ Shared<T>` transitions
+- [`runtime/`](runtime/) — allocator routing, destructors + defer, ABI parameter attributes
 
-## Status checklist
+## Pipeline guarantees
 
-- [x] Arena runtime (thread-local, 64 KiB chunks, freelist, big-alloc fallback)
-- [x] Refcount runtime (16 B header: atomic strong + payload size; `axle_shared_free(ptr)` recovers size from the header)
-- [x] HIR variants for the 4 tiers + refcount ops
-- [x] `HirAllocBuilder` — single funnel Heap/Stack/Arena/Shared
-- [x] Escape analysis (`transforms/escape/` — collector + promoter)
-- [x] Ownership diagnostics (E0281 / E0501-E0508; E0280 is a retired alias on E0501)
-- [x] `__axle_runtime_huge_alloc` THP path (Linux ≥ 2 MiB)
-- [x] `uninit_alloc` — skip zero-fill when overwrite proven
-- [x] Stack alloca for byte-replicable `T[N]` < 32 KiB
-- [x] `monotonic_break` — `for { if (!flag) … }` → early-exit
-- [x] `defer` stack with LIFO flush at `return`
-- [x] **Automatic `ArenaAlloc` promotion** — `transforms/escape/arena.rs` runs after stack promotion. Allocs whose only escape is scope-local (held by a non-frame-escaping outer alloc or local container) are routed to `axle_arena_allocate`; the per-function reset reclaims them in O(chunks). Classes with a user destructor and stdlib handle classes are skipped.
-- [x] `axle_arena_free_all` runtime entry point — releases every thread-local chunk + big-alloc; complements `axle_arena_reset`'s chunk-recycle path.
-- [ ] **Per-loop iteration arena scope** — when an arena-allocated value is provably loop-iteration-local, emit `axle_arena_mark` / `axle_arena_reset_to_mark` at the loop body boundary. Today the reset only fires at function exit; a hot loop in a long-running function accumulates the per-iteration arena bytes until then (the `arena_micro` bench exposed this: 5M iterations × ~32 B ≈ 160 MiB peak RAM until restructured as a per-call helper).
-- [ ] Drop elaboration pass — unify dtor / arena-reset / refcount-dec / defer
-- [ ] Per-scope arena pinning (`arena { … }` nested)
-- [ ] Auto-RefcountInc on collection insertion
-- [ ] Destructor emission for arena objects
-- [ ] `try-resources` codegen lowering
-- [ ] `__axle_runtime_huge_free` codegen integration (allocator-origin tracking)
+Each statement below is an invariant the memory subsystem upholds end-to-end :
+
+- **Four storage tiers**, one HIR variant each (`StackAlloc` / `ArenaAlloc` / `HeapAlloc` / `SharedAlloc`). The tier is chosen by sema ; codegen transcribes.
+- **Escape analysis** runs as a two-pass collector + promoter (`transforms::escape`). A shared `OriginMap` peels `Cast` / `Local` / `Field` / `SafeField` / `Index` / `Deref` chains, so both stack and arena promotion see the same alias graph.
+- **Cleanup** for every owning binding is inserted by `transforms::cleanup` at each exit edge of its scope : fall-through, `Return`, `Throw`, `Break`, `Continue`, and `defer` bodies flushed at scope exit. Classification is exhaustive on `HirType` (no silent fallback) and dispatches to one of `RefcountDec` / `LibcFree` / `FreeArrayWithDtorWalk` / `FreeArrayWithRefcountWalk` / `StringFree` / `MutexDestroy` / `StackDtor`.
+- **Refcount balance** : `transforms::refcount_balance` inserts `RefcountInc` at every alias site of a `HeapShared` binding (`let q = p`, `q = p`, argument passed to a `HeapShared` parameter). The `ownership::flow` lattice tracks `LiveShared` and emits **E0508** when retains ≠ releases on a binding.
+- **Origin collapse** : `transforms::cleanup` resolves each new binding's init through the shared `OriginMap` ; bindings that alias an already-tracked origin do not receive an independent cleanup, eliminating the double-free on `let a : T[] = b`.
+- **Per-loop arena scope** : loops whose body's `ArenaAlloc`s are provably iteration-local emit `axle_arena_mark` at body entry and `axle_arena_reset_to_mark` at every exit edge of the body. Outer-function `axle_arena_reset` remains the catch-all.
+- **`own ↔ Shared<T>` transitions** : `Shared::wrap(own x)` and `Shared::try_unwrap(s)` are dedicated HIR variants (`ShareOwned` / `TryUnwrapShared`) with sema-side ownership rules (E0520 / E0521 / E0522) and codegen-side emissions in `alloc/transitions`.
+- **`StackAlloc` destructors** : a user class with `~Class()` promoted to the stack runs its destructor at frame pop via the `StackDtor` cleanup kind. Codegen emits a direct `<class>::__dtor(ptr)` without `free`.
+- **Mutex registry hygiene** : every `let lock = new Mutex()` binding registers a `MutexDestroy` cleanup ; the runtime registry never grows past the live lock set.
+- **String FFI ownership** : strings returned from a `#[axle_native]` shim flagged `owns_ffi_string` are released by `axle_string_free` at scope exit and at every loop-exit edge.
+- **Refcounted / dtor-bearing array elements** : `T[]` whose element is `Shared<U>` or a user class with `~U()` walks the elements before `libc::free(arr)` ; refcount headers and destructors fire per slot.
 
 ## Allocation / liberation pipeline
 
@@ -61,6 +54,18 @@ sema.escape → HIR alloc-kind → codegen.HirAllocBuilder → runtime allocator
 ```
 
 Escape analysis runs as a two-pass collector + promoter in `transforms/escape/`. The collector peels `Field`, `Index` and `Deref` chains, so `let x = obj.field.subfield` does not by itself prevent promotion of the inner alloc.
+
+## Known incomplete paths
+
+Items intentionally outside the current memory subsystem :
+
+- **Cycle detection** — strong refcounting alone does not break cycles. Two `Shared<T>` values pointing at each other leak the backing storage. The user breaks cycles by hand today (typically `Nullable<T>` indirection on the back edge) ; a `Weak<T>` layer or cycle detector is not implemented.
+- **`Weak<T>` references** — no companion to `Shared<T>` for non-owning refcounted views. The 16-byte header currently stores only the strong count and payload size ; a weak count would need a second atomic and a layout migration.
+- **Auto-promotion of long-lived collection elements to `Shared<T>`** — collections that outlive their container's frame would benefit from automatic refcount conversion of their elements. The current contract requires the user to opt in via the `Shared<T>` annotation or `new shared T(...)` constructor.
+- **Per-scope arena pinning** — `arena { … }` nested blocks (sub-arena with its own reset boundary) are not implemented. The granularity is per-function and per-loop only.
+- **Destructors on arena objects** — `axle_arena_reset` is a bulk free by design ; per-object dtors do not run on reset. Classes owning OS resources must use `Shared<T>` or explicit `defer …close()`.
+- **`try-resources` codegen lowering** — sema accepts and lowers the construct ; codegen returns `CodegenError::Unsupported` until the real resource-cleanup machinery lands. Bodies that do not need it compile fine via plain `try`.
+- **`__axle_runtime_huge_free` codegen integration** — the runtime symbol exists, but codegen does not yet track allocator-origin per binding to decide between `munmap` and `libc::free` at release time. Today, the kernel reclaims `mmap` regions at process exit.
 
 ## Runtime safety guarantees
 
@@ -80,9 +85,3 @@ Escape analysis runs as a two-pass collector + promoter in `transforms/escape/`.
 - **`axle_arena_allocate(0)`** returns `null`; no header is consumed.
 - **Test-only state.** `last_raised::set` is gated behind `#[cfg(test)]`; no test-helper symbol ships in production artefacts.
 
-## Known incomplete paths
-
-The allocation side of the model is fully wired. The liberation side has the following remaining gaps:
-
-1. **Codegen emission of `axle_string_free`** — the runtime symbol exists and frees a buffer correctly, but codegen does not yet emit the call at the scope exit of every binding that holds an owned `AxleString` returned from a `#[axle_native]` shim. Strings round-tripped through the FFI surface live until process exit today.
-2. **`Shared<T>` aliasing** — `let q = p` on a refcounted binding doesn't yet emit a matching `RefcountInc` at the alias site, so the per-scope `RefcountDec` insertion would drop the count below the actual live refs. Programs that opt into `Shared<T>` without aliasing work end-to-end.

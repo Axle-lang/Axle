@@ -23,8 +23,8 @@ use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    naming, ArenaId, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirFieldInit,
-    HirStructInit, HirType, TypeId,
+    naming, ArenaId, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
+    HirFieldInit, HirStructInit, HirType, TypeId,
 };
 
 /// Shape of a named-class allocation — selects the outer HIR type
@@ -64,6 +64,14 @@ fn lower_named_alloc(
     } else {
         match stdlib_class::try_instantiate(ctx, class_name, generic_args, span) {
             Some(HirType::User(id)) => Some(id),
+            // `try_instantiate` wraps user-class instantiations in
+            // `HeapOwned` so `let x : Box<i32> = …` typechecks against
+            // the same reference shape a non-generic `let x : Bag` gets;
+            // for the allocation site we still need the bare TypeId.
+            Some(HirType::HeapOwned(inner)) => match *inner {
+                HirType::User(id) => Some(id),
+                _ => None,
+            },
             // Both `Error` (diagnostic already emitted) and `None`
             // (template not found) fail the allocation site silently.
             _ => None,
@@ -76,13 +84,14 @@ fn lower_named_alloc(
     let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     match shape {
         AllocShape::Shared => {
-            check_ctor_signature(ctx, class_name, &hir_args, span);
+            check_ctor_signature_on(ctx, class_name, ty_id, &hir_args, span);
             ctx.make_expr(
                 span,
                 HirType::HeapShared(Box::new(HirType::User(ty_id))),
                 HirExprKind::SharedAlloc(HirAllocation {
                     ty: ty_id,
                     args: hir_args,
+                    strategy: HirAllocStrategy::default(),
                 }),
             )
         }
@@ -98,23 +107,25 @@ fn lower_named_alloc(
                 // against the synthetic ctor — stdlib handle
                 // classes were silently accepting wrong-arity calls
                 // before this guard.
-                check_ctor_signature(ctx, class_name, &hir_args, span);
+                check_ctor_signature_on(ctx, class_name, ty_id, &hir_args, span);
                 return ctx.make_expr(
                     span,
                     HirType::User(ty_id),
                     HirExprKind::HeapAlloc(HirAllocation {
                         ty: ty_id,
                         args: hir_args,
+                        strategy: HirAllocStrategy::default(),
                     }),
                 );
             }
-            check_ctor_signature(ctx, class_name, &hir_args, span);
+            check_ctor_signature_on(ctx, class_name, ty_id, &hir_args, span);
             ctx.make_expr(
                 span,
                 HirType::HeapOwned(Box::new(HirType::User(ty_id))),
                 HirExprKind::HeapAlloc(HirAllocation {
                     ty: ty_id,
                     args: hir_args,
+                    strategy: HirAllocStrategy::default(),
                 }),
             )
         }
@@ -125,6 +136,7 @@ fn lower_named_alloc(
                 ty: ty_id,
                 args: hir_args,
                 arena: ArenaId::new(0),
+                strategy: HirAllocStrategy::ArenaBump,
             }),
         ),
     }
@@ -161,8 +173,20 @@ pub(crate) fn new_expr(
 /// implicitly — user args compare against `params.len() - 1`. No-op
 /// when the ctor hasn't been registered yet (forward reference /
 /// parameterless default).
-fn check_ctor_signature(ctx: &mut LowerCtx, class_name: &str, args: &[HirExpr], span: Span) {
-    let Some(param_types) = ctor_user_param_types(ctx, class_name) else {
+/// Class-typed variant of [`check_ctor_signature`]. Looks the ctor
+/// up via the **instance**'s method table (`new` key) before falling
+/// back to the bare-name function lookup — generic-class
+/// instantiations like `Box<i32>` carry a cloned ctor whose params
+/// have already been substituted (`T → i32`), and that's the
+/// signature the call site must compare against, not the template's.
+fn check_ctor_signature_on(
+    ctx: &mut LowerCtx,
+    class_name: &str,
+    class_id: TypeId,
+    args: &[HirExpr],
+    span: Span,
+) {
+    let Some(param_types) = ctor_user_param_types_on(ctx, class_name, class_id) else {
         return;
     };
     if !check_arity(ctx, param_types.len(), args.len(), span) {
@@ -171,11 +195,33 @@ fn check_ctor_signature(ctx: &mut LowerCtx, class_name: &str, args: &[HirExpr], 
     check_arg_types(ctx, args, &param_types);
 }
 
-/// Look up the constructor's user-visible parameter types (i.e.
-/// every parameter except the implicit `this` receiver). Returns
-/// `None` when the ctor symbol or its lowered slot isn't reachable
-/// yet — both cases are silent on purpose.
-fn ctor_user_param_types(ctx: &LowerCtx, class_name: &str) -> Option<Vec<HirType>> {
+/// Same as [`ctor_user_param_types`] but resolves the ctor through
+/// the class's method table first — needed for generic
+/// instantiations whose ctor was cloned per-`<T>` and is NOT
+/// registered under the bare `Class::__ctor` key.
+fn ctor_user_param_types_on(
+    ctx: &LowerCtx,
+    class_name: &str,
+    class_id: TypeId,
+) -> Option<Vec<HirType>> {
+    // Two ctor-registry conventions live side-by-side:
+    //   - User-declared ctors land under `CTOR_NAME` (`"__ctor"`)
+    //     via `lower_class_members`.
+    //   - Stdlib synthetic ctors land under
+    //     `stdlib_naming::CTOR_METHOD_KEY` (`"new"`) via
+    //     `stdlib_class::register::register_synthetic_ctor`.
+    // Probe both so generic-class instantiations resolve regardless
+    // of which path produced the original ctor.
+    let table = ctx.naming.sigs.method_tables.get(&class_id);
+    let entry = table
+        .and_then(|m| m.get(axle_hir::naming::CTOR_NAME))
+        .or_else(|| table.and_then(|m| m.get(axle_common::abi::stdlib_naming::CTOR_METHOD_KEY)))
+        .and_then(|entries| entries.first());
+    if let Some(entry) = entry {
+        if let Some(func) = ctx.program.functions.get(entry.function.0 as usize) {
+            return Some(func.params.iter().skip(1).map(|p| p.ty.clone()).collect());
+        }
+    }
     let ctor_name = naming::ctor_of(class_name);
     let fid = ctx.naming.ids.lookup_function(&ctor_name)?;
     let func = ctx.program.functions.get(fid.0 as usize)?;
@@ -238,12 +284,20 @@ pub(crate) fn malloc(
             count_hir.span,
         ));
     }
+    // Refcounted and destructor-bearing element types are safe :
+    // `transforms::drop_insertion` classifies the element shape
+    // and emits `HirStmtKind::FreeArray` with the matching
+    // per-slot cleanup walk (`RefcountDec` for `Shared<U>`,
+    // `DtorThenFree(class)` for user classes with `~class()`)
+    // before `libc::free(arr)`. No source-level guard is needed.
     ctx.make_expr(
         span,
         HirType::HeapOwned(Box::new(elem.clone())),
         HirExprKind::MallocArray(axle_hir::HirMallocArray {
             elem,
             count: Box::new(count_hir),
+            strategy: HirAllocStrategy::default(),
+            runtime_check: axle_hir::MallocRuntimeCheck::default(),
         }),
     )
 }

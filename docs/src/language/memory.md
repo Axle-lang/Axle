@@ -75,140 +75,56 @@ and that's the rare opt-in case.
 
 ---
 
-## Compiler optimisations that touch memory
+## What the compiler does for you
 
-The Axle compiler runs a chain of HIR-level transforms before
-emitting LLVM IR. Several of them rewrite or eliminate
-allocations entirely.
+The compiler chooses each allocation's tier from the source shape
+— you write `new T(...)` and the right one is picked. A separate
+chain of HIR-level rewrites turns hot loops into vector intrinsics
+and prunes arithmetic that LLVM would have folded anyway.
 
-### Escape analysis and promotion
+Two outcomes you can rely on :
 
-Two-pass system in the HIR builder (collector + promoter):
+- **`new T(...)` whose receiver never leaves the function is a
+  stack `alloca`.** No `malloc` ever runs for it.
+- **`for (i of 0..n) { dst[i] = byte; }`** lowers to
+  `@llvm.memset` ; **`{ dst[i] = src[i]; }`** between distinct
+  buffers lowers to `@llvm.memcpy`. You write the loop, the
+  compiler writes the intrinsic.
 
-1. **Stack promotion.** Allocations that the analysis proves do
-   not leave their declaring function — never returned, thrown,
-   stored in a field, passed to a function that might retain
-   them — are rewritten to `alloca`. No `malloc` is ever
-   emitted for them.
-2. **Arena promotion.** Remaining allocations whose only escape
-   is a containing structure that itself doesn't frame-escape
-   are routed to the per-function arena. They are freed in bulk
-   at function exit; no per-object destructor runs.
-3. **Skip rule.** Classes with a user-declared destructor and
-   stdlib "handle" classes (registry-backed integers) are
-   excluded from arena promotion — the destructor would never
-   fire from a bulk reset.
-
-### Skipped zero-fill (`uninit_alloc`)
-
-When the compiler sees the pattern
-
-```axle
-let arr : i64[N] = …;
-for (i of 0..N) { arr[i] = compute(i); }
-```
-
-and proves every element is overwritten before any read, it
-skips the zero-fill on the allocator side. A 10 M-element `i64`
-array saves ~80 MB of write bandwidth on the initialisation.
-
-### Slot classification
-
-Locals and parameters that are never reassigned and never
-have their address taken are kept as direct SSA values — they
-never materialise as an `alloca`. The remaining (mutable or
-address-taken) bindings get a stack slot. Result: entry-block
-`alloca` count stays minimal, and `mem2reg` at `-O1+` has
-almost nothing left to do.
-
-### Loop and idiom rewrites
-
-- **`monotonic_break`** — `for { if (!flag) … }` where `flag`
-  flips once from `false` to `true` is rewritten to a top-of-
-  loop `if (flag) break;`. Iterations after the flip become
-  free instead of running through the body's phi shuffles.
-- **`array_idioms`** — `for (i of lo..hi) { arr[i] = byte; }`
-  becomes `@llvm.memset`; `for (i of lo..hi) { dst[i] = src[i]; }`
-  becomes `@llvm.memcpy`. Zero-fill after `calloc` is removed
-  (the allocator already zeroed the buffer).
-- **`abs_idiom`** — `let v = e; if (v < 0) { v = -v; }` collapses
-  to `@llvm.abs.iN` (one instruction, no branch).
-
-### Arithmetic and pruning passes
-
-- **`const_fold`** — compile-time evaluation of arithmetic and
-  boolean expressions on literals.
-- **`peephole`** — local rewrites: `x + 0` → `x`, `x * 0` → `0`,
-  `x * 1` → `x`, `x ^ x` → `0`, `x & x` → `x`, `!!b` → `b`,
-  and ~10 more families.
-- **`strength_reduce`** — `x * 2^n` → `x << n`.
-- **`dce`** — unused locals with pure initialisers and pure
-  expression-statements are dropped (function calls are
-  preserved). Runs to fixed-point so `let x = y; let y = lit;`
-  collapses transitively.
-- **`inline_trivial`** — one-statement `return <leaf>` bodies
-  are inlined at the call site even at `-O0`, before sema's
-  ownership and exception walkers see the simplified shape.
+The full mechanism — escape analysis, the loop / idiom rewriter,
+the arithmetic peepholes — lives in [Under the hood](../internals/README.md).
+You don't need to know it to write Axle code ; it's there when
+you want to know **why** a particular allocation went where it
+did.
 
 ---
 
 ## Runtime guarantees
 
-The compiler links every binary against the runtime described
-below; these properties hold without any user opt-in.
+These properties hold for every program ; no user opt-in.
 
-### Arena allocator
+- **Arena allocations are bulk-released** at function return
+  (and per-iteration when the compiler proves the body's
+  allocations don't escape).
+- **`Shared<T>` is thread-safe** — the refcount inc/dec are atomic
+  ops with the same ordering discipline as Rust's `Arc<T>`. The
+  destructor on the last drop sees every write any prior holder
+  made.
+- **Refcount overflow aborts** the process — reaching `u64::MAX`
+  is the symptom of a bug, never a useful program state.
+- **OOM is observable, not fatal.** Allocation failure raises
+  `IllegalStateException` and returns null ; user code that
+  catches the exception can recover.
+- **Allocations ≥ 2 MiB route through huge pages** on Linux
+  (`mmap` + `MADV_HUGEPAGE`) so large buffers don't fragment the
+  general libc heap. The threshold is one constant shared by the
+  compiler and the runtime — no drift.
+- **Unhandled throws flush the arena** before `exit(1)` so
+  Valgrind / ASAN don't report still-reachable chunks as leaks.
 
-- **64 KiB chunks**, 16-byte alignment, **thread-local**.
-- **Fast path is inlined** in the caller as ~4 instructions plus
-  a branch — no function call when the active chunk has room.
-- **Big-alloc bypass.** Requests larger than the chunk size go
-  straight to `malloc`; the active chunk's cursor is untouched
-  so subsequent small allocations resume bumping.
-- **Freelist with a bounded retention** keeps recently-released
-  chunks for reuse across `reset` calls so a hot function
-  doesn't pay for chunk allocation on every invocation.
-- **`axle_arena_allocate(0)`** returns null — no header is consumed for a
-  zero-byte request.
-
-### Refcount (shared)
-
-- **16-byte header** in front of the user payload: 8 bytes
-  `AtomicU64` for the strong count, 8 bytes carrying the
-  user-payload size so the runtime can rebuild the matching
-  deallocation layout without help from the call site.
-- **Acquire/Release ordering on inc/dec; full `Acquire` fence on
-  the last drop**, matching the `Arc` discipline. The destructor
-  sees every write performed by sibling threads.
-- **Overflow aborts.** Reaching `u64::MAX` calls `abort()`; the
-  alternative — wrap-to-zero — would cause the next decrement to
-  free a still-live object.
-- **OOM is observable, not fatal.** `axle_shared_alloc` (and the
-  arena allocator) raise `IllegalStateException` and return null
-  on allocation failure rather than panicking the process — user
-  code that catches the exception can recover.
-
-### Huge allocations
-
-- **2 MiB threshold.** Allocations ≥ 2 MiB on Linux bypass libc
-  and call `mmap(MAP_ANONYMOUS)` directly, then issue
-  `madvise(MADV_HUGEPAGE)` to trigger the eager transparent-huge-
-  page path (no waiting on the `khugepaged` 10 s scan interval).
-- Below 2 MiB the regular `malloc` path is used — the
-  page-rounding waste of a fresh mmap would dominate at that
-  size.
-- macOS / Windows fall through to libc `malloc`; the same API is
-  available, with the THP fast-path no-ops.
-
-### Exception cleanup
-
-- **`defer` runs LIFO** at scope exit, on both normal return
-  and exceptional control flow.
-- **Unhandled throw → arena flush.** When an exception bubbles
-  past `main` with no handler, the runtime calls
-  `axle_arena_free_all()` before `exit(1)`. The kernel reclaims
-  on process exit anyway; this exists so Valgrind / ASAN don't
-  report still-reachable arena chunks as leaks.
+Implementation details (chunk size, atomic ordering exactly which
+fence on which op, mmap flags) live in
+[Under the hood](../internals/README.md).
 
 ---
 
@@ -243,12 +159,13 @@ first.
 - **Escape through return demotes from stack to heap.** A
   function that returns a `new T()` cannot stack-allocate it —
   the value must survive the frame pop.
-- **Long-running loops with arena allocations.** The arena
-  resets at function exit, not at loop iteration. A hot loop
-  inside a long-running function that arena-allocates per
-  iteration will hold ~32 B × iterations in RAM until the
-  function returns. If that matters, factor the loop body into
-  a helper function: each call's arena resets independently.
+- **Long-running loops with arena allocations.** Per-loop arena
+  scoping (mark/reset around the body) handles the common case
+  where allocations don't escape the iteration — peak RSS stays
+  bounded by one iteration. The compiler bails on the scoping
+  when it can't prove non-escape ; allocations then accumulate
+  until the function exit reset. Factor the loop body into a
+  helper if you want a strict per-call reset.
 - **Refcount overflow aborts.** Holding > 2⁶⁴ live references
   to one object is not a useful program — the runtime treats it
   as a bug and exits.

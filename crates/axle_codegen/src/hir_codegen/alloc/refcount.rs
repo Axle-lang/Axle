@@ -22,62 +22,46 @@
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
 use axle_common::abi::fn_name;
-use axle_hir::{HirExpr, HirType, TypeId};
+use axle_hir::{HirExpr, TypeId};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, PointerValue};
 use inkwell::IntPredicate;
 
-fn pointer_or_invariant(val: BasicValueEnum) -> Result<PointerValue, CodegenError> {
-    match val {
-        BasicValueEnum::PointerValue(p) => Ok(p),
-        _ => Err(internal_err(msg::REFCOUNT_OP_NOT_POINTER)),
-    }
-}
-
-/// `RefcountInc(e)` — emit `axle_refcount_increment(ptr)` then
-/// return the pointer unchanged.
+/// `RefcountInc { class_id, inner }` — emit
+/// `axle_refcount_increment(ptr)` then return the pointer
+/// unchanged. `class_id` is unused at the inc site (only the dec
+/// site fires the destructor) but kept on the variant for
+/// uniformity with `RefcountDec`.
 pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
+    _class_id: Option<TypeId>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
     let sym = cg.abi().resolve_runtime(fn_name::REFCOUNT_INCREMENT)?;
-    let ptr = pointer_or_invariant(val)?;
+    let ptr = val.expect_pointer("refcount_inc")?;
     RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
         .arg_ptr(ptr)
         .build(labels::LL_REFCOUNT_INC)?;
     Ok(val)
 }
 
-/// `RefcountDec(e)` — emit the conditional drop pattern documented
-/// in the module header. Returns the input pointer unchanged.
+/// `RefcountDec { class_id, inner }` — emit the conditional drop
+/// pattern documented in the module header. `class_id` is read
+/// directly from the HIR variant; the previous codegen-side
+/// `peel_class_id()` call on `inner.ty` is gone.
 pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
+    class_id: Option<TypeId>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
-    let ptr = pointer_or_invariant(val)?;
-    emit_dec_with_drop(cg, ptr, peel_class(&inner.ty))?;
+    let ptr = val.expect_pointer("refcount_dec")?;
+    emit_dec_with_drop(cg, ptr, class_id)?;
     Ok(val)
-}
-
-/// Strip pointer wrappers to recover the inner `TypeId` for the
-/// destructor lookup. Returns `None` when the inner shape is not a
-/// class — the dec still fires, only the dtor call is skipped.
-fn peel_class(ty: &HirType) -> Option<TypeId> {
-    let mut cur = ty;
-    loop {
-        match cur {
-            HirType::HeapShared(inner) | HirType::HeapOwned(inner) | HirType::Borrow(inner) => {
-                cur = inner.as_ref()
-            }
-            HirType::ArenaRef(inner, _) => cur = inner.as_ref(),
-            HirType::User(id) => return Some(*id),
-            _ => return None,
-        }
-    }
 }
 
 fn emit_dec_with_drop<'ctx, 'hir>(

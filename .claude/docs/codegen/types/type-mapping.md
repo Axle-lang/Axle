@@ -18,11 +18,11 @@
 | `Array { elem, size: Dynamic }` | opaque `PointerType` (ptr to header + data) |
 | `Tuple([T1, T2, ...])` | anonymous `StructType` |
 | `User(TypeId)` | registered `StructType` (Pass 0) |
-| `Range<T>` | **no repr** — gated on Range design |
+| `Range<T>` | anonymous `{ T start, T end, i1 inclusive }` `StructType` |
 | `Future<T>` | `IntType(i64)` (handle ID) |
-| `AsyncFuture<T>` | `IntType(i64)` (distinct symbol) |
-| `Function(sig)` | structural — only for typecheck |
-| `Error` | mapped to `Void` |
+| `AsyncFuture<T>` | `IntType(i64)` (distinct symbol from `Future<T>`) |
+| `Function(sig)` | opaque `PointerType` (fn-pointer carrier) |
+| `Error` | raises `CodegenError::Internal` — sema must replace `Error` placeholders before codegen runs |
 | `Vec { elem, lanes }` | `<lanes x elem>` (SIMD) |
 | `TypeParam(_)` | placeholder `i8` (template body) |
 

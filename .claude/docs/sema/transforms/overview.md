@@ -15,16 +15,23 @@ Driver: `transforms::pipeline::run` (= `run_pre_check` + `run_post_check`). Togg
 See [`arithmetic-folds.md`](arithmetic-folds.md) for const_fold + peephole + abs_idiom grouped.
 See [`array-idioms.md`](array-idioms.md) for memset/memcpy recognition.
 
+## Interleaved with safety walkers
+
+| Pass | Module | Position | Role |
+|---|---|---|---|
+| `refcount_balance` | `refcount_balance.rs` | After `ownership::check`, before `cleanup` | Inserts `RefcountInc` at every alias site of a `HeapShared` binding (`let q = p`, `q = p`, arg passed to a `HeapShared` parameter). Pairs with the per-scope `RefcountDec` emitted by `cleanup`. |
+| `cleanup` | `cleanup/` | After `refcount_balance`, before `exception_check` | Per-binding classification (`RefcountDec` / `LibcFree` / `FreeArrayWithDtorWalk` / `FreeArrayWithRefcountWalk` / `StringFree` / `MutexDestroy` / `StackDtor`) emitted at every exit edge of each scope (fall-through, `Return`, `Throw`, `Break`, `Continue`) and at each `defer` flush. Origin collapse merges aliases through a shared `OriginMap` so a single cleanup fires per allocation. |
+
 ## Post-check transforms (after safety walkers)
 
 | Order | Pass | Module | Role |
 |---|---|---|---|
-| 6 | `inline_trivial` | `inline_trivial.rs` | Substitutes small pure callees inline. **Skipped by LSP** |
+| 6 | `inline_trivial` | `inline_trivial/` | Substitutes small pure callees inline. **Skipped by LSP** |
 | 7 | `strength_reduce` | `strength_reduce.rs` | `x * 2^k → x << k`, `x % 2^k → x & (2^k-1)`, etc. |
 | 8 | `dce` | `dce.rs` | Drops unused `let` bindings + unreachable statements |
-| 9 | `uninit_alloc` | `uninit_alloc.rs` | Skips calloc zero-fill when `let arr = T[N]` is fully overwritten — codegen swaps for `malloc` |
-| 10 | `monotonic_break` | `monotonic_break.rs` | Rewrites `for { if !flag { … flag = true on cond … } }` as `for { if flag break; … }` — see [`monotonic-break.md`](monotonic-break.md) |
-| 11 | `slot_class` | `slot_class.rs` | Final storage-class annotation per local. Runs **last** — see [`slot-class.md`](slot-class.md) |
+| 9 | `uninit_alloc` | `uninit_alloc/` | Skips calloc zero-fill when `let arr = T[N]` is fully overwritten — codegen swaps for `malloc` |
+| 10 | `monotonic_break` | `monotonic_break/` | Rewrites `for { if !flag { … flag = true on cond … } }` as `for { if flag break; … }` — see [`monotonic-break.md`](monotonic-break.md) |
+| 11 | `slot_class` | `slot_class/` | Final storage-class annotation per local. Runs **last** — see [`slot-class.md`](slot-class.md) |
 
 See [`structural.md`](structural.md) for dce + inline_trivial + uninit_alloc + strength_reduce grouped.
 

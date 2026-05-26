@@ -198,6 +198,99 @@ pub extern "C" fn axle_printf_0(format: *const c_char) -> c_int {
     format_and_print(&fmt, args)
 }
 
+// ============ libc stdio handles (portable shims) ============
+//
+// The C `stderr` / `stdout` / `stdin` "handles" are exposed
+// differently per platform : POSIX ships them as `extern static
+// FILE*`; the MSVC CRT hides them behind the
+// `__acrt_iob_func(idx)` accessor since the structs aren't part
+// of the ABI. The `libc` crate normalises both forms (function
+// on Windows, static on POSIX), but Axle's `@link_name` only
+// understands a single linkable symbol — so the cross-platform
+// shape can't be expressed directly from `.axle` source.
+//
+// Solve once at the runtime boundary : three one-line `extern
+// "C"` functions whose body picks the right access via `#[cfg]`.
+// `axle_runtime/axle/ffi/libc/stdio.axle` binds them as opaque
+// `ptr` returns so Axle code can pass the result into libc's
+// `fputs` / `fprintf` / `fflush` / `fgets` without any
+// per-platform glue of its own.
+
+// MSVC CRT exposes `stdout` / `stderr` / `stdin` via the
+// `__acrt_iob_func(idx)` accessor — `stdio.h` defines them as
+// `#define stderr (__acrt_iob_func(2))` etc.
+#[cfg(windows)]
+extern "C" {
+    fn __acrt_iob_func(idx: u32) -> *mut libc::FILE;
+}
+
+// POSIX exposes `stdout` / `stderr` / `stdin` as `extern FILE*`
+// symbols. The `libc` crate stopped re-declaring them in 0.2.186
+// (they are `<stdio.h>` macros in C and were never guaranteed to
+// link reliably on every libc flavour), so we declare them
+// ourselves at the runtime boundary. glibc / musl / macOS-libSystem
+// all export the bare names as resolvable globals.
+#[cfg(unix)]
+extern "C" {
+    static stdout: *mut libc::FILE;
+    static stderr: *mut libc::FILE;
+    static stdin: *mut libc::FILE;
+}
+
+/// Portable accessor for libc's `stdout` handle.
+///
+/// # Safety
+/// Returns libc's static `stdout` pointer ; the caller must
+/// respect libc threading rules when reading or writing through
+/// the returned handle.
+#[no_mangle]
+pub unsafe extern "C" fn axle_libc_stdout() -> *mut libc::FILE {
+    #[cfg(unix)]
+    {
+        stdout
+    }
+    #[cfg(windows)]
+    {
+        __acrt_iob_func(1)
+    }
+}
+
+/// Portable accessor for libc's `stderr` handle.
+///
+/// # Safety
+/// Returns libc's static `stderr` pointer ; the caller must
+/// respect libc threading rules when reading or writing through
+/// the returned handle.
+#[no_mangle]
+pub unsafe extern "C" fn axle_libc_stderr() -> *mut libc::FILE {
+    #[cfg(unix)]
+    {
+        stderr
+    }
+    #[cfg(windows)]
+    {
+        __acrt_iob_func(2)
+    }
+}
+
+/// Portable accessor for libc's `stdin` handle.
+///
+/// # Safety
+/// Returns libc's static `stdin` pointer ; the caller must
+/// respect libc threading rules when reading through the
+/// returned handle.
+#[no_mangle]
+pub unsafe extern "C" fn axle_libc_stdin() -> *mut libc::FILE {
+    #[cfg(unix)]
+    {
+        stdin
+    }
+    #[cfg(windows)]
+    {
+        __acrt_iob_func(0)
+    }
+}
+
 // ============ String Conversions ============
 
 /// A heap-allocated string returned from runtime conversion functions.

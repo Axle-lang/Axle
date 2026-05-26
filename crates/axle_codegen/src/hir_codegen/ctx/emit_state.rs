@@ -32,6 +32,23 @@ pub(crate) struct LoopContext<'ctx> {
     pub(crate) continue_block: BasicBlock<'ctx>,
     pub(crate) break_block: BasicBlock<'ctx>,
     pub(crate) cleanup_depth: usize,
+    /// Snapshot of `defer_stack` total length (sum of frame
+    /// lengths) at loop entry. `lower_break` / `lower_continue`
+    /// flush every deferred statement registered above this floor
+    /// so the deferred bodies fire on the way out of the loop,
+    /// matching the runtime contract of `defer`.
+    pub(crate) defer_depth: usize,
+    /// Snapshot of `owned_ffi_strings` length at loop entry. Break
+    /// and continue free every owned `AxleString` registered inside
+    /// the body before branching out.
+    pub(crate) ffi_string_depth: usize,
+    /// `Some(mark)` when the loop's body was stamped
+    /// `arena_per_iteration = true` by sema's
+    /// `analysis::loop_arena_scope`. The runtime `mark` value is
+    /// emitted at body entry ; every exit edge (break / continue /
+    /// fall-through) calls `axle_arena_reset_to_mark(mark, …)` to
+    /// rewind the bump allocator to its pre-iteration state.
+    pub(crate) arena_mark: Option<inkwell::values::IntValue<'ctx>>,
 }
 
 /// LLVM-side cleanup action emitted before any function-exit
@@ -177,37 +194,28 @@ pub(crate) struct BindingState<'ctx> {
     /// `IdTable::next_local_id` / `next_param_id`, so a HashMap was
     /// paying probe-and-hash for what amounts to direct indexing.
     pub(crate) locals: DenseMap<slot::LocalSlot<'ctx>>,
-    /// `LocalId.0` → static element count of the heap buffer the
-    /// local addresses (when sema lowered the decl from a
-    /// `T[N]` / `T[N](v)` form with a constant N).
-    pub(crate) heap_buf_sizes: HashMap<u32, u64>,
     /// `ParamId.0` → its storage slot. Same dense-monotone story
     /// as [`Self::locals`].
     pub(crate) params: DenseMap<slot::ParamSlot<'ctx>>,
+    /// `FunctionId` of the body currently being emitted, or `None`
+    /// outside an active `emit_body` frame. Set at the start of
+    /// `emit_body`; lets the lowering helpers look up the current
+    /// function's `HirLocal[i]` directly via
+    /// `cg.hir.functions[id.0 as usize].locals[..]` instead of
+    /// duplicating the sema stamps (`slot_class`, `owns_ffi_string`,
+    /// `static_buf_count`, …) onto per-function HashMap mirrors.
+    pub(crate) current_fn_id: Option<axle_hir::FunctionId>,
     /// Per-function arena-usage flag, mirrored from
     /// [`axle_hir::HirFunction::uses_arena`] at `emit_body` entry.
     pub(crate) current_fn_uses_arena: bool,
+    /// `true` while the program-entry function is being lowered.
+    /// Sourced from the HIR (`name == fn_name::MAIN`) at `emit_body`
+    /// entry so the unwind terminator doesn't depend on LLVM-side
+    /// mangling staying in sync with `fn_name::MAIN`.
+    pub(crate) current_fn_is_program_entry: bool,
     /// The function's entry basic block — dominance reference for
     /// the function-wide heap-pointer cache.
     pub(crate) entry_block: Option<BasicBlock<'ctx>>,
-    /// `LocalId.0` → its sema-decided storage class. Populated at
-    /// function-body entry from `HirFunction.locals`.
-    pub(crate) local_slot_classes: HashMap<u32, axle_hir::SlotClass>,
-    /// `LocalId.0` of every binding sema flagged as owning an
-    /// `AxleString` returned from a `#[axle_native]` shim. Populated
-    /// at `emit_body` entry from
-    /// [`axle_hir::HirLocal::owns_ffi_string`]; consumed by
-    /// `lower_variable_decl` to push the alloca onto
-    /// [`ScopeStacks::owned_ffi_strings`].
-    pub(crate) owned_ffi_string_locals: std::collections::HashSet<u32>,
-    /// `LocalId.0` of every binding currently known to hold a
-    /// non-negative integer. Populated by `for_of_range` when the
-    /// induction's `range.lo` is an `IntLiteral(v)` with `v >= 0`,
-    /// scoped to the loop body. Read by `compute_index_gep` to swap
-    /// `sext i32 → i64` for the cheaper `zext i32 → i64` on the GEP
-    /// index — both produce the same 64-bit value when the source
-    /// is non-negative and `zext` carries that fact onward.
-    pub(crate) nonneg_locals: std::collections::HashSet<u32>,
 }
 
 /// Per-function scope stacks. Reset between functions via
