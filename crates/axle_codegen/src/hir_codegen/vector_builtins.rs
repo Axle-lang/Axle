@@ -38,10 +38,36 @@
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use axle_common::abi::symbol;
 use axle_hir::{HirExpr, HirNodeId, HirType, IndexSignedness, VectorElem, VectorOp};
 use inkwell::types::{BasicType, VectorType};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
+use inkwell::AddressSpace;
 use inkwell::IntPredicate;
+
+/// `(elem, lanes)` shapes whose FMA + reduction kernels live in
+/// `axle_runtime::simd_dispatch`. For these we route through the
+/// CPU-dispatched runtime trampoline; for any other shape we keep
+/// emitting the inline LLVM intrinsic (LLVM legalises it per the
+/// host's compile-time `target-features`).
+fn has_runtime_kernel(elem: VectorElem, lanes: u32) -> bool {
+    matches!(
+        (elem, lanes),
+        (VectorElem::F32, 4) | (VectorElem::F32, 8) | (VectorElem::F64, 2) | (VectorElem::F64, 4)
+    )
+}
+
+/// `f32` → `"f32"`, etc. — for the runtime symbol suffix.
+fn elem_symbol_tag(elem: VectorElem) -> &'static str {
+    match elem {
+        VectorElem::I8 => "i8",
+        VectorElem::I16 => "i16",
+        VectorElem::I32 => "i32",
+        VectorElem::I64 => "i64",
+        VectorElem::F32 => "f32",
+        VectorElem::F64 => "f64",
+    }
+}
 
 /// Dispatch entry consumed by `super::expr::calls::lower_call`.
 ///
@@ -120,7 +146,15 @@ fn lower_splat<'ctx, 'hir>(
 }
 
 /// `Tx<L>.fma(a, b, c)` — fused multiply-add. Float-only by the
-/// sema E0718 check. Delegates to [`super::simd::build_vec_fma`].
+/// sema E0718 check.
+///
+/// When the host shape has a multi-versioned kernel registered in
+/// `axle_runtime::simd_dispatch::fma`, we emit a call to its
+/// pointer-ABI trampoline (`__axle_simd_fma_<elem>x<lanes>`) so the
+/// runtime CPU-feature probe picks AVX2 / FMA / AVX-512 transparently.
+/// For other shapes (e.g. `f32x16`) we fall back to the inline
+/// `llvm.fma.vN` intrinsic, which LLVM legalises per the
+/// compile-time `target-features` baseline.
 fn lower_fma<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: VectorElem,
@@ -139,14 +173,63 @@ fn lower_fma<'ctx, 'hir>(
     let a = cg.lower_expr(&args[0])?.into_vector_value();
     let b = cg.lower_expr(&args[1])?.into_vector_value();
     let c = cg.lower_expr(&args[2])?.into_vector_value();
-    super::simd::build_vec_fma(&cg.mcg.module, &cg.mcg.builder, vec_ty, a, b, c)
+    if has_runtime_kernel(elem, lanes) {
+        emit_runtime_fma(cg, elem, lanes, vec_ty, a, b, c)
+    } else {
+        super::simd::build_vec_fma(&cg.mcg.module, &cg.mcg.builder, vec_ty, a, b, c)
+    }
+}
+
+/// Emit a call to `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)`.
+/// Allocates four `<lanes x elem>` slots on the entry block, spills
+/// the three input vectors, declares the runtime symbol lazily, and
+/// loads the result back. The alloca+spill is what the source-level
+/// `let v : f32x8 = …` already pays for; we just borrow its address
+/// instead of materialising a fresh memory roundtrip.
+fn emit_runtime_fma<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem: VectorElem,
+    lanes: u32,
+    vec_ty: VectorType<'ctx>,
+    a: inkwell::values::VectorValue<'ctx>,
+    b: inkwell::values::VectorValue<'ctx>,
+    c: inkwell::values::VectorValue<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let builder = &cg.mcg.builder;
+    let a_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
+    let b_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
+    let c_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
+    let out_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
+    builder.build_store(a_ptr, a)?;
+    builder.build_store(b_ptr, b)?;
+    builder.build_store(c_ptr, c)?;
+
+    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let void_ty = cg.context.void_type();
+    let fn_ty = void_ty.fn_type(
+        &[ptr_ty.into(), ptr_ty.into(), ptr_ty.into(), ptr_ty.into()],
+        false,
+    );
+    let sym = symbol::simd_fma_symbol(elem_symbol_tag(elem), lanes);
+    let f = cg.declare_runtime_fn(&sym, fn_ty);
+    let _ = cg.mcg.builder.build_call(
+        f,
+        &[a_ptr.into(), b_ptr.into(), c_ptr.into(), out_ptr.into()],
+        labels::LL_VEC_FMA,
+    )?;
+    let loaded = cg
+        .mcg
+        .builder
+        .build_load(vec_ty, out_ptr, labels::LL_VEC_FMA)?;
+    Ok(loaded)
 }
 
 /// `v.sum()` — horizontal reduction to the lane scalar type.
 ///
-/// - Float lanes: `llvm.vector.reduce.fadd.vNfM` requires a start
-///   accumulator (passed as `0.0`).
-/// - Integer lanes: `llvm.vector.reduce.add.vNiM` (no start arg).
+/// Float shapes registered with `axle_runtime::simd_dispatch::reduce`
+/// route through the multi-versioned trampoline
+/// (`__axle_simd_reduce_fadd_<elem>x<lanes>`). Other shapes fall back
+/// to the inline `llvm.vector.reduce.*` intrinsic.
 fn lower_sum<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: VectorElem,
@@ -160,6 +243,9 @@ fn lower_sum<'ctx, 'hir>(
     let vec_ty = vec_llvm_ty(cg, elem, lanes)?;
     let elem_ll = vec_ty.get_element_type();
     let scalar_tag = scalar_tag_for(elem);
+    if has_runtime_kernel(elem, lanes) && elem.is_float() {
+        return emit_runtime_reduce(cg, elem, lanes, vec_ty, "fadd", v);
+    }
     if elem.is_float() {
         let intrinsic_name = labels::ll_reduce_fadd_intrinsic(lanes, scalar_tag);
         let fn_ty = elem_ll.fn_type(&[elem_ll.into(), vec_ty.into()], false);
@@ -236,6 +322,40 @@ fn scalar_tag_for(elem: VectorElem) -> &'static str {
         VectorElem::F32 => "f32",
         VectorElem::F64 => "f64",
     }
+}
+
+/// Emit a call to `__axle_simd_reduce_<op>_<elem>x<lanes>(in*, out*)`.
+/// Spills the input vector to an alloca, allocates a scalar slot for
+/// the result, calls the trampoline, loads back. Same pattern as
+/// [`emit_runtime_fma`] but with one input and a scalar output.
+fn emit_runtime_reduce<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem: VectorElem,
+    lanes: u32,
+    vec_ty: VectorType<'ctx>,
+    op_tag: &str,
+    v: inkwell::values::VectorValue<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let elem_ll = vec_ty.get_element_type();
+    let builder = &cg.mcg.builder;
+    let in_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_REDUCE_FADD)?;
+    let out_ptr = builder.build_alloca(elem_ll, labels::LL_VEC_REDUCE_FADD)?;
+    builder.build_store(in_ptr, v)?;
+    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let void_ty = cg.context.void_type();
+    let fn_ty = void_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
+    let sym = symbol::simd_reduce_symbol(op_tag, elem_symbol_tag(elem), lanes);
+    let f = cg.declare_runtime_fn(&sym, fn_ty);
+    let _ = cg.mcg.builder.build_call(
+        f,
+        &[in_ptr.into(), out_ptr.into()],
+        labels::LL_VEC_REDUCE_FADD,
+    )?;
+    let loaded = cg
+        .mcg
+        .builder
+        .build_load(elem_ll, out_ptr, labels::LL_VEC_REDUCE_FADD)?;
+    Ok(loaded)
 }
 
 /// `Tx<L>.load(buf, i)` — typed `<L x T>` load at `&buf[i]`. Reuses
@@ -328,6 +448,10 @@ fn lower_reduce_minmax<'ctx, 'hir>(
     let v = cg.lower_expr(&args[0])?.into_vector_value();
     let vec_ty = vec_llvm_ty(cg, elem, lanes)?;
     let elem_ll = vec_ty.get_element_type();
+    if has_runtime_kernel(elem, lanes) && elem.is_float() {
+        let op_tag = if is_max { "fmax" } else { "fmin" };
+        return emit_runtime_reduce(cg, elem, lanes, vec_ty, op_tag, v);
+    }
     let tag = scalar_tag_for(elem);
     let (intrinsic_name, label) = if elem.is_float() {
         if is_max {

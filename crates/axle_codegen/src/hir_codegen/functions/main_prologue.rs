@@ -30,6 +30,18 @@ use axle_common::abi::symbol;
 use axle_hir::HirTypeDef;
 use inkwell::values::BasicMetadataValueEnum;
 
+/// Emit `__axle_simd_init()` at the very top of `main` so the SIMD
+/// dispatch table picks the best multi-versioned kernel for the host
+/// CPU before any user statement (and therefore any
+/// `__axle_simd_fma_*` / `__axle_simd_reduce_*` call) executes. The
+/// runtime symbol is `extern "C" fn() -> void`; declared lazily.
+pub(in crate::hir_codegen) fn emit_simd_init<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+) -> Result<(), CodegenError> {
+    RuntimeCall::new(cg, symbol::SIMD_INIT, RuntimeReturn::Void).build(labels::LL_CALL)?;
+    Ok(())
+}
+
 /// Emit `axle_register_exception_class(name_ptr, class_id)` once per
 /// class in the program. Called from `emit_body` at the top of
 /// `main`, before any user statement runs.

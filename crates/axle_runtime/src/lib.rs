@@ -20,6 +20,8 @@ pub mod mutex;
 #[allow(unsafe_code)]
 pub mod refcount;
 #[allow(unsafe_code)]
+pub mod simd_dispatch;
+#[allow(unsafe_code)]
 pub mod thread;
 
 /// `#[axle_native]` shims for the root types declared in

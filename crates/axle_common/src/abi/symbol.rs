@@ -175,3 +175,32 @@ pub const SPAWN_THUNK_PREFIX: &str = "__axle_spawn_thunk_";
 pub fn spawn_thunk_name(idx: u32) -> String {
     format!("{}{}", SPAWN_THUNK_PREFIX, idx)
 }
+
+// ── SIMD multi-version dispatch (see `axle_runtime::simd_dispatch`).
+//
+// Codegen emits a `call` to the matching trampoline for each
+// `HirCallTarget::VectorBuiltin` that benefits from CPU-specific
+// kernels (FMA + horizontal reductions). The trampolines load a
+// function pointer initialised at startup by [`SIMD_INIT`] and
+// tail-call the best variant for the host CPU.
+//
+// ABI is uniform: pointer-based, `(in*, out*)` for reductions or
+// `(a*, b*, c*, out*)` for FMA. Buffer size is implied by the
+// `<elem, lanes>` suffix encoded in the symbol name.
+
+/// Entry point called as the first statement of generated `main`.
+pub const SIMD_INIT: &str = "__axle_simd_init";
+
+/// `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)` — fused
+/// multiply-add trampoline. Currently wired for f32x4 / f32x8 /
+/// f64x2 / f64x4; build the name with [`simd_fma_symbol`].
+pub fn simd_fma_symbol(elem_tag: &str, lanes: u32) -> String {
+    format!("__axle_simd_fma_{}x{}", elem_tag, lanes)
+}
+
+/// `__axle_simd_reduce_<op>_<elem>x<lanes>(in*, out*)` — horizontal
+/// reduction trampoline. `op_tag` is one of `"fadd"`, `"fmax"`,
+/// `"fmin"`.
+pub fn simd_reduce_symbol(op_tag: &str, elem_tag: &str, lanes: u32) -> String {
+    format!("__axle_simd_reduce_{}_{}x{}", op_tag, elem_tag, lanes)
+}

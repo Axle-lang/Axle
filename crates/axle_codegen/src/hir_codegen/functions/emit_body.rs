@@ -77,6 +77,13 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // function — the registration cost is paid once per binary.
     // See `main_prologue` for the full rationale.
     if f.name == axle_common::abi::fn_name::MAIN {
+        // Resolve the CPU's SIMD level once before user code runs so
+        // every `__axle_simd_fma_*` / `_reduce_*` trampoline reads the
+        // best multi-versioned kernel pointer (see
+        // `axle_runtime::simd_dispatch`). Emitted unconditionally —
+        // the runtime probe is ~20 cycles, hash-seed-init is more
+        // expensive than this.
+        super::main_prologue::emit_simd_init(emit.cg)?;
         super::main_prologue::emit_class_registry(&mut emit)?;
         // Initialise `@axle_hash_seed` with a process-random i64
         // before any user statement runs. Inline `hash_key(int)`

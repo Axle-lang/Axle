@@ -64,6 +64,23 @@ Detection at the call site:
 
 Lowering lives in `axle_codegen::hir_codegen::vector_builtins` — one helper per `VectorOp`, each going through the central `HirTypeMapper` to obtain the `<lanes x elem>` LLVM vector type.
 
+## CPU multi-versioning
+
+`FMA` and horizontal reductions (`Sum` / `Max` / `Min`) for the four most-used float shapes (`f32x4`, `f32x8`, `f64x2`, `f64x4`) route through cross-platform runtime trampolines instead of inlined LLVM intrinsics:
+
+- `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)`
+- `__axle_simd_reduce_<op>_<elem>x<lanes>(in*, out*)`
+
+The trampolines live in `axle_runtime::simd_dispatch` (a folder, one submodule per kernel family). At process startup, generated `main` calls `__axle_simd_init()` which:
+
+1. Probes the host CPU via `cpuid` (x86_64) or hard-codes `Baseline` (other arches).
+2. Picks the best variant per shape (e.g. AVX2+FMA `vfmadd231pd` on V3+ hosts, portable scalar fallback on V1/V2).
+3. Stores the function pointer in a `static AtomicPtr<()>` per shape.
+
+Every subsequent SIMD call is one `relaxed` atomic load + indirect call (1-2 cycles, perfectly branch-predicted after warm-up). Same code path on Linux / Mac / Windows — no `ifunc` dependency.
+
+Other shapes (`f32x16`, integer reductions, …) fall back to inline `llvm.fma.*` / `llvm.vector.reduce.*` intrinsics, which LLVM legalises per the compile-time `target-features` baseline. The dispatch table grows over time as kernels are added — no codegen change needed.
+
 ## Errors
 
 | Code | Trigger |

@@ -25,6 +25,7 @@ For 99% of code, auto-vectorize ([`auto-vectorize.md`](auto-vectorize.md)) suffi
 | 3a | HirType::Vec + parse_simd_vec_name + LLVM lowering + simd::build_vec_fma | ✅ |
 | 3b | Surface syntax `f32x8.method(args)` (sema dispatch + `HirCallTarget::VectorBuiltin`) | ✅ |
 | 3c | Vector cmp (`a > b → mask`) end-to-end | ❌ |
+| 3d | Cross-platform CPU dispatch (FMA + reductions multi-versioned via `axle_runtime::simd_dispatch`) | ✅ |
 | 4 | Loop auto-vectorize + purity / termination analyses | ✅ |
 
 ## Targeted gain
