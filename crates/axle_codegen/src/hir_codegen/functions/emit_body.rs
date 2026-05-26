@@ -83,7 +83,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         // `axle_runtime::simd_dispatch`). Gated on `uses_simd` so
         // binaries that never invoke a `VectorBuiltin` call don't
         // pay the ~80-cycle `cpuid` probe + 16 atomic stores. Flag
-        // is set by sema's `vector_builtin::make_vec_call`.
+        // is set by sema's `vector_builtins::make_vec_call`.
         if emit.cg.hir.uses_simd {
             super::main_prologue::emit_simd_init(emit.cg)?;
         }

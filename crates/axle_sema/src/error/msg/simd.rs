@@ -2,7 +2,7 @@
 //!
 //! Every factory mints a `SemanticError` with the legacy `Exxxx`
 //! code in the user-facing string so the dispatcher emitting them
-//! (`hir_builder/expr/dispatch/calls/vector_builtin.rs`) stays a
+//! (`hir_builder/expr/dispatch/calls/vector_builtins.rs`) stays a
 //! thin caller — no inline `format!` strings.
 
 use crate::error::diag::def_error;

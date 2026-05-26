@@ -30,11 +30,11 @@ pub enum HirCallTarget {
     Builtin(BuiltinId),
     /// Constructor for a class.
     Constructor(TypeId),
-    /// SIMD vector op resolved by sema's `vector_builtin` dispatch
+    /// SIMD vector op resolved by sema's `vector_builtins` dispatch
     /// (`f32x8.splat(0.0)`, `v.fma(a, b, c)`, `f32x8(1.0, …, 8.0)`, …).
     /// `shape` carries the lane element kind + lane count; `op` selects
     /// the builtin. Codegen lowers via
-    /// `crates/axle_codegen/src/hir_codegen/vector_builtin/`.
+    /// `crates/axle_codegen/src/hir_codegen/vector_builtins/`.
     VectorBuiltin { shape: VectorShape, op: VectorOp },
     /// Closure captured as a local. **Codegen rejects.**
     Lambda(LocalId),

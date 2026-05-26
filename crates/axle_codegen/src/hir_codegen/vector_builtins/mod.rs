@@ -1,6 +1,6 @@
 //! Lowering for [`axle_hir::HirCallTarget::VectorBuiltin`].
 //!
-//! Sema's `vector_builtin` dispatch resolves the surface forms
+//! Sema's `vector_builtins` dispatch resolves the surface forms
 //! `f32x8.splat(0.0)`, `v.fma(a, b, c)`, `v.sum()`, `f32x8(1.0, …)`,
 //! `f64x4.load(buf, i)`, etc. into one HIR call carrying a
 //! [`axle_hir::VectorShape`] + a [`axle_hir::VectorOp`]. This module

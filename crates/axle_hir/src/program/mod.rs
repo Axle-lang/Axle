@@ -176,7 +176,7 @@ pub struct HirProgram {
     /// 16 atomic stores at process startup — small absolute, but the
     /// entire population of non-SIMD binaries pays it without the gate.
     ///
-    /// Set by sema's `vector_builtin::make_vec_call` (each call-site
+    /// Set by sema's `vector_builtins::make_vec_call` (each call-site
     /// flips the flag once); never reset.
     pub uses_simd: bool,
 

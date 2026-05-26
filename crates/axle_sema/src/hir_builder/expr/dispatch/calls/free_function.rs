@@ -38,7 +38,7 @@ pub(crate) fn function_call(
             // SIMD literal-list constructor `f32x8(1.0, 2.0, …)`:
             // dispatched by name shape (parse_simd_vec_name). Lowers
             // straight to HirCallTarget::VectorBuiltin{op:LiteralConstruct}.
-            if let Some(call) = super::vector_builtin::try_vector_construct(ctx, name, args, span) {
+            if let Some(call) = super::vector_builtins::try_vector_construct(ctx, name, args, span) {
                 return call;
             }
             // 4-arm cascade (builtin → user fn → import alias →

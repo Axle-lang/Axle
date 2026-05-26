@@ -431,5 +431,5 @@ pub fn vec_non_scalar_elem(elem: impl std::fmt::Debug) -> String {
 // SIMD intrinsic emission diagnostics live in `error::msg::builtin`
 // alongside the rest of the `VECTOR_BUILTIN_*` family — see
 // `VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA` etc. The historical
-// `SIMD_FMA_*` constants were retired when `vector_builtin/fma.rs`
+// `SIMD_FMA_*` constants were retired when `vector_builtins/fma.rs`
 // absorbed the legacy `hir_codegen::simd::build_vec_fma` helper.

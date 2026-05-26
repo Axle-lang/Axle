@@ -47,7 +47,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
         }
         HirCallTarget::Builtin(id) => super::builtins::lower_builtin_call(cg, *id, args),
         HirCallTarget::VectorBuiltin { shape, op } => {
-            super::super::vector_builtin::lower(cg, *shape, *op, args, result_ty, expr_id)
+            super::super::vector_builtins::lower(cg, *shape, *op, args, result_ty, expr_id)
         }
         HirCallTarget::Method { class, method } => {
             // Methods *do* carry a top-level FunctionId (the dispatch

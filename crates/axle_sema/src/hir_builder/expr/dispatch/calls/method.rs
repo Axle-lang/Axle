@@ -41,8 +41,8 @@ pub(crate) fn method_call(
         // SIMD vector receiver: `f32x8.splat(0.0)`, `i32x4.fma(...)` etc.
         // Detected by name shape (parse_simd_vec_name) and dispatched
         // to a dedicated module that emits HirCallTarget::VectorBuiltin
-        // — see `vector_builtin.rs` for per-op arity/type checks.
-        if let Some(call) = super::vector_builtin::try_vector_method(ctx, name, method, args, span)
+        // — see `vector_builtins.rs` for per-op arity/type checks.
+        if let Some(call) = super::vector_builtins::try_vector_method(ctx, name, method, args, span)
         {
             return call;
         }

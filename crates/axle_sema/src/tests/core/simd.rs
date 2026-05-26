@@ -200,7 +200,7 @@ fn simd_max_min_typecheck() {
 // ============ HirProgram::uses_simd flag ============
 
 #[test]
-fn uses_simd_flag_set_when_program_calls_vector_builtin() {
+fn uses_simd_flag_set_when_program_calls_vector_builtins() {
     let src = "fn main() : void { \
                    let v : f64x4 = f64x4.splat(1.0); \
                }";

@@ -9,7 +9,7 @@
 //! scalar, so a restricted `VectorElem` is both safer and cheaper).
 //!
 //! See [`crate::expr::call_target`] for how the variant fits into
-//! the call-target enum, and the sema `vector_builtin` dispatch
+//! the call-target enum, and the sema `vector_builtins` dispatch
 //! module for the surface-syntax → variant rules.
 //!
 //! # Spec
