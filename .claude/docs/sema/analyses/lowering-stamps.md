@@ -7,8 +7,8 @@ codegen-side detector / classifier ; the migration moved the
 **decision** to sema and left codegen as a strict transcripteur
 (`match variant → emit IR`).
 
-The passes are scheduled by `analysis::run_all`
-(`crates/axle_sema/src/hir_builder/analysis/mod.rs`). Each one flips
+The passes are scheduled by `hir_analyses::run_all`
+(`crates/axle_sema/src/hir_analyses/mod.rs`). Each one flips
 its bit on `HirProgram::analyses_run` so `assert_analyses_ran` (debug
 build) catches any pass that didn't execute before codegen consumed
 the program.

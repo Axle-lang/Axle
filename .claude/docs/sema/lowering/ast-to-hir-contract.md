@@ -11,8 +11,8 @@ What sema guarantees when it hands a `HirProgram` to codegen.
 5. **"Stub" codegen variants are marked.** `HirExprKind::Lambda`, `AsyncBlock`, standalone `RangeBinary`, etc., are emitted as-is but codegen will raise `Unsupported` rather than crash silently.
 6. **Ownership is annotated.** Every parameter carries its `OwnershipKind`. Every `HirLocal` carries its `SlotClass` (stack/arena/shared/heap) after the `slot_class` pass.
 7. **Allocation tier is decided.** Every `new T(...)` is `HirExprKind::{Stack|Arena|Heap|Shared}Alloc`, not an ambiguous placeholder.
-8. **Call targets are typed.** `HirCallTarget::{Function|Method|Builtin|Constructor|Lambda|Import}` exhaustively covers call sites.
-9. **`may_throw` is precomputed.** After `analyses::may_throw`, every `HirFunction.may_throw` is settled.
+8. **Call targets are typed.** `HirCallTarget::{Function|Method|Builtin|Constructor|VectorBuiltin|Lambda|Import}` exhaustively covers call sites (`VectorBuiltin` carries the `{ shape, op }` payload sema's `vector_builtins` dispatch builds — see [`../../simd/builtins.md`](../../simd/builtins.md)).
+9. **`may_throw` is precomputed.** After `hir_analyses::may_throw`, every `HirFunction.may_throw` is settled.
 10. **Errors sorted deterministically.** When `analyze_with_opts` returns `Err(vec)`, the vec is sorted by `(span.start, code)`.
 
 ## What codegen can take for granted

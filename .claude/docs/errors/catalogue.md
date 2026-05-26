@@ -101,6 +101,29 @@ These are sema-side rejections with a precise span for shapes the parser accepts
 - **E0702** — slot kept open for the `HirCallTarget::Import` codegen-leak case; sema intentionally accepts unresolved imports as deferred. Codegen's `IMPORT_CALL_LEAKED_PAST_SEMA` marker mentions the code but no sema factory mints it.
 - **E0706** — same shape for `HirExprKind::Global` reaching codegen. `GLOBAL_LEAKED_PAST_SEMA` references the code; sema accepts globals as well-formed HIR consumed by escape / ownership before codegen.
 
+## Concurrency dispatch (E0710-E0713)
+
+Sema-time rejections on `spawn` call shapes whose ABI codegen cannot lower into a spawn thunk.
+
+| Code | Trigger |
+|---|---|
+| E0710 | `spawn fn(...)` argument ABI does not match the spawn thunk's unpack contract |
+| E0711 | `spawn obj.method(...)` on a stdlib handle class — the receiver is an `i32` registry handle, not a pointer |
+| E0712 | `spawn new HandleClass(...)` — constructor ABI on an `i32`-handle class doesn't match the spawn thunk |
+| E0713 | `spawn target` where `target` is not `Free`, `Method`, or `new ClassName(...)` (constructor / builtin / lambda / import callees are not lowered) |
+
+## SIMD vector method dispatch (E0714-E0718)
+
+Sema-time rejections at the surface call site for vector builtins. See [`../simd/builtins.md`](../simd/builtins.md) §"Errors" for the per-shape detail.
+
+| Code | Trigger |
+|---|---|
+| E0714 | Unknown method on a vector type (`f32x8.frobnicate()`) — name not in the SIMD builtin table |
+| E0715 | Wrong number of arguments for a SIMD vector builtin (`f32x8.fma(a, b)`) |
+| E0716 | Argument type doesn't match the SIMD builtin's expected signature (`f32x8.fma(i32, f32x8, f32x8)`) |
+| E0717 | Literal-list constructor lane count mismatch (`f32x8(1.0, 2.0)`) |
+| E0718 | FMA / float-only op invoked on an integer-lane vector (`i32x4.fma(...)`) — promotes the codegen-side `VECTOR_BUILTIN_FMA_INTEGER_*` invariant to a sema-time diagnostic |
+
 ## Reserved for GPU (E0600-E0610)
 
 Range reserved for `@gpu` kernel restrictions. **Not allocated until implementation starts**. See [`../gpu/kernel-restrictions.md`](../gpu/kernel-restrictions.md).
@@ -123,7 +146,7 @@ Message templates live in `axle_codegen::error::msg::*` (one submodule per topic
 
 1. Allocate the variant in `axle_sema::error::code::ErrorCode` (keep the slot's first-line comment so the catalogue can be regenerated mechanically).
 2. Add the named factory in `crates/axle_sema/src/error/msg/<topic>.rs` — never inline `format!` at the diagnostic site.
-3. Wire the check in `crates/axle_sema/src/hir_builder/checks/` (or the analysis / transform that owns the rule).
+3. Wire the check in `crates/axle_sema/src/hir_checks/` (or the matching `hir_analyses/` / `hir_passes/` that owns the rule).
 4. Add a fixture in `tests/samples/compile_fail/`.
 5. Update this catalogue.
 

@@ -8,19 +8,19 @@ attributes on fn `declare` / `define`.
 
 | Attribute | When | Source |
 |---|---|---|
-| `alwaysinline` | `inline_hint == Always` | `analyses::inline_decision` or user `@alwaysinline` |
+| `alwaysinline` | `inline_hint == Always` | `hir_analyses::inline_decision` or user `@alwaysinline` |
 | `inlinehint` | `inline_hint == Hint` | idem |
 | `noinline` | `inline_hint == Never` | idem |
 | `cold` | user `@cold` annotation | source-level |
 | `hot` | user `@hot` annotation | source-level |
-| `nounwind` | `may_throw == false` | `analyses::may_throw` |
-| `willreturn` | `termination.will_return` | `analyses::termination` |
-| `mustprogress` | `termination.must_progress` | `analyses::termination` |
-| `readnone` | `purity.memory_effect == None` | `analyses::purity` |
-| `readonly` | `purity.memory_effect == ReadOnly` or `ArgMemRead` | `analyses::purity` |
-| `writeonly` | `purity.memory_effect == WriteOnly` or `ArgMemWrite` | `analyses::purity` |
-| `nofree` | `purity.no_free` | `analyses::purity` |
-| `nosync` | `purity.no_sync` | `analyses::purity` |
+| `nounwind` | `may_throw == false` | `hir_analyses::may_throw` |
+| `willreturn` | `termination.will_return` | `hir_analyses::termination` |
+| `mustprogress` | `termination.must_progress` | `hir_analyses::termination` |
+| `readnone` | `purity.memory_effect == None` | `hir_analyses::purity` |
+| `readonly` | `purity.memory_effect == ReadOnly` or `ArgMemRead` | `hir_analyses::purity` |
+| `writeonly` | `purity.memory_effect == WriteOnly` or `ArgMemWrite` | `hir_analyses::purity` |
+| `nofree` | `purity.no_free` | `hir_analyses::purity` |
+| `nosync` | `purity.no_sync` | `hir_analyses::purity` |
 
 The `memory()` typed attribute family (`memory(none)`, `memory(read)`,
 `memory(argmem: write)`, …) is the long-term target; today inkwell 0.9

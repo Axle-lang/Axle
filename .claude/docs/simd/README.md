@@ -1,32 +1,57 @@
-# SIMD — vector types + auto-vectorize
+# SIMD — vector types + builtins + CPU dispatch + auto-vectorize
 
-> **STATUS** : ✅ shipped through Phase 3b. Surface API (`f32x8.splat/load/store/fma/sum/max/min/select/shuffle`, literal-list constructor `f32x8(...)`, vector arith `a + b`) is live end-to-end (parse → sema → HIR → codegen → LLVM IR). Vector comparison (`a > b → mask`) is the remaining Phase-3 follow-up.
+Axle exposes a fully-typed SIMD surface (`f32x8.splat(0.0)`,
+`v.fma(a, b, c)`, `v.sum()`, `f32x8(1.0, …)`, vector arithmetic
+`a + b`) lowered through one HIR variant
+([`HirCallTarget::VectorBuiltin`]) to inline LLVM vector IR or, for
+the four wired float shapes, to multi-versioned runtime kernels
+selected at process startup via `cpuid`. Auto-vectorisation of scalar
+loops covers the other 99% of cases.
 
-## What for
+This folder documents the entire SIMD subsystem end-to-end (lexer →
+sema → HIR → codegen → runtime). The matching user-facing pages live
+under `docs/src/language/simd.md` + `docs/src/internals/simd-cpu-dispatch.md`.
 
-Let critical kernels (dot product, matmul, convolution, FFT) express manual vectorisation when LLVM auto-vectorize doesn't kick in.
+## Status
 
-For 99% of code, auto-vectorize ([`auto-vectorize.md`](auto-vectorize.md)) suffices — manual SIMD is the escape hatch.
+| Capability | Pipeline reach | Status |
+|---|---|---|
+| Type-level `Vec<elem, lanes>` (`HirType::Vec`) — six elem kinds × four bit widths | `parse_simd_vec_name` → `HirType::Vec` → LLVM `<lanes x elem>` via `HirTypeMapper` | ✅ |
+| Method dispatch `Tx<L>.method(args)` → `HirCallTarget::VectorBuiltin { shape, op }` | sema `hir_builder/expr/dispatch/calls/vector_builtins/` → codegen `hir_codegen/vector_builtins/` | ✅ |
+| Surface ops | `splat`, `load`, `store`, `fma`, `sum`, `max`, `min`, `select`, `shuffle`, `eq`, `movemask` + the bare `f32x8(…)` literal constructor | ✅ |
+| Vector arithmetic | `+` / `-` / `*` / `/` on matching `(elem, lanes)` shapes (no broadcasting, no cross-shape arith) — lowers through the scalar arith path (inkwell `build_*_add` accepts vector operands) | ✅ |
+| Cross-platform CPU dispatch | `__axle_simd_init` probes the host at startup, installs the best variant per shape into `AtomicPtr<()>` slots; every call from generated IR is one `Relaxed` load + indirect call | ✅ |
+| Wired runtime kernels | FMA + `sum` / `max` / `min` for `f32x4`, `f32x8`, `f64x2`, `f64x4` (V3 = AVX2+FMA path) | ✅ |
+| Loop auto-vectorize | `@vectorize` + `@unroll` annotations + `hir_analyses::loop_unroll` heuristic detectors | ✅ |
 
 ## Navigation
 
-- [`vec-types.md`](vec-types.md) — `f32x4`, `f32x8`, `i32x4`, `i32x8`, etc.
-- [`builtins.md`](builtins.md) — `splat` / `load` / `store` / `fma` / `sum` / `max` / `min` / `select` / `shuffle`
-- [`auto-vectorize.md`](auto-vectorize.md) — `@vectorize` annotation + loop hints + heuristics
-- [`target-features.md`](target-features.md) — `SimdCapabilities` + `host_simd_capabilities`
+| Page | Topic |
+|---|---|
+| [`vec-types.md`](vec-types.md) | `HirType::Vec` shape, the six lane elem kinds, the `parse_simd_vec_name` grammar (lane bit-widths × total bit-width), `VectorElem` / `VectorShape` helpers in `axle_hir::expr::vector_op` |
+| [`builtins.md`](builtins.md) | Every `VectorOp` variant — arity, sema validators, codegen lowering, LLVM intrinsics, error codes |
+| [`vector-arith.md`](vector-arith.md) | `a + b` / `a - b` / `a * b` / `a / b` on `Vec<elem, lanes>` — shape rule + sema check + codegen path |
+| [`cpu-dispatch.md`](cpu-dispatch.md) | `axle_runtime::simd_dispatch` — `cpuid` probe, `CpuLevel` (Baseline / V2 / V3 / V4), per-shape `AtomicPtr<()>` install/load, trampoline ABI, `uses_simd` gate |
+| [`auto-vectorize.md`](auto-vectorize.md) | `@vectorize` / `@unroll` annotations + `hir_analyses::loop_unroll` heuristics |
+| [`target-features.md`](target-features.md) | `axle_common::SimdCapabilities` snapshot + `axle_codegen::host_simd_capabilities` + `AnalyzeOptions::simd_capabilities` |
 
-## Status by phase
+## Cross-crate map (single source of truth per concern)
 
-| Phase | Scope | Status |
-|---|---|---|
-| 0 | Optimization tree setup, centralised kind IDs | ✅ |
-| 1 | param_attrs, fast_math, runtime_attrs, tail_call, branch_weights | ✅ |
-| 2 | tbaa, range_md, invariant_md, nonnull_md, align_md, lifetime | ✅ |
-| 3a | HirType::Vec + parse_simd_vec_name + LLVM lowering | ✅ |
-| 3b | Surface syntax `f32x8.method(args)` (sema dispatch + `HirCallTarget::VectorBuiltin { shape, op }`) | ✅ |
-| 3c | Vector cmp (`a > b → mask`) end-to-end | ❌ |
-| 3d | Cross-platform CPU dispatch (FMA + reductions multi-versioned via `axle_runtime::simd_dispatch`, gated on `HirProgram::uses_simd`) | ✅ |
-| 4 | Loop auto-vectorize + purity / termination analyses | ✅ |
+| Concern | Authoritative location |
+|---|---|
+| Lane elem + shape types | `axle_hir::expr::vector_op::{VectorElem, VectorShape, VectorOp}` |
+| HIR call-target variant | `axle_hir::HirCallTarget::VectorBuiltin { shape, op }` |
+| Type-name parser (`f32x8` → `HirType::Vec`) | `axle_sema::hir_builder::types::parse_simd_vec_name` |
+| Sema method dispatch | `axle_sema::hir_builder::expr::dispatch::calls::vector_builtins::*` |
+| Vector arith check | `axle_sema::hir_builder::expr::binary::arith::check` |
+| Sema diagnostic factories (E0714-E0718) | `axle_sema::error::msg::simd` |
+| Codegen lowering | `axle_codegen::hir_codegen::vector_builtins::*` |
+| LLVM intrinsic name factories | `axle_codegen::labels::ll_fma_intrinsic` + `ll_reduce_{fadd,fmax,fmin,smax,smin,iadd}_intrinsic` |
+| LLVM SSA label constants | `axle_codegen::labels::LL_VEC_*` |
+| Runtime trampoline symbols | `axle_common::abi::symbol::{SIMD_INIT, simd_fma_symbol, simd_reduce_symbol}` |
+| Runtime kernels + dispatch table | `axle_runtime::simd_dispatch::{mod, cpu_features, fma, reduce}` |
+| `uses_simd` init gate | `axle_hir::HirProgram::uses_simd` (sema flips it in `make_vec_call`); codegen reads it in `functions::emit_body` |
+| Codegen prologue emission | `axle_codegen::hir_codegen::functions::main_prologue::emit_simd_init` |
 
 ## Targeted gain
 
@@ -35,4 +60,7 @@ On critical kernels: **4 to 7×** vs scalar code.
 ## See also
 
 - [`../codegen/optimization/overview.md`](../codegen/optimization/overview.md) — LLVM metadata attached during emission (TBAA, `!range`, `!nonnull`, `!align`, …)
-- [`vec-types.md`](vec-types.md), [`builtins.md`](builtins.md), [`auto-vectorize.md`](auto-vectorize.md), [`target-features.md`](target-features.md) — per-area detail
+- [`../sema/analyses/lowering-stamps.md`](../sema/analyses/lowering-stamps.md) — `loop_unroll` directive feeding auto-vectorize
+- [`../errors/catalogue.md`](../errors/catalogue.md) §"SIMD vector method dispatch (E0714-E0718)" — full error code list
+
+[`HirCallTarget::VectorBuiltin`]: ../../../crates/axle_hir/src/expr/call_target.rs

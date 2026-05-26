@@ -43,7 +43,7 @@ The richer `LoopShape { Affine, Strided, RandomAccess, Generic }`
 classification proposed in earlier drafts is **not** implemented;
 `axle_hir::analysis::LoopShapeInfo` exists as a placeholder struct
 but is not populated. The vectorize / unroll decision is owned by
-`analysis::loop_unroll` (see [`lowering-stamps.md`](lowering-stamps.md))
+`hir_analyses::loop_unroll` (see [`lowering-stamps.md`](lowering-stamps.md))
 which stamps a `LoopUnrollDirective` on the loop ; codegen reads the
 variant at the latch and attaches the matching `!llvm.loop` metadata.
 

@@ -26,7 +26,7 @@ No `malloc` after warm-up.
 ## When sema picks the arena
 
 Sema runs two escape passes back-to-back inside
-[`transforms::escape`](../../../../crates/axle_sema/src/hir_builder/transforms/escape):
+[`hir_passes::escape`](../../../../crates/axle_sema/src/hir_passes/escape):
 
 1. **Stack promotion** ([`promoter::StackPromoter`]) — rewrites any
    `HeapAlloc` whose `HirNodeId` does **not** appear in any escape
@@ -91,7 +91,7 @@ This is **not** a roadmap item to fix — running per-object dtors would defeat 
 
 - **Per-function reset.** Every function with an `ArenaAlloc` ends on
   `axle_arena_reset` so the chunks return to the freelist.
-- **Per-loop scope.** When sema's `analysis::loop_arena_scope::compute`
+- **Per-loop scope.** When sema's `hir_analyses::loop_arena_scope::compute`
   proves a loop body allocates into the arena without leaking refs
   past the iteration boundary, codegen wraps the body between
   `axle_arena_mark()` and `axle_arena_reset_to_mark(mark)`. Peak

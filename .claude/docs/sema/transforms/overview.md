@@ -1,6 +1,6 @@
 # Transforms — pre-check vs post-check
 
-Driver: `transforms::pipeline::run` (= `run_pre_check` + `run_post_check`). Toggle via `TransformsToggle`; presets via `PipelineConfig` ([`../pipeline/config.md`](../pipeline/config.md)).
+Driver: `hir_passes::pipeline::run` (= `run_pre_check` + `run_post_check`). Toggle via `TransformsToggle`; presets via `PipelineConfig` ([`../pipeline/config.md`](../pipeline/config.md)).
 
 ## Pre-check transforms (before safety walkers)
 
@@ -19,8 +19,8 @@ See [`array-idioms.md`](array-idioms.md) for memset/memcpy recognition.
 
 | Pass | Module | Position | Role |
 |---|---|---|---|
-| `refcount_balance` | `refcount_balance.rs` | After `ownership::check`, before `cleanup` | Inserts `RefcountInc` at every alias site of a `HeapShared` binding (`let q = p`, `q = p`, arg passed to a `HeapShared` parameter). Pairs with the per-scope `RefcountDec` emitted by `cleanup`. |
-| `cleanup` | `cleanup/` | After `refcount_balance`, before `exception_check` | Per-binding classification (`RefcountDec` / `LibcFree` / `FreeArrayWithDtorWalk` / `FreeArrayWithRefcountWalk` / `StringFree` / `MutexDestroy` / `StackDtor`) emitted at every exit edge of each scope (fall-through, `Return`, `Throw`, `Break`, `Continue`) and at each `defer` flush. Origin collapse merges aliases through a shared `OriginMap` so a single cleanup fires per allocation. |
+| `refcount_balance` | `refcount_balance.rs` | After `ownership::check`, before `drop_insertion` | Inserts `RefcountInc` at every alias site of a `HeapShared` binding (`let q = p`, `q = p`, arg passed to a `HeapShared` parameter). Pairs with the per-scope `RefcountDec` emitted by `drop_insertion`. |
+| `drop_insertion` | `drop_insertion/` | After `refcount_balance`, before `exception_check` | Per-binding classification (`RefcountDec` / `LibcFree` / `FreeArrayWithDtorWalk` / `FreeArrayWithRefcountWalk` / `StringFree` / `MutexDestroy` / `StackDtor`) emitted at every exit edge of each scope (fall-through, `Return`, `Throw`, `Break`, `Continue`) and at each `defer` flush. Origin collapse merges aliases through a shared `OriginMap` so a single cleanup fires per allocation. |
 
 ## Post-check transforms (after safety walkers)
 

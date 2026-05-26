@@ -28,23 +28,20 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
   - [`tail-call-inline.md`](analyses/tail-call-inline.md) — `tail_call`, `inline_decision`
   - [`lowering-stamps.md`](analyses/lowering-stamps.md) — `alloc_routing`, `index_signedness`, `loop_unroll`, `loop_arena_scope`, `param_abi_attrs`, `load_abi_attrs`, `subclass_closure`, `ffi_string_ownership`
 
-## `hir_builder/` internal layout
+## Crate layout (`crates/axle_sema/src/`)
 
-The single-pass HIR builder is the heart of sema. Its submodules:
+Sema is organised as four sibling top-level modules — the heavy AST→HIR
+builder, plus three thematic post-build groupings that used to live
+inside `hir_builder/` and were split out so each surface (analyses /
+checks / passes) has its own pub directory.
 
 | Sub-dir | Role |
 |---|---|
-| `mod.rs` | `build_with_ctx` orchestrator — drives the 6 stages |
-| `analysis/` | Post-check read-only analyses: `may_throw`, `tail_call`, `purity`, `termination`, `arena_usage`, `ctor_init`, `loop_shape` (stamps `has_outer_continue` on for-of / for-in), `main_signature` (promotes `fn main(): void` to `: i32`), `param_abi_attrs` (stamps `ParamAbiAttrs` with `nonnull` / `noundef` for codegen), `inline_decision`, `ffi_string_ownership` (marks `AxleString` returns from `#[axle_native]` shims owned-by-caller so codegen knows when to emit `axle_string_free`) |
-| `bounds/` | Array / string length checks + bounds inference (`N < i` mirror, `i == N` narrowing) |
-| `checks/` | Blocking walkers: `ownership/` (with `flow/`), `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `main_present`, `range_check`, `unsupported_features`, `closeable_check` (E0511 — `Closeable` local without `close()`) |
-| `ctx/` | Semantic context — scope, type tables, symbol resolution |
-| `expr/`, `stmt/`, `function/` | Phase-specific visitor specialisations |
-| `passes/` | Pre-passes that allocate ids before lowering: `preregister_ids`, `preregister_signatures`, `lower_decls` |
-| `transforms/` | Pre-check and post-check HIR rewrites (const-fold, escape promote, slot-class, peephole, …) |
-| `type_def/`, `types/` | User-type registration + HirType resolution helpers |
-| `stdlib_class/` | Stdlib class resolution (factories, method bodies live in `axle_stdlib/axle/*.axle`) |
-| `int_eval/`, `scope.rs`, `tables.rs`, `synthesis.rs`, `declaration_visitor.rs`, `null_propagate.rs`, `null_scope.rs`, `util/` | Helpers |
+| `hir_builder/` | The AST→HIR builder itself: `mod.rs` (`build_with_ctx` orchestrator) + `ctx/`, `expr/`, `stmt/`, `function/`, `passes/` (pre-passes: `preregister_ids`, `preregister_signatures`, `lower_decls`), `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`, `scope.rs`, `tables.rs`, `synthesis.rs`, `declaration_visitor.rs`, `null_propagate.rs`, `null_scope.rs`, `util/`. |
+| `hir_checks/` | Blocking diagnostics: `ownership/` (with `flow/`), `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `main_present`, `range_check`, `unsupported_features`, `closeable_check` (E0511 — `Closeable` local without `close()`). |
+| `hir_passes/` | Pre-check / post-check HIR rewrites driven by `hir_passes::pipeline::{run_pre_check, run_post_check}`: `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `dce`, `strength_reduce`, `uninit_alloc/`, `monotonic_break/`, `slot_class/`, `drop_insertion/`, `refcount_balance`. |
+| `hir_analyses/` | Read-only post-check stamps driven by `hir_analyses::run_all`: `may_throw`, `tail_call`, `purity`, `termination`, `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `param_abi_attrs`, `load_abi_attrs`, `inline_decision`, `ffi_string_ownership`, `alloc_routing/`, `index_signedness/`, `loop_unroll/`, `loop_arena_scope`, `subclass_closure`. Each pass flips its bit on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program. |
+| `assignability/`, `typing/`, `pretty/`, `error/` | Supporting modules — assignability rules, nullable narrowing helpers, HIR pretty-printer, named diagnostic factories. |
 
 Entry-point flavours of `AnalyzeOptions`:
 - `for_user` — standard, no stdlib metadata wired (tests / early bring-up).
@@ -54,7 +51,7 @@ Entry-point flavours of `AnalyzeOptions`:
 
 ## Read-only analyses
 
-These run after the blocking checks via `analysis::run_all` (a single
+These run after the blocking checks via `hir_analyses::run_all` (a single
 driver that owns the invocation order and flips one `analyses_run` bit
 per pass for the `assert_analyses_ran` debug invariant). Their results
 are stamped on the HIR and consumed by codegen and later passes :

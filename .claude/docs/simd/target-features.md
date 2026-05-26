@@ -1,43 +1,54 @@
 # Target features — `SimdCapabilities` + `host_simd_capabilities`
 
-`axle_common::SimdCapabilities` — bitset of SIMD extensions supported by the host (or by the target in cross-compile).
+`axle_common::SimdCapabilities` — coarse-grained snapshot of which SIMD lane widths a target CPU can actually execute, derived from the LLVM feature string returned by `TargetMachine::get_host_cpu_features()`.
+
+The feature string is a comma-separated list of `+feature` / `-feature` flags (e.g. `"+avx2,+sse4.2,+fma,-avx512f"`); `axle_common` parses it syntactically so the codegen crate is the only consumer that needs to depend on inkwell.
 
 ## Shape
 
 ```rust
 pub struct SimdCapabilities {
-    pub sse2: bool,
-    pub sse4_2: bool,
-    pub avx: bool,
-    pub avx2: bool,
-    pub avx512f: bool,
-    pub avx512bw: bool,
-    pub neon: bool,         // ARM
-    pub sve: bool,          // ARM scalable
-    // ...
+    /// SSE2 baseline (x86-64) / NEON (AArch64) — 128-bit lane shapes
+    /// (`f32x4`, `i32x4`, …). True on every modern target.
+    pub has_sse2_or_neon: bool,
+    /// AVX2 — unlocks 256-bit lane shapes (`f32x8`, `i32x8`, …).
+    pub has_avx2: bool,
+    /// AVX-512F — unlocks 512-bit lane shapes (`f32x16`, `i32x16`, …).
+    /// Server / workstation x86_64 only.
+    pub has_avx512f: bool,
+    /// FMA — fused multiply-add (`vfmadd*` family). Required for the
+    /// `f32xN.fma` / `f64xN.fma` intrinsics.
+    pub has_fma: bool,
 }
 ```
 
+`SimdCapabilities::baseline()` returns the permissive `has_sse2_or_neon: true` default; `SimdCapabilities::from_feature_string("+avx2,+fma,…")` parses an LLVM feature string.
+
 ## Host detection
 
-`host_simd_capabilities()` — detects current CPU's capabilities via:
-- **x86 / x86-64**: `CPUID` instruction
-- **ARM Linux**: `getauxval(AT_HWCAP)` + `getauxval(AT_HWCAP2)`
-- **ARM macOS**: `sysctl` (Apple Silicon has NEON guaranteed)
+`axle_codegen::host_simd_capabilities()` calls `inkwell::TargetMachine::get_host_cpu_features()` and parses the result, cached in a `OnceLock` so repeated invocations (test suite, LSP keystrokes, multi-file `axle build`) pay the LLVM scrape once per process.
 
 ## Sema usage
 
-`AnalyzeOptions::with_simd_capabilities(caps)` to gate certain decisions:
-- Vectorize width for auto hints
-- Reject `f32x16` if AVX-512 absent (E0291 — not yet allocated)
-- Adapt emitted code for the available subset
+`AnalyzeOptions::simd_capabilities` (an `Option<SimdCapabilities>`) is set by the CLI from `host_simd_capabilities()`; LSP / test paths leave it as `None` and the analyses fall back to the permissive baseline. The value gates the `vectorize_width_unsupported` rejection (`axle_sema::error::msg::flow`, **E0001**) so the host's actual lane width drives the `@vectorize(width: N)` verdict.
 
 ## Cross-compile
 
-For cross-compile, user can specify target capabilities via `--target-features avx2,fma,bmi2`. If not specified, codegen uses host capabilities (not ideal for cross-compile but functional).
+The CLI's `--target` flag eventually overrides the host scrape with the requested target's feature set, so cross-compilation still rejects unsupported widths against the *target*, not the build machine. Until that wiring is exposed end-to-end, only host compilation observes the target-correct verdict.
+
+## Compile-time vs runtime
+
+`SimdCapabilities` is the **compile-time** view (what the codegen
+target supports, used by sema to gate annotations). The
+**runtime** view — what the host CPU actually executes — lives in
+`axle_runtime::simd_dispatch::cpu_features::CpuLevel` and is
+discovered at process startup via `cpuid`. The two views are
+deliberately decoupled: a Baseline-compiled binary running on a V3
+host still picks the V3 kernels through the runtime dispatch table
+without recompilation.
 
 ## See also
 
-- [`auto-vectorize.md`](auto-vectorize.md) — how SimdCapabilities influences auto-vec
-- [`vec-types.md`](vec-types.md) — types per capabilities
-- `.claude/roadmap/remaining.md` §"Cross-compile" — target features open work
+- [`cpu-dispatch.md`](cpu-dispatch.md) — the runtime side (`CpuLevel`, `__axle_simd_init`, trampoline ABI)
+- [`auto-vectorize.md`](auto-vectorize.md) — how `SimdCapabilities` feeds the `@vectorize` decision
+- [`vec-types.md`](vec-types.md) — which lane shapes each capability tier unlocks

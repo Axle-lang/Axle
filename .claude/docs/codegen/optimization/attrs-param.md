@@ -26,7 +26,7 @@ Computes `nonnull` from the type. `pointer_is_nonnull(ty)` returns `true` for:
 
 The sema-stamped path is `annotated.rs`: it reads
 `HirParameter.abi_attrs: ParamAbiAttrs` (populated by
-`axle_sema::hir_builder::analysis::param_abi_attrs::run`) and lowers
+`axle_sema::hir_analyses::param_abi_attrs::run`) and lowers
 the booleans to the matching LLVM attribute. Codegen does not
 re-derive the rule from `HirType` when the sema annotation is
 available — "sema decides, codegen transcribes".

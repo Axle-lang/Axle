@@ -65,15 +65,15 @@ All routed via `runtime/call_builder.rs::RuntimeCall` (see [`../runtime/allocato
 
 ### Drop pipeline
 
-`transforms::cleanup` walks each function body and registers a `RefcountDec(Local(id))` cleanup for every binding typed `HeapShared` at every exit edge of its scope : block fall-through, `Return`, `Throw`, `Break`, `Continue`, and `defer` body flushed at scope exit. Bindings still read by the exit expression are skipped so the read outlives the dec.
+`hir_passes::drop_insertion` walks each function body and registers a `RefcountDec(Local(id))` cleanup for every binding typed `HeapShared` at every exit edge of its scope : block fall-through, `Return`, `Throw`, `Break`, `Continue`, and `defer` body flushed at scope exit. Bindings still read by the exit expression are skipped so the read outlives the dec.
 
-`transforms::refcount_balance` inserts a matching `RefcountInc(Local(src))` at every alias site : `let q = p`, `q = p` lvalue assignment, and call argument passed to a `HeapShared` parameter. The `ownership::flow` lattice tracks the resulting `LiveShared` state and emits **E0508** when retains ≠ releases on a binding across the function exit.
+`hir_passes::refcount_balance` inserts a matching `RefcountInc(Local(src))` at every alias site : `let q = p`, `q = p` lvalue assignment, and call argument passed to a `HeapShared` parameter. The `ownership::flow` lattice tracks the resulting `LiveShared` state and emits **E0508** when retains ≠ releases on a binding across the function exit.
 
 Codegen's `alloc::refcount::refcount_dec` captures the runtime's `i32` return, compares against `1`, and emits the 4-block pattern shown above. The destructor lookup uses `TypeIndices::destructors` ; the inner class is resolved through `HirType::peel_class_id`, which covers `HeapShared` / `HeapOwned` / `Borrow` / `ArenaRef` and `Nullable<…>` wrappers.
 
 ### Refcounted arrays
 
-`Shared<T>[]` is supported. `transforms::cleanup` emits a per-element refcount walk before `libc::free(arr)` — see [`dynamic-arrays.md`](dynamic-arrays.md) §"Element cleanup walk". Per-store `RefcountInc(new) / RefcountDec(old)` fires through `assignment/assign.rs::lower_assign` for any `arr[i] = x` where the element carries an ownership header.
+`Shared<T>[]` is supported. `hir_passes::drop_insertion` emits a per-element refcount walk before `libc::free(arr)` — see [`dynamic-arrays.md`](dynamic-arrays.md) §"Element cleanup walk". Per-store `RefcountInc(new) / RefcountDec(old)` fires through `assignment/assign.rs::lower_assign` for any `arr[i] = x` where the element carries an ownership header.
 
 ## Cross-thread sharing
 

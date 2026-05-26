@@ -28,7 +28,7 @@ Common pattern:
 ## Idiom emission
 
 `loops/idiom.rs` lowers `HirStmtKind::ArrayFill` and `HirStmtKind::ArrayCopy`
-to `@llvm.memset` / `@llvm.memcpy`. Sema's `transforms::array_idioms`
+to `@llvm.memset` / `@llvm.memcpy`. Sema's `hir_passes::array_idioms`
 recognised the source-level pattern and pre-stamped both the
 extracted memset byte (`HirArrayFillStmt.fill_byte`) and the lowering
 shape (`HirArrayCopyStmt.lower_mode: ArrayBulkMode`). Codegen reads
@@ -42,7 +42,7 @@ for small constant byte counts ; `RuntimeIntrinsic` falls back to
 
 `HirForOfStmt` / `HirForInStmt` carry a sema-stamped
 `LoopUnrollDirective` (`@vectorize` / `@unroll` user annotation
-combined with the heuristic detectors `analysis::loop_unroll` runs :
+combined with the heuristic detectors `hir_analyses::loop_unroll` runs :
 small-trip + nested, non-affine indexed read, strided scatter). The
 directive translates to `!llvm.loop.vectorize.enable` /
 `!llvm.loop.unroll.count` / `!llvm.loop.unroll.disable` at the latch

@@ -16,7 +16,7 @@ class Buffer {
 }
 ```
 
-Auto-invoked at every scope exit by `transforms::cleanup` :
+Auto-invoked at every scope exit by `hir_passes::drop_insertion` :
 
 - **`HeapShared` binding** → `RefcountDec` ; on `count == 0` the dec branch calls the destructor then `axle_shared_free`.
 - **`HeapAlloc` / `MallocArray`** → `libc::free(ptr)` ; if the type carries a `~Class()`, the destructor fires from the dec branch of an enclosing `Shared<T>` wrapper.
@@ -25,7 +25,7 @@ Auto-invoked at every scope exit by `transforms::cleanup` :
 
 ### Arena objects
 
-Arena objects **do not** run their destructor on `axle_arena_reset` — the arena resets blindly. `transforms::escape::arena` refuses to promote classes that carry a user destructor for this reason ; they stay on the heap and follow the normal `dtor + free` path. A class owning an external resource (file handle, socket, mutex guard, …) is therefore allocated on the heap or behind `Shared<T>`, never in an arena.
+Arena objects **do not** run their destructor on `axle_arena_reset` — the arena resets blindly. `hir_passes::escape::arena` refuses to promote classes that carry a user destructor for this reason ; they stay on the heap and follow the normal `dtor + free` path. A class owning an external resource (file handle, socket, mutex guard, …) is therefore allocated on the heap or behind `Shared<T>`, never in an arena.
 
 ## `defer`
 

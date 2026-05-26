@@ -20,7 +20,7 @@
 | `axle_bench` | L4 | Benchmarking + profiling (perf, flamegraphs, blondie/inferno) | `crates/axle_bench/README.md` |
 | `axle_doc` | L4 | `axle_doc` binary — scans `axle_stdlib/axle/`, extracts doc-comments via `axle_lexer`, emits markdown into `docs/src/stdlib/reference/` (+ patches `SUMMARY.md`) | `crates/axle_doc/README.md` |
 
-> The single sema entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`, internally driven by `hir_builder::build_with_ctx`. Ownership / exception / type / escape walkers all live under `axle_sema::hir_builder` and are invoked by that builder. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
+> The single sema entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`, internally driven by `hir_builder::build_with_ctx` (AST→HIR lowering) plus the sibling `hir_checks::*` (blocking diagnostics), `hir_passes::*` (HIR rewrites), and `hir_analyses::*` (read-only stamps) groupings. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 
 ## Layers
 

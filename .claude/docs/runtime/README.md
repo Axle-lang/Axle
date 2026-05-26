@@ -25,6 +25,7 @@ The `axle_runtime` crate produces `libaxle_runtime.a`, statically linked into ev
 | `memory/` | `__axle_runtime_huge_alloc` (Linux THP path), `axle_calloc` with zero-fill honoured. |
 | `ffi/`, `marshal/` | C calling convention helpers, type conversion. |
 | `axle_native_lang/`, `axle_native_console/` | Native shims behind `Object` / `Exception` / `Console` user-facing classes. |
+| `simd_dispatch/` | Cross-platform CPU multi-versioning for `FMA` + horizontal reductions (`Sum` / `Max` / `Min`) on the four float shapes (`f32x4`, `f32x8`, `f64x2`, `f64x4`). `__axle_simd_init` probes `cpuid` (x86_64) or hard-codes the baseline (other arches), stores the best kernel per shape in a `static AtomicPtr<()>` with `Ordering::Release`, and each `__axle_simd_fma_*` / `__axle_simd_reduce_*_*` trampoline does one `Relaxed` load + indirect call. Codegen emits the init call from generated `main` only when `HirProgram::uses_simd` is `true`. |
 
 Two embedded blobs:
 - `RUNTIME_BITCODE` — `include_bytes!` of the bitcode compiled from `axle_runtime/axle/*.axle` by `build.rs`.

@@ -4,7 +4,7 @@ The pass that decides which `new T(...)` can live on the stack.
 
 ## Where
 
-`crates/axle_sema/src/hir_builder/transforms/escape/`
+`crates/axle_sema/src/hir_passes/escape/`
 - `collector.rs` — `EscapeCollector` (HirVisit read-only) for the heap → stack pass
 - `promoter.rs` — `StackPromoter` (HirVisitMut rewrite) for the heap → stack pass
 - `mod.rs` — orchestration; runs the heap→stack pass then the arena sub-pass

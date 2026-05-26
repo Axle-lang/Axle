@@ -1,0 +1,318 @@
+# CPU multi-version dispatch — `axle_runtime::simd_dispatch`
+
+Cross-platform runtime that gives one Axle binary the best SIMD
+implementation of `FMA` and the horizontal reductions (`sum` /
+`max` / `min`) on every x86-64 host without per-call branching in
+user code. NEON / SVE wiring is reserved at the dispatch layer but
+not yet populated; non-x86_64 hosts resolve to the baseline kernel.
+
+## Layout
+
+```
+crates/axle_runtime/src/simd_dispatch/
+├── mod.rs            — __axle_simd_init + module re-exports
+├── cpu_features.rs   — cpuid probe + CpuLevel enum
+├── fma.rs            — per-(elem, lanes) FMA kernels + trampolines
+└── reduce.rs         — per-(elem, lanes, op) reduction kernels + trampolines
+```
+
+Each kernel family is its own submodule: reading the FMA dispatch
+doesn't drag in the reduce code, and reading the reduce code doesn't
+drag in CPU probing.
+
+## CPU level (`cpu_features.rs`)
+
+```rust
+pub enum CpuLevel { Baseline, V2, V3, V4 }
+```
+
+Implements the Red Hat / glibc `x86-64-v{1..4}` levels:
+
+| Level | Features added on top of the previous tier |
+|---|---|
+| `Baseline` (= v1) | SSE2 — required by x86-64 itself |
+| `V2` | SSE3, SSSE3, SSE4.1, SSE4.2, POPCNT |
+| `V3` | AVX, AVX2, FMA, BMI1, BMI2 |
+| `V4` | AVX-512 F + BW + CD + DQ + VL |
+
+`detect()` is `#[cfg(target_arch = "x86_64")]` and runs `__cpuid`
+leaves `1` and `7` (sub-leaf 0):
+
+- Leaf 1 ECX bits: SSSE3, SSE4.1, SSE4.2, POPCNT, FMA, AVX.
+- Leaf 7 EBX bits: BMI1, AVX2, BMI2, AVX-512 F/DQ/CD/BW/VL.
+
+The probe is ~40 cycles. SSE2 is mandated by x86-64 itself, so
+`Baseline` is reached without probing. The V2 path requires
+`SSSE3 + SSE4.1 + SSE4.2 + POPCNT`; V3 additionally requires
+`AVX + FMA + AVX2 + BMI1 + BMI2`; V4 additionally requires the five
+AVX-512 bits above.
+
+On every non-x86_64 architecture `detect()` is a hard-coded
+`Baseline` return. NEON-specific kernels would slot into the
+`#[cfg]` arms here without touching the call boundary.
+
+## Init lifecycle (`mod.rs`)
+
+```rust
+#[no_mangle]
+pub extern "C" fn __axle_simd_init() {
+    let level = cpu_features::detect();
+    fma::install(level);
+    reduce::install(level);
+}
+```
+
+- Codegen emits one call to `__axle_simd_init` as the **first
+  prologue statement of `main`** — but only when
+  `HirProgram::uses_simd` is `true`.
+- Sema's `vector_builtins::make_vec_call` flips that flag the first
+  time any `VectorBuiltin` HIR call is built. Binaries that never
+  touch SIMD emit zero references to `__axle_simd_init`, paying
+  zero cycles and zero static atomic stores at startup.
+- `install` writes each dispatch slot with `Ordering::Release`; the
+  per-shape trampolines load with `Ordering::Relaxed`. The release
+  store paired with any trampoline-side load guarantees the kernel
+  pointer is fully initialised. Idempotent: a second call rewrites
+  the same pointers with the same release ordering, so re-entry is
+  safe (e.g. dlopen-style scenarios).
+
+`current_level()` is `pub` and reserved for a future
+`axle --simd-info` CLI. It's the same `detect()` call, ungated.
+
+## FMA dispatch (`fma.rs`)
+
+Symbol family — built by `axle_common::abi::symbol::simd_fma_symbol`:
+
+```
+__axle_simd_fma_f32x4
+__axle_simd_fma_f32x8
+__axle_simd_fma_f64x2
+__axle_simd_fma_f64x4
+```
+
+### ABI
+
+```rust
+type FmaFn = unsafe extern "C" fn(*const u8, *const u8, *const u8, *mut u8);
+```
+
+Four pointer arguments — `(a, b, c, out)`. Each input points at
+exactly `lanes × sizeof(elem)` bytes of contiguous IEEE-754 data.
+`out` must not alias the inputs.
+
+Pointer-based (not vector-typed) by design:
+
+- x86-64 SysV passes `__m256` in YMM registers; Windows x64 passes
+  it as a hidden pointer. Two different ABIs to maintain per kernel.
+- The caller already allocates each operand in an entry-block
+  `alloca` (the user's `let v : f32x8 = …;` lowers to one), so the
+  spill is paid for by the source-level binding, not by the call
+  boundary.
+
+### Variants
+
+Two variants per shape via the `define_fma_shape!` macro:
+
+- **`<shape>_baseline`** — portable scalar loop `out[i] = a[i] * b[i] + c[i]`.
+  LLVM autovectorises under the crate's compile-time
+  `target-features` (host build is currently `+sse2`, which lowers
+  to `mulps + addps`; a `+fma`-built runtime folds it into
+  `vfmadd231ps`).
+- **`<shape>_v3`** — `#[target_feature(enable = "avx2,fma")]`. Emits
+  one `_mm{,256}_fmadd_{ps,pd}` instruction directly (e.g.
+  `vfmadd213ps ymm`). On non-x86_64 the `_v3` symbol aliases the
+  baseline so the dispatch table is the same shape on every host.
+
+`install(level)` writes `_v3` when `level ∈ {V3, V4}`, otherwise
+writes the baseline. Future V4 (AVX-512) variants would slot in
+under a third `#[target_feature(enable = "avx512f")]` arm + an
+extra `pick` arm.
+
+### Trampoline shape
+
+```rust
+#[no_mangle]
+pub unsafe extern "C" fn __axle_simd_fma_f32x8(
+    a: *const u8, b: *const u8, c: *const u8, out: *mut u8,
+) {
+    let ptr = FMA_F32X8.load(Ordering::Relaxed);
+    let f: FmaFn = if ptr.is_null() {
+        fma_f32x8_baseline
+    } else {
+        core::mem::transmute::<*mut (), FmaFn>(ptr)
+    };
+    f(a, b, c, out)
+}
+```
+
+Null-pointer guard: if the trampoline is called before `install`
+ran (e.g. test code calling `__axle_simd_fma_*` without going
+through `__axle_simd_init`), the load returns null and the
+trampoline falls back to the baseline kernel — never a wild jump.
+
+After warm-up: 1 `Relaxed` load + 1 indirect call,
+branch-predicted perfectly.
+
+## Reduction dispatch (`reduce.rs`)
+
+Symbol family — built by `axle_common::abi::symbol::simd_reduce_symbol`
+with `op_tag ∈ {"fadd", "fmax", "fmin"}`:
+
+```
+__axle_simd_reduce_fadd_<f32x4|f32x8|f64x2|f64x4>
+__axle_simd_reduce_fmax_<f32x4|f32x8|f64x2|f64x4>
+__axle_simd_reduce_fmin_<f32x4|f32x8|f64x2|f64x4>
+```
+
+### ABI
+
+```rust
+type ReduceFn = unsafe extern "C" fn(*const u8, *mut u8);
+```
+
+Two pointer arguments — `(in, out)`. `in` points at
+`lanes × sizeof(elem)` bytes; `out` at one `elem`-sized cell.
+
+### Variants
+
+Per shape, the `define_reduce_shape!` macro declares three slots,
+three trampolines, and three scalar baseline kernels:
+
+- **`sum`** baseline — `acc = 0; for i in 0..lanes { acc += xs[i]; }`.
+- **`max`** baseline — track the running maximum lane.
+- **`min`** baseline — track the running minimum lane.
+
+The V3 `sum` variants are declared separately in the
+`#[cfg(target_arch = "x86_64")] mod x86_v3` submodule because the
+AVX intrinsic sequences don't macro-out cleanly:
+
+- `sum_f32x4_v3` — `target_feature(sse3)` → two `_mm_hadd_ps` rounds.
+- `sum_f32x8_v3` — `target_feature(avx2)` → `_mm256_extractf128_ps` to fold the high half into the low half, then two `_mm_hadd_ps`.
+- `sum_f64x2_v3` — `target_feature(sse3)` → single `_mm_hadd_pd`.
+- `sum_f64x4_v3` — `target_feature(avx2)` → `_mm256_extractf128_pd` fold + `_mm_hadd_pd`.
+
+The `sse3`-gated 128-bit variants are correct because `install`
+only reaches them when the host is at least `V3` (which already
+implies SSE3) — the per-fn `target_feature` annotation is the LLVM
+contract, not a tighter probe.
+
+`max` / `min` have no V3 variant today — an AVX chain of
+`_mm_max_*` collapses to the same throughput as the scalar loop on
+the four wired shapes, and `install` always writes the baseline.
+Queued for follow-up if a real workload shows it matters.
+
+### Floating-point determinism
+
+The `sum` baseline iterates lanes in order (`acc += xs[0]; acc += xs[1]; …`).
+The V3 variants use horizontal-add sequences that internally pair
+adjacent lanes (`(xs[0]+xs[1]) + (xs[2]+xs[3])` for `f32x4`); the
+final scalar may differ in the last few ULPs of floating-point
+output relative to the baseline. This is the standard
+associativity trade-off for vector reductions and matches LLVM's
+own `llvm.vector.reduce.fadd` behaviour with a non-zero
+accumulator (which we already supply as `0.0` on the inline-intrinsic
+path).
+
+## Symbol naming — `axle_common::abi::symbol`
+
+```rust
+pub const SIMD_INIT: &str = "__axle_simd_init";
+
+pub fn simd_fma_symbol(elem_tag: &str, lanes: u32) -> String {
+    format!("__axle_simd_fma_{}x{}", elem_tag, lanes)
+}
+
+pub fn simd_reduce_symbol(op_tag: &str, elem_tag: &str, lanes: u32) -> String {
+    format!("__axle_simd_reduce_{}_{}x{}", op_tag, elem_tag, lanes)
+}
+```
+
+- `elem_tag` always comes from `axle_hir::VectorElem::name()` — no
+  inline `"f32"` / `"f64"` string literals at the codegen call sites.
+- `op_tag` comes from `axle_hir::VectorOp::reduce_op_tag()` —
+  returns `Some("fadd"/"fmax"/"fmin")` for the three reductions,
+  `None` for everything else.
+- The factories are the only place that knows the trampoline naming
+  scheme. The CI watchdog `check_no_inline_abi_symbol.sh` rejects any
+  `"__axle_simd_*"` literal in compiler crates.
+
+## Codegen call shape
+
+Per [`builtins.md`](builtins.md) §"Fma" and §"Sum / Max / Min":
+
+```llvm
+; FMA — codegen emits this sequence when `has_runtime_kernel(shape)`.
+%a_ptr   = alloca <8 x float>
+%b_ptr   = alloca <8 x float>
+%c_ptr   = alloca <8 x float>
+%out_ptr = alloca <8 x float>
+store <8 x float> %a, ptr %a_ptr
+store <8 x float> %b, ptr %b_ptr
+store <8 x float> %c, ptr %c_ptr
+call void @__axle_simd_fma_f32x8(ptr %a_ptr, ptr %b_ptr, ptr %c_ptr, ptr %out_ptr)
+%result  = load <8 x float>, ptr %out_ptr
+```
+
+Reductions follow the same pattern with one input + a scalar output
+slot.
+
+## Shapes NOT routed through the runtime
+
+`has_runtime_kernel(shape)` is the gate
+(`axle_codegen::hir_codegen::vector_builtins::has_runtime_kernel`).
+It returns `true` for exactly the four float shapes
+`(F32, 4)`, `(F32, 8)`, `(F64, 2)`, `(F64, 4)`.
+
+Every other shape, and every non-FMA / non-reduction op:
+
+- `f32x16`, `f64x8`, integer FMA (E0718 — won't reach codegen),
+  integer reductions — emit the inline `llvm.fma.*` /
+  `llvm.vector.reduce.*` intrinsic. LLVM legalises per the
+  compile-time `target-features` baseline.
+- `Splat`, `LiteralConstruct`, `Load`, `Store`, `Select`,
+  `Shuffle`, `Eq`, `Movemask` — pure LLVM vector IR ops with no
+  CPU-specific dispatch (the SIMD instruction LLVM picks for
+  `shufflevector` / `select` is target-feature-aware at compile
+  time without runtime input).
+
+Adding a new dispatched shape = one entry in `has_runtime_kernel` +
+a `define_*_shape!` macro invocation in the runtime + (if the host
+ISA differs from the implied lane width) one `#[target_feature]`
+variant. No codegen-side changes beyond the `has_runtime_kernel`
+update.
+
+## Why a separate runtime rather than `ifunc`
+
+`__attribute__((ifunc))` is the GCC / glibc primitive doing the
+same job, but:
+
+- Not portable to Windows / macOS.
+- Requires a glibc-side resolver linked at process startup, which
+  conflicts with Axle's "single static `libaxle_runtime.a` linked
+  into every binary" model.
+- The `AtomicPtr<()>` approach is platform-agnostic, identical IR
+  on Linux / Mac / Windows, and ties cleanly to the existing
+  `__axle_simd_init` startup hook.
+
+## Sanity tests
+
+`crates/axle_runtime/src/simd_dispatch/{fma,reduce}.rs` carry
+`#[cfg(test)]` blocks that:
+
+- Verify each baseline kernel against a naive scalar reference
+  (independent of `install`).
+- Verify each runtime-installed trampoline (after
+  `__axle_simd_init()`) returns the same result as the baseline.
+- Verify `__axle_simd_init` is idempotent
+  (`cpu_features::detect_is_idempotent`).
+- Verify the `CpuLevel` ordering matches the published hierarchy
+  (`Baseline < V2 < V3 < V4`).
+
+The host running CI is at least V3 on the GitHub Actions
+`ubuntu-latest` image, so the V3 path is exercised end-to-end.
+
+## See also
+
+- [`builtins.md`](builtins.md) §"Fma" + §"Sum / Max / Min" — codegen call shape
+- [`target-features.md`](target-features.md) — `SimdCapabilities` (compile-time view) vs `CpuLevel` (runtime view)
+- `docs/src/internals/simd-cpu-dispatch.md` — user-facing book version of this page (shorter, no internal symbol names)

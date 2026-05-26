@@ -79,13 +79,13 @@ Four per-function HashMaps that used to live here were dropped once
 their data became directly readable from the sema-stamped HIR:
 
 - `nonneg_locals: HashSet<u32>` → read via `HirLocal::known_nonneg`
-  (stamped by `analysis::index_signedness`).
+  (stamped by `hir_analyses::index_signedness`).
 - `heap_buf_sizes: HashMap<u32, u64>` → read via `HirLocal::static_buf_count`
   (stamped at lowering by sema's `stmt::var_decl`).
 - `local_slot_classes: HashMap<u32, SlotClass>` → read via `HirLocal::slot_class`
-  (stamped by sema's `transforms::slot_class`).
+  (stamped by sema's `hir_passes::slot_class`).
 - `owned_ffi_string_locals: HashSet<u32>` → read via `HirLocal::owns_ffi_string`
-  (stamped by `analysis::ffi_string_ownership`).
+  (stamped by `hir_analyses::ffi_string_ownership`).
 
 Codegen accesses each through `cg.current_local(id)` so the
 `current_fn_id` lookup is the only indirection. The

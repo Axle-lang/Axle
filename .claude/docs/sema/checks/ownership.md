@@ -1,6 +1,6 @@
 # Ownership checks — E0281 + flow lattice E0501-E0508
 
-Details the ownership walkers in `hir_builder/checks/ownership/`.
+Details the ownership walkers in `hir_checks/ownership/`.
 
 ## Sub-modules
 

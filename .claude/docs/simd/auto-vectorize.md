@@ -28,7 +28,7 @@ Forces LLVM to unroll the loop by 4. Emits `!llvm.loop.unroll.count = 4`.
 
 ## Auto-hint heuristics
 
-If the user doesn't write an annotation, sema's `analysis::loop_unroll`
+If the user doesn't write an annotation, sema's `hir_analyses::loop_unroll`
 ([`../sema/analyses/lowering-stamps.md`](../sema/analyses/lowering-stamps.md))
 stamps a `LoopUnrollDirective` on the loop ; codegen reads the variant
 at the latch and translates it to `!llvm.loop.*` metadata.
@@ -41,9 +41,9 @@ at the latch and translates it to `!llvm.loop.*` metadata.
 
 ## SimdCapabilities
 
-`axle_common::SimdCapabilities` carries the host capabilities (AVX2 / AVX512 / SSE4.2 / NEON / etc.). Detected at runtime via CPUID (x86) or `getauxval(AT_HWCAP)` (ARM/Linux).
+`axle_common::SimdCapabilities` carries the host capabilities (`has_sse2_or_neon` / `has_avx2` / `has_avx512f` / `has_fma`), parsed from the LLVM feature string produced by `TargetMachine::get_host_cpu_features()`.
 
-Sema can consume `SimdCapabilities` via `AnalyzeOptions::with_simd_capabilities(caps)` to gate transforms requiring a certain capability level (e.g. f32x16 requires AVX-512).
+Sema consumes the snapshot via `AnalyzeOptions::simd_capabilities` (`Option<SimdCapabilities>`); the CLI populates it from `axle_codegen::host_simd_capabilities()`, LSP / tests leave it `None` and fall back to the permissive baseline. Sema rejects `@vectorize(width: N)` requests the host can't satisfy through `vectorize_width_unsupported` (catalogued under **E0001** — generic shape mismatch family).
 
 See [`target-features.md`](target-features.md).
 

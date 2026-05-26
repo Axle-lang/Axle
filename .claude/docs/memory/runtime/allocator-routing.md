@@ -35,7 +35,7 @@ All four share a common tail:
 
 1. Allocate storage
 2. `emit_memset_zero` (skipped when sema's
-   [`transforms::uninit_alloc`](../../sema/transforms/overview.md) flipped
+   [`hir_passes::uninit_alloc`](../../sema/transforms/overview.md) flipped
    the `uninit_ok` flag because the following loop overwrites every
    element)
 3. `invoke_ctor` (user-defined constructor or default)
@@ -90,7 +90,7 @@ build_malloc(sizeof T)
 
 ## Sema → codegen contract
 
-Sema's [`transforms::escape`](../../sema/transforms/escape-promote.md)
+Sema's [`hir_passes::escape`](../../sema/transforms/escape-promote.md)
 pass picks the tier by rewriting the `HirExprKind` variant
 (`HeapAlloc` → `StackAlloc` when the value doesn't escape;
 `StackAlloc` → `ArenaAlloc` for non-trivial dtors inside a `fn` body
@@ -99,7 +99,7 @@ the variant and emits the matching allocation site.
 
 The orthogonal binding-storage axis (does the **binding** live as an
 SSA value or as an entry-block alloca?) is decided by
-[`transforms::slot_class`](../../sema/transforms/slot-class.md) and
+[`hir_passes::slot_class`](../../sema/transforms/slot-class.md) and
 stored on `HirParameter.slot_class` / `HirLocal.slot_class`.
 
 ## Centralisation

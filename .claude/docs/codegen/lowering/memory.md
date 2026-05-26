@@ -22,7 +22,7 @@ match strategy {
 }
 ```
 
-`analysis::alloc_routing` is the sole writer. Common tail: zero-init
+`hir_analyses::alloc_routing` is the sole writer. Common tail: zero-init
 (skipped when sema stamped `uninit_ok`) + `invoke_ctor`.
 
 ## Field GEP — `mem/field.rs`
@@ -63,7 +63,7 @@ For `arr[i]`:
 
 The i32→i64 widening picks `zext` when `HirIndexExpr.idx_signedness`
 is `KnownNonNeg`, `sext` otherwise. Sema stamps the field once via
-`analysis::index_signedness` (literals ≥ 0, for-of induction over
+`hir_analyses::index_signedness` (literals ≥ 0, for-of induction over
 non-negative range, …). Codegen emits the matching cast with no
 shape inspection.
 
@@ -78,7 +78,7 @@ path. The layout helpers live under `hir_codegen/aggregates/array/`
 ## Bulk memory operations — `loops/idiom.rs`
 
 `HirStmtKind::ArrayFill` and `HirStmtKind::ArrayCopy` are synthesised
-by sema's `transforms::array_idioms` from `for i of lo..hi { arr[i] = … }`
+by sema's `hir_passes::array_idioms` from `for i of lo..hi { arr[i] = … }`
 patterns. Both carry sema-stamped fields codegen reads :
 
 - `HirArrayFillStmt.fill_byte: u8` — the memset byte, pre-extracted
@@ -132,7 +132,7 @@ non-null upstream by `nullable-narrowing` and the
 `HirType::is_nonnull_pointer` predicate (single source of truth, shared
 between the param-side `nonnull` attribute and the load-side
 `!nonnull` metadata). For field loads the verdict is pre-stamped on
-`HirFieldExpr.load_attrs.nonnull` by `analysis::load_abi_attrs` so
+`HirFieldExpr.load_attrs.nonnull` by `hir_analyses::load_abi_attrs` so
 codegen never re-inspects `HirType` at emit time. Codegen inherits
 LLVM's default policy: address `0` is undefined behaviour and the
 optimiser is free to assume `nonnull` pointers stay non-null.

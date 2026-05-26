@@ -19,7 +19,7 @@ free(buf)                                 // explicit, or auto at scope exit
 ```
 
 `free(arr)` is also inserted automatically by
-[`transforms::drop_insertion`](../../../crates/axle_sema/src/hir_builder/transforms/drop_insertion.rs)
+[`hir_passes::drop_insertion`](../../../crates/axle_sema/src/hir_passes/drop_insertion)
 at scope exit for any local typed `HirType::Array { size: Dynamic, .. }`.
 Static-size arrays (`i32[5]`) skip the auto-free — they live on the
 stack and double-freeing a stack address corrupts the allocator.
@@ -46,7 +46,7 @@ property that lets the SwissTable `HashMap<i64, string>` /
 
 ## Element cleanup walk
 
-For element types that carry ownership (`HeapShared<U>` or a user class with `~U()`), `transforms::cleanup` emits a slot-iteration sub-block before `libc::free(arr)`. The HIR shape is `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` ; codegen lowers it to :
+For element types that carry ownership (`HeapShared<U>` or a user class with `~U()`), `hir_passes::drop_insertion` emits a slot-iteration sub-block before `libc::free(arr)`. The HIR shape is `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` ; codegen lowers it to :
 
 ```llvm
 for i in 0..len(arr) {
@@ -58,15 +58,15 @@ for i in 0..len(arr) {
 libc::free(arr)
 ```
 
-The element-cleanup shape is decided by `transforms::cleanup::classify::classify_cleanup` exhaustively on `elem.peel_class_id()` + presence of a destructor / refcount header.
+The element-cleanup shape is decided by `hir_passes::drop_insertion::classify::classify_cleanup` exhaustively on `elem.peel_class_id()` + presence of a destructor / refcount header.
 
 ## Refcount on element assignment
 
-`arr[i] = x` for an element type that carries a refcount header runs both sides of the rebind through `transforms::refcount_balance` : `RefcountDec(load(target))` fires on the slot's prior value before the store, and `RefcountInc(rhs)` fires on the new value after. Codegen materialises both in `assignment/assign.rs::lower_assign`.
+`arr[i] = x` for an element type that carries a refcount header runs both sides of the rebind through `hir_passes::refcount_balance` : `RefcountDec(load(target))` fires on the slot's prior value before the store, and `RefcountInc(rhs)` fires on the new value after. Codegen materialises both in `assignment/assign.rs::lower_assign`.
 
 ## Aliasing — `let a = b` on a dynamic array
 
-`transforms::cleanup` resolves the init expression of every `let` through the shared `OriginMap`. When the resolved origin matches an already-tracked binding, the new binding is registered as an alias and does not receive its own cleanup ; a single `libc::free(arr)` fires at scope exit, regardless of how many local names refer to the buffer.
+`hir_passes::drop_insertion` resolves the init expression of every `let` through the shared `OriginMap`. When the resolved origin matches an already-tracked binding, the new binding is registered as an alias and does not receive its own cleanup ; a single `libc::free(arr)` fires at scope exit, regardless of how many local names refer to the buffer.
 
 ```axle
 let buf : i64[] = malloc<i64>(16)

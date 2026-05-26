@@ -21,7 +21,7 @@ pub struct HirParameter {
 
 ## Derivation rules (sema)
 
-The `analysis::param_abi_attrs::run` pass walks every `HirFunction` and fills the booleans from the parameter's `HirType` + `OwnershipKind`:
+The `hir_analyses::param_abi_attrs::run` pass walks every `HirFunction` and fills the booleans from the parameter's `HirType` + `OwnershipKind`:
 
 | Attribute | True when |
 |---|---|
@@ -53,7 +53,7 @@ if param.noalias           { fn_value.add_attribute(idx, noalias_attr); }
 
 ## Invariant — single source of truth
 
-If you find yourself writing `if param.ty.is_pointer() && …` inside codegen, **stop**. Move the rule to `axle_sema::analysis::param_abi_attrs` and stamp the boolean. Otherwise the rule lives in two places and they will drift.
+If you find yourself writing `if param.ty.is_pointer() && …` inside codegen, **stop**. Move the rule to `axle_sema::hir_analyses::param_abi_attrs` and stamp the boolean. Otherwise the rule lives in two places and they will drift.
 
 This is the same pattern as `SlotClass` (see [`allocator-routing.md`](allocator-routing.md#slot-classification)): sema annotates the HIR, codegen reads.
 

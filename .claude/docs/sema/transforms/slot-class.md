@@ -1,6 +1,6 @@
 # `slot_class` — binding storage-class annotation
 
-`hir_builder/transforms/slot_class/` — annotates each `HirParameter`
+`hir_passes/slot_class/` — annotates each `HirParameter`
 and each `HirLocal` with its final [`SlotClass`]. Runs **last** in the
 post-check pipeline so the analysis sees the post-inline shape.
 

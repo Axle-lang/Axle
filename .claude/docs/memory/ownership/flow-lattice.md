@@ -4,7 +4,7 @@ Dataflow analysis catching use-after-move, double-move, refcount imbalance, and 
 
 ## Where it lives
 
-`crates/axle_sema/src/hir_builder/checks/ownership/flow/` — fixpoint walker over `BindingKey` states.
+`crates/axle_sema/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states.
 
 ## The lattice
 
@@ -40,7 +40,7 @@ Each binding holds one of these states at every program point :
               └──────────────┘
 ```
 
-`LiveShared` participates in transitions through the `RefcountInc` / `RefcountDec` HIR statements inserted by `transforms::refcount_balance` (inc on alias / arg-pass) and `transforms::cleanup` (dec at scope exit). The walker counts both per-binding and emits E0508 if any binding ends the function with retains ≠ releases.
+`LiveShared` participates in transitions through the `RefcountInc` / `RefcountDec` HIR statements inserted by `hir_passes::refcount_balance` (inc on alias / arg-pass) and `hir_passes::drop_insertion` (dec at scope exit). The walker counts both per-binding and emits E0508 if any binding ends the function with retains ≠ releases.
 
 A binding is **branch-aware** : it can be `Moved` on one path and `Live` on the other. At the join point, the lattice `meet` widens to `MaybeConsumed` (E0505 on any subsequent read) ; `Dropped` always wins over readable variants.
 

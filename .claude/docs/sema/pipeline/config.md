@@ -10,11 +10,11 @@ constructing a `PipelineConfig` directly.
 
 ## `TransformsToggle`
 
-One `bool` per pipeline transform. `transforms::pipeline::run_pre_check`
+One `bool` per pipeline transform. `hir_passes::pipeline::run_pre_check`
 / `run_post_check` skip the disabled passes.
 
 ```rust
-// crates/axle_sema/src/hir_builder/transforms/pipeline.rs
+// crates/axle_sema/src/hir_passes/pipeline.rs
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TransformsToggle {
     // Phase A — scalar simplifications

@@ -42,7 +42,7 @@ abort path doesn't need a class id, and the dispatch chain treats
 the absence as "doesn't match any catch".
 
 `program.subclass_closure: HashMap<TypeId, Vec<TypeId>>` (populated
-by [`analysis::subclass_closure`](../../sema/analyses/lowering-stamps.md))
+by [`hir_analyses::subclass_closure`](../../sema/analyses/lowering-stamps.md))
 caches the per-class transitive `extends` list ; the catch chain
 reads `program.subclass_closure[&expected]` instead of recomputing
 the closure per arm.
