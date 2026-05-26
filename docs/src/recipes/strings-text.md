@@ -393,3 +393,4 @@ let s : string = sb.toString();
 - [`std/text/json` reference](../stdlib/reference/text_json.md) — JSON helpers
 - [`std/text/regex` reference](../stdlib/reference/text_regex.md) — regex API
 - [Collections § HashMap word counter](./collections.md) — practical string keys
+- [Concept index](../concept-index.md) — every string / text concept cross-linked

@@ -78,7 +78,7 @@ platforms:
 ```text
 axle build  <input>         Compile to a native binary
 axle run    <input>         Compile + run
-axle check  <input>         Type-check only, no codegen
+axle check  <input>         Type-check only, no binary produced
 axle bench  <input>         Compile + benchmark (with --compare cpp,rust)
 axle profile <input>        Emit a perf flamegraph SVG (Linux only)
 ```
@@ -91,6 +91,14 @@ and `-O 0..3` for the LLVM optimisation level.
 
 - Write your first program — [Hello, Axle](./hello.md).
 - Browse the [Language tour](./language/tour.md).
-- When you need a specific stdlib symbol, the
-  [API reference](./stdlib/reference/README.md) is auto-generated
-  from the canonical `.axle` source files.
+- When you need a specific stdlib symbol, see the
+  [API reference](./stdlib/reference/README.md).
+
+## See also
+
+- [Build the compiler](./build.md) — if you want to hack on
+  the compiler itself instead of using a pre-built binary.
+- [Concept index](./concept-index.md) — every Axle concept on
+  one page with a link to where it's documented.
+- [Recipes](./recipes/README.md) — task-oriented examples once
+  you've got the toolchain working.

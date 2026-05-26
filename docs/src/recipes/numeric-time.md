@@ -350,3 +350,4 @@ fn nextPow2(n : i32) : i32 {
 - [`std/numeric/random` reference](../stdlib/reference/numeric_random.md)
 - [`std/time/datetime` reference](../stdlib/reference/time_datetime.md)
 - [`std/system` reference](../stdlib/reference/system.md) — `now`, `sleep`, `nanoTime`
+- [Concept index](../concept-index.md) — every numeric / time concept cross-linked

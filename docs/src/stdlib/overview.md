@@ -1,9 +1,7 @@
 # Standard library overview
 
-Axle's standard library lives at `crates/axle_stdlib/axle/`
-(Axle source) plus a Rust-side companion at
-`crates/axle_stdlib/src/native/` (the FFI implementations).
-Every public symbol is reachable from user code via `use`:
+Every public symbol in Axle's standard library is reachable
+from user code via `use`:
 
 ```axle
 use std::collections::ArrayList;
@@ -13,33 +11,38 @@ use std::text::json::jsonValidate;
 
 ## Module map
 
-| Module             | Purpose                                                   |
-|--------------------|-----------------------------------------------------------|
-| `std/core`         | Tiny pure helpers (`ascii`, `bits`, `checks`, `util`)     |
-| `std/lang`         | Exception class hierarchy (Throwable, RuntimeException, …)|
-| `std/collections`  | `ArrayList<T>`, `HashMap<K,V>`, `HashSet<T>` (i32 / i64 / f64 / string mono dims) |
-| `std/numeric`      | `Math` constants & functions, `Random` PRNG               |
-| `std/text`         | String utilities, JSON / CSV / URL / regex / UUID / hashing |
-| `std/io`           | File I/O, path manipulation                               |
-| `std/net`          | TCP / UDP sockets, DNS resolution                         |
-| `std/time`         | Time, datetime, sleep                                     |
-| `std/system`       | Process / env / sysinfo / log / CLI args                  |
-| `std/concurrent`   | Mutex, channel, atomics                                   |
+| Module             | Purpose                                                   | Recipe |
+|--------------------|-----------------------------------------------------------|--------|
+| [`std/core`](./reference/README.md)         | Tiny pure helpers (`ascii`, `bits`, `checks`, `util`)     | — |
+| [`std/lang`](./reference/lang.md)         | `Console`, the exception class hierarchy (`Exception`, `RuntimeException`, `IOException`, …) | [Error handling](../recipes/error-handling.md) |
+| [`std/collections`](./reference/collections.md)  | `ArrayList<T>`, `HashMap<K,V>`, `HashSet<T>` (i32 / i64 / f64 / string mono dims) | [Collections](../recipes/collections.md) |
+| [`std/numeric`](./reference/numeric_math.md)      | `Math` constants & functions, `Random` PRNG               | [Numeric and time](../recipes/numeric-time.md) |
+| [`std/text`](./reference/text.md)         | String utilities, JSON / CSV / URL / regex / UUID / hashing | [Strings and text](../recipes/strings-text.md) |
+| [`std/io`](./reference/io.md)           | File I/O, path manipulation                               | [Files and I/O](../recipes/io-files.md) |
+| [`std/net`](./reference/net.md)          | TCP / UDP sockets, DNS resolution                         | — |
+| [`std/time`](./reference/time.md)         | Time, datetime, sleep                                     | [Numeric and time](../recipes/numeric-time.md) |
+| [`std/system`](./reference/system.md)       | Process / env / sysinfo / log / CLI args                  | [CLI tools and system](../recipes/cli-system.md) |
+| [`std/concurrent`](./reference/concurrent.md)   | Mutex, channels, atomics                                  | [Concurrency primitives](../recipes/concurrency-primitives.md) |
+| [`std/ffi/libc`](./reference/ffi_libc_math.md) | libc / libm bindings (`sqrt`, `malloc`, `free`, …)        | [FFI](../language/ffi.md) |
 
 ## API reference
 
 The [auto-generated API reference](./reference/README.md) lists
 every public class, interface, and free function in the stdlib
-with the exact signature lifted from the `.axle` source. It is
-re-generated on every documentation build by the `axle_doc`
-crate:
+with the exact signature lifted from the source. Each entry
+carries the parsed `@param` / `@return` / `@throws` tags exactly
+as written above the declaration.
 
-```bash
-cargo run --release -p axle_doc -- --out docs/src/stdlib/reference
-mdbook build book
-```
+The reference is regenerated on every documentation build, so it
+always matches the stdlib that shipped with your `axle` binary.
 
-Doc comments in the source (`///` triple-slash) carry over to
-the reference, so the canonical place to document a stdlib
-symbol is right above its declaration in the `.axle` file —
-not in this book.
+## See also
+
+- [Language tour → Modules and imports](../language/tour.md#modules-and-imports)
+  — `use` syntax.
+- [Conventions → Modules and use](../language/conventions.md#modules-and-use)
+  — one-symbol-per-line style.
+- [Recipes](../recipes/README.md) — every module above has at
+  least one recipe showing its idiomatic usage pattern.
+- [Concept index](../concept-index.md) — every stdlib topic
+  cross-linked to its recipe and reference page.

@@ -84,8 +84,8 @@ calling-convention contracts, not local-binding mutability.
 Prefer `const` for any binding you don't intend to mutate — the
 compiler then propagates its value/range across the scope and
 refuses accidental writes through the binding. When the right-hand
-side folds at sema time, the `const` also participates in
-compile-time expressions like `T[N]` array sizes.
+side is a constant expression, the `const` also participates in
+compile-time slots like `T[N]` array sizes.
 
 ## Control flow
 
@@ -199,10 +199,10 @@ primitives (`Mutex`, `AtomicInteger`, `BoundedChannel`, …) live in
 
 ## Modules and imports
 
-The compiler resolves `use std::collections::ArrayList` against the
-`.axle` files under `crates/axle_stdlib/axle/` (compiled into the
-runtime as embedded bitcode). User modules follow the same pattern
-relative to the source directory passed on the CLI.
+`use std::collections::ArrayList` pulls a public symbol from the
+standard library (shipped with every Axle binary). User modules
+follow the same pattern relative to the source directory passed
+on the CLI.
 
 Glob imports (`use std::collections::*`) and aliasing
 (`use std::collections::ArrayList as List`) are accepted.
@@ -248,8 +248,25 @@ widths.
 
 ---
 
-That's the surface. The precise grammar and the internals behind it
-(HIR shape, sema checks, codegen lowering) live in the compiler's
-contributor-side documentation inside the repository — written for
-contributors, not language users, and intentionally not surfaced in
-this book.
+That's the surface. The chapters below take each piece further:
+
+## See also
+
+- [Conventions](./conventions.md) — idiomatic Axle: naming, file
+  layout, when to reach for which ownership mode.
+- [Memory model](./memory.md) — what `new T(...)` actually does,
+  the four storage tiers, and `defer`.
+- [`Shared<T>` reference counting](./shared.md) — the one opt-in
+  memory model and its lifecycle rules.
+- [SIMD and auto-vectorisation](./simd.md) — vector types,
+  `@vectorize`, `@unroll`.
+- [FFI — calling C from Axle](./ffi.md) — `native fn`,
+  `@link_name`, `ptr<T>`, `unsafe { … }`.
+- [Annotations reference](./annotations.md) — every `@…` form.
+- [Reading compiler errors](./errors.md) — the diagnostic format
+  and error-code catalogue.
+- [Recipes](../recipes/README.md) — patterns by task.
+- [Under the hood](../internals/README.md) — what the compiler
+  does behind the scenes.
+- [Concept index](../concept-index.md) — every concept on one
+  page.

@@ -1,19 +1,16 @@
 # Exception dispatch
 
-Axle's `throw` / `catch` is a **polling MVP**, not strict LLVM
-exception-handling. This page describes what the compiler emits.
+Axle's `throw` / `catch` uses a **polling MVP** — not the strict
+LLVM exception-handling model (`invoke` / `landingpad` /
+`resume`). This page describes what the compiler emits and how
+catches dispatch.
 
 ## Why polling
 
-Strict LLVM-EH requires `invoke` / `landingpad` / `resume`
-instructions plus MSVC SEH funclets on Windows. The `inkwell`
-crate currently doesn't expose `build_catch_pad` /
-`build_catch_switch` / `build_cleanup_pad`. The polling model is
-simpler and **Windows MSVC-compatible out of the box** (no SEH
-funclets needed).
-
-The move to strict LLVM-EH is tracked in the contributor-side
-roadmap.
+Strict LLVM-EH requires `invoke` / `landingpad` / `resume` plus
+MSVC SEH funclets on Windows. Polling is simpler and **Windows
+MSVC-compatible out of the box** — no SEH funclets needed. The
+move to strict LLVM-EH is on the contributor roadmap.
 
 ## How a throw flows
 
@@ -21,32 +18,39 @@ roadmap.
 throw new IOException("disk full");
 ```
 
-Sema lowers the throw to `HirStmtKind::Throw(HirThrowStmt { value, thrown_class })`
-where `thrown_class` is the resolved class id (peeled through the
-ownership wrappers). Codegen emits one of two shapes :
+The compiler lowers the throw into two shapes depending on
+context :
 
 - **Inside a try-scope.** Write `(value_ptr, class_id)` into the
   active try-scope's value and class slots, branch to its
-  dispatch BB.
-- **Outside any try-scope.** Call `axle_throw(value)` /
-  `__axle_throw(value, class_id)` ; the runtime stashes the
-  thrown payload in a thread-local slot and returns `undef` to
-  the caller.
+  dispatch block.
+- **Outside any try-scope.** Call the runtime throw entry point
+  (`__axle_throw(value_ptr, class_id)`), which stashes the
+  thrown payload in a thread-local slot and returns to the
+  caller. From the caller's side, the post-call poll picks it
+  up.
 
 ## Post-call poll
 
-After every call to a function whose `may_throw` analysis flagged
-it as throwing, codegen emits :
+After every call to a function whose declared `throws` set is
+non-empty, the emitted IR includes a poll :
 
 ```llvm
 %has_exc = call i1 @axle_has_exception()
 br i1 %has_exc, label %dispatch.exc, label %normal.continue
 ```
 
-If `has_exc` is true, control jumps to the local dispatch BB (or
-re-throws by falling through to the function exit). Calls to fns
-proven non-throwing skip the poll entirely — zero hot-path cost
-for the common case.
+If `has_exc` is true, control jumps to the local dispatch block
+(or re-throws by falling through to the function exit). Calls to
+fns proven non-throwing skip the poll entirely — zero hot-path
+cost for the common case.
+
+`axle_has_exception` is stamped with LLVM's `memory(read)`
+attribute, so the optimiser knows the poll has no side effects
+and can hoist invariant follow-on loads above it. The poll itself
+costs one load + one branch on the hot path (predicted false
+forever when nothing throws), so the polling overhead in a tight
+non-throwing loop is two cycles per call.
 
 ## Catch dispatch
 
@@ -69,37 +73,42 @@ try.dispatch.next.0:
   br i1 %eq1, label %catch.1, label %try.rethrow
 ```
 
-The expected class ids for each catch arm come from
-`program.subclass_closure[&expected]` — a sema-stamped HashMap of
-the transitive `extends` closure per class. `catch (Exception e)`
-matches `Exception` plus every subclass, with the dispatch chain
-expanded once per class id.
+The expected class ids for each catch arm come from a
+precomputed **subclass-closure table** — the transitive
+`extends` set of every class, built once after type resolution.
+`catch (Exception e)` therefore matches `Exception` plus every
+subclass, with the dispatch chain expanded once per class id.
 
 The closure is computed once after the type table is finalised
-(O(N² classes), one walk), so per-catch dispatch is one O(1)
-HashMap lookup.
+(`O(N²)` over the class count, single walk), so per-catch
+dispatch is one `O(1)` table lookup at compile time and a chain
+of compares at run time.
 
 ## Runtime ABI symbols
 
-All names live in `axle_common::abi::symbol` — codegen never
-types them as string literals.
+Every symbol name below is a stable runtime ABI constant — the
+compiler never types them as inline string literals.
 
-| Constant | Symbol | Role |
-|---|---|---|
-| `THROW` | `axle_throw` | Public throw entry point. The Rust-internal handler is `__axle_throw` (`THROW_INTERNAL`) ; the public façade calls into it. |
-| `NATIVE_THROW` | `axle_native_throw` | `(class_name_ptr, message_ptr)` shape — called from `#[axle_native]` Rust code ; the runtime resolves `class_name → class_id` and hands off to `__axle_throw`. |
-| `HAS_EXCEPTION` | `axle_has_exception` | `i1` poll, emitted after every call inside a may-throw function. |
-| `TAKE_EXCEPTION` | `axle_take_exception` | Consume the thread-local exception slot ; returns the `ptr` payload. |
-| `REGISTER_EXCEPTION_CLASS` | `axle_register_exception_class` | Emitted at `main`'s prologue for every user-visible exception class. |
+| Symbol | Role |
+|---|---|
+| `__axle_throw` | `(value_ptr, class_id)` — stashes the payload in the thread-local exception slot and returns. Setjmp/longjmp-backed today (polling MVP). |
+| `axle_native_throw` | `(class_name_ptr, message_ptr)` shape — called from Rust-side native code. The runtime resolves `class_name → class_id` and hands off to `__axle_throw`. |
+| `axle_has_exception` | `i1` poll, emitted after every call inside a may-throw function. |
+| `axle_take_exception` | Consume the thread-local exception slot ; returns the `ptr` payload. |
+| `axle_register_exception_class` | Emitted at `main`'s prologue for every user-visible exception class. |
 
 There is no `axle_is_subclass` or `axle_get_exception_class_id`
-runtime helper. The static class id is known to sema and stamped
-into the IR directly ; the dispatch chain is a plain `i32 ==
-expected_id` compare.
+runtime helper. Every class id is known at compile time and
+stamped into the IR directly ; the dispatch chain is a plain
+`i32 == expected_id` compare.
 
 ## See also
 
 - [Reading compiler errors](../language/errors.md) — the user
   side of compile-time exception checking.
-- [Recipes/error-handling](../recipes/error-handling.md) — the
+- [Recipes → Error handling](../recipes/error-handling.md) — the
   patterns Axle programmers actually write.
+- [Under the hood overview](./README.md) — index of all
+  internals pages.
+- [Concept index](../concept-index.md) — every exception
+  concept on one page.

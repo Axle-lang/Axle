@@ -368,3 +368,4 @@ writes.
 - [Multithreading basics](./multithreading.md) — `spawn` / `await`
 - [`Shared<T>` reference counting](../language/shared.md) — lifetime
 - [`std/concurrent` reference](../stdlib/reference/concurrent.md) — full API
+- [Concept index](../concept-index.md) — every concurrency primitive cross-linked

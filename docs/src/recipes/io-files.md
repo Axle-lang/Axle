@@ -366,4 +366,5 @@ For files larger than RAM, switch to chunked / line-by-line reads.
 
 - [`std/io` reference](../stdlib/reference/io.md) — full API
 - [Error handling](./error-handling.md) — `IOException` family
-- [Strings & text](./strings-text.md) — for parsing what you read
+- [Strings and text](./strings-text.md) — for parsing what you read
+- [Concept index](../concept-index.md) — every I/O concept cross-linked

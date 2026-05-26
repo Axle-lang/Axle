@@ -23,7 +23,7 @@ fn main() : i32 {
 # Native assembly
 ./target/release/axle build hello.axle -O 2 --emit asm -o hello.s
 
-# AST / HIR debug dump (provisional `{:#?}` shape)
+# Intermediate-representation debug dumps (provisional shape)
 ./target/release/axle build hello.axle --emit hir -o hello.hir
 ./target/release/axle build hello.axle --emit ast -o hello.ast
 ```
@@ -58,3 +58,14 @@ at the call site, no per-type variant name.
 `ArrayList` lives in `std::collections` — see the
 [API reference](./stdlib/reference/collections.md) for the
 complete method list.
+
+## See also
+
+- [Language tour](./language/tour.md) — the surface syntax in
+  one pass.
+- [Memory model](./language/memory.md) — what `new T(...)`
+  actually does.
+- [Recipes](./recipes/README.md) — task-oriented examples
+  (collections, I/O, multithreading, …).
+- [Concept index](./concept-index.md) — every concept on one
+  page with a link to where it's documented.

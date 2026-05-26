@@ -150,8 +150,8 @@ class AtomicInteger {
 }
 
 /// 64-bit atomic counter. Same shape as `AtomicInteger`; different
-/// width. CAS / exchange variants land when codegen lowers them
-/// fully — for now `set` plus `incrementAndGet` cover the
+/// width. Compare-and-swap / exchange variants are queued for a
+/// follow-up — for now `set` plus `incrementAndGet` cover the
 /// monotonic-counter use case.
 class AtomicLong {
     handle : i64,

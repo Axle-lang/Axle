@@ -74,45 +74,71 @@ boundary.
 
 ## When the dispatch runs
 
-`__axle_simd_init` is called from generated `main` as one of the
-first prologue statements — **but only when the program actually
-uses SIMD**. Sema's `vector_builtin::make_vec_call` flips
-`HirProgram::uses_simd` the first time it lowers a `VectorBuiltin`
-call ; codegen's `functions::main_prologue::emit_simd_init` consults
-the flag. Binaries that never touch SIMD emit zero
-`__axle_simd_init` references in the IR — they don't pay the ~80
-cycles of `cpuid` probing or the 16 atomic stores.
+`__axle_simd_init` is called from the generated `main` as one of
+the first prologue statements — **but only when the program
+actually uses SIMD**. The compiler tracks whether any vector
+builtin appears in the program and emits the init call exactly
+when it does. Binaries that never touch SIMD never reference
+`__axle_simd_init` in the produced IR — they don't pay the ~80
+cycles of `cpuid` probing or the 16 atomic stores at startup.
 
-## Layout in the source tree
+## What an FMA call looks like in the emitted IR
 
-| Concern | Location |
-|---|---|
-| CPU detection | `crates/axle_runtime/src/simd_dispatch/cpu_features.rs` |
-| FMA kernels + trampoline | `crates/axle_runtime/src/simd_dispatch/fma.rs` |
-| Reduce kernels + trampolines | `crates/axle_runtime/src/simd_dispatch/reduce.rs` |
-| Public `__axle_simd_init` entry | `crates/axle_runtime/src/simd_dispatch/mod.rs` |
-| Codegen call-site lowering | `crates/axle_codegen/src/hir_codegen/vector_builtin/` |
-| Sema dispatch | `crates/axle_sema/src/hir_builder/expr/dispatch/calls/vector_builtin/` |
-| HIR variant | `axle_hir::HirCallTarget::VectorBuiltin { shape, op }` |
-| `(elem, lanes)` wrapper | `axle_hir::VectorShape` |
-| Symbol-name factories | `axle_common::abi::symbol::simd_fma_symbol / simd_reduce_symbol` |
-| Init-gate flag | `axle_hir::HirProgram::uses_simd` (flipped by sema) |
+When the compiler lowers `f32x8.fma(a, b, c)`, the produced LLVM
+IR is:
 
-Each kernel file uses a `define_*_shape!` macro to collapse the
-4-shape duplication ; adding a new lane shape is one macro invocation
-(~10 lines) plus an arm in the `pick`/`install` table.
+```llvm
+%a_ptr   = alloca <8 x float>
+%b_ptr   = alloca <8 x float>
+%c_ptr   = alloca <8 x float>
+%out_ptr = alloca <8 x float>
+store <8 x float> %a, ptr %a_ptr
+store <8 x float> %b, ptr %b_ptr
+store <8 x float> %c, ptr %c_ptr
+call void @__axle_simd_fma_f32x8(ptr %a_ptr, ptr %b_ptr,
+                                 ptr %c_ptr, ptr %out_ptr)
+%result = load <8 x float>, ptr %out_ptr
+```
+
+The four allocas land in the entry block ; LLVM's `mem2reg` and
+`SROA` passes typically erase three of them (the inputs) when the
+operands originate from SSA values that don't need a memory
+roundtrip — the trampoline ABI demands pointer args but the
+compile-time cost on the caller side is minimal.
+
+Reductions follow the same shape with one input slot plus a
+scalar-sized output slot.
 
 ## What's not multi-versioned
 
-`Splat`, `LiteralConstruct`, `Load`, `Store`, `Select`, and `Shuffle`
-are pure LLVM IR ops — they don't have CPU-specific intrinsics that
-would benefit from runtime dispatch. They emit inline through
-`axle_codegen::hir_codegen::vector_builtin/{splat,memory,blend}.rs`,
-and LLVM's target-feature-aware legaliser picks the right instruction
-sequence at compile time. Same applies to FMA and reductions for
-shapes that aren't in the dispatch table today (`f32x16`, integer
-reductions) — they get the inline `llvm.fma.*` / `llvm.vector.reduce.*`
-intrinsic and rely on the compile-time `target-features` baseline.
+`splat`, the literal-list constructor, `load`, `store`, `select`,
+`shuffle`, `eq`, and `movemask` are pure LLVM vector IR ops —
+they don't have CPU-specific intrinsics that would benefit from
+runtime dispatch. They emit inline, and LLVM's target-feature
+legaliser picks the right instruction sequence at compile time.
+
+The same path applies to FMA and reductions for shapes that
+aren't in the dispatch table today (`f32x16`, integer
+reductions) — they get the inline LLVM vector intrinsic and rely
+on the compile-time `target-features` baseline.
+
+## Why pointers instead of register-passed vectors
+
+x86-64 SysV passes `__m256` in YMM registers; Windows x64 passes
+it as a hidden pointer. Two different ABIs to maintain per
+kernel. The pointer-based ABI is identical on every target — and
+each operand is already in a stack slot (the user's
+`let v : f64x4 = …;` lowers to one), so the spill is paid for by
+the source-level binding, not by the call boundary.
+
+## Adding a new dispatched shape
+
+Adding a new lane shape to the runtime dispatch is intentionally
+mechanical: declare the kernel variants (baseline + the higher
+tiers you target), wire them into the install table, and tell
+the compiler that this shape now has a runtime kernel. Every
+remaining piece — symbol naming, init gating, call-site
+lowering — is shared with the existing shapes.
 
 ## See also
 
@@ -121,3 +147,7 @@ intrinsic and rely on the compile-time `target-features` baseline.
 - [Inlining and tail calls](./inlining-and-tail-calls.md) — same
   philosophy of "compile-time decision, no per-call dispatch
   overhead" applied to non-SIMD call sites.
+- [Under the hood overview](./README.md) — index of all
+  internals pages.
+- [Concept index](../concept-index.md) — every SIMD concept on
+  one page.

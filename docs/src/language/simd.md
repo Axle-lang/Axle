@@ -59,21 +59,41 @@ The full method set, with the receiver implied as `Tx<L>` (e.g.
 | Method | Signature | Description |
 |---|---|---|
 | `splat(v)` | `(elem) → Tx<L>` | broadcast scalar to every lane |
-| `load(buf, i)` | `(elem[], i64) → Tx<L>` | typed `<NxT>` load at `&buf[i]` |
-| `store(buf, i, v)` | `(elem[], i64, Tx<L>) → void` | typed store at `&buf[i]` |
+| `load(buf, i)` | `(elem[], i64) → Tx<L>` | typed `<NxT>` load at `&buf[i]`, alignment 1 |
+| `store(buf, i, v)` | `(elem[], i64, Tx<L>) → void` | typed store at `&buf[i]`, alignment 1 |
 | `fma(a, b, c)` | `(Tx<L>, Tx<L>, Tx<L>) → Tx<L>` | fused multiply-add ; float lanes only |
 | `sum(v)` | `(Tx<L>) → elem` | horizontal sum |
 | `max(v)` | `(Tx<L>) → elem` | horizontal max |
 | `min(v)` | `(Tx<L>) → elem` | horizontal min |
 | `select(mask, a, b)` | `(iWxL, Tx<L>, Tx<L>) → Tx<L>` | masked blend — `iW` matches `elem`'s bit-width |
 | `shuffle(v, idx)` | `(Tx<L>, i32[L]) → Tx<L>` | permute lanes by a compile-time index array |
+| `eq(a, b)` | `(Tx<L>, Tx<L>) → Tx<L>` | lane-wise equality — result carries `-1` (all-bits-set) in matching lanes, `0` elsewhere |
+| `movemask(v)` | `(Tx<L>) → i32` | pack each lane's MSB into the low `lanes` bits of an `i32` ; integer lanes today |
 
-Arithmetic operators `+`, `-`, `*`, `/` work directly between two
-vectors of the same shape :
+Every method takes the receiver as the **vector type name**, not an
+instance — `f32x8.sum(v)`, not `v.sum()`. The instance form is on
+the roadmap.
+
+The `eq` + `movemask` pair is the canonical SwissTable probe
+shape :
+
+```axle
+// Locate any matching key in a 16-lane group with one branch.
+let group : i32x4 = i32x4.load(keys, base);
+let mask  : i32x4 = i32x4.eq(group, target);
+let bits  : i32   = i32x4.movemask(mask);
+// `bits` is now a 4-bit set of matching lanes — feed it into a
+// trailing-zero scan to read the matching slot.
+```
+
+Arithmetic operators `+`, `-`, `*`, `/`, `%` work directly between
+two vectors of the same shape :
 
 ```axle
 let c : f32x8 = a + b;       // elementwise add
 let d : f32x8 = a * b;       // elementwise mul
+let r : f32x8 = a % b;       // elementwise IEEE remainder
+let q : i32x4 = u % v;       // signed integer remainder per lane
 ```
 
 Both operands must have identical `(elem, lanes)` — no implicit
@@ -218,4 +238,11 @@ isn't disrupted.
 ## See also
 
 - [Annotations reference](./annotations.md) — every `@…`
-  annotation the parser recognises.
+  annotation the compiler recognises.
+- [Memory model](./memory.md) — the storage tiers vector
+  buffers sit in.
+- [Under the hood → SIMD CPU dispatch](../internals/simd-cpu-dispatch.md)
+  — how the runtime picks AVX2+FMA vs SSE2 at startup, with
+  no per-call overhead.
+- [Concept index](../concept-index.md) — every SIMD operation
+  on one page.

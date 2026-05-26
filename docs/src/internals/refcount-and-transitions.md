@@ -4,14 +4,11 @@
 actually allocated, how the atomics are ordered, and how the
 explicit `Shared.wrap` / `Shared.try_unwrap` transitions lower.
 
-> **Status.** The HIR variants (`ShareOwned` / `TryUnwrapShared`)
-> are wired and sema dispatches `Shared.wrap(...)` /
-> `Shared.try_unwrap(...)` onto them. The codegen lowering
-> described below is the planned shape ; today it surfaces as
-> `CodegenError::Unsupported` (the inkwell emission of the
-> memcpy + atomic dance is the open follow-up). User code that
-> calls these methods compiles through sema and trips on the
-> codegen error.
+> **Status.** The two transitions are recognised at the call site
+> today, but the code-emission step (the `memcpy` + atomic
+> ordering dance described below) is the open follow-up. User
+> code that calls them compiles through type-checking and then
+> surfaces an "unsupported feature" error at emit time.
 
 ## Header layout
 
@@ -25,40 +22,59 @@ Every `Shared<T>` allocation is a single contiguous block :
 │  │ strong cnt  │ payload sz │ │                              │
 │  └─────────────┴────────────┘ │                              │
 └───────────────────────────────┴──────────────────────────────┘
-^ axle_shared_alloc returns this address
-                                ^ codegen GEPs through the header
-                                  to reach the payload
+^ the shared allocator returns this address
+                                ^ the compiler steps past the
+                                  header to reach the payload
 ```
 
-The `payload size` slot lets `axle_shared_free(ptr)` reconstruct
-the exact `Layout` Rust's `dealloc` needs — no size threading
+The `payload size` slot lets the matching `free` reconstruct the
+exact `Layout` Rust's `dealloc` needs — no size threading
 required from the call site.
 
 ## Atomic ordering
 
+The refcount is a single `AtomicU64`. Every operation uses an
+explicit ordering — never `SeqCst`, never `Relaxed` for the
+counter itself.
+
 | Op | Order | Why |
 |---|---|---|
-| Init (`axle_shared_alloc`) | `Release` store of `1` | First observer of the freshly published pointer sees the initialised header |
-| `inc` (clone, `fetch_add`) | `AcqRel` | Strict enough to interlock with the speculative `Release` dec used by `try_unwrap` |
-| `dec` (drop, count > 1) | `Release` `fetch_sub` | Publishes the dropper's writes ; pairs with the last-drop fence |
-| `dec` (last drop, count == 1) | `Acquire` `fence` after the `Release` `fetch_sub` | The destructor about to run must observe every write any prior holder made |
+| Init (shared allocator returns) | `Release` store of `1` | First observer of the freshly published pointer sees the initialised header (the matching `Acquire` happens implicitly on every load that follows the publishing store) |
+| `inc` (clone) | `AcqRel` `fetch_add(1)` | Strict enough to interlock with the speculative `Release` dec used by `try_unwrap` — the cloner publishes its writes through the inc and synchronises with whatever the speculator's dec published |
+| `dec` (drop, count > 1) | `Release` `fetch_sub(1)` | Publishes the dropper's writes ; pairs with the last-drop fence so the eventual destructor sees them |
+| `dec` (last drop, count == 1) | `Acquire` `fence` after the `Release` `fetch_sub` | The destructor about to run must observe every write any prior holder made — even on cores that haven't seen the dec yet |
 
-The drop side mirrors `Rust`'s `Arc<T>` exactly. The clone side
+The drop side mirrors Rust's `Arc<T>` exactly. The clone side
 diverges : `Arc::clone` uses `Relaxed` plus the abort-on-overflow
-branch, while the Axle refcount uses `AcqRel` so the speculative
+branch, while Axle's refcount uses `AcqRel` so the speculative
 dec in `Shared.try_unwrap` doesn't have to lift cloners' ordering
 to enforce the happens-before chain.
 
 The Acquire fence on the last drop is load-bearing : it
 guarantees the destructor sees the fields' final values, not stale
-cached copies on another core.
+cached copies on another core. Without it, a final write made by
+a holder on one core could still be in that core's store buffer
+when the destructor on another core runs — UB by way of stale
+reads.
+
+The implementation uses `fetch_sub` + branch-on-prev-value rather
+than a CAS loop : it's cheaper on every architecture we target
+(one atomic op vs a retry loop), and the rarely-taken last-drop
+branch is colder than the common `count > 1` path.
 
 ## Overflow
 
-Reaching `u64::MAX` calls `abort()`. The alternative —
-wrap-to-zero — would cause the next decrement to free a still-live
-object. A program with > 2⁶⁴ live references to one object is
-already broken ; aborting is the safer failure mode.
+The `inc` path checks the post-increment value and calls
+`std::process::abort()` if it just rolled over from `u64::MAX` to
+`0`. The alternative — silent wrap — would cause the next
+decrement to bring a still-live object to refcount zero and free
+it. A program with > 2⁶⁴ live references to one object is
+already broken ; aborting is the safer failure mode. The check
+costs one compare + a never-taken branch in the steady state,
+both perfectly predicted.
+
+`Arc<T>` in Rust's stdlib makes the same trade-off (saturate +
+abort), so the per-clone overhead is identical.
 
 ## `Shared.wrap(own T)` lowering — planned
 
@@ -67,19 +83,17 @@ let owned : own Cache = new Cache();
 let s     : Shared<Cache> = Shared.wrap(owned);
 ```
 
-The planned codegen sequence :
+The planned emission sequence :
 
-1. `axle_shared_alloc(sizeof Cache)` — fresh refcount header
-   (count = 1) + uninitialised payload.
+1. Call the shared allocator for `sizeof Cache` — fresh refcount
+   header (count = 1) + uninitialised payload.
 2. `memcpy` from `owned` into the new payload slot.
 3. `libc::free(owned)` to release the original owned cell.
 4. Return the `Shared<Cache>` pointer.
 
-The source binding is consumed at sema time (`own` semantics) —
+The source binding is consumed at compile time (`own` semantics) —
 no scope-exit cleanup runs on it later. The class identity is
-preserved bit-for-bit ; no constructor is re-invoked. Today the
-emit lands as `CodegenError::Unsupported` ; the wire-up is the
-open follow-up.
+preserved bit-for-bit ; no constructor is re-invoked.
 
 ## `Shared.try_unwrap(Shared<T>)` lowering — planned
 
@@ -87,23 +101,19 @@ open follow-up.
 let owned : own Cache? = Shared.try_unwrap(s);
 ```
 
-The planned codegen speculatively decrements the refcount and
+The planned emission speculatively decrements the refcount and
 branches on the post-dec value :
 
 - **`old_count == 1`** (last reference) → the dec succeeded
-  unconditionally. Codegen `malloc`s a fresh owned cell, memcpy's
-  the payload, frees the shared cell via `axle_shared_free`, and
-  returns `Nullable::Some(own T)`.
+  unconditionally. Emit a fresh owned allocation, `memcpy` the
+  payload, free the shared cell, and return `Some(own T)`.
 - **`old_count > 1`** → re-increment to undo the speculative dec.
-  Returns `Nullable::None`. Other holders' `Shared<T>` references
-  stay valid.
+  Return `None`. Other holders' `Shared<T>` references stay
+  valid.
 
 The atomic dec is the same `Release`-ordered op as any drop. The
 re-increment on the `> 1` branch uses `AcqRel` to match the
 clone-side ordering.
-
-Same `CodegenError::Unsupported` status as `wrap` ; sema sees the
-shape, codegen wiring is pending.
 
 ## See also
 
@@ -111,3 +121,7 @@ shape, codegen wiring is pending.
   user-facing API and lifecycle.
 - [Memory model](../language/memory.md) — when the compiler picks
   shared vs heap vs arena.
+- [Under the hood overview](./README.md) — index of all
+  internals pages.
+- [Concept index](../concept-index.md) — every shared-memory
+  concept on one page.

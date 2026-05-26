@@ -10,8 +10,7 @@ Knowing them up front makes the messages much easier to scan.
 2. **Every error carries a hint.** The next line tells you the
    concrete fix.
 3. **Always with source context.** A snippet of your code with
-   coloured arrows pointing at the relevant span — rendered via
-   [ariadne](https://crates.io/crates/ariadne).
+   coloured arrows pointing at the relevant span.
 4. **One root cause = one message.** The compiler suppresses
    cascading downstream errors so you only fix one thing at a
    time.
@@ -63,9 +62,16 @@ The catalogue is organised by concern, not by phase:
 |----------------|-----------------------------------------------------------------------------------|
 | `E0001`–`E0021` | Typing, shape, naming, arity, unreachable code, missing `super(...)`, compile-time arithmetic overflow / division by zero |
 | `E0280`–`E0282` | Ownership declaration (`own` consumed twice, `mut` never mutated, refcount coercion) |
-| `E0290`–`E0295` | SIMD and bounds analysis (compile-time index out of bounds, vec type misuse)      |
-| `E0501`–`E0508` | Ownership flow lattice (use-after-move, double-move, move-out-of-borrow, …)       |
-| `E0509`–`E0510` | Concurrency (`spawn` capturing a local borrow, …)                                 |
+| `E0293`–`E0294` | Bounds analysis (compile-time index out of bounds, negative index)                |
+| `E0501`–`E0508` | Ownership flow lattice (use-after-move, double-move, move-out-of-borrow, refcount imbalance, …) |
+| `E0509`–`E0510` | Concurrency (`spawn` capturing a local borrow, double `await`)                    |
+| `E0511`         | Closeable local went out of scope without a visible `close()`                     |
+| `E0517`         | `for … of` iterable that isn't a `Range<T>`                                       |
+| `E0520`–`E0522` | `Shared::wrap` / `try_unwrap` transitions on a non-unique or borrowed source      |
+| `E0526`         | Dynamic-array alias whose origin can't be resolved                                |
+| `E0700`–`E0706` | Unimplemented language features (lambda, `async { }` expression, try-with-resources, `unset(x)`, nested types, unresolved imports, globals) |
+| `E0710`–`E0713` | `spawn` dispatch — ABI mismatch, stdlib handle method, handle constructor, non-supported call shape |
+| `E0714`–`E0718` | SIMD vector method dispatch — unknown method, wrong arity, wrong arg type, literal lane mismatch, FMA on integer lanes |
 | `W01xx`         | Warnings (non-blocking)                                                           |
 
 The full per-code catalogue is maintained alongside the compiler
@@ -80,3 +86,18 @@ actionable, that's a bug — report it on the project tracker
 with the source snippet, the exact compiler version
 (`axle --version`), and what you expected. The error UX is
 considered a feature, not an afterthought.
+
+## See also
+
+- [Language tour](./tour.md) — the surface syntax most
+  diagnostics point at.
+- [Memory model](./memory.md) — ownership rules behind the
+  E0501–E0508 family.
+- [`Shared<T>` reference counting](./shared.md) — the lifecycle
+  rules that produce refcount-imbalance diagnostics.
+- [SIMD and auto-vectorisation](./simd.md) — the E0714–E0718
+  vector-method dispatch errors in context.
+- [Recipes → Error handling](../recipes/error-handling.md) —
+  patterns Axle programmers actually write.
+- [Concept index](../concept-index.md) — every error-code range
+  cross-linked to where it's documented.

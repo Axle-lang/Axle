@@ -34,3 +34,18 @@ will tell you if you miss one.
 Most examples don't show error handling for `IOException` /
 `IndexOutOfBoundsException` etc. ; in real code, propagate or
 catch them per [error-handling.md](./error-handling.md).
+
+## See also
+
+- [Language tour](../language/tour.md) — the syntax these
+  recipes assume.
+- [Conventions](../language/conventions.md) — naming, file
+  layout, when to use which ownership mode.
+- [Memory model](../language/memory.md) — how `new T(...)` is
+  routed to stack / arena / heap / shared.
+- [`Shared<T>` reference counting](../language/shared.md) —
+  the refcount lifecycle behind the multithreading recipes.
+- [Standard library overview](../stdlib/overview.md) — the
+  module map every recipe pulls from.
+- [Concept index](../concept-index.md) — every concept on one
+  page with a link to where it's documented.

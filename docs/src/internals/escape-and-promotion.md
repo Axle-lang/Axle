@@ -6,31 +6,41 @@ time, that's not the heap.
 
 ## Two-pass system
 
-A pass in sema's HIR builder examines every `HeapAlloc` /
-`ArenaAlloc` / `MallocArray` site and asks two questions :
+A dedicated analysis examines every allocation site and asks two
+questions :
 
 1. **Does the value leave its declaring function ?** If no →
-   rewrite to `alloca` (stack allocation). The frame pop reclaims
-   the storage ; no `malloc` ever runs.
+   rewrite to a stack slot in the entry frame. The frame pop
+   reclaims the storage ; no `malloc` ever runs. This pass — the
+   stack promoter — runs first because it produces the smallest
+   IR shape for every other pass downstream.
 2. **Does it leave the request scope ?** If no but it leaves the
-   declaring fn → route to the per-function **arena**. The
-   `axle_arena_reset` at function exit releases every object
-   allocated under the same scope in one chunk-recycling step.
+   declaring fn → route to the per-function **arena**. A single
+   reset at function exit releases every object allocated in
+   that scope in `O(chunks)` time, regardless of how many
+   allocations happened in between. The arena pass walks the
+   alloc-dependency graph (constructor args, struct fields,
+   array elements, field writes through a local receiver) so an
+   alloc whose only escape paths terminate in scope-only
+   positions (local field writes, transient temporaries) is
+   still promoted — the dependency closure is what answers
+   "does this *transitively* outlive the frame".
 
 Allocations that fail both checks (returned, thrown, stored into
 a field of an escaping object, passed to a function that retains
-them) stay on the heap — `libc::malloc` for owned bindings,
-`axle_shared_alloc` for `Shared<T>`.
+them, spawned across a thread boundary) stay on the heap — plain
+`malloc` for owned bindings, the shared allocator (with its
+16-byte refcount header) for `Shared<T>`.
 
 ## What counts as "escape"
 
 - Returned from the function.
 - Stored into a field of a value that itself escapes.
 - Thrown from the function.
-- Assigned through an `Index` / `Deref` / `Field` lvalue whose
+- Assigned through an index, deref, or field write whose
   receiver escapes.
 - Passed to a callee whose parameter signature doesn't promise
-  non-retention (callee captures into its own escape set).
+  non-retention (the callee captures into its own escape set).
 
 The two-pass system is conservative — when in doubt, it stays on
 the heap. False positives (would have been safe to stack-promote,
@@ -42,52 +52,62 @@ the rules err strictly.
 
 Classes with a **user-declared destructor** stay off the arena.
 The arena release is a bulk reset — running per-object dtors
-during reset would defeat the performance model. Sema routes them
-to heap or shared instead.
+during reset would defeat the performance model. Such classes
+are routed to heap or shared instead.
 
 Stdlib **handle classes** (registry-backed integer handles like
-`Mutex`, `BoundedChannel`, `ThreadPoolExecutor`) also bypass the
-arena : the handle integer is registered with a separate
-thread-local table that owns the actual Rust state.
+`ReentrantLock`, `BoundedChannel`, `ThreadPoolExecutor`) also
+bypass the arena : the handle integer is registered with a
+separate thread-local table that owns the actual underlying
+state.
 
-## Routing strategy stamped on the HIR
+## The eight routing strategies
 
-Once sema has picked the tier, it stamps a variant on the HIR
-node :
+Once the analysis has picked the tier, every allocation in the
+program is tagged with one of these strategies. The decision is
+made once at compile time; the code emitter mechanically picks
+the matching call shape and never re-inspects allocation sizes,
+types, or escape state.
 
-```
-HirAllocStrategy {
-    StackAlloca,       // alloca [N x T] in the entry block
-    LibcCalloc,        // calloc — zero-initialised
-    HugeCalloc,        // mmap + MADV_HUGEPAGE + zero-fill
-    LibcMalloc,        // libc malloc
-    HugeAlloc,         // mmap + MADV_HUGEPAGE, no zero-fill
-    ArenaBump,         // inline bump pointer
-    SharedAlloc,       // axle_shared_alloc (16-byte refcount header)
-    StdlibFfiHandle,   // __axle_stdlib_<Class>_new(args) → i32 handle
-}
-```
+| Strategy | When it's picked | What gets emitted |
+|---|---|---|
+| **Stack** | Constant-count `T[N]` (or `new T(...)`) below the stack-size threshold whose receiver provably doesn't escape its frame | A single `alloca [N x T]` in the function's entry block plus an optional zero-init memset |
+| **`calloc`** | Constant-count, both `count` and `sizeof(T)` known at compile time, product below the huge-page threshold, and the buffer is read before being fully overwritten | `libc::calloc(count, size)` — zero-fill in one call |
+| **Huge `calloc`** | Same as `calloc` but the total allocation is ≥ 2 MiB | `__axle_runtime_huge_calloc(count, size)` — `mmap` + `MADV_HUGEPAGE` + zero-fill |
+| **`malloc`** | Dynamic-count `malloc<T>(n)`, or constant-count above the stack threshold but below huge-page, **or** any allocation where a later analysis (`uninit_alloc`) proved the buffer is fully overwritten before the first read | `libc::malloc(N)` — uninitialised |
+| **Huge `malloc`** | Allocation ≥ 2 MiB with the zero-init proven unnecessary | `__axle_runtime_huge_alloc(size)` — `mmap` + `MADV_HUGEPAGE`, no zero-fill |
+| **Arena bump** | `new T(...)` that escapes the local but not the per-function arena scope, and the class has no user-declared destructor | Inline bump pointer in the per-function arena (`axle_arena_allocate(size)`) |
+| **Shared allocator** | `new shared T(...)` (or any `Shared<T>` binding) | `axle_shared_alloc(size)` — 16-byte refcount header + 16-aligned payload |
+| **Stdlib FFI handle** | `new ClassName(args)` on a stdlib handle class (`ReentrantLock`, `BoundedChannel`, `ThreadPoolExecutor`, …) | `__axle_stdlib_<Class>_new(args)` — returns an `i32` handle into a thread-local registry; no `malloc` runs on the Axle side |
 
-Codegen reads the variant and emits the matching call — it never
-re-inspects the allocation shape, never re-evaluates the size
-threshold. Decisions live in sema ; codegen is a transcriber.
+The most conservative strategy (`malloc`) is the default — it's
+always correct, never always fastest. Every other strategy is an
+upgrade applied when the analysis can prove the upgrade is safe.
 
 ## Bookend behaviour you can rely on
 
 - Every `let x = new T(...)` whose receiver provably doesn't
-  escape becomes a stack alloca. Tight loops allocate at zero
-  runtime cost.
+  escape becomes a stack slot. Tight loops allocate at zero
+  runtime cost — the slot is materialised once at the function
+  entry block and overwritten in place on each iteration.
 - Every arena-eligible allocation is freed deterministically at
-  function return. Peak arena RSS for a loop body whose
-  allocations don't escape the iteration stays bounded by **one
-  iteration's footprint** — the compiler emits
-  `axle_arena_mark()` / `axle_arena_reset_to_mark()` around the
-  body when it proves non-escape.
+  function return through a single `axle_arena_reset()` call
+  emitted on every return path (including unwind / throw exits).
+  Peak arena RSS for a loop body whose allocations don't escape
+  the iteration stays bounded by **one iteration's footprint** —
+  the compiler wraps the body with `axle_arena_mark()` /
+  `axle_arena_reset_to_mark(mark)` when it proves non-escape, so
+  the per-iteration allocations are reclaimed at the loop back-edge
+  rather than at function exit.
 - Heap allocations above ~2 MiB route through the runtime's
   huge-page allocator (`mmap` + `MADV_HUGEPAGE`) instead of plain
-  `malloc`. The threshold is one constant in
-  `axle_common::limits`, shared by sema's decision and the
-  runtime's allocator.
+  `malloc`. The compile-time decision and the runtime allocator
+  share the same threshold constant, so they can't drift.
+- The `Shared<T>` 16-byte refcount header is allocated
+  contiguously with its payload (one allocation, not two), so a
+  shared object behaves like a plain pointer through the rest of
+  the pipeline — header offsets are baked into the access
+  patterns at compile time.
 
 ## See also
 
@@ -95,3 +115,7 @@ threshold. Decisions live in sema ; codegen is a transcriber.
   rules and `defer`.
 - [Loop and idiom rewrites](./loop-and-idiom-rewrites.md) — the
   other rewrite passes that touch allocations.
+- [Under the hood overview](./README.md) — index of all internals
+  pages.
+- [Concept index](../concept-index.md) — every memory concept on
+  one page.

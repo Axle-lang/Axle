@@ -79,7 +79,7 @@ callers.
 
 ## When to use which storage tier
 
-Axle has four allocation tiers picked by sema's escape analysis :
+Axle has four allocation tiers picked automatically by the compiler's escape analysis :
 
 | Tier | When the compiler picks it | When you write it explicitly |
 |---|---|---|
@@ -329,8 +329,11 @@ Conventions :
 
 ## See also
 
-- [Language tour](./tour.md) — the syntax reference
-- [Memory model](./memory.md) — escape analysis + tiers
-- [`Shared<T>` reference counting](./shared.md) — refcount lifecycle
-- [Reading compiler errors](./errors.md) — diagnostic format
-- [Recipes](../recipes/README.md) — task-oriented examples
+- [Language tour](./tour.md) — the syntax reference.
+- [Memory model](./memory.md) — escape analysis + tiers.
+- [`Shared<T>` reference counting](./shared.md) — refcount
+  lifecycle.
+- [Reading compiler errors](./errors.md) — diagnostic format.
+- [Recipes](../recipes/README.md) — task-oriented examples.
+- [Concept index](../concept-index.md) — every concept on one
+  page.

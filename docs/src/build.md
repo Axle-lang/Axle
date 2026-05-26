@@ -82,7 +82,14 @@ keeps your pipeline green.
 - The CLI subcommands are the same whether you installed via apt
   or built from source — see
   [Install → CLI subcommands](./install.md#cli-subcommands).
-- The compiler's internal architecture (sema passes, codegen
-  lowering, runtime ABI) is documented inside the repository,
-  alongside the source. That documentation is contributor-only
-  and not surfaced in this book.
+- The compiler's internal architecture (the analyses it runs and
+  the lowering it performs) is summarised user-side in
+  [Under the hood](./internals/README.md).
+
+## See also
+
+- [Install the compiler](./install.md) — the apt / Docker path
+  for everyday use.
+- [Hello, Axle](./hello.md) — your first end-to-end build.
+- [Concept index](./concept-index.md) — every Axle concept on
+  one page.

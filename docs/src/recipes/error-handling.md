@@ -44,8 +44,9 @@ fn divide(a : i32, b : i32) : i32 throws ArithmeticException {
 }
 ```
 
-The `throws` clause is **required** : sema rejects any `throw`
-inside a body whose signature doesn't list a compatible type.
+The `throws` clause is **required** : the compiler rejects any
+`throw` inside a body whose signature doesn't list a compatible
+type.
 
 ## Propagating
 
@@ -227,7 +228,7 @@ fn pick(map : HashMap<string, i32>) : i32 throws NoSuchElementException {
 }
 ```
 
-The compiler can't elide the `throws` declaration (sema sees the
+The compiler can't elide the `throws` declaration (it sees the
 `get` call statically), but at runtime the exception never fires.
 
 ## When **to** use exceptions
@@ -344,3 +345,4 @@ boundary that turns any failure into a 500 / error log.
 - [Reading compiler errors](../language/errors.md) — diagnostic format
 - [`std/lang` reference](../stdlib/reference/lang.md) — exception class details
 - [Conventions § Error handling](../language/conventions.md) — style guide
+- [Concept index](../concept-index.md) — every exception concept cross-linked

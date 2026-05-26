@@ -93,12 +93,11 @@ fn norm(xs : ptr<f64>, n : i64) : f64 {
 }
 ```
 
-> **Status.** The `unsafe { }` block is recognised by the parser
-> and lowers to a plain block today — sema-level enforcement (raw
-> deref outside `unsafe` → diagnostic) is the in-flight follow-up.
-> Use the block as the documented convention ; it'll start
-> rejecting wrong-context derefs in a future release without
-> changing your code.
+> **Status.** Today the `unsafe { }` block lowers to a plain
+> block — the rejection of raw derefs outside `unsafe` is the
+> in-flight follow-up. Use the block as the documented
+> convention ; it'll start rejecting wrong-context derefs in a
+> future release without changing your code.
 
 ## `static fn` — namespace-style class members
 
@@ -116,8 +115,8 @@ let ok : boolean = StringUtil.isAscii("hello");
 
 Useful for free helpers that conceptually belong to a class. The
 call form is `ClassName.method(args)` — same dot syntax as for
-instance methods, but no receiver is synthesised. The codegen
-side maps it to a free function in the class's namespace.
+instance methods, but no receiver is synthesised. The compiler
+emits it as a free function in the class's namespace.
 
 Static methods are the recommended home for FFI wrappers that
 want to live next to a domain class :
@@ -163,3 +162,5 @@ when you need the raw FFI shape (e.g. for benchmarking).
 - [Language tour](./tour.md) — the broader surface syntax.
 - [Conventions](./conventions.md) — when to bridge to C vs stay
   in Axle.
+- [Concept index](../concept-index.md) — `native fn`, `ptr<T>`,
+  `unsafe { ... }`, and `static fn` cross-linked.

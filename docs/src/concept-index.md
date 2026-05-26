@@ -1,0 +1,134 @@
+# Concept index
+
+Every Axle keyword, type, annotation, and runtime guarantee on
+one page — with a link to the chapter that documents it. Use
+this when you know the concept name but don't remember which
+section covers it.
+
+## Keywords and syntax
+
+| Keyword / construct | Documented in |
+|---|---|
+| `let` (mutable binding) | [Language tour → Variables](./language/tour.md#variables) |
+| `const` (immutable binding) | [Language tour → Variables](./language/tour.md#variables) |
+| `fn` (free function) | [Language tour → Top-level declarations](./language/tour.md#top-level-declarations) |
+| `class` / `interface` / `enum` | [Language tour → Top-level declarations](./language/tour.md#top-level-declarations) · [OOP recipe](./recipes/oop.md) |
+| `constructor` / `destructor` | [`Shared<T>` → Destructors](./language/shared.md#destructors) |
+| `static fn` (namespace-style method) | [FFI → static fn](./language/ffi.md#static-fn--namespace-style-class-members) |
+| `if` / `else if` / `while` / `do-while` / `for` / `match` | [Language tour → Control flow](./language/tour.md#control-flow) |
+| `break` / `continue` | [Language tour → Control flow](./language/tour.md#control-flow) |
+| `try` / `catch` / `throw` / `throws` | [Language tour → Exceptions](./language/tour.md#exceptions) · [Error handling recipe](./recipes/error-handling.md) |
+| `defer` | [Language tour → Deferred cleanup](./language/tour.md#deferred-cleanup) · [Memory model → defer](./language/memory.md#defer-for-ad-hoc-cleanup) |
+| `spawn` / `await` / `Future<T>` | [Language tour → Concurrency](./language/tour.md#concurrency) · [Multithreading recipe](./recipes/multithreading.md) |
+| `synchronized` block | [Conventions → Concurrency idioms](./language/conventions.md#concurrency-idioms) · [Concurrency primitives](./recipes/concurrency-primitives.md) |
+| `use` (module import) | [Language tour → Modules and imports](./language/tour.md#modules-and-imports) · [Conventions → Modules and use](./language/conventions.md#modules-and-use) |
+| `native fn` | [FFI → native fn](./language/ffi.md#native-fn--link_name) |
+| `unsafe { ... }` block | [FFI → unsafe blocks](./language/ffi.md#unsafe----blocks) |
+| `new T(...)` | [Memory model](./language/memory.md) |
+| `new shared T(...)` | [`Shared<T>` → Allocating](./language/shared.md#allocating-a-sharedt) |
+
+## Parameter prefixes
+
+| Prefix | Meaning | Where |
+|---|---|---|
+| (none — borrowed) | Read-only reference; cannot escape the call | [Memory model → Ownership keywords](./language/memory.md#ownership-keywords-on-parameters) |
+| `mut` | Mutable in place; ownership stays with caller | [Memory model → Ownership keywords](./language/memory.md#ownership-keywords-on-parameters) |
+| `own` | Consumes the value; caller can't use it after | [Memory model → Ownership keywords](./language/memory.md#ownership-keywords-on-parameters) |
+
+## Types
+
+| Type | Documented in |
+|---|---|
+| Primitives (`i8`–`i64`, `f32`/`f64`, `boolean`, `char`, `string`, `void`) | [Language tour → Primitive types](./language/tour.md#primitive-types) |
+| `T[N]` (fixed-size array) | [Language tour → Primitive types](./language/tour.md#primitive-types) |
+| `T[]` (dynamic array) | [Language tour → Primitive types](./language/tour.md#primitive-types) · [Collections recipe](./recipes/collections.md) |
+| `Shared<T>` (refcounted) | [`Shared<T>` reference counting](./language/shared.md) |
+| `Future<T>` (spawn result) | [Multithreading recipe](./recipes/multithreading.md) |
+| `ptr<T>` / `ptr` (raw pointers) | [FFI → ptr](./language/ffi.md#ptrt-and-ptr) |
+| Vector types `f32x8`, `i32x4`, … | [SIMD → Vector types](./language/simd.md#vector-types) |
+| `T?` (nullable) | [Language tour → Variables](./language/tour.md#variables) · [`Shared<T>` → Transitions](./language/shared.md#owned--shared-transitions) |
+
+## Annotations
+
+| Annotation | Effect | Where |
+|---|---|---|
+| `@vectorize` / `@vectorize(width: N)` / `@vectorize(disable)` | Enable / pin / disable loop vectorisation | [SIMD → Auto-vectorisation](./language/simd.md#auto-vectorisation) · [Annotations](./language/annotations.md#vectorize) |
+| `@unroll(N)` | Pin loop unroll factor | [SIMD → @unroll](./language/simd.md#unrolln) · [Annotations](./language/annotations.md#unrolln) |
+| `@link_name("symbol")` | Pin C-side symbol name for `native fn` | [FFI → native fn + @link_name](./language/ffi.md#native-fn--link_name) · [Annotations](./language/annotations.md#link_namesymbol) |
+
+## Memory tiers
+
+| Tier | When the compiler picks it | Documented in |
+|---|---|---|
+| **Stack** | Provably non-escaping `new T(...)` | [Memory model → Four tiers](./language/memory.md#the-four-tiers) |
+| **Arena** | Escapes its scope but not the function | [Memory model → Four tiers](./language/memory.md#the-four-tiers) |
+| **Heap (owned)** | Escapes the function with a single owner | [Memory model → Four tiers](./language/memory.md#the-four-tiers) |
+| **Shared** (opt-in) | You wrote `new shared T(...)` or the binding type is `Shared<T>` | [`Shared<T>`](./language/shared.md) |
+
+## SIMD operations
+
+| Operation | Surface form | Where |
+|---|---|---|
+| Broadcast scalar to all lanes | `Tx<L>.splat(v)` | [SIMD → Operations](./language/simd.md#operations) |
+| Literal-list constructor | `Tx<L>(v0, v1, …)` | [SIMD → Construction](./language/simd.md#construction) |
+| Typed load / store | `Tx<L>.load(buf, i)` / `Tx<L>.store(buf, i, v)` | [SIMD → Operations](./language/simd.md#operations) |
+| Fused multiply-add | `Tx<L>.fma(a, b, c)` | [SIMD → Operations](./language/simd.md#operations) |
+| Horizontal reductions | `Tx<L>.sum(v)` / `.max(v)` / `.min(v)` | [SIMD → Operations](./language/simd.md#operations) |
+| Masked blend | `Tx<L>.select(mask, a, b)` | [SIMD → Operations](./language/simd.md#operations) |
+| Lane permutation | `Tx<L>.shuffle(v, indices)` | [SIMD → Operations](./language/simd.md#operations) |
+| Lane equality | `Tx<L>.eq(a, b)` | [SIMD → Operations](./language/simd.md#operations) |
+| Movemask | `Tx<L>.movemask(v)` | [SIMD → Operations](./language/simd.md#operations) |
+| Vector arithmetic | `a + b`, `a - b`, `a * b`, `a / b`, `a % b` | [SIMD → Operations](./language/simd.md#operations) |
+
+## Standard library — by topic
+
+| Topic | Module(s) | Recipe |
+|---|---|---|
+| Lists / maps / sets | [`std/collections`](./stdlib/reference/collections.md) | [Collections](./recipes/collections.md) |
+| Exception classes | [`std/lang`](./stdlib/reference/lang.md) | [Error handling](./recipes/error-handling.md) |
+| Math + PRNG | [`std/numeric/math`](./stdlib/reference/numeric_math.md), [`std/numeric/random`](./stdlib/reference/numeric_random.md) | [Numeric and time](./recipes/numeric-time.md) |
+| Time / date / sleep | [`std/time`](./stdlib/reference/time.md), [`std/time/datetime`](./stdlib/reference/time_datetime.md) | [Numeric and time](./recipes/numeric-time.md) |
+| Strings, parsing, JSON, regex, hashing | [`std/text`](./stdlib/reference/text.md) and submodules | [Strings and text](./recipes/strings-text.md) |
+| File I/O, paths | [`std/io`](./stdlib/reference/io.md), [`std/io/path`](./stdlib/reference/io_path.md) | [Files and I/O](./recipes/io-files.md) |
+| TCP / UDP / DNS | [`std/net`](./stdlib/reference/net.md), [`std/net/dns`](./stdlib/reference/net_dns.md) | — |
+| Process, env, sysinfo, args, log | [`std/system`](./stdlib/reference/system.md) and submodules | [CLI tools and system](./recipes/cli-system.md) |
+| Mutex / atomics / channels | [`std/concurrent`](./stdlib/reference/concurrent.md) | [Concurrency primitives](./recipes/concurrency-primitives.md) |
+| libc FFI helpers (`sqrt`, `malloc`, …) | [`std/ffi/libc/math`](./stdlib/reference/ffi_libc_math.md), [`std/ffi/libc/mem`](./stdlib/reference/ffi_libc_mem.md) | [FFI](./language/ffi.md) |
+| `Console` typed I/O | [`std/lang`](./stdlib/reference/lang.md) | every recipe uses it |
+
+## Error code ranges
+
+| Range | Concern | Where |
+|---|---|---|
+| `E0001`–`E0021` | Typing, shape, naming, arity, unreachable code | [Reading compiler errors](./language/errors.md#code-ranges) |
+| `E0280`–`E0282` | Ownership declaration | [Reading compiler errors](./language/errors.md#code-ranges) |
+| `E0293`–`E0294` | Bounds analysis | [Reading compiler errors](./language/errors.md#code-ranges) |
+| `E0501`–`E0508` | Ownership flow lattice (use-after-move, refcount imbalance) | [Reading compiler errors](./language/errors.md#code-ranges) |
+| `E0509`–`E0510` | Concurrency (`spawn` borrow, double `await`) | [Reading compiler errors](./language/errors.md#code-ranges) |
+| `E0511` | `Closeable` local without `close()` | [Reading compiler errors](./language/errors.md#code-ranges) |
+| `E0517` | `for … of` non-`Range<T>` iterable | [Reading compiler errors](./language/errors.md#code-ranges) |
+| `E0520`–`E0522` | `Shared::wrap` / `try_unwrap` transitions | [Reading compiler errors](./language/errors.md#code-ranges) |
+| `E0526` | Dynamic-array alias origin unresolved | [Reading compiler errors](./language/errors.md#code-ranges) |
+| `E0700`–`E0706` | Unimplemented features (lambda, async, try-with-resources, unset, nested types, …) | [Reading compiler errors](./language/errors.md#code-ranges) |
+| `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](./language/errors.md#code-ranges) |
+| `E0714`–`E0718` | SIMD method dispatch | [SIMD → Errors](./language/simd.md#errors-you-might-see) |
+
+## Compiler optimisations
+
+The "Under the hood" section explains what the compiler does
+to your code without changing its observable behaviour:
+
+| Optimisation | Where |
+|---|---|
+| Escape analysis (stack / arena promotion) | [Escape analysis and promotion](./internals/escape-and-promotion.md) |
+| `memset` / `memcpy` loop recognition, `abs` idiom, peepholes, dead-code elimination | [Loop and idiom rewrites](./internals/loop-and-idiom-rewrites.md) |
+| Inline decisions + tail-call detection | [Inlining and tail calls](./internals/inlining-and-tail-calls.md) |
+| `Shared<T>` header, atomic ordering, `wrap` / `try_unwrap` | [Refcount and transitions](./internals/refcount-and-transitions.md) |
+| `throw` / `catch` dispatch model | [Exception dispatch](./internals/exception-dispatch.md) |
+| CPU-level multi-versioning for FMA / reductions | [SIMD CPU dispatch](./internals/simd-cpu-dispatch.md) |
+
+## See also
+
+- [Language tour](./language/tour.md) — every surface form in one pass
+- [Conventions](./language/conventions.md) — idiomatic Axle
+- [Recipes](./recipes/README.md) — patterns by task

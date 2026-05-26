@@ -80,7 +80,7 @@ let p : Shared<Cell> = new shared Cell(42);  // type written explicitly
 ```
 
 You can drop the annotation when the right-hand side is itself a
-`new shared` — sema infers `Shared<T>` from the allocation. You
+`new shared` — the type is inferred from the allocation. You
 must write the annotation when:
 
 - the binding gets its value from somewhere other than a `new`
@@ -247,11 +247,10 @@ Both transitions preserve the object's identity bit-for-bit — no
 constructor re-runs, no fields are reinitialised. They are
 metadata moves, not deep copies.
 
-> **Status.** Sema recognises both calls and dispatches them onto
-> dedicated HIR variants ; the codegen lowering (memcpy + atomic
-> ordering dance) is the open follow-up. User code that calls them
-> compiles through sema and surfaces `CodegenError::Unsupported`
-> at emit time. See
+> **Status.** Both transitions are recognised at the call site
+> today, but the code-emission step is the open follow-up — user
+> code that calls them compiles through type-checking and then
+> surfaces an "unsupported feature" error at emit time. See
 > [Refcount and transitions](../internals/refcount-and-transitions.md)
 > for the planned shape.
 
@@ -370,3 +369,10 @@ default escape analysis is faster and just as correct.
 - [Reading compiler errors](./errors.md) — E0501–E0508 cover
   the move/use diagnostics that interact with `Shared<T>`
   bindings.
+- [Multithreading recipe](../recipes/multithreading.md) — the
+  primary user of `Shared<T>` across thread boundaries.
+- [Under the hood → Refcount and transitions](../internals/refcount-and-transitions.md)
+  — the 16-byte header, atomic ordering, and the planned
+  `Shared.wrap` / `try_unwrap` lowering.
+- [Concept index](../concept-index.md) — every shared-memory
+  concept cross-linked.

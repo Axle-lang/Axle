@@ -339,7 +339,7 @@ Most classes are heap-allocated (`new Foo(...)`). Reach for
 `Shared<T>` only when ownership genuinely needs to be shared :
 
 ```axle
-// Stack/heap (sema picks) — single owner, escapes via return.
+// Stack/heap (compiler picks) — single owner, escapes via return.
 fn makePoint(x : f64, y : f64) : Point {
     return new Point(x, y);
 }
@@ -426,4 +426,6 @@ equality, add an `equals(other : Point) : boolean` method.
 - [Language tour § Classes](../language/tour.md)
 - [`std/collections` reference](../stdlib/reference/collections.md) — generic class examples
 - [Error handling](./error-handling.md) — exception subclasses
-- [Memory patterns](./memory-patterns.md) — heap vs shared decisions
+- [Memory model](../language/memory.md) — heap vs shared decisions
+- [`Shared<T>` reference counting](../language/shared.md) — when to opt in
+- [Concept index](../concept-index.md) — every class-related concept on one page

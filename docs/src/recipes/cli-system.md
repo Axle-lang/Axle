@@ -355,4 +355,5 @@ if (cli::argHasOption("--config")) {
 - [`std/system/process`](../stdlib/reference/system_process.md) — pid / argv / chdir
 - [`std/system/log`](../stdlib/reference/system_log.md) — logging
 - [Error handling](./error-handling.md) — `IOException` patterns
-- [I/O and files](./io-files.md) — file ops to combine with paths
+- [Files and I/O](./io-files.md) — file ops to combine with paths
+- [Concept index](../concept-index.md) — every CLI / system concept cross-linked

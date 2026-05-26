@@ -27,6 +27,7 @@ let s : f64x4 = a + b;
 let p : f64x4 = a * b;
 let d : f64x4 = a - b;
 let q : f64x4 = a / b;
+let r : f64x4 = a % b;
 
 // Fused multiply-add (float lanes only — E0718 on integer lanes).
 let r : f64x4 = f64x4.fma(a, b, c);          // a * b + c

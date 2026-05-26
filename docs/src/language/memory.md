@@ -62,7 +62,7 @@ Only the *contract* differs:
 - **`mut`** allows in-place mutation but does not transfer
   ownership.
 - **`own`** consumes the value; using it after the call is a
-  sema error.
+  compile-time error.
 
 `Shared<T>` is a **type wrapper**, not a prefix — it has a real
 runtime cost (atomic refcount, 16-byte header). It composes with
@@ -77,25 +77,26 @@ and that's the rare opt-in case.
 
 ## What the compiler does for you
 
-The compiler chooses each allocation's tier from the source shape
-— you write `new T(...)` and the right one is picked. A separate
-chain of HIR-level rewrites turns hot loops into vector intrinsics
-and prunes arithmetic that LLVM would have folded anyway.
+The compiler chooses each allocation's tier from the source
+shape — you write `new T(...)` and the right one is picked. A
+separate chain of rewrites turns hot loops into single vector
+or `memcpy`-style operations and prunes arithmetic the optimiser
+would have folded anyway.
 
 Two outcomes you can rely on :
 
 - **`new T(...)` whose receiver never leaves the function is a
-  stack `alloca`.** No `malloc` ever runs for it.
-- **`for (i of 0..n) { dst[i] = byte; }`** lowers to
-  `@llvm.memset` ; **`{ dst[i] = src[i]; }`** between distinct
-  buffers lowers to `@llvm.memcpy`. You write the loop, the
-  compiler writes the intrinsic.
+  stack slot.** No `malloc` ever runs for it.
+- **`for (i of 0..n) { dst[i] = byte; }`** lowers to a single
+  `memset` ; **`{ dst[i] = src[i]; }`** between distinct
+  buffers lowers to `memcpy`. You write the loop, the compiler
+  emits the intrinsic.
 
-The full mechanism — escape analysis, the loop / idiom rewriter,
-the arithmetic peepholes — lives in [Under the hood](../internals/README.md).
-You don't need to know it to write Axle code ; it's there when
-you want to know **why** a particular allocation went where it
-did.
+The full mechanism — escape analysis, the loop and idiom
+rewriter, the arithmetic peepholes — is documented in
+[Under the hood](../internals/README.md). You don't need to read
+it to write Axle code ; it's there when you want to know **why**
+a particular allocation went where it did.
 
 ---
 
@@ -122,8 +123,8 @@ These properties hold for every program ; no user opt-in.
 - **Unhandled throws flush the arena** before `exit(1)` so
   Valgrind / ASAN don't report still-reachable chunks as leaks.
 
-Implementation details (chunk size, atomic ordering exactly which
-fence on which op, mmap flags) live in
+Implementation details (chunk size, exact atomic ordering on
+each refcount op, huge-page flags) live in
 [Under the hood](../internals/README.md).
 
 ---
@@ -174,7 +175,16 @@ first.
 
 ## See also
 
-- [Language tour](./tour.md) — surface syntax overview
-- [Reading compiler errors](./errors.md) — how diagnostics are rendered
-- [Standard library overview](../stdlib/overview.md) — what's in `std/`
-- [API reference](../stdlib/reference/README.md) — every public symbol
+- [Language tour](./tour.md) — surface syntax overview.
+- [`Shared<T>` reference counting](./shared.md) — the one
+  opt-in memory model.
+- [Conventions → When to use which storage tier](./conventions.md#when-to-use-which-storage-tier)
+  — idiomatic tier selection.
+- [Reading compiler errors](./errors.md) — how diagnostics are
+  rendered, including E0501–E0508 ownership-flow errors.
+- [Under the hood → Escape analysis and promotion](../internals/escape-and-promotion.md)
+  — the analysis that picks each tier.
+- [Standard library overview](../stdlib/overview.md) — what's
+  in `std/`.
+- [Concept index](../concept-index.md) — every memory concept
+  on one page.

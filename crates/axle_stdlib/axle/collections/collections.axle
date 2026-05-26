@@ -1,13 +1,8 @@
-/// Collections framework — generic List / Map / Set over the four
-/// ABI mono dimensions (`i32` / `i64` / `f64` / `string`).
-///
-/// Per-T monomorphisation: sema clones each method per
-/// instantiation and mangles FFI symbols through
-/// `axle_common::abi::stdlib_symbol::mangle_generic_method`. The
-/// Rust side ships one `#[axle_native]` symbol per mono dim — e.g.
-/// `__axle_stdlib_collections_ArrayList_i32_add`. See
-/// `native/collections/generic.rs` for the storage trait + macro
-/// fan-out.
+/// Collections framework — generic `List` / `Map` / `Set` over the
+/// four supported element kinds (`i32` / `i64` / `f64` / `string`).
+/// Each instantiation produces a fully-monomorphised method set, so
+/// `ArrayList<i32>` and `ArrayList<string>` carry no virtual
+/// dispatch and inline cleanly at call sites.
 
 // ============ INTERFACES (documentation today; functional once
 // interface dispatch lands) ============

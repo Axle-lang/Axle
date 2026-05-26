@@ -353,5 +353,6 @@ grows dynamically.
 ## See also
 
 - [`std/collections` reference](../stdlib/reference/collections.md)
-- [Strings & text](./strings-text.md) — `StringBuilder` is a related buffer type
-- [Memory patterns](./memory-patterns.md) — when collections go on shared / heap / arena
+- [Strings and text](./strings-text.md) — `StringBuilder` is a related buffer type
+- [Memory model](../language/memory.md) — when collections go on shared / heap / arena
+- [Concept index](../concept-index.md) — every collection type cross-linked

@@ -8,9 +8,9 @@ flavours :
   `do-while` loop. They influence how LLVM vectorises / unrolls
   the loop body. The parser rejects them anywhere else.
 - **Declaration annotations** — sit immediately above a `fn` /
-  `native fn` / `class` / `interface`. The parser collects them
-  into a generic list ; sema interprets the ones it understands
-  and reports unknown names as a warning.
+  `native fn` / `class` / `interface`. The compiler interprets
+  the ones it understands and reports unknown names as a
+  warning.
 
 ## Loop annotations
 
@@ -44,8 +44,8 @@ for (i of 0..n) { out[i] = a[i] * b[i]; }
 ```
 
 Pins the vector width. `N` must be a positive integer literal
-and `N ≤ max_lanes(target)` — sema rejects oversized requests
-at compile time. See [SIMD](./simd.md#vectorizewidth-n).
+and `N ≤ max_lanes(target)` — the compiler rejects oversized
+requests up front. See [SIMD](./simd.md#vectorizewidth-n).
 
 ### `@unroll(N)`
 
@@ -80,29 +80,22 @@ parser paths :
 
 | Name | Where the parser checks for it | Effect |
 |---|---|---|
-| `@noinline` | loop annotation slot | currently parsed but the codegen lowering for negative-inline-hint on loops is not yet wired ; today it has no observable effect |
+| `@noinline` | loop annotation slot | currently parsed but has no observable effect — negative-inline hints on loops are not yet wired |
 
 ## Unknown annotations
 
 Both declaration and loop annotation slots accept a free `@Name`
 or `@Name(args)`. Names the compiler doesn't understand are not a
-hard error — they're carried through to the AST and silently
-dropped. The intent is forwards-compatibility : adding `@cfg(...)`
-or `@deprecated` later won't require rewriting every existing
-source file.
-
-If you're adding a new annotation as a compiler contributor, the
-right places to wire it are :
-
-- `axle_parser::declarations::annotations::parse_annotations`
-  for the generic collector.
-- `axle_sema::hir_builder::function::*` for declaration-level
-  semantics.
-- `axle_parser::statements::mod::parse_annotated_loop_statement`
-  for loop-level (the loop path uses a tighter whitelist).
+hard error — they're carried through silently. The intent is
+forwards-compatibility : adding `@cfg(...)` or `@deprecated`
+later won't require rewriting every existing source file.
 
 ## See also
 
-- [Language tour](./tour.md)
-- [SIMD and auto-vectorisation](./simd.md)
-- [FFI — calling C from Axle](./ffi.md)
+- [Language tour](./tour.md) — surface syntax overview.
+- [SIMD and auto-vectorisation](./simd.md) — what `@vectorize`
+  and `@unroll` actually do.
+- [FFI — calling C from Axle](./ffi.md) — `@link_name` in
+  context.
+- [Concept index](../concept-index.md) — every annotation on
+  one page.

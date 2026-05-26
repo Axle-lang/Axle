@@ -318,3 +318,4 @@ survives the spawn.
 - [Concurrency primitives](./concurrency-primitives.md) — locks / channels / atomics
 - [Memory model](../language/memory.md) — tier selection + arena reset rules
 - [`std/concurrent` reference](../stdlib/reference/concurrent.md) — full API
+- [Concept index](../concept-index.md) — every threading concept cross-linked
