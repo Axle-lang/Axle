@@ -1,0 +1,126 @@
+{
+  "name": "axle-lang",
+  "displayName": "Axle",
+  "description": "Axle language support: syntax, diagnostics, hover, completion, goto-definition, references, rename, semantic highlighting, inlay hints.",
+  "version": "0.1.0",
+  "publisher": "axle-lang",
+  "repository": {
+    "type": "git",
+    "url": "https://gitlab.com/axle-lang/axle.git",
+    "directory": "editors/vscode"
+  },
+  "homepage": "https://gitlab.com/axle-lang/axle",
+  "bugs": {
+    "url": "https://gitlab.com/axle-lang/axle/-/issues"
+  },
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "engines": {
+    "vscode": "^1.78.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Linters"
+  ],
+  "keywords": [
+    "axle",
+    "language-server",
+    "lsp"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:axle",
+    "workspaceContains:**/*.axle"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "axle",
+        "aliases": [
+          "Axle",
+          "axle"
+        ],
+        "extensions": [
+          ".axle"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "axle",
+        "scopeName": "source.axle",
+        "path": "./syntaxes/axle.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "axle",
+        "path": "./snippets/axle.json"
+      }
+    ],
+    "configuration": {
+      "title": "Axle",
+      "properties": {
+        "axle.server.path": {
+          "type": "string",
+          "default": "axle-lsp",
+          "description": "Path to the axle-lsp binary. Defaults to looking up `axle-lsp` on PATH. Use an absolute path to point at a custom build (e.g. `target/release/axle-lsp` for compiler hackers)."
+        },
+        "axle.server.extraArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra command-line arguments to pass to axle-lsp."
+        },
+        "axle.server.env": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "markdownDescription": "Environment variables to set when spawning axle-lsp. Useful for `RUST_LOG` (e.g. `{ \"RUST_LOG\": \"axle_lsp=debug\" }`)."
+        },
+        "axle.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Trace LSP communication between VS Code and axle-lsp. Output goes to the 'Axle Language Server' channel."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "axle.restartServer",
+        "title": "Axle: Restart Language Server",
+        "category": "Axle"
+      },
+      {
+        "command": "axle.showServerLog",
+        "title": "Axle: Show Language Server Log",
+        "category": "Axle"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package --out axle-lang.vsix"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.78.0",
+    "@vscode/vsce": "^2.24.0",
+    "typescript": "^5.3.3"
+  }
+}

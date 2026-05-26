@@ -1,0 +1,9 @@
+node_modules/
+out/
+*.vsix
+.vscode-test/
+
+# Override the repo-root rule that ignores all `package-lock.json` —
+# the VS Code marketplace + reproducible vsce builds want the lockfile
+# committed for this package.
+!package-lock.json
