@@ -306,11 +306,11 @@ mod tests {
     #[test]
     fn min_f64x2_single_pair() {
         crate::simd_dispatch::__axle_simd_init();
-        let xs: [f64; 2] = [42.5, -3.14];
+        let xs: [f64; 2] = [42.5, -3.25];
         let mut lo = 0.0f64;
         unsafe {
             __axle_simd_reduce_fmin_f64x2(xs.as_ptr() as *const u8, &mut lo as *mut f64 as *mut u8);
         }
-        assert!((lo - -3.14).abs() < 1e-9);
+        assert!((lo - -3.25).abs() < 1e-9);
     }
 }
