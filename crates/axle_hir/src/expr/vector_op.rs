@@ -47,6 +47,35 @@ impl VectorElem {
         }
     }
 
+    /// Canonical source-level name of the lane scalar — `"i8"`,
+    /// `"f32"`, etc. Used by:
+    /// - sema diagnostics composing the `<elem>x<lanes>` form
+    ///   (`f32x8`, `i64x2`, …);
+    /// - codegen as the suffix tag for LLVM intrinsic mangling
+    ///   (`llvm.fma.v8f32`, `llvm.vector.reduce.fadd.v4f64`);
+    /// - the runtime SIMD-dispatch trampoline symbols
+    ///   (`__axle_simd_fma_f32x8`).
+    ///
+    /// Centralising this single mapping kills three downstream
+    /// duplicates that diverged independently — `elem_name`
+    /// (sema), `elem_symbol_tag` and `scalar_tag_for` (codegen).
+    pub fn name(self) -> &'static str {
+        match self {
+            VectorElem::I8 => "i8",
+            VectorElem::I16 => "i16",
+            VectorElem::I32 => "i32",
+            VectorElem::I64 => "i64",
+            VectorElem::F32 => "f32",
+            VectorElem::F64 => "f64",
+        }
+    }
+
+    /// Pretty user-facing vector type name — `"f32x8"`, `"i64x2"`.
+    /// Same content the spec uses in `.claude/docs/simd/`.
+    pub fn vec_type_name(self, lanes: u32) -> String {
+        format!("{}x{}", self.name(), lanes)
+    }
+
     /// `true` for `f32` / `f64`.
     pub fn is_float(self) -> bool {
         matches!(self, VectorElem::F32 | VectorElem::F64)

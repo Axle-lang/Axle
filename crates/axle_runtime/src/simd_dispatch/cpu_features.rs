@@ -32,66 +32,57 @@ pub enum CpuLevel {
 
 /// Probe the host CPU and return its microarchitecture level.
 ///
-/// On x86_64 this runs `cpuid` leaves 1, 7, and 7-sub-1 and walks
+/// On x86_64 this runs `cpuid` leaves 1 and 7 (sub-leaf 0) and walks
 /// the published feature bits. On every other architecture this is
 /// hard-coded to `Baseline`.
 ///
-/// The function is cheap (~20 cycles for `cpuid` * 3) but not free,
-/// so [`crate::simd_dispatch::__axle_simd_init`] caches the result
-/// in the dispatch tables and the kernels never call this directly.
+/// Cheap (~40 cycles for two `cpuid` reads) but not free, so
+/// [`crate::simd_dispatch::__axle_simd_init`] caches the result in
+/// the dispatch tables and the kernels never call this directly.
 #[cfg(target_arch = "x86_64")]
 pub fn detect() -> CpuLevel {
-    #[cfg(target_arch = "x86_64")]
-    {
-        use std::arch::x86_64::__cpuid;
+    use std::arch::x86_64::__cpuid;
 
-        // SSE2 is required by x86-64, so we start at `Baseline`
-        // without further probing.
-        let mut level = CpuLevel::Baseline;
+    // ── x86-64-v2 bits (leaf 1, ECX). ───────────────────────────────
+    const ECX_SSSE3: u32 = 1 << 9;
+    const ECX_SSE41: u32 = 1 << 19;
+    const ECX_SSE42: u32 = 1 << 20;
+    const ECX_POPCNT: u32 = 1 << 23;
+    const ECX_FMA: u32 = 1 << 12;
+    const ECX_AVX: u32 = 1 << 28;
+    const V2_MASK: u32 = ECX_SSSE3 | ECX_SSE41 | ECX_SSE42 | ECX_POPCNT;
 
-        // Leaf 1 — ECX/EDX feature bits common since Pentium 4.
-        // SAFETY: cpuid leaf 1 is universally supported on x86_64.
-        let leaf1 = __cpuid(1);
-        // SSSE3 (ECX bit 9), SSE4.1 (ECX bit 19), SSE4.2 (ECX bit 20),
-        // POPCNT (ECX bit 23). SSE3 (ECX bit 0) ships everywhere
-        // since Prescott so we don't gate on it separately.
-        let has_ssse3 = (leaf1.ecx >> 9) & 1 == 1;
-        let has_sse41 = (leaf1.ecx >> 19) & 1 == 1;
-        let has_sse42 = (leaf1.ecx >> 20) & 1 == 1;
-        let has_popcnt = (leaf1.ecx >> 23) & 1 == 1;
-        if has_ssse3 && has_sse41 && has_sse42 && has_popcnt {
-            level = CpuLevel::V2;
-        } else {
-            return level;
-        }
+    // ── x86-64-v3 + v4 bits (leaf 7, sub-leaf 0, EBX). ──────────────
+    const EBX_BMI1: u32 = 1 << 3;
+    const EBX_AVX2: u32 = 1 << 5;
+    const EBX_BMI2: u32 = 1 << 8;
+    const EBX_AVX512F: u32 = 1 << 16;
+    const EBX_AVX512DQ: u32 = 1 << 17;
+    const EBX_AVX512CD: u32 = 1 << 28;
+    const EBX_AVX512BW: u32 = 1 << 30;
+    const EBX_AVX512VL: u32 = 1 << 31;
+    const V4_MASK: u32 = EBX_AVX512F | EBX_AVX512DQ | EBX_AVX512CD | EBX_AVX512BW | EBX_AVX512VL;
 
-        // V3 requires AVX (ECX bit 28) + FMA (ECX bit 12) + ...
-        let has_avx = (leaf1.ecx >> 28) & 1 == 1;
-        let has_fma = (leaf1.ecx >> 12) & 1 == 1;
+    // SSE2 is mandated by x86-64 itself, so Baseline is always reached
+    // without probing. SSE3 (ECX bit 0) ships everywhere since Prescott
+    // and is not gated separately.
+    // SAFETY: cpuid leaf 1 is universally supported on x86_64.
+    let leaf1 = __cpuid(1);
+    if leaf1.ecx & V2_MASK != V2_MASK {
+        return CpuLevel::Baseline;
+    }
 
-        // Leaf 7 sub-leaf 0 — extended feature flags.
-        let leaf7 = __cpuid(7);
-        let has_avx2 = (leaf7.ebx >> 5) & 1 == 1;
-        let has_bmi1 = (leaf7.ebx >> 3) & 1 == 1;
-        let has_bmi2 = (leaf7.ebx >> 8) & 1 == 1;
-        if has_avx && has_avx2 && has_fma && has_bmi1 && has_bmi2 {
-            level = CpuLevel::V3;
-        } else {
-            return level;
-        }
+    let has_avx_and_fma = (leaf1.ecx & (ECX_AVX | ECX_FMA)) == (ECX_AVX | ECX_FMA);
+    let leaf7 = __cpuid(7);
+    let v3_ebx_mask = EBX_AVX2 | EBX_BMI1 | EBX_BMI2;
+    if !has_avx_and_fma || leaf7.ebx & v3_ebx_mask != v3_ebx_mask {
+        return CpuLevel::V2;
+    }
 
-        // V4 requires AVX-512 F (EBX bit 16), BW (EBX bit 30),
-        // CD (EBX bit 28), DQ (EBX bit 17), VL (EBX bit 31).
-        let has_avx512f = (leaf7.ebx >> 16) & 1 == 1;
-        let has_avx512dq = (leaf7.ebx >> 17) & 1 == 1;
-        let has_avx512cd = (leaf7.ebx >> 28) & 1 == 1;
-        let has_avx512bw = (leaf7.ebx >> 30) & 1 == 1;
-        let has_avx512vl = (leaf7.ebx >> 31) & 1 == 1;
-        if has_avx512f && has_avx512bw && has_avx512cd && has_avx512dq && has_avx512vl {
-            level = CpuLevel::V4;
-        }
-
-        level
+    if leaf7.ebx & V4_MASK == V4_MASK {
+        CpuLevel::V4
+    } else {
+        CpuLevel::V3
     }
 }
 

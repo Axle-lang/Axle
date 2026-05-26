@@ -83,10 +83,25 @@ pub const SIMD_LOAD_SET_ALIGNMENT_FAILED: &str =
 /// `VectorBuiltin` lowering reached codegen with an unsupported
 /// `(elem, op)` combination — sema's `vector_builtin` dispatch must
 /// have let it through. Every legal pair is enumerated in
-/// `axle_codegen::hir_codegen::vector_builtins`; new ops should add
+/// `axle_codegen::hir_codegen::vector_builtin`; new ops should add
 /// their lowering there rather than hit this branch.
 pub const VECTOR_BUILTIN_UNSUPPORTED_OP: &str =
     "vector_builtin: (elem, op) combination not yet lowered";
+
+/// `VectorBuiltin` reached codegen with the wrong number of args.
+/// Sema's `try_vector_method` enforces arity with E0715; if codegen
+/// sees a mismatch the check was bypassed (synthesised HIR site,
+/// likely).
+pub const VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA: &str =
+    "vector_builtin: arity mismatch leaked past sema E0715 check";
+
+/// Vector load / store `set_alignment(1)` was rejected by inkwell —
+/// would only happen if the underlying inkwell shape changed. The
+/// override is required because the user-level `f32x8.load(buf, i)`
+/// has no alignment contract on `&buf[i]`, so an aligned load risks
+/// a SIGSEGV on misaligned `i`.
+pub const VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED: &str =
+    "vector_builtin: set_alignment(1) rejected by inkwell";
 
 /// `VectorBuiltin` reduce/intrinsic call site produced no SSA value
 /// — the intrinsic was declared with a void return type or the

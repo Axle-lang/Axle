@@ -1,0 +1,89 @@
+//! Fused multiply-add lowering — float-only by the sema E0718 check.
+//!
+//! Two paths:
+//! - When the shape has a multi-versioned runtime kernel registered
+//!   in `axle_runtime::simd_dispatch::fma` (currently
+//!   f32x4/f32x8/f64x2/f64x4), emit a `call` to the pointer-ABI
+//!   trampoline `__axle_simd_fma_<elem>x<lanes>` so the runtime
+//!   CPU-feature probe picks AVX2 / FMA / AVX-512 transparently.
+//! - Otherwise, fall back to the inline `llvm.fma.vNfM` intrinsic
+//!   via [`crate::hir_codegen::simd::build_vec_fma`]. LLVM then
+//!   legalises per the compile-time `target-features` baseline.
+
+use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
+use axle_common::abi::symbol;
+use axle_hir::{HirExpr, VectorElem};
+use inkwell::types::VectorType;
+use inkwell::values::{BasicValueEnum, VectorValue};
+use inkwell::AddressSpace;
+
+pub(super) fn lower_fma<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem: VectorElem,
+    lanes: u32,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if args.len() != 3 {
+        return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
+    }
+    if !elem.is_float() {
+        return Err(internal_err(
+            msg::VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA,
+        ));
+    }
+    let vec_ty = vec_llvm_ty(cg, elem, lanes)?;
+    let a = cg.lower_expr(&args[0])?.into_vector_value();
+    let b = cg.lower_expr(&args[1])?.into_vector_value();
+    let c = cg.lower_expr(&args[2])?.into_vector_value();
+    if has_runtime_kernel(elem, lanes) {
+        emit_runtime_fma(cg, elem, lanes, vec_ty, a, b, c)
+    } else {
+        crate::hir_codegen::simd::build_vec_fma(&cg.mcg.module, &cg.mcg.builder, vec_ty, a, b, c)
+    }
+}
+
+/// Emit a call to `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)`.
+/// Allocates four `<lanes x elem>` slots on the entry block, spills
+/// the three input vectors, declares the runtime symbol lazily, and
+/// loads the result back. The alloca+spill is what the source-level
+/// `let v : f32x8 = …` already pays for; we just borrow its address
+/// instead of materialising a fresh memory roundtrip.
+fn emit_runtime_fma<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem: VectorElem,
+    lanes: u32,
+    vec_ty: VectorType<'ctx>,
+    a: VectorValue<'ctx>,
+    b: VectorValue<'ctx>,
+    c: VectorValue<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let builder = &cg.mcg.builder;
+    let a_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
+    let b_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
+    let c_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
+    let out_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
+    builder.build_store(a_ptr, a)?;
+    builder.build_store(b_ptr, b)?;
+    builder.build_store(c_ptr, c)?;
+
+    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let void_ty = cg.context.void_type();
+    let fn_ty = void_ty.fn_type(
+        &[ptr_ty.into(), ptr_ty.into(), ptr_ty.into(), ptr_ty.into()],
+        false,
+    );
+    let sym = symbol::simd_fma_symbol(elem.name(), lanes);
+    let f = cg.declare_runtime_fn(&sym, fn_ty);
+    let _ = cg.mcg.builder.build_call(
+        f,
+        &[a_ptr.into(), b_ptr.into(), c_ptr.into(), out_ptr.into()],
+        labels::LL_VEC_FMA,
+    )?;
+    let loaded = cg
+        .mcg
+        .builder
+        .build_load(vec_ty, out_ptr, labels::LL_VEC_FMA)?;
+    Ok(loaded)
+}

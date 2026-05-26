@@ -68,7 +68,7 @@ pub(crate) mod spill;
 pub(crate) mod stmt;
 pub(crate) mod termination;
 pub(crate) mod types;
-pub(crate) mod vector_builtins;
+pub(crate) mod vector_builtin;
 
 // Flattened re-exports of nested codegen submodules. Many call
 // sites in this crate reach lowerers through `super::<name>` rather

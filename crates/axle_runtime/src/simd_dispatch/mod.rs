@@ -35,13 +35,13 @@
 //!
 //! # Init sequencing
 //!
-//! [`init`] must run before any SIMD call site executes. The codegen
-//! emits a call to it as the first statement of `main`. Calling it
-//! more than once is safe — the dispatch table is idempotent under
-//! `Relaxed` stores because every variant of a given op produces the
-//! same observable result; the only thing that can change between
-//! redundant `init` calls is which kernel runs (and they're all
-//! equivalent up to runtime cost).
+//! [`__axle_simd_init`] must run before any SIMD call site executes.
+//! The codegen emits a call to it as the first statement of `main`
+//! (see `axle_codegen::hir_codegen::functions::main_prologue`).
+//! Calling it more than once is safe — the per-shape slot writes
+//! use `Ordering::Release` so any trampoline whose `Relaxed` load
+//! observes the new pointer also observes a fully-initialised
+//! kernel; redundant `init` calls rewrite the same pointer.
 //!
 //! # SAFETY
 //!
@@ -58,11 +58,14 @@ use cpu_features::CpuLevel;
 
 /// Initialise the SIMD dispatch tables for the current host. Called
 /// from generated `main` as its first statement — see
-/// `axle_codegen::hir_codegen::functions::main_prelude`.
+/// `axle_codegen::hir_codegen::functions::main_prologue::emit_simd_init`.
 ///
-/// Idempotent: re-running picks the same level and rewrites the same
-/// function pointers. `Relaxed` stores are sufficient because the
-/// resolved variants are functionally equivalent.
+/// Idempotent: every re-entry probes the host again, picks the same
+/// level, and rewrites the same per-shape function pointers. The
+/// per-slot `Ordering::Release` store on the install side pairs with
+/// `Ordering::Relaxed` loads in the trampolines, which is enough
+/// because the variant pool is functionally equivalent (every kernel
+/// emits the same lane-by-lane FMA / reduction result).
 #[no_mangle]
 pub extern "C" fn __axle_simd_init() {
     let level = cpu_features::detect();
@@ -70,8 +73,10 @@ pub extern "C" fn __axle_simd_init() {
     reduce::install(level);
 }
 
-/// Re-export the detected level so other runtime modules (logging,
-/// diagnostics) can show what the program is running on.
+/// Probe + return the detected level. Cheap (~60 cycles for three
+/// `cpuid` reads) so callers diagnosing dispatch shape can read it
+/// directly without going through the dispatch tables.
+#[allow(dead_code)] // Reserved for future `axle --simd-info` CLI.
 pub fn current_level() -> CpuLevel {
     cpu_features::detect()
 }
