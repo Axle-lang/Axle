@@ -72,11 +72,10 @@ pub struct PipelineOptions {
 fn stdlib_metadata() -> &'static StdlibMetadata {
     static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
-        let mut merged = bincode::deserialize::<StdlibMetadata>(axle_stdlib::STDLIB_METADATA)
-            .expect(
-                "stdlib_meta.bin embedded in this binary failed to deserialize. \
+        let mut merged = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA).expect(
+            "stdlib_meta.bin embedded in this binary failed to deserialize. \
                  The axle binary is corrupted — please reinstall.",
-            );
+        );
         // Empty `RUNTIME_METADATA` = "no runtime classes today" (the
         // documented pre-population state). But a *non-empty* blob
         // that fails to deserialize means the embedded bytes are
@@ -84,11 +83,10 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
         // blob above, so fail loudly rather than silently dropping
         // every runtime class.
         if !axle_runtime::RUNTIME_METADATA.is_empty() {
-            let runtime = bincode::deserialize::<StdlibMetadata>(axle_runtime::RUNTIME_METADATA)
-                .expect(
-                    "runtime_meta.bin embedded in this binary failed to deserialize. \
+            let runtime = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA).expect(
+                "runtime_meta.bin embedded in this binary failed to deserialize. \
                      The axle binary is corrupted — please reinstall.",
-                );
+            );
             let mut runtime_modules = runtime.modules;
             runtime_modules.extend(std::mem::take(&mut merged.modules));
             merged.modules = runtime_modules;

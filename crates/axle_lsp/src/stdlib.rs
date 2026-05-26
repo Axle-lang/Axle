@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 pub fn stdlib() -> &'static StdlibMetadata {
     static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
-        bincode::deserialize::<StdlibMetadata>(axle_stdlib::STDLIB_METADATA).expect(
+        StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA).expect(
             "stdlib_meta.bin embedded in axle-lsp failed to deserialize. \
              The binary is corrupted — please reinstall.",
         )

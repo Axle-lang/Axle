@@ -59,16 +59,15 @@ fn test_sema_all_samples() {
     // `analyze(...)` call produced an empty stdlib metadata and
     // every stdlib-class annotation surfaced `E0014 Undefined
     // type`.
-    let mut stdlib_meta: StdlibMetadata =
-        bincode::deserialize(axle_stdlib::STDLIB_METADATA).expect("stdlib_meta.bin must decode");
+    let mut stdlib_meta =
+        StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA).expect("stdlib_meta.bin must decode");
     // Mirror the CLI's merge so sema tests see the runtime
     // exception roots (`Throwable` / `Exception` / `Error`,
     // defined in `runtime/lang.axle`) — user-declared exception
     // subclasses (`MyError extends Exception { ... }`) need
     // them resolvable at class-declaration time.
     if !axle_runtime::RUNTIME_METADATA.is_empty() {
-        if let Ok(runtime) = bincode::deserialize::<StdlibMetadata>(axle_runtime::RUNTIME_METADATA)
-        {
+        if let Ok(runtime) = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA) {
             let mut modules = runtime.modules;
             modules.extend(std::mem::take(&mut stdlib_meta.modules));
             stdlib_meta.modules = modules;
@@ -83,55 +82,54 @@ fn test_sema_all_samples() {
     );
 
     for (name, path) in samples {
-        // Skip compile_fail — those are supposed to error.
-        if name.contains("compile_fail") {
+        // `compile_pass/*` must analyze cleanly; `compile_fail/*` must
+        // produce at least one diagnostic in lex / parse / sema. Any
+        // other folder (pending_features, problems, …) is skipped.
+        let expect_pass = if name.starts_with("compile_pass") {
+            true
+        } else if name.starts_with("compile_fail") {
+            false
+        } else {
             continue;
-        }
-        // Skip the legacy showcase folders (05_types/, 06_oop/,
-        // 07_advanced/, 08_modules/, pending_features/). They
-        // pre-date the HIR builder and haven't been maintained as
-        // the type system evolved — generics, atomic wrappers,
-        // nested classes, local imports, etc. The maintained corpus
-        // is `tests/samples/compile_pass/`; restrict sema checks to
-        // that directory.
-        if !name.starts_with("compile_pass") {
-            continue;
-        }
+        };
 
-        match fs::read_to_string(&path) {
-            Ok(source) => match tokenize(&source) {
-                Ok(tokens) => {
-                    let mut parser = Parser::new(tokens);
-                    match parser.parse_program() {
-                        Ok(program) => match analyze_with_opts(
-                            &program,
-                            AnalyzeOptions::with_stdlib(&stdlib_meta),
-                        ) {
-                            Ok(_) => {
-                                println!("✓ {}", name);
-                                passed += 1;
-                            }
-                            Err(errors) => {
-                                println!("✗ {} — {} semantic errors", name, errors.len());
-                                for err in &errors {
-                                    println!("    Error: {}", err.message);
-                                }
-                                failed.push(name);
-                            }
-                        },
-                        Err(e) => {
-                            println!("✗ {} — parser error: {}", name, e.message);
-                            failed.push(name);
-                        }
-                    }
-                }
-                Err(errors) => {
-                    println!("✗ {} — {} lexer errors", name, errors.len());
-                    failed.push(name);
-                }
-            },
+        let source = match fs::read_to_string(&path) {
+            Ok(s) => s,
             Err(e) => {
                 println!("✗ {} — IO error: {}", name, e);
+                failed.push(name);
+                continue;
+            }
+        };
+
+        let outcome: Result<(), String> = match tokenize(&source) {
+            Err(errors) => Err(format!("{} lexer errors", errors.len())),
+            Ok(tokens) => match Parser::new(tokens).parse_program() {
+                Err(e) => Err(format!("parser error: {}", e.message)),
+                Ok(program) => {
+                    match analyze_with_opts(&program, AnalyzeOptions::with_stdlib(&stdlib_meta)) {
+                        Ok(_) => Ok(()),
+                        Err(errors) => Err(format!("{} semantic errors", errors.len())),
+                    }
+                }
+            },
+        };
+
+        match (expect_pass, outcome) {
+            (true, Ok(())) => {
+                println!("✓ {}", name);
+                passed += 1;
+            }
+            (false, Err(_)) => {
+                println!("✓ {} (failed as expected)", name);
+                passed += 1;
+            }
+            (true, Err(reason)) => {
+                println!("✗ {} — {}", name, reason);
+                failed.push(name);
+            }
+            (false, Ok(())) => {
+                println!("✗ {} — expected failure but analyzed cleanly", name);
                 failed.push(name);
             }
         }

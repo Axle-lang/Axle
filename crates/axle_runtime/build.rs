@@ -286,7 +286,7 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
     let mut m = StdlibMetadata::empty();
     m.schema_version = CURRENT_SCHEMA_VERSION;
     m.modules = out_modules;
-    bincode::serialize(&m).map_err(|e| format!("serialize: {}", e))
+    m.encode().map_err(|e| format!("serialize: {}", e))
 }
 
 fn validate_axle(path: &std::path::Path) -> Result<(), String> {

@@ -25,10 +25,8 @@ fn stdlib_metadata() -> &'static axle_hir::stdlib_metadata::StdlibMetadata {
     use std::sync::OnceLock;
     static CELL: OnceLock<axle_hir::stdlib_metadata::StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
-        bincode::deserialize::<axle_hir::stdlib_metadata::StdlibMetadata>(
-            axle_stdlib::STDLIB_METADATA,
-        )
-        .expect("test harness: stdlib_meta.bin failed to deserialise")
+        axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
+            .expect("test harness: stdlib_meta.bin failed to deserialise")
     })
 }
 

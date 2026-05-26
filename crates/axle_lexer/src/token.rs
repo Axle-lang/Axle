@@ -4,7 +4,7 @@ use logos::Logos;
 /// Covers 80+ keywords, operators, literals, and punctuation.
 #[derive(Logos, Debug, Clone, PartialEq)]
 #[logos(skip r"[ \t\r\n]+")]
-#[logos(skip r"//[^\n]*")]
+#[logos(skip(r"//[^\n]*", allow_greedy = true))]
 #[logos(skip r"/\*([^*]|\*[^/])*\*/")]
 pub enum Token {
     // === KEYWORDS: DECLARATIONS ===
@@ -302,7 +302,7 @@ pub enum Token {
     CharLiteral(char),
 
     // === DOC COMMENTS ===
-    #[regex(r"///[^\n]*", crate::literals::parse_doc_comment)]
+    #[regex(r"///[^\n]*", crate::literals::parse_doc_comment, allow_greedy = true)]
     DocComment(String),
 
     // === IDENTIFIERS ===

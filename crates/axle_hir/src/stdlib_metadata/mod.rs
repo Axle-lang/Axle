@@ -9,8 +9,9 @@
 //! Design rules:
 //!
 //! - Every type in this module implements `Serialize + Deserialize`
-//!   via serde so a single `bincode::serialize` / `::deserialize`
-//!   round-trips the whole graph.
+//!   via serde so a single [`StdlibMetadata::encode`] /
+//!   [`StdlibMetadata::decode`] round-trips the whole graph through
+//!   bincode 2's serde adapter.
 //! - HIR types are mirrored as **shallow export structs** rather
 //!   than re-using the full `HirType` / `HirFunction` types — the
 //!   latter hold `Box<Self>` / `Vec<HirStmt>` trees that aren't
@@ -68,6 +69,19 @@ impl StdlibMetadata {
             internal_functions: HashMap::new(),
             class_index: OnceLock::new(),
         }
+    }
+
+    /// Serialize through bincode 2's serde adapter using the standard
+    /// (varint) config. The single source of truth for the wire format
+    /// — build scripts and consumers MUST go through this pair.
+    pub fn encode(&self) -> Result<Vec<u8>, bincode::error::EncodeError> {
+        bincode::serde::encode_to_vec(self, bincode::config::standard())
+    }
+
+    /// Deserialize a blob produced by [`Self::encode`]. Returns the
+    /// reconstructed value, discarding the trailing byte count.
+    pub fn decode(bytes: &[u8]) -> Result<Self, bincode::error::DecodeError> {
+        bincode::serde::decode_from_slice(bytes, bincode::config::standard()).map(|(v, _)| v)
     }
 
     /// Locate a function by its fully-qualified name. Returns
@@ -203,8 +217,8 @@ mod tests {
     #[test]
     fn roundtrips_through_bincode() {
         let original = fixture();
-        let bytes = bincode::serialize(&original).expect("serialize");
-        let restored: StdlibMetadata = bincode::deserialize(&bytes).expect("deserialize");
+        let bytes = original.encode().expect("serialize");
+        let restored = StdlibMetadata::decode(&bytes).expect("deserialize");
         assert_eq!(restored.modules.len(), 1);
         assert_eq!(restored.modules[0].path, "std/io");
         assert_eq!(
@@ -216,8 +230,8 @@ mod tests {
     #[test]
     fn roundtrip_preserves_interfaces() {
         let original = fixture();
-        let bytes = bincode::serialize(&original).expect("serialize");
-        let restored: StdlibMetadata = bincode::deserialize(&bytes).expect("deserialize");
+        let bytes = original.encode().expect("serialize");
+        let restored = StdlibMetadata::decode(&bytes).expect("deserialize");
         let runnable = restored
             .lookup_interface("std/io", "Runnable")
             .expect("Runnable survives roundtrip");

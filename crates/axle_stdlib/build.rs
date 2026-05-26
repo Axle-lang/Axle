@@ -247,7 +247,8 @@ fn emit_stdlib_artifacts(
     // Metadata — minimal but typed. Each module gets its function
     // names, flagged `is_native` where the FFI symbol is known.
     let metadata = metadata::build_stdlib_metadata(compiled, own_by_module);
-    let meta_bytes = bincode::serialize(&metadata)
+    let meta_bytes = metadata
+        .encode()
         .map_err(|e| BuildError(format!("serialize stdlib metadata: {}", e)))?;
     let meta_path = out_dir.join("stdlib_meta.bin");
     fs::write(&meta_path, &meta_bytes)
@@ -702,10 +703,7 @@ fn runtime_metadata() -> Option<&'static axle_hir::stdlib_metadata::StdlibMetada
         if axle_runtime::RUNTIME_METADATA.is_empty() {
             return None;
         }
-        bincode::deserialize::<axle_hir::stdlib_metadata::StdlibMetadata>(
-            axle_runtime::RUNTIME_METADATA,
-        )
-        .ok()
+        axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA).ok()
     })
     .as_ref()
 }

@@ -15,14 +15,13 @@ fn stdlib_metadata() -> &'static axle_hir::stdlib_metadata::StdlibMetadata {
     use std::sync::OnceLock;
     static CELL: OnceLock<axle_hir::stdlib_metadata::StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
-        let mut merged = bincode::deserialize::<axle_hir::stdlib_metadata::StdlibMetadata>(
-            axle_stdlib::STDLIB_METADATA,
-        )
-        .expect("test harness: stdlib_meta.bin failed to deserialise");
+        let mut merged =
+            axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
+                .expect("test harness: stdlib_meta.bin failed to deserialise");
         if !axle_runtime::RUNTIME_METADATA.is_empty() {
-            if let Ok(runtime) = bincode::deserialize::<axle_hir::stdlib_metadata::StdlibMetadata>(
-                axle_runtime::RUNTIME_METADATA,
-            ) {
+            if let Ok(runtime) =
+                axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA)
+            {
                 let mut modules = runtime.modules;
                 modules.extend(std::mem::take(&mut merged.modules));
                 merged.modules = modules;
