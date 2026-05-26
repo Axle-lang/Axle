@@ -14,7 +14,7 @@
 //! `end > cursor` and the lookup is complete.
 
 use axle_diagnostics::{SourceId, Span};
-use axle_hir::{
+use crate::{
     walk_hir_expr, walk_hir_program, walk_hir_stmt, HirExpr, HirNodeId, HirProgram, HirStmt,
     HirVisit,
 };
@@ -139,7 +139,7 @@ impl HirVisit for Collector {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{
+    use crate::{
         FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
         HirStmtKind, HirType,
     };
@@ -171,7 +171,7 @@ mod tests {
         let stmt = HirStmt::new(HirStmtKind::Return(Some(lit)), sp(src, 0, 8));
         let body = HirBlock::new(vec![stmt], sp(src, 0, 8));
         let f = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: crate::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             return_type: HirType::I32,
@@ -202,7 +202,7 @@ mod tests {
         let stmt = HirStmt::new(HirStmtKind::Return(Some(lit)), Span::new(0, 2));
         let body = HirBlock::new(vec![stmt], Span::new(0, 2));
         let f = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: crate::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             return_type: HirType::I32,

@@ -14,7 +14,8 @@ use axle_diagnostics::{SourceId, SourceMap};
 use axle_hir::HirProgram;
 use axle_lexer::{tokenize_with_source, LexError};
 use axle_parser::ParseError;
-use axle_sema::{span_index::SpanIndex, SemanticError};
+use axle_hir::span_index::SpanIndex;
+use axle_sema::SemanticError;
 use std::path::PathBuf;
 
 /// Successful analysis: HIR + span index ready for hover / goto-def.

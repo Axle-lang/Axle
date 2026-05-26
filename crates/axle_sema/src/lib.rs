@@ -18,7 +18,6 @@ pub mod hir_builder;
 pub mod hir_checks;
 pub mod hir_passes;
 pub mod pretty;
-pub mod span_index;
 
 #[cfg(test)]
 mod tests;
