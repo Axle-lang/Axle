@@ -42,27 +42,42 @@ See [`vec-types.md`](vec-types.md) for the full list of supported `(elem, lanes)
 
 ## Dispatch model
 
-Sema routes both forms through one HIR variant:
+Sema routes every surface form through one HIR variant carrying a single `VectorShape` (the `(elem, lanes)` wrapper defined in `axle_hir::expr::vector_op`) plus a `VectorOp` discriminant:
 
 ```rust
 HirCallTarget::VectorBuiltin {
-    elem: VectorElem,   // i8/i16/i32/i64/f32/f64
-    lanes: u32,         // 2 / 4 / 8 / 16
-    op:   VectorOp,     // Splat / Load / Store / Fma / Sum /
-                        // Max  / Min  / Select / Shuffle /
-                        // LiteralConstruct
+    shape: VectorShape,   // { elem: VectorElem, lanes: u32 }
+    op:    VectorOp,      // Splat / Load / Store / Fma / Sum /
+                          // Max  / Min  / Select / Shuffle /
+                          // LiteralConstruct
 }
 ```
 
+`VectorShape` exposes the helpers the rest of the pipeline reads from a single source of truth:
+
+- `shape.vec()` → matching `HirType::Vec`
+- `shape.name()` → user-facing `"f32x8"` spelling
+- `shape.matches_vec(&ty)` → equality probe used by sema validators
+- `shape.integer_mask()` → mask-vector shape (`f32xN ↔ i32xN`)
+
+`VectorOp` exposes the central op-name table so sema diagnostics and codegen runtime-symbol construction stop duplicating string literals:
+
+- `op.method_name()` → `"splat"`, `"fma"`, …
+- `op.reduce_op_tag()` → `Some("fadd"/"fmax"/"fmin")` for the three reductions
+- `op.has_side_effect()` → `true` only for `Store`
+- `op.requires_float()` → `true` only for `Fma`
+
 Detection at the call site:
 
-| Source | Sema entry | Module |
-|---|---|---|
-| `Tx<L>.method(args)` | `dispatch::calls::method_call` | `vector_builtin::try_vector_method` |
-| `Tx<L>(args...)` (literal-list) | `dispatch::calls::free_function::function_call` | `vector_builtin::try_vector_construct` |
-| `vec ⊕ vec` (arith) | `expr::binary::arith::check` | inline `is_numeric_or_deferred` + matching-shape rule |
+| Source | Sema entry |
+|---|---|
+| `Tx<L>.method(args)` | `vector_builtin::try_vector_method` (off `dispatch::calls::method_call`) |
+| `Tx<L>(args...)` (literal-list) | `vector_builtin::try_vector_construct` (off `dispatch::calls::function_call`) |
+| `vec ⊕ vec` (arith) | inline branch in `expr::binary::arith::check` |
 
-Lowering lives in `axle_codegen::hir_codegen::vector_builtins` — one helper per `VectorOp`, each going through the central `HirTypeMapper` to obtain the `<lanes x elem>` LLVM vector type.
+Lowering lives in `axle_codegen::hir_codegen::vector_builtin/` — one file per op family (`splat.rs`, `fma.rs`, `reduce.rs`, `memory.rs`, `blend.rs`), each going through the central `HirTypeMapper` to obtain the `<lanes x elem>` LLVM vector type.
+
+Sema flips `HirProgram::uses_simd = true` on every `make_vec_call`; codegen's `functions::main_prologue::emit_simd_init` consults the flag and skips the runtime CPU probe for binaries that never touch SIMD.
 
 ## CPU multi-versioning
 
@@ -71,13 +86,13 @@ Lowering lives in `axle_codegen::hir_codegen::vector_builtins` — one helper pe
 - `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)`
 - `__axle_simd_reduce_<op>_<elem>x<lanes>(in*, out*)`
 
-The trampolines live in `axle_runtime::simd_dispatch` (a folder, one submodule per kernel family). At process startup, generated `main` calls `__axle_simd_init()` which:
+The trampolines live in `axle_runtime::simd_dispatch` (a folder, one submodule per kernel family). When `HirProgram::uses_simd` is `true`, generated `main` calls `__axle_simd_init()` which:
 
 1. Probes the host CPU via `cpuid` (x86_64) or hard-codes `Baseline` (other arches).
 2. Picks the best variant per shape (e.g. AVX2+FMA `vfmadd231pd` on V3+ hosts, portable scalar fallback on V1/V2).
-3. Stores the function pointer in a `static AtomicPtr<()>` per shape.
+3. Stores the function pointer in a `static AtomicPtr<()>` per shape with `Ordering::Release` so the `Relaxed` load in each trampoline observes a fully-initialised kernel.
 
-Every subsequent SIMD call is one `relaxed` atomic load + indirect call (1-2 cycles, perfectly branch-predicted after warm-up). Same code path on Linux / Mac / Windows — no `ifunc` dependency.
+Every subsequent SIMD call is one `Relaxed` atomic load + indirect call (1-2 cycles, perfectly branch-predicted after warm-up). Same code path on Linux / Mac / Windows — no `ifunc` dependency.
 
 Other shapes (`f32x16`, integer reductions, …) fall back to inline `llvm.fma.*` / `llvm.vector.reduce.*` intrinsics, which LLVM legalises per the compile-time `target-features` baseline. The dispatch table grows over time as kernels are added — no codegen change needed.
 

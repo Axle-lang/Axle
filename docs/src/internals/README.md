@@ -26,3 +26,4 @@ deliver.
 | [Inlining and tail calls](./inlining-and-tail-calls.md) | When the compiler inlines a body, when it stamps the LLVM `tail` qualifier |
 | [Refcount and transitions](./refcount-and-transitions.md) | `Shared<T>` header layout, atomic ordering, `Shared::wrap` / `try_unwrap` lowering |
 | [Exception dispatch](./exception-dispatch.md) | `throw` / `catch` polling MVP, post-call check, subclass closure |
+| [SIMD CPU dispatch](./simd-cpu-dispatch.md) | How the same binary picks AVX2+FMA on a Haswell host and SSE2 fallback on Westmere, with no per-call overhead |

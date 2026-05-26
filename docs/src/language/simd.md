@@ -1,22 +1,136 @@
 # SIMD and auto-vectorisation
 
-Axle's SIMD story has two surfaces : **annotations** that influence
-how LLVM vectorises loops, and **target-feature detection** so the
-compiler refuses widths the host can't run. There are no
-user-writable vector types yet (`i8x16` exists internally and is
-used by the stdlib's `HashMap`, but you can't declare a
-`let v : i8x16 = …` in source today).
+Axle has two complementary SIMD surfaces :
 
-If you came here looking for SSE / AVX intrinsics, the
-short answer is : write the loop in plain Axle, hint it with
-`@vectorize`, and let LLVM's loop vectoriser do the work. The
-hint is honoured at every optimisation level above `-O0`.
+1. **Manual SIMD** via the `f32x8`, `i32x4`, … vector types — when
+   you want to control lane operations explicitly (FMA, gather/scatter,
+   masked blend, shuffle).
+2. **Auto-vectorisation** of plain loops via `@vectorize` / `@unroll`
+   annotations — when you want LLVM to find the lane parallelism
+   itself.
 
-## Loop hints
+Pick the first when you're writing the hot kernel (dot product,
+matmul block, FIR filter) and the second when you have a normal
+loop that should just go fast.
 
-Two annotations control how LLVM treats a loop's body. Both attach
-to `for`, `while`, or `do-while` ; the parser rejects them anywhere
-else.
+## Manual SIMD
+
+### Vector types
+
+Twelve fixed-lane shapes, named `<scalar>x<lanes>` :
+
+```text
+// 128-bit (universal x86-64 baseline, ARM NEON)
+i8x16   i16x8   i32x4   i64x2   f32x4   f64x2
+
+// 256-bit (AVX2 / SVE)
+i8x32   i16x16  i32x8   i64x4   f32x8   f64x4
+
+// 512-bit (AVX-512)
+i16x32  i32x16  i64x8   f32x16  f64x8
+```
+
+The lane scalar follows the usual `iN` / `fN` naming. Total bit-width
+must be 64, 128, 256, or 512 — anything else is rejected at compile
+time.
+
+### Construction
+
+Either broadcast a single value across every lane :
+
+```axle
+let zero : f32x8 = f32x8.splat(0.0);
+```
+
+Or list every lane explicitly :
+
+```axle
+let v : f32x8 = f32x8(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0);
+```
+
+The literal-list constructor requires exactly `lanes` arguments,
+each of the lane scalar type.
+
+### Operations
+
+The full method set, with the receiver implied as `Tx<L>` (e.g.
+`f32x8`) :
+
+| Method | Signature | Description |
+|---|---|---|
+| `splat(v)` | `(elem) → Tx<L>` | broadcast scalar to every lane |
+| `load(buf, i)` | `(elem[], i64) → Tx<L>` | typed `<NxT>` load at `&buf[i]` |
+| `store(buf, i, v)` | `(elem[], i64, Tx<L>) → void` | typed store at `&buf[i]` |
+| `fma(a, b, c)` | `(Tx<L>, Tx<L>, Tx<L>) → Tx<L>` | fused multiply-add ; float lanes only |
+| `sum(v)` | `(Tx<L>) → elem` | horizontal sum |
+| `max(v)` | `(Tx<L>) → elem` | horizontal max |
+| `min(v)` | `(Tx<L>) → elem` | horizontal min |
+| `select(mask, a, b)` | `(iWxL, Tx<L>, Tx<L>) → Tx<L>` | masked blend — `iW` matches `elem`'s bit-width |
+| `shuffle(v, idx)` | `(Tx<L>, i32[L]) → Tx<L>` | permute lanes by a compile-time index array |
+
+Arithmetic operators `+`, `-`, `*`, `/` work directly between two
+vectors of the same shape :
+
+```axle
+let c : f32x8 = a + b;       // elementwise add
+let d : f32x8 = a * b;       // elementwise mul
+```
+
+Both operands must have identical `(elem, lanes)` — no implicit
+broadcasting. Use `.splat(...)` to lift a scalar.
+
+### A complete example
+
+Dot product over `f64[8]` arrays via two AVX-shaped FMA chunks plus
+a horizontal sum :
+
+```axle
+fn dot(a : f64[8], b : f64[8]) : f64 {
+    let acc : f64x4 = f64x4.splat(0.0);
+
+    let va0 : f64x4 = f64x4.load(a, 0);
+    let vb0 : f64x4 = f64x4.load(b, 0);
+    let acc1 : f64x4 = f64x4.fma(va0, vb0, acc);
+
+    let va1 : f64x4 = f64x4.load(a, 4);
+    let vb1 : f64x4 = f64x4.load(b, 4);
+    let acc2 : f64x4 = f64x4.fma(va1, vb1, acc1);
+
+    return f64x4.sum(acc2);
+}
+```
+
+This kernel compiles to two FMA instructions plus one horizontal
+reduce on any host. On a CPU with AVX2 + FMA (Haswell and newer),
+each FMA collapses to a single `vfmadd231pd` ; on older CPUs the
+compiler falls back to `mulpd + addpd` automatically. **You don't
+recompile or ship a different binary per CPU level** — the dispatch
+happens at process startup based on the actual host capabilities.
+
+### Errors you might see
+
+| Code | Trigger |
+|---|---|
+| **E0714** | Unknown method on a vector type (`f32x8.frobnicate()`). |
+| **E0715** | Wrong number of arguments (`f32x8.fma(a, b)`). |
+| **E0716** | Argument type doesn't match the expected signature. |
+| **E0717** | Literal-list constructor with the wrong lane count (`f32x8(1.0, 2.0)`). |
+| **E0718** | `fma` on an integer-lane vector — float-only op. |
+
+### Constraints
+
+- **No implicit broadcasting.** `f64x4 + 1.0` is rejected ; use
+  `f64x4.splat(1.0)` explicitly.
+- **No implicit lane-shape conversion.** `f64x4 + f64x2` is rejected.
+- **`f32` lane literals are awkward today.** Axle currently rejects
+  implicit `f64 → f32` narrowing and has no `0.0f32` literal — float
+  SIMD work is easiest in `f64xN` until the literal suffix lands.
+
+## Auto-vectorisation
+
+For loops that the compiler should vectorise itself, the two
+annotations below attach to `for`, `while`, or `do-while`. Both are
+honoured at `-O1` and up.
 
 ### `@vectorize`
 
@@ -27,10 +141,9 @@ for (i of 0..n) {
 }
 ```
 
-Tells LLVM to **enable** the loop vectoriser on this loop. The
-underlying `llvm.loop.vectorize.enable` metadata is attached to
-the latch ; LLVM still picks the vector width based on the host's
-SIMD level and the body's cost.
+Tells LLVM to enable the loop vectoriser on this loop. The vector
+width is picked by LLVM based on the host's SIMD level and the
+body's cost.
 
 ### `@vectorize(width: N)`
 
@@ -41,23 +154,15 @@ for (i of 0..n) {
 }
 ```
 
-Pins the vector width to `N` lanes. Sema rejects widths the host
-can't honour at compile time (typed diagnostic, no silent fallback).
-The rule is `N ≤ max_lanes(host)` :
+Pins the vector width to `N` lanes. The compiler refuses widths the
+host can't honour — there's no silent fallback to a slower path :
 
 | Host SIMD level | `max_lanes` |
 |---|---|
 | Baseline (SSE2 on x86_64, NEON on aarch64) | 4 |
 | AVX2 | 8 |
 | AVX-512F | 16 |
-| No-SIMD embedded triple (`-sse,-sse2`) | 1 |
-
-The compiler driver probes `TargetMachine::get_host_cpu_features()`
-at startup, parses the LLVM feature string into a
-`SimdCapabilities` struct (`has_sse2_or_neon`, `has_avx2`,
-`has_avx512f`, `has_fma`), and sema reads it when validating each
-`@vectorize(width: N)`. Cross-compilation against a non-host target
-CPU isn't exposed as a user flag today — the host is the target.
+| No-SIMD embedded triple | 1 |
 
 ### `@vectorize(disable)`
 
@@ -70,9 +175,9 @@ for (i of 0..n) {
 }
 ```
 
-Forces `llvm.loop.vectorize.enable = false`. Useful when the
-auto-vectoriser produces strided scatter / gather code that is
-slower than the scalar form.
+Forces the loop to stay scalar. Useful when the auto-vectoriser
+produces strided scatter / gather code that is slower than the
+plain form.
 
 ### `@unroll(N)`
 
@@ -83,85 +188,34 @@ for (i of 0..count) {
 }
 ```
 
-Pins the unroll factor to `N`. Lowers to `llvm.loop.unroll.count`.
-`N` must be a positive integer literal.
+Pins the unroll factor to `N`. `N` must be a positive integer
+literal.
 
-## Heuristics without annotations
+## When to pick which
 
-Even without an annotation, sema picks a loop directive from a
-small set of recognisers (`analysis::loop_unroll`). The choice is
-stamped on the loop and codegen attaches the matching `!llvm.loop`
-metadata at the latch :
+| You want to … | Use |
+|---|---|
+| Express a specific SIMD kernel (dot product, FFT butterfly, FIR tap) | **Manual SIMD** (`f64x4.fma`, etc.) |
+| Run a normal `for` faster, trust the compiler | **`@vectorize`** |
+| Avoid LLVM vectorising what you proved scalar | **`@vectorize(disable)`** |
+| Trade code size for ILP on a small constant-trip loop | **`@unroll(N)`** |
 
-| `LoopUnrollDirective` | Pattern that triggers it | What codegen emits |
-|---|---|---|
-| `Inherit` (default) | nothing recognised | no `!llvm.loop` attached — LLVM's UnrollPass decides freely |
-| `Source(VectorizeHint)` | user wrote `@vectorize` / `@unroll` | absolute priority over the heuristic ones below |
-| `Disable` | small-trip outer of a nested pair | `!llvm.loop.unroll.disable` — keep the outer loop scalar so the inner one gets the full budget |
-| `Boost(N)` | non-affine indexed read (`arr[hash(i) % M]`) | higher `!llvm.loop.unroll.count` than LLVM's default — more in-flight loads hide the cache miss latency |
-| `Scatter` | strided scatter (`out[i * 2] = …`) | `vectorize.enable = false` + `unroll.disable` — vector scatter on x86 is slower than scalar |
-
-If you spot the heuristic picking the wrong directive, override
-with the matching `@vectorize` / `@unroll`.
-
-## Target-feature detection
-
-```axle
-@vectorize(width: 16)
-for (i of 0..n) { out[i] = a[i] + b[i]; }
-```
-
-Compiled on a host that only reports SSE2 features, the compiler
-emits the equivalent of :
-
-```
-error[E0001]: @vectorize(width: 16) requires AVX-512F, host
-              has SSE2 / NEON only
-  ┌─ kernel.axle:3:1
-3 │ @vectorize(width: 16)
-  │ ^^^^^^^^^^^^^^^^^^^^^
-
-  hint: drop the width annotation to let LLVM pick the maximum
-        the host supports, or rebuild on a host with AVX-512F.
-```
-
-The four `SimdCapabilities` flags are derived once per compile
-from the LLVM host probe ; the LSP / test harness path defaults
-to `SimdCapabilities::baseline()` (SSE2 / NEON only) when no
-target string is wired in.
-
-## Manual SIMD intrinsics
-
-A small set of `i8x16` builtins exists in codegen :
-`simd_load_i8x16`, `simd_splat_i8x16`, `simd_eq_i8x16`,
-`simd_movemask_i8x16`. They lower to portable LLVM-IR
-(`load <16 x i8>` + lane-wise compares + bitcast-to-`i16` +
-`zext` to `i32`).
-
-These are used by the stdlib's `HashMap` SwissTable to scan 16
-control bytes per probe. They are **not** user-writable today —
-you can't declare `let v : i8x16 = …` in source ; the compiler
-emits them only as part of stdlib-marked intrinsics.
-
-A user-facing vector-type surface (`let v : i32x4 = …`,
-`v.add(other)`, lane-extract, `.fma()` over f32/f64) is on the
-roadmap but not in this release.
+Both surfaces compose : you can write an auto-vectorised loop that
+calls a manual-SIMD helper, or use `@vectorize(disable)` on the
+outer loop of a manually-vectorised kernel so the inner SIMD path
+isn't disrupted.
 
 ## What you can rely on today
 
-- `@vectorize` / `@unroll` on any loop — honoured at `-O1` and up.
-- Width validation against the target's SIMD level — no silent
-  fallback to a slower path.
-- Auto-vectorisation of array-fill, array-copy, and arithmetic
-  loops the compiler recognises as memcpy/memset idioms (these
-  lower to LLVM intrinsics directly, no vectoriser dance ; see
-  [Under the hood / loop and idiom rewrites](../internals/loop-and-idiom-rewrites.md)).
-- Stdlib hot paths (`HashMap` probes) use SIMD where it pays off.
+- Every vector method ships on every supported lane shape.
+- A single binary adapts to the host CPU at startup — same `.exe`
+  on a 2010 Westmere CPU, a 2015 Haswell, and a 2023 Zen 4.
+- Compile errors surface the wrong-shape problem at the call site
+  (typed `E0714`-`E0718` codes), never as a runtime crash.
+- Auto-vectorisation honours `@vectorize` / `@unroll` at every
+  optimisation level above `-O0`.
 
 ## See also
 
-- [Loop and idiom rewrites](../internals/loop-and-idiom-rewrites.md)
-  — the `array_idioms` / `monotonic_break` rewrites that complement
-  the LLVM vectoriser.
 - [Annotations reference](./annotations.md) — every `@…`
   annotation the parser recognises.

@@ -40,6 +40,7 @@
 - [Inlining and tail calls](./internals/inlining-and-tail-calls.md)
 - [Refcount and transitions](./internals/refcount-and-transitions.md)
 - [Exception dispatch](./internals/exception-dispatch.md)
+- [SIMD CPU dispatch](./internals/simd-cpu-dispatch.md)
 
 # Standard library
 

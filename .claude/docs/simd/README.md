@@ -22,10 +22,10 @@ For 99% of code, auto-vectorize ([`auto-vectorize.md`](auto-vectorize.md)) suffi
 | 0 | Optimization tree setup, centralised kind IDs | ✅ |
 | 1 | param_attrs, fast_math, runtime_attrs, tail_call, branch_weights | ✅ |
 | 2 | tbaa, range_md, invariant_md, nonnull_md, align_md, lifetime | ✅ |
-| 3a | HirType::Vec + parse_simd_vec_name + LLVM lowering + simd::build_vec_fma | ✅ |
-| 3b | Surface syntax `f32x8.method(args)` (sema dispatch + `HirCallTarget::VectorBuiltin`) | ✅ |
+| 3a | HirType::Vec + parse_simd_vec_name + LLVM lowering | ✅ |
+| 3b | Surface syntax `f32x8.method(args)` (sema dispatch + `HirCallTarget::VectorBuiltin { shape, op }`) | ✅ |
 | 3c | Vector cmp (`a > b → mask`) end-to-end | ❌ |
-| 3d | Cross-platform CPU dispatch (FMA + reductions multi-versioned via `axle_runtime::simd_dispatch`) | ✅ |
+| 3d | Cross-platform CPU dispatch (FMA + reductions multi-versioned via `axle_runtime::simd_dispatch`, gated on `HirProgram::uses_simd`) | ✅ |
 | 4 | Loop auto-vectorize + purity / termination analyses | ✅ |
 
 ## Targeted gain

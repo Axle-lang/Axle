@@ -22,8 +22,10 @@ spec intégrale ; chercher `@vectorize` / `noalias` /
   Couvre 64-, 128-, 256-, 512-bit shapes.
 - Code d'erreur `E0290` (vec hors contexte numérique) ajouté ;
   `E0293` réutilisé pour load undersized array.
-- Helper codegen `simd::build_vec_fma` émet `llvm.fma.vNf{32,64}`
-  comme intrinsic LLVM pour les vecteurs flottants.
+- Helper codegen `vector_builtin::fma::emit_llvm_fma` émet
+  `llvm.fma.vNf{32,64}` comme intrinsic LLVM pour les shapes sans
+  kernel runtime (review pass 3 a absorbé l'ancien
+  `simd::build_vec_fma` ici).
 - Labels `LL_VEC_*` centralisés dans `crates/axle_codegen/src/labels.rs`.
 - `pretty_type` + LSP `hover::format_type` rendent `Vec { f32, 8 }`
   en `f32x8`.
@@ -150,12 +152,20 @@ FFT) : **4 à 7×** par rapport au code scalaire.
 ### Correctness
 - [x] HIR `Vec` round-trip + Display.
 - [x] Codegen lowers `f32x8` → `<8 x float>`.
-- [x] Codegen `simd::build_vec_fma` emits `llvm.fma.v8f32`.
-- [x] Surface langage `f32x8.fma(a, b, c)` end-to-end (commits 1 + 3 of the SIMD roll-out).
+- [x] `f32x8.fma(a, b, c)` end-to-end — routes through
+      `vector_builtin::lower_fma` (LLVM `llvm.fma.vNfM` intrinsic
+      on shapes without runtime kernel ; runtime trampoline
+      otherwise).
 - [x] `splat` / `load` / `store` / `sum` / `max` / `min` /
-      `select` / `shuffle` end-to-end (commits 1-2).
+      `select` / `shuffle` end-to-end.
 - [x] Literal-list constructor `f32x8(1.0, …, 8.0)`.
-- [x] Vector arithmetic `a + b`, `a * b`, `a - b`, `a / b` (commit 3).
+- [x] Vector arithmetic `a + b`, `a * b`, `a - b`, `a / b`.
+- [x] HIR `VectorShape` wrapper + `VectorOp::method_name()` /
+      `reduce_op_tag()` centralisation (review pass 2).
+- [x] `HirProgram::uses_simd` flag — `emit_simd_init` skipped for
+      non-SIMD binaries (review pass 3).
+- [x] Cross-platform runtime dispatch (`axle_runtime::simd_dispatch`
+      folder, multi-versioned f32x4/f32x8/f64x2/f64x4 kernels).
 - [ ] Vector comparison `a > b → mask`. (Phase 3c follow-up.)
 
 ### Performance
