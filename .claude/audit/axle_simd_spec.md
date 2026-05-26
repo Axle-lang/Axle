@@ -151,9 +151,12 @@ FFT) : **4 à 7×** par rapport au code scalaire.
 - [x] HIR `Vec` round-trip + Display.
 - [x] Codegen lowers `f32x8` → `<8 x float>`.
 - [x] Codegen `simd::build_vec_fma` emits `llvm.fma.v8f32`.
-- [ ] Surface langage `f32x8.fma(a, b, c)` end-to-end.
-- [ ] `splat` / `load` / `store` / `sum` / `max` / `min` /
-      `select` / `shuffle` end-to-end.
+- [x] Surface langage `f32x8.fma(a, b, c)` end-to-end (commits 1 + 3 of the SIMD roll-out).
+- [x] `splat` / `load` / `store` / `sum` / `max` / `min` /
+      `select` / `shuffle` end-to-end (commits 1-2).
+- [x] Literal-list constructor `f32x8(1.0, …, 8.0)`.
+- [x] Vector arithmetic `a + b`, `a * b`, `a - b`, `a / b` (commit 3).
+- [ ] Vector comparison `a > b → mask`. (Phase 3c follow-up.)
 
 ### Performance
 - [ ] Phase 3 : dot product `f32x8` manuel ≥ 5× plus rapide que

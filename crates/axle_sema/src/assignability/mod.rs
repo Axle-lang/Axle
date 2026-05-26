@@ -169,6 +169,25 @@ pub fn numeric_rank(ty: &HirType) -> Option<u8> {
 /// explicitly (usually by emitting a diagnostic or falling back to
 /// `lhs.ty`).
 pub fn promote_numeric(a: &HirType, b: &HirType) -> Option<HirType> {
+    // SIMD vectors keep their shape — no widening between lane shapes
+    // and no scalar broadcasting. `a` and `b` must agree on element
+    // kind + lane count; the result is that same vector type.
+    if let (
+        HirType::Vec {
+            elem: ea,
+            lanes: la,
+        },
+        HirType::Vec {
+            elem: eb,
+            lanes: lb,
+        },
+    ) = (a, b)
+    {
+        if la == lb && ea == eb {
+            return Some(a.clone());
+        }
+        return None;
+    }
     let ra = numeric_rank(a)?;
     let rb = numeric_rank(b)?;
     Some(if ra >= rb { a.clone() } else { b.clone() })

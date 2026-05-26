@@ -32,6 +32,13 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let l = cg.lower_expr(lhs)?;
     let r = cg.lower_expr(rhs)?;
+    // SIMD vector arithmetic: both operands must already be the same
+    // `<lanes x elem>` shape per sema's `promote_numeric` rule. inkwell
+    // routes vector add/sub/mul/div through the same scalar builders
+    // as long as both operands carry the matching `VectorType`.
+    if matches!(result_ty, HirType::Vec { .. }) {
+        return arith_vector(cg, op, l, r);
+    }
     let l = coerce_numeric(cg, l, result_ty)?;
     let r = coerce_numeric(cg, r, result_ty)?;
     if is_float(result_ty) {
@@ -48,6 +55,49 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
         record_int_arith_cache(cg, op, li, ri, out.into());
         Ok(out.into())
     }
+}
+
+/// Elementwise arith on `<lanes x elem>` SSA values. Float lanes go
+/// through `build_float_add` / `_sub` / `_mul` / `_div`; integer lanes
+/// through `build_int_add` etc.
+///
+/// Both inkwell builders are generic over their `*MathValue` trait
+/// bound, which `VectorValue` implements — so the same scalar entry
+/// points lower to LLVM `fadd <4 x double>` / `add <4 x i32>` IR
+/// when invoked with vector operands.
+///
+/// The per-block integer-arith CSE cache is intentionally skipped:
+/// its key shape is `IntValue<'ctx>`, vectors come in as
+/// `VectorValue<'ctx>`. The miss is rare in practice (vector arith
+/// rarely appears in tight scalar idiom hot spots).
+fn arith_vector<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: ArithOp,
+    l: BasicValueEnum<'ctx>,
+    r: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let b = &cg.mcg.builder;
+    let lv = l.into_vector_value();
+    let rv = r.into_vector_value();
+    let elem_ll = lv.get_type().get_element_type();
+    let out = if elem_ll.is_float_type() {
+        match op {
+            ArithOp::Add => b.build_float_add(lv, rv, labels::LL_FADD)?,
+            ArithOp::Sub => b.build_float_sub(lv, rv, labels::LL_FSUB)?,
+            ArithOp::Mul => b.build_float_mul(lv, rv, labels::LL_FMUL)?,
+            ArithOp::Div => b.build_float_div(lv, rv, labels::LL_FDIV)?,
+            ArithOp::Mod => b.build_float_rem(lv, rv, labels::LL_FREM)?,
+        }
+    } else {
+        match op {
+            ArithOp::Add => b.build_int_add(lv, rv, labels::LL_ADD)?,
+            ArithOp::Sub => b.build_int_sub(lv, rv, labels::LL_SUB)?,
+            ArithOp::Mul => b.build_int_mul(lv, rv, labels::LL_MUL)?,
+            ArithOp::Div => b.build_int_signed_div(lv, rv, labels::LL_SDIV)?,
+            ArithOp::Mod => b.build_int_signed_rem(lv, rv, labels::LL_SREM)?,
+        }
+    };
+    Ok(out.into())
 }
 
 /// Try the per-block integer-arith cache for a `(op, lhs, rhs)`

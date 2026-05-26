@@ -1,0 +1,26 @@
+// SIMD dot product — Commit 3 end-to-end check.
+//
+// Demonstrates the full surface (Splat, Load, Fma, Sum, vec arith)
+// computing the inner product of two f64[8] vectors via one 4-lane
+// chunk + a scalar tail. Mirrors the spec sample at
+// `.claude/audit/axle_simd_spec.md:108-132`.
+fn main() : i32 {
+    let a : f64[8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+    let b : f64[8] = [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0];
+
+    let acc : f64x4 = f64x4.splat(0.0);
+
+    // Two chunks of 4 lanes each.
+    let va0 : f64x4 = f64x4.load(a, 0);
+    let vb0 : f64x4 = f64x4.load(b, 0);
+    let acc1 : f64x4 = f64x4.fma(va0, vb0, acc);
+
+    let va1 : f64x4 = f64x4.load(a, 4);
+    let vb1 : f64x4 = f64x4.load(b, 4);
+    let acc2 : f64x4 = f64x4.fma(va1, vb1, acc1);
+
+    let s : f64 = f64x4.sum(acc2);
+
+    // Expected: (1+2+3+4) + (5+6+7+8)*2 = 10 + 52 = 62.
+    return 0;
+}

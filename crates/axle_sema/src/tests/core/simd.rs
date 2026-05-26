@@ -158,6 +158,33 @@ fn simd_store_typechecks() {
 }
 
 #[test]
+fn simd_vec_arith_typechecks() {
+    let src = "fn main() : void { \
+                   let a : f64x4 = f64x4.splat(1.0); \
+                   let b : f64x4 = f64x4.splat(2.0); \
+                   let sum : f64x4 = a + b; \
+                   let prod : f64x4 = a * b; \
+               }";
+    assert!(
+        analyze_code(src).is_ok(),
+        "f64x4 + f64x4 / * f64x4 should typecheck"
+    );
+}
+
+#[test]
+fn simd_vec_arith_mismatched_lanes_rejected() {
+    let src = "fn main() : void { \
+                   let a : f64x4 = f64x4.splat(1.0); \
+                   let b : f64x2 = f64x2.splat(2.0); \
+                   let sum : f64x4 = a + b; \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "f64x4 + f64x2 must be rejected (mismatched lane count)"
+    );
+}
+
+#[test]
 fn simd_max_min_typecheck() {
     let src = "fn main() : void { \
                    let v : f64x4 = f64x4.splat(2.0); \

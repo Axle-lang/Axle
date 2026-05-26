@@ -1,6 +1,6 @@
 # SIMD vector types — `f32x4` / `f32x8` / `i32x4` / etc.
 
-> **STATUS** : PARTIAL. Parsing + lowering ✅. Method surface ❌ (see [`builtins.md`](builtins.md)).
+> **STATUS** : ✅ shipped. Parsing, lowering, and the method surface are all live. See [`builtins.md`](builtins.md) for the available ops.
 
 ## Target types
 

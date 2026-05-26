@@ -1,8 +1,6 @@
 # SIMD — vector types + auto-vectorize
 
-> **STATUS** : PARTIAL.
-> - **Phase 0/1/2/4** ✅ shipped (see `git log` — tag `v0.1.x`).
-> - **Phase 3a** ⚠️ partial: `HirType::Vec` + LLVM lowering + name parsing + `simd::build_vec_fma` helper are in place; the **surface syntax** (`f32x8.fma(a,b,c)`, etc.) **isn't wired yet**.
+> **STATUS** : ✅ shipped through Phase 3b. Surface API (`f32x8.splat/load/store/fma/sum/max/min/select/shuffle`, literal-list constructor `f32x8(...)`, vector arith `a + b`) is live end-to-end (parse → sema → HIR → codegen → LLVM IR). Vector comparison (`a > b → mask`) is the remaining Phase-3 follow-up.
 
 ## What for
 
@@ -25,7 +23,8 @@ For 99% of code, auto-vectorize ([`auto-vectorize.md`](auto-vectorize.md)) suffi
 | 1 | param_attrs, fast_math, runtime_attrs, tail_call, branch_weights | ✅ |
 | 2 | tbaa, range_md, invariant_md, nonnull_md, align_md, lifetime | ✅ |
 | 3a | HirType::Vec + parse_simd_vec_name + LLVM lowering + simd::build_vec_fma | ✅ |
-| 3b | Surface syntax `f32x8.method(args)` (sema dispatch + BuiltinId variants) | ❌ |
+| 3b | Surface syntax `f32x8.method(args)` (sema dispatch + `HirCallTarget::VectorBuiltin`) | ✅ |
+| 3c | Vector cmp (`a > b → mask`) end-to-end | ❌ |
 | 4 | Loop auto-vectorize + purity / termination analyses | ✅ |
 
 ## Targeted gain

@@ -41,6 +41,31 @@ pub(crate) fn check(
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
     }
+    // SIMD vectors: shapes must match exactly. No broadcasting (use
+    // `.splat(...)` to lift a scalar) and no cross-shape arithmetic.
+    if let (
+        HirType::Vec {
+            elem: ea,
+            lanes: la,
+        },
+        HirType::Vec {
+            elem: eb,
+            lanes: lb,
+        },
+    ) = (&lhs.ty, &rhs.ty)
+    {
+        if la != lb || ea != eb {
+            let l = ctx.pretty_type(&lhs.ty);
+            let r = ctx.pretty_type(&rhs.ty);
+            ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
+        }
+    } else if matches!(&lhs.ty, HirType::Vec { .. }) || matches!(&rhs.ty, HirType::Vec { .. }) {
+        // Mixed scalar/vector — reject for now; broadcasting requires
+        // explicit `.splat(...)` per the SIMD spec.
+        let l = ctx.pretty_type(&lhs.ty);
+        let r = ctx.pretty_type(&rhs.ty);
+        ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
+    }
     // Reject `_ / 0` and `_ % 0` when the divisor is a literal zero —
     // the alternative is a SIGFPE at runtime. Non-literal zero divisors
     // are not analysed (would need flow-sensitive value tracking).
@@ -116,8 +141,14 @@ fn eval_const_arith(op: ArithOp, lhs: i64, rhs: i64) -> Option<i64> {
 
 /// Accept numeric types and known placeholders so we don't
 /// double-fire on earlier errors. `Unit` is treated as "this
-/// expression already produced a diagnostic" — skip.
+/// expression already produced a diagnostic" — skip. SIMD vectors
+/// with a numeric lane shape are accepted: arith on `f64x4 + f64x4`
+/// lowers to elementwise `fadd` via the existing scalar path
+/// (inkwell `build_float_add` accepts vector operands).
 fn is_numeric_or_deferred(ty: &HirType) -> bool {
+    if let HirType::Vec { elem, .. } = ty {
+        return elem.is_numeric();
+    }
     ty.is_numeric() || matches!(ty, HirType::Unit | HirType::Error)
 }
 
