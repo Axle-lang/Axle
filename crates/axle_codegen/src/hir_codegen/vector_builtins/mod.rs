@@ -48,7 +48,9 @@
 //!   re-derived locally.
 
 mod blend;
+mod cmp;
 mod fma;
+mod mask;
 mod memory;
 mod reduce;
 mod splat;
@@ -83,6 +85,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         VectorOp::Store => memory::lower_store(cg, shape, args),
         VectorOp::Select => blend::lower_select(cg, shape, args),
         VectorOp::Shuffle => blend::lower_shuffle(cg, shape, args),
+        VectorOp::Eq => cmp::lower_eq(cg, shape, args),
+        VectorOp::Movemask => mask::lower_movemask(cg, shape, args),
     }
 }
 

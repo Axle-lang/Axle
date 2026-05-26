@@ -52,9 +52,11 @@ fn vector_builtin_return_type(shape: axle_hir::VectorShape, op: VectorOp) -> Hir
         | VectorOp::Fma
         | VectorOp::Select
         | VectorOp::Shuffle
-        | VectorOp::LiteralConstruct => shape.vec(),
+        | VectorOp::LiteralConstruct
+        | VectorOp::Eq => shape.vec(),
         VectorOp::Sum | VectorOp::Max | VectorOp::Min => shape.elem.to_hir_type(),
         VectorOp::Store => HirType::Unit,
+        VectorOp::Movemask => HirType::I32,
     }
 }
 

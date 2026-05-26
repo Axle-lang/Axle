@@ -4,9 +4,7 @@
 //! Allocations in that set must stay on the heap; everything else can
 //! be safely promoted to arena by the rewriter in `promote.rs`.
 
-use crate::hir_passes::escape::{
-    CalleeOwnershipMap, MethodFidMap, OriginMap, OriginVariants,
-};
+use crate::hir_passes::escape::{CalleeOwnershipMap, MethodFidMap, OriginMap, OriginVariants};
 use axle_hir::expr::HirCallTarget;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};

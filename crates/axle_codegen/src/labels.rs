@@ -451,6 +451,9 @@ pub const LL_VEC_REDUCE_FMAX: &str = "vec.reduce.fmax";
 pub const LL_VEC_REDUCE_FMIN: &str = "vec.reduce.fmin";
 pub const LL_VEC_SELECT: &str = "vec.select";
 pub const LL_VEC_SHUFFLE: &str = "vec.shuffle";
+pub const LL_VEC_EQ: &str = "vec.eq";
+pub const LL_VEC_MOVEMASK: &str = "vec.movemask";
+pub const LL_VEC_MOVEMASK_PACKED: &str = "vec.movemask.packed";
 
 // ── Builtins ─────────────────────────────────────────────────────────────────
 /// LLVM call-site label for the `printf` wrapper emitted by

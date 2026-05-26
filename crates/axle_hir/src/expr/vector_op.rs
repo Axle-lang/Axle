@@ -212,6 +212,8 @@ impl VectorElem {
 /// | `Select` | `(mask: Vec<int_lanewidth, lanes>, a, b: Vec<elem, lanes>)` | `Vec<elem, lanes>` |
 /// | `Shuffle` | `(v: Vec<elem, lanes>, indices: i32[lanes])` | `Vec<elem, lanes>` |
 /// | `LiteralConstruct` | `lanes × elem` scalars | `Vec<elem, lanes>` |
+/// | `Eq` | `(a, b: Vec<elem, lanes>)` | `Vec<elem, lanes>` (`-1` / `0` per lane) |
+/// | `Movemask` | `(v: Vec<elem, lanes>)` | `i32` (low `lanes` bits = lane MSBs) |
 ///
 /// `Sum` / `Max` / `Min` take the receiver as their single argument
 /// (built by sema; the receiver isn't physically a separate slot at
@@ -239,6 +241,14 @@ pub enum VectorOp {
     Shuffle,
     /// `Tx<L>(v0, v1, …, v{L-1})` — literal-list constructor.
     LiteralConstruct,
+    /// `a.eq(b)` — lane-wise equality. Emits `-1` (all-bits-set) in
+    /// matching lanes, `0` elsewhere; result shape matches the
+    /// operands so `Movemask` can take its MSB directly.
+    Eq,
+    /// `v.movemask()` — pack each lane's MSB into the low `lanes`
+    /// bits of an `i32`. The canonical post-comparison reducer for
+    /// SwissTable probing and similar bit-mask scans.
+    Movemask,
 }
 
 impl VectorOp {
@@ -274,6 +284,8 @@ impl VectorOp {
             VectorOp::Select => "select",
             VectorOp::Shuffle => "shuffle",
             VectorOp::LiteralConstruct => "literal",
+            VectorOp::Eq => "eq",
+            VectorOp::Movemask => "movemask",
         }
     }
 
@@ -293,7 +305,9 @@ impl VectorOp {
             | VectorOp::Fma
             | VectorOp::Select
             | VectorOp::Shuffle
-            | VectorOp::LiteralConstruct => None,
+            | VectorOp::LiteralConstruct
+            | VectorOp::Eq
+            | VectorOp::Movemask => None,
         }
     }
 }
@@ -345,6 +359,8 @@ mod tests {
             VectorOp::Select,
             VectorOp::Shuffle,
             VectorOp::LiteralConstruct,
+            VectorOp::Eq,
+            VectorOp::Movemask,
         ] {
             assert!(!op.has_side_effect(), "{:?}", op);
         }
@@ -402,6 +418,8 @@ mod tests {
             VectorOp::Select,
             VectorOp::Shuffle,
             VectorOp::LiteralConstruct,
+            VectorOp::Eq,
+            VectorOp::Movemask,
         ] {
             assert_eq!(op.reduce_op_tag(), None, "{:?}", op);
         }
@@ -420,6 +438,8 @@ mod tests {
             VectorOp::Select,
             VectorOp::Shuffle,
             VectorOp::LiteralConstruct,
+            VectorOp::Eq,
+            VectorOp::Movemask,
         ] {
             assert!(!op.requires_float(), "{:?}", op);
         }

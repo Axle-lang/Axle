@@ -26,10 +26,10 @@ pub(crate) mod util;
 
 pub(crate) use ctx::LowerCtx;
 
-use crate::SemanticError;
 use crate::hir_analyses as analysis;
 use crate::hir_checks as checks;
 use crate::hir_passes as transforms;
+use crate::SemanticError;
 use axle_ast::Program;
 use axle_hir::HirProgram;
 

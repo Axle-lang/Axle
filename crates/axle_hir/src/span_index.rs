@@ -13,11 +13,11 @@
 //! in O(log n). Pair it with the node's stored span to check
 //! `end > cursor` and the lookup is complete.
 
-use axle_diagnostics::{SourceId, Span};
 use crate::{
     walk_hir_expr, walk_hir_program, walk_hir_stmt, HirExpr, HirNodeId, HirProgram, HirStmt,
     HirVisit,
 };
+use axle_diagnostics::{SourceId, Span};
 use std::collections::BTreeMap;
 
 /// One entry in the index.
@@ -138,11 +138,11 @@ impl HirVisit for Collector {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_diagnostics::Span;
     use crate::{
         FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
         HirStmtKind, HirType,
     };
+    use axle_diagnostics::Span;
 
     fn sp(src: SourceId, a: u32, b: u32) -> Span {
         Span::with_source(src, a, b)

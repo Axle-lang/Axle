@@ -30,7 +30,9 @@
 //! expression so downstream passes keep walking.
 
 mod blend;
+mod cmp;
 mod fma;
+mod mask;
 mod memory;
 mod reduce;
 mod shape;
@@ -111,6 +113,8 @@ fn dispatch_method(
         }
         VectorOp::Select => blend::build_select(ctx, shape, args, span),
         VectorOp::Shuffle => blend::build_shuffle(ctx, shape, args, span),
+        VectorOp::Eq => cmp::build_eq(ctx, shape, args, span),
+        VectorOp::Movemask => mask::build_movemask(ctx, shape, args, span),
         // `LiteralConstruct` doesn't have a method form — it's the
         // bare `f32x8(…)` ctor handled by `try_vector_construct`. If
         // somehow `"literal"` reaches this dispatcher it falls
@@ -134,6 +138,8 @@ fn method_to_op(method: &str) -> Option<VectorOp> {
         "min" => VectorOp::Min,
         "select" => VectorOp::Select,
         "shuffle" => VectorOp::Shuffle,
+        "eq" => VectorOp::Eq,
+        "movemask" => VectorOp::Movemask,
         _ => return None,
     })
 }
@@ -159,9 +165,11 @@ pub(super) fn make_vec_call(
         | VectorOp::Fma
         | VectorOp::Select
         | VectorOp::Shuffle
-        | VectorOp::LiteralConstruct => shape.vec(),
+        | VectorOp::LiteralConstruct
+        | VectorOp::Eq => shape.vec(),
         VectorOp::Sum | VectorOp::Max | VectorOp::Min => shape.elem.to_hir_type(),
         VectorOp::Store => HirType::Unit,
+        VectorOp::Movemask => HirType::I32,
     };
     ctx.make_expr(
         span,

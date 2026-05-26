@@ -11,10 +11,10 @@
 //! the full pipeline is fast enough for files under ~1 kLOC.
 
 use axle_diagnostics::{SourceId, SourceMap};
+use axle_hir::span_index::SpanIndex;
 use axle_hir::HirProgram;
 use axle_lexer::{tokenize_with_source, LexError};
 use axle_parser::ParseError;
-use axle_hir::span_index::SpanIndex;
 use axle_sema::SemanticError;
 use std::path::PathBuf;
 

@@ -8,17 +8,7 @@ use axle_common::abi::fn_name;
 pub const BUILTIN_NAMES: &[&str] = &[
     fn_name::PRINT,
     fn_name::PRINTLN,
-    // Synthesised by sema's `transforms::peephole::run` when it
-    // collapses `let v = x % c; if v < 0 { v = -v; }` into
-    // `let v = abs(x % c)`.
     fn_name::ABS,
-    // SIMD vector intrinsics — bare-name builtins that lower
-    // straight to LLVM vector IR. Append-only ordering matters :
-    // serialised HIR pins `BuiltinId` to the array position.
-    fn_name::SIMD_LOAD_I8X16,
-    fn_name::SIMD_SPLAT_I8X16,
-    fn_name::SIMD_EQ_I8X16,
-    fn_name::SIMD_MOVEMASK_I8X16,
     fn_name::HASH_KEY,
     fn_name::CTTZ_I32,
     fn_name::CTTZ_I64,
@@ -41,17 +31,7 @@ pub const BUILTIN_NAMES: &[&str] = &[
 pub fn return_type_for(id: BuiltinId) -> Option<crate::HirType> {
     use crate::HirType;
     let name = name_for(id)?;
-    if name == fn_name::SIMD_LOAD_I8X16
-        || name == fn_name::SIMD_SPLAT_I8X16
-        || name == fn_name::SIMD_EQ_I8X16
-    {
-        Some(HirType::Vec {
-            elem: Box::new(HirType::I8),
-            lanes: 16,
-        })
-    } else if name == fn_name::SIMD_MOVEMASK_I8X16 {
-        Some(HirType::I32)
-    } else if name == fn_name::HASH_KEY {
+    if name == fn_name::HASH_KEY {
         Some(HirType::I64)
     } else if name == fn_name::CTTZ_I32 || name == fn_name::CTLZ_I32 || name == fn_name::POPCNT_I32
     {

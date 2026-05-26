@@ -11,8 +11,10 @@
 //!   so the variadic boundary stays well-defined.
 //! - `abs` — synthesised by sema's peephole over `srem`; lowers
 //!   to `@llvm.abs.iN`.
-//! - SIMD i8x16 / bit-counting / string-byte / hash-key
-//!   intrinsics — each forwards to a per-area helper module.
+//! - Bit-counting / string-byte / hash-key intrinsics — each
+//!   forwards to a per-area helper module. (SIMD lowerings live in
+//!   the sibling `vector_builtins/` directory, reached via
+//!   `HirCallTarget::VectorBuiltin { shape, op }`.)
 //!
 //! Every extern declaration is idempotent: the helpers look the
 //! function up in the current module and reuse it, creating it
@@ -21,7 +23,6 @@
 mod bits;
 mod hash;
 mod print;
-mod simd;
 mod strings;
 
 pub(in crate::hir_codegen) use hash::emit_hash_seed_init;
@@ -43,13 +44,6 @@ enum Builtin {
     /// from the `let v = x % c; if v < 0 { v = -v; }` shape, lowered
     /// here to `@llvm.abs.iN`.
     Abs,
-    /// SIMD vector intrinsics — bare-name builtins backing the
-    /// `i8x16` SwissTable probing loop. Each lowers to a single
-    /// LLVM vector instruction.
-    SimdLoadI8x16,
-    SimdSplatI8x16,
-    SimdEqI8x16,
-    SimdMovemaskI8x16,
     /// `__hash_key(k) : i64` — static dispatch from a generic
     /// key's compile-time type to the right ahash backend (see
     /// `builtins::hash`).
@@ -81,14 +75,6 @@ fn classify(id: BuiltinId) -> Option<Builtin> {
         Some(Builtin::Println)
     } else if name == fn_name::ABS {
         Some(Builtin::Abs)
-    } else if name == fn_name::SIMD_LOAD_I8X16 {
-        Some(Builtin::SimdLoadI8x16)
-    } else if name == fn_name::SIMD_SPLAT_I8X16 {
-        Some(Builtin::SimdSplatI8x16)
-    } else if name == fn_name::SIMD_EQ_I8X16 {
-        Some(Builtin::SimdEqI8x16)
-    } else if name == fn_name::SIMD_MOVEMASK_I8X16 {
-        Some(Builtin::SimdMovemaskI8x16)
     } else if name == fn_name::HASH_KEY {
         Some(Builtin::HashKey)
     } else if name == fn_name::CTTZ_I32 {
@@ -124,10 +110,6 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
         Builtin::Print => print::lower_print(cg, args, false),
         Builtin::Println => print::lower_print(cg, args, true),
         Builtin::Abs => lower_abs(cg, args),
-        Builtin::SimdLoadI8x16 => simd::lower_load_i8x16(cg, args),
-        Builtin::SimdSplatI8x16 => simd::lower_splat_i8x16(cg, args),
-        Builtin::SimdEqI8x16 => simd::lower_eq_i8x16(cg, args),
-        Builtin::SimdMovemaskI8x16 => simd::lower_movemask_i8x16(cg, args),
         Builtin::HashKey => hash::lower_hash_key(cg, args),
         Builtin::CttzI32 => bits::lower_cttz_i32(cg, args),
         Builtin::CttzI64 => bits::lower_cttz_i64(cg, args),

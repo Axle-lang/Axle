@@ -24,16 +24,6 @@ pub const PRINTLN: &str = "__println";
 /// signed integer with a positive literal divisor.
 pub const ABS: &str = "__axle_abs";
 
-/// SIMD vector intrinsics — bare-name builtins that lower to
-/// LLVM `<lanes x elem>` ops directly (no Rust runtime hop).
-/// Each name encodes the type pair it operates on so the
-/// dispatch in `axle_codegen::hir_codegen::builtins::simd`
-/// can pick the right lowering without re-inspecting arg types.
-pub const SIMD_LOAD_I8X16: &str = "simd_load_i8x16";
-pub const SIMD_SPLAT_I8X16: &str = "simd_splat_i8x16";
-pub const SIMD_EQ_I8X16: &str = "simd_eq_i8x16";
-pub const SIMD_MOVEMASK_I8X16: &str = "simd_movemask_i8x16";
-
 /// Generic-key hash builtin — dispatches at codegen time based on
 /// the argument type (i32 / i64 / string) to the right stdlib
 /// native (`hashI64` or `hashString`). Enables a pure-Axle generic

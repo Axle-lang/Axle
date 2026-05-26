@@ -164,15 +164,15 @@ class HashMap<K, V> {
         let h2 : i8 = h2_i as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
-        let needle : i8x16 = simd_splat_i8x16(h2 as i32);
-        let empty_needle : i8x16 = simd_splat_i8x16(-128);
+        let needle : i8x16 = i8x16.splat(h2);
+        let empty_needle : i8x16 = i8x16.splat(-128 as i8);
         let claimed : i64 = 0 - 1;
         while (true) {
-            let group : i8x16 = simd_load_i8x16(this.meta, pos);
+            let group : i8x16 = i8x16.load(this.meta, pos);
             // Existing-key path: any lane matching h2 is a candidate;
             // walk them all, the real K equality settles ties.
             let match_mask : i32 =
-                simd_movemask_i8x16(simd_eq_i8x16(group, needle));
+                i8x16.movemask(i8x16.eq(group, needle));
             while (match_mask != 0) {
                 let lane : i64 = (cttz_i32(match_mask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
@@ -188,14 +188,14 @@ class HashMap<K, V> {
             // empty, we insert there and dec the tombstone counter
             // if the chosen slot was actually a tomb.
             if (claimed < 0) {
-                let hole_mask : i32 = simd_movemask_i8x16(group);
+                let hole_mask : i32 = i8x16.movemask(group);
                 if (hole_mask != 0) {
                     let lane : i64 = (cttz_i32(hole_mask)) as i64;
                     claimed = (pos + lane) & this.mask;
                 }
             }
             let empty_mask : i32 =
-                simd_movemask_i8x16(simd_eq_i8x16(group, empty_needle));
+                i8x16.movemask(i8x16.eq(group, empty_needle));
             if (empty_mask != 0) {
                 let slot : i64 = claimed;
                 let prior : i8 = this.meta[slot];
@@ -221,11 +221,11 @@ class HashMap<K, V> {
         let h2 : i8 = h2_i as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
-        let empty_needle : i8x16 = simd_splat_i8x16(-128);
+        let empty_needle : i8x16 = i8x16.splat(-128 as i8);
         while (true) {
-            let group : i8x16 = simd_load_i8x16(this.meta, pos);
+            let group : i8x16 = i8x16.load(this.meta, pos);
             let empty_mask : i32 =
-                simd_movemask_i8x16(simd_eq_i8x16(group, empty_needle));
+                i8x16.movemask(i8x16.eq(group, empty_needle));
             if (empty_mask != 0) {
                 let lane : i64 = (cttz_i32(empty_mask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
@@ -280,13 +280,13 @@ class HashMap<K, V> {
         let h2 : i8 = h2_i as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
-        let needle : i8x16 = simd_splat_i8x16(h2 as i32);
-        let empty_needle : i8x16 = simd_splat_i8x16(-128);
+        let needle : i8x16 = i8x16.splat(h2);
+        let empty_needle : i8x16 = i8x16.splat(-128 as i8);
         let probed : i64 = 0;
         while (probed < this.cap) {
-            let group : i8x16 = simd_load_i8x16(this.meta, pos);
+            let group : i8x16 = i8x16.load(this.meta, pos);
             let match_mask : i32 =
-                simd_movemask_i8x16(simd_eq_i8x16(group, needle));
+                i8x16.movemask(i8x16.eq(group, needle));
             while (match_mask != 0) {
                 let lane : i64 = (cttz_i32(match_mask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
@@ -294,7 +294,7 @@ class HashMap<K, V> {
                 match_mask = match_mask & (match_mask - 1);
             }
             let empty_mask : i32 =
-                simd_movemask_i8x16(simd_eq_i8x16(group, empty_needle));
+                i8x16.movemask(i8x16.eq(group, empty_needle));
             if (empty_mask != 0) { return false; }
             pos = (pos + 16) & this.mask;
             probed = probed + 16;
@@ -308,13 +308,13 @@ class HashMap<K, V> {
         let h2 : i8 = h2_i as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
-        let needle : i8x16 = simd_splat_i8x16(h2 as i32);
-        let empty_needle : i8x16 = simd_splat_i8x16(-128);
+        let needle : i8x16 = i8x16.splat(h2);
+        let empty_needle : i8x16 = i8x16.splat(-128 as i8);
         let probed : i64 = 0;
         while (probed < this.cap) {
-            let group : i8x16 = simd_load_i8x16(this.meta, pos);
+            let group : i8x16 = i8x16.load(this.meta, pos);
             let match_mask : i32 =
-                simd_movemask_i8x16(simd_eq_i8x16(group, needle));
+                i8x16.movemask(i8x16.eq(group, needle));
             while (match_mask != 0) {
                 let lane : i64 = (cttz_i32(match_mask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
@@ -322,7 +322,7 @@ class HashMap<K, V> {
                 match_mask = match_mask & (match_mask - 1);
             }
             let empty_mask : i32 =
-                simd_movemask_i8x16(simd_eq_i8x16(group, empty_needle));
+                i8x16.movemask(i8x16.eq(group, empty_needle));
             if (empty_mask != 0) { throw new NoSuchElementException(); }
             pos = (pos + 16) & this.mask;
             probed = probed + 16;
@@ -342,13 +342,13 @@ class HashMap<K, V> {
         let h2 : i8 = h2_i as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
-        let needle : i8x16 = simd_splat_i8x16(h2 as i32);
-        let empty_needle : i8x16 = simd_splat_i8x16(-128);
+        let needle : i8x16 = i8x16.splat(h2);
+        let empty_needle : i8x16 = i8x16.splat(-128 as i8);
         let probed : i64 = 0;
         while (probed < this.cap) {
-            let group : i8x16 = simd_load_i8x16(this.meta, pos);
+            let group : i8x16 = i8x16.load(this.meta, pos);
             let match_mask : i32 =
-                simd_movemask_i8x16(simd_eq_i8x16(group, needle));
+                i8x16.movemask(i8x16.eq(group, needle));
             while (match_mask != 0) {
                 let lane : i64 = (cttz_i32(match_mask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
@@ -356,7 +356,7 @@ class HashMap<K, V> {
                 match_mask = match_mask & (match_mask - 1);
             }
             let empty_mask : i32 =
-                simd_movemask_i8x16(simd_eq_i8x16(group, empty_needle));
+                i8x16.movemask(i8x16.eq(group, empty_needle));
             if (empty_mask != 0) { return defaultValue; }
             pos = (pos + 16) & this.mask;
             probed = probed + 16;
@@ -370,13 +370,13 @@ class HashMap<K, V> {
         let h2 : i8 = h2_i as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
-        let needle : i8x16 = simd_splat_i8x16(h2 as i32);
-        let empty_needle : i8x16 = simd_splat_i8x16(-128);
+        let needle : i8x16 = i8x16.splat(h2);
+        let empty_needle : i8x16 = i8x16.splat(-128 as i8);
         let probed : i64 = 0;
         while (probed < this.cap) {
-            let group : i8x16 = simd_load_i8x16(this.meta, pos);
+            let group : i8x16 = i8x16.load(this.meta, pos);
             let match_mask : i32 =
-                simd_movemask_i8x16(simd_eq_i8x16(group, needle));
+                i8x16.movemask(i8x16.eq(group, needle));
             while (match_mask != 0) {
                 let lane : i64 = (cttz_i32(match_mask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
@@ -391,7 +391,7 @@ class HashMap<K, V> {
                 match_mask = match_mask & (match_mask - 1);
             }
             let empty_mask : i32 =
-                simd_movemask_i8x16(simd_eq_i8x16(group, empty_needle));
+                i8x16.movemask(i8x16.eq(group, empty_needle));
             if (empty_mask != 0) { return false; }
             pos = (pos + 16) & this.mask;
             probed = probed + 16;

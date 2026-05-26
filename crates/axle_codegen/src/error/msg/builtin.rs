@@ -65,21 +65,6 @@ pub fn hash_key_unsupported_ty(ty: impl std::fmt::Debug) -> String {
 /// declared with the wrong return type).
 pub const HASH_KEY_NATIVE_NO_VALUE: &str = "hash_key: stdlib native returned void unexpectedly";
 
-/// `simd_load_i8x16` lowering produced a load whose returned
-/// value carries no LLVM instruction handle. Means inkwell's
-/// `build_load` shape changed under us (loads always lower to an
-/// instruction in practice); the alignment override below is
-/// unreachable without that handle.
-pub const SIMD_LOAD_NO_INSTRUCTION: &str =
-    "simd_load_i8x16: build_load returned a value with no instruction handle";
-
-/// `simd_load_i8x16` failed to override the load's alignment to 1
-/// — inkwell rejected the new alignment. SwissTable probes at
-/// arbitrary byte offsets, so an aligned load would segfault; if
-/// this fires the override path needs a different LLVM API.
-pub const SIMD_LOAD_SET_ALIGNMENT_FAILED: &str =
-    "simd_load_i8x16: set_alignment(1) rejected by inkwell";
-
 /// `VectorBuiltin` lowering reached codegen with an unsupported
 /// `(elem, op)` combination — sema's `vector_builtins` dispatch must
 /// have let it through. Every legal pair is enumerated in
