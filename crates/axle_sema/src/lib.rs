@@ -13,7 +13,10 @@
 
 pub mod assignability;
 pub mod error;
+pub mod hir_analyses;
 pub mod hir_builder;
+pub mod hir_checks;
+pub mod hir_passes;
 pub mod pretty;
 pub mod span_index;
 

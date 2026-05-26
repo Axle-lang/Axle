@@ -6,9 +6,7 @@
 //! submodules (literals, arith, assignment, …) under [`expr`] /
 //! [`stmt`]; orchestration lives here and in [`passes`].
 
-pub mod analysis;
 pub mod bounds;
-pub mod checks;
 pub mod ctx;
 pub mod declaration_visitor;
 pub mod expr;
@@ -22,7 +20,6 @@ pub mod stdlib_class;
 pub mod stmt;
 mod synthesis;
 pub mod tables;
-pub mod transforms;
 pub mod type_def;
 pub mod types;
 pub(crate) mod util;
@@ -30,6 +27,9 @@ pub(crate) mod util;
 pub(crate) use ctx::LowerCtx;
 
 use crate::SemanticError;
+use crate::hir_analyses as analysis;
+use crate::hir_checks as checks;
+use crate::hir_passes as transforms;
 use axle_ast::Program;
 use axle_hir::HirProgram;
 

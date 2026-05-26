@@ -1,0 +1,506 @@
+//! Per-loop arena scope analysis — detect loop bodies whose arena
+//! allocations are provably confined to one iteration and stamp
+//! `arena_per_iteration = true` on the loop payload. Codegen reads
+//! the flag and wraps the body between `axle_arena_mark` and
+//! `axle_arena_reset_to_mark` so the per-thread arena's peak
+//! footprint stays bounded by one iteration's allocations.
+//!
+//! # Conservative qualification rule
+//!
+//! A loop body qualifies when **all** of the following hold :
+//!
+//! 1. The body contains at least one `ArenaAlloc` (otherwise the
+//!    flag is meaningless and the codegen wrap would be wasted IR).
+//! 2. The body contains no `Return` and no `Throw`. Either exits
+//!    the function carrying live arena state — the reset must wait
+//!    for `axle_arena_reset` at function exit, not happen per-iter.
+//! 3. No expression of type `HirType::ArenaRef(_)` is :
+//!    - the rhs of an assignment whose lvalue is a local declared
+//!      OUTSIDE the body (would smuggle the ref past the reset),
+//!    - the returned/thrown value (covered by 2),
+//!    - passed as a function call argument (callee might keep it).
+//!
+//! Bodies that fail the rule simply keep `arena_per_iteration =
+//! false` and behave as today — the function-exit
+//! `axle_arena_reset` still bounds total RSS, just not per-iter.
+//!
+//! The rule is intentionally conservative : the cost of skipping a
+//! legitimate per-iter candidate is one more iteration's worth of
+//! arena footprint ; the cost of mis-firing on an escaping ref is
+//! a use-after-free. Missed cases can be widened later as the
+//! escape model matures.
+
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+};
+use std::collections::HashSet;
+
+/// Walk every function body and set `arena_per_iteration` on each
+/// qualifying loop variant. Idempotent — running the pass twice
+/// yields the same flags.
+pub(crate) fn compute(program: &mut HirProgram) {
+    for f in program.functions.iter_mut() {
+        if f.is_native {
+            continue;
+        }
+        let outer_locals: HashSet<LocalId> = HashSet::new();
+        annotate_block(&mut f.body, &outer_locals);
+    }
+}
+
+fn annotate_block(block: &mut HirBlock, outer_locals: &HashSet<LocalId>) {
+    let mut visible = outer_locals.clone();
+    for stmt in block.stmts.iter_mut() {
+        annotate_stmt(stmt, &mut visible);
+    }
+}
+
+fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
+    match &mut stmt.kind {
+        HirStmtKind::VariableDecl(decl) => {
+            visible.insert(decl.local);
+        }
+        HirStmtKind::While(w) => {
+            w.arena_per_iteration = body_qualifies(&w.body, visible);
+            annotate_block(&mut w.body, visible);
+        }
+        HirStmtKind::DoWhile(dw) => {
+            dw.arena_per_iteration = body_qualifies(&dw.body, visible);
+            annotate_block(&mut dw.body, visible);
+        }
+        HirStmtKind::ForLoop(fl) => {
+            // The `for` init statement shares scope with the body
+            // (see `stmt::loops::for_loop`). Locals declared in
+            // init are outer to the body, so seed them before the
+            // qualification check.
+            let mut body_outer = visible.clone();
+            if let Some(init) = &fl.init {
+                collect_decl_locals_in_stmt(init, &mut body_outer);
+            }
+            fl.arena_per_iteration = body_qualifies(&fl.body, &body_outer);
+            annotate_block(&mut fl.body, &body_outer);
+        }
+        HirStmtKind::ForOf(fo) => {
+            let body_outer = visible.clone();
+            fo.arena_per_iteration = body_qualifies(&fo.body, &body_outer);
+            annotate_block(&mut fo.body, &body_outer);
+        }
+        HirStmtKind::ForIn(fi) => {
+            let body_outer = visible.clone();
+            fi.arena_per_iteration = body_qualifies(&fi.body, &body_outer);
+            annotate_block(&mut fi.body, &body_outer);
+        }
+        HirStmtKind::If(i) => {
+            annotate_block(&mut i.then_block, visible);
+            if let Some(b) = i.else_block.as_mut() {
+                annotate_block(b, visible);
+            }
+            if let Some(else_if) = i.else_if.as_mut() {
+                annotate_stmt(else_if, visible);
+            }
+        }
+        HirStmtKind::Block(b) => annotate_block(b, visible),
+        HirStmtKind::Switch(s) => {
+            for c in s.cases.iter_mut() {
+                annotate_block(&mut c.body, visible);
+            }
+            if let Some(d) = s.default.as_mut() {
+                annotate_block(d, visible);
+            }
+        }
+        HirStmtKind::TryCatch(tc) => {
+            annotate_block(&mut tc.try_block, visible);
+            for c in tc.catches.iter_mut() {
+                annotate_block(&mut c.body, visible);
+            }
+        }
+        HirStmtKind::Synchronized(s) => annotate_block(&mut s.body, visible),
+        _ => {}
+    }
+}
+
+fn collect_decl_locals_in_stmt(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
+    if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+        out.insert(decl.local);
+    }
+}
+
+fn body_qualifies(body: &HirBlock, outer_locals: &HashSet<LocalId>) -> bool {
+    let mut checker = Checker {
+        outer_locals,
+        body_locals: HashSet::new(),
+        has_arena_alloc: false,
+        escapes: false,
+    };
+    // Pre-pass : every local declared inside the body is "safe to
+    // assign an arena ref to" without escaping the iteration.
+    collect_body_locals(body, &mut checker.body_locals);
+    walk_hir_block(&mut checker, body);
+    checker.has_arena_alloc && !checker.escapes
+}
+
+fn collect_body_locals(block: &HirBlock, out: &mut HashSet<LocalId>) {
+    for stmt in &block.stmts {
+        collect_block_decls(stmt, out);
+    }
+}
+
+fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
+    match &stmt.kind {
+        HirStmtKind::VariableDecl(decl) => {
+            out.insert(decl.local);
+        }
+        HirStmtKind::Block(b) => collect_body_locals(b, out),
+        HirStmtKind::If(i) => {
+            collect_body_locals(&i.then_block, out);
+            if let Some(b) = &i.else_block {
+                collect_body_locals(b, out);
+            }
+            if let Some(else_if) = &i.else_if {
+                collect_block_decls(else_if, out);
+            }
+        }
+        HirStmtKind::Switch(s) => {
+            for c in &s.cases {
+                collect_body_locals(&c.body, out);
+            }
+            if let Some(d) = &s.default {
+                collect_body_locals(d, out);
+            }
+        }
+        HirStmtKind::TryCatch(tc) => {
+            collect_body_locals(&tc.try_block, out);
+            for c in &tc.catches {
+                collect_body_locals(&c.body, out);
+            }
+        }
+        HirStmtKind::Synchronized(s) => collect_body_locals(&s.body, out),
+        // Locals declared inside a nested loop's body are inner-
+        // scoped — they cannot legitimately be the lvalue of an
+        // assignment in the outer body. Including them in the
+        // outer's `body_locals` set would incorrectly mark an
+        // outer-body assignment that names an inner-only local
+        // (impossible by construction, but the analysis must not
+        // depend on that) as "safe".
+        _ => {}
+    }
+}
+
+fn block_has_arena_alloc(block: &HirBlock) -> bool {
+    #[derive(Default)]
+    struct Detector {
+        found: bool,
+    }
+    impl HirVisit for Detector {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if self.found {
+                return;
+            }
+            if matches!(expr.kind, HirExprKind::ArenaAlloc(_)) {
+                self.found = true;
+                return;
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let mut d = Detector::default();
+    walk_hir_block(&mut d, block);
+    d.found
+}
+
+struct Checker<'a> {
+    outer_locals: &'a HashSet<LocalId>,
+    body_locals: HashSet<LocalId>,
+    has_arena_alloc: bool,
+    escapes: bool,
+}
+
+impl<'a> Checker<'a> {
+    fn is_arena_typed(&self, ty: &HirType) -> bool {
+        matches!(ty, HirType::ArenaRef(..))
+    }
+}
+
+impl<'a> HirVisit for Checker<'a> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if self.escapes {
+            return;
+        }
+        match &stmt.kind {
+            HirStmtKind::Return(_) | HirStmtKind::Throw(_) => {
+                self.escapes = true;
+                return;
+            }
+            // A nested loop with its own arena allocations is opaque
+            // for the outer's qualification : if the nested loop
+            // ends up `arena_per_iteration = true` (independently
+            // qualified), it will reset its allocations at each
+            // inner iteration. Any outer-body local that stored an
+            // inner-arena ref would dangle within the outer
+            // iteration. We can't tell from the outer's vantage
+            // point whether the inner will qualify, so conservatively
+            // reject the outer whenever a nested loop body carries
+            // arena allocations.
+            HirStmtKind::While(w) if block_has_arena_alloc(&w.body) => {
+                self.escapes = true;
+                return;
+            }
+            HirStmtKind::DoWhile(dw) if block_has_arena_alloc(&dw.body) => {
+                self.escapes = true;
+                return;
+            }
+            HirStmtKind::ForLoop(fl) if block_has_arena_alloc(&fl.body) => {
+                self.escapes = true;
+                return;
+            }
+            HirStmtKind::ForOf(fo) if block_has_arena_alloc(&fo.body) => {
+                self.escapes = true;
+                return;
+            }
+            HirStmtKind::ForIn(fi) if block_has_arena_alloc(&fi.body) => {
+                self.escapes = true;
+                return;
+            }
+            _ => {}
+        }
+        walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if self.escapes {
+            return;
+        }
+        if matches!(expr.kind, HirExprKind::ArenaAlloc(_)) {
+            self.has_arena_alloc = true;
+        }
+        match &expr.kind {
+            HirExprKind::Call(call) => {
+                for arg in &call.args {
+                    if self.is_arena_typed(&arg.ty) {
+                        self.escapes = true;
+                        return;
+                    }
+                }
+            }
+            HirExprKind::Assign(a) if self.is_arena_typed(&a.value.ty) => {
+                // Writing an arena ref through an lvalue. Safe iff
+                // the lvalue resolves to a body-local. Any other
+                // shape (field / index / deref / param / outer
+                // local) might smuggle the ref past the reset, so
+                // conservatively reject.
+                let safe_target = match &a.target {
+                    HirLValue::Local(id) => {
+                        self.body_locals.contains(id) && !self.outer_locals.contains(id)
+                    }
+                    _ => false,
+                };
+                if !safe_target {
+                    self.escapes = true;
+                    return;
+                }
+            }
+            _ => {}
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::Mutability;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArenaId, HirArenaAllocation, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, TypeId,
+    };
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn mk_expr(kind: HirExprKind, ty: HirType) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), ty, kind)
+    }
+
+    fn mk_arena_alloc() -> HirExpr {
+        mk_expr(
+            HirExprKind::ArenaAlloc(HirArenaAllocation {
+                ty: TypeId::new(0),
+                args: vec![],
+                arena: ArenaId::new(0),
+                strategy: axle_hir::HirAllocStrategy::ArenaBump,
+            }),
+            HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
+        )
+    }
+
+    fn make_fn(body: HirBlock) -> HirFunction {
+        HirFunction {
+            name: "f".into(),
+            body,
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn empty_loop_body_does_not_qualify() {
+        let inner_body = HirBlock::new(vec![], sp());
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
+                body: inner_body,
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        let body = HirBlock::new(vec![while_stmt], sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(make_fn(body));
+        compute(&mut prog);
+        // No arena alloc inside → flag stays false.
+        let kind = &prog.functions[0].body.stmts[0].kind;
+        let HirStmtKind::While(w) = kind else {
+            panic!("expected While")
+        };
+        assert!(!w.arena_per_iteration);
+    }
+
+    #[test]
+    fn arena_alloc_bound_to_body_local_qualifies() {
+        // `while (cond) { let p = arena T(); }` — `p` is declared
+        // inside the body, no escape, qualifies.
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "p".into(),
+                ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
+                init: Some(mk_arena_alloc()),
+                mutability: Mutability::Const,
+            }),
+            sp(),
+        );
+        let inner_body = HirBlock::new(vec![decl], sp());
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
+                body: inner_body,
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        let body = HirBlock::new(vec![while_stmt], sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(make_fn(body));
+        compute(&mut prog);
+        let HirStmtKind::While(w) = &prog.functions[0].body.stmts[0].kind else {
+            panic!("expected While")
+        };
+        assert!(w.arena_per_iteration);
+    }
+
+    #[test]
+    fn nested_loop_with_arena_alloc_disqualifies_outer() {
+        // Outer body contains a nested while whose own body holds
+        // an `ArenaAlloc`. The outer cannot prove the nested loop
+        // won't end up `arena_per_iteration = true` ; if it does,
+        // any outer-body local that stored an inner-arena ref
+        // would dangle inside the outer iteration. The conservative
+        // rule rejects the outer.
+        let inner_decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(1),
+                name: "q".into(),
+                ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
+                init: Some(mk_arena_alloc()),
+                mutability: Mutability::Const,
+            }),
+            sp(),
+        );
+        let inner_body = HirBlock::new(vec![inner_decl], sp());
+        let inner_while = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
+                body: inner_body,
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        let outer_decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "p".into(),
+                ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
+                init: Some(mk_arena_alloc()),
+                mutability: Mutability::Const,
+            }),
+            sp(),
+        );
+        let outer_body = HirBlock::new(vec![outer_decl, inner_while], sp());
+        let outer_while = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
+                body: outer_body,
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        let body = HirBlock::new(vec![outer_while], sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(make_fn(body));
+        compute(&mut prog);
+        let HirStmtKind::While(w) = &prog.functions[0].body.stmts[0].kind else {
+            panic!("expected While")
+        };
+        assert!(
+            !w.arena_per_iteration,
+            "outer must not qualify when a nested loop body carries ArenaAlloc"
+        );
+    }
+
+    #[test]
+    fn return_in_body_disqualifies() {
+        // `while (cond) { let p = arena T(); return }` — the
+        // return escapes the function carrying live arena state.
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "p".into(),
+                ty: HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
+                init: Some(mk_arena_alloc()),
+                mutability: Mutability::Const,
+            }),
+            sp(),
+        );
+        let ret = HirStmt::new(HirStmtKind::Return(None), sp());
+        let inner_body = HirBlock::new(vec![decl, ret], sp());
+        let while_stmt = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: mk_expr(HirExprKind::BoolLiteral(true), HirType::Bool),
+                body: inner_body,
+                vectorize_hint: None,
+                arena_per_iteration: false,
+                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+            }),
+            sp(),
+        );
+        let body = HirBlock::new(vec![while_stmt], sp());
+        let mut prog = HirProgram::new();
+        prog.push_function(make_fn(body));
+        compute(&mut prog);
+        let HirStmtKind::While(w) = &prog.functions[0].body.stmts[0].kind else {
+            panic!("expected While")
+        };
+        assert!(!w.arena_per_iteration);
+    }
+}
