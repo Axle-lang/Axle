@@ -141,6 +141,10 @@ fn method_to_op(method: &str) -> Option<VectorOp> {
 /// Build the final `HirExpr::Call(VectorBuiltin)` node with the
 /// correct result type per op. Centralised here so adding a new
 /// `VectorOp` variant has a single arm to extend.
+///
+/// Also flips `HirProgram::uses_simd` — codegen's
+/// `main_prologue::emit_simd_init` consults that flag to skip
+/// `__axle_simd_init` on binaries that never touch SIMD.
 pub(super) fn make_vec_call(
     ctx: &mut LowerCtx,
     shape: VectorShape,
@@ -148,6 +152,7 @@ pub(super) fn make_vec_call(
     args: Vec<HirExpr>,
     span: Span,
 ) -> HirExpr {
+    ctx.program.uses_simd = true;
     let ty = match op {
         VectorOp::Splat
         | VectorOp::Load

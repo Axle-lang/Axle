@@ -166,6 +166,20 @@ pub struct HirProgram {
     /// Sema's `analysis::subclass_closure::run` is the sole writer.
     pub subclass_closure: std::collections::HashMap<TypeId, Vec<TypeId>>,
 
+    /// `true` when at least one `HirCallTarget::VectorBuiltin` exists
+    /// in the program — i.e. the user code actually invokes a SIMD
+    /// op via the surface syntax (`f32x8.splat(...)` etc.).
+    ///
+    /// Codegen's `main_prologue::emit_simd_init` consults this flag
+    /// and skips the `__axle_simd_init` call entirely for programs
+    /// that never touch SIMD. The skip saves ~80 cycles of `cpuid` +
+    /// 16 atomic stores at process startup — small absolute, but the
+    /// entire population of non-SIMD binaries pays it without the gate.
+    ///
+    /// Set by sema's `vector_builtin::make_vec_call` (each call-site
+    /// flips the flag once); never reset.
+    pub uses_simd: bool,
+
     /// Per-analysis "has-run" flags. `assert_well_formed` consults
     /// this in debug builds to flag a HirProgram reaching codegen
     /// without every required sema analysis having executed —

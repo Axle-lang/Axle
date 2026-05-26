@@ -80,10 +80,13 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         // Resolve the CPU's SIMD level once before user code runs so
         // every `__axle_simd_fma_*` / `_reduce_*` trampoline reads the
         // best multi-versioned kernel pointer (see
-        // `axle_runtime::simd_dispatch`). Emitted unconditionally —
-        // the runtime probe is ~20 cycles, hash-seed-init is more
-        // expensive than this.
-        super::main_prologue::emit_simd_init(emit.cg)?;
+        // `axle_runtime::simd_dispatch`). Gated on `uses_simd` so
+        // binaries that never invoke a `VectorBuiltin` call don't
+        // pay the ~80-cycle `cpuid` probe + 16 atomic stores. Flag
+        // is set by sema's `vector_builtin::make_vec_call`.
+        if emit.cg.hir.uses_simd {
+            super::main_prologue::emit_simd_init(emit.cg)?;
+        }
         super::main_prologue::emit_class_registry(&mut emit)?;
         // Initialise `@axle_hash_seed` with a process-random i64
         // before any user statement runs. Inline `hash_key(int)`

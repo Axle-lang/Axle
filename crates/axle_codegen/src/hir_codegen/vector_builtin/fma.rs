@@ -18,6 +18,18 @@ use inkwell::types::VectorType;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, VectorValue};
 use inkwell::AddressSpace;
 
+/// FMA operand bundle — every per-op `emit_*_fma` consumes the same
+/// `(shape, llvm vector type, three operand SSA values)` quintuple.
+/// Wrapping kills the 6-positional-arg signature and lets both
+/// emission paths share one constructor.
+struct FmaInputs<'ctx> {
+    shape: VectorShape,
+    vec_ty: VectorType<'ctx>,
+    a: VectorValue<'ctx>,
+    b: VectorValue<'ctx>,
+    c: VectorValue<'ctx>,
+}
+
 pub(super) fn lower_fma<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
@@ -35,33 +47,38 @@ pub(super) fn lower_fma<'ctx, 'hir>(
     let a = cg.lower_expr(&args[0])?.into_vector_value();
     let b = cg.lower_expr(&args[1])?.into_vector_value();
     let c = cg.lower_expr(&args[2])?.into_vector_value();
+    let inputs = FmaInputs {
+        shape,
+        vec_ty,
+        a,
+        b,
+        c,
+    };
     if has_runtime_kernel(shape) {
-        emit_runtime_fma(cg, shape, vec_ty, a, b, c)
+        emit_runtime_fma(cg, &inputs)
     } else {
-        emit_llvm_fma(cg, shape, vec_ty, a, b, c)
+        emit_llvm_fma(cg, &inputs)
     }
 }
 
 /// Emit `call llvm.fma.v<lanes>f<bits>(a, b, c)` against the inline
 /// intrinsic. Used as the fallback when no multi-versioned runtime
-/// kernel is registered for `shape`. `shape.elem` is guaranteed
-/// `F32` or `F64` by the sema E0718 check; the caller (`lower_fma`)
-/// also rejects integer shapes before reaching here.
+/// kernel is registered for the shape. `inputs.shape.elem` is
+/// guaranteed `F32` or `F64` by the sema E0718 check; the caller
+/// (`lower_fma`) also rejects integer shapes before reaching here.
 fn emit_llvm_fma<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    shape: VectorShape,
-    vec_ty: VectorType<'ctx>,
-    a: VectorValue<'ctx>,
-    b: VectorValue<'ctx>,
-    c: VectorValue<'ctx>,
+    inputs: &FmaInputs<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let intrinsic_name = labels::ll_fma_intrinsic(shape.lanes, shape.elem.name());
+    let intrinsic_name = labels::ll_fma_intrinsic(inputs.shape.lanes, inputs.shape.elem.name());
     let module = &cg.mcg.module;
+    let vec_ty = inputs.vec_ty;
     let func = module.get_function(&intrinsic_name).unwrap_or_else(|| {
         let fty = vec_ty.fn_type(&[vec_ty.into(), vec_ty.into(), vec_ty.into()], false);
         module.add_function(&intrinsic_name, fty, None)
     });
-    let metadata: [BasicMetadataValueEnum<'ctx>; 3] = [a.into(), b.into(), c.into()];
+    let metadata: [BasicMetadataValueEnum<'ctx>; 3] =
+        [inputs.a.into(), inputs.b.into(), inputs.c.into()];
     let call = cg
         .mcg
         .builder
@@ -78,20 +95,17 @@ fn emit_llvm_fma<'ctx, 'hir>(
 /// instead of materialising a fresh memory roundtrip.
 fn emit_runtime_fma<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    shape: VectorShape,
-    vec_ty: VectorType<'ctx>,
-    a: VectorValue<'ctx>,
-    b: VectorValue<'ctx>,
-    c: VectorValue<'ctx>,
+    inputs: &FmaInputs<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let vec_ty = inputs.vec_ty;
     let builder = &cg.mcg.builder;
     let a_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
     let b_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
     let c_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
     let out_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
-    builder.build_store(a_ptr, a)?;
-    builder.build_store(b_ptr, b)?;
-    builder.build_store(c_ptr, c)?;
+    builder.build_store(a_ptr, inputs.a)?;
+    builder.build_store(b_ptr, inputs.b)?;
+    builder.build_store(c_ptr, inputs.c)?;
 
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let void_ty = cg.context.void_type();
@@ -99,7 +113,7 @@ fn emit_runtime_fma<'ctx, 'hir>(
         &[ptr_ty.into(), ptr_ty.into(), ptr_ty.into(), ptr_ty.into()],
         false,
     );
-    let sym = symbol::simd_fma_symbol(shape.elem.name(), shape.lanes);
+    let sym = symbol::simd_fma_symbol(inputs.shape.elem.name(), inputs.shape.lanes);
     let f = cg.declare_runtime_fn(&sym, fn_ty);
     let _ = cg.mcg.builder.build_call(
         f,

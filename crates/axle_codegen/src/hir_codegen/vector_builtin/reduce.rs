@@ -30,7 +30,15 @@ pub(super) fn lower_sum<'ctx, 'hir>(
     let v = cg.lower_expr(&args[0])?.into_vector_value();
     let vec_ty = vec_llvm_ty(cg, shape)?;
     if has_runtime_kernel(shape) && shape.elem.is_float() {
-        return emit_runtime_reduce(cg, shape, vec_ty, VectorOp::Sum, v);
+        return emit_runtime_reduce(
+            cg,
+            &ReduceInputs {
+                shape,
+                vec_ty,
+                op: VectorOp::Sum,
+                v,
+            },
+        );
     }
     let elem_ll = vec_ty.get_element_type();
     let scalar_tag = shape.elem.name();
@@ -86,7 +94,15 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let op = if is_max { VectorOp::Max } else { VectorOp::Min };
     if has_runtime_kernel(shape) && shape.elem.is_float() {
-        return emit_runtime_reduce(cg, shape, vec_ty, op, v);
+        return emit_runtime_reduce(
+            cg,
+            &ReduceInputs {
+                shape,
+                vec_ty,
+                op,
+                v,
+            },
+        );
     }
     let elem_ll = vec_ty.get_element_type();
     let scalar_tag = shape.elem.name();
@@ -125,6 +141,16 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
 }
 
+/// Reduce-op operand bundle — wraps the `(shape, llvm vector type,
+/// op-discriminant, input SSA value)` quadruple that
+/// `emit_runtime_reduce` consumes. Kills a 5-positional-arg signature.
+struct ReduceInputs<'ctx> {
+    shape: VectorShape,
+    vec_ty: VectorType<'ctx>,
+    op: VectorOp,
+    v: VectorValue<'ctx>,
+}
+
 /// Emit a call to `__axle_simd_reduce_<op>_<elem>x<lanes>(in*, out*)`.
 /// Spills the input vector to an alloca, allocates a scalar slot for
 /// the result, calls the trampoline, loads back. The `op_tag` comes
@@ -132,23 +158,22 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
 /// match arm in `axle_hir::VectorOp`.
 fn emit_runtime_reduce<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    shape: VectorShape,
-    vec_ty: VectorType<'ctx>,
-    op: VectorOp,
-    v: VectorValue<'ctx>,
+    inputs: &ReduceInputs<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let op_tag = op
+    let op_tag = inputs
+        .op
         .reduce_op_tag()
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_UNSUPPORTED_OP))?;
+    let vec_ty = inputs.vec_ty;
     let elem_ll = vec_ty.get_element_type();
     let builder = &cg.mcg.builder;
     let in_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_REDUCE_FADD)?;
     let out_ptr = builder.build_alloca(elem_ll, labels::LL_VEC_REDUCE_FADD)?;
-    builder.build_store(in_ptr, v)?;
+    builder.build_store(in_ptr, inputs.v)?;
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let void_ty = cg.context.void_type();
     let fn_ty = void_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
-    let sym = symbol::simd_reduce_symbol(op_tag, shape.elem.name(), shape.lanes);
+    let sym = symbol::simd_reduce_symbol(op_tag, inputs.shape.elem.name(), inputs.shape.lanes);
     let f = cg.declare_runtime_fn(&sym, fn_ty);
     let _ = cg.mcg.builder.build_call(
         f,

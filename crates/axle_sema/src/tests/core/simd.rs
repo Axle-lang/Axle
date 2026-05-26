@@ -196,3 +196,106 @@ fn simd_max_min_typecheck() {
         "f64x4.max / .min should typecheck"
     );
 }
+
+// ============ HirProgram::uses_simd flag ============
+
+#[test]
+fn uses_simd_flag_set_when_program_calls_vector_builtin() {
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4.splat(1.0); \
+               }";
+    let program = analyze_code(src).expect("should typecheck");
+    assert!(
+        program.uses_simd,
+        "any VectorBuiltin call should flip HirProgram::uses_simd"
+    );
+}
+
+// ============ Commit-2 ops: error-path coverage ============
+
+#[test]
+fn simd_load_wrong_arity_rejected() {
+    let src = "fn main() : void { \
+                   let xs : f64[4] = [1.0, 2.0, 3.0, 4.0]; \
+                   let v : f64x4 = f64x4.load(xs); \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "f64x4.load with 1 arg must be rejected (E0715)"
+    );
+}
+
+#[test]
+fn simd_load_non_array_buf_rejected() {
+    let src = "fn main() : void { \
+                   let x : i32 = 5; \
+                   let v : f64x4 = f64x4.load(x, 0); \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "f64x4.load on non-array `buf` must be rejected (E0716)"
+    );
+}
+
+#[test]
+fn simd_store_wrong_value_type_rejected() {
+    let src = "fn main() : void { \
+                   let xs : f64[4] = [1.0, 2.0, 3.0, 4.0]; \
+                   let v : f64x2 = f64x2.splat(7.0); \
+                   f64x4.store(xs, 0, v); \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "f64x4.store with f64x2 value must be rejected (E0716)"
+    );
+}
+
+#[test]
+fn simd_max_wrong_shape_rejected() {
+    let src = "fn main() : void { \
+                   let v : f64x2 = f64x2.splat(1.0); \
+                   let hi : f64 = f64x4.max(v); \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "f64x4.max(f64x2) must be rejected (E0716)"
+    );
+}
+
+#[test]
+fn simd_select_wrong_mask_type_rejected() {
+    let src = "fn main() : void { \
+                   let mask : f64x4 = f64x4.splat(1.0); \
+                   let a : f64x4 = f64x4.splat(2.0); \
+                   let b : f64x4 = f64x4.splat(3.0); \
+                   let r : f64x4 = f64x4.select(mask, a, b); \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "f64x4.select with float mask must be rejected (expected i64x4)"
+    );
+}
+
+#[test]
+fn simd_shuffle_wrong_indices_type_rejected() {
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4.splat(1.0); \
+                   let r : f64x4 = f64x4.shuffle(v, v); \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "f64x4.shuffle with non-i32-array indices must be rejected (E0716)"
+    );
+}
+
+#[test]
+fn uses_simd_flag_unset_for_non_simd_program() {
+    let src = "fn main() : void { \
+                   let x : i32 = 42; \
+               }";
+    let program = analyze_code(src).expect("should typecheck");
+    assert!(
+        !program.uses_simd,
+        "non-SIMD program must leave HirProgram::uses_simd false"
+    );
+}
