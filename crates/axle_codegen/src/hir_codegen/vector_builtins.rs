@@ -36,11 +36,12 @@
 //! checks should have rejected the call before reaching codegen.
 
 use super::ProgramCodegen;
-use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_hir::{HirExpr, HirNodeId, HirType, VectorElem, VectorOp};
+use axle_hir::{HirExpr, HirNodeId, HirType, IndexSignedness, VectorElem, VectorOp};
 use inkwell::types::{BasicType, VectorType};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
+use inkwell::IntPredicate;
 
 /// Dispatch entry consumed by `super::expr::calls::lower_call`.
 ///
@@ -61,14 +62,13 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         VectorOp::Splat => lower_splat(cg, elem, lanes, args),
         VectorOp::Fma => lower_fma(cg, elem, lanes, args),
         VectorOp::Sum => lower_sum(cg, elem, lanes, args),
+        VectorOp::Max => lower_reduce_minmax(cg, elem, lanes, args, /*is_max=*/ true),
+        VectorOp::Min => lower_reduce_minmax(cg, elem, lanes, args, /*is_max=*/ false),
+        VectorOp::Load => lower_load(cg, elem, lanes, args),
+        VectorOp::Store => lower_store(cg, elem, lanes, args),
+        VectorOp::Select => lower_select(cg, elem, lanes, args),
+        VectorOp::Shuffle => lower_shuffle(cg, elem, lanes, args),
         VectorOp::LiteralConstruct => lower_literal_construct(cg, elem, lanes, args),
-        // Wired in Commit 2.
-        VectorOp::Load
-        | VectorOp::Store
-        | VectorOp::Max
-        | VectorOp::Min
-        | VectorOp::Select
-        | VectorOp::Shuffle => Err(unsupported(msg::VECTOR_BUILTIN_UNSUPPORTED_OP)),
     }
 }
 
@@ -236,4 +236,207 @@ fn scalar_tag_for(elem: VectorElem) -> &'static str {
         VectorElem::F32 => "f32",
         VectorElem::F64 => "f64",
     }
+}
+
+/// `Tx<L>.load(buf, i)` — typed `<L x T>` load at `&buf[i]`. Reuses
+/// the array-indexing GEP pipeline (`compute_index_gep`) so static
+/// vs dynamic backing storage is handled exactly like a scalar
+/// `buf[i]` access. Forces alignment=1 to match unaligned-load
+/// semantics (vectors aren't required to land on lane-aligned
+/// offsets at the source level).
+fn lower_load<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem: VectorElem,
+    lanes: u32,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if args.len() != 2 {
+        return Err(internal_err(msg::VECTOR_BUILTIN_UNSUPPORTED_OP));
+    }
+    let buf = &args[0];
+    let idx = &args[1];
+    let gep = super::mem::compute_index_gep(
+        cg,
+        buf,
+        idx,
+        IndexSignedness::default(),
+        labels::LL_VEC_GEP,
+        labels::LL_VEC_GEP,
+    )?;
+    let vec_ty = vec_llvm_ty(cg, elem, lanes)?;
+    let loaded = cg
+        .mcg
+        .builder
+        .build_load(vec_ty, gep, labels::LL_VEC_LOAD)?;
+    if let BasicValueEnum::VectorValue(v) = loaded {
+        v.as_instruction()
+            .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?
+            .set_alignment(1)
+            .map_err(|_| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
+    }
+    Ok(loaded)
+}
+
+/// `Tx<L>.store(buf, i, v)` — typed `<L x T>` store at `&buf[i]`.
+fn lower_store<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    _elem: VectorElem,
+    _lanes: u32,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if args.len() != 3 {
+        return Err(internal_err(msg::VECTOR_BUILTIN_UNSUPPORTED_OP));
+    }
+    let buf = &args[0];
+    let idx = &args[1];
+    let val_expr = &args[2];
+    let gep = super::mem::compute_index_gep(
+        cg,
+        buf,
+        idx,
+        IndexSignedness::default(),
+        labels::LL_VEC_GEP,
+        labels::LL_VEC_GEP,
+    )?;
+    let val = cg.lower_expr(val_expr)?;
+    let inst = cg.mcg.builder.build_store(gep, val)?;
+    inst.set_alignment(1)
+        .map_err(|_| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
+    // Store returns `Unit`; codegen represents `Unit` as the `i8`
+    // constant zero so the value-flow stays uniform with scalar
+    // statements (see `HirTypeMapper::map(Unit)`).
+    let unit = cg.context.i8_type().const_zero();
+    Ok(unit.into())
+}
+
+/// `v.max()` / `v.min()` — horizontal reduction to the lane scalar.
+///
+/// Float lanes: `llvm.vector.reduce.fmax/fmin.vNfM`.
+/// Integer lanes: `llvm.vector.reduce.smax/smin.vNiM` — Axle treats
+/// integer vectors as signed by default (matches scalar `i32` /
+/// `i64` semantics).
+fn lower_reduce_minmax<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem: VectorElem,
+    lanes: u32,
+    args: &[HirExpr],
+    is_max: bool,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if args.len() != 1 {
+        return Err(internal_err(msg::VECTOR_BUILTIN_UNSUPPORTED_OP));
+    }
+    let v = cg.lower_expr(&args[0])?.into_vector_value();
+    let vec_ty = vec_llvm_ty(cg, elem, lanes)?;
+    let elem_ll = vec_ty.get_element_type();
+    let tag = scalar_tag_for(elem);
+    let (intrinsic_name, label) = if elem.is_float() {
+        if is_max {
+            (
+                labels::ll_reduce_fmax_intrinsic(lanes, tag),
+                labels::LL_VEC_REDUCE_FMAX,
+            )
+        } else {
+            (
+                labels::ll_reduce_fmin_intrinsic(lanes, tag),
+                labels::LL_VEC_REDUCE_FMIN,
+            )
+        }
+    } else if is_max {
+        (
+            labels::ll_reduce_smax_intrinsic(lanes, tag),
+            labels::LL_VEC_REDUCE_FMAX,
+        )
+    } else {
+        (
+            labels::ll_reduce_smin_intrinsic(lanes, tag),
+            labels::LL_VEC_REDUCE_FMIN,
+        )
+    };
+    let fn_ty = elem_ll.fn_type(&[vec_ty.into()], false);
+    let func = cg
+        .mcg
+        .module
+        .get_function(&intrinsic_name)
+        .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
+    let metadata: [BasicMetadataValueEnum<'ctx>; 1] = [v.into()];
+    let site = cg.mcg.builder.build_call(func, &metadata, label)?;
+    super::ctx::llvm_helpers::call_site_basic(site)
+        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
+}
+
+/// `Tx<L>.select(mask, a, b)` — masked blend.
+///
+/// `mask` is an `iNx{lanes}` vector where lane `i` is non-zero iff
+/// the result should take `a[i]`. We truncate to `<L x i1>` via
+/// `icmp ne 0` then emit LLVM's `select`. Both vector operands
+/// already share the lane shape (verified at sema in Commit 2 of
+/// the typer; today the static-receiver path validates the lane
+/// element only — a coarse check is acceptable since LLVM's type
+/// system catches a mismatch).
+fn lower_select<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem: VectorElem,
+    lanes: u32,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if args.len() != 3 {
+        return Err(internal_err(msg::VECTOR_BUILTIN_UNSUPPORTED_OP));
+    }
+    let mask_vec = cg.lower_expr(&args[0])?.into_vector_value();
+    let a_vec = cg.lower_expr(&args[1])?.into_vector_value();
+    let b_vec = cg.lower_expr(&args[2])?.into_vector_value();
+    // Truncate `iNxL` mask down to `<L x i1>` so LLVM's `select`
+    // accepts it. Compare against an all-zeros vector to keep the
+    // lane width agnostic.
+    let mask_ll_ty = mask_vec.get_type();
+    let zero = mask_ll_ty.const_zero();
+    let cmp = cg.mcg.builder.build_int_compare(
+        IntPredicate::NE,
+        mask_vec,
+        zero,
+        labels::LL_VEC_SELECT,
+    )?;
+    let blended = cg
+        .mcg
+        .builder
+        .build_select(cmp, a_vec, b_vec, labels::LL_VEC_SELECT)?;
+    // Sanity: result type matches `<lanes x elem>`.
+    let want = vec_llvm_ty(cg, elem, lanes)?;
+    if blended.get_type() != want.into() {
+        return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
+    }
+    Ok(blended)
+}
+
+/// `v.shuffle(indices)` — permute lanes by a compile-time index
+/// vector. The HIR carries `indices` as a literal `[i32; lanes]`
+/// expression; we extract each element to build the LLVM `<L x i32>`
+/// mask. Out-of-range indices and non-literal expressions are sema
+/// concerns (rejected with E0716 / E0715) — codegen trusts the
+/// shape it receives.
+fn lower_shuffle<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem: VectorElem,
+    lanes: u32,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if args.len() != 2 {
+        return Err(internal_err(msg::VECTOR_BUILTIN_UNSUPPORTED_OP));
+    }
+    let v_in = cg.lower_expr(&args[0])?.into_vector_value();
+    // The `indices` arg should lower to a `<lanes x i32>` constant
+    // vector (built by sema from the literal array). Codegen accepts
+    // any vector value of the right shape; a non-constant indices
+    // vector is allowed by inkwell's `build_shuffle_vector` as long
+    // as LLVM accepts it (modern LLVM does — historical "mask must
+    // be constant" was tightened to "mask must be a constant when
+    // emitted through legacy paths" — the inkwell wrapper passes
+    // through).
+    let mask = cg.lower_expr(&args[1])?.into_vector_value();
+    let undef = vec_llvm_ty(cg, elem, lanes)?.get_undef();
+    let out = cg
+        .mcg
+        .builder
+        .build_shuffle_vector(v_in, undef, mask, labels::LL_VEC_SHUFFLE)?;
+    Ok(out.into())
 }

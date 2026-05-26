@@ -129,3 +129,43 @@ fn simd_splat_wrong_scalar_type_is_e0716() {
         "f64x4.splat(string) must be rejected (E0716)"
     );
 }
+
+// ============ Commit 2: Load / Store / Max / Min ============
+
+#[test]
+fn simd_load_typechecks() {
+    let src = "fn main() : void { \
+                   let xs : f64[4] = [1.0, 2.0, 3.0, 4.0]; \
+                   let v : f64x4 = f64x4.load(xs, 0); \
+               }";
+    assert!(
+        analyze_code(src).is_ok(),
+        "f64x4.load(xs, 0) should typecheck"
+    );
+}
+
+#[test]
+fn simd_store_typechecks() {
+    let src = "fn main() : void { \
+                   let xs : f64[4] = [1.0, 2.0, 3.0, 4.0]; \
+                   let v : f64x4 = f64x4.splat(7.5); \
+                   f64x4.store(xs, 0, v); \
+               }";
+    assert!(
+        analyze_code(src).is_ok(),
+        "f64x4.store(xs, 0, v) should typecheck"
+    );
+}
+
+#[test]
+fn simd_max_min_typecheck() {
+    let src = "fn main() : void { \
+                   let v : f64x4 = f64x4.splat(2.0); \
+                   let hi : f64 = f64x4.max(v); \
+                   let lo : f64 = f64x4.min(v); \
+               }";
+    assert!(
+        analyze_code(src).is_ok(),
+        "f64x4.max / .min should typecheck"
+    );
+}
