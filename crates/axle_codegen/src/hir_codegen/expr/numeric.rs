@@ -105,9 +105,7 @@ pub(in crate::hir_codegen) fn float_bits(ty: inkwell::types::FloatType<'_>) -> u
         // used to mask it ; the strict `unreachable!` fails loudly in
         // both dev and release so a stray fpext/fptrunc never
         // silently misroutes.
-        unreachable!(
-            "float_bits: Axle's HIR only emits F32 / F64, got an unexpected float type"
-        )
+        unreachable!("float_bits: Axle's HIR only emits F32 / F64, got an unexpected float type")
     }
 }
 

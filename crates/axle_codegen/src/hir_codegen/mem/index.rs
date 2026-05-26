@@ -118,8 +118,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         // The signedness comes from the sema-stamped
         // `HirIndexExpr.idx_signedness` — codegen no longer
         // matches on the HIR shape to decide.
-        let idx_is_nonneg =
-            matches!(idx_signedness, axle_hir::IndexSignedness::KnownNonNeg);
+        let idx_is_nonneg = matches!(idx_signedness, axle_hir::IndexSignedness::KnownNonNeg);
         let cast_key = crate::hir_codegen::ctx::CastCacheKey {
             op_tag: if idx_is_nonneg {
                 crate::hir_codegen::ctx::CastCacheKey::ZEXT
@@ -166,9 +165,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // const N; codegen reads the field directly through
     // `cg.current_local(...)`.
     let static_buf_count = match &receiver.kind {
-        axle_hir::HirExprKind::Local(id) => {
-            cg.current_local(*id).and_then(|l| l.static_buf_count)
-        }
+        axle_hir::HirExprKind::Local(id) => cg.current_local(*id).and_then(|l| l.static_buf_count),
         _ => None,
     };
     // `peel_array` returns `Some` for both static `T[N]` and dynamic

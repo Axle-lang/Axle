@@ -41,16 +41,14 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
 
     match strategy {
         HirAllocStrategy::StackAlloca => {
-            let byte = byte_replicable_fill_byte(cg, v).ok_or_else(|| {
-                internal_err(msg::ARRAY_REPEAT_STACK_ALLOCA_NON_REPLICABLE_FILL)
-            })?;
+            let byte = byte_replicable_fill_byte(cg, v)
+                .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_STACK_ALLOCA_NON_REPLICABLE_FILL))?;
             let is_zero_fill = byte
                 .get_zero_extended_constant()
                 .map(|b| b == 0)
                 .unwrap_or(false);
-            let buffer =
-                try_stack_alloc_buffer(cg, elem_storage_ty, count_v, byte, is_zero_fill)?
-                    .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_STACK_ALLOCA_FAILED))?;
+            let buffer = try_stack_alloc_buffer(cg, elem_storage_ty, count_v, byte, is_zero_fill)?
+                .ok_or_else(|| internal_err(msg::ARRAY_REPEAT_STACK_ALLOCA_FAILED))?;
             Ok(buffer.into())
         }
         HirAllocStrategy::LibcCalloc | HirAllocStrategy::HugeCalloc => {

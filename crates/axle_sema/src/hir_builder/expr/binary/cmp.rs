@@ -65,8 +65,8 @@ fn build(
     // `lhs.ty` otherwise (equality on classes / nullable / Bool …).
     // Codegen reads this field and skips the duplicated promotion
     // rule that previously lived in `expr::numeric::promote_pair`.
-    let unified_ty = crate::assignability::promote_numeric(&lhs.ty, &rhs.ty)
-        .unwrap_or_else(|| lhs.ty.clone());
+    let unified_ty =
+        crate::assignability::promote_numeric(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
     ctx.make_expr(
         span,
         HirType::Bool,

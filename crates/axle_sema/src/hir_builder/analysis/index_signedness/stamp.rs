@@ -223,9 +223,7 @@ fn walk_children_mut<'a>(e: &'a mut HirExpr, f: &mut dyn FnMut(&'a mut HirExpr))
         HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) | HirExprKind::Spawn(inner) => {
             f(inner)
         }
-        HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
-            f(inner)
-        }
+        HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => f(inner),
         HirExprKind::ShareOwned(inner) | HirExprKind::TryUnwrapShared(inner) => f(inner),
         HirExprKind::Await(a) => {
             f(&mut a.future);
@@ -241,9 +239,7 @@ fn walk_children_mut<'a>(e: &'a mut HirExpr, f: &mut dyn FnMut(&'a mut HirExpr))
         HirExprKind::TupleAccess { base, .. } => f(base),
         HirExprKind::Assign(a) => f(&mut a.value),
         HirExprKind::Compound(c) => f(&mut c.value),
-        HirExprKind::Block(_)
-        | HirExprKind::AsyncBlock(_)
-        | HirExprKind::Match(_) => {
+        HirExprKind::Block(_) | HirExprKind::AsyncBlock(_) | HirExprKind::Match(_) => {
             // Handled inline in `stamp_expr` — see the early return
             // there.
         }

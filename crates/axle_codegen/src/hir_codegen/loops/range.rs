@@ -89,10 +89,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // `lo_is_nonneg && hi_is_nonneg` decision codegen used to compute
     // via `literal_nonneg(...)`. Same with the induction's nonneg
     // flag on `HirLocal::known_nonneg`.
-    let both_bounds_nonneg = matches!(
-        range.signedness,
-        axle_hir::RangeSignedness::BothNonNeg
-    );
+    let both_bounds_nonneg = matches!(range.signedness, axle_hir::RangeSignedness::BothNonNeg);
 
     // Sema marks the for-of induction variable `Const` (mutate
     // check, Phase 2.4) — it's bound once per iteration and never

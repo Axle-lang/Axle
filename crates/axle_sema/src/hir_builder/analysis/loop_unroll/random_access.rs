@@ -177,12 +177,10 @@ fn walk_expr_children<'a>(e: &'a HirExpr, f: &mut dyn FnMut(&'a HirExpr)) {
             f(value);
             f(count);
         }
-        HirExprKind::Deref(inner)
-        | HirExprKind::AddrOf(inner)
-        | HirExprKind::Spawn(inner) => f(inner),
-        HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
+        HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) | HirExprKind::Spawn(inner) => {
             f(inner)
         }
+        HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => f(inner),
         HirExprKind::Await(a) => {
             f(&a.future);
             if let Some(t) = &a.timeout {

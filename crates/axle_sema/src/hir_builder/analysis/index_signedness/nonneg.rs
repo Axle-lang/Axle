@@ -16,7 +16,9 @@ pub(super) fn compute_nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
     // Demote any nonneg-seeded local that got written later. The
     // conservative model: any write through `Assign`/`Compound`/
     // `IncDec` poisons the proof — we don't track value flow.
-    collector.nonneg.retain(|id| !collector.written.contains(id));
+    collector
+        .nonneg
+        .retain(|id| !collector.written.contains(id));
     collector.nonneg
 }
 

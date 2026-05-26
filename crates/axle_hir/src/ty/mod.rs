@@ -230,7 +230,7 @@ mod tests {
     fn peel_to_addressable_root_strips_nested_wrappers() {
         // Borrow<HeapOwned<ArenaRef<I32>>> → I32
         let inner = HirType::I32;
-        let arena = HirType::ArenaRef(Box::new(inner.clone()), ArenaId::new(0));
+        let arena = HirType::ArenaRef(Box::new(inner), ArenaId::new(0));
         let owned = HirType::HeapOwned(Box::new(arena));
         let borrowed = HirType::Borrow(Box::new(owned));
         assert_eq!(borrowed.peel_to_addressable_root(), &HirType::I32);

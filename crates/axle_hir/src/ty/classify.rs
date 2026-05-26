@@ -78,7 +78,31 @@ impl HirType {
     pub fn array_element(&self) -> Option<&HirType> {
         match self {
             HirType::Array { elem, .. } => Some(elem),
-            _ => None,
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::ArenaRef(..)
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => None,
         }
     }
 
@@ -94,7 +118,29 @@ impl HirType {
             HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
                 inner.peel_hash_key()
             }
-            _ => self,
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::ArenaRef(..)
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::User(_)
+            | HirType::TypeParam(_)
+            | HirType::Error => self,
         }
     }
 

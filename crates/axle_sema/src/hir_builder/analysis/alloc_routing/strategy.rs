@@ -109,7 +109,11 @@ fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
 /// `value.ty` is the element type *before* storage widening — the
 /// classifier uses [`static_size_bytes`] which accounts for the
 /// widening (`Bool` → 1 byte, `Char` → 4 bytes, …).
-pub(super) fn decide_array_repeat(value: &HirExpr, count: &HirExpr, uninit_ok: bool) -> HirAllocStrategy {
+pub(super) fn decide_array_repeat(
+    value: &HirExpr,
+    count: &HirExpr,
+    uninit_ok: bool,
+) -> HirAllocStrategy {
     let (Some(count_const), Some(elem_size)) = (const_count(count), static_size_bytes(&value.ty))
     else {
         return HirAllocStrategy::LibcMalloc;

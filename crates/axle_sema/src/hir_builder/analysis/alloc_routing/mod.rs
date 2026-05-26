@@ -15,7 +15,9 @@ mod strategy;
 #[cfg(test)]
 mod tests;
 
-use axle_hir::{HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{
+    HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+};
 
 /// Top-level entry point: visit every function body, stamping each
 /// allocation site with its finalised strategy.
@@ -109,9 +111,9 @@ fn visit_stmt(stmt: &mut HirStmt) {
         }
         HirStmtKind::Defer(inner) => visit_stmt(inner),
         HirStmtKind::Throw(t) => visit_expr(&mut t.value),
-        HirStmtKind::Free(e)
-        | HirStmtKind::StringFree(e)
-        | HirStmtKind::MutexDestroy(e) => visit_expr(e),
+        HirStmtKind::Free(e) | HirStmtKind::StringFree(e) | HirStmtKind::MutexDestroy(e) => {
+            visit_expr(e)
+        }
         HirStmtKind::FreeArray { ptr, .. } => visit_expr(ptr),
         HirStmtKind::StackDtor { ptr, .. } => visit_expr(ptr),
         HirStmtKind::SuperCall(sc) => {

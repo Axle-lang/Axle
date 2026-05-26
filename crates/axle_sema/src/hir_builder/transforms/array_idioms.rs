@@ -24,8 +24,8 @@
 //!     the rewrite (the `arr[i] = arr[i]` no-op) — codegen catches
 //!     the SSA-equal case and emits nothing.
 
-use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_common::limits::MEMCPY_INLINE_MAX_BYTES;
+use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
     ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirAssignExpr, HirBlock, HirExpr,
     HirExprKind, HirForOfStmt, HirForPattern, HirIndexExpr, HirLValue, HirProgram, HirRangeBinary,

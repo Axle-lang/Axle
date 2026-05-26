@@ -42,4 +42,3 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
         .build_load(llvm_ty, alloca, labels::LL_ARR_LOAD)
         .map_err(Into::into)
 }
-

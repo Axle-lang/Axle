@@ -124,7 +124,9 @@ fn resolve_target<'a, 'ctx, 'hir>(
                     // Sema's E0711 rejects spawn of a stdlib handle
                     // class method.
                     if cg.is_stdlib_handle(class) {
-                        return Err(internal_err(msg::SPAWN_HANDLE_CLASS_METHOD_LEAKED_PAST_SEMA));
+                        return Err(internal_err(
+                            msg::SPAWN_HANDLE_CLASS_METHOD_LEAKED_PAST_SEMA,
+                        ));
                     }
                     cg.resolve_method(class, method)?
                 }

@@ -239,8 +239,7 @@ impl<'a> HirVisit for FrameWalker<'a> {
                 self.mark_frame(&c.then_expr);
                 self.mark_frame(&c.else_expr);
             }
-            HirExprKind::RefcountInc { inner, .. }
-            | HirExprKind::RefcountDec { inner, .. } => {
+            HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
                 // Refcount ops imply shared ownership across frames.
                 self.mark_frame(inner);
             }

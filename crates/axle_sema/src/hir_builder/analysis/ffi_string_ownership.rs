@@ -182,7 +182,6 @@ mod tests {
     use axle_hir::{
         FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
         HirFunction, HirLValue, HirLocal, HirNodeId, HirStmt, HirStmtKind, HirVariableDecl,
-        SlotClass,
     };
 
     fn sp() -> Span {

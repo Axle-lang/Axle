@@ -94,10 +94,7 @@ fn classify_expr(e: &HirExpr) -> StmtClass {
         HirLValue::Param(p) => IdxVar::Param(p.0),
         _ => return StmtClass::Other,
     };
-    let HirExprKind::ArithBinary(HirArithBinary {
-        op, lhs, rhs, ..
-    }) = &value.kind
-    else {
+    let HirExprKind::ArithBinary(HirArithBinary { op, lhs, rhs, .. }) = &value.kind else {
         return StmtClass::Other;
     };
     if !matches!(op, ArithOp::Add) {

@@ -107,8 +107,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
                 // (small-trip + nested → disable, non-affine indexed
                 // read → boost) into one decision attached to the
                 // loop payload. Codegen just reads it.
-                let effective_hint =
-                    super::loops::vectorize_hint_from_directive(*unroll_directive);
+                let effective_hint = super::loops::vectorize_hint_from_directive(*unroll_directive);
                 super::loops::for_of_range(
                     cg,
                     pattern,

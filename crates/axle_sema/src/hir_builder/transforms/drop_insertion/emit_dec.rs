@@ -10,9 +10,7 @@
 use super::{is_heap_array, Walker};
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
-use axle_hir::{
-    ArraySize, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId,
-};
+use axle_hir::{ArraySize, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
 
 impl Walker<'_> {
     pub(super) fn mk_dec_stmt(&mut self, local: LocalId, span: Span) -> HirStmt {

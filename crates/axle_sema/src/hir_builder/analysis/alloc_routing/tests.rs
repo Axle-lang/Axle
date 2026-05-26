@@ -10,7 +10,12 @@ use axle_hir::{
 };
 
 fn lit_int(v: i64, ty: HirType) -> HirExpr {
-    HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, HirExprKind::IntLiteral(v))
+    HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        ty,
+        HirExprKind::IntLiteral(v),
+    )
 }
 
 fn lit_bool(v: bool) -> HirExpr {
@@ -61,7 +66,7 @@ fn zero_fill_above_stack_threshold_routes_libc_calloc() {
     // well below huge-page threshold (2 MiB) → libc calloc.
     let value = lit_int(0, HirType::I32);
     let count = lit_int(20_000, HirType::I64);
-    assert!(20_000_u64 * 4 > STACK_ALLOC_BYTES_MAX);
+    const _: () = assert!(20_000_u64 * 4 > STACK_ALLOC_BYTES_MAX);
     assert_eq!(
         decide_array_repeat(&value, &count, false),
         HirAllocStrategy::LibcCalloc

@@ -19,7 +19,9 @@
 use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_hir::{ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirExpr, HirRangeBinary, HirType};
+use axle_hir::{
+    ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirExpr, HirRangeBinary, HirType,
+};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
@@ -244,7 +246,7 @@ fn is_zero_constant(v: IntValue) -> bool {
 
 #[cfg(test)]
 mod tests {
-    
+
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType};
 

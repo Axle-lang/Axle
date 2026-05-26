@@ -127,7 +127,7 @@ fn for_of_non_range_is_rejected_with_unsupported() {
             body: HirBlock::new(vec![], Span::dummy()),
             vectorize_hint: None,
             arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
+            unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
             has_outer_continue: false,
         }),
         Span::dummy(),

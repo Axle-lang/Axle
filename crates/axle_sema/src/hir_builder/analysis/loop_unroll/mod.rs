@@ -19,8 +19,8 @@ mod random_access;
 mod small_unroll;
 mod strided;
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt, HirStmtKind};
 use axle_hir::LoopUnrollDirective;
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt, HirStmtKind};
 use std::num::NonZeroU32;
 
 /// Walk every function body and stamp `unroll_directive` on each

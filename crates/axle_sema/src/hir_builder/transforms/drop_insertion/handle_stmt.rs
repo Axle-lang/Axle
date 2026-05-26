@@ -24,9 +24,9 @@ impl Walker<'_> {
                     self.stack_dtor_classes.insert(decl.local, class);
                     match self.scopes.last_mut() {
                         Some(scope) => scope.push(decl.local),
-                        None => self.errors.push(
-                            SemanticError::drop_insertion_scope_imbalance(self.fn_span),
-                        ),
+                        None => self
+                            .errors
+                            .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
                     }
                     out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
                     return;
@@ -55,9 +55,9 @@ impl Walker<'_> {
                         }
                         match self.scopes.last_mut() {
                             Some(scope) => scope.push(decl.local),
-                            None => self.errors.push(
-                                SemanticError::drop_insertion_scope_imbalance(self.fn_span),
-                            ),
+                            None => self
+                                .errors
+                                .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
                         }
                     }
                 }

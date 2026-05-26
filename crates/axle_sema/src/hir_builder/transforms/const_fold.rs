@@ -262,8 +262,8 @@ mod tests {
                 span: Span::dummy(),
                 slot_class: axle_hir::SlotClass::default(),
                 owns_ffi_string: false,
-            static_buf_count: None,
-            known_nonneg: false,
+                static_buf_count: None,
+                known_nonneg: false,
             }],
             span: Span::dummy(),
             ..Default::default()

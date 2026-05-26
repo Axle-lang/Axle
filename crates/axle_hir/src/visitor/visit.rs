@@ -334,8 +334,9 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         | HirExprKind::ShareOwned(inner)
         | HirExprKind::TryUnwrapShared(inner)
         | HirExprKind::Spawn(inner) => v.visit_expr(inner),
-        HirExprKind::RefcountInc { inner, .. }
-        | HirExprKind::RefcountDec { inner, .. } => v.visit_expr(inner),
+        HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
+            v.visit_expr(inner)
+        }
         HirExprKind::Cast(c) => v.visit_expr(&c.expr),
         HirExprKind::TypeCheck(t) => v.visit_expr(&t.expr),
         HirExprKind::Await(a) => {
