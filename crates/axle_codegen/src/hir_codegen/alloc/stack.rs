@@ -83,13 +83,21 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let alloca_inst = alloca
             .as_instruction()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        // Position right after the alloca: the store lands in the
-        // same entry block, immediately downstream of the alloca's
-        // def site, with no chance of overwriting a later init store
-        // (which is emitted in a different BB or further along entry).
-        self.mcg
-            .builder
-            .position_at(alloca_inst.get_parent().unwrap_or(saved), &alloca_inst);
+        let parent_bb = alloca_inst.get_parent().unwrap_or(saved);
+        // Position right *after* the alloca. Inkwell exposes
+        // `position_at(bb, instr)` (= LLVMPositionBuilder), which
+        // inserts BEFORE `instr` — so calling it with `&alloca_inst`
+        // would land the store BEFORE the alloca and verify would
+        // fire "Instruction does not dominate all uses!" on the
+        // alloca's pointer. The fuzz harness caught that miss.
+        // Two valid positions for "after the alloca":
+        //   (a) before the alloca's *next* instruction (if one exists);
+        //   (b) at the end of the parent block (fallback when the
+        //       alloca is currently the last instruction in the BB).
+        match alloca_inst.get_next_instruction() {
+            Some(next) => self.mcg.builder.position_before(&next),
+            None => self.mcg.builder.position_at_end(parent_bb),
+        }
         let null = self.opaque_ptr_type().const_null();
         self.mcg.builder.build_store(alloca, null)?;
         self.mcg.builder.position_at_end(saved);

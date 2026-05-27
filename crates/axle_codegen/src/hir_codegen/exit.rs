@@ -35,6 +35,7 @@
 use super::optimization::lifetime;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
+use axle_hir::HirType;
 use inkwell::values::BasicValueEnum;
 
 /// Discriminator for the two clean-exit shapes
@@ -56,6 +57,19 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         reason: ExitReason<'ctx>,
     ) -> Result<(), CodegenError> {
+        // Idempotent guard: if the current insertion block is
+        // already sealed by a terminator, don't pile on another one.
+        // The verifier rejects "Terminator found in the middle of a
+        // basic block!" when codegen emits e.g. an explicit `return`
+        // and the fall-off `emit_default_return` both fire — most
+        // callers gate via `current_block_is_terminated`, but a
+        // mutation that nests an early-exit inside a control-flow
+        // tail can sneak past the outer gate. Centralising the check
+        // here costs one branch and makes the contract impossible to
+        // bypass.
+        if self.current_block_is_terminated() {
+            return Ok(());
+        }
         // Canonical clean-exit chain — defers first (they may read
         // bindings the cleanup chain is about to invalidate), then
         // synchronized unlocks, then the per-function arena reset.
@@ -74,17 +88,60 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             lifetime::emit_end(self.context, &self.mcg.module, &self.mcg.builder, slot);
         }
 
+        // The cleanup chain above can itself lower statements
+        // (`defer return;` lowers as a recursive call back through
+        // `lower_return → emit_function_exit`), and that recursion
+        // may have already terminated the block. Re-check now that
+        // every sub-emission is settled — the entry guard alone
+        // can't catch this because the block became terminated
+        // mid-`flush_pending_defers`.
+        if self.current_block_is_terminated() {
+            return Ok(());
+        }
+        // Source-side widening (`return EXPR;` against an `i64` slot
+        // when EXPR is `i32`) is handled by sema's
+        // `transforms::return_widening`, so `Some(v)` / `TailExpr`
+        // reach here with the correct LLVM width and need no
+        // coercion. The only zero-substitution left is `return;`
+        // against a non-Unit effective slot — `void main` promoted
+        // to `i32 main` falls off here.
         match reason {
             ExitReason::Return { value: Some(v) } => {
                 self.mcg.builder.build_return(Some(&v))?;
             }
-            ExitReason::Return { value: None } => {
-                self.mcg.builder.build_return(None)?;
-            }
             ExitReason::TailExpr { value } => {
                 self.mcg.builder.build_return(Some(&value))?;
             }
+            ExitReason::Return { value: None } => match self.zero_for_promoted_return()? {
+                Some(zero) => {
+                    self.mcg.builder.build_return(Some(&zero))?;
+                }
+                None => {
+                    self.mcg.builder.build_return(None)?;
+                }
+            },
         }
         Ok(())
+    }
+
+    /// The canonical zero of the current function's effective return
+    /// type when source-level `return;` (no value) meets a non-Unit
+    /// LLVM return slot — `void main` promoted to `i32 main` is the
+    /// only shape that lands here in production code. Returns `None`
+    /// for true Unit-returning functions (which terminate as
+    /// `ret void`) and for missing / out-of-range `current_fn_id`
+    /// (fuzz / test fixture edge cases).
+    fn zero_for_promoted_return(&mut self) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
+        let Some(fid) = self.state.bindings.current_fn_id else {
+            return Ok(None);
+        };
+        let Some(f) = self.hir.functions.get(fid.0 as usize) else {
+            return Ok(None);
+        };
+        if matches!(f.effective_return_type, HirType::Unit) {
+            return Ok(None);
+        }
+        let ty = self.mcg.type_mapper.map(&f.effective_return_type)?;
+        Ok(Some(self.zero_of(ty)))
     }
 }

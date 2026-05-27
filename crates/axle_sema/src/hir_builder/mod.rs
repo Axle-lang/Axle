@@ -285,6 +285,12 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // from `flow::check` because it's a type rule, not a
         // control-flow one.
         checks::return_type::check(&ctx.program, &mut errors);
+        // Wrap numeric-widening returns in a `HirCast` so codegen
+        // doesn't need a width backstop at the return boundary. Runs
+        // after the read-only `return_type::check` so any
+        // E0001-rejected pairs already surfaced — this pass only
+        // sees assignable mismatches that need a `sext` / `fpext`.
+        transforms::return_widening::run(&mut ctx.program);
         // Reject standalone `a..b` — range only has a codegen
         // lowering as the iterable of a for-of / for-in.
         checks::range_check::check(&ctx.program, &mut errors);

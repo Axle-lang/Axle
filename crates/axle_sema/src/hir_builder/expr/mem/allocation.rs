@@ -81,10 +81,10 @@ fn lower_named_alloc(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Unit);
     };
-    let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     match shape {
         AllocShape::Shared => {
-            check_ctor_signature_on(ctx, class_name, ty_id, &hir_args, span);
+            check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
             ctx.make_expr(
                 span,
                 HirType::HeapShared(Box::new(HirType::User(ty_id))),
@@ -107,7 +107,7 @@ fn lower_named_alloc(
                 // against the synthetic ctor — stdlib handle
                 // classes were silently accepting wrong-arity calls
                 // before this guard.
-                check_ctor_signature_on(ctx, class_name, ty_id, &hir_args, span);
+                check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
                 return ctx.make_expr(
                     span,
                     HirType::User(ty_id),
@@ -118,7 +118,7 @@ fn lower_named_alloc(
                     }),
                 );
             }
-            check_ctor_signature_on(ctx, class_name, ty_id, &hir_args, span);
+            check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
             ctx.make_expr(
                 span,
                 HirType::HeapOwned(Box::new(HirType::User(ty_id))),
@@ -183,7 +183,7 @@ fn check_ctor_signature_on(
     ctx: &mut LowerCtx,
     class_name: &str,
     class_id: TypeId,
-    args: &[HirExpr],
+    args: &mut [HirExpr],
     span: Span,
 ) {
     let Some(param_types) = ctor_user_param_types_on(ctx, class_name, class_id) else {
@@ -243,14 +243,21 @@ fn check_arity(ctx: &mut LowerCtx, expected: usize, found: usize, span: Span) ->
 /// `expr::calls::check_call_signature` but specialised for the
 /// `new` site so the ctor's user-visible param list (no implicit
 /// receiver) feeds the loop directly.
-fn check_arg_types(ctx: &mut LowerCtx, args: &[HirExpr], param_types: &[HirType]) {
-    for (arg, pty) in args.iter().zip(param_types.iter()) {
-        if ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
+///
+/// Mutates each arg with the same `wrap_implicit_widening` cast
+/// that `check_call_signature` applies on regular call sites —
+/// without this, an `i32` user arg landing in an `i64` ctor slot
+/// would reach codegen un-widened and surface as a verify-time
+/// "Call parameter type does not match function signature!".
+fn check_arg_types(ctx: &mut LowerCtx, args: &mut [HirExpr], param_types: &[HirType]) {
+    for (arg, pty) in args.iter_mut().zip(param_types.iter()) {
+        if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
+            let exp = ctx.pretty_type(pty);
+            let got = ctx.pretty_type(&arg.ty);
+            ctx.err(SemanticError::argument_type_mismatch(&exp, &got, arg.span));
             continue;
         }
-        let exp = ctx.pretty_type(pty);
-        let got = ctx.pretty_type(&arg.ty);
-        ctx.err(SemanticError::argument_type_mismatch(&exp, &got, arg.span));
+        super::super::dispatch::calls::wrap_implicit_widening(arg, pty);
     }
 }
 

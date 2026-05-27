@@ -55,7 +55,7 @@ pub(super) fn check_builtin_signature(
 /// for each argument whose type doesn't match its parameter slot.
 /// The callee must already be lowered (`ctx.program.functions[fid]`
 /// available). No-op for forward references.
-pub(super) fn check_call_signature(
+pub(crate) fn check_call_signature(
     ctx: &mut LowerCtx,
     fid: FunctionId,
     args: &mut [HirExpr],
@@ -129,7 +129,13 @@ pub(super) fn check_call_signature_subst(
 /// [`CastKind`]. No-op for matching types or non-numeric mismatches
 /// (those are either irrelevant — pointer / class / etc. — or the
 /// assignability check above already rejected them).
-fn wrap_implicit_widening(arg: &mut HirExpr, pty: &HirType) {
+///
+/// Public to the sema crate so the ctor (`expr::mem::allocation`),
+/// `super(args)` (`stmt::misc::super_call`), and return-expression
+/// widening pass (`hir_checks::return_widening`) can share the same
+/// rewriter — without it, codegen would need redundant width
+/// backstops at each of those boundaries.
+pub(crate) fn wrap_implicit_widening(arg: &mut HirExpr, pty: &HirType) {
     use HirType::*;
     if arg.ty == *pty {
         return;

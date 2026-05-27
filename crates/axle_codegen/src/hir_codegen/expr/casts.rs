@@ -44,13 +44,38 @@ fn sext<'ctx, 'hir>(
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i = v.into_int_value();
-    let target = target_ty.into_int_type();
-    let b = &cg.mcg.builder;
-    if i.get_type().get_bit_width() == 1 {
-        Ok(b.build_int_z_extend(i, target, labels::LL_ZEXT)?.into())
-    } else {
-        Ok(b.build_int_s_extend(i, target, labels::LL_SEXT)?.into())
+    cg.match_int_width(v.into_int_value(), target_ty.into_int_type())
+        .map(Into::into)
+}
+
+impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
+    /// Coerce `iv` to `target` width via `sext` / `trunc` (or the
+    /// identity when already matched). `i1` widens with `zext` so
+    /// `true` lands as `1`, not `-1`. Used by every codegen site
+    /// that needs to reconcile a HIR-side int value against a slot
+    /// it does not control (return slot, call-arg slot, …) — sema
+    /// covers the regular call path via `wrap_implicit_widening`,
+    /// the fuzz harness uncovered every other dispatch flow.
+    pub(in crate::hir_codegen) fn match_int_width(
+        &self,
+        iv: inkwell::values::IntValue<'ctx>,
+        target: inkwell::types::IntType<'ctx>,
+    ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+        let got = iv.get_type().get_bit_width();
+        let want = target.get_bit_width();
+        if got == want {
+            return Ok(iv);
+        }
+        let b = &self.mcg.builder;
+        if got < want {
+            if got == 1 {
+                Ok(b.build_int_z_extend(iv, target, labels::LL_ZEXT)?)
+            } else {
+                Ok(b.build_int_s_extend(iv, target, labels::LL_SEXT)?)
+            }
+        } else {
+            Ok(b.build_int_truncate(iv, target, labels::LL_TRUNC)?)
+        }
     }
 }
 

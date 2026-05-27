@@ -57,6 +57,58 @@ pub(in crate::hir_codegen) fn add_fn_allocsize<'ctx>(
     llvm_fn.add_attribute(AttributeLoc::Function, attr);
 }
 
+/// Attach the typed `memory(...)` enum attribute on `llvm_fn`,
+/// replacing the LLVM-18-rejected `readnone` / `readonly` /
+/// `writeonly` fn attrs. The pack layout mirrors LLVM's
+/// `MemoryEffects::toIntValue` (2 bits per location, in
+/// `ArgMem | InaccessibleMem << 2 | Other << 4` order; per-location
+/// access kind 0/1/2/3 = NoAccess/Read/Write/ReadWrite).
+///
+/// `Unknown` and `InaccessibleMem` have no single-attribute bit-pack
+/// that beats LLVM's default (full r/w everywhere) — those variants
+/// no-op so the verifier keeps the conservative-but-correct shape.
+/// Also no-ops on LLVM builds that don't expose the attribute
+/// (`get_named_enum_kind_id("memory") == 0`).
+pub(in crate::hir_codegen) fn add_fn_memory_effect<'ctx>(
+    context: &'ctx Context,
+    llvm_fn: FunctionValue<'ctx>,
+    effect: axle_hir::analysis::MemoryEffect,
+) {
+    let Some(packed) = pack_memory_effect(effect) else {
+        return;
+    };
+    // `get_named_enum_kind_id` returns 0 on LLVM builds that don't
+    // expose the `memory` attribute id — fall back silently to the
+    // implicit default (full r/w everywhere). The doc comment lists
+    // this case as legitimate, so no debug-assert here.
+    let kind = Attribute::get_named_enum_kind_id(super::names::FN_MEMORY);
+    if kind == 0 {
+        return;
+    }
+    let attr = context.create_enum_attribute(kind, packed);
+    llvm_fn.add_attribute(AttributeLoc::Function, attr);
+}
+
+/// LLVM `MemoryEffects::toIntValue` encoding — per-location access
+/// kind (NoAccess=0, Read=1, Write=2, ReadWrite=3) packed into
+/// `argmem | (inaccessible << 2) | (other << 4)`. Returns `None`
+/// for variants that map to the implicit default (full r/w) so the
+/// caller skips the attribute attach entirely.
+fn pack_memory_effect(effect: axle_hir::analysis::MemoryEffect) -> Option<u64> {
+    use axle_hir::analysis::MemoryEffect as M;
+    const READ: u64 = 1;
+    const WRITE: u64 = 2;
+    let (argmem, inaccessible, other) = match effect {
+        M::None => (0, 0, 0),
+        M::ReadOnly => (READ, READ, READ),
+        M::WriteOnly => (WRITE, WRITE, WRITE),
+        M::ArgMemRead => (READ, 0, 0),
+        M::ArgMemWrite => (WRITE, 0, 0),
+        M::InaccessibleMem | M::Unknown => return None,
+    };
+    Some(argmem | (inaccessible << 2) | (other << 4))
+}
+
 /// Attach a string-kind attribute (`"frame-pointer"="all"`, …) to
 /// the function. Always succeeds — string attributes are not gated
 /// by an id table.

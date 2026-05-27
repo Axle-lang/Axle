@@ -18,7 +18,8 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
     let effective_return = effective_return_type(f);
-    let param_types: Vec<&HirType> = f.params.iter().map(|p| &p.ty).collect();
+    let effective_params = abi_param_slice(cg, f);
+    let param_types: Vec<&HirType> = effective_params.iter().map(|p| &p.ty).collect();
     let fn_ty = cg
         .mcg
         .type_mapper
@@ -48,20 +49,53 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // keeps emitting `alwaysinline` on the strict trivial shape;
     // `fn_attrs` layers a soft suggestion for short multi-stmt bodies.
     fn_attrs::apply(cg.context, llvm_fn, f);
-    param_attrs::apply(cg.context, llvm_fn, &f.params);
+    // Param-position attributes index by LLVM slot, so they need the
+    // post-`skip(1)` slice — passing `&f.params` after dropping
+    // self would attach attrs intended for `self` onto the *next*
+    // slot (the first real user arg).
+    param_attrs::apply(cg.context, llvm_fn, effective_params);
     // Derive `nonnull` / `noundef` from the HIR ownership type.
     // Runs alongside `param_attrs::apply`, which emits the
     // user-annotated `@noalias`.
-    nullness::apply(cg.context, llvm_fn, &f.params);
+    nullness::apply(cg.context, llvm_fn, effective_params);
     // Widen `noalias` to every `own<T>` parameter. The Axle borrow /
     // ownership checker forbids passing the same pointer through two
     // `own` params at one call site, so the LLVM invariant holds by
     // construction.
-    aliasing::apply(cg.context, llvm_fn, &f.params);
+    aliasing::apply(cg.context, llvm_fn, effective_params);
     apply_nounwind_if_pure(cg, llvm_fn, f);
     apply_purity_attrs(cg, llvm_fn, f);
     cg.mcg.declare_function(llvm_fn);
     Ok(())
+}
+
+/// The HIR parameter slice that codegen actually exposes through
+/// the LLVM signature. Strips the synthetic `self : User(class)`
+/// at index 0 from stdlib handle-class native ctors — sema keeps it
+/// so `check_ctor_signature` can validate `new C(args)` with the
+/// standard `skip(1)` arity rule, but the native FFI shim
+/// (`__axle_stdlib_<module>_<C>_new(args)`) allocates the handle
+/// and returns it, never receives it. Without this strip the call
+/// sites (which already pass user args only) would mismatch the
+/// declaration, surfacing as a verify-time "Incorrect number of
+/// arguments". Returns `&f.params` unchanged for every other
+/// shape.
+fn abi_param_slice<'ctx, 'hir>(
+    cg: &super::super::ProgramCodegen<'ctx, 'hir>,
+    f: &'hir HirFunction,
+) -> &'hir [axle_hir::HirParameter] {
+    let is_handle_ctor = f.is_native
+        && f.name
+            .ends_with(axle_common::abi::stdlib_naming::CTOR_METHOD_SUFFIX)
+        && matches!(
+            f.params.first(),
+            Some(p) if matches!(&p.ty, HirType::User(tid) if cg.hir.stdlib_handle_classes.contains(tid))
+        );
+    if is_handle_ctor {
+        &f.params[1..]
+    } else {
+        &f.params
+    }
 }
 
 /// Stamp `"target-cpu"` / `"target-features"` from `cg.opts`. No-op
@@ -101,31 +135,16 @@ fn apply_purity_attrs<'ctx, 'hir>(
     if info.no_sync {
         attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_NOSYNC);
     }
-    // Project the typed `memory(...)` summary onto LLVM's single-bit
-    // enum attributes. inkwell 0.9 lacks the typed `MemoryEffects`
-    // builder — `readnone` / `readonly` / `writeonly` are still
-    // accepted by every supported LLVM version as the conservative
-    // coarse form. When inkwell ships `MemoryEffects` each branch
-    // becomes a one-line swap.
-    //
-    // `ArgMemRead` / `ArgMemWrite` / `InaccessibleMem` have no single
-    // enum equivalent — they need the typed builder; deliberately
-    // leave them as no-op (LLVM treats the absent attribute as the
-    // conservative full r/w). `Unknown` is the default and means
-    // "don't claim anything".
-    use axle_hir::analysis::MemoryEffect;
-    match info.memory_effect {
-        MemoryEffect::None => {
-            attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_READNONE);
-        }
-        MemoryEffect::ReadOnly | MemoryEffect::ArgMemRead => {
-            attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_READONLY);
-        }
-        MemoryEffect::WriteOnly | MemoryEffect::ArgMemWrite => {
-            attr::api::add_fn_enum(cg.context, llvm_fn, attr::names::FN_WRITEONLY);
-        }
-        MemoryEffect::InaccessibleMem | MemoryEffect::Unknown => {}
-    }
+    // Project the typed `memory(...)` summary onto LLVM 18's
+    // structured `memory` attribute. The legacy `readnone` /
+    // `readonly` / `writeonly` fn-level enums were rejected by the
+    // verifier from LLVM 16 onwards (the fuzz harness caught the
+    // resulting "Attribute 'X' does not apply to functions!" verify
+    // miss). `add_fn_memory_effect` consumes the sema-side
+    // `MemoryEffect` directly and packs the location/access bits
+    // like `MemoryEffects::toIntValue` — `InaccessibleMem` /
+    // `Unknown` no-op (default = full r/w, the conservative shape).
+    attr::api::add_fn_memory_effect(cg.context, llvm_fn, info.memory_effect);
     // Termination flags drive `willreturn` / `mustprogress`. Filled
     // by `analysis::termination`.
     if let Some(term) = cg.hir.termination.get(&f.id) {

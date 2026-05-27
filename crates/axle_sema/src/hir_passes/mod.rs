@@ -14,6 +14,7 @@ pub mod monotonic_break;
 pub mod peephole;
 pub mod pipeline;
 pub mod refcount_balance;
+pub mod return_widening;
 pub mod slot_class;
 pub mod strength_reduce;
 pub mod uninit_alloc;

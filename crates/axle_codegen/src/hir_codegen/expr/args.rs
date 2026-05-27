@@ -61,10 +61,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// rationale. Without this, the by-value path would force a full
     /// `[N x T]` SSA load at every call site and LLVM legalisation
     /// would expand it into one scalar load per element.
-    fn lower_arg(
-        &mut self,
-        arg: &HirExpr,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    fn lower_arg(&mut self, arg: &HirExpr) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         if matches!(
             arg.ty,
             HirType::Array {
@@ -77,10 +74,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.lower_expr(arg)
     }
 
-    fn array_arg_pointer(
-        &mut self,
-        arg: &HirExpr,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    fn array_arg_pointer(&mut self, arg: &HirExpr) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         match &arg.kind {
             HirExprKind::Local(id) => {
                 let s = self.resolve_local(*id, ctx_hint::ADDR_OF)?;
