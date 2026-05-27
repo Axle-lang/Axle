@@ -50,5 +50,6 @@ pub(in crate::hir_builder) fn struct_def(
         name: decl.name.clone(),
         fields,
         implements,
+        span,
     }
 }

@@ -328,6 +328,7 @@ mod tests {
             HirExprKind::Call(HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![lit(5), lit(9)],
+                callee_span: Span::dummy(),
             }),
         );
         let main_fn = HirFunction {
@@ -379,6 +380,7 @@ mod tests {
             HirExprKind::Call(HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![lit(3)],
+                callee_span: Span::dummy(),
             }),
         );
         let main_fn = HirFunction {

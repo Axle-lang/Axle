@@ -128,6 +128,7 @@ mod tests {
                 name: "Point".into(),
                 fields: vec![],
                 implements: vec![],
+                span: axle_diagnostics::Span::dummy(),
             },
         )];
         assert_eq!(pretty_type(&types, &HirType::User(TypeId::new(0))), "Point");

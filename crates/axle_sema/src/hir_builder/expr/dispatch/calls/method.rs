@@ -17,6 +17,7 @@ pub(crate) fn method_call(
     ctx: &mut LowerCtx,
     object: &AstExpression,
     method: &str,
+    method_span: Span,
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
@@ -56,12 +57,13 @@ pub(crate) fn method_call(
                     HirExprKind::Call(HirCallExpr {
                         target: HirCallTarget::Builtin(id),
                         args: hir_args,
+                        callee_span: method_span,
                     }),
                 );
             }
         }
         if let Some(class_id) = ctx.naming.ids.lookup_type(name) {
-            return static_method_call(ctx, class_id, method, args, span);
+            return static_method_call(ctx, class_id, method, method_span, args, span);
         }
     }
     let receiver = convert_expression(ctx, object);
@@ -79,9 +81,9 @@ pub(crate) fn method_call(
         let recv_ty = receiver.ty.clone();
         let extra: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
         let result = if is_string_receiver {
-            super::primitives::try_string_method(ctx, receiver, method, extra, span)
+            super::primitives::try_string_method(ctx, receiver, method, method_span, extra, span)
         } else {
-            super::primitives::try_numeric_method(ctx, receiver, method, extra, span)
+            super::primitives::try_numeric_method(ctx, receiver, method, method_span, extra, span)
         };
         if let Some(call) = result {
             return call;
@@ -162,6 +164,7 @@ pub(crate) fn method_call(
                 method: method_id,
             },
             args: hir_args,
+            callee_span: method_span,
         }),
     )
 }
@@ -236,6 +239,7 @@ fn static_method_call(
     ctx: &mut LowerCtx,
     class_id: TypeId,
     method: &str,
+    method_span: Span,
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
@@ -293,6 +297,7 @@ fn static_method_call(
                 method: method_id,
             },
             args: hir_args,
+            callee_span: method_span,
         }),
     )
 }

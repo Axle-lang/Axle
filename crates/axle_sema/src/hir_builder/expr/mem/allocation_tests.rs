@@ -86,7 +86,7 @@ fn struct_init_indexes_fields_in_order() {
             span: sp(),
         },
     ];
-    let e = struct_init(&mut ctx, "Point", &fields, sp());
+    let e = struct_init(&mut ctx, "Point", &fields, sp(), sp());
     let HirExprKind::StructInit(s) = e.kind else {
         panic!("expected StructInit node");
     };
@@ -113,7 +113,7 @@ fn struct_init_respects_field_names_not_write_order() {
             span: sp(),
         },
     ];
-    let e = struct_init(&mut ctx, "Point", &fields, sp());
+    let e = struct_init(&mut ctx, "Point", &fields, sp(), sp());
     let HirExprKind::StructInit(s) = e.kind else {
         panic!("expected StructInit node");
     };
@@ -132,7 +132,7 @@ fn struct_init_rejects_unknown_field_name() {
         value: int(99),
         span: sp(),
     }];
-    let _ = struct_init(&mut ctx, "Point", &fields, sp());
+    let _ = struct_init(&mut ctx, "Point", &fields, sp(), sp());
     assert_eq!(ctx.errors.len(), 1);
     assert!(ctx.errors[0].message.contains("`z`"));
 }
@@ -145,7 +145,7 @@ fn struct_init_emits_error_for_unknown_type() {
         value: int(1),
         span: sp(),
     }];
-    let e = struct_init(&mut ctx, "Ghost", &fields, sp());
+    let e = struct_init(&mut ctx, "Ghost", &fields, sp(), sp());
     assert!(matches!(e.kind, HirExprKind::Error));
     assert_eq!(ctx.errors.len(), 1);
 }

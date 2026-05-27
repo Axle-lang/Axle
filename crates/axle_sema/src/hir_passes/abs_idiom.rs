@@ -266,6 +266,7 @@ fn rewrite(intro_stmt: &HirStmt, m: &Intro, abs_id: BuiltinId) -> HirStmt {
         HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::Builtin(abs_id),
             args: vec![m.mod_expr.clone()],
+            callee_span: m.mod_expr.span,
         }),
     );
     if m.is_decl {

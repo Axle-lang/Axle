@@ -65,6 +65,7 @@ mod tests {
             type_params: Vec::new(),
             type_args: Vec::new(),
             template_id: None,
+            span: axle_diagnostics::Span::dummy(),
         }
     }
 

@@ -240,6 +240,7 @@ fn try_instantiate_inner(
         type_params: Vec::new(),
         type_args: resolved_args.clone(),
         template_id: Some(template_id),
+        span,
     });
 
     // Clone methods per-instantiation with substituted sigs + mangled

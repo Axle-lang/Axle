@@ -14,5 +14,6 @@ pub(in crate::hir_builder) fn alias_def(
     HirTypeDef::Alias {
         name: decl.name.clone(),
         target: resolve_type(ctx, &decl.target, span),
+        span,
     }
 }

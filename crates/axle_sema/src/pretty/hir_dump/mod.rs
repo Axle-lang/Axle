@@ -86,6 +86,7 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
             name,
             fields,
             implements,
+            ..
         } => {
             let _ = write!(out, "Struct {{ name: {:?}, fields: [", name);
             for (i, f) in fields.iter().enumerate() {
@@ -133,7 +134,7 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
                 methods.len()
             );
         }
-        HirTypeDef::Enum { name, variants } => {
+        HirTypeDef::Enum { name, variants, .. } => {
             let _ = write!(
                 out,
                 "Enum {{ name: {:?}, variants: [{}] }}",
@@ -145,7 +146,7 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
                     .join(", ")
             );
         }
-        HirTypeDef::Alias { name, target } => {
+        HirTypeDef::Alias { name, target, .. } => {
             let _ = write!(
                 out,
                 "Alias {{ name: {:?}, target: {} }}",

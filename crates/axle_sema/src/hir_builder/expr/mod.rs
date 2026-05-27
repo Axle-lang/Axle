@@ -139,9 +139,10 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         ExpressionKind::MethodCall {
             object,
             method,
+            method_span,
             args,
             ..
-        } => calls::method_call(ctx, object, method, args, expr.span),
+        } => calls::method_call(ctx, object, method, *method_span, args, expr.span),
 
         ExpressionKind::New {
             class_name,
@@ -157,9 +158,11 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         ExpressionKind::Malloc { target_type, count } => {
             allocation::malloc(ctx, target_type, count, expr.span)
         }
-        ExpressionKind::StructInit { name, fields } => {
-            allocation::struct_init(ctx, name, fields, expr.span)
-        }
+        ExpressionKind::StructInit {
+            name,
+            name_span,
+            fields,
+        } => allocation::struct_init(ctx, name, fields, expr.span, *name_span),
 
         ExpressionKind::Match { value, arms } => match_expr::check(ctx, value, arms, expr.span),
 

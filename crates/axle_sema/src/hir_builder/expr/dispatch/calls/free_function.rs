@@ -98,6 +98,7 @@ pub(crate) fn function_call(
                             HirExprKind::Call(HirCallExpr {
                                 target: HirCallTarget::Function(fid),
                                 args: hir_args,
+                                callee_span: callee.span,
                             }),
                         );
                     }
@@ -122,6 +123,7 @@ pub(crate) fn function_call(
                 if let Some(axle_hir::HirTypeDef::Enum {
                     name: enum_name,
                     variants,
+                    ..
                 }) = def_match
                 {
                     if variants.iter().any(|v| v.name == *name) {
@@ -163,6 +165,7 @@ pub(crate) fn function_call(
         HirExprKind::Call(HirCallExpr {
             target,
             args: hir_args,
+            callee_span: callee.span,
         }),
     )
 }

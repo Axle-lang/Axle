@@ -94,6 +94,7 @@ fn call_arg_heap_alloc_stays_heap_alloc() {
         HirExprKind::Call(axle_hir::HirCallExpr {
             target: HirCallTarget::Function(FunctionId::new(0)),
             args: vec![alloc],
+            callee_span: sp(),
         }),
     );
     let body = HirBlock::new(
@@ -134,6 +135,7 @@ fn call_arg_to_borrowed_param_promotes_to_stack() {
             // Caller is fid=0, callee is a separate fid=1 with a Borrowed param.
             target: HirCallTarget::Function(FunctionId::new(1)),
             args: vec![alloc],
+            callee_span: sp(),
         }),
     );
     let body = HirBlock::new(
@@ -191,6 +193,7 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
         HirExprKind::Call(axle_hir::HirCallExpr {
             target: HirCallTarget::Function(FunctionId::new(1)),
             args: vec![alloc],
+            callee_span: sp(),
         }),
     );
     let body = HirBlock::new(

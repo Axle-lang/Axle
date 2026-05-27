@@ -46,6 +46,7 @@ pub(in crate::hir_builder) fn synthesize_interface(
         name: iface_name.to_string(),
         methods: Vec::new(),
         extends: Vec::new(),
+        span,
     });
     ctx.naming.ids.insert_type(iface_name.to_string(), type_id);
 

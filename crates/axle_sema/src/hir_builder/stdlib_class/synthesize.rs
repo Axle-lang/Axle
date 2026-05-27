@@ -90,6 +90,7 @@ pub(in crate::hir_builder) fn synthesize(
         // resolved.
         type_args: Vec::new(),
         template_id: None,
+        span,
     });
     ctx.naming.ids.insert_type(class_name.to_string(), type_id);
     // Stdlib classes are `i64` handles (`_new() -> i64`, `_method(handle, …)`
