@@ -15,16 +15,27 @@ build:linux-x64:
   rules:
     - !reference [.rules-tag, rules]
   cache:
-    key:
-      prefix: linux-x64
-      files:
-        - Cargo.lock
-    paths:
-      - .cargo/registry/index
-      - .cargo/registry/cache
-      - .cargo/git/db
-      - target/
-    policy: pull-push
+    - key:
+        prefix: linux-x64
+        files:
+          - Cargo.lock
+      paths:
+        - .cargo/registry/index
+        - .cargo/registry/cache
+        - .cargo/git/db
+        - target/
+      policy: pull-push
+    # Reuse the workspace-wide sccache populated by test:clippy /
+    # test:unit. Release-mode `.o` keyed differently from debug, so
+    # the first tag pipeline still pays full compile cost — but
+    # subsequent tags hit the cache and link in seconds.
+    - key:
+        files:
+          - Cargo.lock
+        prefix: sccache-v1
+      paths:
+        - .sccache/
+      policy: pull-push
   variables:
     LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
     # axle_cli's build.rs reads this to print a clean `axle X.Y.Z`
@@ -33,6 +44,7 @@ build:linux-x64:
   script:
     - rustup target add x86_64-unknown-linux-gnu
     - cargo build --release --target x86_64-unknown-linux-gnu --workspace
+    - sccache --show-stats
     - mkdir -p artifacts/linux-x64
     - cp target/x86_64-unknown-linux-gnu/release/axle              artifacts/linux-x64/
     - cp target/x86_64-unknown-linux-gnu/release/axle-lsp          artifacts/linux-x64/

@@ -10,13 +10,17 @@
 # minutes stay bounded; longer fuzz sessions are meant to be
 # triggered locally by anyone touching parser / sema / codegen.
 #
-# Image: the default CI image (`$CI_REGISTRY_IMAGE/ci:latest`) does
-# not pin a nightly toolchain or cargo-fuzz — the fuzz job installs
-# both on top, cached across runs by `CARGO_HOME`.
+# Image: the default CI image (`$CI_REGISTRY_IMAGE/ci:latest`) bakes
+# the pinned `nightly-2026-01-15` toolchain AND `cargo-fuzz@0.12.0`
+# (Dockerfile layers 2 + 3). The runtime `rustup install` /
+# `cargo install` fallbacks remain as a safety net for the gap
+# between an upstream bump and the next manual image rebuild —
+# they no-op on a baked image.
 
 variables:
-  # Pinned so the corpus / artifact format stays reproducible across
-  # nightly upstream changes. Bump deliberately, not opportunistically.
+  # Mirror the value baked into the Dockerfile (`ARG NIGHTLY_TOOLCHAIN`).
+  # Bump both together — out-of-band drift means `cargo +nightly` calls
+  # would fall through to a missing toolchain on a cold runner.
   NIGHTLY_TOOLCHAIN: nightly-2026-01-15
   # Per-target libfuzzer time budget. Override via pipeline variable
   # for the rare deep run.
@@ -26,6 +30,17 @@ variables:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
     - if: $RUN_FUZZ == "true"
+
+# Sccache cache (same shape as top-level `.sccache-cache`).
+# Re-declared because YAML anchors don't cross `include:` boundaries.
+.sccache-cache-fuzz: &sccache-cache-fuzz
+  key:
+    files:
+      - Cargo.lock
+    prefix: sccache-v1
+  paths:
+    - .sccache/
+  policy: pull-push
 
 .fuzz-base:
   stage: fuzz
@@ -37,22 +52,26 @@ variables:
     # so the GitLab cache + artifacts upload pick them up.
     FUZZ_DIR: "crates/axle_fuzz"
   cache:
-    # ONE cache key per target so parallel targets don't fight.
-    # `$CARGO_HOME` already lives under `$CI_PROJECT_DIR` per the
-    # top-level `.gitlab-ci.yml`.
-    key: "fuzz-$FUZZ_TARGET"
-    paths:
-      - .cargo/registry/index
-      - .cargo/registry/cache
-      - .cargo/bin/cargo-fuzz
-      - crates/axle_fuzz/target/
-      - crates/axle_fuzz/corpus/
-    policy: pull-push
+    # ONE per-target cache so parallel targets don't fight on the
+    # crate-local `target/` dir, PLUS the workspace-wide sccache so
+    # libfuzzer's instrumented builds share `.o` with everything
+    # else. `$CARGO_HOME` already lives under `$CI_PROJECT_DIR` per
+    # the top-level `.gitlab-ci.yml`.
+    - key: "fuzz-$FUZZ_TARGET"
+      paths:
+        - .cargo/registry/index
+        - .cargo/registry/cache
+        - crates/axle_fuzz/target/
+        - crates/axle_fuzz/corpus/
+      policy: pull-push
+    - *sccache-cache-fuzz
   before_script:
-    # Nightly + cargo-fuzz install is conditional so a warm cache
-    # skips the slow path entirely.
-    - rustup toolchain install --profile minimal "$NIGHTLY_TOOLCHAIN"
-    - command -v cargo-fuzz || cargo install --locked --version '~0.12' cargo-fuzz
+    # Fallback installers — no-op on the baked CI image, slow path
+    # only kicks in between an upstream bump and the image rebuild.
+    - rustup toolchain list | grep -q "$NIGHTLY_TOOLCHAIN"
+        || rustup toolchain install --profile minimal "$NIGHTLY_TOOLCHAIN"
+    - command -v cargo-fuzz
+        || cargo "+$NIGHTLY_TOOLCHAIN" install --locked --version '~0.12' cargo-fuzz
     # `fuzz_hir_meta_roundtrip` seeds from *_meta.bin produced by
     # axle_stdlib / axle_runtime build scripts. A cold runner has
     # no `target/`, so the seed would land empty. Build the two
