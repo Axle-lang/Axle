@@ -87,15 +87,24 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         if emit.cg.hir.uses_simd {
             super::main_prologue::emit_simd_init(emit.cg)?;
         }
-        super::main_prologue::emit_class_registry(&mut emit)?;
-        // Initialise `@axle_hash_seed` with a process-random i64
-        // before any user statement runs. Inline `hash_key(int)`
-        // sites load this global; without the prologue write they
-        // would all collapse onto the zero seed and lose HashDoS
-        // resistance. The runtime call is paid once per binary —
-        // cheap enough to emit unconditionally rather than walk the
-        // function bodies to detect a hash_key user.
-        crate::hir_codegen::builtins::emit_hash_seed_init(emit.cg)?;
+        // Class registry is queried by `axle_native_throw` when a
+        // catch site needs the class id. Without any `try` / `catch`
+        // / `throw` in the program (sema's `uses_exceptions` flag),
+        // a native throw walks straight to `axle_unhandled_exception`
+        // and the registry would never be consulted — skip the
+        // per-class `axle_register_exception_class` prologue.
+        if emit.cg.hir.uses_exceptions {
+            super::main_prologue::emit_class_registry(&mut emit)?;
+        }
+        // `@axle_hash_seed` is loaded by every inline `hash_key(int)`
+        // site. Gated on sema's `uses_hash_key` (flipped at every
+        // `HirCallTarget::Builtin(HASH_KEY)` emission): when no hash
+        // path is reachable, the seed is dead state — skip the
+        // `__axle_stdlib_random_nextI64` runtime call AND the global
+        // store entirely.
+        if emit.cg.hir.uses_hash_key {
+            crate::hir_codegen::builtins::emit_hash_seed_init(emit.cg)?;
+        }
     }
 
     // Push a fresh defer frame for this function. `HirStmtKind::Defer`

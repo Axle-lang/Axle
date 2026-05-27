@@ -98,11 +98,16 @@ fn emit_runtime_fma<'ctx, 'hir>(
     inputs: &FmaInputs<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let vec_ty = inputs.vec_ty;
+    // Spill slots MUST live in the entry block — matches the doc
+    // comment above and `alloc/stack.rs::build_entry_alloca`'s rule.
+    // Emitting the alloca at the current insert point re-allocates a
+    // fresh stack slot per loop iteration, overflowing the stack on
+    // any hot SIMD kernel.
+    let a_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA)?;
+    let b_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA)?;
+    let c_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA)?;
+    let out_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_FMA)?;
     let builder = &cg.mcg.builder;
-    let a_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
-    let b_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
-    let c_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
-    let out_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_FMA)?;
     builder.build_store(a_ptr, inputs.a)?;
     builder.build_store(b_ptr, inputs.b)?;
     builder.build_store(c_ptr, inputs.c)?;

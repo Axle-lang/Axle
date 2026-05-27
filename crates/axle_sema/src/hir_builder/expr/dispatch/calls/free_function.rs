@@ -47,7 +47,10 @@ pub(crate) fn function_call(
             // Single source of truth — adding a fifth resolution path
             // (e.g. lambdas) touches one site instead of every caller.
             match ctx.resolve_callable(name) {
-                CallableResolution::Builtin(id) => HirCallTarget::Builtin(id),
+                CallableResolution::Builtin(id) => {
+                    ctx.note_builtin_usage(id);
+                    HirCallTarget::Builtin(id)
+                }
                 CallableResolution::Function(id) => HirCallTarget::Function(id),
                 CallableResolution::OpaqueImport => {
                     // Sentinel id: every consumer (codegen, LSP,

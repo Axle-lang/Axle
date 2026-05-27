@@ -180,6 +180,27 @@ pub struct HirProgram {
     /// flips the flag once); never reset.
     pub uses_simd: bool,
 
+    /// Set by sema whenever a `hash_key` builtin call is emitted (free
+    /// function or method dispatch). Codegen's
+    /// `builtins::emit_hash_seed_init` consults this flag and skips
+    /// the `__axle_stdlib_random_nextI64` prologue + global write for
+    /// programs that never hash. Saves one runtime FFI hop and the
+    /// `@axle_hash_seed` global at startup on the (large) population
+    /// of binaries that never touch a `HashMap` / `HashSet` /
+    /// `__hash_key` call.
+    pub uses_hash_key: bool,
+
+    /// Set by sema whenever a `throw` statement or a `try` / `catch`
+    /// block is built. Codegen's `main_prologue::emit_class_registry`
+    /// consults this flag and skips the per-throwable-class
+    /// `axle_register_exception_class` call sequence for programs
+    /// with no user-level exception handling. An uncaught native
+    /// throw still aborts cleanly via `axle_unhandled_exception` —
+    /// the registry is only consulted by `axle_native_throw` when a
+    /// catch site needs the class id, and without any `catch` block
+    /// the registration is dead weight.
+    pub uses_exceptions: bool,
+
     /// Per-analysis "has-run" flags. `assert_well_formed` consults
     /// this in debug builds to flag a HirProgram reaching codegen
     /// without every required sema analysis having executed —

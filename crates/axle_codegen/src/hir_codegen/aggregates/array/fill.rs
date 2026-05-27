@@ -227,16 +227,18 @@ fn emit_loop_fill<'ctx, 'hir>(
     Ok(())
 }
 
-/// If `value` is a constant integer / pointer whose bit pattern is
-/// the same byte repeated across its full width, return that byte
-/// as an `i8` constant ready for `build_memset`. Returns `None` for
-/// non-constants, floats, or constants whose bytes differ.
+/// If `value` is a constant whose bit pattern is the same byte
+/// repeated across its full width, return that byte as an `i8`
+/// constant ready for `build_memset`. Returns `None` for
+/// non-constants or constants whose bytes differ.
 ///
-/// Exhaustive test cases: all-zeros (any width), all-ones (i8 0xFF,
-/// i32 0xFFFFFFFF, …), `i8 0x42`. Excluded: `i32 0x12345678`
-/// (bytes differ), float zero (we don't bit-cast through float
-/// representation here — `build_memset` requires an i8 argument
-/// and the fast path falls back to the loop, which is harmless).
+/// Exhaustive test cases: all-zeros (any width, integer or float),
+/// all-ones (i8 0xFF, i32 0xFFFFFFFF, …), `i8 0x42`. Excluded:
+/// `i32 0x12345678` (bytes differ), `-0.0` (sign bit set in the top
+/// byte — not byte-replicable). Float-zero acceptance must stay in
+/// lockstep with `axle_sema::hir_analyses::alloc_routing::strategy::
+/// byte_replicable_fill_byte`, otherwise sema picks `StackAlloca`
+/// for a `f64[N] = f64[N]` site that codegen can't honour.
 pub(super) fn byte_replicable_fill_byte<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     value: BasicValueEnum<'ctx>,
@@ -245,6 +247,19 @@ pub(super) fn byte_replicable_fill_byte<'ctx, 'hir>(
         BasicValueEnum::IntValue(iv) => iv,
         BasicValueEnum::PointerValue(pv) if pv.is_null() => {
             return Some(cg.context.i8_type().const_zero());
+        }
+        BasicValueEnum::FloatValue(fv) => {
+            // Only `+0.0` is byte-replicable (all bits zero). `-0.0`
+            // carries the sign bit in its top byte; NaN / Inf / any
+            // non-zero literal differ across bytes too. inkwell
+            // exposes the constant value via `get_constant()`; the
+            // bool it returns is the "loses information" flag from
+            // `LLVMConstRealGetDouble`, which we don't care about.
+            let (val, _lossy) = fv.get_constant()?;
+            if val == 0.0 && !val.is_sign_negative() {
+                return Some(cg.context.i8_type().const_zero());
+            }
+            return None;
         }
         _ => return None,
     };
