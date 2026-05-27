@@ -113,7 +113,7 @@ fn type_symbol(
                 children: Some(children),
             })
         }
-        HirTypeDef::Enum { name, variants } => {
+        HirTypeDef::Enum { name, variants, .. } => {
             let span = variants.first()?.span;
             let children: Vec<_> = variants
                 .iter()
