@@ -24,7 +24,7 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
             // The alloca lives in the entry BB so mem2reg can sink
             // it at -O1+.
             SlotClass::Alloca => {
-                let llvm_ty = cg.mcg.type_mapper.map(&p.ty)?;
+                let llvm_ty = cg.mcg.type_mapper.param_abi_type(&p.ty)?;
                 let alloca = cg.entry_alloca_init(llvm_ty, incoming, &p.name)?;
                 slot::ParamSlot::Alloca(alloca)
             }

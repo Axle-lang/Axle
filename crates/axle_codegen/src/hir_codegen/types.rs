@@ -221,6 +221,34 @@ impl<'ctx> HirTypeMapper<'ctx> {
         Ok(out)
     }
 
+    /// LLVM type used for a function parameter at the ABI boundary.
+    ///
+    /// Statically-sized inline arrays (`T[N]`) are passed as opaque
+    /// pointers rather than aggregate values: the by-value alternative
+    /// forces a full `[N x T]` SSA load at every call site plus a
+    /// matching `store [N x T] %arg, ptr %alloca` in the callee, which
+    /// LLVM's instruction selector expands element-by-element during
+    /// legalization. For `T[500000]` that is several million scalar
+    /// stores per call — compilation never completes in any reasonable
+    /// time. Pointer-passing matches the dynamic-array (`T[]`) shape
+    /// and the natural "arrays decay to a pointer" call semantics
+    /// users expect.
+    pub(in crate::hir_codegen) fn param_abi_type(
+        &self,
+        ty: &HirType,
+    ) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+        if matches!(
+            ty,
+            HirType::Array {
+                size: ArraySize::Static(_),
+                ..
+            }
+        ) {
+            return Ok(self.opaque_ptr_type().as_basic_type_enum());
+        }
+        self.map(ty)
+    }
+
     /// Lower a function signature into an LLVM `FunctionType`. The
     /// return type is `void` only when the HIR says `Unit` AND the
     /// caller flags that they want the LLVM `void` shape; for any
@@ -234,7 +262,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     ) -> Result<inkwell::types::FunctionType<'ctx>, CodegenError> {
         let mut param_tys: Vec<BasicMetadataTypeEnum<'ctx>> = Vec::with_capacity(params.len());
         for p in params {
-            param_tys.push(self.map(p)?.into());
+            param_tys.push(self.param_abi_type(p)?.into());
         }
         Ok(match return_type {
             HirType::Unit => self.context.void_type().fn_type(&param_tys, false),
