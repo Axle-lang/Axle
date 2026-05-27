@@ -1,13 +1,18 @@
 // VS Code extension for the Axle language.
 //
 // Spawns the `axle-lsp` binary as a stdio child process and wires it
-// up to VS Code via vscode-languageclient. The binary is resolved
-// from `axle.server.path` (default: `axle-lsp` on PATH).
+// to VS Code via vscode-languageclient. Beyond the bare LSP client,
+// the extension:
+//   - registers `axle build` / `axle run` / `axle test` / `axle fmt`
+//     as task providers (see src/tasks.ts);
+//   - shows a status-bar item reflecting the server state with a
+//     click handle to the log (see src/statusBar.ts);
+//   - filters inlay hints and snippet completions client-side based
+//     on `axle.inlayHints.*` / `axle.completion.snippets` settings
+//     via LSP middleware (no server change required to toggle).
 //
-// Per audit AXLE_LSP_CONSOLIDATION_18_05_2026.md, the server today
-// has known limitations (UTF-16 ↔ byte offset on non-ASCII files,
-// `prepareRename` returning None, non-contextual completion). This
-// extension exposes the server as-is; fixes land server-side.
+// The binary is resolved from `axle.server.path` (default:
+// `axle-lsp` on PATH).
 
 import * as path from "path";
 import * as vscode from "vscode";
@@ -19,8 +24,12 @@ import {
     TransportKind,
 } from "vscode-languageclient/node";
 
+import { registerTasks } from "./tasks";
+import { createStatusBar } from "./statusBar";
+
 let client: LanguageClient | undefined;
 let outputChannel: vscode.OutputChannel | undefined;
+let statusBarItem: vscode.StatusBarItem | undefined;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
     outputChannel = vscode.window.createOutputChannel("Axle Language Server");
@@ -42,6 +51,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration(async (event) => {
+            // Settings that require a full server restart.
             if (
                 event.affectsConfiguration("axle.server.path") ||
                 event.affectsConfiguration("axle.server.extraArgs") ||
@@ -52,8 +62,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                 await stopClient();
                 await startClient(context);
             }
+            // Inlay-hints / completion filters are read at request
+            // time by the middleware — no restart needed.
         }),
     );
+
+    if (getConfig().get<boolean>("tasks.enable", true)) {
+        registerTasks(context);
+    }
 
     await startClient(context);
 }
@@ -62,8 +78,8 @@ export async function deactivate(): Promise<void> {
     await stopClient();
 }
 
-async function startClient(_context: vscode.ExtensionContext): Promise<void> {
-    const config = vscode.workspace.getConfiguration("axle");
+async function startClient(context: vscode.ExtensionContext): Promise<void> {
+    const config = getConfig();
     const configuredPath = config.get<string>("server.path", "axle-lsp").trim();
     const extraArgs = config.get<string[]>("server.extraArgs", []);
     const extraEnv = config.get<Record<string, string>>("server.env", {});
@@ -94,6 +110,67 @@ async function startClient(_context: vscode.ExtensionContext): Promise<void> {
         },
         outputChannel,
         traceOutputChannel: outputChannel,
+        middleware: {
+            provideInlayHints: async (document, range, token, next) => {
+                const cfg = getConfig();
+                if (!cfg.get<boolean>("inlayHints.enable", true)) {
+                    return [];
+                }
+                const result = await next(document, range, token);
+                if (!result) {
+                    return result;
+                }
+                const showTypes = cfg.get<boolean>(
+                    "inlayHints.typeAnnotations",
+                    true,
+                );
+                const showParams = cfg.get<boolean>(
+                    "inlayHints.parameterNames",
+                    true,
+                );
+                if (showTypes && showParams) {
+                    return result;
+                }
+                return result.filter((h) => {
+                    switch (h.kind) {
+                        case vscode.InlayHintKind.Type:
+                            return showTypes;
+                        case vscode.InlayHintKind.Parameter:
+                            return showParams;
+                        default:
+                            return true;
+                    }
+                });
+            },
+            provideCompletionItem: async (
+                document,
+                position,
+                context,
+                token,
+                next,
+            ) => {
+                const result = await next(document, position, context, token);
+                if (!result) {
+                    return result;
+                }
+                if (getConfig().get<boolean>("completion.snippets", true)) {
+                    return result;
+                }
+                // Strip snippet items when the user opted out.
+                const isList = !Array.isArray(result);
+                const items: vscode.CompletionItem[] = isList
+                    ? (result as vscode.CompletionList).items
+                    : (result as vscode.CompletionItem[]);
+                const filtered = items.filter(
+                    (i) => i.kind !== vscode.CompletionItemKind.Snippet,
+                );
+                if (!isList) {
+                    return filtered;
+                }
+                const list = result as vscode.CompletionList;
+                return new vscode.CompletionList(filtered, list.isIncomplete);
+            },
+        },
     };
 
     client = new LanguageClient(
@@ -109,6 +186,13 @@ async function startClient(_context: vscode.ExtensionContext): Promise<void> {
         client.setTrace(Trace.Messages);
     } else {
         client.setTrace(Trace.Off);
+    }
+
+    // Status bar is wired BEFORE start so the spinner shows during
+    // the initial handshake.
+    if (config.get<boolean>("statusBar.enable", true)) {
+        statusBarItem?.dispose();
+        statusBarItem = createStatusBar(context, client);
     }
 
     try {
@@ -131,6 +215,14 @@ async function stopClient(): Promise<void> {
         outputChannel?.appendLine(`[axle] error stopping server: ${err}`);
     }
     client = undefined;
+    // Drop the status-bar item bound to the previous client; the
+    // next startClient() will recreate one wired to the new client.
+    statusBarItem?.dispose();
+    statusBarItem = undefined;
+}
+
+function getConfig(): vscode.WorkspaceConfiguration {
+    return vscode.workspace.getConfiguration("axle");
 }
 
 interface ResolvedServer {
