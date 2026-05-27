@@ -1,8 +1,8 @@
 {
   "name": "axle-lang",
   "displayName": "Axle",
-  "description": "Axle language support: syntax, diagnostics, hover, completion, goto-definition, references, rename, semantic highlighting, inlay hints.",
-  "version": "0.1.0",
+  "description": "Axle language support: precise semantic highlighting, context-aware completion, diagnostics, navigation, refactoring, inlay hints, and task runners.",
+  "version": "0.2.0",
   "publisher": "axle-lang",
   "repository": {
     "type": "git",
@@ -25,7 +25,10 @@
   "keywords": [
     "axle",
     "language-server",
-    "lsp"
+    "lsp",
+    "compiler",
+    "systems-programming",
+    "llvm"
   ],
   "main": "./out/extension.js",
   "activationEvents": [
@@ -57,6 +60,70 @@
       {
         "language": "axle",
         "path": "./snippets/axle.json"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "axle",
+        "scopes": {
+          "namespace": ["entity.name.namespace"],
+          "class": ["entity.name.type.class"],
+          "interface": ["entity.name.type.interface"],
+          "enum": ["entity.name.type.enum"],
+          "enumMember": ["variable.other.enummember", "constant.other.enum"],
+          "type": ["entity.name.type"],
+          "function": ["entity.name.function"],
+          "method": ["entity.name.function.member"],
+          "parameter": ["variable.parameter"],
+          "variable": ["variable.other"],
+          "property": ["variable.other.property", "support.type.property-name"],
+          "keyword": ["keyword.control"],
+          "string": ["string.quoted"],
+          "number": ["constant.numeric"]
+        }
+      }
+    ],
+    "configurationDefaults": {
+      "editor.semanticTokenColorCustomizations": {
+        "[Default Dark+]": {
+          "rules": {
+            "class:axle": { "foreground": "#4EC9B0" },
+            "interface:axle": { "foreground": "#B8D7A3" },
+            "enum:axle": { "foreground": "#4EC9B0" },
+            "enumMember:axle": { "foreground": "#4FC1FF" },
+            "namespace:axle": { "foreground": "#4EC9B0" }
+          }
+        },
+        "[Default Light+]": {
+          "rules": {
+            "class:axle": { "foreground": "#267F99" },
+            "interface:axle": { "foreground": "#267F99" },
+            "enum:axle": { "foreground": "#267F99" },
+            "enumMember:axle": { "foreground": "#0070C1" },
+            "namespace:axle": { "foreground": "#267F99" }
+          }
+        }
+      }
+    },
+    "taskDefinitions": [
+      {
+        "type": "axle",
+        "required": ["command"],
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "axle subcommand (build, run, test, fmt, …)"
+          },
+          "args": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Extra arguments appended after the subcommand."
+          },
+          "file": {
+            "type": "string",
+            "description": "Source file to operate on (defaults to ${file})."
+          }
+        }
       }
     ],
     "configuration": {
@@ -92,6 +159,41 @@
           ],
           "default": "off",
           "description": "Trace LSP communication between VS Code and axle-lsp. Output goes to the 'Axle Language Server' channel."
+        },
+        "axle.inlayHints.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show inlay hints (inferred types, parameter names) emitted by axle-lsp."
+        },
+        "axle.inlayHints.typeAnnotations": {
+          "type": "boolean",
+          "default": true,
+          "description": "Sub-filter: show inferred-type hints next to `let` bindings without an explicit type."
+        },
+        "axle.inlayHints.parameterNames": {
+          "type": "boolean",
+          "default": true,
+          "description": "Sub-filter: show parameter-name hints at call sites."
+        },
+        "axle.semanticHighlighting.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use the language server's precise semantic tokens (recommended). Disable to fall back to the TextMate grammar only."
+        },
+        "axle.completion.snippets": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include snippet items (fn / class / for / match / …) in completion proposals."
+        },
+        "axle.tasks.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Register `axle build` / `axle run` / `axle test` / `axle fmt` as task providers."
+        },
+        "axle.statusBar.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show an Axle status-bar item with the language-server state. Click to open the log."
         }
       }
     },
