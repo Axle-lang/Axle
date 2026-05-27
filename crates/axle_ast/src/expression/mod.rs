@@ -129,6 +129,9 @@ pub enum ExpressionKind {
     MethodCall {
         object: Box<Expression>,
         method: String,
+        /// Span of just the method identifier (`method` in
+        /// `object.method(args)`). Used by LSP semantic-tokens.
+        method_span: Span,
         args: Vec<Expression>,
         generic_args: Vec<AxleType>,
     },
@@ -186,6 +189,10 @@ pub enum ExpressionKind {
     /// StructName { field1: val1, field2: val2 }
     StructInit {
         name: String,
+        /// Span of just the type identifier (`StructName`). Used by
+        /// the LSP semantic-tokens handler to colour only the type
+        /// name rather than the whole literal expression.
+        name_span: Span,
         fields: Vec<FieldInit>,
     },
 

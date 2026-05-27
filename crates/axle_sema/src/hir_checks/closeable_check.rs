@@ -230,6 +230,7 @@ mod tests {
             name: CLOSEABLE_INTERFACE_NAME.to_string(),
             methods: vec![close_member],
             extends: vec![],
+            span: sp(),
         });
 
         // Method body for File.close — index 0 in functions, name
@@ -265,6 +266,7 @@ mod tests {
             type_params: vec![],
             type_args: vec![],
             template_id: None,
+            span: sp(),
         });
 
         // User function `f` — body + locals supplied by the caller.
@@ -318,6 +320,7 @@ mod tests {
                     method: MethodId::new(0),
                 },
                 args: vec![recv],
+                callee_span: sp(),
             }),
         )
     }

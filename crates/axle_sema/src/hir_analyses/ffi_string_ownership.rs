@@ -208,6 +208,7 @@ mod tests {
             HirExprKind::Call(HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(fid)),
                 args: vec![],
+                callee_span: sp(),
             }),
         )
     }

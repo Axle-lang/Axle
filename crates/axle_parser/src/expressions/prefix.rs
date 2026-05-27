@@ -214,7 +214,14 @@ impl Parser {
         }
 
         self.expect(Token::RBrace)?;
-        Ok(self.make_expr(ExpressionKind::StructInit { name, fields }, start))
+        Ok(self.make_expr(
+            ExpressionKind::StructInit {
+                name,
+                name_span: start,
+                fields,
+            },
+            start,
+        ))
     }
 
     /// Parse array literal: `[a, b, c]` (list of elements).

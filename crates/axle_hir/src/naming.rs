@@ -84,6 +84,13 @@ pub fn is_internal(name: &str) -> bool {
     name.starts_with(INTERNAL_PREFIX)
 }
 
+/// Return `true` if `name` is a compiler-synthesised ctor or dtor
+/// (e.g. `"Box::__ctor"`, `"MyClass::__dtor"`). The LSP uses this to
+/// hide them from completion / outline / rename lists.
+pub fn is_synthetic_function(name: &str) -> bool {
+    name.contains(CTOR_SUFFIX) || name.contains(DTOR_SUFFIX)
+}
+
 /// Fallback display label for a local whose source name was never
 /// recorded — e.g. compiler-synthesised temporaries surfacing in a
 /// diagnostic. Format: `local#{id}`.

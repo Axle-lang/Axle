@@ -346,6 +346,7 @@ mod tests {
             HirExprKind::Call(HirCallExpr {
                 target: HirCallTarget::Function(f0_id),
                 args: vec![],
+                callee_span: Span::dummy(),
             }),
         );
         let body = HirBlock::new(

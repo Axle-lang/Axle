@@ -111,6 +111,7 @@ fn test_method_call() {
         ExpressionKind::MethodCall {
             object: Box::new(object),
             method: "foo".to_string(),
+            method_span: Span::new(4, 7),
             args: vec![],
             generic_args: vec![],
         },

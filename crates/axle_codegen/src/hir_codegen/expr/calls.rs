@@ -262,6 +262,7 @@ mod tests {
             HirExprKind::Call(axle_hir::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![],
+                callee_span: Span::dummy(),
             }),
         );
         let main = mk(

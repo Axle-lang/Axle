@@ -13,7 +13,7 @@ pub fn analyze_with_opts(
 
 `AnalyzeOptions` constructors / builders: `for_user`, `for_stdlib`, `with_stdlib(meta)`, `for_stdlib_with(meta)`, plus the builder-style toggles `with_inline_trivial(bool)` and `with_require_main(bool)`. The struct also carries `simd_capabilities: Option<SimdCapabilities>` — populated by the CLI from the codegen-side host scrape, defaulted to `None` in tests.
 
-Callers never reach into `hir_builder` — everything goes through `analyze_with_opts`. The CLI uses `for_user` / `with_stdlib`; the LSP uses `for_user().with_inline_trivial(false)` to preserve original Call shapes for hover / signature-help.
+Callers never reach into `hir_builder` — everything goes through `analyze_with_opts`. The CLI uses `for_user` / `with_stdlib`; the LSP uses `for_user().with_inline_trivial(false).with_require_main(false)` to preserve original Call shapes (hover / signature-help / goto-def need them) and to allow `main`-less snippets in the editor.
 
 ## Navigation
 
@@ -107,5 +107,6 @@ L2. Pure. No I/O, no globals, no `process::exit`. Diagnostics returned via `Vec<
 
 - [`../overview/pipeline.md`](../overview/pipeline.md) — sema's place in the pipeline
 - [`../codegen/README.md`](../codegen/README.md) — the HIR consumer
+- [`../lsp/README.md`](../lsp/README.md) — the other HIR consumer; what `for_lsp()` mode preserves and why
 - [`../memory/`](../memory/) — ownership keywords + escape analysis sema stamps
 - [`../errors/`](../errors/) — catalogue of E0xxx codes emitted

@@ -177,6 +177,7 @@ pub(super) fn make_vec_call(
         HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::VectorBuiltin { shape, op },
             args,
+            callee_span: span,
         }),
     )
 }

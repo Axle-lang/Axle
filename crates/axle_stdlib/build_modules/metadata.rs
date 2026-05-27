@@ -198,6 +198,7 @@ pub(crate) fn build_stdlib_metadata(
                     name,
                     methods,
                     extends,
+                    ..
                 } if is_own_interface(name) => {
                     let method_exports: Vec<HirInterfaceMethodExport> = methods
                         .iter()

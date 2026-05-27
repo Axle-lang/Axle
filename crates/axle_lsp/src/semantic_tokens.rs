@@ -9,16 +9,30 @@
 //! `(deltaLine, deltaChar, length, tokenType, tokenModifiers)`
 //! where the first tuple is absolute and subsequent ones are
 //! deltas from the previous token — handled by [`encode_tokens`].
+//!
+//! **Scope discipline.** `Call`/`StructInit`/`ScopedPath` HIR
+//! nodes carry a span that covers the *whole expression* (parens +
+//! args + receiver). Colouring those spans naively paints the
+//! arguments in function-blue and field initialisers in type-color
+//! — exactly the "args coloriés" complaint. Sema now exposes
+//! `HirCallExpr.callee_span` and `HirStructInit.name_span` so we
+//! emit a token strictly on the identifier; the recursive walker
+//! handles each argument / field separately according to its own
+//! `HirExprKind`.
 
 use crate::document::Document;
 use axle_diagnostics::{SourceId, Span};
-use axle_hir::{walk_hir_expr, walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirVisit};
+use axle_hir::{
+    walk_hir_expr, walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef,
+    HirVisit, TypeId,
+};
+use ropey::Rope;
 use tower_lsp::lsp_types::{
     SemanticToken, SemanticTokenType, SemanticTokens, SemanticTokensLegend,
 };
 
 /// Legend advertised in `initialize`'s capabilities. Indices below
-/// reference this array — keep them in lock-step with `TOKEN_TYPES`
+/// reference this array — keep them in lock-step with the `T_*`
 /// constants.
 pub fn legend() -> SemanticTokensLegend {
     SemanticTokensLegend {
@@ -29,14 +43,20 @@ pub fn legend() -> SemanticTokensLegend {
 
 pub fn token_types() -> Vec<SemanticTokenType> {
     vec![
-        SemanticTokenType::VARIABLE,  // 0
-        SemanticTokenType::PARAMETER, // 1
-        SemanticTokenType::FUNCTION,  // 2
-        SemanticTokenType::METHOD,    // 3
-        SemanticTokenType::PROPERTY,  // 4
-        SemanticTokenType::TYPE,      // 5
-        SemanticTokenType::STRING,    // 6
-        SemanticTokenType::NUMBER,    // 7
+        SemanticTokenType::VARIABLE,    // 0
+        SemanticTokenType::PARAMETER,   // 1
+        SemanticTokenType::FUNCTION,    // 2
+        SemanticTokenType::METHOD,      // 3
+        SemanticTokenType::PROPERTY,    // 4
+        SemanticTokenType::TYPE,        // 5
+        SemanticTokenType::STRING,      // 6
+        SemanticTokenType::NUMBER,      // 7
+        SemanticTokenType::KEYWORD,     // 8
+        SemanticTokenType::CLASS,       // 9
+        SemanticTokenType::INTERFACE,   // 10
+        SemanticTokenType::ENUM,        // 11
+        SemanticTokenType::ENUM_MEMBER, // 12
+        SemanticTokenType::NAMESPACE,   // 13
     ]
 }
 
@@ -48,6 +68,13 @@ const T_PROPERTY: u32 = 4;
 const T_TYPE: u32 = 5;
 const T_STRING: u32 = 6;
 const T_NUMBER: u32 = 7;
+const T_KEYWORD: u32 = 8;
+const T_CLASS: u32 = 9;
+const T_INTERFACE: u32 = 10;
+const T_ENUM: u32 = 11;
+const T_ENUM_MEMBER: u32 = 12;
+#[allow(dead_code)] // reserved for `use std::…` import-path tokens
+const T_NAMESPACE: u32 = 13;
 
 pub fn tokens(doc: &Document) -> SemanticTokens {
     let Some(report) = &doc.report else {
@@ -59,6 +86,8 @@ pub fn tokens(doc: &Document) -> SemanticTokens {
     let mut collector = TokenCollector {
         raw: Vec::new(),
         source: report.source_id,
+        hir: &analysis.hir,
+        rope: &doc.rope,
     };
     walk_hir_program(&mut collector, &analysis.hir);
     SemanticTokens {
@@ -74,40 +103,104 @@ struct RawToken {
     ty: u32,
 }
 
-struct TokenCollector {
+struct TokenCollector<'a> {
     raw: Vec<RawToken>,
     source: SourceId,
+    hir: &'a HirProgram,
+    rope: &'a Rope,
 }
 
-impl TokenCollector {
+impl<'a> TokenCollector<'a> {
     fn push(&mut self, span: Span, ty: u32) {
+        // Skip spans that aren't from the current document (synthetic
+        // nodes carry `SourceId::ANONYMOUS`; cross-file nodes carry
+        // a different source id).
+        if span.source() != self.source || span.source().is_anonymous() {
+            return;
+        }
         self.raw.push(RawToken { span, ty });
+    }
+
+    /// Classify a user-defined `TypeId` into the most specific token
+    /// type the legend offers — CLASS/INTERFACE/ENUM beat the
+    /// generic TYPE so the editor's theme can colour them distinctly.
+    fn type_token_for(&self, id: TypeId) -> u32 {
+        match self.hir.types.get(id.0 as usize).map(|(_, d)| d) {
+            Some(HirTypeDef::Class { .. }) => T_CLASS,
+            Some(HirTypeDef::Interface { .. }) => T_INTERFACE,
+            Some(HirTypeDef::Enum { .. }) => T_ENUM,
+            _ => T_TYPE,
+        }
+    }
+
+    /// `Type::Name` carries one span covering the whole path. Split
+    /// it via the rope's `::` so the namespace and the leaf each get
+    /// a distinct token (the leaf becomes ENUM_MEMBER when the
+    /// namespace is an enum). Falls back to a single TYPE token when
+    /// the rope slice doesn't look like a `::` path.
+    fn push_scoped_path(&mut self, span: Span, namespace: TypeId, _leaf: &str) {
+        let ns_token = self.type_token_for(namespace);
+        let leaf_token = match self.hir.types.get(namespace.0 as usize).map(|(_, d)| d) {
+            Some(HirTypeDef::Enum { .. }) => T_ENUM_MEMBER,
+            _ => T_PROPERTY,
+        };
+        let start = span.start() as usize;
+        let end = span.end() as usize;
+        let Some(slice) = self.rope.get_byte_slice(start..end) else {
+            self.push(span, ns_token);
+            return;
+        };
+        let text = slice.to_string();
+        let Some(sep_off) = text.find("::") else {
+            self.push(span, ns_token);
+            return;
+        };
+        let ns_span = Span::new(start as u32, (start + sep_off) as u32);
+        let leaf_start = start + sep_off + 2;
+        let leaf_span = Span::new(leaf_start as u32, end as u32);
+        self.push(ns_span, ns_token);
+        self.push(leaf_span, leaf_token);
     }
 }
 
-impl HirVisit for TokenCollector {
+impl<'a> HirVisit for TokenCollector<'a> {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if expr.span.source() == self.source && !expr.span.source().is_anonymous() {
-            match &expr.kind {
-                HirExprKind::Local(_) => self.push(expr.span, T_VARIABLE),
-                HirExprKind::Param(_) => self.push(expr.span, T_PARAMETER),
-                HirExprKind::Field(_) => self.push(expr.span, T_PROPERTY),
-                HirExprKind::Call(call) => match call.target {
-                    HirCallTarget::Function(_) | HirCallTarget::Builtin(_) => {
-                        self.push(expr.span, T_FUNCTION)
-                    }
-                    HirCallTarget::Method { .. } => self.push(expr.span, T_METHOD),
-                    HirCallTarget::Constructor(_) => self.push(expr.span, T_TYPE),
-                    HirCallTarget::VectorBuiltin { .. } => self.push(expr.span, T_FUNCTION),
-                    HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => {}
-                },
-                HirExprKind::StringLiteral(_) => self.push(expr.span, T_STRING),
-                HirExprKind::IntLiteral(_) | HirExprKind::FloatLiteral(_) => {
-                    self.push(expr.span, T_NUMBER)
+        match &expr.kind {
+            HirExprKind::Local(_) => self.push(expr.span, T_VARIABLE),
+            HirExprKind::Param(_) => self.push(expr.span, T_PARAMETER),
+            HirExprKind::Global(_) => self.push(expr.span, T_VARIABLE),
+            HirExprKind::Field(_) | HirExprKind::SafeField(_) => self.push(expr.span, T_PROPERTY),
+            HirExprKind::Call(call) => match call.target {
+                HirCallTarget::Function(_) | HirCallTarget::Builtin(_) => {
+                    self.push(call.callee_span, T_FUNCTION)
                 }
-                HirExprKind::StructInit(_) => self.push(expr.span, T_TYPE),
-                _ => {}
+                HirCallTarget::Method { .. } => self.push(call.callee_span, T_METHOD),
+                HirCallTarget::Constructor(class) => {
+                    self.push(call.callee_span, self.type_token_for(class))
+                }
+                HirCallTarget::VectorBuiltin { .. } => self.push(call.callee_span, T_FUNCTION),
+                HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => {}
+            },
+            HirExprKind::StringLiteral(_) => self.push(expr.span, T_STRING),
+            HirExprKind::IntLiteral(_) | HirExprKind::FloatLiteral(_) => {
+                self.push(expr.span, T_NUMBER)
             }
+            HirExprKind::BoolLiteral(_) | HirExprKind::NullLiteral => {
+                self.push(expr.span, T_KEYWORD)
+            }
+            HirExprKind::CharLiteral(_) => self.push(expr.span, T_STRING),
+            HirExprKind::This => self.push(expr.span, T_KEYWORD),
+            HirExprKind::StructInit(s) => self.push(s.name_span, self.type_token_for(s.ty)),
+            HirExprKind::ScopedPath { namespace, name } => {
+                self.push_scoped_path(expr.span, *namespace, name)
+            }
+            HirExprKind::Cast(c) => {
+                // `expr as Type` — colour the receiver via the
+                // recursive walker; we don't try to extract the
+                // `Type` span (no separate field on HirCastExpr).
+                let _ = c;
+            }
+            _ => {}
         }
         walk_hir_expr(self, expr);
     }
@@ -138,9 +231,17 @@ fn encode_tokens(
         let line = start.line.saturating_sub(1);
         let character = start.column.saturating_sub(1);
         let length = end.column.saturating_sub(start.column);
+        if length == 0 {
+            continue;
+        }
         resolved.push((line, character, length, t.ty));
     }
     resolved.sort_by_key(|r| (r.0, r.1));
+    // Drop duplicates produced by overlapping HIR nodes that share
+    // the same source span (e.g. a method call that surfaces both
+    // `Method` and the receiver under the same `callee_span` after
+    // sema-side rewrites).
+    resolved.dedup_by_key(|r| (r.0, r.1, r.2));
 
     let mut out = Vec::with_capacity(resolved.len());
     let mut prev_line = 0u32;

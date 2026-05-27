@@ -184,6 +184,7 @@ mod tests {
             type_params: vec![],
             type_args: vec![],
             template_id: None,
+            span: sp(),
         })
     }
 
@@ -232,6 +233,7 @@ mod tests {
             type_params: vec![],
             type_args: vec![],
             template_id: None,
+            span: sp(),
         });
         let body = HirBlock::new(vec![assign_this_field(derived, 0, lit(1))], sp());
         prog.push_function(ctor_with_body(derived, body));

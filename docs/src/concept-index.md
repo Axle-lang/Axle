@@ -113,6 +113,16 @@ section covers it.
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](./language/errors.md#code-ranges) |
 | `E0714`–`E0718` | SIMD method dispatch | [SIMD → Errors](./language/simd.md#errors-you-might-see) |
 
+## Editor and tooling
+
+| Topic | Where |
+|---|---|
+| VS Code extension — install, features, status bar, tasks | [Editor support → VS Code](./editor.md#vs-code) |
+| Customising semantic-token colours | [Editor support → Customising colours](./editor.md#customising-colours) |
+| Built-in editor snippets (`fn`, `class`, `try`, …) | [Editor support → Snippets](./editor.md#snippets) |
+| `axle build` / `run` / `check` / `bench` as one-click tasks | [Editor support → Tasks](./editor.md#tasks) |
+| Driving `axle-lsp` from non-VS-Code editors | [Editor support → Other editors](./editor.md#other-editors) |
+
 ## Compiler optimisations
 
 The "Under the hood" section explains what the compiler does

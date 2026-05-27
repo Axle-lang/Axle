@@ -110,4 +110,5 @@ view during incremental edits.
 
 - [`overview.md`](overview.md) — full pipeline
 - [`../transforms/overview.md`](../transforms/overview.md) — each transform detail
-- `crates/axle_lsp/README.md` — LSP-side usage
+- [`../../lsp/README.md`](../../lsp/README.md) — LSP-side architecture + how the preset selection happens via `with_inline_trivial(false)`
+- `crates/axle_lsp/README.md` — module map

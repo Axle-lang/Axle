@@ -308,6 +308,7 @@ pub(crate) fn struct_init(
     name: &str,
     fields: &[FieldInit],
     span: Span,
+    name_span: Span,
 ) -> HirExpr {
     let Some(ty_id) = ctx.lookup_type_or_err(name, span) else {
         for f in fields {
@@ -348,6 +349,7 @@ pub(crate) fn struct_init(
         HirExprKind::StructInit(HirStructInit {
             ty: ty_id,
             fields: hir_fields,
+            name_span,
         }),
     )
 }

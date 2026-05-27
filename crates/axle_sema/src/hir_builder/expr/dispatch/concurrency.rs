@@ -152,6 +152,7 @@ mod tests {
             HirExprKind::Call(HirCallExpr {
                 target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
                 args: vec![addrof],
+                callee_span: sp(),
             }),
         );
         check_spawn_borrow_capture(&mut ctx, &call);
@@ -182,6 +183,7 @@ mod tests {
             HirExprKind::Call(HirCallExpr {
                 target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
                 args: vec![local],
+                callee_span: sp(),
             }),
         );
         check_spawn_borrow_capture(&mut ctx, &call);

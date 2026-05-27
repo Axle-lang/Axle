@@ -39,6 +39,7 @@ impl Parser {
             return Err(self.error(crate::messages::ERR_TUPLE_CHAINED_ACCESS_AMBIGUOUS));
         }
         let field = self.expect_identifier()?;
+        let field_span = self.previous_span();
         // Check if method call
         if self.check(&Token::LParen) {
             let args = self.parse_call_args()?;
@@ -47,6 +48,7 @@ impl Parser {
                 ExpressionKind::MethodCall {
                     object: Box::new(left),
                     method: field,
+                    method_span: field_span,
                     args,
                     generic_args: vec![],
                 },

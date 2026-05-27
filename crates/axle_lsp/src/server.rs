@@ -102,6 +102,11 @@ impl LanguageServer for AxleLanguageServer {
                 document_symbol_provider: Some(OneOf::Left(true)),
                 completion_provider: Some(CompletionOptions {
                     resolve_provider: Some(false),
+                    // `.` triggers member completion ; `:` covers
+                    // `::` (scoped paths + import segments) — VS
+                    // Code fires on every char in the trigger set,
+                    // so both halves of `::` re-invoke us and the
+                    // context detector picks up the right shape.
                     trigger_characters: Some(vec![".".into(), ":".into()]),
                     ..Default::default()
                 }),
@@ -226,7 +231,9 @@ impl LanguageServer for AxleLanguageServer {
     #[instrument(skip_all)]
     async fn completion(&self, params: CompletionParams) -> LspResult<Option<CompletionResponse>> {
         let uri = params.text_document_position.text_document.uri.clone();
-        let items: Vec<CompletionItem> = self.with_doc(&uri, Vec::new(), completion::items);
+        let pos = params.text_document_position.position;
+        let items: Vec<CompletionItem> =
+            self.with_doc(&uri, Vec::new(), |doc| completion::items(doc, pos));
         Ok(Some(CompletionResponse::Array(items)))
     }
 

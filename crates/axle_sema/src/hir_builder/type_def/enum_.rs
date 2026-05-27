@@ -12,7 +12,7 @@ use axle_hir::{HirEnumVariant, HirTypeDef};
 pub(in crate::hir_builder) fn enum_def(
     ctx: &mut LowerCtx,
     decl: &EnumDecl,
-    _span: Span,
+    span: Span,
 ) -> HirTypeDef {
     // Diagnose duplicate variant names. Without this `scoped_path`
     // would silently bind to the first occurrence and the others
@@ -41,5 +41,6 @@ pub(in crate::hir_builder) fn enum_def(
     HirTypeDef::Enum {
         name: decl.name.clone(),
         variants,
+        span,
     }
 }

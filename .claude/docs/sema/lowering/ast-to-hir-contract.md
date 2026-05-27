@@ -14,6 +14,19 @@ What sema guarantees when it hands a `HirProgram` to codegen.
 8. **Call targets are typed.** `HirCallTarget::{Function|Method|Builtin|Constructor|VectorBuiltin|Lambda|Import}` exhaustively covers call sites (`VectorBuiltin` carries the `{ shape, op }` payload sema's `vector_builtins` dispatch builds — see [`../../simd/builtins.md`](../../simd/builtins.md)).
 9. **`may_throw` is precomputed.** After `hir_analyses::may_throw`, every `HirFunction.may_throw` is settled.
 10. **Errors sorted deterministically.** When `analyze_with_opts` returns `Err(vec)`, the vec is sorted by `(span.start, code)`.
+11. **Identifier spans are exposed for LSP-shaped consumers.**
+    `HirCallExpr.callee_span` points at the callee identifier alone
+    (the `f` in `f(a, b)`, the `m` in `obj.m(x)`, the `Foo` in
+    `new Foo()`) — not the whole call expression.
+    `HirStructInit.name_span` points at the type identifier in
+    `Foo { … }`. Every `HirTypeDef::{Struct, Class, Interface, Enum,
+    Alias}` carries a `span: Span` covering the declaration head
+    (the `class Foo` / `struct Bar` / `interface I` / `enum E` /
+    `type A = …`). Sema-synthesised calls (refcount inc/dec, ctor
+    inserts, trivial inliner, string-concat lowering, abs idiom)
+    fall back to the enclosing expression span; their nodes carry
+    `SourceId::ANONYMOUS` so LSP cross-source filters drop them
+    cleanly. See [`../../lsp/identifier-spans.md`](../../lsp/identifier-spans.md).
 
 ## What codegen can take for granted
 
@@ -30,4 +43,5 @@ What sema guarantees when it hands a `HirProgram` to codegen.
 
 - [`../pipeline/overview.md`](../pipeline/overview.md) — pass ordering
 - [`../../codegen/pipeline/dispatch.md`](../../codegen/pipeline/dispatch.md) — exhaustiveness invariant codegen side
+- [`../../lsp/identifier-spans.md`](../../lsp/identifier-spans.md) — identifier-span guarantees (callee_span / name_span / HirTypeDef.span) and the LSP consumers
 - [`../../hir/`](../../hir/) — HIR variants (step 2, HIR README in `crates/axle_hir/README.md`)

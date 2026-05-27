@@ -172,6 +172,7 @@ mod tests {
             type_params: Vec::new(),
             type_args: Vec::new(),
             template_id: None,
+            span: axle_diagnostics::Span::dummy(),
         });
         let child_id = p.push_type(HirTypeDef::Class {
             name: "Cat".into(),
@@ -183,6 +184,7 @@ mod tests {
             type_params: Vec::new(),
             type_args: Vec::new(),
             template_id: None,
+            span: axle_diagnostics::Span::dummy(),
         });
 
         // Ctor for Cat only (Animal has none).
@@ -206,6 +208,7 @@ mod tests {
         let alias_id = p.push_type(HirTypeDef::Alias {
             name: "MyInt".into(),
             target: HirType::I32,
+            span: axle_diagnostics::Span::dummy(),
         });
         let idx = TypeIndices::compute(&p);
         assert!(idx.class_by_name.is_empty());

@@ -32,6 +32,7 @@ ORGANIC_ALLOWLIST=(
     'crates/axle_stdlib/build_modules/metadata.rs'  # stdlib metadata table — dense, no natural split
     'crates/axle_runtime/src/exception.rs'    # exception state machine — single cohesive responsibility
     'crates/axle_bench/src/runner.rs'         # benchmark harness
+    'crates/axle_lsp/src/completion.rs'       # contextual completion: 6 context handlers + keyword/snippet/string-method tables — split into submodule planned (audit sprint-03)
 )
 
 HITS=$(mktemp)

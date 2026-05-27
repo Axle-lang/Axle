@@ -17,6 +17,7 @@ Internal compiler specs. Not an index of the whole project — per-crate
 | [`memory/`](memory/) | Memory model: 4 tiers, ownership, escape analysis (flagship) |
 | [`sema/`](sema/) | Sema internals: pipeline, transforms, checks, analyses |
 | [`codegen/`](codegen/) | LLVM codegen: lowering, optimization, binary emission |
+| [`lsp/`](lsp/) | Language Server Protocol: capabilities, semantic tokens, completion, identifier spans, VS Code extension |
 | [`simd/`](simd/) | SIMD types + auto-vectorize (PARTIAL) |
 | [`gpu/`](gpu/) | GPU compute (SPEC ONLY) |
 | [`errors/`](errors/) | Error code catalogue + style guide |

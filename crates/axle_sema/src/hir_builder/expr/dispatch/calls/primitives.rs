@@ -104,11 +104,20 @@ pub(super) fn try_string_method(
     ctx: &mut LowerCtx,
     receiver: HirExpr,
     method: &str,
+    method_span: Span,
     extra_args: Vec<HirExpr>,
     span: Span,
 ) -> Option<HirExpr> {
     let (fn_name, ret_ty) = lookup_string_method(method)?;
-    lower_to_free_fn(ctx, receiver, fn_name, ret_ty, extra_args, span)
+    lower_to_free_fn(
+        ctx,
+        receiver,
+        fn_name,
+        ret_ty,
+        extra_args,
+        span,
+        method_span,
+    )
 }
 
 /// Try to lower `receiver.method(args)` for numeric / bool receivers
@@ -119,11 +128,20 @@ pub(super) fn try_numeric_method(
     ctx: &mut LowerCtx,
     receiver: HirExpr,
     method: &str,
+    method_span: Span,
     extra_args: Vec<HirExpr>,
     span: Span,
 ) -> Option<HirExpr> {
     let (fn_name, ret_ty) = lookup_numeric_method(&receiver.ty, method)?;
-    lower_to_free_fn(ctx, receiver, fn_name, ret_ty, extra_args, span)
+    lower_to_free_fn(
+        ctx,
+        receiver,
+        fn_name,
+        ret_ty,
+        extra_args,
+        span,
+        method_span,
+    )
 }
 
 fn lower_to_free_fn(
@@ -133,6 +151,7 @@ fn lower_to_free_fn(
     ret_ty: HirType,
     extra_args: Vec<HirExpr>,
     span: Span,
+    callee_span: Span,
 ) -> Option<HirExpr> {
     // Pull the stdlib helper into scope (no-op if already there).
     stdlib_class::synthesize(ctx, fn_name, span);
@@ -149,6 +168,7 @@ fn lower_to_free_fn(
         HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::Function(fid),
             args: hir_args,
+            callee_span,
         }),
     ))
 }

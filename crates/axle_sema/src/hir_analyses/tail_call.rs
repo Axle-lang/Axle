@@ -122,6 +122,7 @@ mod tests {
             HirExprKind::Call(HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: Vec::new(),
+                callee_span: Span::dummy(),
             }),
         )
     }

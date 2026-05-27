@@ -9,7 +9,7 @@ use axle_hir::{HirInterfaceMethod, HirParameter, HirTypeDef};
 pub(in crate::hir_builder) fn interface_def(
     ctx: &mut LowerCtx,
     decl: &InterfaceDecl,
-    _span: Span,
+    span: Span,
 ) -> HirTypeDef {
     let methods = decl
         .methods
@@ -47,7 +47,7 @@ pub(in crate::hir_builder) fn interface_def(
     let extends = decl
         .extends
         .iter()
-        .filter_map(|t| match resolve_type(ctx, t, _span) {
+        .filter_map(|t| match resolve_type(ctx, t, span) {
             axle_hir::HirType::User(id) => Some(id),
             _ => None,
         })
@@ -56,5 +56,6 @@ pub(in crate::hir_builder) fn interface_def(
         name: decl.name.clone(),
         methods,
         extends,
+        span,
     }
 }

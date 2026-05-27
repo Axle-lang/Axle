@@ -54,6 +54,7 @@ pub(in crate::hir_builder) fn class_def(
         // fields populated when `Foo<i32>` is referenced.
         type_args: Vec::new(),
         template_id: None,
+        span,
     }
 }
 

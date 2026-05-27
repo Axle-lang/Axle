@@ -75,17 +75,22 @@ fn document_symbols_lists_top_level_function() {
 
 #[test]
 fn completion_includes_keywords_and_stdlib_and_user_symbols() {
+    use tower_lsp::lsp_types::Position;
     let doc = doc_with("fn my_helper() : void { }");
-    let items = completion::items(&doc);
+    // Bare-identifier context: cursor on line 0 col 0 → empty
+    // prefix, no `.`/`::`, so the handler returns keywords +
+    // snippets + user fns + stdlib free fns / types / classes.
+    let items = completion::items(&doc, Position::new(0, 0));
     let labels: Vec<_> = items.iter().map(|i| i.label.as_str()).collect();
     assert!(labels.contains(&"fn"), "missing keyword `fn`");
     assert!(labels.contains(&"let"), "missing keyword `let`");
     assert!(labels.contains(&"my_helper"), "missing user symbol");
-    // At least one stdlib entry — `println` is prelude.
-    // Stdlib exports mangled names like `ArrayList.new`, `File.readAll`.
+    // Stdlib classes are surfaced as their bare names — `ArrayList`,
+    // `Console`, etc. The mangled `ArrayList.new` form is now reached
+    // only through member completion on a receiver of that type.
     assert!(
-        labels.iter().any(|l| l.contains('.')),
-        "expected at least one stdlib label (containing '.'), got {:?}",
+        labels.iter().any(|l| *l == "Console" || *l == "ArrayList"),
+        "expected a stdlib class label in {:?}",
         labels
     );
 }

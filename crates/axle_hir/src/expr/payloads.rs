@@ -173,6 +173,14 @@ pub struct HirMatch {
 pub struct HirCallExpr {
     pub target: super::call_target::HirCallTarget,
     pub args: Vec<HirExpr>,
+    /// Span of just the callee identifier (e.g. `print` in
+    /// `print("hi")`, `m` in `obj.m(x)`, `Foo` in `new Foo()`). Used
+    /// by the LSP semantic-tokens handler so colouring stops at the
+    /// identifier rather than spilling onto the parens / args.
+    ///
+    /// For sema-synthesised calls (refcount inc/dec, ctor / dtor
+    /// inserts), this falls back to the enclosing expression span.
+    pub callee_span: axle_diagnostics::Span,
 }
 
 /// Struct literal payload — `StructName { field: value, … }`.
@@ -180,6 +188,9 @@ pub struct HirCallExpr {
 pub struct HirStructInit {
     pub ty: TypeId,
     pub fields: Vec<HirFieldInit>,
+    /// Span of just the type identifier (`StructName`). Used by the
+    /// LSP semantic-tokens handler to colour only the type name.
+    pub name_span: axle_diagnostics::Span,
 }
 
 /// Assignment payload — `target = value`.

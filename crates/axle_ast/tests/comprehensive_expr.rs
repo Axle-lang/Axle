@@ -216,6 +216,7 @@ fn test_expr_method_call() {
         ExpressionKind::MethodCall {
             object: Box::new(object),
             method: "foo".to_string(),
+            method_span: Span::new(4, 7),
             args: vec![],
             generic_args: vec![],
         },
@@ -298,6 +299,7 @@ fn test_expr_struct_init() {
     let expr = Expression::new(
         ExpressionKind::StructInit {
             name: "Point".to_string(),
+            name_span: Span::new(0, 5),
             fields: vec![field],
         },
         Span::new(0, 16),

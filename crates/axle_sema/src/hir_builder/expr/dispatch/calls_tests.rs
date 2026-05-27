@@ -60,7 +60,7 @@ fn function_call_emits_error_for_non_identifier_callee() {
 fn method_call_emits_error_when_receiver_has_no_method() {
     let mut ctx = LowerCtx::new();
     // Receiver is i32 — no method table → error.
-    let e = method_call(&mut ctx, &int(1), "inc", &[int(2)], sp());
+    let e = method_call(&mut ctx, &int(1), "inc", sp(), &[int(2)], sp());
     assert!(matches!(e.kind, HirExprKind::Error));
     assert_eq!(ctx.errors.len(), 1);
 }
@@ -91,7 +91,7 @@ fn method_call_resolves_class_and_method_from_tables() {
         },
     );
     let recv = Expression::new(ExpressionKind::Identifier("c".into()), sp(), NodeId::new(0));
-    let e = method_call(&mut ctx, &recv, "inc", &[], sp());
+    let e = method_call(&mut ctx, &recv, "inc", sp(), &[], sp());
     let HirExprKind::Call(c) = e.kind else {
         panic!();
     };
