@@ -8,19 +8,33 @@ The extension is a thin client around the `axle-lsp` language server,
 plus a TextMate grammar for syntax highlighting when the server
 isn't running.
 
-- Syntax highlighting (keywords, types, primitives, SIMD shapes,
-  annotations, strings, numbers, doc comments)
-- Diagnostics with hint lines
-- Hover info (types + signatures)
-- Go to definition + find references
-- Rename (locals, parameters, user functions)
-- Document + workspace symbols
-- Semantic tokens (semantic highlighting on top of the grammar)
-- Inlay hints (inferred types, parameter names)
-- Signature help on calls
-- Code actions (quick fixes)
-- Snippets for `fn main`, `class`, `try / catch`, `defer`, `spawn`,
-  `synchronized`, `@vectorize` / `@unroll`, `native fn`, …
+- **Precise semantic highlighting** — distinct colours for classes,
+  interfaces, enums, enum members, namespaces, functions, methods,
+  properties, parameters, locals, keywords. Highlighting is token-
+  scoped: `print("hi")` colours only `print`, not the parens or the
+  string argument.
+- **Context-aware completion** — after `.`, `::`, `use std::`, `:`
+  (type position), and `new`, only the relevant items are proposed
+  (members, enum variants, stdlib paths, types, classes). Snippets
+  for `fn`, `class`, `for`, `if`, `match`, `let` are surfaced in
+  bare-identifier contexts.
+- **Diagnostics** with hint lines.
+- **Hover** with rendered types and signatures.
+- **Go to definition / find references / rename** for locals,
+  parameters, and user functions.
+- **Document + workspace symbols** (outline view, Ctrl+T).
+- **Inlay hints** for inferred types and parameter names. Each
+  category can be toggled independently.
+- **Signature help** on calls.
+- **Code actions** (quick fixes for the most common diagnostics).
+- **Tasks**: `axle build`, `axle run`, `axle test`, `axle fmt` are
+  exposed as VS Code tasks — hit Ctrl+Shift+B or "Tasks: Run Task".
+- **Status bar** item showing the language-server state (starting /
+  running / stopped). Click to open the log or restart the server.
+- **Snippets** for `fn main`, `class`, `try / catch`, `defer`,
+  `spawn`/`await`, `synchronized`, `@vectorize` / `@unroll`,
+  `native fn`, generic class/fn, struct literal, lambda, multi-arm
+  match, doc comments, and more.
 
 ## Requirements
 
@@ -63,6 +77,13 @@ cargo build --release -p axle_lsp --bin axle-lsp
 | `axle.server.extraArgs` | `[]` | Extra arguments passed to `axle-lsp`. |
 | `axle.server.env` | `{}` | Extra env vars (e.g. `{ "RUST_LOG": "axle_lsp=debug" }`). |
 | `axle.trace.server` | `off` | LSP trace level: `off` / `messages` / `verbose`. Output goes to the "Axle Language Server" channel. |
+| `axle.inlayHints.enable` | `true` | Master switch for all inlay hints. |
+| `axle.inlayHints.typeAnnotations` | `true` | Inferred-type hints on `let` bindings. |
+| `axle.inlayHints.parameterNames` | `true` | Parameter-name hints at call sites. |
+| `axle.semanticHighlighting.enable` | `true` | Use the server's semantic tokens. Disable to fall back to the TextMate grammar only. |
+| `axle.completion.snippets` | `true` | Include snippet items in completion proposals. |
+| `axle.tasks.enable` | `true` | Register `axle build` / `axle run` / `axle test` / `axle fmt` as tasks. |
+| `axle.statusBar.enable` | `true` | Show the Axle status-bar item. |
 
 ## Commands
 
@@ -70,6 +91,67 @@ cargo build --release -p axle_lsp --bin axle-lsp
 |---|---|
 | `Axle: Restart Language Server` | Stops + restarts `axle-lsp`. Useful after editing settings or upgrading the binary. |
 | `Axle: Show Language Server Log` | Reveals the output channel where stderr and LSP traces land. |
+
+## Tasks
+
+The extension contributes four tasks under the `axle` provider:
+
+| Task | Command | Group |
+|---|---|---|
+| `axle: build` | `axle build ${file}` | Build (Ctrl+Shift+B default) |
+| `axle: run` | `axle run ${file}` | Test |
+| `axle: test` | `axle test` | Test |
+| `axle: fmt` | `axle fmt ${file}` | — |
+
+Open the command palette → "Tasks: Run Task" → pick one. The `axle`
+binary is resolved from the directory of `axle.server.path`
+(`axle-lsp` and `axle` ship together), with a PATH fallback.
+
+You can also write custom tasks in `tasks.json`:
+
+```jsonc
+{
+  "type": "axle",
+  "command": "build",
+  "args": ["--release"],
+  "file": "${workspaceFolder}/src/main.axle",
+  "label": "axle: release build"
+}
+```
+
+## Color customization
+
+The extension contributes per-type defaults for the built-in Dark+ and
+Light+ themes. To override (any theme), add to your `settings.json`:
+
+```jsonc
+"editor.semanticTokenColorCustomizations": {
+  "rules": {
+    "class:axle":      { "foreground": "#FFD580", "bold": true },
+    "interface:axle":  { "foreground": "#C9A0DC", "italic": true },
+    "enum:axle":       { "foreground": "#A8E6CF" },
+    "enumMember:axle": { "foreground": "#FFB6C1" },
+    "namespace:axle":  { "foreground": "#87CEEB" }
+  }
+}
+```
+
+Token types you can target (all suffixed by `:axle` to scope to this
+language only): `namespace`, `class`, `interface`, `enum`,
+`enumMember`, `type`, `function`, `method`, `parameter`, `variable`,
+`property`, `keyword`, `string`, `number`.
+
+## Status bar
+
+A status-bar item in the bottom-left shows the language-server
+state:
+
+- `$(loading~spin) Axle` — starting.
+- `$(check) Axle` — running; tooltip shows the server version.
+- `$(error) Axle` — stopped or crashed; click to restart.
+
+The click action opens the output log when the server is healthy
+and triggers a restart when it isn't.
 
 ## Known limitations
 
@@ -80,10 +162,8 @@ The language server is pre-1.0. Some surfaces work partially:
   fix in progress).
 - **`prepareRename`**: VS Code may show "rename not available" on
   valid targets; click "Rename Symbol" anyway and it usually works.
-- **Completion**: not yet context-aware after `.` / `::`. Expect
-  more proposals than necessary until contextual filtering lands.
-- **Semantic tokens**: `f(a, b)` may be coloured across the
-  parentheses + arguments, not just the function name.
+- **`signatureHelp` active parameter**: the highlighted parameter
+  in the popup may not match the cursor position exactly.
 
 Track progress on the
 [issue tracker](https://gitlab.com/axle-lang/axle/-/issues).
