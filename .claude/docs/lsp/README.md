@@ -1,0 +1,106 @@
+# LSP — Language Server Protocol
+
+The `axle_lsp` crate is an L4 handler that runs the same lex → parse →
+sema sequence as the CLI and translates the resulting HIR into LSP
+wire types. It does **no** sema logic of its own — every type, scope,
+overload, ownership, exception decision originates in `axle_sema`. The
+LSP is a transcoder.
+
+## Public surface
+
+```rust
+pub struct AxleLanguageServer { /* ... */ }
+
+impl AxleLanguageServer {
+    pub fn new(client: tower_lsp::Client) -> Self;
+}
+
+impl tower_lsp::LanguageServer for AxleLanguageServer { /* ... */ }
+```
+
+Binary: `axle-lsp` (`crates/axle_lsp/src/bin/axle-lsp.rs`). Speaks
+stdio JSON-RPC via `tower-lsp`. Editors launch the binary; the
+extension in `editors/vscode/` is the reference client.
+
+## Navigation
+
+- [`capabilities.md`](capabilities.md) — full LSP method matrix with
+  per-method status (implemented / partial / planned / not planned).
+- [`semantic-tokens.md`](semantic-tokens.md) — token legend, span
+  selection rules, theme integration.
+- [`completion.md`](completion.md) — context detection + per-context
+  dispatch (member, scoped, import, type position, bare).
+- [`identifier-spans.md`](identifier-spans.md) — the HIR
+  `callee_span` / `name_span` / `HirTypeDef.span` contract sema
+  guarantees and the LSP consumes.
+- [`vscode-extension.md`](vscode-extension.md) — what the bundled
+  `editors/vscode/` extension contributes on top of the protocol.
+
+## Pipeline integration
+
+```
+keystroke → didChange → AnalysisReport
+                          │
+                          ├─ source_map  : SourceMap (1 file = 1 SourceId)
+                          ├─ lex_errors  : Vec<LexError>
+                          ├─ parse_errors: Vec<ParseError>
+                          ├─ semantic_errors: Vec<SemanticError>
+                          └─ analysis    : Option<{ hir, span_index }>
+```
+
+`Analysis` is `Some` iff every stage (lex, parse, sema) succeeded.
+`AnalysisReport` is stashed on the per-document `Document` so
+handlers query the cache instead of re-running sema per request.
+
+A second slot, `last_good_analysis`, retains the most recent
+successful `Analysis` so non-positional handlers (code actions,
+completion of bare identifiers) keep working while the user types
+invalid code. Position-dependent handlers (`hover`, `goto`,
+`references`, `rename`, `semantic_tokens`, `signature_help`,
+`inlay_hints`) only consult the current report — when the file is
+mid-edit and sema is failing, they return `None` rather than report
+positions against stale source bytes.
+
+## Sema configuration
+
+The LSP uses `AnalyzeOptions::for_user().with_inline_trivial(false)`
+plus `with_require_main(false)`. The `with_inline_trivial(false)`
+toggle selects `PipelineConfig::for_lsp()` inside
+`hir_builder/transforms/pipeline.rs`, which disables every transform
+that rewrites the HIR shape (`inline_trivial`, `dce`, `peephole`,
+`strength_reduce`). The LSP must see expressions as the user wrote
+them so hover, signature help, and goto-def land on real source
+spans rather than a folded constant or an inlined body.
+
+See [`../sema/pipeline/config.md`](../sema/pipeline/config.md) for
+the full per-pass justification.
+
+## What's planned (not implemented)
+
+- **Incremental sync.** `didChange` re-runs the full pipeline on a
+  rope-reconstructed snapshot. There is no Salsa-style memoised
+  layer and no debouncing. Acceptable up to ~3 kLOC.
+- **Cross-file resolution.** Each open file is analysed in isolation.
+  `use` paths to user modules don't resolve. `workspace/symbol`
+  only scans currently-open documents.
+- **UTF-16 position decoding.** `conversions::position_to_offset`
+  treats `Position::character` as a byte offset; spec says UTF-16
+  code units. Fine for ASCII source, drift on non-ASCII.
+
+## Layer
+
+L4. Depends on L1–L3 (`axle_diagnostics`, `axle_lexer`,
+`axle_parser`, `axle_hir`, `axle_sema`, `axle_stdlib`). No direct
+dep on `axle_codegen`, `axle_runtime`, or `axle_ast` (the AST is
+reached via sema).
+
+## See also
+
+- [`../sema/README.md`](../sema/README.md) — the layer the LSP
+  drives
+- [`../sema/pipeline/config.md`](../sema/pipeline/config.md) —
+  `for_lsp()` preset
+- [`../sema/lowering/ast-to-hir-contract.md`](../sema/lowering/ast-to-hir-contract.md)
+  — guarantees the LSP relies on (notably identifier spans)
+- `crates/axle_lsp/README.md` — module map
+- `editors/vscode/README.md` — reference client

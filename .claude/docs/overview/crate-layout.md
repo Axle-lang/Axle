@@ -16,7 +16,7 @@
 | `axle_stdlib` | L3 | Stdlib .axle + embedded bitcode + native FFI | `crates/axle_stdlib/README.md` |
 | `axle_stdlib_macros` | L3 | `#[axle_native]` proc-macro | `crates/axle_stdlib_macros/README.md` |
 | `axle_cli` | L4 | `axle` executable (clap), pipeline orchestration | `crates/axle_cli/README.md` |
-| `axle_lsp` | L4 | Language Server Protocol (tower-lsp) | `crates/axle_lsp/README.md` |
+| `axle_lsp` | L4 | Language Server Protocol (tower-lsp). See [`../lsp/`](../lsp/) | `crates/axle_lsp/README.md` |
 | `axle_bench` | L4 | Benchmarking + profiling (perf, flamegraphs, blondie/inferno) | `crates/axle_bench/README.md` |
 | `axle_doc` | L4 | `axle_doc` binary — scans `axle_stdlib/axle/`, extracts doc-comments via `axle_lexer`, emits markdown into `docs/src/stdlib/reference/` (+ patches `SUMMARY.md`) | `crates/axle_doc/README.md` |
 
