@@ -66,6 +66,7 @@ Pick the entry point that matches what you're doing right now:
 |---|---|
 | Install the compiler and run your first program | [Install](./install.md) → [Hello, Axle](./hello.md) |
 | Build the compiler from source | [Build the compiler](./build.md) |
+| Set up your editor (VS Code, or any LSP client) | [Editor support](./editor.md) |
 | See the surface syntax in one pass | [Language tour](./language/tour.md) |
 | Understand when objects live on the stack vs heap | [Memory model](./language/memory.md) |
 | Share state across threads | [`Shared<T>`](./language/shared.md) → [Multithreading](./recipes/multithreading.md) |
@@ -83,7 +84,7 @@ that documents it.
 ## What this book covers
 
 - **Getting started** — install the toolchain, build the
-  compiler, run a sample program.
+  compiler, run a sample program, wire up your editor.
 - **The Axle language** — surface syntax, memory model,
   `Shared<T>`, SIMD, FFI, annotations, error format.
 - **Recipes** — task-oriented patterns (concurrency,

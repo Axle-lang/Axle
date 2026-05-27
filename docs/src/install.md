@@ -90,6 +90,9 @@ and `-O 0..3` for the LLVM optimisation level.
 ## What's next
 
 - Write your first program — [Hello, Axle](./hello.md).
+- Wire up your editor — [Editor support](./editor.md) covers the
+  VS Code extension and how to drive `axle-lsp` from other
+  LSP-aware editors.
 - Browse the [Language tour](./language/tour.md).
 - When you need a specific stdlib symbol, see the
   [API reference](./stdlib/reference/README.md).

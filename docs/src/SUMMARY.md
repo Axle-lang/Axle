@@ -8,6 +8,7 @@
 - [Install the compiler](./install.md)
 - [Build the compiler](./build.md)
 - [Hello, Axle](./hello.md)
+- [Editor support](./editor.md)
 
 # The Axle language
 
