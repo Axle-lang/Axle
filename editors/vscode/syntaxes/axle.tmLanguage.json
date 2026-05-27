@@ -81,6 +81,21 @@
                     "end": "\"",
                     "patterns": [
                         {
+                            "comment": "Template interpolation `${expr}` — recursive into Axle.",
+                            "name": "meta.interpolation.axle",
+                            "begin": "\\$\\{",
+                            "end": "\\}",
+                            "beginCaptures": {
+                                "0": { "name": "punctuation.section.embedded.begin.axle" }
+                            },
+                            "endCaptures": {
+                                "0": { "name": "punctuation.section.embedded.end.axle" }
+                            },
+                            "patterns": [
+                                { "include": "$self" }
+                            ]
+                        },
+                        {
                             "name": "constant.character.escape.axle",
                             "match": "\\\\([\\\\\"nrt0]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]+\\})"
                         },
@@ -164,12 +179,7 @@
                     "match": "\\b(Shared|Future|AsyncFuture|Range|Nullable|ArenaRef|Borrow)\\b"
                 },
                 {
-                    "comment": "Stdlib root types and common exception classes — extend as needed.",
-                    "name": "support.class.axle",
-                    "match": "\\b(Object|Throwable|Exception|RuntimeException|Error|Closeable|IOException|FileNotFoundException|EOFException|SocketException|ConnectException|HttpException|IllegalArgumentException|IllegalStateException|NullPointerException|IndexOutOfBoundsException|ArithmeticException|ClassCastException|UnsupportedOperationException|NoSuchElementException|ConcurrentModificationException|InterruptedException|TimeoutException|ParseException|Console|Math|Random|System|ArrayList|HashMap|HashSet|StringBuilder|File|BufferedReader|BufferedWriter|Mutex|ReentrantLock|ReadWriteLock|AtomicInteger|AtomicLong|AtomicBoolean|BoundedChannel|UnboundedChannel|CountDownLatch|ThreadPoolExecutor|Thread)\\b"
-                },
-                {
-                    "comment": "PascalCase identifier in a type position — generic class / interface / enum.",
+                    "comment": "PascalCase identifier in a type position. The LSP semantic-tokens layer (when running) classifies these more precisely as class/interface/enum; this rule is a fallback for when the server isn't up yet or isn't available.",
                     "name": "entity.name.type.axle",
                     "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
                 }
@@ -283,8 +293,14 @@
                     "match": "\\?\\?|\\?"
                 },
                 {
-                    "name": "keyword.operator.arrow.axle",
-                    "match": "=>|->"
+                    "comment": "Match-arm arrow — used in `match`, lambda body (`=> expr`).",
+                    "name": "keyword.operator.arrow.match.axle",
+                    "match": "=>"
+                },
+                {
+                    "comment": "Return arrow — used in function-type annotations and lambda return.",
+                    "name": "keyword.operator.arrow.return.axle",
+                    "match": "->"
                 }
             ]
         },
