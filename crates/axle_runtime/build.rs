@@ -223,6 +223,7 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
                     name,
                     methods,
                     extends,
+                    ..
                 } => {
                     let method_exports: Vec<HirInterfaceMethodExport> = methods
                         .iter()

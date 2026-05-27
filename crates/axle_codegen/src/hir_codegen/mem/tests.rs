@@ -41,6 +41,7 @@ fn struct_init_and_field_access_compile() {
             },
         ],
         implements: vec![],
+        span: Span::dummy(),
     });
     let init = HirExpr::new(
         HirNodeId::new(0),
@@ -60,6 +61,7 @@ fn struct_init_and_field_access_compile() {
                     span: Span::dummy(),
                 },
             ],
+            name_span: Span::dummy(),
         }),
     );
     let field_x = HirExpr::new(
@@ -119,6 +121,7 @@ fn heap_alloc_invokes_registered_constructor() {
         type_params: vec![],
         type_args: vec![],
         template_id: None,
+        span: Span::dummy(),
     });
 
     // Ctor `Box::__ctor(self : ptr<Box>, v : i32) { }`.

@@ -205,6 +205,7 @@ mod tests {
             HirExprKind::Call(axle_hir::HirCallExpr {
                 target: HirCallTarget::Builtin(BuiltinId::new(id)),
                 args,
+                callee_span: sp(),
             }),
         )
     }

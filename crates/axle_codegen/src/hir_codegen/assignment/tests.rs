@@ -179,6 +179,7 @@ fn assign_to_field_of_heap_pointer_compiles() {
             span: Span::dummy(),
         }],
         implements: vec![],
+        span: Span::dummy(),
     });
     hir.push_function(f);
     let ctx = Context::create();

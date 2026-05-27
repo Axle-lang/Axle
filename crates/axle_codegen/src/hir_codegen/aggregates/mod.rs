@@ -121,6 +121,7 @@ mod tests {
                     span: Span::dummy(),
                 },
             ],
+            span: Span::dummy(),
         });
         // `fn pick() : i32 { return Color::Blue; }` — Blue is at
         // index 2 so the returned i32 must be 2.
@@ -178,6 +179,7 @@ mod tests {
                     span: Span::dummy(),
                 },
             ],
+            span: Span::dummy(),
         });
         let ok = HirExpr::new(
             HirNodeId::new(0),
