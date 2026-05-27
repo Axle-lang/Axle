@@ -24,6 +24,10 @@ pub enum HirTypeDef {
         fields: Vec<HirField>,
         /// Interfaces this struct implements.
         implements: Vec<TypeId>,
+        /// Span of the type identifier in the source declaration.
+        /// Used by LSP goto-definition / outline so navigation lands
+        /// on `struct Foo` rather than the first field.
+        span: Span,
     },
     Class {
         name: String,
@@ -63,6 +67,8 @@ pub enum HirTypeDef {
         /// Used by codegen to recover the template's name (for FFI
         /// mangling) and method bodies (for specialisation).
         template_id: Option<TypeId>,
+        /// Span of the class identifier in the source declaration.
+        span: Span,
     },
     Interface {
         name: String,
@@ -73,13 +79,22 @@ pub enum HirTypeDef {
         /// the parents for future try-resources / Closeable
         /// discovery and for cross-interface conformance checks.
         extends: Vec<TypeId>,
+        /// Span of the interface identifier in the source declaration.
+        span: Span,
     },
     Enum {
         name: String,
         variants: Vec<HirEnumVariant>,
+        /// Span of the enum identifier in the source declaration.
+        span: Span,
     },
     /// `type Alias = Existing` — resolves to another HirType.
-    Alias { name: String, target: HirType },
+    Alias {
+        name: String,
+        target: HirType,
+        /// Span of the alias identifier in the source declaration.
+        span: Span,
+    },
 }
 
 /// One method signature on an `interface`.

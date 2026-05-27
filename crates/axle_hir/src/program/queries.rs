@@ -3,8 +3,9 @@
 //! method-lookup helpers.
 
 use super::HirProgram;
-use crate::ids::{FunctionId, LambdaId, StringId, TypeId};
+use crate::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
 use crate::program::{HirFunction, HirLambda, HirTypeDef};
+use axle_diagnostics::Span;
 
 impl HirProgram {
     /// Look up a function by id. Panics on out-of-range ids because
@@ -69,6 +70,41 @@ impl HirProgram {
             | HirTypeDef::Enum { .. }
             | HirTypeDef::Alias { .. } => None,
         }
+    }
+
+    /// Span of the source-declaration identifier for `id` (the
+    /// `class Foo` / `struct Bar` / `interface I` / `enum E` /
+    /// `type A = …` head). Returns `None` for out-of-range ids.
+    /// Used by the LSP for goto-definition and outline so navigation
+    /// lands on the type's declaration line rather than its first
+    /// child.
+    pub fn type_def_span(&self, id: TypeId) -> Option<Span> {
+        let (_, def) = self.types.get(id.0 as usize)?;
+        Some(match def {
+            HirTypeDef::Struct { span, .. }
+            | HirTypeDef::Class { span, .. }
+            | HirTypeDef::Interface { span, .. }
+            | HirTypeDef::Enum { span, .. }
+            | HirTypeDef::Alias { span, .. } => *span,
+        })
+    }
+
+    /// Resolve a `(class, method)` pair to its `HirFunction`,
+    /// encapsulating the "`MethodId.0` indexes
+    /// `HirTypeDef::Class.methods` directly" invariant. Returns
+    /// `None` if `class` isn't a class type or `method` is out of
+    /// range.
+    pub fn resolve_method(&self, class: TypeId, method: MethodId) -> Option<&HirFunction> {
+        let (_, def) = self.types.get(class.0 as usize)?;
+        let methods = match def {
+            HirTypeDef::Class { methods, .. } => methods,
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Interface { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => return None,
+        };
+        let fid = methods.get(method.0 as usize).copied()?;
+        self.functions.get(fid.0 as usize)
     }
 
     /// Return the `FunctionId` of the first method named `method_name`

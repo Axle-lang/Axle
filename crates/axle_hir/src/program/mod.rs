@@ -467,6 +467,7 @@ mod tests {
         let id = p.push_type(HirTypeDef::Alias {
             name: "Int".into(),
             target: HirType::I32,
+            span: Span::dummy(),
         });
         assert_eq!(id, TypeId::new(0));
         assert!(matches!(p.type_def(id), HirTypeDef::Alias { .. }));
