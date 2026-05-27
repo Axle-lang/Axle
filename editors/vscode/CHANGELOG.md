@@ -13,8 +13,8 @@ the extension follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   interfaces, enums, enum members, and namespaces distinctly via
   `contributes.semanticTokenScopes`. Per-type defaults shipped for
   the built-in Dark+ and Light+ themes.
-- **Task providers**: `axle build`, `axle run`, `axle test`,
-  `axle fmt` are exposed under the `axle` task type. Ctrl+Shift+B
+- **Task providers**: `axle build`, `axle run`, `axle check`,
+  `axle bench` are exposed under the `axle` task type. Ctrl+Shift+B
   runs `axle build ${file}` by default.
 - **Status-bar indicator** showing language-server state
   (starting / running / stopped). Click opens the log; on

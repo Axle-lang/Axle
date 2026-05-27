@@ -27,8 +27,9 @@ isn't running.
   category can be toggled independently.
 - **Signature help** on calls.
 - **Code actions** (quick fixes for the most common diagnostics).
-- **Tasks**: `axle build`, `axle run`, `axle test`, `axle fmt` are
-  exposed as VS Code tasks — hit Ctrl+Shift+B or "Tasks: Run Task".
+- **Tasks**: `axle build`, `axle run`, `axle check`, `axle bench`
+  are exposed as VS Code tasks — hit Ctrl+Shift+B or "Tasks: Run
+  Task".
 - **Status bar** item showing the language-server state (starting /
   running / stopped). Click to open the log or restart the server.
 - **Snippets** for `fn main`, `class`, `try / catch`, `defer`,
@@ -82,7 +83,7 @@ cargo build --release -p axle_lsp --bin axle-lsp
 | `axle.inlayHints.parameterNames` | `true` | Parameter-name hints at call sites. |
 | `axle.semanticHighlighting.enable` | `true` | Use the server's semantic tokens. Disable to fall back to the TextMate grammar only. |
 | `axle.completion.snippets` | `true` | Include snippet items in completion proposals. |
-| `axle.tasks.enable` | `true` | Register `axle build` / `axle run` / `axle test` / `axle fmt` as tasks. |
+| `axle.tasks.enable` | `true` | Register `axle build` / `axle run` / `axle check` / `axle bench` as tasks. |
 | `axle.statusBar.enable` | `true` | Show the Axle status-bar item. |
 
 ## Commands
@@ -100,8 +101,8 @@ The extension contributes four tasks under the `axle` provider:
 |---|---|---|
 | `axle: build` | `axle build ${file}` | Build (Ctrl+Shift+B default) |
 | `axle: run` | `axle run ${file}` | Test |
-| `axle: test` | `axle test` | Test |
-| `axle: fmt` | `axle fmt ${file}` | — |
+| `axle: check` | `axle check ${file}` | — |
+| `axle: bench` | `axle bench ${file}` | — |
 
 Open the command palette → "Tasks: Run Task" → pick one. The `axle`
 binary is resolved from the directory of `axle.server.path`

@@ -188,7 +188,7 @@
         "axle.tasks.enable": {
           "type": "boolean",
           "default": true,
-          "description": "Register `axle build` / `axle run` / `axle test` / `axle fmt` as task providers."
+          "description": "Register `axle build` / `axle run` / `axle check` / `axle bench` as task providers."
         },
         "axle.statusBar.enable": {
           "type": "boolean",

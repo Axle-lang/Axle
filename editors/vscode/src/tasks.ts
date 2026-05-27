@@ -1,10 +1,13 @@
 // Task provider for `axle` subcommands.
 //
-// Exposes `axle build`, `axle run`, `axle test`, and `axle fmt` as
-// VS Code tasks so users can hit Ctrl+Shift+B / "Tasks: Run Task"
-// without configuring `tasks.json` by hand. Definitions declared in
-// `tasks.json` (type "axle") are matched up by `resolveTask` so the
-// user can override args / file per project.
+// Exposes `axle build`, `axle run`, `axle check`, and `axle bench`
+// as VS Code tasks so users can hit Ctrl+Shift+B / "Tasks: Run
+// Task" without configuring `tasks.json` by hand. Definitions
+// declared in `tasks.json` (type "axle") are matched up by
+// `resolveTask` so the user can override args / file per project.
+//
+// Source of truth for the subcommand list is `crates/axle_cli`
+// (Commands enum). If a new subcommand lands there, mirror it here.
 //
 // The `axle` binary is resolved from `axle.server.path`'s directory
 // (axle-lsp ships next to axle in the official packaging) or falls
@@ -35,8 +38,8 @@ class AxleTaskProvider implements vscode.TaskProvider {
         return [
             makeTask(axle, "build", ["build", "${file}"], vscode.TaskGroup.Build),
             makeTask(axle, "run", ["run", "${file}"], vscode.TaskGroup.Test),
-            makeTask(axle, "test", ["test"], vscode.TaskGroup.Test),
-            makeTask(axle, "fmt", ["fmt", "${file}"], undefined),
+            makeTask(axle, "check", ["check", "${file}"], undefined),
+            makeTask(axle, "bench", ["bench", "${file}"], undefined),
         ];
     }
 
@@ -107,13 +110,14 @@ function resolveAxleBinary(): string {
     if (!raw) {
         return "axle";
     }
-    if (raw === "axle-lsp" || raw === "axle") {
-        // Bare name — PATH lookup, sibling resolution doesn't help.
+    // Bare name (no path separator) — defer to PATH lookup. Catches
+    // `axle-lsp`, `axle`, and any custom standalone binary name.
+    if (!raw.includes("/") && !raw.includes("\\")) {
         return "axle";
     }
-    // Replace the binary basename with `axle` when the user pointed
-    // at a sibling (e.g. /usr/bin/axle-lsp → /usr/bin/axle, or
-    // ${workspaceFolder}/target/release/axle-lsp → …/axle).
-    const dir = path.dirname(raw);
-    return path.join(dir, "axle");
+    // Path with a directory component — assume the `axle` binary
+    // sits next to the configured `axle-lsp` (apt / Docker packaging
+    // ships them together; a `target/release/axle-lsp` debug build
+    // has `target/release/axle` next to it).
+    return path.join(path.dirname(raw), "axle");
 }
