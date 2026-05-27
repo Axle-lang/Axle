@@ -3,8 +3,8 @@
 // Spawns the `axle-lsp` binary as a stdio child process and wires it
 // to VS Code via vscode-languageclient. Beyond the bare LSP client,
 // the extension:
-//   - registers `axle build` / `axle run` / `axle test` / `axle fmt`
-//     as task providers (see src/tasks.ts);
+//   - registers `axle build` / `axle run` / `axle check` / `axle
+//     bench` as task providers (see src/tasks.ts);
 //   - shows a status-bar item reflecting the server state with a
 //     click handle to the log (see src/statusBar.ts);
 //   - filters inlay hints and snippet completions client-side based
@@ -25,11 +25,11 @@ import {
 } from "vscode-languageclient/node";
 
 import { registerTasks } from "./tasks";
-import { createStatusBar } from "./statusBar";
+import { createStatusBar, StatusBarHandle } from "./statusBar";
 
 let client: LanguageClient | undefined;
 let outputChannel: vscode.OutputChannel | undefined;
-let statusBarItem: vscode.StatusBarItem | undefined;
+let statusBar: StatusBarHandle | undefined;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
     outputChannel = vscode.window.createOutputChannel("Axle Language Server");
@@ -191,8 +191,8 @@ async function startClient(context: vscode.ExtensionContext): Promise<void> {
     // Status bar is wired BEFORE start so the spinner shows during
     // the initial handshake.
     if (config.get<boolean>("statusBar.enable", true)) {
-        statusBarItem?.dispose();
-        statusBarItem = createStatusBar(context, client);
+        statusBar?.dispose();
+        statusBar = createStatusBar(context, client);
     }
 
     try {
@@ -217,8 +217,8 @@ async function stopClient(): Promise<void> {
     client = undefined;
     // Drop the status-bar item bound to the previous client; the
     // next startClient() will recreate one wired to the new client.
-    statusBarItem?.dispose();
-    statusBarItem = undefined;
+    statusBar?.dispose();
+    statusBar = undefined;
 }
 
 function getConfig(): vscode.WorkspaceConfiguration {

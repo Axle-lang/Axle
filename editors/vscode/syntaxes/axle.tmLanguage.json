@@ -259,6 +259,7 @@
             ]
         },
         "operators": {
+            "comment": "Order matters: TextMate evaluates patterns top-down and the FIRST match wins at each position. Multi-character operators (==, =>, ->, <=, …) must come before the single-character ones they share a prefix with, otherwise `==` gets coloured as two assignments instead of one comparison.",
             "patterns": [
                 {
                     "name": "keyword.operator.range.axle",
@@ -269,8 +270,14 @@
                     "match": "\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|<<=|>>="
                 },
                 {
-                    "name": "keyword.operator.assignment.axle",
-                    "match": "="
+                    "comment": "Match-arm arrow — used in `match`, lambda body (`=> expr`).",
+                    "name": "keyword.operator.arrow.match.axle",
+                    "match": "=>"
+                },
+                {
+                    "comment": "Return arrow — used in function-type annotations and lambda return.",
+                    "name": "keyword.operator.arrow.return.axle",
+                    "match": "->"
                 },
                 {
                     "name": "keyword.operator.comparison.axle",
@@ -281,26 +288,20 @@
                     "match": "&&|\\|\\||!"
                 },
                 {
-                    "name": "keyword.operator.arithmetic.axle",
-                    "match": "\\+|-|\\*|/|%"
-                },
-                {
                     "name": "keyword.operator.bitwise.axle",
-                    "match": "&|\\||\\^|<<|>>|~"
+                    "match": "<<|>>|&|\\||\\^|~"
                 },
                 {
                     "name": "keyword.operator.nullable.axle",
                     "match": "\\?\\?|\\?"
                 },
                 {
-                    "comment": "Match-arm arrow — used in `match`, lambda body (`=> expr`).",
-                    "name": "keyword.operator.arrow.match.axle",
-                    "match": "=>"
+                    "name": "keyword.operator.assignment.axle",
+                    "match": "="
                 },
                 {
-                    "comment": "Return arrow — used in function-type annotations and lambda return.",
-                    "name": "keyword.operator.arrow.return.axle",
-                    "match": "->"
+                    "name": "keyword.operator.arithmetic.axle",
+                    "match": "\\+|-|\\*|/|%"
                 }
             ]
         },
