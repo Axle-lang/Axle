@@ -45,11 +45,19 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
     if matches!(expr.ty, HirType::Error) {
         return expr;
     }
+    // Use the canonical FFI names from `axle_common::abi::stdlib_text`
+    // — the stdlib only exports the `__`-prefixed forms (the leading
+    // underscores mark them as internal-prefix names that user code
+    // can't shadow). Routing through unprefixed `"i32ToString"`
+    // silently misses every lookup and `ensure_string` falls through
+    // its lenient branch, leaving an i32 reaching `__string_concat`
+    // as ptr (caught by the fuzz harness on `"x" + n`).
+    use axle_common::abi::stdlib_text as text_sym;
     let stringify_fn = match &expr.ty {
-        HirType::I8 | HirType::I16 | HirType::I32 => Some("i32ToString"),
-        HirType::I64 => Some("i64ToString"),
-        HirType::F32 | HirType::F64 => Some("f64ToString"),
-        HirType::Bool => Some("boolToString"),
+        HirType::I8 | HirType::I16 | HirType::I32 => Some(text_sym::I32_TO_STRING),
+        HirType::I64 => Some(text_sym::I64_TO_STRING),
+        HirType::F32 | HirType::F64 => Some(text_sym::F64_TO_STRING),
+        HirType::Bool => Some(text_sym::BOOL_TO_STRING),
         _ => None,
     };
     let Some(fn_name) = stringify_fn else {
@@ -118,13 +126,23 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
 /// Lower a template string (`StringInterpolation`) into a
 /// `StringConcat` of its parts. Literal segments become
 /// interned `StringLiteral`s; embedded expressions are converted
-/// recursively.
+/// recursively and pushed through [`ensure_string`] so non-string
+/// operands acquire the same `*ToString` stringify wrapper that
+/// `"a" + 42` gets via [`concat_two`]. Without this, an i32
+/// expression inside `f"${...}"` reaches codegen unwrapped and
+/// surfaces as "Call parameter type does not match function
+/// signature!" (i32 passed where ptr expected at
+/// `__string_concat`) — caught by the fuzz harness on a mutated
+/// interpolation site.
 pub(crate) fn from_interpolation(ctx: &mut LowerCtx, parts: &[StringPart], span: Span) -> HirExpr {
     let hir_parts: Vec<HirExpr> = parts
         .iter()
         .map(|part| match part {
             StringPart::Literal(s) => literals::string_literal(ctx, s, span),
-            StringPart::Expression(expr) => super::super::convert_expression(ctx, expr),
+            StringPart::Expression(expr) => {
+                let lowered = super::super::convert_expression(ctx, expr);
+                ensure_string(ctx, lowered)
+            }
         })
         .collect();
     ctx.make_expr(

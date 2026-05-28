@@ -77,7 +77,14 @@ fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
         HirExprKind::IntLiteral(n) => (*n as u64, primitive_bit_width(&value.ty)?),
         HirExprKind::BoolLiteral(b) => (if *b { 1 } else { 0 }, 8),
         HirExprKind::CharLiteral(c) => (*c as u32 as u64, 32),
-        HirExprKind::FloatLiteral(f) if *f == 0.0 => {
+        // IEEE-754 quirk: `+0.0 == -0.0` is `true`, but the two
+        // values have different bit patterns (the sign bit lives in
+        // the top byte of `-0.0`). Only `+0.0` is byte-replicable —
+        // gating with `is_sign_negative` matches codegen's
+        // `byte_replicable_fill_byte` for `FloatValue`. Without this
+        // gate sema would stamp `StackAlloca` on a `f64[N](-0.0)`
+        // site that codegen rejects as not byte-replicable.
+        HirExprKind::FloatLiteral(f) if *f == 0.0 && !f.is_sign_negative() => {
             return Some(0);
         }
         HirExprKind::NullLiteral => return Some(0),

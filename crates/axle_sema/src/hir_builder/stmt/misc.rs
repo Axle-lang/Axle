@@ -73,7 +73,7 @@ pub(crate) fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span)
         };
         ctx.err(SemanticError::super_call_outside_method(found, span));
     }
-    let hir_args = args
+    let mut hir_args: Vec<axle_hir::HirExpr> = args
         .iter()
         .map(|a| expr::convert_expression(ctx, a))
         .collect();
@@ -84,6 +84,20 @@ pub(crate) fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span)
     // path (super(...) outside a derived class — already E0001'd
     // above).
     let (base_class, base_ctor) = resolve_super_target(ctx);
+    // Validate args against the base ctor (when known) — this also
+    // wraps mismatched numeric args with the canonical
+    // `wrap_implicit_widening` cast so codegen doesn't need a
+    // separate boundary backstop. `super_call_outside_method` paths
+    // hit `base_ctor = None` and skip the check, deferring to the
+    // diagnostic emitted above.
+    if let Some(ctor_fid) = base_ctor {
+        // The base ctor's param list includes the implicit `self` at
+        // index 0; `super(args)` only supplies the trailing user
+        // args, so slice them in via a one-shot wrapper that
+        // sidesteps the `skip(1)` rule baked into
+        // `check_call_signature`'s arity comparison.
+        super_arg_check(ctx, ctor_fid, &mut hir_args, span);
+    }
     HirStmt::new(
         HirStmtKind::SuperCall(axle_hir::HirSuperCall {
             args: hir_args,
@@ -92,6 +106,49 @@ pub(crate) fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span)
         }),
         span,
     )
+}
+
+/// Validate `super(args)` against the base ctor signature, skipping
+/// the implicit `self` slot at index 0 and routing each user arg
+/// through `wrap_implicit_widening` so width-mismatched numerics
+/// land as `HirCast` rather than raw under-typed values. Arity
+/// mismatches emit E0006 mirroring `check_call_signature`'s
+/// behaviour on free-function calls.
+fn super_arg_check(
+    ctx: &mut LowerCtx,
+    base_ctor: axle_hir::FunctionId,
+    args: &mut [axle_hir::HirExpr],
+    call_span: Span,
+) {
+    let Some(func) = ctx.program.functions.get(base_ctor.0 as usize) else {
+        return;
+    };
+    // Skip `self` at index 0 — `super(args)` only carries the
+    // trailing user params, just like `check_ctor_signature_on` in
+    // `expr::mem::allocation`.
+    let param_types: Vec<axle_hir::HirType> =
+        func.params.iter().skip(1).map(|p| p.ty.clone()).collect();
+    if param_types.len() != args.len() {
+        ctx.err(SemanticError::wrong_argument_count(
+            param_types.len(),
+            args.len(),
+            call_span,
+        ));
+        return;
+    }
+    for (arg, pty) in args.iter_mut().zip(param_types.iter()) {
+        if !ctx.is_assignable_in(
+            &arg.ty,
+            pty,
+            crate::assignability::AssignContext::CallArgument,
+        ) {
+            let exp = ctx.pretty_type(pty);
+            let got = ctx.pretty_type(&arg.ty);
+            ctx.err(SemanticError::argument_type_mismatch(&exp, &got, arg.span));
+            continue;
+        }
+        super::super::expr::dispatch::calls::wrap_implicit_widening(arg, pty);
+    }
 }
 
 /// Resolve `(base_class, base_ctor)` for a `super(args)` site.

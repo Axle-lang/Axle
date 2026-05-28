@@ -41,7 +41,10 @@ pub(in crate::hir_codegen) fn effective_return_type(f: &HirFunction) -> Cow<'_, 
 /// - `Unit` return → `ret void` via the canonical exit chain.
 /// - `fn main()` whose source declared `void` but was promoted to
 ///   `i32` → `ret 0` via the canonical exit chain (C expects main
-///   to exit cleanly when it falls off the end).
+///   to exit cleanly when it falls off the end). The zero
+///   substitution lives in [`super::super::exit::ProgramCodegen::zero_for_promoted_return`],
+///   so both shapes route through `emit_function_exit(Return { value: None })`
+///   with no value-side handling here.
 /// - Any other shape → `unreachable` direct (no defers / cleanups
 ///   / arena_reset — those would themselves be unreachable). Sema's
 ///   `type_check` emits a "missing return" diagnostic so this
@@ -52,20 +55,16 @@ pub(super) fn emit_default_return<'ctx, 'hir>(
     f: &HirFunction,
     effective_ret: &HirType,
 ) -> Result<(), CodegenError> {
-    if matches!(effective_ret, HirType::Unit) {
-        return cg.emit_function_exit(ExitReason::Return { value: None });
-    }
-    // `void main` → `i32 main` promotion: the source said `Unit`
-    // but sema's `main_signature::run` raised the effective type to
+    // `void main` → `i32 main` promotion: source said `Unit` but
+    // sema's `main_signature::run` raised the effective type to
     // `i32` so the C runtime sees a well-formed exit code. Detect
-    // by comparing the two — no need to re-check `f.name == "main"`.
+    // by comparing the two — no need to re-check `f.name == "main"`
+    // separately past that gate.
     let main_promoted = matches!(f.return_type, HirType::Unit)
         && f.name == fn_name::MAIN
         && f.effective_return_type != f.return_type;
-    if main_promoted {
-        let ty = cg.mcg.type_mapper.map(effective_ret)?;
-        let zero = cg.zero_of(ty);
-        return cg.emit_function_exit(ExitReason::Return { value: Some(zero) });
+    if matches!(effective_ret, HirType::Unit) || main_promoted {
+        return cg.emit_function_exit(ExitReason::Return { value: None });
     }
     // `unreachable` terminator — abort path, no clean exit chain.
     cg.mcg.builder.build_unreachable()?;

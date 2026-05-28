@@ -53,15 +53,32 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 ENV LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
 
-# ── Layer 2: Rust stable + Windows MSVC target ──────────────────────
-# rustup binary distribution. Pinned to a recent stable release; bump
-# alongside `rust-toolchain.toml` when the workspace MSRV moves.
-ARG RUST_VERSION=1.83.0
+# ── Layer 2: Rust stable + nightly (fuzz) + Windows MSVC target ─────
+# Stable is the workspace default — bump alongside `rust-toolchain.toml`
+# when the MSRV moves. The pin must stay ≥ the MSRV of every cargo
+# subcommand baked in layer 3 (`cargo-nextest`, `cargo-llvm-cov`,
+# `cargo-deny`, `sccache`). cargo-nextest 0.9.115 raised its MSRV to
+# 1.89, so dropping below that here fails the image build with
+# "requires rustc 1.89 or newer".
+#
+# A pinned nightly is co-installed for `cargo-fuzz` (libfuzzer wants
+# `-Z sanitizer=address` which only the nightly compiler exposes). The
+# pin matches `.gitlab/ci/fuzz.yml`'s `NIGHTLY_TOOLCHAIN` so the image
+# and the YAML can't drift — bake-time install means fuzz jobs skip
+# the ~60s `rustup toolchain install nightly` on every cold runner.
+#
+# `--profile minimal` on the nightly side keeps the layer small;
+# `--component rust-src` would only be needed for `-Zbuild-std`, which
+# we don't use.
+ARG RUST_VERSION=1.89.0
+ARG NIGHTLY_TOOLCHAIN=nightly-2026-01-15
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
       | sh -s -- -y --default-toolchain ${RUST_VERSION} --profile minimal \
                   --component rustfmt --component clippy \
+                  --component llvm-tools-preview \
     && rustup target add x86_64-unknown-linux-gnu \
-    && rustup target add x86_64-pc-windows-msvc
+    && rustup target add x86_64-pc-windows-msvc \
+    && rustup toolchain install --profile minimal "${NIGHTLY_TOOLCHAIN}"
 
 # ── Layer 3: cargo helpers (deb / xwin / nextest / mdbook) ──────────
 # Pin the binary versions so the image is reproducible across rebuilds.
@@ -77,7 +94,33 @@ RUN cargo install --locked cargo-deb@2.7.0 \
     && cargo install --locked cargo-xwin@0.18.0 \
     && cargo install --locked --version 0.6.5 xwin \
     && cargo install --locked cargo-nextest@0.9.115 \
-    && cargo install --locked mdbook@0.4.43
+    && cargo install --locked mdbook@0.4.43 \
+    # Source-based coverage via the rustc profiler runtime +
+    # `llvm-profdata` / `llvm-cov` from the `llvm-tools-preview`
+    # component installed in layer 2. cargo-llvm-cov drives both
+    # tools and emits cobertura.xml / lcov.info for GitLab's MR
+    # coverage visualisation. Pinned so an upstream breaking
+    # change can't surprise the pipeline between rebuilds.
+    && cargo install --locked cargo-llvm-cov@0.6.13 \
+    # Dependency-hygiene checker (advisories / licenses / bans /
+    # sources). Pin matches `.gitlab/ci/test.yml`'s `test:deny`
+    # bake-fallback so an out-of-date image still works via the
+    # `command -v cargo-deny || cargo install` path.
+    && cargo install --locked --version 0.19.4 cargo-deny \
+    # libFuzzer driver (cargo subcommand). Used by `.gitlab/ci/fuzz.yml`
+    # — baking it shaves ~60s off every fuzz job that hits a cold
+    # cache. The crate must be installed against the nightly
+    # toolchain that runs it; `+nightly` invokes the variant pinned
+    # in layer 2.
+    && cargo "+${NIGHTLY_TOOLCHAIN}" install --locked --version 0.12.0 cargo-fuzz \
+    # `sccache` — content-addressed object-file cache shared across
+    # the test stage's parallel jobs. Sccache hits when `rustc`
+    # re-compiles the same crate+flags pair, regardless of which
+    # cargo invocation triggered it; combined with the pipeline-
+    # wide `RUSTC_WRAPPER=sccache` env (set in `.gitlab-ci.yml`)
+    # this lets `test:clippy` and `test:unit` run in parallel
+    # without each rebuilding the workspace from scratch.
+    && cargo install --locked --version 0.8.2 sccache
 
 # ── Layer 4: Windows LLVM 18 static libs (cross-compile target) ─────
 # llvm-sys 181 needs the LLVM static archives built for the *target*
@@ -138,6 +181,10 @@ RUN rustc --version && cargo --version \
     && cargo deb --version \
     && cargo xwin --version \
     && cargo nextest --version \
+    && cargo llvm-cov --version \
+    && cargo deny --version \
+    && cargo "+${NIGHTLY_TOOLCHAIN}" fuzz --version \
+    && sccache --version \
     && mdbook --version \
     && wixl --version
 

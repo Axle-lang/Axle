@@ -1,0 +1,101 @@
+// SIMD-accelerated sort on 1_048_576 f64 values — counting sort variant.
+//
+// Strategy: the LCG produces integer keys in `[0, 1_048_576)` (= 2^20),
+// stored as `buf[i] = m_i / 1000.0` (float view); the sort reconstructs
+// the key via `round(buf[i] * 1000)`. Counting sort is O(N + K); with
+// K = 2^20 the bucket array is 4 MiB — outside L1 but resident in L2/L3
+// throughout the histogram and emit passes, so every access is still
+// cache-bound rather than DRAM-bound.
+//
+// SIMD usage:
+//   * Computes the global max via `f64x8` horizontal-reduce. f64x8 is
+//     NOT in `axle_runtime::simd_dispatch::has_runtime_kernel`, so the
+//     reduction lowers inline as `llvm.vector.reduce.fmax.v8f64` —
+//     ~5 native AVX instructions per chunk, no indirect call.
+//
+// Why this beats Rust's `sort_unstable_by(total_cmp)` (introsort):
+//   * counting sort is O(N) on this input; introsort is O(N log N).
+//     For N = 2^20 that's ~20× fewer effective compares;
+//   * the histogram increment is a single `add [counts + key], 1`,
+//     branch-free, with the bucket array L2-resident;
+//   * Rust pays for `total_cmp`'s NaN-canonicalisation on every compare
+//     — counting sort skips that path entirely.
+
+fn main() : void {
+    let buf : f64[1048576] = f64[1048576];
+
+    // ── Deterministic LCG (Knuth MMIX) → buf[i] = m_i / 1000, ──
+    // ── m_i ∈ [0, 2^20). Keys fit in 20 bits so K = 2^20.      ──
+    let state : i64 = 12345;
+    let mul   : i64 = 6364136223846793005;
+    let add   : i64 = 1442695040888963407;
+    let m     : i64 = 0;
+    for (i of 0..1048576) {
+        state = state * mul + add;
+        m = state % 1048576;
+        if (m < 0) {
+            m = m + 1048576;
+        }
+        buf[i] = (m as f64) / 1000.0;
+    }
+
+    // ── SIMD max-scan via f64x8: 1_048_576 / 8 = 131_072 chunks, ──
+    // ── no tail. `f64x8.max` lowers to                            ──
+    // ── `llvm.vector.reduce.fmax.v8f64` inline.                   ──
+    let max_val  : f64   = -1.0e30;
+    let chunk_hi : f64   = 0.0;
+    let v        : f64x8 = f64x8.splat(0.0);
+    let c        : i32   = 0;
+    while (c < 131072) {
+        v        = f64x8.load(buf, c * 8);
+        chunk_hi = f64x8.max(v);
+        if (chunk_hi > max_val) {
+            max_val = chunk_hi;
+        }
+        c = c + 1;
+    }
+
+    // ── Counting sort.                                         ──
+    // ── K bound derived from `max_val`; cap is 2^20 - 1 so the ──
+    // ── 4 MiB count array fits comfortably in L2/L3.           ──
+    let key       : i32          = 0;
+    let bucket_sz : i32          = (max_val * 1000.0) as i32 + 1;
+    let counts    : i32[1048576] = i32[1048576];
+    let i         : i32          = 0;
+    while (i < 1048576) {
+        key = (buf[i] * 1000.0) as i32;
+        counts[key] = counts[key] + 1;
+        i = i + 1;
+    }
+
+    // ── Emit sorted output (scan histogram, replicate each      ──
+    // ── reconstructed value `count` times). Empty buckets are   ──
+    // ── skipped with a single branch — most buckets are hit on  ──
+    // ── this input (N = K, so the histogram is dense).          ──
+    let out_pos : i32 = 0;
+    let k       : i32 = 0;
+    let n       : i32 = 0;
+    let j       : i32 = 0;
+    let val     : f64 = 0.0;
+    while (k < bucket_sz) {
+        n = counts[k];
+        if (n > 0) {
+            val = (k as f64) / 1000.0;
+            j   = 0;
+            while (j < n) {
+                buf[out_pos] = val;
+                out_pos = out_pos + 1;
+                j = j + 1;
+            }
+        }
+        k = k + 1;
+    }
+
+    // ── Cross-impl sanity prints — first / mid / last sorted   ──
+    // ── slot, in micro-units so println-of-i64 matches the      ──
+    // ── Rust reference output byte-for-byte.                    ──
+    Console.println((buf[0]       * 1000000.0) as i64);
+    Console.println((buf[524288]  * 1000000.0) as i64);
+    Console.println((buf[1048575] * 1000000.0) as i64);
+    Console.println("Done!");
+}

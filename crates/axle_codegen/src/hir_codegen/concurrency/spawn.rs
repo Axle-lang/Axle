@@ -77,11 +77,14 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     // starts — no Acquire is needed on the parent.
     // inkwell 0.9 swapped the second arg from a numeric SSID to a
     // `bool` (`is_single_thread`). Cross-thread fence == `false`.
-    cg.mcg.builder.build_fence(
-        inkwell::AtomicOrdering::Release,
-        false,
-        labels::LL_SPAWN_CALL,
-    )?;
+    // `fence` is void-typed — giving it a name produces
+    // `%name = fence ...` which the LLVM verifier rejects ("Instruction
+    // has a name, but provides a void value!"). inkwell's
+    // `build_fence` doesn't gate on this, so the empty label is
+    // load-bearing.
+    cg.mcg
+        .builder
+        .build_fence(inkwell::AtomicOrdering::Release, false, "")?;
     let thunk_ptr = thunk.as_global_value().as_pointer_value();
     let site = cg.mcg.builder.build_call(
         spawn_fn,

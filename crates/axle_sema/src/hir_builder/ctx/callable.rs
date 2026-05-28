@@ -3,6 +3,7 @@
 //! user functions, and `use`-aliased imports.
 
 use super::lower_ctx::LowerCtx;
+use axle_common::abi::fn_name;
 use axle_hir::{BuiltinId, FunctionId};
 
 /// Result of [`LowerCtx::resolve_callable`]. Spelt as a typed enum
@@ -51,5 +52,16 @@ impl LowerCtx {
     /// reachable only via [`axle_hir::builtins::id_for_method`].
     fn bare_callable_builtin(&self, name: &str) -> Option<BuiltinId> {
         axle_hir::builtins::id_for(name)
+    }
+
+    /// Flip [`HirProgram::uses_hash_key`] if `bid` resolves to the
+    /// `__hash_key` builtin. Called from every site that emits
+    /// `HirCallTarget::Builtin(_)` so codegen's
+    /// `emit_hash_seed_init` knows whether the `@axle_hash_seed`
+    /// global is actually consumed.
+    pub(crate) fn note_builtin_usage(&mut self, bid: BuiltinId) {
+        if axle_hir::builtins::name_for(bid) == Some(fn_name::HASH_KEY) {
+            self.program.uses_hash_key = true;
+        }
     }
 }

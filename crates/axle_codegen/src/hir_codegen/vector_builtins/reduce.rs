@@ -166,10 +166,13 @@ fn emit_runtime_reduce<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_UNSUPPORTED_OP))?;
     let vec_ty = inputs.vec_ty;
     let elem_ll = vec_ty.get_element_type();
-    let builder = &cg.mcg.builder;
-    let in_ptr = builder.build_alloca(vec_ty, labels::LL_VEC_REDUCE_FADD)?;
-    let out_ptr = builder.build_alloca(elem_ll, labels::LL_VEC_REDUCE_FADD)?;
-    builder.build_store(in_ptr, inputs.v)?;
+    // Spill slots MUST live in the entry block: dropping the alloca
+    // here would re-allocate per loop iteration and stack-overflow
+    // any non-trivial reduction inside a hot loop. See
+    // `alloc/stack.rs::build_entry_alloca` for the canonical idiom.
+    let in_ptr = cg.build_entry_alloca(vec_ty.into(), labels::LL_VEC_REDUCE_FADD)?;
+    let out_ptr = cg.build_entry_alloca(elem_ll, labels::LL_VEC_REDUCE_FADD)?;
+    cg.mcg.builder.build_store(in_ptr, inputs.v)?;
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let void_ty = cg.context.void_type();
     let fn_ty = void_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);

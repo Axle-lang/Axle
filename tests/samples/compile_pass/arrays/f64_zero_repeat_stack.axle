@@ -1,0 +1,12 @@
+// Regression: `f64[N] = f64[N]` with N small enough to route through
+// the StackAlloca tier. Previously failed at codegen with
+// `array_repeat: sema picked StackAlloca but the lowered fill is not
+// byte-replicable` because sema's `byte_replicable_fill_byte`
+// accepted float-zero (`+0.0`'s bit pattern is all-zero, so byte
+// 0x00) but codegen's mirror rejected every float. The two are now
+// in lockstep.
+fn main() : i32 {
+    let buf : f64[16] = f64[16];
+    buf[3] = 1.5;
+    return (buf[3] * 2.0) as i32;
+}

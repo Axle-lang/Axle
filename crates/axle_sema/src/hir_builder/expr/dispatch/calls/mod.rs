@@ -18,6 +18,7 @@ mod vector_builtins;
 
 pub(crate) use free_function::function_call;
 pub(crate) use method::method_call;
+pub(crate) use signature::wrap_implicit_widening;
 
 #[cfg(test)]
 #[path = "../calls_tests.rs"]

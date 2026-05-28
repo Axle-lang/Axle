@@ -19,6 +19,12 @@ use axle_diagnostics::Span;
 use axle_hir::{HirCatchClause, HirLocal, HirResourceDecl, HirStmt, HirStmtKind, HirType};
 
 pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
+    // Flip the program-wide exception flag so codegen's
+    // `main_prologue::emit_class_registry` knows the throwable-class
+    // table is actually queried at runtime. Without this gate every
+    // binary pays the 4× `axle_register_exception_class` prologue
+    // even though pure compute programs never throw.
+    ctx.program.uses_exceptions = true;
     let v = expr::convert_expression(ctx, value);
     // `throw` only makes sense for a throwable object — in practice
     // a `new SomeException(...)` producing `HeapOwned<User>`. Codegen
@@ -46,6 +52,9 @@ pub(crate) fn try_catch(
     catches: &[CatchClause],
     span: Span,
 ) -> HirStmt {
+    // See `throw` for the rationale — try/catch is the consumer side
+    // of the exception class registry, same gate.
+    ctx.program.uses_exceptions = true;
     let try_hir = block::convert(ctx, try_block);
     let hir_catches = catches.iter().map(|c| lower_catch(ctx, c)).collect();
     HirStmt::new(
@@ -63,6 +72,9 @@ pub(crate) fn try_resources(
     body: &AstBlock,
     span: Span,
 ) -> HirStmt {
+    // try-with-resources lowers to a try/finally; the finally arm
+    // unwinds via the same class registry as catch handlers.
+    ctx.program.uses_exceptions = true;
     let (hir_resources, body_hir) = ctx.with_scope(|ctx| {
         let hir_resources: Vec<HirResourceDecl> =
             resources.iter().map(|r| lower_resource(ctx, r)).collect();

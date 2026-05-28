@@ -316,6 +316,31 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
             let s = cg.resolve_param(*id, ctx_hint::INDEX_RECEIVER)?;
             match s {
                 slot::ParamSlot::Alloca(alloca) => {
+                    // Static inline arrays cross the ABI as opaque
+                    // pointers (see `HirTypeMapper::param_abi_type`),
+                    // so a mutated `T[N]` param's alloca holds the
+                    // pointer to the caller's buffer — load it before
+                    // GEPing, same shape as the pointer-like wrappers.
+                    let is_static_array = matches!(
+                        &receiver.ty,
+                        axle_hir::HirType::Array {
+                            size: axle_hir::ArraySize::Static(_),
+                            ..
+                        }
+                    );
+                    if is_static_array {
+                        if let Some(cached) = cg.cached_heap_ptr(HeapPtrSlot::Param(id.0)) {
+                            return Ok(cached);
+                        }
+                        let ptr_ty = cg.opaque_ptr_type();
+                        let loaded = cg
+                            .mcg
+                            .builder
+                            .build_load(ptr_ty, alloca, labels::LL_HEAP_PTR_LOAD)?
+                            .into_pointer_value();
+                        cg.record_heap_ptr(HeapPtrSlot::Param(id.0), loaded);
+                        return Ok(loaded);
+                    }
                     cached_heap_pointer_payload(cg, &receiver.ty, alloca, HeapPtrSlot::Param(id.0))
                 }
                 slot::ParamSlot::Direct(v) => Ok(v.into_pointer_value()),

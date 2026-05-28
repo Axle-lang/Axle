@@ -333,7 +333,11 @@ fn apply_set<'ctx>(context: &'ctx Context, fn_val: FunctionValue<'ctx>, set: Run
         attr::api::add_fn_string(context, fn_val, attr::names::FN_ALLOC_FAMILY, family);
     }
     if set.readonly {
-        attr::api::add_fn_enum(context, fn_val, attr::names::FN_READONLY);
+        attr::api::add_fn_memory_effect(
+            context,
+            fn_val,
+            axle_hir::analysis::MemoryEffect::ReadOnly,
+        );
     }
 }
 

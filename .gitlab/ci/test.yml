@@ -2,25 +2,27 @@
 #
 # `test:fmt` does no LLVM work and skips the cargo cache; the others
 # need both LLVM (to compile axle_codegen against llvm-sys) and the
-# shared cargo cache from the workspace.
+# shared sccache wrapper from `.gitlab-ci.yml`.
 #
 # ## Cache + DAG strategy
 #
-# Multiple parallel jobs racing on the same `pull-push` cache key
-# overwrite each other's `target/`, defeating the whole point of the
-# cache. We pick ONE writer and let the rest read:
+# Every Rust job is wrapped by `sccache` (`RUSTC_WRAPPER` set in
+# `.gitlab-ci.yml`). Sccache caches at the rustc-object level, so
+# two parallel jobs compiling the same crate hit the cache from the
+# second invocation on. That lets us drop the previous serial chain
+# (`test:unit needs test:clippy`) — the second job finds 80-95% of
+# its compile units already in `.sccache/` and runs in seconds.
 #
-#   test:clippy → pull-push   (writer — `cargo clippy` builds the
-#                              full workspace + tests, the warmest
-#                              possible target/)
-#   test:unit   → pull         (reader — incremental on top of clippy's
-#                              target/)
-#   pages       → pull         (reader — only needs the axle_doc binary)
+# Each Rust job also keeps its own `target/` cache (per-job key) so
+# linked test binaries, proc-macro outputs and build-script products
+# survive between runs. The `target/` and `.sccache/` caches are
+# complementary: sccache rebuilds rlibs from cached `.o`, target/
+# skips the link step.
 #
 # fmt / guards don't touch Rust at all → `needs: []` so they start
 # immediately rather than gating at the stage barrier. The DAG mode
-# matters more on big MRs where fmt completes in 5s while clippy
-# takes 5min.
+# matters most on big MRs where fmt completes in 5s while clippy
+# used to take 5min.
 
 # ── Reusable cache shape (inlined per job — anchors do not cross
 # `include:` boundaries in GitLab CI). ──
@@ -34,11 +36,26 @@
     - .cargo/git/db
     - target/
 
+# Same shape as the top-level `.sccache-cache` anchor. Re-declared
+# here because YAML anchors don't cross `include:` boundaries.
+.sccache-cache-key: &sccache-cache-key
+  key:
+    files:
+      - Cargo.lock
+    prefix: sccache-v1
+  paths:
+    - .sccache/
+  policy: pull-push
+
 test:fmt:
   stage: test
   needs: []
   rules:
     - !reference [.rules-mr-or-default-branch, rules]
+  # fmt runs no rustc — disable the sccache wrapper so `cargo fmt`
+  # doesn't drag the sccache server up for a 5-second check.
+  variables:
+    RUSTC_WRAPPER: ""
   script:
     - cargo fmt --all -- --check
 
@@ -67,6 +84,7 @@ test:version-not-released:
     - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
   variables:
     GIT_DEPTH: "0"
+    RUSTC_WRAPPER: ""
   script:
     - |
         set -euo pipefail
@@ -84,9 +102,9 @@ test:version-not-released:
         TAG="v$VERSION"
         echo "Workspace version: $VERSION (checking tag $TAG)"
         # `git fetch --tags` is needed because GitLab's CI clone is
-        # shallow (GIT_DEPTH=20) and may not pull every tag by
-        # default. The `GIT_DEPTH: "0"` override above only deepens
-        # the commit history; tags are fetched explicitly here.
+        # shallow (default GIT_DEPTH=1) and never pulls tags by
+        # default. `GIT_DEPTH: "0"` above deepens commit history;
+        # tags are fetched explicitly here.
         git fetch --tags --quiet origin
         if git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null; then
             echo "" >&2
@@ -113,6 +131,8 @@ test:guards:
   needs: []
   rules:
     - !reference [.rules-mr-or-default-branch, rules]
+  variables:
+    RUSTC_WRAPPER: ""
   script:
     # `axle_codegen` depends on `axle_common` + `axle_hir` only; no
     # crate may import a higher-numbered layer than its own.
@@ -132,61 +152,163 @@ test:guards:
 
 test:clippy:
   stage: test
+  needs: []
   rules:
     - !reference [.rules-rust-touch, rules]
   cache:
-    <<: *workspace-cache-key
-    # WRITER for the workspace cache. `cargo clippy --all-targets`
-    # compiles every crate + every test target, producing the warmest
-    # possible `target/` for downstream readers (test:unit, pages).
-    policy: pull-push
+    - <<: *workspace-cache-key
+      policy: pull-push
+      key:
+        files:
+          - Cargo.lock
+        prefix: clippy
+    - *sccache-cache-key
   variables:
     LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
   script:
-    # `--all-targets` covers integration tests, examples, and
-    # benchmarks in addition to the library surface. The pre-
-    # existing test-side warnings (unused imports, approx_constant,
-    # length-comparison-to-zero, module-inception) were cleaned up
-    # in audit Wave 1.7 before this flag was tightened.
-    - cargo clippy --workspace --all-targets -- -D warnings
+    # On MR pipelines, lint the library/binary surface only. On the
+    # default branch and on tags, expand to `--all-targets` so a
+    # warning in a test/bench/example also fails the pipeline. The
+    # MR-side narrow scope shaves ~30-40% off clippy wall-clock; a
+    # warning slipping past on MR is still caught by the test:unit
+    # build (which compiles the same targets) and by the next
+    # default-branch run.
+    - |
+        if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
+          cargo clippy --workspace -- -D warnings
+        else
+          cargo clippy --workspace --all-targets -- -D warnings
+        fi
+    # Print sccache stats so a regression (cache miss explosion) is
+    # visible in the job log without expanding into the artefact.
+    - sccache --show-stats
 
 test:unit:
   stage: test
-  needs:
-    # Sequence after clippy so we hit its warm `target/` instead of
-    # racing on the same cache key. Cargo's incremental linking
-    # finishes the bench / integration test artefacts in seconds
-    # against the warm rlib outputs.
-    - job: test:clippy
-      artifacts: false
+  needs: []
   rules:
     - !reference [.rules-rust-touch, rules]
   cache:
-    <<: *workspace-cache-key
-    # READER only — clippy wrote target/, we just consume it.
-    policy: pull
+    - <<: *workspace-cache-key
+      policy: pull-push
+      key:
+        files:
+          - Cargo.lock
+        prefix: unit
+    - *sccache-cache-key
   variables:
     LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
   script:
     # `cargo-nextest` is the fast test runner — 3-5x speedup vs
     # `cargo test` thanks to process-per-test parallelism and a
-    # tighter scheduler. Install-if-missing keeps the YAML working
-    # before the next Docker image rebuild bakes nextest in (see
-    # `.gitlab/docker/Dockerfile`).
+    # tighter scheduler. Baked into the CI image; the `command -v`
+    # fallback keeps the YAML working between an upstream change
+    # and the next manual image rebuild.
     - command -v cargo-nextest || cargo install --locked cargo-nextest@^0.9
     - cargo nextest run --workspace --no-fail-fast
+    - sccache --show-stats
+
+# Source-based code coverage via `cargo-llvm-cov` (rustc's profiler
+# runtime + `llvm-profdata` / `llvm-cov` from `llvm-tools-preview`,
+# both baked into the CI image). Drives the test binaries through
+# nextest so the run shape matches `test:unit` exactly — same set
+# of executed tests, same parallelism, just with the
+# `-C instrument-coverage` shim.
+#
+# Gating:
+#   * Auto on default branch + tags so the % is always fresh on the
+#     project badge / Releases page.
+#   * Manual on MR (button in the UI) so a contributor can request
+#     coverage feedback without paying the cost on every push.
+#
+# The instrumented profile is a distinct codegen shape (different
+# fingerprints on every rlib), so we deliberately disable sccache
+# here — sccache would store profiler-instrumented `.o` under keys
+# that collide with the non-instrumented variants, polluting the
+# shared cache for other jobs.
+test:coverage:
+  stage: test
+  needs: []
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+      allow_failure: true
+  cache:
+    key:
+      files:
+        - Cargo.lock
+      prefix: coverage-v1
+    paths:
+      - .cargo/registry/index
+      - .cargo/registry/cache
+      - .cargo/git/db
+      - target/
+    policy: pull-push
+  variables:
+    LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
+    # Disable sccache for the instrumented build — see job docstring.
+    RUSTC_WRAPPER: ""
+  script:
+    # cargo-llvm-cov is baked into the image; fallback keeps the
+    # YAML resilient between an upstream change and the next manual
+    # image rebuild.
+    - command -v cargo-llvm-cov || cargo install --locked cargo-llvm-cov@^0.6
+    - command -v cargo-nextest  || cargo install --locked cargo-nextest@^0.9
+    # `--no-report` runs the workspace under instrumentation and
+    # leaves the raw `.profraw` files in `target/llvm-cov-target/`;
+    # the `report` subcommands then format them. Two outputs:
+    #   * cobertura.xml — GitLab MR per-line gutter rendering
+    #   * stdout summary — `coverage:` regex scrape target below
+    # `--ignore-filename-regex` keeps generated build-script files
+    # + the proc-macro crate out of the total so the % reflects
+    # the real source surface, not boilerplate.
+    - cargo llvm-cov clean --workspace
+    - cargo llvm-cov --no-report --workspace nextest --no-fail-fast
+    - cargo llvm-cov report --cobertura --output-path coverage.xml
+        --ignore-filename-regex '(build\.rs|axle_stdlib_macros)'
+    - cargo llvm-cov report --summary-only
+        --ignore-filename-regex '(build\.rs|axle_stdlib_macros)'
+  # Matches the trailing `TOTAL` line `cargo llvm-cov` emits in
+  # `--summary-only` mode. Capture group 1 is the line-coverage
+  # percentage — the figure GitLab badges on the project header.
+  # Sample row:
+  #     TOTAL                       12345    678    94.51%   ...
+  coverage: '/^TOTAL.*\s+(\d+(?:\.\d+)?)%/'
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - coverage.xml
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
 
 # Dependency hygiene — RustSec advisories, yanked crates, license
 # drift. Configured in `deny.toml`; runs `advisories`, `licenses`,
 # `bans`, and `sources` checks. Pinned to a specific cargo-deny
-# version so a fresh upstream release can't break the pipeline
-# without a deliberate bump. `--locked` prevents an opportunistic
-# Cargo.lock rewrite during install.
+# version (baked into the image) so a fresh upstream release can't
+# break the pipeline without a deliberate bump.
+#
+# Gating: only when Cargo.lock or deny.toml actually changes on
+# MR. On default branch + tags the run is unconditional so a
+# scheduled rebuild + drifted advisory DB still fail loudly. This
+# saves a full deny check (~30s warm, ~2min cold) on the vast
+# majority of MRs which don't touch deps.
 test:deny:
   stage: test
   needs: []
   rules:
-    - !reference [.rules-rust-touch, rules]
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - Cargo.lock
+        - Cargo.toml
+        - "crates/*/Cargo.toml"
+        - deny.toml
   cache:
     key: deny-v0.19
     paths:
@@ -194,14 +316,13 @@ test:deny:
       - .cargo/registry/index
       - .cargo/registry/cache
     policy: pull-push
+  variables:
+    # cargo-deny does no rustc work — skip the wrapper.
+    RUSTC_WRAPPER: ""
   script:
-    - export CARGO_HOME=$(pwd)/.cargo
-    - export PATH=$CARGO_HOME/bin:$PATH
-    # 0.19.x bundles a `rustsec` crate new enough to parse CVSS 4.0
-    # vector strings (`cvss = "CVSS:4.0/…"`). Earlier lines (incl.
-    # 0.18.4) still ship the v3-only parser and abort the advisory-DB
-    # load on RUSTSEC-2026-0086 (wasmtime) with "unsupported CVSS
-    # version: 4.0", failing the whole job even though we don't
-    # depend on wasmtime.
+    - export PATH="$CARGO_HOME/bin:$PATH"
+    # cargo-deny is baked into the CI image (Dockerfile layer 3).
+    # The fallback handles the gap between an upstream advisory-DB
+    # version bump and the next manual image rebuild.
     - command -v cargo-deny || cargo install --locked --version 0.19.4 cargo-deny
     - cargo deny --all-features check advisories licenses bans sources
