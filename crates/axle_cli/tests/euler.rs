@@ -117,16 +117,19 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
     }
 }
 
-/// Per-problem run watchdog. A buggy compiled binary that loops
-/// forever (sema fold dropping a counter increment, codegen emitting
-/// `ret i8 0` from a non-Unit fn the OS then misreads, …) used to
-/// hang the entire test job. Each correct binary finishes in well
-/// under a second when it has a core to itself; with the suite now
-/// fanning out across `available_parallelism()` workers the same
-/// binary can stretch to several seconds under contention. 30s is
-/// still tight enough to catch a true infinite loop without flaking
-/// on a busy CI host.
-const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// Per-problem run watchdog, bounding a compiled binary that loops
+/// forever (a sema fold dropping a counter increment, codegen emitting
+/// `ret i8 0` from a non-Unit fn the OS then misreads, …) so it can't
+/// hang the whole job. A correct binary finishes in well under a second
+/// on a free core, but the watchdog measures wall-clock: under a full
+/// `cargo test --workspace` the host is oversubscribed (every test
+/// binary plus the in-proc LLD driver competing), so a correct but
+/// CPU-starved program can take far longer than its own runtime. The
+/// ceiling is generous because a true infinite loop never terminates
+/// regardless of its value — so a high bound costs nothing on a real
+/// bug (the test still fails, just later) while removing the false
+/// positive on a merely contended host.
+const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// Compile + run a single problem. Returns `(stdout_trimmed, build_ms,
 /// run_ms)`; on compile error the Result is Err(error_summary).

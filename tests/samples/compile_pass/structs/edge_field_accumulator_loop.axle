@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// Two sibling fields of a by-value struct local are accumulated in the
+// same loop: one sums the indices, the other sums the squares. Field
+// writes through a value-struct local persist, and the two slots must
+// stay independent (no cross-field clobber from interleaved writes).
+struct Accum {
+    sum: i32,
+    sumsq: i32,
+}
+
+fn main() : i32 {
+    let a : Accum = Accum { sum: 0, sumsq: 0 };
+    for (i of 0..6) {
+        a.sum = a.sum + i;
+        a.sumsq = a.sumsq + i * i;
+    }
+    // sum   = 0+1+2+3+4+5      = 15
+    // sumsq = 0+1+4+9+16+25    = 55
+    if (a.sum != 15)   { exit(101); }
+    if (a.sumsq != 55) { exit(102); }
+    return 0;
+}

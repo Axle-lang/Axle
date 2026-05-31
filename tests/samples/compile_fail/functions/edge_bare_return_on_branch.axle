@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0009
+// A bare `return;` (no value) is illegal in a function whose declared
+// return type is non-void, even when it sits on only one branch. The
+// early-exit path tries to leave an `i32` function without producing
+// an `i32`.
+fn clamp_low(n : i32) : i32 {
+    if (n < 0) {
+        return;                         // bare return in an i32 function
+    }
+    return n;
+}
+
+fn main() : i32 {
+    return clamp_low(5);
+}

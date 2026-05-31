@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// Full-array sweep on a 64-element array: write arr[i] = i*i for every
+// i in 0..64, then read every slot back and verify it equals i*i. A
+// GEP / off-by-one bug in the index store or load would corrupt at
+// least one slot and trip a unique exit code. 63*63 = 3969 fits i32,
+// so no overflow.
+fn main() : i32 {
+    let arr : i32[64] = i32[64];
+    for (i of 0..64) {
+        arr[i] = i * i;
+    }
+    for (i of 0..64) {
+        if (arr[i] != i * i) { exit(101); }
+    }
+    // Spot-check a few exact slots independently of the loop bound.
+    if (arr[0] != 0)     { exit(102); }
+    if (arr[1] != 1)     { exit(103); }
+    if (arr[8] != 64)    { exit(104); }
+    if (arr[63] != 3969) { exit(105); }
+    return 0;
+}

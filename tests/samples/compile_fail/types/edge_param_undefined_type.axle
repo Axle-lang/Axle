@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0014
+// Referencing a type that is not declared anywhere in a parameter
+// annotation is rejected with E0014 — undefined type. `Sprocket` is
+// never declared.
+
+fn build(part : Sprocket) : i32 {
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

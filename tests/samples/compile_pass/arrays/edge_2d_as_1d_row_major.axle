@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// 2D grid flattened into a 1D array with row-major indexing
+// `a[row*W + col]`. Fill every cell with a value derived from its
+// (row, col), then read a handful of specific cells back through the
+// same arithmetic. A bug in the `row*W+col` GEP would scramble cells.
+// Grid is 4 rows x 5 cols = 20 cells.
+fn main() : i32 {
+    let w : i32 = 5;
+    let grid : i32[20] = i32[20];
+
+    for (row of 0..4) {
+        for (col of 0..5) {
+            grid[row * w + col] = row * 10 + col;
+        }
+    }
+
+    // Corners and a couple interior cells, checked by hand.
+    if (grid[0 * w + 0] != 0)   { exit(101); }   // (0,0)
+    if (grid[0 * w + 4] != 4)   { exit(102); }   // (0,4)
+    if (grid[3 * w + 0] != 30)  { exit(103); }   // (3,0)
+    if (grid[3 * w + 4] != 34)  { exit(104); }   // (3,4)
+    if (grid[2 * w + 3] != 23)  { exit(105); }   // (2,3)
+
+    // Full re-scan: every cell must equal row*10+col.
+    for (row of 0..4) {
+        for (col of 0..5) {
+            if (grid[row * w + col] != row * 10 + col) { exit(106); }
+        }
+    }
+    return 0;
+}

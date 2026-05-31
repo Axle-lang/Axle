@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// A `defer` registered inside a loop body fires on each iteration
+// that leaves the body via `continue` (the cleanup chain flushes
+// every defer registered above the loop-entry depth before the
+// continue branch). Here every iteration ends with `continue`, so
+// the per-iteration defer fires exactly once per pass.
+//
+// The defer increments a counter field on a reference-type object;
+// after the loop, the field equals the number of iterations.
+//
+// Trace: 5 iterations, each registers + fires one defer -> 5.
+// `seen` (incremented before the defer registration) also reaches 5,
+// proving the body ran to the registration point each pass.
+//
+// exit codes:
+//  101 — defer fire count wrong
+//  102 — body-visit count wrong
+
+class Box {
+    fired : i32,
+    constructor() {
+        this.fired = 0;
+    }
+}
+
+fn sweep(b : Box) : i32 {
+    let seen : i32 = 0;
+    for (i of 0..5) {
+        seen = seen + 1;
+        defer { b.fired = b.fired + 1; }
+        continue;                                // forces the per-iteration flush
+    }
+    return seen;
+}
+
+fn main() : i32 {
+    let b : Box = new Box();
+    let seen : i32 = sweep(b);
+    if (b.fired != 5) { exit(101); }
+    if (seen != 5)    { exit(102); }
+    return 0;
+}

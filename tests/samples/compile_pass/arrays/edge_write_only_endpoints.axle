@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// Write only the two endpoints arr[0] and arr[N-1] of a zero-init
+// array, then verify the untouched middle stays 0. Catches a GEP that
+// computes the wrong base offset (writing the first/last slot would
+// stomp a neighbour) and confirms calloc zero-init holds for the gap.
+fn main() : i32 {
+    let arr : i32[8] = i32[8];
+    arr[0] = 11;
+    arr[7] = 99;
+
+    if (arr[0] != 11) { exit(101); }
+    if (arr[7] != 99) { exit(102); }
+
+    // Every interior slot must remain zero-initialised.
+    for (i of 1..7) {
+        if (arr[i] != 0) { exit(103); }
+    }
+    return 0;
+}

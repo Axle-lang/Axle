@@ -46,3 +46,35 @@ pub enum RangeSignedness {
     #[default]
     MixedSigned,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The defaults are safety-critical: an unstamped node must fall to
+    // the *conservative* witness (sign-extend / emit-the-guard /
+    // signed-compare). A flipped default silently produces wrong
+    // widenings or drops a bounds check, so lock each one.
+
+    #[test]
+    fn test_index_signedness_defaults_to_signed() {
+        assert_eq!(IndexSignedness::default(), IndexSignedness::Signed);
+    }
+
+    #[test]
+    fn test_bounds_check_policy_defaults_to_checked() {
+        assert_eq!(BoundsCheckPolicy::default(), BoundsCheckPolicy::Checked);
+    }
+
+    #[test]
+    fn test_range_signedness_defaults_to_mixed_signed() {
+        assert_eq!(RangeSignedness::default(), RangeSignedness::MixedSigned);
+    }
+
+    #[test]
+    fn test_signedness_witnesses_are_distinct() {
+        assert_ne!(IndexSignedness::KnownNonNeg, IndexSignedness::Signed);
+        assert_ne!(BoundsCheckPolicy::Checked, BoundsCheckPolicy::Elided);
+        assert_ne!(RangeSignedness::BothNonNeg, RangeSignedness::MixedSigned);
+    }
+}

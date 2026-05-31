@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// Mixes the two supported struct-write shapes on one local: a direct
+// field write on a value-struct local (`s.count = ...`) and a
+// whole-field replacement of a nested struct field
+// (`s.pos = Coord { ... }`). They must not interfere: the scalar field
+// keeps its accumulated value across a nested-field replacement, and
+// the replaced nested field reads back the new value.
+struct Coord {
+    x: i32,
+    y: i32,
+}
+
+struct State {
+    count: i32,
+    pos: Coord,
+}
+
+fn main() : i32 {
+    let s : State = State { count: 0, pos: Coord { x: 0, y: 0 } };
+
+    for (i of 0..4) {
+        s.count = s.count + 1;            // direct scalar field write
+    }
+    if (s.count != 4) { exit(101); }
+
+    s.pos = Coord { x: 11, y: 22 };       // whole nested-field replace
+    if (s.pos.x != 11) { exit(102); }
+    if (s.pos.y != 22) { exit(103); }
+    if (s.count != 4)  { exit(104); }     // scalar field survived
+
+    s.count = s.count + 10;
+    if (s.count != 14) { exit(105); }
+    if (s.pos.x != 11) { exit(106); }     // nested field survived
+    return 0;
+}

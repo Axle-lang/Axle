@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// A four-level `if / else if / else` chain where every branch returns.
+// Reachability analysis must accept this as total (no trailing
+// fall-through), and each input must route to exactly one branch.
+//
+// grade(score):
+//   score >= 90            => 4
+//   else if score >= 80    => 3
+//   else if score >= 70    => 2
+//   else if score >= 60    => 1
+//   else                   => 0
+//
+// checks:
+//   95 -> 4   (first branch, boundary above)
+//   90 -> 4   (first branch, exact boundary)
+//   85 -> 3
+//   70 -> 2   (exact boundary of the third branch)
+//   60 -> 1   (exact boundary of the fourth branch)
+//   59 -> 0   (final else)
+//
+// exit codes 101..106 map one-to-one to the six checks.
+
+fn grade(score : i32) : i32 {
+    if (score >= 90) {
+        return 4;
+    } else if (score >= 80) {
+        return 3;
+    } else if (score >= 70) {
+        return 2;
+    } else if (score >= 60) {
+        return 1;
+    } else {
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    if (grade(95) != 4) { exit(101); }
+    if (grade(90) != 4) { exit(102); }
+    if (grade(85) != 3) { exit(103); }
+    if (grade(70) != 2) { exit(104); }
+    if (grade(60) != 1) { exit(105); }
+    if (grade(59) != 0) { exit(106); }
+    return 0;
+}

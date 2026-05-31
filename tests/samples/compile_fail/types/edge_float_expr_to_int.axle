@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// The result of float arithmetic is f64; assigning it to an i32 slot is
+// an implicit lossy narrowing and is rejected. The user must route the
+// value through a named conversion (`truncToInt`) instead of relying on
+// a silent float→int coercion.
+fn main() : void {
+    let f : f64 = 2.5;
+    let n : i32 = f * 2.0;
+}

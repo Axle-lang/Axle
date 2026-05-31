@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// A `break` deep inside an `if` within the inner loop ends only the
+// inner loop; the outer loop continues to its next iteration. We
+// count how many times the outer body runs past the inner loop and
+// how many inner increments happened in total.
+//
+// Trace:
+//   outer r: 0..3
+//     inner c: 0..5
+//       if (r == c) { break; }   // inner ends as soon as c catches r
+//       hits++
+//     tails++                    // reached after the inner loop each pass
+//
+//   r=0: c=0 -> break immediately, 0 hits
+//   r=1: c=0 hit, c=1 break -> 1 hit
+//   r=2: c=0,1 hit, c=2 break -> 2 hits
+//   total hits = 0 + 1 + 2 = 3 ; tails = 3 (outer always continues)
+//
+// exit codes:
+//  101 — inner hit count wrong
+//  102 — outer continued the wrong number of times
+
+fn main() : i32 {
+    let hits : i32 = 0;
+    let tails : i32 = 0;
+    for (r of 0..3) {
+        for (c of 0..5) {
+            if (r == c) { break; }
+            hits = hits + 1;
+        }
+        tails = tails + 1;
+    }
+    if (hits != 3)  { exit(101); }
+    if (tails != 3) { exit(102); }
+    return 0;
+}

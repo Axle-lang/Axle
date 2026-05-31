@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0013
+// A `continue` inside a nested function does not see the loop of the
+// enclosing function: each function's break/continue resolves against
+// its OWN loop nesting, which is zero here. Even though `helper` is
+// declared inside the outer `for`, its body is a fresh function scope
+// with no loop of its own, so the `continue` is outside any loop.
+fn outer() : void {
+    for (i of 0..3) {
+        fn helper() : void {
+            continue;
+        }
+        helper();
+    }
+}
+
+fn main() : void {
+    outer();
+}

@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// Operator precedence and ternary selection, each traced by hand.
+//
+//  2 + 3 * 4       = 14   (* binds tighter than +)
+//  (2 + 3) * 4     = 20   (parens override)
+//  20 - 4 - 3      = 13   (- is left-associative: (20-4)-3)
+//  16 / 4 / 2      = 2    (/ left-associative: (16/4)/2)
+//  1 + 2 == 3      = true (arith binds tighter than ==)
+//  (5 > 3) ? 7 : 9 = 7    (ternary picks the then-branch)
+//  (5 < 3) ? 7 : 9 = 9    (ternary picks the else-branch)
+//
+// exit codes 101..107 below.
+
+fn main() : i32 {
+    let a : i32 = 2 + 3 * 4;
+    if (a != 14) { exit(101); }
+
+    let b : i32 = (2 + 3) * 4;
+    if (b != 20) { exit(102); }
+
+    let c : i32 = 20 - 4 - 3;
+    if (c != 13) { exit(103); }
+
+    let d : i32 = 16 / 4 / 2;
+    if (d != 2) { exit(104); }
+
+    let e : boolean = 1 + 2 == 3;
+    if (!e) { exit(105); }
+
+    let f : i32 = (5 > 3) ? 7 : 9;
+    if (f != 7) { exit(106); }
+
+    let g : i32 = (5 < 3) ? 7 : 9;
+    if (g != 9) { exit(107); }
+
+    return 0;
+}

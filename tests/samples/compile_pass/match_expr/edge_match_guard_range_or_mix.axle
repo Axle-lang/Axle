@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// One `match` mixing every refutable arm shape: an `if` guard, an
+// or-pattern, an inclusive range, and a wildcard fallback. Arm order
+// matters — the guard arm is tried first and only fires when its
+// condition holds, otherwise control falls to the later arms.
+//
+// classify(n):
+//   n if n < 0     => 1   (guard: any negative)
+//   0 | 100        => 2   (or-pattern: two exact literals)
+//   1..=9          => 3   (inclusive range)
+//   _              => 4   (everything else: 10, 99, ...)
+//
+// checks:
+//   -5  -> 1   (guard)
+//    0  -> 2   (or, first literal)
+//  100  -> 2   (or, second literal)
+//    5  -> 3   (range, interior)
+//    9  -> 3   (range, inclusive upper bound)
+//   10  -> 4   (just past the range)
+//   50  -> 4   (wildcard)
+//
+// exit codes 101..107 map one-to-one to the seven checks below.
+
+fn classify(n : i32) : i32 {
+    return match n {
+        x if x < 0 => 1,
+        0 | 100    => 2,
+        1..=9      => 3,
+        _          => 4,
+    };
+}
+
+fn main() : i32 {
+    if (classify(0 - 5) != 1) { exit(101); }
+    if (classify(0)     != 2) { exit(102); }
+    if (classify(100)   != 2) { exit(103); }
+    if (classify(5)     != 3) { exit(104); }
+    if (classify(9)     != 3) { exit(105); }
+    if (classify(10)    != 4) { exit(106); }
+    if (classify(50)    != 4) { exit(107); }
+    return 0;
+}

@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// Mutual recursion: `is_even` calls `is_odd` and vice versa, each
+// peeling one off the argument until it hits zero. This works because
+// all top-level functions are registered before any body is lowered,
+// so `is_even` resolves `is_odd` even though `is_odd` is declared
+// after it. The chain also exercises a call depth of ~20.
+//
+//   is_even(0) = true   (base)
+//   is_odd(0)  = false  (base)
+//   is_even(n) = is_odd(n - 1)
+//   is_odd(n)  = is_even(n - 1)
+//
+// checks:
+//   is_even(20) -> true
+//   is_odd(20)  -> false
+//   is_even(7)  -> false
+//   is_odd(7)   -> true
+//
+// exit codes 101..104 map one-to-one to the four checks.
+
+fn is_even(n : i32) : boolean {
+    if (n == 0) {
+        return true;
+    }
+    return is_odd(n - 1);
+}
+
+fn is_odd(n : i32) : boolean {
+    if (n == 0) {
+        return false;
+    }
+    return is_even(n - 1);
+}
+
+fn main() : i32 {
+    if (is_even(20) != true)  { exit(101); }
+    if (is_odd(20)  != false) { exit(102); }
+    if (is_even(7)  != false) { exit(103); }
+    if (is_odd(7)   != true)  { exit(104); }
+    return 0;
+}

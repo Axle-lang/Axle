@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0281
+// A `mut` parameter that is never assigned is rejected — the `mut`
+// promise is unkept. Drop the `mut` (a plain borrow reads fine) or
+// actually mutate the binding.
+
+class Counter {
+    value: i32,
+    constructor(v: i32) {
+        this.value = v;
+    }
+}
+
+fn peek(mut c : Counter) : i32 {
+    return c.value;
+}
+
+fn main() : i32 {
+    return 0;
+}

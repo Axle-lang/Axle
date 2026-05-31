@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0006
+// Constructor arity mismatch: the constructor takes two parameters but
+// the `new` call supplies only one. Sema reports E0006 — wrong argument
+// count.
+
+class Pair {
+    a : i32,
+    b : i32,
+    constructor(a : i32, b : i32) {
+        this.a = a;
+        this.b = b;
+    }
+}
+
+fn main() : i32 {
+    let p : Pair = new Pair(7);
+    return p.a;
+}

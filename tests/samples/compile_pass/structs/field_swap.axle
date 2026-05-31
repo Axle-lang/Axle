@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// Swapping two struct fields through a temporary interleaves reads and
+// writes of the same struct's fields — each write must land in the
+// struct's own slot for the swap to come out right.
+
+struct Pair {
+    a: i32,
+    b: i32,
+}
+
+fn main() : i32 {
+    let p : Pair = Pair { a: 7, b: 13 };
+
+    let tmp : i32 = p.a;
+    p.a = p.b;
+    p.b = tmp;
+
+    if (p.a != 13) { return 1; }
+    if (p.b != 7)  { return 2; }
+
+    return 0;
+}

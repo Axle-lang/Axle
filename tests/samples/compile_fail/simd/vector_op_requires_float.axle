@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0718
+// `fma` is a float-only fused multiply-add; invoking it on an
+// integer-lane vector (`i32x4`) is rejected.
+
+fn main() : i32 {
+    let a : i32x4 = i32x4.splat(1);
+    let r : i32x4 = i32x4.fma(a, a, a);
+    return 0;
+}

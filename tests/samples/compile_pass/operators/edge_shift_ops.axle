@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// Left / right shifts on i32, including shift-by-zero (identity) and a
+// shift of a negative value (arithmetic right shift keeps the sign).
+// Counts stay strictly below the 32-bit width, so no poison.
+//
+//  1 << 0   = 1     (shift by zero is identity)
+//  1 << 4   = 16
+//  1 << 30  = 1073741824   (largest non-sign-bit power of two in i32)
+//  256 >> 4 = 16
+//  -16 >> 2 = -4    (arithmetic shift: sign-extends, floors toward -inf)
+//  7 >> 0   = 7     (right shift by zero is identity)
+//
+// exit codes 101..106 below.
+
+fn main() : i32 {
+    let a : i32 = 1 << 0;
+    if (a != 1) { exit(101); }
+
+    let b : i32 = 1 << 4;
+    if (b != 16) { exit(102); }
+
+    let c : i32 = 1 << 30;
+    if (c != 1073741824) { exit(103); }
+
+    let d : i32 = 256 >> 4;
+    if (d != 16) { exit(104); }
+
+    let e : i32 = -16 >> 2;
+    if (e != -4) { exit(105); }
+
+    let f : i32 = 7 >> 0;
+    if (f != 7) { exit(106); }
+
+    return 0;
+}

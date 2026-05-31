@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// Bitwise XOR on float operands is rejected: floats have no bit-level
+// integer operator in Axle. The user must reinterpret explicitly.
+fn main() : void {
+    let a : f64 = 2.0;
+    let b : f64 = 3.0;
+    let r : f64 = a ^ b;
+}

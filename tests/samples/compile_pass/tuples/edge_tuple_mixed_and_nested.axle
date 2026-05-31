@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// Tuple edge cases: a 3-element mixed-type tuple read element by
+// element, and a doubly-nested tuple where the inner access is
+// parenthesised (`(t.0).1`) so the lexer doesn't read `0.1` as a float
+// literal. Each element keeps its own static type through `.N` access.
+
+fn main() : i32 {
+    // Mixed 3-tuple: i32, boolean, i32.
+    let t : (i32, boolean, i32) = (12, true, 99);
+    if (t.0 != 12) { exit(101); }
+    if (!t.1)      { exit(102); }
+    if (t.2 != 99) { exit(103); }
+
+    // Doubly-nested tuple. `.0` yields the inner pair, then `.1` on that.
+    let nested : ((i32, i32), i32) = ((4, 8), 15);
+    let inner_first  : i32 = (nested.0).0;
+    let inner_second : i32 = (nested.0).1;
+    if (inner_first != 4)   { exit(104); }
+    if (inner_second != 8)  { exit(105); }
+    if (nested.1 != 15)     { exit(106); }
+
+    // Combine: 12 + 4 + 8 + 15 = 39.
+    let sum : i32 = t.0 + inner_first + inner_second + nested.1;
+    if (sum != 39) { exit(107); }
+
+    return 0;
+}

@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// Empty-string boundary via `.equals(...)` (a raw-string `.length()` is
+// not exercised by any existing sample, so this stays on the confirmed
+// `.equals` surface): an empty literal equals another empty literal,
+// differs from a non-empty one, and concatenating an empty string is the
+// identity on both sides.
+
+fn main() : i32 {
+    let empty : string = "";
+
+    // Empty equals empty.
+    if (!empty.equals("")) { exit(101); }
+
+    // Empty differs from non-empty.
+    if (empty.equals("x")) { exit(102); }
+
+    // Concatenation with empty is identity (left and right).
+    let left : string = "" + "abc";
+    if (!left.equals("abc")) { exit(103); }
+    let right : string = "abc" + "";
+    if (!right.equals("abc")) { exit(104); }
+
+    return 0;
+}

@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0008
+// A `break` nested inside an `if` is still outside any loop when no
+// enclosing loop exists. The `if` does not establish a loop scope, so
+// the break has no target and must be rejected.
+fn main() : void {
+    let x : i32 = 1;
+    if (x == 1) {
+        break;
+    }
+}

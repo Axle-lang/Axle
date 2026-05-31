@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// Integer division truncates toward zero (not floor). With a negative
+// operand this differs from floored division: -7 / 2 = -3, not -4.
+//
+// exit codes:
+//  101   7 / 2   =  3   (truncates 3.5 → 3)
+//  102  -7 / 2   = -3   (truncates -3.5 toward zero → -3, NOT -4)
+//  103   7 / -2  = -3
+//  104  -7 / -2  =  3
+//  105  100 / 5  =  20  (exact)
+//  106   1 / 2   =  0   (truncates 0.5 → 0)
+//  107  -1 / 2   =  0   (truncates -0.5 toward zero → 0)
+
+fn main() : i32 {
+    let a : i32 = 7 / 2;
+    if (a != 3) { exit(101); }
+
+    let b : i32 = -7 / 2;
+    if (b != -3) { exit(102); }
+
+    let c : i32 = 7 / -2;
+    if (c != -3) { exit(103); }
+
+    let d : i32 = -7 / -2;
+    if (d != 3) { exit(104); }
+
+    let e : i32 = 100 / 5;
+    if (e != 20) { exit(105); }
+
+    let f : i32 = 1 / 2;
+    if (f != 0) { exit(106); }
+
+    let g : i32 = -1 / 2;
+    if (g != 0) { exit(107); }
+
+    return 0;
+}

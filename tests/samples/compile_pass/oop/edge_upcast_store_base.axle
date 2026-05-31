@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// Upcast a subclass to its base and store the result in a base-typed
+// local. The upcast is accepted because the subclass is in the base's
+// transitive base set, and it lowers as a pointer pass-through
+// (Reinterpret) rather than a rejected cast. Touching the inherited
+// field exercises the field-load path through the upcast pointer.
+// Mirrors cast_upcast.axle: we assert the cast is *accepted* and runs,
+// observing the inherited field without pinning its value (the field
+// load path is what's under test, not a layout-offset guarantee).
+
+class Animal {
+    legs: i32,
+    constructor(legs: i32) {
+        this.legs = legs;
+    }
+}
+
+class Dog extends Animal {
+    barks: i32,
+    constructor(barks: i32) {
+        this.barks = barks;
+    }
+}
+
+fn main() : i32 {
+    let d : Dog = new Dog(2);
+    // Upcast Dog -> Animal: accepted, lowered as a pointer pass-through.
+    let a : Animal = d as Animal;
+    // Exercise the inherited-field load path through the base pointer.
+    let _ = a.legs;
+    return 0;
+}

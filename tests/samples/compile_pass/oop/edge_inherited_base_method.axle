@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// A method declared on a base class is reachable on a derived receiver
+// through the inheritance-chain method lookup. The base method does not
+// touch `this.*`, so it resolves regardless of the derived field layout
+// (the same shape as inherited_method.axle). We assert the inherited
+// call returns its constant, and the derived class's own field still
+// round-trips.
+
+class Shape {
+    fn sides() : i32 {
+        return 4;
+    }
+}
+
+class Square extends Shape {
+    size : i32,
+    constructor(size : i32) {
+        this.size = size;
+    }
+}
+
+fn main() : i32 {
+    let sq : Square = new Square(9);
+
+    // Inherited base method (no `this` use) called on the subclass.
+    let n : i32 = sq.sides();
+    if (n != 4) { exit(101); }
+
+    // The subclass's own field still works alongside the inherited method.
+    if (sq.size != 9) { exit(102); }
+
+    return 0;
+}

@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// Whole-element array-of-struct writes under a VARIABLE index:
+// `cells[i] = Cell { ... }` in a loop overwrites each element slot
+// with a fresh struct value derived from the index. The array is first
+// brought into existence with an array literal (placeholder zeros),
+// then every slot is reassigned. Reads go back through `cells[i].id` /
+// `cells[i].sq`. This stresses the element stride (sizeof Cell) under
+// a runtime index on the store side.
+struct Cell {
+    id: i32,
+    sq: i32,
+}
+
+fn main() : i32 {
+    let cells : Cell[8] = [
+        Cell { id: 0, sq: 0 },
+        Cell { id: 0, sq: 0 },
+        Cell { id: 0, sq: 0 },
+        Cell { id: 0, sq: 0 },
+        Cell { id: 0, sq: 0 },
+        Cell { id: 0, sq: 0 },
+        Cell { id: 0, sq: 0 },
+        Cell { id: 0, sq: 0 },
+    ];
+
+    for (i of 0..8) {
+        cells[i] = Cell { id: i, sq: i * i };
+    }
+
+    for (i of 0..8) {
+        if (cells[i].id != i)     { exit(101); }
+        if (cells[i].sq != i * i) { exit(102); }
+    }
+
+    // Sum of squares 0..7 = 0+1+4+9+16+25+36+49 = 140.
+    let total : i32 = 0;
+    for (i of 0..8) {
+        total = total + cells[i].sq;
+    }
+    if (total != 140) { exit(103); }
+    return 0;
+}

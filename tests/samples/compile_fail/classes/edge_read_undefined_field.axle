@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0016
+// Reading a field the class does not declare is rejected with E0016 —
+// field not found. `Point` declares `x` and `y`; `z` does not exist.
+
+class Point {
+    x : i32,
+    y : i32,
+    constructor(x : i32, y : i32) {
+        this.x = x;
+        this.y = y;
+    }
+}
+
+fn main() : i32 {
+    let p : Point = new Point(1, 2);
+    return p.z;
+}

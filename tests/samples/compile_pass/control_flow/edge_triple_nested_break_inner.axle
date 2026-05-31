@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// Triple-nested for-of where `break` targets only the innermost
+// loop. The break must NOT escape the middle or outer loops — those
+// keep iterating. Each innermost loop runs until k == 2, so it
+// contributes exactly 2 increments (k = 0, 1) before breaking.
+//
+// Trace:
+//   outer i: 0..3   (3 iterations)
+//     middle j: 0..3 (3 iterations)
+//       inner k: 0.. : k=0 -> count++, k=1 -> count++, k=2 -> break
+//   each (i, j) pair adds 2 -> 3 * 3 * 2 = 18.
+//
+// exit codes:
+//  101 — count wrong (break escaped a wrong level or miscounted)
+//  102 — outer trip count wrong
+
+fn main() : i32 {
+    let count : i32 = 0;
+    let outer_trips : i32 = 0;
+    for (i of 0..3) {
+        outer_trips = outer_trips + 1;
+        for (j of 0..3) {
+            for (k of 0..100) {
+                if (k == 2) { break; }      // innermost only
+                count = count + 1;
+            }
+        }
+    }
+    if (count != 18)      { exit(101); }
+    if (outer_trips != 3) { exit(102); }
+    return 0;
+}

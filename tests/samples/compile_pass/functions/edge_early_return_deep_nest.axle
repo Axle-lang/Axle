@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 42
+// Early `return` buried inside nested if / nested for-of. The return
+// must unwind both loops and leave the function immediately, skipping
+// the post-loop fall-through return.
+//
+// `find_product(6, 7)` walks i in 0..10, j in 0..10 looking for the
+// first (i, j) with i * j == target. For target 42 the first hit in
+// row-major order is i=6, j=7 -> returns i * j = 42. The trailing
+// `return -1` (not found) must be unreachable on this path.
+
+fn find_product(rows : i32, cols : i32) : i32 {
+    let target : i32 = rows * cols;            // 42
+    for (i of 0..10) {
+        for (j of 0..10) {
+            if (i * j == target) {
+                if (i > 0) {
+                    return i * j;               // early return through 2 loops
+                }
+            }
+        }
+    }
+    return -1;
+}
+
+fn main() : i32 {
+    let r : i32 = find_product(6, 7);
+    if (r != 42) { exit(101); }
+    return r;
+}

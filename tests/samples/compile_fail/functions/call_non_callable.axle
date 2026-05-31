@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0018
+// The callee of a call must be a function / method / builtin. Here it
+// is a parenthesized arithmetic expression — a plain `i32` value, not
+// something invocable. (A bare local identifier instead resolves as a
+// name and reports E0002.)
+
+fn main() : i32 {
+    (1 + 2)();
+    return 0;
+}

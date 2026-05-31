@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0001
+// Axle is non-null by default: assigning the `null` literal to a
+// non-nullable class binding is a type mismatch (E0001). The slot must
+// be declared `Box | null` before `null` is allowed.
+
+class Box {
+    public value : i32;
+}
+
+fn main() : i32 {
+    let b : Box = null;
+    return b.value;
+}

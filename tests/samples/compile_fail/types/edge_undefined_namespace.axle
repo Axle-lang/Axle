@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0017
+// Referencing a member of a namespace that does not exist is rejected
+// with E0017 — undefined namespace. `Missing::value` has no declared
+// `Missing` namespace/type, so the scoped-path lookup fails.
+
+fn main() : i32 {
+    let x : i32 = Missing::value;
+    return x;
+}

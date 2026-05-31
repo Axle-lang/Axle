@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// Classic self-recursion: factorial and the (exponential, two-call)
+// recursive Fibonacci. Both bottom out on a base case and combine the
+// recursive result on the way back up.
+//
+//   factorial(5) = 5*4*3*2*1            = 120
+//   fib(10)      = 0,1,1,2,3,5,8,13,21,34,55 -> fib(10) = 55
+//
+// exit codes:
+//  101 — factorial(5) wrong
+//  102 — fibonacci(10) wrong
+//  103 — factorial base case (0! == 1) wrong
+
+fn factorial(n : i32) : i32 {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+fn fib(n : i32) : i32 {
+    if (n < 2) {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fn main() : i32 {
+    if (factorial(5) != 120) { exit(101); }
+    if (fib(10) != 55)       { exit(102); }
+    if (factorial(0) != 1)   { exit(103); }
+    return 0;
+}

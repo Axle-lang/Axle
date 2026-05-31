@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0504
+// Forwarding a borrowed binding to an `own name: T` parameter is
+// rejected: a function that receives `b: Widget` borrows it (default
+// ownership kind), so it cannot transfer ownership onward to a
+// consumer that expects `own`.
+class Widget {
+    id: i32,
+    constructor(v: i32) {
+        this.id = v;
+    }
+}
+
+fn take(own w : Widget) : void {
+    free(w);
+}
+
+fn relay(w : Widget) : void {
+    take(w);                 // w is only borrowed here — cannot transfer
+}
+
+fn main() : void {
+    let owned : Widget = new Widget(1);
+    relay(owned);
+}

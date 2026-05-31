@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// i32 max boundary and i32→i64 widening in expressions. The product
+// 2147483647 * 2 overflows i32, so each operand is widened to i64 with
+// `as i64` BEFORE the multiply — the user-visible way to avoid
+// wraparound.
+//
+// exit codes:
+//  101  i32 max held exactly
+//  102  max * 2 in i64 = 4294967294
+//  103  max + 1 in i64 = 2147483648
+
+fn main() : i32 {
+    let imax : i32 = 2147483647;
+    if (imax != 2147483647) { exit(101); }
+
+    let dbl : i64 = (imax as i64) * 2;
+    if (dbl != 4294967294) { exit(102); }
+
+    let inc : i64 = (imax as i64) + 1;
+    if (inc != 2147483648) { exit(103); }
+
+    return 0;
+}

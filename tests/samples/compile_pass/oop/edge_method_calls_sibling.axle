@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// A method that internally calls another method on the same receiver
+// (`this.sibling()`). Confirms intra-object dispatch composes: `area`
+// reads a field, `perimeter` reads the same field, and `summary` calls
+// both and combines their results. All on a plain (non-derived) class,
+// the proven method-dispatch surface.
+
+class Rect {
+    w : i32,
+    h : i32,
+    constructor(w : i32, h : i32) {
+        this.w = w;
+        this.h = h;
+    }
+    fn area() : i32 {
+        return this.w * this.h;
+    }
+    fn perimeter() : i32 {
+        return (this.w + this.h) * 2;
+    }
+    fn summary() : i32 {
+        return this.area() + this.perimeter();
+    }
+}
+
+fn main() : i32 {
+    let r : Rect = new Rect(3, 4);
+
+    // area = 12, perimeter = 14, summary = 26.
+    if (r.area() != 12)      { exit(101); }
+    if (r.perimeter() != 14) { exit(102); }
+    if (r.summary() != 26)   { exit(103); }
+
+    return 0;
+}

@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// A struct is a value type: `let q = p` copies it, so mutating a field
+// of the copy must not affect the original — and a write to the
+// original must not leak into the copy.
+
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+fn main() : i32 {
+    let p : Point = Point { x: 1, y: 2 };
+    let q : Point = p;          // value copy
+
+    q.x = 100;
+    if (p.x != 1)   { return 1; }   // original untouched by the copy's write
+    if (q.x != 100) { return 2; }   // copy received its own write
+
+    p.y = 50;
+    if (q.y != 2)   { return 3; }   // copy untouched by the original's write
+    if (p.y != 50)  { return 4; }
+
+    return 0;
+}

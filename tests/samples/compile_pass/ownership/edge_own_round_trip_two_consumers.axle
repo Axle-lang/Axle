@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// Ownership transferred to a consumer that frees exactly once, on two
+// independent paths plus a loop. `main` allocates each Box directly
+// (mirroring the proven loop-rebind pattern) and hands it to
+// `consume`, whose `own b` parameter suppresses the caller's implicit
+// end-of-scope drop. The flow tracker must see each binding live up to
+// its single transfer — no leak, no double-consume. The loop body
+// rebinds a fresh `b` each turn, which the loop fixpoint recognises as
+// clean.
+class Box {
+    value: i32,
+    constructor(v: i32) {
+        this.value = v;
+    }
+}
+
+fn consume(own b : Box) : void {
+    free(b);
+}
+
+fn main() : i32 {
+    let first : Box = new Box(5);
+    let snap : i32 = first.value;
+    consume(first);
+    if (snap != 5) { return 1; }
+
+    let second : Box = new Box(11);
+    consume(second);
+
+    let i : i32 = 0;
+    while (i < 50) {
+        let b : Box = new Box(i);
+        consume(b);
+        i = i + 1;
+    }
+    if (i != 50) { return 2; }
+    return 0;
+}

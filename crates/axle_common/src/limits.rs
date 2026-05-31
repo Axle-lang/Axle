@@ -88,3 +88,35 @@ pub const SIMD_BASELINE_LANE_BITS: u32 = 128;
 /// hint). A runtime trip count is rewritten regardless — the main loop
 /// simply runs zero times for a small `n` and only the tail executes.
 pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;
+
+// Cross-module contracts (CONV-007 SSOT), enforced at compile time. The
+// values themselves are arbitrary, but the *relationships* between them
+// encode layout / routing invariants codegen and sema both rely on; a
+// change to one constant without the others would silently corrupt the
+// dynamic-array layout or misroute an allocation tier. A `const` assert
+// breaks the build at the edit site rather than waiting for a test run.
+
+// Dynamic-array header layout: [ cap @ -16 | len @ -8 ][ data @ 0 ]. The
+// header runs from the capacity slot up to the user pointer; the two i64
+// slots are 8 bytes apart; the user pointer stays 16-byte aligned for
+// `i8x16` loads.
+const _: () = assert!(ARRAY_CAP_OFFSET < ARRAY_LEN_OFFSET);
+const _: () = assert!(ARRAY_LEN_OFFSET < 0);
+const _: () = assert!(ARRAY_HEADER_SIZE == (-ARRAY_CAP_OFFSET) as u64);
+const _: () = assert!(ARRAY_LEN_OFFSET - ARRAY_CAP_OFFSET == 8);
+// 16-byte aligned so the returned user pointer keeps `i8x16` alignment.
+#[allow(clippy::manual_is_multiple_of)]
+const _: () = assert!(ARRAY_HEADER_SIZE % 16 == 0);
+
+// The baseline vector width must be a power of two and at least 64 bits:
+// a power-of-two width ≥ 64 divides evenly into a lane count for every
+// supported element width (8/16/32/64), so `auto_vectorize` never
+// computes a fractional lane count.
+const _: () = assert!(SIMD_BASELINE_LANE_BITS.count_ones() == 1);
+const _: () = assert!(SIMD_BASELINE_LANE_BITS >= 64);
+
+// Allocation tiers are ordered: stack-array budget ⊆ stack-alloc max ⊆
+// huge-page floor, and the huge-page floor sits on the 2 MiB boundary.
+const _: () = assert!(STACK_ARRAY_BYTES_THRESHOLD <= STACK_ALLOC_BYTES_MAX);
+const _: () = assert!(STACK_ALLOC_BYTES_MAX < HUGE_PAGE_MIN_BYTES);
+const _: () = assert!(HUGE_PAGE_MIN_BYTES == 2 * 1024 * 1024);

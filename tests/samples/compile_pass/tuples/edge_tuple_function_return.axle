@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// A function whose return type is a tuple `(i32, i32)`. The caller binds
+// the result and reads each element by position. Also reads an element
+// straight off a tuple literal. Mirrors the divmod pattern in
+// element_access.axle with independent values.
+
+fn minmax(a : i32, b : i32) : (i32, i32) {
+    if (a < b) {
+        return (a, b);
+    }
+    return (b, a);
+}
+
+fn main() : i32 {
+    // a > b path: returns (min, max) = (4, 9).
+    let r : (i32, i32) = minmax(9, 4);
+    let lo : i32 = r.0;
+    let hi : i32 = r.1;
+    if (lo != 4) { exit(101); }
+    if (hi != 9) { exit(102); }
+
+    // a < b path: returns (3, 7).
+    let r2 : (i32, i32) = minmax(3, 7);
+    if (r2.0 != 3) { exit(103); }
+    if (r2.1 != 7) { exit(104); }
+
+    // Element straight off a literal.
+    let second : i32 = (100, 200).1;
+    if (second != 200) { exit(105); }
+
+    return 0;
+}

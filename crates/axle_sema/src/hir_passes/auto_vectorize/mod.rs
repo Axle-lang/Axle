@@ -286,3 +286,156 @@ fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::{HirAssignExpr, HirLValue, HirNodeId, ParamId};
+
+    fn lit(n: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(n),
+        )
+    }
+
+    fn local_expr(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn assign_stmt() -> HirStmt {
+        let e = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(lit(1)),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(e), Span::dummy())
+    }
+
+    // ── is_profitable_trip ──────────────────────────────────────────
+
+    #[test]
+    fn test_is_profitable_trip_runtime_bounds_always_profitable() {
+        // A non-literal bound has an unknown trip count — always rewrite
+        // (the main loop simply runs zero times for a small runtime `n`).
+        assert!(is_profitable_trip(&local_expr(0), &lit(100), false, 4));
+        assert!(is_profitable_trip(&lit(0), &local_expr(1), false, 4));
+    }
+
+    #[test]
+    fn test_is_profitable_trip_below_min_count_is_not_profitable() {
+        // count = 4 < AUTOVEC_MIN_TRIP_COUNT (8): leave scalar.
+        assert!(!is_profitable_trip(&lit(0), &lit(4), false, 4));
+    }
+
+    #[test]
+    fn test_is_profitable_trip_at_min_count_is_profitable() {
+        // count = 8 == AUTOVEC_MIN_TRIP_COUNT and >= lanes.
+        assert_eq!(AUTOVEC_MIN_TRIP_COUNT, 8);
+        assert!(is_profitable_trip(&lit(0), &lit(8), false, 4));
+    }
+
+    #[test]
+    fn test_is_profitable_trip_count_below_lane_width_is_not_profitable() {
+        // count = 10 >= min(8) but < lanes(16): a single vector step
+        // can't even fill once, so it's not worth it.
+        assert!(!is_profitable_trip(&lit(0), &lit(10), false, 16));
+    }
+
+    #[test]
+    fn test_is_profitable_trip_inclusive_counts_the_endpoint() {
+        // `0..=7` is 8 elements — profitable; `0..7` is 7 — not.
+        assert!(is_profitable_trip(&lit(0), &lit(7), true, 4));
+        assert!(!is_profitable_trip(&lit(0), &lit(7), false, 4));
+    }
+
+    #[test]
+    fn test_is_profitable_trip_inclusive_max_does_not_overflow() {
+        // `0..=i64::MAX` would overflow the `+1`; treated as
+        // not-profitable rather than wrapping to a negative count.
+        assert!(!is_profitable_trip(&lit(0), &lit(i64::MAX), true, 4));
+    }
+
+    #[test]
+    fn test_is_profitable_trip_reversed_bounds_not_profitable() {
+        // hi < lo — degenerate empty/negative span, left scalar.
+        assert!(!is_profitable_trip(&lit(10), &lit(0), false, 4));
+    }
+
+    // ── pure bound / index predicates ───────────────────────────────
+
+    #[test]
+    fn test_is_pure_bound_accepts_local_param_literal_only() {
+        assert!(is_pure_bound(&local_expr(0)));
+        assert!(is_pure_bound(&lit(3)));
+        let param = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        assert!(is_pure_bound(&param));
+    }
+
+    #[test]
+    fn test_is_pure_bound_rejects_side_effecting_expr() {
+        let this = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::This,
+        );
+        assert!(
+            !is_pure_bound(&this),
+            "anything that may carry an effect is rejected"
+        );
+    }
+
+    #[test]
+    fn test_is_local_matches_only_same_id() {
+        assert!(is_local(&local_expr(2), LocalId::new(2)));
+        assert!(!is_local(&local_expr(2), LocalId::new(3)));
+        assert!(!is_local(&lit(2), LocalId::new(2)));
+    }
+
+    #[test]
+    fn test_as_int_literal_extracts_only_literals() {
+        assert_eq!(as_int_literal(&lit(-5)), Some(-5));
+        assert_eq!(as_int_literal(&local_expr(0)), None);
+    }
+
+    // ── single_index_assign ─────────────────────────────────────────
+
+    #[test]
+    fn test_single_index_assign_some_for_one_assign_stmt() {
+        let body = HirBlock::new(vec![assign_stmt()], Span::dummy());
+        assert!(single_index_assign(&body).is_some());
+    }
+
+    #[test]
+    fn test_single_index_assign_none_for_multi_stmt_or_result_or_non_assign() {
+        // two statements
+        let two = HirBlock::new(vec![assign_stmt(), assign_stmt()], Span::dummy());
+        assert!(single_index_assign(&two).is_none());
+        // a trailing result expression
+        let with_result = HirBlock::with_result(vec![assign_stmt()], lit(0), Span::dummy());
+        assert!(single_index_assign(&with_result).is_none());
+        // a single non-assign expression statement
+        let non_assign = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(lit(1)), Span::dummy())],
+            Span::dummy(),
+        );
+        assert!(single_index_assign(&non_assign).is_none());
+    }
+}

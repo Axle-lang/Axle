@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0710
+// `spawn` can't schedule a `#[axle_native]` / `@link_name` function:
+// the Rust-side ABI doesn't match the spawn thunk's packed-args
+// calling convention.
+
+use std::ffi::libc::math::libm_sqrt;
+
+fn main() : i32 {
+    let _f : Future<f64> = spawn libm_sqrt(4.0);
+    return 0;
+}

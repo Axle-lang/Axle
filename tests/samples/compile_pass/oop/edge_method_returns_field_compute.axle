@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// Method dispatch on a class receiver: a method that reads `this.*`,
+// mutates it, and returns an i32 must flow its return type into a typed
+// local and into arithmetic. Sema validates arity/return type; codegen
+// dispatches to the synthesised ClassName_method. Same surface as
+// method_dispatch.axle, pinned with explicit value assertions.
+
+class Accumulator {
+    total : i32,
+    constructor(start : i32) {
+        this.total = start;
+    }
+    fn add(x : i32) : i32 {
+        this.total = this.total + x;
+        return this.total;
+    }
+    fn times(factor : i32) : i32 {
+        return this.total * factor;
+    }
+}
+
+fn main() : i32 {
+    let acc : Accumulator = new Accumulator(3);
+
+    // add(5): total 3 -> 8, returns 8.
+    let step1 : i32 = acc.add(5);
+    if (step1 != 8) { exit(101); }
+
+    // Return value flows into arithmetic: times(2) == 16, + 10 == 26.
+    let plus_ten : i32 = acc.times(2) + 10;
+    if (plus_ten != 26) { exit(102); }
+
+    // Mutation persisted across calls: add(2): 8 -> 10.
+    let step2 : i32 = acc.add(2);
+    if (step2 != 10) { exit(103); }
+
+    return 0;
+}

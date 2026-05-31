@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// Field-less enum: declare a tag-only enum, bind a variant to a local,
+// and `match` on it. Variant patterns with payloads aren't lowered, so
+// the match uses the wildcard arm (mirrors enum_tag_only.axle). This
+// confirms a tag-only enum value can be constructed, stored in a typed
+// local, and matched without error.
+
+enum Direction {
+    North,
+    East,
+    South,
+    West,
+}
+
+fn main() : i32 {
+    let d : Direction = Direction::East;
+    let code : i32 = match d {
+        _ => 0,
+    };
+    if (code != 0) { exit(101); }
+    return 0;
+}

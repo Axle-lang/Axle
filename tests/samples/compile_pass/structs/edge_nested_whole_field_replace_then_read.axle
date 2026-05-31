@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// Whole-field replacement of a nested struct field
+// (`o.inner = Inner { ... }`) lands in the outer struct's slot, so a
+// later nested read sees the new value. Done twice to confirm the
+// second replacement also persists and doesn't alias the first. The
+// `id` sibling and the second nested field stay correct throughout.
+struct Inner {
+    x: i32,
+    y: i32,
+}
+
+struct Outer {
+    id: i32,
+    inner: Inner,
+}
+
+fn main() : i32 {
+    let o : Outer = Outer { id: 5, inner: Inner { x: 1, y: 2 } };
+    if (o.inner.x != 1) { exit(101); }
+    if (o.inner.y != 2) { exit(102); }
+
+    o.inner = Inner { x: 30, y: 40 };
+    if (o.inner.x != 30) { exit(103); }
+    if (o.inner.y != 40) { exit(104); }
+    if (o.id != 5)       { exit(105); }   // sibling untouched
+
+    o.inner = Inner { x: 70, y: 80 };
+    if (o.inner.x != 70) { exit(106); }
+    if (o.inner.y != 80) { exit(107); }
+    if (o.id != 5)       { exit(108); }
+    return 0;
+}

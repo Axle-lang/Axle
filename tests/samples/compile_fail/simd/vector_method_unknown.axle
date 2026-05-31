@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0714
+// `f64x4` has no SIMD method `frobnicate` — unknown vector method.
+
+fn main() : i32 {
+    let a : f64x4 = f64x4.splat(1.0);
+    let r : f64x4 = f64x4.frobnicate(a);
+    return 0;
+}

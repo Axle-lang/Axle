@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0717
+// An `f64x4` literal-list constructor needs exactly four lanes; two
+// is a lane-count mismatch.
+
+fn main() : i32 {
+    let a : f64x4 = f64x4(1.0, 2.0);
+    return 0;
+}

@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0021
+// A statement after an unconditional `continue` is unreachable.
+
+fn main() : i32 {
+    let i : i32 = 0;
+    while (i < 3) {
+        i = i + 1;
+        continue;
+        let dead : i32 = 9;
+    }
+    return 0;
+}

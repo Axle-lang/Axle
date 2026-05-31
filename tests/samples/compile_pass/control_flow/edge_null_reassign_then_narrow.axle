@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// A `Box | null` local is first assigned `null`, then reassigned a real
+// instance, then narrowed with `if (x != null)`. Inside the then-frame
+// sema proves the binding non-null so the bare field access typechecks
+// without `?.`. Exercises reassignment across the nullable boundary plus
+// smart-narrowing on the live value.
+
+class Box {
+    public value : i32;
+}
+
+fn main() : i32 {
+    let p : Box = new Box();
+    p.value = 55;
+
+    // Start as null, then point at a real instance.
+    let q : Box | null = null;
+    q = p;
+
+    let observed : i32 = 0;
+    if (q != null) {
+        // Narrowed: q is proven non-null here.
+        observed = q.value;
+    }
+    if (observed != 55) { exit(101); }
+
+    return 0;
+}

@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0715
+// `f64x4.fma` takes three vector operands (computes a*b + c); calling
+// it with one is an arity error.
+
+fn main() : i32 {
+    let a : f64x4 = f64x4.splat(1.0);
+    let r : f64x4 = f64x4.fma(a);
+    return 0;
+}

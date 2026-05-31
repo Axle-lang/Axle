@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0001
+// A base -> subclass cast is a downcast. Sema rejects it with E0001
+// because there is no runtime type tag to validate the narrowing, so a
+// reinterpret could read memory the base instance never had. `Bird` is
+// the base; `Eagle` adds a field.
+
+class Bird {
+    public wings : i32;
+}
+
+class Eagle extends Bird {
+    public talons : i32;
+}
+
+fn main() : i32 {
+    let b : Bird = new Bird();
+    b.wings = 2;
+    let e : Eagle = b as Eagle;
+    return e.talons;
+}
