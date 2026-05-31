@@ -81,6 +81,84 @@ impl HirExpr {
         children.iter().all(|c| c.is_pure_arith_leaf())
     }
 
+    /// `true` iff evaluating `self` only **reads** memory (or touches
+    /// none at all) and performs no write, call, allocation, throw, or
+    /// other observable effect. A superset of [`Self::is_pure_arith_leaf`]
+    /// that additionally accepts field / index / deref / tuple reads.
+    ///
+    /// Drives `MemoryEffect::ReadOnly`: a function whose body is built
+    /// exclusively from read-only expressions earns LLVM `memory(read)`.
+    /// Conservative by construction — every variant outside the explicit
+    /// read-only whitelist answers `false`, so claiming read-only is a
+    /// sound over-approximation: the worst case is a missed optimisation
+    /// (the function stays `Unknown`), never a wrong attribute. A new
+    /// `HirExprKind` joining the enum trips the `wildcard_enum_match_arm`
+    /// deny-lint and defaults to "not provably read-only" until a
+    /// maintainer classifies it.
+    pub fn is_read_only_expr(&self) -> bool {
+        match &self.kind {
+            // Leaves with no memory access at all.
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::This => true,
+            // Memory reads — read-only iff the read sub-expressions are.
+            HirExprKind::Field(f) | HirExprKind::SafeField(f) => f.receiver.is_read_only_expr(),
+            HirExprKind::Index(i) => i.receiver.is_read_only_expr() && i.idx.is_read_only_expr(),
+            HirExprKind::Deref(inner) => inner.is_read_only_expr(),
+            HirExprKind::TupleAccess { base, .. } => base.is_read_only_expr(),
+            // Pure combinators over read-only operands.
+            HirExprKind::Unary(u) => u.operand.is_read_only_expr(),
+            HirExprKind::ArithBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
+            HirExprKind::CmpBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
+            HirExprKind::BitBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
+            HirExprKind::LogicBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
+            HirExprKind::Cast(c) => c.expr.is_read_only_expr(),
+            // Everything else may write / call / allocate / throw, or
+            // carries control flow this flat predicate does not track —
+            // listed explicitly so the deny-lint forces a decision when
+            // a new variant lands.
+            HirExprKind::Global(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Call(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::MallocArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::Block(_)
+            | HirExprKind::If(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Error => false,
+        }
+    }
+
     /// Children of a trivial-leaf expression that downstream
     /// transformations (`rewrite_params_in_place`,
     /// `renumber_in_place`, …) must recurse into.
