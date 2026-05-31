@@ -12,7 +12,7 @@ fn main() : i32 {
     let caught : i32 = 0;
     try {
         let v : i32 = at(l, 5)
-    } catch (IndexOutOfBoundsException e) {
+    } catch e : IndexOutOfBoundsException {
         caught = 1;
     }
     if (caught != 1)        { return 1; }

@@ -1,9 +1,8 @@
 // EXPECTED_EXIT: 7
-// BUG-4 regression: `break` inside `synchronized (lock) { ... }` must
-// release the lock before branching out of the loop. Otherwise the
-// second `synchronized (lock) { ... }` below would re-lock an already
-// held mutex and deadlock the program (axle_mutex_lock is
-// non-reentrant).
+// `break` inside `synchronized (lock) { ... }` releases the lock before
+// branching out of the loop. Otherwise the second `synchronized (lock)
+// { ... }` below would re-lock an already held mutex and deadlock the
+// program (axle_mutex_lock is non-reentrant).
 //
 // The test counts iterations up to the break, then re-acquires the
 // same lock to prove the unlock fired on the break path.

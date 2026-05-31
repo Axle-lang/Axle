@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0001
-// N-03 regression: shift count >= type width (32 here for i32) is
+// A shift count >= type width (32 here for i32) is
 // poison in LLVM. Sema rejects literal out-of-range shift counts so
 // the typo `1 << 32` doesn't silently produce undefined behaviour.
 fn main() : void {

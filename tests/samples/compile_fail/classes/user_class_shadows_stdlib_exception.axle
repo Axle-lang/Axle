@@ -16,5 +16,5 @@ class EOFException {
 }
 
 fn main() : void {
-    throw new EOFException(7);
+    throw EOFException(7);
 }

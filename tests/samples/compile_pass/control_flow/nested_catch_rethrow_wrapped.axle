@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// A catch handler that throws a different exception type, caught by an
+// outer try. `deep` throws `Inner`; `mid` catches it and rethrows a
+// `Outer` carrying a new message; `main`'s outer try catches `Outer`
+// and verifies the wrapped message survived the re-throw.
+exception Inner {}
+
+exception Outer {}
+
+fn deep() : void throws Inner {
+    throw Inner("inner")
+}
+
+fn mid() : void throws Outer {
+    try {
+        deep()
+    } catch e : Inner {
+        throw Outer("wrapped")
+    }
+}
+
+fn main() : i32 {
+    try {
+        mid()
+    } catch e : Outer {
+        if (!e.message.equals("wrapped")) { return 1; }
+        return 0;
+    }
+    return 2;  // unreachable: Outer must be caught above
+}

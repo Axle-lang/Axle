@@ -5,9 +5,8 @@
 // escape analysis promotes it to arena (or stack if profitable),
 // and `emit_arena_reset_if_used` runs at function exit.
 //
-// `cargo test` only verifies that the pipeline accepts the shape +
-// the program exits 0; real "no leak" verification needs the
-// valgrind harness still parked in §2.11 of the test-coverage audit.
+// This sample verifies that the pipeline accepts the shape and the
+// program exits 0.
 
 class Box {
     n: i32,

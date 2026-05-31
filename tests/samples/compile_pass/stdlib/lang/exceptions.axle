@@ -4,23 +4,21 @@
 // sema rule); the same flow works with the stdlib's checked
 // `IOException` family.
 
-class MyError extends Exception {
-    constructor() { }
-}
+exception MyError {}
 
 fn raise_user() : void {
-    throw new MyError()
+    throw MyError("MyError")
 }
 
 fn raise_io() : void throws IOException {
-    throw new IOException()
+    throw IOException("IOException")
 }
 
 fn main() : i32 {
     let caught_user : i32 = 0;
     try {
         raise_user()
-    } catch (MyError e) {
+    } catch e : MyError {
         caught_user = 1;
     }
     if (caught_user != 1) { return 1; }
@@ -28,7 +26,7 @@ fn main() : i32 {
     let caught_io : i32 = 0;
     try {
         raise_io()
-    } catch (IOException e) {
+    } catch e : IOException {
         caught_io = 1;
     }
     if (caught_io != 1) { return 2; }

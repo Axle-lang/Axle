@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0005
+// A checked `throw` inside `finally` is NOT covered by the enclosing
+// try's own catch clause — the finally runs outside the protected
+// region. With no outer handler and no `throws` on `main`, the
+// checked exception escapes unhandled.
+fn risky() : void throws IOException {
+    throw IOException("IOException")
+}
+
+fn main() : i32 {
+    try {
+        Console.println("body")
+    } catch e : Exception {
+        Console.println("caught")
+    } finally {
+        risky()
+    }
+    return 0;
+}

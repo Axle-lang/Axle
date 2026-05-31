@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 47
+// `finally` runs even when the try body `return`s. `run` returns 5,
+// but its `finally` first mutates the heap `Box` to 42. `main` reads
+// both after the call → 42 + 5 = 47. Were the `finally` skipped on
+// the return path, `b.value` would still be 0 and the exit would be 5.
+class Box {
+    value: i32,
+
+    constructor() {
+        this.value = 0;
+    }
+}
+
+fn run(b : Box) : i32 {
+    try {
+        return 5;
+    } finally {
+        b.value = 42;
+    }
+}
+
+fn main() : i32 {
+    let b = new Box();
+    let r : i32 = run(b);
+    return b.value + r;
+}

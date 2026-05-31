@@ -1,8 +1,8 @@
 // EXPECTED_EXIT: 5
-// BUG-4 regression: `continue` inside `synchronized (lock) { ... }`
-// must release the lock before branching back to the loop header.
-// Without the cleanup the second iteration would deadlock when it
-// hits the same `synchronized (lock)` again.
+// `continue` inside `synchronized (lock) { ... }` releases the lock
+// before branching back to the loop header. Without the cleanup the
+// second iteration would deadlock when it hits the same
+// `synchronized (lock)` again.
 
 class Guard {
     tag: i32,

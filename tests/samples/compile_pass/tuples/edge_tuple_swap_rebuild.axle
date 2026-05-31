@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// Read both elements of a tuple and rebuild a fresh tuple with the
+// positions swapped. Exercises element reads (`t.0` / `t.1`) feeding a
+// new tuple literal, then reads back the swapped positions.
+fn main() : i32 {
+    let t : (i32, i32) = (3, 8);
+    let swapped : (i32, i32) = (t.1, t.0);
+    if (swapped.0 != 8) { exit(101); }
+    if (swapped.1 != 3) { exit(102); }
+
+    // Original is unchanged by the rebuild.
+    if (t.0 != 3) { exit(103); }
+    if (t.1 != 8) { exit(104); }
+    return 0;
+}

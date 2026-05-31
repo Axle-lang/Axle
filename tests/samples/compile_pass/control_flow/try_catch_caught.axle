@@ -5,27 +5,23 @@
 // try body still abort. This sample exercises the direct-throw
 // path so the catch handler runs.
 //
-// `class XYZ extends Exception { ... }` inheritance from the stdlib
-// base class works for direct throws (this sample). Throws from
-// *inside a constructor body* of such a class are still pending —
-// see `pending_features/codegen_incomplete/try_catch_ctor_throw.axle`.
-// Each user exception still declares its own `code` / `message`
-// fields (field inheritance is not wired yet).
-class MyError extends Exception {
-    code: i32,
-    message: string,
-
-    constructor(c: i32, m: string) {
-        this.code = c;
-        this.message = m;
+// `exception MyError { … }` desugars to a class deriving the stdlib
+// `Exception`; direct throws of it work (this sample). Throws from
+// *inside a constructor body* are still pending — see
+// `pending_features/codegen_incomplete/try_catch_ctor_throw.axle`.
+exception MyError {
+    ctx: string;
+    constructor(message: string, ctx: string) {
+        super(message);
+        this.ctx = ctx;
     }
 }
 
 fn main() : i32 {
     let result : i32 = 0;
     try {
-        throw new MyError(7, "boom")
-    } catch (MyError e) {
+        throw MyError("boom", "ctx")
+    } catch e : MyError {
         result = 7
     }
     return result;

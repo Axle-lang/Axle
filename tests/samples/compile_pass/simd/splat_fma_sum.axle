@@ -1,4 +1,4 @@
-// SIMD vector method surface — Commit 1 coverage.
+// SIMD vector method surface coverage.
 //
 // Exercises:
 //   - `f64x4.splat(0.0)` (broadcast scalar)

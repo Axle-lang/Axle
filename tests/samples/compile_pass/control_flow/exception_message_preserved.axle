@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// Regression: a thrown exception's `message` must reach the catch
+// handler. Covers both paths that were broken:
+//   - a user exception whose ctor forwards via `super(message)`
+//     (the ctor must link and store the message), and
+//   - a stdlib exception propagated across a function call (the
+//     runtime native-throw path must carry the real message, not "").
+exception MyError {
+    constructor(message: string) {
+        super(message);
+    }
+}
+
+fn raiseUser() : void throws MyError {
+    throw MyError("user-boom")
+}
+
+fn raiseStdlib() : void throws IOException {
+    throw IOException("io-boom")
+}
+
+fn main() : i32 {
+    try {
+        raiseUser()
+    } catch e : MyError {
+        if (!e.message.equals("user-boom")) { return 1; }
+    }
+    try {
+        raiseStdlib()
+    } catch e : IOException {
+        if (!e.message.equals("io-boom")) { return 2; }
+    }
+    return 0;
+}

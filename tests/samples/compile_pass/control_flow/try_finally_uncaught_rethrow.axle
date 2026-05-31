@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 110
+// `finally` runs on the rethrow path. The inner `catch e : ErrA` does
+// not match the thrown `ErrB`, so the inner `finally` fires (+10) as
+// the dispatch chain falls through to the rethrow tail, then the
+// exception propagates to the outer `catch e : ErrB` (+100) → 110.
+exception ErrA {}
+
+exception ErrB {}
+
+fn main() : i32 {
+    let x : i32 = 0;
+    try {
+        try {
+            throw ErrB("ErrB")
+        } catch e : ErrA {
+            x = 1;
+        } finally {
+            x = x + 10;
+        }
+    } catch e : ErrB {
+        x = x + 100;
+    }
+    return x;
+}

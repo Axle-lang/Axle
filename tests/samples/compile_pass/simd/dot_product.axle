@@ -1,9 +1,8 @@
-// SIMD dot product — Commit 3 end-to-end check.
+// SIMD dot product end-to-end check.
 //
 // Demonstrates the full surface (Splat, Load, Fma, Sum, vec arith)
-// computing the inner product of two f64[8] vectors via one 4-lane
-// chunk + a scalar tail. Mirrors the spec sample at
-// `.claude/audit/axle_simd_spec.md:108-132`.
+// computing the inner product of two f64[8] vectors via two 4-lane
+// chunks.
 fn main() : i32 {
     let a : f64[8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
     let b : f64[8] = [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0];

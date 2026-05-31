@@ -1,27 +1,19 @@
-// `defer` must fire before a runtime `throw` aborts.
+// `defer` fires before a runtime `throw` aborts.
 //
-// `throw` outside a try-scope used to skip `flush_pending_defers`
-// + `emit_arena_reset_if_used` (the cleanup_stack was walked but
-// not the defer_stack). A `defer free(p);` followed by a `throw`
-// silently leaked because the runtime call never returned and
-// the defers never fired.
+// A `throw` outside a try-scope flushes the defer_stack (and runs
+// `emit_arena_reset_if_used`) before the runtime call, so a
+// `defer free(p);` followed by a `throw` still runs its defers.
 //
 // This sample exercises the abort path: no enclosing try, so the
-// throw goes through `__axle_throw`. The fix in
-// `exceptions::throw_stmt` adds the missing flush before the
-// runtime call; the codegen test below grep's the emitted IR for
-// that ordering.
+// throw goes through `__axle_throw`. `exceptions::throw_stmt` flushes
+// pending defers before the runtime call; the codegen test below
+// checks the emitted IR for that ordering.
 
-class FatalError extends Exception {
-    code: i32,
-    constructor(c: i32) {
-        this.code = c;
-    }
-}
+exception FatalError {}
 
 fn boom() : void {
     defer Console.println("deferred-cleanup")
-    throw new FatalError(42)
+    throw FatalError("FatalError")
 }
 
 fn main() : void {

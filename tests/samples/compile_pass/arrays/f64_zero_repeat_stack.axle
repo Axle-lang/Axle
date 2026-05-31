@@ -1,10 +1,7 @@
-// Regression: `f64[N] = f64[N]` with N small enough to route through
-// the StackAlloca tier. Previously failed at codegen with
-// `array_repeat: sema picked StackAlloca but the lowered fill is not
-// byte-replicable` because sema's `byte_replicable_fill_byte`
-// accepted float-zero (`+0.0`'s bit pattern is all-zero, so byte
-// 0x00) but codegen's mirror rejected every float. The two are now
-// in lockstep.
+// `f64[N] = f64[N]` with N small enough to route through the
+// StackAlloca tier. Float-zero is byte-replicable (`+0.0`'s bit pattern
+// is all-zero, so byte 0x00), and sema's `byte_replicable_fill_byte`
+// and codegen agree on that, so the stack fill lowers correctly.
 use std::numeric::math::truncToInt;
 
 fn main() : i32 {

@@ -4,7 +4,7 @@
 // checked exception escape unhandled.
 
 fn read_it() : void throws IOException {
-    throw new IOException()
+    throw IOException("IOException")
 }
 
 fn main() : i32 {

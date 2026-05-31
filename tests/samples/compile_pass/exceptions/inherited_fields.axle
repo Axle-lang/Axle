@@ -1,9 +1,9 @@
 // Regression test: a class with no own fields can access and write
 // fields inherited from its immediate base class.
 //
-// Before S1-13 this failed at sema with "field not found" on `s.code`
-// and `s.text`. After the fix, empty-body subclasses carry the base
-// field layout so derived constructors and callers can access them.
+// Empty-body subclasses carry the base field layout, so derived
+// constructors and callers can access the inherited fields (here
+// `s.code` / `s.text`).
 
 class Message {
     code: i32,

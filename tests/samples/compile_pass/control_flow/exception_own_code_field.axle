@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// New exception model: the base `Exception` carries only `message`; a
+// `code` (or any other channel) is a field the subclass declares for
+// itself. `HttpError` adds its own `code` on top of the inherited
+// `message`, so its layout is `[message, code]` — `super(message)`
+// writes the inherited slot, `this.code = code` the own slot, and the
+// catch handler reads both back at their distinct offsets.
+exception HttpError {
+    code: i32,
+    constructor(message: string, code: i32) {
+        super(message);
+        this.code = code;
+    }
+}
+
+fn notFound() : void throws HttpError {
+    throw HttpError("not found", 404)
+}
+
+fn main() : i32 {
+    try {
+        notFound()
+    } catch e : HttpError {
+        if (!e.message.equals("not found")) { return 1; }
+        if (e.code != 404) { return 2; }
+    }
+    return 0;
+}

@@ -1,21 +1,14 @@
 // EXPECTED_EXIT: 0
-// Regression test for BUG-SEMA-24.
-//
-// Before the fix, any integer literal was typed I32 regardless of
-// the declaration's target type. `let n : i64 = 600_851_475_143;`
-// produced `HirExpr { ty: I32, kind: IntLiteral(600_851_475_143) }`.
-// Codegen emitted `i32 600_851_475_143` which wraps to 3_851_020_999
-// before being sign-extended to i64 — so the stored value was
-// silently wrong.
-//
-// After: `int_literal_with_target` picks the type from
+// An integer literal is typed from its declaration's target type.
+// `int_literal_with_target` picks the type from
 //   1. the target type if it's a sized integer (I8/I16/I32/I64),
 //   2. else I64 when the value exceeds i32 range,
 //   3. else I32.
-// `var_decl` threads the declared type through.
+// `var_decl` threads the declared type through, so
+// `let n : i64 = 600_851_475_143;` is typed I64 and not truncated.
 //
-// 600_851_475_143 stored as i64 and compared to itself must hit
-// the `return 0` branch.
+// 600_851_475_143 stored as i64 and compared to itself hits the
+// `return 0` branch.
 
 fn main() : i32 {
     let n : i64 = 600851475143;

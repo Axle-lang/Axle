@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0016
+// A 2-element tuple has positions `.0` and `.1` only. `t.5` names a
+// position past the tuple's arity, so sema rejects the access instead
+// of reading past the aggregate.
+fn main() : i32 {
+    let t : (i32, i32) = (1, 2);
+    return t.5;
+}

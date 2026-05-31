@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 7
-// B-CG-12 regression: struct literal with missing fields must
-// zero-initialise the alloca, so the unspecified field reads as 0
-// instead of indeterminate stack memory.
+// A struct literal with missing fields zero-initialises the alloca, so
+// the unspecified field reads as 0 instead of indeterminate stack
+// memory.
 
 struct Pair {
     a: i32,

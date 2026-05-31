@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 23
+// `finally` runs on the normal-return path AND the exception path. Each
+// `step` call adds 10 to the shared `Box` from its `finally`, regardless
+// of how the try body exits. First call returns normally (b.value → 10),
+// second call throws and the finally still fires (b.value → 20) before
+// the exception reaches main's catch.
+//   b.value (20) + r1 (1) + r2 (2) = 23.
+exception Boom {}
+
+class Box {
+    value: i32,
+    constructor() { this.value = 0; }
+}
+
+fn step(b : Box, doThrow : boolean) : i32 throws Boom {
+    try {
+        if (doThrow) { throw Boom("boom") }
+        return 1;
+    } finally {
+        b.value = b.value + 10;
+    }
+}
+
+fn main() : i32 {
+    let b = new Box();
+    let r1 : i32 = step(b, false);   // normal: returns 1, finally → b.value = 10
+    let r2 : i32 = 0;
+    try {
+        let x : i32 = step(b, true); // throws: finally → b.value = 20
+    } catch e : Boom {
+        r2 = 2;
+    }
+    return b.value + r1 + r2;
+}

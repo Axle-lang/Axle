@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 5
+// An exception constructor forwards to its base with a `super(...)`
+// statement — the first statement of the derived constructor. It calls
+// the base `AppError` constructor (setting `message`); the derived
+// `ConfigError` then sets its own `line` field. Throwing the derived
+// type is caught by `catch e : AppError` through the subclass closure.
+exception AppError {
+    constructor(message: string) {
+        super(message);
+    }
+}
+
+exception ConfigError extends AppError {
+    line: i32,
+    constructor(line: i32, message: string) {
+        super(message);
+        this.line = line;
+    }
+    fn isFatal() : boolean { return this.line > 100; }
+}
+
+fn main() : i32 {
+    let r : i32 = 0;
+    try {
+        throw ConfigError(3, "bad config")
+    } catch e : AppError {
+        r = 5
+    }
+    return r;
+}

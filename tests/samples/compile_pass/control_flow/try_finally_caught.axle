@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 15
+// `finally` runs after a caught exception's handler completes: the
+// throw is caught (x = 5), then the `finally` adds 10 → 15.
+exception Boom {}
+
+fn main() : i32 {
+    let x : i32 = 0;
+    try {
+        throw Boom("Boom")
+    } catch e : Boom {
+        x = 5;
+    } finally {
+        x = x + 10;
+    }
+    return x;
+}
