@@ -102,8 +102,26 @@ fn annotate_stmt(stmt: &mut HirStmt) {
         HirStmtKind::Synchronized(s) => annotate_block(&mut s.body),
         HirStmtKind::Block(b) => annotate_block(b),
         HirStmtKind::Defer(inner) => annotate_stmt(inner),
-        // Leaf / non-loop-bearing variants.
-        _ => {}
+        // Leaf / non-loop-bearing variants — nothing to annotate.
+        // Enumerated explicitly (no wildcard) so a new `HirStmtKind`
+        // that could host a loop forces a descent decision here.
+        HirStmtKind::VariableDecl(_)
+        | HirStmtKind::Expression(_)
+        | HirStmtKind::Return(_)
+        | HirStmtKind::Break
+        | HirStmtKind::Continue
+        | HirStmtKind::Throw(_)
+        | HirStmtKind::Free(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::Unset(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => {}
     }
 }
 
@@ -147,7 +165,23 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
         | HirStmtKind::ForLoop(_)
         | HirStmtKind::ForOf(_)
         | HirStmtKind::ForIn(_) => false,
-        // Leaves.
-        _ => false,
+        // Leaves — cannot reach a `continue`. Enumerated explicitly
+        // (no wildcard) so a new `HirStmtKind` forces a decision here.
+        HirStmtKind::VariableDecl(_)
+        | HirStmtKind::Expression(_)
+        | HirStmtKind::Return(_)
+        | HirStmtKind::Break
+        | HirStmtKind::Throw(_)
+        | HirStmtKind::Free(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::Unset(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => false,
     }
 }

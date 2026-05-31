@@ -75,13 +75,33 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
                     scan_block(&c.body, out);
                 }
             }
-            // Other statement kinds (Expression / Decl / Assign /
-            // Throw / Break / Continue / Switch / Synchronized /
-            // Defer / NestedItem / Use / ForLoop / TryResources)
-            // either don't carry a sub-block we'd recurse into,
-            // or their pattern of return-eligibility is covered by
-            // the generic walker the TCE rewriter will introduce.
-            _ => {}
+            // The remaining statement kinds carry no return-of-call
+            // this conservative pass tags. Enumerated explicitly (no
+            // wildcard) so adding a `HirStmtKind` breaks compilation
+            // here instead of silently dropping a tail-call site.
+            HirStmtKind::Return(None)
+            | HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::Switch(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryResources(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Unset(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => {}
         }
     }
 }

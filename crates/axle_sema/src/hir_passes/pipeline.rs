@@ -11,40 +11,22 @@ use super::{
 };
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical
-/// preset is [`TransformsToggle::for_opt_level`].
-// Several toggles are read only by the `run` dispatch in this
-// module; tightening the struct to `pub(crate)` makes the dead-code
-// pass flag the as-yet-unwired knobs (cse, licm, reassoc, ...). They
-// are intentionally kept as the configuration surface so a future
-// pass implementation only needs to flip a field — not extend the
-// struct again. Permit the dead fields on the whole struct.
-#[allow(dead_code)]
+/// preset is [`TransformsToggle::for_opt_level`]. Each field gates one
+/// transform in [`run_pre_check`] / [`run_post_check`] — a new pass
+/// lights up by adding its field here and a slot there.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TransformsToggle {
     // Phase A — scalar simplifications
     pub const_fold: bool,
-    pub const_propagate: bool,
     pub peephole: bool,
 
     // Phase B — allocation & inlining
     pub escape_promote: bool,
     pub inline_trivial: bool,
-    pub inline_size_based: bool,
 
     // Phase C — elimination & restructuring
     pub dce: bool,
     pub strength_reduce: bool,
-    pub reassoc: bool,
-    pub cse: bool,
-    pub licm: bool,
-
-    // Phase D — analyses-driven elimination
-    pub bounds_check_elim: bool,
-    pub null_check_elim: bool,
-    pub refcount_elision: bool,
-
-    // Phase E — control-flow
-    pub tail_call_elim: bool,
 
     // Phase F — final annotations
     pub slot_class: bool,
@@ -68,9 +50,10 @@ pub(crate) struct TransformsToggle {
 }
 
 impl TransformsToggle {
-    /// Per-opt-level preset. Only flags whose pass is implemented
-    /// today flip to `true`; the rest stay `false` until later
-    /// phases ship the matching transform module.
+    /// Per-opt-level preset enabling every transform whose pass
+    /// exists. Levels 1–3 currently match level 0 — the build runs
+    /// the same HIR transforms at every level and leaves the LLVM-IR
+    /// opt level to codegen.
     pub(crate) fn for_opt_level(level: u8) -> Self {
         match level {
             0 => Self {
@@ -83,7 +66,6 @@ impl TransformsToggle {
                 dce: true,
                 uninit_alloc: true,
                 monotonic_break: true,
-                ..Self::default()
             },
             1..=3 => Self::for_opt_level(0),
             _ => Self::for_opt_level(3),
@@ -104,14 +86,8 @@ pub(crate) enum DiagnosticToggle {
 }
 
 /// Top-level pipeline configuration consumed by [`run`].
-// `opt_level` is documented for future opt-driven decisions; the
-// per-toggle subset that's wired today reads from `transforms`.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PipelineConfig {
-    /// Optimisation level (0 → 3). Higher levels imply lower-level
-    /// togglesets via `for_opt_level`.
-    pub opt_level: u8,
     /// Per-pass on/off table. Pre-fill with `for_opt_level` then
     /// override individual flags as needed.
     pub transforms: TransformsToggle,
@@ -123,7 +99,6 @@ impl PipelineConfig {
     /// Default for a CLI / codegen build at the given opt level.
     pub(crate) fn for_opt_level(level: u8) -> Self {
         Self {
-            opt_level: level,
             transforms: TransformsToggle::for_opt_level(level),
             diagnostics: DiagnosticToggle::All,
         }
@@ -191,7 +166,6 @@ pub(crate) fn run_pre_check(program: &mut HirProgram, config: &PipelineConfig) {
         // canonicalisation pass.
         array_idioms::run(program);
     }
-    // const_propagate — P3.x.
 
     // Phase B (allocation half) — escape promotion. The inliner
     // moves to `run_post_check` because its substituted bodies must
@@ -201,10 +175,9 @@ pub(crate) fn run_pre_check(program: &mut HirProgram, config: &PipelineConfig) {
     }
 }
 
-/// Phase B (inlining) + Phase C/D/E/F — runs **after** the blocking
-/// sema checks. Today: `inline_trivial` + `slot_class`. P3.x lights
-/// up DCE / CSE / LICM / strength-reduce / bounds-check-elim /
-/// null-check-elim / refcount-elision / tail-call-elim here.
+/// Phase B (inlining) + Phase C/F — runs **after** the blocking sema
+/// checks: `inline_trivial`, `strength_reduce`, `dce`, `uninit_alloc`,
+/// `monotonic_break`, then the `slot_class` annotator.
 pub(crate) fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) {
     let t = &config.transforms;
 
@@ -237,13 +210,6 @@ pub(crate) fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) 
         // iterations after the flag flips (~85 ms on Mandelbrot).
         monotonic_break::run(program);
     }
-    // reassoc, cse, licm — P3.x.
-
-    // Phase D — analyses-driven elimination.
-    // bounds_check_elim, null_check_elim, refcount_elision (TBD).
-
-    // Phase E — control-flow.
-    // tail_call_elim (TBD).
 
     // Phase F — final annotations.
     if t.slot_class {
@@ -262,17 +228,6 @@ mod tests {
         assert!(t.escape_promote);
         assert!(t.inline_trivial);
         assert!(t.slot_class);
-    }
-
-    #[test]
-    fn for_opt_level_zero_keeps_unimplemented_off() {
-        let t = TransformsToggle::for_opt_level(0);
-        assert!(!t.cse);
-        assert!(!t.licm);
-        assert!(!t.bounds_check_elim);
-        assert!(!t.null_check_elim);
-        assert!(!t.refcount_elision);
-        assert!(!t.tail_call_elim);
     }
 
     #[test]

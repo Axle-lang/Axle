@@ -105,7 +105,29 @@ fn stmt_terminates(stmt: &HirStmt) -> bool {
         // tail-expression — the implicit return — lives in
         // `HirBlock::result`, not in the statement list.
         HirStmtKind::Expression(_) => false,
-        _ => false,
+        // None of these terminate the function on their own. A loop
+        // with a normal exit condition can fall through, so `ForOf` /
+        // `ForIn` are non-terminating here. Enumerated explicitly (no
+        // wildcard) so a new `HirStmtKind` forces a decision here.
+        HirStmtKind::VariableDecl(_)
+        | HirStmtKind::ForOf(_)
+        | HirStmtKind::ForIn(_)
+        | HirStmtKind::Break
+        | HirStmtKind::Continue
+        | HirStmtKind::TryResources(_)
+        | HirStmtKind::Synchronized(_)
+        | HirStmtKind::Defer(_)
+        | HirStmtKind::Free(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::Unset(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => false,
     }
 }
 
@@ -153,7 +175,23 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
         | HirStmtKind::ForLoop(_)
         | HirStmtKind::ForOf(_)
         | HirStmtKind::ForIn(_) => false,
-        _ => false,
+        // Cannot reach a `break` that targets this loop. Enumerated
+        // explicitly (no wildcard) so a new `HirStmtKind` forces a
+        // decision here.
+        HirStmtKind::Return(None)
+        | HirStmtKind::Continue
+        | HirStmtKind::Throw(_)
+        | HirStmtKind::Free(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::Unset(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => false,
     }
 }
 

@@ -86,7 +86,26 @@ fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>, written: &mut HashSet<u
         HirStmtKind::Return(Some(e)) => collect_expr(e, indexed, written),
         HirStmtKind::Throw(t) => collect_expr(&t.value, indexed, written),
         HirStmtKind::Free(e) => collect_expr(e, indexed, written),
-        _ => {}
+        // No indexed read this detector tracks, or a sub-tree it does
+        // not descend into. Enumerated explicitly (no wildcard) so a
+        // new `HirStmtKind` forces a decision here.
+        HirStmtKind::Return(None)
+        | HirStmtKind::Break
+        | HirStmtKind::Continue
+        | HirStmtKind::Unset(_)
+        | HirStmtKind::TryCatch(_)
+        | HirStmtKind::TryResources(_)
+        | HirStmtKind::Synchronized(_)
+        | HirStmtKind::Defer(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => {}
     }
 }
 

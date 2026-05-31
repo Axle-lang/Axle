@@ -23,7 +23,7 @@ pub(super) fn check_readable(t: &mut Tracker<'_>, key: BindingKey, span: Span, s
         return;
     };
     match s {
-        BindingState::LiveOwned | BindingState::LiveBorrow | BindingState::LiveShared => {}
+        BindingState::LiveOwned | BindingState::LiveBorrow => {}
         BindingState::Consumed { .. } => {
             let name = t.name_of(key);
             t.errors.push(SemanticError::use_after_consume(&name, span));
@@ -77,7 +77,7 @@ pub(super) fn apply_call_consume(
                 let name = t.name_of(key);
                 t.errors.push(SemanticError::use_after_consume(&name, span));
             }
-            Some(BindingState::LiveOwned) | Some(BindingState::LiveShared) => {
+            Some(BindingState::LiveOwned) => {
                 state.set(key, BindingState::Consumed { at: span });
             }
             // Already error-flagged above — leave the state alone so we

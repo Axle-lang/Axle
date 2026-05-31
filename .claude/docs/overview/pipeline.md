@@ -84,6 +84,7 @@ The `tools/check_*.sh` family validates each invariant in CI:
 | `check_file_lengths.sh` | Every production file ≤ 450 non-test lines |
 | `check_no_hir_walker_in_codegen.sh` | Codegen has no `fn(&HirExpr/Block/Stmt) -> bool/Option/u64/u32/usize/String` — fact extraction belongs in sema |
 | `check_no_kind_match_outside_dispatcher.sh` | `match &expr.kind` / `matches!(&_.kind, …)` only inside the declared dispatchers and variant-unpackers |
+| `check_no_hir_stmt_walk_wildcard.sh` | A hand-rolled HIR statement walk (a `match …kind` covering ≥3 loop variants) outside an `impl HirVisit*` carries no wildcard arm — every `HirStmtKind` is enumerated so a new variant breaks the build instead of being silently skipped |
 | `check_no_state_mirror_in_emit_state.sh` | `EmitState` cannot re-introduce HashMap mirrors of fields already stamped on `HirLocal` (`nonneg_locals`, `heap_buf_sizes`, `local_slot_classes`, `owned_ffi_string_locals`) |
 | `check_no_inline_threshold.sh` | Compiler thresholds (`*_THRESHOLD` / `*_MAX_BYTES` / `*_MIN_BYTES`) live in `axle_common::limits` only |
 | `check_no_unwrap.sh` | Production sema/codegen path has no bare `.unwrap()` outside `#[cfg(test)]` |

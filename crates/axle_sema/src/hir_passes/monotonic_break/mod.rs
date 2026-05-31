@@ -147,7 +147,31 @@ fn walk_hir_block_recursing(rw: &mut Rewriter<'_>, stmt: &mut HirStmt) {
             }
         }
         HirStmtKind::Block(b) => walk_hir_block_mut(rw, b),
-        _ => {}
+        // Leaf / non-recursed variants. Enumerated explicitly (no
+        // wildcard) so a new loop-bearing `HirStmtKind` forces a
+        // descent decision here.
+        HirStmtKind::VariableDecl(_)
+        | HirStmtKind::Expression(_)
+        | HirStmtKind::Return(_)
+        | HirStmtKind::Switch(_)
+        | HirStmtKind::Break
+        | HirStmtKind::Continue
+        | HirStmtKind::Throw(_)
+        | HirStmtKind::TryCatch(_)
+        | HirStmtKind::TryResources(_)
+        | HirStmtKind::Synchronized(_)
+        | HirStmtKind::Defer(_)
+        | HirStmtKind::Free(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::Unset(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => {}
     }
 }
 

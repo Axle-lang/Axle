@@ -290,6 +290,20 @@ pub(crate) struct SignatureTable {
     pub class_method_decl_fids: HashMap<TypeId, Vec<axle_hir::FunctionId>>,
 }
 
+impl SignatureTable {
+    /// The overload list registered for `method` on `class`, or
+    /// `None` when the class declares no method of that name. Callers
+    /// walk the inheritance chain via [`axle_hir::HirProgram::base_chain`]
+    /// and query each class in turn instead of indexing the nested
+    /// maps inline.
+    pub(crate) fn method_overloads(&self, class: TypeId, method: &str) -> Option<&[MethodEntry]> {
+        self.method_tables
+            .get(&class)?
+            .get(method)
+            .map(Vec::as_slice)
+    }
+}
+
 /// Façade combining [`IdTable`] (phase 1) and [`SignatureTable`]
 /// (phase 2) — kept so existing call sites that reach
 /// `ctx.naming.<field>` continue to compile. New code should consume

@@ -116,7 +116,27 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
             }
         }
         HirStmtKind::Synchronized(s) => annotate_block(&mut s.body, visible),
-        _ => {}
+        // No loop payload to stamp here, or a sub-tree this pass does
+        // not descend into. Enumerated explicitly (no wildcard) so a
+        // new loop-bearing `HirStmtKind` forces a decision here.
+        HirStmtKind::Expression(_)
+        | HirStmtKind::Return(_)
+        | HirStmtKind::Break
+        | HirStmtKind::Continue
+        | HirStmtKind::Throw(_)
+        | HirStmtKind::TryResources(_)
+        | HirStmtKind::Defer(_)
+        | HirStmtKind::Free(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::Unset(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => {}
     }
 }
 

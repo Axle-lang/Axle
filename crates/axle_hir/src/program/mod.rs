@@ -330,14 +330,10 @@ impl HirProgram {
                 return None;
             }
             depth += 1;
-            cur = match self.type_def(next) {
-                HirTypeDef::Class { base: Some(b), .. } => Some(*b),
-                HirTypeDef::Class { base: None, .. }
-                | HirTypeDef::Struct { .. }
-                | HirTypeDef::Interface { .. }
-                | HirTypeDef::Enum { .. }
-                | HirTypeDef::Alias { .. } => None,
-            };
+            // `class_base` resolves the parent via a bounds-checked
+            // lookup, so a stray / unregistered `TypeId` ends the
+            // chain instead of panicking.
+            cur = self.class_base(next);
             Some(next)
         })
     }

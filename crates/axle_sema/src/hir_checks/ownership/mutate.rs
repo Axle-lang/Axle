@@ -7,7 +7,7 @@
 use crate::error::SemanticError;
 use crate::hir_builder::util::root_binding::{root_binding_of_lvalue, RootBinding};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction};
+use axle_hir::{HirExpr, HirFunction};
 use std::collections::HashSet;
 
 /// Walk one function body and emit E0281 for every `mut<T>`
@@ -34,13 +34,7 @@ struct MutationTracker {
 
 impl HirVisit for MutationTracker {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        let target = match &expr.kind {
-            HirExprKind::Assign(a) => Some(&a.target),
-            HirExprKind::Compound(c) => Some(&c.target),
-            HirExprKind::IncDec(d) => Some(&d.target),
-            _ => None,
-        };
-        if let Some(lv) = target {
+        if let Some(lv) = expr.lvalue_write_target() {
             // E0281 is parameter-only; ignore root bindings that
             // bottom out on a `Local`.
             if let Some(RootBinding::Param(root)) = root_binding_of_lvalue(lv) {

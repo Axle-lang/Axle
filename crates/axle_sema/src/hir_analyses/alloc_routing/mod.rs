@@ -137,10 +137,9 @@ fn visit_expr(expr: &mut HirExpr) {
     // Stamp at this node (no child borrow yet), then recurse.
     match &mut expr.kind {
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => {
-            // Stdlib FFI-handle classes are handled by codegen
-            // before any malloc/calloc path — leave the default
-            // here, codegen short-circuits. A follow-up sprint can
-            // promote that dispatch decision too.
+            // Stdlib FFI-handle classes are short-circuited by codegen
+            // before any malloc/calloc path, so the libc strategy here
+            // is the correct default for every other heap/stack alloc.
             a.strategy = HirAllocStrategy::LibcMalloc;
         }
         HirExprKind::SharedAlloc(a) => {

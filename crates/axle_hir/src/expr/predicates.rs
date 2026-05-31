@@ -3,7 +3,7 @@
 //! match arms that decide "is this a literal / pure leaf / trivial
 //! sub-tree" live in one place.
 
-use super::{HirExpr, HirExprKind};
+use super::{HirExpr, HirExprKind, HirLValue};
 
 impl HirExpr {
     /// The `i64` payload when `self` is an `IntLiteral`, else `None`.
@@ -13,6 +13,23 @@ impl HirExpr {
     pub fn as_int_literal(&self) -> Option<i64> {
         if let HirExprKind::IntLiteral(v) = &self.kind {
             Some(*v)
+        } else {
+            None
+        }
+    }
+
+    /// The lvalue written by `self` when it is an assignment-shaped
+    /// expression — `Assign`, `Compound`, or `IncDec`; `None` for any
+    /// other expression. Canonical accessor so write-tracking passes
+    /// (ownership, slot-class, escape, …) don't each re-match the
+    /// three mutation variants to reach the target.
+    pub fn lvalue_write_target(&self) -> Option<&HirLValue> {
+        if let HirExprKind::Assign(a) = &self.kind {
+            Some(&a.target)
+        } else if let HirExprKind::Compound(c) = &self.kind {
+            Some(&c.target)
+        } else if let HirExprKind::IncDec(d) = &self.kind {
+            Some(&d.target)
         } else {
             None
         }
@@ -204,5 +221,64 @@ impl HirExpr {
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::Error => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ty::HirType;
+    use crate::{HirAssignExpr, HirNodeId, LocalId, ParamId};
+    use axle_diagnostics::Span;
+
+    fn assign_to_local(id: u32) -> HirExpr {
+        let value = Box::new(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(7),
+        ));
+        HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(id)),
+                value,
+            }),
+        )
+    }
+
+    #[test]
+    fn test_lvalue_write_target_assign_returns_target() {
+        let e = assign_to_local(2);
+        assert_eq!(
+            e.lvalue_write_target().and_then(HirLValue::as_local),
+            Some(LocalId::new(2))
+        );
+    }
+
+    #[test]
+    fn test_lvalue_write_target_non_write_returns_none() {
+        let e = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(1),
+        );
+        assert!(e.lvalue_write_target().is_none());
+    }
+
+    #[test]
+    fn test_as_local_local_returns_id() {
+        assert_eq!(
+            HirLValue::Local(LocalId::new(5)).as_local(),
+            Some(LocalId::new(5))
+        );
+    }
+
+    #[test]
+    fn test_as_local_param_returns_none() {
+        assert!(HirLValue::Param(ParamId::new(0)).as_local().is_none());
     }
 }

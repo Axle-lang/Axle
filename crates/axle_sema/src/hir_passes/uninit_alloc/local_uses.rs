@@ -30,8 +30,8 @@ impl HirVisit for LocalUseFinder {
         if self.found {
             return;
         }
-        if let HirLValue::Local(id) = lvalue {
-            if *id == self.target {
+        if let Some(id) = lvalue.as_local() {
+            if id == self.target {
                 self.found = true;
                 return;
             }

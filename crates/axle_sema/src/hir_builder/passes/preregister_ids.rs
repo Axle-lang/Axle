@@ -269,7 +269,10 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
             Some(axle_ast::AxleType::Inferred) | None => axle_hir::HirType::Unit,
             Some(t) => types::resolve_type(ctx, t, span),
         };
-        let id = axle_hir::GlobalId::new(ctx.program.globals.len() as u32);
+        let id = axle_hir::GlobalId::new(
+            u32::try_from(ctx.program.globals.len())
+                .expect("global count exceeds u32 on this target"),
+        );
         ctx.program.globals.push(axle_hir::HirGlobal {
             id,
             name: v.name.clone(),

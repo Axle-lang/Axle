@@ -92,7 +92,18 @@ fn stamp_stmt(stmt: &mut HirStmt, nonneg: &HashSet<LocalId>) {
                 stamp_expr(a, nonneg);
             }
         }
-        _ => {}
+        // No index / range payload to stamp, or no sub-tree this pass
+        // descends into. Enumerated explicitly (no wildcard) so a new
+        // `HirStmtKind` forces a stamping decision here.
+        HirStmtKind::Return(None)
+        | HirStmtKind::Break
+        | HirStmtKind::Continue
+        | HirStmtKind::Unset(_)
+        | HirStmtKind::TryResources(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => {}
     }
 }
 

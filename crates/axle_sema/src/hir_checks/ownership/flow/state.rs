@@ -25,11 +25,6 @@ pub(super) enum BindingKey {
 pub(super) enum BindingState {
     LiveOwned,
     LiveBorrow,
-    /// Reserved for refcounted-binding aliasing tracking once the
-    /// flow walker is taught to fold `RefcountInc` / `RefcountDec`
-    /// into the lattice.
-    #[allow(dead_code)]
-    LiveShared,
     Consumed {
         at: Span,
     },
@@ -45,10 +40,7 @@ pub(super) enum BindingState {
 
 impl BindingState {
     pub(super) fn is_readable(self) -> bool {
-        matches!(
-            self,
-            BindingState::LiveOwned | BindingState::LiveBorrow | BindingState::LiveShared
-        )
+        matches!(self, BindingState::LiveOwned | BindingState::LiveBorrow)
     }
 }
 
@@ -116,13 +108,12 @@ impl State {
                 // One side missing, take the other.
                 (None, Some(b)) => b,
                 (Some(a), None) => a,
-                // Both readable but distinct subtype. The only
-                // construction-reachable pair is (LiveOwned, LiveBorrow);
-                // `LiveShared` is pinned at the binding's declaration
-                // site and can't appear on only one path. Fall back
-                // to the conservative `LiveBorrow` in release so a
-                // stray corruption surfaces as E0504 on the next
-                // consume, not an internal panic.
+                // Both readable but distinct subtype — the only
+                // construction-reachable pair is (LiveOwned,
+                // LiveBorrow). Fall back to the conservative
+                // `LiveBorrow` in release so a stray corruption
+                // surfaces as E0504 on the next consume, not an
+                // internal panic.
                 (Some(a), Some(b)) => {
                     debug_assert!(
                         matches!(

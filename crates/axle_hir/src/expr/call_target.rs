@@ -66,3 +66,16 @@ pub enum HirLValue {
     /// reach codegen. Analogous to `HirExprKind::Error`.
     Error,
 }
+
+impl HirLValue {
+    /// `Some(id)` when this lvalue is a bare local binding, else
+    /// `None`. Lets write-tracking passes pull the local out without
+    /// re-matching the `HirLValue::Local` variant inline.
+    pub fn as_local(&self) -> Option<LocalId> {
+        if let HirLValue::Local(id) = self {
+            Some(*id)
+        } else {
+            None
+        }
+    }
+}

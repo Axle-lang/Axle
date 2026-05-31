@@ -46,8 +46,9 @@ pub(super) fn preregister_ids(ctx: &mut LowerCtx, ast: &Program) {
     // stdlib-synthesised native fn and `functions_by_name` would
     // point the user's callers at the wrong target.
     let mut v = preregister_ids::RegisterVisitor::new(
-        ctx.program.functions.len() as u32,
-        ctx.program.types.len() as u32,
+        u32::try_from(ctx.program.functions.len())
+            .expect("function count exceeds u32 on this target"),
+        u32::try_from(ctx.program.types.len()).expect("type count exceeds u32 on this target"),
     );
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
 }

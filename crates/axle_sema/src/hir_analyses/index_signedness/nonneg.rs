@@ -1,9 +1,7 @@
 //! Pass 1 — collect every local id provably ≥ 0 for the per-fn
 //! `index_signedness` analysis.
 
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirForPattern, HirLValue, HirStmt, HirStmtKind, LocalId,
-};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId};
 use std::collections::HashSet;
 
 /// Collect every local id that is provably ≥ 0 in `body`.
@@ -144,19 +142,19 @@ impl NonNegCollector {
     fn collect_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Assign(a) => {
-                if let HirLValue::Local(id) = a.target {
+                if let Some(id) = a.target.as_local() {
                     self.written.insert(id);
                 }
                 self.collect_expr(&a.value);
             }
             HirExprKind::Compound(c) => {
-                if let HirLValue::Local(id) = c.target {
+                if let Some(id) = c.target.as_local() {
                     self.written.insert(id);
                 }
                 self.collect_expr(&c.value);
             }
             HirExprKind::IncDec(d) => {
-                if let HirLValue::Local(id) = d.target {
+                if let Some(id) = d.target.as_local() {
                     self.written.insert(id);
                 }
             }

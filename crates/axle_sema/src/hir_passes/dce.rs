@@ -116,7 +116,27 @@ fn recurse_into_stmt(stmt: &mut HirStmt) {
         HirStmtKind::TryResources(s) => run_on_block(&mut s.body),
         HirStmtKind::Synchronized(s) => run_on_block(&mut s.body),
         HirStmtKind::Defer(inner) => recurse_into_stmt(inner),
-        _ => {}
+        // Leaf statements with no nested block to prune. Enumerated
+        // explicitly (no wildcard) so a new block-bearing
+        // `HirStmtKind` breaks compilation here instead of escaping
+        // dead-code elimination.
+        HirStmtKind::VariableDecl(_)
+        | HirStmtKind::Expression(_)
+        | HirStmtKind::Return(_)
+        | HirStmtKind::Break
+        | HirStmtKind::Continue
+        | HirStmtKind::Throw(_)
+        | HirStmtKind::Free(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::Unset(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => {}
     }
 }
 

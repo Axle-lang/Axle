@@ -595,7 +595,12 @@ Enforcement not tied to a single CONV: `check_unsupported_in_codegen.sh`
 (caps the `CodegenError::Unsupported` sites — each one is a feature sema
 should reject upstream with an E0xxx, the end-to-end application of
 CONV-001), `check_layers.sh` (R-01…R-08 layering, see §0/§1),
-`track_hardcoded_strings.sh` (informational literal tracking, supports §2).
+`track_hardcoded_strings.sh` (informational literal tracking, supports §2),
+`check_no_hir_stmt_walk_wildcard.sh` (a hand-rolled HIR statement walk
+outside an `impl HirVisit*` carries no wildcard arm, so a new
+`HirStmtKind` breaks the build instead of being silently skipped — the
+exhaustiveness principle of CONV-003/CONV-028 applied to the sema
+statement walkers).
 
 Shared helper: `tools/lib/test_boundary.sh` computes the inline
 test-module boundary for the line-scanning watchdogs — a `#[cfg(test)]`

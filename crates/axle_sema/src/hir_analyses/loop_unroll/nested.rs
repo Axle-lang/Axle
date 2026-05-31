@@ -22,7 +22,31 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
                     || i.else_if.as_deref().map(stmt).unwrap_or(false)
             }
             HirStmtKind::Block(b) => block(b),
-            _ => false,
+            // Variants this detector treats as not carrying a heavy
+            // inner loop. Enumerated explicitly (no wildcard) so a
+            // new `HirStmtKind` forces a decision here.
+            HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::Switch(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::TryResources(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Unset(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => false,
         }
     }
     block(body)

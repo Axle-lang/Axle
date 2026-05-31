@@ -99,16 +99,6 @@ impl IntRange {
     pub(crate) fn unknown() -> Self {
         Self { lo: None, hi: None }
     }
-
-    /// `true` iff the range is fully contained in `[0, len[` —
-    /// proving an index access is safe at compile time.
-    #[allow(dead_code)] // exercised by the unit tests below; production caller (bce) lands later
-    pub(crate) fn is_valid_index(&self, len: u64) -> bool {
-        match (self.lo, self.hi) {
-            (Some(lo), Some(hi)) => lo >= 0 && hi <= len as i64,
-            _ => false,
-        }
-    }
 }
 
 /// Per-binding range table, stacked like a scope env so `if` /
@@ -213,18 +203,6 @@ mod tests {
         let r = IntRange::exact(7);
         assert_eq!(r.lo, Some(7));
         assert_eq!(r.hi, Some(8));
-        assert!(r.is_valid_index(10));
-        assert!(!r.is_valid_index(7));
-    }
-
-    #[test]
-    fn unknown_never_proves() {
-        assert!(!IntRange::unknown().is_valid_index(1000));
-    }
-
-    #[test]
-    fn negative_lower_bound_is_invalid() {
-        assert!(!IntRange::from_range(-1, 5).is_valid_index(10));
     }
 
     #[test]

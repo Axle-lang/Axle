@@ -109,7 +109,25 @@ fn annotate_stmt(stmt: &mut HirStmt) {
             annotate_expr(e);
         }
         HirStmtKind::Throw(t) => annotate_expr(&mut t.value),
-        _ => {}
+        // No loop payload to stamp, or no sub-tree this pass descends
+        // into. Enumerated explicitly (no wildcard) so a new
+        // loop-bearing `HirStmtKind` forces a decision here.
+        HirStmtKind::VariableDecl(_)
+        | HirStmtKind::Return(None)
+        | HirStmtKind::Break
+        | HirStmtKind::Continue
+        | HirStmtKind::TryResources(_)
+        | HirStmtKind::Free(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::Unset(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => {}
     }
 }
 

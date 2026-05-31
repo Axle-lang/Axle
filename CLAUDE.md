@@ -292,6 +292,7 @@ bash tools/check_no_debug_format_in_diag.sh
 bash tools/check_no_format_in_diag.sh
 bash tools/check_no_dummy_span.sh
 bash tools/check_no_hir_visit_in_codegen.sh
+bash tools/check_no_hir_stmt_walk_wildcard.sh
 bash tools/check_no_panic_family.sh
 bash tools/check_no_temporal_marker.sh
 bash tools/check_unsupported_in_codegen.sh

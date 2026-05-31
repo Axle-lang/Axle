@@ -186,7 +186,7 @@ pub(super) fn track_pending_store_for_dse<'ctx, 'hir>(
     target: &HirLValue,
     store_inst: inkwell::values::InstructionValue<'ctx>,
 ) {
-    if let HirLValue::Local(id) = target {
+    if let Some(id) = target.as_local() {
         cg.record_pending_local_store(id.0, store_inst);
     }
 }
@@ -210,7 +210,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;
-    if matches!(result_ty, HirType::F32 | HirType::F64) {
+    if result_ty.is_float() {
         let b = &cg.mcg.builder;
         let l = lhs.into_float_value();
         let r = rhs.into_float_value();
