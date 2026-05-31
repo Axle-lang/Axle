@@ -22,7 +22,7 @@
 //! - [`expr`] — `HirExpr`, `HirExprKind`, `HirLValue`,
 //!   `HirCallTarget`, `HirMatchArm`, `HirFieldInit`, `IncDecOp`.
 //! - [`stmt`] — `HirStmt`, `HirStmtKind`, `HirBlock`, plus ancillary
-//!   `HirCatchClause` / `HirSwitchCase` / `HirResourceDecl` /
+//!   `HirCatchClause` / `HirResourceDecl` /
 //!   `HirForPattern` / `NestedItemRef`.
 //! - [`program`] — `HirProgram` top-level container plus
 //!   `HirFunction`, `HirParameter`, `HirLocal`, `HirLambda`,
@@ -73,9 +73,9 @@ pub use program::{
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,
     HirCatchClause, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern,
-    HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSwitchCase, HirSwitchStmt,
-    HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
-    HirWhileStmt, LoopUnrollDirective, NestedItemRef,
+    HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt,
+    HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl, HirWhileStmt,
+    LoopUnrollDirective, NestedItemRef,
 };
 pub use ty::{ArraySize, FunctionSig, HirType};
 
@@ -86,8 +86,8 @@ pub use visitor::{
     walk_hir_field_init_mut, walk_hir_function, walk_hir_function_mut, walk_hir_lambda,
     walk_hir_lambda_mut, walk_hir_lvalue, walk_hir_lvalue_mut, walk_hir_match_arm,
     walk_hir_match_arm_mut, walk_hir_program, walk_hir_program_mut, walk_hir_resource_decl,
-    walk_hir_resource_decl_mut, walk_hir_stmt, walk_hir_stmt_mut, walk_hir_switch_case,
-    walk_hir_switch_case_mut, walk_stmt_rewrite, HirStmtRewrite, HirVisit, HirVisitMut,
+    walk_hir_resource_decl_mut, walk_hir_stmt, walk_hir_stmt_mut, walk_stmt_rewrite,
+    HirStmtRewrite, HirVisit, HirVisitMut,
 };
 
 #[cfg(test)]

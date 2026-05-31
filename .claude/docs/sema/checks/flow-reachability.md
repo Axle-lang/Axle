@@ -8,6 +8,7 @@
 |---|---|
 | E0001 | Missing return at end of non-void function, or non-bool condition in `if` / `while` / `do-while` / `for` |
 | E0008 | `break` outside a loop |
+| E0009 | Bare `return;` (no value) inside a non-void function |
 | E0013 | `continue` outside a loop |
 | E0021 | Unreachable code after a terminator (e.g. statements after an unconditional `return`) |
 
@@ -33,7 +34,9 @@ fn classify(x : i32) : string {
 
 ## `flow/break_continue.rs` — E0008 / E0013 (break / continue outside loop)
 
-Tracks `loop_depth` during the walk. `break` at `loop_depth == 0` emits **E0008**; `continue` at `loop_depth == 0` emits **E0013**.
+Tracks `loop_depth` during the walk. A `break` at `loop_depth == 0`
+emits **E0008**; a `continue` at `loop_depth == 0` emits **E0013**.
+Both `break` and `continue` resolve only against the innermost loop.
 
 ## `flow/bool_condition.rs` — E0001 (non-bool condition)
 

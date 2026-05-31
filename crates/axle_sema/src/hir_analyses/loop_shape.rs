@@ -66,12 +66,6 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
                     .is_some_and(body_contains_outer_continue)
                 || i.else_if.as_deref().is_some_and(stmt_has_outer_continue)
         }
-        HirStmtKind::Switch(s) => {
-            s.cases
-                .iter()
-                .any(|c| body_contains_outer_continue(&c.body))
-                || s.default.as_ref().is_some_and(body_contains_outer_continue)
-        }
         HirStmtKind::TryCatch(t) => {
             body_contains_outer_continue(&t.try_block)
                 || t.catches

@@ -60,7 +60,7 @@ A binding is **branch-aware** : it can be `Moved` on one path and `Live` on the 
 
 `defer { stmt }` registers a deferred frame on the binding state. The walker does **not** apply the defer body's consume / borrow transitions at the registration point — `defer` runs at scope exit. When the scope pops, the walker drains the deferred frames LIFO and walks each body on the post-scope state. A `defer { consume(x); }` followed by a later `consume(x);` in the same scope therefore lands as a double-consume and surfaces E0502.
 
-## Switch / TryCatch / If branch joins
+## TryCatch / If branch joins
 
 Each arm walk runs on a clone of the entry state. Locals declared inside a branch are forgotten from the per-arm state before `meet`, so the join state never carries dead-binding entries.
 

@@ -6,8 +6,8 @@
 //! on every node for diagnostics.
 //!
 //! Payload structs and the small enums (`HirForPattern`,
-//! `HirSwitchCase`, `HirCatchClause`, `HirResourceDecl`,
-//! `NestedItemRef`) live in [`payloads`] and are re-exported here so
+//! `HirCatchClause`, `HirResourceDecl`, `NestedItemRef`) live in
+//! [`payloads`] and are re-exported here so
 //! consumers keep their `use axle_hir::stmt::HirIfStmt` etc imports
 //! unchanged.
 
@@ -19,8 +19,8 @@ pub use loop_unroll::LoopUnrollDirective;
 pub use payloads::{
     ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirCatchClause, HirDoWhileStmt,
     HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirResourceDecl,
-    HirSuperCall, HirSwitchCase, HirSwitchStmt, HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt,
-    HirTryResourcesStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
+    HirSuperCall, HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt,
+    HirVariableDecl, HirWhileStmt, NestedItemRef,
 };
 
 use crate::expr::HirExpr;
@@ -165,9 +165,6 @@ pub enum HirStmtKind {
 
     /// `for i in iterable { body }` — index/key iteration.
     ForIn(HirForInStmt),
-
-    /// `switch value { cases; default }`.
-    Switch(HirSwitchStmt),
 
     /// `break;`.
     Break,

@@ -229,3 +229,16 @@ fn test_parse_type_first_function_rejected() {
         axle_lexer::tokenize("i32 add(a : i32, b : i32) { return a + b; }").expect("tokenize");
     assert!(crate::parse(tokens).is_err());
 }
+
+// ============================================================================
+// SINGLE BRANCHING CONSTRUCT — `match` is the only cases form; no `switch`
+// ============================================================================
+
+#[test]
+fn test_parse_switch_statement_rejected() {
+    // `switch` / `case` / `default` are no longer keywords; the C-style
+    // switch statement does not parse — `match` replaces it.
+    let src = "fn main() : void { switch (1) { case 1: { } default: { } } }";
+    let tokens = axle_lexer::tokenize(src).expect("tokenize");
+    assert!(crate::parse(tokens).is_err());
+}

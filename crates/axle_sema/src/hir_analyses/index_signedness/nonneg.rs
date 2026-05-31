@@ -95,15 +95,6 @@ impl NonNegCollector {
                     self.collect_stmt(elif);
                 }
             }
-            HirStmtKind::Switch(s) => {
-                self.collect_expr(&s.value);
-                for case in &s.cases {
-                    self.collect_block(&case.body);
-                }
-                if let Some(d) = &s.default {
-                    self.collect_block(d);
-                }
-            }
             HirStmtKind::Block(b) => self.collect_block(b),
             HirStmtKind::TryCatch(tc) => {
                 self.collect_block(&tc.try_block);

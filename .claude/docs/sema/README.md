@@ -63,7 +63,7 @@ are stamped on the HIR and consumed by codegen and later passes :
 - **`purity`** — per-function memory effects. Drives `memory(none)` /
   `readonly` / `writeonly` plus `nofree` / `nosync`.
 - **`termination`** — divergent shapes (`while (true)` without break,
-  total switches, …). Drives `willreturn` / `mustprogress`.
+  …). Drives `willreturn` / `mustprogress`.
 - **`alloc_routing`** — picks the allocation tier (stack / arena /
   libc / huge-page / shared / stdlib-FFI) for every alloc-shaped HIR
   node. Codegen dispatches on the stamped variant.
@@ -97,7 +97,7 @@ Run before any HIR rewrite that depends on their decisions. Diagnostics carry th
 - **Ownership** — `mut` / `own` parameter prefixes (+ `Shared<T>` type) drive consume / borrow tracking. Descends into the bodies of `Throw`, `TryCatch`, `TryResources`, `Synchronized`, `SuperCall` and `Defer`.
 - **Exception** — checked-vs-unchecked distinction; `throws` clause matching; throwing a non-`Throwable` is rejected. The hierarchy is walked via `is_exception_class()`, not against a name allowlist.
 - **Type** — assignability, nullable narrowing, bounds inference (`N < i` mirror form, `i == N` equality narrowing on `Add` / `Sub` / `Mul`).
-- **Flow reachability** — unreachable-code detection, missing-return detection on non-`void` functions, switch / try-catch exhaustiveness.
+- **Flow reachability** — unreachable-code detection, missing-return detection on non-`void` functions, try-catch exhaustiveness.
 
 ## Layer
 

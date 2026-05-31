@@ -48,7 +48,7 @@
 //! - [`tracker`]     — the `Tracker` struct (deps + accumulators) +
 //!   `name_of` / `emit_refcount_imbalance` impl methods.
 //! - [`walk`]        — recursive walker (`walk_block`, `walk_stmt`,
-//!   `walk_expr`, `walk_loop_body_fixpoint`, `walk_switch_branches`).
+//!   `walk_expr`, `walk_loop_body_fixpoint`).
 //! - [`diagnostics`] — per-node side-effects: `check_readable`,
 //!   `apply_call_consume`, `apply_lvalue_write`, `key_of`.
 

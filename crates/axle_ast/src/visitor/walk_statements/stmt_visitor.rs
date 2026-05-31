@@ -5,7 +5,7 @@
 //! Pair with [`walk_stmt_tree_with_recursion`] when child-block
 //! traversal must happen automatically.
 
-use crate::statement::{Block, CatchClause, ResourceDecl, Statement, StatementKind, SwitchCase};
+use crate::statement::{Block, CatchClause, ResourceDecl, Statement, StatementKind};
 
 /// Trait for traversing statements without modifying them.
 /// Simpler than `AstVisitor` for focused statement-only analysis.
@@ -13,7 +13,7 @@ use crate::statement::{Block, CatchClause, ResourceDecl, Statement, StatementKin
 /// # Default Behavior
 /// The default method implementations do NOT recurse into child blocks.
 /// Use `walk_stmt_tree_with_recursion()` to dispatch AND automatically traverse children.
-/// If you override a container method (If, While, Switch, etc.), use
+/// If you override a container method (If, While, etc.), use
 /// `walk_stmt_tree_with_recursion()` to visit child statements.
 ///
 /// # Example
@@ -64,13 +64,6 @@ pub trait StatementVisitor {
     }
     fn visit_while(&mut self, _condition: &crate::Expression, _body: &Block) {}
     fn visit_do_while(&mut self, _body: &Block, _condition: &crate::Expression) {}
-    fn visit_switch(
-        &mut self,
-        _value: &crate::Expression,
-        _cases: &[SwitchCase],
-        _default: &Option<Block>,
-    ) {
-    }
     fn visit_defer(&mut self, _deferred: &Statement) {}
     fn visit_free(&mut self, _expr: &crate::Expression) {}
     fn visit_throw(&mut self, _expr: &crate::Expression) {}
@@ -124,18 +117,6 @@ pub fn walk_stmt_tree_with_recursion(visitor: &mut dyn StatementVisitor, stmt: &
         StatementKind::DoWhile { body, .. } => {
             for child in &body.statements {
                 walk_stmt_tree_with_recursion(visitor, child);
-            }
-        }
-        StatementKind::Switch { cases, default, .. } => {
-            for case in cases {
-                for child in &case.body.statements {
-                    walk_stmt_tree_with_recursion(visitor, child);
-                }
-            }
-            if let Some(def) = default {
-                for child in &def.statements {
-                    walk_stmt_tree_with_recursion(visitor, child);
-                }
             }
         }
         StatementKind::TryCatch { try_block, catches } => {
@@ -244,13 +225,6 @@ pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
             vectorize_hint: _,
         } => {
             visitor.visit_do_while(body, condition);
-        }
-        StatementKind::Switch {
-            value,
-            cases,
-            default,
-        } => {
-            visitor.visit_switch(value, cases, default);
         }
         StatementKind::Defer(deferred) => {
             visitor.visit_defer(deferred);

@@ -101,14 +101,6 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
             }
         }
         HirStmtKind::Block(b) => annotate_block(b, visible),
-        HirStmtKind::Switch(s) => {
-            for c in s.cases.iter_mut() {
-                annotate_block(&mut c.body, visible);
-            }
-            if let Some(d) = s.default.as_mut() {
-                annotate_block(d, visible);
-            }
-        }
         HirStmtKind::TryCatch(tc) => {
             annotate_block(&mut tc.try_block, visible);
             for c in tc.catches.iter_mut() {
@@ -179,14 +171,6 @@ fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
             }
             if let Some(else_if) = &i.else_if {
                 collect_block_decls(else_if, out);
-            }
-        }
-        HirStmtKind::Switch(s) => {
-            for c in &s.cases {
-                collect_body_locals(&c.body, out);
-            }
-            if let Some(d) = &s.default {
-                collect_body_locals(d, out);
             }
         }
         HirStmtKind::TryCatch(tc) => {

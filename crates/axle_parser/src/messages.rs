@@ -53,4 +53,3 @@ pub const ERR_EXPECTED_PATTERN: &str = "Expected pattern";
 pub const ERR_EXPECTED_MATCH_ARM_SEPARATOR: &str = "Expected ',' or ';' between match arms";
 pub const ERR_EXPECTED_FOR_PATTERN: &str =
     "Expected identifier or destructuring pattern in for loop";
-pub const ERR_EXPECTED_CASE_OR_DEFAULT: &str = "Expected 'case' or 'default' in switch";

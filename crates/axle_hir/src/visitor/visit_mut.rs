@@ -7,8 +7,7 @@ use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirLValue, 
 use crate::pattern::HirPattern;
 use crate::program::{HirFunction, HirLambda, HirProgram};
 use crate::stmt::{
-    HirBlock, HirCatchClause, HirForPattern, HirResourceDecl, HirStmt, HirStmtKind, HirSwitchCase,
-    NestedItemRef,
+    HirBlock, HirCatchClause, HirForPattern, HirResourceDecl, HirStmt, HirStmtKind, NestedItemRef,
 };
 
 /// In-place HIR visitor. Mirrors [`super::visit::HirVisit`] but
@@ -46,10 +45,6 @@ pub trait HirVisitMut {
 
     fn visit_catch_clause(&mut self, clause: &mut HirCatchClause) {
         walk_hir_catch_clause_mut(self, clause);
-    }
-
-    fn visit_switch_case(&mut self, case: &mut HirSwitchCase) {
-        walk_hir_switch_case_mut(self, case);
     }
 
     fn visit_match_arm(&mut self, arm: &mut HirMatchArm) {
@@ -147,15 +142,6 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
             v.visit_for_pattern(&mut fi.pattern);
             v.visit_expr(&mut fi.iterable);
             v.visit_block(&mut fi.body);
-        }
-        HirStmtKind::Switch(sw) => {
-            v.visit_expr(&mut sw.value);
-            for case in sw.cases.iter_mut() {
-                v.visit_switch_case(case);
-            }
-            if let Some(d) = &mut sw.default {
-                v.visit_block(d);
-            }
         }
         HirStmtKind::Break | HirStmtKind::Continue | HirStmtKind::Unset(_) => {}
         HirStmtKind::Throw(t) => v.visit_expr(&mut t.value),
@@ -347,13 +333,6 @@ pub fn walk_hir_lvalue_mut<V: HirVisitMut + ?Sized>(v: &mut V, lvalue: &mut HirL
 
 pub fn walk_hir_catch_clause_mut<V: HirVisitMut + ?Sized>(v: &mut V, clause: &mut HirCatchClause) {
     v.visit_block(&mut clause.body);
-}
-
-pub fn walk_hir_switch_case_mut<V: HirVisitMut + ?Sized>(v: &mut V, case: &mut HirSwitchCase) {
-    for value in &mut case.values {
-        v.visit_expr(value);
-    }
-    v.visit_block(&mut case.body);
 }
 
 pub fn walk_hir_match_arm_mut<V: HirVisitMut + ?Sized>(v: &mut V, arm: &mut HirMatchArm) {

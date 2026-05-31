@@ -67,16 +67,6 @@ fn stmt_terminates(stmt: &HirStmt) -> bool {
             };
             then_ok && else_ok
         }
-        // A `switch` is total only when every case terminates AND a
-        // `default` branch is present (otherwise an unmatched value
-        // falls through). Without this arm a switch that returns from
-        // every case still got a spurious E0001.
-        HirStmtKind::Switch(s) => {
-            let Some(default) = &s.default else {
-                return false;
-            };
-            s.cases.iter().all(|c| block_terminates(&c.body)) && block_terminates(default)
-        }
         // `try { … } catch(...) { … }` terminates when the try-block
         // terminates AND every catch arm terminates: a propagating
         // exception lands in a catch, and a catch that returns means
@@ -147,13 +137,6 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
             body_can_break(&i.then_block)
                 || i.else_block.as_ref().is_some_and(body_can_break)
                 || i.else_if.as_deref().is_some_and(stmt_can_break)
-        }
-        HirStmtKind::Switch(s) => {
-            // `break` inside a `case` body targets the switch itself,
-            // not the enclosing loop, so switch arms cannot break out
-            // of us. Skip the recursion.
-            let _ = s;
-            false
         }
         HirStmtKind::TryCatch(tc) => {
             body_can_break(&tc.try_block) || tc.catches.iter().any(|c| body_can_break(&c.body))

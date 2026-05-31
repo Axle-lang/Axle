@@ -9,7 +9,6 @@ files in `stmt/`:
 
 - `stmt/if_stmt.rs`
 - `stmt/var_decl.rs`
-- `stmt/switch_stmt.rs`
 - `stmt/return_stmt.rs`
 - `stmt/break_continue.rs`
 - `stmt/mod.rs` (re-exports + the public `lower_block` entry point)

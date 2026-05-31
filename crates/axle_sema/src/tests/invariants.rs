@@ -365,14 +365,6 @@ where
             HirStmtKind::ForLoop(fl) => n += count_stmts_matching(&fl.body, pred),
             HirStmtKind::ForOf(fo) => n += count_stmts_matching(&fo.body, pred),
             HirStmtKind::ForIn(fi) => n += count_stmts_matching(&fi.body, pred),
-            HirStmtKind::Switch(sw) => {
-                for c in &sw.cases {
-                    n += count_stmts_matching(&c.body, pred);
-                }
-                if let Some(d) = &sw.default {
-                    n += count_stmts_matching(d, pred);
-                }
-            }
             HirStmtKind::Block(b) => n += count_stmts_matching(b, pred),
             HirStmtKind::TryCatch(tc) => {
                 n += count_stmts_matching(&tc.try_block, pred);

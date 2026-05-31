@@ -268,25 +268,6 @@ fn test_statement_for_of_destructure() {
 }
 
 #[test]
-fn test_statement_switch() {
-    let value = Expression::new(
-        ExpressionKind::Identifier("x".to_string()),
-        Span::new(8, 9),
-        NodeId::new(0),
-    );
-    let stmt = Statement::new(
-        StatementKind::Switch {
-            value,
-            cases: vec![],
-            default: None,
-        },
-        Span::new(0, 10),
-        NodeId::new(0),
-    );
-    assert!(matches!(stmt.kind, StatementKind::Switch { .. }));
-}
-
-#[test]
 fn test_statement_defer() {
     let inner = Statement::new(StatementKind::Break, Span::new(6, 11), NodeId::new(0));
     let stmt = Statement::new(

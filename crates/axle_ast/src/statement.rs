@@ -98,13 +98,6 @@ pub enum StatementKind {
         vectorize_hint: Option<VectorizeHint>,
     },
 
-    /// switch (expr) { case X: ... default: ... }
-    Switch {
-        value: Expression,
-        cases: Vec<SwitchCase>,
-        default: Option<Block>,
-    },
-
     /// break;
     Break,
 
@@ -149,13 +142,6 @@ pub enum StatementKind {
 
     /// A block of declaration (class, function, etc.)
     Declaration(Declaration),
-}
-
-#[derive(Debug, Clone)]
-pub struct SwitchCase {
-    pub value: Expression,
-    pub body: Block,
-    pub span: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -304,25 +290,6 @@ mod tests {
             NodeId::new(0),
         );
         assert!(matches!(stmt.kind, StatementKind::ForOf { .. }));
-    }
-
-    #[test]
-    fn test_switch() {
-        let value = Expression::new(
-            crate::expression::ExpressionKind::Identifier("x".to_string()),
-            Span::new(8, 9),
-            NodeId::new(0),
-        );
-        let stmt = Statement::new(
-            StatementKind::Switch {
-                value,
-                cases: vec![],
-                default: None,
-            },
-            Span::new(0, 10),
-            NodeId::new(0),
-        );
-        assert!(matches!(stmt.kind, StatementKind::Switch { .. }));
     }
 
     #[test]

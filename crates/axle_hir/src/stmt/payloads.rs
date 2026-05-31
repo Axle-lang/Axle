@@ -129,14 +129,6 @@ pub struct HirForInStmt {
     pub unroll_directive: super::LoopUnrollDirective,
 }
 
-/// `switch value { cases; default }` payload.
-#[derive(Debug, Clone)]
-pub struct HirSwitchStmt {
-    pub value: HirExpr,
-    pub cases: Vec<HirSwitchCase>,
-    pub default: Option<HirBlock>,
-}
-
 /// `try { try_block } catch(T e) { body } …` payload.
 #[derive(Debug, Clone)]
 pub struct HirTryCatchStmt {
@@ -245,14 +237,6 @@ pub enum HirForPattern {
     Identifier(LocalId),
     /// Destructure: `for [a, b] of pairs` — bindings in order.
     Destructure(Vec<LocalId>),
-}
-
-/// One `switch` case with its guard values and body block.
-#[derive(Debug, Clone)]
-pub struct HirSwitchCase {
-    pub values: Vec<HirExpr>,
-    pub body: HirBlock,
-    pub span: Span,
 }
 
 /// One `catch(T variable) { body }` clause.

@@ -73,15 +73,6 @@ fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>, written: &mut HashSet<u
         HirStmtKind::ForOf(f) => collect_block(&f.body, indexed, written),
         HirStmtKind::ForIn(f) => collect_block(&f.body, indexed, written),
         HirStmtKind::ForLoop(f) => collect_block(&f.body, indexed, written),
-        HirStmtKind::Switch(s) => {
-            collect_expr(&s.value, indexed, written);
-            for case in &s.cases {
-                collect_block(&case.body, indexed, written);
-            }
-            if let Some(d) = &s.default {
-                collect_block(d, indexed, written);
-            }
-        }
         HirStmtKind::Block(b) => collect_block(b, indexed, written),
         HirStmtKind::Return(Some(e)) => collect_expr(e, indexed, written),
         HirStmtKind::Throw(t) => collect_expr(&t.value, indexed, written),

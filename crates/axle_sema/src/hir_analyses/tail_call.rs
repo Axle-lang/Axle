@@ -75,15 +75,17 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
                     scan_block(&c.body, out);
                 }
             }
-            // The remaining statement kinds carry no return-of-call
-            // this conservative pass tags. Enumerated explicitly (no
-            // wildcard) so adding a `HirStmtKind` breaks compilation
-            // here instead of silently dropping a tail-call site.
+            // The remaining statement kinds are not descended into by
+            // this conservative pass — a `return f()` nested inside a
+            // `ForLoop` / `Block` / … body stays untagged
+            // (the position-aware TCE walker is the one that
+            // generalises that case). Enumerated explicitly (no
+            // wildcard) so a new `HirStmtKind` breaks compilation here
+            // instead of being silently dropped.
             HirStmtKind::Return(None)
             | HirStmtKind::VariableDecl(_)
             | HirStmtKind::Expression(_)
             | HirStmtKind::ForLoop(_)
-            | HirStmtKind::Switch(_)
             | HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::Throw(_)

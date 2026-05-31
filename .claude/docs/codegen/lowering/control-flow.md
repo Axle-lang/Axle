@@ -58,9 +58,9 @@ that terminated early via `return` / `throw` / `break`, and the
 `require_branch_exit`) so other 2-way value-producing diamond sites
 can reach the same helpers.
 
-## `match` / `switch`
+## `match`
 
-`expr/match_expr.rs` (match) + `stmt/switch.rs` (C-style switch). Supported patterns:
+`expr/match_expr.rs`. Supported patterns:
 - Literals (int, string, char, bool)
 - Enum variants (with tag dispatch)
 - Wildcard (`_`)

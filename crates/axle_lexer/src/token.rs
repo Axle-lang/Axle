@@ -36,12 +36,6 @@ pub enum Token {
     While,
     #[token("do")]
     Do,
-    #[token("switch")]
-    Switch,
-    #[token("case")]
-    Case,
-    #[token("default")]
-    Default,
     #[token("match")]
     Match,
     #[token("break")]

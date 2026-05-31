@@ -172,8 +172,6 @@ pub const LL_STRLEN_INDEX: &str = "strlen.i";
 pub const LL_DO_BODY: &str = "do.body";
 pub const LL_DO_COND: &str = "do.cond";
 pub const LL_DO_EXIT: &str = "do.exit";
-pub const LL_SWITCH_EXIT: &str = "switch.exit";
-pub const LL_SWITCH_DEFAULT: &str = "switch.default";
 pub const LL_LOGIC_RHS: &str = "logic.rhs";
 pub const LL_LOGIC_MERGE: &str = "logic.merge";
 pub const LL_LOGIC_PHI: &str = "logic.phi";
@@ -299,7 +297,7 @@ pub const LL_HEAP_PTR_LOAD: &str = "heap.ptr.load";
 
 // ── Indexed label factories ──────────────────────────────────────────────────
 // Indexed label format strings centralised here so the spelling
-// convention ("match.arm0", "switch.case.3", …) is enforced in one place.
+// convention ("match.arm0", "match.guard1", …) is enforced in one place.
 
 pub fn ll_match_arm(i: usize) -> String {
     format!("match.arm{}", i)
@@ -311,10 +309,6 @@ pub fn ll_match_next(i: usize) -> String {
 
 pub fn ll_match_guard(i: usize) -> String {
     format!("match.guard{}", i)
-}
-
-pub fn ll_switch_case(i: usize) -> String {
-    format!("switch.case.{}", i)
 }
 
 pub fn ll_load_local(id: u32) -> String {

@@ -12,7 +12,6 @@ pub mod if_stmt;
 pub mod loops;
 pub mod misc;
 pub mod return_stmt;
-pub mod switch;
 pub mod var_decl;
 
 use super::ctx::LowerCtx;
@@ -91,12 +90,6 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
             body,
             vectorize_hint,
         } => loops::for_in(ctx, pattern, iterable, body, *vectorize_hint, stmt.span),
-
-        StatementKind::Switch {
-            value,
-            cases,
-            default,
-        } => switch::check(ctx, value, cases, default.as_ref(), stmt.span),
 
         StatementKind::Throw(e) => exceptions::throw(ctx, e, stmt.span),
         StatementKind::TryCatch { try_block, catches } => {

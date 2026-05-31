@@ -1206,7 +1206,6 @@ Source : `.claude/audit/sprint-03/SYNTAX_COHERENCE_18_06_2026.md`
 - PROP-019 : remove `unset` keyword (no longer in spec).
 - PROP-021 : reject top-level globals (E0706).
 - PROP-024 : reject `string + null` strict.
-- PROP-028 : remove `switch` construct (match suffices).
 - PROP-040 : visibility for top-level fn/class/method.
 - PROP-048 : add missing compound assigns (`<<=`, `>>=`, `&=`,
   `|=`, `^=`, `??=`, `&&=`, `||=`).

@@ -16,9 +16,9 @@
 //! build until its routing is decided.
 //!
 //! Descent set: the walker recurses into `If` (then / else / else-if),
-//! `While`, `DoWhile`, `ForLoop`, `ForOf`, `ForIn`, `Switch`
-//! (cases + default), `Block`, `TryCatch` (try + catches), and
-//! `Synchronized`. `TryResources` and `Defer` are re-emitted without
+//! `While`, `DoWhile`, `ForLoop`, `ForOf`, `ForIn`, `Block`,
+//! `TryCatch` (try + catches), and `Synchronized`. `TryResources`
+//! and `Defer` are re-emitted without
 //! descent — the statement-list rewriters that use this trait do not
 //! insert into those bodies; a rewriter that needs to reach inside
 //! overrides the relevant arm.
@@ -98,14 +98,6 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
         HirStmtKind::ForLoop(fl) => v.rewrite_block(&mut fl.body),
         HirStmtKind::ForOf(fo) => v.rewrite_block(&mut fo.body),
         HirStmtKind::ForIn(fi) => v.rewrite_block(&mut fi.body),
-        HirStmtKind::Switch(sw) => {
-            for case in &mut sw.cases {
-                v.rewrite_block(&mut case.body);
-            }
-            if let Some(d) = sw.default.as_mut() {
-                v.rewrite_block(d);
-            }
-        }
         HirStmtKind::Block(b) => v.rewrite_block(b),
         HirStmtKind::TryCatch(tc) => {
             v.rewrite_block(&mut tc.try_block);

@@ -3,7 +3,7 @@
 use super::super::diagnostics::key_of;
 use super::super::state::{BindingKey, BindingState, State};
 use super::super::tracker::Tracker;
-use super::branches::{collect_block_locals, walk_loop_body_fixpoint, walk_switch_branches};
+use super::branches::{collect_block_locals, walk_loop_body_fixpoint};
 use super::expr::walk_expr;
 use super::walk_block;
 use axle_hir::{HirStmt, HirStmtKind};
@@ -82,10 +82,6 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             walk_expr(t, &fi.iterable, state);
             walk_loop_body_fixpoint(t, &fi.body, state);
         }
-        HirStmtKind::Switch(sw) => {
-            walk_expr(t, &sw.value, state);
-            *state = walk_switch_branches(t, sw, state.clone());
-        }
         HirStmtKind::Block(b) => walk_block(t, b, state),
         // Idiom-rewritten loops walk their constituent expressions
         // exactly the way the original `for-of` arms do — there's no
@@ -113,7 +109,7 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         //     model would need a richer lattice).
         //   - TryCatch: walks try-block + every catch arm from the
         //     entry state and meets the post-arm states, the same
-        //     branch-merge shape used for Switch / If.
+        //     branch-merge shape used for If.
         //   - TryResources: walks the resource init exprs, then the
         //     body, sequentially (resources stay live for the body).
         //   - Synchronized: walks the lock expression and the body.

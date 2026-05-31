@@ -102,7 +102,7 @@ impl Walker<'_> {
                 self.emit_loop_exit_decs(out, span);
                 out.push(HirStmt::new(HirStmtKind::Continue, span));
             }
-            // If / Switch / Block / TryCatch / Synchronized recurse
+            // If / Block / TryCatch / Synchronized recurse
             // into their sub-blocks (via the scope-managing
             // `rewrite_block`); TryResources / Defer / leaves re-emit
             // verbatim. Both are the exhaustive default walk — routing
