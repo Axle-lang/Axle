@@ -205,8 +205,6 @@ pub enum Token {
     SafeNav,
     #[token("=>")]
     FatArrow,
-    #[token("->")]
-    Arrow,
     #[token("@")]
     At,
 

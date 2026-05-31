@@ -12,7 +12,7 @@ struct File {
 //     }
 // }
 
-fn open_file() -> File {
+fn open_file() : File {
     File { handle: 1 }
 }
 

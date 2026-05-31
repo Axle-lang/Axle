@@ -193,7 +193,7 @@ fn test_generic_type() {
 
 #[test]
 fn test_annotation() {
-    let source = "@deprecated void old() {}";
+    let source = "@deprecated fn old() : void {}";
     let tokens = tokenize(source).unwrap();
     assert_eq!(tokens[0].token, Token::At);
     assert_eq!(tokens[1].token, Token::Identifier("deprecated".to_string()));

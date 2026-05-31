@@ -62,11 +62,10 @@ impl Parser {
         Ok(())
     }
 
-    /// Try to parse a method-shaped member (any of: `native fn`, `fn`,
-    /// `async [native] fn`, type-first `Type name(...)`, or
-    /// `async Type name(...)`). Returns `None` when the next tokens look
-    /// like a field — the caller is then responsible for parsing the
-    /// field. Errors if `async` was consumed but no method shape follows.
+    /// Try to parse a method-shaped member (`fn`, `native fn`, or
+    /// `async fn`). Returns `None` when the next tokens look like a
+    /// field — the caller is then responsible for parsing the field.
+    /// Errors if `async` was consumed but no method shape follows.
     pub(crate) fn try_parse_method(&mut self) -> Result<Option<DeclarationKind>, ParseError> {
         // Optional `static` modifier (class-level only). Consumed
         // here so the rest of the method-parsing path doesn't have
@@ -82,11 +81,6 @@ impl Parser {
         if self.check(&Token::Native) || self.check(&Token::Fn) {
             return Ok(Some(
                 self.parse_fn_function_decl_with_static(is_async, is_static)?,
-            ));
-        }
-        if self.is_function_declaration() {
-            return Ok(Some(
-                self.parse_function_decl_with_static(is_async, is_static)?,
             ));
         }
         self.deny_async(is_async, "field")?;

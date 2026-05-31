@@ -203,3 +203,29 @@ fn test_const_volatile_keywords() {
     assert!(matches!(tokens[0].token, Token::Const));
     assert!(matches!(tokens[1].token, Token::Volatile));
 }
+
+// ============================================================================
+// SINGLE-FORM FUNCTION SYNTAX — `fn name() : T` is the only accepted form
+// ============================================================================
+
+#[test]
+fn test_parse_fn_first_colon_return_accepted() {
+    let tokens =
+        axle_lexer::tokenize("fn add(a : i32, b : i32) : i32 { return a + b; }").expect("tokenize");
+    assert!(crate::parse(tokens).is_ok());
+}
+
+#[test]
+fn test_parse_arrow_return_marker_rejected() {
+    // Only `:` introduces a return type; `->` is rejected.
+    let tokens = axle_lexer::tokenize("fn f() -> i32 { return 0; }").expect("tokenize");
+    assert!(crate::parse(tokens).is_err());
+}
+
+#[test]
+fn test_parse_type_first_function_rejected() {
+    // A function must use the `fn` form; a leading type keyword is not one.
+    let tokens =
+        axle_lexer::tokenize("i32 add(a : i32, b : i32) { return a + b; }").expect("tokenize");
+    assert!(crate::parse(tokens).is_err());
+}
