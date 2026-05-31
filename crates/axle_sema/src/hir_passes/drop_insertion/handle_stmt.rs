@@ -7,10 +7,11 @@
 //! their bodies. Split into its own file because the method is by
 //! far the biggest in the walker (one arm per `HirStmtKind` variant).
 
-use super::{collect_locals, is_heap_array, Walker};
+use super::{collect_locals, is_heap_array, is_returnable_pod, Walker};
 use crate::error::SemanticError;
 use axle_hir::visitor::walk_stmt_rewrite;
-use axle_hir::{HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, HirVariableDecl};
+use std::collections::HashSet;
 
 impl Walker<'_> {
     pub(super) fn handle_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
@@ -65,9 +66,40 @@ impl Walker<'_> {
                 out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             }
             HirStmtKind::Return(expr) => {
-                let referenced = expr.as_ref().map(collect_locals).unwrap_or_default();
-                self.emit_exit_decs(out, &referenced, span);
-                out.push(HirStmt::new(HirStmtKind::Return(expr), span));
+                // `return buf.length;` reads `buf` but only the POD
+                // length escapes — the buffer must still be freed. The
+                // conservative skip set (every read local) would leak it.
+                // When the return value is a self-contained scalar that
+                // reads an owning binding, hoist it into a temp computed
+                // *before* the frees, then free every owning binding (a
+                // POD copy can't alias freed storage), then return the
+                // temp. Other shapes keep the read-skip path: a read that
+                // truly escapes (the binding itself, or an owning
+                // projection) must outlive the cleanup.
+                match expr {
+                    Some(e) if is_returnable_pod(&e.ty) && self.reads_owning_binding(&e) => {
+                        let ty = e.ty.clone();
+                        let tmp = self.fresh_local(ty.clone(), span);
+                        out.push(HirStmt::new(
+                            HirStmtKind::VariableDecl(HirVariableDecl {
+                                local: tmp,
+                                name: format!("__ret{}", tmp.0),
+                                ty: ty.clone(),
+                                init: Some(e),
+                                mutability: axle_common::Mutability::Mutable,
+                            }),
+                            span,
+                        ));
+                        self.emit_exit_decs(out, &HashSet::new(), span);
+                        let ret = HirExpr::new(self.fresh_id(), span, ty, HirExprKind::Local(tmp));
+                        out.push(HirStmt::new(HirStmtKind::Return(Some(ret)), span));
+                    }
+                    other => {
+                        let referenced = other.as_ref().map(collect_locals).unwrap_or_default();
+                        self.emit_exit_decs(out, &referenced, span);
+                        out.push(HirStmt::new(HirStmtKind::Return(other), span));
+                    }
+                }
             }
             HirStmtKind::Throw(throw) => {
                 let referenced = collect_locals(&throw.value);

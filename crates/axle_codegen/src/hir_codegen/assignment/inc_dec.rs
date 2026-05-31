@@ -37,6 +37,13 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
         .mcg
         .builder
         .build_load(llvm_ty, ptr, labels::LL_ID_LOAD)?;
+    // The load consumed the slot's most recent store; drop it from the
+    // pending-store DSE tracker so the upcoming increment store doesn't
+    // erase the init store this read depends on (a raw `build_load` on
+    // a local pointer bypasses the invariant `load_local` maintains).
+    if let Some(id) = target.as_local() {
+        cg.drop_pending_local_store(id.0);
+    }
     let one: BasicValueEnum<'ctx> = match llvm_ty {
         inkwell::types::BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
         inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),

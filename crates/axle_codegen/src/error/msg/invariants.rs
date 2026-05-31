@@ -242,6 +242,13 @@ pub const HIR_LVALUE_ERROR_REACHED_CODEGEN: &str =
 
 pub const INC_DEC_NON_NUMERIC: &str = "inc/dec on non-numeric lvalue";
 
+/// The unwind path's `return undef` propagation reached a function
+/// returning a scalable vector (ARM SVE). No Axle function produces one
+/// today; emitting an `undef` of it would silently depend on an
+/// unsupported target, so the unwind terminator errors loudly instead.
+pub const UNWIND_SCALABLE_VECTOR_RETURN: &str =
+    "unwind terminator: function returns an unsupported scalable vector type";
+
 // ── Spawn / await composite-result invariants ────────────────────────────
 
 pub const AWAIT_COMPOSITE_NO_SIZEOF: &str = "await composite result has no computable size_of";

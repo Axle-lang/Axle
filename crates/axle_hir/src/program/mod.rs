@@ -26,8 +26,7 @@ pub use queries::NodeIdAllocator;
 pub use type_def::{HirEnumVariant, HirField, HirGlobal, HirInterfaceMethod, HirTypeDef};
 
 use crate::analysis::{
-    AliasingMap, DevirtCandidate, LoopShapeInfo, ParamEscapeMask, ParamMutationMask, PurityInfo,
-    TerminationInfo,
+    AliasingMap, LoopShapeInfo, ParamEscapeMask, ParamMutationMask, PurityInfo, TerminationInfo,
 };
 use crate::ids::{FunctionId, HirNodeId, LambdaId, StringId, TypeId};
 
@@ -135,10 +134,6 @@ pub struct HirProgram {
     /// Per-function read/write bitmask per parameter. Drives
     /// `readonly` / `writeonly` per-param attributes.
     pub param_mutation: std::collections::HashMap<FunctionId, ParamMutationMask>,
-
-    /// Devirtualisation candidates per call site. Drives `!callees`
-    /// metadata + direct-call rewrites.
-    pub devirtualize: std::collections::HashMap<HirNodeId, Vec<DevirtCandidate>>,
 
     /// Loop shape hints per loop site. Drives unroll / vectorize /
     /// `!llvm.loop.parallel_accesses`.

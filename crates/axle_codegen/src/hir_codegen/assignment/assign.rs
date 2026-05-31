@@ -52,6 +52,15 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     let ptr = lvalue_ptr(cg, target)?;
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
     let current = cg.typed_load(llvm_ty, ptr, result_ty, labels::LL_CPD_LOAD)?;
+    // The load consumed the slot's most recent store, so it can no
+    // longer be treated as a dead pending store. Without this the
+    // upcoming compound store records a new pending store and erases
+    // the init store this read depends on — the load would then read
+    // uninitialised memory. `load_local` honours the same invariant;
+    // a raw `typed_load` on a local pointer does not, so drop it here.
+    if let Some(id) = target.as_local() {
+        cg.drop_pending_local_store(id.0);
+    }
     let rhs = cg.lower_expr(value)?;
     let combined = match op {
         CompoundOp::Arith(a) => apply_arith_op(cg, a, current, rhs, result_ty)?,

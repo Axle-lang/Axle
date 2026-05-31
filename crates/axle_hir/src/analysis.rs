@@ -8,8 +8,6 @@
 //!
 //! [`HirProgram`]: crate::HirProgram
 
-use crate::ids::FunctionId;
-
 /// Memory effect summary for a function — drives `memory(...)` LLVM
 /// attributes. The variants mirror LLVM's `MemoryEffects::Location`.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -95,9 +93,3 @@ pub struct LoopShapeInfo {
     /// dependency) → `!llvm.loop.parallel_accesses`.
     pub parallel: bool,
 }
-
-/// `()` placeholder used as the value type when an analysis only
-/// needs to mark the absence of an input (e.g. devirtualisation
-/// candidates default to "none known"). Kept as a named alias so
-/// future changes don't have to resound through HirProgram.
-pub type DevirtCandidate = FunctionId;

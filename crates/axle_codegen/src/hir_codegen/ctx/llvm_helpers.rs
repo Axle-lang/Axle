@@ -38,6 +38,31 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.context.ptr_type(inkwell::AddressSpace::default())
     }
 
+    /// `undef` of an LLVM return type, for the unwind path's
+    /// `return undef` propagation. The match is exhaustive so a new
+    /// `BasicTypeEnum` variant breaks the build here rather than being
+    /// silently handled. A scalable-vector return (ARM SVE) errors: no
+    /// Axle function produces one, and emitting `undef` of it would make
+    /// the unwind path depend on an unsupported target — a loud
+    /// `internal_err` beats a silent `undef`.
+    pub(in crate::hir_codegen) fn undef_of(
+        &self,
+        ty: inkwell::types::BasicTypeEnum<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        use inkwell::types::BasicTypeEnum as T;
+        Ok(match ty {
+            T::IntType(t) => t.get_undef().into(),
+            T::FloatType(t) => t.get_undef().into(),
+            T::PointerType(t) => t.get_undef().into(),
+            T::ArrayType(t) => t.get_undef().into(),
+            T::StructType(t) => t.get_undef().into(),
+            T::VectorType(t) => t.get_undef().into(),
+            T::ScalableVectorType(_) => {
+                return Err(internal_err(msg::UNWIND_SCALABLE_VECTOR_RETURN))
+            }
+        })
+    }
+
     /// The canonical placeholder value for `HirType::Unit`. Unit is
     /// size-1 at the HIR level (to keep expression slots populated),
     /// so any site that needs "a zero of Unit" uses an `i8 0`.

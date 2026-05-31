@@ -76,6 +76,14 @@ fn stmt_terminates(stmt: &HirStmt) -> bool {
         HirStmtKind::TryCatch(tc) => {
             block_terminates(&tc.try_block) && tc.catches.iter().all(|c| block_terminates(&c.body))
         }
+        // `try (r = …) { … }` and `synchronized (lock) { … }` are
+        // transparent wrappers: the function terminates iff their body
+        // does (a body whose every path returns leaves the function).
+        // Recurse into the body, mirroring `body_can_break`. Classifying
+        // them as non-terminating yields a spurious E0001 on a function
+        // whose only path is a returning try-resources / synchronized.
+        HirStmtKind::TryResources(tr) => block_terminates(&tr.body),
+        HirStmtKind::Synchronized(s) => block_terminates(&s.body),
         // `while (true) { … }` with no `break` reachable from the
         // body's top level never falls through — the function "ends"
         // here in the divergence sense. Without this arm a
@@ -104,8 +112,6 @@ fn stmt_terminates(stmt: &HirStmt) -> bool {
         | HirStmtKind::ForIn(_)
         | HirStmtKind::Break
         | HirStmtKind::Continue
-        | HirStmtKind::TryResources(_)
-        | HirStmtKind::Synchronized(_)
         | HirStmtKind::Defer(_)
         | HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
@@ -505,5 +511,61 @@ mod tests {
             sp(),
         );
         assert!(check(body).is_empty());
+    }
+
+    fn return_one() -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                HirNodeId::new(2),
+                sp(),
+                HirType::I32,
+                HirExprKind::IntLiteral(1),
+            ))),
+            sp(),
+        )
+    }
+
+    /// `synchronized (lock) { return 1; }` as the sole statement of an
+    /// `i32` function terminates — the body returns on every path. The
+    /// wrapper must recurse into its body, not be classified as
+    /// non-terminating (which would emit a spurious E0001).
+    #[test]
+    fn synchronized_returning_body_terminates() {
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt {
+                    lock: None,
+                    body: HirBlock::new(vec![return_one()], sp()),
+                }),
+                sp(),
+            )],
+            sp(),
+        );
+        assert!(
+            check(body).is_empty(),
+            "synchronized whose body returns must terminate the function"
+        );
+    }
+
+    /// `try (r = …) { return 1; }` as the sole statement terminates —
+    /// tested directly here because `unsupported_features` rejects
+    /// try-resources upstream, so the flow check is otherwise never
+    /// exercised on it.
+    #[test]
+    fn try_resources_returning_body_terminates() {
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt {
+                    resources: vec![],
+                    body: HirBlock::new(vec![return_one()], sp()),
+                }),
+                sp(),
+            )],
+            sp(),
+        );
+        assert!(
+            check(body).is_empty(),
+            "try-resources whose body returns must terminate the function"
+        );
     }
 }

@@ -121,6 +121,16 @@ fn compound_add_assign_compiles() {
     let ctx = Context::create();
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    // F1 regression: the compound read must consume the slot's pending
+    // store rather than let the DSE erase it. The init `store i32 1`
+    // must survive, or `x += 2` reads uninitialised memory. A
+    // verify()-only assertion misses this — the IR stays well-formed.
+    assert!(
+        ir.contains("store i32 1"),
+        "init store must survive a compound read — IR was:\n{}",
+        ir
+    );
 }
 
 #[test]
@@ -356,6 +366,15 @@ fn post_inc_compiles() {
     let ctx = Context::create();
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    // F1 regression: `x++` must consume the slot's pending store. The
+    // init `store i32 0` must survive, or the increment reads
+    // uninitialised memory.
+    assert!(
+        ir.contains("store i32 0"),
+        "init store must survive a post-increment read — IR was:\n{}",
+        ir
+    );
 }
 
 /// `x = 7; let y = x;` in straight-line code must reuse the

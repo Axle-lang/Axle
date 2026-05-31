@@ -16,10 +16,17 @@
 //! - **Fall-through** at the end of the block that declared the
 //!   binding (skipped when the block already ends on a terminator).
 //! - **Before `Return`** for every owning binding still in scope.
-//!   Bindings that the returned expression still reads are skipped
-//!   — the read must outlive the cleanup, or the caller would
-//!   receive freed memory.
-//! - **Before `Throw`** — same rule.
+//!   A binding the returned value truly escapes through — the
+//!   binding itself, or an owning projection — is skipped: the read
+//!   must outlive the cleanup, or the caller would receive freed
+//!   memory. When the returned value is a self-contained scalar
+//!   (`is_returnable_pod`) merely *derived* from an owning binding
+//!   (`return c.n;`, `return arr[0];`), the value is hoisted into a
+//!   temp materialised before the frees, then every owning binding is
+//!   released, then the temp is returned — the scalar can't alias
+//!   freed storage, so the binding is freed instead of leaked.
+//! - **Before `Throw`** — the thrown value is an exception object, so
+//!   the escape-skip path applies (never the POD hoist).
 //!
 //! Bindings inherited from the function's parameters are not
 //! cleaned up: the caller passed in an existing reference and
@@ -105,6 +112,10 @@ fn rewrite_function(
     // origin map must recognise every allocation kind that can back
     // a `T[]` / `Shared<T>` / class binding.
     let origins = OriginMap::build(&f.body, OriginVariants::AllFour);
+    // Seed the temp-local minter past every existing id so a hoisted
+    // return temp (see the `Return` arm of `handle_stmt`) can't collide
+    // with a binding the body already uses.
+    let next_local_id = f.locals.iter().map(|l| l.id.0 + 1).max().unwrap_or(0);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
@@ -116,8 +127,33 @@ fn rewrite_function(
         owned_origins: HashSet::new(),
         destructors,
         stack_dtor_classes: HashMap::new(),
+        next_local_id,
+        new_locals: Vec::new(),
     };
     walker.rewrite_block(&mut f.body);
+    // Register any return-value temps minted during the walk so codegen
+    // allocates a slot for them and the later analyses see them.
+    f.locals.append(&mut walker.new_locals);
+}
+
+/// `true` for a return-value type that is a self-contained scalar copy:
+/// it carries no heap storage, so materialising it into a temp and then
+/// freeing every owning binding in scope cannot leave the temp aliasing
+/// freed memory. Anything else (`String`, arrays, pointers, shared /
+/// owned heap, composites, user classes) may alias an owned binding, so
+/// the conservative read-skip path is kept for it.
+fn is_returnable_pod(ty: &HirType) -> bool {
+    matches!(
+        ty,
+        HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+    )
 }
 
 pub(super) struct Walker<'a> {
@@ -164,6 +200,12 @@ pub(super) struct Walker<'a> {
     /// allocation, just the user-defined dtor that must run before
     /// the frame pops.
     pub(super) stack_dtor_classes: HashMap<LocalId, TypeId>,
+    /// Next free `LocalId.0` for a hoisted return-value temp. Seeded
+    /// past every existing local in [`rewrite_function`].
+    pub(super) next_local_id: u32,
+    /// Return-value temps minted during the walk, appended to the
+    /// function's `locals` once the walk completes.
+    pub(super) new_locals: Vec<axle_hir::HirLocal>,
 }
 
 impl Walker<'_> {
@@ -254,6 +296,33 @@ impl Walker<'_> {
     /// [`ArrayElementCleanup::classify`].
     pub(super) fn classify_array_element(&self, elem: &HirType) -> ArrayElementCleanup {
         ArrayElementCleanup::classify(elem, |class| self.destructors.contains_key(&class))
+    }
+
+    /// Mint a fresh local of type `ty`, registering it for append to the
+    /// function's `locals`. Used to hoist a return value before the
+    /// scope-exit frees (F3).
+    pub(super) fn fresh_local(&mut self, ty: HirType, span: Span) -> LocalId {
+        let id = LocalId::new(self.next_local_id);
+        self.next_local_id += 1;
+        self.new_locals.push(axle_hir::HirLocal {
+            id,
+            name: format!("__ret{}", id.0),
+            ty: ty.clone(),
+            span,
+            ..Default::default()
+        });
+        // Keep the type table in sync so a later emit that looks the
+        // temp up resolves its type.
+        self.local_tys.push((id, ty));
+        id
+    }
+
+    /// `true` when `expr` reads at least one owning binding currently
+    /// registered for cleanup — i.e. freeing the scope before the read
+    /// would invalidate it. Drives the return-value hoist decision.
+    pub(super) fn reads_owning_binding(&self, expr: &HirExpr) -> bool {
+        let read = collect_locals(expr);
+        self.scopes.iter().flatten().any(|id| read.contains(id))
     }
 }
 
