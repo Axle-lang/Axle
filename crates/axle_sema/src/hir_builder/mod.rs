@@ -1,10 +1,11 @@
 //! AST → HIR construction.
 //!
-//! [`build_hir`] / [`build_with_ctx`] consume a pure AST and
-//! produce an owned [`HirProgram`] + the accumulated
-//! [`SemanticError`] list. Conversion is split into thematic
+//! [`build_hir_with_opts`] (re-exported as [`crate::analyze_with_opts`])
+//! consumes a pure AST and produces an owned [`HirProgram`] + the
+//! accumulated [`SemanticError`] list. Conversion is split into thematic
 //! submodules (literals, arith, assignment, …) under [`expr`] /
-//! [`stmt`]; orchestration lives here and in [`passes`].
+//! [`stmt`]; the phase orchestration lives in [`pipeline`] and
+//! [`passes`].
 
 pub mod bounds;
 pub mod ctx;

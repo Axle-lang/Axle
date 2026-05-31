@@ -93,8 +93,9 @@ pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
             let receiver = convert_expression(ctx, object);
             let idx = convert_expression(ctx, index);
             // Mirror the rvalue bounds check on the write path so
-            // `arr[i] = …` is rejected for the same provable cases.
-            super::super::super::bounds::check_index_access(
+            // `arr[i] = …` is rejected for the same provable cases and
+            // carries the same bounds-guard policy for codegen.
+            let check = super::super::super::bounds::check_index_access(
                 &receiver.ty,
                 &idx,
                 &ctx.fn_ctx.bounds_scope,
@@ -106,6 +107,7 @@ pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
                 receiver: Box::new(receiver),
                 idx: Box::new(idx),
                 idx_signedness: axle_hir::IndexSignedness::default(),
+                check,
             }
         }
         ExpressionKind::Dereference(inner) => {

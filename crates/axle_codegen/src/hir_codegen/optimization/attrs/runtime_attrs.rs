@@ -162,6 +162,15 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    (
+        sym::PANIC_OOB,
+        RuntimeAttrSet {
+            nounwind: true,
+            noreturn: true,
+            cold: true,
+            ..STUB
+        },
+    ),
     // libc allocators — return a fresh, noalias pointer; never
     // unwind; never free anything the caller already holds.
     (
@@ -456,6 +465,7 @@ mod tests {
             sym::THROW,
             sym::NATIVE_THROW,
             sym::PANIC_MSG,
+            sym::PANIC_OOB,
         ] {
             let entry = CATALOG
                 .iter()

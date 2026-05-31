@@ -50,18 +50,22 @@ struct DcePruner;
 
 impl HirVisitMut for DcePruner {
     fn visit_block(&mut self, block: &mut HirBlock) {
-        // Per-block fixed point: drop dead statements at this level,
-        // recurse into nested blocks (each runs its own fixed point
-        // via this same `visit_block`), and repeat until the top-level
-        // statement count stabilises — so a read removed by pruning a
-        // nested block can let an outer local die on the next round.
-        // The canonical descent also reaches block-*expressions*
-        // (`let x = { … }`) the previous hand-rolled walk skipped.
+        // Recurse into nested blocks first — each runs its own fixed
+        // point via this same `visit_block`. Pruning a nested block
+        // can drop the last read of an outer local, so this must
+        // happen before the top-level liveness scan below sees it. A
+        // nested block's liveness is computed over itself alone, so one
+        // pass suffices. The canonical descent also reaches
+        // block-expressions (`let x = { … }`).
+        walk_hir_block_mut(self, block);
+        // Fixed point over this block's own statements: a `retain` that
+        // drops a binding can free a later one (transitive death), so
+        // re-scan until the statement count stabilises (capped, like
+        // every other phase, to bound pathological inputs).
         for _ in 0..MAX_FIXEDPOINT_ITERATIONS {
             let live = collect_live_locals(block);
             let before_len = block.stmts.len();
             block.stmts.retain(|s| !is_dead(s, &live));
-            walk_hir_block_mut(self, block);
             if block.stmts.len() == before_len {
                 break;
             }

@@ -40,7 +40,8 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
             receiver,
             idx,
             idx_signedness,
-        } => index_lvalue_ptr(cg, receiver, idx, *idx_signedness),
+            check,
+        } => index_lvalue_ptr(cg, receiver, idx, *idx_signedness, *check),
         HirLValue::Error => Err(internal_err(msg::HIR_LVALUE_ERROR_REACHED_CODEGEN)),
     }
 }
@@ -90,12 +91,14 @@ fn index_lvalue_ptr<'ctx, 'hir>(
     receiver: &HirExpr,
     idx: &HirExpr,
     idx_signedness: axle_hir::IndexSignedness,
+    check: axle_hir::BoundsCheckPolicy,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     super::super::mem::compute_index_gep(
         cg,
         receiver,
         idx,
         idx_signedness,
+        check,
         labels::LL_LV_ARR_TMP,
         labels::LL_LV_IDX,
     )

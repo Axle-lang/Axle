@@ -4,9 +4,9 @@
 
 ## Goals
 
-1. **Bounds-check elimination** (future) — if sema knows `i ∈ [0, N)`, codegen can skip the bounds check on `arr[i]` (with `arr.len() == N`).
+1. **Bounds-guard policy** — `check_index_access` returns a `BoundsCheckPolicy` (`axle_hir::expr::signedness`) for every `arr[i]`: `Elided` when `0 ≤ idx < N` is provable against the live range scope, else `Checked`. It is stamped on `HirIndexExpr.check` / `HirLValue::Index.check` at lowering (the only point the `BoundsScope` ranges are live). Codegen reads the field: for a `Checked` index whose receiver has a compile-time-known length (a static `i32[N]` inline array or a heap buffer with a const `static_buf_count`) it emits `icmp uge idx, N → axle_panic_oob(idx, N)` before the GEP; an `Elided` index emits the bare GEP.
 2. **Range metadata for LLVM** — emit `!range !{i32 0, i32 N}` on loads whose values are constrained (e.g. bool loads `[0, 2)`).
-3. **Static diagnostics** — `arr[10]` on a `i32[5]` literal becomes a compile-time error via `range_check.rs`.
+3. **Static diagnostics** — `arr[10]` on a `i32[5]` literal becomes a compile-time error via `range_check.rs`. The hard error (E0293 / E0294) is independent of the `Checked`/`Elided` policy.
 
 ## Pipeline
 
@@ -24,9 +24,9 @@ Propagates ranges through operations:
 
 ## Status today
 
-The analysis is **partial**:
 - Ranges on bool / RTTI tags are emitted as `!range` LLVM metadata (see [`../../codegen/optimization/metadata.md`](../../codegen/optimization/metadata.md)).
-- Bounds-check elimination as a HIR transform isn't written yet (gated on dominator tree — see `transforms/` open items in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md)).
+- Statically-sized inline arrays (`i32[N]`, type `Array{Static(N)}`) are bounds-safe: an unprovable index emits the runtime guard against the compile-time `N`, a provable one elides it. The elision is decided at lowering from the live `BoundsScope`, not a separate post-lowering pass — no published range map is needed.
+- Heap buffers (`malloc<T>(N)`, type `HeapOwned<T>`) and dynamic arrays (`T[]`, a bare pointer) carry no in-bounds proof from `check_index_access` (it inspects only the receiver type, which is not `Array{Static}` here), so their `Checked` policy is a forward-compatible marker only — codegen leaves the access unguarded. Guarding them against a runtime length header is planned, not yet implemented.
 - The `range_check` blocking check rejects out-of-range literal indices but doesn't track arbitrary ranges.
 
 ## See also

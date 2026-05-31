@@ -24,11 +24,15 @@ pub(super) fn lower_load<'ctx, 'hir>(
     }
     let buf = &args[0];
     let idx = &args[1];
+    // `f32x8.load(buf, i)` reads L lanes from `i`; a single-element
+    // bounds guard would be wrong, and the intrinsic is explicitly
+    // unchecked. Always elide.
     let gep = crate::hir_codegen::mem::compute_index_gep(
         cg,
         buf,
         idx,
         IndexSignedness::default(),
+        axle_hir::BoundsCheckPolicy::Elided,
         labels::LL_VEC_GEP,
         labels::LL_VEC_GEP,
     )?;
@@ -63,11 +67,13 @@ pub(super) fn lower_store<'ctx, 'hir>(
     let buf = &args[0];
     let idx = &args[1];
     let val_expr = &args[2];
+    // Unchecked: `store(buf, i, v)` writes L lanes from `i` (see load).
     let gep = crate::hir_codegen::mem::compute_index_gep(
         cg,
         buf,
         idx,
         IndexSignedness::default(),
+        axle_hir::BoundsCheckPolicy::Elided,
         labels::LL_VEC_GEP,
         labels::LL_VEC_GEP,
     )?;

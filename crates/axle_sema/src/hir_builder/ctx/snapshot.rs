@@ -34,8 +34,8 @@ impl LowerCtx {
     /// vector.
     ///
     /// The counter lives on `LowerCtx` during lowering (this method)
-    /// and is transferred to `HirProgram::next_node_id` at the end
-    /// of `build_with_ctx` so Phase 2 passes (`inline_trivial`) can
+    /// and is transferred to `HirProgram::next_node_id` by
+    /// `SemaPipeline::freeze` so Phase 2 passes (`inline_trivial`) can
     /// mint additional ids on top of the same high-water mark.
     pub(crate) fn alloc_hir_node_id(&mut self) -> HirNodeId {
         let id = HirNodeId::new(self.next_hir_node_id);
@@ -44,7 +44,7 @@ impl LowerCtx {
     }
 
     /// Read-only view on the next-id counter, used by
-    /// `build_with_ctx` to seed `HirProgram::next_node_id` once
+    /// `SemaPipeline::freeze` to seed `HirProgram::next_node_id` once
     /// lowering is done.
     pub(crate) fn next_hir_node_id(&self) -> u32 {
         self.next_hir_node_id

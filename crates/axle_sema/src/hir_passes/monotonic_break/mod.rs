@@ -110,9 +110,8 @@ impl<'a> HirVisitMut for Rewriter<'a> {
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
         // Recurse first (post-order) so nested for-ofs — Mandelbrot has
         // three levels: y / x / iter — are rewritten before the outer
-        // loop. The canonical walk also reaches loops nested inside
-        // switch / try / synchronized bodies, which the previous
-        // hand-rolled descent skipped.
+        // loop. The canonical walk reaches every nested loop, including
+        // those inside switch / try / synchronized bodies.
         walk_hir_stmt_mut(self, stmt);
 
         // Only ForOf and ForIn carry the canonical iter induction +

@@ -43,7 +43,7 @@ pub use payloads::{
     HirMatch, HirMatchArm, HirNullCoalesce, HirRangeBinary, HirStructInit, HirTypeCheck,
     HirUnaryExpr, IncDecOp, LoadAbiAttrs,
 };
-pub use signedness::{IndexSignedness, RangeSignedness};
+pub use signedness::{BoundsCheckPolicy, IndexSignedness, RangeSignedness};
 pub use vector_op::{VectorElem, VectorOp, VectorShape};
 
 use crate::ids::{GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};

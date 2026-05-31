@@ -140,6 +140,10 @@ pub struct HirIndexExpr {
     /// `analysis::index_signedness` propagates known-nonneg via
     /// the for-of induction set and IntLiteral ≥ 0 leaves.
     pub idx_signedness: super::signedness::IndexSignedness,
+    /// Sema-stamped bounds-guard policy. Default `Checked`; set to
+    /// `Elided` by `bounds::check_index_access` when `0 ≤ idx < N`
+    /// is provable against the live `BoundsScope` at lowering.
+    pub check: super::signedness::BoundsCheckPolicy,
 }
 
 /// `lhs ?? rhs` payload. Lowered by codegen with single evaluation

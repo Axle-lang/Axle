@@ -463,6 +463,21 @@ pub unsafe extern "C" fn axle_panic_msg(msg: *const u8) -> ! {
     std::process::exit(1)
 }
 
+/// `axle_panic_oob(index, len) -> !` — the trap codegen emits when an
+/// `arr[i]` bounds guard fails on a statically-sized array. Naming the
+/// offending index and length is why this is distinct from
+/// `axle_panic_msg` (whose argument is a static string). Diverges by
+/// `std::process::exit(1)`, matching `axle_panic_msg`.
+///
+/// # Safety
+/// Pure value arguments; no pointer dereference. `unsafe extern "C"`
+/// only to match the codegen-declared FFI signature.
+#[no_mangle]
+pub unsafe extern "C" fn axle_panic_oob(index: i64, len: i64) -> ! {
+    eprintln!("axle: index {} out of bounds for length {}", index, len);
+    std::process::exit(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

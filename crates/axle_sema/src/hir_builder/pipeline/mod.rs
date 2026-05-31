@@ -1,7 +1,6 @@
 //! Sema pipeline orchestration — the named-stage driver
-//! ([`orchestrate`]) and the declarative blocking-check registry
-//! ([`checks_run`]) extracted from the former monolithic
-//! `build_with_ctx`.
+//! ([`orchestrate::SemaPipeline`]) and the declarative blocking-check
+//! registry ([`checks_run`]).
 
 mod checks_run;
 mod orchestrate;

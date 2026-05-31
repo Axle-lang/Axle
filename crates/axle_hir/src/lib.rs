@@ -62,7 +62,7 @@ pub use ids::{
 };
 pub use indices::TypeIndices;
 pub mod pattern;
-pub use expr::{IndexSignedness, RangeSignedness};
+pub use expr::{BoundsCheckPolicy, IndexSignedness, RangeSignedness};
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{

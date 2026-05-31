@@ -101,6 +101,8 @@ pub const UNHANDLED_EXCEPTION: &str = "unhandled_exception";
 /// is more specific than `unhandled_exception`'s generic
 /// "exception at 0x0" output.
 pub const PANIC_MSG: &str = "panic_msg";
+/// `panic_oob(i64 index, i64 len)` — array out-of-bounds trap.
+pub const PANIC_OOB: &str = "panic_oob";
 
 // String functions
 pub const STRING_CONCAT: &str = "axle_string_concat";

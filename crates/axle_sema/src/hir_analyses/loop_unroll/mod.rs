@@ -69,9 +69,8 @@ impl HirVisitMut for LoopAnnotator {
             }
             _ => {}
         }
-        // Descend via the canonical walk: loop bodies, branch arms, and
-        // any block-expression tails (where a nested loop the previous
-        // hand-rolled walk could miss now still gets stamped).
+        // Canonical descent stamps every nested loop — loop bodies,
+        // branch arms, and loops in block-expression tail positions.
         walk_hir_stmt_mut(self, stmt);
     }
 }

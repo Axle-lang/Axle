@@ -1,13 +1,11 @@
 //! `CheckRegistry` — the ordered blocking-check sequence as data.
 //!
-//! The former `build_with_ctx` ran eleven blocking checks and three
-//! interleaved mutating transforms as a flat instruction list; the
-//! ordering invariants (refcount-balance after ownership,
-//! drop-insertion before exception propagation, return-widening after
-//! return-type) lived only in the line order and a comment. Here each
-//! step is a [`HirCheck`] adapter, the order is a declared `Vec`, and
-//! a debug `assert_topological` proves the declared order honours
-//! every declared precondition.
+//! The eleven blocking checks plus three interleaved mutating
+//! transforms each become a [`HirCheck`] adapter; the order is a
+//! declared `Vec`, and ordering invariants (refcount-balance after
+//! ownership, drop-insertion before exception propagation,
+//! return-widening after return-type) are encoded as `requires` edges
+//! that a debug `assert_topological` verifies the declared order honours.
 //!
 //! The registry executes in **declared array order only** — `requires`
 //! feeds the assert, never a re-sort: a topological re-order could pick
@@ -192,8 +190,8 @@ impl HirCheck for MainPresent {
     }
 }
 
-/// The blocking sequence, in the exact order the historical
-/// `build_with_ctx` ran it. `⟂` marks an interleaved transform.
+/// The blocking sequence, in execution order. `⟂` marks an
+/// interleaved mutating transform.
 fn registry() -> Vec<Box<dyn HirCheck>> {
     vec![
         Box::new(Ownership),

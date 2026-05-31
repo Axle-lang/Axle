@@ -42,6 +42,10 @@ pub const LL_ARR_SIZE_CMP: &str = "arr.size.cmp";
 pub const LL_ARR_SIZE_PANIC: &str = "arr.size.panic";
 pub const LL_ARR_SIZE_OK: &str = "arr.size.ok";
 pub const LL_ARR_SIZE_ABORT: &str = "arr.size.abort";
+pub const LL_IDX_BOUNDS_CMP: &str = "idx.bounds.cmp";
+pub const LL_IDX_BOUNDS_PANIC: &str = "idx.bounds.panic";
+pub const LL_IDX_BOUNDS_OK: &str = "idx.bounds.ok";
+pub const LL_IDX_BOUNDS_CALL: &str = "idx.bounds.oob";
 
 // ── Signed div / rem runtime guard ───────────────────────────────────────────
 pub const LL_SDIV_GUARD_RZERO: &str = "sdiv.guard.rzero";

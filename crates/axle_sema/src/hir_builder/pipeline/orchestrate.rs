@@ -1,12 +1,10 @@
 //! `SemaPipeline` — the named-stage orchestrator for AST → HIR.
 //!
-//! Replaces the former 159-line `build_with_ctx` body with one method
-//! per phase, each under 40 lines. The phase ordering, the two
-//! `errors.is_empty()` gates, and the early-return are reproduced
-//! exactly — this is a structural extraction, not a behaviour change.
-//! The blocking-check sequence is delegated to [`super::checks_run`],
-//! which makes its order declarative data verified by a debug
-//! topological assert.
+//! One method per phase, each under 40 lines. The driver `run()`
+//! encodes the phase ordering, the two `errors.is_empty()` gates, and
+//! the early-return. The blocking-check sequence is delegated to
+//! [`super::checks_run`], which holds its order as declarative data
+//! verified by a debug topological assert.
 
 use crate::hir_builder::{passes, synthesis, LowerCtx};
 use crate::hir_passes::pipeline::PipelineConfig;
@@ -23,10 +21,9 @@ pub(crate) struct SemaPipeline<'a> {
     ctx: LowerCtx,
     cfg: PipelineConfig,
     ast: &'a Program,
-    /// Drained from `ctx` after lowering (mirrors the historical
-    /// `ctx.take_errors()` boundary). Kept separate from `ctx` so the
-    /// late phases can hold `&mut ctx.program` and `&mut errors`
-    /// simultaneously.
+    /// Drained from `ctx` once lowering finishes, then carried through
+    /// the late phases. Kept separate from `ctx` so those phases can
+    /// hold `&mut ctx.program` and `&mut errors` simultaneously.
     errors: Vec<SemanticError>,
 }
 
@@ -49,10 +46,9 @@ impl<'a> SemaPipeline<'a> {
         }
     }
 
-    /// Drive the full pipeline. Structure mirrors the historical
-    /// `build_with_ctx`: name registration always runs; the optimise /
-    /// check / analyse phases run only when the pre-pass left no
-    /// errors; diagnostics are sorted on every exit path.
+    /// Drive the full pipeline: name registration always runs; the
+    /// optimise / check / analyse phases run only when the pre-pass
+    /// left no errors; diagnostics are sorted on every exit path.
     pub(crate) fn run(mut self) -> Result<HirProgram, Vec<SemanticError>> {
         self.synthesize();
         self.register_names();

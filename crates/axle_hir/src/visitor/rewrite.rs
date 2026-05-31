@@ -19,9 +19,9 @@
 //! `While`, `DoWhile`, `ForLoop`, `ForOf`, `ForIn`, `Switch`
 //! (cases + default), `Block`, `TryCatch` (try + catches), and
 //! `Synchronized`. `TryResources` and `Defer` are re-emitted without
-//! descent — the two production rewriters never recursed into them,
-//! so keeping them shallow preserves their behaviour exactly; a
-//! rewriter that needs to reach inside overrides the relevant arm.
+//! descent — the statement-list rewriters that use this trait do not
+//! insert into those bodies; a rewriter that needs to reach inside
+//! overrides the relevant arm.
 
 use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
 
@@ -71,14 +71,23 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
                 v.rewrite_block(b);
             }
             if let Some(else_if) = i.else_if.as_mut() {
-                // `else_if` is a single boxed statement, so it cannot
-                // host a prepended sibling. Rewrite it through a
-                // scratch vec and reinstall the first result —
-                // mirrors the historical rewriters' handling.
+                // The `else_if` slot holds exactly one statement, so it
+                // cannot host a prepended sibling. Rewrite the inner
+                // statement through a scratch vec and reinstall the
+                // result. The slot is always an `If` (the `else if`
+                // grammar), which the rewriters re-emit one-for-one, so
+                // a single result is the invariant — assert it rather
+                // than silently dropping any extra a future rewriter
+                // might emit here.
                 let inner =
                     std::mem::replace(else_if.as_mut(), HirStmt::new(HirStmtKind::Error, span));
                 let mut scratch = Vec::new();
                 v.rewrite_stmt(inner, &mut scratch);
+                debug_assert!(
+                    scratch.len() <= 1,
+                    "else-if rewrite produced {} statements; the slot holds exactly one",
+                    scratch.len()
+                );
                 if let Some(first) = scratch.into_iter().next() {
                     *else_if.as_mut() = first;
                 }

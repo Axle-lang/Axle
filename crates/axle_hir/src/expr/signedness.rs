@@ -17,6 +17,23 @@ pub enum IndexSignedness {
     Signed,
 }
 
+/// Decision for the runtime bounds guard codegen emits before an
+/// `arr[i]` GEP. Stamped by `bounds::check_index_access` at lowering
+/// (the only point the `BoundsScope` range info is live), read by
+/// codegen. Mirrors the sema-decides-codegen-transcribes idiom of
+/// [`crate::MallocRuntimeCheck`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BoundsCheckPolicy {
+    /// Conservative default — codegen emits `icmp uge idx, N → trap`
+    /// against a statically-known length `N`. A missed elision only
+    /// adds a redundant check, never UB.
+    #[default]
+    Checked,
+    /// Sema proved `0 ≤ idx < N` against the live range scope —
+    /// codegen emits the bare GEP, no guard.
+    Elided,
+}
+
 /// Decision for the bounds of a `lo..hi` / `lo..=hi` expression.
 /// Picks ULT/ULE vs SLT/SLE for the loop's bounds compare.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

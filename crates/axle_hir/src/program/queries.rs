@@ -108,6 +108,12 @@ impl HirProgram {
     /// threads it through its walk, then hands it back via
     /// [`Self::restore_node_id_allocator`]. The allocator's `fresh`
     /// is the single mint point, so the `+= 1` can never be dropped.
+    ///
+    /// While the allocator is held, `self.next_node_id` is stale — the
+    /// caller must not also call [`Self::alloc_node_id`] until it is
+    /// restored. The borrow checker enforces this for the usual caller
+    /// (which holds `&mut self.functions` across the walk, blocking any
+    /// concurrent `&mut self`).
     pub fn take_node_id_allocator(&mut self) -> NodeIdAllocator {
         NodeIdAllocator::new(self.next_node_id)
     }

@@ -140,6 +140,9 @@ pub const UNHANDLED_EXCEPTION: &str = "axle_unhandled_exception";
 /// `axle_panic_msg(*const u8) -> !` — print + abort. Pairs
 /// with `fn_name::PANIC_MSG`.
 pub const PANIC_MSG: &str = "axle_panic_msg";
+/// `axle_panic_oob(i64 index, i64 len) -> !` — array-bounds trap,
+/// emitted by the `arr[i]` guard. Pairs with `fn_name::PANIC_OOB`.
+pub const PANIC_OOB: &str = "axle_panic_oob";
 
 /// `axle_register_exception_class(name_ptr, class_id) -> void` —
 /// codegen emits one call per user-visible class in `main`'s

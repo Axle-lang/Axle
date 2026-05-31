@@ -40,6 +40,7 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     receiver: &HirExpr,
     idx: &HirExpr,
     idx_signedness: axle_hir::IndexSignedness,
+    check: axle_hir::BoundsCheckPolicy,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let gep = compute_index_gep(
@@ -47,6 +48,7 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
         receiver,
         idx,
         idx_signedness,
+        check,
         labels::LL_ARR_TMP,
         labels::LL_INDEX_GEP,
     )?;
@@ -88,6 +90,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     receiver: &HirExpr,
     idx: &HirExpr,
     idx_signedness: axle_hir::IndexSignedness,
+    check: axle_hir::BoundsCheckPolicy,
     tmp_label: &str,
     gep_label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
@@ -185,6 +188,33 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         )
     });
     let two_index = direct_array.is_some() || static_buf_count.is_some();
+    // Bounds guard for a `Checked` index into a statically-sized
+    // inline array `T[N]`: emit `icmp uge idx, N → axle_panic_oob(idx, N)`
+    // before the GEP. One unsigned compare covers both bounds — a
+    // negative index sext'd to i64 becomes a huge unsigned value ≥ N,
+    // and a too-large positive index is caught directly.
+    //
+    // The length is taken only from the inline-array type, never from
+    // `static_buf_count`: a const-count heap buffer (`malloc<T>(N)`,
+    // type `HeapOwned<T>`) has no path through `check_index_access` that
+    // returns `Elided`, so guarding it here would emit a check sema can
+    // never remove — an unelidable guard on a `for i { buf[i] }` loop.
+    // Heap buffers (and dynamic `T[]`, a bare pointer with no runtime
+    // length) get their guard from the length header instead — planned,
+    // not yet emitted. `static_buf_count` still drives the typed
+    // `[N x T]` GEP shape below; only the guard length is array-only.
+    if matches!(check, axle_hir::BoundsCheckPolicy::Checked) {
+        let static_len = match direct_array {
+            Some(axle_hir::HirType::Array {
+                size: axle_hir::ArraySize::Static(n),
+                ..
+            }) => Some(*n),
+            _ => None,
+        };
+        if let Some(n) = static_len {
+            emit_index_bounds_guard(cg, idx_val, n)?;
+        }
+    }
     let elem_llvm_for_key: inkwell::types::BasicTypeEnum<'ctx> = if let Some(arr_hir) = direct_array
     {
         cg.mcg.type_mapper.map(arr_hir)?
@@ -233,6 +263,36 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     };
     cg.record_gep(key, gep);
     Ok(gep)
+}
+
+/// Emit the Phase 2a array-bounds guard: `icmp uge idx, len → trap`.
+/// `idx_i64` is the already-widened i64 index; `len` is the
+/// compile-time-known element count. The unsigned `uge` catches both a
+/// negative index (sext'd to a huge unsigned value) and a too-large
+/// one in a single compare. On failure, `axle_panic_oob(idx, len)`
+/// names the values and aborts.
+fn emit_index_bounds_guard<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    idx_i64: inkwell::values::IntValue<'ctx>,
+    len: u64,
+) -> Result<(), CodegenError> {
+    use inkwell::IntPredicate;
+    let len_v = cg.context.i64_type().const_int(len, false);
+    let bad = cg.mcg.builder.build_int_compare(
+        IntPredicate::UGE,
+        idx_i64,
+        len_v,
+        labels::LL_IDX_BOUNDS_CMP,
+    )?;
+    super::super::runtime_call::emit_oob_guard(
+        cg,
+        bad,
+        idx_i64,
+        len_v,
+        labels::LL_IDX_BOUNDS_PANIC,
+        labels::LL_IDX_BOUNDS_OK,
+        labels::LL_IDX_BOUNDS_CALL,
+    )
 }
 
 /// Build (or reuse) the struct-field GEP for `(recv_ptr, struct_ty, index)`.

@@ -24,6 +24,13 @@
 # at boundaries the uniform walker would cross (termination, ownership
 # flow, tail position, loop-shape detectors). Never add a file here to
 # silence a plain stamping walk — migrate it onto the visitor instead.
+#
+# Scope limits (only line comments are stripped, not /* … */ blocks):
+# a block comment that mentions `walk_hir_stmt` inside a match body would
+# read as a delegation and suppress the flag, and an `impl<T: HirVisit>`
+# (trait-bound generic on a struct impl) would read as a visitor impl.
+# No code in the scanned dirs hits either today; keep walker names out
+# of block comments inside a hand-rolled match.
 
 set -uo pipefail
 

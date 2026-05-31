@@ -198,6 +198,15 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
+    // `axle_panic_oob(i64 index, i64 len) -> !` — codegen-side trap
+    // for the `arr[i]` bounds guard on a statically-sized array.
+    // Names the offending index + length, then aborts.
+    RuntimeFnDef {
+        axle_name: super::fn_name::PANIC_OOB,
+        llvm_symbol: super::symbol::PANIC_OOB,
+        params: &[ParamTy::I64, ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
     // `axle_register_exception_class(name_ptr, class_id) -> void` —
     // populates the runtime registry the native-FFI throw bridge
     // consults. Codegen emits one call per user-visible class in
