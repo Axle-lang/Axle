@@ -1,25 +1,14 @@
 //! Local / param binding storage classification.
 //!
-//! Codegen used to keep four maps for function-scoped bindings —
-//!
-//! * `state.bindings.locals      : HashMap<u32, PointerValue>`   (alloca-backed)
-//! * `state.direct_locals: HashMap<u32, BasicValueEnum>` (SSA direct)
-//! * `state.bindings.params      : HashMap<u32, PointerValue>`
-//! * `state.direct_params: HashMap<u32, BasicValueEnum>`
-//!
-//! and every reader had to cascade `direct_*.get().or_else(*.get())`,
-//! with the failure mode of inverting the order or forgetting one of
-//! the cascades surfacing as silent miscompilation. Three cascades
-//! lived in `expr.rs::load_local/load_param`, `mem.rs::receiver_base_ptr`,
-//! `assignment.rs::lvalue_ptr` / `addr_of`, plus `aggregates.rs::this_expr`.
-//!
-//! Fold the four maps into two (`state.bindings.locals: DenseMap<LocalSlot>`,
-//! `state.bindings.params: DenseMap<ParamSlot>` — vec-backed since
-//! ids are monotone) and let the enum carry the
-//! Direct-vs-Alloca distinction. The compiler then forces every reader
-//! through a `match` that the borrow / IR shape guards exhaustively;
-//! a future refactor that introduces a third storage class
-//! (`Phi`, `Captured`, …) breaks every site that hasn't opted in.
+//! Function-scoped bindings live in two vec-backed maps —
+//! `state.bindings.locals: DenseMap<LocalSlot>` and
+//! `state.bindings.params: DenseMap<ParamSlot>` (vec-backed because
+//! ids are monotone). Each slot enum carries the Direct-vs-Alloca
+//! distinction, so every reader goes through a `match` the borrow /
+//! IR shape guards exhaustively rather than cascading lookups across
+//! separate alloca / SSA maps. A future refactor that introduces a
+//! third storage class (`Phi`, `Captured`, …) breaks every site that
+//! hasn't opted in.
 //!
 //! `as_alloca` is the write-side accessor — `Direct` is by construction
 //! immutable (only set by `param_analysis::mutated_param_ids` for

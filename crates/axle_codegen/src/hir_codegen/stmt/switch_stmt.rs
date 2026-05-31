@@ -14,7 +14,7 @@ pub(in crate::hir_codegen) fn lower_switch<'ctx, 'hir>(
     default: Option<&HirBlock>,
 ) -> Result<(), CodegenError> {
     let function = cg.current_function()?;
-    let v = dispatcher::lower_expr(cg, value)?.into_int_value();
+    let v = cg.lower_expr(value)?.into_int_value();
 
     let exit_bb = cg
         .context
@@ -31,7 +31,7 @@ pub(in crate::hir_codegen) fn lower_switch<'ctx, 'hir>(
             .append_basic_block(function, &labels::ll_switch_case(i));
         case_blocks.push(bb);
         for cv in &c.values {
-            let lowered = dispatcher::lower_expr(cg, cv)?.into_int_value();
+            let lowered = cg.lower_expr(cv)?.into_int_value();
             case_values.push((lowered, bb));
         }
     }

@@ -206,12 +206,12 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
     synthesis::synthesize_imports(&mut ctx, ast);
     // Force-materialise stdlib classes referenced by user `extends`
     // / `implements` clauses **before** `preregister_ids` assigns
-    // user TypeIds. Lazy synthesis at lowering time used to land the
-    // stdlib class in a slot the user class had already reserved,
-    // shifting `program.types` so naming-table ids stopped matching
-    // the actual positions — every `new Foo(...)` / `catch (Foo e)`
-    // would then resolve through the wrong TypeId. Closing the
-    // window here keeps the id ↔ position invariant tight.
+    // user TypeIds. Doing it here keeps the id ↔ position invariant
+    // tight: synthesising a stdlib class lazily at lowering time would
+    // land it in a slot a user class had already reserved, shifting
+    // `program.types` so naming-table ids no longer match actual
+    // positions and every `new Foo(...)` / `catch (Foo e)` resolves
+    // through the wrong TypeId.
     synthesis::synthesize_user_class_bases(&mut ctx, ast);
     passes::preregister_ids(&mut ctx, ast);
     passes::preregister_signatures(&mut ctx, ast);

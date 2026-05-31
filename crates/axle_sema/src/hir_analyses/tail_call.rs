@@ -12,9 +12,8 @@
 //!   * Every argument's HIR type must be a by-value scalar. Passing
 //!     a pointer into a caller alloca through a `tail` call lets LLVM
 //!     deallocate that alloca before the jump — the callee's first
-//!     stack push then clobbers the bytes. Codegen used to re-derive
-//!     this gate from the HIR; the check now happens here so the set
-//!     only holds sites codegen can stamp unconditionally.
+//!     stack push then clobbers the bytes. This gate is checked here
+//!     so the set only holds sites codegen can stamp unconditionally.
 //!   * The implicit-tail-result case (a block whose `result`
 //!     expression is a call when the block sits at the function
 //!     tail) is **not** tagged here. Generalising to it requires a

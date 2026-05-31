@@ -4,13 +4,9 @@
 //! the owning class/struct is written by a top-level
 //! `this.<field> = value` statement in the constructor body. Codegen
 //! consults the flag at heap/stack/arena/shared alloc sites to decide
-//! whether to skip the pre-ctor `memset(self, 0)`.
-//!
-//! The analysis was previously running at codegen time via
-//! `ctor_initializes_all_fields` in
-//! `crates/axle_codegen/src/hir_codegen/alloc/heap.rs`, mixing
-//! analysis with transcription on the codegen side. Moving here lets
-//! every consumer (codegen + future passes) read a single `bool`.
+//! whether to skip the pre-ctor `memset(self, 0)`. Keeping the
+//! analysis here lets every consumer read a single `bool` instead of
+//! re-walking the constructor body.
 //!
 //! Conservative: only top-level statements count, so an `if cond {
 //! this.x = 1; }` does NOT mark the ctor as total. Class hierarchies

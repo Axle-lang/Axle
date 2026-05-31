@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
 # Forbid EmitState fields that mirror HIR-stamped data.
 #
-# Codegen's `EmitState` used to carry HashMap mirrors of fields
-# already stamped on `HirLocal` / `HirParameter`:
+# CONV-004: codegen's `EmitState` must not carry HashMap mirrors of
+# fields already stamped on `HirLocal` / `HirParameter`:
 #
 #   nonneg_locals          → HirIndexExpr.idx_signedness / HirLocal.known_nonneg
 #   heap_buf_sizes         → HirLocal.static_buf_count
 #   local_slot_classes     → HirLocal.slot_class
 #   owned_ffi_string_locals → HirLocal.owns_ffi_string
 #
-# G.14 dropped all four. This watchdog refuses any reintroduction —
-# they all use the same `HashMap<u32, ...>` / `HashSet<u32>` shape
-# and a future refactor that "needs a quick cache" would silently
-# bring the drift opportunity back.
+# This watchdog refuses any such mirror — they all use the same
+# `HashMap<u32, ...>` / `HashSet<u32>` shape and a future refactor
+# that "needs a quick cache" would silently reopen the drift channel.
 #
 # Add a new name to BANNED only if you've also documented why the
 # data can't live on `HirLocal` itself.

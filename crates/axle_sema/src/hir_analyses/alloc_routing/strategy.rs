@@ -1,10 +1,10 @@
 //! Pure classifier: from an allocation site's HIR shape and the
 //! configured thresholds, decide which [`HirAllocStrategy`] codegen
-//! will emit. Centralising the logic here turns codegen into a
-//! transcripteur — it dispatches on the variant, never re-computes
-//! the routing.
+//! will emit. Centralising the logic here keeps codegen a strict
+//! transcriber — it dispatches on the stamped variant and never
+//! computes the routing itself.
 //!
-//! The decision mirrors the historic codegen waterfall:
+//! The decision waterfall:
 //!
 //! 1. `T[N](v)` with constant `N`, constant byte size for the
 //!    element, `N * size ≤ STACK_ALLOC_BYTES_MAX`, byte-replicable
@@ -18,12 +18,13 @@
 //! 5. Everything else → [`HirAllocStrategy::LibcMalloc`].
 //!
 //! Shared / arena / FFI-handle allocations always route to their
-//! dedicated variant — the codegen had no choice there either.
+//! dedicated variant.
 
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_hir::{HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, MallocRuntimeCheck};
 
-/// Sema-side mirror of codegen `should_use_huge_allocator(total)`.
+/// Whether an allocation of `total_bytes` routes to the huge-page
+/// allocator.
 pub(super) fn use_huge_allocator(total_bytes: u64) -> bool {
     total_bytes >= axle_common::abi::symbol::HUGE_PAGE_MIN_BYTES
 }
@@ -35,11 +36,10 @@ pub(super) fn const_count(expr: &HirExpr) -> Option<u64> {
     expr.as_int_literal().filter(|n| *n >= 0).map(|n| n as u64)
 }
 
-/// Sema-side mirror of codegen `byte_replicable_fill_byte`: extract
-/// the repeating byte of a constant fill value, or `None` for
-/// non-constant / non-replicable patterns. Mirrors the codegen
-/// algorithm bit-for-bit so [`decide_array_repeat`] picks the same
-/// stack/calloc/malloc tier as the historic codegen waterfall.
+/// Extract the repeating byte of a constant fill value, or `None` for
+/// non-constant / non-replicable patterns. The byte pattern must match
+/// what the runtime fill emits so [`decide_array_repeat`] picks the
+/// correct stack/calloc/malloc tier.
 fn byte_replicable_fill_byte(value: &HirExpr) -> Option<u8> {
     let (raw, width) = match &value.kind {
         HirExprKind::IntLiteral(n) => (*n as u64, value.ty.storage_bit_width()?),

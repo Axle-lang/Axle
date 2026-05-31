@@ -2,21 +2,18 @@
 //! `extends` it (transitively), including the class itself.
 //!
 //! Drives codegen's exception dispatch: a `catch (Expected e)` clause
-//! must match every class whose `base` chain reaches `Expected`. The
-//! historic codegen helper `catch_id_set` re-walked `program.types`
-//! and called `class_extends(...)` for every type at every catch arm
-//! — O(N×K) per program for N classes and K catches. The closure is
-//! shape-stable across the program once the type table is finalised,
-//! so we compute it once here and codegen reads `program.subclass_closure`
-//! by lookup.
+//! must match every class whose `base` chain reaches `Expected`.
+//! Resolving that per catch arm by re-walking `program.types` would be
+//! O(N×K) for N classes and K catches. The closure is shape-stable
+//! once the type table is finalised, so it is computed once here and
+//! codegen reads `program.subclass_closure` by lookup.
 //!
 //! # Order
 //!
 //! Each entry `subclass_closure[parent]` starts with `parent` itself,
 //! then every subclass in declaration order (the same order
-//! `program.types` iterates). Matching the historic
-//! `iter::once(expected).chain(program.types.iter()…)` shape keeps the
-//! generated dispatch IR bit-identical with the pre-stamp codegen.
+//! `program.types` iterates). This `iter::once(expected).chain(
+//! program.types.iter()…)` ordering is what the dispatch IR relies on.
 
 use std::collections::HashMap;
 

@@ -272,8 +272,8 @@ pub const LL_ARR_FILL_BYTES: &str = "arr.fill.bytes";
 pub const LL_HEAP_PTR_LOAD: &str = "heap.ptr.load";
 
 // ── Indexed label factories ──────────────────────────────────────────────────
-// Format strings that previously lived inline in the lowerers. Keeps the
-// spelling convention ("match.arm0", "switch.case.3", …) enforced in one place.
+// Indexed label format strings centralised here so the spelling
+// convention ("match.arm0", "switch.case.3", …) is enforced in one place.
 
 pub fn ll_match_arm(i: usize) -> String {
     format!("match.arm{}", i)

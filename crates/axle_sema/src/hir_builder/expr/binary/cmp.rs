@@ -63,8 +63,8 @@ fn build(
     }
     // Common operand type — `promote_numeric` for the numeric case,
     // `lhs.ty` otherwise (equality on classes / nullable / Bool …).
-    // Codegen reads this field and skips the duplicated promotion
-    // rule that previously lived in `expr::numeric::promote_pair`.
+    // Codegen reads this stamped field instead of promoting operands
+    // itself.
     let unified_ty =
         crate::assignability::promote_numeric(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
     ctx.make_expr(

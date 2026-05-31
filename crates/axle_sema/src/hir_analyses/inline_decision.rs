@@ -1,12 +1,9 @@
 //! Stamp `HirFunction::inline_hint` for every function.
 //!
-//! The rule was previously open-coded in
-//! `axle_codegen::hir_codegen::optimization::inline_hint::is_trivial`:
-//! a function qualifies for `alwaysinline` iff its body is a single
-//! `return <leaf-or-arith-tree>;`. The function-shape test is a
-//! sema-level decision; codegen should just read the stamp.
-//!
-//! "codegen reads, sema decides".
+//! The function-shape test is a sema-level decision ("codegen reads,
+//! sema decides"): a function qualifies for `alwaysinline` iff its
+//! body is a single `return <leaf-or-arith-tree>;`. Codegen reads the
+//! stamp rather than inspecting the body.
 //!
 //! The accepted shapes — all "small wrapper" patterns whose inline
 //! cost is trivially smaller than the `call` overhead they replace:

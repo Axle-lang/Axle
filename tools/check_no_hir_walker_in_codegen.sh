@@ -10,8 +10,7 @@
 #
 # These signatures encode "codegen decided X from HIR shape" — the
 # decision belongs in sema (stamped on the HIR node), with codegen
-# reading the variant. Audit S3 catalogues 8 historical offenders ;
-# the G.* migration removed all of them. This script holds the line.
+# reading the variant. This script holds that line.
 #
 # Tolerated:
 #   * `#[cfg(test)]` modules and `tests/` directories.
@@ -47,6 +46,6 @@ if [[ $found -ne 0 ]]; then
     echo "Codegen functions that extract a fact from an HIR ref are"
     echo "violations of 'codegen reads, sema decides'. Stamp the fact"
     echo "on a HIR field via a sema analysis and read the field at"
-    echo "lowering time. See audit B / G.* series for the pattern."
+    echo "lowering time. See CONV-001."
     exit 1
 fi

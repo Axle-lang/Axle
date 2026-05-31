@@ -11,8 +11,14 @@ model: sonnet
 ## Règles à charger
 
 ```
-@import .claude/rules/core.md
+@import .claude/rules/CONVENTIONS.md
 ```
+
+> Pour Axle, les couches L1→L4 ci-dessous se lisent sur le graphe des
+> crates (data → front-end → back-end → drivers) ; la vérité mécanique
+> du layering est `tools/check_layers.sh` (R-01…R-08). Le modèle
+> générique reste valable — adapte juste « domain/application/… » à la
+> crate concernée.
 
 ---
 

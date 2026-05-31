@@ -5,7 +5,7 @@
 # `MEMCPY_INLINE_MAX_BYTES`, `INLINE_HINT_STMT_THRESHOLD`,
 # `HUGE_PAGE_MIN_BYTES`, …) drive routing decisions both sema and
 # codegen need to agree on. Defining a private local copy is a
-# documented drift trap (audit S4-9).
+# drift trap (CONV-007).
 #
 # The canonical home is `crates/axle_common/src/limits.rs`. This
 # script catches any new `const FOO_THRESHOLD` / `const BAR_MAX_BYTES`
@@ -39,6 +39,6 @@ if [[ $found -ne 0 ]]; then
     echo
     echo "Move the threshold to crates/axle_common/src/limits.rs and"
     echo "import it from there. Local copies drift between sema and"
-    echo "codegen — see audit S4-9 + S3-20 / S3-21."
+    echo "codegen — see CONV-007."
     exit 1
 fi

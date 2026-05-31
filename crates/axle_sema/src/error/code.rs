@@ -56,10 +56,9 @@ pub enum ErrorCode {
     E0293,
     /// Index proven negative.
     E0294,
-    // E0295 (unprovable index) was retired — sema's `range_check`
-    // accepts silently when the bound can't be proven, so the
-    // diagnostic was never emitted. Slot reservable for a future
-    // opt-in strict-mode bounds check.
+    // E0295 (unprovable index) is unused: sema's `range_check` accepts
+    // silently when the bound can't be proven. The slot is reserved
+    // for a future opt-in strict-mode bounds check.
     // ── Flow-sensitive ownership diagnostics.
     /// `own<T>` consumed multiple times along a control-flow path.
     /// Refines E0280 with branch-awareness.

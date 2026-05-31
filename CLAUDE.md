@@ -7,10 +7,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project Overview: Axle Compiler
 
 **Axle** is a modern programming language compiler written in Rust. This repository contains:
-- **Comprehensive technical specifications** (`.claude/docs/`)
-- **Code review guidelines** (`.claude/rules/`)
-- **Specialized agents** (`.claude/agents/`)
-- **Open-work ledger** (`.claude/roadmap/`)
+- **Comprehensive technical specifications** (` @.claude/docs/ `)
+- **Code review guidelines** (` @.claude/rules/ `)
+- **Specialized agents** (` @.claude/agents/ `)
+- **Open-work ledger** (` @.claude/roadmap/ `)
 
 This is a specification-first repository. All implementation decisions are documented before coding. The `.claude/docs/` files are the source of truth for each module's design.
 
@@ -40,7 +40,8 @@ This is a specification-first repository. All implementation decisions are docum
 └── lsp-roadmap.md     LSP-specific follow-ups
 
 .claude/rules/
-└── core.md            Rust ownership, error handling, type safety, clean code
+├── CONVENTIONS.md     Coding constitution (CONV-001 … CONV-036) — the source of truth
+└── core.md            Pointer to CONVENTIONS.md + a few generic Rust rules
 
 .claude/agents/
 ├── reviewer.md        Harsh code review agent (S1-S4 severity levels)
@@ -133,27 +134,35 @@ All compiler errors include:
 
 Error *message strings* are centralised: codegen diagnostics live in `axle_codegen::error::msg::`, sema diagnostics in named `SemanticError::*` factories. Multi-line inline `format!(` in error sites is banned (grep returns zero matches).
 
-### 4. Layered Architecture (Domain → Application → Infrastructure → Handlers)
+### 4. Layered Architecture (L1 data → L2 front-end → L3 back-end → L4 drivers)
 
-When implementing infrastructure (database, HTTP, filesystem access):
+The 15 crates form a strict descending hierarchy (rules R-01…R-08, see
+`.claude/docs/overview/crate-layout.md`):
 
 ```
-L1 DOMAIN        (pure, no side effects, types + traits)
-  ↓ use
-L2 APPLICATION   (business logic, orchestration, uses L1 traits only)
-  ↓ use
-L3 INFRASTRUCTURE (concrete impls of L1 traits, DB/HTTP/FS)
-  ↓ use
-L4 HANDLERS       (CLI, HTTP endpoints, minimal logic)
+L4 DRIVERS       axle_cli · axle_lsp · axle_bench
+  │ use          (pipeline orchestration, CLI, LSP, bench)
+  ▼
+L3 BACK-END      axle_codegen · axle_runtime · axle_stdlib · axle_stdlib_macros
+  │ use          (HIR → LLVM IR → binary; runtime C-ABI; stdlib)
+  ▼
+L2 FRONT-END     axle_lexer · axle_parser · axle_sema
+  │ use          (tokenize → AST → HIR + walkers; side-effect free)
+  ▼
+L1 DATA / CORE   axle_common · axle_diagnostics · axle_ast · axle_hir
+                 (pure: types, IDs, ABI consts, Span/Diagnostic, AST, HIR)
 ```
 
-**Violations that @coherence detects**:
-- L1 importing from L3 (domain must be pure)
-- L2 importing impl from L3 (only traits via L1)
-- L3 importing L4
-- Circular dependencies
+Dependencies always descend (L4 → L3 → L2 → L1). Key rules:
+- `axle_codegen` depends on `axle_common` + `axle_hir` only — never on
+  AST, lexer, parser, or sema (R-06; codegen reads HIR, sema decides).
+- L1 is pure; L2 is side-effect free (no I/O, no `process::exit`).
+- No `match &kind` outside the codegen dispatchers (CONV-002); no HIR
+  walker in codegen (CONV-001/028).
 
-See `agents/coherence.md` for the full review procedure.
+**Violations @coherence detects**: any upward / cross-layer dependency,
+a codegen→sema edge, circular dependencies. The mechanical truth is
+`tools/check_layers.sh`. See `agents/coherence.md` for the procedure.
 
 ---
 
@@ -172,7 +181,7 @@ Checks all code for:
 - **S4 (INFO)**: Magic numbers, TODO/FIXME, naming, idioms
 
 **Loaded rules**:
-- `.claude/rules/core.md` (always loaded)
+- `.claude/rules/CONVENTIONS.md` (the coding constitution, CONV-001 … CONV-036)
 
 #### 2. **@coherence** — Architecture (`agents/coherence.md`)
 
@@ -193,19 +202,20 @@ Claude, run @coherence on the entire codebase
 
 Before submitting work:
 
-- [ ] No `.unwrap()` / `.expect()` outside tests without justification
-- [ ] All errors propagated with `?` or handled explicitly
+- [ ] No `.unwrap()` / `.expect()` outside tests without justification (CONV-021/022)
+- [ ] No `panic!` / `unreachable!` / `todo!` / `unimplemented!` in production (CONV-023)
+- [ ] All errors propagated with `?` or returned as typed data (CONV-020)
 - [ ] No silent errors (`let _ = ...`)
-- [ ] Newtype on IDs (not raw u64/String)
-- [ ] Match exhaustive (no premature `_`)
-- [ ] Functions < 40 lines
+- [ ] Newtype on IDs (not raw u64/String) (CONV-016)
+- [ ] Match exhaustive (no premature `_`); dispatchers stay exhaustive (CONV-003)
+- [ ] Functions < 40 lines; files ≤ 450 production lines (CONV-017)
 - [ ] No magic values
-- [ ] All external inputs validated
-- [ ] `unsafe` documented with `// SAFETY:` comment
-- [ ] Timeout on external I/O
+- [ ] Real `Span` in diagnostics, never `Span::dummy()` (CONV-024)
+- [ ] `unsafe` documented with `// SAFETY:` comment (CONV-030)
 - [ ] `clone()` justified (not borrow checker escape)
-- [ ] Doc comments on all `pub` functions
-- [ ] Imports follow layer hierarchy
+- [ ] No temporal / process markers in comments (CONV-031)
+- [ ] Doc comments on all `pub` functions (CONV-030)
+- [ ] Imports follow layer hierarchy (R-01…R-08); codegen reads HIR only
 - [ ] **Errors & constants live in their canonical home — no local duplication**
   - Error *messages* → `axle_codegen::error::msg::*` (codegen) or `SemanticError::*` named factories (sema). No inline multi-line `format!(` at the diagnostic site.
   - ABI / runtime symbol names → `axle_common::abi::*` only (`ABI_MALLOC`, `ABI_PRINT`, …). Never hand-typed string literals in codegen / runtime calls.
@@ -282,6 +292,8 @@ bash tools/check_no_debug_format_in_diag.sh
 bash tools/check_no_format_in_diag.sh
 bash tools/check_no_dummy_span.sh
 bash tools/check_no_hir_visit_in_codegen.sh
+bash tools/check_no_panic_family.sh
+bash tools/check_no_temporal_marker.sh
 bash tools/check_unsupported_in_codegen.sh
 ```
 
@@ -395,7 +407,7 @@ Use the agents:
 @coherence on crates/axle_sema/
 ```
 
-Or check manually against `rules/core.md` + the module's validation checklist.
+Or check manually against `rules/CONVENTIONS.md` + the module's validation checklist.
 
 ### I need to integrate two modules
 
@@ -425,12 +437,12 @@ Example: Parser uses Lexer output.
 1. Run `cargo clippy --workspace -- -D warnings`
 2. Run `cargo fmt --check`
 3. Request `@reviewer` checklist
-4. Cross-check against `rules/core.md`:
-   - Ownership & borrowing
-   - Error handling (Result patterns)
-   - Type safety (newtypes, exhaustive match)
-   - Clean code (function length, nesting, naming)
-   - Architecture (module organization, visibility)
+4. Cross-check against `rules/CONVENTIONS.md`:
+   - The "sema decides, codegen reads" contract (CONV-001 … CONV-004)
+   - Error handling (Result patterns, no panic family — CONV-020 … CONV-024)
+   - Type safety (newtypes, exhaustive match — CONV-003, CONV-016)
+   - Module size & boundaries (CONV-017 … CONV-019)
+   - SSOT (ABI / labels / thresholds / messages — CONV-005 … CONV-009)
 
 ---
 
@@ -448,11 +460,11 @@ When starting:
 3. **`.claude/roadmap/README.md` + `remaining.md`** — current open-work ledger
    - What's still outstanding (priorities, BUG-* references)
 
-4. **`.claude/rules/core.md`** — 30 min skim
-   - Golden rules for Rust code quality
-   - Error handling patterns
-   - Type safety (newtype, exhaustive match)
-   - Clean code guidelines
+4. **`.claude/rules/CONVENTIONS.md`** — 30 min skim (the coding constitution)
+   - The "sema decides, codegen reads" contract + SSOT rules
+   - Error handling (no panic family, typed phase errors)
+   - Type safety (newtype, exhaustive match), module size, comments
+   - Enforcement mapping to each `tools/check_*.sh`
 
 5. **`.claude/agents/reviewer.md`** — Reference (when reviewing)
    - Code review checklist
@@ -608,7 +620,7 @@ A: No. Modules have strict dependencies. Wait for blockers to clear (previous mo
 A: Read the entire `.claude/docs/<area>/` folder carefully (`README.md` + the relevant sub-page). If truly unclear, open an issue with the exact question.
 
 **Q: Can I change the error handling strategy (e.g., use `anyhow!` instead)?**
-A: No. Error handling is specified in `.claude/rules/core.md`. All errors return `Vec<…Error>` (phase-specific typed enum) with Span info.
+A: No. Error handling is specified in `.claude/rules/CONVENTIONS.md` (CONV-020 … CONV-024). All errors return `Vec<…Error>` (phase-specific typed enum) with Span info.
 
 **Q: What about cross-module testing?**
 A: Create integration tests in `tests/` directory (integration tests), not unit tests inside crates.
@@ -630,7 +642,7 @@ Use these to invoke specialized analysis:
 @coherence on [file or directory or whole project]
 ```
 
-Agents respect `.claude/rules/core.md` and return detailed reports with severity levels.
+Agents respect `.claude/rules/CONVENTIONS.md` and return detailed reports with severity levels.
 
 ---
 

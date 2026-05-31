@@ -100,6 +100,9 @@ pub const SELF_PARAM_MISSING: &str =
 pub const ARGV_PARAM_MISSING: &str = "thunk missing argv parameter";
 pub const FFI_STRING_FREE_NON_PTR: &str =
     "owned_ffi_strings alloca loaded a non-pointer value — sema flagged a non-String local";
+pub const FLOAT_BITS_NON_F32_F64: &str =
+    "float_bits: Axle's HIR only emits F32 / F64 — an unexpected float type \
+     (f16 / f128 / bfloat) reached codegen, which means a sema invariant broke";
 
 // ── "Unlowered HIR variant leaked past sema" markers.
 //
@@ -430,6 +433,4 @@ pub fn vec_non_scalar_elem(elem: impl std::fmt::Debug) -> String {
 
 // SIMD intrinsic emission diagnostics live in `error::msg::builtin`
 // alongside the rest of the `VECTOR_BUILTIN_*` family — see
-// `VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA` etc. The historical
-// `SIMD_FMA_*` constants were retired when `vector_builtins/fma.rs`
-// absorbed the legacy `hir_codegen::simd::build_vec_fma` helper.
+// `VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA` etc.

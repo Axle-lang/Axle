@@ -60,7 +60,7 @@ pub(crate) fn check(
             ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
         }
     } else if matches!(&lhs.ty, HirType::Vec { .. }) || matches!(&rhs.ty, HirType::Vec { .. }) {
-        // Mixed scalar/vector — reject for now; broadcasting requires
+        // Mixed scalar/vector is rejected; broadcasting requires an
         // explicit `.splat(...)` per the SIMD spec.
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);

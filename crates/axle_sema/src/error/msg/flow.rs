@@ -166,7 +166,7 @@ impl SemanticError {
         for_of_non_range_iterable(found: &str) = E0517,
         "`for … of <expr>` requires a `Range<T>` iterable, got `{found}`",
         hint = "Iterator-protocol lowering over arbitrary iterables \
-                (collections, strings, …) is pending. For now, use a \
-                range: `for (x of 0..items.len()) {{ … }}`."
+                (collections, strings, …) is pending. Iterate a range \
+                instead: `for (x of 0..items.len()) {{ … }}`."
     );
 }

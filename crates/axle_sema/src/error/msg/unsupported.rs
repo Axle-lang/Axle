@@ -4,9 +4,8 @@
 //! user sees a span-pointed error at the source location, instead of
 //! a blank `CodegenError::Unsupported` at link time. Codes E0700-
 //! E0706 are reserved for "feature parsed + sema-typed but no LLVM
-//! lowering yet"; codegen sites that previously emitted
-//! `Err(unsupported(...))` for these variants now emit
-//! `internal_err(*_LEAKED_PAST_SEMA)` so a sema-clean compilation
+//! lowering yet". Codegen treats these variants as
+//! `internal_err(*_LEAKED_PAST_SEMA)`, so a sema-clean compilation
 //! never reaches them.
 
 use crate::error::diag::def_error;

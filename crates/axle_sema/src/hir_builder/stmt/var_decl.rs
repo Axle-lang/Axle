@@ -76,10 +76,9 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         },
     );
     // Peek the constant element count of an array-init expression
-    // (`T[N]` / `T[N](v)` / `malloc<T>(N)` with literal N). Codegen
-    // uses this to emit typed `[N x T]` GEPs that preserve SCEV
-    // info — was previously a codegen-side `static_array_count`
-    // helper; codegen now reads `HirLocal::static_buf_count` via
+    // (`T[N]` / `T[N](v)` / `malloc<T>(N)` with literal N). Stamped on
+    // `HirLocal::static_buf_count` so codegen emits typed `[N x T]`
+    // GEPs that preserve SCEV info, reading it via
     // `cg.current_local(id)`.
     let static_buf_count = init.as_ref().and_then(static_array_count);
     ctx.fn_ctx.current_locals.push(HirLocal {

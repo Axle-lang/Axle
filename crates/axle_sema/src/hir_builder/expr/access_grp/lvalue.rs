@@ -5,7 +5,7 @@
 //! locals, parameters, field accesses, index accesses, and
 //! dereferences. An AST expression that doesn't match these forms
 //! pushes a diagnostic and returns `HirLValue::Error` — no sentinel
-//! `TypeId(0)` or `LocalId(0)` flows into codegen (C-06).
+//! `TypeId(0)` or `LocalId(0)` flows into codegen.
 
 use super::super::super::ctx::LowerCtx;
 use super::super::super::scope::SymbolKind;

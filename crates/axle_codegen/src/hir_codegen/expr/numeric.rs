@@ -4,7 +4,7 @@
 //! `into_int_value`.
 
 use super::ProgramCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::HirType;
 use inkwell::values::BasicValueEnum;
@@ -35,8 +35,8 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
                     .build_signed_int_to_float(i, f_target, labels::LL_SITOFP)?
                     .into()),
                 BasicValueEnum::FloatValue(f) => {
-                    let src_w = float_bits(f.get_type());
-                    let dst_w = float_bits(f_target);
+                    let src_w = float_bits(f.get_type())?;
+                    let dst_w = float_bits(f_target)?;
                     if src_w < dst_w {
                         Ok(b.build_float_ext(f, f_target, labels::LL_FPEXT)?.into())
                     } else {
@@ -88,29 +88,44 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
 /// compare against the context's `f32_type` / `f64_type` singletons.
 ///
 /// Axle's HIR only has `F32` / `F64`, so every float reaching here
-/// must be one of the two. A `debug_assert` traps unexpected widths
-/// (f16 / f128 / bfloat) early instead of silently returning a
-/// wrong width that would mis-route the fpext / fptrunc decision in
-/// [`coerce_numeric`].
-pub(in crate::hir_codegen) fn float_bits(ty: inkwell::types::FloatType<'_>) -> u32 {
+/// must be one of the two. Any other width (f16 / f128 / bfloat)
+/// means a sema invariant broke; it surfaces as a propagated internal
+/// error rather than a panic, so a stray fpext / fptrunc never
+/// silently misroutes and the regression carries a diagnostic.
+pub(in crate::hir_codegen) fn float_bits(
+    ty: inkwell::types::FloatType<'_>,
+) -> Result<u32, CodegenError> {
     let ctx = ty.get_context();
     if ty == ctx.f64_type() {
-        64
+        Ok(64)
     } else if ty == ctx.f32_type() {
-        32
+        Ok(32)
     } else {
-        // The contract documented above pins Axle's HIR to F32 / F64
-        // only — any other float type reaching this site is a
-        // compiler bug. Silent fallback (`.unwrap_or(0) as u32 * 8`)
-        // used to mask it ; the strict `unreachable!` fails loudly in
-        // both dev and release so a stray fpext/fptrunc never
-        // silently misroutes.
-        unreachable!("float_bits: Axle's HIR only emits F32 / F64, got an unexpected float type")
+        Err(internal_err(msg::FLOAT_BITS_NON_F32_F64))
     }
 }
 
-// `promote_pair` lived here as a mirror of
-// `axle_sema::assignability::promote_numeric`. Sema now stamps the
-// promoted type on `HirArithBinary::unified_ty` /
-// `HirCmpBinary::unified_ty` at lowering time, so codegen reads
-// the field directly and the duplicated rule is gone.
+// Numeric promotion is decided in sema: the promoted type is stamped
+// on `HirArithBinary::unified_ty` / `HirCmpBinary::unified_ty` at
+// lowering time, and codegen reads that field directly.
+
+#[cfg(test)]
+mod tests {
+    use super::float_bits;
+    use inkwell::context::Context;
+
+    #[test]
+    fn test_float_bits_f32_f64_return_widths() {
+        let ctx = Context::create();
+        assert_eq!(float_bits(ctx.f32_type()).unwrap(), 32);
+        assert_eq!(float_bits(ctx.f64_type()).unwrap(), 64);
+    }
+
+    #[test]
+    fn test_float_bits_unexpected_width_is_internal_err() {
+        let ctx = Context::create();
+        // f16 is never emitted by Axle's HIR; the helper must surface a
+        // propagated internal error instead of panicking.
+        assert!(float_bits(ctx.f16_type()).is_err());
+    }
+}

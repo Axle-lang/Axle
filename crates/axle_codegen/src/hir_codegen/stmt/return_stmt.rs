@@ -9,7 +9,6 @@
 //! [`ProgramCodegen::emit_function_exit`] so the explicit-`return`,
 //! tail-expression, and fall-off-the-end paths share the same shims.
 
-use super::dispatcher;
 use super::exit::ExitReason;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -24,7 +23,7 @@ pub(in crate::hir_codegen) fn lower_return<'ctx, 'hir>(
     // type is normalised to the canonical zero inside
     // `emit_function_exit::zero_for_promoted_return`.
     let return_value = match value {
-        Some(e) => Some(dispatcher::lower_expr(cg, e)?),
+        Some(e) => Some(cg.lower_expr(e)?),
         None => None,
     };
     cg.emit_function_exit(ExitReason::Return {

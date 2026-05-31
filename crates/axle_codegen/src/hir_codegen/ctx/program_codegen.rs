@@ -11,13 +11,11 @@
 //! * [`EmitState`]   — per-function ephemeral state already lives
 //!                    in its own module ([`super::emit_state`]).
 //!
-//! The actual struct topology in this commit is `ProgramCodegen`
-//! holding a `mcg: ModuleCg` field plus the program-wide state.
-//! Existing call sites read `cg.mcg.builder` / `cg.mcg.module` /
-//! etc. — the move from flat fields to a sub-struct is mechanical
-//! but documents the intent (write-once `functions`, `indices`)
-//! at the type level. Future PRs can tighten visibility on
-//! `ModuleCg` so the write-once contract becomes Rust-enforced.
+//! `ProgramCodegen` holds a `mcg: ModuleCg` field plus the
+//! program-wide state; call sites read `cg.mcg.builder` /
+//! `cg.mcg.module` / etc. Grouping the LLVM resources under a
+//! sub-struct documents the write-once intent (`functions`,
+//! `indices`) at the type level.
 
 use super::super::optimization::tbaa::TbaaTree;
 use super::super::{decl_types, functions, types};
@@ -345,17 +343,17 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// 2. declare every function signature.
     /// 3. emit bodies.
     ///
-    /// **Error policy** — every pass accumulates. The previous
-    /// implementation short-circuited on the first `decl_types`
-    /// error, so a single bad type declaration hid every other
-    /// type / function-signature error from the same compilation
-    /// unit. Symmetric accumulation across all three passes lets
-    /// the user see the full picture in one run.
+    /// **Error policy** — every pass accumulates rather than
+    /// short-circuiting on the first `decl_types` error, so a single
+    /// bad type declaration does not hide every other type /
+    /// function-signature error from the same compilation unit.
+    /// Symmetric accumulation across all three passes lets the user
+    /// see the full picture in one run.
     ///
     /// On failure the partial LLVM module stays inside `self.mcg.module`
-    /// — callers that observe `Err` should not feed `into_module()`
-    /// downstream. A future PR (the full `ProgramCg`/`ModuleCg`
-    /// split) will make that contract type-system enforced.
+    /// — callers that observe `Err` must not feed `into_module()`
+    /// downstream. The split is not type-system enforced; `mcg.frozen`
+    /// guards the write-once contract at runtime instead.
     pub(in crate::hir_codegen) fn compile(
         &mut self,
         hir: &'hir HirProgram,

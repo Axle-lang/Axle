@@ -104,8 +104,8 @@ pub(super) fn reg_type(
 /// the resolved type definition once a struct / class / interface /
 /// enum / alias has been walked.
 pub(super) fn push_type(program: &mut HirProgram, def: HirTypeDef) {
-    // Route through `add_type` so the V-04 invariant
-    // (`id == index`) is enforced at the public API boundary.
+    // Route through `add_type` so the `id == index` invariant
+    // is enforced at the public API boundary.
     let _id = program.add_type(def);
 }
 

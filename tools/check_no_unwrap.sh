@@ -2,8 +2,8 @@
 # Reject `.unwrap()` in compiler production code.
 #
 # `.unwrap()` on a `Result` / `Option` is a silent panic site with no
-# documented invariant. The project's coding rules (`.claude/rules/core.md`
-# §2.1, §2.3) require `.unwrap()` to be replaced by either:
+# documented invariant. CONV-021 requires `.unwrap()` to be replaced
+# by either:
 #   - the `?` operator (propagation),
 #   - `.unwrap_or(...)` / `.unwrap_or_else(...)` / `.unwrap_or_default()`,
 #   - `.expect("<reason>")` (which embeds the invariant in the panic
@@ -22,6 +22,10 @@
 # Same shape as `tools/check_no_typeid_zero.sh`.
 
 set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=tools/lib/test_boundary.sh
+source "${SCRIPT_DIR}/lib/test_boundary.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGETS=(
@@ -58,12 +62,8 @@ for dir in "${TARGETS[@]}"; do
         line_hits=$(grep -nE '\.unwrap\(\)' "$file" | grep -vE '^[0-9]+:[[:space:]]*//' || true)
         if [[ -z "$line_hits" ]]; then continue; fi
 
-        # Inline `#[cfg(test)]` boundary — lines at/after the first
-        # such attribute are test code.
-        test_start=$(grep -nE '^[[:space:]]*#\[cfg\(test\)\]' "$file" | head -1 | cut -d: -f1 || true)
-        if [[ -z "$test_start" ]]; then
-            test_start=999999
-        fi
+        # Inline test-module boundary — lines at/after it are test code.
+        test_start=$(test_boundary_line "$file")
 
         while IFS= read -r hit; do
             line_no=$(echo "$hit" | cut -d: -f1)
@@ -84,7 +84,7 @@ if (( found_any == 1 )); then
     echo "  * '.unwrap_or(...)' / '.unwrap_or_else(...)' / '.unwrap_or_default()'"
     echo "  * '.expect(\"<invariant reason>\")' — document why the panic is unreachable"
     echo
-    echo "See .claude/rules/core.md §2.1 / §2.3."
+    echo "See CONV-021 / CONV-022."
     exit 1
 fi
 

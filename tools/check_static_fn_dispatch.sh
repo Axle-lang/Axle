@@ -13,13 +13,13 @@
 #
 # Checked patterns (production code only):
 #   1. `is_static` adjacent to `This` injection in `expr/dispatch/calls/`
-#      or `expr/dispatch/` — the guard was removed when static fn
-#      end-to-end was fixed; re-introducing it indicates a regression.
+#      or `expr/dispatch/` — prepending `This` on the static path is a
+#      regression.
 #   2. A `SelfArg` or synthetic `self` node prepended before argument
 #      lowering for a call whose target resolves to a static method.
 #
 # Because the check is structural (grep-level, not semantic), it targets
-# two concrete anti-patterns found in the codebase history:
+# two concrete anti-patterns:
 #
 #   a. `args.insert(0, ctx.make_expr(…, HirExprKind::This))` inside a
 #      branch that is gated on `is_static` — inserting `This` on the
@@ -31,6 +31,10 @@
 # Files under tests/ and inline #[cfg(test)] blocks are excluded.
 
 set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=tools/lib/test_boundary.sh
+source "${SCRIPT_DIR}/lib/test_boundary.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGET="${ROOT}/crates/axle_sema/src/hir_builder/expr"
@@ -54,9 +58,7 @@ while IFS= read -r file; do
     case "$base" in tests.rs|*_tests.rs) continue ;; esac
     case "$file" in */tests/*) continue ;; esac
 
-    test_start=$(grep -nE '^[[:space:]]*#\[cfg\(test\)\]|^[[:space:]]*mod tests\b' "$file" \
-                   | head -1 | cut -d: -f1 || true)
-    [[ -z "$test_start" ]] && test_start=999999
+    test_start=$(test_boundary_line "$file")
 
     # Anti-pattern: args.insert(0, … This …) where the enclosing context
     # is a static dispatch.  Grep for insert(0 near HirExprKind::This.

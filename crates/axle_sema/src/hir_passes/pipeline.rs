@@ -212,7 +212,6 @@ pub(crate) fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) 
     if t.inline_trivial {
         inline_trivial::run(program);
     }
-    // inline_size_based — P6.2.
 
     // Phase C — elimination & restructuring.
     if t.strength_reduce {

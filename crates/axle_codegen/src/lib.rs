@@ -59,10 +59,10 @@ pub use target::{Arch, Platform, TargetSpec};
 /// `SimdCapabilities::baseline()` instead of pulling in an LLVM
 /// initialisation just to populate the option.
 pub fn host_simd_capabilities() -> axle_common::SimdCapabilities {
-    // Cache: the host CPU's feature set is fixed for the lifetime
-    // of the process. Repeated test/CLI invocations (e.g. the Euler
-    // suite running 31+ programs back-to-back) used to pay the
-    // LLVM CPU-feature scrape per call.
+    // Cache: the host CPU's feature set is fixed for the lifetime of
+    // the process, so the LLVM CPU-feature scrape runs once instead of
+    // per call (repeated test/CLI invocations run many programs
+    // back-to-back).
     static CACHE: std::sync::OnceLock<axle_common::SimdCapabilities> = std::sync::OnceLock::new();
     *CACHE.get_or_init(|| {
         let raw = inkwell::targets::TargetMachine::get_host_cpu_features();

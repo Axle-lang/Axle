@@ -151,13 +151,12 @@ impl HirProgram {
 /// Recursive check: `HirType::Error` must not appear anywhere in
 /// the tree. Used by `assert_well_formed`.
 fn assert_ty_no_error(ty: &HirType, label: impl FnOnce() -> String) {
-    if contains_error(ty) {
-        panic!(
-            "HirType::Error leaked into {}; sema must have emitted a diagnostic \
-             and returned before reaching `assert_well_formed`",
-            label()
-        );
-    }
+    assert!(
+        !contains_error(ty),
+        "HirType::Error leaked into {}; sema must have emitted a diagnostic \
+         and returned before reaching `assert_well_formed`",
+        label()
+    );
 }
 
 fn contains_error(ty: &HirType) -> bool {

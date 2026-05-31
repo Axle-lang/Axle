@@ -2,18 +2,21 @@
 # Reject `match &expr.kind` outside declared dispatchers.
 #
 # Matching on `HirExprKind` / `HirStmtKind` to decide an emission
-# shape is the canonical "codegen reads, sema decides" violation
-# (audit B.7). The legitimate dispatchers — the canonical entry
-# points that route every variant — are explicitly whitelisted ;
-# anywhere else, a `match &foo.kind` is codegen taking a shape-based
-# decision that should live in sema.
+# shape is the canonical "codegen reads, sema decides" violation.
+# The legitimate dispatchers — the canonical entry points that route
+# every variant — are explicitly whitelisted ; anywhere else, a
+# `match &foo.kind` is codegen taking a shape-based decision that
+# should live in sema.
 #
 # Whitelisted files are the canonical dispatchers, plus the
 # emission-routing helpers (`assignment::mod`, `mem::index`,
-# `concurrency::spawn`, `loops::range`) that unpack ONE specific
-# variant for a lowering path. Adding a new file to the whitelist
-# is allowed if and only if it's a declared single-variant unpacker
-# or a routing dispatcher — never to silence a violation.
+# `concurrency::spawn`, `loops::range`, `expr::args`) that unpack a
+# specific variant for an addressing / lowering path. Adding a new
+# file to the whitelist is allowed if and only if it's a declared
+# variant unpacker or a routing dispatcher — never to silence a
+# violation.
+#
+# See CONV-002.
 
 set -uo pipefail
 
@@ -30,6 +33,7 @@ WHITELIST=(
     'crates/axle_codegen/src/hir_codegen/concurrency/spawn.rs'
     'crates/axle_codegen/src/hir_codegen/mem/index.rs'
     'crates/axle_codegen/src/hir_codegen/loops/range.rs'
+    'crates/axle_codegen/src/hir_codegen/expr/args.rs'
 )
 
 found=0

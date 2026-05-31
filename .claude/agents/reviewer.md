@@ -15,7 +15,7 @@ model: sonnet
 ### Toujours chargé
 
 ```
-@import .claude/rules/core.md
+@import .claude/rules/CONVENTIONS.md
 ```
 
 `CONVENTIONS.md` (`CONV-001 … CONV-036`) est la constitution unique du

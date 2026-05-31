@@ -22,6 +22,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::expr::args;
 use crate::labels;
 use axle_hir::{HirExpr, HirTypeDef, TypeId};
 use inkwell::types::{BasicType, StructType};
@@ -232,7 +233,7 @@ fn invoke_ctor<'ctx, 'hir>(
         };
     };
     let ctor = cg.resolve_function(ctor_fid)?;
-    let lowered = cg.lower_args_prepended(ptr.into(), args)?;
+    let lowered = args::lower_args_prepended(cg, ptr.into(), args)?;
     cg.mcg
         .builder
         .build_call(ctor, &lowered, labels::LL_CTOR_CALL)?;
@@ -310,7 +311,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::stdlib_class_no_new_ctor(class_name)))?;
     let fn_val = cg.resolve_function(new_fid)?;
 
-    let lowered = cg.lower_args(args)?;
+    let lowered = args::lower_args(cg, args)?;
     let site = cg
         .mcg
         .builder

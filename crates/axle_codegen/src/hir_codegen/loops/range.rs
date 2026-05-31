@@ -85,10 +85,9 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
     let ll_elem = cg.mcg.type_mapper.map(elem_ty)?;
-    // The sema-stamped `RangeSignedness` already encodes the
-    // `lo_is_nonneg && hi_is_nonneg` decision codegen used to compute
-    // via `literal_nonneg(...)`. Same with the induction's nonneg
-    // flag on `HirLocal::known_nonneg`.
+    // The sema-stamped `RangeSignedness` encodes the
+    // `lo_is_nonneg && hi_is_nonneg` decision; the induction's nonneg
+    // flag is on `HirLocal::known_nonneg`. Codegen reads both.
     let both_bounds_nonneg = matches!(range.signedness, axle_hir::RangeSignedness::BothNonNeg);
 
     // Sema marks the for-of induction variable `Const` (mutate
@@ -141,10 +140,9 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         .bindings
         .locals
         .insert(local_id.0, super::super::slot::LocalSlot::Direct(i_value));
-    // The induction's nonneg-ness is already stamped on
-    // `HirLocal.known_nonneg` by sema's `index_signedness`
-    // analysis — codegen no longer maintains its own ephemeral
-    // `nonneg_locals` set.
+    // The induction's nonneg-ness is stamped on
+    // `HirLocal.known_nonneg` by sema's `index_signedness` analysis;
+    // codegen reads that field and keeps no ephemeral state.
     emit_range_compare(
         cg,
         i_value,

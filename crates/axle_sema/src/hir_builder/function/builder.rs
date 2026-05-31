@@ -241,8 +241,8 @@ impl<'a> HirFunctionBuilder<'a> {
 
         // Translate the template into a concrete `HirFunctionKind`
         // now that we know the `self_param`'s id (or that there's
-        // none for free functions). Codegen no longer re-derives
-        // `current_class` by name-parsing.
+        // none for free functions). The kind carries `current_class`
+        // so codegen reads it instead of name-parsing.
         let self_param_alloc_id = params.first().map(|p| p.id);
         let kind = match (kind_template, self_param_alloc_id) {
             (KindTemplate::Free, _) => HirFunctionKind::Free,

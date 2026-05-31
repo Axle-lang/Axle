@@ -53,11 +53,10 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // lowering can stamp the matching fast-math flag bundle on
     // the resulting instruction.
     emit.state.bindings.current_fp_mode = f.fp_mode;
-    // Set the current-fn anchor so `cg.current_local(id)` can
-    // resolve to the matching `HirLocal` in `f.locals`. Replaces
-    // the per-function HashMap mirrors of `slot_class`,
-    // `owns_ffi_string`, and `static_buf_count` that used to be
-    // populated here.
+    // Set the current-fn anchor so `cg.current_local(id)` resolves to
+    // the matching `HirLocal` in `f.locals`. Reading `slot_class`,
+    // `owns_ffi_string`, and `static_buf_count` off that record avoids
+    // any per-function HashMap mirror of those fields.
     emit.state.bindings.current_fn_id = Some(f.id);
     // The "function uses arena" decision is precomputed by sema's
     // `analysis::arena_usage::compute` and stored on

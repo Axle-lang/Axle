@@ -2,12 +2,9 @@
 //! every `HirRangeBinary`, and `known_nonneg` on every `HirLocal`
 //! provably ≥ 0.
 //!
-//! The decision was historically open-coded in codegen
-//! (`mem::index::idx_is_nonneg`, `loops::range::literal_nonneg` +
-//! the `BindingState::nonneg_locals` set repopulated by every
-//! for-of). Moving it to sema removes the mutable ephemeral state
-//! from codegen and lets codegen read the variants exhaustively
-//! ("codegen reads, sema decides").
+//! Computing non-negativity here keeps the decision out of codegen:
+//! codegen reads the stamped variants exhaustively and holds no
+//! mutable ephemeral state ("codegen reads, sema decides").
 //!
 //! # Propagation rule
 //!
@@ -15,7 +12,7 @@
 //! produce a non-negative value. The current pass approximates
 //! conservatively :
 //!   - the for-of induction over a `lo..hi` whose `lo` is a literal
-//!     ≥ 0 (matches the historic codegen path),
+//!     ≥ 0,
 //!   - for-in inductions (always iterate `0..len`),
 //!   - locals declared with an `IntLiteral(n)` init where `n >= 0`
 //!     and no later `Assign` / `Compound` / `IncDec` / `&local`

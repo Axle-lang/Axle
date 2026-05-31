@@ -252,9 +252,9 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// Lower a function signature into an LLVM `FunctionType`. The
     /// return type is `void` only when the HIR says `Unit` AND the
     /// caller flags that they want the LLVM `void` shape; for any
-    /// other shape we return the basic mapping. For now `Unit` is
-    /// always mapped to `void` at the function-type level — HIR
-    /// functions that want a "real" unit value return `i8`.
+    /// other shape we return the basic mapping. `Unit` always maps to
+    /// `void` at the function-type level — HIR functions that want a
+    /// "real" unit value return `i8`.
     pub(in crate::hir_codegen) fn function_type(
         &self,
         return_type: &HirType,

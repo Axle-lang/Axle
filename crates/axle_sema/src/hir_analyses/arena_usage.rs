@@ -5,13 +5,8 @@
 //! `HirExprKind::ArenaAlloc` is found. Codegen reads the field at
 //! every exit path (return / throw / unwind) to decide whether to
 //! emit the `axle_arena_reset` runtime call — keeping the analysis
-//! here means every codegen-side exit path becomes a one-line
+//! here means every codegen-side exit path is a one-line
 //! `if f.uses_arena` check instead of a re-entrant HIR walker.
-//!
-//! The analysis was previously running at codegen time via
-//! `function_body_uses_arena` in
-//! `crates/axle_codegen/src/hir_codegen/functions/arena_reset.rs`,
-//! which mixed analysis + transcription on the codegen side.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram};

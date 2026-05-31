@@ -20,8 +20,7 @@ History (what got built, why, in which commit) lives in
 - **Cross-pass invariants** — 9 starter tests in
   `crates/axle_sema/tests/invariants.rs` lock the pass-ordering
   contract.
-- **Estimated quality note** — 80–84 / 100 (see
-  `.claude/audit/failures/notation-audit-axle.md`).
+- **Estimated quality note** — 80–84 / 100.
 
 ---
 
@@ -51,12 +50,10 @@ See [`remaining.md`](remaining.md) for the full breakdown.
 
 | File | Role |
 |---|---|
-| `.claude/audit/sema_codegen_map.md` | Architecture map for sema + codegen |
-| `.claude/audit/refonte/stdlib_redesign.md` | Multi-phase stdlib redesign — Phases 1-2 landed |
-| `.claude/audit/maintenance/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, profiling, debugging |
-| `.claude/audit/failures/axle_unfinished_audit.md` | User-visible feature gaps + silent limitations |
-| `.claude/audit/failures/axle_simd_spec.md` | SIMD spec (Phase 0/1/2/4 done; Phase 3 open) |
-| `.claude/audit/failures/notation-audit-axle.md` | Quality grid per crate / theme / sub-system |
+| `.claude/docs/overview/crate-layout.md` | Architecture map + layering (R-01…R-08) for sema + codegen |
+| `.claude/audit/sprint-03/STDLIB_MIGRATION_18_05_2026.md` | Multi-phase stdlib redesign |
+| `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, profiling, debugging |
+| `.claude/audit/axle_simd_spec.md` | SIMD spec (Phase 0/1/2/4 done; Phase 3 open) |
 
 ---
 

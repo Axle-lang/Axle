@@ -63,6 +63,6 @@ pub enum HirLValue {
     },
     Deref(Box<HirExpr>),
     /// Sema emitted a diagnostic; this lvalue is invalid and must not
-    /// reach codegen. Analogous to `HirExprKind::Error` (C-06).
+    /// reach codegen. Analogous to `HirExprKind::Error`.
     Error,
 }

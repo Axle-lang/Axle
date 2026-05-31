@@ -87,8 +87,15 @@ The `tools/check_*.sh` family validates each invariant in CI:
 | `check_no_state_mirror_in_emit_state.sh` | `EmitState` cannot re-introduce HashMap mirrors of fields already stamped on `HirLocal` (`nonneg_locals`, `heap_buf_sizes`, `local_slot_classes`, `owned_ffi_string_locals`) |
 | `check_no_inline_threshold.sh` | Compiler thresholds (`*_THRESHOLD` / `*_MAX_BYTES` / `*_MIN_BYTES`) live in `axle_common::limits` only |
 | `check_no_unwrap.sh` | Production sema/codegen path has no bare `.unwrap()` outside `#[cfg(test)]` |
+| `check_no_panic_family.sh` | No `panic!` / `unreachable!` / `todo!` / `unimplemented!` (or empty `.expect("")`) in production code |
+| `check_no_temporal_marker.sh` | No temporal / process markers in sema / codegen comments (audit IDs, `in this commit`, `TODO`/`FIXME`/`XXX`/`WIP`, `for now`) |
 | `check_no_handwritten_hir_function_literal.sh` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |
 | `check_static_fn_dispatch.sh` | `static fn` dispatch goes through the documented resolution path, no dummy `self` |
+
+The line-scanning watchdogs share `tools/lib/test_boundary.sh`, which
+treats a `#[cfg(test)]` as the inline-test boundary only when it is
+immediately followed by a `mod …` declaration — so a mid-file
+`#[cfg(test)] use …;` no longer hides the production code below it.
 
 In addition, `assert_well_formed()` runs `assert_analyses_ran()` under
 `#[cfg(debug_assertions)]` so a `HirProgram` reaching codegen without

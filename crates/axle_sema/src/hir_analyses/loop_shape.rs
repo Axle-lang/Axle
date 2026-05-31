@@ -108,10 +108,9 @@ fn annotate_stmt(stmt: &mut HirStmt) {
 }
 
 /// `true` when `block` reaches a `continue` that targets THIS loop
-/// (i.e. not a nested inner loop). Same recursive shape as the
-/// codegen helper that previously lived in `loops/range.rs`, kept
-/// minimal — every nested `While` / `DoWhile` / `For*` swallows its
-/// own `continue`, so we don't recurse into them.
+/// (i.e. not a nested inner loop). Kept minimal — every nested
+/// `While` / `DoWhile` / `For*` swallows its own `continue`, so this
+/// does not recurse into them.
 fn body_contains_outer_continue(block: &HirBlock) -> bool {
     block.stmts.iter().any(stmt_has_outer_continue)
 }

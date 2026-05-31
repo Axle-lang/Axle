@@ -32,9 +32,9 @@ previously-scattered audit / roadmap docs.
 ## 1. Context & ground rules
 
 The pipeline is HIR-first: `AST → HIR (axle_sema) → LLVM IR
-(axle_codegen) → binary`. Architecture map at
-`.claude/audit/sema_codegen_map.md`; layering rules in
-`.claude/docs/00-SETUP.md` §6 (R-01…R-08).
+(axle_codegen) → binary`. Architecture and layering rules (R-01…R-08)
+live in `.claude/docs/overview/pipeline.md` +
+`.claude/docs/overview/crate-layout.md`.
 
 Hard contracts that must not regress:
 

@@ -7,9 +7,8 @@
 //!   - `None`    → no attribute
 //!
 //! This module's sole job is to translate the `Hint` variant into the
-//! LLVM enum attribute. The two-detector duplication that previously
-//! lived here (`is_trivial_single_return` + `body_stmt_count`) is
-//! gone — sema owns the decision.
+//! LLVM enum attribute. Sema owns the inline decision; codegen reads
+//! the stamped hint and never inspects the function body.
 
 use crate::hir_codegen::ctx::attr;
 use axle_hir::{HirFunction, InlineHint};

@@ -267,9 +267,12 @@ fn rewrite(intro_stmt: &HirStmt, m: &Intro, abs_id: BuiltinId) -> HirStmt {
     );
     if m.is_decl {
         // Reuse the original VariableDecl payload (mutability,
-        // name, local id) and just swap the init.
+        // name, local id) and just swap the init. `match_intro` only
+        // sets `is_decl=true` for a VariableDecl intro; if that ever
+        // failed to hold, declining the rewrite (returning the stmt
+        // unchanged) is always correct — this is an optimization pass.
         let HirStmtKind::VariableDecl(orig) = &intro_stmt.kind else {
-            unreachable!("match_intro filtered to VariableDecl in is_decl=true arm");
+            return intro_stmt.clone();
         };
         let new_decl = HirVariableDecl {
             local: orig.local,
@@ -280,8 +283,10 @@ fn rewrite(intro_stmt: &HirStmt, m: &Intro, abs_id: BuiltinId) -> HirStmt {
         };
         HirStmt::new(HirStmtKind::VariableDecl(new_decl), intro_stmt.span)
     } else {
+        // `match_intro` only sets `is_decl=false` for an Expression
+        // intro; declining the rewrite is the safe fallback.
         let HirStmtKind::Expression(orig_expr) = &intro_stmt.kind else {
-            unreachable!("match_intro filtered to Expression in is_decl=false arm");
+            return intro_stmt.clone();
         };
         let assign = HirExpr::new(
             orig_expr.id,

@@ -113,8 +113,8 @@ impl IdTable {
     fn assert_unfrozen(&self, what: &str) {
         assert!(
             !self.frozen,
-            "IdTable mutated after freeze: {} (W2.6 — \
-             pre-pass must register every name before lowering)",
+            "IdTable mutated after freeze: {} (the pre-pass must \
+             register every name before lowering)",
             what
         );
     }

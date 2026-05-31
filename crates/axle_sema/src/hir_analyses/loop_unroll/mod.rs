@@ -1,10 +1,9 @@
 //! Stamp `unroll_directive: LoopUnrollDirective` on every loop
 //! statement (for-of, for-in, for-loop, while, do-while). Combines
 //! the source-level `@vectorize(...)` annotation with the heuristic
-//! detectors lifted out of `axle_codegen::hir_codegen::loops::auto_hint`.
+//! detectors so codegen reads a single stamped directive per loop.
 //!
-//! Decision priority (mirrors the historic codegen `effective_hint`
-//! computation):
+//! Decision priority:
 //!
 //!   1. Source-level `@vectorize` (always wins).
 //!   2. for-of/for-in: small `0..K` trip count + heavy inner loop
@@ -51,9 +50,8 @@ fn annotate_stmt(stmt: &mut HirStmt) {
             annotate_block(&mut dw.body);
         }
         HirStmtKind::ForLoop(fl) => {
-            // Historic codegen: `lower_for_loop` consumed
-            // `fl.vectorize_hint` directly without running the
-            // strided-scatter detector — match that here.
+            // C-style for loops take `fl.vectorize_hint` directly; the
+            // strided-scatter detector does not run for this shape.
             fl.unroll_directive = match fl.vectorize_hint {
                 Some(h) => LoopUnrollDirective::Source(h),
                 None => LoopUnrollDirective::Inherit,

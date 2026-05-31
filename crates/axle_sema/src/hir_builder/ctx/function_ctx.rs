@@ -1,20 +1,16 @@
 //! Per-function state extracted from [`LowerCtx`].
 //!
-//! `LowerCtx` historically mixed per-program state (the
-//! `HirProgram` under construction, the error sink, the naming
-//! cache) with per-function state (the lexical scope, the locals
-//! buffer, the current class / self / bounds / null narrowing,
-//! the per-function id counters). The mixed layout meant
-//! `save_function_state` / `restore_function_state` had to enumerate
-//! every per-fn field by hand — a recurring maintenance trap where
-//! nested-function lowering used to leak `bounds_scope` and
-//! `null_scope` into the parent because both were forgotten on the
-//! save side.
+//! [`LowerCtx`] keeps per-program state (the `HirProgram` under
+//! construction, the error sink, the naming cache) separate from the
+//! per-function state held here: the lexical scope, the locals
+//! buffer, the current class / self / bounds / null narrowing, and
+//! the per-function id counters.
 //!
-//! Splitting the per-fn state into [`FunctionCtx`] makes the snapshot
-//! a `mem::replace(self, FunctionCtx::fresh())`: any new per-fn field
-//! is automatically captured, and the bug class is closed
-//! structurally.
+//! Grouping the per-fn state into [`FunctionCtx`] makes a snapshot a
+//! `mem::replace(self, FunctionCtx::fresh())`, so any new per-fn field
+//! is captured automatically. This structurally prevents nested
+//! functions from leaking per-fn state (e.g. `bounds_scope`,
+//! `null_scope`) into their parent.
 
 use super::super::bounds::BoundsScope;
 use super::super::null_scope::NullScope;

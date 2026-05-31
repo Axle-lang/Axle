@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Reject `Span::dummy()` outside test code.
 #
-# Vague 1 of the rearchitecture (`AXLE_REARCHITECTURE.md` §5.1, F-12) keeps
-# `Span::dummy()` as a deprecated shim for the test harness, but new
+# CONV-024: `Span::dummy()` is a shim reserved for the test harness;
 # production code in `axle_codegen` and `axle_sema` must use a typed
 # variant of `Span` (`Source` / `Inherited` / `RuntimeSynth`) instead.
 #
@@ -11,9 +10,13 @@
 #   * functions named `fn test_*`
 #   * top-level `tests/` directories
 #   * `axle_diagnostics` itself (definition + back-compat shim)
-#   * `axle_common::span` re-export (no longer hand-defines dummy)
+#   * `axle_common::span` re-export
 
 set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=tools/lib/test_boundary.sh
+source "${SCRIPT_DIR}/lib/test_boundary.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGETS=(
@@ -48,10 +51,7 @@ for dir in "${TARGETS[@]}"; do
 
         # Find the start of the test module, if any. If absent,
         # use a sentinel (every line counts as production).
-        test_start=$(grep -nE '^[[:space:]]*#\[cfg\(test\)\]|^[[:space:]]*mod tests\b' "$file" | head -1 | cut -d: -f1 || true)
-        if [[ -z "$test_start" ]]; then
-            test_start=999999
-        fi
+        test_start=$(test_boundary_line "$file")
 
         while IFS= read -r hit; do
             line_no=$(echo "$hit" | cut -d: -f1)

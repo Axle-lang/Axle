@@ -27,8 +27,8 @@ mod emit_body;
 mod main_prologue;
 mod return_policy;
 
-// Re-exports keep the historic `super::functions::*` paths working.
-// External callers of this module:
+// Re-exports expose the submodule items on the `super::functions::*`
+// path. External callers of this module:
 //
 //   * `mod.rs::compile` calls `declare` + `emit_body`.
 //   * `stmt.rs::lower_return` and `exceptions::lower_throw` call

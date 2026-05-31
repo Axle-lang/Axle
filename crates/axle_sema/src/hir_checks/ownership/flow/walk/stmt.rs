@@ -105,10 +105,9 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         }
 
         // ── Exception / concurrency / cleanup flow ────────────────
-        // Each arm below was previously a no-op; the tracker now
-        // descends into operand / body so that consume diagnostics
-        // surface on these paths too. The state-flow semantics are
-        // best-effort:
+        // Each arm below descends into its operand / body so consume
+        // diagnostics surface on these paths. The state-flow semantics
+        // are best-effort:
         //   - Throw: walks operand; reads after the throw stay in
         //     the same state (a meaningful "post-throw unreachable"
         //     model would need a richer lattice).

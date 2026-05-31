@@ -11,10 +11,8 @@
 //!      `@llvm.memcpy(dst + lo, src + lo, (hi - lo) * sizeof(elem))`.
 //!
 //! The match / soundness gates live in sema (see the rewriter for
-//! the full list); codegen now only emits the intrinsic.
-//!
-//! The previous codegen-side matcher (`try_lower_array_fill_or_copy`)
-//! was retired — codegen no longer inspects loop bodies for idioms.
+//! the full list); codegen only emits the intrinsic and never inspects
+//! loop bodies for idioms.
 
 use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
