@@ -1,7 +1,7 @@
 //! Statement-side pretty-printing for [`super::pretty_hir`].
 
-use super::super::pretty_type;
-use super::expr::{expr_to_str, write_expr};
+use super::expr::expr_to_str;
+use crate::pretty::pretty_type;
 use axle_hir::{
     HirBlock, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt,
     HirProgram, HirStmt, HirStmtKind, HirSuperCall, HirTryCatchStmt, HirVariableDecl, HirWhileStmt,
@@ -274,13 +274,19 @@ fn write_try_catch(out: &mut String, program: &HirProgram, t: &HirTryCatchStmt, 
     write_block(out, program, &t.try_block, indent + 2);
     for catch in &t.catches {
         write_indent(out, indent);
-        let _ = writeln!(
-            out,
-            "}} catch ({} {}) {{",
-            pretty_type(&program.types, &catch.exception_type),
-            catch.variable_name,
-        );
+        let types = catch
+            .exception_types
+            .iter()
+            .map(|ty| pretty_type(&program.types, ty))
+            .collect::<Vec<_>>()
+            .join(" | ");
+        let _ = writeln!(out, "}} catch {} : {} {{", catch.variable_name, types);
         write_block(out, program, &catch.body, indent + 2);
+    }
+    if let Some(finally_block) = &t.finally_block {
+        write_indent(out, indent);
+        out.push_str("} finally {\n");
+        write_block(out, program, finally_block, indent + 2);
     }
     write_indent(out, indent);
     out.push_str("}\n");

@@ -104,6 +104,9 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
             for c in &mut tc.catches {
                 v.rewrite_block(&mut c.body);
             }
+            if let Some(finally_block) = tc.finally_block.as_mut() {
+                v.rewrite_block(finally_block);
+            }
         }
         HirStmtKind::Synchronized(s) => v.rewrite_block(&mut s.body),
 
@@ -221,7 +224,7 @@ mod tests {
     #[test]
     fn does_not_descend_into_defer() {
         // A `defer { 7 }` must NOT receive the marker — the rewriter
-        // re-emits Defer without descent (historical behaviour).
+        // re-emits Defer without descending into it.
         let deferred = HirStmt::new(HirStmtKind::Block(block(vec![expr_stmt(7)])), Span::dummy());
         let defer_stmt = HirStmt::new(HirStmtKind::Defer(Box::new(deferred)), Span::dummy());
         let mut b = block(vec![defer_stmt]);

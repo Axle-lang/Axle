@@ -73,7 +73,7 @@ fn test_class_declaration() {
 
 #[test]
 fn test_try_catch() {
-    let source = "try { risky(); } catch (e) { handle(e); }";
+    let source = "try { risky(); } catch e : Error { handle(e); }";
     let tokens = tokenize(source).unwrap();
     assert!(tokens.iter().any(|t| t.token == Token::Try));
     assert!(tokens.iter().any(|t| t.token == Token::Catch));

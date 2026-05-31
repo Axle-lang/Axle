@@ -115,6 +115,7 @@ fn test_create_class_with_members() {
         interfaces: vec![],
         members: vec![ClassMember::Field(field)],
         generic_params: vec![],
+        is_exception: false,
     };
 
     assert_eq!(class.name, "Point");

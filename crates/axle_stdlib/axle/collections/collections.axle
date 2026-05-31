@@ -4,8 +4,7 @@
 /// `ArrayList<i32>` and `ArrayList<string>` carry no virtual
 /// dispatch and inline cleanly at call sites.
 
-// ============ INTERFACES (documentation today; functional once
-// interface dispatch lands) ============
+// ============ INTERFACES (documentation only) ============
 
 interface Iterator<T> {
     hasNext() : boolean;
@@ -318,11 +317,11 @@ class HashMap<K, V> {
             }
             let empty_mask : i32 =
                 i8x16.movemask(i8x16.eq(group, empty_needle));
-            if (empty_mask != 0) { throw new NoSuchElementException(); }
+            if (empty_mask != 0) { throw NoSuchElementException("key not found"); }
             pos = (pos + 16) & this.mask;
             probed = probed + 16;
         }
-        throw new NoSuchElementException();
+        throw NoSuchElementException("key not found");
     }
 
     // Single-probe variant of `get` — returns `defaultValue` on miss

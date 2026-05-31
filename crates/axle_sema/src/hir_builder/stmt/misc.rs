@@ -12,11 +12,12 @@
 //! nested items is P.8d's responsibility, once `HirProgram.functions`
 //! / `.types` are being populated.
 
-use super::super::ctx::LowerCtx;
-use super::super::expr;
-use super::super::scope::SymbolKind;
 use super::{block, convert_statement};
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
+use crate::hir_builder::expr::dispatch::calls;
+use crate::hir_builder::scope::SymbolKind;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_diagnostics::Span;
@@ -147,7 +148,7 @@ fn super_arg_check(
             ctx.err(SemanticError::argument_type_mismatch(&exp, &got, arg.span));
             continue;
         }
-        super::super::expr::dispatch::calls::wrap_implicit_widening(arg, pty);
+        calls::wrap_implicit_widening(arg, pty);
     }
 }
 
@@ -155,7 +156,7 @@ fn super_arg_check(
 /// Returns `(None, None)` when the surrounding context has no
 /// derived class or no base ctor.
 fn resolve_super_target(
-    ctx: &super::super::ctx::LowerCtx,
+    ctx: &crate::hir_builder::ctx::LowerCtx,
 ) -> (Option<axle_hir::TypeId>, Option<axle_hir::FunctionId>) {
     let Some(current_class) = ctx.fn_ctx.current_class else {
         return (None, None);
@@ -175,6 +176,10 @@ fn resolve_super_target(
     // codegen lookup walks `constructors` directly on the resolved
     // base ; `method_tables` holds only declared methods so we
     // need to climb until we hit a class with `__ctor` registered.
+    // Exception roots synthesise a real `__ctor` (see
+    // `stdlib_class::register::register_exception_ctor`), so a user
+    // exception's `super(message)` resolves the base `Exception` ctor
+    // through the same `CTOR_NAME` probe as a hand-written class base.
     let mut probe = Some(base);
     while let Some(c) = probe {
         if let Some(table) = ctx.naming.sigs.method_tables.get(&c) {
@@ -220,8 +225,8 @@ pub(crate) fn unset(ctx: &mut LowerCtx, name: &str, span: Span) -> HirStmt {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::scope::Symbol;
     use super::*;
+    use crate::hir_builder::scope::Symbol;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
 

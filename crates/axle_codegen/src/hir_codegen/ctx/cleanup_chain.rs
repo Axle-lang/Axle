@@ -7,6 +7,8 @@
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::runtime_call::RuntimeCall;
+use crate::hir_codegen::runtime_call::RuntimeReturn;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Emit every pending [`Cleanup`] before a function-exit
@@ -70,7 +72,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// fresh from its alloca and handed to the runtime free; the
     /// runtime tolerates a null pointer so no init-check is needed.
     /// Does not drain — the vec is read on every exit path; it's
-    /// emptied by [`super::super::EmitFnCtx`]'s reset between fns.
+    /// emptied by [`crate::hir_codegen::EmitFnCtx`]'s reset between fns.
     pub(in crate::hir_codegen) fn emit_owned_ffi_string_frees(
         &mut self,
     ) -> Result<(), CodegenError> {
@@ -88,10 +90,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 crate::labels::LL_FFI_STR_PTR,
             )?;
             let buf_ptr = buf.expect_pointer("ffi_string_free")?;
-            crate::hir_codegen::runtime_call::RuntimeCall::new(
+            RuntimeCall::new(
                 self,
                 axle_common::abi::symbol::STRING_FREE,
-                crate::hir_codegen::runtime_call::RuntimeReturn::Void,
+                RuntimeReturn::Void,
             )
             .arg_ptr(buf_ptr)
             .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
@@ -114,7 +116,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             else {
                 return Ok(());
             };
-            if let Err(e) = super::super::dispatch_stmt::lower(self, &stmt) {
+            if let Err(e) = crate::hir_codegen::dispatch_stmt::lower(self, &stmt) {
                 // Restore the popped statement on the failure path so
                 // the defer stack stays coherent — a later retry can
                 // resume from the same point instead of silently
@@ -155,7 +157,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             else {
                 return Ok(());
             };
-            if let Err(e) = super::super::dispatch_stmt::lower(self, &stmt) {
+            if let Err(e) = crate::hir_codegen::dispatch_stmt::lower(self, &stmt) {
                 if let Some(frame) = self.state.scopes.defer_stack.last_mut() {
                     frame.push(stmt);
                 }
@@ -186,14 +188,60 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 crate::labels::LL_FFI_STR_PTR,
             )?;
             let buf_ptr = buf.expect_pointer("ffi_string_free")?;
-            crate::hir_codegen::runtime_call::RuntimeCall::new(
+            RuntimeCall::new(
                 self,
                 axle_common::abi::symbol::STRING_FREE,
-                crate::hir_codegen::runtime_call::RuntimeReturn::Void,
+                RuntimeReturn::Void,
             )
             .arg_ptr(buf_ptr)
             .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
         }
         Ok(())
+    }
+
+    /// Number of `finally` frames currently active. Snapshotted at
+    /// loop / try-scope entry so abrupt-exit paths fire only the
+    /// `finally` bodies of the constructs actually being left.
+    pub(in crate::hir_codegen) fn current_finally_depth(&self) -> usize {
+        self.state.scopes.finally_stack.len()
+    }
+
+    /// Emit the `finally` body of every try-construct whose frame sits
+    /// strictly above `floor`, innermost-first, before an abrupt
+    /// control transfer (`return` / `break` / `continue` / `throw` out
+    /// of a catch body) leaves those constructs. The normal-completion
+    /// and rethrow paths run `finally` through the `TryCatchLayout`
+    /// blocks instead — this helper covers only the paths that bypass
+    /// those blocks.
+    ///
+    /// The frames are detached for the duration of the emission (and
+    /// re-attached after) so a `return` / `throw` *inside* a `finally`
+    /// body cannot re-enter the same frame — it sees only the
+    /// constructs below `floor`. This prevents unbounded recursion on
+    /// `try { return } finally { return }` and gives the documented
+    /// "a `finally` that exits abruptly supersedes the in-flight
+    /// transfer" semantics: once a finally body terminates the block,
+    /// the remaining (outer) finallies and the caller's own terminator
+    /// are skipped via the `current_block_is_terminated` guard.
+    pub(in crate::hir_codegen) fn emit_finallies_above_depth(
+        &mut self,
+        floor: usize,
+    ) -> Result<(), CodegenError> {
+        if self.state.scopes.finally_stack.len() <= floor {
+            return Ok(());
+        }
+        let detached = self.state.scopes.finally_stack.split_off(floor);
+        let mut result = Ok(());
+        for body in detached.iter().rev() {
+            if self.current_block_is_terminated() {
+                break;
+            }
+            if let Err(e) = crate::hir_codegen::dispatch_stmt::lower_block(self, body) {
+                result = Err(e);
+                break;
+            }
+        }
+        self.state.scopes.finally_stack.extend(detached);
+        result
     }
 }

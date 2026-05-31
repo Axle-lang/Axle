@@ -371,6 +371,9 @@ where
                 for c in &tc.catches {
                     n += count_stmts_matching(&c.body, pred);
                 }
+                if let Some(fb) = &tc.finally_block {
+                    n += count_stmts_matching(fb, pred);
+                }
             }
             HirStmtKind::Synchronized(s2) => n += count_stmts_matching(&s2.body, pred),
             _ => {}

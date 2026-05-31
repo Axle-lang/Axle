@@ -98,6 +98,7 @@ fn test_class_decl() {
         interfaces: vec![],
         members: vec![],
         generic_params: vec![],
+        is_exception: false,
     };
     assert_eq!(class.name, "Animal");
 }

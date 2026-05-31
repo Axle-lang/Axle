@@ -150,6 +150,9 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
             for clause in tc.catches.iter_mut() {
                 v.visit_catch_clause(clause);
             }
+            if let Some(finally_block) = tc.finally_block.as_mut() {
+                v.visit_block(finally_block);
+            }
         }
         HirStmtKind::TryResources(tr) => {
             for r in tr.resources.iter_mut() {

@@ -119,10 +119,13 @@ pub enum StatementKind {
     /// super(args);
     SuperCall { args: Vec<Expression> },
 
-    /// try { ... } catch (Type name) { ... }
+    /// try { ... } catch name : Type { ... } finally { ... }
     TryCatch {
         try_block: Block,
         catches: Vec<CatchClause>,
+        /// Optional `finally { ... }` block — runs on every exit path
+        /// (normal completion, a caught exception, or propagation).
+        finally_block: Option<Block>,
     },
 
     /// try (resource: Type = init, ...) { body }
@@ -157,8 +160,10 @@ pub struct MatchArm {
 
 #[derive(Debug, Clone)]
 pub struct CatchClause {
-    /// Type of exception to catch (must be a class extending Exception)
-    pub exception_type: AxleType,
+    /// Exception types this clause catches. Length 1 for a single
+    /// `catch e : T`; length ≥2 for a multi-catch `catch e : X | Y`.
+    /// Each must be a class deriving from `Exception`.
+    pub exception_types: Vec<AxleType>,
     pub variable_name: String,
     pub body: Block,
     pub span: Span,

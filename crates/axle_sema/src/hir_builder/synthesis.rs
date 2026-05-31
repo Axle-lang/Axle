@@ -49,7 +49,7 @@ pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
 /// indices** so the user-class def lands at a higher index than its
 /// reserved id. The naming table then maps `name → reserved_id`
 /// while `program.types[reserved_id]` holds the stdlib base —
-/// every `new MyError(...)` / `catch (MyError e)` / `MyError::__ctor`
+/// every `new MyError(...)` / `catch e : MyError` / `MyError::__ctor`
 /// resolves through the **wrong** TypeId.
 ///
 /// Doing the synthesis here, before any user `TypeId` is reserved,
@@ -231,7 +231,7 @@ pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
 /// code via lazy synthesis at the point of first reference
 /// (`class MyError extends Exception` →
 /// `lower_class_inheritance` → `synthesize`; `throws X` /
-/// `catch (X e)` → the type resolver's `resolve_unknown_named`
+/// `catch e : X` → the type resolver's `resolve_unknown_named`
 /// fallback).
 pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
     let span = axle_diagnostics::Span::Source(axle_diagnostics::SourceSpan::new(

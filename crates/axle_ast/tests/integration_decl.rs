@@ -65,6 +65,7 @@ fn test_declaration_class() {
         interfaces: vec![],
         members: vec![],
         generic_params: vec![],
+        is_exception: false,
     };
 
     let decl = Declaration::new(

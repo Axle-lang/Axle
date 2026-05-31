@@ -205,10 +205,10 @@ fn __axle_stdlib_net_Socket_connect(handle: i64, _err: *mut AxleException) {
 
 #[axle_native]
 fn __axle_stdlib_net_Socket_getInputStream(handle: i64, _err: *mut AxleException) -> i32 {
-    // MVP: returning a dedicated InputStream handle needs its
-    // own class; for now signal "no stream" with 0 so codegen
-    // links. The read still happens — the bytes are discarded
-    // because there's no InputStream class to surface them on.
+    // Returning a dedicated InputStream handle needs its own class;
+    // signalling "no stream" with 0 keeps codegen linking. The read
+    // still happens — the bytes are discarded because there's no
+    // InputStream class to surface them on.
     handles::with_or_raise::<LockedSocket, _, _>(
         handle,
         handles::HandleRaise::io(SOCKET_CLASS),

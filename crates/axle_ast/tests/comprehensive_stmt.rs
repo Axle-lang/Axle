@@ -329,10 +329,10 @@ fn test_statement_super_call() {
 fn test_statement_try_catch() {
     let try_block = Block::empty(Span::new(4, 6));
     let catch_clause = CatchClause {
-        exception_type: AxleType::Named {
+        exception_types: vec![AxleType::Named {
             name: "Exception".to_string(),
             generic_args: vec![],
-        },
+        }],
         variable_name: "e".to_string(),
         body: Block::empty(Span::new(28, 30)),
         span: Span::new(8, 30),
@@ -341,6 +341,7 @@ fn test_statement_try_catch() {
         StatementKind::TryCatch {
             try_block,
             catches: vec![catch_clause],
+            finally_block: None,
         },
         Span::new(0, 30),
         NodeId::new(0),

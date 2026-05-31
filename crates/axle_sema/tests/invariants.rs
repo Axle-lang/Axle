@@ -293,12 +293,12 @@ fn late_passes_gated_on_clean_pre_pass_state() {
 #[test]
 fn may_throw_is_transitively_closed() {
     let src = r#"
-        class Boom extends Exception {
+        exception Boom {
             code: i32,
-            constructor(c: i32) { this.code = c; }
+            constructor(code: i32) { this.code = code; }
         }
         fn leaf() : i32 throws Boom {
-            throw new Boom(0);
+            throw Boom(0);
         }
         fn middle() : i32 throws Boom {
             return leaf();
@@ -307,7 +307,7 @@ fn may_throw_is_transitively_closed() {
             try {
                 let v : i32 = middle();
                 Console.println(v);
-            } catch (Boom e) {
+            } catch e : Boom {
                 Console.println(0);
             }
         }
@@ -509,13 +509,10 @@ fn analysis_is_deterministic() {
 #[test]
 fn ownership_flow_walks_throw_stmt_body() {
     let src = r#"
-        class Boom extends Exception {
+        exception Boom {
             code: i32,
             message: string,
-            constructor(c: i32, m: string) {
-                this.code = c;
-                this.message = m;
-            }
+            constructor(code: i32, message: string) { this.code = code; this.message = message; }
         }
         class Box {
             value: i32,
@@ -528,13 +525,13 @@ fn ownership_flow_walks_throw_stmt_body() {
         }
         fn risky(own b : Box) : void throws Boom {
             drop_it(b);
-            throw new Boom(b.value, "from-b");
+            throw Boom(b.value, "from-b");
         }
         fn main() : void {
             try {
                 let b : Box = new Box(7);
                 risky(b);
-            } catch (Boom e) {
+            } catch e : Boom {
                 Console.println(e.code);
             }
         }
@@ -542,7 +539,7 @@ fn ownership_flow_walks_throw_stmt_body() {
     let errs = analyze(src).expect_err("expected E0501 inside throw arg");
     assert!(
         errs.iter().any(|e| format!("{}", e.code) == "E0501"),
-        "throw walker regressed — consume-then-read inside `throw new Boom(b.value, …)` \
+        "throw walker regressed — consume-then-read inside `throw Boom(b.value, …)` \
          did not fire E0501. Got codes: {:?}",
         errs.iter()
             .map(|e| format!("{}", e.code))
@@ -641,22 +638,19 @@ fn termination_does_not_claim_unbounded_recursion_terminates() {
 #[test]
 fn catch_arm_binds_caught_variable() {
     let src = r#"
-        class Boom extends Exception {
+        exception Boom {
             code: i32,
             message: string,
-            constructor(c: i32, m: string) {
-                this.code = c;
-                this.message = m;
-            }
+            constructor(code: i32, message: string) { this.code = code; this.message = message; }
         }
         fn risky() : i32 throws Boom {
-            throw new Boom(7, "boom");
+            throw Boom(7, "boom");
         }
         fn main() : void {
             try {
                 let v : i32 = risky();
                 Console.println(v);
-            } catch (Boom e) {
+            } catch e : Boom {
                 Console.println(e.code);
             }
         }

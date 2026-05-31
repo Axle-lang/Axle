@@ -1,7 +1,7 @@
 //! Subclass closure — per-class list of every concrete class that
 //! `extends` it (transitively), including the class itself.
 //!
-//! Drives codegen's exception dispatch: a `catch (Expected e)` clause
+//! Drives codegen's exception dispatch: a `catch e : Expected` clause
 //! must match every class whose `base` chain reaches `Expected`.
 //! Resolving that per catch arm by re-walking `program.types` would be
 //! O(N×K) for N classes and K catches. The closure is shape-stable

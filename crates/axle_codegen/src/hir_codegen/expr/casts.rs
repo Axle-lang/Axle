@@ -6,6 +6,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels;
 use axle_hir::{CastKind, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
@@ -149,8 +150,7 @@ fn fptosi<'ctx, 'hir>(
         .mcg
         .builder
         .build_call(func, &[fv.into()], labels::LL_FPTOSI_SAT)?;
-    crate::hir_codegen::ctx::llvm_helpers::call_site_basic(call)
-        .ok_or_else(|| internal_err(msg::FPTOSI_SAT_NO_VALUE))
+    llvm_helpers::call_site_basic(call).ok_or_else(|| internal_err(msg::FPTOSI_SAT_NO_VALUE))
 }
 
 /// `f32 → f64` — float widening.
@@ -237,7 +237,7 @@ fn reinterpret<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::compile_hir_to_module;
+    use crate::hir_codegen::expr::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
         CastKind, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
@@ -288,8 +288,8 @@ mod tests {
         // Assert against the structured `Unsupported` variant +
         // its `feature` payload rather than a `format!("{:?}", e)`
         // round-trip. Decouples the test from the Debug representation
-        // — adding fields to the enum can no longer silently regress
-        // the assertion.
+        // — adding fields to the enum cannot silently regress the
+        // assertion.
         assert!(
             errs.iter().any(|e| matches!(
                 e,

@@ -70,6 +70,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if self.current_block_is_terminated() {
             return Ok(());
         }
+        // Run every active `finally` body before the clean-exit chain:
+        // a `return` inside a `try { … } finally { … }` must run the
+        // finally on its way out. A finally that itself returns / throws
+        // terminates the block and supersedes this return.
+        self.emit_finallies_above_depth(0)?;
+        if self.current_block_is_terminated() {
+            return Ok(());
+        }
         // Canonical clean-exit chain — defers first (they may read
         // bindings the cleanup chain is about to invalidate), then
         // synchronized unlocks, then the per-function arena reset.

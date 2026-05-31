@@ -67,7 +67,13 @@ pub trait StatementVisitor {
     fn visit_defer(&mut self, _deferred: &Statement) {}
     fn visit_free(&mut self, _expr: &crate::Expression) {}
     fn visit_throw(&mut self, _expr: &crate::Expression) {}
-    fn visit_try_catch(&mut self, _try_block: &Block, _catches: &[CatchClause]) {}
+    fn visit_try_catch(
+        &mut self,
+        _try_block: &Block,
+        _catches: &[CatchClause],
+        _finally_block: &Option<Block>,
+    ) {
+    }
     fn visit_try_resources(&mut self, _resources: &[ResourceDecl], _body: &Block) {}
     fn visit_synchronized(&mut self, _lock: &Option<Box<crate::Expression>>, _body: &Block) {}
     fn visit_declaration(&mut self, _decl: &crate::Declaration) {}
@@ -119,12 +125,21 @@ pub fn walk_stmt_tree_with_recursion(visitor: &mut dyn StatementVisitor, stmt: &
                 walk_stmt_tree_with_recursion(visitor, child);
             }
         }
-        StatementKind::TryCatch { try_block, catches } => {
+        StatementKind::TryCatch {
+            try_block,
+            catches,
+            finally_block,
+        } => {
             for child in &try_block.statements {
                 walk_stmt_tree_with_recursion(visitor, child);
             }
             for catch in catches {
                 for child in &catch.body.statements {
+                    walk_stmt_tree_with_recursion(visitor, child);
+                }
+            }
+            if let Some(finally_block) = finally_block {
+                for child in &finally_block.statements {
                     walk_stmt_tree_with_recursion(visitor, child);
                 }
             }
@@ -235,8 +250,12 @@ pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
         StatementKind::Throw(expr) => {
             visitor.visit_throw(expr);
         }
-        StatementKind::TryCatch { try_block, catches } => {
-            visitor.visit_try_catch(try_block, catches);
+        StatementKind::TryCatch {
+            try_block,
+            catches,
+            finally_block,
+        } => {
+            visitor.visit_try_catch(try_block, catches, finally_block);
         }
         StatementKind::TryResources { resources, body } => {
             visitor.visit_try_resources(resources, body);

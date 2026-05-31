@@ -46,7 +46,7 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
     // collecting every `Named { name }` reference and synthesise
     // each from stdlib metadata before the read-only resolver
     // runs. Lets user code write `throws IOException` /
-    // `catch (ParseException e)` / `class MyErr extends Exception`
+    // `catch e : ParseException` / `class MyErr extends Exception`
     // without an explicit `use std::lang::Exception;` —
     // resolution stays driven by the metadata rather than a
     // hardcoded list. Cheap: `synthesize` early-returns when the

@@ -33,7 +33,7 @@ impl SemanticError {
         try_resources_not_implemented() = E0703,
         "`try (resource) {{ ... }}` (try-with-resources) is not yet implemented",
         hint = "Manage the resource manually — acquire before the try, \
-                release in a `defer` or in a `catch (E e)` arm. RAII-style \
+                release in a `defer` or in a `catch e : E` arm. RAII-style \
                 resource cleanup is queued."
     );
 

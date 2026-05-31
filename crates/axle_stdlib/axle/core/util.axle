@@ -3,9 +3,8 @@
 // `Optional<T>` and `Pair<A, B>` are implementable in pure Axle
 // without any FFI: they're tiny generic classes whose methods are
 // straight assignments / branches over their fields. The richer
-// `Optional.map(fn)` / `Result.mapErr(fn)` variants need lambda
-// support that hasn't landed in codegen, so this module ships the
-// no-lambda subset today and grows when lambdas arrive.
+// `Optional.map(fn)` / `Result.mapErr(fn)` variants require lambda
+// support, so this module exposes the no-lambda subset.
 
 // ─── Pair<A, B> ─────────────────────────────────────────────
 
@@ -21,11 +20,10 @@ class Pair<A, B> {
 
 // ─── Optional<T> — "value or absent" ────────────
 //
-// Minimal surface today: the heavy `map` / `filter` / `ifPresent`
+// Minimal surface: the heavy `map` / `filter` / `ifPresent`
 // methods require lambdas (deferred). `orElse(fallback)` is the
-// only safe accessor for now — a typed `get() throws
-// NoSuchElementException` will land once the throwing-i32-return
-// gap (api/stdlib.md #9) is closed.
+// only safe accessor — a typed `get() throws NoSuchElementException`
+// depends on the throwing-i32-return gap (api/stdlib.md #9).
 
 class Optional<T> {
     has: boolean,

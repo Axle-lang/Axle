@@ -1,11 +1,10 @@
 // std/concurrent — threads, channels, locks, atomics.
 //
-// Handle-backed classes per the §2.2 convention: every class
-// carries a single `handle : i64` (the registry id on the Rust
-// side) and exposes its construction parameters through an
-// explicit `constructor(...)`. Method calls pass the handle as
-// `self` to the matching `__axle_stdlib_concurrent_<Class>_<m>`
-// native binding.
+// Handle-backed classes: every class carries a single `handle : i64`
+// (the registry id on the Rust side) and exposes its construction
+// parameters through an explicit `constructor(...)`. Method calls
+// pass the handle as `self` to the matching
+// `__axle_stdlib_concurrent_<Class>_<m>` native binding.
 
 interface Runnable {
     run() : void;
@@ -150,9 +149,8 @@ class AtomicInteger {
 }
 
 /// 64-bit atomic counter. Same shape as `AtomicInteger`; different
-/// width. Compare-and-swap / exchange variants are queued for a
-/// follow-up — for now `set` plus `incrementAndGet` cover the
-/// monotonic-counter use case.
+/// width. `set` plus `incrementAndGet` cover the monotonic-counter
+/// use case; compare-and-swap / exchange variants are not exposed.
 class AtomicLong {
     handle : i64,
 

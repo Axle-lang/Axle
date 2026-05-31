@@ -193,16 +193,18 @@ pub const LL_ADDROF_TMP: &str = "addrof.tmp";
 // ── Memory ───────────────────────────────────────────────────────────────────
 pub const LL_FREE_CALL: &str = "free.call";
 pub const LL_THROW_CALL: &str = "throw.call";
+pub const LL_THROW_MSG: &str = "throw.msg";
 
 // ── post-call unwind probe (after a may-throw call returns) ─────────────────
 pub const LL_POST_CALL_UNWIND: &str = "post_call.unwind";
 pub const LL_POST_CALL_CONT: &str = "post_call.cont";
 
-// ── try / catch (compile-time class match MVP) ──────────────────────────────
+// ── try / catch — compile-time class match ──────────────────────────────────
 pub const LL_TRY_VALUE: &str = "try.value";
 pub const LL_TRY_CLASS: &str = "try.class";
 pub const LL_TRY_DISPATCH: &str = "try.dispatch";
 pub const LL_TRY_RETHROW: &str = "try.rethrow";
+pub const LL_TRY_FINALLY: &str = "try.finally";
 pub const LL_TRY_EXIT: &str = "try.exit";
 pub const LL_TRY_VALUE_LOAD: &str = "try.value.load";
 pub const LL_TRY_CLASS_LOAD: &str = "try.class.load";

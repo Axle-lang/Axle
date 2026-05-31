@@ -48,7 +48,7 @@ impl SemanticError {
     def_error!(
         throw_not_throwable(found: &str) = E0001,
         "`throw` expects a throwable object (heap reference), got {found}",
-        hint = "Use `throw new SomeException(...)` — exceptions must be \
+        hint = "Use `throw SomeException(...)` — exceptions must be \
                 heap-allocated class instances."
     );
 

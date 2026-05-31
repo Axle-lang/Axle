@@ -3,8 +3,8 @@
 //! [`super::try_catch::lower_try_catch`] and threaded through the
 //! body / dispatch / handler emission phases.
 
-use super::super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use inkwell::types::BasicType;
 use inkwell::values::PointerValue;
@@ -31,6 +31,14 @@ pub(super) struct TryCatchLayout<'ctx> {
     /// the collisions and break the per-block CSE identity assumed
     /// by the cache subsystems.
     pub(super) rethrow_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    /// `Some` block that emits the `finally` body for the two normal
+    /// completion paths — the try-body fall-through and each catch
+    /// handler's fall-through — then branches to `exit_bb`. `None`
+    /// when the try has no `finally`. The rethrow tail and the abrupt
+    /// exits (`return` / `break` / `continue` / `throw`) emit the
+    /// `finally` body inline instead, because their continuation
+    /// differs from `exit_bb` (propagate / return / loop target).
+    pub(super) finally_bb: Option<inkwell::basic_block::BasicBlock<'ctx>>,
 }
 
 impl<'ctx> TryCatchLayout<'ctx> {
@@ -42,6 +50,7 @@ impl<'ctx> TryCatchLayout<'ctx> {
         cg: &mut ProgramCodegen<'ctx, 'hir>,
         function: inkwell::values::FunctionValue<'ctx>,
         n_catches: usize,
+        has_finally: bool,
     ) -> Result<Self, CodegenError> {
         let ptr_ty = cg.opaque_ptr_type();
         let i32_ty = cg.context.i32_type();
@@ -63,6 +72,14 @@ impl<'ctx> TryCatchLayout<'ctx> {
         let rethrow_bb = cg
             .context
             .append_basic_block(function, labels::LL_TRY_RETHROW);
+        let finally_bb = if has_finally {
+            Some(
+                cg.context
+                    .append_basic_block(function, labels::LL_TRY_FINALLY),
+            )
+        } else {
+            None
+        };
         Ok(Self {
             value_slot,
             class_slot,
@@ -70,6 +87,7 @@ impl<'ctx> TryCatchLayout<'ctx> {
             exit_bb,
             handler_bbs,
             rethrow_bb,
+            finally_bb,
         })
     }
 }

@@ -92,9 +92,11 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
         } => loops::for_in(ctx, pattern, iterable, body, *vectorize_hint, stmt.span),
 
         StatementKind::Throw(e) => exceptions::throw(ctx, e, stmt.span),
-        StatementKind::TryCatch { try_block, catches } => {
-            exceptions::try_catch(ctx, try_block, catches, stmt.span)
-        }
+        StatementKind::TryCatch {
+            try_block,
+            catches,
+            finally_block,
+        } => exceptions::try_catch(ctx, try_block, catches, finally_block.as_ref(), stmt.span),
         StatementKind::TryResources { resources, body } => {
             exceptions::try_resources(ctx, resources, body, stmt.span)
         }
@@ -141,7 +143,7 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
 /// Limitation: the nested body has no access to the parent's
 /// locals / parameters (no closure captures yet). A bare identifier
 /// referring to an outer local therefore surfaces as `E0002`, which
-/// is correct — true closures are a separate feature (spec §14).
+/// is correct — true closures are a separate feature.
 fn lower_nested_function(
     ctx: &mut LowerCtx,
     fdecl: &axle_ast::FunctionDecl,

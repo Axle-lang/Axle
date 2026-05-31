@@ -1,7 +1,7 @@
 //! Exception runtime — thread-local exception slot + propagation primitives.
 //!
-//! `setjmp`/`longjmp`-based `try_enter`/`try_leave` were tried
-//! previously but are incompatible with LLVM-generated code on
+//! `setjmp`/`longjmp`-based `try_enter`/`try_leave` are incompatible
+//! with LLVM-generated code on
 //! Windows MSVC (setjmp needs SEH unwind metadata LLVM doesn't
 //! emit automatically) and with Rust stack frames on any platform
 //! (setjmp must be in the caller's frame — wrapping it is UB once
@@ -24,9 +24,8 @@
 //!   dispatchers when they decide to handle the exception.
 //! - `axle_unhandled_exception()` is the terminal abort path,
 //!   called by the codegen epilogue of `main` (or any other
-//!   top-level function) when the slot is still set. This replaces
-//!   the old `eprintln!` + `process::exit(1)` that lived inside
-//!   `__axle_throw`.
+//!   top-level function) when the slot is still set. It prints the
+//!   diagnostic and exits with a non-zero status.
 
 use std::cell::{Cell, RefCell, UnsafeCell};
 use std::collections::HashMap;
@@ -136,8 +135,7 @@ pub unsafe extern "C" fn __axle_throw(exception: *mut u8, class_id: u32) {
 /// Terminal abort path. Called by the codegen epilogue when an
 /// exception reaches a function with no enclosing try-scope and no
 /// outer caller (i.e. `main` returns with the slot still set).
-/// This replaces the old `eprintln!` + `process::exit(1)` that
-/// `__axle_throw` used to do unconditionally.
+/// Prints the diagnostic and exits with a non-zero status.
 ///
 /// # Safety
 /// Reads the current exception pointer for the diagnostic. The
@@ -232,16 +230,14 @@ pub unsafe extern "C" fn axle_register_exception_class(name_ptr: *const c_char, 
 ///
 /// Looks the class's `TypeId.0` up in the registry (populated at
 /// `main` startup via [`axle_register_exception_class`]), allocates a
-/// minimal placeholder object so the `catch (X e)` binding lands on
+/// minimal placeholder object so the `catch e : X` binding lands on
 /// a non-null pointer, and stashes the pair via `__axle_throw`.
 /// Codegen's post-call exception poll then dispatches normally.
 ///
-/// `message` is currently surfaced to stderr only — every
-/// `Throwable` subclass in the stdlib has an empty field layout
-/// (see `crates/axle_stdlib/axle/lang/lang.axle`), so there is no
-/// `message` slot to write back into the placeholder. Once field
-/// inheritance lands, the placeholder layout will need to mirror
-/// the catchee's so `e.message` reads back the string.
+/// `message` is written into the placeholder's `message` slot (and
+/// also surfaced to stderr under `AXLE_VERBOSE`), at the same offset a
+/// `catch e : X` block's `e.message` GEP reads — every exception
+/// inherits `message` from `Exception`.
 ///
 /// When the class is unknown to the registry the throw uses
 /// `u32::MAX` as the class id — the dispatch chain skips every
@@ -254,7 +250,6 @@ pub unsafe extern "C" fn axle_register_exception_class(name_ptr: *const c_char, 
 pub unsafe extern "C" fn axle_native_throw(
     class_name_ptr: *const c_char,
     message_ptr: *const c_char,
-    code: i32,
 ) {
     // The stdlib uses fully-qualified class names like
     // `"std/lang::IOException"` (see `exception_class_name`) but codegen
@@ -307,13 +302,12 @@ pub unsafe extern "C" fn axle_native_throw(
     }
     // Thread-local Exception placeholder.
     //
-    // Layout matches `lang.axle:26-38`'s `Exception` class:
-    //   { i32 code, ptr message, i32 __type_id, … }
-    // exactly as codegen lays it out (see `decl_types.rs:48-66`).
-    // Field reads from `e.code` / `e.message` / `e.__type_id` GEP
-    // into the same offsets they'd use on a heap-allocated
-    // instance, so user `catch (X e)` blocks see real data instead
-    // of a zeroed sentinel.
+    // Layout matches `lang.axle`'s `Exception` class:
+    //   { ptr message, i32 __type_id }
+    // exactly as codegen lays it out (see `decl_types.rs`).
+    // Field reads from `e.message` / `e.__type_id` GEP into the same
+    // offsets they'd use on a heap-allocated instance, so user
+    // `catch e : X` blocks see real data instead of a zeroed sentinel.
     //
     // *Per-thread static* rather than `libc::malloc` per throw: the
     // polling model keeps at most one exception in flight per
@@ -323,12 +317,6 @@ pub unsafe extern "C" fn axle_native_throw(
     // thread-local `CString` that gets replaced (and dropped) on
     // the next throw, so its bytes stay valid for the whole
     // throw→catch window in well-formed code.
-    //
-    // `code` is written from the third parameter. Callers going
-    // through `marshal::raise(class, message)` default it to 0;
-    // `marshal::raise_with_code(class, code, message)` lets the
-    // few stdlib sites that have a meaningful error code pass it
-    // through.
     //
     // TRIPWIRE: any future Exception subclass that carries an
     // `ArenaRef<T>` field will dangle past this point. The arena
@@ -356,7 +344,6 @@ pub unsafe extern "C" fn axle_native_throw(
         // outstanding `&` reference because the only readers are
         // the LLVM-emitted field GEPs after the throw returns.
         let p = &mut *cell.get();
-        p.code = code;
         p.message = msg_ptr;
         p.type_id = class_id as i32;
         cell.get() as *mut u8
@@ -365,14 +352,13 @@ pub unsafe extern "C" fn axle_native_throw(
 }
 
 /// LLVM-compatible layout of the runtime's `Exception` class
-/// (`runtime/lang.axle:26-38`). Codegen's `decl_types.rs:48-66`
-/// builds the user struct as `{ i32 code, ptr message, i32 __type_id }`
-/// under standard C alignment; matching field order + `#[repr(C)]`
-/// makes the placeholder bytes interchangeable with a heap-allocated
-/// instance from the perspective of field-read GEPs.
+/// (`runtime/lang.axle`). Codegen's `decl_types.rs` builds the user
+/// struct as `{ ptr message, i32 __type_id }` under standard C
+/// alignment; matching field order + `#[repr(C)]` makes the placeholder
+/// bytes interchangeable with a heap-allocated instance from the
+/// perspective of field-read GEPs.
 #[repr(C)]
 struct ExceptionPayload {
-    code: i32,
     message: *const c_char,
     type_id: i32,
 }
@@ -386,23 +372,20 @@ struct ExceptionPayload {
 // at const-eval time.
 //
 // Asserts are LP64-only — Axle's LLVM codegen lays out `Exception`
-// as `{ i32, ptr, i32 }` under standard C alignment, which gives
-// offsets {0, 8, 16} on 64-bit and {0, 4, 8} on 32-bit. The
-// compiler hard-requires a 64-bit host today (LLVM 18 + lld + LP64
-// runtime); rather than silently letting a 32-bit cross-compile
-// emit a struct that doesn't match this Rust layout, surface a
-// compile error pointing at the unsupported target.
+// as `{ ptr, i32 }` under standard C alignment, which gives offsets
+// {0, 8} on 64-bit. The compiler hard-requires a 64-bit host today
+// (LLVM 18 + lld + LP64 runtime); rather than silently letting a
+// 32-bit cross-compile emit a struct that doesn't match this Rust
+// layout, surface a compile error pointing at the unsupported target.
 #[cfg(not(target_pointer_width = "64"))]
 compile_error!("axle_runtime requires a 64-bit (LP64) target");
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(std::mem::offset_of!(ExceptionPayload, code) == 0);
+const _: () = assert!(std::mem::offset_of!(ExceptionPayload, message) == 0);
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(std::mem::offset_of!(ExceptionPayload, message) == 8);
+const _: () = assert!(std::mem::offset_of!(ExceptionPayload, type_id) == 8);
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(std::mem::offset_of!(ExceptionPayload, type_id) == 16);
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(std::mem::size_of::<ExceptionPayload>() == 24);
+const _: () = assert!(std::mem::size_of::<ExceptionPayload>() == 16);
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(std::mem::align_of::<ExceptionPayload>() == 8);
 
@@ -411,7 +394,6 @@ thread_local! {
     /// long comment in `axle_native_throw` for the layout rationale.
     static PLACEHOLDER: UnsafeCell<ExceptionPayload> = const {
         UnsafeCell::new(ExceptionPayload {
-            code: 0,
             message: ptr::null(),
             type_id: -1, // u32::MAX as i32
         })
@@ -519,18 +501,17 @@ mod tests {
 
     /// `axle_native_throw` writes the message into the placeholder
     /// at the same offsets codegen's field-read GEPs use, so
-    /// `e.message` / `e.code` / `e.__type_id` from a catch block
-    /// see the populated values. Mirrors the LLVM layout that
-    /// `decl_types.rs:48-66` builds for `Exception`.
+    /// `e.message` / `e.__type_id` from a catch block see the
+    /// populated values. Mirrors the LLVM layout that `decl_types.rs`
+    /// builds for `Exception`.
     #[test]
     fn native_throw_populates_message_and_type_id() {
         unsafe {
             axle_clear_exception();
             axle_register_exception_class(c"NativeThrowProbe".as_ptr(), 314);
-            axle_native_throw(c"NativeThrowProbe".as_ptr(), c"the message".as_ptr(), 0);
+            axle_native_throw(c"NativeThrowProbe".as_ptr(), c"the message".as_ptr());
             let p = axle_current_exception() as *const ExceptionPayload;
             assert!(!p.is_null());
-            assert_eq!((*p).code, 0);
             assert_eq!((*p).type_id, 314);
             let msg = CStr::from_ptr((*p).message).to_str().unwrap();
             assert_eq!(msg, "the message");
@@ -547,28 +528,12 @@ mod tests {
         unsafe {
             axle_clear_exception();
             axle_register_exception_class(c"NativeThrowProbe2".as_ptr(), 271);
-            axle_native_throw(c"NativeThrowProbe2".as_ptr(), c"first".as_ptr(), 0);
+            axle_native_throw(c"NativeThrowProbe2".as_ptr(), c"first".as_ptr());
             axle_take_exception();
-            axle_native_throw(c"NativeThrowProbe2".as_ptr(), c"second".as_ptr(), 0);
+            axle_native_throw(c"NativeThrowProbe2".as_ptr(), c"second".as_ptr());
             let p = axle_current_exception() as *const ExceptionPayload;
             let msg = CStr::from_ptr((*p).message).to_str().unwrap();
             assert_eq!(msg, "second");
-            axle_take_exception();
-        }
-    }
-
-    /// The `code` parameter reaches `ExceptionPayload.code` at the
-    /// same offset codegen's `e.code` GEP reads. Without this, the
-    /// stdlib code-bearing errors (errno mappings, parse positions)
-    /// would lose the integer the user code wants in catch.
-    #[test]
-    fn native_throw_populates_code() {
-        unsafe {
-            axle_clear_exception();
-            axle_register_exception_class(c"NativeThrowProbeCode".as_ptr(), 7);
-            axle_native_throw(c"NativeThrowProbeCode".as_ptr(), c"with code".as_ptr(), 42);
-            let p = axle_current_exception() as *const ExceptionPayload;
-            assert_eq!((*p).code, 42);
             axle_take_exception();
         }
     }

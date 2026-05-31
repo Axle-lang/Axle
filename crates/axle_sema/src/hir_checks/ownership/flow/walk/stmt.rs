@@ -1,19 +1,20 @@
 //! Statement-level walker for the ownership lattice.
 
-use super::super::diagnostics::key_of;
-use super::super::state::{BindingKey, BindingState, State};
-use super::super::tracker::Tracker;
 use super::branches::{collect_block_locals, walk_loop_body_fixpoint};
 use super::expr::walk_expr;
 use super::walk_block;
+use crate::hir_checks::ownership::flow::diagnostics::key_of;
+use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
+use crate::hir_checks::ownership::flow::tracker::Tracker;
 use axle_hir::{HirStmt, HirStmtKind};
 
 /// Statement-level walker.
 ///
 /// Match is **exhaustive by construction** — adding a new
 /// `HirStmtKind` variant must trigger a compile error here so the
-/// invariant doc'd in `04-SEMA.md` §8.1 ("every HIR walker rides
-/// `HirVisit`; no hand-rolled match cascades") stays load-bearing.
+/// invariant doc'd in `.claude/docs/sema/checks/ownership.md` ("every
+/// HIR walker rides `HirVisit`; no hand-rolled match cascades") stays
+/// load-bearing.
 /// The minimal-tracker policy is **read-only on bindings**: any
 /// statement variant that doesn't write a `BindingState` keeps the
 /// shape `=> {}` with a justification grouped at the bottom. If a
@@ -134,6 +135,15 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
                 collect_block_locals(&c.body, &mut catch_locals);
                 catch_state.forget_local_keys(&catch_locals);
                 merged = merged.meet(&catch_state);
+            }
+            // `finally` runs on every exit path — walk it on the merged
+            // post-try/catch state, then forget its own locals so they
+            // don't leak past the construct.
+            if let Some(fb) = &tc.finally_block {
+                walk_block(t, fb, &mut merged);
+                let mut finally_locals: Vec<u32> = Vec::new();
+                collect_block_locals(fb, &mut finally_locals);
+                merged.forget_local_keys(&finally_locals);
             }
             *state = merged;
         }

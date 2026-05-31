@@ -236,8 +236,8 @@ fn test_parse_type_first_function_rejected() {
 
 #[test]
 fn test_parse_switch_statement_rejected() {
-    // `switch` / `case` / `default` are no longer keywords; the C-style
-    // switch statement does not parse — `match` replaces it.
+    // `switch` / `case` / `default` are not keywords; the C-style
+    // switch statement does not parse — `match` is the cases construct.
     let src = "fn main() : void { switch (1) { case 1: { } default: { } } }";
     let tokens = axle_lexer::tokenize(src).expect("tokenize");
     assert!(crate::parse(tokens).is_err());

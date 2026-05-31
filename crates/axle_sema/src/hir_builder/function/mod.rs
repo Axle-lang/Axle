@@ -165,7 +165,7 @@ pub(crate) fn convert_constructor(
             .build(&decl.body);
     };
     HirFunctionBuilder::new(ctx, naming::ctor_of(class_name), span)
-        .with_self(class_type_id, false)
+        .with_self(class_type_id, true)
         .with_params(&decl.params)
         .with_return_type(HirType::Unit)
         .pin_class(class_type_id)

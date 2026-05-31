@@ -14,6 +14,7 @@
 
 mod class;
 mod enum_decl;
+mod exception;
 mod impl_block;
 mod interface;
 mod struct_decl;

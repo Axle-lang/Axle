@@ -54,8 +54,8 @@
 //! Rust still owns the bookkeeping side (`chunks` vec, `freelist`,
 //! `big_allocs`) — those live in a thread-local `UnsafeCell`. TLS
 //! is single-threaded by construction, so the `UnsafeCell` is fine
-//! and skips the `RefCell` runtime borrow check that used to be in
-//! every hot-path call.
+//! and skips the `RefCell` runtime borrow check on every hot-path
+//! call.
 //!
 //! # Safety
 //!

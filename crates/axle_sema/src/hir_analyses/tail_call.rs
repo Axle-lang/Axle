@@ -74,6 +74,9 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
                 for c in &stmt.catches {
                     scan_block(&c.body, out);
                 }
+                if let Some(fb) = &stmt.finally_block {
+                    scan_block(fb, out);
+                }
             }
             // The remaining statement kinds are not descended into by
             // this conservative pass — a `return f()` nested inside a

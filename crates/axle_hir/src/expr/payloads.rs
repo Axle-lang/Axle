@@ -58,7 +58,7 @@ pub struct HirArithBinary {
     /// `axle_sema::assignability::promote_numeric`) at lowering time;
     /// codegen reads the field instead of re-running the promotion
     /// rule. Defaults to `Unit` when sema couldn't promote — codegen
-    /// then falls back to `lhs.ty` to preserve the historic behaviour.
+    /// then falls back to `lhs.ty`.
     pub unified_ty: HirType,
 }
 
@@ -217,9 +217,10 @@ pub struct HirCompoundExpr {
 /// (`|=`, `&=`, `^=`, `<<=`, `>>=`). Unifying both under one HIR
 /// variant lets codegen reuse the single read-modify-write path
 /// (one `lvalue_ptr` evaluation, one load, one store) for both
-/// families — previously the bitwise compound desugared to a full
-/// `Assign(BitBinary(target_read, rhs))` which re-evaluated any
-/// side effects in the target's index / field path twice.
+/// families. A separate `Assign(BitBinary(target_read, rhs))`
+/// desugaring would re-evaluate any side effects in the target's
+/// index / field path twice; the unified variant evaluates the
+/// lvalue once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompoundOp {
     Arith(ArithOp),

@@ -71,6 +71,9 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
                 || t.catches
                     .iter()
                     .any(|c| body_contains_outer_continue(&c.body))
+                || t.finally_block
+                    .as_ref()
+                    .is_some_and(body_contains_outer_continue)
         }
         HirStmtKind::TryResources(t) => body_contains_outer_continue(&t.body),
         HirStmtKind::Synchronized(s) => body_contains_outer_continue(&s.body),

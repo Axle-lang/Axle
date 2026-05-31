@@ -73,6 +73,10 @@ impl Parser {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_CLASS)?;
                 self.parse_class_decl()?
             }
+            Token::Exception => {
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_EXCEPTION)?;
+                self.parse_exception_decl()?
+            }
             Token::Struct => {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_STRUCT)?;
                 self.parse_struct_decl()?

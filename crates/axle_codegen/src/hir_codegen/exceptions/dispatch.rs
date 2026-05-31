@@ -1,11 +1,12 @@
 //! Try-body lowering, dispatch chain, catch-handler bodies, and the
 //! rethrow tail when no catch matches.
 
-use super::super::ctx::TryScope;
-use super::super::ProgramCodegen;
 use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::TryScope;
+use crate::hir_codegen::slot::LocalSlot;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{HirBlock, HirCatchClause, TypeId};
 use inkwell::values::IntValue;
@@ -20,16 +21,20 @@ pub(super) fn emit_try_body_with_scope<'ctx, 'hir>(
     try_block: &HirBlock,
 ) -> Result<(), CodegenError> {
     let cleanup_depth = cg.current_cleanup_depth();
+    let finally_depth = cg.current_finally_depth();
     cg.state.scopes.try_catch_stack.push(TryScope {
         value_slot: layout.value_slot,
         class_slot: layout.class_slot,
         dispatch_bb: layout.dispatch_bb,
         cleanup_depth,
+        finally_depth,
     });
-    let body_result = super::super::dispatch_stmt::lower_block(cg, try_block);
+    let body_result = crate::hir_codegen::dispatch_stmt::lower_block(cg, try_block);
     cg.state.scopes.try_catch_stack.pop();
     body_result?;
-    cg.branch_if_live(layout.exit_bb)?;
+    // Normal try-body completion routes through `finally_bb` (run the
+    // finally, then branch to `exit_bb`) when a `finally` is present.
+    cg.branch_if_live(layout.finally_bb.unwrap_or(layout.exit_bb))?;
     Ok(())
 }
 
@@ -65,19 +70,24 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
         // `continue` here would orphan `handler_bbs[i]` in the CFG
         // and the LLVM verifier would reject the module. Surface
         // the breach as an Internal error instead.
-        let Some(expected_id) = catch.exception_type.peel_class_id().map(|t| t.0) else {
-            return Err(internal_err(msg::CATCH_NON_CLASS_TYPE.to_string()));
-        };
+        // Union the subclass id-set of every type in this clause: a
+        // multi-catch `X | Y` matches a thrown class in ANY member's
+        // closure. Each member's `expected_id` AND its subclasses are
+        // included, mirroring sema's polymorphic exception_check. Sema
+        // rejects non-class catch types upstream.
+        let mut ids: Vec<u32> = Vec::new();
+        for ty in &catch.exception_types {
+            let Some(expected_id) = ty.peel_class_id().map(|t| t.0) else {
+                return Err(internal_err(msg::CATCH_NON_CLASS_TYPE.to_string()));
+            };
+            ids.extend(super::catch_id_set(cg.hir, TypeId::new(expected_id)));
+        }
         let next_bb = if i + 1 < catches.len() {
             cg.context
                 .append_basic_block(function, &labels::ll_try_dispatch_next(i))
         } else {
             layout.rethrow_bb
         };
-        // Match against `expected_id` AND every subclass so
-        // `catch (Exception e)` covers descendants, mirroring
-        // sema's polymorphic exception_check.
-        let ids = super::catch_id_set(cg.hir, TypeId::new(expected_id));
         let cond = match_any_id(cg, class_val, &ids, i)?;
         cg.mcg
             .builder
@@ -120,14 +130,24 @@ fn match_any_id<'ctx, 'hir>(
     Ok(acc.expect("catch_id_set always returns at least `expected_id`"))
 }
 
-/// Phase 4a — sitting on the rethrow block (last `next_bb` from
-/// the dispatch chain), reload the value + class slots and
-/// propagate to an outer try-scope if present, else
-/// `__axle_throw + unreachable`.
+/// Phase 4a — the "no catch matched" tail. Positions on the rethrow
+/// block, runs the `finally` body inline (the pending exception is
+/// held in the slots, so it survives), then reloads the value + class
+/// slots and propagates to an outer try-scope if present, else
+/// `__axle_throw + unreachable`. A `finally` that terminates the block
+/// (its own `return` / `throw`) supersedes the in-flight exception.
 pub(super) fn emit_rethrow_tail<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     layout: &TryCatchLayout<'ctx>,
+    finally: Option<&HirBlock>,
 ) -> Result<(), CodegenError> {
+    cg.mcg.builder.position_at_end(layout.rethrow_bb);
+    if let Some(fb) = finally {
+        crate::hir_codegen::dispatch_stmt::lower_block(cg, fb)?;
+        if cg.current_block_is_terminated() {
+            return Ok(());
+        }
+    }
     let ptr_ty = cg.opaque_ptr_type();
     let i32_ty = cg.context.i32_type();
     let value = cg
@@ -154,19 +174,23 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
     let ptr_ty = cg.opaque_ptr_type();
     for (i, catch) in catches.iter().enumerate() {
         cg.mcg.builder.position_at_end(layout.handler_bbs[i]);
-        let catch_ty = cg.mcg.type_mapper.map(&catch.exception_type)?;
+        // Every exception type lowers to the same opaque pointer, so the
+        // binding alloca uses the first union member as the representative.
+        let catch_ty = cg.mcg.type_mapper.map(&catch.exception_types[0])?;
         let var_alloca = cg.build_entry_alloca(catch_ty, &catch.variable_name)?;
         let bound =
             cg.mcg
                 .builder
                 .build_load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
         cg.mcg.builder.build_store(var_alloca, bound)?;
-        cg.state.bindings.locals.insert(
-            catch.variable.0,
-            super::super::slot::LocalSlot::Alloca(var_alloca),
-        );
-        super::super::dispatch_stmt::lower_block(cg, &catch.body)?;
-        cg.branch_if_live(layout.exit_bb)?;
+        cg.state
+            .bindings
+            .locals
+            .insert(catch.variable.0, LocalSlot::Alloca(var_alloca));
+        crate::hir_codegen::dispatch_stmt::lower_block(cg, &catch.body)?;
+        // A catch that completes normally routes through `finally_bb`
+        // (run the finally, then branch to `exit_bb`) when present.
+        cg.branch_if_live(layout.finally_bb.unwrap_or(layout.exit_bb))?;
     }
     Ok(())
 }

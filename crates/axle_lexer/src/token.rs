@@ -24,6 +24,8 @@ pub enum Token {
     Enum,
     #[token("type")]
     TypeAlias,
+    #[token("exception")]
+    Exception,
 
     // === KEYWORDS: CONTROL FLOW ===
     #[token("if")]

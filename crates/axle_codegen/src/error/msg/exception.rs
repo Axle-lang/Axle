@@ -20,7 +20,7 @@ pub fn free_operand_not_pointer(ty: impl std::fmt::Debug) -> String {
     )
 }
 
-/// A `catch (T x)` clause's exception type is not a class — sema
+/// A `catch x : T` clause's exception type is not a class — sema
 /// should have rejected this before codegen. Surfaced loudly
 /// because silently skipping the clause would leave its handler
 /// basic block orphaned in the CFG (LLVM verifier reject).

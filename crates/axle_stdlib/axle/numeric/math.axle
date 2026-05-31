@@ -5,8 +5,7 @@
 // (sqrt of a negative, log of zero, …) follows IEEE 754 semantics
 // and returns NaN / ±∞ rather than throwing.
 //
-// Phase 1 of the stdlib Rust → Axle migration is now complete:
-// constants, pure-arithmetic helpers, transcendentals (delegated to
+// Constants, pure-arithmetic helpers, transcendentals (delegated to
 // libm through inline `@link_name` bindings), AND the `Math.X(...)`
 // class facade are all pure Axle. The facade methods delegate to
 // the free fns above them in the same file — same-file class-method
@@ -76,7 +75,7 @@ fn absF64(x : f64) : f64 {
 // Checked abs: throws on i32::MIN where `-x` would overflow.
 fn absExactI32(x : i32) : i32 throws ArithmeticException {
     if (x == 0 - 2147483648) {
-        throw new ArithmeticException();
+        throw ArithmeticException("absolute value overflow");
     }
     if (x < 0) { return -x; }
     return x;

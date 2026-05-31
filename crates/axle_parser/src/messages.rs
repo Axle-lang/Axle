@@ -23,9 +23,9 @@ pub const ERR_EXPECTED_FUNCTION_IN_IMPL: &str = "Expected function declaration i
 // === `async` on a declaration that doesn't accept it ===
 // One full pre-formatted message per declaration kind. Routed
 // through `parse_declaration`'s `deny_async(is_async, message)`
-// helper — the kind label and the template ("async cannot be
-// applied to …") used to be concatenated at every call site with
-// nine literal duplicates of the kind label. Centralising avoids
+// helper. Concatenating the kind label with the template ("async
+// cannot be applied to …") at each call site would duplicate the
+// label across nine sites; one pre-formatted message per kind avoids
 // drift in the diagnostic phrasing when a new declaration kind
 // joins the dispatch.
 pub const ERR_ASYNC_ON_VARIABLE_DECL: &str = "async cannot be applied to variable declaration";
@@ -36,6 +36,7 @@ pub const ERR_ASYNC_ON_ENUM: &str = "async cannot be applied to enum";
 pub const ERR_ASYNC_ON_TYPE_ALIAS: &str = "async cannot be applied to type alias";
 pub const ERR_ASYNC_ON_IMPL_BLOCK: &str = "async cannot be applied to impl block";
 pub const ERR_ASYNC_ON_USE: &str = "async cannot be applied to use";
+pub const ERR_ASYNC_ON_EXCEPTION: &str = "async cannot be applied to exception";
 
 // === Expression messages ===
 pub const ERR_EXPECTED_LBRACE_AFTER_ASYNC: &str = "Expected '{' after 'async' in expression";

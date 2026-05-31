@@ -205,7 +205,7 @@ fn needs_zero_init(cg: &ProgramCodegen, ty: TypeId) -> bool {
 ///
 /// Constructors are user-written code and may throw — emit the
 /// polling-model post-call exception check so a
-/// `try { new Foo(...) } catch (X)` clause routes correctly when
+/// `try { new Foo(...) } catch e : X` clause routes correctly when
 /// the ctor stashes an exception. Skipped automatically by
 /// [`super::exceptions::emit_post_call_unwind_check`] for ctors
 /// whose `FunctionId` is absent from `program.may_throw`.

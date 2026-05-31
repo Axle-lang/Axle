@@ -163,6 +163,9 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
             for clause in &tc.catches {
                 v.visit_catch_clause(clause);
             }
+            if let Some(finally_block) = &tc.finally_block {
+                v.visit_block(finally_block);
+            }
         }
         HirStmtKind::TryResources(tr) => {
             for r in &tr.resources {

@@ -25,6 +25,7 @@
 pub(crate) mod attr;
 mod block_caches;
 mod cache_api;
+mod cache_keys;
 pub(crate) mod cleanup;
 mod cleanup_chain;
 mod emit_fn_ctx;
@@ -34,10 +35,9 @@ mod program_codegen;
 pub(crate) mod resolve;
 mod runtime_attrs;
 
+pub(crate) use cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 pub(crate) use emit_fn_ctx::EmitFnCtx;
-pub(crate) use emit_state::{
-    ArithCacheKey, CastCacheKey, Cleanup, GepCacheKey, HeapPtrSlot, LoopContext, TryScope,
-};
+pub(crate) use emit_state::{Cleanup, HeapPtrSlot, LoopContext, TryScope};
 // `EmitState` itself isn't named outside this crate — `ProgramCodegen.state`
 // is the only access path. We intentionally don't re-export it here so a
 // future change to its public-vs-internal split fails fast at the

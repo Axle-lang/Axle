@@ -106,6 +106,9 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
             for c in tc.catches.iter_mut() {
                 annotate_block(&mut c.body, visible);
             }
+            if let Some(fb) = tc.finally_block.as_mut() {
+                annotate_block(fb, visible);
+            }
         }
         HirStmtKind::Synchronized(s) => annotate_block(&mut s.body, visible),
         // No loop payload to stamp here, or a sub-tree this pass does
@@ -177,6 +180,9 @@ fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
             collect_body_locals(&tc.try_block, out);
             for c in &tc.catches {
                 collect_body_locals(&c.body, out);
+            }
+            if let Some(fb) = &tc.finally_block {
+                collect_body_locals(fb, out);
             }
         }
         HirStmtKind::Synchronized(s) => collect_body_locals(&s.body, out),

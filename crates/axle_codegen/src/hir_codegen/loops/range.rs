@@ -6,10 +6,11 @@
 //!   `induction = lo; while induction < hi { body; induction += 1; }`
 //! pipeline using the [`super::HirLoopBuilder`].
 
-use super::super::dispatch_stmt::lower_block;
-use super::super::optimization::metadata::branch_weights::{self, BranchProfile};
-use super::super::{LoopContext, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::dispatch_stmt::lower_block;
+use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
+use crate::hir_codegen::slot::LocalSlot;
+use crate::hir_codegen::{LoopContext, ProgramCodegen};
 use crate::labels;
 use axle_hir::{HirBlock, HirExpr};
 use inkwell::values::{BasicValueEnum, IntValue};
@@ -69,10 +70,10 @@ fn build_induction_inc<'ctx, 'hir>(
 ///    * [`emit_range_increment_in_body_tail`] otherwise — folds
 ///      `i = i + 1` into the body's tail BB.
 ///
-/// Memset / memcpy idiom recognition no longer happens here. Sema's
-/// `transforms::array_idioms` pass rewrites the matching `for-of`
-/// shapes into [`HirStmtKind::ArrayFill`] / [`HirStmtKind::ArrayCopy`]
-/// before codegen runs, and the dispatcher routes those directly to
+/// Memset / memcpy idiom recognition happens in sema, not here:
+/// `transforms::array_idioms` rewrites the matching `for-of` shapes
+/// into [`HirStmtKind::ArrayFill`] / [`HirStmtKind::ArrayCopy`] before
+/// codegen runs, and the dispatcher routes those directly to
 /// [`super::array_fill`] / [`super::array_copy`].
 pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -96,7 +97,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // carry `i` as a phi-driven SSA value through the loop bodies.
     // Same shape mem2reg produces at -O1+.
     let lo_val = cg.lower_expr(&range.lo)?;
-    let lo_val = super::super::numeric::coerce_numeric(cg, lo_val, elem_ty)?;
+    let lo_val = crate::hir_codegen::numeric::coerce_numeric(cg, lo_val, elem_ty)?;
     let preheader_bb = cg
         .mcg
         .builder
@@ -139,7 +140,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     cg.state
         .bindings
         .locals
-        .insert(local_id.0, super::super::slot::LocalSlot::Direct(i_value));
+        .insert(local_id.0, LocalSlot::Direct(i_value));
     // The induction's nonneg-ness is stamped on
     // `HirLocal.known_nonneg` by sema's `index_signedness` analysis;
     // codegen reads that field and keeps no ephemeral state.
@@ -236,7 +237,7 @@ fn emit_range_compare<'ctx, 'hir>(
     both_bounds_nonneg: bool,
 ) -> Result<(), CodegenError> {
     let hi_val = cg.lower_expr(hi_expr)?;
-    let hi_val = super::super::numeric::coerce_numeric(cg, hi_val, elem_ty)?;
+    let hi_val = crate::hir_codegen::numeric::coerce_numeric(cg, hi_val, elem_ty)?;
     let pred = match (inclusive, both_bounds_nonneg) {
         (true, true) => inkwell::IntPredicate::ULE,
         (true, false) => inkwell::IntPredicate::SLE,
@@ -276,12 +277,14 @@ fn emit_range_body<'ctx, 'hir>(
     let cleanup_depth = cg.current_cleanup_depth();
     let defer_depth = cg.current_defer_depth();
     let ffi_string_depth = cg.state.scopes.owned_ffi_strings.len();
+    let finally_depth = cg.current_finally_depth();
     cg.state.scopes.loop_stack.push(LoopContext {
         continue_block: continue_target,
         break_block: exit_bb,
         cleanup_depth,
         defer_depth,
         ffi_string_depth,
+        finally_depth,
         // For-of / for-in over ranges don't go through `HirLoopBuilder` ;
         // the `arena_per_iteration` flag on `HirForOfStmt` /
         // `HirForInStmt` is not yet wired into this lower path. When
@@ -301,9 +304,9 @@ fn emit_range_body<'ctx, 'hir>(
 /// basic block into the body itself.
 ///
 /// First closes the body's fall-through edge if it's still open —
-/// the body lowering no longer emits its own trailing branch, so
-/// every body BB that didn't self-terminate (return / throw) needs
-/// us to wire it to `update_bb` here.
+/// the body lowering does not emit its own trailing branch, so every
+/// body BB that didn't self-terminate (return / throw) needs us to
+/// wire it to `update_bb` here.
 ///
 /// Returns the SSA value of `next`, which becomes the second
 /// incoming edge of the header phi (after the preheader's `lo`).
@@ -325,7 +328,7 @@ fn emit_range_update<'ctx, 'hir>(
     vectorize_hint: Option<axle_common::VectorizeHint>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // Close the body's fall-through if it's still open — the body
-    // lowering no longer emits its own trailing branch.
+    // lowering does not emit its own trailing branch.
     cg.branch_if_live(update_bb)?;
     cg.mcg.builder.position_at_end(update_bb);
     let i_int = i_value.into_int_value();

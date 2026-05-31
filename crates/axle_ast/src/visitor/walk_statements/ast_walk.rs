@@ -96,10 +96,17 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
         StatementKind::Throw(expr) => {
             walk_expression(visitor, expr);
         }
-        StatementKind::TryCatch { try_block, catches } => {
+        StatementKind::TryCatch {
+            try_block,
+            catches,
+            finally_block,
+        } => {
             walk_block(visitor, try_block);
             for catch in catches {
                 walk_block(visitor, &catch.body);
+            }
+            if let Some(finally_block) = finally_block {
+                walk_block(visitor, finally_block);
             }
         }
         StatementKind::TryResources { resources, body } => {

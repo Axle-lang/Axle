@@ -57,20 +57,22 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::TryCatch(tc) = &stmt.kind {
             // Catch targets must derive from `Exception` — covers bare
-            // user classes (`catch (MyData e)`) and bare names that
-            // shadow a stdlib exception (`catch (EOFException e)` for
+            // user classes (`catch e : MyData`) and bare names that
+            // shadow a stdlib exception (`catch e : EOFException` for
             // a user `class EOFException {}` without `extends`).
             // Codegen's dispatch table would silently never match
             // otherwise.
             for c in &tc.catches {
-                if !self.type_is_throwable(&c.exception_type) {
-                    let name = self
-                        .thrown_name_chain(&c.exception_type)
-                        .first()
-                        .cloned()
-                        .unwrap_or_default();
-                    self.errors
-                        .push(SemanticError::catch_non_throwable(&name, c.span));
+                for ty in &c.exception_types {
+                    if !self.type_is_throwable(ty) {
+                        let name = self
+                            .thrown_name_chain(ty)
+                            .first()
+                            .cloned()
+                            .unwrap_or_default();
+                        self.errors
+                            .push(SemanticError::catch_non_throwable(&name, c.span));
+                    }
                 }
             }
             // Push the set of exception class names the try covers,
@@ -79,7 +81,8 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
             let caught: HashSet<String> = tc
                 .catches
                 .iter()
-                .filter_map(|c| type_name(self.program, &c.exception_type))
+                .flat_map(|c| &c.exception_types)
+                .filter_map(|ty| type_name(self.program, ty))
                 .collect();
             self.catch_stack.push(caught);
             walk_hir_block(self, &tc.try_block);
@@ -87,6 +90,14 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                 walk_hir_block(self, &c.body);
             }
             self.catch_stack.pop();
+            // The finally block is NOT covered by this try's own catches —
+            // it runs outside the protected region, so a checked `throw`
+            // (or call to a `throws` callee) inside `finally` must be
+            // handled by an OUTER catch or the enclosing function's
+            // `throws` clause. Walk it only after popping this frame.
+            if let Some(finally_block) = &tc.finally_block {
+                walk_hir_block(self, finally_block);
+            }
             return;
         }
         // `throw expr` — coverage check on the thrown exception's
@@ -197,7 +208,7 @@ impl<'a> ExceptionVisitor<'a> {
     /// Walk the `thrown` exception's class `base` chain and collect
     /// every ancestor's class name (most-derived first). Used by
     /// `is_covered_chain` so `throw IOException` is matched by a
-    /// `catch (Exception e)` clause higher up the hierarchy.
+    /// `catch e : Exception` clause higher up the hierarchy.
     fn thrown_name_chain(&self, thrown: &HirType) -> Vec<String> {
         let mut out = Vec::new();
         let mut cur = thrown.peel_class_id();
@@ -222,8 +233,7 @@ impl<'a> ExceptionVisitor<'a> {
 }
 
 /// `true` iff the exception identified by `chain` (most-derived
-/// first) is **checked** per Axle's exception-family rules
-/// (see `stdlib_redesign.md` §1.9).
+/// first) is **checked** per Axle's exception-family rules.
 ///
 /// Only the `IOException` / `ParseException` / `InterruptedException`
 /// families are checked; everything else — `RuntimeException`
@@ -267,7 +277,7 @@ fn is_covered_chain(
 /// that appears in throws / catches. Peels through HeapOwned /
 /// HeapShared / Borrow / Nullable / ArenaRef wrappers that sema
 /// sometimes adds around the underlying `User(TypeId)` so a
-/// `throws SomeException?` clause matches a `catch (SomeException)`
+/// `throws SomeException?` clause matches a `catch e : SomeException`
 /// shape (L02 in `.claude/docs/limitations.md` — the previous
 /// implementation stopped at HeapOwned / HeapShared / Borrow only,
 /// missing Nullable wrappers around throwables).

@@ -1,11 +1,11 @@
 //! Post-call exception polling — `axle_has_exception()` check
 //! inserted after every user-function call by `lower_llvm_call`.
 
-use super::super::optimization::branch_weights::{self, BranchProfile};
-use super::super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::super::ProgramCodegen;
 use super::unwind::emit_unwind_propagation;
 use crate::error::CodegenError;
+use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
+use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
 
@@ -68,19 +68,12 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx, 'hir>(
     // Unwind path.
     cg.mcg.builder.position_at_end(unwind_bb);
     if let Some(scope) = cg.state.scopes.try_catch_stack.last().copied() {
-        // Emit cleanups registered *inside* the try body (above
-        // the try's snapshot depth). Without this, a polled
-        // exception that bubbles up through the try-scope leaks
-        // any `synchronized` lock pushed inside the try. Cleanups
-        // englobing the try are left for the function-leaving
-        // unwind path so we don't double-unlock when the catch
-        // matches and control eventually exits the englobing
-        // scope normally.
-        cg.emit_cleanups_above_depth(scope.cleanup_depth)?;
-        // Read class_id (non-clearing) BEFORE take_exception (which
-        // clears both slots). Then store both into the try-scope's
-        // dispatch allocas and branch — same shape as a direct
-        // in-scope throw via `TryScope::store_and_branch`.
+        // Take the exception into SSA *first* — read class_id
+        // (non-clearing) then `take_exception` (clears both slots) —
+        // so the runtime thread-local is clear before any `finally`
+        // body runs. Otherwise a call inside `finally` would
+        // re-observe this still-pending exception via its own
+        // post-call poll and spuriously unwind.
         let class_val = RuntimeCall::new(
             cg,
             symbol::CURRENT_EXCEPTION_CLASS_ID,
@@ -95,9 +88,27 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx, 'hir>(
         )
         .build_basic(labels::LL_THROW_CALL)?
         .into_pointer_value();
-        scope.store_and_branch(cg, ptr_val, class_val)?;
+        // Run the `finally` of any construct abandoned between this
+        // call and the target try-scope (a call in a catch body whose
+        // own try-scope was already popped). No-op for a call in the
+        // try body — that finally runs via the dispatch/rethrow blocks.
+        cg.emit_finallies_above_depth(scope.finally_depth)?;
+        if !cg.current_block_is_terminated() {
+            // Emit cleanups registered *inside* the try body (above
+            // the try's snapshot depth) so a polled exception bubbling
+            // up doesn't leak a `synchronized` lock pushed inside it,
+            // then route into the dispatch chain — same shape as a
+            // direct in-scope throw via `TryScope::store_and_branch`.
+            cg.emit_cleanups_above_depth(scope.cleanup_depth)?;
+            scope.store_and_branch(cg, ptr_val, class_val)?;
+        }
     } else {
-        emit_unwind_propagation(cg)?;
+        // No enclosing try-scope: run every active `finally`, then
+        // propagate frame-by-frame (or abort in `main`).
+        cg.emit_finallies_above_depth(0)?;
+        if !cg.current_block_is_terminated() {
+            emit_unwind_propagation(cg)?;
+        }
     }
 
     // Continue normal control flow.

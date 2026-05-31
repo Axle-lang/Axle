@@ -67,14 +67,18 @@ fn stmt_terminates(stmt: &HirStmt) -> bool {
             };
             then_ok && else_ok
         }
-        // `try { … } catch(...) { … }` terminates when the try-block
-        // terminates AND every catch arm terminates: a propagating
-        // exception lands in a catch, and a catch that returns means
-        // that path leaves the function. A missing catch leaves the
-        // exception unhandled — that's a Throw-style termination,
-        // covered by `block_terminates`'s body scan.
+        // `try { … } catch e : T { … } finally { … }` terminates when the
+        // try-block terminates AND every catch arm terminates: a
+        // propagating exception lands in a catch, and a catch that returns
+        // means that path leaves the function. A missing catch leaves the
+        // exception unhandled — that's a Throw-style termination, covered
+        // by `block_terminates`'s body scan. A `finally` that itself
+        // terminates (its own `return` / `throw`) overrides everything —
+        // it runs last on every path, so the whole construct terminates.
         HirStmtKind::TryCatch(tc) => {
-            block_terminates(&tc.try_block) && tc.catches.iter().all(|c| block_terminates(&c.body))
+            tc.finally_block.as_ref().is_some_and(block_terminates)
+                || (block_terminates(&tc.try_block)
+                    && tc.catches.iter().all(|c| block_terminates(&c.body)))
         }
         // `try (r = …) { … }` and `synchronized (lock) { … }` are
         // transparent wrappers: the function terminates iff their body
@@ -145,7 +149,9 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
                 || i.else_if.as_deref().is_some_and(stmt_can_break)
         }
         HirStmtKind::TryCatch(tc) => {
-            body_can_break(&tc.try_block) || tc.catches.iter().any(|c| body_can_break(&c.body))
+            body_can_break(&tc.try_block)
+                || tc.catches.iter().any(|c| body_can_break(&c.body))
+                || tc.finally_block.as_ref().is_some_and(body_can_break)
         }
         HirStmtKind::TryResources(tr) => body_can_break(&tr.body),
         HirStmtKind::Synchronized(s) => body_can_break(&s.body),

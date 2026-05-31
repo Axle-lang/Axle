@@ -5,7 +5,7 @@
 //! [`super::register`].
 
 use super::free_function;
-use super::register::{register_methods, register_synthetic_ctor};
+use super::register::{register_exception_ctor, register_methods, register_synthetic_ctor};
 use super::type_ref::{lower_type_ref, stdlib_visibility_to_ast};
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use axle_diagnostics::Span;
@@ -64,9 +64,23 @@ pub(in crate::hir_builder) fn synthesize(
     let parent_layout = parent_id
         .and_then(|pid| ctx.naming.sigs.field_layouts.get(&pid).cloned())
         .unwrap_or_default();
+    // A name the child re-declares shadows the inherited slot, so the
+    // inherited entry is skipped — each name occupies a single slot.
+    // Without this an exception subclass would carry one `message` per
+    // ancestor (`RuntimeException` → `[message, message]`,
+    // `ArithmeticException` → `[message, message, message]`): the
+    // metadata infers a `message` field from every `this.message = …`
+    // ctor in the chain, and the prepend would stack them. Mirrors
+    // `type_def::class::prepend_base_fields`, and keeps `message` at the
+    // single stable offset the native `ExceptionPayload` ABI depends on.
+    let own_names: std::collections::HashSet<&str> =
+        own_layout.iter().map(|e| e.name.as_str()).collect();
     let mut fields = Vec::with_capacity(parent_layout.len() + own_fields.len());
     let mut layout = Vec::with_capacity(parent_layout.len() + own_layout.len());
     for entry in parent_layout {
+        if own_names.contains(entry.name.as_str()) {
+            continue;
+        }
         fields.push(HirField {
             name: entry.name.clone(),
             ty: entry.ty.clone(),
@@ -136,15 +150,31 @@ pub(in crate::hir_builder) fn synthesize(
     // `__axle_stdlib_<module>_<Class>_new(args)`. MethodId placed after
     // regular methods so it can't collide with their method_tables entries.
     let ctor_method_idx = method_ids.len() as u32;
-    if let Some(ctor_fid) = register_synthetic_ctor(
-        ctx,
-        type_id,
-        class_name,
-        &module_path,
-        ctor_method_idx,
-        &class_export.ctor_params,
-        span,
-    ) {
+    // An exception class carries a real `(message)` ctor with a body
+    // (`this.message = message`) so `super(message)` / `new X(msg)` link
+    // and store the message; a handle class keeps the native `_new` stub
+    // that maps to its Rust FFI symbol.
+    let message_field_index = fields.iter().position(|f| f.name == "message");
+    let ctor_fid = match (is_exception_heap, message_field_index) {
+        (true, Some(idx)) => Some(register_exception_ctor(
+            ctx,
+            type_id,
+            class_name,
+            ctor_method_idx,
+            idx as u32,
+            span,
+        )),
+        _ => register_synthetic_ctor(
+            ctx,
+            type_id,
+            class_name,
+            &module_path,
+            ctor_method_idx,
+            &class_export.ctor_params,
+            span,
+        ),
+    };
+    if let Some(ctor_fid) = ctor_fid {
         method_ids.push(ctor_fid);
     }
 

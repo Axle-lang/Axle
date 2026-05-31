@@ -175,7 +175,7 @@ pub enum HirStmtKind {
     /// `throw expr;`.
     Throw(HirThrowStmt),
 
-    /// `try { try_block } catch(T e) { body } …`.
+    /// `try { try_block } catch e : T { body } …`.
     TryCatch(HirTryCatchStmt),
 
     /// `try(resources) { body }` — try-with-resources.

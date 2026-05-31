@@ -3,7 +3,7 @@
 //! drives `compile_hir_to_module` on a minimal `HirProgram`
 //! and inspects the produced IR.
 
-use super::super::compile_hir_to_module;
+use crate::hir_codegen::compile_hir_to_module;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId,
@@ -199,11 +199,11 @@ fn assign_to_field_of_heap_pointer_compiles() {
 
 /// `let p = Point{x:1,y:2}; p.x = 42; return p.x;` — a field write
 /// through a **by-value struct local** must mutate `p`'s own slot, not
-/// a discarded spill. The receiver used to be lowered to a value and
-/// spilled into `lv.recv.tmp`, so the store hit a throwaway alloca and
-/// the write was silently lost; now it resolves to `p`'s backing slot
-/// (value-type field semantics). Guard: the write-path spill temp must
-/// be absent. Runtime observability of the stored `42` is covered
+/// a discarded spill. The receiver must resolve to `p`'s own backing
+/// slot (value-type field semantics); were it lowered to a value and
+/// spilled into `lv.recv.tmp`, the store would hit a throwaway alloca
+/// and the write would be silently lost. Guard: the write-path spill
+/// temp must be absent. Runtime observability of the stored `42` is covered
 /// end-to-end by `tests/samples/compile_pass/structs/struct_field_write.axle`.
 #[test]
 fn field_write_through_value_struct_local_persists() {

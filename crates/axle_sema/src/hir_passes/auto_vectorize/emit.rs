@@ -111,7 +111,7 @@ impl Vectorizer<'_> {
 
     /// `for (iv = lo; iv < n_vec; iv += width) { d[iv] = <vec expr> }` as
     /// a C-style `HirForLoopStmt` with its own fresh induction. `None`
-    /// if the body shape no longer matches (cannot happen post-`analyze`).
+    /// if the body shape does not match (cannot happen post-`analyze`).
     fn emit_vector_main(&mut self, plan: &VectorPlan, width: i64) -> Option<HirStmt> {
         let span = plan.span;
         let ty = plan.iv_ty.clone();

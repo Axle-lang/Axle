@@ -42,9 +42,12 @@ impl Parser {
 
         ty = self.parse_array_suffix(ty)?;
 
-        // Nullable suffix: T | null
-        if self.match_token(&Token::Pipe) {
-            self.expect(Token::Null)?;
+        // Nullable suffix: `T | null`. Only `| null` is a nullable
+        // marker; a `|` followed by anything else (a multi-catch union
+        // `X | Y`) is left for the caller to consume.
+        if self.check(&Token::Pipe) && matches!(self.peek_ahead(1), Token::Null) {
+            self.advance(); // `|`
+            self.advance(); // `null`
             ty = AxleType::Nullable(Box::new(ty));
         }
 

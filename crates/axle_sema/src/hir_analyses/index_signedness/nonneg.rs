@@ -101,6 +101,9 @@ impl NonNegCollector {
                 for c in &tc.catches {
                     self.collect_block(&c.body);
                 }
+                if let Some(fb) = &tc.finally_block {
+                    self.collect_block(fb);
+                }
             }
             HirStmtKind::Synchronized(s) => self.collect_block(&s.body),
             HirStmtKind::Defer(inner) => self.collect_stmt(inner),

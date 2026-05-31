@@ -37,10 +37,10 @@ pub const HASH_KEY: &str = "hash_key";
 /// Bit-counting intrinsics — single-instruction LLVM lowerings
 /// (`@llvm.cttz`, `@llvm.ctlz`, `@llvm.ctpop`) that the stdlib's
 /// `trailingZeros*` / `leadingZeros*` / `popCount*` wrappers call
-/// through. The pure-Axle loop body that previously implemented
-/// those wrappers compiled to a 50-line `testb`-chain switch
-/// rather than a single `tzcnt` / `lzcnt` / `popcnt`; routing
-/// through the builtin recovers the intended one-instruction
+/// through. A pure-Axle loop body for those wrappers compiles to a
+/// 50-line `testb`-chain switch rather than a single `tzcnt` /
+/// `lzcnt` / `popcnt`; routing through the builtin recovers the
+/// intended one-instruction
 /// lowering across every call site in the stdlib (HashMap probe,
 /// bit-set iteration, …).
 pub const CTTZ_I32: &str = "cttz_i32";
