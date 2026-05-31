@@ -9,6 +9,7 @@
 
 use super::{collect_locals, is_heap_array, Walker};
 use crate::error::SemanticError;
+use axle_hir::visitor::walk_stmt_rewrite;
 use axle_hir::{HirStmt, HirStmtKind, HirType};
 
 impl Walker<'_> {
@@ -73,22 +74,6 @@ impl Walker<'_> {
                 self.emit_exit_decs(out, &referenced, span);
                 out.push(HirStmt::new(HirStmtKind::Throw(throw), span));
             }
-            HirStmtKind::If(mut s) => {
-                self.walk_block(&mut s.then_block);
-                if let Some(b) = s.else_block.as_mut() {
-                    self.walk_block(b);
-                }
-                if let Some(else_if) = s.else_if.as_mut() {
-                    let inner =
-                        std::mem::replace(else_if.as_mut(), HirStmt::new(HirStmtKind::Error, span));
-                    let mut scratch: Vec<HirStmt> = Vec::new();
-                    self.handle_stmt(inner, &mut scratch);
-                    if let Some(first) = scratch.into_iter().next() {
-                        *else_if.as_mut() = first;
-                    }
-                }
-                out.push(HirStmt::new(HirStmtKind::If(s), span));
-            }
             HirStmtKind::While(mut s) => {
                 self.walk_loop_body(&mut s.body);
                 out.push(HirStmt::new(HirStmtKind::While(s), span));
@@ -117,31 +102,14 @@ impl Walker<'_> {
                 self.emit_loop_exit_decs(out, span);
                 out.push(HirStmt::new(HirStmtKind::Continue, span));
             }
-            HirStmtKind::Switch(mut s) => {
-                for case in &mut s.cases {
-                    self.walk_block(&mut case.body);
-                }
-                if let Some(b) = s.default.as_mut() {
-                    self.walk_block(b);
-                }
-                out.push(HirStmt::new(HirStmtKind::Switch(s), span));
-            }
-            HirStmtKind::Block(mut b) => {
-                self.walk_block(&mut b);
-                out.push(HirStmt::new(HirStmtKind::Block(b), span));
-            }
-            HirStmtKind::TryCatch(mut s) => {
-                self.walk_block(&mut s.try_block);
-                for c in &mut s.catches {
-                    self.walk_block(&mut c.body);
-                }
-                out.push(HirStmt::new(HirStmtKind::TryCatch(s), span));
-            }
-            HirStmtKind::Synchronized(mut s) => {
-                self.walk_block(&mut s.body);
-                out.push(HirStmt::new(HirStmtKind::Synchronized(s), span));
-            }
-            other => out.push(HirStmt::new(other, span)),
+            // If / Switch / Block / TryCatch / Synchronized recurse
+            // into their sub-blocks (via the scope-managing
+            // `rewrite_block`); TryResources / Defer / leaves re-emit
+            // verbatim. Both are the exhaustive default walk — routing
+            // them through it means a new `HirStmtKind` forces a
+            // decision in `walk_stmt_rewrite` rather than landing in a
+            // silent wildcard here.
+            other => walk_stmt_rewrite(self, HirStmt::new(other, span), out),
         }
     }
 }

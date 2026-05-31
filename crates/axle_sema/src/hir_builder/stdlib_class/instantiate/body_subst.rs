@@ -14,7 +14,9 @@
 
 use axle_hir::expr::HirLValue;
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirStmt, HirType, TypeId};
+use axle_hir::{
+    HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirStmt, HirType, NodeIdAllocator, TypeId,
+};
 
 use super::subst::{remap_user_id, substitute};
 
@@ -29,9 +31,10 @@ pub(super) struct BodySubstituter<'a> {
     pub(super) args: &'a [HirType],
     pub(super) template_id: TypeId,
     pub(super) instance_id: TypeId,
-    /// Next `HirNodeId.0` value to hand out. Caller seeds with
-    /// `program.next_node_id`; the substituter bumps it as it walks.
-    pub(super) next_node_id: &'a mut u32,
+    /// Mints fresh `HirNodeId`s for the cloned subtree. Caller seeds
+    /// it from the lowering-phase counter (`ctx.next_hir_node_id()`)
+    /// and reads the high-water mark back after the walk.
+    pub(super) ids: &'a mut NodeIdAllocator,
 }
 
 impl<'a> BodySubstituter<'a> {
@@ -49,9 +52,7 @@ impl<'a> BodySubstituter<'a> {
     }
 
     fn fresh_id(&mut self) -> HirNodeId {
-        let id = HirNodeId::new(*self.next_node_id);
-        *self.next_node_id += 1;
-        id
+        self.ids.fresh()
     }
 }
 

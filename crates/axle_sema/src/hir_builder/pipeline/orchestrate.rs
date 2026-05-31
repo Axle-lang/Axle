@@ -1,0 +1,157 @@
+//! `SemaPipeline` — the named-stage orchestrator for AST → HIR.
+//!
+//! Replaces the former 159-line `build_with_ctx` body with one method
+//! per phase, each under 40 lines. The phase ordering, the two
+//! `errors.is_empty()` gates, and the early-return are reproduced
+//! exactly — this is a structural extraction, not a behaviour change.
+//! The blocking-check sequence is delegated to [`super::checks_run`],
+//! which makes its order declarative data verified by a debug
+//! topological assert.
+
+use crate::hir_builder::{passes, synthesis, LowerCtx};
+use crate::hir_passes::pipeline::PipelineConfig;
+use crate::{hir_analyses as analysis, hir_passes as transforms, SemanticError};
+use axle_ast::Program;
+use axle_hir::HirProgram;
+
+use super::checks_run::{run_blocking_checks, CheckFlags};
+
+/// Owns the lowering context + derived config and threads them
+/// through the named phases via `&mut self`, so individual stages
+/// don't re-pass `&mut ctx.program, &mut errors` at every call.
+pub(crate) struct SemaPipeline<'a> {
+    ctx: LowerCtx,
+    cfg: PipelineConfig,
+    ast: &'a Program,
+    /// Drained from `ctx` after lowering (mirrors the historical
+    /// `ctx.take_errors()` boundary). Kept separate from `ctx` so the
+    /// late phases can hold `&mut ctx.program` and `&mut errors`
+    /// simultaneously.
+    errors: Vec<SemanticError>,
+}
+
+impl<'a> SemaPipeline<'a> {
+    pub(crate) fn new(ast: &'a Program, ctx: LowerCtx) -> Self {
+        // LSP / hover paths flip `inline_trivial` off so `Call` shapes
+        // survive for signature-help; `for_lsp()` also disables
+        // DCE / peephole / strength-reduce, which rewrite or remove
+        // expressions the LSP span index relies on.
+        let cfg = if ctx.inline_trivial {
+            PipelineConfig::for_opt_level(0)
+        } else {
+            PipelineConfig::for_lsp()
+        };
+        Self {
+            ctx,
+            cfg,
+            ast,
+            errors: Vec::new(),
+        }
+    }
+
+    /// Drive the full pipeline. Structure mirrors the historical
+    /// `build_with_ctx`: name registration always runs; the optimise /
+    /// check / analyse phases run only when the pre-pass left no
+    /// errors; diagnostics are sorted on every exit path.
+    pub(crate) fn run(mut self) -> Result<HirProgram, Vec<SemanticError>> {
+        self.synthesize();
+        self.register_names();
+        self.lower_bodies();
+        self.freeze();
+        self.errors = self.ctx.take_errors();
+
+        if self.errors.is_empty() {
+            self.run_pre_check();
+            self.run_blocking_checks();
+            self.run_post_check();
+            self.run_analyses();
+            self.assert_invariants();
+            if self.errors.is_empty() {
+                return Ok(self.ctx.program);
+            }
+        }
+        sort_errors(&mut self.errors);
+        Err(self.errors)
+    }
+
+    /// Prelude / explicit-`use` / `extends`-base synthesis. Runs first
+    /// so the ids it allocates take slots `0..N` before
+    /// `preregister_ids` reserves user ids from `len()`.
+    fn synthesize(&mut self) {
+        synthesis::synthesize_prelude(&mut self.ctx);
+        synthesis::synthesize_imports(&mut self.ctx, self.ast);
+        synthesis::synthesize_user_class_bases(&mut self.ctx, self.ast);
+    }
+
+    /// Pre-pass name registration: assign every `TypeId` / `FunctionId`
+    /// without walking bodies.
+    fn register_names(&mut self) {
+        passes::preregister_ids(&mut self.ctx, self.ast);
+        passes::preregister_signatures(&mut self.ctx, self.ast);
+    }
+
+    /// Conversion pass: lower each declaration body to HIR (may
+    /// register nested-function names discovered in bodies).
+    fn lower_bodies(&mut self) {
+        passes::lower_declarations(&mut self.ctx, self.ast);
+    }
+
+    /// Freeze the name → id tables (Phase 2 must not mutate them) and
+    /// publish the node-id high-water mark onto the program so
+    /// id-minting passes continue from the same counter.
+    fn freeze(&mut self) {
+        self.ctx.naming.ids.freeze();
+        let next = self.ctx.next_hir_node_id();
+        self.ctx.program.next_node_id = next;
+    }
+
+    /// Phase A + B (allocation half): const-fold + peephole + escape
+    /// promotion. None invent ownership edges, so they precede the
+    /// safety walkers; escape promotion produces the storage shape the
+    /// walkers analyse.
+    fn run_pre_check(&mut self) {
+        transforms::pipeline::run_pre_check(&mut self.ctx.program, &self.cfg);
+    }
+
+    /// The ordered blocking checks + interleaved mutating transforms.
+    /// Order + preconditions live in [`super::checks_run`].
+    fn run_blocking_checks(&mut self) {
+        let flags = CheckFlags {
+            require_main: self.ctx.require_main,
+            is_stdlib_module: self.ctx.is_stdlib_module,
+        };
+        run_blocking_checks(&mut self.ctx.program, &mut self.errors, &flags);
+    }
+
+    /// Phase B (inlining half) + Phase F. Runs after the safety
+    /// walkers so an inlined body can't surface consume / borrow
+    /// patterns the original `Call` shape hid; slot-class annotation
+    /// runs last on the final post-inline shape.
+    fn run_post_check(&mut self) {
+        transforms::pipeline::run_post_check(&mut self.ctx.program, &self.cfg);
+    }
+
+    /// Every read-only analysis. The per-pass order + `analyses_run`
+    /// bookkeeping live in `analysis::run_all`.
+    fn run_analyses(&mut self) {
+        analysis::run_all(&mut self.ctx.program);
+    }
+
+    /// Debug-only post-conditions: well-formedness, all analyses ran,
+    /// reference validity.
+    fn assert_invariants(&self) {
+        #[cfg(debug_assertions)]
+        {
+            self.ctx.program.assert_well_formed();
+            self.ctx.program.assert_analyses_ran();
+            self.ctx.program.validate_references();
+        }
+    }
+}
+
+/// Stable sort by `(span.start, code)` so the diagnostic order is
+/// deterministic across pass reshuffles — LSP / CLI consumers and
+/// tests can rely on it matching source order.
+pub(crate) fn sort_errors(errors: &mut [SemanticError]) {
+    errors.sort_by_key(|e| (e.span.start(), e.code as u32));
+}

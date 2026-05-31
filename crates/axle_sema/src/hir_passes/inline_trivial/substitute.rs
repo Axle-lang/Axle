@@ -4,7 +4,7 @@
 //! `HirNodeId` in the substituted subtree so the program-wide
 //! "every node id is unique" invariant survives inlining.
 
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, ParamId};
+use axle_hir::{HirExpr, HirExprKind, NodeIdAllocator, ParamId};
 
 /// Clone `body` while replacing every `Param(idx)` with a clone of
 /// `args[idx]`, then re-allocate every `HirNodeId` in the resulting
@@ -23,11 +23,11 @@ use axle_hir::{HirExpr, HirExprKind, HirNodeId, ParamId};
 pub(super) fn substitute_params(
     body: &HirExpr,
     args: &[HirExpr],
-    next_node_id: &mut u32,
+    ids: &mut NodeIdAllocator,
 ) -> HirExpr {
     let mut out = body.clone();
     rewrite_params_in_place(&mut out, args);
-    renumber_in_place(&mut out, next_node_id);
+    renumber_in_place(&mut out, ids);
     out
 }
 
@@ -57,12 +57,11 @@ fn rewrite_params_in_place(expr: &mut HirExpr, args: &[HirExpr]) {
 /// on [`HirExpr::trivial_leaf_children_mut`] — a new variant joining
 /// the whitelist updates a single match arm there, not three
 /// scattered visitors.
-fn renumber_in_place(expr: &mut HirExpr, next_node_id: &mut u32) {
-    expr.id = HirNodeId::new(*next_node_id);
-    *next_node_id += 1;
+fn renumber_in_place(expr: &mut HirExpr, ids: &mut NodeIdAllocator) {
+    expr.id = ids.fresh();
     if let Some(children) = expr.trivial_leaf_children_mut() {
         for child in children {
-            renumber_in_place(child, next_node_id);
+            renumber_in_place(child, ids);
         }
     }
 }
@@ -80,7 +79,7 @@ fn arg_for_param(id: ParamId, args: &[HirExpr]) -> Option<&HirExpr> {
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{ArithOp, HirArithBinary, HirType};
+    use axle_hir::{ArithOp, HirArithBinary, HirNodeId, HirProgram, HirType};
 
     fn lit(v: i64) -> HirExpr {
         HirExpr::new(
@@ -117,14 +116,17 @@ mod tests {
     #[test]
     fn substitutes_param_with_arg() {
         let body = add(param(0), lit(7));
-        let mut next_id = 100;
-        let result = substitute_params(&body, &[lit(99)], &mut next_id);
+        let mut program = HirProgram::new();
+        program.next_node_id = 100;
+        let mut ids = program.take_node_id_allocator();
+        let result = substitute_params(&body, &[lit(99)], &mut ids);
+        program.restore_node_id_allocator(ids);
         let HirExprKind::ArithBinary(ab) = &result.kind else {
             panic!("expected arith");
         };
         assert!(matches!(ab.lhs.kind, HirExprKind::IntLiteral(99)));
         assert!(matches!(ab.rhs.kind, HirExprKind::IntLiteral(7)));
         // Renumbering allocated 3 fresh ids: outer ArithBinary, lhs, rhs.
-        assert_eq!(next_id, 103);
+        assert_eq!(program.next_node_id, 103);
     }
 }

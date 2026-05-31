@@ -22,6 +22,7 @@ mod type_def;
 pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use binding::{HirLocal, HirParameter, ParamAbiAttrs, SlotClass};
 pub use function::{FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint};
+pub use queries::NodeIdAllocator;
 pub use type_def::{HirEnumVariant, HirField, HirGlobal, HirInterfaceMethod, HirTypeDef};
 
 use crate::analysis::{
@@ -142,16 +143,6 @@ pub struct HirProgram {
     /// Loop shape hints per loop site. Drives unroll / vectorize /
     /// `!llvm.loop.parallel_accesses`.
     pub loop_shape: std::collections::HashMap<HirNodeId, LoopShapeInfo>,
-
-    /// Bounds-check sites that the eliminator proved redundant —
-    /// codegen consults this set before emitting the runtime length
-    /// guard.
-    pub elided_bounds_checks: std::collections::HashSet<HirNodeId>,
-
-    /// Null-check sites that the eliminator proved redundant —
-    /// codegen consults this before emitting the runtime
-    /// `axle_null_check`.
-    pub elided_null_checks: std::collections::HashSet<HirNodeId>,
 
     /// `HirNodeId`s of `Call` expressions in tail position.
     /// Codegen consults this set after `build_call` and stamps the

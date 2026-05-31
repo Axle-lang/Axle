@@ -68,7 +68,7 @@ pub use pattern::HirPattern;
 pub use program::{
     FpMode, HirAllocStrategy, HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal,
     HirInterfaceMethod, HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, InlineHint,
-    MallocRuntimeCheck, ParamAbiAttrs, SlotClass,
+    MallocRuntimeCheck, NodeIdAllocator, ParamAbiAttrs, SlotClass,
 };
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,
@@ -81,13 +81,13 @@ pub use ty::{ArraySize, FunctionSig, HirType};
 
 pub use axle_common::VectorizeHint;
 pub use visitor::{
-    walk_hir_block, walk_hir_block_mut, walk_hir_catch_clause, walk_hir_catch_clause_mut,
-    walk_hir_expr, walk_hir_expr_mut, walk_hir_field_init, walk_hir_field_init_mut,
-    walk_hir_function, walk_hir_function_mut, walk_hir_lambda, walk_hir_lambda_mut,
-    walk_hir_lvalue, walk_hir_lvalue_mut, walk_hir_match_arm, walk_hir_match_arm_mut,
-    walk_hir_program, walk_hir_program_mut, walk_hir_resource_decl, walk_hir_resource_decl_mut,
-    walk_hir_stmt, walk_hir_stmt_mut, walk_hir_switch_case, walk_hir_switch_case_mut, HirVisit,
-    HirVisitMut,
+    walk_block_rewrite, walk_hir_block, walk_hir_block_mut, walk_hir_catch_clause,
+    walk_hir_catch_clause_mut, walk_hir_expr, walk_hir_expr_mut, walk_hir_field_init,
+    walk_hir_field_init_mut, walk_hir_function, walk_hir_function_mut, walk_hir_lambda,
+    walk_hir_lambda_mut, walk_hir_lvalue, walk_hir_lvalue_mut, walk_hir_match_arm,
+    walk_hir_match_arm_mut, walk_hir_program, walk_hir_program_mut, walk_hir_resource_decl,
+    walk_hir_resource_decl_mut, walk_hir_stmt, walk_hir_stmt_mut, walk_hir_switch_case,
+    walk_hir_switch_case_mut, walk_stmt_rewrite, HirStmtRewrite, HirVisit, HirVisitMut,
 };
 
 #[cfg(test)]

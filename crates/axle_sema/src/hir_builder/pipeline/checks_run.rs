@@ -1,0 +1,249 @@
+//! `CheckRegistry` — the ordered blocking-check sequence as data.
+//!
+//! The former `build_with_ctx` ran eleven blocking checks and three
+//! interleaved mutating transforms as a flat instruction list; the
+//! ordering invariants (refcount-balance after ownership,
+//! drop-insertion before exception propagation, return-widening after
+//! return-type) lived only in the line order and a comment. Here each
+//! step is a [`HirCheck`] adapter, the order is a declared `Vec`, and
+//! a debug `assert_topological` proves the declared order honours
+//! every declared precondition.
+//!
+//! The registry executes in **declared array order only** — `requires`
+//! feeds the assert, never a re-sort: a topological re-order could pick
+//! a different valid linearisation and perturb the (otherwise
+//! identical) intermediate HIR the downstream checks observe.
+
+use crate::{hir_checks as checks, hir_passes as transforms, SemanticError};
+use axle_hir::HirProgram;
+
+/// Stable identity of each blocking step, used for precondition edges.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub(super) enum CheckId {
+    Ownership,
+    RefcountBalance,
+    DropInsertion,
+    ExceptionCheck,
+    Flow,
+    ReturnType,
+    ReturnWidening,
+    RangeCheck,
+    DoubleAwait,
+    CloseableCheck,
+    UnsupportedFeatures,
+    MainPresent,
+}
+
+/// Run-time flags that gate conditional steps.
+pub(super) struct CheckFlags {
+    pub(super) require_main: bool,
+    pub(super) is_stdlib_module: bool,
+}
+
+/// A blocking step. The signature is wide enough to host both
+/// read-only checks (which only push errors) and the interleaved
+/// mutating transforms (which rewrite the program and ignore
+/// `errors`, except `drop_insertion` which does both).
+trait HirCheck {
+    fn id(&self) -> CheckId;
+    fn run(&self, program: &mut HirProgram, errors: &mut Vec<SemanticError>);
+    /// Steps that must already have run. Used by `assert_topological`
+    /// only — NOT to reorder execution.
+    fn requires(&self) -> &'static [CheckId] {
+        &[]
+    }
+    /// Conditional skip. Default always runs.
+    fn should_run(&self, _flags: &CheckFlags) -> bool {
+        true
+    }
+}
+
+struct Ownership;
+impl HirCheck for Ownership {
+    fn id(&self) -> CheckId {
+        CheckId::Ownership
+    }
+    fn run(&self, p: &mut HirProgram, e: &mut Vec<SemanticError>) {
+        checks::ownership::check(p, e);
+    }
+}
+
+struct RefcountBalance;
+impl HirCheck for RefcountBalance {
+    fn id(&self) -> CheckId {
+        CheckId::RefcountBalance
+    }
+    fn run(&self, p: &mut HirProgram, _e: &mut Vec<SemanticError>) {
+        transforms::refcount_balance::run(p);
+    }
+    fn requires(&self) -> &'static [CheckId] {
+        &[CheckId::Ownership]
+    }
+}
+
+struct DropInsertion;
+impl HirCheck for DropInsertion {
+    fn id(&self) -> CheckId {
+        CheckId::DropInsertion
+    }
+    fn run(&self, p: &mut HirProgram, e: &mut Vec<SemanticError>) {
+        transforms::drop_insertion::run(p, e);
+    }
+    fn requires(&self) -> &'static [CheckId] {
+        &[CheckId::RefcountBalance]
+    }
+}
+
+struct ExceptionCheck;
+impl HirCheck for ExceptionCheck {
+    fn id(&self) -> CheckId {
+        CheckId::ExceptionCheck
+    }
+    fn run(&self, p: &mut HirProgram, e: &mut Vec<SemanticError>) {
+        checks::exception_check::check(p, e);
+    }
+}
+
+struct Flow;
+impl HirCheck for Flow {
+    fn id(&self) -> CheckId {
+        CheckId::Flow
+    }
+    fn run(&self, p: &mut HirProgram, e: &mut Vec<SemanticError>) {
+        checks::flow::check(p, e);
+    }
+}
+
+struct ReturnType;
+impl HirCheck for ReturnType {
+    fn id(&self) -> CheckId {
+        CheckId::ReturnType
+    }
+    fn run(&self, p: &mut HirProgram, e: &mut Vec<SemanticError>) {
+        checks::return_type::check(p, e);
+    }
+}
+
+struct ReturnWidening;
+impl HirCheck for ReturnWidening {
+    fn id(&self) -> CheckId {
+        CheckId::ReturnWidening
+    }
+    fn run(&self, p: &mut HirProgram, _e: &mut Vec<SemanticError>) {
+        transforms::return_widening::run(p);
+    }
+    fn requires(&self) -> &'static [CheckId] {
+        &[CheckId::ReturnType]
+    }
+}
+
+struct RangeCheck;
+impl HirCheck for RangeCheck {
+    fn id(&self) -> CheckId {
+        CheckId::RangeCheck
+    }
+    fn run(&self, p: &mut HirProgram, e: &mut Vec<SemanticError>) {
+        checks::range_check::check(p, e);
+    }
+}
+
+struct DoubleAwait;
+impl HirCheck for DoubleAwait {
+    fn id(&self) -> CheckId {
+        CheckId::DoubleAwait
+    }
+    fn run(&self, p: &mut HirProgram, e: &mut Vec<SemanticError>) {
+        checks::double_await::check(p, e);
+    }
+}
+
+struct CloseableCheck;
+impl HirCheck for CloseableCheck {
+    fn id(&self) -> CheckId {
+        CheckId::CloseableCheck
+    }
+    fn run(&self, p: &mut HirProgram, e: &mut Vec<SemanticError>) {
+        checks::closeable_check::check(p, e);
+    }
+}
+
+struct UnsupportedFeatures;
+impl HirCheck for UnsupportedFeatures {
+    fn id(&self) -> CheckId {
+        CheckId::UnsupportedFeatures
+    }
+    fn run(&self, p: &mut HirProgram, e: &mut Vec<SemanticError>) {
+        checks::unsupported_features::check(p, e);
+    }
+}
+
+struct MainPresent;
+impl HirCheck for MainPresent {
+    fn id(&self) -> CheckId {
+        CheckId::MainPresent
+    }
+    fn run(&self, p: &mut HirProgram, e: &mut Vec<SemanticError>) {
+        checks::main_present::check(p, e);
+    }
+    fn should_run(&self, flags: &CheckFlags) -> bool {
+        // Off for stdlib modules (the user binary brings its own main)
+        // and for LSP / partial-edit analysis (require_main is false).
+        flags.require_main && !flags.is_stdlib_module
+    }
+}
+
+/// The blocking sequence, in the exact order the historical
+/// `build_with_ctx` ran it. `⟂` marks an interleaved transform.
+fn registry() -> Vec<Box<dyn HirCheck>> {
+    vec![
+        Box::new(Ownership),
+        Box::new(RefcountBalance), // ⟂
+        Box::new(DropInsertion),   // ⟂
+        Box::new(ExceptionCheck),
+        Box::new(Flow),
+        Box::new(ReturnType),
+        Box::new(ReturnWidening), // ⟂
+        Box::new(RangeCheck),
+        Box::new(DoubleAwait),
+        Box::new(CloseableCheck),
+        Box::new(UnsupportedFeatures),
+        Box::new(MainPresent),
+    ]
+}
+
+/// Execute the blocking sequence in declared order, skipping
+/// conditional steps that opt out.
+pub(super) fn run_blocking_checks(
+    program: &mut HirProgram,
+    errors: &mut Vec<SemanticError>,
+    flags: &CheckFlags,
+) {
+    let reg = registry();
+    #[cfg(debug_assertions)]
+    assert_topological(&reg);
+    for check in &reg {
+        if check.should_run(flags) {
+            check.run(program, errors);
+        }
+    }
+}
+
+/// Verify the declared array order is a valid topological order of the
+/// `requires` edges: every precondition of a step has already appeared
+/// before it. Catches an accidental reorder in tests rather than as a
+/// silent miscompile in production.
+#[cfg(debug_assertions)]
+fn assert_topological(reg: &[Box<dyn HirCheck>]) {
+    let mut seen: Vec<CheckId> = Vec::with_capacity(reg.len());
+    for check in reg {
+        for req in check.requires() {
+            assert!(
+                seen.contains(req),
+                "check {:?} requires {:?}, which has not run yet",
+                check.id(),
+                req
+            );
+        }
+        seen.push(check.id());
+    }
+}

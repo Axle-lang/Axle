@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Reject a hand-rolled, full HIR *statement walk* that neither rides
+# the central visitor nor delegates descent to it.
+#
+# `check_no_hir_stmt_walk_wildcard.sh` catches the *wildcard* form (a
+# `_ => …` that silently swallows new variants). This gate is stricter:
+# it flags a statement-kind `match` that covers ≥4 loop variants
+# (`While|DoWhile|ForLoop|ForOf|ForIn`) — the signature of a full
+# statement walk — *even when fully enumerated*, because re-implementing
+# the descent skeleton by hand duplicates `axle_hir::visitor` and drifts
+# from it. Such passes should `impl HirVisit` / `HirVisitMut` /
+# `HirStmtRewrite` (and delegate the uninteresting arms to
+# `walk_hir_stmt` / `walk_hir_stmt_mut` / `walk_stmt_rewrite`) so the one
+# exhaustive walker stays the single source of descent truth.
+#
+# Two escapes keep legitimate code quiet:
+#   * a `match` lexically inside an `impl HirVisit* / HirStmtRewrite`
+#     block — the selective-override idiom, descent already canonical;
+#   * a `match` whose body calls `walk_hir_stmt` / `walk_hir_stmt_mut` /
+#     `walk_stmt_rewrite` — it delegates descent rather than re-rolling it.
+#
+# A small allowlist covers the genuinely-manual analyses that cannot be
+# a plain visitor: control-/data-flow walkers that thread state or stop
+# at boundaries the uniform walker would cross (termination, ownership
+# flow, tail position, loop-shape detectors). Never add a file here to
+# silence a plain stamping walk — migrate it onto the visitor instead.
+
+set -uo pipefail
+
+ROOT="${1:-$(pwd)}"
+# shellcheck source=tools/lib/test_boundary.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/test_boundary.sh"
+
+SCAN_DIRS=(
+    "crates/axle_sema/src/hir_passes"
+    "crates/axle_sema/src/hir_checks"
+    "crates/axle_sema/src/hir_analyses"
+)
+
+# Genuinely-manual walks that cannot be expressed as a plain visitor:
+# each threads control-/data-flow state or deliberately stops at a
+# boundary the canonical walk would cross. All are exhaustively
+# enumerated (no wildcard), so a new HirStmtKind still breaks their
+# build.
+ALLOWLIST=(
+    # Reachability: "does this statement fall through?" — needs
+    # position-aware control flow, not a uniform node visit.
+    'crates/axle_sema/src/hir_checks/flow/reachable_return.rs'
+    # Ownership lattice flow: threads a per-binding state with join /
+    # meet at branch points.
+    'crates/axle_sema/src/hir_checks/ownership/flow/walk/stmt.rs'
+    # Tail-call detection: intentionally partial (only the constructs
+    # that can host a tail position).
+    'crates/axle_sema/src/hir_analyses/tail_call.rs'
+    # Per-loop arena-scope: threads a per-scope visible-locals set,
+    # cloning it per loop body.
+    'crates/axle_sema/src/hir_analyses/loop_arena_scope.rs'
+    # Loop-shape: `stmt_has_outer_continue` deliberately returns false
+    # at nested-loop boundaries (each swallows its own `continue`).
+    'crates/axle_sema/src/hir_analyses/loop_shape.rs'
+    # nonneg pre-pass: threads the accumulating non-negative-local set.
+    'crates/axle_sema/src/hir_analyses/index_signedness/nonneg.rs'
+    # Loop-unroll heuristic detectors: bounded predicate walks that
+    # stop at the first match / nested-loop boundary.
+    'crates/axle_sema/src/hir_analyses/loop_unroll/nested.rs'
+    'crates/axle_sema/src/hir_analyses/loop_unroll/random_access.rs'
+)
+
+found=0
+for dir in "${SCAN_DIRS[@]}"; do
+    abs="${ROOT}/${dir}"
+    [[ -d "$abs" ]] || continue
+    while IFS= read -r file; do
+        rel="${file#"$ROOT/"}"
+
+        skip=0
+        for w in "${ALLOWLIST[@]}"; do
+            [[ "$rel" == "$w" ]] && skip=1 && break
+        done
+        [[ $skip -eq 1 ]] && continue
+
+        boundary="$(test_boundary_line "$file")"
+
+        hits="$(awk -v boundary="$boundary" '
+            function nbraces(s, ch,   n, i, c) {
+                n = 0
+                for (i = 1; i <= length(s); i++) {
+                    c = substr(s, i, 1)
+                    if (c == ch) n++
+                }
+                return n
+            }
+            BEGIN { depth = 0; in_impl = 0; impl_depth = 0; in_match = 0 }
+            NR >= boundary { exit }
+            {
+                line = $0
+                sub(/\/\/.*/, "", line)   # drop line comments
+
+                if (in_impl == 0 && line ~ /impl([[:space:]<].*)?(HirVisit|HirStmtRewrite)/) {
+                    in_impl = 1; impl_depth = depth
+                }
+
+                if (in_match == 0 && line ~ /match[[:space:]]+&?[[:space:]]*(mut[[:space:]]+)?[A-Za-z0-9_.]+\.kind([^A-Za-z0-9_]|$)/) {
+                    in_match = 1; match_depth = depth; match_line = NR
+                    match_in_impl = in_impl
+                    sw = 0; sdw = 0; sfl = 0; sfo = 0; sfi = 0; delegates = 0
+                }
+
+                if (in_match == 1) {
+                    if (line ~ /HirStmtKind::While\(/)   sw = 1
+                    if (line ~ /HirStmtKind::DoWhile\(/) sdw = 1
+                    if (line ~ /HirStmtKind::ForLoop\(/) sfl = 1
+                    if (line ~ /HirStmtKind::ForOf\(/)   sfo = 1
+                    if (line ~ /HirStmtKind::ForIn\(/)   sfi = 1
+                    # Delegating descent to the canonical walker is the
+                    # blessed escape — the match is a selective override,
+                    # not a re-rolled skeleton.
+                    if (line ~ /walk_hir_stmt(_mut)?\(/ || line ~ /walk_stmt_rewrite\(/) delegates = 1
+                }
+
+                newdepth = depth + nbraces(line, "{") - nbraces(line, "}")
+
+                if (in_match == 1 && newdepth <= match_depth) {
+                    loops = sw + sdw + sfl + sfo + sfi
+                    if (loops >= 4 && match_in_impl == 0 && delegates == 0) {
+                        print match_line
+                    }
+                    in_match = 0
+                }
+                if (in_impl == 1 && newdepth <= impl_depth) in_impl = 0
+
+                depth = newdepth
+            }
+        ' "$file")"
+
+        if [[ -n "$hits" ]]; then
+            while IFS= read -r ln; do
+                echo "${rel}:${ln}: hand-rolled full HIR statement walk"
+            done <<< "$hits"
+            found=1
+        fi
+    done < <(find "$abs" -name '*.rs' -type f 2>/dev/null)
+done
+
+if [[ $found -ne 0 ]]; then
+    echo
+    echo "A full HIR statement walk (a match on \`*.kind\` covering ≥4 loop"
+    echo "variants) should ride axle_hir::visitor: implement HirVisit /"
+    echo "HirVisitMut / HirStmtRewrite and delegate the uninteresting arms"
+    echo "to walk_hir_stmt / walk_hir_stmt_mut / walk_stmt_rewrite, so the"
+    echo "central exhaustive walker stays the single source of descent."
+    echo "If the pass genuinely threads control-/data-flow state and"
+    echo "cannot be a plain visitor, add it to the ALLOWLIST with a reason."
+    exit 1
+fi

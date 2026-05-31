@@ -37,14 +37,13 @@ SCAN_DIRS=(
     "crates/axle_sema/src/hir_analyses"
 )
 
-# Correctness-critical passes whose wildcard performs the uniform
-# passthrough of a statement (e.g. refcount insertion re-emits every
-# unhandled statement verbatim). Left for a dedicated change rather
-# than mechanically enumerated. Never add a file here to silence a
-# plain analysis walk — make that walk exhaustive instead.
-ALLOWLIST=(
-    'crates/axle_sema/src/hir_passes/refcount_balance.rs'
-)
+# Statement-list rewriters that historically re-emitted unhandled
+# statements through a wildcard now ride `axle_hir::HirStmtRewrite`,
+# whose exhaustive `walk_stmt_rewrite` lists every variant — so they
+# no longer need an exemption. Never add a file here to silence a
+# plain analysis walk; make that walk exhaustive instead (or migrate
+# it onto `axle_hir::visitor`).
+ALLOWLIST=()
 
 found=0
 for dir in "${SCAN_DIRS[@]}"; do

@@ -7,6 +7,47 @@ use crate::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
 use crate::program::{HirFunction, HirLambda, HirTypeDef};
 use axle_diagnostics::Span;
 
+/// Detachable minter of fresh [`HirNodeId`]s for Phase-2 passes that
+/// introduce nodes after AST→HIR lowering (inline, refcount-inc /
+/// drop insertion, loop rewriting). Obtained from
+/// [`HirProgram::take_node_id_allocator`] and handed back with
+/// [`HirProgram::restore_node_id_allocator`]. `fresh` is the only
+/// place the high-water mark advances, so the increment cannot be
+/// forgotten — the failure mode of the open-coded `*cursor += 1`
+/// pattern it replaces (a dropped bump silently re-issues an id,
+/// colliding two distinct nodes).
+///
+/// [`HirNodeId`]: crate::HirNodeId
+#[derive(Debug)]
+pub struct NodeIdAllocator {
+    next: u32,
+}
+
+impl NodeIdAllocator {
+    /// Seed an allocator at `next`. Prefer
+    /// [`HirProgram::take_node_id_allocator`] when the seed is the
+    /// program's high-water mark; this constructor exists for the
+    /// lowering phase, whose counter lives on `LowerCtx` rather than
+    /// on the (not-yet-published) `HirProgram`.
+    pub fn new(next: u32) -> Self {
+        Self { next }
+    }
+
+    /// Mint a fresh id and advance the high-water mark.
+    pub fn fresh(&mut self) -> crate::HirNodeId {
+        let id = crate::HirNodeId::new(self.next);
+        self.next += 1;
+        id
+    }
+
+    /// The next id value that would be handed out — i.e. the current
+    /// high-water mark. Used by callers that must sync a second
+    /// counter (the lowering-phase `LowerCtx`) after the walk.
+    pub fn high_water(&self) -> u32 {
+        self.next
+    }
+}
+
 impl HirProgram {
     /// Look up a function by id. Panics on out-of-range ids because
     /// ids are always minted from the program itself.
@@ -58,6 +99,23 @@ impl HirProgram {
         let id = crate::HirNodeId::new(self.next_node_id);
         self.next_node_id += 1;
         id
+    }
+
+    /// Detach a [`NodeIdAllocator`] seeded at the program's current
+    /// high-water mark. A Phase-2 pass that mints nodes while holding
+    /// `&mut self.functions` cannot call [`Self::alloc_node_id`]
+    /// (it would need a second `&mut self`); it takes the allocator,
+    /// threads it through its walk, then hands it back via
+    /// [`Self::restore_node_id_allocator`]. The allocator's `fresh`
+    /// is the single mint point, so the `+= 1` can never be dropped.
+    pub fn take_node_id_allocator(&mut self) -> NodeIdAllocator {
+        NodeIdAllocator::new(self.next_node_id)
+    }
+
+    /// Re-attach an allocator detached by [`Self::take_node_id_allocator`],
+    /// writing its high-water mark back onto the program.
+    pub fn restore_node_id_allocator(&mut self, alloc: NodeIdAllocator) {
+        self.next_node_id = alloc.high_water();
     }
 
     /// Return the direct base-class `TypeId` of a class type, if any.

@@ -149,6 +149,13 @@ test:guards:
     # into prod aliases the pre-seeded 'Object' slot and corrupts
     # GEPs / vtable lookups.
     - bash tools/check_no_typeid_zero.sh
+    # A hand-rolled HIR statement walk must not end in a wildcard arm:
+    # a HirStmtKind added later would be silently skipped.
+    - bash tools/check_no_hir_stmt_walk_wildcard.sh
+    # A full HIR statement walk (≥4 loop variants) must ride
+    # axle_hir::visitor (or delegate descent to walk_hir_stmt*), not
+    # re-roll the descent skeleton by hand.
+    - bash tools/check_no_manual_full_hir_walk.sh
 
 test:clippy:
   stage: test

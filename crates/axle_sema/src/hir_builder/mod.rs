@@ -15,6 +15,7 @@ pub mod int_eval;
 pub mod null_propagate;
 pub mod null_scope;
 mod passes;
+mod pipeline;
 pub mod scope;
 pub mod stdlib_class;
 pub mod stmt;
@@ -26,12 +27,10 @@ pub(crate) mod util;
 
 pub(crate) use ctx::LowerCtx;
 
-use crate::hir_analyses as analysis;
-use crate::hir_checks as checks;
-use crate::hir_passes as transforms;
 use crate::SemanticError;
 use axle_ast::Program;
 use axle_hir::HirProgram;
+use pipeline::SemaPipeline;
 
 /// Entry point — convert an AST program to a `HirProgram`.
 ///
@@ -190,173 +189,8 @@ pub fn build_hir_with_opts(
     build_with_ctx(ast, ctx)
 }
 
-fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<SemanticError>> {
-    // Stdlib synthesis runs **first** so the ids it allocates on
-    // `program.functions` / `program.types` take slots 0..N.
-    // `passes::preregister_ids` then starts its reservation
-    // counters from `len()` so user functions / types occupy N..,
-    // keeping `functions_by_name` and `types_by_name` lookups
-    // consistent with the positions `passes::lower_declarations`
-    // ultimately pushes to.
-    //
-    // Prelude injection runs **before** explicit `use` synthesis so
-    // a user `use` referring to a prelude name is harmlessly a
-    // no-op (the function is already registered).
-    synthesis::synthesize_prelude(&mut ctx);
-    synthesis::synthesize_imports(&mut ctx, ast);
-    // Force-materialise stdlib classes referenced by user `extends`
-    // / `implements` clauses **before** `preregister_ids` assigns
-    // user TypeIds. Doing it here keeps the id ↔ position invariant
-    // tight: synthesising a stdlib class lazily at lowering time would
-    // land it in a slot a user class had already reserved, shifting
-    // `program.types` so naming-table ids no longer match actual
-    // positions and every `new Foo(...)` / `catch (Foo e)` resolves
-    // through the wrong TypeId.
-    synthesis::synthesize_user_class_bases(&mut ctx, ast);
-    passes::preregister_ids(&mut ctx, ast);
-    passes::preregister_signatures(&mut ctx, ast);
-    passes::lower_declarations(&mut ctx, ast);
-
-    // End of name-registration phases. `lower_declarations` walks
-    // function bodies and may register nested-function names
-    // discovered there, so freeze runs only after that pass — Phase 2
-    // (const_fold, escape, ownership, …) must not mutate name → id
-    // mappings; the assert in `IdTable::assert_unfrozen` guards
-    // every typed setter against post-freeze drift.
-    ctx.naming.ids.freeze();
-
-    // Hand the next-id high-water mark to the program so Phase 2
-    // passes (e.g. `inline_trivial`) can mint additional ids on top
-    // of the same counter. Without this, an inliner that clones a
-    // body would duplicate every `HirNodeId` in the cloned subtree.
-    ctx.program.next_node_id = ctx.next_hir_node_id();
-
-    let mut errors = ctx.take_errors();
-    if errors.is_empty() {
-        // Route the four extant transforms through TransformPipeline.
-        // The split into `run_pre_check` / `run_post_check` preserves
-        // the existing ordering invariant — const_fold + escape run
-        // before the blocking checks, inline_trivial + slot_class run
-        // after — while making future transforms a one-line addition
-        // to `pipeline.rs` rather than another insertion here.
-        // LSP / hover paths flip `inline_trivial` off via
-        // `AnalyzeOptions::with_inline_trivial(false)` so `Call`
-        // shapes survive for signature-help queries; the
-        // `for_lsp()` preset also disables DCE / peephole /
-        // strength-reduce because those rewrite or remove user
-        // expressions the LSP span index relies on.
-        let pipeline_cfg = if ctx.inline_trivial {
-            transforms::pipeline::PipelineConfig::for_opt_level(0)
-        } else {
-            transforms::pipeline::PipelineConfig::for_lsp()
-        };
-
-        // Phase A + B (allocation half) — pure literal folding
-        // (`2 + 3` → `5`) and HIR-based escape analysis. Folding
-        // never invents ownership edges, so it's safe before sema's
-        // sécurité walkers; escape promotion produces the storage
-        // shape the walkers analyse against.
-        transforms::pipeline::run_pre_check(&mut ctx.program, &pipeline_cfg);
-
-        // Ownership diagnostics (E0281 mut-never-mutated +
-        // flow-sensitive tracker E0501-E0508). The branch-blind
-        // counter (E0280) is retired; the flow tracker is the sole
-        // path now.
-        checks::ownership::check(&ctx.program, &mut errors);
-        // Insert `RefcountInc` at every alias site of a HeapShared
-        // binding so the scope-exit `RefcountDec` emitted by
-        // `drop_insertion` lands on a count that matches the live
-        // reference set. Runs between the ownership walker (which
-        // observes the user-visible shape) and `drop_insertion`
-        // (which consumes the balanced incs).
-        transforms::refcount_balance::run(&mut ctx.program);
-        // Refcount drop insertion. Runs after `ownership::check` so
-        // the walker observes the user-visible binding shape, and
-        // before `may_throw` so the freshly-inserted dec calls are
-        // counted in the propagation.
-        transforms::drop_insertion::run(&mut ctx.program, &mut errors);
-        // Checked-exception propagation (E0005).
-        checks::exception_check::check(&ctx.program, &mut errors);
-        // Control-flow validity + reachability (E0008 / E0013
-        // break/continue outside loop, E0001 non-bool condition,
-        // E0009 missing return value, E0001 missing return).
-        checks::flow::check(&ctx.program, &mut errors);
-        // Return-expression type compatibility (E0001) — separate
-        // from `flow::check` because it's a type rule, not a
-        // control-flow one.
-        checks::return_type::check(&ctx.program, &mut errors);
-        // Wrap numeric-widening returns in a `HirCast` so codegen
-        // doesn't need a width backstop at the return boundary. Runs
-        // after the read-only `return_type::check` so any
-        // E0001-rejected pairs already surfaced — this pass only
-        // sees assignable mismatches that need a `sext` / `fpext`.
-        transforms::return_widening::run(&mut ctx.program);
-        // Reject standalone `a..b` — range only has a codegen
-        // lowering as the iterable of a for-of / for-in.
-        checks::range_check::check(&ctx.program, &mut errors);
-        // Linear-use analysis on `Future<T>` handles — reject
-        // a second `await` on the same one-shot binding (E0510).
-        checks::double_await::check(&ctx.program, &mut errors);
-        // Reject a `Closeable`-implementing local that never observes
-        // a `close()` call (E0511) — resource leak.
-        checks::closeable_check::check(&ctx.program, &mut errors);
-        // Reject HIR shapes codegen doesn't yet lower (lambdas, async
-        // blocks, try-with-resources, unset, nested type decls,
-        // top-level globals, unresolved imports) with a span.
-        // E0700-E0706. Without this walker, codegen would surface a
-        // spanless `CodegenError::Unsupported`.
-        checks::unsupported_features::check(&ctx.program, &mut errors);
-        // Surface "no main function" as a sema diagnostic instead of
-        // a late linker error. Off for stdlib modules (libraries —
-        // the user binary brings its own main) and for LSP /
-        // partial-edit analysis (mid-edit sources naturally lack
-        // `main`).
-        if ctx.require_main && !ctx.is_stdlib_module {
-            checks::main_present::check(&ctx.program, &mut errors);
-        }
-
-        // Phase B (inlining half) + Phase F. Trivial inliner runs
-        // AFTER the safety walkers — an inlined body could surface
-        // consume / borrow patterns the original `Call` shape never
-        // exposed, so running it earlier would risk false
-        // positives. Storage-class annotation runs LAST so it
-        // observes the final post-inline HIR shape.
-        transforms::pipeline::run_post_check(&mut ctx.program, &pipeline_cfg);
-
-        // Run every read-only analysis. The driver lives in
-        // `analysis::run_all` so the per-pass invocation order, the
-        // doc-comments and the `analyses_run` bit-flips stay
-        // co-located with the analyses themselves. The pipeline
-        // expects every prior transform (slot_class, escape, etc.)
-        // to have already mutated the HIR — running an analysis
-        // before its transform precondition is held would observe
-        // a pre-rewrite shape.
-        analysis::run_all(&mut ctx.program);
-        #[cfg(debug_assertions)]
-        {
-            ctx.program.assert_well_formed();
-            ctx.program.assert_analyses_ran();
-            ctx.program.validate_references();
-        }
-        if errors.is_empty() {
-            Ok(ctx.program)
-        } else {
-            sort_errors(&mut errors);
-            Err(errors)
-        }
-    } else {
-        sort_errors(&mut errors);
-        Err(errors)
-    }
-}
-
-/// Stable sort by `(span.start, code)` so the error ordering is
-/// deterministic across pass reshuffles. LSP / CLI consumers can
-/// rely on the diagnostic list matching source order; tests stop
-/// breaking when a refactor accidentally reverses the visit order
-/// of two passes that report independent errors.
-fn sort_errors(errors: &mut [SemanticError]) {
-    errors.sort_by_key(|e| (e.span.start(), e.code as u32));
+fn build_with_ctx(ast: &Program, ctx: LowerCtx) -> Result<HirProgram, Vec<SemanticError>> {
+    SemaPipeline::new(ast, ctx).run()
 }
 
 #[cfg(test)]

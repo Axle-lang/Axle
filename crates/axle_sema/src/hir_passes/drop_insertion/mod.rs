@@ -47,9 +47,11 @@ use std::collections::{HashMap, HashSet};
 use super::escape::{OriginMap, OriginVariants};
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
+use axle_hir::visitor::HirStmtRewrite;
 use axle_hir::{
     ArrayElementCleanup, ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
-    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVisit, LocalId, TypeId, TypeIndices,
+    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVisit, LocalId, NodeIdAllocator,
+    TypeId, TypeIndices,
 };
 
 /// `true` for heap-allocated array types — `T[]` with
@@ -68,7 +70,7 @@ fn is_heap_array(ty: &HirType) -> bool {
 }
 
 pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
-    let mut cursor = program.next_node_id;
+    let mut ids = program.take_node_id_allocator();
     // Snapshot the destructor registry once so the per-function
     // walker can decide between `RefcountDec` / `DtorThenFree` for
     // array-element cleanups without a re-walk.
@@ -84,14 +86,14 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         if matches!(f.kind, HirFunctionKind::Destructor { .. }) {
             continue;
         }
-        rewrite_function(f, &mut cursor, errors, &destructors);
+        rewrite_function(f, &mut ids, errors, &destructors);
     }
-    program.next_node_id = cursor;
+    program.restore_node_id_allocator(ids);
 }
 
 fn rewrite_function(
     f: &mut HirFunction,
-    cursor: &mut u32,
+    ids: &mut NodeIdAllocator,
     errors: &mut Vec<SemanticError>,
     destructors: &HashMap<TypeId, ()>,
 ) {
@@ -104,7 +106,7 @@ fn rewrite_function(
     // a `T[]` / `Shared<T>` / class binding.
     let origins = OriginMap::build(&f.body, OriginVariants::AllFour);
     let mut walker = Walker {
-        cursor,
+        ids,
         scopes: Vec::new(),
         local_tys,
         errors,
@@ -115,11 +117,11 @@ fn rewrite_function(
         destructors,
         stack_dtor_classes: HashMap::new(),
     };
-    walker.walk_block(&mut f.body);
+    walker.rewrite_block(&mut f.body);
 }
 
 pub(super) struct Walker<'a> {
-    pub(super) cursor: &'a mut u32,
+    pub(super) ids: &'a mut NodeIdAllocator,
     /// Stack of per-block bindings flagged for cleanup. Each entry
     /// stores the local id alone — the type and originating
     /// allocation are resolved at emit time through `local_tys` and
@@ -166,46 +168,7 @@ pub(super) struct Walker<'a> {
 
 impl Walker<'_> {
     pub(super) fn fresh_id(&mut self) -> HirNodeId {
-        let id = HirNodeId::new(*self.cursor);
-        *self.cursor += 1;
-        id
-    }
-
-    pub(super) fn walk_block(&mut self, block: &mut HirBlock) {
-        self.scopes.push(Vec::new());
-
-        let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
-        let stmts = std::mem::take(&mut block.stmts);
-        for stmt in stmts {
-            self.handle_stmt(stmt, &mut rewritten);
-        }
-
-        // Appending fall-through decs after a terminator would
-        // produce unreachable IR and break codegen's invariant that
-        // a terminator is the last stmt of its block.
-        let ends_on_terminator = matches!(
-            rewritten.last().map(|s| &s.kind),
-            Some(HirStmtKind::Return(_))
-                | Some(HirStmtKind::Throw(_))
-                | Some(HirStmtKind::Break)
-                | Some(HirStmtKind::Continue)
-        );
-
-        let scope = match self.scopes.pop() {
-            Some(s) => s,
-            None => {
-                self.errors
-                    .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span));
-                Vec::new()
-            }
-        };
-        if !ends_on_terminator {
-            for &local in scope.iter().rev() {
-                let dec = self.mk_dec_stmt(local, block.span);
-                rewritten.push(dec);
-            }
-        }
-        block.stmts = rewritten;
+        self.ids.fresh()
     }
 
     /// Emit decs for every shared binding in scope, LIFO, skipping
@@ -238,7 +201,7 @@ impl Walker<'_> {
     /// `walk_loop_body` call.
     pub(super) fn walk_loop_body(&mut self, body: &mut HirBlock) {
         self.loop_scope_depth.push(self.scopes.len());
-        self.walk_block(body);
+        self.rewrite_block(body);
         self.loop_scope_depth.pop();
     }
 
@@ -301,6 +264,51 @@ impl Walker<'_> {
             }
         }
         ArrayElementCleanup::None
+    }
+}
+
+impl HirStmtRewrite for Walker<'_> {
+    /// Scope-managing block walk: push a cleanup frame, rewrite each
+    /// statement, then append fall-through decs (LIFO) for every
+    /// binding the frame owns — unless the block ends on a terminator
+    /// (a trailing dec after `return` / `throw` / `break` / `continue`
+    /// would be unreachable IR).
+    fn rewrite_block(&mut self, block: &mut HirBlock) {
+        self.scopes.push(Vec::new());
+
+        let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
+        let stmts = std::mem::take(&mut block.stmts);
+        for stmt in stmts {
+            self.rewrite_stmt(stmt, &mut rewritten);
+        }
+
+        let ends_on_terminator = matches!(
+            rewritten.last().map(|s| &s.kind),
+            Some(HirStmtKind::Return(_))
+                | Some(HirStmtKind::Throw(_))
+                | Some(HirStmtKind::Break)
+                | Some(HirStmtKind::Continue)
+        );
+
+        let scope = match self.scopes.pop() {
+            Some(s) => s,
+            None => {
+                self.errors
+                    .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span));
+                Vec::new()
+            }
+        };
+        if !ends_on_terminator {
+            for &local in scope.iter().rev() {
+                let dec = self.mk_dec_stmt(local, block.span);
+                rewritten.push(dec);
+            }
+        }
+        block.stmts = rewritten;
+    }
+
+    fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
+        self.handle_stmt(stmt, out);
     }
 }
 

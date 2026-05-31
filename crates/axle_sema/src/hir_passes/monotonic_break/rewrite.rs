@@ -62,8 +62,6 @@ fn build_break_check(flag: LocalId, src_span: Span, rw: &mut Rewriter<'_>) -> Hi
 /// expose its private helper.
 impl<'a> Rewriter<'a> {
     pub(super) fn mint(&mut self) -> HirNodeId {
-        let id = HirNodeId::new(*self.next_id);
-        *self.next_id += 1;
-        id
+        self.ids.fresh()
     }
 }
