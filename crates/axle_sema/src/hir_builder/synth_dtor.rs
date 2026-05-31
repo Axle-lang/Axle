@@ -78,10 +78,9 @@ struct DtorPlan {
 /// Append a synthesised destructor to every class that owns heap
 /// fields and has no explicit one. See the module docs.
 pub(crate) fn run(program: &mut HirProgram) {
-    // Classes that already own a destructor — explicit or
-    // already-synthesised — must never gain a second one (the registry
-    // asserts one dtor per class).
-    let has_dtor: HashSet<TypeId> = program
+    // Classes that already own an explicit destructor — must never gain
+    // a second one (the registry asserts one dtor per class).
+    let explicit: HashSet<TypeId> = program
         .functions
         .iter()
         .filter_map(|f| match f.kind {
@@ -90,12 +89,38 @@ pub(crate) fn run(program: &mut HirProgram) {
         })
         .collect();
 
+    // Every class this run will give a destructor to: the explicit set
+    // plus every class that owns a heap field (`T[]` / `Shared<U>`) and
+    // lacks an explicit one. Element classification must see this FULL
+    // set — an `Inner[]` field of `Outer` needs `DtorThenFree(Inner)`
+    // when `Inner` itself gets a synthesised dtor this same run, even
+    // though that function isn't on the program yet. (`drop_insertion`
+    // sees it too: it rebuilds its registry from `program.functions`
+    // after this pass appends the dtors.)
+    let mut all_dtors = explicit.clone();
+    for (tid, def) in &program.types {
+        if let HirTypeDef::Class { fields, .. } = def {
+            let owns_heap_field = fields.iter().any(|f| {
+                matches!(
+                    &f.ty,
+                    HirType::Array {
+                        size: ArraySize::Dynamic,
+                        ..
+                    } | HirType::HeapShared(_)
+                )
+            });
+            if owns_heap_field && !explicit.contains(tid) {
+                all_dtors.insert(*tid);
+            }
+        }
+    }
+
     // Snapshot the synthesis plan under a shared borrow before the
     // mutable `push_function` calls.
     let plans: Vec<DtorPlan> = program
         .types
         .iter()
-        .filter_map(|(tid, def)| plan_for_class(*tid, def, &has_dtor))
+        .filter_map(|(tid, def)| plan_for_class(*tid, def, &explicit, &all_dtors))
         .collect();
 
     if plans.is_empty() {
@@ -135,21 +160,31 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// The destructor plan for one type definition, or `None` when it
 /// needs no synthesised destructor: not a class, already declares one,
 /// or owns no heap fields this pass can release.
-fn plan_for_class(tid: TypeId, def: &HirTypeDef, has_dtor: &HashSet<TypeId>) -> Option<DtorPlan> {
+///
+/// `explicit` gates the skip (never synthesise a second dtor for a
+/// class that already has one); `all_dtors` drives per-element cleanup
+/// classification (so a `T[]` whose element is a class getting a
+/// synthesised dtor this run routes through `DtorThenFree`).
+fn plan_for_class(
+    tid: TypeId,
+    def: &HirTypeDef,
+    explicit: &HashSet<TypeId>,
+    all_dtors: &HashSet<TypeId>,
+) -> Option<DtorPlan> {
     let HirTypeDef::Class {
         name, fields, span, ..
     } = def
     else {
         return None;
     };
-    if has_dtor.contains(&tid) {
+    if explicit.contains(&tid) {
         return None;
     }
     let owned: Vec<OwnedField> = fields
         .iter()
         .enumerate()
         .filter_map(|(i, f)| {
-            owned_field_cleanup(&f.ty, has_dtor).map(|cleanup| OwnedField {
+            owned_field_cleanup(&f.ty, all_dtors).map(|cleanup| OwnedField {
                 index: i as u32,
                 ty: f.ty.clone(),
                 cleanup,
@@ -338,5 +373,43 @@ mod tests {
         ));
         run(&mut p);
         assert_eq!(count_dtors(&p, cid), 0, "POD class gets no destructor");
+    }
+
+    /// An owner whose `Inner[]` element type *also* gets a synthesised
+    /// dtor this same run must free each element through that dtor
+    /// (`DtorThenFree`), not as a bare buffer (`None`). Locks the
+    /// `all_dtors` augmentation: the element classifier sees `Inner` as
+    /// having a destructor even though its function isn't pushed yet.
+    #[test]
+    fn owner_of_dtor_owning_array_uses_dtor_then_free() {
+        let mut p = HirProgram::new();
+        let inner = TypeId::new(10);
+        let outer = TypeId::new(11);
+        // `Inner` owns a heap buffer → gets a synthesised dtor.
+        p.types
+            .push((inner, class_with_fields("Inner", vec![("buf", dyn_arr(HirType::I8))])));
+        // `Outer` owns an `Inner[]`.
+        p.types.push((
+            outer,
+            class_with_fields("Outer", vec![("items", dyn_arr(HirType::User(inner)))]),
+        ));
+        run(&mut p);
+        assert_eq!(count_dtors(&p, inner), 1, "Inner gets a synthesised dtor");
+        assert_eq!(count_dtors(&p, outer), 1, "Outer gets a synthesised dtor");
+        let outer_dtor = p
+            .functions
+            .iter()
+            .find(|f| matches!(f.kind, HirFunctionKind::Destructor { class, .. } if class == outer))
+            .unwrap();
+        match &outer_dtor.body.stmts[0].kind {
+            HirStmtKind::FreeArray {
+                element_cleanup, ..
+            } => assert!(
+                matches!(element_cleanup, ArrayElementCleanup::DtorThenFree(c) if *c == inner),
+                "Outer's Inner[] must free each element via Inner's dtor, got {:?}",
+                element_cleanup,
+            ),
+            other => panic!("expected FreeArray, got {:?}", other),
+        }
     }
 }

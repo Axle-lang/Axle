@@ -212,6 +212,8 @@ pub const FILL_HEAP_BUFFER_UNSIZED_ELEMENT: &str =
 pub const MALLOC_RETURNED_NO_VALUE: &str = "malloc returned no value";
 pub const CALLOC_RETURNED_NO_VALUE: &str = "calloc returned no value";
 pub const FPTOSI_SAT_NO_VALUE: &str = "fptosi.sat intrinsic returned no value";
+pub const FPTOSI_SAT_UNKNOWN_FLOAT_WIDTH: &str =
+    "fptosi.sat: source float type is neither f32 nor f64";
 pub const MALLOC_ARRAY_UNSIZED_ELEMENT: &str =
     "malloc_array: element storage type has no static size for the header byte count";
 pub const MALLOC_ARRAY_SIZE_OVERFLOW: &str =

@@ -114,6 +114,18 @@ that still need investigation or are dependent on bigger fixes:
   record_gep_store_forwarding}` wrongly killing the init store across
   the `let`→compound boundary when the RHS is a call. Minimal repro:
   `fn three():f64{return 3.0;} fn main():i32{ let mut x:f64=9.0; x/=three(); if (x!=3.0){return 2;} return 0; }` → exits 2.
+- **Vector `Div` / `Mod` has no divisor-zero guard.**
+  `ops::arith::arith_vector` lowers a `Vec`-typed `ArithBinary(Div|Mod)`
+  to a bare `fdiv` / `sdiv` over `<N x T>` with no per-lane guard, while
+  the scalar paths now trap on a zero divisor (`arith_float` /
+  `arith_int`). An explicit user `v1 / v2` with a zero lane produces
+  `±Inf` (float) or **poison/UB** (integer), unlike the scalar
+  equivalent. `auto_vectorize` never reaches this (it excludes `Div`),
+  so the gap is confined to hand-written SIMD operator expressions.
+  Pre-existing — the Phase-1 div-by-zero work only surfaced the
+  inconsistency. Resolution needs a design call: a per-lane
+  `icmp`-reduce guard, a sema E-error rejecting unguarded vector `/`/`%`,
+  or a documented "SIMD division is IEEE / unchecked" decision.
 
 - **`axle_lsp` hover on inlined identifiers** — mitigation in
   place : LSP disables `inline_trivial` via

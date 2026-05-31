@@ -72,3 +72,19 @@ pub const ARRAY_LEN_OFFSET: i64 = -8;
 /// capacity slot — the allocated element count, and the start of the
 /// libc allocation that `free` must release.
 pub const ARRAY_CAP_OFFSET: i64 = -16;
+
+/// Baseline SIMD vector width in bits when no wider CPU capability is
+/// assumed — 128 bits (SSE2 on x86-64, NEON on AArch64), available on
+/// every supported target. `hir_passes::auto_vectorize` picks its lane
+/// count as `SIMD_BASELINE_LANE_BITS / elem_bits` so a rewritten loop
+/// is legal without a runtime feature probe; wider widths (AVX2/512)
+/// are a later capability-driven refinement.
+pub const SIMD_BASELINE_LANE_BITS: u32 = 128;
+
+/// Minimum *constant* trip count for `auto_vectorize` to rewrite a
+/// loop whose bounds are both compile-time literals. Below this the
+/// vector main loop plus scalar tail is not worth the code growth, so
+/// the loop is left scalar (LLVM's own vectoriser may still act on the
+/// hint). A runtime trip count is rewritten regardless — the main loop
+/// simply runs zero times for a small `n` and only the tail executes.
+pub const AUTOVEC_MIN_TRIP_COUNT: u64 = 8;

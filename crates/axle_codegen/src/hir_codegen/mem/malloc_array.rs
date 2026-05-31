@@ -86,7 +86,7 @@ fn widen_count_to_i64<'ctx, 'hir>(
 /// `ARRAY_HEADER_SIZE + count * sizeof(elem)`, as an i64 value.
 ///
 /// When both the count and the element storage size are statically
-/// known the whole byte count folds to one literal: LLVM 18 rejects
+/// known the whole byte count folds to one literal: LLVM rejects
 /// `mul` / `add` *constant expressions* in bitcode, so a const-count
 /// allocation (the common stdlib case, e.g. the HashMap ctor's
 /// `malloc<i8>(32)`) must not emit a constexpr. A dynamic count emits
@@ -99,6 +99,10 @@ fn array_total_bytes<'ctx, 'hir>(
 ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let elem_size = static_size_bytes(elem_ty);
+    // A *constant* count reaching here is sema-proven positive (literal
+    // `≤ 0` is rejected upstream), so reading it zero-extended is the
+    // correct unsigned byte count; `checked_mul`/`checked_add` abort on
+    // the (unreachable) overflow rather than wrap.
     if let (Some(count_const), Some(sz)) = (count.get_zero_extended_constant(), elem_size) {
         let bytes = count_const
             .checked_mul(sz)
@@ -135,6 +139,12 @@ fn write_array_header<'ctx, 'hir>(
     count: inkwell::values::IntValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let header = cg.context.i64_type().const_int(ARRAY_HEADER_SIZE, false);
+    // SAFETY: `base` is the result of `build_array_malloc`, a valid
+    // non-null pointer to an allocation of `ARRAY_HEADER_SIZE + data`
+    // bytes, so offsetting by `ARRAY_HEADER_SIZE` lands one-past the
+    // header (the user element-0). inkwell's `build_gep` is `unsafe`
+    // only as an API boundary — LLVM GEP computes an address without
+    // dereferencing, so no memory is touched here.
     let user = unsafe {
         cg.mcg.builder.build_gep(
             cg.context.i8_type(),
@@ -161,6 +171,12 @@ pub(in crate::hir_codegen) fn header_slot<'ctx, 'hir>(
     label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let off = cg.context.i64_type().const_int(offset as u64, true);
+    // SAFETY: `user_ptr` is the user element-0 pointer of a buffer that
+    // always carries the `ARRAY_HEADER_SIZE`-byte header, so the in-range
+    // `ARRAY_*_OFFSET` (a small negative, into the header) and forward
+    // element offsets stay within the allocation. `build_gep` is `unsafe`
+    // only as an inkwell API boundary — it emits a non-dereferencing
+    // address computation.
     Ok(unsafe {
         cg.mcg
             .builder

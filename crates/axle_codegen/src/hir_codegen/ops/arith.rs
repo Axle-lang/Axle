@@ -291,10 +291,15 @@ pub(in crate::hir_codegen) fn arith_float<'ctx, 'hir>(
     Ok(result)
 }
 
-/// `true` when `r` is a compile-time non-zero float constant, so the
-/// divisor-zero guard is provably dead and can be skipped (the same
-/// conclusion sema reaches for a literal divisor). A non-constant or
-/// constant-zero divisor returns `false` and keeps the guard.
+/// `true` when `r` is a compile-time float constant that is not `±0.0`,
+/// so the divisor-zero guard is provably dead and can be skipped (the
+/// same conclusion sema reaches for a literal divisor). A non-constant
+/// or constant-zero divisor returns `false` and keeps the guard.
+///
+/// A constant `NaN` returns `true` (it is `!= 0.0`) and so skips the
+/// guard — intentional: `x / NaN` is `NaN`, not a divide-by-zero
+/// divergence to `±Inf`, so there is nothing to trap. The guard targets
+/// the zero divisor specifically.
 fn is_const_nonzero_float(r: FloatValue<'_>) -> bool {
     matches!(r.get_constant(), Some((v, _)) if v != 0.0)
 }

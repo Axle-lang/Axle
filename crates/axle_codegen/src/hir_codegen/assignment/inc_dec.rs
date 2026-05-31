@@ -46,7 +46,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
         IncDecOp::PreInc | IncDecOp::PostInc => ArithOp::Add,
         IncDecOp::PreDec | IncDecOp::PostDec => ArithOp::Sub,
     };
-    let new_val = apply_arith_op(cg, arith_op, current, one, result_ty, labels::LL_ID)?;
+    let new_val = apply_arith_op(cg, arith_op, current, one, result_ty)?;
     let store_inst = cg.mcg.builder.build_store(ptr, new_val)?;
     refresh_local_cache_after_store(cg, target, new_val);
     track_pending_store_for_dse(cg, target, store_inst);

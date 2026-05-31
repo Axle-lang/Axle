@@ -130,8 +130,12 @@ fn fptosi<'ctx, 'hir>(
     let int_ty = target_ty.into_int_type();
     let float_bits = if fv.get_type() == cg.context.f32_type() {
         32
-    } else {
+    } else if fv.get_type() == cg.context.f64_type() {
         64
+    } else {
+        // Axle has only `f32` / `f64`; any other float reaching here is
+        // a sema/type-mapper bug, not a user error — fail loud.
+        return Err(internal_err(msg::FPTOSI_SAT_UNKNOWN_FLOAT_WIDTH));
     };
     let name = labels::ll_fptosi_sat_intrinsic(int_ty.get_bit_width(), float_bits);
     let func = {

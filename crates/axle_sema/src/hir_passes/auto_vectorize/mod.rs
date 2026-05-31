@@ -1,0 +1,278 @@
+//! Auto-vectorisation of affine element-wise loops.
+//!
+//! Rewrites a scalar `for i of lo..hi { d[i] = <expr in s_k[i]> }` whose
+//! body is a single same-index element-wise store into a **vectorised
+//! main loop** (`SIMD_BASELINE_LANE_BITS`-wide steps) plus a **scalar
+//! tail** for the `count % width` remainder. The element-wise vector
+//! arithmetic lowers through the existing `VectorBuiltin` load/store and
+//! the Vec-typed `ArithBinary` path (`ops::arith::arith_vector`), so
+//! codegen learns nothing new — sema decides, codegen transcribes.
+//!
+//! ## Why it is sound without an alias / dependence analysis
+//!
+//! The pass only fires when **every** indexed access in the body uses
+//! the induction `i` *unshifted* (`s[i]`, never `s[i-1]` / `s[j]`) and
+//! `i` never appears as a value (only as an index). Such a body has no
+//! loop-carried dependence — lane `i` reads and writes only column `i`
+//! — so the lanes are independent regardless of whether the destination
+//! aliases a source (`d[i] = d[i] + s[i]` is fine). The one shape that
+//! would be unsafe, two buffers overlapping at a *non-zero* offset, is
+//! not expressible from Axle source (no pointer slicing), so same-index
+//! element-wise is unconditionally safe. The vector loads never read
+//! past the scalar loop's own range (`[lo, n_vec) ⊆ [lo, hi)`), so a
+//! buffer large enough for the scalar loop is large enough here.
+//!
+//! The `n_vec` computation evaluates `hi - lo` in the induction type.
+//! This assumes the bounds fit that type without the subtraction
+//! overflowing — the same precondition the original `for i of lo..hi`
+//! already relies on (a span wider than the induction type can hold is
+//! an already-degenerate loop). For the common non-negative array-index
+//! bounds this never overflows.
+//!
+//! ## Scope
+//!
+//! Covers map (`d[i] = s[i] ⊕ c`), zip-map (`d[i] = s1[i] ⊕ s2[i]`) and
+//! AXPY (`d[i] = a*s1[i] + s2[i]`) — anything built from same-index
+//! loads, loop-invariant scalar splats, and `+ - * /`. Pure-unary maps
+//! (`d[i] = -s[i]`) need a vector unary op that does not exist yet and
+//! are left scalar. A constant trip count below
+//! [`AUTOVEC_MIN_TRIP_COUNT`] is left scalar (not worth the tail); a
+//! runtime trip count is always rewritten (the main loop runs zero
+//! times for a small `n`).
+//!
+//! Pipeline placement: `run_post_check`, after `monotonic_break` and
+//! before `slot_class` — `slot_class` then observes the vector loop's
+//! fresh induction assignments and keeps that local `Alloca`.
+//!
+//! The classification lives here; the HIR construction of the rewritten
+//! loop lives in [`emit`].
+//!
+//! ## `HirNodeId` duplication contract
+//!
+//! The rewrite clones the bound expressions (`lo` / `hi`) and the
+//! original body into several places — the main-loop init, both
+//! `build_n_vec` evaluations, the tail range, and the tail body — so the
+//! original parser-assigned `HirNodeId`s appear more than once in the
+//! final HIR. No `HirNodeId` uniqueness invariant is enforced
+//! (`assert_well_formed` doesn't check it), and this is safe for every
+//! current consumer because: `lo`/`hi` are pinned to
+//! `Local | Param | IntLiteral` by [`is_pure_bound`] and the body is a
+//! single `Assign` ([`single_index_assign`]), so no duplicated node is
+//! ever a `Call` — the only node kind keyed by id (`tail_call_sites`).
+//! A future pass that keys non-`Call` nodes by `HirNodeId` must run
+//! before `auto_vectorize` or account for this duplication.
+
+mod emit;
+
+use axle_common::limits::{AUTOVEC_MIN_TRIP_COUNT, SIMD_BASELINE_LANE_BITS};
+use axle_diagnostics::Span;
+use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
+use axle_hir::{
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLValue,
+    HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, VectorElem,
+    VectorShape,
+};
+
+/// Rewrite every vectorisable element-wise loop in the program.
+pub(super) fn run(program: &mut HirProgram) {
+    let mut ids = program.take_node_id_allocator();
+    // Per-function so the vector main loop can register its own fresh
+    // induction local in `f.locals` (the original `for-of` induction is
+    // not a function-level writable slot, so it can't be reused as a
+    // C-style loop counter). `f.locals` and `f.body` are disjoint
+    // fields, so both borrow concurrently.
+    for f in &mut program.functions {
+        let mut v = Vectorizer {
+            ids: &mut ids,
+            locals: &mut f.locals,
+        };
+        v.visit_block(&mut f.body);
+    }
+    program.restore_node_id_allocator(ids);
+}
+
+struct Vectorizer<'a> {
+    ids: &'a mut NodeIdAllocator,
+    locals: &'a mut Vec<HirLocal>,
+}
+
+impl HirVisitMut for Vectorizer<'_> {
+    fn visit_block(&mut self, block: &mut HirBlock) {
+        // Bottom-up: vectorise inner loops before the enclosing block
+        // inspects them. Descent is delegated to the central walker so
+        // a new statement kind can't hide a loop from this pass.
+        walk_hir_block_mut(self, block);
+        for i in 0..block.stmts.len() {
+            if let Some(rewritten) = self.try_vectorize(&block.stmts[i]) {
+                block.stmts[i] = rewritten;
+            }
+        }
+    }
+}
+
+/// Shared context for [`Vectorizer::build_vec`] — bundles the two
+/// inductions (the original `for-of` `induction`, matched in the body's
+/// same-index loads, and the vector main loop's own `iv`, substituted
+/// into the emitted `VectorLoad`s) plus the lane shape / element type,
+/// so the recursive builder isn't a 6-positional call.
+struct VecCtx {
+    induction: LocalId,
+    iv: LocalId,
+    iv_ty: HirType,
+    elem_ty: HirType,
+    shape: VectorShape,
+}
+
+/// One vectorisable loop, fully classified: the induction, its bounds,
+/// the destination buffer, the lane shape, and the original scalar body
+/// (cloned verbatim for the tail).
+struct VectorPlan {
+    induction: LocalId,
+    iv_ty: HirType,
+    lo: HirExpr,
+    hi: HirExpr,
+    inclusive: bool,
+    range_signedness: axle_hir::RangeSignedness,
+    dst: HirExpr,
+    shape: VectorShape,
+    body: HirBlock,
+    span: Span,
+}
+
+impl Vectorizer<'_> {
+    /// `Some(Block{ vector_main; scalar_tail })` when `stmt` is a
+    /// vectorisable element-wise `for`; `None` otherwise.
+    fn try_vectorize(&mut self, stmt: &HirStmt) -> Option<HirStmt> {
+        let plan = self.analyze(stmt)?;
+        self.emit(plan)
+    }
+
+    /// Legality + classification. Returns a [`VectorPlan`] only for a
+    /// same-index element-wise body whose RHS vectorises and whose
+    /// bounds are pure and (if constant) above the trip threshold.
+    fn analyze(&mut self, stmt: &HirStmt) -> Option<VectorPlan> {
+        let HirStmtKind::ForOf(HirForOfStmt {
+            pattern,
+            iterable,
+            body,
+            ..
+        }) = &stmt.kind
+        else {
+            return None;
+        };
+        let induction = match pattern {
+            HirForPattern::Identifier(id) => *id,
+            HirForPattern::Destructure(_) => return None,
+        };
+        let HirExprKind::RangeBinary(range) = &iterable.kind else {
+            return None;
+        };
+        if !is_pure_bound(&range.lo) || !is_pure_bound(&range.hi) {
+            return None;
+        }
+        // Single `d[i] = value` body, `i` the induction, `d` a buffer of
+        // a SIMD lane type.
+        let assign = single_index_assign(body)?;
+        let HirLValue::Index { receiver, idx, .. } = &assign.target else {
+            return None;
+        };
+        if !is_local(idx, induction) {
+            return None;
+        }
+        let dst = receiver.as_ref();
+        if !dst.ty.is_pointer_like() {
+            return None;
+        }
+        let elem_ty = dst.ty.peel_indexable()?.clone();
+        let elem = VectorElem::from_hir_type(&elem_ty)?;
+        let lanes = SIMD_BASELINE_LANE_BITS / elem.bits();
+        let shape = VectorShape::new(elem, lanes);
+        // The RHS must vectorise into `Vec<elem, lanes>` form. The check
+        // reuses `build_vec` (single source of truth for the pattern);
+        // `iv == induction` here is a placeholder — the result is
+        // discarded, only its `Some`/`None` legality verdict matters. The
+        // discarded nodes advance the id allocator harmlessly (no
+        // uniqueness invariant; see the module-level node-id contract).
+        let iv_ty = idx.ty.clone();
+        let check_ctx = VecCtx {
+            induction,
+            iv: induction,
+            iv_ty: iv_ty.clone(),
+            elem_ty: elem_ty.clone(),
+            shape,
+        };
+        self.build_vec(&assign.value, &check_ctx)?;
+        if !is_profitable_trip(&range.lo, &range.hi, range.inclusive, lanes) {
+            return None;
+        }
+        Some(VectorPlan {
+            induction,
+            iv_ty,
+            lo: (*range.lo).clone(),
+            hi: (*range.hi).clone(),
+            inclusive: range.inclusive,
+            range_signedness: range.signedness,
+            dst: dst.clone(),
+            shape,
+            body: body.clone(),
+            span: stmt.span,
+        })
+    }
+}
+
+/// Constant trip counts below [`AUTOVEC_MIN_TRIP_COUNT`] are not worth a
+/// vector loop + tail; leave them scalar. A non-constant trip count is
+/// always considered profitable (the tail handles a small remainder).
+fn is_profitable_trip(lo: &HirExpr, hi: &HirExpr, inclusive: bool, lanes: u32) -> bool {
+    let (Some(lo), Some(hi)) = (as_int_literal(lo), as_int_literal(hi)) else {
+        return true;
+    };
+    let Some(span) = hi.checked_sub(lo) else {
+        return false;
+    };
+    let count = if inclusive { span + 1 } else { span };
+    count >= AUTOVEC_MIN_TRIP_COUNT as i64 && count >= lanes as i64
+}
+
+/// `true` for a loop bound this pass may duplicate across the main-loop
+/// condition and the tail's lower bound without changing semantics: a
+/// local read, a parameter, or an integer literal. Anything that could
+/// carry a side effect (a call, an index, …) is rejected.
+///
+/// A `Local` bound is safe to duplicate because the loop body is a
+/// single `d[i] = …` store ([`single_index_assign`]) — it reassigns no
+/// local, so a bound local holds the same value across both the main
+/// loop and the tail. If `single_index_assign` is ever widened to admit
+/// multi-statement bodies, this assumption must be revisited.
+fn is_pure_bound(expr: &HirExpr) -> bool {
+    matches!(
+        &expr.kind,
+        HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::IntLiteral(_)
+    )
+}
+
+fn is_local(expr: &HirExpr, id: LocalId) -> bool {
+    matches!(&expr.kind, HirExprKind::Local(l) if *l == id)
+}
+
+fn as_int_literal(expr: &HirExpr) -> Option<i64> {
+    match &expr.kind {
+        HirExprKind::IntLiteral(n) => Some(*n),
+        _ => None,
+    }
+}
+
+/// The single `d[i] = value` assignment of a one-statement loop body, or
+/// `None` for any other body shape. Mirrors `array_idioms`.
+fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {
+    if body.stmts.len() != 1 || body.result.is_some() {
+        return None;
+    }
+    match &body.stmts[0].kind {
+        HirStmtKind::Expression(e) => match &e.kind {
+            HirExprKind::Assign(a) => Some(a),
+            _ => None,
+        },
+        _ => None,
+    }
+}

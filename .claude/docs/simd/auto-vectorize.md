@@ -1,6 +1,31 @@
-# Auto-vectorize — `@vectorize` + loop hints + heuristics
+# Auto-vectorize — sema rewrite + `@vectorize` + loop hints
 
-For 99% of code, LLVM auto-vectorize (driven by sema + codegen hints) suffices. No need for manual SIMD ([`builtins.md`](builtins.md)).
+Axle vectorises along two complementary paths:
+
+1. **Sema rewrite (`hir_passes::auto_vectorize`).** An affine
+   same-index element-wise loop —
+   `for i of lo..hi { d[i] = <expr over s_k[i]> }` whose RHS is built
+   from same-index loads, loop-invariant scalar splats and `+ - * /`
+   (map / zip-map / AXPY) — is rewritten **in sema** into a vectorised
+   main loop (`SIMD_BASELINE_LANE_BITS`-wide steps) plus a scalar tail
+   for the `count % width` remainder. The vector body uses the existing
+   `VectorBuiltin` load/store and the Vec-typed `ArithBinary` path, so
+   codegen learns nothing new. This **guarantees** the SIMD form
+   independent of LLVM's cost model. Sound without an alias analysis:
+   the same-index restriction means each lane reads and writes only its
+   own column, so the lanes are independent even when `d` aliases a
+   source. See [`../../roadmap/remaining.md`](../../roadmap/remaining.md)
+   for what is *not* yet covered (pure-unary maps `-s[i]` / `abs`,
+   reductions, AVX2/512-width selection, shifted-index stencils).
+
+2. **LLVM-delegated hints.** Every other loop keeps the previous
+   behaviour: sema stamps a `LoopUnrollDirective`
+   (`hir_analyses::loop_unroll`) that codegen translates into
+   `!llvm.loop.*` metadata, and **LLVM's** loop pipeline decides. This
+   is the fallback for everything the rewrite leaves scalar.
+
+Explicit SIMD remains available through the typed builtins
+([`builtins.md`](builtins.md)).
 
 ## `@vectorize` user annotation
 

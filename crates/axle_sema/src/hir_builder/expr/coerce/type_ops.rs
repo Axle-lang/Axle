@@ -257,7 +257,9 @@ mod tests {
         let e = cast(&mut ctx, &flt(3.9), &AxleType::I32, sp());
         assert!(matches!(e.kind, HirExprKind::Error));
         assert!(
-            ctx.errors.iter().any(|d| d.message.contains("float-to-int")),
+            ctx.errors
+                .iter()
+                .any(|d| d.message.contains("float-to-int")),
             "expected float-to-int-forbidden diagnostic, got: {:?}",
             ctx.errors
         );

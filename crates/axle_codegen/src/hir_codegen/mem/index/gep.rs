@@ -192,6 +192,13 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     if let Some(cached) = cg.cached_gep(key) {
         return Ok(cached);
     }
+    // SAFETY: a `Checked` index has already been trapped by
+    // `emit_bounds_trap` above if out of range, and an `Elided` /
+    // unchecked index carries sema-proven static bounds
+    // (`static_array_len` / `static_buf_count`) — so `idx_val` is within
+    // the allocation and the `inbounds` GEP's no-UB precondition holds.
+    // inkwell's `build_in_bounds_gep` is `unsafe` only as an API
+    // boundary: it emits a non-dereferencing address computation.
     let gep = unsafe {
         if two_index {
             let zero = cg.const_i32_zero();

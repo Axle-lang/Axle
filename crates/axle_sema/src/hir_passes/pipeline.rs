@@ -6,8 +6,8 @@
 use axle_hir::HirProgram;
 
 use super::{
-    abs_idiom, array_idioms, const_fold, dce, escape, inline_trivial, monotonic_break, peephole,
-    slot_class, strength_reduce, uninit_alloc,
+    abs_idiom, array_idioms, auto_vectorize, const_fold, dce, escape, inline_trivial,
+    monotonic_break, peephole, slot_class, strength_reduce, uninit_alloc,
 };
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical
@@ -38,6 +38,13 @@ pub(crate) struct TransformsToggle {
     // rewritten.
     pub uninit_alloc: bool,
 
+    // Auto-vectorise affine same-index element-wise loops into a
+    // SIMD main loop + scalar tail (`transforms::auto_vectorize`).
+    // Runs after the other restructuring passes (so it sees the final
+    // loop shapes) and before `slot_class` (which then keeps the
+    // induction `Alloca` once the main loop reassigns it).
+    pub auto_vectorize: bool,
+
     // Monotonic-flag → break early-exit transform on for-of bodies.
     // See `transforms::monotonic_break`. Targets escape-style fixed-
     // trip loops (Mandelbrot kernel, Newton iteration with
@@ -66,6 +73,7 @@ impl TransformsToggle {
                 dce: true,
                 uninit_alloc: true,
                 monotonic_break: true,
+                auto_vectorize: true,
             },
             1..=3 => Self::for_opt_level(0),
             _ => Self::for_opt_level(3),
@@ -117,6 +125,7 @@ impl PipelineConfig {
         cfg.transforms.dce = false;
         cfg.transforms.peephole = false;
         cfg.transforms.strength_reduce = false;
+        cfg.transforms.auto_vectorize = false;
         cfg.diagnostics = DiagnosticToggle::ErrorsOnly;
         cfg
     }
@@ -209,6 +218,13 @@ pub(crate) fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) 
         // `for { if flag break; … }`. Saves the wasted phi-shuffle
         // iterations after the flag flips (~85 ms on Mandelbrot).
         monotonic_break::run(program);
+    }
+    if t.auto_vectorize {
+        // Rewrite affine same-index element-wise loops into a SIMD
+        // main loop + scalar tail. Sound without alias analysis
+        // (same-index lanes are independent); leaves every other loop
+        // untouched. Must precede `slot_class`.
+        auto_vectorize::run(program);
     }
 
     // Phase F — final annotations.

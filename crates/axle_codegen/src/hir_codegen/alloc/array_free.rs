@@ -160,6 +160,11 @@ where
     // length lives at `ptr - 8` (i64 length, then i64 capacity above
     // it) per the dynamic-array layout in `aggregates/array`.
     let neg_eight = i64_ty.const_int((-8i64) as u64, true);
+    // SAFETY: `arr_ptr` is a dynamic-array user element-0 pointer whose
+    // allocation always carries the `ARRAY_HEADER_SIZE` prefix, so the
+    // `-8` byte offset lands on the `length` header slot — within the
+    // allocation. `build_gep` is `unsafe` only as an inkwell API
+    // boundary; it emits a non-dereferencing address computation.
     let len_ptr = unsafe {
         cg.mcg.builder.build_gep(
             cg.context.i8_type(),
@@ -220,6 +225,11 @@ where
         .build_conditional_branch(in_range, body_bb, exit_bb)?;
 
     cg.mcg.builder.position_at_end(body_bb);
+    // SAFETY: `iv` is bounded by the `SLT iv, len_val` header check above
+    // (this block only runs when `iv < len`), and `len_val` was read from
+    // the buffer's own length header, so `arr_ptr[iv]` is within the
+    // element storage. inkwell's `build_gep` is `unsafe` only as an API
+    // boundary — it computes an address without dereferencing.
     let slot_gep = unsafe {
         cg.mcg
             .builder

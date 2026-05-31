@@ -54,7 +54,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     let current = cg.typed_load(llvm_ty, ptr, result_ty, labels::LL_CPD_LOAD)?;
     let rhs = cg.lower_expr(value)?;
     let combined = match op {
-        CompoundOp::Arith(a) => apply_arith_op(cg, a, current, rhs, result_ty, labels::LL_CPD)?,
+        CompoundOp::Arith(a) => apply_arith_op(cg, a, current, rhs, result_ty)?,
         CompoundOp::Bit(b) => apply_bit_op(cg, b, current, rhs, result_ty)?,
     };
     let store_inst = cg.typed_store(ptr, combined, result_ty)?;
@@ -206,7 +206,6 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     lhs: BasicValueEnum<'ctx>,
     rhs: BasicValueEnum<'ctx>,
     result_ty: &HirType,
-    _label: &str,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;
