@@ -136,7 +136,7 @@
         "body": [
             "try {",
             "\t$1",
-            "} catch (${2:Exception} ${3:e}) {",
+            "} catch ${3:e} : ${2:Exception} {",
             "\t$0",
             "}"
         ],
@@ -145,7 +145,7 @@
     "throw": {
         "prefix": "throw",
         "body": [
-            "throw new ${1:Exception}(${2:\"message\"});$0"
+            "throw ${1:Exception}(${2:\"message\"});$0"
         ],
         "description": "Throw an exception."
     },

@@ -28,8 +28,9 @@ error[E0001]: the variable `x` is declared `i32`, but the
   │     ─       ^^^^^^ this is a string literal
   │     └ declared as i32 here
   │
-  hint: convert the literal with `Integer.parse("ten")?` or
-        change the declared type to `string`
+  hint: parse the literal with `Integer.parseInt("ten")` (it
+        throws `ParseException`) or change the declared type to
+        `string`
 ```
 
 - `error[E####]` — severity + stable error code.
@@ -67,7 +68,7 @@ The catalogue is organised by concern, not by phase:
 | `E0509`–`E0510` | Concurrency (`spawn` capturing a local borrow, double `await`)                    |
 | `E0511`         | Closeable local went out of scope without a visible `close()`                     |
 | `E0517`         | `for … of` iterable that isn't a `Range<T>`                                       |
-| `E0520`–`E0522` | `Shared::wrap` / `try_unwrap` transitions on a non-unique or borrowed source      |
+| `E0520`–`E0522` | `Shared.wrap` / `Shared.try_unwrap` transitions on a non-unique or borrowed source |
 | `E0526`         | Dynamic-array alias whose origin can't be resolved                                |
 | `E0700`–`E0706` | Unimplemented language features (lambda, `async { }` expression, try-with-resources, `unset(x)`, nested types, unresolved imports, globals) |
 | `E0710`–`E0713` | `spawn` dispatch — ABI mismatch, stdlib handle method, handle constructor, non-supported call shape |

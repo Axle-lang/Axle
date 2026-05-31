@@ -97,8 +97,7 @@ do { … } while (cond);
 
 for (idx of 0..n) { … }              // exclusive upper bound
 for (idx of 0..=n) { … }             // inclusive upper bound
-for (x of list) { … }                // iterate any indexable
-for (entry in map) { … }             // iterate key/value pairs
+for (idx in 0..n) { … }              // `in` is an accepted synonym for `of`
 
 match value {
     0     => "zero",
@@ -109,6 +108,11 @@ match value {
 
 `break` and `continue` work in any loop ; nested loops are
 swallowed by the inner-most.
+
+The `for … of` / `for … in` head iterates a **range** (`0..n`,
+`0..=n`). Iterating a collection or string directly is not yet
+supported — index over a range instead:
+`for (i of 0..items.size()) { … }`.
 
 ## Ownership keywords on parameters
 
@@ -136,14 +140,14 @@ for the refcount lifecycle in detail.
 
 ```axle
 fn divide(a : i32, b : i32) : i32 throws ArithmeticException {
-    if (b == 0) { throw new ArithmeticException("division by zero"); }
+    if (b == 0) { throw ArithmeticException("division by zero"); }
     return a / b;
 }
 
 fn safe() : i32 {
     try {
         return divide(10, 0);
-    } catch (ArithmeticException e) {
+    } catch e : ArithmeticException {
         return -1;
     }
 }
@@ -176,9 +180,9 @@ still runs at function exit, not at the inner block's end.
 Conditional cleanup needs an explicit `if` around the resource
 acquisition, not around the `defer` itself.
 
-For deterministic per-block cleanup of `Closeable` resources,
-`try (resource = open()) { … }` calls `resource.close()` exactly
-once at the block's end (on every exit path).
+`defer` is the cleanup mechanism today. A `try (resource = open())`
+with-resources form is planned but not yet available; until it
+lands, pair each acquisition with a `defer` for its release.
 
 ## Concurrency
 

@@ -29,7 +29,8 @@ methods on the `Math` class — both forms work) :
 | Logs | `ln`, `log2`, `log10` |
 | Trig | `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` |
 | Hyperbolic | `sinh`, `cosh`, `tanh` |
-| Rounding | `floor`, `ceil`, `round` (returns `i64`), `trunc` |
+| Rounding (→ `f64`) | `floor`, `ceil`, `trunc` |
+| Rounding (→ `i64`) | `round`, `truncToInt`, `floorToInt`, `ceilToInt` |
 | Sign / classify | `sign`, `isNaN`, `isInfinite`, `isFinite` |
 
 ### Calling style
@@ -41,14 +42,14 @@ use std::numeric::math;
 let r : f64 = math::sqrt(2.0);
 ```
 
-Class method (same fn, sugar through the prelude-registered
-`Math` class) :
+Class method (the same function, reached through the auto-imported
+`Math` facade) :
 
 ```axle
 let r : f64 = Math.sqrt(2.0);
 ```
 
-Both forms produce identical IR.
+Both forms call the same routine — pick whichever reads better.
 
 ### Integer absolute value, two flavours
 
@@ -121,7 +122,7 @@ fn pickRandom<T>(r : Random, items : ArrayList<T>) : T
     throws IndexOutOfBoundsException
 {
     if (items.isEmpty()) {
-        throw new IndexOutOfBoundsException("pickRandom: empty list");
+        throw IndexOutOfBoundsException("pickRandom: empty list");
     }
     let i : i32 = r.nextRangeI32(0, items.size());
     return items.get(i);
@@ -251,7 +252,8 @@ fn pollUntil(deadlineMs : i64) : boolean {
 fn main() : i32 {
     let now : i64 = System.now();
     let ok  : boolean = pollUntil(now + 5000);   // 5-second deadline
-    return ok as i32;
+    if (ok) { return 0; }
+    return 1;
 }
 ```
 
@@ -261,17 +263,19 @@ fn main() : i32 {
 let a : i32 = 42;
 let b : i64 = a as i64;                          // widening — always safe
 let c : f64 = a as f64;                          // i32 → f64 — exact for |a| < 2^53
-let d : i32 = (3.9 as i32);                      // 3 — truncate toward zero
-let e : i32 = (-3.9 as i32);                     // -3
+let d : i32 = Math.truncToInt(3.9) as i32;       // 3 — truncate toward zero
+let e : i32 = Math.truncToInt(-3.9) as i32;      // -3
 ```
 
-Casts truncate floats toward zero (matches C and Java). For
-banker's rounding or "round half to even", call `math::round`
-explicitly :
+`as` converts between integer widths and to `f64`, but **not** from a
+float to an integer — that rounding decision must be explicit. Use
+`Math.truncToInt` to truncate toward zero, or `Math.round` /
+`Math.floorToInt` / `Math.ceilToInt` to round :
 
 ```axle
-let r : i64 = math::round(3.5);                  // 4
-let q : i64 = math::round(2.5);                  // 2 (banker's rounding)
+let t : i32 = Math.truncToInt(3.9) as i32;       // 3 — toward zero
+let r : i64 = Math.round(3.5);                   // 4
+let q : i64 = Math.round(2.5);                   // 2 (banker's rounding)
 ```
 
 ## Overflow semantics
@@ -281,7 +285,7 @@ let q : i64 = math::round(2.5);                  // 2 (banker's rounding)
 | `i32`, `i64` arithmetic | **wraps** silently on overflow (two's-complement) |
 | `i64 / 0`, `i32 / 0` | throws `ArithmeticException` |
 | `f64` arithmetic | follows IEEE-754 (`Infinity`, `NaN`) |
-| Cast `f64 → i32` outside range | implementation-defined (LLVM `fptosi`) |
+| `truncToInt(x)` for `x` outside `i64` range | saturates to the nearest representable `i64` |
 
 ```axle
 let x : i32 = 2_147_483_647 + 1;                 // wraps to -2_147_483_648, no exception
@@ -294,7 +298,7 @@ fn checkedAdd(a : i32, b : i32) : i32 throws ArithmeticException {
     let r : i32 = a + b;
     // Overflow iff signs of a and b match but differ from sign of r.
     if ((a > 0) == (b > 0) && (a > 0) != (r > 0)) {
-        throw new ArithmeticException("integer overflow");
+        throw ArithmeticException("integer overflow");
     }
     return r;
 }

@@ -4,7 +4,7 @@
 **Date** : 2026-05-25.
 **Cadre** : application du prompt « maintenance + responsabilité sema/codegen », pas de nouvelle feature, préservation comportementale, zéro régression mémoire.
 
-Le rapport est organisé en huit sections :
+Le rapport est organisé en sept sections :
 
 - **A.** Audit par sévérité (S1–S4).
 - **B.** Inventaire exhaustif des violations de responsabilité sema↔codegen.
@@ -13,7 +13,6 @@ Le rapport est organisé en huit sections :
 - **E.** Nouveaux champs HIR à introduire (déclarations Rust complètes).
 - **F.** Refactors structurels (split de fichiers, centralisation, dédoublonnage).
 - **G.** Plan de migration ordonné, étape par étape.
-- **H.** Garde-fous CI à ajouter.
 
 L'audit a couvert :
 
@@ -39,28 +38,9 @@ L'audit a couvert :
 
 | # | Fichier:ligne | Description | Conséquence |
 |---|---|---|---|
-| S1-1 | `axle_sema/src/hir_builder/transforms/drop_insertion.rs:119,140` | `self.scopes.pop().expect("scope stack is non-empty")` et `last_mut().expect(...)` à deux sites symétriques. Un déséquilibre push/pop introduit par un futur refactor du driver block déclenche un panic release. | Panic compilateur sur input arbitraire si la pile devient incohérente (peu probable aujourd'hui, mais aucun garde-fou). À convertir en `Result` + diag interne. |
-| S1-2 | `axle_sema/src/hir_builder/ctx/lower_ctx.rs:383` | `.expect("StringConcat must resolve from injected metadata")` — si la stdlib metadata n'est pas injectée (chemin LSP partiel, test bring-up), panic release. | Panic release sur LSP avec une stdlib non-chargée. |
 | S1-3 | `axle_sema/src/hir_builder/type_def/mod.rs:110` | `ctx.naming.sigs.field_layouts.get(&id).unwrap()` — aucun garde-fou si l'index est absent. | Panic release sur HIR mal-formé (le validateur s'exécute APRÈS, ce qui ne sauve pas). |
 | S1-4 | `axle_sema/src/hir_builder/expr/access_grp/pointer_ops.rs:92` | `addr.ty.peel_pointer().cloned().unwrap()` — peel sur un non-pointer. | Panic release. |
 | S1-5 | `axle_codegen/src/hir_codegen/aggregates/array/alloc.rs:104` | `should_use_huge_allocator(total_bytes)` opère sur `total_bytes = count_const.saturating_mul(elem_size)` après `saturating_mul`. Saturation silencieuse à `u64::MAX` route systématiquement vers `HUGE_CALLOC` pour une multiplication débordée. **Symptôme** : un `calloc(2³⁰, 2³⁰)` (impossible mais accepté par sema) finit en huge-alloc. La saturation devrait être un **error sema** prévenu, pas un fallback codegen. | Faux positif huge-page allocator dans des cas pathologiques, mais surtout : la décision tier-alloc ne devrait jamais être prise dans codegen (cf. S3-1). |
-| S1-6 | `axle_codegen/src/hir_codegen/loops/idiom.rs:39` | `lower_array_copy` se repose sur un commentaire (« Sema guarantees both receivers are pointer-like and share the same element type ») mais n'a aucun assert / check release. Le « same-SSA-pointer guard » mentionné est un garde-fou, pas une vérification de pré-condition. Si sema garantit mal (bug futur), memcpy avec dst==src ou avec types divergents passe. | UB silencieux (memcpy overlapping). À convertir en `internal_err` explicite. |
-| S1-7 | `axle_codegen/src/hir_codegen/concurrency/spawn.rs:resolve_target` | Rejet de `spawn native_fn`, `spawn handle_class.method`, `spawn handle_class()` au codegen via `Unsupported`. Le diag n'a pas de span. | UX dégradée + risque de manquer un cas que sema aurait dû fermer. À pousser dans `checks::unsupported_features` côté sema avec span + E07xx. |
-| S1-8 | `axle_codegen/src/hir_codegen/mem/index.rs:idx_is_nonneg` | Tracking `nonneg_locals` via `HashSet<u32>` peuplé pendant `for_of_range`, retiré à la sortie. **Risque** : un goto / continue à travers un nested loop qui crée son propre induction local avec le **même LocalId.0** (collision possible si l'allocateur recycle un id) pollue le `HashSet`. Aujourd'hui les LocalIds sont monotones donc safe — mais c'est un invariant non vérifié et fragile. | Si le bug ne se manifeste pas aujourd'hui, il se manifestera au premier refactor du recycleur d'ids. |
-
-### A.2 Tableau S2 — Correctness
-
-| # | Fichier:ligne | Description | Conséquence |
-|---|---|---|---|
-| S2-1 | `axle_codegen/src/hir_codegen/expr/numeric.rs:129-145` | `promote_pair` est un **mirror manuel** de `axle_sema::assignability::promote_numeric`. Commentaire explicite : « Mirrors `axle_sema::assignability::promote_numeric` without pulling the `axle_sema` dependency across the layer boundary. ». Toute divergence entre les deux implémentations produit silencieusement une coercion wrong-width. | Bug de coercion latent à chaque évolution de l'un des deux côtés. **À éliminer** : sema stamp le type promu sur `HirArithBinary` / `HirCmpBinary`. |
-| S2-2 | `axle_codegen/src/hir_codegen/optimization/attrs/fn_attrs.rs:59-83` + `optimization/inline_hint.rs::is_trivial` | Commentaire : « Mirror of `inline_hint::is_trivial`'s shape detector — kept local to avoid pulling that whole module into a public surface for one predicate. The two heuristics MUST agree on what 'trivial' means so we don't both stamp `alwaysinline` and `inlinehint` on the same fn. » Double détection, contrat verbal, aucune garantie syntaxique. | Stamp redondant `alwaysinline + inlinehint` si les heuristiques divergent — LLVM cost-model lit le mauvais signal. |
-| S2-3 | `axle_codegen/src/hir_codegen/optimization/metadata/nonnull_md.rs:22` | `pointer_is_nonnull` est un doublon explicite de `param_attrs::nullness::pointer_is_nonnull`. Commentaire : « duplicated here to keep the optimisation modules independent ». | Même classe de bug que S2-2 / S2-1 : tout ajout d'un nouveau type pointer-like (`Box<T>`, `Rc<T>` futur) doit être propagé manuellement à N sites. |
-| S2-4 | `axle_codegen/src/hir_codegen/exceptions/mod.rs:75-83` | `catch_id_set(program, expected)` recalcule la fermeture transitive d'`extends` à **chaque** clause catch émise. O(N×K) global pour N types et K catches dans le programme. | Perf : compilations larges (axle_stdlib réflexion) recalculent inutilement. À cacher sur `HirProgram::subclass_closure: HashMap<TypeId, Vec<u32>>` rempli par sema une fois. |
-| S2-5 | `axle_codegen/src/hir_codegen/loops/auto_hint/strided.rs` (373 LOC) | Détection d'idiome `is_strided_scatter` qui walke récursivement le HIR. Sema effectue déjà des analyses similaires (cf. `transforms/strength_reduce`, `transforms/array_idioms`). | Double analyse de la même structure. Risque de désynchronisation entre l'idiome reconnu par sema (qui transforme) et celui reconnu par codegen (qui ne transforme pas mais stamp un hint LLVM). |
-| S2-6 | `axle_codegen/src/hir_codegen/stmt/dispatcher.rs:99-148` | Le `for-of`/`for-in` dispatcher calcule `effective_hint` en chaînant 3 détecteurs HIR (`contains_heavy_inner_loop`, `has_non_affine_indexed_read`, `small_const_zero_to_n`). Décision logiquement non-déterministe si les 3 retournent vrai (le code couvre le cas mais la priorité est implicite). | Décision encodée dans le code de dispatch au lieu de l'être dans un champ HIR — non auditable. |
-| S2-7 | `axle_codegen/src/hir_codegen/stmt/var_decl.rs:122-135` | `static_array_count(init)` est appelé **deux fois** dans la même fonction (branche Direct + branche Alloca). Refactor manqué. | Pas critique mais signal d'organisation. À factoriser en early-binding. |
-| S2-8 | `axle_codegen/src/hir_codegen/loops/range.rs:142,186` | `nonneg_locals.insert(local_id.0)` + `.remove(&local_id.0)` au push/pop du scope. Si l'induction est shadowée par un `let` dans le body (sema l'interdit via `ScopeEnv`), la remove enlève la mauvaise entrée. **Test absent**. | Latent : devient un bug le jour où le shadow check est relaxé. |
-| S2-9 | `axle_codegen/src/hir_codegen/loops/idiom.rs:byte_replicable_value` | Lit `value.kind` (IntLiteral / BoolLiteral / FloatLiteral) pour extraire l'octet de fill. Sema connaît déjà cette valeur via `axle_hir::array_fill::extract_fill_byte` (utilisé par `transforms::array_idioms` qui CRÉE le `HirArrayFillStmt`). | Le `HirArrayFillStmt` ne porte pas l'octet pré-extrait, donc codegen re-fait le calcul. Stamp manquant. |
 
 ### A.3 Tableau S3 — Architecture / responsabilité (cœur du mandat)
 
@@ -69,44 +49,7 @@ C'est la section la plus dense. Voir aussi **B** pour le mapping violation → c
 | # | Fichier | Logique mal placée | Localisation cible |
 |---|---|---|---|
 | S3-1 | `axle_codegen/src/hir_codegen/aggregates/array/alloc.rs::should_use_huge_allocator` + `STACK_ALLOC_BYTES_THRESHOLD` | Décision tier-allocator (Stack ≤32 KiB / LibcCalloc / HugeCalloc / LibcMalloc / HugeAlloc) | `axle_sema::hir_builder::analysis::alloc_routing` → champ `HirAllocStrategy` sur `HirArrayRepeat` / `HirMallocArray` / `HirAllocation`. |
-| S3-2 | `axle_codegen/src/hir_codegen/loops/auto_hint/` (4 fichiers, ~700 LOC) | `contains_heavy_inner_loop`, `has_non_affine_indexed_read`, `small_const_zero_to_n`, `is_strided_scatter` + combinateur dans `stmt/dispatcher.rs:99-148` | `axle_sema::hir_builder::analysis::loop_unroll` → champ `unroll_directive: LoopUnrollDirective` sur `HirForOfStmt` / `HirForInStmt`. |
-| S3-3 | `axle_codegen/src/hir_codegen/mem/index.rs:109-138` | `idx_is_nonneg` calculé via match `IntLiteral(v) where v>=0` ou consultation de `nonneg_locals` repeuplé par codegen | `axle_sema::hir_builder::analysis::index_signedness` → champ `idx_signedness: IndexSignedness` sur `HirIndexExpr`. |
-| S3-4 | `axle_codegen/src/hir_codegen/mem/index.rs:157-160` + `stmt/var_decl.rs:49-50,68-70` | `heap_buf_sizes: HashMap<u32, u64>` reconstruit pendant l'émission de `var_decl` | Champ direct sur `HirLocal::static_buf_count: Option<u64>` rempli au lowering. |
-| S3-5 | `axle_codegen/src/hir_codegen/mem/index.rs:289-327::receiver_base_ptr` | Match sur `receiver.kind == Local|Param|other` pour choisir la voie alloca-aware vs `lower_expr+pointer-or-spill`. Le besoin de cette branche-arrière est dérivable du HIR. | Le dispatch reste codegen (c'est un choix d'émission), mais le **cache_key** (`HeapPtrSlot::Local(id) | Param(id)`) devrait être calculé par sema sur `HirIndexExpr` pour que codegen le lise sans match. |
-| S3-6 | `axle_codegen/src/hir_codegen/loops/range.rs:literal_nonneg` + `both_bounds_nonneg` | Calcul de la signedness des bornes de range pour choisir `ULT/SLT/ULE/SLE` | `HirRangeBinary.signedness: RangeSignedness` calculée en sema (réutilise `bounds/`). |
-| S3-7 | `axle_codegen/src/hir_codegen/loops/idiom.rs::byte_replicable_value` | Re-extraction de l'octet de fill depuis `HirArrayFillStmt.value` | Stamper `HirArrayFillStmt.fill_byte: u8` au moment où `transforms::array_idioms` crée le stmt. |
-| S3-8 | `axle_codegen/src/hir_codegen/loops/idiom.rs:158-163` | Gate inline-memcpy : `n > 0 && n <= MEMCPY_INLINE_MAX_BYTES` calculé pendant l'émission | `HirArrayCopyStmt.lower_mode: ArrayBulkMode` + `HirArrayFillStmt.lower_mode: ArrayBulkMode`. |
-| S3-9 | `axle_codegen/src/hir_codegen/mem/malloc_array.rs::count_is_provably_positive` | Décision « émettre ou non un runtime guard `count > 0` » | `HirMallocArray.runtime_check: MallocRuntimeCheck` ({ `None`, `RequireNonZero` }). |
-| S3-10 | `axle_codegen/src/hir_codegen/optimization/attrs/fn_attrs.rs::apply` (et son seuil `INLINE_HINT_STMT_THRESHOLD = 5`) | Décision « stamper `inlinehint` ou non » + détection `is_trivial_single_return` | Étendre `axle_hir::InlineHint` en `InlineHint::{None, Hint, Always}` et étendre `analysis::inline_decision::run` pour stamper la valeur exacte. |
-| S3-11 | `axle_codegen/src/hir_codegen/expr/calls.rs::tail_call_safe_for_args` | Décision « args pointer-like → unsafe pour `tail` qualifier » | Stamper `HirCallExpr.tail_call_eligible: bool` (ou ajouter aux `HirProgram.tail_call_sites` la précondition `args by-value` côté sema). |
-| S3-12 | `axle_codegen/src/hir_codegen/exceptions/mod.rs::catch_id_set` | Fermeture transitive de la chaîne extends à chaque catch | `HirProgram.subclass_closure: HashMap<TypeId, Vec<TypeId>>` rempli une fois en sema. |
-| S3-13 | `axle_codegen/src/hir_codegen/exceptions/mod.rs::static_class_id` | Peeling récursif sur `HeapOwned/HeapShared/Borrow/ArenaRef/Nullable` | Stamper `HirThrowStmt.thrown_class: Option<TypeId>` au moment du lowering. |
-| S3-14 | `axle_codegen/src/hir_codegen/expr/numeric.rs::promote_pair` | Coercion numeric symétrique | Stamper `HirArithBinary.unified_ty: HirType` + `HirCmpBinary.unified_ty: HirType` par sema. |
-| S3-15 | `axle_codegen/src/hir_codegen/optimization/metadata/nonnull_md.rs::pointer_is_nonnull` | Test si un type pointer est non-null | Le booléen vit déjà sur `HirParameter.abi_attrs.nonnull`. Pour les **loads** : stamper `HirFieldExpr.load_attrs: LoadAbiAttrs { nonnull, noundef, dereferenceable }`. |
 | S3-16 | `axle_codegen/src/hir_codegen/builtins/hash.rs::peel_for_hash` | Peel récursif des wrappers pour le hash builtin | Stamper `HirCallExpr.hash_canonical_ty: Option<HirType>` quand `target == Builtin(HASH)`. |
-| S3-17 | `axle_codegen/src/hir_codegen/alloc/refcount.rs::peel_class` | Peel récursif pour récupérer `TypeId` d'une op refcount | Stamper sur `HirExprKind::RefcountInc/RefcountDec` directement le `class_id: TypeId` au lieu d'un `Box<HirExpr>` opaque. |
-| S3-18 | `axle_codegen/src/hir_codegen/aggregates/array/init.rs::array_element_hir` | Peel pour récupérer le type élément | Stamper sur `HirExprKind::ArrayInit/ArrayRepeat` un `elem_ty: HirType` (l'info est déjà dans `expr.ty` mais peel non trivial). |
-| S3-19 | `axle_codegen/src/hir_codegen/concurrency/spawn.rs::resolve_target` (rejets multiples) | Rejet de native_fn, handle_class_method, handle_class_ctor, lambda, import | À déplacer dans `axle_sema/src/hir_builder/checks/unsupported_features.rs` (E0710 nouveaux codes), avec spans. |
-| S3-20 | `axle_codegen/src/hir_codegen/optimization/intrinsics/memcpy_inline.rs::MEMCPY_INLINE_MAX_BYTES` | Seuil compilateur de routage memcpy inline vs runtime | Constante centralisée dans `axle_common::limits::MEMCPY_INLINE_MAX_BYTES`, lue par sema pour stamper `ArrayBulkMode::MemcpyInline`. |
-| S3-21 | `axle_codegen/src/hir_codegen/aggregates/array/alloc.rs::STACK_ALLOC_BYTES_THRESHOLD = 32*1024` | Idem ci-dessus pour le stack | `axle_common::limits::STACK_ALLOC_BYTES_MAX`. |
-
-### A.4 Tableau S4 — Hygiène
-
-| # | Fichier:ligne | Problème |
-|---|---|---|
-| S4-1 | `axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs.rs` | 491 lignes — dépasse la limite CI de 450 (`check_file_lengths.sh`). À splitter. |
-| S4-2 | `axle_sema/src/hir_builder/types/mod.rs` | 480 lignes — dépasse 450. À splitter par sous-thématique (resolve, register, peel, well_formed). |
-| S4-3 | `axle_sema/src/hir_builder/checks/flow/reachable_return.rs` | 478 lignes — dépasse 450. À splitter par variante terminator. |
-| S4-4 | `axle_codegen/src/labels.rs` | 469 lignes (dans l'allowlist CI mais quand même hors gabarit). À splitter par thème (loop labels, alloc labels, exception labels, control labels). |
-| S4-5 | `axle_codegen/src/hir_codegen/ctx/emit_state.rs` | 445 lignes, à peine sous le seuil. **Très** chargé en champs (24+ HashMaps / DenseMaps / HashSets). À reorganiser : extract `BindingsState`, `CachesState`, `ScopeStacks` en fichiers séparés (déjà à moitié fait). |
-| S4-6 | `axle_codegen/src/hir_codegen/compiler.rs` | 407 lignes — pas critique mais très central, lisibilité à améliorer. |
-| S4-7 | `axle_codegen/src/hir_codegen/expr/numeric.rs:type_width_bits` | `.unwrap_or(0) as u32 * 8` — width 0 silencieux sur un type unsized. Ne devrait pas advenir mais le swallow rend le bug invisible. |
-| S4-8 | Multiples `match &expr.kind` hors dispatcher | 18 occurrences identifiées (cf. section B). Aucun garde-fou CI n'en interdit l'introduction. |
-| S4-9 | Constantes magiques dispersées | `INLINE_HINT_STMT_THRESHOLD = 5`, `STACK_ALLOC_BYTES_THRESHOLD = 32*1024`, `MEMCPY_INLINE_MAX_BYTES = 64`, `HUGE_PAGE_MIN_BYTES`. Trois sont locales à un fichier, une centralisée dans `axle_common`. Disparité de placement. |
-| S4-10 | `axle_codegen/src/hir_codegen/ctx/emit_state.rs::nonneg_locals` | Champ qui ne devrait pas exister (cf. S3-3). |
-| S4-11 | `axle_codegen/src/hir_codegen/ctx/emit_state.rs::heap_buf_sizes` | Idem (cf. S3-4). |
-| S4-12 | `axle_codegen/src/hir_codegen/ctx/emit_state.rs::local_slot_classes` | Champ HashMap qui mirror `HirLocal.slot_class` pendant `emit_body`. Donnée déjà disponible directement sur le HIR. Inutile. |
-| S4-13 | `axle_codegen/src/hir_codegen/ctx/emit_state.rs::owned_ffi_string_locals` | Idem : mirror de `HirLocal.owns_ffi_string`. |
 
 ---
 
@@ -114,84 +57,19 @@ C'est la section la plus dense. Voir aussi **B** pour le mapping violation → c
 
 Référence rapide : « *codegen lit le HIR, sema décide* ». Toute fonction dans codegen qui calcule un fait dérivable du HIR est une violation.
 
-### B.1 Détecteurs d'idiomes / heuristiques boucles
-
-| Symbole | Fichier | Type | Verdict |
-|---|---|---|---|
-| `contains_heavy_inner_loop(body: &HirBlock) -> bool` | `loops/auto_hint/nested.rs` | walker récursif | **VIOLATION** |
-| `has_non_affine_indexed_read(body, induction) -> bool` | `loops/auto_hint/random_access.rs` (230 LOC) | walker récursif + 2 `HashSet<u32>` | **VIOLATION** |
-| `small_const_zero_to_n(iter: &HirExpr) -> Option<u32>` | `loops/auto_hint/small_unroll.rs` | matching sur Range littérale | **VIOLATION** |
-| `is_strided_scatter(body: &HirBlock) -> bool` | `loops/auto_hint/strided.rs` (373 LOC) | walker + classifier | **VIOLATION** |
-| `walk_expr_children` | `loops/auto_hint/random_access.rs:162` | walker générique fait main | **VIOLATION** du watchdog `check_no_hir_visit_in_codegen.sh` (contourné par dispatch manuel — l'intention de la règle est violée même si la regex ne match pas `HirVisit`) |
-
-**Cible HIR** : champ `unroll_directive: LoopUnrollDirective` sur `HirForOfStmt` / `HirForInStmt`. Voir Section E.
-
 ### B.2 Décisions tier-allocator
 
 | Symbole | Fichier | Verdict |
 |---|---|---|
 | `should_use_huge_allocator(total_bytes) -> bool` | `aggregates/array/alloc.rs:168` | **VIOLATION** |
-| `try_stack_alloc_buffer` + seuil `STACK_ALLOC_BYTES_THRESHOLD` | `aggregates/array/alloc.rs:24,32` | **VIOLATION** (le routage stack/heap = décision sema) |
-| `try_calloc_buffer` (decision calloc vs malloc+memset) | `aggregates/array/alloc.rs:78` | **VIOLATION** (décide entre 2 stratégies d'init) |
-| `malloc_array_buffer` (fallback) | `aggregates/array/alloc.rs:188` | OK pour l'émission, mais la **décision** d'y atterrir doit venir de sema |
 
 **Cible HIR** : `HirAllocStrategy` enum + champ sur chaque variante d'alloc. Voir Section E.
-
-### B.3 Décisions signedness / GEP
-
-| Symbole | Fichier | Verdict |
-|---|---|---|
-| `idx_is_nonneg = match &idx.kind { Local => nonneg_locals.contains, IntLiteral => v>=0, _ => false }` | `mem/index.rs:109` | **VIOLATION** |
-| `nonneg_locals: HashSet<u32>` (peuplé par codegen) | `ctx/emit_state.rs:215` + `loops/range.rs:142,186` | **VIOLATION structurelle** |
-| `literal_nonneg(expr: &HirExpr) -> bool` | `loops/range.rs:221` | **VIOLATION** |
-| `both_bounds_nonneg` flow vers `ULE/SLE/ULT/SLT` | `loops/range.rs:241-245` | **VIOLATION** (résultat de la décision, pas l'émission) |
-| `static_buf_count` lookup via `heap_buf_sizes` peuplé pendant `var_decl` | `mem/index.rs:157` + `stmt/var_decl.rs:49,68` | **VIOLATION** |
-| `static_array_count(init) -> Option<u64>` (lit init.kind) | `stmt/var_decl.rs:122` | **VIOLATION** |
-
-**Cible HIR** : `HirIndexExpr.idx_signedness`, `HirRangeBinary.signedness`, `HirLocal.static_buf_count`. Voir Section E.
-
-### B.4 Décisions inline / tail-call / attributes
-
-| Symbole | Fichier | Verdict |
-|---|---|---|
-| `is_trivial_single_return(body) -> bool` | `optimization/attrs/fn_attrs.rs:64` | **VIOLATION** (doublon explicite de `inline_hint::is_trivial`) |
-| `body_stmt_count(body) -> usize` + seuil 5 | `optimization/attrs/fn_attrs.rs:81,30` | **VIOLATION** |
-| `tail_call_safe_for_args(args) -> bool` (pointer-vs-scalar) | `expr/calls.rs:148` | **VIOLATION** |
-| `pointer_is_nonnull(ty: &HirType) -> bool` | `optimization/metadata/nonnull_md.rs:22` | **VIOLATION** (et doublon explicite) |
-
-**Cible HIR** : étendre `InlineHint` (`None | Hint | Always`), stamper `HirCallExpr.tail_call_eligible`, stamper `HirFieldExpr.load_attrs`. Voir Section E.
 
 ### B.5 Calculs sur types / peeling
 
 | Symbole | Fichier | Verdict |
 |---|---|---|
-| `promote_pair(a, b)` | `expr/numeric.rs:129` | **VIOLATION (doublon)** |
-| `static_class_id(ty) -> Option<u32>` (peel récursif sur 5 wrappers) | `exceptions/mod.rs:59` | **VIOLATION** (à stamper sur `HirThrowStmt`) |
-| `peel_class(ty) -> Option<TypeId>` | `alloc/refcount.rs:69` | **VIOLATION** (à stamper sur `RefcountInc/Dec`) |
 | `peel_for_hash(ty)` | `builtins/hash.rs:105` | **VIOLATION** (à stamper sur `HirCallExpr` quand target==Builtin(HASH)) |
-| `array_element_hir(ty) -> Option<&HirType>` | `aggregates/array/init.rs:50` | **VIOLATION** (info dans `expr.ty` mais peel non-trivial) |
-| `catch_id_set(program, expected) -> Vec<u32>` (fermeture transitive) | `exceptions/mod.rs:75` | **VIOLATION** (à cacher dans `HirProgram::subclass_closure`) |
-
-### B.6 Décisions array_fill / array_copy / malloc_array
-
-| Symbole | Fichier | Verdict |
-|---|---|---|
-| `byte_replicable_value` (re-extrait l'octet) | `loops/idiom.rs:57` | **VIOLATION** |
-| Gate `n > 0 && n <= MEMCPY_INLINE_MAX_BYTES` | `loops/idiom.rs:161` | **VIOLATION** (décision inline vs runtime memcpy) |
-| `count_is_provably_positive(count) -> bool` | `mem/malloc_array.rs:55` | **VIOLATION** |
-
-### B.7 Match sur `&expr.kind` hors dispatcher déclaré (18 sites)
-
-Tous identifiés via grep. Excluant les dispatchers déclarés (`expr/dispatcher.rs`, `stmt/dispatcher.rs`, `aggregates/mod.rs`), il reste 15 sites dans `codegen/` qui matchent sur `HirExprKind` pour décider de quelque chose. Chacun = une violation S3 ou un wrappeur d'une violation déjà listée plus haut.
-
-### B.8 Synthèse — couverture des violations
-
-- **20 violations distinctes** (S3-1 à S3-21, avec S3-20 et S3-21 grupées en « constantes hardcodées »).
-- **~750 LOC** côté codegen sont du code d'analyse à déplacer vers sema.
-- **8 nouveaux champs HIR** à introduire (Section E).
-- **5 nouvelles analyses sema** à introduire ou étendre (Section D).
-- **3 champs HIR existants** à étendre (`InlineHint`, `HirRangeBinary`, `HirThrowStmt`).
-- **3 champs `EmitState`** à supprimer (`nonneg_locals`, `heap_buf_sizes`, `local_slot_classes`, `owned_ffi_string_locals` — 4 en fait).
 
 ---
 
@@ -1422,7 +1300,7 @@ pub enum InlineHint {
 
 **Lieu de lecture codegen** : `optimization/attrs/fn_attrs.rs` et `optimization/attrs/inline_hint.rs` — match exhaustif sur les 3 variantes, plus aucun calcul.
 
-### E.8 `HirCallExpr.tail_call_eligible` et `HirCallExpr.hash_canonical_ty`
+### E.8 `HirCallExpr.hash_canonical_ty`
 
 **Fichier cible** : `axle_hir/src/expr/payloads.rs` (modifié).
 
@@ -1431,11 +1309,6 @@ pub enum InlineHint {
 pub struct HirCallExpr {
     pub target: HirCallTarget,
     pub args: Vec<HirExpr>,
-    /// `true` si tous les args sont by-value-scalar — précondition
-    /// LLVM pour le `tail` qualifier. Calculé par sema dans
-    /// `analysis::tail_call::compute`, lu par codegen côte à côte
-    /// avec `HirProgram.tail_call_sites` (les deux doivent être vrai).
-    pub tail_call_eligible: bool,
     /// Pour `Builtin(BuiltinId::Hash)` uniquement : le type
     /// canonicalisé (wrappers `HeapOwned/HeapShared/Borrow/ArenaRef/Nullable`
     /// peelés) que codegen passe au shim de hash. None pour tous les
@@ -1444,9 +1317,9 @@ pub struct HirCallExpr {
 }
 ```
 
-**Lieu de stamp** : `analysis::tail_call::compute` (étendu) + `analysis::builtin_type_peel::run` (NEW).
+**Lieu de stamp** : `analysis::builtin_type_peel::run` (NEW).
 
-**Lieu de lecture codegen** : `expr/calls.rs`. Suppression de `tail_call_safe_for_args`. `builtins/hash.rs` lit `hash_canonical_ty` au lieu de `peel_for_hash`.
+**Lieu de lecture codegen** : `builtins/hash.rs` lit `hash_canonical_ty` au lieu de `peel_for_hash`.
 
 ### E.9 `HirThrowStmt.thrown_class` — classe finale d'un throw
 
@@ -1460,7 +1333,7 @@ Le HirStmtKind actuel a probablement `Throw(HirExpr)`. À reformuler :
 #[derive(Debug, Clone)]
 pub struct HirThrowStmt {
     pub value: HirExpr,
-    /// `Some(class_id)` pour `throw new Foo(...)` / `throw foo` où
+    /// `Some(class_id)` pour `throw Foo(...)` / `throw foo` où
     /// `foo : HeapOwned<Foo>` / `Borrow<Foo>` / etc. `None` pour les
     /// throws non-class (rejetés par sema E0005, mais HIR bien formé).
     /// Renseigné par `analysis::throw_class::run`.
@@ -1646,60 +1519,11 @@ pub enum HirExprKind {
 | `axle_codegen/src/hir_codegen/compiler.rs` | 407 | Split en `compiler/{mod, builder, emitters, link}.rs`. |
 | `axle_hir/src/expr/mod.rs` | 442 | Si `HirExprKind` continue de grossir, split en `mod.rs` (enum + impls de base) + `inspect.rs` (méthodes d'inspection comme `peel_*`). |
 
-### F.2 Centralisation des constantes hardcodées
-
-Centraliser tous les seuils numériques compilateur dans `axle_common::limits` :
-
-**Fichier cible** : `axle_common/src/limits.rs` (étendu).
-
-```rust
-//! Seuils numériques du compilateur — un seul point de vérité.
-//! Tout code qui consulte un seuil l'importe d'ici.
-
-/// Taille max (octets) d'un array `T[N](v)` qui peut vivre sur le stack
-/// via entry-block alloca. Au-dessus, sema route vers heap.
-pub const STACK_ALLOC_BYTES_MAX: u64 = 32 * 1024;
-
-/// Seuil (octets) au-dessus duquel sema route vers le huge-page
-/// allocator (`__axle_runtime_huge_alloc` / `_huge_calloc`).
-/// Aligné sur la taille de page Linux 2 MiB.
-pub const HUGE_PAGE_MIN_BYTES: u64 = 2 * 1024 * 1024;
-
-/// Longueur max (octets) en-dessous de laquelle un memcpy / memset
-/// constant est émis inline (`@llvm.memcpy.inline`) plutôt que via
-/// l'intrinsic non-inline. Au-dessus, l'intrinsic non-inline laisse
-/// LLVM choisir entre une boucle inline et un call libc.
-pub const MEMCPY_INLINE_MAX_BYTES: u64 = 64;
-
-/// Nombre max de stmts top-level dans un body pour stamper
-/// `inlinehint`. Au-dessus, on laisse le cost model LLVM décider.
-pub const INLINE_HINT_STMT_THRESHOLD: usize = 5;
-
-/// Profondeur max de la chaîne extends parcourable par les walkers
-/// RTTI. Déjà présent.
-pub const MAX_INHERITANCE_DEPTH: u32 = 64;
-
-/// Nombre max de params (déjà présent).
-pub const MAX_FUNCTION_PARAMS: u32 = 256;
-```
-
-**Sites consommateurs à refactorer** :
-
-- `axle_codegen/src/hir_codegen/aggregates/array/alloc.rs::STACK_ALLOC_BYTES_THRESHOLD` → supprimer, importer depuis `limits`.
-- `axle_codegen/src/hir_codegen/optimization/intrinsics/memcpy_inline.rs::MEMCPY_INLINE_MAX_BYTES` → idem.
-- `axle_codegen/src/hir_codegen/optimization/attrs/fn_attrs.rs::INLINE_HINT_STMT_THRESHOLD` → idem.
-- `axle_common::abi::symbol::HUGE_PAGE_MIN_BYTES` → reste là (c'est sa place ABI), mais re-exporter depuis `limits` pour cohérence.
-
 ### F.3 Dédoublonnages identifiés
 
 | # | Doublon | Action |
 |---|---|---|
-| F-D1 | `axle_codegen::expr::numeric::promote_pair` vs `axle_sema::assignability::promote_numeric` | Supprimer la version codegen, stamper `HirArithBinary.unified_ty` au lowering binary (E.11). |
-| F-D2 | `axle_codegen::optimization::attrs::fn_attrs::is_trivial_single_return` vs `axle_codegen::optimization::inline_hint::is_trivial` | Supprimer les deux, stamper `InlineHint::{None, Hint, Always}` en sema (E.7). |
-| F-D3 | `axle_codegen::optimization::metadata::nonnull_md::pointer_is_nonnull` vs `axle_codegen::optimization::attrs::param_attrs::nullness::pointer_is_nonnull` | Supprimer les deux, stamper `LoadAbiAttrs` sur les loads (E.12). |
-| F-D4 | `static_array_count` appelé 2× dans la même fn (`var_decl.rs:49,68`) | Factoriser en early-binding `let count = static_array_count(init);` une seule fois. (Ce refactor disparaît avec E.10 — le champ HirLocal porte directement la valeur.) |
 | F-D5 | `peel_*` répété (peel_class, peel_for_hash, static_class_id, array_element_hir, peel_pointer) à 5+ sites | Concentrer dans `axle_hir::ty::peel::*` (déjà partiel), exposer les helpers, et **stamper le résultat directement quand pertinent** (E.9, E.14). |
-| F-D6 | Détection de range littérale nonneg dans `loops/range.rs::literal_nonneg` vs détection int-literal nonneg dans `mem/index.rs:111` | Unifier via `HirIndexExpr.idx_signedness` / `HirRangeBinary.signedness` (E.3, E.4). |
 
 ### F.4 Promotion en `struct` / classe portant l'état
 
@@ -1793,57 +1617,6 @@ impl<'r, 'ctx, 'hir> ArrayBulkEmitter<'r, 'ctx, 'hir> {
 | `axle_codegen::ctx::cache_api::with_cast_cache(cg, key, op, build)` | Le pattern `if let Some(cached) = cg.cached_cast(key) { ... } else { let v = build()?; cg.record_cast(key, v); v }` est répliqué à 4+ endroits. Factoriser en helper. |
 | `axle_codegen::runtime::call_builder::declare_and_call(symbol, args, label)` | Les 6-8 sites qui font `let fn_ty = ...; let f = cg.declare_runtime_fn(SYMBOL, fn_ty); let site = cg.mcg.builder.build_call(f, &args, LABEL)?;` peuvent passer par un builder commun. |
 | `axle_sema::hir_builder::analysis::peel_type::peel_to_class(ty)` (= même fn que ci-dessus, mais c'est le **lieu de l'appel** côté sema) | À utiliser par toutes les analyses qui peelent (throw_class, builtin_type_peel, alloc_routing, …). |
-
-### F.6 Champs `EmitState` à supprimer
-
-| Champ | Pourquoi il existe aujourd'hui | Remplacement |
-|---|---|---|
-| `nonneg_locals: HashSet<u32>` | Tracking ad-hoc pendant `for_of_range` | Lu sur `HirIndexExpr.idx_signedness` (E.3) |
-| `heap_buf_sizes: HashMap<u32, u64>` | Renseigné dans `var_decl`, lu dans `mem/index` | Lu sur `HirLocal.static_buf_count` (E.10) |
-| `local_slot_classes: HashMap<u32, SlotClass>` | Mirror de `HirLocal.slot_class` pendant emit_body | Lu directement sur `HirLocal.slot_class` via `cg.hir.current_fn().locals[id]` |
-| `owned_ffi_string_locals: HashSet<u32>` | Mirror de `HirLocal.owns_ffi_string` | Idem — lu directement |
-
-Effet : `EmitState` perd 4 champs, devient plus lisible. La règle « les copies de champs HIR vivantes pendant emit_body sont interdites » devient un nouveau watchdog (cf. Section H).
-
-### F.7 Centralisation des messages d'erreur
-
-Vérifié : la convention `axle_codegen::error::msg::*` et `SemanticError::*` est bien respectée. Aucun `format!(...)` inline détecté dans les call-sites de diagnostic (les watchdogs `check_no_format_in_diag.sh`, `check_no_debug_format_in_diag.sh` passent).
-
-**Action** : ajouter au catalogue les nouveaux codes E0710-E0713 (cf. G.6) — fichier `axle_sema/src/error/msg/unsupported.rs`.
-
-### F.8 Suppression du dossier `loops/auto_hint/`
-
-C'est le refactor à plus fort impact LOC : **~700 LOC supprimées** côté codegen, **~600 LOC ajoutées** côté sema dans `analysis/loop_unroll/`. Net : –100 LOC + sortie d'une zone interdite par le contrat « codegen sans walk ».
-
-Détail du déplacement :
-
-```
-SUPPRIMÉ : axle_codegen/src/hir_codegen/loops/auto_hint/
-   ├── mod.rs              23  LOC
-   ├── nested.rs           44  LOC
-   ├── random_access.rs   229  LOC
-   ├── small_unroll.rs     30  LOC
-   └── strided.rs         373  LOC
-                          ─────
-                          699  LOC
-
-CRÉÉ   : axle_sema/src/hir_builder/analysis/loop_unroll/
-   ├── mod.rs              ~80 LOC (entry: run(program))
-   ├── nested.rs           ~40 LOC (logique préservée — devient analyse pure)
-   ├── small_unroll.rs     ~30 LOC
-   ├── random_access.rs   ~200 LOC (le HashSet machinery devient locale)
-   ├── strided.rs         ~250 LOC (le classifier devient privée à l'analyse)
-   ├── decide.rs           ~60 LOC (combinateur final → LoopUnrollDirective)
-   └── tests.rs           ~150 LOC (tests reproduits avec le bon trigger)
-                          ─────
-                          ~810 LOC
-```
-
-Net : +100 LOC en sema, –700 en codegen, mais surtout : la responsabilité passe au bon étage.
-
-### F.9 Suppression du dossier `loops/auto_hint/` — note d'invariant
-
-Le watchdog `check_no_hir_visit_in_codegen.sh` cherche `HirVisit` / `HirVisitMut` (imports + impls). Les walkers ad-hoc style `walk_expr_children` dans `loops/auto_hint/random_access.rs` **contournent la regex** (pas de mention `HirVisit`). Avec leur suppression, la dette implicite disparaît ; et **le nouveau watchdog H.1** (Section H) ferme cette porte définitivement.
 
 ---
 
@@ -2113,170 +1886,6 @@ G.16 — Activer watchdogs CI              (1 commit, fail-fast)
 ```
 
 Total : ~24 commits étalés sur autant de revues, chacun indépendamment testable.
-
----
-
-## H. Garde-fous CI à ajouter
-
-Les watchdogs déjà en place fonctionnent. Cette section décrit **les ajouts** pour empêcher la régression des nouveaux invariants.
-
-### H.1 `tools/check_no_hir_walker_in_codegen.sh` — extension du watchdog HirVisit
-
-**Cible** : interdire toute **fonction qui prend `&HirExpr` / `&HirBlock` / `&HirStmt` et retourne `bool` / `Option<…>` / `u64` / `u32`** dans `axle_codegen/src` hors test, tools déclarés, et helpers passthrough.
-
-```bash
-#!/usr/bin/env bash
-# Reject HIR-walkers in axle_codegen production code.
-#
-# Beyond the HirVisit/HirVisitMut import check, this script catches
-# the ad-hoc walkers (`walk_*_children`, `fn collect_*`, `fn analyse_*`,
-# `fn classify_*`) that contour the existing watchdog by hand-rolling
-# the walk machinery.
-#
-# Pattern matched : `fn name(... &HirExpr ... ) -> {bool|Option|u64|u32|usize}`
-#                   `fn name(... &HirBlock ... ) -> {bool|Option|u64|u32|usize}`
-#                   `fn name(... &HirStmt ... ) -> {bool|Option|u64|u32|usize}`
-#                   any `fn walk_*_children`, `fn collect_*_into`, …
-#
-# Tolerated locations :
-#   * `#[cfg(test)]` modules
-#   * top-level `tests/` directories
-#   * `expr/dispatcher.rs`, `stmt/dispatcher.rs` (canonical dispatchers)
-
-set -uo pipefail
-
-ROOT="${1:-$(pwd)}"
-TARGET_DIR="${ROOT}/crates/axle_codegen/src"
-
-PATTERN_FN_BOOL='fn [a-zA-Z_][a-zA-Z0-9_]*\([^)]*&Hir(Expr|Block|Stmt)[^)]*\) *->'
-PATTERN_WALKER='fn (walk_|collect_|classify_|analyse_)[a-zA-Z_]*'
-
-# … grep + skip dispatcher whitelist + report
-```
-
-### H.2 `tools/check_no_kind_match_outside_dispatcher.sh`
-
-**Cible** : interdire `match &expr.kind` et `matches!(&...kind, …)` hors des fichiers déclarés comme dispatchers.
-
-```bash
-#!/usr/bin/env bash
-# Match on HirExprKind / HirStmtKind / HirCallTarget belongs in
-# a declared dispatcher only. Anywhere else, that's codegen taking
-# a decision based on HIR shape — which is a sema responsibility.
-#
-# Whitelist :
-#   crates/axle_codegen/src/hir_codegen/expr/dispatcher.rs
-#   crates/axle_codegen/src/hir_codegen/stmt/dispatcher.rs
-#   crates/axle_codegen/src/hir_codegen/aggregates/mod.rs    # aggregates dispatcher
-#   crates/axle_codegen/src/hir_codegen/assignment/mod.rs    # lvalue dispatcher
-#   crates/axle_codegen/src/hir_codegen/exceptions/dispatch.rs
-
-PATTERN='match &[a-z][a-zA-Z0-9_]*\.kind\b|matches!\(&[a-z][a-zA-Z0-9_]*\.kind\b'
-# grep with skip on whitelisted files
-```
-
-### H.3 `tools/check_no_state_mirror_in_emit_state.sh`
-
-**Cible** : interdire dans `axle_codegen::ctx::emit_state` tout champ `HashMap<u32, …>` ou `HashSet<u32>` dont la valeur est aussi présente sur `HirLocal` / `HirParameter` / `HirFunction`.
-
-C'est plus délicat à scripter purement (analyse statique nécessaire). Approche pragmatique :
-
-```bash
-# Forbid fields named after a HirLocal / HirParameter / HirFunction
-# field that's already stamped.
-#
-# Maintained ban-list (manual sync) :
-#   nonneg_locals        → HirIndexExpr.idx_signedness / HirLocal.known_nonneg
-#   heap_buf_sizes       → HirLocal.static_buf_count
-#   local_slot_classes   → HirLocal.slot_class
-#   owned_ffi_string_locals → HirLocal.owns_ffi_string
-#
-# Failing match in EmitState::* signals a regression.
-```
-
-### H.4 `tools/check_no_inline_threshold.sh`
-
-**Cible** : interdire les constantes magiques de seuils compilateur hors de `axle_common::limits`.
-
-```bash
-# Reject local `const FOO_THRESHOLD: ... = ...;`, `const MAX_BYTES: ... = ...;`
-# patterns in crates/axle_codegen and crates/axle_sema, except in :
-#   crates/axle_common/src/limits.rs (canonical home)
-```
-
-### H.5 Watchdog comportemental — assert post-sema des champs stampés
-
-Ajouter à `HirProgram::assert_well_formed()` (déjà appelé en debug_assertions) une vérification que **tous** les champs stampés sont renseignés à des valeurs non-default-sentinel après sema. Ex :
-
-```rust
-#[cfg(debug_assertions)]
-pub fn assert_all_strategies_stamped(&self) {
-    for f in &self.functions {
-        visit_exprs(&f.body, |e| {
-            match &e.kind {
-                HirExprKind::HeapAlloc(a) => {
-                    assert!(a.strategy != HirAllocStrategy::default(),
-                        "heap alloc strategy not stamped at {:?}", e.span);
-                }
-                HirExprKind::MallocArray(m) => {
-                    assert!(m.runtime_check.is_decided(),
-                        "malloc runtime_check not decided at {:?}", e.span);
-                }
-                HirExprKind::Index(i) => {
-                    assert!(i.idx_signedness.is_decided(),
-                        "index_signedness not decided at {:?}", e.span);
-                }
-                HirExprKind::ArithBinary(b) => {
-                    assert!(!matches!(b.unified_ty, HirType::Unresolved),
-                        "arith unified_ty not set at {:?}", e.span);
-                }
-                _ => {}
-            }
-        });
-        visit_stmts(&f.body, |s| {
-            match &s.kind {
-                HirStmtKind::ArrayFill(f) => {
-                    assert!(f.lower_mode.is_decided(),
-                        "ArrayFill lower_mode not stamped at {:?}", s.span);
-                }
-                HirStmtKind::ArrayCopy(c) => {
-                    assert!(c.lower_mode.is_decided(),
-                        "ArrayCopy lower_mode not stamped at {:?}", s.span);
-                }
-                HirStmtKind::ForOf(f) => {
-                    // unroll_directive a un default sain (Inherit), pas besoin
-                }
-                HirStmtKind::Throw(t) => {
-                    // thrown_class peut être None pour throw of non-class
-                }
-                _ => {}
-            }
-        });
-    }
-}
-```
-
-### H.6 Synthèse des watchdogs
-
-| Script | Cible | Existant ? |
-|---|---|---|
-| `check_no_hir_visit_in_codegen.sh` | imports/impls HirVisit | ✓ existant |
-| `check_no_hir_walker_in_codegen.sh` | fonctions ad-hoc qui walk HIR | **NEW H.1** |
-| `check_no_kind_match_outside_dispatcher.sh` | `match &expr.kind` | **NEW H.2** |
-| `check_no_state_mirror_in_emit_state.sh` | mirror de champs HIR dans EmitState | **NEW H.3** |
-| `check_no_inline_threshold.sh` | seuils numériques locaux | **NEW H.4** |
-| `check_layers.sh` | L1-L4 architectural | ✓ existant |
-| `check_file_lengths.sh` | 450 LOC max | ✓ existant |
-| `check_no_inline_abi_symbol.sh` | symboles ABI inline | ✓ existant |
-| `check_no_inline_ll_label.sh` | labels LLVM inline | ✓ existant |
-| `check_no_debug_format_in_diag.sh` | `{:?}` dans diag | ✓ existant |
-| `check_no_format_in_diag.sh` | multi-line format dans diag | ✓ existant |
-| `check_no_dummy_span.sh` | `Span::dummy()` hors test | ✓ existant |
-| `check_no_handwritten_hir_function_literal.sh` | reset des analyses-stampées dans default | ✓ existant |
-| `check_no_unwrap.sh` | unwrap en prod | ✓ existant |
-| `check_no_typeid_zero.sh` | sentinel TypeId(0) | ✓ existant |
-| `check_static_fn_dispatch.sh` | dummy `self` static-call | ✓ existant |
-| `check_unsupported_in_codegen.sh` | `Unsupported` non-sema-claimed | ✓ existant |
 
 ---
 

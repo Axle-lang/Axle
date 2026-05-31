@@ -1,12 +1,13 @@
 # Collections
 
 `std/collections` ships three generic containers — `ArrayList<T>`,
-`HashMap<K, V>`, `HashSet<T>`. `ArrayList` and `HashSet` are backed
-by Rust's `Vec` / `HashSet` through the FFI handle registry ;
-`HashMap` is a pure-Axle SwissTable with SIMD-i8x16 group probing
-(same algorithm as `hashbrown` / Abseil). The four monomorphisation
-dimensions are `i32` / `i64` / `f64` / `string` ; user classes
-collapse to `i32` handles at the runtime ABI.
+`HashMap<K, V>`, `HashSet<T>`. `ArrayList` is a dynamic array,
+`HashSet` a hash-backed set, and `HashMap` an open-addressing hash
+table tuned for fast lookups. Each container is specialised over four
+element representations — `i32` / `i64` / `f64` / `string` ; values
+of a user class type all share the `i32` representation, so they
+reuse the same compiled container methods while the compiler keeps
+their source-level types distinct.
 
 ## `ArrayList<T>` — dynamic array
 
@@ -150,8 +151,8 @@ API surface :
 ### Avoiding `NoSuchElementException` on lookup
 
 `getOrDefault(key, default)` is the idiomatic miss-tolerant lookup —
-one SwissTable probe per call, no exception machinery on the miss
-path :
+a single hash-table probe per call, with no exception machinery on
+the miss path :
 
 ```axle
 fn lookup(map : HashMap<string, i32>, key : string) : i32 {
@@ -159,7 +160,7 @@ fn lookup(map : HashMap<string, i32>, key : string) : i32 {
 }
 ```
 
-The `containsKey` + `get` pair (or the `try { get(k) } catch (…)`
+The `containsKey` + `get` pair (or the `try { get(k) } catch e : … `
 form) is the alternative if you need to distinguish "absent" from
 "present but maps to the sentinel value" :
 
@@ -174,7 +175,7 @@ fn lookupOrError(map : HashMap<string, i32>, key : string) : i32
 }
 ```
 
-Note the guard is two SwissTable probes per hit ; reach for it only
+Note the guard is two hash-table probes per hit ; reach for it only
 when the sentinel-vs-absent distinction matters.
 
 ### Counting word frequencies
@@ -267,7 +268,8 @@ order.
 
 ## Collections of user classes
 
-User class types are passed as `i32` handles at the runtime ABI :
+A collection of a user class type stores each element as a reference
+to the instance :
 
 ```axle
 class Task {

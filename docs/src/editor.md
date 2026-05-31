@@ -33,7 +33,7 @@ shows the server state:
 
 | Feature | What it does |
 |---|---|
-| **Semantic highlighting** | Per-identifier colouring driven by the language server. `print("hi")` colours only `print`, never the parens or the string argument. Classes, interfaces, enums, enum members and namespaces each get their own scope so the theme can colour them distinctly. |
+| **Semantic highlighting** | Per-identifier colouring driven by the language server. In `Console.println("hi")` it colours the `Console` namespace and the `println` method, never the parens or the string argument. Classes, interfaces, enums, enum members and namespaces each get their own scope so the theme can colour them distinctly. |
 | **Contextual completion** | After `.` you only see fields and methods of the receiver type. After `::` you see enum variants or module exports. After `use std::` you walk the stdlib path tree. In a type position (`let x : `, `fn f(x : `) you only see types — never statement keywords like `if` or `let`. |
 | **Hover** | The expression's type plus a kind classification (`local binding`, `parameter`, `call — fn name`, `arithmetic expression`, …). |
 | **Goto definition** | Lands on the declaration head — `class Foo`, `fn bar`, the original `let x = …` for a local, the `Variant` in an enum declaration. |
@@ -41,11 +41,11 @@ shows the server state:
 | **Rename** | Locals, parameters, and free functions across the current file. |
 | **Document outline** | Tree of every class, struct, interface, enum, and free function in the current file — navigable through `Outline:` view and `Ctrl+Shift+O`. |
 | **Workspace symbols** | Cross-file fuzzy search via `Ctrl+T`. |
-| **Inline diagnostics** | Lex / parse / sema errors with hint lines. Each error keeps its catalogue code (`E0014`, `E0511`, …) so you can cross-reference [Reading compiler errors](./language/errors.md). |
+| **Inline diagnostics** | Lexing, parsing, and semantic errors with hint lines. Each error keeps its catalogue code (`E0014`, `E0511`, …) so you can cross-reference [Reading compiler errors](./language/errors.md). |
 | **Signature help** | The current call's parameter list, shown as you type the arguments. |
 | **Code actions** | Quick-fix lightbulbs for the most common errors (e.g. "did you mean `printin`?" on `E0002`). |
 | **Inlay hints** | Inferred types beside `let` bindings without an explicit type annotation. Toggle them off with `axle.inlayHints.enable` if you find them noisy. |
-| **Snippets** | `fn main`, `class`, `try / catch`, `defer`, `spawn` / `await`, `@vectorize`, `native fn`, struct literal, lambda, multi-arm `match`, generic class / function, doc-comment template, … |
+| **Snippets** | `fn main`, `class`, `try / catch`, `defer`, `spawn` / `await`, `@vectorize`, `native fn`, struct literal, multi-arm `match`, generic class / function, doc-comment template, … |
 | **Tasks** | `axle: build`, `axle: run`, `axle: check`, `axle: bench` are surfaced under "Tasks: Run Task". `Ctrl+Shift+B` runs `axle build ${file}` by default. |
 
 ### Settings
@@ -144,10 +144,9 @@ Type the prefix and hit Tab. The most-used ones:
 | `if` / `ife` | `if (cond) { … }` / `if … else …` |
 | `for` | `for (i of 0..n) { … }` |
 | `match` / `matchm` | Two-arm / multi-arm `match` |
-| `try` | `try { … } catch (Exception e) { … }` |
+| `try` | `try { … } catch e : Exception { … }` |
 | `defer` | `defer cleanup();` |
 | `spawn` | `Future<T>` spawn + await pair |
-| `lam` / `lamb` | Expression / block-body lambda |
 | `doc` | Doc-comment skeleton |
 | `native` | `@link_name(…)` + `native fn` |
 | `use` | `use std::…;` |

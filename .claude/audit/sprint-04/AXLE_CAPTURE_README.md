@@ -16,7 +16,7 @@ purpose. No overlap.
 |---|---|
 | `f()` (where `f` is declared `throws E`) | Value if OK ; the exception propagates implicitly otherwise |
 | `f()!` | `Result<T, E>` value — capture, manipulate with stdlib methods |
-| `try { ... } catch (X) { ... }` | Multi-statement block with type-branched handlers |
+| `try { ... } catch e : X { ... }` | Multi-statement block with type-branched handlers |
 
 The signature side stays Java-style :
 
@@ -88,7 +88,7 @@ fn fixed(s : string) : i32 {
 The compiler **forbids silent ignore**. Every throwing call must be :
 - Propagated (enclosing `throws` matches), or
 - Captured by `!` (yielding a Result), or
-- Handled by `try { } catch (X) { }` statement.
+- Handled by `try { } catch e : X { }` statement.
 
 ### Useless capture
 
@@ -208,7 +208,7 @@ let port = parseI32(getEnv("PORT"))!.unwrapOr(8080);
 
 ```axle
 let timeout = parseI32(v)!.unwrapOrElse(|e| {
-    throw new ParseException("bad timeout `" + v + "`: " + e.message, lineNo);
+    throw ParseException("bad timeout `" + v + "`: " + e.message, lineNo);
 });
 ```
 
@@ -241,15 +241,15 @@ fn handleRequest(req : Request) : Response throws ServerException {
 }
 ```
 
-### Java-style multi-branch (unchanged)
+### Multi-branch (unchanged)
 
 ```axle
 try {
     let n = parse(input);
     use(n);
-} catch (ParseException e) {
+} catch e : ParseException {
     log("parse: " + e.message);
-} catch (IOException e) {
+} catch e : IOException {
     log("io: " + e.message);
 }
 ```
@@ -467,7 +467,7 @@ impl Result<T, E> {
     fn unwrap() : T throws RuntimeException {
         match this {
             Ok(v)  => return v,
-            Err(_) => throw new RuntimeException("unwrap on Err"),
+            Err(_) => throw RuntimeException("unwrap on Err"),
         }
     }
 
@@ -604,7 +604,7 @@ Phase 1 ships without lambdas. Methods using closures (`map`, `andThen`,
 - [ ] Compiler rejects throwing call without `!` in non-throwing
   function (E0xxx)
 - [ ] W01xx emitted on capture of non-throwing expression
-- [ ] Java-style `try { } catch (X) { }` statement unchanged
+- [ ] `try { } catch e : X { }` statement unchanged
 - [ ] All cross-pass invariants (`try_catch_basic`, `try_catch_caught`,
   `try_catch_function_throw`) still pass
 - [ ] `stdlib_meta.bin` updated with `Result` and `Option` types (bump
@@ -636,7 +636,7 @@ Phase 1 ships without lambdas. Methods using closures (`map`, `andThen`,
 | §14.4 `escape::promote_stack_allocations` | Result slots may be promoted ; revisit escape rules |
 | §14.5 `HirVisitMut` exhaustiveness | New `HirExprKind::Capture` and `HirType::Result/Option` — extend walkers |
 | §14.7 `build.rs` stdlib mangling | New `Result_*` / `Option_*` symbols added naturally |
-| §14.8 no panic outside tests | `Result.unwrap()` uses `throw new RuntimeException(...)`, not `panic!()` |
+| §14.8 no panic outside tests | `Result.unwrap()` uses `throw RuntimeException(...)`, not `panic!()` |
 
 All additive. No existing invariant violated.
 

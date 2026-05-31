@@ -32,7 +32,7 @@ The FFI mangling keys on the **trailing path segment alone**, so the symbol shap
 
 ## Sema enforcement
 
-- `throw new X(...)` requires `X` to descend from `Exception` (E0001 with hint when not). Bare classes are rejected.
+- `throw X(...)` requires `X` to descend from `Exception` (E0001 with hint when not). Bare classes are rejected.
 - Checked exceptions (`IOException` / `ParseException` / `InterruptedException` / `TimeoutException` families) require an enclosing `throws` clause or `catch`; the `RuntimeException` family and bare unchecked classes propagate silently (E0005).
 - `resolve_type` lazy-synthesises stdlib classes referenced by `Named { name }` in `throws` / `catch` / `extends` — no `use` needed for exception types.
 
@@ -105,9 +105,8 @@ Highlights:
 6. `enum HttpMethod` and other enums-with-data — gated on enum lowering.
 7. `class Instant` / `class Duration` / `ZonedDateTime` — free-fn form covers the basics today.
 8. Throwing-i32-return on static methods (`InetAddress.getByName` etc.) — worked around with non-throwing variants + handle 0 sentinel.
-9. Constructor inheritance — empty subclasses inherit field layouts (S1-13), but subclasses needing a ctor must declare one and assign inherited fields explicitly.
-10. Subclass `catch` dispatch — codegen matches class ids exactly; `catch (Exception e)` only catches static `Exception`. Gated on RTTI / landing-pad work (Priority 1).
-11. `sysinfo::totalMemory` / `availableMemory` — raise `UnsupportedOperationException` (no platform-agnostic syscall path without a sysinfo crate dep).
+9. Constructor inheritance — empty subclasses inherit field layouts, but subclasses needing a ctor must declare one and assign inherited fields explicitly.
+10. `sysinfo::totalMemory` / `availableMemory` — raise `UnsupportedOperationException` (no platform-agnostic syscall path without a sysinfo crate dep).
 
 ## See also
 

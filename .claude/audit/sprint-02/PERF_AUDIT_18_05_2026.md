@@ -20,20 +20,20 @@ standard (`mem2reg`, `SROA`, `GVN`, `LICM`, `LoopVectorize`,
 
 | Impact | Nombre |
 |---|---|
-| Élevé | 17 |
-| Moyen | 18 |
-| Faible | 8 |
-| **Total** | **43** |
+| Élevé | 13 |
+| Moyen | 15 |
+| Faible | 6 |
+| **Total** | **34** |
 
 ### Modules les plus concernés
 
 | Module | Opportunités |
 |---|---|
-| `axle_codegen::hir_codegen::optimization` | 14 (catalogue runtime_attrs incomplet, `align_md` mort, `branch_weights` sous-utilisé, TBAA plat, `dereferenceable` absent, …) |
-| `axle_codegen::hir_codegen::functions::declare` | 3 (linkage, calling convention, attributs purity) |
+| `axle_codegen::hir_codegen::optimization` | 10 (catalogue runtime_attrs incomplet, TBAA plat, `dereferenceable` absent, `nocapture` absent, …) |
+| `axle_codegen::hir_codegen::functions::declare` | 1 (calling convention) |
 | `axle_codegen::hir_codegen::alloc` | 6 (struct/tuple init pattern, arena slow-path attrs, branch weight arena fast/slow, memset conditionnel, returned-noalias des allocateurs) |
 | `axle_codegen::hir_codegen::expr` | 4 (post-call check casse TCO, `as_ptr_or_spill`, `unit_placeholder`) |
-| `axle_codegen::hir_codegen::loops` | 3 (LoopContinuation profile, update_bb gratuit, sext/zext induction) |
+| `axle_codegen::hir_codegen::loops` | 2 (update_bb gratuit, sext/zext induction) |
 | `axle_codegen::hir_codegen::mem` | 3 (struct_init, tuple_init, field load TBAA store-side) |
 | `axle_runtime::refcount` | 2 (`AcqRel` au lieu de `Relaxed`, signature i32 inutile) |
 | `axle_runtime::arena` | 2 (slow-path FP non `cold`, `with_state` non-inlinable côté Rust) |
@@ -44,12 +44,10 @@ standard (`mem2reg`, `SROA`, `GVN`, `LICM`, `LoopVectorize`,
 
 ### Gains attendus globaux
 
-- **Tout programme** : passer les fonctions utilisateur en `Linkage::Internal` (au lieu de `External` actuellement) déverrouille IPO/IPSCCP/inlining inter-procédural à partir de -O1. Sur un bench style `arena_micro` (helper `one_step` appelé 5 M fois) c'est l'écart entre une vraie inline et un call à chaque tour.
-- **Hot loops** : compléter le catalogue `runtime_attrs` (`axle_arena_alloc_slow`, `axle_shared_alloc`, `axle_refcount_increment/decrement`, `axle_arena_reset`, `axle_now`, `axle_native_throw`, `axle_panic_msg` `noreturn`, …) permet à LLVM de faire CSE/LICM autour de ces calls. Sur `arena_micro`, élimine ~50 % des reloads de globals dans la boucle chaude.
+- **Hot loops** : compléter le catalogue `runtime_attrs` pour les symboles encore manquants (`axle_arena_allocate`, `axle_arena_reset`, `axle_refcount_increment/decrement`, `axle_now`, `axle_mutex_*`, `axle_exit` `noreturn`, …) permet à LLVM de faire CSE/LICM autour de ces calls. Sur `arena_micro`, élimine ~50 % des reloads de globals dans la boucle chaude.
 - **Refcount** : passer l'increment de `Ordering::AcqRel` à `Ordering::Relaxed` retire un barrier sur ARM64 (gratuit sur x86 mais le compilateur Rust signale le conservatisme).
 - **TCO** : déplacer la post-call exception check / l'arena reset *avant* le call quand le call est en position de queue (ou émettre `musttail` sur les non-throwing) débloque l'élimination du frame pour les helpers récursifs.
 - **`struct_init` / `tuple_init`** : remplacer le `alloca + memset + N×store + load` par une chaîne d'`insertvalue` retire le coût SROA à -O1 et matérialise une vraie SSA value à -O0 (bench arena_micro, mandelbrot reduction passes).
-- **Boucles `for-of-range`** : attacher `BranchProfile::LoopContinuation` ré-équilibre la prédiction côté backend. Mandelbrot a 4 boucles imbriquées, chaque branch.weight manquant pousse simplifycfg vers une mauvaise mise en page.
 - **TBAA struct-fields** : aujourd'hui tous les pointeurs sont `axle_ptr`. Deux loads `obj1.x` / `obj2.x` ne peuvent pas être prouvés non-aliasés → bloque toute vectorisation sur les structures AoS.
 - **DCE/const-propagation HIR** : `t.const_propagate = false` et `t.cse = false`. Aujourd'hui LLVM doit tout retrouver depuis l'IR produit, alors qu'on a l'info au niveau HIR.
 
@@ -332,13 +330,11 @@ forme value.
 - **Localisation Rust** :
   - `crates/axle_codegen/src/hir_codegen/optimization/runtime_attrs.rs:51-160` (`CATALOG`)
   - `crates/axle_common/src/abi.rs:672-712` (symbol names manquants au catalogue)
-- **Pattern actuel** : le catalogue couvre uniquement `MALLOC`, `CALLOC`, `FREE`, `HUGE_ALLOC`, `HUGE_CALLOC`, `HAS_EXCEPTION`, `CURRENT_EXCEPTION`, `CURRENT_EXCEPTION_CLASS_ID`, `TAKE_EXCEPTION`, `UNHANDLED_EXCEPTION`.
-- **Symboles manquants** :
-  - `ARENA_ALLOC_SLOW` (`axle_arena_alloc_slow`) → devrait porter `nounwind + nofree + willreturn + returns_noalias`
-  - `ARENA_ALLOCATE` (`axle_arena_allocate`) → idem
+- **Pattern actuel** : le catalogue couvre déjà `MALLOC`, `CALLOC`, `FREE`, `HUGE_ALLOC`, `HUGE_CALLOC`, `HAS_EXCEPTION`, `CURRENT_EXCEPTION`, `CURRENT_EXCEPTION_CLASS_ID`, `TAKE_EXCEPTION`, `UNHANDLED_EXCEPTION`, **et désormais** `ARENA_ALLOC_SLOW`, `SHARED_ALLOC`, `HUGE_*`, `THROW`, `NATIVE_THROW`, `PANIC_MSG` (ces derniers ne sont plus à ajouter).
+- **Symboles encore manquants** :
+  - `ARENA_ALLOCATE` (`axle_arena_allocate`) → `nounwind + nofree + willreturn + returns_noalias`
   - `ARENA_RESET` (`axle_arena_reset`) → `nounwind + willreturn` (`nofree=false` car libère)
   - `ARENA_FREE_ALL` (`axle_arena_free_all`) → `nounwind + willreturn`
-  - `SHARED_ALLOC` (`axle_shared_alloc`) → `nounwind + nofree + willreturn + returns_noalias`
   - `SHARED_FREE` (`axle_shared_free`) → `nounwind + willreturn`
   - `REFCOUNT_INCREMENT` (`axle_refcount_increment`) → `nounwind + nofree + willreturn`
   - `REFCOUNT_DECREMENT` (`axle_refcount_decrement`) → `nounwind + willreturn` (peut décider de free)
@@ -346,8 +342,6 @@ forme value.
   - `NOW` (`__axle_now`) → `nounwind + nofree + nosync + willreturn` (pure-ish)
   - `SLEEP` → `nounwind + nofree` (pas willreturn — peut bloquer, mais retourne toujours)
   - `EXIT` → `nounwind + noreturn`
-  - `PANIC_MSG` → `nounwind + noreturn`
-  - `NATIVE_THROW` → `nounwind + willreturn` (la sémantique polling-model fait que `__axle_throw` retourne)
   - `REGISTER_EXCEPTION_CLASS` → `nounwind + nofree + willreturn`
   - `RAW_ALLOC` → `nounwind + nofree + willreturn + returns_noalias`
   - `RAW_FREE` → `nounwind + willreturn`
@@ -366,68 +360,6 @@ forme value.
 - **Pourquoi LLVM ne fait pas le travail** : sans attributs, LLVM doit supposer le worst case (peut throw, peut free, peut sync, peut ne pas terminer). Bloque CSE/LICM autour de tout call runtime, force unwind tables.
 - **Correction proposée** : étendre le `CATALOG` dans `runtime_attrs.rs`. Pour `returns_noalias`, l'API `apply_set` doit attacher `RET_NOALIAS` (déjà fait). Pour les flags qui n'existent pas encore (`cold` sur les paths d'erreur), étendre `RuntimeAttrSet` avec `cold: bool` et stamper `attr::names::FN_COLD`.
 - **Gain attendu** : élimine ~30 % des reloads après runtime calls dans les boucles chaudes. Sur la dispatch chain post-call (`OPT-007`), un `memory(read)` sur `axle_has_exception` permettrait à GVN/EarlyCSE de fold 2-3 polls successifs.
-
----
-
-### OPT-003 — `memory(read)` non émis sur `axle_has_exception`
-
-- **Impact** : Élevé
-- **Catégorie** : attribut de fonction (`memory(read)` / legacy `readonly`)
-- **Localisation Rust** :
-  - `crates/axle_codegen/src/hir_codegen/optimization/runtime_attrs.rs:13-14` ("inkwell 0.9 doesn't expose the typed builder" — note datée, le crate est désormais en 0.9)
-- **Pattern actuel** :
-
-  ```llvm
-  %has1 = call i1 @axle_has_exception()           ; nounwind seulement
-  br i1 %has1, ...
-  ; ... call user code ...
-  %has2 = call i1 @axle_has_exception()           ; LLVM doit re-call
-  ```
-
-- **Pattern optimal** :
-
-  ```llvm
-  declare i1 @axle_has_exception() nounwind willreturn memory(read)
-  ```
-
-  → GVN/EarlyCSE peuvent fold deux polls successifs séparés uniquement par du code memory-safe.
-
-- **Pourquoi LLVM ne fait pas le travail** : sans `memory(read)`, le call est considéré comme pouvant tout écrire.
-- **Correction proposée** : ajouter `memory_read: bool` dans `RuntimeAttrSet` ; émission via `attr::api::add_fn_string(context, fn_val, "memory", "read")` (LLVM accepte le typed attribute via la text-form si inkwell ne l'expose pas en typed). Alternative : utiliser le legacy `readonly` attr via `attr::names::FN_READONLY` qui est strictement équivalent à `memory(read)` pour les helpers thread-local read-only.
-- **Gain attendu** : sur des séquences `call A; check; call B; check; call C; check`, économise 2 des 3 checks (`%has2`, `%has3` foldés sur `%has1` si A/B/C non-throwing — combiné à OPT-007 c'est l'élimination totale). En boucle, le check sort en LICM.
-
----
-
-### OPT-004 — Linkage `External` au lieu de `Internal` pour les fonctions utilisateur
-
-- **Impact** : Élevé
-- **Catégorie** : calling convention / linkage
-- **Localisation Rust** :
-  - `crates/axle_codegen/src/hir_codegen/functions/declare.rs:26-31`
-- **Pattern actuel** : le commentaire dit « Linkage stays at LLVM's default (External) » et justifie en disant que c'est pour la stdlib. Mais ce module traite **toutes** les fonctions, stdlib **et** user. La conséquence : `helper`, `one_step`, `compute`, etc., sont tous émis avec linkage externe.
-- **Pattern optimal** :
-
-  ```rust
-  let llvm_fn = cg.mcg.module.add_function(&f.name, fn_ty, None);
-  // Sauf si la fonction est exportée (main, native FFI, externs), Internal.
-  if !is_externally_visible(f) {
-      llvm_fn.set_linkage(Linkage::Internal);
-  }
-  ```
-
-  où `is_externally_visible` retourne `true` pour :
-  - `f.name == "main"` ou `f.name == fn_name::MAIN`
-  - `f.is_native` (FFI export)
-  - éventuellement un futur attribut `@export`
-- **Pourquoi LLVM ne fait pas le travail** : `External` est une promesse au linker que d'autres TU peuvent référencer la fonction → LLVM ne peut pas DCE même les fonctions inutilisées et bride l'IPO (IPSCCP, ArgPromotion, FunctionAttrs).
-- **Gain attendu** :
-  - DCE inter-fonctions activé (le linker drop le code mort mais LLVM peut aussi l'éviter en amont).
-  - `Function Attrs` pass infère plus d'attributs (`norecurse`, `readonly`, etc.) sur les fonctions internal-only.
-  - `IPSCCP` propage les constants des args dans la définition.
-  - `ArgPromotion` peut transformer un pointer-arg en value-arg quand toutes les call sites passent un pointeur vers un local.
-  - `AlwaysInliner` / `Inliner` sont moins frileux car la définition n'a pas à survivre.
-
-La doc `.claude/docs/codegen/optimization/overview.md:36` affirme déjà cette politique (« User functions get `Linkage::Internal` by default ») — donc c'est une **dérive entre la doc et le code**.
 
 ---
 
@@ -466,29 +398,6 @@ La doc `.claude/docs/codegen/optimization/overview.md:36` affirme déjà cette p
 **Test de non-régression** : aucun test ne doit observer un ordering
 particulier ; le test `increment_and_decrement` (ligne 203-211) reste
 valide. À conserver : `null_ptr_is_safe`, `zero_size_returns_null`.
-
----
-
-### OPT-006 — Branch weight manquant sur les boucles `for-of-range`
-
-- **Impact** : Élevé
-- **Catégorie** : metadata LLVM (`!prof`)
-- **Localisation Rust** :
-  - `crates/axle_codegen/src/hir_codegen/loops/range.rs:247-256` (`emit_range_compare`)
-- **Pattern actuel** : `build_conditional_branch(cond, body_bb, exit_bb)` n'attache pas `BranchProfile::LoopContinuation`. Le profil existe dans `branch_weights.rs:33-37` mais n'est utilisé nulle part.
-- **Pattern optimal** :
-
-  ```rust
-  let br = cg.mcg.builder.build_conditional_branch(cond, body_bb, exit_bb)?;
-  branch_weights::attach(cg.context, br, BranchProfile::LoopContinuation);
-  ```
-
-- **Pourquoi LLVM ne fait pas le travail** : LLVM's branch probability analysis a une heuristique "back-edge → 80 % taken" mais elle ne s'applique qu'après LoopRotate, et plus tard que MachineBlockPlacement aurait besoin pour les loops `for-of` non rotés (à -O0/-O1).
-- **Gain attendu** : place le body en fall-through du header, exit en bloc séparé. Sur Mandelbrot (4 boucles imbriquées) supprime ~3 % de mispredictions au backend.
-
-→ Même chose pour `while` (vérifier `loops/mod.rs` — le builder
-général). Et pour `if (p != null) { ... }` après narrowing,
-attacher `BranchProfile::NullCheck`.
 
 ---
 
@@ -688,136 +597,15 @@ attacher `BranchProfile::NullCheck`.
 
 ---
 
-### OPT-013 — `noundef` manquant sur les params scalaires
+### OPT-014 — `inline_decision::decide` : accessor pas encore `Always`
 
-- **Impact** : Faible-Moyen
-- **Catégorie** : attribut paramètre
-- **Localisation Rust** :
-  - `crates/axle_codegen/src/hir_codegen/optimization/param_attrs/nullness.rs:33-37`
-- **Pattern actuel** :
-
-  ```rust
-  if is_ptr && p.abi_attrs.nonnull { ... }
-  if p.abi_attrs.noundef { ... }
-  ```
-
-  `noundef` est émis seulement si `p.abi_attrs.noundef` est `true`. À regarder si sema le pose pour les params scalaires (i32, i64, f64, bool) → ils le sont sémantiquement (Axle n'a pas d'`undef` source).
-- **Pattern optimal** : sema stamper `noundef = true` sur **tous** les params scalaires + tous les pointer-types non-`Nullable`. Codegen lit, transcrit.
-- **Localisation sema** : `crates/axle_sema/src/hir_builder/analysis/param_abi_attrs.rs` — à vérifier que la classification couvre tous les scalaires.
-- **Gain attendu** : LLVM peut prouver que les comparaisons / opérations sur ces params ne produisent pas `undef`/`poison` — débloque InstCombine et libère plus de folds.
-
----
-
-### OPT-014 — `inline_decision::decide` ultra-restrictif
-
-- **Impact** : Moyen
+- **Impact** : Faible (résidu)
 - **Catégorie** : inlining
 - **Localisation Rust** :
-  - `crates/axle_sema/src/hir_builder/analysis/inline_decision.rs:32-37`
-- **Pattern actuel** : seul un `fn() { return <pure_arith_leaf>; }` qualifie pour `InlineHint::Always`. Cela exclut :
-  - les setters/getters à plusieurs stmts : `fn set_x(this, v) { this.x = v; }`
-  - les wrappers à un return + une assignation : `fn foo() { let r = bar(); return r; }`
-  - les méthodes accesseurs : `fn len(this) : i32 { return this.size; }` (un Field access ≠ pure arith leaf)
-- **Pattern optimal** : élargir la définition de "trivial":
-  - corps = 1 stmt `Return(Some(expr))` où `expr` est `Local | Param | Literal | Field | Index | ArithLeaf | BitLeaf | CmpLeaf | this_field`
-  - corps = 1 stmt `Expression(Assign(_, leaf))` suivi de `Return(()` ou retour implicite
-  - taille `body_stmt_count` ≤ 3 et pas de boucle / try / spawn → `Hint`
-- **Pourquoi LLVM ne fait pas le travail** : `Inliner` à -O1/-O2 fait le travail mais à -O0 / debug builds aucun inlining n'a lieu. Et au final l'`inlinehint` augmente le threshold du cost model à -O1 pour des fonctions qu'il rejette par défaut.
-- **Correction proposée** :
-
-  ```rust
-  pub fn decide(f: &HirFunction) -> InlineHint {
-      if is_trivial_arith_return(f) { return InlineHint::Always; }
-      if is_trivial_accessor(f)     { return InlineHint::Always; }  // Field / Index leaf
-      if is_short_helper(f)         { return InlineHint::Hint; }    // <=3 stmts, pas de loop/try
-      InlineHint::None
-  }
-  ```
-
+  - `crates/axle_sema/src/hir_builder/analysis/inline_decision.rs`
+- **Fait** : `decide` est désormais 3-tier (`Always` / `Hint` / `None`), avec les wrappers (1 return + 1 assignation) et les branch-return courts couverts.
+- **Reste ouvert** : les méthodes accesseurs `fn len(this) : i32 { return this.size; }` (un Field/Index leaf) ne qualifient toujours pas pour `InlineHint::Always`. Élargir le critère `is_trivial_*` pour qu'un corps = 1 stmt `Return(Some(Field | Index | this_field))` soit promu à `Always`.
 - **Gain attendu** : à -O0, les accessors (`obj.size()`, `obj.x`, `arr.get(i)`) deviennent vraiment inline → vu sur `arraylist_intensive` qui itère via getters.
-
----
-
-### OPT-015 — Branch weights `NullCheck` jamais utilisés
-
-- **Impact** : Moyen
-- **Catégorie** : metadata LLVM (`!prof`)
-- **Localisation Rust** :
-  - `crates/axle_codegen/src/hir_codegen/mem/field.rs:58-127` (safe_field `obj?.field`)
-  - `crates/axle_codegen/src/hir_codegen/optimization/branch_weights.rs:36-37` (profil défini, jamais consommé)
-- **Pattern actuel** : `if (p != null) { ... }` après narrowing émet un `br` non annoté.
-- **Pattern optimal** :
-
-  ```rust
-  let br = builder.build_conditional_branch(is_null, null_bb, load_bb)?;
-  branch_weights::attach(cg.context, br, BranchProfile::NullCheck);
-  ```
-
-- **Gain attendu** : layout block correct. Sur du code optionnel-narrowing-heavy (parsers, AST walkers), ~2-5 %.
-
----
-
-### OPT-016 — `huge_alloc` non utilisé pour les arrays > 2 MiB
-
-- **Impact** : Élevé (sur les benchs Mandelbrot/nucleotides)
-- **Catégorie** : allocation
-- **Localisation Rust** :
-  - `crates/axle_codegen/src/hir_codegen/mem/malloc_array.rs:35-50`
-  - `crates/axle_common/src/abi.rs:664-669` (constante `HUGE_PAGE_MIN_BYTES = 2 MiB`)
-- **Pattern actuel** : `build_array_malloc(elem_ty, count_v, ...)` route vers `@malloc(N)` LLVM intrinsic. Aucun threshold check.
-- **Pattern optimal** : quand `count` est statiquement connu (`HirExprKind::IntLiteral(n)`) **et** `n * size_of(elem) >= HUGE_PAGE_MIN_BYTES`, router vers `@__axle_runtime_huge_alloc(i64 total_size)` au lieu de `malloc`. La doc `axle_common::abi::symbol::HUGE_ALLOC` (ligne 654-665) décrit exactement ce comportement.
-- **Pourquoi LLVM ne fait pas le travail** : il n'a aucune idée que `__axle_runtime_huge_alloc` existe.
-- **Correction proposée** :
-
-  ```rust
-  fn pick_array_allocator<'ctx>(
-      cg: &mut ProgramCodegen<'ctx, '_>,
-      elem_size: u64,
-      count: &HirExpr,
-  ) -> ArrayAllocator {
-      if let HirExprKind::IntLiteral(n) = &count.kind {
-          let total = (*n as u64).saturating_mul(elem_size);
-          if total >= axle_common::abi::symbol::HUGE_PAGE_MIN_BYTES {
-              return ArrayAllocator::Huge;
-          }
-      }
-      ArrayAllocator::Malloc
-  }
-  ```
-
-  Puis émettre soit `build_array_malloc`, soit un call manuel à `axle_runtime_huge_alloc(total_size_i64)` selon le choix. Idem pour les arrays zero-initialized → `huge_calloc`.
-
-- **Gain attendu** : Mandelbrot alloue `i32[16_000_000]` = 64 Mo. La doc dit ~10000 faults 4K → ~20 faults 2M, gain mesuré sur `intensive.axle`. Idem nucleotides.
-
----
-
-### OPT-017 — `align` metadata non émise (module `align_md` mort)
-
-- **Impact** : Moyen
-- **Catégorie** : metadata LLVM (`!align`)
-- **Localisation Rust** :
-  - `crates/axle_codegen/src/hir_codegen/optimization/align_md.rs:27` (`#[allow(dead_code)]` !)
-- **Pattern actuel** : 0 caller. Le module entier est mort. Le grep confirme : aucun `align_md::attach` ailleurs que dans le commentaire de `mod.rs`.
-- **Pattern optimal** : attacher `!align !{i64 16}` sur :
-  - les loads de `@axle_arena_chunk_base` (chunk aligné 16 octets par construction)
-  - les loads/stores `obj.field` quand `data_layout.get_abi_alignment(field_ty)` est connu
-  - les ptr param attrs (déjà partiellement, via `align N` enum attribute si on l'ajoutait)
-- **Correction** : dans `arena_inline::emit_fast_path`, après le load de `chunk_base` :
-
-  ```rust
-  let base_inst = base.as_instruction().unwrap();
-  align_md::attach(cg.context, base_inst, 16);
-  ```
-
-  Et dans `assignment::assign`, après chaque store :
-
-  ```rust
-  if let Some(align) = field_known_alignment(target_ty) {
-      align_md::attach(cg.context, store_inst, align);
-  }
-  ```
-
-- **Gain attendu** : permet à LLVM de vectoriser sans la check `align == 1`. Sur les loops vectorisées, le speedup AVX-512 vs AVX2 dépend de la connaissance d'align.
 
 ---
 
@@ -844,19 +632,6 @@ attacher `BranchProfile::NullCheck`.
 - **Pourquoi LLVM ne fait pas le travail** : pour les fonctions internes (avec Linkage::Internal, OPT-004), `FunctionAttrs` infère `readnone` / `readonly` / `nounwind`. Mais cela demande IPO, donc -O1+. À -O0 / -O1 incomplet, c'est nous qui devons stamper.
 - **Correction proposée** : ré-écrire `PurityWalker` pour descendre récursivement. Coût : ~80 lignes de plus, mais c'est la même structure que `may_throw.rs`.
 - **Gain attendu** : sur les helpers arithm-with-branches, débloque `readnone` → LLVM hoist les calls hors des loops, supprime les calls dont le résultat est non utilisé. Combiné à OPT-004 (Internal linkage), c'est strictement additif.
-
----
-
-### OPT-019 — `mustprogress` / `willreturn` pas propagés assez largement
-
-- **Impact** : Faible-Moyen
-- **Catégorie** : attribut de fonction
-- **Localisation Rust** :
-  - `crates/axle_codegen/src/hir_codegen/functions/declare.rs:86-93` (lit `cg.hir.termination`)
-  - `crates/axle_sema/src/hir_builder/analysis/termination.rs`
-- **Pattern actuel** : `apply_purity_attrs` regarde `hir.termination` mais seules les fonctions classifiées explicitement reçoivent le tag.
-- **Pattern optimal** : par défaut, toute fonction sans boucle ni récursion sans guard est `willreturn + mustprogress`. C'est le cas par défaut pour 90 % du code utilisateur. Vérifier que `analysis::termination::compute` est aussi large que possible.
-- **Gain attendu** : LLVM peut DCE les calls dont le résultat est non utilisé quand la fonction est `readnone + willreturn + nounwind`. Sans `willreturn` LLVM doit garder le call (peut boucler infiniment).
 
 ---
 
@@ -1065,7 +840,8 @@ attacher `BranchProfile::NullCheck`.
 - **Localisation Rust** :
   - `crates/axle_codegen/src/hir_codegen/expr/calls.rs:37-38` (`cg.clear_local_load_cache()`)
   - `crates/axle_codegen/src/hir_codegen/expr/calls.rs:107-136` (`call_is_pure`)
-- **Pattern actuel** : `call_is_pure` est ultra-conservatif : seul `Function(id)` avec callee non-throwing et args by-value scalaires. Tout `Method`, `Constructor` (qui sont les patterns OOP les plus fréquents) tombe en `false` → on clear le cache.
+- **Fait** : les targets `Builtin` / `Vector` sont désormais traités comme purs (plus de clear de cache sur ceux-là).
+- **Reste ouvert** : `call_is_pure` reste conservatif sur `Method` et `Constructor` (les patterns OOP les plus fréquents) → ils tombent en `false` → on clear le cache.
 
   Conséquence : la boucle `for (i of 0..N) total = total + obj.method(i);` clear le cache à chaque `obj.method(i)`. Les locaux qui devraient être en SSA SE relisent à chaque tour.
 - **Pattern optimal** : étendre `call_is_pure` aux méthodes quand :
@@ -1076,21 +852,6 @@ attacher `BranchProfile::NullCheck`.
   Ou plus simple : tester `cg.hir.purity[callee].memory_effect == None` — si pur, no clear.
 - **Pourquoi LLVM ne fait pas le travail** : c'est du caching codegen-side, pas un effet IR.
 - **Gain attendu** : à -O0, élimine les reloads visibles. À -O1+ mem2reg + GVN font le job mais le cache codegen évite l'aller-retour.
-
----
-
-### OPT-030 — `aggregates::array::*` : le calloc-then-zero-fill détectée par `array_idioms`, mais le malloc-non-init n'utilise pas `uninit_alloc`
-
-- **Impact** : Moyen
-- **Catégorie** : passe HIR / allocation
-- **Localisation Rust** :
-  - `crates/axle_sema/src/hir_builder/transforms/uninit_alloc.rs` (passe enabled à -O0)
-  - `crates/axle_codegen/src/hir_codegen/aggregates/array/` (à explorer)
-- **Pattern actuel** : la passe `uninit_alloc` existe et est enabled. Elle drop le zero-fill quand la boucle suivante overwrite. ✓ Mais doit vérifier que :
-  - le calloc → malloc swap est effectivement émis côté codegen
-  - le retrait du `ArrayFill(0)` redondant fonctionne pour tous les patterns (boucle complète, slice, …)
-- **À vérifier dans `aggregates/array/`** : que le détecteur `try_calloc_buffer` route bien sur `malloc` quand le hint est posé.
-- **Gain attendu** : Mandelbrot alloue `iters : i32[16M]` puis overwrite tout via la double boucle for/for. Skip calloc → ~64 Mo de memset bandwidth épargnés.
 
 ---
 
@@ -1213,8 +974,9 @@ safe.merge:
 - **Catégorie** : layout / vectorisation
 - **Localisation Rust** :
   - `crates/axle_codegen/src/hir_codegen/mem/index.rs:124-128`
-- **Pattern actuel** : `idx_is_nonneg` est `true` pour `Local(id)` dans `nonneg_locals` OR `IntLiteral(v >= 0)`. Mais pour des sub-expressions arithm prouvées non-négatives (ex. `i + 1` où `i ∈ [0, N)` et `N` borné), c'est `false` → sext.
-- **Pattern optimal** : étendre `idx_is_nonneg` :
+- **Fait** : la non-négativité de l'index est désormais stampée par sema via le champ `IndexSignedness` (lu par codegen, plus de re-dérivation côté codegen).
+- **Reste ouvert** : le stamp ne couvre que `Local`/`IntLiteral` non-négatifs ; les sub-expressions arithm prouvées non-négatives (ex. `i + 1` où `i ∈ [0, N)` et `N` borné) restent `false` → sext.
+- **Pattern optimal** : étendre l'analyse de non-négativité :
   - `ArithBinary(Add, a, b)` où `a, b` sont non-négatives ET pas d'overflow signed prouvé → non-négatif
   - idem `Sub` quand `a >= b` est prouvé
   - tirer parti de `cg.hir.bounds` (analyse de bounds existe d'après la doc `.claude/docs/sema/typing/bounds-analysis.md`)
@@ -1228,7 +990,7 @@ safe.merge:
 - **Catégorie** : pattern HIR/IR
 - **Localisation Rust** :
   - `crates/axle_codegen/src/hir_codegen/exceptions/dispatch.rs:105-128`
-- **Pattern actuel** : chaque `catch (X e)` clause alloue une `alloca` pour `e`, store l'exception pointer dedans, et le scope local lit `e` par load. mem2reg promeut à -O1+ mais à -O0 ça pollue.
+- **Pattern actuel** : chaque `catch e : X` clause alloue une `alloca` pour `e`, store l'exception pointer dedans, et le scope local lit `e` par load. mem2reg promeut à -O1+ mais à -O0 ça pollue.
 - **Pattern optimal** : si `e` est consommé uniquement en lecture (vérifiable via le mutation visitor `slot_class`), le bind direct en `LocalSlot::Direct(ptr_value)` au lieu de `LocalSlot::Alloca(alloca)`. Le code actuel hardcode `Alloca`.
 - **Correction** :
 
@@ -1362,7 +1124,6 @@ Tableau de couverture par construction Axle. "✓" = émis aujourd'hui, "○" = 
 | Param `shared<T>` pointer | `nonnull noundef dereferenceable(N) align 16` | `nonnull noundef` ○ | Moyen |
 | Param `borrow<T>` pointer | `nonnull noundef nocapture readonly dereferenceable(N) align M` | `nonnull noundef` ○ | Élevé |
 | Param `Nullable<T>` | `dereferenceable_or_null(N) align M` | rien ✗ | Faible |
-| Param scalaire i32/i64/f64/bool | `noundef` | `noundef` si `abi_attrs.noundef` ○ | Faible |
 | Param `mut<T>` | `nonnull noundef nocapture dereferenceable(N) align M` | `nonnull noundef` ○ | Moyen |
 | Retour `own<T>` / `shared<T>` | `noalias nonnull` | rien ✗ (sauf alloc runtime via OPT-002) | Moyen |
 | Fn pure (no IO, no alloc) | `memory(none) nounwind willreturn mustprogress nofree nosync` | `readnone nofree nosync willreturn mustprogress` ○ (legacy attr name, manque la classification large — voir OPT-018) | Élevé |
@@ -1376,9 +1137,8 @@ Tableau de couverture par construction Axle. "✓" = émis aujourd'hui, "○" = 
 | Load `i8` (bool storage) | `!range !{i8 0, i8 2} !tbaa axle_bool` | `!range !{i8 0, i8 2} !tbaa axle_bool` ✓ | — |
 | Load `i32` (Char) | `!range !{i32 0, i32 0x110000} !tbaa axle_char` | ✓ | — |
 | Load RTTI tag `i32` | `!range !{i32 0, i32 n_types} !invariant.load !tbaa axle_i32` | ✓ | — |
-| Load array elem `T` | `!tbaa axle_T !align M [+ !nonnull si T pointer-like non-null]` | `!tbaa axle_T` ✓, `!nonnull` ✗ (OPT-040), `!align` ✗ (OPT-017) | Moyen |
+| Load array elem `T` | `!tbaa axle_T !align M [+ !nonnull si T pointer-like non-null]` | `!tbaa axle_T !align M` ✓, `!nonnull` ✗ (OPT-040) | Moyen |
 | Load `obj.field` pointer non-null | `!nonnull !tbaa axle_ptr` | `!nonnull !tbaa axle_ptr` ✓ | — |
-| Load arena cursor/base/end (global) | `!tbaa axle_i64/ptr !align 8/16` | rien ✗ (OPT-017) | Faible |
 | Store typed | `!tbaa axle_T` | `!tbaa axle_T` ✓ sauf `struct_init/tuple_init` (OPT-021) | Faible |
 | `!invariant.load` sur RTTI tag | ✓ | ✓ | — |
 | `!invariant.load` sur string global derefs | doc dit "wired" | non vu dans le code (à vérifier) | Faible |
@@ -1391,11 +1151,8 @@ Tableau de couverture par construction Axle. "✓" = émis aujourd'hui, "○" = 
 | `@llvm.invariant.start/end` | sur les regions immutable | rien ✗ (doc) | Faible |
 | `!prof` post-call exception | `(1, 2000)` cold-unwind | ✓ | — |
 | `!prof` runtime guard (div, bounds) | `(1, 1000)` cold-panic | ✓ via `emit_runtime_guard` | — |
-| `!prof` for-of-range back-edge | `(1024, 1)` hot-continue | rien ✗ (OPT-006) | Élevé |
 | `!prof` arena fast/slow | `(1000, 1)` hot-fast | rien ✗ (OPT-001) | Élevé |
-| `!prof` null narrow check | `(256, 1)` hot-non-null | rien ✗ (OPT-015) | Moyen |
 | Fn calling convention | `fastcc` pour internal | `ccc` partout | Moyen (OPT-032) |
-| `Linkage::Internal` pour user fns | oui (sauf main + native) | `External` partout (OPT-004) | Élevé |
 | Global string `private unnamed_addr constant` | ✓ | ✓ | — |
 
 ---
@@ -1606,8 +1363,6 @@ Les optimisations sont regroupées en vagues. Chaque vague peut être livrée in
 | 1.1 | OPT-002 | Étendre `runtime_attrs::CATALOG` | `--emit=llvm` montre `nounwind willreturn nofree` etc. sur les declares. Aucun bench régresse. |
 | 1.2 | OPT-005 | Refcount `AcqRel → Relaxed` | Test `increment_and_decrement` continue de passer. Bench sur ARM montre delta. |
 | 1.3 | OPT-001 | Branch weights arena fast/slow | `--emit=llvm` montre `!prof` sur la `br i1 %fits`. |
-| 1.4 | OPT-006 | Branch weights for-of-range | Idem sur les `br` header→body. |
-| 1.5 | OPT-015 | Branch weights null check | Idem sur les safe_field. |
 | 1.6 | OPT-040 | `!nonnull` sur arr[i] de pointeurs non-null | `--emit=llvm` montre `!nonnull !N` sur les loads. |
 | 1.7 | OPT-033 | `axle_now` attrs | Couvre OPT-002 si déjà fait. |
 
@@ -1615,9 +1370,7 @@ Les optimisations sont regroupées en vagues. Chaque vague peut être livrée in
 
 | Ordre | ID | Description courte | Vérification |
 |---|---|---|---|
-| 2.1 | OPT-004 | Linkage::Internal pour user fns | Aucun symbol user-`fn` reste sans linkage à 'internal'. Test : main et `native fn` restent External. |
-| 2.2 | OPT-032 | fastcc pour Internal fns | Couplé à 2.1. `--emit=llvm` montre `fastcc` sur les define. |
-| 2.3 | OPT-003 | `memory(read)` sur `axle_has_exception` (et autres readers) | Hot loops avec exceptions : 2-3 polls successifs collapsent à 1 en -O2. |
+| 2.2 | OPT-032 | fastcc pour Internal fns | `--emit=llvm` montre `fastcc` sur les define. |
 
 #### Vague 3 — Codegen patterns
 
@@ -1627,7 +1380,6 @@ Les optimisations sont regroupées en vagues. Chaque vague peut être livrée in
 | 3.2 | OPT-011 | `tuple_init` → `insertvalue` chain | Idem. |
 | 3.3 | OPT-022 | `field` : `extractvalue` sur StructValue | Idem. |
 | 3.4 | OPT-029 | `call_is_pure` étendu aux méthodes pures | local_load_cache moins clearée. -O0 IR plus court. |
-| 3.5 | OPT-016 | huge_alloc threshold pour arrays | Mandelbrot : `__axle_runtime_huge_alloc` appelé. |
 | 3.6 | OPT-021 | TBAA sur stores struct_init (si pas OPT-010) | Couvert par OPT-010 si appliqué. |
 
 #### Vague 4 — TBAA précise & param attrs
@@ -1637,8 +1389,6 @@ Les optimisations sont regroupées en vagues. Chaque vague peut être livrée in
 | 4.1 | OPT-009 | TBAA hiérarchique avec leaves par classe | `--emit=llvm` montre `!tbaa axle_class_Foo` distinct de `!tbaa axle_class_Bar`. |
 | 4.2 | OPT-012 | `dereferenceable(N) align M` sur param ptrs | Idem côté declares. |
 | 4.3 | OPT-042 | `nocapture readonly` sur borrowed params | Idem. Demande l'analyse `param_escape` côté sema. |
-| 4.4 | OPT-013 | `noundef` sur scalaires (vérifier sema) | Idem. |
-| 4.5 | OPT-017 | `!align` sur loads/stores connus | Idem. |
 | 4.6 | OPT-025 | `!alias.scope`/`!noalias` locaux | Vectorisation activée sur src/dst loops sans `array_idioms`. |
 
 #### Vague 5 — Passes HIR
@@ -1647,7 +1397,6 @@ Les optimisations sont regroupées en vagues. Chaque vague peut être livrée in
 |---|---|---|---|
 | 5.1 | OPT-018 | `purity::classify_function` récursif | Plus de `memory(none)` sur fonctions arith-with-if. `--emit=llvm`. |
 | 5.2 | OPT-014 | `inline_decision` élargi | Plus de fonctions reçoivent `alwaysinline`/`inlinehint`. |
-| 5.3 | OPT-019 | `mustprogress` plus large | Idem. |
 | 5.4 | OPT-023a | `null_check_elim` | Tests `compile_pass/control_flow/*.axle` continuent ; tests `compile_fail` aussi. Diff `--emit=hir`. |
 | 5.5 | OPT-023b | `const_propagate` | Diff `--emit=hir` montre substitutions. |
 | 5.6 | OPT-023c | `bounds_check_elim` | Tests bound-related continuent ; tests `result.is_failed` pour les out-of-bounds non détectés statiquement aussi. |
@@ -1684,7 +1433,6 @@ Les optimisations sont regroupées en vagues. Chaque vague peut être livrée in
 | 8.4 | OPT-043 | `body_stmt_count_deep` | Décisions inlinehint plus justes. |
 | 8.5 | OPT-036 | `idx_is_nonneg` étendu | SCEV plus heureux. |
 | 8.6 | OPT-020 | `needs_zero_init` consulte l'allocator | Micro. |
-| 8.7 | OPT-030 | Vérifier que `uninit_alloc` swap calloc→malloc effectivement | Mandelbrot bench. |
 
 ### 7.2 — Dépendances entre optimisations
 

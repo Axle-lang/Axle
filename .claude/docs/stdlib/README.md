@@ -15,7 +15,7 @@ Native pairs at `crates/axle_stdlib/native/<group>/<stem>.rs`. The FFI mangling 
 
 ## Sema-level enforcement
 
-- `throw new X(...)` requires `X` to descend from `Exception` (E0001 with hint when not). Bare classes are rejected.
+- `throw X(...)` requires `X` to descend from `Exception` (E0001 with hint when not). Bare classes are rejected.
 - Checked exceptions (`IOException` / `ParseException` / `InterruptedException` / `TimeoutException` families) require an enclosing `throws` clause or `catch`; the `RuntimeException` family and bare unchecked classes propagate silently (E0005).
 - `resolve_type` lazy-synthesises stdlib classes referenced by `Named { name }` in `throws` / `catch` / `extends` — no `use` needed for exception types.
 
@@ -36,11 +36,12 @@ Native pairs at `crates/axle_stdlib/native/<group>/<stem>.rs`. The FFI mangling 
 
 ## Prelude — auto-imported names
 
-`axle/prelude.toml` is the single source of truth. Three sections:
+`axle/prelude.toml` is the single source of truth. The prelude is the *language vocabulary*, not the library: the exception hierarchy, `String`, and the system/process facades stay auto-imported; collections, I/O streams, net, concurrent primitives, regex, time, boxing wrappers, and `Pair` / `Optional` / `Path` all require an explicit `use std::<module>::<Name>;`. Four sections:
 
-- `[free_functions]` — bare names callable without `use` (`exit`, `sleep`, `now`, `nanoTime`, `argc`, `hasEnv`, `pid`, `parentPid`). Math / Random / Time / Text free fns are **not** auto-imported (collisions too easy — use `Math.sqrt(x)` or `use std::numeric::math`).
-- `[types]` — bare-name resolvable types (`Pair`, `Optional`, `String`, `Array`, `ArrayList`, `HashMap`, `HashSet`, `Future`, `AsyncFuture`, full exception hierarchy).
-- `[builtin_classes]` — auto-synthesised + static-style dispatch (`Console`, `Path`, `Integer`, `Long`, `Double`, `Boolean`, `Math`, `System`, `Random`, `LocalDateTime`, `StringBuilder`, `Scanner`, `ByteArrayInputStream`, `ByteArrayOutputStream`, `FileInputStream`, `FileOutputStream`, `HttpRequest`, `HttpResponse`, `InetAddress`, `CountDownLatch`, `ReadWriteLock`, `Semaphore`, `ProcessBuilder`, `Pattern`).
+- `[free_functions]` — bare names callable without `use`: `exit`, `sleep`, `now`, `nanoTime` (`std/system`) and `argc`, `hasEnv`, `pid`, `parentPid` (`std/system/process`). Only primitive-typed natives are auto-imported; the string-returning helpers (`osName` / `osArch` / `*Separator`, `cwd` / `getEnv` / …) stay behind `use` until the `AxleString` return ABI is unified. Math / Random / Time / Text free fns are **not** auto-imported (collisions too easy — use `Math.sqrt(x)` or `use std::numeric::math`).
+- `[types]` — bare-name resolvable types: `Console` (`runtime/console`), `String` (`std/text`), and the full exception hierarchy (`Object` / `Throwable` / `Exception` / `Error` from `runtime/lang`, the rest from `std/lang`). `Pair` / `Optional` / `Array` / `ArrayList` / `HashMap` / `HashSet` / `Future` / `AsyncFuture` are library types and need an explicit `use`.
+- `[builtin_classes]` — auto-synthesised + static-style dispatch, limited to the system/process facades: `Console`, `Math`, `System`, `Random`, `ProcessBuilder`, `Process`. Library classes (`Integer` / `StringBuilder` / `Scanner` / `Pattern` / `LocalDateTime` / stream + net + concurrent classes) need an explicit `use`.
+- `[internal]` — compiler-lowered fns (prefix `__`): `__spawn_task`, `__await_future`, `__make_async_future` (`std/concurrent`), `__string_concat` (`std/text`), `__array_index_get` / `__array_index_set` (`std/collections`).
 
 ## How metadata + bitcode are linked in
 

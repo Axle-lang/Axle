@@ -202,6 +202,21 @@ collections drifting native is the regression to undo.
   `HeapOwned<T>` so the existing class-drop path invokes the dtor with
   no new drop logic. Soundness-critical (a wrong teardown double-frees
   the handle); larger than the field-dtor synthesis it builds on.
+  - **Destructor / inheritance — do NOT add base-dtor chaining.** A
+    subclass's layout is *flattened*: `class B extends A` stores
+    `B.fields = [A's fields …, B's own …]` (with `base` set only for
+    RTTI / dispatch). The synthesised dtor already frees every field in
+    that flattened layout, so a `B` instance releases its inherited
+    owned fields through `B::__dtor` alone. Emitting a `super`-dtor call
+    to `A::__dtor` would free those same fields a second time — a
+    double-free. `field.index` is likewise the real layout offset
+    (it enumerates the flattened `def.fields`), not an own-only index.
+    The one genuine gap is a single-object `HeapOwned<T>` field
+    (`class Outer { inner : Inner }`): `owned_field_cleanup` returns
+    `None` for it, so `inner` leaks. Closing it needs a tier-aware
+    dtor-then-free for the field object (its allocation tier is decided
+    by escape analysis, so a blind libc `free` can crash) — the same
+    soundness bar as the handle teardown above.
 - **`hashCode(t: T)` generic.** Without trait dispatch or
   reflection, hashing arbitrary `T` is impossible from pure Axle.
   Rust impls cheat via `Hash` impl per mono dim; Axle needs an
@@ -981,7 +996,7 @@ residuals stay open as opportunistic pickup :
 - Naming : `handle`, `max` (pas `maximum`), `removeAt(i)` sur
   lists, `remove(arg)` sur sets/maps, `from(s)` pour les
   factories string (`of` reserved).
-- Sema enforcement : `throw new X(...)` requires `X` descendant
+- Sema enforcement : `throw X(...)` requires `X` descendant
   de `Exception`. Checked exceptions
   (`IOException` / `ParseException` / `InterruptedException` /
   `TimeoutException` families) require enclosing `throws` clause

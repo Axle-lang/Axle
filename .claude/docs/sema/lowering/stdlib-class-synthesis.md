@@ -15,6 +15,7 @@ stdlib_class/
 └── instantiate/
     ├── mod.rs               — `try_instantiate` orchestrator
     ├── method_clone.rs      — clone a method body per mono dim
+    ├── body_subst.rs        — substitute type params inside a method body
     └── subst.rs             — substitute type params in signatures
 ```
 
@@ -32,10 +33,10 @@ Same for auto-imported classes (`Console`, `Math`, `Random`, etc.) listed in `pr
 
 ## How it works
 
-1. When `resolve_type` or a `catch (X e)` encounters a `Named { "IOException" }` not resolved locally, `type_ref::lower_type_ref` checks `stdlib_meta.find_class_any_module("IOException")`.
+1. When `resolve_type` or a `catch e : X` encounters a `Named { "IOException" }` not resolved locally, `type_ref::lower_type_ref` checks `stdlib_meta.find_class_any_module("IOException")`.
 2. If found, `synthesize::synthesize` materialises a `HirTypeDef::Class` in the current program, registers it in the `IdTable` at a new `TypeId`, and returns `HirType::User(id)`.
 3. If no class matches, the same path falls back to `stdlib_meta.find_interface_any_module(name)` and calls `synthesize_interface::synthesize_interface` — stdlib functions taking an interface receiver (`ThreadPoolExecutor.execute(Runnable)`, `try-with-resources` on `Closeable`, …) reach this fallback. Only after both lookups miss does sema raise `stdlib_metadata_unknown_type`.
-4. **Inheritance.** `synthesize` always prepends the immediate base class's field layout to the child's own — `synthesize` short-circuits on `lookup_type`, so the parent walk is idempotent. The fix matters as soon as a child declares its own fields *and* extends a parent that has fields : `class HttpException extends IOException { code: i32; }` now builds `[message, cause, code]` rather than dropping the parent's `[message, cause]`. Inherited entries are attributed to the call-site span (the user reference that triggered synthesis), not the parent class's source span.
+4. **Inheritance.** `synthesize` always prepends the immediate base class's field layout to the child's own (re-declared names dedupe, own shadows inherited) — `synthesize` short-circuits on `lookup_type`, so the parent walk is idempotent. This matters as soon as a child declares its own fields *and* extends a parent that has fields : `exception HttpException extends IOException { code: i32, … }` builds `[message, code]` rather than dropping the inherited `message`. Inherited entries are attributed to the call-site span (the user reference that triggered synthesis), not the parent class's source span.
 5. The resulting HIR is indistinguishable from a locally-declared class — codegen can emit `__ctor` / `__dtor` / method calls normally. Interfaces yield a `HirTypeDef::Interface` with method signatures only ; bodies live in the implementing class.
 
 ### Module-namespace reachability (`use std;` / `use std::concurrent;`)
@@ -68,4 +69,4 @@ Cloned methods carry the mangled name `__axle_stdlib_<mod>_<Class>_<dim>_<method
 
 - [`type-resolution.md`](type-resolution.md) — IdTable + ScopeEnv (main path)
 - `crates/axle_stdlib/README.md` — FFI mangling + prelude.toml
-- [`../../hir/`](../../hir/) — HirType::User + HirTypeDef::Class (step 2)
+- `crates/axle_hir/README.md` — HirType::User + HirTypeDef::Class (step 2)

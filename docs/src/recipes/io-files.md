@@ -29,7 +29,7 @@ fn main() : i32 {
         let s : string = loadText("/etc/hostname");
         // … use s …
         return 0;
-    } catch (IOException e) {
+    } catch e : IOException {
         return 1;
     }
 }
@@ -88,7 +88,7 @@ fn countLines(path : string) : i32 throws IOException {
             let line : string = reader.readLine();
             count = count + 1;
         }
-    } catch (IOException e) {
+    } catch e : IOException {
         // EOFException is a subclass — normal termination.
     }
     return count;
@@ -233,12 +233,12 @@ use std::io::FileOutputStream;
 fn report(out : PrintWriter) : void throws IOException {
     out.println("== summary ==");
     out.print("count = ");
-    out.println(42 as string);
+    out.println((42).toString());
 }
 ```
 
-For stdout / stderr today, `axle_native_println` (a free function
-in `std/io`) is the simpler choice.
+For plain stdout / stderr, `Console.print` / `Console.println`
+(in `std/io`) are the simpler choice.
 
 ## Whole-file copy
 
@@ -329,7 +329,7 @@ fn ok() : string throws IOException {
 fn fragile() : string {
     try {
         return loadText("/etc/missing");
-    } catch (IOException e) {
+    } catch e : IOException {
         return "";                              // looks safe …
     }
 }

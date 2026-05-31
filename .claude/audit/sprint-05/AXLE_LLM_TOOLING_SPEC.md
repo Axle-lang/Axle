@@ -824,7 +824,7 @@ $ axle doc-gen rollback 2026-05-22T14-03   # backup spécifique
 
 ### 7.1 Vue d'ensemble
 
-L'inverse de l'exploration : on fournit une **arborescence sémantique**, le compilateur produit les fichiers `.axle` correspondants, avec signatures résolues et bodies stubbed. Le code généré **compile immédiatement** — chaque stub `throw new UnimplementedError(...)` est syntaxiquement et sémantiquement valide.
+L'inverse de l'exploration : on fournit une **arborescence sémantique**, le compilateur produit les fichiers `.axle` correspondants, avec signatures résolues et bodies stubbed. Le code généré **compile immédiatement** — chaque stub `throw UnimplementedError(...)` est syntaxiquement et sémantiquement valide.
 
 ### 7.2 Grammaire du format ASCII tree
 
@@ -995,22 +995,22 @@ class UserStore {
 
     constructor(db : shared<Database>) {
         // SCAFFOLD: implement this
-        throw new UnimplementedError("UserStore::constructor");
+        throw UnimplementedError("UserStore::constructor");
     }
 
     fn add_user(self, user : own<User>) : void {
         // SCAFFOLD: implement this
-        throw new UnimplementedError("UserStore::add_user");
+        throw UnimplementedError("UserStore::add_user");
     }
 
     fn find_by_email(self, email : string) : User | null throws DbError {
         // SCAFFOLD: implement this
-        throw new UnimplementedError("UserStore::find_by_email");
+        throw UnimplementedError("UserStore::find_by_email");
     }
 
     fn all_users(self) : shared<List<User>> {
         // SCAFFOLD: implement this
-        throw new UnimplementedError("UserStore::all_users");
+        throw UnimplementedError("UserStore::all_users");
     }
 }
 ```
@@ -1021,7 +1021,7 @@ class UserStore {
 - **Imports auto-résolus** — le scaffolder fait l'analyse de résolution de types.
 - **Pas de doc générée** — séparation propre, la doc passe par `axle doc-gen` ensuite.
 - **Ordre stable et déterministe** — classes avant enums, fields avant méthodes, ordre alphabétique au sein de chaque groupe. Re-générer la même spec → même fichier.
-- **Stubs = throws compilables** — choisir `throw new UnimplementedError(...)` plutôt qu'un placeholder syntaxique permet à `axle build` de réussir immédiatement.
+- **Stubs = throws compilables** — choisir `throw UnimplementedError(...)` plutôt qu'un placeholder syntaxique permet à `axle build` de réussir immédiatement.
 
 #### Flags
 
