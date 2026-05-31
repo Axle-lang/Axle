@@ -87,12 +87,14 @@ The single unsigned `uge` covers both bounds — a negative index sext'd
 to i64 becomes a huge unsigned value ≥ N, and a too-large positive index
 is caught directly. `bounds::check_index_access` stamps `Elided` when it
 proves `0 ≤ idx < N` against the live range scope; codegen then emits the
-bare GEP with no guard. The guard length is taken only from the inline
-`T[N]` type. Heap buffers (`malloc<T>(N)`, type `HeapOwned<T>`) and
-dynamic `T[]` arrays are **not** guarded here — their length lives in a
-runtime header and the header-driven guard is planned, not yet emitted.
-The guard is built by `mem/index/gep.rs::emit_index_bounds_guard` over the
-shared `emit_oob_guard` helper.
+bare GEP with no guard. The guard length source depends on the receiver
+shape: the compile-time `N` for an inline `T[N]` or a const-count buffer
+(`malloc<T>(N)` / `T[N](v)`, carried on `HirLocal::static_buf_count`), or
+the runtime `length` read from the `[ capacity | length ]` header at
+`ptr - 8` for a dynamic `T[]` — the header load carries `!invariant.load`
+so LLVM may hoist it out of an indexing loop. The trap is built by
+`mem/index/gep.rs::emit_bounds_trap` (shared by both length sources) over
+the `emit_oob_guard` helper.
 
 For dynamic arrays (`T[]`), a header carries size + len. The static
 element count for `T[N]` / `T[N](v)` / `malloc<T>(N)` locals is read

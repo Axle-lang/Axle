@@ -46,11 +46,18 @@ pub(crate) fn infer_range(expr: &HirExpr, scope: &BoundsScope) -> IntRange {
     }
 }
 
+/// Both ranges fully bounded as `(llo, lhi, rlo, rhi)`, or `None` when
+/// either end is unknown — the shared precondition of the arithmetic
+/// and bitwise combinators, which can't reason about a half-open range.
+fn both_bounded(l: &IntRange, r: &IntRange) -> Option<(i64, i64, i64, i64)> {
+    Some((l.lo?, l.hi?, r.lo?, r.hi?))
+}
+
 /// Combine two `IntRange` operands through an arithmetic op. Each
 /// arm requires both ranges to be fully bounded — anything else
 /// short-circuits to `unknown` rather than guessing.
 fn apply_arith(op: ArithOp, l: &IntRange, r: &IntRange) -> IntRange {
-    let (Some(llo), Some(lhi), Some(rlo), Some(rhi)) = (l.lo, l.hi, r.lo, r.hi) else {
+    let Some((llo, lhi, rlo, rhi)) = both_bounded(l, r) else {
         return IntRange::unknown();
     };
     match op {
@@ -96,12 +103,34 @@ fn apply_arith(op: ArithOp, l: &IntRange, r: &IntRange) -> IntRange {
     }
 }
 
+/// The non-negative constant value of `r` when it pins a single
+/// point (`[v, v+1)` with `v >= 0`), else `None`. Used to recognise a
+/// literal AND-mask operand.
+fn const_nonneg(r: &IntRange) -> Option<i64> {
+    match (r.lo, r.hi) {
+        (Some(lo), Some(hi)) if hi == lo + 1 && lo >= 0 => Some(lo),
+        _ => None,
+    }
+}
+
 /// Combine two `IntRange` operands through a bitwise / shift op.
 /// Conservative: tightens only the cases where the operand domain is
 /// non-negative; the rest falls through to `unknown` so HIR_OPT's
 /// downstream consumers don't accept an over-confident range.
 fn apply_bit(op: BitOp, l: &IntRange, r: &IntRange) -> IntRange {
-    let (Some(llo), Some(lhi), Some(rlo), Some(rhi)) = (l.lo, l.hi, r.lo, r.hi) else {
+    // `a & C` with a known non-negative constant mask `C` is bounded
+    // to `[0, C]` for **any** other operand — even unknown or
+    // negative. Masking clears every bit above `C`'s most-significant
+    // set bit, and `C >= 0` keeps the result's sign bit clear. This is
+    // the one bitwise case that doesn't need both operands bounded, so
+    // it runs before the all-bounded gate: it proves `arr[i & (N-1)]`
+    // in range against an `N`-slot array regardless of `i`.
+    if matches!(op, BitOp::And) {
+        if let Some(c) = const_nonneg(l).or_else(|| const_nonneg(r)) {
+            return IntRange::from_range(0, c + 1);
+        }
+    }
+    let Some((llo, lhi, rlo, rhi)) = both_bounded(l, r) else {
         return IntRange::unknown();
     };
     match op {
@@ -195,6 +224,32 @@ mod tests {
         );
         // 2 + 3 = exact 5 → [5, 6[
         assert_eq!(infer_range(&add, &s), IntRange::exact(5));
+    }
+
+    #[test]
+    fn and_with_constant_mask_bounds_unknown_operand() {
+        use axle_hir::{BitOp, HirBitBinary};
+        let s = BoundsScope::new();
+        // `x & 7` where `x` is an unbound local — provably `[0, 8)`
+        // regardless of `x`, since masking by a non-negative constant
+        // clears the high bits.
+        let x = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(42)),
+        );
+        let masked = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::BitBinary(HirBitBinary {
+                op: BitOp::And,
+                lhs: Box::new(x),
+                rhs: Box::new(lit(7)),
+            }),
+        );
+        assert_eq!(infer_range(&masked, &s), IntRange::from_range(0, 8));
     }
 
     #[test]

@@ -138,6 +138,12 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // HashMap's `rehashInto(new_cap + 16)` path. Defined in
         // `axle_runtime`.
         "axle_panic_msg",
+        // Array-bounds trap referenced by the dynamic-array bounds
+        // guard: the pure-Axle HashMap's scalar `keys[slot]` /
+        // `values[slot]` / `meta[slot]` accesses are `Checked`, so
+        // codegen emits the runtime length-compare that traps through
+        // `axle_panic_oob(idx, len)`. Defined in `axle_runtime`.
+        "axle_panic_oob",
     ];
     // libm symbols introduced by `@link_name("...")` bindings in
     // `axle/numeric/math.axle` (and `axle/ffi/libc/math.axle`). They

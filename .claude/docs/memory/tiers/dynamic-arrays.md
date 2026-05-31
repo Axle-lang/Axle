@@ -44,9 +44,16 @@ anything; the underlying bytes outlive the process. This is the
 property that lets the SwissTable `HashMap<i64, string>` /
 `HashMap<string, i64>` rehash by re-`free`-ing the old buffers.
 
+## Bounds safety
+
+Index bounds enforcement is split by array kind :
+
+- **Statically-sized `T[N]`** (inline arrays, e.g. `i32[5]`) carry a sema-stamped `BoundsCheckPolicy` on each `arr[i]`. When sema's bounds pass proves `0 ≤ idx < N` against the live range scope it stamps `Elided` and codegen emits the bare GEP. When the index is unprovable, the policy stays `Checked` and codegen emits a single unsigned compare `icmp uge idx, N` that traps through `axle_panic_oob(idx, N)` (`axle_common::abi::symbol::PANIC_OOB`) before the GEP. The guard is in `axle_codegen::hir_codegen::mem::index`.
+- **Heap buffers** (`malloc<T>(N)`) and **dynamic `T[]`** carry a 16-byte `[ i64 capacity | i64 length ]` header (`axle_common::limits::ARRAY_HEADER_SIZE`) written by `malloc<T>(n)` codegen (`axle_codegen::hir_codegen::mem::malloc_array`); the pointer handed to user code points **past** it, so indexing and SIMD loads address element 0 directly and `free` recovers the libc base at `ptr + ARRAY_CAP_OFFSET`. A `Checked` index into a dynamic `T[]` now emits a runtime guard that loads the `length` at `ptr - 8` (stamped `!invariant.load`, so it hoists out of loops) and traps through `axle_panic_oob(idx, len)` on `idx ≥ len`. A const-count buffer (`malloc<T>(N)` with literal `N`, carried on `HirLocal::static_buf_count`) guards against the compile-time `N` instead — LLVM's SCEV can drop that one in a `for i { buf[i] }` loop. The guard is in `axle_codegen::hir_codegen::mem::index::gep`. SIMD `i8x16.load` is `Elided` (intentionally unchecked).
+
 ## Element cleanup walk
 
-For element types that carry ownership (`HeapShared<U>` or a user class with `~U()`), `hir_passes::drop_insertion` emits a slot-iteration sub-block before `libc::free(arr)`. The HIR shape is `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` ; codegen lowers it to :
+For element types that carry ownership (`HeapShared<U>` or a user class with `~U()`), `hir_passes::drop_insertion` emits the cleanup as `HirStmtKind::FreeArray { ptr, element_cleanup }`, where `element_cleanup : ArrayElementCleanup` is `RefcountDec`, `DtorThenFree(class)`, or `None`. The walk reads the element count from the `[ capacity | length ]` header (`length` at `ptr - 8`) and, after the per-slot work, frees the libc base at `ptr + ARRAY_CAP_OFFSET` (the header start, not the user pointer). For the two non-`None` shapes codegen lowers a slot-iteration walk before the buffer `free` :
 
 ```llvm
 for i in 0..len(arr) {
@@ -74,6 +81,28 @@ let alias : i64[] = buf
 // Single `Free(...)` emitted at scope exit, attributed to the
 // origin of `malloc<i64>(16)`. `buf` and `alias` are sibling views.
 ```
+
+## Owned `T[]` *fields* — synthesised destructor
+
+`drop_insertion` frees dynamic-array **locals**, never a class's own
+fields. A class that stores `T[]` (or `Shared<U>`) fields and declares
+no explicit `~Class()` would therefore leak those buffers when an
+instance is destroyed. `hir_builder::synth_dtor` closes that gap: for
+every such class it appends a `Destructor`-kind `HirFunction` whose
+body frees each owned field — a `HirStmtKind::FreeArray { ptr:
+this.field, element_cleanup }` per `T[]` field (reusing the same
+element classification as the local-cleanup walk), a `RefcountDec` per
+`Shared<U>` field. The receiver crosses the ABI as a pointer
+(`HeapOwned<User(class)>`), like every method, so the StackDtor /
+refcount-drop call sites can pass the object pointer. A class with an
+explicit destructor is left untouched (the registry allows one dtor
+per class; the explicit body owns its cleanup). The pass runs after
+the naming table is frozen — the appended function takes a fresh
+`FunctionId`, shifting no existing id. Single-object `HeapOwned<T>`
+fields, multi-level inheritance, and **stdlib handle classes** (whose
+`new` returns an opaque FFI handle, so the synthesised dtor is never
+invoked from user code) are out of scope here — see
+`.claude/roadmap/remaining.md`.
 
 ## Why not `axle_arena_allocate` for the buffer?
 

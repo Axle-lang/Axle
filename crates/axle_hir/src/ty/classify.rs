@@ -265,6 +265,34 @@ impl HirType {
         self.is_pointer_like() || matches!(self, HirType::Array { .. } | HirType::Ptr(_))
     }
 
+    /// `true` for a dynamic array (`T[]`) — a heap buffer with a
+    /// runtime length, carrying the `[ capacity | length ]` header.
+    /// Distinct from a static `T[N]` (inline, no header). Read where
+    /// codegen must single out the header-bearing buffers: the
+    /// header-base recovery on `free`, the runtime bounds guard.
+    pub fn is_dynamic_array(&self) -> bool {
+        matches!(
+            self,
+            HirType::Array {
+                size: crate::ty::ArraySize::Dynamic,
+                ..
+            }
+        )
+    }
+
+    /// The compile-time element count of a static array (`T[N]`), or
+    /// `None` for a dynamic array / non-array. Lets codegen read the
+    /// guard length without re-matching the `Array { Static(n) }` shape.
+    pub fn static_array_len(&self) -> Option<u64> {
+        match self {
+            HirType::Array {
+                size: crate::ty::ArraySize::Static(n),
+                ..
+            } => Some(*n),
+            _ => None,
+        }
+    }
+
     /// `true` for HIR types whose runtime representation is a single
     /// SSA value at the LLVM level — scalars (integers, floats, bool,
     /// char, unit), `String`, the pointer-like wrappers

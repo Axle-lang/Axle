@@ -265,7 +265,9 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
 ///
 /// Target is `x86_64-pc-windows-msvc` (64-bit), so pointer → 8 bytes.
 /// Adding new targets later means refining this table.
-fn static_size_bytes(elem_ty: inkwell::types::BasicTypeEnum<'_>) -> Option<u64> {
+pub(in crate::hir_codegen) fn static_size_bytes(
+    elem_ty: inkwell::types::BasicTypeEnum<'_>,
+) -> Option<u64> {
     use inkwell::types::BasicTypeEnum::*;
     match elem_ty {
         IntType(t) => {

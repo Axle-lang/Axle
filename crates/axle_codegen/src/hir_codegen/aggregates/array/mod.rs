@@ -28,3 +28,10 @@ pub(in crate::hir_codegen) use repeat::array_repeat;
 // `count * sizeof(elem)` to a literal in the for-of-range memset
 // fast path).
 pub(in crate::hir_codegen) use fill::scalar_byte_size;
+
+// The static element-storage byte size (pointer-aware, unlike
+// `scalar_byte_size`) is reused by `mem::malloc_array` to fold a
+// constant-count dynamic-array allocation to a single literal byte
+// size — LLVM 18 no longer accepts `mul`/`add` constant expressions
+// in bitcode, so the header arithmetic must stay literal.
+pub(in crate::hir_codegen) use alloc::static_size_bytes;

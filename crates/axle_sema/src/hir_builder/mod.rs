@@ -20,6 +20,7 @@ mod pipeline;
 pub mod scope;
 pub mod stdlib_class;
 pub mod stmt;
+mod synth_dtor;
 mod synthesis;
 pub mod tables;
 pub mod type_def;

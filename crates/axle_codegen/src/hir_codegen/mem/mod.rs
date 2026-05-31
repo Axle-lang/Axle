@@ -31,6 +31,7 @@ pub(in crate::hir_codegen) use index::cached_struct_field_gep;
 pub(in crate::hir_codegen) use index::receiver_base_ptr;
 pub(super) use index::{compute_index_gep, index};
 pub(super) use malloc_array::malloc_array;
+pub(in crate::hir_codegen) use malloc_array::{dynamic_array_alloc_base, header_slot};
 pub(super) use struct_init::struct_init;
 
 #[cfg(test)]

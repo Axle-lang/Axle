@@ -211,6 +211,10 @@ pub const FILL_HEAP_BUFFER_UNSIZED_ELEMENT: &str =
 
 pub const MALLOC_RETURNED_NO_VALUE: &str = "malloc returned no value";
 pub const CALLOC_RETURNED_NO_VALUE: &str = "calloc returned no value";
+pub const MALLOC_ARRAY_UNSIZED_ELEMENT: &str =
+    "malloc_array: element storage type has no static size for the header byte count";
+pub const MALLOC_ARRAY_SIZE_OVERFLOW: &str =
+    "malloc_array: constant header + count * sizeof(elem) byte size overflows u64";
 pub const ARRAY_REPEAT_STACK_ALLOCA_NON_REPLICABLE_FILL: &str =
     "array_repeat: sema picked StackAlloca but the lowered fill is not byte-replicable";
 pub const ARRAY_REPEAT_STACK_ALLOCA_FAILED: &str =

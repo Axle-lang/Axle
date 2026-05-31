@@ -6,7 +6,7 @@
 //! [`super::checks_run`], which holds its order as declarative data
 //! verified by a debug topological assert.
 
-use crate::hir_builder::{passes, synthesis, LowerCtx};
+use crate::hir_builder::{passes, synth_dtor, synthesis, LowerCtx};
 use crate::hir_passes::pipeline::PipelineConfig;
 use crate::{hir_analyses as analysis, hir_passes as transforms, SemanticError};
 use axle_ast::Program;
@@ -57,6 +57,7 @@ impl<'a> SemaPipeline<'a> {
         self.errors = self.ctx.take_errors();
 
         if self.errors.is_empty() {
+            self.synthesize_destructors();
             self.run_pre_check();
             self.run_blocking_checks();
             self.run_post_check();
@@ -99,6 +100,15 @@ impl<'a> SemaPipeline<'a> {
         self.ctx.naming.ids.freeze();
         let next = self.ctx.next_hir_node_id();
         self.ctx.program.next_node_id = next;
+    }
+
+    /// Synthesise a field-freeing destructor for every class that owns
+    /// heap fields (`T[]` / `Shared<U>`) but declares none. Runs after
+    /// `freeze` — the appended functions take fresh `FunctionId`s, so
+    /// no existing id shifts — and before `run_pre_check`, whose escape
+    /// promotion and the later drop passes read the destructor registry.
+    fn synthesize_destructors(&mut self) {
+        synth_dtor::run(&mut self.ctx.program);
     }
 
     /// Phase A + B (allocation half): const-fold + peephole + escape

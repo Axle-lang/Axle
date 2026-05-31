@@ -42,7 +42,7 @@ private counter : i64 = 0;
 - `T?` (with flow-sensitive narrowing — see [`sema/typing/nullable-narrowing.md`](sema/typing/nullable-narrowing.md))
 
 ### Composite
-- `T[N]` — fixed-size array
+- `T[N]` — fixed-size array. Indexing is **runtime bounds-checked** when sema cannot prove the index in range: codegen emits one unsigned compare (`icmp uge idx, N`) that traps on an out-of-bounds access. When sema proves the index is always in range, the guard is elided and the access costs nothing. `T[]` dynamic / heap arrays are also bounds-checked: the buffer carries a `[ capacity | length ]` header and an unprovable index traps via a runtime length-compare (`axle_panic_oob`); a constant-count buffer checks against its compile-time size.
 - `T[]` — dynamic array
 - `(T, U)` — tuples (with `tuple.0` / `tuple.1` access)
 - `a..b` / `a..=b` — ranges (gated as first-class type)

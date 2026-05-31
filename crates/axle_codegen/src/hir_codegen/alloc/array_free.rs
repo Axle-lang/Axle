@@ -53,9 +53,12 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
         }
     }
 
+    // The user-visible pointer sits past the `[ capacity | length ]`
+    // header; `free` must release the real libc base 16 bytes below it.
+    let base = crate::hir_codegen::mem::dynamic_array_alloc_base(cg, arr_ptr)?;
     let sym = cg.abi().resolve_runtime(fn_name::FREE)?;
     RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
-        .arg_ptr(arr_ptr)
+        .arg_ptr(base)
         .build(labels::LL_FREE_CALL)?;
     Ok(())
 }

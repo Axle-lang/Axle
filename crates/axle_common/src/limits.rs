@@ -48,3 +48,27 @@ pub const STACK_ARRAY_MAX_COUNT: u64 = 64;
 /// [`STACK_ARRAY_MAX_COUNT`]. Keeps the synthesised stack frame
 /// growth predictable across nested calls.
 pub const STACK_ARRAY_BYTES_THRESHOLD: u64 = 512;
+
+/// Size in bytes of the metadata header prepended to a dynamic-array
+/// (`T[]` / `malloc<T>(n)`) heap buffer. The buffer layout is
+/// `[ i64 capacity | i64 length ] [ T x capacity ]`; the value handed
+/// to user code points **past** the header, so every scalar / SIMD GEP
+/// addresses element 0 directly and the header is invisible to indexing.
+///
+/// 16 bytes (not 8) so the returned user pointer keeps the 16-byte
+/// alignment `i8x16` SIMD loads rely on — mirrors the `Shared<T>`
+/// refcount header (`axle_runtime::refcount`). Honoured by codegen at
+/// allocation (`aggregates::array`), at free (`alloc::array_free`,
+/// which subtracts it to recover the libc base), and by the dynamic
+/// bounds guard (`mem::index`).
+pub const ARRAY_HEADER_SIZE: u64 = 16;
+
+/// Byte offset from the user-visible dynamic-array pointer to its `i64`
+/// length slot — the count of live elements, read by the dynamic
+/// bounds guard and the `FreeArray` element-cleanup walk.
+pub const ARRAY_LEN_OFFSET: i64 = -8;
+
+/// Byte offset from the user-visible dynamic-array pointer to its `i64`
+/// capacity slot — the allocated element count, and the start of the
+/// libc allocation that `free` must release.
+pub const ARRAY_CAP_OFFSET: i64 = -16;

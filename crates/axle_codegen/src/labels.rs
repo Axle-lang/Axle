@@ -46,6 +46,10 @@ pub const LL_IDX_BOUNDS_CMP: &str = "idx.bounds.cmp";
 pub const LL_IDX_BOUNDS_PANIC: &str = "idx.bounds.panic";
 pub const LL_IDX_BOUNDS_OK: &str = "idx.bounds.ok";
 pub const LL_IDX_BOUNDS_CALL: &str = "idx.bounds.oob";
+// Dynamic-array bounds guard: GEP to the `[ capacity | length ]`
+// header's length slot (`ptr - 8`) and the `!invariant.load` of it.
+pub const LL_IDX_LEN_GEP: &str = "idx.len.gep";
+pub const LL_IDX_LEN_LOAD: &str = "idx.len";
 
 // ── Signed div / rem runtime guard ───────────────────────────────────────────
 pub const LL_SDIV_GUARD_RZERO: &str = "sdiv.guard.rzero";
@@ -271,6 +275,18 @@ pub const LL_ARR_FREE_EXIT_BB: &str = "arr.free.exit";
 // emission paths produce non-clashing IR names.
 pub const LL_ARR_FILL_COUNT_I64: &str = "arr.fill.count.i64";
 pub const LL_ARR_FILL_BYTES: &str = "arr.fill.bytes";
+
+// Dynamic-array length header (`mem/malloc_array.rs`): the
+// `[ i64 capacity | i64 length ]` prefix written ahead of the user
+// buffer, and the base-pointer recovery the free paths use to
+// release the real libc allocation (`user_ptr + ARRAY_CAP_OFFSET`).
+pub const LL_ARR_COUNT_I64: &str = "arr.count.i64";
+pub const LL_ARR_DATA_BYTES: &str = "arr.data.bytes";
+pub const LL_ARR_TOTAL_BYTES: &str = "arr.total.bytes";
+pub const LL_ARR_HDR_CAP_GEP: &str = "arr.hdr.cap.gep";
+pub const LL_ARR_HDR_LEN_GEP: &str = "arr.hdr.len.gep";
+pub const LL_ARR_HDR_USER_GEP: &str = "arr.hdr.user.gep";
+pub const LL_ARR_HDR_BASE_GEP: &str = "arr.hdr.base.gep";
 
 // ── Heap-pointer dereference (loaded payload of a `HeapOwned<T>` local) ──────
 pub const LL_HEAP_PTR_LOAD: &str = "heap.ptr.load";

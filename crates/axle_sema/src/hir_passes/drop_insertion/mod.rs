@@ -249,21 +249,11 @@ impl Walker<'_> {
         }
     }
 
-    /// Pick the per-slot cleanup variant for a dynamic-array
-    /// element. The order matters : `Shared<U>` shapes match before
-    /// the dtor lookup so a `Shared<UserClass>` with `~Class()`
-    /// routes through the refcount path (the runtime's drop branch
-    /// calls the dtor) rather than calling the dtor twice.
+    /// Per-slot cleanup for a local `T[]`'s element type, resolved
+    /// against this walker's destructor registry via the shared
+    /// [`ArrayElementCleanup::classify`].
     pub(super) fn classify_array_element(&self, elem: &HirType) -> ArrayElementCleanup {
-        if matches!(elem, HirType::HeapShared(_)) {
-            return ArrayElementCleanup::RefcountDec;
-        }
-        if let Some(class) = elem.peel_class_id() {
-            if self.destructors.contains_key(&class) {
-                return ArrayElementCleanup::DtorThenFree(class);
-            }
-        }
-        ArrayElementCleanup::None
+        ArrayElementCleanup::classify(elem, |class| self.destructors.contains_key(&class))
     }
 }
 

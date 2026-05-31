@@ -156,6 +156,26 @@ collections drifting native is the regression to undo.
   array element types.
 - **`unsafe` blocks in surface Axle.** A no-bounds-check buffer
   access (the hot path of `ArrayList.get`) needs an escape hatch.
+- **Handle-class teardown (stdlib `HashMap` leak).** `hir_builder::synth_dtor`
+  now synthesises a field-freeing destructor for every class that owns
+  heap fields (`T[]` / `Shared<U>`) with no explicit `~Class()` — this
+  fixes **user-defined** classes (a `class StrMap { keys: string[]; … }`
+  used as a heap/stack object now frees its buffers; verified by
+  `tests/samples/compile_pass/generics/strmap_*.axle`). It does **not**
+  fix the **stdlib `HashMap`**, because a stdlib class with fields is a
+  *handle class* (`stdlib_class::synthesize` → `add_stdlib_handle_class`):
+  `new HashMap<K,V>()` lowers through `stdlib_handle_new` to an opaque
+  handle, and `hir_passes::drop_insertion` has no teardown for
+  handle-class locals, so the synthesised `HashMap::__dtor` (which is
+  emitted into stdlib bitcode) is never invoked. Closing it needs a
+  handle-lifecycle drop: at a handle-class local's scope exit, call the
+  registered dtor then free the handle struct — gated on the same
+  escape/alias soundness `drop_insertion` already applies to arrays (a
+  handle returned, stored in a field, or moved must not be freed by the
+  caller), or the recommended alternative of modelling collections as
+  `HeapOwned<T>` so the existing class-drop path invokes the dtor with
+  no new drop logic. Soundness-critical (a wrong teardown double-frees
+  the handle); larger than the field-dtor synthesis it builds on.
 - **`hashCode(t: T)` generic.** Without trait dispatch or
   reflection, hashing arbitrary `T` is impossible from pure Axle.
   Rust impls cheat via `Hash` impl per mono dim; Axle needs an
@@ -589,6 +609,29 @@ HIR optimisation passes (source :
   is provably unique-owned (no aliasing read). Gain : +2–5%.
 - **Bounds-check elimination** (§D.2). Range-analyse the index ;
   drop the runtime check when proven in-range. Gain : +2–5%.
+  - **Landed so far.** Static `T[N]`: provable indices `Elided`,
+    else the const-`N` guard (`mem/index/gep.rs`). Dynamic `T[]` /
+    `malloc<T>(n)`: a runtime guard reads the `length` from the
+    `[ capacity | length ]` header at `ptr - 8` (with
+    `!invariant.load` so it hoists out of loops). Const-count
+    buffers (`static_buf_count`) guard against the compile-time `N`
+    (LLVM-elidable). Constant AND-mask indices (`arr[i & 7]`) prove
+    `[0, 8)` via `bounds::infer` regardless of `i`.
+  - **Open: auto-elide the SwissTable hot loop.** The pure-Axle
+    `HashMap` indexes `keys[h & this.mask]` where `this.mask` is a
+    **runtime field** and `len(keys)` is a **runtime header value**;
+    eliding the guard needs to prove `this.mask < len(this.keys)`,
+    i.e. learn and maintain the cross-method **class invariant**
+    `mask == cap - 1 ∧ len(keys) == cap` (established in the ctor /
+    `rehashInto`, consumed in `get` / `put`). This requires
+    symbolic/relational ranges (bounds carry a symbolic upper bound,
+    not just a constant) **plus** class-invariant inference with
+    mutation tracking (every reassignment of `cap`/`mask`/`keys`
+    must preserve the relation, or elision is unsound → silent UB).
+    Staged, soundness-critical, larger than the rest of this series;
+    until it lands the SwissTable keeps the correct hoisted guard.
+    The SIMD meta loads are already `Elided` (intentionally
+    unchecked) and unaffected.
 - **Self-tail-recursion → loop** (§F.3). Convert direct
   self-recursive tail call to a loop. Gain : 4–10× on fib-shape
   benchmarks.

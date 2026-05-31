@@ -12,6 +12,7 @@
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::HirExpr;
 use inkwell::values::PointerValue;
 
@@ -134,31 +135,30 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         )
     });
     let two_index = direct_array.is_some() || static_buf_count.is_some();
-    // Bounds guard for a `Checked` index into a statically-sized
-    // inline array `T[N]`: emit `icmp uge idx, N → axle_panic_oob(idx, N)`
-    // before the GEP. One unsigned compare covers both bounds — a
-    // negative index sext'd to i64 becomes a huge unsigned value ≥ N,
-    // and a too-large positive index is caught directly.
+    // Bounds guard for a `Checked` index. One unsigned `icmp uge`
+    // covers both bounds — a negative index sext'd to i64 becomes a
+    // huge unsigned value ≥ len, a too-large positive one is caught
+    // directly — and traps through `axle_panic_oob`. The length source
+    // depends on the receiver shape:
     //
-    // The length is taken only from the inline-array type, never from
-    // `static_buf_count`: a const-count heap buffer (`malloc<T>(N)`,
-    // type `HeapOwned<T>`) has no path through `check_index_access` that
-    // returns `Elided`, so guarding it here would emit a check sema can
-    // never remove — an unelidable guard on a `for i { buf[i] }` loop.
-    // Heap buffers (and dynamic `T[]`, a bare pointer with no runtime
-    // length) get their guard from the length header instead — planned,
-    // not yet emitted. `static_buf_count` still drives the typed
-    // `[N x T]` GEP shape below; only the guard length is array-only.
+    //   * Static inline array `T[N]` → the compile-time `N` from the
+    //     type.
+    //   * Const-count heap/dynamic buffer (`malloc<T>(N)` /
+    //     `T[N](v)` with a const N, carried on `static_buf_count`) →
+    //     the same compile-time `N`. LLVM's SCEV can still prove
+    //     `i < N` and drop the guard in a `for i { buf[i] }` loop.
+    //   * Runtime-length dynamic array `T[]` → the `length` field of
+    //     the `[ capacity | length ]` header at `ptr - 8` (a
+    //     `malloc<T>(n)` buffer, which always carries the header).
     if matches!(check, axle_hir::BoundsCheckPolicy::Checked) {
-        let static_len = match direct_array {
-            Some(axle_hir::HirType::Array {
-                size: axle_hir::ArraySize::Static(n),
-                ..
-            }) => Some(*n),
-            _ => None,
-        };
-        if let Some(n) = static_len {
-            emit_index_bounds_guard(cg, idx_val, n)?;
+        let const_len = direct_array
+            .and_then(axle_hir::HirType::static_array_len)
+            .or(static_buf_count);
+        if let Some(n) = const_len {
+            emit_bounds_trap(cg, idx_val, cg.context.i64_type().const_int(n, false))?;
+        } else if receiver.ty.is_dynamic_array() {
+            let len_v = load_dynamic_array_len(cg, ptr)?;
+            emit_bounds_trap(cg, idx_val, len_v)?;
         }
     }
     let elem_llvm_for_key: inkwell::types::BasicTypeEnum<'ctx> = if let Some(arr_hir) = direct_array
@@ -211,19 +211,44 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     Ok(gep)
 }
 
-/// Emit the Phase 2a array-bounds guard: `icmp uge idx, len → trap`.
-/// `idx_i64` is the already-widened i64 index; `len` is the
-/// compile-time-known element count. The unsigned `uge` catches both a
-/// negative index (sext'd to a huge unsigned value) and a too-large
-/// one in a single compare. On failure, `axle_panic_oob(idx, len)`
-/// names the values and aborts.
-fn emit_index_bounds_guard<'ctx, 'hir>(
+/// Load the runtime `length` of a dynamic array `T[]` from its
+/// `[ capacity | length ]` header (`base_ptr + ARRAY_LEN_OFFSET`). The
+/// load carries `!invariant.load`: a `malloc<T>(n)` buffer never
+/// resizes, so LLVM may hoist the length fetch out of an indexing loop
+/// and CSE it across accesses.
+fn load_dynamic_array_len<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    base_ptr: PointerValue<'ctx>,
+) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+    let i64_ty = cg.context.i64_type();
+    let len_gep = crate::hir_codegen::mem::header_slot(
+        cg,
+        base_ptr,
+        ARRAY_LEN_OFFSET,
+        labels::LL_IDX_LEN_GEP,
+    )?;
+    let len_loaded = cg
+        .mcg
+        .builder
+        .build_load(i64_ty, len_gep, labels::LL_IDX_LEN_LOAD)?;
+    crate::hir_codegen::optimization::invariant_md::attach_to_load_value(cg.context, len_loaded);
+    Ok(len_loaded.into_int_value())
+}
+
+/// Emit the array-bounds trap shared by every `arr[i]` guard:
+/// `icmp uge idx, len → axle_panic_oob(idx, len)`. One unsigned
+/// compare covers both bounds — a negative index sext'd to i64 becomes
+/// a huge unsigned value ≥ len, a too-large positive one is caught
+/// directly — and aborts naming the offending values. `len_v` is the
+/// element count: the compile-time `N` for a static / const-count
+/// array, the header `length` ([`load_dynamic_array_len`]) for a
+/// runtime-length dynamic one.
+fn emit_bounds_trap<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     idx_i64: inkwell::values::IntValue<'ctx>,
-    len: u64,
+    len_v: inkwell::values::IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
     use inkwell::IntPredicate;
-    let len_v = cg.context.i64_type().const_int(len, false);
     let bad = cg.mcg.builder.build_int_compare(
         IntPredicate::UGE,
         idx_i64,
