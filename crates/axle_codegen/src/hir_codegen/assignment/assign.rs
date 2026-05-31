@@ -148,11 +148,14 @@ pub(super) fn record_gep_store_forwarding<'ctx, 'hir>(
 /// little gain in practice. Pessimistic invalidation keeps the
 /// rule simple.
 ///
-/// Field / index / deref writes go through pointers the cache
-/// doesn't index, so they're a no-op here. Aliasing concerns
-/// (call clobbers, `&local`) keep the same conservative full-clear
-/// rules they had before — only the *single-local* invalidation is
-/// upgraded to a store-forward.
+/// `Field` / `Deref` writes can mutate a by-value struct stored
+/// inline in a local's slot (`p.x = …` stores into `p`'s own alloca),
+/// so the whole-struct value cached for that local is stale: they
+/// clear the load cache. `Index` writes mutate the pointed-to buffer
+/// rather than the receiver local's own value, so they keep their
+/// GEP-forwarding path. Aliasing concerns (call clobbers, `&local`)
+/// keep the same conservative full-clear rules they had before — only
+/// the *single-local* invalidation is upgraded to a store-forward.
 pub(super) fn refresh_local_cache_after_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
@@ -174,7 +177,13 @@ pub(super) fn refresh_local_cache_after_store<'ctx, 'hir>(
             // pointer.
             cg.invalidate_heap_ptr(HeapPtrSlot::Param(id.0));
         }
-        _ => {}
+        // A field / deref write can mutate a by-value struct held
+        // inline in a local's slot, so the whole-struct value cached
+        // for that local is stale. Without alias analysis to pinpoint
+        // the receiver local, drop the load cache wholesale — the next
+        // read reloads the mutated slot.
+        HirLValue::Field { .. } | HirLValue::Deref(_) => cg.clear_local_load_cache(),
+        HirLValue::Index { .. } | HirLValue::Error => {}
     }
 }
 

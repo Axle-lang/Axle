@@ -1,9 +1,9 @@
 // EXPECTED_EXIT: 30
-// Struct literals are *value* types — field writes through a local
-// don't persist (codegen spills the receiver into a temp alloca),
-// matching the documented semantics. We exercise reads, struct-as-
-// argument, and derived literals; each independent check explodes
-// with a unique exit code on failure.
+// Struct literals are *value* types: passing a struct copies it, and a
+// derived literal copies the fields it reads. (Field writes through a
+// local persist — covered by struct_field_write.axle.) We exercise
+// reads, struct-as-argument, and derived literals; each independent
+// check explodes with a unique exit code on failure.
 //
 // exit codes:
 //  101 — direct field read

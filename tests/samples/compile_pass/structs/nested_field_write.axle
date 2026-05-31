@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// Field write through a NESTED-FIELD receiver (`outer.inner.x = v`)
+// must land in the outer struct's slot. Mutate a sub-field of a nested
+// struct, read it back, and read-modify-write it; sibling fields stay
+// untouched.
+
+struct Inner {
+    x: i32,
+    y: i32,
+}
+
+struct Outer {
+    id: i32,
+    inner: Inner,
+}
+
+fn main() : i32 {
+    let o : Outer = Outer { id: 7, inner: Inner { x: 1, y: 2 } };
+
+    o.inner.x = 42;                 // nested sub-field write
+    if (o.inner.x != 42) { exit(101); }   // write persisted
+    if (o.inner.y != 2)  { exit(102); }   // sibling sub-field untouched
+    if (o.id != 7)       { exit(103); }   // outer sibling untouched
+
+    o.inner.y = o.inner.x + 8;      // read + write the same nested struct
+    if (o.inner.y != 50) { exit(104); }
+    if (o.inner.x != 42) { exit(105); }   // x still holds its write
+
+    return 0;
+}

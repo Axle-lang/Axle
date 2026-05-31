@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// Field write through an ARRAY-ELEMENT receiver (`arr[i].field = v`)
+// must land in the array element's slot, not a discarded spill. Build
+// an array of structs, mutate one field of each element in a loop,
+// then read every field back. The sibling field stays untouched.
+
+struct Cell {
+    v: i32,
+    tag: i32,
+}
+
+fn main() : i32 {
+    let cells : Cell[4] = [
+        Cell { v: 0, tag: 100 },
+        Cell { v: 0, tag: 101 },
+        Cell { v: 0, tag: 102 },
+        Cell { v: 0, tag: 103 },
+    ];
+
+    // Mutate the `v` field of each element through the index receiver.
+    for (i of 0..4) {
+        cells[i].v = i * 10 + 7;
+    }
+
+    // The writes must have persisted into the array elements.
+    if (cells[0].v != 7)  { exit(101); }
+    if (cells[1].v != 17) { exit(102); }
+    if (cells[2].v != 27) { exit(103); }
+    if (cells[3].v != 37) { exit(104); }
+
+    // The `tag` sibling field was not touched by the `.v` writes.
+    if (cells[0].tag != 100) { exit(105); }
+    if (cells[3].tag != 103) { exit(106); }
+
+    return 0;
+}

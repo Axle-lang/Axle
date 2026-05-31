@@ -93,6 +93,64 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
     }
 }
 
+/// Resolve the pointer addressing `receiver`'s backing storage for a
+/// field **write**, so the store lands on the real slot instead of a
+/// throwaway spill. Resolves recursively so a write through any
+/// addressable receiver reaches its storage:
+///
+/// * `Local` / `Param` → the binding's own slot (a by-value `struct`)
+///   or its loaded heap pointer (a class instance), via
+///   [`receiver_base_ptr`]; `p.x = …` mutates `p` in place.
+/// * `Field` (`outer.inner.x = …`) → recurse to `outer`'s storage,
+///   then GEP the `inner` field, so the nested write lands in `outer`.
+/// * `Index` (`arr[i].x = …`) → the element address from the shared
+///   index GEP (honouring the bounds-check policy), so the write lands
+///   in the array element rather than a spilled copy.
+/// * `Deref` (`(*p).x = …`) → the dereferenced pointer is the storage.
+///
+/// Any other receiver lowers and falls back to pointer-or-spill, which
+/// is correct for the genuine pointer receivers (`this`, a
+/// heap-returning call, a global) that reach here; sema rejects
+/// by-value temporaries upstream (`cannot_mutate_temporary_field`), so
+/// no observable write is lost.
+///
+/// This is the write-side counterpart of the read path: `mem::field`
+/// only needs a faithful *copy* to read from, so it can spill, but a
+/// write must reach the original storage or the mutation is dropped.
+pub(in crate::hir_codegen) fn field_receiver_base_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    tmp_label: &str,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    use axle_hir::HirExprKind;
+    match &receiver.kind {
+        HirExprKind::Local(_) | HirExprKind::Param(_) => receiver_base_ptr(cg, receiver, tmp_label),
+        HirExprKind::Field(f) => {
+            let st = cg
+                .mcg
+                .type_mapper
+                .user_type(f.origin.0)
+                .ok_or_else(|| internal_err(msg::struct_layout_missing(f.origin)))?;
+            let base = field_receiver_base_ptr(cg, &f.receiver, tmp_label)?;
+            super::cached_struct_field_gep(cg, st, base, f.index, &labels::ll_field_gep(f.index))
+        }
+        HirExprKind::Index(i) => super::compute_index_gep(
+            cg,
+            &i.receiver,
+            &i.idx,
+            i.idx_signedness,
+            i.check,
+            tmp_label,
+            labels::LL_LV_IDX,
+        ),
+        HirExprKind::Deref(inner) => Ok(cg.lower_expr(inner)?.into_pointer_value()),
+        _ => {
+            let recv_val = cg.lower_expr(receiver)?;
+            cg.as_ptr_or_spill(recv_val, tmp_label)
+        }
+    }
+}
+
 /// Resolve the heap-buffer pointer that the index path will GEP
 /// into, with a per-block cache for `Local` / `Param` receivers.
 ///
