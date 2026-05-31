@@ -45,7 +45,7 @@ stamped by a sema analysis and read off the field.
 diverge silently — the binary stops honouring the verified semantics.
 That is the costliest drift in a compiler (IR corruption with no
 diagnostic).
-**✅**: `crates/axle_codegen/src/hir_codegen/mem/index.rs` reads
+**✅**: `crates/axle_codegen/src/hir_codegen/mem/index/gep.rs` reads
 `i.idx_signedness` (stamped by `hir_analyses::index_signedness`) instead
 of recomputing non-negativity.
 **❌**: `fn loop_has_memset_shape(&HirBlock) -> bool` in codegen — idiom
@@ -67,8 +67,9 @@ each variant to a focused lowerer.
 emission shape.
 **Enforcement**: watchdog `tools/check_no_kind_match_outside_dispatcher.sh`.
 Whitelist: `expr/dispatcher.rs`, `stmt/dispatcher.rs`,
-`assignment/mod.rs`, `concurrency/spawn.rs`, `mem/index.rs`,
-`loops/range.rs`, `expr/args.rs` (the last is an addressing unpacker:
+`assignment/mod.rs`, `concurrency/spawn.rs`, `mem/index/gep.rs`,
+`mem/index/receiver.rs`, `loops/range.rs`, `expr/args.rs` (the last is an
+addressing unpacker:
 it resolves the backing-storage pointer of a static array argument).
 
 ### CONV-003 — Dispatchers are exhaustive (no premature `_` arm)
@@ -315,7 +316,7 @@ by language taxonomy instead.
 **Rule**: a file carries one responsibility; folders follow the taxonomy
 of the compiled language (`ops/`, `mem/`, `aggregates/`, `concurrency/`,
 `loops/`, `exceptions/`…), not the Rust type.
-**Why**: you look for "where is index lowering" → `mem/index.rs`, not
+**Why**: you look for "where is index lowering" → `mem/index/`, not
 "where are the `impl`s of `Foo`".
 **✅**: `hir_codegen/{ops,mem,aggregates,alloc,loops,exceptions,concurrency}/`
 — split by language construct.

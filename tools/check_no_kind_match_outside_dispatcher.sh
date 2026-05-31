@@ -9,9 +9,9 @@
 # should live in sema.
 #
 # Whitelisted files are the canonical dispatchers, plus the
-# emission-routing helpers (`assignment::mod`, `mem::index`,
-# `concurrency::spawn`, `loops::range`, `expr::args`) that unpack a
-# specific variant for an addressing / lowering path. Adding a new
+# emission-routing helpers (`assignment::mod`, `mem::index::{gep,
+# receiver}`, `concurrency::spawn`, `loops::range`, `expr::args`) that
+# unpack a specific variant for an addressing / lowering path. Adding a new
 # file to the whitelist is allowed if and only if it's a declared
 # variant unpacker or a routing dispatcher — never to silence a
 # violation.
@@ -31,7 +31,8 @@ WHITELIST=(
     'crates/axle_codegen/src/hir_codegen/stmt/dispatcher.rs'
     'crates/axle_codegen/src/hir_codegen/assignment/mod.rs'
     'crates/axle_codegen/src/hir_codegen/concurrency/spawn.rs'
-    'crates/axle_codegen/src/hir_codegen/mem/index.rs'
+    'crates/axle_codegen/src/hir_codegen/mem/index/gep.rs'
+    'crates/axle_codegen/src/hir_codegen/mem/index/receiver.rs'
     'crates/axle_codegen/src/hir_codegen/loops/range.rs'
     'crates/axle_codegen/src/hir_codegen/expr/args.rs'
 )
