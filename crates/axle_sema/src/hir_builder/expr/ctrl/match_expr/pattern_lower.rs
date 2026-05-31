@@ -5,11 +5,12 @@
 //! [`convert_range_pattern`]). All hand the lowered `HirPattern`
 //! back up to the orchestrator in [`super`].
 
-use super::super::super::super::ctx::LowerCtx;
-use super::super::super::super::scope::{Symbol, SymbolKind};
-use super::super::super::convert_expression;
 use crate::error::msg::pattern as pat_msg;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::access;
+use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::scope::{Symbol, SymbolKind};
 use axle_ast::expression::ExpressionKind as AstKind;
 use axle_ast::pattern::Pattern as AstPattern;
 use axle_ast::Expression as AstExpression;
@@ -120,9 +121,7 @@ fn convert_struct_pattern(
     }
     let mut hir_fields = Vec::with_capacity(fields.len());
     for (field_name, sub) in fields {
-        let Some((idx, field_ty)) =
-            super::super::super::access::lookup_field(ctx, class_id, field_name)
-        else {
+        let Some((idx, field_ty)) = access::lookup_field(ctx, class_id, field_name) else {
             ctx.err(SemanticError::field_not_found(
                 &ctx.pretty_type_id(class_id),
                 field_name,

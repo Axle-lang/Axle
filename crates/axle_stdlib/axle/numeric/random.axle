@@ -1,11 +1,8 @@
 // std/random — pseudorandom number generation.
 //
-// API today is the global RNG: `nextI32` / `nextI64` / `nextF64` /
+// The API is the global RNG: `nextI32` / `nextI64` / `nextF64` /
 // `nextBool` / `nextRange` consume from a process-wide xoshiro256**
-// state seeded once at first use from `nanoTime()`. The handle-based
-// `Random` instance form (with `seed(s)` / multiple independent
-// streams) is queued behind static-class-method support; today the
-// global form covers > 90% of needs.
+// state seeded once at first use from `nanoTime()`.
 
 // ─── Global RNG ─────────────────────────────────────────────
 
@@ -21,9 +18,8 @@ native fn nextRangeI64(min : i64, max : i64) : i64;
 //
 // Same process-wide stream as the free functions above; the
 // class exists to make `Random.nextI32()` reachable without an
-// explicit `use std::numeric::random::nextI32`. Multiple independent
-// streams (per-instance RNG state) lands when handle-driven
-// `Random(seed)` ctor parameters are wired.
+// explicit `use std::numeric::random::nextI32`. There is a single
+// process-wide stream rather than per-instance RNG state.
 class Random {
     handle : i64,
 

@@ -7,11 +7,11 @@
 //! pushes a diagnostic and returns `HirLValue::Error` — no sentinel
 //! `TypeId(0)` or `LocalId(0)` flows into codegen.
 
-use super::super::super::ctx::LowerCtx;
-use super::super::super::scope::SymbolKind;
-use super::super::convert_expression;
 use super::access::self_field_ref;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::scope::SymbolKind;
 use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLValue, TypeId};
@@ -99,7 +99,7 @@ pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
             // Mirror the rvalue bounds check on the write path so
             // `arr[i] = …` is rejected for the same provable cases and
             // carries the same bounds-guard policy for codegen.
-            let check = super::super::super::bounds::check_index_access(
+            let check = crate::hir_builder::bounds::check_index_access(
                 &receiver.ty,
                 &idx,
                 &ctx.fn_ctx.bounds_scope,
@@ -228,8 +228,8 @@ fn try_self_field_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<H
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::super::scope::Symbol;
     use super::*;
+    use crate::hir_builder::scope::Symbol;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
     use axle_diagnostics::Span;

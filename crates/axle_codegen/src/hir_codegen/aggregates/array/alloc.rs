@@ -17,6 +17,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
+use crate::hir_codegen::ctx::llvm_helpers;
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 
 /// Stack-allocation fast path: when `count` and `sizeof(elem)` are
@@ -125,7 +126,7 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
         labels::LL_MALLOC_ARR,
     )?;
     attach_alloc_align(cg, site, elem_ty);
-    let ptr = crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
+    let ptr = llvm_helpers::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::CALLOC_RETURNED_NO_VALUE))?
         .into_pointer_value();
     Ok(Some(ptr))
@@ -222,7 +223,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                         .build_call(huge, &[size_const.into()], labels::LL_MALLOC_ARR)?;
                 attach_alloc_align(cg, site, elem_ty);
                 attach_dereferenceable(cg, site, total);
-                let ptr = crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
+                let ptr = llvm_helpers::call_site_basic(site)
                     .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
                     .into_pointer_value();
                 return Ok(ptr);
@@ -243,7 +244,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 )?;
                 attach_alloc_align(cg, site, elem_ty);
                 attach_dereferenceable(cg, site, total);
-                let ptr = crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
+                let ptr = llvm_helpers::call_site_basic(site)
                     .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
                     .into_pointer_value();
                 return Ok(ptr);

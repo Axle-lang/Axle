@@ -11,10 +11,10 @@
 
 mod pattern_lower;
 
-use super::super::super::ctx::LowerCtx;
-use super::super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;

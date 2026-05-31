@@ -11,6 +11,7 @@
 
 use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
@@ -83,7 +84,7 @@ fn emit_llvm_fma<'ctx, 'hir>(
         .mcg
         .builder
         .build_call(func, &metadata, labels::LL_VEC_FMA)?;
-    crate::hir_codegen::ctx::llvm_helpers::call_site_basic(call)
+    llvm_helpers::call_site_basic(call)
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
 }
 

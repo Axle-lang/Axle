@@ -1,6 +1,6 @@
 //! Function calls, returns, control flow, variadic, arrays.
 
-use super::super::analyze_code;
+use crate::tests::analyze_code;
 
 // ============ FUNCTION CALL TESTS ============
 

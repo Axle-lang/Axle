@@ -7,11 +7,11 @@
 pub mod lambda;
 pub mod match_expr;
 
-use super::super::ctx::LowerCtx;
-use super::super::stmt::block;
 use super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::stmt::block;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;

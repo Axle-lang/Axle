@@ -1,8 +1,8 @@
 //! `(a, b, c)` tuple literal lowering — alloca, populate, load —
 //! plus `tuple.N` element reads via `extractvalue`.
 
-use super::super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{HirExpr, HirType};
 use inkwell::values::BasicValueEnum;

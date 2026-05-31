@@ -10,11 +10,8 @@
 // resolve to the same runtime call so users coming from
 // Node find the convention they expect.
 //
-// **API shape today**: free functions exposed via the prelude
-// (cwd, argc, argAt, getEnv, …). Once the parser lands `static
-// fn` for class methods, the canonical names will become
-// `Process.cwd()` / `Process.argc()` / etc., with these free
-// functions kept as thin aliases for back-compat.
+// **API shape**: free functions exposed via the prelude
+// (cwd, argc, argAt, getEnv, …).
 
 // ─── Working directory ─────────────────────────────────────
 
@@ -75,7 +72,7 @@ native fn envOrDefault(key : string, fallback : string) : string;
 // stdout/stderr are captured by default; the user reads them
 // after `waitFor()` returns. argv is set via `setCommand(cmd)`
 // + repeated `addArg(arg)` because Axle has no variadic / array
-// marshalling at the FFI boundary yet.
+// marshalling at the FFI boundary.
 class ProcessBuilder {
     handle : i64,
 

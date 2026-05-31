@@ -188,7 +188,7 @@ fn __axle_stdlib_process_pid() -> i64 {
 fn __axle_stdlib_process_parentPid() -> i64 {
     // No portable parent-pid in std. Use libc on Unix and
     // GetCurrentProcessId-walking on Windows when needed.
-    // For now expose 0 as "unknown" — refining this needs a
+    // Expose 0 as "unknown" — refining this needs a
     // platform-specific cfg block.
     #[cfg(unix)]
     {

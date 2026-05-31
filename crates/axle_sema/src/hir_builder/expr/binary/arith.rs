@@ -20,9 +20,10 @@
 //! emit `nsw` instead and let LLVM treat overflow as UB to unlock
 //! more aggressive optimisations; not landed.
 
-use super::super::super::ctx::LowerCtx;
 use crate::assignability::promote_numeric;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::int_eval::limits;
 use axle_diagnostics::Span;
 use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind, HirType};
 
@@ -92,14 +93,14 @@ pub(crate) fn check(
         // already return None on the i64 case; check the narrower
         // promoted-type range too so `i8 INT_MIN / -1` is caught.
         if matches!(op, ArithOp::Div | ArithOp::Mod) && *r == -1 {
-            if let Some((min, _)) = crate::hir_builder::int_eval::limits::signed_range_of(&ty) {
+            if let Some((min, _)) = limits::signed_range_of(&ty) {
                 if *l == min {
                     ctx.err(SemanticError::division_overflow(span));
                 }
             }
         }
         if let Some(result) = eval_const_arith(op, *l, *r) {
-            if let Some(range) = crate::hir_builder::int_eval::limits::signed_range_of(&ty) {
+            if let Some(range) = limits::signed_range_of(&ty) {
                 if result < range.0 || result > range.1 {
                     ctx.err(SemanticError::int_literal_out_of_range(
                         result, &ty, range, span,
@@ -160,8 +161,8 @@ fn is_literal_zero(e: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::leaves::literals;
     use super::*;
+    use crate::hir_builder::expr::leaves::literals;
     use axle_hir::HirType;
 
     fn sp() -> Span {

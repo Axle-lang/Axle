@@ -1,6 +1,6 @@
-//! Unit tests for the alloc-routing classifier. The decisions
-//! mirror the historic codegen waterfall — these fixtures pin the
-//! mapping so future refactors notice a divergence.
+//! Unit tests for the alloc-routing classifier. These fixtures pin
+//! the routing decision for each shape so a refactor that changes
+//! the mapping is caught.
 
 use super::strategy::{decide_array_repeat, decide_malloc_array};
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;

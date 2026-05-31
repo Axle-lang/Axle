@@ -1,9 +1,11 @@
 //! Expression-level walker for the ownership lattice.
 
-use super::super::diagnostics::{apply_call_consume, apply_lvalue_write, check_readable, key_of};
-use super::super::state::{BindingKey, BindingState, State};
-use super::super::tracker::Tracker;
 use super::walk_block;
+use crate::hir_checks::ownership::flow::diagnostics::{
+    apply_call_consume, apply_lvalue_write, check_readable, key_of,
+};
+use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
+use crate::hir_checks::ownership::flow::tracker::Tracker;
 use axle_hir::{HirExpr, HirExprKind};
 
 pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {

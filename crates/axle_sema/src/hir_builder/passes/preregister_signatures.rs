@@ -7,9 +7,9 @@
 //! body. Without this, every recursive call would surface as
 //! `E0006 Wrong number of arguments`.
 
-use super::super::ctx::LowerCtx;
-use super::super::declaration_visitor;
-use super::super::types;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::declaration_visitor;
+use crate::hir_builder::types;
 use axle_ast::declaration::ClassMember;
 use axle_diagnostics::Span;
 use axle_hir::naming;

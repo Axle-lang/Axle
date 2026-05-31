@@ -7,9 +7,9 @@
 //! [`SpawnKind`] and [`SpawnArgsPlan`] — `resolve_target` builds them
 //! here and `build_thunk` consumes them across the boundary.
 
-use super::super::ProgramCodegen;
 use super::spawn_args_layout::SpawnArgsLayout;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};

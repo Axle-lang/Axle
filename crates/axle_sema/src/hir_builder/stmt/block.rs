@@ -9,10 +9,10 @@
 //! reach the right type — `fn f() : i32 { 1 + 1 }` produces an
 //! `I32`-typed block body instead of a silent `Unit` fall-through.
 
-use super::super::ctx::LowerCtx;
-use super::super::expr::convert_expression;
 use super::convert_statement;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
 use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, StatementKind};
 use axle_hir::{HirBlock, HirStmt};
 
@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn block_pops_its_scope_on_exit() {
-        use super::super::var_decl;
+        use crate::hir_builder::stmt::var_decl;
         use axle_ast::declaration::{Mutability, VariableDecl};
         let mut ctx = LowerCtx::new();
         // Simulate a block containing a `let x: i32 = ...` statement.

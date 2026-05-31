@@ -6,16 +6,13 @@
 //!   that encodes *why* a HIR node carries the span it does. Replaces the
 //!   former `axle_common::span::Span` struct (which had a `dummy()`
 //!   sentinel and an ambiguous `is_synthetic` flag).
-//! - [`SourceMap`] / [`SourceId`] / [`SourceFile`] — moved here from
-//!   `axle_common::source` so the diagnostics renderer is colocated with
-//!   the position machinery.
+//! - [`SourceMap`] / [`SourceId`] / [`SourceFile`] — live here so the
+//!   diagnostics renderer is colocated with the position machinery.
 //! - [`Diagnostic`] / [`Severity`] / [`ErrorCode`] — phase-agnostic
-//!   diagnostic shape. Replaces the per-phase `XxxError` enums during
-//!   the rearchitecture migration.
+//!   diagnostic shape shared across phases.
 //!
 //! These primitives live in their own L1 crate so every phase consumes the
-//! same `Diagnostic` and `Span` types. `axle_common` re-exports them for
-//! back-compat with existing call sites.
+//! same `Diagnostic` and `Span` types. `axle_common` re-exports them.
 
 pub mod code;
 pub mod diagnostic;

@@ -13,8 +13,7 @@
 //! ★ KEY INVARIANT: Existing call sites that rely on field access
 //!   (`span.start`, `span.end`, `span.source`) keep working: the
 //!   accessors `start()`, `end()`, `source()` are method-shaped but
-//!   spelled the same. The vague-1 migration converts ~50 sites
-//!   from field syntax to method syntax.
+//!   spelled the same.
 
 use crate::source::SourceId;
 use std::fmt;
@@ -129,12 +128,11 @@ pub enum Span {
 }
 
 impl Span {
-    // ── Constructors (back-compat with the former struct) ──────────────
+    // ── Constructors ──────────────
 
     /// Construct a `Source` span without an explicit source id.
-    /// The source defaults to [`SourceId::ANONYMOUS`]. Retained with
-    /// this signature so the ~370 existing call sites continue to
-    /// work while the SourceMap migration finishes.
+    /// The source defaults to [`SourceId::ANONYMOUS`] for call sites
+    /// that do not thread an explicit [`SourceId`].
     pub fn new(start: u32, end: u32) -> Self {
         Span::Source(SourceSpan::new(SourceId::ANONYMOUS, start, end))
     }

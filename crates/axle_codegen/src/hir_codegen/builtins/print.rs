@@ -6,9 +6,9 @@
 //! ptrtoint to i64) keep the variadic boundary well-defined and
 //! sidestep the direct `printf` / ucrt.lib dependency.
 
-use super::super::expr::leaves::string_literal::intern_cstring;
-use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::fn_name;
 use axle_hir::{HirExpr, HirType};

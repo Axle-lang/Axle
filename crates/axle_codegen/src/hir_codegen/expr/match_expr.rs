@@ -7,6 +7,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
 use axle_hir::{HirExpr, HirPattern, HirType};
 use inkwell::values::{BasicValueEnum, IntValue};
@@ -109,7 +110,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
     // `unreachable` lowers to `ud2` at -O0 and `undef` at -O1+,
     // neither of which give the user any clue what went wrong. A
     // future sema exhaustiveness check would make this branch dead.
-    super::super::runtime::call_builder::emit_panic_msg(
+    call_builder::emit_panic_msg(
         cg,
         msg::NONEXHAUSTIVE_MATCH_PANIC,
         labels::LL_MATCH_NONEXHAUSTIVE_ABORT,
@@ -367,7 +368,7 @@ fn coerce_to_int_type<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::compile_hir_to_module;
+    use crate::hir_codegen::expr::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirMatch, HirMatchArm, HirNodeId, HirPattern,

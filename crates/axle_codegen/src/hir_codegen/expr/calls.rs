@@ -8,6 +8,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels::LL_CALL;
 use axle_hir::{HirCallTarget, HirExpr, HirNodeId, HirType};
 use inkwell::values::BasicValueEnum;
@@ -47,7 +48,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
         }
         HirCallTarget::Builtin(id) => super::builtins::lower_builtin_call(cg, *id, args),
         HirCallTarget::VectorBuiltin { shape, op } => {
-            super::super::vector_builtins::lower(cg, *shape, *op, args, result_ty, expr_id)
+            crate::hir_codegen::vector_builtins::lower(cg, *shape, *op, args, result_ty, expr_id)
         }
         HirCallTarget::Method { class, method } => {
             // Methods *do* carry a top-level FunctionId (the dispatch
@@ -163,10 +164,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     if cg.hir.tail_call_sites.contains(&expr_id) {
         site.set_tail_call(true);
     }
-    let result = match (
-        super::super::ctx::llvm_helpers::call_site_basic(site),
-        result_ty,
-    ) {
+    let result = match (llvm_helpers::call_site_basic(site), result_ty) {
         (Some(v), _) => v,
         // Callee returned void and HIR agrees: produce the canonical
         // Unit placeholder (`i8 0`) so the surrounding expression
@@ -203,7 +201,7 @@ fn lower_llvm_call<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::compile_hir_to_module;
+    use crate::hir_codegen::expr::compile_hir_to_module;
     use crate::hir_codegen::test_support::fn_from_stmts as mk;
     use axle_diagnostics::Span;
     use axle_hir::{

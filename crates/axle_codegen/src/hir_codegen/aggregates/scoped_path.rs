@@ -1,8 +1,8 @@
 //! `Namespace::name` resolution — enum variants today,
 //! associated constants reserved for future work.
 
-use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ProgramCodegen;
 use axle_hir::{HirTypeDef, TypeId};
 use inkwell::values::BasicValueEnum;
 

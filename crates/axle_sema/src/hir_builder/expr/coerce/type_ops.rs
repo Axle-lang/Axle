@@ -13,9 +13,9 @@
 //! handler. The `negated` param in the helper is kept for future
 //! extensions but only receives `false` from the current parser.
 
-use super::super::super::ctx::LowerCtx;
-use super::super::super::types::resolve_type;
-use super::super::convert_expression;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::types::resolve_type;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;

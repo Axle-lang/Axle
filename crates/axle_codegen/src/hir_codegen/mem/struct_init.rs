@@ -1,7 +1,7 @@
 //! `StructName { field: value, ... }` lowering — alloca-and-populate.
 
-use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{HirFieldInit, TypeId};
 use inkwell::types::BasicType;

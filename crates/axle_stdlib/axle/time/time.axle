@@ -1,8 +1,7 @@
 // std/time — Instant / Duration arithmetic.
 //
-// Pure arithmetic over millis / nanos represented as i64. Class
-// wrappers (`Instant.now()`, `Duration.between(a, b)`, …) land
-// once the parser supports `static fn` on class methods.
+// Pure arithmetic over millis / nanos represented as i64, exposed
+// as free functions.
 
 // ─── Instant — wall-clock millis since the Unix epoch ──────
 

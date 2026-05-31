@@ -1,6 +1,6 @@
 //! Top-level + nested declarations + nested functions.
 
-use super::super::analyze_code;
+use crate::tests::analyze_code;
 
 // ============ DECLARATION COLLECTION TESTS ============
 

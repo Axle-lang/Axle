@@ -23,9 +23,9 @@
 //! Dynamic counts carry [`MallocRuntimeCheck::RequireNonZero`] and
 //! codegen emits the guard.
 
-use super::super::aggregates::array::static_size_bytes;
-use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::aggregates::array::static_size_bytes;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
 use axle_hir::{HirExpr, HirType, MallocRuntimeCheck};
@@ -205,7 +205,7 @@ fn emit_array_size_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     count_v: inkwell::values::IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    use super::super::runtime_call::emit_runtime_guard;
+    use crate::hir_codegen::runtime_call::emit_runtime_guard;
 
     let zero = count_v.get_type().const_zero();
     let bad = cg.mcg.builder.build_int_compare(

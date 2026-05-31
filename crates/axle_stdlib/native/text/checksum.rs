@@ -1,2 +1,2 @@
-//! `std/checksum` — migrated to pure Axle in Phase 1.
+//! `std/checksum` — implemented in pure Axle.
 //! See `axle/text/checksum.axle`.

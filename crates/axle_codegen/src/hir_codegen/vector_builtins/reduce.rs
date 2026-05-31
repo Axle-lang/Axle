@@ -10,6 +10,7 @@
 
 use super::{has_runtime_kernel, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
@@ -56,7 +57,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
             .mcg
             .builder
             .build_call(func, &args, labels::LL_VEC_REDUCE_FADD)?;
-        crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
+        llvm_helpers::call_site_basic(site)
             .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
     } else {
         let intrinsic_name = labels::ll_reduce_iadd_intrinsic(shape.lanes, scalar_tag);
@@ -71,7 +72,7 @@ pub(super) fn lower_sum<'ctx, 'hir>(
             .mcg
             .builder
             .build_call(func, &args, labels::LL_VEC_REDUCE_FADD)?;
-        crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
+        llvm_helpers::call_site_basic(site)
             .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
     }
 }
@@ -137,7 +138,7 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
         .unwrap_or_else(|| cg.mcg.module.add_function(&intrinsic_name, fn_ty, None));
     let metadata: [BasicMetadataValueEnum<'ctx>; 1] = [v.into()];
     let site = cg.mcg.builder.build_call(func, &metadata, label)?;
-    crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
+    llvm_helpers::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))
 }
 

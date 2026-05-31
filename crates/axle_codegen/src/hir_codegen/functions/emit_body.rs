@@ -1,16 +1,16 @@
 //! Pass 2: lower a `HirFunction`'s body into LLVM IR.
 //!
 //! Builds the entry block, drives the `EmitFnCtx` lifetime guard,
-//! delegates statement lowering to [`super::super::dispatch_stmt`], and
+//! delegates statement lowering to [`crate::hir_codegen::dispatch_stmt`], and
 //! installs a fallback terminator when the body leaves its block
 //! unterminated.
 
-use super::super::dispatch_stmt as stmt;
-use super::super::exit::ExitReason;
-use super::super::{EmitFnCtx, ProgramCodegen};
 use super::bind_params::bind_parameters;
 use super::return_policy::{effective_return_type, emit_default_return};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::dispatch_stmt as stmt;
+use crate::hir_codegen::exit::ExitReason;
+use crate::hir_codegen::{EmitFnCtx, ProgramCodegen};
 use crate::labels::LL_ENTRY_BB;
 use axle_hir::{HirFunction, HirType};
 

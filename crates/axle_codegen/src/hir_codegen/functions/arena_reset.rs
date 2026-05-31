@@ -7,10 +7,10 @@
 //! which reads the field on the function currently being lowered
 //! and emits the reset only when it's set.
 
-use super::super::alloc::arena_inline::arena_globals_if_present;
-use super::super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::alloc::arena_inline::arena_globals_if_present;
+use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels::LL_ARENA_RESET_CALL;
 
 /// Emit a single `call void @axle_arena_reset(...)` if the function

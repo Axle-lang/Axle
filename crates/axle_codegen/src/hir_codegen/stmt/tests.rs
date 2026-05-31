@@ -1,6 +1,6 @@
 //! Integration tests for HIR statement lowering.
 
-use super::super::compile_hir_to_module;
+use crate::hir_codegen::compile_hir_to_module;
 use crate::hir_codegen::test_support::fn_from_stmts as mk;
 use axle_diagnostics::Span;
 use axle_hir::{

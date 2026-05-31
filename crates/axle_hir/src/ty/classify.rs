@@ -148,8 +148,7 @@ impl HirType {
     /// rules prove is never null. The four owning / borrowing pointer
     /// wrappers qualify; `Nullable<T>` and non-pointer primitives do
     /// not. Single source of truth for the `nonnull` LLVM attribute
-    /// (parameters) and the `!nonnull` load-instruction metadata —
-    /// both sites used to carry a private copy of this matches!.
+    /// (parameters) and the `!nonnull` load-instruction metadata.
     pub fn is_nonnull_pointer(&self) -> bool {
         matches!(
             self,

@@ -14,8 +14,9 @@
 //! the full list); codegen only emits the intrinsic and never inspects
 //! loop bodies for idioms.
 
-use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::aggregates::array;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{
     ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirExpr, HirRangeBinary, HirType,
@@ -71,7 +72,7 @@ fn emit_memset_for_range<'ctx, 'hir>(
     // is the element's byte size for primitive scalars (i32 → 4,
     // i64 → 8, f64 → 8, …). Pass that through so LLVM can widen
     // the lowered memset to vector stores ; aggregates fall back to 1.
-    let align = super::super::aggregates::array::scalar_byte_size(storage_ty).unwrap_or(1) as u32;
+    let align = array::scalar_byte_size(storage_ty).unwrap_or(1) as u32;
 
     let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, storage_ty)?;
     let dst = if is_zero_constant(start_offset_bytes) {
@@ -107,7 +108,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     // Same natural-alignment logic as `emit_memset_for_range` —
     // both arrays carry the same element type so a single align
     // value applies to both `dst` and `src`.
-    let align = super::super::aggregates::array::scalar_byte_size(storage_ty).unwrap_or(1) as u32;
+    let align = array::scalar_byte_size(storage_ty).unwrap_or(1) as u32;
     let dst_buffer = resolve_array_buffer_ptr(cg, dst_recv)?;
     let src_buffer = resolve_array_buffer_ptr(cg, src_recv)?;
     if is_same_buffer(dst_buffer, src_buffer) {
@@ -147,7 +148,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     // through `@llvm.memcpy.inline` (LLVM lowers to a fixed
     // load+store sequence) ; `RuntimeIntrinsic` falls back to
     // `@llvm.memcpy` where LLVM's own heuristics pick the form.
-    use super::super::optimization::intrinsics::memcpy_inline::emit_memcpy_inline;
+    use crate::hir_codegen::optimization::intrinsics::memcpy_inline::emit_memcpy_inline;
     match lower_mode {
         ArrayBulkMode::Inline { bytes } => {
             emit_memcpy_inline(cg, dst_ptr, src_ptr, bytes as u64, align)?;
@@ -171,7 +172,7 @@ fn resolve_array_buffer_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    match super::super::mem::receiver_base_ptr(cg, receiver, labels::LL_ARR_TMP) {
+    match crate::hir_codegen::mem::receiver_base_ptr(cg, receiver, labels::LL_ARR_TMP) {
         Ok(p) => Ok(p),
         Err(_) => {
             let v = cg.lower_expr(receiver)?;
@@ -214,7 +215,7 @@ fn compute_byte_extent<'ctx, 'hir>(
     } else {
         count
     };
-    if let Some(s) = super::super::aggregates::array::scalar_byte_size(elem_storage_ty) {
+    if let Some(s) = array::scalar_byte_size(elem_storage_ty) {
         if let (Some(lo_const), Some(count_const)) = (
             lo_i64.get_sign_extended_constant(),
             count.get_sign_extended_constant(),

@@ -22,7 +22,7 @@
 //!
 //! Loops with a const-bounded `for i in 0..N` shape are obvious
 //! candidates for a `will_return = true` lift; that lives in a
-//! follow-up paired with [`super::super::bounds::infer`].
+//! follow-up paired with [`crate::bounds::infer`].
 
 use axle_hir::analysis::TerminationInfo;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};

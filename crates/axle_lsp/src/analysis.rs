@@ -7,8 +7,8 @@
 //!
 //! The pipeline runs start-to-finish on every call. A salsa layer
 //! would cache this — see `.claude/docs/specs/12-TOOLING-LSP.md`
-//! §7-10 for the target architecture. Until that lands, re-running
-//! the full pipeline is fast enough for files under ~1 kLOC.
+//! for the target architecture. Re-running the full pipeline is fast
+//! enough for files under ~1 kLOC.
 
 use axle_diagnostics::{SourceId, SourceMap};
 use axle_hir::span_index::SpanIndex;

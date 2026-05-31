@@ -47,7 +47,7 @@ pub(in crate::hir_codegen) fn lower_args_prepended<'ctx>(
 /// Lower a single argument, applying ABI shaping. Statically-sized
 /// inline arrays (`T[N]`) are passed as opaque pointers to their
 /// backing storage rather than aggregate values — see
-/// [`super::super::types::HirTypeMapper::param_abi_type`] for the
+/// [`crate::hir_codegen::types::HirTypeMapper::param_abi_type`] for the
 /// rationale. Without this, the by-value path would force a full
 /// `[N x T]` SSA load at every call site and LLVM legalisation would
 /// expand it into one scalar load per element.

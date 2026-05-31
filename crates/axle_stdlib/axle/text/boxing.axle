@@ -7,9 +7,9 @@
 // dispatch routes through.
 //
 // Method naming is `parseInt` / `parseLong` / `parseDouble` /
-// `parseBool` (no overloads — the FFI doesn't ship overload
-// resolution yet). Constants like MIN_VALUE / MAX_VALUE surface
-// as zero-arg methods (`Integer.minValue()` / `maxValue()`).
+// `parseBool` (no overloads — the FFI has no overload resolution).
+// Constants like MIN_VALUE / MAX_VALUE surface as zero-arg methods
+// (`Integer.minValue()` / `maxValue()`).
 
 class Integer {
     handle : i64,

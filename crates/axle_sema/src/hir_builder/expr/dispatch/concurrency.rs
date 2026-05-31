@@ -1,9 +1,9 @@
 //! Concurrency expressions: `spawn f(...)`, `future.await(timeout)`,
 //! and async blocks.
 
-use super::super::super::ctx::LowerCtx;
-use super::super::convert_expression;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
 use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirAwait, HirExpr, HirExprKind, HirType};

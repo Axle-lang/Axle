@@ -21,6 +21,8 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers;
+use crate::hir_codegen::optimization::intrinsics::assume;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
 use inkwell::AddressSpace;
@@ -116,7 +118,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         };
         let fn_val: FunctionValue<'ctx> = cg.declare_runtime_fn(symbol, fn_ty);
         let site = cg.mcg.builder.build_call(fn_val, &arg_vals, label)?;
-        Ok(super::super::ctx::llvm_helpers::call_site_basic(site))
+        Ok(llvm_helpers::call_site_basic(site))
     }
 
     /// Emit the call and assert it produced a basic value. Convenience
@@ -239,7 +241,7 @@ fn emit_guard_with<'ctx, 'hir>(
     ok_bb_label: &str,
     fill_panic: impl FnOnce(&mut ProgramCodegen<'ctx, 'hir>) -> Result<(), CodegenError>,
 ) -> Result<(), CodegenError> {
-    use super::super::optimization::branch_weights::{self, BranchProfile};
+    use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 
     let function = cg.current_function()?;
     let panic_bb = cg.context.append_basic_block(function, panic_bb_label);
@@ -267,6 +269,6 @@ fn emit_guard_with<'ctx, 'hir>(
     let i1_ty = cg.context.bool_type();
     let one = i1_ty.const_int(1, false);
     let not_bad = cg.mcg.builder.build_xor(bad, one, crate::labels::LL_NOOP)?;
-    super::super::optimization::intrinsics::assume::emit_assume(cg, not_bad)?;
+    assume::emit_assume(cg, not_bad)?;
     Ok(())
 }

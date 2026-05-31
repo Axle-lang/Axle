@@ -10,10 +10,9 @@
 //! DAG legalisation, so we don't bind the platform intrinsic by hand.
 //!
 //! Float lanes are rejected here as a codegen invariant: sema only
-//! routes integer-lane `Movemask` today (the legacy
-//! `simd_movemask_i8x16` shorthand). When a float surface is added
-//! the right path is a bitcast to the integer-lane shape before the
-//! compare — keep that change isolated.
+//! routes integer-lane `Movemask` (the `simd_movemask_i8x16`
+//! shorthand). A float surface would need a bitcast to the
+//! integer-lane shape before the compare.
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

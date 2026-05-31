@@ -6,6 +6,8 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::metadata::align_md;
+use crate::hir_codegen::optimization::metadata::noundef_md;
 use inkwell::values::{BasicValue, BasicValueEnum, PointerValue};
 
 /// Pointer-shape downcast for `BasicValueEnum`. Replaces the
@@ -117,9 +119,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.mcg.tbaa.attach_load(self.context, loaded, hir_ty);
         if let Some(inst) = loaded.as_instruction_value() {
             // Axle enforces init-at-decl, so every typed_load value is defined.
-            super::super::optimization::metadata::noundef_md::attach(self.context, inst);
+            noundef_md::attach(self.context, inst);
             if let Some(align) = loaded_pointer_alignment(hir_ty) {
-                super::super::optimization::metadata::align_md::attach(self.context, inst, align);
+                align_md::attach(self.context, inst, align);
             }
         }
         Ok(loaded)

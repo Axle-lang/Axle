@@ -4,8 +4,8 @@
 //! generators, and the program-wide [`NamingCache`] /
 //! per-function [`ScopeEnv`].
 
-use super::super::tables::NamingCache;
 use super::function_ctx::FunctionCtx;
+use crate::hir_builder::tables::NamingCache;
 use crate::SemanticError;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{HirExpr, HirExprKind, HirLocal, HirProgram, HirType, StringId, TypeId};
@@ -244,7 +244,7 @@ impl LowerCtx {
     /// though the containing expression is being discarded.
     pub(crate) fn walk_args_for_errors(&mut self, args: &[axle_ast::Expression]) {
         for a in args {
-            let _ = super::super::expr::convert_expression(self, a);
+            let _ = crate::hir_builder::expr::convert_expression(self, a);
         }
     }
 

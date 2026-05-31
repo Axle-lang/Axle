@@ -57,7 +57,7 @@ fn lower_pair<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::compile_hir_to_module;
+    use crate::hir_codegen::expr::compile_hir_to_module;
     use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
     use axle_diagnostics::Span;
     use axle_hir::{

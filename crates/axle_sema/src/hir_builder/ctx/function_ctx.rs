@@ -12,9 +12,9 @@
 //! functions from leaking per-fn state (e.g. `bounds_scope`,
 //! `null_scope`) into their parent.
 
-use super::super::bounds::BoundsScope;
-use super::super::null_scope::NullScope;
-use super::super::scope::ScopeEnv;
+use crate::hir_builder::bounds::BoundsScope;
+use crate::hir_builder::null_scope::NullScope;
+use crate::hir_builder::scope::ScopeEnv;
 use axle_hir::{HirLocal, ParamId, TypeId};
 
 /// Per-function lowering state. Reset by `LowerCtx::begin_function`

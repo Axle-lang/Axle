@@ -4,9 +4,9 @@
 //! so codegen can emit a single runtime call rather than walking a
 //! left-leaning `Binary(Add)` chain.
 
-use super::super::super::ctx::LowerCtx;
-use super::super::leaves::literals;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::leaves::literals;
 use axle_ast::expression::StringPart;
 use axle_diagnostics::Span;
 use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
@@ -69,7 +69,7 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
     // Pull the stringify helper from `std/text` into scope. Safe to
     // call when already registered — `free_function::synthesize`
     // is idempotent on a hit.
-    super::super::super::stdlib_class::synthesize(ctx, fn_name, expr.span);
+    crate::hir_builder::stdlib_class::synthesize(ctx, fn_name, expr.span);
     let Some(fid) = ctx.naming.ids.lookup_function(fn_name) else {
         // Stdlib metadata didn't ship the helper — the running
         // compilation unit is either the stdlib itself
@@ -140,7 +140,7 @@ pub(crate) fn from_interpolation(ctx: &mut LowerCtx, parts: &[StringPart], span:
         .map(|part| match part {
             StringPart::Literal(s) => literals::string_literal(ctx, s, span),
             StringPart::Expression(expr) => {
-                let lowered = super::super::convert_expression(ctx, expr);
+                let lowered = crate::hir_builder::expr::convert_expression(ctx, expr);
                 ensure_string(ctx, lowered)
             }
         })

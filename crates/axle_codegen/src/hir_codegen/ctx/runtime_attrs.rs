@@ -1,7 +1,8 @@
 //! Thin shim that forwards to the keyed catalogue in
-//! [`super::super::optimization::runtime_attrs`]. New attributes
+//! [`crate::hir_codegen::optimization::runtime_attrs`]. New attributes
 //! belong in the catalogue.
 
+use crate::hir_codegen::optimization::runtime_attrs;
 use inkwell::context::Context;
 
 /// Apply LLVM function attributes to runtime externs whose
@@ -28,5 +29,5 @@ pub(super) fn apply_runtime_purity_attrs<'ctx>(
     symbol: &str,
     fn_val: inkwell::values::FunctionValue<'ctx>,
 ) {
-    super::super::optimization::runtime_attrs::apply(ctx, symbol, fn_val);
+    runtime_attrs::apply(ctx, symbol, fn_val);
 }

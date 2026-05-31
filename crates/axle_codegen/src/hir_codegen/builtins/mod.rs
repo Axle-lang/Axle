@@ -161,7 +161,7 @@ fn lower_abs<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::compile_hir_to_module;
+    use crate::hir_codegen::compile_hir_to_module;
     use crate::hir_codegen::test_support::fn_from_stmts;
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;

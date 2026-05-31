@@ -3,10 +3,10 @@
 //! All three produce a value and are lowered as basic-block
 //! diamonds with a phi at the merge.
 
-use super::super::optimization::metadata::branch_weights::{self, BranchProfile};
 use super::diamond::{lower_branch_expr, seal_branches_with_phi};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
@@ -137,7 +137,7 @@ pub(in crate::hir_codegen) fn block_expr<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::compile_hir_to_module;
+    use crate::hir_codegen::expr::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,

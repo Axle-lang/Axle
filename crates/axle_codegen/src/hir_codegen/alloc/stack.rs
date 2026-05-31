@@ -18,9 +18,9 @@
 //! These methods live on `ProgramCodegen` so all other modules can
 //! call `cg.build_entry_alloca(…)` uniformly.
 
-use super::super::optimization::lifetime::{self, LifetimeSlot};
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::lifetime::{self, LifetimeSlot};
 use inkwell::types::{BasicTypeEnum, StructType};
 use inkwell::values::{BasicValueEnum, PointerValue};
 

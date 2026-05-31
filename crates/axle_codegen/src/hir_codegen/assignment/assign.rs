@@ -5,10 +5,10 @@
 //! `compound` are the primary callers and `inc_dec` is the
 //! single-step special case.
 
-use super::super::numeric::coerce_numeric;
-use super::super::{HeapPtrSlot, ProgramCodegen};
 use super::lvalue::lvalue_ptr;
 use crate::error::CodegenError;
+use crate::hir_codegen::numeric::coerce_numeric;
+use crate::hir_codegen::{HeapPtrSlot, ProgramCodegen};
 use crate::labels;
 use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
@@ -28,8 +28,8 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     // Widen `Bool` to its array storage shape (i8) when writing to an
     // array element so LLVM sees consecutive byte-wide stores and can
     // vectorise / memset / memcpy them.
-    let stored = if super::super::array_storage::is_array_element_target(target) {
-        super::super::array_storage::widen_to_storage(cg, v, target_ty)?
+    let stored = if crate::hir_codegen::array_storage::is_array_element_target(target) {
+        crate::hir_codegen::array_storage::widen_to_storage(cg, v, target_ty)?
     } else {
         v
     };
@@ -74,7 +74,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
 }
 
 /// Bit-family counterpart of [`apply_arith_op`]. Mirrors the dispatch
-/// in `super::super::ops::bit` so a `Compound { op: Bit(_) }` lowers
+/// in `crate::hir_codegen::ops::bit` so a `Compound { op: Bit(_) }` lowers
 /// to the same LLVM instruction as a stand-alone `BitBinary` —
 /// without re-walking the target.
 fn apply_bit_op<'ctx, 'hir>(
@@ -233,7 +233,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         // the shared helper owns the canonical per-op label.
         let l = lhs.into_float_value();
         let r = rhs.into_float_value();
-        let out = super::super::ops::arith_float(cg, op, l, r)?;
+        let out = crate::hir_codegen::ops::arith_float(cg, op, l, r)?;
         Ok(out.into())
     } else {
         // Delegate to the standalone arith path so the signed-div /
@@ -241,7 +241,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         // helper owns the canonical per-op label.
         let l = lhs.into_int_value();
         let r = rhs.into_int_value();
-        let out = super::super::ops::arith_int(cg, op, l, r)?;
+        let out = crate::hir_codegen::ops::arith_int(cg, op, l, r)?;
         Ok(out.into())
     }
 }

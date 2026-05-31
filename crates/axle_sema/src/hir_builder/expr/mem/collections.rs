@@ -6,10 +6,10 @@
 //! (or `Unit` if empty), a `TupleInit` builds a `HirType::Tuple`
 //! from each child's type. A later pass can sharpen this.
 
-use super::super::super::ctx::LowerCtx;
-use super::super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType};
@@ -165,7 +165,7 @@ pub(crate) fn index_access(
     // `bounds::check_index_access` so the lvalue path (`arr[i] = …`)
     // uses the same logic. Its return value is the bounds-guard policy
     // codegen reads (Elided when provably in-bounds, else Checked).
-    let check = super::super::super::bounds::check_index_access(
+    let check = crate::hir_builder::bounds::check_index_access(
         &receiver.ty,
         &idx,
         &ctx.fn_ctx.bounds_scope,
@@ -191,8 +191,8 @@ pub(crate) fn index_access(
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::leaves::literals;
     use super::*;
+    use crate::hir_builder::expr::leaves::literals;
 
     fn sp() -> Span {
         Span::new(0, 1)

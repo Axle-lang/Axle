@@ -1,9 +1,9 @@
 //! Single-`Parameter` lowering helper shared by the function /
 //! method / constructor entry points.
 
-use super::super::ctx::LowerCtx;
-use super::super::scope::{Symbol, SymbolKind};
-use super::super::types::resolve_type;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::scope::{Symbol, SymbolKind};
+use crate::hir_builder::types::resolve_type;
 use axle_ast::declaration::Parameter;
 use axle_hir::HirParameter;
 

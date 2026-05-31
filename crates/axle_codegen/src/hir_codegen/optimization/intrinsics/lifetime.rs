@@ -6,12 +6,12 @@
 //! it sees the lifetime markers — without them every alloca pins
 //! its slot for the function's full duration.
 //!
-//! ## Coverage today (P2.x.a)
+//! ## Coverage
 //!
 //! Function-scope. Every call to
-//! [`super::super::ProgramCodegen::build_entry_alloca`] registers
+//! [`crate::hir_codegen::optimization::ProgramCodegen::build_entry_alloca`] registers
 //! the alloca with the per-function tracker; every clean function
-//! exit ([`super::super::exit::ExitReason`]) emits a matching
+//! exit ([`crate::hir_codegen::optimization::exit::ExitReason`]) emits a matching
 //! `lifetime.end` for each registered alloca. Throw / unreachable
 //! paths skip emission — they're terminators that LLVM treats as
 //! escapes anyway, so an extra lifetime.end is redundant.

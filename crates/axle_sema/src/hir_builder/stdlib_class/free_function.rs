@@ -5,8 +5,8 @@
 //! `self`; the stdlib's `HirFunctionExport.params` is used verbatim
 //! as the function's parameter list.
 
-use super::super::ctx::LowerCtx;
 use super::type_ref::{lower_type_ref, resolve_throws_names};
+use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirFunctionExport;
 use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter, HirType};

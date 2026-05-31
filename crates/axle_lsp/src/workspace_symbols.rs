@@ -5,7 +5,7 @@
 //! this only knows about files the client has sent a `didOpen` for —
 //! good enough for day-to-day editing, insufficient for
 //! navigate-to-any-definition in a monorepo. That bigger case
-//! requires the salsa layer and a file-crawler — spec §23.
+//! requires the salsa layer and a file-crawler.
 
 use crate::document::Document;
 use axle_diagnostics::SourceMap;

@@ -1,6 +1,6 @@
 //! Type inference, type checking, complex types, coercion, pointers.
 
-use super::super::analyze_code;
+use crate::tests::analyze_code;
 
 // ============ TYPE INFERENCE TESTS ============
 

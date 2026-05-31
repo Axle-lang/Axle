@@ -7,11 +7,11 @@
 //! onto `program.functions`; pass 3 (`LowerDeclarationsVisitor`) overwrites
 //! the slot via `set_function`.
 
-use super::super::ctx::LowerCtx;
-use super::super::declaration_visitor;
-use super::super::types;
 use super::{classify_use_bindings, reg_fn, reg_type, register_import_binding};
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::declaration_visitor;
+use crate::hir_builder::types;
 use axle_ast::declaration::ClassMember;
 use axle_diagnostics::Span;
 use axle_hir::{naming, FunctionId, TypeId};

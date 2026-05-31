@@ -8,10 +8,10 @@
 //! lowering; the null guard is materialised by a later desugar
 //! pass rather than at this lowering site.
 
-use super::super::super::ctx::LowerCtx;
-use super::super::super::null_scope::NullKey;
-use super::super::convert_expression;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::null_scope::NullKey;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn field_access_with_layout_resolves_index_and_type() {
-        use super::super::super::super::ctx::FieldLayoutEntry;
+        use crate::hir_builder::ctx::FieldLayoutEntry;
         let mut ctx = LowerCtx::new();
         let point_id = axle_hir::TypeId::new(3);
         ctx.naming.sigs.field_layouts.insert(

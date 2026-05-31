@@ -5,9 +5,9 @@
 //! [`HirFunction::effective_return_type`]; `emit_default_return`
 //! wraps a body that fell off the end with a sema-correct terminator.
 
-use super::super::exit::ExitReason;
-use super::super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::exit::ExitReason;
+use crate::hir_codegen::ProgramCodegen;
 use axle_common::abi::fn_name;
 use axle_hir::{HirFunction, HirType};
 use std::borrow::Cow;
@@ -42,7 +42,7 @@ pub(in crate::hir_codegen) fn effective_return_type(f: &HirFunction) -> Cow<'_, 
 /// - `fn main()` whose source declared `void` but was promoted to
 ///   `i32` → `ret 0` via the canonical exit chain (C expects main
 ///   to exit cleanly when it falls off the end). The zero
-///   substitution lives in [`super::super::exit::ProgramCodegen::zero_for_promoted_return`],
+///   substitution lives in [`crate::hir_codegen::exit::ProgramCodegen::zero_for_promoted_return`],
 ///   so both shapes route through `emit_function_exit(Return { value: None })`
 ///   with no value-side handling here.
 /// - Any other shape → `unreachable` direct (no defers / cleanups

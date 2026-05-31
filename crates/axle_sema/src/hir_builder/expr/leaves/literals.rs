@@ -4,7 +4,8 @@
 //! `HirType`. No scope or context lookups needed; the shape is determined
 //! entirely by the literal value.
 
-use super::super::super::ctx::LowerCtx;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::int_eval::limits;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
@@ -31,7 +32,7 @@ pub(crate) fn int_literal_with_target(
     // When the target is a sized int, reject values that don't fit
     // so users get a sema diagnostic with a span. Without this, a
     // `let x : i8 = 1000;` would silently truncate at codegen time.
-    if let Some(range) = crate::hir_builder::int_eval::limits::signed_range_of(&ty) {
+    if let Some(range) = limits::signed_range_of(&ty) {
         if value < range.0 || value > range.1 {
             ctx.err(crate::error::SemanticError::int_literal_out_of_range(
                 value, &ty, range, span,

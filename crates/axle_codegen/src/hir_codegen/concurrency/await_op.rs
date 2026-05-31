@@ -6,8 +6,8 @@
 //! reserved keyword in Rust 2018+ and can't be used as an
 //! unescaped module path.
 
-use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, HirType};

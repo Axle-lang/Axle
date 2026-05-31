@@ -17,11 +17,11 @@
 //! sub-struct documents the write-once intent (`functions`,
 //! `indices`) at the type level.
 
-use super::super::optimization::tbaa::TbaaTree;
-use super::super::{decl_types, functions, types};
 use super::emit_state::EmitState;
 use super::runtime_attrs::apply_runtime_purity_attrs;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::tbaa::TbaaTree;
+use crate::hir_codegen::{decl_types, functions, types};
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 use inkwell::context::Context;
@@ -71,7 +71,7 @@ pub(crate) struct ModuleCg<'ctx> {
     ///   inside the module, never by index, so adding them in
     ///   pass 3 cannot shift any `FunctionId.0`.
     /// * Spawn thunks created by
-    ///   [`super::super::concurrency::thunk::build_thunk`] —
+    ///   [`crate::hir_codegen::concurrency::thunk::build_thunk`] —
     ///   internal trampolines named `__axle_spawn_thunk_<n>` and
     ///   captured directly as `FunctionValue`, never stored in
     ///   this index.
@@ -170,7 +170,7 @@ pub(crate) struct ProgramCodegen<'ctx, 'hir> {
     /// resolve internal roles to LLVM symbol names.
     pub(crate) stdlib_meta: StdlibMetadata,
     /// Tunables propagated from [`crate::Compiler`].
-    pub(crate) opts: super::super::CodegenOptions,
+    pub(crate) opts: crate::hir_codegen::CodegenOptions,
     /// Per-function ephemeral state. Reset by
     /// [`Self::reset_per_function_state`] at the start of every
     /// `emit_body`.
@@ -183,7 +183,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         module_name: &str,
         stdlib_meta: StdlibMetadata,
         hir: &'hir HirProgram,
-        opts: super::super::CodegenOptions,
+        opts: crate::hir_codegen::CodegenOptions,
     ) -> Result<Self, CodegenError> {
         // Initialize the native target so the module carries a valid
         // triple for `binary::compile_module_to_object`. Propagate
@@ -312,7 +312,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         expr: &axle_hir::HirExpr,
     ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
-        super::super::dispatch_expr::lower(self, expr)
+        crate::hir_codegen::dispatch_expr::lower(self, expr)
     }
 
     /// Idempotently declare a runtime function on the current module.

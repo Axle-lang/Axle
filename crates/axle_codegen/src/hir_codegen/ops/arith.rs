@@ -3,9 +3,10 @@
 //! opcode tables, the per-block integer CSE cache, the signed-div and
 //! float-div UB guards, and `FpMode` fast-math stamping.
 
-use super::super::numeric::coerce_numeric;
-use super::super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::numeric::coerce_numeric;
+use crate::hir_codegen::optimization::fast_math;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{ArithOp, HirExpr, HirType};
 use inkwell::builder::Builder;
@@ -122,10 +123,7 @@ fn arith_vector<'ctx, 'hir>(
     if lv.get_type().get_element_type().is_float_type() {
         let out = build_float_op(&cg.mcg.builder, op, lv, rv)?;
         if let Some(inst) = out.as_instruction() {
-            super::super::optimization::fast_math::apply_to_instruction(
-                inst,
-                cg.state.bindings.current_fp_mode,
-            );
+            fast_math::apply_to_instruction(inst, cg.state.bindings.current_fp_mode);
         }
         Ok(out.into())
     } else {
@@ -159,16 +157,20 @@ fn record_int_arith_cache<'ctx, 'hir>(
 }
 
 /// Build the cache key from `(op, lhs, rhs)`. The op tag comes from
-/// [`std::mem::discriminant`] (see [`super::super::ArithCacheKey`])
+/// [`std::mem::discriminant`] (see [`crate::hir_codegen::ArithCacheKey`])
 /// so a new `ArithOp` variant gets a distinct tag automatically; the
 /// operand keys are SSA pointer-identity (`LLVMValueRef as u64`).
 fn arith_cache_key<'ctx>(
     op: ArithOp,
     lhs: IntValue<'ctx>,
     rhs: IntValue<'ctx>,
-) -> super::super::ArithCacheKey {
+) -> crate::hir_codegen::ArithCacheKey {
     use inkwell::values::AsValueRef;
-    super::super::ArithCacheKey::for_op(op, lhs.as_value_ref() as u64, rhs.as_value_ref() as u64)
+    crate::hir_codegen::ArithCacheKey::for_op(
+        op,
+        lhs.as_value_ref() as u64,
+        rhs.as_value_ref() as u64,
+    )
 }
 
 /// Lower an integer arithmetic op with the shared signed-div /
@@ -298,10 +300,7 @@ pub(in crate::hir_codegen) fn arith_float<'ctx, 'hir>(
     let result = build_float_op(&cg.mcg.builder, op, l, r)?;
     // Stamp the function's FpMode flag bundle on the freshly-built
     // float instruction.
-    super::super::optimization::fast_math::apply_to_float(
-        result,
-        cg.state.bindings.current_fp_mode,
-    );
+    fast_math::apply_to_float(result, cg.state.bindings.current_fp_mode);
     Ok(result)
 }
 

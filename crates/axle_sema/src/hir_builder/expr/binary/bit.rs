@@ -6,8 +6,8 @@
 //! operand. Already-errored subtrees (`Unit` / `Error`) pass
 //! through without a duplicate diagnostic.
 
-use super::super::super::ctx::LowerCtx;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{BitOp, HirBitBinary, HirExpr, HirExprKind, HirType};
 
@@ -56,8 +56,8 @@ fn is_integer_or_deferred(ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::leaves::literals;
     use super::*;
+    use crate::hir_builder::expr::leaves::literals;
     use axle_hir::HirType;
 
     fn sp() -> Span {

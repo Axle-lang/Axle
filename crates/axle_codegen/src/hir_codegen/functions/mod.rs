@@ -42,7 +42,7 @@ pub(super) use emit_body::emit_body;
 
 #[cfg(test)]
 mod tests {
-    use super::super::compile_hir_to_module;
+    use crate::hir_codegen::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFunction, HirProgram, HirType};
     use inkwell::context::Context;

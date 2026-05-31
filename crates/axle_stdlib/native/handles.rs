@@ -7,11 +7,10 @@
 //! the null / invalid sentinel so zero-initialised memory never
 //! points at a real resource.
 //!
-//! This replaces the old `RwLock<HashMap<i32, Arc<dyn Any>>>`
-//! registry — every collection / IO / socket operation used to pay
-//! a global read-lock + hash lookup + `Arc` clone + `downcast` +
-//! `Arc` drop just to *find* the object. Now the handle IS the
-//! object's address.
+//! The handle IS the object's address, so a collection / IO / socket
+//! operation resolves its object with a single pointer cast — no
+//! global read-lock, hash lookup, `Arc` clone, `downcast`, or `Arc`
+//! drop just to *find* the object.
 //!
 //! ## Safety model
 //!

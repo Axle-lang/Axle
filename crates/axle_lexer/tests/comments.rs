@@ -24,7 +24,7 @@ fn test_block_comment_ignored() {
 fn test_nested_block_comment() {
     let tokens = tokenize("const /* outer /* inner */ still skipping */ x").unwrap();
     // Note: block comments don't really nest in this regex, but we handle up to one level
-    // For now, ensure basic block comment works
+    // Ensure basic block comments work
     assert_eq!(tokens[0].token, Token::Const);
 }
 

@@ -10,6 +10,8 @@
 //! shape.
 
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::CastCacheKey;
+use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::limits::ARRAY_LEN_OFFSET;
@@ -71,9 +73,9 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         let idx_is_nonneg = matches!(idx_signedness, axle_hir::IndexSignedness::KnownNonNeg);
         let cast_key = crate::hir_codegen::ctx::CastCacheKey {
             op_tag: if idx_is_nonneg {
-                crate::hir_codegen::ctx::CastCacheKey::ZEXT
+                CastCacheKey::ZEXT
             } else {
-                crate::hir_codegen::ctx::CastCacheKey::SEXT
+                CastCacheKey::SEXT
             },
             src_id: idx_raw.as_value_ref() as u64,
             dst_width: 64,
@@ -238,7 +240,7 @@ fn load_dynamic_array_len<'ctx, 'hir>(
         .mcg
         .builder
         .build_load(i64_ty, len_gep, labels::LL_IDX_LEN_LOAD)?;
-    crate::hir_codegen::optimization::invariant_md::attach_to_load_value(cg.context, len_loaded);
+    invariant_md::attach_to_load_value(cg.context, len_loaded);
     Ok(len_loaded.into_int_value())
 }
 

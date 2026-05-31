@@ -14,13 +14,13 @@
 //! `x++` on `i32::MAX` wraps to `i32::MIN`, never traps. Float
 //! `x++` follows IEEE 754 (saturates at ±Inf).
 
-use super::super::ProgramCodegen;
 use super::assign::{
     apply_arith_op, record_gep_store_forwarding, refresh_local_cache_after_store,
     track_pending_store_for_dse,
 };
 use super::lvalue::lvalue_ptr;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{ArithOp, HirLValue, HirType, IncDecOp};
 use inkwell::values::BasicValueEnum;

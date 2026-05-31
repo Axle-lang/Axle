@@ -3,7 +3,7 @@
 //! tiny `HirProgram` with `compile_hir_to_module` and inspects
 //! the produced LLVM IR.
 
-use super::super::compile_hir_to_module;
+use crate::hir_codegen::compile_hir_to_module;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirNodeId, HirProgram,

@@ -1,8 +1,8 @@
 //! `this` / `self` lowering — read the implicit receiver param.
 
-use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{HirType, ParamId};
 use inkwell::values::BasicValueEnum;

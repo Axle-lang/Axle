@@ -11,9 +11,8 @@ native fn hostname() : string;          // empty if unknown
 native fn username() : string;          // empty if $USER / $USERNAME unset
 native fn exePath() : string;           // empty on failure; non-throwing (use std/env::currentExe for throwing form)
 
-// Free RAM introspection — not wired today (no platform-agnostic
-// syscall path without adding a sysinfo crate dep). Calling either
-// raises `UnsupportedOperationException` rather than silently
-// returning 0.
+// Free RAM introspection — not wired (no platform-agnostic syscall
+// path without adding a sysinfo crate dep). Calling either raises
+// `UnsupportedOperationException` rather than silently returning 0.
 native fn totalMemory() : i64 throws UnsupportedOperationException;
 native fn availableMemory() : i64 throws UnsupportedOperationException;

@@ -3,7 +3,7 @@
 //! `HirProgram` via `compile_hir_to_module` and inspects the
 //! produced LLVM IR for the expected op shape.
 
-use super::super::compile_hir_to_module;
+use crate::hir_codegen::compile_hir_to_module;
 use crate::hir_codegen::test_support::fn_from_stmts as fn_with;
 use axle_diagnostics::Span;
 use axle_hir::{

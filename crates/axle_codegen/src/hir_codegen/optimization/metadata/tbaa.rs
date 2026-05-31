@@ -24,11 +24,12 @@
 //!
 //! Struct-field offsets (the hierarchical TBAA) are deferred — they
 //! buy further wins on aggregate-heavy code but require registering
-//! the layout for every user type. Today the helper degrades
-//! structs to the generic pointer leaf, which is still strictly
-//! better than no TBAA.
+//! the layout for every user type. The helper degrades structs to
+//! the generic pointer leaf, which is still strictly better than no
+//! TBAA.
 //!
-//! Scoped `!noalias` extends this once `analysis::aliasing` lands.
+//! Scoped `!noalias` is an extension layered on top of this once an
+//! aliasing analysis stamps the required facts.
 
 use axle_hir::HirType;
 use inkwell::context::Context;

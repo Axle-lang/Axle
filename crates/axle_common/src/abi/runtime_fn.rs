@@ -180,8 +180,7 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     },
     // `axle_unhandled_exception() -> !` — terminal abort emitted
     // by the codegen epilogue of `main` when the slot is set on
-    // exit. Replaces the old `process::exit` that lived inside
-    // `__axle_throw`.
+    // exit.
     RuntimeFnDef {
         axle_name: super::fn_name::UNHANDLED_EXCEPTION,
         llvm_symbol: super::symbol::UNHANDLED_EXCEPTION,

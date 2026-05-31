@@ -13,13 +13,13 @@
 //!     string literals are emitted as `private unnamed_addr constant`
 //!     globals so the contract holds trivially.
 //!
-//! Sites left for follow-ups (no caller in the codegen yet):
+//! Sites with no caller in the codegen:
 //!
-//!   * Vtable lookups — virtual dispatch is not wired, the hook will
-//!     drop in unchanged once it lands.
-//!   * `final` struct fields — depends on a HirField mutability flag
-//!     that does not exist today; the attacher takes the load
-//!     instruction so adding the call later is a one-liner.
+//!   * Vtable lookups — virtual dispatch is not wired; the hook
+//!     attaches unchanged wherever the load is emitted.
+//!   * `final` struct fields — depend on a HirField mutability flag
+//!     that does not exist; the attacher takes the load instruction
+//!     so wiring the call is a one-liner.
 //!
 //! `@llvm.invariant.start` / `@llvm.invariant.end` ride the same
 //! module — left as a follow-up because they require an explicit

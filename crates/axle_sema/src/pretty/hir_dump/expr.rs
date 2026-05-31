@@ -1,6 +1,6 @@
 //! Expression-side pretty-printing for [`super::pretty_hir`].
 
-use super::super::{pretty_type, pretty_type_id};
+use crate::pretty::{pretty_type, pretty_type_id};
 use axle_hir::{
     ArithOp, BitOp, CmpOp, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary,
     HirAssignExpr, HirBitBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr,

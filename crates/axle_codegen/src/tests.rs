@@ -256,7 +256,8 @@ fn with_opt_level_o2_strips_redundant_alloca() {
 }
 
 /// `Compiler::with_target(…)` must stamp the chosen triple onto
-/// the emitted IR (regression: previously defaulted to host).
+/// the emitted IR; guards that the target stays explicit rather than
+/// falling back to the host default.
 #[test]
 fn with_target_sets_llvm_triple_on_emitted_ir() {
     use axle_diagnostics::Span;

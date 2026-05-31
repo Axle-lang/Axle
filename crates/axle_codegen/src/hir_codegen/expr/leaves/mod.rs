@@ -10,8 +10,7 @@
 //!     trade one match arm for one function call without a
 //!     readability win.
 //!   * `string_literal` — `StringLiteral` + the shared
-//!     `intern_cstring` helper used by `builtins/print.rs`
-//!     (E.4 migration).
+//!     `intern_cstring` helper used by `builtins/print.rs`.
 //!   * `locals` — `Local` / `Param` reads, dispatching through
 //!     the `slot::{LocalSlot, ParamSlot}` carriers and the
 //!     per-block load cache.

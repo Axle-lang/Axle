@@ -107,7 +107,7 @@ class Scanner implements Closeable {
 // ─── FileInputStream / FileOutputStream — byte-oriented file I/O ──
 //
 // String-shaped read/write because Axle's `i8[]` FFI marshalling
-// isn't wired yet. `readAll()` returns the full content as a
+// is not wired. `readAll()` returns the full content as a
 // UTF-8 string (file content is treated as UTF-8 bytes); chunked
 // `readChunk(maxBytes)` is the streaming form. `FileOutputStream`
 // accepts `append: boolean` at construction.
@@ -158,7 +158,7 @@ class ByteArrayInputStream implements Closeable {
 //
 // Same shape as `ByteArrayOutputStream` but built around
 // `string` (UTF-8 view) rather than raw byte arrays — Axle's
-// `i8[]` ABI isn't wired through FFI yet. Useful for capturing
+// `i8[]` ABI is not wired through FFI. Useful for capturing
 // formatted output then materialising it as a string.
 class ByteArrayOutputStream implements Closeable {
     handle : i64,
