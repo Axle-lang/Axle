@@ -24,6 +24,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         CastKind::IntToFloat => sitofp(cg, v, target_ty),
         CastKind::FloatToInt => fptosi(cg, v, target_ty),
         CastKind::FloatWidening => fpext(cg, v, target_ty),
+        CastKind::FloatTruncation => fptrunc(cg, v, target_ty),
         CastKind::Reinterpret => reinterpret(cg, v, target_ty),
         // Upcast (child → parent) is a no-op since the child's LLVM
         // struct layout is a prefix of the parent's by construction.
@@ -149,6 +150,23 @@ fn fpext<'ctx, 'hir>(
             v.into_float_value(),
             target_ty.into_float_type(),
             labels::LL_FPEXT,
+        )?
+        .into())
+}
+
+/// `f64 → f32` — float truncation.
+fn fptrunc<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    Ok(cg
+        .mcg
+        .builder
+        .build_float_trunc(
+            v.into_float_value(),
+            target_ty.into_float_type(),
+            labels::LL_FPTRUNC,
         )?
         .into())
 }
@@ -320,6 +338,56 @@ mod tests {
             ctor_inits_all: false,
             effective_return_type: HirType::Unit,
 
+            inline_hint: axle_hir::InlineHint::default(),
+            link_name: None,
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        compile_hir_to_module(&hir, &ctx, "t")
+            .unwrap()
+            .verify()
+            .unwrap();
+    }
+
+    #[test]
+    fn f64_to_f32_emits_fptrunc() {
+        let src = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::F64,
+            HirExprKind::FloatLiteral(1.5),
+        );
+        let cast = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::F32,
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(src),
+                to: HirType::F32,
+                kind: CastKind::FloatTruncation,
+            }),
+        );
+        let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "f".into(),
+            params: vec![],
+            return_type: HirType::F32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
+                Span::dummy(),
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
             inline_hint: axle_hir::InlineHint::default(),
             link_name: None,
         };

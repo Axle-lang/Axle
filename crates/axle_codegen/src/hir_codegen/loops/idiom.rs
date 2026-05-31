@@ -218,12 +218,19 @@ fn compute_byte_extent<'ctx, 'hir>(
     };
     if let Some(s) = super::super::aggregates::array::scalar_byte_size(elem_storage_ty) {
         if let (Some(lo_const), Some(count_const)) = (
-            lo_i64.get_zero_extended_constant(),
-            count.get_zero_extended_constant(),
+            lo_i64.get_sign_extended_constant(),
+            count.get_sign_extended_constant(),
         ) {
-            let start = i64_ty.const_int(lo_const.saturating_mul(s), false);
-            let total = i64_ty.const_int(count_const.saturating_mul(s), false);
-            return Ok((start, total));
+            // Only fold a non-negative offset and a strictly-positive
+            // count. A reversed literal range (`hi < lo`) yields a
+            // negative count; reinterpreting it as `u64` would const-fold
+            // a multi-exabyte `memset`. Degenerate ranges fall through to
+            // the dynamic path instead.
+            if lo_const >= 0 && count_const > 0 {
+                let start = i64_ty.const_int((lo_const as u64).saturating_mul(s), false);
+                let total = i64_ty.const_int((count_const as u64).saturating_mul(s), false);
+                return Ok((start, total));
+            }
         }
     }
     let start_offset_bytes =

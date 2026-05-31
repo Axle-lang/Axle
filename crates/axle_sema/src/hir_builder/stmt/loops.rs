@@ -205,7 +205,17 @@ fn bind_induction_range(
     else {
         return;
     };
-    let hi_excl = if rb.inclusive { hi + 1 } else { *hi };
+    // `hi + 1` for an inclusive range can overflow when `hi` is the
+    // literal `i64::MAX`; leave the range unbound rather than panic
+    // (debug) or wrap to a nonsensical bound (release).
+    let hi_excl = if rb.inclusive {
+        match hi.checked_add(1) {
+            Some(v) => v,
+            None => return,
+        }
+    } else {
+        *hi
+    };
     ctx.fn_ctx.bounds_scope.bind_local(
         *id,
         super::super::bounds::IntRange::from_range(*lo, hi_excl),

@@ -180,10 +180,11 @@ fn invert_cmp(op: CmpOp) -> CmpOp {
 }
 
 fn is_integer_ty(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 | HirType::Bool | HirType::Char
-    )
+    // `Char` is excluded: it is not an arithmetic type in the surface
+    // language, so folding `c * 0 → 0` would silently swap a `Char`
+    // node for an integer-typed literal. `Bool` is short-circuited
+    // earlier via its dedicated pattern path before this gate.
+    matches!(ty, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
 }
 
 fn literal_eq(expr: &HirExpr, target: i64) -> bool {

@@ -190,6 +190,7 @@ fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
         | (F64, I32)
         | (F64, I64) => CastKind::FloatToInt,
         (F32, F64) => CastKind::FloatWidening,
+        (F64, F32) => CastKind::FloatTruncation,
         // Pointer ↔ pointer is still a Reinterpret — the user is
         // explicitly saying "treat this address as a different
         // pointee type". User↔User shapes have already been classified

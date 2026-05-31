@@ -76,8 +76,14 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
 
         cg.mcg.builder.position_at_end(arm_body_bb);
         let body_val = cg.lower_expr(&arm.body)?;
-        cg.mcg.builder.build_store(merge_alloca, body_val)?;
-        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+        // The body may itself terminate the block (an inner `return` /
+        // `throw` / `break` reached through a `Block` expr). Storing
+        // and branching into an already-terminated block would emit a
+        // second terminator, which the LLVM verifier rejects.
+        if !cg.current_block_is_terminated() {
+            cg.mcg.builder.build_store(merge_alloca, body_val)?;
+            cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+        }
         // Restore each binding's prior slot (or remove if absent)
         // in reverse order so nested bindings unwind correctly.
         for (id, prev) in bindings.into_iter().rev() {
@@ -357,4 +363,96 @@ fn coerce_to_int_type<'ctx, 'hir>(
         .builder
         .build_int_cast_sign_flag(v, target_ty, true, labels::LL_MATCH_EQ)
         .map_err(Into::into)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::compile_hir_to_module;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirMatch, HirMatchArm, HirNodeId,
+        HirPattern, HirProgram, HirStmt, HirStmtKind, HirType,
+    };
+    use inkwell::context::Context;
+
+    fn int(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    /// An arm body that terminates the block (an inner `return`) must
+    /// not get a trailing store + branch appended — that would put a
+    /// second terminator in the block and fail LLVM verification.
+    #[test]
+    fn match_arm_with_returning_body_verifies() {
+        // arm 0 body: `{ return 1; }` — a block expr that terminates.
+        let returning_body = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Block(Box::new(HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(int(1))),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ))),
+        );
+        let m = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Match(HirMatch {
+                scrutinee: Box::new(int(0)),
+                arms: vec![
+                    HirMatchArm {
+                        pattern: HirPattern::IntLiteral(0),
+                        guard: None,
+                        body: returning_body,
+                        span: Span::dummy(),
+                    },
+                    HirMatchArm {
+                        pattern: HirPattern::Wildcard,
+                        guard: None,
+                        body: int(2),
+                        span: Span::dummy(),
+                    },
+                ],
+            }),
+        );
+        let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "f".into(),
+            params: vec![],
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(m)), Span::dummy())],
+                Span::dummy(),
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+            fp_mode: axle_hir::FpMode::default(),
+            may_throw: false,
+            uses_arena: false,
+            ctor_inits_all: false,
+            effective_return_type: HirType::Unit,
+            inline_hint: axle_hir::InlineHint::default(),
+            link_name: None,
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        compile_hir_to_module(&hir, &ctx, "t")
+            .unwrap()
+            .verify()
+            .unwrap();
+    }
 }

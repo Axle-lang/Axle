@@ -153,11 +153,9 @@ pub(crate) fn wrap_implicit_widening(arg: &mut HirExpr, pty: &HirType) {
             }
         }
         (F32, F64) => CastKind::FloatWidening,
+        (F64, F32) => CastKind::FloatTruncation,
         (I8 | I16 | I32 | I64, F32 | F64) => CastKind::IntToFloat,
         (F32 | F64, I8 | I16 | I32 | I64) => CastKind::FloatToInt,
-        // `f64 → f32` has no dedicated `CastKind` variant. Sema
-        // accepts it as assignable at call sites; codegen still
-        // produces the wrong value (pre-existing, out of scope here).
         _ => return,
     };
     // Replace `*arg` with a Cast wrapping the original. Pass through
