@@ -284,12 +284,18 @@ impl HirType {
     /// `None` for a dynamic array / non-array. Lets codegen read the
     /// guard length without re-matching the `Array { Static(n) }` shape.
     pub fn static_array_len(&self) -> Option<u64> {
-        match self {
-            HirType::Array {
-                size: crate::ty::ArraySize::Static(n),
-                ..
-            } => Some(*n),
-            _ => None,
+        // `if let` rather than a `match … { _ => None }`: this crate
+        // denies `clippy::wildcard_enum_match_arm`, so a wildcard arm
+        // over `HirType` fails the lint. The single-pattern `if let`
+        // extracts the `Static(n)` payload without a wildcard.
+        if let HirType::Array {
+            size: crate::ty::ArraySize::Static(n),
+            ..
+        } = self
+        {
+            Some(*n)
+        } else {
+            None
         }
     }
 

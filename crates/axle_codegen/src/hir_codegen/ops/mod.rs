@@ -14,7 +14,7 @@
 mod arith;
 mod cmp;
 
-pub(in crate::hir_codegen) use arith::{arith, arith_int};
+pub(in crate::hir_codegen) use arith::{arith, arith_float, arith_int};
 pub(in crate::hir_codegen) use cmp::cmp;
 
 use super::ProgramCodegen;

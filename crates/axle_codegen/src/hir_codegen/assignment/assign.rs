@@ -206,21 +206,18 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     lhs: BasicValueEnum<'ctx>,
     rhs: BasicValueEnum<'ctx>,
     result_ty: &HirType,
-    label: &str,
+    _label: &str,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;
     if result_ty.is_float() {
-        let b = &cg.mcg.builder;
+        // Delegate to the standalone float path so the divisor-zero
+        // guard (and FpMode stamping) fires on compound `x /= y` too.
+        // `label` is unused here — the shared helper picks the
+        // canonical per-op label, mirroring the integer branch below.
         let l = lhs.into_float_value();
         let r = rhs.into_float_value();
-        let out = match op {
-            ArithOp::Add => b.build_float_add(l, r, label)?,
-            ArithOp::Sub => b.build_float_sub(l, r, label)?,
-            ArithOp::Mul => b.build_float_mul(l, r, label)?,
-            ArithOp::Div => b.build_float_div(l, r, label)?,
-            ArithOp::Mod => b.build_float_rem(l, r, label)?,
-        };
+        let out = super::super::ops::arith_float(cg, op, l, r)?;
         Ok(out.into())
     } else {
         // Delegate to the standalone arith path so the signed-div /

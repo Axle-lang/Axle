@@ -68,6 +68,15 @@ impl SemanticError {
     def_error!(invalid_cast(from: &str, to: &str) = E0001, "invalid cast: cannot cast {from} to {to}");
 
     def_error!(
+        float_to_int_cast_forbidden(from: &str, to: &str) = E0001,
+        "cannot cast `{from}` to `{to}` with `as`: a float-to-int conversion \
+         is lossy and its rounding / out-of-range behaviour must be explicit",
+        hint = "Use an explicit conversion: `Math::round(x)` (nearest), \
+                `Math::truncToInt(x)` (toward zero), `Math::floorToInt(x)`, \
+                or `Math::ceilToInt(x)`."
+    );
+
+    def_error!(
         string_concat_non_string(found: &str) = E0001,
         "Cannot concatenate {found} with a string — no implicit \
          conversion to `string` is available for this type",

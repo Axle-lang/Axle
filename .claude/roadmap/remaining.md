@@ -99,7 +99,21 @@ that still need investigation or are dependent on bigger fixes:
   unhandled-handoff time. Track lifetime through the same
   ownership infra above.
 
-**Peripheral, audit-tracked elsewhere** :
+- **Compound assignment `x OP= <call>` on a freshly-initialised
+  local drops the init store (miscompile).** For
+  `let mut x : f64 = 9.0; x /= three();` (any compound op whose RHS
+  is a non-foldable call later inlined to a constant), codegen emits
+  the `x` alloca and the compound `load x → op → store x` but **omits
+  the `store 9.0` initialiser**, so the load reads uninitialised
+  memory and the result is garbage. Verified pre-existing (reproduces
+  with the float-div guard reverted, and on the inline `build_float_*`
+  path) — independent of the Phase-1 float-div work. The explicit form
+  `x = x / three()` folds correctly; only the compound (`/=`, `+=`, …)
+  path is affected, pointing at the store-forwarding / DSE bookkeeping
+  in `assignment::{compound, track_pending_store_for_dse,
+  record_gep_store_forwarding}` wrongly killing the init store across
+  the `let`→compound boundary when the RHS is a call. Minimal repro:
+  `fn three():f64{return 3.0;} fn main():i32{ let mut x:f64=9.0; x/=three(); if (x!=3.0){return 2;} return 0; }` → exits 2.
 
 - **`axle_lsp` hover on inlined identifiers** — mitigation in
   place : LSP disables `inline_trivial` via

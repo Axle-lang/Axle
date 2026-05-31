@@ -61,6 +61,12 @@ pub const LL_SDIV_GUARD_PANIC: &str = "sdiv.guard.panic";
 pub const LL_SDIV_GUARD_OK: &str = "sdiv.guard.ok";
 pub const LL_SDIV_GUARD_ABORT: &str = "sdiv.guard.abort";
 
+// ── Float div / rem runtime guard (divisor == 0.0 → abort) ───────────────────
+pub const LL_FDIV_GUARD_RZERO: &str = "fdiv.guard.rzero";
+pub const LL_FDIV_GUARD_PANIC: &str = "fdiv.guard.panic";
+pub const LL_FDIV_GUARD_OK: &str = "fdiv.guard.ok";
+pub const LL_FDIV_GUARD_ABORT: &str = "fdiv.guard.abort";
+
 // Codegen-synthesised panic message (axle_panic_msg).
 pub const LL_PANIC_MSG_CSTR: &str = "panic.cstr";
 pub const LL_STRUCT_INIT: &str = "struct.init";
@@ -353,6 +359,15 @@ pub fn ll_fma_intrinsic(lanes: u32, scalar: &str) -> String {
     format!("llvm.fma.v{}{}", lanes, scalar)
 }
 
+/// LLVM saturating float→signed-int intrinsic name — e.g.
+/// `llvm.fptosi.sat.i32.f64`. The sanctioned float→int conversion
+/// lowers through this so out-of-range inputs clamp to the int bounds
+/// and NaN maps to `0` (no poison). `int_bits` is the target integer
+/// width, `float_bits` the source float width.
+pub fn ll_fptosi_sat_intrinsic(int_bits: u32, float_bits: u32) -> String {
+    format!("llvm.fptosi.sat.i{}.f{}", int_bits, float_bits)
+}
+
 /// LLVM intrinsic name for the horizontal float-add reduction —
 /// e.g. `llvm.vector.reduce.fadd.v8f32`. Takes an initial accumulator
 /// argument; the lowering passes a `0.0` scalar.
@@ -447,6 +462,7 @@ pub const LL_ZEXT: &str = "zext";
 pub const LL_TRUNC: &str = "trunc";
 pub const LL_SITOFP: &str = "sitofp";
 pub const LL_FPTOSI: &str = "fptosi";
+pub const LL_FPTOSI_SAT: &str = "fptosi.sat";
 pub const LL_FPEXT: &str = "fpext";
 pub const LL_FPTRUNC: &str = "fptrunc";
 pub const LL_BITCAST: &str = "bitcast";

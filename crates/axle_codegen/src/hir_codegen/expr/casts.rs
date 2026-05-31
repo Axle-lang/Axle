@@ -114,27 +114,39 @@ fn sitofp<'ctx, 'hir>(
         .into())
 }
 
-/// Float → signed int via LLVM `fptosi`. Out-of-range / NaN /
-/// ±Inf values are **poison** (not saturated) per the LLVM
-/// language reference — `@llvm.fptosi.sat.iN.fM` would saturate
-/// but isn't called here. A future Axle spec decision can
-/// switch to the saturating intrinsic if defined-on-overflow
-/// semantics are wanted; today the runtime behaviour matches C
-/// (UB-on-out-of-range).
+/// Float → signed int via the **saturating** intrinsic
+/// `@llvm.fptosi.sat.iN.fM`: out-of-range inputs clamp to the target
+/// int bounds and NaN maps to `0`, so the conversion is total (never
+/// poison). This is the single sanctioned float→int path — surface
+/// `as` is rejected in sema (`coerce::type_ops::cast`), so every call
+/// reaching here originates from a stdlib conversion (`Math::round`,
+/// `Math::truncToInt` / `floorToInt` / `ceilToInt`).
 fn fptosi<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Ok(cg
+    let fv = v.into_float_value();
+    let int_ty = target_ty.into_int_type();
+    let float_bits = if fv.get_type() == cg.context.f32_type() {
+        32
+    } else {
+        64
+    };
+    let name = labels::ll_fptosi_sat_intrinsic(int_ty.get_bit_width(), float_bits);
+    let func = {
+        let module = &cg.mcg.module;
+        module.get_function(&name).unwrap_or_else(|| {
+            let fty = int_ty.fn_type(&[fv.get_type().into()], false);
+            module.add_function(&name, fty, None)
+        })
+    };
+    let call = cg
         .mcg
         .builder
-        .build_float_to_signed_int(
-            v.into_float_value(),
-            target_ty.into_int_type(),
-            labels::LL_FPTOSI,
-        )?
-        .into())
+        .build_call(func, &[fv.into()], labels::LL_FPTOSI_SAT)?;
+    crate::hir_codegen::ctx::llvm_helpers::call_site_basic(call)
+        .ok_or_else(|| internal_err(msg::FPTOSI_SAT_NO_VALUE))
 }
 
 /// `f32 → f64` — float widening.

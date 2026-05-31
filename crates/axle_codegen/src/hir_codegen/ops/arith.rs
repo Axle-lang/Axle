@@ -258,12 +258,22 @@ fn emit_signed_div_guard<'ctx, 'hir>(
     )
 }
 
-fn arith_float<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
+/// Lower a float arithmetic op with the shared divisor-zero guard.
+/// Used by both the standalone `BinaryArith` path and the compound
+/// `x /= y` path (`assignment::apply_arith_op`) so both abort on a
+/// runtime `f / 0.0` / `f % 0.0` instead of silently producing
+/// `±Inf` / `NaN`. A literal-zero divisor is already rejected at sema
+/// (`binary::arith::is_literal_zero`, E0019), so the runtime guard
+/// only fires for a non-literal divisor that turns out to be zero.
+pub(in crate::hir_codegen) fn arith_float<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: FloatValue<'ctx>,
     r: FloatValue<'ctx>,
 ) -> Result<FloatValue<'ctx>, CodegenError> {
+    if matches!(op, ArithOp::Div | ArithOp::Mod) && !is_const_nonzero_float(r) {
+        emit_float_div_guard(cg, r)?;
+    }
     let b = &cg.mcg.builder;
     let result = match op {
         ArithOp::Add => b.build_float_add(l, r, labels::LL_FADD)?,
@@ -279,4 +289,41 @@ fn arith_float<'ctx, 'hir>(
         cg.state.bindings.current_fp_mode,
     );
     Ok(result)
+}
+
+/// `true` when `r` is a compile-time non-zero float constant, so the
+/// divisor-zero guard is provably dead and can be skipped (the same
+/// conclusion sema reaches for a literal divisor). A non-constant or
+/// constant-zero divisor returns `false` and keeps the guard.
+fn is_const_nonzero_float(r: FloatValue<'_>) -> bool {
+    matches!(r.get_constant(), Some((v, _)) if v != 0.0)
+}
+
+/// Emit `if (r == 0.0) { abort; }` before a float div / rem. The
+/// ordered-equal compare (`OEQ`) catches `+0.0` and `-0.0` (both make
+/// the division diverge to `±Inf`) while letting a `NaN` divisor
+/// through — `x / NaN` is `NaN`, not a zero-divide. `axle_panic_msg`
+/// names the cause on stderr.
+fn emit_float_div_guard<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    r: FloatValue<'ctx>,
+) -> Result<(), CodegenError> {
+    use crate::hir_codegen::runtime_call::emit_runtime_guard;
+    use inkwell::FloatPredicate;
+
+    let zero = r.get_type().const_zero();
+    let bad = cg.mcg.builder.build_float_compare(
+        FloatPredicate::OEQ,
+        r,
+        zero,
+        labels::LL_FDIV_GUARD_RZERO,
+    )?;
+    emit_runtime_guard(
+        cg,
+        bad,
+        labels::LL_FDIV_GUARD_PANIC,
+        labels::LL_FDIV_GUARD_OK,
+        labels::LL_FDIV_GUARD_ABORT,
+        "float division: divisor is zero",
+    )
 }

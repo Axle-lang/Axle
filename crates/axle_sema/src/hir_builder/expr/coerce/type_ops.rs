@@ -63,6 +63,20 @@ pub(crate) fn cast(
         ));
         return ctx.make_error(span, to);
     };
+    // Float→int via surface `as` is rejected: the conversion is lossy
+    // and its rounding / out-of-range semantics must be named by the
+    // user (`Math::round` / `truncToInt` / `floorToInt` / `ceilToInt`).
+    // Stdlib code keeps the cast — those very conversions route through
+    // the sanctioned saturating `fptosi.sat` lowering, so the only
+    // float→int site is the library, never user source.
+    if matches!(kind, CastKind::FloatToInt) && !ctx.is_stdlib_module {
+        let from_p = ctx.pretty_type(&source.ty);
+        let to_p = ctx.pretty_type(&to);
+        ctx.err(crate::error::SemanticError::float_to_int_cast_forbidden(
+            &from_p, &to_p, span,
+        ));
+        return ctx.make_error(span, to);
+    }
     ctx.make_expr(
         span,
         to.clone(),
@@ -229,6 +243,37 @@ mod tests {
 
     fn int(v: i64) -> Expression {
         Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
+    }
+
+    fn flt(v: f64) -> Expression {
+        Expression::new(ExpressionKind::FloatLiteral(v), sp(), NodeId::new(0))
+    }
+
+    /// `f as i32` in user code is rejected: a lossy float→int cast must
+    /// be named (`Math::round` / `truncToInt` / …).
+    #[test]
+    fn float_to_int_cast_rejected_in_user_code() {
+        let mut ctx = LowerCtx::new(); // is_stdlib_module = false
+        let e = cast(&mut ctx, &flt(3.9), &AxleType::I32, sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert!(
+            ctx.errors.iter().any(|d| d.message.contains("float-to-int")),
+            "expected float-to-int-forbidden diagnostic, got: {:?}",
+            ctx.errors
+        );
+    }
+
+    /// The same cast is allowed inside stdlib code — that's the single
+    /// sanctioned float→int site (lowered as saturating `fptosi.sat`).
+    #[test]
+    fn float_to_int_cast_allowed_in_stdlib_module() {
+        let mut ctx = LowerCtx::new();
+        ctx.is_stdlib_module = true;
+        let e = cast(&mut ctx, &flt(3.9), &AxleType::I64, sp());
+        let HirExprKind::Cast(c) = e.kind else {
+            panic!("expected a Cast node");
+        };
+        assert_eq!(c.kind, CastKind::FloatToInt);
     }
 
     #[test]

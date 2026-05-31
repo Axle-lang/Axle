@@ -159,6 +159,15 @@ fn trunc(x : f64) : f64             { return __libm_trunc(x); }
 // while libm's `round` is `f64 -> f64`. Cast on the boundary.
 fn round(x : f64) : i64             { return __libm_round(x) as i64; }
 
+// Explicit float→int conversions. A surface `f as i32` is rejected
+// for user code; these are the sanctioned entry points. The boundary
+// `as i64` is the single sanctioned float→int cast — it lowers through
+// the saturating `fptosi.sat` intrinsic, so out-of-range inputs clamp
+// to the i64 bounds and NaN maps to 0 (never undefined).
+fn truncToInt(x : f64) : i64        { return __libm_trunc(x) as i64; }
+fn floorToInt(x : f64) : i64        { return __libm_floor(x) as i64; }
+fn ceilToInt(x : f64) : i64         { return __libm_ceil(x) as i64; }
+
 // ─── Math — conventional static utility class ─────────────────
 //
 // Every method is a same-file delegation to the free fn above.
@@ -211,6 +220,9 @@ class Math {
     fn ceil(x : f64) : f64              { return ceil(x); }
     fn round(x : f64) : i64             { return round(x); }
     fn trunc(x : f64) : f64             { return trunc(x); }
+    fn truncToInt(x : f64) : i64        { return truncToInt(x); }
+    fn floorToInt(x : f64) : i64        { return floorToInt(x); }
+    fn ceilToInt(x : f64) : i64         { return ceilToInt(x); }
 
     fn sign(x : f64) : f64              { return sign(x); }
     fn isNaN(x : f64) : boolean         { return isNaN(x); }

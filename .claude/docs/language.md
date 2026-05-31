@@ -38,6 +38,22 @@ private counter : i64 = 0;
 - `f32`, `f64`
 - `bool`, `char`, `string`
 
+### Numeric conversions (`as`)
+`x as T` converts between numeric types: integer widen / narrow,
+int→float, and float widen / narrow. **A float→int conversion via `as`
+is rejected** (E0001) — it is lossy and its rounding / out-of-range
+behaviour must be named. Use an explicit conversion instead:
+`Math::round(x)` (nearest), `Math::truncToInt(x)` (toward zero),
+`Math::floorToInt(x)`, or `Math::ceilToInt(x)`. These return `i64` and
+are **total**: an out-of-range value saturates to the `i64` bound and
+`NaN` maps to `0` (the conversion lowers through the saturating
+`llvm.fptosi.sat` intrinsic — the single sanctioned float→int site).
+
+Division by zero is an **error**, never an `±Inf` / `NaN` producer:
+a literal `x / 0` / `x / 0.0` is rejected at compile time (E0019), and
+a non-literal divisor that turns out to be zero traps at runtime (both
+integer and float) instead of diverging.
+
 ### Opt-in nullable (non-primitive)
 - `T?` (with flow-sensitive narrowing — see [`sema/typing/nullable-narrowing.md`](sema/typing/nullable-narrowing.md))
 
