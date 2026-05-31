@@ -211,18 +211,16 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     let rhs = coerce_numeric(cg, rhs, result_ty)?;
     if result_ty.is_float() {
         // Delegate to the standalone float path so the divisor-zero
-        // guard (and FpMode stamping) fires on compound `x /= y` too.
-        // `label` is unused here — the shared helper picks the
-        // canonical per-op label, mirroring the integer branch below.
+        // guard (and FpMode stamping) fires on compound `x /= y` too;
+        // the shared helper owns the canonical per-op label.
         let l = lhs.into_float_value();
         let r = rhs.into_float_value();
         let out = super::super::ops::arith_float(cg, op, l, r)?;
         Ok(out.into())
     } else {
         // Delegate to the standalone arith path so the signed-div /
-        // signed-rem guard fires on compound `x /= y` too. `label` is
-        // unused here — the shared helper picks the canonical per-op
-        // label.
+        // signed-rem guard fires on compound `x /= y` too; the shared
+        // helper owns the canonical per-op label.
         let l = lhs.into_int_value();
         let r = rhs.into_int_value();
         let out = super::super::ops::arith_int(cg, op, l, r)?;

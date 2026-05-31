@@ -386,8 +386,10 @@ mod tests {
         let inner = TypeId::new(10);
         let outer = TypeId::new(11);
         // `Inner` owns a heap buffer → gets a synthesised dtor.
-        p.types
-            .push((inner, class_with_fields("Inner", vec![("buf", dyn_arr(HirType::I8))])));
+        p.types.push((
+            inner,
+            class_with_fields("Inner", vec![("buf", dyn_arr(HirType::I8))]),
+        ));
         // `Outer` owns an `Inner[]`.
         p.types.push((
             outer,

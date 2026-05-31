@@ -1,12 +1,15 @@
-//! Arithmetic op lowering: `arith`, integer / float dispatch,
-//! per-block CSE cache, and the signed-div / -rem UB guard.
+//! Arithmetic op lowering: the `arith` dispatcher (scalar int / float
+//! and SIMD vector), the shared `build_int_op` / `build_float_op`
+//! opcode tables, the per-block integer CSE cache, the signed-div and
+//! float-div UB guards, and `FpMode` fast-math stamping.
 
 use super::super::numeric::coerce_numeric;
 use super::super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
 use axle_hir::{ArithOp, HirExpr, HirType};
-use inkwell::values::{BasicValueEnum, FloatValue, IntValue};
+use inkwell::builder::Builder;
+use inkwell::values::{BasicValueEnum, FloatMathValue, FloatValue, IntMathValue, IntValue};
 
 /// Lower an arithmetic binary op. Dispatches on whether both
 /// operands are floats; integer ops use signed semantics.
@@ -57,47 +60,77 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     }
 }
 
-/// Elementwise arith on `<lanes x elem>` SSA values. Float lanes go
-/// through `build_float_add` / `_sub` / `_mul` / `_div`; integer lanes
-/// through `build_int_add` etc.
+/// Emit the `op` float instruction for any inkwell float-math value —
+/// scalar `FloatValue` or a `<N x f>` `VectorValue`. The op→builder
+/// table lives here alone, so the scalar (`arith_float`) and vector
+/// (`arith_vector`) float paths can never drift to a different opcode
+/// or label for the same `ArithOp`. This is the bare opcode only: the
+/// divisor-zero guard and the `FpMode` fast-math stamp stay the
+/// caller's job.
+fn build_float_op<'ctx, T: FloatMathValue<'ctx>>(
+    b: &Builder<'ctx>,
+    op: ArithOp,
+    l: T,
+    r: T,
+) -> Result<T, CodegenError> {
+    Ok(match op {
+        ArithOp::Add => b.build_float_add(l, r, labels::LL_FADD)?,
+        ArithOp::Sub => b.build_float_sub(l, r, labels::LL_FSUB)?,
+        ArithOp::Mul => b.build_float_mul(l, r, labels::LL_FMUL)?,
+        ArithOp::Div => b.build_float_div(l, r, labels::LL_FDIV)?,
+        ArithOp::Mod => b.build_float_rem(l, r, labels::LL_FREM)?,
+    })
+}
+
+/// Emit the `op` signed-integer instruction for any inkwell int-math
+/// value — scalar `IntValue` or a `<N x i>` `VectorValue`. Single home
+/// for the op→builder table shared by the scalar (`arith_int`) and
+/// vector (`arith_vector`) integer paths; div / rem use the signed
+/// builders, and the `INT_MIN / -1` guard is the caller's job.
+fn build_int_op<'ctx, T: IntMathValue<'ctx>>(
+    b: &Builder<'ctx>,
+    op: ArithOp,
+    l: T,
+    r: T,
+) -> Result<T, CodegenError> {
+    Ok(match op {
+        ArithOp::Add => b.build_int_add(l, r, labels::LL_ADD)?,
+        ArithOp::Sub => b.build_int_sub(l, r, labels::LL_SUB)?,
+        ArithOp::Mul => b.build_int_mul(l, r, labels::LL_MUL)?,
+        ArithOp::Div => b.build_int_signed_div(l, r, labels::LL_SDIV)?,
+        ArithOp::Mod => b.build_int_signed_rem(l, r, labels::LL_SREM)?,
+    })
+}
+
+/// Elementwise arith on `<lanes x elem>` SSA values, routed through the
+/// shared `build_float_op` / `build_int_op` tables (inkwell accepts the
+/// vector operands directly). Float-lane results take the same `FpMode`
+/// stamp as the scalar path, or a vectorised main loop and its scalar
+/// tail would carry different fast-math flags on the same `fadd`.
 ///
-/// Both inkwell builders are generic over their `*MathValue` trait
-/// bound, which `VectorValue` implements — so the same scalar entry
-/// points lower to LLVM `fadd <4 x double>` / `add <4 x i32>` IR
-/// when invoked with vector operands.
-///
-/// The per-block integer-arith CSE cache is intentionally skipped:
-/// its key shape is `IntValue<'ctx>`, vectors come in as
-/// `VectorValue<'ctx>`. The miss is rare in practice (vector arith
-/// rarely appears in tight scalar idiom hot spots).
+/// The per-block integer-arith CSE cache is intentionally skipped: its
+/// key shape is `IntValue<'ctx>`, vectors come in as `VectorValue`. The
+/// miss is rare (vector arith rarely sits in scalar idiom hot spots).
 fn arith_vector<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: BasicValueEnum<'ctx>,
     r: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let b = &cg.mcg.builder;
     let lv = l.into_vector_value();
     let rv = r.into_vector_value();
-    let elem_ll = lv.get_type().get_element_type();
-    let out = if elem_ll.is_float_type() {
-        match op {
-            ArithOp::Add => b.build_float_add(lv, rv, labels::LL_FADD)?,
-            ArithOp::Sub => b.build_float_sub(lv, rv, labels::LL_FSUB)?,
-            ArithOp::Mul => b.build_float_mul(lv, rv, labels::LL_FMUL)?,
-            ArithOp::Div => b.build_float_div(lv, rv, labels::LL_FDIV)?,
-            ArithOp::Mod => b.build_float_rem(lv, rv, labels::LL_FREM)?,
+    if lv.get_type().get_element_type().is_float_type() {
+        let out = build_float_op(&cg.mcg.builder, op, lv, rv)?;
+        if let Some(inst) = out.as_instruction() {
+            super::super::optimization::fast_math::apply_to_instruction(
+                inst,
+                cg.state.bindings.current_fp_mode,
+            );
         }
+        Ok(out.into())
     } else {
-        match op {
-            ArithOp::Add => b.build_int_add(lv, rv, labels::LL_ADD)?,
-            ArithOp::Sub => b.build_int_sub(lv, rv, labels::LL_SUB)?,
-            ArithOp::Mul => b.build_int_mul(lv, rv, labels::LL_MUL)?,
-            ArithOp::Div => b.build_int_signed_div(lv, rv, labels::LL_SDIV)?,
-            ArithOp::Mod => b.build_int_signed_rem(lv, rv, labels::LL_SREM)?,
-        }
-    };
-    Ok(out.into())
+        Ok(build_int_op(&cg.mcg.builder, op, lv, rv)?.into())
+    }
 }
 
 /// Try the per-block integer-arith cache for a `(op, lhs, rhs)`
@@ -151,14 +184,7 @@ pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
     if matches!(op, ArithOp::Div | ArithOp::Mod) && !is_const_signed_div_safe(l, r) {
         emit_signed_div_guard(cg, l, r)?;
     }
-    let b = &cg.mcg.builder;
-    Ok(match op {
-        ArithOp::Add => b.build_int_add(l, r, labels::LL_ADD)?,
-        ArithOp::Sub => b.build_int_sub(l, r, labels::LL_SUB)?,
-        ArithOp::Mul => b.build_int_mul(l, r, labels::LL_MUL)?,
-        ArithOp::Div => b.build_int_signed_div(l, r, labels::LL_SDIV)?,
-        ArithOp::Mod => b.build_int_signed_rem(l, r, labels::LL_SREM)?,
-    })
+    build_int_op(&cg.mcg.builder, op, l, r)
 }
 
 /// `true` when the constant-folded values of `l` and `r` rule out
@@ -184,17 +210,12 @@ fn is_const_signed_div_safe<'ctx>(l: IntValue<'ctx>, r: IntValue<'ctx>) -> bool 
         // Non-zero, non-(-1) divisor — neither UB shape can fire.
         return true;
     }
-    // Divisor is -1: skip guard only if dividend is a known
-    // non-INT_MIN constant.
-    let (Some(ls), Some(rs)) = (
-        l.get_sign_extended_constant(),
-        r.get_sign_extended_constant(),
-    ) else {
+    // Divisor is the constant -1: the only remaining UB shape is
+    // `INT_MIN / -1`, so skip the guard only when the dividend is a
+    // known constant that isn't `INT_MIN`.
+    let Some(ls) = l.get_sign_extended_constant() else {
         return false;
     };
-    if rs == 0 {
-        return false;
-    }
     let width = l.get_type().get_bit_width();
     let min = match width {
         8 => i8::MIN as i64,
@@ -203,7 +224,7 @@ fn is_const_signed_div_safe<'ctx>(l: IntValue<'ctx>, r: IntValue<'ctx>) -> bool 
         64 => i64::MIN,
         _ => return false,
     };
-    !(ls == min && rs == -1)
+    ls != min
 }
 
 /// Emit `if (r == 0 || (r == -1 && l == INT_MIN)) { abort; }`
@@ -274,14 +295,7 @@ pub(in crate::hir_codegen) fn arith_float<'ctx, 'hir>(
     if matches!(op, ArithOp::Div | ArithOp::Mod) && !is_const_nonzero_float(r) {
         emit_float_div_guard(cg, r)?;
     }
-    let b = &cg.mcg.builder;
-    let result = match op {
-        ArithOp::Add => b.build_float_add(l, r, labels::LL_FADD)?,
-        ArithOp::Sub => b.build_float_sub(l, r, labels::LL_FSUB)?,
-        ArithOp::Mul => b.build_float_mul(l, r, labels::LL_FMUL)?,
-        ArithOp::Div => b.build_float_div(l, r, labels::LL_FDIV)?,
-        ArithOp::Mod => b.build_float_rem(l, r, labels::LL_FREM)?,
-    };
+    let result = build_float_op(&cg.mcg.builder, op, l, r)?;
     // Stamp the function's FpMode flag bundle on the freshly-built
     // float instruction.
     super::super::optimization::fast_math::apply_to_float(

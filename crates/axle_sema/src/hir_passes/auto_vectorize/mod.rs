@@ -230,7 +230,17 @@ fn is_profitable_trip(lo: &HirExpr, hi: &HirExpr, inclusive: bool, lanes: u32) -
     let Some(span) = hi.checked_sub(lo) else {
         return false;
     };
-    let count = if inclusive { span + 1 } else { span };
+    // An inclusive `lo..=i64::MAX` would overflow the `+1`, so treat the
+    // degenerate span as not-profitable (left scalar) instead of
+    // wrapping to a negative count.
+    let count = if inclusive {
+        let Some(c) = span.checked_add(1) else {
+            return false;
+        };
+        c
+    } else {
+        span
+    };
     count >= AUTOVEC_MIN_TRIP_COUNT as i64 && count >= lanes as i64
 }
 

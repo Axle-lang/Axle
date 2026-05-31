@@ -24,6 +24,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
 use crate::labels;
 use axle_common::abi::fn_name;
+use axle_common::limits::ARRAY_LEN_OFFSET;
 use axle_hir::{ArrayElementCleanup, HirExpr};
 use inkwell::types::BasicType;
 use inkwell::values::PointerValue;
@@ -144,7 +145,7 @@ fn emit_dtor_then_free_slot<'ctx, 'hir>(
 }
 
 /// Emit the per-element cleanup loop : load the array length from
-/// the `i64` slot at offset `-8`, iterate `0..len`, load each
+/// the `ARRAY_LEN_OFFSET` header slot, iterate `0..len`, load each
 /// slot's pointer, run `body` for every non-null slot.
 fn emit_element_walk<'ctx, 'hir, F>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -157,22 +158,16 @@ where
     let i64_ty = cg.context.i64_type();
     let opaque_ptr_ty = cg.opaque_ptr_type();
 
-    // length lives at `ptr - 8` (i64 length, then i64 capacity above
-    // it) per the dynamic-array layout in `aggregates/array`.
-    let neg_eight = i64_ty.const_int((-8i64) as u64, true);
-    // SAFETY: `arr_ptr` is a dynamic-array user element-0 pointer whose
-    // allocation always carries the `ARRAY_HEADER_SIZE` prefix, so the
-    // `-8` byte offset lands on the `length` header slot — within the
-    // allocation. `build_gep` is `unsafe` only as an inkwell API
-    // boundary; it emits a non-dereferencing address computation.
-    let len_ptr = unsafe {
-        cg.mcg.builder.build_gep(
-            cg.context.i8_type(),
-            arr_ptr,
-            &[neg_eight],
-            labels::LL_ARR_FREE_LEN_GEP,
-        )?
-    };
+    // Length lives at `ARRAY_LEN_OFFSET` from the user pointer. The
+    // shared `header_slot` helper owns the byte-offset GEP and its
+    // SAFETY, so the free walk, the header write, and the bounds guard
+    // all address the slot through one offset table.
+    let len_ptr = crate::hir_codegen::mem::header_slot(
+        cg,
+        arr_ptr,
+        ARRAY_LEN_OFFSET,
+        labels::LL_ARR_FREE_LEN_GEP,
+    )?;
     let len_val = cg
         .mcg
         .builder
