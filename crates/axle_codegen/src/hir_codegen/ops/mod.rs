@@ -24,8 +24,6 @@ use axle_hir::{BitOp, HirExpr, HirType, UnaryOp};
 use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
 
-use super::numeric::is_float;
-
 /// Lower a bitwise op. Shifts use arithmetic (signed) right.
 ///
 /// LLVM's `and` / `or` / `xor` / `shl` / `lshr` / `ashr`
@@ -147,7 +145,7 @@ pub(in crate::hir_codegen) fn unary<'ctx, 'hir>(
     let b = &cg.mcg.builder;
     Ok(match op {
         UnaryOp::Neg => {
-            if is_float(result_ty) {
+            if result_ty.is_float() {
                 let fneg = b.build_float_neg(v.into_float_value(), labels::LL_FNEG)?;
                 super::optimization::fast_math::apply_to_float(
                     fneg,

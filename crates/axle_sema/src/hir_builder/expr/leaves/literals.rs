@@ -24,7 +24,7 @@ pub(crate) fn int_literal_with_target(
     span: Span,
 ) -> HirExpr {
     let ty = match target {
-        Some(t) if is_sized_int(t) => t.clone(),
+        Some(t) if t.is_integer() => t.clone(),
         _ if value > i32::MAX as i64 || value < i32::MIN as i64 => HirType::I64,
         _ => HirType::I32,
     };
@@ -46,10 +46,6 @@ pub(crate) fn int_literal_with_target(
 /// [`int_literal_with_target`] directly.
 pub(crate) fn int_literal(ctx: &mut LowerCtx, value: i64, span: Span) -> HirExpr {
     int_literal_with_target(ctx, value, None, span)
-}
-
-fn is_sized_int(t: &HirType) -> bool {
-    matches!(t, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
 }
 
 pub(crate) fn float_literal(ctx: &mut LowerCtx, value: f64, span: Span) -> HirExpr {

@@ -146,7 +146,7 @@ pub(crate) fn wrap_implicit_widening(arg: &mut HirExpr, pty: &HirType) {
             // Narrowing at a call boundary is a pre-existing sema
             // policy; emit an `IntTruncation` so codegen does a
             // single `trunc` instead of bit-punning the value.
-            if numeric_width(&arg.ty) < numeric_width(pty) {
+            if arg.ty.int_bit_width() < pty.int_bit_width() {
                 CastKind::IntWidening
             } else {
                 CastKind::IntTruncation
@@ -175,15 +175,4 @@ pub(crate) fn wrap_implicit_widening(arg: &mut HirExpr, pty: &HirType) {
             kind,
         }),
     };
-}
-
-fn numeric_width(ty: &HirType) -> u8 {
-    use HirType::*;
-    match ty {
-        I8 => 1,
-        I16 => 2,
-        I32 | F32 => 4,
-        I64 | F64 => 8,
-        _ => 0,
-    }
 }

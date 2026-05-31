@@ -155,11 +155,7 @@ fn is_numeric_or_deferred(ty: &HirType) -> bool {
 /// `true` iff `e` is a literal `0` (int) or `0.0` (float). Used by
 /// the div / mod check to flag obvious zero divisors.
 fn is_literal_zero(e: &HirExpr) -> bool {
-    match &e.kind {
-        HirExprKind::IntLiteral(0) => true,
-        HirExprKind::FloatLiteral(v) => *v == 0.0,
-        _ => false,
-    }
+    e.as_int_literal() == Some(0) || matches!(&e.kind, HirExprKind::FloatLiteral(v) if *v == 0.0)
 }
 
 #[cfg(test)]

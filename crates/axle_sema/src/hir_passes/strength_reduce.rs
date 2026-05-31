@@ -60,7 +60,7 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
     }
     // Pick the literal side. Multiplication is commutative for the
     // primitives we reach here, so try `rhs` first then `lhs`.
-    let (var_side, lit_value) = match (literal_int(&ab.rhs), literal_int(&ab.lhs)) {
+    let (var_side, lit_value) = match (ab.rhs.as_int_literal(), ab.lhs.as_int_literal()) {
         (Some(v), _) => (ab.lhs.clone(), v),
         (None, Some(v)) => (ab.rhs.clone(), v),
         _ => return,
@@ -90,14 +90,6 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
         rhs: Box::new(shift_lit),
     };
     expr.kind = HirExprKind::BitBinary(bit);
-}
-
-fn literal_int(expr: &HirExpr) -> Option<i64> {
-    if let HirExprKind::IntLiteral(v) = &expr.kind {
-        Some(*v)
-    } else {
-        None
-    }
 }
 
 /// `x + x*c` → `x*(c+1)` and `x*c + x` → `x*(c+1)`.
@@ -168,11 +160,9 @@ fn try_rewrite_self_linear_combo(expr: &mut HirExpr) -> bool {
 }
 
 /// If `left` is a pure leaf `x` and `right` is `Mul(x, IntLit(c))` (or
-/// the commuted `Mul(IntLit(c), x)`), return `(x, c)`. Pure-leaf gate
-/// matches `peephole::same_pure_leaf` so the two pure-equality checks
-/// stay aligned.
+/// the commuted `Mul(IntLit(c), x)`), return `(x, c)`.
 fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'a HirExpr, i64)> {
-    if !is_pure_leaf(left) {
+    if !left.is_pure_leaf() {
         return None;
     }
     let HirExprKind::ArithBinary(rab) = &right.kind else {
@@ -182,34 +172,18 @@ fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'
         return None;
     }
     // Mul(x, c)
-    if same_pure_leaf(left, &rab.lhs) {
-        if let Some(c) = literal_int(&rab.rhs) {
+    if left.same_pure_leaf(&rab.lhs) {
+        if let Some(c) = rab.rhs.as_int_literal() {
             return Some((left, c));
         }
     }
     // Mul(c, x)
-    if same_pure_leaf(left, &rab.rhs) {
-        if let Some(c) = literal_int(&rab.lhs) {
+    if left.same_pure_leaf(&rab.rhs) {
+        if let Some(c) = rab.lhs.as_int_literal() {
             return Some((left, c));
         }
     }
     None
-}
-
-fn is_pure_leaf(expr: &HirExpr) -> bool {
-    matches!(
-        expr.kind,
-        HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::This
-    )
-}
-
-fn same_pure_leaf(lhs: &HirExpr, rhs: &HirExpr) -> bool {
-    match (&lhs.kind, &rhs.kind) {
-        (HirExprKind::Local(a), HirExprKind::Local(b)) => a == b,
-        (HirExprKind::Param(a), HirExprKind::Param(b)) => a == b,
-        (HirExprKind::This, HirExprKind::This) => true,
-        _ => false,
-    }
 }
 
 #[cfg(test)]

@@ -109,11 +109,6 @@ pub(in crate::hir_codegen) fn float_bits(ty: inkwell::types::FloatType<'_>) -> u
     }
 }
 
-/// `true` iff `ty` is one of the HIR float types.
-pub(in crate::hir_codegen) fn is_float(ty: &HirType) -> bool {
-    matches!(ty, HirType::F32 | HirType::F64)
-}
-
 // `promote_pair` lived here as a mirror of
 // `axle_sema::assignability::promote_numeric`. Sema now stamps the
 // promoted type on `HirArithBinary::unified_ty` /

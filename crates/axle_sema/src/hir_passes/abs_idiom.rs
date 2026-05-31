@@ -106,7 +106,7 @@ fn try_rewrite_pair(intro: &HirStmt, follower: &HirStmt, abs_id: BuiltinId) -> O
     if !match_abs_if(follower, m.local) {
         return None;
     }
-    if !is_supported_signed_int(&m.ty) {
+    if !m.ty.is_integer() {
         return None;
     }
     if !is_positive_int_literal(&m.divisor) {
@@ -243,15 +243,11 @@ fn is_local_with_id(expr: &HirExpr, target: LocalId) -> bool {
 }
 
 fn is_int_literal_zero(expr: &HirExpr) -> bool {
-    matches!(&expr.kind, HirExprKind::IntLiteral(0))
+    expr.as_int_literal() == Some(0)
 }
 
 fn is_positive_int_literal(expr: &HirExpr) -> bool {
-    matches!(&expr.kind, HirExprKind::IntLiteral(n) if *n > 0)
-}
-
-fn is_supported_signed_int(ty: &HirType) -> bool {
-    matches!(ty, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
+    expr.as_int_literal().is_some_and(|n| n > 0)
 }
 
 /// Build the rewritten `let` / assign whose RHS is

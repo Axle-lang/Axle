@@ -77,7 +77,7 @@ pub(crate) fn array_repeat(
     }
 
     if let Some(c) = int_count {
-        if let Some(elem_bytes) = primitive_byte_size(&elem_ty) {
+        if let Some(elem_bytes) = elem_ty.storage_size_bytes() {
             // Saturating mul: if the multiplication overflows u64
             // (only possible for absurd `count` values that the
             // `STACK_ARRAY_MAX_COUNT` check rejects anyway), the
@@ -119,21 +119,6 @@ pub(crate) fn array_repeat(
 }
 
 use axle_common::limits::{STACK_ARRAY_BYTES_THRESHOLD, STACK_ARRAY_MAX_COUNT};
-
-/// Byte size of a primitive HIR type, or `None` for anything we
-/// can't size without running codegen's `HirTypeMapper`. Returning
-/// `None` keeps the array on the heap path — conservative, never UB.
-fn primitive_byte_size(ty: &HirType) -> Option<u64> {
-    match ty {
-        HirType::Bool => Some(1),
-        HirType::Char => Some(4),
-        HirType::I8 => Some(1),
-        HirType::I16 => Some(2),
-        HirType::I32 | HirType::F32 => Some(4),
-        HirType::I64 | HirType::F64 => Some(8),
-        _ => None,
-    }
-}
 
 /// Conservative purity check for the fill value. We only clone an
 /// expression at sema time when re-evaluating it `N` times would

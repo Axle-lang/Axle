@@ -1,7 +1,7 @@
 //! Arithmetic op lowering: `arith`, integer / float dispatch,
 //! per-block CSE cache, and the signed-div / -rem UB guard.
 
-use super::super::numeric::{coerce_numeric, is_float};
+use super::super::numeric::coerce_numeric;
 use super::super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
@@ -41,7 +41,7 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     }
     let l = coerce_numeric(cg, l, result_ty)?;
     let r = coerce_numeric(cg, r, result_ty)?;
-    if is_float(result_ty) {
+    if result_ty.is_float() {
         let lf = l.into_float_value();
         let rf = r.into_float_value();
         Ok(arith_float(cg, op, lf, rf)?.into())

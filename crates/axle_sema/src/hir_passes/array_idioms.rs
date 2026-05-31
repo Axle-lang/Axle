@@ -130,8 +130,7 @@ fn is_zero_byte_literal(value: &HirExpr, elem_ty: &HirType) -> bool {
     if is_zero_byte_literal_any(value) {
         return true;
     }
-    matches!(&value.kind, HirExprKind::FloatLiteral(f) if *f == 0.0
-        && matches!(elem_ty, HirType::F32 | HirType::F64))
+    matches!(&value.kind, HirExprKind::FloatLiteral(f) if *f == 0.0 && elem_ty.is_float())
 }
 
 /// Returns `Some(stmt)` when `stmt` is a `for i of lo..hi { … }`

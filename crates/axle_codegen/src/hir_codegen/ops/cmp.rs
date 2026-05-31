@@ -1,7 +1,7 @@
 //! Comparison op lowering: numeric `cmp` + dedicated pointer-pair
 //! `cmp_pointers` path.
 
-use super::super::numeric::{coerce_numeric, is_float};
+use super::super::numeric::coerce_numeric;
 use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -35,7 +35,7 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     let common_ty = unified_ty.clone();
     let l = coerce_numeric(cg, l_raw, &common_ty)?;
     let r = coerce_numeric(cg, r_raw, &common_ty)?;
-    if is_float(&common_ty) {
+    if common_ty.is_float() {
         let pred = match op {
             CmpOp::Eq => FloatPredicate::OEQ,
             CmpOp::NotEq => FloatPredicate::ONE,
