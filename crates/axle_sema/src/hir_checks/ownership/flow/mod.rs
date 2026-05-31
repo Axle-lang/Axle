@@ -94,10 +94,11 @@ pub(super) fn check_function(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hir_checks::test_support::fn_with_locals as fn_with;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLocal,
-        HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+        HirBlock, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+        HirType, LocalId,
     };
 
     fn sp() -> Span {
@@ -111,18 +112,6 @@ mod tests {
             HirType::I32,
             HirExprKind::Local(LocalId::new(id)),
         )
-    }
-
-    fn fn_with(stmts: Vec<HirStmt>, locals: Vec<HirLocal>) -> HirFunction {
-        HirFunction {
-            id: FunctionId::new(0),
-            name: "f".into(),
-            kind: HirFunctionKind::Free,
-            body: HirBlock::new(stmts, sp()),
-            locals,
-            span: sp(),
-            ..Default::default()
-        }
     }
 
     fn one_local(id: u32) -> Vec<HirLocal> {

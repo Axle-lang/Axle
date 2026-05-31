@@ -430,22 +430,8 @@ mod tests {
         let f = HirFunction {
             id: FunctionId::new(999), // will be overwritten
             name: "main".into(),
-            kind: HirFunctionKind::Free,
-            params: Vec::new(),
-            return_type: HirType::Unit,
             body: HirBlock::empty(Span::dummy()),
-            throws: Vec::new(),
-            is_async: false,
-            is_native: false,
-            locals: Vec::new(),
-            span: Span::dummy(),
-            fp_mode: FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: InlineHint::None,
-            link_name: None,
+            ..Default::default()
         };
         let id = p.push_function(f);
         assert_eq!(id, FunctionId::new(0));

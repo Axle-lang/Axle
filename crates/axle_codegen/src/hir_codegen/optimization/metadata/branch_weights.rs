@@ -136,14 +136,12 @@ mod tests {
         use axle_common::OwnershipKind;
         use axle_diagnostics::Span;
         use axle_hir::{
-            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter,
-            HirProgram, HirStmt, HirStmtKind, HirType, ParamId,
+            HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram,
+            HirStmt, HirStmtKind, HirType, ParamId,
         };
 
         let sp = Span::dummy();
         let f = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: "coalesce".into(),
             params: vec![
                 HirParameter {
@@ -193,18 +191,8 @@ mod tests {
                 )],
                 sp,
             ),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
-            span: sp,
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
             effective_return_type: HirType::String,
-            inline_hint: axle_hir::InlineHint::None,
-            link_name: None,
+            ..Default::default()
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);

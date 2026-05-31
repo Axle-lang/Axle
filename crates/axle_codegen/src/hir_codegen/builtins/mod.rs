@@ -162,39 +162,17 @@ fn lower_abs<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use super::super::compile_hir_to_module;
+    use crate::hir_codegen::test_support::fn_from_stmts;
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BuiltinId, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-        HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+        BuiltinId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
+        HirStmtKind, HirType,
     };
     use inkwell::context::Context;
 
     fn sp() -> Span {
         Span::dummy()
-    }
-
-    fn empty_function(name: &str, body: Vec<HirStmt>, ret: HirType) -> HirFunction {
-        HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
-            name: name.into(),
-            params: vec![],
-            return_type: ret,
-            body: HirBlock::new(body, sp()),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
-            span: sp(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::None,
-            link_name: None,
-        }
     }
 
     fn call_builtin(id: u32, args: Vec<HirExpr>, ret: HirType) -> HirExpr {
@@ -224,7 +202,7 @@ mod tests {
             sp(),
         )];
         let mut hir = HirProgram::new();
-        hir.push_function(empty_function("f", stmts, HirType::Unit));
+        hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
         let ctx = Context::create();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
@@ -263,7 +241,7 @@ mod tests {
         )];
         let mut hir = HirProgram::new();
         hir.strings.push("two".into());
-        hir.push_function(empty_function("f", stmts, HirType::Unit));
+        hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
         let ctx = Context::create();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
@@ -294,7 +272,7 @@ mod tests {
             sp(),
         )];
         let mut hir = HirProgram::new();
-        hir.push_function(empty_function("f", stmts, HirType::Unit));
+        hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
         let ctx = Context::create();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
@@ -313,7 +291,7 @@ mod tests {
         let call = call_builtin(99, vec![], HirType::Unit);
         let stmts = vec![HirStmt::new(HirStmtKind::Expression(call), sp())];
         let mut hir = HirProgram::new();
-        hir.push_function(empty_function("f", stmts, HirType::Unit));
+        hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
         let ctx = Context::create();
         let errs = compile_hir_to_module(&hir, &ctx, "t").unwrap_err();
         // Assert against the structured `Internal` variant +

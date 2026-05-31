@@ -110,10 +110,10 @@ impl<'a> HirVisit for DoubleAwait<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hir_checks::test_support::fn_with_locals as fn_with;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAwait, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
-        HirLocal, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
+        HirAwait, HirExpr, HirExprKind, HirLocal, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
     };
 
     fn sp() -> Span {
@@ -146,18 +146,6 @@ mod tests {
                 timeout: None,
             }),
         )
-    }
-
-    fn fn_with(stmts: Vec<HirStmt>, locals: Vec<HirLocal>) -> HirFunction {
-        HirFunction {
-            id: FunctionId::new(0),
-            name: "f".into(),
-            kind: HirFunctionKind::Free,
-            body: HirBlock::new(stmts, sp()),
-            locals,
-            span: sp(),
-            ..Default::default()
-        }
     }
 
     #[test]

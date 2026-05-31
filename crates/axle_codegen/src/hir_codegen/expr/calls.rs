@@ -204,10 +204,11 @@ fn lower_llvm_call<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use super::super::compile_hir_to_module;
+    use crate::hir_codegen::test_support::fn_from_stmts as mk;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType,
+        FunctionId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
+        HirStmtKind, HirType,
     };
     use inkwell::context::Context;
 
@@ -218,29 +219,6 @@ mod tests {
             HirType::I32,
             HirExprKind::IntLiteral(v),
         )
-    }
-
-    fn mk(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
-        HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
-            name: name.into(),
-            params: vec![],
-            return_type: ret,
-            body: HirBlock::new(stmts, Span::dummy()),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
-            span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::None,
-            link_name: None,
-        }
     }
 
     #[test]

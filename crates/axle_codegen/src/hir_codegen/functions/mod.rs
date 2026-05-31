@@ -49,24 +49,11 @@ mod tests {
 
     fn bare_fn(name: &str, ret: HirType) -> HirFunction {
         HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: axle_hir::FunctionId::new(0),
             name: name.to_string(),
-            params: vec![],
             return_type: ret.clone(),
             body: HirBlock::empty(Span::dummy()),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
-            span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
             effective_return_type: ret,
-            inline_hint: axle_hir::InlineHint::None,
-            link_name: None,
+            ..Default::default()
         }
     }
 
@@ -182,24 +169,11 @@ mod tests {
 
     fn fn_with_body(name: &str, ret: HirType, body: HirBlock) -> HirFunction {
         HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: axle_hir::FunctionId::new(0),
             name: name.to_string(),
-            params: vec![],
             return_type: ret.clone(),
             body,
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
-            span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
             effective_return_type: ret,
-            inline_hint: axle_hir::InlineHint::None,
-            link_name: None,
+            ..Default::default()
         }
     }
 

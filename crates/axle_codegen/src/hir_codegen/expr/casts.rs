@@ -240,8 +240,8 @@ mod tests {
     use super::super::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
-        CastKind, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
-        HirStmt, HirStmtKind, HirType,
+        CastKind, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
+        HirStmtKind, HirType,
     };
     use inkwell::context::Context;
 
@@ -272,28 +272,13 @@ mod tests {
             }),
         );
         let f = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: "f".into(),
-            params: vec![],
             return_type: HirType::I32,
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
                 Span::dummy(),
             ),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
-            span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-
-            inline_hint: axle_hir::InlineHint::default(),
-            link_name: None,
+            ..Default::default()
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
@@ -334,28 +319,13 @@ mod tests {
             }),
         );
         let f = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: "f".into(),
-            params: vec![],
             return_type: HirType::I64,
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
                 Span::dummy(),
             ),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
-            span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-
-            inline_hint: axle_hir::InlineHint::default(),
-            link_name: None,
+            ..Default::default()
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
@@ -385,27 +355,13 @@ mod tests {
             }),
         );
         let f = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: "f".into(),
-            params: vec![],
             return_type: HirType::F32,
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
                 Span::dummy(),
             ),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
-            span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::default(),
-            link_name: None,
+            ..Default::default()
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);

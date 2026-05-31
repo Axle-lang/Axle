@@ -118,24 +118,10 @@ mod tests {
 
         // Placeholder function id; push_function overwrites it.
         let f = HirFunction {
-            kind: crate::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: "main".into(),
-            params: Vec::new(),
             return_type: HirType::I32,
             body,
-            throws: Vec::new(),
-            is_async: false,
-            is_native: false,
-            locals: Vec::new(),
-            span: Span::dummy(),
-            fp_mode: crate::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: InlineHint::None,
-            link_name: None,
+            ..Default::default()
         };
         let fid = p.push_function(f);
         assert_eq!(fid, FunctionId::new(0));
@@ -168,24 +154,9 @@ mod tests {
             Span::dummy(),
         );
         p.push_function(HirFunction {
-            kind: HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: "main".into(),
-            params: Vec::new(),
-            return_type: HirType::Unit,
             body,
-            throws: Vec::new(),
-            is_async: false,
-            is_native: false,
-            locals: Vec::new(),
-            span: Span::dummy(),
-            fp_mode: crate::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: InlineHint::None,
-            link_name: None,
+            ..Default::default()
         });
 
         #[derive(Default)]
