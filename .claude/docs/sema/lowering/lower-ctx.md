@@ -18,7 +18,7 @@ Survives the whole sema run.
 |---|---|
 | `program: HirProgram` | the HIR being built |
 | `errors: Vec<SemanticError>` | accumulated diagnostics |
-| `naming: NamingCache` | grouped ids + signatures; `naming.ids.freeze()` runs between name-registration and lowering |
+| `naming: NamingCache` | grouped ids + signatures; `naming.ids.freeze()` runs after the body-lowering pass (which may still register nested-function names) and before the blocking checks / analyses |
 | `stdlib_meta: StdlibMetadata` | empty by `new()`; populated via `with_stdlib_metadata(meta)` (production) or injected by tests |
 | `is_stdlib_module: bool` | relaxations for stdlib `.axle` source |
 | `inline_trivial: bool` | gate for the post-check `inline_trivial` transform |
@@ -48,9 +48,10 @@ Survives the whole sema run.
 ## Nested-function lowering: snapshot / restore
 
 When the lowering walker enters a nested function, the entire per-fn
-state needs to be saved and restored on exit. Instead of enumerating
-fields by hand (a recurring source of bugs — `bounds_scope` and
-`null_scope` used to leak), the snapshot is an atomic en-bloc swap:
+state needs to be saved and restored on exit. Enumerating the fields by
+hand is an error-prone source of leaks (a forgotten `bounds_scope` /
+`null_scope` would bleed into the parent), so the snapshot is an atomic
+en-bloc swap:
 
 ```rust
 // hir_builder/ctx/function_ctx.rs
@@ -69,9 +70,9 @@ structurally.
 - `with_type_param_scope(params, f)` — push generic params, run `f`,
   pop. Outer params stay visible from inside (stack semantics).
 - `with_scope(f)` — push `scope` + `bounds_scope` + `null_scope`,
-  run `f`, pop all three in reverse order. Replaces the manual
-  push/pop pair previously scattered across block / if / while /
-  for-loop / try-resources / lambda / match-arm / catch lowering.
+  run `f`, pop all three in reverse order. The single push/pop point for
+  every nested-scope lowering site (block, if, while, for-loop,
+  try-resources, lambda, match-arm, catch).
 
 ## See also
 

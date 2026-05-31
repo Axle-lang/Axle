@@ -70,9 +70,9 @@ fn main() : i32 throws IndexOutOfBoundsException {
 }
 ```
 
-The Rust-backed runtime caps active workers at the host's logical
-core count ; extra `spawn`s queue behind running ones, so spawning
-1000 tasks on an 8-core box doesn't oversubscribe.
+The runtime caps active workers at the host's logical core count ;
+extra `spawn`s queue behind running ones, so spawning 1000 tasks on
+an 8-core box doesn't oversubscribe.
 
 ## Shared mutable state — the standard pattern
 

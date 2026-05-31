@@ -5,8 +5,10 @@ buffer of `count` `T` slots. It is the building block under every
 pure-Axle collection (SwissTable `HashMap`, `ArrayList`, …) — fully
 manual, fully predictable, no auto-promotion.
 
-The liberation path is direct `libc::free()`. There is no per-element
-walk: whether `free(arr)` is safe depends entirely on `T`.
+The liberation path is `libc::free(arr)`. For POD element types that
+is the whole cleanup; for `Shared<U>` or destructor-bearing element
+types a per-element walk runs first (see §"Element cleanup walk").
+Whether a bare `free(arr)` alone is safe therefore depends on `T`.
 
 ## Surface syntax
 
@@ -31,8 +33,8 @@ stack and double-freeing a stack address corrupts the allocator.
 | `i8` / `i16` / `i32` / `i64` / `boolean` / `char` | safe | safe | POD bytes, no inner ownership |
 | `f32` / `f64`                        | safe | safe | POD bytes |
 | `string`                             | safe | safe | `string` is an `i64` handle to an immutable global string — no refcount, no per-slot cleanup needed |
-| `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` / `RefcountDec(old)` on every store | walk increments-and-frees each non-null slot before `libc::free(arr)` | Lowered through `FreeArrayWithRefcountWalk` ; no leak |
-| `User<MyClass>` (`new`-allocated, not `shared`) with `~MyClass()` | dtor on overwritten slot, copy of incoming handle | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | Lowered through `FreeArrayWithDtorWalk(class)` ; no leak |
+| `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` / `RefcountDec(old)` on every store | walk decrements-and-drops each non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec }` ; no leak |
+| `User<MyClass>` (`new`-allocated, not `shared`) with `~MyClass()` | dtor on overwritten slot, copy of incoming handle | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }` ; no leak |
 | Pointer / `ptr<T>` / opaque handles  | safe | safe | The array owns the handle bytes, not what they point at |
 
 `string` sits in the safe column because of how Axle represents the
@@ -59,13 +61,13 @@ For element types that carry ownership (`HeapShared<U>` or a user class with `~U
 for i in 0..len(arr) {
     let elem = arr[i]
     if elem != null {
-        ; element_cleanup block — RefcountDec(elem) or <class>::__dtor(elem) + libc::free(elem)
+        ; element_cleanup — RefcountDec(elem) or <class>::__dtor(elem) + libc::free(elem)
     }
 }
 libc::free(arr)
 ```
 
-The element-cleanup shape is decided by `hir_passes::drop_insertion::classify::classify_cleanup` exhaustively on `elem.peel_class_id()` + presence of a destructor / refcount header.
+The element-cleanup shape is decided by `Walker::classify_array_element` (in `hir_passes::drop_insertion`) : `HeapShared<U>` → `RefcountDec` ; a class with a registered destructor → `DtorThenFree(class)` ; everything else → `None`.
 
 ## Refcount on element assignment
 
@@ -109,15 +111,15 @@ invoked from user code) are out of scope here — see
 Dynamic arrays from `malloc<T>(n)` are usually long-lived —
 collection backing buffers that survive across many function calls.
 The arena's per-function reset would free the buffer the moment the
-constructor returns. `Shared<T[]>` (refcounted array wrapper) was an
-earlier design — abandoned because it doubles the allocation count
-(header for the array + header for each refcounted element) and the
-dec-path becomes recursive. Plain `malloc<T>(n)` + explicit / auto
+constructor returns. A `Shared<T[]>` (refcounted array wrapper)
+alternative is rejected because it doubles the allocation count
+(header for the array + header for each refcounted element) and makes
+the dec-path recursive. Plain `malloc<T>(n)` + explicit / auto
 `free(arr)` is the simplest contract that maps cleanly to libc and
 lets the collection author own the memory lifecycle explicitly.
 
 ## See also
 
 - [`heap.md`](heap.md) — owned `new T(...)` allocations (single-object cousin)
-- [`shared-refcount.md`](shared-refcount.md) — what `Shared<T>` is and the layout the missing walker would consume
-- [`../runtime/destructors.md`](../runtime/destructors.md) — destructor invocation contract (also missing for array-element walk)
+- [`shared-refcount.md`](shared-refcount.md) — what `Shared<T>` is and the refcount header the per-element walk decrements
+- [`../runtime/destructors.md`](../runtime/destructors.md) — destructor invocation contract used by the `DtorThenFree` array-element walk

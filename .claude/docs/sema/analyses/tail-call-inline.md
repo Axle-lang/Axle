@@ -25,23 +25,19 @@ three-tier rule (`decide`):
   source marked `inline fn` (the keyword escalates the hint to ≥ `Hint`).
 - `None` — anything larger, plus `is_native` / `is_async` functions.
 
-Stored on `HirFunction.inline_hint: InlineHint`. Codegen attaches `alwaysinline` / `inlinehint` / `noinline` / (nothing) on the LLVM declaration.
+Stored on `HirFunction.inline_hint: InlineHint`. Codegen attaches `alwaysinline` / `inlinehint` / (nothing) on the LLVM declaration.
 
 ```rust
 pub enum InlineHint {
-    Always,         // alwaysinline attribute
-    Hint,           // inlinehint attribute
-    Never,          // noinline attribute
-    Default,        // nothing: LLVM decides
+    None,    // nothing: LLVM's cost model decides (default)
+    Hint,    // inlinehint attribute
+    Always,  // alwaysinline attribute
 }
 ```
 
 ## Why sema decides rather than LLVM alone
 
-LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-based (LoC, callee complexity). Sema additionally sees:
-- User annotations (`@alwaysinline`)
-- Purity / may_throw guarantees
-- Axle-specific patterns (e.g. trivial stdlib ctors)
+LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-based (LoC, callee complexity). Sema computes the hint at HIR level — recognising the trivial Axle-specific shapes (single-return-leaf, thin wrapper, branch-then-return; e.g. trivial stdlib ctors) — so codegen stamps `alwaysinline` / `inlinehint` without re-deriving the shape.
 
 ## See also
 

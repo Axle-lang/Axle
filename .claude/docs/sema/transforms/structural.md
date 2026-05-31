@@ -4,7 +4,7 @@ Three post-check passes eliminating code and substituting bodies.
 
 ## `dce` — dead code elimination
 
-`transforms/dce.rs` — removes:
+`hir_passes/dce.rs` — removes:
 - `let x = expr;` where `x` is never used (and `expr` is pure)
 - Statements after a `return` / `throw` / `panic`
 - Dead branches detected by const folding (`if (false) { ... }`)
@@ -13,7 +13,7 @@ No sophisticated intra-BB DCE (e.g. dead store in `x = a; x = b;`) — left to L
 
 ## `inline_trivial` — function substitution
 
-`transforms/inline_trivial.rs` — substitutes inline callees that are:
+`hir_passes/inline_trivial/` — substitutes inline callees that are:
 - **Pure**: no side-effect, no throw
 - **Tiny**: ≤ 2-3 statements (heuristic)
 - **Non-recursive**
@@ -24,7 +24,7 @@ The caller receives the body verbatim (parameter → argument substitution, `Loc
 
 ## `uninit_alloc` — skip zero-fill
 
-`transforms/uninit_alloc.rs` — when a `let arr = T[N];` is **provably overwritten** by an immediately-following fill loop, flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero memset and emits plain `malloc`.
+`hir_passes/uninit_alloc/` — when a `let arr = T[N];` is **provably overwritten** by an immediately-following fill loop, flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero memset and emits plain `malloc`.
 
 ```axle
 let arr = i32[1_000_000];        // without uninit_ok: malloc + memset 4 MB

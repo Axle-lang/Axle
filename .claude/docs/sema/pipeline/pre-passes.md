@@ -8,9 +8,9 @@ Three sequential walkers over the AST, before any body is fully lowered. Avoids 
 |---|---|
 | `preregister_ids` | Allocate `TypeId` for each struct/class/interface/enum/alias and `FunctionId` for each fn (incl. mangled class methods). Bodies untouched. |
 | `preregister_signatures` | Resolve parameter / return types so call-site type checks have signatures available before bodies are walked. |
-| `lower_decls` | Walks bodies. Builds `HirFunction` / `HirType` payloads in the reserved slots. |
+| `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
 
-## `freeze()` after `lower_decls`
+## `freeze()` after `lower_declarations`
 
 ```rust
 ctx.naming.ids.freeze()

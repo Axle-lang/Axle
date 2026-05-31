@@ -4,7 +4,7 @@ Four complementary passes reducing arithmetic expressions. Const_fold + peephole
 
 ## `const_fold`
 
-`transforms/const_fold.rs` — folds pure literal expressions.
+`hir_passes/const_fold.rs` — folds pure literal expressions.
 
 ```
 2 + 3        → 5
@@ -16,7 +16,7 @@ Doesn't touch expressions with a single non-literal operand.
 
 ## `peephole`
 
-`transforms/peephole.rs` — 14 expression rewriting patterns.
+`hir_passes/peephole.rs` — expression rewriting patterns.
 
 | Pattern | Rewrite |
 |---|---|
@@ -36,14 +36,14 @@ The purity check for `x == x` refuses if `x` can throw or side-effect.
 
 ## `abs_idiom`
 
-`transforms/abs_idiom.rs` — statement-level pattern:
+`hir_passes/abs_idiom.rs` — statement-level pattern:
 ```
 if (x < 0) { x = -x; }   →   x = abs(x);
 ```
 
 ## `strength_reduce`
 
-`transforms/strength_reduce.rs` — substitutes expensive ops with cheaper ones.
+`hir_passes/strength_reduce.rs` — substitutes expensive ops with cheaper ones.
 
 | Pattern | Rewrite |
 |---|---|

@@ -59,6 +59,6 @@ flush_pending_defers         (LIFO over defer_stack)
 
 ## See also
 
-- [`allocator-routing.md`](allocator-routing.md) — HirAllocBuilder + invoke_ctor
+- [`allocator-routing.md`](allocator-routing.md) — `lower_alloc` + invoke_ctor
 - [`../tiers/arena.md`](../tiers/arena.md) — why no dtor on arena
 - [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md) — dtor invoked at strong=0

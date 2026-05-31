@@ -43,9 +43,6 @@ renommer | `MERGE` à fusionner.
 | `.claude/docs/language.md` | spec lang | STALE | Garde la mention de `consume.rs` E0280 retiré (§Ownership keywords) |
 | `.claude/docs/overview/pipeline.md` | pipeline | OK | Réel + invariants R-01…R-08 cohérents |
 | `.claude/docs/overview/crate-layout.md` | layering | OK | 15 crates correctement listés |
-| `.claude/docs/overview/philosophy.md` | philo | STALE | Dit "14 crates" en conclusion, doit être 15 |
-| `.claude/docs/sema/README.md` | sema index | STALE | §"hir_builder/ internal layout" décrit `analysis/` comme "expression/statement lowering visitors" — faux, c'est le **post-check analyses** dir |
-| `.claude/docs/sema/pipeline/overview.md` | pipeline | STALE | Liste 4 analyses au stage 5 ; le code en a **8** (manque `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `param_abi_attrs`, `inline_decision`, `termination`) |
 | `.claude/docs/sema/pipeline/pre-passes.md` | pre-pass | OK | Aligné avec `passes/{preregister_ids,preregister_signatures,lower_declarations}` |
 | `.claude/docs/sema/pipeline/config.md` | config | OK (présumé — non rouvert dans cette passe) |
 | `.claude/docs/sema/transforms/overview.md` | transforms | OK | Pre-check / post-check correctement listés |
@@ -55,11 +52,9 @@ renommer | `MERGE` à fusionner.
 | `.claude/docs/sema/transforms/monotonic-break.md` | mono break | OK (présumé) |
 | `.claude/docs/sema/transforms/slot-class.md` | slot class | OK (présumé) |
 | `.claude/docs/sema/transforms/structural.md` | structural | OK (présumé) |
-| `.claude/docs/sema/checks/ownership.md` | ownership | OBSOLETE | Décrit `consume.rs` + E0280 retirés (legacy alias seulement) |
 | `.claude/docs/sema/checks/exception-and-return.md` | exc/return | OK |
 | `.claude/docs/sema/checks/flow-reachability.md` | flow | OK (présumé) |
 | `.claude/docs/sema/checks/range-and-double-await.md` | range | OK (présumé) |
-| `.claude/docs/sema/checks/unsupported-features.md` | unsup | STALE | Liste E0700-E0705 ; le code n'a pas E0702 et E0704 = `unset`, pas `Top-level global` |
 | `.claude/docs/sema/analyses/effects.md` | may_throw | OK |
 | `.claude/docs/sema/analyses/shape.md` | shape | OBSOLETE | Décrit `loop_shape` comme "Affine/Strided/Random/Generic" — code ne calcule que `has_outer_continue: bool`. `ctor_init` décrit comme émetteur d'E0001 — c'est juste un flag passif `ctor_inits_all` |
 | `.claude/docs/sema/analyses/tail-call-inline.md` | tail call | OK (présumé) |
@@ -78,7 +73,6 @@ renommer | `MERGE` à fusionner.
 | `.claude/docs/sema/typing/nullable-narrowing.md` | nullable | OK (présumé) |
 | `.claude/docs/codegen/README.md` | codegen idx | OK | Invariants 1-8 alignés avec le code |
 | `.claude/docs/codegen/pipeline/overview.md` | pipeline | OK | 3 passes décrites en accord avec `ProgramCodegen::compile` |
-| `.claude/docs/codegen/pipeline/state-carriers.md` | carriers | STALE | Cite `EmitFnCtx<'ctx, 'p>` comme "transient view" — réel : RAII guard `EmitFnCtx::new()` / `Drop` |
 | `.claude/docs/codegen/pipeline/dispatch.md` | dispatch | OK |
 | `.claude/docs/codegen/lowering/control-flow.md` | ctrl flow | OK |
 | `.claude/docs/codegen/lowering/loops.md` | loops | OK |
@@ -102,18 +96,11 @@ renommer | `MERGE` à fusionner.
 | `.claude/docs/codegen/binary/lib-lookup.md` | lib lookup | OK (présumé) |
 | `.claude/docs/codegen/binary/object-emit.md` | obj emit | OK (présumé) |
 | `.claude/docs/codegen/binary/target-spec.md` | target | OK (présumé) |
-| `.claude/docs/memory/README.md` | mem idx | STALE | Header refcount décrit "strong + weak `AtomicU64`" — code l'a remplacé par "strong + reserved word" (G-05 fix) |
-| `.claude/docs/memory/philosophy.md` | mem philo | OBSOLETE | Cite E0280 comme actif — retiré |
-| `.claude/docs/memory/tiers/overview.md` | tiers | STALE | Même header `weak AtomicU64` |
 | `.claude/docs/memory/tiers/stack.md` | stack | OK |
 | `.claude/docs/memory/tiers/arena.md` | arena | OK |
 | `.claude/docs/memory/tiers/heap.md` | heap | OK |
 | `.claude/docs/memory/tiers/huge-alloc.md` | huge | OK |
-| `.claude/docs/memory/tiers/shared-refcount.md` | shared | OBSOLETE | ASCII layout `[AtomicU64 strong | AtomicU64 weak]` — code : `[strong: AtomicU64 | 8B padding]`, le `_weak` a été supprimé |
-| `.claude/docs/memory/ownership/keywords.md` | keywords | OBSOLETE | Pointe `checks/ownership/consume.rs` qui n'existe plus, E0280 marqué comme "compile-time enforcement" actif |
 | `.claude/docs/memory/ownership/escape-analysis.md` | escape | OK |
-| `.claude/docs/memory/ownership/flow-lattice.md` | flow | STALE | Lattice complet listé E0501-E0508 ; le code a E0501, E0504, E0505, E0506, E0508 ; E0502/E0503/E0507 sont **réservés** |
-| `.claude/docs/memory/runtime/allocator-routing.md` | routing | STALE | Présente `HeapAllocBuilder.emit()` / `StackAllocBuilder.emit()` etc. comme des structs — code : functions free `heap_alloc()`/`stack_alloc()`/... dans `alloc/mod.rs` |
 | `.claude/docs/memory/runtime/destructors.md` | dtors | OK |
 | `.claude/docs/memory/runtime/abi-attributes.md` | abi attrs | OK |
 | `.claude/docs/runtime/README.md` | runtime idx | STALE | Liste les modules Rust runtime comme `arena/`, `refcount/`, `mutex/` (dossiers) — ce sont des fichiers `.rs` plats |
@@ -131,7 +118,6 @@ renommer | `MERGE` à fusionner.
 | `.claude/docs/stdlib/text.md` | text | OK (présumé) |
 | `.claude/docs/stdlib/time.md` | time | OK (présumé) |
 | `.claude/docs/errors/README.md` | errs idx | OK |
-| `.claude/docs/errors/catalogue.md` | catalogue | **CRITIQUE OBSOLETE** | Le mapping `Code → Trigger` est **massivement décalé** ; voir §2.1.1 |
 | `.claude/docs/simd/README.md` | simd idx | OK (présumé) |
 | `.claude/docs/simd/auto-vectorize.md` | auto vec | OK (présumé) |
 | `.claude/docs/simd/builtins.md` | simd builtins | OK (présumé) |
@@ -146,9 +132,6 @@ Hors `docs/` :
 |---|---|---|
 | `.claude/rules/core.md` | OK | 591 l. de règles Rust |
 | `.claude/agents/reviewer.md` | STALE | Charge `web.md`/`database.md`/`async.md`/`testing.md` qui n'existent pas + `PROJECT.md` qui n'existe pas |
-| `.claude/agents/coherence.md` | STALE | Idem |
-| `.claude/roadmap/README.md` | OBSOLETE | Cite `.claude/audit/sema_codegen_map.md`, `.claude/audit/refonte/...`, `.claude/audit/maintenance/...`, `.claude/audit/failures/...` — **aucun n'existe** (arbo réelle : `sprint-01/` + 3 fichiers à plat) |
-| `.claude/roadmap/remaining.md` | STALE | Cite `.claude/audit/sema_codegen_map.md` et `.claude/docs/00-SETUP.md` §6 — ni l'un ni l'autre n'existe |
 | `.claude/roadmap/lsp-roadmap.md` | OK (présumé) |
 | `.claude/roadmap/optimisations.md` | OK (présumé) |
 | `.claude/audit/sprint-01/01_BUGS_HUNT.md` | OK | 65 items, plusieurs marqués "Closed in dev sprint" |
@@ -174,7 +157,6 @@ Hors `docs/` :
 | `docs/src/install.md` | OK | Doc apt + Docker |
 | `docs/src/build.md` | OK | Build from source |
 | `docs/src/hello.md` | OK | Référence `stdlib/reference/collections_collections.md` (à vérifier après build `axle_doc`) |
-| `docs/src/language/tour.md` | STALE | Phrase ligne 50 : `// mutation allowed because there's no let-bound mut keyword today` — confuse ; aucun test ne valide ce comportement |
 | `docs/src/language/memory.md` | OK | Très bonne pédagogie, alignée |
 | `docs/src/language/errors.md` | STALE | Tableau "Code ranges" : `E0280-E0282` listé en "Ownership declaration" — E0280 est **retiré** (alias legacy seulement) |
 | `docs/src/stdlib/overview.md` | OK | Renvoi vers reference auto-générée |
@@ -185,7 +167,6 @@ Hors `docs/` :
 | Fichier | État | Note |
 |---|---|---|
 | `README.md` (racine) | **CRITIQUE OBSOLETE** | Cite `.claude/docs/00-SETUP.md`, `.claude/docs/04-SEMA.md`, `.claude/docs/06-CODEGEN.md`, `.claude/docs/09-MEMORY.md`, `STDLIB_API.md` — **aucun n'existe** ; mentionne `.claude/docs/specs/` qui n'existe pas |
-| `CLAUDE.md` | **CRITIQUE OBSOLETE** | Décrit l'arbo `.claude/docs/{00-SETUP…10-BENCH}.md + specs/` qui n'existe plus depuis la migration thématique ; cite `axle_safety` retiré et `.claude/audit/refonte/`, `.claude/audit/maintenance/`, `.claude/audit/failures/` inexistants ; liste 14 crates au lieu de 15 (manque `axle_doc`) |
 | `BUILD_AND_RUN.md` | **OBSOLETE TOTAL** | Path `samples/hello.axle` → réel `tests/samples/compile_pass/hello.axle` ; mentionne `lli a.ll` alors que la pipeline produit un binaire natif via lld ; à supprimer ou réécrire intégralement |
 | `SETUP-WINDOWS.md` | OK | Aligné avec install.md mais à fusionner |
 | `CHANGELOG.md` | OK | Pertinent ; en mode Keep-a-Changelog |
@@ -195,8 +176,6 @@ Hors `docs/` :
 | `crates/axle_ast/README.md` | OK | 57 l. |
 | `crates/axle_hir/README.md` | OK | 76 l. |
 | `crates/axle_sema/README.md` | OK | 91 l., pipeline 6 stages correctement décrit |
-| `crates/axle_codegen/README.md` | **CRITIQUE OBSOLETE** | 257 l. décrivant un état "Phase 06 — In Progress / Awaiting LLVM 18", évoque des "passes 0-3", des "phases futures 12+ pour les exceptions", "no optimizations enabled by default" — TOUT cela est faux aujourd'hui |
-| `crates/axle_codegen/src/runtime/README.md` | **OBSOLETE TOTAL + module mort** | Le `mod.rs` voisin contient 2 lignes de commentaire ("legacy shim, kept for compatibility") — le module ne re-exporte rien. Le README de 112 l. décrit un pipeline pass 0/0b/1/2/3 fantôme. **Supprimer le dossier `runtime/` entier** (ou au moins son README) ; runtime FFI declarations sont aujourd'hui inline dans `hir_codegen/runtime/call_builder.rs` |
 | `crates/axle_codegen/src/binary/README.md` | **OBSOLETE TOTAL** | Décrit un `ir_to_binary(ir: &str, ...)` qui shelle `llc/lld` via fichier `.ll` temporaire ; en réalité `module_to_binary_with_cpu` reçoit un `Module<'ctx>` inkwell et passe directement à `TargetMachine::write_to_file` ; "No fancy optimizations enabled by default (O0)" — faux, le pipeline applique passes selon `OptLevel` |
 | `crates/axle_runtime/README.md` | STALE | Décrit le header refcount comme "16-byte header (strong : AtomicU64 + _weak : AtomicU64 reserved for future use)" — code : `_weak` retiré (G-05), 8 octets de padding pur |
 | `crates/axle_stdlib/README.md` | STALE | Réfs `.claude/audit/api/stdlib.md` et `.claude/audit/api/runtime.md` — n'existent pas (`.claude/audit/api/` n'existe pas) |
@@ -215,59 +194,6 @@ Hors `docs/` :
 ## 2. Diagnostic par type de doc
 
 ### 2.1 `.claude/docs/` — doc interne RAG
-
-#### 2.1.1 Incohérence critique du catalogue d'erreurs
-
-`.claude/docs/errors/catalogue.md` (§Type & shape) **mappe des codes E0xxx à
-des descriptions complètement décalées** par rapport à la source de vérité
-`crates/axle_sema/src/error/code.rs`.
-
-| Code | Catalogue (doc) | Réel (code source) | Verdict |
-|---|---|---|---|
-| E0001 | "Type / return / shape mismatch (to split)" | "Type mismatch" (fourre-tout, 25+ factory helpers) | ≈ OK |
-| E0002 | "Undefined name" | "Undefined variable" | ≈ OK |
-| E0003 | "Duplicate declaration" | "Duplicate declaration" | OK |
-| E0004 | "Catch subtype dispatch limitation (gated on RTTI)" | "Cannot assign to immutable / access violation" | **FAUX** |
-| E0005 | "Checked exception not declared / not caught" | "Unhandled exception" | OK |
-| E0006 | "Wrong arity" | "Wrong number of arguments" | OK |
-| E0008 | "break / continue outside loop" | "Break outside loop" (seul) | FAUX (split) |
-| E0009 | "Non-bool condition" | "Return type mismatch" | **FAUX** |
-| E0013 | "Unreachable statement" | "Continue outside loop" | **FAUX** |
-| E0014 | "Undefined type / namespace" | "Undefined type" | ≈ OK |
-| E0015 | "Generic type arg mismatch" | "Method not found on type" | **FAUX** |
-| E0016 | "Invalid type expression" | "Field not found on type" | **FAUX** |
-| E0017 | "Field not in struct" | "Undefined namespace" | **FAUX** |
-| E0018 | "Method not on class" | "Callee expression is not callable" | **FAUX** |
-| E0019 | "Compile-time arithmetic overflow / div by zero" | "Division by zero (literal RHS)" | ≈ OK |
-| E0021 | "Missing super(...) call" | "Unreachable code after a terminator" | **FAUX** |
-| E0280 | "`own<T>` consumed > 1 time" | **RETIRÉ** (alias legacy seulement) | **FAUX** |
-| E0281 | "`mut<T>` never mutated" | "mut<T> parameter declared but never mutated" | OK |
-| E0282 | "Refcount op coercion error" | "Refcount operation on non-refcounted type" | OK |
-| E0290 | "Vec type outside numeric context" | "SIMD vector type used outside a numeric context" | OK |
-| E0293 | "load on insufficient-size array" | "Index proven out of bounds" | ≈ OK |
-| E0294 | "Index range out-of-bounds (compile-time)" | "Index proven negative" | **FAUX** |
-| E0295 | "Bounds analysis violation" | "Index not statically provable" | ≈ OK |
-| E0501 | "Use after move" | "own<T> consumed multiple times along a control-flow path" | ≈ OK |
-| E0502 | "Double move" | **RÉSERVÉ** | **FAUX** |
-| E0503 | "Move out of borrow" | **RÉSERVÉ** | **FAUX** |
-| E0504 | "Move out of field via mut" | "own<T> argument transferred from a binding the caller only borrowed" | **FAUX** |
-| E0505 | "Closure capture move conflicts with caller" | "Conditional consume — MaybeConsumed merge" | **FAUX** |
-| E0506 | "Inconsistent flow states at join" | "Use after free" | **FAUX** |
-| E0507 | "Move from within destructor" | **RÉSERVÉ** | **FAUX** |
-| E0508 | "Self-reference cycle" | "Refcount imbalance — retain/release mismatch" | **FAUX** |
-| E0509 | "spawn with captured local borrow" | "spawn fn(&local, …) captures caller-local address" | OK |
-| E0510 | "Double await on same Future" | "Double-await on the same future handle" | OK |
-| **E0517** | **MANQUANT** | "for…of iterable is not a Range<T>" — `compile_fail/` a 1 fixture | **TROU** |
-| E0700 | "Lambda expression" | "Lambda / closure not yet implemented" | OK |
-| E0701 | "Async block" | "Async block at expression position not yet implemented" | OK |
-| E0702 | "(reserved)" | **N'EXISTE PAS DANS LE CODE** | OK (réservation explicite) |
-| E0703 | "Try-with-resources" | "try (resource) { body }" | OK |
-| E0704 | "Top-level non-const global" | "unset(x) statement not yet implemented" | **FAUX** |
-| E0705 | "Nested type declaration" | "Nested type declaration" | OK |
-
-→ **~50 % du catalogue est faux** au niveau du libellé. À refondre intégralement
-à partir de `code.rs` + grep des sites d'émission `SemanticError::*` +
-fixtures `tests/samples/compile_fail/`.
 
 #### 2.1.2 `loop_shape` et `ctor_init` mentent sur leur sortie
 
@@ -341,32 +267,6 @@ Doc obsolète à corriger :
   `[ AtomicU64 strong | AtomicU64 weak ]`
 - `crates/axle_runtime/README.md` → "16-byte header (strong : AtomicU64 +
   _weak : AtomicU64 reserved for future use)"
-
-#### 2.1.6 Mauvaises références mortes massives dans `.claude/roadmap/`
-
-`.claude/roadmap/README.md` et `.claude/roadmap/remaining.md` citent :
-
-- `.claude/audit/sema_codegen_map.md` → n'existe pas (jamais existé ou
-  supprimé)
-- `.claude/audit/refonte/stdlib_redesign.md` → n'existe pas
-- `.claude/audit/maintenance/AXLE_PERF_DEBUG_GUIDE.md` → existe à
-  `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` (sans `maintenance/`)
-- `.claude/audit/failures/axle_unfinished_audit.md` → n'existe pas
-- `.claude/audit/failures/axle_simd_spec.md` → existe à
-  `.claude/audit/axle_simd_spec.md` (sans `failures/`)
-- `.claude/audit/failures/notation-audit-axle.md` → n'existe pas
-- `.claude/docs/00-SETUP.md` §6 → n'existe pas (arbo thématique adoptée)
-
-`.claude/audit/` réel :
-
-```
-.claude/audit/
-├── AXLE_PERF_DEBUG_GUIDE.md
-├── PLAN_BENCHMARK_MULTILANG.md
-├── axle_simd_spec.md
-└── sprint-01/
-    ├── 01_BUGS_HUNT.md ... 10_TEST_COVERAGE_AUDIT.md
-```
 
 #### 2.1.7 `axle_lsp/src/lib.rs` cite un fichier inexistant
 
@@ -498,81 +398,6 @@ remplacée par une arbo thématique. Idem ligne 24 (`.claude/docs/00-SETUP.md §
 → Total dans README racine : **8 références mortes** vers `.claude/docs/`
 numéroté, **1 référence morte** vers `STDLIB_API.md`, **1 référence morte**
 vers `.claude/docs/specs/`.
-
-#### 2.3.2 CLAUDE.md décrit une arbo qui n'existe plus
-
-`CLAUDE.md` lignes 22-58 décrivent en détail l'arbo numérotée
-`00-SETUP.md` … `10-BENCH.md` + `specs/` + `.claude/audit/{sema_codegen_map.md,
-refonte/, maintenance/, failures/}`. **Aucune** de ces entrées n'existe sur
-disque. C'est intégralement du legacy.
-
-`CLAUDE.md` listant 14 crates en ligne 91 alors que le workspace en contient
-15 (manque `axle_doc`).
-
-Recommandation : `CLAUDE.md` doit être **réécrit intégralement** pour pointer
-vers la nouvelle arbo thématique (`overview/`, `sema/`, `codegen/`, `memory/`,
-etc.) et ne plus citer aucune référence à `00-SETUP.md` / `04-SEMA.md` etc.
-
-#### 2.3.3 `README.md` codegen — état "Phase 06 In Progress"
-
-`crates/axle_codegen/README.md` (257 l.) décrit un codegen "Awaiting LLVM 18
-for full compilation", liste 30+ tests "designed and ready", marque comme
-"⏳ Ready for LLVM Integration" : "Expression code generation", "Statement
-code generation", "Function body generation", "Module verification and
-optimization", "Object file emission", "Linking to native binaries".
-
-→ Tout cela est aujourd'hui **shippé et fonctionne** : `Compiler::compile_hir_to_binary`
-produit un binaire natif via `module_to_binary_with_cpu` → lld subprocess.
-
-Marque comme "📋 Advanced Features (Future)" : "Class and interface code
-generation", "VTable generation and method dispatch", "Generic type
-monomorphization (Phase 14)", "Exception handling codegen (Phase 12)",
-"String interpolation (Phase 13)", "Concurrency primitives (Phase 7)".
-
-→ Tout cela est **shippé**. Vtables fonctionnent (`hir_codegen/aggregates/`,
-`expr/rtti.rs`). Generics monomorphisés (cf. `axle_stdlib/.../collections/`).
-Exception handling MVP (polling). String concat ok. `spawn`/`await` ok.
-
-`README` codegen contient aussi un schéma ASCII des "Core Components" qui ne
-correspond à rien (Type Mapper / Expression Codegen / Statement Codegen /
-Function Codegen / Runtime Functions / Error Handling) — il liste des
-fichiers `types.rs`, `expressions.rs`, `statements.rs`, `functions.rs`,
-`runtime.rs`, `error.rs` à la racine qui **n'existent pas** dans l'arbo
-actuelle (tout est sous `hir_codegen/`).
-
-Verdict : ce README est un vestige de phase pré-HIR-first. À **réécrire from
-scratch**.
-
-#### 2.3.4 `crates/axle_codegen/src/runtime/README.md` — fantôme
-
-```
-runtime/ — Runtime Function Declarations
-...
-Pass 0 — declare_runtime_functions
-Pass 0b — declare_stdlib_imports  
-Pass 1 — declare_struct_type
-Pass 2 — declare_function
-Pass 3 — codegen_function
-```
-
-→ Le pipeline réel est 3 passes via `ProgramCodegen::compile` : `decl_types`
-(passe 1) → `functions::declare` (passe 2) → `functions::emit_body` (passe 3).
-Pas de "Pass 0 / 0b" dans le code actuel ; les runtime fns sont déclarées
-**à la volée** par les sites lowering qui appellent `cg.builtin_runtime_fn(...)`
-via l'`abi_resolver`, pas dans une passe initiale exhaustive (note dans
-`hir_codegen/mod.rs` ligne 11 : "Runtime symbols are declared lazily on
-first use by the lowerers").
-
-→ Le module `axle_common::abi::fn_name::*` est **côté sema**, pas codegen.
-Côté codegen, l'`abi_resolver` lit `axle_common::abi::symbol::*` (cf. note
-en tête de `axle_common/src/abi.rs` lignes 12-30).
-
-→ Le statement "All stdlib functions are opaque `(ptr, ptr) → ptr` to handle
-generic types uniformly" est faux : depuis la refonte HIR, chaque stdlib fn
-a une signature **typée** (cf. `axle_hir::stdlib_metadata` qui contient
-les types de paramètres et retour précis).
-
-Verdict : à **réécrire from scratch**.
 
 #### 2.3.5 `crates/axle_codegen/src/binary/README.md` — fantôme
 
@@ -873,9 +698,6 @@ axle/
 #### À supprimer (2)
 
 - `BUILD_AND_RUN.md` — entièrement obsolète, redondant avec README + book.
-- `crates/axle_codegen/src/runtime/` — dossier entier (`mod.rs` est un shim
-  mort de 2 lignes, `README.md` décrit un pipeline fantôme). Si on garde le
-  shim pour compat de path d'import, supprimer au moins le README.
 
 #### À fusionner / déplacer (1)
 
@@ -888,8 +710,6 @@ axle/
 |---|---|---|
 | `README.md` (racine) | 10+ refs mortes | Reprendre la structure actuelle, remplacer toutes les refs `.claude/docs/NN-...md` par les vrais paths thématiques, supprimer ref `STDLIB_API.md`, supprimer ref `.claude/docs/specs/`, lister 15 crates (ajouter `axle_doc`) |
 | `CLAUDE.md` | Decrit arbo morte | Reprendre la structure, remplacer toute la section "Repository Structure" par l'arbo thématique réelle, supprimer mentions `axle_safety` retiré, mettre à jour la liste des crates à 15 |
-| `crates/axle_codegen/README.md` | "Phase 06 in progress" | Repartir du contenu de `.claude/docs/codegen/README.md` (qui est correct), adapter au format README de crate |
-| `crates/axle_codegen/src/runtime/README.md` | Pipeline Pass 0-3 inexistant | Décrire la déclaration lazy des runtime fns + `abi_resolver` + lien vers `axle_common::abi` |
 | `crates/axle_codegen/src/binary/README.md` | API + comportement faux | Décrire `module_to_binary_with_cpu`, l'init LLVM, le linker subprocess, l'opt level qui pilote |
 | `.claude/docs/errors/catalogue.md` | 50% libellés faux | Tableau régénéré à partir de `crates/axle_sema/src/error/code.rs` + `compile_fail/` |
 | `.claude/docs/sema/analyses/shape.md` | loop_shape + ctor_init faux | Splitter en 4 fiches dédiées : `arena-usage.md`, `ctor-init.md`, `loop-shape.md`, `main-signature.md` |
@@ -898,33 +718,14 @@ axle/
 
 | Fichier | Modif |
 |---|---|
-| `.claude/docs/overview/philosophy.md` | "14 crates" → "15 crates" |
-| `.claude/docs/sema/README.md` | §"hir_builder/ internal layout" : corriger description de `analysis/` (post-check facts, pas lowering visitors) |
-| `.claude/docs/sema/pipeline/overview.md` | Stage 5 : ajouter `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `param_abi_attrs`, `inline_decision`, `termination` (en plus de `may_throw`, `tail_call`, `purity`) |
-| `.claude/docs/sema/checks/ownership.md` | Retirer la mention de `consume.rs` et de E0280 actif ; ne garder que `mutate.rs` (E0281) + `flow/` (E0501,4,5,6,8) |
-| `.claude/docs/sema/checks/unsupported-features.md` | E0704 = `unset(x)`, pas "Top-level non-const global" |
-| `.claude/docs/memory/README.md` | Header refcount : "strong + 8B padding (était _weak retiré G-05)" |
-| `.claude/docs/memory/philosophy.md` | "cross-function use-after-free" : remplacer "raises E0280" par "raises E0501 (use-after-consume) ou E0506 (use-after-free)" |
-| `.claude/docs/memory/tiers/overview.md` | Header refcount idem |
-| `.claude/docs/memory/tiers/shared-refcount.md` | ASCII layout du header : retirer `AtomicU64 weak`, mettre `[padding 8B]` |
-| `.claude/docs/memory/ownership/keywords.md` | Tableau : retirer la ligne E0280 sur `own<T>` (laisser E0281 sur `mut<T>`) ; corriger code paths (pas de `consume.rs`) |
-| `.claude/docs/memory/ownership/flow-lattice.md` | Lister vraiment E0501/E0504/E0505/E0506/E0508, marquer E0502/E0503/E0507 comme "réservé" |
-| `.claude/docs/memory/runtime/allocator-routing.md` | Clarifier que ce sont 4 fns free `heap_alloc()/stack_alloc()/arena_alloc()/shared_alloc()` dans `alloc/mod.rs`, pas des structs `HeapAllocBuilder` |
 | `.claude/docs/runtime/README.md` | Tableau modules : remplacer `arena/`, `refcount/`, `mutex/`, `thread/`, `exception/`, `memory/` par les noms de fichiers `arena.rs`, etc. |
 | `.claude/docs/language.md` | §Visibility/modifiers : retirer `volatile (PARTIAL)`, `atomic (SPEC)` si non testés ; vérifier que `async` est bien `PARTIAL` |
-| `.claude/docs/codegen/pipeline/state-carriers.md` | `EmitFnCtx` : RAII guard, pas "transient view" |
 | `.claude/agents/reviewer.md` | Retirer le tableau de chargement conditionnel (`web.md`, `database.md`, ...) qui pointe sur l'inexistant ; supprimer la ref `PROJECT.md` |
-| `.claude/agents/coherence.md` | Idem |
-| `.claude/roadmap/README.md` | Réfs mortes : `sema_codegen_map.md`, `refonte/`, `maintenance/`, `failures/` → pointer vers `sprint-01/` ou les fichiers à plat |
-| `.claude/roadmap/remaining.md` | Ref `.claude/audit/sema_codegen_map.md` (n'existe pas) → pointer vers `sprint-01/05_ARCHITECTURE_AUDIT.md` ; ref `.claude/docs/00-SETUP.md §6` → pointer vers `.claude/docs/overview/crate-layout.md` §"Architectural rules" |
 | `crates/axle_runtime/README.md` | Description du header refcount : retirer `_weak : AtomicU64 reserved for future use`, expliquer le padding |
 | `crates/axle_stdlib/README.md` | Refs `.claude/audit/api/stdlib.md` et `.claude/audit/api/runtime.md` → soit créer ces fichiers (audit/api/) soit retirer (pointer vers `crates/axle_stdlib/axle/` + `axle_doc` reference) |
 | `crates/axle_lsp/src/lib.rs` (docstring) | Ref `.claude/docs/specs/12-TOOLING-LSP.md` → pointer vers `.claude/roadmap/lsp-roadmap.md` ou un nouveau `.claude/docs/lsp/README.md` |
-| `.claude/docs/codegen/binary/object-emit.md` | Path `hir_codegen/binary/object.rs` → `binary/object.rs` (à la racine du crate, pas sous hir_codegen/) |
-| `.claude/docs/codegen/binary/linker.md` | Idem (`hir_codegen/binary/linker.rs` → `binary/linker.rs`) |
 | `.claude/docs/codegen/lowering/memory.md` | `HeapAllocBuilder.emit()` etc. → fns free `heap_alloc()/stack_alloc()/...` |
 | `.claude/docs/sema/typing/assignability.md` | Vérifier statut du "(known bug): `true` parfois → `-1`" (probablement closed en F-02) |
-| `docs/src/language/tour.md` | Clarifier mutability (let ; pas de let mut ; const) |
 | `docs/src/language/errors.md` | Tableau Code ranges : retirer E0280 |
 | `tests/samples/README.md` | Choisir entre `for (i in)` et `for (i of)` ; les tests `compile_pass/` utilisent les deux → préférer `of` |
 
@@ -945,7 +746,6 @@ axle/
 | `.claude/docs/codegen/compiler-api.md` | `Compiler::new() / with_target / with_stdlib / with_opt_level / compile_hir_to_{ir_str,binary,bitcode,asm,object}` |
 | `.claude/docs/codegen/abi-resolver.md` | `AbiResolver` : résolution des appels (internal role → symbol via `StdlibMetadata::internal_functions`) |
 | `.claude/docs/codegen/llvm-init.md` | `ensure_llvm_targets_initialized` (singleton OnceLock), `host_simd_capabilities` (cache OnceLock) |
-| `.claude/docs/lsp/README.md` + `.claude/docs/lsp/capabilities.md` + `.claude/docs/lsp/pipeline.md` | Spec interne du LSP (remplace `.claude/docs/specs/12-TOOLING-LSP.md` cité par axle_lsp) |
 | `docs/src/cli.md` | Subcommands axle build/run/check/bench/profile, --emit, -O, --target |
 | `docs/src/language/errors-reference.md` | User-facing catalogue (sous-ensemble du catalogue interne) |
 | `docs/src/language/glossary.md` | HIR, sema, escape, refcount, arena, etc. — public |
@@ -1983,10 +1783,6 @@ cette passe** ; signalement seulement.
 
 ### 8.2 Doc
 
-9. **`.claude/docs/sema/checks/unsupported-features.md`** dit "E0700-E0705"
-   et énumère E0702 comme "(reserved)" — `code.rs` ne déclare aucun E0702
-   (gap entre `E0701` et `E0703`). Conformer.
-
 10. **`.claude/agents/reviewer.md`** et **`coherence.md`** sont quasiment
     génériques (templates "agent Rust"), pas spécifiques à Axle. Ils
     chargent `core.md` qui est lui spécifique. Statut "spec only" à clarifier.
@@ -1998,23 +1794,6 @@ cette passe** ; signalement seulement.
     l'historique qui devrait migrer vers `git log` (cf. `.claude/roadmap/README.md`
     "History (what got built, why, in which commit) lives in `git log`").
 
-12. **`crates/axle_codegen/src/runtime/`** — le module est un fossile :
-    `mod.rs` ne contient plus que 2 lignes de commentaire :
-    `//! Runtime system: stdlib FFI bindings (legacy shim, kept for compatibility).`
-    `//! The HIR codegen path declares its own externs inline in hir_codegen/.`
-    Mais le `README.md` de 112 l. à côté décrit en détail un système de
-    passes 0/0b/1/2/3 qui n'existe nulle part. Soit supprimer le dossier
-    `runtime/` entièrement (et son README), soit garder le `mod.rs`
-    comme shim explicite et **supprimer** son README. Recommandation :
-    supprimer le dossier (le `mod.rs` lui-même est mort, il ne re-exporte
-    rien et n'est plus déclaré dans `lib.rs`).
-
-13. **`.claude/docs/codegen/binary/object-emit.md`** et `linker.md` citent
-    le path `hir_codegen/binary/object.rs` / `hir_codegen/binary/linker.rs` —
-    incorrect. Les vrais chemins sont `crates/axle_codegen/src/binary/object.rs`
-    et `crates/axle_codegen/src/binary/linker.rs` (à la racine du crate,
-    pas sous `hir_codegen/`). À corriger.
-
 14. **`.claude/docs/codegen/lowering/memory.md`** reproduit la même erreur
     que `.claude/docs/memory/runtime/allocator-routing.md` : présente
     `HeapAllocBuilder.emit()`, `StackAllocBuilder.emit()`, etc. comme des
@@ -2022,12 +1801,6 @@ cette passe** ; signalement seulement.
     free dans `crates/axle_codegen/src/hir_codegen/alloc/mod.rs` :
     `heap_alloc()`, `stack_alloc()`, `arena_alloc()`, `shared_alloc()`.
     À corriger aux deux endroits.
-
-15. **`.claude/docs/sema/typing/assignability.md`** ligne 15 mentionne un
-    "(known bug): `true` sometimes prints `-1`". Si le bug est résolu
-    (probablement par F-02 / B-05 dans `01_BUGS_HUNT.md` — "println bool
-    sext→zext closed `0ebc223e`"), la mention doit être retirée. Si
-    encore ouvert, ajouter référence à un ticket / commit cible.
 
 16. **`crates/axle_codegen/src/binary/README.md`** : à ne pas confondre
     avec `crates/axle_codegen/src/runtime/README.md` (qui doit disparaître).

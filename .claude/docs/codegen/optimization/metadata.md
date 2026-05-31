@@ -22,6 +22,7 @@ Gain: 5-10% on array-heavy code, up to 30% on SIMD-able code.
 
 `optimization/metadata/range_md.rs` — on loads with statically proven bounds:
 - Bool loads: `!{i8 0, i8 2}`
+- Char loads: `!{i32 0, i32 0x110000}` (Unicode scalar, tightest single-range superset)
 - RTTI class_id loads: `!{i32 0, i32 N+1}` where N is the class count
 - Induction bounds: `!{i32 0, i32 max+1}` when computed by `bounds::infer`
 

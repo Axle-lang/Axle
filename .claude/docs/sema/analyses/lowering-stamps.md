@@ -2,10 +2,8 @@
 
 A family of sema analyses whose only job is to stamp a field on a
 HIR node so codegen can read it at lowering time without
-re-inspecting the HIR shape. Each pass below mirrors a historical
-codegen-side detector / classifier ; the migration moved the
-**decision** to sema and left codegen as a strict transcripteur
-(`match variant → emit IR`).
+re-inspecting the HIR shape. The **decision** lives in sema; codegen
+is a strict transcripteur (`match variant → emit IR`).
 
 The passes are scheduled by `hir_analyses::run_all`
 (`crates/axle_sema/src/hir_analyses/mod.rs`). Each one flips
@@ -50,15 +48,15 @@ the range comparison from the variant. Two-pass per function :
 over `0..len`, no later mutating write), then `stamp::stamp_block`
 walks the body writing the field on each index / range / local.
 
-Replaces the historical `EmitState::nonneg_locals` HashMap that
-codegen repopulated at every `for-of-range` entry.
+The known-nonneg set lives on the HIR (`HirLocal::known_nonneg`),
+read off the field — codegen keeps no `EmitState` mirror map.
 
 ## `loop_unroll`
 
 Combines the source-level `@vectorize` / `@unroll` annotation with
-the heuristic detectors that used to live in
-`axle_codegen::hir_codegen::loops::auto_hint/` (now deleted) into a
-single sema-decided directive.
+the heuristic detectors (small-trip + nested loops, non-affine
+indexed reads, strided-scatter shapes) into a single sema-decided
+directive.
 
 Stamps `unroll_directive: LoopUnrollDirective` onto `HirForOfStmt` /
 `HirForInStmt`. Variants encode small-trip + nested loops,
@@ -99,9 +97,9 @@ the analysis peels the Nullable wrapper before testing so the inner
 load — emitted inside the receiver-non-null branch — carries the
 correct `!nonnull` attribute.
 
-`noundef` and `dereferenceable` slots are reserved on `LoadAbiAttrs`
-but not populated today : both need pointee-size data the load site
-doesn't always carry.
+`LoadAbiAttrs` carries only the `nonnull` flag. `noundef` /
+`dereferenceable` are not stamped : both need pointee-size data the
+load site doesn't always carry.
 
 ## `subclass_closure`
 
@@ -115,9 +113,9 @@ table is finalised.
 Each entry `subclass_closure[parent]` lists `parent` itself followed
 by every class whose `base` chain reaches `parent`, in
 declaration order. Codegen's exception dispatch reads
-`program.subclass_closure[&expected]` instead of recomputing the
-transitive `extends` closure per catch arm (was O(N×K) for N classes
-and K catches ; now O(1) per catch).
+`program.subclass_closure[&expected]` (O(1) per catch) instead of
+recomputing the transitive `extends` closure per catch arm (O(N×K)
+for N classes and K catches).
 
 ## `ffi_string_ownership`
 
@@ -126,8 +124,8 @@ returned from a `#[axle_native]` shim. Stamps
 `HirLocal::owns_ffi_string: bool`. Codegen emits the libc `free` of
 the underlying buffer at function exit for stamped locals.
 
-Replaces the historical `EmitState::owned_ffi_string_locals` HashSet
-that codegen repopulated at function entry.
+The ownership flag lives on the HIR (`HirLocal::owns_ffi_string`),
+read off the field — codegen keeps no `EmitState` mirror set.
 
 ## See also
 

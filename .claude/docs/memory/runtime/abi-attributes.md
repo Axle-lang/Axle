@@ -2,7 +2,7 @@
 
 LLVM-level parameter attributes (`nonnull`, `noundef`, `noalias`) that sema computes and codegen stamps on every function parameter. The rule is **"sema decides, codegen reads"** — codegen never re-derives attributes from `HirType`.
 
-Source: `axle_hir::program::ParamAbiAttrs` + `HirParameter.noalias`.
+Source: `axle_hir::program::binding::{ParamAbiAttrs, HirParameter}` (`HirParameter.abi_attrs` + `HirParameter.noalias`).
 
 ## What gets stamped
 
@@ -21,15 +21,16 @@ pub struct HirParameter {
 
 ## Derivation rules (sema)
 
-The `hir_analyses::param_abi_attrs::run` pass walks every `HirFunction` and fills the booleans from the parameter's `HirType` + `OwnershipKind`:
+The `hir_analyses::param_abi_attrs::run` pass walks every `HirFunction` and fills the two `abi_attrs` booleans from the parameter's `HirType` (via `HirType::is_nonnull_pointer`):
 
 | Attribute | True when |
 |---|---|
-| `nonnull` | Type is `HeapOwned`, `HeapShared`, `Borrow`, or `ArenaRef` — Axle's type system rules out a null value for these. |
-| `noundef` | Always — `let x : T = …` requires an initialiser, so every parameter is fully defined. |
-| `noalias` | Parameter ownership is `own` (unique) **and** no other parameter is a borrow of the same backing type. |
+| `nonnull` | `is_nonnull_pointer()` — the type is `HeapOwned`, `HeapShared`, `Borrow`, or `ArenaRef` (and not `Nullable<…>`), which Axle's type system rules out a null value for. |
+| `noundef` | Always — Axle parameters are fully initialised at every call site, so `noundef` is safe across the board. |
 
-`bool`, `i32`, etc. get `noundef` but neither `nonnull` (not a pointer) nor `noalias` (not a reference).
+`bool`, `i32`, etc. get `noundef` but not `nonnull` (not a pointer).
+
+`noalias` is **not** computed by this pass : it is a separate `HirParameter.noalias` field carried from the source-level parameter annotation (default `false`). Codegen stamps it from that field directly.
 
 ## Why it matters
 
@@ -43,22 +44,22 @@ On the HTTP-handler microbench, stamping `noalias` on an `own req: Request` para
 
 ## Codegen consumption
 
-`axle_codegen::hir_codegen::functions::declare::stamp_param_attrs` reads each `HirParameter.abi_attrs` and calls `Function::add_attribute(idx, …)` for each true field. The codegen file contains **no derivation logic** — it's a pure projection of sema's decision.
+`axle_codegen::hir_codegen::optimization::attrs::param_attrs::nullness::apply` reads each `HirParameter.abi_attrs` (and `HirParameter.noalias`) and calls `Function::add_attribute(idx, …)` for each true field. The codegen file contains **no derivation logic** — it's a pure projection of sema's decision.
 
 ```rust
-if param.abi_attrs.nonnull { fn_value.add_attribute(idx, nonnull_attr); }
-if param.abi_attrs.noundef { fn_value.add_attribute(idx, noundef_attr); }
-if param.noalias           { fn_value.add_attribute(idx, noalias_attr); }
+if is_ptr && param.abi_attrs.nonnull { fn_value.add_attribute(idx, nonnull_attr); }
+if param.abi_attrs.noundef           { fn_value.add_attribute(idx, noundef_attr); }
+if param.noalias                     { fn_value.add_attribute(idx, noalias_attr); }
 ```
 
 ## Invariant — single source of truth
 
 If you find yourself writing `if param.ty.is_pointer() && …` inside codegen, **stop**. Move the rule to `axle_sema::hir_analyses::param_abi_attrs` and stamp the boolean. Otherwise the rule lives in two places and they will drift.
 
-This is the same pattern as `SlotClass` (see [`allocator-routing.md`](allocator-routing.md#slot-classification)): sema annotates the HIR, codegen reads.
+This is the same pattern as `SlotClass` (see [`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-class.md)): sema annotates the HIR, codegen reads.
 
 ## See also
 
 - [`allocator-routing.md`](allocator-routing.md) — sister pattern for storage class
 - [`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-class.md) — the slot-class annotate pass
-- `axle_hir::program::{ParamAbiAttrs, HirParameter}` — the data
+- `axle_hir::program::binding::{ParamAbiAttrs, HirParameter}` — the data

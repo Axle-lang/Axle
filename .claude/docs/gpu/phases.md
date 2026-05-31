@@ -4,9 +4,9 @@
 
 Each phase is independently shippable. Phases 1–5 deliver a usable NVIDIA-only system; phase 6 broadens the matrix.
 
-## Phase 1 — Annotation infrastructure
+## Phase 1 — `@gpu` annotation recognition
 
-Generic `@name` annotation slot on AST function declarations. Used immediately by `@gpu`, reusable for future `@inline` / `@cold` / `@test`.
+The generic `@name` annotation slot on AST declarations already exists (`axle_parser::declarations::annotations`, consumed today by `@link_name`). Phase 1 is teaching the front-end to recognise `@gpu` specifically and carry it onto the relevant `HirFunction`, so later phases have a marker to dispatch on.
 
 ## Phase 2 — Sema restrictions
 

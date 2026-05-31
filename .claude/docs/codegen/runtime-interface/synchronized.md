@@ -28,7 +28,7 @@ call void @axle_mutex_unlock(ptr %m_ptr)
 
 The runtime mutex is **re-entrant**: a thread that already owns the lock can re-acquire it without deadlocking against itself. Ownership is tracked through a per-key counter (`PerKey::owner_tid` + `reentries`) — `lock` bumps the counter, `unlock` decrements it, and the underlying `parking_lot::RawMutex` is only released when the counter drops back to zero. The Rust-side test `reentrant_from_same_thread_does_not_deadlock` pins this contract.
 
-A third FFI symbol — `axle_mutex_destroy(lock_ptr)` — exists so a `synchronized` scope owner can release its registry entry once the mutex is no longer reachable. Codegen-side emission of this call at the lock's owning scope-exit is the path that keeps the per-key `HashMap` bounded; until that emission lands, a long-running program that mints fresh lock pointers without ever destroying them grows the registry indefinitely (a debug-only assertion fires at 64 Ki entries to surface the drift in stress tests).
+A third FFI symbol — `axle_mutex_destroy(lock_ptr)` — exists so a `synchronized` scope owner can release its registry entry when the mutex becomes unreachable. Codegen does not yet emit this call at the lock's owning scope-exit (planned): that emission is what would keep the per-key `HashMap` bounded, so a long-running program that mints fresh lock pointers without destroying them grows the registry indefinitely (a debug-only assertion fires at 64 Ki entries to surface the drift in stress tests).
 
 ## Exception safety
 

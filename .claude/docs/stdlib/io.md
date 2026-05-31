@@ -8,7 +8,7 @@ Class-based stream + file API. All stream classes implement `Closeable`.
 |---|---|---|
 | `constructor(path : string)` | `(string)` | — |
 | `exists` | `() : boolean` | — |
-| `length` | `() : i64` | `IOException` |
+| `length` | `() : i64` | — |
 | `delete` | `() : void` | `IOException` |
 | `readAll` | `() : string` | `IOException` |
 | `writeAll(content)` | `(string) : void` | `IOException` |
@@ -63,8 +63,8 @@ Wraps `BufReader<Stdin>`; line buffering survives across calls.
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(path)` | `(string)` — handle 0 on missing file | — |
-| `readAll` | `() : string` | — |
-| `readChunk(maxBytes)` | `(i32) : string` — advances cursor | — |
+| `readAll` | `() : string` | `IOException` |
+| `readChunk(maxBytes)` | `(i32) : string` — advances cursor | `IOException` |
 | `available` | `() : i32` — upper bound at open time | — |
 | `close` | `() : void` | `IOException` |
 
@@ -73,7 +73,7 @@ Wraps `BufReader<Stdin>`; line buffering survives across calls.
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(path, append)` | `(string, boolean)` | — |
-| `write(content)` / `flush` | `(string) : void` / `() : void` | — |
+| `write(content)` / `flush` | `(string) : void` / `() : void` | `IOException` |
 | `close` | `() : void` | `IOException` |
 
 ## `class ByteArrayInputStream implements Closeable`

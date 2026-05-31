@@ -31,7 +31,7 @@ Total header: 16 bytes, aligned on 16. The pointer handed to the user points at 
 - `strong` — atomic strong count; incremented on retain, decremented on release. Reaches 0 → destructor + free.
 - `size` — user-payload size in bytes, written once by `axle_shared_alloc` and read back by `axle_shared_free` to rebuild the matching `Layout` without trusting a caller-supplied size.
 
-Weak references aren't wired today. The slot that used to hold `_weak` is the `size` field now — the layout has no dead bytes.
+Weak references are not implemented. The 16-byte header holds only the strong count and the payload size — no dead bytes, no weak-count slot. A `Weak<T>` layer would require a second atomic and a layout migration.
 
 ## Public ABI
 
@@ -42,7 +42,7 @@ axle_refcount_increment(ptr)    → strong.fetch_add(1, AcqRel); saturate-then-a
 axle_refcount_decrement(ptr)    → strong.fetch_sub(1, Release); returns 1 when the count hit 0
 ```
 
-`axle_shared_free` takes the pointer only — the original allocation size is recovered from the header, so codegen can't pass a stale size and trigger a `Layout` mismatch (the previous shape with a `size` parameter is gone).
+`axle_shared_free` takes the pointer only — the original allocation size is recovered from the header, so codegen can't pass a stale size and trigger a `Layout` mismatch.
 
 Source: `axle_runtime/src/refcount.rs`.
 
@@ -73,7 +73,7 @@ Codegen's `alloc::refcount::refcount_dec` captures the runtime's `i32` return, c
 
 ### Refcounted arrays
 
-`Shared<T>[]` is supported. `hir_passes::drop_insertion` emits a per-element refcount walk before `libc::free(arr)` — see [`dynamic-arrays.md`](dynamic-arrays.md) §"Element cleanup walk". Per-store `RefcountInc(new) / RefcountDec(old)` fires through `assignment/assign.rs::lower_assign` for any `arr[i] = x` where the element carries an ownership header.
+`Shared<T>[]` is supported. `hir_passes::drop_insertion` emits the cleanup as `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec }`, which codegen lowers to a per-element decrement-and-drop walk before `libc::free(arr)` — see [`dynamic-arrays.md`](dynamic-arrays.md) §"Element cleanup walk". Per-store `RefcountInc(new) / RefcountDec(old)` fires through `assignment/assign.rs::lower_assign` for any `arr[i] = x` where the element carries an ownership header.
 
 ## Cross-thread sharing
 

@@ -3,9 +3,9 @@
 `completion.rs` dispatches `textDocument/completion` based on the
 **syntactic context** at the cursor. The handler scans the rope
 back from the cursor (line-limited) to classify the context, then
-runs the matching producer. Returning every keyword + every stdlib
-export + every user symbol on every keystroke (the previous shape)
-is no longer the model.
+runs the matching producer. Each context returns only the items
+that fit it — member access never proposes statement keywords, a
+type position never proposes `let`, and so on.
 
 ## Trigger characters
 

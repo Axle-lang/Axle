@@ -2,7 +2,7 @@
 
 Master index of error codes. Source of truth: `axle_sema::error::code::ErrorCode` and `axle_codegen::error::CodegenError`.
 
-Codes are grouped by family (the leading `E0xxx` digit pair has no semantic meaning beyond grouping). Slots tagged "retired" remain reserved — see [`README.md`](README.md) §"Adding a code" for the allocation procedure.
+Codes are grouped by family (the leading `E0xxx` digit pair has no semantic meaning beyond grouping). Slots tagged "retired" remain reserved — see §"Implementation — adding a code" at the foot of this file for the allocation procedure.
 
 ## Type & shape (E0001-E0021)
 
@@ -58,13 +58,15 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 
 **Reserved** : E0502, E0503, E0507 — lattice expansions gated on the loop-fixpoint refinement. **Retired** : E0512 — refcounted / destructor-bearing element types in `T[]` are lowered safely via the element-cleanup walk, so no diagnostic is needed.
 
-## `own ↔ Shared<T>` transitions (E0520-E0522)
+## `own ↔ Shared<T>` transitions (E0520-E0522, reserved)
 
-| Code | Trigger |
+**Reserved — not minted.** No factory in `axle_sema::error::msg` allocates E0520, E0521, or E0522, and the `ErrorCode` enum has no such variants. `Shared::wrap(x)` and `Shared::try_unwrap(s)` are compiler-intrinsic dispatches (`hir_builder/expr/dispatch/calls/method.rs`): an arity error on either reports through **E0006**, and the borrow / consume state of the argument flows through the existing ownership-flow lattice (E0501 / E0504 / E0505) rather than a dedicated transition code. The E0520-E0522 range stays reserved for dedicated transition diagnostics if those flow cases ever need their own codes.
+
+| Reserved slot | Intended trigger (not implemented) |
 |---|---|
-| E0520 | `Shared::try_unwrap(s)` on a `Shared<T>` whose uniqueness cannot be proven at the call site and the source lacks a runtime-check escape hatch |
-| E0521 | `Shared::wrap(x)` where `x` is borrowed ; cannot promote a borrow into a refcounted owner. Hint : `clone()` first |
-| E0522 | `Shared::wrap(x)` where `x` was consumed earlier on this path ; double-consume |
+| E0520 | `Shared::try_unwrap(s)` on a `Shared<T>` whose uniqueness cannot be proven at the call site |
+| E0521 | `Shared::wrap(x)` where `x` is borrowed — promoting a borrow into a refcounted owner |
+| E0522 | `Shared::wrap(x)` where `x` was consumed earlier on this path — double-consume |
 
 ## Concurrency (E0509-E0510)
 
@@ -79,11 +81,9 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 |---|---|
 | E0517 | `for … of <expr>` iterable is not a `Range<T>`; the iterator-protocol lowering for arbitrary iterables is not implemented |
 
-## Aliasing (E0526)
+## Aliasing (E0526, reserved)
 
-| Code | Trigger |
-|---|---|
-| E0526 | `let a : T[] = b` (or any dynamic-array alias) reaches the cleanup pass with an init expression that the origin map cannot resolve to a known owning binding ; the safe lowering is unavailable, so the call site is rejected with a hint to restructure the alias. |
+**Reserved — not minted.** The `ErrorCode` enum has no E0526 variant and no factory allocates it. The dynamic-array alias case is handled conservatively by the cleanup pass (`hir_passes::drop_insertion`), which deduplicates aliases and emits a single cleanup per underlying buffer rather than rejecting the program. The slot is reserved for a dedicated diagnostic if an unresolvable alias origin ever needs to be surfaced as an error.
 
 ## Unimplemented language features (E0700-E0706)
 

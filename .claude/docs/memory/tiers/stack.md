@@ -50,4 +50,4 @@ All allocas live in the function's **entry block** (not in intermediate blocks) 
 
 - [`../ownership/escape-analysis.md`](../ownership/escape-analysis.md) — the deciding algorithm
 - [`heap.md`](heap.md) — the fallback path
-- [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — HirAllocBuilder dispatch
+- [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — `lower_alloc` / `AllocKind` dispatch

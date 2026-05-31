@@ -33,7 +33,7 @@ Two LLVM modules per program:
 - **Host module** — as today, plus a section per kernel embedding the blob
 - **Device module per `@gpu` fn** — compiled with NVPTX / SPIR-V / AMDGPU triple, run through `llc` to produce the blob
 
-The codegen split is the biggest piece of work. The recent `EmitState` split ([`../codegen/pipeline/state-carriers.md`](../codegen/pipeline/state-carriers.md)) makes this less painful.
+The codegen split is the biggest piece of work. The `EmitState` carrier split ([`../codegen/pipeline/state-carriers.md`](../codegen/pipeline/state-carriers.md)) makes this less painful.
 
 ## See also
 

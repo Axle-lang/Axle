@@ -34,7 +34,7 @@ Reusing `Future<T>` keeps the awaiter side identical.
 
 ## Compiler changes — lexer/parser
 
-Recognise `@gpu` as a function-level annotation. The annotation system doesn't exist yet — this is the **first user**. Adding a generic annotation slot to AST function declarations benefits future `@inline` / `@cold` / `@test` annotations as well.
+Recognise `@gpu` as a function-level annotation. A generic annotation system already exists (`axle_parser::declarations::annotations` parses `@Name(args)` into the AST `Annotation` / `AnnotationArg` types, attached to declarations; `@link_name` is the current consumer). `@gpu` would therefore parse today as an ordinary annotation — the spec work is giving it meaning in sema / codegen, not adding the annotation slot.
 
 ## See also
 

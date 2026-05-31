@@ -1,4 +1,4 @@
-# Memory lowering — `HirAllocBuilder` + GEPs + lifetime intrinsics
+# Memory lowering — `HirAllocStrategy` dispatch + GEPs + lifetime intrinsics
 
 `hir_codegen/alloc/` + `hir_codegen/mem/` — all memory goes through here.
 
@@ -148,8 +148,8 @@ Two HIR shapes reach codegen for dynamic-array release :
 For `StackAlloc`s, emits `@llvm.lifetime.start` at the function's
 entry block (after the alloca) and `@llvm.lifetime.end` immediately
 before every function-exit terminator. Granularity is
-**function-scope** today — lexical-scope emission (which would let
-LLVM stack-color disjoint bindings) is queued.
+**function-scope** — lexical-scope emission (which would let
+LLVM stack-color disjoint bindings) is planned.
 
 See [`../optimization/lifetime-fn.md`](../optimization/lifetime-fn.md).
 

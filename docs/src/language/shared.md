@@ -23,7 +23,7 @@ class Cell {
 
 fn main() : i32 {
     let p = new shared Cell(42);    // refcount = 1
-    println(p.n);
+    Console.println(p.n);
     return 0;
 }                                    // scope exit → refcount = 0
                                      // → destructor (if any) → free
@@ -58,14 +58,15 @@ convention contract differs.
 That header is real memory. It's atomically incremented every
 time a new owner takes a reference and decremented every time
 one drops out of scope. When the count hits zero, the runtime
-runs the destructor (if the class declared one) and calls
-`axle_shared_free`.
+runs the destructor (if the class declared one) and frees the
+allocation.
 
 Because `Shared<T>` has a representation that's distinct from
 plain `T`, it's spelled as a real type — capital `S`, generic
-brackets — not a keyword qualifier. You'd write `List<Shared<T>>`
-the same way you'd write `List<Future<T>>`: a wrapper that
-changes both the storage shape and the lifecycle.
+brackets — not a keyword qualifier. You'd write
+`ArrayList<Shared<T>>` the same way you'd write
+`ArrayList<Future<T>>`: a wrapper that changes both the storage
+shape and the lifecycle.
 
 ---
 
@@ -88,7 +89,8 @@ must write the annotation when:
 - the binding is a field, parameter, or return type, where Axle
   has no inference at the declaration site;
 - you need the type to disambiguate generics
-  (`List<Shared<Cell>>` is not the same as `List<Cell>`).
+  (`ArrayList<Shared<Cell>>` is not the same as
+  `ArrayList<Cell>`).
 
 ---
 
@@ -105,10 +107,10 @@ class Connection {
 }
 
 class Pool {
-    entries : List<Shared<Connection>>,
+    entries : ArrayList<Shared<Connection>>,
 
     constructor() {
-        this.entries = new List<Shared<Connection>>();
+        this.entries = new ArrayList<Shared<Connection>>();
     }
 
     fn add(conn : Shared<Connection>) : void {
@@ -117,7 +119,7 @@ class Pool {
 }
 ```
 
-A `List<Shared<Connection>>` holds refcount-bumped pointers
+An `ArrayList<Shared<Connection>>` holds refcount-bumped pointers
 to each connection. Releasing the list releases each entry,
 and the last drop on any individual connection frees it.
 
@@ -137,11 +139,11 @@ fn worker(cache : Shared<Cache>) : void throws InterruptedException {
     }
 }
 
-fn main() : i32 {
+fn main() : i32 throws InterruptedException {
     let cache = new shared Cache();
-    let h = spawn worker(cache);
+    let h : Future<void> = spawn worker(cache);
     do_other_work(cache);    // both threads hold a live ref
-    h.join();
+    await h;
     return 0;
 }                            // main and worker both released
                              // → refcount drops to 0 → free
@@ -190,27 +192,29 @@ When the refcount reaches zero, the runtime invokes the class
 destructor (if declared) before freeing. The destructor runs
 exactly once.
 
+The planned surface form mirrors a constructor, prefixed with
+`~`:
+
 ```axle
 class TempFile {
     path : string,
 
     constructor(path : string) {
         this.path = path;
-        fs::create(path);
     }
 
-    // Cleanup wired automatically: when the last Shared<TempFile>
-    // drops, this destructor runs before the storage is freed.
-    destructor {
-        fs::remove(this.path);
+    // When the last Shared<TempFile> drops, this destructor runs
+    // before the storage is freed.
+    ~TempFile() {
+        // release the backing file here
     }
 }
 ```
 
-(Surface syntax for destructors is currently limited — Axle's
-own classes can declare them through stdlib hooks; full
-user-facing syntax is on the roadmap. The drop machinery itself
-is wired and tested.)
+(User-facing destructor syntax is not wired in the parser yet —
+the `~ClassName()` form above is the planned shape. The
+drop machinery underneath is wired and tested: when a class
+carries a destructor, the runtime fires it on the last drop.)
 
 ---
 
@@ -228,9 +232,10 @@ fn promote() : Shared<Cache> {
     return Shared.wrap(owned);                 // → Shared<Cache>, refcount = 1
 }
 
-fn maybeRecover(s : Shared<Cache>) : own Cache? {
-    // Returns Some(own) only if `s` was the sole strong reference.
-    // Other holders' `Shared<Cache>` references stay valid.
+fn maybeRecover(s : Shared<Cache>) : own Cache | null {
+    // Returns the owned value only if `s` was the sole strong
+    // reference, null otherwise. Other holders' `Shared<Cache>`
+    // references stay valid.
     return Shared.try_unwrap(s);
 }
 ```
@@ -238,19 +243,19 @@ fn maybeRecover(s : Shared<Cache>) : own Cache? {
 - **`Shared.wrap(own T) → Shared<T>`** always succeeds. The source
   binding is consumed — using it after the wrap is a compile-time
   error.
-- **`Shared.try_unwrap(Shared<T>) → own T?`** returns `Some(own T)`
-  if you held the sole strong reference, `None` otherwise. The
-  refcount check is atomic, so the result is correct even when
-  other threads might be cloning concurrently.
+- **`Shared.try_unwrap(Shared<T>) → own T | null`** returns the
+  owned value if you held the sole strong reference, null
+  otherwise. The refcount check is atomic, so the result is
+  correct even when other threads might be cloning concurrently.
 
 Both transitions preserve the object's identity bit-for-bit — no
 constructor re-runs, no fields are reinitialised. They are
 metadata moves, not deep copies.
 
 > **Status.** Both transitions are recognised at the call site
-> today, but the code-emission step is the open follow-up — user
-> code that calls them compiles through type-checking and then
-> surfaces an "unsupported feature" error at emit time. See
+> and type-check, but code emission for them is not yet wired —
+> calling them compiles through type-checking and then surfaces
+> an "unsupported feature" error. See
 > [Refcount and transitions](../internals/refcount-and-transitions.md)
 > for the planned shape.
 
@@ -258,8 +263,9 @@ metadata moves, not deep copies.
 
 ## Current limitations
 
-`Shared<T>` is a young feature in Axle. Two patterns work today,
-two don't:
+`Shared<T>` is a young feature in Axle. The everyday lifecycle
+patterns work; the limitation that remains is cyclic graphs,
+which strong refcounting cannot break on its own.
 
 ### ✅ Works: single-binding lifecycle
 
@@ -292,38 +298,48 @@ fn main() : i32 {
 }                                   // dec → free
 ```
 
-### ❌ Not yet wired: aliasing
+### ✅ Works: aliasing
 
 ```axle
-// This will UAF today:
-let p = new shared Cell(42);
-let q = p;                         // alias — should bump refcount but doesn't
-use(q);
-// scope exit: TWO decs fire, count goes from 1 → 0 → -1.
-// First dec frees the memory; second dec touches freed memory.
+fn main() : i32 {
+    let p = new shared Cell(42);
+    let q = p;                     // alias — refcount rises to 2
+    let total : i32 = p.n + q.n;   // both reads see 42
+
+    {
+        let e = p;                 // third alias — refcount 3
+        use(e);
+    }                              // inner dec → back to 2
+
+    use(p);
+    use(q);
+    return 0;
+}                                   // two decs → 0 → free, exactly once
 ```
 
-The compiler doesn't yet insert a `RefcountInc` at the alias
-site. Until that lands, **don't alias a `Shared<T>` binding**.
-Pass it as a parameter instead — the called function's own
-binding inherits the live count from the caller's slot for the
-duration of the call (the caller's dec at scope-exit is the
-single owning drop).
+A second binding to a `Shared<T>` bumps the refcount; each
+binding's scope-exit decrement brings it back down, and only the
+last drop frees the object. Aliasing within a scope, passing the
+handle as a parameter, and rebinding in a loop all keep the count
+balanced.
 
 ### ❌ Not yet wired: cycles
 
 ```axle
 // Memory leak today (and inherent to non-cycle-aware refcount):
 class Node {
-    next : Shared<Node>?,
+    next : Shared<Node> | null,
     constructor() { this.next = null; }
 }
 
-let a = new shared Node();
-let b = new shared Node();
-a.next = b;
-b.next = a;                        // cycle: a→b→a→…
+fn main() : i32 {
+    let a = new shared Node();
+    let b = new shared Node();
+    a.next = b;
+    b.next = a;                    // cycle: a→b→a→…
                                    // neither will ever reach refcount 0
+    return 0;
+}
 ```
 
 Strong refcounting doesn't break cycles. Two `Shared<T>` values

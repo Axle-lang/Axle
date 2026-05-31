@@ -13,7 +13,7 @@ class Point {
     y : i64,
     constructor(x : i64, y : i64) {
         this.x = x;
-        this.y = y
+        this.y = y;
     }
     fn distance(other : Point) : i64 {
         let dx : i64 = this.x - other.x;

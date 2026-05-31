@@ -22,7 +22,7 @@ don't choose — the compiler proves the right one.
 | Tier             | When the compiler picks it                                                                       | What "free" looks like                                                                          |
 |------------------|--------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
 | **Stack**        | The object provably never escapes its declaring scope.                                           | Frame pop. Zero `malloc`, zero `free`.                                                          |
-| **Arena**        | The object's lifetime is bounded by a single function call.                                      | Function exit triggers `axle_arena_reset`. **All** arena objects released in `O(chunks)` time. |
+| **Arena**        | The object's lifetime is bounded by a single function call.                                      | Function exit resets the arena. **All** arena objects released in `O(chunks)` time.            |
 | **Heap (owned)** | The object outlives its scope but only one owner ever holds it.                                  | Single owner is dropped → `free`.                                                               |
 | **Shared**       | You wrote `new shared T(...)` (or the binding type is `Shared<T>`). Refcounted, cross-thread safe. | Atomic refcount decrement; last drop runs the destructor and frees.                            |
 
@@ -66,8 +66,9 @@ Only the *contract* differs:
 
 `Shared<T>` is a **type wrapper**, not a prefix — it has a real
 runtime cost (atomic refcount, 16-byte header). It composes with
-generics like any other type (`List<Shared<Cell>>`, `Shared<Cache>`
-as a field, …). See [its dedicated page](./shared.md).
+generics like any other type (`ArrayList<Shared<Cell>>`,
+`Shared<Cache>` as a field, …). See
+[its dedicated page](./shared.md).
 
 You **never** annotate lifetimes, storage tiers, or `free` calls.
 The only memory-relevant annotation you can write is `Shared<T>`,
@@ -108,9 +109,8 @@ These properties hold for every program ; no user opt-in.
   (and per-iteration when the compiler proves the body's
   allocations don't escape).
 - **`Shared<T>` is thread-safe** — the refcount inc/dec are atomic
-  ops with the same ordering discipline as Rust's `Arc<T>`. The
-  destructor on the last drop sees every write any prior holder
-  made.
+  ops with acquire/release ordering. The destructor on the last
+  drop sees every write any prior holder made.
 - **Refcount overflow aborts** the process — reaching `u64::MAX`
   is the symptom of a bug, never a useful program state.
 - **OOM is observable, not fatal.** Allocation failure raises

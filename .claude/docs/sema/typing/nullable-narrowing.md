@@ -15,35 +15,57 @@ fn process(x : MyClass?) {
 
 ## `NullScope`
 
-Stack of scopes, each maps `LocalId → NullabilityState`.
+A stack of frames, each a flat `HashSet<NullKey>` of bindings *proven
+non-null* in that frame. There is no per-binding state enum — a binding
+is either present in some live frame (proven non-null at the current
+expression position) or absent (treated as full `T?`).
 
 ```rust
-pub enum NullabilityState {
-    Unknown,            // default: full T?
-    Narrowed(NotNull),  // after positive check
-    DefinitelyNull,     // after `x = null` or negative check
+pub(crate) enum NullKey {
+    Local(LocalId),
+    Param(ParamId),
 }
 ```
 
-Push on block entry (then / else / loop body), pop on exit. At join, if one branch says `Narrowed` and the other `Unknown`, the result is `Unknown`.
+Only `Local` / `Param` bindings have a stable identity the narrowing can
+mention; field reads and call results are deliberately not tracked
+(`obj.f != null` would need a purity proof on `f` to be sound). A
+binding is non-null iff *any* frame on the stack contains its key
+(`is_non_null`), so an outer-frame narrowing stays visible inside a
+pushed inner frame.
+
+Push on `if` / `while` / `match`-arm body entry, pop on exit — popping a
+frame discards every narrowing it established, so a fact proven in a
+then-branch never leaks into siblings or the enclosing scope. The
+narrowing is consumed by `expr::access::field_access` to decide whether
+to peel a `Nullable<T>` receiver; an un-narrowed `T?` field access is
+rejected with `field_on_nullable_receiver`.
 
 ## Narrowing triggers
 
-- `if (x != null) { /* narrowed */ }`
-- `if (x == null) return; /* narrowed after */`
-- `?? default` — the left expr stays `T?`, but the result value is `T`
-- `x?.field` — gated, `x` stays `T?` after
+Driven from `if` conditions by `null_propagate.rs`:
 
-## De-narrowing triggers
+- Then-branch (`propagate_from_condition`): `x != null` / `null != x`
+  marks `x` non-null; `a && b` propagates both halves.
+- Else-branch (`propagate_from_negated_condition`): `!(x == null)` ≡
+  `x != null` marks `x` non-null; `!(a || b)` ≡ `!a && !b` propagates
+  both halves negated. (`!(a && b)` is a disjunction the flat set can't
+  represent, so it is intentionally skipped.)
 
-- Re-assigning `x`
-- Exiting the narrowing scope
-- Call to a fn that could alias `x` (conservative, unless `x` is immutable)
+`?? default` and `x?.field` produce a `T` result value at the
+expression level but do not register a `NullScope` narrowing for `x`.
+
+## De-narrowing
+
+The only de-narrowing is frame pop on scope exit. There is no special
+handling for re-assignment or aliasing calls today — the narrowing is
+purely lexical-frame-scoped.
 
 ## Limits
 
 - No inter-procedural tracking
 - No smart-cast on fields (Kotlin-style) — narrowing a field requires an intermediate local
+- No three-state tracking: a binding is "proven non-null" or "unknown"; there is no explicit "definitely null" state
 
 ## See also
 

@@ -7,17 +7,17 @@ The default path for `new T(...)` that's neither stack-promoted nor arena-scoped
 - Sema emits `HirExprKind::HeapAlloc` by default for any `new T(...)`.
 - If escape analysis doesn't re-route it to `StackAlloc`, and context is neither arena nor shared, it stays `HeapAlloc`.
 
-If static size is known and ≥ 2 MiB → routes to [`huge-alloc.md`](huge-alloc.md).
+A single-object `new T(...)` always lowers to `libc::malloc`. The huge-page allocator ([`huge-alloc.md`](huge-alloc.md)) is reached only for large **array** allocations (`T[N]` repeats and `malloc<T>(N)`) whose constant total size is ≥ 2 MiB, via the `HirAllocStrategy` stamped by `hir_analyses::alloc_routing`.
 
 ## Codegen pipeline
 
 ```
-HirExprKind::HeapAlloc(...) → AllocKind::Heap → build_malloc
-                                              + emit_memset_zero (unless uninit_ok)
+HirExprKind::HeapAlloc(...) → AllocKind::Heap → build_malloc (libc::malloc)
+                                              + emit_memset_zero (unless ctor_inits_all)
                                               + invoke_ctor
 ```
 
-`HirAllocBuilder` ([`../runtime/allocator-routing.md`](../runtime/allocator-routing.md)) funnels the 4 variants; for Heap it calls `libc::malloc(sizeof T)`.
+`lower_alloc` ([`../runtime/allocator-routing.md`](../runtime/allocator-routing.md)) funnels the 4 variants; for Heap it calls `build_malloc(sizeof T)` (`libc::malloc`), unconditionally — single-object class allocations are not routed to the huge-page allocator.
 
 ## `uninit_alloc` — skip the zero-fill
 
@@ -27,13 +27,13 @@ The matching is intentionally narrow: top-level `local[idx] = expr` inside the c
 
 ## `MallocArray` — dynamic-size arrays
 
-`HirExprKind::MallocArray(HirMallocArray)` for `malloc<T>(count)` with non-const `count`. Always heap (no stack candidate for dynamic size). The `count` is validated at runtime against `i32::MAX / sizeof T` to avoid allocation overflow.
+`HirExprKind::MallocArray(HirMallocArray)` for `malloc<T>(count)`. Always heap (no stack candidate for dynamic size). Sema rejects a literal non-positive `count`; for a dynamic `count`, `hir_analyses::alloc_routing` stamps `MallocRuntimeCheck::RequireNonZero` and codegen emits a runtime `count > 0` guard (a non-positive count would underflow to a huge unsigned size in LLVM's array malloc). A literal-positive `count` carries `MallocRuntimeCheck::None` and the guard is elided. When the constant total byte size is ≥ 2 MiB the routing stamps `HirAllocStrategy::HugeAlloc`.
 
 ## Free path
 
 - If the type has a destructor (`~ClassName()`), it compiles to `ClassName::__dtor(self)` (mangled by `axle_hir::naming::dtor_of`). Auto-invoked before `free` at scope exit (drop elaboration partial — see [`../README.md`](../README.md) §"Known incomplete paths").
 - Otherwise, plain `libc::free(ptr)`.
-- For dynamic arrays (`malloc<T>(n)`), the auto-emitted `free(arr)` is shallow — the `T` slots are never visited. The element-type safety matrix and the `E0512` gate for refcounted element types live in [`dynamic-arrays.md`](dynamic-arrays.md).
+- For dynamic arrays (`malloc<T>(n)`), the auto-emitted `free(arr)` is shallow for POD element types ; for `Shared<U>` / dtor-bearing element types `hir_passes::drop_insertion` emits a per-slot cleanup walk before the `free`. The element-type safety matrix lives in [`dynamic-arrays.md`](dynamic-arrays.md).
 - `axle_runtime` also exposes `__axle_runtime_huge_free`; codegen wiring (allocator-origin tracking) is tracked in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md).
 
 ## See also

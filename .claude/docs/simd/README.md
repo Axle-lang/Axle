@@ -1,12 +1,16 @@
 # SIMD — vector types + builtins + CPU dispatch + auto-vectorize
 
 Axle exposes a fully-typed SIMD surface (`f32x8.splat(0.0)`,
-`v.fma(a, b, c)`, `v.sum()`, `f32x8(1.0, …)`, vector arithmetic
-`a + b`) lowered through one HIR variant
+`f32x8.fma(a, b, c)`, `f32x8.sum(v)`, `f32x8(1.0, …)`, vector
+arithmetic `a + b`) lowered through one HIR variant
 ([`HirCallTarget::VectorBuiltin`]) to inline LLVM vector IR or, for
 the four wired float shapes, to multi-versioned runtime kernels
-selected at process startup via `cpuid`. Auto-vectorisation of scalar
-loops covers the other 99% of cases.
+selected at process startup via `cpuid`. For ordinary scalar loops,
+Axle does not itself rewrite the loop into vector instructions: it
+stamps a `LoopUnrollDirective` (the `loop_unroll` pass) that becomes
+`!llvm.loop.*` metadata, and delegates the actual auto-vectorisation
+to LLVM's loop pipeline. A sema-side scalar-loop → SIMD rewrite pass
+is planned, not implemented.
 
 This folder documents the entire SIMD subsystem end-to-end (lexer →
 sema → HIR → codegen → runtime). The matching user-facing pages live
@@ -22,7 +26,8 @@ under `docs/src/language/simd.md` + `docs/src/internals/simd-cpu-dispatch.md`.
 | Vector arithmetic | `+` / `-` / `*` / `/` on matching `(elem, lanes)` shapes (no broadcasting, no cross-shape arith) — lowers through the scalar arith path (inkwell `build_*_add` accepts vector operands) | ✅ |
 | Cross-platform CPU dispatch | `__axle_simd_init` probes the host at startup, installs the best variant per shape into `AtomicPtr<()>` slots; every call from generated IR is one `Relaxed` load + indirect call | ✅ |
 | Wired runtime kernels | FMA + `sum` / `max` / `min` for `f32x4`, `f32x8`, `f64x2`, `f64x4` (V3 = AVX2+FMA path) | ✅ |
-| Loop auto-vectorize | `@vectorize` + `@unroll` annotations + `hir_analyses::loop_unroll` heuristic detectors | ✅ |
+| Loop hint stamping (LLVM-delegated auto-vec) | `@vectorize` / `@unroll` annotations + `hir_analyses::loop_unroll` heuristic detectors → `!llvm.loop.*` metadata; LLVM performs the vectorisation | ✅ |
+| Sema-side scalar-loop → SIMD rewrite | — | planned, not implemented |
 
 ## Navigation
 

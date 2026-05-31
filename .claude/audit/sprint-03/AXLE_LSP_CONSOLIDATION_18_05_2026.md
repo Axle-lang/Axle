@@ -44,14 +44,7 @@ Inventaire complet (`tests/samples/compile_pass` = 243 fichiers, 5 485 lignes au
 
 #### Couche 1 — Transport JSON-RPC (`bin/axle-lsp.rs`, `logging.rs`)
 
-| Aspect | État | Source |
-|---|---|---|
-| stdio framing | ✅ délégué à `tower-lsp::Server::new(stdin, stdout, socket)` | `bin/axle-lsp.rs:15-18` |
-| stdout préservé (LSP) | ✅ tracing → stderr via `with_writer(std::io::stderr)` | `logging.rs:17-22` |
-| Filter `RUST_LOG` | ✅ avec fallback `axle_lsp=info,axle_sema=warn,axle_parser=warn` | `logging.rs:13-14` |
-| Initialisation tracing | ✅ `try_init` (no-op si double init en test) | `logging.rs:23` |
-
-Verdict : **couche saine, rien à toucher**.
+Baseline tout-✅ (stdio framing, stdout préservé, filter `RUST_LOG`, init tracing) — couche saine, aucun travail ouvert.
 
 #### Couche 2 — Dispatch handlers (`server.rs`)
 
@@ -119,12 +112,12 @@ Verdict : **suffisant pour un fichier, inutile pour un workspace**.
 | `textDocument/references` | ⚠️ O(n) walk complet, builtins/lambdas/imports non couverts | `references.rs:74-109` | **P2** |
 | `textDocument/documentHighlight` | ❌ absent | — | P2 |
 | `textDocument/rename` | ⚠️ fonctionne sur locals/params/fns user ; `prepareRename` placeholder cassé | `rename.rs:98-110` | **P1 bug** |
-| `textDocument/completion` | ⚠️ non contextuelle (pas de filtrage après `.`/`::`), tous les keywords renvoyés partout, pas de snippets | `completion.rs` | **P0** |
+| ~~`textDocument/completion`~~ | ~~⚠️ non contextuelle (pas de filtrage après `.`/`::`), tous les keywords renvoyés partout, pas de snippets~~ | ~~`completion.rs`~~ | ~~**P0**~~ ✅ **FINALISÉ** (contextuelle) |
 | `textDocument/signatureHelp` | ⚠️ `active_param_index` faux par construction (commentaire l'admet), retombe sur le premier method id pour ctor | `signature_help.rs:115-122, 86-98` | **P1** |
 | `textDocument/codeAction` | ⚠️ couvre 1 code sur 28 (E0002 seul) | `code_actions.rs:74` vs `axle_sema/src/error/code.rs:26-101` | **P1** |
 | `textDocument/documentSymbol` | ✅ classes nestent leurs méthodes/champs ; `type_span` fallback | `document_symbols.rs` | OK |
 | `workspace/symbol` | ⚠️ scan uniquement les fichiers `didOpen` ; pas de crawl FS | `workspace_symbols.rs:18-37` | **P2** |
-| `textDocument/semanticTokens/full` | ⚠️ spans = call entier (englobe les parens + args) | `semantic_tokens.rs:95-99` | **P2** |
+| ~~`textDocument/semanticTokens/full`~~ | ~~⚠️ spans = call entier (englobe les parens + args)~~ | ~~`semantic_tokens.rs:95-99`~~ | ~~**P2**~~ ✅ **FINALISÉ** (callee_span) |
 | `textDocument/semanticTokens/range` | ❌ déclaré `range: Some(false)` | `server.rs:128` | P2 |
 | `textDocument/semanticTokens/delta` | ❌ pas implémenté | — | P3 |
 | `textDocument/inlayHint` | ⚠️ recherche du `=` via byte slice du rope, fragile sur déclaration multi-ligne / pattern decl | `inlay_hints.rs:87-92` | **P2** |
@@ -189,6 +182,8 @@ fn type_span(id: TypeId, hir: &HirProgram) -> Option<Span> {
 ```
 Cause architecturale : `HirTypeDef` ne porte pas de span propre (`axle_hir/src/program/type_def.rs:21-83`). Goto-def sur `MyClass` saute sur le span du premier champ/méthode, ce qui peut faire **scroller à plusieurs lignes en dessous** du `class MyClass {`. Sur une classe sans méthode ni champ (interfaces vides) : `None`. Le même hack est dupliqué dans `workspace_symbols::first_span` (`workspace_symbols.rs:108-125`) et `document_symbols::class_span` (`document_symbols.rs:154-165`). **Fix sema-side : ajouter `span: Span` à `HirTypeDef::{Struct, Class, Interface, Enum, Alias}`** ; lowering existe déjà via `ClassDecl` AST.
 
+> Note : l'enabler sema existe désormais (`HirTypeDef::span` / `HirProgram::type_def_span`). Le rewiring côté LSP (`goto::type_span`, `workspace_symbols::first_span`, `document_symbols::class_span`) reste à faire.
+
 **BUG-LSP-06 — `code_actions.rs:83-94` : parsing du message au regex-light pour récupérer le nom de la variable indéfinie.**
 ```rust
 fn parse_undefined_name(message: &str) -> Option<String> {
@@ -228,18 +223,6 @@ match std::panic::catch_unwind(AssertUnwindSafe(|| f(&doc))) {
 ```
 Le log va sur stderr (correct), mais le client ne reçoit aucun signal. **Aucun handler n'utilise `client.show_message(...)` pour informer l'utilisateur qu'une requête a paniqué.** Bug d'UX silencieux.
 
-**BUG-LSP-11 — `semantic_tokens.rs:95-100` : token type = span du call entier.**
-```rust
-HirExprKind::Call(call) => match call.target {
-    HirCallTarget::Function(_) | HirCallTarget::Builtin(_) =>
-        self.push(expr.span, T_FUNCTION),  // ← expr.span = "f(a, b)"
-    HirCallTarget::Method { .. } => self.push(expr.span, T_METHOD),
-    HirCallTarget::Constructor(_) => self.push(expr.span, T_TYPE),
-    ...
-}
-```
-Le span d'un `Call` couvre `f(a, b)` entièrement. Conséquence visuelle : VSCode colorie en bleu (FUNCTION) les parenthèses **et les arguments**. Idem pour Method (couvre `obj.m(x)` avec le receiver). Le span du seul identifier `f` n'est pas séparément accessible dans le HIR — il faut soit l'extraire du rope, soit enrichir `HirCallExpr` avec `callee_span: Span` (sema-side).
-
 **BUG-LSP-12 — Roadmap qui ment.**
 `.claude/roadmap/lsp-roadmap.md:14` affirme : « The debounce (150 ms) in `analysis.rs` handles most per-keystroke latency ». `grep -rn "debounce\|150" crates/axle_lsp/src` → vide. Doc à corriger **ou** code à ajouter.
 
@@ -249,6 +232,8 @@ Le span d'un `Call` couvre `f(a, b)` entièrement. Conséquence visuelle : VSCod
 - `axle_lsp/src/analysis.rs:80` n'utilise que `with_inline_trivial(false)`.
 
 Effet par accident : `hir_builder/mod.rs:222-226` désactive dce/peephole/strength_reduce **si** `inline_trivial == false`. Le résultat final est équivalent, mais l'API contractuelle est morte côté LSP. Drift à corriger : soit appeler `for_lsp()` explicitement, soit retirer le preset.
+
+> Note : le preset sema `for_lsp()` existe et est stabilisé ; le câblage côté LSP (`analysis.rs::analyze_once`) reste à faire.
 
 ### §1.4 Violations de responsabilité
 
@@ -285,6 +270,8 @@ pub fn is_internal(name: &str) -> bool { name.starts_with(INTERNAL_PREFIX) }
 
 Violation directe de R-03/R-04 « single source for shared types » (`.claude/docs/overview/crate-layout.md:42-46`) sur le périmètre du LSP. **Fix : un helper `crate::naming::is_synthetic_user_function(f) -> bool` qui consomme `CTOR_SUFFIX`/`DTOR_SUFFIX` de `axle_hir::naming`**.
 
+> Note : la SSOT sema (`axle_hir::naming::{CTOR_SUFFIX, DTOR_SUFFIX, is_internal}`) existe ; le rewiring des 5 sites LSP reste à faire.
+
 **VIOL-LSP-03 — Code actions parse du texte du message au lieu de consommer de la donnée structurée.**
 
 Cf. BUG-LSP-06. Le LSP ré-extrait l'information à partir de la string générée par sema. C'est la définition même d'un drift en attente. **Fix sema-side : `SemanticError` doit porter une charge structurée (`affected_name: Option<String>`, `expected: Option<String>`, `found: Option<String>`)**, exposée en `Diagnostic.data` côté LSP.
@@ -304,6 +291,8 @@ HirCallTarget::Method { class, method } => {
 }
 ```
 La logique « `MethodId.0` indexe directement `HirTypeDef::Class.methods` » est un invariant de tripwire (`.claude/roadmap/remaining.md:660-661`). Le LSP la respecte aujourd'hui ; si sema décide demain de changer la convention (par exemple en passant à une table indirecte pour les overrides virtuels), **5 fichiers LSP cassent silencieusement**. **Fix : sema doit exposer `HirProgram::resolve_method(class: TypeId, method: MethodId) -> Option<&HirFunction>`**, consommée par signature_help + goto + hover.
+
+> Note : `HirProgram::resolve_method` existe désormais côté sema/HIR ; le câblage côté LSP (signature_help + goto + hover) reste à faire.
 
 **VIOL-LSP-05 — Re-implémentation de la détection de spans synthétiques.**
 
@@ -327,7 +316,7 @@ La logique « `MethodId.0` indexe directement `HirTypeDef::Class.methods` » est
 - `Document.report: Option<AnalysisReport>` + `Document.last_good_analysis: Option<Analysis>` — deux noms confus. Plus parlant : `current: Option<AnalysisReport>` + `last_clean: Option<Analysis>`.
 - `analyze_once` — verbeux mais OK, exprime bien la non-incrémentalité.
 - `ExprFinder` (`hover.rs:53`), `Finder` (`goto.rs:130`), `CursorClassifier` (`references.rs:68`), `CallFinder` (`signature_help.rs:53`) — quatre noms pour la même mécanique de visitor "stoppe quand tu trouves l'id". Devrait être un seul `HirNodeLocator`.
-- `Collector` apparaît 3 fois (`semantic_tokens.rs:77`, `references.rs:146`, `inlay_hints.rs:48`) — chacun fait un truc différent. Renommer en `TokenCollector`, `ReferenceCollector`, `InlayHintCollector`.
+- `Collector` apparaît 3 fois (`semantic_tokens.rs:77`, `references.rs:146`, `inlay_hints.rs:48`) — chacun fait un truc différent. Renommer en ~~`TokenCollector`~~ (✅ fait), `ReferenceCollector`, `InlayHintCollector`.
 - `references::RefTarget` — bon nom, mais l'enum n'a aucune variante `Field` ni `Method`. Devrait s'appeler `NavigableSymbol` ou `RenameableSymbol` parce qu'il sert aussi à rename.
 
 ### §1.7 Synthèse priorisée
@@ -337,7 +326,7 @@ La logique « `MethodId.0` indexe directement `HirTypeDef::Class.methods` » est
 1. **UTF-16 dans `conversions.rs`** — corrompt toutes les positions sur fichiers non-ASCII (BUG-LSP-02, BUG-LSP-08).
 2. **`prepareRename` cassé** — stub permanent (BUG-LSP-03).
 3. **`.expect()` dans `stdlib.rs`** — viole la contrainte hard no-panic (BUG-LSP-01).
-4. **Completion non contextuelle** — keywords + tout le stdlib renvoyés peu importe le contexte ; pas de filtrage après `.` ni `::`, pas de snippets. Inutilisable en pratique sur un projet réel.
+4. ~~**Completion non contextuelle** — keywords + tout le stdlib renvoyés peu importe le contexte ; pas de filtrage après `.` ni `::`, pas de snippets. Inutilisable en pratique sur un projet réel.~~ ✅ **FINALISÉ** — completion désormais contextuelle.
 5. **Pendant l'édition, hover/goto/etc disparaissent** — `replace_all` wipe `report`, handlers fallback non câblé (BUG-LSP-07).
 6. **Lock contention** — `with_doc` garde le `DashMap::get` pendant tout le handler ; 2 requêtes parallèles sur le même fichier se sérialisent.
 
@@ -348,7 +337,7 @@ La logique « `MethodId.0` indexe directement `HirTypeDef::Class.methods` » est
 9. **Re-implémentation de `format_type`, drift sur `HeapOwned`/`Nullable`/`Array`** (VIOL-LSP-01).
 10. **Constantes hardcodées `"::__"`** en 4 endroits (VIOL-LSP-02).
 11. **Code actions couvrent 1/28 codes E** — au minimum E0014, E0015, E0016, E0017, "use std/x::Y" (E0002 stdlib_type_needs_use) devraient avoir un quick-fix.
-12. **Tokens sémantiques colorent le call entier** (BUG-LSP-11). Fix sema-side : `HirCallExpr.callee_span`.
+12. ~~**Tokens sémantiques colorent le call entier** (BUG-LSP-11). Fix sema-side : `HirCallExpr.callee_span`.~~ ✅ **FINALISÉ** — `HirCallExpr.callee_span`/`name_span` câblé.
 13. **`text_document_sync` FULL au lieu d'INCREMENTAL** — perte de perf sur chaque keystroke d'un gros fichier.
 14. **`code_actions::parse_undefined_name`** parse du texte (BUG-LSP-06, VIOL-LSP-03).
 15. **Debounce inexistant** (BUG-LSP-12). À ajouter, 150 ms par défaut (cohérent avec la doc).
@@ -1286,18 +1275,18 @@ pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String;
 pub fn pretty_type_id(types: &[(TypeId, HirTypeDef)], id: TypeId) -> String;
 pub fn type_name(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<&str>;
 
-// axle_hir nouveaux champs (PRs séparées)
-pub struct HirTypeDef::Class { ..., pub span: Span }
-pub struct HirTypeDef::Struct { ..., pub span: Span }
-pub struct HirTypeDef::Interface { ..., pub span: Span }
-pub struct HirTypeDef::Enum { ..., pub span: Span }
-pub struct HirTypeDef::Alias { ..., pub span: Span }
-pub struct HirCallExpr { ..., pub callee_span: Span }
+// axle_hir nouveaux champs — enabler sema landé ; rewiring LSP encore ouvert
+pub struct HirTypeDef::Class { ..., pub span: Span }      // ✅ enabler landé
+pub struct HirTypeDef::Struct { ..., pub span: Span }     // ✅ enabler landé
+pub struct HirTypeDef::Interface { ..., pub span: Span }  // ✅ enabler landé
+pub struct HirTypeDef::Enum { ..., pub span: Span }       // ✅ enabler landé
+pub struct HirTypeDef::Alias { ..., pub span: Span }      // ✅ enabler landé
+pub struct HirCallExpr { ..., pub callee_span: Span }     // ✅ enabler landé (callee_span/name_span)
 
 // axle_hir nouvelles méthodes
 impl HirProgram {
-    pub fn resolve_method(&self, class: TypeId, method: MethodId) -> Option<&HirFunction>;
-    pub fn type_def_span(&self, id: TypeId) -> Option<Span>;
+    pub fn resolve_method(&self, class: TypeId, method: MethodId) -> Option<&HirFunction>; // ✅ enabler landé
+    pub fn type_def_span(&self, id: TypeId) -> Option<Span>;                               // ✅ enabler landé
     pub fn would_collide(&self, target: RefTarget, new_name: &str) -> bool;
     pub fn scope_at(&self, fn_id: FunctionId, offset: u32) -> ScopeInfo;
 }
@@ -1601,11 +1590,13 @@ Ces erreurs ne sont **pas** des diagnostics utilisateur (ces derniers viennent i
 
 **État actuel.** LSP MVP fonctionnel, 27 tests in-crate verts. Couvre les 12 méthodes LSP de base. Roadmap officielle "Phase 1-4 landed, Phase 5 = salsa" — partiellement vraie : plusieurs handlers ont des stubs ou des bugs latents que les tests existants ne touchent pas.
 
+**Finalisé depuis cet audit.** Completion désormais contextuelle ; portée des tokens sémantiques corrigée (le `callee_span`/`name_span` ne colorie plus que l'identifiant de l'appel, pas les parens/args).
+
 **Problèmes structurels prioritaires.**
 1. UTF-16 cassé dans le sens LSP → byte offset (BUG-LSP-02). Affecte tout fichier non-ASCII.
 2. `prepareRename` est un stub qui retourne `None` (BUG-LSP-03).
 3. `.expect()` sur le chargement du stdlib (BUG-LSP-01).
-4. Completion non contextuelle (tous les keywords + tout le stdlib renvoyés peu importe le contexte).
+4. ~~Completion non contextuelle (tous les keywords + tout le stdlib renvoyés peu importe le contexte).~~ ✅ **FINALISÉ** — completion désormais contextuelle.
 5. Pendant chaque édition, 8 handlers sur 12 perdent leur réponse jusqu'à fin du re-pipeline (BUG-LSP-07).
 6. `DashMap::get` tenu pendant tout le handler — sérialisation des requêtes parallèles.
 

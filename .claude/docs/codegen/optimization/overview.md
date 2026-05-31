@@ -59,7 +59,7 @@ The following emission decisions are unconditional:
 | `!noundef` on every `typed_load` value | Axle's init-at-decl invariant makes every load defined ; LLVM can fold comparisons / phi ins without a poison escape hatch |
 | Per-fn `"target-cpu"` / `"target-features"` string attrs when opt passes are enabled | LLVM's IR-level pass pipeline sees the host CPU choice before object emission ; `-O0` stays empty for reproducible builds |
 | Global string constants are `private unnamed_addr` | Linker folds identical literals across translation units |
-| `!range !{i8 0, i8 -1}` on `Char` loads from arrays | The value stays in an `i8` register without a needless `zext` |
+| `!range` on `Bool` (`i8 [0, 2)`) and `Char` (`i32 [0, 0x110000)`) loads | Lets LLVM drop redundant extensions and fold downstream comparisons |
 | `!nonnull` on loads of heap-pointer locals | Eliminates the null-branch in downstream uses |
 | `!prof !{!"branch_weights", cold, hot}` on runtime guards | Overflow / OOM / divide-by-zero / bounds-check guards stay off the hot path |
 

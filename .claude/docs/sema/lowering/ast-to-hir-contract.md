@@ -8,7 +8,7 @@ What sema guarantees when it hands a `HirProgram` to codegen.
 2. **All id references are resolved.** Every `TypeId` or `FunctionId` in the HIR points to a populated slot. `assert_well_formed` validates in debug.
 3. **`IdTable` is frozen.** No mutation possible after pre-passes.
 4. **All types are resolved.** No ambiguous `HirType` (`AxleType::Named { "T" }` that resolves to nothing becomes `HirType::Error`, never silently `Unit` — except in specific stdlib context for non-instantiated generics).
-5. **"Stub" codegen variants are marked.** `HirExprKind::Lambda`, `AsyncBlock`, standalone `RangeBinary`, etc., are emitted as-is but codegen will raise `Unsupported` rather than crash silently.
+5. **Unlowered shapes are rejected at sema time, with a span.** `HirExprKind::Lambda` / `AsyncBlock`, `HirStmtKind::TryResources` / `Unset`, nested type declarations, and unschedulable `spawn` targets are caught by the `unsupported_features` check (E0700/E0701/E0703/E0704/E0705/E0710–E0713) before codegen — see [`../checks/unsupported-features.md`](../checks/unsupported-features.md). Standalone `RangeBinary` lowers normally (to a range struct value). `HirExprKind::Global` and `HirCallTarget::Import` deliberately reach codegen and, if still present, surface a focused codegen `Internal` leak marker, never a silent crash.
 6. **Ownership is annotated.** Every parameter carries its `OwnershipKind`. Every `HirLocal` carries its `SlotClass` (stack/arena/shared/heap) after the `slot_class` pass.
 7. **Allocation tier is decided.** Every `new T(...)` is `HirExprKind::{Stack|Arena|Heap|Shared}Alloc`, not an ambiguous placeholder.
 8. **Call targets are typed.** `HirCallTarget::{Function|Method|Builtin|Constructor|VectorBuiltin|Lambda|Import}` exhaustively covers call sites (`VectorBuiltin` carries the `{ shape, op }` payload sema's `vector_builtins` dispatch builds — see [`../../simd/builtins.md`](../../simd/builtins.md)).
@@ -33,7 +33,7 @@ What sema guarantees when it hands a `HirProgram` to codegen.
 - No need to re-typecheck. All types are correct.
 - No need to re-resolve ids. All `TypeId`/`FunctionId` are valid.
 - Expr/stmt dispatchers have **no** wildcard — adding a HIR variant breaks compilation until handled.
-- Variants codegen can't yet lower emit `CodegenError::Unsupported { feature }` (explicit loud-fail, never silent).
+- Shapes codegen can't lower are rejected upstream by sema's `unsupported_features` check with a span (E0700-family); any residual `CodegenError::Unsupported` site is an explicit loud-fail (never silent) and is capped by `tools/check_unsupported_in_codegen.sh`.
 
 ## What can still reach codegen malformed
 
@@ -44,4 +44,4 @@ What sema guarantees when it hands a `HirProgram` to codegen.
 - [`../pipeline/overview.md`](../pipeline/overview.md) — pass ordering
 - [`../../codegen/pipeline/dispatch.md`](../../codegen/pipeline/dispatch.md) — exhaustiveness invariant codegen side
 - [`../../lsp/identifier-spans.md`](../../lsp/identifier-spans.md) — identifier-span guarantees (callee_span / name_span / HirTypeDef.span) and the LSP consumers
-- [`../../hir/`](../../hir/) — HIR variants (step 2, HIR README in `crates/axle_hir/README.md`)
+- `crates/axle_hir/README.md` — HIR variants (step 2)

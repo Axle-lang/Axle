@@ -1,6 +1,6 @@
 # Transforms — pre-check vs post-check
 
-Driver: `hir_passes::pipeline::run` (= `run_pre_check` + `run_post_check`). Toggle via `TransformsToggle`; presets via `PipelineConfig` ([`../pipeline/config.md`](../pipeline/config.md)).
+Driver: `hir_passes::pipeline::{run_pre_check, run_post_check}`, called either side of the blocking checks by `SemaPipeline`. A combined `run` (= `run_pre_check` + `run_post_check`) exists for test fixtures that have no checks to interleave. Toggle via `TransformsToggle`; presets via `PipelineConfig` ([`../pipeline/config.md`](../pipeline/config.md)).
 
 ## Pre-check transforms (before safety walkers)
 
@@ -20,7 +20,8 @@ See [`array-idioms.md`](array-idioms.md) for memset/memcpy recognition.
 | Pass | Module | Position | Role |
 |---|---|---|---|
 | `refcount_balance` | `refcount_balance.rs` | After `ownership::check`, before `drop_insertion` | Inserts `RefcountInc` at every alias site of a `HeapShared` binding (`let q = p`, `q = p`, arg passed to a `HeapShared` parameter). Pairs with the per-scope `RefcountDec` emitted by `drop_insertion`. |
-| `drop_insertion` | `drop_insertion/` | After `refcount_balance`, before `exception_check` | Per-binding classification (`RefcountDec` / `LibcFree` / `FreeArrayWithDtorWalk` / `FreeArrayWithRefcountWalk` / `StringFree` / `MutexDestroy` / `StackDtor`) emitted at every exit edge of each scope (fall-through, `Return`, `Throw`, `Break`, `Continue`) and at each `defer` flush. Origin collapse merges aliases through a shared `OriginMap` so a single cleanup fires per allocation. |
+| `drop_insertion` | `drop_insertion/` | After `refcount_balance`, before `exception_check` | Per-binding classification emitting `RefcountDec` (an expr) / `Free` / `FreeArray` / `StringFree` / `MutexDestroy` / `StackDtor` cleanup statements at every exit edge of each scope (fall-through, `Return`, `Throw`, `Break`, `Continue`) and at each `defer` flush. Origin collapse merges aliases through a shared `OriginMap` so a single cleanup fires per allocation. |
+| `return_widening` | `return_widening.rs` | After `return_type::check` | Widens narrow return expressions to the declared return type once it has been validated. |
 
 ## Post-check transforms (after safety walkers)
 

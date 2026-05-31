@@ -9,8 +9,8 @@ flavours :
   the loop body. The parser rejects them anywhere else.
 - **Declaration annotations** — sit immediately above a `fn` /
   `native fn` / `class` / `interface`. The compiler interprets
-  the ones it understands and reports unknown names as a
-  warning.
+  the ones it understands and carries unknown names through
+  silently.
 
 ## Loop annotations
 
@@ -73,22 +73,20 @@ verbatim. See [FFI](./ffi.md).
 The argument is a **string literal** ; the parser will reject
 identifiers or expressions in the annotation slot.
 
-## Parser-only annotations
-
-A few names are reserved by the lexer but only matter to specific
-parser paths :
-
-| Name | Where the parser checks for it | Effect |
-|---|---|---|
-| `@noinline` | loop annotation slot | currently parsed but has no observable effect — negative-inline hints on loops are not yet wired |
-
 ## Unknown annotations
 
-Both declaration and loop annotation slots accept a free `@Name`
-or `@Name(args)`. Names the compiler doesn't understand are not a
-hard error — they're carried through silently. The intent is
-forwards-compatibility : adding `@cfg(...)` or `@deprecated`
-later won't require rewriting every existing source file.
+The two annotation slots treat unknown names differently :
+
+- **Declaration slot** (above a `fn` / `native fn` / `class` /
+  `interface`) accepts a free `@Name` or `@Name(args)`. Names the
+  compiler doesn't understand are not a hard error — they're
+  carried through silently. The intent is forwards-compatibility :
+  adding `@cfg(...)` or `@deprecated` later won't require
+  rewriting every existing source file.
+- **Loop slot** (above a `for` / `while` / `do-while`) accepts
+  only `@vectorize`, `@vectorize(disable)`, `@vectorize(width: N)`,
+  and `@unroll(N)`. Any other name in the loop slot is a parse
+  error.
 
 ## See also
 

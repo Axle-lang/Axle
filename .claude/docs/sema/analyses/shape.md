@@ -4,7 +4,7 @@ Four grouped analyses producing structural facts about a function.
 
 ## `arena_usage.rs`
 
-Detects whether a fn touches a `HirExprKind::ArenaAlloc` anywhere. Caches on `EmitState::function_uses_arena`. Codegen emits `axle_arena_reset()` at return only for concerned fns — zero cost for arena-free fns.
+Detects whether a fn touches a `HirExprKind::ArenaAlloc` anywhere. Stamps `HirFunction::uses_arena`. Codegen reads the flag and emits `axle_arena_reset()` at return only for concerned fns — zero cost for arena-free fns.
 
 See [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md).
 

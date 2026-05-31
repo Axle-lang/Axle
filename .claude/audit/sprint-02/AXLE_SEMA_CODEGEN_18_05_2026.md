@@ -58,16 +58,11 @@ Légende effort : **S** ≤ 1 jour, **M** 1-5 jours, **L** 1-2 sem, **XL** > 2 s
 
 | # | Action | Catégorie | Effort | Gain attendu |
 |---|---|---|---|---|
-| **1** | Câbler `refcount_dec` → `axle_shared_free` (codegen lit `i32` return et émet le free conditionnel) | bug S1 | S | leak garanti évité |
-| **2** | Insertion drop sema-side : émettre `RefcountDec` au scope-exit de chaque binding `shared<T>` (transforms/drop_insert) | bug S1 | M | leak shared évité |
-| **3** | `AxleString` : poser `Drop` + `axle_string_free` ABI + appel auto post-marshal | bug S1 | S | leak String évité |
-| **4** | Unifier ordering clean/unwind exit : `cleanups → defers → arena_reset` dans les deux cas | bug S1 | S | sémantique cohérente |
 | **5** | `TransformsToggle::for_opt_level` : différencier -O0 / -O1 / -O2 / -O3 ; chaque flag actuellement à `true` à -O0 reste, mais -O1+ ajoute `cse` / `licm` / `tail_call_elim` etc. **après implémentation des passes** | archi | S | scaffold |
 | **6** | Implémenter `dce` étendu (dead-store + dead-branch post-fold + pure-call DCE) — la pass actuelle ne couvre que `let x = pure;` non lu | opti -O0 | M | +1-3 % runtime |
 | **7** | Implémenter `cse` intra-bloc (hash-cons des sous-expressions pures) — actif -O0 | opti -O0 | M | +3-6 % runtime |
 | **8** | Implémenter `bounds_check_elim` (lecture `bounds::infer` + `bounds::propagate`, élision si idx ∈ [0, len)) — actif -O0 sur cas prouvés | opti -O0 | M | +2-5 % runtime |
 | **9** | Implémenter `tail_call_elim` (rewrite self-recursive vers `loop { … continue }`) — gain × 4-10 sur fib-shape | opti -O1+ | M | × N sur recursif |
-| **10** | Centraliser le catalogue `runtime_attrs::CATALOG` : ajouter `allocsize` / `allockind` / `alloc_family` pour les 6 allocateurs (`arena_alloc_slow`, `arena_allocate`, `shared_alloc`, `huge_alloc`, `huge_calloc`, libc `malloc`/`calloc`) | opti LLVM | S | +1-3 % -O2 |
 | **11** | TBAA hiérarchique struct (offsets champs) au lieu du flat per-primitive | opti LLVM | M | +4-8 % vectorize |
 | **12** | `!align` + `!dereferenceable` + `!nonnull` systématiques sur les loads ptr — via helper `typed_load(cg, ty, ptr, info)` | opti LLVM | M | +1-2 % -O2 |
 | **13** | Split `axle_hir/src/program.rs` (939) + `visitor.rs` (926) en sous-modules thématiques ; idem `transforms/uninit_alloc.rs` (515), `transforms/monotonic_break.rs` (496), `stdlib_class/mod.rs` (490) | archi | M | maintenabilité |
@@ -297,58 +292,29 @@ Sévérité gain :
 
 ## 3. Catalogue des bugs, redondances et responsabilités mal placées
 
-### 3.1 Bugs critiques (S1 — leak / UB / wrong-data garantis)
-
-| ID | Site | Bug | Repro | Fix |
-|----|------|-----|-------|-----|
-| **BUG-01** | `axle_codegen::alloc::refcount` | `refcount_dec` émet un appel `axle_refcount_decrement(ptr)` qui **retourne `i32` indiquant "le compteur a atteint 0 → caller doit free"**, mais le `i32` est **ignoré**. `axle_shared_free` jamais émis ⇒ **tout `shared<T>` fuit**. | `let s = shared T(...); /* s drop */` → memory profiler montre leak | Au site d'émission de `RefcountDec`, lit la valeur de retour et émet un `if (ret == 0) call axle_shared_free(ptr)`. Wrapper helper `emit_refcount_dec_and_maybe_free(cg, ptr)` dans `alloc/refcount.rs`. |
-| **BUG-02** | `axle_sema::hir_builder::transforms` | **Aucune pass n'émet `RefcountDec`** au scope-exit des bindings `shared<T>`. Le HIR sort de sema sans drop instructions. | idem | Créer `transforms/drop_insert.rs` : pour chaque scope qui contient un binding `shared<T>`, insère `HirStmtKind::RefcountDec(Local(id))` à la fin du scope (avant `}`). Idem pour `HeapOwned<T>` non-escaping → insère `HirStmtKind::Free(Local(id))`. |
-| **BUG-03** | `axle_runtime::marshal::AxleString` | `AxleString::from_rust` fait `libc::malloc` + copy. **Aucun `impl Drop`. Aucun symbole `axle_string_free` n'existe.** Toute native fn retournant String fuit. | `cwd()`, `args()`, `getenv()`, JSON serializers → leak garanti | (1) Ajouter `extern "C" fn axle_string_free(s: AxleString)` dans `axle_runtime/marshal.rs`. (2) `impl Drop for AxleString` qui le call. (3) Codegen : après chaque return-of-native-fn typé `String`, émettre `defer axle_string_free(result)`. |
-| **BUG-04** | `axle_codegen::ctx::cleanup::mod` | Ordering divergent : clean exit fait `defers → cleanups → arena_reset` ; unwind exit fait `cleanups → defers → arena_reset`. Différence de sémantique observable entre `return` et `throw` (les defers et cleanups voient des états cohérents/incohérents selon le path). | `synchronized(mtx) { defer print("dropping"); throw new Error(); }` produit un ordre différent qu'un `return` | Unifier : **tous les paths** font `cleanups → defers → arena_reset`. Plan : refactor `ctx/cleanup/dispatch.rs::emit_exit` pour qu'il prenne une `ExitPath::{Clean, Unwind, Break, Continue}` et drive la sortie identique. |
-| **BUG-05** | `axle_runtime::exception::placeholder` | Placeholder thread-local 24 bytes partagé pour TOUS les `axle_native_throw` → `e.message` et `e.code` lus comme `0`/`null` côté user qui `catch`. Silent wrong-data. | `try { native_fn_throwing() } catch (e) { print(e.message); }` → "" au lieu du vrai message | Allocate per-throw : `axle_native_throw(class_id, message, code)` alloue un Header refcount + Body via `axle_shared_alloc` ; le retour est l'AxleException ptr stocké dans la TLS `current_exception`. |
-| **BUG-06** | `axle_runtime::memory::shared_alloc` | OOM dans `axle_shared_alloc` panic Rust au lieu d'invoquer `__axle_raise(OutOfMemoryError)`. | Build avec mem limit ulimit, alloc → process abort au lieu d'exception | Routes via `__axle_raise` à la place du panic. |
-| **BUG-07** | `axle_sema::hir_builder::type_def` | Champs des classes parentes **non hérités** au moment du lowering : `class Child extends Parent { … }` perd les fields de `Parent`. | `class A { x: i32 } class B extends A { y: i32 } let b = new B(...); b.x` → E0014 | `type_def/class.rs` — après construction de `Class::fields`, ajoute en tête les fields de `super.fields` récursivement (à concat, pas à wrap dans un nested struct). |
-| **BUG-08** | `axle_stdlib::ThreadPoolExecutor` | "Runnable not in metadata" — Interface `Runnable` absente du blob `stdlib_meta.bin`. | `new ThreadPoolExecutor()` → E0014 sur `Runnable` | `axle_stdlib/build.rs` ajoute Interfaces au blob bincode. |
-
 ### 3.2 Bugs structurels (S2 — comportement incorrect ciblé)
 
 | ID | Site | Bug | Fix |
 |----|------|-----|-----|
 | **BUG-09** | `axle_sema/assignability::numeric_assignable` | i64 → i32 lossy accepté silencieusement en Return / CallArg / Ternary | Étendre `AssignableContext` avec `Return`, `CallArgument`, `Ternary` ; matcher lossy-strict. |
-| **BUG-10** | `axle_sema::checks::ownership::flow::walk` | Tracker ne descend pas dans `Throw` body, `TryCatch` catches, `Synchronized` body, `SuperCall` args (audit MEMORY E-01..E-05 — partiellement landed ; vérifier le merge des fix). | Diff actuel : déjà landed pour Defer (`9871081c`), reste à valider pour les 4 autres. |
-| **BUG-11** | `axle_sema::checks::flow::reachable_return` | Match exhaustif ignoré (audit C2). | `reachable_return::check_stmt` : si tous les arms terminent → terminate. |
-| **BUG-12** | `axle_sema/bounds/infer` | Ne supporte que Add/Sub/Mul. Manque Div / Mod / Shift / cmp narrowing | Étendre `infer_range`. Débloque D1 NCE + D2 BCE. |
-| **BUG-13** | `axle_sema::checks::exception_check` | `is_checked` est name-allowlist au lieu de walk hierarchie | Walk `class.parent` recursively jusqu'à trouver `Throwable` / `RuntimeException`. (Note : un audit antérieur dit que c'est déjà landed via `is_exception_class()` walk — à vérifier.) |
-| **BUG-14** | `axle_codegen::loops::range` | `body_contains_outer_continue` ré-walk le HIR alors que `loop_shape.has_outer_continue` existe. Doublon. | Supprimer la fn locale, lire `cg.hir.loop_shapes.get(&stmt.id).map(\|s\| s.has_outer_continue)`. |
-| **BUG-15** | `axle_codegen::alloc::heap::ctor_initializes_all_fields` | Ré-walk alors que `f.ctor_inits_all` existe. | Supprimer la fn, lire `f.ctor_inits_all`. |
-| **BUG-16** | `axle_codegen::functions::arena_reset::function_body_uses_arena` | Ré-walk alors que `f.uses_arena` existe. | Supprimer la fn, lire `f.uses_arena`. |
 
 ### 3.3 Redondances (DRY)
 
 | ID | Pattern | Sites | Helper proposé |
 |----|---|---|---|
-| **DRY-01** | `build_load(ty, ptr, name) + tbaa::attach_load(ctx, &loaded, ty)` | 7 sites (`mem/field`, `mem/index` ×2, `mem/struct_init`, `expr/leaves/locals` ×2, `expr/rtti`) | `typed_load(cg, hir_ty, ptr, info) -> Result<BasicValueEnum>` dans `mem/load_store.rs` ; attache TBAA + range + nonnull + dereferenceable + align en un seul appel |
-| **DRY-02** | `build_store(ptr, value) + tbaa::attach_store` | 3 sites | `typed_store(cg, ptr, value, info) -> Result<()>` |
 | **DRY-03** | `let ty = cg.types.get(ty_id)?; let layout = cg.layouts.get(ty_id)?; let inits_all = cg.fn_def.ctor_inits_all;` | 3 sites (`mem/struct_init`, `alloc/heap`, `expr/rtti`) | `ClassLowerCtx::resolve(cg, ty_id) -> Result<Self>` dans `ctx/class_lower.rs` |
 | **DRY-04** | `let merge = builder.build_alloca(...); build_store(then); build_store(else); build_load(...);` | 7+ sites | `MergeAlloca<'ctx>` builder OU adopter `phi` LLVM (decision needed — phi est plus idiomatique LLVM mais cassé certaines situations cleanup-aware) |
 | **DRY-05** | Diamond if-else avec 2 blocs (entry+then+else+merge) | 12+ sites | `Diamond<'ctx>` builder dans `ctx/llvm_helpers.rs::diamond` |
-| **DRY-06** | `for f in &program.functions { if f.is_native { continue; } … }` | 8+ analyses + transforms | `HirProgram::iter_user_functions()` ; déjà landé (cf `program.rs`) — vérifier que toutes les analyses migrent vers ça |
 | **DRY-07** | `walk_args_for_errors + make_error_placeholder` | 4 sites dans `expr/calls.rs` | `try_resolve_args_or_placeholder(cg, args)` |
 | **DRY-08** | Append BB + position + return : `let bb = context.append_basic_block(fn, label); builder.position_at_end(bb); bb` | 30+ sites | `cg.append_bb(label) -> BasicBlock<'ctx>` dans `ctx/llvm_helpers.rs` |
-| **DRY-09** | `if !is_terminated() { build_unconditional_branch(target)?; }` | 25+ sites | `cg.branch_if_live(target) -> Result<bool>` |
 | **DRY-10** | `f.params.first().map(\|p\| p.id).unwrap_or_else(...)` → `current_this` | 4 sites | `f.kind.self_param() -> Option<ParamId>` |
 
 ### 3.4 Responsabilités mal placées
 
 | ID | Site actuel | Problème | Responsabilité correcte |
 |----|----|----|----|
-| **RESP-01** | `axle_codegen/.../loops/range::body_contains_outer_continue` | Walk HIR depuis codegen | sema (`analysis::loop_shape.has_outer_continue`) — déjà calculé, codegen doit juste **lire** |
-| **RESP-02** | `axle_codegen/.../alloc/heap::ctor_initializes_all_fields` | Walk HIR depuis codegen | sema (`analysis::ctor_init.ctor_inits_all`) — déjà calculé |
-| **RESP-03** | `axle_codegen/.../functions/arena_reset::function_body_uses_arena` | Walk HIR depuis codegen | sema (`analysis::arena_usage.uses_arena`) — déjà calculé |
 | **RESP-04** | `axle_codegen/.../nonnull_md::pointer_is_nonnull` | Re-match `HirType::HeapOwned\|HeapShared` etc. | sema doit stamper `is_nonnull: bool` sur les loads → codegen lit |
 | **RESP-05** | `axle_codegen/.../range_md::attach_int_range` | Bornes hardcoded `[0, 0x110000)` pour Char | sema doit produire `range_per_node: HashMap<HirNodeId, IntRange>` |
-| **RESP-06** | `axle_codegen/.../ops/srem_abs_peephole` (402 LOC) | Pattern HIR-side mais ici | Migrer vers `axle_sema/transforms/peephole.rs` (rewrite vers `Builtin::Abs`) — déjà fait pour abs (`abs_idiom.rs` landed). Vérifier qu'il n'y a plus de peephole résiduel côté codegen. |
-| **RESP-07** | `axle_codegen/.../loops/idiom` (497 LOC) | Détecte memset/memcpy patterns côté codegen | Migrer côté sema (`transforms::array_idioms` — déjà landed). Vérifier que `loops/idiom` est supprimé. |
 | **RESP-08** | `axle_sema/.../hir_builder/mod.rs` (365 LOC) | Pipeline hardcodé non configurable | Extraire `phases.rs` qui prend `PipelineConfig` ; `mod.rs` ≤ 100 LOC |
 | **RESP-09** | `axle_codegen/.../ctx/emit_state.rs` (405 LOC) | God-struct | Splitter en `BindingState` / `ScopeStacks` / `BlockCaches` (3 fichiers) |
 | **RESP-10** | `axle_codegen/.../ctx/lower_ctx.rs` (393 LOC) | God-struct côté sema | déjà partiellement splitté (`FunctionCtx` extrait), à finaliser |
@@ -359,11 +325,6 @@ Sévérité gain :
 
 | Fichier | LOC | Plan |
 |---|---:|---|
-| `axle_hir/src/program.rs` | 939 | → `program/{mod, function, parameter, analysis_fields, tests}.rs` |
-| `axle_hir/src/visitor.rs` | 926 | → `visitor/{mod, walk, walk_mut, tests}.rs` |
-| `axle_hir/src/expr.rs` | 690 | → `expr/{mod, lit, binop, control, leaves}.rs` |
-| `axle_hir/src/stdlib_metadata.rs` | 621 | → `stdlib_metadata/{mod, prelude, classes, internal_roles}.rs` |
-| `axle_hir/src/ty.rs` | 611 | → `ty/{mod, primitive, container, ownership}.rs` |
 | `axle_sema/.../type_def.rs` | 537 | → `type_def/{mod, struct, class, interface, enum, alias}.rs` |
 | `axle_sema/.../transforms/uninit_alloc.rs` | 515 | → `transforms/uninit_alloc/{mod, detect, rewrite, tests}.rs` |
 | `axle_sema/.../transforms/inline_trivial.rs` | 513 | → `transforms/inline_trivial/{mod, decide, substitute, tests}.rs` |
@@ -398,7 +359,6 @@ Sévérité gain :
 
 | Dossier actuel | Problème | Cible |
 |---|---|---|
-| `hir_codegen/optimization/` (13 fichiers plats) | Mélange metadata + attrs + intrinsics | `optimization/{metadata, attrs, intrinsics}/` |
 | `hir_codegen/expr/` (14 fichiers plats) | Tout sortie ensemble | `expr/{arith, ctrl, leaves, calls}/` |
 | `hir_codegen/ctx/` (10+ fichiers/dossiers) | Trop dispersé | `ctx/{state, lower, cleanup, stacks, helpers}/` |
 | `hir_builder/transforms/` (12 fichiers) | Manque sous-groupement par phase | `transforms/{phase_a_scalar, phase_b_alloc, phase_c_elim, phase_d_check_elim, phase_e_ctrl_flow, phase_f_annot}/` |
@@ -2098,19 +2058,18 @@ NOUVEAUX modules :
 
 | Catégorie | Items identifiés | Items P0 | Items P1 | Items P2 |
 |---|---:|---:|---:|---:|
-| Bugs S1 (leak / wrong-data / UB) | 8 | **8** | — | — |
-| Bugs S2 (correctness ciblé) | 8 | 4 | 4 | — |
-| Redondances DRY | 10 | — | 6 | 4 |
-| Responsabilités mal placées | 10 | — | 7 | 3 |
-| Fichiers > 400 LOC | 30 | — | 11 | 19 |
-| Dossiers à reclasser | 5 | — | 4 | 1 |
+| Bugs S2 (correctness ciblé) | 1 | — | 1 | — |
+| Redondances DRY | 6 | — | 3 | 3 |
+| Responsabilités mal placées | 5 | — | 3 | 2 |
+| Fichiers > 400 LOC | 25 | — | 6 | 19 |
+| Dossiers à reclasser | 4 | — | 3 | 1 |
 | Non-opti -O0 (HIR transforms) | 35 | — | 17 | 18 |
 | Non-opti -O1+ (LLVM emission) | 40 | — | 22 | 18 |
 | Analyses sema manquantes | 6 | — | 5 | 1 |
 | Constants à centraliser | 9 | — | 9 | — |
 | Helpers manquants | 16 | — | 11 | 5 |
 | Scripts CI à ajouter | 5 | — | 3 | 2 |
-| **Total** | **~182** | **12** | **99** | **71** |
+| **Total** | **~152** | **0** | **83** | **69** |
 
 ### 10.4 Budget estimé — vue résumée
 

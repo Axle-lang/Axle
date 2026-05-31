@@ -10,47 +10,9 @@
 
 ## Statut
 
-Niveaux 0, 1, 2, 4 livrés (cf. `git log` — `61fbbb9` porte la
+Niveaux 0, 1, 2, 3, 4 livrés (cf. `git log` — `61fbbb9` porte la
 spec intégrale ; chercher `@vectorize` / `noalias` /
 `SimdCapabilities` / `host_simd_capabilities`).
-
-**Niveau 3 — phase 3a livrée :**
-- `HirType::Vec { elem, lanes }` ajouté (`axle_hir::ty`).
-- Codegen lower `Vec` → `<lanes x elem>` LLVM (`hir_codegen::types`).
-- Sema parse les noms `f32x8` / `i32x4` / … en `HirType::Vec`
-  (helper `parse_simd_vec_name` dans `hir_builder::types`).
-  Couvre 64-, 128-, 256-, 512-bit shapes.
-- Code d'erreur `E0290` (vec hors contexte numérique) ajouté ;
-  `E0293` réutilisé pour load undersized array.
-- Helper codegen `vector_builtin::fma::emit_llvm_fma` émet
-  `llvm.fma.vNf{32,64}` comme intrinsic LLVM pour les shapes sans
-  kernel runtime (review pass 3 a absorbé l'ancien
-  `simd::build_vec_fma` ici).
-- Labels `LL_VEC_*` centralisés dans `crates/axle_codegen/src/labels.rs`.
-- `pretty_type` + LSP `hover::format_type` rendent `Vec { f32, 8 }`
-  en `f32x8`.
-
-## Niveau 3 — reste ouvert
-
-### Surface langage encore manquante
-
-Le syntax `f32x8.fma(a, b, c)` / `f32x8.splat(0.0)` /
-`f32x8.load(arr, i)` n'est pas encore wiré côté sema (pas de
-table de méthodes statiques sur les types primitifs vectoriels).
-La machinerie LLVM (intrinsics, lowering type, parsing nom)
-est en place ; il manque :
-
-1. Sema dispatch pour `f32x8.method(args)` — soit en passant
-   par un nouveau `HirCallTarget::VectorBuiltin { ty, op }`,
-   soit en synthétisant des fonctions natives par instantiation.
-2. Variantes `BuiltinId::F32x8Fma` / `F32x8Load` / `F32x8Store`
-   / `F32x8Splat` / `F32x8Sum` / `F32x8Max` / `F32x8Min`
-   / `F32x8Select` / `F32x8Shuffle` — l'enum est extensible.
-3. Tests d'intégration sample programs `dot_product.axle` etc.
-4. Codegen helpers manquants : `splat` (constant vector + broadcast),
-   `load`/`store` (GEP + vector load/store), `sum` (reduce.fadd),
-   `max`/`min` (reduce.fmax/fmin), `select` (select on i1 vector),
-   `shuffle` (shufflevector).
 
 ### Quand l'utiliser
 
@@ -142,30 +104,12 @@ FFT) : **4 à 7×** par rapport au code scalaire.
 
 | Code | Déclencheur | Statut |
 |---|---|---|
-| E0290 | Type vectoriel utilisé hors contexte numérique | ✓ ajouté |
-| E0293 | `f32x8.load` sur un tableau de taille insuffisante | réutilisé (déjà existant) |
 
 ---
 
 ## Critères de validation (Phase 3)
 
 ### Correctness
-- [x] HIR `Vec` round-trip + Display.
-- [x] Codegen lowers `f32x8` → `<8 x float>`.
-- [x] `f32x8.fma(a, b, c)` end-to-end — routes through
-      `vector_builtin::lower_fma` (LLVM `llvm.fma.vNfM` intrinsic
-      on shapes without runtime kernel ; runtime trampoline
-      otherwise).
-- [x] `splat` / `load` / `store` / `sum` / `max` / `min` /
-      `select` / `shuffle` end-to-end.
-- [x] Literal-list constructor `f32x8(1.0, …, 8.0)`.
-- [x] Vector arithmetic `a + b`, `a * b`, `a - b`, `a / b`.
-- [x] HIR `VectorShape` wrapper + `VectorOp::method_name()` /
-      `reduce_op_tag()` centralisation (review pass 2).
-- [x] `HirProgram::uses_simd` flag — `emit_simd_init` skipped for
-      non-SIMD binaries (review pass 3).
-- [x] Cross-platform runtime dispatch (`axle_runtime::simd_dispatch`
-      folder, multi-versioned f32x4/f32x8/f64x2/f64x4 kernels).
 - [ ] Vector comparison `a > b → mask`. (Phase 3c follow-up.)
 
 ### Performance

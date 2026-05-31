@@ -48,6 +48,7 @@ Symbol literals come from `axle_common::abi::symbol::*` — never hand-typed at 
 | `__axle_throw` | ✓ | — | — | — | — | — | ✓ | — | — | — | — |
 | `axle_native_throw` | ✓ | — | — | — | — | — | ✓ | — | — | — | — |
 | `axle_panic_msg` | ✓ | ✓ | — | — | — | — | ✓ | — | — | — | — |
+| `axle_panic_oob` | ✓ | ✓ | — | — | — | — | ✓ | — | — | — | — |
 | `malloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `malloc` | — |
 | `calloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(1, 0)` | `alloc,zeroed` | `malloc` | — |
 | `free` | ✓ | — | — | — | — | ✓ | — | — | — | — | — |

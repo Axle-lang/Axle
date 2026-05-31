@@ -36,7 +36,7 @@ means we have no use case today.
 | Method | Status | Notes |
 |---|---|---|
 | `textDocument/hover` | Implemented | Renders the expression's type via `hover::format_type` + a kind classification. Doc comments are not yet surfaced. |
-| `textDocument/definition` | Partial | Locals, parameters, free-function calls, fields, struct literals, scoped paths all land on the right span. Methods land via `HirCallTarget::Method`. Types land on `HirTypeDef.span` (the `class Foo` / `struct Bar` / `enum E` / `interface I` / `type A = …` head). Lambda captures + cross-file targets are not yet covered. |
+| `textDocument/definition` | Partial | Locals, parameters, free-function calls, fields, struct literals, scoped paths, casts (`as Type`) and `is` type-checks land. Methods resolve via `HirCallTarget::Method` to the owning class. Type targets land on the type's *first member* (`goto::type_span` uses the first method for a class, first field for a struct, first variant for an enum, first method for an interface — `HirTypeDef.span`/`type_def_span` is not consulted here, so aliases and member-less types return `None`). Lambda captures + cross-file targets are not yet covered. |
 | `textDocument/declaration` | Not planned | Redundant with `definition` until we ship separate decl/def files. |
 | `textDocument/typeDefinition` | Planned | Useful for OO navigation (`obj` → its class). |
 | `textDocument/implementation` | Planned | Useful for `interface I` → implementors. |
@@ -47,7 +47,7 @@ means we have no use case today.
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/documentSymbol` | Implemented | Classes / structs / enums / interfaces nest their children. Range and selection range derived from `HirTypeDef.span` + per-child spans. Alias types omitted from the outline. |
+| `textDocument/documentSymbol` | Implemented | Classes / structs / enums / interfaces nest their children. The type's range + selection range come from its *first member* span (first method/field for a class, first field for a struct, first variant for an enum, first method for an interface); each child uses its own span. A type with no members is omitted. Alias types are omitted from the outline. |
 | `workspace/symbol` | Partial | Substring-match (lowercase) over currently-open documents. Filesystem crawl + fuzzy ranking are planned. |
 
 ## Editing
@@ -60,7 +60,7 @@ means we have no use case today.
 | `textDocument/codeAction` | Partial | Quick-fix for `E0002` (undefined variable) emits "did you mean" replacements via Levenshtein over in-scope symbols. Other codes (`E0014` undefined type, `E0015` method not found, `E0016` field not found, `stdlib_type_needs_use`) are planned. |
 | `codeAction/resolve` | Not planned | Actions ship fully resolved. |
 | `textDocument/rename` | Partial | Locals, parameters, free functions. Methods, fields, types are refused with a structured error today. Cross-file rename is planned. |
-| `textDocument/prepareRename` | Planned | Currently returns `None` for every position (stub) — VS Code falls back to a no-validation rename which usually works for the supported targets. |
+| `textDocument/prepareRename` | Partial | Advertised (`prepare_provider: true`) and wired to `rename::prepare`, but `prepare` returns `None` for every position because its `identifier_at_node` helper is a stub that always returns `None`. VS Code therefore falls back to a no-validation rename, which works for the supported targets. |
 | `textDocument/formatting` / `rangeFormatting` / `onTypeFormatting` | Not planned | No formatter today. |
 
 ## Highlighting + hints

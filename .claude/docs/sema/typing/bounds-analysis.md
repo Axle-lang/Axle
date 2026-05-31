@@ -4,9 +4,9 @@
 
 ## Goals
 
-1. **Bounds-guard policy** — `check_index_access` returns a `BoundsCheckPolicy` (`axle_hir::expr::signedness`) for every `arr[i]`: `Elided` when `0 ≤ idx < N` is provable against the live range scope, else `Checked`. It is stamped on `HirIndexExpr.check` / `HirLValue::Index.check` at lowering (the only point the `BoundsScope` ranges are live). Codegen reads the field: for a `Checked` index whose receiver has a compile-time-known length (a static `i32[N]` inline array or a heap buffer with a const `static_buf_count`) it emits `icmp uge idx, N → axle_panic_oob(idx, N)` before the GEP; an `Elided` index emits the bare GEP.
+1. **Bounds-guard policy** — `check_index_access` returns a `BoundsCheckPolicy` (`axle_hir::expr::signedness`) for every `arr[i]`: `Elided` when `0 ≤ idx < N` is provable against the live range scope, else `Checked`. It is stamped on `HirIndexExpr.check` / `HirLValue::Index.check` at lowering (the only point the `BoundsScope` ranges are live). Codegen reads the field: for a `Checked` index into a statically-sized inline array (`i32[N]`, type `Array{Static(N)}`) it emits `icmp uge idx, N → axle_panic_oob(idx, N)` before the GEP; an `Elided` index emits the bare GEP. Heap buffers and dynamic `T[]` are not guarded (see Status).
 2. **Range metadata for LLVM** — emit `!range !{i32 0, i32 N}` on loads whose values are constrained (e.g. bool loads `[0, 2)`).
-3. **Static diagnostics** — `arr[10]` on a `i32[5]` literal becomes a compile-time error via `range_check.rs`. The hard error (E0293 / E0294) is independent of the `Checked`/`Elided` policy.
+3. **Static diagnostics** — `arr[10]` on a `i32[5]` literal becomes a compile-time error in `check_index_access` itself (the same call that returns the policy). The hard error (E0293 out-of-bounds / E0294 negative) is independent of the `Checked`/`Elided` policy.
 
 ## Pipeline
 
@@ -32,6 +32,6 @@ Propagates ranges through operations:
 
 ## See also
 
-- [`../checks/range-and-double-await.md`](../checks/range-and-double-await.md) — the blocking check
+- [`../checks/range-and-double-await.md`](../checks/range-and-double-await.md) — the `range_check` blocking check (E0517 iterables)
 - [`../../codegen/optimization/metadata.md`](../../codegen/optimization/metadata.md) — !range LLVM metadata
 - [`../lowering/int-eval.md`](../lowering/int-eval.md) — const-eval for static bounds

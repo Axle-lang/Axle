@@ -1,6 +1,6 @@
 # `monotonic_break` — early-exit rewriting
 
-`transforms/monotonic_break.rs` — rewrites `for { if (!flag) { … flag = true on cond … } }` as `for { if (flag) break; … }`.
+`hir_passes/monotonic_break/` — rewrites `for { if (!flag) { … flag = true on cond … } }` as `for { if (flag) break; … }`.
 
 ## The pattern
 
@@ -53,13 +53,9 @@ If any condition fails, the rewrite is skipped.
 
 ## Measured benefit
 
-On `mandelbrot.axle` sample (16 M pixels × max 50 iters):
-- axle -O2 before: 314 ms
-- axle -O2 after: 187 ms (-41%)
-
-Now beats clang -O3 (329 ms) by 43%.
-
-See v0.1.56 commit history for the full bench.
+On the `mandelbrot.axle` sample (16 M pixels × max 50 iters), the
+rewrite cuts the `axle -O2` runtime from ~314 ms to ~187 ms (-41%),
+bringing it below `clang -O3` (~329 ms).
 
 ## Why LLVM doesn't do this alone
 

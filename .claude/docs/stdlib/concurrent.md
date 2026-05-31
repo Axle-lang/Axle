@@ -36,21 +36,22 @@
 
 ### `class Thread`
 
-> ⚠ `start` raises `UnsupportedOperationException` — needs Runnable callback ABI (closure + reverse-FFI). Use the built-in `spawn fn()` for real OS threads.
+> ⚠ The `Runnable`-callback ABI (closure boxing + reverse-FFI trampoline) is not implemented, so any method that depends on a started thread raises `UnsupportedOperationException`: `start`, `join`, `joinWithTimeout`, `isDaemon`, `setDaemon`. Only `constructor` / `getName` / `getId` / `isAlive` work. Use the built-in `spawn fn()` for real OS threads.
 
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(name)` | `(string)` | — |
-| `start` | `() : void` | `UnsupportedOperationException` |
-| `join` | `() : void` | `InterruptedException` |
-| `joinWithTimeout(millis)` | `(i64) : void` | `InterruptedException` |
+| `start` | `() : void` | `UnsupportedOperationException` (not implemented) |
+| `join` | `() : void` | `UnsupportedOperationException` (not implemented) |
+| `joinWithTimeout(millis)` | `(i64) : void` | `UnsupportedOperationException` (not implemented) |
 | `getName` / `getId` | `() : string` / `() : i64` | — |
-| `isAlive` / `isDaemon` | `() : boolean` | — |
-| `setDaemon(daemon)` | `(boolean) : void` | — |
+| `isAlive` | `() : boolean` | — |
+| `isDaemon` | `() : boolean` | `UnsupportedOperationException` (not implemented) |
+| `setDaemon(daemon)` | `(boolean) : void` | `UnsupportedOperationException` (not implemented) |
 
 ### `class ReentrantLock`
 
-> ⚠ `lock()` is a stub — the parking_lot guard is dropped immediately because there's no per-thread bookkeeping to hold it across the FFI boundary. `isLocked()` always reads `false`.
+Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lock()` / `unlock()` pairs (no RAII): they are independent operations with no guard held across the FFI boundary. Reentrant — the owning thread may `lock()` repeatedly and must `unlock()` a matching number of times. `isLocked()` reads the live lock state.
 
 | Method | Signature |
 |---|---|
@@ -80,15 +81,15 @@
 
 ### `class ThreadPoolExecutor implements Executor`
 
-> ⚠ `execute(Runnable)` raises `UnsupportedOperationException` — needs the Runnable callback ABI.
+> ⚠ The `Runnable`-callback ABI is not implemented, so `execute`, `waitForTermination`, and `waitForTerminationWithTimeout` all raise `UnsupportedOperationException`. Only `constructor` / `shutdown` work. Use the `spawn fn()` built-in plus a `channels`-based work queue.
 
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(core, max)` | `(i32, i32)` | — |
-| `execute(task)` | `(Runnable) : void` | `UnsupportedOperationException` |
+| `execute(task)` | `(Runnable) : void` | `UnsupportedOperationException` (not implemented) |
 | `shutdown` | `() : void` | — |
-| `waitForTermination` | `() : void` | `InterruptedException` |
-| `waitForTerminationWithTimeout(millis)` | `(i64) : boolean` | `InterruptedException` |
+| `waitForTermination` | `() : void` | `UnsupportedOperationException` (not implemented) |
+| `waitForTerminationWithTimeout(millis)` | `(i64) : boolean` | `UnsupportedOperationException` (not implemented) |
 
 ### `class AtomicInteger`
 
