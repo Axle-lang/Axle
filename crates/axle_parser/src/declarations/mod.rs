@@ -57,6 +57,9 @@ impl Parser {
             // `parse_fn_function_decl` already consumes the `native`
             // keyword and stamps `is_native = true` on the AST.
             Token::Native => self.parse_fn_function_decl(is_async)?,
+            // `inline fn …` — the `inline` keyword routes to the fn
+            // parser, which consumes the hint before `fn`.
+            Token::Inline => self.parse_fn_function_decl(is_async)?,
             // A leading type keyword at top level introduces a (type-first)
             // variable declaration; functions always use the `fn` form.
             token if Self::is_type_token(&token) || is_async => {

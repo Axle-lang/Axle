@@ -139,6 +139,11 @@ pub struct HirFunction {
     pub throws: Vec<HirType>,
     pub is_async: bool,
     pub is_native: bool,
+    /// `true` when the source declared `inline fn`. Read by
+    /// `inline_decision::decide` to escalate `inline_hint` to at least
+    /// `Hint`. A source fact (carried from the AST), not an analysis
+    /// output — defaults to `false`.
+    pub is_inline: bool,
     /// Locals introduced in the body, addressed by `LocalId`.
     pub locals: Vec<super::binding::HirLocal>,
     pub span: Span,

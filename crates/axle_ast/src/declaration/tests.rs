@@ -14,6 +14,7 @@ fn test_declaration_creation() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        is_inline: false,
         is_static: false,
         generic_params: vec![],
     };
@@ -79,6 +80,7 @@ fn test_function_decl() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        is_inline: false,
         is_static: false,
         generic_params: vec![],
     };

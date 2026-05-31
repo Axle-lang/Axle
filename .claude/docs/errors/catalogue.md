@@ -11,7 +11,7 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 | E0001 | Generic type / shape mismatch — used by 25+ named factories (`type_mismatch`, `var_decl_type_mismatch`, `argument_type_mismatch`, `invalid_cast`, non-bool condition, …) |
 | E0002 | Undefined variable |
 | E0003 | Duplicate declaration |
-| E0004 | Cannot assign to immutable / access violation |
+| E0004 | Cannot assign to immutable / access violation / `readonly` field write outside the constructor |
 | E0005 | Unhandled / undeclared exception |
 | E0006 | Wrong number of arguments |
 | E0008 | `break` outside a loop |

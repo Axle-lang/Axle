@@ -285,6 +285,7 @@ fn try_instantiate_inner(
                 name: entry.name,
                 ty: substitute(&entry.ty, &resolved_args),
                 visibility: entry.visibility,
+                is_readonly: entry.is_readonly,
             })
             .collect();
         ctx.naming

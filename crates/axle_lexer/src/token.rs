@@ -118,8 +118,8 @@ pub enum Token {
     Shared,
     #[token("volatile")]
     Volatile,
-    #[token("final")]
-    Final,
+    #[token("readonly")]
+    Readonly,
     #[token("synchronized")]
     Synchronized,
 
@@ -344,7 +344,7 @@ pub mod kw {
     pub const SHARED: &str = "shared";
     pub const VOLATILE: &str = "volatile";
     pub const UNSAFE: &str = "unsafe";
-    pub const FINAL: &str = "final";
+    pub const READONLY: &str = "readonly";
 }
 
 impl std::fmt::Display for Token {

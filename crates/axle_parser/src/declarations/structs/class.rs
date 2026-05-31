@@ -64,7 +64,7 @@ impl Parser {
         annotations: Vec<Annotation>,
     ) -> Result<StructField, ParseError> {
         let field_start = self.current_span();
-        let (visibility, mutability, is_volatile) = self.parse_field_modifiers();
+        let mods = self.parse_field_modifiers();
 
         // Official syntax: "name : type" (kept distinct from a future type-first form).
         let field_name = self.expect_identifier()?;
@@ -83,10 +83,11 @@ impl Parser {
             name: field_name,
             field_type,
             annotations,
-            visibility,
+            visibility: mods.visibility,
             is_shared: false,
-            mutability,
-            is_volatile,
+            mutability: mods.mutability,
+            is_volatile: mods.is_volatile,
+            is_readonly: mods.is_readonly,
             span: field_start,
         })
     }

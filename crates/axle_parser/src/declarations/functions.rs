@@ -16,6 +16,7 @@ pub(crate) struct FunctionHeader {
     pub generic_params: Vec<axle_ast::GenericParam>,
     pub is_async: bool,
     pub is_native: bool,
+    pub is_inline: bool,
     pub is_static: bool,
 }
 
@@ -60,6 +61,7 @@ impl Parser {
             is_synchronized: false,
             is_async: header.is_async,
             is_native: header.is_native,
+            is_inline: header.is_inline,
             is_static: header.is_static,
             generic_params: header.generic_params,
         }))
@@ -81,6 +83,9 @@ impl Parser {
         is_async: bool,
         is_static: bool,
     ) -> Result<DeclarationKind, ParseError> {
+        // Optional `inline` hint (consumed before `native`/`fn`); the
+        // dispatchers route a leading `inline` here.
+        let is_inline = self.match_token(&Token::Inline);
         let is_native = self.match_token(&Token::Native);
         self.expect(Token::Fn)?;
         let name = self.expect_identifier()?;
@@ -105,6 +110,7 @@ impl Parser {
                 generic_params,
                 is_async,
                 is_native,
+                is_inline,
                 is_static,
             },
             false,

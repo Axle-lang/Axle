@@ -140,6 +140,7 @@ fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> Lowe
                     name: hir_field.name.clone(),
                     ty: hir_field.ty.clone(),
                     visibility: f.visibility,
+                    is_readonly: f.is_readonly,
                 });
                 fields.push(hir_field);
             }

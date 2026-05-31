@@ -13,6 +13,7 @@ fn test_declaration_function() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        is_inline: false,
         is_static: false,
         generic_params: vec![],
     };
@@ -35,6 +36,7 @@ fn test_declaration_struct() {
         is_shared: false,
         mutability: Mutability::Mutable,
         is_volatile: false,
+        is_readonly: false,
         span: Span::new(0, 1),
     };
 

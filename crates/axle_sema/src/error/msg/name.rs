@@ -22,6 +22,10 @@ impl SemanticError {
         immutable_assignment(name: &str) = E0004,
         "Cannot assign to immutable variable '{name}'"
     );
+    def_error!(
+        readonly_field_write(field: &str, class: &str) = E0004,
+        "Cannot assign to readonly field '{field}' of '{class}' outside its constructor"
+    );
 
     /// E0003 — a top-level user `fn` tried to shadow a prelude name.
     pub fn prelude_name_reserved(name: &str, span: Span) -> Self {

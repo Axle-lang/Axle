@@ -59,11 +59,13 @@ fn seed_point_layout(ctx: &mut LowerCtx) -> TypeId {
                 name: "x".into(),
                 ty: HirType::I32,
                 visibility: axle_ast::Visibility::Public,
+                is_readonly: false,
             },
             crate::hir_builder::ctx::FieldLayoutEntry {
                 name: "y".into(),
                 ty: HirType::I32,
                 visibility: axle_ast::Visibility::Public,
+                is_readonly: false,
             },
         ],
     );

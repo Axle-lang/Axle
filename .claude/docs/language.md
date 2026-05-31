@@ -80,7 +80,7 @@ integer and float) instead of diverging.
 | `private` | File-private |
 | `protected` | Subclass-visible |
 | `static` | Class-level (not instance) |
-| `final` | Not overridable / not re-assignable |
+| `readonly` | Read-only field — assignable only inside the owning class's constructor (on `this`); any other write is **E0004**. |
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
 | `volatile` | (PARTIAL — not observed by codegen) |
 | `atomic` | (SPEC) |

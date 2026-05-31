@@ -242,3 +242,50 @@ fn test_parse_switch_statement_rejected() {
     let tokens = axle_lexer::tokenize(src).expect("tokenize");
     assert!(crate::parse(tokens).is_err());
 }
+
+// ============================================================================
+// `inline fn` — keyword modifier wired onto the AST `is_inline` flag
+// ============================================================================
+
+#[test]
+fn test_parse_inline_fn_sets_is_inline() {
+    let tokens = axle_lexer::tokenize("inline fn f() : i32 { return 0; }").expect("tokenize");
+    let prog = crate::parse(tokens).expect("parse");
+    let axle_ast::DeclarationKind::Function(fd) = &prog.declarations[0].kind else {
+        panic!("expected a function declaration");
+    };
+    assert!(fd.is_inline);
+}
+
+#[test]
+fn test_parse_plain_fn_is_not_inline() {
+    let tokens = axle_lexer::tokenize("fn f() : i32 { return 0; }").expect("tokenize");
+    let prog = crate::parse(tokens).expect("parse");
+    let axle_ast::DeclarationKind::Function(fd) = &prog.declarations[0].kind else {
+        panic!("expected a function declaration");
+    };
+    assert!(!fd.is_inline);
+}
+
+// ============================================================================
+// `readonly` field modifier (replaces `final`) — parsed onto `is_readonly`
+// ============================================================================
+
+#[test]
+fn test_parse_readonly_field_sets_flag() {
+    let src = "class C { readonly x : i32, y : i32 }";
+    let prog = crate::parse(axle_lexer::tokenize(src).expect("tokenize")).expect("parse");
+    let axle_ast::DeclarationKind::Class(c) = &prog.declarations[0].kind else {
+        panic!("expected a class declaration");
+    };
+    let fields: Vec<&axle_ast::StructField> = c
+        .members
+        .iter()
+        .filter_map(|m| match m {
+            axle_ast::ClassMember::Field(f) => Some(f),
+            _ => None,
+        })
+        .collect();
+    assert!(fields[0].is_readonly, "`readonly x` should set is_readonly");
+    assert!(!fields[1].is_readonly, "plain `y` should not be readonly");
+}

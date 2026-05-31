@@ -27,6 +27,9 @@ pub(crate) struct FieldLayoutEntry {
     /// time so `access::field_access` can enforce the `Private` /
     /// `Protected` rules.
     pub visibility: axle_ast::Visibility,
+    /// `readonly` field — `lvalue::convert` rejects writes outside the
+    /// owning class's constructor.
+    pub is_readonly: bool,
 }
 
 /// One record in a class's method table.

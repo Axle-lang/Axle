@@ -15,8 +15,11 @@ impl Parser {
 
         let mut methods = vec![];
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            // Methods use the `fn` form only.
-            let method = if self.check(&Token::Fn) {
+            // Methods: `fn` / `native fn` / `inline fn`.
+            let method = if self.check(&Token::Fn)
+                || self.check(&Token::Inline)
+                || self.check(&Token::Native)
+            {
                 self.parse_fn_function_decl(false)?
             } else {
                 return Err(self.error(ERR_EXPECTED_FUNCTION_IN_IMPL));

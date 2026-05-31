@@ -16,11 +16,14 @@ LLVM can then do **tail call optimisation**: reuse the current frame instead of 
 
 ## `analyses/inline_decision.rs`
 
-Decides whether a function should be inlined at its call sites. Cost-model based on:
-- Body size (statements, expressions)
-- Purity
-- May_throw
-- Presence of `@alwaysinline` / `@noinline` user annotation
+Decides whether a function should be inlined at its call sites. A
+three-tier rule (`decide`):
+- `Always` — trivial shapes (single-return-leaf, thin wrapper,
+  branch-then-return).
+- `Hint` — bodies with ≤ `INLINE_HINT_STMT_THRESHOLD` top-level
+  statements that don't qualify for `Always`, **or** any function the
+  source marked `inline fn` (the keyword escalates the hint to ≥ `Hint`).
+- `None` — anything larger, plus `is_native` / `is_async` functions.
 
 Stored on `HirFunction.inline_hint: InlineHint`. Codegen attaches `alwaysinline` / `inlinehint` / `noinline` / (nothing) on the LLVM declaration.
 

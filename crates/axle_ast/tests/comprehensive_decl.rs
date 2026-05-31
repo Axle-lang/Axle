@@ -15,6 +15,7 @@ fn test_decl_function_simple() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        is_inline: false,
         is_static: false,
         generic_params: vec![],
     };
@@ -53,6 +54,7 @@ fn test_decl_function_with_params() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        is_inline: false,
         is_static: false,
         generic_params: vec![],
     };
@@ -115,6 +117,7 @@ fn test_decl_struct_with_fields() {
         is_shared: false,
         mutability: Mutability::Mutable,
         is_volatile: false,
+        is_readonly: false,
         span: Span::new(18, 19),
     };
     let field2 = StructField {
@@ -125,6 +128,7 @@ fn test_decl_struct_with_fields() {
         is_shared: false,
         mutability: Mutability::Mutable,
         is_volatile: false,
+        is_readonly: false,
         span: Span::new(24, 25),
     };
     let struct_decl = StructDecl {

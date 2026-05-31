@@ -29,6 +29,7 @@ pub(in crate::hir_builder) fn struct_def(
             name: hir_field.name.clone(),
             ty: hir_field.ty.clone(),
             visibility: ast_field.visibility,
+            is_readonly: ast_field.is_readonly,
         })
         .collect();
     record_field_layout_with_vis(ctx, id, layout);

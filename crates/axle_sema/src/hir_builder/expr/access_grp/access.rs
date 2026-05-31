@@ -228,6 +228,22 @@ pub(in crate::hir_builder::expr) fn lookup_field(
         .map(|(idx, e)| (idx as u32, e.ty.clone()))
 }
 
+/// `true` iff the field at `index` of type `id` was declared `readonly`.
+/// Reads the same `FieldLayoutEntry` table as [`lookup_field`], so the
+/// readonly-write check in `lvalue::convert` needs no extra plumbing.
+pub(in crate::hir_builder::expr) fn field_is_readonly(
+    ctx: &LowerCtx,
+    id: TypeId,
+    index: u32,
+) -> bool {
+    ctx.naming
+        .sigs
+        .field_layouts
+        .get(&id)
+        .and_then(|layout| layout.get(index as usize))
+        .is_some_and(|e| e.is_readonly)
+}
+
 /// Resolved form of `ctx.fn_ctx.current_class.<name>` — the building
 /// blocks that both `identifier::check` (rvalue) and
 /// `lvalue::convert` (lvalue) need to rewrite a bare name into an
@@ -302,11 +318,13 @@ mod tests {
                     name: "x".into(),
                     ty: HirType::I32,
                     visibility: axle_ast::Visibility::Public,
+                    is_readonly: false,
                 },
                 FieldLayoutEntry {
                     name: "y".into(),
                     ty: HirType::I64,
                     visibility: axle_ast::Visibility::Public,
+                    is_readonly: false,
                 },
             ],
         );

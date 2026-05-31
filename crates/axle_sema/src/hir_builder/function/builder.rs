@@ -70,6 +70,7 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     throws: Vec<HirType>,
     is_async: bool,
     is_native: bool,
+    is_inline: bool,
     /// Class `TypeId` to pin into `ctx.fn_ctx.current_class` around the body
     /// walk. Set for methods, constructors, and destructors.
     pin_class: Option<TypeId>,
@@ -106,6 +107,7 @@ impl<'a> HirFunctionBuilder<'a> {
             throws: Vec::new(),
             is_async: false,
             is_native: false,
+            is_inline: false,
             pin_class: None,
             kind_template: KindTemplate::Free,
             link_name: None,
@@ -170,6 +172,12 @@ impl<'a> HirFunctionBuilder<'a> {
         self
     }
 
+    /// `inline fn` — `inline_decision` escalates the hint to at least `Hint`.
+    pub(in super::super) fn inline_flag(mut self, is_inline: bool) -> Self {
+        self.is_inline = is_inline;
+        self
+    }
+
     /// Pin `ctx.fn_ctx.current_class` to the given class `TypeId` during
     /// the body walk so bare-name references to class fields resolve
     /// as implicit `this.field`.
@@ -192,6 +200,7 @@ impl<'a> HirFunctionBuilder<'a> {
             throws,
             is_async,
             is_native,
+            is_inline,
             pin_class,
             kind_template,
             link_name,
@@ -228,14 +237,24 @@ impl<'a> HirFunctionBuilder<'a> {
         let mut params: Vec<HirParameter> = self_param.into_iter().collect();
         params.extend(user_params.iter().map(|p| lower_param(ctx, p)));
 
+        // Pin the ctor class so `lvalue::convert` permits `readonly`
+        // field writes on `this` inside the constructor body.
+        let ctor_class = match kind_template {
+            KindTemplate::Constructor(c) => Some(c),
+            _ => None,
+        };
         let prev_class = pin_class.map(|c| ctx.fn_ctx.current_class.replace(c));
         let prev_self = self_param_id.map(|id| ctx.fn_ctx.current_self_param.replace(id));
+        let prev_ctor = ctor_class.map(|c| ctx.fn_ctx.current_ctor_class.replace(c));
         let hir_body = block::convert(ctx, body);
         if let Some(p) = prev_class {
             ctx.fn_ctx.current_class = p;
         }
         if let Some(p) = prev_self {
             ctx.fn_ctx.current_self_param = p;
+        }
+        if let Some(p) = prev_ctor {
+            ctx.fn_ctx.current_ctor_class = p;
         }
         let locals = ctx.take_current_locals();
 
@@ -273,6 +292,7 @@ impl<'a> HirFunctionBuilder<'a> {
             throws,
             is_async,
             is_native,
+            is_inline,
             locals,
             span,
             link_name,

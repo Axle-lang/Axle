@@ -37,6 +37,10 @@ pub(crate) struct FunctionCtx {
     /// `function::convert_method`. Used by `access::self_field_ref`
     /// so the `this` receiver is never hardcoded as `ParamId(0)`.
     pub(crate) current_self_param: Option<ParamId>,
+    /// `Some(class_id)` only while lowering a **constructor** body — lets
+    /// `lvalue::convert` permit `readonly`-field writes on `this` in the
+    /// ctor and reject them everywhere else.
+    pub(crate) current_ctor_class: Option<TypeId>,
     /// Compile-time integer-range table for the current function.
     pub(crate) bounds_scope: BoundsScope,
     /// Null-narrowing table for the current function.
@@ -56,6 +60,7 @@ impl FunctionCtx {
             current_locals: Vec::new(),
             current_class: None,
             current_self_param: None,
+            current_ctor_class: None,
             bounds_scope: BoundsScope::new(),
             null_scope: NullScope::new(),
             next_local_id: 0,

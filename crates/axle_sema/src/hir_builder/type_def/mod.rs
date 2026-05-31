@@ -84,6 +84,7 @@ mod tests {
             is_shared: false,
             mutability: Mutability::Mutable,
             is_volatile: false,
+            is_readonly: false,
             span: sp(),
         }
     }
