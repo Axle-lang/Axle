@@ -1,6 +1,6 @@
 # Error handling
 
-Axle uses **Java-style checked exceptions** — a function that may
+Axle uses **checked exceptions** — a function that may
 throw declares the exception types in its signature, and the
 compiler verifies callers either propagate or catch every declared
 type.

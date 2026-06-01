@@ -21,7 +21,7 @@ stdlib_class/
 
 ## The need
 
-Java-style exceptions (`IOException`, `NullPointerException`, …) are declared in `std/lang.axle`. User code writes:
+Checked exceptions (`IOException`, `NullPointerException`, …) are declared in `std/lang.axle`. User code writes:
 
 ```axle
 fn main() throws IOException { ... }

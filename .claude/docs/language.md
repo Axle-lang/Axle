@@ -6,7 +6,7 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 
 - **Strict static typing.** All types explicit on signatures and fields. No inference at the declaration site.
 - **Manual memory with help.** Two ownership prefixes (`own`, `mut`, default = borrow) on params, plus the `Shared<T>` type for refcounted pointers + automatic escape analysis. No GC.
-- **Hybrid error model.** `throws` for expected errors (Java-style checked + unchecked), `panic` for bugs. `Result<T, E>` / `Option<T>` for composability are **spec only — not implemented** (no such types are synthesised by sema today).
+- **Hybrid error model.** `throws` for expected errors (checked + unchecked), `panic` for bugs. `Result<T, E>` / `Option<T>` for composability are **spec only — not implemented** (no such types are synthesised by sema today).
 
 ## Identity
 
@@ -14,7 +14,7 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 |---|---|
 | Extension | `.axle` |
 | Paradigm | Imperative + OOP (classes, interfaces, single inheritance) + optional low-level |
-| Inspirations | TypeScript (syntax), Java (OOP, exceptions, generics) |
+| Inspirations | TypeScript (syntax), Kotlin (OOP, exceptions, generics) |
 | Memory | Stack/RAII by default, arena, refcount (`Shared<T>`), manual `malloc`/`free` |
 | Concurrency | `spawn` (OS thread) + `async/await` (state machine — SPEC) |
 | Typing | Strict static, types explicit on signatures and fields |

@@ -1,7 +1,7 @@
 //! Small render helpers: signature splitting + slug / escape utils.
 
 /// Pieces extracted from a raw signature string so the Summary
-/// table can split them into Javadoc's two columns.
+/// table can split them into two columns.
 pub(super) struct SignatureParts<'a> {
     native: bool,
     method: &'a str,

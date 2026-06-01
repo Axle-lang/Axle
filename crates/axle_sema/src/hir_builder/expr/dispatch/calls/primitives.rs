@@ -61,8 +61,8 @@ fn lookup_string_method(method: &str) -> Option<(&'static str, HirType)> {
         "compareTo" => (text_sym::STRING_COMPARE, HirType::I32),
         // ── Character access ───────────────────────────────
         // `charAt` and `charCodeAt` share the same FFI symbol —
-        // both walk codepoints, the latter being JavaScript-
-        // compatible alias.
+        // both walk codepoints; `charCodeAt` is the conventional
+        // alias.
         "charAt" => (text_sym::STRING_CHAR_AT, HirType::I32),
         "charCodeAt" => (text_sym::STRING_CHAR_AT, HirType::I32),
         // Raw byte at byte-offset `i` (not codepoint): 0..255 or -1

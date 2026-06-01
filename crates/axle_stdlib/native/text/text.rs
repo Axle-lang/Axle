@@ -299,7 +299,7 @@ fn __axle_stdlib_text___stringPadEnd(s: AxleString, len: i32, c: i32) -> AxleStr
 
 #[axle_native]
 fn __axle_stdlib_text___stringHashCode(s: AxleString) -> i32 {
-    // Java-compatible polynomial hash: h = 31*h + c
+    // 31-polynomial string hash: h = 31*h + c
     let mut h: i32 = 0;
     for c in s.as_str().chars() {
         h = h.wrapping_mul(31).wrapping_add(c as i32);

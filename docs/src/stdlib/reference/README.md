@@ -3,7 +3,7 @@
 
 # API reference
 
-Auto-generated from the canonical Axle standard library definitions. Each module page follows a Javadoc-inspired layout: a package index at the top, summary tables (Constructor / Method / Field), then detail cards with each declaration's full signature and parsed `@param` / `@return` / `@throws` tags.
+Auto-generated from the canonical Axle standard library definitions. Each module page follows an API-reference layout: a package index at the top, summary tables (Constructor / Method / Field), then detail cards with each declaration's full signature and parsed `@param` / `@return` / `@throws` tags.
 
 The reference is regenerated on every documentation build, so it always matches the stdlib that shipped with your `axle` binary.
 

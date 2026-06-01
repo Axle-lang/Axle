@@ -36,9 +36,9 @@ no-section-label = true
 mathjax-support = false
 # Custom CSS layers — loaded after the navy theme so the rules
 # override its defaults. Order matters: site polish first (chrome,
-# typography, sidebar, palette), then the Javadoc reference
+# typography, sidebar, palette), then the API reference
 # overrides on top.
-additional-css = ["theme/site.css", "theme/javadoc.css"]
+additional-css = ["theme/site.css", "theme/apidoc.css"]
 
 [output.html.fold]
 enable = true

@@ -3,7 +3,7 @@
 **Axle** is a programming language with explicit memory tiers,
 deterministic cleanup, and a modern compiler — without a GC and
 without a user-facing borrow checker. Classes look familiar to
-anyone who has written Java or Kotlin; the compiler decides
+anyone who has written Kotlin or TypeScript; the compiler decides
 under the hood whether each allocation lives on the stack, in
 an arena, on the heap, or behind a refcount.
 
@@ -44,7 +44,7 @@ compiler does the optimisations a hand-tuned C version would.
   right storage tier automatically — see
   [Memory model](./language/memory.md) for the rules you can
   rely on.
-- **Checked exceptions, like Java.** A function's `throws` set
+- **Checked exceptions.** A function's `throws` set
   is part of its type. Callers either propagate or catch every
   declared exception — no silent escapes. The format is in
   [Reading compiler errors](./language/errors.md).
@@ -54,7 +54,7 @@ compiler does the optimisations a hand-tuned C version would.
   [SIMD and auto-vectorisation](./language/simd.md).
 - **Deterministic cleanup with `defer`.** No try-with-resources
   ceremony — `defer f.close();` runs on every exit path.
-- **Java-style stdlib.** `ArrayList<T>`, `HashMap<K,V>`,
+- **Familiar stdlib.** `ArrayList<T>`, `HashMap<K,V>`,
   `Console.println`, `IOException` — the names you already
   know, in the [Standard library](./stdlib/overview.md).
 

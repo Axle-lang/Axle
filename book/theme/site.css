@@ -1,8 +1,8 @@
 /* Site-wide polish on top of mdBook's `navy` theme.
  *
- * Loaded via `book.toml` `additional-css` alongside javadoc.css.
+ * Loaded via `book.toml` `additional-css` alongside apidoc.css.
  * Touches the chrome only — colors, fonts, spacing, sidebar.
- * Member-card / table styling lives in javadoc.css.
+ * Member-card / table styling lives in apidoc.css.
  *
  * Design tokens we layer on top of navy's defaults — pick a warm
  * accent (Axle-orange) against the cool navy base so headings,
@@ -156,7 +156,7 @@ main blockquote strong:first-child {
     color: var(--axle-accent);
 }
 
-/* ── Tables (general — javadoc.css overrides for member tables) ── */
+/* ── Tables (general — apidoc.css overrides for member tables) ── */
 main table {
     border-collapse: collapse;
     margin: 1em 0;

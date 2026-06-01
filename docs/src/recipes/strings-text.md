@@ -135,7 +135,7 @@ let s3 : string = b.toString();                   // "true"
 ```
 
 `toString()` is defined on every primitive ; the output format
-matches Java (`"42"`, `"3.14"`, `"true"`).
+matches the usual forms (`"42"`, `"3.14"`, `"true"`).
 
 ## Concatenation
 
@@ -290,7 +290,7 @@ let raw : string = url::urlDecode("a%20b");
 ```axle
 use std::text::hashing;
 
-let h : i32 = hashing::hash32("hello");          // Java-compatible 31-poly hash
+let h : i32 = hashing::hash32("hello");          // 31-poly string hash
 ```
 
 For cryptographic hashes, see `std/text/checksum`.

@@ -319,7 +319,7 @@ let v : f64 = clamp(input, 0.0, 1.0);
 ### Modulo handling negatives
 
 ```axle
-// Java/Axle `%` is "remainder" — keeps the sign of the dividend.
+// Axle `%` is "remainder" — keeps the sign of the dividend.
 let r : i32 = (-7) % 3;                          // -1, not 2
 
 // True modulo (always non-negative for positive divisor) :

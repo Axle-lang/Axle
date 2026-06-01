@@ -131,7 +131,7 @@ pub const CLOSEABLE_INTERFACE_NAME: &str = "Closeable";
 /// "checked-exception" rule: every function that may throw one of
 /// these (directly or by extending one) must list it in its
 /// `throws` clause — sema's `exception_check::is_checked` keys on
-/// this list. Mirrors Java's `IOException` hierarchy plus the
+/// this list. Mirrors a conventional `IOException` hierarchy plus the
 /// async/networking additions. Unchecked exceptions
 /// (`NullPointerException`, `IllegalArgumentException`, …) stay
 /// outside the contract and can propagate unannotated.

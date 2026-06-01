@@ -1,10 +1,10 @@
 # Object-oriented programming
 
-Axle's class system is Java-flavoured : single inheritance, multiple
+Axle's class system is class-based : single inheritance, multiple
 interface implementation, virtual dispatch on instance methods,
 explicit constructors. Generics are specialised at compile time over
 four representations — `i32`, `i64`, `f64`, `string` — but feel like
-Java generics in source.
+generic types in source.
 
 ## A class
 

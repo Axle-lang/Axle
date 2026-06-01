@@ -16,7 +16,7 @@ stdlib examples and the `axle` tooling output.
 | Type parameters | single uppercase letter | `T`, `K`, `V`, `E` |
 | Modules / files | `lower_snake` | `text_json`, `core_util` |
 
-Stdlib follows Java conventions deliberately — coming from Java, C#,
+Stdlib follows mainstream OO conventions deliberately — coming from C#,
 Kotlin or Swift, every name maps to its expected shape (`size()`
 not `len`, `isEmpty()` not `is_empty`, `IOException` not `IoError`).
 
@@ -116,7 +116,7 @@ details.
 
 ## Error handling
 
-Axle uses Java-style checked exceptions. A function that may throw
+Axle uses checked exceptions. A function that may throw
 **must** declare it in the signature ; callers must either propagate
 or catch :
 
