@@ -36,11 +36,6 @@ pub struct BufferedReader {
 }
 
 impl BufferedReader {
-    /// Wrap a pre-built `BufReader` (used by [`super::file::File::reader`]).
-    pub(super) fn from_inner(inner: Arc<parking_lot::Mutex<BufReader<fs::File>>>) -> Self {
-        Self { inner }
-    }
-
     /// Read a single line from the file
     pub fn read_line(&self) -> AxleResult<Option<String>> {
         let mut reader = self.inner.lock();
@@ -76,11 +71,6 @@ pub struct BufferedWriter {
 }
 
 impl BufferedWriter {
-    /// Wrap a pre-built `BufWriter` (used by [`super::file::File::writer`]).
-    pub(super) fn from_inner(inner: Arc<parking_lot::Mutex<BufWriter<fs::File>>>) -> Self {
-        Self { inner }
-    }
-
     /// Write a string to the file
     pub fn write_string(&self, content: &str) -> AxleResult<()> {
         let mut writer = self.inner.lock();

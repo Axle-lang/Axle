@@ -1,31 +1,94 @@
-// std/io — file I/O with stream abstractions.
+// std/io — file I/O with stream abstractions, in pure Axle over the
+// ISO C stdio API (`fopen`/`fread`/`fputs`/`fseek`/`ftell`/`remove`).
+// Universal across Linux / macOS / Windows: the stdio layer is
+// standardised (binary mode strings map to each OS's native flags
+// inside libc), unlike the POSIX `open` + `O_*` layer. `std/console`
+// covers stdin/stdout/stderr; `std/path::Path` covers path utilities.
 //
-// Class-based stream API (handle-table FFI). `std/console`
-// covers the stdin/stdout/stderr case; `std/path::Path` covers
-// the path-typed filesystem surface (existence, mkdir,
-// readText / writeText, etc.).
+// stdio bindings are declared inline (a stdlib module can't import
+// another stdlib module's `@link_name` fn — see roadmap §3.6). Binary
+// modes ("rb"/"wb"/"ab") keep I/O byte-exact (no CRLF translation).
+
+@link_name("fopen")  native fn __io_fopen(path : string, mode : string) : ptr;
+@link_name("fclose") native fn __io_fclose(f : ptr) : i32;
+@link_name("fflush") native fn __io_fflush(f : ptr) : i32;
+@link_name("fread")  native fn __io_fread(buf : ptr, size : i64, count : i64, f : ptr) : i64;
+@link_name("fputs")  native fn __io_fputs(s : string, f : ptr) : i32;
+@link_name("fgetc")  native fn __io_fgetc(f : ptr) : i32;
+@link_name("fseek")  native fn __io_fseek(f : ptr, off : i64, whence : i32) : i32;
+@link_name("ftell")  native fn __io_ftell(f : ptr) : i64;
+@link_name("remove") native fn __io_remove(path : string) : i32;
+@link_name("malloc") native fn __io_malloc(n : i64) : ptr;
+@link_name("free")   native fn __io_free(p : ptr) : void;
+
+// Materialise an owned `string` from a freshly-read byte buffer.
+// Bound directly to the text module's compiled symbol rather than
+// `use std::text::stringFromBytes` — a cross-module stdlib import
+// doesn't resolve at stdlib-build time (roadmap §3.6); a local
+// `@link_name` extern to the same symbol does.
+@link_name("__axle_stdlib_text_stringFromBytes")
+native fn __io_string_from_bytes(buf : ptr, len : i64) : string;
+// Exceptions thrown by the IO classes (explicit imports: the stdlib
+// build does not apply the user prelude, so a constructed-and-thrown
+// exception type must be in scope here).
+use std::lang::IOException;
+use std::lang::FileNotFoundException;
 
 class File implements Closeable {
-    handle : i64,
+    path : string,
 
     constructor(path : string) {
-        this.handle = 0;
+        this.path = path;
     }
 
-    native fn exists() : boolean;
+    fn exists() : boolean {
+        let f : ptr = __io_fopen(this.path, "rb");
+        if ((f as i64) == 0) { return false; }
+        __io_fclose(f);
+        return true;
+    }
 
-    native fn length() : i64;
+    fn length() : i64 {
+        let f : ptr = __io_fopen(this.path, "rb");
+        if ((f as i64) == 0) { return 0; }
+        __io_fseek(f, 0, 2);            // SEEK_END
+        let n : i64 = __io_ftell(f);
+        __io_fclose(f);
+        return n;
+    }
 
-    native fn delete() : void throws IOException;
+    fn delete() : void throws IOException {
+        if (__io_remove(this.path) != 0) {
+            throw IOException("File.delete: cannot remove file");
+        }
+    }
 
-    native fn readAll() : string throws IOException;
+    fn readAll() : string throws IOException {
+        let f : ptr = __io_fopen(this.path, "rb");
+        if ((f as i64) == 0) { throw FileNotFoundException("File.readAll: file not found"); }
+        __io_fseek(f, 0, 2);            // SEEK_END
+        let n : i64 = __io_ftell(f);
+        __io_fseek(f, 0, 0);            // SEEK_SET
+        if (n <= 0) { __io_fclose(f); return ""; }
+        let buf : ptr = __io_malloc(n);
+        let got : i64 = 0;
+        unsafe { got = __io_fread(buf, 1, n, f); }
+        __io_fclose(f);
+        let s : string = __io_string_from_bytes(buf, got);
+        unsafe { __io_free(buf); }
+        return s;
+    }
 
-    native fn writeAll(content : string) : void throws IOException;
+    fn writeAll(content : string) : void throws IOException {
+        let f : ptr = __io_fopen(this.path, "wb");
+        if ((f as i64) == 0) { throw IOException("File.writeAll: cannot open for writing"); }
+        __io_fputs(content, f);
+        __io_fclose(f);
+    }
 
-    // `File` exposes a no-op `close()` so it satisfies the
-    // `Closeable` contract — a freshly-constructed `File` owns no
-    // OS handle (it's just a path wrapper). The body is empty.
-    native fn close() : void throws IOException;
+    // `File` owns no open handle (it's a path wrapper) — `close()` is
+    // a no-op that satisfies the `Closeable` contract.
+    fn close() : void throws IOException { }
 }
 
 // Buffered text reader. Wraps a `FileInputStream`: the BufferedReader

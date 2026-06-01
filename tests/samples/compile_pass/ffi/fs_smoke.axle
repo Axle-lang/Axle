@@ -1,57 +1,47 @@
 // EXPECTED_EXIT: 0
-// std/ffi/libc/fs — user-side filesystem round-trip. Create a temp
-// file, write 4 bytes, read them back into a second buffer, verify
-// equality, then unlink. Proves the libc fs bindings + ptr buffers +
-// unsafe + string→i8* path marshalling work end-to-end.
-use std::ffi::libc::fs::libc_open;
-use std::ffi::libc::fs::libc_close;
-use std::ffi::libc::fs::libc_read;
-use std::ffi::libc::fs::libc_write;
-use std::ffi::libc::fs::libc_unlink;
-use std::ffi::libc::fs::O_WRONLY;
-use std::ffi::libc::fs::O_RDONLY;
-use std::ffi::libc::fs::O_CREAT;
-use std::ffi::libc::fs::O_TRUNC;
-use std::ffi::libc::fs::MODE_0644;
+// std/ffi/libc/fs — user-side filesystem round-trip over the ISO C
+// stdio API (universal: Linux / macOS / Windows). Write 4 bytes in
+// binary mode, read them back into a second buffer, verify equality,
+// then remove the file. Relative path (cwd) so it needs no /tmp.
+use std::ffi::libc::fs::fopen;
+use std::ffi::libc::fs::fclose;
+use std::ffi::libc::fs::fread;
+use std::ffi::libc::fs::fwrite;
+use std::ffi::libc::fs::remove;
 use std::ffi::libc::mem::libc_malloc;
 use std::ffi::libc::mem::libc_free;
 use std::ffi::libc::mem::libc_memset;
 use std::ffi::libc::mem::libc_memcmp;
 
 fn main() : i32 {
-    let path : string = "/tmp/axle_fs_smoke.txt";
+    let path : string = "axle_fs_stdio_smoke.tmp";
 
-    // Source buffer: 4 bytes, all 0x41 ('A').
     let src : ptr = libc_malloc(4);
-    unsafe { libc_memset(src, 65, 4); }
+    unsafe { libc_memset(src, 65, 4); }            // 4 bytes 'A'
 
-    // Write the 4 bytes to a freshly truncated file.
-    let wfd : i32 = libc_open(path, O_WRONLY() | O_CREAT() | O_TRUNC(), MODE_0644());
-    if (wfd < 0) { return 1; }
+    let wf : ptr = fopen(path, "wb");
+    if ((wf as i64) == 0) { return 1; }
     let wrote : i64 = 0;
-    unsafe { wrote = libc_write(wfd, src, 4); }
+    unsafe { wrote = fwrite(src, 1, 4, wf); }
+    fclose(wf);
     if (wrote != 4) { return 2; }
-    if (libc_close(wfd) != 0) { return 3; }
 
-    // Read them back into a separate buffer.
     let dst : ptr = libc_malloc(4);
-    let rfd : i32 = libc_open(path, O_RDONLY(), 0);
-    if (rfd < 0) { return 4; }
+    let rf : ptr = fopen(path, "rb");
+    if ((rf as i64) == 0) { return 3; }
     let got : i64 = 0;
-    unsafe { got = libc_read(rfd, dst, 4); }
-    if (got != 4) { return 5; }
-    if (libc_close(rfd) != 0) { return 6; }
+    unsafe { got = fread(dst, 1, 4, rf); }
+    fclose(rf);
+    if (got != 4) { return 4; }
 
-    // Round-trip integrity.
     let diff : i32 = 0;
     unsafe { diff = libc_memcmp(src, dst, 4); }
-    if (diff != 0) { return 7; }
+    if (diff != 0) { return 5; }
 
     unsafe {
         libc_free(src);
         libc_free(dst);
     }
-    if (libc_unlink(path) != 0) { return 8; }
-
+    if (remove(path) != 0) { return 6; }
     return 0;
 }

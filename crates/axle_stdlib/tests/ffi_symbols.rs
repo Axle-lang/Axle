@@ -163,6 +163,14 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     // `RUNTIME_EXTERNS`. Resolved against libc at user-program link
     // time — same model as `LIBM_EXTERNS`.
     const LIBC_EXTERNS: &[&str] = &["realloc", "memcpy", "memmove", "strlen"];
+    // ISO C `<stdio.h>` symbols introduced by the pure-Axle `std/io`
+    // classes (`axle/io/io.axle`): universal file I/O over `fopen` &
+    // friends (binary mode → byte-exact, libc maps the mode string to
+    // each OS's native open flags). Same link-time-resolved model.
+    const LIBC_STDIO_EXTERNS: &[&str] = &[
+        "fopen", "fclose", "fflush", "fread", "fwrite", "fputs", "fgetc", "fseek", "ftell", "feof",
+        "remove", "rename",
+    ];
     let bad: Vec<&String> = fns
         .iter()
         .filter(|n| {
@@ -171,6 +179,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
                 && !RUNTIME_EXTERNS.contains(&n.as_str())
                 && !LIBM_EXTERNS.contains(&n.as_str())
                 && !LIBC_EXTERNS.contains(&n.as_str())
+                && !LIBC_STDIO_EXTERNS.contains(&n.as_str())
         })
         .collect();
     assert!(

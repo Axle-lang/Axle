@@ -1,11 +1,12 @@
 // EXPECT_ERROR: E0712
 // `spawn new T(...)` is unsupported when `T` is a stdlib handle class
-// (`File`): the handle constructor's ABI doesn't match the spawn
-// thunk.
+// (here `Pattern`): the handle constructor's ABI doesn't match the
+// spawn thunk. (`File` was the original example, but it's now a
+// pure-Axle class; `Pattern`/regex stays a native handle class.)
 
-use std::io::File;
+use std::text::regex::Pattern;
 
-fn main() : i32 throws IOException {
-    let _f : Future<File> = spawn new File("axle_spawn_ctor.tmp");
+fn main() : i32 {
+    let _p : Future<Pattern> = spawn new Pattern("abc");
     return 0;
 }
