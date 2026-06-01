@@ -1,54 +1,40 @@
-// std/math — numeric utilities (static-utility-class style).
+/**
+ * std/math — numeric utilities (static-utility-class style).
+ *
+ * Pure functions over scalar primitives. No state, no allocation,
+ * no exceptions: every operation that would mathematically fail
+ * (sqrt of a negative, log of zero, …) follows IEEE 754 semantics
+ * and returns NaN / ±∞ rather than throwing.
+ *
+ * Constants, pure-arithmetic helpers, transcendentals (delegated to
+ * libm through the `std/ffi/libm` bindings), AND the `Math.X(...)`
+ * class facade are all pure Axle. The facade methods delegate to
+ * the free fns above them in the same file — same-file class-method
+ * → free-fn resolution is exercised end-to-end.
+ */
+
+// ─── libm bindings (cross-module use) ───────────────────────
 //
-// Pure functions over scalar primitives. No state, no allocation,
-// no exceptions: every operation that would mathematically fail
-// (sqrt of a negative, log of zero, …) follows IEEE 754 semantics
-// and returns NaN / ±∞ rather than throwing.
-//
-// Constants, pure-arithmetic helpers, transcendentals (delegated to
-// libm through inline `@link_name` bindings), AND the `Math.X(...)`
-// class facade are all pure Axle. The facade methods delegate to
-// the free fns above them in the same file — same-file class-method
-// → free-fn resolution is exercised end-to-end.
-
-// ─── libm bindings (inline, single-file scope) ──────────────
-//
-// `@link_name("X")` makes the FFI symbol literally `X` so the
-// linker resolves it from libc / libm at user-program link time.
-// The Axle-visible names get an `__libm_` prefix to keep them out
-// of the stdlib public surface.
-
-@link_name("sqrt")    native fn __libm_sqrt(x : f64) : f64;
-@link_name("cbrt")    native fn __libm_cbrt(x : f64) : f64;
-@link_name("exp")     native fn __libm_exp(x : f64) : f64;
-@link_name("log")     native fn __libm_log(x : f64) : f64;
-@link_name("log2")    native fn __libm_log2(x : f64) : f64;
-@link_name("log10")   native fn __libm_log10(x : f64) : f64;
-@link_name("pow")     native fn __libm_pow(base : f64, exp : f64) : f64;
-@link_name("hypot")   native fn __libm_hypot(x : f64, y : f64) : f64;
-
-@link_name("sin")     native fn __libm_sin(x : f64) : f64;
-@link_name("cos")     native fn __libm_cos(x : f64) : f64;
-@link_name("tan")     native fn __libm_tan(x : f64) : f64;
-@link_name("asin")    native fn __libm_asin(x : f64) : f64;
-@link_name("acos")    native fn __libm_acos(x : f64) : f64;
-@link_name("atan")    native fn __libm_atan(x : f64) : f64;
-@link_name("atan2")   native fn __libm_atan2(y : f64, x : f64) : f64;
-
-@link_name("sinh")    native fn __libm_sinh(x : f64) : f64;
-@link_name("cosh")    native fn __libm_cosh(x : f64) : f64;
-@link_name("tanh")    native fn __libm_tanh(x : f64) : f64;
-
-@link_name("floor")   native fn __libm_floor(x : f64) : f64;
-@link_name("ceil")    native fn __libm_ceil(x : f64) : f64;
-@link_name("trunc")   native fn __libm_trunc(x : f64) : f64;
-@link_name("round")   native fn __libm_round(x : f64) : f64;
+// The transcendentals delegate to libm through the binding module
+// `std/ffi/libm`, imported as a namespace — calls below read
+// `libm::<fn>(...)`. The cross-module `use` resolves to a real call
+// at the stdlib's own build pass, so the bindings are declared once
+// (there) rather than re-declared inline here.
+use std::ffi::libm;
 
 // ─── Constants ──────────────────────────────────────────────
 
-fn pi() : f64  { return 3.141592653589793; }
-fn e() : f64   { return 2.718281828459045; }
-fn tau() : f64 { return 6.283185307179586; }
+fn pi() : f64 {
+    return 3.141592653589793;
+}
+
+fn e() : f64 {
+    return 2.718281828459045;
+}
+
+fn tau() : f64 {
+    return 6.283185307179586;
+}
 
 // ─── Absolute value (per primitive width) ───────────────────
 
@@ -72,7 +58,9 @@ fn absF64(x : f64) : f64 {
     return x;
 }
 
-// Checked abs: throws on i32::MIN where `-x` would overflow.
+/**
+ * Checked abs: throws on i32::MIN where `-x` would overflow.
+ */
 fn absCheckedI32(x : i32) : i32 throws ArithmeticException {
     if (x == 0 - 2147483648) {
         throw ArithmeticException("absolute value overflow");
@@ -81,9 +69,11 @@ fn absCheckedI32(x : i32) : i32 throws ArithmeticException {
     return x;
 }
 
-// Checked abs for i64: throws on i64::MIN where `-x` would overflow.
-// `0 - 9223372036854775807 - 1` builds i64::MIN without an
-// out-of-range positive literal (9223372036854775808 exceeds i64).
+/**
+ * Checked abs for i64: throws on i64::MIN where `-x` would overflow.
+ * `0 - 9223372036854775807 - 1` builds i64::MIN without an
+ * out-of-range positive literal (9223372036854775808 exceeds i64).
+ */
 fn absCheckedI64(x : i64) : i64 throws ArithmeticException {
     if (x == 0 - 9223372036854775807 - 1) {
         throw ArithmeticException("absolute value overflow");
@@ -94,17 +84,42 @@ fn absCheckedI64(x : i64) : i64 throws ArithmeticException {
 
 // ─── Min / max ──────────────────────────────────────────────
 
-fn minI32(a : i32, b : i32) : i32 { if (a < b) { return a; } return b; }
-fn maxI32(a : i32, b : i32) : i32 { if (a > b) { return a; } return b; }
-fn minI64(a : i64, b : i64) : i64 { if (a < b) { return a; } return b; }
-fn maxI64(a : i64, b : i64) : i64 { if (a > b) { return a; } return b; }
-fn minF64(a : f64, b : f64) : f64 { if (a < b) { return a; } return b; }
-fn maxF64(a : f64, b : f64) : f64 { if (a > b) { return a; } return b; }
+fn minI32(a : i32, b : i32) : i32 {
+    if (a < b) { return a; }
+    return b;
+}
+
+fn maxI32(a : i32, b : i32) : i32 {
+    if (a > b) { return a; }
+    return b;
+}
+
+fn minI64(a : i64, b : i64) : i64 {
+    if (a < b) { return a; }
+    return b;
+}
+
+fn maxI64(a : i64, b : i64) : i64 {
+    if (a > b) { return a; }
+    return b;
+}
+
+fn minF64(a : f64, b : f64) : f64 {
+    if (a < b) { return a; }
+    return b;
+}
+
+fn maxF64(a : f64, b : f64) : f64 {
+    if (a > b) { return a; }
+    return b;
+}
 
 // ─── Sign / classification ──────────────────────────────────
 
-// `sign(NaN)` should be `NaN` — the `!= x` self-compare detects it
-// because IEEE 754 says `NaN != NaN`.
+/**
+ * `sign(NaN)` should be `NaN` — the `!= x` self-compare detects it
+ * because IEEE 754 says `NaN != NaN`.
+ */
 fn sign(x : f64) : f64 {
     if (x != x) { return x; }   // NaN passes through
     if (x > 0.0) { return 1.0; }
@@ -116,9 +131,11 @@ fn isNaN(x : f64) : boolean {
     return x != x;
 }
 
-// `isInfinite` uses the IEEE 754 identity `x - x == 0` iff `x`
-// is finite. For `±∞`, `inf - inf = NaN` and the comparison fails.
-// NaN itself is excluded by the self-compare first.
+/**
+ * `isInfinite` uses the IEEE 754 identity `x - x == 0` iff `x`
+ * is finite. For `±∞`, `inf - inf = NaN` and the comparison fails.
+ * NaN itself is excluded by the self-compare first.
+ */
 fn isInfinite(x : f64) : boolean {
     if (x != x) { return false; }   // exclude NaN
     return (x - x) != 0.0;
@@ -131,57 +148,134 @@ fn isFinite(x : f64) : boolean {
 
 // ─── Transcendentals (Axle bodies, delegate to libm) ────────
 
-fn pow(base : f64, exp : f64) : f64 { return __libm_pow(base, exp); }
-fn sqrt(x : f64) : f64              { return __libm_sqrt(x); }
-fn cbrt(x : f64) : f64              { return __libm_cbrt(x); }
-fn exp(x : f64) : f64               { return __libm_exp(x); }
-fn ln(x : f64) : f64                { return __libm_log(x); }
-fn log2(x : f64) : f64              { return __libm_log2(x); }
-fn log10(x : f64) : f64             { return __libm_log10(x); }
-fn hypot(x : f64, y : f64) : f64    { return __libm_hypot(x, y); }
-
-fn sin(x : f64) : f64               { return __libm_sin(x); }
-fn cos(x : f64) : f64               { return __libm_cos(x); }
-fn tan(x : f64) : f64               { return __libm_tan(x); }
-fn asin(x : f64) : f64              { return __libm_asin(x); }
-fn acos(x : f64) : f64              { return __libm_acos(x); }
-fn atan(x : f64) : f64              { return __libm_atan(x); }
-fn atan2(y : f64, x : f64) : f64    { return __libm_atan2(y, x); }
-
-// Combined `sin` + `cos` of the same argument. The GNU `sincos`
-// extension would fuse the two through one shared argument reduction
-// (~33% on glibc / musl), but it isn't part of the MSVC / lld libm,
-// so a portable wrapper that issues both calls keeps the surface
-// usable everywhere.
-fn sinCos(x : f64) : (f64, f64) {
-    return (__libm_sin(x), __libm_cos(x));
+fn pow(base : f64, exp : f64) : f64 {
+    return libm::pow(base, exp);
 }
 
-fn sinh(x : f64) : f64              { return __libm_sinh(x); }
-fn cosh(x : f64) : f64              { return __libm_cosh(x); }
-fn tanh(x : f64) : f64              { return __libm_tanh(x); }
+fn sqrt(x : f64) : f64 {
+    return libm::sqrt(x);
+}
 
-fn floor(x : f64) : f64             { return __libm_floor(x); }
-fn ceil(x : f64) : f64              { return __libm_ceil(x); }
-fn trunc(x : f64) : f64             { return __libm_trunc(x); }
+fn cbrt(x : f64) : f64 {
+    return libm::cbrt(x);
+}
 
-// `round` returns `i64` in the Axle surface (Java/Kotlin convention)
-// while libm's `round` is `f64 -> f64`. Cast on the boundary.
-fn round(x : f64) : i64             { return __libm_round(x) as i64; }
+fn exp(x : f64) : f64 {
+    return libm::exp(x);
+}
 
-// Explicit float→int conversions. A surface `f as i32` is rejected
-// for user code; these are the sanctioned entry points. The boundary
-// `as i64` is the single sanctioned float→int cast — it lowers through
-// the saturating `fptosi.sat` intrinsic, so out-of-range inputs clamp
-// to the i64 bounds and NaN maps to 0 (never undefined).
-fn truncToInt(x : f64) : i64        { return __libm_trunc(x) as i64; }
-fn floorToInt(x : f64) : i64        { return __libm_floor(x) as i64; }
-fn ceilToInt(x : f64) : i64         { return __libm_ceil(x) as i64; }
+fn ln(x : f64) : f64 {
+    return libm::log(x);
+}
+
+fn log2(x : f64) : f64 {
+    return libm::log2(x);
+}
+
+fn log10(x : f64) : f64 {
+    return libm::log10(x);
+}
+
+fn hypot(x : f64, y : f64) : f64 {
+    return libm::hypot(x, y);
+}
+
+fn sin(x : f64) : f64 {
+    return libm::sin(x);
+}
+
+fn cos(x : f64) : f64 {
+    return libm::cos(x);
+}
+
+fn tan(x : f64) : f64 {
+    return libm::tan(x);
+}
+
+fn asin(x : f64) : f64 {
+    return libm::asin(x);
+}
+
+fn acos(x : f64) : f64 {
+    return libm::acos(x);
+}
+
+fn atan(x : f64) : f64 {
+    return libm::atan(x);
+}
+
+fn atan2(y : f64, x : f64) : f64 {
+    return libm::atan2(y, x);
+}
+
+/**
+ * Combined `sin` + `cos` of the same argument. The GNU `sincos`
+ * extension would fuse the two through one shared argument reduction
+ * (~33% on glibc / musl), but it isn't part of the MSVC / lld libm,
+ * so a portable wrapper that issues both calls keeps the surface
+ * usable everywhere.
+ */
+fn sinCos(x : f64) : (f64, f64) {
+    return (libm::sin(x), libm::cos(x));
+}
+
+fn sinh(x : f64) : f64 {
+    return libm::sinh(x);
+}
+
+fn cosh(x : f64) : f64 {
+    return libm::cosh(x);
+}
+
+fn tanh(x : f64) : f64 {
+    return libm::tanh(x);
+}
+
+fn floor(x : f64) : f64 {
+    return libm::floor(x);
+}
+
+fn ceil(x : f64) : f64 {
+    return libm::ceil(x);
+}
+
+fn trunc(x : f64) : f64 {
+    return libm::trunc(x);
+}
+
+/**
+ * `round` returns `i64` in the Axle surface (rounds half away from zero)
+ * while libm's `round` is `f64 -> f64`. Cast on the boundary.
+ */
+fn round(x : f64) : i64 {
+    return libm::round(x) as i64;
+}
+
+/**
+ * Explicit float→int conversions. A surface `f as i32` is rejected
+ * for user code; these are the sanctioned entry points. The boundary
+ * `as i64` is the single sanctioned float→int cast — it lowers through
+ * the saturating `fptosi.sat` intrinsic, so out-of-range inputs clamp
+ * to the i64 bounds and NaN maps to 0 (never undefined).
+ */
+fn truncToInt(x : f64) : i64 {
+    return libm::trunc(x) as i64;
+}
+
+fn floorToInt(x : f64) : i64 {
+    return libm::floor(x) as i64;
+}
+
+fn ceilToInt(x : f64) : i64 {
+    return libm::ceil(x) as i64;
+}
 
 // ─── Math — conventional static utility class ─────────────────
-//
-// Every method is a same-file delegation to the free fn above.
-// Same-file class-method → free-fn resolution is exercised here.
+
+/**
+ * Every method is a same-file delegation to the free fn above.
+ * Same-file class-method → free-fn resolution is exercised here.
+ */
 
 class Math {
     fn pi() : f64  { return pi(); }

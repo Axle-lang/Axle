@@ -1,0 +1,96 @@
+/**
+ * libm math primitives. Cross-platform (POSIX + MSVCRT export the
+ * same symbol set). libm is the C *math* library — historically
+ * distinct from libc (linked `-lm` on Linux; folded into the CRT on
+ * Windows/macOS), so it lives at `std/ffi/libm`, a sibling of
+ * `std/ffi/libc`, not under it.
+ *
+ * The single owning module for the libm transcendental bindings:
+ * `std/numeric/math` consumes these via `use std::ffi::libm;` and
+ * calls them as `libm::sqrt(...)`. `@link_name` pins each to its bare
+ * libm symbol so the linker resolves it at user-program link time;
+ * the `libm::` namespace already disambiguates from the higher-level
+ * `std/numeric/math` surface, so the bindings keep their plain names.
+ */
+
+// ─── Powers / roots ─────────────────────────────────────────
+
+@link_name("sqrt")
+native fn sqrt(x : f64) : f64;
+
+@link_name("cbrt")
+native fn cbrt(x : f64) : f64;
+
+@link_name("pow")
+native fn pow(base : f64, exponent : f64) : f64;
+
+@link_name("hypot")
+native fn hypot(x : f64, y : f64) : f64;
+
+// ─── Exponential / logarithm ────────────────────────────────
+
+@link_name("exp")
+native fn exp(x : f64) : f64;
+
+@link_name("log")
+native fn log(x : f64) : f64;
+
+@link_name("log2")
+native fn log2(x : f64) : f64;
+
+@link_name("log10")
+native fn log10(x : f64) : f64;
+
+// ─── Trigonometry ───────────────────────────────────────────
+
+@link_name("sin")
+native fn sin(x : f64) : f64;
+
+@link_name("cos")
+native fn cos(x : f64) : f64;
+
+@link_name("tan")
+native fn tan(x : f64) : f64;
+
+@link_name("asin")
+native fn asin(x : f64) : f64;
+
+@link_name("acos")
+native fn acos(x : f64) : f64;
+
+@link_name("atan")
+native fn atan(x : f64) : f64;
+
+@link_name("atan2")
+native fn atan2(y : f64, x : f64) : f64;
+
+// ─── Hyperbolic ─────────────────────────────────────────────
+
+@link_name("sinh")
+native fn sinh(x : f64) : f64;
+
+@link_name("cosh")
+native fn cosh(x : f64) : f64;
+
+@link_name("tanh")
+native fn tanh(x : f64) : f64;
+
+// ─── Rounding / remainder ───────────────────────────────────
+
+@link_name("floor")
+native fn floor(x : f64) : f64;
+
+@link_name("ceil")
+native fn ceil(x : f64) : f64;
+
+@link_name("trunc")
+native fn trunc(x : f64) : f64;
+
+@link_name("round")
+native fn round(x : f64) : f64;
+
+@link_name("fabs")
+native fn fabs(x : f64) : f64;
+
+@link_name("fmod")
+native fn fmod(x : f64, y : f64) : f64;

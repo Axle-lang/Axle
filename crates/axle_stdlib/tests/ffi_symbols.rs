@@ -145,11 +145,12 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // `axle_panic_oob(idx, len)`. Defined in `axle_runtime`.
         "axle_panic_oob",
     ];
-    // libm symbols introduced by `@link_name("...")` bindings in
-    // `axle/numeric/math.axle` (and `axle/ffi/libc/math.axle`). They
-    // resolve to libc/libm at user-program link time — same model as
-    // `RUNTIME_EXTERNS` above, but the surface lives in the math
-    // module rather than the runtime/codegen pair.
+    // libm symbols introduced by the `@link_name("...")` bindings in
+    // `axle/ffi/libm.axle` (consumed by `axle/numeric/math.axle`
+    // through a cross-module `use`). They resolve to libm at
+    // user-program link time — same model as `RUNTIME_EXTERNS` above,
+    // but the surface lives in the libm binding module rather than the
+    // runtime/codegen pair.
     const LIBM_EXTERNS: &[&str] = &[
         "pow", "sqrt", "cbrt", "exp", "log", "log2", "log10", "hypot", "sin", "cos", "tan", "asin",
         "acos", "atan", "atan2", "sinh", "cosh", "tanh", "floor", "ceil", "trunc", "round", "fabs",

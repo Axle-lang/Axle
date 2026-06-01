@@ -41,7 +41,7 @@ native fn computeChecksum(data : ptr<i8>, len : i64) : u32;
 ```
 
 The annotation lives on every `native fn` in
-[`std::ffi::libc::math`](../stdlib/reference/ffi_libc_math.md) and
+[`std::ffi::libm`](../stdlib/reference/ffi_libm.md) and
 [`std::ffi::libc::mem`](../stdlib/reference/ffi_libc_mem.md) — read
 them as worked examples of the pattern.
 
@@ -78,7 +78,7 @@ block — a syntactic marker that says "I know this can crash if I
 get it wrong" :
 
 ```axle
-use std::ffi::libc::math::libm_sqrt;
+use std::ffi::libm::sqrt;
 
 fn norm(xs : ptr<f64>, n : i64) : f64 {
     let acc : f64 = 0.0;
@@ -89,7 +89,7 @@ fn norm(xs : ptr<f64>, n : i64) : f64 {
             i = i + 1;
         }
     }
-    return libm_sqrt(acc);
+    return sqrt(acc);
 }
 ```
 
@@ -140,19 +140,19 @@ need to re-declare them.
 | Module | Wraps |
 |---|---|
 | [`std::ffi::libc::mem`](../stdlib/reference/ffi_libc_mem.md) | `malloc`, `free`, `memset` |
-| [`std::ffi::libc::math`](../stdlib/reference/ffi_libc_math.md) | `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, … (the libm transcendental set) |
+| [`std::ffi::libm`](../stdlib/reference/ffi_libm.md) | `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, … (the libm transcendental set) |
 
 Reach into them with a focused `use` :
 
 ```axle
-use std::ffi::libc::math::libm_sqrt;
+use std::ffi::libm::sqrt;
 use std::ffi::libc::mem::libc_malloc;
 use std::ffi::libc::mem::libc_free;
 ```
 
 The stdlib's own `std::numeric::math` provides Axle-friendly names
 (`Math.sqrt(x)`, `Math.sin(x)`) layered on top — prefer those for
-ordinary numeric work. Drop down to `std::ffi::libc::math` only
+ordinary numeric work. Drop down to `std::ffi::libm` only
 when you need the raw FFI shape (e.g. for benchmarking).
 
 ## See also

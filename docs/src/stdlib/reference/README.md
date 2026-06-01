@@ -18,8 +18,9 @@ The reference is regenerated on every documentation build, so it always matches 
 <tr><td>package</td><td><a href="core_bits.html"><code>std/core/bits</code></a></td></tr>
 <tr><td>package</td><td><a href="core_checks.html"><code>std/core/checks</code></a></td></tr>
 <tr><td>package</td><td><a href="core_util.html"><code>std/core/util</code></a></td></tr>
-<tr><td>package</td><td><a href="ffi_libc_math.html"><code>std/ffi/libc/math</code></a></td></tr>
+<tr><td>package</td><td><a href="ffi_libc_fs.html"><code>std/ffi/libc/fs</code></a></td></tr>
 <tr><td>package</td><td><a href="ffi_libc_mem.html"><code>std/ffi/libc/mem</code></a></td></tr>
+<tr><td>package</td><td><a href="ffi_libm.html"><code>std/ffi/libm</code></a></td></tr>
 <tr><td>package</td><td><a href="io.html"><code>std/io</code></a></td></tr>
 <tr><td>package</td><td><a href="io_path.html"><code>std/io/path</code></a></td></tr>
 <tr><td>package</td><td><a href="lang.html"><code>std/lang</code></a></td></tr>

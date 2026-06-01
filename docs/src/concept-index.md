@@ -93,7 +93,7 @@ section covers it.
 | TCP / UDP / DNS | [`std/net`](./stdlib/reference/net.md), [`std/net/dns`](./stdlib/reference/net_dns.md) | — |
 | Process, env, sysinfo, args, log | [`std/system`](./stdlib/reference/system.md) and submodules | [CLI tools and system](./recipes/cli-system.md) |
 | Mutex / atomics / channels | [`std/concurrent`](./stdlib/reference/concurrent.md) | [Concurrency primitives](./recipes/concurrency-primitives.md) |
-| libc FFI helpers (`sqrt`, `malloc`, …) | [`std/ffi/libc/math`](./stdlib/reference/ffi_libc_math.md), [`std/ffi/libc/mem`](./stdlib/reference/ffi_libc_mem.md) | [FFI](./language/ffi.md) |
+| libc FFI helpers (`sqrt`, `malloc`, …) | [`std/ffi/libm`](./stdlib/reference/ffi_libm.md), [`std/ffi/libc/mem`](./stdlib/reference/ffi_libc_mem.md) | [FFI](./language/ffi.md) |
 | `Console` typed I/O | [`std/lang`](./stdlib/reference/lang.md) | every recipe uses it |
 
 ## Error code ranges

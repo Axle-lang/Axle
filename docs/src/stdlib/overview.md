@@ -23,7 +23,7 @@ use std::text::json::jsonValidate;
 | [`std/time`](./reference/time.md)         | Time, datetime, sleep                                     | [Numeric and time](../recipes/numeric-time.md) |
 | [`std/system`](./reference/system.md)       | Process / env / sysinfo / log / CLI args                  | [CLI tools and system](../recipes/cli-system.md) |
 | [`std/concurrent`](./reference/concurrent.md)   | Mutex, channels, atomics                                  | [Concurrency primitives](../recipes/concurrency-primitives.md) |
-| [`std/ffi/libc`](./reference/ffi_libc_math.md) | libc / libm bindings (`sqrt`, `malloc`, `free`, …)        | [FFI](../language/ffi.md) |
+| [`std/ffi/libc`](./reference/ffi_libm.md) | libc / libm bindings (`sqrt`, `malloc`, `free`, …)        | [FFI](../language/ffi.md) |
 
 ## API reference
 

@@ -397,22 +397,23 @@ fn enumerate_stdlib_modules() -> Result<Vec<ModuleSource>, BuildError> {
     let native_dir = manifest_dir.join("native");
 
     let mut modules = Vec::new();
-    walk_axle_dir(&axle_dir, &native_dir, &mut modules)?;
+    walk_axle_dir(&axle_dir, &axle_dir, &native_dir, &mut modules)?;
     modules.sort_by(|a, b| a.module_path.cmp(&b.module_path));
     Ok(modules)
 }
 
 fn walk_axle_dir(
-    axle_dir: &Path,
+    root: &Path,
+    dir: &Path,
     native_dir: &Path,
     out: &mut Vec<ModuleSource>,
 ) -> Result<(), BuildError> {
-    for entry in fs::read_dir(axle_dir)? {
+    for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
         let ft = entry.file_type()?;
         if ft.is_dir() {
-            walk_axle_dir(&path, native_dir, out)?;
+            walk_axle_dir(root, &path, native_dir, out)?;
             continue;
         }
         if path.extension().and_then(|s| s.to_str()) != Some("axle") {
@@ -421,31 +422,35 @@ fn walk_axle_dir(
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        // Native pair lives at `native/<group>/<stem>.rs` where
-        // `<group>` mirrors the `.axle`'s parent dir name (relative
-        // to `axle/`). The user-facing module path also mirrors the
-        // group, so `axle/text/regex.axle` → `std/text/regex`. Files
-        // directly under `axle/` keep the legacy flat form
-        // (`std/<stem>`, `native/<stem>.rs`).
-        let group = path
+        // The directory components between `axle/` and the file are
+        // the user-facing module path verbatim — the on-disk hierarchy
+        // *is* the namespace. So `axle/ffi/libm.axle` → `std/ffi/libm`
+        // and `axle/ffi/libc/mem.axle` → `std/ffi/libc/mem`, exactly
+        // what a module-form `use std::ffi::libm;` resolves against.
+        // (Keying on the immediate parent alone would drop `ffi` and
+        // leave the module unreachable by its written path.)
+        let rel = path.strip_prefix(root).unwrap_or(path.as_path());
+        let dirs: Vec<String> = rel
             .parent()
-            .and_then(|p| p.file_name())
-            .and_then(|s| s.to_str())
-            .filter(|g| *g != "axle");
-        let native_file = match group {
-            Some(g) => native_dir.join(g).join(format!("{}.rs", stem)),
+            .into_iter()
+            .flat_map(|p| p.components())
+            .filter_map(|c| c.as_os_str().to_str().map(str::to_string))
+            .collect();
+        // Native pair lives at `native/<group>/<stem>.rs` where
+        // `<group>` is the immediate parent dir; files directly under
+        // `axle/` use the flat `native/<stem>.rs` form.
+        let native_file = match dirs.last() {
+            Some(group) => native_dir.join(group).join(format!("{}.rs", stem)),
             None => native_dir.join(format!("{}.rs", stem)),
         };
-        // When the stem matches the group name, collapse the path:
-        // `axle/concurrent/concurrent.axle` is the umbrella module
-        // for the `concurrent` group, reachable as `std/concurrent`.
-        // Sub-modules in the same group (e.g. `axle/io/path.axle`)
-        // keep the full `std/<group>/<stem>` spelling.
-        let module_path = match group {
-            Some(g) if g == stem => format!("std/{}", g),
-            Some(g) => format!("std/{}/{}", g, stem),
-            None => format!("std/{}", stem),
-        };
+        // When the stem repeats its immediate dir, collapse it:
+        // `axle/concurrent/concurrent.axle` is the umbrella module for
+        // the `concurrent` group, reachable as `std/concurrent`.
+        let mut segments = dirs;
+        if segments.last().map(String::as_str) != Some(stem) {
+            segments.push(stem.to_string());
+        }
+        let module_path = format!("std/{}", segments.join("/"));
         out.push(ModuleSource {
             module_path,
             axle_file: path,

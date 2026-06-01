@@ -298,7 +298,7 @@ capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
 - `Thread.start(runnable)` + `ThreadPoolExecutor.execute(task)`
   (today UOE because the Runnable callback ABI is missing)
 
-### 3.6 Cross-module stdlib `use` at build time (RESOLVED) + remaining stem collision
+### 3.6 Cross-module stdlib `use` at build time (RESOLVED)
 
 A stdlib `.axle` module can now `use` another stdlib module's free
 function / `@link_name` binding and have it resolve to a real call at
@@ -318,15 +318,30 @@ hardcoded `@link_name("__axle_stdlib_text_*")` cross-module hacks are
 gone. Only runtime symbols (`axle_panic_msg`) and `string`-typed
 `strlen`/`memmove` (signatures mem doesn't expose) stay inline.
 
-**Remaining sub-issue — module-stem collision.** The libm dedup in
-`numeric/math.axle` is still blocked: `ffi/libc/math.axle` and
-`numeric/math.axle` both have stem `math`, and import resolution keys on
-the stem, so `use std::ffi::libc::math::libm_sqrt` from numeric/math
-conflates the two modules and re-declares numeric/math's own `pow`/`sqrt`
-(`E0003 Duplicate declaration`). Fix options: rename the binding module
-(`ffi/libc/math.axle` → `libm.axle`, stem `libm`) and update the user
-import path, or make resolution key on the full module path rather than
-the stem. Until then `numeric/math.axle` keeps its inline `__libm_*`.
+**libm dedup — resolved.** Two independent fixes were needed:
+
+- *Own module, distinct from libc.* Stdlib FFI mangling keys on the
+  module **stem** (last path segment), so stems must be globally
+  unique. The libm bindings previously shared the stem `math` with
+  `numeric/math.axle`. They now live at `axle/ffi/libm.axle` — libm is
+  a separate library from libc, so it is a sibling of `std/ffi/libc`,
+  not nested under it. The bindings dropped their `libm_` prefix
+  (the `libm::` namespace already qualifies), so `numeric/math` reads
+  `use std::ffi::libm;` + `libm::sqrt(...)`.
+- *FFI symbol no longer pollutes the user namespace.*
+  `free_function::synthesize` used to register an imported binding
+  under BOTH its import name and its final FFI symbol in
+  `functions_by_name`. For a `@link_name` binding that symbol is a
+  bare libc name (`libm_sqrt` → `"sqrt"`), which collided with
+  `numeric/math`'s own `fn sqrt` (`E0003`). The FFI-symbol dedup now
+  lives in a dedicated `IdTable::synth_ffi_symbols` map, separate from
+  the user-callable namespace.
+
+`numeric/math.axle` now consumes the `libm_*` bindings through a
+cross-module `use` instead of re-declaring inline `__libm_*` externs.
+Verified end-to-end: `cargo build -p axle_stdlib` is green and a
+program calling `Math.sqrt`/`cbrt`/`tanh` plus a direct
+`libm_sqrt` import compiles, links and runs (exit 0).
 
 ### 3.7 Pure-Axle (regular/heap) stdlib classes
 
@@ -432,19 +447,24 @@ retained.
 
 ## 5. Sema work
 
-### 5.1 Module-qualified import access
+### 5.1 Module-qualified import access (RESOLVED)
 
-`use std::math; math::sqrt(2.0)` is rejected — sema only handles
-`use std::math::sqrt;` (item-by-item). Two paths:
+`use std::numeric::math; math::sqrt(2.0)` works: a module-form `use`
+registers a namespace alias (`IdTable::module_aliases`) and
+pre-synthesises every reachable free function under a qualified key
+(`synthesize_module_namespace`), which the call site resolves by
+flattening the `ScopedPath` chain. Both the leaf alias
+(`use std::ffi::libm;` → `libm::sqrt(...)`) and a parent prefix
+covering several sub-modules (`use std::ffi::libc;` →
+`libc::mem::libc_malloc(...)`) resolve.
 
-1. Surface a real namespace binding when `use <module-path>;`
-   appears without a trailing item, walk module exports for
-   `<alias>::name`.
-2. Reject the module-form `use` at parse time with a diagnostic
-   pointing the user to the item form.
-
-Pick (1) for ergonomics; `mod_path` constants in
-`axle_common::abi` already carry the per-module name.
+The gap that made `use std::ffi::libm;` *look* unsupported was a
+module-path bug: `build.rs::walk_axle_dir` derived the path from the
+**immediate parent dir only**, dropping every grandparent dir, so a
+nested module's written path matched nothing. The path is now the
+full relative dir chain under `axle/` (`axle/ffi/libm.axle` →
+`std/ffi/libm`), so the written namespace resolves. FFI mangling is
+unaffected (it keys on the stem alone).
 
 ### 5.2 `string` + `null` diagnostic polish
 

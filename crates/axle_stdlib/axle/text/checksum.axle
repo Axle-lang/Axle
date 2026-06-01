@@ -1,57 +1,65 @@
-// std/checksum — non-cryptographic data integrity checks.
-//
-// CRC32 follows the IEEE 802.3 polynomial (same as zlib / gzip).
-// Adler-32 is RFC 1950 (zlib's other hash). Both are streaming-
-// friendly : pass the previous result as the seed to extend an
-// existing checksum without re-hashing.
-//
-// Use `std/hashing` for HashMap keys; `std/crypto` for
-// security-relevant integrity. These are for "did the file arrive
-// intact" / "is the cache stale" checks.
-//
-// Implemented in pure Axle.
+/**
+ * std/checksum — non-cryptographic data integrity checks.
+ *
+ * CRC32 follows the IEEE 802.3 polynomial (same as zlib / gzip).
+ * Adler-32 is RFC 1950 (zlib's other hash). Both are streaming-
+ * friendly : pass the previous result as the seed to extend an
+ * existing checksum without re-hashing.
+ *
+ * Use `std/hashing` for HashMap keys; `std/crypto` for
+ * security-relevant integrity. These are for "did the file arrive
+ * intact" / "is the cache stale" checks.
+ *
+ * Implemented in pure Axle.
+ */
 
-// `__stringLength` / `__stringByteAt` are defined in `text/text.axle`
-// and exposed here by their canonical FFI symbol via `@link_name`.
+/**
+ * `__stringLength` / `__stringByteAt` are defined in `text/text.axle`
+ * and exposed here by their canonical FFI symbol via `@link_name`.
+ */
 @link_name("__axle_stdlib_text___stringLength")
 native fn __stringLength(s : string) : i32;
 
 @link_name("__axle_stdlib_text___stringByteAt")
 native fn __stringByteAt(s : string, i : i64) : i32;
 
-// IEEE 802.3 CRC32 polynomial, reflected form.
-//   POLY = 0xedb88320, mask    = 0xffffffff
-// Table-less inner loop : 8 polynomial divisions per byte. Slower
-// than the 256-entry lookup the Rust impl used, but the algorithm
-// is exact ; the table can come back once Axle gets module-level
-// const arrays.
+/**
+ * IEEE 802.3 CRC32 polynomial, reflected form.
+ *   POLY = 0xedb88320, mask    = 0xffffffff
+ * Table-less inner loop : 8 polynomial divisions per byte. Slower
+ * than the 256-entry lookup the Rust impl used, but the algorithm
+ * is exact ; the table can come back once Axle gets module-level
+ * const arrays.
+ */
 fn crc32Update(seed : i64, data : string) : i64 {
-    let mask : i64 = 4294967295;          // 0xffffffff
-    let poly : i64 = 3988292384;          // 0xedb88320
-    let c : i64 = (seed ^ mask) & mask;   // !seed in u32
-    let n : i32 = __stringLength(data);
-    for (i of 0..n) {
-        let b : i64 = __stringByteAt(data, i as i64) as i64;
-        c = c ^ b;
+    let mask : i64 = 4294967295;            // 0xffffffff
+    let poly : i64 = 3988292384;            // 0xedb88320
+    let crc : i64 = (seed ^ mask) & mask;   // !seed in u32
+    let length : i32 = __stringLength(data);
+    for (i of 0..length) {
+        let byte : i64 = __stringByteAt(data, i as i64) as i64;
+        crc = crc ^ byte;
         for (k of 0..8) {
-            let lsb : i64 = c & 1;
-            c = (c >> 1) & mask;
+            let lsb : i64 = crc & 1;
+            crc = (crc >> 1) & mask;
             if (lsb != 0) {
-                c = c ^ poly;
+                crc = crc ^ poly;
             }
         }
     }
-    return (c ^ mask) & mask;
+    return (crc ^ mask) & mask;
 }
 
 fn crc32(data : string) : i64 {
     return crc32Update(0, data);
 }
 
-// Adler-32 (RFC 1950).
-//   a = 1, b = 0  initially.
-//   per byte : a = (a + byte) % MOD ; b = (b + a) % MOD.
-//   result   = (b << 16) | a.
+/**
+ * Adler-32 (RFC 1950).
+ *   a = 1, b = 0  initially.
+ *   per byte : a = (a + byte) % MOD ; b = (b + a) % MOD.
+ *   result   = (b << 16) | a.
+ */
 fn adler32Update(seed : i64, data : string) : i64 {
     let modAdler : i64 = 65521;
     let a : i64 = 0;
@@ -63,8 +71,8 @@ fn adler32Update(seed : i64, data : string) : i64 {
         a = seed & 65535;
         b = (seed >> 16) & 65535;
     }
-    let n : i32 = __stringLength(data);
-    for (i of 0..n) {
+    let length : i32 = __stringLength(data);
+    for (i of 0..length) {
         let byte : i64 = __stringByteAt(data, i as i64) as i64;
         a = (a + byte) % modAdler;
         b = (b + a) % modAdler;

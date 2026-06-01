@@ -1,92 +1,104 @@
-// std/hashing — non-cryptographic hashes for HashMap-style use.
-//
-// All hash functions below are pure Axle. Byte iteration goes
-// through the `__string_byte_at` / `__string_byte_len` compiler
-// builtins (`crates/axle_codegen/.../builtins/strings.rs`), which
-// lower to inline `gep i8 + load i8` and an open-coded strlen
-// loop with no FFI hop. Reserved-prefix names so user code can't
-// reach them by bare name — `s.byteAt(i)` / `s.length()` stay on
-// their FFI shims because those carry codepoint-aware semantics
-// (UTF-8 counting, bounds-checked -1 on OOB) the inline lowering
-// doesn't reproduce; the byte-level form here is specifically for
-// hash hot loops where every byte counts and the iteration bound
-// already enforces validity.
+/**
+ * std/hashing — non-cryptographic hashes for HashMap-style use.
+ *
+ * All hash functions below are pure Axle. Byte iteration goes
+ * through the `__string_byte_at` / `__string_byte_len` compiler
+ * builtins (`crates/axle_codegen/.../builtins/strings.rs`), which
+ * lower to inline `gep i8 + load i8` and an open-coded strlen
+ * loop with no FFI hop. Reserved-prefix names so user code can't
+ * reach them by bare name — `s.byteAt(i)` / `s.length()` stay on
+ * their FFI shims because those carry codepoint-aware semantics
+ * (UTF-8 counting, bounds-checked -1 on OOB) the inline lowering
+ * doesn't reproduce; the byte-level form here is specifically for
+ * hash hot loops where every byte counts and the iteration bound
+ * already enforces validity.
+ */
 
-// FNV-1a 64-bit hash. Constants from the RFC draft :
-//   offset = 14695981039346656037 = 0xcbf29ce484222325
-//   prime  = 1099511628211          = 0x100000001b3
-//
-// Signed-`i64` multiplication wraps modulo 2^64, so the bit pattern
-// of `h` is byte-for-byte identical to the canonical u64 FNV-1a
-// state.
+/**
+ * FNV-1a 64-bit hash. Constants from the RFC draft :
+ *   offset = 14695981039346656037 = 0xcbf29ce484222325
+ *   prime  = 1099511628211          = 0x100000001b3
+ *
+ * Signed-`i64` multiplication wraps modulo 2^64, so the bit pattern
+ * of `h` is byte-for-byte identical to the canonical u64 FNV-1a
+ * state.
+ */
 fn fnv1aBytes(s : string) : i64 {
     let h : i64 = -3750763034362895579;   // 0xcbf29ce484222325 as signed i64
-    let n : i64 = __string_byte_len(s);
+    let length : i64 = __string_byte_len(s);
     let i : i64 = 0;
-    while (i < n) {
-        let b : i64 = __string_byte_at(s, i) as i64;
-        h = h ^ b;
+    while (i < length) {
+        let byte : i64 = __string_byte_at(s, i) as i64;
+        h = h ^ byte;
         h = h * 1099511628211;            // 0x100000001b3
         i = i + 1;
     }
     return h;
 }
 
-// djb2 — Daniel J. Bernstein's hash. Seed 5381, multiplier 33.
+/**
+ * djb2 — Daniel J. Bernstein's hash. Seed 5381, multiplier 33.
+ */
 fn djb2Bytes(s : string) : i64 {
     let h : i64 = 5381;
-    let n : i64 = __string_byte_len(s);
+    let length : i64 = __string_byte_len(s);
     let i : i64 = 0;
-    while (i < n) {
-        let b : i64 = __string_byte_at(s, i) as i64;
-        h = h * 33 + b;
+    while (i < length) {
+        let byte : i64 = __string_byte_at(s, i) as i64;
+        h = h * 33 + byte;
         i = i + 1;
     }
     return h;
 }
 
-// Boost's hash_combine — mixes two `i64` hashes into one.
-//   h = a ^ (b + 0x9e3779b9 + (a << 6) + (a >> 2))
+/**
+ * Boost's hash_combine — mixes two `i64` hashes into one.
+ *   h = a ^ (b + 0x9e3779b9 + (a << 6) + (a >> 2))
+ */
 fn hashCombine(a : i64, b : i64) : i64 {
     return a ^ (b + 2654435769 + (a << 6) + (a >> 2));
 }
 
-// SwissTable's `HashMap<string, V>` hash backend — FNV-1a mixed
-// with the process-random `@axle_hash_seed` (also used by the
-// inline SplitMix64 over integer keys). HashDoS-safe : the seed is
-// drawn once at `main` prologue and never observable to a remote
-// attacker, and the FNV mix is non-trivial to invert.
-//
-// Routed from `hash_key(string)` in `axle_codegen::builtins::hash`.
+/**
+ * SwissTable's `HashMap<string, V>` hash backend — FNV-1a mixed
+ * with the process-random `@axle_hash_seed` (also used by the
+ * inline SplitMix64 over integer keys). HashDoS-safe : the seed is
+ * drawn once at `main` prologue and never observable to a remote
+ * attacker, and the FNV mix is non-trivial to invert.
+ *
+ * Routed from `hash_key(string)` in `axle_codegen::builtins::hash`.
+ */
 fn hashStringSeeded(s : string, seed : i64) : i64 {
     let h : i64 = -3750763034362895579 ^ seed;
-    let n : i64 = __string_byte_len(s);
+    let length : i64 = __string_byte_len(s);
     let i : i64 = 0;
-    while (i < n) {
-        let b : i64 = __string_byte_at(s, i) as i64;
-        h = h ^ b;
+    while (i < length) {
+        let byte : i64 = __string_byte_at(s, i) as i64;
+        h = h ^ byte;
         h = h * 1099511628211;
         i = i + 1;
     }
     return h;
 }
 
-// Deterministic public hash entry-points. `hashString(s)` is the
-// seed-0 FNV-1a (stable across runs — usable as a content-hash by
-// callers like `strmap_intensive`). `hashI64(v)` is SplitMix64
-// with seed 0 (the same mix `axle_codegen::builtins::hash` inlines
-// at `HashMap<i64, V>` sites, exposed here for explicit calls).
-//
-// ── HashDoS warning ────────────────────────────────────────────
-// Seed = 0 means the digest is FULLY PREDICTABLE. Safe for content
-// hashing (checksums, dedup, content-addressed caches) but UNSAFE
-// for hashing untrusted key material into a flat table — an
-// attacker can pre-compute colliding inputs and drive the table
-// into O(n²). The `HashMap<string, V>` backend uses the seeded
-// variant (`hash_key` builtin routes through `hashStringSeeded`
-// with `@axle_hash_seed`) and is HashDoS-safe ; user code that
-// hand-rolls a hash table on top of this entry point must wrap it
-// with its own seed.
+/**
+ * Deterministic public hash entry-points. `hashString(s)` is the
+ * seed-0 FNV-1a (stable across runs — usable as a content-hash by
+ * callers like `strmap_intensive`). `hashI64(v)` is SplitMix64
+ * with seed 0 (the same mix `axle_codegen::builtins::hash` inlines
+ * at `HashMap<i64, V>` sites, exposed here for explicit calls).
+ *
+ * ── HashDoS warning ────────────────────────────────────────────
+ * Seed = 0 means the digest is FULLY PREDICTABLE. Safe for content
+ * hashing (checksums, dedup, content-addressed caches) but UNSAFE
+ * for hashing untrusted key material into a flat table — an
+ * attacker can pre-compute colliding inputs and drive the table
+ * into O(n²). The `HashMap<string, V>` backend uses the seeded
+ * variant (`hash_key` builtin routes through `hashStringSeeded`
+ * with `@axle_hash_seed`) and is HashDoS-safe ; user code that
+ * hand-rolls a hash table on top of this entry point must wrap it
+ * with its own seed.
+ */
 fn hashString(s : string) : i64 {
     return hashStringSeeded(s, 0);
 }

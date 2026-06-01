@@ -92,6 +92,17 @@ pub(crate) struct IdTable {
     /// [`Self::try_insert_type`] — the freeze guard ensures no other
     /// path adds entries after the pre-passes.
     type_ids: HashSet<u32>,
+    /// Dedup index for synthesised cross-module stdlib bindings,
+    /// keyed by the binding's **final FFI symbol** (its
+    /// `@link_name`, or the owner-module mangling). Kept separate
+    /// from `functions_by_name` on purpose: a `@link_name` binding's
+    /// symbol is a bare libc/libm name (`"pow"`, `"sqrt"`) that must
+    /// NOT enter the user-callable namespace — otherwise importing
+    /// libm's `pow` (symbol `"pow"`) would shadow / collide with a
+    /// same-module `fn pow`. Consulted by the free-function
+    /// synthesiser so a symbol reached through several import names
+    /// still maps to a single `FunctionId` (one extern in codegen).
+    synth_ffi_symbols: HashMap<String, FunctionId>,
     /// Flipped by [`Self::freeze`] once the pre-passes have populated all
     /// four maps. The lower pass must not insert new name → id
     /// mappings; the [`Self::insert_function`] / [`Self::insert_type`]
@@ -127,6 +138,21 @@ impl IdTable {
     pub(crate) fn insert_function(&mut self, name: String, id: FunctionId) {
         self.assert_unfrozen(&format!("insert_function({:?})", name));
         self.functions_by_name.insert(name, id);
+    }
+
+    /// Record `ffi_symbol → id` for a synthesised cross-module
+    /// binding, so the same symbol reached through another import
+    /// name reuses this `FunctionId`. Lives in a dedicated map
+    /// (`synth_ffi_symbols`) rather than `functions_by_name` so a
+    /// bare-libc symbol never pollutes the user-callable namespace.
+    pub(crate) fn insert_synth_ffi(&mut self, ffi_symbol: String, id: FunctionId) {
+        self.assert_unfrozen(&format!("insert_synth_ffi({:?})", ffi_symbol));
+        self.synth_ffi_symbols.insert(ffi_symbol, id);
+    }
+
+    /// Look up a previously-synthesised binding by its FFI symbol.
+    pub(crate) fn lookup_synth_ffi(&self, ffi_symbol: &str) -> Option<FunctionId> {
+        self.synth_ffi_symbols.get(ffi_symbol).copied()
     }
 
     /// Insert `name → id` and return `true` when the name was
