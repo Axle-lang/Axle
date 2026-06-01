@@ -17,7 +17,6 @@ mod if_stmt;
 mod jumps;
 mod loops;
 mod match_stmt;
-mod switch;
 mod throw_try;
 
 #[cfg(test)]
@@ -58,7 +57,6 @@ impl Parser {
             Token::While => self.parse_while(None),
             Token::Do => self.parse_do_while(None),
             Token::At => self.parse_annotated_loop_statement(),
-            Token::Switch => self.parse_switch(),
             Token::Match => self.parse_match(),
             Token::Break => {
                 self.advance();

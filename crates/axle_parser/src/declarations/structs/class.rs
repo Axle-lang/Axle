@@ -22,6 +22,24 @@ impl Parser {
 
         let interfaces = self.parse_implements_list_as_types()?;
 
+        let members = self.parse_class_body()?;
+
+        Ok(DeclarationKind::Class(ClassDecl {
+            name,
+            is_abstract,
+            base_class,
+            interfaces,
+            members,
+            generic_params,
+            is_exception: false,
+        }))
+    }
+
+    /// Parse a brace-delimited class body — fields, methods, and an
+    /// explicit `constructor` — and return its members. Shared by
+    /// `parse_class_decl` and `parse_exception_decl` so an `exception`
+    /// body is parsed exactly like a `class` body.
+    pub(crate) fn parse_class_body(&mut self) -> Result<Vec<ClassMember>, ParseError> {
         self.expect(Token::LBrace)?;
         let mut members = vec![];
 
@@ -47,16 +65,9 @@ impl Parser {
         }
 
         self.expect(Token::RBrace)?;
-
-        Ok(DeclarationKind::Class(ClassDecl {
-            name,
-            is_abstract,
-            base_class,
-            interfaces,
-            members,
-            generic_params,
-        }))
+        Ok(members)
     }
+
     /// Parse a struct/class field: [visibility] [const] [volatile] name : type
     /// Shared by struct fields (with annotations) and class fields (without).
     pub(crate) fn parse_struct_field(
@@ -64,7 +75,7 @@ impl Parser {
         annotations: Vec<Annotation>,
     ) -> Result<StructField, ParseError> {
         let field_start = self.current_span();
-        let (visibility, mutability, is_volatile) = self.parse_field_modifiers();
+        let mods = self.parse_field_modifiers();
 
         // Official syntax: "name : type" (kept distinct from a future type-first form).
         let field_name = self.expect_identifier()?;
@@ -83,10 +94,11 @@ impl Parser {
             name: field_name,
             field_type,
             annotations,
-            visibility,
+            visibility: mods.visibility,
             is_shared: false,
-            mutability,
-            is_volatile,
+            mutability: mods.mutability,
+            is_volatile: mods.is_volatile,
+            is_readonly: mods.is_readonly,
             span: field_start,
         })
     }
@@ -96,36 +108,15 @@ impl Parser {
         self.parse_struct_field(vec![])
     }
 
+    /// Parse `constructor(params) { body }`. A base constructor is
+    /// invoked from inside the body with a `super(args);` statement (the
+    /// first statement of a derived constructor), never as an initializer.
     pub(crate) fn parse_constructor(&mut self) -> Result<ConstructorDecl, ParseError> {
         self.expect(Token::Constructor)?;
         self.expect(Token::LParen)?;
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
-
-        let super_args = if self.match_token(&Token::Colon) {
-            self.expect_identifier_value("super")?;
-            self.expect(Token::LParen)?;
-            let mut args = vec![];
-            if !self.check(&Token::RParen) {
-                loop {
-                    args.push(self.parse_expression()?);
-                    if !self.match_token(&Token::Comma) {
-                        break;
-                    }
-                }
-            }
-            self.expect(Token::RParen)?;
-            Some(args)
-        } else {
-            None
-        };
-
         let body = self.parse_block()?;
-
-        Ok(ConstructorDecl {
-            params,
-            body,
-            super_args,
-        })
+        Ok(ConstructorDecl { params, body })
     }
 }

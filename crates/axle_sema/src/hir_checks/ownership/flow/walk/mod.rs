@@ -1,5 +1,5 @@
 //! Recursive walker — drives the lattice through statements and
-//! expressions. Branch joins (`if` / `Switch` / `Ternary`) clone
+//! expressions. Branch joins (`if` / `Ternary`) clone
 //! the state per arm and `meet` the results; loop bodies iterate
 //! to fixpoint with a hard cap of 8 turns.
 //!

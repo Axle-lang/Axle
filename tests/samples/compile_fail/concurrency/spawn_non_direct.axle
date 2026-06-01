@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0713
+// `spawn` requires a direct function call, method call, or `new T(...)`
+// constructor. A SIMD vector builtin (`f64x4.splat`) is not a direct
+// schedulable target.
+
+fn main() : i32 {
+    let _f : Future<f64x4> = spawn f64x4.splat(1.0);
+    return 0;
+}

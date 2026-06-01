@@ -1,7 +1,7 @@
 //! Stamp `HirParameter.abi_attrs` for every function parameter.
 //!
-//! The rule was previously open-coded in
-//! `axle_codegen::hir_codegen::optimization::param_attrs::nullness`:
+//! Codegen reads the stamped attributes rather than deriving nullness
+//! from each parameter type. The rule:
 //!
 //! - `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` /
 //!   `ArenaRef<T>` lower to LLVM pointers that Axle's ownership

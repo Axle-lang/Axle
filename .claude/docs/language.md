@@ -6,7 +6,7 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 
 - **Strict static typing.** All types explicit on signatures and fields. No inference at the declaration site.
 - **Manual memory with help.** Two ownership prefixes (`own`, `mut`, default = borrow) on params, plus the `Shared<T>` type for refcounted pointers + automatic escape analysis. No GC.
-- **Hybrid error model.** `throws` for expected errors (Java-style checked + unchecked), `panic` for bugs, future `Result<T, E>` for composability.
+- **Hybrid error model.** `throws` for expected errors (Java-style checked + unchecked), `panic` for bugs. `Result<T, E>` / `Option<T>` for composability are **spec only — not implemented** (no such types are synthesised by sema today).
 
 ## Identity
 
@@ -22,12 +22,12 @@ Consolidated spec of what the user writes. Source of truth for syntax and observ
 ## Canonical declaration order
 
 ```
-[visibility] [static] [final] [volatile] [async] name : Type [= value]
+[visibility] [static] [readonly] [volatile] [async] name : Type [= value]
 ```
 
 Example:
 ```axle
-public static final MAX_SIZE : i32 = 1024;
+public static readonly MAX_SIZE : i32 = 1024;
 private counter : i64 = 0;
 ```
 
@@ -38,18 +38,33 @@ private counter : i64 = 0;
 - `f32`, `f64`
 - `bool`, `char`, `string`
 
+### Numeric conversions (`as`)
+`x as T` converts between numeric types: integer widen / narrow,
+int→float, and float widen / narrow. **A float→int conversion via `as`
+is rejected** (E0001) — it is lossy and its rounding / out-of-range
+behaviour must be named. Use an explicit conversion instead:
+`Math::round(x)` (nearest), `Math::truncToInt(x)` (toward zero),
+`Math::floorToInt(x)`, or `Math::ceilToInt(x)`. These return `i64` and
+are **total**: an out-of-range value saturates to the `i64` bound and
+`NaN` maps to `0` (the conversion lowers through the saturating
+`llvm.fptosi.sat` intrinsic — the single sanctioned float→int site).
+
+Division by zero is an **error**, never an `±Inf` / `NaN` producer:
+a literal `x / 0` / `x / 0.0` is rejected at compile time (E0019), and
+a non-literal divisor that turns out to be zero traps at runtime (both
+integer and float) instead of diverging.
+
 ### Opt-in nullable (non-primitive)
 - `T?` (with flow-sensitive narrowing — see [`sema/typing/nullable-narrowing.md`](sema/typing/nullable-narrowing.md))
 
 ### Composite
-- `T[N]` — fixed-size array
+- `T[N]` — fixed-size array. Indexing is **runtime bounds-checked** when sema cannot prove the index in range: codegen emits one unsigned compare (`icmp uge idx, N`) that traps on an out-of-bounds access. When sema proves the index is always in range, the guard is elided and the access costs nothing. `T[]` dynamic / heap arrays are also bounds-checked: the buffer carries a `[ capacity | length ]` header and an unprovable index traps via a runtime length-compare (`axle_panic_oob`); a constant-count buffer checks against its compile-time size.
 - `T[]` — dynamic array
 - `(T, U)` — tuples (with `tuple.0` / `tuple.1` access)
 - `a..b` / `a..=b` — ranges (gated as first-class type)
 - `Future<T>` — thread handle
-- `fn(T) -> R` — fn pointer type
 
-### Generic (PARTIAL — Phase 3 mono shipped for collections)
+### Generic (PARTIAL — monomorphisation shipped for stdlib collections)
 - `T<U>` instantiation
 - Mono dims i32 / i64 / f64 / string (user classes collapse to i32)
 
@@ -64,7 +79,7 @@ private counter : i64 = 0;
 | `private` | File-private |
 | `protected` | Subclass-visible |
 | `static` | Class-level (not instance) |
-| `final` | Not overridable / not re-assignable |
+| `readonly` | Read-only field — assignable only inside the owning class's constructor (on `this`); any other write is **E0004**. |
 | `const` | Immutable binding — sema rejects every write through it (E0004). See [Variable declarations](#variable-declarations). |
 | `volatile` | (PARTIAL — not observed by codegen) |
 | `atomic` | (SPEC) |
@@ -130,6 +145,7 @@ fn name(p1 : T1, p2 : T2 = default) : R throws Exc1, Exc2 {
 - `throws` clause for checked exceptions
 - Ownership prefixes on params: `mut name: T` (mutable borrow), `own name: T` (move/consume), nothing (read-only borrow)
 - Refcounted handles use the `Shared<T>` type (not a prefix): `fn f(x: Shared<Cell>)`
+- `inline fn name() : T { … }` requests inlining — a hint codegen honours for small hot functions
 
 ## Classes
 
@@ -183,8 +199,13 @@ match x {
 }
 ```
 
-- Literals, ranges, wildcards, guards
-- Not yet: destructuring (struct patterns, tuple patterns) — gated on enums-with-data
+Supported patterns: integer / bool / char literals, ranges (`1..10`,
+`1..=10`), wildcard `_`, variable bindings, guards (`n when n > 100`),
+or-patterns (`a | b`), and struct destructuring (`Point { x: 0, y: _ }`).
+
+Not yet implemented (sema rejects with a diagnostic): tuple patterns,
+enum-data variant patterns (`Some(value)`), string / float literal
+patterns, and a binding inside an or-pattern branch.
 
 ## Control flow
 
@@ -209,18 +230,82 @@ Multiple defers in the same function fire in LIFO order (last registered → fir
 
 ## Exceptions
 
+Exception types are declared with the `exception` keyword, using the **same
+grammar as a class** — fields, a `constructor`, and methods in the body. An
+exception implicitly `extends Exception`, so it inherits `message : string`;
+declare only the fields it adds. An optional `extends` targets another
+exception type:
+
 ```axle
-fn process(path : string) : void throws IOException {
-    let f = openFile(path);          // throws IOException
-    defer f.close();
-    let content = f.readAll();
-    process(content);
+exception NotFound {
+    path : string,                       // own field; `message` is inherited
+    constructor(path : string) {
+        super("not found: " + path);     // forward the message to Exception
+        this.path = path;
+    }
+}
+exception BadInput extends RuntimeException {   // subclass another exception
+    constructor(message : string) { super(message); }
+}
+exception Timeout {
+    ms : i64,
+    constructor(message : string, ms : i64) {
+        super(message);
+        this.ms = ms;
+    }
+    fn seconds() : i64 { return this.ms / 1000; }
 }
 ```
 
-Hierarchy: `Throwable` → `Exception` / `Error`. `Exception` → `RuntimeException` (unchecked) / `IOException` / `ParseException` / `InterruptedException` / `TimeoutException` (checked).
+`exception X` desugars to a class deriving `Exception` (or the explicit
+`extends` target). A plain `class` may **not** extend `Exception` or any of its
+subclasses — sema rejects it (E0001) and points at the `exception` form. A
+derived constructor forwards to its base with a `super(...)` statement.
 
-See [`memory/ownership/keywords.md`](memory/ownership/keywords.md) for ownership rules around throw paths.
+**Throwing.** In throw position, a call on an exception type constructs and
+throws it — there is no `new` (`throw new X()` is rejected, E0001):
+
+```axle
+fn lookup(path : string) : i32 throws NotFound {
+    if (path == "") {
+        throw NotFound(path);          // construct + throw, no `new`
+    }
+    return 0;
+}
+```
+
+`throw e` also rethrows an existing exception value. A body that throws a
+**checked** type must either list it in `throws` or catch it (E0005); the
+`RuntimeException` family is unchecked.
+
+**Catching.** The binding is name-first (`catch e : Type`, like `let x : T`),
+never the C-style `catch (Type e)`. A clause may union several types with `|`,
+and a `finally` block runs on every exit path (normal, caught, rethrown, or an
+early `return` / `break` / `continue`):
+
+```axle
+try {
+    risky();
+} catch e : FileNotFoundException {
+    recover();
+} catch e : IOException | ParseException {   // multi-catch — bound var typed as the common base
+    log(e.message);
+} finally {
+    cleanup();                               // always runs
+}
+```
+
+`catch e : Base` matches `Base` **and every transitive subclass** — so
+`catch e : Exception` catches everything, and `catch e : IOException` catches
+`FileNotFoundException` / `EOFException`. A throw inside a called function
+propagates up and is caught by an enclosing `try` in the caller.
+
+Hierarchy: `Throwable` → `Exception` / `Error`. `Exception` → `RuntimeException`
+(unchecked) / `IOException` / `ParseException` / `InterruptedException` /
+`TimeoutException` (checked). See [`runtime/lang.md`](runtime/lang.md) +
+[`stdlib/lang.md`](stdlib/lang.md) for the full cascade, and
+[`memory/ownership/keywords.md`](memory/ownership/keywords.md) for ownership
+rules around throw paths.
 
 ## Concurrency
 
@@ -233,13 +318,23 @@ let r2 = await f2;
 
 Real OS threads (not async state-machine). See [`codegen/lowering/concurrency.md`](codegen/lowering/concurrency.md).
 
-## Lambdas — SPEC ONLY
+## Parsed but not implemented
 
-```axle
-let add = (x : i32, y : i32) => x + y;  // STATUS: E0700 rejected today
-```
+Several constructs parse and type-check, then sema rejects them with a
+spanned error because codegen has no lowering for them yet:
 
-Gated on closure conversion + dispatch ABI. See [`.claude/roadmap/remaining.md`](../roadmap/remaining.md).
+| Construct | Example | Error |
+|---|---|---|
+| Lambda / closure | `let add = (x : i32, y : i32) => x + y;` | E0700 |
+| `async { … }` expression block | `let f = async { compute() };` | E0701 |
+| Try-with-resources | `try (let f = open(p)) { … }` | E0703 |
+| `unset(x)` | `unset(handle);` | E0704 |
+| Nested type declaration (`class` / `struct` in a fn body) | — | E0705 |
+| Top-level global read from a function body | — | E0706 |
+
+Lambdas are gated on closure conversion + dispatch ABI; async blocks on
+the async state-machine lowering. See
+[`.claude/roadmap/remaining.md`](../roadmap/remaining.md).
 
 ## C interop
 

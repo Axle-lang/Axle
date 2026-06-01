@@ -1,14 +1,12 @@
 //! Shared LLVM struct layout used by both sides of a `spawn` site.
 //!
-//! Previously [`super::spawn::pack_args`] called
-//! `cg.context.struct_type(arg_llvm_tys, false)` at the spawn site to
-//! materialise the heap args struct, and [`super::thunk::unpack_args`]
-//! called the *same* expression independently inside the thunk to
-//! GEP each field back out. Correctness depended on both call sites
-//! seeing the same `arg_llvm_tys` slice — a coupling no type
-//! captured. Threading both call sites through a single
-//! [`SpawnArgsLayout`] makes the invariant structural: pack + unpack
-//! literally read fields off the same struct value.
+//! Both [`super::spawn::pack_args`] (materialising the heap args
+//! struct at the spawn site) and [`super::thunk::unpack_args`]
+//! (GEP-ing each field back out inside the thunk) must agree on the
+//! struct layout. Threading both through a single [`SpawnArgsLayout`]
+//! makes that invariant structural: pack + unpack read fields off the
+//! same struct value rather than each rebuilding it from a shared
+//! `arg_llvm_tys` slice that no type captured.
 
 use inkwell::context::Context;
 use inkwell::types::{BasicTypeEnum, StructType};

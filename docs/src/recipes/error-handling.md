@@ -33,12 +33,52 @@ Exception
 All exception classes live in `std/lang` and are auto-imported —
 no `use` required.
 
+## Declaring an exception
+
+Declare your own with the `exception` keyword. The body uses the **same
+syntax as a class** — fields, a `constructor`, and methods — and it
+implicitly derives `Exception`, so it is throwable and catchable like any
+built-in:
+
+```axle
+exception NotFound {
+    code: i32,
+    path: string,
+    constructor(message: string, code: i32, path: string) {
+        super(message);          // forward to Exception (carries `message`)
+        this.code = code;
+        this.path = path;
+    }
+}
+```
+
+Add `extends` to subclass another exception. A derived constructor calls
+the base constructor with a `super(...)` statement — the first statement
+of the body — then sets its own fields:
+
+```axle
+exception AppError {
+    constructor(message: string) {
+        super(message);          // forward to Exception (carries `message`)
+    }
+}
+
+exception ConfigError extends AppError {
+    line: i32,
+    constructor(line: i32, message: string) {
+        super(message);          // forward to AppError's constructor
+        this.line = line;        // then set our own field
+    }
+    fn isFatal() : boolean { return this.line > 100; }
+}
+```
+
 ## Throwing
 
 ```axle
 fn divide(a : i32, b : i32) : i32 throws ArithmeticException {
     if (b == 0) {
-        throw new ArithmeticException("division by zero");
+        throw ArithmeticException("division by zero");
     }
     return a / b;
 }
@@ -47,6 +87,9 @@ fn divide(a : i32, b : i32) : i32 throws ArithmeticException {
 The `throws` clause is **required** : the compiler rejects any
 `throw` inside a body whose signature doesn't list a compatible
 type.
+
+There is no `new` in throw position — `throw X(args)` constructs and
+throws the exception in one step.
 
 ## Propagating
 
@@ -65,7 +108,7 @@ call needs no further annotation.
 fn safe(a : i32, b : i32) : i32 {
     try {
         return divide(a, b);
-    } catch (ArithmeticException e) {
+    } catch e : ArithmeticException {
         return 0;                               // sentinel for "could not"
     }
 }
@@ -84,12 +127,12 @@ fn loadAndParse(path : string) : Config {
     try {
         let text : string = readFile(path);
         return parseConfig(text);
-    } catch (FileNotFoundException e) {
+    } catch e : FileNotFoundException {
         return Config.defaults();
-    } catch (IOException e) {                    // catches every IOException not yet caught
+    } catch e : IOException {                    // catches every IOException not yet caught
         logWarning("io error: " + e.message);
         return Config.defaults();
-    } catch (ParseException e) {
+    } catch e : ParseException {
         logWarning("parse error: " + e.message);
         return Config.defaults();
     }
@@ -99,6 +142,50 @@ fn loadAndParse(path : string) : Config {
 Putting `IOException` before `FileNotFoundException` would shadow
 the more specific clause — the compiler accepts it but it's
 useless code.
+
+## Multi-catch
+
+When several types share one handler, list them with `|` in a single
+clause :
+
+```axle
+try {
+    risky();
+} catch e : FileNotFoundException | ParseException {
+    return Config.defaults();          // one body, two caught types
+}
+```
+
+The bound variable `e` is typed as the nearest common base
+(`Exception`), so only members shared across the caught types are
+accessible on it. Every member must derive from `Exception`.
+
+## `finally`
+
+A `finally` block runs on **every** way out of the `try` — normal
+completion, a caught exception, an uncaught one on its way to an outer
+handler, and an early `return` / `break` / `continue` from inside the
+`try` or a `catch`. Use it for cleanup that must happen no matter how
+the block exits :
+
+```axle
+fn process(path : string) : i32 {
+    let handle : i32 = openResource(path);
+    try {
+        return doWork(handle);                  // the finally still runs first
+    } catch e : IOException {
+        return -1;
+    } finally {
+        closeResource(handle);                  // always runs
+    }
+}
+```
+
+A `try` may carry a `finally` with no `catch` (`try { … } finally { … }`).
+A checked `throw` inside the `finally` itself is **not** caught by the
+same `try`'s `catch` clauses — it must be handled further out. If the
+`finally` exits abruptly (its own `return` / `throw`), that supersedes
+whatever the `try` / `catch` was doing.
 
 ## Cleanup with `defer`
 
@@ -163,33 +250,38 @@ fn loop() : void throws IOException {
 
 ## Throwing your own exceptions
 
-User code can subclass any exception in `std/lang` :
+Declare one with `exception`, optionally subclassing any exception in
+`std/lang` via `extends` :
 
 ```axle
-class ConfigParseException extends ParseException {
-    constructor(line : i32, what : string) {
-        super("config line " + line + ": " + what);
+exception ConfigParseException extends ParseException {
+    line: i32,                       // own field
+    constructor(line: i32, message: string) {
+        super(message);              // `message` lives on Exception — forward it
+        this.line = line;
     }
 }
 
 fn parseConfig(text : string) : Config throws ConfigParseException {
     if (text.isEmpty()) {
-        throw new ConfigParseException(1, "config is empty");
+        throw ConfigParseException(1, "config is empty");
     }
     // …
 }
 ```
 
-The subclass passes its message to the base constructor via
-`super(…)`. The base class stores it in a `message` field
-accessible on any caught exception.
+`message` is inherited from `Exception`, so it is forwarded with `super(message)`
+(never assigned directly or re-declared); `line` is the exception's own field. A plain `class`
+may **not** extend `Exception` — the `exception` form is how exceptions are
+declared. When a base constructor takes arguments, forward to it with a
+`super(…)` statement.
 
 ## Reading exception fields
 
 ```axle
 try {
     risky();
-} catch (Exception e) {
+} catch e : Exception {
     let m : string = e.message;                 // user-supplied text
     log(m);
 }
@@ -211,7 +303,7 @@ cost adds up.
 fn pick(map : HashMap<string, i32>) : i32 {
     try {
         return map.get("alice");
-    } catch (NoSuchElementException e) {
+    } catch e : NoSuchElementException {
         return 0;
     }
 }
@@ -254,8 +346,8 @@ fn loadConfig(path : string) : Config throws ConfigParseException {
     try {
         let text : string = readFile(path);
         return parseConfig(text);
-    } catch (IOException e) {
-        throw new ConfigParseException(0, "io error: " + e.message);
+    } catch e : IOException {
+        throw ConfigParseException(0, "io error: " + e.message);
     }
 }
 ```
@@ -275,7 +367,7 @@ class Pipeline {
 
     fn start() : void throws IllegalStateException {
         if (this.started) {
-            throw new IllegalStateException("pipeline already started");
+            throw IllegalStateException("pipeline already started");
         }
         this.started = true;
     }
@@ -288,9 +380,9 @@ input" :
 ```axle
 fn squareRoot(x : f64) : f64 throws IllegalArgumentException {
     if (x < 0.0) {
-        throw new IllegalArgumentException("squareRoot of negative");
+        throw IllegalArgumentException("squareRoot of negative");
     }
-    return std::numeric::math::sqrt(x);
+    return Math.sqrt(x);
 }
 ```
 
@@ -307,9 +399,9 @@ fn parsedConfig(path : string) : Config {
     let result : Config = Config.defaults();
     try {
         result = parseConfig(readFile(path));
-    } catch (IOException e) {
+    } catch e : IOException {
         // result stays at defaults
-    } catch (ParseException e) {
+    } catch e : ParseException {
         // result stays at defaults
     }
     return result;
@@ -321,21 +413,21 @@ fn parsedConfig(path : string) : Config {
 ### Swallowing without a comment
 
 ```axle
-try { risky(); } catch (Exception e) { }        // silent failure
+try { risky(); } catch e : Exception { }        // silent failure
 ```
 
 If you really mean "ignore", say so :
 
 ```axle
 try { sendOptionalTelemetry(); }
-catch (IOException e) {
+catch e : IOException {
     // Fire-and-forget — telemetry failure is not user-visible.
 }
 ```
 
 ### Catching `Exception` for non-recovery
 
-`catch (Exception e)` is the catch-all root. It silences every
+`catch e : Exception` is the catch-all root. It silences every
 checked exception — including ones future code may add to the
 inner call. Catch the **specific** type unless you're at a request
 boundary that turns any failure into a 500 / error log.

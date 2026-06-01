@@ -15,6 +15,7 @@ fn test_decl_function_simple() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        is_inline: false,
         is_static: false,
         generic_params: vec![],
     };
@@ -53,6 +54,7 @@ fn test_decl_function_with_params() {
         is_synchronized: false,
         is_async: false,
         is_native: false,
+        is_inline: false,
         is_static: false,
         generic_params: vec![],
     };
@@ -115,6 +117,7 @@ fn test_decl_struct_with_fields() {
         is_shared: false,
         mutability: Mutability::Mutable,
         is_volatile: false,
+        is_readonly: false,
         span: Span::new(18, 19),
     };
     let field2 = StructField {
@@ -125,6 +128,7 @@ fn test_decl_struct_with_fields() {
         is_shared: false,
         mutability: Mutability::Mutable,
         is_volatile: false,
+        is_readonly: false,
         span: Span::new(24, 25),
     };
     let struct_decl = StructDecl {
@@ -151,6 +155,7 @@ fn test_decl_class_simple() {
         interfaces: vec![],
         members: vec![],
         generic_params: vec![],
+        is_exception: false,
     };
     let decl = Declaration::new(
         DeclarationKind::Class(class),
@@ -172,6 +177,7 @@ fn test_decl_class_with_base() {
         interfaces: vec![],
         members: vec![],
         generic_params: vec![],
+        is_exception: false,
     };
     let decl = Declaration::new(
         DeclarationKind::Class(class),
@@ -265,24 +271,8 @@ fn test_constructor_decl() {
     let ctor = ConstructorDecl {
         params: vec![],
         body: Block::empty(Span::new(0, 2)),
-        super_args: None,
     };
-    assert!(ctor.super_args.is_none());
-}
-
-#[test]
-fn test_constructor_with_super() {
-    let super_arg = Expression::new(
-        ExpressionKind::IntLiteral(42),
-        Span::new(0, 2),
-        NodeId::new(0),
-    );
-    let ctor = ConstructorDecl {
-        params: vec![],
-        body: Block::empty(Span::new(0, 2)),
-        super_args: Some(vec![super_arg]),
-    };
-    assert!(ctor.super_args.is_some());
+    assert!(ctor.params.is_empty());
 }
 
 #[test]

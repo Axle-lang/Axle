@@ -155,8 +155,8 @@ fn trailing_colon_colon_is_parse_error() {
 
 #[test]
 fn dot_separator_is_parse_error() {
-    // Legacy import uses `/` inside a string, but `.` between segments
-    // is neither accepted by the old grammar nor the new one.
+    // `.` between path segments is not accepted; segments are
+    // separated by `::`.
     let tokens = tokenize("use std.io::println;").expect("tokenize");
     assert!(parse(tokens).is_err(), "`.` between segments must fail");
 }

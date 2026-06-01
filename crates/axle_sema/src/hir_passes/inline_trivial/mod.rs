@@ -27,6 +27,7 @@ mod substitute;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmtKind,
+    NodeIdAllocator,
 };
 
 use substitute::substitute_params;
@@ -54,7 +55,7 @@ pub(super) fn run(program: &mut HirProgram) {
     // Snapshot the program's id counter into a local, walk, then
     // write back. The walk borrows `&mut program.functions` which
     // would prevent simultaneous `&mut program.next_node_id`.
-    let mut next_id = program.next_node_id;
+    let mut ids = program.take_node_id_allocator();
     // Fixpoint loop: a substituted body may itself contain a
     // trivial call (`fn a(x) = b(x); fn b(x) = x + 1`). A single
     // pass replaces `a(3)` with `b(3)` but leaves the inner call
@@ -64,7 +65,7 @@ pub(super) fn run(program: &mut HirProgram) {
     for _ in 0..MAX_ITERATIONS {
         let mut inliner = TrivialInliner {
             bodies: &trivial_bodies,
-            next_node_id: &mut next_id,
+            ids: &mut ids,
             substituted: false,
         };
         for f in &mut program.functions {
@@ -77,7 +78,7 @@ pub(super) fn run(program: &mut HirProgram) {
             break;
         }
     }
-    program.next_node_id = next_id;
+    program.restore_node_id_allocator(ids);
 }
 
 /// Return the lone `return <leaf>` payload when the function body
@@ -103,7 +104,7 @@ fn trivial_return_expr(f: &HirFunction) -> Option<&HirExpr> {
 
 struct TrivialInliner<'a> {
     bodies: &'a std::collections::HashMap<u32, HirExpr>,
-    next_node_id: &'a mut u32,
+    ids: &'a mut NodeIdAllocator,
     /// Set to `true` whenever a `Call` is replaced with an inlined
     /// body. The outer fixpoint loop reads this to decide whether
     /// another iteration could expose more inlinings.
@@ -128,7 +129,7 @@ impl<'a> HirVisitMut for TrivialInliner<'a> {
         // Walk children first so nested calls are inlined bottom-up
         // and the substituted shape is what the outer pass sees.
         walk_hir_expr_mut(self, expr);
-        if try_inline_call(expr, self.bodies, self.next_node_id) {
+        if try_inline_call(expr, self.bodies, self.ids) {
             self.substituted = true;
         }
     }
@@ -141,7 +142,7 @@ impl<'a> HirVisitMut for TrivialInliner<'a> {
 fn try_inline_call(
     expr: &mut HirExpr,
     bodies: &std::collections::HashMap<u32, HirExpr>,
-    next_node_id: &mut u32,
+    ids: &mut NodeIdAllocator,
 ) -> bool {
     let HirExprKind::Call(call) = &expr.kind else {
         return false;
@@ -155,7 +156,7 @@ fn try_inline_call(
     if !call.args.iter().all(is_pure_arg) {
         return false;
     }
-    let inlined = substitute_params(body, &call.args, next_node_id);
+    let inlined = substitute_params(body, &call.args, ids);
     // `substitute_params` → `renumber_in_place` already allocated a
     // fresh `HirNodeId` for the substituted root. Reuse it instead of
     // grabbing yet another id from `next_node_id` (the previous code

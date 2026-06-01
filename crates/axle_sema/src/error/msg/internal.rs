@@ -60,6 +60,20 @@ impl SemanticError {
          operand at codegen prep time. Sema should have rejected it. \
          This is a compiler bug — please report it"
     );
+
+    def_error!(
+        builtin_generic_wrapper_desync(name: &str) = E0001,
+        "internal: `builtin_generic_wrapper` accepted `{name}` but the \
+         resolver has no constructor arm for it; the two lists fell out \
+         of sync. This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        vector_literal_construct_as_method() = E0001,
+        "internal: `LiteralConstruct` reached the vector-method \
+         dispatcher; it has no method form and should only be built by \
+         `try_vector_construct`. This is a compiler bug — please report it"
+    );
 }
 
 /// Per-kind `pre_pass_missing` label formatters — keep the diagnostic

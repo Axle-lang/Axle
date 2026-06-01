@@ -40,6 +40,12 @@ impl<'a> Walker<'a> {
                     }
                     self.module_doc_consumed = true;
                 }
+                Token::Exception => {
+                    if let Some(class) = self.parse_exception() {
+                        module.classes.push(class);
+                    }
+                    self.module_doc_consumed = true;
+                }
                 _ => {
                     // Any other top-level token: consume the
                     // pending doc as module-level (first time) or
@@ -96,6 +102,44 @@ impl<'a> Walker<'a> {
             ..Class::default()
         };
         self.parse_class_body(&mut class);
+        Some(class)
+    }
+
+    /// Parse an `exception Name [extends Base] { body }` declaration.
+    /// An `exception` uses the same grammar as a `class` — fields,
+    /// methods, and a `constructor` live in the body — with an implicit
+    /// `extends Exception` when no explicit base is given. Rendered as a
+    /// class so the reference shows the throwable type, its base, its
+    /// fields and its constructor.
+    fn parse_exception(&mut self) -> Option<Class> {
+        self.idx += 1; // consume `exception`
+        let name = self.consume_identifier()?;
+        let generics = self.consume_generics();
+        let doc = std::mem::take(&mut self.pending_doc);
+
+        // `extends Base` (explicit) or the implicit `Exception` base.
+        let header = if matches!(self.peek_token(), Some(Token::Extends)) {
+            self.idx += 1; // consume `extends`
+            let base = self.consume_identifier().unwrap_or_default();
+            let base_generics = self.consume_generics();
+            format!("extends {base}{base_generics}")
+        } else {
+            "extends Exception".to_string()
+        };
+
+        let mut class = Class {
+            doc,
+            name,
+            generics,
+            header,
+            ..Class::default()
+        };
+        // `{ body }` — fields, methods, and a `constructor`, parsed
+        // exactly like a class body.
+        if matches!(self.peek_token(), Some(Token::LBrace)) {
+            self.idx += 1; // enter the body; parse_class_body runs at depth 1
+            self.parse_class_body(&mut class);
+        }
         Some(class)
     }
 

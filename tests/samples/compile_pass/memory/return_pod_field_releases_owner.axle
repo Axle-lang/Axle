@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 42
+// F3: a function returning a POD field read from an owning `Shared`
+// binding (`return c.n;`) must still release the binding — only the
+// scalar `n` escapes, not the cell. The return value is hoisted into a
+// temp materialised before the refcount decrement, so the read is
+// correct and the cell is released (no leak). Skipping the binding from
+// cleanup because the return "reads" it — the prior behaviour — leaked
+// it on every call. Freeing it before the read would instead corrupt
+// the value, so the hoist order matters.
+class Cell {
+    n: i32,
+    constructor(v: i32) { this.n = v; }
+}
+
+fn getN() : i32 {
+    let c = new shared Cell(42);
+    return c.n;
+}
+
+fn main() : i32 {
+    return getN();
+}

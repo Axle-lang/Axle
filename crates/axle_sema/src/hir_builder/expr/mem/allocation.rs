@@ -12,12 +12,13 @@
 //! the children of the expression are still walked so their type
 //! info propagates.
 
-use super::super::super::ctx::LowerCtx;
-use super::super::super::stdlib_class;
-use super::super::super::types::resolve_type;
-use super::super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::dispatch::calls;
+use crate::hir_builder::stdlib_class;
+use crate::hir_builder::types::resolve_type;
 use axle_ast::expression::FieldInit;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
@@ -257,7 +258,7 @@ fn check_arg_types(ctx: &mut LowerCtx, args: &mut [HirExpr], param_types: &[HirT
             ctx.err(SemanticError::argument_type_mismatch(&exp, &got, arg.span));
             continue;
         }
-        super::super::dispatch::calls::wrap_implicit_widening(arg, pty);
+        calls::wrap_implicit_widening(arg, pty);
     }
 }
 

@@ -1,0 +1,237 @@
+//! Native-FFI throw bridge + the `ExceptionPayload` placeholder.
+//!
+//! Entry: `#[axle_native]` Rust code calls `axle_native_throw(class, msg)`.
+//! Exit: the class id is resolved by name through [`super::registry`], a
+//! thread-local placeholder is populated so the `catch e : X` binding
+//! lands on a non-null pointer with a real `message`, and the pair is
+//! stashed via [`super::slot::__axle_throw`]. Codegen's post-call poll
+//! then dispatches normally.
+
+use std::cell::{RefCell, UnsafeCell};
+use std::ffi::{CStr, CString};
+use std::os::raw::c_char;
+use std::ptr;
+
+use std::sync::OnceLock;
+
+use axle_common::abi::{EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
+
+use super::registry;
+use super::slot::__axle_throw;
+
+/// `true` when `AXLE_VERBOSE` is set. Cached on first throw so the
+/// per-throw path is a single atomic load, not a process-wide
+/// environment-lock acquisition.
+fn verbose_enabled() -> bool {
+    static VERBOSE: OnceLock<bool> = OnceLock::new();
+    *VERBOSE.get_or_init(|| std::env::var_os("AXLE_VERBOSE").is_some())
+}
+
+/// Throw an exception of class `class_name` from native FFI code.
+///
+/// `message` is written into the placeholder's `message` slot — the same
+/// offset a `catch e : X` block's `e.message` GEP reads, since every
+/// exception inherits `message` from `Exception`. When the class is
+/// unknown to the registry the throw uses `NO_CLASS_ID`, so the dispatch
+/// chain skips every user `catch` and the program terminates via
+/// `axle_unhandled_exception`, surfacing the stderr message.
+///
+/// # Safety
+/// Both pointers must be NUL-terminated UTF-8 or `null`.
+#[no_mangle]
+pub unsafe extern "C" fn axle_native_throw(
+    class_name_ptr: *const c_char,
+    message_ptr: *const c_char,
+) {
+    let class_id = if class_name_ptr.is_null() {
+        NO_CLASS_ID
+    } else {
+        match CStr::from_ptr(class_name_ptr).to_str() {
+            Ok(name) => registry::id_for_name(name).unwrap_or_else(|| {
+                // Registry miss: dispatch will skip every user `catch` and
+                // unwind into `axle_unhandled_exception`. Name the
+                // mismatch so the developer sees the registration gap.
+                let short = name.rsplit_once("::").map_or(name, |(_, s)| s);
+                eprintln!(
+                    "axle: native throw of unregistered exception class `{}` — \
+                     ensure axle_register_exception_class was called for it",
+                    short
+                );
+                NO_CLASS_ID
+            }),
+            Err(_) => NO_CLASS_ID,
+        }
+    };
+    // Mirror the diagnostic on stderr only under AXLE_VERBOSE. A caught
+    // throw stays silent (Java/Python shape); the unhandled path still
+    // prints unconditionally, so a genuinely-uncaught exception always
+    // surfaces.
+    if verbose_enabled() {
+        let class = if class_name_ptr.is_null() {
+            "<unknown>"
+        } else {
+            CStr::from_ptr(class_name_ptr).to_str().unwrap_or("<utf8?>")
+        };
+        let msg = if message_ptr.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(message_ptr).to_str().unwrap_or("")
+        };
+        eprintln!("axle: [{}] {}", class, msg);
+    }
+    // Thread-local Exception placeholder.
+    //
+    // Layout matches `lang.axle`'s `Exception` class:
+    //   { ptr message, i32 __type_id }
+    // exactly as codegen lays it out (see `decl_types.rs`). Field reads
+    // from `e.message` / `e.__type_id` GEP into the same offsets they'd
+    // use on a heap-allocated instance, so user `catch e : X` blocks see
+    // real data instead of a zeroed sentinel.
+    //
+    // *Per-thread static* rather than `libc::malloc` per throw: the
+    // polling model keeps at most one exception in flight per thread
+    // between throw and catch, so one cell suffices — and unlike the
+    // malloc path it can never leak nor produce a null `e` on OOM. The
+    // `message` pointer lives in a parallel thread-local `CString`
+    // replaced (and dropped) on the next throw, so its bytes stay valid
+    // for the whole throw→catch window in well-formed code.
+    //
+    // TRIPWIRE: any future Exception subclass that carries an
+    // `ArenaRef<T>` field will dangle past this point. The arena reset of
+    // the throwing function fires before any catch block reads the
+    // exception, so an arena pointer in the payload would point at freed
+    // bump space. Either heap-promote arena fields at throw time, or
+    // reject the layout in sema before this placeholder carries one.
+    let msg_cstring = if message_ptr.is_null() {
+        CString::default()
+    } else {
+        CStr::from_ptr(message_ptr).to_owned()
+    };
+    // SAFETY: `msg_ptr` is valid as long as MESSAGE_BUF holds this
+    // CString. MESSAGE_BUF is thread-local and only mutated here; the
+    // placeholder write and the __axle_throw call below run before any
+    // other code can replace MESSAGE_BUF (no reentrant native throw on
+    // the same thread).
+    let msg_ptr = MESSAGE_BUF.with(|b| {
+        *b.borrow_mut() = msg_cstring;
+        b.borrow().as_ptr()
+    });
+    let placeholder = PLACEHOLDER.with(|cell| {
+        // SAFETY: thread-local, single-threaded mutation; no outstanding
+        // `&` reference because the only readers are the LLVM-emitted
+        // field GEPs after the throw returns.
+        let p = &mut *cell.get();
+        p.message = msg_ptr;
+        p.type_id = class_id as i32;
+        cell.get() as *mut u8
+    });
+    __axle_throw(placeholder, class_id);
+}
+
+/// LLVM-compatible layout of the runtime's `Exception` class
+/// (`runtime/lang.axle`). Codegen's `decl_types.rs` builds the user
+/// struct as `{ ptr message, i32 __type_id }` under standard C
+/// alignment; matching field order + `#[repr(C)]` makes the placeholder
+/// bytes interchangeable with a heap-allocated instance from the
+/// perspective of field-read GEPs.
+#[repr(C)]
+struct ExceptionPayload {
+    message: *const c_char,
+    type_id: i32,
+}
+
+// Build-time tripwires for the Rust side of the layout. Catches a future
+// reorder/repack of `ExceptionPayload` instantly (fails to compile rather
+// than corrupting `e.message` reads at runtime). The matching cross-crate
+// tripwire — drift in `runtime/lang.axle`'s `Exception` declaration vs
+// codegen's struct layout — lives as a comment above that source class
+// because Rust can't see Axle source at const-eval time.
+//
+// Asserts are LP64-only — Axle's LLVM codegen lays out `Exception` as
+// `{ ptr, i32 }` under standard C alignment, giving offsets {0, 8} on
+// 64-bit. The compiler hard-requires a 64-bit host (LLVM 18 + lld + LP64
+// runtime); rather than silently letting a 32-bit cross-compile emit a
+// struct that doesn't match this Rust layout, surface a compile error.
+#[cfg(not(target_pointer_width = "64"))]
+compile_error!("axle_runtime requires a 64-bit (LP64) target");
+
+// `message` is field `EXCEPTION_MESSAGE_FIELD_INDEX` (0) — the single
+// source codegen's native-throw load also ties to. A reorder that moved
+// it would fail this assert here and the matching one in codegen.
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(EXCEPTION_MESSAGE_FIELD_INDEX == 0);
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::offset_of!(ExceptionPayload, message) == 0);
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::offset_of!(ExceptionPayload, type_id) == 8);
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<ExceptionPayload>() == 16);
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::align_of::<ExceptionPayload>() == 8);
+
+// `type_id` is `i32` but `NO_CLASS_ID` is `u32`. The placeholder seeds
+// `type_id` with `NO_CLASS_ID as i32` and the dispatch reads the slot
+// back as `u32`; pin the round-trip so a future `NO_CLASS_ID` value that
+// didn't survive `u32 -> i32 -> u32` (e.g. a positive id > i32::MAX)
+// fails to compile rather than aliasing a real class id.
+const _: () = assert!(NO_CLASS_ID as i32 as u32 == NO_CLASS_ID);
+
+thread_local! {
+    /// Per-thread placeholder for native-thrown exceptions. See the long
+    /// comment in `axle_native_throw` for the layout rationale.
+    static PLACEHOLDER: UnsafeCell<ExceptionPayload> = const {
+        UnsafeCell::new(ExceptionPayload {
+            message: ptr::null(),
+            type_id: NO_CLASS_ID as i32, // -1; always overwritten before use
+        })
+    };
+
+    /// Owned message buffer paired with the placeholder. Replaced on each
+    /// native throw — the previous `CString` drops, so we hold at most
+    /// one heap-allocated message per thread. Lazy-init (not `const`)
+    /// because `CString::default()` isn't const-eval.
+    static MESSAGE_BUF: RefCell<CString> = RefCell::new(CString::default());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::exception::slot;
+
+    /// `axle_native_throw` writes the message into the placeholder at the
+    /// same offsets codegen's field-read GEPs use, so `e.message` /
+    /// `e.__type_id` from a catch block see the populated values.
+    #[test]
+    fn native_throw_populates_message_and_type_id() {
+        unsafe {
+            slot::reset();
+            super::registry::axle_register_exception_class(c"NativeThrowProbe".as_ptr(), 314);
+            axle_native_throw(c"NativeThrowProbe".as_ptr(), c"the message".as_ptr());
+            let p = slot::current_exception_ptr() as *const ExceptionPayload;
+            assert!(!p.is_null());
+            assert_eq!((*p).type_id, 314);
+            let msg = CStr::from_ptr((*p).message).to_str().unwrap();
+            assert_eq!(msg, "the message");
+            slot::axle_take_exception();
+        }
+    }
+
+    /// A second native throw replaces the first message in the
+    /// thread-local buffer (and drops the first `CString` — no per-throw
+    /// leak). Reading the placeholder after the second throw yields the
+    /// second message.
+    #[test]
+    fn native_throw_second_time_overwrites_message() {
+        unsafe {
+            slot::reset();
+            super::registry::axle_register_exception_class(c"NativeThrowProbe2".as_ptr(), 271);
+            axle_native_throw(c"NativeThrowProbe2".as_ptr(), c"first".as_ptr());
+            slot::axle_take_exception();
+            axle_native_throw(c"NativeThrowProbe2".as_ptr(), c"second".as_ptr());
+            let p = slot::current_exception_ptr() as *const ExceptionPayload;
+            let msg = CStr::from_ptr((*p).message).to_str().unwrap();
+            assert_eq!(msg, "second");
+            slot::axle_take_exception();
+        }
+    }
+}

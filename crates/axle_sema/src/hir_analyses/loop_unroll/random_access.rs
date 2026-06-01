@@ -73,20 +73,30 @@ fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>, written: &mut HashSet<u
         HirStmtKind::ForOf(f) => collect_block(&f.body, indexed, written),
         HirStmtKind::ForIn(f) => collect_block(&f.body, indexed, written),
         HirStmtKind::ForLoop(f) => collect_block(&f.body, indexed, written),
-        HirStmtKind::Switch(s) => {
-            collect_expr(&s.value, indexed, written);
-            for case in &s.cases {
-                collect_block(&case.body, indexed, written);
-            }
-            if let Some(d) = &s.default {
-                collect_block(d, indexed, written);
-            }
-        }
         HirStmtKind::Block(b) => collect_block(b, indexed, written),
         HirStmtKind::Return(Some(e)) => collect_expr(e, indexed, written),
         HirStmtKind::Throw(t) => collect_expr(&t.value, indexed, written),
         HirStmtKind::Free(e) => collect_expr(e, indexed, written),
-        _ => {}
+        // No indexed read this detector tracks, or a sub-tree it does
+        // not descend into. Enumerated explicitly (no wildcard) so a
+        // new `HirStmtKind` forces a decision here.
+        HirStmtKind::Return(None)
+        | HirStmtKind::Break
+        | HirStmtKind::Continue
+        | HirStmtKind::Unset(_)
+        | HirStmtKind::TryCatch(_)
+        | HirStmtKind::TryResources(_)
+        | HirStmtKind::Synchronized(_)
+        | HirStmtKind::Defer(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => {}
     }
 }
 

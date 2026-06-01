@@ -1,10 +1,9 @@
 //! Source-file identity, byte offsets, and source maps.
 //!
-//! Per-file [`SourceId`]s are carried on every [`crate::Span`].
-//! Moved here from `axle_common::source` in vague 1 of the
-//! rearchitecture so the diagnostics renderer is colocated with
-//! the position machinery; `axle_common::source` re-exports this
-//! module for back-compat.
+//! Per-file [`SourceId`]s are carried on every [`crate::Span`]. This
+//! machinery lives in the diagnostics crate so the renderer is
+//! colocated with the position machinery; `axle_common::source`
+//! re-exports this module.
 
 use crate::Span;
 use std::path::PathBuf;
@@ -19,8 +18,8 @@ pub struct SourceId(pub u32);
 
 impl SourceId {
     /// Placeholder source id used for synthetic nodes (ctor bodies,
-    /// vtables, etc.) and legacy call sites not yet threaded through
-    /// a real [`SourceMap`]. Distinct from any real file id.
+    /// vtables, etc.) and call sites not threaded through a real
+    /// [`SourceMap`]. Distinct from any real file id.
     pub const ANONYMOUS: SourceId = SourceId(u32::MAX);
 
     pub const fn new(id: u32) -> Self {

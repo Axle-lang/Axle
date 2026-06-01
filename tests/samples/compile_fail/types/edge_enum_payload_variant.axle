@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0001
+// Variant constructors that carry payload data are not lowered. Sema
+// rejects the call shape with E0001 instead of letting it fall through
+// to "expression is not callable". `Shape::Circle(5)` is a payload
+// variant constructor.
+
+enum Shape {
+    Circle(i32),
+    Square(i32),
+}
+
+fn main() : i32 {
+    let s : i32 = Shape::Circle(5);
+    return s;
+}

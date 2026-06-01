@@ -39,17 +39,15 @@ fn test_interface_keyword() {
 
 #[test]
 fn test_control_flow_keywords() {
-    let tokens = tokenize("if else for while do switch case return break continue").unwrap();
+    let tokens = tokenize("if else for while do return break continue").unwrap();
     assert_eq!(tokens[0].token, Token::If);
     assert_eq!(tokens[1].token, Token::Else);
     assert_eq!(tokens[2].token, Token::For);
     assert_eq!(tokens[3].token, Token::While);
     assert_eq!(tokens[4].token, Token::Do);
-    assert_eq!(tokens[5].token, Token::Switch);
-    assert_eq!(tokens[6].token, Token::Case);
-    assert_eq!(tokens[7].token, Token::Return);
-    assert_eq!(tokens[8].token, Token::Break);
-    assert_eq!(tokens[9].token, Token::Continue);
+    assert_eq!(tokens[5].token, Token::Return);
+    assert_eq!(tokens[6].token, Token::Break);
+    assert_eq!(tokens[7].token, Token::Continue);
 }
 
 #[test]

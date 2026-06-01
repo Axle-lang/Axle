@@ -101,22 +101,37 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
             }
         }
         HirStmtKind::Block(b) => annotate_block(b, visible),
-        HirStmtKind::Switch(s) => {
-            for c in s.cases.iter_mut() {
-                annotate_block(&mut c.body, visible);
-            }
-            if let Some(d) = s.default.as_mut() {
-                annotate_block(d, visible);
-            }
-        }
         HirStmtKind::TryCatch(tc) => {
             annotate_block(&mut tc.try_block, visible);
             for c in tc.catches.iter_mut() {
                 annotate_block(&mut c.body, visible);
             }
+            if let Some(fb) = tc.finally_block.as_mut() {
+                annotate_block(fb, visible);
+            }
         }
         HirStmtKind::Synchronized(s) => annotate_block(&mut s.body, visible),
-        _ => {}
+        // No loop payload to stamp here, or a sub-tree this pass does
+        // not descend into. Enumerated explicitly (no wildcard) so a
+        // new loop-bearing `HirStmtKind` forces a decision here.
+        HirStmtKind::Expression(_)
+        | HirStmtKind::Return(_)
+        | HirStmtKind::Break
+        | HirStmtKind::Continue
+        | HirStmtKind::Throw(_)
+        | HirStmtKind::TryResources(_)
+        | HirStmtKind::Defer(_)
+        | HirStmtKind::Free(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::Unset(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => {}
     }
 }
 
@@ -161,18 +176,13 @@ fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
                 collect_block_decls(else_if, out);
             }
         }
-        HirStmtKind::Switch(s) => {
-            for c in &s.cases {
-                collect_body_locals(&c.body, out);
-            }
-            if let Some(d) = &s.default {
-                collect_body_locals(d, out);
-            }
-        }
         HirStmtKind::TryCatch(tc) => {
             collect_body_locals(&tc.try_block, out);
             for c in &tc.catches {
                 collect_body_locals(&c.body, out);
+            }
+            if let Some(fb) = &tc.finally_block {
+                collect_body_locals(fb, out);
             }
         }
         HirStmtKind::Synchronized(s) => collect_body_locals(&s.body, out),

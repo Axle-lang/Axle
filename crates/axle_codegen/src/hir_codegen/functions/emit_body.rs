@@ -1,16 +1,16 @@
 //! Pass 2: lower a `HirFunction`'s body into LLVM IR.
 //!
 //! Builds the entry block, drives the `EmitFnCtx` lifetime guard,
-//! delegates statement lowering to [`super::super::dispatch_stmt`], and
+//! delegates statement lowering to [`crate::hir_codegen::dispatch_stmt`], and
 //! installs a fallback terminator when the body leaves its block
 //! unterminated.
 
-use super::super::dispatch_stmt as stmt;
-use super::super::exit::ExitReason;
-use super::super::{EmitFnCtx, ProgramCodegen};
 use super::bind_params::bind_parameters;
 use super::return_policy::{effective_return_type, emit_default_return};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::dispatch_stmt as stmt;
+use crate::hir_codegen::exit::ExitReason;
+use crate::hir_codegen::{EmitFnCtx, ProgramCodegen};
 use crate::labels::LL_ENTRY_BB;
 use axle_hir::{HirFunction, HirType};
 
@@ -53,11 +53,10 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // lowering can stamp the matching fast-math flag bundle on
     // the resulting instruction.
     emit.state.bindings.current_fp_mode = f.fp_mode;
-    // Set the current-fn anchor so `cg.current_local(id)` can
-    // resolve to the matching `HirLocal` in `f.locals`. Replaces
-    // the per-function HashMap mirrors of `slot_class`,
-    // `owns_ffi_string`, and `static_buf_count` that used to be
-    // populated here.
+    // Set the current-fn anchor so `cg.current_local(id)` resolves to
+    // the matching `HirLocal` in `f.locals`. Reading `slot_class`,
+    // `owns_ffi_string`, and `static_buf_count` off that record avoids
+    // any per-function HashMap mirror of those fields.
     emit.state.bindings.current_fn_id = Some(f.id);
     // The "function uses arena" decision is precomputed by sema's
     // `analysis::arena_usage::compute` and stored on

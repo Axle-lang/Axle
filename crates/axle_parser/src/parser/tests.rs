@@ -203,3 +203,89 @@ fn test_const_volatile_keywords() {
     assert!(matches!(tokens[0].token, Token::Const));
     assert!(matches!(tokens[1].token, Token::Volatile));
 }
+
+// ============================================================================
+// SINGLE-FORM FUNCTION SYNTAX — `fn name() : T` is the only accepted form
+// ============================================================================
+
+#[test]
+fn test_parse_fn_first_colon_return_accepted() {
+    let tokens =
+        axle_lexer::tokenize("fn add(a : i32, b : i32) : i32 { return a + b; }").expect("tokenize");
+    assert!(crate::parse(tokens).is_ok());
+}
+
+#[test]
+fn test_parse_arrow_return_marker_rejected() {
+    // Only `:` introduces a return type; `->` is rejected.
+    let tokens = axle_lexer::tokenize("fn f() -> i32 { return 0; }").expect("tokenize");
+    assert!(crate::parse(tokens).is_err());
+}
+
+#[test]
+fn test_parse_type_first_function_rejected() {
+    // A function must use the `fn` form; a leading type keyword is not one.
+    let tokens =
+        axle_lexer::tokenize("i32 add(a : i32, b : i32) { return a + b; }").expect("tokenize");
+    assert!(crate::parse(tokens).is_err());
+}
+
+// ============================================================================
+// SINGLE BRANCHING CONSTRUCT — `match` is the only cases form; no `switch`
+// ============================================================================
+
+#[test]
+fn test_parse_switch_statement_rejected() {
+    // `switch` / `case` / `default` are not keywords; the C-style
+    // switch statement does not parse — `match` is the cases construct.
+    let src = "fn main() : void { switch (1) { case 1: { } default: { } } }";
+    let tokens = axle_lexer::tokenize(src).expect("tokenize");
+    assert!(crate::parse(tokens).is_err());
+}
+
+// ============================================================================
+// `inline fn` — keyword modifier wired onto the AST `is_inline` flag
+// ============================================================================
+
+#[test]
+fn test_parse_inline_fn_sets_is_inline() {
+    let tokens = axle_lexer::tokenize("inline fn f() : i32 { return 0; }").expect("tokenize");
+    let prog = crate::parse(tokens).expect("parse");
+    let axle_ast::DeclarationKind::Function(fd) = &prog.declarations[0].kind else {
+        panic!("expected a function declaration");
+    };
+    assert!(fd.is_inline);
+}
+
+#[test]
+fn test_parse_plain_fn_is_not_inline() {
+    let tokens = axle_lexer::tokenize("fn f() : i32 { return 0; }").expect("tokenize");
+    let prog = crate::parse(tokens).expect("parse");
+    let axle_ast::DeclarationKind::Function(fd) = &prog.declarations[0].kind else {
+        panic!("expected a function declaration");
+    };
+    assert!(!fd.is_inline);
+}
+
+// ============================================================================
+// `readonly` field modifier (replaces `final`) — parsed onto `is_readonly`
+// ============================================================================
+
+#[test]
+fn test_parse_readonly_field_sets_flag() {
+    let src = "class C { readonly x : i32, y : i32 }";
+    let prog = crate::parse(axle_lexer::tokenize(src).expect("tokenize")).expect("parse");
+    let axle_ast::DeclarationKind::Class(c) = &prog.declarations[0].kind else {
+        panic!("expected a class declaration");
+    };
+    let fields: Vec<&axle_ast::StructField> = c
+        .members
+        .iter()
+        .filter_map(|m| match m {
+            axle_ast::ClassMember::Field(f) => Some(f),
+            _ => None,
+        })
+        .collect();
+    assert!(fields[0].is_readonly, "`readonly x` should set is_readonly");
+    assert!(!fields[1].is_readonly, "plain `y` should not be readonly");
+}

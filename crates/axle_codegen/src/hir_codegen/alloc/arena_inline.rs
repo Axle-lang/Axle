@@ -55,6 +55,8 @@ use inkwell::{AddressSpace, IntPredicate};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::call_site_basic;
 use crate::hir_codegen::optimization::intrinsics::assume::intr_assume;
+use crate::hir_codegen::runtime::call_builder::RuntimeCall;
+use crate::hir_codegen::runtime::call_builder::RuntimeReturn;
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
 
@@ -153,12 +155,10 @@ pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let ret = crate::hir_codegen::runtime::call_builder::RuntimeCall::new(
+    let ret = RuntimeCall::new(
         cg,
         symbol::ARENA_MARK,
-        crate::hir_codegen::runtime::call_builder::RuntimeReturn::Basic(
-            i64_ty.as_basic_type_enum(),
-        ),
+        RuntimeReturn::Basic(i64_ty.as_basic_type_enum()),
     )
     .build(labels::LL_ARENA_MARK_CALL)?
     .ok_or_else(|| internal_err(msg::ARENA_MARK_VOID_RETURN))?;
@@ -183,16 +183,12 @@ pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
                 g.chunk_end.as_pointer_value(),
             )
         });
-    crate::hir_codegen::runtime::call_builder::RuntimeCall::new(
-        cg,
-        symbol::ARENA_RESET_TO_MARK,
-        crate::hir_codegen::runtime::call_builder::RuntimeReturn::Void,
-    )
-    .arg_int(mark)
-    .arg_ptr(cursor_ptr)
-    .arg_ptr(base_ptr)
-    .arg_ptr(end_ptr)
-    .build(labels::LL_ARENA_RESET_TO_MARK_CALL)?;
+    RuntimeCall::new(cg, symbol::ARENA_RESET_TO_MARK, RuntimeReturn::Void)
+        .arg_int(mark)
+        .arg_ptr(cursor_ptr)
+        .arg_ptr(base_ptr)
+        .arg_ptr(end_ptr)
+        .build(labels::LL_ARENA_RESET_TO_MARK_CALL)?;
     Ok(())
 }
 

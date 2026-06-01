@@ -116,11 +116,15 @@ fn dispatch_method(
         VectorOp::Eq => cmp::build_eq(ctx, shape, args, span),
         VectorOp::Movemask => mask::build_movemask(ctx, shape, args, span),
         // `LiteralConstruct` doesn't have a method form — it's the
-        // bare `f32x8(…)` ctor handled by `try_vector_construct`. If
-        // somehow `"literal"` reaches this dispatcher it falls
-        // through the `None` arm above, so the unreachable here
-        // documents intent without affecting codegen.
-        VectorOp::LiteralConstruct => unreachable!("LiteralConstruct has no method form"),
+        // bare `f32x8(…)` ctor handled by `try_vector_construct`. The
+        // `method_to_op` lookup never yields it, so reaching here means
+        // that invariant broke: surface it as an internal diagnostic
+        // rather than aborting the process.
+        VectorOp::LiteralConstruct => {
+            ctx.err(SemanticError::vector_literal_construct_as_method(span));
+            ctx.walk_args_for_errors(args);
+            ctx.make_error(span, HirType::Unit)
+        }
     }
 }
 

@@ -6,10 +6,10 @@
 //! (or `Unit` if empty), a `TupleInit` builds a `HirType::Tuple`
 //! from each child's type. A later pass can sharpen this.
 
-use super::super::super::ctx::LowerCtx;
-use super::super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType};
@@ -77,7 +77,7 @@ pub(crate) fn array_repeat(
     }
 
     if let Some(c) = int_count {
-        if let Some(elem_bytes) = primitive_byte_size(&elem_ty) {
+        if let Some(elem_bytes) = elem_ty.storage_size_bytes() {
             // Saturating mul: if the multiplication overflows u64
             // (only possible for absurd `count` values that the
             // `STACK_ARRAY_MAX_COUNT` check rejects anyway), the
@@ -119,21 +119,6 @@ pub(crate) fn array_repeat(
 }
 
 use axle_common::limits::{STACK_ARRAY_BYTES_THRESHOLD, STACK_ARRAY_MAX_COUNT};
-
-/// Byte size of a primitive HIR type, or `None` for anything we
-/// can't size without running codegen's `HirTypeMapper`. Returning
-/// `None` keeps the array on the heap path — conservative, never UB.
-fn primitive_byte_size(ty: &HirType) -> Option<u64> {
-    match ty {
-        HirType::Bool => Some(1),
-        HirType::Char => Some(4),
-        HirType::I8 => Some(1),
-        HirType::I16 => Some(2),
-        HirType::I32 | HirType::F32 => Some(4),
-        HirType::I64 | HirType::F64 => Some(8),
-        _ => None,
-    }
-}
 
 /// Conservative purity check for the fill value. We only clone an
 /// expression at sema time when re-evaluating it `N` times would
@@ -178,8 +163,9 @@ pub(crate) fn index_access(
     }
     // Compile-time bounds check. The actual rule lives in
     // `bounds::check_index_access` so the lvalue path (`arr[i] = …`)
-    // uses the same logic.
-    super::super::super::bounds::check_index_access(
+    // uses the same logic. Its return value is the bounds-guard policy
+    // codegen reads (Elided when provably in-bounds, else Checked).
+    let check = crate::hir_builder::bounds::check_index_access(
         &receiver.ty,
         &idx,
         &ctx.fn_ctx.bounds_scope,
@@ -198,14 +184,15 @@ pub(crate) fn index_access(
             receiver: Box::new(receiver),
             idx: Box::new(idx),
             idx_signedness: axle_hir::IndexSignedness::default(),
+            check,
         }),
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::leaves::literals;
     use super::*;
+    use crate::hir_builder::expr::leaves::literals;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -269,6 +256,7 @@ mod tests {
                 receiver: Box::new(arr),
                 idx: Box::new(idx),
                 idx_signedness: axle_hir::IndexSignedness::default(),
+                check: axle_hir::BoundsCheckPolicy::default(),
             }),
         );
         assert_eq!(e.ty, HirType::I32);

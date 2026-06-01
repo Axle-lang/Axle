@@ -1,34 +1,51 @@
 # Compile-time integer evaluator
 
-`hir_builder/int_eval/` (split into `mod.rs` + `limits.rs`) — evaluates constant integer expressions at compile time.
+`hir_builder/int_eval/` (split into `mod.rs` + `limits.rs`) — folds a
+pure literal integer expression into a single `i64` value, and reports
+the inclusive range of each signed integer type.
+
+The two pieces are kept separate so each can be tested and reused on its
+own:
+
+- `try_eval(expr) -> Option<i64>` (`mod.rs`) — folds the expression tree,
+  returning `None` for anything that depends on a binding, calls a
+  function, or overflows / divides by zero during the fold. `None` means
+  "we can't say", not "the program is fine".
+- `limits::signed_range_of(ty)` / `limits::fits(value, ty)` (`limits.rs`)
+  — the inclusive bounds of each signed integer HIR type so the caller
+  can validate a folded value against a target type.
 
 ## Used for
 
-1. **`T[N]`** — `N` must be a constant i32. Non-constant → `E0001` "array size must be a compile-time constant".
-2. **`const NAME = expr;`** — `expr` must be evaluable.
-3. **`range_check` bounds** — to check if a literal index is in-range.
-4. **`bounds::infer`** — to propagate `[lo, hi]` ranges.
+1. **`let x : iN = const_expr`** — `var_decl::check_const_overflow` folds
+   the initializer with `try_eval` and, when it `fits`, accepts; an
+   overflowing constant (`let x : i8 = 100 + 100;`) emits `E0001`
+   (`const_int_overflow`). A single integer literal is range-checked
+   upstream at literal-lowering time (`leaves::literals`), so this path
+   covers arithmetic over literals.
+2. **`const_fold` HIR pass** — replaces a foldable `HirExpr` with a single
+   `IntLiteral`, gated on `try_eval` succeeding and the result `fits`-ing
+   the node's type.
+3. **Range validation** — `binary::arith` and `leaves::literals` use
+   `limits::signed_range_of` to bound-check literal operands.
 
-## Evaluable
+## Evaluable (what `try_eval` folds)
 
-- Integer literals (int / hex / bin / oct, with/without suffix)
-- Pure arithmetic: `+`, `-`, `*`, `/`, `%`, `<<`, `>>`, `&`, `|`, `^`, `~`
-- Comparisons (result in `0` / `1`)
-- `??` on constant Nullable
-- References to already-evaluated `const NAME`
+- Integer literals (`HirExprKind::IntLiteral`)
+- Unary negation (`-expr`)
+- Arithmetic binary: `+`, `-`, `*`, `/`, `%`
+
+Each arm uses checked arithmetic; a wrap, or a `/` / `%` by zero,
+propagates `None`.
 
 ## Not evaluable
 
-- Function calls (except builtin `min`/`max`/`abs`)
-- Field access
-- `new T(...)`
-- Anything via a mutable variable
-
-## Overflow
-
-Exact check in `i64`. On overflow → `E0019`. For narrower types (`i32`, etc.) the result is validated to fit in the target range.
+- Bitwise / shift operators, comparisons, `??`
+- References to a `const NAME`, locals, params, field access
+- Function calls, `new T(...)`
+- Anything that reaches a binding
 
 ## See also
 
 - [`../typing/bounds-analysis.md`](../typing/bounds-analysis.md) — range propagation
-- [`../transforms/arithmetic-folds.md`](../transforms/arithmetic-folds.md) — const_fold runtime on HirExpr (different)
+- [`../transforms/arithmetic-folds.md`](../transforms/arithmetic-folds.md) — the `const_fold` HIR pass that consumes `try_eval`

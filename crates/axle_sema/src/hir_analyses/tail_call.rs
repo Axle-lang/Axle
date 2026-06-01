@@ -12,9 +12,8 @@
 //!   * Every argument's HIR type must be a by-value scalar. Passing
 //!     a pointer into a caller alloca through a `tail` call lets LLVM
 //!     deallocate that alloca before the jump — the callee's first
-//!     stack push then clobbers the bytes. Codegen used to re-derive
-//!     this gate from the HIR; the check now happens here so the set
-//!     only holds sites codegen can stamp unconditionally.
+//!     stack push then clobbers the bytes. This gate is checked here
+//!     so the set only holds sites codegen can stamp unconditionally.
 //!   * The implicit-tail-result case (a block whose `result`
 //!     expression is a call when the block sits at the function
 //!     tail) is **not** tagged here. Generalising to it requires a
@@ -75,14 +74,39 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
                 for c in &stmt.catches {
                     scan_block(&c.body, out);
                 }
+                if let Some(fb) = &stmt.finally_block {
+                    scan_block(fb, out);
+                }
             }
-            // Other statement kinds (Expression / Decl / Assign /
-            // Throw / Break / Continue / Switch / Synchronized /
-            // Defer / NestedItem / Use / ForLoop / TryResources)
-            // either don't carry a sub-block we'd recurse into,
-            // or their pattern of return-eligibility is covered by
-            // the generic walker the TCE rewriter will introduce.
-            _ => {}
+            // The remaining statement kinds are not descended into by
+            // this conservative pass — a `return f()` nested inside a
+            // `ForLoop` / `Block` / … body stays untagged
+            // (the position-aware TCE walker is the one that
+            // generalises that case). Enumerated explicitly (no
+            // wildcard) so a new `HirStmtKind` breaks compilation here
+            // instead of being silently dropped.
+            HirStmtKind::Return(None)
+            | HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryResources(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Unset(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => {}
         }
     }
 }

@@ -1,9 +1,8 @@
 //! Variable declarations.
 //!
-//! `Mutability` and `OwnershipKind` moved to `axle_common::lang` in
-//! vague 6 of the rearchitecture so `axle_codegen` (L3) can stamp
-//! them on synthesised HIR nodes without reaching into `axle_ast` (L1).
-//! Re-exported here for back-compat with existing call sites.
+//! `Mutability` and `OwnershipKind` live in `axle_common::lang` so
+//! `axle_codegen` (L3) can stamp them on synthesised HIR nodes
+//! without reaching into `axle_ast` (L1). Re-exported here.
 
 use crate::expression::Expression;
 use crate::types::AxleType;

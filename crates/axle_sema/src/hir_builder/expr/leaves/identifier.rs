@@ -12,10 +12,10 @@
 //! name reaching this lookup that is neither a local nor a parameter
 //! is, by construction, an undefined variable.
 
-use super::super::super::ctx::LowerCtx;
-use super::super::super::scope::SymbolKind;
-use super::super::access::self_field_ref;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::access::self_field_ref;
+use crate::hir_builder::scope::SymbolKind;
 use axle_diagnostics::Span;
 use axle_hir::naming::INTERNAL_PREFIX;
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType};
@@ -78,8 +78,8 @@ fn try_resolve_as_self_field(ctx: &mut LowerCtx, name: &str, span: Span) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::super::scope::Symbol;
     use super::*;
+    use crate::hir_builder::scope::Symbol;
     use axle_hir::{LocalId, ParamId};
 
     fn sp() -> Span {

@@ -6,10 +6,13 @@
 // is wired end-to-end.
 
 use std::ffi::libc::math::libm_sqrt;
+use std::numeric::math::truncToInt;
 
 fn main() : i32 {
     let r : f64 = libm_sqrt(4.0);
-    let i : i32 = r as i32;
+    // Float→int needs an explicit, named conversion (`as` is rejected):
+    // `truncToInt` rounds toward zero through the saturating path.
+    let i : i64 = truncToInt(r);
     if (i != 2) {
         return 1;
     }

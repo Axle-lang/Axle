@@ -1,4 +1,4 @@
-// SIMD vector method surface — Commit 2 coverage.
+// SIMD vector method surface coverage.
 //
 // Exercises:
 //   - `f64x4.load(buf, i)` (typed `<4 x double>` load via array GEP)

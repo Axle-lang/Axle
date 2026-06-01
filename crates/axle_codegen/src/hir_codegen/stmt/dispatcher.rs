@@ -12,18 +12,10 @@
 use super::dispatch_expr as expr;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::alloc::array_free;
+use crate::hir_codegen::runtime_call::RuntimeCall;
+use crate::hir_codegen::runtime_call::RuntimeReturn;
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
-use inkwell::values::BasicValueEnum;
-
-/// Re-export of `expr::lower` so sibling shape files reach it by
-/// the stable name `dispatcher::lower_expr` instead of repeating
-/// the cross-module import.
-pub(in crate::hir_codegen) fn lower_expr<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    e: &axle_hir::HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    expr::lower(cg, e)
-}
 
 pub(in crate::hir_codegen) fn lower_block<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -121,18 +113,12 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             _ => Err(unsupported(msg::UNSUPPORTED_FOR_OVER_NON_RANGE)),
         },
 
-        HirStmtKind::Switch(axle_hir::HirSwitchStmt {
-            value,
-            cases,
-            default,
-        }) => super::switch_stmt::lower_switch(cg, value, cases, default.as_ref()),
-
         HirStmtKind::Throw(t) => super::exceptions::lower_throw(cg, t),
         HirStmtKind::Free(e) => super::free_stmt::lower_free(cg, e),
         HirStmtKind::FreeArray {
             ptr,
             element_cleanup,
-        } => crate::hir_codegen::alloc::array_free::lower_free_array(cg, ptr, element_cleanup),
+        } => array_free::lower_free_array(cg, ptr, element_cleanup),
         HirStmtKind::StringFree(e) => lower_string_free(cg, e),
         HirStmtKind::MutexDestroy(e) => lower_mutex_destroy(cg, e),
         HirStmtKind::StackDtor { class, ptr } => lower_stack_dtor(cg, *class, ptr),
@@ -143,9 +129,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // "compile" but don't honour the source semantics (a
         // `try { … } catch { … }` that never catches, a
         // `defer free(ptr)` that runs eagerly).
-        HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { try_block, catches }) => {
-            super::exceptions::lower_try_catch(cg, try_block, catches)
-        }
+        HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt {
+            try_block,
+            catches,
+            finally_block,
+        }) => super::exceptions::lower_try_catch(cg, try_block, catches, finally_block.as_ref()),
         // Sema's `checks::unsupported_features` rejects with E0703
         // before codegen runs; reaching this arm means the check was
         // skipped.
@@ -195,10 +183,10 @@ fn lower_string_free<'ctx, 'hir>(
     use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
     let v = cg.lower_expr(operand)?;
     let ptr = v.expect_pointer("string_free")?;
-    crate::hir_codegen::runtime_call::RuntimeCall::new(
+    RuntimeCall::new(
         cg,
         axle_common::abi::symbol::STRING_FREE,
-        crate::hir_codegen::runtime_call::RuntimeReturn::Void,
+        RuntimeReturn::Void,
     )
     .arg_ptr(ptr)
     .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
@@ -215,10 +203,10 @@ fn lower_mutex_destroy<'ctx, 'hir>(
     use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
     let v = cg.lower_expr(operand)?;
     let ptr = v.expect_pointer("mutex_destroy")?;
-    crate::hir_codegen::runtime_call::RuntimeCall::new(
+    RuntimeCall::new(
         cg,
         axle_common::abi::symbol::MUTEX_DESTROY,
-        crate::hir_codegen::runtime_call::RuntimeReturn::Void,
+        RuntimeReturn::Void,
     )
     .arg_ptr(ptr)
     .build(crate::labels::LL_SYNC_CALL)?;

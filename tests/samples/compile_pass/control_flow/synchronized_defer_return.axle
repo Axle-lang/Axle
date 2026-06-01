@@ -1,16 +1,12 @@
 // EXPECTED_EXIT: 0
-// B-CG-02 regression : exercises the canonical exit chain
-// (defer → cleanup → arena_reset → ret) on a path that combines
-// `synchronized` (cleanup_stack), `defer` (defer_stack), and an
-// early `return` from inside the synchronized body.
+// Exercises the canonical exit chain (defer → cleanup → arena_reset →
+// ret) on a path that combines `synchronized` (cleanup_stack), `defer`
+// (defer_stack), and an early `return` from inside the synchronized
+// body.
 //
-// If the chain ordering ever shuffles, the early-return path
-// either skips the mutex unlock (lock leak) or runs the defer
-// after the mutex (defer body could observe an unlocked state
-// it expected locked). Neither would crash on this single-thread
-// sample, but a future TSan-instrumented run would catch the
-// inversion. For now we just verify the program compiles +
-// returns 0 cleanly.
+// The chain ordering ensures the early-return path runs the inner defer
+// before the mutex unlock and never skips the unlock. This sample
+// verifies the program compiles and returns 0 cleanly.
 
 class Guard {
     tag: i32,

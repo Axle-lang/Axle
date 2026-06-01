@@ -3,7 +3,7 @@
 //! tiny `HirProgram` with `compile_hir_to_module` and inspects
 //! the produced LLVM IR.
 
-use super::super::compile_hir_to_module;
+use crate::hir_codegen::compile_hir_to_module;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirNodeId, HirProgram,
@@ -240,6 +240,66 @@ fn malloc_array_lowers_to_heap_not_stack() {
     );
 }
 
+/// `malloc<T>(count)` prepends a 16-byte `[ capacity | length ]`
+/// header: for a const `malloc<i32>(16)` the byte size folds to
+/// `16 * 4 + 16 = 80`, and the returned pointer is the user offset
+/// past the header (`arr.hdr.user.gep`). Locks the layout the free
+/// path and the (future) bounds guard depend on.
+#[test]
+fn malloc_array_writes_capacity_length_header() {
+    let malloc_arr = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::HeapOwned(Box::new(HirType::I32)),
+        HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            elem: HirType::I32,
+            count: Box::new(int(16)),
+            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+            runtime_check: axle_hir::MallocRuntimeCheck::None,
+        }),
+    );
+    let f = HirFunction {
+        name: "mk".into(),
+        return_type: HirType::HeapOwned(Box::new(HirType::I32)),
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(malloc_arr)),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    let ir = module.print_to_string().to_string();
+    // User pointer at `base + 16`, capacity + length slots addressed
+    // off it (`-16` / `-8`), each storing the count `16`. The malloc
+    // byte size is `16*4 + 16 = 80`; its exact IR form — a folded
+    // literal or inkwell's `sizeof(i8) * 80` constexpr — is left to the
+    // optimiser, so the layout proof is the header writes and the
+    // returned offset pointer, not the call's textual shape.
+    assert!(
+        ir.contains("arr.hdr.cap.gep") && ir.contains("arr.hdr.len.gep"),
+        "capacity and length slots must be GEP'd off the user pointer — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        ir.matches("store i64 16,").count() >= 2 && ir.contains("80"),
+        "both header slots store the count (16) and the request is 80 bytes — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains("ret ptr %arr.hdr.user.gep"),
+        "malloc<T>(count) must return the post-header user pointer — IR was:\n{}",
+        ir,
+    );
+}
+
 /// Regression: indexing an `Array<T, N>` must emit a two-index
 /// GEP `[0, i]` on the array type as the source, not `[0, i]`
 /// on a scalar — a try-shape-else-try-other-shape path would
@@ -265,6 +325,7 @@ fn index_array_uses_two_index_gep() {
             receiver: Box::new(arr_init),
             idx: Box::new(int(2)),
             idx_signedness: axle_hir::IndexSignedness::default(),
+            check: axle_hir::BoundsCheckPolicy::default(),
         }),
     );
     let f = HirFunction {
@@ -287,6 +348,99 @@ fn index_array_uses_two_index_gep() {
     assert!(
         ir.contains("getelementptr inbounds [4 x i32]"),
         "Array index must GEP through the [N x T] source type — IR was:\n{}",
+        ir,
+    );
+}
+
+/// Build `fn g(i : i32) : i32 { return arr[i]; }` over a static
+/// `i32[4]` with the given bounds policy and return the emitted IR.
+/// The index is the opaque parameter `i` (not a literal) so the guard
+/// compare survives as a real `icmp` rather than being constant-folded
+/// at IR-build time. Codegen emits the guard purely from `check`, so
+/// forcing the policy here isolates codegen from sema's elision.
+#[cfg(test)]
+fn static_index_ir(check: axle_hir::BoundsCheckPolicy) -> String {
+    use axle_hir::{ArraySize, HirIndexExpr, HirParameter, ParamId};
+    let arr_ty = HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Static(4),
+    };
+    let arr_init = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        arr_ty,
+        HirExprKind::ArrayInit(vec![int(10), int(20), int(30), int(40)]),
+    );
+    let idx = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let ix = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(arr_init),
+            idx: Box::new(idx),
+            idx_signedness: axle_hir::IndexSignedness::default(),
+            check,
+        }),
+    );
+    let f = HirFunction {
+        name: "g".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "i".into(),
+            ty: HirType::I32,
+            ..Default::default()
+        }],
+        return_type: HirType::I32,
+        body: HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(Some(ix)), Span::dummy())],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    module.print_to_string().to_string()
+}
+
+/// A `Checked` index on a statically-sized array emits the `icmp uge`
+/// bounds compare and the `axle_panic_oob` trap before the GEP.
+#[test]
+fn checked_static_index_emits_bounds_guard() {
+    let ir = static_index_ir(axle_hir::BoundsCheckPolicy::Checked);
+    assert!(
+        ir.contains("icmp uge"),
+        "Checked static index must emit an unsigned bounds compare — IR:\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains("@axle_panic_oob"),
+        "Checked static index must call axle_panic_oob on failure — IR:\n{}",
+        ir,
+    );
+}
+
+/// An `Elided` index emits no guard — the bare GEP only.
+#[test]
+fn elided_static_index_has_no_bounds_guard() {
+    let ir = static_index_ir(axle_hir::BoundsCheckPolicy::Elided);
+    assert!(
+        !ir.contains("@axle_panic_oob"),
+        "Elided index must not emit a bounds trap — IR:\n{}",
+        ir,
+    );
+    assert!(
+        ir.contains("getelementptr inbounds [4 x i32]"),
+        "Elided index must still GEP through the [N x T] source — IR:\n{}",
         ir,
     );
 }
@@ -333,6 +487,7 @@ fn heap_ptr_load_is_cached_within_block() {
                 )),
                 idx: Box::new(int(i)),
                 idx_signedness: axle_hir::IndexSignedness::default(),
+                check: axle_hir::BoundsCheckPolicy::default(),
             }),
         )
     };

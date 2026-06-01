@@ -30,9 +30,9 @@
 //! - `workspace/symbol` — fuzzy-filtered symbols across every open
 //!   document.
 //!
-//! What's deliberately absent and deferred to Phase 5 of the spec:
+//! What is deliberately absent:
 //! the `salsa` incremental layer (every request re-runs the full
-//! pipeline today), error recovery in the parser (sema bails on the
+//! pipeline), error recovery in the parser (sema bails on the
 //! first error, though `last_good_analysis` keeps hover/completion
 //! alive while the user edits through a break), the VSCode
 //! extension, and a source-formatter crate.

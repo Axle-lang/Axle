@@ -18,8 +18,8 @@
 //!   stdlib-mangled set lives in `stdlib_symbol::*` instead so
 //!   the mod-path → symbol rule has exactly one definition.
 //!
-//! Entries unique to `symbol::*` (CALLOC, SPAWN_I64, AWAIT_I64,
-//! RAW_ALLOC, RAW_FREE, SPAWN_THUNK_PREFIX) are codegen-only
+//! Entries unique to `symbol::*` (CALLOC, THREAD_SPAWN, THREAD_AWAIT,
+//! SPAWN_ARGS_ALLOC, SPAWN_ARGS_FREE, SPAWN_THUNK_PREFIX) are codegen-only
 //! lowering details with no sema-side reference. Entries unique
 //! to `fn_name::*` (`PRINT`, `PRINTLN`, `MAIN`, internal-mangled
 //! `*_INTERNAL`, `ARRAY_INDEX_GET/SET`, `RANGE_EXCLUSIVE/INCLUSIVE`)
@@ -62,3 +62,17 @@ pub mod symbol_dispatch;
 //   axle_common::abi::RUNTIME_FUNCTIONS
 //   axle_common::abi::resolve_symbol
 pub use runtime_fn::*;
+
+/// Field index of `message` within an exception's layout. Both the
+/// runtime `ExceptionPayload { message, type_id }` and codegen's
+/// native-throw message load assume `message` is field 0 (offset 0);
+/// this is the single source so a future reorder breaks at compile time
+/// (via the static asserts on both sides) rather than corrupting
+/// `e.message` reads at runtime.
+pub const EXCEPTION_MESSAGE_FIELD_INDEX: u32 = 0;
+
+/// Sentinel class id meaning "no class" — a non-class throw, or a
+/// native throw of a class absent from the runtime registry. Shared by
+/// codegen's throw lowering (`__axle_throw`'s `class_id` operand) and the
+/// runtime exception slot's empty state.
+pub const NO_CLASS_ID: u32 = u32::MAX;

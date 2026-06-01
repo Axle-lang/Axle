@@ -293,12 +293,12 @@ fn late_passes_gated_on_clean_pre_pass_state() {
 #[test]
 fn may_throw_is_transitively_closed() {
     let src = r#"
-        class Boom extends Exception {
+        exception Boom {
             code: i32,
-            constructor(c: i32) { this.code = c; }
+            constructor(code: i32) { this.code = code; }
         }
         fn leaf() : i32 throws Boom {
-            throw new Boom(0);
+            throw Boom(0);
         }
         fn middle() : i32 throws Boom {
             return leaf();
@@ -307,7 +307,7 @@ fn may_throw_is_transitively_closed() {
             try {
                 let v : i32 = middle();
                 Console.println(v);
-            } catch (Boom e) {
+            } catch e : Boom {
                 Console.println(0);
             }
         }
@@ -509,13 +509,10 @@ fn analysis_is_deterministic() {
 #[test]
 fn ownership_flow_walks_throw_stmt_body() {
     let src = r#"
-        class Boom extends Exception {
+        exception Boom {
             code: i32,
             message: string,
-            constructor(c: i32, m: string) {
-                this.code = c;
-                this.message = m;
-            }
+            constructor(code: i32, message: string) { this.code = code; this.message = message; }
         }
         class Box {
             value: i32,
@@ -528,13 +525,13 @@ fn ownership_flow_walks_throw_stmt_body() {
         }
         fn risky(own b : Box) : void throws Boom {
             drop_it(b);
-            throw new Boom(b.value, "from-b");
+            throw Boom(b.value, "from-b");
         }
         fn main() : void {
             try {
                 let b : Box = new Box(7);
                 risky(b);
-            } catch (Boom e) {
+            } catch e : Boom {
                 Console.println(e.code);
             }
         }
@@ -542,7 +539,7 @@ fn ownership_flow_walks_throw_stmt_body() {
     let errs = analyze(src).expect_err("expected E0501 inside throw arg");
     assert!(
         errs.iter().any(|e| format!("{}", e.code) == "E0501"),
-        "throw walker regressed — consume-then-read inside `throw new Boom(b.value, …)` \
+        "throw walker regressed — consume-then-read inside `throw Boom(b.value, …)` \
          did not fire E0501. Got codes: {:?}",
         errs.iter()
             .map(|e| format!("{}", e.code))
@@ -641,22 +638,19 @@ fn termination_does_not_claim_unbounded_recursion_terminates() {
 #[test]
 fn catch_arm_binds_caught_variable() {
     let src = r#"
-        class Boom extends Exception {
+        exception Boom {
             code: i32,
             message: string,
-            constructor(c: i32, m: string) {
-                this.code = c;
-                this.message = m;
-            }
+            constructor(code: i32, message: string) { this.code = code; this.message = message; }
         }
         fn risky() : i32 throws Boom {
-            throw new Boom(7, "boom");
+            throw Boom(7, "boom");
         }
         fn main() : void {
             try {
                 let v : i32 = risky();
                 Console.println(v);
-            } catch (Boom e) {
+            } catch e : Boom {
                 Console.println(e.code);
             }
         }
@@ -786,6 +780,115 @@ fn tail_call_and_termination_see_clean_terminators() {
          was inserted after the call, breaking the syntactic-tail \
          invariant. Sites: {:?}",
         hir.tail_call_sites
+    );
+}
+
+/// **Invariant**: a class's flattened field layout is independent of
+/// the source order in which it and its base are declared. Pass 3
+/// lowers method bodies right after recording a class's layout, so
+/// without the base-first layout pre-pass a subclass declared before
+/// its base would flatten an own-only layout and inherited field access
+/// would fail. We analyse the same hierarchy twice — base-first and
+/// subclass-first — and assert the subclass's HIR field list is
+/// byte-for-byte identical.
+#[test]
+fn inherited_layout_is_declaration_order_independent() {
+    let base_first = r#"
+        class Base { a: i32, constructor() { this.a = 1; } }
+        class Derived extends Base { b: i32, constructor() { this.b = 2; } }
+        fn main() : void {}
+    "#;
+    let subclass_first = r#"
+        class Derived extends Base { b: i32, constructor() { this.b = 2; } }
+        class Base { a: i32, constructor() { this.a = 1; } }
+        fn main() : void {}
+    "#;
+    let derived_fields = |src: &str| -> Vec<(String, axle_hir::HirType)> {
+        let tokens = tokenize(src).expect("lex");
+        let program = Parser::new(tokens).parse_program().expect("parse");
+        let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+            .expect("must analyze cleanly");
+        hir.types
+            .iter()
+            .find_map(|(_, def)| match def {
+                axle_hir::HirTypeDef::Class { name, fields, .. } if name == "Derived" => Some(
+                    fields
+                        .iter()
+                        .map(|f| (f.name.clone(), f.ty.clone()))
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .expect("Derived must exist")
+    };
+    let a = derived_fields(base_first);
+    let b = derived_fields(subclass_first);
+    assert_eq!(
+        a, b,
+        "Derived's flattened field layout differs by declaration order — \
+         the base-first layout pre-pass regressed"
+    );
+    // The inherited field must actually be present (not silently dropped).
+    assert!(
+        a.iter().any(|(n, _)| n == "a") && a.iter().any(|(n, _)| n == "b"),
+        "Derived layout is missing the inherited `a` or own `b`: {:?}",
+        a
+    );
+}
+
+/// **Invariant**: a synthesised stdlib exception subclass carries its
+/// immediate parent's `TypeId` in `base`, so the whole hierarchy shares
+/// one coherent `base` chain. This is the structural lock for the
+/// "stdlib classes carry their base link" fix: without it
+/// `synthesize` left `base: None`, `class_extends` saw a flat chain,
+/// `subclass_closure` could not link a subclass to its ancestors, and a
+/// `catch e : IOException` silently failed to capture a
+/// `FileNotFoundException` thrown through a call (plus a spurious E0005).
+///
+/// We trigger synthesis by catching `IOException` (which pulls the
+/// whole `FileNotFoundException → IOException → Exception` chain into
+/// the program), then assert each synthesised throwable with a parent
+/// has `class_base(id).is_some()` and that the chain actually reaches
+/// up (`FileNotFoundException` extends `IOException`).
+#[test]
+fn stdlib_exception_subclass_carries_base_link() {
+    let src = r#"
+        fn raise_fnf() : void throws FileNotFoundException {
+            throw FileNotFoundException("nope");
+        }
+        fn main() : i32 {
+            let a : i32 = 0;
+            try { raise_fnf() } catch e : IOException { a = 1; }
+            return a;
+        }
+    "#;
+    let tokens = tokenize(src).expect("lex");
+    let program = Parser::new(tokens).parse_program().expect("parse");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
+
+    let class_id = |name: &str| {
+        hir.types.iter().find_map(|(id, def)| match def {
+            axle_hir::HirTypeDef::Class { name: n, .. } if n == name => Some(*id),
+            _ => None,
+        })
+    };
+    let fnf = class_id("FileNotFoundException")
+        .expect("FileNotFoundException must be synthesised by the catch");
+    let io = class_id("IOException").expect("IOException must be synthesised");
+
+    // Cross-invariant: every synthesised throwable that has a parent in
+    // the metadata records that parent in `base` — never `None`.
+    assert!(
+        hir.class_base(fnf).is_some(),
+        "FileNotFoundException carries no `base` link — stdlib synthesis \
+         regressed to `base: None`, breaking polymorphic catch dispatch"
+    );
+    // The chain actually links the subclass to its stdlib ancestor.
+    assert!(
+        hir.class_extends(fnf, io),
+        "FileNotFoundException does not extend IOException through its \
+         `base` chain — `subclass_closure` / catch dispatch would be flat"
     );
 }
 

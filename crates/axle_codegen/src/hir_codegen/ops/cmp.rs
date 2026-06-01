@@ -1,9 +1,10 @@
 //! Comparison op lowering: numeric `cmp` + dedicated pointer-pair
 //! `cmp_pointers` path.
 
-use super::super::numeric::{coerce_numeric, is_float};
-use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::numeric::coerce_numeric;
+use crate::hir_codegen::optimization::fast_math;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{CmpOp, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
@@ -35,7 +36,7 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     let common_ty = unified_ty.clone();
     let l = coerce_numeric(cg, l_raw, &common_ty)?;
     let r = coerce_numeric(cg, r_raw, &common_ty)?;
-    if is_float(&common_ty) {
+    if common_ty.is_float() {
         let pred = match op {
             CmpOp::Eq => FloatPredicate::OEQ,
             CmpOp::NotEq => FloatPredicate::ONE,
@@ -53,10 +54,7 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
         // Float compares accept fast-math flags too; stamp via the
         // underlying instruction.
         if let Some(inst) = cmp_result.as_instruction() {
-            super::super::optimization::fast_math::apply_to_instruction(
-                inst,
-                cg.state.bindings.current_fp_mode,
-            );
+            fast_math::apply_to_instruction(inst, cg.state.bindings.current_fp_mode);
         }
         Ok(cmp_result.into())
     } else {

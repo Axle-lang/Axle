@@ -100,6 +100,9 @@ pub const SELF_PARAM_MISSING: &str =
 pub const ARGV_PARAM_MISSING: &str = "thunk missing argv parameter";
 pub const FFI_STRING_FREE_NON_PTR: &str =
     "owned_ffi_strings alloca loaded a non-pointer value — sema flagged a non-String local";
+pub const FLOAT_BITS_NON_F32_F64: &str =
+    "float_bits: Axle's HIR only emits F32 / F64 — an unexpected float type \
+     (f16 / f128 / bfloat) reached codegen, which means a sema invariant broke";
 
 // ── "Unlowered HIR variant leaked past sema" markers.
 //
@@ -208,6 +211,13 @@ pub const FILL_HEAP_BUFFER_UNSIZED_ELEMENT: &str =
 
 pub const MALLOC_RETURNED_NO_VALUE: &str = "malloc returned no value";
 pub const CALLOC_RETURNED_NO_VALUE: &str = "calloc returned no value";
+pub const FPTOSI_SAT_NO_VALUE: &str = "fptosi.sat intrinsic returned no value";
+pub const FPTOSI_SAT_UNKNOWN_FLOAT_WIDTH: &str =
+    "fptosi.sat: source float type is neither f32 nor f64";
+pub const MALLOC_ARRAY_UNSIZED_ELEMENT: &str =
+    "malloc_array: element storage type has no static size for the header byte count";
+pub const MALLOC_ARRAY_SIZE_OVERFLOW: &str =
+    "malloc_array: constant header + count * sizeof(elem) byte size overflows u64";
 pub const ARRAY_REPEAT_STACK_ALLOCA_NON_REPLICABLE_FILL: &str =
     "array_repeat: sema picked StackAlloca but the lowered fill is not byte-replicable";
 pub const ARRAY_REPEAT_STACK_ALLOCA_FAILED: &str =
@@ -231,6 +241,13 @@ pub const HIR_LVALUE_ERROR_REACHED_CODEGEN: &str =
 // ── Inc / dec ────────────────────────────────────────────────────────────
 
 pub const INC_DEC_NON_NUMERIC: &str = "inc/dec on non-numeric lvalue";
+
+/// The unwind path's `return undef` propagation reached a function
+/// returning a scalable vector (ARM SVE). No Axle function produces one
+/// today; emitting an `undef` of it would silently depend on an
+/// unsupported target, so the unwind terminator errors loudly instead.
+pub const UNWIND_SCALABLE_VECTOR_RETURN: &str =
+    "unwind terminator: function returns an unsupported scalable vector type";
 
 // ── Spawn / await composite-result invariants ────────────────────────────
 
@@ -430,6 +447,4 @@ pub fn vec_non_scalar_elem(elem: impl std::fmt::Debug) -> String {
 
 // SIMD intrinsic emission diagnostics live in `error::msg::builtin`
 // alongside the rest of the `VECTOR_BUILTIN_*` family — see
-// `VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA` etc. The historical
-// `SIMD_FMA_*` constants were retired when `vector_builtins/fma.rs`
-// absorbed the legacy `hir_codegen::simd::build_vec_fma` helper.
+// `VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA` etc.

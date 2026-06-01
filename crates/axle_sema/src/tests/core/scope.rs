@@ -1,6 +1,6 @@
 //! Scope, shadowing, mutability, globals, variables.
 
-use super::super::analyze_code;
+use crate::tests::analyze_code;
 
 // ============ SCOPE AND SHADOWING TESTS ============
 

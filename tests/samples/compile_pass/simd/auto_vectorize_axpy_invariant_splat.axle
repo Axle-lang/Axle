@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 145
+// Auto-vectorisation of an AXPY shape: `c[i] = k * a[i] + b[i]` where `k`
+// is a loop-invariant local. The pass splats `k` across the lanes and
+// emits the same-index `* +` vector arithmetic over [0,8), with a scalar
+// tail over [8,10). Result: Σ(k·a[i] + b[i]) = Σ(3·i + 1), i=0..9
+// = 3·45 + 10 = 145.
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(10);
+    let b : i32[] = malloc<i32>(10);
+    let c : i32[] = malloc<i32>(10);
+    let k : i32 = 3;
+
+    for (i of 0..10) { a[i] = i; }   // [0..9]   (scalar)
+    for (i of 0..10) { b[i] = 1; }   // all ones (scalar)
+
+    for (i of 0..10) { c[i] = k * a[i] + b[i]; }  // vectorised, k splatted
+
+    let s : i32 = 0;
+    for (i of 0..10) { s = s + c[i]; }   // Σ(3i + 1), i=0..9 = 145
+
+    return s;
+}

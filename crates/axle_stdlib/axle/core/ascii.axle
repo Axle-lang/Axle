@@ -2,11 +2,10 @@
 //
 // Single-codepoint predicates that mirror C's <ctype.h>. Inputs
 // outside the ASCII range (≥ 128) always return `false` — this is
-// the conservative choice (`isAlpha('é')` is `false`); use
-// Unicode-aware classifiers when those land.
+// the conservative choice (`isAlpha('é')` is `false`).
 //
 // All operations take a single character represented as `i32`
-// (codepoint). Phase 1 migration : pure Axle, no FFI.
+// (codepoint). Implemented in pure Axle, no FFI.
 
 fn isAscii(c : i32) : boolean {
     return c >= 0 && c <= 127;

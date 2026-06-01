@@ -7,16 +7,17 @@
 //! scope. `try(resources)` allocates a local per resource, same
 //! idea.
 
-use super::super::ctx::LowerCtx;
-use super::super::expr;
-use super::super::scope::{Symbol, SymbolKind};
-use super::super::types::resolve_type;
 use super::block;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
+use crate::hir_builder::expr::mem::allocation::new_expr;
+use crate::hir_builder::scope::{Symbol, SymbolKind};
+use crate::hir_builder::types::resolve_type;
 use axle_ast::statement::{Block as AstBlock, CatchClause, ResourceDecl};
-use axle_ast::Expression as AstExpression;
+use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirCatchClause, HirLocal, HirResourceDecl, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirCatchClause, HirExpr, HirLocal, HirResourceDecl, HirStmt, HirStmtKind, HirType};
 
 pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
     // Flip the program-wide exception flag so codegen's
@@ -25,12 +26,11 @@ pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hi
     // binary pays the 4× `axle_register_exception_class` prologue
     // even though pure compute programs never throw.
     ctx.program.uses_exceptions = true;
-    let v = expr::convert_expression(ctx, value);
-    // `throw` only makes sense for a throwable object — in practice
-    // a `new SomeException(...)` producing `HeapOwned<User>`. Codegen
-    // requires a pointer for the `__axle_throw` runtime stub; reject
-    // non-pointer throws at sema so compilation stops cleanly on the
-    // source line. `Error`-typed operands skip the check since the
+    let v = lower_thrown(ctx, value);
+    // `throw` only makes sense for a throwable object — a pointer.
+    // Codegen requires a pointer for the `__axle_throw` runtime stub;
+    // reject non-pointer throws at sema so compilation stops cleanly on
+    // the source line. `Error`-typed operands skip the check since the
     // inner expression already produced a diagnostic.
     if !matches!(v.ty, HirType::Error) && !v.ty.is_pointer_like() {
         let found = ctx.pretty_type(&v.ty);
@@ -46,10 +46,49 @@ pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hi
     )
 }
 
+/// Lower the thrown expression. The canonical form is `throw X(args)`:
+/// in throw position a call to an exception class name **constructs**
+/// and throws it — a redundant `new` is rejected. `throw e` /
+/// `throw makeError()` (an existing value or a function result) lower
+/// normally.
+fn lower_thrown(ctx: &mut LowerCtx, value: &AstExpression) -> HirExpr {
+    match &value.kind {
+        ExpressionKind::New { class_name, .. } => {
+            ctx.err(SemanticError::throw_new_redundant(class_name, value.span));
+            // Recover by lowering as if the `new` weren't there.
+            expr::convert_expression(ctx, value)
+        }
+        ExpressionKind::FunctionCall {
+            callee,
+            args,
+            generic_args,
+        } => {
+            if let ExpressionKind::Identifier(name) = &callee.kind {
+                if is_constructible_type(ctx, name) {
+                    return new_expr(ctx, name, args, generic_args, false, value.span);
+                }
+            }
+            expr::convert_expression(ctx, value)
+        }
+        _ => expr::convert_expression(ctx, value),
+    }
+}
+
+/// `true` when `name` is a declared type (a user class — including a
+/// desugared `exception` — struct, or enum) or a synthesisable stdlib
+/// class, i.e. a constructor target rather than a function. A function
+/// and a type never share a name, so this cleanly separates
+/// `throw X(args)` (construct) from `throw f(args)` (call the function).
+fn is_constructible_type(ctx: &LowerCtx, name: &str) -> bool {
+    ctx.naming.ids.lookup_type(name).is_some()
+        || ctx.stdlib_meta.find_class_any_module(name).is_some()
+}
+
 pub(crate) fn try_catch(
     ctx: &mut LowerCtx,
     try_block: &AstBlock,
     catches: &[CatchClause],
+    finally: Option<&AstBlock>,
     span: Span,
 ) -> HirStmt {
     // See `throw` for the rationale — try/catch is the consumer side
@@ -57,10 +96,15 @@ pub(crate) fn try_catch(
     ctx.program.uses_exceptions = true;
     let try_hir = block::convert(ctx, try_block);
     let hir_catches = catches.iter().map(|c| lower_catch(ctx, c)).collect();
+    // The finally block is a scoped block like the try block —
+    // `block::convert` pushes its own scope frame, so finally-local
+    // bindings stay confined to it and are not visible after.
+    let finally_block = finally.map(|fb| block::convert(ctx, fb));
     HirStmt::new(
         HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt {
             try_block: try_hir,
             catches: hir_catches,
+            finally_block,
         }),
         span,
     )
@@ -98,7 +142,27 @@ pub(crate) fn try_resources(
 }
 
 fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
-    let exc_ty = resolve_type(ctx, &c.exception_type, c.span);
+    let exception_types: Vec<axle_hir::HirType> = c
+        .exception_types
+        .iter()
+        .map(|t| resolve_type(ctx, t, c.span))
+        .collect();
+    // The bound variable's type: the single caught type, or — for a
+    // multi-catch `X | Y` — the common `Exception` base (the only
+    // fields/methods guaranteed across every union member). Precise
+    // least-upper-bound is a future refinement.
+    let exc_ty = if exception_types.len() == 1 {
+        exception_types[0].clone()
+    } else {
+        resolve_type(
+            ctx,
+            &axle_ast::AxleType::Named {
+                name: "Exception".to_string(),
+                generic_args: vec![],
+            },
+            c.span,
+        )
+    };
     let local = ctx.alloc_local_id();
     // Push onto `current_locals` so the function's HirFunction.locals
     // list carries the catch binding — codegen reads that list to
@@ -125,7 +189,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
         block::convert(ctx, &c.body)
     });
     HirCatchClause {
-        exception_type: exc_ty,
+        exception_types,
         variable: local,
         variable_name: c.variable_name.clone(),
         body,
@@ -206,15 +270,15 @@ mod tests {
     fn try_catch_binds_exception_in_catch_body_only() {
         let mut ctx = LowerCtx::new();
         let catch = CatchClause {
-            exception_type: AxleType::Named {
+            exception_types: vec![AxleType::Named {
                 name: "Error".into(),
                 generic_args: vec![],
-            },
+            }],
             variable_name: "e".into(),
             body: AstBlock::empty(sp()),
             span: sp(),
         };
-        let s = try_catch(&mut ctx, &AstBlock::empty(sp()), &[catch], sp());
+        let s = try_catch(&mut ctx, &AstBlock::empty(sp()), &[catch], None, sp());
         let HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { catches, .. }) = s.kind else {
             panic!();
         };
@@ -222,6 +286,45 @@ mod tests {
         assert_eq!(catches[0].variable_name, "e");
         // Outside the clause, `e` must not be visible.
         assert!(ctx.fn_ctx.scope.lookup("e").is_none());
+    }
+
+    #[test]
+    fn try_catch_lowers_finally_block_when_present() {
+        let mut ctx = LowerCtx::new();
+        let catch = CatchClause {
+            exception_types: vec![AxleType::Named {
+                name: "Error".into(),
+                generic_args: vec![],
+            }],
+            variable_name: "e".into(),
+            body: AstBlock::empty(sp()),
+            span: sp(),
+        };
+        let finally = AstBlock::empty(sp());
+        let s = try_catch(
+            &mut ctx,
+            &AstBlock::empty(sp()),
+            &[catch],
+            Some(&finally),
+            sp(),
+        );
+        let HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { finally_block, .. }) = s.kind else {
+            panic!("expected a try-catch statement");
+        };
+        assert!(
+            finally_block.is_some(),
+            "a present `finally` block must be lowered onto the HIR"
+        );
+    }
+
+    #[test]
+    fn try_catch_without_finally_leaves_field_none() {
+        let mut ctx = LowerCtx::new();
+        let s = try_catch(&mut ctx, &AstBlock::empty(sp()), &[], None, sp());
+        let HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { finally_block, .. }) = s.kind else {
+            panic!("expected a try-catch statement");
+        };
+        assert!(finally_block.is_none(), "absent `finally` stays `None`");
     }
 
     #[test]

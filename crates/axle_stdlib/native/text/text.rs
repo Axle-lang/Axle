@@ -8,7 +8,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use axle_hir::stdlib_metadata::exception_class_name;
+use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 
@@ -29,6 +29,25 @@ fn __axle_stdlib_text___string_concat(a: AxleString, b: AxleString) -> AxleStrin
     s.push_str(a.as_str());
     s.push_str(b.as_str());
     AxleString::from_rust(s)
+}
+
+/// Build an owned `string` by copying `len` bytes from a raw buffer
+/// (UTF-8, lossy — invalid sequences become U+FFFD). The new string
+/// owns an independent allocation, so the caller may free `buf`
+/// immediately after. This is the read-side counterpart to passing a
+/// `string` straight to a `char*` FFI binding: IO read paths fill a
+/// libc buffer and turn the bytes into an owned `string`.
+#[axle_native]
+fn __axle_stdlib_text_stringFromBytes(buf: *const u8, len: i64) -> AxleString {
+    if buf.is_null() || len <= 0 {
+        return AxleString::empty();
+    }
+    // SAFETY: the caller guarantees `buf` points at ≥ `len` readable
+    // bytes (the buffer a libc `read` just filled); `len > 0` is checked
+    // above. The bytes are copied into an owned `String`, so no aliasing
+    // outlives this call.
+    let slice = unsafe { std::slice::from_raw_parts(buf, len as usize) };
+    AxleString::from_rust(String::from_utf8_lossy(slice).into_owned())
 }
 
 // ─── Length / classification ────────────────────────────────

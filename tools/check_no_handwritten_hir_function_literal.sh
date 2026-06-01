@@ -31,6 +31,10 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=tools/lib/test_boundary.sh
+source "${SCRIPT_DIR}/lib/test_boundary.sh"
+
 ROOT="${1:-$(pwd)}"
 TARGETS=(
     "${ROOT}/crates/axle_sema/src"
@@ -61,11 +65,7 @@ for dir in "${TARGETS[@]}"; do
         if [[ -z "$line_hits" ]]; then continue; fi
 
         # Determine where inline test module begins.
-        test_start=$(grep -nE '^[[:space:]]*#\[cfg\(test\)\]|^[[:space:]]*mod tests\b' "$file" \
-                       | head -1 | cut -d: -f1 || true)
-        if [[ -z "$test_start" ]]; then
-            test_start=999999
-        fi
+        test_start=$(test_boundary_line "$file")
 
         while IFS= read -r hit; do
             line_no=$(echo "$hit" | cut -d: -f1)

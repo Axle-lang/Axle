@@ -54,8 +54,8 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::emit_state::HeapPtrSlot;
     use super::*;
+    use crate::hir_codegen::ctx::emit_state::HeapPtrSlot;
 
     /// Smoke check the rotate path empties the per-block caches.
     /// A regression that adds a sixth per-block cache and forgets

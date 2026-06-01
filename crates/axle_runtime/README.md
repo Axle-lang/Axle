@@ -59,13 +59,13 @@ Surface: `print` / `println` / `printI32` / `printlnI32` / `printI64` / `println
 
 ### `runtime/lang` — root types
 
-Roots of the exception cascade. **Field inheritance is wired** (S1-13): empty subclasses (`class IOException extends Exception { }`) inherit the base's layout — `e.code` / `e.message` resolve in `catch` blocks. **Constructor inheritance** is not wired, and **subclass `catch` dispatch** is gated on RTTI / landing-pad work.
+Roots of the exception cascade. **Field inheritance is wired**: an exception inherits its base's fields and prepends them to its own, so every exception gets `message` from `Exception` — `e.message` resolves in `catch` blocks (a `code` is a user-declared field, not a base concept). **Subclass `catch` dispatch is wired** — the subclass-id closure sema stamps lets `catch e : Exception` catch every subclass. **Constructor inheritance** is not wired.
 
 | Type | Role |
 |---|---|
 | `class Object` | Root of every reference type. `handle : i32` is the layout marker (only root uses `i32`; every stdlib handle class uses `i64`). |
 | `class Throwable` | Base of thrown values. Field: `message : string`. |
-| `class Exception extends Throwable` | Canonical exception with `(code, message)` payload — the only exception with real fields visible via `catch (Exception e)`. |
+| `class Exception extends Throwable` | Canonical base of every `exception`. Inherits `message` from `Throwable`; carries no `code` (an exception that needs one declares its own field). |
 | `class Error extends Throwable` | Unrecoverable failure. |
 | `interface Closeable` | Marker for resources owning a releasable handle. `close()` is idempotent. Implementers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, `Scanner`, `FileInputStream`, `FileOutputStream`, `ByteArrayInputStream`, `ByteArrayOutputStream`, `UnboundedChannel`, `BoundedChannel`, `Socket`, `ServerSocket`, `Process`, `Pattern`. `interface Channel extends Closeable` lifts the contract to every channel kind. |
 

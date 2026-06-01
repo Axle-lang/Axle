@@ -52,7 +52,7 @@ pub const STDLIB_VERSION: &str = "0.1.0";
 /// time.
 pub const STDLIB_BITCODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stdlib.bc"));
 
-/// `bincode`-serialized [`axle_hir::stdlib_metadata::StdlibMetadata`]
+/// `bincode`-serialized `axle_hir::stdlib_metadata::StdlibMetadata`
 /// describing every stdlib module. Sema consumes this via
 /// `LowerCtx::with_stdlib_metadata` to populate the prelude, resolve
 /// compiler-lowered intrinsics, and enforce visibility rules.

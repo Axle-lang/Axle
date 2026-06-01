@@ -5,10 +5,9 @@
 //! sub-struct inside `LowerCtx`. The snapshot is therefore a single
 //! `mem::take(&mut self.fn_ctx)` (where `Default for FunctionCtx`
 //! is wired to [`FunctionCtx::fresh`]) — any new per-fn field
-//! added to `FunctionCtx` is captured automatically, closing the
-//! bug class where nested-function lowering used to leak
-//! `bounds_scope` and `null_scope` because `save_function_state`
-//! had to enumerate every per-fn field by hand.
+//! added to `FunctionCtx` is captured automatically, so nested
+//! functions cannot leak per-fn state (e.g. `bounds_scope`,
+//! `null_scope`) into their parent.
 //!
 //! Per-function id allocators (`alloc_hir_node_id`, `alloc_local_id`,
 //! `alloc_param_id`) and the `begin_function` / `reset_function_ids`
@@ -35,8 +34,8 @@ impl LowerCtx {
     /// vector.
     ///
     /// The counter lives on `LowerCtx` during lowering (this method)
-    /// and is transferred to `HirProgram::next_node_id` at the end
-    /// of `build_with_ctx` so Phase 2 passes (`inline_trivial`) can
+    /// and is transferred to `HirProgram::next_node_id` by
+    /// `SemaPipeline::freeze` so Phase 2 passes (`inline_trivial`) can
     /// mint additional ids on top of the same high-water mark.
     pub(crate) fn alloc_hir_node_id(&mut self) -> HirNodeId {
         let id = HirNodeId::new(self.next_hir_node_id);
@@ -45,7 +44,7 @@ impl LowerCtx {
     }
 
     /// Read-only view on the next-id counter, used by
-    /// `build_with_ctx` to seed `HirProgram::next_node_id` once
+    /// `SemaPipeline::freeze` to seed `HirProgram::next_node_id` once
     /// lowering is done.
     pub(crate) fn next_hir_node_id(&self) -> u32 {
         self.next_hir_node_id

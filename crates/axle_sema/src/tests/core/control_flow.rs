@@ -1,6 +1,6 @@
 //! Function calls, returns, control flow, variadic, arrays.
 
-use super::super::analyze_code;
+use crate::tests::analyze_code;
 
 // ============ FUNCTION CALL TESTS ============
 
@@ -57,24 +57,6 @@ fn test_continue_in_loop() {
 #[test]
 fn test_continue_outside_loop() {
     let result = analyze_code("fn main() : void { continue; }");
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_break_in_switch_ok() {
-    // `break` inside a `switch` arm targets the switch, not an enclosing
-    // loop — it's valid even with no surrounding loop.
-    assert!(
-        analyze_code("fn main() : void { switch (1) { case 1: { break; } default: { } } }").is_ok()
-    );
-}
-
-#[test]
-fn test_continue_in_switch_without_loop_errors() {
-    // `continue` inside a `switch` arm with no surrounding loop must
-    // raise E0013.
-    let result =
-        analyze_code("fn main() : void { switch (1) { case 1: { continue; } default: { } } }");
     assert!(result.is_err());
 }
 

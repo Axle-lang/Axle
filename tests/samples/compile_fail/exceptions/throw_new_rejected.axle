@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// `throw new X(...)` is rejected — in throw position a call
+// to an exception class constructs and throws it, so the `new` is
+// redundant. Write `throw X(...)`.
+exception MyError {}
+
+fn main() : i32 {
+    throw new MyError(1)
+}

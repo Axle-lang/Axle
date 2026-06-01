@@ -14,13 +14,13 @@
 //! `x++` on `i32::MAX` wraps to `i32::MIN`, never traps. Float
 //! `x++` follows IEEE 754 (saturates at ±Inf).
 
-use super::super::ProgramCodegen;
 use super::assign::{
     apply_arith_op, record_gep_store_forwarding, refresh_local_cache_after_store,
     track_pending_store_for_dse,
 };
 use super::lvalue::lvalue_ptr;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{ArithOp, HirLValue, HirType, IncDecOp};
 use inkwell::values::BasicValueEnum;
@@ -37,6 +37,13 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
         .mcg
         .builder
         .build_load(llvm_ty, ptr, labels::LL_ID_LOAD)?;
+    // The load consumed the slot's most recent store; drop it from the
+    // pending-store DSE tracker so the upcoming increment store doesn't
+    // erase the init store this read depends on (a raw `build_load` on
+    // a local pointer bypasses the invariant `load_local` maintains).
+    if let Some(id) = target.as_local() {
+        cg.drop_pending_local_store(id.0);
+    }
     let one: BasicValueEnum<'ctx> = match llvm_ty {
         inkwell::types::BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
         inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),
@@ -46,7 +53,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
         IncDecOp::PreInc | IncDecOp::PostInc => ArithOp::Add,
         IncDecOp::PreDec | IncDecOp::PostDec => ArithOp::Sub,
     };
-    let new_val = apply_arith_op(cg, arith_op, current, one, result_ty, labels::LL_ID)?;
+    let new_val = apply_arith_op(cg, arith_op, current, one, result_ty)?;
     let store_inst = cg.mcg.builder.build_store(ptr, new_val)?;
     refresh_local_cache_after_store(cg, target, new_val);
     track_pending_store_for_dse(cg, target, store_inst);

@@ -18,47 +18,33 @@ One `bool` per pipeline transform. `hir_passes::pipeline::run_pre_check`
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TransformsToggle {
     // Phase A — scalar simplifications
-    pub const_fold:        bool,
-    pub const_propagate:   bool,   // unwired
-    pub peephole:          bool,   // also covers abs_idiom + array_idioms
+    pub const_fold:      bool,
+    pub peephole:        bool,   // also covers abs_idiom + array_idioms
 
     // Phase B — allocation & inlining
-    pub escape_promote:    bool,
-    pub inline_trivial:    bool,
-    pub inline_size_based: bool,   // unwired
+    pub escape_promote:  bool,
+    pub inline_trivial:  bool,
 
     // Phase C — elimination & restructuring
-    pub dce:               bool,
-    pub strength_reduce:   bool,
-    pub reassoc:           bool,   // unwired
-    pub cse:               bool,   // unwired
-    pub licm:              bool,   // unwired
-
-    // Phase D — analyses-driven elimination
-    pub bounds_check_elim: bool,   // unwired
-    pub null_check_elim:   bool,   // unwired
-    pub refcount_elision:  bool,   // unwired
-
-    // Phase E — control-flow
-    pub tail_call_elim:    bool,   // unwired
+    pub dce:             bool,
+    pub strength_reduce: bool,
 
     // Phase F — final annotations
-    pub slot_class:        bool,
+    pub slot_class:      bool,
 
     // Allocation peephole — drop the calloc zero-fill when the
     // following loop overwrites every element.
-    pub uninit_alloc:      bool,
+    pub uninit_alloc:    bool,
 
     // for-of monotonic-flag → early break rewrite
-    pub monotonic_break:   bool,
+    pub monotonic_break: bool,
 }
 ```
 
 `abs_idiom` and `array_idioms` are **not** separate toggles — they
-are sibling canonicalisation passes that ride on `peephole`.
-"Unwired" toggles are the configuration surface for future passes; a
-`#[allow(dead_code)]` keeps the dead-code lint quiet until the pass
-is implemented.
+are sibling canonicalisation passes that ride on `peephole`. There is
+one `bool` per shipped pass; a new transform lights up by adding its
+field here and a slot in `run_pre_check` / `run_post_check`.
 
 ## `DiagnosticToggle`
 
@@ -78,16 +64,19 @@ Controls whether warnings are surfaced. LSP / hover paths use
 
 ```rust
 pub(crate) struct PipelineConfig {
-    pub opt_level:   u8,
     pub transforms:  TransformsToggle,
     pub diagnostics: DiagnosticToggle,
 }
 ```
 
+The opt level is not stored on the config; it is consumed by the
+`for_opt_level(level)` constructor, which pre-fills `transforms` via
+`TransformsToggle::for_opt_level(level)`.
+
 | Preset | Description |
 |---|---|
 | `PipelineConfig::for_opt_level(0)` | Enables every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `escape_promote`, `inline_trivial`, `strength_reduce`, `dce`, `uninit_alloc`, `monotonic_break`, `slot_class`). `diagnostics = All`. Default for `axle build`. |
-| `PipelineConfig::for_opt_level(1..=3)` | Identical to `for_opt_level(0)` today; placeholder for level-gated transforms. |
+| `PipelineConfig::for_opt_level(1..=3)` | Identical to `for_opt_level(0)` today; levels above 3 saturate to level 3. The HIR transform set is the same at every level; the LLVM-IR opt level is left to codegen. |
 | `PipelineConfig::for_lsp()` | Starts from `for_opt_level(0)` then disables `inline_trivial`, `dce`, `peephole`, `strength_reduce`, and sets `diagnostics = ErrorsOnly`. |
 
 ## Why LSP disables some passes

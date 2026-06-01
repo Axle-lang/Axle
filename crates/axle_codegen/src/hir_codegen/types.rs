@@ -1,11 +1,9 @@
 //! [`HirType`] → LLVM type mapping.
 //!
-//! Distinct from [`crate::types::TypeMapper`] — that one consumes
-//! [`axle_ast::AxleType`]. Having a dedicated mapper for HIR keeps
-//! the migration side-by-side and lets us retire the AST one
-//! cleanly later. LLVM types emitted here follow the same layout
-//! conventions so the two paths are binary-compatible when they
-//! overlap.
+//! Distinct from [`crate::types::TypeMapper`], which consumes
+//! [`axle_ast::AxleType`]; this mapper consumes HIR. LLVM types
+//! emitted here follow the same layout conventions so the two paths
+//! are binary-compatible where they overlap.
 
 use crate::error::{internal_err, msg, CodegenError};
 use axle_hir::{ArraySize, HirType};
@@ -212,10 +210,10 @@ impl<'ctx> HirTypeMapper<'ctx> {
             // crashing; specialised copies are generated at call
             // sites with the concrete substitution.
             //
-            // User-defined generics will eventually monomorphise per
-            // call site, at which point a `TypeParam` reaching codegen
-            // becomes a hard error. Until that lands, the i8
-            // placeholder lets stdlib template bitcode survive.
+            // User-defined generics monomorphise per call site; a
+            // `TypeParam` reaching codegen is a stdlib template that
+            // emits without a concrete substitution, so the i8
+            // placeholder lets its template bitcode survive.
             TypeParam(_) => self.context.i8_type().as_basic_type_enum(),
         };
         Ok(out)
@@ -252,9 +250,9 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// Lower a function signature into an LLVM `FunctionType`. The
     /// return type is `void` only when the HIR says `Unit` AND the
     /// caller flags that they want the LLVM `void` shape; for any
-    /// other shape we return the basic mapping. For now `Unit` is
-    /// always mapped to `void` at the function-type level — HIR
-    /// functions that want a "real" unit value return `i8`.
+    /// other shape we return the basic mapping. `Unit` always maps to
+    /// `void` at the function-type level — HIR functions that want a
+    /// "real" unit value return `i8`.
     pub(in crate::hir_codegen) fn function_type(
         &self,
         return_type: &HirType,

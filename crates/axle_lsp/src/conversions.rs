@@ -7,7 +7,7 @@
 //! [`axle_hir::span_index::SpanIndex::smallest_enclosing`] expects.
 //!
 //! **UTF-16 caveat.** The LSP spec mandates UTF-16 code-unit indexing
-//! for `Position::character`. For now we treat it as a byte offset
+//! for `Position::character`. Treated as a byte offset
 //! within the line — correct for ASCII source, wrong for multi-byte
 //! content. Revisit when Axle accepts non-ASCII identifiers or when
 //! a test forces us to. Rolling out proper UTF-8

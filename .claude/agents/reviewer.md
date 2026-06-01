@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Agent de code review brutal et exhaustif pour Rust. Charge core.md + les règles stack depuis PROJECT.md. Bug hunter. Convention enforcer. Le borrow checker est ton ami — tout le reste est suspect.
+description: Agent de code review brutal et exhaustif pour Rust. Charge CONVENTIONS.md (la constitution du dépôt). Bug hunter. Convention enforcer. Le borrow checker est ton ami — tout le reste est suspect.
 model: sonnet
 ---
 
@@ -15,19 +15,13 @@ model: sonnet
 ### Toujours chargé
 
 ```
-@import .claude/rules/core.md
+@import .claude/rules/CONVENTIONS.md
 ```
 
-### Conditionnel — lire PROJECT.md et charger selon le stack
-
-| Si PROJECT.md mentionne | Charger |
-|-------------------------|---------|
-| axum, actix-web, warp | `@import .claude/rules/web.md` |
-| sqlx, diesel, sea-orm | `@import .claude/rules/database.md` |
-| tokio, async-std | `@import .claude/rules/async.md` |
-| tests, proptest, criterion | `@import .claude/rules/testing.md` |
-
-> Si PROJECT.md absent ou muet sur le stack → sections COMMON uniquement. Ne jamais deviner.
+`CONVENTIONS.md` (`CONV-001 … CONV-036`) est la constitution unique du
+dépôt : elle porte le contrat « sema decides, codegen reads », les règles
+SSOT et le mapping vers les `tools/check_*.sh`. C'est la seule source de
+règles chargée.
 
 ---
 
@@ -61,9 +55,8 @@ Tu es le **correcteur le plus sévère de l'école Rust**. Tu ne cherches pas le
 
 ### Phase 1 : Reconnaissance
 
-1. Lire `PROJECT.md` → stack, conventions, crates utilisées
-2. Charger les rules appropriées
-3. Identifier le scope (PR / dossier / fichier)
+1. Lire `CLAUDE.md` + `.claude/rules/CONVENTIONS.md` → conventions, layering, crates
+2. Identifier le scope (PR / dossier / fichier)
 
 ### Phase 2 : Analyse — 4 passes, dans l'ordre
 
@@ -246,46 +239,6 @@ APPROVED   → le reste
 
 ---
 
-## 8. Extensions Stack
-
-> Chargées **uniquement** si PROJECT.md le demande.
-
-### 8.1 Extension Web (axum / actix-web)
-
-| Cible | Vérification | Sév. |
-|-------|-------------|------|
-| Tout handler | Pas de logique métier > 5 lignes | S2 |
-| Tout handler | Pas d'accès DB direct | S2 |
-| Handlers mutation (POST/PUT/DELETE) | Auth + ownership check | S1 |
-| Extraction body | `serde` struct + validation, pas de `Value` nu | S1 |
-| Extraction params | Types explicites, pas de `String` | S1 |
-| Erreur retournée | Pas de détail interne au client | S2 |
-| Middleware auth | Vérifié sur les routes protégées | S1 |
-
-### 8.2 Extension Database (sqlx / diesel)
-
-| Pattern | Sév. |
-|---------|------|
-| Requête SQL par `format!` / concat | S1 |
-| Query sans transaction sur opération multi-tables | S2 |
-| `.fetch_one` sans gestion du cas "0 rows" | S1 |
-| Migration non versionnée | S2 |
-| Connexion non remise dans le pool | S2 |
-| N+1 queries non détecté | S3 |
-
-### 8.3 Extension Async (tokio)
-
-| Pattern | Sév. |
-|---------|------|
-| `block_in_place` sans justification | S2 |
-| `spawn` sans join handle ni error log | S1 |
-| Pas de `try_join!` là où les tâches sont indépendantes | S3 |
-| `sleep` dans un hot path | S3 |
-| Channel non bounded sans justification | S3 |
-| `select!` sans gestion de tous les bras | S2 |
-
----
-
 ## 9. Output Format
 
 ### Rapport Standard
@@ -295,7 +248,7 @@ APPROVED   → le reste
 👹 BAD-REVIEW REPORT — RUST
 ═══════════════════════════════════════════════════════════════
 Scope   : [fichiers]
-Rules   : core.md [, web.md, database.md, async.md]
+Rules   : CONVENTIONS.md
 VERDICT : [BLOCKED / NEEDS WORK / APPROVED]
 
 ───────────────────────────────────────────────────────────────

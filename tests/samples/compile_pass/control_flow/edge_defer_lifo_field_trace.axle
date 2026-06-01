@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// `defer` fires LIFO at function exit, even on an early `return`. We
+// record the firing order in a class field (a reference type, so the
+// mutation is visible to the caller after the callee returns).
+//
+// In `record`, defer A is registered first, defer B second. On exit
+// they fire in reverse: B then A. Each appends its digit to a base-10
+// accumulator:
+//   t.value starts 0
+//   B fires first: 0 * 10 + 2 = 2
+//   A fires next : 2 * 10 + 1 = 21
+// so after `record` returns, t.value == 21 (LIFO) — NOT 12 (FIFO).
+//
+// `record_early` does the same but returns early before the trailing
+// statement; both defers must still fire LIFO -> 21.
+//
+// exit codes:
+//  101 — normal path order wrong (FIFO leak or skipped defer)
+//  102 — early-return path order wrong
+
+class Trace {
+    value : i32,
+    constructor() {
+        this.value = 0;
+    }
+}
+
+fn record(t : Trace) : void {
+    defer { t.value = t.value * 10 + 1; }       // registered first -> fires last
+    defer { t.value = t.value * 10 + 2; }       // registered second -> fires first
+    t.value = 0;
+}
+
+fn record_early(t : Trace, bail : i32) : void {
+    defer { t.value = t.value * 10 + 1; }
+    defer { t.value = t.value * 10 + 2; }
+    t.value = 0;
+    if (bail != 0) {
+        return;                                  // both defers still fire LIFO
+    }
+    t.value = 999;                               // overwritten only on the non-bail path
+}
+
+fn main() : i32 {
+    let a : Trace = new Trace();
+    record(a);
+    if (a.value != 21) { exit(101); }
+
+    let b : Trace = new Trace();
+    record_early(b, 1);
+    if (b.value != 21) { exit(102); }
+
+    return 0;
+}

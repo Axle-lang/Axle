@@ -6,8 +6,8 @@
 //! signature is checked in a later pass (the caller does not yet
 //! track enclosing-function state).
 
-use super::super::ctx::LowerCtx;
-use super::super::expr;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirStmt, HirStmtKind};

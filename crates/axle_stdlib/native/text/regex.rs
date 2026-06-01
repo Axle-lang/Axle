@@ -9,7 +9,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use crate::native::handles;
-use axle_hir::stdlib_metadata::exception_class_name;
+use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 use parking_lot::Mutex;
@@ -75,7 +75,7 @@ fn __axle_stdlib_regex_Pattern_matches(handle: i64, input: AxleString) -> bool {
 
 #[axle_native]
 fn __axle_stdlib_regex_Pattern_find(handle: i64, input: AxleString) -> bool {
-    handles::with::<PatternHandle, bool>(handle, |p| p.0.is_match(input.as_str())).unwrap_or(false)
+    handles::with_or_default::<PatternHandle, bool>(handle, false, |p| p.0.is_match(input.as_str()))
 }
 
 #[axle_native]

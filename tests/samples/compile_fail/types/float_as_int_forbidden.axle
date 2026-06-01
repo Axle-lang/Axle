@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// A float→int `as` cast is rejected: the conversion is lossy and its
+// rounding / out-of-range behaviour must be named. The user routes
+// through `Math::round` / `truncToInt` / `floorToInt` / `ceilToInt`.
+fn main() : void {
+    let f : f64 = 3.9;
+    let n : i32 = f as i32;
+}

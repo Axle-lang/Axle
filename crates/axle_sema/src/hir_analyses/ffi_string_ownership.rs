@@ -113,43 +113,6 @@ fn disqualified_locals(f: &HirFunction, candidates: &HashSet<u32>) -> HashSet<u3
         out: HashSet<u32>,
     }
     impl<'a> HirVisit for Disqualifier<'a> {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            match &expr.kind {
-                HirExprKind::Assign(a) => {
-                    if let HirLValue::Local(LocalId(id)) = a.target {
-                        if self.candidates.contains(&id) {
-                            self.out.insert(id);
-                        }
-                    }
-                }
-                HirExprKind::Compound(c) => {
-                    if let HirLValue::Local(LocalId(id)) = c.target {
-                        if self.candidates.contains(&id) {
-                            self.out.insert(id);
-                        }
-                    }
-                }
-                HirExprKind::IncDec(d) => {
-                    if let HirLValue::Local(LocalId(id)) = d.target {
-                        if self.candidates.contains(&id) {
-                            self.out.insert(id);
-                        }
-                    }
-                }
-                _ => {}
-            }
-            walk_hir_expr(self, expr);
-        }
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if let HirStmtKind::Return(Some(e)) = &stmt.kind {
-                if let HirExprKind::Local(LocalId(id)) = e.kind {
-                    if self.candidates.contains(&id) {
-                        self.out.insert(id);
-                    }
-                }
-            }
-            walk_hir_stmt(self, stmt);
-        }
         fn visit_block(&mut self, block: &HirBlock) {
             // A block tail (`result`) propagates its value to the
             // enclosing context — including the function body whose
@@ -165,6 +128,26 @@ fn disqualified_locals(f: &HirFunction, candidates: &HashSet<u32>) -> HashSet<u3
                 }
             }
             walk_hir_block(self, block);
+        }
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if let HirStmtKind::Return(Some(e)) = &stmt.kind {
+                if let HirExprKind::Local(LocalId(id)) = e.kind {
+                    if self.candidates.contains(&id) {
+                        self.out.insert(id);
+                    }
+                }
+            }
+            walk_hir_stmt(self, stmt);
+        }
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            // A write to a candidate local through any mutation form
+            // disqualifies it from FFI-string ownership.
+            if let Some(LocalId(id)) = expr.lvalue_write_target().and_then(HirLValue::as_local) {
+                if self.candidates.contains(&id) {
+                    self.out.insert(id);
+                }
+            }
+            walk_hir_expr(self, expr);
         }
     }
     let mut d = Disqualifier {

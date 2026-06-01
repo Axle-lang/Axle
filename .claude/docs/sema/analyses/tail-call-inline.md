@@ -16,29 +16,28 @@ LLVM can then do **tail call optimisation**: reuse the current frame instead of 
 
 ## `analyses/inline_decision.rs`
 
-Decides whether a function should be inlined at its call sites. Cost-model based on:
-- Body size (statements, expressions)
-- Purity
-- May_throw
-- Presence of `@alwaysinline` / `@noinline` user annotation
+Decides whether a function should be inlined at its call sites. A
+three-tier rule (`decide`):
+- `Always` — trivial shapes (single-return-leaf, thin wrapper,
+  branch-then-return).
+- `Hint` — bodies with ≤ `INLINE_HINT_STMT_THRESHOLD` top-level
+  statements that don't qualify for `Always`, **or** any function the
+  source marked `inline fn` (the keyword escalates the hint to ≥ `Hint`).
+- `None` — anything larger, plus `is_native` / `is_async` functions.
 
-Stored on `HirFunction.inline_hint: InlineHint`. Codegen attaches `alwaysinline` / `inlinehint` / `noinline` / (nothing) on the LLVM declaration.
+Stored on `HirFunction.inline_hint: InlineHint`. Codegen attaches `alwaysinline` / `inlinehint` / (nothing) on the LLVM declaration.
 
 ```rust
 pub enum InlineHint {
-    Always,         // alwaysinline attribute
-    Hint,           // inlinehint attribute
-    Never,          // noinline attribute
-    Default,        // nothing: LLVM decides
+    None,    // nothing: LLVM's cost model decides (default)
+    Hint,    // inlinehint attribute
+    Always,  // alwaysinline attribute
 }
 ```
 
 ## Why sema decides rather than LLVM alone
 
-LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-based (LoC, callee complexity). Sema additionally sees:
-- User annotations (`@alwaysinline`)
-- Purity / may_throw guarantees
-- Axle-specific patterns (e.g. trivial stdlib ctors)
+LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-based (LoC, callee complexity). Sema computes the hint at HIR level — recognising the trivial Axle-specific shapes (single-return-leaf, thin wrapper, branch-then-return; e.g. trivial stdlib ctors) — so codegen stamps `alwaysinline` / `inlinehint` without re-deriving the shape.
 
 ## See also
 

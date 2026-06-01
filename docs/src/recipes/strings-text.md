@@ -13,7 +13,7 @@ let b : string = "Hello";
 if (a.equals(b))                  { /* false */ }
 if (a.equalsIgnoreCase(b))        { /* true  */ }
 
-let cmp : i32 = a.compare(b);     // <0, 0, >0 — lexicographic, byte-order
+let cmp : i32 = a.compareTo(b);   // <0, 0, >0 — lexicographic, byte-order
 ```
 
 **Never use `==` on strings** for value comparison — it compares
@@ -129,13 +129,13 @@ let n : i32     = 42;
 let f : f64     = 3.14;
 let b : boolean = true;
 
-let s1 : string = n as string;                    // "42"
-let s2 : string = f as string;                    // "3.14"
-let s3 : string = b as string;                    // "true"
+let s1 : string = n.toString();                   // "42"
+let s2 : string = f.toString();                   // "3.14"
+let s3 : string = b.toString();                   // "true"
 ```
 
-The cast goes through the equivalent of `__i32ToString` /
-`__f64ToString` / `__boolToString` — same output format as Java.
+`toString()` is defined on every primitive ; the output format
+matches Java (`"42"`, `"3.14"`, `"true"`).
 
 ## Concatenation
 
@@ -144,7 +144,7 @@ The cast goes through the equivalent of `__i32ToString` /
 ```axle
 let name : string = "Alice";
 let id   : i32    = 7;
-let line : string = "user " + name + " id=" + (id as string);
+let line : string = "user " + name + " id=" + id;
 // "user Alice id=7"
 ```
 
@@ -258,10 +258,9 @@ fn find(s : string, pattern : string) : string {
 }
 ```
 
-Regex syntax follows Rust's `regex` crate (PCRE-like, but no
-backreferences or lookaround). Patterns are compiled per-call ;
-for hot loops, see the `regexCompile` / cached-pattern API in the
-full reference.
+Regex syntax is PCRE-like, but with no backreferences or
+lookaround. Patterns are compiled per-call ; for hot loops, see the
+`regexCompile` / cached-pattern API in the full reference.
 
 ## Encoding helpers
 
@@ -347,7 +346,7 @@ fn join(parts : ArrayList<string>, sep : string) : string
 
 ```axle
 fn formatI32Padded(v : i32, width : i32) : string {
-    return (v as string).padStart(width, 48);    // 48 = '0'
+    return v.toString().padStart(width, 48);     // 48 = '0'
 }
 ```
 
@@ -379,7 +378,7 @@ method yet.
 ```axle
 // BAD — quadratic.
 let s : string = "";
-for (i of 0..1000) { s = s + " " + (i as string); }
+for (i of 0..1000) { s = s + " " + i; }
 
 // GOOD — linear.
 let sb : StringBuilder = new StringBuilder();

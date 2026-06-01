@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0009
+// A function with a non-void return type must return on every path.
+// Here the `false` path falls off the end without a value.
+
+fn pick(c : boolean) : i32 {
+    if (c) {
+        return 1;
+    }
+}
+
+fn main() : i32 {
+    return pick(true);
+}

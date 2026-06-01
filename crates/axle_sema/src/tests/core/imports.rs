@@ -1,6 +1,6 @@
 //! Import directive resolution + alias semantics.
 
-use super::super::analyze_code;
+use crate::tests::analyze_code;
 
 // ============ IMPORT TESTS ============
 

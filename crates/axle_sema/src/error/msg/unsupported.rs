@@ -4,9 +4,8 @@
 //! user sees a span-pointed error at the source location, instead of
 //! a blank `CodegenError::Unsupported` at link time. Codes E0700-
 //! E0706 are reserved for "feature parsed + sema-typed but no LLVM
-//! lowering yet"; codegen sites that previously emitted
-//! `Err(unsupported(...))` for these variants now emit
-//! `internal_err(*_LEAKED_PAST_SEMA)` so a sema-clean compilation
+//! lowering yet". Codegen treats these variants as
+//! `internal_err(*_LEAKED_PAST_SEMA)`, so a sema-clean compilation
 //! never reaches them.
 
 use crate::error::diag::def_error;
@@ -34,7 +33,7 @@ impl SemanticError {
         try_resources_not_implemented() = E0703,
         "`try (resource) {{ ... }}` (try-with-resources) is not yet implemented",
         hint = "Manage the resource manually — acquire before the try, \
-                release in a `defer` or in a `catch (E e)` arm. RAII-style \
+                release in a `defer` or in a `catch e : E` arm. RAII-style \
                 resource cleanup is queued."
     );
 

@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0501
+// Two ownership transfers of the same binding: the first `take(w)`
+// moves `w` into the consumer (state → Consumed); the second `take(w)`
+// reads a consumed binding and is rejected with E0501
+// (use-after-consume).
+class Widget {
+    id: i32,
+    constructor(v: i32) {
+        this.id = v;
+    }
+}
+
+fn take(own w : Widget) : void {
+    free(w);
+}
+
+fn drop_twice(own w : Widget) : void {
+    take(w);
+    take(w);                 // second transfer of an already-consumed w
+}
+
+fn main() : void {
+    let w : Widget = new Widget(9);
+    drop_twice(w);
+}

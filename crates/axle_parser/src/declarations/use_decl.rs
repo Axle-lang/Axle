@@ -125,10 +125,8 @@ impl Parser {
 
         // `segment :: tail` — parse the tail as either a nested
         // `{…}` group or a single leaf. Deeper chains like
-        // `a::b::c` inside a group are not accepted at Phase 1 of
-        // the migration — they can be rewritten as an outer path +
-        // one nesting level, and the roadmap's Phase 3 will lift
-        // this limitation when sema starts consuming `UseDecl`.
+        // `a::b::c` inside a group are not accepted — they can be
+        // rewritten as an outer path plus one nesting level.
         let tree = if self.check(&Token::LBrace) {
             UseTree::Group(self.parse_use_group()?)
         } else {

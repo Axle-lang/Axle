@@ -123,16 +123,10 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 
 | Symbole runtime                | allocsize | allockind | alloc_family | noalias ret | nounwind | willreturn | nofree |
 |--------------------------------|:---------:|:---------:|:------------:|:-----------:|:--------:|:----------:|:------:|
-| `axle_arena_alloc_slow`        | ✗ (1)     | ✗ "alloc,uninit" | ✗ "axle_arena" | ✗  | ✓        | ✓          | ✓      |
-| `axle_arena_allocate` (legacy) | ✗ (0)     | ✗ "alloc,uninit" | ✗ "axle_arena" | ✗  | ✓        | ✓          | ✓      |
-| `axle_shared_alloc`            | ✗ (0)     | ✗ "alloc,uninit" | ✗ "axle_shared" | ✗ | ✓        | ✓          | ✓      |
-| `__axle_runtime_huge_alloc`    | ✗ (0)     | ✗ "alloc,uninit" | ✗ "axle_huge"   | ✗ | ✓        | ✓          | ✓      |
-| `__axle_runtime_huge_calloc`   | ✗ (0,1)   | ✗ "alloc,zeroed" | ✗ "axle_huge"   | ✗ | ✓        | ✓          | ✓      |
-| `axle_refcount_increment`      | —         | —         | —            | —           | ✓        | ✓          | ✗ (1)  |
+| `axle_refcount_increment`      | —         | —         | —            | —           | ✓        | ✓          | ✗ (2)  |
 | `axle_refcount_decrement`      | —         | —         | —            | —           | ✓        | ✓          | ✗ (2)  |
 | `axle_shared_free`             | —         | ✗ "free"  | ✗ "axle_shared" | —        | ✓        | ✓          | —      |
 
-(1) Réservé pour P3.1.<br>
 (2) Nope — `axle_refcount_decrement` peut décider de free (cf BUGS G-02). `nofree` serait incorrect.
 
 ---
@@ -193,22 +187,6 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
   ```
 - **AliasClass** : `Heap`, `Shared`, `Stack`, `Arena`, `Param`, `Global`. Sema infère par site.
 
-#### A-3 — 🟩 🟠 `!noalias` au retour des allocateurs runtime (call-site)
-
-- **Niveau** : -O2+.
-- **Status** : closed. Every allocator declared in the CATALOG
-  (`malloc`, `calloc`, `huge_alloc`, `huge_calloc`, `shared_alloc`,
-  `arena_alloc_slow`) now carries `returns_noalias` on its
-  declaration via `runtime_attrs::apply`, which call sites
-  automatically inherit. `arena_alloc_slow` was the last hold-out
-  — it bypassed the catalog via a hand-rolled `add_function` in
-  `alloc/arena_inline.rs::slow_path_fn`; now routed through
-  `declare_runtime_fn` so the whole CATALOG row (`nounwind`,
-  `willreturn`, `nofree`, `allocsize(0)`, `allockind`,
-  `alloc-family="axle_arena"`) applies in one shot.
-  Test `allocators_carry_allocsize` / `allocators_carry_alloc_family`
-  extended to include `ARENA_ALLOC_SLOW`.
-
 #### A-4 — 🟥 🟠 `!invariant.load` sur chargements de globals constants
 
 - **Niveau** : -O1+.
@@ -253,14 +231,6 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 #### A-9 — 🟧 🟠 `!align` sur loads/stores
 
 - **Niveau** : -O2+.
-- **Status** : `!align` is stamped on every pointer-valued
-  `typed_load` (Axle's heap / arena / borrow / nullable / string
-  types — all 8-byte aligned `ptr` on 64-bit targets). The
-  metadata describes the **loaded pointer**'s alignment ; LLVM's
-  verifier rejects `!align` on non-pointer loads, so primitive
-  scalar loads stay unattributed (their load-site alignment is
-  already carried by `build_load`'s `align` argument, which
-  inkwell sets from the type ABI).
 - **Reste open** : `StructLayout.align` for aggregate field loads
   (gated on the TBAA struct hierarchy A-1) — once the layout is
   exposed, a struct-field load can stamp the field's offset-aware
@@ -335,20 +305,7 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 #### A-22 — 🟧 🟠 `!prof` (branch_weights) **étendu**
 
 - **Niveau** : -O1+.
-- **Status** : `ExceptionUnwind` (`exceptions/post_call_check.rs:67`),
-  `RuntimeErrorGuard` (`runtime/call_builder.rs:211`),
-  `LoopContinuation` (3 sites — `loops/mod.rs::lower_while` /
-  `lower_do_while` and `loops/range.rs::for_of_range`),
-  and `NullCheck` are stamped. `NullCheck` lands at the two
-  `is_null`-shaped sites that codegen owns without sema input —
-  `expr/control.rs::null_coalesce` (`a ?? b`) and
-  `mem/field.rs::safe_field` (`obj?.x`) — both via
-  `branch_weights::attach_flipped` because the physical branch
-  has `cond=true=null`, so the (256, 1) profile is swapped to
-  (1, 256) cold-when-null. Test
-  `flipped_attachment_emits_inverse_weights_in_ir` regression-locks
-  the swap in emitted IR.
-  Reste open :
+- **Reste open** :
   - Narrowing-aware `if (p != null)` user branches — needs sema
     `null_scope` analysis at branch emission.
   - `RangeBoundsCheck` (assume in-range) — new variant + site
@@ -450,8 +407,6 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 #### B-5 — 🟧 🟠 `cold` sur exception-ctor / throw paths
 
 - **Niveau** : -O2+.
-- **Status** : runtime helpers stamped via `optimization/attrs/runtime_attrs.rs::CATALOG` — `axle_unhandled_exception`, `__axle_throw`, `axle_native_throw`, `axle_panic_msg` carry `cold`. Test
-  `exception_paths_are_cold` regression-locks the set.
 - **Reste open** : user-fn detection. Sema must populate
   `HirProgram.cold_functions: HashSet<FunctionId>` (a fn whose
   body unconditionally raises gets the flag). Codegen reads
@@ -560,37 +515,6 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Niveau** : -O2+.
 - **HIR data** : `static_size_of(&HirType)` exposable.
 
-#### C-7 — 🟩 🔴 `allocsize(...)` sur allocateurs
-
-- **Niveau** : -O2+ (le levier le plus payant).
-- **Status** : closed. `RuntimeAttrSet.allocsize_args: Option<(u32, Option<u32>)>`
-  + `attr::api::add_fn_allocsize` encode the `(elt << 32) | num`
-  shape LLVM expects. CATALOG entries :
-  - `malloc(size)` → `allocsize(0)`
-  - `calloc(nmemb, size)` → `allocsize(1, 0)`
-  - `__axle_runtime_huge_alloc(size)` → `allocsize(0)`
-  - `__axle_runtime_huge_calloc(nmemb, size)` → `allocsize(1, 0)`
-  - `axle_shared_alloc(size)` → `allocsize(0)`
-  Test `allocators_carry_allocsize` regression-locks the set.
-  Future allocators (eg. `axle_arena_allocate` if it ever appears
-  in the runtime CATALOG) just add the matching tuple.
-
-#### C-8 — 🟩 🟠 `allockind` + `alloc-family`
-
-- **Niveau** : -O2+.
-- **Status** : closed. `RuntimeAttrSet` carries
-  `allockind: Option<&'static str>` and
-  `alloc_family: Option<&'static str>` ; stamps on every allocator
-  in the CATALOG :
-  - `malloc`     → `allockind="alloc,uninitialized"` `alloc-family="malloc"`
-  - `calloc`     → `allockind="alloc,zeroed"` `alloc-family="malloc"`
-  - `huge_alloc` → `allockind="alloc,uninitialized"` `alloc-family="axle_huge"`
-  - `huge_calloc`→ `allockind="alloc,zeroed"` `alloc-family="axle_huge"`
-  - `shared_alloc`→`allockind="alloc,uninitialized"` `alloc-family="axle_shared"`
-  Test `allocators_carry_alloc_family` regression-locks the
-  partition so a future allocator added to the wrong family
-  trips CI.
-
 #### C-9 — 🟥 🟠 `byval(T)` / `byref(T)` (param ABI)
 
 - **Niveau** : -O2+ ABI correctness.
@@ -649,18 +573,6 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 #### D-3 — 🟧 🔴 `@llvm.assume(i1)` pour invariants ownership
 
 - **Niveau** : -O1+.
-- **Status** : two sites stamped.
-  - `alloc/arena_inline.rs::emit_fast_path` (existing) — emits
-    `@llvm.assume(base != null)` on the arena fast-path so
-    downstream null-check elimination drops redundant guards.
-  - `runtime/call_builder.rs::emit_runtime_guard` (new) — every
-    runtime-guard `ok_bb` now opens with `@llvm.assume(!bad)`,
-    so LLVM propagates the guarded invariant downstream
-    (e.g. after a `count > 0` check, every later `count` use
-    knows it's positive).
-  Both call sites route through the shared
-  `optimization::intrinsics::assume` module
-  (`intr_assume` + `emit_assume`).
 - **Reste open** :
   - Après chaque `is T` check : `assume(rtti_tag == T)` — gated
     on sema type-test narrowing (roadmap §5.6).
@@ -671,16 +583,6 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 
 - **Niveau** : -O2+.
 - **Use case** : forme alternative de `!prof` pour les branches user-marked. Aujourd'hui Axle n'a pas de `@likely`/`@unlikely`.
-
-#### D-5 — 🟩 🟠 `@llvm.memcpy` / `@llvm.memset` **avec alignement correct**
-
-- **Niveau** : -O2+.
-- **Status** : closed. The 4 `build_memset` / `build_memcpy` sites
-  (`aggregates/array/{alloc,fill}.rs`, `loops/idiom.rs` x2) now pass
-  the element's natural alignment via `scalar_byte_size(elem_ty)`
-  (i32 → 4, i64 → 8, f64 → 8, …). Aggregates fall back to 1.
-  `alloc/stack.rs::emit_memset_zero` was always store-based, not a
-  memset — no fix needed there (audit pointer was stale).
 
 #### D-6 — 🟥 🟠 `@llvm.memcpy.inline` pour petits copies struct
 
@@ -779,22 +681,6 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Niveau** : -O2+.
 - **Use case** : throw paths, panic helpers.
 
-#### E-4 — 🟩 🟠 `Linkage::Internal` par défaut sur user fns
-
-- **Niveau** : -O1+ + binary size.
-- **Status** : closed. `Compiler::with_internal_linkage_default(bool)`
-  threads a `CodegenOptions { internal_linkage_default }` flag down
-  to `functions/declare.rs`. When set, every user fn other than
-  `main` and `is_native` FFI declarations is stamped
-  `Linkage::Internal` at `add_function` time — unlocks LLVM IPA
-  (function-attr inference, IPSCCP), `globaldce` on unused helpers,
-  and lld symbol-table fold. The CLI's `pipeline::make_compiler`
-  flips it on; the stdlib bitcode build path leaves it off so
-  post-link symbol resolution still binds the user's call sites to
-  the stdlib bodies. Test `internal_linkage_default_keeps_main_external`
-  regression-locks the policy (main External, helper Internal,
-  native shim untouched).
-
 #### E-5 — 🟥 🟠 `section(.hot)` / `.cold` pour partitionnement
 
 - **Niveau** : -O3.
@@ -836,15 +722,6 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 - **Niveau** : -O3.
 - **Voir E-5**.
 
-#### F-6 — 🟩 🟠 `distinct !{}` MD nodes pour scopes/groups
-
-- **Niveau** : prérequis pour A-2, A-13.
-- **Status** : closed (`optimization/metadata/distinct_md.rs::patch_self_reference`).
-  The single `LLVMReplaceMDNodeOperandWith` call previously inlined in
-  `loops/metadata.rs:86-91` now routes through the shared helper ;
-  future TBAA struct hierarchy (A-1) and `!llvm.access.group` (A-13)
-  sites can use the same `patch_self_reference(node)` call.
-
 #### F-7 — 🟥 🟡 `llvm.module.flags` — Dwarf Version, PIC Level
 
 - **Niveau** : binary correctness.
@@ -858,13 +735,9 @@ Légende : `✓` = appliqué aujourd'hui · `✗` = manquant · `~` = manquant m
 #### F-9 — 🟧 🟠 `private linkage` sur strings + module-internal helpers
 
 - **Niveau** : -O1+ + binary size.
-- **Status** : strings closed. `expr/leaves/string_literal.rs::mark_string_global`
-  now stamps the full triple `private` + `constant` +
-  `unnamed_addr`, letting lld fold equal-content globals across
-  TUs and drop the symbol table entries entirely. Module-internal
-  helpers still default to `External` linkage ; tightening them
-  to `Internal` is gated on the stdlib-bitcode-vs-user-build flag
-  (cf. E-4).
+- **Reste open** : module-internal helpers still default to
+  `External` linkage ; tightening them to `Internal` is gated on
+  the stdlib-bitcode-vs-user-build flag (cf. E-4).
 
 #### F-10 — 🟥 🟡 Const folding des sizeof via `ConstantExpr` plutôt que numérique pre-computed
 
@@ -1142,7 +1015,6 @@ scope.end:
 | A-13 (access.group) | `HirProgram.loop_shape[id].parallel: bool`        | Placeholder |
 | A-14 (unroll.count) | `HirProgram.loop_shape[id].const_count: Option<u64>` | Placeholder |
 | A-20 (loop.mustprogress) | per-loop variant                            | À ajouter   |
-| A-22 (more !prof) | rien — codegen-side                                  | ✓           |
 | A-23 (unpredictable) | `HirIf.branch_classification`                     | À ajouter   |
 | A-24 (!callees) | `HirProgram.devirtualize`                              | Placeholder |
 | A-29 (access.group reductions) | `HirProgram.reductions`                  | À ajouter (HIR_OPT B.15) |
@@ -1201,13 +1073,6 @@ scope.end:
 | `ZeroInit` skip via `ctor_inits_all` | `alloc/heap.rs:189-197` | Lit `HirFunction.ctor_inits_all`. ✓ |
 | `inbounds` GEP | `mem/index.rs:191, 200` | ✓ |
 | Distinct loop MD via llvm-sys | `loops/metadata.rs:86-91` | ✓ |
-
-### 7.2 — Modules d'optim existants mais sans appelant
-
-| Module | Public API | Appelants | Action |
-|--------|------------|-----------|--------|
-| `optimization/align_md.rs` | `attach(ctx, inst, bytes)` | 0 (allow dead_code) | Câbler — voir A-9. |
-| `optimization/tail_call.rs` | (vide — placeholder) | 0 | Code de `expr/calls.rs:165` à déplacer si on suit la convention modulaire. |
 
 ### 7.3 — Sema (hors scope codegen) déjà OK
 

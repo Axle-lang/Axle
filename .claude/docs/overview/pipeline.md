@@ -20,7 +20,7 @@
                          via lld (subprocess)
 ```
 
-Orchestrated by [`axle_cli::pipeline`](../../crates/axle_cli/README.md).
+Orchestrated by [`axle_cli::pipeline`](../../../crates/axle_cli/README.md).
 
 ## Key points
 
@@ -33,7 +33,7 @@ Orchestrated by [`axle_cli::pipeline`](../../crates/axle_cli/README.md).
 
 1. **Lexer** — `logos`, longest-match, escape sequences, doc-comments preserved. See `crates/axle_lexer/README.md`.
 2. **Parser** — recursive descent for decls/stmts/types, Pratt for expressions. Multi-level error recovery (accumulator + sync + speculation). See `crates/axle_parser/README.md`.
-3. **Sema** — 6 stages: stdlib synthesis → pre-passes (preregister + lower) → pre-check transforms → blocking checks → post-check transforms → read-only analyses. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
+3. **Sema** — driven by `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator (one method per phase). Stages: synthesis → name registration (preregister ids + signatures) → body lowering → freeze → pre-check transforms → blocking checks → post-check transforms → read-only analyses. The blocking-check order is held as data by the `CheckRegistry` in `pipeline/checks_run.rs`. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 4. **Codegen** — 3 passes: declare types → declare functions → emit bodies. See [`../codegen/pipeline/overview.md`](../codegen/pipeline/overview.md).
 5. **Binary emission** — `TargetMachine::write_to_file` then `lld` subprocess. See [`../codegen/binary/`](../codegen/binary/).
 
@@ -84,11 +84,20 @@ The `tools/check_*.sh` family validates each invariant in CI:
 | `check_file_lengths.sh` | Every production file ≤ 450 non-test lines |
 | `check_no_hir_walker_in_codegen.sh` | Codegen has no `fn(&HirExpr/Block/Stmt) -> bool/Option/u64/u32/usize/String` — fact extraction belongs in sema |
 | `check_no_kind_match_outside_dispatcher.sh` | `match &expr.kind` / `matches!(&_.kind, …)` only inside the declared dispatchers and variant-unpackers |
+| `check_no_hir_stmt_walk_wildcard.sh` | A hand-rolled HIR statement walk (a `match …kind` covering ≥3 loop variants) outside an `impl HirVisit*` carries no wildcard arm — every `HirStmtKind` is enumerated so a new variant breaks the build instead of being silently skipped |
+| `check_no_manual_full_hir_walk.sh` | Stricter than the wildcard gate: a statement-kind `match` covering ≥4 loop variants (the signature of a full statement walk) is rejected even when fully enumerated, unless it sits inside an `impl HirVisit* / HirStmtRewrite` or delegates descent to `walk_hir_stmt*` — re-rolling the descent skeleton by hand duplicates `axle_hir::visitor` |
 | `check_no_state_mirror_in_emit_state.sh` | `EmitState` cannot re-introduce HashMap mirrors of fields already stamped on `HirLocal` (`nonneg_locals`, `heap_buf_sizes`, `local_slot_classes`, `owned_ffi_string_locals`) |
 | `check_no_inline_threshold.sh` | Compiler thresholds (`*_THRESHOLD` / `*_MAX_BYTES` / `*_MIN_BYTES`) live in `axle_common::limits` only |
 | `check_no_unwrap.sh` | Production sema/codegen path has no bare `.unwrap()` outside `#[cfg(test)]` |
+| `check_no_panic_family.sh` | No `panic!` / `unreachable!` / `todo!` / `unimplemented!` (or empty `.expect("")`) in production code |
+| `check_no_temporal_marker.sh` | No temporal / process markers in sema / codegen comments (audit IDs, `in this commit`, `TODO`/`FIXME`/`XXX`/`WIP`, `for now`) |
 | `check_no_handwritten_hir_function_literal.sh` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |
 | `check_static_fn_dispatch.sh` | `static fn` dispatch goes through the documented resolution path, no dummy `self` |
+
+The line-scanning watchdogs share `tools/lib/test_boundary.sh`, which
+treats a `#[cfg(test)]` as the inline-test boundary only when it is
+immediately followed by a `mod …` declaration, so a mid-file
+`#[cfg(test)] use …;` does not hide the production code below it.
 
 In addition, `assert_well_formed()` runs `assert_analyses_ran()` under
 `#[cfg(debug_assertions)]` so a `HirProgram` reaching codegen without

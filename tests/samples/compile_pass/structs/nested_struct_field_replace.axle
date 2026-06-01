@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// Writing a whole struct-typed field (`o.inner = Inner { … }`) lands
+// in the outer struct's slot, so a later read of the nested field sees
+// the replacement. Sibling fields stay untouched.
+
+struct Inner {
+    x: i32,
+    y: i32,
+}
+
+struct Outer {
+    id: i32,
+    inner: Inner,
+}
+
+fn main() : i32 {
+    let o : Outer = Outer { id: 1, inner: Inner { x: 10, y: 20 } };
+    if (o.inner.x != 10) { return 1; }   // nested read of the initial value
+
+    o.inner = Inner { x: 30, y: 40 };     // replace the whole inner field
+    if (o.inner.x != 30) { return 2; }    // replacement persisted
+    if (o.inner.y != 40) { return 3; }
+    if (o.id != 1)       { return 4; }    // sibling field untouched
+
+    return 0;
+}

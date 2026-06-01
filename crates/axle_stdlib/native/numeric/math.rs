@@ -1,4 +1,4 @@
-//! `std/math` — Phase 1 migration complete (modulo factory ctor).
+//! `std/math` — numeric math facade.
 //!
 //! Constants, abs / min / max, sign / classification, transcendentals,
 //! AND the `Math.X(...)` facade methods are all pure Axle in

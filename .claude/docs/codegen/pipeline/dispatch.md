@@ -9,15 +9,15 @@ files in `stmt/`:
 
 - `stmt/if_stmt.rs`
 - `stmt/var_decl.rs`
-- `stmt/switch_stmt.rs`
 - `stmt/return_stmt.rs`
 - `stmt/break_continue.rs`
-- `stmt/mod.rs` (re-exports + the public `lower_block` entry point)
+- `stmt/mod.rs` (re-exports)
 - `stmt/tests.rs`
 
-Loops, throw / try-catch and block lowering live in dedicated
-top-level dirs (`loops/`, `exceptions/`, `dispatch_stmt::lower_block`)
-rather than under `stmt/`.
+The public `lower_block` entry point lives in `stmt/dispatcher.rs`
+(re-exported as `dispatch_stmt`). Loops and throw / try-catch lowering
+live in dedicated top-level dirs (`loops/`, `exceptions/`) rather than
+under `stmt/`.
 
 ## `expr::dispatcher`
 
@@ -39,8 +39,9 @@ files under `expr/`:
 - `expr/super_call.rs`
 - `expr/args.rs` — argument lowering helpers (used by `calls.rs` /
   allocators)
-- `expr/stubs.rs` — `CodegenError::Unsupported` sites for variants
-  reaching codegen that sema should have rejected
+- `expr/stubs.rs` — `internal_err` stubs for `AsyncBlock` / `Lambda`,
+  which sema rejects (E0701 / E0700) before codegen; the stubs fire
+  only on a bypassed check (direct-HIR fixture or sema regression)
 
 Arithmetic / bitwise / comparison / unary ops live one level up under
 `hir_codegen/ops/{arith, cmp, mod}.rs` because they're called from
@@ -50,7 +51,10 @@ multiple expr families.
 
 No wildcard arm on `HirExprKind` / `HirStmtKind` / `HirCallTarget`. Adding a HIR variant breaks compilation of **every** consumer until handled.
 
-Variants that parse + sema-check but aren't lowered yet (e.g. `range_binary`, `async_block`, `lambda`, `try_resources`) return `CodegenError::Unsupported { feature }` from `expr/stubs.rs` — not `_ => panic!()`.
+Variants reaching codegen without a lowering path are handled as data, never `_ => panic!()`. Two routes:
+
+- Variants sema rejects upstream (`AsyncBlock` → E0701, `Lambda` → E0700) get an `internal_err` stub in `expr/stubs.rs` — unreachable in a sema-clean compile.
+- Genuinely-unsupported shapes that slip through return `CodegenError::Unsupported { feature }` at their site (e.g. `CastKind::Downcast` without RTTI, `HirCallTarget::Import`, unsupported match patterns). The `check_unsupported_in_codegen.sh` watchdog caps these sites.
 
 ## Add pattern
 

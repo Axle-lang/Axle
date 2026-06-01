@@ -73,8 +73,8 @@
 mod pattern;
 mod rewrite;
 
-use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir::{HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::{HirFunction, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator};
 
 use pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
 use rewrite::rewrite_body_with_break;
@@ -82,35 +82,37 @@ use rewrite::rewrite_body_with_break;
 /// Public entry: walk every function in `program` and apply the
 /// monotonic-flag → break transform in place.
 pub(super) fn run(program: &mut HirProgram) {
-    let mut next_id = program.next_node_id;
+    let mut ids = program.take_node_id_allocator();
     for f in program.iter_user_functions_mut() {
-        process_function(f, &mut next_id);
+        process_function(f, &mut ids);
     }
-    program.next_node_id = next_id;
+    program.restore_node_id_allocator(ids);
 }
 
-fn process_function(f: &mut HirFunction, next_id: &mut u32) {
+fn process_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
     // First scan: collect every local that is assigned `false` or
     // `&`-taken anywhere in the function. Those are *non*-monotonic
     // and disqualified.
     let scanner = ForbiddenLocals::scan(&f.body);
     let mut rewriter = Rewriter {
         forbidden: &scanner,
-        next_id,
+        ids,
     };
     rewriter.visit_block(&mut f.body);
 }
 
 pub(super) struct Rewriter<'a> {
     forbidden: &'a ForbiddenLocals,
-    pub(super) next_id: &'a mut u32,
+    pub(super) ids: &'a mut NodeIdAllocator,
 }
 
 impl<'a> HirVisitMut for Rewriter<'a> {
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
-        // Recurse first so nested for-ofs (Mandelbrot has three
-        // levels: y / x / iter) are considered.
-        walk_hir_block_recursing(self, stmt);
+        // Recurse first (post-order) so nested for-ofs — Mandelbrot has
+        // three levels: y / x / iter — are rewritten before the outer
+        // loop. The canonical walk reaches every nested loop, including
+        // those inside switch / try / synchronized bodies.
+        walk_hir_stmt_mut(self, stmt);
 
         // Only ForOf and ForIn carry the canonical iter induction +
         // body shape we recognise. ForLoop (C-style `for(;;)`) has a
@@ -124,30 +126,6 @@ impl<'a> HirVisitMut for Rewriter<'a> {
             return;
         };
         rewrite_body_with_break(body, flag_id, self);
-    }
-}
-
-/// Manual sub-walk that recurses into nested blocks but stops at
-/// for-of / for-in / for-loop boundaries — those get handled by the
-/// outer `visit_stmt` invocation, which is where the rewrite fires.
-fn walk_hir_block_recursing(rw: &mut Rewriter<'_>, stmt: &mut HirStmt) {
-    match &mut stmt.kind {
-        HirStmtKind::ForOf(f) => walk_hir_block_mut(rw, &mut f.body),
-        HirStmtKind::ForIn(f) => walk_hir_block_mut(rw, &mut f.body),
-        HirStmtKind::ForLoop(f) => walk_hir_block_mut(rw, &mut f.body),
-        HirStmtKind::While(w) => walk_hir_block_mut(rw, &mut w.body),
-        HirStmtKind::DoWhile(d) => walk_hir_block_mut(rw, &mut d.body),
-        HirStmtKind::If(i) => {
-            walk_hir_block_mut(rw, &mut i.then_block);
-            if let Some(eb) = &mut i.else_block {
-                walk_hir_block_mut(rw, eb);
-            }
-            if let Some(elif) = &mut i.else_if {
-                rw.visit_stmt(elif);
-            }
-        }
-        HirStmtKind::Block(b) => walk_hir_block_mut(rw, b),
-        _ => {}
     }
 }
 

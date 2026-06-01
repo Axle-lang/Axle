@@ -5,8 +5,7 @@
 //! blocks. Entry point is `Parser::parse_declaration()` which
 //! dispatches to specialised parsers:
 //!
-//! - **Functions**: `parse_fn_function_decl`, `parse_function_decl`,
-//!   `build_function_decl`
+//! - **Functions**: `parse_fn_function_decl`, `build_function_decl`
 //! - **Structs / Classes**: `parse_struct_decl`, `parse_class_decl`,
 //!   `parse_struct_field`, `parse_class_field`
 //! - **Other types**: `parse_enum_decl`, `parse_interface_decl`,
@@ -15,9 +14,7 @@
 //! - **Annotations**: `parse_annotations`, `parse_annotation_arg`
 //!
 //! Error handling: all parsing errors are accumulated in
-//! `parser.errors` without panicking. Speculative parsing
-//! (e.g. distinguishing function declarations from variable
-//! declarations) uses `with_speculation()` for atomic backtracking.
+//! `parser.errors` without panicking.
 
 pub(crate) mod annotations;
 pub(crate) mod functions;
@@ -44,21 +41,6 @@ impl Parser {
         }
     }
 
-    /// Check if this looks like a function declaration (type name(...))
-    /// by peeking ahead through type + identifier + checking for LParen
-    /// or generic-list `<`. Heuristic: a variable decl would have `= ; ,`
-    /// after the identifier instead.
-    fn is_function_declaration(&self) -> bool {
-        let peek_token = self.peek();
-        if !Self::is_type_token(&peek_token) && !matches!(&peek_token, Token::Identifier(_)) {
-            return false;
-        }
-        matches!(
-            (&self.peek_ahead(1), &self.peek_ahead(2)),
-            (Token::Identifier(_), Token::LParen | Token::Less),
-        )
-    }
-
     /// Parse top-level declaration
     pub fn parse_declaration(&mut self) -> Result<Declaration, ParseError> {
         let start = self.current_span();
@@ -75,21 +57,25 @@ impl Parser {
             // `parse_fn_function_decl` already consumes the `native`
             // keyword and stamps `is_native = true` on the AST.
             Token::Native => self.parse_fn_function_decl(is_async)?,
-            // C++ style: type name(params) { body } or variable declaration.
+            // `inline fn …` — the `inline` keyword routes to the fn
+            // parser, which consumes the hint before `fn`.
+            Token::Inline => self.parse_fn_function_decl(is_async)?,
+            // A leading type keyword at top level introduces a (type-first)
+            // variable declaration; functions always use the `fn` form.
             token if Self::is_type_token(&token) || is_async => {
                 if !Self::is_type_token(&token) {
                     return Err(self.error(ERR_EXPECTED_TYPE_AFTER_ASYNC));
                 }
-                if self.is_function_declaration() {
-                    self.parse_function_decl(is_async)?
-                } else {
-                    self.deny_async(is_async, messages::ERR_ASYNC_ON_VARIABLE_DECL)?;
-                    DeclarationKind::Variable(self.parse_variable_decl()?)
-                }
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_VARIABLE_DECL)?;
+                DeclarationKind::Variable(self.parse_variable_decl()?)
             }
             Token::Class => {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_CLASS)?;
                 self.parse_class_decl()?
+            }
+            Token::Exception => {
+                self.deny_async(is_async, messages::ERR_ASYNC_ON_EXCEPTION)?;
+                self.parse_exception_decl()?
             }
             Token::Struct => {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_STRUCT)?;

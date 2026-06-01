@@ -10,10 +10,19 @@
 ### Numeric widening
 - `i8 → i16 → i32 → i64` — sign-extended
 - `f32 → f64`
-- `bool → i32` — zero-extended (`true` → `1`, `false` → `0`)
-- `char → i32` (codepoint) — zero-extended
+
+Only `is_integer()` / `is_float()` types participate in implicit numeric
+assignability; `bool` and `char` are **not** numeric here, so `bool → i32`
+/ `char → i32` require an explicit `as` cast (handled in
+`expr::coerce::type_ops`), not implicit widening.
 
 No implicit narrowing — `i64 → i32` requires explicit `as`.
+
+In `VariableInit` context the rule is the strict width ordering above
+(`numeric_rank(from) <= numeric_rank(to)`, with `f32 → f64` the only
+cross-float widening). Every other context (`Return`, `CallArgument`,
+comparison, ternary, match-arm) accepts any numeric ↔ numeric pair and
+lets codegen reconcile the representation.
 
 ### Nullable
 - `T → T?`: allowed (wraps in `Nullable<T>`)
@@ -47,11 +56,10 @@ such as `StringifyAndConcat`).
 
 The resolved common type is stamped on the binary node itself —
 `HirArithBinary::unified_ty` and `HirCmpBinary::unified_ty` — so
-codegen reads the field directly. Earlier revisions kept a
-`promote_pair` mirror in `axle_codegen::expr::numeric` that
-re-derived the same answer at emit time ; sema is now the sole
-writer and codegen emits `sext` / `zext` / `fpext` / `trunc` based
-solely on `unified_ty` vs the operand type.
+codegen reads the field directly. Sema is the sole writer of the
+promotion result; codegen emits `sext` / `zext` / `fpext` / `trunc`
+based solely on `unified_ty` vs the operand type, never re-deriving the
+common type at emit time (CONV-001).
 
 ## See also
 

@@ -4,10 +4,10 @@
 //! generators, and the program-wide [`NamingCache`] /
 //! per-function [`ScopeEnv`].
 
-use super::super::tables::NamingCache;
 use super::function_ctx::FunctionCtx;
+use crate::hir_builder::tables::NamingCache;
 use crate::SemanticError;
-use axle_hir::stdlib_metadata::{HirFunctionExport, InternalRole, StdlibMetadata};
+use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{HirExpr, HirExprKind, HirLocal, HirProgram, HirType, StringId, TypeId};
 
 /// Context threaded through every AST→HIR conversion function.
@@ -164,16 +164,6 @@ impl LowerCtx {
         self.stdlib_meta.prelude.free_functions.contains_key(name)
     }
 
-    /// Locate the stdlib fn backing a compiler-lowered language
-    /// construct (`spawn`, `await`, `__string_concat`, …). Returns
-    /// `None` when the metadata has no entry (stdlib doesn't expose
-    /// the role yet; codegen falls back to its inline lowering).
-    #[allow(dead_code)] // exercised by the unit tests below; production caller (codegen string-concat) lands later
-    pub(crate) fn lookup_internal(&self, role: InternalRole) -> Option<&HirFunctionExport> {
-        let qn = self.stdlib_meta.internal_functions.get(&role)?;
-        self.stdlib_meta.lookup_function(&qn.module, &qn.name)
-    }
-
     /// Run `f` between balanced `scope` + `bounds_scope` push/pop.
     /// Replaces the manual push/pop pair (scope then bounds_scope on
     /// the way in, the inverse on the way out) that was scattered
@@ -254,7 +244,7 @@ impl LowerCtx {
     /// though the containing expression is being discarded.
     pub(crate) fn walk_args_for_errors(&mut self, args: &[axle_ast::Expression]) {
         for a in args {
-            let _ = super::super::expr::convert_expression(self, a);
+            let _ = crate::hir_builder::expr::convert_expression(self, a);
         }
     }
 
@@ -339,48 +329,21 @@ mod tests {
     // via `with_stdlib_metadata`.
 
     #[test]
-    fn default_ctx_has_no_prelude_or_internals() {
+    fn default_ctx_has_no_prelude() {
         let ctx = LowerCtx::new();
         assert!(!ctx.prelude_has("println"));
-        assert!(ctx.lookup_internal(InternalRole::StringConcat).is_none());
     }
 
     #[test]
-    fn injected_metadata_drives_prelude_and_internal_lookups() {
+    fn injected_metadata_drives_prelude_lookup() {
         use axle_hir::stdlib_metadata::QualifiedName;
 
         let mut meta = StdlibMetadata::empty();
         meta.prelude
             .free_functions
             .insert("println".into(), QualifiedName::new("std/io", "println"));
-        meta.internal_functions.insert(
-            InternalRole::StringConcat,
-            QualifiedName::new("std/io", "__string_concat"),
-        );
-        // `lookup_internal` also needs the function listed on the
-        // declaring module.
-        let mut io = axle_hir::stdlib_metadata::StdlibModule {
-            path: "std/io".into(),
-            hir: axle_hir::stdlib_metadata::HirModuleExport::default(),
-        };
-        io.hir.functions.push(HirFunctionExport {
-            name: "__string_concat".into(),
-            params: Vec::new(),
-            return_type: axle_hir::stdlib_metadata::HirTypeRef::String,
-            throws: Vec::new(),
-            is_native: true,
-            is_static: false,
-            ffi_symbol: Some("__axle_stdlib_io___string_concat".into()),
-            link_name: None,
-            visibility: axle_hir::stdlib_metadata::Visibility::Public,
-        });
-        meta.modules.push(io);
 
         let ctx = LowerCtx::with_stdlib_metadata(meta);
         assert!(ctx.prelude_has("println"));
-        let f = ctx
-            .lookup_internal(InternalRole::StringConcat)
-            .expect("StringConcat must resolve from injected metadata");
-        assert_eq!(f.name, "__string_concat");
     }
 }

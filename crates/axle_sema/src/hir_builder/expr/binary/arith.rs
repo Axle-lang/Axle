@@ -20,9 +20,10 @@
 //! emit `nsw` instead and let LLVM treat overflow as UB to unlock
 //! more aggressive optimisations; not landed.
 
-use super::super::super::ctx::LowerCtx;
 use crate::assignability::promote_numeric;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::int_eval::limits;
 use axle_diagnostics::Span;
 use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind, HirType};
 
@@ -60,7 +61,7 @@ pub(crate) fn check(
             ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
         }
     } else if matches!(&lhs.ty, HirType::Vec { .. }) || matches!(&rhs.ty, HirType::Vec { .. }) {
-        // Mixed scalar/vector — reject for now; broadcasting requires
+        // Mixed scalar/vector is rejected; broadcasting requires an
         // explicit `.splat(...)` per the SIMD spec.
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);
@@ -92,14 +93,14 @@ pub(crate) fn check(
         // already return None on the i64 case; check the narrower
         // promoted-type range too so `i8 INT_MIN / -1` is caught.
         if matches!(op, ArithOp::Div | ArithOp::Mod) && *r == -1 {
-            if let Some((min, _)) = crate::hir_builder::int_eval::limits::signed_range_of(&ty) {
+            if let Some((min, _)) = limits::signed_range_of(&ty) {
                 if *l == min {
                     ctx.err(SemanticError::division_overflow(span));
                 }
             }
         }
         if let Some(result) = eval_const_arith(op, *l, *r) {
-            if let Some(range) = crate::hir_builder::int_eval::limits::signed_range_of(&ty) {
+            if let Some(range) = limits::signed_range_of(&ty) {
                 if result < range.0 || result > range.1 {
                     ctx.err(SemanticError::int_literal_out_of_range(
                         result, &ty, range, span,
@@ -155,17 +156,13 @@ fn is_numeric_or_deferred(ty: &HirType) -> bool {
 /// `true` iff `e` is a literal `0` (int) or `0.0` (float). Used by
 /// the div / mod check to flag obvious zero divisors.
 fn is_literal_zero(e: &HirExpr) -> bool {
-    match &e.kind {
-        HirExprKind::IntLiteral(0) => true,
-        HirExprKind::FloatLiteral(v) => *v == 0.0,
-        _ => false,
-    }
+    e.as_int_literal() == Some(0) || matches!(&e.kind, HirExprKind::FloatLiteral(v) if *v == 0.0)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::leaves::literals;
     use super::*;
+    use crate::hir_builder::expr::leaves::literals;
     use axle_hir::HirType;
 
     fn sp() -> Span {

@@ -1,15 +1,13 @@
-//! Loop fixpoint + switch-fold helpers for the ownership walker.
+//! Loop fixpoint helper for the ownership walker.
 //! `walk_loop_body_fixpoint` re-runs the body until the binding
-//! lattice converges (cap of 8 turns); `walk_switch_branches`
-//! branch-clones the entry state per case + default and meets the
-//! post-arm states. `collect_body_locals` is the support visitor
-//! that lets the fixpoint forget body-local bindings between
-//! iterations so a fresh `let b = …` rebind doesn't smear iter N's
-//! terminal state into iter N+1's entry.
+//! lattice converges (cap of 8 turns). `collect_body_locals` is the
+//! support visitor that lets the fixpoint forget body-local bindings
+//! between iterations so a fresh `let b = …` rebind doesn't smear
+//! iter N's terminal state into iter N+1's entry.
 
-use super::super::state::{dedupe_errors_from, State};
-use super::super::tracker::Tracker;
 use super::walk_block;
+use crate::hir_checks::ownership::flow::state::{dedupe_errors_from, State};
+use crate::hir_checks::ownership::flow::tracker::Tracker;
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 
 /// Walk a loop body to fixpoint.
@@ -121,7 +119,7 @@ pub(super) fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, stat
 /// - `walk_loop_body_fixpoint` forgets these between iterations so
 ///   the lattice doesn't smear a body-local's terminal state into
 ///   the next turn's entry.
-/// - `walk_stmt`'s `If` / `Switch` / `TryCatch` / `TryResources`
+/// - `walk_stmt`'s `If` / `TryCatch` / `TryResources`
 ///   arms forget per-arm bindings before the branch `meet`, so the
 ///   join state never carries entries for locals that are not in
 ///   scope after the branch.
@@ -148,38 +146,4 @@ pub(super) fn collect_block_locals(block: &HirBlock, out: &mut Vec<u32>) {
 
     let mut c = Collector { out };
     walk_hir_block(&mut c, block);
-}
-
-/// Walk every case + the default of a `switch` from a clone of
-/// the entry state, then fold the post-arm states via `meet`.
-/// Extracted from `walk_stmt` to keep that match short.
-pub(super) fn walk_switch_branches(
-    t: &mut Tracker<'_>,
-    sw: &axle_hir::HirSwitchStmt,
-    entry: State,
-) -> State {
-    let mut merged: Option<State> = None;
-    for c in &sw.cases {
-        let mut s = entry.clone();
-        walk_block(t, &c.body, &mut s);
-        let mut case_locals: Vec<u32> = Vec::new();
-        collect_block_locals(&c.body, &mut case_locals);
-        s.forget_local_keys(&case_locals);
-        merged = Some(match merged {
-            None => s,
-            Some(m) => m.meet(&s),
-        });
-    }
-    if let Some(d) = &sw.default {
-        let mut s = entry.clone();
-        walk_block(t, d, &mut s);
-        let mut default_locals: Vec<u32> = Vec::new();
-        collect_block_locals(d, &mut default_locals);
-        s.forget_local_keys(&default_locals);
-        merged = Some(match merged {
-            None => s,
-            Some(m) => m.meet(&s),
-        });
-    }
-    merged.unwrap_or(entry)
 }

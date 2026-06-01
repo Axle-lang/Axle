@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0009
+// An `if / else if` chain with no trailing `else` does not cover
+// every path: when neither condition holds, control falls off the end
+// of a non-void function with no return value. Reachability analysis
+// requires every branch — including the implicit empty else — to
+// terminate.
+fn pick(n : i32) : i32 {
+    if (n == 0) {
+        return 10;
+    } else if (n == 1) {
+        return 20;
+    }
+    // No final `else`: the n >= 2 path falls through with no return.
+}
+
+fn main() : i32 {
+    return pick(0);
+}

@@ -18,10 +18,8 @@ fn mk_trivial_int_return_fn(name: &str, id: u32, is_native: bool) -> axle_hir::H
     };
     let sp = Span::dummy();
     HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
         id: FunctionId::new(id),
         name: name.into(),
-        params: vec![],
         return_type: HirType::I32,
         body: HirBlock::new(
             vec![HirStmt::new(
@@ -35,18 +33,8 @@ fn mk_trivial_int_return_fn(name: &str, id: u32, is_native: bool) -> axle_hir::H
             )],
             sp,
         ),
-        throws: vec![],
-        is_async: false,
         is_native,
-        locals: vec![],
-        span: sp,
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::None,
-        link_name: None,
+        ..Default::default()
     }
 }
 
@@ -268,7 +256,8 @@ fn with_opt_level_o2_strips_redundant_alloca() {
 }
 
 /// `Compiler::with_target(…)` must stamp the chosen triple onto
-/// the emitted IR (regression: previously defaulted to host).
+/// the emitted IR; guards that the target stays explicit rather than
+/// falling back to the host default.
 #[test]
 fn with_target_sets_llvm_triple_on_emitted_ir() {
     use axle_diagnostics::Span;

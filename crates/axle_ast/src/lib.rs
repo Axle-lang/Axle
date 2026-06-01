@@ -29,9 +29,7 @@ pub use expression::{
 };
 pub use pattern::{ForPattern, Pattern};
 pub use program::Program;
-pub use statement::{
-    Block, CatchClause, MatchArm, ResourceDecl, Statement, StatementKind, SwitchCase,
-};
+pub use statement::{Block, CatchClause, MatchArm, ResourceDecl, Statement, StatementKind};
 pub use types::AxleType;
 pub use visitor::{
     walk_annotation, walk_block, walk_class, walk_declaration, walk_enum, walk_expression,

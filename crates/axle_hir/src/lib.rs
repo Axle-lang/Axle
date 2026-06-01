@@ -22,7 +22,7 @@
 //! - [`expr`] — `HirExpr`, `HirExprKind`, `HirLValue`,
 //!   `HirCallTarget`, `HirMatchArm`, `HirFieldInit`, `IncDecOp`.
 //! - [`stmt`] — `HirStmt`, `HirStmtKind`, `HirBlock`, plus ancillary
-//!   `HirCatchClause` / `HirSwitchCase` / `HirResourceDecl` /
+//!   `HirCatchClause` / `HirResourceDecl` /
 //!   `HirForPattern` / `NestedItemRef`.
 //! - [`program`] — `HirProgram` top-level container plus
 //!   `HirFunction`, `HirParameter`, `HirLocal`, `HirLambda`,
@@ -62,32 +62,32 @@ pub use ids::{
 };
 pub use indices::TypeIndices;
 pub mod pattern;
-pub use expr::{IndexSignedness, RangeSignedness};
+pub use expr::{BoundsCheckPolicy, IndexSignedness, RangeSignedness};
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
     FpMode, HirAllocStrategy, HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal,
     HirInterfaceMethod, HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, InlineHint,
-    MallocRuntimeCheck, ParamAbiAttrs, SlotClass,
+    MallocRuntimeCheck, NodeIdAllocator, ParamAbiAttrs, SlotClass,
 };
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,
     HirCatchClause, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern,
-    HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSwitchCase, HirSwitchStmt,
-    HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
-    HirWhileStmt, LoopUnrollDirective, NestedItemRef,
+    HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt,
+    HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl, HirWhileStmt,
+    LoopUnrollDirective, NestedItemRef,
 };
 pub use ty::{ArraySize, FunctionSig, HirType};
 
 pub use axle_common::VectorizeHint;
 pub use visitor::{
-    walk_hir_block, walk_hir_block_mut, walk_hir_catch_clause, walk_hir_catch_clause_mut,
-    walk_hir_expr, walk_hir_expr_mut, walk_hir_field_init, walk_hir_field_init_mut,
-    walk_hir_function, walk_hir_function_mut, walk_hir_lambda, walk_hir_lambda_mut,
-    walk_hir_lvalue, walk_hir_lvalue_mut, walk_hir_match_arm, walk_hir_match_arm_mut,
-    walk_hir_program, walk_hir_program_mut, walk_hir_resource_decl, walk_hir_resource_decl_mut,
-    walk_hir_stmt, walk_hir_stmt_mut, walk_hir_switch_case, walk_hir_switch_case_mut, HirVisit,
-    HirVisitMut,
+    walk_block_rewrite, walk_hir_block, walk_hir_block_mut, walk_hir_catch_clause,
+    walk_hir_catch_clause_mut, walk_hir_expr, walk_hir_expr_mut, walk_hir_field_init,
+    walk_hir_field_init_mut, walk_hir_function, walk_hir_function_mut, walk_hir_lambda,
+    walk_hir_lambda_mut, walk_hir_lvalue, walk_hir_lvalue_mut, walk_hir_match_arm,
+    walk_hir_match_arm_mut, walk_hir_program, walk_hir_program_mut, walk_hir_resource_decl,
+    walk_hir_resource_decl_mut, walk_hir_stmt, walk_hir_stmt_mut, walk_stmt_rewrite,
+    HirStmtRewrite, HirVisit, HirVisitMut,
 };
 
 #[cfg(test)]
@@ -118,24 +118,10 @@ mod tests {
 
         // Placeholder function id; push_function overwrites it.
         let f = HirFunction {
-            kind: crate::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: "main".into(),
-            params: Vec::new(),
             return_type: HirType::I32,
             body,
-            throws: Vec::new(),
-            is_async: false,
-            is_native: false,
-            locals: Vec::new(),
-            span: Span::dummy(),
-            fp_mode: crate::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: InlineHint::None,
-            link_name: None,
+            ..Default::default()
         };
         let fid = p.push_function(f);
         assert_eq!(fid, FunctionId::new(0));
@@ -168,24 +154,9 @@ mod tests {
             Span::dummy(),
         );
         p.push_function(HirFunction {
-            kind: HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: "main".into(),
-            params: Vec::new(),
-            return_type: HirType::Unit,
             body,
-            throws: Vec::new(),
-            is_async: false,
-            is_native: false,
-            locals: Vec::new(),
-            span: Span::dummy(),
-            fp_mode: crate::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: InlineHint::None,
-            link_name: None,
+            ..Default::default()
         });
 
         #[derive(Default)]

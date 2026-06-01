@@ -75,16 +75,12 @@ impl HirVisit for MutationVisitor {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        match &expr.kind {
-            HirExprKind::Assign(a) => self.record_lvalue_mutation(&a.target),
-            HirExprKind::Compound(c) => self.record_lvalue_mutation(&c.target),
-            HirExprKind::IncDec(d) => self.record_lvalue_mutation(&d.target),
-            HirExprKind::AddrOf(inner) => {
-                if let Some(root) = root_binding_of_expr(inner) {
-                    self.mark_root(root);
-                }
+        if let Some(target) = expr.lvalue_write_target() {
+            self.record_lvalue_mutation(target);
+        } else if let HirExprKind::AddrOf(inner) = &expr.kind {
+            if let Some(root) = root_binding_of_expr(inner) {
+                self.mark_root(root);
             }
-            _ => {}
         }
         walk_hir_expr(self, expr);
     }

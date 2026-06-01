@@ -73,7 +73,7 @@ fn test_class_declaration() {
 
 #[test]
 fn test_try_catch() {
-    let source = "try { risky(); } catch (e) { handle(e); }";
+    let source = "try { risky(); } catch e : Error { handle(e); }";
     let tokens = tokenize(source).unwrap();
     assert!(tokens.iter().any(|t| t.token == Token::Try));
     assert!(tokens.iter().any(|t| t.token == Token::Catch));
@@ -193,7 +193,7 @@ fn test_generic_type() {
 
 #[test]
 fn test_annotation() {
-    let source = "@deprecated void old() {}";
+    let source = "@deprecated fn old() : void {}";
     let tokens = tokenize(source).unwrap();
     assert_eq!(tokens[0].token, Token::At);
     assert_eq!(tokens[1].token, Token::Identifier("deprecated".to_string()));

@@ -16,6 +16,11 @@ pub struct FunctionDecl {
     pub is_synchronized: bool,
     pub is_async: bool,
     pub is_native: bool,
+    /// `inline fn` — user request to hint inlining. Sema's
+    /// `inline_decision` escalates the LLVM inline hint to at least
+    /// `Hint` for such functions; ignored on `native`/`async`
+    /// (nothing to inline).
+    pub is_inline: bool,
     /// Class-level `static fn` — no implicit `self` parameter, dispatched
     /// via the class name (`Math.sqrt(x)`) rather than an instance. Always
     /// `false` for free functions; the parser sets it on class members

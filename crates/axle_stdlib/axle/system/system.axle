@@ -7,10 +7,8 @@
 //   - OS / arch / line-separator info
 //   - process exit / sleep
 //
-// API shape today: free functions exposed via the prelude. Once
-// the parser supports `static fn` on class methods, the canonical
-// form will become `System.now()` / `System.exit()`, with the
-// free functions kept as back-compat aliases.
+// API shape: free functions exposed via the prelude
+// (`System.now()` / `System.exit()`).
 //
 // Node-style split: `System.exit(0)` is the canonical form
 // here; `Process.exit(0)` (in `std/process`) is the Node-style
@@ -43,7 +41,7 @@ native fn sleep(ms : i64) : void;
 // `osVersion` is a best-effort string ("Windows 11", "5.15.0",
 // "macOS 14.4"). Exact format is host-dependent — code that
 // branches on it should use prefix / contains rather than `==`.
-// `gc()` is a no-op today (Axle has no GC) but accepted for source
+// `gc()` is a no-op (Axle has no GC) but accepted for source
 // compatibility with callers porting code over.
 
 native fn osVersion() : string;
@@ -67,7 +65,6 @@ native fn setProperty(key : string, value : string) : void;
 // same FFI helpers as the free functions above. Mirrors
 // `java.lang.System`.
 class System {
-    handle : i64,
 
     native fn now() : i64;
     native fn nanoTime() : i64;

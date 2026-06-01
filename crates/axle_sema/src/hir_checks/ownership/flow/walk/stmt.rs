@@ -1,19 +1,20 @@
 //! Statement-level walker for the ownership lattice.
 
-use super::super::diagnostics::key_of;
-use super::super::state::{BindingKey, BindingState, State};
-use super::super::tracker::Tracker;
-use super::branches::{collect_block_locals, walk_loop_body_fixpoint, walk_switch_branches};
+use super::branches::{collect_block_locals, walk_loop_body_fixpoint};
 use super::expr::walk_expr;
 use super::walk_block;
+use crate::hir_checks::ownership::flow::diagnostics::key_of;
+use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
+use crate::hir_checks::ownership::flow::tracker::Tracker;
 use axle_hir::{HirStmt, HirStmtKind};
 
 /// Statement-level walker.
 ///
 /// Match is **exhaustive by construction** — adding a new
 /// `HirStmtKind` variant must trigger a compile error here so the
-/// invariant doc'd in `04-SEMA.md` §8.1 ("every HIR walker rides
-/// `HirVisit`; no hand-rolled match cascades") stays load-bearing.
+/// invariant doc'd in `.claude/docs/sema/checks/ownership.md` ("every
+/// HIR walker rides `HirVisit`; no hand-rolled match cascades") stays
+/// load-bearing.
 /// The minimal-tracker policy is **read-only on bindings**: any
 /// statement variant that doesn't write a `BindingState` keeps the
 /// shape `=> {}` with a justification grouped at the bottom. If a
@@ -82,10 +83,6 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             walk_expr(t, &fi.iterable, state);
             walk_loop_body_fixpoint(t, &fi.body, state);
         }
-        HirStmtKind::Switch(sw) => {
-            walk_expr(t, &sw.value, state);
-            *state = walk_switch_branches(t, sw, state.clone());
-        }
         HirStmtKind::Block(b) => walk_block(t, b, state),
         // Idiom-rewritten loops walk their constituent expressions
         // exactly the way the original `for-of` arms do — there's no
@@ -105,16 +102,15 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         }
 
         // ── Exception / concurrency / cleanup flow ────────────────
-        // Each arm below was previously a no-op; the tracker now
-        // descends into operand / body so that consume diagnostics
-        // surface on these paths too. The state-flow semantics are
-        // best-effort:
+        // Each arm below descends into its operand / body so consume
+        // diagnostics surface on these paths. The state-flow semantics
+        // are best-effort:
         //   - Throw: walks operand; reads after the throw stay in
         //     the same state (a meaningful "post-throw unreachable"
         //     model would need a richer lattice).
         //   - TryCatch: walks try-block + every catch arm from the
         //     entry state and meets the post-arm states, the same
-        //     branch-merge shape used for Switch / If.
+        //     branch-merge shape used for If.
         //   - TryResources: walks the resource init exprs, then the
         //     body, sequentially (resources stay live for the body).
         //   - Synchronized: walks the lock expression and the body.
@@ -139,6 +135,15 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
                 collect_block_locals(&c.body, &mut catch_locals);
                 catch_state.forget_local_keys(&catch_locals);
                 merged = merged.meet(&catch_state);
+            }
+            // `finally` runs on every exit path — walk it on the merged
+            // post-try/catch state, then forget its own locals so they
+            // don't leak past the construct.
+            if let Some(fb) = &tc.finally_block {
+                walk_block(t, fb, &mut merged);
+                let mut finally_locals: Vec<u32> = Vec::new();
+                collect_block_locals(fb, &mut finally_locals);
+                merged.forget_local_keys(&finally_locals);
             }
             *state = merged;
         }

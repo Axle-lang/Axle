@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0712
+// `spawn new T(...)` is unsupported when `T` is a stdlib handle class
+// (`File`): the handle constructor's ABI doesn't match the spawn
+// thunk.
+
+use std::io::File;
+
+fn main() : i32 throws IOException {
+    let _f : Future<File> = spawn new File("axle_spawn_ctor.tmp");
+    return 0;
+}

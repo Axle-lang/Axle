@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 50
+// A field write through a by-value struct local persists — `p.x = 42`
+// mutates `p`'s own slot and a later read observes it (value-type
+// field semantics, as in Rust). A struct copy stays independent: a
+// write through the copy must not touch the original. Each check
+// exits with a unique code on failure; reaching the end returns 50.
+//
+// exit codes:
+//  101 — field write didn't persist
+//  102 — sibling field clobbered by the write
+//  103 — second field write didn't persist
+//  104 — original mutated through a value copy (aliasing leak)
+//  105 — copy didn't receive its own write
+
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+fn main() : i32 {
+    let p : Point = Point { x: 1, y: 2 };
+
+    p.x = 42;
+    if (p.x != 42) { exit(101); }   // write persisted
+    if (p.y != 2)  { exit(102); }   // sibling field untouched
+
+    p.y = 9;
+    if (p.y != 9)  { exit(103); }   // second field write persisted
+    if (p.x != 42) { exit(101); }   // x still holds its write
+
+    let q : Point = p;              // value copy
+    q.x = 7;
+    if (p.x != 42) { exit(104); }   // mutating the copy must not touch p
+    if (q.x != 7)  { exit(105); }   // copy received its own write
+
+    Console.println(p.x);
+    Console.println(p.y);
+    Console.println(q.x);
+
+    return 50;
+}

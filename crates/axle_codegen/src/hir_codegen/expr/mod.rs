@@ -45,6 +45,6 @@ pub(crate) use super::{
 };
 // `compile_hir_to_module` lives at hir_codegen root, reached from
 // `mod tests` blocks inside the moved files via
-// `super::super::compile_hir_to_module`.
+// `crate::compile_hir_to_module`.
 #[allow(unused_imports)]
 pub(crate) use super::compile_hir_to_module;

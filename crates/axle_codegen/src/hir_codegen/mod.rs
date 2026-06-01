@@ -157,6 +157,28 @@ pub fn compile_hir_to_module_with_meta_and_opts<'ctx>(
     Ok(cg.into_module())
 }
 
+/// Shared fixtures for the codegen unit-test modules. Hosting the one
+/// `(name, ret, stmts) -> HirFunction` builder here keeps the
+/// per-construct test modules (`expr`, `ops`, `stmt`, `builtins`, …)
+/// from each re-rolling their own copy.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirFunction, HirStmt, HirType};
+
+    /// Free `HirFunction` named `name`, returning `ret`, whose body is
+    /// `stmts` wrapped in a block. Analysis-phase fields take their
+    /// pre-analysis defaults.
+    pub(crate) fn fn_from_stmts(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            name: name.into(),
+            return_type: ret,
+            body: HirBlock::new(stmts, Span::dummy()),
+            ..Default::default()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,2 +1,2 @@
-//! `std/bits` — migrated to pure Axle in Phase 1.
+//! `std/bits` — implemented in pure Axle.
 //! See `axle/core/bits.axle`.

@@ -38,7 +38,7 @@ The linker call carries:
 
 ## Timeout
 
-Today: no subprocess timeout. lld hangs are rare in practice. Adding a timeout would require `wait-timeout` dep or a thread+pipe. Tracked in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md) §6.5.
+No subprocess timeout (lld hangs are rare in practice). Adding one would require a `wait-timeout` dep or a thread+pipe — planned, tracked in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md) §6.5.
 
 ## See also
 

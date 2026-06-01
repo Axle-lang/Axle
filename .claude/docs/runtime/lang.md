@@ -1,13 +1,13 @@
 # `runtime/lang` — root types
 
 **File**: `crates/axle_runtime/axle/lang.axle`.
-**Auto-imported**: yes, via `prelude.toml::[types]` and lazy synthesis at first reference — user code can write `class MyError extends Exception { ... }` without a `use`.
+**Auto-imported**: yes, via `prelude.toml::[types]` and lazy synthesis at first reference — user code references these roots in `throws` / `catch` and declares its own `exception MyError { … }` without a `use`.
 
 ## Inheritance status
 
-- **Field inheritance** (S1-13): **wired** — a subclass with no own declared fields automatically inherits the immediate base's layout. `class IOException extends Exception { }` exposes `code` / `message` via `catch (Exception e)`.
-- **Constructor inheritance**: **not wired** — a subclass needing a ctor must declare one and assign inherited fields explicitly.
-- **Subclass `catch` dispatch**: **not wired** — codegen matches class ids exactly. `catch (Exception e)` only catches values whose static type IS `Exception`. RTTI / landing-pad work is Priority 1.
+- **Field inheritance**: **wired** — a subclass inherits its base's fields and prepends them to its own (re-declared names dedupe, own shadows inherited). So every exception inherits `message` from `Exception`, and a subclass that also declares a `line` field ends up with `[message, line]`. `this.message` / `e.message` resolve on any subclass.
+- **Constructor inheritance**: **not wired** — a subclass needing a ctor declares one; it forwards the message to the base with `super(message)` as the first statement, then sets its own fields. A ctor never assigns `this.message` directly.
+- **Subclass `catch` dispatch**: **wired** — `catch e : Expected` matches `Expected` plus every class whose base chain reaches it. Sema's `hir_analyses::subclass_closure` pass stamps `HirProgram::subclass_closure`; codegen reads it via `catch_id_set` so `catch e : Exception` covers every subclass. This is a precomputed subclass-id closure, not LLVM-native EH (`invoke` / `landingpad`), which remains unused.
 
 ## Definitions
 
@@ -21,10 +21,12 @@ Base of every thrown value. Field: `message : string`. Methods: `constructor(m :
 
 ### `class Exception extends Throwable`
 
-Canonical exception with `(code, message)` payload — the only exception with real fields visible via `catch (Exception e)`.
+Canonical base of every `exception`. Its sole field is the inherited
+`message`; an exception that needs an integer code declares its own `code`
+field (it is not a base concept).
 
-Fields: `code : i32`, `message : string` (shadows `Throwable.message`).
-Methods: `constructor(c : i32, m : string)`, `getCode() : i32`.
+Fields: none of its own — inherits `message : string` from `Throwable`.
+Method: `constructor(m : string)`.
 
 ### `class Error extends Throwable`
 

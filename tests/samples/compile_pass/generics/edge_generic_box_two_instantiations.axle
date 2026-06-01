@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// A single generic class instantiated at two distinct type arguments in
+// the same program (Box<i32> and Box<i64>). Each instantiation is
+// monomorphised independently: the field type and the get()/set() method
+// signatures are substituted per dimension. We store a value through one
+// and retrieve it through both to prove the two monos don't alias.
+
+class Box<T> {
+    value : T,
+    constructor(v : T) { this.value = v; }
+    fn get() : T { return this.value; }
+    fn set(v : T) : void { this.value = v; }
+}
+
+fn main() : i32 {
+    let bi : Box<i32> = new Box<i32>(10);
+    let bl : Box<i64> = new Box<i64>(20);
+
+    // Store + retrieve through the i32 mono.
+    bi.set(42);
+    if (bi.get() != 42) { exit(101); }
+
+    // Independent i64 mono retains its own value.
+    if (bl.get() != 20) { exit(102); }
+
+    // Widen the i32 result and combine with the i64 value.
+    let sum : i64 = (bi.get() as i64) + bl.get();   // 42 + 20 = 62
+    if (sum != 62) { exit(103); }
+
+    return 0;
+}

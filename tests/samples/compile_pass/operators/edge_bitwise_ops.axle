@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// Bitwise AND / OR / XOR / NOT on i32 with small concrete operands,
+// each result computed by hand. `~x` on a signed two's-complement
+// i32 is `-x - 1`.
+//
+// 0b1100 = 12, 0b1010 = 10.
+//  12 & 10 = 0b1000 = 8
+//  12 | 10 = 0b1110 = 14
+//  12 ^ 10 = 0b0110 = 6
+//  ~0      = -1      (all bits set in two's complement)
+//  ~12     = -13     (-12 - 1)
+//  ~(-1)   = 0
+//
+// exit codes 101..106 below.
+
+fn main() : i32 {
+    let x : i32 = 12;
+    let y : i32 = 10;
+
+    let a : i32 = x & y;
+    if (a != 8) { exit(101); }
+
+    let b : i32 = x | y;
+    if (b != 14) { exit(102); }
+
+    let c : i32 = x ^ y;
+    if (c != 6) { exit(103); }
+
+    let d : i32 = ~0;
+    if (d != -1) { exit(104); }
+
+    let e : i32 = ~x;
+    if (e != -13) { exit(105); }
+
+    let f : i32 = ~(0 - 1);
+    if (f != 0) { exit(106); }
+
+    return 0;
+}

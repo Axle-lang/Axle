@@ -7,8 +7,7 @@ use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirLValue, 
 use crate::pattern::HirPattern;
 use crate::program::{HirFunction, HirLambda, HirProgram};
 use crate::stmt::{
-    HirBlock, HirCatchClause, HirForPattern, HirResourceDecl, HirStmt, HirStmtKind, HirSwitchCase,
-    NestedItemRef,
+    HirBlock, HirCatchClause, HirForPattern, HirResourceDecl, HirStmt, HirStmtKind, NestedItemRef,
 };
 
 /// Traverses a HIR tree without modifying it.
@@ -59,10 +58,6 @@ pub trait HirVisit {
 
     fn visit_catch_clause(&mut self, clause: &HirCatchClause) {
         walk_hir_catch_clause(self, clause);
-    }
-
-    fn visit_switch_case(&mut self, case: &HirSwitchCase) {
-        walk_hir_switch_case(self, case);
     }
 
     fn visit_match_arm(&mut self, arm: &HirMatchArm) {
@@ -161,21 +156,15 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
             v.visit_expr(&fi.iterable);
             v.visit_block(&fi.body);
         }
-        HirStmtKind::Switch(sw) => {
-            v.visit_expr(&sw.value);
-            for case in &sw.cases {
-                v.visit_switch_case(case);
-            }
-            if let Some(d) = &sw.default {
-                v.visit_block(d);
-            }
-        }
         HirStmtKind::Break | HirStmtKind::Continue | HirStmtKind::Unset(_) => {}
         HirStmtKind::Throw(t) => v.visit_expr(&t.value),
         HirStmtKind::TryCatch(tc) => {
             v.visit_block(&tc.try_block);
             for clause in &tc.catches {
                 v.visit_catch_clause(clause);
+            }
+            if let Some(finally_block) = &tc.finally_block {
+                v.visit_block(finally_block);
             }
         }
         HirStmtKind::TryResources(tr) => {
@@ -362,13 +351,6 @@ pub fn walk_hir_lvalue<V: HirVisit + ?Sized>(v: &mut V, lvalue: &HirLValue) {
 
 pub fn walk_hir_catch_clause<V: HirVisit + ?Sized>(v: &mut V, clause: &HirCatchClause) {
     v.visit_block(&clause.body);
-}
-
-pub fn walk_hir_switch_case<V: HirVisit + ?Sized>(v: &mut V, case: &HirSwitchCase) {
-    for value in &case.values {
-        v.visit_expr(value);
-    }
-    v.visit_block(&case.body);
 }
 
 pub fn walk_hir_match_arm<V: HirVisit + ?Sized>(v: &mut V, arm: &HirMatchArm) {

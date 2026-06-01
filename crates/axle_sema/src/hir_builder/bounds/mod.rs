@@ -37,13 +37,22 @@ use std::collections::HashMap;
 /// Unprovable indices are accepted silently — a strict-mode bounds
 /// check would reject realistic loops that mutate the index, so the
 /// "needs an `if` guard" diagnostic is deferred (slot E0295 retired).
+///
+/// Also returns the [`BoundsCheckPolicy`] codegen reads to decide
+/// whether to emit the runtime guard: `Elided` when `0 ≤ idx < N` is
+/// provable against a statically-known length, else `Checked` (the
+/// conservative default — codegen guards a static-length receiver and
+/// leaves a dynamic receiver unchecked until Phase 2b). This is the
+/// only point the `BoundsScope` range info is live, so the policy is
+/// finalised here at lowering rather than in a later analysis pass.
 pub(crate) fn check_index_access(
     receiver_ty: &HirType,
     idx: &HirExpr,
     scope: &BoundsScope,
     errors: &mut Vec<SemanticError>,
     span: Span,
-) {
+) -> axle_hir::BoundsCheckPolicy {
+    use axle_hir::BoundsCheckPolicy;
     // Receiver-shape gating: only `Array<T, ?>` participates. Static
     // sizes get the full upper-bound check; dynamic sizes still get
     // the negative-index check (`arr[-1]` is wrong regardless of the
@@ -58,15 +67,27 @@ pub(crate) fn check_index_access(
             size: axle_hir::ArraySize::Dynamic,
             ..
         } => None,
-        _ => return,
+        // Non-array receiver: codegen never emits the typed `[N x T]`
+        // guard for it, so the policy is moot — `Checked` is harmless.
+        _ => return BoundsCheckPolicy::Checked,
     };
+    // `IntRange` is `[lo, hi)` (exclusive on `hi`), so the in-bounds
+    // proof is `lo >= 0 && hi <= n`.
     let r = infer::infer_range(idx, scope);
     match (r.lo, r.hi, static_len) {
-        (Some(lo), _, _) if lo < 0 => errors.push(SemanticError::index_negative(span)),
-        (Some(lo), Some(hi), Some(n)) if hi > n as i64 || lo >= n as i64 => {
-            errors.push(SemanticError::index_out_of_bounds(lo, hi, n, span))
+        (Some(lo), _, _) if lo < 0 => {
+            errors.push(SemanticError::index_negative(span));
+            BoundsCheckPolicy::Checked
         }
-        _ => {}
+        (Some(lo), Some(hi), Some(n)) if hi > n as i64 || lo >= n as i64 => {
+            errors.push(SemanticError::index_out_of_bounds(lo, hi, n, span));
+            BoundsCheckPolicy::Checked
+        }
+        (Some(lo), Some(hi), Some(n)) if lo >= 0 && hi <= n as i64 => BoundsCheckPolicy::Elided,
+        // Static array with an unprovable index → codegen guards it.
+        // Dynamic array → `Checked` is the forward-compat marker for
+        // Phase 2b; codegen still emits the bare GEP today.
+        _ => BoundsCheckPolicy::Checked,
     }
 }
 
@@ -98,16 +119,6 @@ impl IntRange {
 
     pub(crate) fn unknown() -> Self {
         Self { lo: None, hi: None }
-    }
-
-    /// `true` iff the range is fully contained in `[0, len[` —
-    /// proving an index access is safe at compile time.
-    #[allow(dead_code)] // exercised by the unit tests below; production caller (bce) lands later
-    pub(crate) fn is_valid_index(&self, len: u64) -> bool {
-        match (self.lo, self.hi) {
-            (Some(lo), Some(hi)) => lo >= 0 && hi <= len as i64,
-            _ => false,
-        }
     }
 }
 
@@ -213,18 +224,6 @@ mod tests {
         let r = IntRange::exact(7);
         assert_eq!(r.lo, Some(7));
         assert_eq!(r.hi, Some(8));
-        assert!(r.is_valid_index(10));
-        assert!(!r.is_valid_index(7));
-    }
-
-    #[test]
-    fn unknown_never_proves() {
-        assert!(!IntRange::unknown().is_valid_index(1000));
-    }
-
-    #[test]
-    fn negative_lower_bound_is_invalid() {
-        assert!(!IntRange::from_range(-1, 5).is_valid_index(10));
     }
 
     #[test]
@@ -246,5 +245,99 @@ mod tests {
         s.bind_local(id, IntRange::exact(3));
         s.pop();
         assert!(s.range_of(id).is_none());
+    }
+
+    use axle_hir::{ArraySize, BoundsCheckPolicy, HirExprKind, HirNodeId};
+
+    fn lit(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn local(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn static_arr(n: u64) -> HirType {
+        HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(n),
+        }
+    }
+
+    /// Run `check_index_access` and return `(policy, error_count)`.
+    fn run(recv: &HirType, idx: &HirExpr, scope: &BoundsScope) -> (BoundsCheckPolicy, usize) {
+        let mut errs = Vec::new();
+        let p = check_index_access(recv, idx, scope, &mut errs, Span::dummy());
+        (p, errs.len())
+    }
+
+    #[test]
+    fn literal_in_range_is_elided() {
+        let (p, n) = run(&static_arr(4), &lit(2), &BoundsScope::new());
+        assert_eq!(p, BoundsCheckPolicy::Elided);
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn induction_range_in_bounds_is_elided() {
+        // `i ∈ [0, 4)` against `i32[4]` — provably safe.
+        let mut s = BoundsScope::new();
+        s.bind_local(LocalId::new(0), IntRange::from_range(0, 4));
+        let (p, n) = run(&static_arr(4), &local(0), &s);
+        assert_eq!(p, BoundsCheckPolicy::Elided);
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn unknown_local_is_checked_without_error() {
+        let (p, n) = run(&static_arr(4), &local(0), &BoundsScope::new());
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn literal_out_of_range_is_checked_and_errors() {
+        // E0293 still fires; policy is moot (hard error aborts build).
+        let (p, n) = run(&static_arr(4), &lit(5), &BoundsScope::new());
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn negative_literal_is_checked_and_errors() {
+        // E0294 still fires.
+        let (p, n) = run(&static_arr(4), &lit(-1), &BoundsScope::new());
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn dynamic_array_unknown_index_is_checked_without_error() {
+        // No static length → forward-compat `Checked` marker for 2b;
+        // codegen leaves it unguarded today. No diagnostic.
+        let dyn_arr = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        };
+        let (p, n) = run(&dyn_arr, &local(0), &BoundsScope::new());
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn non_array_receiver_is_checked_without_error() {
+        let (p, n) = run(&HirType::I32, &local(0), &BoundsScope::new());
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+        assert_eq!(n, 0);
     }
 }

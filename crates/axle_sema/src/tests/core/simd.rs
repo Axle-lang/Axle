@@ -1,14 +1,14 @@
 //! Sema dispatch for SIMD vector method calls + literal-list
 //! constructor. Covers the happy paths for the surface forms
-//! introduced in Commit 1 (Splat / Fma / Sum / LiteralConstruct)
-//! and the five new error codes (E0714 … E0718).
+//! (Splat / Fma / Sum / LiteralConstruct) and the error codes
+//! (E0714 … E0718).
 //!
-//! Float lane tests use `f64x4` because Axle today rejects implicit
+//! Float lane tests use `f64x4` because Axle rejects implicit
 //! `f64 → f32` narrowing (`let x : f32 = 0.0` fails with E0001),
 //! and the language has no `0.0f32` literal yet. `f32x8` paths
 //! exercise the same dispatch — only the lane scalar differs.
 
-use super::super::analyze_code;
+use crate::tests::analyze_code;
 
 // ============ Happy paths ============
 
@@ -130,7 +130,7 @@ fn simd_splat_wrong_scalar_type_is_e0716() {
     );
 }
 
-// ============ Commit 2: Load / Store / Max / Min ============
+// ============ Load / Store / Max / Min ============
 
 #[test]
 fn simd_load_typechecks() {

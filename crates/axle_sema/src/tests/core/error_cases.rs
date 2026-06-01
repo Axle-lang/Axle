@@ -1,6 +1,6 @@
 //! Additional error cases + error message quality.
 
-use super::super::analyze_code;
+use crate::tests::analyze_code;
 
 // ============ ADDITIONAL ERROR CASE TESTS (for comprehensive coverage) ============
 

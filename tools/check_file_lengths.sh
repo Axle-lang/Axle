@@ -18,6 +18,10 @@
 
 set -uo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=tools/lib/test_boundary.sh
+source "${SCRIPT_DIR}/lib/test_boundary.sh"
+
 ROOT="${1:-$(pwd)}"
 THRESHOLD=450
 
@@ -30,9 +34,8 @@ ORGANIC_ALLOWLIST=(
     'crates/axle_stdlib/build.rs'             # build pipeline
     'crates/axle_stdlib/native/'              # FFI shim modules
     'crates/axle_stdlib/build_modules/metadata.rs'  # stdlib metadata table — dense, no natural split
-    'crates/axle_runtime/src/exception.rs'    # exception state machine — single cohesive responsibility
     'crates/axle_bench/src/runner.rs'         # benchmark harness
-    'crates/axle_lsp/src/completion.rs'       # contextual completion: 6 context handlers + keyword/snippet/string-method tables — split into submodule planned (audit sprint-03)
+    'crates/axle_lsp/src/completion.rs'       # contextual completion: 6 context handlers + keyword/snippet/string-method tables — submodule split candidate
 )
 
 HITS=$(mktemp)
@@ -56,8 +59,8 @@ while IFS= read -r file; do
     if (( skip == 1 )); then continue; fi
 
     total=$(wc -l < "$file")
-    test_start=$(grep -nE '^[[:space:]]*#\[cfg\(test\)\]|^[[:space:]]*mod tests\b' "$file" | head -1 | cut -d: -f1)
-    if [[ -z "$test_start" ]]; then
+    test_start=$(test_boundary_line "$file")
+    if (( test_start > total )); then
         prod_lines=$total
     else
         prod_lines=$((test_start - 1))

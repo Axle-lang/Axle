@@ -28,8 +28,9 @@
 //! dependency. Without the self-ref, LLVM's `drop_begin` walk would
 //! skip our property at slot 0 and the hint would silently no-op.
 
-use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::metadata::distinct_md;
+use crate::hir_codegen::ProgramCodegen;
 use axle_common::abi::loop_hints;
 use axle_common::VectorizeHint;
 use inkwell::values::{BasicMetadataValueEnum, InstructionValue};
@@ -77,7 +78,7 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
     // canonical `distinct !{!N, ...}` shape clang emits. Without
     // this, LLVM's `getOptionalIntLoopAttribute` walk skips slot 0
     // — which would be our property — and the hint silently no-ops.
-    super::super::optimization::metadata::distinct_md::patch_self_reference(loop_md);
+    distinct_md::patch_self_reference(loop_md);
 
     let kind = ctx.get_kind_id(loop_hints::KIND_LLVM_LOOP);
     latch_br

@@ -6,11 +6,11 @@
 //! caches alloca-backed loads — Direct slots return their SSA
 //! value verbatim with no IR emitted.
 
-use super::super::super::slot;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::optimization::nonnull_md;
+use crate::hir_codegen::slot;
 use crate::labels;
 use axle_hir::{HirType, LocalId, ParamId};
 use inkwell::values::BasicValueEnum;

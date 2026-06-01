@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// Array-literal elements must share the first element's type (numeric
+// widening aside). The first element fixes the type as i32; a string
+// literal in the same array is not assignable to i32, so the literal
+// is rejected as heterogeneous.
+fn main() : void {
+    let arr : auto = [1, 2, "three"];
+}

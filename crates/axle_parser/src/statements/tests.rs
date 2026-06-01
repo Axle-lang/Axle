@@ -222,17 +222,57 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_try_catch() {
+    fn test_parse_try_catch_name_first() {
         use crate::Parser;
         use axle_ast::StatementKind;
         use axle_lexer::tokenize;
-        let source = "try { risky(); } catch (IOException e) { }";
+        let source = "try { risky(); } catch e : IOException { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
         match parser.parse_statement() {
             Ok(stmt) => {
-                assert!(matches!(stmt.kind, StatementKind::TryCatch { .. }));
+                let StatementKind::TryCatch { catches, .. } = stmt.kind else {
+                    panic!("Expected try-catch, got {:?}", stmt.kind);
+                };
+                assert_eq!(catches.len(), 1);
+                assert_eq!(catches[0].variable_name, "e");
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_try_catch_c_style_rejected() {
+        use crate::Parser;
+        use axle_lexer::tokenize;
+        // Axle spells catch as `catch e : T`; the parenthesized
+        // `catch (T e)` form is a parse error.
+        let source = "try { risky(); } catch (IOException e) { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+        assert!(
+            parser.parse_statement().is_err(),
+            "old C-style parenthesized catch must be a parse error"
+        );
+    }
+
+    #[test]
+    fn test_parse_try_catch_multi_catch() {
+        use crate::Parser;
+        use axle_ast::StatementKind;
+        use axle_lexer::tokenize;
+        let source = "try { risky(); } catch e : IOException | ParseException { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                let StatementKind::TryCatch { catches, .. } = stmt.kind else {
+                    panic!("Expected try-catch, got {:?}", stmt.kind);
+                };
+                assert_eq!(catches.len(), 1);
+                assert_eq!(catches[0].exception_types.len(), 2, "union has two members");
             }
             Err(e) => panic!("Parse error: {:?}", e),
         }

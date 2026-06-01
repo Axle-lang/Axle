@@ -21,10 +21,10 @@
 //! functions stay untouched so the cost is paid exactly once per
 //! program invocation.
 
-use super::super::expr::leaves::string_literal::intern_cstring;
-use super::super::runtime::call_builder::{RuntimeCall, RuntimeReturn};
-use super::super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
+use crate::hir_codegen::runtime::call_builder::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::HirTypeDef;

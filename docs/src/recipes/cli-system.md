@@ -337,16 +337,6 @@ fn runCommand(name : string) : i32 {
 }
 ```
 
-Note : the `?` `:` ternary is a fictional construct here for
-clarity — Axle uses `if`/`else` expressions. Substitute :
-
-```axle
-let cfg : string = env::configDir() + "/myapp/config.toml";
-if (cli::argHasOption("--config")) {
-    cfg = cli::argParseOption("--config");
-}
-```
-
 ## See also
 
 - [`std/system` reference](../stdlib/reference/system.md)

@@ -87,6 +87,7 @@ pub(crate) fn convert(
         .with_throws(throws)
         .async_flag(decl.is_async)
         .native_flag(decl.is_native)
+        .inline_flag(decl.is_inline)
         .with_link_name(link_name)
         .build(&decl.body)
 }
@@ -117,6 +118,7 @@ pub(crate) fn convert_method(
             .with_throws(throws)
             .async_flag(decl.is_async)
             .native_flag(decl.is_native)
+            .inline_flag(decl.is_inline)
             .pin_class(mc.class_type_id);
     // `static fn` declared inside a class body: no implicit `self`,
     // no `with_self` injection. Call-site dispatch in
@@ -163,7 +165,7 @@ pub(crate) fn convert_constructor(
             .build(&decl.body);
     };
     HirFunctionBuilder::new(ctx, naming::ctor_of(class_name), span)
-        .with_self(class_type_id, false)
+        .with_self(class_type_id, true)
         .with_params(&decl.params)
         .with_return_type(HirType::Unit)
         .pin_class(class_type_id)
@@ -235,6 +237,7 @@ mod tests {
             is_synchronized: false,
             is_async: false,
             is_native: false,
+            is_inline: false,
             is_static: false,
             generic_params: vec![],
         }

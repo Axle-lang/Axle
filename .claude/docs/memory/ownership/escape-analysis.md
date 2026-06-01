@@ -32,7 +32,7 @@ Mutates the HIR. For each `HirExprKind::HeapAlloc(node_id)` **not** in the escap
 
 ### 3. `arena/` sub-pass
 
-`transforms/escape/arena/{mod, escape, promote}.rs` — a third sub-pass
+`hir_passes/escape/arena/{mod, escape, promote}.rs` — a third sub-pass
 runs after the heap → stack rewrite. Inside a function that already
 uses an arena, it promotes still-`StackAlloc` allocations whose
 non-trivial destructors would otherwise have to fire at frame pop to
@@ -44,11 +44,11 @@ bodies.
 
 If escape promotion ran after the checks, the ownership walkers would see `HeapAlloc` for allocations that in reality don't leave the frame, and couldn't compute the right diagnostics. Running before lets the walkers see the tier decision already.
 
-The exact ordering lives in `transforms/pipeline.rs` — see also [`../../sema/transforms/escape-promote.md`](../../sema/transforms/escape-promote.md).
+The exact ordering lives in `hir_passes/pipeline.rs` — see also [`../../sema/transforms/escape-promote.md`](../../sema/transforms/escape-promote.md).
 
 ## Downstream
 
-Codegen sees 4 variants in the HIR and routes each via `alloc/HirAllocBuilder`:
+Codegen sees 4 variants in the HIR and routes each via `alloc/heap.rs::lower_alloc` (dispatching on `AllocKind`):
 
 ```
 HirExprKind::HeapAlloc(...)   → AllocKind::Heap   → malloc / huge_alloc

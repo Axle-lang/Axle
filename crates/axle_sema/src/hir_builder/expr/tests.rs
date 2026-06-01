@@ -196,7 +196,7 @@ fn add_two_ints_is_not_string_concat() {
 
 #[test]
 fn identifier_hits_scope_as_local() {
-    use super::super::scope::{Symbol, SymbolKind};
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_hir::LocalId;
     let mut ctx = LowerCtx::new();
     ctx.fn_ctx.scope.declare(

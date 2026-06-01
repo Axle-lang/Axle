@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 100
+// Auto-vectorisation of a zip-map: `c[i] = a[i] + b[i]` — two same-index
+// loads, no splat, `+` only. The 0..10 range gives a 4-lane i32 main
+// loop over [0,8) plus a scalar tail over [8,10). The fill loops use `i`
+// as a value so they stay scalar; the reduction has no indexed store so
+// it stays scalar. Correctness is the exact sum, matching the scalar
+// semantics: Σ(a[i]+b[i]) = Σ((i+1)+i) = Σ(2i+1), i=0..9 = 190·2 + 10·…
+// = 2·45 + 10 = 100.
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(10);
+    let b : i32[] = malloc<i32>(10);
+    let c : i32[] = malloc<i32>(10);
+
+    for (i of 0..10) { a[i] = i + 1; }   // [1..10]   (scalar)
+    for (i of 0..10) { b[i] = i; }       // [0..9]    (scalar)
+
+    for (i of 0..10) { c[i] = a[i] + b[i]; }  // vectorised zip-map
+
+    let s : i32 = 0;
+    for (i of 0..10) { s = s + c[i]; }   // Σ(2i+1), i=0..9 = 100
+
+    return s;
+}

@@ -1,6 +1,8 @@
 # Crate layout
 
-15 crates organised in 4 layers.
+15 workspace crates organised in 4 layers. A 16th crate, `axle_fuzz`, is
+kept outside the workspace (`exclude` in the root `Cargo.toml`) because it
+is a nightly-only `cargo-fuzz` target — see `crates/axle_fuzz/README.md`.
 
 | Crate | Layer | Role | README |
 |---|---|---|---|
@@ -20,7 +22,7 @@
 | `axle_bench` | L4 | Benchmarking + profiling (perf, flamegraphs, blondie/inferno) | `crates/axle_bench/README.md` |
 | `axle_doc` | L4 | `axle_doc` binary — scans `axle_stdlib/axle/`, extracts doc-comments via `axle_lexer`, emits markdown into `docs/src/stdlib/reference/` (+ patches `SUMMARY.md`) | `crates/axle_doc/README.md` |
 
-> The single sema entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`, internally driven by `hir_builder::build_with_ctx` (AST→HIR lowering) plus the sibling `hir_checks::*` (blocking diagnostics), `hir_passes::*` (HIR rewrites), and `hir_analyses::*` (read-only stamps) groupings. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
+> The single sema entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`. It builds a `LowerCtx` and hands it to `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator that drives AST→HIR lowering, the `hir_checks::*` blocking diagnostics (sequenced as data by `CheckRegistry` in `pipeline/checks_run.rs`), the `hir_passes::*` HIR rewrites, and the `hir_analyses::*` read-only stamps. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 
 ## Layers
 

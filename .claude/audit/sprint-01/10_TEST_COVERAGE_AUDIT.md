@@ -31,11 +31,8 @@
 
 1. **§2.1** — Concurrency/race fixtures inexistantes (mutex, refcount AcqRel, spawn join)
 2. **§2.2** — Property-based tests inexistants (proptest pas configuré)
-3. ~~**§2.3** — Fuzzing infrastructure absente~~ — **DONE** : 5 targets libfuzzer (`fuzz_lexer`, `fuzz_parse`, `fuzz_sema`, `fuzz_codegen`, `fuzz_hir_meta_roundtrip`) sous `crates/axle_fuzz/` + smoke stable dans `axle_parser/tests/fuzz_smoke.rs` ; corpus seedé, pipeline GitLab `.gitlab/ci/fuzz.yml` planifié.
 4. **§2.4** — Snapshot insta tests absents (LSP/diag/IR)
 5. **§2.5** — Cross-pass invariants : 9 → 13 (4 ajoutés : `range_check_does_not_fire_on_dynamic_index`, `may_throw_empty_on_pure_program`, `analysis_is_deterministic`, `catch_arm_binds_caught_variable`). Reste : voir liste §2.5.
-6. **§2.6** — `compile_fail/` : 6 nouveaux samples ajoutés (E0504, E0505, E0510, E0701, E0703, E0704). Reste : voir §2.6.
-7. **§2.7** — `def_error!` codes morts (6 codes sans émetteur ou inaccessibles depuis user code) — décision par code.
 8. **§2.8** — Bench harness existe mais peu de variants
 9. **§2.9** — `axle_cli` integration tests quasi-absents
 10. **§2.10** — LSP tests minimaux (hover, completion, diagnostics)
@@ -96,27 +93,6 @@ crates/axle_sema/tests/proptest/
 
 ---
 
-### 2.3 — Fuzzing infrastructure — **DONE**
-
-**Status** : `crates/axle_fuzz/` ajouté (exclu du workspace, `libfuzzer-sys` nightly-only). 5 targets + smoke test stable.
-
-**Fuzzers libfuzzer (nightly)** :
-- `fuzz_lexer` : utf8 → `tokenize`. Contrat : no panic + spans `0 ≤ start ≤ end ≤ src.len()` (off-by-one number-literal / raw-string crash chez `tokenize` apparaît ici avant tout render path).
-- `fuzz_parse` : utf8 → tokenize → `Parser::parse_program`. Contrat : no panic, no stack overflow sur deep nesting `((((…))))`.
-- `fuzz_sema` : utf8 + lex-ok + parse-ok → `analyze_with_opts`. Cache la stdlib+runtime metadata fusionnée dans un `OnceLock`.
-- `fuzz_codegen` : lex + parse + sema ok → `compile_hir_to_module_with_meta` + `module.verify()`. Asserte sur verify failure (capture l'input comme reproducer).
-- `fuzz_hir_meta_roundtrip` : bytes → `bincode::deserialize::<StdlibMetadata>` + roundtrip identity check (re-encode → re-encode → bytes égaux). Catches renamed-field / wrong-tag regressions silencieuses.
-
-**Smoke stable** : `crates/axle_parser/tests/fuzz_smoke.rs` — 1k iter random bytes → tokenize + parse, plus deep-paren-nesting jusqu'à profondeur 256, lancé à chaque `cargo test --workspace` (~500 ms, pas de nightly requis).
-
-**Corpus seed** : `bash seed_corpus.sh` peuple `corpus/<target>/` depuis `tests/samples/{compile_pass,compile_fail}/**/*.axle` (316 fichiers pour les targets front-end ; `fuzz_hir_meta_roundtrip` aspire `target/**/build/*/out/*_meta.bin` produits par `cargo build`).
-
-**CI** : `.gitlab/ci/fuzz.yml` — 5 jobs en stage `fuzz`, gated `$CI_PIPELINE_SOURCE == "schedule"` ou `$RUN_FUZZ == "true"`. `FUZZ_MAX_TOTAL_TIME` par défaut 180s / target ; cache `$CARGO_HOME` + `corpus/` par target pour éviter le scratch nightly. Configurer le cron via GitLab UI → Settings → CI/CD → Schedules.
-
-**Run local** : `cd crates/axle_fuzz && bash seed_corpus.sh && cargo +nightly fuzz run fuzz_parse` (cf README).
-
----
-
 ### 2.4 — Snapshot tests (insta)
 
 **Status** : `insta` pas dans `Cargo.toml`. Diagnostics et IR émis comparés string par string, fragile.
@@ -144,77 +120,16 @@ crates/axle_codegen/tests/ir_snapshots/
 - `range_check_does_not_fire_on_dynamic_index` — verrouille la branche conservative "unprovable → accept".
 - `may_throw_empty_on_pure_program` — un programme sans `throw` produit un `may_throw` vide, sinon codegen émet des polls post-call redondants.
 - `analysis_is_deterministic` — deux runs identiques produisent des `pretty_hir` byte-identical.
-- `catch_arm_binds_caught_variable` — `catch (Boom e) { e.code }` doit résoudre `e` dans le scope du arm.
-
-**Liste actuelle complète** :
-1. `errors_returned_in_source_order`
-2. `const_fold_runs_before_range_check`
-3. `escape_runs_before_slot_class`
-4. `pure_helper_marked_non_throwing`
-5. `inline_trivial_runs_before_may_throw`
-6. `late_passes_gated_on_clean_pre_pass_state`
-7. `may_throw_is_transitively_closed`
-8. `range_check_accepts_last_inbounds_index`
-9. `range_check_rejects_one_past_end`
-10. `range_check_does_not_fire_on_dynamic_index`
-11. `may_throw_empty_on_pure_program`
-12. `analysis_is_deterministic`
-13. `catch_arm_binds_caught_variable`
-14. `lambda_rejected_with_e0700_via_unsupported_walker` *(ajouté ce sprint — verrouille la correction du verdict §2.7 audit-V1)*
-15. `const_fold_is_idempotent_on_literal_arith` *(ajouté ce sprint — fixpoint sur `1+2+3` en un seul pass)*
-16. `tail_call_and_termination_see_clean_terminators` *(ajouté ce sprint — pipeline ordering : transforms → analysis)*
+- `catch_arm_binds_caught_variable` — `catch e : Boom { e.code }` doit résoudre `e` dans le scope du arm.
 
 **Invariants encore manquants** (cross-references aux autres audits) :
 - `every_shared_binding_has_matching_dec` — gated MEMORY G-03 fix
-- `termination_marks_recursion_through_index` — BUGS D-07
-- `ownership_flow_walks_throw_stmts` — BUGS E-01
-- `ownership_flow_walks_defer_stmts` — BUGS D-04
 - `inline_trivial_preserves_call_site_id` — BUGS B-04
 - `every_codegen_alloc_has_drop_path` — MEMORY A-02
 - `arena_uses_implies_arena_reset_at_exit` — MEMORY C-01
-- ~~`tail_call_after_termination` — pipeline ordering~~ **DONE** : couvert par `tail_call_and_termination_see_clean_terminators`.
-- `no_typed_program_in_codegen_path` — déjà vérifié (`check_no_hir_visit_in_codegen.sh`)
-- `no_TypeId_new_zero_in_prod` — déjà vérifié (`check_no_typeid_zero.sh`)
 - `pub_visibility_minimal` — surface API check
-- ~~`no_expect_unwrap_in_prod` — tripwire #8~~ **DONE** : `tools/check_no_unwrap.sh` ajouté (`.expect("…")` toléré car le message est la justification per `core.md` §2.1).
 
 **Effort restant** : 2-3 jours.
-
----
-
-### 2.6 — compile_fail/ coverage
-
-**Status** : 35 samples `compile_fail/` (était 29). 25 codes uniques `EXPECT_ERROR` (était 19).
-
-**Ajoutés ce sprint** :
-- `ownership/own_from_borrow.axle` (E0504)
-- `ownership/conditional_consume.axle` (E0505)
-- `concurrency/await_consumed_future.axle` (E0510)
-- `unsupported/async_block.axle` (E0701)
-- `unsupported/try_resources.axle` (E0703)
-- `unsupported/unset.axle` (E0704)
-
-**Codes encore sans sample, mais émetteur défini** :
-- aucun, à ce jour. Les codes ci-dessous sont du *code mort* (def_error! sans call site, ou call site inaccessible depuis user code) — cf §2.7 nouvelle.
-
-**Codes audit V1 qui n'existent pas** (corrections de doc) :
-- `E0294` est déjà couvert (`bounds/index_negative.axle`).
-- `E0702` / `E0706` ne sont **pas** définis dans `error/msg/*.rs` — uniquement mentionnés dans les commentaires de `unsupported_features.rs`.
-
-### 2.7 — Dead diagnostics (def_error! sans émetteur ou émetteur inaccessible)
-
-**Status** : 6 codes E audités, re-vérifiés par grep complet `crates/**/*.rs` :
-
-| Code | Verdict | Justif |
-|------|---------|--------|
-| `E0290` `vec_outside_numeric_ctx` | **N/A** | Déjà absent de `error/code.rs` et `error/msg/`. Cleanup antérieur. |
-| `E0295` `index_unprovable` | **REMOVED** | Jamais émis (`range_check` accepte silencieusement). `def_error!` + variant `ErrorCode::E0295` + doc refs retirés ce sprint. |
-| `E0508` `refcount_imbalance` (`ownership.rs:45`) | **KEEP** | Testé activement à `flow/mod.rs:254`. |
-| `E0509` `spawn_borrows_caller_local` (`concurrency.rs:22`) | **KEEP** | Testé à `expr/dispatch/concurrency.rs:160-191` (3 assertions). |
-| `E0700` `lambda_not_implemented` (`unsupported.rs:17`) | **KEEP** (audit corrigé) | `hir_builder/ctrl/lambda.rs:62` construit bien `HirExprKind::Lambda(LambdaId)` ; le check à `unsupported_features.rs:75-78` est l'unique gatekeeper qui rejette avant codegen. Sans lui, codegen surface un `Unsupported` sans span. |
-| `E0705` `nested_type_not_implemented` (`unsupported.rs:50`) | **KEEP** (audit corrigé) | `NestedItemRef::Type` n'est jamais construit par sema (`stmt/mod.rs:132` route → `error_placeholder`), donc le check `unsupported_features.rs:53-67` est defense-in-depth. Conservé : pas de gain à retirer, et la branche codegen `internal_err(NESTED_TYPE_LEAKED_PAST_SEMA)` reste comme filet final. |
-
-**Action effective** : E0295 supprimé (def_error + variant + doc refs). Build + 1458 tests workspace passent.
 
 ---
 
@@ -283,24 +198,16 @@ crates/axle_codegen/tests/ir_snapshots/
 
 | Fichier | Action | Statut |
 |---------|--------|--------|
-| `tests/samples/compile_fail/` | 6 nouveaux samples (E0504/E0505/E0510/E0701/E0703/E0704) | DONE |
-| `crates/axle_sema/tests/invariants.rs` | 4 nouveaux invariants | DONE (4/6) |
-| `crates/axle_runtime/tests/` | Integration tests arena + refcount | DONE (2/3, exception pending) |
 
 ### Phase 2 — Samples ciblés (~3 jours) — **PARTIAL**
 
-Audit verifié sample-par-sample : la plupart sont bloqués sur des fixes pas encore livrés (MEMORY A-02/A-03 drop insertion, BUGS C-04 exception field roundtrip, BUGS B-07 inherited field access). Ajoutés ce sprint :
-
-```
-tests/samples/compile_pass/memory/
-├── arena_reset_no_leak.axle          DONE — MEMORY C-04 smoke (arena alloc dans loop)
-```
+Audit verifié sample-par-sample : la plupart sont bloqués sur des fixes pas encore livrés (MEMORY A-02/A-03 drop insertion, BUGS C-04 exception field roundtrip, BUGS B-07 inherited field access).
 
 Restent bloqués :
 
 ```
+tests/samples/compile_pass/memory/
 ├── string_no_leak.axle               BLOQUE MEMORY A-01 (cleanup wiring incomplete)
-├── shared_dtor_called.axle           BLOQUE MEMORY A-02/A-03 (drop insertion)
 ├── exception_message_preserved.axle  BLOQUE BUGS C-04 (field read sur subclass)
 ├── clean_vs_throw_same_order.axle    BLOQUE BUGS H-01 / MEMORY A-02
 ├── refcount_concurrent_drop.axle     BLOQUE §2.1 concurrency infra
@@ -309,10 +216,6 @@ Restent bloqués :
 tests/samples/compile_fail/memory/
 ├── return_arena_ref.axle             BLOQUE MEMORY A-04
 ├── escape_field_heap.axle            BLOQUE BUGS B-01
-
-tests/samples/compile_pass/builtins/
-├── println_bool_true.axle            DEJA COUVERT (stdlib/io/println_bool.axle)
-├── println_bool_false.axle           DEJA COUVERT (idem)
 ```
 
 ### Phase 3 — Nouveaux invariants cross-pass — **PARTIAL**
@@ -329,10 +232,6 @@ tests/samples/compile_pass/builtins/
 ### Phase 5 — Concurrency / race fixtures (~5 jours)
 
 Voir §2.1.
-
-### Phase 6 — Fuzzing — **DONE**
-
-5 targets (`fuzz_lexer`, `fuzz_parse`, `fuzz_sema`, `fuzz_codegen`, `fuzz_hir_meta_roundtrip`) + smoke test stable dans `axle_parser/tests/fuzz_smoke.rs`, corpus seedé, pipeline GitLab planifié. Voir §2.3.
 
 ### Phase 7 — Property-based (~5 jours)
 

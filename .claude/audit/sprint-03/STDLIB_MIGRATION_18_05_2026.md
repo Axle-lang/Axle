@@ -104,16 +104,13 @@ Classification :
 
 | Fichier | LoC | Classification | Justification |
 |---|---|---|---|
-| `core/bits.rs` | 159 | **A** | `count_ones`, `leading_zeros`, `swap_bytes`, `rotate_left/right`, `reverse_bits`. Tous mappables à des intrinsics LLVM exposés en Axle (cf. §2.3 — `@popcount`, `@ctlz`, `@bswap`). Aucune raison de payer FFI pour ces 14 fns. |
-| `core/ascii.rs` | 144 | **A** | `isDigit`, `isAlpha`, `isWhitespace`, `toLower`, `toUpper`. Pures comparaisons `char` arithmétiques. **Triviale** : déjà exprimables en Axle aujourd'hui (cf. `axle/core/ascii.axle` qui en a 25 LoC). |
-| `core/checks.rs` | 220 | **A** | Guards `requireNonNull`, `requirePositive`, `requireInRange`, `checkBounds`. Pure logique conditionnelle + throw. **Triviale**. |
-| `core/util.rs` | 8 | **A** | Stub vide. Aucune valeur. |
+| `core/checks.rs` | ~95 % migré | **A** | Reste uniquement `requireNonEmpty` à migrer ; les autres guards (`requireNonNull`, `requirePositive`, `requireInRange`, `checkBounds`) sont déjà en Axle pur. |
 
 **`native/numeric/*` (679 LoC, 3 fichiers)**
 
 | Fichier | LoC | Classification | Justification |
 |---|---|---|---|
-| `numeric/math.rs` | 503 | **A pour 90 %, D pour `sin/cos/exp/log`** | Les fonctions transcendantes ont besoin de **libm** (`libm::sin`, etc.) qu'on expose **directement** côté Axle (cf. §2.4). Pas besoin d'un wrapper Rust qui ne fait que `x.sin()`. Les fonctions purement entières (`abs`, `min`, `max`, `popcount`) deviennent intrinsics. |
+| `numeric/math.rs` | reste transcendantes | **D pour `sin/cos/exp/log`** | L'arithmétique (`abs`, `min`, `max`, `popcount`) est migrée. Reste les fonctions transcendantes qui ont besoin de **libm** (`libm::sin`, etc.), à exposer **directement** côté Axle (cf. §2.4). |
 | `numeric/random.rs` | 176 | **A** | xoshiro256** est 100 % en logique entière. Le seeding initial via `Instant::now()` se résout en exposant `clock_gettime` libc directement. **Migration immédiate possible.** |
 
 **`native/text/*` (3 462 LoC, 13 fichiers)** — le gros morceau
@@ -122,14 +119,12 @@ Classification :
 |---|---|---|---|
 | `text/text.rs` | 554 | **B** | `substring`, `trim`, `toLowerCase`, `indexOf`, `replace`, `split`. Aujourd'hui en pur Rust sur `&str` + `String::with_capacity`. Pour migrer en Axle, besoin de : (1) `StringBuilder` mutable (gated sur `Vec<u8>` Axle = collection dynamique), (2) iteration char-par-char sur UTF-8 (gated sur `unsafe` pointer arith pour `CStr::from_ptr` côté Axle, ou décodage UTF-8 implémenté en Axle). |
 | `text/boxing.rs` | 259 | **B** | `Integer.parseInt`, `Long.parseLong`, `Double.parseDouble`. Algos pure (strtol, strtod). Migration directe une fois libc `strtol`/`strtod` exposé OU une fois `StringBuilder` Axle disponible. |
-| `text/checksum.rs` | 110 | **A** | CRC32 + Adler-32. Pure logique entière sur `&[u8]`. Migrable **dès** que `string.as_bytes() -> i8[]` est exprimable côté Axle (ou via `__charAt(i) : i32` itéré). |
 | `text/escape.rs` | 173 | **A/B** | HTML escape / unescape, SQL escape, shell escape. Pure construction de string. Gated uniquement sur `StringBuilder`. |
 | `text/encoding.rs` | 271 | **B** | Base64, hex, URL-encode. Algos entiers sur bytes. Gated sur `StringBuilder`. |
 | `text/csv.rs` | 193 | **B** | Parseur CSV ligne-par-ligne. Pure logique + alloc string. Gated sur `StringBuilder` + `ArrayList<string>`. |
 | `text/json.rs` | 329 | **B** | Validateur récursif-descent. Algo + alloc string. Gated sur `StringBuilder`. |
 | `text/url.rs` | 250 | **B** | Parseur URL (schéma, host, port, path, query). Algo string. Gated sur `StringBuilder`. |
 | `text/uuid.rs` | 183 | **A** | RFC 4122 v4. xoshiro256** + format hex. Algo entier + StringBuilder. |
-| `text/hashing.rs` | 100 | **A** | FNV-1a, djb2, hash_combine. Pures multiplications + xor. **Migration immédiate possible.** |
 | `text/version.rs` | 293 | **B** | SemVer parser. Algo + alloc string. Gated sur `StringBuilder`. |
 | `text/regex.rs` | 322 | **D** | Wrappe le crate `regex` (Rust). Re-implémenter un NFA en Axle est un projet à part — **garder natif** et l'exposer via FFI propre `__axle_regex_*`. |
 
@@ -296,13 +291,10 @@ Numéroté pour référence dans §4.
    `mem/malloc_array.rs` qui implémente ça. **Statut** : présent partiellement, manque l'exposition
    d'une primitive Axle `__heap_alloc(bytes: i64) -> ptr` callable depuis `.axle`.
 
-2. **Pointer arithmetic / raw pointer types côté Axle** : aujourd'hui le langage n'a pas
-   `*mut i8`. Sema rejette toute syntaxe pointeur. La migration de HashMap nécessite de pouvoir
-   stocker un `*mut Bucket` dans un champ. **Statut** : zéro support, blocker majeur.
-
 3. **`unsafe { ... }` block** : doit pouvoir sauter les bounds checks et accepter des ops mémoires
-   non vérifiables (déréf raw pointer, cast pointeur). **Statut** : zéro, mentionné comme TODO
-   roadmap §3.2.
+   non vérifiables (déréf raw pointer, cast pointeur). **Statut** : partiel — le bloc `unsafe` lowers
+   désormais côté codegen, mais les gates sema (autorisation des raw ops uniquement dans le bloc)
+   restent à câbler.
 
 4. **Generics bounds (`T: Hashable`, `T: Eq`)** : la sema actuelle a un système monomorphisation
    par mono-dimension (i32/i64/f64/string — 4 dims). Mais il n'y a **aucun** mécanisme de bound :
@@ -322,12 +314,6 @@ Numéroté pour référence dans §4.
 7. **Const generics (`HashMap<K, V, INITIAL_CAP: i32 = 16>`)** : pas requis pour MVP — on peut
    passer la cap en arg de ctor. Marqué pour mémoire.
 
-8. **`native fn` direct vers symbole libc (sans wrapper Rust)** : aujourd'hui `native fn pi() : f64;`
-   doit avoir un `#[axle_native] fn __axle_stdlib_math_pi()` en Rust. Pour exposer `malloc`,
-   `read`, `write` etc. directement, il faut un **modificateur** `native fn` qui dit "le symbole
-   est tel quel, ne mangle pas, ne cherche pas de Rust" (cf. §2.4). **Statut** : zéro support
-   aujourd'hui, mais facile (juste un attribut + bypass du mangler).
-
 9. **`cfg(unix)` / `cfg(windows)` côté Axle** : pour la couche libc, certains symbols ne sont
    POSIX (`fork`, `pipe`), d'autres Win32 (`CreateFile`). Sans conditionnel, il faut un wrapper
    Rust qui choisit. Roadmap §3.2 mentionne. **Statut** : zéro.
@@ -339,9 +325,6 @@ Numéroté pour référence dans §4.
 11. **String mutables (`StringBuilder`)** : la string Axle est `i8*` C-string immutable. Pour
     construire des strings, il faut un type mutable. Migration : `class StringBuilder { ... }`
     en Axle pur dès qu'on a `Vec<u8>` ou `i8[n]` dynamique.
-
-12. **Bytes/octets de string (`s.bytes()` ou `s.as_bytes() : i8[]`)** : pas d'API actuelle pour
-    itérer les bytes d'une string depuis Axle. Bloque tout parseur (CSV, JSON, URL, etc.).
 
 13. **Fold cross-module FFI declarations** : si on déclare `native fn malloc(n: i64) : ptr;`
     dans `std/ffi/libc/mem.axle` et qu'il est utilisé dans `std/collections/vec.axle`, sema
@@ -393,31 +376,6 @@ bien.
 **Risque résiduel** : si un futur callsite **stocke** le résultat de `threads_spawned()` plus tôt
 et fait des trucs entre, on pourrait avoir une fenêtre. Documenter explicitement.
 
-#### B3 — `AxleString::from_rust` malloc sans matching free du runtime
-
-`marshal.rs:75-100` :
-```rust
-let raw = libc::malloc(bytes.len()) as *mut c_char;
-// ...
-Self { ptr: raw }
-```
-
-Le commentaire dit "ownership transfers to the Axle runtime, which frees via `libc::free`". OK,
-mais **où** le runtime libère ces strings ? Rien en arena_free_all, refcount, ou exception_drop.
-
-J'ai cherché : aucune fonction côté `axle_runtime/src/*` ne touche un retour `AxleString`. Donc
-**chaque appel FFI qui retourne une AxleString fuit la mémoire**.
-
-C'est un **leak structurel** observable même sur un appel simple `let s = File.readAll()`.
-
-**Sévérité** : leak permanent, croît avec l'usage. Critique.
-
-Confirmé indirectement par la roadmap §4.4 ("Exception placeholder size") qui parle de leaks
-mais pas spécifiquement de strings.
-
-**Recommandation** : la migration vers Axle pur StringBuilder résout ça mécaniquement (les
-strings deviennent arena ou heap-owned avec free déterministe).
-
 #### B4 — `axle_native_throw` peut être appelé alors qu'une exception est déjà en cours
 
 Dans `exception.rs` (extrait, non recopié), `axle_native_throw` écrit dans le slot thread-local
@@ -439,19 +397,10 @@ if (map.containsKey(k)) { let v = map.get(k); ... }
 = 2× hash + 2× probe. La cible Axle pur peut exposer `Optional<V>` via `T?` (nullable wrapper)
 sans throw.
 
-#### B7 — `process.argAt` SIGSEGV (déjà ouvert dans roadmap §2)
-
-Confirmé.
-
 #### B8 — `Pattern.new` n'a pas de `close()` automatique
 
 Le `Regex` reste alloué jusqu'à `release`. Si une fonction crée un Pattern dans une boucle, leak.
 Roadmap §4.1 "handles cycle of life".
-
-#### B9 — `chained AxleString::from_rust` dans tight loop
-
-Toutes les ops string (replace, trim, etc.) allouent une nouvelle `AxleString` à chaque appel,
-qui n'est jamais libérée (cf. B3). Une boucle `for (i in 0..1000) s = s.trim();` leak 1000 strings.
 
 ### 1.5 Violations de responsabilité
 
@@ -506,9 +455,7 @@ interface". Acceptable mais à documenter.
 
 | Prio | Item | Effort | Bénéfice |
 |---|---|---|---|
-| **P0** | Exposer libc directement (malloc/free/memcpy/strlen/read/write/open/close) | M | Débloque toute la suite |
 | **P0** | Définir l'ABI string moderne `{ptr, len, cap}` Axle-natif | M | Sans ça, StringBuilder impossible |
-| **P0** | Plan résolution string-leak (B3, B9) | L | Bloque la mise en prod |
 | **P1** | Spec `unsafe` block + raw pointer types | L | Bloque collections + StringBuilder |
 | **P1** | `__heap_alloc(bytes)` callable depuis Axle | S | Triviale, bloque tout |
 | **P1** | `hashCode` synthétisé par codegen (blocker #10) | M | Évite trait bounds |
@@ -1276,39 +1223,6 @@ Mais **on commence par interdire** `shared<X>` comme V ou K dans HashMap au stad
 
 Liste exhaustive des features nécessaires. Pour chaque : description, impact, suggestion.
 
-### 4.1 `@link_name` attribute sur `native fn`
-
-**Description** : permettre `@link_name("malloc") native fn malloc(n: i64) : ptr;` qui résout
-directement au symbole linker sans wrapping Rust.
-
-**Impact** : **bloquant** pour toute la migration. Sans ça, chaque libc call passe encore
-par un wrapper Rust.
-
-**Suggestion d'implémentation** :
-1. Parser : un attribut `@<ident>(<string>)` avant `native fn`. Stockage dans `AstFunction::attrs`.
-2. AST → HIR : si attribute `link_name`, override `HirFunction::ffi_symbol` avec la valeur.
-3. Codegen : si `ffi_symbol` n'a pas le prefix `__axle_stdlib_` ni `__axle_runtime_`, émettre
-   le LLVM extern tel quel.
-4. `axle_stdlib/build.rs::native_scan` : si le `native fn` a `@link_name`, skip la coherence
-   check côté Rust (pas de Rust attendu pour ces fns).
-
-**Effort estimé** : 1-2 jours de dev. ~60 LoC sema + ~30 LoC codegen + ~20 LoC build.rs.
-
-### 4.2 Type `ptr` (raw pointer)
-
-**Description** : un type Axle opaque représentant `*mut void` au niveau LLVM. Aucune
-opération dessus sauf cast vers `ptr<T>` typé et load/store explicites.
-
-**Impact** : **bloquant** pour libc bindings (read/write/socket prennent des buffers).
-
-**Suggestion** :
-1. AST : `ptr` token, `ptr<T>` syntax.
-2. HIR : ajouter `HirType::Ptr(Option<Box<HirType>>)` (None = opaque, Some = typé).
-3. Sema : interdit toute op sauf passing, cast, return.
-4. Codegen : `Ptr` → `ptr` LLVM (opaque), `Ptr<T>` → `ptr` LLVM (typage côté Axle uniquement).
-
-**Effort** : 2-3 jours. La maj des visitors HIR est mécanique.
-
 ### 4.3 `unsafe { ... }` block
 
 **Description** : bloc qui autorise (a) dérefencement de `ptr`, (b) cast pointer-as-i64, (c)
@@ -1357,18 +1271,6 @@ Sema : si attribute `cfg`, ignorer la déclaration sur la mauvaise target. Codeg
 
 C'est une class écrite en Axle, gated sur `ptr` + `unsafe`. Une fois 4.2 + 4.3 dispo, juste
 350 LoC d'Axle à écrire dans `axle/collections/string_builder/`.
-
-### 4.7 Iteration des bytes d'une string
-
-**Description** : `s.bytes() -> i8[]` ou `s.bytes_at(i : i64) : i8`.
-
-**Impact** : **bloquant** pour parsers (CSV, JSON, regex hand-rolled, URL).
-
-**Suggestion** : si la string Axle migre vers `{ptr, len}` (cf. §2.5), l'opération devient
-`unsafe { __byte_at(s.ptr, i) }`. Un built-in `string.byteAt(i : i64) : i32` qui retourne
-le byte (0..255) suffit.
-
-**Effort** : 0.5 jour (juste un built-in).
 
 ### 4.8 `hashCode` synthétisé par codegen
 

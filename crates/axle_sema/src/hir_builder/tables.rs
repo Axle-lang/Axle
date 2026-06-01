@@ -27,6 +27,9 @@ pub(crate) struct FieldLayoutEntry {
     /// time so `access::field_access` can enforce the `Private` /
     /// `Protected` rules.
     pub visibility: axle_ast::Visibility,
+    /// `readonly` field — `lvalue::convert` rejects writes outside the
+    /// owning class's constructor.
+    pub is_readonly: bool,
 }
 
 /// One record in a class's method table.
@@ -65,10 +68,10 @@ pub(crate) struct IdTable {
     /// targets stay opaque — they resolve to a placeholder
     /// `HirCallTarget::Import` at link time.
     imports_by_name: HashMap<String, String>,
-    /// Rust-style module path imports — `use std::math;` registers
-    /// the alias `math` mapped to the stdlib path prefix `"std/math"`.
-    /// `use std;` registers `std → "std"` so `std::math::sqrt(...)`
-    /// resolves to the function in `std/math`.
+    /// Rust-style module path imports — `use std::numeric::math;`
+    /// registers the alias `math` mapped to the stdlib path prefix
+    /// `"std/numeric/math"`. `use std;` registers `std → "std"` so
+    /// `std::numeric::math::sqrt(...)` resolves to its function.
     ///
     /// Resolution flattens the `ScopedPath` chain at the call site
     /// (`a::b::c::name`) into a single qualified key
@@ -113,8 +116,8 @@ impl IdTable {
     fn assert_unfrozen(&self, what: &str) {
         assert!(
             !self.frozen,
-            "IdTable mutated after freeze: {} (W2.6 — \
-             pre-pass must register every name before lowering)",
+            "IdTable mutated after freeze: {} (the pre-pass must \
+             register every name before lowering)",
             what
         );
     }
@@ -158,15 +161,15 @@ impl IdTable {
         self.imports_by_name.insert(alias, original);
     }
 
-    /// Register a module-form `use` alias (`use std::math;` →
-    /// `("math", "std/math")`). Asserts the table is unfrozen.
+    /// Register a module-form `use` alias (`use std::numeric::math;` →
+    /// `("math", "std/numeric/math")`). Asserts the table is unfrozen.
     pub(crate) fn insert_module_alias(&mut self, alias: String, prefix: String) {
         self.assert_unfrozen(&format!("insert_module_alias({:?})", alias));
         self.module_aliases.insert(alias, prefix);
     }
 
-    /// Look up a module-form `use` alias. Returns the underlying
-    /// stdlib path prefix (e.g. `"std/math"`).
+    /// Look up a module-form `use` alias. Returns the stdlib path
+    /// prefix (e.g. `"std/numeric/math"`).
     pub(crate) fn lookup_module_alias(&self, alias: &str) -> Option<&str> {
         self.module_aliases.get(alias).map(String::as_str)
     }
@@ -288,6 +291,20 @@ pub(crate) struct SignatureTable {
     /// every dispatch routed to whichever overload won the
     /// IdTable race.
     pub class_method_decl_fids: HashMap<TypeId, Vec<axle_hir::FunctionId>>,
+}
+
+impl SignatureTable {
+    /// The overload list registered for `method` on `class`, or
+    /// `None` when the class declares no method of that name. Callers
+    /// walk the inheritance chain via [`axle_hir::HirProgram::base_chain`]
+    /// and query each class in turn instead of indexing the nested
+    /// maps inline.
+    pub(crate) fn method_overloads(&self, class: TypeId, method: &str) -> Option<&[MethodEntry]> {
+        self.method_tables
+            .get(&class)?
+            .get(method)
+            .map(Vec::as_slice)
+    }
 }
 
 /// Façade combining [`IdTable`] (phase 1) and [`SignatureTable`]

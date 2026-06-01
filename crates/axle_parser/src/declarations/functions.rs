@@ -16,6 +16,7 @@ pub(crate) struct FunctionHeader {
     pub generic_params: Vec<axle_ast::GenericParam>,
     pub is_async: bool,
     pub is_native: bool,
+    pub is_inline: bool,
     pub is_static: bool,
 }
 
@@ -60,6 +61,7 @@ impl Parser {
             is_synchronized: false,
             is_async: header.is_async,
             is_native: header.is_native,
+            is_inline: header.is_inline,
             is_static: header.is_static,
             generic_params: header.generic_params,
         }))
@@ -81,6 +83,9 @@ impl Parser {
         is_async: bool,
         is_static: bool,
     ) -> Result<DeclarationKind, ParseError> {
+        // Optional `inline` hint (consumed before `native`/`fn`); the
+        // dispatchers route a leading `inline` here.
+        let is_inline = self.match_token(&Token::Inline);
         let is_native = self.match_token(&Token::Native);
         self.expect(Token::Fn)?;
         let name = self.expect_identifier()?;
@@ -90,8 +95,8 @@ impl Parser {
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
 
-        // Return type is optional; if no colon or arrow, default to void
-        let return_type = if self.match_token(&Token::Colon) || self.match_token(&Token::Arrow) {
+        // Return type is optional; defaults to void when no `:` clause follows.
+        let return_type = if self.match_token(&Token::Colon) {
             self.parse_type()?
         } else {
             AxleType::Void
@@ -105,47 +110,10 @@ impl Parser {
                 generic_params,
                 is_async,
                 is_native,
+                is_inline,
                 is_static,
             },
             false,
-        )
-    }
-
-    /// Parse function declaration with type-first syntax.
-    pub(crate) fn parse_function_decl(
-        &mut self,
-        is_async: bool,
-    ) -> Result<DeclarationKind, ParseError> {
-        self.parse_function_decl_with_static(is_async, false)
-    }
-
-    /// Like `parse_function_decl` but takes the pre-consumed `is_static`.
-    pub(crate) fn parse_function_decl_with_static(
-        &mut self,
-        is_async: bool,
-        is_static: bool,
-    ) -> Result<DeclarationKind, ParseError> {
-        // Type-first syntax: returnType name(params) [used for variables, class methods]
-        // Native not supported in type-first syntax; use "fn" syntax for native functions
-        let return_type = self.parse_type()?;
-        let name = self.expect_identifier()?;
-        let generic_params = self.maybe_parse_generic_params()?;
-
-        self.expect(Token::LParen)?;
-        let params = self.parse_parameter_list()?;
-        self.expect(Token::RParen)?;
-
-        self.build_function_decl(
-            FunctionHeader {
-                name,
-                params,
-                return_type,
-                generic_params,
-                is_async,
-                is_native: false,
-                is_static,
-            },
-            true,
         )
     }
 

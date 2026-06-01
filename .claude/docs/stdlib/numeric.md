@@ -2,7 +2,7 @@
 
 ## `std/numeric/math`
 
-IEEE-754; constants exposed as zero-arg fns.
+IEEE-754; constants exposed as zero-arg fns. Pure Axle: constants and pure-arithmetic helpers have Axle bodies, transcendentals delegate to libm through inline `@link_name` bindings, `absExactI32` throws `ArithmeticException` directly.
 
 ### Free functions
 
@@ -22,6 +22,7 @@ IEEE-754; constants exposed as zero-arg fns.
 | `hypot` | `(f64, f64) : f64` |
 | `sin` / `cos` / `tan` / `asin` / `acos` / `atan` (radians) | `(f64) : f64` |
 | `atan2` | `(y, x) : f64` |
+| `sinCos` (returns `(sin x, cos x)`) | `(f64) : (f64, f64)` |
 | `sinh` / `cosh` / `tanh` | `(f64) : f64` |
 | `floor` / `ceil` / `trunc` | `(f64) : f64` |
 | `round` | `(f64) : i64` |
@@ -30,7 +31,7 @@ IEEE-754; constants exposed as zero-arg fns.
 
 ### `class Math` (static facade)
 
-Same names as the free fns (`absExactI32` included). Methods route through the same FFI helpers.
+Same names as the free fns (`absExactI32` and `sinCos` included). Each method is a same-file delegation to the free fn of the same name.
 
 ## `std/numeric/random`
 

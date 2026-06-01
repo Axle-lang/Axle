@@ -1,7 +1,7 @@
 //! `let x : T = init;`  /  `const x : T = init;`
 //!
 //! Allocates a fresh [`LocalId`], resolves the declared (or
-//! inferred) type via [`resolve_type`](super::super::types::resolve_type),
+//! inferred) type via [`resolve_type`](crate::hir_builder::types::resolve_type),
 //! converts the initializer (if any), and registers the binding in
 //! the current scope frame so subsequent identifier lookups see it.
 //!
@@ -10,12 +10,15 @@
 //! (propagation, default int widening, unification) is a later pass
 //! on the HIR itself.
 
-use super::super::ctx::LowerCtx;
-use super::super::expr;
-use super::super::scope::{Symbol, SymbolKind};
-use super::super::types::resolve_type;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
+use crate::hir_builder::bounds::infer;
+use crate::hir_builder::bounds::IntRange;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
+use crate::hir_builder::int_eval::limits;
+use crate::hir_builder::scope::{Symbol, SymbolKind};
+use crate::hir_builder::types::resolve_type;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_ast::types::AxleType;
@@ -76,10 +79,9 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         },
     );
     // Peek the constant element count of an array-init expression
-    // (`T[N]` / `T[N](v)` / `malloc<T>(N)` with literal N). Codegen
-    // uses this to emit typed `[N x T]` GEPs that preserve SCEV
-    // info — was previously a codegen-side `static_array_count`
-    // helper; codegen now reads `HirLocal::static_buf_count` via
+    // (`T[N]` / `T[N](v)` / `malloc<T>(N)` with literal N). Stamped on
+    // `HirLocal::static_buf_count` so codegen emits typed `[N x T]`
+    // GEPs that preserve SCEV info, reading it via
     // `cg.current_local(id)`.
     let static_buf_count = init.as_ref().and_then(static_array_count);
     ctx.fn_ctx.current_locals.push(HirLocal {
@@ -102,8 +104,8 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // current uses of the range.
     if matches!(decl.mutability, axle_ast::Mutability::Const) {
         if let Some(init_expr) = &init {
-            let r = super::super::bounds::infer::infer_range(init_expr, &ctx.fn_ctx.bounds_scope);
-            if r != super::super::bounds::IntRange::unknown() {
+            let r = infer::infer_range(init_expr, &ctx.fn_ctx.bounds_scope);
+            if r != IntRange::unknown() {
                 ctx.fn_ctx.bounds_scope.bind_local(local, r);
             }
         }
@@ -176,10 +178,10 @@ fn check_assignability(
 /// this check fires for arithmetic over literals — `100 + 100` on
 /// an `i8` slot, etc. — which the literal path never sees.
 fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &HirType) {
-    let Some(value) = super::super::int_eval::try_eval(init) else {
+    let Some(value) = crate::hir_builder::int_eval::try_eval(init) else {
         return;
     };
-    if super::super::int_eval::limits::fits(value, slot_ty) {
+    if limits::fits(value, slot_ty) {
         return;
     }
     let pretty = ctx.pretty_type(slot_ty);
@@ -221,8 +223,8 @@ fn promote_array_size(declared: HirType, init_ty: Option<&HirType>) -> HirType {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::scope::SymbolKind;
     use super::*;
+    use crate::hir_builder::scope::SymbolKind;
     use axle_ast::declaration::Mutability;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::types::AxleType;

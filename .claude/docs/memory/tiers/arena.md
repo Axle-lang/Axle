@@ -30,7 +30,7 @@ Sema runs two escape passes back-to-back inside
 
 1. **Stack promotion** ([`promoter::StackPromoter`]) — rewrites any
    `HeapAlloc` whose `HirNodeId` does **not** appear in any escape
-   position to `StackAlloc`. Same long-standing pass; unchanged.
+   position to `StackAlloc`.
 2. **Arena promotion** ([`arena::promote_arena_allocations`]) — for
    every `HeapAlloc` that survived the stack pass (so it escapes
    *somewhere*), computes a **frame-escape** fixpoint over the alloc
@@ -68,7 +68,7 @@ exit reclaims them in one O(chunks) call.
 
 ## When codegen emits the reset
 
-Codegen emits exactly one `call void @axle_arena_reset()` per return point of any function whose body reaches an `HirExprKind::ArenaAlloc`. Detection is done by a `HirVisit` walker at `emit_body` time, cached on `EmitState::function_uses_arena` — arena-free functions pay nothing.
+Codegen emits exactly one `call void @axle_arena_reset()` per return point of any function whose body reaches an `HirExprKind::ArenaAlloc`. The decision is made in sema : the `hir_analyses::arena_usage` pass runs a `HirVisit` walker and stamps `HirFunction.uses_arena`. Codegen reads that flag (mirrored onto `current_fn_uses_arena` at `emit_body`) and never re-walks the HIR — arena-free functions pay nothing.
 
 Emit order at return:
 1. Flush pending `defer`s (LIFO)
@@ -81,7 +81,7 @@ The `unreachable` terminator (panic / abort fall-through) does **not** emit a re
 
 `axle_arena_reset()` is a **bulk free**: chunks are returned to the freelist as raw bytes. The runtime has no record of what objects lived in them, so **no destructor runs**. This is intentional — it's the whole point of the arena's O(chunks) reset cost — but it means:
 
-- Classes that own an OS resource (file handle, socket, mmap, mutex, child process) **must not** be allocated in an arena. Sema rejects this when the class's destructor is non-trivial; if you bypass the check with a `mut` borrow you leak the resource.
+- Classes that own an OS resource (file handle, socket, mmap, mutex, child process) **must not** be allocated in an arena. The arena-promotion pass (`hir_passes::escape::arena`) never promotes a class that carries a user destructor — such allocations stay on the heap and follow the normal `dtor + free` path, so the destructor still runs.
 - For arena-allocated objects that do need cleanup, use an explicit `defer obj.close()` — `defer`s flush LIFO **before** the arena reset (see [`../runtime/destructors.md`](../runtime/destructors.md)).
 - Long-lived collections, anything threaded, anything with a non-trivial dtor → use `Shared<T>`, not the arena.
 
@@ -120,6 +120,6 @@ The initial pool starts with 1 chunk. Additional chunks are allocated via `libc:
 
 ## See also
 
-- [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — HirAllocBuilder dispatch on ArenaAlloc
+- [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — `lower_alloc` / `AllocKind` dispatch on ArenaAlloc
 - [`shared-refcount.md`](shared-refcount.md) — for crossing thread boundaries
 - [`../runtime/destructors.md`](../runtime/destructors.md) — LIFO defer flush before arena reset

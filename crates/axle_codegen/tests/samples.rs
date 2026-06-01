@@ -101,23 +101,23 @@ fn test_codegen_compile_pass_samples() {
                                         }
                                     }
                                     Err(_) => {
-                                        println!(
-                                            "✗ {} — semantic error (skipped for codegen)",
-                                            name
-                                        );
-                                        // Don't fail on sema errors
+                                        // A `compile_pass` sample must reach codegen —
+                                        // a sema error here is a real failure, not a skip
+                                        // (silently skipping let broken samples show green).
+                                        println!("✗ {} — semantic error", name);
+                                        failed.push(name);
                                     }
                                 }
                             }
                             Err(_) => {
-                                println!("✗ {} — parser error (skipped for codegen)", name);
-                                // Don't fail on parser errors
+                                println!("✗ {} — parser error", name);
+                                failed.push(name);
                             }
                         }
                     }
                     Err(_) => {
-                        println!("✗ {} — lexer error (skipped for codegen)", name);
-                        // Don't fail on lexer errors
+                        println!("✗ {} — lexer error", name);
+                        failed.push(name);
                     }
                 }
             }

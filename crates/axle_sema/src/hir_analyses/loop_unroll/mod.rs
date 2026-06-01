@@ -1,10 +1,9 @@
 //! Stamp `unroll_directive: LoopUnrollDirective` on every loop
 //! statement (for-of, for-in, for-loop, while, do-while). Combines
 //! the source-level `@vectorize(...)` annotation with the heuristic
-//! detectors lifted out of `axle_codegen::hir_codegen::loops::auto_hint`.
+//! detectors so codegen reads a single stamped directive per loop.
 //!
-//! Decision priority (mirrors the historic codegen `effective_hint`
-//! computation):
+//! Decision priority:
 //!
 //!   1. Source-level `@vectorize` (always wins).
 //!   2. for-of/for-in: small `0..K` trip count + heavy inner loop
@@ -19,118 +18,60 @@ mod random_access;
 mod small_unroll;
 mod strided;
 
+use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::LoopUnrollDirective;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirExpr, HirForPattern, HirProgram, HirStmt, HirStmtKind};
 use std::num::NonZeroU32;
 
 /// Walk every function body and stamp `unroll_directive` on each
 /// loop statement.
 pub(crate) fn run(program: &mut HirProgram) {
+    let mut annotator = LoopAnnotator;
     for f in program.functions.iter_mut() {
-        annotate_block(&mut f.body);
+        annotator.visit_block(&mut f.body);
     }
 }
 
-fn annotate_block(block: &mut HirBlock) {
-    for stmt in block.stmts.iter_mut() {
-        annotate_stmt(stmt);
-    }
-    if let Some(tail) = block.result.as_deref_mut() {
-        annotate_expr(tail);
-    }
-}
+struct LoopAnnotator;
 
-fn annotate_stmt(stmt: &mut HirStmt) {
-    match &mut stmt.kind {
-        HirStmtKind::While(w) => {
-            w.unroll_directive = decide_no_induction(w.vectorize_hint, &w.body);
-            annotate_block(&mut w.body);
-        }
-        HirStmtKind::DoWhile(dw) => {
-            dw.unroll_directive = decide_no_induction(dw.vectorize_hint, &dw.body);
-            annotate_block(&mut dw.body);
-        }
-        HirStmtKind::ForLoop(fl) => {
-            // Historic codegen: `lower_for_loop` consumed
-            // `fl.vectorize_hint` directly without running the
-            // strided-scatter detector — match that here.
-            fl.unroll_directive = match fl.vectorize_hint {
-                Some(h) => LoopUnrollDirective::Source(h),
-                None => LoopUnrollDirective::Inherit,
-            };
-            if let Some(init) = fl.init.as_deref_mut() {
-                annotate_stmt(init);
+impl HirVisitMut for LoopAnnotator {
+    fn visit_stmt(&mut self, stmt: &mut HirStmt) {
+        match &mut stmt.kind {
+            HirStmtKind::While(w) => {
+                w.unroll_directive = decide_no_induction(w.vectorize_hint, &w.body);
             }
-            annotate_block(&mut fl.body);
-        }
-        HirStmtKind::ForOf(fo) => {
-            let induction = match &fo.pattern {
-                HirForPattern::Identifier(id) => Some(*id),
-                _ => None,
-            };
-            fo.unroll_directive =
-                decide_for_with_induction(fo.vectorize_hint, &fo.iterable, &fo.body, induction);
-            annotate_block(&mut fo.body);
-        }
-        HirStmtKind::ForIn(fi) => {
-            let induction = match &fi.pattern {
-                HirForPattern::Identifier(id) => Some(*id),
-                _ => None,
-            };
-            fi.unroll_directive =
-                decide_for_with_induction(fi.vectorize_hint, &fi.iterable, &fi.body, induction);
-            annotate_block(&mut fi.body);
-        }
-        HirStmtKind::If(s) => {
-            annotate_block(&mut s.then_block);
-            if let Some(b) = s.else_block.as_mut() {
-                annotate_block(b);
+            HirStmtKind::DoWhile(dw) => {
+                dw.unroll_directive = decide_no_induction(dw.vectorize_hint, &dw.body);
             }
-            if let Some(elif) = s.else_if.as_deref_mut() {
-                annotate_stmt(elif);
+            HirStmtKind::ForLoop(fl) => {
+                // C-style for loops take `fl.vectorize_hint` directly;
+                // the strided-scatter detector does not run here.
+                fl.unroll_directive = match fl.vectorize_hint {
+                    Some(h) => LoopUnrollDirective::Source(h),
+                    None => LoopUnrollDirective::Inherit,
+                };
             }
-        }
-        HirStmtKind::Block(b) => annotate_block(b),
-        HirStmtKind::Switch(s) => {
-            for c in s.cases.iter_mut() {
-                annotate_block(&mut c.body);
+            HirStmtKind::ForOf(fo) => {
+                let induction = match &fo.pattern {
+                    HirForPattern::Identifier(id) => Some(*id),
+                    _ => None,
+                };
+                fo.unroll_directive =
+                    decide_for_with_induction(fo.vectorize_hint, &fo.iterable, &fo.body, induction);
             }
-            if let Some(d) = s.default.as_mut() {
-                annotate_block(d);
+            HirStmtKind::ForIn(fi) => {
+                let induction = match &fi.pattern {
+                    HirForPattern::Identifier(id) => Some(*id),
+                    _ => None,
+                };
+                fi.unroll_directive =
+                    decide_for_with_induction(fi.vectorize_hint, &fi.iterable, &fi.body, induction);
             }
+            _ => {}
         }
-        HirStmtKind::TryCatch(tc) => {
-            annotate_block(&mut tc.try_block);
-            for c in tc.catches.iter_mut() {
-                annotate_block(&mut c.body);
-            }
-        }
-        HirStmtKind::Synchronized(s) => annotate_block(&mut s.body),
-        HirStmtKind::Defer(inner) => annotate_stmt(inner),
-        HirStmtKind::Expression(e) | HirStmtKind::Return(Some(e)) => {
-            annotate_expr(e);
-        }
-        HirStmtKind::Throw(t) => annotate_expr(&mut t.value),
-        _ => {}
-    }
-}
-
-fn annotate_expr(expr: &mut HirExpr) {
-    match &mut expr.kind {
-        HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => annotate_block(b),
-        HirExprKind::If(c) | HirExprKind::Ternary(c) => {
-            annotate_expr(&mut c.then_expr);
-            annotate_expr(&mut c.else_expr);
-        }
-        HirExprKind::Match(m) => {
-            for arm in m.arms.iter_mut() {
-                annotate_expr(&mut arm.body);
-                if let Some(g) = arm.guard.as_mut() {
-                    annotate_expr(g);
-                }
-            }
-        }
-        _ => {}
+        // Canonical descent stamps every nested loop — loop bodies,
+        // branch arms, and loops in block-expression tail positions.
+        walk_hir_stmt_mut(self, stmt);
     }
 }
 

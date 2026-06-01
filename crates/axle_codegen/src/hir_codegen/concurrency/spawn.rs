@@ -7,9 +7,9 @@
 //! [`SpawnKind`] and [`SpawnArgsPlan`] — `resolve_target` builds them
 //! here and `build_thunk` consumes them across the boundary.
 
-use super::super::ProgramCodegen;
 use super::spawn_args_layout::SpawnArgsLayout;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
@@ -67,7 +67,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let spawn_fn_ty = i64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
-    let spawn_fn = cg.declare_runtime_fn(symbol::SPAWN_I64, spawn_fn_ty);
+    let spawn_fn = cg.declare_runtime_fn(symbol::THREAD_SPAWN, spawn_fn_ty);
 
     // Release fence before the runtime call. The Rust-side
     // `axle_spawn_i64` creates an OS thread, and OS thread creation
@@ -234,16 +234,16 @@ fn pack_args<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
 
     // Thread the LLVM size_of expression through to the thunk's
-    // `axle_raw_free`. Previously we extracted the constant via
-    // `get_zero_extended_constant()` and rebuilt an `i64.const_int`
-    // in the thunk; that fallback returned `0` (then clamped to `1`)
-    // for any struct whose size_of LLVM hadn't yet folded — the
-    // thunk would then `axle_raw_free(ptr, 1)` and corrupt the
-    // freelist. Passing the IntValue directly preserves the
-    // `ptrtoint (gep null, 1)` constant expression all the way
-    // through codegen, and LLVM resolves it during finalisation.
+    // `axle_raw_free` by passing the IntValue directly. This preserves
+    // the `ptrtoint (gep null, 1)` constant expression all the way
+    // through codegen so LLVM resolves it during finalisation.
+    // Extracting the constant eagerly (e.g. via
+    // `get_zero_extended_constant()` + a rebuilt `i64.const_int`)
+    // would yield `0` for any struct whose size_of had not yet folded,
+    // and the thunk would `axle_raw_free(ptr, 1)` and corrupt the
+    // freelist.
     let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
-    let alloc_fn = cg.declare_runtime_fn(symbol::RAW_ALLOC, alloc_fn_ty);
+    let alloc_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_ALLOC, alloc_fn_ty);
     let alloc_site =
         cg.mcg
             .builder

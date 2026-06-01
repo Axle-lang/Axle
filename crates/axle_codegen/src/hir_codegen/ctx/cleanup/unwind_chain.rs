@@ -4,7 +4,7 @@
 //! ```ignore
 //! cg.flush_pending_defers()?;
 //! cg.emit_pending_cleanups()?;
-//! super::super::functions::emit_arena_reset_if_used(cg)?;
+//! crate::hir_codegen::ctx::functions::emit_arena_reset_if_used(cg)?;
 //! ```
 //! sequences in `exceptions::lower_throw`,
 //! `exceptions::unwind::emit_unwind_propagation`, and
@@ -13,15 +13,15 @@
 //! place.
 //!
 //! Ordering matches the clean-exit chain in
-//! [`super::super::super::exit`]: **defers first**, then
+//! [`crate::hir_codegen::exit`]: **defers first**, then
 //! `synchronized` unlocks, then the per-function arena reset. Both
 //! chains now agree, so a `synchronized (m) { defer X; throw }`
 //! observes the same sequence on the throw path as a `return`
 //! taken from the same body — `X` runs before the mutex unlock in
 //! both directions.
 
-use super::super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::ctx::ProgramCodegen;
 
 /// Run the standard unwind cleanup chain: pending `defer` blocks,
 /// `synchronized` unlocks, then the per-function arena reset. The

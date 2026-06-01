@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 100
+// Auto-vectorisation of an INCLUSIVE range (`0..=9`) — locks the
+// boundary maths flagged in review: with i32 (4 lanes) the vector main
+// covers [0, 8) and the scalar tail covers the inclusive remainder
+// `8..=9` (indices 8 and 9). The for-of header is a pre-condition check
+// (`i <= hi`), so a degenerate inclusive tail (`lo > hi`) runs zero
+// times — no over-read past the buffer. c[i] = (i+1) + i = 2i+1, so the
+// sum over i=0..9 is 2*45 + 10 = 100.
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(10);
+    let b : i32[] = malloc<i32>(10);
+    let c : i32[] = malloc<i32>(10);
+
+    for (i of 0..10) { a[i] = i + 1; }   // scalar (i used as value)
+    for (i of 0..10) { b[i] = i; }       // scalar
+
+    for (i of 0..=9) { c[i] = a[i] + b[i]; }  // vectorised, inclusive
+
+    let s : i32 = 0;
+    for (i of 0..10) { s = s + c[i]; }
+    return s;
+}

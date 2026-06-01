@@ -61,24 +61,45 @@ impl Parser {
 
         while self.match_token(&Token::Catch) {
             let catch_start = self.current_span();
-            self.expect(Token::LParen)?;
-            let exception_type = self.parse_type()?;
+            // Name-first form `catch e : T` — consistent with `let x : T`,
+            // parameters `name : T`, and the try-with-resources binding above.
             let variable_name = self.expect_identifier()?;
-            self.expect(Token::RParen)?;
+            self.expect(Token::Colon)?;
+            // Multi-catch: `catch e : X | Y | Z`. `parse_type` leaves any
+            // `|` that isn't `| null` for us, so the union loop consumes it.
+            let mut exception_types = vec![self.parse_type()?];
+            while self.match_token(&Token::Pipe) {
+                exception_types.push(self.parse_type()?);
+            }
             let body = self.parse_block()?;
 
             catches.push(CatchClause {
-                exception_type,
+                exception_types,
                 variable_name,
                 body,
                 span: catch_start,
             });
         }
 
-        if catches.is_empty() {
+        let finally_block = if self.match_token(&Token::Finally) {
+            Some(self.parse_block()?)
+        } else {
+            None
+        };
+
+        // A `try` needs at least one catch OR a finally block
+        // (`try { } finally { }` with no catch is valid).
+        if catches.is_empty() && finally_block.is_none() {
             return Err(self.error(ERR_TRY_MUST_HAVE_CATCH));
         }
 
-        Ok(self.make_stmt(StatementKind::TryCatch { try_block, catches }, start))
+        Ok(self.make_stmt(
+            StatementKind::TryCatch {
+                try_block,
+                catches,
+                finally_block,
+            },
+            start,
+        ))
     }
 }

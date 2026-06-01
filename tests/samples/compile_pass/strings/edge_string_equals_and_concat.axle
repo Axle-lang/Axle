@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// String edge cases that don't depend on interpolation (which is beyond
+// MVP scope): `.equals(...)` returning boolean for both an equal and an
+// unequal pair, a multi-`+` concatenation chain, and concatenation of a
+// string with an i32. Results are compared with `.equals(...)`.
+
+fn main() : i32 {
+    // .equals true / false.
+    let a : string = "hello";
+    let b : string = "hello";
+    let c : string = "world";
+    if (!a.equals(b)) { exit(101); }   // equal -> true
+    if (a.equals(c))  { exit(102); }   // unequal -> false
+
+    // Concatenation chain.
+    let joined : string = "foo" + "-" + "bar";
+    if (!joined.equals("foo-bar")) { exit(103); }
+
+    // Concatenation with an i32.
+    let n : i32 = 42;
+    let labelled : string = "answer: " + n;
+    if (!labelled.equals("answer: 42")) { exit(104); }
+
+    return 0;
+}

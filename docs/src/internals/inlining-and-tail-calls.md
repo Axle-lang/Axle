@@ -14,18 +14,23 @@ Hint    — emit `inlinehint`; the optimiser should prefer inlining
 Always  — emit `alwaysinline`; the optimiser must inline
 ```
 
-The classifier looks at :
+The classifier applies a three-tier rule :
 
-- **User annotation.** `@inline(always)` / `@inline(never)` on
-  the declaration takes precedence.
-- **Body size.** Functions with a top-level statement count
-  below a small threshold get `Hint`. The threshold is a single
+- **Trivial shape → `Always`.** A body that is a single
+  `return <leaf>` (a pure-arith leaf, a thin call-wrapper, or a
+  cast of either), or the `if (cmp) { return X; } return Y;`
+  branch-then-return shape, gets `Always` — these are usually
+  accessors / forwarders.
+- **`inline fn` keyword OR small body → `Hint`.** A function the
+  source marked `inline fn`, or whose top-level statement count is
+  below a small threshold, gets `Hint`. The explicit keyword
+  escalates to at least `Hint` regardless of body size; absent it,
+  the size heuristic alone decides. The threshold is a single
   compile-time constant shared by every consumer, so the
   inline-hint policy can't drift.
-- **Trivial-return shape.** A one-statement `return <leaf>`
-  body gets `Always` — these are usually accessors / forwarders.
-- **Purity + may-throw.** Provably pure non-throwing fns are
-  inlining candidates ; large or side-effecting fns aren't.
+- **Anything else → `None`.** Larger bodies get no attribute and
+  let the LLVM cost model decide. `native` and `async` functions
+  are always `None` — they have no inlinable Axle body.
 
 The decision is stamped on every function at compile time. The
 code emitter reads it and attaches the matching LLVM attribute —
@@ -76,11 +81,12 @@ gate.
   call in the disassembly — LLVM inlines it everywhere. The
   generated IR contains the field load directly at every call
   site.
-- An `@inline(never)` on a hot function correctly suppresses both
-  the `Hint` / `Always` classifier (the user annotation wins) and
-  any tail-call substitution at call sites — the latter requires
-  the callee to be a candidate for inlining-then-tail-jump fusion,
-  which `noinline` disables.
+- Marking a small function `inline fn` escalates it to at least
+  `Hint` even when its body sits above the size threshold — the
+  explicit keyword overrides the size heuristic, and the disassembly
+  shows the body folded into its callers where the LLVM cost model
+  agrees. A `native fn` (an FFI declaration with no Axle body) is
+  always `None` — there is nothing to inline.
 
 ## See also
 

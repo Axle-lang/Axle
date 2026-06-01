@@ -7,10 +7,12 @@
 //! pushed frame so it's visible to the body statements and then
 //! cleaned up on block exit.
 
-use super::super::ctx::LowerCtx;
-use super::super::expr;
-use super::super::scope::{Symbol, SymbolKind};
 use super::{block, convert_statement};
+use crate::hir_builder::bounds::propagate;
+use crate::hir_builder::bounds::IntRange;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
+use crate::hir_builder::scope::{Symbol, SymbolKind};
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
@@ -59,8 +61,8 @@ pub(crate) fn while_stmt(
     // otherwise emits on the same shape inside an `if`.
     ctx.fn_ctx.bounds_scope.push();
     ctx.fn_ctx.null_scope.push();
-    super::super::bounds::propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.bounds_scope);
-    super::super::null_propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.null_scope);
+    propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.bounds_scope);
+    crate::hir_builder::null_propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.null_scope);
     let body_hir = block::convert(ctx, body);
     ctx.fn_ctx.null_scope.pop();
     ctx.fn_ctx.bounds_scope.pop();
@@ -128,11 +130,11 @@ pub(crate) fn for_loop(
         // guarded region by the time the body sees the bound), only the
         // body does.
         if let Some(c) = &cond_hir {
-            super::super::bounds::propagate::propagate_from_condition(
+            propagate::propagate_from_condition(c, &mut ctx.fn_ctx.bounds_scope);
+            crate::hir_builder::null_propagate::propagate_from_condition(
                 c,
-                &mut ctx.fn_ctx.bounds_scope,
+                &mut ctx.fn_ctx.null_scope,
             );
-            super::super::null_propagate::propagate_from_condition(c, &mut ctx.fn_ctx.null_scope);
         }
         let update_hir = update.map(|u| expr::convert_expression(ctx, u));
         let body_hir = lower_body_same_scope(ctx, body);
@@ -205,11 +207,20 @@ fn bind_induction_range(
     else {
         return;
     };
-    let hi_excl = if rb.inclusive { hi + 1 } else { *hi };
-    ctx.fn_ctx.bounds_scope.bind_local(
-        *id,
-        super::super::bounds::IntRange::from_range(*lo, hi_excl),
-    );
+    // `hi + 1` for an inclusive range can overflow when `hi` is the
+    // literal `i64::MAX`; leave the range unbound rather than panic
+    // (debug) or wrap to a nonsensical bound (release).
+    let hi_excl = if rb.inclusive {
+        match hi.checked_add(1) {
+            Some(v) => v,
+            None => return,
+        }
+    } else {
+        *hi
+    };
+    ctx.fn_ctx
+        .bounds_scope
+        .bind_local(*id, IntRange::from_range(*lo, hi_excl));
 }
 
 pub(crate) fn for_in(

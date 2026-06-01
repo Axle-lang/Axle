@@ -2,7 +2,6 @@
 
 use super::function::{FunctionDecl, GenericParam, Parameter};
 use super::struct_decl::StructField;
-use crate::expression::Expression;
 use crate::statement::Block;
 use crate::types::AxleType;
 
@@ -14,6 +13,7 @@ pub struct ClassDecl {
     pub interfaces: Vec<AxleType>,
     pub members: Vec<ClassMember>,
     pub generic_params: Vec<GenericParam>,
+    pub is_exception: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -28,5 +28,4 @@ pub enum ClassMember {
 pub struct ConstructorDecl {
     pub params: Vec<Parameter>,
     pub body: Block,
-    pub super_args: Option<Vec<Expression>>,
 }

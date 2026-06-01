@@ -15,7 +15,7 @@
 
 use crate::hir_builder::int_eval;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_function_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
 use std::collections::HashMap;
 
 /// Public entry point: fold every literal arithmetic tree in
@@ -99,7 +99,7 @@ fn substitute_const_local(expr: &mut HirExpr, constants: &HashMap<u32, i64>) {
     let Some(&value) = constants.get(&id.0) else {
         return;
     };
-    if !is_foldable_target(&expr.ty) {
+    if !expr.ty.is_integer() {
         return;
     }
     if !int_eval::limits::fits(value, &expr.ty) {
@@ -113,7 +113,7 @@ fn substitute_const_local(expr: &mut HirExpr, constants: &HashMap<u32, i64>) {
 /// integer types we trust the literal-with-target lowerer to widen
 /// later. Float / non-numeric branches fall through unchanged.
 fn try_fold_in_place(expr: &mut HirExpr) {
-    if !is_foldable_target(&expr.ty) {
+    if !expr.ty.is_integer() {
         return;
     }
     if matches!(expr.kind, HirExprKind::IntLiteral(_)) {
@@ -131,18 +131,11 @@ fn try_fold_in_place(expr: &mut HirExpr) {
     expr.kind = HirExprKind::IntLiteral(value);
 }
 
-/// Folding is only safe when the expression's declared type is a
-/// signed integer we can store as `IntLiteral` without losing
-/// information. Booleans, floats, and user types stay untouched.
-fn is_foldable_target(ty: &HirType) -> bool {
-    matches!(ty, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64,)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{ArithOp, HirArithBinary, HirNodeId};
+    use axle_hir::{ArithOp, HirArithBinary, HirNodeId, HirType};
 
     fn lit(v: i64) -> HirExpr {
         HirExpr::new(

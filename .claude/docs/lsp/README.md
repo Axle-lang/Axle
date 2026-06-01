@@ -53,13 +53,14 @@ keystroke → didChange → AnalysisReport
 handlers query the cache instead of re-running sema per request.
 
 A second slot, `last_good_analysis`, retains the most recent
-successful `Analysis` so non-positional handlers (code actions,
-completion of bare identifiers) keep working while the user types
-invalid code. Position-dependent handlers (`hover`, `goto`,
-`references`, `rename`, `semantic_tokens`, `signature_help`,
-`inlay_hints`) only consult the current report — when the file is
-mid-edit and sema is failing, they return `None` rather than report
-positions against stale source bytes.
+successful `Analysis`. Only the `code_action` handler consults it
+(via `doc.report.or(doc.last_good_analysis)`) so quick-fixes keep
+working while the user types invalid code. Every other handler —
+including `completion` — reads only the current `report`; when the
+file is mid-edit and sema is failing they return an empty result
+rather than report against stale source bytes. Wiring `completion`
+to the last-good fallback is planned (see
+[`completion.md`](completion.md)).
 
 ## Sema configuration
 

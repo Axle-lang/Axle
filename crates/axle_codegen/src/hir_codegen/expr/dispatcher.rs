@@ -8,6 +8,7 @@
 use super::leaves;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::alloc::transitions;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -95,7 +96,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             super::mem::safe_field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
         }
         HirExprKind::Index(i) => {
-            super::mem::index(cg, &i.receiver, &i.idx, i.idx_signedness, &expr.ty)
+            super::mem::index(cg, &i.receiver, &i.idx, i.idx_signedness, i.check, &expr.ty)
         }
         HirExprKind::StructInit(s) => super::mem::struct_init(cg, s.ty, &s.fields),
         HirExprKind::HeapAlloc(a) => super::allocation::heap_alloc(cg, a.ty, &a.args),
@@ -112,12 +113,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::RefcountDec { class_id, inner } => {
             super::refcount::refcount_dec(cg, *class_id, inner)
         }
-        HirExprKind::ShareOwned(inner) => {
-            crate::hir_codegen::alloc::transitions::emit_share_owned(cg, inner, &expr.ty)
-        }
-        HirExprKind::TryUnwrapShared(inner) => {
-            crate::hir_codegen::alloc::transitions::emit_try_unwrap(cg, inner, &expr.ty)
-        }
+        HirExprKind::ShareOwned(inner) => transitions::emit_share_owned(cg, inner, &expr.ty),
+        HirExprKind::TryUnwrapShared(inner) => transitions::emit_try_unwrap(cg, inner, &expr.ty),
 
         HirExprKind::RangeBinary(r) => {
             // Lower as a `{ T, T, i1 }` struct value. The element

@@ -1,0 +1,17 @@
+// Static array indexed by a value sema cannot bound: `i` comes from
+// an opaque call, so `bounds::check_index_access` stamps `Checked`
+// and codegen emits the runtime guard (`icmp uge i, 4 → axle_panic_oob`)
+// before the GEP. The access is in-bounds at runtime (i == 2), so the
+// program returns normally — this exercises the real
+// lowering → guard-emission → verify path end to end.
+
+fn opaque(x : i32) : i32 {
+    return x;
+}
+
+fn main() : i32 {
+    let a : i32[4] = i32[4];
+    let i : i32 = opaque(2);
+    a[i] = 7;
+    return a[i];
+}

@@ -57,12 +57,12 @@ fn lower_pair<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::compile_hir_to_module;
+    use crate::hir_codegen::expr::compile_hir_to_module;
     use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+        HirType,
     };
     use inkwell::context::Context;
 
@@ -87,10 +87,7 @@ mod tests {
             },
         );
         let f = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: "f".into(),
-            params: vec![],
             return_type: HirType::String,
             body: HirBlock::new(
                 vec![HirStmt::new(
@@ -99,18 +96,7 @@ mod tests {
                 )],
                 Span::dummy(),
             ),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
-            span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: axle_hir::InlineHint::None,
-            link_name: None,
+            ..Default::default()
         };
         let mut hir = HirProgram::new();
         hir.strings = vec!["a".into(), "b".into()];

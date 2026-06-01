@@ -10,7 +10,7 @@
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use axle_hir::stdlib_metadata::exception_class_name;
+use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 use parking_lot::Mutex;
@@ -266,7 +266,7 @@ fn __axle_stdlib_net_HttpResponse_new() -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_net_HttpResponse_statusCode(handle: i64) -> i32 {
-    handles::with::<HttpResponseHandle, i32>(handle, |r| r.0.status).unwrap_or(0)
+    handles::with_or_default::<HttpResponseHandle, i32>(handle, 0, |r| r.0.status)
 }
 
 #[axle_native]

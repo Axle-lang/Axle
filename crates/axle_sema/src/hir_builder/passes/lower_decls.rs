@@ -12,11 +12,12 @@
 //! the target type is known, fall back to free conversion
 //! otherwise.
 
-use super::super::ctx::LowerCtx;
-use super::super::declaration_visitor;
-use super::super::{function, type_def};
 use super::push_type;
+use crate::error::msg::internal::pre_pass_label;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::declaration_visitor;
+use crate::hir_builder::{function, type_def};
 use axle_ast::declaration::ClassMember;
 use axle_diagnostics::Span;
 use axle_hir::naming;
@@ -39,7 +40,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
         // panicking.
         let Some(reserved) = ctx.naming.ids.lookup_function(&f.name) else {
             ctx.err(SemanticError::pre_pass_missing(
-                &crate::error::msg::internal::pre_pass_label::function(&f.name),
+                &pre_pass_label::function(&f.name),
                 span,
             ));
             return;
@@ -57,7 +58,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
     ) {
         let Some(id) = ctx.naming.ids.lookup_type(&s.name) else {
             ctx.err(SemanticError::pre_pass_missing(
-                &crate::error::msg::internal::pre_pass_label::struct_decl(&s.name),
+                &pre_pass_label::struct_decl(&s.name),
                 span,
             ));
             return;
@@ -75,7 +76,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
     ) {
         let Some(id) = ctx.naming.ids.lookup_type(&c.name) else {
             ctx.err(SemanticError::pre_pass_missing(
-                &crate::error::msg::internal::pre_pass_label::class(&c.name),
+                &pre_pass_label::class(&c.name),
                 span,
             ));
             return;
@@ -111,7 +112,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
                             None => {
                                 let key = naming::qualify(&c.name, &fd.name);
                                 ctx.err(SemanticError::pre_pass_missing(
-                                    &crate::error::msg::internal::pre_pass_label::method(&key),
+                                    &pre_pass_label::method(&key),
                                     span,
                                 ));
                                 method_pos += 1;
@@ -134,7 +135,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
                         let key = naming::ctor_of(&c.name);
                         let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
                             ctx.err(SemanticError::pre_pass_missing(
-                                &crate::error::msg::internal::pre_pass_label::constructor(&key),
+                                &pre_pass_label::constructor(&key),
                                 span,
                             ));
                             continue;
@@ -146,7 +147,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
                         let key = naming::dtor_of(&c.name);
                         let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
                             ctx.err(SemanticError::pre_pass_missing(
-                                &crate::error::msg::internal::pre_pass_label::destructor(&key),
+                                &pre_pass_label::destructor(&key),
                                 span,
                             ));
                             continue;
@@ -182,7 +183,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
             let key = naming::qualify(&b.type_name, &m.name);
             let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
                 ctx.err(SemanticError::pre_pass_missing(
-                    &crate::error::msg::internal::pre_pass_label::impl_method(&key),
+                    &pre_pass_label::impl_method(&key),
                     span,
                 ));
                 continue;

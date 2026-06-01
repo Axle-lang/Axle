@@ -129,19 +129,15 @@ pub struct HirForInStmt {
     pub unroll_directive: super::LoopUnrollDirective,
 }
 
-/// `switch value { cases; default }` payload.
-#[derive(Debug, Clone)]
-pub struct HirSwitchStmt {
-    pub value: HirExpr,
-    pub cases: Vec<HirSwitchCase>,
-    pub default: Option<HirBlock>,
-}
-
-/// `try { try_block } catch(T e) { body } …` payload.
+/// `try { try_block } catch e : T { body } … finally { body }` payload.
 #[derive(Debug, Clone)]
 pub struct HirTryCatchStmt {
     pub try_block: HirBlock,
     pub catches: Vec<HirCatchClause>,
+    /// Optional `finally` block — codegen emits it on every exit path
+    /// (normal completion, each catch handler, and the rethrow/unwind
+    /// path when no catch matches).
+    pub finally_block: Option<HirBlock>,
 }
 
 /// `try(resources) { body }` payload — try-with-resources.
@@ -219,8 +215,7 @@ pub struct HirArrayCopyStmt {
     /// `axle_common::limits::MEMCPY_INLINE_MAX_BYTES` so codegen
     /// routes through `@llvm.memcpy.inline` ; `RuntimeIntrinsic`
     /// otherwise (dynamic count, large count, or non-primitive
-    /// element whose storage size sema can't fold). The decision
-    /// used to live in codegen as `if let Some(n) = total_bytes.get_zero_extended_constant() { … }`.
+    /// element whose storage size sema can't fold).
     pub lower_mode: ArrayBulkMode,
 }
 
@@ -247,18 +242,13 @@ pub enum HirForPattern {
     Destructure(Vec<LocalId>),
 }
 
-/// One `switch` case with its guard values and body block.
-#[derive(Debug, Clone)]
-pub struct HirSwitchCase {
-    pub values: Vec<HirExpr>,
-    pub body: HirBlock,
-    pub span: Span,
-}
-
-/// One `catch(T variable) { body }` clause.
+/// One `catch variable : T { body }` clause (or `catch v : X | Y` —
+/// `exception_types` then holds each union member). The bound
+/// variable's type is the single type when there's one, else the
+/// common `Exception` base.
 #[derive(Debug, Clone)]
 pub struct HirCatchClause {
-    pub exception_type: HirType,
+    pub exception_types: Vec<HirType>,
     pub variable: LocalId,
     pub variable_name: String,
     pub body: HirBlock,

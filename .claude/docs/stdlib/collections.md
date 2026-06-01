@@ -1,10 +1,12 @@
 # `std/collections`
 
-Generic collections monomorphised per `(class, mono-dim)` tuple. Sema instantiates `ArrayList<i32>` etc. into a fresh `HirTypeDef::Class` and the Rust side (`native/collections/generic.rs`) ships one `#[axle_native]` per `(class, T-or-K×V, method)` triple via `paste!`-generated wrappers.
+Generic collections monomorphised per `(class, mono-dim)` tuple. Sema instantiates `ArrayList<i32>` etc. into a fresh `HirTypeDef::Class`.
 
 Mono dims: `i32` / `i64` / `f64` / `string`.
 
-Backing: `parking_lot::Mutex<Vec<…>>` / `Mutex<HashSet<…>>` / `Mutex<HashMap<…>>` through the handle registry.
+Backing:
+- `ArrayList<T>` / `HashSet<T>` are native-Rust-backed: the modules under `native/collections/generic/` (`arraylist.rs`, `hashset.rs`) ship one `#[axle_native]` per `(class, T, method)` triple via `paste!`-generated wrappers, storing `parking_lot::Mutex<Vec<…>>` / `Mutex<HashSet<…>>` through the handle registry.
+- `HashMap<K, V>` is **pure Axle** — an open-addressing SwissTable implemented in `axle/collections/collections.axle` (no native shim).
 
 ## `class ArrayList<T>`
 

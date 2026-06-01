@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Reject `format!("{:?}", *_ty)` patterns in user-facing diagnostics.
 #
-# Vague 1 of the rearchitecture (`AXLE_REARCHITECTURE.md` §2.6, F-15)
-# moved type rendering for diagnostics to `axle_sema::pretty::pretty_type`
-# so users see `Point*` instead of `HeapOwned(User(TypeId(3)))`. The grep
-# below blocks any new use of `format!("{:?}", *_ty)` in the sema and
-# codegen crates outside test code.
+# CONV-009: type rendering for diagnostics goes through
+# `axle_sema::pretty::pretty_type` so users see `Point*` instead of
+# `HeapOwned(User(TypeId(3)))`. The grep below blocks any use of
+# `format!("{:?}", *_ty)` in the sema and codegen crates outside test
+# code.
 
 set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=tools/lib/test_boundary.sh
+source "${SCRIPT_DIR}/lib/test_boundary.sh"
 
 ROOT="${1:-$(pwd)}"
 TARGETS=(
@@ -27,8 +31,7 @@ for dir in "${TARGETS[@]}"; do
         line_hits=$(grep -nE "$PATTERN" "$file" || true)
         if [[ -z "$line_hits" ]]; then continue; fi
 
-        test_start=$(grep -nE '^[[:space:]]*#\[cfg\(test\)\]|^[[:space:]]*mod tests\b' "$file" | head -1 | cut -d: -f1)
-        if [[ -z "$test_start" ]]; then test_start=999999; fi
+        test_start=$(test_boundary_line "$file")
 
         while IFS= read -r hit; do
             line_no=$(echo "$hit" | cut -d: -f1)

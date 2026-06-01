@@ -18,7 +18,7 @@ pub(in crate::hir_codegen) fn lower_if<'ctx, 'hir>(
     else_if: Option<&HirStmt>,
 ) -> Result<(), CodegenError> {
     let function = cg.current_function()?;
-    let cond = dispatcher::lower_expr(cg, condition)?.into_int_value();
+    let cond = cg.lower_expr(condition)?.into_int_value();
 
     // If the source has no `else` and no `else if` arm, the cond's
     // false-edge can branch directly to the merge BB — there's no

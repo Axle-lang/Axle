@@ -5,16 +5,16 @@
 //! locals, parameters, field accesses, index accesses, and
 //! dereferences. An AST expression that doesn't match these forms
 //! pushes a diagnostic and returns `HirLValue::Error` — no sentinel
-//! `TypeId(0)` or `LocalId(0)` flows into codegen (C-06).
+//! `TypeId(0)` or `LocalId(0)` flows into codegen.
 
-use super::super::super::ctx::LowerCtx;
-use super::super::super::scope::SymbolKind;
-use super::super::convert_expression;
 use super::access::self_field_ref;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::scope::SymbolKind;
 use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, TypeId};
 
 pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
     match &expr.kind {
@@ -59,17 +59,21 @@ pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
                 return HirLValue::Error;
             }
             check_const_root(ctx, &receiver, expr.span);
+            let receiver_is_this = matches!(receiver.kind, HirExprKind::This);
             let origin = receiver.ty.peel_class_id();
             // Destructure `origin` first so the success arm holds the
             // id directly — no `unwrap` whose invariant is "origin was
             // Some when lookup_field returned Some".
             match origin {
                 Some(id) => match super::access::lookup_field(ctx, id, field) {
-                    Some((index, _ty)) => HirLValue::Field {
-                        receiver: Box::new(receiver),
-                        index,
-                        origin: id,
-                    },
+                    Some((index, _ty)) => {
+                        enforce_field_writable(ctx, id, index, receiver_is_this, field, expr.span);
+                        HirLValue::Field {
+                            receiver: Box::new(receiver),
+                            index,
+                            origin: id,
+                        }
+                    }
                     None => {
                         ctx.err(SemanticError::field_not_found(
                             &ctx.pretty_type_id(id),
@@ -93,8 +97,9 @@ pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
             let receiver = convert_expression(ctx, object);
             let idx = convert_expression(ctx, index);
             // Mirror the rvalue bounds check on the write path so
-            // `arr[i] = …` is rejected for the same provable cases.
-            super::super::super::bounds::check_index_access(
+            // `arr[i] = …` is rejected for the same provable cases and
+            // carries the same bounds-guard policy for codegen.
+            let check = crate::hir_builder::bounds::check_index_access(
                 &receiver.ty,
                 &idx,
                 &ctx.fn_ctx.bounds_scope,
@@ -106,6 +111,7 @@ pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
                 receiver: Box::new(receiver),
                 idx: Box::new(idx),
                 idx_signedness: axle_hir::IndexSignedness::default(),
+                check,
             }
         }
         ExpressionKind::Dereference(inner) => {
@@ -145,9 +151,10 @@ fn has_addressable_root(expr: &HirExpr) -> bool {
 /// it, `MY_CONST.field = …`, `MY_CONST[0] = …`, and `*MY_CONST = …`
 /// were silently accepted while `MY_CONST = …` was rejected.
 ///
-/// `Mutable` and `Final` roots are accepted: `final` only forbids
-/// re-binding the local, not mutation through it (matches the
-/// language semantics in `02-AST.md::Mutability`).
+/// A `Mutable` root is accepted; only a `Const` root is rejected here
+/// — re-binding `const x` is the error, not mutation through a mutable
+/// binding. (`readonly` is a field-level rule, enforced separately in
+/// `enforce_field_writable`.)
 fn check_const_root(ctx: &mut LowerCtx, expr: &HirExpr, span: Span) {
     let const_name = const_root_name(ctx, expr);
     if let Some(name) = const_name {
@@ -189,8 +196,29 @@ fn name_of_param(ctx: &LowerCtx, id: axle_hir::ParamId) -> Option<String> {
     ctx.fn_ctx.scope.find_param_name(id)
 }
 
+/// Reject a write to a `readonly` field outside its class's
+/// constructor. A `readonly` field is assignable only on `this` inside
+/// the owning class's ctor (`receiver_is_this && current_ctor_class ==
+/// Some(origin)`); any other write is E0004.
+fn enforce_field_writable(
+    ctx: &mut LowerCtx,
+    origin: TypeId,
+    index: u32,
+    receiver_is_this: bool,
+    field: &str,
+    span: Span,
+) {
+    if super::access::field_is_readonly(ctx, origin, index)
+        && !(receiver_is_this && ctx.fn_ctx.current_ctor_class == Some(origin))
+    {
+        let class = ctx.pretty_type_id(origin);
+        ctx.err(SemanticError::readonly_field_write(field, &class, span));
+    }
+}
+
 fn try_self_field_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirLValue> {
     let r = self_field_ref(ctx, name, span)?;
+    enforce_field_writable(ctx, r.class_id, r.index, true, name, span);
     Some(HirLValue::Field {
         receiver: Box::new(r.receiver),
         index: r.index,
@@ -200,8 +228,8 @@ fn try_self_field_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<H
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::super::scope::Symbol;
     use super::*;
+    use crate::hir_builder::scope::Symbol;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
     use axle_diagnostics::Span;

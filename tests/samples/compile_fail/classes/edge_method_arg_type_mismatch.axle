@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0001
+// Method arguments are type-checked like free-function calls: passing a
+// string where the method parameter is an i32 is a type mismatch
+// (E0001). `scale` expects i32 but is handed a string literal.
+
+class Counter {
+    value : i32,
+    constructor(start : i32) {
+        this.value = start;
+    }
+    fn scale(factor : i32) : i32 {
+        return this.value * factor;
+    }
+}
+
+fn main() : i32 {
+    let c : Counter = new Counter(2);
+    return c.scale("three");
+}

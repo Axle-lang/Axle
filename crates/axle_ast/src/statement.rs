@@ -98,13 +98,6 @@ pub enum StatementKind {
         vectorize_hint: Option<VectorizeHint>,
     },
 
-    /// switch (expr) { case X: ... default: ... }
-    Switch {
-        value: Expression,
-        cases: Vec<SwitchCase>,
-        default: Option<Block>,
-    },
-
     /// break;
     Break,
 
@@ -126,10 +119,13 @@ pub enum StatementKind {
     /// super(args);
     SuperCall { args: Vec<Expression> },
 
-    /// try { ... } catch (Type name) { ... }
+    /// try { ... } catch name : Type { ... } finally { ... }
     TryCatch {
         try_block: Block,
         catches: Vec<CatchClause>,
+        /// Optional `finally { ... }` block — runs on every exit path
+        /// (normal completion, a caught exception, or propagation).
+        finally_block: Option<Block>,
     },
 
     /// try (resource: Type = init, ...) { body }
@@ -152,13 +148,6 @@ pub enum StatementKind {
 }
 
 #[derive(Debug, Clone)]
-pub struct SwitchCase {
-    pub value: Expression,
-    pub body: Block,
-    pub span: Span,
-}
-
-#[derive(Debug, Clone)]
 pub struct MatchArm {
     pub pattern: crate::pattern::Pattern,
     /// Optional guard expression: `pat if cond => body`. The guard
@@ -171,8 +160,10 @@ pub struct MatchArm {
 
 #[derive(Debug, Clone)]
 pub struct CatchClause {
-    /// Type of exception to catch (must be a class extending Exception)
-    pub exception_type: AxleType,
+    /// Exception types this clause catches. Length 1 for a single
+    /// `catch e : T`; length ≥2 for a multi-catch `catch e : X | Y`.
+    /// Each must be a class deriving from `Exception`.
+    pub exception_types: Vec<AxleType>,
     pub variable_name: String,
     pub body: Block,
     pub span: Span,
@@ -304,25 +295,6 @@ mod tests {
             NodeId::new(0),
         );
         assert!(matches!(stmt.kind, StatementKind::ForOf { .. }));
-    }
-
-    #[test]
-    fn test_switch() {
-        let value = Expression::new(
-            crate::expression::ExpressionKind::Identifier("x".to_string()),
-            Span::new(8, 9),
-            NodeId::new(0),
-        );
-        let stmt = Statement::new(
-            StatementKind::Switch {
-                value,
-                cases: vec![],
-                default: None,
-            },
-            Span::new(0, 10),
-            NodeId::new(0),
-        );
-        assert!(matches!(stmt.kind, StatementKind::Switch { .. }));
     }
 
     #[test]

@@ -100,7 +100,7 @@ fn channel_receive(handle: i64, _err: *mut AxleException) -> i32 {
 }
 
 fn channel_try_send(handle: i64, value: i32) -> bool {
-    handles::with::<ConcurrentChannel, bool>(handle, |c| c.try_send(value)).unwrap_or(false)
+    handles::with_or_default::<ConcurrentChannel, bool>(handle, false, |c| c.try_send(value))
 }
 
 fn channel_try_receive(handle: i64) -> i32 {

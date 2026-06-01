@@ -30,9 +30,9 @@ mod subst;
 
 pub(crate) use subst::substitute;
 
-use super::super::ctx::LowerCtx;
 use super::synthesize;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::types::resolve_type;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
@@ -285,6 +285,7 @@ fn try_instantiate_inner(
                 name: entry.name,
                 ty: substitute(&entry.ty, &resolved_args),
                 visibility: entry.visibility,
+                is_readonly: entry.is_readonly,
             })
             .collect();
         ctx.naming
@@ -332,7 +333,7 @@ fn try_instantiate_inner(
     Some(wrap_class_or_handle(ctx, instance_id))
 }
 
-/// Mirror [`super::super::tables::resolve_user_type_in`]: when the
+/// Mirror [`crate::hir_builder::tables::resolve_user_type_in`]: when the
 /// resolved id is a class type (recorded in
 /// `sigs.class_type_ids` — both user-declared classes and stdlib
 /// non-handle classes go there), wrap the bare `User(id)` in

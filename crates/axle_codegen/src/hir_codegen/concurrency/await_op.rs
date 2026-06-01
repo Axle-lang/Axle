@@ -6,8 +6,8 @@
 //! reserved keyword in Rust 2018+ and can't be used as an
 //! unescaped module path.
 
-use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, HirType};
@@ -29,7 +29,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
 
     let i64_ty = cg.context.i64_type();
     let await_fn_ty = i64_ty.fn_type(&[i64_ty.into()], false);
-    let await_fn = cg.declare_runtime_fn(symbol::AWAIT_I64, await_fn_ty);
+    let await_fn = cg.declare_runtime_fn(symbol::THREAD_AWAIT, await_fn_ty);
 
     let site = cg
         .mcg
@@ -100,7 +100,7 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
             .build_int_to_ptr(
                 raw,
                 cg.context.ptr_type(AddressSpace::default()),
-                labels::LL_AWAIT_I64_TO_PTR,
+                labels::LL_AWAIT_TO_PTR,
             )?
             .into()),
         // Composite results were boxed by the thunk via
@@ -134,7 +134,7 @@ fn unbox_composite_result<'ctx, 'hir>(
     let box_ptr = cg
         .mcg
         .builder
-        .build_int_to_ptr(raw, ptr_ty, labels::LL_AWAIT_I64_TO_PTR)?;
+        .build_int_to_ptr(raw, ptr_ty, labels::LL_AWAIT_TO_PTR)?;
     let value = cg
         .mcg
         .builder
@@ -143,7 +143,7 @@ fn unbox_composite_result<'ctx, 'hir>(
         .context
         .void_type()
         .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
-    let free_fn = cg.declare_runtime_fn(symbol::RAW_FREE, free_fn_ty);
+    let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty);
     cg.mcg.builder.build_call(
         free_fn,
         &[box_ptr.into(), size_const.into()],

@@ -8,11 +8,11 @@
 //! variant so codegen evaluates the target's index / field path
 //! exactly once. The AST value expression is walked once.
 
-use super::super::ctx::LowerCtx;
 use super::convert_expression;
 use super::lvalue;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -195,8 +195,8 @@ pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::scope::{Symbol, SymbolKind};
     use super::*;
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_ast::{Expression, ExpressionKind, NodeId};
     use axle_hir::{HirType, LocalId};
 

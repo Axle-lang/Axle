@@ -3,8 +3,8 @@
 //! Kept separate from `BitBinary` because codegen must emit a
 //! branching pattern, not a bitwise op.
 
-use super::super::super::ctx::LowerCtx;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLogicBinary, HirType, LogicOp};
 
@@ -38,8 +38,8 @@ pub(crate) fn check(
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::leaves::literals;
     use super::*;
+    use crate::hir_builder::expr::leaves::literals;
 
     fn sp() -> Span {
         Span::new(0, 1)

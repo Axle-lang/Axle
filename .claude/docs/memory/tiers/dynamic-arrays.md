@@ -5,8 +5,10 @@ buffer of `count` `T` slots. It is the building block under every
 pure-Axle collection (SwissTable `HashMap`, `ArrayList`, …) — fully
 manual, fully predictable, no auto-promotion.
 
-The liberation path is direct `libc::free()`. There is no per-element
-walk: whether `free(arr)` is safe depends entirely on `T`.
+The liberation path is `libc::free(arr)`. For POD element types that
+is the whole cleanup; for `Shared<U>` or destructor-bearing element
+types a per-element walk runs first (see §"Element cleanup walk").
+Whether a bare `free(arr)` alone is safe therefore depends on `T`.
 
 ## Surface syntax
 
@@ -31,8 +33,8 @@ stack and double-freeing a stack address corrupts the allocator.
 | `i8` / `i16` / `i32` / `i64` / `boolean` / `char` | safe | safe | POD bytes, no inner ownership |
 | `f32` / `f64`                        | safe | safe | POD bytes |
 | `string`                             | safe | safe | `string` is an `i64` handle to an immutable global string — no refcount, no per-slot cleanup needed |
-| `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` / `RefcountDec(old)` on every store | walk increments-and-frees each non-null slot before `libc::free(arr)` | Lowered through `FreeArrayWithRefcountWalk` ; no leak |
-| `User<MyClass>` (`new`-allocated, not `shared`) with `~MyClass()` | dtor on overwritten slot, copy of incoming handle | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | Lowered through `FreeArrayWithDtorWalk(class)` ; no leak |
+| `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` / `RefcountDec(old)` on every store | walk decrements-and-drops each non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec }` ; no leak |
+| `User<MyClass>` (`new`-allocated, not `shared`) with `~MyClass()` | dtor on overwritten slot, copy of incoming handle | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }` ; no leak |
 | Pointer / `ptr<T>` / opaque handles  | safe | safe | The array owns the handle bytes, not what they point at |
 
 `string` sits in the safe column because of how Axle represents the
@@ -44,21 +46,28 @@ anything; the underlying bytes outlive the process. This is the
 property that lets the SwissTable `HashMap<i64, string>` /
 `HashMap<string, i64>` rehash by re-`free`-ing the old buffers.
 
+## Bounds safety
+
+Index bounds enforcement is split by array kind :
+
+- **Statically-sized `T[N]`** (inline arrays, e.g. `i32[5]`) carry a sema-stamped `BoundsCheckPolicy` on each `arr[i]`. When sema's bounds pass proves `0 ≤ idx < N` against the live range scope it stamps `Elided` and codegen emits the bare GEP. When the index is unprovable, the policy stays `Checked` and codegen emits a single unsigned compare `icmp uge idx, N` that traps through `axle_panic_oob(idx, N)` (`axle_common::abi::symbol::PANIC_OOB`) before the GEP. The guard is in `axle_codegen::hir_codegen::mem::index`.
+- **Heap buffers** (`malloc<T>(N)`) and **dynamic `T[]`** carry a 16-byte `[ i64 capacity | i64 length ]` header (`axle_common::limits::ARRAY_HEADER_SIZE`) written by `malloc<T>(n)` codegen (`axle_codegen::hir_codegen::mem::malloc_array`); the pointer handed to user code points **past** it, so indexing and SIMD loads address element 0 directly and `free` recovers the libc base at `ptr + ARRAY_CAP_OFFSET`. A `Checked` index into a dynamic `T[]` now emits a runtime guard that loads the `length` at `ptr - 8` (stamped `!invariant.load`, so it hoists out of loops) and traps through `axle_panic_oob(idx, len)` on `idx ≥ len`. A const-count buffer (`malloc<T>(N)` with literal `N`, carried on `HirLocal::static_buf_count`) guards against the compile-time `N` instead — LLVM's SCEV can drop that one in a `for i { buf[i] }` loop. The guard is in `axle_codegen::hir_codegen::mem::index::gep`. SIMD `i8x16.load` is `Elided` (intentionally unchecked).
+
 ## Element cleanup walk
 
-For element types that carry ownership (`HeapShared<U>` or a user class with `~U()`), `hir_passes::drop_insertion` emits a slot-iteration sub-block before `libc::free(arr)`. The HIR shape is `HirStmtKind::FreeArray { ptr, element_cleanup: Some(block) }` ; codegen lowers it to :
+For element types that carry ownership (`HeapShared<U>` or a user class with `~U()`), `hir_passes::drop_insertion` emits the cleanup as `HirStmtKind::FreeArray { ptr, element_cleanup }`, where `element_cleanup : ArrayElementCleanup` is `RefcountDec`, `DtorThenFree(class)`, or `None`. The walk reads the element count from the `[ capacity | length ]` header (`length` at `ptr - 8`) and, after the per-slot work, frees the libc base at `ptr + ARRAY_CAP_OFFSET` (the header start, not the user pointer). For the two non-`None` shapes codegen lowers a slot-iteration walk before the buffer `free` :
 
 ```llvm
 for i in 0..len(arr) {
     let elem = arr[i]
     if elem != null {
-        ; element_cleanup block — RefcountDec(elem) or <class>::__dtor(elem) + libc::free(elem)
+        ; element_cleanup — RefcountDec(elem) or <class>::__dtor(elem) + libc::free(elem)
     }
 }
 libc::free(arr)
 ```
 
-The element-cleanup shape is decided by `hir_passes::drop_insertion::classify::classify_cleanup` exhaustively on `elem.peel_class_id()` + presence of a destructor / refcount header.
+The element-cleanup shape is decided by `Walker::classify_array_element` (in `hir_passes::drop_insertion`) : `HeapShared<U>` → `RefcountDec` ; a class with a registered destructor → `DtorThenFree(class)` ; everything else → `None`.
 
 ## Refcount on element assignment
 
@@ -75,20 +84,42 @@ let alias : i64[] = buf
 // origin of `malloc<i64>(16)`. `buf` and `alias` are sibling views.
 ```
 
+## Owned `T[]` *fields* — synthesised destructor
+
+`drop_insertion` frees dynamic-array **locals**, never a class's own
+fields. A class that stores `T[]` (or `Shared<U>`) fields and declares
+no explicit `~Class()` would therefore leak those buffers when an
+instance is destroyed. `hir_builder::synth_dtor` closes that gap: for
+every such class it appends a `Destructor`-kind `HirFunction` whose
+body frees each owned field — a `HirStmtKind::FreeArray { ptr:
+this.field, element_cleanup }` per `T[]` field (reusing the same
+element classification as the local-cleanup walk), a `RefcountDec` per
+`Shared<U>` field. The receiver crosses the ABI as a pointer
+(`HeapOwned<User(class)>`), like every method, so the StackDtor /
+refcount-drop call sites can pass the object pointer. A class with an
+explicit destructor is left untouched (the registry allows one dtor
+per class; the explicit body owns its cleanup). The pass runs after
+the naming table is frozen — the appended function takes a fresh
+`FunctionId`, shifting no existing id. Single-object `HeapOwned<T>`
+fields, multi-level inheritance, and **stdlib handle classes** (whose
+`new` returns an opaque FFI handle, so the synthesised dtor is never
+invoked from user code) are out of scope here — see
+`.claude/roadmap/remaining.md`.
+
 ## Why not `axle_arena_allocate` for the buffer?
 
 Dynamic arrays from `malloc<T>(n)` are usually long-lived —
 collection backing buffers that survive across many function calls.
 The arena's per-function reset would free the buffer the moment the
-constructor returns. `Shared<T[]>` (refcounted array wrapper) was an
-earlier design — abandoned because it doubles the allocation count
-(header for the array + header for each refcounted element) and the
-dec-path becomes recursive. Plain `malloc<T>(n)` + explicit / auto
+constructor returns. A `Shared<T[]>` (refcounted array wrapper)
+alternative is rejected because it doubles the allocation count
+(header for the array + header for each refcounted element) and makes
+the dec-path recursive. Plain `malloc<T>(n)` + explicit / auto
 `free(arr)` is the simplest contract that maps cleanly to libc and
 lets the collection author own the memory lifecycle explicitly.
 
 ## See also
 
 - [`heap.md`](heap.md) — owned `new T(...)` allocations (single-object cousin)
-- [`shared-refcount.md`](shared-refcount.md) — what `Shared<T>` is and the layout the missing walker would consume
-- [`../runtime/destructors.md`](../runtime/destructors.md) — destructor invocation contract (also missing for array-element walk)
+- [`shared-refcount.md`](shared-refcount.md) — what `Shared<T>` is and the refcount header the per-element walk decrements
+- [`../runtime/destructors.md`](../runtime/destructors.md) — destructor invocation contract used by the `DtorThenFree` array-element walk

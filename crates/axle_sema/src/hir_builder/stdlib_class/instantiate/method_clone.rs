@@ -20,7 +20,7 @@
 
 use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::{HirFunction, HirType, TypeId};
+use axle_hir::{HirFunction, HirType, NodeIdAllocator, TypeId};
 
 use super::body_subst::BodySubstituter;
 use super::subst::{remap_user_id, substitute};
@@ -154,12 +154,12 @@ pub(super) fn clone_method_for_instance(
     // Stdlib `native fn` bodies are empty so the walker is a no-op
     // there; user-declared generic class methods carry real bodies.
     if !template_fn.is_native {
-        let mut next_id = ctx.next_hir_node_id();
+        let mut ids = NodeIdAllocator::new(ctx.next_hir_node_id());
         let mut subst = BodySubstituter {
             args: resolved_args,
             template_id,
             instance_id,
-            next_node_id: &mut next_id,
+            ids: &mut ids,
         };
         subst.visit_block(&mut new_fn.body);
         // Param / local annotations the visitor doesn't reach —
@@ -189,6 +189,7 @@ pub(super) fn clone_method_for_instance(
         // body substituter consumed. Writing to `program.next_node_id`
         // alone would leave the ctx field stale and cause id
         // collisions on the next clone.
+        let next_id = ids.high_water();
         ctx.program.next_node_id = next_id;
         ctx.set_next_hir_node_id(next_id);
     }

@@ -1,4 +1,4 @@
-# Memory lowering — `HirAllocBuilder` + GEPs + lifetime intrinsics
+# Memory lowering — `HirAllocStrategy` dispatch + GEPs + lifetime intrinsics
 
 `hir_codegen/alloc/` + `hir_codegen/mem/` — all memory goes through here.
 
@@ -53,7 +53,7 @@ safe.merge:
   %result = phi [ %val, %safe.load ], [ %val.null, %safe.null ]
 ```
 
-## Index GEP — `mem/index.rs`
+## Index GEP — `mem/index/`
 
 For `arr[i]`:
 ```llvm
@@ -66,6 +66,35 @@ is `KnownNonNeg`, `sext` otherwise. Sema stamps the field once via
 `hir_analyses::index_signedness` (literals ≥ 0, for-of induction over
 non-negative range, …). Codegen emits the matching cast with no
 shape inspection.
+
+### Bounds guard
+
+For an index into a statically-sized inline array `T[N]`, codegen reads
+the sema-stamped `HirIndexExpr.check: BoundsCheckPolicy` and, when it is
+`Checked`, emits a runtime guard before the GEP:
+
+```llvm
+%bad = icmp uge i64 %i, N
+br i1 %bad, label %idx.bounds.panic, label %idx.bounds.ok  ; RuntimeErrorGuard weights
+idx.bounds.panic:
+  call void @axle_panic_oob(i64 %i, i64 N)
+  unreachable
+idx.bounds.ok:
+  ; assume(!bad); GEP + load
+```
+
+The single unsigned `uge` covers both bounds — a negative index sext'd
+to i64 becomes a huge unsigned value ≥ N, and a too-large positive index
+is caught directly. `bounds::check_index_access` stamps `Elided` when it
+proves `0 ≤ idx < N` against the live range scope; codegen then emits the
+bare GEP with no guard. The guard length source depends on the receiver
+shape: the compile-time `N` for an inline `T[N]` or a const-count buffer
+(`malloc<T>(N)` / `T[N](v)`, carried on `HirLocal::static_buf_count`), or
+the runtime `length` read from the `[ capacity | length ]` header at
+`ptr - 8` for a dynamic `T[]` — the header load carries `!invariant.load`
+so LLVM may hoist it out of an indexing loop. The trap is built by
+`mem/index/gep.rs::emit_bounds_trap` (shared by both length sources) over
+the `emit_oob_guard` helper.
 
 For dynamic arrays (`T[]`), a header carries size + len. The static
 element count for `T[N]` / `T[N](v)` / `malloc<T>(N)` locals is read
@@ -119,8 +148,8 @@ Two HIR shapes reach codegen for dynamic-array release :
 For `StackAlloc`s, emits `@llvm.lifetime.start` at the function's
 entry block (after the alloca) and `@llvm.lifetime.end` immediately
 before every function-exit terminator. Granularity is
-**function-scope** today — lexical-scope emission (which would let
-LLVM stack-color disjoint bindings) is queued.
+**function-scope** — lexical-scope emission (which would let
+LLVM stack-color disjoint bindings) is planned.
 
 See [`../optimization/lifetime-fn.md`](../optimization/lifetime-fn.md).
 

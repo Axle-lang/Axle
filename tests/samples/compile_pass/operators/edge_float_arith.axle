@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// Float arithmetic whose results are exactly integer-valued (so float
+// equality is safe to assert) plus `truncToInt` which truncates toward
+// zero and returns i64 (narrowed to i32 for the checks).
+//
+//  2.0 * 3.0      = 6.0
+//  10.0 / 4.0     = 2.5  → truncToInt = 2  (toward zero)
+//  truncToInt(3.9)  = 3
+//  truncToInt(-3.9) = -3  (toward zero, NOT -4)
+//  7.0 - 2.0      = 5.0
+//  1.5 + 1.5      = 3.0
+//
+// exit codes 101..106 below.
+use std::numeric::math::truncToInt;
+
+fn main() : i32 {
+    let a : f64 = 2.0 * 3.0;
+    if (a != 6.0) { exit(101); }
+
+    let q : f64 = 10.0 / 4.0;
+    let qi : i32 = truncToInt(q) as i32;
+    if (qi != 2) { exit(102); }
+
+    let t1 : i32 = truncToInt(3.9) as i32;
+    if (t1 != 3) { exit(103); }
+
+    let t2 : i32 = truncToInt(-3.9) as i32;
+    if (t2 != -3) { exit(104); }
+
+    let d : f64 = 7.0 - 2.0;
+    if (d != 5.0) { exit(105); }
+
+    let s : f64 = 1.5 + 1.5;
+    if (s != 3.0) { exit(106); }
+
+    return 0;
+}

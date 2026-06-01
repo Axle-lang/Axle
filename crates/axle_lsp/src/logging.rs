@@ -1,5 +1,5 @@
 //! Tracing subscriber config. Logs go to stderr — stdout is
-//! exclusively for LSP JSON-RPC (spec §D-10).
+//! exclusively for LSP JSON-RPC.
 //!
 //! Respects `RUST_LOG` when present so local dev can crank up
 //! verbosity without rebuilding; falls back to `axle_lsp=info`.

@@ -67,8 +67,8 @@ fn lookup_string_method(method: &str) -> Option<(&'static str, HirType)> {
         "charCodeAt" => (text_sym::STRING_CHAR_AT, HirType::I32),
         // Raw byte at byte-offset `i` (not codepoint): 0..255 or -1
         // out of range. Hand-rolled parsers walk the underlying
-        // UTF-8 buffer with this — see the Phase 1+ migrations of
-        // text/csv, text/json, text/checksum.
+        // UTF-8 buffer with this — as in text/csv, text/json,
+        // text/checksum.
         "byteAt" => (text_sym::STRING_BYTE_AT, HirType::I32),
         // ── Padding ────────────────────────────────────────
         "padStart" => (text_sym::STRING_PAD_START, HirType::String),

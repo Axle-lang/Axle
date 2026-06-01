@@ -102,7 +102,7 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
         }
         None => {
             AxleException::raise(
-                axle_hir::stdlib_metadata::exception_class_name::IO_EXCEPTION,
+                axle_common::lang::exception_name::IO_EXCEPTION,
                 &handles::diag::invalid_handle_for("CountDownLatch"),
             );
             false
@@ -112,5 +112,5 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
 
 #[axle_native]
 fn __axle_stdlib_concurrent_CountDownLatch_getCount(handle: i64) -> i32 {
-    handles::with::<CountDownLatch, i32>(handle, |latch| *latch.count.lock()).unwrap_or(0)
+    handles::with_or_default::<CountDownLatch, i32>(handle, 0, |latch| *latch.count.lock())
 }

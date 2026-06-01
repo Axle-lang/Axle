@@ -4,11 +4,10 @@
 //!   types ever leak into it. Diagnostic factories take pre-rendered
 //!   strings (e.g. `pretty_type(&ty)` from `axle_sema::pretty`).
 //!
-//! Per-phase `XxxError` enums (currently `axle_sema::error::SemanticError`,
-//! `axle_codegen::error::CodegenError`, `axle_parser::ParseError`) keep
-//! flowing through the existing pipeline; the rearchitecture migration
-//! will gradually convert their `to_diagnostic()` paths to emit
-//! [`Diagnostic`] values directly.
+//! Per-phase `XxxError` enums (`axle_sema::error::SemanticError`,
+//! `axle_codegen::error::CodegenError`, `axle_parser::ParseError`)
+//! lower to [`Diagnostic`] values through their `to_diagnostic()`
+//! paths.
 
 use crate::code::ErrorCode;
 use crate::span::Span;

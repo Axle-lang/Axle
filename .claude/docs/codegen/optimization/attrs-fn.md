@@ -9,7 +9,7 @@ attributes on fn `declare` / `define`.
 | Attribute | When | Source |
 |---|---|---|
 | `alwaysinline` | `inline_hint == Always` | `hir_analyses::inline_decision` or user `@alwaysinline` |
-| `inlinehint` | `inline_hint == Hint` | idem |
+| `inlinehint` | `inline_hint == Hint` | `hir_analyses::inline_decision` — size heuristic, **or** a source `inline fn` keyword (escalates the hint to ≥ `Hint`) |
 | `noinline` | `inline_hint == Never` | idem |
 | `cold` | user `@cold` annotation | source-level |
 | `hot` | user `@hot` annotation | source-level |

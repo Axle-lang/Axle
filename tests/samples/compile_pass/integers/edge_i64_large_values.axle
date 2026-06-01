@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// Large i64 arithmetic that would wrap if computed in i32. The literals
+// exceed i32 range, so they must be typed i64 from the declared slot.
+//
+//  3000000000 + 3000000000 = 6000000000   (both > i32 max)
+//  1000000 * 1000000        = 1000000000000  (12 zeros)
+//  9223372036854775807 = i64 max held exactly
+//  i64 max - 1              = 9223372036854775806
+//
+// exit codes 101..104 below.
+
+fn main() : i32 {
+    let a : i64 = 3000000000;
+    let b : i64 = 3000000000;
+    let sum : i64 = a + b;
+    if (sum != 6000000000) { exit(101); }
+
+    let m : i64 = 1000000;
+    let prod : i64 = m * m;
+    if (prod != 1000000000000) { exit(102); }
+
+    let imax : i64 = 9223372036854775807;
+    if (imax != 9223372036854775807) { exit(103); }
+
+    let near : i64 = imax - 1;
+    if (near != 9223372036854775806) { exit(104); }
+
+    return 0;
+}

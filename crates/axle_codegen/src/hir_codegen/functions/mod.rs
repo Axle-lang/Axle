@@ -27,8 +27,8 @@ mod emit_body;
 mod main_prologue;
 mod return_policy;
 
-// Re-exports keep the historic `super::functions::*` paths working.
-// External callers of this module:
+// Re-exports expose the submodule items on the `super::functions::*`
+// path. External callers of this module:
 //
 //   * `mod.rs::compile` calls `declare` + `emit_body`.
 //   * `stmt.rs::lower_return` and `exceptions::lower_throw` call
@@ -42,31 +42,18 @@ pub(super) use emit_body::emit_body;
 
 #[cfg(test)]
 mod tests {
-    use super::super::compile_hir_to_module;
+    use crate::hir_codegen::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFunction, HirProgram, HirType};
     use inkwell::context::Context;
 
     fn bare_fn(name: &str, ret: HirType) -> HirFunction {
         HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: axle_hir::FunctionId::new(0),
             name: name.to_string(),
-            params: vec![],
             return_type: ret.clone(),
             body: HirBlock::empty(Span::dummy()),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
-            span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
             effective_return_type: ret,
-            inline_hint: axle_hir::InlineHint::None,
-            link_name: None,
+            ..Default::default()
         }
     }
 
@@ -182,24 +169,11 @@ mod tests {
 
     fn fn_with_body(name: &str, ret: HirType, body: HirBlock) -> HirFunction {
         HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: axle_hir::FunctionId::new(0),
             name: name.to_string(),
-            params: vec![],
             return_type: ret.clone(),
             body,
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
-            span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
             effective_return_type: ret,
-            inline_hint: axle_hir::InlineHint::None,
-            link_name: None,
+            ..Default::default()
         }
     }
 

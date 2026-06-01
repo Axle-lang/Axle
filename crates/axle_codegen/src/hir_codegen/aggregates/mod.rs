@@ -28,7 +28,7 @@ pub(super) use tuple::{tuple_access, tuple_init};
 
 #[cfg(test)]
 mod tests {
-    use super::super::compile_hir_to_module;
+    use crate::hir_codegen::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,

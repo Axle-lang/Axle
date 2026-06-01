@@ -20,7 +20,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 - [`pipeline/`](pipeline/) — 6-stage orchestration + pre-passes + config
 - [`lowering/`](lowering/) — AST→HIR contract, LowerCtx, type resolution, stdlib class synthesis, int eval
 - [`typing/`](typing/) — assignability, nullable narrowing, bounds analysis
-- [`transforms/`](transforms/) — pre-check + post-check passes (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `dce`, `strength_reduce`, `uninit_alloc/`, `monotonic_break/`, `slot_class/`, `drop_insertion`, plus the `pipeline.rs` driver)
+- [`transforms/`](transforms/) — pre-check + post-check passes (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `dce`, `strength_reduce`, `uninit_alloc/`, `monotonic_break/`, `slot_class/`, plus the check-interleaved `refcount_balance`, `drop_insertion/`, `return_widening`, and the `pipeline.rs` driver)
 - [`checks/`](checks/) — blocking diagnostics: `ownership/`, `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `closeable_check`, `range_check`, `main_present`, `unsupported_features`
 - [`analyses/`](analyses/) — read-only fact gathering, grouped thematically:
   - [`effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`
@@ -31,15 +31,14 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 ## Crate layout (`crates/axle_sema/src/`)
 
 Sema is organised as four sibling top-level modules — the heavy AST→HIR
-builder, plus three thematic post-build groupings that used to live
-inside `hir_builder/` and were split out so each surface (analyses /
-checks / passes) has its own pub directory.
+builder, plus three thematic post-build groupings, so each surface
+(analyses / checks / passes) has its own pub directory.
 
 | Sub-dir | Role |
 |---|---|
-| `hir_builder/` | The AST→HIR builder itself: `mod.rs` (`build_with_ctx` orchestrator) + `ctx/`, `expr/`, `stmt/`, `function/`, `passes/` (pre-passes: `preregister_ids`, `preregister_signatures`, `lower_decls`), `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`, `scope.rs`, `tables.rs`, `synthesis.rs`, `declaration_visitor.rs`, `null_propagate.rs`, `null_scope.rs`, `util/`. |
+| `hir_builder/` | The AST→HIR builder itself: `mod.rs` (`build_with_ctx`, a one-line delegator to `SemaPipeline::new(ast, ctx).run()`) + `pipeline/` (`orchestrate.rs` = `SemaPipeline` named-stage driver, `checks_run.rs` = the `CheckRegistry` blocking-check sequence), `ctx/`, `expr/`, `stmt/`, `function/`, `passes/` (pre-passes: `preregister_ids`, `preregister_signatures`, `lower_declarations`), `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`, `scope.rs`, `tables.rs`, `synthesis.rs`, `declaration_visitor.rs`, `null_propagate.rs`, `null_scope.rs`, `util/`. |
 | `hir_checks/` | Blocking diagnostics: `ownership/` (with `flow/`), `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `main_present`, `range_check`, `unsupported_features`, `closeable_check` (E0511 — `Closeable` local without `close()`). |
-| `hir_passes/` | Pre-check / post-check HIR rewrites driven by `hir_passes::pipeline::{run_pre_check, run_post_check}`: `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `dce`, `strength_reduce`, `uninit_alloc/`, `monotonic_break/`, `slot_class/`, `drop_insertion/`, `refcount_balance`. |
+| `hir_passes/` | HIR rewrites. The pre-check / post-check ones are driven by `hir_passes::pipeline::{run_pre_check, run_post_check}`: `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `dce`, `strength_reduce`, `uninit_alloc/`, `monotonic_break/`, `slot_class/`. The check-interleaved transforms (`refcount_balance`, `drop_insertion/`, `return_widening`) are invoked from the `CheckRegistry`. |
 | `hir_analyses/` | Read-only post-check stamps driven by `hir_analyses::run_all`: `may_throw`, `tail_call`, `purity`, `termination`, `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `param_abi_attrs`, `load_abi_attrs`, `inline_decision`, `ffi_string_ownership`, `alloc_routing/`, `index_signedness/`, `loop_unroll/`, `loop_arena_scope`, `subclass_closure`. Each pass flips its bit on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program. |
 | `assignability/`, `typing/`, `pretty/`, `error/` | Supporting modules — assignability rules, nullable narrowing helpers, HIR pretty-printer, named diagnostic factories. |
 
@@ -63,7 +62,7 @@ are stamped on the HIR and consumed by codegen and later passes :
 - **`purity`** — per-function memory effects. Drives `memory(none)` /
   `readonly` / `writeonly` plus `nofree` / `nosync`.
 - **`termination`** — divergent shapes (`while (true)` without break,
-  total switches, …). Drives `willreturn` / `mustprogress`.
+  …). Drives `willreturn` / `mustprogress`.
 - **`alloc_routing`** — picks the allocation tier (stack / arena /
   libc / huge-page / shared / stdlib-FFI) for every alloc-shaped HIR
   node. Codegen dispatches on the stamped variant.
@@ -85,7 +84,7 @@ are stamped on the HIR and consumed by codegen and later passes :
 - **`ffi_string_ownership`** — marks locals holding owned
   `AxleString` returned from `#[axle_native]` shims so codegen
   knows when to emit `axle_string_free` at function exit.
-- **`escape`** (in `transforms/escape/`) — two-pass collector +
+- **`escape`** (in `hir_passes/escape/`) — two-pass collector +
   promoter. Peels `Field`, `Index`, `Deref` chains; promotes
   non-escaping allocations to `alloca` (stack) or routes them to the
   per-function arena.
@@ -97,7 +96,7 @@ Run before any HIR rewrite that depends on their decisions. Diagnostics carry th
 - **Ownership** — `mut` / `own` parameter prefixes (+ `Shared<T>` type) drive consume / borrow tracking. Descends into the bodies of `Throw`, `TryCatch`, `TryResources`, `Synchronized`, `SuperCall` and `Defer`.
 - **Exception** — checked-vs-unchecked distinction; `throws` clause matching; throwing a non-`Throwable` is rejected. The hierarchy is walked via `is_exception_class()`, not against a name allowlist.
 - **Type** — assignability, nullable narrowing, bounds inference (`N < i` mirror form, `i == N` equality narrowing on `Add` / `Sub` / `Mul`).
-- **Flow reachability** — unreachable-code detection, missing-return detection on non-`void` functions, switch / try-catch exhaustiveness.
+- **Flow reachability** — unreachable-code detection, missing-return detection on non-`void` functions, try-catch exhaustiveness.
 
 ## Layer
 

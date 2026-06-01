@@ -111,6 +111,111 @@ pub(super) fn register_synthetic_ctor(
     Some(fid)
 }
 
+/// Synthesise a **real** `(message : string)` constructor for an
+/// exception class — body `this.message = message`.
+///
+/// Exception roots are pure data classes, not FFI handles: there is no
+/// native `_new` symbol to call, so a native stub (as
+/// [`register_synthetic_ctor`] emits) would leave `super(message)` and
+/// `new X(msg)` pointing at an undefined symbol at link time. This emits
+/// a genuine `HirFunctionKind::Constructor` with a field-store body, so
+/// the ctor links and writes the message into the inherited slot.
+/// `message` is the only base-exception field — a `code` (or any other
+/// channel) is a field the throwing exception declares for itself.
+pub(super) fn register_exception_ctor(
+    ctx: &mut LowerCtx,
+    class_id: TypeId,
+    class_name: &str,
+    method_idx: u32,
+    message_field_index: u32,
+    span: Span,
+) -> FunctionId {
+    use axle_hir::{
+        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
+        HirStmt, HirStmtKind,
+    };
+    let fid = with_saved_fn_counters(ctx, |ctx| {
+        let self_id = ctx.alloc_param_id();
+        let msg_id = ctx.alloc_param_id();
+        let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
+        let params = vec![
+            HirParameter {
+                id: self_id,
+                ty: self_ty.clone(),
+                ..HirParameter::self_param(class_id, span)
+            },
+            HirParameter {
+                id: msg_id,
+                name: "message".to_string(),
+                ty: HirType::String,
+                ownership: axle_ast::OwnershipKind::default(),
+                span,
+                noalias: false,
+                slot_class: axle_hir::SlotClass::default(),
+                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            },
+        ];
+        // `this.message = message` — receiver is `This` (not the self
+        // param) so the ctor-init analysis and codegen field-write path
+        // recognise it like any hand-written ctor body.
+        let receiver = HirExpr::new(ctx.alloc_hir_node_id(), span, self_ty, HirExprKind::This);
+        let target = HirLValue::Field {
+            receiver: Box::new(receiver),
+            index: message_field_index,
+            origin: class_id,
+        };
+        let value = HirExpr::new(
+            ctx.alloc_hir_node_id(),
+            span,
+            HirType::String,
+            HirExprKind::Param(msg_id),
+        );
+        let assign = HirExpr::new(
+            ctx.alloc_hir_node_id(),
+            span,
+            HirType::String,
+            HirExprKind::Assign(HirAssignExpr {
+                target,
+                value: Box::new(value),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(assign), span)],
+            span,
+        );
+        let hf = HirFunction {
+            id: FunctionId::new(0),
+            name: axle_hir::naming::ctor_of(class_name),
+            kind: HirFunctionKind::Constructor {
+                class: class_id,
+                self_param: self_id,
+            },
+            params,
+            return_type: HirType::Unit,
+            body,
+            span,
+            ..Default::default()
+        };
+        let fid = ctx.program.push_function(hf);
+        ctx.naming
+            .ids
+            .insert_function(axle_hir::naming::ctor_of(class_name), fid);
+        fid
+    });
+    ctx.naming
+        .sigs
+        .method_tables
+        .entry(class_id)
+        .or_default()
+        .entry(axle_hir::naming::CTOR_NAME.to_string())
+        .or_default()
+        .push(MethodEntry {
+            method: MethodId::new(method_idx),
+            function: fid,
+        });
+    fid
+}
+
 pub(super) fn register_methods(
     ctx: &mut LowerCtx,
     class_id: TypeId,

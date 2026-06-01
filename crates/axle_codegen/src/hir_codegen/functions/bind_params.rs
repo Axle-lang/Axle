@@ -2,13 +2,12 @@
 //!
 //! The `Direct` (read-only) vs `Alloca` (mutable / address-taken)
 //! dispatch reads `HirParameter::slot_class`, computed by sema's
-//! `slot_class_annotate` Phase 2 pass. The previous re-walk via
-//! `param_analysis::mutated_param_ids` (since deleted) duplicated
-//! analysis sema already does — moving the decision to sema keeps
-//! the responsibility line clean and avoids the second walk.
+//! `slot_class_annotate` Phase 2 pass. Reading the stamped field
+//! keeps the decision in sema and avoids re-walking the body in
+//! codegen to recover mutability.
 
-use super::super::{slot, ProgramCodegen};
 use crate::error::{internal_err, CodegenError};
+use crate::hir_codegen::{slot, ProgramCodegen};
 use axle_hir::{HirFunction, SlotClass};
 
 pub(super) fn bind_parameters<'ctx, 'hir>(

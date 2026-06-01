@@ -10,12 +10,11 @@ pub mod break_continue;
 pub mod dispatcher;
 pub mod if_stmt;
 pub mod return_stmt;
-pub mod switch_stmt;
 pub mod var_decl;
 
 // Compat re-exports — see `expr/mod.rs` for rationale. The
 // dispatcher reaches every codegen sibling via `super::*`; until
-// it migrates to `super::super::*` paths organically, alias them
+// it migrates to `crate::*` paths organically, alias them
 // here.
 #[allow(unused_imports)]
 pub(crate) use super::compile_hir_to_module;

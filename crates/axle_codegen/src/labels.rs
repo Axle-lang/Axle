@@ -42,6 +42,14 @@ pub const LL_ARR_SIZE_CMP: &str = "arr.size.cmp";
 pub const LL_ARR_SIZE_PANIC: &str = "arr.size.panic";
 pub const LL_ARR_SIZE_OK: &str = "arr.size.ok";
 pub const LL_ARR_SIZE_ABORT: &str = "arr.size.abort";
+pub const LL_IDX_BOUNDS_CMP: &str = "idx.bounds.cmp";
+pub const LL_IDX_BOUNDS_PANIC: &str = "idx.bounds.panic";
+pub const LL_IDX_BOUNDS_OK: &str = "idx.bounds.ok";
+pub const LL_IDX_BOUNDS_CALL: &str = "idx.bounds.oob";
+// Dynamic-array bounds guard: GEP to the `[ capacity | length ]`
+// header's length slot (`ptr - 8`) and the `!invariant.load` of it.
+pub const LL_IDX_LEN_GEP: &str = "idx.len.gep";
+pub const LL_IDX_LEN_LOAD: &str = "idx.len";
 
 // ── Signed div / rem runtime guard ───────────────────────────────────────────
 pub const LL_SDIV_GUARD_RZERO: &str = "sdiv.guard.rzero";
@@ -52,6 +60,12 @@ pub const LL_SDIV_GUARD_BAD: &str = "sdiv.guard.bad";
 pub const LL_SDIV_GUARD_PANIC: &str = "sdiv.guard.panic";
 pub const LL_SDIV_GUARD_OK: &str = "sdiv.guard.ok";
 pub const LL_SDIV_GUARD_ABORT: &str = "sdiv.guard.abort";
+
+// ── Float div / rem runtime guard (divisor == 0.0 → abort) ───────────────────
+pub const LL_FDIV_GUARD_RZERO: &str = "fdiv.guard.rzero";
+pub const LL_FDIV_GUARD_PANIC: &str = "fdiv.guard.panic";
+pub const LL_FDIV_GUARD_OK: &str = "fdiv.guard.ok";
+pub const LL_FDIV_GUARD_ABORT: &str = "fdiv.guard.abort";
 
 // Codegen-synthesised panic message (axle_panic_msg).
 pub const LL_PANIC_MSG_CSTR: &str = "panic.cstr";
@@ -158,8 +172,6 @@ pub const LL_STRLEN_INDEX: &str = "strlen.i";
 pub const LL_DO_BODY: &str = "do.body";
 pub const LL_DO_COND: &str = "do.cond";
 pub const LL_DO_EXIT: &str = "do.exit";
-pub const LL_SWITCH_EXIT: &str = "switch.exit";
-pub const LL_SWITCH_DEFAULT: &str = "switch.default";
 pub const LL_LOGIC_RHS: &str = "logic.rhs";
 pub const LL_LOGIC_MERGE: &str = "logic.merge";
 pub const LL_LOGIC_PHI: &str = "logic.phi";
@@ -181,16 +193,18 @@ pub const LL_ADDROF_TMP: &str = "addrof.tmp";
 // ── Memory ───────────────────────────────────────────────────────────────────
 pub const LL_FREE_CALL: &str = "free.call";
 pub const LL_THROW_CALL: &str = "throw.call";
+pub const LL_THROW_MSG: &str = "throw.msg";
 
 // ── post-call unwind probe (after a may-throw call returns) ─────────────────
 pub const LL_POST_CALL_UNWIND: &str = "post_call.unwind";
 pub const LL_POST_CALL_CONT: &str = "post_call.cont";
 
-// ── try / catch (compile-time class match MVP) ──────────────────────────────
+// ── try / catch — compile-time class match ──────────────────────────────────
 pub const LL_TRY_VALUE: &str = "try.value";
 pub const LL_TRY_CLASS: &str = "try.class";
 pub const LL_TRY_DISPATCH: &str = "try.dispatch";
 pub const LL_TRY_RETHROW: &str = "try.rethrow";
+pub const LL_TRY_FINALLY: &str = "try.finally";
 pub const LL_TRY_EXIT: &str = "try.exit";
 pub const LL_TRY_VALUE_LOAD: &str = "try.value.load";
 pub const LL_TRY_CLASS_LOAD: &str = "try.class.load";
@@ -268,12 +282,24 @@ pub const LL_ARR_FREE_EXIT_BB: &str = "arr.free.exit";
 pub const LL_ARR_FILL_COUNT_I64: &str = "arr.fill.count.i64";
 pub const LL_ARR_FILL_BYTES: &str = "arr.fill.bytes";
 
+// Dynamic-array length header (`mem/malloc_array.rs`): the
+// `[ i64 capacity | i64 length ]` prefix written ahead of the user
+// buffer, and the base-pointer recovery the free paths use to
+// release the real libc allocation (`user_ptr + ARRAY_CAP_OFFSET`).
+pub const LL_ARR_COUNT_I64: &str = "arr.count.i64";
+pub const LL_ARR_DATA_BYTES: &str = "arr.data.bytes";
+pub const LL_ARR_TOTAL_BYTES: &str = "arr.total.bytes";
+pub const LL_ARR_HDR_CAP_GEP: &str = "arr.hdr.cap.gep";
+pub const LL_ARR_HDR_LEN_GEP: &str = "arr.hdr.len.gep";
+pub const LL_ARR_HDR_USER_GEP: &str = "arr.hdr.user.gep";
+pub const LL_ARR_HDR_BASE_GEP: &str = "arr.hdr.base.gep";
+
 // ── Heap-pointer dereference (loaded payload of a `HeapOwned<T>` local) ──────
 pub const LL_HEAP_PTR_LOAD: &str = "heap.ptr.load";
 
 // ── Indexed label factories ──────────────────────────────────────────────────
-// Format strings that previously lived inline in the lowerers. Keeps the
-// spelling convention ("match.arm0", "switch.case.3", …) enforced in one place.
+// Indexed label format strings centralised here so the spelling
+// convention ("match.arm0", "match.guard1", …) is enforced in one place.
 
 pub fn ll_match_arm(i: usize) -> String {
     format!("match.arm{}", i)
@@ -285,10 +311,6 @@ pub fn ll_match_next(i: usize) -> String {
 
 pub fn ll_match_guard(i: usize) -> String {
     format!("match.guard{}", i)
-}
-
-pub fn ll_switch_case(i: usize) -> String {
-    format!("switch.case.{}", i)
 }
 
 pub fn ll_load_local(id: u32) -> String {
@@ -331,6 +353,15 @@ pub fn ll_user_struct_name(name: &str) -> String {
 /// `scalar = "f32"`.
 pub fn ll_fma_intrinsic(lanes: u32, scalar: &str) -> String {
     format!("llvm.fma.v{}{}", lanes, scalar)
+}
+
+/// LLVM saturating float→signed-int intrinsic name — e.g.
+/// `llvm.fptosi.sat.i32.f64`. The sanctioned float→int conversion
+/// lowers through this so out-of-range inputs clamp to the int bounds
+/// and NaN maps to `0` (no poison). `int_bits` is the target integer
+/// width, `float_bits` the source float width.
+pub fn ll_fptosi_sat_intrinsic(int_bits: u32, float_bits: u32) -> String {
+    format!("llvm.fptosi.sat.i{}.f{}", int_bits, float_bits)
 }
 
 /// LLVM intrinsic name for the horizontal float-add reduction —
@@ -427,6 +458,7 @@ pub const LL_ZEXT: &str = "zext";
 pub const LL_TRUNC: &str = "trunc";
 pub const LL_SITOFP: &str = "sitofp";
 pub const LL_FPTOSI: &str = "fptosi";
+pub const LL_FPTOSI_SAT: &str = "fptosi.sat";
 pub const LL_FPEXT: &str = "fpext";
 pub const LL_FPTRUNC: &str = "fptrunc";
 pub const LL_BITCAST: &str = "bitcast";
@@ -486,7 +518,7 @@ pub const LL_AWAIT_TRUNC_I16: &str = "trunc_i16";
 pub const LL_AWAIT_TRUNC_I32: &str = "trunc_i32";
 pub const LL_AWAIT_F64_BITS: &str = "await_f64_bits";
 pub const LL_AWAIT_F64_TO_F32: &str = "await_f64_to_f32";
-pub const LL_AWAIT_I64_TO_PTR: &str = "await_i64_to_ptr";
+pub const LL_AWAIT_TO_PTR: &str = "await_to_ptr";
 pub const LL_SPAWN_RET_BOX_ALLOC: &str = "spawn_ret_box_alloc";
 pub const LL_AWAIT_BOX_LOAD: &str = "await_box_load";
 pub const LL_AWAIT_BOX_FREE: &str = "await_box_free";

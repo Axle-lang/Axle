@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// `??` null-coalesce covering both outcomes: when the left operand is
+// null the right fallback is taken; when the left operand holds a value
+// that value is kept and the fallback is dead. Both operands of `??` are
+// the nullable form `Box | null` (the language requires the lhs to be
+// nullable, else `??` would be dead code on a provably non-null value).
+
+class Box {
+    public value : i32;
+}
+
+fn main() : i32 {
+    let fallback : Box = new Box();
+    fallback.value = 7;
+
+    let live : Box = new Box();
+    live.value = 9;
+
+    // null lhs -> fallback taken -> 7.
+    let none : Box | null = null;
+    let a : i32 = (none ?? fallback).value;
+    if (a != 7) { exit(101); }
+
+    // non-null lhs -> lhs kept -> 9 (fallback ignored).
+    let some : Box | null = live;
+    let b : i32 = (some ?? fallback).value;
+    if (b != 9) { exit(102); }
+
+    return 0;
+}

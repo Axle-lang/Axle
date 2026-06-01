@@ -166,6 +166,8 @@ Le worker thread accède à de la mémoire qui sera libérée par `axle_arena_re
 
 `axle_runtime/src/refcount.rs` (que je n'ai pas pu lire intégralement mais dont l'ABI est connue) doit utiliser des op atomiques (`AtomicI64::fetch_add(1, AcqRel)` etc.) pour rester sound en présence de threads. Si l'implé actuelle est `*ptr += 1` non atomique (probable pour le path single-threaded), le passage d'un `shared<T>` à un thread spawné est une race. À vérifier ; en attendant, le flag `THREADS_SPAWNED` est précisément la condition d'aiguillage qu'il faut câbler ici.
 
+> **RÉSOLU / obsolète (vérification faite).** La crainte d'un refcount non atomique ne tient pas : `crates/axle_runtime/src/refcount.rs` utilise bien un `AtomicU64` avec l'ordering correct (`AcqRel` sur l'incrément, `Release` + barrière `Acquire` sur le décrément final), miroir exact de `std::sync::Arc`. La race redoutée n'existe pas ; le passage d'un `shared<T>` à un thread spawné est sound. Aucune action requise sur ce point.
+
 #### B-3. `axle_await_i64` retire l'entrée AVANT join — pas de view safe pour query l'état
 
 L'appel séquentiel `tasks().lock().remove(&handle)` + `jh.join()` retire le handle de la HashMap **avant** de bloquer. Pendant la fenêtre entre les deux, `outstanding()` est faussé (le handle n'est plus dans la map alors que le worker tourne toujours). Pas un bug majeur, mais empêche de bâtir un `is_complete(handle)` non destructif.
@@ -331,7 +333,7 @@ Il n'y a **rien** d'IO non-bloquant aujourd'hui. La stdlib `io` (`std::io`) expo
 | Sévérité | Catégorie | Items                                                                          |
 | -------- | --------- | ------------------------------------------------------------------------------ |
 | P0       | **State-machine async**       | P0-1, P0-2, P0-3 (executor/scheduler/reactor entiers)            |
-| P0       | **Safety mémoire cross-thread**| P0-4, P0-5, B-1 (arena), B-2 (refcount)                          |
+| P0       | **Safety mémoire cross-thread**| P0-4, P0-5, B-1 (arena), B-2 (refcount — _vérifié safe, atomique AtomicU64/AcqRel ; cf. §1.3 B-2_) |
 | P0       | **Cancellation + timeout**    | P0-7                                                              |
 | P0       | **Channel générique**         | P0-6                                                              |
 | P0       | **Runnable callback ABI**     | P0-8 (`Thread.start`, `ThreadPoolExecutor.execute`)              |

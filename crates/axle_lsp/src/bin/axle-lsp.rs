@@ -1,7 +1,7 @@
 //! `axle-lsp` stdio entry point.
 //!
 //! Initialises tracing → stderr (never stdout, which is reserved
-//! for LSP JSON-RPC per spec §D-10) and hands the stdio pair to
+//! for LSP JSON-RPC) and hands the stdio pair to
 //! tower-lsp.
 
 use axle_lsp::{logging, AxleLanguageServer};

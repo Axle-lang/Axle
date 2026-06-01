@@ -1,4 +1,4 @@
-# `unsupported_features` — E0700 / E0701 / E0703 / E0704 / E0705
+# `unsupported_features` — E0700 / E0701 / E0703 / E0704 / E0705 + spawn E0710–E0713
 
 Rejects HIR shapes codegen can't (yet) lower, with a span. Without
 this check, codegen would surface a spanless
@@ -8,11 +8,23 @@ this check, codegen would surface a spanless
 
 | Code | Trigger |
 |---|---|
-| E0700 | Lambda / closure expression |
-| E0701 | `async { … }` block at expression position |
-| E0703 | `try (resource) { … }` (try-with-resources) |
-| E0704 | `unset(x)` |
-| E0705 | Nested type declaration (`class` / `struct` / … in fn body) |
+| E0700 | Lambda / closure expression (`HirExprKind::Lambda`) |
+| E0701 | `async { … }` block at expression position (`HirExprKind::AsyncBlock`) |
+| E0703 | `try (resource) { … }` (try-with-resources, `HirStmtKind::TryResources`) |
+| E0704 | `unset(x)` (`HirStmtKind::Unset`) |
+| E0705 | Nested type declaration (`class` / `struct` / `interface` / `enum` / type alias in a fn body) |
+
+### `spawn` target classification (E0710–E0713)
+
+The same walk inspects every `spawn <expr>` and fires the matching code
+at the spawn-site span when codegen could not lower the target:
+
+| Code | Trigger |
+|---|---|
+| E0710 | `spawn` of a `#[axle_native]` function |
+| E0711 | `spawn` of a method on a stdlib handle class |
+| E0712 | `spawn new T(...)` where `T` is a stdlib handle class |
+| E0713 | `spawn` target is not a direct function / method call or `new ClassName(...)` (constructor / builtin / vector-builtin / lambda / import targets) |
 
 ## Codegen-only leak markers (E0702, E0706)
 

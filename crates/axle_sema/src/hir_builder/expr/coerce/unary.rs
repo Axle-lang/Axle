@@ -11,8 +11,8 @@
 //! `Unit` / `Error` operands skip the check so already-errored
 //! subtrees don't produce duplicate diagnostics.
 
-use super::super::super::ctx::LowerCtx;
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::expression::UnaryOp as AstUnaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -24,7 +24,7 @@ pub(crate) fn check(
     operand: &AstExpression,
     span: Span,
 ) -> HirExpr {
-    let hir_operand = super::super::convert_expression(ctx, operand);
+    let hir_operand = crate::hir_builder::expr::convert_expression(ctx, operand);
     let hir_op = translate_op(op);
     check_operand_ty(ctx, hir_op, &hir_operand.ty, span);
     let ty = hir_operand.ty.clone();

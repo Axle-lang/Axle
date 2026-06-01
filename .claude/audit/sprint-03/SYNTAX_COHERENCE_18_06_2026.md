@@ -92,18 +92,12 @@ L'audit a été conduit en lecture systématique top-down :
 | PROP-012 | P0 | Sémantique | DOC | `volatile` keyword silencieusement ignoré (déjà documenté roadmap) — soit gater par E07xx avec span, soit warning |
 | PROP-013 | P0 | Syntaxe | REM | `Token::Auto` produit `AxleType::Inferred` — contredit la doctrine "no inference at decl site" |
 | PROP-014 | P0 | Syntaxe | HARM | Fn return type accepte `:` et `->` — n'en garder qu'un (préférer `:`, déjà standard) |
-| PROP-015 | P0 | Documentation | DOC | E0xxx codes du catalogue divergent COMPLÈTEMENT du `error/code.rs` — réécrire `.claude/docs/errors/catalogue.md` depuis le code |
-| PROP-016 | P0 | Ghost | DOC | Lambdas parsées → E0700 — soit refuser au parser, soit gater par feature-flag |
-| PROP-017 | P0 | Ghost | DOC | Async block `async { ... }` parsé → E0701 — idem PROP-016 |
-| PROP-018 | P0 | Ghost | DOC | Try-with-resources `try (r = init) { }` parsée → E0703 — idem |
 | PROP-019 | P0 | Ghost | DOC | `unset name` parsé → E0704 — idem |
-| PROP-020 | P0 | Ghost | DOC | Nested type decl parsée → E0705 — idem |
 | PROP-021 | P0 | Ghost | COMP | Top-level globals (`let x = 0;` au top-level) sema accepte / codegen rejette — ajouter un E0706 sema-side avec span |
 | PROP-022 | P0 | Sémantique | DOC | `for-of` sur Array rejeté (E0517) — c'est inattendu vu la doc; documenter ou compléter |
 | PROP-023 | P0 | Sémantique | DOC | `catch (Exception e)` ne catch PAS les subclasses — limitation critique non documentée dans language.md |
 | PROP-024 | P0 | Sémantique | DOC | `string + null` accepté silencieusement, `string + i32` rejeté — choisir et documenter |
 | PROP-025 | P0 | Sémantique | DOC | Constructor implicite synthétisé si pas de `constructor` déclaré — non documenté |
-| PROP-026 | P0 | Sémantique | DOC | Erreurs affichent `String` (boxed class) au lieu de `string` (primitive) — renderer surface-spell |
 | PROP-027 | P1 | Syntaxe | REM | `let mut x` accepté mais `mut` redondant — refuser au parser pour éviter confusion Rust-like |
 | PROP-028 | P1 | Syntaxe | REM | `switch / case / default` parallèle à `match` — supprimer `switch` (constructions équivalentes) |
 | PROP-029 | P1 | Syntaxe | HARM | Class field separator: `,`, `;`, ou rien — fixer convention (probablement `;` à la Java pour cohérence avec interface methods) |
@@ -136,7 +130,6 @@ L'audit a été conduit en lecture systématique top-down :
 | PROP-056 | P1 | Type | DOC | `Auto` produit `Inferred` mais doc dit no-inference — soit retirer `auto`, soit retirer la phrase |
 | PROP-057 | P1 | Module | COMP | `use std::math; math::sqrt(2.0)` rejeté (item-by-item only) — déjà connu roadmap §5.1 |
 | PROP-058 | P1 | Sémantique | DOC | Implicit `this.` qualifier dans method body — sucre non documenté |
-| PROP-059 | P1 | Concurrence | DOC | `spawn builtin(...)` intentionnellement rejeté (tripwire §14.9) — surfacer un message clair |
 | PROP-060 | P2 | Syntaxe | REM | `Token::Native` ET `native` modifier de méthode — confirmer pas de dupplication |
 | PROP-061 | P2 | Syntaxe | REM | `Token::Shared`, `Token::Volatile`, `Token::Ptr` re-accepté comme identifier en expression — supprimer ou documenter |
 | PROP-062 | P2 | Mémoire | DOC | `&` et `*` opérateurs prefix HIR-supportés mais "no surface" selon roadmap — clarifier |
@@ -154,7 +147,6 @@ L'audit a été conduit en lecture systématique top-down :
 | PROP-074 | P2 | Module | COMP | Deep groups `use a::{b::{c, d}};` rejetés — documenter ou autoriser |
 | PROP-075 | P2 | Sémantique | DOC | Checked vs unchecked enforcement partiel (roadmap §5.4) — documenter état actuel |
 | PROP-076 | P2 | Erreurs | HARM | E0001 fourre-tout couvre 25+ helpers — découper graduellement |
-| PROP-077 | P2 | Erreurs | DOC | E0502/E0503/E0507 réservés mais doc catalogue les définit — code à aligner |
 | PROP-078 | P3 | Syntaxe | DOC | `match` arms supportent body block et expr — documenter séparateur (`,`/`;`/`}`) |
 | PROP-079 | P3 | Naming | HARM | `String` (boxed class du prelude) vs `string` (primitive) — clarifier "boxed wrappers gated" dans doc |
 | PROP-080 | P3 | Concurrence | DOC | `ThreadPoolExecutor` unusable (stale meta) — connu roadmap §2; documenter dans STDLIB_API.md |
@@ -1075,21 +1067,6 @@ aussi. Cohérent avec strict-types.
 
 ---
 
-### 3.4 Erreurs : `String` (capitalisé) au lieu de `string`
-
-**PROP-026** · P0 · scope: sema error rendering
-
-Roadmap §5.2 :
-
-> Message wrong : `Cannot assign void? to a slot of type String`
-> (capital S = the boxed class form).
-
-**Proposition.** Dans `pretty/*`, traduire `HirType::String` en
-"string" (lowercase, primitive). Réserver "String" pour la classe
-boxed (PROP-079).
-
----
-
 ### 3.5 Implicit `this.` qualifier — non documenté
 
 **PROP-058** · P1 · scope: documentation
@@ -1161,34 +1138,6 @@ quand `is_abstract == true`. Nouveau code E0022 ou réutiliser E0014.
 > `volatile` (PARTIAL — not observed by codegen)
 
 **Proposition.** Émettre un warning W01xx à chaque usage.
-
----
-
-### 3.10 Catalogue d'erreurs : drift code vs doc
-
-**PROP-015** · P0 · scope: documentation
-
-Comparaison code vs doc — divergence majeure :
-
-| Code | Doc dit | Vraie sémantique |
-|---|---|---|
-| E0004 | Catch subtype dispatch | Cannot assign to immutable |
-| E0009 | Non-bool condition | Return type mismatch |
-| E0013 | Unreachable statement | Continue outside loop |
-| E0017 | Field not in struct | Undefined namespace |
-| E0018 | Method not on class | Callee not callable |
-| E0021 | Missing super() | Unreachable code after terminator |
-| E0294 | Bounds OOB | Index proven negative |
-| E0295 | Bounds violation | Not statically provable |
-| E0502 | Double move | RESERVED |
-| E0503 | Move out of borrow | RESERVED |
-| E0505 | Closure capture | Conditional consume |
-| E0506 | Flow states join | Use after free |
-| E0507 | Move from destructor | RESERVED |
-| E0508 | Self-reference cycle | Refcount imbalance |
-| E0704 | Top-level global | unset(x) |
-
-**Proposition.** Régénérer `catalogue.md` depuis `code.rs`.
 
 ---
 
@@ -1278,19 +1227,6 @@ class C {
 
 ---
 
-### 3.17 `spawn builtin(...)` — rejet silencieux
-
-**PROP-059** · P1 · scope: sema diagnostic
-
-Tripwire §14.9 :
-
-> `spawn builtin(args)` against `println` is intentionally unsupported.
-
-**Proposition.** Diagnostic dédié : "Cannot spawn a builtin
-(println, print, …) ; wrap it in a free function then spawn that."
-
----
-
 ### 3.18 `for-of` induction var rejetée comme immutable
 
 Pas de PROP active — comportement OK, juste à documenter dans
@@ -1314,11 +1250,7 @@ language.md :
 
 | Feature | Parser | HIR variant | Sema rejection | PROP | Décision |
 |---|---|---|---|---|---|
-| Lambda `(x) => …` | OK | `HirExprKind::Lambda` | E0700 | PROP-016 | GATE-VIA-E07xx + DOCUMENT |
-| Async block `async {…}` | OK | `HirExprKind::AsyncBlock` | E0701 | PROP-017 | GATE-VIA-E07xx + DOCUMENT |
-| Try-with-resources | OK | `HirStmtKind::TryResources` | E0703 | PROP-018 | GATE-VIA-E07xx + DOCUMENT |
 | `unset name` | OK | `HirStmtKind::Unset` | E0704 | PROP-019 | **REJECT-AT-PARSER** (remove keyword) |
-| Nested type decl | OK | `NestedItemRef::Type` | E0705 | PROP-020 | GATE-VIA-E07xx + DOCUMENT |
 | Top-level globals | OK | `HirExprKind::Global` | NONE (codegen) | PROP-021 | **GATE-VIA-E0706** (new) |
 | `finally` block | NO (token reserved) | — | — | PROP-032 | REJECT-AT-LEXER |
 | `extern "C"` | NO (doc-only) | — | — | PROP-008 | DOC fix |
@@ -1704,18 +1636,12 @@ Quelques noms à reviewer :
 | PROP-012 | Warning on `volatile` usage | sema + diagnostics | "Créer catégorie warning (si pas existante). W0101 sur chaque field is_volatile=true." | Test warning |
 | PROP-013 | Remove `auto` type keyword | lexer + parser + docs | "Retire Token::Auto. Retire branche Auto => Inferred. `let x = v` continue via path inferré. Doc: réécris la doctrine inference." | Tests |
 | PROP-014 | Drop `->` return type, keep `:` | parser + samples | "Dans parse_fn_function_decl_with_static, retire `|| match_token(Arrow)`. Token::Arrow garde au lexer (pour fn type PROP-052). Sed samples utilisant `-> R`." | Sed samples |
-| PROP-015 | Regenerate error catalogue | docs | "Réécris .claude/docs/errors/catalogue.md depuis code.rs doc-comments. Liste seulement codes alloués (skip E0502/E0503/E0507 réservés)." | Aucun |
-| PROP-016 | Doc lambdas SPEC-ONLY (E0700) | docs | "language.md section Lambdas, garde SPEC ONLY + précise rejection sema E0700 avec span. Lien roadmap §3.5." | Aucun |
-| PROP-017 | Doc `async { block }` SPEC-ONLY (E0701) | docs | "Note dans language.md : async fn parsed mais body gated. async { ... } rejeté E0701. spawn+Future supportés." | Aucun |
-| PROP-018 | Doc try-with-resources SPEC-ONLY (E0703) | docs | "Doc: syntaxe try (r:T=init) { body } SPEC ONLY rejetée E0703. Pointer defer comme alternative." | Aucun |
 | PROP-019 | Remove `unset` keyword | lexer + parser + hir + sema + tests | "Retire Token::Unset, parse_unset, HirStmtKind::Unset, E0704, codegen Unset arm. Adapte sample pending malloc_free.axle. Retire test E0704 ou réutilise." | Sample pending modif |
-| PROP-020 | Doc nested type decl SPEC-ONLY (E0705) | docs | "Doc: declarations de type imbriquées rejetées E0705. Seul fn imbriqué lift to top-level." | Aucun |
 | PROP-021 | Add E0706 top-level globals | sema + samples | "code.rs: add E0706. unsupported_features.rs visit_expr étend pour rejeter HirExprKind::Global avec span via SemanticError::global_not_implemented. Codegen Global → internal_err(GLOBAL_LEAKED_PAST_SEMA). Sample compile_fail." | 1 sample nouveau |
 | PROP-022 | Doc `for-of` over Array E0517 | docs | "language.md: for (i of <range>) seule forme supportée. Itérer array/collection rejeté E0517. Workaround classic for loop." | Aucun |
 | PROP-023 | Doc catch no-subtype-dispatch | docs | "language.md Exceptions: warning explicite. catch (Exception e) ne catch PAS IOException lancé. Catcher la classe la plus précise. Lien roadmap §6.1." | Aucun |
 | PROP-024 | Reject `string + null` strict | sema | "Sema check binary `+` quand opérande String et autre NullLiteral → E0001 (ou nouveau code). Aligner avec rejet string+i32." | 1 compile_fail |
 | PROP-025 | Doc default ctor synthesis | docs | "language.md Classes: ajoute note default ctor zero-arg synthétisé." | Aucun |
-| PROP-026 | Sema rendering surface name | sema (pretty) | "Pretty: HirType::String → `string` (lowercase). Réserver `String` capital pour boxed class (PROP-079). Idem Nullable → `T?`." | Update compile_fail msgs |
 
 ### 9.2 Propositions P1
 
@@ -1776,7 +1702,6 @@ Quelques noms à reviewer :
 | PROP-074 | Deep groups decision | parser | Doc or implement |
 | PROP-075 | Refine checked exception | sema | Compléter throws check |
 | PROP-076 | Split E0001 gradually | sema | Long-term |
-| PROP-077 | Align reserved E0502/E0503/E0507 | docs OR code | Allouer codes ou retirer du catalogue |
 | PROP-078 | Doc match-arm separator | docs | Block body optional, expr body required |
 | PROP-079 | Doc String boxed status | docs | gated boxing wrappers |
 | PROP-080 | Doc ThreadPoolExecutor unusable | docs | roadmap §2 |

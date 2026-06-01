@@ -8,41 +8,31 @@ Dataflow analysis catching use-after-move, double-move, refcount imbalance, and 
 
 ## The lattice
 
-Each binding holds one of these states at every program point :
+Each binding holds one of these `BindingState` values (`flow/state.rs`) at every program point :
 
 ```
-                  ┌───────────────────────────────┐
-                  │              Live             │   (entry state for declared bindings)
-                  └──┬───────────┬───────────┬────┘
-                     │           │           │
-              ┌──────▼─┐   ┌─────▼─────┐  ┌──▼──────────┐
-              │LiveOwn │   │ LiveBorrow│  │ LiveShared  │
-              └────┬───┘   └─────┬─────┘  └─────┬───────┘
-                   │             │              │
-            move   │             │              │ Inc / Dec
-                   ▼             │              ▼
-              ┌────────┐         │       (count balanced
-              │ Moved  │         │        by refcount_balance
-              │ {at}   │         │        + cleanup ; otherwise
-              └────┬───┘         │        E0508 at fn exit)
-                   │             │
-                   │             │ free(b)
-                   ▼             ▼
-              ┌────────┐    ┌─────────┐
-              │Dropped │    │ E0503   │   (free on borrow rejected)
-              │ {at}   │    └─────────┘
-              └────┬───┘
-                   │
-                   ▼
+              ┌─────────┐   ┌───────────┐
+              │LiveOwned│   │ LiveBorrow│   entry state, from the param's
+              └────┬────┘   └─────┬─────┘   OwnershipKind (Owned → LiveOwned,
+                   │              │         Mutable / Borrowed → LiveBorrow)
+          consume  │              │  free(b)
+                   ▼              ▼
+              ┌─────────┐   ┌──────────┐
+              │Consumed │   │ Dropped  │    a read past either surfaces
+              │ {at}    │   │ {at}     │    E0501 (re-consume) / E0506 (use
+              └─────────┘   └──────────┘    after free)
+
+   at a branch join the lattice `meet` widens "consumed on one path,
+   readable on the other" to:
               ┌──────────────┐
-              │MaybeConsumed │   (branch join reached via meet)
+              │MaybeConsumed │   E0505 on any subsequent read
               │ {at}         │
               └──────────────┘
 ```
 
-`LiveShared` participates in transitions through the `RefcountInc` / `RefcountDec` HIR statements inserted by `hir_passes::refcount_balance` (inc on alias / arg-pass) and `hir_passes::drop_insertion` (dec at scope exit). The walker counts both per-binding and emits E0508 if any binding ends the function with retains ≠ releases.
+There is no separate `LiveShared` lattice state. Refcount balance is tracked **outside** the state lattice, by two per-binding counters (`retain_counts` / `release_counts` in `flow/tracker.rs`) fed by the `RefcountInc` statements `hir_passes::refcount_balance` inserts on alias / arg-pass and the `RefcountDec` statements `hir_passes::drop_insertion` inserts at scope exit. At function exit the walker emits **E0508** for any binding whose retains ≠ releases.
 
-A binding is **branch-aware** : it can be `Moved` on one path and `Live` on the other. At the join point, the lattice `meet` widens to `MaybeConsumed` (E0505 on any subsequent read) ; `Dropped` always wins over readable variants.
+A binding is **branch-aware** : it can be `Consumed` on one path and readable on the other. At the join point, the lattice `meet` widens to `MaybeConsumed` (E0505 on any subsequent read) ; `Dropped` always wins over readable variants.
 
 ## Codes the walker emits today
 
@@ -58,9 +48,9 @@ A binding is **branch-aware** : it can be `Moved` on one path and `Live` on the 
 
 ## `defer` semantics
 
-`defer { stmt }` registers a deferred frame on the binding state. The walker does **not** apply the defer body's consume / borrow transitions at the registration point — `defer` runs at scope exit. When the scope pops, the walker drains the deferred frames LIFO and walks each body on the post-scope state. A `defer { consume(x); }` followed by a later `consume(x);` in the same scope therefore lands as a double-consume and surfaces E0502.
+`defer { stmt }` pushes a clone of the deferred statement onto the top frame of the tracker's `deferred_frames` stack (`flow/tracker.rs`). The walker does **not** apply the defer body's consume / borrow transitions at the registration point — `defer` runs at scope exit. When the scope pops, the walker drains the frame LIFO and walks each body on the post-scope state. A `defer { consume(x); }` after a path that already consumed `x` therefore lands as a double-consume and surfaces **E0501** (E0502 is reserved, never minted).
 
-## Switch / TryCatch / If branch joins
+## TryCatch / If branch joins
 
 Each arm walk runs on a clone of the entry state. Locals declared inside a branch are forgotten from the per-arm state before `meet`, so the join state never carries dead-binding entries.
 

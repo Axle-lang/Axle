@@ -7,12 +7,11 @@
 // dispatch routes through.
 //
 // Method naming is `parseInt` / `parseLong` / `parseDouble` /
-// `parseBool` (no overloads — the FFI doesn't ship overload
-// resolution yet). Constants like MIN_VALUE / MAX_VALUE surface
-// as zero-arg methods (`Integer.minValue()` / `maxValue()`).
+// `parseBool` (no overloads — the FFI has no overload resolution).
+// Constants like MIN_VALUE / MAX_VALUE surface as zero-arg methods
+// (`Integer.minValue()` / `maxValue()`).
 
 class Integer {
-    handle : i64,
 
     native fn parseInt(s : string) : i32 throws ParseException;
     native fn parseIntBase(s : string, base : i32) : i32 throws ParseException;
@@ -25,7 +24,6 @@ class Integer {
 }
 
 class Long {
-    handle : i64,
 
     native fn parseLong(s : string) : i64 throws ParseException;
     native fn parseLongBase(s : string, base : i32) : i64 throws ParseException;
@@ -37,7 +35,6 @@ class Long {
 }
 
 class Double {
-    handle : i64,
 
     native fn parseDouble(s : string) : f64 throws ParseException;
     native fn toString(v : f64) : string;
@@ -52,7 +49,6 @@ class Double {
 }
 
 class Boolean {
-    handle : i64,
 
     native fn parseBool(s : string) : boolean throws ParseException;
     native fn toString(v : boolean) : string;

@@ -13,13 +13,13 @@
 //! chain. Routes to an outer try-scope if available, else runs the
 //! standard cleanup chain and emits the runtime abort.
 
-use super::super::ctx::cleanup::unwind_chain;
-use super::super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::ctx::cleanup::unwind_chain;
+use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
+use inkwell::values::{IntValue, PointerValue};
 
 /// Terminate the current basic block on the unwind path. For
 /// `main`, calls `axle_unhandled_exception()` (`-> !`) followed by
@@ -50,15 +50,7 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator<'ctx, 'hir>(
             cg.mcg.builder.build_return(None)?;
         }
         Some(ret_ty) => {
-            let undef: BasicValueEnum<'ctx> = match ret_ty {
-                inkwell::types::BasicTypeEnum::IntType(t) => t.get_undef().into(),
-                inkwell::types::BasicTypeEnum::FloatType(t) => t.get_undef().into(),
-                inkwell::types::BasicTypeEnum::PointerType(t) => t.get_undef().into(),
-                inkwell::types::BasicTypeEnum::ArrayType(t) => t.get_undef().into(),
-                inkwell::types::BasicTypeEnum::StructType(t) => t.get_undef().into(),
-                inkwell::types::BasicTypeEnum::VectorType(t) => t.get_undef().into(),
-                inkwell::types::BasicTypeEnum::ScalableVectorType(t) => t.get_undef().into(),
-            };
+            let undef = cg.undef_of(ret_ty)?;
             cg.mcg.builder.build_return(Some(&undef))?;
         }
     }

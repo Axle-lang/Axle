@@ -32,9 +32,9 @@ previously-scattered audit / roadmap docs.
 ## 1. Context & ground rules
 
 The pipeline is HIR-first: `AST → HIR (axle_sema) → LLVM IR
-(axle_codegen) → binary`. Architecture map at
-`.claude/audit/sema_codegen_map.md`; layering rules in
-`.claude/docs/00-SETUP.md` §6 (R-01…R-08).
+(axle_codegen) → binary`. Architecture and layering rules (R-01…R-08)
+live in `.claude/docs/overview/pipeline.md` +
+`.claude/docs/overview/crate-layout.md`.
 
 Hard contracts that must not regress:
 
@@ -99,7 +99,33 @@ that still need investigation or are dependent on bigger fixes:
   unhandled-handoff time. Track lifetime through the same
   ownership infra above.
 
-**Peripheral, audit-tracked elsewhere** :
+- **Compound assignment `x OP= <call>` on a freshly-initialised
+  local drops the init store (miscompile).** For
+  `let mut x : f64 = 9.0; x /= three();` (any compound op whose RHS
+  is a non-foldable call later inlined to a constant), codegen emits
+  the `x` alloca and the compound `load x → op → store x` but **omits
+  the `store 9.0` initialiser**, so the load reads uninitialised
+  memory and the result is garbage. Verified pre-existing (reproduces
+  with the float-div guard reverted, and on the inline `build_float_*`
+  path) — independent of the Phase-1 float-div work. The explicit form
+  `x = x / three()` folds correctly; only the compound (`/=`, `+=`, …)
+  path is affected, pointing at the store-forwarding / DSE bookkeeping
+  in `assignment::{compound, track_pending_store_for_dse,
+  record_gep_store_forwarding}` wrongly killing the init store across
+  the `let`→compound boundary when the RHS is a call. Minimal repro:
+  `fn three():f64{return 3.0;} fn main():i32{ let mut x:f64=9.0; x/=three(); if (x!=3.0){return 2;} return 0; }` → exits 2.
+- **Vector `Div` / `Mod` has no divisor-zero guard.**
+  `ops::arith::arith_vector` lowers a `Vec`-typed `ArithBinary(Div|Mod)`
+  to a bare `fdiv` / `sdiv` over `<N x T>` with no per-lane guard, while
+  the scalar paths now trap on a zero divisor (`arith_float` /
+  `arith_int`). An explicit user `v1 / v2` with a zero lane produces
+  `±Inf` (float) or **poison/UB** (integer), unlike the scalar
+  equivalent. `auto_vectorize` never reaches this (it excludes `Div`),
+  so the gap is confined to hand-written SIMD operator expressions.
+  Pre-existing — the Phase-1 div-by-zero work only surfaced the
+  inconsistency. Resolution needs a design call: a per-lane
+  `icmp`-reduce guard, a sema E-error rejecting unguarded vector `/`/`%`,
+  or a documented "SIMD division is IEEE / unchecked" decision.
 
 - **`axle_lsp` hover on inlined identifiers** — mitigation in
   place : LSP disables `inline_trivial` via
@@ -156,6 +182,41 @@ collections drifting native is the regression to undo.
   array element types.
 - **`unsafe` blocks in surface Axle.** A no-bounds-check buffer
   access (the hot path of `ArrayList.get`) needs an escape hatch.
+- **Handle-class teardown (stdlib `HashMap` leak).** `hir_builder::synth_dtor`
+  now synthesises a field-freeing destructor for every class that owns
+  heap fields (`T[]` / `Shared<U>`) with no explicit `~Class()` — this
+  fixes **user-defined** classes (a `class StrMap { keys: string[]; … }`
+  used as a heap/stack object now frees its buffers; verified by
+  `tests/samples/compile_pass/generics/strmap_*.axle`). It does **not**
+  fix the **stdlib `HashMap`**, because a stdlib class with fields is a
+  *handle class* (`stdlib_class::synthesize` → `add_stdlib_handle_class`):
+  `new HashMap<K,V>()` lowers through `stdlib_handle_new` to an opaque
+  handle, and `hir_passes::drop_insertion` has no teardown for
+  handle-class locals, so the synthesised `HashMap::__dtor` (which is
+  emitted into stdlib bitcode) is never invoked. Closing it needs a
+  handle-lifecycle drop: at a handle-class local's scope exit, call the
+  registered dtor then free the handle struct — gated on the same
+  escape/alias soundness `drop_insertion` already applies to arrays (a
+  handle returned, stored in a field, or moved must not be freed by the
+  caller), or the recommended alternative of modelling collections as
+  `HeapOwned<T>` so the existing class-drop path invokes the dtor with
+  no new drop logic. Soundness-critical (a wrong teardown double-frees
+  the handle); larger than the field-dtor synthesis it builds on.
+  - **Destructor / inheritance — do NOT add base-dtor chaining.** A
+    subclass's layout is *flattened*: `class B extends A` stores
+    `B.fields = [A's fields …, B's own …]` (with `base` set only for
+    RTTI / dispatch). The synthesised dtor already frees every field in
+    that flattened layout, so a `B` instance releases its inherited
+    owned fields through `B::__dtor` alone. Emitting a `super`-dtor call
+    to `A::__dtor` would free those same fields a second time — a
+    double-free. `field.index` is likewise the real layout offset
+    (it enumerates the flattened `def.fields`), not an own-only index.
+    The one genuine gap is a single-object `HeapOwned<T>` field
+    (`class Outer { inner : Inner }`): `owned_field_cleanup` returns
+    `None` for it, so `inner` leaks. Closing it needs a tier-aware
+    dtor-then-free for the field object (its allocation tier is decided
+    by escape analysis, so a blind libc `free` can crash) — the same
+    soundness bar as the handle teardown above.
 - **`hashCode(t: T)` generic.** Without trait dispatch or
   reflection, hashing arbitrary `T` is impossible from pure Axle.
   Rust impls cheat via `Hash` impl per mono dim; Axle needs an
@@ -284,22 +345,24 @@ as the `not_found_msg`. The `format!` runs on every call, even
 on the happy path. Either pass `&str` literal where the message
 is static, or make `with_some_or_raise` take a closure.
 
-### 4.4 Exception placeholder size
+### 4.4 Exception placeholder size — CLOSED
 
-24 bytes hard-coded as the largest stdlib exception base layout
-(see `runtime/exception.rs:271`). Once field inheritance lands,
-this needs to be a compile-time assertion against
-`size_of::<ExceptionBase>()` rather than a magic constant.
+The placeholder is now the typed `#[repr(C)] ExceptionPayload
+{ message, type_id }` (16 bytes under LP64), not a magic 24-byte
+buffer. Layout is locked by compile-time tripwires
+(`offset_of!(message) == 0`, `offset_of!(type_id) == 8`,
+`size_of == 16`) in `runtime/exception.rs`, so a reorder/repack
+fails to compile instead of corrupting `e.message` reads.
 
-### 4.5 Exception placeholder carries wrong message/code
+### 4.5 Exception placeholder carries wrong message/code — CLOSED
 
-Today `axle_native_throw` writes into a thread-local zeroed
-24-byte buffer. When user catch `(IOException e)`, `e.message` is
-the empty string and `e.code` is `0` (sprint-01 C-04 / G-09).
-Allocate a real Exception instance per throw matching the
-registered class layout, populate `message` as a real C-string,
-and free at `axle_take_exception` time. Gated on field-inheritance
-landing (§11.4).
+`axle_native_throw` now resolves the class id by name and writes the
+real C-string `message` into the payload's `message` slot, so a
+`catch (IOException e)` reads the thrown message rather than the empty
+string. Verified end-to-end by
+`tests/samples/compile_pass/control_flow/exception_message_preserved.axle`.
+Tripwire #14 ("thread-local zeroed placeholders stay sensitive") is
+retained.
 
 ---
 
@@ -589,6 +652,29 @@ HIR optimisation passes (source :
   is provably unique-owned (no aliasing read). Gain : +2–5%.
 - **Bounds-check elimination** (§D.2). Range-analyse the index ;
   drop the runtime check when proven in-range. Gain : +2–5%.
+  - **Landed so far.** Static `T[N]`: provable indices `Elided`,
+    else the const-`N` guard (`mem/index/gep.rs`). Dynamic `T[]` /
+    `malloc<T>(n)`: a runtime guard reads the `length` from the
+    `[ capacity | length ]` header at `ptr - 8` (with
+    `!invariant.load` so it hoists out of loops). Const-count
+    buffers (`static_buf_count`) guard against the compile-time `N`
+    (LLVM-elidable). Constant AND-mask indices (`arr[i & 7]`) prove
+    `[0, 8)` via `bounds::infer` regardless of `i`.
+  - **Open: auto-elide the SwissTable hot loop.** The pure-Axle
+    `HashMap` indexes `keys[h & this.mask]` where `this.mask` is a
+    **runtime field** and `len(keys)` is a **runtime header value**;
+    eliding the guard needs to prove `this.mask < len(this.keys)`,
+    i.e. learn and maintain the cross-method **class invariant**
+    `mask == cap - 1 ∧ len(keys) == cap` (established in the ctor /
+    `rehashInto`, consumed in `get` / `put`). This requires
+    symbolic/relational ranges (bounds carry a symbolic upper bound,
+    not just a constant) **plus** class-invariant inference with
+    mutation tracking (every reassignment of `cap`/`mask`/`keys`
+    must preserve the relation, or elision is unsound → silent UB).
+    Staged, soundness-critical, larger than the rest of this series;
+    until it lands the SwissTable keeps the correct hoisted guard.
+    The SIMD meta loads are already `Elided` (intentionally
+    unchecked) and unaffected.
 - **Self-tail-recursion → loop** (§F.3). Convert direct
   self-recursive tail call to a loop. Gain : 4–10× on fib-shape
   benchmarks.
@@ -912,7 +998,7 @@ residuals stay open as opportunistic pickup :
 - Naming : `handle`, `max` (pas `maximum`), `removeAt(i)` sur
   lists, `remove(arg)` sur sets/maps, `from(s)` pour les
   factories string (`of` reserved).
-- Sema enforcement : `throw new X(...)` requires `X` descendant
+- Sema enforcement : `throw X(...)` requires `X` descendant
   de `Exception`. Checked exceptions
   (`IOException` / `ParseException` / `InterruptedException` /
   `TimeoutException` families) require enclosing `throws` clause
@@ -1137,7 +1223,6 @@ Source : `.claude/audit/sprint-03/SYNTAX_COHERENCE_18_06_2026.md`
 - PROP-019 : remove `unset` keyword (no longer in spec).
 - PROP-021 : reject top-level globals (E0706).
 - PROP-024 : reject `string + null` strict.
-- PROP-028 : remove `switch` construct (match suffices).
 - PROP-040 : visibility for top-level fn/class/method.
 - PROP-048 : add missing compound assigns (`<<=`, `>>=`, `&=`,
   `|=`, `^=`, `??=`, `&&=`, `||=`).

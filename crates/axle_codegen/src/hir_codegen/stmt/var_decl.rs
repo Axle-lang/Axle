@@ -6,7 +6,6 @@
 //! the function-scoped heap-pointer cache so subsequent indexed
 //! accesses skip a redundant `load ptr, ptr %arr`.
 
-use super::dispatcher;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 
@@ -41,7 +40,7 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     // bindings don't provide.
     if matches!(slot_class, axle_hir::SlotClass::Direct) && !owns_ffi_string {
         let init_expr = init.ok_or_else(|| internal_err(msg::direct_local_no_initialiser(name)))?;
-        let v = dispatcher::lower_expr(cg, init_expr)?;
+        let v = cg.lower_expr(init_expr)?;
         let v = super::numeric::coerce_numeric(cg, v, ty)?;
         cg.state
             .bindings
@@ -52,7 +51,7 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     let llvm_ty = cg.mcg.type_mapper.map(ty)?;
     let alloca = cg.build_entry_alloca(llvm_ty, name)?;
     if let Some(init_expr) = init {
-        let v = dispatcher::lower_expr(cg, init_expr)?;
+        let v = cg.lower_expr(init_expr)?;
         // Coerce the initialiser to the slot width — `let n : i64 = i32_expr`
         // is accepted by sema (assignability widens), but LLVM `store` needs
         // an exact-width match.

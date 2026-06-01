@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// `readonly` field — assignable inside the constructor, immutable
+// afterwards. This compiles and runs: `start` is set once in the ctor
+// and only read elsewhere, while the plain `count` field stays writable.
+
+class Counter {
+    readonly start : i32,
+    count : i32,
+
+    constructor(start : i32) {
+        this.start = start;            // OK: readonly write inside the ctor
+        this.count = start;
+    }
+
+    fn advance() : void {
+        this.count = this.count + 1;   // plain field — writable anywhere
+    }
+
+    fn delta() : i32 {
+        return this.count - this.start; // readonly field read — always fine
+    }
+}
+
+fn main() : i32 {
+    let c : Counter = new Counter(10);
+    c.advance();
+    c.advance();
+    if (c.delta() != 2) { exit(101); }
+    return 0;
+}

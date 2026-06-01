@@ -1244,7 +1244,7 @@ pour chaque TryCatch :
 ```
 try {
     let x = 42;       ← ne throw pas
-} catch (Exception e) { ... }
+} catch e : Exception { ... }
 ```
 
 **Pattern APRÈS** : `let x = 42;`
@@ -1254,8 +1254,8 @@ try {
 ### G.4 — throw d'une const → catch matching compile-time
 
 ```
-throw new IOException("specific");
-catch (Exception e) { ... }   ← matches at compile time
+throw IOException("specific");
+catch e : Exception { ... }   ← matches at compile time
 ```
 Réordonner les catches pour mettre celui qui match en premier, drop les autres.
 
@@ -1412,7 +1412,7 @@ while (i < n):
 ```
 try {
     let x = pure_compute(42);
-} catch (Exception e) {
+} catch e : Exception {
     handle(e);
 }
 ```

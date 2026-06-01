@@ -1,4 +1,4 @@
-// Test: `try { … } catch (T e) { … }` compiles end-to-end (sema +
+// Test: `try { … } catch e : T { … }` compiles end-to-end (sema +
 // codegen + link + run).
 //
 // Real stack unwinding on a `throw` needs LLVM invoke/landingpad
@@ -8,18 +8,16 @@
 // straight through, and the catch body still type-checks (useful
 // when we flip the switch to real unwinding).
 
-class MyException extends Exception {
-    message: string,
-
-    constructor(m: string) {
-        this.message = m
+exception MyException {
+    constructor(message: string) {
+        super(message);
     }
 }
 
 fn main() : void {
     try {
         Console.println("in try")
-    } catch (MyException e) {
+    } catch e : MyException {
         Console.println("unreachable today")
     }
     Console.println("after")

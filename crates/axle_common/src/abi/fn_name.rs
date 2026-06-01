@@ -37,10 +37,10 @@ pub const HASH_KEY: &str = "hash_key";
 /// Bit-counting intrinsics — single-instruction LLVM lowerings
 /// (`@llvm.cttz`, `@llvm.ctlz`, `@llvm.ctpop`) that the stdlib's
 /// `trailingZeros*` / `leadingZeros*` / `popCount*` wrappers call
-/// through. The pure-Axle loop body that previously implemented
-/// those wrappers compiled to a 50-line `testb`-chain switch
-/// rather than a single `tzcnt` / `lzcnt` / `popcnt`; routing
-/// through the builtin recovers the intended one-instruction
+/// through. A pure-Axle loop body for those wrappers compiles to a
+/// 50-line `testb`-chain switch rather than a single `tzcnt` /
+/// `lzcnt` / `popcnt`; routing through the builtin recovers the
+/// intended one-instruction
 /// lowering across every call site in the stdlib (HashMap probe,
 /// bit-set iteration, …).
 pub const CTTZ_I32: &str = "cttz_i32";
@@ -101,6 +101,8 @@ pub const UNHANDLED_EXCEPTION: &str = "unhandled_exception";
 /// is more specific than `unhandled_exception`'s generic
 /// "exception at 0x0" output.
 pub const PANIC_MSG: &str = "panic_msg";
+/// `panic_oob(i64 index, i64 len)` — array out-of-bounds trap.
+pub const PANIC_OOB: &str = "panic_oob";
 
 // String functions
 pub const STRING_CONCAT: &str = "axle_string_concat";
@@ -137,12 +139,6 @@ pub const SHARED_FREE: &str = "shared_free";
 // in axle_runtime::mutex.
 pub const MUTEX_LOCK: &str = "mutex_lock";
 pub const MUTEX_UNLOCK: &str = "mutex_unlock";
-
-// Exception runtime. Only the current-exception slot accessors
-// are live — real propagation needs LLVM invoke/landingpad
-// wiring in a follow-up.
-pub const CURRENT_EXCEPTION: &str = "current_exception";
-pub const CLEAR_EXCEPTION: &str = "clear_exception";
 
 // Native-FFI throw bridge. Codegen emits one
 // `axle_register_exception_class(class_name_ptr, class_id)`

@@ -29,3 +29,26 @@ pub mod ownership;
 pub mod range_check;
 pub mod return_type;
 pub mod unsupported_features;
+
+/// Shared fixtures for the `hir_checks` unit-test modules. Hosting the
+/// one `(stmts, locals) -> HirFunction` builder here keeps the flow
+/// and double-await test modules from each re-rolling their own copy.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirFunction, HirLocal, HirStmt};
+
+    /// Free `HirFunction` named `f` whose body is `stmts` and whose
+    /// `locals` table is `locals` — the shape the flow / double-await
+    /// checks need (a function carrying declared locals).
+    pub(crate) fn fn_with_locals(stmts: Vec<HirStmt>, locals: Vec<HirLocal>) -> HirFunction {
+        let sp = Span::new(0, 1);
+        HirFunction {
+            name: "f".into(),
+            body: HirBlock::new(stmts, sp),
+            locals,
+            span: sp,
+            ..Default::default()
+        }
+    }
+}

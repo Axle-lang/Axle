@@ -22,16 +22,22 @@ Not the lazy `khugepaged` path — this is eager THP, so pages are 2 MiB-allocat
 ### Linux < 2 MiB or non-Linux
 Falls through to `libc::malloc` / `calloc`. Below 2 MiB an `mmap` allocation rounds up to a 4 KiB page — pure waste.
 
-## When codegen routes through huge_alloc
+## When the huge allocator is used
 
-Criterion: static size known **and** ≥ 2 MiB.
+The huge allocator backs large **array** allocations, not single-object
+`new T(...)` class allocations (those always `libc::malloc`).
 
-```
-HeapAlloc(class_with_known_size ≥ 2 MiB) → __axle_runtime_huge_alloc
-HeapAlloc(class_with_unknown_or_small)   → malloc
-```
+Criterion: constant total byte size **≥ 2 MiB** (`axle_common::limits::HUGE_PAGE_MIN_BYTES`).
 
-Detected during codegen lowering via `HirType::size_of` when the computation is constant. The decision doesn't need to tag the HIR (pure lowering).
+- **`T[N](v)` array repeats** — `hir_analyses::alloc_routing` stamps
+  `HirAllocStrategy::HugeAlloc` / `HugeCalloc` when the constant
+  `N × sizeof(T)` is ≥ 2 MiB ; `aggregates/array/repeat.rs` reads the
+  stamped strategy and emits the matching call.
+- **`malloc<T>(N)` arrays** — `aggregates/array/alloc.rs` routes through
+  `__axle_runtime_huge_alloc` when the constant total size is ≥ 2 MiB.
+
+Sub-2-MiB array allocations and all single-object class allocations
+stay on `malloc` / `calloc`.
 
 ## Free path
 
@@ -39,15 +45,15 @@ Detected during codegen lowering via `HirType::size_of` when the computation is 
 
 ## ABI symbols
 
-| Symbol | Crate / file |
-|---|---|
-| `__axle_runtime_huge_alloc` | `axle_runtime::memory` |
-| `__axle_runtime_huge_calloc` | `axle_runtime::memory` |
-| `__axle_runtime_huge_free` | `axle_runtime::memory` |
+| Symbol | Runtime impl | `axle_common::abi::symbol` const |
+|---|---|---|
+| `__axle_runtime_huge_alloc` | `axle_runtime::memory` | `HUGE_ALLOC` |
+| `__axle_runtime_huge_calloc` | `axle_runtime::memory` | `HUGE_CALLOC` |
+| `__axle_runtime_huge_free` | `axle_runtime::memory` | none yet — no codegen call site |
 
-Declared in `axle_common::abi::symbol::*`. See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
+The two allocation symbols are declared in `axle_common::abi::symbol::*`; `__axle_runtime_huge_free` has no symbol const because codegen does not yet emit a paired free (see the free-path note above). See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
 
 ## See also
 
 - [`heap.md`](heap.md) — general heap path
-- [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — HirAllocBuilder dispatch
+- [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — `lower_alloc` / `AllocKind` dispatch

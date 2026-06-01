@@ -3,7 +3,7 @@
 // path must not leak or corrupt loop-carried state.
 fn boom(n : i32) : void throws RuntimeException {
     if (n >= 0) {
-        throw new RuntimeException()
+        throw RuntimeException("RuntimeException")
     }
 }
 
@@ -13,7 +13,7 @@ fn main() : i32 {
     while (i < 20) {
         try {
             boom(i)
-        } catch (RuntimeException e) {
+        } catch e : RuntimeException {
             caught = caught + 1;
         }
         i = i + 1;

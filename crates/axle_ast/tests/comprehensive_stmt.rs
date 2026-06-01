@@ -268,25 +268,6 @@ fn test_statement_for_of_destructure() {
 }
 
 #[test]
-fn test_statement_switch() {
-    let value = Expression::new(
-        ExpressionKind::Identifier("x".to_string()),
-        Span::new(8, 9),
-        NodeId::new(0),
-    );
-    let stmt = Statement::new(
-        StatementKind::Switch {
-            value,
-            cases: vec![],
-            default: None,
-        },
-        Span::new(0, 10),
-        NodeId::new(0),
-    );
-    assert!(matches!(stmt.kind, StatementKind::Switch { .. }));
-}
-
-#[test]
 fn test_statement_defer() {
     let inner = Statement::new(StatementKind::Break, Span::new(6, 11), NodeId::new(0));
     let stmt = Statement::new(
@@ -348,10 +329,10 @@ fn test_statement_super_call() {
 fn test_statement_try_catch() {
     let try_block = Block::empty(Span::new(4, 6));
     let catch_clause = CatchClause {
-        exception_type: AxleType::Named {
+        exception_types: vec![AxleType::Named {
             name: "Exception".to_string(),
             generic_args: vec![],
-        },
+        }],
         variable_name: "e".to_string(),
         body: Block::empty(Span::new(28, 30)),
         span: Span::new(8, 30),
@@ -360,6 +341,7 @@ fn test_statement_try_catch() {
         StatementKind::TryCatch {
             try_block,
             catches: vec![catch_clause],
+            finally_block: None,
         },
         Span::new(0, 30),
         NodeId::new(0),

@@ -14,6 +14,7 @@
 
 mod class;
 mod enum_decl;
+mod exception;
 mod impl_block;
 mod interface;
 mod struct_decl;
@@ -24,10 +25,21 @@ use crate::parser::Parser;
 use axle_ast::{DeclarationKind, Mutability, Visibility};
 use axle_lexer::Token;
 
+/// Parsed field modifiers: visibility + mutability + the `readonly`
+/// (sema-enforced) and `volatile` (parsed, not yet enforced) flags.
+/// A named struct rather than a positional bool tuple (CONV-015).
+pub(crate) struct FieldModifiers {
+    pub(crate) visibility: Visibility,
+    pub(crate) mutability: Mutability,
+    pub(crate) is_volatile: bool,
+    pub(crate) is_readonly: bool,
+}
+
 impl Parser {
-    /// Parse visibility + mutability + `volatile`/`final` modifiers on
-    /// a struct / class field.
-    pub(crate) fn parse_field_modifiers(&mut self) -> (Visibility, Mutability, bool) {
+    /// Parse the visibility + mutability + `readonly` / `volatile`
+    /// modifiers on a struct / class field. `readonly` and `volatile`
+    /// may appear in any order after the optional `const`.
+    pub(crate) fn parse_field_modifiers(&mut self) -> FieldModifiers {
         let visibility = if self.match_token(&Token::Public) {
             Visibility::Public
         } else if self.match_token(&Token::Private) {
@@ -43,13 +55,25 @@ impl Parser {
         } else {
             Mutability::Mutable
         };
-        let is_volatile = self.match_token(&Token::Volatile);
-        // Consume `final` modifier (immutability semantics handled in Phase 05+).
-        let _is_final = self.match_token(&Token::Final);
-        // `volatile` may also appear after `final`.
-        let is_volatile = is_volatile || self.match_token(&Token::Volatile);
 
-        (visibility, mutability, is_volatile)
+        let mut is_readonly = false;
+        let mut is_volatile = false;
+        loop {
+            if self.match_token(&Token::Readonly) {
+                is_readonly = true;
+            } else if self.match_token(&Token::Volatile) {
+                is_volatile = true;
+            } else {
+                break;
+            }
+        }
+
+        FieldModifiers {
+            visibility,
+            mutability,
+            is_volatile,
+            is_readonly,
+        }
     }
 
     /// Parse field separator (optional comma or semicolon between fields).
@@ -62,31 +86,25 @@ impl Parser {
         Ok(())
     }
 
-    /// Try to parse a method-shaped member (any of: `native fn`, `fn`,
-    /// `async [native] fn`, type-first `Type name(...)`, or
-    /// `async Type name(...)`). Returns `None` when the next tokens look
-    /// like a field — the caller is then responsible for parsing the
-    /// field. Errors if `async` was consumed but no method shape follows.
+    /// Try to parse a method-shaped member (`fn`, `native fn`, or
+    /// `async fn`). Returns `None` when the next tokens look like a
+    /// field — the caller is then responsible for parsing the field.
+    /// Errors if `async` was consumed but no method shape follows.
     pub(crate) fn try_parse_method(&mut self) -> Result<Option<DeclarationKind>, ParseError> {
         // Optional `static` modifier (class-level only). Consumed
         // here so the rest of the method-parsing path doesn't have
         // to thread the flag through every entry point.
         let is_static = self.match_token(&Token::Static);
 
-        if self.check(&Token::Native) || self.check(&Token::Fn) {
+        if self.check(&Token::Native) || self.check(&Token::Fn) || self.check(&Token::Inline) {
             return Ok(Some(
                 self.parse_fn_function_decl_with_static(false, is_static)?,
             ));
         }
         let is_async = self.match_token(&Token::Async);
-        if self.check(&Token::Native) || self.check(&Token::Fn) {
+        if self.check(&Token::Native) || self.check(&Token::Fn) || self.check(&Token::Inline) {
             return Ok(Some(
                 self.parse_fn_function_decl_with_static(is_async, is_static)?,
-            ));
-        }
-        if self.is_function_declaration() {
-            return Ok(Some(
-                self.parse_function_decl_with_static(is_async, is_static)?,
             ));
         }
         self.deny_async(is_async, "field")?;

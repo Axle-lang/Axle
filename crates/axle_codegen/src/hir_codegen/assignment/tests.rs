@@ -3,7 +3,7 @@
 //! drives `compile_hir_to_module` on a minimal `HirProgram`
 //! and inspects the produced IR.
 
-use super::super::compile_hir_to_module;
+use crate::hir_codegen::compile_hir_to_module;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId,
@@ -121,6 +121,16 @@ fn compound_add_assign_compiles() {
     let ctx = Context::create();
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    // F1 regression: the compound read must consume the slot's pending
+    // store rather than let the DSE erase it. The init `store i32 1`
+    // must survive, or `x += 2` reads uninitialised memory. A
+    // verify()-only assertion misses this — the IR stays well-formed.
+    assert!(
+        ir.contains("store i32 1"),
+        "init store must survive a compound read — IR was:\n{}",
+        ir
+    );
 }
 
 #[test]
@@ -187,6 +197,126 @@ fn assign_to_field_of_heap_pointer_compiles() {
     m.verify().unwrap();
 }
 
+/// `let p = Point{x:1,y:2}; p.x = 42; return p.x;` — a field write
+/// through a **by-value struct local** must mutate `p`'s own slot, not
+/// a discarded spill. The receiver must resolve to `p`'s own backing
+/// slot (value-type field semantics); were it lowered to a value and
+/// spilled into `lv.recv.tmp`, the store would hit a throwaway alloca
+/// and the write would be silently lost. Guard: the write-path spill
+/// temp must be absent. Runtime observability of the stored `42` is covered
+/// end-to-end by `tests/samples/compile_pass/structs/struct_field_write.axle`.
+#[test]
+fn field_write_through_value_struct_local_persists() {
+    use axle_hir::{HirField, HirFieldInit, HirTypeDef};
+    let mut hir = HirProgram::new();
+    let point_id = hir.add_type(HirTypeDef::Struct {
+        name: "Point".into(),
+        fields: vec![
+            HirField {
+                name: "x".into(),
+                ty: HirType::I32,
+                span: Span::dummy(),
+            },
+            HirField {
+                name: "y".into(),
+                ty: HirType::I32,
+                span: Span::dummy(),
+            },
+        ],
+        implements: vec![],
+        span: Span::dummy(),
+    });
+    let p = LocalId::new(0);
+    let local_p = || {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(point_id),
+            HirExprKind::Local(p),
+        )
+    };
+    let stmts = vec![
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local: p,
+                name: "p".into(),
+                ty: HirType::User(point_id),
+                init: Some(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::User(point_id),
+                    HirExprKind::StructInit(axle_hir::HirStructInit {
+                        ty: point_id,
+                        fields: vec![
+                            HirFieldInit {
+                                index: 0,
+                                value: int(1),
+                                span: Span::dummy(),
+                            },
+                            HirFieldInit {
+                                index: 1,
+                                value: int(2),
+                                span: Span::dummy(),
+                            },
+                        ],
+                        name_span: Span::dummy(),
+                    }),
+                )),
+                mutability: axle_common::Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                    target: HirLValue::Field {
+                        receiver: Box::new(local_p()),
+                        index: 0,
+                        origin: point_id,
+                    },
+                    value: Box::new(int(42)),
+                }),
+            )),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Field(axle_hir::HirFieldExpr {
+                    receiver: Box::new(local_p()),
+                    index: 0,
+                    origin: point_id,
+                    load_attrs: Default::default(),
+                }),
+            ))),
+            Span::dummy(),
+        ),
+    ];
+    let f = HirFunction {
+        name: "f".into(),
+        return_type: HirType::I32,
+        body: HirBlock::new(stmts, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    hir.push_function(f);
+    let ctx = Context::create();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    assert!(
+        !ir.contains("lv.recv.tmp"),
+        "field write through a value-struct local must target the local's own \
+         slot, not a discarded spill — IR was:\n{}",
+        ir,
+    );
+}
+
 #[test]
 fn post_inc_compiles() {
     // fn f() : i32 { let x : i32 = 0; x++; return x; }
@@ -236,6 +366,15 @@ fn post_inc_compiles() {
     let ctx = Context::create();
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    // F1 regression: `x++` must consume the slot's pending store. The
+    // init `store i32 0` must survive, or the increment reads
+    // uninitialised memory.
+    assert!(
+        ir.contains("store i32 0"),
+        "init store must survive a post-increment read — IR was:\n{}",
+        ir
+    );
 }
 
 /// `x = 7; let y = x;` in straight-line code must reuse the

@@ -10,11 +10,11 @@
 //! MVP we leave that list empty since block::convert doesn't
 //! currently track per-scope locals separately).
 
-use super::super::super::ctx::LowerCtx;
-use super::super::super::scope::{Symbol, SymbolKind};
-use super::super::super::stmt::block;
-use super::super::super::types::resolve_type;
-use super::super::convert_expression;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::scope::{Symbol, SymbolKind};
+use crate::hir_builder::stmt::block;
+use crate::hir_builder::types::resolve_type;
 use axle_ast::expression::{LambdaBody, LambdaParam};
 use axle_diagnostics::Span;
 use axle_hir::{

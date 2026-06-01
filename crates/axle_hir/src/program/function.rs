@@ -139,6 +139,11 @@ pub struct HirFunction {
     pub throws: Vec<HirType>,
     pub is_async: bool,
     pub is_native: bool,
+    /// `true` when the source declared `inline fn`. Read by
+    /// `inline_decision::decide` to escalate `inline_hint` to at least
+    /// `Hint`. A source fact (carried from the AST), not an analysis
+    /// output — defaults to `false`.
+    pub is_inline: bool,
     /// Locals introduced in the body, addressed by `LocalId`.
     pub locals: Vec<super::binding::HirLocal>,
     pub span: Span,
@@ -154,9 +159,8 @@ pub struct HirFunction {
     /// function. Populated by
     /// [`axle_sema::hir_builder::analysis::may_throw::compute`]
     /// alongside the program-wide [`super::HirProgram::may_throw`]
-    /// HashSet (the two are kept in lockstep so a future
-    /// migration off the HashSet can flip every reader without
-    /// re-running the analysis).
+    /// HashSet (the two are kept in lockstep so a reader can use
+    /// either representation without re-running the analysis).
     ///
     /// Defaults to `false` — a fresh `HirFunction` constructed
     /// before the analysis ran is conservatively non-throwing;
@@ -232,8 +236,7 @@ pub enum InlineHint {
     /// statements but isn't a single-return-leaf.
     Hint,
     /// `alwaysinline` — body is a single trivial expression, must
-    /// inline regardless of opt level (matches the legacy
-    /// `is_trivial` check that previously lived in codegen).
+    /// inline regardless of opt level (the `is_trivial` rule).
     Always,
 }
 

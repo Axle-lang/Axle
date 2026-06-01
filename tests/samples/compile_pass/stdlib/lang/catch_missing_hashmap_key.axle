@@ -14,7 +14,7 @@ fn main() : i32 {
     let caught : i32 = 0;
     try {
         let v : i64 = lookup(m, 999)
-    } catch (NoSuchElementException e) {
+    } catch e : NoSuchElementException {
         caught = 1;
     }
     if (caught != 1)            { return 1; }

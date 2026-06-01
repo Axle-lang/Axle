@@ -17,6 +17,9 @@
 //! - `AxleType::Error` silently becomes `HirType::Unit`: the parser
 //!   has already reported its syntactic issue.
 
+mod named_refs;
+mod names;
+
 use super::ctx::{IdTable, LowerCtx, SignatureTable};
 use crate::SemanticError;
 use axle_ast::AxleType;
@@ -25,6 +28,9 @@ use axle_hir::naming::{ASYNC_FUTURE_TYPE_NAME, FUTURE_TYPE_NAME, SHARED_TYPE_NAM
 #[cfg(test)]
 use axle_hir::TypeId;
 use axle_hir::{ArraySize, FunctionSig, HirType};
+use named_refs::collect_named_refs;
+use names::builtin_generic_wrapper;
+pub(crate) use names::parse_simd_vec_name;
 
 /// Resolve an `AxleType` into its `HirType` counterpart.
 ///
@@ -40,7 +46,7 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
     // collecting every `Named { name }` reference and synthesise
     // each from stdlib metadata before the read-only resolver
     // runs. Lets user code write `throws IOException` /
-    // `catch (ParseException e)` / `class MyErr extends Exception`
+    // `catch e : ParseException` / `class MyErr extends Exception`
     // without an explicit `use std::lang::Exception;` —
     // resolution stays driven by the metadata rather than a
     // hardcoded list. Cheap: `synthesize` early-returns when the
@@ -154,43 +160,6 @@ fn resolve_with_type_params(ctx: &mut LowerCtx, ty: &AxleType) -> Option<HirType
             })
         }
         _ => None,
-    }
-}
-
-/// Walk an `AxleType` tree and collect every `Named { name }` it
-/// contains (including nested in `Pointer` / `Array` / `Nullable` /
-/// `Range` / `Future` / `Tuple` / `Function` wrappers).
-fn collect_named_refs(ty: &AxleType, out: &mut Vec<String>) {
-    match ty {
-        AxleType::Named { name, generic_args } => {
-            out.push(name.clone());
-            for g in generic_args {
-                collect_named_refs(g, out);
-            }
-        }
-        AxleType::Pointer(Some(inner)) => collect_named_refs(inner, out),
-        AxleType::Pointer(None) => {}
-        AxleType::Nullable(inner)
-        | AxleType::Range(inner)
-        | AxleType::Future(inner)
-        | AxleType::AsyncFuture(inner) => collect_named_refs(inner, out),
-        AxleType::Array { element_type, .. } => collect_named_refs(element_type, out),
-        AxleType::Tuple(elems) => {
-            for e in elems {
-                collect_named_refs(e, out);
-            }
-        }
-        AxleType::Function {
-            params,
-            return_type,
-            ..
-        } => {
-            for p in params {
-                collect_named_refs(p, out);
-            }
-            collect_named_refs(return_type, out);
-        }
-        _ => {}
     }
 }
 
@@ -406,7 +375,17 @@ impl<'a> ResolveCtx<'a> {
             FUTURE_TYPE_NAME => HirType::Future(resolved_inner),
             ASYNC_FUTURE_TYPE_NAME => HirType::AsyncFuture(resolved_inner),
             SHARED_TYPE_NAME => HirType::HeapShared(resolved_inner),
-            _ => unreachable!("builtin_generic_wrapper returned Some for unknown name"),
+            // `builtin_generic_wrapper` only returns `Some` for the three
+            // names above; a fourth here means the two lists drifted.
+            // Surface it as an internal diagnostic and yield `Error`
+            // instead of aborting the process.
+            _ => {
+                self.errors
+                    .push(SemanticError::builtin_generic_wrapper_desync(
+                        name, self.span,
+                    ));
+                HirType::Error
+            }
         }
     }
 
@@ -425,54 +404,6 @@ impl<'a> ResolveCtx<'a> {
         } else {
             HirType::Unit
         }
-    }
-}
-
-/// Parse a SIMD vector type name (`<scalar>x<lanes>`) into its
-/// `HirType::Vec` shape. Returns `None` for any other name.
-///
-/// Recognised scalars: `i8`, `i16`, `i32`, `i64`, `f32`, `f64`.
-/// Total bit-width must be 64, 128, 256, or 512.
-pub(crate) fn parse_simd_vec_name(name: &str) -> Option<HirType> {
-    let (scalar_str, lanes_str) = name.rsplit_once('x')?;
-    let lanes: u32 = lanes_str.parse().ok()?;
-    if lanes == 0 {
-        return None;
-    }
-    let (elem, scalar_bits) = match scalar_str {
-        "i8" => (HirType::I8, 8u32),
-        "i16" => (HirType::I16, 16),
-        "i32" => (HirType::I32, 32),
-        "i64" => (HirType::I64, 64),
-        "f32" => (HirType::F32, 32),
-        "f64" => (HirType::F64, 64),
-        _ => return None,
-    };
-    let total_bits = scalar_bits.checked_mul(lanes)?;
-    if !matches!(total_bits, 64 | 128 | 256 | 512) {
-        return None;
-    }
-    Some(HirType::Vec {
-        elem: Box::new(elem),
-        lanes,
-    })
-}
-
-/// If `name<generic_args>` spells a builtin single-arg generic
-/// wrapper (`Future<T>`, `AsyncFuture<T>`), return a reference to
-/// the inner type argument. Returns `None` for user types or
-/// malformed arities.
-fn builtin_generic_wrapper<'a>(
-    name: &str,
-    generic_args: &'a [axle_ast::types::AxleType],
-) -> Option<&'a axle_ast::types::AxleType> {
-    match (name, generic_args) {
-        (n, [inner])
-            if n == FUTURE_TYPE_NAME || n == ASYNC_FUTURE_TYPE_NAME || n == SHARED_TYPE_NAME =>
-        {
-            Some(inner)
-        }
-        _ => None,
     }
 }
 

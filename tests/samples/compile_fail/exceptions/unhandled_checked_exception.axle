@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0005
+// Calling a function that throws a checked exception (`IOException`)
+// without catching it or re-declaring `throws` on the caller lets the
+// checked exception escape unhandled.
+
+fn read_it() : void throws IOException {
+    throw IOException("IOException")
+}
+
+fn main() : i32 {
+    read_it();
+    return 0;
+}

@@ -49,12 +49,19 @@ impl Parser {
             // Memory-qualifier keywords are also legal identifiers in
             // expression position (e.g. fields named `ptr`, `shared`).
             Token::Ptr | Token::Shared | Token::Volatile => {
-                let name = match self.peek() {
-                    Token::Ptr => "ptr",
-                    Token::Shared => "shared",
-                    Token::Volatile => "volatile",
-                    _ => unreachable!(),
-                };
+                let name =
+                    match self.peek() {
+                        Token::Ptr => "ptr",
+                        Token::Shared => "shared",
+                        Token::Volatile => "volatile",
+                        // The enclosing arm only matches these three keyword
+                        // tokens; any other token here is an internal parser
+                        // desync, surfaced as an error rather than a panic.
+                        _ => return Err(ParseError::new(
+                            "internal: memory-qualifier keyword expected in expression position",
+                            start,
+                        )),
+                    };
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::Identifier(name.to_string()), start))
             }

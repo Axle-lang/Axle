@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0021
+// The dead-code check runs on every block's statement list, not just
+// the function's top level. Here the `return` and the statement after
+// it live in the same inner block (the then-branch of the `if`), so
+// the trailing `let` can never execute and must be flagged.
+fn compute(x : i32) : i32 {
+    if (x > 0) {
+        return x;
+        let dead : i32 = x + 1;        // unreachable: same block, after return
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    return compute(5);
+}

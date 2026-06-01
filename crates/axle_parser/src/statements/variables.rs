@@ -20,7 +20,7 @@ pub(crate) struct VariableModifiers {
 
 impl Parser {
     /// Parse variable modifiers: const, shared, volatile keywords.
-    /// Note: atomic is no longer a keyword; atomic<T> is a type wrapper instead.
+    /// Note: atomic is not a keyword; atomic<T> is a type wrapper.
     pub(crate) fn parse_variable_modifiers(&mut self) -> VariableModifiers {
         let is_const = self.match_token(&Token::Const);
         let is_shared = self.match_token(&Token::Shared);

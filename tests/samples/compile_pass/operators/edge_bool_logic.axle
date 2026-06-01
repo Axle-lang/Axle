@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// Boolean `&&` / `||` / `!` truth tables plus comparison results fed
+// into them, all side-effect free and traced by hand.
+//
+//  true  && false = false
+//  true  || false = true
+//  !(3 > 5)       = true
+//  (2 < 3) && (3 < 4) = true   (comparison chain via &&)
+//  (5 < 3) || (4 == 4) = true
+//  (1 == 2) || (2 == 3) = false
+//
+// exit codes 101..106 below.
+
+fn main() : i32 {
+    let a : boolean = true && false;
+    if (a) { exit(101); }
+
+    let b : boolean = true || false;
+    if (!b) { exit(102); }
+
+    let c : boolean = !(3 > 5);
+    if (!c) { exit(103); }
+
+    let d : boolean = (2 < 3) && (3 < 4);
+    if (!d) { exit(104); }
+
+    let e : boolean = (5 < 3) || (4 == 4);
+    if (!e) { exit(105); }
+
+    let f : boolean = (1 == 2) || (2 == 3);
+    if (f) { exit(106); }
+
+    return 0;
+}

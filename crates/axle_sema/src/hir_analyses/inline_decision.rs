@@ -1,12 +1,9 @@
 //! Stamp `HirFunction::inline_hint` for every function.
 //!
-//! The rule was previously open-coded in
-//! `axle_codegen::hir_codegen::optimization::inline_hint::is_trivial`:
-//! a function qualifies for `alwaysinline` iff its body is a single
-//! `return <leaf-or-arith-tree>;`. The function-shape test is a
-//! sema-level decision; codegen should just read the stamp.
-//!
-//! "codegen reads, sema decides".
+//! The function-shape test is a sema-level decision ("codegen reads,
+//! sema decides"): a function qualifies for `alwaysinline` iff its
+//! body is a single `return <leaf-or-arith-tree>;`. Codegen reads the
+//! stamp rather than inspecting the body.
 //!
 //! The accepted shapes — all "small wrapper" patterns whose inline
 //! cost is trivially smaller than the `call` overhead they replace:
@@ -53,8 +50,9 @@ pub(crate) fn run(program: &mut HirProgram) {
 ///     module header (single-return-leaf, thin wrapper, branch-then-
 ///     return).
 ///   - `Hint`: bodies with ≤ `INLINE_HINT_STMT_THRESHOLD` top-level
-///     statements that don't qualify for `Always` — codegen used
-///     to compute this itself in `optimization::attrs::fn_attrs`.
+///     statements that don't qualify for `Always`, OR any function the
+///     source marked `inline fn` (an explicit user request escalates to
+///     at least `Hint`).
 ///   - `None`: anything larger.
 pub(super) fn decide(f: &HirFunction) -> InlineHint {
     if f.is_native || f.is_async {
@@ -63,7 +61,9 @@ pub(super) fn decide(f: &HirFunction) -> InlineHint {
     if is_trivial(f) {
         return InlineHint::Always;
     }
-    if body_stmt_count(&f.body) <= INLINE_HINT_STMT_THRESHOLD {
+    // A user `inline fn` escalates to at least `Hint` regardless of
+    // body size; absent the keyword, the size heuristic decides.
+    if f.is_inline || body_stmt_count(&f.body) <= INLINE_HINT_STMT_THRESHOLD {
         return InlineHint::Hint;
     }
     InlineHint::None
@@ -177,5 +177,51 @@ fn single_return_expr(body: &HirBlock) -> Option<&HirExpr> {
             ..
         } => Some(expr),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+
+    /// A body with more statements than `INLINE_HINT_STMT_THRESHOLD`, so
+    /// the size heuristic alone yields `None` (isolating the `is_inline`
+    /// escalation).
+    fn large_body() -> HirBlock {
+        let stmts = (0..(INLINE_HINT_STMT_THRESHOLD + 3))
+            .map(|_| HirStmt::new(HirStmtKind::Break, Span::dummy()))
+            .collect();
+        HirBlock::new(stmts, Span::dummy())
+    }
+
+    #[test]
+    fn test_decide_inline_keyword_escalates_large_body_to_hint() {
+        let f = HirFunction {
+            body: large_body(),
+            is_inline: true,
+            ..Default::default()
+        };
+        assert_eq!(decide(&f), InlineHint::Hint);
+    }
+
+    #[test]
+    fn test_decide_large_body_without_inline_is_none() {
+        let f = HirFunction {
+            body: large_body(),
+            ..Default::default()
+        };
+        assert_eq!(decide(&f), InlineHint::None);
+    }
+
+    #[test]
+    fn test_decide_native_inline_stays_none() {
+        let f = HirFunction {
+            body: large_body(),
+            is_inline: true,
+            is_native: true,
+            ..Default::default()
+        };
+        assert_eq!(decide(&f), InlineHint::None);
     }
 }

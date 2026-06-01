@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// `continue` in both the outer and inner loops, accumulating a sum
+// over a nested range. The inner continue skips one inner iteration
+// per pass; the outer continue skips a whole inner sweep.
+//
+// Trace:
+//   outer i: 0..4
+//     if i == 2 -> outer continue (skip the whole inner loop for i=2)
+//     inner j: 0..4
+//       if j == 1 -> inner continue (skip adding for j=1)
+//       sum += i * 10 + j
+//
+//   i=0: j in {0,2,3} -> (0+0)+(0+2)+(0+3)          = 5
+//   i=1: j in {0,2,3} -> (10+0)+(10+2)+(10+3)       = 35
+//   i=2: skipped entirely                            = 0
+//   i=3: j in {0,2,3} -> (30+0)+(30+2)+(30+3)       = 95
+//   total = 5 + 35 + 0 + 95 = 135
+//
+// exit codes:
+//  101 — sum wrong
+//  102 — inner-visit count wrong
+
+fn main() : i32 {
+    let sum : i32 = 0;
+    let inner_visits : i32 = 0;
+    for (i of 0..4) {
+        if (i == 2) { continue; }           // outer continue
+        for (j of 0..4) {
+            if (j == 1) { continue; }       // inner continue
+            inner_visits = inner_visits + 1;
+            sum = sum + i * 10 + j;
+        }
+    }
+    // 3 outer passes (i != 2) * 3 inner visits (j != 1) = 9
+    if (sum != 135)         { exit(101); }
+    if (inner_visits != 9)  { exit(102); }
+    return 0;
+}

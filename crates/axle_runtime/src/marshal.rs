@@ -70,7 +70,7 @@ impl AxleString {
     pub fn from_rust(s: String) -> Self {
         if s.contains('\0') {
             raise(
-                axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_ARGUMENT,
+                axle_common::lang::exception_name::ILLEGAL_ARGUMENT,
                 "AxleString: interior NUL byte not permitted",
             );
             return Self::empty();
@@ -88,7 +88,7 @@ impl AxleString {
                 // route through `IllegalStateException` until a dedicated
                 // `OutOfMemoryError` class lands in `std/lang`.
                 raise(
-                    axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+                    axle_common::lang::exception_name::ILLEGAL_STATE,
                     "AxleString: out of memory",
                 );
                 return Self {
@@ -198,65 +198,44 @@ impl AxleException {
         Self
     }
 
-    /// Variant of [`AxleException::raise`] that also carries an
-    /// integer `code` into the Exception payload's `code` field
-    /// (`e.code` in user catch blocks). Use from stdlib sites with
-    /// a meaningful error code (errno, parse offset, status).
-    pub fn raise_with_code(kind: &str, code: i32, message: &str) -> Self {
-        raise_with_code(kind, code, message);
-        Self
-    }
-
     /// Build a generic `std/io::IOException`.
     pub fn io_exception(msg: &str) -> Self {
-        raise(
-            axle_hir::stdlib_metadata::exception_class_name::IO_EXCEPTION,
-            msg,
-        );
+        raise(axle_common::lang::exception_name::IO_EXCEPTION, msg);
         Self
     }
 
     /// Build a `std/io::ParseException`.
     pub fn parse_exception(msg: &str) -> Self {
-        raise(
-            axle_hir::stdlib_metadata::exception_class_name::PARSE_EXCEPTION,
-            msg,
-        );
+        raise(axle_common::lang::exception_name::PARSE_EXCEPTION, msg);
         Self
     }
 
     /// Build a `std/lang::NoSuchElementException`.
     pub fn no_such_element(msg: &str) -> Self {
-        raise(
-            axle_hir::stdlib_metadata::exception_class_name::NO_SUCH_ELEMENT,
-            msg,
-        );
+        raise(axle_common::lang::exception_name::NO_SUCH_ELEMENT, msg);
         Self
     }
 
     /// Build a `std/lang::IndexOutOfBoundsException`.
     pub fn index_out_of_bounds(msg: &str) -> Self {
-        raise(
-            axle_hir::stdlib_metadata::exception_class_name::INDEX_OUT_OF_BOUNDS,
-            msg,
-        );
+        raise(axle_common::lang::exception_name::INDEX_OUT_OF_BOUNDS, msg);
         Self
     }
 
     /// Build a `std/io::FileNotFoundException` preformatted with the path.
     pub fn file_not_found(path: &str) -> Self {
         raise(
-            axle_hir::stdlib_metadata::exception_class_name::FILE_NOT_FOUND,
+            axle_common::lang::exception_name::FILE_NOT_FOUND,
             &format!("File not found: {}", path),
         );
         Self
     }
 
-    /// Most recent `(class, code, message)` triple raised on this
-    /// thread, or `None` if no exception has been raised since the
-    /// last [`AxleException::reset_last_raised`]. Test-only readback
-    /// — the production path is `axle_native_throw`.
-    pub fn last_raised() -> Option<(String, i32, String)> {
+    /// Most recent `(class, message)` pair raised on this thread, or
+    /// `None` if no exception has been raised since the last
+    /// [`AxleException::reset_last_raised`]. Test-only readback — the
+    /// production path is `axle_native_throw`.
+    pub fn last_raised() -> Option<(String, String)> {
         last_raised::with(|s| s.clone())
     }
 
@@ -275,14 +254,14 @@ mod last_raised {
     use std::cell::RefCell;
 
     thread_local! {
-        static SLOT: RefCell<Option<(String, i32, String)>> = const { RefCell::new(None) };
+        static SLOT: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
     }
 
-    pub fn with<R>(f: impl FnOnce(&Option<(String, i32, String)>) -> R) -> R {
+    pub fn with<R>(f: impl FnOnce(&Option<(String, String)>) -> R) -> R {
         SLOT.with(|s| f(&s.borrow()))
     }
 
-    pub fn set(v: Option<(String, i32, String)>) {
+    pub fn set(v: Option<(String, String)>) {
         SLOT.with(|s| *s.borrow_mut() = v);
     }
 }
@@ -297,22 +276,12 @@ mod last_raised {
 /// the thread-local exception slot so the next `axle_has_exception`
 /// poll fires the catch dispatch.
 pub fn raise(class: &str, message: &str) {
-    raise_with_code(class, 0, message);
-}
-
-/// Variant of [`raise`] that also carries an integer `code` into
-/// the Exception payload's `code` field (`e.code` in user catch
-/// blocks). Use this from stdlib sites where the error has a
-/// meaningful integer channel — errno-mapped I/O failures, parse
-/// offsets, HTTP status codes — and let [`raise`] continue to
-/// default the code to 0 for the rest.
-pub fn raise_with_code(class: &str, code: i32, message: &str) {
     // Test-only mirror — production callers only observe the throw via
     // `axle_native_throw`. Allocating two `String`s for every release-mode
     // raise is gratuitous, gate it on `cfg(test)` (this crate's own tests)
     // or the `test-mirror` feature (downstream crates' tests, e.g. axle_stdlib).
     #[cfg(any(test, feature = "test-mirror"))]
-    last_raised::set(Some((class.to_string(), code, message.to_string())));
+    last_raised::set(Some((class.to_string(), message.to_string())));
     // `unwrap_or_default()` (not `expect`) — a panic here would
     // unwind across the `extern "C"` boundary (UB).
     let class_c = CString::new(class).unwrap_or_default();
@@ -321,7 +290,7 @@ pub fn raise_with_code(class: &str, code: i32, message: &str) {
     // that outlive the call; `axle_native_throw` reads NUL-terminated
     // bytes and does not retain the buffers.
     unsafe {
-        crate::exception::axle_native_throw(class_c.as_ptr(), msg_c.as_ptr(), code);
+        crate::exception::axle_native_throw(class_c.as_ptr(), msg_c.as_ptr());
     }
 }
 
@@ -349,7 +318,7 @@ mod tests {
 
     #[test]
     fn axle_string_rejects_interior_nul() {
-        // Interior NULs are no longer silently stripped — they raise
+        // Interior NULs are not silently stripped — they raise
         // IllegalArgumentException and return an empty string so
         // callers always get a valid (if empty) AxleString back.
         let s = AxleString::from_rust("a\0b".to_string());
@@ -362,7 +331,7 @@ mod tests {
         assert!(
             raised
                 .as_ref()
-                .map(|(c, _, _)| c.contains("IllegalArgumentException"))
+                .map(|(c, _)| c.contains("IllegalArgumentException"))
                 .unwrap_or(false),
             "expected IllegalArgumentException, got {:?}",
             raised
@@ -392,13 +361,12 @@ mod tests {
     }
 
     #[test]
-    fn raise_with_code_round_trips_through_last_raised() {
+    fn raise_round_trips_through_last_raised() {
         AxleException::reset_last_raised();
-        let _ = AxleException::raise_with_code("MyError", 17, "bad input");
+        let _ = AxleException::raise("MyError", "bad input");
         let raised = AxleException::last_raised().expect("expected throw");
         assert_eq!(raised.0, "MyError");
-        assert_eq!(raised.1, 17);
-        assert_eq!(raised.2, "bad input");
+        assert_eq!(raised.1, "bad input");
         AxleException::reset_last_raised();
     }
 

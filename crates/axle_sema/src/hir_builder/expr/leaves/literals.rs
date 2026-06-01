@@ -4,7 +4,8 @@
 //! `HirType`. No scope or context lookups needed; the shape is determined
 //! entirely by the literal value.
 
-use super::super::super::ctx::LowerCtx;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::int_eval::limits;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
@@ -24,14 +25,14 @@ pub(crate) fn int_literal_with_target(
     span: Span,
 ) -> HirExpr {
     let ty = match target {
-        Some(t) if is_sized_int(t) => t.clone(),
+        Some(t) if t.is_integer() => t.clone(),
         _ if value > i32::MAX as i64 || value < i32::MIN as i64 => HirType::I64,
         _ => HirType::I32,
     };
     // When the target is a sized int, reject values that don't fit
     // so users get a sema diagnostic with a span. Without this, a
     // `let x : i8 = 1000;` would silently truncate at codegen time.
-    if let Some(range) = crate::hir_builder::int_eval::limits::signed_range_of(&ty) {
+    if let Some(range) = limits::signed_range_of(&ty) {
         if value < range.0 || value > range.1 {
             ctx.err(crate::error::SemanticError::int_literal_out_of_range(
                 value, &ty, range, span,
@@ -46,10 +47,6 @@ pub(crate) fn int_literal_with_target(
 /// [`int_literal_with_target`] directly.
 pub(crate) fn int_literal(ctx: &mut LowerCtx, value: i64, span: Span) -> HirExpr {
     int_literal_with_target(ctx, value, None, span)
-}
-
-fn is_sized_int(t: &HirType) -> bool {
-    matches!(t, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
 }
 
 pub(crate) fn float_literal(ctx: &mut LowerCtx, value: f64, span: Span) -> HirExpr {

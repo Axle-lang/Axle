@@ -1,12 +1,7 @@
 // EXPECTED_EXIT: 99
-// Regression test for BUG-CG-26.
-//
-// `arr[i] = value` used to crash `axle build` with SIGSEGV because
-// `assignment::index_lvalue_ptr` tried a `[0, i]` GEP and fell back
-// to `[i]` via `or_else` on malformed LLVM — independent of the
-// receiver shape. `mem::index` (the read side) already dispatched
-// correctly via `peel_to_array`. The two paths now share
-// `mem::compute_index_gep` so write mirrors read.
+// `arr[i] = value` writes through the same index-GEP path as the read
+// side: `assignment::index_lvalue_ptr` and `mem::index` both go through
+// `mem::compute_index_gep`, so the write mirrors the read.
 
 fn main() : i32 {
     let arr = [10, 20, 30];

@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 11
+// `finally` runs on normal try-body completion (try-with-finally, no
+// catch clause). `x = 1` in the try, then `finally` adds 10, then
+// `return x` reads the mutated value after the construct → 11.
+fn main() : i32 {
+    let x : i32 = 0;
+    try {
+        x = 1;
+    } finally {
+        x = x + 10;
+    }
+    return x;
+}

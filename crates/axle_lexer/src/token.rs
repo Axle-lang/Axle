@@ -24,6 +24,8 @@ pub enum Token {
     Enum,
     #[token("type")]
     TypeAlias,
+    #[token("exception")]
+    Exception,
 
     // === KEYWORDS: CONTROL FLOW ===
     #[token("if")]
@@ -36,12 +38,6 @@ pub enum Token {
     While,
     #[token("do")]
     Do,
-    #[token("switch")]
-    Switch,
-    #[token("case")]
-    Case,
-    #[token("default")]
-    Default,
     #[token("match")]
     Match,
     #[token("break")]
@@ -124,8 +120,8 @@ pub enum Token {
     Shared,
     #[token("volatile")]
     Volatile,
-    #[token("final")]
-    Final,
+    #[token("readonly")]
+    Readonly,
     #[token("synchronized")]
     Synchronized,
 
@@ -205,8 +201,6 @@ pub enum Token {
     SafeNav,
     #[token("=>")]
     FatArrow,
-    #[token("->")]
-    Arrow,
     #[token("@")]
     At,
 
@@ -352,7 +346,7 @@ pub mod kw {
     pub const SHARED: &str = "shared";
     pub const VOLATILE: &str = "volatile";
     pub const UNSAFE: &str = "unsafe";
-    pub const FINAL: &str = "final";
+    pub const READONLY: &str = "readonly";
 }
 
 impl std::fmt::Display for Token {

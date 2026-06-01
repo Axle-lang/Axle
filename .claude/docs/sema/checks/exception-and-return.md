@@ -2,13 +2,24 @@
 
 ## `exception_check.rs` — E0005
 
-Walks expressions that throw. If checked exception (`IOException`, `ParseException`, `InterruptedException`, `TimeoutException`), checks it's:
-- In a `try { } catch (...)` matching the class (or ancestor)
-- Or in a fn whose `throws` clause lists the class
+A `HirVisit` walk. For each call whose callee declares `throws X`
+(`HirCallTarget::Function`, `Method`, or `Constructor`), it verifies the
+call is either:
+- Inside a `try { } catch e : X { }` whose catch clause covers `X` (the class or an ancestor), or
+- Inside a function whose own `throws` clause lists `X`.
+
+Otherwise it reports **E0005**. `Builtin`, `Lambda`, and `Import` targets
+carry no checked-throws clause, so they are not gated.
+
+A `finally` block is walked **after** the enclosing try's catch frame
+is popped: the finally runs outside the protected region, so a checked
+`throw` (or a call to a `throws` callee) inside it must be covered by an
+**outer** catch or the function's own `throws` clause — otherwise it is
+**E0005**, exactly as if it sat after the whole `try`/`catch`.
 
 ```axle
 fn readFile(path : string) : string {
-    return open(path).read();   // E0005: open() throws IOException
+    return open(path).read();   // E0005: open() declares throws IOException
 }
 
 fn readFile(path : string) : string throws IOException {
@@ -16,10 +27,16 @@ fn readFile(path : string) : string throws IOException {
 }
 ```
 
-`RuntimeException` and descendants (unchecked) propagate silently.
-
-### Refinement status
-Today sema accepts any `throw e` deriving from `Exception` without distinguishing checked/unchecked. Tracking in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md) §5.4.
+### Checked vs unchecked
+A bare `throw e` is gated only when `e`'s class (or any ancestor on its
+`extends` chain) is a **checked** exception — the `IOException` /
+`ParseException` / `InterruptedException` families listed in
+`axle_hir::naming::CHECKED_EXCEPTION_NAMES`. The `RuntimeException` and
+`Error` families are unchecked and propagate without a `throws` clause
+or `catch`. Coverage is **polymorphic**: catching (or declaring
+`throws`) a parent covers every descendant, because the check walks the
+thrown class's `base` chain and matches any name in the active catch
+frames or the function's own `throws` set.
 
 ## `return_type.rs` — E0001 return compat
 

@@ -7,6 +7,47 @@ use crate::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
 use crate::program::{HirFunction, HirLambda, HirTypeDef};
 use axle_diagnostics::Span;
 
+/// Detachable minter of fresh [`HirNodeId`]s for Phase-2 passes that
+/// introduce nodes after AST→HIR lowering (inline, refcount-inc /
+/// drop insertion, loop rewriting). Obtained from
+/// [`HirProgram::take_node_id_allocator`] and handed back with
+/// [`HirProgram::restore_node_id_allocator`]. `fresh` is the only
+/// place the high-water mark advances, so the increment cannot be
+/// forgotten — the failure mode of the open-coded `*cursor += 1`
+/// pattern it replaces (a dropped bump silently re-issues an id,
+/// colliding two distinct nodes).
+///
+/// [`HirNodeId`]: crate::HirNodeId
+#[derive(Debug)]
+pub struct NodeIdAllocator {
+    next: u32,
+}
+
+impl NodeIdAllocator {
+    /// Seed an allocator at `next`. Prefer
+    /// [`HirProgram::take_node_id_allocator`] when the seed is the
+    /// program's high-water mark; this constructor exists for the
+    /// lowering phase, whose counter lives on `LowerCtx` rather than
+    /// on the (not-yet-published) `HirProgram`.
+    pub fn new(next: u32) -> Self {
+        Self { next }
+    }
+
+    /// Mint a fresh id and advance the high-water mark.
+    pub fn fresh(&mut self) -> crate::HirNodeId {
+        let id = crate::HirNodeId::new(self.next);
+        self.next += 1;
+        id
+    }
+
+    /// The next id value that would be handed out — i.e. the current
+    /// high-water mark. Used by callers that must sync a second
+    /// counter (the lowering-phase `LowerCtx`) after the walk.
+    pub fn high_water(&self) -> u32 {
+        self.next
+    }
+}
+
 impl HirProgram {
     /// Look up a function by id. Panics on out-of-range ids because
     /// ids are always minted from the program itself.
@@ -58,6 +99,29 @@ impl HirProgram {
         let id = crate::HirNodeId::new(self.next_node_id);
         self.next_node_id += 1;
         id
+    }
+
+    /// Detach a [`NodeIdAllocator`] seeded at the program's current
+    /// high-water mark. A Phase-2 pass that mints nodes while holding
+    /// `&mut self.functions` cannot call [`Self::alloc_node_id`]
+    /// (it would need a second `&mut self`); it takes the allocator,
+    /// threads it through its walk, then hands it back via
+    /// [`Self::restore_node_id_allocator`]. The allocator's `fresh`
+    /// is the single mint point, so the `+= 1` can never be dropped.
+    ///
+    /// While the allocator is held, `self.next_node_id` is stale — the
+    /// caller must not also call [`Self::alloc_node_id`] until it is
+    /// restored. The borrow checker enforces this for the usual caller
+    /// (which holds `&mut self.functions` across the walk, blocking any
+    /// concurrent `&mut self`).
+    pub fn take_node_id_allocator(&mut self) -> NodeIdAllocator {
+        NodeIdAllocator::new(self.next_node_id)
+    }
+
+    /// Re-attach an allocator detached by [`Self::take_node_id_allocator`],
+    /// writing its high-water mark back onto the program.
+    pub fn restore_node_id_allocator(&mut self, alloc: NodeIdAllocator) {
+        self.next_node_id = alloc.high_water();
     }
 
     /// Return the direct base-class `TypeId` of a class type, if any.
@@ -132,5 +196,169 @@ impl HirProgram {
             let bytes = f.name.as_bytes();
             bytes[start] == sep_byte && &f.name[start + 1..] == method_name
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::program::HirFunction;
+    use crate::stmt::HirBlock;
+    use crate::ty::HirType;
+    use axle_diagnostics::Span;
+
+    // ── NodeIdAllocator ─────────────────────────────────────────────
+
+    #[test]
+    fn test_node_id_allocator_fresh_advances_high_water() {
+        let mut a = NodeIdAllocator::new(0);
+        assert_eq!(a.high_water(), 0);
+        let first = a.fresh();
+        let second = a.fresh();
+        assert_eq!(first, crate::HirNodeId::new(0));
+        assert_eq!(second, crate::HirNodeId::new(1));
+        assert_ne!(first, second, "every mint is unique");
+        assert_eq!(a.high_water(), 2, "high-water tracks the count minted");
+    }
+
+    #[test]
+    fn test_node_id_allocator_seeds_at_given_mark() {
+        let mut a = NodeIdAllocator::new(42);
+        assert_eq!(a.high_water(), 42);
+        assert_eq!(a.fresh(), crate::HirNodeId::new(42));
+        assert_eq!(a.high_water(), 43);
+    }
+
+    #[test]
+    fn test_take_restore_node_id_allocator_round_trips_high_water() {
+        let mut p = HirProgram::new();
+        let before = p.alloc_node_id();
+        let mut alloc = p.take_node_id_allocator();
+        let minted = alloc.fresh();
+        assert_ne!(before, minted);
+        p.restore_node_id_allocator(alloc);
+        // The next program-minted id must continue past the detached
+        // allocator's high-water, never re-issue `minted`.
+        let after = p.alloc_node_id();
+        assert_ne!(after, minted, "restore advanced the program counter");
+    }
+
+    // ── HirProgram query helpers ────────────────────────────────────
+
+    /// Build a program: free fn `main`, method fn `Shape.area`, class
+    /// `Shape` (root, one method), class `Circle extends Shape`, and an
+    /// alias — enough to exercise every query branch.
+    fn fixture() -> (HirProgram, FunctionId, FunctionId, TypeId, TypeId, TypeId) {
+        let mut p = HirProgram::new();
+        let main_fid = p.push_function(HirFunction {
+            name: "main".into(),
+            body: HirBlock::empty(Span::dummy()),
+            ..Default::default()
+        });
+        let area_fid = p.push_function(HirFunction {
+            name: format!("Shape{}area", crate::naming::LLVM_SEP),
+            body: HirBlock::empty(Span::dummy()),
+            ..Default::default()
+        });
+        let shape = p.push_type(HirTypeDef::Class {
+            name: "Shape".into(),
+            is_abstract: false,
+            base: None,
+            interfaces: Vec::new(),
+            fields: Vec::new(),
+            methods: vec![area_fid],
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+        });
+        let circle = p.push_type(HirTypeDef::Class {
+            name: "Circle".into(),
+            is_abstract: false,
+            base: Some(shape),
+            interfaces: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+        });
+        let alias = p.push_type(HirTypeDef::Alias {
+            name: "Int".into(),
+            target: HirType::I32,
+            span: Span::dummy(),
+        });
+        (p, main_fid, area_fid, shape, circle, alias)
+    }
+
+    #[test]
+    fn test_function_returns_named_function() {
+        let (p, main_fid, area_fid, ..) = fixture();
+        assert_eq!(p.function(main_fid).name, "main");
+        assert!(p.function(area_fid).name.ends_with("area"));
+    }
+
+    #[test]
+    fn test_may_throw_for_defaults_false_without_analysis() {
+        let (p, main_fid, ..) = fixture();
+        assert!(
+            !p.may_throw_for(main_fid),
+            "an empty may_throw set means analysis has not run — conservative false"
+        );
+    }
+
+    #[test]
+    fn test_class_base_resolves_parent_and_none_for_root_and_non_class() {
+        let (p, _, _, shape, circle, alias) = fixture();
+        assert_eq!(p.class_base(circle), Some(shape), "Circle extends Shape");
+        assert_eq!(p.class_base(shape), None, "root class has no base");
+        assert_eq!(p.class_base(alias), None, "alias is not a class");
+    }
+
+    #[test]
+    fn test_type_def_span_some_for_class_and_alias() {
+        let (p, _, _, shape, _, alias) = fixture();
+        assert!(p.type_def_span(shape).is_some());
+        assert!(p.type_def_span(alias).is_some());
+        assert!(
+            p.type_def_span(TypeId::new(999)).is_none(),
+            "out-of-range id yields None, not a panic"
+        );
+    }
+
+    #[test]
+    fn test_resolve_method_in_range_and_rejects_oob_and_non_class() {
+        let (p, _, area_fid, shape, _, alias) = fixture();
+        let m = p.resolve_method(shape, MethodId::new(0));
+        assert_eq!(
+            m.map(|f| f.name.as_str()),
+            Some(p.function(area_fid).name.as_str())
+        );
+        assert!(
+            p.resolve_method(shape, MethodId::new(5)).is_none(),
+            "method index past the methods vec is None"
+        );
+        assert!(
+            p.resolve_method(alias, MethodId::new(0)).is_none(),
+            "non-class type has no methods"
+        );
+    }
+
+    #[test]
+    fn test_method_fn_id_matches_suffix_and_rejects_unknown() {
+        let (p, _, area_fid, shape, _, alias) = fixture();
+        assert_eq!(p.method_fn_id(shape, "area"), Some(area_fid));
+        assert_eq!(
+            p.method_fn_id(shape, "perimeter"),
+            None,
+            "no method with that name"
+        );
+        assert_eq!(
+            p.method_fn_id(shape, "rea"),
+            None,
+            "a partial suffix must not match — the separator byte guards it"
+        );
+        assert_eq!(p.method_fn_id(alias, "area"), None, "non-class yields None");
     }
 }

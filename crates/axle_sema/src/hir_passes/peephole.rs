@@ -53,7 +53,7 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
         try_rewrite_bool_pattern(expr);
         return;
     }
-    if !is_integer_ty(&expr.ty) {
+    if !expr.ty.is_integer() {
         return;
     }
     match &expr.kind {
@@ -72,7 +72,7 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
                 // x - x → 0  (when `x` is a pure leaf — otherwise the
                 // shared subtree may have a side effect we'd evaluate
                 // zero or two times instead of once)
-                ArithOp::Sub if same_pure_leaf(&ab.lhs, &ab.rhs) => {
+                ArithOp::Sub if ab.lhs.same_pure_leaf(&ab.rhs) => {
                     expr.kind = HirExprKind::IntLiteral(0);
                 }
                 // x * 1 / 1 * x → x
@@ -107,11 +107,11 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
                 // x << 0 / x >> 0 → x  (shifts by 0 are identity)
                 BitOp::Shl | BitOp::Shr if rhs_zero => *expr = (*bb.lhs).clone(),
                 // x ^ x → 0  (when `x` is a pure leaf)
-                BitOp::Xor if same_pure_leaf(&bb.lhs, &bb.rhs) => {
+                BitOp::Xor if bb.lhs.same_pure_leaf(&bb.rhs) => {
                     expr.kind = HirExprKind::IntLiteral(0);
                 }
                 // x & x → x , x | x → x  (idem)
-                BitOp::And | BitOp::Or if same_pure_leaf(&bb.lhs, &bb.rhs) => {
+                BitOp::And | BitOp::Or if bb.lhs.same_pure_leaf(&bb.rhs) => {
                     *expr = (*bb.lhs).clone();
                 }
                 _ => {}
@@ -155,7 +155,7 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
                 }
             }
         }
-        HirExprKind::CmpBinary(cb) if same_pure_leaf(&cb.lhs, &cb.rhs) => match cb.op {
+        HirExprKind::CmpBinary(cb) if cb.lhs.same_pure_leaf(&cb.rhs) => match cb.op {
             CmpOp::Eq => expr.kind = HirExprKind::BoolLiteral(true),
             CmpOp::NotEq => expr.kind = HirExprKind::BoolLiteral(false),
             // `x < x` / `x <= x` / etc. left to const_fold or instcombine.
@@ -179,15 +179,8 @@ fn invert_cmp(op: CmpOp) -> CmpOp {
     }
 }
 
-fn is_integer_ty(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 | HirType::Bool | HirType::Char
-    )
-}
-
 fn literal_eq(expr: &HirExpr, target: i64) -> bool {
-    matches!(&expr.kind, HirExprKind::IntLiteral(v) if *v == target)
+    expr.as_int_literal() == Some(target)
 }
 
 /// Conservative purity check: only literals / locals / params / `this`
@@ -198,24 +191,6 @@ fn literal_eq(expr: &HirExpr, target: i64) -> bool {
 /// qualify recursively.
 fn is_side_effect_free(expr: &HirExpr) -> bool {
     expr.is_pure_arith_leaf()
-}
-
-/// `true` when `lhs` and `rhs` denote the same pure-leaf value — i.e.
-/// both reference the same `Local(_)` / `Param(_)` / `This`, or both
-/// are literally the same `IntLiteral` / `BoolLiteral`. Pure-arith
-/// subtrees with identical structure are intentionally **not**
-/// considered equal: detecting that would need a structural-eq
-/// walker, and the wins (`(a+b) - (a+b)` → 0) are LICM / GVN
-/// territory tracked separately.
-fn same_pure_leaf(lhs: &HirExpr, rhs: &HirExpr) -> bool {
-    match (&lhs.kind, &rhs.kind) {
-        (HirExprKind::Local(a), HirExprKind::Local(b)) => a == b,
-        (HirExprKind::Param(a), HirExprKind::Param(b)) => a == b,
-        (HirExprKind::This, HirExprKind::This) => true,
-        (HirExprKind::IntLiteral(a), HirExprKind::IntLiteral(b)) => a == b,
-        (HirExprKind::BoolLiteral(a), HirExprKind::BoolLiteral(b)) => a == b,
-        _ => false,
-    }
 }
 
 #[cfg(test)]

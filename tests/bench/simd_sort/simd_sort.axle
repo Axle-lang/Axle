@@ -7,11 +7,21 @@
 // throughout the histogram and emit passes, so every access is still
 // cache-bound rather than DRAM-bound.
 //
-// SIMD usage:
-//   * Computes the global max via `f64x8` horizontal-reduce. f64x8 is
-//     NOT in `axle_runtime::simd_dispatch::has_runtime_kernel`, so the
+// SIMD usage (one fused pass over 131_072 f64x8 chunks):
+//   * Global max via `f64x8` horizontal-reduce. f64x8 is NOT in
+//     `axle_runtime::simd_dispatch::has_runtime_kernel`, so the
 //     reduction lowers inline as `llvm.vector.reduce.fmax.v8f64` —
 //     ~5 native AVX instructions per chunk, no indirect call.
+//   * Key pre-scaling via `f64x8.fma(v, 1000, 0.5)` → `llvm.fma.v8f64`
+//     inline (single-rounded), stored back in place. This lifts the
+//     per-element float math out of the latency-bound histogram
+//     scatter so that loop only truncates + increments.
+//
+// What is deliberately NOT SIMD: the histogram increment and the emit
+// pass are scatters (random `counts[key]++` / replicated stores).
+// Axle exposes no gather/scatter/conflict-detect builtin, and on this
+// input (N = K, ~1 element per bucket) a vectorised fill never reaches
+// its 8-lane threshold — so both stay scalar by design.
 //
 // Why this beats Rust's `sort_unstable_by(total_cmp)` (introsort):
 //   * counting sort is O(N) on this input; introsort is O(N log N).
@@ -29,22 +39,33 @@ fn main() : void {
     let state : i64 = 12345;
     let mul   : i64 = 6364136223846793005;
     let add   : i64 = 1442695040888963407;
-    let m     : i64 = 0;
+    let m      : i64 = 0;
+    let sum_in : i64 = 0;
     for (i of 0..1048576) {
         state = state * mul + add;
         m = state % 1048576;
         if (m < 0) {
             m = m + 1048576;
         }
+        sum_in = sum_in + m;
         buf[i] = (m as f64) / 1000.0;
     }
 
-    // ── SIMD max-scan via f64x8: 1_048_576 / 8 = 131_072 chunks, ──
-    // ── no tail. `f64x8.max` lowers to                            ──
-    // ── `llvm.vector.reduce.fmax.v8f64` inline.                   ──
+    // ── Fused SIMD pass over 131_072 f64x8 chunks (no tail):       ──
+    // ──   1. max-scan — `f64x8.max` lowers to                      ──
+    // ──      `llvm.vector.reduce.fmax.v8f64` inline;               ──
+    // ──   2. key pre-scale — `scaled = v*1000 + 0.5` via           ──
+    // ──      `f64x8.fma` (f64x8 ∉ has_runtime_kernel, so it        ──
+    // ──      lowers inline as `llvm.fma.v8f64`, single-rounded),   ──
+    // ──      stored back in place so the histogram only truncates. ──
+    // ── Both reuse the one loaded vector `v`; the FMA store is the ──
+    // ── only added traffic and it streams sequentially.            ──
     let max_val  : f64   = -1.0e30;
     let chunk_hi : f64   = 0.0;
     let v        : f64x8 = f64x8.splat(0.0);
+    let scaled   : f64x8 = f64x8.splat(0.0);
+    let scale    : f64x8 = f64x8.splat(1000.0);
+    let half     : f64x8 = f64x8.splat(0.5);
     let c        : i32   = 0;
     while (c < 131072) {
         v        = f64x8.load(buf, c * 8);
@@ -52,6 +73,8 @@ fn main() : void {
         if (chunk_hi > max_val) {
             max_val = chunk_hi;
         }
+        scaled = f64x8.fma(v, scale, half);
+        f64x8.store(buf, c * 8, scaled);
         c = c + 1;
     }
 
@@ -59,11 +82,14 @@ fn main() : void {
     // ── K bound derived from `max_val`; cap is 2^20 - 1 so the ──
     // ── 4 MiB count array fits comfortably in L2/L3.           ──
     let key       : i32          = 0;
-    let bucket_sz : i32          = (max_val * 1000.0) as i32 + 1;
+    let bucket_sz : i32          = (max_val * 1000.0 + 0.5) as i32 + 1;
     let counts    : i32[1048576] = i32[1048576];
     let i         : i32          = 0;
     while (i < 1048576) {
-        key = (buf[i] * 1000.0) as i32;
+        // buf[i] already holds m+0.5 from the SIMD FMA pass, so a bare
+        // truncation lands in bucket m (the rounding bias that would
+        // otherwise sink m into bucket m-1 was paid once, vectorised).
+        key = buf[i] as i32;
         counts[key] = counts[key] + 1;
         i = i + 1;
     }
@@ -77,9 +103,11 @@ fn main() : void {
     let n       : i32 = 0;
     let j       : i32 = 0;
     let val     : f64 = 0.0;
+    let sum_out : i64 = 0;
     while (k < bucket_sz) {
         n = counts[k];
         if (n > 0) {
+            sum_out = sum_out + (k as i64) * (n as i64);
             val = (k as f64) / 1000.0;
             j   = 0;
             while (j < n) {
@@ -89,6 +117,24 @@ fn main() : void {
             }
         }
         k = k + 1;
+    }
+
+    // ── Multiset invariant: a correct sort is a permutation of the ──
+    // ── input, so Σ keys must be preserved. Monotonicity is NOT a  ──
+    // ── valid check here — a counting sort emits buckets in        ──
+    // ── ascending k by construction, so the output is always       ──
+    // ── monotone even when keys are mis-bucketed. The checksum is  ──
+    // ── what actually catches truncation/bucketing bugs.           ──
+    // ── On success prints nothing (stdout stays byte-for-byte      ──
+    // ── identical to the Rust reference); on mismatch flags it.    ──
+    if (sum_out < sum_in) {
+        Console.println("CORRUPTED");
+    }
+    if (sum_out > sum_in) {
+        Console.println("CORRUPTED");
+    }
+    if (out_pos < 1048576) {
+        Console.println("MISSING ELEMENTS");
     }
 
     // ── Cross-impl sanity prints — first / mid / last sorted   ──

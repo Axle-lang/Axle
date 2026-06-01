@@ -4,7 +4,7 @@ Four grouped analyses producing structural facts about a function.
 
 ## `arena_usage.rs`
 
-Detects whether a fn touches a `HirExprKind::ArenaAlloc` anywhere. Caches on `EmitState::function_uses_arena`. Codegen emits `axle_arena_reset()` at return only for concerned fns — zero cost for arena-free fns.
+Detects whether a fn touches a `HirExprKind::ArenaAlloc` anywhere. Stamps `HirFunction::uses_arena`. Codegen reads the flag and emits `axle_arena_reset()` at return only for concerned fns — zero cost for arena-free fns.
 
 See [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md).
 
@@ -29,7 +29,7 @@ For classes `extends Parent`, also checks a `super(...)` is called first (unless
 
 Walks every `for-of` / `for-in` body and stamps a single boolean:
 `has_outer_continue` (true when the body contains a `continue` whose
-target is this loop, traversing nested `if` / `switch` / `try` but
+target is this loop, traversing nested `if` / `try` but
 **not** nested loops). Stored on
 `HirForOfStmt.has_outer_continue` / `HirForInStmt.has_outer_continue`.
 

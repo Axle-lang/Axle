@@ -21,6 +21,8 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers;
+use crate::hir_codegen::optimization::intrinsics::assume;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
 use inkwell::AddressSpace;
@@ -116,7 +118,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         };
         let fn_val: FunctionValue<'ctx> = cg.declare_runtime_fn(symbol, fn_ty);
         let site = cg.mcg.builder.build_call(fn_val, &arg_vals, label)?;
-        Ok(super::super::ctx::llvm_helpers::call_site_basic(site))
+        Ok(llvm_helpers::call_site_basic(site))
     }
 
     /// Emit the call and assert it produced a basic value. Convenience
@@ -198,7 +200,48 @@ pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
     abort_label: &str,
     panic_msg: &str,
 ) -> Result<(), CodegenError> {
-    use super::super::optimization::branch_weights::{self, BranchProfile};
+    emit_guard_with(cg, bad, panic_bb_label, ok_bb_label, |cg| {
+        emit_panic_msg(cg, panic_msg, abort_label)
+    })
+}
+
+/// Like [`emit_runtime_guard`] but the panic block calls
+/// `axle_panic_oob(index, len)` so the array-bounds trap names the
+/// offending values. Used by the `arr[i]` guard.
+pub(in crate::hir_codegen) fn emit_oob_guard<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    bad: inkwell::values::IntValue<'ctx>,
+    index: inkwell::values::IntValue<'ctx>,
+    len: inkwell::values::IntValue<'ctx>,
+    panic_bb_label: &str,
+    ok_bb_label: &str,
+    call_label: &str,
+) -> Result<(), CodegenError> {
+    emit_guard_with(cg, bad, panic_bb_label, ok_bb_label, |cg| {
+        RuntimeCall::new(cg, axle_common::abi::symbol::PANIC_OOB, RuntimeReturn::Void)
+            .arg_int(index)
+            .arg_int(len)
+            .build(call_label)?;
+        cg.mcg.builder.build_unreachable()?;
+        Ok(())
+    })
+}
+
+/// Shared skeleton for a runtime guard: `if bad { <fill_panic>;
+/// unreachable } else { assume(!bad); … }`. `fill_panic` emits the
+/// abort body (a panic-msg call or a typed panic call) and the
+/// terminating `unreachable`. Centralises the `RuntimeErrorGuard`
+/// branch-weight profile + the `@llvm.assume(!bad)` so every guard
+/// site (array-size, signed div-by-zero, array-bounds, …) stays
+/// consistent.
+fn emit_guard_with<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    bad: inkwell::values::IntValue<'ctx>,
+    panic_bb_label: &str,
+    ok_bb_label: &str,
+    fill_panic: impl FnOnce(&mut ProgramCodegen<'ctx, 'hir>) -> Result<(), CodegenError>,
+) -> Result<(), CodegenError> {
+    use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 
     let function = cg.current_function()?;
     let panic_bb = cg.context.append_basic_block(function, panic_bb_label);
@@ -212,10 +255,10 @@ pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
     // LLVM's CFG layout treats the unwind-and-abort branch as equally
     // likely and leaves the panic block inline with the hot path —
     // poisoning branch prediction and stretching the I-cache window
-    // around every divisor / array-size check.
+    // around every divisor / array-size / bounds check.
     branch_weights::attach(cg.context, br, BranchProfile::RuntimeErrorGuard);
     cg.mcg.builder.position_at_end(panic_bb);
-    emit_panic_msg(cg, panic_msg, abort_label)?;
+    fill_panic(cg)?;
     cg.mcg.builder.position_at_end(ok_bb);
     // The guard passed, so `bad` is statically false in every
     // block dominated by `ok_bb`. `@llvm.assume(!bad)` lets LLVM
@@ -226,6 +269,6 @@ pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
     let i1_ty = cg.context.bool_type();
     let one = i1_ty.const_int(1, false);
     let not_bad = cg.mcg.builder.build_xor(bad, one, crate::labels::LL_NOOP)?;
-    super::super::optimization::intrinsics::assume::emit_assume(cg, not_bad)?;
+    assume::emit_assume(cg, not_bad)?;
     Ok(())
 }

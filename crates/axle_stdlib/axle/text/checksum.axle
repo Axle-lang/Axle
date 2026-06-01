@@ -5,11 +5,11 @@
 // friendly : pass the previous result as the seed to extend an
 // existing checksum without re-hashing.
 //
-// Use `std/hashing` for HashMap keys; `std/crypto` (future) for
+// Use `std/hashing` for HashMap keys; `std/crypto` for
 // security-relevant integrity. These are for "did the file arrive
 // intact" / "is the cache stale" checks.
 //
-// Phase 1 of the Rust → Axle migration : pure Axle.
+// Implemented in pure Axle.
 
 // `__stringLength` / `__stringByteAt` are defined in `text/text.axle`
 // and exposed here by their canonical FFI symbol via `@link_name`.

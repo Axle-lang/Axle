@@ -1,6 +1,7 @@
-# Flow & reachability — E0001 + E0008 + E0013 + E0021
+# Flow & reachability — E0001 + E0008 + E0009 + E0013
 
-`hir_checks/flow/` — checks reachability, missing return, break/continue in the right context, non-bool condition.
+`hir_checks/flow/` — checks reachability, missing return, missing
+return value, break/continue in the right context, non-bool condition.
 
 ## Codes
 
@@ -8,8 +9,14 @@
 |---|---|
 | E0001 | Missing return at end of non-void function, or non-bool condition in `if` / `while` / `do-while` / `for` |
 | E0008 | `break` outside a loop |
+| E0009 | Bare `return;` (no value) inside a non-void function |
 | E0013 | `continue` outside a loop |
-| E0021 | Unreachable code after a terminator (e.g. statements after an unconditional `return`) |
+
+The `flow/` check runs four rules per function: `bool_condition` (E0001),
+`break_continue` (E0008 / E0013), `bare_return` (E0009, non-void
+functions only), and `reachable_return` (E0001, non-void functions only).
+Unreachable-code (E0021) is **not** part of this check — it is emitted
+earlier, during AST → HIR lowering (see "E0021 — unreachable" below).
 
 ## `flow/reachable_return.rs` — E0001 (missing return)
 
@@ -31,17 +38,30 @@ fn classify(x : i32) : string {
 }
 ```
 
+## `flow/bare_return.rs` — E0009 (missing return value)
+
+A bare `return;` (no expression) inside a non-void function emits
+**E0009**. Only invoked for functions whose declared return type is
+non-Unit.
+
 ## `flow/break_continue.rs` — E0008 / E0013 (break / continue outside loop)
 
-Tracks `loop_depth` during the walk. `break` at `loop_depth == 0` emits **E0008**; `continue` at `loop_depth == 0` emits **E0013**.
+Tracks `loop_depth` during the walk. A `break` at `loop_depth == 0`
+emits **E0008**; a `continue` at `loop_depth == 0` emits **E0013**.
+Both `break` and `continue` resolve only against the innermost loop.
 
 ## `flow/bool_condition.rs` — E0001 (non-bool condition)
 
 Checks `if (cond)`, `while (cond)`, `do { } while (cond)`, `for (...; cond; ...)` have a `bool` `cond`. No JavaScript-style truthy coercion: `if (0)` and `if ("")` are rejected. The diagnostic shares E0001 with the generic type-mismatch family — splitting into a dedicated code is intentionally deferred (cf. [`../../errors/catalogue.md`](../../errors/catalogue.md) §"E0001 generic catch-all").
 
-## E0021 — unreachable
+## E0021 — unreachable (emitted during lowering, not by `flow/`)
 
-If a statement appears after `return` / `throw` / a divergent call / an infinite loop without a reachable exit, E0021.
+E0021 is emitted by `hir_builder/stmt/block.rs::lower_stmts_with_dead_code_check`
+while a block is lowered from AST to HIR: once an unconditional
+terminator (`return` / `throw` / `break` / `continue`) has fired, every
+remaining statement in the block gets an `E0021 unreachable_code`
+diagnostic but is still lowered, so other errors on the dead tail surface
+in the same compile.
 
 ```axle
 fn process() {
@@ -50,7 +70,7 @@ fn process() {
 }
 ```
 
-## `checks/main_present.rs` — no entry point
+## `hir_checks/main_present.rs` — no entry point
 
 `hir_checks/main_present.rs` rejects programs that declare no top-level `fn main(): i32` or `fn main(): void`, anchored at the file-start span so the diagnostic renderer always has something to point at. Without it the CLI would compile the source to an object file and fail late with an undefined-`main` linker error.
 

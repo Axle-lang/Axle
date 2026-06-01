@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// Runtime values of compound assignment and increment on a freshly
+// initialised local. The init store must survive the read the compound
+// performs, or the operand reads uninitialised memory and the result is
+// wrong. Each kind is exercised on a local declared in the same block
+// (the shape where the codegen DSE could erase the init store).
+fn three() : f64 { return 3.0; }
+
+fn main() : i32 {
+    let mut x : i32 = 1;
+    x += 2;                       // 3
+    if (x != 3) { exit(101); }
+
+    let mut y : i32 = 10;
+    y -= 4;                       // 6
+    y *= 2;                       // 12
+    if (y != 12) { exit(102); }
+
+    let mut i : i32 = 0;
+    i++;                          // 1
+    if (i != 1) { exit(103); }
+
+    // The audit's exact repro: a compound divide whose RHS is a call.
+    let mut f : f64 = 9.0;
+    f /= three();                 // 3.0
+    if (f != 3.0) { exit(104); }
+    return 0;
+}

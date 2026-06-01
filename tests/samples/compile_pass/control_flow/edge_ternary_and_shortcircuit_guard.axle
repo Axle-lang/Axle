@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// Two edge cases in one program:
+//
+// 1. Nested ternary — `c1 ? a : (c2 ? b : d)`. The else-branch is
+//    itself a ternary, so the whole thing is a 3-way classifier.
+//      sign(n) = (n > 0) ? 1 : ((n < 0) ? -1 : 0)
+//        sign(7)  ->  1
+//        sign(-7) -> -1
+//        sign(0)  ->  0
+//
+// 2. Short-circuit `&&` guarding a division. `safe_div` returns the
+//    quotient only when the divisor is non-zero; when it is zero the
+//    RHS `(num / den)` must never be evaluated (no divide-by-zero
+//    trap), and the ternary yields the fallback -1 instead. The
+//    divisor is read from a parameter so the compiler cannot fold it
+//    to a constant zero and reject the program up front.
+//
+// exit codes:
+//  101..103 — sign() classifier wrong
+//  104       — safe_div with a valid divisor wrong
+//  105       — safe_div guard let a divide-by-zero through / wrong fallback
+
+fn sign(n : i32) : i32 {
+    return (n > 0) ? 1 : ((n < 0) ? (0 - 1) : 0);
+}
+
+fn safe_div(num : i32, den : i32) : i32 {
+    return (den != 0 && num / den >= 0) ? num / den : (0 - 1);
+}
+
+fn main() : i32 {
+    if (sign(7)     != 1)       { exit(101); }
+    if (sign(0 - 7) != (0 - 1)) { exit(102); }
+    if (sign(0)     != 0)       { exit(103); }
+
+    if (safe_div(20, 4) != 5)       { exit(104); }
+    if (safe_div(20, 0) != (0 - 1)) { exit(105); }   // guard short-circuits the divide
+
+    return 0;
+}

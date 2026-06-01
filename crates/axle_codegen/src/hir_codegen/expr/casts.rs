@@ -6,6 +6,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels;
 use axle_hir::{CastKind, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
@@ -24,6 +25,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         CastKind::IntToFloat => sitofp(cg, v, target_ty),
         CastKind::FloatToInt => fptosi(cg, v, target_ty),
         CastKind::FloatWidening => fpext(cg, v, target_ty),
+        CastKind::FloatTruncation => fptrunc(cg, v, target_ty),
         CastKind::Reinterpret => reinterpret(cg, v, target_ty),
         // Upcast (child → parent) is a no-op since the child's LLVM
         // struct layout is a prefix of the parent's by construction.
@@ -113,27 +115,42 @@ fn sitofp<'ctx, 'hir>(
         .into())
 }
 
-/// Float → signed int via LLVM `fptosi`. Out-of-range / NaN /
-/// ±Inf values are **poison** (not saturated) per the LLVM
-/// language reference — `@llvm.fptosi.sat.iN.fM` would saturate
-/// but isn't called here. A future Axle spec decision can
-/// switch to the saturating intrinsic if defined-on-overflow
-/// semantics are wanted; today the runtime behaviour matches C
-/// (UB-on-out-of-range).
+/// Float → signed int via the **saturating** intrinsic
+/// `@llvm.fptosi.sat.iN.fM`: out-of-range inputs clamp to the target
+/// int bounds and NaN maps to `0`, so the conversion is total (never
+/// poison). This is the single sanctioned float→int path — surface
+/// `as` is rejected in sema (`coerce::type_ops::cast`), so every call
+/// reaching here originates from a stdlib conversion (`Math::round`,
+/// `Math::truncToInt` / `floorToInt` / `ceilToInt`).
 fn fptosi<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Ok(cg
+    let fv = v.into_float_value();
+    let int_ty = target_ty.into_int_type();
+    let float_bits = if fv.get_type() == cg.context.f32_type() {
+        32
+    } else if fv.get_type() == cg.context.f64_type() {
+        64
+    } else {
+        // Axle has only `f32` / `f64`; any other float reaching here is
+        // a sema/type-mapper bug, not a user error — fail loud.
+        return Err(internal_err(msg::FPTOSI_SAT_UNKNOWN_FLOAT_WIDTH));
+    };
+    let name = labels::ll_fptosi_sat_intrinsic(int_ty.get_bit_width(), float_bits);
+    let func = {
+        let module = &cg.mcg.module;
+        module.get_function(&name).unwrap_or_else(|| {
+            let fty = int_ty.fn_type(&[fv.get_type().into()], false);
+            module.add_function(&name, fty, None)
+        })
+    };
+    let call = cg
         .mcg
         .builder
-        .build_float_to_signed_int(
-            v.into_float_value(),
-            target_ty.into_int_type(),
-            labels::LL_FPTOSI,
-        )?
-        .into())
+        .build_call(func, &[fv.into()], labels::LL_FPTOSI_SAT)?;
+    llvm_helpers::call_site_basic(call).ok_or_else(|| internal_err(msg::FPTOSI_SAT_NO_VALUE))
 }
 
 /// `f32 → f64` — float widening.
@@ -149,6 +166,23 @@ fn fpext<'ctx, 'hir>(
             v.into_float_value(),
             target_ty.into_float_type(),
             labels::LL_FPEXT,
+        )?
+        .into())
+}
+
+/// `f64 → f32` — float truncation.
+fn fptrunc<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    Ok(cg
+        .mcg
+        .builder
+        .build_float_trunc(
+            v.into_float_value(),
+            target_ty.into_float_type(),
+            labels::LL_FPTRUNC,
         )?
         .into())
 }
@@ -203,11 +237,11 @@ fn reinterpret<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::compile_hir_to_module;
+    use crate::hir_codegen::expr::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
-        CastKind, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
-        HirStmt, HirStmtKind, HirType,
+        CastKind, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
+        HirStmtKind, HirType,
     };
     use inkwell::context::Context;
 
@@ -238,28 +272,13 @@ mod tests {
             }),
         );
         let f = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: "f".into(),
-            params: vec![],
             return_type: HirType::I32,
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
                 Span::dummy(),
             ),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
-            span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-
-            inline_hint: axle_hir::InlineHint::default(),
-            link_name: None,
+            ..Default::default()
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
@@ -269,8 +288,8 @@ mod tests {
         // Assert against the structured `Unsupported` variant +
         // its `feature` payload rather than a `format!("{:?}", e)`
         // round-trip. Decouples the test from the Debug representation
-        // — adding fields to the enum can no longer silently regress
-        // the assertion.
+        // — adding fields to the enum cannot silently regress the
+        // assertion.
         assert!(
             errs.iter().any(|e| matches!(
                 e,
@@ -300,28 +319,49 @@ mod tests {
             }),
         );
         let f = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: "f".into(),
-            params: vec![],
             return_type: HirType::I64,
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
                 Span::dummy(),
             ),
-            throws: vec![],
-            is_async: false,
-            is_native: false,
-            locals: vec![],
-            span: Span::dummy(),
-            fp_mode: axle_hir::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        compile_hir_to_module(&hir, &ctx, "t")
+            .unwrap()
+            .verify()
+            .unwrap();
+    }
 
-            inline_hint: axle_hir::InlineHint::default(),
-            link_name: None,
+    #[test]
+    fn f64_to_f32_emits_fptrunc() {
+        let src = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::F64,
+            HirExprKind::FloatLiteral(1.5),
+        );
+        let cast = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::F32,
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(src),
+                to: HirType::F32,
+                kind: CastKind::FloatTruncation,
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::F32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
+                Span::dummy(),
+            ),
+            ..Default::default()
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);

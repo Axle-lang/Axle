@@ -7,6 +7,7 @@ use axle_diagnostics::Span;
 use axle_hir::{naming, FunctionId, HirField, HirTypeDef, MethodId, TypeId};
 
 use super::{as_named, lower_field, record_field_layout_with_vis};
+use crate::error::msg::internal::pre_pass_label;
 
 pub(in crate::hir_builder) fn class_def(
     ctx: &mut LowerCtx,
@@ -17,19 +18,20 @@ pub(in crate::hir_builder) fn class_def(
     let members = lower_class_members(ctx, decl, span);
 
     // Resolve inheritance *before* recording the field layout so we can
-    // prepend the base's fields when the derived class has none of its own.
-    // Resolving the base may lazily synthesise a stdlib class — that's fine
-    // since only the base's layout matters here, not the current class's.
+    // prepend the base's fields. Resolving the base may lazily synthesise
+    // a stdlib class — that's fine since only the base's layout matters
+    // here, not the current class's.
     let (base, interfaces) = lower_class_inheritance(ctx, decl, span);
 
-    let (fields, layout) = if members.fields.is_empty() {
-        if let Some(base_id) = base {
-            prepend_base_fields(ctx, base_id, members.fields, members.layout)
-        } else {
-            (members.fields, members.layout)
-        }
-    } else {
-        (members.fields, members.layout)
+    // A derived class inherits its base's fields *and* adds its own, so
+    // `this.message` resolves on a subclass that also declares a `line`.
+    // Re-declared names are deduped (own shadows inherited) so each name
+    // occupies a single slot — keeping the inherited `message` at the
+    // offset the native `ExceptionPayload` ABI expects even when a
+    // subclass re-declares it.
+    let (fields, layout) = match base {
+        Some(base_id) => prepend_base_fields(ctx, base_id, members.fields, members.layout, span),
+        None => (members.fields, members.layout),
     };
 
     record_field_layout_with_vis(ctx, id, layout);
@@ -59,16 +61,24 @@ pub(in crate::hir_builder) fn class_def(
 }
 
 /// Prepend the immediate base-class fields to `own_fields`/`own_layout`
-/// so derived-class instances with no own fields can access inherited ones.
+/// so a derived-class instance can read/write inherited fields (e.g.
+/// `this.message` on a subclass of `Exception`). The base's layout is
+/// itself already composed with *its* base, so the chain is covered
+/// transitively — and `passes::preregister_field_layouts` records every
+/// user class's layout in base-first order before any body lowers, so
+/// the base layout is present here regardless of source declaration
+/// order.
 ///
-/// Uses the layout table (not the HIR program's type vec) to get visibility
-/// data for access checks. Returns the inputs unmodified if the base has no
-/// registered layout yet (forward declaration, circular reference, etc.).
+/// Delegates the own-shadows-inherited dedup to
+/// [`super::layout::flatten_inherited_layout`]; inherited fields are
+/// attributed to the subclass declaration `span`. Returns the inputs
+/// unmodified only if the base genuinely carries no fields.
 fn prepend_base_fields(
     ctx: &LowerCtx,
     base_id: TypeId,
     own_fields: Vec<HirField>,
     own_layout: Vec<FieldLayoutEntry>,
+    span: Span,
 ) -> (Vec<HirField>, Vec<FieldLayoutEntry>) {
     let Some(base_layout) = ctx.naming.sigs.field_layouts.get(&base_id) else {
         return (own_fields, own_layout);
@@ -76,20 +86,7 @@ fn prepend_base_fields(
     if base_layout.is_empty() {
         return (own_fields, own_layout);
     }
-    let inherited_span = Span::new(0, 0);
-    let mut fields = Vec::with_capacity(base_layout.len() + own_fields.len());
-    let mut layout = Vec::with_capacity(base_layout.len() + own_layout.len());
-    for entry in base_layout {
-        fields.push(HirField {
-            name: entry.name.clone(),
-            ty: entry.ty.clone(),
-            span: inherited_span,
-        });
-        layout.push(entry.clone());
-    }
-    fields.extend(own_fields);
-    layout.extend(own_layout);
-    (fields, layout)
+    super::layout::flatten_inherited_layout(base_layout, own_fields, own_layout, span)
 }
 
 /// Aggregated output of `lower_class_members`. The four fields are
@@ -140,6 +137,7 @@ fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> Lowe
                     name: hir_field.name.clone(),
                     ty: hir_field.ty.clone(),
                     visibility: f.visibility,
+                    is_readonly: f.is_readonly,
                 });
                 fields.push(hir_field);
             }
@@ -148,9 +146,7 @@ fn lower_class_members(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) -> Lowe
                 method_pos += 1;
                 let Some(fid) = fid else {
                     ctx.err(SemanticError::pre_pass_missing(
-                        &crate::error::msg::internal::pre_pass_label::method(&naming::qualify(
-                            &decl.name, &m.name,
-                        )),
+                        &pre_pass_label::method(&naming::qualify(&decl.name, &m.name)),
                         span,
                     ));
                     continue;
@@ -215,6 +211,22 @@ fn lower_class_inheritance(
         .base_class
         .as_ref()
         .and_then(|t| resolve_inherited_type(ctx, t, span));
+    // A user `class` may not extend `Exception` (or any of its
+    // subclasses) — declare it with `exception X { … }` instead. The
+    // desugared `exception` form sets `is_exception` and is exempt;
+    // the stdlib roots (`Throwable` / `Error` / `Object`) don't descend
+    // from `Exception`, so they pass. In stdlib modules a base may not
+    // resolve (cross-module isolation → `base` is `None`), so the rule
+    // naturally only bites user code where the base is resolvable.
+    if !decl.is_exception {
+        if let (Some(base_id), Some(exc_id)) = (base, ctx.naming.ids.lookup_type("Exception")) {
+            if base_id == exc_id || ctx.program.class_extends(base_id, exc_id) {
+                ctx.err(SemanticError::class_extends_exception_forbidden(
+                    &decl.name, span,
+                ));
+            }
+        }
+    }
     let interfaces = decl
         .interfaces
         .iter()
@@ -255,9 +267,9 @@ fn resolve_inherited_type(
     if ctx.is_stdlib_module {
         return None;
     }
-    // User code path: lazy-synthesise the stdlib class so user
-    // declarations like `class MyError extends Exception { ... }`
-    // resolve without an explicit `use std::lang::Exception;`.
+    // User code path: lazy-synthesise the stdlib class so a user
+    // declaration like `exception MyError { … }` (which derives
+    // `Exception`) resolves without an explicit `use std::lang::Exception;`.
     // `find_class_any_module` is the gate — interfaces / enums
     // fall through silently and the E0014 below fires.
     if ctx.stdlib_meta.find_class_any_module(name).is_some() {

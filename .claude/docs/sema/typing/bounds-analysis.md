@@ -4,9 +4,9 @@
 
 ## Goals
 
-1. **Bounds-check elimination** (future) — if sema knows `i ∈ [0, N)`, codegen can skip the bounds check on `arr[i]` (with `arr.len() == N`).
+1. **Bounds-guard policy** — `check_index_access` returns a `BoundsCheckPolicy` (`axle_hir::expr::signedness`) for every `arr[i]`: `Elided` when `0 ≤ idx < N` is provable against the live range scope, else `Checked`. It is stamped on `HirIndexExpr.check` / `HirLValue::Index.check` at lowering (the only point the `BoundsScope` ranges are live). Codegen reads the field: for a `Checked` index into a statically-sized inline array (`i32[N]`, type `Array{Static(N)}`) it emits `icmp uge idx, N → axle_panic_oob(idx, N)` before the GEP; an `Elided` index emits the bare GEP. Heap buffers and dynamic `T[]` are not guarded (see Status).
 2. **Range metadata for LLVM** — emit `!range !{i32 0, i32 N}` on loads whose values are constrained (e.g. bool loads `[0, 2)`).
-3. **Static diagnostics** — `arr[10]` on a `i32[5]` literal becomes a compile-time error via `range_check.rs`.
+3. **Static diagnostics** — `arr[10]` on a `i32[5]` literal becomes a compile-time error in `check_index_access` itself (the same call that returns the policy). The hard error (E0293 out-of-bounds / E0294 negative) is independent of the `Checked`/`Elided` policy.
 
 ## Pipeline
 
@@ -24,13 +24,14 @@ Propagates ranges through operations:
 
 ## Status today
 
-The analysis is **partial**:
 - Ranges on bool / RTTI tags are emitted as `!range` LLVM metadata (see [`../../codegen/optimization/metadata.md`](../../codegen/optimization/metadata.md)).
-- Bounds-check elimination as a HIR transform isn't written yet (gated on dominator tree — see `transforms/` open items in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md)).
-- The `range_check` blocking check rejects out-of-range literal indices but doesn't track arbitrary ranges.
+- Statically-sized inline arrays (`i32[N]`, type `Array{Static(N)}`) are bounds-safe: an unprovable index emits the runtime guard against the compile-time `N`, a provable one elides it. The elision is decided at lowering from the live `BoundsScope`, not a separate post-lowering pass — no published range map is needed.
+- Heap buffers (`malloc<T>(N)`, type `HeapOwned<T>`) and dynamic arrays (`T[]`) carry a `[ capacity | length ]` header at allocation (see [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md)). `check_index_access` still returns no compile-time in-bounds proof for them (it inspects only the receiver type, which is not `Array{Static}` here), so their `Checked` policy stands, and **codegen now acts on it**: a dynamic `T[]` index loads the `length` from the header at `ptr - 8` and guards against it; a const-count buffer guards against the compile-time `N`. Auto-eliding the guard for the SwissTable hot loop (where the index is `h & runtime_mask` against a runtime length) needs symbolic/relational range tracking plus class-invariant inference — see the bounds-check-elimination item in [`../../roadmap/remaining.md`](../../../roadmap/remaining.md).
+- Constant AND-mask indices: `bounds::infer` proves `x & C` lies in `[0, C]` for any `x` when `C` is a non-negative constant (masking clears the high bits), so `arr[i & (N-1)]` against an `N`-slot array elides regardless of `i`.
+- `check_index_access` rejects provably out-of-range / negative literal indices (E0293 / E0294) at lowering but doesn't track arbitrary ranges. The `range_check` blocking check is a separate concern — it gates non-`Range<T>` for-of iterables (E0517), not index bounds.
 
 ## See also
 
-- [`../checks/range-and-double-await.md`](../checks/range-and-double-await.md) — the blocking check
+- [`../checks/range-and-double-await.md`](../checks/range-and-double-await.md) — the `range_check` blocking check (E0517 iterables)
 - [`../../codegen/optimization/metadata.md`](../../codegen/optimization/metadata.md) — !range LLVM metadata
 - [`../lowering/int-eval.md`](../lowering/int-eval.md) — const-eval for static bounds

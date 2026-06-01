@@ -5,7 +5,7 @@
 //! site:
 //!
 //! 1. **Clean exit** (return / tail expr) — used by
-//!    [`super::super::exit::emit_function_exit`].
+//!    [`crate::hir_codegen::exit::emit_function_exit`].
 //! 2. **Unwind exit** (throw / post-call propagation / rethrow) —
 //!    used by `exceptions::lower_throw`,
 //!    `exceptions::unwind::emit_unwind_propagation`, and
@@ -23,7 +23,7 @@
 //!
 //! Defers-first matches the source-level intuition that
 //! `defer free(p)` fires before any `synchronized` unlock — and a
-//! `try { sync(m) { defer X; throw } } catch (e) { … }` now sees
+//! `try { sync(m) { defer X; throw } } catch e : X { … }` sees
 //! the same sequence on both the throw and the early-return paths
 //! through the same body.
 //!

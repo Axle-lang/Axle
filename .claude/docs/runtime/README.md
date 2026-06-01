@@ -13,18 +13,18 @@ Both modules are auto-imported via `prelude.toml` — user code does not need a 
 
 ## What `axle_runtime` ships (Rust side)
 
-The `axle_runtime` crate produces `libaxle_runtime.a`, statically linked into every user binary by `axle_codegen::binary`. Modules:
+The `axle_runtime` crate produces `libaxle_runtime.a`, statically linked into every user binary by `axle_codegen::binary`. The Rust side is flat `.rs` files under `crates/axle_runtime/src/` (one module per file, plus the `simd_dispatch/` directory); the native class shims live under `crates/axle_runtime/native/`. Modules:
 
 | Module | Role |
 |---|---|
-| `arena/` | Thread-local bump allocator (64 KiB chunks, free-list, ≥2 MiB big-alloc fallback). `axle_arena_allocate`, `axle_arena_reset`, `axle_arena_free_all`. OOM raises `IllegalStateException` and returns null instead of aborting. |
-| `refcount/` | 16 B header (strong `AtomicU64` + payload `size`). `Acquire` fence on last drop; saturate-or-abort on overflow. `axle_shared_free(ptr)` reads the size back from the header so call sites don't have to thread it through; OOM in `axle_shared_alloc` raises `IllegalStateException`. |
-| `mutex/` | Re-entrant per-key mutex (`parking_lot::RawMutex` + owner-tid + reentries counter). `axle_mutex_lock` / `_unlock` / `_destroy`. |
-| `thread/` | OS thread spawn/join API. |
-| `exception/` | Class-table dispatch; `axle_native_throw`, `axle_unhandled_exception` (calls `arena_free_all` before exit). |
-| `memory/` | `__axle_runtime_huge_alloc` (Linux THP path), `axle_calloc` with zero-fill honoured. |
-| `ffi/`, `marshal/` | C calling convention helpers, type conversion. |
-| `axle_native_lang/`, `axle_native_console/` | Native shims behind `Object` / `Exception` / `Console` user-facing classes. |
+| `arena.rs` | Thread-local bump allocator (64 KiB chunks, free-list, ≥2 MiB big-alloc fallback). `axle_arena_allocate`, `axle_arena_reset`, `axle_arena_reset_to_mark`, `axle_arena_free_all`. OOM raises `IllegalStateException` and returns null instead of aborting. |
+| `refcount.rs` | 16 B header (strong `AtomicU64` + payload `size`). `Acquire` fence on last drop; saturate-or-abort on overflow. `axle_shared_free(ptr)` reads the size back from the header so call sites don't have to thread it through; OOM in `axle_shared_alloc` raises `IllegalStateException`. |
+| `mutex.rs` | Re-entrant per-key mutex (`parking_lot::RawMutex` + owner-tid + reentries counter). `axle_mutex_lock` / `_unlock` / `_destroy`. |
+| `thread.rs` | OS thread spawn/join API. |
+| `exception.rs` | Class-table dispatch; `axle_native_throw`, `axle_unhandled_exception` (calls `arena_free_all` before exit). Two codegen-emitted trap helpers diverge by `std::process::exit(1)` instead of unwinding: `axle_panic_msg(msg)` prints a static NUL-terminated string (used for size/overflow/divide-by-zero guards), and `axle_panic_oob(index, len)` prints the offending index and length for a failed `arr[i]` bounds guard on a statically-sized array. |
+| `memory.rs` | `__axle_runtime_huge_alloc` (Linux THP path) + `__axle_runtime_huge_calloc` with zero-fill honoured, paired with `__axle_runtime_huge_free`. |
+| `ffi.rs`, `marshal.rs` | C calling convention helpers (portable `axle_libc_std{out,err,in}` shims), type conversion (`AxleString` / `AxleException`). |
+| `axle_native_lang`, `axle_native_console` (modules over `native/lang.rs` / `native/console.rs`) | Native shims behind the `Object` / `Exception` / `Console` user-facing classes. |
 | `simd_dispatch/` | Cross-platform CPU multi-versioning for `FMA` + horizontal reductions (`Sum` / `Max` / `Min`) on the four float shapes (`f32x4`, `f32x8`, `f64x2`, `f64x4`). `__axle_simd_init` probes `cpuid` (x86_64) or hard-codes the baseline (other arches), stores the best kernel per shape in a `static AtomicPtr<()>` with `Ordering::Release`, and each `__axle_simd_fma_*` / `__axle_simd_reduce_*_*` trampoline does one `Relaxed` load + indirect call. Codegen emits the init call from generated `main` only when `HirProgram::uses_simd` is `true`. |
 
 Two embedded blobs:

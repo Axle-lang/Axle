@@ -27,10 +27,11 @@
 //! before the return below) is hand-written here precisely because
 //! it can't piggy-back on the outer EmitState.
 
-use super::super::ProgramCodegen;
 use super::spawn::{SpawnArgsPlan, SpawnKind};
 use super::spawn_args_layout::SpawnArgsLayout;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::HirType;
@@ -81,7 +82,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
                 .mcg
                 .builder
                 .build_call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
-            super::super::ctx::llvm_helpers::call_site_basic(site)
+            llvm_helpers::call_site_basic(site)
         }
         SpawnKind::Constructor {
             ctor,
@@ -99,7 +100,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         .context
         .void_type()
         .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
-    let free_fn = cg.declare_runtime_fn(symbol::RAW_FREE, free_fn_ty);
+    let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty);
     cg.mcg.builder.build_call(
         free_fn,
         &[args_ptr.into(), args_struct_size.into()],
@@ -301,7 +302,7 @@ fn box_composite_result<'ctx, 'hir>(
         .size_of()
         .ok_or_else(|| internal_err(msg::SPAWN_RETURN_NO_SIZEOF))?;
     let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
-    let alloc_fn = cg.declare_runtime_fn(symbol::RAW_ALLOC, alloc_fn_ty);
+    let alloc_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_ALLOC, alloc_fn_ty);
     let alloc_site = cg.mcg.builder.build_call(
         alloc_fn,
         &[size_const.into()],

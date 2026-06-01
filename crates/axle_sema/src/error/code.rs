@@ -56,10 +56,9 @@ pub enum ErrorCode {
     E0293,
     /// Index proven negative.
     E0294,
-    // E0295 (unprovable index) was retired — sema's `range_check`
-    // accepts silently when the bound can't be proven, so the
-    // diagnostic was never emitted. Slot reservable for a future
-    // opt-in strict-mode bounds check.
+    // E0295 (unprovable index) is unused: sema's `range_check` accepts
+    // silently when the bound can't be proven. The slot is reserved
+    // for a future opt-in strict-mode bounds check.
     // ── Flow-sensitive ownership diagnostics.
     /// `own<T>` consumed multiple times along a control-flow path.
     /// Refines E0280 with branch-awareness.
@@ -88,10 +87,9 @@ pub enum ErrorCode {
     /// descriptor, socket, mutex guard, …) would leak.
     E0511,
     /// Reserved slot — no factory mints it. `malloc<T>(n)` over a
-    /// refcount- or destructor-bearing element type used to be
-    /// rejected here ; the cleanup pass now emits the matching
-    /// per-element walk through `HirStmtKind::FreeArray`, so the
-    /// allocation compiles safely and the diagnostic is unneeded.
+    /// refcount- or destructor-bearing element type compiles safely:
+    /// the cleanup pass emits the matching per-element walk through
+    /// `HirStmtKind::FreeArray`, so no diagnostic is needed.
     E0512,
     /// `for … of <expr>` iterable is not a `Range<T>` and the
     /// iterator-protocol lowering for arbitrary iterables (collections,

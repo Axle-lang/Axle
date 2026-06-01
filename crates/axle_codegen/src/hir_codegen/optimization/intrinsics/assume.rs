@@ -16,8 +16,8 @@
 //! The helper declares the intrinsic lazily (one decl per
 //! module) and emits the call at the builder's current position.
 
-use super::super::super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use inkwell::context::Context;
 use inkwell::module::Module;

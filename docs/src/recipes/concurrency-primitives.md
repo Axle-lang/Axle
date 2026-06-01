@@ -97,13 +97,18 @@ its identity-keyed reentrant lock for the block.
 
 ```axle
 class Account {
+    id      : i32,
     balance : i32,
-    constructor(initial : i32) { this.balance = initial; }
+    constructor(id : i32, initial : i32) {
+        this.id = id;
+        this.balance = initial;
+    }
 }
 
 fn transfer(from : Shared<Account>, to : Shared<Account>, amount : i32) : void {
-    // Lock ordering by stable identity to avoid AB-BA deadlocks.
-    if ((from as i64) < (to as i64)) {
+    // Lock ordering by a stable key (the account id) avoids AB-BA
+    // deadlocks : every thread takes the two locks in the same order.
+    if (from.id < to.id) {
         synchronized (from) {
             synchronized (to) {
                 from.balance = from.balance - amount;
@@ -200,24 +205,30 @@ indefinitely.
 
 ### `BoundedChannel`
 
+`spawn` takes a function call, so the producer and consumer are named
+functions :
+
 ```axle
 use std::concurrent::BoundedChannel;
 
-fn main() : i32 throws InterruptedException, IOException {
+fn produce(ch : Shared<BoundedChannel>) : i32 throws InterruptedException {
+    ch.send(1);
+    ch.send(2);
+    ch.send(3);                                // blocks until consumer drains
+    return 0;
+}
+
+fn consume(ch : Shared<BoundedChannel>) : i32 throws InterruptedException {
+    let sum : i32 = 0;
+    for (i of 0..3) { sum = sum + ch.receive(); }
+    return sum;
+}
+
+fn main() : i32 throws InterruptedException {
     let ch : Shared<BoundedChannel> = new shared BoundedChannel(2);
 
-    let producer : Future<i32> = spawn (() : i32 => {
-        ch.send(1);
-        ch.send(2);
-        ch.send(3);                            // blocks until consumer drains
-        return 0;
-    })();
-
-    let consumer : Future<i32> = spawn (() : i32 => {
-        let sum : i32 = 0;
-        for (i of 0..3) { sum = sum + ch.receive(); }
-        return sum;
-    })();
+    let producer : Future<i32> = spawn produce(ch);
+    let consumer : Future<i32> = spawn consume(ch);
 
     await producer;
     let result : i32 = await consumer;          // 6
@@ -263,16 +274,18 @@ producer is rate-limited elsewhere.
 ```axle
 use std::concurrent::CountDownLatch;
 
+fn initWorker(ready : Shared<CountDownLatch>) : i32 {
+    initializeWorker();
+    ready.countDown();
+    return 0;
+}
+
 fn main() : i32 throws InterruptedException {
     let ready : Shared<CountDownLatch> = new shared CountDownLatch(3);
 
     let i : i32 = 0;
     while (i < 3) {
-        spawn (() : i32 => {
-            initializeWorker();
-            ready.countDown();
-            return 0;
-        })();
+        spawn initWorker(ready);
         i = i + 1;
     }
 
@@ -294,17 +307,19 @@ Cap the number of concurrent operations :
 ```axle
 use std::concurrent::Semaphore;
 
+fn handleOne(connPool : Shared<Semaphore>) : i32 throws InterruptedException {
+    connPool.acquire();
+    defer connPool.release();
+    handleRequest();
+    return 0;
+}
+
 fn main() : i32 throws InterruptedException {
     let connPool : Shared<Semaphore> = new shared Semaphore(8);
 
     let i : i32 = 0;
     while (i < 100) {
-        spawn (() : i32 => {
-            connPool.acquire();
-            defer connPool.release();
-            handleRequest();
-            return 0;
-        })();
+        spawn handleOne(connPool);
         i = i + 1;
     }
     return 0;

@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// `INT_MIN % -1` overflows the same way `INT_MIN / -1` does: LLVM
+// `srem` produces a poison value for this pair. Sema rejects the
+// literal modulo case before codegen sees it.
+fn main() : void {
+    let x : i32 = -2147483648 % -1;
+    Console.println(x)
+}

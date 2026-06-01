@@ -3,7 +3,7 @@
 // One escape function per context. Each is a single-pass over
 // the input; no compiled regex / DFA, just a per-char branch.
 //
-// The contexts covered today are the ones with the highest
+// The contexts covered are the ones with the highest
 // security-bug rate :
 //   - HTML body / attribute (XSS)
 //   - shell argument (command injection)

@@ -1,6 +1,6 @@
 // std/net — TCP sockets + HTTP client.
 //
-// Handle-backed classes per §2.2 — single `handle : i64` field,
+// Handle-backed classes — single `handle : i64` field,
 // ctor params surfaced through explicit `constructor(...)`.
 // Host-side queries (DNS resolve, reachability probes, IP literal
 // classification) live in `std/dns` as free functions.
@@ -63,7 +63,7 @@ class HttpClient {
 //
 // `HttpRequest` accumulates url/method/headers/body. `method`
 // is a free-form string ("GET" / "POST" / "PATCH" / …) because
-// Axle has no enums-with-data yet. `HttpResponse` is the
+// Axle has no enums-with-data. `HttpResponse` is the
 // counterpart on the return side.
 class HttpRequest {
     handle : i64,
@@ -100,12 +100,9 @@ class HttpResponse {
 class InetAddress {
     handle : i64,
 
-    // The static factories don't surface `throws IOException`
-    // because codegen's `out: *mut i32` wiring for throwing
-    // i32-return methods doesn't ship yet (BUG-CG: nullptr deref
-    // when the caller binds `let x : T = obj.method()` and `T`
-    // lowers to i32). Failure surfaces as a zero handle — caller
-    // can detect via `getHostAddress() == ""`.
+    // The static factories don't surface `throws IOException`:
+    // failure surfaces as a zero handle, which the caller can detect
+    // via `getHostAddress() == ""`.
     native fn getByName(host : string) : InetAddress;
     native fn getLocalHost() : InetAddress;
 

@@ -101,11 +101,7 @@ pub(super) enum StoreShape<'a> {
     Disqualifying,
 }
 
-fn top_level_indexed_store<'a>(
-    stmt: &'a HirStmt,
-    local: LocalId,
-    idx_local: LocalId,
-) -> StoreShape<'a> {
+fn top_level_indexed_store(stmt: &HirStmt, local: LocalId, idx_local: LocalId) -> StoreShape<'_> {
     let HirStmtKind::Expression(e) = &stmt.kind else {
         return StoreShape::OtherStmt(stmt);
     };
@@ -141,5 +137,5 @@ fn is_zero_byte_literal(expr: &HirExpr) -> bool {
 }
 
 fn int_literal_eq(expr: &HirExpr, value: i64) -> bool {
-    matches!(&expr.kind, HirExprKind::IntLiteral(v) if *v == value)
+    expr.as_int_literal() == Some(value)
 }

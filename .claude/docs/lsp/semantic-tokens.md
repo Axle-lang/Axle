@@ -57,12 +57,11 @@ When the collector emits a type-shaped token for a `TypeId`, it
 resolves to the most specific category the legend offers:
 
 ```rust
-match self.hir.types.get(id.0)?.1 {
-    HirTypeDef::Class { .. }     => T_CLASS,
-    HirTypeDef::Interface { .. } => T_INTERFACE,
-    HirTypeDef::Enum { .. }      => T_ENUM,
-    HirTypeDef::Struct { .. }    => T_TYPE,
-    HirTypeDef::Alias { .. }     => T_TYPE,
+match self.hir.types.get(id.0 as usize).map(|(_, d)| d) {
+    Some(HirTypeDef::Class { .. })     => T_CLASS,
+    Some(HirTypeDef::Interface { .. }) => T_INTERFACE,
+    Some(HirTypeDef::Enum { .. })      => T_ENUM,
+    _                                  => T_TYPE, // Struct, Alias, out-of-range
 }
 ```
 

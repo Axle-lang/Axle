@@ -10,9 +10,9 @@ spills the colour onto the parens + arguments and breaks any
 "goto the callee declaration" handler that uses the call's outer
 span.
 
-Sema therefore guarantees three identifier-only spans on the HIR
-that didn't exist before: one for calls, one for struct literals,
-and one per type declaration.
+Sema therefore guarantees three identifier-only spans on the HIR:
+one for calls, one for struct literals, and one per type
+declaration.
 
 ## Contract
 
@@ -20,7 +20,7 @@ and one per type declaration.
 |---|---|---|---|
 | `HirCallExpr.callee_span` | `Span` | AST `Expression::FunctionCall { callee }.span` for free fns / constructors / builtins; AST `MethodCall.method_span` for `obj.m(args)` | Span of the callee identifier alone (e.g. `print` in `print("hi")`, `m` in `obj.m(x)`, `Foo` in `new Foo()`). |
 | `HirStructInit.name_span` | `Span` | AST `ExpressionKind::StructInit { name_span }` (parser captures it before `expect_identifier()` consumes the name token) | Span of the type identifier in `Foo { … }`. |
-| `HirTypeDef::{Struct,Class,Interface,Enum,Alias}.span` | `Span` | The declaration's span as passed by `passes/lower_decls.rs` | Source span covering the declaration head. The LSP uses this for goto-def landing position and for outline range / selection-range. |
+| `HirTypeDef::{Struct,Class,Interface,Enum,Alias}.span` | `Span` | The declaration's span as passed by `passes/lower_decls.rs` | Source span covering the declaration head, exposed via `HirProgram::type_def_span`. The intent is goto-def landing position and outline range / selection-range; the current `goto.rs` and `document_symbols.rs` handlers do **not** yet read it — they fall back to the first-member span (see "Consumption status" below). |
 
 For sema-synthesised call nodes (refcount inc/dec, ctor / dtor
 inserts, the trivial inliner, string-concat lowering, abs idiom,
@@ -32,10 +32,9 @@ guard).
 
 ## AST extensions
 
-Two AST variants now carry an identifier-only span their previous
-shape lacked:
+Two AST variants carry an identifier-only span:
 
-| Variant | New field | Captured by |
+| Variant | Field | Captured by |
 |---|---|---|
 | `ExpressionKind::StructInit { name, name_span, fields }` | `name_span: Span` | Parser's `parse_identifier_expr` captures `current_span()` before reading the identifier token. |
 | `ExpressionKind::MethodCall { object, method, method_span, args, generic_args }` | `method_span: Span` | Parser's `parse_member_access` captures `previous_span()` immediately after `expect_identifier()`. |
@@ -75,15 +74,16 @@ parameter the `lower_decls` pre-pass already passes down.
 
 ## Helpers on `HirProgram`
 
-Two read-side helpers encapsulate invariants that LSP code (and
-codegen, in places) used to inline. Centralising them keeps callers
-from drifting away from the canonical shape.
+Two read-side helpers encapsulate invariants that LSP code (and, in
+places, codegen) would otherwise inline. Centralising them keeps
+callers from drifting away from the canonical shape.
 
 ```rust
 impl HirProgram {
-    /// Span of the source-declaration identifier for `id`. Returns
-    /// `None` for out-of-range ids. Used by the LSP for goto-def
-    /// and outline.
+    /// Span of the source-declaration identifier for `id` (returns
+    /// the per-variant `span` field for every `HirTypeDef`, `None`
+    /// for out-of-range ids). Intended for LSP goto-def and outline,
+    /// though those handlers do not consume it yet.
     pub fn type_def_span(&self, id: TypeId) -> Option<Span>;
 
     /// Resolve a `(class, method)` pair to its `HirFunction`,
@@ -110,6 +110,20 @@ pub fn is_synthetic_function(name: &str) -> bool;
 
 LSP code (completion, code actions, rename, workspace symbols)
 calls this rather than open-coding `name.contains("::__")`.
+
+## Consumption status
+
+`callee_span` and `name_span` are fully consumed: `semantic_tokens.rs`
+paints calls / constructors / struct literals strictly on the
+identifier, never on the parentheses or arguments.
+
+`HirTypeDef.span` (via `type_def_span`) is **not** consumed yet.
+`goto.rs::type_span` and `document_symbols.rs` resolve a type to its
+*first member* span (first method/field for a class, first field for
+a struct, first variant for an enum, first method for an interface) —
+member-less types and aliases therefore resolve to `None`. Routing
+both handlers through `type_def_span` so they land on the declaration
+head is planned.
 
 ## Why not extract from the rope?
 

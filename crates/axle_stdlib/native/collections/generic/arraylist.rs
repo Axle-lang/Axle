@@ -161,7 +161,7 @@ impl_arraylist_for!(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_hir::stdlib_metadata::exception_class_name;
+    use axle_common::lang::exception_name as exception_class_name;
 
     fn s(x: &str) -> AxleString {
         AxleString::from_rust(x.to_string())

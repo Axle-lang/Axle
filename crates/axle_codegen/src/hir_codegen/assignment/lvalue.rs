@@ -6,9 +6,10 @@
 //! `compute_index_gep` the read path uses, so a future change to
 //! the GEP shape can't drift between read and write.
 
-use super::super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
+use crate::hir_codegen::mem;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{HirExpr, HirLValue};
 use inkwell::values::PointerValue;
@@ -40,23 +41,26 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
             receiver,
             idx,
             idx_signedness,
-        } => index_lvalue_ptr(cg, receiver, idx, *idx_signedness),
+            check,
+        } => index_lvalue_ptr(cg, receiver, idx, *idx_signedness, *check),
         HirLValue::Error => Err(internal_err(msg::HIR_LVALUE_ERROR_REACHED_CODEGEN)),
     }
 }
 
 /// GEP that addresses `receiver.field_{index}` as a writable
-/// pointer. Mirrors the read-side pattern in `super::super::mem::field`
+/// pointer. Mirrors the read-side pattern in `crate::hir_codegen::mem::field`
 /// but stops at the GEP — the caller stores into the returned
 /// pointer.
 ///
-/// If the receiver is already a `PointerValue` (the common case
-/// for class instances via `HirType::HeapOwned`), we GEP directly.
-/// Otherwise we spill the by-value struct into a fresh alloca so
-/// the GEP has a valid base pointer. The alloca write is discarded
-/// at end of function, which matches the semantics of mutating a
-/// non-reference struct literal: the write compiles but has no
-/// observable effect.
+/// The receiver is resolved to the pointer addressing its *backing
+/// storage* via [`crate::hir_codegen::mem::field_receiver_base_ptr`],
+/// so the store lands on the real slot: a by-value `struct`
+/// local/param resolves to its own alloca — `p.x = …` mutates `p` in
+/// place (value-type field semantics) — and a heap-pointer receiver (a
+/// `HeapOwned` class instance, `this`, …) writes through the object
+/// pointer. Sema rejects field writes on by-value temporaries upstream
+/// (`cannot_mutate_temporary_field`), so the resolver only ever sees a
+/// receiver with real storage here.
 fn field_lvalue_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
@@ -67,19 +71,12 @@ fn field_lvalue_ptr<'ctx, 'hir>(
         cg.mcg.type_mapper.user_type(origin).ok_or_else(|| {
             internal_err(msg::struct_layout_missing(axle_hir::TypeId::new(origin)))
         })?;
-    let recv_val = cg.lower_expr(receiver)?;
-    let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_LV_RECV_TMP)?;
+    let recv_ptr = mem::field_receiver_base_ptr(cg, receiver, labels::LL_LV_RECV_TMP)?;
     // Route through the shared `cached_struct_field_gep` so a read
     // of `obj.x` followed by `obj.x = …` (or vice versa) inside the
     // same block shares the GEP — the cache is keyed on `(recv_ptr,
     // field_index, struct_ty)` only, ignoring the cosmetic label.
-    super::super::mem::cached_struct_field_gep(
-        cg,
-        st,
-        recv_ptr,
-        index,
-        &labels::ll_field_lvalue_gep(index),
-    )
+    mem::cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_lvalue_gep(index))
 }
 
 /// GEP for `receiver[idx] = …`. Delegates to
@@ -90,12 +87,14 @@ fn index_lvalue_ptr<'ctx, 'hir>(
     receiver: &HirExpr,
     idx: &HirExpr,
     idx_signedness: axle_hir::IndexSignedness,
+    check: axle_hir::BoundsCheckPolicy,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    super::super::mem::compute_index_gep(
+    mem::compute_index_gep(
         cg,
         receiver,
         idx,
         idx_signedness,
+        check,
         labels::LL_LV_ARR_TMP,
         labels::LL_LV_IDX,
     )

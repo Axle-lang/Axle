@@ -5,14 +5,15 @@ entry point for emitting runtime-function calls.
 
 ## The pattern
 
-Before `RuntimeCall`, every site wanting to call a runtime fn had to:
+Emitting a runtime-function call is four steps:
 
 1. `declare` the fn if not yet seen
 2. Look up the `FunctionValue`
 3. Build the call site
 4. Unwrap the `Option<BasicValueEnum>` (or assert it's `None` for void)
 
-`RuntimeCall` consolidates all four steps behind a fluent API.
+`RuntimeCall` consolidates all four behind a fluent API so no site
+open-codes them.
 
 ## API
 
@@ -76,7 +77,13 @@ runtime primitive needs them.
 | Helper | Purpose |
 |---|---|
 | `emit_panic_msg(cg, msg, label)` | `axle_panic_msg(c_string); unreachable;` — used by codegen-synthesised guards (array-size, signed-div overflow) where no user exception is in flight |
-| `emit_runtime_guard(cg, bad_i1, panic_label, ok_label, abort_label, msg)` | `if bad { axle_panic_msg(msg); unreachable; }` + reposition builder at the OK continuation. Attaches the `RuntimeErrorGuard` branch-weight profile so LLVM keeps the panic block off the hot path. |
+| `emit_runtime_guard(cg, bad_i1, panic_label, ok_label, abort_label, msg)` | `if bad { axle_panic_msg(msg); unreachable; }` + reposition builder at the OK continuation. |
+| `emit_oob_guard(cg, bad_i1, index, len, panic_label, ok_label, call_label)` | `if bad { axle_panic_oob(index, len); unreachable; }` + reposition builder at the OK continuation — the `arr[i]` array-bounds trap, naming the offending index + length. |
+
+Both guard helpers share the `emit_guard_with` skeleton, which attaches
+the `RuntimeErrorGuard` branch-weight profile (so LLVM keeps the panic
+block off the hot path) and the `@llvm.assume(!bad)` on the OK
+continuation.
 
 ## Idempotent declaration
 

@@ -54,7 +54,7 @@ impl HirVisit for ForbiddenLocals {
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Assign(HirAssignExpr { target, value }) => {
-                if let HirLValue::Local(id) = target {
+                if let Some(id) = target.as_local() {
                     if matches!(value.kind, HirExprKind::BoolLiteral(false)) {
                         self.forbidden.insert(id.0);
                     }
@@ -62,7 +62,7 @@ impl HirVisit for ForbiddenLocals {
                 walk_hir_expr(self, expr);
             }
             HirExprKind::Compound(c) => {
-                if let HirLValue::Local(id) = &c.target {
+                if let Some(id) = c.target.as_local() {
                     self.forbidden.insert(id.0);
                 }
                 walk_hir_expr(self, expr);

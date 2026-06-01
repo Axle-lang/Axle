@@ -7,6 +7,7 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
 use axle_hir::{HirExpr, HirPattern, HirType};
 use inkwell::values::{BasicValueEnum, IntValue};
@@ -76,8 +77,14 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
 
         cg.mcg.builder.position_at_end(arm_body_bb);
         let body_val = cg.lower_expr(&arm.body)?;
-        cg.mcg.builder.build_store(merge_alloca, body_val)?;
-        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+        // The body may itself terminate the block (an inner `return` /
+        // `throw` / `break` reached through a `Block` expr). Storing
+        // and branching into an already-terminated block would emit a
+        // second terminator, which the LLVM verifier rejects.
+        if !cg.current_block_is_terminated() {
+            cg.mcg.builder.build_store(merge_alloca, body_val)?;
+            cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+        }
         // Restore each binding's prior slot (or remove if absent)
         // in reverse order so nested bindings unwind correctly.
         for (id, prev) in bindings.into_iter().rev() {
@@ -103,7 +110,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
     // `unreachable` lowers to `ud2` at -O0 and `undef` at -O1+,
     // neither of which give the user any clue what went wrong. A
     // future sema exhaustiveness check would make this branch dead.
-    super::super::runtime::call_builder::emit_panic_msg(
+    call_builder::emit_panic_msg(
         cg,
         msg::NONEXHAUSTIVE_MATCH_PANIC,
         labels::LL_MATCH_NONEXHAUSTIVE_ABORT,
@@ -357,4 +364,82 @@ fn coerce_to_int_type<'ctx, 'hir>(
         .builder
         .build_int_cast_sign_flag(v, target_ty, true, labels::LL_MATCH_EQ)
         .map_err(Into::into)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::hir_codegen::expr::compile_hir_to_module;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirMatch, HirMatchArm, HirNodeId, HirPattern,
+        HirProgram, HirStmt, HirStmtKind, HirType,
+    };
+    use inkwell::context::Context;
+
+    fn int(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    /// An arm body that terminates the block (an inner `return`) must
+    /// not get a trailing store + branch appended — that would put a
+    /// second terminator in the block and fail LLVM verification.
+    #[test]
+    fn match_arm_with_returning_body_verifies() {
+        // arm 0 body: `{ return 1; }` — a block expr that terminates.
+        let returning_body = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Block(Box::new(HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(int(1))),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ))),
+        );
+        let m = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Match(HirMatch {
+                scrutinee: Box::new(int(0)),
+                arms: vec![
+                    HirMatchArm {
+                        pattern: HirPattern::IntLiteral(0),
+                        guard: None,
+                        body: returning_body,
+                        span: Span::dummy(),
+                    },
+                    HirMatchArm {
+                        pattern: HirPattern::Wildcard,
+                        guard: None,
+                        body: int(2),
+                        span: Span::dummy(),
+                    },
+                ],
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(m)), Span::dummy())],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        compile_hir_to_module(&hir, &ctx, "t")
+            .unwrap()
+            .verify()
+            .unwrap();
+    }
 }

@@ -1,19 +1,10 @@
 // EXPECTED_EXIT: 21
-// Regression test for BUG-CG-27.
+// A binding pattern binds its name to the scrutinee. Sema lowers
+// `HirPattern::Binding(String)` to `Binding(LocalId)`, allocating the
+// id and pushing a HirLocal, and `match_expr::match_expr` stores the
+// scrutinee into the binding's alloca before lowering the arm body.
 //
-// Before the fix, `HirPattern::Binding(_)` was fused with
-// `HirPattern::Wildcard` in codegen: the pattern matched (returned
-// true), but the name was never bound to the scrutinee. An arm like
-// `n => n * 3` referenced a local that had no alloca, yielding an
-// indeterminate value at runtime.
-//
-// With:
-// - B5: `HirPattern::Binding(String) → Binding(LocalId)` (sema now
-//   allocates the id and pushes a HirLocal).
-// - B6: `match_expr::match_expr` stores the scrutinee into the
-//   binding's alloca before lowering the arm body.
-//
-// `match 7 { n => n * 3 }` should evaluate to 21.
+// `match 7 { n => n * 3 }` evaluates to 21.
 
 fn main() : i32 {
     let x : i32 = 7;

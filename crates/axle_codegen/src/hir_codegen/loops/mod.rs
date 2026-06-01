@@ -158,6 +158,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         let cleanup_depth = cg.current_cleanup_depth();
         let defer_depth = cg.current_defer_depth();
         let ffi_string_depth = cg.state.scopes.owned_ffi_strings.len();
+        let finally_depth = cg.current_finally_depth();
         let arena_mark = if arena_per_iteration {
             Some(super::alloc::arena_inline::emit_arena_mark(cg)?)
         } else {
@@ -169,6 +170,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             cleanup_depth,
             defer_depth,
             ffi_string_depth,
+            finally_depth,
             arena_mark,
         });
         lower_block(cg, body)?;
@@ -260,8 +262,8 @@ pub(super) fn lower_do_while<'ctx, 'hir>(
 
 /// Convert the sema-stamped `LoopUnrollDirective` into the
 /// `Option<VectorizeHint>` shape `HirLoopBuilder::with_vectorize_hint`
-/// expects. `Scatter` maps to `Disable` to preserve the historic
-/// behaviour of `effective_vectorize_hint`.
+/// expects. `Scatter` maps to `Disable` so the strided-scatter shape
+/// is not auto-vectorised.
 pub(in crate::hir_codegen) fn vectorize_hint_from_directive(
     directive: axle_hir::LoopUnrollDirective,
 ) -> Option<axle_common::VectorizeHint> {

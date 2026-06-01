@@ -5,30 +5,35 @@
 //! function that codegen can consume to attach the matching
 //! attribute.
 //!
-//! ## Classification rule (today)
+//! ## Classification rule
 //!
-//! Conservative pure detector — a function maps to `MemoryEffect::None`
-//! iff its entire body consists of arithmetic / bit / cmp / unary
-//! operations over locals + params + literals + `this`, plus
-//! `Return(maybe_pure_expr)`. Anything that calls, indexes, fields,
-//! allocates, throws, or branches via `if`/loop/`switch`/`try`/`defer`
-//! falls back to `Unknown` (the conservative attribute LLVM treats
-//! as full r/w).
+//! A flat body (variable declarations + expression statements +
+//! `Return`) over a whitelist of effect-free expression shapes maps to
+//! one of two refined effects; anything else is `Unknown` (the
+//! conservative attribute LLVM treats as full r/w):
+//!
+//! - `MemoryEffect::None` — the body is built exclusively from
+//!   arithmetic / bit / cmp / unary operations over locals + params +
+//!   literals + `this`. No memory is touched (`memory(none)`).
+//! - `MemoryEffect::ReadOnly` — the body additionally reads memory
+//!   (a field / index / deref) but never writes, calls, allocates, or
+//!   throws (`memory(read)`).
+//!
+//! Anything that assigns, calls, indexes for write, allocates, throws,
+//! or branches via `if`/loop/`switch`/`try`/`defer` falls back to
+//! `Unknown`. The two refined effects ride
+//! [`HirExpr::is_pure_arith_leaf`] / [`HirExpr::is_read_only_expr`],
+//! which are sound over-approximations: a body classified `None` /
+//! `ReadOnly` provably performs no more than the named effect.
 //!
 //! `no_free` is set when the body holds no `Free` statement and no
 //! `HeapShared` / `HeapOwned` drop site.
 //!
 //! `no_sync` is set when the body holds no `Synchronized` block and
-//! no spawn (a future flag — today `synchronized` is the only signal).
+//! no spawn (a future flag — `synchronized` is the only signal).
 //!
-//! ## Why this conservative
-//!
-//! A real purity walker would also classify "reads via param pointers
-//! only" (`ArgMemRead`) and "writes via param pointers only"
-//! (`ArgMemWrite`) and chase through callees. Those land in
-//! follow-ups. The bare `None` detector is enough to start emitting
-//! `memory(none)` on user-defined `fn add(a, b: i32) : i32 { return
-//! a + b; }`-shape helpers, which is the most common LLVM-attr win.
+//! [`HirExpr::is_pure_arith_leaf`]: axle_hir::HirExpr::is_pure_arith_leaf
+//! [`HirExpr::is_read_only_expr`]: axle_hir::HirExpr::is_read_only_expr
 
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
 use axle_hir::{HirBlock, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind};
@@ -51,6 +56,10 @@ fn classify_function(f: &HirFunction) -> PurityInfo {
     walker.visit_block(&f.body);
     let memory_effect = if walker.observed_side_effect {
         MemoryEffect::Unknown
+    } else if walker.observed_memory_read {
+        // No write / call / alloc / throw seen, but the body reads
+        // memory (a field / index / deref) — `memory(read)`.
+        MemoryEffect::ReadOnly
     } else {
         MemoryEffect::None
     };
@@ -63,8 +72,12 @@ fn classify_function(f: &HirFunction) -> PurityInfo {
 
 #[derive(Default)]
 struct PurityWalker {
-    /// `true` once any non-pure expression / statement is observed.
+    /// `true` once any expression / statement beyond a read-only shape
+    /// is observed (a write, call, allocation, throw, branch, …).
     observed_side_effect: bool,
+    /// `true` once a read-only memory access (field / index / deref) is
+    /// observed. Only meaningful while `observed_side_effect` is false.
+    observed_memory_read: bool,
     has_free: bool,
     has_sync: bool,
 }
@@ -111,11 +124,18 @@ impl PurityWalker {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if !expr.is_pure_arith_leaf() {
+        // Both predicates are themselves recursive, so a single
+        // top-level test settles the whole sub-tree: a pure-arith leaf
+        // touches no memory; a read-only tree reads but never writes;
+        // anything else taints the function as side-effecting.
+        if expr.is_pure_arith_leaf() {
+            return;
+        }
+        if expr.is_read_only_expr() {
+            self.observed_memory_read = true;
+        } else {
             self.observed_side_effect = true;
         }
-        // No need to walk children: `is_pure_arith_leaf` is itself
-        // recursive and a `false` answer already taints the function.
     }
 }
 
@@ -166,6 +186,31 @@ mod tests {
         assert!(!walker.observed_side_effect);
         assert!(!walker.has_free);
         assert!(!walker.has_sync);
+    }
+
+    #[test]
+    fn deref_read_body_is_classified_read_only() {
+        // `return *p;` — reads memory, writes nothing → ReadOnly.
+        let param = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let deref = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Deref(Box::new(param)),
+        );
+        let body = make_block(vec![HirStmt::new(
+            HirStmtKind::Return(Some(deref)),
+            Span::dummy(),
+        )]);
+        let mut walker = PurityWalker::default();
+        walker.visit_block(&body);
+        assert!(!walker.observed_side_effect);
+        assert!(walker.observed_memory_read);
     }
 
     #[test]

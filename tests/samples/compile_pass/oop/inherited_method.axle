@@ -1,8 +1,8 @@
 // Test: methods declared on a base class are reachable on the derived
-// class via the inheritance-chain lookup that sema and codegen now
-// both perform.
+// class via the inheritance-chain lookup that sema and codegen both
+// perform.
 //
-// NOTE: Field inheritance (S1-13) applies when the subclass declares no own
+// NOTE: field inheritance applies when the subclass declares no own
 // fields. Bot has `value`, so it doesn't inherit Greeter's (empty) layout —
 // but the method-chain lookup still works regardless of field inheritance.
 

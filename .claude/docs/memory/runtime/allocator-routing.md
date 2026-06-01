@@ -20,6 +20,31 @@ The variant alone tells codegen the tier — there is no separate
 `SlotClass` describes binding storage SSA-vs-alloca, **not** the
 allocator tier).
 
+## Array allocation strategy — `HirAllocStrategy`
+
+For the **array** allocation sites (`HeapAlloc` / `StackAlloc` /
+`SharedAlloc` / `ArenaAlloc` / `MallocArray` / `ArrayRepeat`), the
+`hir_analyses::alloc_routing` pass (an `impl HirVisitMut` in
+`crates/axle_sema/src/hir_analyses/alloc_routing/`) stamps a
+`HirAllocStrategy` so codegen reads the routing instead of recomputing
+it. The variants are :
+
+`StackAlloca`, `LibcMalloc`, `LibcCalloc`, `HugeAlloc`, `HugeCalloc`,
+`SharedAlloc`, `ArenaBump`, `StdlibFfiHandle`.
+
+The classifier (`alloc_routing/strategy.rs`) decides on a constant
+element size × count and the shared thresholds
+`axle_common::limits::{STACK_ALLOC_BYTES_MAX, HUGE_PAGE_MIN_BYTES}` :
+a byte-replicable fill ≤ 32 KiB → `StackAlloca` ; a zero fill →
+`LibcCalloc` / `HugeCalloc` ; otherwise `LibcMalloc` / `HugeAlloc`
+(huge above 2 MiB). For `MallocArray` it also stamps a
+`MallocRuntimeCheck` (`None` for a literal-positive count,
+`RequireNonZero` otherwise). The `ArrayRepeat` path is dispatched on
+the stamped strategy in `aggregates/array/repeat.rs`. The
+single-object class `*Alloc` variants default to `LibcMalloc` /
+`SharedAlloc` / `ArenaBump` and lower through `lower_alloc` as
+described below.
+
 ## Codegen dispatch
 
 `hir_codegen/alloc/` dispatches on the variant:
@@ -29,16 +54,18 @@ allocator tier).
 | `StackAlloc` | `alloc/stack.rs` | `alloca` in entry block + `@llvm.lifetime.{start,end}` |
 | `ArenaAlloc` | `alloc/arena_inline.rs` | inlined fast-path against `@axle_arena_cursor` / `@axle_arena_chunk_*`, slow-path `axle_arena_allocate` |
 | `SharedAlloc` | `alloc/shared.rs` | `axle_shared_alloc` (returns payload ptr; 16 B header is runtime-internal) |
-| `HeapAlloc` | `alloc/heap.rs` | `malloc` for small allocations; `__axle_runtime_huge_alloc` when the static size ≥ 2 MiB |
+| `HeapAlloc` | `alloc/heap.rs` | `malloc` (single-object class); large array allocations route to `__axle_runtime_huge_alloc` via the stamped `HirAllocStrategy` — see §"Array allocation strategy" |
 
-All four share a common tail:
+All four share a common tail (`alloc/heap.rs::lower_alloc`):
 
 1. Allocate storage
-2. `emit_memset_zero` (skipped when sema's
-   [`hir_passes::uninit_alloc`](../../sema/transforms/overview.md) flipped
-   the `uninit_ok` flag because the following loop overwrites every
-   element)
-3. `invoke_ctor` (user-defined constructor or default)
+2. `emit_memset_zero` — skipped when `needs_zero_init` is false, i.e.
+   sema's `ctor_init` analysis proved the constructor writes every
+   field (`HirFunction.ctor_inits_all`). The array-allocation paths
+   use a separate `uninit_ok` flag flipped by
+   [`hir_passes::uninit_alloc`](../../sema/transforms/overview.md) when a
+   following loop overwrites every element.
+3. `invoke_ctor` (user-defined constructor or default) + RTTI `TypeId` stamp
 
 ## Per-variant detail
 
@@ -83,10 +110,12 @@ See [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md).
 ### Heap
 
 ```
-build_malloc(sizeof T)
-  → if static_size ≥ 2 MiB : __axle_runtime_huge_alloc
-  → else                   : malloc
+build_malloc(sizeof T)        ; libc::malloc, unconditional for a class object
 ```
+
+A single-object `new T(...)` is never routed to the huge-page
+allocator — that path is taken only by large **array** allocations
+(see §"Array allocation strategy" and [`../tiers/huge-alloc.md`](../tiers/huge-alloc.md)).
 
 ## Sema → codegen contract
 

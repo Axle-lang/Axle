@@ -93,13 +93,13 @@ restrictive tier than what the code requires. The two you choose
 explicitly are heap (`new T(…)`) and shared (`new shared T(…)`).
 
 ```axle
-// Sema picks stack — `pt` never leaves `area`.
+// The compiler picks stack — `pt` never leaves `area`.
 fn area() : f64 {
     let pt : Point = new Point(1.0, 2.0);
     return pt.x * pt.y;
 }
 
-// Sema picks heap — escaped through the return.
+// The compiler picks heap — escaped through the return.
 fn makePoint() : Point {
     return new Point(1.0, 2.0);
 }
@@ -124,7 +124,7 @@ or catch :
 // Declares what it throws — checked at compile time.
 fn parseConfig(text : string) : Config throws ParseException {
     if (text.isEmpty()) {
-        throw new ParseException("config is empty");
+        throw ParseException("config is empty");
     }
     // …
 }
@@ -139,9 +139,9 @@ fn load() : Config throws ParseException, IOException {
 fn loadOrDefault() : Config {
     try {
         return load();
-    } catch (ParseException e) {
+    } catch e : ParseException {
         return Config.defaults();
-    } catch (IOException e) {
+    } catch e : IOException {
         return Config.defaults();
     }
 }
@@ -150,7 +150,7 @@ fn loadOrDefault() : Config {
 Rules :
 - Exceptions are **exceptional** — don't use them for control flow on
   the happy path. `if (input == null)` is better than
-  `try { use(input) } catch (NullPointerException) { … }`.
+  `try { use(input) } catch e : NullPointerException { … }`.
 - Always catch the **most specific** subtype first.
 - Use `defer` for cleanup — see below.
 - Don't swallow exceptions silently. If you really mean "ignore", say

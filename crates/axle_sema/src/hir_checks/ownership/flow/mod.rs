@@ -7,11 +7,11 @@
 //! ```text
 //!                   Live
 //!                    │
-//!        ┌───────────┼───────────┐
-//!        │           │           │
-//!     LiveOwned   LiveBorrow  LiveShared
-//!        │           │           │
-//!        └───────────┼───────────┘
+//!        ┌───────────┴───────────┐
+//!        │                       │
+//!     LiveOwned               LiveBorrow
+//!        │                       │
+//!        └───────────┬───────────┘
 //!                    │
 //!                 Consumed         (own<T> passed / moved)
 //!                    │
@@ -48,7 +48,7 @@
 //! - [`tracker`]     — the `Tracker` struct (deps + accumulators) +
 //!   `name_of` / `emit_refcount_imbalance` impl methods.
 //! - [`walk`]        — recursive walker (`walk_block`, `walk_stmt`,
-//!   `walk_expr`, `walk_loop_body_fixpoint`, `walk_switch_branches`).
+//!   `walk_expr`, `walk_loop_body_fixpoint`).
 //! - [`diagnostics`] — per-node side-effects: `check_readable`,
 //!   `apply_call_consume`, `apply_lvalue_write`, `key_of`.
 
@@ -94,10 +94,11 @@ pub(super) fn check_function(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hir_checks::test_support::fn_with_locals as fn_with;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLocal,
-        HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+        HirBlock, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+        HirType, LocalId,
     };
 
     fn sp() -> Span {
@@ -111,18 +112,6 @@ mod tests {
             HirType::I32,
             HirExprKind::Local(LocalId::new(id)),
         )
-    }
-
-    fn fn_with(stmts: Vec<HirStmt>, locals: Vec<HirLocal>) -> HirFunction {
-        HirFunction {
-            id: FunctionId::new(0),
-            name: "f".into(),
-            kind: HirFunctionKind::Free,
-            body: HirBlock::new(stmts, sp()),
-            locals,
-            span: sp(),
-            ..Default::default()
-        }
     }
 
     fn one_local(id: u32) -> Vec<HirLocal> {

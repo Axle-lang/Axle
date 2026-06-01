@@ -22,17 +22,13 @@ parking_lot.workspace = true
 # `#[axle_native]` proc-macro for the runtime's lang shims
 # (Object / Throwable / Exception methods).
 axle_stdlib_macros.workspace = true
-# `marshal::AxleException::io_exception` / `file_not_found` use
-# the canonical class-name constants from
-# `axle_hir::stdlib_metadata::exception_class_name`.
-axle_hir.workspace = true
-
-# Test-only: lets `arena::tests::abi_align_matches` pin the
-# `arena.rs::ALIGN` constant to `axle_common::abi::symbol::ARENA_ALIGN`
-# so the inlined-fast-path mask never diverges from the runtime's
-# alignment. Not promoted to `[dependencies]` because the runtime
-# is linked into user binaries and shouldn't carry compiler infra.
-[dev-dependencies]
+# `marshal::AxleException::io_exception` / `file_not_found` plus the
+# shared ABI constants consumed by both codegen and the runtime —
+# `axle_common::abi::{NO_CLASS_ID, EXCEPTION_MESSAGE_FIELD_INDEX}` tie the
+# exception slot/layout to codegen's throw lowering so a drift breaks at
+# compile time. `axle_common` is L1 pure data (no compiler infra), so the
+# L3 runtime depending on it is a valid downward edge (R-04: shared
+# constants live in `axle_common`).
 axle_common.workspace = true
 
 # Build pipeline (lex/parse/sema/codegen) for the runtime's

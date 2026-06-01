@@ -6,8 +6,8 @@
 //! on every node for diagnostics.
 //!
 //! Payload structs and the small enums (`HirForPattern`,
-//! `HirSwitchCase`, `HirCatchClause`, `HirResourceDecl`,
-//! `NestedItemRef`) live in [`payloads`] and are re-exported here so
+//! `HirCatchClause`, `HirResourceDecl`, `NestedItemRef`) live in
+//! [`payloads`] and are re-exported here so
 //! consumers keep their `use axle_hir::stmt::HirIfStmt` etc imports
 //! unchanged.
 
@@ -19,12 +19,13 @@ pub use loop_unroll::LoopUnrollDirective;
 pub use payloads::{
     ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirCatchClause, HirDoWhileStmt,
     HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirResourceDecl,
-    HirSuperCall, HirSwitchCase, HirSwitchStmt, HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt,
-    HirTryResourcesStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
+    HirSuperCall, HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt,
+    HirVariableDecl, HirWhileStmt, NestedItemRef,
 };
 
 use crate::expr::HirExpr;
 use crate::ids::{LocalId, TypeId};
+use crate::ty::HirType;
 use axle_diagnostics::Span;
 
 /// Per-element cleanup discriminator for [`HirStmtKind::FreeArray`].
@@ -45,6 +46,32 @@ pub enum ArrayElementCleanup {
     /// every non-null slot, followed by `libc::free(slot)`, before
     /// the buffer is freed.
     DtorThenFree(TypeId),
+}
+
+impl ArrayElementCleanup {
+    /// Pick the per-slot cleanup for a dynamic-array element of type
+    /// `elem`. `has_dtor(class)` reports whether a user class owns a
+    /// destructor (explicit or synthesised).
+    ///
+    /// Order matters: a `Shared<U>` matches before the dtor lookup, so
+    /// a `Shared<UserClass>` with `~Class()` routes through the
+    /// refcount path — the runtime's drop branch calls the dtor — and
+    /// is not also called here, avoiding a double drop.
+    ///
+    /// The one classifier shared by `hir_passes::drop_insertion` (a
+    /// local `T[]`'s scope-exit cleanup) and `hir_builder::synth_dtor`
+    /// (an owned `T[]` field's destructor cleanup).
+    pub fn classify(elem: &HirType, has_dtor: impl Fn(TypeId) -> bool) -> Self {
+        if matches!(elem, HirType::HeapShared(_)) {
+            return Self::RefcountDec;
+        }
+        if let Some(class) = elem.peel_class_id() {
+            if has_dtor(class) {
+                return Self::DtorThenFree(class);
+            }
+        }
+        Self::None
+    }
 }
 
 /// A sequence of statements — the body of a function, block
@@ -139,9 +166,6 @@ pub enum HirStmtKind {
     /// `for i in iterable { body }` — index/key iteration.
     ForIn(HirForInStmt),
 
-    /// `switch value { cases; default }`.
-    Switch(HirSwitchStmt),
-
     /// `break;`.
     Break,
 
@@ -151,7 +175,7 @@ pub enum HirStmtKind {
     /// `throw expr;`.
     Throw(HirThrowStmt),
 
-    /// `try { try_block } catch(T e) { body } …`.
+    /// `try { try_block } catch e : T { body } …`.
     TryCatch(HirTryCatchStmt),
 
     /// `try(resources) { body }` — try-with-resources.

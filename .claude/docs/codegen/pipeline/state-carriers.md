@@ -73,18 +73,19 @@ Per-function bindings + class/method context.
 - `entry_block: Option<BasicBlock<'ctx>>` — dominance reference for
   the function-wide heap-pointer cache.
 
-### Removed mirrors
+### No per-function fact mirrors (CONV-004)
 
-Four per-function HashMaps that used to live here were dropped once
-their data became directly readable from the sema-stamped HIR:
+`EmitState` carries no HashMap mirroring a fact already stamped on
+`HirLocal`. Each per-local fact is read straight off the sema-stamped
+HIR:
 
-- `nonneg_locals: HashSet<u32>` → read via `HirLocal::known_nonneg`
+- non-negativity → `HirLocal::known_nonneg`
   (stamped by `hir_analyses::index_signedness`).
-- `heap_buf_sizes: HashMap<u32, u64>` → read via `HirLocal::static_buf_count`
+- static buffer count → `HirLocal::static_buf_count`
   (stamped at lowering by sema's `stmt::var_decl`).
-- `local_slot_classes: HashMap<u32, SlotClass>` → read via `HirLocal::slot_class`
+- storage class → `HirLocal::slot_class`
   (stamped by sema's `hir_passes::slot_class`).
-- `owned_ffi_string_locals: HashSet<u32>` → read via `HirLocal::owns_ffi_string`
+- FFI-string ownership → `HirLocal::owns_ffi_string`
   (stamped by `hir_analyses::ffi_string_ownership`).
 
 Codegen accesses each through `cg.current_local(id)` so the

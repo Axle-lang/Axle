@@ -1,8 +1,8 @@
 // std/datetime — calendar-aware time formatting and parsing.
 //
 // Operates on i64 millis-since-epoch (compatible with
-// `std/time::instantNow` and `std/system::now`). All functions are
-// UTC — timezone-aware `LocalDateTime` is a future addition.
+// `std/time::instantNow` and `std/system::now`). All functions
+// operate in UTC.
 //
 // Calendar arithmetic uses Howard Hinnant's algorithm (no chrono
 // dep). Year range is bounded to [1970, 9999] — outside that the
@@ -39,7 +39,7 @@ native fn parseIso8601(s : string) : i64 throws ParseException;
 // ─── LocalDateTime — calendar wrapper ──────────────────────
 //
 // conventional wrapper around `i64 millis-since-epoch`. State lives
-// in the handle registry (per §2.2: single `handle : i64`); the
+// in the handle registry (single `handle : i64`); the
 // `now()` / `fromComponents(...)` / `fromMillis(...)` factories
 // allocate; component getters and `plus*` arithmetic delegate to
 // the existing free functions. Mutations (`plusDays`, …) return a

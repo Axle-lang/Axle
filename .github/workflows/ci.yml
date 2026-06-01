@@ -93,3 +93,7 @@ jobs:
         run: bash tools/check_no_dummy_span.sh
       - name: tools/check_no_debug_format_in_diag.sh
         run: bash tools/check_no_debug_format_in_diag.sh
+      - name: tools/check_no_hir_stmt_walk_wildcard.sh
+        run: bash tools/check_no_hir_stmt_walk_wildcard.sh
+      - name: tools/check_no_manual_full_hir_walk.sh
+        run: bash tools/check_no_manual_full_hir_walk.sh

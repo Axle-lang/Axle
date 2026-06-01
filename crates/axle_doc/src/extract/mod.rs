@@ -147,3 +147,48 @@ fn clean_doc_line(raw: &str) -> String {
         stripped.to_string()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_exception_renders_as_class() {
+        // An `exception` body uses class grammar — fields, a
+        // `constructor`, and methods all render like a class.
+        let src = "exception Foo extends IOException {\n\
+                   code : i32,\n\
+                   constructor(code : i32) { this.code = code; }\n\
+                   fn detail() : i32 { return this.code; }\n}";
+        let module = extract_module("std/test", src).expect("extract");
+        assert_eq!(module.classes.len(), 1, "exception renders as one class");
+        let class = &module.classes[0];
+        assert_eq!(class.name, "Foo");
+        assert_eq!(class.header, "extends IOException");
+        assert!(class
+            .fields
+            .iter()
+            .any(|f| f.name == "code" && f.ty == "i32"));
+        assert_eq!(class.constructors.len(), 1, "the body constructor");
+        assert!(class.methods.iter().any(|m| m.signature.contains("detail")));
+    }
+
+    #[test]
+    fn test_extract_empty_exception_defaults_to_extends_exception() {
+        let module = extract_module("std/test", "exception NotReady").expect("extract");
+        assert_eq!(module.classes.len(), 1);
+        let class = &module.classes[0];
+        assert_eq!(class.name, "NotReady");
+        assert_eq!(class.header, "extends Exception", "implicit Exception base");
+        assert!(class.fields.is_empty());
+        assert!(class.constructors.is_empty());
+    }
+
+    #[test]
+    fn test_extract_nameless_exception_yields_no_class() {
+        // Malformed input must not panic — the walker is permissive
+        // and simply produces no entry.
+        let module = extract_module("std/test", "exception { }").expect("extract");
+        assert!(module.classes.is_empty());
+    }
+}

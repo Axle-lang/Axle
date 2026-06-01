@@ -318,26 +318,12 @@ fn resolve_method(
     // First overload wins when the caller doesn't disambiguate by
     // arg types (constructor lookup, super-call resolution).
     // `resolve_overload` is the type-aware variant for call sites.
-    if let Some(entries) = ctx
-        .naming
-        .sigs
-        .method_tables
-        .get(&class)
-        .and_then(|m| m.get(method))
-    {
-        if let Some(entry) = entries.first() {
-            return Some((class, entry.method, entry.function));
-        }
-    }
-    let base = ctx
-        .program
-        .types
-        .get(class.0 as usize)
-        .and_then(|(_, def)| match def {
-            axle_hir::HirTypeDef::Class { base, .. } => *base,
-            _ => None,
-        })?;
-    resolve_method(ctx, base, method)
+    // `base_chain` walks the inheritance chain most-derived-first,
+    // already bounded against a cyclic `base` link.
+    ctx.program.base_chain(class).find_map(|c| {
+        let entry = ctx.naming.sigs.method_overloads(c, method)?.first()?;
+        Some((c, entry.method, entry.function))
+    })
 }
 
 /// Resolve a method on `class` by name AND user-arg types. Walks
@@ -361,28 +347,16 @@ fn resolve_overload(
     receiver_class: TypeId,
     user_args: &[HirExpr],
 ) -> Option<(TypeId, MethodId, FunctionId)> {
-    if let Some(entries) = ctx
-        .naming
-        .sigs
-        .method_tables
-        .get(&class)
-        .and_then(|m| m.get(method))
-    {
-        for entry in entries {
-            if method_matches_args(ctx, entry.function, receiver_class, user_args) {
-                return Some((class, entry.method, entry.function));
-            }
-        }
-    }
-    let base = ctx
-        .program
-        .types
-        .get(class.0 as usize)
-        .and_then(|(_, def)| match def {
-            axle_hir::HirTypeDef::Class { base, .. } => *base,
-            _ => None,
-        })?;
-    resolve_overload(ctx, base, method, receiver_class, user_args)
+    // `base_chain` is bounded against a cyclic `base` link.
+    ctx.program.base_chain(class).find_map(|c| {
+        let entry = ctx
+            .naming
+            .sigs
+            .method_overloads(c, method)?
+            .iter()
+            .find(|e| method_matches_args(ctx, e.function, receiver_class, user_args))?;
+        Some((c, entry.method, entry.function))
+    })
 }
 
 /// Compare the user-visible parameter types of `fn_id` against

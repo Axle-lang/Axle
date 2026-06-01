@@ -6,6 +6,8 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::metadata::align_md;
+use crate::hir_codegen::optimization::metadata::noundef_md;
 use inkwell::values::{BasicValue, BasicValueEnum, PointerValue};
 
 /// Pointer-shape downcast for `BasicValueEnum`. Replaces the
@@ -36,6 +38,31 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// chain so every site that just wants "a pointer" reads the same.
     pub(in crate::hir_codegen) fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
         self.context.ptr_type(inkwell::AddressSpace::default())
+    }
+
+    /// `undef` of an LLVM return type, for the unwind path's
+    /// `return undef` propagation. The match is exhaustive so a new
+    /// `BasicTypeEnum` variant breaks the build here rather than being
+    /// silently handled. A scalable-vector return (ARM SVE) errors: no
+    /// Axle function produces one, and emitting `undef` of it would make
+    /// the unwind path depend on an unsupported target — a loud
+    /// `internal_err` beats a silent `undef`.
+    pub(in crate::hir_codegen) fn undef_of(
+        &self,
+        ty: inkwell::types::BasicTypeEnum<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        use inkwell::types::BasicTypeEnum as T;
+        Ok(match ty {
+            T::IntType(t) => t.get_undef().into(),
+            T::FloatType(t) => t.get_undef().into(),
+            T::PointerType(t) => t.get_undef().into(),
+            T::ArrayType(t) => t.get_undef().into(),
+            T::StructType(t) => t.get_undef().into(),
+            T::VectorType(t) => t.get_undef().into(),
+            T::ScalableVectorType(_) => {
+                return Err(internal_err(msg::UNWIND_SCALABLE_VECTOR_RETURN))
+            }
+        })
     }
 
     /// The canonical placeholder value for `HirType::Unit`. Unit is
@@ -92,9 +119,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.mcg.tbaa.attach_load(self.context, loaded, hir_ty);
         if let Some(inst) = loaded.as_instruction_value() {
             // Axle enforces init-at-decl, so every typed_load value is defined.
-            super::super::optimization::metadata::noundef_md::attach(self.context, inst);
+            noundef_md::attach(self.context, inst);
             if let Some(align) = loaded_pointer_alignment(hir_ty) {
-                super::super::optimization::metadata::align_md::attach(self.context, inst, align);
+                align_md::attach(self.context, inst, align);
             }
         }
         Ok(loaded)

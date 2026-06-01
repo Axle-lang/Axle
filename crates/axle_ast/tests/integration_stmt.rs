@@ -246,10 +246,10 @@ fn test_statement_try_catch() {
     let catch_block = Block::empty(Span::new(5, 7));
 
     let catch_clause = CatchClause {
-        exception_type: AxleType::Named {
+        exception_types: vec![AxleType::Named {
             name: "IOException".to_string(),
             generic_args: vec![],
-        },
+        }],
         variable_name: "e".to_string(),
         body: catch_block,
         span: Span::new(5, 7),
@@ -259,6 +259,7 @@ fn test_statement_try_catch() {
         StatementKind::TryCatch {
             try_block,
             catches: vec![catch_clause],
+            finally_block: None,
         },
         Span::new(0, 10),
         NodeId::new(0),

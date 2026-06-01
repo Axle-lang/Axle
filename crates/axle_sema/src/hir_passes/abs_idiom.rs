@@ -106,7 +106,7 @@ fn try_rewrite_pair(intro: &HirStmt, follower: &HirStmt, abs_id: BuiltinId) -> O
     if !match_abs_if(follower, m.local) {
         return None;
     }
-    if !is_supported_signed_int(&m.ty) {
+    if !m.ty.is_integer() {
         return None;
     }
     if !is_positive_int_literal(&m.divisor) {
@@ -243,15 +243,11 @@ fn is_local_with_id(expr: &HirExpr, target: LocalId) -> bool {
 }
 
 fn is_int_literal_zero(expr: &HirExpr) -> bool {
-    matches!(&expr.kind, HirExprKind::IntLiteral(0))
+    expr.as_int_literal() == Some(0)
 }
 
 fn is_positive_int_literal(expr: &HirExpr) -> bool {
-    matches!(&expr.kind, HirExprKind::IntLiteral(n) if *n > 0)
-}
-
-fn is_supported_signed_int(ty: &HirType) -> bool {
-    matches!(ty, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
+    expr.as_int_literal().is_some_and(|n| n > 0)
 }
 
 /// Build the rewritten `let` / assign whose RHS is
@@ -271,9 +267,12 @@ fn rewrite(intro_stmt: &HirStmt, m: &Intro, abs_id: BuiltinId) -> HirStmt {
     );
     if m.is_decl {
         // Reuse the original VariableDecl payload (mutability,
-        // name, local id) and just swap the init.
+        // name, local id) and just swap the init. `match_intro` only
+        // sets `is_decl=true` for a VariableDecl intro; if that ever
+        // failed to hold, declining the rewrite (returning the stmt
+        // unchanged) is always correct — this is an optimization pass.
         let HirStmtKind::VariableDecl(orig) = &intro_stmt.kind else {
-            unreachable!("match_intro filtered to VariableDecl in is_decl=true arm");
+            return intro_stmt.clone();
         };
         let new_decl = HirVariableDecl {
             local: orig.local,
@@ -284,8 +283,10 @@ fn rewrite(intro_stmt: &HirStmt, m: &Intro, abs_id: BuiltinId) -> HirStmt {
         };
         HirStmt::new(HirStmtKind::VariableDecl(new_decl), intro_stmt.span)
     } else {
+        // `match_intro` only sets `is_decl=false` for an Expression
+        // intro; declining the rewrite is the safe fallback.
         let HirStmtKind::Expression(orig_expr) = &intro_stmt.kind else {
-            unreachable!("match_intro filtered to Expression in is_decl=false arm");
+            return intro_stmt.clone();
         };
         let assign = HirExpr::new(
             orig_expr.id,

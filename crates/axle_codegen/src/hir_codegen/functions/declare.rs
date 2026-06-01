@@ -2,12 +2,12 @@
 //! Signature only — bodies are emitted in pass 2 via
 //! [`super::emit_body`].
 
-use super::super::ctx::attr;
-use super::super::optimization::param_attrs::{aliasing, annotated as param_attrs, nullness};
-use super::super::optimization::{fn_attrs, inline_hint};
-use super::super::ProgramCodegen;
 use super::return_policy::effective_return_type;
 use crate::error::CodegenError;
+use crate::hir_codegen::ctx::attr;
+use crate::hir_codegen::optimization::param_attrs::{aliasing, annotated as param_attrs, nullness};
+use crate::hir_codegen::optimization::{fn_attrs, inline_hint};
+use crate::hir_codegen::ProgramCodegen;
 use axle_hir::{HirFunction, HirType};
 
 /// Register the LLVM function for a `HirFunction`. Stores the
@@ -81,7 +81,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
 /// arguments". Returns `&f.params` unchanged for every other
 /// shape.
 fn abi_param_slice<'ctx, 'hir>(
-    cg: &super::super::ProgramCodegen<'ctx, 'hir>,
+    cg: &crate::hir_codegen::ProgramCodegen<'ctx, 'hir>,
     f: &'hir HirFunction,
 ) -> &'hir [axle_hir::HirParameter] {
     let is_handle_ctor = f.is_native

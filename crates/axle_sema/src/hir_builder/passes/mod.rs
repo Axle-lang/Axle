@@ -21,9 +21,12 @@
 //! against `IdTable` / `SignatureTable` without dragging the rest of
 //! `LowerCtx`.
 
+mod field_layouts;
 mod lower_decls;
 mod preregister_ids;
 mod preregister_signatures;
+
+pub(super) use field_layouts::preregister_field_layouts;
 
 use super::ctx::{IdTable, LowerCtx};
 use super::declaration_visitor;
@@ -46,8 +49,9 @@ pub(super) fn preregister_ids(ctx: &mut LowerCtx, ast: &Program) {
     // stdlib-synthesised native fn and `functions_by_name` would
     // point the user's callers at the wrong target.
     let mut v = preregister_ids::RegisterVisitor::new(
-        ctx.program.functions.len() as u32,
-        ctx.program.types.len() as u32,
+        u32::try_from(ctx.program.functions.len())
+            .expect("function count exceeds u32 on this target"),
+        u32::try_from(ctx.program.types.len()).expect("type count exceeds u32 on this target"),
     );
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
 }
@@ -104,8 +108,8 @@ pub(super) fn reg_type(
 /// the resolved type definition once a struct / class / interface /
 /// enum / alias has been walked.
 pub(super) fn push_type(program: &mut HirProgram, def: HirTypeDef) {
-    // Route through `add_type` so the V-04 invariant
-    // (`id == index`) is enforced at the public API boundary.
+    // Route through `add_type` so the `id == index` invariant
+    // is enforced at the public API boundary.
     let _id = program.add_type(def);
 }
 

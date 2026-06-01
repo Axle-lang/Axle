@@ -21,7 +21,7 @@ fn main() : i32 {
     // Throwing call wrapped in try/catch.
     try {
         requireTrue(false, "should throw")
-    } catch (IllegalArgumentException e) {
+    } catch e : IllegalArgumentException {
         return 0;
     }
     return 1;

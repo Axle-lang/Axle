@@ -16,16 +16,30 @@ fn main() {
     let mut state: i64 = 12345;
     let mul: i64 = 6364136223846793005;
     let add: i64 = 1442695040888963407;
+    let mut sum_in: i64 = 0;
     for slot in buf.iter_mut().take(N) {
         state = state.wrapping_mul(mul).wrapping_add(add);
         let mut m = state % 1_048_576;
         if m < 0 {
             m += 1_048_576;
         }
+        sum_in += m;
         *slot = (m as f64) / 1000.0;
     }
 
     buf.sort_unstable_by(|a, b| a.total_cmp(b));
+
+    // Multiset invariant: a sort is a permutation, so the sum of the
+    // reconstructed keys must be preserved. This is the same check the
+    // Axle side runs — a plain monotonicity test would be tautological
+    // for its counting sort, so both impls verify the checksum instead.
+    let mut sum_out: i64 = 0;
+    for &x in buf.iter() {
+        sum_out += (x * 1000.0 + 0.5) as i64;
+    }
+    if sum_in != sum_out {
+        println!("CORRUPTED");
+    }
 
     println!("{}", (buf[0]         * 1_000_000.0) as i64);
     println!("{}", (buf[524288]    * 1_000_000.0) as i64);

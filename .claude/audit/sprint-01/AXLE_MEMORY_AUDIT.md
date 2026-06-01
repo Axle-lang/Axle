@@ -12,222 +12,45 @@
 
 L'architecture mémoire d'Axle est **conceptuellement saine** : modèle 4 tiers (Stack / Arena / Heap / Shared), pipeline HIR-first qui décide le tier en sema et lowering codegen dispatché sur la variante HIR. Plusieurs invariants critiques sont bien posés : tri déterministe des erreurs, header refcount atomique avec récupération de `size` depuis le header, polling-skip pour les callees non-throwing.
 
-**Mais la couverture des chemins de sortie est partielle**. Le `clean exit` (return / tail / throw) traverse bien la chaîne `defers → cleanups → ffi_strings → arena_reset → terminator`. Les chemins `break` / `continue` n'en flushent qu'**une fraction** (synchronized uniquement, pas les defers, pas les FFI strings, pas les `RefcountDec` sema-inserted). Cinq trous garantissent un leak ou un UAF dans des programmes simples qui touchent une boucle, un `defer`, ou un `Shared<T>` aliasé.
+**Mais la couverture des chemins de sortie reste partielle** sur quelques points. Le `clean exit` (return / tail / throw) traverse bien la chaîne `defers → cleanups → ffi_strings → arena_reset → terminator`. Des trous résiduels garantissent un leak ou un UAF dans des programmes qui aliasent un `Shared<T>` (Assign / passage en argument) ou qui minent des locks long-running.
 
 | Sévérité | Compte | Résumé |
 |---|---|---|
-| **S1 — critique (UAF / double-free / leak garanti)** | 7 | Aliasing Shared sans inc, break/continue sans flush, defer walker inversé, drop_insertion fallback silencieux, mutex_destroy non émis, Shared<T>[] gated, double-free sur alias array |
-| **S2 — bugs sema/codegen révélés par des chemins moins fréquents** | 6 | Origin map divergent entre escape pass et arena pass, dtor stack non émis, no per-loop arena scope, switch joins partiels, ffi_string break/continue, refcount imbalance non déterministe (déjà tracké) |
-| **S3 — duplications structurelles / responsabilités floues** | 9 | `build_local_origins` dupliqué, peel locaux concurrents au lieu de `peel_class_id`, `pointer_or_invariant` dupliqué, `match HirType` à dispatch tier sans enum, allocator dispatch dans heap.rs vs alloc/mod.rs, etc. |
-| **S4 — polish, naming, doc** | 8 | `mk_dec_stmt` mal nommé, ordering du pipeline dispersé, hardcoded `HirType::HeapShared(Unit)` fallback, etc. |
-
-**Conséquence pratique** : un programme du genre
-
-```axle
-fn loop_with_shared() : i32 {
-    let total : i32 = 0;
-    for (let i = 0; i < 10; i += 1) {
-        let c = new shared Cell(i);
-        if (c.n > 5) { break; }                  // ← leak garanti
-        total = total + c.n;
-    }
-    return total;
-}
-```
-
-leak chaque `Cell` produit avant le break (RefcountDec n'est pas inséré au break path), et fait fuiter la mémoire RAM proportionnellement au nombre d'itérations × taille de l'objet shared. Programme légal, comportement attendu non respecté.
+| **S1 — critique (UAF / double-free / leak garanti)** | partiels restants | Aliasing Shared sans inc (Assign/call-arg restants), mutex_destroy non émis |
+| **S2 — bugs sema/codegen révélés par des chemins moins fréquents** | partiel | TryResources arm ne forget pas les locaux par-arm |
+| **S3 — duplications structurelles / responsabilités floues** | restants | allocator dispatch dans heap.rs, `transforms/` plat, pas d'enum `Tier`, `match HirType` dispatch pointer, `mk_dec_stmt` dispatcher non nommé, `entry_binding_state` non méthode |
+| **S4 — polish, naming, doc** | restants | pipeline mémoire tissé manuellement, `for_opt_level` levels 1-3 alias, sample aliasing manquant |
 
 ---
 
 ## 1. Catalogue des problèmes — S1 (critique)
 
-### S1-01 — `break` / `continue` ne déclenchent ni `RefcountDec` ni `axle_string_free` ni defers
+### S1-02 — `Shared<T>` aliasing : `RefcountInc` jamais inséré sur Assign / passage en argument
 
 **Fichiers :**
-- `crates/axle_sema/src/hir_builder/transforms/drop_insertion.rs:111-117`
-- `crates/axle_sema/src/hir_builder/checks/ownership/flow/walk/stmt.rs:119`
-- `crates/axle_codegen/src/hir_codegen/stmt/break_continue.rs:11-39`
-
-**Preuve.** Dans `drop_insertion.rs::walk_block`, la détection de terminator inclut `Break | Continue` :
-
-```rust
-let ends_on_terminator = matches!(
-    rewritten.last().map(|s| &s.kind),
-    Some(HirStmtKind::Return(_))
-        | Some(HirStmtKind::Throw(_))
-        | Some(HirStmtKind::Break)
-        | Some(HirStmtKind::Continue)
-);
-```
-
-Mais cette détection sert *uniquement à skipper le fall-through dec* — aucun `emit_exit_decs` n'est appelé sur les bindings owned dans le scope au-dessus du `Break/Continue`. `handle_stmt` ne traite pas explicitement `Break` / `Continue` (ils tombent dans le bras `other => out.push(...)`), donc aucun cleanup n'est inséré au site.
-
-Côté codegen, `lower_break` / `lower_continue` n'appellent que `emit_cleanups_above_depth(target.cleanup_depth)` (les synchronized unlocks). Ils n'appellent NI `flush_pending_defers` NI `emit_owned_ffi_string_frees`. Aucun cleanup ne couvre les `RefcountDec` qu'aurait dû insérer le sema (puisque le sema ne les insère pas).
-
-**Symptôme.** Tout `Shared<T>` / `AxleString` / `defer` introduit dans un body de boucle leak quand le contrôle sort par `break` ou `continue`. Vérifiable sous valgrind sur l'exemple du §0.
-
-**Fix.** Triple correction :
-1. **Sema** — étendre `drop_insertion::handle_stmt` pour traiter `Break` / `Continue` comme des terminators au même titre que `Return` / `Throw`, en émettant les decs pour tous les bindings du scope courant (et des scopes au-dessus, jusqu'à la boucle englobante, mais pas au-delà).
-2. **Codegen** — `lower_break` / `lower_continue` doivent appeler `flush_pending_defers` (limité au frame de la boucle) et `emit_owned_ffi_string_frees` avant la branche.
-3. **Invariant** — ajouter dans `tests/invariants.rs` une assertion qui vérifie qu'aucun `Break` / `Continue` n'est précédé par un `VariableDecl` de type `HeapShared` ou `Array { Dynamic }` dans le même scope sans `RefcountDec` / `Free` intercalé.
-
----
-
-### S1-02 — `Shared<T>` aliasing : `RefcountInc` jamais inséré au site `let q = p`
-
-**Fichiers :**
-- `crates/axle_sema/src/hir_builder/transforms/drop_insertion.rs:127-143` (VariableDecl arm — pas de RefcountInc)
+- `crates/axle_sema/src/hir_builder/transforms/drop_insertion.rs` (Assign lvalue + call-arg — pas de RefcountInc)
 - `crates/axle_sema/src/hir_builder/checks/ownership/flow/state.rs:28-32` (LiveShared marqué dead_code)
-- `.claude/docs/memory/tiers/shared-refcount.md:73-77` ("Aliasing (`let q = p`) is not yet wired")
 
-**Preuve.** Le `VariableDecl` arm de `drop_insertion::handle_stmt` n'inspecte que `decl.ty` pour décider de l'enregistrement scope, jamais de l'init :
+**Preuve.** Le cas `let q = p` (VariableDecl-alias) est désormais câblé. Restent non couverts :
+- les `Assign` lvalue `HeapShared` (`q = p`) — aucun `RefcountDec(old)` / `RefcountInc(new)` n'est inséré ;
+- le passage en argument quand le param callee est `HeapShared` — aucun `RefcountInc(arg)` n'est inséré.
 
-```rust
-HirStmtKind::VariableDecl(decl) => {
-    if matches!(decl.ty, HirType::HeapShared(_)) || is_heap_array(&decl.ty) {
-        self.scopes.last_mut().push(decl.local);
-    }
-    out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
-}
-```
+Sans ces deux insertions, un rebind ou un passage d'alias déséquilibre le compte : à scope exit, deux `RefcountDec` peuvent tomber sur la même allocation → double-free (payload + header 16 B libérés deux fois, dtor appelé deux fois).
 
-Donc `let q = p` (où `p : Shared<Cell>`) enregistre `q` pour cleanup, mais aucun `RefcountInc` n'est inséré sur la valeur initiale. À scope exit, `RefcountDec(q)` ET `RefcountDec(p)` font tomber le count de 1 (la valeur réelle) à -1 (en théorie ; en pratique `axle_refcount_decrement` retourne 1 quand on hit 0, donc le second dec fire la branche drop). Résultat : double-free de l'allocation Shared, payload + header 16 B libérés deux fois, dtor appelé deux fois.
+`BindingState::LiveShared` est encore défini avec `#[allow(dead_code)]` — la lattice ne distingue pas encore Owned vs Shared dans les transitions.
 
-`BindingState::LiveShared` est défini avec `#[allow(dead_code)]` — confirme que la lattice ne distingue pas encore Owned vs Shared dans les transitions.
-
-**Symptôme.** Double-free / SIGSEGV dès qu'un `Shared<T>` est aliasé. Pas reproductible par les samples actuels parce que ni `tests/samples/run_pass/memory/shared_dtor_called.axle` ni les autres ne font de `let q = p` sur un shared.
+**Symptôme.** Double-free / SIGSEGV dès qu'un `Shared<T>` est rebindé par Assign ou passé en argument à un param `HeapShared`.
 
 **Fix.**
-1. **Sema** — nouveau pass `transforms/refcount_balance.rs` (ou extension de `drop_insertion`) qui, pour chaque `VariableDecl` dont `init` lit un `HeapShared` (Local / Param read récursif via peel `Cast`), insère `HirExprKind::RefcountInc(Local(src))` comme expression statement avant le decl. Idem pour les `Assign` lvalue `HeapShared` (dec ancien, inc nouveau) et pour le passage en argument quand le param callee est `HeapShared`.
+1. **Sema** — pour chaque `Assign` lvalue `HeapShared`, insérer `RefcountDec(ancien)` puis `RefcountInc(nouveau)` ; pour chaque passage en argument vers un param callee `HeapShared`, insérer `RefcountInc(arg_local)` quand l'argument est un read de Local.
 2. **Lattice** — sortir `LiveShared` de `dead_code`, le seeder pour les params `HeapShared`, transitionner sur RefcountInc/Dec, et émettre **E0508** (refcount imbalance) en sortie de fonction si retains ≠ releases sur une binding shared.
-3. **Test** — sample `tests/samples/run_pass/memory/shared_alias.axle` : `let p = new shared Cell(1); let q = p; let r = q;`, mutation via les trois alias, valgrind clean.
-
----
-
-### S1-03 — Defer walker : semantique inversée → faux positifs E0501
-
-**Fichier :** `crates/axle_sema/src/hir_builder/checks/ownership/flow/walk/stmt.rs:150-153`
-
-**Preuve.**
-
-```rust
-HirStmtKind::Defer(inner) => {
-    let mut deferred = state.clone();
-    walk_stmt(t, inner, &mut deferred);
-}
-```
-
-Le walker walk le body du defer sur un état cloné `deferred` qui est **immédiatement jeté** (jamais re-merged avec le `state` parent). Sémantique implicite : "les consume du defer body n'affectent pas le reste du scope". C'est **exactement l'inverse** de la sémantique du `defer` : un defer s'exécute à scope exit, donc ses consume / dec / free doivent être *appliqués* à scope exit (après les statements qui suivent).
-
-Côté code source utilisateur :
-
-```axle
-fn buggy(own x : Box) {
-    defer { consume(x); }       // doit fire à scope exit
-    let y = x.value;             // ← lecture valide : x toujours live à ce point
-}
-```
-
-Le walker actuel passe `state.clone()`, walk `consume(x)` qui marque x comme Consumed dans `deferred`, puis jette `deferred`. La lecture `x.value` qui suit voit toujours `LiveOwned` → pas d'erreur émise.
-
-Cas inverse, **fait apparaître le faux positif** :
-
-```axle
-fn other(own x : Box) {
-    consume(x);                   // x: Consumed
-    defer { Console.println("done"); }
-    // x lu plus loin ? non, mais le test interne...
-}
-```
-
-Si on inverse l'ordre :
-```axle
-fn ok(own x : Box) {
-    defer { consume(x); }         // doit consommer x à scope exit
-    consume(x);                    // E0501 attendu : double consume
-}
-```
-
-Aujourd'hui, comme `deferred` est jeté, le second `consume(x)` voit `x: LiveOwned` (faux négatif → manque le E0501 / E0502).
-
-**Symptôme.** Sema laisse passer des doubles consume quand le premier est dans un `defer`. À l'exécution → double-free silencieux. Reported as `.claude/roadmap/remaining.md` §2 "Defer walker treats body as non-deferred (sprint-02 AUDIT_BUGS BUG-003)".
-
-**Fix.** Modéliser le defer comme exécuté à scope exit :
-
-```rust
-HirStmtKind::Defer(inner) => {
-    // Enregistrer le defer dans une pile DeferredFrame sur le state.
-    // Aucun walk maintenant — le walk arrive au pop du scope englobant.
-    state.push_deferred(inner);
-}
-```
-
-Puis, à `walk_block` fin de scope, après le walk normal des statements, dépiler la `DeferredFrame` LIFO et walker chaque defer body **sur le state à scope exit**, en propageant les transitions.
-
-Cette correction nécessite d'étendre `State` avec un champ `deferred: Vec<&HirStmt>` (ou équivalent via SoA). À ce stade c'est la passe `flow` qui doit modéliser la sémantique deferred, mais `drop_insertion` doit aussi être cohérent (il ne descend pas dans `Defer` aujourd'hui — vérifier que les decs insérés à scope exit *avant* le defer firing soient corrects).
+3. **Test** — samples `shared_alias_in_assign.axle` et `shared_passed_as_arg.axle`, mutation via alias, valgrind clean.
 
 ---
 
 ### S1-04 — Aliasing trap sur `let a : T[] = b` : double-free sur tableau dynamique
 
-**Fichier :** `crates/axle_sema/src/hir_builder/transforms/drop_insertion.rs:28-34` (commentaire admettant le bug)
-
-**Preuve (commentaire en place dans le code) :**
-
-```rust
-//! Aliasing trap: this is a conservative cleanup, not an alias
-//! analysis. `let a : T[] = b;` (where `b : T[]`) treats `a` as
-//! its own owner — both `a` and `b` will free the same buffer at
-//! scope exit, producing a double-free. Today no production code
-//! hits this shape ; if it ever does, the analysis needs an
-//! origin map (mirroring `transforms::escape::collector`) that
-//! collapses `a` onto `b`'s origin so only one cleanup fires.
-```
-
-Le bug est connu et documenté inline. Aucun guard sema. Aucun test compile_fail.
-
-Le `VariableDecl` arm enregistre toute binding dont le type est `Array { Dynamic, .. }` :
-```rust
-if matches!(decl.ty, HirType::HeapShared(_)) || is_heap_array(&decl.ty) {
-    self.scopes.last_mut().push(decl.local);
-}
-```
-
-Donc `let a : i32[] = b;` (où `b : i32[]`) enregistre `a`. À scope exit, `Free(a)` ET `Free(b)` sont émis, lowered en `libc::free(ptr)` deux fois sur le même pointeur.
-
-**Symptôme.** Double-free libc. SIGABRT immédiat sur la plupart des allocateurs (glibc malloc-check, jemalloc, etc.). Pas reproductible aujourd'hui parce qu'aucun sample run_pass ne fait `let a = b` sur tableau dynamique — mais rien n'empêche un utilisateur de l'écrire.
-
-**Fix triple-couche, à appliquer dans cet ordre** :
-1. **Garde immédiat** (court-terme, ferme la fuite) — sema rejette `let a : T[] = b;` quand `b` est une binding `T[]` existante, avec un nouveau code **E0526 — array alias not yet supported** (placeholder explicite plutôt que double-free silencieux).
-2. **Vrai fix** (moyen-terme) — implémenter l'origin map dans `drop_insertion` : un `HashMap<LocalId, OriginId>` qui collapse les bindings sur la même origine d'allocation. Une seule binding "racine" par OriginId reçoit le cleanup. Mirror `transforms::escape::collector::build_local_origins` mais étendue à toutes les origines (HeapAlloc, malloc<T>(n), etc.).
-3. **Une fois (2) en place** — supprimer le garde E0526.
-
----
-
-### S1-05 — `mk_dec_stmt` : fallback silencieux sur `HeapShared(Unit)` si type local introuvable
-
-**Fichier :** `crates/axle_sema/src/hir_builder/transforms/drop_insertion.rs:242-247`
-
-**Preuve.**
-
-```rust
-let local_ty = self
-    .local_tys
-    .iter()
-    .find(|(id, _)| *id == local)
-    .map(|(_, ty)| ty.clone())
-    .unwrap_or_else(|| HirType::HeapShared(Box::new(HirType::Unit)));
-```
-
-Quand un `LocalId` est registered dans `scopes` mais absent de `local_tys`, on **fabrique** un type bidon `HeapShared<Unit>` et on continue à émettre un `RefcountDec` dessus. Codegen le lower vers `axle_refcount_decrement(local_ptr)` — sur une mémoire qui n'a peut-être jamais reçu un header refcount, ou pire un pointeur stack pour un local i32 mal typé.
-
-**Impact :** la branche est, en théorie, inatteignable (un local enregistré dans `scopes` doit être dans `local_tys`, ils viennent tous deux de la même fonction). Mais le `unwrap_or_else` masque un invariant violé. Si une refacto introduit un trou (par exemple un `LocalId` inserted par une passe ultérieure et non backfillé dans `local_tys`), on aura :
-- soit un `RefcountDec` sur une mémoire random → SIGSEGV ou corruption silencieuse
-- soit un `Free` sur un pointeur invalide → idem
-
-C'est un **vecteur de régression future** plus qu'un bug aujourd'hui. Mais c'est exactement le genre de "merde mémoire" que l'utilisateur ne veut pas.
-
-**Fix.** Remplacer par un `internal_err` explicite via `SemanticError::internal` (à créer si absent) avec span de la fonction. La passe de validation `program.assert_well_formed()` doit en plus vérifier que `scopes` ⊆ `local_tys` avant que `drop_insertion` ne run.
+Le code est fixé. Seul subsiste un commentaire de module stale décrivant l'ancien trou ; à supprimer. Aucun travail produit restant.
 
 ---
 
@@ -259,134 +82,7 @@ Grep `MUTEX_DESTROY` dans codegen → zéro hit. Le symbole est défini en commo
 
 ---
 
-### S1-07 — `Shared<T>[]` rejeté par E0512 sans fix landé, mais malloc array via `new T[]` accepté pour `T = User<class>`
-
-**Fichiers :**
-- `crates/axle_sema/src/hir_builder/expr/mem/allocation.rs` (E0512 gate)
-- `crates/axle_codegen/src/hir_codegen/alloc/free.rs:13-31` (lower_free → libc::free direct)
-- `crates/axle_codegen/src/hir_codegen/assignment/assign.rs` (store sans hooks)
-
-**Preuve.** `Shared<T>[]` est gated par E0512 — bien. Mais la doc `.claude/docs/memory/README.md` ligne 89-91 admet :
-
-> **Refcounted element walk before `Free(arr)`** — `drop_insertion::mk_dec_stmt` emits a plain `Free(local)` for any `HirType::Array { Dynamic, .. }` regardless of `elem`. The codegen-side `Free` lowering calls libc `free(ptr)` directly with no per-element walk, so a `Shared<T>[]` / `User<T>[]` orphans every non-null slot at scope exit — refcount never reaches 0, dtor never runs.
-
-Vérifié dans `mk_dec_stmt:258` :
-```rust
-if is_heap_array(&local_ty) {
-    return HirStmt::new(HirStmtKind::Free(inner), span);
-}
-```
-Pas de switch sur `elem`. Et `lower_free` :
-```rust
-let sym = cg.abi().resolve_runtime(fn_name::FREE)?;
-RuntimeCall::new(cg, &sym, RuntimeReturn::Void).arg_ptr(arg).build(...)
-```
-Pas de loop d'éléments.
-
-E0512 ferme le cas `Shared<T>[]`, mais qu'en est-il de `User<T>[]` où `T` a un destructeur ? Vérification : `is_heap_array` retourne true pour tout `Array { Dynamic, .. }` quel que soit `elem`. Le test compile_fail E0512 ne gate que les éléments `HeapShared`. Donc `Box[]` (où `Box` est une classe user avec `~Box()`) accepte la compile, et chaque slot non-null leak son dtor.
-
-**Symptôme.** Tout `Box[]` avec destructeur non-trivial → leak des objets éléments + le dtor n'est jamais invoqué. Reproductible sur :
-```axle
-class Resource {
-    handle: i32,
-    constructor(h: i32) { this.handle = h; }
-    ~Resource() { Console.println("freed " + this.handle); }
-}
-
-fn main() : i32 {
-    let arr : Resource[] = new Resource[10];
-    for (let i = 0; i < 10; i += 1) {
-        arr[i] = new Resource(i);
-    }
-    return 0;   // libère arr, mais aucun ~Resource() n'est appelé
-}
-```
-
-**Fix.** Trois actions couplées :
-1. `drop_insertion::mk_dec_stmt` doit émettre un walk d'éléments pour `Array { Dynamic, elem }` quand `elem` peel à une classe avec dtor (via `HirType::peel_class_id` + lookup destructors), produisant `for i in 0..len { if arr[i] != null { dtor(arr[i]); free(arr[i]); } }` avant le `Free(arr)`. Pour `elem` shared, émettre `RefcountDec` au lieu de `dtor+free`.
-2. `codegen::alloc::free::lower_free` doit accepter la nouvelle forme HIR (par exemple `HirStmtKind::FreeArray { ptr, elem_cleanup: Option<HirBlock> }`) au lieu du `Free(expr)` monomorphe actuel.
-3. `assignment/assign.rs::lower_assign` doit, pour `arr[i] = x` avec `elem` refcounté ou owned-with-dtor, émettre `dec/dtor(load(target))` AVANT le store et `inc(value)` APRÈS (jamais de fenêtre où le slot est invalide).
-
-Une fois landé, lever E0512.
-
----
-
 ## 2. Catalogue des problèmes — S2 (bugs révélés par chemins moins fréquents)
-
-### S2-01 — `origin_of` divergent entre escape stack pass et arena pass
-
-**Fichiers :**
-- `crates/axle_sema/src/hir_builder/transforms/escape/collector.rs:65-80` (`origin_of_init`)
-- `crates/axle_sema/src/hir_builder/transforms/escape/arena/mod.rs:139-149` (`origin_of`)
-
-**Preuve.** Deux implémentations distinctes du même concept. Diff de couverture :
-
-| Variante HIR | collector.rs `origin_of_init` | arena/mod.rs `origin_of` |
-|---|---|---|
-| `HeapAlloc` | ✓ | ✓ |
-| `StackAlloc` | ✗ (avant promotion) | ✓ |
-| `ArenaAlloc` | ✗ | ✓ |
-| `SharedAlloc` | ✗ | ✓ |
-| `Cast(c)` | ✓ | ✓ |
-| `Local(id)` | ✓ | ✓ |
-| `Field/SafeField` | ✓ | **✗** |
-| `Index` | ✓ | **✗** |
-| `Deref` | ✓ | **✗** |
-
-**La passe arena ne peel pas les projections `Field` / `Index` / `Deref`.** Donc une chaîne `let p = obj.field;` où `obj.field` pointe sur un alloc n'est pas tracée par l'arena pass. Conséquence : un alloc qui devrait rester heap (parce qu'une projection l'expose à un escape ultérieur) peut être incorrectement promu en arena si l'escape n'apparaît qu'à travers une projection.
-
-**Symptôme.** Use-after-free silencieux quand un alloc est promu en arena alors qu'il s'échappe par une projection. Pas reproductible facilement parce que les samples actuels ne testent pas cette interaction. C'est un risque latent.
-
-**Fix.** Voir §S3-01 : helper `OriginMap` unifié.
-
----
-
-### S2-02 — Destructeurs sur `StackAlloc` ne sont pas émis au frame pop
-
-**Fichiers :**
-- `crates/axle_sema/src/hir_builder/transforms/drop_insertion.rs:130-143` (VariableDecl arm)
-- `crates/axle_sema/src/hir_builder/transforms/escape/promoter.rs` (StackPromoter)
-- `.claude/docs/memory/README.md:92` ("Destructors on `StackAlloc` at frame pop")
-
-**Preuve.** Le `VariableDecl` arm enregistre une binding pour cleanup *seulement si* le type est `HeapShared` ou heap-array dynamique :
-
-```rust
-if matches!(decl.ty, HirType::HeapShared(_)) || is_heap_array(&decl.ty) {
-    self.scopes.last_mut().push(decl.local);
-}
-```
-
-Aucun cas pour `HirType::User(class_id)` directement (objet stack-promoted). Si la classe a un `~Class()`, il n'est jamais appelé.
-
-`escape/promoter.rs` rewrite `HeapAlloc` → `StackAlloc` mais n'instrumente rien d'autre. Sur :
-
-```axle
-class Buffer {
-    fd: i32,
-    constructor() { this.fd = open_file(); }
-    ~Buffer() { close_file(this.fd); }
-}
-
-fn read() : i32 {
-    let buf = new Buffer();          // promu StackAlloc
-    return buf.read();
-    // ~Buffer() devrait fire ici → close_file. Ne fire pas.
-}
-```
-
-Le fd reste ouvert. Sur N appels à `read()`, on accumule N file descriptors leaked.
-
-**Fix.** Étendre `drop_insertion::handle_stmt`'s `VariableDecl` arm pour aussi enregistrer les bindings dont :
-- `decl.ty.peel_class_id()` retourne `Some(class_id)` ET
-- `class_id` a un destructor enregistré dans `program.destructors`
-
-ET la déclaration vient d'un `StackAlloc` (à inférer via `decl.init` ou via une analyse séparée).
-
-Émettre alors `HirStmtKind::Expression(HirExprKind::CallDtor(local))` (nouveau variant HIR à introduire, ou réutiliser un appel de méthode synthétique). Codegen lower vers `<dtor>(stack_ptr)` SANS `free` derrière (mémoire pile, frame pop suffit).
-
-Aujourd'hui, `RefcountDec` → branche `is_zero` → `dtor + axle_shared_free`. Pour stack, il faut juste le `dtor` sans le free. Donc nouveau lowering distinct.
-
----
 
 ### S2-03 — Pas de per-loop iteration arena scope : 160 MiB peak sur `arena_micro`
 
@@ -409,199 +105,19 @@ C'est une feature en sens fonctionnel, mais elle ferme un cas perf-pathologique 
 
 ---
 
-### S2-04 — Switch / Try / TryResources : les arms branch-merging ne forget pas les locaux par-arm
+### S2-04 — TryResources : les resources déclarées ne sont pas forget après le body
 
-**Fichier :** `crates/axle_sema/src/hir_builder/checks/ownership/flow/walk/stmt.rs:121-138` (TryCatch et Switch)
+**Fichier :** `crates/axle_sema/src/hir_builder/checks/ownership/flow/walk/stmt.rs` (TryResources arm)
 
-**Preuve.** Pour `If` :
-```rust
-let mut then_state = state.clone();
-walk_block(t, &i.then_block, &mut then_state);
-let mut else_state = state.clone();
-if let Some(b) = &i.else_block { walk_block(t, b, &mut else_state); }
-*state = then_state.meet(&else_state);
-```
+**Preuve.** `TryResources` walk les resources `r.init` puis le body sans entourer d'un nouveau scope — les resources déclarées (qui sont par construction des locals) restent dans le `state` après le body.
 
-Si `i.then_block` déclare un local `b` qui est consommé dans le body, `then_state` aura `Local(b): Consumed`. Le `meet` avec `else_state` qui n'a pas `b` (puisque `b` n'existe pas dans else) donnera `Local(b): Consumed` (cf. lattice `meet` ligne 117-118 "(None, Some(b)) => b").
+**Symptôme.** Faux positifs E0506 / E0501 dans des cas d'imbrication scope où un local intra-scope est référencé depuis l'extérieur via collision LocalId. Non observé en pratique aujourd'hui, mais l'invariant "le state ne contient que des bindings live à ce point" n'est pas tenu pour les resources.
 
-Conséquence : après le `if`, `state` contient une entry `Local(b): Consumed` pour une binding qui n'est plus en scope. Si une autre fonction réutilise le même `LocalId.0` (peu probable mais théoriquement possible si un compteur de scope est mal incrémenté), on aurait un faux positif.
-
-Plus important : pour `Switch` (ligne 79-82) la même logique s'applique, et pour `TryCatch` (ligne 121-131). Mais surtout `TryResources` (ligne 133-138) walk les resources `r.init` puis le body sans entourer d'un nouveau scope — les resources déclarées (qui sont par construction des locals) restent dans le `state` après le body.
-
-**Symptôme.** Faux positifs E0506 / E0501 dans des cas d'imbrication scope où un local intra-scope est référencé depuis l'extérieur via collision LocalId. Non observé en pratique aujourd'hui, mais l'invariant "le state ne contient que des bindings live à ce point" n'est pas tenu.
-
-**Fix.** Avant chaque `meet`, appeler `state.forget_local_keys(&locals_declared_in_branch)` (la méthode existe déjà, cf. `state.rs:79`). Il faut juste l'appeler systématiquement après chaque walk_block d'une branche.
-
----
-
-### S2-05 — `emit_owned_ffi_string_frees` non appelé sur `break` / `continue`
-
-Voir §S1-01 — pareil pour les FFI strings owned. Côté codegen, `lower_break` / `lower_continue` n'appellent pas `emit_owned_ffi_string_frees`. Tout `let s = native_call_returning_string(...)` dans une boucle leak son buffer si le break/continue interrompt la boucle.
-
----
-
-### S2-06 — Refcount imbalance diagnostics non déterministes (déjà tracké)
-
-**Fichier :** `crates/axle_sema/src/hir_builder/checks/ownership/flow/tracker.rs` (`emit_refcount_imbalance`)
-
-**Preuve.** Cf. `.claude/roadmap/remaining.md` §2 :
-
-> **Refcount imbalance diagnostics non-deterministic (sprint-02 AUDIT_BUGS BUG-002).** `emit_refcount_imbalance` unions HashSet keys → iteration order varies between runs. Switch to `BTreeSet` or explicit `(span.start, code)` sort to honour the determinism invariant.
-
-Le `BindingKey` est déjà `Ord` (vu dans `state.rs:18`) avec un commentaire "Ord so `tracker::emit_refcount_imbalance` can collect keys into a `BTreeSet`". Donc la corrige est mécanique : remplacer le HashSet par un BTreeSet dans la fonction concernée.
-
-**Fix.** Mécanique. À faire dans la même PR que les autres petits fixes déterminisme.
+**Fix.** Après le walk du body, appeler `state.forget_local_keys(&resource_locals)` (la méthode existe déjà, cf. `state.rs:79`).
 
 ---
 
 ## 3. Catalogue des problèmes — S3 (duplications structurelles / responsabilités floues)
-
-### S3-01 — `build_local_origins` dupliqué entre escape stack et escape arena
-
-**Fichiers :**
-- `crates/axle_sema/src/hir_builder/transforms/escape/collector.rs:39-60`
-- `crates/axle_sema/src/hir_builder/transforms/escape/arena/mod.rs:108-149`
-
-**Preuve.** Deux définitions de `build_local_origins` (signature identique `fn(&HirBlock) -> HashMap<u32, HirNodeId>`), deux définitions de `origin_of` / `origin_of_init` (sémantiques divergentes — cf. §S2-01).
-
-C'est le doublon le plus voyant de l'audit. Il signale qu'il manque un module partagé entre les passes escape.
-
-**Fix.** Créer `transforms/escape/origin.rs` :
-
-```rust
-//! Local-id → originating-alloc map shared by escape passes.
-
-use std::collections::HashMap;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind};
-use axle_hir::visitor::{HirVisit, walk_hir_stmt};
-
-/// Which variants count as alloc origins. Stack pass uses `HeapAlloc` only
-/// (others don't exist yet); arena pass uses all four (after stack rewrite).
-#[derive(Clone, Copy)]
-pub(super) enum OriginVariants {
-    HeapOnly,
-    AllFour,
-}
-
-pub(super) struct OriginMap {
-    origins: HashMap<u32, HirNodeId>,
-    variants: OriginVariants,
-}
-
-impl OriginMap {
-    pub fn build(block: &HirBlock, variants: OriginVariants) -> Self {
-        let mut m = OriginMap { origins: HashMap::new(), variants };
-        m.visit_block(block);
-        m
-    }
-    pub fn resolve(&self, expr: &HirExpr) -> Option<HirNodeId> {
-        self.resolve_inner(expr)
-    }
-    fn resolve_inner(&self, expr: &HirExpr) -> Option<HirNodeId> {
-        match &expr.kind {
-            HirExprKind::HeapAlloc(_) => Some(expr.id),
-            HirExprKind::StackAlloc(_) | HirExprKind::ArenaAlloc(_) | HirExprKind::SharedAlloc(_)
-                if matches!(self.variants, OriginVariants::AllFour) => Some(expr.id),
-            HirExprKind::Cast(c) => self.resolve_inner(&c.expr),
-            HirExprKind::Local(id) => self.origins.get(&id.0).copied(),
-            HirExprKind::Field(f) | HirExprKind::SafeField(f) => self.resolve_inner(&f.receiver),
-            HirExprKind::Index(i) => self.resolve_inner(&i.receiver),
-            HirExprKind::Deref(inner) => self.resolve_inner(inner),
-            _ => None,
-        }
-    }
-}
-
-impl HirVisit for OriginMap {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(v) = &stmt.kind {
-            if let Some(init) = &v.init {
-                if let Some(origin) = self.resolve(init) {
-                    self.origins.insert(v.local.0, origin);
-                }
-            }
-        }
-        walk_hir_stmt(self, stmt);
-    }
-}
-```
-
-Décision claire : **l'arena pass DOIT peel les projections aussi** (corrige §S2-01 par construction). Le `OriginVariants` ne controle que les variantes d'alloc reconnues, pas le peeling.
-
-Effet : `collector.rs` et `arena/mod.rs` perdent ~50 lignes chacun.
-
----
-
-### S3-02 — `peel_class` redéfini dans codegen alors que `peel_class_id` existe en HIR
-
-**Fichiers :**
-- `crates/axle_codegen/src/hir_codegen/alloc/refcount.rs:69-81` (`peel_class`)
-- `crates/axle_hir/src/ty/classify.rs:11-40` (`peel_class_id` — déjà disponible)
-
-**Preuve.** Le crate HIR expose `HirType::peel_class_id() -> Option<TypeId>`. La fonction est *quasi-identique* à `peel_class` dans `refcount.rs`. Différence : `peel_class_id` peel aussi `Nullable`, ce qui pour le refcount drop est *correct* (un `Nullable<Shared<T>>` doit aussi décrémenter quand non-null). Le `peel_class` local ne peel pas Nullable → bug latent.
-
-**Fix.** Supprimer la fonction locale, utiliser `inner.ty.peel_class_id()` directement. Pour les autres sites qui font le match HeapShared/HeapOwned/Borrow/ArenaRef à la main (cf. grep §1 du scan), idem : utiliser le helper.
-
-`grep "HeapShared(inner)" crates/axle_sema crates/axle_codegen` retourne ~38 sites. La plupart sont des walkers de substitution (`stdlib_class/instantiate/subst.rs`, `pretty.rs`) qui ont une raison légitime de matcher (ils reconstruisent le wrapper, donc ils en ont besoin). Mais ~10 sites font de la lecture pure et devraient utiliser les helpers `peel_class_id`, `peel_pointer`, `is_pointer_like`, `is_freeable`. À auditer un par un et migrer.
-
----
-
-### S3-03 — `pointer_or_invariant` dupliqué entre `refcount.rs` et `free.rs`
-
-**Fichiers :**
-- `crates/axle_codegen/src/hir_codegen/alloc/refcount.rs:32-37`
-- `crates/axle_codegen/src/hir_codegen/alloc/free.rs:18-25`
-
-**Preuve.**
-
-```rust
-// refcount.rs
-fn pointer_or_invariant(val: BasicValueEnum) -> Result<PointerValue, CodegenError> {
-    match val {
-        BasicValueEnum::PointerValue(p) => Ok(p),
-        _ => Err(internal_err(msg::REFCOUNT_OP_NOT_POINTER)),
-    }
-}
-
-// free.rs (lower_free body, inline)
-let arg = match v {
-    inkwell::values::BasicValueEnum::PointerValue(p) => p,
-    other => {
-        return Err(internal_err(msg::free_operand_not_pointer(other.get_type())));
-    }
-};
-```
-
-Et probablement aussi dans `cleanup_chain.rs:89-96` (`emit_owned_ffi_string_frees`) :
-```rust
-let buf_ptr = match buf {
-    inkwell::values::BasicValueEnum::PointerValue(p) => p,
-    _ => return Err(crate::error::internal_err(crate::error::msg::FFI_STRING_FREE_NON_PTR)),
-};
-```
-
-**Fix.** Helper trait sur `BasicValueEnum`, dans `axle_codegen::error::extract` ou `axle_codegen::hir_codegen::ctx::llvm_helpers` :
-
-```rust
-pub(in crate::hir_codegen) trait BasicValueExt<'ctx> {
-    /// Expect a pointer value; return an internal error with the
-    /// caller-supplied site message if the variant is anything else.
-    fn expect_pointer(self, site: &'static str) -> Result<PointerValue<'ctx>, CodegenError>;
-}
-
-impl<'ctx> BasicValueExt<'ctx> for BasicValueEnum<'ctx> {
-    fn expect_pointer(self, site: &'static str) -> Result<PointerValue<'ctx>, CodegenError> {
-        match self {
-            BasicValueEnum::PointerValue(p) => Ok(p),
-            _ => Err(internal_err(msg::expected_pointer_at(site, self.get_type()))),
-        }
-    }
-}
-```
-
-Effet : 3 sites convergent vers une syntaxe `cg.lower_expr(e)?.expect_pointer("refcount_dec")?` (ou similaire). La duplication de l'erreur message disparaît aussi (factory unique dans `error::msg`).
-
----
 
 ### S3-04 — Allocator dispatch éparpillé : `lower_alloc` en `heap.rs` + 4 entrées publiques + `arena_inline.rs`
 
@@ -785,24 +301,17 @@ Le `unwrap_or_else(|| HeapShared(Unit))` (cf. §S1-05) disparaît parce que `cla
 
 ---
 
-### S3-09 — `OwnershipKind::retains_argument` n'est pas une méthode
+### S3-09 — `OwnershipKind::entry_binding_state` n'est pas une méthode
 
 **Fichiers :**
-- `crates/axle_sema/src/hir_builder/transforms/escape/collector.rs:120-131` (`callee_keeps_arg`)
-- `crates/axle_sema/src/hir_builder/transforms/escape/arena/escape.rs` (logique similaire)
-- `crates/axle_sema/src/hir_builder/checks/ownership/flow/state.rs:147-155` (`seed_params`, logique inverse)
+- `crates/axle_sema/src/hir_builder/checks/ownership/flow/state.rs:147-155` (`seed_params`, logique inline)
 
-**Preuve.** La sémantique "ce kind retient-il l'arg passé ?" (Owned/Shared/unknown → true ; Borrowed/Mutable → false) est dupliquée. Côté `seed_params`, la sémantique "ce kind représente une live binding own ?" (Owned → LiveOwned ; Mutable/Borrowed → LiveBorrow) est aussi inline.
+**Preuve.** Côté `seed_params`, la sémantique "ce kind représente une live binding own ?" (Owned → LiveOwned ; Mutable/Borrowed → LiveBorrow) est inline plutôt qu'exposée comme méthode sur `OwnershipKind`.
 
-**Fix.** Méthodes sur `OwnershipKind` :
+**Fix.** Méthode sur `OwnershipKind` :
 
 ```rust
 impl OwnershipKind {
-    /// True if the callee may retain the argument past return.
-    pub fn retains_argument(self) -> bool {
-        matches!(self, OwnershipKind::Owned)
-    }
-    
     /// Maps to the entry binding state for the flow lattice.
     pub fn entry_binding_state(self) -> EntryState {
         match self {
@@ -813,7 +322,7 @@ impl OwnershipKind {
 }
 ```
 
-`callee_keeps_arg` et `seed_params` utilisent les méthodes.
+`seed_params` utilise la méthode.
 
 ---
 
@@ -868,48 +377,6 @@ Et un `run_memory_phase(program, cfg)` qui exécute dans l'ordre canonique.
 
 ---
 
-### S4-02 — `RefcountDec` vs `HirStmtKind::Free` : deux mécanismes pour libérer, un seul HIR pour signaler
-
-**Preuve.** Le HIR a `HirStmtKind::Free(expr)` ET `HirExprKind::RefcountDec(inner)`. Le premier lower vers `libc::free` direct. Le second lower vers `axle_refcount_decrement + branch + dtor + axle_shared_free`. C'est cohérent. Mais le dispatch dans `mk_dec_stmt` choisit l'un ou l'autre via `is_heap_array` — donc une nouvelle variante (array of shared) n'a pas où aller. Et `Free(arr)` lower trop bêtement (cf. §S1-07).
-
-**Fix.** Introduire un troisième variant `HirStmtKind::FreeArray { ptr, element_cleanup: Option<Box<HirStmt>> }`. Le `element_cleanup`, si present, est emit en loop sur les éléments avant le `libc::free(ptr)` final.
-
----
-
-### S4-03 — `transforms::pipeline::run` est annoté `#[allow(dead_code)]`
-
-**Fichier :** `crates/axle_sema/src/hir_builder/transforms/pipeline.rs:165`
-
-**Preuve.**
-```rust
-#[allow(dead_code)] // ad-hoc test convenience wrapper; production paths use run_pre_check / run_post_check
-pub(crate) fn run(program: &mut HirProgram, config: &PipelineConfig) {
-    run_pre_check(program, config);
-    run_post_check(program, config);
-}
-```
-
-Indication que le pipeline a été coupé en deux moitiés pour intercaler les checks. Légitime techniquement, mais ça veut dire que le concept "pipeline" n'est *jamais appelé en production*, seulement ses morceaux. La fonction porte le nom du concept mais n'est qu'un raccourci test.
-
-**Fix.** Renommer la fonction `_for_tests` ou la déplacer dans `#[cfg(test)] mod test_helpers`. Mais surtout, si le pipeline est split en pré-check et post-check, le pipeline orchestrator devrait être plus haut (cf. §S4-01) et avoir un concept "phase" qui inclut les checks aux bons endroits.
-
----
-
-### S4-04 — `HirType::is_pointer_like_strict` `#[doc(hidden)]` deprecated
-
-**Fichier :** `crates/axle_hir/src/ty/classify.rs:177-182`
-
-```rust
-#[doc(hidden)]
-pub fn is_pointer_like_strict(&self) -> bool {
-    self.is_pointer_like()
-}
-```
-
-Dette technique. À supprimer après audit des call sites.
-
----
-
 ### S4-05 — `pipeline.rs::TransformsToggle::for_opt_level` : levels 1-3 sont alias de 0
 
 **Fichier :** `crates/axle_sema/src/hir_builder/transforms/pipeline.rs:74-90`
@@ -940,35 +407,6 @@ Le sample exerce :
 Mais ne teste **jamais** `let q = p` (cf. §S1-02). C'est pour ça que le bug aliasing n'a jamais été observé.
 
 **Fix.** Ajouter un sample `shared_alias.axle` qui exerce le pattern + valgrind clean.
-
----
-
-### S4-07 — Documentation interne du flow lattice mentionne `LiveShared` puis le marque dead_code
-
-**Fichier :** `crates/axle_sema/src/hir_builder/checks/ownership/flow/mod.rs:12-13` (doc) + `state.rs:28-32` (impl)
-
-La doc dit :
-```
-LiveOwned   LiveBorrow  LiveShared
-   │           │           │
-   └───────────┼───────────┘
-               │
-            Consumed
-```
-
-Mais `LiveShared` est `#[allow(dead_code)]`. Documenter qu'il est réservé pour le futur (déjà fait) suffit pas — il faudrait soit l'implémenter (lié à §S1-02), soit retirer de la doc et noter ailleurs dans le roadmap.
-
----
-
-### S4-08 — Le panic en `escape/arena/mod.rs:223, 250, 297`
-
-**Fichier :** `crates/axle_sema/src/hir_builder/transforms/escape/arena/mod.rs`
-
-```rust
-panic!();
-```
-
-Trois sites avec `panic!()` nu dans des tests internes. Acceptable pour tests, mais formellement contraire à `.claude/rules/core.md`. Migrer vers `unreachable!()` au moins, ou `panic!("descriptive message")`.
 
 ---
 
@@ -1855,29 +1293,18 @@ Si le CI valgrind ne tournait pas avant, l'introduire (au moins en nightly).
 
 | ID    | Sévérité | Effort | Verrou pour autres fixes ? |
 |-------|----------|--------|----------------------------|
-| S1-01 | Critique | 2 j     | Bloque tout code en boucle avec Shared/string/defer |
 | S1-02 | Critique | 4 j     | Bloque tout code qui alias Shared (= probablement tous) |
-| S1-03 | Critique | 2 j     | Bloque defer correct |
-| S1-04 | Critique | 3 j     | Bloque T[] alias |
-| S1-05 | Critique | 0.5 j   | Bloque refactor cleanup safe |
 | S1-06 | Critique | 1.5 j   | Bloque programmes serveur long-running avec locks |
-| S1-07 | Critique | 4 j     | Bloque Shared<T>[] et User<T>[] avec dtor |
-| S2-01 | Bug      | 0.5 j (compris dans S3-01) | — |
-| S2-02 | Bug      | 2 j     | — |
-| S2-03 | Bug perf | 5 j     | Bloque hot loops with arena |
 | S2-04 | Bug      | 1 j     | — |
-| S2-05 | Bug      | (compris dans S1-01) | — |
-| S2-06 | Bug      | 0.25 j  | — |
-| S3-01 | Refacto  | 1 j     | Pré-requis pour S2-01 |
-| S3-02 | Refacto  | 1 j     | — |
-| S3-03 | Refacto  | 0.5 j   | — |
 | S3-04 | Refacto  | 3 j     | — |
 | S3-05 | Refacto  | 2 j     | — |
 | S3-06 | Refacto  | 1 j     | — |
 | S3-07 | Refacto  | 1 j     | — |
 | S3-08 | Refacto  | (compris dans S1-05) | — |
 | S3-09 | Refacto  | 0.25 j  | — |
-| S4-*  | Polish   | 2 j total | — |
+| S4-01 | Polish   | 1 j     | — |
+| S4-05 | Polish   | 0.5 j   | — |
+| S4-06 | Polish   | 0.5 j   | — |
 
 **Total estimé : ~33 jours-ingé, ~6-7 semaines à 1 personne.**
 

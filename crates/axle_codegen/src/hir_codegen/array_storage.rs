@@ -30,6 +30,7 @@ use axle_hir::{HirLValue, HirType};
 pub(in crate::hir_codegen) fn is_array_element_target(lv: &HirLValue) -> bool {
     matches!(lv, HirLValue::Index { .. })
 }
+use crate::hir_codegen::ctx::llvm_helpers;
 use inkwell::values::BasicValueEnum;
 
 /// Convert a value loaded from an array slot back to its HIR shape.
@@ -104,7 +105,7 @@ fn trunc_from_i8_source<'ctx>(v: BasicValueEnum<'ctx>) -> Option<BasicValueEnum<
     if instr.get_opcode() != inkwell::values::InstructionOpcode::Trunc {
         return None;
     }
-    let operand = crate::hir_codegen::ctx::llvm_helpers::operand_value(instr.get_operand(0)?)?;
+    let operand = llvm_helpers::operand_value(instr.get_operand(0)?)?;
     let src_int = match operand {
         BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() == 8 => iv,
         _ => return None,

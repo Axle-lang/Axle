@@ -25,45 +25,51 @@
 //! pass to fixed point — capped at three iterations to avoid
 //! pathological inputs (no real program needs more).
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::visitor::{
+    walk_hir_block, walk_hir_block_mut, walk_hir_expr, walk_hir_stmt, HirVisit, HirVisitMut,
+};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
 use std::collections::HashSet;
 
 const MAX_FIXEDPOINT_ITERATIONS: u32 = 3;
 
 pub(super) fn run(program: &mut HirProgram) {
+    let mut pruner = DcePruner;
     for f in &mut program.functions {
-        run_on_function(f);
+        if f.is_native {
+            continue;
+        }
+        pruner.visit_block(&mut f.body);
     }
     for l in &mut program.lambdas {
-        run_on_block(&mut l.body);
+        pruner.visit_block(&mut l.body);
     }
 }
 
-fn run_on_function(f: &mut HirFunction) {
-    if f.is_native {
-        return;
-    }
-    run_on_block(&mut f.body);
-}
+struct DcePruner;
 
-fn run_on_block(block: &mut HirBlock) {
-    for _ in 0..MAX_FIXEDPOINT_ITERATIONS {
-        let live = collect_live_locals(block);
-        let before_len = block.stmts.len();
-        prune_block(block, &live);
-        if block.stmts.len() == before_len {
-            break;
+impl HirVisitMut for DcePruner {
+    fn visit_block(&mut self, block: &mut HirBlock) {
+        // Recurse into nested blocks first — each runs its own fixed
+        // point via this same `visit_block`. Pruning a nested block
+        // can drop the last read of an outer local, so this must
+        // happen before the top-level liveness scan below sees it. A
+        // nested block's liveness is computed over itself alone, so one
+        // pass suffices. The canonical descent also reaches
+        // block-expressions (`let x = { … }`).
+        walk_hir_block_mut(self, block);
+        // Fixed point over this block's own statements: a `retain` that
+        // drops a binding can free a later one (transitive death), so
+        // re-scan until the statement count stabilises (capped, like
+        // every other phase, to bound pathological inputs).
+        for _ in 0..MAX_FIXEDPOINT_ITERATIONS {
+            let live = collect_live_locals(block);
+            let before_len = block.stmts.len();
+            block.stmts.retain(|s| !is_dead(s, &live));
+            if block.stmts.len() == before_len {
+                break;
+            }
         }
-    }
-}
-
-fn prune_block(block: &mut HirBlock, live: &HashSet<u32>) {
-    block.stmts.retain(|s| !is_dead(s, live));
-    // Recurse into compound statements so nested blocks get the
-    // same treatment.
-    for s in &mut block.stmts {
-        recurse_into_stmt(s);
     }
 }
 
@@ -79,44 +85,6 @@ fn is_dead(stmt: &HirStmt, live: &HashSet<u32>) -> bool {
         }
         HirStmtKind::Expression(e) => e.is_pure_arith_leaf(),
         _ => false,
-    }
-}
-
-fn recurse_into_stmt(stmt: &mut HirStmt) {
-    match &mut stmt.kind {
-        HirStmtKind::If(s) => {
-            run_on_block(&mut s.then_block);
-            if let Some(b) = s.else_block.as_mut() {
-                run_on_block(b);
-            }
-            if let Some(ei) = s.else_if.as_mut() {
-                recurse_into_stmt(ei);
-            }
-        }
-        HirStmtKind::While(s) => run_on_block(&mut s.body),
-        HirStmtKind::DoWhile(s) => run_on_block(&mut s.body),
-        HirStmtKind::ForLoop(s) => run_on_block(&mut s.body),
-        HirStmtKind::ForOf(s) => run_on_block(&mut s.body),
-        HirStmtKind::ForIn(s) => run_on_block(&mut s.body),
-        HirStmtKind::Block(b) => run_on_block(b),
-        HirStmtKind::Switch(s) => {
-            for case in &mut s.cases {
-                run_on_block(&mut case.body);
-            }
-            if let Some(d) = s.default.as_mut() {
-                run_on_block(d);
-            }
-        }
-        HirStmtKind::TryCatch(s) => {
-            run_on_block(&mut s.try_block);
-            for c in &mut s.catches {
-                run_on_block(&mut c.body);
-            }
-        }
-        HirStmtKind::TryResources(s) => run_on_block(&mut s.body),
-        HirStmtKind::Synchronized(s) => run_on_block(&mut s.body),
-        HirStmtKind::Defer(inner) => recurse_into_stmt(inner),
-        _ => {}
     }
 }
 

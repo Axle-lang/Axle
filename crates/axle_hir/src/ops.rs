@@ -75,6 +75,8 @@ pub enum CastKind {
     FloatToInt,
     /// `f32 → f64` — widens a float.
     FloatWidening,
+    /// `f64 → f32` — narrows a float (`fptrunc`).
+    FloatTruncation,
     /// Bitcast-style reinterpretation of identical-width types.
     Reinterpret,
     /// Class → parent-class pointer (always safe).

@@ -79,7 +79,7 @@ fn main() : i32 {
     );
     assert!(
         !label.contains("first"),
-        "signature help label leaked `first` — regression to BUG-LSP-02. Label: {}",
+        "signature help label leaked `first`. Label: {}",
         label
     );
 }

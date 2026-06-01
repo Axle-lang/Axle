@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// Degenerate N=1 array: the only valid index is 0. Exercises the
+// boundary where lo == hi-1 in the fill loop and confirms a write to
+// the sole slot round-trips. A GEP that mis-handles the length-1 case
+// (e.g. emitting a [0,0] vs [0] index shape) would corrupt this.
+fn main() : i32 {
+    let one : i32[1] = i32[1];
+    one[0] = 777;
+    if (one[0] != 777) { exit(101); }
+
+    one[0] = one[0] + 1;
+    if (one[0] != 778) { exit(102); }
+
+    let sum : i32 = 0;
+    for (i of 0..1) {
+        sum = sum + one[i];
+    }
+    if (sum != 778) { exit(103); }
+    return 0;
+}

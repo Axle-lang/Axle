@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// Flattened 4x4 grid, writing ONLY the four corner cells via
+// row-major `r*4+c` indexing, then verifying every non-corner cell is
+// still zero. A wrong row stride would land a corner write in an
+// interior slot; calloc zero-init must hold everywhere else.
+fn main() : i32 {
+    let g : i32[16] = i32[16];        // 4x4, all zero
+    g[0 * 4 + 0] = 1;                 // (0,0) -> idx 0
+    g[0 * 4 + 3] = 2;                 // (0,3) -> idx 3
+    g[3 * 4 + 0] = 3;                 // (3,0) -> idx 12
+    g[3 * 4 + 3] = 4;                 // (3,3) -> idx 15
+
+    if (g[0] != 1)  { exit(101); }
+    if (g[3] != 2)  { exit(102); }
+    if (g[12] != 3) { exit(103); }
+    if (g[15] != 4) { exit(104); }
+
+    // Every other cell must remain zero.
+    let nonzero : i32 = 0;
+    for (r of 0..4) {
+        for (c of 0..4) {
+            let idx : i32 = r * 4 + c;
+            let is_corner : boolean =
+                (idx == 0) || (idx == 3) || (idx == 12) || (idx == 15);
+            if (!is_corner) {
+                if (g[idx] != 0) { nonzero = nonzero + 1; }
+            }
+        }
+    }
+    if (nonzero != 0) { exit(105); }
+    return 0;
+}

@@ -1,15 +1,24 @@
 //! `throw expr;` statement lowering.
 
-use super::super::ctx::cleanup::unwind_chain;
-use super::super::expr::leaves::string_literal::intern_cstring;
-use super::super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::super::ProgramCodegen;
 use super::unwind::emit_unwind_terminator;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::cleanup::unwind_chain;
+use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
+use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_common::abi::symbol;
+use axle_common::abi::{symbol, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
 use axle_hir::{HirThrowStmt, HirType, HirTypeDef};
 use inkwell::values::{BasicValueEnum, PointerValue};
+
+// The native-throw message load reads from the exception pointer's base
+// (a bare load, no GEP). That is correct only while `message` is field 0.
+// Two independent tripwires guard a reorder: this assert fires if the
+// shared field-index constant ever changes, and the runtime's
+// `offset_of!(ExceptionPayload, message) == 0` fires if the field
+// physically moves. Either failure signals this bare load must grow a
+// GEP at the new index.
+const _: () = assert!(EXCEPTION_MESSAGE_FIELD_INDEX == 0);
 
 pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -42,11 +51,20 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
         // own normal-fall-through or on a later function-leaving
         // unwind — emitting them here would cause a double-unlock
         // when control eventually exits the synchronized scope.
+        // Run the `finally` body of every construct being abandoned
+        // between this throw and the target try-scope — e.g. a throw
+        // escaping a catch body, whose own try-scope was already
+        // popped. For a throw directly in the try body this is a no-op
+        // (that finally runs via the dispatch / rethrow blocks).
+        cg.emit_finallies_above_depth(scope.finally_depth)?;
+        if cg.current_block_is_terminated() {
+            return Ok(());
+        }
         cg.emit_cleanups_above_depth(scope.cleanup_depth)?;
         let class_const = cg
             .context
             .i32_type()
-            .const_int(class_id.unwrap_or(u32::MAX) as u64, false);
+            .const_int(class_id.unwrap_or(NO_CLASS_ID) as u64, false);
         return scope.store_and_branch(cg, ptr, class_const);
     }
 
@@ -57,6 +75,14 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
     // aborts. Without this, an uncaught throw silently skips
     // `free(p)` even though the source-level expectation matches
     // a `return`.
+    //
+    // Run every active `finally` first — the throw is leaving the whole
+    // function with no try-scope to catch it. A finally that exits
+    // abruptly supersedes this throw (the block is then terminated).
+    cg.emit_finallies_above_depth(0)?;
+    if cg.current_block_is_terminated() {
+        return Ok(());
+    }
     unwind_chain::run(cg)?;
     // Cross-module class identity: a throw of a stdlib exception
     // class compiled into stdlib bitcode carries the **stdlib
@@ -64,14 +90,14 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
     // the user-program's own `TypeId` for the same class — the two
     // don't match, so the catch falls through to
     // `axle_unhandled_exception`. Routing through
-    // `axle_native_throw(name, "", 0)` shifts class-id resolution to
+    // `axle_native_throw(name, message)` shifts class-id resolution to
     // the runtime's name→id registry (populated by `main`'s class
     // prologue), so the catch matches by name regardless of which
     // module emitted the throw. Only stdlib exception classes need
     // this — user-defined exception classes are defined in the
     // user's own program and use the same id on both sides.
     if let Some(name) = stdlib_exception_name(cg, &value.ty) {
-        return emit_native_throw_and_unwind(cg, &name);
+        return emit_native_throw_and_unwind(cg, &name, ptr);
     }
     emit_runtime_throw(cg, ptr, class_id)
 }
@@ -101,20 +127,29 @@ fn stdlib_exception_name<'ctx, 'hir>(
     }
 }
 
-/// Call `axle_native_throw(class_name, "", 0)` and emit the matching
-/// abort terminator. The runtime looks up the class id from its
-/// name→id registry (populated by `main`'s class prologue), so the
-/// throw carries the **user-side** class id regardless of which
-/// module emitted the call.
+/// Call `axle_native_throw(class_name, message)` and emit the matching
+/// abort terminator. The runtime looks up the class id from its name→id
+/// registry (populated by `main`'s class prologue), so the throw carries
+/// the **user-side** class id regardless of which module emitted the
+/// call. The `message` is loaded from the constructed exception's
+/// `message` field (offset 0, mirroring `ExceptionPayload { message,
+/// type_id }`) so the catch handler's `e.message` reads back the real
+/// text instead of an empty string.
 fn emit_native_throw_and_unwind<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     class_name: &str,
+    value: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
     let name_ptr = intern_cstring(cg, class_name, labels::LL_CSTR)?;
-    let empty_ptr = intern_cstring(cg, "", labels::LL_CSTR)?;
+    let ptr_ty = cg.opaque_ptr_type();
+    let message = cg
+        .mcg
+        .builder
+        .build_load(ptr_ty, value, labels::LL_THROW_MSG)?
+        .into_pointer_value();
     RuntimeCall::new(cg, symbol::NATIVE_THROW, RuntimeReturn::Void)
         .arg_ptr(name_ptr)
-        .arg_ptr(empty_ptr)
+        .arg_ptr(message)
         .build(labels::LL_THROW_CALL)?;
     emit_unwind_terminator(cg)
 }
@@ -128,7 +163,7 @@ pub(super) fn emit_runtime_stash<'ctx, 'hir>(
     class_id: Option<u32>,
 ) -> Result<(), CodegenError> {
     let i32_ty = cg.context.i32_type();
-    let class_const = i32_ty.const_int(class_id.unwrap_or(u32::MAX) as u64, false);
+    let class_const = i32_ty.const_int(class_id.unwrap_or(NO_CLASS_ID) as u64, false);
     RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
         .arg_ptr(ptr)
         .arg(

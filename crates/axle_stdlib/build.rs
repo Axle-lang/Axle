@@ -119,7 +119,7 @@ fn run_pipeline() -> Result<(), BuildError> {
     // `StdlibMetadata` (merged on top of the runtime metadata).
     // Sema for each module then sees every stdlib class declared
     // anywhere in the tree — including sibling modules — so pure
-    // Axle bodies can `throw new IllegalArgumentException(...)` and
+    // Axle bodies can `throw IllegalArgumentException(...)` and
     // resolve the class even though `lang.axle` hasn't been compiled
     // yet at this point in the pipeline.
     let (discovered_meta, own_by_module) = prediscover_stdlib_classes(&modules, runtime_metadata());
@@ -518,7 +518,7 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
 /// Sema for each module then sees stdlib classes from sibling
 /// modules without needing a built-and-compiled metadata blob, so
 /// `class IllegalArgumentException` declared in `lang.axle` is
-/// visible to `checks.axle`'s `throw new IllegalArgumentException(...)`
+/// visible to `checks.axle`'s `throw IllegalArgumentException(...)`
 /// at the same build pass.
 ///
 /// Field / parameter types are resolved with a deliberately shallow

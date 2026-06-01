@@ -93,11 +93,11 @@ fn norm(xs : ptr<f64>, n : i64) : f64 {
 }
 ```
 
-> **Status.** Today the `unsafe { }` block lowers to a plain
-> block — the rejection of raw derefs outside `unsafe` is the
-> in-flight follow-up. Use the block as the documented
-> convention ; it'll start rejecting wrong-context derefs in a
-> future release without changing your code.
+> **Status.** The `unsafe { }` block currently lowers to a plain
+> block; rejecting raw derefs *outside* `unsafe` is planned but
+> not yet enforced. Use the block as the documented convention —
+> it will start rejecting wrong-context derefs in a later release
+> without changing your code.
 
 ## `static fn` — namespace-style class members
 

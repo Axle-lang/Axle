@@ -22,9 +22,9 @@ mod rules;
 
 use axle_hir::{HirType, HirTypeDef, TypeId};
 
-/// Re-export of [`axle_common::limits::MAX_INHERITANCE_DEPTH`] so
-/// historic call sites that import `crate::assignability::MAX_INHERITANCE_DEPTH`
-/// keep working. New code should reach for the canonical home.
+/// Re-export of [`axle_common::limits::MAX_INHERITANCE_DEPTH`] so call
+/// sites that import `crate::assignability::MAX_INHERITANCE_DEPTH`
+/// resolve. New code should reach for the canonical home.
 pub use axle_common::limits::MAX_INHERITANCE_DEPTH;
 
 /// Is `sub` the same type as `sup`, or a (transitive) subclass of

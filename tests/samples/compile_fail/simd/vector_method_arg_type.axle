@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0716
+// `f64x4.fma` expects three `f64x4` operands; passing a scalar `i32`
+// for the third is an argument-type mismatch.
+
+fn main() : i32 {
+    let a : f64x4 = f64x4.splat(1.0);
+    let b : f64x4 = f64x4.splat(2.0);
+    let r : f64x4 = f64x4.fma(a, b, 7);
+    return 0;
+}

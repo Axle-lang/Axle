@@ -1,6 +1,6 @@
 // libm math primitives. Cross-platform (POSIX + MSVCRT export the
-// same symbol set). Used by Phase 1+ Axle-side migrations of
-// `std::math` transcendental functions.
+// same symbol set). Used by the Axle-side `std::math` transcendental
+// functions.
 
 @link_name("sqrt")
 native fn libm_sqrt(x : f64) : f64;

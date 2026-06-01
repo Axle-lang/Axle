@@ -3,7 +3,7 @@
 //! Sema decides *where* an object is allocated (stack / arena / heap /
 //! huge-page / refcount / stdlib-FFI) by combining escape analysis,
 //! static size, and the required tier. Codegen reads the variant and
-//! emits the matching call/intrinsic — it no longer inspects the
+//! emits the matching call/intrinsic; it does not inspect the
 //! count/size to choose a tier.
 //!
 //! See `axle_sema::hir_builder::analysis::alloc_routing` for the

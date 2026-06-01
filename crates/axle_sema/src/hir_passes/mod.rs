@@ -5,6 +5,7 @@
 
 pub mod abs_idiom;
 pub mod array_idioms;
+pub mod auto_vectorize;
 pub mod const_fold;
 pub mod dce;
 pub mod drop_insertion;

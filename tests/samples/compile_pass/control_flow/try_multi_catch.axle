@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 7
+// Multi-catch: one clause catches several types. `ErrB` is thrown and
+// matched by the SECOND member of `catch e : ErrA | ErrB` — the
+// dispatch unions the id-set of every union member.
+exception ErrA {}
+
+exception ErrB {}
+
+fn main() : i32 {
+    let x : i32 = 0;
+    try {
+        throw ErrB("ErrB")
+    } catch e : ErrA | ErrB {
+        x = 7;
+    }
+    return x;
+}

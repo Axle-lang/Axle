@@ -14,8 +14,9 @@
 //! read `cg.state.bindings.locals`, `cg.state.scopes.loop_stack`,
 //! `cg.state.caches.local_load_cache`, etc.
 
-use super::super::optimization::lifetime::LifetimeSlot;
-use super::super::slot;
+use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
+use crate::hir_codegen::optimization::lifetime::LifetimeSlot;
+use crate::hir_codegen::slot;
 use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicValueEnum, PointerValue};
 use std::collections::HashMap;
@@ -42,6 +43,11 @@ pub(crate) struct LoopContext<'ctx> {
     /// and continue free every owned `AxleString` registered inside
     /// the body before branching out.
     pub(crate) ffi_string_depth: usize,
+    /// Snapshot of `finally_stack` length at loop entry. `break` /
+    /// `continue` run the `finally` body of every try-construct
+    /// registered inside the loop body (above this floor) before
+    /// branching out, so a `finally` nested in the loop fires on exit.
+    pub(crate) finally_depth: usize,
     /// `Some(mark)` when the loop's body was stamped
     /// `arena_per_iteration = true` by sema's
     /// `analysis::loop_arena_scope`. The runtime `mark` value is
@@ -76,14 +82,14 @@ pub(crate) enum HeapPtrSlot {
 /// fall back to the abort-via-runtime path. Cleared when the
 /// `lower_try_catch` lowering pops its scope.
 ///
-/// Implementation note: this is a compile-time matching scheme —
-/// each catch's expected class id is known statically, and each
-/// throw site knows the value's static class. Dispatch is a
-/// chained `i32` compare with no RTTI / runtime type-info globals.
-/// True LLVM `invoke` / `landingpad` dispatch would also catch
-/// throws from nested function calls; this MVP only catches
-/// **direct** throws inside the try body. Dynamic dispatch / class
-/// hierarchy matching is queued.
+/// Implementation note: dispatch is a chained `i32` class-id compare
+/// with no RTTI / runtime type-info globals. The id-set a catch
+/// matches against is the expected class id plus its transitive
+/// subclass closure (stamped by sema), so `catch e : Exception`
+/// catches every subclass. Throws that escape via a function call
+/// are caught too — the polling model checks `axle_has_exception`
+/// after each user call and routes a pending throw to the enclosing
+/// dispatch. LLVM-native `invoke` / `landingpad` remains unused.
 #[derive(Clone, Copy)]
 pub(crate) struct TryScope<'ctx> {
     /// `i8*` slot holding the thrown exception's pointer payload —
@@ -104,6 +110,14 @@ pub(crate) struct TryScope<'ctx> {
     /// at their own normal-fall-through), not at every routed
     /// throw. See `emit_cleanups_above_depth`.
     pub(crate) cleanup_depth: usize,
+    /// Snapshot of `finally_stack` length at the moment this try-scope
+    /// was pushed (after this construct's own `finally` frame, if any).
+    /// A `throw` routed to this scope emits the `finally` bodies
+    /// registered strictly above this depth — those of inner
+    /// constructs being abandoned (e.g. a throw escaping a catch body
+    /// whose own try-scope was already popped). See
+    /// `emit_finallies_above_depth`.
+    pub(crate) finally_depth: usize,
 }
 
 impl<'ctx> TryScope<'ctx> {
@@ -233,6 +247,14 @@ pub(crate) struct ScopeStacks<'ctx> {
     /// Stack of `try { ... } catch { ... }` scopes the builder is
     /// currently lowering inside.
     pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
+    /// Stack of `finally { ... }` bodies for the try-constructs the
+    /// builder is currently lowering inside. Cloned from the HIR —
+    /// `EmitState` is `'ctx`-only, so it cannot hold an `&'hir HirBlock`.
+    /// Consulted by every abrupt exit (`return` / `break` / `continue`
+    /// / `throw` out of a catch body) via `emit_finallies_above_depth`
+    /// so the `finally` runs on that path; the normal-completion and
+    /// rethrow paths run it through the `TryCatchLayout` blocks instead.
+    pub(crate) finally_stack: Vec<axle_hir::HirBlock>,
     /// LLVM-side cleanup stack ran on `return` / `throw`.
     pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
     /// Allocas of locals sema flagged `owns_ffi_string`. Codegen
@@ -272,6 +294,11 @@ impl<'ctx> ScopeStacks<'ctx> {
             self.try_catch_stack.is_empty(),
             "try_catch_stack leaked across functions: {} scope(s) still pending",
             self.try_catch_stack.len(),
+        );
+        debug_assert!(
+            self.finally_stack.is_empty(),
+            "finally_stack leaked across functions: {} frame(s) still pending",
+            self.finally_stack.len(),
         );
         debug_assert!(
             self.cleanup_stack.is_empty(),
@@ -367,82 +394,4 @@ pub(crate) struct EmitState<'ctx> {
     pub(crate) bindings: BindingState<'ctx>,
     pub(crate) scopes: ScopeStacks<'ctx>,
     pub(crate) caches: BlockCaches<'ctx>,
-}
-
-/// Key for the per-block cast CSE cache. `op_tag` distinguishes
-/// `sext` / `zext` / `trunc`; `src_id` is the SSA `LLVMValueRef` of
-/// the cast source; `dst_width` is the destination integer width in
-/// bits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct CastCacheKey {
-    pub op_tag: u8,
-    pub src_id: u64,
-    pub dst_width: u32,
-}
-
-impl CastCacheKey {
-    pub(crate) const SEXT: u8 = 0;
-    #[allow(dead_code)] // reserved for `zext` site cache wiring
-    pub(crate) const ZEXT: u8 = 1;
-}
-
-/// Key for the per-block arithmetic CSE cache. `op_tag` is the
-/// compiler-generated discriminant of [`axle_hir::ArithOp`] (via
-/// [`std::mem::discriminant`]) so a new `ArithOp` variant gets a
-/// fresh tag automatically — no hand-maintained table to keep in
-/// sync. `lhs_id` / `rhs_id` are SSA pointer-identity
-/// (`LLVMValueRef as u64`); `u64` (not `usize`) keeps the keys
-/// 64-bit on 32-bit hosts so the cache stays sound regardless of
-/// host pointer width.
-///
-/// **ABA safety.** Reusing a raw `LLVMValueRef` as the identity is
-/// only sound because LLVM never recycles an SSA value pointer
-/// *within the same basic block*, and the cache is cleared on every
-/// block rotation by
-/// [`crate::hir_codegen::ctx::BlockCacheRegistry::rotate_for_new_block`].
-/// Any future change that lets cache entries cross BB boundaries
-/// must add a generation counter alongside the `_id` fields.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct ArithCacheKey {
-    pub op_tag: std::mem::Discriminant<axle_hir::ArithOp>,
-    pub lhs_id: u64,
-    pub rhs_id: u64,
-}
-
-impl ArithCacheKey {
-    /// Build a cache key from `(op, lhs_id, rhs_id)`.
-    pub(in crate::hir_codegen) fn for_op(op: axle_hir::ArithOp, lhs_id: u64, rhs_id: u64) -> Self {
-        Self {
-            op_tag: std::mem::discriminant(&op),
-            lhs_id,
-            rhs_id,
-        }
-    }
-}
-
-/// Key for the per-block GEP CSE cache. Identity-based — two GEPs
-/// with the same `(base, index, elem_ty, shape)` produce the same
-/// SSA pointer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct GepCacheKey {
-    pub base: u64,
-    /// For array index GEPs this is the SSA value-ref of the index
-    /// expression. For struct/tuple field GEPs (`struct_field == true`)
-    /// it is the literal field index — those are u32 constants, so
-    /// reusing the same field name in the same block must hit the
-    /// cache regardless of how the index was first lowered.
-    pub index: u64,
-    pub elem_ty: u64,
-    /// `true` for the two-index `[0, i]` shape used by
-    /// fixed-length arrays; `false` for the flat `[i]` shape used
-    /// by every other pointer wrapper. Distinct shapes don't share
-    /// cache entries even if `base`/`index`/`elem_ty` line up.
-    pub two_index: bool,
-    /// Distinguishes struct-field GEPs (`build_struct_gep`) from
-    /// array index GEPs (`build_in_bounds_gep`). Without this flag a
-    /// struct field index `1` would alias with an array index whose
-    /// SSA value-ref happens to be `1` (vanishingly unlikely, but
-    /// the LLVM ops are different shapes — keep separate cache
-    /// slots).
-    pub struct_field: bool,
 }

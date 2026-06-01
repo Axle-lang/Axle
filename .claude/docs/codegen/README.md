@@ -59,7 +59,7 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
 4. **All LLVM labels from `labels.rs`.**
 5. **All runtime symbols from `axle_common::abi`.**
 6. **All runtime calls through `RuntimeCall`.**
-7. **All allocations through `HirAllocBuilder`.**
+7. **All allocations dispatch on the sema-stamped `HirAllocStrategy`** — codegen emits the matching sequence, never re-derives the tier from size/threshold.
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
 
 ## IR-shape policies

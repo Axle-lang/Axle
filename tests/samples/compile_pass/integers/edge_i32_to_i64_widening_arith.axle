@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// Explicit `as i64` widening before multiplication keeps a product that
+// would overflow i32 exact. `100000 * 100000 = 10^10` does not fit i32
+// (max ~2.1·10^9); computed in i64 after widening each operand it is
+// exact, and a further i64 add stays exact too.
+fn main() : i32 {
+    let small : i32 = 100000;
+    let big : i64 = (small as i64) * (small as i64);   // 10^10
+    if (big != 10000000000) { exit(101); }
+
+    let sum : i64 = big + (small as i64);              // 10000100000
+    if (sum != 10000100000) { exit(102); }
+
+    // Narrowing the low part back is consistent with the math.
+    let folded : i64 = sum - big;                      // 100000
+    if (folded != 100000) { exit(103); }
+    return 0;
+}

@@ -14,7 +14,7 @@
 mod arith;
 mod cmp;
 
-pub(in crate::hir_codegen) use arith::{arith, arith_int};
+pub(in crate::hir_codegen) use arith::{arith, arith_float, arith_int};
 pub(in crate::hir_codegen) use cmp::cmp;
 
 use super::ProgramCodegen;
@@ -23,8 +23,6 @@ use crate::labels;
 use axle_hir::{BitOp, HirExpr, HirType, UnaryOp};
 use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
-
-use super::numeric::is_float;
 
 /// Lower a bitwise op. Shifts use arithmetic (signed) right.
 ///
@@ -147,7 +145,7 @@ pub(in crate::hir_codegen) fn unary<'ctx, 'hir>(
     let b = &cg.mcg.builder;
     Ok(match op {
         UnaryOp::Neg => {
-            if is_float(result_ty) {
+            if result_ty.is_float() {
                 let fneg = b.build_float_neg(v.into_float_value(), labels::LL_FNEG)?;
                 super::optimization::fast_math::apply_to_float(
                     fneg,

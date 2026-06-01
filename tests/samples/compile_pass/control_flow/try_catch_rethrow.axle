@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 7
 // Exercise the dispatch-chain rethrow path.
 //
-// Inner `try` declares a `catch (ErrorA e)` that does NOT match the
+// Inner `try` declares a `catch e : ErrorA` that does NOT match the
 // thrown `ErrorB`. The dispatch chain falls through every catch
 // without finding a match and reaches the rethrow tail
 // (`exceptions::rethrow_exception`). With an outer try-scope still
@@ -14,29 +14,19 @@
 // direct-catch sample (`try_catch_caught.axle`) takes the
 // first-handler-matches branch and never reaches rethrow.
 
-class ErrorA extends Exception {
-    code: i32,
-    constructor(c: i32) {
-        this.code = c;
-    }
-}
+exception ErrorA {}
 
-class ErrorB extends Exception {
-    code: i32,
-    constructor(c: i32) {
-        this.code = c;
-    }
-}
+exception ErrorB {}
 
 fn main() : i32 {
     let result : i32 = 0;
     try {
         try {
-            throw new ErrorB(99)
-        } catch (ErrorA e) {
+            throw ErrorB("ErrorB")
+        } catch e : ErrorA {
             result = 1
         }
-    } catch (ErrorB e) {
+    } catch e : ErrorB {
         result = 7
     }
     return result;

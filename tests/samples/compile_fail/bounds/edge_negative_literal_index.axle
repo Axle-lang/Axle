@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0294
+// A negative literal index has no valid slot and is rejected before
+// the runtime bounds path. Distinct from the provable-OOB case: here
+// the index is negative, not merely too large.
+fn main() : i32 {
+    let arr : i32[4] = [1, 2, 3, 4];
+    return arr[-2];
+}

@@ -2,9 +2,9 @@
 
 Axle's class system is Java-flavoured : single inheritance, multiple
 interface implementation, virtual dispatch on instance methods,
-explicit constructors. Generics are erased at the IR level (4 mono
-dimensions : `i32`, `i64`, `f64`, `string`) but feel like Java
-generics in source.
+explicit constructors. Generics are specialised at compile time over
+four representations — `i32`, `i64`, `f64`, `string` — but feel like
+Java generics in source.
 
 ## A class
 
@@ -21,7 +21,7 @@ class Point {
     fn distanceTo(other : Point) : f64 {
         let dx : f64 = this.x - other.x;
         let dy : f64 = this.y - other.y;
-        return std::numeric::math::sqrt(dx * dx + dy * dy);
+        return Math.sqrt(dx * dx + dy * dy);
     }
 }
 
@@ -29,7 +29,7 @@ fn main() : i32 {
     let a : Point = new Point(0.0, 0.0);
     let b : Point = new Point(3.0, 4.0);
     let d : f64   = a.distanceTo(b);            // 5.0
-    return d as i32;
+    return Math.truncToInt(d) as i32;
 }
 ```
 
@@ -49,7 +49,7 @@ class Shape {
 
     fn area() : f64 { return 0.0; }              // overridable
     fn describe() : string {
-        return this.name + " with area " + (this.area() as string);
+        return this.name + " with area " + this.area().toString();
     }
 }
 
@@ -62,7 +62,7 @@ class Circle extends Shape {
     }
 
     fn area() : f64 {
-        return std::numeric::math::pi() * this.radius * this.radius;
+        return Math.pi() * this.radius * this.radius;
     }
 }
 
@@ -143,8 +143,8 @@ class Rectangle implements Shape {
 }
 
 fn describe(s : Shape) : string {
-    return "area=" + (s.area() as string) +
-           " perim=" + (s.perimeter() as string);
+    return "area=" + s.area().toString() +
+           " perim=" + s.perimeter().toString();
 }
 ```
 
@@ -230,11 +230,11 @@ parameter ; `this.value` refers to the field.
 fn describe(s : Shape) : string {
     if (s is Circle) {
         let c : Circle = s as Circle;
-        return "circle radius=" + (c.radius as string);
+        return "circle radius=" + c.radius.toString();
     }
     if (s is Square) {
         let sq : Square = s as Square;
-        return "square side=" + (sq.side as string);
+        return "square side=" + sq.side.toString();
     }
     return "unknown shape";
 }
@@ -266,11 +266,12 @@ fn main() : i32 throws IndexOutOfBoundsException {
 }
 ```
 
-The compiler instantiates one specialised version per **mono
-dimension** : `i32`, `i64`, `f64`, `string`. User-class type
-arguments (`Box<Point>`, `ArrayList<Task>`) all collapse to the
-`i32` handle dim at the runtime ABI — they share the same compiled
-methods but Sema enforces the user-facing types.
+The compiler instantiates one specialised version per
+representation : `i32`, `i64`, `f64`, `string`. User-class type
+arguments (`Box<Point>`, `ArrayList<Task>`) all share the `i32`
+representation at run time — they reuse the same compiled methods,
+while the compiler still enforces the source-level types so a
+`Box<Point>` and a `Box<Task>` never mix.
 
 ### Generic methods
 
@@ -300,7 +301,7 @@ class AnimalBase {
     constructor(name : string) { this.name = name; }
 
     fn sound() : string throws UnsupportedOperationException {
-        throw new UnsupportedOperationException("subclass must override sound()");
+        throw UnsupportedOperationException("subclass must override sound()");
     }
 }
 

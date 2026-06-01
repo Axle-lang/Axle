@@ -1,6 +1,6 @@
 //! Binary / arithmetic / logical / string-concat / complex expressions.
 
-use super::super::analyze_code;
+use crate::tests::analyze_code;
 
 // ============ BINARY OPERATOR TESTS ============
 

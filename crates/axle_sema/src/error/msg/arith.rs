@@ -46,14 +46,13 @@ impl SemanticError {
         "Shift count {count} is out of range for type {ty} (must be 0..{width})"
     );
 
-    /// Right-hand side of `/` or `%` is a literal integer `0` —
-    /// catch the SIGFPE before it reaches LLVM. Floats `0.0` are
-    /// handled differently and **not** rejected here: per IEEE 754,
-    /// `f / 0.0` produces `±Inf` (signed by the dividend) and
-    /// `0.0 / 0.0` produces `NaN` — both are well-defined values
-    /// the language deliberately propagates rather than trapping.
-    /// See `axle_codegen::hir_codegen::ops` for the LLVM `fdiv`
-    /// emission that preserves the IEEE semantics.
+    /// Right-hand side of `/` or `%` is a literal `0` (integer `0` or
+    /// float `0.0`) — catch it at compile time. Division by zero is an
+    /// error in Axle, not an `±Inf` / `NaN` producer: a *non-literal*
+    /// divisor that turns out to be zero traps at runtime through the
+    /// guard in `axle_codegen::hir_codegen::ops::arith` (integer and
+    /// float alike), so the value semantics are uniform whether the
+    /// zero is known statically or only at run time.
     pub fn division_by_zero(span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0019,

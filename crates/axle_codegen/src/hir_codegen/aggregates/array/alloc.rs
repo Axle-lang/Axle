@@ -17,6 +17,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
+use crate::hir_codegen::ctx::llvm_helpers;
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 
 /// Stack-allocation fast path: when `count` and `sizeof(elem)` are
@@ -48,6 +49,13 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     // sharing the alloca placement convention used by every other
     // entry-block alloca in codegen. Promoting later allocas to the
     // entry block keeps LLVM's `mem2reg` / `sroa` pass happy.
+    // `total <= STACK_ALLOC_BYTES_MAX` (32 KiB) with `elem_size >= 1`
+    // bounds `count_const` far below `u32::MAX`; the cast can only
+    // truncate if that guard is ever loosened.
+    debug_assert!(
+        count_const <= u32::MAX as u64,
+        "stack array count exceeds u32"
+    );
     let arr_ty = elem_ty.array_type(count_const as u32);
     let alloca = cg.build_entry_alloca(arr_ty.into(), labels::LL_ARRAY_ALLOCA)?;
 
@@ -118,7 +126,7 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
         labels::LL_MALLOC_ARR,
     )?;
     attach_alloc_align(cg, site, elem_ty);
-    let ptr = crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
+    let ptr = llvm_helpers::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::CALLOC_RETURNED_NO_VALUE))?
         .into_pointer_value();
     Ok(Some(ptr))
@@ -215,17 +223,19 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                         .build_call(huge, &[size_const.into()], labels::LL_MALLOC_ARR)?;
                 attach_alloc_align(cg, site, elem_ty);
                 attach_dereferenceable(cg, site, total);
-                let ptr = crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
+                let ptr = llvm_helpers::call_site_basic(site)
                     .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
                     .into_pointer_value();
                 return Ok(ptr);
             }
             if total <= u32::MAX as u64 {
-                // Small-allocation fast path: the runtime `malloc`
-                // extern takes an `i32` size argument.
-                let i32_ty = cg.context.i32_type();
-                let size_const = i32_ty.const_int(total, false);
-                let malloc_ty = cg.opaque_ptr_type().fn_type(&[i32_ty.into()], false);
+                // Small-allocation fast path. The runtime `malloc`
+                // takes an `i64` size (see `abi::runtime_fn::MALLOC`);
+                // an `i32` argument would leave the register's high
+                // bits undefined at the call boundary.
+                let i64_ty = cg.context.i64_type();
+                let size_const = i64_ty.const_int(total, false);
+                let malloc_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
                 let malloc = cg.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty);
                 let site = cg.mcg.builder.build_call(
                     malloc,
@@ -234,7 +244,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
                 )?;
                 attach_alloc_align(cg, site, elem_ty);
                 attach_dereferenceable(cg, site, total);
-                let ptr = crate::hir_codegen::ctx::llvm_helpers::call_site_basic(site)
+                let ptr = llvm_helpers::call_site_basic(site)
                     .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
                     .into_pointer_value();
                 return Ok(ptr);
@@ -256,7 +266,9 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
 ///
 /// Target is `x86_64-pc-windows-msvc` (64-bit), so pointer → 8 bytes.
 /// Adding new targets later means refining this table.
-fn static_size_bytes(elem_ty: inkwell::types::BasicTypeEnum<'_>) -> Option<u64> {
+pub(in crate::hir_codegen) fn static_size_bytes(
+    elem_ty: inkwell::types::BasicTypeEnum<'_>,
+) -> Option<u64> {
     use inkwell::types::BasicTypeEnum::*;
     match elem_ty {
         IntType(t) => {

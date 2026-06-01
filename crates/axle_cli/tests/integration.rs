@@ -448,7 +448,7 @@ fn stdlib_use_file() {
     let source = r#"
 use std::io::File;
 
-void main() {
+fn main() : void {
 }
 "#;
     assert!(
@@ -462,7 +462,7 @@ fn stdlib_use_atomic_integer() {
     let source = r#"
 use std::concurrent::AtomicInteger;
 
-void main() {
+fn main() : void {
 }
 "#;
     assert!(
@@ -478,10 +478,10 @@ use std::io::File;
 use std::net::HttpClient;
 use std::concurrent::AtomicInteger;
 
-void helper() {
+fn helper() : void {
 }
 
-void main() {
+fn main() : void {
     helper();
 }
 "#;

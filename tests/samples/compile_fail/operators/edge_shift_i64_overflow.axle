@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// Shift count equal to the i64 width (64) is out of range — the count
+// must be 0..64 for an i64 operand. Complements the i32 `1 << 32` case
+// at the wider type boundary.
+fn main() : void {
+    let x : i64 = 1;
+    let y : i64 = x << 64;
+    Console.println(y)
+}

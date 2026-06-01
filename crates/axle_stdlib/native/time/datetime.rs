@@ -5,7 +5,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use axle_hir::stdlib_metadata::exception_class_name;
+use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 
@@ -274,7 +274,7 @@ fn __axle_stdlib_datetime_LocalDateTime_fromComponents(
 }
 
 fn ldt_millis(handle: i64) -> i64 {
-    handles::with::<i64, i64>(handle, |m| *m).unwrap_or(0)
+    handles::with_or_default::<i64, i64>(handle, 0, |m| *m)
 }
 
 #[axle_native]

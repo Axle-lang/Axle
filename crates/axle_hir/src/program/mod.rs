@@ -22,11 +22,11 @@ mod type_def;
 pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use binding::{HirLocal, HirParameter, ParamAbiAttrs, SlotClass};
 pub use function::{FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint};
+pub use queries::NodeIdAllocator;
 pub use type_def::{HirEnumVariant, HirField, HirGlobal, HirInterfaceMethod, HirTypeDef};
 
 use crate::analysis::{
-    AliasingMap, DevirtCandidate, LoopShapeInfo, ParamEscapeMask, ParamMutationMask, PurityInfo,
-    TerminationInfo,
+    AliasingMap, LoopShapeInfo, ParamEscapeMask, ParamMutationMask, PurityInfo, TerminationInfo,
 };
 use crate::ids::{FunctionId, HirNodeId, LambdaId, StringId, TypeId};
 
@@ -47,11 +47,11 @@ pub struct HirProgram {
     /// public field stays accessible for read-side iteration but
     /// mutating it skips the invariant guard.
     ///
-    /// V-04: kept `pub` for the dozens of read-side iterations
-    /// that scan `.types` directly (LSP, codegen, pretty-print,
-    /// assignability). Writes are now routed exclusively through
-    /// [`Self::add_type`] and [`Self::types_def_mut`] — the only
-    /// in-place mutation site is `stdlib_class::register_class`
+    /// Kept `pub` for the dozens of read-side iterations that scan
+    /// `.types` directly (LSP, codegen, pretty-print, assignability).
+    /// Writes route exclusively through [`Self::add_type`] and
+    /// [`Self::types_def_mut`] — the only in-place mutation site is
+    /// `stdlib_class::register_class`
     /// which patches a method list onto an already-registered
     /// class definition. External code that pushes into `.types`
     /// directly silently breaks the `id == index` invariant.
@@ -73,10 +73,10 @@ pub struct HirProgram {
     /// (`__axle_stdlib_xxx_Foo_new` returns one, `_get/_set/...`
     /// consume one), so the Axle side follows suit.
     ///
-    /// V-05: kept `pub` for the read-side `.contains(&ty)` queries
+    /// Kept `pub` for the read-side `.contains(&ty)` queries
     /// (`axle_codegen::ProgramCodegen::is_stdlib_handle_class`,
-    /// `transforms::escape::promoter`). Writes are now funnelled
-    /// through [`Self::add_stdlib_handle_class`] so external code
+    /// `transforms::escape::promoter`). Writes funnel through
+    /// [`Self::add_stdlib_handle_class`] so external code
     /// can't accidentally smuggle a non-handle TypeId into the
     /// set and break the i32-vs-pointer ABI.
     pub stdlib_handle_classes: std::collections::HashSet<TypeId>,
@@ -135,23 +135,9 @@ pub struct HirProgram {
     /// `readonly` / `writeonly` per-param attributes.
     pub param_mutation: std::collections::HashMap<FunctionId, ParamMutationMask>,
 
-    /// Devirtualisation candidates per call site. Drives `!callees`
-    /// metadata + direct-call rewrites.
-    pub devirtualize: std::collections::HashMap<HirNodeId, Vec<DevirtCandidate>>,
-
     /// Loop shape hints per loop site. Drives unroll / vectorize /
     /// `!llvm.loop.parallel_accesses`.
     pub loop_shape: std::collections::HashMap<HirNodeId, LoopShapeInfo>,
-
-    /// Bounds-check sites that the eliminator proved redundant —
-    /// codegen consults this set before emitting the runtime length
-    /// guard.
-    pub elided_bounds_checks: std::collections::HashSet<HirNodeId>,
-
-    /// Null-check sites that the eliminator proved redundant —
-    /// codegen consults this before emitting the runtime
-    /// `axle_null_check`.
-    pub elided_null_checks: std::collections::HashSet<HirNodeId>,
 
     /// `HirNodeId`s of `Call` expressions in tail position.
     /// Codegen consults this set after `build_call` and stamps the
@@ -282,25 +268,25 @@ impl HirProgram {
         id
     }
 
-    /// Add a type definition and return its [`TypeId`]. V-04 alias
-    /// for [`Self::push_type`] — the API surface uses `add_*` for
-    /// invariant-maintaining mutators and `push_*` for the historical
-    /// names that pre-existing call sites still use.
+    /// Add a type definition and return its [`TypeId`]. Alias for
+    /// [`Self::push_type`] — the API surface uses `add_*` for
+    /// invariant-maintaining mutators and `push_*` for the alias
+    /// names that existing call sites use.
     pub fn add_type(&mut self, def: HirTypeDef) -> TypeId {
         self.push_type(def)
     }
 
     /// In-place mutator for an already-registered type definition.
-    /// V-04 escape hatch: `axle_sema::stdlib_class::register_class`
-    /// allocates a class TypeId before knowing its method list, then
-    /// patches the methods in once they're synthesised. Returns
+    /// Escape hatch for `axle_sema::stdlib_class::register_class`,
+    /// which allocates a class TypeId before knowing its method list,
+    /// then patches the methods in once they're synthesised. Returns
     /// `None` for an out-of-range id so the caller can produce a
     /// diagnostic rather than panic.
     pub fn types_def_mut(&mut self, id: TypeId) -> Option<&mut HirTypeDef> {
         self.types.get_mut(id.0 as usize).map(|(_, d)| d)
     }
 
-    /// Mark `id` as a stdlib-handle class. V-05 invariant guard:
+    /// Mark `id` as a stdlib-handle class. Invariant guard:
     /// only `axle_sema::stdlib_class` should call this — every
     /// codegen path that decides between i32-handle ABI and heap
     /// pointer ABI consults [`Self::stdlib_handle_classes`] as
@@ -330,14 +316,10 @@ impl HirProgram {
                 return None;
             }
             depth += 1;
-            cur = match self.type_def(next) {
-                HirTypeDef::Class { base: Some(b), .. } => Some(*b),
-                HirTypeDef::Class { base: None, .. }
-                | HirTypeDef::Struct { .. }
-                | HirTypeDef::Interface { .. }
-                | HirTypeDef::Enum { .. }
-                | HirTypeDef::Alias { .. } => None,
-            };
+            // `class_base` resolves the parent via a bounds-checked
+            // lookup, so a stray / unregistered `TypeId` ends the
+            // chain instead of panicking.
+            cur = self.class_base(next);
             Some(next)
         })
     }
@@ -448,22 +430,8 @@ mod tests {
         let f = HirFunction {
             id: FunctionId::new(999), // will be overwritten
             name: "main".into(),
-            kind: HirFunctionKind::Free,
-            params: Vec::new(),
-            return_type: HirType::Unit,
             body: HirBlock::empty(Span::dummy()),
-            throws: Vec::new(),
-            is_async: false,
-            is_native: false,
-            locals: Vec::new(),
-            span: Span::dummy(),
-            fp_mode: FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: InlineHint::None,
-            link_name: None,
+            ..Default::default()
         };
         let id = p.push_function(f);
         assert_eq!(id, FunctionId::new(0));

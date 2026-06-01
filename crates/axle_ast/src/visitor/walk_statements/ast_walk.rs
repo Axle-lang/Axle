@@ -87,20 +87,6 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
             walk_block(visitor, body);
             walk_expression(visitor, condition);
         }
-        StatementKind::Switch {
-            value,
-            cases,
-            default,
-        } => {
-            walk_expression(visitor, value);
-            for case in cases {
-                walk_expression(visitor, &case.value);
-                walk_block(visitor, &case.body);
-            }
-            if let Some(default_block) = default {
-                walk_block(visitor, default_block);
-            }
-        }
         StatementKind::Defer(deferred) => {
             walk_statement(visitor, deferred);
         }
@@ -110,10 +96,17 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
         StatementKind::Throw(expr) => {
             walk_expression(visitor, expr);
         }
-        StatementKind::TryCatch { try_block, catches } => {
+        StatementKind::TryCatch {
+            try_block,
+            catches,
+            finally_block,
+        } => {
             walk_block(visitor, try_block);
             for catch in catches {
                 walk_block(visitor, &catch.body);
+            }
+            if let Some(finally_block) = finally_block {
+                walk_block(visitor, finally_block);
             }
         }
         StatementKind::TryResources { resources, body } => {

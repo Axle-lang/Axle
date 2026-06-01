@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0293
+// A constant index EXPRESSION (not a bare literal) that folds to an
+// out-of-bounds value is still caught: `2 + 3` evaluates to 5, and a
+// 4-element array has valid indices 0..=3. Mirrors the negative-arith
+// index case in the positive (past-the-end) direction.
+fn main() : void {
+    let arr : i32[4] = [10, 20, 30, 40];
+    let _ : i32 = arr[2 + 3];
+}

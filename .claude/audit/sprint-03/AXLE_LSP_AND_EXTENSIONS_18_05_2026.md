@@ -178,7 +178,7 @@ Pour chaque feature : **présente / partielle / absente**, problèmes, et verdic
 | `textDocument/documentHighlight` | **absente** | feature courante |
 | `textDocument/documentSymbol` | présente | classes/structs/enums/interfaces/fns. Alias jamais affiché. Spans approximés à "premier child". |
 | `workspace/symbol` | présente, basique | substring lowercase, pas fuzzy ranking, plafonnée à 200, **scope limité aux fichiers ouverts** |
-| `textDocument/completion` | **partielle qui ment** | retourne TOUT (keywords + stdlib + symboles user) sans filtrage contextuel. Voir §1.3 |
+| ~~`textDocument/completion`~~ | ~~**partielle qui ment** | retourne TOUT (keywords + stdlib + symboles user) sans filtrage contextuel. Voir §1.3~~ — _FINALISÉ : completion désormais entièrement contextuelle dans `completion.rs`_ |
 | `completionItem/resolve` | absente | OK pour P0, utile pour docs lazy |
 | `textDocument/signatureHelp` | **bug — voir §1.3** | active_param toujours faux |
 | `textDocument/codeAction` | partielle | un seul code (E0002) géré, par parsing de message → fragile |
@@ -261,11 +261,6 @@ Le code passe par le `Debug` dérivé de `ErrorCode`. Si quelqu'un change le `De
 
 **Fix** : `ErrorCode::stable_id(&self) -> &'static str` qui retourne `"E0002"` etc. À ajouter dans `axle_sema::error::code` (un seul matchpoint).
 
-**B-06 (`completion.rs:64-112`) — completion non contextuelle.**
-La doc en haut du fichier le reconnaît : *"Baseline: merge three fixed sources into a single list, regardless of cursor context"*. Concrètement, après `foo.|` on devrait offrir les **méthodes/fields de foo**, pas tous les keywords et toute la stdlib. Idem après `Class::|`. Idem dans un import path. La completion actuelle pollue l'éditeur et fait passer le LSP pour un autocomplete brain-dead.
-
-**Fix** : voir §3 (call tree par handler). En résumé : on regarde le caractère avant le curseur dans la rope ; selon `.` ou `::` ou rien, on rentre dans un mode différent ; le mode `.` requiert le **type de l'expression à gauche** (resolved via SpanIndex + HirExpr.ty + lookup type membres dans HIR).
-
 **B-07 (`signature_help.rs:99-110`) — résolution méthode dépend de `method.0 as usize`.**
 Ligne 108 : `let fid = methods.get(method.0 as usize).copied()?` — le commentaire dit *"same shape codegen uses in resolve_method"*. C'est correct uniquement si l'invariant *"l'index de la méthode dans la classe correspond au MethodId.0"* est maintenu par sema. **Pas documenté côté sema dans les fichiers lus**. Si demain l'ordre change, BUG-LSP-02 (mentionné dans le test) revient. C'est un **invariant non écrit**.
 
@@ -293,9 +288,6 @@ Code de test uniquement. Pas un blocker mais ne respecte pas la règle "no unwra
 Magic string. Le naming convention `Class::__ctor`, `Class::__dtor` est implicite et dupliqué dans 4 fichiers (`completion.rs`, `code_actions.rs`, `rename.rs`, `workspace_symbols.rs`). Si demain on ajoute `Class::__copy_ctor`, il faut éditer 4 fichiers. **Constante manquante**.
 
 **Fix** : `axle_hir::naming::is_synthetic_method(name: &str) -> bool` (le fichier `axle_hir::naming` existe déjà — vu dans `lib.rs`).
-
-**B-13 (`semantic_tokens.rs:107`) — `StructInit` classé comme `T_TYPE`.**
-`new Foo { a: 1 }` produit un token sur **toute** l'expression `new Foo { ... }` typé TYPE. C'est faux : seul `Foo` est un type. Le résultat : sur les éditeurs, toute la construction est colorée comme un nom de type, ce qui est confusant. Il faut une sous-extraction du span du `Foo`.
 
 **B-14 (`inlay_hints.rs:86-89`) — `snippet.find('=')` peut matcher un `=` interne.**
 Sur `let x = (a == b);` la string contient deux `=`. Le `find('=')` retourne le **premier** — la longueur de `(` est 0, donc le hint se met devant le `=` du `==`. Faux pour la position. En pratique l'ancre est avant le RHS, donc le premier `=` est presque toujours celui de l'assignation, mais ce n'est pas garanti (pattern match destructuring, default args…).
@@ -432,7 +424,7 @@ ASCII alpha + alpha-numeric + `_`. Si demain Axle accepte des identifiants Unico
 
 | Tâche | Effort |
 |---|---|
-| Completion contextuelle (`.`, `::`, mots-clés selon contexte) | 2 j |
+| ~~Completion contextuelle (`.`, `::`, mots-clés selon contexte)~~ — _FINALISÉ_ | ~~2 j~~ |
 | `textDocument/typeDefinition` + `implementation` | 1 j |
 | `textDocument/documentHighlight` | 0.5 j |
 | `textDocument/foldingRange` (basé sur HIR blocks) | 0.5 j |

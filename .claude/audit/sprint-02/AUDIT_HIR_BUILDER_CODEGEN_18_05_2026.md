@@ -52,12 +52,10 @@
 
 | # | Problème | Sévérité | Catégorie |
 |---|----------|---------:|-----------|
-| **1** | **Auto-hint de boucles (4 détecteurs)** vit en codegen alors que c'est une analyse pure HIR | **P0** | Responsabilité |
-| **2** | **`effective_vectorize_hint`** (combine source + auto-detect) recalculé au codegen pour `while` et `do-while` | **P0** | Responsabilité |
-| **3** | **Auto-hint décidé dans le dispatcher `stmt/dispatcher.rs`** (lignes 126-148) — décision dans un router | **P0** | Responsabilité + SRP |
+| **3** | **Auto-hint décidé dans le dispatcher `stmt/dispatcher.rs`** — décision dans un router — **DONE** | **P0** | Responsabilité + SRP |
 | **4** | **`coerce_numeric`** en codegen — coercion implicite décidée à la lowering au lieu d'être stampée par un `HirExprKind::Cast` | **P0** | Responsabilité |
 | **5** | **`call_is_pure`** en codegen — décision de cache-purity recomputée par HIR-walk à chaque call | **P0** | Responsabilité |
-| **6** | **`pointer_is_nonnull` / `nullness.rs`** — codegen relit le type pour décider `nonnull` (déjà reconnu comme une fuite par la doc) | **P1** | Responsabilité |
+| **6** | **`pointer_is_nonnull` / `nullness.rs`** — type-read leak fermé (param-side lit `abi_attrs.nonnull`) ; reste l'extension load-side `!nonnull` — **MOSTLY-DONE** | **P1** | Responsabilité |
 | **7** | **`needs_zero_init`** en codegen — lookup HIR.functions[ctor_fid].ctor_inits_all alors qu'on pourrait stamper `HirAllocation.requires_zero_init` | **P1** | Responsabilité |
 | **8** | **`lower_body` (functions/emit_body.rs)** — décide si la trailing-expression est un return par match sur `f.return_type` + `effective_return_type` | **P1** | Responsabilité |
 | **9** | **Fichiers volumineux** (>350 LOC) : `range.rs`, `emit_state.rs`, `program_codegen.rs`, `auto_hint/strided.rs`, `alloc/heap.rs`, `cache_api.rs`, `loops/mod.rs`, `transforms/escape/arena.rs` | **P1** | Découpage |
@@ -68,7 +66,6 @@
 | **14** | **Aliasing field flag `nonnull`** sur `HirParameter::noalias` + `HirParameter::abi_attrs` — duplication conceptuelle, deux sources de vérité pour des trucs proches | **P2** | Doublon |
 | **15** | **Absence de classe `LoopShape` analysée et stampée** — `loop_shape::run` ne stampe que `has_outer_continue`, pas un `Affine/Strided/RandomAccess/Generic` complet | **P2** | HIR pauvre |
 | **16** | **Pas de `HirBlock.terminal_expression: ExprRole`** — la décision tail-return est refaite chaque fois | **P3** | HIR pauvre |
-| **17** | **Auto-hint detector files (`strided.rs`, `random_access.rs`)** — 600+ LOC de walkers HIR vivant en codegen | **P0** | Responsabilité + Volume |
 
 > Les sévérités sont **classées** comme suit :
 > **P0** = bloquant pour respecter le contrat "codegen transcrit".
@@ -82,46 +79,6 @@
 ## 2. Problèmes critiques (P0) — violations du contrat `sema décide / codegen transcrit`
 
 > **Règle de fer** : tout ce qui est une **décision** (purity, coercion, vectorize-hint, layout, tail-position, nonnull-ness, type-id-stamping, zero-init nécessité, etc.) doit vivre **en sema** et être lue **en codegen**. Le codegen ne doit faire que de la **traduction** mécanique HIR → LLVM.
-
-### 2.1 [P0] L'auto-hint des boucles est une analyse, pas un lowering
-
-**Localisation actuelle** :
-```
-axle_codegen/src/hir_codegen/loops/auto_hint/
-├── mod.rs              (24 lignes — pure re-export)
-├── nested.rs           (44 lignes — walker HIR)
-├── random_access.rs    (230 lignes — walker HIR + 2 HashSet)
-├── small_unroll.rs     (30 lignes — pattern-match HIR)
-└── strided.rs          (374 lignes — walker HIR + 4 helpers)
-```
-
-**Total** : ~700 lignes de **walkers HIR purs** vivant en codegen.
-
-**Symptômes** :
-
-1. `loops/mod.rs::effective_vectorize_hint(source, body)` — fonction qui combine le `vectorize_hint` source-level avec `auto_hint::is_strided_scatter(body)` au moment de la lowering du `while` / `do-while`. Cette logique de combinaison est de la **décision**.
-2. `stmt/dispatcher.rs` lignes 126-148 — la même chose pour `for-of-range` (small_const + heavy_inner + has_non_affine), **dans le dispatcher** (un router ne doit pas décider).
-3. Trois walkers HIR récursifs (`contains_heavy_inner_loop`, `has_non_affine_indexed_read`, `is_strided_scatter`) implémentés en codegen — ils ne consultent **aucune** info LLVM, ils ne font qu'inspecter le HIR.
-
-**Conséquences** :
-
-- Impossible d'optimiser le HIR avant LLVM sans dupliquer ces walkers.
-- Le dispatcher de codegen mélange routage et décision (SRP cassé).
-- 700 LOC de logique non-LLVM vivent dans le crate qui ne devrait faire que de la traduction.
-- Tester ces heuristiques nécessite un `Context::create()` LLVM même si rien n'est émis.
-
-**Correction**:
-
-Voir [§7.3.B](#7-plan) (`vectorize_hint` analysis). En résumé :
-
-- Créer `axle_sema/src/hir_builder/analysis/vectorize_hint.rs` qui :
-  1. Reprend exactement les walkers existants (`is_strided_scatter`, `has_non_affine_indexed_read`, `contains_heavy_inner_loop`, `small_const_zero_to_n`).
-  2. Décide le `effective_vectorize_hint` par boucle (combine source + auto-detect).
-  3. Stampe le résultat dans `HirForOfStmt::vectorize_hint`, `HirForInStmt::vectorize_hint`, `HirWhileStmt::vectorize_hint`, `HirDoWhileStmt::vectorize_hint` — qui deviennent **autoritatifs** (plus de "combiner après").
-- Codegen : la fonction `effective_vectorize_hint` disparaît ; la dispatcher pour `ForOf`/`ForIn` se simplifie à passer `*vectorize_hint` directement à `for_of_range`.
-- Le dossier `axle_codegen/src/hir_codegen/loops/auto_hint/` est **entièrement supprimé**.
-
----
 
 ### 2.2 [P0] La coercion numérique est implicite côté codegen
 
@@ -179,68 +136,26 @@ Codegen → `if cg.hir.call_effects_for(expr.id).may_alias_caller_locals { cg.cl
 
 ### 2.4 [P0] `dispatcher.rs` mélange routage et décision
 
-**Localisation** : `axle_codegen/src/hir_codegen/stmt/dispatcher.rs` lignes 99-160.
-
-**Code actuel** :
-
-```rust
-HirStmtKind::ForOf(...) | HirStmtKind::ForIn(...) => match &iterable.ty {
-    HirType::Range(elem_ty) => {
-        use super::loops::auto_hint::{
-            contains_heavy_inner_loop, has_non_affine_indexed_read, small_const_zero_to_n,
-        };
-        let effective_hint = if vectorize_hint.is_some() {
-            *vectorize_hint
-        } else if small_const_zero_to_n(iterable).is_some()
-            && contains_heavy_inner_loop(body)
-        { Some(VectorizeHint::UnrollDisable) } else {
-            // ... encore 15 lignes de décision ...
-        };
-        super::loops::for_of_range(cg, pattern, iterable, elem_ty, body, effective_hint, ...)
-    }
-    _ => Err(unsupported(msg::UNSUPPORTED_FOR_OVER_NON_RANGE)),
-},
-```
-
-**Pourquoi c'est mal** :
-
-- Le `stmt/dispatcher.rs` doit **router** : `match HirStmtKind` → call un lowerer thématique. Point.
-- Inclure 40 lignes de logique de hint dans le router viole le SRP du dispatcher et casse l'abstraction.
-- L'or-pattern `ForOf(...) | ForIn(...)` masque le fait que **les deux structures sont structurellement identiques** (toute la suite use `pattern`, `iterable`, `body`, `vectorize_hint`, `has_outer_continue`).
-
-**Correction** (intervient après la fix de §2.1) :
+**Résiduel** : l'or-pattern `ForOf(...) | ForIn(...)` masque le fait que **les deux structures sont structurellement identiques** (toute la suite use `pattern`, `iterable`, `body`, `vectorize_hint`, `has_outer_continue`). À factoriser via une `ForRangeView` commune :
 
 ```rust
 HirStmtKind::ForOf(s) | HirStmtKind::ForIn(s) => super::loops::for_of_range_stmt(cg, s),
 ```
 
-Une seule ligne, un seul nom de fonction. Tout le reste est en sema (via `vectorize_hint` analysis) et dans `loops::for_of_range_stmt`.
+Une seule ligne, un seul nom de fonction.
 
 > **Sous-problème** : voir [§5.1](#5-doublons) — `HirForOfStmt` et `HirForInStmt` mériteraient d'être unifiés en `HirForRangeStmt` avec un discriminant `iteration_kind: ForOf | ForIn`.
-
----
-
-### 2.5 [P0] Auto-hint walker files sont énormes
-
-**`strided.rs` — 374 lignes**, **`random_access.rs` — 230 lignes**. Ces deux fichiers contiennent uniquement des walkers HIR récursifs ; aucune dépendance LLVM. Ils doivent être déplacés en sema (qui a l'infrastructure `HirVisit` / `HirVisitMut` adéquate), pas portés tels quels.
-
-**Tracker** : voir [§6 schéma](#6-archi) — nouvelle localisation `axle_sema/src/hir_builder/analysis/vectorize_hint/`.
 
 ---
 
 <a name="3-p1"></a>
 ## 3. Problèmes majeurs d'architecture (P1)
 
-### 3.1 [P1] `pointer_is_nonnull` lit le type au codegen
+### 3.1 [P1] Étendre `nonnull` aux loads
 
 **Localisation** : `axle_codegen/src/hir_codegen/optimization/param_attrs/` (sous-dossier).
 
-**Doc actuel** (`.claude/docs/codegen/optimization/attrs-param.md`) :
-> "This 'from-the-type' computation is a **slight leak** of responsibility — sema should stamp the `nonnull: bool` bit on the HIR, and codegen would just read it. Tracking: `HirAccess.metadata.nonnull` future field, see remaining.md §6.2."
-
-**Bonne nouvelle** : `analysis::param_abi_attrs::run` existe déjà et stampe `HirParameter::abi_attrs`. Donc une partie est faite. Il reste à :
-- Déprécier `nullness.rs` ou ne plus l'appeler — utiliser `HirParameter::abi_attrs.nonnull`.
-- Étendre aux loads (`!nonnull` metadata) : ajouter `HirAccess::is_nonnull_load` (sema) au lieu de relire le type.
+**Résiduel** : le param-side lit déjà `HirParameter::abi_attrs.nonnull` (stampé par `analysis::param_abi_attrs::run`). Il reste à étendre aux loads (`!nonnull` metadata) : ajouter `HirAccess::is_nonnull_load` (sema) au lieu de relire le type.
 
 ### 3.2 [P1] `needs_zero_init` réinterroge la HIR
 
@@ -285,9 +200,6 @@ C'est une **décision** — la trailing-expression doit-elle être traitée comm
 | `hir_codegen/alloc/heap.rs` | 347 | Split en `kinds.rs` (AllocKind + allocate_storage), `init.rs` (memset zero), `ctor.rs` (invoke_ctor + stamp_type_id), `stdlib_handle.rs` |
 | `hir_codegen/loops/mod.rs` | 269 | Split en `mod.rs` (juste re-exports), `builder.rs` (HirLoopBuilder), `entry_points.rs` (while_stmt / do_while / for_loop) |
 | `hir_codegen/expr/calls.rs` | 268 | Split en `dispatch.rs` (lower_call), `purity.rs` (call_is_pure — qui disparaîtra avec §2.3), `lower.rs` (lower_llvm_call) |
-| `hir_codegen/error/msg/invariants.rs` | 377 | Split par thème : `invariants/expr.rs`, `invariants/stmt.rs`, `invariants/types.rs`, `invariants/runtime.rs` |
-| `hir_builder/transforms/escape/arena.rs` | 682 (rapporté par audit existant) | Split en `arena/scope.rs`, `arena/promote.rs`, `arena/diagnostics.rs` |
-| `hir_builder/type_def.rs` | 537 | Split en `type_def/class.rs`, `type_def/struct.rs`, `type_def/interface.rs`, `type_def/alias.rs` |
 
 ### 3.5 [P1] Compat re-exports laissent traîner la migration
 
@@ -349,10 +261,6 @@ pub(super) fn apply_runtime_purity_attrs(...) {
 
 À supprimer ; le seul callsite (`program_codegen.rs`) appelle directement `optimization::runtime_attrs::apply`.
 
-### 4.2 [P2] `random_access.rs` 230 lignes + `strided.rs` 374 lignes en codegen
-
-Déjà couvert par §2.1 / §2.5. Mention ici pour le compteur global LOC.
-
 ### 4.3 [P2] L'or-pattern `HirForOfStmt | HirForInStmt` (stmt/dispatcher.rs)
 
 Voir §5.1 (doublons).
@@ -413,18 +321,9 @@ Pas un drame (idiome Rust), mais des fichiers comme `mem/tests.rs` (16K), `assig
 
 ### 5.1 `HirForOfStmt` ↔ `HirForInStmt`
 
-**Constat** : le dispatcher `stmt/dispatcher.rs` traite les deux avec un or-pattern identique :
+**Résiduel** : la logique de hint a été factorisée hors du dispatcher ; reste l'unification structurelle. `HirForOfStmt` et `HirForInStmt` sont **deux statements HIR distincts pour deux mots-clés (`for of` vs `for in`)** mais structurellement identiques, ce qui force `loop_shape::run` et le dispatcher à dupliquer le traitement entre deux arms.
 
-```rust
-HirStmtKind::ForOf(HirForOfStmt { pattern, iterable, body, vectorize_hint, has_outer_continue })
-| HirStmtKind::ForIn(HirForInStmt { pattern, iterable, body, vectorize_hint, has_outer_continue }) => …
-```
-
-et l'analyse `loop_shape::run` les traite avec deux arms strictement copy-paste.
-
-**Cause profonde** : ce sont **deux statements HIR distincts pour deux mots-clés (`for of` vs `for in`)** mais structurellement identiques. C'est une décision côté `axle_hir` qui pénalise les consumers.
-
-**Note** : `axle_hir` étant hors périmètre, **ne pas modifier** mais factoriser le **traitement** dans un helper unique appelé depuis les deux arms.
+**Note** : `axle_hir` étant hors périmètre, **ne pas modifier** mais factoriser le **traitement** dans un helper unique (`ForRangeView`) appelé depuis les deux arms.
 
 **Helper proposé** (en sema **et** en codegen) :
 
@@ -474,19 +373,6 @@ Les deux sont nécessaires mais la granularité crée des doublons :
 **Question** : un call non-pur doit-il aussi flusher `heap_ptr_cache`, `gep_value_cache`, `arith_cache` ? Aujourd'hui non. Justifié ?
 
 > *Réponse fournie par l'audit existant `01_BUGS_HUNT.md`* : oui, un call non-pur peut écrire à travers un alias passé en `addr_of`, donc il peut invalider une charge `heap_ptr_cache` ou `gep_value_cache`. Le mécanisme actuel laisse des cache hits potentiellement faux. **Bug à investiguer hors périmètre strict**, mais signalé.
-
-### 5.4 Symétrie `BindingState` / `ScopeStacks` / `BlockCaches` (sub-structs de `EmitState`)
-
-Les trois sub-structs ont un `reset` :
-```rust
-impl BindingState { pub fn reset(&mut self) { *self = Self::default(); } }
-impl ScopeStacks  { pub fn reset(&mut self) { self.loop_stack.clear(); ... } }
-impl BlockCaches  { pub fn reset(&mut self) { *self = Self::default(); } }
-```
-
-Mais ils ne sont jamais appelés indépendamment ; seule la fonction `reset_per_function_state` du `ProgramCodegen` fait `self.state = EmitState::default()`. Donc les trois `reset` sont **dead code marqués `#[allow(dead_code)]`**.
-
-**Correction** : soit les supprimer, soit migrer `reset_per_function_state` pour qu'il appelle les trois (et bénéficier du fait que `ScopeStacks::reset` ne réalloue pas, contrairement à `Default::default()`).
 
 ### 5.5 `current_class` vit en double
 
@@ -1424,11 +1310,6 @@ Tous les couples (variante HIR → action codegen) couverts par les dispatchers 
 
 | De | Vers / Action | Raison |
 |---|---|---|
-| `loops/auto_hint/strided.rs` | **SUPPRIMER** (déplacé en sema) | §2.5 |
-| `loops/auto_hint/random_access.rs` | **SUPPRIMER** | §2.5 |
-| `loops/auto_hint/nested.rs` | **SUPPRIMER** | §2.5 |
-| `loops/auto_hint/small_unroll.rs` | **SUPPRIMER** | §2.5 |
-| `loops/auto_hint/mod.rs` | **SUPPRIMER** (dossier vidé) | §2.5 |
 | `expr/numeric.rs` (123 LOC) | **SUPPRIMER** ; sema émet Cast | §2.2 |
 | `optimization/param_attrs/nullness.rs` | **SUPPRIMER** ; lire param.abi_attrs.nonnull | §3.1 |
 | `ctx/runtime_attrs.rs` (41 LOC shim) | **SUPPRIMER** ; callsite direct | §4.1 |
@@ -1445,10 +1326,8 @@ Tous les couples (variante HIR → action codegen) couverts par les dispatchers 
 
 | Nom actuel | Nom cible | Raison |
 |---|---|---|
-| `effective_vectorize_hint` (codegen) | (disparaît) | Stampé en sema |
 | `call_is_pure` (codegen) | `cache_invalidate::should_clear_local_load_cache` (lit le stamp) | Stamp lu, pas calcul |
 | `needs_zero_init` (codegen) | (disparaît — lu sur l'HirAllocation) | Stamp lu |
-| `body_contains_outer_continue` (codegen) | (déjà disparu — lit `s.has_outer_continue`) | OK |
 | `lower_body` (functions/emit_body.rs) | `lower_function_body_with_tail_return` (clarté) | Clarté nom |
 | `BlockCacheRegistry` | `PerBlockCacheRegistry` | Clarté (distingue de fn-scope) |
 

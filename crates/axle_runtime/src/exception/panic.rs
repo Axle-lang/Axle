@@ -1,0 +1,95 @@
+//! Terminal abort paths.
+//!
+//! `axle_unhandled_exception` is reached when a pending exception
+//! escapes `main`; `axle_panic_msg` / `axle_panic_oob` are the
+//! codegen-emitted traps for guards that can't arise from
+//! user-throwable code (bad array size, `INT_MIN / -1`, runtime
+//! division by zero, out-of-bounds index). All three diverge via
+//! `std::process::exit(1)`.
+
+use super::{registry, slot};
+
+/// Terminal abort path. Called by the codegen epilogue when an exception
+/// reaches a function with no enclosing try-scope and no outer caller
+/// (i.e. `main` returns with the slot still set). Prints the diagnostic,
+/// releases the arena, and exits non-zero.
+///
+/// # Safety
+/// Reads the current exception pointer for the diagnostic; the pointer is
+/// not dereferenced.
+#[no_mangle]
+pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
+    let ptr = slot::current_exception_ptr();
+    let class_id = slot::current_class_id();
+    // Reverse-lookup the registered class name so the user sees
+    // `class=IOException` instead of a bare id. Falls back to id-only
+    // when the registry has no match (early-startup unhandled, or a
+    // sema/codegen drift where the class was never registered).
+    match registry::name_for_id(class_id) {
+        Some(name) => eprintln!(
+            "Axle runtime: unhandled exception at {:p} (class={}, id={})",
+            ptr, name, class_id
+        ),
+        None => eprintln!(
+            "Axle runtime: unhandled exception at {:p} (class_id={})",
+            ptr, class_id
+        ),
+    }
+    // Release the thread-local arena before exiting so leak detectors
+    // (valgrind, ASAN, heap-track) don't flag the freelist chunks as
+    // still-reachable. The kernel reclaims on exit anyway, but staying
+    // quiet under the leak-check tools is worth the one extra call.
+    crate::arena::axle_arena_free_all();
+    std::process::exit(1)
+}
+
+/// Codegen-side panic path: print a NUL-terminated message to stderr and
+/// abort with exit 1. Used by guards that can't arise from
+/// user-throwable code (array size <= 0, `INT_MIN / -1`, division by
+/// zero on a runtime divisor, …) so the user sees the actual reason
+/// instead of the generic "unhandled exception at 0x0".
+///
+/// # Safety
+/// `msg` must point to a NUL-terminated UTF-8 byte sequence living long
+/// enough for the print. Codegen passes module-global string constants,
+/// so the lifetime is the program's. The 4096-byte cap matches
+/// `strlen`-class behaviour: a missing NUL inside a mapped page is
+/// truncated rather than walked unbounded, and a NUL-free buffer that
+/// runs into an unmapped page faults exactly like libc `strlen` would.
+#[no_mangle]
+pub unsafe extern "C" fn axle_panic_msg(msg: *const u8) -> ! {
+    const MAX_LEN: usize = 4096;
+    let text = if msg.is_null() {
+        "axle: panic".to_string()
+    } else {
+        let mut len = 0usize;
+        while len < MAX_LEN && *msg.add(len) != 0 {
+            len += 1;
+        }
+        let bytes = std::slice::from_raw_parts(msg, len);
+        let mut s = std::str::from_utf8(bytes)
+            .unwrap_or("axle: panic (non-utf8 message)")
+            .to_string();
+        if len == MAX_LEN {
+            s.push_str("\u{2026}(truncated)");
+        }
+        s
+    };
+    eprintln!("axle: {}", text);
+    std::process::exit(1)
+}
+
+/// `axle_panic_oob(index, len) -> !` — the trap codegen emits when an
+/// `arr[i]` bounds guard fails on a statically-sized array. Naming the
+/// offending index and length is why this is distinct from
+/// `axle_panic_msg` (whose argument is a static string). Diverges by
+/// `std::process::exit(1)`.
+///
+/// # Safety
+/// Pure value arguments; no pointer dereference. `unsafe extern "C"` only
+/// to match the codegen-declared FFI signature.
+#[no_mangle]
+pub unsafe extern "C" fn axle_panic_oob(index: i64, len: i64) -> ! {
+    eprintln!("axle: index {} out of bounds for length {}", index, len);
+    std::process::exit(1)
+}

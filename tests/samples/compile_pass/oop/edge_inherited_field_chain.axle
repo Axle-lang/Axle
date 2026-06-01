@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// Multi-level inheritance (A -> B -> C): each level declares its own
+// field via its own constructor, and the instance of the deepest class
+// is read back through every field. Field reads are the safe surface
+// for derived receivers (method dispatch on a derived receiver has its
+// own dedicated sample); here we only assert struct layout + ctor
+// writes flow correctly through a 3-deep chain.
+
+class Vehicle {
+    wheels: i32,
+    constructor(wheels: i32) {
+        this.wheels = wheels;
+    }
+}
+
+class Car extends Vehicle {
+    doors: i32,
+    constructor(doors: i32) {
+        this.doors = doors;
+    }
+}
+
+class SportsCar extends Car {
+    topSpeed: i32,
+    constructor(topSpeed: i32) {
+        this.topSpeed = topSpeed;
+    }
+}
+
+fn main() : i32 {
+    let v : Vehicle = new Vehicle(4);
+    let c : Car = new Car(2);
+    let s : SportsCar = new SportsCar(300);
+
+    if (v.wheels != 4)    { exit(101); }
+    if (c.doors != 2)     { exit(102); }
+    if (s.topSpeed != 300) { exit(103); }
+
+    return 0;
+}

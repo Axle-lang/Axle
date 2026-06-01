@@ -1,6 +1,6 @@
 // std/json — JSON validation + string-builder helpers.
 //
-// Two surfaces today :
+// Two surfaces :
 //
 //   1. **Validation** — `jsonValidate(text)` is a real recursive-
 //      descent JSON parser that reports yes/no with no allocation
@@ -10,8 +10,8 @@
 //      so user code can emit JSON by string concatenation without
 //      reinventing the escape rules.
 //
-// A `JsonValue` ADT with a tree-returning `parse()` lands when
-// sum-type FFI binding is in.
+// Validation reports yes/no without building a tree; there is no
+// `JsonValue` ADT or tree-returning `parse()`.
 
 native fn jsonValidate(text : string) : boolean;
 

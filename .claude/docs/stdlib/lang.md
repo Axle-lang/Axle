@@ -1,41 +1,41 @@
 # `std/lang` — exception cascade
 
-Exception subclass cascade. Every class empty (zero fields, zero methods) — they exist only as catchable types.
+Exception subclass cascade. Every type empty (zero own fields, zero methods) — they exist only as catchable types, declared with the `exception` form.
 
 Roots (`Object` / `Throwable` / `Exception` / `Error`) live in [`../runtime/lang.md`](../runtime/lang.md).
 
-> **Field inheritance is wired** (S1-13): a subclass with no own declared fields inherits its immediate base's field layout, so `class IOException extends Exception { }` gets `code` / `message` from `Exception` — `e.code` / `e.message` resolve correctly in `catch` blocks.
+> **Field inheritance is wired**: an exception inherits its base's fields and prepends them to its own, so `exception IOException` gets `message` from `Exception` — `e.message` resolves correctly in `catch` blocks. An exception that wants an integer code declares its own `code` field.
 >
-> **Constructor inheritance is NOT** — subclasses that need a ctor must declare one that assigns the inherited fields explicitly (`this.code = c`).
+> **Constructor inheritance is NOT** — an exception that needs a ctor declares one in its body (class grammar); it forwards the message to the base with `super(message)` (first statement), then sets its own fields. A ctor never assigns `this.message` directly.
 >
-> **Subclass `catch` dispatch is NOT** — codegen compares class ids exactly, so `catch (Exception e)` only catches values whose static type IS `Exception`. RTTI / landing-pad work is Priority 1 in `.claude/roadmap/remaining.md`.
+> **Subclass `catch` dispatch is wired** — codegen's dispatch chain (`exceptions/dispatch.rs`) matches the caught class id against the expected id *and every subclass id* (`catch_id_set`), so `catch e : Exception` covers all descendants, mirroring sema's polymorphic exception check.
 
 ## Unchecked — `RuntimeException` family
 
 Sema does **not** require `throws`.
 
-- `class RuntimeException extends Exception { }`
-- `class IllegalArgumentException extends RuntimeException { }`
-- `class IllegalStateException extends RuntimeException { }`
-- `class NullPointerException extends RuntimeException { }`
-- `class IndexOutOfBoundsException extends RuntimeException { }`
-- `class ArithmeticException extends RuntimeException { }`
-- `class ClassCastException extends RuntimeException { }`
-- `class UnsupportedOperationException extends RuntimeException { }`
-- `class NoSuchElementException extends RuntimeException { }`
-- `class ConcurrentModificationException extends RuntimeException { }`
+- `exception RuntimeException`
+- `exception IllegalArgumentException extends RuntimeException`
+- `exception IllegalStateException extends RuntimeException`
+- `exception NullPointerException extends RuntimeException`
+- `exception IndexOutOfBoundsException extends RuntimeException`
+- `exception ArithmeticException extends RuntimeException`
+- `exception ClassCastException extends RuntimeException`
+- `exception UnsupportedOperationException extends RuntimeException`
+- `exception NoSuchElementException extends RuntimeException`
+- `exception ConcurrentModificationException extends RuntimeException`
 
 ## Checked — sema E0005 requires `throws` or `catch`
 
-- `class IOException extends Exception { }`
-- `class FileNotFoundException extends IOException { }`
-- `class EOFException extends IOException { }`
-- `class SocketException extends IOException { }`
-- `class ConnectException extends IOException { }`
-- `class HttpException extends IOException { }`
-- `class InterruptedException extends Exception { }`
-- `class TimeoutException extends Exception { }`
-- `class ParseException extends Exception { }`
+- `exception IOException`
+- `exception FileNotFoundException extends IOException`
+- `exception EOFException extends IOException`
+- `exception SocketException extends IOException`
+- `exception ConnectException extends IOException`
+- `exception HttpException extends IOException`
+- `exception InterruptedException`
+- `exception TimeoutException`
+- `exception ParseException`
 
 ## See also
 

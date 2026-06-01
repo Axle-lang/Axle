@@ -148,8 +148,7 @@ impl HirType {
     /// rules prove is never null. The four owning / borrowing pointer
     /// wrappers qualify; `Nullable<T>` and non-pointer primitives do
     /// not. Single source of truth for the `nonnull` LLVM attribute
-    /// (parameters) and the `!nonnull` load-instruction metadata —
-    /// both sites used to carry a private copy of this matches!.
+    /// (parameters) and the `!nonnull` load-instruction metadata.
     pub fn is_nonnull_pointer(&self) -> bool {
         matches!(
             self,
@@ -265,6 +264,40 @@ impl HirType {
         self.is_pointer_like() || matches!(self, HirType::Array { .. } | HirType::Ptr(_))
     }
 
+    /// `true` for a dynamic array (`T[]`) — a heap buffer with a
+    /// runtime length, carrying the `[ capacity | length ]` header.
+    /// Distinct from a static `T[N]` (inline, no header). Read where
+    /// codegen must single out the header-bearing buffers: the
+    /// header-base recovery on `free`, the runtime bounds guard.
+    pub fn is_dynamic_array(&self) -> bool {
+        matches!(
+            self,
+            HirType::Array {
+                size: crate::ty::ArraySize::Dynamic,
+                ..
+            }
+        )
+    }
+
+    /// The compile-time element count of a static array (`T[N]`), or
+    /// `None` for a dynamic array / non-array. Lets codegen read the
+    /// guard length without re-matching the `Array { Static(n) }` shape.
+    pub fn static_array_len(&self) -> Option<u64> {
+        // `if let` rather than a `match … { _ => None }`: this crate
+        // denies `clippy::wildcard_enum_match_arm`, so a wildcard arm
+        // over `HirType` fails the lint. The single-pattern `if let`
+        // extracts the `Static(n)` payload without a wildcard.
+        if let HirType::Array {
+            size: crate::ty::ArraySize::Static(n),
+            ..
+        } = self
+        {
+            Some(*n)
+        } else {
+            None
+        }
+    }
+
     /// `true` for HIR types whose runtime representation is a single
     /// SSA value at the LLVM level — scalars (integers, floats, bool,
     /// char, unit), `String`, the pointer-like wrappers
@@ -296,5 +329,110 @@ impl HirType {
                 | HirType::Nullable(_)
                 | HirType::Ptr(_)
         )
+    }
+
+    /// Storage size in bytes of a primitive type, as codegen lays it
+    /// out: `Bool` widens to `i8` (1 B), `Char` is `i32` (4 B), and
+    /// every pointer is 8 B on the 64-bit target. `None` for composite
+    /// or user types whose size needs the LLVM data layout.
+    pub fn storage_size_bytes(&self) -> Option<u64> {
+        match self {
+            HirType::I8 | HirType::Bool => Some(1),
+            HirType::I16 => Some(2),
+            HirType::I32 | HirType::F32 | HirType::Char => Some(4),
+            HirType::I64 | HirType::F64 | HirType::Ptr(_) => Some(8),
+            // Composite / user / deferred types need the LLVM data
+            // layout — the constant-folded size paths skip them.
+            HirType::String
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::Borrow(_)
+            | HirType::ArenaRef(..)
+            | HirType::User(_)
+            | HirType::Unit
+            | HirType::Error
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::TypeParam(_) => None,
+        }
+    }
+
+    /// Storage size in bits — [`storage_size_bytes`](Self::storage_size_bytes) × 8.
+    pub fn storage_bit_width(&self) -> Option<u32> {
+        self.storage_size_bytes().map(|b| b as u32 * 8)
+    }
+
+    /// Bit width of a signed-integer primitive (`i8`..`i64`), or `None`
+    /// for any other type. Unlike [`storage_bit_width`](Self::storage_bit_width)
+    /// this rejects `Bool` / `Char` / pointers — callers that need a
+    /// genuine integer width (shift-count range, widening direction)
+    /// use this.
+    pub fn int_bit_width(&self) -> Option<u32> {
+        match self {
+            HirType::I8 => Some(8),
+            HirType::I16 => Some(16),
+            HirType::I32 => Some(32),
+            HirType::I64 => Some(64),
+            HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::String
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::Borrow(_)
+            | HirType::ArenaRef(..)
+            | HirType::User(_)
+            | HirType::Unit
+            | HirType::Error
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::Ptr(_)
+            | HirType::TypeParam(_) => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_size_follows_codegen_widening() {
+        assert_eq!(HirType::Bool.storage_size_bytes(), Some(1));
+        assert_eq!(HirType::Char.storage_size_bytes(), Some(4));
+        assert_eq!(HirType::I64.storage_size_bytes(), Some(8));
+        assert_eq!(HirType::Ptr(None).storage_size_bytes(), Some(8));
+        assert_eq!(HirType::String.storage_size_bytes(), None);
+    }
+
+    #[test]
+    fn storage_bit_width_is_bytes_times_eight() {
+        assert_eq!(HirType::Bool.storage_bit_width(), Some(8));
+        assert_eq!(HirType::Char.storage_bit_width(), Some(32));
+        assert_eq!(HirType::Ptr(None).storage_bit_width(), Some(64));
+        assert_eq!(HirType::Unit.storage_bit_width(), None);
+    }
+
+    #[test]
+    fn int_bit_width_rejects_non_integers() {
+        assert_eq!(HirType::I8.int_bit_width(), Some(8));
+        assert_eq!(HirType::I64.int_bit_width(), Some(64));
+        assert_eq!(HirType::Bool.int_bit_width(), None);
+        assert_eq!(HirType::Char.int_bit_width(), None);
+        assert_eq!(HirType::F64.int_bit_width(), None);
+        assert_eq!(HirType::Ptr(None).int_bit_width(), None);
     }
 }

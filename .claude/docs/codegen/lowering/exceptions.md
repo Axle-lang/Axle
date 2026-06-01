@@ -20,10 +20,12 @@ them as string literals.
 
 | Constant | Symbol | Role |
 |---|---|---|
-| `symbol::THROW` | `axle_throw` | Public throw entry point. The Rust-internal handler is `__axle_throw` (`symbol::THROW_INTERNAL`); the public façade calls into it. |
+| `symbol::THROW` | `__axle_throw` | The single throw entry point: stashes `(ptr, class_id)` into the thread-local slot and returns normally. `fn_name::AXLE_THROW = "axle_throw"` is an `AbiResolver` alias that maps to this symbol — not a separate runtime façade. |
 | `symbol::NATIVE_THROW` | `axle_native_throw` | Pure `(class_name_ptr, message_ptr)` shape — called from `#[axle_native]` Rust code; the runtime resolves `class_name → class_id` and hands off to `__axle_throw`. |
 | `symbol::HAS_EXCEPTION` | `axle_has_exception` | `i1` poll, emitted after every call inside a may-throw function. |
-| `symbol::TAKE_EXCEPTION` | `axle_take_exception` | Consume the thread-local exception slot; returns the `ptr` payload. |
+| `symbol::TAKE_EXCEPTION` | `axle_take_exception` | Consume the thread-local exception slot; returns the `ptr` payload (clears both `ptr` and `class_id`). |
+| `symbol::CURRENT_EXCEPTION_CLASS_ID` | `axle_current_exception_class_id` | Read the stashed `class_id` without clearing the slot — feeds the dispatch chain's `i32 == expected_id` compare. |
+| `symbol::UNHANDLED_EXCEPTION` | `axle_unhandled_exception` | Terminal abort: print, free the arena, `exit(1)`. Emitted by `emit_unwind_terminator` in `main`. |
 | `symbol::REGISTER_EXCEPTION_CLASS` | `axle_register_exception_class` | `(class_name_ptr, class_id) → void` — emitted at `main`'s prologue for every user-visible exception class. |
 
 There is **no** `axle_is_subclass` or `axle_get_exception_class_id`
@@ -51,11 +53,12 @@ the closure per arm.
 
 ### Throw
 
-`throw new Foo(args)` builds the exception object, writes
+`throw Foo(args)` builds the exception object, writes
 `(value_ptr, class_id)` into the active try-scope's slots (when one
 is on the stack) and branches to its dispatch BB. When no try-scope
-is on the stack, the runtime path `axle_throw(value)` /
-`__axle_throw(...)` aborts via the unhandled-exception handler.
+is on the stack, the runtime path `__axle_throw(value, class_id)`
+stashes the exception and the function returns; an unhandled exception
+that reaches `main` aborts via `axle_unhandled_exception`.
 
 ### Post-call check
 
@@ -70,14 +73,25 @@ Sema's [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md)
 computes `may_throw`; codegen skips the poll for calls proven
 non-throwing → zero cost for the normal hot path.
 
+Per CONV-001 ("sema decides, codegen reads"), codegen never re-derives
+throwing-ness: `may_throw` (per callee, drives the poll + the `nounwind`
+attribute) and `uses_exceptions` (per program, gates the class-registry
+prologue) are both stamped by sema and read off the field. The
+`subclass_closure` is the same idiom — computed once in sema, read by
+the dispatch chain, never re-walked in the backend.
+
 ### Catch dispatch
 
-`try { stmts } catch (X e) { handler }` lowers to a value-slot, a
+`try { stmts } catch e : X { handler }` lowers to a value-slot, a
 class-slot, and a chain of `i32` compares. The expected class id of
 each catch clause is resolved statically via
 `HirType::peel_class_id` (the same predicate `thrown_class` is
 stamped from), and the subclass closure cached on `HirProgram`
-turns the per-class `extends` lookup into an O(1) HashMap hit:
+turns the per-class `extends` lookup into an O(1) HashMap hit. A
+multi-catch clause (`catch e : X | Y`) carries several types in
+`HirCatchClause::exception_types`; the dispatch simply **unions** the
+subclass closure of every member into one id-set before the compare
+chain:
 
 ```
 try.body:
@@ -105,15 +119,48 @@ catch.1:
 
 try.rethrow:                         ; no catch matched
   ; reload value + class, propagate to outer try-scope or
-  ; tail-call axle_throw / __axle_throw if none.
+  ; re-stash via __axle_throw if none.
 ```
 
-The MVP only matches **direct** throws inside the try body (and
-post-call polling unwind paths). True dynamic-dispatch / class-
-hierarchy matching is queued — it currently requires the thrown
-class id to be statically known at the throw site, so a sub-class
-caught at `catch (Exception e)` does not match unless the static type
-of the throw was `Exception` itself.
+Subclass dispatch is wired through the closure: each catch arm
+compares against `catch_id_set(expected)` — `expected` plus every
+transitive subclass — so `catch e : Base` matches `Base` and every
+class whose `extends` chain reaches it. Throws raised inside a nested
+function call are caught too: the callee stashes the exception in the
+thread-local slot, the post-call `axle_has_exception` poll detects it
+and branches to the enclosing try's dispatch chain, where the same
+id-set compare runs. The only requirement is that the thrown value's
+class id be statically known at the throw site (stamped on
+`thrown_class`); a non-class throw carries `None` and matches no arm.
+
+### `finally`
+
+`try { B } catch … finally { F }` runs `F` on **every** path out of
+the construct. Codegen splits those paths in two:
+
+- **Normal completion** — the try-body fall-through and each catch
+  handler's fall-through branch to one shared `try.finally` block (in
+  place of `try.exit`); it runs `F`, then branches to `try.exit`.
+- **Abrupt / rethrow** — the no-catch rethrow tail runs `F` inline
+  (the pending exception is held in the slots, so it survives) then
+  propagates; and every `return` / `break` / `continue` / a `throw`
+  escaping a *catch* body runs `F` inline via
+  `ProgramCodegen::emit_finallies_above_depth` before the transfer.
+
+The active `finally` bodies live on `EmitState`'s `finally_stack`
+(cloned from the HIR — `EmitState` is `'ctx`-only). `TryScope` and
+`LoopContext` each snapshot the stack depth so an abrupt exit runs
+only the `finally` of the constructs it actually leaves. The helper
+detaches the frames it runs (restoring them after) so a `return` /
+`throw` *inside* `F` cannot re-enter the same frame — this bounds
+recursion on `try { return } finally { return }` and gives the
+**supersede** rule: once `F` exits abruptly the block is terminated
+and the original transfer is dropped.
+
+A `throw` inside `F` is **not** covered by the enclosing try's own
+catches (it runs outside the protected region) — sema's
+`exception_check` walks the finally body only after popping that try's
+catch frame, so an uncaught checked throw there is **E0005**.
 
 ## Class registration
 

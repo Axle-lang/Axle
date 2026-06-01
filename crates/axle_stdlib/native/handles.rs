@@ -7,11 +7,10 @@
 //! the null / invalid sentinel so zero-initialised memory never
 //! points at a real resource.
 //!
-//! This replaces the old `RwLock<HashMap<i32, Arc<dyn Any>>>`
-//! registry — every collection / IO / socket operation used to pay
-//! a global read-lock + hash lookup + `Arc` clone + `downcast` +
-//! `Arc` drop just to *find* the object. Now the handle IS the
-//! object's address.
+//! The handle IS the object's address, so a collection / IO / socket
+//! operation resolves its object with a single pointer cast — no
+//! global read-lock, hash lookup, `Arc` clone, `downcast`, or `Arc`
+//! drop just to *find* the object.
 //!
 //! ## Safety model
 //!
@@ -28,11 +27,13 @@
 //!   default-constructed (`handle = 0`) instance fails cleanly
 //!   instead of dereferencing null.
 
-use axle_hir::stdlib_metadata::exception_class_name;
+use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
 
-/// Diagnostic strings for handle failures. Centralised here so
-/// every `native/*.rs` FFI shim raises the same message format.
+/// Diagnostic strings for handle failures — the single source every
+/// `native/*.rs` FFI shim raises through, so the message format never
+/// drifts. (`native::errors` carries only the Rust-internal `AxleError`
+/// typing, no user-facing strings.)
 pub mod diag {
     /// Built when a handle is null / invalid. Pairs `class` to
     /// disambiguate (`"invalid File handle"`, `"invalid Socket
@@ -51,6 +52,19 @@ pub mod diag {
 /// sound there.
 pub fn register<T: Send + Sync + 'static>(value: T) -> i64 {
     Box::into_raw(Box::new(value)) as i64
+}
+
+/// Register `value` wrapped in a `Mutex`, returning its `i64` handle —
+/// the conventional shape for a stdlib class whose methods mutate shared
+/// state. Collapses the repeated `register(Mutex::new(state))`.
+///
+/// The stored type is `Mutex<T>`, NOT `T`: the handle must be read back
+/// through [`with_locked`] / [`with_mut`] (which take the lock). Reading
+/// it with `with::<T, _>` / `with_or_default::<T, _>` would reinterpret
+/// the `Mutex<T>` header as a `T` — immediate UB. Pair `register_locked`
+/// only with the locking accessors.
+pub fn register_locked<T: Send + 'static>(value: T) -> i64 {
+    register(parking_lot::Mutex::new(value))
 }
 
 /// Run `f` with a shared reference to the `T` behind `handle`.
@@ -160,7 +174,7 @@ impl<'a> HandleRaise<'a> {
 /// Run `f` on the stored value. When the handle is null OR `f`
 /// returns `Err`, raise an exception of class
 /// `raise.exception_class` (one of
-/// `axle_hir::stdlib_metadata::exception_class_name::*`) with a
+/// `axle_common::lang::exception_name::*`) with a
 /// descriptive message, then return `default`. The default is
 /// discarded by codegen's post-call exception check, but the
 /// signature requires a value of `R` so the FFI return type stays

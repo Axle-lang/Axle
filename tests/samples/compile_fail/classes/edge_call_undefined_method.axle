@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0015
+// Calling a method the class (and its base chain) does not declare is
+// rejected with E0015 — method not found. `Widget` has `area()` but no
+// `volume()`, so the dispatch can't resolve.
+
+class Widget {
+    side : i32,
+    constructor(side : i32) {
+        this.side = side;
+    }
+    fn area() : i32 {
+        return this.side * this.side;
+    }
+}
+
+fn main() : i32 {
+    let w : Widget = new Widget(3);
+    return w.volume();
+}

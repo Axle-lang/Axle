@@ -1,11 +1,10 @@
 //! Statement-side pretty-printing for [`super::pretty_hir`].
 
-use super::super::pretty_type;
-use super::expr::{expr_to_str, write_expr};
+use super::expr::expr_to_str;
+use crate::pretty::pretty_type;
 use axle_hir::{
     HirBlock, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt,
-    HirProgram, HirStmt, HirStmtKind, HirSuperCall, HirSwitchStmt, HirTryCatchStmt,
-    HirVariableDecl, HirWhileStmt,
+    HirProgram, HirStmt, HirStmtKind, HirSuperCall, HirTryCatchStmt, HirVariableDecl, HirWhileStmt,
 };
 use std::fmt::Write;
 
@@ -41,7 +40,6 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
         HirStmtKind::ForLoop(fl) => write_for_loop(out, program, fl, indent),
         HirStmtKind::ForOf(f) => write_for_of(out, program, f, indent),
         HirStmtKind::ForIn(f) => write_for_in(out, program, f, indent),
-        HirStmtKind::Switch(s) => write_switch(out, program, s, indent),
         HirStmtKind::Break => {
             write_indent(out, indent);
             out.push_str("break;\n");
@@ -270,43 +268,25 @@ fn write_for_in(out: &mut String, program: &HirProgram, f: &HirForInStmt, indent
     out.push_str("}\n");
 }
 
-fn write_switch(out: &mut String, program: &HirProgram, s: &HirSwitchStmt, indent: usize) {
-    write_indent(out, indent);
-    let _ = writeln!(out, "switch ({}) {{", expr_to_str(program, &s.value));
-    for case in &s.cases {
-        write_indent(out, indent + 2);
-        out.push_str("case ");
-        for (i, v) in case.values.iter().enumerate() {
-            if i > 0 {
-                out.push_str(" | ");
-            }
-            write_expr(out, program, v);
-        }
-        out.push_str(":\n");
-        write_block(out, program, &case.body, indent + 4);
-    }
-    if let Some(d) = &s.default {
-        write_indent(out, indent + 2);
-        out.push_str("default:\n");
-        write_block(out, program, d, indent + 4);
-    }
-    write_indent(out, indent);
-    out.push_str("}\n");
-}
-
 fn write_try_catch(out: &mut String, program: &HirProgram, t: &HirTryCatchStmt, indent: usize) {
     write_indent(out, indent);
     out.push_str("try {\n");
     write_block(out, program, &t.try_block, indent + 2);
     for catch in &t.catches {
         write_indent(out, indent);
-        let _ = writeln!(
-            out,
-            "}} catch ({} {}) {{",
-            pretty_type(&program.types, &catch.exception_type),
-            catch.variable_name,
-        );
+        let types = catch
+            .exception_types
+            .iter()
+            .map(|ty| pretty_type(&program.types, ty))
+            .collect::<Vec<_>>()
+            .join(" | ");
+        let _ = writeln!(out, "}} catch {} : {} {{", catch.variable_name, types);
         write_block(out, program, &catch.body, indent + 2);
+    }
+    if let Some(finally_block) = &t.finally_block {
+        write_indent(out, indent);
+        out.push_str("} finally {\n");
+        write_block(out, program, finally_block, indent + 2);
     }
     write_indent(out, indent);
     out.push_str("}\n");

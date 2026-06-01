@@ -132,29 +132,14 @@ impl<'hir> TypeIndices<'hir> {
 mod tests {
     use super::*;
     use crate::program::{HirFunction, HirProgram, HirTypeDef};
-    use crate::{FunctionId, HirBlock, HirType};
+    use crate::{HirBlock, HirType};
     use axle_diagnostics::Span;
 
     fn empty_fn(name: &str) -> HirFunction {
         HirFunction {
-            kind: crate::HirFunctionKind::Free,
-            id: FunctionId::new(0),
             name: name.into(),
-            params: Vec::new(),
-            return_type: HirType::Unit,
             body: HirBlock::new(Vec::new(), Span::dummy()),
-            throws: Vec::new(),
-            is_async: false,
-            is_native: false,
-            locals: Vec::new(),
-            span: Span::dummy(),
-            fp_mode: crate::FpMode::default(),
-            may_throw: false,
-            uses_arena: false,
-            ctor_inits_all: false,
-            effective_return_type: HirType::Unit,
-            inline_hint: crate::InlineHint::None,
-            link_name: None,
+            ..Default::default()
         }
     }
 

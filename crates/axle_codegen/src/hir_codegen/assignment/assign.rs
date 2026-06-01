@@ -5,10 +5,10 @@
 //! `compound` are the primary callers and `inc_dec` is the
 //! single-step special case.
 
-use super::super::numeric::coerce_numeric;
-use super::super::{HeapPtrSlot, ProgramCodegen};
 use super::lvalue::lvalue_ptr;
 use crate::error::CodegenError;
+use crate::hir_codegen::numeric::coerce_numeric;
+use crate::hir_codegen::{HeapPtrSlot, ProgramCodegen};
 use crate::labels;
 use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
@@ -28,8 +28,8 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     // Widen `Bool` to its array storage shape (i8) when writing to an
     // array element so LLVM sees consecutive byte-wide stores and can
     // vectorise / memset / memcpy them.
-    let stored = if super::super::array_storage::is_array_element_target(target) {
-        super::super::array_storage::widen_to_storage(cg, v, target_ty)?
+    let stored = if crate::hir_codegen::array_storage::is_array_element_target(target) {
+        crate::hir_codegen::array_storage::widen_to_storage(cg, v, target_ty)?
     } else {
         v
     };
@@ -52,9 +52,18 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     let ptr = lvalue_ptr(cg, target)?;
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
     let current = cg.typed_load(llvm_ty, ptr, result_ty, labels::LL_CPD_LOAD)?;
+    // The load consumed the slot's most recent store, so it can no
+    // longer be treated as a dead pending store. Without this the
+    // upcoming compound store records a new pending store and erases
+    // the init store this read depends on — the load would then read
+    // uninitialised memory. `load_local` honours the same invariant;
+    // a raw `typed_load` on a local pointer does not, so drop it here.
+    if let Some(id) = target.as_local() {
+        cg.drop_pending_local_store(id.0);
+    }
     let rhs = cg.lower_expr(value)?;
     let combined = match op {
-        CompoundOp::Arith(a) => apply_arith_op(cg, a, current, rhs, result_ty, labels::LL_CPD)?,
+        CompoundOp::Arith(a) => apply_arith_op(cg, a, current, rhs, result_ty)?,
         CompoundOp::Bit(b) => apply_bit_op(cg, b, current, rhs, result_ty)?,
     };
     let store_inst = cg.typed_store(ptr, combined, result_ty)?;
@@ -65,7 +74,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
 }
 
 /// Bit-family counterpart of [`apply_arith_op`]. Mirrors the dispatch
-/// in `super::super::ops::bit` so a `Compound { op: Bit(_) }` lowers
+/// in `crate::hir_codegen::ops::bit` so a `Compound { op: Bit(_) }` lowers
 /// to the same LLVM instruction as a stand-alone `BitBinary` —
 /// without re-walking the target.
 fn apply_bit_op<'ctx, 'hir>(
@@ -148,11 +157,14 @@ pub(super) fn record_gep_store_forwarding<'ctx, 'hir>(
 /// little gain in practice. Pessimistic invalidation keeps the
 /// rule simple.
 ///
-/// Field / index / deref writes go through pointers the cache
-/// doesn't index, so they're a no-op here. Aliasing concerns
-/// (call clobbers, `&local`) keep the same conservative full-clear
-/// rules they had before — only the *single-local* invalidation is
-/// upgraded to a store-forward.
+/// `Field` / `Deref` writes can mutate a by-value struct stored
+/// inline in a local's slot (`p.x = …` stores into `p`'s own alloca),
+/// so the whole-struct value cached for that local is stale: they
+/// clear the load cache. `Index` writes mutate the pointed-to buffer
+/// rather than the receiver local's own value, so they keep their
+/// GEP-forwarding path. Aliasing concerns (call clobbers, `&local`)
+/// keep the same conservative full-clear rules they had before — only
+/// the *single-local* invalidation is upgraded to a store-forward.
 pub(super) fn refresh_local_cache_after_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
@@ -174,7 +186,13 @@ pub(super) fn refresh_local_cache_after_store<'ctx, 'hir>(
             // pointer.
             cg.invalidate_heap_ptr(HeapPtrSlot::Param(id.0));
         }
-        _ => {}
+        // A field / deref write can mutate a by-value struct held
+        // inline in a local's slot, so the whole-struct value cached
+        // for that local is stale. Without alias analysis to pinpoint
+        // the receiver local, drop the load cache wholesale — the next
+        // read reloads the mutated slot.
+        HirLValue::Field { .. } | HirLValue::Deref(_) => cg.clear_local_load_cache(),
+        HirLValue::Index { .. } | HirLValue::Error => {}
     }
 }
 
@@ -186,7 +204,7 @@ pub(super) fn track_pending_store_for_dse<'ctx, 'hir>(
     target: &HirLValue,
     store_inst: inkwell::values::InstructionValue<'ctx>,
 ) {
-    if let HirLValue::Local(id) = target {
+    if let Some(id) = target.as_local() {
         cg.record_pending_local_store(id.0, store_inst);
     }
 }
@@ -206,30 +224,24 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     lhs: BasicValueEnum<'ctx>,
     rhs: BasicValueEnum<'ctx>,
     result_ty: &HirType,
-    label: &str,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;
-    if matches!(result_ty, HirType::F32 | HirType::F64) {
-        let b = &cg.mcg.builder;
+    if result_ty.is_float() {
+        // Delegate to the standalone float path so the divisor-zero
+        // guard (and FpMode stamping) fires on compound `x /= y` too;
+        // the shared helper owns the canonical per-op label.
         let l = lhs.into_float_value();
         let r = rhs.into_float_value();
-        let out = match op {
-            ArithOp::Add => b.build_float_add(l, r, label)?,
-            ArithOp::Sub => b.build_float_sub(l, r, label)?,
-            ArithOp::Mul => b.build_float_mul(l, r, label)?,
-            ArithOp::Div => b.build_float_div(l, r, label)?,
-            ArithOp::Mod => b.build_float_rem(l, r, label)?,
-        };
+        let out = crate::hir_codegen::ops::arith_float(cg, op, l, r)?;
         Ok(out.into())
     } else {
         // Delegate to the standalone arith path so the signed-div /
-        // signed-rem guard fires on compound `x /= y` too. `label` is
-        // unused here — the shared helper picks the canonical per-op
-        // label.
+        // signed-rem guard fires on compound `x /= y` too; the shared
+        // helper owns the canonical per-op label.
         let l = lhs.into_int_value();
         let r = rhs.into_int_value();
-        let out = super::super::ops::arith_int(cg, op, l, r)?;
+        let out = crate::hir_codegen::ops::arith_int(cg, op, l, r)?;
         Ok(out.into())
     }
 }

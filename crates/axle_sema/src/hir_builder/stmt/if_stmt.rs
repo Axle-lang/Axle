@@ -4,9 +4,10 @@
 //! then-block, the optional else-block, and (if present) recurse
 //! into the chained `else if` statement.
 
-use super::super::ctx::LowerCtx;
-use super::super::expr;
 use super::{block, convert_statement};
+use crate::hir_builder::bounds::propagate;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_diagnostics::Span;
@@ -30,8 +31,8 @@ pub(crate) fn check(
     // (x == null)` sees `x` non-null.
     ctx.fn_ctx.bounds_scope.push();
     ctx.fn_ctx.null_scope.push();
-    super::super::bounds::propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.bounds_scope);
-    super::super::null_propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.null_scope);
+    propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.bounds_scope);
+    crate::hir_builder::null_propagate::propagate_from_condition(&cond, &mut ctx.fn_ctx.null_scope);
     let then_hir = block::convert(ctx, then_block);
     ctx.fn_ctx.null_scope.pop();
     ctx.fn_ctx.bounds_scope.pop();
@@ -42,11 +43,8 @@ pub(crate) fn check(
     let (else_hir, else_if_hir) = if else_block.is_some() || else_if.is_some() {
         ctx.fn_ctx.bounds_scope.push();
         ctx.fn_ctx.null_scope.push();
-        super::super::bounds::propagate::propagate_from_negated_condition(
-            &cond,
-            &mut ctx.fn_ctx.bounds_scope,
-        );
-        super::super::null_propagate::propagate_from_negated_condition(
+        propagate::propagate_from_negated_condition(&cond, &mut ctx.fn_ctx.bounds_scope);
+        crate::hir_builder::null_propagate::propagate_from_negated_condition(
             &cond,
             &mut ctx.fn_ctx.null_scope,
         );

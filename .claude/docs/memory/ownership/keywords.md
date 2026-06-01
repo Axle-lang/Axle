@@ -13,8 +13,8 @@ The keyword sits *before* the parameter name. It records the contract on the bin
 | Form | Semantics | Compile-time enforcement |
 |---|---|---|
 | `x : T` (no keyword) | Borrow read-only. Caller keeps ownership. | Writes to a non-`mut` borrow are rejected by the lvalue lowerer. Zero-cost, just a pointer copy. |
-| `mut x : T` | Borrow with mutation. Caller keeps ownership. | E0281 — `mut` parameter never mutated in the body (`checks/ownership/mutate.rs`). |
-| `own x : T` | Move / consume. Callee takes ownership. | E0501-E0508 — branch-aware use-after-move / double-move via the ownership-flow walker (`checks/ownership/flow/`). |
+| `mut x : T` | Borrow with mutation. Caller keeps ownership. | E0281 — `mut` parameter never mutated in the body (`hir_checks/ownership/mutate.rs`). |
+| `own x : T` | Move / consume. Callee takes ownership. | E0501-E0508 — branch-aware use-after-move / double-move via the ownership-flow walker (`hir_checks/ownership/flow/`). |
 
 The three forms share **the same runtime representation** (one pointer). Only the contract differs. That's why they're spelled as prefix qualifiers, not as types.
 
@@ -26,8 +26,8 @@ The three forms share **the same runtime representation** (one pointer). Only th
 
 ## Where it lives in the code
 
-- `checks/ownership/mutate.rs` — `mut` un-used check (E0281)
-- `checks/ownership/flow/` — fixpoint walker on `BindingKey` states (E0501-E0508)
+- `hir_checks/ownership/mutate.rs` — `mut` un-used check (E0281)
+- `hir_checks/ownership/flow/` — fixpoint walker on `BindingKey` states (E0501-E0508)
 - `axle_common::OwnershipKind` — the 3-variant enum (`Borrowed` / `Mutable` / `Owned`)
 
 ## Examples

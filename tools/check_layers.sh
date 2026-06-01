@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
-# Verify the L1-L4 architectural layering rules.
-#
-# Vague 1 of the rearchitecture (`AXLE_REARCHITECTURE.md` §3.2 / F-04).
-# Vague 6 (`§5.1`) is when this gate flips to strict-fail; vague 1 only
-# warns on legacy violations carried over from before the rearchitecture
-# (e.g. `axle_codegen → axle_ast`, planned to be removed when codegen
-# stops using AST node ids).
+# Verify the L1-L4 architectural layering rules (R-01 … R-08, see
+# .claude/docs/overview/crate-layout.md and CONV §0/§1).
 #
 # The script only inspects `[dependencies]` blocks — `[dev-dependencies]`
 # are allowed to reach across layers (tests in axle_codegen pulling in
@@ -14,7 +9,7 @@
 # Behaviour:
 #   * New violations (any rule whose hit isn't on `KNOWN_VIOLATIONS`) →
 #     exit 1.
-#   * Known legacy violations → printed with a WARN prefix, exit 0.
+#   * Allowlisted violations → printed with a WARN prefix, exit 0.
 #   * No violations at all → "OK", exit 0.
 
 set -euo pipefail
@@ -54,13 +49,9 @@ RULES=(
     "axle_runtime        axle_lsp         L3 cannot depend on L4"
 )
 
-# Legacy violations carried over from before the rearchitecture.
-# Each entry is "<crate>:<forbidden>".
-#
-# Cleared:
-# - `axle_ast:axle_lexer` — vague 6 removed the lexer-token re-export.
-# - `axle_codegen:axle_ast` — audit W6.2/W6.3 retired the dev-dep
-#   on axle_ast (in-crate test now synthesises HIR directly).
+# Allowlisted cross-layer dependencies, each "<crate>:<forbidden>".
+# Empty: every crate currently honours R-01 … R-08. An entry here
+# downgrades one rule hit to a warning and must carry a justification.
 KNOWN_VIOLATIONS=()
 
 # Extract the [dependencies] block of a Cargo.toml — strips
@@ -100,8 +91,8 @@ for rule in "${RULES[@]}"; do
        || echo "$block" | grep -qE "path[[:space:]]*=[[:space:]]*\"[^\"]*${forbidden}\""; then
         key="${crate}:${forbidden}"
         if is_known "$key"; then
-            echo "[WARN — known legacy violation, vague 6] ${crate} -> ${forbidden}"
-            echo "                                          ${reason}"
+            echo "[WARN — allowlisted violation] ${crate} -> ${forbidden}"
+            echo "                                ${reason}"
             WARN_COUNT=$((WARN_COUNT + 1))
         else
             echo "[LAYER VIOLATION] ${crate} -> ${forbidden}"
@@ -116,7 +107,7 @@ if (( EXIT == 0 )); then
     if (( WARN_COUNT == 0 )); then
         echo "OK: layer rules respected across crates/."
     else
-        echo "OK (with ${WARN_COUNT} known legacy violation(s) — to be cleared by vague 6)."
+        echo "OK (with ${WARN_COUNT} allowlisted violation(s))."
     fi
 fi
 

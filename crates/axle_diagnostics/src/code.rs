@@ -1,9 +1,8 @@
-//! Error code catalog. Renumbered by family for the rearchitecture.
+//! Error code catalog, numbered by family.
 //!
-//! The legacy E0001-E0282 codes still flow through `axle_sema::error`
-//! during the migration; the [`legacy_name`] map below lets the new
-//! code surface the old code in user-facing strings until vague 6
-//! switches the call sites over.
+//! The E0001-E0282 codes flow through `axle_sema::error`; the
+//! [`legacy_name`] map below lets the family-numbered code surface the
+//! corresponding E-code in user-facing strings.
 
 use std::fmt;
 
@@ -118,9 +117,8 @@ impl ErrorCode {
         }
     }
 
-    /// Old-style `Exxxx` name, where applicable. Used during the
-    /// migration so user-facing diagnostics keep printing the legacy
-    /// code until vague 6 cuts over.
+    /// Corresponding `Exxxx` name, where applicable, so user-facing
+    /// diagnostics can print the E-code form.
     pub fn legacy_name(&self) -> Option<&'static str> {
         match self {
             ErrorCode::E0101 => Some("E0001"),

@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0004
+// A `readonly` field is assignable only on `this` inside the owning
+// class's constructor. Writing it from a method is rejected (E0004).
+
+class Box {
+    readonly value : i32,
+
+    constructor(value : i32) {
+        this.value = value;   // OK
+    }
+
+    fn reset() : void {
+        this.value = 0;       // E0004: readonly write outside the constructor
+    }
+}
+
+fn main() : i32 {
+    let b : Box = new Box(5);
+    b.reset();
+    return 0;
+}

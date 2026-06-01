@@ -18,9 +18,9 @@ pub const LL_WHILE_EXIT: &str = "while.exit";
 ## Parametric factories
 
 ```rust
-pub fn ll_field_gep(idx: u32) -> String;       // "field.gep.5"
-pub fn ll_string_global(id: StringId) -> String; // ".str.42"
-pub fn ll_tuple_field(idx: u32) -> String;       // "tuple.7"
+pub fn ll_field_gep(i: u32) -> String;       // "f.5"
+pub fn ll_string_global(id: u32) -> String;   // ".str.42"
+pub fn ll_tuple_field(i: usize) -> String;    // "t.7"
 ```
 
 ## Why centralise

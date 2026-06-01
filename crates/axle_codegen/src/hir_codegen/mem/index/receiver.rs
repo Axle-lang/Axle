@@ -1,0 +1,206 @@
+//! GEP base-pointer resolution for `arr[i]`. Resolves the LLVM
+//! pointer that addresses the receiver's backing storage, routing
+//! `Local` / `Param` heap-pointer receivers through a per-block cache
+//! ([`cached_heap_pointer_payload`]) so repeated indexes into the same
+//! array within a block reuse a single loaded pointer.
+//!
+//! [`HirType::is_pointer_like`] gates the cached-load shortcut.
+
+use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::resolve::ctx_hint;
+use crate::hir_codegen::{slot, HeapPtrSlot, ProgramCodegen};
+use crate::labels;
+use axle_hir::{HirExpr, HirType};
+use inkwell::values::{BasicValueEnum, PointerValue};
+
+/// Obtain the LLVM pointer that addresses `receiver`'s backing
+/// storage. For `HirExprKind::Local` / `Param` we read the alloca
+/// directly from `cg.state.bindings.locals` / `cg.state.bindings.params` so writes through an
+/// `arr[i] = ...` land on the original slot instead of a fresh
+/// rvalue spill (which would silently discard the write).
+///
+/// For every other receiver shape we fall back to `lower_expr` +
+/// pointer-or-spill, which is correct for reads and best-effort
+/// for writes.
+pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    tmp_label: &str,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    use axle_hir::HirExprKind;
+    match &receiver.kind {
+        // Local of a heap-pointer type stores **the pointer** in its
+        // alloca, not the buffer. GEPing into the alloca directly would
+        // index into the stack-resident pointer slot. Load the pointer
+        // first so the subsequent GEP walks the heap buffer instead.
+        // A `LocalSlot::Direct` of pointer type already IS the buffer
+        // pointer — no load to elide.
+        HirExprKind::Local(id) => {
+            let s = cg.resolve_local(*id, ctx_hint::INDEX_RECEIVER)?;
+            match s {
+                slot::LocalSlot::Alloca(alloca) => {
+                    cached_heap_pointer_payload(cg, &receiver.ty, alloca, HeapPtrSlot::Local(id.0))
+                }
+                slot::LocalSlot::Direct(v) => Ok(v.into_pointer_value()),
+            }
+        }
+        HirExprKind::Param(id) => {
+            let s = cg.resolve_param(*id, ctx_hint::INDEX_RECEIVER)?;
+            match s {
+                slot::ParamSlot::Alloca(alloca) => {
+                    // Static inline arrays cross the ABI as opaque
+                    // pointers (see `HirTypeMapper::param_abi_type`),
+                    // so a mutated `T[N]` param's alloca holds the
+                    // pointer to the caller's buffer — load it before
+                    // GEPing, same shape as the pointer-like wrappers.
+                    let is_static_array = matches!(
+                        &receiver.ty,
+                        axle_hir::HirType::Array {
+                            size: axle_hir::ArraySize::Static(_),
+                            ..
+                        }
+                    );
+                    if is_static_array {
+                        if let Some(cached) = cg.cached_heap_ptr(HeapPtrSlot::Param(id.0)) {
+                            return Ok(cached);
+                        }
+                        let ptr_ty = cg.opaque_ptr_type();
+                        let loaded = cg
+                            .mcg
+                            .builder
+                            .build_load(ptr_ty, alloca, labels::LL_HEAP_PTR_LOAD)?
+                            .into_pointer_value();
+                        cg.record_heap_ptr(HeapPtrSlot::Param(id.0), loaded);
+                        return Ok(loaded);
+                    }
+                    cached_heap_pointer_payload(cg, &receiver.ty, alloca, HeapPtrSlot::Param(id.0))
+                }
+                slot::ParamSlot::Direct(v) => Ok(v.into_pointer_value()),
+            }
+        }
+        _ => {
+            let recv_val = cg.lower_expr(receiver)?;
+            match recv_val {
+                BasicValueEnum::PointerValue(p) => Ok(p),
+                BasicValueEnum::ArrayValue(_) => {
+                    cg.entry_alloca_init(recv_val.get_type(), recv_val, tmp_label)
+                }
+                _ => Err(internal_err(msg::index_receiver_not_indexable(
+                    &receiver.ty,
+                ))),
+            }
+        }
+    }
+}
+
+/// Resolve the pointer addressing `receiver`'s backing storage for a
+/// field **write**, so the store lands on the real slot instead of a
+/// throwaway spill. Resolves recursively so a write through any
+/// addressable receiver reaches its storage:
+///
+/// * `Local` / `Param` → the binding's own slot (a by-value `struct`)
+///   or its loaded heap pointer (a class instance), via
+///   [`receiver_base_ptr`]; `p.x = …` mutates `p` in place.
+/// * `Field` (`outer.inner.x = …`) → recurse to `outer`'s storage,
+///   then GEP the `inner` field, so the nested write lands in `outer`.
+/// * `Index` (`arr[i].x = …`) → the element address from the shared
+///   index GEP (honouring the bounds-check policy), so the write lands
+///   in the array element rather than a spilled copy.
+/// * `Deref` (`(*p).x = …`) → the dereferenced pointer is the storage.
+///
+/// Any other receiver lowers and falls back to pointer-or-spill, which
+/// is correct for the genuine pointer receivers (`this`, a
+/// heap-returning call, a global) that reach here; sema rejects
+/// by-value temporaries upstream (`cannot_mutate_temporary_field`), so
+/// no observable write is lost.
+///
+/// This is the write-side counterpart of the read path: `mem::field`
+/// only needs a faithful *copy* to read from, so it can spill, but a
+/// write must reach the original storage or the mutation is dropped.
+pub(in crate::hir_codegen) fn field_receiver_base_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    tmp_label: &str,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    use axle_hir::HirExprKind;
+    match &receiver.kind {
+        HirExprKind::Local(_) | HirExprKind::Param(_) => receiver_base_ptr(cg, receiver, tmp_label),
+        HirExprKind::Field(f) => {
+            let st = cg
+                .mcg
+                .type_mapper
+                .user_type(f.origin.0)
+                .ok_or_else(|| internal_err(msg::struct_layout_missing(f.origin)))?;
+            let base = field_receiver_base_ptr(cg, &f.receiver, tmp_label)?;
+            super::cached_struct_field_gep(cg, st, base, f.index, &labels::ll_field_gep(f.index))
+        }
+        HirExprKind::Index(i) => super::compute_index_gep(
+            cg,
+            &i.receiver,
+            &i.idx,
+            i.idx_signedness,
+            i.check,
+            tmp_label,
+            labels::LL_LV_IDX,
+        ),
+        HirExprKind::Deref(inner) => Ok(cg.lower_expr(inner)?.into_pointer_value()),
+        _ => {
+            let recv_val = cg.lower_expr(receiver)?;
+            cg.as_ptr_or_spill(recv_val, tmp_label)
+        }
+    }
+}
+
+/// Resolve the heap-buffer pointer that the index path will GEP
+/// into, with a per-block cache for `Local` / `Param` receivers.
+///
+/// For heap-pointer wrappers (`HeapOwned<T>`, `HeapShared<T>`,
+/// `Borrow<T>`, `ArenaRef<T>`) the alloca at `slot` holds the
+/// pointer to the heap buffer, not the buffer itself — GEPing into
+/// the alloca directly would index into the stack-resident pointer
+/// slot. This function emits the `load ptr, ptr %slot` once per
+/// basic block (no aliased stores can reach the alloca without
+/// going through `addr_of` or a call, both of which trip
+/// [`ProgramCodegen::clear_local_load_cache`]), so subsequent reads
+/// of `arr[i]`, `arr[j]`, … reuse a single SSA pointer.
+///
+/// Inline arrays and scalar receivers short-circuit at the type
+/// check below: there's no load to elide, so they keep the alloca
+/// pointer unchanged and skip the cache machinery.
+fn cached_heap_pointer_payload<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver_ty: &HirType,
+    slot_ptr: PointerValue<'ctx>,
+    cache_key: HeapPtrSlot,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    // Dynamic-sized arrays (`T[]`) lower to an opaque pointer at the
+    // LLVM level — the local / param alloca holds the heap-buffer
+    // address, not the inline buffer. Treat them the same as the
+    // pointer-like wrappers: load the slot once, GEP through the
+    // loaded buffer. Without this, `local[i]` GEPs into the alloca's
+    // pointer-storage slot instead of the heap buffer, corrupting
+    // memory the moment a write hits an "index ≥ 1" cell.
+    let is_dynamic_array = matches!(
+        receiver_ty,
+        HirType::Array {
+            size: axle_hir::ArraySize::Dynamic,
+            ..
+        }
+    );
+    if !receiver_ty.is_pointer_like() && !is_dynamic_array {
+        // Inline arrays / scalars: no load to elide, no cache entry
+        // to maintain. Skip the cache machinery.
+        return Ok(slot_ptr);
+    }
+    if let Some(cached) = cg.cached_heap_ptr(cache_key) {
+        return Ok(cached);
+    }
+    let ptr_ty = cg.opaque_ptr_type();
+    let loaded = cg
+        .mcg
+        .builder
+        .build_load(ptr_ty, slot_ptr, labels::LL_HEAP_PTR_LOAD)?
+        .into_pointer_value();
+    cg.record_heap_ptr(cache_key, loaded);
+    Ok(loaded)
+}

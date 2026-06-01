@@ -175,8 +175,8 @@ Strict SemVer 2.0.0.
 | fn | sig |
 |---|---|
 | `fnv1aBytes(s)` / `djb2Bytes(s)` | `(string) : i64` |
-| `hashString(s)` (SipHash-1-3, per-process seed) | `(string) : i64` |
-| `hashI64(v)` | `(i64) : i64` |
+| `hashString(s)` (seed-0 FNV-1a; deterministic across runs — not HashDoS-safe) | `(string) : i64` |
+| `hashI64(v)` (SplitMix64, seed 0) | `(i64) : i64` |
 | `hashCombine(a, b)` (Boost-style) | `(i64, i64) : i64` |
 
 ## `std/text/checksum`

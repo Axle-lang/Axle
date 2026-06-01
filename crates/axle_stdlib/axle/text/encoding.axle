@@ -4,8 +4,7 @@
 // no spaces). Base64 follows RFC 4648 standard alphabet with
 // padding. URL-safe variant uses `-_` and strips padding.
 //
-// Operates on `string` carrying UTF-8 bytes. A future `i8[]`
-// overload lands when the array-FFI convention is settled.
+// Operates on `string` carrying UTF-8 bytes.
 
 // ─── Hex ────────────────────────────────────────────────────
 

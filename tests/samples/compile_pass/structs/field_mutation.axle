@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// Field writes through a by-value struct local persist and are
+// observable on later reads (value-type field semantics). Sibling
+// fields stay untouched; writes work from plain assignment, from an
+// expression that reads the field, inside a branch, and across a loop.
+
+struct Vec2 {
+    x: i32,
+    y: i32,
+}
+
+fn main() : i32 {
+    let v : Vec2 = Vec2 { x: 1, y: 2 };
+
+    v.x = 10;
+    v.y = 20;
+    if (v.x != 10) { return 1; }
+    if (v.y != 20) { return 2; }
+
+    // overwrite using an expression that reads the same field
+    v.x = v.x + 5;
+    if (v.x != 15) { return 3; }
+    if (v.y != 20) { return 4; }   // sibling field untouched
+
+    // write inside a branch
+    if (v.y == 20) { v.y = 99; }
+    if (v.y != 99) { return 5; }
+
+    // accumulate into a field across a loop
+    let acc : Vec2 = Vec2 { x: 0, y: 0 };
+    for (i of 0..5) {
+        acc.x = acc.x + i;
+    }
+    if (acc.x != 10) { return 6; }  // 0 + 1 + 2 + 3 + 4
+    if (acc.y != 0)  { return 7; }  // untouched
+
+    return 0;
+}

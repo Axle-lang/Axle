@@ -5,11 +5,11 @@
 //! doc-comment. Read-only — writes through `Field` go through
 //! `assignment::lvalue` instead.
 
-use super::super::optimization::metadata::branch_weights::{self, BranchProfile};
-use super::super::ProgramCodegen;
 use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::optimization::nonnull_md;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
 use inkwell::values::BasicValueEnum;

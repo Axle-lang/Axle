@@ -58,7 +58,7 @@ fn __axle_stdlib_concurrent_AtomicInteger_new(initial: i32) -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_AtomicInteger_get(handle: i64) -> i32 {
-    handles::with::<AtomicInteger, i32>(handle, |a| a.get()).unwrap_or(0)
+    handles::with_or_default::<AtomicInteger, i32>(handle, 0, |a| a.get())
 }
 
 #[axle_native]
@@ -68,17 +68,17 @@ fn __axle_stdlib_concurrent_AtomicInteger_set(handle: i64, new_value: i32) {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_AtomicInteger_increment(handle: i64) -> i32 {
-    handles::with::<AtomicInteger, i32>(handle, |a| a.increment()).unwrap_or(0)
+    handles::with_or_default::<AtomicInteger, i32>(handle, 0, |a| a.increment())
 }
 
 #[axle_native]
 fn __axle_stdlib_concurrent_AtomicInteger_decrement(handle: i64) -> i32 {
-    handles::with::<AtomicInteger, i32>(handle, |a| a.decrement()).unwrap_or(0)
+    handles::with_or_default::<AtomicInteger, i32>(handle, 0, |a| a.decrement())
 }
 
 #[axle_native]
 fn __axle_stdlib_concurrent_AtomicInteger_addAndGet(handle: i64, delta: i32) -> i32 {
-    handles::with::<AtomicInteger, i32>(handle, |a| a.add_and_get(delta)).unwrap_or(0)
+    handles::with_or_default::<AtomicInteger, i32>(handle, 0, |a| a.add_and_get(delta))
 }
 
 // ============================================================================
@@ -100,7 +100,7 @@ fn __axle_stdlib_concurrent_AtomicLong_new(initial: i64) -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_AtomicLong_get(handle: i64) -> i64 {
-    handles::with::<AtomicLong, i64>(handle, |a| a.0.load(AtomicOrdering::SeqCst)).unwrap_or(0)
+    handles::with_or_default::<AtomicLong, i64>(handle, 0, |a| a.0.load(AtomicOrdering::SeqCst))
 }
 
 #[axle_native]

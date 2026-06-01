@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0700
+// Lambda / closure expressions need capture analysis + closure
+// conversion, not yet lowered. Use a named `fn` and pass it by name.
+// (Lambda params are untyped in the surface syntax: `(x, y) => …`.)
+
+fn main() : i32 {
+    let _add = (x, y) => x + y;
+    return 0;
+}

@@ -75,7 +75,7 @@ pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
         // graceful path in `marshal::AxleString::from_rust` and the
         // arena allocator) rather than aborting the process.
         crate::marshal::raise(
-            axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+            axle_common::lang::exception_name::ILLEGAL_STATE,
             "shared_alloc: out of memory",
         );
         return std::ptr::null_mut();

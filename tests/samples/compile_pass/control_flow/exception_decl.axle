@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 7
+// An `exception` declaration uses class-body grammar — fields, methods,
+// and a `constructor` live in the body — with an implicit `extends
+// Exception`. A field-less exception needs no constructor: it inherits
+// `Exception`'s `message`. It is throwable and catchable by type exactly
+// like a hand-written exception class.
+exception NotFound {}
+
+fn main() : i32 {
+    let result : i32 = 0;
+    try {
+        throw NotFound("NotFound")
+    } catch e : NotFound {
+        result = 7
+    }
+    return result;
+}

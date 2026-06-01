@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// Two-type-parameter generic class (Pair<K, V>) with arity-2
+// substitution. Both type parameters are stored via the constructor and
+// retrieved via per-parameter getters, proving each dimension keeps its
+// own type through monomorphisation. Mirrors generic_two_type_params.axle
+// with explicit value assertions on each retrieved field.
+
+class Pair<K, V> {
+    key   : K,
+    value : V,
+    constructor(k : K, v : V) { this.key = k; this.value = v; }
+    fn getKey()   : K { return this.key; }
+    fn getValue() : V { return this.value; }
+}
+
+fn main() : i32 {
+    let p : Pair<i32, i64> = new Pair<i32, i64>(7, 100);
+
+    // Each getter returns its own substituted type.
+    if (p.getKey() != 7) { exit(101); }
+    if (p.getValue() != 100) { exit(102); }
+
+    // Combine across the two dimensions (widen K to V's width).
+    let s : i64 = (p.getKey() as i64) + p.getValue();   // 7 + 100 = 107
+    if (s != 107) { exit(103); }
+
+    return 0;
+}

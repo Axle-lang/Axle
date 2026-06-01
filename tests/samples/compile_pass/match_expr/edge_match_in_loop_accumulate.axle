@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// A `match` used as an expression inside a loop, classifying each
+// index into a weight and summing the weights. Exercises the match
+// being re-evaluated every iteration with a different scrutinee, and
+// adjacent ranges partitioning the loop domain with no gap.
+//
+// weight(i) for i in 0..10:
+//   0..=2   => 1     (i = 0,1,2  -> 3 values)
+//   3..=6   => 10    (i = 3,4,5,6 -> 4 values)
+//   _       => 100   (i = 7,8,9   -> 3 values)
+//
+// sum = 3*1 + 4*10 + 3*100 = 3 + 40 + 300 = 343
+//
+// exit codes:
+//  101 — accumulated sum wrong
+//  102 — iteration count wrong
+
+fn weight(i : i32) : i32 {
+    return match i {
+        0..=2 => 1,
+        3..=6 => 10,
+        _     => 100,
+    };
+}
+
+fn main() : i32 {
+    let sum : i32 = 0;
+    let iters : i32 = 0;
+    for (i of 0..10) {
+        sum = sum + weight(i);
+        iters = iters + 1;
+    }
+    if (sum != 343)  { exit(101); }
+    if (iters != 10) { exit(102); }
+    return 0;
+}

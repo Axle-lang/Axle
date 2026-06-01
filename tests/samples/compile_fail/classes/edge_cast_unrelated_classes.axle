@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0001
+// Casting between two classes that share no inheritance chain can never
+// succeed at runtime, so sema rejects it with E0001 rather than emitting
+// a silent reinterpret that would read the wrong layout. `Fish` and
+// `Plane` have no common base.
+
+class Fish {
+    public fins : i32;
+}
+
+class Plane {
+    public wings : i32;
+}
+
+fn main() : i32 {
+    let f : Fish = new Fish();
+    f.fins = 2;
+    let p : Plane = f as Plane;
+    return p.wings;
+}

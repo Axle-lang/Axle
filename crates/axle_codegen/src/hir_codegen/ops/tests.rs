@@ -3,11 +3,11 @@
 //! `HirProgram` via `compile_hir_to_module` and inspects the
 //! produced LLVM IR for the expected op shape.
 
-use super::super::compile_hir_to_module;
+use crate::hir_codegen::compile_hir_to_module;
+use crate::hir_codegen::test_support::fn_from_stmts as fn_with;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirType,
+    ArithOp, CmpOp, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
 };
 use inkwell::context::Context;
 
@@ -18,29 +18,6 @@ fn int_lit(v: i64) -> HirExpr {
         HirType::I32,
         HirExprKind::IntLiteral(v),
     )
-}
-
-fn fn_with(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
-    HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
-        id: axle_hir::FunctionId::new(0),
-        name: name.into(),
-        params: vec![],
-        return_type: ret,
-        body: HirBlock::new(stmts, Span::dummy()),
-        throws: vec![],
-        is_async: false,
-        is_native: false,
-        locals: vec![],
-        span: Span::dummy(),
-        fp_mode: axle_hir::FpMode::default(),
-        may_throw: false,
-        uses_arena: false,
-        ctor_inits_all: false,
-        effective_return_type: HirType::Unit,
-        inline_hint: axle_hir::InlineHint::None,
-        link_name: None,
-    }
 }
 
 #[test]

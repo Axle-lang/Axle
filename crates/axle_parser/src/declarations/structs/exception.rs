@@ -1,0 +1,162 @@
+//! `exception Name [extends T] { body }` declarations.
+//!
+//! An `exception` is parsed with the exact same grammar as a `class`
+//! body (fields, methods, an explicit `constructor`), differing only by
+//! the keyword and an implicit `extends Exception` when no explicit base
+//! is given. There is no `(params)` shorthand — fields and the
+//! constructor are declared in the body like any class. Desugaring to
+//! `ClassDecl` keeps sema/codegen on the existing class path — `extends
+//! Exception` marks the class throwable.
+
+use crate::error::ParseError;
+use crate::parser::Parser;
+use axle_ast::{AxleType, ClassDecl, DeclarationKind};
+use axle_lexer::Token;
+
+impl Parser {
+    /// Parse an `exception` declaration and desugar it to a `ClassDecl`
+    /// extending `Exception` (or the explicit `extends` target). The body
+    /// uses the same grammar as a `class` body (`parse_class_body`).
+    pub(crate) fn parse_exception_decl(&mut self) -> Result<DeclarationKind, ParseError> {
+        self.expect(Token::Exception)?;
+        let name = self.expect_identifier()?;
+        let generic_params = self.maybe_parse_generic_params()?;
+
+        // Implicitly derives `Exception`; an explicit `extends T`
+        // targets another exception type instead.
+        let base_class = if self.match_token(&Token::Extends) {
+            Some(self.parse_type()?)
+        } else {
+            Some(AxleType::Named {
+                name: "Exception".to_string(),
+                generic_args: vec![],
+            })
+        };
+
+        let members = self.parse_class_body()?;
+
+        Ok(DeclarationKind::Class(ClassDecl {
+            name,
+            is_abstract: false,
+            base_class,
+            interfaces: vec![],
+            members,
+            generic_params,
+            is_exception: true,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Parser;
+    use axle_ast::{AxleType, ClassMember, DeclarationKind};
+    use axle_lexer::tokenize;
+
+    fn parse_decl(src: &str) -> DeclarationKind {
+        let tokens = tokenize(src).expect("lex");
+        let mut parser = Parser::new(tokens);
+        parser.parse_declaration().expect("parse").kind
+    }
+
+    #[test]
+    fn test_exception_decl_desugars_to_class_extending_exception() {
+        let DeclarationKind::Class(c) = parse_decl(
+            "exception NotFound { code : i32, msg : string, \
+             constructor(code : i32, msg : string) { this.code = code; this.msg = msg; } \
+             fn tag() : i32 { return 1; } }",
+        ) else {
+            panic!("expected a desugared class");
+        };
+        assert_eq!(c.name, "NotFound");
+        assert!(
+            matches!(c.base_class, Some(AxleType::Named { ref name, .. }) if name == "Exception"),
+            "implicit `extends Exception`"
+        );
+        let fields = c
+            .members
+            .iter()
+            .filter(|m| matches!(m, ClassMember::Field(_)))
+            .count();
+        let ctors = c
+            .members
+            .iter()
+            .filter(|m| matches!(m, ClassMember::Constructor(_)))
+            .count();
+        let methods = c
+            .members
+            .iter()
+            .filter(|m| matches!(m, ClassMember::Method(_)))
+            .count();
+        assert_eq!(fields, 2, "the two declared fields are kept");
+        assert_eq!(ctors, 1, "the explicit constructor is kept");
+        assert_eq!(methods, 1, "the body method is kept");
+    }
+
+    #[test]
+    fn test_exception_decl_explicit_extends() {
+        let DeclarationKind::Class(c) = parse_decl("exception BadInput extends AppError {}") else {
+            panic!("expected a desugared class");
+        };
+        assert!(
+            matches!(c.base_class, Some(AxleType::Named { ref name, .. }) if name == "AppError"),
+            "explicit `extends AppError`"
+        );
+    }
+
+    #[test]
+    fn test_exception_body_constructor_kept() {
+        let DeclarationKind::Class(c) = parse_decl(
+            "exception BadInput extends AppError { constructor(message : string) { this.message = message; } }",
+        ) else {
+            panic!("expected a desugared class");
+        };
+        let ctors = c
+            .members
+            .iter()
+            .filter(|m| matches!(m, ClassMember::Constructor(_)))
+            .count();
+        assert_eq!(ctors, 1, "the explicit body constructor is kept");
+        let fields = c
+            .members
+            .iter()
+            .filter(|m| matches!(m, ClassMember::Field(_)))
+            .count();
+        assert_eq!(fields, 0, "no own fields — the ctor sets inherited ones");
+    }
+
+    #[test]
+    fn test_exception_paren_shorthand_rejected() {
+        // The `(params)` shorthand is gone: an `exception` uses class
+        // body syntax, so a `(` after the name is a parse error.
+        let tokens = tokenize("exception Foo(code : i32) {}").expect("lex");
+        let mut parser = Parser::new(tokens);
+        assert!(
+            parser.parse_declaration().is_err(),
+            "an `exception` declares fields/ctor in its body, not via a `(params)` shorthand"
+        );
+    }
+
+    #[test]
+    fn test_exception_missing_body_rejected() {
+        let tokens = tokenize("exception Foo extends RuntimeException").expect("lex");
+        let mut parser = Parser::new(tokens);
+        assert!(
+            parser.parse_declaration().is_err(),
+            "the `{{ … }}` body is mandatory — `exception Foo extends RuntimeException` lacks it"
+        );
+    }
+
+    #[test]
+    fn test_exception_no_parens_parses_with_extends() {
+        let DeclarationKind::Class(c) = parse_decl("exception Foo extends RuntimeException {}")
+        else {
+            panic!("expected a desugared class");
+        };
+        assert_eq!(c.name, "Foo");
+        assert!(
+            matches!(c.base_class, Some(AxleType::Named { ref name, .. }) if name == "RuntimeException"),
+            "no-paren exception keeps its explicit `extends`"
+        );
+    }
+}
