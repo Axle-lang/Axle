@@ -20,10 +20,12 @@ them as string literals.
 
 | Constant | Symbol | Role |
 |---|---|---|
-| `symbol::THROW` | `axle_throw` | Public throw entry point. The Rust-internal handler is `__axle_throw` (`symbol::THROW_INTERNAL`); the public façade calls into it. |
+| `symbol::THROW` | `__axle_throw` | The single throw entry point: stashes `(ptr, class_id)` into the thread-local slot and returns normally. `fn_name::AXLE_THROW = "axle_throw"` is an `AbiResolver` alias that maps to this symbol — not a separate runtime façade. |
 | `symbol::NATIVE_THROW` | `axle_native_throw` | Pure `(class_name_ptr, message_ptr)` shape — called from `#[axle_native]` Rust code; the runtime resolves `class_name → class_id` and hands off to `__axle_throw`. |
 | `symbol::HAS_EXCEPTION` | `axle_has_exception` | `i1` poll, emitted after every call inside a may-throw function. |
-| `symbol::TAKE_EXCEPTION` | `axle_take_exception` | Consume the thread-local exception slot; returns the `ptr` payload. |
+| `symbol::TAKE_EXCEPTION` | `axle_take_exception` | Consume the thread-local exception slot; returns the `ptr` payload (clears both `ptr` and `class_id`). |
+| `symbol::CURRENT_EXCEPTION_CLASS_ID` | `axle_current_exception_class_id` | Read the stashed `class_id` without clearing the slot — feeds the dispatch chain's `i32 == expected_id` compare. |
+| `symbol::UNHANDLED_EXCEPTION` | `axle_unhandled_exception` | Terminal abort: print, free the arena, `exit(1)`. Emitted by `emit_unwind_terminator` in `main`. |
 | `symbol::REGISTER_EXCEPTION_CLASS` | `axle_register_exception_class` | `(class_name_ptr, class_id) → void` — emitted at `main`'s prologue for every user-visible exception class. |
 
 There is **no** `axle_is_subclass` or `axle_get_exception_class_id`
@@ -54,8 +56,9 @@ the closure per arm.
 `throw Foo(args)` builds the exception object, writes
 `(value_ptr, class_id)` into the active try-scope's slots (when one
 is on the stack) and branches to its dispatch BB. When no try-scope
-is on the stack, the runtime path `axle_throw(value)` /
-`__axle_throw(...)` aborts via the unhandled-exception handler.
+is on the stack, the runtime path `__axle_throw(value, class_id)`
+stashes the exception and the function returns; an unhandled exception
+that reaches `main` aborts via `axle_unhandled_exception`.
 
 ### Post-call check
 
@@ -69,6 +72,13 @@ br i1 %has_exc, label %dispatch.exc, label %normal.continue
 Sema's [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md)
 computes `may_throw`; codegen skips the poll for calls proven
 non-throwing → zero cost for the normal hot path.
+
+Per CONV-001 ("sema decides, codegen reads"), codegen never re-derives
+throwing-ness: `may_throw` (per callee, drives the poll + the `nounwind`
+attribute) and `uses_exceptions` (per program, gates the class-registry
+prologue) are both stamped by sema and read off the field. The
+`subclass_closure` is the same idiom — computed once in sema, read by
+the dispatch chain, never re-walked in the backend.
 
 ### Catch dispatch
 
@@ -109,7 +119,7 @@ catch.1:
 
 try.rethrow:                         ; no catch matched
   ; reload value + class, propagate to outer try-scope or
-  ; tail-call axle_throw / __axle_throw if none.
+  ; re-stash via __axle_throw if none.
 ```
 
 Subclass dispatch is wired through the closure: each catch arm

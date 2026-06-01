@@ -24,8 +24,9 @@ impl SemanticError {
         "`throw {name}(...)` targets a class that does not derive from `Exception`",
         hint = "Only classes whose base chain reaches `Exception` (or one of its \
                 subclasses — `IOException`, `RuntimeException`, …) are valid throw \
-                payloads. Declare it with `exception {name}(...)` (or extend a \
-                more specific exception)."
+                payloads. Declare it with `exception {name} {{ … constructor(...) {{ … }} }}` \
+                (an `exception` declares its fields and constructor in its body), \
+                or extend a more specific exception."
     );
 
     def_error!(
@@ -38,10 +39,11 @@ impl SemanticError {
     def_error!(
         class_extends_exception_forbidden(name: &str) = E0001,
         "`class {name}` cannot extend `Exception` (or one of its subclasses) — \
-         declare it with `exception {name}(...)` instead",
-        hint = "The `exception` form supplies a primary constructor and is the \
-                one way to declare an exception type; `class … extends Exception` \
-                is not accepted."
+         declare it with `exception {name} {{ … }}` instead",
+        hint = "An `exception` declares its fields and constructor in its body \
+                (`exception {name} {{ … constructor(...) {{ … }} }}`) and is the one \
+                way to declare an exception type; `class … extends Exception` is \
+                not accepted."
     );
 
     def_error!(

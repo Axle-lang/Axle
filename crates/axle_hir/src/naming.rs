@@ -127,14 +127,6 @@ pub const EXCEPTION_CLASS_ROOTS: &[&str] = &["Object", "Throwable", "Exception",
 /// releasable handle.
 pub const CLOSEABLE_INTERFACE_NAME: &str = "Closeable";
 
-/// Canonical names of the throwable stdlib classes — the
-/// [`EXCEPTION_CLASS_ROOTS`] roots plus every concrete subclass
-/// declared under `std::lang::lang`. Used only by
-/// `axle_sema::stdlib_class::synthesize` to mark a synthesised class
-/// as throwable when its `extends` chain can't be resolved across
-/// the stdlib / runtime crate boundary (the runtime hosts the roots).
-/// User code is checked id-based via
-/// `HirProgram::stdlib_exception_classes`, not by name.
 /// Subset of [`STDLIB_EXCEPTION_NAMES`] that follow the
 /// "checked-exception" rule: every function that may throw one of
 /// these (directly or by extending one) must list it in its
@@ -155,6 +147,14 @@ pub const CHECKED_EXCEPTION_NAMES: &[&str] = &[
     "TimeoutException",
 ];
 
+/// Canonical names of the throwable stdlib classes — the
+/// [`EXCEPTION_CLASS_ROOTS`] roots plus every concrete subclass
+/// declared under `std::lang::lang`. Used only by
+/// `axle_sema::stdlib_class::synthesize` to mark a synthesised class
+/// as throwable when its `extends` chain can't be resolved across
+/// the stdlib / runtime crate boundary (the runtime hosts the roots).
+/// User code is checked id-based via
+/// `HirProgram::stdlib_exception_classes`, not by name.
 pub const STDLIB_EXCEPTION_NAMES: &[&str] = &[
     "Object",
     "Throwable",

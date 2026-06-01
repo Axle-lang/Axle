@@ -345,22 +345,24 @@ as the `not_found_msg`. The `format!` runs on every call, even
 on the happy path. Either pass `&str` literal where the message
 is static, or make `with_some_or_raise` take a closure.
 
-### 4.4 Exception placeholder size
+### 4.4 Exception placeholder size — CLOSED
 
-24 bytes hard-coded as the largest stdlib exception base layout
-(see `runtime/exception.rs:271`). Once field inheritance lands,
-this needs to be a compile-time assertion against
-`size_of::<ExceptionBase>()` rather than a magic constant.
+The placeholder is now the typed `#[repr(C)] ExceptionPayload
+{ message, type_id }` (16 bytes under LP64), not a magic 24-byte
+buffer. Layout is locked by compile-time tripwires
+(`offset_of!(message) == 0`, `offset_of!(type_id) == 8`,
+`size_of == 16`) in `runtime/exception.rs`, so a reorder/repack
+fails to compile instead of corrupting `e.message` reads.
 
-### 4.5 Exception placeholder carries wrong message/code
+### 4.5 Exception placeholder carries wrong message/code — CLOSED
 
-Today `axle_native_throw` writes into a thread-local zeroed
-24-byte buffer. When user catch `(IOException e)`, `e.message` is
-the empty string and `e.code` is `0` (sprint-01 C-04 / G-09).
-Allocate a real Exception instance per throw matching the
-registered class layout, populate `message` as a real C-string,
-and free at `axle_take_exception` time. Gated on field-inheritance
-landing (§11.4).
+`axle_native_throw` now resolves the class id by name and writes the
+real C-string `message` into the payload's `message` slot, so a
+`catch (IOException e)` reads the thrown message rather than the empty
+string. Verified end-to-end by
+`tests/samples/compile_pass/control_flow/exception_message_preserved.axle`.
+Tripwire #14 ("thread-local zeroed placeholders stay sensitive") is
+retained.
 
 ---
 

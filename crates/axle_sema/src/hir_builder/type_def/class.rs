@@ -212,7 +212,7 @@ fn lower_class_inheritance(
         .as_ref()
         .and_then(|t| resolve_inherited_type(ctx, t, span));
     // A user `class` may not extend `Exception` (or any of its
-    // subclasses) — declare it with `exception X(...)` instead. The
+    // subclasses) — declare it with `exception X { … }` instead. The
     // desugared `exception` form sets `is_exception` and is exempt;
     // the stdlib roots (`Throwable` / `Error` / `Object`) don't descend
     // from `Exception`, so they pass. In stdlib modules a base may not
@@ -268,7 +268,7 @@ fn resolve_inherited_type(
         return None;
     }
     // User code path: lazy-synthesise the stdlib class so a user
-    // declaration like `exception MyError(...)` (which derives
+    // declaration like `exception MyError { … }` (which derives
     // `Exception`) resolves without an explicit `use std::lang::Exception;`.
     // `find_class_any_module` is the gate — interfaces / enums
     // fall through silently and the E0014 below fires.
