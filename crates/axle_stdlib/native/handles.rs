@@ -54,6 +54,14 @@ pub fn register<T: Send + Sync + 'static>(value: T) -> i64 {
     Box::into_raw(Box::new(value)) as i64
 }
 
+/// Register `value` wrapped in a `Mutex`, returning its `i64` handle —
+/// the conventional shape for a stdlib class whose methods mutate shared
+/// state (pairs with [`with_locked`] / [`with_mut`]). Collapses the
+/// repeated `register(Mutex::new(state))`.
+pub fn register_locked<T: Send + 'static>(value: T) -> i64 {
+    register(parking_lot::Mutex::new(value))
+}
+
 /// Run `f` with a shared reference to the `T` behind `handle`.
 /// Returns `None` only for the null handle.
 ///

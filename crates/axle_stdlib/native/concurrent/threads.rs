@@ -114,7 +114,7 @@ impl ThreadPoolExecutor {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_Thread_new(name: AxleString) -> i64 {
-    handles::register(Mutex::new(Thread::new(name.as_str())))
+    handles::register_locked(Thread::new(name.as_str()))
 }
 
 #[axle_native]
@@ -194,10 +194,10 @@ fn __axle_stdlib_concurrent_Thread_setDaemon(_handle: i64, _daemon: bool) {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ThreadPoolExecutor_new(core: i32, max: i32) -> i64 {
-    handles::register(Mutex::new(ThreadPoolExecutor::new(
+    handles::register_locked(ThreadPoolExecutor::new(
         core.max(0) as usize,
         max.max(0) as usize,
-    )))
+    ))
 }
 
 #[axle_native]

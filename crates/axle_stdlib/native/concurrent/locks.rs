@@ -39,7 +39,7 @@ fn __axle_stdlib_concurrent_ReentrantLock_lock(handle: i64) {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ReentrantLock_tryLock(handle: i64) -> bool {
-    handles::with::<RawReentrant, bool>(handle, |m| m.try_lock()).unwrap_or(false)
+    handles::with_or_default::<RawReentrant, bool>(handle, false, |m| m.try_lock())
 }
 
 #[axle_native]
@@ -56,7 +56,7 @@ fn __axle_stdlib_concurrent_ReentrantLock_unlock(handle: i64) {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ReentrantLock_isLocked(handle: i64) -> bool {
-    handles::with::<RawReentrant, bool>(handle, |m| m.is_locked()).unwrap_or(false)
+    handles::with_or_default::<RawReentrant, bool>(handle, false, |m| m.is_locked())
 }
 
 // ============================================================================
@@ -132,7 +132,7 @@ fn __axle_stdlib_concurrent_ReadWriteLock_writeUnlock(handle: i64) {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ReadWriteLock_tryReadLock(handle: i64) -> bool {
-    handles::with::<ReadWriteLockHandle, bool>(handle, |l| l.0.try_lock_shared()).unwrap_or(false)
+    handles::with_or_default::<ReadWriteLockHandle, bool>(handle, false, |l| l.0.try_lock_shared())
 }
 
 #[axle_native]
@@ -207,7 +207,7 @@ fn __axle_stdlib_concurrent_Semaphore_release(handle: i64) {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_Semaphore_availablePermits(handle: i64) -> i32 {
-    handles::with::<Semaphore, i32>(handle, |sem| *sem.permits.lock()).unwrap_or(0)
+    handles::with_or_default::<Semaphore, i32>(handle, 0, |sem| *sem.permits.lock())
 }
 
 #[cfg(test)]

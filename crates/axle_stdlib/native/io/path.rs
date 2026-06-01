@@ -201,7 +201,9 @@ fn __axle_stdlib_path_Path_delete(handle: i64, err: *mut AxleException) -> bool 
 
 #[axle_native]
 fn __axle_stdlib_path_Path_stripExtension(handle: i64) -> i64 {
-    handles::with::<PathHandle, i64>(handle, |p| register(p.lock().with_extension(""))).unwrap_or(0)
+    handles::with_or_default::<PathHandle, i64>(handle, 0, |p| {
+        register(p.lock().with_extension(""))
+    })
 }
 
 #[axle_native]

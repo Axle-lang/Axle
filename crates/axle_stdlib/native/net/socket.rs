@@ -190,7 +190,7 @@ impl ServerSocket {
 
 #[axle_native]
 fn __axle_stdlib_net_Socket_new(host: AxleString, port: i32) -> i64 {
-    handles::register(Mutex::new(Socket::new(host.as_str(), port as u16)))
+    handles::register_locked(Socket::new(host.as_str(), port as u16))
 }
 
 #[axle_native]
@@ -261,7 +261,7 @@ fn __axle_stdlib_net_Socket_close(handle: i64, _err: *mut AxleException) {
 #[axle_native]
 fn __axle_stdlib_net_ServerSocket_new(port: i32, _err: *mut AxleException) -> i64 {
     match ServerSocket::new(port as u16) {
-        Ok(ss) => handles::register(Mutex::new(ss)),
+        Ok(ss) => handles::register_locked(ss),
         Err(e) => {
             AxleException::raise(exception_class_name::IO_EXCEPTION, &e.to_string());
             0
@@ -285,11 +285,7 @@ fn __axle_stdlib_net_ServerSocket_accept(handle: i64, _err: *mut AxleException) 
         handle,
         handles::HandleRaise::io(SERVER_SOCKET_CLASS),
         0,
-        |s| {
-            s.lock()
-                .accept()
-                .map(|sock| handles::register(Mutex::new(sock)))
-        },
+        |s| s.lock().accept().map(handles::register_locked),
     )
 }
 

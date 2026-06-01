@@ -274,7 +274,7 @@ fn __axle_stdlib_datetime_LocalDateTime_fromComponents(
 }
 
 fn ldt_millis(handle: i64) -> i64 {
-    handles::with::<i64, i64>(handle, |m| *m).unwrap_or(0)
+    handles::with_or_default::<i64, i64>(handle, 0, |m| *m)
 }
 
 #[axle_native]

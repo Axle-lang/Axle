@@ -75,7 +75,7 @@ fn __axle_stdlib_regex_Pattern_matches(handle: i64, input: AxleString) -> bool {
 
 #[axle_native]
 fn __axle_stdlib_regex_Pattern_find(handle: i64, input: AxleString) -> bool {
-    handles::with::<PatternHandle, bool>(handle, |p| p.0.is_match(input.as_str())).unwrap_or(false)
+    handles::with_or_default::<PatternHandle, bool>(handle, false, |p| p.0.is_match(input.as_str()))
 }
 
 #[axle_native]
