@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// StringBuilder benchmark #3 — build / materialize / reset churn.
+// Shared logic with churn.cpp / churn.rs (run via `axle bench --compare cpp,rust`).
+//
+// Workload: 200,000 outer rounds; each appends a 3-byte chunk 20
+// times, materialises the result to a `string` (one alloc + copy),
+// reads its first byte into an accumulator (so the build can't be
+// optimised away), then clear()s for reuse. Stresses the
+// append + toString + clear hot loop with buffer reuse. Output:
+// the accumulated first-byte sum.
+use std::text::StringBuilder;
+
+fn main() : i32 {
+    let outer : i64 = 200000;
+    let inner : i64 = 20;
+    let chunk : string = "xyz";
+
+    let sb : StringBuilder = new StringBuilder();
+    let acc : i64 = 0;
+    let o : i64 = 0;
+    while (o < outer) {
+        let k : i64 = 0;
+        while (k < inner) {
+            sb.append(chunk);
+            k = k + 1;
+        }
+        let s : string = sb.toString();
+        acc = acc + (s.byteAt(0) as i64);
+        sb.clear();
+        o = o + 1;
+    }
+
+    Console.println(acc);
+    sb.dispose();
+    return 0;
+}
