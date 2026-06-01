@@ -73,8 +73,19 @@ fn absF64(x : f64) : f64 {
 }
 
 // Checked abs: throws on i32::MIN where `-x` would overflow.
-fn absExactI32(x : i32) : i32 throws ArithmeticException {
+fn absCheckedI32(x : i32) : i32 throws ArithmeticException {
     if (x == 0 - 2147483648) {
+        throw ArithmeticException("absolute value overflow");
+    }
+    if (x < 0) { return -x; }
+    return x;
+}
+
+// Checked abs for i64: throws on i64::MIN where `-x` would overflow.
+// `0 - 9223372036854775807 - 1` builds i64::MIN without an
+// out-of-range positive literal (9223372036854775808 exceeds i64).
+fn absCheckedI64(x : i64) : i64 throws ArithmeticException {
+    if (x == 0 - 9223372036854775807 - 1) {
         throw ArithmeticException("absolute value overflow");
     }
     if (x < 0) { return -x; }
@@ -178,8 +189,9 @@ class Math {
     fn tau() : f64 { return tau(); }
 
     fn absI32(x : i32) : i32 { return absI32(x); }
-    fn absExactI32(x : i32) : i32 throws ArithmeticException { return absExactI32(x); }
+    fn absCheckedI32(x : i32) : i32 throws ArithmeticException { return absCheckedI32(x); }
     fn absI64(x : i64) : i64 { return absI64(x); }
+    fn absCheckedI64(x : i64) : i64 throws ArithmeticException { return absCheckedI64(x); }
     fn absF32(x : f32) : f32 { return absF32(x); }
     fn absF64(x : f64) : f64 { return absF64(x); }
 
