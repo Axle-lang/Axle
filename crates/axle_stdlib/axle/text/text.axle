@@ -80,6 +80,16 @@ native fn __boolToString(v : boolean) : string;
 @link_name("realloc") native fn __sb_realloc(p : ptr, n : i64) : ptr;
 @link_name("free")    native fn __sb_free(p : ptr) : void;
 @link_name("memcpy")  native fn __sb_memcpy(dst : ptr, src : ptr, n : i64) : ptr;
+// `append` copies a whole `string` in bulk: `strlen` for the byte
+// count, then one bulk copy straight from the string's `i8*` payload.
+// A `string` argument marshals to its C-string pointer at the FFI
+// boundary (the representation `Console`'s `puts` relies on), so
+// `__sb_copy_str` takes the source as a `string`. It binds `memmove`
+// (a symbol distinct from `__sb_memcpy`'s `memcpy`, so the two FFI
+// decls don't collide). Avoids a per-byte `byteAt` loop (an FFI call
+// + `strlen` each).
+@link_name("strlen")   native fn __sb_strlen(s : string) : i64;
+@link_name("memmove")  native fn __sb_copy_str(dst : ptr, src : string, n : i64) : ptr;
 
 // Growable UTF-8 byte buffer. `data` is a libc heap allocation held
 // as an `i64` address (raw, untracked — released by `dispose()`).
@@ -118,13 +128,13 @@ class StringBuilder {
     }
 
     fn append(s : string) : StringBuilder {
-        let i : i64 = 0;
-        let b : i32 = s.byteAt(i);
-        while (b >= 0) {
-            this._pushByte(b);
-            i = i + 1;
-            b = s.byteAt(i);
+        let n : i64 = __sb_strlen(s);
+        if (n <= 0) { return this; }
+        this._reserve(n);
+        unsafe {
+            __sb_copy_str((this.data + this.len) as ptr, s, n);
         }
+        this.len = this.len + n;
         return this;
     }
 

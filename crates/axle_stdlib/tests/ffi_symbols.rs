@@ -155,6 +155,14 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         "acos", "atan", "atan2", "sinh", "cosh", "tanh", "floor", "ceil", "trunc", "round", "fabs",
         "fmod",
     ];
+    // libc memory / C-string symbols introduced by `@link_name("...")`
+    // bindings in pure-Axle stdlib classes (the `StringBuilder` byte
+    // buffer in `axle/text/text.axle`: realloc grows the storage,
+    // memcpy/memmove do the bulk copies, strlen reads a `string`
+    // argument's byte length). `malloc` / `free` already sit in
+    // `RUNTIME_EXTERNS`. Resolved against libc at user-program link
+    // time — same model as `LIBM_EXTERNS`.
+    const LIBC_EXTERNS: &[&str] = &["realloc", "memcpy", "memmove", "strlen"];
     let bad: Vec<&String> = fns
         .iter()
         .filter(|n| {
@@ -162,6 +170,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
                 && !n.starts_with("llvm.")
                 && !RUNTIME_EXTERNS.contains(&n.as_str())
                 && !LIBM_EXTERNS.contains(&n.as_str())
+                && !LIBC_EXTERNS.contains(&n.as_str())
         })
         .collect();
     assert!(
