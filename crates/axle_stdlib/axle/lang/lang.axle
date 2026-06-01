@@ -1,25 +1,27 @@
-// std/lang — exception subclass cascade.
-//
-// `Object` / `Throwable` / `Exception` / `Error` (the roots) live in
-// `runtime/lang` (axle_runtime). This file carries the stdlib-level
-// subclass hierarchy, declared with the `exception` form:
-//
-//   exception ThingError extends IOException {
-//       path: string,
-//       constructor(message: string, path: string) {
-//          super(message);
-//          this.path = path;
-//       }
-//   }
-//
-// Subclass `catch` dispatch is wired: `catch e : Exception` matches
-// `Exception` plus every class whose base chain reaches it. Sema's
-// `hir_analyses::subclass_closure` stamps that transitive id-set and
-// codegen reads it, so catching a base type catches every subclass.
-//
-// **Field inheritance**: an exception inherits its base's fields and
-// prepends them to its own. So `exception IOException` gets `message`
-// from `Exception` — `e.message` resolves correctly in catch blocks.
+/**
+ * std/lang — exception subclass cascade.
+ *
+ * `Object` / `Throwable` / `Exception` / `Error` (the roots) live in
+ * `runtime/lang` (axle_runtime). This file carries the stdlib-level
+ * subclass hierarchy, declared with the `exception` form:
+ *
+ *   exception ThingError extends IOException {
+ *       path: string,
+ *       constructor(message: string, path: string) {
+ *          super(message);
+ *          this.path = path;
+ *       }
+ *   }
+ *
+ * Subclass `catch` dispatch is wired: `catch e : Exception` matches
+ * `Exception` plus every class whose base chain reaches it. Sema's
+ * `hir_analyses::subclass_closure` stamps that transitive id-set and
+ * codegen reads it, so catching a base type catches every subclass.
+ *
+ * **Field inheritance**: an exception inherits its base's fields and
+ * prepends them to its own. So `exception IOException` gets `message`
+ * from `Exception` — `e.message` resolves correctly in catch blocks.
+ */
 
 // ─── Runtime exceptions (unchecked-style branch).
 //    The checked/unchecked distinction is enforced

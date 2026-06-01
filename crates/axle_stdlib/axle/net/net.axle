@@ -1,9 +1,11 @@
-// std/net — TCP sockets + HTTP client.
-//
-// Handle-backed classes — single `handle : i64` field,
-// ctor params surfaced through explicit `constructor(...)`.
-// Host-side queries (DNS resolve, reachability probes, IP literal
-// classification) live in `std/dns` as free functions.
+/**
+ * std/net — TCP sockets + HTTP client.
+ *
+ * Handle-backed classes — single `handle : i64` field,
+ * ctor params surfaced through explicit `constructor(...)`.
+ * Host-side queries (DNS resolve, reachability probes, IP literal
+ * classification) live in `std/dns` as free functions.
+ */
 
 class Socket implements Closeable {
     handle : i64,
@@ -54,17 +56,21 @@ class HttpClient {
 
     native fn delete(url : string) : string throws IOException;
 
-    // Builder-driven send for customised requests. The
-    // `HttpRequest` carries url + method + headers + body.
+    /**
+     * Builder-driven send for customised requests. The
+     * `HttpRequest` carries url + method + headers + body.
+     */
     native fn send(request : HttpRequest) : HttpResponse throws IOException;
 }
 
 // ─── HttpRequest / HttpResponse builders ───────────────────
-//
-// `HttpRequest` accumulates url/method/headers/body. `method`
-// is a free-form string ("GET" / "POST" / "PATCH" / …) because
-// Axle has no enums-with-data. `HttpResponse` is the
-// counterpart on the return side.
+
+/**
+ * `HttpRequest` accumulates url/method/headers/body. `method`
+ * is a free-form string ("GET" / "POST" / "PATCH" / …) because
+ * Axle has no enums-with-data. `HttpResponse` is the
+ * counterpart on the return side.
+ */
 class HttpRequest {
     handle : i64,
 
@@ -92,23 +98,29 @@ class HttpResponse {
 }
 
 // ─── InetAddress — host + IP address pair ──────────────────
-//
-// Pattern: `InetAddress.getByName(host)` resolves a hostname,
-// `InetAddress.getLocalHost()` returns the machine's primary
-// address. Static-style calls go through the synthesised
-// zero-arg ctor + method dispatch (`new InetAddress().method`).
+
+/**
+ * Pattern: `InetAddress.getByName(host)` resolves a hostname,
+ * `InetAddress.getLocalHost()` returns the machine's primary
+ * address. Static-style calls go through the synthesised
+ * zero-arg ctor + method dispatch (`new InetAddress().method`).
+ */
 class InetAddress {
     handle : i64,
 
-    // The static factories don't surface `throws IOException`:
-    // failure surfaces as a zero handle, which the caller can detect
-    // via `getHostAddress() == ""`.
+    /**
+     * The static factories don't surface `throws IOException`:
+     * failure surfaces as a zero handle, which the caller can detect
+     * via `getHostAddress() == ""`.
+     */
     native fn getByName(host : string) : InetAddress;
     native fn getLocalHost() : InetAddress;
 
     native fn getHostName() : string;
     native fn getHostAddress() : string;
-    // Non-throwing for the same codegen reason — false on
-    // unreachable or invalid handle.
+    /**
+     * Non-throwing for the same codegen reason — false on
+     * unreachable or invalid handle.
+     */
     native fn isReachable(timeoutMillis : i32) : boolean;
 }

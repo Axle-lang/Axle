@@ -1,10 +1,12 @@
-// std/regex — Pattern / Matcher API around the Rust `regex` crate.
-//
-// Pattern: compile a `Pattern` once, instantiate a `Matcher`
-// per input string, advance through matches with `find`/`group`.
-// Anchored full-string matches go through `matches()`, scanning
-// finds via `find()` (returns first match) or repeated `find()`
-// calls on a Matcher.
+/**
+ * std/regex — Pattern / Matcher API around the Rust `regex` crate.
+ *
+ * Pattern: compile a `Pattern` once, instantiate a `Matcher`
+ * per input string, advance through matches with `find`/`group`.
+ * Anchored full-string matches go through `matches()`, scanning
+ * finds via `find()` (returns first match) or repeated `find()`
+ * calls on a Matcher.
+ */
 
 class Pattern implements Closeable {
     handle : i64,
@@ -21,8 +23,10 @@ class Pattern implements Closeable {
     native fn split(input : string) : string;            // joined by `\n`
     native fn pattern() : string;
 
-    // Releases the compiled-regex registry slot so a try-resources
-    // binding can drive the lifecycle.
+    /**
+     * Releases the compiled-regex registry slot so a try-resources
+     * binding can drive the lifecycle.
+     */
     native fn close() : void throws IOException;
 }
 

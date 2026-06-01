@@ -1,12 +1,14 @@
-// std/datetime — calendar-aware time formatting and parsing.
-//
-// Operates on i64 millis-since-epoch (compatible with
-// `std/time::instantNow` and `std/system::now`). All functions
-// operate in UTC.
-//
-// Calendar arithmetic uses Howard Hinnant's algorithm (no chrono
-// dep). Year range is bounded to [1970, 9999] — outside that the
-// result is undefined but won't panic.
+/**
+ * std/datetime — calendar-aware time formatting and parsing.
+ *
+ * Operates on i64 millis-since-epoch (compatible with
+ * `std/time::instantNow` and `std/system::now`). All functions
+ * operate in UTC.
+ *
+ * Calendar arithmetic uses Howard Hinnant's algorithm (no chrono
+ * dep). Year range is bounded to [1970, 9999] — outside that the
+ * result is undefined but won't panic.
+ */
 
 // ─── ISO-8601 formatting ───────────────────────────────────
 
@@ -37,13 +39,15 @@ native fn buildEpochMillis(year : i32, month : i32, day : i32,
 native fn parseIso8601(s : string) : i64 throws ParseException;
 
 // ─── LocalDateTime — calendar wrapper ──────────────────────
-//
-// conventional wrapper around `i64 millis-since-epoch`. State lives
-// in the handle registry (single `handle : i64`); the
-// `now()` / `fromComponents(...)` / `fromMillis(...)` factories
-// allocate; component getters and `plus*` arithmetic delegate to
-// the existing free functions. Mutations (`plusDays`, …) return a
-// fresh LocalDateTime so call chains stay immutable-style.
+
+/**
+ * conventional wrapper around `i64 millis-since-epoch`. State lives
+ * in the handle registry (single `handle : i64`); the
+ * `now()` / `fromComponents(...)` / `fromMillis(...)` factories
+ * allocate; component getters and `plus*` arithmetic delegate to
+ * the existing free functions. Mutations (`plusDays`, …) return a
+ * fresh LocalDateTime so call chains stay immutable-style.
+ */
 class LocalDateTime {
     handle : i64,
 

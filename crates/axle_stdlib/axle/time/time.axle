@@ -1,7 +1,9 @@
-// std/time — Instant / Duration arithmetic.
-//
-// Pure arithmetic over millis / nanos represented as i64, exposed
-// as free functions.
+/**
+ * std/time — Instant / Duration arithmetic.
+ *
+ * Pure arithmetic over millis / nanos represented as i64, exposed
+ * as free functions.
+ */
 
 // ─── Instant — wall-clock millis since the Unix epoch ──────
 

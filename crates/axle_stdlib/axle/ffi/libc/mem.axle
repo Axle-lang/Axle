@@ -1,8 +1,10 @@
-// libc memory primitives. All bindings use `@link_name` to resolve
-// directly against libc — no Rust wrapper. Callers wrap usage in
-// `unsafe { }` blocks.
-//
-// Reference: https://en.cppreference.com/w/c/memory
+/**
+ * libc memory primitives. All bindings use `@link_name` to resolve
+ * directly against libc — no Rust wrapper. Callers wrap usage in
+ * `unsafe { }` blocks.
+ *
+ * Reference: https://en.cppreference.com/w/c/memory
+ */
 
 @link_name("malloc")
 native fn libc_malloc(n : i64) : ptr;

@@ -1,14 +1,16 @@
-// std/version — Semantic Versioning 2.0.0 parser + comparator.
-//
-// Strict: input must match `<major>.<minor>.<patch>` with optional
-// `-prerelease` and `+build` suffixes. Any deviation throws
-// `ParseException` so callers don't silently treat malformed
-// versions as valid.
-//
-// Comparison ignores `+build` (per spec) and follows the
-// pre-release ordering rules : numeric identifiers compared
-// numerically, alphanumeric lexicographically, prereleases sort
-// before releases.
+/**
+ * std/version — Semantic Versioning 2.0.0 parser + comparator.
+ *
+ * Strict: input must match `<major>.<minor>.<patch>` with optional
+ * `-prerelease` and `+build` suffixes. Any deviation throws
+ * `ParseException` so callers don't silently treat malformed
+ * versions as valid.
+ *
+ * Comparison ignores `+build` (per spec) and follows the
+ * pre-release ordering rules : numeric identifiers compared
+ * numerically, alphanumeric lexicographically, prereleases sort
+ * before releases.
+ */
 
 native fn versionMajor(v : string) : i32 throws ParseException;
 native fn versionMinor(v : string) : i32 throws ParseException;
@@ -18,6 +20,8 @@ native fn versionBuild(v : string) : string throws ParseException;          // "
 
 native fn versionIsValid(v : string) : boolean;
 
-// Returns -1 / 0 / 1 (a < b / a == b / a > b). Throws if either
-// side is malformed.
+/**
+ * Returns -1 / 0 / 1 (a < b / a == b / a > b). Throws if either
+ * side is malformed.
+ */
 native fn versionCompare(a : string, b : string) : i32 throws ParseException;

@@ -1,15 +1,17 @@
-// std/boxing — Integer / Long / Double / Boolean wrappers.
-//
-// Boxing for the primitive numeric / boolean types,
-// surfaced as **static-utility classes**: every method is keyed
-// to the class but doesn't touch instance state. The synthesised
-// zero-arg ctor allocates an inert handle that `Class.method`
-// dispatch routes through.
-//
-// Method naming is `parseInt` / `parseLong` / `parseDouble` /
-// `parseBool` (no overloads — the FFI has no overload resolution).
-// Constants like MIN_VALUE / MAX_VALUE surface as zero-arg methods
-// (`Integer.minValue()` / `maxValue()`).
+/**
+ * std/boxing — Integer / Long / Double / Boolean wrappers.
+ *
+ * Boxing for the primitive numeric / boolean types,
+ * surfaced as **static-utility classes**: every method is keyed
+ * to the class but doesn't touch instance state. The synthesised
+ * zero-arg ctor allocates an inert handle that `Class.method`
+ * dispatch routes through.
+ *
+ * Method naming is `parseInt` / `parseLong` / `parseDouble` /
+ * `parseBool` (no overloads — the FFI has no overload resolution).
+ * Constants like MIN_VALUE / MAX_VALUE surface as zero-arg methods
+ * (`Integer.minValue()` / `maxValue()`).
+ */
 
 class Integer {
 

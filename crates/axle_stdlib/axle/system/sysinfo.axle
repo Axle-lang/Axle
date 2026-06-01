@@ -1,9 +1,11 @@
-// std/sysinfo — read-only host introspection.
-//
-// Every fn is best-effort: if the host can't answer (e.g. no
-// hostname configured), the result is a sensible default
-// (`""` / `0`) rather than an exception. Code that needs a
-// strict guarantee should validate the value at the call site.
+/**
+ * std/sysinfo — read-only host introspection.
+ *
+ * Every fn is best-effort: if the host can't answer (e.g. no
+ * hostname configured), the result is a sensible default
+ * (`""` / `0`) rather than an exception. Code that needs a
+ * strict guarantee should validate the value at the call site.
+ */
 
 native fn cpuCount() : i32;             // hardware threads available
 native fn pageSize() : i64;             // OS page size in bytes
@@ -11,8 +13,10 @@ native fn hostname() : string;          // empty if unknown
 native fn username() : string;          // empty if $USER / $USERNAME unset
 native fn exePath() : string;           // empty on failure; non-throwing (use std/env::currentExe for throwing form)
 
-// Free RAM introspection — not wired (no platform-agnostic syscall
-// path without adding a sysinfo crate dep). Calling either raises
-// `UnsupportedOperationException` rather than silently returning 0.
+/**
+ * Free RAM introspection — not wired (no platform-agnostic syscall
+ * path without adding a sysinfo crate dep). Calling either raises
+ * `UnsupportedOperationException` rather than silently returning 0.
+ */
 native fn totalMemory() : i64 throws UnsupportedOperationException;
 native fn availableMemory() : i64 throws UnsupportedOperationException;
