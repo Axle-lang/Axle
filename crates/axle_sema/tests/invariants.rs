@@ -783,6 +783,59 @@ fn tail_call_and_termination_see_clean_terminators() {
     );
 }
 
+/// **Invariant**: a class's flattened field layout is independent of
+/// the source order in which it and its base are declared. Pass 3
+/// lowers method bodies right after recording a class's layout, so
+/// without the base-first layout pre-pass a subclass declared before
+/// its base would flatten an own-only layout and inherited field access
+/// would fail. We analyse the same hierarchy twice — base-first and
+/// subclass-first — and assert the subclass's HIR field list is
+/// byte-for-byte identical.
+#[test]
+fn inherited_layout_is_declaration_order_independent() {
+    let base_first = r#"
+        class Base { a: i32, constructor() { this.a = 1; } }
+        class Derived extends Base { b: i32, constructor() { this.b = 2; } }
+        fn main() : void {}
+    "#;
+    let subclass_first = r#"
+        class Derived extends Base { b: i32, constructor() { this.b = 2; } }
+        class Base { a: i32, constructor() { this.a = 1; } }
+        fn main() : void {}
+    "#;
+    let derived_fields = |src: &str| -> Vec<(String, axle_hir::HirType)> {
+        let tokens = tokenize(src).expect("lex");
+        let program = Parser::new(tokens).parse_program().expect("parse");
+        let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+            .expect("must analyze cleanly");
+        hir.types
+            .iter()
+            .find_map(|(_, def)| match def {
+                axle_hir::HirTypeDef::Class { name, fields, .. } if name == "Derived" => Some(
+                    fields
+                        .iter()
+                        .map(|f| (f.name.clone(), f.ty.clone()))
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .expect("Derived must exist")
+    };
+    let a = derived_fields(base_first);
+    let b = derived_fields(subclass_first);
+    assert_eq!(
+        a, b,
+        "Derived's flattened field layout differs by declaration order — \
+         the base-first layout pre-pass regressed"
+    );
+    // The inherited field must actually be present (not silently dropped).
+    assert!(
+        a.iter().any(|(n, _)| n == "a") && a.iter().any(|(n, _)| n == "b"),
+        "Derived layout is missing the inherited `a` or own `b`: {:?}",
+        a
+    );
+}
+
 /// **Invariant**: a synthesised stdlib exception subclass carries its
 /// immediate parent's `TypeId` in `base`, so the whole hierarchy shares
 /// one coherent `base` chain. This is the structural lock for the

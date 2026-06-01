@@ -30,7 +30,7 @@ pub(in crate::hir_builder) fn class_def(
     // offset the native `ExceptionPayload` ABI expects even when a
     // subclass re-declares it.
     let (fields, layout) = match base {
-        Some(base_id) => prepend_base_fields(ctx, base_id, members.fields, members.layout),
+        Some(base_id) => prepend_base_fields(ctx, base_id, members.fields, members.layout, span),
         None => (members.fields, members.layout),
     };
 
@@ -64,22 +64,21 @@ pub(in crate::hir_builder) fn class_def(
 /// so a derived-class instance can read/write inherited fields (e.g.
 /// `this.message` on a subclass of `Exception`). The base's layout is
 /// itself already composed with *its* base, so the chain is covered
-/// transitively.
+/// transitively — and `passes::preregister_field_layouts` records every
+/// user class's layout in base-first order before any body lowers, so
+/// the base layout is present here regardless of source declaration
+/// order.
 ///
-/// A field the derived class re-declares shadows the inherited one: the
-/// base entry is skipped so each name occupies a single slot. This keeps
-/// the inherited `message` at a single, stable offset — the field order
-/// the native `ExceptionPayload` ABI depends on — even when a subclass
-/// re-declares it.
-///
-/// Uses the layout table (not the HIR program's type vec) to get visibility
-/// data for access checks. Returns the inputs unmodified if the base has no
-/// registered layout yet (forward declaration, circular reference, etc.).
+/// Delegates the own-shadows-inherited dedup to
+/// [`super::layout::flatten_inherited_layout`]; inherited fields are
+/// attributed to the subclass declaration `span`. Returns the inputs
+/// unmodified only if the base genuinely carries no fields.
 fn prepend_base_fields(
     ctx: &LowerCtx,
     base_id: TypeId,
     own_fields: Vec<HirField>,
     own_layout: Vec<FieldLayoutEntry>,
+    span: Span,
 ) -> (Vec<HirField>, Vec<FieldLayoutEntry>) {
     let Some(base_layout) = ctx.naming.sigs.field_layouts.get(&base_id) else {
         return (own_fields, own_layout);
@@ -87,25 +86,7 @@ fn prepend_base_fields(
     if base_layout.is_empty() {
         return (own_fields, own_layout);
     }
-    let own_names: std::collections::HashSet<&str> =
-        own_layout.iter().map(|e| e.name.as_str()).collect();
-    let inherited_span = Span::new(0, 0);
-    let mut fields = Vec::with_capacity(base_layout.len() + own_fields.len());
-    let mut layout = Vec::with_capacity(base_layout.len() + own_layout.len());
-    for entry in base_layout {
-        if own_names.contains(entry.name.as_str()) {
-            continue;
-        }
-        fields.push(HirField {
-            name: entry.name.clone(),
-            ty: entry.ty.clone(),
-            span: inherited_span,
-        });
-        layout.push(entry.clone());
-    }
-    fields.extend(own_fields);
-    layout.extend(own_layout);
-    (fields, layout)
+    super::layout::flatten_inherited_layout(base_layout, own_fields, own_layout, span)
 }
 
 /// Aggregated output of `lower_class_members`. The four fields are

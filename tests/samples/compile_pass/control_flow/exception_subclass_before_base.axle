@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// Order-independent inherited layout. `Derived` is declared BEFORE its
+// user base `Base`, yet must still flatten the inherited `base` field
+// (and `message`) into its layout so `e.base` resolves to the right
+// slot. The base-first layout pre-pass records every class's flattened
+// layout before any body lowers, so declaration order no longer
+// decides whether inherited field access compiles.
+
+exception Derived extends Base {
+    extra: i32,
+    constructor(message: string, extra: i32) {
+        super(message);
+        this.extra = extra;
+    }
+}
+
+exception Base {
+    base: i32,
+    constructor(message: string) {
+        super(message);
+        this.base = 7;
+    }
+}
+
+fn boom() : void throws Derived { throw Derived("d", 42); }
+
+fn main() : i32 {
+    try { boom(); } catch e : Derived {
+        if (e.extra != 42) { return 1; }
+        if (e.base != 7) { return 2; }
+        return 0;
+    }
+    return 3;
+}

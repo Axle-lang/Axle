@@ -64,32 +64,19 @@ pub(in crate::hir_builder) fn synthesize(
     let parent_layout = parent_id
         .and_then(|pid| ctx.naming.sigs.field_layouts.get(&pid).cloned())
         .unwrap_or_default();
-    // A name the child re-declares shadows the inherited slot, so the
-    // inherited entry is skipped — each name occupies a single slot.
-    // Without this an exception subclass would carry one `message` per
-    // ancestor (`RuntimeException` → `[message, message]`,
-    // `ArithmeticException` → `[message, message, message]`): the
-    // metadata infers a `message` field from every `this.message = …`
-    // ctor in the chain, and the prepend would stack them. Mirrors
-    // `type_def::class::prepend_base_fields`, and keeps `message` at the
-    // single stable offset the native `ExceptionPayload` ABI depends on.
-    let own_names: std::collections::HashSet<&str> =
-        own_layout.iter().map(|e| e.name.as_str()).collect();
-    let mut fields = Vec::with_capacity(parent_layout.len() + own_fields.len());
-    let mut layout = Vec::with_capacity(parent_layout.len() + own_layout.len());
-    for entry in parent_layout {
-        if own_names.contains(entry.name.as_str()) {
-            continue;
-        }
-        fields.push(HirField {
-            name: entry.name.clone(),
-            ty: entry.ty.clone(),
-            span,
-        });
-        layout.push(entry);
-    }
-    fields.extend(own_fields);
-    layout.extend(own_layout);
+    // Compose the inherited layout via the shared flattener: a name the
+    // child re-declares shadows the inherited slot, so each name occupies
+    // a single slot. Without the dedup an exception subclass would carry
+    // one `message` per ancestor (`RuntimeException` → `[message,
+    // message]`, …): the metadata infers a `message` field from every
+    // `this.message = …` ctor in the chain. Keeps `message` at the single
+    // stable offset the native `ExceptionPayload` ABI depends on.
+    let (fields, layout) = crate::hir_builder::type_def::layout::flatten_inherited_layout(
+        &parent_layout,
+        own_fields,
+        own_layout,
+        span,
+    );
 
     let type_id = ctx.program.push_type(HirTypeDef::Class {
         name: class_name.to_string(),

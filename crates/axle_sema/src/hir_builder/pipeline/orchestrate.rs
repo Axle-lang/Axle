@@ -85,6 +85,10 @@ impl<'a> SemaPipeline<'a> {
     fn register_names(&mut self) {
         passes::preregister_ids(&mut self.ctx, self.ast);
         passes::preregister_signatures(&mut self.ctx, self.ast);
+        // Record every user class's flattened field layout in base-first
+        // order so a subclass declared before its base still resolves
+        // inherited field access during body lowering (pass 3).
+        passes::preregister_field_layouts(&mut self.ctx, self.ast);
     }
 
     /// Conversion pass: lower each declaration body to HIR (may

@@ -21,9 +21,12 @@
 //! against `IdTable` / `SignatureTable` without dragging the rest of
 //! `LowerCtx`.
 
+mod field_layouts;
 mod lower_decls;
 mod preregister_ids;
 mod preregister_signatures;
+
+pub(super) use field_layouts::preregister_field_layouts;
 
 use super::ctx::{IdTable, LowerCtx};
 use super::declaration_visitor;
