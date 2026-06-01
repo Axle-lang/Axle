@@ -268,9 +268,13 @@ pub(super) fn register_external_ctor(
                 abi_attrs: axle_hir::ParamAbiAttrs::default(),
             });
         }
-        let hf = HirFunction {
+        let mut hf = HirFunction {
             id: FunctionId::new(0),
-            name: ffi_symbol.clone(),
+            // Keep the canonical `Class::__ctor` name so
+            // `may_throw::compute`'s by-name ctor lookup resolves this
+            // ctor and reads its real (empty) `throws` — otherwise every
+            // `new C()` caller is conservatively tainted as may-throw.
+            name: axle_hir::naming::ctor_of(class_name),
             kind: HirFunctionKind::Constructor {
                 class: class_id,
                 self_param: self_id,
@@ -282,8 +286,11 @@ pub(super) fn register_external_ctor(
             span,
             ..Default::default()
         };
+        // The extern's LLVM symbol is the mangled `__ctor` symbol the
+        // ctor body is compiled under in `stdlib.bc` (codegen reads
+        // `link_name` before `name` — see `functions::declare`).
+        hf.link_name = Some(ffi_symbol.clone());
         let fid = ctx.program.push_function(hf);
-        ctx.naming.ids.insert_function(ffi_symbol.clone(), fid);
         // Register under the canonical `Class::__ctor` key so
         // `check_ctor_signature` validates `new Class(args)` arity.
         ctx.naming

@@ -69,9 +69,13 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
             // `HeapOwned<Class>` — e.g. a method return type captured into
             // metadata as `HeapOwned<StringBuilder>` and re-lowered here —
             // must not stack a second wrapper, or the round-trip yields
-            // `StringBuilder**` and breaks chained calls. Collapse it.
+            // `StringBuilder**` and breaks chained calls. Collapse ONLY
+            // that artefact (inner is the class-wrapping `HeapOwned(User)`);
+            // any other nested ownership is left intact.
             match lower_type_ref(ctx, inner, span) {
-                already @ HirType::HeapOwned(_) => already,
+                HirType::HeapOwned(boxed) if matches!(*boxed, HirType::User(_)) => {
+                    HirType::HeapOwned(boxed)
+                }
                 other => HirType::HeapOwned(Box::new(other)),
             }
         }

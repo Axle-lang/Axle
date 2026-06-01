@@ -189,6 +189,31 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     );
 }
 
+/// `io.axle` binds two of `text`'s native symbols directly via
+/// `@link_name("__axle_stdlib_text_…")` — a cross-module `use` does not
+/// resolve at stdlib-build time (roadmap §3.6), so the dependency is a
+/// hardcoded string rather than an import. Pin those exact names here:
+/// if `text.rs` renames either native, this test fails with a pointer
+/// to `io.axle` instead of letting the mismatch surface as an opaque
+/// link error in user programs.
+#[test]
+fn io_depends_on_stable_text_native_symbols() {
+    let names: std::collections::HashSet<String> = collect_axle_native_exports()
+        .into_iter()
+        .map(|(_, n)| n)
+        .collect();
+    for sym in [
+        "__axle_stdlib_text_stringFromBytes",
+        "__axle_stdlib_text___stringByteAt",
+    ] {
+        assert!(
+            names.contains(sym),
+            "io.axle binds `{sym}` via @link_name (cross-module, §3.6); \
+             text.rs must keep exporting it under this exact name",
+        );
+    }
+}
+
 /// The embedded `stdlib_meta.bin` must deserialize with the current
 /// schema version and list every stdlib module that has a compiled
 /// `.axle`. Catches a schema bump without a corresponding metadata

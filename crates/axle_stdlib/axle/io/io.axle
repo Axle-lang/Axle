@@ -22,6 +22,9 @@
 @link_name("malloc")  native fn __io_malloc(n : i64) : ptr;
 @link_name("realloc") native fn __io_realloc(p : ptr, n : i64) : ptr;
 @link_name("free")    native fn __io_free(p : ptr) : void;
+// Allocation failure is unrecoverable: abort with a message rather than
+// dereferencing / fread-ing through a NULL buffer. Never returns.
+@link_name("axle_panic_msg") native fn __io_oom(msg : string) : void;
 
 // Materialise an owned `string` from a freshly-read byte buffer.
 // Bound directly to the text module's compiled symbol rather than
@@ -63,6 +66,7 @@ class File implements Closeable {
         __io_fseek(f, 0, 2);            // SEEK_END
         let n : i64 = __io_ftell(f);
         __io_fclose(f);
+        if (n < 0) { return 0; }        // non-seekable / ftell error
         return n;
     }
 
@@ -80,6 +84,7 @@ class File implements Closeable {
         __io_fseek(f, 0, 0);            // SEEK_SET
         if (n <= 0) { __io_fclose(f); return ""; }
         let buf : ptr = __io_malloc(n);
+        if ((buf as i64) == 0) { __io_fclose(f); __io_oom("File.readAll: out of memory"); }
         let got : i64 = 0;
         unsafe { got = __io_fread(buf, 1, n, f); }
         __io_fclose(f);
@@ -233,6 +238,7 @@ class ByteArrayOutputStream implements Closeable {
 
     constructor() {
         unsafe { this.data = __io_malloc(16) as i64; }
+        if (this.data == 0) { __io_oom("ByteArrayOutputStream: out of memory"); }
         this.len = 0;
         this.cap = 16;
     }
@@ -240,9 +246,13 @@ class ByteArrayOutputStream implements Closeable {
     fn _reserve(extra : i64) : void {
         let need : i64 = this.len + extra;
         if (need <= this.cap) { return; }
+        // Non-zero seed so a zeroed buffer (post-`dispose`) can't spin
+        // forever on `0 * 2`.
         let newcap : i64 = this.cap;
+        if (newcap < 16) { newcap = 16; }
         while (newcap < need) { newcap = newcap * 2; }
         unsafe { this.data = __io_realloc(this.data as ptr, newcap) as i64; }
+        if (this.data == 0) { __io_oom("ByteArrayOutputStream: out of memory"); }
         this.cap = newcap;
     }
 
@@ -262,6 +272,15 @@ class ByteArrayOutputStream implements Closeable {
 
     fn toString() : string {
         unsafe { return __io_string_from_bytes(this.data as ptr, this.len); }
+    }
+
+    // Release the heap buffer (raw `i64` — not reclaimed by a
+    // synthesised destructor). Call at end of use.
+    fn dispose() : void {
+        unsafe { __io_free(this.data as ptr); }
+        this.data = 0;
+        this.len = 0;
+        this.cap = 0;
     }
 
     fn close() : void throws IOException { }
@@ -291,11 +310,13 @@ class BufferedReader implements Closeable {
         if (c < 0) { return ""; }
         let cap : i64 = 64;
         let buf : ptr = __io_malloc(cap);
+        if ((buf as i64) == 0) { __io_oom("BufferedReader.readLine: out of memory"); }
         let n : i64 = 0;
         while (c >= 0 && c != 10) {          // 10 = '\n'
             if (n >= cap) {
                 cap = cap * 2;
                 unsafe { buf = __io_realloc(buf, cap); }
+                if ((buf as i64) == 0) { __io_oom("BufferedReader.readLine: out of memory"); }
             }
             unsafe {
                 let p : ptr<i8> = ((buf as i64) + n) as ptr<i8>;
@@ -319,6 +340,7 @@ class BufferedReader implements Closeable {
         let n : i64 = end - cur;
         if (n <= 0) { return ""; }
         let buf : ptr = __io_malloc(n);
+        if ((buf as i64) == 0) { __io_oom("BufferedReader.readAll: out of memory"); }
         let got : i64 = 0;
         unsafe { got = __io_fread(buf, 1, n, f); }
         let s : string = __io_string_from_bytes(buf, got);

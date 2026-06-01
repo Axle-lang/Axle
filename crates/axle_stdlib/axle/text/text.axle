@@ -90,6 +90,10 @@ native fn __boolToString(v : boolean) : string;
 // + `strlen` each).
 @link_name("strlen")   native fn __sb_strlen(s : string) : i64;
 @link_name("memmove")  native fn __sb_copy_str(dst : ptr, src : string, n : i64) : ptr;
+// Allocation failure is unrecoverable here (the mutating methods are
+// not `throws`): abort with a message rather than dereferencing a NULL
+// buffer. Mirrors the runtime's own OOM handling; never returns.
+@link_name("axle_panic_msg") native fn __sb_oom(msg : string) : void;
 
 // Growable UTF-8 byte buffer. `data` is a libc heap allocation held
 // as an `i64` address (raw, untracked — released by `dispose()`).
@@ -104,6 +108,7 @@ class StringBuilder {
 
     constructor() {
         unsafe { this.data = __sb_malloc(16) as i64; }
+        if (this.data == 0) { __sb_oom("StringBuilder: out of memory"); }
         this.len = 0;
         this.cap = 16;
     }
@@ -112,9 +117,14 @@ class StringBuilder {
     fn _reserve(extra : i64) : void {
         let need : i64 = this.len + extra;
         if (need <= this.cap) { return; }
+        // Seed the doubling from a non-zero base so a zeroed buffer
+        // (e.g. a builder used after `dispose()`) can't spin forever on
+        // `0 * 2`.
         let newcap : i64 = this.cap;
+        if (newcap < 16) { newcap = 16; }
         while (newcap < need) { newcap = newcap * 2; }
         unsafe { this.data = __sb_realloc(this.data as ptr, newcap) as i64; }
+        if (this.data == 0) { __sb_oom("StringBuilder: out of memory"); }
         this.cap = newcap;
     }
 
@@ -260,6 +270,7 @@ class StringBuilder {
         if (this.len <= 1) { return this; }
         let tmp : i64 = 0;
         unsafe { tmp = __sb_malloc(this.len) as i64; }
+        if (tmp == 0) { __sb_oom("StringBuilder.reverse: out of memory"); }
         let src : i64 = 0;
         let dst : i64 = this.len;
         while (src < this.len) {
@@ -271,6 +282,10 @@ class StringBuilder {
                 else if (lead >= 224) { w = 3; }
                 else if (lead >= 192) { w = 2; }
                 else { w = 1; }
+                // Clamp a truncated trailing sequence to the bytes that
+                // are actually present, so a malformed tail can't read
+                // past the buffer or drive `dst` negative.
+                if (w > this.len - src) { w = this.len - src; }
                 dst = dst - w;
                 __sb_memcpy((tmp + dst) as ptr, (this.data + src) as ptr, w);
                 src = src + w;
