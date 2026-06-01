@@ -68,11 +68,10 @@ pub(crate) struct IdTable {
     /// targets stay opaque — they resolve to a placeholder
     /// `HirCallTarget::Import` at link time.
     imports_by_name: HashMap<String, String>,
-    /// Rust-style module path imports — `use std::math;` registers
-    /// the alias `math` mapped to the canonical stdlib path prefix
-    /// `"std/numeric/math"` (short paths are expanded through
-    /// `MODULE_PATH_ALIASES` first). `use std;` registers `std → "std"`
-    /// so `std::numeric::math::sqrt(...)` resolves to its function.
+    /// Rust-style module path imports — `use std::numeric::math;`
+    /// registers the alias `math` mapped to the stdlib path prefix
+    /// `"std/numeric/math"`. `use std;` registers `std → "std"` so
+    /// `std::numeric::math::sqrt(...)` resolves to its function.
     ///
     /// Resolution flattens the `ScopedPath` chain at the call site
     /// (`a::b::c::name`) into a single qualified key
@@ -162,18 +161,15 @@ impl IdTable {
         self.imports_by_name.insert(alias, original);
     }
 
-    /// Register a module-form `use` alias (`use std::math;` →
-    /// `("math", "std/numeric/math")`). `prefix` is the canonical
-    /// on-disk module path — short import paths are already expanded
-    /// through `MODULE_PATH_ALIASES` before reaching here. Asserts the
-    /// table is unfrozen.
+    /// Register a module-form `use` alias (`use std::numeric::math;` →
+    /// `("math", "std/numeric/math")`). Asserts the table is unfrozen.
     pub(crate) fn insert_module_alias(&mut self, alias: String, prefix: String) {
         self.assert_unfrozen(&format!("insert_module_alias({:?})", alias));
         self.module_aliases.insert(alias, prefix);
     }
 
-    /// Look up a module-form `use` alias. Returns the canonical stdlib
-    /// path prefix (e.g. `"std/numeric/math"`).
+    /// Look up a module-form `use` alias. Returns the stdlib path
+    /// prefix (e.g. `"std/numeric/math"`).
     pub(crate) fn lookup_module_alias(&self, alias: &str) -> Option<&str> {
         self.module_aliases.get(alias).map(String::as_str)
     }

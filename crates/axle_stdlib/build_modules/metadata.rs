@@ -271,9 +271,6 @@ pub(crate) fn build_stdlib_metadata(
     for (name, module) in prelude_toml.builtin_classes {
         prelude.builtin_classes.insert(name, module);
     }
-    for (short, real) in prelude_toml.module_aliases {
-        prelude.module_aliases.insert(short, real);
-    }
 
     let mut internal_functions = HashMap::new();
     for (name, module) in &prelude_toml.internals {
@@ -442,7 +439,6 @@ pub(crate) struct PreludeToml {
     pub(crate) types: Vec<(String, String)>,
     pub(crate) internals: Vec<(String, String)>,
     pub(crate) builtin_classes: Vec<(String, String)>,
-    pub(crate) module_aliases: Vec<(String, String)>,
 }
 
 /// Read `axle/prelude.toml` and split it by section. Mini-parser
@@ -461,7 +457,6 @@ pub(crate) fn load_prelude_toml() -> Result<PreludeToml, String> {
         types: Vec::new(),
         internals: Vec::new(),
         builtin_classes: Vec::new(),
-        module_aliases: Vec::new(),
     };
     let mut current: Option<&'static str> = None;
     for line in text.lines() {
@@ -474,7 +469,6 @@ pub(crate) fn load_prelude_toml() -> Result<PreludeToml, String> {
             "[types]" => Some("types"),
             "[internal]" => Some("internal"),
             "[builtin_classes]" => Some("builtin_classes"),
-            "[module_aliases]" => Some("module_aliases"),
             s if s.starts_with('[') => None,
             _ => {
                 if let Some((lhs, rhs)) = line.split_once('=') {
@@ -485,7 +479,6 @@ pub(crate) fn load_prelude_toml() -> Result<PreludeToml, String> {
                         Some("types") => out.types.push((name, module)),
                         Some("internal") => out.internals.push((name, module)),
                         Some("builtin_classes") => out.builtin_classes.push((name, module)),
-                        Some("module_aliases") => out.module_aliases.push((name, module)),
                         _ => {}
                     }
                 }

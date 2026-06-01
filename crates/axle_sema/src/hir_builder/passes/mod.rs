@@ -234,19 +234,13 @@ fn classify_leaf(
         .chain(std::iter::once(name.to_string()))
         .collect();
     let joined = full.join("/");
-    // Expand a short import alias (`std/math` → `std/numeric/math`) so
-    // the module form resolves against the real on-disk path. The alias
-    // table is stdlib configuration (`prelude.toml` → `prelude.module_aliases`),
-    // not compiler-side knowledge of the folder layout.
-    let resolved = stdlib.prelude.module_aliases.get(&joined);
-    let module_path = resolved.map(String::as_str).unwrap_or(joined.as_str());
-    let exact = stdlib.modules.iter().any(|m| m.path == module_path);
+    let exact = stdlib.modules.iter().any(|m| m.path == joined);
     let prefix_of_some = stdlib
         .modules
         .iter()
-        .any(|m| m.path.starts_with(&format!("{}/", module_path)));
+        .any(|m| m.path.starts_with(&format!("{}/", joined)));
     if exact || prefix_of_some {
-        modules.push((local, module_path.to_string()));
+        modules.push((local, joined));
     } else {
         symbols.push((local, name.to_string()));
     }
@@ -254,43 +248,3 @@ fn classify_leaf(
 
 // ── `synthesize_imports` stays in `mod.rs` — it's not visitor-based
 //    and the logic is tight enough to live beside `build_with_ctx`.
-
-#[cfg(test)]
-mod tests {
-    use axle_hir::stdlib_metadata::StdlibMetadata;
-
-    /// Every short import alias configured in `prelude.toml` must expand
-    /// to a real on-disk module path. A stale entry (module
-    /// renamed/moved) would otherwise fall through `classify_leaf` to
-    /// the symbol path with the short name and silently drop the import
-    /// — caught here at test time instead. Also proves the build
-    /// pipeline actually serialised the `[module_aliases]` section into
-    /// `prelude.module_aliases`.
-    #[test]
-    fn module_aliases_resolve_to_real_modules() {
-        let mut meta =
-            StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA).expect("decode stdlib metadata");
-        let aliases = meta.prelude.module_aliases.clone();
-        if !axle_runtime::RUNTIME_METADATA.is_empty() {
-            if let Ok(rt) = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA) {
-                meta.modules.extend(rt.modules);
-            }
-        }
-        assert!(
-            !aliases.is_empty(),
-            "prelude.module_aliases is empty — the [module_aliases] section \
-             of prelude.toml was not serialised into the metadata"
-        );
-        for (short, real) in &aliases {
-            let exists = meta
-                .modules
-                .iter()
-                .any(|m| m.path == *real || m.path.starts_with(&format!("{}/", real)));
-            assert!(
-                exists,
-                "module alias {:?} → {:?} but no stdlib module matches that path",
-                short, real
-            );
-        }
-    }
-}

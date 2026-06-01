@@ -280,14 +280,6 @@ pub struct PreludeSpec {
     /// e.g. `println(x)` is `Console.println(x)`.
     #[serde(default)]
     pub builtin_classes: HashMap<String, String>,
-    /// Short import-path alias → canonical on-disk module path
-    /// (`"std/math"` → `"std/numeric/math"`). The stdlib keeps a
-    /// thematic folder layout but exposes short paths; the FFI mangling
-    /// keys on the file stem alone, so an alias costs zero ABI churn.
-    /// Configured in `prelude.toml`; sema's `use`-classification expands
-    /// a short path through this map before resolving the module.
-    #[serde(default)]
-    pub module_aliases: HashMap<String, String>,
 }
 
 /// Fully-qualified pointer to a declaration.

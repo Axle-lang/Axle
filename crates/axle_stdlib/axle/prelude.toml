@@ -146,26 +146,6 @@ Random  = "std/numeric/random"
 ProcessBuilder = "std/system/process"
 Process        = "std/system/process"
 
-# Short import aliases — `use std::math;` resolves to the on-disk
-# `std/numeric/math` module. The thematic folder layout stays on disk;
-# these expose a flat short path. The FFI mangling keys on the file
-# stem alone, so an alias changes no symbol — the long
-# `use std::numeric::math;` path keeps working too. Key = short path,
-# value = canonical on-disk module path.
-[module_aliases]
-"std/math"     = "std/numeric/math"
-"std/random"   = "std/numeric/random"
-"std/process"  = "std/system/process"
-"std/env"      = "std/system/env"
-"std/sysinfo"  = "std/system/sysinfo"
-"std/cli"      = "std/system/cli"
-"std/log"      = "std/system/log"
-"std/regex"    = "std/text/regex"
-"std/boxing"   = "std/text/boxing"
-"std/datetime" = "std/time/datetime"
-"std/util"     = "std/core/util"
-"std/path"     = "std/io/path"
-
 [internal]
 "__spawn_task"        = "std/concurrent"
 "__await_future"      = "std/concurrent"
