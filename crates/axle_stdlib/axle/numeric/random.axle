@@ -21,7 +21,6 @@ native fn nextRangeI64(min : i64, max : i64) : i64;
 // explicit `use std::numeric::random::nextI32`. There is a single
 // process-wide stream rather than per-instance RNG state.
 class Random {
-    handle : i64,
 
     native fn seed(s : i64) : void;
     native fn nextI32() : i32;

@@ -173,8 +173,6 @@ fn ceilToInt(x : f64) : i64         { return __libm_ceil(x) as i64; }
 // Same-file class-method → free-fn resolution is exercised here.
 
 class Math {
-    handle : i64,
-
     fn pi() : f64  { return pi(); }
     fn e() : f64   { return e(); }
     fn tau() : f64 { return tau(); }

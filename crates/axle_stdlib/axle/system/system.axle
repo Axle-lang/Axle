@@ -65,7 +65,6 @@ native fn setProperty(key : string, value : string) : void;
 // same FFI helpers as the free functions above. Mirrors
 // `java.lang.System`.
 class System {
-    handle : i64,
 
     native fn now() : i64;
     native fn nanoTime() : i64;
