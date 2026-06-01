@@ -298,6 +298,67 @@ capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
 - `Thread.start(runnable)` + `ThreadPoolExecutor.execute(task)`
   (today UOE because the Runnable callback ABI is missing)
 
+### 3.6 Stdlib-build limitation: cross-module FFI import drops the return type
+
+When a stdlib module compiled by `axle_stdlib/build.rs` does
+`use std::ffi::libc::<m>::<fn>;` and calls an imported `@link_name`
+`native fn`, the call expression types as `void` during the stdlib's
+own build (the imported signature's return type is not propagated).
+A `<imported>(...) as i64` then fails `E0001 invalid cast: cannot cast
+void to i64`; a bare-return use slips through only because void in
+return position is lenient. User-program compilation is unaffected —
+`tests/samples/compile_pass/ffi/libc_full_smoke.axle` imports
+`std::ffi::libc::math::libm_sqrt` and uses its `f64` result in
+arithmetic, and stays green. So the gap is strictly the stdlib
+self-build resolution path.
+
+Consequence (drives the IO migration shape): a stdlib `.axle` module
+that needs libc/libm declares its bindings **inline** as private
+`@link_name("...") native fn __<lib>_<sym>(...)` — the proven pattern
+already used by `numeric/math.axle` (libm) and `runtime/console.axle`
+(libc stdio). The public `ffi/libc/*.axle` modules exist for *user*
+code to import; stdlib modules do not import them cross-module. Until
+the build-time importer propagates return types, do NOT route stdlib
+IO through `use std::ffi::libc::fs` — declare the fs bindings inline in
+the consuming `io/*.axle` module. (Cosmetic libm dedup in
+`numeric/math.axle` is blocked on the same gap and is deliberately not
+pursued.)
+
+### 3.7 Hard blocker: no pure-Axle (body-bearing) stdlib classes
+
+A field-bearing class declared in a stdlib `.axle` module is always
+synthesised, on the user side, as a **native handle class** —
+`hir_builder::stdlib_class::synthesize` line ~130:
+`if !class_export.fields.is_empty() && !is_exception_heap {
+add_stdlib_handle_class(type_id); }`. Consequence: `new C()` lowers to a
+call to the native factory `__axle_stdlib_<module>_C_new` and each
+method to `__axle_stdlib_<module>_C_<m>(handle, …)`. The only field-
+bearing stdlib classes that escape this are the Throwable hierarchy
+(`is_exception_heap`), which get a *synthesised* `(message)` ctor — not
+compiled user bodies.
+
+There is **no path** that compiles a user-written `constructor()` / method
+bodies from a stdlib class into the linked stdlib bitcode under the
+symbols the user side expects. Proven empirically: rewriting
+`text/StringBuilder` as a pure-Axle class (fields + ctor + method bodies)
+compiles (sema + codegen of the module both pass) but the user program
+fails to **link** — `ld.lld: undefined symbol:
+__axle_stdlib_text_StringBuilder_new` — because the user side still emits
+the handle-factory call while the pure-Axle bitcode never defines it.
+(The `vec_generic_unsafe_ptr.axle` sample works only because it is *user*
+code: user classes are regular heap classes; stdlib classes are not.)
+
+This blocks the entire pure-Axle stdlib-class migration — `StringBuilder`,
+and every `io/*` class (`File`, `FileInputStream`, `BufferedReader`,
+`Scanner`, …) is a field-bearing stdlib class. Enabling it requires a
+sema enabler: detect a *regular* stdlib class (real ctor + non-native
+method bodies in the metadata) and synthesise it as a heap class whose
+`new`/method dispatch binds to the regular mangled symbols the stdlib
+bitcode actually emits — soundness-sensitive (ties into the unfinished
+handle/heap-class teardown of §3.2) and a real language feature, not a
+consolidation step. Until it lands, IO stays native; the migration is
+deferred, not abandoned.
+
 ---
 
 ## 4. Stdlib & runtime hardening

@@ -1,0 +1,50 @@
+// libc filesystem syscalls (POSIX). All bindings use `@link_name`
+// to resolve directly against libc — no Rust wrapper. Callers wrap
+// raw-pointer buffer access in `unsafe { }` blocks.
+//
+// Path arguments are Axle `string`, which marshals at the FFI
+// boundary as a NUL-terminated `i8*` (same representation libc
+// expects). Read/write buffers are raw `ptr`.
+//
+// Open/seek flags and access modes are exposed as zero-arg
+// functions (the `std/math::pi()` convention) — Axle has no
+// module-level `const`.
+//
+// Reference: https://man7.org/linux/man-pages/man2/open.2.html
+
+@link_name("open")   native fn libc_open(path : string, flags : i32, mode : i32) : i32;
+@link_name("close")  native fn libc_close(fd : i32) : i32;
+@link_name("read")   native fn libc_read(fd : i32, buf : ptr, n : i64) : i64;
+@link_name("write")  native fn libc_write(fd : i32, buf : ptr, n : i64) : i64;
+@link_name("lseek")  native fn libc_lseek(fd : i32, off : i64, whence : i32) : i64;
+@link_name("unlink") native fn libc_unlink(path : string) : i32;
+@link_name("mkdir")  native fn libc_mkdir(path : string, mode : i32) : i32;
+@link_name("rmdir")  native fn libc_rmdir(path : string) : i32;
+@link_name("rename") native fn libc_rename(old_path : string, new_path : string) : i32;
+@link_name("access") native fn libc_access(path : string, mode : i32) : i32;
+
+// ─── open() flags (Linux / POSIX numeric values) ────────────
+
+fn O_RDONLY() : i32 { return 0; }
+fn O_WRONLY() : i32 { return 1; }
+fn O_RDWR()   : i32 { return 2; }
+fn O_CREAT()  : i32 { return 64; }
+fn O_TRUNC()  : i32 { return 512; }
+fn O_APPEND() : i32 { return 1024; }
+
+// ─── lseek() whence ─────────────────────────────────────────
+
+fn SEEK_SET() : i32 { return 0; }
+fn SEEK_CUR() : i32 { return 1; }
+fn SEEK_END() : i32 { return 2; }
+
+// ─── access() mode bits ─────────────────────────────────────
+
+fn F_OK() : i32 { return 0; }
+fn X_OK() : i32 { return 1; }
+fn W_OK() : i32 { return 2; }
+fn R_OK() : i32 { return 4; }
+
+// ─── default file creation mode 0644 (rw-r--r-- = 420) ──────
+
+fn MODE_0644() : i32 { return 420; }
