@@ -140,12 +140,6 @@ pub const SHARED_FREE: &str = "shared_free";
 pub const MUTEX_LOCK: &str = "mutex_lock";
 pub const MUTEX_UNLOCK: &str = "mutex_unlock";
 
-// Exception runtime. Only the current-exception slot accessors
-// are live — real propagation needs LLVM invoke/landingpad
-// wiring in a follow-up.
-pub const CURRENT_EXCEPTION: &str = "current_exception";
-pub const CLEAR_EXCEPTION: &str = "clear_exception";
-
 // Native-FFI throw bridge. Codegen emits one
 // `axle_register_exception_class(class_name_ptr, class_id)`
 // call in `main`'s prologue for every user-visible class so

@@ -131,8 +131,6 @@ pub const MUTEX_DESTROY: &str = "axle_mutex_destroy";
 // /`axle_current_exception_class_id` feed the dispatch chain;
 // `axle_unhandled_exception` is the terminal abort path called
 // by the codegen epilogue when an exception escapes `main`.
-pub const CURRENT_EXCEPTION: &str = "axle_current_exception";
-pub const CLEAR_EXCEPTION: &str = "axle_clear_exception";
 pub const HAS_EXCEPTION: &str = "axle_has_exception";
 pub const TAKE_EXCEPTION: &str = "axle_take_exception";
 pub const CURRENT_EXCEPTION_CLASS_ID: &str = "axle_current_exception_class_id";

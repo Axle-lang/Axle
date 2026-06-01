@@ -95,17 +95,6 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         },
     ),
     (
-        sym::CURRENT_EXCEPTION,
-        RuntimeAttrSet {
-            nounwind: true,
-            nofree: true,
-            nosync: true,
-            willreturn: true,
-            readonly: true,
-            ..STUB
-        },
-    ),
-    (
         sym::CURRENT_EXCEPTION_CLASS_ID,
         RuntimeAttrSet {
             nounwind: true,
@@ -476,14 +465,10 @@ mod tests {
         }
     }
 
-    /// B-4 : exception-state pollers stamp `readonly`.
+    /// Exception-state pollers stamp `readonly`.
     #[test]
     fn exception_pollers_are_readonly() {
-        for s in &[
-            sym::HAS_EXCEPTION,
-            sym::CURRENT_EXCEPTION,
-            sym::CURRENT_EXCEPTION_CLASS_ID,
-        ] {
+        for s in &[sym::HAS_EXCEPTION, sym::CURRENT_EXCEPTION_CLASS_ID] {
             let entry = CATALOG
                 .iter()
                 .find(|(name, _)| name == s)
