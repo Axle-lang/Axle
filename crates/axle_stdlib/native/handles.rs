@@ -56,8 +56,13 @@ pub fn register<T: Send + Sync + 'static>(value: T) -> i64 {
 
 /// Register `value` wrapped in a `Mutex`, returning its `i64` handle —
 /// the conventional shape for a stdlib class whose methods mutate shared
-/// state (pairs with [`with_locked`] / [`with_mut`]). Collapses the
-/// repeated `register(Mutex::new(state))`.
+/// state. Collapses the repeated `register(Mutex::new(state))`.
+///
+/// The stored type is `Mutex<T>`, NOT `T`: the handle must be read back
+/// through [`with_locked`] / [`with_mut`] (which take the lock). Reading
+/// it with `with::<T, _>` / `with_or_default::<T, _>` would reinterpret
+/// the `Mutex<T>` header as a `T` — immediate UB. Pair `register_locked`
+/// only with the locking accessors.
 pub fn register_locked<T: Send + 'static>(value: T) -> i64 {
     register(parking_lot::Mutex::new(value))
 }

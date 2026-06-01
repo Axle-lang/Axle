@@ -12,9 +12,12 @@ use axle_hir::{HirThrowStmt, HirType, HirTypeDef};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
 // The native-throw message load reads from the exception pointer's base
-// (offset 0). That is correct only while `message` is field 0; tie the
-// load-from-base to the shared constant so a future reorder forces this
-// code to grow a GEP instead of silently loading the wrong field.
+// (a bare load, no GEP). That is correct only while `message` is field 0.
+// Two independent tripwires guard a reorder: this assert fires if the
+// shared field-index constant ever changes, and the runtime's
+// `offset_of!(ExceptionPayload, message) == 0` fires if the field
+// physically moves. Either failure signals this bare load must grow a
+// GEP at the new index.
 const _: () = assert!(EXCEPTION_MESSAGE_FIELD_INDEX == 0);
 
 pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(

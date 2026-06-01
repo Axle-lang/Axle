@@ -32,7 +32,7 @@ fn verbose_enabled() -> bool {
 /// `message` is written into the placeholder's `message` slot — the same
 /// offset a `catch e : X` block's `e.message` GEP reads, since every
 /// exception inherits `message` from `Exception`. When the class is
-/// unknown to the registry the throw uses `u32::MAX`, so the dispatch
+/// unknown to the registry the throw uses `NO_CLASS_ID`, so the dispatch
 /// chain skips every user `catch` and the program terminates via
 /// `axle_unhandled_exception`, surfacing the stderr message.
 ///
