@@ -94,7 +94,14 @@ pub(in crate::hir_builder) fn synthesize(
     let type_id = ctx.program.push_type(HirTypeDef::Class {
         name: class_name.to_string(),
         is_abstract: false,
-        base: None,
+        // Carry the immediate parent's `TypeId` so the whole synthesised
+        // stdlib hierarchy shares one coherent `base` chain: `class_extends`
+        // / `base_chain` reach the root, `subclass_closure` links each
+        // subclass to its ancestors (polymorphic catch — `catch e : Exception`
+        // captures an `IOException`), and `thrown_name_chain` walks past the
+        // immediate type. The flattened `fields` below already hold every
+        // inherited field, so `base` drives RTTI / dispatch only, never layout.
+        base: parent_id,
         interfaces: Vec::new(),
         fields: fields.clone(),
         methods: Vec::new(),

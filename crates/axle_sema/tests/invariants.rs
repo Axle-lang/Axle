@@ -783,6 +783,62 @@ fn tail_call_and_termination_see_clean_terminators() {
     );
 }
 
+/// **Invariant**: a synthesised stdlib exception subclass carries its
+/// immediate parent's `TypeId` in `base`, so the whole hierarchy shares
+/// one coherent `base` chain. This is the structural lock for the
+/// "stdlib classes carry their base link" fix: without it
+/// `synthesize` left `base: None`, `class_extends` saw a flat chain,
+/// `subclass_closure` could not link a subclass to its ancestors, and a
+/// `catch e : IOException` silently failed to capture a
+/// `FileNotFoundException` thrown through a call (plus a spurious E0005).
+///
+/// We trigger synthesis by catching `IOException` (which pulls the
+/// whole `FileNotFoundException → IOException → Exception` chain into
+/// the program), then assert each synthesised throwable with a parent
+/// has `class_base(id).is_some()` and that the chain actually reaches
+/// up (`FileNotFoundException` extends `IOException`).
+#[test]
+fn stdlib_exception_subclass_carries_base_link() {
+    let src = r#"
+        fn raise_fnf() : void throws FileNotFoundException {
+            throw FileNotFoundException("nope");
+        }
+        fn main() : i32 {
+            let a : i32 = 0;
+            try { raise_fnf() } catch e : IOException { a = 1; }
+            return a;
+        }
+    "#;
+    let tokens = tokenize(src).expect("lex");
+    let program = Parser::new(tokens).parse_program().expect("parse");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
+
+    let class_id = |name: &str| {
+        hir.types.iter().find_map(|(id, def)| match def {
+            axle_hir::HirTypeDef::Class { name: n, .. } if n == name => Some(*id),
+            _ => None,
+        })
+    };
+    let fnf = class_id("FileNotFoundException")
+        .expect("FileNotFoundException must be synthesised by the catch");
+    let io = class_id("IOException").expect("IOException must be synthesised");
+
+    // Cross-invariant: every synthesised throwable that has a parent in
+    // the metadata records that parent in `base` — never `None`.
+    assert!(
+        hir.class_base(fnf).is_some(),
+        "FileNotFoundException carries no `base` link — stdlib synthesis \
+         regressed to `base: None`, breaking polymorphic catch dispatch"
+    );
+    // The chain actually links the subclass to its stdlib ancestor.
+    assert!(
+        hir.class_extends(fnf, io),
+        "FileNotFoundException does not extend IOException through its \
+         `base` chain — `subclass_closure` / catch dispatch would be flat"
+    );
+}
+
 /// **Invariant**: `const_fold` fully reduces literal arithmetic trees
 /// to a single `IntLiteral` in one pass — a second hypothetical run
 /// would be a no-op. We can't call the private `fold_program` twice
