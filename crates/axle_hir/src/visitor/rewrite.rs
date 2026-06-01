@@ -177,12 +177,14 @@ mod tests {
     fn lit_values(b: &HirBlock) -> Vec<i64> {
         b.stmts
             .iter()
-            .filter_map(|s| match &s.kind {
-                HirStmtKind::Expression(e) => match e.kind {
-                    HirExprKind::IntLiteral(v) => Some(v),
-                    _ => None,
-                },
-                _ => None,
+            .filter_map(|s| {
+                let HirStmtKind::Expression(e) = &s.kind else {
+                    return None;
+                };
+                let HirExprKind::IntLiteral(v) = e.kind else {
+                    return None;
+                };
+                Some(v)
             })
             .collect()
     }
