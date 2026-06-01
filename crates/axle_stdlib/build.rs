@@ -310,7 +310,16 @@ fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
                 ),
             }
         }
-        if let Some((class, method)) = f.name.split_once('.') {
+        // A non-generic regular class's ctor / dtor is named with the
+        // `::` separator (`StringBuilder::__ctor`, via `naming::ctor_of`);
+        // instance methods use `.` (`StringBuilder.append`). Both mangle
+        // through `mangle_method` so the user side's synthesised extern
+        // (`mangle_method(module, class, "__ctor")`) resolves to this
+        // symbol — without this branch the `::` would survive into the
+        // emitted symbol and never link.
+        if let Some((class, method)) = f.name.split_once("::") {
+            f.name = axle_common::abi::stdlib_symbol::mangle_method(module_path, class, method);
+        } else if let Some((class, method)) = f.name.split_once('.') {
             f.name = axle_common::abi::stdlib_symbol::mangle_method(module_path, class, method);
         } else {
             f.name = axle_common::abi::stdlib_symbol::mangle(module_path, &f.name);

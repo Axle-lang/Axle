@@ -71,24 +71,154 @@ native fn __i64ToString(v : i64) : string;
 native fn __f64ToString(v : f64) : string;
 native fn __boolToString(v : boolean) : string;
 
-// ─── StringBuilder — mutable buffer for incremental concat ──
+// ─── StringBuilder — mutable byte buffer (pure Axle) ────────
 
-// Handle-backed buffer; methods that mutate return the same
-// receiver so call chains (`sb.append("a").append("b")`) stay
-// idiomatic. Char appends are out of scope until the char ABI
-// is wired through the FFI marshaller.
+// libc allocator bindings, declared inline (a stdlib module cannot
+// import another stdlib module's `@link_name` fn — the build-time
+// importer drops the return type, see roadmap §3.6).
+@link_name("malloc")  native fn __sb_malloc(n : i64) : ptr;
+@link_name("realloc") native fn __sb_realloc(p : ptr, n : i64) : ptr;
+@link_name("free")    native fn __sb_free(p : ptr) : void;
+@link_name("memcpy")  native fn __sb_memcpy(dst : ptr, src : ptr, n : i64) : ptr;
+
+// Growable UTF-8 byte buffer. `data` is a libc heap allocation held
+// as an `i64` address (raw, untracked — released by `dispose()`).
+// Mutating methods return `this` so chains (`sb.append("a").reverse()`)
+// stay idiomatic. Typed appends delegate to the same-module
+// `__i64ToString` / `__f64ToString` / `__boolToString` converters;
+// `toString()` materialises an owned `string` via `stringFromBytes`.
 class StringBuilder {
-    handle : i64,
+    data : i64,
+    len  : i64,
+    cap  : i64,
 
-    native fn append(s : string) : StringBuilder;
-    native fn appendChar(c : i32) : StringBuilder;  // c is a Unicode codepoint (i32)
-    native fn appendI32(v : i32) : StringBuilder;
-    native fn appendI64(v : i64) : StringBuilder;
-    native fn appendF64(v : f64) : StringBuilder;
-    native fn appendBool(v : boolean) : StringBuilder;
-    native fn length() : i32;
-    native fn isEmpty() : boolean;
-    native fn toString() : string;
-    native fn clear() : StringBuilder;
-    native fn reverse() : StringBuilder;
+    constructor() {
+        unsafe { this.data = __sb_malloc(16) as i64; }
+        this.len = 0;
+        this.cap = 16;
+    }
+
+    // Grow so `extra` more bytes fit, doubling the capacity.
+    fn _reserve(extra : i64) : void {
+        let need : i64 = this.len + extra;
+        if (need <= this.cap) { return; }
+        let newcap : i64 = this.cap;
+        while (newcap < need) { newcap = newcap * 2; }
+        unsafe { this.data = __sb_realloc(this.data as ptr, newcap) as i64; }
+        this.cap = newcap;
+    }
+
+    fn _pushByte(b : i32) : void {
+        this._reserve(1);
+        unsafe {
+            let p : ptr<i8> = (this.data + this.len) as ptr<i8>;
+            *p = b as i8;
+        }
+        this.len = this.len + 1;
+    }
+
+    fn append(s : string) : StringBuilder {
+        let i : i64 = 0;
+        let b : i32 = s.byteAt(i);
+        while (b >= 0) {
+            this._pushByte(b);
+            i = i + 1;
+            b = s.byteAt(i);
+        }
+        return this;
+    }
+
+    // Append one Unicode codepoint, UTF-8 encoded. Invalid scalar
+    // values (negative, > U+10FFFF, or a surrogate) become U+FFFD,
+    // matching the native `char::from_u32(..).unwrap_or('\u{FFFD}')`.
+    fn appendChar(c : i32) : StringBuilder {
+        let cp : i32 = c;
+        if (cp < 0) { cp = 65533; }
+        if (cp > 1114111) { cp = 65533; }
+        if (cp >= 55296 && cp <= 57343) { cp = 65533; }
+        if (cp < 128) {
+            this._pushByte(cp);
+        } else if (cp < 2048) {
+            this._pushByte(192 | (cp >> 6));
+            this._pushByte(128 | (cp & 63));
+        } else if (cp < 65536) {
+            this._pushByte(224 | (cp >> 12));
+            this._pushByte(128 | ((cp >> 6) & 63));
+            this._pushByte(128 | (cp & 63));
+        } else {
+            this._pushByte(240 | (cp >> 18));
+            this._pushByte(128 | ((cp >> 12) & 63));
+            this._pushByte(128 | ((cp >> 6) & 63));
+            this._pushByte(128 | (cp & 63));
+        }
+        return this;
+    }
+
+    fn appendI32(v : i32) : StringBuilder { return this.append(__i32ToString(v)); }
+    fn appendI64(v : i64) : StringBuilder { return this.append(__i64ToString(v)); }
+    fn appendF64(v : f64) : StringBuilder { return this.append(__f64ToString(v)); }
+    fn appendBool(v : boolean) : StringBuilder { return this.append(__boolToString(v)); }
+
+    // Character (codepoint) count: every byte that is not a UTF-8
+    // continuation byte (`0b10xxxxxx`) starts a new codepoint.
+    fn length() : i32 {
+        let count : i32 = 0;
+        let i : i64 = 0;
+        while (i < this.len) {
+            unsafe {
+                let p : ptr<i8> = (this.data + i) as ptr<i8>;
+                let bb : i32 = (*p) as i32;
+                if ((bb & 192) != 128) { count = count + 1; }
+            }
+            i = i + 1;
+        }
+        return count;
+    }
+
+    fn isEmpty() : boolean { return this.len == 0; }
+
+    fn toString() : string {
+        unsafe { return stringFromBytes(this.data as ptr, this.len); }
+    }
+
+    fn clear() : StringBuilder { this.len = 0; return this; }
+
+    // Reverse by codepoint (not by byte) so multi-byte UTF-8 stays
+    // valid. Walk the source identifying each char's width from its
+    // lead byte, copying whole chars into a scratch buffer back-to-front.
+    fn reverse() : StringBuilder {
+        if (this.len <= 1) { return this; }
+        let tmp : i64 = 0;
+        unsafe { tmp = __sb_malloc(this.len) as i64; }
+        let src : i64 = 0;
+        let dst : i64 = this.len;
+        while (src < this.len) {
+            unsafe {
+                let p : ptr<i8> = (this.data + src) as ptr<i8>;
+                let lead : i32 = (*p) as i32 & 255;
+                let w : i64 = 1;
+                if (lead >= 240) { w = 4; }
+                else if (lead >= 224) { w = 3; }
+                else if (lead >= 192) { w = 2; }
+                else { w = 1; }
+                dst = dst - w;
+                __sb_memcpy((tmp + dst) as ptr, (this.data + src) as ptr, w);
+                src = src + w;
+            }
+        }
+        unsafe {
+            __sb_memcpy(this.data as ptr, tmp as ptr, this.len);
+            __sb_free(tmp as ptr);
+        }
+        return this;
+    }
+
+    // Release the heap buffer. The buffer is raw (`i64`), so it is not
+    // reclaimed by the synthesised destructor — call at end of use.
+    fn dispose() : void {
+        unsafe { __sb_free(this.data as ptr); }
+        this.data = 0;
+        this.len = 0;
+        this.cap = 0;
+    }
 }

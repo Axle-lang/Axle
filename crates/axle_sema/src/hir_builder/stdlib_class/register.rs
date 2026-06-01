@@ -216,6 +216,95 @@ pub(super) fn register_exception_ctor(
     fid
 }
 
+/// Synthesise an **external** constructor for a regular (body-bearing)
+/// stdlib class — one whose ctor + method bodies are compiled into
+/// `stdlib.bc` (not native Rust, not an `i64` handle).
+///
+/// Unlike [`register_exception_ctor`] (which synthesises a real
+/// `this.message = message` body) and [`register_synthetic_ctor`]
+/// (which emits the native `_new` handle stub), this ctor has **no
+/// Axle-side body**: its `name` is the FFI-mangled `__ctor` symbol —
+/// identical to what `rewrite_stdlib_names` (`axle_stdlib/build.rs`)
+/// emits for `Class::__ctor` — and `is_native` makes codegen emit an
+/// extern decl that links to the compiled body in `stdlib.bc`.
+/// `kind = Constructor` so `TypeIndices` registers it as the class
+/// ctor and `lower_alloc`'s `invoke_ctor` calls it with the
+/// struct-pointer `self` prepended (the standard heap-class path).
+pub(super) fn register_external_ctor(
+    ctx: &mut LowerCtx,
+    class_id: TypeId,
+    class_name: &str,
+    module_path: &str,
+    method_idx: u32,
+    ctor_params_meta: &[axle_hir::stdlib_metadata::HirTypeRef],
+    span: Span,
+) -> FunctionId {
+    use axle_hir::{HirBlock, HirFunction, HirFunctionKind};
+    let ffi_symbol = axle_common::abi::symbol_dispatch::mangle_method(
+        module_path,
+        class_name,
+        axle_hir::naming::CTOR_NAME,
+    );
+    let fid = with_saved_fn_counters(ctx, |ctx| {
+        let self_id = ctx.alloc_param_id();
+        // `HeapOwned(User(_))` self lowers to a struct pointer (the
+        // class is not a handle), matching the `self` ABI of the
+        // ctor compiled into `stdlib.bc`.
+        let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
+        let mut params = vec![HirParameter {
+            id: self_id,
+            ty: self_ty,
+            ..HirParameter::self_param(class_id, span)
+        }];
+        for (i, p_ty) in ctor_params_meta.iter().enumerate() {
+            params.push(HirParameter {
+                id: ctx.alloc_param_id(),
+                name: axle_hir::naming::synthetic_arg_name(i),
+                ty: lower_type_ref(ctx, p_ty, span),
+                ownership: axle_ast::OwnershipKind::default(),
+                span,
+                noalias: false,
+                slot_class: axle_hir::SlotClass::default(),
+                abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            });
+        }
+        let hf = HirFunction {
+            id: FunctionId::new(0),
+            name: ffi_symbol.clone(),
+            kind: HirFunctionKind::Constructor {
+                class: class_id,
+                self_param: self_id,
+            },
+            params,
+            return_type: HirType::Unit,
+            body: HirBlock::empty(span),
+            is_native: true,
+            span,
+            ..Default::default()
+        };
+        let fid = ctx.program.push_function(hf);
+        ctx.naming.ids.insert_function(ffi_symbol.clone(), fid);
+        // Register under the canonical `Class::__ctor` key so
+        // `check_ctor_signature` validates `new Class(args)` arity.
+        ctx.naming
+            .ids
+            .insert_function(axle_hir::naming::ctor_of(class_name), fid);
+        fid
+    });
+    ctx.naming
+        .sigs
+        .method_tables
+        .entry(class_id)
+        .or_default()
+        .entry(axle_hir::naming::CTOR_NAME.to_string())
+        .or_default()
+        .push(MethodEntry {
+            method: MethodId::new(method_idx),
+            function: fid,
+        });
+    fid
+}
+
 pub(super) fn register_methods(
     ctx: &mut LowerCtx,
     class_id: TypeId,

@@ -324,40 +324,39 @@ the consuming `io/*.axle` module. (Cosmetic libm dedup in
 `numeric/math.axle` is blocked on the same gap and is deliberately not
 pursued.)
 
-### 3.7 Hard blocker: no pure-Axle (body-bearing) stdlib classes
+### 3.7 Pure-Axle (regular/heap) stdlib classes
 
-A field-bearing class declared in a stdlib `.axle` module is always
-synthesised, on the user side, as a **native handle class** —
-`hir_builder::stdlib_class::synthesize` line ~130:
-`if !class_export.fields.is_empty() && !is_exception_heap {
-add_stdlib_handle_class(type_id); }`. Consequence: `new C()` lowers to a
-call to the native factory `__axle_stdlib_<module>_C_new` and each
-method to `__axle_stdlib_<module>_C_<m>(handle, …)`. The only field-
-bearing stdlib classes that escape this are the Throwable hierarchy
-(`is_exception_heap`), which get a *synthesised* `(message)` ctor — not
-compiled user bodies.
+A field-bearing stdlib class comes in two shapes, decided in
+`hir_builder::stdlib_class::synthesize`:
 
-There is **no path** that compiles a user-written `constructor()` / method
-bodies from a stdlib class into the linked stdlib bitcode under the
-symbols the user side expects. Proven empirically: rewriting
-`text/StringBuilder` as a pure-Axle class (fields + ctor + method bodies)
-compiles (sema + codegen of the module both pass) but the user program
-fails to **link** — `ld.lld: undefined symbol:
-__axle_stdlib_text_StringBuilder_new` — because the user side still emits
-the handle-factory call while the pure-Axle bitcode never defines it.
-(The `vec_generic_unsafe_ptr.axle` sample works only because it is *user*
-code: user classes are regular heap classes; stdlib classes are not.)
+- **Native handle class** — methods are `native fn` (`is_native`). `new C()`
+  lowers to the native factory `__axle_stdlib_<stem>_C_new`, methods to
+  `__axle_stdlib_<stem>_C_<m>(handle, …)`, the instance is an `i64` handle.
+  (Collections, regex, locks, …)
+- **Regular heap class** — at least one method has an Axle body
+  (`is_native == false`, compiled into `stdlib.bc`). Not added to
+  `stdlib_handle_classes`, so the instance is a heap struct pointer; `new C()`
+  runs the standard `lower_alloc` + `invoke_ctor` path, and the ctor is an
+  **extern Constructor** (`register_external_ctor`) bound to the `__ctor`
+  symbol `stdlib.bc` exports. Methods need no special handling —
+  `synthesise_native_fn` already emits the matching mangled extern, which the
+  linker resolves against the compiled body. `StringBuilder`
+  (`axle/text/text.axle`) is the first such class (UTF-8 byte buffer; samples
+  `stringbuilder*.axle` cover basic / typed-append / chaining / UTF-8).
 
-This blocks the entire pure-Axle stdlib-class migration — `StringBuilder`,
-and every `io/*` class (`File`, `FileInputStream`, `BufferedReader`,
-`Scanner`, …) is a field-bearing stdlib class. Enabling it requires a
-sema enabler: detect a *regular* stdlib class (real ctor + non-native
-method bodies in the metadata) and synthesise it as a heap class whose
-`new`/method dispatch binds to the regular mangled symbols the stdlib
-bitcode actually emits — soundness-sensitive (ties into the unfinished
-handle/heap-class teardown of §3.2) and a real language feature, not a
-consolidation step. Until it lands, IO stays native; the migration is
-deferred, not abandoned.
+Two supporting points: (a) `axle_stdlib/build.rs::rewrite_stdlib_names`
+mangles a non-generic `Class::__ctor` (`::` separator) through `mangle_method`
+so the extern symbol matches; (b) `stdlib_class::type_ref::lower_type_ref`
+collapses a doubled `HeapOwned` — a class name already resolves to
+`HeapOwned(User)`, so a metadata `HeapOwned<Class>` return type must not stack
+a second wrapper (else chained calls see `Class**`).
+
+Caveat (teardown): a raw `i64`/`ptr` buffer field is not freed by
+`synth_dtor` (only `T[]`/`HeapShared`), so such a class needs an explicit
+`dispose()`/`close()` — same as the native handle it replaces. Generic
+regular-heap stdlib classes (collections) are not yet wired — the ctor/method
+mangling would need the generic-instance path; non-generic classes
+(`StringBuilder`, the `io/*` classes) are supported.
 
 ---
 
