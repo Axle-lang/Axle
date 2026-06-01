@@ -15,11 +15,13 @@
 @link_name("fread")  native fn __io_fread(buf : ptr, size : i64, count : i64, f : ptr) : i64;
 @link_name("fputs")  native fn __io_fputs(s : string, f : ptr) : i32;
 @link_name("fgetc")  native fn __io_fgetc(f : ptr) : i32;
+@link_name("fputc")  native fn __io_fputc(c : i32, f : ptr) : i32;
 @link_name("fseek")  native fn __io_fseek(f : ptr, off : i64, whence : i32) : i32;
 @link_name("ftell")  native fn __io_ftell(f : ptr) : i64;
 @link_name("remove") native fn __io_remove(path : string) : i32;
-@link_name("malloc") native fn __io_malloc(n : i64) : ptr;
-@link_name("free")   native fn __io_free(p : ptr) : void;
+@link_name("malloc")  native fn __io_malloc(n : i64) : ptr;
+@link_name("realloc") native fn __io_realloc(p : ptr, n : i64) : ptr;
+@link_name("free")    native fn __io_free(p : ptr) : void;
 
 // Materialise an owned `string` from a freshly-read byte buffer.
 // Bound directly to the text module's compiled symbol rather than
@@ -28,6 +30,13 @@
 // `@link_name` extern to the same symbol does.
 @link_name("__axle_stdlib_text_stringFromBytes")
 native fn __io_string_from_bytes(buf : ptr, len : i64) : string;
+// Byte length / raw-byte read of a `string`, bound directly to the
+// text module's compiled symbols (same §3.6 reason) — used by the
+// in-memory ByteArray streams.
+@link_name("strlen")
+native fn __io_strlen(s : string) : i64;
+@link_name("__axle_stdlib_text___stringByteAt")
+native fn __io_byte_at(s : string, i : i64) : i32;
 // Exceptions thrown by the IO classes (explicit imports: the stdlib
 // build does not apply the user prelude, so a constructed-and-thrown
 // exception type must be in scope here).
@@ -91,64 +100,9 @@ class File implements Closeable {
     fn close() : void throws IOException { }
 }
 
-// Buffered text reader. Wraps a `FileInputStream`: the BufferedReader
-// takes ownership of the underlying file handle. The original
-// FileInputStream becomes inert (its `readAll` / `readChunk` will
-// return empty); closing the BufferedReader closes the file.
-//
-// Pattern: `new BufferedReader(new FileInputStream(path))`.
-class BufferedReader implements Closeable {
-    handle : i64,
-
-    constructor(input : FileInputStream) {
-        this.handle = 0;
-    }
-
-    native fn readLine() : string throws IOException;
-
-    native fn readAll() : string throws IOException;
-
-    native fn close() : void throws IOException;
-}
-
-// Buffered text writer. Wraps a `FileOutputStream`: same ownership
-// rule as `BufferedReader` — the writer steals the inner file and
-// flushes / closes it on `close()`.
-class BufferedWriter implements Closeable {
-    handle : i64,
-
-    constructor(output : FileOutputStream) {
-        this.handle = 0;
-    }
-
-    native fn write(content : string) : void throws IOException;
-
-    native fn writeLine(content : string) : void throws IOException;
-
-    native fn flush() : void throws IOException;
-
-    native fn close() : void throws IOException;
-}
-
-// Formatted text writer over a `FileOutputStream`. :
-// `new PrintWriter(new FileOutputStream(path, false))`. For
-// stdout, use `Console.print` / `Console.println` directly —
-// PrintWriter is the file-output sibling of `Console`.
-class PrintWriter implements Closeable {
-    handle : i64,
-
-    constructor(output : FileOutputStream) {
-        this.handle = 0;
-    }
-
-    native fn print(text : string) : void throws IOException;
-
-    native fn println(text : string) : void throws IOException;
-
-    native fn printf(format : string) : void throws IOException;
-
-    native fn close() : void throws IOException;
-}
+// BufferedReader / BufferedWriter / PrintWriter are defined at the end
+// of this file — after FileInputStream / FileOutputStream, whose `file`
+// field they steal at construction.
 
 // ─── Scanner — conventional stdin reader ──────────────────────
 //
@@ -167,68 +121,284 @@ class Scanner implements Closeable {
     native fn close() : void throws IOException;
 }
 
-// ─── FileInputStream / FileOutputStream — byte-oriented file I/O ──
+// ─── FileInputStream / FileOutputStream — byte streams (Java-style) ──
 //
-// String-shaped read/write because Axle's `i8[]` FFI marshalling
-// is not wired. `readAll()` returns the full content as a
-// UTF-8 string (file content is treated as UTF-8 bytes); chunked
-// `readChunk(maxBytes)` is the streaming form. `FileOutputStream`
-// accepts `append: boolean` at construction.
+// Low-level, byte-oriented (like `java.io.InputStream`/`OutputStream`):
+// `read()` returns the next byte 0..255, or -1 at end of stream (an
+// `i32`, not an `i8`, so EOF is distinguishable from byte 0xFF);
+// `write(b)` writes the low 8 bits of `b`. High-level text access is
+// layered on top via `BufferedReader` / `PrintWriter`, and `File`
+// offers the whole-file `readAll`/`writeAll(string)` convenience.
 class FileInputStream implements Closeable {
-    handle : i64,
+    file : i64,   // FILE* held as an integer address; 0 once closed
 
     constructor(path : string) {
-        this.handle = 0;
+        unsafe { this.file = __io_fopen(path, "rb") as i64; }
     }
 
-    native fn readAll() : string throws IOException;
-    native fn readChunk(maxBytes : i32) : string throws IOException;
-    native fn available() : i32;
-    native fn close() : void throws IOException;
+    // Read one byte: 0..255, or -1 at end of stream.
+    fn read() : i32 throws IOException {
+        if (this.file == 0) { return 0 - 1; }
+        return __io_fgetc(this.file as ptr);
+    }
+
+    // Upper bound on bytes readable without blocking — here, the
+    // bytes remaining to EOF.
+    fn available() : i32 {
+        if (this.file == 0) { return 0; }
+        let f : ptr = this.file as ptr;
+        let cur : i64 = __io_ftell(f);
+        __io_fseek(f, 0, 2);            // SEEK_END
+        let end : i64 = __io_ftell(f);
+        __io_fseek(f, cur, 0);          // restore
+        return (end - cur) as i32;
+    }
+
+    fn close() : void throws IOException {
+        if (this.file != 0) {
+            __io_fclose(this.file as ptr);
+            this.file = 0;
+        }
+    }
 }
 
 class FileOutputStream implements Closeable {
-    handle : i64,
+    file : i64,
 
     constructor(path : string, append : boolean) {
-        this.handle = 0;
+        if (append) {
+            unsafe { this.file = __io_fopen(path, "ab") as i64; }
+        } else {
+            unsafe { this.file = __io_fopen(path, "wb") as i64; }
+        }
     }
 
-    native fn write(content : string) : void throws IOException;
-    native fn flush() : void throws IOException;
-    native fn close() : void throws IOException;
+    // Write the low 8 bits of `b` as one byte.
+    fn write(b : i32) : void throws IOException {
+        if (this.file == 0) { throw IOException("FileOutputStream.write: stream closed"); }
+        __io_fputc(b, this.file as ptr);
+    }
+
+    fn flush() : void throws IOException {
+        if (this.file != 0) { __io_fflush(this.file as ptr); }
+    }
+
+    fn close() : void throws IOException {
+        if (this.file != 0) {
+            __io_fclose(this.file as ptr);
+            this.file = 0;
+        }
+    }
 }
 
-// ─── ByteArrayInputStream — in-memory cursor ────────────────
+// ─── ByteArrayInputStream — in-memory cursor (pure Axle) ────
 //
-// Counterpart to `ByteArrayOutputStream`. Built from a `string`
-// (treated as UTF-8 bytes); `read(n)` advances a cursor.
+// Built from a `string` (treated as bytes); `read(n)` advances a
+// byte cursor and materialises the slice. No OS handle.
 class ByteArrayInputStream implements Closeable {
-    handle : i64,
+    content : string,
+    cursor  : i64,
+    len     : i64,
 
     constructor(content : string) {
-        this.handle = 0;
+        this.content = content;
+        this.cursor = 0;
+        this.len = __io_strlen(content);
     }
 
-    native fn read(maxBytes : i32) : string;
-    native fn readAll() : string;
-    native fn available() : i32;
-    native fn reset() : void;
-    native fn close() : void throws IOException;
+    // Read one byte: 0..255, or -1 at end of stream.
+    fn read() : i32 {
+        if (this.cursor >= this.len) { return 0 - 1; }
+        let b : i32 = __io_byte_at(this.content, this.cursor);
+        this.cursor = this.cursor + 1;
+        return b;
+    }
+
+    fn available() : i32 { return (this.len - this.cursor) as i32; }
+
+    fn reset() : void { this.cursor = 0; }
+
+    fn close() : void throws IOException { }
 }
 
-// ─── ByteArrayOutputStream — in-memory byte buffer ──────────
+// ─── ByteArrayOutputStream — in-memory byte buffer (pure Axle) ─
 //
-// Same shape as `ByteArrayOutputStream` but built around
-// `string` (UTF-8 view) rather than raw byte arrays — Axle's
-// `i8[]` ABI is not wired through FFI. Useful for capturing
-// formatted output then materialising it as a string.
+// Growable byte buffer (like `java.io.ByteArrayOutputStream`):
+// `write(b)` appends one byte; `toString()` materialises the bytes
+// as a UTF-8 string.
 class ByteArrayOutputStream implements Closeable {
-    handle : i64,
+    data : i64,
+    len  : i64,
+    cap  : i64,
 
-    native fn write(s : string) : void;
-    native fn size() : i32;
-    native fn reset() : void;
-    native fn toString() : string;
-    native fn close() : void throws IOException;
+    constructor() {
+        unsafe { this.data = __io_malloc(16) as i64; }
+        this.len = 0;
+        this.cap = 16;
+    }
+
+    fn _reserve(extra : i64) : void {
+        let need : i64 = this.len + extra;
+        if (need <= this.cap) { return; }
+        let newcap : i64 = this.cap;
+        while (newcap < need) { newcap = newcap * 2; }
+        unsafe { this.data = __io_realloc(this.data as ptr, newcap) as i64; }
+        this.cap = newcap;
+    }
+
+    // Append the low 8 bits of `b` as one byte.
+    fn write(b : i32) : void {
+        this._reserve(1);
+        unsafe {
+            let p : ptr<i8> = (this.data + this.len) as ptr<i8>;
+            *p = b as i8;
+        }
+        this.len = this.len + 1;
+    }
+
+    fn size() : i32 { return this.len as i32; }
+
+    fn reset() : void { this.len = 0; }
+
+    fn toString() : string {
+        unsafe { return __io_string_from_bytes(this.data as ptr, this.len); }
+    }
+
+    fn close() : void throws IOException { }
+}
+
+// ─── Buffered text reader / writer + PrintWriter (pure Axle) ──
+//
+// Each wraps a file stream and *steals* its `file` handle at
+// construction (the source stream goes inert). Defined here, after
+// FileInputStream / FileOutputStream, so their layout is known.
+
+// Pattern: `new BufferedReader(new FileInputStream(path))`.
+class BufferedReader implements Closeable {
+    file : i64,
+
+    constructor(input : FileInputStream) {
+        this.file = input.file;     // steal the open handle
+        input.file = 0;             // source becomes inert
+    }
+
+    // Read one line (up to but excluding '\n'); "" at EOF. FILE* is
+    // already libc-buffered, so the per-char fgetc loop is cheap.
+    fn readLine() : string throws IOException {
+        if (this.file == 0) { return ""; }
+        let f : ptr = this.file as ptr;
+        let c : i32 = __io_fgetc(f);
+        if (c < 0) { return ""; }
+        let cap : i64 = 64;
+        let buf : ptr = __io_malloc(cap);
+        let n : i64 = 0;
+        while (c >= 0 && c != 10) {          // 10 = '\n'
+            if (n >= cap) {
+                cap = cap * 2;
+                unsafe { buf = __io_realloc(buf, cap); }
+            }
+            unsafe {
+                let p : ptr<i8> = ((buf as i64) + n) as ptr<i8>;
+                *p = c as i8;
+            }
+            n = n + 1;
+            c = __io_fgetc(f);
+        }
+        let s : string = __io_string_from_bytes(buf, n);
+        unsafe { __io_free(buf); }
+        return s;
+    }
+
+    fn readAll() : string throws IOException {
+        if (this.file == 0) { return ""; }
+        let f : ptr = this.file as ptr;
+        let cur : i64 = __io_ftell(f);
+        __io_fseek(f, 0, 2);            // SEEK_END
+        let end : i64 = __io_ftell(f);
+        __io_fseek(f, cur, 0);          // restore
+        let n : i64 = end - cur;
+        if (n <= 0) { return ""; }
+        let buf : ptr = __io_malloc(n);
+        let got : i64 = 0;
+        unsafe { got = __io_fread(buf, 1, n, f); }
+        let s : string = __io_string_from_bytes(buf, got);
+        unsafe { __io_free(buf); }
+        return s;
+    }
+
+    fn close() : void throws IOException {
+        if (this.file != 0) {
+            __io_fclose(this.file as ptr);
+            this.file = 0;
+        }
+    }
+}
+
+class BufferedWriter implements Closeable {
+    file : i64,
+
+    constructor(output : FileOutputStream) {
+        this.file = output.file;
+        output.file = 0;
+    }
+
+    fn write(content : string) : void throws IOException {
+        if (this.file == 0) { throw IOException("BufferedWriter.write: stream closed"); }
+        __io_fputs(content, this.file as ptr);
+    }
+
+    fn writeLine(content : string) : void throws IOException {
+        if (this.file == 0) { throw IOException("BufferedWriter.writeLine: stream closed"); }
+        let f : ptr = this.file as ptr;
+        __io_fputs(content, f);
+        __io_fputs("\n", f);
+    }
+
+    fn flush() : void throws IOException {
+        if (this.file != 0) { __io_fflush(this.file as ptr); }
+    }
+
+    fn close() : void throws IOException {
+        if (this.file != 0) {
+            __io_fflush(this.file as ptr);
+            __io_fclose(this.file as ptr);
+            this.file = 0;
+        }
+    }
+}
+
+class PrintWriter implements Closeable {
+    file : i64,
+
+    constructor(output : FileOutputStream) {
+        this.file = output.file;
+        output.file = 0;
+    }
+
+    fn print(text : string) : void throws IOException {
+        if (this.file == 0) { throw IOException("PrintWriter.print: stream closed"); }
+        __io_fputs(text, this.file as ptr);
+    }
+
+    fn println(text : string) : void throws IOException {
+        if (this.file == 0) { throw IOException("PrintWriter.println: stream closed"); }
+        let f : ptr = this.file as ptr;
+        __io_fputs(text, f);
+        __io_fputs("\n", f);
+    }
+
+    // No varargs: writes the format string verbatim (the file-output
+    // sibling of `Console.print`).
+    fn printf(format : string) : void throws IOException {
+        if (this.file == 0) { throw IOException("PrintWriter.printf: stream closed"); }
+        __io_fputs(format, this.file as ptr);
+    }
+
+    fn close() : void throws IOException {
+        if (this.file != 0) {
+            __io_fflush(this.file as ptr);
+            __io_fclose(this.file as ptr);
+            this.file = 0;
+        }
+    }
 }
