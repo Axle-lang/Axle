@@ -12,10 +12,20 @@ use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::ptr;
 
+use std::sync::OnceLock;
+
 use axle_common::abi::{EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
 
 use super::registry;
 use super::slot::__axle_throw;
+
+/// `true` when `AXLE_VERBOSE` is set. Cached on first throw so the
+/// per-throw path is a single atomic load, not a process-wide
+/// environment-lock acquisition.
+fn verbose_enabled() -> bool {
+    static VERBOSE: OnceLock<bool> = OnceLock::new();
+    *VERBOSE.get_or_init(|| std::env::var_os("AXLE_VERBOSE").is_some())
+}
 
 /// Throw an exception of class `class_name` from native FFI code.
 ///
@@ -56,7 +66,7 @@ pub unsafe extern "C" fn axle_native_throw(
     // throw stays silent (Java/Python shape); the unhandled path still
     // prints unconditionally, so a genuinely-uncaught exception always
     // surfaces.
-    if std::env::var_os("AXLE_VERBOSE").is_some() {
+    if verbose_enabled() {
         let class = if class_name_ptr.is_null() {
             "<unknown>"
         } else {
@@ -158,6 +168,13 @@ const _: () = assert!(std::mem::offset_of!(ExceptionPayload, type_id) == 8);
 const _: () = assert!(std::mem::size_of::<ExceptionPayload>() == 16);
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(std::mem::align_of::<ExceptionPayload>() == 8);
+
+// `type_id` is `i32` but `NO_CLASS_ID` is `u32`. The placeholder seeds
+// `type_id` with `NO_CLASS_ID as i32` and the dispatch reads the slot
+// back as `u32`; pin the round-trip so a future `NO_CLASS_ID` value that
+// didn't survive `u32 -> i32 -> u32` (e.g. a positive id > i32::MAX)
+// fails to compile rather than aliasing a real class id.
+const _: () = assert!(NO_CLASS_ID as i32 as u32 == NO_CLASS_ID);
 
 thread_local! {
     /// Per-thread placeholder for native-thrown exceptions. See the long

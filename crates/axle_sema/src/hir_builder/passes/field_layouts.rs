@@ -71,8 +71,9 @@ fn ensure_layout(
         .as_ref()
         .and_then(as_named)
         .and_then(|n| ctx.naming.ids.lookup_type(n));
-    // A user base must be flattened first; a stdlib base is already in
-    // `field_layouts` from `synthesize_user_class_bases`.
+    // A user base must be flattened first; a stdlib base's layout was
+    // already written by `stdlib_class::synthesize`, which runs for every
+    // referenced stdlib type during the earlier base/import synthesis.
     if let Some(bid) = base_id {
         if let Some(bdecl) = classes.get(&bid) {
             ensure_layout(ctx, bid, bdecl, classes, done, depth + 1);
