@@ -162,7 +162,7 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
                 // global registry lock is held.
                 drop(map);
                 crate::marshal::raise(
-                    axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+                    axle_common::lang::exception_name::ILLEGAL_STATE,
                     "axle_mutex_unlock: unknown mutex key (double-unlock?)",
                 );
                 return;
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
     let tid = axle_thread_id();
     if entry.owner_tid.load(Ordering::Acquire) != tid {
         crate::marshal::raise(
-            axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+            axle_common::lang::exception_name::ILLEGAL_STATE,
             "axle_mutex_unlock: unlock called by non-owner thread",
         );
         return;

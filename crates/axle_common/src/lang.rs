@@ -51,3 +51,24 @@ impl OwnershipKind {
         matches!(self, OwnershipKind::Owned)
     }
 }
+
+/// Fully-qualified names of stdlib-defined exception classes.
+///
+/// The runtime (`axle_runtime`) and the native stdlib shims
+/// (`axle_stdlib/native/*`) raise exceptions by name; centralising the
+/// spellings here — in `axle_common` (L1 shared constants, R-04) rather
+/// than in `axle_hir` (L1 domain) — keeps the Rust side and the
+/// compiler side in lockstep without the runtime/stdlib having to depend
+/// on the HIR crate.
+pub mod exception_name {
+    pub const IO_EXCEPTION: &str = "std/lang::IOException";
+    pub const FILE_NOT_FOUND: &str = "std/lang::FileNotFoundException";
+    pub const PARSE_EXCEPTION: &str = "std/lang::ParseException";
+    pub const INDEX_OUT_OF_BOUNDS: &str = "std/lang::IndexOutOfBoundsException";
+    pub const ILLEGAL_ARGUMENT: &str = "std/lang::IllegalArgumentException";
+    pub const NULL_POINTER: &str = "std/lang::NullPointerException";
+    pub const ARITHMETIC: &str = "std/lang::ArithmeticException";
+    pub const NO_SUCH_ELEMENT: &str = "std/lang::NoSuchElementException";
+    pub const UNSUPPORTED_OPERATION: &str = "std/lang::UnsupportedOperationException";
+    pub const ILLEGAL_STATE: &str = "std/lang::IllegalStateException";
+}

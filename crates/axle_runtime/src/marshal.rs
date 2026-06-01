@@ -70,7 +70,7 @@ impl AxleString {
     pub fn from_rust(s: String) -> Self {
         if s.contains('\0') {
             raise(
-                axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_ARGUMENT,
+                axle_common::lang::exception_name::ILLEGAL_ARGUMENT,
                 "AxleString: interior NUL byte not permitted",
             );
             return Self::empty();
@@ -88,7 +88,7 @@ impl AxleString {
                 // route through `IllegalStateException` until a dedicated
                 // `OutOfMemoryError` class lands in `std/lang`.
                 raise(
-                    axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+                    axle_common::lang::exception_name::ILLEGAL_STATE,
                     "AxleString: out of memory",
                 );
                 return Self {
@@ -200,44 +200,32 @@ impl AxleException {
 
     /// Build a generic `std/io::IOException`.
     pub fn io_exception(msg: &str) -> Self {
-        raise(
-            axle_hir::stdlib_metadata::exception_class_name::IO_EXCEPTION,
-            msg,
-        );
+        raise(axle_common::lang::exception_name::IO_EXCEPTION, msg);
         Self
     }
 
     /// Build a `std/io::ParseException`.
     pub fn parse_exception(msg: &str) -> Self {
-        raise(
-            axle_hir::stdlib_metadata::exception_class_name::PARSE_EXCEPTION,
-            msg,
-        );
+        raise(axle_common::lang::exception_name::PARSE_EXCEPTION, msg);
         Self
     }
 
     /// Build a `std/lang::NoSuchElementException`.
     pub fn no_such_element(msg: &str) -> Self {
-        raise(
-            axle_hir::stdlib_metadata::exception_class_name::NO_SUCH_ELEMENT,
-            msg,
-        );
+        raise(axle_common::lang::exception_name::NO_SUCH_ELEMENT, msg);
         Self
     }
 
     /// Build a `std/lang::IndexOutOfBoundsException`.
     pub fn index_out_of_bounds(msg: &str) -> Self {
-        raise(
-            axle_hir::stdlib_metadata::exception_class_name::INDEX_OUT_OF_BOUNDS,
-            msg,
-        );
+        raise(axle_common::lang::exception_name::INDEX_OUT_OF_BOUNDS, msg);
         Self
     }
 
     /// Build a `std/io::FileNotFoundException` preformatted with the path.
     pub fn file_not_found(path: &str) -> Self {
         raise(
-            axle_hir::stdlib_metadata::exception_class_name::FILE_NOT_FOUND,
+            axle_common::lang::exception_name::FILE_NOT_FOUND,
             &format!("File not found: {}", path),
         );
         Self

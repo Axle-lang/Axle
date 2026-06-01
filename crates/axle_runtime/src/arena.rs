@@ -125,7 +125,7 @@ impl ArenaChunk {
         let ptr = unsafe { alloc(layout) };
         if ptr.is_null() {
             crate::marshal::raise(
-                axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+                axle_common::lang::exception_name::ILLEGAL_STATE,
                 "arena: out of memory allocating chunk",
             );
             return None;
@@ -268,7 +268,7 @@ fn align_up(offset: usize, align: usize) -> usize {
 fn big_alloc(size: usize) -> *mut u8 {
     let Ok(layout) = Layout::from_size_align(size, ALIGN) else {
         crate::marshal::raise(
-            axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+            axle_common::lang::exception_name::ILLEGAL_STATE,
             "arena: invalid big-alloc layout",
         );
         return ptr::null_mut();
@@ -277,7 +277,7 @@ fn big_alloc(size: usize) -> *mut u8 {
     let ptr = unsafe { alloc(layout) };
     if ptr.is_null() {
         crate::marshal::raise(
-            axle_hir::stdlib_metadata::exception_class_name::ILLEGAL_STATE,
+            axle_common::lang::exception_name::ILLEGAL_STATE,
             "arena: out of memory (big alloc)",
         );
         return ptr::null_mut();

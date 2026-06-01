@@ -122,7 +122,7 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
 /// `handle` must be a value previously returned by [`axle_thread_spawn`].
 #[no_mangle]
 pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
-    use axle_hir::stdlib_metadata::exception_class_name;
+    use axle_common::lang::exception_name as exception_class_name;
     let jh = match tasks().lock().remove(&handle) {
         Some(j) => j,
         None => {

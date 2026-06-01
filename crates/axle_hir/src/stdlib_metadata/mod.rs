@@ -25,8 +25,7 @@
 //!   construction.
 //!
 //! Internal split:
-//! - this file: lookups + `empty()` constructor + tests + the
-//!   `exception_class_name` re-export module.
+//! - this file: lookups + `empty()` constructor + tests.
 //! - [`types`][]: every serializable data shape.
 //! - [`defaults`][]: [`StdlibMetadata::with_defaults`].
 
@@ -37,24 +36,6 @@ pub use types::*;
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
-
-/// Fully-qualified names of stdlib-defined exception classes.
-///
-/// Runtime Rust code (`axle_stdlib/native/marshal.rs`) and HIR-level
-/// exception checks both need to agree on the spelling. Centralising
-/// them here keeps the two sides in lockstep.
-pub mod exception_class_name {
-    pub const IO_EXCEPTION: &str = "std/lang::IOException";
-    pub const FILE_NOT_FOUND: &str = "std/lang::FileNotFoundException";
-    pub const PARSE_EXCEPTION: &str = "std/lang::ParseException";
-    pub const INDEX_OUT_OF_BOUNDS: &str = "std/lang::IndexOutOfBoundsException";
-    pub const ILLEGAL_ARGUMENT: &str = "std/lang::IllegalArgumentException";
-    pub const NULL_POINTER: &str = "std/lang::NullPointerException";
-    pub const ARITHMETIC: &str = "std/lang::ArithmeticException";
-    pub const NO_SUCH_ELEMENT: &str = "std/lang::NoSuchElementException";
-    pub const UNSUPPORTED_OPERATION: &str = "std/lang::UnsupportedOperationException";
-    pub const ILLEGAL_STATE: &str = "std/lang::IllegalStateException";
-}
 
 impl StdlibMetadata {
     /// Build an empty metadata blob stamped with the current

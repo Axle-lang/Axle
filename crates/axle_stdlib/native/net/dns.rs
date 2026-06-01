@@ -2,7 +2,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use axle_hir::stdlib_metadata::exception_class_name;
+use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 use std::net::{IpAddr, TcpStream};

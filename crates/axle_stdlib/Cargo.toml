@@ -29,10 +29,9 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 axle_stdlib_macros.workspace = true
 # Runtime-exposed exception class-name constants live in
-# `axle_hir::stdlib_metadata::exception_class_name`; the native
-# FFI shims import them so the Rust side and the compiler-side
-# spellings never drift.
-axle_hir.workspace = true
+# `axle_common::lang::exception_name`; the native FFI shims import
+# them so the Rust side and the compiler-side spellings never drift.
+axle_common.workspace = true
 # `AxleString` / `AxleException` / `raise` live in
 # `axle_runtime::marshal` and are imported directly by every
 # native FFI shim. The runtime owns the ABI (StringStruct, throw

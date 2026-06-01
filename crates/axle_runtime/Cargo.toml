@@ -22,11 +22,8 @@ parking_lot.workspace = true
 # `#[axle_native]` proc-macro for the runtime's lang shims
 # (Object / Throwable / Exception methods).
 axle_stdlib_macros.workspace = true
-# `marshal::AxleException::io_exception` / `file_not_found` use
-# the canonical class-name constants from
-# `axle_hir::stdlib_metadata::exception_class_name`.
-axle_hir.workspace = true
-# Shared ABI constants consumed by both codegen and the runtime —
+# `marshal::AxleException::io_exception` / `file_not_found` plus the
+# shared ABI constants consumed by both codegen and the runtime —
 # `axle_common::abi::{NO_CLASS_ID, EXCEPTION_MESSAGE_FIELD_INDEX}` tie the
 # exception slot/layout to codegen's throw lowering so a drift breaks at
 # compile time. `axle_common` is L1 pure data (no compiler infra), so the

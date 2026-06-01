@@ -102,7 +102,7 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForWithTimeout(
         }
         None => {
             AxleException::raise(
-                axle_hir::stdlib_metadata::exception_class_name::IO_EXCEPTION,
+                axle_common::lang::exception_name::IO_EXCEPTION,
                 &handles::diag::invalid_handle_for("CountDownLatch"),
             );
             false

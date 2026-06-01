@@ -73,7 +73,7 @@ Canonical per-method inventory: [`.claude/audit/api/stdlib.md`](../../.claude/au
 
 ### Exception class names
 
-Constants in `axle_hir::stdlib_metadata::exception_class_name` so Rust and HIR never drift: `IO_EXCEPTION`, `FILE_NOT_FOUND`, `PARSE_EXCEPTION`, `INDEX_OUT_OF_BOUNDS`, `ILLEGAL_ARGUMENT`, `NULL_POINTER`, `ARITHMETIC`, `NO_SUCH_ELEMENT`, `UNSUPPORTED_OPERATION`.
+Constants in `axle_common::lang::exception_name` so Rust and HIR never drift: `IO_EXCEPTION`, `FILE_NOT_FOUND`, `PARSE_EXCEPTION`, `INDEX_OUT_OF_BOUNDS`, `ILLEGAL_ARGUMENT`, `NULL_POINTER`, `ARITHMETIC`, `NO_SUCH_ELEMENT`, `UNSUPPORTED_OPERATION`.
 
 ## Build artefacts
 

@@ -27,7 +27,7 @@
 //!   default-constructed (`handle = 0`) instance fails cleanly
 //!   instead of dereferencing null.
 
-use axle_hir::stdlib_metadata::exception_class_name;
+use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
 
 /// Diagnostic strings for handle failures. Centralised here so
@@ -159,7 +159,7 @@ impl<'a> HandleRaise<'a> {
 /// Run `f` on the stored value. When the handle is null OR `f`
 /// returns `Err`, raise an exception of class
 /// `raise.exception_class` (one of
-/// `axle_hir::stdlib_metadata::exception_class_name::*`) with a
+/// `axle_common::lang::exception_name::*`) with a
 /// descriptive message, then return `default`. The default is
 /// discarded by codegen's post-call exception check, but the
 /// signature requires a value of `R` so the FFI return type stays
