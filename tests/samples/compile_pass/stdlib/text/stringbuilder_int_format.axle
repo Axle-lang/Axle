@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// Pure-Axle StringBuilder integer formatting (direct-to-buffer):
+// zero, positive, negative, i32 width, and i64::MIN (the value that
+// cannot be negated) must all format byte-exactly.
+use std::text::StringBuilder;
+
+fn main() : i32 {
+    let sb : StringBuilder = new StringBuilder();
+    sb.appendI64(0);
+    sb.append("|");
+    sb.appendI64(42);
+    sb.append("|");
+    sb.appendI64(0 - 42);
+    sb.append("|");
+    sb.appendI32(0 - 2147483648);              // i32::MIN
+    sb.append("|");
+    sb.appendI64(9223372036854775807);          // i64::MAX
+    sb.append("|");
+    sb.appendI64(0 - 9223372036854775807 - 1);  // i64::MIN
+
+    let s : string = sb.toString();
+    if (!s.equals("0|42|-42|-2147483648|9223372036854775807|-9223372036854775808")) {
+        return 1;
+    }
+
+    // Chaining + bool/float still work alongside the new int path.
+    let sb2 : StringBuilder = new StringBuilder();
+    sb2.appendBool(true).append(" ").appendI32(7).append(" ").appendBool(false);
+    if (!sb2.toString().equals("true 7 false")) { return 2; }
+
+    sb.dispose();
+    sb2.dispose();
+    return 0;
+}

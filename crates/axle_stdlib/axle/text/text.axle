@@ -164,10 +164,65 @@ class StringBuilder {
         return this;
     }
 
-    fn appendI32(v : i32) : StringBuilder { return this.append(__i32ToString(v)); }
-    fn appendI64(v : i64) : StringBuilder { return this.append(__i64ToString(v)); }
+    // In-place byte reverse of `[lo, hi)` — used to flip the
+    // least-significant-first digit run written by `_writeI64`.
+    fn _reverseRange(lo : i64, hi : i64) : void {
+        let i : i64 = lo;
+        let j : i64 = hi - 1;
+        while (i < j) {
+            unsafe {
+                let pi : ptr<i8> = (this.data + i) as ptr<i8>;
+                let pj : ptr<i8> = (this.data + j) as ptr<i8>;
+                let t : i8 = *pi;
+                *pi = *pj;
+                *pj = t;
+            }
+            i = i + 1;
+            j = j - 1;
+        }
+    }
+
+    // Format a signed 64-bit integer straight into the buffer — no
+    // intermediate `string`, no FFI, no allocation. Digits come out
+    // least-significant-first then get reversed in place. Works for
+    // i64::MIN without overflow: the value is never negated; each
+    // `v % 10` digit (negative for negative `v`) is made positive
+    // before storing, and `v` is divided toward zero.
+    fn _writeI64(v : i64) : void {
+        this._reserve(20);   // max 19 digits + sign
+        if (v == 0) {
+            unsafe { let p : ptr<i8> = (this.data + this.len) as ptr<i8>; *p = 48 as i8; }
+            this.len = this.len + 1;
+            return;
+        }
+        let start : i64 = this.len;
+        let pos : i64 = this.len;
+        let x : i64 = v;
+        while (x != 0) {
+            let d : i64 = x % 10;
+            if (d < 0) { d = 0 - d; }
+            unsafe { let p : ptr<i8> = (this.data + pos) as ptr<i8>; *p = (48 + d) as i8; }
+            pos = pos + 1;
+            x = x / 10;
+        }
+        if (v < 0) {
+            unsafe { let p : ptr<i8> = (this.data + pos) as ptr<i8>; *p = 45 as i8; }   // '-'
+            pos = pos + 1;
+        }
+        this.len = pos;
+        this._reverseRange(start, pos);
+    }
+
+    fn appendI32(v : i32) : StringBuilder { this._writeI64(v as i64); return this; }
+    fn appendI64(v : i64) : StringBuilder { this._writeI64(v); return this; }
+    // Float formatting (shortest round-trip) stays in the optimised
+    // native runtime — reimplementing it in Axle would risk diverging
+    // from IEEE round-trip output.
     fn appendF64(v : f64) : StringBuilder { return this.append(__f64ToString(v)); }
-    fn appendBool(v : boolean) : StringBuilder { return this.append(__boolToString(v)); }
+    fn appendBool(v : boolean) : StringBuilder {
+        if (v) { return this.append("true"); }
+        return this.append("false");
+    }
 
     // Character (codepoint) count: every byte that is not a UTF-8
     // continuation byte (`0b10xxxxxx`) starts a new codepoint.
