@@ -19,9 +19,12 @@
 @link_name("fseek")  native fn __io_fseek(f : ptr, off : i64, whence : i32) : i32;
 @link_name("ftell")  native fn __io_ftell(f : ptr) : i64;
 @link_name("remove") native fn __io_remove(path : string) : i32;
-@link_name("malloc")  native fn __io_malloc(n : i64) : ptr;
-@link_name("realloc") native fn __io_realloc(p : ptr, n : i64) : ptr;
-@link_name("free")    native fn __io_free(p : ptr) : void;
+// Shared libc allocator bindings (single source: std/ffi/libc/mem) —
+// cross-module `use` now resolves at stdlib-build time, so these are
+// no longer re-declared inline per module.
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_realloc;
+use std::ffi::libc::mem::libc_free;
 // Allocation failure is unrecoverable: abort with a message rather than
 // dereferencing / fread-ing through a NULL buffer. Never returns.
 @link_name("axle_panic_msg") native fn __io_oom(msg : string) : void;
@@ -83,13 +86,13 @@ class File implements Closeable {
         let n : i64 = __io_ftell(f);
         __io_fseek(f, 0, 0);            // SEEK_SET
         if (n <= 0) { __io_fclose(f); return ""; }
-        let buf : ptr = __io_malloc(n);
+        let buf : ptr = libc_malloc(n);
         if ((buf as i64) == 0) { __io_fclose(f); __io_oom("File.readAll: out of memory"); }
         let got : i64 = 0;
         unsafe { got = __io_fread(buf, 1, n, f); }
         __io_fclose(f);
         let s : string = __io_string_from_bytes(buf, got);
-        unsafe { __io_free(buf); }
+        unsafe { libc_free(buf); }
         return s;
     }
 
@@ -237,7 +240,7 @@ class ByteArrayOutputStream implements Closeable {
     cap  : i64,
 
     constructor() {
-        unsafe { this.data = __io_malloc(16) as i64; }
+        unsafe { this.data = libc_malloc(16) as i64; }
         if (this.data == 0) { __io_oom("ByteArrayOutputStream: out of memory"); }
         this.len = 0;
         this.cap = 16;
@@ -251,7 +254,7 @@ class ByteArrayOutputStream implements Closeable {
         let newcap : i64 = this.cap;
         if (newcap < 16) { newcap = 16; }
         while (newcap < need) { newcap = newcap * 2; }
-        unsafe { this.data = __io_realloc(this.data as ptr, newcap) as i64; }
+        unsafe { this.data = libc_realloc(this.data as ptr, newcap) as i64; }
         if (this.data == 0) { __io_oom("ByteArrayOutputStream: out of memory"); }
         this.cap = newcap;
     }
@@ -277,7 +280,7 @@ class ByteArrayOutputStream implements Closeable {
     // Release the heap buffer (raw `i64` — not reclaimed by a
     // synthesised destructor). Call at end of use.
     fn dispose() : void {
-        unsafe { __io_free(this.data as ptr); }
+        unsafe { libc_free(this.data as ptr); }
         this.data = 0;
         this.len = 0;
         this.cap = 0;
@@ -309,13 +312,13 @@ class BufferedReader implements Closeable {
         let c : i32 = __io_fgetc(f);
         if (c < 0) { return ""; }
         let cap : i64 = 64;
-        let buf : ptr = __io_malloc(cap);
+        let buf : ptr = libc_malloc(cap);
         if ((buf as i64) == 0) { __io_oom("BufferedReader.readLine: out of memory"); }
         let n : i64 = 0;
         while (c >= 0 && c != 10) {          // 10 = '\n'
             if (n >= cap) {
                 cap = cap * 2;
-                unsafe { buf = __io_realloc(buf, cap); }
+                unsafe { buf = libc_realloc(buf, cap); }
                 if ((buf as i64) == 0) { __io_oom("BufferedReader.readLine: out of memory"); }
             }
             unsafe {
@@ -326,7 +329,7 @@ class BufferedReader implements Closeable {
             c = __io_fgetc(f);
         }
         let s : string = __io_string_from_bytes(buf, n);
-        unsafe { __io_free(buf); }
+        unsafe { libc_free(buf); }
         return s;
     }
 
@@ -339,12 +342,12 @@ class BufferedReader implements Closeable {
         __io_fseek(f, cur, 0);          // restore
         let n : i64 = end - cur;
         if (n <= 0) { return ""; }
-        let buf : ptr = __io_malloc(n);
+        let buf : ptr = libc_malloc(n);
         if ((buf as i64) == 0) { __io_oom("BufferedReader.readAll: out of memory"); }
         let got : i64 = 0;
         unsafe { got = __io_fread(buf, 1, n, f); }
         let s : string = __io_string_from_bytes(buf, got);
-        unsafe { __io_free(buf); }
+        unsafe { libc_free(buf); }
         return s;
     }
 

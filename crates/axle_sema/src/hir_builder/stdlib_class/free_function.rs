@@ -101,7 +101,15 @@ fn push_native_fn(
         let return_type = lower_type_ref(ctx, &export.return_type, span);
         // Preserve the declared `throws` contract — see `resolve_throws_names`.
         let throws = resolve_throws_names(ctx, &export.throws, span);
-        let hf = build_native_hir_function(ffi_symbol, params, return_type, throws, span);
+        let mut hf =
+            build_native_hir_function(ffi_symbol.clone(), params, return_type, throws, span);
+        // `ffi_symbol` is already the callee's FINAL symbol (its owner's
+        // `@link_name`, or the owner-module mangling). Pin it as
+        // `link_name` so that when this synthesised extern is itself
+        // compiled inside a *consuming* stdlib module, `build.rs`'s
+        // `rewrite_stdlib_names` emits it verbatim instead of re-mangling
+        // the name under the consuming module's stem.
+        hf.link_name = Some(ffi_symbol);
         ctx.program.push_function(hf)
     })
 }
