@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// `stringFromBytes(buf, len) : string` — build an owned string by
+// copying raw bytes out of a libc buffer. This is the read-side of the
+// FFI string bridge: the forward side is free (a `string` is already a
+// `char*`, so it passes straight to a `char*`-typed libc binding), and
+// this is how a filled read buffer becomes an owned `string`.
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_memset;
+use std::ffi::libc::mem::libc_free;
+use std::text::stringFromBytes;
+
+fn main() : i32 {
+    unsafe {
+        let buf : ptr = libc_malloc(3);
+        libc_memset(buf, 65, 3); // three 'A' bytes
+        // Copies the bytes — the result owns its allocation, so freeing
+        // `buf` immediately after is safe.
+        let s : string = stringFromBytes(buf, 3);
+        libc_free(buf);
+        if (s.length() != 3) { return 1; }
+        if (s.byteAt(0) != 65) { return 2; }
+        return 0;
+    }
+}

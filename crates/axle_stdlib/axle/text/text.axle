@@ -4,6 +4,16 @@
 // `import std::text` (`text::stringTrim(s)`) or rely on the
 // prelude registration for the most-used helpers.
 
+// ─── Construction from raw bytes ────────────────────────────
+
+// Copy `len` bytes from a raw libc buffer into an owned `string`
+// (UTF-8, lossy). The read-side counterpart to passing a `string`
+// straight to a `char*` libc binding: IO read paths fill a buffer
+// with `libc_read` and turn the bytes into a `string` here. The
+// result owns its allocation, so the source buffer may be freed
+// immediately after.
+native fn stringFromBytes(buf : ptr, len : i64) : string;
+
 // ─── Length, characters, slicing ────────────────────────────
 
 native fn __stringLength(s : string) : i32;
