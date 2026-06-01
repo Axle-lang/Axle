@@ -91,6 +91,24 @@ pub(super) fn clone_method_for_instance(
         )
     };
 
+    // A regular/heap stdlib class (`HashMap`) carries a *dimensionless*
+    // FFI `link_name`, but its body is monomorphised into `stdlib.bc`
+    // under the dim'd symbol — re-mangle so the clone links the right
+    // one (else instantiations collide on `…__ctor` → LLVM `.1`).
+    let new_link_name =
+        template_fn.link_name.as_deref().map(|ln| {
+            match parse_stdlib_method_symbol(ln, template_class_name) {
+                Some((stem, method)) => axle_common::abi::stdlib_symbol::mangle_generic_method(
+                    &stem,
+                    template_class_name,
+                    mono_dims,
+                    &method,
+                )
+                .unwrap_or_else(|_| ln.to_string()),
+                None => ln.to_string(),
+            }
+        });
+
     // Rewrite `User(template_id)` → `User(instance_id)` in the
     // signature — the `self` param's type is `User(template_id)`
     // on the template (synthesised stdlib methods are recorded
@@ -147,6 +165,7 @@ pub(super) fn clone_method_for_instance(
         params: new_params,
         return_type: new_return,
         throws: new_throws,
+        link_name: new_link_name,
         ..template_fn.clone()
     };
 
