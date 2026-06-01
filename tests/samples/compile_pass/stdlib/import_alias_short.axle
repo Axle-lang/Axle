@@ -1,0 +1,11 @@
+// EXPECTED_EXIT: 7
+// Short module-import alias: `use std::math;` resolves to the on-disk
+// `std/numeric/math` module (the folder layout is thematic; the FFI
+// mangling depends only on the file stem, so the short path costs zero
+// ABI churn). The long `use std::numeric::math;` form keeps working too.
+
+use std::math;
+
+fn main() : i32 {
+    return math::maxI32(3, 7);
+}

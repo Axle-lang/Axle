@@ -219,6 +219,27 @@ fn walk_use_classify(
     }
 }
 
+/// Short import paths → their on-disk module path. The stdlib keeps a
+/// thematic folder layout (`numeric/`, `system/`, `text/`, …) on disk —
+/// the FFI mangling depends only on the file *stem*, so a short alias
+/// resolves to the same symbols with zero ABI churn (audit §2.6 / E5).
+/// `use std::math;` and `use std::math::sqrt;` both work; the long
+/// `use std::numeric::math::…;` path keeps working unchanged.
+pub(super) const MODULE_PATH_ALIASES: &[(&str, &str)] = &[
+    ("std/math", "std/numeric/math"),
+    ("std/random", "std/numeric/random"),
+    ("std/process", "std/system/process"),
+    ("std/env", "std/system/env"),
+    ("std/sysinfo", "std/system/sysinfo"),
+    ("std/cli", "std/system/cli"),
+    ("std/log", "std/system/log"),
+    ("std/regex", "std/text/regex"),
+    ("std/boxing", "std/text/boxing"),
+    ("std/datetime", "std/time/datetime"),
+    ("std/util", "std/core/util"),
+    ("std/path", "std/io/path"),
+];
+
 fn classify_leaf(
     prefix: &[String],
     name: &str,
@@ -234,13 +255,20 @@ fn classify_leaf(
         .chain(std::iter::once(name.to_string()))
         .collect();
     let joined = full.join("/");
-    let exact = stdlib.modules.iter().any(|m| m.path == joined);
+    // Expand a short alias (`std/math` → `std/numeric/math`) so the
+    // module form resolves against the real on-disk path.
+    let resolved = MODULE_PATH_ALIASES
+        .iter()
+        .find(|(short, _)| *short == joined)
+        .map(|(_, real)| (*real).to_string());
+    let module_path = resolved.as_deref().unwrap_or(joined.as_str());
+    let exact = stdlib.modules.iter().any(|m| m.path == module_path);
     let prefix_of_some = stdlib
         .modules
         .iter()
-        .any(|m| m.path.starts_with(&format!("{}/", joined)));
+        .any(|m| m.path.starts_with(&format!("{}/", module_path)));
     if exact || prefix_of_some {
-        modules.push((local, joined));
+        modules.push((local, module_path.to_string()));
     } else {
         symbols.push((local, name.to_string()));
     }
