@@ -100,6 +100,40 @@ impl AxleString {
         }
     }
 
+    /// Build an owned `AxleString` directly from a byte slice with a
+    /// single allocation (malloc + memcpy + NUL) — no intermediate
+    /// `String`, no UTF-8 validation. The caller guarantees the bytes
+    /// are valid UTF-8; interior NUL is still rejected (it would
+    /// truncate the C-string view), matching [`from_rust`]. This is
+    /// the fast path for `StringBuilder.toString` and any read that
+    /// has already validated its bytes.
+    pub fn from_bytes(bytes: &[u8]) -> Self {
+        if bytes.contains(&0) {
+            raise(
+                axle_common::lang::exception_name::ILLEGAL_ARGUMENT,
+                "AxleString: interior NUL byte not permitted",
+            );
+            return Self::empty();
+        }
+        // SAFETY: `malloc(len + 1)` gives `len + 1` writable bytes when
+        // non-null; we copy `len` source bytes and write the trailing NUL.
+        unsafe {
+            let raw = libc::malloc(bytes.len() + 1) as *mut c_char;
+            if raw.is_null() {
+                raise(
+                    axle_common::lang::exception_name::ILLEGAL_STATE,
+                    "AxleString: out of memory",
+                );
+                return Self {
+                    ptr: std::ptr::null(),
+                };
+            }
+            std::ptr::copy_nonoverlapping(bytes.as_ptr() as *const c_char, raw, bytes.len());
+            *raw.add(bytes.len()) = 0;
+            Self { ptr: raw }
+        }
+    }
+
     /// Borrowed view of the UTF-8 bytes. Returns `""` on a null
     /// pointer and the replacement codepoint `"\u{FFFD}"` on invalid
     /// UTF-8 so callers can distinguish "empty" from "corrupt".

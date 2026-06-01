@@ -47,7 +47,14 @@ fn __axle_stdlib_text_stringFromBytes(buf: *const u8, len: i64) -> AxleString {
     // above. The bytes are copied into an owned `String`, so no aliasing
     // outlives this call.
     let slice = unsafe { std::slice::from_raw_parts(buf, len as usize) };
-    AxleString::from_rust(String::from_utf8_lossy(slice).into_owned())
+    // Fast path: already-valid UTF-8 (StringBuilder content, ASCII, a
+    // text file) builds the owned string in one allocation. Only
+    // genuinely invalid bytes (a binary read) pay the lossy
+    // re-encoding's extra String allocation.
+    match std::str::from_utf8(slice) {
+        Ok(_) => AxleString::from_bytes(slice),
+        Err(_) => AxleString::from_rust(String::from_utf8_lossy(slice).into_owned()),
+    }
 }
 
 // ─── Length / classification ────────────────────────────────
