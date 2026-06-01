@@ -100,7 +100,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         .context
         .void_type()
         .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
-    let free_fn = cg.declare_runtime_fn(symbol::RAW_FREE, free_fn_ty);
+    let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty);
     cg.mcg.builder.build_call(
         free_fn,
         &[args_ptr.into(), args_struct_size.into()],
@@ -302,7 +302,7 @@ fn box_composite_result<'ctx, 'hir>(
         .size_of()
         .ok_or_else(|| internal_err(msg::SPAWN_RETURN_NO_SIZEOF))?;
     let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
-    let alloc_fn = cg.declare_runtime_fn(symbol::RAW_ALLOC, alloc_fn_ty);
+    let alloc_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_ALLOC, alloc_fn_ty);
     let alloc_site = cg.mcg.builder.build_call(
         alloc_fn,
         &[size_const.into()],

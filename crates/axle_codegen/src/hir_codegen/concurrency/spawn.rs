@@ -67,7 +67,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let spawn_fn_ty = i64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
-    let spawn_fn = cg.declare_runtime_fn(symbol::SPAWN_I64, spawn_fn_ty);
+    let spawn_fn = cg.declare_runtime_fn(symbol::THREAD_SPAWN, spawn_fn_ty);
 
     // Release fence before the runtime call. The Rust-side
     // `axle_spawn_i64` creates an OS thread, and OS thread creation
@@ -243,7 +243,7 @@ fn pack_args<'ctx, 'hir>(
     // and the thunk would `axle_raw_free(ptr, 1)` and corrupt the
     // freelist.
     let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
-    let alloc_fn = cg.declare_runtime_fn(symbol::RAW_ALLOC, alloc_fn_ty);
+    let alloc_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_ALLOC, alloc_fn_ty);
     let alloc_site =
         cg.mcg
             .builder

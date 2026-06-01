@@ -18,8 +18,8 @@
 //!   stdlib-mangled set lives in `stdlib_symbol::*` instead so
 //!   the mod-path → symbol rule has exactly one definition.
 //!
-//! Entries unique to `symbol::*` (CALLOC, SPAWN_I64, AWAIT_I64,
-//! RAW_ALLOC, RAW_FREE, SPAWN_THUNK_PREFIX) are codegen-only
+//! Entries unique to `symbol::*` (CALLOC, THREAD_SPAWN, THREAD_AWAIT,
+//! SPAWN_ARGS_ALLOC, SPAWN_ARGS_FREE, SPAWN_THUNK_PREFIX) are codegen-only
 //! lowering details with no sema-side reference. Entries unique
 //! to `fn_name::*` (`PRINT`, `PRINTLN`, `MAIN`, internal-mangled
 //! `*_INTERNAL`, `ARRAY_INDEX_GET/SET`, `RANGE_EXCLUSIVE/INCLUSIVE`)

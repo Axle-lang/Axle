@@ -412,9 +412,11 @@ pub use crate::refcount::{
 
 // ============ Concurrency ============
 // Real implementations live in `crate::thread`. The
-// `axle_spawn_i64` / `axle_await_i64` symbols are the uniform ABI
+// `axle_thread_spawn` / `axle_thread_await` symbols are the uniform ABI
 // that `hir_codegen::concurrency` lowers to.
-pub use crate::thread::{axle_await_i64, axle_raw_alloc, axle_raw_free, axle_spawn_i64};
+pub use crate::thread::{
+    axle_spawn_args_alloc, axle_spawn_args_free, axle_thread_await, axle_thread_spawn,
+};
 
 // ============ Exception Handling ============
 // `__axle_throw` lives in `crate::exception` (setjmp/longjmp-backed).
