@@ -12,6 +12,8 @@ use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::ptr;
 
+use axle_common::abi::{EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
+
 use super::registry;
 use super::slot::__axle_throw;
 
@@ -32,7 +34,7 @@ pub unsafe extern "C" fn axle_native_throw(
     message_ptr: *const c_char,
 ) {
     let class_id = if class_name_ptr.is_null() {
-        u32::MAX
+        NO_CLASS_ID
     } else {
         match CStr::from_ptr(class_name_ptr).to_str() {
             Ok(name) => registry::id_for_name(name).unwrap_or_else(|| {
@@ -45,9 +47,9 @@ pub unsafe extern "C" fn axle_native_throw(
                      ensure axle_register_exception_class was called for it",
                     short
                 );
-                u32::MAX
+                NO_CLASS_ID
             }),
-            Err(_) => u32::MAX,
+            Err(_) => NO_CLASS_ID,
         }
     };
     // Mirror the diagnostic on stderr only under AXLE_VERBOSE. A caught
@@ -143,6 +145,11 @@ struct ExceptionPayload {
 #[cfg(not(target_pointer_width = "64"))]
 compile_error!("axle_runtime requires a 64-bit (LP64) target");
 
+// `message` is field `EXCEPTION_MESSAGE_FIELD_INDEX` (0) — the single
+// source codegen's native-throw load also ties to. A reorder that moved
+// it would fail this assert here and the matching one in codegen.
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(EXCEPTION_MESSAGE_FIELD_INDEX == 0);
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(std::mem::offset_of!(ExceptionPayload, message) == 0);
 #[cfg(target_pointer_width = "64")]
@@ -158,7 +165,7 @@ thread_local! {
     static PLACEHOLDER: UnsafeCell<ExceptionPayload> = const {
         UnsafeCell::new(ExceptionPayload {
             message: ptr::null(),
-            type_id: -1, // u32::MAX as i32
+            type_id: NO_CLASS_ID as i32, // -1; always overwritten before use
         })
     };
 

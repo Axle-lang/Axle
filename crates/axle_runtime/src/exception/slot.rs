@@ -11,6 +11,8 @@
 use std::cell::Cell;
 use std::ptr::null_mut;
 
+use axle_common::abi::NO_CLASS_ID;
+
 thread_local! {
     /// The exception object most recently passed to `__axle_throw`.
     /// Cleared by `axle_take_exception` once a handler binds it.
@@ -18,8 +20,8 @@ thread_local! {
 
     /// The compile-time class id of the value most recently passed to
     /// `__axle_throw`. Mirrors `static_class_id` in the codegen throw
-    /// lowering. `u32::MAX` means "no class id" (non-class throws).
-    static CURRENT_EXCEPTION_CLASS_ID: Cell<u32> = const { Cell::new(u32::MAX) };
+    /// lowering. `NO_CLASS_ID` means "no class id" (non-class throws).
+    static CURRENT_EXCEPTION_CLASS_ID: Cell<u32> = const { Cell::new(NO_CLASS_ID) };
 }
 
 /// Cheap "is there a pending throw?" check. Called by codegen after
@@ -49,7 +51,7 @@ pub unsafe extern "C" fn axle_take_exception() -> *mut u8 {
         c.set(null_mut());
         v
     });
-    CURRENT_EXCEPTION_CLASS_ID.with(|c| c.set(u32::MAX));
+    CURRENT_EXCEPTION_CLASS_ID.with(|c| c.set(NO_CLASS_ID));
     ptr
 }
 
@@ -58,7 +60,7 @@ pub unsafe extern "C" fn axle_take_exception() -> *mut u8 {
 /// calls `axle_take_exception` on a match.
 ///
 /// # Safety
-/// Reads a thread-local — always safe. Returns `u32::MAX` when no
+/// Reads a thread-local — always safe. Returns `NO_CLASS_ID` when no
 /// exception is active.
 #[no_mangle]
 pub unsafe extern "C" fn axle_current_exception_class_id() -> u32 {
@@ -97,7 +99,7 @@ pub(crate) fn current_class_id() -> u32 {
 #[cfg(test)]
 pub(crate) fn reset() {
     CURRENT_EXCEPTION.with(|c| c.set(null_mut()));
-    CURRENT_EXCEPTION_CLASS_ID.with(|c| c.set(u32::MAX));
+    CURRENT_EXCEPTION_CLASS_ID.with(|c| c.set(NO_CLASS_ID));
 }
 
 #[cfg(test)]
@@ -109,7 +111,7 @@ mod tests {
         unsafe {
             reset();
             assert!(!axle_has_exception());
-            assert_eq!(axle_current_exception_class_id(), u32::MAX);
+            assert_eq!(axle_current_exception_class_id(), NO_CLASS_ID);
         }
     }
 
@@ -137,7 +139,7 @@ mod tests {
             let taken = axle_take_exception();
             assert_eq!(taken as usize, 0xcafe);
             assert!(!axle_has_exception());
-            assert_eq!(axle_current_exception_class_id(), u32::MAX);
+            assert_eq!(axle_current_exception_class_id(), NO_CLASS_ID);
         }
     }
 }

@@ -7,9 +7,15 @@ use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
 use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_common::abi::symbol;
+use axle_common::abi::{symbol, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
 use axle_hir::{HirThrowStmt, HirType, HirTypeDef};
 use inkwell::values::{BasicValueEnum, PointerValue};
+
+// The native-throw message load reads from the exception pointer's base
+// (offset 0). That is correct only while `message` is field 0; tie the
+// load-from-base to the shared constant so a future reorder forces this
+// code to grow a GEP instead of silently loading the wrong field.
+const _: () = assert!(EXCEPTION_MESSAGE_FIELD_INDEX == 0);
 
 pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -55,7 +61,7 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
         let class_const = cg
             .context
             .i32_type()
-            .const_int(class_id.unwrap_or(u32::MAX) as u64, false);
+            .const_int(class_id.unwrap_or(NO_CLASS_ID) as u64, false);
         return scope.store_and_branch(cg, ptr, class_const);
     }
 
@@ -154,7 +160,7 @@ pub(super) fn emit_runtime_stash<'ctx, 'hir>(
     class_id: Option<u32>,
 ) -> Result<(), CodegenError> {
     let i32_ty = cg.context.i32_type();
-    let class_const = i32_ty.const_int(class_id.unwrap_or(u32::MAX) as u64, false);
+    let class_const = i32_ty.const_int(class_id.unwrap_or(NO_CLASS_ID) as u64, false);
     RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
         .arg_ptr(ptr)
         .arg(
