@@ -30,8 +30,10 @@
 use axle_common::lang::exception_name as exception_class_name;
 use axle_runtime::marshal::{AxleException, AxleString};
 
-/// Diagnostic strings for handle failures. Centralised here so
-/// every `native/*.rs` FFI shim raises the same message format.
+/// Diagnostic strings for handle failures — the single source every
+/// `native/*.rs` FFI shim raises through, so the message format never
+/// drifts. (`native::errors` carries only the Rust-internal `AxleError`
+/// typing, no user-facing strings.)
 pub mod diag {
     /// Built when a handle is null / invalid. Pairs `class` to
     /// disambiguate (`"invalid File handle"`, `"invalid Socket
