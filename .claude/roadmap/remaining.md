@@ -298,31 +298,35 @@ capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
 - `Thread.start(runnable)` + `ThreadPoolExecutor.execute(task)`
   (today UOE because the Runnable callback ABI is missing)
 
-### 3.6 Stdlib-build limitation: cross-module FFI import drops the return type
+### 3.6 Cross-module stdlib `use` at build time (RESOLVED) + remaining stem collision
 
-When a stdlib module compiled by `axle_stdlib/build.rs` does
-`use std::ffi::libc::<m>::<fn>;` and calls an imported `@link_name`
-`native fn`, the call expression types as `void` during the stdlib's
-own build (the imported signature's return type is not propagated).
-A `<imported>(...) as i64` then fails `E0001 invalid cast: cannot cast
-void to i64`; a bare-return use slips through only because void in
-return position is lenient. User-program compilation is unaffected —
-`tests/samples/compile_pass/ffi/libc_full_smoke.axle` imports
-`std::ffi::libc::math::libm_sqrt` and uses its `f64` result in
-arithmetic, and stays green. So the gap is strictly the stdlib
-self-build resolution path.
+A stdlib `.axle` module can now `use` another stdlib module's free
+function / `@link_name` binding and have it resolve to a real call at
+the stdlib's own build pass. Two pieces made this work:
 
-Consequence (drives the IO migration shape): a stdlib `.axle` module
-that needs libc/libm declares its bindings **inline** as private
-`@link_name("...") native fn __<lib>_<sym>(...)` — the proven pattern
-already used by `numeric/math.axle` (libm) and `runtime/console.axle`
-(libc stdio). The public `ffi/libc/*.axle` modules exist for *user*
-code to import; stdlib modules do not import them cross-module. Until
-the build-time importer propagates return types, do NOT route stdlib
-IO through `use std::ffi::libc::fs` — declare the fs bindings inline in
-the consuming `io/*.axle` module. (Cosmetic libm dedup in
-`numeric/math.axle` is blocked on the same gap and is deliberately not
-pursued.)
+- `build.rs::prediscover_stdlib_classes` exports each module's **free
+  functions** (not just classes) into the build-time metadata, and no
+  longer skips class-less modules (the `ffi/libc/*` binding modules).
+  `ast_type_to_shallow_ref` handles `ptr` (pervasive in libc sigs).
+- `free_function::push_native_fn` pins the resolved FFI symbol as the
+  synthesised extern's `link_name`, so `rewrite_stdlib_names` emits it
+  verbatim instead of re-mangling under the consuming module's stem.
+
+Payoff: `io.axle` and `text.axle::StringBuilder` `use std/ffi/libc/{fs,
+mem}` and `std/text` instead of re-declaring inline bindings; the
+hardcoded `@link_name("__axle_stdlib_text_*")` cross-module hacks are
+gone. Only runtime symbols (`axle_panic_msg`) and `string`-typed
+`strlen`/`memmove` (signatures mem doesn't expose) stay inline.
+
+**Remaining sub-issue — module-stem collision.** The libm dedup in
+`numeric/math.axle` is still blocked: `ffi/libc/math.axle` and
+`numeric/math.axle` both have stem `math`, and import resolution keys on
+the stem, so `use std::ffi::libc::math::libm_sqrt` from numeric/math
+conflates the two modules and re-declares numeric/math's own `pow`/`sqrt`
+(`E0003 Duplicate declaration`). Fix options: rename the binding module
+(`ffi/libc/math.axle` → `libm.axle`, stem `libm`) and update the user
+import path, or make resolution key on the full module path rather than
+the stem. Until then `numeric/math.axle` keeps its inline `__libm_*`.
 
 ### 3.7 Pure-Axle (regular/heap) stdlib classes
 

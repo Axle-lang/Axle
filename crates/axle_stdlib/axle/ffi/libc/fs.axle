@@ -1,17 +1,19 @@
-// libc filesystem via the ISO C `<stdio.h>` FILE* API — universal
-// across Linux / macOS / Windows. Unlike the POSIX `open` + `O_*`
-// layer (whose flag *values* differ per OS), the stdio layer is
-// standardised: `fopen` takes a portable mode string ("rb"/"wb"/
-// "ab"/"r+b"…) and each platform's libc maps it to its own native
-// open flags internally. `remove` / `rename` are ISO C too.
-//
-// All bindings use `@link_name` to resolve directly against libc —
-// no Rust wrapper. Path / content arguments are Axle `string`
-// (marshalled as a NUL-terminated `i8*`); read buffers are raw `ptr`.
-// Use binary modes ("rb"/"wb"/"ab") for byte-exact I/O — text mode
-// would translate "\n" ↔ "\r\n" on Windows.
-//
-// Reference: https://en.cppreference.com/w/c/io
+/**
+ * libc filesystem via the ISO C `<stdio.h>` FILE* API — universal
+ * across Linux / macOS / Windows. Unlike the POSIX `open` + `O_*`
+ * layer (whose flag *values* differ per OS), the stdio layer is
+ * standardised: `fopen` takes a portable mode string ("rb"/"wb"/
+ * "ab"/"r+b"…) and each platform's libc maps it to its own native
+ * open flags internally. `remove` / `rename` are ISO C too.
+ *
+ * All bindings use `@link_name` to resolve directly against libc —
+ * no Rust wrapper. Path / content arguments are Axle `string`
+ * (marshalled as a NUL-terminated `i8*`); read buffers are raw `ptr`.
+ * Use binary modes ("rb"/"wb"/"ab") for byte-exact I/O — text mode
+ * would translate "\n" ↔ "\r\n" on Windows.
+ *
+ * Reference: https://en.cppreference.com/w/c/io
+ */
 
 @link_name("fopen")  native fn fopen(path : string, mode : string) : ptr;
 @link_name("fclose") native fn fclose(stream : ptr) : i32;
@@ -20,16 +22,21 @@
 @link_name("fwrite") native fn fwrite(buf : ptr, size : i64, count : i64, stream : ptr) : i64;
 @link_name("fputs")  native fn fputs(s : string, stream : ptr) : i32;
 @link_name("fgetc")  native fn fgetc(stream : ptr) : i32;
+@link_name("fputc")  native fn fputc(c : i32, stream : ptr) : i32;
 @link_name("fseek")  native fn fseek(stream : ptr, off : i64, whence : i32) : i32;
 @link_name("ftell")  native fn ftell(stream : ptr) : i64;
 @link_name("feof")   native fn feof(stream : ptr) : i32;
 @link_name("remove") native fn remove(path : string) : i32;
 @link_name("rename") native fn rename(old_path : string, new_path : string) : i32;
 
-// `fseek` origin (ISO C; 0/1/2 on every mainstream libc).
+/**
+ * `fseek` origin (ISO C; 0/1/2 on every mainstream libc).
+ */
 fn SEEK_SET() : i32 { return 0; }
 fn SEEK_CUR() : i32 { return 1; }
 fn SEEK_END() : i32 { return 2; }
 
-// `fgetc` / EOF sentinel.
+/**
+ * `fgetc` / EOF sentinel.
+ */
 fn EOF() : i32 { return 0 - 1; }

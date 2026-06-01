@@ -73,26 +73,25 @@ native fn __boolToString(v : boolean) : string;
 
 // ─── StringBuilder — mutable byte buffer (pure Axle) ────────
 
-// libc allocator bindings, declared inline (a stdlib module cannot
-// import another stdlib module's `@link_name` fn — the build-time
-// importer drops the return type, see roadmap §3.6).
-@link_name("malloc")  native fn __sb_malloc(n : i64) : ptr;
-@link_name("realloc") native fn __sb_realloc(p : ptr, n : i64) : ptr;
-@link_name("free")    native fn __sb_free(p : ptr) : void;
-@link_name("memcpy")  native fn __sb_memcpy(dst : ptr, src : ptr, n : i64) : ptr;
-// `append` copies a whole `string` in bulk: `strlen` for the byte
+// libc allocator bindings — imported from std/ffi/libc/mem
+// (cross-module `use` resolves at stdlib-build time).
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_realloc;
+use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::mem::libc_memcpy;
+// `append` copies a whole `string` in bulk: `__sb_strlen` for the byte
 // count, then one bulk copy straight from the string's `i8*` payload.
 // A `string` argument marshals to its C-string pointer at the FFI
 // boundary (the representation `Console`'s `puts` relies on), so
-// `__sb_copy_str` takes the source as a `string`. It binds `memmove`
-// (a symbol distinct from `__sb_memcpy`'s `memcpy`, so the two FFI
-// decls don't collide). Avoids a per-byte `byteAt` loop (an FFI call
-// + `strlen` each).
+// `__sb_copy_str` takes the source as a `string` (a `memmove` taking a
+// `string` — a niche signature mem doesn't expose, so it stays inline,
+// distinct from `memcpy` so the two FFI decls don't collide). Avoids a
+// per-byte `byteAt` loop (an FFI call + `strlen` each).
 @link_name("strlen")   native fn __sb_strlen(s : string) : i64;
 @link_name("memmove")  native fn __sb_copy_str(dst : ptr, src : string, n : i64) : ptr;
 // Allocation failure is unrecoverable here (the mutating methods are
 // not `throws`): abort with a message rather than dereferencing a NULL
-// buffer. Mirrors the runtime's own OOM handling; never returns.
+// buffer. A runtime symbol, not a stdlib export, so it stays inline.
 @link_name("axle_panic_msg") native fn __sb_oom(msg : string) : void;
 
 // Growable UTF-8 byte buffer. `data` is a libc heap allocation held
@@ -107,7 +106,7 @@ class StringBuilder {
     cap  : i64,
 
     constructor() {
-        unsafe { this.data = __sb_malloc(16) as i64; }
+        unsafe { this.data = libc_malloc(16) as i64; }
         if (this.data == 0) { __sb_oom("StringBuilder: out of memory"); }
         this.len = 0;
         this.cap = 16;
@@ -123,7 +122,7 @@ class StringBuilder {
         let newcap : i64 = this.cap;
         if (newcap < 16) { newcap = 16; }
         while (newcap < need) { newcap = newcap * 2; }
-        unsafe { this.data = __sb_realloc(this.data as ptr, newcap) as i64; }
+        unsafe { this.data = libc_realloc(this.data as ptr, newcap) as i64; }
         if (this.data == 0) { __sb_oom("StringBuilder: out of memory"); }
         this.cap = newcap;
     }
@@ -269,7 +268,7 @@ class StringBuilder {
     fn reverse() : StringBuilder {
         if (this.len <= 1) { return this; }
         let tmp : i64 = 0;
-        unsafe { tmp = __sb_malloc(this.len) as i64; }
+        unsafe { tmp = libc_malloc(this.len) as i64; }
         if (tmp == 0) { __sb_oom("StringBuilder.reverse: out of memory"); }
         let src : i64 = 0;
         let dst : i64 = this.len;
@@ -287,13 +286,13 @@ class StringBuilder {
                 // past the buffer or drive `dst` negative.
                 if (w > this.len - src) { w = this.len - src; }
                 dst = dst - w;
-                __sb_memcpy((tmp + dst) as ptr, (this.data + src) as ptr, w);
+                libc_memcpy((tmp + dst) as ptr, (this.data + src) as ptr, w);
                 src = src + w;
             }
         }
         unsafe {
-            __sb_memcpy(this.data as ptr, tmp as ptr, this.len);
-            __sb_free(tmp as ptr);
+            libc_memcpy(this.data as ptr, tmp as ptr, this.len);
+            libc_free(tmp as ptr);
         }
         return this;
     }
@@ -301,7 +300,7 @@ class StringBuilder {
     // Release the heap buffer. The buffer is raw (`i64`), so it is not
     // reclaimed by the synthesised destructor — call at end of use.
     fn dispose() : void {
-        unsafe { __sb_free(this.data as ptr); }
+        unsafe { libc_free(this.data as ptr); }
         this.data = 0;
         this.len = 0;
         this.cap = 0;

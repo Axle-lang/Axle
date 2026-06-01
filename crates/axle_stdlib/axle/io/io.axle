@@ -5,44 +5,35 @@
 // inside libc), unlike the POSIX `open` + `O_*` layer. `std/console`
 // covers stdin/stdout/stderr; `std/path::Path` covers path utilities.
 //
-// stdio bindings are declared inline (a stdlib module can't import
-// another stdlib module's `@link_name` fn — see roadmap §3.6). Binary
+// libc / libm / text bindings are imported from their owning stdlib
+// modules — cross-module `use` resolves at stdlib-build time. Binary
 // modes ("rb"/"wb"/"ab") keep I/O byte-exact (no CRLF translation).
 
-@link_name("fopen")  native fn __io_fopen(path : string, mode : string) : ptr;
-@link_name("fclose") native fn __io_fclose(f : ptr) : i32;
-@link_name("fflush") native fn __io_fflush(f : ptr) : i32;
-@link_name("fread")  native fn __io_fread(buf : ptr, size : i64, count : i64, f : ptr) : i64;
-@link_name("fputs")  native fn __io_fputs(s : string, f : ptr) : i32;
-@link_name("fgetc")  native fn __io_fgetc(f : ptr) : i32;
-@link_name("fputc")  native fn __io_fputc(c : i32, f : ptr) : i32;
-@link_name("fseek")  native fn __io_fseek(f : ptr, off : i64, whence : i32) : i32;
-@link_name("ftell")  native fn __io_ftell(f : ptr) : i64;
-@link_name("remove") native fn __io_remove(path : string) : i32;
-// Shared libc allocator bindings (single source: std/ffi/libc/mem) —
-// cross-module `use` now resolves at stdlib-build time, so these are
-// no longer re-declared inline per module.
+// stdio (file) — owning module std/ffi/libc/fs.
+use std::ffi::libc::fs::fopen;
+use std::ffi::libc::fs::fclose;
+use std::ffi::libc::fs::fflush;
+use std::ffi::libc::fs::fread;
+use std::ffi::libc::fs::fputs;
+use std::ffi::libc::fs::fgetc;
+use std::ffi::libc::fs::fputc;
+use std::ffi::libc::fs::fseek;
+use std::ffi::libc::fs::ftell;
+use std::ffi::libc::fs::remove;
+// allocator — owning module std/ffi/libc/mem.
 use std::ffi::libc::mem::libc_malloc;
 use std::ffi::libc::mem::libc_realloc;
 use std::ffi::libc::mem::libc_free;
+// owned `string` from a freshly-read byte buffer — owning module std/text.
+use std::text::stringFromBytes;
 // Allocation failure is unrecoverable: abort with a message rather than
-// dereferencing / fread-ing through a NULL buffer. Never returns.
+// dereferencing / fread-ing through a NULL buffer. Never returns. (A
+// runtime symbol, not a stdlib module export, so it stays an inline
+// `@link_name`.)
 @link_name("axle_panic_msg") native fn __io_oom(msg : string) : void;
-
-// Materialise an owned `string` from a freshly-read byte buffer.
-// Bound directly to the text module's compiled symbol rather than
-// `use std::text::stringFromBytes` — a cross-module stdlib import
-// doesn't resolve at stdlib-build time (roadmap §3.6); a local
-// `@link_name` extern to the same symbol does.
-@link_name("__axle_stdlib_text_stringFromBytes")
-native fn __io_string_from_bytes(buf : ptr, len : i64) : string;
-// Byte length / raw-byte read of a `string`, bound directly to the
-// text module's compiled symbols (same §3.6 reason) — used by the
-// in-memory ByteArray streams.
-@link_name("strlen")
-native fn __io_strlen(s : string) : i64;
-@link_name("__axle_stdlib_text___stringByteAt")
-native fn __io_byte_at(s : string, i : i64) : i32;
+// Byte length of a `string` — `strlen` taking a `string` (marshalled
+// to `i8*`); kept inline because mem's `libc_strlen` takes a `ptr`.
+@link_name("strlen") native fn __io_strlen(s : string) : i64;
 // Exceptions thrown by the IO classes (explicit imports: the stdlib
 // build does not apply the user prelude, so a constructed-and-thrown
 // exception type must be in scope here).
@@ -57,50 +48,50 @@ class File implements Closeable {
     }
 
     fn exists() : boolean {
-        let f : ptr = __io_fopen(this.path, "rb");
+        let f : ptr = fopen(this.path, "rb");
         if ((f as i64) == 0) { return false; }
-        __io_fclose(f);
+        fclose(f);
         return true;
     }
 
     fn length() : i64 {
-        let f : ptr = __io_fopen(this.path, "rb");
+        let f : ptr = fopen(this.path, "rb");
         if ((f as i64) == 0) { return 0; }
-        __io_fseek(f, 0, 2);            // SEEK_END
-        let n : i64 = __io_ftell(f);
-        __io_fclose(f);
+        fseek(f, 0, 2);            // SEEK_END
+        let n : i64 = ftell(f);
+        fclose(f);
         if (n < 0) { return 0; }        // non-seekable / ftell error
         return n;
     }
 
     fn delete() : void throws IOException {
-        if (__io_remove(this.path) != 0) {
+        if (remove(this.path) != 0) {
             throw IOException("File.delete: cannot remove file");
         }
     }
 
     fn readAll() : string throws IOException {
-        let f : ptr = __io_fopen(this.path, "rb");
+        let f : ptr = fopen(this.path, "rb");
         if ((f as i64) == 0) { throw FileNotFoundException("File.readAll: file not found"); }
-        __io_fseek(f, 0, 2);            // SEEK_END
-        let n : i64 = __io_ftell(f);
-        __io_fseek(f, 0, 0);            // SEEK_SET
-        if (n <= 0) { __io_fclose(f); return ""; }
+        fseek(f, 0, 2);            // SEEK_END
+        let n : i64 = ftell(f);
+        fseek(f, 0, 0);            // SEEK_SET
+        if (n <= 0) { fclose(f); return ""; }
         let buf : ptr = libc_malloc(n);
-        if ((buf as i64) == 0) { __io_fclose(f); __io_oom("File.readAll: out of memory"); }
+        if ((buf as i64) == 0) { fclose(f); __io_oom("File.readAll: out of memory"); }
         let got : i64 = 0;
-        unsafe { got = __io_fread(buf, 1, n, f); }
-        __io_fclose(f);
-        let s : string = __io_string_from_bytes(buf, got);
+        unsafe { got = fread(buf, 1, n, f); }
+        fclose(f);
+        let s : string = stringFromBytes(buf, got);
         unsafe { libc_free(buf); }
         return s;
     }
 
     fn writeAll(content : string) : void throws IOException {
-        let f : ptr = __io_fopen(this.path, "wb");
+        let f : ptr = fopen(this.path, "wb");
         if ((f as i64) == 0) { throw IOException("File.writeAll: cannot open for writing"); }
-        __io_fputs(content, f);
-        __io_fclose(f);
+        fputs(content, f);
+        fclose(f);
     }
 
     // `File` owns no open handle (it's a path wrapper) — `close()` is
@@ -141,13 +132,13 @@ class FileInputStream implements Closeable {
     file : i64,   // FILE* held as an integer address; 0 once closed
 
     constructor(path : string) {
-        unsafe { this.file = __io_fopen(path, "rb") as i64; }
+        unsafe { this.file = fopen(path, "rb") as i64; }
     }
 
     // Read one byte: 0..255, or -1 at end of stream.
     fn read() : i32 throws IOException {
         if (this.file == 0) { return 0 - 1; }
-        return __io_fgetc(this.file as ptr);
+        return fgetc(this.file as ptr);
     }
 
     // Upper bound on bytes readable without blocking — here, the
@@ -155,16 +146,16 @@ class FileInputStream implements Closeable {
     fn available() : i32 {
         if (this.file == 0) { return 0; }
         let f : ptr = this.file as ptr;
-        let cur : i64 = __io_ftell(f);
-        __io_fseek(f, 0, 2);            // SEEK_END
-        let end : i64 = __io_ftell(f);
-        __io_fseek(f, cur, 0);          // restore
+        let cur : i64 = ftell(f);
+        fseek(f, 0, 2);            // SEEK_END
+        let end : i64 = ftell(f);
+        fseek(f, cur, 0);          // restore
         return (end - cur) as i32;
     }
 
     fn close() : void throws IOException {
         if (this.file != 0) {
-            __io_fclose(this.file as ptr);
+            fclose(this.file as ptr);
             this.file = 0;
         }
     }
@@ -175,25 +166,25 @@ class FileOutputStream implements Closeable {
 
     constructor(path : string, append : boolean) {
         if (append) {
-            unsafe { this.file = __io_fopen(path, "ab") as i64; }
+            unsafe { this.file = fopen(path, "ab") as i64; }
         } else {
-            unsafe { this.file = __io_fopen(path, "wb") as i64; }
+            unsafe { this.file = fopen(path, "wb") as i64; }
         }
     }
 
     // Write the low 8 bits of `b` as one byte.
     fn write(b : i32) : void throws IOException {
         if (this.file == 0) { throw IOException("FileOutputStream.write: stream closed"); }
-        __io_fputc(b, this.file as ptr);
+        fputc(b, this.file as ptr);
     }
 
     fn flush() : void throws IOException {
-        if (this.file != 0) { __io_fflush(this.file as ptr); }
+        if (this.file != 0) { fflush(this.file as ptr); }
     }
 
     fn close() : void throws IOException {
         if (this.file != 0) {
-            __io_fclose(this.file as ptr);
+            fclose(this.file as ptr);
             this.file = 0;
         }
     }
@@ -217,7 +208,7 @@ class ByteArrayInputStream implements Closeable {
     // Read one byte: 0..255, or -1 at end of stream.
     fn read() : i32 {
         if (this.cursor >= this.len) { return 0 - 1; }
-        let b : i32 = __io_byte_at(this.content, this.cursor);
+        let b : i32 = this.content.byteAt(this.cursor);
         this.cursor = this.cursor + 1;
         return b;
     }
@@ -274,7 +265,7 @@ class ByteArrayOutputStream implements Closeable {
     fn reset() : void { this.len = 0; }
 
     fn toString() : string {
-        unsafe { return __io_string_from_bytes(this.data as ptr, this.len); }
+        unsafe { return stringFromBytes(this.data as ptr, this.len); }
     }
 
     // Release the heap buffer (raw `i64` — not reclaimed by a
@@ -309,7 +300,7 @@ class BufferedReader implements Closeable {
     fn readLine() : string throws IOException {
         if (this.file == 0) { return ""; }
         let f : ptr = this.file as ptr;
-        let c : i32 = __io_fgetc(f);
+        let c : i32 = fgetc(f);
         if (c < 0) { return ""; }
         let cap : i64 = 64;
         let buf : ptr = libc_malloc(cap);
@@ -326,9 +317,9 @@ class BufferedReader implements Closeable {
                 *p = c as i8;
             }
             n = n + 1;
-            c = __io_fgetc(f);
+            c = fgetc(f);
         }
-        let s : string = __io_string_from_bytes(buf, n);
+        let s : string = stringFromBytes(buf, n);
         unsafe { libc_free(buf); }
         return s;
     }
@@ -336,24 +327,24 @@ class BufferedReader implements Closeable {
     fn readAll() : string throws IOException {
         if (this.file == 0) { return ""; }
         let f : ptr = this.file as ptr;
-        let cur : i64 = __io_ftell(f);
-        __io_fseek(f, 0, 2);            // SEEK_END
-        let end : i64 = __io_ftell(f);
-        __io_fseek(f, cur, 0);          // restore
+        let cur : i64 = ftell(f);
+        fseek(f, 0, 2);            // SEEK_END
+        let end : i64 = ftell(f);
+        fseek(f, cur, 0);          // restore
         let n : i64 = end - cur;
         if (n <= 0) { return ""; }
         let buf : ptr = libc_malloc(n);
         if ((buf as i64) == 0) { __io_oom("BufferedReader.readAll: out of memory"); }
         let got : i64 = 0;
-        unsafe { got = __io_fread(buf, 1, n, f); }
-        let s : string = __io_string_from_bytes(buf, got);
+        unsafe { got = fread(buf, 1, n, f); }
+        let s : string = stringFromBytes(buf, got);
         unsafe { libc_free(buf); }
         return s;
     }
 
     fn close() : void throws IOException {
         if (this.file != 0) {
-            __io_fclose(this.file as ptr);
+            fclose(this.file as ptr);
             this.file = 0;
         }
     }
@@ -369,24 +360,24 @@ class BufferedWriter implements Closeable {
 
     fn write(content : string) : void throws IOException {
         if (this.file == 0) { throw IOException("BufferedWriter.write: stream closed"); }
-        __io_fputs(content, this.file as ptr);
+        fputs(content, this.file as ptr);
     }
 
     fn writeLine(content : string) : void throws IOException {
         if (this.file == 0) { throw IOException("BufferedWriter.writeLine: stream closed"); }
         let f : ptr = this.file as ptr;
-        __io_fputs(content, f);
-        __io_fputs("\n", f);
+        fputs(content, f);
+        fputs("\n", f);
     }
 
     fn flush() : void throws IOException {
-        if (this.file != 0) { __io_fflush(this.file as ptr); }
+        if (this.file != 0) { fflush(this.file as ptr); }
     }
 
     fn close() : void throws IOException {
         if (this.file != 0) {
-            __io_fflush(this.file as ptr);
-            __io_fclose(this.file as ptr);
+            fflush(this.file as ptr);
+            fclose(this.file as ptr);
             this.file = 0;
         }
     }
@@ -402,27 +393,27 @@ class PrintWriter implements Closeable {
 
     fn print(text : string) : void throws IOException {
         if (this.file == 0) { throw IOException("PrintWriter.print: stream closed"); }
-        __io_fputs(text, this.file as ptr);
+        fputs(text, this.file as ptr);
     }
 
     fn println(text : string) : void throws IOException {
         if (this.file == 0) { throw IOException("PrintWriter.println: stream closed"); }
         let f : ptr = this.file as ptr;
-        __io_fputs(text, f);
-        __io_fputs("\n", f);
+        fputs(text, f);
+        fputs("\n", f);
     }
 
     // No varargs: writes the format string verbatim (the file-output
     // sibling of `Console.print`).
     fn printf(format : string) : void throws IOException {
         if (this.file == 0) { throw IOException("PrintWriter.printf: stream closed"); }
-        __io_fputs(format, this.file as ptr);
+        fputs(format, this.file as ptr);
     }
 
     fn close() : void throws IOException {
         if (this.file != 0) {
-            __io_fflush(this.file as ptr);
-            __io_fclose(this.file as ptr);
+            fflush(this.file as ptr);
+            fclose(this.file as ptr);
             this.file = 0;
         }
     }
