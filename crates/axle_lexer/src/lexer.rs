@@ -300,6 +300,18 @@ mod tests {
     }
 
     #[test]
+    fn test_tokenize_block_comment_multiline() {
+        // Leading `/**`, per-line ` * `, `**/`
+        // closer and an empty `/**/` must all be skipped cleanly.
+        let src = "const /**/ a /**\n * doc line\n * more\n **/ b /** inline **/ c";
+        let tokens = tokenize(src).unwrap();
+        assert_eq!(tokens[0].token, Token::Const);
+        assert_eq!(tokens[1].token, Token::Identifier("a".to_string()));
+        assert_eq!(tokens[2].token, Token::Identifier("b".to_string()));
+        assert_eq!(tokens[3].token, Token::Identifier("c".to_string()));
+    }
+
+    #[test]
     fn test_error_on_invalid_char() {
         let result = tokenize("const x $ 42");
         assert!(result.is_err());
