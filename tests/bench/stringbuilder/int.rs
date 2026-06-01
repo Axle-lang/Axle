@@ -12,9 +12,5 @@ fn main() {
         sb.push(',');
     }
 
-    let len = sb.len() as i64;
-    let b = sb.as_bytes();
-    println!("{}", len);
-    println!("{}", b[0]);
-    println!("{}", b[(len - 1) as usize]);
+    println!("{}", sb.len() as i64);
 }

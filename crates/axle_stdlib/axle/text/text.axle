@@ -187,6 +187,11 @@ class StringBuilder {
 
     fn isEmpty() : boolean { return this.len == 0; }
 
+    // Byte length — O(1) (the buffer fill mark). `length()` counts
+    // UTF-8 codepoints and is O(n); use this when you want the raw
+    // byte count (e.g. `String.length`-style or buffer accounting).
+    fn byteLength() : i64 { return this.len; }
+
     fn toString() : string {
         unsafe { return stringFromBytes(this.data as ptr, this.len); }
     }

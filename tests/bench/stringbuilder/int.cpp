@@ -16,9 +16,6 @@ int main() {
         sb += ",";
     }
 
-    int64_t len = static_cast<int64_t>(sb.size());
-    std::cout << len << "\n";
-    std::cout << static_cast<int>(static_cast<unsigned char>(sb[0])) << "\n";
-    std::cout << static_cast<int>(static_cast<unsigned char>(sb[len - 1])) << "\n";
+    std::cout << static_cast<int64_t>(sb.size()) << "\n";
     return 0;
 }

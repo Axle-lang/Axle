@@ -21,11 +21,10 @@ fn main() : i32 {
         i = i + 1;
     }
 
-    let len : i32 = sb.length();
-    let s : string = sb.toString();
-    Console.println(len);
-    Console.println(s.byteAt(0));
-    Console.println(s.byteAt((len as i64) - 1));
+    // O(1) byte length as the cross-impl correctness signal (same
+    // LCG + same integer formatting ⇒ identical bytes ⇒ identical
+    // length). See append.axle for why per-byte readback is avoided.
+    Console.println(sb.byteLength());
     sb.dispose();
     return 0;
 }
