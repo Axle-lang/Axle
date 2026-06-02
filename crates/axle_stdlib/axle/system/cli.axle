@@ -11,12 +11,16 @@
  * flag at startup.
  */
 
+// ─── Flags ─────────────────────────────────────────────────────
+
 /**
  * True iff the argv contains `--name` or `-name` as a separate
  * token (not as the prefix of a `--name=value` form — for that,
  * use `argParseOption`).
  */
 native fn argParseFlag(name : string) : boolean;
+
+// ─── Options (value-bearing) ───────────────────────────────────
 
 /**
  * Lookup `--name <value>` or `--name=value`. Returns the value
@@ -25,7 +29,14 @@ native fn argParseFlag(name : string) : boolean;
  */
 native fn argParseOption(name : string) : string;
 
+/**
+ * True iff the option `--name` is present (in either the
+ * `--name value` or `--name=value` form), disambiguating a value
+ * of `""` from an absent option.
+ */
 native fn argHasOption(name : string) : boolean;
+
+// ─── Positionals ───────────────────────────────────────────────
 
 /**
  * Index of the first argv token that doesn't start with `-`,

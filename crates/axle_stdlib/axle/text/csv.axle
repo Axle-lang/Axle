@@ -17,9 +17,20 @@
  * supported — feed each row separately via `string.split("\n")`.
  */
 
+// ─── Parsing — index-based field access ───────────────────────
+
+/**
+ * Number of fields in a single CSV row (quoting-aware), so a caller
+ * can loop over them without materialising an array.
+ */
 native fn csvFieldCount(line : string) : i32;
 
+/**
+ * The `index`-th field of a single CSV row, with quoting unwound.
+ */
 native fn csvField(line : string, index : i32) : string throws IndexOutOfBoundsException;
+
+// ─── Building — encode + join ─────────────────────────────────
 
 /**
  * Encode a single field — wraps in `"` and escapes inner `"` as

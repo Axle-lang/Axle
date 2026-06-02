@@ -6,7 +6,7 @@
  * dispatch and inline cleanly at call sites.
  */
 
-// ============ INTERFACES (documentation only) ============
+// ─── Interfaces (documentation only) ──────────────────────────
 
 interface Iterator<T> {
     hasNext() : boolean;
@@ -53,7 +53,7 @@ interface Map<K, V> {
     clear() : void;
 }
 
-// ============ ARRAYLIST ============
+// ─── ArrayList<T> — native dynamic array ──────────────────────
 
 class ArrayList<T> {
     handle : i64,
@@ -69,7 +69,7 @@ class ArrayList<T> {
     native fn clear() : void;
 }
 
-// ============ HASHSET ============
+// ─── HashSet<T> — native hash set ─────────────────────────────
 
 class HashSet<T> {
     handle : i64,
@@ -82,7 +82,7 @@ class HashSet<T> {
     native fn clear() : void;
 }
 
-// ============ HASHMAP ============
+// ─── HashMap<K, V> — pure-Axle SwissTable ─────────────────────
 
 /**
  * `get(K) -> V throws NoSuchElementException` instead of a
@@ -163,6 +163,11 @@ class HashMap<K, V> {
         this.tombstones = 0;
     }
 
+    /**
+     * Insert or overwrite. Grows past the 7/8 load factor first, then
+     * SIMD-probes for an existing key (overwrite) or the first hole
+     * (insert), reclaiming a tombstone slot when one is chosen.
+     */
     fn put(key : K, value : V) : void {
         if (((this.len + this.tombstones) * 8) >= (this.cap * 7)) {
             this.rehashInto(this.cap * 2);
@@ -291,6 +296,10 @@ class HashMap<K, V> {
         // compiler's auto-free transform drops them at scope exit.
     }
 
+    /**
+     * Membership probe — stops on the first empty (the probe chain
+     * cannot continue past it), walking tombstones along the way.
+     */
     fn containsKey(key : K) : boolean {
         let h : i64 = hash_key(key);
         let h2_i : i32 = (h & 127) as i32;
@@ -323,6 +332,11 @@ class HashMap<K, V> {
         return false;
     }
 
+    /**
+     * Throwing lookup — raises `NoSuchElementException` on a miss
+     * (V is non-nullable, so there is no sentinel return). Prefer
+     * `getOrDefault` on hot paths to avoid the exception.
+     */
     fn get(key : K) : V throws NoSuchElementException {
         let h : i64 = hash_key(key);
         let h2_i : i32 = (h & 127) as i32;
@@ -395,6 +409,11 @@ class HashMap<K, V> {
         return defaultValue;
     }
 
+    /**
+     * Delete by key. Marks the slot as a tombstone (0xFE) rather than
+     * empty so existing probe chains through it stay intact; the
+     * tombstone counter feeds the rehash trigger.
+     */
     fn remove(key : K) : boolean {
         let h : i64 = hash_key(key);
         let h2_i : i32 = (h & 127) as i32;
@@ -435,9 +454,7 @@ class HashMap<K, V> {
     }
 }
 
-// ──────────────────────────────────────────────────────────────────
-// HashMap<K,V> factory shims — one per supported (K,V) pair.
-// ──────────────────────────────────────────────────────────────────
+// ─── HashMap<K, V> factory shims — one per supported (K, V) pair ─
 
 /**
  * `HashMap` is pure Axle, so its body must be monomorphised and

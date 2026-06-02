@@ -12,11 +12,15 @@
  * before releases.
  */
 
+// ─── Component extraction ─────────────────────────────────────
+
 native fn versionMajor(v : string) : i32 throws ParseException;
 native fn versionMinor(v : string) : i32 throws ParseException;
 native fn versionPatch(v : string) : i32 throws ParseException;
 native fn versionPrerelease(v : string) : string throws ParseException;     // "" if absent
 native fn versionBuild(v : string) : string throws ParseException;          // "" if absent
+
+// ─── Validation / comparison ──────────────────────────────────
 
 native fn versionIsValid(v : string) : boolean;
 

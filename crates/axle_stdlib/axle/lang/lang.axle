@@ -23,51 +23,75 @@
  * from `Exception` — `e.message` resolves correctly in catch blocks.
  */
 
-// ─── Runtime exceptions (unchecked-style branch).
-//    The checked/unchecked distinction is enforced
-//    structurally here : every type in this branch transitively
-//    extends `RuntimeException`, so a sema rule can match on the
-//    chain ancestor without a separate flag. ─────────────────
+// ─── Runtime exceptions (unchecked branch) ────────────────────
+//
+// The checked/unchecked distinction is enforced structurally: every
+// type in this branch transitively extends `RuntimeException`, so a
+// sema rule can match on the chain ancestor without a separate flag.
 
+/**
+ * Root of the unchecked branch — a programming-error condition the
+ * caller is not forced to declare or catch.
+ */
 exception RuntimeException {}
 
+/** An argument fails the precondition of the called operation. */
 exception IllegalArgumentException extends RuntimeException {}
 
+/** The object is in a state where the requested operation is invalid. */
 exception IllegalStateException extends RuntimeException {}
 
+/** A null reference was dereferenced. */
 exception NullPointerException extends RuntimeException {}
 
+/** An index falls outside the valid range of a sequence. */
 exception IndexOutOfBoundsException extends RuntimeException {}
 
+/** An arithmetic fault, e.g. integer division by zero. */
 exception ArithmeticException extends RuntimeException {}
 
+/** A cast to an incompatible runtime type was attempted. */
 exception ClassCastException extends RuntimeException {}
 
+/** The requested operation is not implemented for this type. */
 exception UnsupportedOperationException extends RuntimeException {}
 
+/** An iteration or lookup found no element to return. */
 exception NoSuchElementException extends RuntimeException {}
 
+/** A collection was mutated while being iterated. */
 exception ConcurrentModificationException extends RuntimeException {}
 
-// ─── Checked exceptions — IO branch and other top-level checked
-//    types. Subclasses of `IOException` form a nested chain, so
-//    `catch e : IOException` catches `FileNotFoundException` /
-//    `EOFException` / etc. through the subclass closure. ───────
+// ─── Checked exceptions ───────────────────────────────────────
+//
+// The IO branch plus the other top-level checked types. Subclasses
+// of `IOException` form a nested chain, so `catch e : IOException`
+// catches `FileNotFoundException` / `EOFException` / etc. through the
+// subclass closure.
 
+/** Root of the I/O failure branch. */
 exception IOException {}
 
+/** The requested file or directory does not exist. */
 exception FileNotFoundException extends IOException {}
 
+/** End of stream reached before the expected data. */
 exception EOFException extends IOException {}
 
+/** A socket-level networking failure. */
 exception SocketException extends IOException {}
 
+/** Establishing a connection to the remote endpoint failed. */
 exception ConnectException extends IOException {}
 
+/** An HTTP request or response was rejected at the protocol level. */
 exception HttpException extends IOException {}
 
+/** A blocking wait was interrupted before it could complete. */
 exception InterruptedException {}
 
+/** A bounded wait expired before the operation finished. */
 exception TimeoutException {}
 
+/** Input could not be parsed into the requested form. */
 exception ParseException {}

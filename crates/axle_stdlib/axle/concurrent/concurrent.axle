@@ -8,6 +8,12 @@
  * `__axle_stdlib_concurrent_<Class>_<m>` native binding.
  */
 
+// ─── Threads ──────────────────────────────────────────────────
+
+/**
+ * A unit of work a `Thread` runs. Implemented by user code; the
+ * runtime invokes `run()` once the thread is scheduled.
+ */
 interface Runnable {
     run() : void;
 }
@@ -47,6 +53,12 @@ class Thread {
     native fn setDaemon(daemon : boolean) : void;
 }
 
+// ─── Locks & conditions ───────────────────────────────────────
+
+/**
+ * Mutual-exclusion lock that the same thread may re-acquire.
+ * Methods take/release explicitly because Axle has no RAII guards.
+ */
 class ReentrantLock {
     handle : i64,
 
@@ -59,6 +71,10 @@ class ReentrantLock {
     native fn isLocked() : boolean;
 }
 
+/**
+ * Wait/notify primitive paired with a lock: a thread blocks in
+ * `waitFor` until another signals the condition.
+ */
 interface Condition {
     waitFor() : void throws InterruptedException;
     waitForMillis(millis : i64) : void throws InterruptedException;
@@ -66,6 +82,12 @@ interface Condition {
     signalAll() : void;
 }
 
+// ─── Channels ─────────────────────────────────────────────────
+
+/**
+ * Thread-safe message queue carrying `i32` values. `send` / `receive`
+ * block; `trySend` / `tryReceive` are the non-blocking variants.
+ */
 interface Channel extends Closeable {
     send(value : i32) : void throws InterruptedException;
     receive() : i32 throws InterruptedException;
@@ -74,6 +96,10 @@ interface Channel extends Closeable {
     close() : void throws IOException;
 }
 
+/**
+ * Channel with no capacity bound — `send` never blocks on a full
+ * queue.
+ */
 class UnboundedChannel implements Channel {
     handle : i64,
 
@@ -88,6 +114,10 @@ class UnboundedChannel implements Channel {
     native fn close() : void throws IOException;
 }
 
+/**
+ * Channel with a fixed `capacity` — `send` blocks once the queue is
+ * full, giving back-pressure to the producer.
+ */
 class BoundedChannel implements Channel {
     handle : i64,
 
@@ -106,10 +136,20 @@ class BoundedChannel implements Channel {
     native fn close() : void throws IOException;
 }
 
+// ─── Executors ────────────────────────────────────────────────
+
+/**
+ * Accepts `Runnable` work for execution on some thread-management
+ * policy decided by the implementation.
+ */
 interface Executor {
     execute(task : Runnable) : void throws UnsupportedOperationException;
 }
 
+/**
+ * Pool of worker threads sized between `core` and `max`, draining a
+ * shared task queue.
+ */
 class ThreadPoolExecutor implements Executor {
     handle : i64,
 
@@ -128,9 +168,8 @@ class ThreadPoolExecutor implements Executor {
     native fn shutdown() : void;
 
     /**
-     * Block until every queued task completes. The
-     * bounded variant
-     * below.
+     * Block until every queued task completes. See the bounded
+     * variant below for a deadline-limited wait.
      */
     native fn waitForTermination() : void throws InterruptedException;
 
@@ -142,6 +181,13 @@ class ThreadPoolExecutor implements Executor {
     native fn waitForTerminationWithTimeout(millis : i64) : boolean throws InterruptedException;
 }
 
+// ─── Atomics ──────────────────────────────────────────────────
+
+/**
+ * 32-bit atomic counter with lock-free get / set / increment /
+ * add. A reader and a writer on different threads observe a single
+ * indivisible transition.
+ */
 class AtomicInteger {
     handle : i64,
 
@@ -202,10 +248,12 @@ class AtomicBoolean {
     native fn compareAndSet(expected : boolean, update : boolean) : boolean;
 }
 
+// ─── Synchronization aids ─────────────────────────────────────
+
 /**
  * `CountDownLatch` — single-shot barrier. Construct with an
- * initial count, `countDown()` decrements, `await()` blocks
- * until the count reaches zero. conventional API.
+ * initial count, `countDown()` decrements, `waitFor()` blocks
+ * until the count reaches zero.
  */
 class CountDownLatch {
     handle : i64,

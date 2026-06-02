@@ -11,14 +11,28 @@
  * WARN = 30, ERROR = 40.
  */
 
+// ─── Level control ─────────────────────────────────────────────
+
+/**
+ * Get / set the process-wide minimum level. A call below the
+ * threshold is dropped before the message is formatted.
+ */
 native fn setLevel(level : i32) : void;
 native fn getLevel() : i32;
 
+// ─── Emitters (one per level) ──────────────────────────────────
+
+/**
+ * Emit `message` at the named level (gated by `setLevel`). Each
+ * prepends the `[timestamp] [LEVEL]` prefix and writes to stderr.
+ */
 native fn trace(message : string) : void;
 native fn debug(message : string) : void;
 native fn info(message : string) : void;
 native fn warn(message : string) : void;
 native fn error(message : string) : void;
+
+// ─── Enablement guard ──────────────────────────────────────────
 
 /**
  * Returns true iff a `level(...)` call would emit. Wrap expensive

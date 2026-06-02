@@ -13,6 +13,8 @@
  * Implemented in pure Axle.
  */
 
+// ─── String byte access (shared with text/text.axle) ─────────
+
 /**
  * `__stringLength` / `__stringByteAt` are defined in `text/text.axle`
  * and exposed here by their canonical FFI symbol via `@link_name`.
@@ -22,6 +24,8 @@ native fn __stringLength(s : string) : i32;
 
 @link_name("__axle_stdlib_text___stringByteAt")
 native fn __stringByteAt(s : string, i : i64) : i32;
+
+// ─── CRC32 — IEEE 802.3 ───────────────────────────────────────
 
 /**
  * IEEE 802.3 CRC32 polynomial, reflected form.
@@ -36,6 +40,7 @@ fn crc32Update(seed : i64, data : string) : i64 {
     let poly : i64 = 3988292384;            // 0xedb88320
     let crc : i64 = (seed ^ mask) & mask;   // !seed in u32
     let length : i32 = __stringLength(data);
+
     for (i of 0..length) {
         let byte : i64 = __stringByteAt(data, i as i64) as i64;
         crc = crc ^ byte;
@@ -47,12 +52,18 @@ fn crc32Update(seed : i64, data : string) : i64 {
             }
         }
     }
+
     return (crc ^ mask) & mask;
 }
 
+/**
+ * Convenience seed-0 entry point: the CRC32 of `data` on its own.
+ */
 fn crc32(data : string) : i64 {
     return crc32Update(0, data);
 }
+
+// ─── Adler-32 — RFC 1950 ──────────────────────────────────────
 
 /**
  * Adler-32 (RFC 1950).
@@ -71,15 +82,20 @@ fn adler32Update(seed : i64, data : string) : i64 {
         a = seed & 65535;
         b = (seed >> 16) & 65535;
     }
+
     let length : i32 = __stringLength(data);
     for (i of 0..length) {
         let byte : i64 = __stringByteAt(data, i as i64) as i64;
         a = (a + byte) % modAdler;
         b = (b + a) % modAdler;
     }
+
     return (b << 16) | a;
 }
 
+/**
+ * Convenience seed-0 entry point: the Adler-32 of `data` on its own.
+ */
 fn adler32(data : string) : i64 {
     return adler32Update(0, data);
 }

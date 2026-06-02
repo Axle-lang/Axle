@@ -9,6 +9,8 @@
  * (codepoint). Implemented in pure Axle, no FFI.
  */
 
+// ─── Classification predicates ────────────────────────────────
+
 fn isAscii(c : i32) : boolean {
     return c >= 0 && c <= 127;
 }
@@ -79,6 +81,8 @@ fn isPunctuation(c : i32) : boolean {
     if (isAlphanumeric(c)) { return false; }
     return true;
 }
+
+// ─── Case folding ─────────────────────────────────────────────
 
 /**
  * Case folding (single ASCII codepoint). Non-ASCII passes through

@@ -14,6 +14,8 @@
  * already enforces validity.
  */
 
+// ─── Content hashes — fast, deterministic mixers ──────────────
+
 /**
  * FNV-1a 64-bit hash. Constants from the RFC draft :
  *   offset = 14695981039346656037 = 0xcbf29ce484222325
@@ -27,12 +29,14 @@ fn fnv1aBytes(s : string) : i64 {
     let h : i64 = -3750763034362895579;   // 0xcbf29ce484222325 as signed i64
     let length : i64 = __string_byte_len(s);
     let i : i64 = 0;
+
     while (i < length) {
         let byte : i64 = __string_byte_at(s, i) as i64;
         h = h ^ byte;
         h = h * 1099511628211;            // 0x100000001b3
         i = i + 1;
     }
+
     return h;
 }
 
@@ -43,11 +47,13 @@ fn djb2Bytes(s : string) : i64 {
     let h : i64 = 5381;
     let length : i64 = __string_byte_len(s);
     let i : i64 = 0;
+
     while (i < length) {
         let byte : i64 = __string_byte_at(s, i) as i64;
         h = h * 33 + byte;
         i = i + 1;
     }
+
     return h;
 }
 
@@ -58,6 +64,8 @@ fn djb2Bytes(s : string) : i64 {
 fn hashCombine(a : i64, b : i64) : i64 {
     return a ^ (b + 2654435769 + (a << 6) + (a >> 2));
 }
+
+// ─── Seeded backend — HashDoS-safe table hashing ──────────────
 
 /**
  * SwissTable's `HashMap<string, V>` hash backend — FNV-1a mixed
@@ -72,14 +80,18 @@ fn hashStringSeeded(s : string, seed : i64) : i64 {
     let h : i64 = -3750763034362895579 ^ seed;
     let length : i64 = __string_byte_len(s);
     let i : i64 = 0;
+
     while (i < length) {
         let byte : i64 = __string_byte_at(s, i) as i64;
         h = h ^ byte;
         h = h * 1099511628211;
         i = i + 1;
     }
+
     return h;
 }
+
+// ─── Public entry points — seed-0 deterministic digests ───────
 
 /**
  * Deterministic public hash entry-points. `hashString(s)` is the

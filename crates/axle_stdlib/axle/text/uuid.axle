@@ -8,7 +8,12 @@
  * string for a log line / cache key".
  */
 
+// ─── Generation ───────────────────────────────────────────────
+
 native fn uuidV4() : string;            // canonical 36-char form
 native fn uuidV4Hex() : string;         // 32-char form, no dashes
+
+// ─── Validation / normalization ───────────────────────────────
+
 native fn uuidIsValid(s : string) : boolean;
 native fn uuidNormalize(s : string) : string throws ParseException;  // strip dashes, lowercase

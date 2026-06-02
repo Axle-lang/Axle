@@ -7,6 +7,13 @@
  * classification) live in `std/dns` as free functions.
  */
 
+// ─── Socket / ServerSocket — TCP endpoints ─────────────────
+
+/**
+ * A client-side TCP connection. The ctor records host + port; the
+ * actual three-way handshake happens on `connect()`. I/O streams are
+ * surfaced as integer handles into the runtime's stream registry.
+ */
 class Socket implements Closeable {
     handle : i64,
 
@@ -15,20 +22,21 @@ class Socket implements Closeable {
     }
 
     native fn connect() : void throws IOException;
-
     native fn getInputStream() : i32 throws IOException;
-
     native fn getOutputStream() : i32 throws IOException;
 
     native fn isConnected() : boolean;
-
     native fn getInetAddress() : string;
-
     native fn getPort() : i32;
 
     native fn close() : void throws IOException;
 }
 
+/**
+ * A listening TCP socket. `bind()` claims the port, then each
+ * `accept()` blocks until an inbound connection arrives and returns it
+ * as a connected `Socket`.
+ */
 class ServerSocket implements Closeable {
     handle : i64,
 
@@ -37,23 +45,25 @@ class ServerSocket implements Closeable {
     }
 
     native fn bind() : void throws IOException;
-
     native fn accept() : Socket throws IOException;
-
     native fn getLocalPort() : i32;
 
     native fn close() : void throws IOException;
 }
 
+// ─── HttpClient — request helpers over HTTP ────────────────
+
+/**
+ * Convenience verbs (`get` / `post` / `put` / `delete`) for the common
+ * single-shot request, plus `send` for fully-customised requests built
+ * through `HttpRequest`.
+ */
 class HttpClient {
     handle : i64,
 
     native fn get(url : string) : string throws IOException;
-
     native fn post(url : string, body : string) : string throws IOException;
-
     native fn put(url : string, body : string) : string throws IOException;
-
     native fn delete(url : string) : string throws IOException;
 
     /**
@@ -118,6 +128,7 @@ class InetAddress {
 
     native fn getHostName() : string;
     native fn getHostAddress() : string;
+
     /**
      * Non-throwing for the same codegen reason — false on
      * unreachable or invalid handle.

@@ -15,8 +15,10 @@
 class Path {
     handle : i64,
 
-    // ─── Construction (static-style — sema dispatches
-    //    `Path.method(...)` as `(new Path()).method(...)`) ────
+    // ─── Construction ─────────────────────────────────────────
+    //
+    // Static-style: sema dispatches `Path.method(...)` as
+    // `(new Path()).method(...)`.
 
     /**
      * Build a `Path` from a raw string literal — the canonical
@@ -35,8 +37,10 @@ class Path {
      */
     native fn exe() : Path;
 
-    // ─── Navigation — each method returns a new `Path`. The
-    //    receiver is unchanged. ─────────────────────────────
+    // ─── Navigation ───────────────────────────────────────────
+    //
+    // Each method returns a new `Path`; the receiver is unchanged.
+
     native fn parent() : Path;
     native fn join(part : string) : Path;
     native fn fileName() : string;
@@ -51,17 +55,23 @@ class Path {
      */
     native fn toString() : string;
 
-    // ─── Predicates — silent-false on invalid handle (
-    //    silent-false predicate). I/O methods below throw. ────
+    // ─── Predicates ───────────────────────────────────────────
+    //
+    // Silent-false on an invalid handle; the I/O methods below throw.
+
     native fn exists() : boolean;
     native fn isFile() : boolean;
     native fn isDirectory() : boolean;
 
-    // ─── Metadata ────────────────────────────────────────────
+    // ─── Metadata ─────────────────────────────────────────────
+
     native fn size() : i64 throws IOException;
     native fn lastModified() : i64 throws IOException;
 
-    // ─── I/O — operate on the path the handle points at. ────
+    // ─── I/O ──────────────────────────────────────────────────
+    //
+    // Operate on the path the handle points at.
+
     native fn readText() : string throws IOException;
     native fn writeText(content : string) : void throws IOException;
     native fn appendText(content : string) : void throws IOException;

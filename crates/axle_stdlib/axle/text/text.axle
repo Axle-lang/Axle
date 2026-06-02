@@ -176,13 +176,15 @@ class StringBuilder {
     }
 
     fn append(s : string) : StringBuilder {
-        let n : i64 = __sb_strlen(s);
-        if (n <= 0) { return this; }
-        this._reserve(n);
+        let srcLen : i64 = __sb_strlen(s);
+        if (srcLen <= 0) { return this; }
+
+        this._reserve(srcLen);
         unsafe {
-            __sb_copy_str((this.data + this.len) as ptr, s, n);
+            __sb_copy_str((this.data + this.len) as ptr, s, srcLen);
         }
-        this.len = this.len + n;
+
+        this.len = this.len + srcLen;
         return this;
     }
 
@@ -249,6 +251,7 @@ class StringBuilder {
             this.len = this.len + 1;
             return;
         }
+
         let start : i64 = this.len;
         let pos : i64 = this.len;
         let remaining : i64 = v;
@@ -259,10 +262,12 @@ class StringBuilder {
             pos = pos + 1;
             remaining = remaining / 10;
         }
+
         if (v < 0) {
             unsafe { let p : ptr<i8> = (this.data + pos) as ptr<i8>; *p = 45 as i8; }   // '-'
             pos = pos + 1;
         }
+
         this.len = pos;
         this._reverseRange(start, pos);
     }
@@ -290,6 +295,7 @@ class StringBuilder {
     fn length() : i32 {
         let count : i32 = 0;
         let i : i64 = 0;
+
         while (i < this.len) {
             unsafe {
                 let p : ptr<i8> = (this.data + i) as ptr<i8>;
@@ -298,6 +304,7 @@ class StringBuilder {
             }
             i = i + 1;
         }
+
         return count;
     }
 
@@ -323,9 +330,11 @@ class StringBuilder {
      */
     fn reverse() : StringBuilder {
         if (this.len <= 1) { return this; }
+
         let scratch : i64 = 0;
         unsafe { scratch = libc_malloc(this.len) as i64; }
         if (scratch == 0) { __sb_oom("StringBuilder.reverse: out of memory"); }
+
         let src : i64 = 0;
         let dst : i64 = this.len;
         while (src < this.len) {
@@ -346,6 +355,7 @@ class StringBuilder {
                 src = src + width;
             }
         }
+
         unsafe {
             libc_memcpy(this.data as ptr, scratch as ptr, this.len);
             libc_free(scratch as ptr);

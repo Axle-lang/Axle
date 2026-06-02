@@ -8,6 +8,13 @@
  * calls on a Matcher.
  */
 
+// ─── Pattern — a compiled regex ───────────────────────────────
+
+/**
+ * A compiled regex held by registry handle. Compile once, then run
+ * whole-string (`matches`) or scanning (`find`) queries, derive a
+ * per-input `Matcher`, or rewrite via `replaceAll` / `replaceFirst`.
+ */
 class Pattern implements Closeable {
     handle : i64,
 
@@ -30,6 +37,13 @@ class Pattern implements Closeable {
     native fn close() : void throws IOException;
 }
 
+// ─── Matcher — a match cursor over one input ───────────────────
+
+/**
+ * A stateful cursor bound to one input string: `find()` advances to
+ * the next match, the `group*` accessors read the current capture,
+ * and `reset()` rewinds to the start.
+ */
 class Matcher {
     handle : i64,
 

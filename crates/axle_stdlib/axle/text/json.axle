@@ -15,7 +15,15 @@
  * `JsonValue` ADT or tree-returning `parse()`.
  */
 
+// ─── Validation ───────────────────────────────────────────────
+
+/**
+ * Recursive-descent yes/no validity check, allocating no output
+ * tree — use it to gate untrusted input before further processing.
+ */
 native fn jsonValidate(text : string) : boolean;
+
+// ─── String stringification ───────────────────────────────────
 
 /**
  * String escaping (the body without surrounding quotes — useful
@@ -27,6 +35,8 @@ native fn jsonEscapeString(s : string) : string;
  * Full quoted form: `"..."` with inner escaping.
  */
 native fn jsonQuoteString(s : string) : string;
+
+// ─── Primitive stringification ────────────────────────────────
 
 /**
  * Primitive → JSON-literal converters. Naming mirrors the

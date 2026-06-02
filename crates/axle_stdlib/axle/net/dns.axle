@@ -9,8 +9,12 @@
  *   - parse / classify literal IP strings without DNS round-trips.
  */
 
+// ─── Name resolution ───────────────────────────────────────────
+
 native fn dnsResolve(host : string) : string throws IOException;     // first IP, "" on no result
 native fn dnsResolveAny(host : string) : boolean;                    // true iff at least one IP
+
+// ─── Reachability ──────────────────────────────────────────────
 
 /**
  * Lazy reachability check : opens a TCP connection on `port` and
@@ -18,6 +22,8 @@ native fn dnsResolveAny(host : string) : boolean;                    // true iff
  * port 80 / 443 for HTTP probes, 22 for SSH, etc.
  */
 native fn isReachable(host : string, port : i32, timeoutMs : i32) : boolean;
+
+// ─── IP-literal classification ─────────────────────────────────
 
 /**
  * IP-literal classification (no DNS round-trip).

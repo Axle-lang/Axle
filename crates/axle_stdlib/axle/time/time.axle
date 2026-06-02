@@ -5,14 +5,14 @@
  * as free functions.
  */
 
-// ─── Instant — wall-clock millis since the Unix epoch ──────
+// ─── Instant — wall-clock millis since the Unix epoch ─────────
 
 native fn instantNow() : i64;
 native fn instantPlusMillis(t : i64, ms : i64) : i64;
 native fn instantMinusMillis(t : i64, ms : i64) : i64;
 native fn instantUntil(start : i64, end : i64) : i64;     // millis between two instants
 
-// ─── Duration helpers (everything in millis) ────────────────
+// ─── Duration helpers (everything in millis) ──────────────────
 
 native fn durationFromSeconds(s : i64) : i64;
 native fn durationFromMinutes(m : i64) : i64;
@@ -21,6 +21,6 @@ native fn durationToSeconds(ms : i64) : i64;
 native fn durationToMinutes(ms : i64) : i64;
 native fn durationToHours(ms : i64) : i64;
 
-// ─── Monotonic clock for benchmarks ────────────────────────
+// ─── Monotonic clock for benchmarks ───────────────────────────
 
 native fn monotonicNanos() : i64;

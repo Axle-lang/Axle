@@ -8,8 +8,12 @@
  * support, so this module exposes the no-lambda subset.
  */
 
-// ─── Pair<A, B> ─────────────────────────────────────────────
+// ─── Pair<A, B> ───────────────────────────────────────────────
 
+/**
+ * An immutable two-value tuple — `first` / `second` are set once at
+ * construction and read back as plain fields.
+ */
 class Pair<A, B> {
     first: A,
     second: B,
@@ -20,7 +24,7 @@ class Pair<A, B> {
     }
 }
 
-// ─── Optional<T> — "value or absent" ────────────
+// ─── Optional<T> — "value or absent" ──────────────────────────
 
 /**
  * Minimal surface: the heavy `map` / `filter` / `ifPresent`

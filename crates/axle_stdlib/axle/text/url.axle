@@ -10,13 +10,18 @@
  * each part rather than throwing.
  */
 
+// ─── Percent-encoding ─────────────────────────────────────────
+
 native fn urlEncode(s : string) : string;
 native fn urlDecode(s : string) : string throws ParseException;
 native fn urlEncodeForm(s : string) : string;          // form-urlencoded variant
 native fn urlDecodeForm(s : string) : string throws ParseException;
 
+// ─── Component extraction ─────────────────────────────────────
+
 /**
- * Component extraction — returns "" if absent / malformed.
+ * Best-effort decomposition: each accessor returns "" (or -1 for the
+ * port) when its component is absent or the URL is malformed.
  */
 native fn urlScheme(url : string) : string;            // "https"
 native fn urlHost(url : string) : string;              // "example.com"

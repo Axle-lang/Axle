@@ -13,6 +13,8 @@
  *   - `ensure*`  = postcondition (throws IllegalStateException)
  */
 
+// ─── Preconditions (IllegalArgumentException) ─────────────────
+
 fn requireTrue(condition : boolean, message : string) : void
     throws IllegalArgumentException
 {
@@ -52,6 +54,8 @@ fn requireInRange(value : i64, min : i64, max : i64, message : string) : void
     if (value > max) { throw IllegalArgumentException(message); }
 }
 
+// ─── State invariants (IllegalStateException) ─────────────────
+
 /**
  * State invariants (different exception type so catch handlers can
  * distinguish a bad input from a bad object state).
@@ -71,6 +75,8 @@ fn checkState(condition : boolean, message : string) : void
 fn fail(message : string) : void throws IllegalStateException {
     throw IllegalStateException(message);
 }
+
+// ─── Non-empty string (native helper) ─────────────────────────
 
 /**
  * `requireNonEmpty` routes through a native helper — pure Axle has

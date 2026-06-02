@@ -99,6 +99,11 @@ class ProcessBuilder {
     native fn start() : Process;
 }
 
+/**
+ * A spawned child process. Drive it through `waitFor()` /
+ * `isAlive()` / `destroy()`; once it has exited, read the captured
+ * `getStdout()` / `getStderr()` and its `exitValue()`.
+ */
 class Process implements Closeable {
     handle : i64,
 
