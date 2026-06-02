@@ -126,11 +126,7 @@ pub(in crate::hir_codegen) fn field_receiver_base_ptr<'ctx, 'hir>(
     match &receiver.kind {
         HirExprKind::Local(_) | HirExprKind::Param(_) => receiver_base_ptr(cg, receiver, tmp_label),
         HirExprKind::Field(f) => {
-            let st = cg
-                .mcg
-                .type_mapper
-                .user_type(f.origin.0)
-                .ok_or_else(|| internal_err(msg::struct_layout_missing(f.origin)))?;
+            let st = cg.resolve_struct_type(f.origin)?;
             let base = field_receiver_base_ptr(cg, &f.receiver, tmp_label)?;
             super::cached_struct_field_gep(cg, st, base, f.index, &labels::ll_field_gep(f.index))
         }

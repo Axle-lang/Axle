@@ -67,10 +67,7 @@ fn field_lvalue_ptr<'ctx, 'hir>(
     index: u32,
     origin: u32,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let st =
-        cg.mcg.type_mapper.user_type(origin).ok_or_else(|| {
-            internal_err(msg::struct_layout_missing(axle_hir::TypeId::new(origin)))
-        })?;
+    let st = cg.resolve_struct_type(axle_hir::TypeId::new(origin))?;
     let recv_ptr = mem::field_receiver_base_ptr(cg, receiver, labels::LL_LV_RECV_TMP)?;
     // Route through the shared `cached_struct_field_gep` so a read
     // of `obj.x` followed by `obj.x = …` (or vice versa) inside the

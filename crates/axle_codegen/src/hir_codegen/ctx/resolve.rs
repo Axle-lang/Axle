@@ -51,6 +51,20 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         }
     }
 
+    /// Resolve the LLVM struct layout registered for `id` during
+    /// `decl_types` Phase 1, or fail with `struct_layout_missing`.
+    /// Every user `TypeId` is registered before any lowering reads its
+    /// layout, so a miss is a sema/codegen drift, never a user error.
+    pub(in crate::hir_codegen) fn resolve_struct_type(
+        &self,
+        id: axle_hir::TypeId,
+    ) -> Result<inkwell::types::StructType<'ctx>, CodegenError> {
+        self.mcg
+            .type_mapper
+            .user_type(id.0)
+            .ok_or_else(|| internal_err(msg::struct_layout_missing(id)))
+    }
+
     /// Resolve a top-level `FunctionId` to its LLVM `FunctionValue`.
     /// Single source of truth so call-sites can stop duplicating the
     /// bounds-checked `self.mcg.functions.get(id.0 as usize).copied()`

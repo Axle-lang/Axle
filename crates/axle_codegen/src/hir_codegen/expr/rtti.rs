@@ -35,11 +35,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
         .ty
         .peel_class_id()
         .ok_or_else(|| internal_err(msg::is_check_receiver_not_class(&expr.ty)))?;
-    let receiver_st = cg
-        .mcg
-        .type_mapper
-        .user_type(recv_class.0)
-        .ok_or_else(|| internal_err(msg::struct_layout_missing(recv_class)))?;
+    let receiver_st = cg.resolve_struct_type(recv_class)?;
     let recv_field_count = match cg.type_def(recv_class) {
         Some(HirTypeDef::Class { fields, .. }) => fields.len(),
         _ => return Err(internal_err(msg::IS_CHECK_NON_CLASS_TYPEDEF)),
@@ -47,12 +43,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
 
     let recv_val = cg.lower_expr(expr)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
-    let tag_ptr = cg.mcg.builder.build_struct_gep(
-        receiver_st,
-        recv_ptr,
-        recv_field_count as u32,
-        labels::LL_RTTI_TAG_PTR,
-    )?;
+    let tag_ptr = cg.tag_slot_ptr(receiver_st, recv_ptr, recv_field_count)?;
     let i32_ty = cg.context.i32_type();
     let tag_loaded = cg
         .mcg

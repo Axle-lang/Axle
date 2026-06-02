@@ -61,6 +61,7 @@ pub(crate) mod loops;
 pub(crate) mod mem;
 pub(crate) mod ops;
 pub(crate) mod optimization;
+pub(crate) mod rtti_tag;
 pub(crate) mod runtime;
 pub(crate) mod slot;
 pub(crate) mod spill;
