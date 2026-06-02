@@ -205,6 +205,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let builder = context.create_builder();
         let mut type_mapper = types::HirTypeMapper::new(context);
         type_mapper.set_stdlib_handle_classes(&hir.stdlib_handle_classes);
+        // Class TypeIds drive the pointer ABI for bare `User(class)`
+        // params (see `param_abi_type`).
+        type_mapper.set_class_value_types(&hir.types);
         Ok(Self {
             context,
             mcg: ModuleCg {

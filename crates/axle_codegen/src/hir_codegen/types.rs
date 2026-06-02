@@ -21,6 +21,14 @@ pub(crate) struct HirTypeMapper<'ctx> {
     /// LLVM representation is `i32` (a registry handle owned by the
     /// native FFI side) rather than a struct pointer.
     stdlib_handle_classes: HashSet<u32>,
+    /// TypeIds whose `HirTypeDef` is a `Class` (reference type). A
+    /// class instance lives in an alloca and is handled by the
+    /// address of that storage everywhere (method receivers, args,
+    /// GEPs run on `ptr`), so in *parameter* position a bare
+    /// `User(class)` lowers to an opaque pointer — never the struct
+    /// by value. Records (`HirTypeDef::Struct`) are absent from this
+    /// set and keep their by-value ABI.
+    class_value_type_ids: HashSet<u32>,
 }
 
 impl<'ctx> HirTypeMapper<'ctx> {
@@ -29,7 +37,39 @@ impl<'ctx> HirTypeMapper<'ctx> {
             context,
             user_types: HashMap::new(),
             stdlib_handle_classes: HashSet::new(),
+            class_value_type_ids: HashSet::new(),
         }
+    }
+
+    /// Seed the set of class (reference-type) `TypeId`s from the HIR
+    /// type table — only `HirTypeDef::Class` entries feed it. Called
+    /// from `ProgramCodegen::new` before any signature lowering runs so
+    /// [`Self::param_abi_type`] can route a bare `User(class)` parameter
+    /// to a pointer; records and the other type-def variants keep their
+    /// by-value ABI.
+    pub(in crate::hir_codegen) fn set_class_value_types(
+        &mut self,
+        types: &[(axle_hir::TypeId, axle_hir::HirTypeDef)],
+    ) {
+        self.class_value_type_ids = types
+            .iter()
+            .filter_map(|(id, def)| {
+                matches!(def, axle_hir::HirTypeDef::Class { .. }).then_some(id.0)
+            })
+            .collect();
+    }
+
+    /// `true` when `ty` is a bare `User(class)` whose ABI shape is a
+    /// pointer (a non-handle reference type). Handle classes lower to
+    /// `i64` and are excluded; records / structs keep their by-value
+    /// shape and are absent from `class_value_type_ids`.
+    fn is_pointer_class_param(&self, ty: &HirType) -> bool {
+        matches!(
+            ty,
+            HirType::User(id)
+                if self.class_value_type_ids.contains(&id.0)
+                    && !self.stdlib_handle_classes.contains(&id.0)
+        )
     }
 
     /// Seed the stdlib-handle marker set from the HIR. Called from
@@ -242,6 +282,18 @@ impl<'ctx> HirTypeMapper<'ctx> {
                 ..
             }
         ) {
+            return Ok(self.opaque_ptr_type().as_basic_type_enum());
+        }
+        // A class instance is reference-typed: it lives in an alloca
+        // and travels by the address of that storage (method receivers,
+        // args). A bare `User(class)` therefore lowers to an opaque
+        // pointer at the ABI boundary, matching the call-site shape and
+        // the pointer-receiver the stdlib definitions emit. Without this
+        // the user-side external declaration (`self : User(C)` from the
+        // stdlib metadata) would lower the receiver by value while every
+        // call passes the pointer — invalid IR that `module.verify()`
+        // rejects.
+        if self.is_pointer_class_param(ty) {
             return Ok(self.opaque_ptr_type().as_basic_type_enum());
         }
         self.map(ty)
