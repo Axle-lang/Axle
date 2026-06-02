@@ -802,6 +802,14 @@ behaviour change.
   `unimplemented_unreachable_branch!` macro.
 - 32-bit hosts unsupported. The `u64` cache keys mitigate the
   immediate issue; full 32-bit support needs a target sweep.
+- Spawn ctor thunk (`concurrency/thunk.rs::emit_ctor_alloc_call`)
+  still hand-rolls the `malloc + zero-init + ctor call` sequence
+  that `alloc/heap.rs::lower_alloc` owns for the non-spawn `new T()`
+  path. The RTTI-tag stamp is already shared (`cg.stamp_tag`) and the
+  `malloc` goes through `cg.emit_struct_malloc`, but the zero-init /
+  ctor-call steps are duplicated. Full unification is
+  gated on decoupling `lower_alloc`'s pipeline from its HIR-arg
+  source (the thunk already holds unpacked LLVM values, not HIR).
 
 ### 6.7 Deferred-with-rationale (each has a doc-comment at source)
 
