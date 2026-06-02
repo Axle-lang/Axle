@@ -56,66 +56,83 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
     if !expr.ty.is_integer() {
         return;
     }
-    match &expr.kind {
-        HirExprKind::ArithBinary(ab) => {
-            let op = ab.op;
-            let lhs_zero = literal_eq(&ab.lhs, 0);
-            let rhs_zero = literal_eq(&ab.rhs, 0);
-            let lhs_one = literal_eq(&ab.lhs, 1);
-            let rhs_one = literal_eq(&ab.rhs, 1);
-            match op {
-                // x + 0 / 0 + x → x
-                ArithOp::Add if rhs_zero => *expr = (*ab.lhs).clone(),
-                ArithOp::Add if lhs_zero => *expr = (*ab.rhs).clone(),
-                // x - 0 → x  (but not 0 - x — that's negation)
-                ArithOp::Sub if rhs_zero => *expr = (*ab.lhs).clone(),
-                // x - x → 0  (when `x` is a pure leaf — otherwise the
-                // shared subtree may have a side effect we'd evaluate
-                // zero or two times instead of once)
-                ArithOp::Sub if ab.lhs.same_pure_leaf(&ab.rhs) => {
-                    expr.kind = HirExprKind::IntLiteral(0);
-                }
-                // x * 1 / 1 * x → x
-                ArithOp::Mul if rhs_one => *expr = (*ab.lhs).clone(),
-                ArithOp::Mul if lhs_one => *expr = (*ab.rhs).clone(),
-                // x * 0 / 0 * x → 0  (only when the surviving side is
-                // pure — otherwise we'd erase a side effect)
-                ArithOp::Mul if rhs_zero && is_side_effect_free(&ab.lhs) => {
-                    expr.kind = HirExprKind::IntLiteral(0);
-                }
-                ArithOp::Mul if lhs_zero && is_side_effect_free(&ab.rhs) => {
-                    expr.kind = HirExprKind::IntLiteral(0);
-                }
-                _ => {}
-            }
+    // `matches!` (not `match &expr.kind`) so the discriminant check
+    // releases its borrow before the rewriter takes `&mut expr`.
+    if matches!(expr.kind, HirExprKind::ArithBinary(_)) {
+        rewrite_arith(expr);
+    } else if matches!(expr.kind, HirExprKind::BitBinary(_)) {
+        rewrite_bitwise(expr);
+    }
+}
+
+/// Integer arithmetic identities — `x+0`, `x-0`, `x*1`, and (only when
+/// the erased side is pure) `x*0` / `x-x`. Mutates `expr` in place;
+/// no-op when no identity matches. Caller guarantees `ArithBinary`.
+fn rewrite_arith(expr: &mut HirExpr) {
+    let HirExprKind::ArithBinary(ab) = &expr.kind else {
+        return;
+    };
+    let op = ab.op;
+    let lhs_zero = literal_eq(&ab.lhs, 0);
+    let rhs_zero = literal_eq(&ab.rhs, 0);
+    let lhs_one = literal_eq(&ab.lhs, 1);
+    let rhs_one = literal_eq(&ab.rhs, 1);
+    match op {
+        // x + 0 / 0 + x → x
+        ArithOp::Add if rhs_zero => *expr = (*ab.lhs).clone(),
+        ArithOp::Add if lhs_zero => *expr = (*ab.rhs).clone(),
+        // x - 0 → x  (but not 0 - x — that's negation)
+        ArithOp::Sub if rhs_zero => *expr = (*ab.lhs).clone(),
+        // x - x → 0  (when `x` is a pure leaf — otherwise the shared
+        // subtree may have a side effect we'd evaluate twice or never)
+        ArithOp::Sub if ab.lhs.same_pure_leaf(&ab.rhs) => {
+            expr.kind = HirExprKind::IntLiteral(0);
         }
-        HirExprKind::BitBinary(bb) => {
-            let op = bb.op;
-            let rhs_zero = literal_eq(&bb.rhs, 0);
-            let lhs_zero = literal_eq(&bb.lhs, 0);
-            match op {
-                // x | 0 / 0 | x → x ; x ^ 0 / 0 ^ x → x
-                BitOp::Or | BitOp::Xor if rhs_zero => *expr = (*bb.lhs).clone(),
-                BitOp::Or | BitOp::Xor if lhs_zero => *expr = (*bb.rhs).clone(),
-                // x & 0 → 0 (when LHS pure); 0 & x → 0 (when RHS pure)
-                BitOp::And if rhs_zero && is_side_effect_free(&bb.lhs) => {
-                    expr.kind = HirExprKind::IntLiteral(0);
-                }
-                BitOp::And if lhs_zero && is_side_effect_free(&bb.rhs) => {
-                    expr.kind = HirExprKind::IntLiteral(0);
-                }
-                // x << 0 / x >> 0 → x  (shifts by 0 are identity)
-                BitOp::Shl | BitOp::Shr if rhs_zero => *expr = (*bb.lhs).clone(),
-                // x ^ x → 0  (when `x` is a pure leaf)
-                BitOp::Xor if bb.lhs.same_pure_leaf(&bb.rhs) => {
-                    expr.kind = HirExprKind::IntLiteral(0);
-                }
-                // x & x → x , x | x → x  (idem)
-                BitOp::And | BitOp::Or if bb.lhs.same_pure_leaf(&bb.rhs) => {
-                    *expr = (*bb.lhs).clone();
-                }
-                _ => {}
-            }
+        // x * 1 / 1 * x → x
+        ArithOp::Mul if rhs_one => *expr = (*ab.lhs).clone(),
+        ArithOp::Mul if lhs_one => *expr = (*ab.rhs).clone(),
+        // x * 0 / 0 * x → 0  (only when the surviving side is pure —
+        // otherwise we'd erase a side effect)
+        ArithOp::Mul if rhs_zero && is_side_effect_free(&ab.lhs) => {
+            expr.kind = HirExprKind::IntLiteral(0);
+        }
+        ArithOp::Mul if lhs_zero && is_side_effect_free(&ab.rhs) => {
+            expr.kind = HirExprKind::IntLiteral(0);
+        }
+        _ => {}
+    }
+}
+
+/// Integer bitwise identities — `x|0`, `x^0`, `x<<0`, `x>>0`, idempotent
+/// `x&x` / `x|x`, and (only when the erased side is pure) `x&0` / `x^x`.
+/// Mutates `expr` in place; no-op otherwise. Caller guarantees `BitBinary`.
+fn rewrite_bitwise(expr: &mut HirExpr) {
+    let HirExprKind::BitBinary(bb) = &expr.kind else {
+        return;
+    };
+    let op = bb.op;
+    let rhs_zero = literal_eq(&bb.rhs, 0);
+    let lhs_zero = literal_eq(&bb.lhs, 0);
+    match op {
+        // x | 0 / 0 | x → x ; x ^ 0 / 0 ^ x → x
+        BitOp::Or | BitOp::Xor if rhs_zero => *expr = (*bb.lhs).clone(),
+        BitOp::Or | BitOp::Xor if lhs_zero => *expr = (*bb.rhs).clone(),
+        // x & 0 → 0 (when LHS pure); 0 & x → 0 (when RHS pure)
+        BitOp::And if rhs_zero && is_side_effect_free(&bb.lhs) => {
+            expr.kind = HirExprKind::IntLiteral(0);
+        }
+        BitOp::And if lhs_zero && is_side_effect_free(&bb.rhs) => {
+            expr.kind = HirExprKind::IntLiteral(0);
+        }
+        // x << 0 / x >> 0 → x  (shifts by 0 are identity)
+        BitOp::Shl | BitOp::Shr if rhs_zero => *expr = (*bb.lhs).clone(),
+        // x ^ x → 0  (when `x` is a pure leaf)
+        BitOp::Xor if bb.lhs.same_pure_leaf(&bb.rhs) => {
+            expr.kind = HirExprKind::IntLiteral(0);
+        }
+        // x & x → x , x | x → x  (idem)
+        BitOp::And | BitOp::Or if bb.lhs.same_pure_leaf(&bb.rhs) => {
+            *expr = (*bb.lhs).clone();
         }
         _ => {}
     }
