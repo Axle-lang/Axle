@@ -131,10 +131,10 @@ fn allocate_storage<'ctx, 'hir>(
     st: StructType<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     match kind {
-        AllocKind::Heap => Ok(cg
-            .mcg
-            .builder
-            .build_malloc(st.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?),
+        // Through the shared `malloc(i64)` choke point, not inkwell's
+        // `build_malloc` (which auto-declares `malloc` with a divergent
+        // 32-bit size type that collides with the array path's i64 call).
+        AllocKind::Heap => cg.emit_struct_malloc(st),
         AllocKind::Stack => cg.build_entry_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC),
         AllocKind::Arena => emit_arena_alloc(cg, st),
         AllocKind::Shared => emit_shared_alloc(cg, st),

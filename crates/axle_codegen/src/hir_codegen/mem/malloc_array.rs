@@ -56,13 +56,11 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     let count = widen_count_to_i64(cg, count_raw)?;
     let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
     let total = array_total_bytes(cg, count, elem_ty)?;
-    // `i8` element ⇒ the request is exactly `total` bytes, through the
-    // same inkwell `@malloc` the `new T()` path uses (consistent
-    // signature module-wide); the header is laid out by hand.
-    let base =
-        cg.mcg
-            .builder
-            .build_array_malloc(cg.context.i8_type(), total, labels::LL_MALLOC_ARR)?;
+    // `total` is the exact byte request; route it through the shared
+    // `malloc(i64)` choke point the dynamic-array path uses so the
+    // module carries one `malloc` signature. The header is laid out by
+    // hand below; alignment tracks the real element type.
+    let base = cg.emit_libc_malloc(total, elem_ty)?;
     write_array_header(cg, base, count).map(Into::into)
 }
 

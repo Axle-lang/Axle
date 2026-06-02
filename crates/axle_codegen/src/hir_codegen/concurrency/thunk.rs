@@ -154,10 +154,10 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     unpacked_args: &[BasicValueEnum<'ctx>],
     class_id: axle_hir::TypeId,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let self_ptr = cg
-        .mcg
-        .builder
-        .build_malloc(struct_ty.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
+    // Through the shared `malloc(i64)` choke point so the spawn thunk's
+    // allocation shares the module-wide `malloc` signature rather than
+    // inkwell's divergent (32-bit) `build_malloc` form.
+    let self_ptr = cg.emit_struct_malloc(struct_ty)?;
     cg.mcg
         .builder
         .build_store(self_ptr, struct_ty.const_zero())?;

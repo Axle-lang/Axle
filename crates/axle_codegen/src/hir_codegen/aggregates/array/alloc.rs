@@ -10,7 +10,7 @@
 //! * `malloc_array_buffer` — generic `malloc` / huge-alloc fallback
 //!   with const-folded size when possible.
 
-use inkwell::types::BasicType;
+use inkwell::types::{BasicType, StructType};
 use inkwell::values::{CallSiteValue, IntValue, PointerValue};
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -251,12 +251,86 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
             }
         }
     }
-    // Dynamic-count fallback: keep the original inkwell shape (the
-    // GEP-null sizeof trick) — LLVM-O2 const-folds it.
-    Ok(cg
+    // Dynamic-count fallback. Compute `count * sizeof(elem)` as an
+    // `i64` byte count and route through `emit_libc_malloc` so the
+    // call shares the module-wide `malloc(i64)` signature.
+    //
+    // The element size is taken as a plain `i64` literal via
+    // `static_size_bytes` rather than `BasicType::size_of()`. The
+    // latter is a symbolic `ptrtoint getelementptr` *constant
+    // expression*; folded against a constant count it yields a
+    // const-expr `mul`, which LLVM 18 rejects when the module is
+    // emitted as bitcode (the stdlib build path). A real runtime
+    // `count` keeps the `mul` a genuine instruction either way.
+    let i64_ty = cg.context.i64_type();
+    let count_i64 = if count_v.get_type().get_bit_width() == 64 {
+        count_v
+    } else {
+        cg.mcg
+            .builder
+            .build_int_z_extend(count_v, i64_ty, labels::LL_MALLOC_ARR)?
+    };
+    let size_v = match static_size_bytes(elem_ty) {
+        Some(sz) => i64_ty.const_int(sz, false),
+        // Non-primitive element (struct / array / vector): no static
+        // byte size. Reaching here means the count was a runtime value
+        // (the static path handles const-count primitive arrays), so
+        // the `mul` below is a genuine instruction even with the
+        // symbolic `size_of()` operand — no const-expr in the bitcode.
+        None => elem_ty
+            .size_of()
+            .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?,
+    };
+    let total_bytes = cg
         .mcg
         .builder
-        .build_array_malloc(elem_ty, count_v, labels::LL_MALLOC_ARR)?)
+        .build_int_mul(count_i64, size_v, labels::LL_MALLOC_ARR)?;
+    cg.emit_libc_malloc(total_bytes, elem_ty)
+}
+
+impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
+    /// Emit a call to the libc `malloc(i64)` declaration with an `i64`
+    /// byte count, attaching `elem_ty`'s alignment to the result. The
+    /// one choke point for the dynamic-size heap path: inkwell's
+    /// `build_array_malloc` / `build_malloc` auto-declare `malloc` with
+    /// their own (32-bit) size type, which then collides with the
+    /// `malloc(i64)` the static paths emit — two disagreeing signatures
+    /// for one symbol, rejected by `module.verify()`. Routing every
+    /// site here keeps the module's `malloc` signature single-valued.
+    pub(in crate::hir_codegen) fn emit_libc_malloc(
+        &mut self,
+        size_bytes: IntValue<'ctx>,
+        elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    ) -> Result<PointerValue<'ctx>, CodegenError> {
+        let i64_ty = self.context.i64_type();
+        let malloc_ty = self.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
+        let malloc = self.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty);
+        let b = &self.mcg.builder;
+        let site = b.build_call(malloc, &[size_bytes.into()], labels::LL_MALLOC_ARR)?;
+        attach_alloc_align(self, site, elem_ty);
+        Ok(llvm_helpers::call_site_basic(site)
+            .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
+            .into_pointer_value())
+    }
+
+    /// Allocate heap storage for one `st`-typed value: `sizeof(st)`
+    /// bytes through [`Self::emit_libc_malloc`]. The `new T()` and
+    /// spawn-thunk constructor paths share this so neither re-derives
+    /// the struct size nor diverges on the `malloc` signature.
+    pub(in crate::hir_codegen) fn emit_struct_malloc(
+        &mut self,
+        st: StructType<'ctx>,
+    ) -> Result<PointerValue<'ctx>, CodegenError> {
+        let size = st
+            .size_of()
+            .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
+        let size_i64 = self.mcg.builder.build_int_z_extend_or_bit_cast(
+            size,
+            self.context.i64_type(),
+            labels::LL_ALLOC_SIZE,
+        )?;
+        self.emit_libc_malloc(size_i64, st.as_basic_type_enum())
+    }
 }
 
 /// Static `sizeof(elem_ty)` in bytes for primitive element types.
