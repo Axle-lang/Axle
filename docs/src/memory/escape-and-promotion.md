@@ -71,7 +71,7 @@ types, or escape state.
 
 | Strategy | When it's picked | What gets emitted |
 |---|---|---|
-| **Stack** | Constant-count `T[N]` (or `new T(...)`) below the stack-size threshold whose receiver provably doesn't escape its frame | A single `alloca [N x T]` in the function's entry block plus an optional zero-init memset |
+| **Stack** | A `new T(...)` whose receiver provably doesn't escape its frame (no size limit), **or** a constant-count `T[N]` below the 32 KiB stack-allocation threshold | A single `alloca [N x T]` in the function's entry block plus an optional zero-init memset |
 | **`calloc`** | Constant-count, both `count` and `sizeof(T)` known at compile time, product below the huge-page threshold, and the buffer is read before being fully overwritten | `libc::calloc(count, size)` — zero-fill in one call |
 | **Huge `calloc`** | Same as `calloc` but the total allocation is ≥ 2 MiB | `__axle_runtime_huge_calloc(count, size)` — `mmap` + `MADV_HUGEPAGE` + zero-fill |
 | **`malloc`** | Dynamic-count `malloc<T>(n)`, or constant-count above the stack threshold but below huge-page, **or** any allocation where a later analysis (`uninit_alloc`) proved the buffer is fully overwritten before the first read | `libc::malloc(N)` — uninitialised |

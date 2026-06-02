@@ -44,10 +44,11 @@ compiler does the optimisations a hand-tuned C version would.
   right storage tier automatically — see
   [Memory model](./memory/memory.md) for the rules you can
   rely on.
-- **Checked exceptions.** A function's `throws` set
-  is part of its type. Callers either propagate or catch every
-  declared exception — no silent escapes. The format is in
-  [Reading compiler errors](./errors/errors.md).
+- **Checked exceptions.** A function's `throws` set is part of its
+  type: callers must propagate or catch every *checked* exception
+  it declares (the `IOException` / `ParseException` / … families) —
+  no silent escapes. `RuntimeException` and `Error` subclasses are
+  unchecked. See [Error handling](./errors/error-handling.md).
 - **First-class SIMD.** `f32x8.fma(a, b, c)`, `f32x8.sum(v)`,
   vector arithmetic `a + b`, with the same binary running
   AVX2+FMA on Haswell and the SSE2 fallback on Westmere. See

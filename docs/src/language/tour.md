@@ -208,8 +208,9 @@ standard library (shipped with every Axle binary). User modules
 follow the same pattern relative to the source directory passed
 on the CLI.
 
-Glob imports (`use std::collections::*`) and aliasing
-(`use std::collections::ArrayList as List`) are accepted.
+Aliasing (`use std::collections::ArrayList as List`) is accepted.
+Glob imports (`use std::collections::*`) are not yet supported —
+list each imported name explicitly.
 
 ## FFI
 
@@ -220,9 +221,9 @@ wrap :
 @link_name("write")
 native fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
 
-fn writeBytes(fd : i32, msg : string) : i64 {
+fn writeRaw(fd : i32, buf : ptr<i8>, n : i64) : i64 {
     unsafe {
-        return libc_write(fd, msg.bytesPtr(), msg.byteLength());
+        return libc_write(fd, buf, n);
     }
 }
 ```

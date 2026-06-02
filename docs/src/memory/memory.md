@@ -22,7 +22,7 @@ don't choose — the compiler proves the right one.
 | Tier             | When the compiler picks it                                                                       | What "free" looks like                                                                          |
 |------------------|--------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
 | **Stack**        | The object provably never escapes its declaring scope.                                           | Frame pop. Zero `malloc`, zero `free`.                                                          |
-| **Arena**        | The object's lifetime is bounded by a single function call.                                      | Function exit resets the arena. **All** arena objects released in `O(chunks)` time.            |
+| **Arena**        | The object escapes its declaring scope (e.g. captured by an in-frame parent) but not the function — no `return` / `throw` / `spawn` / store into an escaping owner. | Function exit resets the arena. **All** arena objects released in `O(chunks)` time.            |
 | **Heap (owned)** | The object outlives its scope but only one owner ever holds it.                                  | Single owner is dropped → `free`.                                                               |
 | **Shared**       | You wrote `new shared T(...)` (or the binding type is `Shared<T>`). Refcounted, cross-thread safe. | Atomic refcount decrement; last drop runs the destructor and frees.                            |
 

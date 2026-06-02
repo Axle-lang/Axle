@@ -1,34 +1,45 @@
 # Error handling
 
-Axle uses **checked exceptions** — a function that may
-throw declares the exception types in its signature, and the
-compiler verifies callers either propagate or catch every declared
-type.
+Axle uses **checked exceptions** for the recoverable families — a
+function that may throw a *checked* exception declares it in the
+signature, and the compiler verifies callers either propagate or
+catch every declared type. The `RuntimeException` and `Error`
+families are **unchecked**: they need no `throws` clause and
+propagate silently.
 
 ## The exception hierarchy
 
+Everything thrown derives from `Throwable` (its sole field is
+`message`). `Exception` and `Error` are its two branches.
+
 ```
-Exception
-├── RuntimeException
-│   ├── IllegalArgumentException
-│   ├── IllegalStateException
-│   ├── NullPointerException
-│   ├── IndexOutOfBoundsException
-│   ├── ArithmeticException
-│   ├── ClassCastException
-│   ├── UnsupportedOperationException
-│   ├── NoSuchElementException
-│   └── ConcurrentModificationException
-├── IOException
-│   ├── FileNotFoundException
-│   ├── EOFException
-│   ├── SocketException
-│   ├── ConnectException
-│   └── HttpException
-├── InterruptedException
-├── TimeoutException
-└── ParseException
+Throwable
+├── Exception
+│   ├── RuntimeException              (unchecked)
+│   │   ├── IllegalArgumentException
+│   │   ├── IllegalStateException
+│   │   ├── NullPointerException
+│   │   ├── IndexOutOfBoundsException
+│   │   ├── ArithmeticException
+│   │   ├── ClassCastException
+│   │   ├── UnsupportedOperationException
+│   │   ├── NoSuchElementException
+│   │   └── ConcurrentModificationException
+│   ├── IOException                   (checked)
+│   │   ├── FileNotFoundException
+│   │   ├── EOFException
+│   │   ├── SocketException
+│   │   ├── ConnectException
+│   │   └── HttpException
+│   ├── InterruptedException          (checked)
+│   ├── TimeoutException              (checked)
+│   └── ParseException                (checked)
+└── Error                             (unchecked)
 ```
+
+Checked = the compiler forces `throws` / `catch` (`E0005`).
+Unchecked = `RuntimeException` and `Error` subclasses, which fire
+on programmer mistakes or fatal conditions and propagate freely.
 
 All exception classes live in `std/lang` and are auto-imported —
 no `use` required.
@@ -257,7 +268,7 @@ Declare one with `exception`, optionally subclassing any exception in
 exception ConfigParseException extends ParseException {
     line: i32,                       // own field
     constructor(line: i32, message: string) {
-        super(message);              // `message` lives on Exception — forward it
+        super(message);              // `message` lives on Throwable (via Exception) — forward it
         this.line = line;
     }
 }
@@ -270,7 +281,7 @@ fn parseConfig(text : string) : Config throws ConfigParseException {
 }
 ```
 
-`message` is inherited from `Exception`, so it is forwarded with `super(message)`
+`message` is inherited from `Throwable` (via `Exception`), so it is forwarded with `super(message)`
 (never assigned directly or re-declared); `line` is the exception's own field. A plain `class`
 may **not** extend `Exception` — the `exception` form is how exceptions are
 declared. When a base constructor takes arguments, forward to it with a

@@ -17,9 +17,13 @@ loop that should just go fast.
 
 ### Vector types
 
-Twelve fixed-lane shapes, named `<scalar>x<lanes>` :
+Twenty-two fixed-lane shapes, named `<scalar>x<lanes>`, spanning
+four register widths (64 / 128 / 256 / 512 bits) :
 
 ```text
+// 64-bit
+i8x8    i16x4   i32x2   f32x2
+
 // 128-bit (universal x86-64 baseline, ARM NEON)
 i8x16   i16x8   i32x4   i64x2   f32x4   f64x2
 
@@ -27,7 +31,7 @@ i8x16   i16x8   i32x4   i64x2   f32x4   f64x2
 i8x32   i16x16  i32x8   i64x4   f32x8   f64x4
 
 // 512-bit (AVX-512)
-i16x32  i32x16  i64x8   f32x16  f64x8
+i8x64   i16x32  i32x16  i64x8   f32x16  f64x8
 ```
 
 The lane scalar follows the usual `iN` / `fN` naming. Total bit-width
@@ -59,15 +63,15 @@ The full method set, with the receiver implied as `Tx<L>` (e.g.
 | Method | Signature | Description |
 |---|---|---|
 | `splat(v)` | `(elem) → Tx<L>` | broadcast scalar to every lane |
-| `load(buf, i)` | `(elem[], i64) → Tx<L>` | typed `<NxT>` load at `&buf[i]`, alignment 1 |
-| `store(buf, i, v)` | `(elem[], i64, Tx<L>) → void` | typed store at `&buf[i]`, alignment 1 |
+| `load(buf, i)` | `(elem[]\|elem[N], int) → Tx<L>` | typed `<NxT>` load at `&buf[i]`, alignment 1 ; index is any integer width |
+| `store(buf, i, v)` | `(elem[]\|elem[N], int, Tx<L>) → void` | typed store at `&buf[i]`, alignment 1 ; index is any integer width |
 | `fma(a, b, c)` | `(Tx<L>, Tx<L>, Tx<L>) → Tx<L>` | fused multiply-add ; float lanes only |
 | `sum(v)` | `(Tx<L>) → elem` | horizontal sum |
 | `max(v)` | `(Tx<L>) → elem` | horizontal max |
 | `min(v)` | `(Tx<L>) → elem` | horizontal min |
-| `select(mask, a, b)` | `(iWxL, Tx<L>, Tx<L>) → Tx<L>` | masked blend — `iW` matches `elem`'s bit-width |
+| `select(mask, a, b)` | `(iWxL, Tx<L>, Tx<L>) → Tx<L>` | masked blend — mask is the matching integer shape (`f32xN`→`i32xN`, `f64xN`→`i64xN`; an integer-lane vector is its own mask) |
 | `shuffle(v, idx)` | `(Tx<L>, i32[L]) → Tx<L>` | permute lanes by a compile-time index array |
-| `eq(a, b)` | `(Tx<L>, Tx<L>) → Tx<L>` | lane-wise equality — result carries `-1` (all-bits-set) in matching lanes, `0` elsewhere |
+| `eq(a, b)` | `(Tx<L>, Tx<L>) → Tx<L>` | lane-wise equality — result carries `-1` (all-bits-set) in matching lanes, `0` elsewhere, in the same-width lane type (a float-lane `eq` yields a `-1`/`0` bit-mask in `f32`/`f64` lanes) |
 | `movemask(v)` | `(Tx<L>) → i32` | pack each lane's MSB into the low `lanes` bits of an `i32` ; integer lanes today |
 
 Every method takes the receiver as the **vector type name**, not an
@@ -78,7 +82,7 @@ The `eq` + `movemask` pair is the canonical SwissTable probe
 shape :
 
 ```axle
-// Locate any matching key in a 16-lane group with one branch.
+// Locate any matching key in a 4-lane group with one branch.
 let group : i32x4 = i32x4.load(keys, base);
 let mask  : i32x4 = i32x4.eq(group, target);
 let bits  : i32   = i32x4.movemask(mask);
@@ -227,7 +231,9 @@ isn't disrupted.
 
 ## What you can rely on today
 
-- Every vector method ships on every supported lane shape.
+- Every vector method ships on every supported lane shape, except:
+  `fma` is float-lane only (`E0718` on integer lanes), and `movemask`
+  supports integer lanes only today (float-lane support is deferred).
 - A single binary adapts to the host CPU at startup — same `.exe`
   on a 2010 Westmere CPU, a 2015 Haswell, and a 2023 Zen 4.
 - Compile errors surface the wrong-shape problem at the call site

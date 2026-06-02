@@ -36,11 +36,11 @@ shows the server state:
 | **Semantic highlighting** | Per-identifier colouring driven by the language server. In `Console.println("hi")` it colours the `Console` namespace and the `println` method, never the parens or the string argument. Classes, interfaces, enums, enum members and namespaces each get their own scope so the theme can colour them distinctly. |
 | **Contextual completion** | After `.` you only see fields and methods of the receiver type. After `::` you see enum variants or module exports. After `use std::` you walk the stdlib path tree. In a type position (`let x : `, `fn f(x : `) you only see types — never statement keywords like `if` or `let`. |
 | **Hover** | The expression's type plus a kind classification (`local binding`, `parameter`, `call — fn name`, `arithmetic expression`, …). |
-| **Goto definition** | Lands on the declaration head — `class Foo`, `fn bar`, the original `let x = …` for a local, the `Variant` in an enum declaration. |
+| **Goto definition** | Lands on the declaration head — `class Foo`, `fn bar`, the original `let x = …` for a local, the `Variant` in an enum declaration. (Type targets land on the type's first member; aliases and member-less types aren't navigable yet.) |
 | **Find references** | Locals, parameters, and free functions. |
 | **Rename** | Locals, parameters, and free functions across the current file. |
 | **Document outline** | Tree of every class, struct, interface, enum, and free function in the current file — navigable through `Outline:` view and `Ctrl+Shift+O`. |
-| **Workspace symbols** | Cross-file fuzzy search via `Ctrl+T`. |
+| **Workspace symbols** | Substring search over currently-open files via `Ctrl+T`; a cross-file/workspace crawl with fuzzy ranking is planned. |
 | **Inline diagnostics** | Lexing, parsing, and semantic errors with hint lines. Each error keeps its catalogue code (`E0014`, `E0511`, …) so you can cross-reference [Reading compiler errors](../errors/errors.md). |
 | **Signature help** | The current call's parameter list, shown as you type the arguments. |
 | **Code actions** | Quick-fix lightbulbs for the most common errors (e.g. "did you mean `printin`?" on `E0002`). |
@@ -119,7 +119,7 @@ You can also write project-local tasks in `tasks.json`:
 {
     "type": "axle",
     "command": "build",
-    "args": ["--release", "-O", "3"],
+    "args": ["-O", "3"],
     "file": "${workspaceFolder}/src/main.axle",
     "label": "axle: release build"
 }

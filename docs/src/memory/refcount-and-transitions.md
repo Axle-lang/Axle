@@ -98,7 +98,7 @@ preserved bit-for-bit ; no constructor is re-invoked.
 ## `Shared.try_unwrap(Shared<T>)` lowering — planned
 
 ```axle
-let owned : own Cache? = Shared.try_unwrap(s);
+let owned : own Cache | null = Shared.try_unwrap(s);
 ```
 
 The planned emission speculatively decrements the refcount and

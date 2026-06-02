@@ -37,7 +37,7 @@ code rather than libc.
 
 ```axle
 @link_name("axle_app_compute_checksum")
-native fn computeChecksum(data : ptr<i8>, len : i64) : u32;
+native fn computeChecksum(data : ptr<i8>, len : i64) : i32;
 ```
 
 The annotation lives on every `native fn` in
@@ -126,8 +126,8 @@ class Posix {
     @link_name("write")
     static native fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
 
-    static fn writeBytes(fd : i32, s : string) : i64 {
-        unsafe { return Posix.libc_write(fd, s.bytesPtr(), s.byteLength()); }
+    static fn writeRaw(fd : i32, buf : ptr<i8>, n : i64) : i64 {
+        unsafe { return Posix.libc_write(fd, buf, n); }
     }
 }
 ```

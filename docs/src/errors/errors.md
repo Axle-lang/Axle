@@ -47,6 +47,9 @@ error[E0001]: the variable `x` is declared `i32`, but the
 | `warning`  | Compilation proceeds; flagged at the end of the report. |
 | `note`     | Pure information attached to a primary diagnostic.      |
 
+Today the compiler emits only `error`; the `warning` and `note`
+channels are defined but reserved for future passes.
+
 ## Multiple errors
 
 The compiler **never bails on the first error**. The pipeline
@@ -61,19 +64,19 @@ The catalogue is organised by concern, not by phase:
 
 | Range          | Concern                                                                           |
 |----------------|-----------------------------------------------------------------------------------|
-| `E0001`–`E0021` | Typing, shape, naming, arity, unreachable code, missing `super(...)`, compile-time arithmetic overflow / division by zero |
-| `E0280`–`E0282` | Ownership declaration (`own` consumed twice, `mut` never mutated, refcount coercion) |
+| `E0001`–`E0021` | Typing, shape, naming, arity, unreachable code, and literal division by zero (`E0019`) |
+| `E0281`–`E0282` | Ownership declaration (`mut` never mutated, refcount op on a non-`Shared<T>`). `own` consumed twice is now caught by the branch-aware flow lattice (`E0501`). |
 | `E0293`–`E0294` | Bounds analysis (compile-time index out of bounds, negative index)                |
 | `E0501`–`E0508` | Ownership flow lattice (use-after-move, double-move, move-out-of-borrow, refcount imbalance, …) |
 | `E0509`–`E0510` | Concurrency (`spawn` capturing a local borrow, double `await`)                    |
 | `E0511`         | Closeable local went out of scope without a visible `close()`                     |
 | `E0517`         | `for … of` iterable that isn't a `Range<T>`                                       |
-| `E0520`–`E0522` | `Shared.wrap` / `Shared.try_unwrap` transitions on a non-unique or borrowed source |
-| `E0526`         | Dynamic-array alias whose origin can't be resolved                                |
-| `E0700`–`E0706` | Unimplemented language features (lambda, `async { }` expression, try-with-resources, `unset(x)`, nested types, unresolved imports, globals) |
+| `E0520`–`E0522` | *(reserved, not emitted)* `Shared.wrap` / `Shared.try_unwrap` transitions — today surfaced through `E0006` and the `E0501`–`E0505` flow lattice |
+| `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — handled conservatively by the cleanup pass, not rejected |
+| `E0700`–`E0705` | Unimplemented language features (lambda, `async { }` expression, try-with-resources, `unset(x)`, nested type declarations) |
 | `E0710`–`E0713` | `spawn` dispatch — ABI mismatch, stdlib handle method, handle constructor, non-supported call shape |
 | `E0714`–`E0718` | SIMD vector method dispatch — unknown method, wrong arity, wrong arg type, literal lane mismatch, FMA on integer lanes |
-| `W01xx`         | Warnings (non-blocking)                                                           |
+| `W01xx`         | *(reserved)* warning channel — no warnings are emitted today                      |
 
 The full per-code catalogue is maintained alongside the compiler
 source in the repository's contributor-side documentation. It is

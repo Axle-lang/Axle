@@ -79,7 +79,7 @@ the first prologue statements — **but only when the program
 actually uses SIMD**. The compiler tracks whether any vector
 builtin appears in the program and emits the init call exactly
 when it does. Binaries that never touch SIMD never reference
-`__axle_simd_init` in the produced IR — they don't pay the ~80
+`__axle_simd_init` in the produced IR — they don't pay the ~40
 cycles of `cpuid` probing or the 16 atomic stores at startup.
 
 ## What an FMA call looks like in the emitted IR
@@ -118,7 +118,7 @@ runtime dispatch. They emit inline, and LLVM's target-feature
 legaliser picks the right instruction sequence at compile time.
 
 The same path applies to FMA and reductions for shapes that
-aren't in the dispatch table today (`f32x16`, integer
+aren't in the dispatch table today (`f32x16`, `f64x8`, integer
 reductions) — they get the inline LLVM vector intrinsic and rely
 on the compile-time `target-features` baseline.
 

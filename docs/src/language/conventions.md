@@ -84,12 +84,13 @@ Axle has four allocation tiers picked automatically by the compiler's escape ana
 | Tier | When the compiler picks it | When you write it explicitly |
 |---|---|---|
 | **Stack** | local that never escapes the fn | never — automatic |
-| **Arena** | local that escapes the fn but not the request scope | rare — automatic in most code |
+| **Arena** | local that escapes its declaring block but not the function frame | rare — automatic in most code |
 | **Heap** (`new T(…)`) | escape into a return value / long-lived store | `let x = new Foo(…)` |
 | **Shared** (`new shared T(…)`) | needs to outlive a single owner or cross thread boundaries | `let x = new shared Foo(…)` |
 
-The escape analysis is conservative — it never picks a more
-restrictive tier than what the code requires. The two you choose
+The escape analysis is conservative — when it can't prove an
+allocation stays local, it leaves it on the heap rather than risk
+an unsound promotion. The two you choose
 explicitly are heap (`new T(…)`) and shared (`new shared T(…)`).
 
 ```axle
@@ -174,7 +175,7 @@ fn copyFile(src : string, dst : string) : void throws IOException {
     defer output.close();
 
     let bytes : string = input.readAll();
-    output.write(bytes);
+    output.writeAll(bytes);
 }
 ```
 
@@ -250,7 +251,7 @@ use std::text::StringBuilder;
 let sb : StringBuilder = new StringBuilder();
 for (i of 0..100) {
     sb.append("line ");
-    sb.appendInt(i);
+    sb.appendI32(i);
     sb.append("\n");
 }
 let result : string = sb.toString();
@@ -302,10 +303,10 @@ use std::io::File;
 use std::lang::IOException;
 ```
 
-One symbol per `use`. The compiler accepts `use std::collections::*;`
-for wildcard imports but the convention is to spell every imported
-name out — greps for callers are faster and the diff says exactly
-what each file pulls in.
+One symbol per `use`. Wildcard imports (`use std::collections::*;`)
+are not supported — spell every imported name out. Greps for
+callers are faster and the diff says exactly what each file pulls
+in.
 
 ## Test files
 

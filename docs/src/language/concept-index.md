@@ -90,7 +90,7 @@ section covers it.
 | Time / date / sleep | [`std/time`](../stdlib/reference/time.md), [`std/time/datetime`](../stdlib/reference/time_datetime.md) | [Numeric and time](../recipes/numeric-time.md) |
 | Strings, parsing, JSON, regex, hashing | [`std/text`](../stdlib/reference/text.md) and submodules | [Strings and text](../recipes/strings-text.md) |
 | File I/O, paths | [`std/io`](../stdlib/reference/io.md), [`std/io/path`](../stdlib/reference/io_path.md) | [Files and I/O](../recipes/io-files.md) |
-| TCP / UDP / DNS | [`std/net`](../stdlib/reference/net.md), [`std/net/dns`](../stdlib/reference/net_dns.md) | — |
+| TCP / HTTP / DNS | [`std/net`](../stdlib/reference/net.md), [`std/net/dns`](../stdlib/reference/net_dns.md) | — |
 | Process, env, sysinfo, args, log | [`std/system`](../stdlib/reference/system.md) and submodules | [CLI tools and system](../recipes/cli-system.md) |
 | Mutex / atomics / channels | [`std/concurrent`](../stdlib/reference/concurrent.md) | [Concurrency primitives](../concurrency/concurrency-primitives.md) |
 | libc FFI helpers (`sqrt`, `malloc`, …) | [`std/ffi/libm`](../stdlib/reference/ffi_libm.md), [`std/ffi/libc/mem`](../stdlib/reference/ffi_libc_mem.md) | [FFI](../interop/ffi.md) |
@@ -101,15 +101,15 @@ section covers it.
 | Range | Concern | Where |
 |---|---|---|
 | `E0001`–`E0021` | Typing, shape, naming, arity, unreachable code | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0280`–`E0282` | Ownership declaration | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0281`–`E0282` | Ownership declaration (`mut` never mutated, refcount op on non-`Shared<T>`) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0293`–`E0294` | Bounds analysis | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0501`–`E0508` | Ownership flow lattice (use-after-move, refcount imbalance) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0509`–`E0510` | Concurrency (`spawn` borrow, double `await`) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0511` | `Closeable` local without `close()` | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0517` | `for … of` non-`Range<T>` iterable | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0520`–`E0522` | `Shared.wrap` / `Shared.try_unwrap` transitions | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0526` | Dynamic-array alias origin unresolved | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0700`–`E0706` | Unimplemented features (lambda, async, try-with-resources, unset, nested types, …) | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0520`–`E0522` | *(reserved, not emitted)* `Shared.wrap` / `Shared.try_unwrap` transitions | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0526` | *(reserved, not emitted)* dynamic-array alias origin | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0700`–`E0705` | Unimplemented features (lambda, async, try-with-resources, unset, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0714`–`E0718` | SIMD method dispatch | [SIMD → Errors](../vectorisation/simd.md#errors-you-might-see) |
 
