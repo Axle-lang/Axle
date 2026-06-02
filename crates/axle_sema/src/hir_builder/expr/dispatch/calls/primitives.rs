@@ -162,6 +162,14 @@ fn lower_to_free_fn(
     let mut hir_args = Vec::with_capacity(1 + extra_args.len());
     hir_args.push(receiver);
     hir_args.extend(extra_args);
+    // Reuse the regular call-site signature pass so each argument is
+    // wrapped in an implicit-widening `Cast` against the resolved
+    // helper's declared param types. Without it a method like
+    // `s.byteAt(0)` would pass an `i32` literal into the native
+    // `__stringByteAt(string, i64)` slot — codegen then emits an
+    // `i32` argument against an `i64` declaration (invalid IR caught
+    // by `module.verify()`).
+    super::signature::check_call_signature(ctx, fid, &mut hir_args, span);
     Some(ctx.make_expr(
         span,
         ret_ty,
