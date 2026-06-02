@@ -110,8 +110,8 @@ fn shared_point() : Shared<Point> {
 }
 ```
 
-See [Memory model](./memory.md) and
-[`Shared<T>` reference counting](./shared.md) for the lifecycle
+See [Memory model](../memory/memory.md) and
+[`Shared<T>` reference counting](../memory/shared.md) for the lifecycle
 details.
 
 ## Error handling
@@ -156,8 +156,8 @@ Rules :
 - Don't swallow exceptions silently. If you really mean "ignore", say
   so with a one-line comment.
 
-See [Reading compiler errors](./errors.md) for diagnostic format
-and [recipes/error-handling.md](../recipes/error-handling.md) for
+See [Reading compiler errors](../errors/errors.md) for diagnostic format
+and [errors/error-handling.md](../errors/error-handling.md) for
 patterns.
 
 ## Cleanup with `defer`
@@ -233,7 +233,7 @@ let counter : AtomicInteger = new AtomicInteger(0);
 counter.increment();         // thread-safe, lock-free
 ```
 
-See [recipes/multithreading.md](../recipes/multithreading.md) for
+See [concurrency/multithreading.md](../concurrency/multithreading.md) for
 the full set of patterns.
 
 ## Strings
@@ -330,10 +330,10 @@ Conventions :
 ## See also
 
 - [Language tour](./tour.md) — the syntax reference.
-- [Memory model](./memory.md) — escape analysis + tiers.
-- [`Shared<T>` reference counting](./shared.md) — refcount
+- [Memory model](../memory/memory.md) — escape analysis + tiers.
+- [`Shared<T>` reference counting](../memory/shared.md) — refcount
   lifecycle.
-- [Reading compiler errors](./errors.md) — diagnostic format.
+- [Reading compiler errors](../errors/errors.md) — diagnostic format.
 - [Recipes](../recipes/README.md) — task-oriented examples.
-- [Concept index](../concept-index.md) — every concept on one
+- [Concept index](./concept-index.md) — every concept on one
   page.

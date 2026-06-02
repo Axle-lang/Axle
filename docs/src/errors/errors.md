@@ -90,15 +90,17 @@ considered a feature, not an afterthought.
 
 ## See also
 
-- [Language tour](./tour.md) — the surface syntax most
+- [Language tour](../language/tour.md) — the surface syntax most
   diagnostics point at.
-- [Memory model](./memory.md) — ownership rules behind the
+- [Memory model](../memory/memory.md) — ownership rules behind the
   E0501–E0508 family.
-- [`Shared<T>` reference counting](./shared.md) — the lifecycle
+- [`Shared<T>` reference counting](../memory/shared.md) — the lifecycle
   rules that produce refcount-imbalance diagnostics.
-- [SIMD and auto-vectorisation](./simd.md) — the E0714–E0718
+- [SIMD and auto-vectorisation](../vectorisation/simd.md) — the E0714–E0718
   vector-method dispatch errors in context.
-- [Recipes → Error handling](../recipes/error-handling.md) —
-  patterns Axle programmers actually write.
-- [Concept index](../concept-index.md) — every error-code range
+- [Error handling](./error-handling.md) — patterns Axle
+  programmers actually write.
+- [Exception dispatch](./exception-dispatch.md) — how `throw` /
+  `catch` resolve underneath the checked-exception model.
+- [Concept index](../language/concept-index.md) — every error-code range
   cross-linked to where it's documented.

@@ -42,16 +42,16 @@ compiler does the optimisations a hand-tuned C version would.
 
 - **No GC, no borrow checker.** Every `new T(...)` lands in the
   right storage tier automatically — see
-  [Memory model](./language/memory.md) for the rules you can
+  [Memory model](./memory/memory.md) for the rules you can
   rely on.
 - **Checked exceptions.** A function's `throws` set
   is part of its type. Callers either propagate or catch every
   declared exception — no silent escapes. The format is in
-  [Reading compiler errors](./language/errors.md).
+  [Reading compiler errors](./errors/errors.md).
 - **First-class SIMD.** `f32x8.fma(a, b, c)`, `f32x8.sum(v)`,
   vector arithmetic `a + b`, with the same binary running
   AVX2+FMA on Haswell and the SSE2 fallback on Westmere. See
-  [SIMD and auto-vectorisation](./language/simd.md).
+  [SIMD and auto-vectorisation](./vectorisation/simd.md).
 - **Deterministic cleanup with `defer`.** No try-with-resources
   ceremony — `defer f.close();` runs on every exit path.
 - **Familiar stdlib.** `ArrayList<T>`, `HashMap<K,V>`,
@@ -64,20 +64,20 @@ Pick the entry point that matches what you're doing right now:
 
 | If you want to… | Go to |
 |---|---|
-| Install the compiler and run your first program | [Install](./install.md) → [Hello, Axle](./hello.md) |
-| Build the compiler from source | [Build the compiler](./build.md) |
-| Set up your editor (VS Code, or any LSP client) | [Editor support](./editor.md) |
+| Install the compiler and run your first program | [Install](./getting-started/install.md) → [Hello, Axle](./getting-started/hello.md) |
+| Build the compiler from source | [Build the compiler](./getting-started/build.md) |
+| Set up your editor (VS Code, or any LSP client) | [Editor support](./getting-started/editor.md) |
 | See the surface syntax in one pass | [Language tour](./language/tour.md) |
-| Understand when objects live on the stack vs heap | [Memory model](./language/memory.md) |
-| Share state across threads | [`Shared<T>`](./language/shared.md) → [Multithreading](./recipes/multithreading.md) |
-| Write SIMD kernels | [SIMD and auto-vectorisation](./language/simd.md) |
-| Call libc / OS APIs | [FFI](./language/ffi.md) |
-| Read every error code | [Reading compiler errors](./language/errors.md) |
+| Understand when objects live on the stack vs heap | [Memory model](./memory/memory.md) |
+| Share state across threads | [`Shared<T>`](./memory/shared.md) → [Multithreading](./concurrency/multithreading.md) |
+| Write SIMD kernels | [SIMD and auto-vectorisation](./vectorisation/simd.md) |
+| Call libc / OS APIs | [FFI](./interop/ffi.md) |
+| Read every error code | [Reading compiler errors](./errors/errors.md) |
 | Find a stdlib function | [Standard library overview](./stdlib/overview.md) → [API reference](./stdlib/reference/README.md) |
 | Look up a task pattern | [Recipes](./recipes/README.md) |
-| Understand what the compiler actually does | [Under the hood](./internals/README.md) |
+| Understand what the compiler actually does | [Compiler internals](./internals/README.md) |
 
-The [Concept index](./concept-index.md) cross-references every
+The [Concept index](./language/concept-index.md) cross-references every
 keyword, type, annotation, and runtime guarantee to the page
 that documents it.
 
@@ -85,13 +85,21 @@ that documents it.
 
 - **Getting started** — install the toolchain, build the
   compiler, run a sample program, wire up your editor.
-- **The Axle language** — surface syntax, memory model,
-  `Shared<T>`, SIMD, FFI, annotations, error format.
-- **Recipes** — task-oriented patterns (concurrency,
-  collections, I/O, strings, OOP, CLI, error handling, …).
-- **Under the hood** — the analyses and rewrites the compiler
-  runs behind the scenes. Optional reading; explains *why* a
-  given allocation went where it did.
+- **Learning the language** — the surface syntax (language
+  tour), the concept index, and idiomatic conventions.
+- **Memory and ownership** — the four storage tiers, `Shared<T>`,
+  and the escape / refcount analyses that pick and free them.
+- **Vectorisation** — manual SIMD, `@vectorize` / `@unroll`, and
+  the CPU dispatch that adapts one binary to the host.
+- **Concurrency** — `spawn` / `await` and the synchronisation
+  primitives (mutexes, atomics, channels).
+- **Errors and exceptions** — reading diagnostics, the checked
+  exception model, and how `throw` / `catch` dispatch underneath.
+- **Interop (C / FFI)** — calling libc / OS APIs from Axle.
+- **Recipes** — task-oriented patterns (collections, I/O,
+  strings, OOP, CLI, …).
+- **Compiler internals** — the loop / idiom rewrites and inlining
+  decisions behind the scenes. Optional reading.
 - **Standard library** — overview per module, plus an
   auto-generated API reference for every public class and
   function.
@@ -112,5 +120,5 @@ Open an issue on the project's tracker. Include:
 
 ---
 
-**Continue with** [Install the compiler](./install.md) →
-[Hello, Axle](./hello.md) → [Language tour](./language/tour.md).
+**Continue with** [Install the compiler](./getting-started/install.md) →
+[Hello, Axle](./getting-started/hello.md) → [Language tour](./language/tour.md).

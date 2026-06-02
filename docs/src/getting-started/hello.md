@@ -56,16 +56,16 @@ fn main() : i32 throws IndexOutOfBoundsException {
 at the call site, no per-type variant name.
 
 `ArrayList` lives in `std::collections` — see the
-[API reference](./stdlib/reference/collections.md) for the
+[API reference](../stdlib/reference/collections.md) for the
 complete method list.
 
 ## See also
 
-- [Language tour](./language/tour.md) — the surface syntax in
+- [Language tour](../language/tour.md) — the surface syntax in
   one pass.
-- [Memory model](./language/memory.md) — what `new T(...)`
+- [Memory model](../memory/memory.md) — what `new T(...)`
   actually does.
-- [Recipes](./recipes/README.md) — task-oriented examples
+- [Recipes](../recipes/README.md) — task-oriented examples
   (collections, I/O, multithreading, …).
-- [Concept index](./concept-index.md) — every concept on one
+- [Concept index](../language/concept-index.md) — every concept on one
   page with a link to where it's documented.

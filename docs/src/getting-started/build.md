@@ -84,12 +84,12 @@ keeps your pipeline green.
   [Install → CLI subcommands](./install.md#cli-subcommands).
 - The compiler's internal architecture (the analyses it runs and
   the lowering it performs) is summarised user-side in
-  [Under the hood](./internals/README.md).
+  [Compiler internals](../internals/README.md).
 
 ## See also
 
 - [Install the compiler](./install.md) — the apt / Docker path
   for everyday use.
 - [Hello, Axle](./hello.md) — your first end-to-end build.
-- [Concept index](./concept-index.md) — every Axle concept on
+- [Concept index](../language/concept-index.md) — every Axle concept on
   one page.

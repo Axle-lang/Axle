@@ -14,7 +14,7 @@ use std::text::json::jsonValidate;
 | Module             | Purpose                                                   | Recipe |
 |--------------------|-----------------------------------------------------------|--------|
 | [`std/core`](./reference/README.md)         | Tiny pure helpers (`ascii`, `bits`, `checks`, `util`)     | — |
-| [`std/lang`](./reference/lang.md)         | `Console`, the exception class hierarchy (`Exception`, `RuntimeException`, `IOException`, …) | [Error handling](../recipes/error-handling.md) |
+| [`std/lang`](./reference/lang.md)         | `Console`, the exception class hierarchy (`Exception`, `RuntimeException`, `IOException`, …) | [Error handling](../errors/error-handling.md) |
 | [`std/collections`](./reference/collections.md)  | `ArrayList<T>`, `HashMap<K,V>`, `HashSet<T>` (i32 / i64 / f64 / string mono dims) | [Collections](../recipes/collections.md) |
 | [`std/numeric`](./reference/numeric_math.md)      | `Math` constants & functions, `Random` PRNG               | [Numeric and time](../recipes/numeric-time.md) |
 | [`std/text`](./reference/text.md)         | String utilities, JSON / CSV / URL / regex / UUID / hashing | [Strings and text](../recipes/strings-text.md) |
@@ -22,8 +22,8 @@ use std::text::json::jsonValidate;
 | [`std/net`](./reference/net.md)          | TCP / UDP sockets, DNS resolution                         | — |
 | [`std/time`](./reference/time.md)         | Time, datetime, sleep                                     | [Numeric and time](../recipes/numeric-time.md) |
 | [`std/system`](./reference/system.md)       | Process / env / sysinfo / log / CLI args                  | [CLI tools and system](../recipes/cli-system.md) |
-| [`std/concurrent`](./reference/concurrent.md)   | Mutex, channels, atomics                                  | [Concurrency primitives](../recipes/concurrency-primitives.md) |
-| [`std/ffi/libc`](./reference/ffi_libm.md) | libc / libm bindings (`sqrt`, `malloc`, `free`, …)        | [FFI](../language/ffi.md) |
+| [`std/concurrent`](./reference/concurrent.md)   | Mutex, channels, atomics                                  | [Concurrency primitives](../concurrency/concurrency-primitives.md) |
+| [`std/ffi/libc`](./reference/ffi_libm.md) | libc / libm bindings (`sqrt`, `malloc`, `free`, …)        | [FFI](../interop/ffi.md) |
 
 ## API reference
 
@@ -44,5 +44,5 @@ always matches the stdlib that shipped with your `axle` binary.
   — one-symbol-per-line style.
 - [Recipes](../recipes/README.md) — every module above has at
   least one recipe showing its idiomatic usage pattern.
-- [Concept index](../concept-index.md) — every stdlib topic
+- [Concept index](../language/concept-index.md) — every stdlib topic
   cross-linked to its recipe and reference page.

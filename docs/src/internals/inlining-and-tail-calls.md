@@ -90,14 +90,14 @@ gate.
 
 ## See also
 
-- [Escape analysis and promotion](./escape-and-promotion.md) —
+- [Escape analysis and promotion](../memory/escape-and-promotion.md) —
   inlining sometimes exposes a fresh-then-discarded allocation
   that the promoter can move to the stack.
 - [Loop and idiom rewrites](./loop-and-idiom-rewrites.md) —
   trivial inlining runs after the safety walkers, then later
   passes (dead-code elimination, slot classification) clean up
   the post-inline shape.
-- [Under the hood overview](./README.md) — index of all
+- [Compiler internals overview](./README.md) — index of all
   internals pages.
-- [Concept index](../concept-index.md) — every compiler-internal
+- [Concept index](../language/concept-index.md) — every compiler-internal
   concept on one page.

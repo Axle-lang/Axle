@@ -166,11 +166,11 @@ shows up as pure SSA register traffic with no `alloca` in sight.
 
 ## See also
 
-- [Escape analysis and promotion](./escape-and-promotion.md) — the
+- [Escape analysis and promotion](../memory/escape-and-promotion.md) — the
   other rewrite that moves allocations off the heap.
 - [Inlining and tail calls](./inlining-and-tail-calls.md) — when
   the compiler stamps `alwaysinline` / `inlinehint` / `tail`.
-- [Under the hood overview](./README.md) — index of all
+- [Compiler internals overview](./README.md) — index of all
   internals pages.
-- [Concept index](../concept-index.md) — every optimisation
+- [Concept index](../language/concept-index.md) — every optimisation
   cross-linked.

@@ -7,7 +7,7 @@ combines two primitives :
   block the current thread on its result.
 - **`Shared<T>`** — refcounted handle that lives long enough to
   cross thread boundaries (atomic refcount, see
-  [`Shared<T>` reference counting](../language/shared.md)).
+  [`Shared<T>` reference counting](../memory/shared.md)).
 
 Mutation of shared state goes through `synchronized` blocks or the
 `std/concurrent` atomic primitives — `Shared<T>` does **not**
@@ -314,8 +314,8 @@ survives the spawn.
 
 ## See also
 
-- [`Shared<T>` reference counting](../language/shared.md) — refcount internals
+- [`Shared<T>` reference counting](../memory/shared.md) — refcount internals
 - [Concurrency primitives](./concurrency-primitives.md) — locks / channels / atomics
-- [Memory model](../language/memory.md) — tier selection + arena reset rules
+- [Memory model](../memory/memory.md) — tier selection + arena reset rules
 - [`std/concurrent` reference](../stdlib/reference/concurrent.md) — full API
-- [Concept index](../concept-index.md) — every threading concept cross-linked
+- [Concept index](../language/concept-index.md) — every threading concept cross-linked

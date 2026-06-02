@@ -93,15 +93,15 @@ and `-O 0..3` for the LLVM optimisation level.
 - Wire up your editor — [Editor support](./editor.md) covers the
   VS Code extension and how to drive `axle-lsp` from other
   LSP-aware editors.
-- Browse the [Language tour](./language/tour.md).
+- Browse the [Language tour](../language/tour.md).
 - When you need a specific stdlib symbol, see the
-  [API reference](./stdlib/reference/README.md).
+  [API reference](../stdlib/reference/README.md).
 
 ## See also
 
 - [Build the compiler](./build.md) — if you want to hack on
   the compiler itself instead of using a pre-built binary.
-- [Concept index](./concept-index.md) — every Axle concept on
+- [Concept index](../language/concept-index.md) — every Axle concept on
   one page with a link to where it's documented.
-- [Recipes](./recipes/README.md) — task-oriented examples once
+- [Recipes](../recipes/README.md) — task-oriented examples once
   you've got the toolchain working.

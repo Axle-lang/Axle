@@ -41,7 +41,7 @@ shows the server state:
 | **Rename** | Locals, parameters, and free functions across the current file. |
 | **Document outline** | Tree of every class, struct, interface, enum, and free function in the current file — navigable through `Outline:` view and `Ctrl+Shift+O`. |
 | **Workspace symbols** | Cross-file fuzzy search via `Ctrl+T`. |
-| **Inline diagnostics** | Lexing, parsing, and semantic errors with hint lines. Each error keeps its catalogue code (`E0014`, `E0511`, …) so you can cross-reference [Reading compiler errors](./language/errors.md). |
+| **Inline diagnostics** | Lexing, parsing, and semantic errors with hint lines. Each error keeps its catalogue code (`E0014`, `E0511`, …) so you can cross-reference [Reading compiler errors](../errors/errors.md). |
 | **Signature help** | The current call's parameter list, shown as you type the arguments. |
 | **Code actions** | Quick-fix lightbulbs for the most common errors (e.g. "did you mean `printin`?" on `E0002`). |
 | **Inlay hints** | Inferred types beside `let` bindings without an explicit type annotation. Toggle them off with `axle.inlayHints.enable` if you find them noisy. |
@@ -195,7 +195,7 @@ The language server is pre-1.0. A few rough edges :
 
 - [Install the compiler](./install.md) — get `axle` + `axle-lsp`
   on your machine.
-- [Reading compiler errors](./language/errors.md) — what the
+- [Reading compiler errors](../errors/errors.md) — what the
   inline diagnostics map to.
-- [Concept index](./concept-index.md) — every keyword / type /
+- [Concept index](../language/concept-index.md) — every keyword / type /
   annotation on one page.

@@ -132,8 +132,8 @@ runtime representation, only the contract. `Shared<T>` is a real
 type wrapper (refcounted, 16-byte header) — written in the type
 position, not as a prefix.
 
-See the [Memory model](./memory.md) for the escape-analysis rules
-and storage tiers, and [`Shared<T>` reference counting](./shared.md)
+See the [Memory model](../memory/memory.md) for the escape-analysis rules
+and storage tiers, and [`Shared<T>` reference counting](../memory/shared.md)
 for the refcount lifecycle in detail.
 
 ## Exceptions
@@ -199,7 +199,7 @@ fn main() : i32 {
 the current thread until the future resolves. The synchronisation
 primitives (`Mutex`, `AtomicInteger`, `BoundedChannel`, …) live in
 `std::concurrent` — see the
-[concurrency primitives recipe](../recipes/concurrency-primitives.md).
+[concurrency primitives](../concurrency/concurrency-primitives.md).
 
 ## Modules and imports
 
@@ -229,7 +229,7 @@ fn writeBytes(fd : i32, msg : string) : i64 {
 
 The four building blocks — `native fn`, `@link_name`, `ptr<T>` /
 `ptr`, and `unsafe { }` — are covered in the dedicated
-[FFI page](./ffi.md). `static fn` (class method without `this`)
+[FFI page](../interop/ffi.md). `static fn` (class method without `this`)
 is the recommended home for FFI wrappers that conceptually belong
 to a class.
 
@@ -246,7 +246,7 @@ Two annotations attach to loops :
 @unroll(4)         for (i of 0..count) { accum = accum + xs[i]; }
 ```
 
-See [SIMD and auto-vectorisation](./simd.md) for what each one
+See [SIMD and auto-vectorisation](../vectorisation/simd.md) for what each one
 maps to and how target-feature detection caps the permitted
 widths.
 
@@ -258,19 +258,19 @@ That's the surface. The chapters below take each piece further:
 
 - [Conventions](./conventions.md) — idiomatic Axle: naming, file
   layout, when to reach for which ownership mode.
-- [Memory model](./memory.md) — what `new T(...)` actually does,
+- [Memory model](../memory/memory.md) — what `new T(...)` actually does,
   the four storage tiers, and `defer`.
-- [`Shared<T>` reference counting](./shared.md) — the one opt-in
+- [`Shared<T>` reference counting](../memory/shared.md) — the one opt-in
   memory model and its lifecycle rules.
-- [SIMD and auto-vectorisation](./simd.md) — vector types,
+- [SIMD and auto-vectorisation](../vectorisation/simd.md) — vector types,
   `@vectorize`, `@unroll`.
-- [FFI — calling C from Axle](./ffi.md) — `native fn`,
+- [FFI — calling C from Axle](../interop/ffi.md) — `native fn`,
   `@link_name`, `ptr<T>`, `unsafe { … }`.
-- [Annotations reference](./annotations.md) — every `@…` form.
-- [Reading compiler errors](./errors.md) — the diagnostic format
+- [Annotations reference](../vectorisation/annotations.md) — every `@…` form.
+- [Reading compiler errors](../errors/errors.md) — the diagnostic format
   and error-code catalogue.
 - [Recipes](../recipes/README.md) — patterns by task.
-- [Under the hood](../internals/README.md) — what the compiler
+- [Compiler internals](../internals/README.md) — what the compiler
   does behind the scenes.
-- [Concept index](../concept-index.md) — every concept on one
+- [Concept index](./concept-index.md) — every concept on one
   page.

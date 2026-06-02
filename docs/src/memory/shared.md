@@ -256,7 +256,7 @@ metadata moves, not deep copies.
 > and type-check, but code emission for them is not yet wired —
 > calling them compiles through type-checking and then surfaces
 > an "unsupported feature" error. See
-> [Refcount and transitions](../internals/refcount-and-transitions.md)
+> [Refcount and transitions](./refcount-and-transitions.md)
 > for the planned shape.
 
 ---
@@ -380,15 +380,15 @@ default escape analysis is faster and just as correct.
 
 - [Memory model](./memory.md) — the four storage tiers and how
   the compiler picks between them.
-- [Language tour](./tour.md) — the ownership prefixes on
+- [Language tour](../language/tour.md) — the ownership prefixes on
   parameters that pair with this page.
-- [Reading compiler errors](./errors.md) — E0501–E0508 cover
+- [Reading compiler errors](../errors/errors.md) — E0501–E0508 cover
   the move/use diagnostics that interact with `Shared<T>`
   bindings.
-- [Multithreading recipe](../recipes/multithreading.md) — the
+- [Multithreading](../concurrency/multithreading.md) — the
   primary user of `Shared<T>` across thread boundaries.
-- [Under the hood → Refcount and transitions](../internals/refcount-and-transitions.md)
+- [Refcount and transitions](./refcount-and-transitions.md)
   — the 16-byte header, atomic ordering, and the planned
   `Shared.wrap` / `try_unwrap` lowering.
-- [Concept index](../concept-index.md) — every shared-memory
+- [Concept index](../language/concept-index.md) — every shared-memory
   concept cross-linked.

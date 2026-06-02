@@ -68,7 +68,7 @@ native fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
 
 On a `native fn`, overrides the C-side symbol the linker resolves
 against. Without it, the linker looks for the Axle identifier
-verbatim. See [FFI](./ffi.md).
+verbatim. See [FFI](../interop/ffi.md).
 
 The argument is a **string literal** ; the parser will reject
 identifiers or expressions in the annotation slot.
@@ -90,10 +90,10 @@ The two annotation slots treat unknown names differently :
 
 ## See also
 
-- [Language tour](./tour.md) — surface syntax overview.
+- [Language tour](../language/tour.md) — surface syntax overview.
 - [SIMD and auto-vectorisation](./simd.md) — what `@vectorize`
   and `@unroll` actually do.
-- [FFI — calling C from Axle](./ffi.md) — `@link_name` in
+- [FFI — calling C from Axle](../interop/ffi.md) — `@link_name` in
   context.
-- [Concept index](../concept-index.md) — every annotation on
+- [Concept index](../language/concept-index.md) — every annotation on
   one page.

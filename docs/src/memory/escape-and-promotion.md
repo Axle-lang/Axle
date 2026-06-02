@@ -111,11 +111,13 @@ upgrade applied when the analysis can prove the upgrade is safe.
 
 ## See also
 
-- [Memory model](../language/memory.md) — the user-facing tier
+- [Memory model](./memory.md) — the user-facing tier
   rules and `defer`.
-- [Loop and idiom rewrites](./loop-and-idiom-rewrites.md) — the
+- [Loop and idiom rewrites](../internals/loop-and-idiom-rewrites.md) — the
   other rewrite passes that touch allocations.
-- [Under the hood overview](./README.md) — index of all internals
+- [Refcount and transitions](./refcount-and-transitions.md) — the
+  other deep-dive page in this section.
+- [Compiler internals overview](../internals/README.md) — index of all internals
   pages.
-- [Concept index](../concept-index.md) — every memory concept on
+- [Concept index](../language/concept-index.md) — every memory concept on
   one page.

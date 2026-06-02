@@ -353,7 +353,7 @@ fn buildIndex() : Shared<Cache<string, i32>> {
 }
 ```
 
-See [Memory model](../language/memory.md) for tier selection.
+See [Memory model](../memory/memory.md) for tier selection.
 
 ## Destructors
 
@@ -426,7 +426,7 @@ equality, add an `equals(other : Point) : boolean` method.
 
 - [Language tour § Classes](../language/tour.md)
 - [`std/collections` reference](../stdlib/reference/collections.md) — generic class examples
-- [Error handling](./error-handling.md) — exception subclasses
-- [Memory model](../language/memory.md) — heap vs shared decisions
-- [`Shared<T>` reference counting](../language/shared.md) — when to opt in
-- [Concept index](../concept-index.md) — every class-related concept on one page
+- [Error handling](../errors/error-handling.md) — exception subclasses
+- [Memory model](../memory/memory.md) — heap vs shared decisions
+- [`Shared<T>` reference counting](../memory/shared.md) — when to opt in
+- [Concept index](../language/concept-index.md) — every class-related concept on one page

@@ -335,7 +335,7 @@ The compiler can't elide the `throws` declaration (it sees the
 
 For "could not find / could not match", a sentinel return is
 usually cleaner — see the `HashMap` lookup pattern in
-[`collections.md`](./collections.md).
+[`collections.md`](../recipes/collections.md).
 
 ## Re-throwing
 
@@ -434,7 +434,8 @@ boundary that turns any failure into a 500 / error log.
 
 ## See also
 
-- [Reading compiler errors](../language/errors.md) — diagnostic format
+- [Reading compiler errors](./errors.md) — diagnostic format
+- [Exception dispatch](./exception-dispatch.md) — how `throw` / `catch` resolve underneath
 - [`std/lang` reference](../stdlib/reference/lang.md) — exception class details
 - [Conventions § Error handling](../language/conventions.md) — style guide
-- [Concept index](../concept-index.md) — every exception concept cross-linked
+- [Concept index](../language/concept-index.md) — every exception concept cross-linked

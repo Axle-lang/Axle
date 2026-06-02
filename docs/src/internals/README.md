@@ -1,4 +1,4 @@
-# Under the hood
+# Compiler internals
 
 These pages describe **what the compiler does** when you write
 ordinary Axle code — the analyses it runs, the rewrites it
@@ -8,19 +8,30 @@ guarantees the user-facing chapters mention.
 
 You don't need to read this section to write Axle programs. It's
 here for the curious — readers who want to know **why** a
-particular allocation went to the stack, or **how** `Shared<T>`'s
-last-drop actually fires the destructor.
+particular allocation went to the stack, or **how** a hot loop
+collapsed into a single `memcpy`.
 
 ## Pages
 
+The optimisations that don't belong to a single user-facing theme
+live here :
+
 | Page | What it covers |
 |---|---|
-| [Escape analysis and promotion](./escape-and-promotion.md) | How the compiler picks stack / arena / heap for each `new T(...)` |
 | [Loop and idiom rewrites](./loop-and-idiom-rewrites.md) | `memset` / `memcpy` recognition, monotonic-break collapse, `abs` idiom, arithmetic peepholes, dead-code elimination |
 | [Inlining and tail calls](./inlining-and-tail-calls.md) | When the compiler inlines a body, when it stamps the LLVM `tail` qualifier |
-| [Refcount and transitions](./refcount-and-transitions.md) | `Shared<T>` header layout, atomic ordering, `Shared.wrap` / `try_unwrap` lowering |
-| [Exception dispatch](./exception-dispatch.md) | `throw` / `catch` polling model, post-call check, subclass closure |
-| [SIMD CPU dispatch](./simd-cpu-dispatch.md) | How the same binary picks AVX2+FMA on a Haswell host and SSE2 fallback on Westmere, with no per-call overhead |
+
+## The theme-specific internals
+
+The remaining compiler-internal pages live next to the
+user-facing chapter they back :
+
+| Internal page | Lives under |
+|---|---|
+| [Escape analysis and promotion](../memory/escape-and-promotion.md) | [Memory and ownership](../memory/memory.md) |
+| [Refcount and transitions](../memory/refcount-and-transitions.md) | [Memory and ownership](../memory/shared.md) |
+| [Exception dispatch](../errors/exception-dispatch.md) | [Errors and exceptions](../errors/errors.md) |
+| [SIMD CPU dispatch](../vectorisation/simd-cpu-dispatch.md) | [Vectorisation](../vectorisation/simd.md) |
 
 ## How to read these
 
@@ -33,13 +44,13 @@ programs sometimes optimise very differently.
 
 ## See also
 
-- [Memory model](../language/memory.md) — the user-facing tier
+- [Memory model](../memory/memory.md) — the user-facing tier
   rules that escape analysis implements.
-- [`Shared<T>` reference counting](../language/shared.md) — the
+- [`Shared<T>` reference counting](../memory/shared.md) — the
   user-facing surface of the refcount machinery.
-- [SIMD and auto-vectorisation](../language/simd.md) — the
+- [SIMD and auto-vectorisation](../vectorisation/simd.md) — the
   user-facing surface of the CPU-dispatch machinery.
-- [Reading compiler errors](../language/errors.md) — what the
+- [Reading compiler errors](../errors/errors.md) — what the
   analyses report when they reject a program.
-- [Concept index](../concept-index.md) — every concept on one
+- [Concept index](../language/concept-index.md) — every concept on one
   page with a link to where it's documented.

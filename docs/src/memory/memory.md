@@ -93,11 +93,13 @@ Two outcomes you can rely on :
   buffers lowers to `memcpy`. You write the loop, the compiler
   emits the intrinsic.
 
-The full mechanism — escape analysis, the loop and idiom
-rewriter, the arithmetic peepholes — is documented in
-[Under the hood](../internals/README.md). You don't need to read
-it to write Axle code ; it's there when you want to know **why**
-a particular allocation went where it did.
+The full mechanism is documented page by page : escape analysis
+in [Escape analysis and promotion](./escape-and-promotion.md)
+(this section's last two pages), the loop and idiom rewriter and
+the arithmetic peepholes in [Compiler internals](../internals/README.md).
+You don't need to read any of it to write Axle code ; it's there
+when you want to know **why** a particular allocation went where
+it did.
 
 ---
 
@@ -123,9 +125,11 @@ These properties hold for every program ; no user opt-in.
 - **Unhandled throws flush the arena** before `exit(1)` so
   Valgrind / ASAN don't report still-reachable chunks as leaks.
 
-Implementation details (chunk size, exact atomic ordering on
-each refcount op, huge-page flags) live in
-[Under the hood](../internals/README.md).
+Implementation details live in this section's deep-dive pages :
+exact atomic ordering on each refcount op in
+[Refcount and transitions](./refcount-and-transitions.md), and
+chunk size / huge-page flags in the [Compiler internals](../internals/README.md)
+pages.
 
 ---
 
@@ -175,16 +179,18 @@ first.
 
 ## See also
 
-- [Language tour](./tour.md) — surface syntax overview.
+- [Language tour](../language/tour.md) — surface syntax overview.
 - [`Shared<T>` reference counting](./shared.md) — the one
   opt-in memory model.
-- [Conventions → When to use which storage tier](./conventions.md#when-to-use-which-storage-tier)
+- [Conventions → When to use which storage tier](../language/conventions.md#when-to-use-which-storage-tier)
   — idiomatic tier selection.
-- [Reading compiler errors](./errors.md) — how diagnostics are
+- [Reading compiler errors](../errors/errors.md) — how diagnostics are
   rendered, including E0501–E0508 ownership-flow errors.
-- [Under the hood → Escape analysis and promotion](../internals/escape-and-promotion.md)
+- [Escape analysis and promotion](./escape-and-promotion.md)
   — the analysis that picks each tier.
+- [Refcount and transitions](./refcount-and-transitions.md)
+  — the `Shared<T>` header and atomic-ordering details.
 - [Standard library overview](../stdlib/overview.md) — what's
   in `std/`.
-- [Concept index](../concept-index.md) — every memory concept
+- [Concept index](../language/concept-index.md) — every memory concept
   on one page.

@@ -5,7 +5,7 @@ that use SIMD pick the best implementation of each kernel at process
 startup, without any per-call overhead in user code.
 
 This page explains how. The user-facing API is documented in
-[SIMD and auto-vectorisation](../language/simd.md); here we look at
+[SIMD and auto-vectorisation](./simd.md); here we look at
 the dispatch model under it.
 
 ## The problem
@@ -142,12 +142,12 @@ lowering — is shared with the existing shapes.
 
 ## See also
 
-- [SIMD and auto-vectorisation](../language/simd.md) — user-facing
+- [SIMD and auto-vectorisation](./simd.md) — user-facing
   API.
-- [Inlining and tail calls](./inlining-and-tail-calls.md) — same
+- [Inlining and tail calls](../internals/inlining-and-tail-calls.md) — same
   philosophy of "compile-time decision, no per-call dispatch
   overhead" applied to non-SIMD call sites.
-- [Under the hood overview](./README.md) — index of all
+- [Compiler internals overview](../internals/README.md) — index of all
   internals pages.
-- [Concept index](../concept-index.md) — every SIMD concept on
+- [Concept index](../language/concept-index.md) — every SIMD concept on
   one page.

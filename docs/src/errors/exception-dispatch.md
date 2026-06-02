@@ -161,11 +161,11 @@ over the subclass closure.
 
 ## See also
 
-- [Reading compiler errors](../language/errors.md) — the user
+- [Reading compiler errors](./errors.md) — the user
   side of compile-time exception checking.
-- [Recipes → Error handling](../recipes/error-handling.md) — the
-  patterns Axle programmers actually write.
-- [Under the hood overview](./README.md) — index of all
+- [Error handling](./error-handling.md) — the patterns Axle
+  programmers actually write.
+- [Compiler internals overview](../internals/README.md) — index of all
   internals pages.
-- [Concept index](../concept-index.md) — every exception
+- [Concept index](../language/concept-index.md) — every exception
   concept on one page.

@@ -117,11 +117,13 @@ clone-side ordering.
 
 ## See also
 
-- [`Shared<T>` reference counting](../language/shared.md) —
+- [`Shared<T>` reference counting](./shared.md) —
   user-facing API and lifecycle.
-- [Memory model](../language/memory.md) — when the compiler picks
+- [Memory model](./memory.md) — when the compiler picks
   shared vs heap vs arena.
-- [Under the hood overview](./README.md) — index of all
+- [Escape analysis and promotion](./escape-and-promotion.md) — the
+  other deep-dive page in this section.
+- [Compiler internals overview](../internals/README.md) — index of all
   internals pages.
-- [Concept index](../concept-index.md) — every shared-memory
+- [Concept index](../language/concept-index.md) — every shared-memory
   concept on one page.

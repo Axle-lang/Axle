@@ -239,10 +239,10 @@ isn't disrupted.
 
 - [Annotations reference](./annotations.md) — every `@…`
   annotation the compiler recognises.
-- [Memory model](./memory.md) — the storage tiers vector
+- [Memory model](../memory/memory.md) — the storage tiers vector
   buffers sit in.
-- [Under the hood → SIMD CPU dispatch](../internals/simd-cpu-dispatch.md)
+- [SIMD CPU dispatch](./simd-cpu-dispatch.md)
   — how the runtime picks AVX2+FMA vs SSE2 at startup, with
   no per-call overhead.
-- [Concept index](../concept-index.md) — every SIMD operation
+- [Concept index](../language/concept-index.md) — every SIMD operation
   on one page.

@@ -157,10 +157,10 @@ when you need the raw FFI shape (e.g. for benchmarking).
 
 ## See also
 
-- [Annotations reference](./annotations.md) — every `@…`
+- [Annotations reference](../vectorisation/annotations.md) — every `@…`
   annotation and where it applies.
-- [Language tour](./tour.md) — the broader surface syntax.
-- [Conventions](./conventions.md) — when to bridge to C vs stay
+- [Language tour](../language/tour.md) — the broader surface syntax.
+- [Conventions](../language/conventions.md) — when to bridge to C vs stay
   in Axle.
-- [Concept index](../concept-index.md) — `native fn`, `ptr<T>`,
+- [Concept index](../language/concept-index.md) — `native fn`, `ptr<T>`,
   `unsafe { ... }`, and `static fn` cross-linked.
