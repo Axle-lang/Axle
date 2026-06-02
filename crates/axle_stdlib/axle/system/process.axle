@@ -1,17 +1,19 @@
-// std/process — process state and lifecycle.
-//
-// Hosts everything the user program knows about *its own*
-// invocation: command-line arguments, working directory,
-// environment variables, process identity, exit/abort.
-//
-// Distinct from `std/system`, which exposes runtime-wide
-// constants and primitives (clock, OS info, standard streams).
-// `Process.exit` is a deliberate alias of `System.exit` — both
-// resolve to the same runtime call so users coming from
-// Node find the convention they expect.
-//
-// **API shape**: free functions exposed via the prelude
-// (cwd, argc, argAt, getEnv, …).
+/**
+ * std/process — process state and lifecycle.
+ *
+ * Hosts everything the user program knows about *its own*
+ * invocation: command-line arguments, working directory,
+ * environment variables, process identity, exit/abort.
+ *
+ * Distinct from `std/system`, which exposes runtime-wide
+ * constants and primitives (clock, OS info, standard streams).
+ * `Process.exit` is a deliberate alias of `System.exit` — both
+ * resolve to the same runtime call so users coming from
+ * Node find the convention they expect.
+ *
+ * **API shape**: free functions exposed via the prelude
+ * (cwd, argc, argAt, getEnv, …).
+ */
 
 // ─── Working directory ─────────────────────────────────────
 
@@ -19,22 +21,26 @@ native fn cwd() : string;
 native fn chdir(path : string) : void throws IOException;
 
 // ─── Command-line arguments ────────────────────────────────
-//
-// `argc` returns the total count INCLUDING the program name at
-// index 0 (Node / TS convention). `programName` is a shortcut
-// for `argAt(0)`. Bounds-check yourself or use the built-in
-// out-of-range exception path.
+
+/**
+ * `argc` returns the total count INCLUDING the program name at
+ * index 0 (Node / TS convention). `programName` is a shortcut
+ * for `argAt(0)`. Bounds-check yourself or use the built-in
+ * out-of-range exception path.
+ */
 
 native fn argc() : i32;
 native fn argAt(index : i32) : string throws IndexOutOfBoundsException;
 native fn programName() : string;
 
 // ─── Environment variables ─────────────────────────────────
-//
-// `getEnv` returns the empty string when the variable is unset
-// — `hasEnv` is the unambiguous existence check. The mutating
-// pair `setEnv` / `unsetEnv` is process-wide; child processes
-// inherit the modified environment.
+
+/**
+ * `getEnv` returns the empty string when the variable is unset
+ * — `hasEnv` is the unambiguous existence check. The mutating
+ * pair `setEnv` / `unsetEnv` is process-wide; child processes
+ * inherit the modified environment.
+ */
 
 native fn getEnv(key : string) : string;
 native fn hasEnv(key : string) : boolean;
@@ -47,32 +53,38 @@ native fn pid() : i64;
 native fn parentPid() : i64;
 
 // ─── Lifecycle ─────────────────────────────────────────────
-//
-// `Process.exit` mirrors `System.exit` — both terminate the
-// process. Kept as a Process-namespaced form so Node-style code
-// reads naturally. `abort` raises SIGABRT for unrecoverable
-// failures.
+
+/**
+ * `Process.exit` mirrors `System.exit` — both terminate the
+ * process. Kept as a Process-namespaced form so Node-style code
+ * reads naturally. `abort` raises SIGABRT for unrecoverable
+ * failures.
+ */
 
 native fn exit(code : i32) : void;
 native fn abort() : void;
 
 // ─── Env helpers (with-default form) ───────────────────────
-//
-// `envOrDefault` is the common case of "lookup, fall back to a
-// constant when missing" — saves an `if (!hasEnv("X"))` guard at
-// every call site. The single-call form folds well at codegen
-// time when both args are literals.
+
+/**
+ * `envOrDefault` is the common case of "lookup, fall back to a
+ * constant when missing" — saves an `if (!hasEnv("X"))` guard at
+ * every call site. The single-call form folds well at codegen
+ * time when both args are literals.
+ */
 
 native fn envOrDefault(key : string, fallback : string) : string;
 
 // ─── ProcessBuilder + Process — spawn child processes ──────
-//
-// Pattern: build the command with `ProcessBuilder`, call
-// `start()` to spawn, then drive the child through `Process`.
-// stdout/stderr are captured by default; the user reads them
-// after `waitFor()` returns. argv is set via `setCommand(cmd)`
-// + repeated `addArg(arg)` because Axle has no variadic / array
-// marshalling at the FFI boundary.
+
+/**
+ * Pattern: build the command with `ProcessBuilder`, call
+ * `start()` to spawn, then drive the child through `Process`.
+ * stdout/stderr are captured by default; the user reads them
+ * after `waitFor()` returns. argv is set via `setCommand(cmd)`
+ * + repeated `addArg(arg)` because Axle has no variadic / array
+ * marshalling at the FFI boundary.
+ */
 class ProcessBuilder {
     handle : i64,
 
@@ -87,6 +99,11 @@ class ProcessBuilder {
     native fn start() : Process;
 }
 
+/**
+ * A spawned child process. Drive it through `waitFor()` /
+ * `isAlive()` / `destroy()`; once it has exited, read the captured
+ * `getStdout()` / `getStderr()` and its `exitValue()`.
+ */
 class Process implements Closeable {
     handle : i64,
 
@@ -98,8 +115,10 @@ class Process implements Closeable {
     native fn getStdout() : string;
     native fn getStderr() : string;
 
-    // `close()` aliases `destroy()` so a try-resources binding
-    // can clean up a child process on scope exit. Both signal
-    // termination + reap the child.
+    /**
+     * `close()` aliases `destroy()` so a try-resources binding
+     * can clean up a child process on scope exit. Both signal
+     * termination + reap the child.
+     */
     native fn close() : void throws IOException;
 }

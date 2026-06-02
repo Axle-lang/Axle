@@ -22,7 +22,7 @@ use crate::native::handles;
 // independent operations with no guard to hold across the FFI
 // boundary. Reentrant — the owning thread may `lock()` repeatedly
 // and must `unlock()` a matching number of times, same contract as
-// Java's `ReentrantLock`.
+// a reentrant lock.
 
 /// The concrete raw reentrant mutex stored behind a handle.
 type RawReentrant = RawReentrantMutex<RawMutex, RawThreadId>;
@@ -47,7 +47,7 @@ fn __axle_stdlib_concurrent_ReentrantLock_unlock(handle: i64) {
     handles::with::<RawReentrant, ()>(handle, |m| {
         // SAFETY: the Axle `ReentrantLock` contract pairs every
         // `unlock()` with a prior `lock()` on the same thread —
-        // identical to Java's `ReentrantLock`. Calling `unlock()`
+        // identical to a reentrant lock. Calling `unlock()`
         // on a mutex this thread does not own is the caller's bug,
         // not a soundness hole the stdlib can prevent.
         unsafe { m.unlock() }
@@ -95,7 +95,7 @@ fn __axle_stdlib_concurrent_ReadWriteLock_readUnlock(handle: i64) {
         |l| {
             // SAFETY: every `readUnlock()` is paired with a prior
             // `readLock()` on the same thread — same contract as
-            // Java's `ReadWriteLock` + parking_lot's raw API.
+            // a read-write lock + parking_lot's raw API.
             unsafe { l.0.unlock_shared() };
             Ok(())
         },

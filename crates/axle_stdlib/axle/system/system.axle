@@ -1,24 +1,28 @@
-// std/system — runtime constants and primitives.
-//
-// Hosts everything inherent to the runtime as opposed to the
-// running process (which lives in `std/process`):
-//
-//   - clocks (now / nanoTime)
-//   - OS / arch / line-separator info
-//   - process exit / sleep
-//
-// API shape: free functions exposed via the prelude
-// (`System.now()` / `System.exit()`).
-//
-// Node-style split: `System.exit(0)` is the canonical form
-// here; `Process.exit(0)` (in `std/process`) is the Node-style
-// alias and resolves to the same OS-level call.
+/**
+ * std/system — runtime constants and primitives.
+ *
+ * Hosts everything inherent to the runtime as opposed to the
+ * running process (which lives in `std/process`):
+ *
+ *   - clocks (now / nanoTime)
+ *   - OS / arch / line-separator info
+ *   - process exit / sleep
+ *
+ * API shape: free functions exposed via the prelude
+ * (`System.now()` / `System.exit()`).
+ *
+ * Node-style split: `System.exit(0)` is the canonical form
+ * here; `Process.exit(0)` (in `std/process`) is the Node-style
+ * alias and resolves to the same OS-level call.
+ */
 
 // ─── Clocks ─────────────────────────────────────────────────
-//
-// `now` is wall-clock millis since the Unix epoch; `nanoTime`
-// is a monotonic counter for benchmarks (its absolute value is
-// meaningless across processes — only deltas matter).
+
+/**
+ * `now` is wall-clock millis since the Unix epoch; `nanoTime`
+ * is a monotonic counter for benchmarks (its absolute value is
+ * meaningless across processes — only deltas matter).
+ */
 
 native fn now() : i64;
 native fn nanoTime() : i64;
@@ -37,33 +41,39 @@ native fn exit(code : i32) : void;
 native fn sleep(ms : i64) : void;
 
 // ─── OS version + GC hook ──────────────────────────────────
-//
-// `osVersion` is a best-effort string ("Windows 11", "5.15.0",
-// "macOS 14.4"). Exact format is host-dependent — code that
-// branches on it should use prefix / contains rather than `==`.
-// `gc()` is a no-op (Axle has no GC) but accepted for source
-// compatibility with callers porting code over.
+
+/**
+ * `osVersion` is a best-effort string ("Windows 11", "5.15.0",
+ * "macOS 14.4"). Exact format is host-dependent — code that
+ * branches on it should use prefix / contains rather than `==`.
+ * `gc()` is a no-op (Axle has no GC) but accepted for source
+ * compatibility with callers porting code over.
+ */
 
 native fn osVersion() : string;
 native fn gc() : void;
 
 // ─── In-process properties (key/value, distinct from env) ──
-//
-// `getProperty` / `setProperty` operate on a process-wide
-// `OnceLock<Mutex<HashMap>>` rather than the host environment.
-// Writes via `setProperty` survive only inside this process;
-// child processes do NOT inherit them. Use `Process.setEnv` for
-// inherited values.
+
+/**
+ * `getProperty` / `setProperty` operate on a process-wide
+ * `OnceLock<Mutex<HashMap>>` rather than the host environment.
+ * Writes via `setProperty` survive only inside this process;
+ * child processes do NOT inherit them. Use `Process.setEnv` for
+ * inherited values.
+ */
 
 native fn getProperty(key : string) : string;
 native fn hasProperty(key : string) : boolean;
 native fn setProperty(key : string, value : string) : void;
 
 // ─── System — conventional static utility class ───────────────
-//
-// `System.now()` / `System.exit(0)` etc., routed through the
-// same FFI helpers as the free functions above. Mirrors
-// `java.lang.System`.
+
+/**
+ * `System.now()` / `System.exit(0)` etc., routed through the
+ * same FFI helpers as the free functions above — a static
+ * facade over the process / time free functions.
+ */
 class System {
 
     native fn now() : i64;

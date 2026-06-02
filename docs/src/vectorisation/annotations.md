@@ -1,0 +1,99 @@
+# Annotations reference
+
+Every `@…` form the parser recognises, what it attaches to, and
+how the compiler reacts. There are two distinct annotation
+flavours :
+
+- **Loop annotations** — sit immediately above a `for` / `while` /
+  `do-while` loop. They influence how LLVM vectorises / unrolls
+  the loop body. The parser rejects them anywhere else.
+- **Declaration annotations** — sit immediately above a `fn` /
+  `native fn` / `class` / `interface`. The compiler interprets
+  the ones it understands and carries unknown names through
+  silently.
+
+## Loop annotations
+
+### `@vectorize`
+
+```axle
+@vectorize
+for (i of 0..n) { out[i] = a[i] + b[i]; }
+```
+
+Sets `llvm.loop.vectorize.enable = true` on the loop. LLVM picks
+the vector width based on the host's SIMD level. See
+[SIMD and auto-vectorisation](./simd.md).
+
+### `@vectorize(disable)`
+
+```axle
+@vectorize(disable)
+for (i of 0..n) { state = mix(state, table[i]); }
+```
+
+Forces `llvm.loop.vectorize.enable = false`. Use when the
+auto-vectoriser produces strided scatter / gather code that
+underperforms the scalar form.
+
+### `@vectorize(width: N)`
+
+```axle
+@vectorize(width: 8)
+for (i of 0..n) { out[i] = a[i] * b[i]; }
+```
+
+Pins the vector width. `N` must be a positive integer literal
+and `N ≤ max_lanes(target)` — the compiler rejects oversized
+requests up front. See [SIMD](./simd.md#vectorizewidth-n).
+
+### `@unroll(N)`
+
+```axle
+@unroll(4)
+for (i of 0..count) { accum = accum + values[i]; }
+```
+
+Sets `llvm.loop.unroll.count = N`. `N` must be a positive integer
+literal.
+
+## Declaration annotations
+
+### `@link_name("symbol")`
+
+```axle
+@link_name("write")
+native fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
+```
+
+On a `native fn`, overrides the C-side symbol the linker resolves
+against. Without it, the linker looks for the Axle identifier
+verbatim. See [FFI](../interop/ffi.md).
+
+The argument is a **string literal** ; the parser will reject
+identifiers or expressions in the annotation slot.
+
+## Unknown annotations
+
+The two annotation slots treat unknown names differently :
+
+- **Declaration slot** (above a `fn` / `native fn` / `class` /
+  `interface`) accepts a free `@Name` or `@Name(args)`. Names the
+  compiler doesn't understand are not a hard error — they're
+  carried through silently. The intent is forwards-compatibility :
+  adding `@cfg(...)` or `@deprecated` later won't require
+  rewriting every existing source file.
+- **Loop slot** (above a `for` / `while` / `do-while`) accepts
+  only `@vectorize`, `@vectorize(disable)`, `@vectorize(width: N)`,
+  and `@unroll(N)`. Any other name in the loop slot is a parse
+  error.
+
+## See also
+
+- [Language tour](../language/tour.md) — surface syntax overview.
+- [SIMD and auto-vectorisation](./simd.md) — what `@vectorize`
+  and `@unroll` actually do.
+- [FFI — calling C from Axle](../interop/ffi.md) — `@link_name` in
+  context.
+- [Concept index](../language/concept-index.md) — every annotation on
+  one page.

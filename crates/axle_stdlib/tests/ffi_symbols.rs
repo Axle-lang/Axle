@@ -145,15 +145,32 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // `axle_panic_oob(idx, len)`. Defined in `axle_runtime`.
         "axle_panic_oob",
     ];
-    // libm symbols introduced by `@link_name("...")` bindings in
-    // `axle/numeric/math.axle` (and `axle/ffi/libc/math.axle`). They
-    // resolve to libc/libm at user-program link time — same model as
-    // `RUNTIME_EXTERNS` above, but the surface lives in the math
-    // module rather than the runtime/codegen pair.
+    // libm symbols introduced by the `@link_name("...")` bindings in
+    // `axle/ffi/libm.axle` (consumed by `axle/numeric/math.axle`
+    // through a cross-module `use`). They resolve to libm at
+    // user-program link time — same model as `RUNTIME_EXTERNS` above,
+    // but the surface lives in the libm binding module rather than the
+    // runtime/codegen pair.
     const LIBM_EXTERNS: &[&str] = &[
         "pow", "sqrt", "cbrt", "exp", "log", "log2", "log10", "hypot", "sin", "cos", "tan", "asin",
         "acos", "atan", "atan2", "sinh", "cosh", "tanh", "floor", "ceil", "trunc", "round", "fabs",
         "fmod",
+    ];
+    // libc memory / C-string symbols introduced by `@link_name("...")`
+    // bindings in pure-Axle stdlib classes (the `StringBuilder` byte
+    // buffer in `axle/text/text.axle`: realloc grows the storage,
+    // memcpy/memmove do the bulk copies, strlen reads a `string`
+    // argument's byte length). `malloc` / `free` already sit in
+    // `RUNTIME_EXTERNS`. Resolved against libc at user-program link
+    // time — same model as `LIBM_EXTERNS`.
+    const LIBC_EXTERNS: &[&str] = &["realloc", "memcpy", "memmove", "strlen"];
+    // ISO C `<stdio.h>` symbols introduced by the pure-Axle `std/io`
+    // classes (`axle/io/io.axle`): universal file I/O over `fopen` &
+    // friends (binary mode → byte-exact, libc maps the mode string to
+    // each OS's native open flags). Same link-time-resolved model.
+    const LIBC_STDIO_EXTERNS: &[&str] = &[
+        "fopen", "fclose", "fflush", "fread", "fwrite", "fputs", "fgetc", "fputc", "fseek",
+        "ftell", "feof", "remove", "rename",
     ];
     let bad: Vec<&String> = fns
         .iter()
@@ -162,6 +179,8 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
                 && !n.starts_with("llvm.")
                 && !RUNTIME_EXTERNS.contains(&n.as_str())
                 && !LIBM_EXTERNS.contains(&n.as_str())
+                && !LIBC_EXTERNS.contains(&n.as_str())
+                && !LIBC_STDIO_EXTERNS.contains(&n.as_str())
         })
         .collect();
     assert!(

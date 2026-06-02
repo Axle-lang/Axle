@@ -13,28 +13,11 @@
 // Equivalent to math_intensive.cpp / math_intensive.rs (same N,
 // same accumulators, same output lines).
 
-use std::numeric::math::sin;
-use std::numeric::math::cos;
-use std::numeric::math::sinCos;
-use std::numeric::math::tan;
-use std::numeric::math::sqrt;
-use std::numeric::math::cbrt;
-use std::numeric::math::exp;
-use std::numeric::math::ln;
-use std::numeric::math::log10;
-use std::numeric::math::hypot;
-use std::numeric::math::atan2;
-use std::numeric::math::floor;
-use std::numeric::math::ceil;
-use std::numeric::math::trunc;
-use std::numeric::math::round;
-use std::numeric::math::sign;
-use std::numeric::math::isFinite;
-use std::numeric::math::isInfinite;
-use std::numeric::math::isNaN;
-use std::numeric::math::absI64;
-use std::numeric::math::minI64;
-use std::numeric::math::maxI64;
+use std::numeric::math::{
+    sin, cos, sinCos, tan, sqrt, cbrt, exp, ln, log10, hypot, atan2,
+    floor, ceil, trunc, truncToInt, floorToInt, ceilToInt,
+    sign, isFinite, isInfinite, isNaN, absI64, minI64, maxI64
+};
 
 fn main() : void {
     let N : i32 = 4000000;
@@ -73,23 +56,23 @@ fn main() : void {
 
     // Cast ×1e9 → i64 to drop sub-nanounit noise while still letting
     // libm drift surface as a sum-of-ULP mismatch.
-    Console.println((trig_sum * 1000000000.0) as i64);
-    Console.println((exp_sum  * 1000000000.0) as i64);
-    Console.println((mix_sum  * 1000000000.0) as i64);
+    Console.println(truncToInt(trig_sum * 1000000000.0));
+    Console.println(truncToInt(exp_sum  * 1000000000.0));
+    Console.println(truncToInt(mix_sum  * 1000000000.0));
 
     // ── Specific sample points — sanity-pin libm vs the reference. ──
     // Cast ×1e15 → i64 so a single-ULP libm drift surfaces as a
     // unit-level mismatch.
-    Console.println((sin(1.0)    * 1000000000000000.0) as i64);
-    Console.println((cos(1.5)    * 1000000000000000.0) as i64);
-    Console.println((tan(0.5)    * 1000000000000000.0) as i64);
-    Console.println((sqrt(2.0)   * 1000000000000000.0) as i64);
-    Console.println((cbrt(27.0)  * 1000000000000000.0) as i64);
-    Console.println((exp(1.0)    * 1000000000000000.0) as i64);
-    Console.println((ln(2.0)     * 1000000000000000.0) as i64);
-    Console.println((log10(1000.0) * 1000000000000000.0) as i64);
-    Console.println((hypot(3.0, 4.0) * 1000000000000000.0) as i64);
-    Console.println((atan2(1.0, 1.0) * 1000000000000000.0) as i64);
+    Console.println(truncToInt(sin(1.0)    * 1000000000000000.0));
+    Console.println(truncToInt(cos(1.5)    * 1000000000000000.0));
+    Console.println(truncToInt(tan(0.5)    * 1000000000000000.0));
+    Console.println(truncToInt(sqrt(2.0)   * 1000000000000000.0));
+    Console.println(truncToInt(cbrt(27.0)  * 1000000000000000.0));
+    Console.println(truncToInt(exp(1.0)    * 1000000000000000.0));
+    Console.println(truncToInt(ln(2.0)     * 1000000000000000.0));
+    Console.println(truncToInt(log10(1000.0) * 1000000000000000.0));
+    Console.println(truncToInt(hypot(3.0, 4.0) * 1000000000000000.0));
+    Console.println(truncToInt(atan2(1.0, 1.0) * 1000000000000000.0));
 
     // ── Integer reductions: abs / min / max / sign. ──
     // Same N, deterministic input distribution so any branch-prediction
@@ -102,7 +85,7 @@ fn main() : void {
         int_sum = int_sum + minI64(a, b);
         int_sum = int_sum + maxI64(a, b);
         let s : f64 = sign(a as f64);
-        int_sum = int_sum + (s as i64);
+        int_sum = int_sum + truncToInt(s);
     }
     Console.println(int_sum);
 
@@ -110,10 +93,10 @@ fn main() : void {
     let round_sum : i64 = 0;
     for (i of 0..1000000) {
         let x : f64 = ((i as f64) - 500000.0) * 0.001;   // -500.0 .. +500.0
-        round_sum = round_sum + (floor(x) as i64);
-        round_sum = round_sum + (ceil(x)  as i64);
-        round_sum = round_sum + (trunc(x) as i64);
-        round_sum = round_sum + round(x);
+        round_sum = round_sum + floorToInt(x);
+        round_sum = round_sum + ceilToInt(x);
+        round_sum = round_sum + truncToInt(x);
+        round_sum = round_sum + Math.round(x);
     }
     Console.println(round_sum);
 

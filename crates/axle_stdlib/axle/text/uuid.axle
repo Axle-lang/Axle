@@ -1,12 +1,19 @@
-// std/uuid — RFC 4122 UUID v4 (random) generation and parsing.
-//
-// Backed by `std/random`'s xoshiro256** stream — fast, but NOT
-// suitable for security tokens (the seed is wall-clock-based and
-// observable). Use a real CSPRNG (libsodium / OS getrandom) for
-// crypto-grade IDs; this module is for "I need a unique-enough
-// string for a log line / cache key".
+/**
+ * std/uuid — RFC 4122 UUID v4 (random) generation and parsing.
+ *
+ * Backed by `std/random`'s xoshiro256** stream — fast, but NOT
+ * suitable for security tokens (the seed is wall-clock-based and
+ * observable). Use a real CSPRNG (libsodium / OS getrandom) for
+ * crypto-grade IDs; this module is for "I need a unique-enough
+ * string for a log line / cache key".
+ */
+
+// ─── Generation ───────────────────────────────────────────────
 
 native fn uuidV4() : string;            // canonical 36-char form
 native fn uuidV4Hex() : string;         // 32-char form, no dashes
+
+// ─── Validation / normalization ───────────────────────────────
+
 native fn uuidIsValid(s : string) : boolean;
 native fn uuidNormalize(s : string) : string throws ParseException;  // strip dashes, lowercase

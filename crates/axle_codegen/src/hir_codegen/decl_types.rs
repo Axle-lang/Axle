@@ -15,86 +15,86 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use axle_hir::{HirProgram, HirTypeDef};
-use inkwell::types::BasicType;
+use axle_hir::{HirField, HirProgram, HirTypeDef};
+use inkwell::types::{BasicType, BasicTypeEnum};
 
 pub(super) fn declare_all<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     hir: &HirProgram,
 ) -> Result<(), CodegenError> {
-    // Phase 1 — create opaque named structs for every type id.
+    // Phase 1 — one opaque named struct per type id, so Phase 2 can
+    // reference any `User(TypeId)` (including self- and mutually-
+    // recursive layouts) before its body is known.
     for (id, def) in &hir.types {
-        let name = type_name(def);
         let st = cg
             .context
-            .opaque_struct_type(&crate::labels::ll_user_struct_name(name));
+            .opaque_struct_type(&crate::labels::ll_user_struct_name(type_name(def)));
         cg.mcg.type_mapper.register_user_type(id.0, st);
     }
-    // Phase 2 — fill bodies.
+    // Phase 2 — set each concrete body. Interfaces carry no stored
+    // fields (vtable lowering is a later pass) and stay opaque; every
+    // other variant resolves its Phase-1 struct and fills it.
     for (id, def) in &hir.types {
-        match def {
-            HirTypeDef::Struct { fields, .. } => {
-                let st = cg
-                    .mcg
-                    .type_mapper
-                    .user_type(id.0)
-                    .ok_or_else(|| internal_err(msg::opaque_struct_missing("record", *id)))?;
-                let mut field_tys = Vec::with_capacity(fields.len());
-                for f in fields {
-                    field_tys.push(cg.mcg.type_mapper.map(&f.ty)?);
-                }
-                st.set_body(&field_tys, false);
-            }
-            HirTypeDef::Class { fields, .. } => {
-                // Class layout: user fields first (so `HirFieldExpr.index`
-                // stays a 0-based user-visible offset), then a hidden
-                // `__type_id : i32` slot appended at the end. RTTI sites
-                // (`TypeCheck`, `Downcast`) read the trailing slot via
-                // `class_type_id_field_index(field_count)`. Allocation
-                // sites (`build_alloc`, spawn ctor thunk) populate it
-                // immediately after the constructor returns.
-                let st = cg
-                    .mcg
-                    .type_mapper
-                    .user_type(id.0)
-                    .ok_or_else(|| internal_err(msg::opaque_struct_missing("class", *id)))?;
-                let mut field_tys = Vec::with_capacity(fields.len() + 1);
-                for f in fields {
-                    field_tys.push(cg.mcg.type_mapper.map(&f.ty)?);
-                }
-                field_tys.push(cg.context.i32_type().as_basic_type_enum());
-                st.set_body(&field_tys, false);
-            }
-            HirTypeDef::Interface { .. } => {
-                // Interfaces have no stored fields at the moment — vtable
-                // lowering is a later pass. Leave the struct opaque.
-            }
-            HirTypeDef::Enum { .. } => {
-                // Enums are represented as an i32 tag today (see
-                // `aggregates::scoped_path`). The opaque struct is
-                // kept but unused.
-                let st = cg
-                    .mcg
-                    .type_mapper
-                    .user_type(id.0)
-                    .ok_or_else(|| internal_err(msg::opaque_struct_missing("enum", *id)))?;
-                st.set_body(&[cg.context.i32_type().as_basic_type_enum()], false);
-            }
-            HirTypeDef::Alias { target, .. } => {
-                // Aliases resolve via `types::map`; the opaque slot
-                // stays unused but populated with a single-field
-                // wrapper so LLVM has something concrete.
-                let st = cg
-                    .mcg
-                    .type_mapper
-                    .user_type(id.0)
-                    .ok_or_else(|| internal_err(msg::opaque_struct_missing("alias", *id)))?;
-                let inner = cg.mcg.type_mapper.map(target)?;
-                st.set_body(&[inner], false);
-            }
-        }
+        let Some(body) = body_field_types(cg, def)? else {
+            continue;
+        };
+        cg.mcg
+            .type_mapper
+            .user_type(id.0)
+            .ok_or_else(|| internal_err(msg::opaque_struct_missing(def_kind(def), *id)))?
+            .set_body(&body, false);
     }
     Ok(())
+}
+
+/// LLVM field types for a type def's body, or `None` when the type is
+/// left opaque (interfaces). Field order is preserved so
+/// `HirFieldExpr.index` stays a 0-based user-visible offset.
+///
+/// Per variant: `Class` appends the trailing hidden `__type_id : i32`
+/// RTTI slot (its offset / read / write are owned by `rtti_tag`);
+/// `Enum` is a lone i32 tag (see `aggregates::scoped_path`); `Alias`
+/// wraps its resolved target in a single field so LLVM has a concrete
+/// layout even though `types::map` resolves the alias directly.
+fn body_field_types<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    def: &HirTypeDef,
+) -> Result<Option<Vec<BasicTypeEnum<'ctx>>>, CodegenError> {
+    let body = match def {
+        HirTypeDef::Struct { fields, .. } => map_field_types(cg, fields)?,
+        HirTypeDef::Class { fields, .. } => {
+            let mut tys = map_field_types(cg, fields)?;
+            tys.push(cg.context.i32_type().as_basic_type_enum());
+            tys
+        }
+        HirTypeDef::Enum { .. } => vec![cg.context.i32_type().as_basic_type_enum()],
+        HirTypeDef::Alias { target, .. } => vec![cg.mcg.type_mapper.map(target)?],
+        HirTypeDef::Interface { .. } => return Ok(None),
+    };
+    Ok(Some(body))
+}
+
+/// Map each `HirField` to its LLVM type, in declaration order.
+fn map_field_types<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    fields: &[HirField],
+) -> Result<Vec<BasicTypeEnum<'ctx>>, CodegenError> {
+    fields
+        .iter()
+        .map(|f| cg.mcg.type_mapper.map(&f.ty))
+        .collect()
+}
+
+/// Variant label for the `opaque_struct_missing` diagnostic — matches
+/// the per-variant wording the resolver previously emitted inline.
+fn def_kind(def: &HirTypeDef) -> &'static str {
+    match def {
+        HirTypeDef::Struct { .. } => "record",
+        HirTypeDef::Class { .. } => "class",
+        HirTypeDef::Enum { .. } => "enum",
+        HirTypeDef::Alias { .. } => "alias",
+        HirTypeDef::Interface { .. } => "interface",
+    }
 }
 
 fn type_name(def: &HirTypeDef) -> &str {

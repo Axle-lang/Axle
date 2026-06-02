@@ -142,56 +142,77 @@ pub(in crate::hir_codegen) fn unary<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let v = cg.lower_expr(operand)?;
-    let b = &cg.mcg.builder;
-    Ok(match op {
-        UnaryOp::Neg => {
-            if result_ty.is_float() {
-                let fneg = b.build_float_neg(v.into_float_value(), labels::LL_FNEG)?;
-                super::optimization::fast_math::apply_to_float(
-                    fneg,
-                    cg.state.bindings.current_fp_mode,
-                );
-                fneg.into()
-            } else {
-                b.build_int_neg(v.into_int_value(), labels::LL_NEG)?.into()
-            }
+    match op {
+        UnaryOp::Neg => lower_neg(cg, v, result_ty),
+        UnaryOp::LogicalNot => lower_logical_not(cg, v),
+        UnaryOp::BitNot => Ok(cg
+            .mcg
+            .builder
+            .build_not(v.into_int_value(), labels::LL_BNOT)?
+            .into()),
+    }
+}
+
+/// `-x` — float `fneg` (carrying the function's fast-math flags) or
+/// integer two's-complement `neg`.
+fn lower_neg<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+    result_ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if result_ty.is_float() {
+        let fneg = cg
+            .mcg
+            .builder
+            .build_float_neg(v.into_float_value(), labels::LL_FNEG)?;
+        super::optimization::fast_math::apply_to_float(fneg, cg.state.bindings.current_fp_mode);
+        return Ok(fneg.into());
+    }
+    Ok(cg
+        .mcg
+        .builder
+        .build_int_neg(v.into_int_value(), labels::LL_NEG)?
+        .into())
+}
+
+/// `!x` — boolean negation. Peephole: `!(trunc i8 → i1)` (the shape
+/// indexing a `boolean[N]` array produces) lowers straight to
+/// `icmp eq i8 src, 0`, skipping the intermediate `xor i1 …, true` —
+/// what LLVM instcombine reaches at -O1+.
+fn lower_logical_not<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let int_v = v.into_int_value();
+    if let Some(src) = bool_trunc_source(int_v) {
+        let zero = src.get_type().const_zero();
+        let cmp = cg
+            .mcg
+            .builder
+            .build_int_compare(IntPredicate::EQ, src, zero, labels::LL_LNOT)?;
+        // Drop the now-dead `trunc i8 → i1` the peephole bypassed.
+        if let Some(trunc) = int_v.as_instruction() {
+            trunc.erase_from_basic_block();
         }
-        UnaryOp::LogicalNot => {
-            // `!bool[i]` peephole: when the operand is the result of
-            // a `trunc i8 → i1` (typical of indexing a `boolean[N]`
-            // array), emit `icmp eq i8 V, 0` directly and skip the
-            // intermediate `xor i1 …, true`. Same shape LLVM
-            // instcombine reaches at -O1+.
-            let int_v = v.into_int_value();
-            if int_v.get_type().get_bit_width() == 1 {
-                if let Some(inst) = int_v.as_instruction() {
-                    use inkwell::values::InstructionOpcode;
-                    if inst.get_opcode() == InstructionOpcode::Trunc {
-                        if let Some(operand) = inst.get_operand(0) {
-                            if let Some(src_basic) =
-                                super::ctx::llvm_helpers::operand_value(operand)
-                            {
-                                let src_int = src_basic.into_int_value();
-                                if src_int.get_type().get_bit_width() == 8 {
-                                    let zero = src_int.get_type().const_zero();
-                                    let cmp = b.build_int_compare(
-                                        IntPredicate::EQ,
-                                        src_int,
-                                        zero,
-                                        labels::LL_LNOT,
-                                    )?;
-                                    inst.erase_from_basic_block();
-                                    return Ok(cmp.into());
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            b.build_not(int_v, labels::LL_LNOT)?.into()
-        }
-        UnaryOp::BitNot => b.build_not(v.into_int_value(), labels::LL_BNOT)?.into(),
-    })
+        return Ok(cmp.into());
+    }
+    Ok(cg.mcg.builder.build_not(int_v, labels::LL_LNOT)?.into())
+}
+
+/// The `i8` source of a `trunc i8 → i1` value, when `int_v` is exactly
+/// that shape — the operand the `!bool[i]` peephole rewrites. `None`
+/// for any other value (the general `not` path applies).
+fn bool_trunc_source(int_v: inkwell::values::IntValue) -> Option<inkwell::values::IntValue> {
+    use inkwell::values::InstructionOpcode;
+    if int_v.get_type().get_bit_width() != 1 {
+        return None;
+    }
+    let inst = int_v.as_instruction()?;
+    if inst.get_opcode() != InstructionOpcode::Trunc {
+        return None;
+    }
+    let src = super::ctx::llvm_helpers::operand_value(inst.get_operand(0)?)?.into_int_value();
+    (src.get_type().get_bit_width() == 8).then_some(src)
 }
 
 #[cfg(test)]

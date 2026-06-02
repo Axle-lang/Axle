@@ -1,30 +1,48 @@
-// std/json — JSON validation + string-builder helpers.
-//
-// Two surfaces :
-//
-//   1. **Validation** — `jsonValidate(text)` is a real recursive-
-//      descent JSON parser that reports yes/no with no allocation
-//      of an output tree. Use it to gate untrusted input.
-//
-//   2. **Stringification helpers** — escape and quote primitives
-//      so user code can emit JSON by string concatenation without
-//      reinventing the escape rules.
-//
-// Validation reports yes/no without building a tree; there is no
-// `JsonValue` ADT or tree-returning `parse()`.
+/**
+ * std/json — JSON validation + string-builder helpers.
+ *
+ * Two surfaces :
+ *
+ *   1. **Validation** — `jsonValidate(text)` is a real recursive-
+ *      descent JSON parser that reports yes/no with no allocation
+ *      of an output tree. Use it to gate untrusted input.
+ *
+ *   2. **Stringification helpers** — escape and quote primitives
+ *      so user code can emit JSON by string concatenation without
+ *      reinventing the escape rules.
+ *
+ * Validation reports yes/no without building a tree; there is no
+ * `JsonValue` ADT or tree-returning `parse()`.
+ */
 
+// ─── Validation ───────────────────────────────────────────────
+
+/**
+ * Recursive-descent yes/no validity check, allocating no output
+ * tree — use it to gate untrusted input before further processing.
+ */
 native fn jsonValidate(text : string) : boolean;
 
-// String escaping (the body without surrounding quotes — useful
-// when concatenating into a larger structure).
+// ─── String stringification ───────────────────────────────────
+
+/**
+ * String escaping (the body without surrounding quotes — useful
+ * when concatenating into a larger structure).
+ */
 native fn jsonEscapeString(s : string) : string;
 
-// Full quoted form: `"..."` with inner escaping.
+/**
+ * Full quoted form: `"..."` with inner escaping.
+ */
 native fn jsonQuoteString(s : string) : string;
 
-// Primitive → JSON-literal converters. Naming mirrors the
-// `<type>ToString` shape used by `std/text` (`i32ToString`,
-// `boolToString`, …).
+// ─── Primitive stringification ────────────────────────────────
+
+/**
+ * Primitive → JSON-literal converters. Naming mirrors the
+ * `<type>ToString` shape used by `std/text` (`i32ToString`,
+ * `boolToString`, …).
+ */
 native fn jsonI64ToString(v : i64) : string;
 native fn jsonF64ToString(v : f64) : string;          // NaN/Inf → "null" (per JSON spec)
 native fn jsonBoolToString(v : boolean) : string;

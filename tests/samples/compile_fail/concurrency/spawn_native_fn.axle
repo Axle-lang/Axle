@@ -3,9 +3,9 @@
 // the Rust-side ABI doesn't match the spawn thunk's packed-args
 // calling convention.
 
-use std::ffi::libc::math::libm_sqrt;
+use std::ffi::libm::sqrt;
 
 fn main() : i32 {
-    let _f : Future<f64> = spawn libm_sqrt(4.0);
+    let _f : Future<f64> = spawn sqrt(4.0);
     return 0;
 }

@@ -159,11 +159,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                 // stdlib handle class — should never reach here.
                 return Err(internal_err(msg::SPAWN_HANDLE_CLASS_CTOR_LEAKED_PAST_SEMA));
             }
-            let struct_ty = cg
-                .mcg
-                .type_mapper
-                .user_type(alloc.ty.0)
-                .ok_or_else(|| internal_err(msg::struct_layout_missing(alloc.ty)))?;
+            let struct_ty = cg.resolve_struct_type(alloc.ty)?;
             let &ctor_fid = cg
                 .indices
                 .constructors

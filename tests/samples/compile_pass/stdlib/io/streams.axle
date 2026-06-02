@@ -1,7 +1,8 @@
 // EXPECTED_EXIT: 0
-// Smoke-test the byte-oriented stream classes:
-// FileInputStream / FileOutputStream / ByteArrayInputStream /
-// ByteArrayOutputStream.
+// Byte-oriented stream classes (Java-style: read() -> int 0..255 / -1,
+// write(int)). FileInputStream / FileOutputStream / ByteArrayInputStream
+// / ByteArrayOutputStream are low-level byte streams; high-level text
+// access stays on `File` / buffered readers.
 use std::io::File;
 use std::io::FileInputStream;
 use std::io::FileOutputStream;
@@ -9,31 +10,41 @@ use std::io::ByteArrayInputStream;
 use std::io::ByteArrayOutputStream;
 
 fn main() : i32 throws IOException {
-    // ── ByteArrayOutputStream + ByteArrayInputStream.
+    // ── ByteArrayOutputStream: append bytes, materialise as string.
     let baos : ByteArrayOutputStream = new ByteArrayOutputStream()
-    baos.write("alpha ")
-    baos.write("beta")
-    if (!baos.toString().equals("alpha beta")) { return 1; }
-    if (baos.size() != 10) { return 2; }
+    baos.write(72)    // 'H'
+    baos.write(105)   // 'i'
+    if (!baos.toString().equals("Hi")) { return 1; }
+    if (baos.size() != 2)              { return 2; }
 
-    let bais : ByteArrayInputStream = new ByteArrayInputStream("abcdef")
-    if (!bais.read(3).equals("abc"))   { return 3; }
-    if (bais.available() != 3)                { return 4; }
-    if (!bais.readAll().equals("def")) { return 5; }
+    // ── ByteArrayInputStream: read bytes, hit EOF, reset.
+    let bais : ByteArrayInputStream = new ByteArrayInputStream("abc")
+    if (bais.read() != 97)        { return 3; }   // 'a'
+    if (bais.read() != 98)        { return 4; }   // 'b'
+    if (bais.available() != 1)    { return 5; }
+    if (bais.read() != 99)        { return 6; }   // 'c'
+    if (bais.read() != (0 - 1))   { return 7; }   // EOF
     bais.reset()
-    if (bais.available() != 6)                { return 6; }
+    if (bais.available() != 3)    { return 8; }
 
-    // ── FileOutputStream + FileInputStream roundtrip.
+    // ── FileOutputStream / FileInputStream byte roundtrip.
     let path : string = "axle_sample_stream_io.tmp"
     let fos : FileOutputStream = new FileOutputStream(path, false)
-    fos.write("stream test")
+    fos.write(65)   // 'A'
+    fos.write(66)   // 'B'
+    fos.write(67)   // 'C'
     fos.close()
 
     let fis : FileInputStream = new FileInputStream(path)
-    if (!fis.readAll().equals("stream test")) { return 7; }
+    if (fis.read() != 65)       { return 9; }
+    if (fis.read() != 66)       { return 10; }
+    if (fis.read() != 67)       { return 11; }
+    if (fis.read() != (0 - 1))  { return 12; }   // EOF
     fis.close()
 
+    // High-level convenience still works on the same file.
     let f : File = new File(path)
+    if (!f.readAll().equals("ABC")) { return 13; }
     f.delete()
     return 0;
 }

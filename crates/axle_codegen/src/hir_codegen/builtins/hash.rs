@@ -81,7 +81,7 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
         }
         // User-class instances are LLVM pointers at the ABI; the
         // pointer identity IS the hash basis (same semantics as
-        // Java's default `Object.hashCode()` — distinct `new T(...)`
+        // an identity `hashCode` — distinct `new T(...)`
         // sites get distinct hashes even with structurally-equal
         // fields). `ptrtoint` widens to i64 ; the inline mix then
         // smears the lower bits across the full word so SwissTable

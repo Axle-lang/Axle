@@ -1,0 +1,180 @@
+/* API-reference styling overrides for the auto-generated stdlib API
+ * reference. Applied on top of mdBook's `navy` theme via
+ * `additional-css` in book.toml.
+ *
+ * Conventions used by `axle_doc::render`:
+ *   <div class="member-detail">  — one card per method / ctor / field
+ *   <dl class="member-tags">     — @param / @return / @throws block
+ *   table.member-summary         — Constructor / Method / Field summary tables
+ *   .class-header                — extends/implements banner under the class title
+ */
+
+/* ── Summary tables ────────────────────────────────────────────────── */
+table.member-summary {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0.5em 0 1.5em 0;
+    font-size: 0.92em;
+}
+table.member-summary th,
+table.member-summary td {
+    border: 1px solid var(--table-border-color, #555);
+    padding: 0.45em 0.7em;
+    vertical-align: top;
+    text-align: left;
+}
+table.member-summary th {
+    background: var(--table-header-bg, #333);
+    color: var(--fg, inherit);
+    font-weight: 600;
+    font-size: 0.85em;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+table.member-summary td:first-child {
+    /* "Modifier and Type" column: monospace, right-aligned, fixed width feel. */
+    font-family: var(--mono-font, "Source Code Pro", monospace);
+    color: var(--mono-color, #c0c0c0);
+    white-space: nowrap;
+    width: 1%;
+}
+table.member-summary td:nth-child(2) {
+    font-family: var(--mono-font, "Source Code Pro", monospace);
+}
+table.member-summary tr:nth-child(even) td {
+    background: rgba(127, 127, 127, 0.05);
+}
+table.member-summary code {
+    background: transparent;
+    padding: 0;
+}
+
+/* The Method-and-Description cell holds a member name on line 1 and
+ * a short description on line 2 — render the description in
+ * proportional font so it reads like prose, not code. */
+table.member-summary .member-desc {
+    display: block;
+    font-family: var(--font, inherit);
+    color: var(--fg-muted, #aaa);
+    font-size: 0.9em;
+    margin-top: 0.25em;
+    font-weight: normal;
+}
+
+/* ── Class header banner ───────────────────────────────────────────── */
+.class-header {
+    background: var(--axle-accent-soft, rgba(255, 168, 61, 0.12));
+    border-left: 3px solid var(--axle-accent, #ffa83d);
+    padding: 0.4em 0.9em;
+    margin: 0.3em 0 1em 0;
+    font-family: var(--mono-font, "Source Code Pro", monospace);
+    font-size: 0.95em;
+}
+
+/* ── Detail block (one card per member) ────────────────────────────── */
+.member-detail {
+    border: 1px solid var(--table-border-color, #444);
+    border-left: 3px solid var(--axle-accent, #ffa83d);
+    border-radius: 3px;
+    padding: 0.7em 1em 0.4em 1em;
+    margin: 1em 0;
+    background: rgba(127, 127, 127, 0.03);
+}
+.member-detail h4 {
+    margin-top: 0;
+    margin-bottom: 0.5em;
+    font-family: var(--mono-font, "Source Code Pro", monospace);
+    font-size: 1.05em;
+    border-bottom: 1px solid var(--table-border-color, #555);
+    padding-bottom: 0.3em;
+}
+.member-detail pre {
+    margin: 0.4em 0;
+}
+
+/* ── @param / @return / @throws tags ──────────────────────────────── */
+dl.member-tags {
+    margin: 0.7em 0 0.4em 0;
+}
+dl.member-tags dt {
+    font-weight: 600;
+    color: var(--fg-muted, #b0b0b0);
+    text-transform: uppercase;
+    font-size: 0.78em;
+    letter-spacing: 0.04em;
+    margin-top: 0.5em;
+}
+dl.member-tags dd {
+    margin-left: 1.5em;
+    margin-bottom: 0.2em;
+    line-height: 1.4;
+}
+dl.member-tags dd code {
+    font-size: 0.92em;
+}
+dl.member-tags .tag-name {
+    /* @param name — render the parameter name in monospace, bold. */
+    font-family: var(--mono-font, "Source Code Pro", monospace);
+    font-weight: 600;
+    color: var(--fg, inherit);
+}
+dl.member-tags .tag-sep {
+    color: var(--fg-muted, #888);
+    margin: 0 0.4em;
+}
+
+/* ── Deprecated banner ─────────────────────────────────────────────── */
+.deprecated-banner {
+    background: rgba(220, 130, 50, 0.15);
+    border-left: 3px solid #d8732e;
+    padding: 0.4em 0.8em;
+    margin: 0.4em 0;
+    font-size: 0.95em;
+}
+.deprecated-banner::before {
+    content: "Deprecated. ";
+    font-weight: 700;
+    color: #d8732e;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-size: 0.85em;
+}
+
+/* ── Package header table at top of a module page ─────────────────── */
+table.package-index {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1em 0 1.5em 0;
+}
+table.package-index th,
+table.package-index td {
+    border: 1px solid var(--table-border-color, #555);
+    padding: 0.4em 0.8em;
+    text-align: left;
+    vertical-align: top;
+}
+table.package-index th {
+    background: var(--table-header-bg, #333);
+    font-size: 0.85em;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+}
+table.package-index td:first-child {
+    color: var(--fg-muted, #888);
+    font-style: italic;
+    width: 1%;
+    white-space: nowrap;
+}
+table.package-index td:nth-child(2) {
+    font-family: var(--mono-font, "Source Code Pro", monospace);
+    width: 25%;
+}
+
+/* ── Sub-headings inside the reference ────────────────────────────── */
+.member-section-heading {
+    margin-top: 1.6em;
+    margin-bottom: 0.4em;
+    font-size: 1.15em;
+    border-bottom: 2px solid var(--axle-accent, #ffa83d);
+    padding-bottom: 0.2em;
+}

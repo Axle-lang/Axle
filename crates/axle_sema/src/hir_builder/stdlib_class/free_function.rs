@@ -101,7 +101,15 @@ fn push_native_fn(
         let return_type = lower_type_ref(ctx, &export.return_type, span);
         // Preserve the declared `throws` contract — see `resolve_throws_names`.
         let throws = resolve_throws_names(ctx, &export.throws, span);
-        let hf = build_native_hir_function(ffi_symbol, params, return_type, throws, span);
+        let mut hf =
+            build_native_hir_function(ffi_symbol.clone(), params, return_type, throws, span);
+        // `ffi_symbol` is already the callee's FINAL symbol (its owner's
+        // `@link_name`, or the owner-module mangling). Pin it as
+        // `link_name` so that when this synthesised extern is itself
+        // compiled inside a *consuming* stdlib module, `build.rs`'s
+        // `rewrite_stdlib_names` emits it verbatim instead of re-mangling
+        // the name under the consuming module's stem.
+        hf.link_name = Some(ffi_symbol);
         ctx.program.push_function(hf)
     })
 }
@@ -134,11 +142,21 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
         return false;
     }
     let ffi_symbol = ffi_symbol_for(&module_path, &export);
+    // Dedup on the FFI symbol: the same binding can be reached
+    // through more than one import name in a module — reuse the
+    // existing id so codegen sees a single extern declaration.
+    if let Some(fid) = ctx.naming.ids.lookup_synth_ffi(&ffi_symbol) {
+        ctx.naming.ids.insert_function(name.to_string(), fid);
+        return true;
+    }
     let fid = push_native_fn(ctx, &export, ffi_symbol.clone(), span);
-    // Register under the unmangled name so `foo(...)` in user code
-    // resolves. The `ffi_symbol` is what the LLVM decl carries.
+    // Register under the import name so the call site resolves. The
+    // FFI symbol (the binding's `@link_name`, e.g. the bare `"sqrt"`)
+    // is tracked in a dedicated dedup map, NOT in the user-callable
+    // namespace — otherwise importing libm's `sqrt` (symbol `"sqrt"`)
+    // would collide with a same-module `fn sqrt`.
     ctx.naming.ids.insert_function(name.to_string(), fid);
-    ctx.naming.ids.insert_function(ffi_symbol, fid);
+    ctx.naming.ids.insert_synth_ffi(ffi_symbol, fid);
     true
 }
 
@@ -163,9 +181,9 @@ pub(super) fn synthesize_qualified(
     }
     let ffi_symbol = ffi_symbol_for(module_path, export);
     // If the same FFI symbol was already synthesised under a
-    // different qualified key (or its bare name), reuse the
-    // existing FunctionId so codegen sees one declaration.
-    if let Some(fid) = ctx.naming.ids.lookup_function(&ffi_symbol) {
+    // different qualified key (or import name), reuse the existing
+    // FunctionId so codegen sees one declaration.
+    if let Some(fid) = ctx.naming.ids.lookup_synth_ffi(&ffi_symbol) {
         ctx.naming
             .ids
             .insert_function(qualified_key.to_string(), fid);
@@ -175,5 +193,5 @@ pub(super) fn synthesize_qualified(
     ctx.naming
         .ids
         .insert_function(qualified_key.to_string(), fid);
-    ctx.naming.ids.insert_function(ffi_symbol, fid);
+    ctx.naming.ids.insert_synth_ffi(ffi_symbol, fid);
 }

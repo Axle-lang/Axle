@@ -110,7 +110,7 @@ fn lower_alloc<'ctx, 'hir>(
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let st = resolve_struct_type(cg, ty)?;
+    let st = cg.resolve_struct_type(ty)?;
     let ptr = allocate_storage(cg, kind, st)?;
     if needs_zero_init(cg, ty) {
         cg.emit_memset_zero(ptr, st)?;
@@ -131,10 +131,10 @@ fn allocate_storage<'ctx, 'hir>(
     st: StructType<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     match kind {
-        AllocKind::Heap => Ok(cg
-            .mcg
-            .builder
-            .build_malloc(st.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?),
+        // Through the shared `malloc(i64)` choke point, not inkwell's
+        // `build_malloc` (which auto-declares `malloc` with a divergent
+        // 32-bit size type that collides with the array path's i64 call).
+        AllocKind::Heap => cg.emit_struct_malloc(st),
         AllocKind::Stack => cg.build_entry_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC),
         AllocKind::Arena => emit_arena_alloc(cg, st),
         AllocKind::Shared => emit_shared_alloc(cg, st),
@@ -255,19 +255,14 @@ fn stamp_type_id<'ctx, 'hir>(
     ptr: PointerValue<'ctx>,
     st: StructType<'ctx>,
 ) -> Result<(), CodegenError> {
+    // Only a class carries the RTTI slot; `lower_alloc`'s `is_class`
+    // guard already gates this call, so a non-class miss is a
+    // defensive silent skip.
     let field_count = match cg.type_def(ty) {
         Some(HirTypeDef::Class { fields, .. }) => fields.len(),
         _ => return Ok(()),
     };
-    let i32_ty = cg.context.i32_type();
-    let tag_ptr =
-        cg.mcg
-            .builder
-            .build_struct_gep(st, ptr, field_count as u32, labels::LL_RTTI_TAG_PTR)?;
-    cg.mcg
-        .builder
-        .build_store(tag_ptr, i32_ty.const_int(ty.0 as u64, false))?;
-    Ok(())
+    cg.stamp_tag(st, ptr, field_count, ty)
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -322,18 +317,6 @@ fn stdlib_handle_new<'ctx, 'hir>(
 // ─────────────────────────────────────────────────────────────────
 // Small helpers
 // ─────────────────────────────────────────────────────────────────
-
-/// Resolve `ty` to its LLVM `StructType`. Returns an internal
-/// error if the type wasn't materialised in `decl_types::declare_all`.
-fn resolve_struct_type<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    ty: TypeId,
-) -> Result<StructType<'ctx>, CodegenError> {
-    cg.mcg
-        .type_mapper
-        .user_type(ty.0)
-        .ok_or_else(|| internal_err(msg::struct_layout_missing(ty)))
-}
 
 /// `sizeof(st)` as an `i64` LLVM value. The arena and shared
 /// allocators both take an `i64` size; this helper centralises the

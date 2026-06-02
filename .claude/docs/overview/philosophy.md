@@ -1,7 +1,7 @@
 # Philosophy
 
 Axle aims at both ends of the usual tradeoff:
-- the **write-ability** of high-level languages (Kotlin, TypeScript, Java)
+- the **write-ability** of high-level languages (Kotlin, TypeScript)
 - the **performance and control** of low-level languages (C++, Rust)
 
 Without paying either the price of a GC, or the cognitive load of a user-facing borrow checker.

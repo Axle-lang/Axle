@@ -1,15 +1,19 @@
-// std/checks — runtime assertions / preconditions / postconditions.
-//
-// Each helper throws on violation rather than aborting, so user
-// code can catch and recover when appropriate. The caller's
-// `message` is forwarded into the exception, so `e.message` reads
-// it back in the catch handler.
-//
-// Naming follows `Objects.requireNonNull` /
-// `assert` / `Preconditions.checkArgument` conventions:
-//   - `require*` = precondition (throws IllegalArgumentException)
-//   - `check*`   = state invariant (throws IllegalStateException)
-//   - `ensure*`  = postcondition (throws IllegalStateException)
+/**
+ * std/checks — runtime assertions / preconditions / postconditions.
+ *
+ * Each helper throws on violation rather than aborting, so user
+ * code can catch and recover when appropriate. The caller's
+ * `message` is forwarded into the exception, so `e.message` reads
+ * it back in the catch handler.
+ *
+ * Naming follows `Objects.requireNonNull` /
+ * `assert` / `Preconditions.checkArgument` conventions:
+ *   - `require*` = precondition (throws IllegalArgumentException)
+ *   - `check*`   = state invariant (throws IllegalStateException)
+ *   - `ensure*`  = postcondition (throws IllegalStateException)
+ */
+
+// ─── Preconditions (IllegalArgumentException) ─────────────────
 
 fn requireTrue(condition : boolean, message : string) : void
     throws IllegalArgumentException
@@ -50,9 +54,12 @@ fn requireInRange(value : i64, min : i64, max : i64, message : string) : void
     if (value > max) { throw IllegalArgumentException(message); }
 }
 
-// State invariants (different exception type so catch handlers can
-// distinguish a bad input from a bad object state).
+// ─── State invariants (IllegalStateException) ─────────────────
 
+/**
+ * State invariants (different exception type so catch handlers can
+ * distinguish a bad input from a bad object state).
+ */
 fn checkState(condition : boolean, message : string) : void
     throws IllegalStateException
 {
@@ -61,14 +68,20 @@ fn checkState(condition : boolean, message : string) : void
     }
 }
 
-// Hard fail — never returns. Useful for "unreachable" branches the
-// type checker can't prove dead.
+/**
+ * Hard fail — never returns. Useful for "unreachable" branches the
+ * type checker can't prove dead.
+ */
 fn fail(message : string) : void throws IllegalStateException {
     throw IllegalStateException(message);
 }
 
-// `requireNonEmpty` routes through a native helper — pure Axle has
-// no string-length primitive callable from stdlib scope without
-// dragging in `text/text`.
+// ─── Non-empty string (native helper) ─────────────────────────
+
+/**
+ * `requireNonEmpty` routes through a native helper — pure Axle has
+ * no string-length primitive callable from stdlib scope without
+ * dragging in `text/text`.
+ */
 native fn requireNonEmpty(s : string, message : string) : void
     throws IllegalArgumentException;

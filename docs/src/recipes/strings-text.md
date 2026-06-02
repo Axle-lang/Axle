@@ -135,7 +135,7 @@ let s3 : string = b.toString();                   // "true"
 ```
 
 `toString()` is defined on every primitive ; the output format
-matches Java (`"42"`, `"3.14"`, `"true"`).
+matches the usual forms (`"42"`, `"3.14"`, `"true"`).
 
 ## Concatenation
 
@@ -290,7 +290,7 @@ let raw : string = url::urlDecode("a%20b");
 ```axle
 use std::text::hashing;
 
-let h : i32 = hashing::hash32("hello");          // Java-compatible 31-poly hash
+let h : i32 = hashing::hash32("hello");          // 31-poly string hash
 ```
 
 For cryptographic hashes, see `std/text/checksum`.
@@ -392,4 +392,4 @@ let s : string = sb.toString();
 - [`std/text/json` reference](../stdlib/reference/text_json.md) — JSON helpers
 - [`std/text/regex` reference](../stdlib/reference/text_regex.md) — regex API
 - [Collections § HashMap word counter](./collections.md) — practical string keys
-- [Concept index](../concept-index.md) — every string / text concept cross-linked
+- [Concept index](../language/concept-index.md) — every string / text concept cross-linked

@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// std/ffi/libc/fs — user-side filesystem round-trip over the ISO C
+// stdio API (universal: Linux / macOS / Windows). Write 4 bytes in
+// binary mode, read them back into a second buffer, verify equality,
+// then remove the file. Relative path (cwd) so it needs no /tmp.
+use std::ffi::libc::fs::fopen;
+use std::ffi::libc::fs::fclose;
+use std::ffi::libc::fs::fread;
+use std::ffi::libc::fs::fwrite;
+use std::ffi::libc::fs::remove;
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::mem::libc_memset;
+use std::ffi::libc::mem::libc_memcmp;
+
+fn main() : i32 {
+    let path : string = "axle_fs_stdio_smoke.tmp";
+
+    let src : ptr = libc_malloc(4);
+    unsafe { libc_memset(src, 65, 4); }            // 4 bytes 'A'
+
+    let wf : ptr = fopen(path, "wb");
+    if ((wf as i64) == 0) { return 1; }
+    let wrote : i64 = 0;
+    unsafe { wrote = fwrite(src, 1, 4, wf); }
+    fclose(wf);
+    if (wrote != 4) { return 2; }
+
+    let dst : ptr = libc_malloc(4);
+    let rf : ptr = fopen(path, "rb");
+    if ((rf as i64) == 0) { return 3; }
+    let got : i64 = 0;
+    unsafe { got = fread(dst, 1, 4, rf); }
+    fclose(rf);
+    if (got != 4) { return 4; }
+
+    let diff : i32 = 0;
+    unsafe { diff = libc_memcmp(src, dst, 4); }
+    if (diff != 0) { return 5; }
+
+    unsafe {
+        libc_free(src);
+        libc_free(dst);
+    }
+    if (remove(path) != 0) { return 6; }
+    return 0;
+}

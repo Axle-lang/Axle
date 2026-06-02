@@ -201,11 +201,7 @@ fn match_struct<'ctx, 'hir>(
             return Err(internal_err(msg::STRUCT_PATTERN_SCRUTINEE_NOT_PTR));
         }
     };
-    let struct_ty = cg
-        .mcg
-        .type_mapper
-        .user_type(class_id.0)
-        .ok_or_else(|| internal_err(msg::struct_layout_missing(class_id)))?;
+    let struct_ty = cg.resolve_struct_type(class_id)?;
 
     let mut acc: Option<IntValue<'ctx>> = None;
     for (field_idx, sub_pat) in fields {

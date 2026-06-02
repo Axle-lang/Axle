@@ -1,18 +1,25 @@
-// std/boxing — Integer / Long / Double / Boolean wrappers.
-//
-// Boxing for the primitive numeric / boolean types,
-// surfaced as **static-utility classes**: every method is keyed
-// to the class but doesn't touch instance state. The synthesised
-// zero-arg ctor allocates an inert handle that `Class.method`
-// dispatch routes through.
-//
-// Method naming is `parseInt` / `parseLong` / `parseDouble` /
-// `parseBool` (no overloads — the FFI has no overload resolution).
-// Constants like MIN_VALUE / MAX_VALUE surface as zero-arg methods
-// (`Integer.minValue()` / `maxValue()`).
+/**
+ * std/boxing — Integer / Long / Double / Boolean wrappers.
+ *
+ * Boxing for the primitive numeric / boolean types,
+ * surfaced as **static-utility classes**: every method is keyed
+ * to the class but doesn't touch instance state. The synthesised
+ * zero-arg ctor allocates an inert handle that `Class.method`
+ * dispatch routes through.
+ *
+ * Method naming is `parseInt` / `parseLong` / `parseDouble` /
+ * `parseBool` (no overloads — the FFI has no overload resolution).
+ * Constants like MIN_VALUE / MAX_VALUE surface as zero-arg methods
+ * (`Integer.minValue()` / `maxValue()`).
+ */
 
+// ─── Integer — i32 boxing ─────────────────────────────────────
+
+/**
+ * Static-utility box for `i32`: parsing, radix-aware formatting, and
+ * the integer bounds, none of which touch instance state.
+ */
 class Integer {
-
     native fn parseInt(s : string) : i32 throws ParseException;
     native fn parseIntBase(s : string, base : i32) : i32 throws ParseException;
     native fn toString(v : i32) : string;
@@ -23,8 +30,13 @@ class Integer {
     native fn maxValue() : i32;
 }
 
-class Long {
+// ─── Long — i64 boxing ────────────────────────────────────────
 
+/**
+ * Static-utility box for `i64`: the wide-integer counterpart of
+ * [`Integer`], with the same parse / format / bounds surface.
+ */
+class Long {
     native fn parseLong(s : string) : i64 throws ParseException;
     native fn parseLongBase(s : string, base : i32) : i64 throws ParseException;
     native fn toString(v : i64) : string;
@@ -34,8 +46,13 @@ class Long {
     native fn maxValue() : i64;
 }
 
-class Double {
+// ─── Double — f64 boxing ──────────────────────────────────────
 
+/**
+ * Static-utility box for `f64`: parsing, formatting, the special-value
+ * predicates (NaN / infinity / finite), and the IEEE special constants.
+ */
+class Double {
     native fn parseDouble(s : string) : f64 throws ParseException;
     native fn toString(v : f64) : string;
     native fn isNaN(v : f64) : boolean;
@@ -48,8 +65,12 @@ class Double {
     native fn notANumber() : f64;
 }
 
-class Boolean {
+// ─── Boolean — boolean boxing ─────────────────────────────────
 
+/**
+ * Static-utility box for `boolean`: text parsing and rendering.
+ */
+class Boolean {
     native fn parseBool(s : string) : boolean throws ParseException;
     native fn toString(v : boolean) : string;
 }

@@ -14,9 +14,9 @@
 //!
 //! 2. **Thin wrapper** — `return <fn(args)>;` or
 //!    `return <fn(args) as T>;` where every arg is a pure-arith leaf.
-//!    Covers libm wrappers (`fn sin(x) { return __libm_sin(x); }`)
+//!    Covers libm wrappers (`fn sin(x) { return libm::sin(x); }`)
 //!    and casting wrappers
-//!    (`fn round(x) { return __libm_round(x) as i64; }`). Without
+//!    (`fn round(x) { return libm::round(x) as i64; }`). Without
 //!    this rule each transcendental call paid a thunk-call to the
 //!    wrapper + a tail-call to libm; with it the call site jumps
 //!    straight to libm.

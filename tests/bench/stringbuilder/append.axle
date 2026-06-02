@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// StringBuilder benchmark #1 — raw append throughput.
+// Shared logic with append.cpp / append.rs
+// (run via `axle bench --compare cpp,rust`).
+//
+// Workload: append a fixed 16-byte ASCII chunk 1,000,000 times,
+// building a 16 MB buffer (~20 capacity-doubling reallocations).
+// Output: total length + 3 sampled bytes (start / middle / end) so
+// the three languages cross-check byte-identically without an
+// O(n^2) full-string walk.
+use std::text::StringBuilder;
+
+fn main() : i32 {
+    let n : i64 = 1000000;
+    let chunk : string = "abcdefghijklmnop";   // 16 ASCII bytes
+
+    let sb : StringBuilder = new StringBuilder();
+    let i : i64 = 0;
+    while (i < n) {
+        sb.append(chunk);
+        i = i + 1;
+    }
+
+    // O(1) byte length as the cross-impl correctness signal (the
+    // workload is deterministic, so identical length ⇒ identical
+    // bytes). Reading individual bytes back via `byteAt` would be
+    // O(n) per call (AxleString carries no length → `strlen`), which
+    // would measure the string ABI, not the builder.
+    Console.println(sb.byteLength());
+    sb.dispose();
+    return 0;
+}

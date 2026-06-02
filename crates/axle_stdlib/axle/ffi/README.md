@@ -15,14 +15,20 @@ bridge. See `.claude/audit/sprint-03/STDLIB_MIGRATION_18_05_2026.md`.
 
 ## Layout
 
+`libc/` holds the C standard library bindings; `libm.axle` sits
+beside it because the math library is historically a *separate*
+library (`-lm` on Linux, folded into the CRT elsewhere).
+
 - `libc/mem.axle` — `malloc` / `free` / `memcpy` / `memset` /
   `strlen` / `strcmp`. Returns / takes opaque `ptr` typed values.
-- `libc/math.axle` — libm transcendental functions (`sqrt` / `sin`
-  / `cos` / `exp` / `log` / `pow` / …). All `f64`-only.
+- `libc/fs.axle` — `fopen` / `fclose` / `fread` / `fwrite` /
+  `fseek` / `ftell` / `remove` (ISO C `<stdio.h>`).
+- `libm.axle` — transcendental functions (`sqrt` / `sin` / `cos` /
+  `exp` / `log` / `pow` / …), reached as `libm::sqrt(...)`. All
+  `f64`-only.
 
 Future modules (Phase 1+):
 
-- `libc/fs.axle` — `open` / `close` / `read` / `write` / `lseek`
 - `libc/proc.axle` — `getpid` / `getcwd` / `getenv`
 - `libc/socket.axle` — BSD sockets
 - `libc/time.axle` — `clock_gettime` / `nanosleep`
@@ -30,14 +36,15 @@ Future modules (Phase 1+):
 ## Usage
 
 ```axle
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::{libc_malloc, libc_free};
+use std::ffi::libm;
 
 fn main() : i32 {
     unsafe {
         let p : ptr = libc_malloc(16);
         libc_free(p);
     }
+    let r : f64 = libm::sqrt(16.0);
     return 0;
 }
 ```

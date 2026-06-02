@@ -63,7 +63,7 @@ pub unsafe extern "C" fn axle_native_throw(
         }
     };
     // Mirror the diagnostic on stderr only under AXLE_VERBOSE. A caught
-    // throw stays silent (Java/Python shape); the unhandled path still
+    // throw stays silent; the unhandled path still
     // prints unconditionally, so a genuinely-uncaught exception always
     // surfaces.
     if verbose_enabled() {

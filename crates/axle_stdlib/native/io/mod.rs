@@ -1,15 +1,15 @@
 //! `std/io` group — input / output (file, stream, console).
 //!
 //! Split into per-class submodules:
-//! * [`file`]     — `File` (path wrapper)
-//! * [`buffered`] — `BufferedReader`, `BufferedWriter`, `PrintWriter`
 //! * [`scanner`]  — `Scanner` over stdin
-//! * [`streams`]  — `FileInputStream`, `FileOutputStream`,
-//!   `ByteArrayInputStream`, `ByteArrayOutputStream`
 //! * [`path`]     — `Path` helpers (pre-existing)
+//!
+//! `File`, the stream classes (`FileInputStream`/`FileOutputStream`/
+//! `ByteArrayInputStream`/`ByteArrayOutputStream`) and the buffered
+//! classes (`BufferedReader`/`BufferedWriter`/`PrintWriter`) are now
+//! pure-Axle classes (stdio `fopen`/`fread`/… + in-memory buffers) in
+//! `axle/io/io.axle` — no native handle backing. Only `Scanner`
+//! (stdin) remains native here.
 
-pub mod buffered;
-pub mod file;
 pub mod path;
 pub mod scanner;
-pub mod streams;

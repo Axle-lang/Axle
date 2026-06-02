@@ -154,10 +154,10 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     unpacked_args: &[BasicValueEnum<'ctx>],
     class_id: axle_hir::TypeId,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let self_ptr = cg
-        .mcg
-        .builder
-        .build_malloc(struct_ty.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
+    // Through the shared `malloc(i64)` choke point so the spawn thunk's
+    // allocation shares the module-wide `malloc` signature rather than
+    // inkwell's divergent (32-bit) `build_malloc` form.
+    let self_ptr = cg.emit_struct_malloc(struct_ty)?;
     cg.mcg
         .builder
         .build_store(self_ptr, struct_ty.const_zero())?;
@@ -170,27 +170,17 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     cg.mcg
         .builder
         .build_call(ctor, &call_args, labels::LL_CTOR_CALL)?;
-    // Stamp the RTTI tag at the trailing `__type_id` slot (same
-    // contract as `allocation::stamp_type_id` for non-spawn paths). A
-    // class-lookup miss means sema and codegen drifted on what
-    // `class_id` refers to — silent skip would leave the spawned
-    // object with an unstamped tag and a runtime RTTI dispatch on it
-    // would return the wrong class. Surface it as `internal_err` so
-    // CI sees a diagnostic instead of a downstream UB.
-    let fields = match cg.class_def(class_id) {
-        Some(axle_hir::HirTypeDef::Class { fields, .. }) => fields,
+    // Look up the user-field count, then stamp the most-derived id into
+    // the RTTI slot via `cg.stamp_tag`. Unlike the guarded `new`
+    // path (which silently skips a non-class), `class_id` here is always
+    // a `SpawnKind::Constructor` class, so a miss means sema and codegen
+    // drifted — surface it as `internal_err` so CI sees a diagnostic
+    // instead of an unstamped tag (later wrong-class RTTI dispatch / UB).
+    let field_count = match cg.class_def(class_id) {
+        Some(axle_hir::HirTypeDef::Class { fields, .. }) => fields.len(),
         _ => return Err(internal_err(msg::SPAWN_CTOR_CLASS_LOOKUP_MISS)),
     };
-    let tag_ptr = cg.mcg.builder.build_struct_gep(
-        struct_ty,
-        self_ptr,
-        fields.len() as u32,
-        labels::LL_RTTI_TAG_PTR,
-    )?;
-    let i32_ty = cg.context.i32_type();
-    cg.mcg
-        .builder
-        .build_store(tag_ptr, i32_ty.const_int(class_id.0 as u64, false))?;
+    cg.stamp_tag(struct_ty, self_ptr, field_count, class_id)?;
     Ok(self_ptr)
 }
 

@@ -1,6 +1,6 @@
 //! `StructName { field: value, ... }` lowering — alloca-and-populate.
 
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_hir::{HirFieldInit, TypeId};
@@ -14,11 +14,7 @@ pub(in crate::hir_codegen) fn struct_init<'ctx, 'hir>(
     ty: TypeId,
     fields: &[HirFieldInit],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let st = cg
-        .mcg
-        .type_mapper
-        .user_type(ty.0)
-        .ok_or_else(|| internal_err(msg::struct_layout_missing(ty)))?;
+    let st = cg.resolve_struct_type(ty)?;
     let alloca = cg.build_entry_alloca(st.as_basic_type_enum(), labels::LL_STRUCT_INIT)?;
     // Zero-init the alloca so fields not explicitly set in the literal
     // (e.g. `Foo { a: 1 }` where `Foo` also has `b`) read as zero

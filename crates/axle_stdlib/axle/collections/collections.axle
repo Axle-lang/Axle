@@ -1,10 +1,12 @@
-/// Collections framework — generic `List` / `Map` / `Set` over the
-/// four supported element kinds (`i32` / `i64` / `f64` / `string`).
-/// Each instantiation produces a fully-monomorphised method set, so
-/// `ArrayList<i32>` and `ArrayList<string>` carry no virtual
-/// dispatch and inline cleanly at call sites.
+/**
+ * Collections framework — generic `List` / `Map` / `Set` over the
+ * four supported element kinds (`i32` / `i64` / `f64` / `string`).
+ * Each instantiation produces a fully-monomorphised method set, so
+ * `ArrayList<i32>` and `ArrayList<string>` carry no virtual
+ * dispatch and inline cleanly at call sites.
+ */
 
-// ============ INTERFACES (documentation only) ============
+// ─── Interfaces (documentation only) ──────────────────────────
 
 interface Iterator<T> {
     hasNext() : boolean;
@@ -51,7 +53,7 @@ interface Map<K, V> {
     clear() : void;
 }
 
-// ============ ARRAYLIST ============
+// ─── ArrayList<T> — native dynamic array ──────────────────────
 
 class ArrayList<T> {
     handle : i64,
@@ -67,7 +69,7 @@ class ArrayList<T> {
     native fn clear() : void;
 }
 
-// ============ HASHSET ============
+// ─── HashSet<T> — native hash set ─────────────────────────────
 
 class HashSet<T> {
     handle : i64,
@@ -80,41 +82,42 @@ class HashSet<T> {
     native fn clear() : void;
 }
 
-// ============ HASHMAP ============
-//
-// `get(K) -> V throws NoSuchElementException` instead of Java's
-// `V | null` because Axle's V slot is non-nullable. Use
-// `containsKey` first when absence is expected. `remove` returns
-// `boolean` rather than the prior value for the same reason.
-//
-// `K = f64` is unsupported: NaN-keys and float-precision-as-equality
-// are footguns Java users hit constantly. Use i64 or string instead.
-//
-// Pure-Axle SwissTable. Mirrors abseil flat_hash_map / hashbrown :
-//
-//   meta   : i8[cap + 16]  — meta byte per slot + 16-byte trailing
-//                            mirror so a wrap-around SIMD load
-//                            never reads past the buffer end.
-//   keys   : K[cap]        — parallel key array
-//   values : V[cap]        — parallel value array
-//
-// Meta encoding (low 7 bits = h2 hash; MSB = "control"):
-//   0x00..0x7F  occupied — low 7 bits are h2(key)
-//   0x80        empty
-//   0xFE        tombstone (removed; probing must walk over it)
-//
-// Hashing dispatches statically per K via the `hash_key` compiler
-// builtin — i32/i64/User<class> inline a SplitMix64 with a
-// process-random seed (HashDoS-safe); string routes to ahash.
-// Load factor target 7/8 (hashbrown convention) ; `len +
-// tombstones` counts toward the trigger so a churning workload
-// doesn't degrade to O(n) probe chains. Rehash doubles the
-// capacity and re-inserts every live entry (tombstones are
-// dropped).
-//
-// Bit-twiddling on the SIMD match mask goes through `cttz_i32`
-// (compiler builtin → `@llvm.cttz.i32` → one `tzcnt` on x86).
+// ─── HashMap<K, V> — pure-Axle SwissTable ─────────────────────
 
+/**
+ * `get(K) -> V throws NoSuchElementException` instead of a
+ * `V | null` because Axle's V slot is non-nullable. Use
+ * `containsKey` first when absence is expected. `remove` returns
+ * `boolean` rather than the prior value for the same reason.
+ *
+ * `K = f64` is unsupported: NaN-keys and float-precision-as-equality
+ * are common footguns. Use i64 or string instead.
+ *
+ * Pure-Axle SwissTable. Mirrors abseil flat_hash_map / hashbrown :
+ *
+ *   meta   : i8[cap + 16]  — meta byte per slot + 16-byte trailing
+ *                            mirror so a wrap-around SIMD load
+ *                            never reads past the buffer end.
+ *   keys   : K[cap]        — parallel key array
+ *   values : V[cap]        — parallel value array
+ *
+ * Meta encoding (low 7 bits = h2 hash; MSB = "control"):
+ *   0x00..0x7F  occupied — low 7 bits are h2(key)
+ *   0x80        empty
+ *   0xFE        tombstone (removed; probing must walk over it)
+ *
+ * Hashing dispatches statically per K via the `hash_key` compiler
+ * builtin — i32/i64/User<class> inline a SplitMix64 with a
+ * process-random seed (HashDoS-safe); string routes to ahash.
+ * Load factor target 7/8 (hashbrown convention) ; `len +
+ * tombstones` counts toward the trigger so a churning workload
+ * doesn't degrade to O(n) probe chains. Rehash doubles the
+ * capacity and re-inserts every live entry (tombstones are
+ * dropped).
+ *
+ * Bit-twiddling on the SIMD match mask goes through `cttz_i32`
+ * (compiler builtin → `@llvm.cttz.i32` → one `tzcnt` on x86).
+ */
 class HashMap<K, V> {
     meta       : i8[],
     keys       : K[],
@@ -134,21 +137,37 @@ class HashMap<K, V> {
         this.values = malloc<V>(16);
         let empty : i8 = -128 as i8;
         let i : i64 = 0;
-        while (i < 32) { this.meta[i] = empty; i = i + 1; }
+        while (i < 32) {
+            this.meta[i] = empty;
+            i = i + 1;
+        }
     }
 
-    fn size() : i32 { return this.len as i32; }
-    fn isEmpty() : boolean { return this.len == 0; }
+    fn size() : i32 {
+        return this.len as i32;
+    }
+
+    fn isEmpty() : boolean {
+        return this.len == 0;
+    }
 
     fn clear() : void {
         let empty : i8 = -128 as i8;
         let i : i64 = 0;
-        let n : i64 = this.cap + 16;
-        while (i < n) { this.meta[i] = empty; i = i + 1; }
+        let metaLen : i64 = this.cap + 16;
+        while (i < metaLen) {
+            this.meta[i] = empty;
+            i = i + 1;
+        }
         this.len = 0;
         this.tombstones = 0;
     }
 
+    /**
+     * Insert or overwrite. Grows past the 7/8 load factor first, then
+     * SIMD-probes for an existing key (overwrite) or the first hole
+     * (insert), reclaiming a tombstone slot when one is chosen.
+     */
     fn put(key : K, value : V) : void {
         if (((this.len + this.tombstones) * 8) >= (this.cap * 7)) {
             this.rehashInto(this.cap * 2);
@@ -197,7 +216,9 @@ class HashMap<K, V> {
                     this.tombstones = this.tombstones - 1;
                 }
                 this.meta[slot] = h2;
-                if (slot < 16) { this.meta[slot + this.cap] = h2; }
+                if (slot < 16) {
+                    this.meta[slot + this.cap] = h2;
+                }
                 this.keys[slot] = key;
                 this.values[slot] = value;
                 this.len = this.len + 1;
@@ -207,9 +228,11 @@ class HashMap<K, V> {
         }
     }
 
-    // Insert during rehash — known no duplicates, known not full,
-    // skips the tombstone bookkeeping (none in the fresh buffer)
-    // and the load-factor check (rehash sized us to fit).
+    /**
+     * Insert during rehash — known no duplicates, known not full,
+     * skips the tombstone bookkeeping (none in the fresh buffer)
+     * and the load-factor check (rehash sized us to fit).
+     */
     fn insertRaw(key : K, value : V, h : i64) : void {
         let h2_i : i32 = (h & 127) as i32;
         let h2 : i8 = h2_i as i8;
@@ -224,7 +247,9 @@ class HashMap<K, V> {
                 let lane : i64 = (cttz_i32(empty_mask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 this.meta[slot] = h2;
-                if (slot < 16) { this.meta[slot + this.cap] = h2; }
+                if (slot < 16) {
+                    this.meta[slot + this.cap] = h2;
+                }
                 this.keys[slot] = key;
                 this.values[slot] = value;
                 this.len = this.len + 1;
@@ -248,26 +273,33 @@ class HashMap<K, V> {
         this.values = malloc<V>(new_cap);
         let empty : i8 = -128 as i8;
         let i : i64 = 0;
-        let n : i64 = new_cap + 16;
-        while (i < n) { this.meta[i] = empty; i = i + 1; }
-        let r : i64 = 0;
-        while (r < old_cap) {
-            let m : i8 = old_meta[r];
+        let metaLen : i64 = new_cap + 16;
+        while (i < metaLen) {
+            this.meta[i] = empty;
+            i = i + 1;
+        }
+        let oldSlot : i64 = 0;
+        while (oldSlot < old_cap) {
+            let metaByte : i8 = old_meta[oldSlot];
             // MSB clear → occupied (excludes 0x80 empty AND 0xFE
             // tombstone — both have the high bit set). Tombstones
             // are dropped, the new buffer starts clean.
-            if ((m as i32) >= 0) {
-                let k : K   = old_keys[r];
-                let v : V   = old_vals[r];
-                let h : i64 = hash_key(k);
-                this.insertRaw(k, v, h);
+            if ((metaByte as i32) >= 0) {
+                let key   : K   = old_keys[oldSlot];
+                let value : V   = old_vals[oldSlot];
+                let h     : i64 = hash_key(key);
+                this.insertRaw(key, value, h);
             }
-            r = r + 1;
+            oldSlot = oldSlot + 1;
         }
         // old_meta / old_keys / old_vals are dynamic arrays — the
         // compiler's auto-free transform drops them at scope exit.
     }
 
+    /**
+     * Membership probe — stops on the first empty (the probe chain
+     * cannot continue past it), walking tombstones along the way.
+     */
     fn containsKey(key : K) : boolean {
         let h : i64 = hash_key(key);
         let h2_i : i32 = (h & 127) as i32;
@@ -284,18 +316,27 @@ class HashMap<K, V> {
             while (match_mask != 0) {
                 let lane : i64 = (cttz_i32(match_mask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
-                if (this.keys[slot] == key) { return true; }
+                if (this.keys[slot] == key) {
+                    return true;
+                }
                 match_mask = match_mask & (match_mask - 1);
             }
             let empty_mask : i32 =
                 i8x16.movemask(i8x16.eq(group, empty_needle));
-            if (empty_mask != 0) { return false; }
+            if (empty_mask != 0) {
+                return false;
+            }
             pos = (pos + 16) & this.mask;
             probed = probed + 16;
         }
         return false;
     }
 
+    /**
+     * Throwing lookup — raises `NoSuchElementException` on a miss
+     * (V is non-nullable, so there is no sentinel return). Prefer
+     * `getOrDefault` on hot paths to avoid the exception.
+     */
     fn get(key : K) : V throws NoSuchElementException {
         let h : i64 = hash_key(key);
         let h2_i : i32 = (h & 127) as i32;
@@ -312,24 +353,30 @@ class HashMap<K, V> {
             while (match_mask != 0) {
                 let lane : i64 = (cttz_i32(match_mask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
-                if (this.keys[slot] == key) { return this.values[slot]; }
+                if (this.keys[slot] == key) {
+                    return this.values[slot];
+                }
                 match_mask = match_mask & (match_mask - 1);
             }
             let empty_mask : i32 =
                 i8x16.movemask(i8x16.eq(group, empty_needle));
-            if (empty_mask != 0) { throw NoSuchElementException("key not found"); }
+            if (empty_mask != 0) {
+                throw NoSuchElementException("key not found");
+            }
             pos = (pos + 16) & this.mask;
             probed = probed + 16;
         }
         throw NoSuchElementException("key not found");
     }
 
-    // Single-probe variant of `get` — returns `defaultValue` on miss
-    // instead of throwing. Matches Java's `Map.getOrDefault` shape so
-    // hot-path lookup loops can avoid the `containsKey + get` double
-    // probe (the only safe way to use `get` without catching the
-    // exception). Algorithm body is identical to `get` ; the only
-    // difference is the miss branch.
+    /**
+     * Single-probe variant of `get` — returns `defaultValue` on miss
+     * instead of throwing. Matches the `getOrDefault` shape so
+     * hot-path lookup loops can avoid the `containsKey + get` double
+     * probe (the only safe way to use `get` without catching the
+     * exception). Algorithm body is identical to `get` ; the only
+     * difference is the miss branch.
+     */
     fn getOrDefault(key : K, defaultValue : V) : V {
         let h : i64 = hash_key(key);
         let h2_i : i32 = (h & 127) as i32;
@@ -346,18 +393,27 @@ class HashMap<K, V> {
             while (match_mask != 0) {
                 let lane : i64 = (cttz_i32(match_mask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
-                if (this.keys[slot] == key) { return this.values[slot]; }
+                if (this.keys[slot] == key) {
+                    return this.values[slot];
+                }
                 match_mask = match_mask & (match_mask - 1);
             }
             let empty_mask : i32 =
                 i8x16.movemask(i8x16.eq(group, empty_needle));
-            if (empty_mask != 0) { return defaultValue; }
+            if (empty_mask != 0) {
+                return defaultValue;
+            }
             pos = (pos + 16) & this.mask;
             probed = probed + 16;
         }
         return defaultValue;
     }
 
+    /**
+     * Delete by key. Marks the slot as a tombstone (0xFE) rather than
+     * empty so existing probe chains through it stay intact; the
+     * tombstone counter feeds the rehash trigger.
+     */
     fn remove(key : K) : boolean {
         let h : i64 = hash_key(key);
         let h2_i : i32 = (h & 127) as i32;
@@ -377,7 +433,9 @@ class HashMap<K, V> {
                 if (this.keys[slot] == key) {
                     let tomb : i8 = -2 as i8;
                     this.meta[slot] = tomb;
-                    if (slot < 16) { this.meta[slot + this.cap] = tomb; }
+                    if (slot < 16) {
+                        this.meta[slot + this.cap] = tomb;
+                    }
                     this.len = this.len - 1;
                     this.tombstones = this.tombstones + 1;
                     return true;
@@ -386,7 +444,9 @@ class HashMap<K, V> {
             }
             let empty_mask : i32 =
                 i8x16.movemask(i8x16.eq(group, empty_needle));
-            if (empty_mask != 0) { return false; }
+            if (empty_mask != 0) {
+                return false;
+            }
             pos = (pos + 16) & this.mask;
             probed = probed + 16;
         }
@@ -394,25 +454,25 @@ class HashMap<K, V> {
     }
 }
 
-// ──────────────────────────────────────────────────────────────────
-// HashMap<K,V> factory shims — one per supported (K,V) pair.
-// ──────────────────────────────────────────────────────────────────
-//
-// `HashMap` is pure Axle, so its body must be monomorphised and
-// emitted into stdlib bitcode at build time — there is no Rust shim
-// behind the FFI symbol. Each `new HashMap<K, V>()` site below
-// forces `try_instantiate` to clone every method for that (K, V)
-// pair; `rewrite_stdlib_names` then mangles each clone to
-// `__axle_stdlib_collections_HashMap_<K>_<V>_<method>`.
-//
-// The wrappers themselves carry an explicit `@link_name` so they
-// land at the canonical `_<K>_<V>_new` symbol the user-side
-// `stdlib_handle_new` codegen dispatches to. They allocate the
-// HashMap on the heap, run the in-place ctor, and return the
-// resulting pointer (interpreted as the handle's `i64` at the ABI).
-//
-// K ∈ {i32, i64, string}; V ∈ {i32, i64, f64, string}. K = f64 is
-// rejected by `hash_key`'s codegen dispatch (NaN-keys are unsafe).
+// ─── HashMap<K, V> factory shims — one per supported (K, V) pair ─
+
+/**
+ * `HashMap` is pure Axle, so its body must be monomorphised and
+ * emitted into stdlib bitcode at build time — there is no Rust shim
+ * behind the FFI symbol. Each `new HashMap<K, V>()` site below
+ * forces `try_instantiate` to clone every method for that (K, V)
+ * pair; `rewrite_stdlib_names` then mangles each clone to
+ * `__axle_stdlib_collections_HashMap_<K>_<V>_<method>`.
+ *
+ * The wrappers themselves carry an explicit `@link_name` so they
+ * land at the canonical `_<K>_<V>_new` symbol the user-side
+ * `stdlib_handle_new` codegen dispatches to. They allocate the
+ * HashMap on the heap, run the in-place ctor, and return the
+ * resulting pointer (interpreted as the handle's `i64` at the ABI).
+ *
+ * K ∈ {i32, i64, string}; V ∈ {i32, i64, f64, string}. K = f64 is
+ * rejected by `hash_key`'s codegen dispatch (NaN-keys are unsafe).
+ */
 
 @link_name("__axle_stdlib_collections_HashMap_i32_i32_new")
 fn __hashmap_new_i32_i32() : HashMap<i32, i32>    { return new HashMap<i32, i32>(); }

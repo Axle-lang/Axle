@@ -1,31 +1,51 @@
-// std/csv — RFC 4180 single-row parser.
-//
-// Index-based access (no array return) :
-//
-//   let n : i32 = csvFieldCount(line);
-//   for (let i : i32 = 0; i < n; i = i + 1) {
-//       println(csvField(line, i));
-//   }
-//
-// Quoting rules : a field starting with `"` ends at the next `"`
-// not followed by another `"`. Inside a quoted field, `""`
-// represents a literal `"`. Whitespace around commas is
-// preserved (no auto-trim).
-//
-// Multi-line records (a `"` straddling a newline) are NOT
-// supported — feed each row separately via `string.split("\n")`.
+/**
+ * std/csv — RFC 4180 single-row parser.
+ *
+ * Index-based access (no array return) :
+ *
+ *   let n : i32 = csvFieldCount(line);
+ *   for (let i : i32 = 0; i < n; i = i + 1) {
+ *       println(csvField(line, i));
+ *   }
+ *
+ * Quoting rules : a field starting with `"` ends at the next `"`
+ * not followed by another `"`. Inside a quoted field, `""`
+ * represents a literal `"`. Whitespace around commas is
+ * preserved (no auto-trim).
+ *
+ * Multi-line records (a `"` straddling a newline) are NOT
+ * supported — feed each row separately via `string.split("\n")`.
+ */
 
+// ─── Parsing — index-based field access ───────────────────────
+
+/**
+ * Number of fields in a single CSV row (quoting-aware), so a caller
+ * can loop over them without materialising an array.
+ */
 native fn csvFieldCount(line : string) : i32;
+
+/**
+ * The `index`-th field of a single CSV row, with quoting unwound.
+ */
 native fn csvField(line : string, index : i32) : string throws IndexOutOfBoundsException;
 
-// Encode a single field — wraps in `"` and escapes inner `"` as
-// `""` whenever the field contains `,`, `"`, or `\n`. Pass the
-// result of `csvJoin(a, csvEncode(b), c)` to build a row.
+// ─── Building — encode + join ─────────────────────────────────
+
+/**
+ * Encode a single field — wraps in `"` and escapes inner `"` as
+ * `""` whenever the field contains `,`, `"`, or `\n`. Pass the
+ * result of `csvJoin(a, csvEncode(b), c)` to build a row.
+ */
 native fn csvEncode(field : string) : string;
 
-// Join an array of already-encoded fields with `,` separator. The
-// 2- and 3-field variants cover the common CSV "name, value, ts"
-// pattern without needing array-of-string FFI.
+/**
+ * Join an array of already-encoded fields with `,` separator. The
+ * 2- and 3-field variants cover the common CSV "name, value, ts"
+ * pattern without needing array-of-string FFI.
+ */
 native fn csvJoin2(a : string, b : string) : string;
+
 native fn csvJoin3(a : string, b : string, c : string) : string;
+
 native fn csvJoin4(a : string, b : string, c : string, d : string) : string;

@@ -1,10 +1,10 @@
 # Object-oriented programming
 
-Axle's class system is Java-flavoured : single inheritance, multiple
+Axle's class system is class-based : single inheritance, multiple
 interface implementation, virtual dispatch on instance methods,
 explicit constructors. Generics are specialised at compile time over
 four representations — `i32`, `i64`, `f64`, `string` — but feel like
-Java generics in source.
+generic types in source.
 
 ## A class
 
@@ -353,7 +353,7 @@ fn buildIndex() : Shared<Cache<string, i32>> {
 }
 ```
 
-See [Memory model](../language/memory.md) for tier selection.
+See [Memory model](../memory/memory.md) for tier selection.
 
 ## Destructors
 
@@ -426,7 +426,7 @@ equality, add an `equals(other : Point) : boolean` method.
 
 - [Language tour § Classes](../language/tour.md)
 - [`std/collections` reference](../stdlib/reference/collections.md) — generic class examples
-- [Error handling](./error-handling.md) — exception subclasses
-- [Memory model](../language/memory.md) — heap vs shared decisions
-- [`Shared<T>` reference counting](../language/shared.md) — when to opt in
-- [Concept index](../concept-index.md) — every class-related concept on one page
+- [Error handling](../errors/error-handling.md) — exception subclasses
+- [Memory model](../memory/memory.md) — heap vs shared decisions
+- [`Shared<T>` reference counting](../memory/shared.md) — when to opt in
+- [Concept index](../language/concept-index.md) — every class-related concept on one page

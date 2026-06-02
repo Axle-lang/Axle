@@ -5,7 +5,12 @@ use logos::Logos;
 #[derive(Logos, Debug, Clone, PartialEq)]
 #[logos(skip r"[ \t\r\n]+")]
 #[logos(skip(r"//[^\n]*", allow_greedy = true))]
-#[logos(skip r"/\*([^*]|\*[^/])*\*/")]
+// Block comments `/* … */`, including JSDoc / Javadoc `/** … */` with
+// star runs, `**/` closers and `/**/`. The standard non-nested C
+// grammar `/\*[^*]*\*+([^/*][^*]*\*+)*/` (handles multi-line and any
+// number of leading/trailing `*`), unlike a naive `(\*[^/])*` which
+// chokes on a `**/` closer.
+#[logos(skip r"/\*[^*]*\*+([^/*][^*]*\*+)*/")]
 pub enum Token {
     // === KEYWORDS: DECLARATIONS ===
     #[token("fn")]

@@ -43,31 +43,7 @@ pub(in crate::hir_codegen) fn seal_branches_with_phi<'ctx, 'hir>(
     e_exit: Option<BasicBlock<'ctx>>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match (t_val, e_val) {
-        (Some(tv), Some(ev)) => {
-            if tv.get_type() != ev.get_type() {
-                return Err(internal_err(msg::diamond_type_mismatch(
-                    tv.get_type(),
-                    ev.get_type(),
-                )));
-            }
-            let t_exit = require_branch_exit(t_exit, labels::DIAG_BRANCH_THEN)?;
-            let e_exit = require_branch_exit(e_exit, labels::DIAG_BRANCH_ELSE)?;
-            // `cond ? v : v` (identical SSA values — typically shared
-            // constants or a read of the same local from both arms)
-            // doesn't need a φ. The value's definition dominates the
-            // branch itself, so it dominates the merge by transitivity.
-            // Skipping spares LLVM SimplifyCFG one passes' worth of work
-            // and keeps the pre-`-O1` IR lean.
-            if tv == ev {
-                return Ok(tv);
-            }
-            let phi = cg.mcg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
-            phi.add_incoming(&[
-                (&tv as &dyn BasicValue<'ctx>, t_exit),
-                (&ev as &dyn BasicValue<'ctx>, e_exit),
-            ]);
-            Ok(phi.as_basic_value())
-        }
+        (Some(tv), Some(ev)) => both_branches_phi(cg, ty, (tv, t_exit), (ev, e_exit)),
         (Some(v), None) => single_incoming_phi(cg, ty, v, t_exit, labels::DIAG_BRANCH_THEN),
         (None, Some(v)) => single_incoming_phi(cg, ty, v, e_exit, labels::DIAG_BRANCH_ELSE),
         (None, None) => {
@@ -75,6 +51,39 @@ pub(in crate::hir_codegen) fn seal_branches_with_phi<'ctx, 'hir>(
             Ok(cg.zero_of(ty))
         }
     }
+}
+
+/// Both branches reached `merge_bb` — join them with a 2-incoming φ.
+/// Rejects a then/else type mismatch (a sema bug) and skips the φ
+/// entirely when both arms yield the identical SSA value (`cond ? v :
+/// v`): the value's definition dominates the branch, hence the merge,
+/// so the bare value is already valid there — sparing LLVM SimplifyCFG
+/// a pass and keeping the pre-`-O1` IR lean.
+fn both_branches_phi<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ty: BasicTypeEnum<'ctx>,
+    then: (BasicValueEnum<'ctx>, Option<BasicBlock<'ctx>>),
+    els: (BasicValueEnum<'ctx>, Option<BasicBlock<'ctx>>),
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let (tv, t_exit) = then;
+    let (ev, e_exit) = els;
+    if tv.get_type() != ev.get_type() {
+        return Err(internal_err(msg::diamond_type_mismatch(
+            tv.get_type(),
+            ev.get_type(),
+        )));
+    }
+    let t_exit = require_branch_exit(t_exit, labels::DIAG_BRANCH_THEN)?;
+    let e_exit = require_branch_exit(e_exit, labels::DIAG_BRANCH_ELSE)?;
+    if tv == ev {
+        return Ok(tv);
+    }
+    let phi = cg.mcg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
+    phi.add_incoming(&[
+        (&tv as &dyn BasicValue<'ctx>, t_exit),
+        (&ev as &dyn BasicValue<'ctx>, e_exit),
+    ]);
+    Ok(phi.as_basic_value())
 }
 
 /// Build a φ-node with a single incoming. Shared by the two

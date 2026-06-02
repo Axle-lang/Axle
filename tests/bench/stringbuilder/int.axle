@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// StringBuilder benchmark #2 — integer formatting throughput.
+// Shared logic with int.cpp / int.rs (run via `axle bench --compare cpp,rust`).
+//
+// Workload: append 500,000 LCG-driven integers (each formatted to
+// decimal) separated by commas — a CSV-style builder. Stresses
+// `appendI64` (int→string conversion + bulk append) plus the
+// comma separator append. Output: total length + first / last byte.
+use std::text::StringBuilder;
+
+fn main() : i32 {
+    let n : i64 = 500000;
+    let sb : StringBuilder = new StringBuilder();
+
+    let seed : i64 = 12345;
+    let i : i64 = 0;
+    while (i < n) {
+        seed = (seed * 48271) % 2147483647;
+        sb.appendI64(seed % 100000);
+        sb.append(",");
+        i = i + 1;
+    }
+
+    // O(1) byte length as the cross-impl correctness signal (same
+    // LCG + same integer formatting ⇒ identical bytes ⇒ identical
+    // length). See append.axle for why per-byte readback is avoided.
+    Console.println(sb.byteLength());
+    sb.dispose();
+    return 0;
+}

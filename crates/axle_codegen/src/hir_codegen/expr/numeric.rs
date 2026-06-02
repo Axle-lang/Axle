@@ -26,61 +26,68 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
     if v.get_type() == target_ll {
         return Ok(v);
     }
-    let b = &cg.mcg.builder;
     match target {
-        HirType::F32 | HirType::F64 => {
-            let f_target = target_ll.into_float_type();
-            match v {
-                BasicValueEnum::IntValue(i) => Ok(b
-                    .build_signed_int_to_float(i, f_target, labels::LL_SITOFP)?
-                    .into()),
-                BasicValueEnum::FloatValue(f) => {
-                    let src_w = float_bits(f.get_type())?;
-                    let dst_w = float_bits(f_target)?;
-                    if src_w < dst_w {
-                        Ok(b.build_float_ext(f, f_target, labels::LL_FPEXT)?.into())
-                    } else {
-                        Ok(b.build_float_trunc(f, f_target, labels::LL_FPTRUNC)?.into())
-                    }
-                }
-                // Non-numeric source (pointer / vector / …) — pass through
-                // and let the caller's `into_*_value` surface the mismatch
-                // if the value is genuinely the wrong shape.
-                _ => Ok(v),
-            }
-        }
+        HirType::F32 | HirType::F64 => coerce_to_float(cg, v, target_ll.into_float_type()),
         HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 => {
-            // `v` may be a pointer (e.g. `null` literal flowing into a
-            // numeric slot — sema lets that through on a handful of
-            // tolerant paths). Only sext / trunc when the source is
-            // genuinely integer-shaped; otherwise pass through and
-            // let the later `into_*_value` dispatch surface the
-            // mismatch.
-            let BasicValueEnum::IntValue(i) = v else {
-                return Ok(v);
-            };
-            let i_target = target_ll.into_int_type();
-            let src_w = i.get_type().get_bit_width();
-            let dst_w = i_target.get_bit_width();
-            if src_w == dst_w {
-                Ok(i.into())
-            } else if src_w < dst_w {
-                // i1 (bool) must zero-extend: `true` is the bit
-                // pattern `1`, so sign-extending would yield `-1`
-                // instead of `1` for the wider type. Every other
-                // integer width is signed in Axle and uses sext.
-                if src_w == 1 {
-                    Ok(b.build_int_z_extend(i, i_target, labels::LL_ZEXT)?.into())
-                } else {
-                    Ok(b.build_int_s_extend(i, i_target, labels::LL_SEXT)?.into())
-                }
-            } else {
-                Ok(b.build_int_truncate(i, i_target, labels::LL_TRUNC)?.into())
-            }
+            coerce_to_int(cg, v, target_ll.into_int_type())
         }
         // Non-numeric target — leave untouched; the later `into_*_value`
         // dispatch will surface the mismatch.
         _ => Ok(v),
+    }
+}
+
+/// Coerce a numeric value to float `f_target`: `sitofp` from int,
+/// `fpext` / `fptrunc` from a wider / narrower float. A non-numeric
+/// source (pointer / vector / …) passes through so the caller's
+/// `into_*_value` surfaces the mismatch if the shape is genuinely wrong.
+fn coerce_to_float<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+    f_target: inkwell::types::FloatType<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let b = &cg.mcg.builder;
+    match v {
+        BasicValueEnum::IntValue(i) => Ok(b
+            .build_signed_int_to_float(i, f_target, labels::LL_SITOFP)?
+            .into()),
+        BasicValueEnum::FloatValue(f) => {
+            if float_bits(f.get_type())? < float_bits(f_target)? {
+                Ok(b.build_float_ext(f, f_target, labels::LL_FPEXT)?.into())
+            } else {
+                Ok(b.build_float_trunc(f, f_target, labels::LL_FPTRUNC)?.into())
+            }
+        }
+        _ => Ok(v),
+    }
+}
+
+/// Coerce a numeric value to integer `i_target`: `sext` / `trunc` to
+/// match width. A non-integer source (e.g. a `null` pointer flowing
+/// into a numeric slot on a tolerant sema path) passes through so the
+/// later `into_*_value` dispatch surfaces the mismatch.
+fn coerce_to_int<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+    i_target: inkwell::types::IntType<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let BasicValueEnum::IntValue(i) = v else {
+        return Ok(v);
+    };
+    let b = &cg.mcg.builder;
+    let src_w = i.get_type().get_bit_width();
+    let dst_w = i_target.get_bit_width();
+    if src_w == dst_w {
+        Ok(i.into())
+    } else if src_w > dst_w {
+        Ok(b.build_int_truncate(i, i_target, labels::LL_TRUNC)?.into())
+    } else if src_w == 1 {
+        // i1 (bool) zero-extends: `true` is bit pattern `1`, so `sext`
+        // would yield `-1` for the wider type. Every other Axle integer
+        // is signed and widens with `sext`.
+        Ok(b.build_int_z_extend(i, i_target, labels::LL_ZEXT)?.into())
+    } else {
+        Ok(b.build_int_s_extend(i, i_target, labels::LL_SEXT)?.into())
     }
 }
 

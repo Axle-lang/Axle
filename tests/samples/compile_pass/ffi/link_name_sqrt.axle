@@ -5,11 +5,11 @@
 // returned value rounds to 2 — the smoke test that the FFI layer
 // is wired end-to-end.
 
-use std::ffi::libc::math::libm_sqrt;
+use std::ffi::libm::sqrt;
 use std::numeric::math::truncToInt;
 
 fn main() : i32 {
-    let r : f64 = libm_sqrt(4.0);
+    let r : f64 = sqrt(4.0);
     // Float→int needs an explicit, named conversion (`as` is rejected):
     // `truncToInt` rounds toward zero through the saturating path.
     let i : i64 = truncToInt(r);

@@ -1,9 +1,7 @@
 //! `std/text` group — strings, encoding, parsing.
 
 pub mod boxing;
-pub mod checksum;
 pub mod csv;
-pub mod encoding;
 pub mod escape;
 pub mod json;
 pub mod regex;

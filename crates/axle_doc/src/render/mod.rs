@@ -1,9 +1,9 @@
-//! Markdown + HTML rendering for [`Module`] — Javadoc layout.
+//! Markdown + HTML rendering for [`Module`] — API-reference layout.
 //!
 //! mdBook accepts inline HTML, so the parts that benefit from
 //! richer structure (Summary tables, member-detail cards,
 //! `@param` / `@return` / `@throws` blocks) are emitted as HTML
-//! and styled by `book/theme/javadoc.css`. The header / class
+//! and styled by `book/theme/apidoc.css`. The header / class
 //! description / per-member prose stay in plain Markdown so the
 //! mdbook search index picks them up.
 //!
@@ -32,7 +32,7 @@
 //!     ── Field Detail               (cards)
 //! ```
 //!
-//! ## Javadoc tags
+//! ## Doc tags
 //!
 //! Doc comments may carry `@param`, `@return` / `@returns`,
 //! `@throws` / `@exception`, `@see`, `@since`, `@deprecated`. The
@@ -141,7 +141,7 @@ pub fn render_index(entries: &[IndexEntry]) -> String {
     out.push_str("# API reference\n\n");
     out.push_str(
         "Auto-generated from the canonical Axle standard library \
-         definitions. Each module page follows a Javadoc-inspired \
+         definitions. Each module page follows an API-reference \
          layout: a package index at the top, summary tables \
          (Constructor / Method / Field), then detail cards with each \
          declaration's full signature and parsed `@param` / `@return` \

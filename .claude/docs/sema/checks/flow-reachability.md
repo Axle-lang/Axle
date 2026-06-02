@@ -52,7 +52,7 @@ Both `break` and `continue` resolve only against the innermost loop.
 
 ## `flow/bool_condition.rs` — E0001 (non-bool condition)
 
-Checks `if (cond)`, `while (cond)`, `do { } while (cond)`, `for (...; cond; ...)` have a `bool` `cond`. No JavaScript-style truthy coercion: `if (0)` and `if ("")` are rejected. The diagnostic shares E0001 with the generic type-mismatch family — splitting into a dedicated code is intentionally deferred (cf. [`../../errors/catalogue.md`](../../errors/catalogue.md) §"E0001 generic catch-all").
+Checks `if (cond)`, `while (cond)`, `do { } while (cond)`, `for (...; cond; ...)` have a `bool` `cond`. No truthy coercion: `if (0)` and `if ("")` are rejected. The diagnostic shares E0001 with the generic type-mismatch family — splitting into a dedicated code is intentionally deferred (cf. [`../../errors/catalogue.md`](../../errors/catalogue.md) §"E0001 generic catch-all").
 
 ## E0021 — unreachable (emitted during lowering, not by `flow/`)
 

@@ -319,7 +319,7 @@ let v : f64 = clamp(input, 0.0, 1.0);
 ### Modulo handling negatives
 
 ```axle
-// Java/Axle `%` is "remainder" — keeps the sign of the dividend.
+// Axle `%` is "remainder" — keeps the sign of the dividend.
 let r : i32 = (-7) % 3;                          // -1, not 2
 
 // True modulo (always non-negative for positive divisor) :
@@ -354,4 +354,4 @@ fn nextPow2(n : i32) : i32 {
 - [`std/numeric/random` reference](../stdlib/reference/numeric_random.md)
 - [`std/time/datetime` reference](../stdlib/reference/time_datetime.md)
 - [`std/system` reference](../stdlib/reference/system.md) — `now`, `sleep`, `nanoTime`
-- [Concept index](../concept-index.md) — every numeric / time concept cross-linked
+- [Concept index](../language/concept-index.md) — every numeric / time concept cross-linked

@@ -16,7 +16,7 @@ stdlib examples and the `axle` tooling output.
 | Type parameters | single uppercase letter | `T`, `K`, `V`, `E` |
 | Modules / files | `lower_snake` | `text_json`, `core_util` |
 
-Stdlib follows Java conventions deliberately — coming from Java, C#,
+Stdlib follows mainstream OO conventions deliberately — coming from C#,
 Kotlin or Swift, every name maps to its expected shape (`size()`
 not `len`, `isEmpty()` not `is_empty`, `IOException` not `IoError`).
 
@@ -84,12 +84,13 @@ Axle has four allocation tiers picked automatically by the compiler's escape ana
 | Tier | When the compiler picks it | When you write it explicitly |
 |---|---|---|
 | **Stack** | local that never escapes the fn | never — automatic |
-| **Arena** | local that escapes the fn but not the request scope | rare — automatic in most code |
+| **Arena** | local that escapes its declaring block but not the function frame | rare — automatic in most code |
 | **Heap** (`new T(…)`) | escape into a return value / long-lived store | `let x = new Foo(…)` |
 | **Shared** (`new shared T(…)`) | needs to outlive a single owner or cross thread boundaries | `let x = new shared Foo(…)` |
 
-The escape analysis is conservative — it never picks a more
-restrictive tier than what the code requires. The two you choose
+The escape analysis is conservative — when it can't prove an
+allocation stays local, it leaves it on the heap rather than risk
+an unsound promotion. The two you choose
 explicitly are heap (`new T(…)`) and shared (`new shared T(…)`).
 
 ```axle
@@ -110,13 +111,13 @@ fn shared_point() : Shared<Point> {
 }
 ```
 
-See [Memory model](./memory.md) and
-[`Shared<T>` reference counting](./shared.md) for the lifecycle
+See [Memory model](../memory/memory.md) and
+[`Shared<T>` reference counting](../memory/shared.md) for the lifecycle
 details.
 
 ## Error handling
 
-Axle uses Java-style checked exceptions. A function that may throw
+Axle uses checked exceptions. A function that may throw
 **must** declare it in the signature ; callers must either propagate
 or catch :
 
@@ -156,8 +157,8 @@ Rules :
 - Don't swallow exceptions silently. If you really mean "ignore", say
   so with a one-line comment.
 
-See [Reading compiler errors](./errors.md) for diagnostic format
-and [recipes/error-handling.md](../recipes/error-handling.md) for
+See [Reading compiler errors](../errors/errors.md) for diagnostic format
+and [errors/error-handling.md](../errors/error-handling.md) for
 patterns.
 
 ## Cleanup with `defer`
@@ -174,7 +175,7 @@ fn copyFile(src : string, dst : string) : void throws IOException {
     defer output.close();
 
     let bytes : string = input.readAll();
-    output.write(bytes);
+    output.writeAll(bytes);
 }
 ```
 
@@ -233,7 +234,7 @@ let counter : AtomicInteger = new AtomicInteger(0);
 counter.increment();         // thread-safe, lock-free
 ```
 
-See [recipes/multithreading.md](../recipes/multithreading.md) for
+See [concurrency/multithreading.md](../concurrency/multithreading.md) for
 the full set of patterns.
 
 ## Strings
@@ -250,7 +251,7 @@ use std::text::StringBuilder;
 let sb : StringBuilder = new StringBuilder();
 for (i of 0..100) {
     sb.append("line ");
-    sb.appendInt(i);
+    sb.appendI32(i);
     sb.append("\n");
 }
 let result : string = sb.toString();
@@ -302,10 +303,10 @@ use std::io::File;
 use std::lang::IOException;
 ```
 
-One symbol per `use`. The compiler accepts `use std::collections::*;`
-for wildcard imports but the convention is to spell every imported
-name out — greps for callers are faster and the diff says exactly
-what each file pulls in.
+One symbol per `use`. Wildcard imports (`use std::collections::*;`)
+are not supported — spell every imported name out. Greps for
+callers are faster and the diff says exactly what each file pulls
+in.
 
 ## Test files
 
@@ -330,10 +331,10 @@ Conventions :
 ## See also
 
 - [Language tour](./tour.md) — the syntax reference.
-- [Memory model](./memory.md) — escape analysis + tiers.
-- [`Shared<T>` reference counting](./shared.md) — refcount
+- [Memory model](../memory/memory.md) — escape analysis + tiers.
+- [`Shared<T>` reference counting](../memory/shared.md) — refcount
   lifecycle.
-- [Reading compiler errors](./errors.md) — diagnostic format.
+- [Reading compiler errors](../errors/errors.md) — diagnostic format.
 - [Recipes](../recipes/README.md) — task-oriented examples.
-- [Concept index](../concept-index.md) — every concept on one
+- [Concept index](./concept-index.md) — every concept on one
   page.

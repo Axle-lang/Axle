@@ -27,11 +27,7 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     result_ty: &HirType,
     load_attrs: LoadAbiAttrs,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let st = cg
-        .mcg
-        .type_mapper
-        .user_type(origin.0)
-        .ok_or_else(|| internal_err(msg::struct_layout_missing(origin)))?;
+    let st = cg.resolve_struct_type(origin)?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
     let gep = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
@@ -77,18 +73,14 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         )));
     }
 
-    let st = cg
-        .mcg
-        .type_mapper
-        .user_type(origin.0)
-        .ok_or_else(|| internal_err(msg::struct_layout_missing(origin)))?;
+    let st = cg.resolve_struct_type(origin)?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = match recv_val {
         BasicValueEnum::PointerValue(p) => p,
         _ => {
-            return Err(internal_err(
-                crate::error::msg::safe_field_receiver_not_pointer(recv_val.get_type()),
-            ));
+            return Err(internal_err(msg::safe_field_receiver_not_pointer(
+                recv_val.get_type(),
+            )));
         }
     };
 

@@ -356,5 +356,5 @@ grows dynamically.
 
 - [`std/collections` reference](../stdlib/reference/collections.md)
 - [Strings and text](./strings-text.md) — `StringBuilder` is a related buffer type
-- [Memory model](../language/memory.md) — when collections go on shared / heap / arena
-- [Concept index](../concept-index.md) — every collection type cross-linked
+- [Memory model](../memory/memory.md) — when collections go on shared / heap / arena
+- [Concept index](../language/concept-index.md) — every collection type cross-linked

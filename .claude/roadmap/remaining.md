@@ -298,6 +298,85 @@ capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
 - `Thread.start(runnable)` + `ThreadPoolExecutor.execute(task)`
   (today UOE because the Runnable callback ABI is missing)
 
+### 3.6 Cross-module stdlib `use` at build time (RESOLVED)
+
+A stdlib `.axle` module can now `use` another stdlib module's free
+function / `@link_name` binding and have it resolve to a real call at
+the stdlib's own build pass. Two pieces made this work:
+
+- `build.rs::prediscover_stdlib_classes` exports each module's **free
+  functions** (not just classes) into the build-time metadata, and no
+  longer skips class-less modules (the `ffi/libc/*` binding modules).
+  `ast_type_to_shallow_ref` handles `ptr` (pervasive in libc sigs).
+- `free_function::push_native_fn` pins the resolved FFI symbol as the
+  synthesised extern's `link_name`, so `rewrite_stdlib_names` emits it
+  verbatim instead of re-mangling under the consuming module's stem.
+
+Payoff: `io.axle` and `text.axle::StringBuilder` `use std/ffi/libc/{fs,
+mem}` and `std/text` instead of re-declaring inline bindings; the
+hardcoded `@link_name("__axle_stdlib_text_*")` cross-module hacks are
+gone. Only runtime symbols (`axle_panic_msg`) and `string`-typed
+`strlen`/`memmove` (signatures mem doesn't expose) stay inline.
+
+**libm dedup — resolved.** Two independent fixes were needed:
+
+- *Own module, distinct from libc.* Stdlib FFI mangling keys on the
+  module **stem** (last path segment), so stems must be globally
+  unique. The libm bindings previously shared the stem `math` with
+  `numeric/math.axle`. They now live at `axle/ffi/libm.axle` — libm is
+  a separate library from libc, so it is a sibling of `std/ffi/libc`,
+  not nested under it. The bindings dropped their `libm_` prefix
+  (the `libm::` namespace already qualifies), so `numeric/math` reads
+  `use std::ffi::libm;` + `libm::sqrt(...)`.
+- *FFI symbol no longer pollutes the user namespace.*
+  `free_function::synthesize` used to register an imported binding
+  under BOTH its import name and its final FFI symbol in
+  `functions_by_name`. For a `@link_name` binding that symbol is a
+  bare libc name (`libm_sqrt` → `"sqrt"`), which collided with
+  `numeric/math`'s own `fn sqrt` (`E0003`). The FFI-symbol dedup now
+  lives in a dedicated `IdTable::synth_ffi_symbols` map, separate from
+  the user-callable namespace.
+
+`numeric/math.axle` now consumes the `libm_*` bindings through a
+cross-module `use` instead of re-declaring inline `__libm_*` externs.
+Verified end-to-end: `cargo build -p axle_stdlib` is green and a
+program calling `Math.sqrt`/`cbrt`/`tanh` plus a direct
+`libm_sqrt` import compiles, links and runs (exit 0).
+
+### 3.7 Pure-Axle (regular/heap) stdlib classes
+
+A field-bearing stdlib class comes in two shapes, decided in
+`hir_builder::stdlib_class::synthesize`:
+
+- **Native handle class** — methods are `native fn` (`is_native`). `new C()`
+  lowers to the native factory `__axle_stdlib_<stem>_C_new`, methods to
+  `__axle_stdlib_<stem>_C_<m>(handle, …)`, the instance is an `i64` handle.
+  (Collections, regex, locks, …)
+- **Regular heap class** — at least one method has an Axle body
+  (`is_native == false`, compiled into `stdlib.bc`). Not added to
+  `stdlib_handle_classes`, so the instance is a heap struct pointer; `new C()`
+  runs the standard `lower_alloc` + `invoke_ctor` path, and the ctor is an
+  **extern Constructor** (`register_external_ctor`) bound to the `__ctor`
+  symbol `stdlib.bc` exports. Methods need no special handling —
+  `synthesise_native_fn` already emits the matching mangled extern, which the
+  linker resolves against the compiled body. `StringBuilder`
+  (`axle/text/text.axle`) is the first such class (UTF-8 byte buffer; samples
+  `stringbuilder*.axle` cover basic / typed-append / chaining / UTF-8).
+
+Two supporting points: (a) `axle_stdlib/build.rs::rewrite_stdlib_names`
+mangles a non-generic `Class::__ctor` (`::` separator) through `mangle_method`
+so the extern symbol matches; (b) `stdlib_class::type_ref::lower_type_ref`
+collapses a doubled `HeapOwned` — a class name already resolves to
+`HeapOwned(User)`, so a metadata `HeapOwned<Class>` return type must not stack
+a second wrapper (else chained calls see `Class**`).
+
+Caveat (teardown): a raw `i64`/`ptr` buffer field is not freed by
+`synth_dtor` (only `T[]`/`HeapShared`), so such a class needs an explicit
+`dispose()`/`close()` — same as the native handle it replaces. Generic
+regular-heap stdlib classes (collections) are not yet wired — the ctor/method
+mangling would need the generic-instance path; non-generic classes
+(`StringBuilder`, the `io/*` classes) are supported.
+
 ---
 
 ## 4. Stdlib & runtime hardening
@@ -368,19 +447,24 @@ retained.
 
 ## 5. Sema work
 
-### 5.1 Module-qualified import access
+### 5.1 Module-qualified import access (RESOLVED)
 
-`use std::math; math::sqrt(2.0)` is rejected — sema only handles
-`use std::math::sqrt;` (item-by-item). Two paths:
+`use std::numeric::math; math::sqrt(2.0)` works: a module-form `use`
+registers a namespace alias (`IdTable::module_aliases`) and
+pre-synthesises every reachable free function under a qualified key
+(`synthesize_module_namespace`), which the call site resolves by
+flattening the `ScopedPath` chain. Both the leaf alias
+(`use std::ffi::libm;` → `libm::sqrt(...)`) and a parent prefix
+covering several sub-modules (`use std::ffi::libc;` →
+`libc::mem::libc_malloc(...)`) resolve.
 
-1. Surface a real namespace binding when `use <module-path>;`
-   appears without a trailing item, walk module exports for
-   `<alias>::name`.
-2. Reject the module-form `use` at parse time with a diagnostic
-   pointing the user to the item form.
-
-Pick (1) for ergonomics; `mod_path` constants in
-`axle_common::abi` already carry the per-module name.
+The gap that made `use std::ffi::libm;` *look* unsupported was a
+module-path bug: `build.rs::walk_axle_dir` derived the path from the
+**immediate parent dir only**, dropping every grandparent dir, so a
+nested module's written path matched nothing. The path is now the
+full relative dir chain under `axle/` (`axle/ffi/libm.axle` →
+`std/ffi/libm`), so the written namespace resolves. FFI mangling is
+unaffected (it keys on the stem alone).
 
 ### 5.2 `string` + `null` diagnostic polish
 
@@ -718,6 +802,14 @@ behaviour change.
   `unimplemented_unreachable_branch!` macro.
 - 32-bit hosts unsupported. The `u64` cache keys mitigate the
   immediate issue; full 32-bit support needs a target sweep.
+- Spawn ctor thunk (`concurrency/thunk.rs::emit_ctor_alloc_call`)
+  still hand-rolls the `malloc + zero-init + ctor call` sequence
+  that `alloc/heap.rs::lower_alloc` owns for the non-spawn `new T()`
+  path. The RTTI-tag stamp is already shared (`cg.stamp_tag`) and the
+  `malloc` goes through `cg.emit_struct_malloc`, but the zero-init /
+  ctor-call steps are duplicated. Full unification is
+  gated on decoupling `lower_alloc`'s pipeline from its HIR-arg
+  source (the thunk already holds unpacked LLVM values, not HIR).
 
 ### 6.7 Deferred-with-rationale (each has a doc-comment at source)
 

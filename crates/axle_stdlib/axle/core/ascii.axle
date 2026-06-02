@@ -1,11 +1,15 @@
-// std/ascii — ASCII character classification.
-//
-// Single-codepoint predicates that mirror C's <ctype.h>. Inputs
-// outside the ASCII range (≥ 128) always return `false` — this is
-// the conservative choice (`isAlpha('é')` is `false`).
-//
-// All operations take a single character represented as `i32`
-// (codepoint). Implemented in pure Axle, no FFI.
+/**
+ * std/ascii — ASCII character classification.
+ *
+ * Single-codepoint predicates that mirror C's <ctype.h>. Inputs
+ * outside the ASCII range (≥ 128) always return `false` — this is
+ * the conservative choice (`isAlpha('é')` is `false`).
+ *
+ * All operations take a single character represented as `i32`
+ * (codepoint). Implemented in pure Axle, no FFI.
+ */
+
+// ─── Classification predicates ────────────────────────────────
 
 fn isAscii(c : i32) : boolean {
     return c >= 0 && c <= 127;
@@ -38,7 +42,9 @@ fn isHexDigit(c : i32) : boolean {
     return false;
 }
 
-// space, \t, \n, \v, \f, \r — the C `isspace` set.
+/**
+ * space, \t, \n, \v, \f, \r — the C `isspace` set.
+ */
 fn isWhitespace(c : i32) : boolean {
     if (c == 32) { return true; }   // space
     if (c == 9) { return true; }    // \t
@@ -49,20 +55,26 @@ fn isWhitespace(c : i32) : boolean {
     return false;
 }
 
-// Control : 0..0x1f or 0x7f.
+/**
+ * Control : 0..0x1f or 0x7f.
+ */
 fn isControl(c : i32) : boolean {
     if (c >= 0 && c <= 31) { return true; }
     if (c == 127) { return true; }
     return false;
 }
 
-// Printable : 0x20..=0x7e.
+/**
+ * Printable : 0x20..=0x7e.
+ */
 fn isPrintable(c : i32) : boolean {
     return c >= 32 && c <= 126;
 }
 
-// Punctuation : printable ASCII minus alphanumeric and space —
-// i.e. !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~
+/**
+ * Punctuation : printable ASCII minus alphanumeric and space —
+ * i.e. !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~
+ */
 fn isPunctuation(c : i32) : boolean {
     if (!isPrintable(c)) { return false; }
     if (c == 32) { return false; }       // space
@@ -70,8 +82,12 @@ fn isPunctuation(c : i32) : boolean {
     return true;
 }
 
-// Case folding (single ASCII codepoint). Non-ASCII passes through
-// unchanged.
+// ─── Case folding ─────────────────────────────────────────────
+
+/**
+ * Case folding (single ASCII codepoint). Non-ASCII passes through
+ * unchanged.
+ */
 fn toUpperAscii(c : i32) : i32 {
     if (isLower(c)) {
         return c - 32;

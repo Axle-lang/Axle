@@ -5,7 +5,9 @@
 //! [`super::register`].
 
 use super::free_function;
-use super::register::{register_exception_ctor, register_methods, register_synthetic_ctor};
+use super::register::{
+    register_exception_ctor, register_external_ctor, register_methods, register_synthetic_ctor,
+};
 use super::type_ref::{lower_type_ref, stdlib_visibility_to_ast};
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use axle_diagnostics::Span;
@@ -127,7 +129,22 @@ pub(in crate::hir_builder) fn synthesize(
             .iter()
             .any(|e| EXCEPTION_CLASS_ROOTS.contains(&e.as_str()))
         || parent_is_exception;
-    if !class_export.fields.is_empty() && !is_exception_heap {
+    // A *regular* (body-bearing) stdlib class — fields plus at least one
+    // non-native method whose body is compiled into `stdlib.bc` — is
+    // lowered as a heap struct (real ctor + compiled methods), NOT a
+    // native `i64` handle. Native handle classes expose only `native fn`
+    // methods (`is_native`), so the presence of a body method is the
+    // discriminator. Keeps `new C()` on the standard struct-alloc path
+    // (`lower_alloc` + `invoke_ctor`) rather than the native `_new` shim.
+    let is_regular_heap = !class_export.fields.is_empty()
+        && !is_exception_heap
+        && class_export.methods.iter().any(|m| {
+            ctx.stdlib_meta
+                .lookup_function(&module_path, &format!("{}.{}", class_name, m))
+                .map(|f| !f.is_native)
+                .unwrap_or(false)
+        });
+    if !class_export.fields.is_empty() && !is_exception_heap && !is_regular_heap {
         ctx.program.add_stdlib_handle_class(type_id);
     } else {
         ctx.naming.sigs.class_type_ids.insert(type_id);
@@ -149,16 +166,30 @@ pub(in crate::hir_builder) fn synthesize(
     // and store the message; a handle class keeps the native `_new` stub
     // that maps to its Rust FFI symbol.
     let message_field_index = fields.iter().position(|f| f.name == "message");
-    let ctor_fid = match (is_exception_heap, message_field_index) {
-        (true, Some(idx)) => Some(register_exception_ctor(
-            ctx,
-            type_id,
-            class_name,
-            ctor_method_idx,
-            idx as u32,
-            span,
-        )),
-        _ => register_synthetic_ctor(
+    let ctor_fid = if is_exception_heap {
+        match message_field_index {
+            Some(idx) => Some(register_exception_ctor(
+                ctx,
+                type_id,
+                class_name,
+                ctor_method_idx,
+                idx as u32,
+                span,
+            )),
+            None => register_synthetic_ctor(
+                ctx,
+                type_id,
+                class_name,
+                &module_path,
+                ctor_method_idx,
+                &class_export.ctor_params,
+                span,
+            ),
+        }
+    } else if is_regular_heap {
+        // Body-bearing stdlib class: bind to the `__ctor` symbol compiled
+        // into `stdlib.bc` via an extern Constructor (no Axle-side body).
+        Some(register_external_ctor(
             ctx,
             type_id,
             class_name,
@@ -166,7 +197,17 @@ pub(in crate::hir_builder) fn synthesize(
             ctor_method_idx,
             &class_export.ctor_params,
             span,
-        ),
+        ))
+    } else {
+        register_synthetic_ctor(
+            ctx,
+            type_id,
+            class_name,
+            &module_path,
+            ctor_method_idx,
+            &class_export.ctor_params,
+            span,
+        )
     };
     if let Some(ctor_fid) = ctor_fid {
         method_ids.push(ctor_fid);

@@ -21,7 +21,7 @@ stdlib_class/
 
 ## The need
 
-Java-style exceptions (`IOException`, `NullPointerException`, …) are declared in `std/lang.axle`. User code writes:
+Checked exceptions (`IOException`, `NullPointerException`, …) are declared in `std/lang.axle`. User code writes:
 
 ```axle
 fn main() throws IOException { ... }
@@ -38,6 +38,31 @@ Same for auto-imported classes (`Console`, `Math`, `Random`, etc.) listed in `pr
 3. If no class matches, the same path falls back to `stdlib_meta.find_interface_any_module(name)` and calls `synthesize_interface::synthesize_interface` — stdlib functions taking an interface receiver (`ThreadPoolExecutor.execute(Runnable)`, `try-with-resources` on `Closeable`, …) reach this fallback. Only after both lookups miss does sema raise `stdlib_metadata_unknown_type`.
 4. **Inheritance.** `synthesize` always prepends the immediate base class's field layout to the child's own (re-declared names dedupe, own shadows inherited) — `synthesize` short-circuits on `lookup_type`, so the parent walk is idempotent. This matters as soon as a child declares its own fields *and* extends a parent that has fields : `exception HttpException extends IOException { code: i32, … }` builds `[message, code]` rather than dropping the inherited `message`. Inherited entries are attributed to the call-site span (the user reference that triggered synthesis), not the parent class's source span.
 5. The resulting HIR is indistinguishable from a locally-declared class — codegen can emit `__ctor` / `__dtor` / method calls normally. Interfaces yield a `HirTypeDef::Interface` with method signatures only ; bodies live in the implementing class.
+
+### Class shapes (handle / exception-heap / regular-heap)
+
+A field-bearing stdlib class is synthesised in one of three shapes:
+
+- **Native handle class** — methods are all `native fn` (`is_native`).
+  Added to `stdlib_handle_classes`, so the instance lowers to an `i64`
+  registry handle; `new C()` calls the native factory
+  `__axle_stdlib_<stem>_C_new` (`register_synthetic_ctor`), each method calls
+  `__axle_stdlib_<stem>_C_<m>(handle, …)`. Backed by Rust `#[axle_native]`.
+- **Exception heap class** — in the Throwable hierarchy (`is_exception_heap`).
+  A heap struct; `register_exception_ctor` synthesises a real
+  `this.message = message` ctor body so `super(message)` links.
+- **Regular heap class** — has fields **and** at least one Axle-body method
+  (`is_native == false`, body compiled into `stdlib.bc`). Not a handle: the
+  instance is a heap struct pointer, `new C()` runs the standard
+  `lower_alloc` + `invoke_ctor` path, and `register_external_ctor` registers
+  an **extern** `Constructor` bound to the `__ctor` symbol `stdlib.bc` exports.
+  Methods reuse `synthesise_native_fn` (the mangled extern resolves against the
+  compiled body). `StringBuilder` (`axle/text/text.axle`) is the first such
+  class. Two enablers make the symbols line up: `build.rs::rewrite_stdlib_names`
+  mangles a non-generic `Class::__ctor` through `mangle_method`, and
+  `type_ref::lower_type_ref` collapses a doubled `HeapOwned` (a class name
+  already resolves to `HeapOwned(User)`, so a metadata `HeapOwned<Class>`
+  return must not stack a second wrapper). Non-generic only for now.
 
 ### Module-namespace reachability (`use std;` / `use std::concurrent;`)
 

@@ -1,0 +1,107 @@
+# Install the compiler
+
+The fast path: install a pre-built `axle` binary from the
+project's apt repository (Debian / Ubuntu) or run it from the
+official Docker image. If you want to hack on the compiler
+itself, see [Build the compiler](./build.md) instead.
+
+## Debian / Ubuntu (apt)
+
+```bash
+sudo install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://apt.axle-lang.dev/key.asc \
+    | sudo gpg --dearmor -o /etc/apt/keyrings/axle.gpg
+echo "deb [signed-by=/etc/apt/keyrings/axle.gpg arch=amd64] https://apt.axle-lang.dev stable main" \
+    | sudo tee /etc/apt/sources.list.d/axle.list
+sudo apt update
+sudo apt install axle
+axle --help
+```
+
+Pulls the latest `axle` package (the compiler driver) plus its
+runtime dependencies — LLVM 18 and `lld-18` are dragged in
+automatically by apt.
+
+Updates land via plain `sudo apt upgrade` once the repository is
+configured.
+
+## Docker
+
+A reproducible single-image build that bundles the same apt
+install above:
+
+```dockerfile
+FROM debian:bookworm-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl gnupg lld-14 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN install -m 0755 -d /etc/apt/keyrings \
+ && curl -fsSL https://apt.axle-lang.dev/key.asc \
+      | gpg --dearmor -o /etc/apt/keyrings/axle.gpg \
+ && echo "deb [signed-by=/etc/apt/keyrings/axle.gpg arch=amd64] https://apt.axle-lang.dev stable main" \
+      > /etc/apt/sources.list.d/axle.list \
+ && apt-get update \
+ && apt-get install -y hyperfine time \
+ && apt-get install -y axle \
+ && rm -rf /var/lib/apt/lists/* \
+ && axle --version
+
+WORKDIR /work
+ENTRYPOINT ["axle"]
+CMD ["--version"]
+```
+
+Build + use it:
+
+```bash
+docker build -t axle .
+docker run --rm -v "$PWD":/work axle build hello.axle -o hello
+```
+
+The `hyperfine` and `time` packages are pre-installed so you can
+benchmark from inside the container without rebuilding the image.
+
+## macOS / Windows
+
+A native apt package is Linux-only. Two options on other
+platforms:
+
+- **Docker** — same Dockerfile as above; the `--rm -v "$PWD":/work`
+  invocation works identically on Docker Desktop / Colima.
+- **Build from source** — follow [Build the compiler](./build.md);
+  ~5 min on a warm Rust + LLVM 18 toolchain.
+
+## CLI subcommands
+
+```text
+axle build  <input>         Compile to a native binary
+axle run    <input>         Compile + run
+axle check  <input>         Type-check only, no binary produced
+axle bench  <input>         Compile + benchmark (with --compare cpp,rust)
+axle profile <input>        Emit a perf flamegraph SVG (Linux only)
+```
+
+`axle <subcommand> --help` shows every option. The build
+subcommand notably accepts `--emit {binary,llvm,bitcode,asm,object,hir,ast}`
+and `-O 0..3` for the LLVM optimisation level.
+
+## What's next
+
+- Write your first program — [Hello, Axle](./hello.md).
+- Wire up your editor — [Editor support](./editor.md) covers the
+  VS Code extension and how to drive `axle-lsp` from other
+  LSP-aware editors.
+- Browse the [Language tour](../language/tour.md).
+- When you need a specific stdlib symbol, see the
+  [API reference](../stdlib/reference/README.md).
+
+## See also
+
+- [Build the compiler](./build.md) — if you want to hack on
+  the compiler itself instead of using a pre-built binary.
+- [Concept index](../language/concept-index.md) — every Axle concept on
+  one page with a link to where it's documented.
+- [Recipes](../recipes/README.md) — task-oriented examples once
+  you've got the toolchain working.

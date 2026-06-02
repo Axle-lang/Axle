@@ -32,7 +32,6 @@ pub mod collections;
 pub mod concurrent;
 pub mod core;
 pub mod io;
-pub mod lang;
 pub mod net;
 pub mod numeric;
 pub mod system;

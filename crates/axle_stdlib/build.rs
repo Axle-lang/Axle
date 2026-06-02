@@ -310,7 +310,16 @@ fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
                 ),
             }
         }
-        if let Some((class, method)) = f.name.split_once('.') {
+        // A non-generic regular class's ctor / dtor is named with the
+        // `::` separator (`StringBuilder::__ctor`, via `naming::ctor_of`);
+        // instance methods use `.` (`StringBuilder.append`). Both mangle
+        // through `mangle_method` so the user side's synthesised extern
+        // (`mangle_method(module, class, "__ctor")`) resolves to this
+        // symbol — without this branch the `::` would survive into the
+        // emitted symbol and never link.
+        if let Some((class, method)) = f.name.split_once("::") {
+            f.name = axle_common::abi::stdlib_symbol::mangle_method(module_path, class, method);
+        } else if let Some((class, method)) = f.name.split_once('.') {
             f.name = axle_common::abi::stdlib_symbol::mangle_method(module_path, class, method);
         } else {
             f.name = axle_common::abi::stdlib_symbol::mangle(module_path, &f.name);
@@ -388,22 +397,23 @@ fn enumerate_stdlib_modules() -> Result<Vec<ModuleSource>, BuildError> {
     let native_dir = manifest_dir.join("native");
 
     let mut modules = Vec::new();
-    walk_axle_dir(&axle_dir, &native_dir, &mut modules)?;
+    walk_axle_dir(&axle_dir, &axle_dir, &native_dir, &mut modules)?;
     modules.sort_by(|a, b| a.module_path.cmp(&b.module_path));
     Ok(modules)
 }
 
 fn walk_axle_dir(
-    axle_dir: &Path,
+    root: &Path,
+    dir: &Path,
     native_dir: &Path,
     out: &mut Vec<ModuleSource>,
 ) -> Result<(), BuildError> {
-    for entry in fs::read_dir(axle_dir)? {
+    for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
         let ft = entry.file_type()?;
         if ft.is_dir() {
-            walk_axle_dir(&path, native_dir, out)?;
+            walk_axle_dir(root, &path, native_dir, out)?;
             continue;
         }
         if path.extension().and_then(|s| s.to_str()) != Some("axle") {
@@ -412,31 +422,35 @@ fn walk_axle_dir(
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        // Native pair lives at `native/<group>/<stem>.rs` where
-        // `<group>` mirrors the `.axle`'s parent dir name (relative
-        // to `axle/`). The user-facing module path also mirrors the
-        // group, so `axle/text/regex.axle` → `std/text/regex`. Files
-        // directly under `axle/` keep the legacy flat form
-        // (`std/<stem>`, `native/<stem>.rs`).
-        let group = path
+        // The directory components between `axle/` and the file are
+        // the user-facing module path verbatim — the on-disk hierarchy
+        // *is* the namespace. So `axle/ffi/libm.axle` → `std/ffi/libm`
+        // and `axle/ffi/libc/mem.axle` → `std/ffi/libc/mem`, exactly
+        // what a module-form `use std::ffi::libm;` resolves against.
+        // (Keying on the immediate parent alone would drop `ffi` and
+        // leave the module unreachable by its written path.)
+        let rel = path.strip_prefix(root).unwrap_or(path.as_path());
+        let dirs: Vec<String> = rel
             .parent()
-            .and_then(|p| p.file_name())
-            .and_then(|s| s.to_str())
-            .filter(|g| *g != "axle");
-        let native_file = match group {
-            Some(g) => native_dir.join(g).join(format!("{}.rs", stem)),
+            .into_iter()
+            .flat_map(|p| p.components())
+            .filter_map(|c| c.as_os_str().to_str().map(str::to_string))
+            .collect();
+        // Native pair lives at `native/<group>/<stem>.rs` where
+        // `<group>` is the immediate parent dir; files directly under
+        // `axle/` use the flat `native/<stem>.rs` form.
+        let native_file = match dirs.last() {
+            Some(group) => native_dir.join(group).join(format!("{}.rs", stem)),
             None => native_dir.join(format!("{}.rs", stem)),
         };
-        // When the stem matches the group name, collapse the path:
-        // `axle/concurrent/concurrent.axle` is the umbrella module
-        // for the `concurrent` group, reachable as `std/concurrent`.
-        // Sub-modules in the same group (e.g. `axle/io/path.axle`)
-        // keep the full `std/<group>/<stem>` spelling.
-        let module_path = match group {
-            Some(g) if g == stem => format!("std/{}", g),
-            Some(g) => format!("std/{}/{}", g, stem),
-            None => format!("std/{}", stem),
-        };
+        // When the stem repeats its immediate dir, collapse it:
+        // `axle/concurrent/concurrent.axle` is the umbrella module for
+        // the `concurrent` group, reachable as `std/concurrent`.
+        let mut segments = dirs;
+        if segments.last().map(String::as_str) != Some(stem) {
+            segments.push(stem.to_string());
+        }
+        let module_path = format!("std/{}", segments.join("/"));
         out.push(ModuleSource {
             module_path,
             axle_file: path,
@@ -538,8 +552,8 @@ fn prediscover_stdlib_classes(
 ) {
     use axle_ast::{ClassMember, DeclarationKind};
     use axle_hir::stdlib_metadata::{
-        HirClassExport, HirFieldExport, HirModuleExport, HirTypeRef, StdlibMetadata, StdlibModule,
-        Visibility,
+        HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTypeRef,
+        StdlibMetadata, StdlibModule, Visibility,
     };
 
     let mut meta = match base {
@@ -560,6 +574,7 @@ fn prediscover_stdlib_classes(
         };
 
         let mut classes: Vec<HirClassExport> = Vec::new();
+        let mut functions: Vec<HirFunctionExport> = Vec::new();
         let own = own_by_module.entry(m.module_path.clone()).or_default();
 
         for decl in &program.declarations {
@@ -570,6 +585,38 @@ fn prediscover_stdlib_classes(
             match &decl.kind {
                 DeclarationKind::Function(f) => {
                     own.functions.insert(f.name.clone());
+                    // Export the free-function signature so a SIBLING
+                    // stdlib module can `use std::this::fn` and resolve
+                    // it to a real call (with its return type) at this
+                    // same build pass — instead of an unresolved import.
+                    // This is what lets `ffi/libc/*` bindings be shared
+                    // rather than re-declared inline per module.
+                    functions.push(HirFunctionExport {
+                        name: f.name.clone(),
+                        params: f
+                            .params
+                            .iter()
+                            .map(|p| ast_type_to_shallow_ref(&p.param_type))
+                            .collect(),
+                        return_type: ast_type_to_shallow_ref(&f.return_type),
+                        throws: f
+                            .throws
+                            .iter()
+                            .filter_map(|t| match t {
+                                axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
+                                _ => None,
+                            })
+                            .collect(),
+                        is_native: f.is_native,
+                        is_static: f.is_static,
+                        // The shipped blob's `ffi_symbol` is re-derived by
+                        // `build_stdlib_metadata`; for cross-module
+                        // resolution the free-fn path recomputes the symbol
+                        // from `link_name` (below) or the module mangling.
+                        ffi_symbol: None,
+                        link_name: extract_link_name(&decl.annotations),
+                        visibility: Visibility::Public,
+                    });
                 }
                 DeclarationKind::Interface(i) => {
                     own.interfaces.insert(i.name.clone());
@@ -641,16 +688,20 @@ fn prediscover_stdlib_classes(
             });
         }
 
-        if classes.is_empty() {
+        if classes.is_empty() && functions.is_empty() {
             continue;
         }
 
         match meta.modules.iter_mut().find(|sm| sm.path == m.module_path) {
-            Some(sm) => sm.hir.classes.extend(classes),
+            Some(sm) => {
+                sm.hir.classes.extend(classes);
+                sm.hir.functions.extend(functions);
+            }
             None => meta.modules.push(StdlibModule {
                 path: m.module_path.clone(),
                 hir: HirModuleExport {
                     classes,
+                    functions,
                     ..Default::default()
                 },
             }),
@@ -658,6 +709,28 @@ fn prediscover_stdlib_classes(
     }
 
     (meta, own_by_module)
+}
+
+/// Extract a `@link_name("symbol")` annotation's literal (mirrors
+/// `axle_sema::hir_builder::function::extract_link_name`, which is
+/// crate-private). Used by the pre-discovery pass so a cross-module
+/// `use` of a `native fn` resolves to the right FFI symbol.
+fn extract_link_name(annotations: &[axle_ast::Annotation]) -> Option<String> {
+    use axle_ast::{AnnotationArg, ExpressionKind};
+    for a in annotations {
+        if a.name != "link_name" {
+            continue;
+        }
+        if let Some(AnnotationArg::Positional(expr)) = a.args.first() {
+            if let ExpressionKind::StringLiteral(s) = &expr.kind {
+                if !s.is_empty() {
+                    return Some(s.clone());
+                }
+            }
+        }
+        return None;
+    }
+    None
 }
 
 /// Shallow AST type → `HirTypeRef`. Handles the primitives directly;
@@ -684,6 +757,11 @@ fn ast_type_to_shallow_ref(t: &axle_ast::AxleType) -> axle_hir::stdlib_metadata:
             elem: Box::new(ast_type_to_shallow_ref(element_type)),
             size: *size,
         },
+        // `ptr` / `ptr<T>` — pervasive in the libc/FFI free-fn
+        // signatures the cross-module pre-discovery now exports.
+        AxleType::Pointer(inner) => {
+            HirTypeRef::Ptr(inner.as_ref().map(|t| Box::new(ast_type_to_shallow_ref(t))))
+        }
         // Fall through for everything we don't model precisely yet.
         // The class skeleton only needs enough fidelity for
         // `find_class_any_module` to resolve names; precise types

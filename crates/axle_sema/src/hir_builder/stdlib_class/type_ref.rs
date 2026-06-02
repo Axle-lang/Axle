@@ -63,7 +63,22 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
                 HirType::Error
             }
         },
-        HeapOwned(inner) => HirType::HeapOwned(Box::new(lower_type_ref(ctx, inner, span))),
+        HeapOwned(inner) => {
+            // A class name already resolves to `HeapOwned(User(..))`
+            // (`resolve_user_type` wraps `class_type_ids`). An explicit
+            // `HeapOwned<Class>` — e.g. a method return type captured into
+            // metadata as `HeapOwned<StringBuilder>` and re-lowered here —
+            // must not stack a second wrapper, or the round-trip yields
+            // `StringBuilder**` and breaks chained calls. Collapse ONLY
+            // that artefact (inner is the class-wrapping `HeapOwned(User)`);
+            // any other nested ownership is left intact.
+            match lower_type_ref(ctx, inner, span) {
+                HirType::HeapOwned(boxed) if matches!(*boxed, HirType::User(_)) => {
+                    HirType::HeapOwned(boxed)
+                }
+                other => HirType::HeapOwned(Box::new(other)),
+            }
+        }
         HeapShared(inner) => HirType::HeapShared(Box::new(lower_type_ref(ctx, inner, span))),
         ArenaRef(inner) => HirType::ArenaRef(
             Box::new(lower_type_ref(ctx, inner, span)),

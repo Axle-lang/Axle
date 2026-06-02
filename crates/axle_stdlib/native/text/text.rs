@@ -47,7 +47,14 @@ fn __axle_stdlib_text_stringFromBytes(buf: *const u8, len: i64) -> AxleString {
     // above. The bytes are copied into an owned `String`, so no aliasing
     // outlives this call.
     let slice = unsafe { std::slice::from_raw_parts(buf, len as usize) };
-    AxleString::from_rust(String::from_utf8_lossy(slice).into_owned())
+    // Fast path: already-valid UTF-8 (StringBuilder content, ASCII, a
+    // text file) builds the owned string in one allocation. Only
+    // genuinely invalid bytes (a binary read) pay the lossy
+    // re-encoding's extra String allocation.
+    match std::str::from_utf8(slice) {
+        Ok(_) => AxleString::from_bytes(slice),
+        Err(_) => AxleString::from_rust(String::from_utf8_lossy(slice).into_owned()),
+    }
 }
 
 // ─── Length / classification ────────────────────────────────
@@ -292,7 +299,7 @@ fn __axle_stdlib_text___stringPadEnd(s: AxleString, len: i32, c: i32) -> AxleStr
 
 #[axle_native]
 fn __axle_stdlib_text___stringHashCode(s: AxleString) -> i32 {
-    // Java-compatible polynomial hash: h = 31*h + c
+    // 31-polynomial string hash: h = 31*h + c
     let mut h: i32 = 0;
     for c in s.as_str().chars() {
         h = h.wrapping_mul(31).wrapping_add(c as i32);
@@ -407,123 +414,8 @@ fn __axle_stdlib_text___boolToString(v: bool) -> AxleString {
     AxleString::from_rust(if v { "true".into() } else { "false".into() })
 }
 
-// ─── StringBuilder — handle-backed mutable buffer ───────────
-//
-// Mirrors the `StringBuilder`: append chain returns the same
-// receiver, `toString()` materialises the buffer. Backed by a
-// `Mutex<String>` so concurrent appends on the same handle are
-// safe (cheap because `Mutex` is uncontended on single-thread
-// use, which is the common case).
-
-use crate::native::handles;
-use std::sync::Mutex;
-
-/// Registry-owned buffer behind a `StringBuilder` Axle handle.
-pub struct StringBuilderHandle(pub Mutex<String>);
-
-fn sb_apply<F: FnOnce(&mut String)>(handle: i64, f: F) -> bool {
-    handles::with::<StringBuilderHandle, ()>(handle, |sb| {
-        if let Ok(mut guard) = sb.0.lock() {
-            f(&mut guard);
-        }
-    })
-    .is_some()
-}
-
-#[axle_native]
-fn __axle_stdlib_text_StringBuilder_new() -> i64 {
-    handles::register(StringBuilderHandle(Mutex::new(String::new())))
-}
-
-#[axle_native]
-fn __axle_stdlib_text_StringBuilder_append(handle: i64, s: AxleString) -> i64 {
-    sb_apply(handle, |buf| buf.push_str(s.as_str()));
-    handle
-}
-
-#[axle_native]
-fn __axle_stdlib_text_StringBuilder_appendChar(handle: i64, c: i32) -> i64 {
-    let ch = char::from_u32(c as u32).unwrap_or('\u{FFFD}');
-    sb_apply(handle, |buf| buf.push(ch));
-    handle
-}
-
-#[axle_native]
-fn __axle_stdlib_text_StringBuilder_appendI32(handle: i64, v: i32) -> i64 {
-    sb_apply(handle, |buf| {
-        use std::fmt::Write;
-        let _ = write!(buf, "{}", v);
-    });
-    handle
-}
-
-#[axle_native]
-fn __axle_stdlib_text_StringBuilder_appendI64(handle: i64, v: i64) -> i64 {
-    sb_apply(handle, |buf| {
-        use std::fmt::Write;
-        let _ = write!(buf, "{}", v);
-    });
-    handle
-}
-
-#[axle_native]
-fn __axle_stdlib_text_StringBuilder_appendF64(handle: i64, v: f64) -> i64 {
-    sb_apply(handle, |buf| {
-        use std::fmt::Write;
-        let _ = write!(buf, "{}", v);
-    });
-    handle
-}
-
-#[axle_native]
-fn __axle_stdlib_text_StringBuilder_appendBool(handle: i64, v: bool) -> i64 {
-    sb_apply(handle, |buf| {
-        buf.push_str(if v { "true" } else { "false" });
-    });
-    handle
-}
-
-#[axle_native]
-fn __axle_stdlib_text_StringBuilder_length(handle: i64) -> i32 {
-    handles::with::<StringBuilderHandle, i32>(handle, |sb| {
-        sb.0.lock()
-            .map(|g| g.chars().count().min(i32::MAX as usize) as i32)
-            .unwrap_or(0)
-    })
-    .unwrap_or(0)
-}
-
-#[axle_native]
-fn __axle_stdlib_text_StringBuilder_isEmpty(handle: i64) -> bool {
-    handles::with::<StringBuilderHandle, bool>(handle, |sb| {
-        sb.0.lock().map(|g| g.is_empty()).unwrap_or(true)
-    })
-    .unwrap_or(true)
-}
-
-#[axle_native]
-fn __axle_stdlib_text_StringBuilder_toString(handle: i64) -> AxleString {
-    let out = handles::with::<StringBuilderHandle, String>(handle, |sb| {
-        sb.0.lock().map(|g| g.clone()).unwrap_or_default()
-    })
-    .unwrap_or_default();
-    AxleString::from_rust(out)
-}
-
-#[axle_native]
-fn __axle_stdlib_text_StringBuilder_clear(handle: i64) -> i64 {
-    sb_apply(handle, |buf| buf.clear());
-    handle
-}
-
-#[axle_native]
-fn __axle_stdlib_text_StringBuilder_reverse(handle: i64) -> i64 {
-    sb_apply(handle, |buf| {
-        let reversed: String = buf.chars().rev().collect();
-        *buf = reversed;
-    });
-    handle
-}
+// `StringBuilder` is now a pure-Axle class (a growable UTF-8 byte
+// buffer) in `axle/text/text.axle` — no native handle backing.
 
 #[cfg(test)]
 mod tests {

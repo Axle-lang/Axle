@@ -19,7 +19,7 @@
 | `stringCompare(a, b)` | `(string, string) : i32` | — |
 | `stringCharAt(s, i)` (Unicode codepoint; -1 if out of range) | `(string, i32) : i32` | — |
 | `stringPadStart(s, len, c)` / `stringPadEnd(s, len, c)` (pad with codepoint `c`) | `(string, i32, i32) : string` | — |
-| `stringHashCode(s)` (Java-compatible 31-polynomial hash) | `(string) : i32` | — |
+| `stringHashCode(s)` (31-polynomial string hash) | `(string) : i32` | — |
 | `parseI32` / `parseI64` / `parseF64` / `parseBool` | `(string) : i32`/`i64`/`f64`/`boolean` | `ParseException` |
 | `i32ToString` / `i64ToString` / `f64ToString` / `boolToString` | `(T) : string` | — |
 

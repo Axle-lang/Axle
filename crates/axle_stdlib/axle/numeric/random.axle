@@ -1,8 +1,10 @@
-// std/random — pseudorandom number generation.
-//
-// The API is the global RNG: `nextI32` / `nextI64` / `nextF64` /
-// `nextBool` / `nextRange` consume from a process-wide xoshiro256**
-// state seeded once at first use from `nanoTime()`.
+/**
+ * std/random — pseudorandom number generation.
+ *
+ * The API is the global RNG: `nextI32` / `nextI64` / `nextF64` /
+ * `nextBool` / `nextRange` consume from a process-wide xoshiro256**
+ * state seeded once at first use from `nanoTime()`.
+ */
 
 // ─── Global RNG ─────────────────────────────────────────────
 
@@ -15,11 +17,13 @@ native fn nextRangeI32(min : i32, max : i32) : i32;
 native fn nextRangeI64(min : i64, max : i64) : i64;
 
 // ─── Random — conventional static utility class ───────────────
-//
-// Same process-wide stream as the free functions above; the
-// class exists to make `Random.nextI32()` reachable without an
-// explicit `use std::numeric::random::nextI32`. There is a single
-// process-wide stream rather than per-instance RNG state.
+
+/**
+ * Same process-wide stream as the free functions above; the
+ * class exists to make `Random.nextI32()` reachable without an
+ * explicit `use std::numeric::random::nextI32`. There is a single
+ * process-wide stream rather than per-instance RNG state.
+ */
 class Random {
 
     native fn seed(s : i64) : void;

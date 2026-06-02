@@ -1,11 +1,19 @@
-// std/concurrent — threads, channels, locks, atomics.
-//
-// Handle-backed classes: every class carries a single `handle : i64`
-// (the registry id on the Rust side) and exposes its construction
-// parameters through an explicit `constructor(...)`. Method calls
-// pass the handle as `self` to the matching
-// `__axle_stdlib_concurrent_<Class>_<m>` native binding.
+/**
+ * std/concurrent — threads, channels, locks, atomics.
+ *
+ * Handle-backed classes: every class carries a single `handle : i64`
+ * (the registry id on the Rust side) and exposes its construction
+ * parameters through an explicit `constructor(...)`. Method calls
+ * pass the handle as `self` to the matching
+ * `__axle_stdlib_concurrent_<Class>_<m>` native binding.
+ */
 
+// ─── Threads ──────────────────────────────────────────────────
+
+/**
+ * A unit of work a `Thread` runs. Implemented by user code; the
+ * runtime invokes `run()` once the thread is scheduled.
+ */
 interface Runnable {
     run() : void;
 }
@@ -13,17 +21,21 @@ interface Runnable {
 class Thread {
     handle : i64,
 
-    // Threads are named at construction; the name flows into the
-    // OS-level thread once `start()` wires the Runnable callback
-    // ABI (deferred — see module-level comment in `native/`).
+    /**
+     * Threads are named at construction; the name flows into the
+     * OS-level thread once `start()` wires the Runnable callback
+     * ABI (deferred — see module-level comment in `native/`).
+     */
     constructor(name : string) {
         this.handle = 0;
     }
 
-    // The Runnable callback ABI (routing an Axle closure through a
-    // Rust trampoline) is not implemented — `start` raises
-    // `UnsupportedOperationException`. Use the built-in `spawn fn()`
-    // for real OS threads.
+    /**
+     * The Runnable callback ABI (routing an Axle closure through a
+     * Rust trampoline) is not implemented — `start` raises
+     * `UnsupportedOperationException`. Use the built-in `spawn fn()`
+     * for real OS threads.
+     */
     native fn start() : void throws UnsupportedOperationException;
 
     native fn join() : void throws InterruptedException;
@@ -41,6 +53,12 @@ class Thread {
     native fn setDaemon(daemon : boolean) : void;
 }
 
+// ─── Locks & conditions ───────────────────────────────────────
+
+/**
+ * Mutual-exclusion lock that the same thread may re-acquire.
+ * Methods take/release explicitly because Axle has no RAII guards.
+ */
 class ReentrantLock {
     handle : i64,
 
@@ -53,6 +71,10 @@ class ReentrantLock {
     native fn isLocked() : boolean;
 }
 
+/**
+ * Wait/notify primitive paired with a lock: a thread blocks in
+ * `waitFor` until another signals the condition.
+ */
 interface Condition {
     waitFor() : void throws InterruptedException;
     waitForMillis(millis : i64) : void throws InterruptedException;
@@ -60,6 +82,12 @@ interface Condition {
     signalAll() : void;
 }
 
+// ─── Channels ─────────────────────────────────────────────────
+
+/**
+ * Thread-safe message queue carrying `i32` values. `send` / `receive`
+ * block; `trySend` / `tryReceive` are the non-blocking variants.
+ */
 interface Channel extends Closeable {
     send(value : i32) : void throws InterruptedException;
     receive() : i32 throws InterruptedException;
@@ -68,6 +96,10 @@ interface Channel extends Closeable {
     close() : void throws IOException;
 }
 
+/**
+ * Channel with no capacity bound — `send` never blocks on a full
+ * queue.
+ */
 class UnboundedChannel implements Channel {
     handle : i64,
 
@@ -82,6 +114,10 @@ class UnboundedChannel implements Channel {
     native fn close() : void throws IOException;
 }
 
+/**
+ * Channel with a fixed `capacity` — `send` blocks once the queue is
+ * full, giving back-pressure to the producer.
+ */
 class BoundedChannel implements Channel {
     handle : i64,
 
@@ -100,10 +136,20 @@ class BoundedChannel implements Channel {
     native fn close() : void throws IOException;
 }
 
+// ─── Executors ────────────────────────────────────────────────
+
+/**
+ * Accepts `Runnable` work for execution on some thread-management
+ * policy decided by the implementation.
+ */
 interface Executor {
     execute(task : Runnable) : void throws UnsupportedOperationException;
 }
 
+/**
+ * Pool of worker threads sized between `core` and `max`, draining a
+ * shared task queue.
+ */
 class ThreadPoolExecutor implements Executor {
     handle : i64,
 
@@ -111,25 +157,37 @@ class ThreadPoolExecutor implements Executor {
         this.handle = 0;
     }
 
-    // The Runnable callback ABI (routing an Axle closure through a
-    // Rust trampoline) is not implemented — `execute` raises
-    // `UnsupportedOperationException`. Use the built-in `spawn fn()`
-    // for real OS threads.
+    /**
+     * The Runnable callback ABI (routing an Axle closure through a
+     * Rust trampoline) is not implemented — `execute` raises
+     * `UnsupportedOperationException`. Use the built-in `spawn fn()`
+     * for real OS threads.
+     */
     native fn execute(task : Runnable) : void throws UnsupportedOperationException;
 
     native fn shutdown() : void;
 
-    // Block until every queued task completes. The
-    // bounded variant
-    // below.
+    /**
+     * Block until every queued task completes. See the bounded
+     * variant below for a deadline-limited wait.
+     */
     native fn waitForTermination() : void throws InterruptedException;
 
-    // Bounded wait. Returns `true` if the pool drained within
-    // the deadline, `false` if the timeout expired first (the
-    // pool may still finish later, just not synchronously).
+    /**
+     * Bounded wait. Returns `true` if the pool drained within
+     * the deadline, `false` if the timeout expired first (the
+     * pool may still finish later, just not synchronously).
+     */
     native fn waitForTerminationWithTimeout(millis : i64) : boolean throws InterruptedException;
 }
 
+// ─── Atomics ──────────────────────────────────────────────────
+
+/**
+ * 32-bit atomic counter with lock-free get / set / increment /
+ * add. A reader and a writer on different threads observe a single
+ * indivisible transition.
+ */
 class AtomicInteger {
     handle : i64,
 
@@ -148,9 +206,11 @@ class AtomicInteger {
     native fn addAndGet(delta : i32) : i32;
 }
 
-/// 64-bit atomic counter. Same shape as `AtomicInteger`; different
-/// width. `set` plus `incrementAndGet` cover the monotonic-counter
-/// use case; compare-and-swap / exchange variants are not exposed.
+/**
+ * 64-bit atomic counter. Same shape as `AtomicInteger`; different
+ * width. `set` plus `incrementAndGet` cover the monotonic-counter
+ * use case; compare-and-swap / exchange variants are not exposed.
+ */
 class AtomicLong {
     handle : i64,
 
@@ -169,9 +229,11 @@ class AtomicLong {
     native fn addAndGet(delta : i64) : i64;
 }
 
-/// Boolean flag with atomic load / store / CAS. Backed by an
-/// `AtomicBool` on the Rust side so a writer and a reader on
-/// different threads observe a single-step transition.
+/**
+ * Boolean flag with atomic load / store / CAS. Backed by an
+ * `AtomicBool` on the Rust side so a writer and a reader on
+ * different threads observe a single-step transition.
+ */
 class AtomicBoolean {
     handle : i64,
 
@@ -186,9 +248,13 @@ class AtomicBoolean {
     native fn compareAndSet(expected : boolean, update : boolean) : boolean;
 }
 
-/// `CountDownLatch` — single-shot barrier. Construct with an
-/// initial count, `countDown()` decrements, `await()` blocks
-/// until the count reaches zero. conventional API.
+// ─── Synchronization aids ─────────────────────────────────────
+
+/**
+ * `CountDownLatch` — single-shot barrier. Construct with an
+ * initial count, `countDown()` decrements, `waitFor()` blocks
+ * until the count reaches zero.
+ */
 class CountDownLatch {
     handle : i64,
 
@@ -198,8 +264,10 @@ class CountDownLatch {
 
     native fn countDown() : void;
 
-    // `await` is reserved by the async/await sugar; the latch
-    // primitive uses `waitFor` (matches `Condition.waitFor`).
+    /**
+     * `await` is reserved by the async/await sugar; the latch
+     * primitive uses `waitFor` (matches `Condition.waitFor`).
+     */
     native fn waitFor() : void throws InterruptedException;
 
     native fn waitForWithTimeout(millis : i64) : boolean throws InterruptedException;
@@ -207,10 +275,12 @@ class CountDownLatch {
     native fn getCount() : i32;
 }
 
-/// `ReadWriteLock` — readers can run concurrently, the writer
-/// holds exclusive access. Backed by `parking_lot::RwLock` Rust-
-/// side. Methods take/release explicitly because Axle has no
-/// RAII guards.
+/**
+ * `ReadWriteLock` — readers can run concurrently, the writer
+ * holds exclusive access. Backed by `parking_lot::RwLock` Rust-
+ * side. Methods take/release explicitly because Axle has no
+ * RAII guards.
+ */
 class ReadWriteLock {
     handle : i64,
 
@@ -222,8 +292,10 @@ class ReadWriteLock {
     native fn tryWriteLock() : boolean;
 }
 
-/// `Semaphore` — counting permit pool. `acquire()` blocks when
-/// no permit is available; `release()` returns one to the pool.
+/**
+ * `Semaphore` — counting permit pool. `acquire()` blocks when
+ * no permit is available; `release()` returns one to the pool.
+ */
 class Semaphore {
     handle : i64,
 
