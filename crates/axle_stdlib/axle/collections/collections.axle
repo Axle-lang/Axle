@@ -173,27 +173,27 @@ class HashMap<K, V> {
             this.rehashInto(this.cap * 2);
         }
         let h : i64 = hash_key(key);
-        let h2_i : i32 = (h & 127) as i32;
-        let h2 : i8 = h2_i as i8;
+        let h2Bits : i32 = (h & 127) as i32;
+        let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
         let needle : i8x16 = i8x16.splat(h2);
-        let empty_needle : i8x16 = i8x16.splat(-128 as i8);
+        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
         let claimed : i64 = 0 - 1;
         while (true) {
             let group : i8x16 = i8x16.load(this.meta, pos);
             // Existing-key path: any lane matching h2 is a candidate;
             // walk them all, the real K equality settles ties.
-            let match_mask : i32 =
+            let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
-            while (match_mask != 0) {
-                let lane : i64 = (cttz_i32(match_mask)) as i64;
+            while (matchMask != 0) {
+                let lane : i64 = (cttz_i32(matchMask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == key) {
                     this.values[slot] = value;
                     return;
                 }
-                match_mask = match_mask & (match_mask - 1);
+                matchMask = matchMask & (matchMask - 1);
             }
             // Remember the first hole crossed (empty OR tomb — both
             // have MSB set, one `movemask(group)` catches both with
@@ -201,15 +201,15 @@ class HashMap<K, V> {
             // empty, we insert there and dec the tombstone counter
             // if the chosen slot was actually a tomb.
             if (claimed < 0) {
-                let hole_mask : i32 = i8x16.movemask(group);
-                if (hole_mask != 0) {
-                    let lane : i64 = (cttz_i32(hole_mask)) as i64;
+                let holeMask : i32 = i8x16.movemask(group);
+                if (holeMask != 0) {
+                    let lane : i64 = (cttz_i32(holeMask)) as i64;
                     claimed = (pos + lane) & this.mask;
                 }
             }
-            let empty_mask : i32 =
-                i8x16.movemask(i8x16.eq(group, empty_needle));
-            if (empty_mask != 0) {
+            let emptyMask : i32 =
+                i8x16.movemask(i8x16.eq(group, emptyNeedle));
+            if (emptyMask != 0) {
                 let slot : i64 = claimed;
                 let prior : i8 = this.meta[slot];
                 if ((prior as i32) != -128) {
@@ -234,17 +234,17 @@ class HashMap<K, V> {
      * and the load-factor check (rehash sized us to fit).
      */
     fn insertRaw(key : K, value : V, h : i64) : void {
-        let h2_i : i32 = (h & 127) as i32;
-        let h2 : i8 = h2_i as i8;
+        let h2Bits : i32 = (h & 127) as i32;
+        let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
-        let empty_needle : i8x16 = i8x16.splat(-128 as i8);
+        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
         while (true) {
             let group : i8x16 = i8x16.load(this.meta, pos);
-            let empty_mask : i32 =
-                i8x16.movemask(i8x16.eq(group, empty_needle));
-            if (empty_mask != 0) {
-                let lane : i64 = (cttz_i32(empty_mask)) as i64;
+            let emptyMask : i32 =
+                i8x16.movemask(i8x16.eq(group, emptyNeedle));
+            if (emptyMask != 0) {
+                let lane : i64 = (cttz_i32(emptyMask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 this.meta[slot] = h2;
                 if (slot < 16) {
@@ -259,40 +259,40 @@ class HashMap<K, V> {
         }
     }
 
-    fn rehashInto(new_cap : i64) : void {
-        let old_cap  : i64  = this.cap;
-        let old_meta : i8[] = this.meta;
-        let old_keys : K[]  = this.keys;
-        let old_vals : V[]  = this.values;
-        this.cap = new_cap;
-        this.mask = new_cap - 1;
+    fn rehashInto(newCap : i64) : void {
+        let oldCap  : i64  = this.cap;
+        let oldMeta : i8[] = this.meta;
+        let oldKeys : K[]  = this.keys;
+        let oldVals : V[]  = this.values;
+        this.cap = newCap;
+        this.mask = newCap - 1;
         this.len = 0;
         this.tombstones = 0;
-        this.meta = malloc<i8>(new_cap + 16);
-        this.keys = malloc<K>(new_cap);
-        this.values = malloc<V>(new_cap);
+        this.meta = malloc<i8>(newCap + 16);
+        this.keys = malloc<K>(newCap);
+        this.values = malloc<V>(newCap);
         let empty : i8 = -128 as i8;
         let i : i64 = 0;
-        let metaLen : i64 = new_cap + 16;
+        let metaLen : i64 = newCap + 16;
         while (i < metaLen) {
             this.meta[i] = empty;
             i = i + 1;
         }
         let oldSlot : i64 = 0;
-        while (oldSlot < old_cap) {
-            let metaByte : i8 = old_meta[oldSlot];
+        while (oldSlot < oldCap) {
+            let metaByte : i8 = oldMeta[oldSlot];
             // MSB clear → occupied (excludes 0x80 empty AND 0xFE
             // tombstone — both have the high bit set). Tombstones
             // are dropped, the new buffer starts clean.
             if ((metaByte as i32) >= 0) {
-                let key   : K   = old_keys[oldSlot];
-                let value : V   = old_vals[oldSlot];
+                let key   : K   = oldKeys[oldSlot];
+                let value : V   = oldVals[oldSlot];
                 let h     : i64 = hash_key(key);
                 this.insertRaw(key, value, h);
             }
             oldSlot = oldSlot + 1;
         }
-        // old_meta / old_keys / old_vals are dynamic arrays — the
+        // oldMeta / oldKeys / oldVals are dynamic arrays — the
         // compiler's auto-free transform drops them at scope exit.
     }
 
@@ -302,28 +302,28 @@ class HashMap<K, V> {
      */
     fn containsKey(key : K) : boolean {
         let h : i64 = hash_key(key);
-        let h2_i : i32 = (h & 127) as i32;
-        let h2 : i8 = h2_i as i8;
+        let h2Bits : i32 = (h & 127) as i32;
+        let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
         let needle : i8x16 = i8x16.splat(h2);
-        let empty_needle : i8x16 = i8x16.splat(-128 as i8);
+        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
         let probed : i64 = 0;
         while (probed < this.cap) {
             let group : i8x16 = i8x16.load(this.meta, pos);
-            let match_mask : i32 =
+            let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
-            while (match_mask != 0) {
-                let lane : i64 = (cttz_i32(match_mask)) as i64;
+            while (matchMask != 0) {
+                let lane : i64 = (cttz_i32(matchMask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == key) {
                     return true;
                 }
-                match_mask = match_mask & (match_mask - 1);
+                matchMask = matchMask & (matchMask - 1);
             }
-            let empty_mask : i32 =
-                i8x16.movemask(i8x16.eq(group, empty_needle));
-            if (empty_mask != 0) {
+            let emptyMask : i32 =
+                i8x16.movemask(i8x16.eq(group, emptyNeedle));
+            if (emptyMask != 0) {
                 return false;
             }
             pos = (pos + 16) & this.mask;
@@ -339,28 +339,28 @@ class HashMap<K, V> {
      */
     fn get(key : K) : V throws NoSuchElementException {
         let h : i64 = hash_key(key);
-        let h2_i : i32 = (h & 127) as i32;
-        let h2 : i8 = h2_i as i8;
+        let h2Bits : i32 = (h & 127) as i32;
+        let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
         let needle : i8x16 = i8x16.splat(h2);
-        let empty_needle : i8x16 = i8x16.splat(-128 as i8);
+        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
         let probed : i64 = 0;
         while (probed < this.cap) {
             let group : i8x16 = i8x16.load(this.meta, pos);
-            let match_mask : i32 =
+            let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
-            while (match_mask != 0) {
-                let lane : i64 = (cttz_i32(match_mask)) as i64;
+            while (matchMask != 0) {
+                let lane : i64 = (cttz_i32(matchMask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == key) {
                     return this.values[slot];
                 }
-                match_mask = match_mask & (match_mask - 1);
+                matchMask = matchMask & (matchMask - 1);
             }
-            let empty_mask : i32 =
-                i8x16.movemask(i8x16.eq(group, empty_needle));
-            if (empty_mask != 0) {
+            let emptyMask : i32 =
+                i8x16.movemask(i8x16.eq(group, emptyNeedle));
+            if (emptyMask != 0) {
                 throw NoSuchElementException("key not found");
             }
             pos = (pos + 16) & this.mask;
@@ -379,28 +379,28 @@ class HashMap<K, V> {
      */
     fn getOrDefault(key : K, defaultValue : V) : V {
         let h : i64 = hash_key(key);
-        let h2_i : i32 = (h & 127) as i32;
-        let h2 : i8 = h2_i as i8;
+        let h2Bits : i32 = (h & 127) as i32;
+        let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
         let needle : i8x16 = i8x16.splat(h2);
-        let empty_needle : i8x16 = i8x16.splat(-128 as i8);
+        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
         let probed : i64 = 0;
         while (probed < this.cap) {
             let group : i8x16 = i8x16.load(this.meta, pos);
-            let match_mask : i32 =
+            let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
-            while (match_mask != 0) {
-                let lane : i64 = (cttz_i32(match_mask)) as i64;
+            while (matchMask != 0) {
+                let lane : i64 = (cttz_i32(matchMask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == key) {
                     return this.values[slot];
                 }
-                match_mask = match_mask & (match_mask - 1);
+                matchMask = matchMask & (matchMask - 1);
             }
-            let empty_mask : i32 =
-                i8x16.movemask(i8x16.eq(group, empty_needle));
-            if (empty_mask != 0) {
+            let emptyMask : i32 =
+                i8x16.movemask(i8x16.eq(group, emptyNeedle));
+            if (emptyMask != 0) {
                 return defaultValue;
             }
             pos = (pos + 16) & this.mask;
@@ -416,19 +416,19 @@ class HashMap<K, V> {
      */
     fn remove(key : K) : boolean {
         let h : i64 = hash_key(key);
-        let h2_i : i32 = (h & 127) as i32;
-        let h2 : i8 = h2_i as i8;
+        let h2Bits : i32 = (h & 127) as i32;
+        let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
         let needle : i8x16 = i8x16.splat(h2);
-        let empty_needle : i8x16 = i8x16.splat(-128 as i8);
+        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
         let probed : i64 = 0;
         while (probed < this.cap) {
             let group : i8x16 = i8x16.load(this.meta, pos);
-            let match_mask : i32 =
+            let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
-            while (match_mask != 0) {
-                let lane : i64 = (cttz_i32(match_mask)) as i64;
+            while (matchMask != 0) {
+                let lane : i64 = (cttz_i32(matchMask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == key) {
                     let tomb : i8 = -2 as i8;
@@ -440,11 +440,11 @@ class HashMap<K, V> {
                     this.tombstones = this.tombstones + 1;
                     return true;
                 }
-                match_mask = match_mask & (match_mask - 1);
+                matchMask = matchMask & (matchMask - 1);
             }
-            let empty_mask : i32 =
-                i8x16.movemask(i8x16.eq(group, empty_needle));
-            if (empty_mask != 0) {
+            let emptyMask : i32 =
+                i8x16.movemask(i8x16.eq(group, emptyNeedle));
+            if (emptyMask != 0) {
                 return false;
             }
             pos = (pos + 16) & this.mask;
