@@ -2,10 +2,9 @@
 //! the `native fn` declarations in `.axle` siblings.
 //!
 //! Walks each `native/<group>/<stem>.rs` (and its dir-siblings) via
-//! `syn::parse_str`, recovers per-T symbols from known `paste!`
-//! macros (`impl_arraylist_for`, `impl_hashset_hashable`,
-//! `impl_hashmap_for`, `hashmap_for_v`), and asserts every
-//! `native fn` in the `.axle` is satisfied by a Rust export.
+//! `syn::parse_str`, collects the `#[axle_native]` function names, and
+//! asserts every `native fn` in the `.axle` is satisfied by a Rust
+//! export.
 
 use std::collections::HashSet;
 use std::fs;
@@ -24,113 +23,13 @@ pub(crate) fn extract_axle_native_symbols(path: &Path) -> Result<HashSet<String>
 
     let mut out = HashSet::new();
     for item in file.items {
-        match item {
-            syn::Item::Fn(func) if has_axle_native_attr(&func.attrs) => {
+        if let syn::Item::Fn(func) = item {
+            if has_axle_native_attr(&func.attrs) {
                 out.insert(func.sig.ident.to_string());
             }
-            syn::Item::Macro(m) => collect_macro_generated_symbols(&m, &mut out),
-            _ => {}
         }
     }
     Ok(out)
-}
-
-/// Known macros in `native/collections/generic.rs` that synthesise
-/// per-T `#[axle_native]` symbols via `paste!`. `syn::parse_str`
-/// can't expand them, so build.rs re-derives the symbol names
-/// from the macro arguments. Adding a new fan-out macro to the
-/// stdlib means adding a branch here.
-fn collect_macro_generated_symbols(m: &syn::ItemMacro, out: &mut HashSet<String>) {
-    let Some(name) = m.mac.path.segments.last().map(|s| s.ident.to_string()) else {
-        return;
-    };
-    let idents = leading_idents(m.mac.tokens.clone());
-    match name.as_str() {
-        "impl_arraylist_for" => {
-            if let Some(dim) = idents.first() {
-                for method in ARRAYLIST_METHODS {
-                    out.insert(format!(
-                        "__axle_stdlib_collections_ArrayList_{}_{}",
-                        dim, method
-                    ));
-                }
-            }
-        }
-        "impl_hashset_hashable" => {
-            if let Some(dim) = idents.first() {
-                for method in HASHSET_METHODS {
-                    out.insert(format!(
-                        "__axle_stdlib_collections_HashSet_{}_{}",
-                        dim, method
-                    ));
-                }
-            }
-        }
-        "impl_hashmap_for" => {
-            // Args: $kdim, $K, $KS, $k_to_store, $vdim, $V, $VS, …
-            // — kdim at index 0, vdim at index 4.
-            if let (Some(k), Some(v)) = (idents.first(), idents.get(4)) {
-                for method in HASHMAP_METHODS {
-                    out.insert(format!(
-                        "__axle_stdlib_collections_HashMap_{}_{}_{}",
-                        k, v, method
-                    ));
-                }
-            }
-        }
-        "hashmap_for_v" => {
-            // Fans out V over the four mono dims for a fixed K dim.
-            if let Some(k) = idents.first() {
-                for v in ["i32", "i64", "f64", "string"] {
-                    for method in HASHMAP_METHODS {
-                        out.insert(format!(
-                            "__axle_stdlib_collections_HashMap_{}_{}_{}",
-                            k, v, method
-                        ));
-                    }
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-/// All `__axle_stdlib_collections_ArrayList_<dim>_<method>` suffixes
-/// the `impl_arraylist_for!` macro emits. `new` is the synthetic
-/// ctor.
-const ARRAYLIST_METHODS: &[&str] = &[
-    "new", "add", "get", "set", "removeAt", "indexOf", "contains", "size", "isEmpty", "clear",
-];
-
-const HASHSET_METHODS: &[&str] = &[
-    "new", "add", "remove", "contains", "size", "isEmpty", "clear",
-];
-
-const HASHMAP_METHODS: &[&str] = &[
-    "new",
-    "put",
-    "get",
-    "remove",
-    "containsKey",
-    "size",
-    "isEmpty",
-    "clear",
-];
-
-/// Walk a macro-invocation token stream and pull out top-level
-/// identifiers in order, stopping at the first non-`,`-separated
-/// non-ident. Used to recover macro args without re-implementing a
-/// full parser.
-fn leading_idents(tokens: proc_macro2::TokenStream) -> Vec<String> {
-    let mut out = Vec::new();
-    for tt in tokens {
-        match tt {
-            proc_macro2::TokenTree::Ident(id) => out.push(id.to_string()),
-            proc_macro2::TokenTree::Punct(p) if p.as_char() == ',' => {}
-            _ => break,
-        }
-    }
-    out
 }
 
 fn has_axle_native_attr(attrs: &[syn::Attribute]) -> bool {
@@ -161,15 +60,12 @@ pub(crate) fn validate_coherence(
 
     let mut issues = Vec::new();
     for nref in &axle_natives {
-        // Generic-class methods fan out into one symbol per mono-dim
-        // combination, which sema mangles through
-        // `mangle_generic_method`. The Rust side typically generates
-        // those symbols via `paste!` macros — `syn::parse_str` can't
-        // expand them, so the scanner sees the macro invocation only,
-        // not the per-T symbol names (`collect_macro_generated_symbols`
-        // recovers them for the macros we know about; an unknown macro
-        // contributes nothing). Probe just one expected symbol per
-        // method here; the linker catches any straggler at user-program
+        // A `native fn` inside a generic class fans out into one symbol
+        // per mono-dim combination, which sema mangles through
+        // `mangle_generic_method`. The Rust side must export each of
+        // those per-T symbols (as plain `#[axle_native]` fns). Probe
+        // just one representative here — the all-`i32` mangling; the
+        // linker catches any missing per-T straggler at user-program
         // link time anyway.
         let expected_symbols: Vec<String> = match &nref.class {
             Some((cls, arity)) if *arity > 0 => {
@@ -246,9 +142,9 @@ fn mangle_axle_to_ffi(module_path: &str, class: Option<&str>, method: &str) -> S
 /// One `native fn` declaration recovered from an `.axle` file.
 struct NativeFnRef {
     /// `Some((class_name, generic_arity))` for methods, `None` for
-    /// free functions. `generic_arity` is the class's
-    /// `<T, ...>` parameter count — 0 for non-generic classes,
-    /// drives Step B's per-T-dim symbol fan-out.
+    /// free functions. `generic_arity` is the class's `<T, ...>`
+    /// parameter count — 0 for non-generic classes; a non-zero arity
+    /// selects the per-mono-dim symbol mangling in `validate_coherence`.
     class: Option<(String, usize)>,
     method: String,
 }
