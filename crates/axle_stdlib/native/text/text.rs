@@ -1,10 +1,20 @@
-//! `std/text` — string operations and parsing.
+//! `std/text` — the native half of the string operations.
 //!
-//! Pairs with `axle/text.axle`. All functions take and return
-//! `AxleString` (Rust-owned UTF-8). Throwing operations
-//! (`substring` out of range, `parseInt` of a malformed literal,
-//! …) flow through the standard `AxleException` tail-param
-//! contract.
+//! Only the operations that cannot be reproduced byte-for-byte in
+//! pure Axle stay here:
+//!
+//! - `stringFromBytes` / `__string_concat` / `__stringByteAt` — the
+//!   raw bridges between libc buffers and owned `string`s (and the
+//!   byte primitive every pure-Axle scanner reads through).
+//! - Unicode-sensitive ops: `__stringIsBlank`, `__stringTrim*`,
+//!   `__stringToLowerCase` / `__stringToUpperCase`.
+//! - Parsing that trims Unicode whitespace (`parseI32` / `parseI64` /
+//!   `parseBool`) and IEEE-754 parse / format (`parseF64` /
+//!   `__f64ToString`).
+//!
+//! Everything else — search, comparison, character-index slicing,
+//! formatting, the polynomial hash, and the `StringBuilder` class —
+//! lives in `axle/text/text.axle`.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
@@ -34,9 +44,7 @@ fn __axle_stdlib_text___string_concat(a: AxleString, b: AxleString) -> AxleStrin
 /// Build an owned `string` by copying `len` bytes from a raw buffer
 /// (UTF-8, lossy — invalid sequences become U+FFFD). The new string
 /// owns an independent allocation, so the caller may free `buf`
-/// immediately after. This is the read-side counterpart to passing a
-/// `string` straight to a `char*` FFI binding: IO read paths fill a
-/// libc buffer and turn the bytes into an owned `string`.
+/// immediately after.
 #[axle_native]
 fn __axle_stdlib_text_stringFromBytes(buf: *const u8, len: i64) -> AxleString {
     if buf.is_null() || len <= 0 {
@@ -57,96 +65,27 @@ fn __axle_stdlib_text_stringFromBytes(buf: *const u8, len: i64) -> AxleString {
     }
 }
 
-// ─── Length / classification ────────────────────────────────
-
+/// Raw-byte indexer: returns the byte at byte-index `i` in `s` as
+/// `0..255`, or `-1` if out of range. Distinct from `charAt` which
+/// walks UTF-8 codepoints — `byteAt` is the primitive every
+/// hand-rolled parser (CSV, JSON, base64, …) uses to scan the
+/// underlying buffer, and the foundation the pure-Axle string
+/// operations read through.
 #[axle_native]
-fn __axle_stdlib_text___stringLength(s: AxleString) -> i32 {
-    s.as_str().chars().count().min(i32::MAX as usize) as i32
+fn __axle_stdlib_text___stringByteAt(s: AxleString, i: i64) -> i32 {
+    if i < 0 {
+        return -1;
+    }
+    let bytes = s.as_str().as_bytes();
+    bytes.get(i as usize).map(|b| *b as i32).unwrap_or(-1)
 }
 
-#[axle_native]
-fn __axle_stdlib_text___stringIsEmpty(s: AxleString) -> bool {
-    s.as_str().is_empty()
-}
+// ─── Unicode-sensitive classification / case ────────────────
 
 #[axle_native]
 fn __axle_stdlib_text___stringIsBlank(s: AxleString) -> bool {
     s.as_str().chars().all(|c| c.is_whitespace())
 }
-
-// ─── Slicing (char-index aware) ─────────────────────────────
-
-fn char_byte_index(s: &str, char_idx: usize) -> Option<usize> {
-    if char_idx == 0 {
-        return Some(0);
-    }
-    s.char_indices()
-        .nth(char_idx)
-        .map(|(b, _)| b)
-        .or(if char_idx == s.chars().count() {
-            Some(s.len())
-        } else {
-            None
-        })
-}
-
-#[axle_native]
-fn __axle_stdlib_text___stringSubstring(
-    s: AxleString,
-    start: i32,
-    end: i32,
-    err: *mut AxleException,
-) -> AxleString {
-    let view = s.as_str();
-    if start < 0 || end < start {
-        raise(
-            err,
-            exception_class_name::INDEX_OUT_OF_BOUNDS,
-            format!("substring({}, {})", start, end),
-        );
-        return AxleString::empty();
-    }
-    let (Some(b0), Some(b1)) = (
-        char_byte_index(view, start as usize),
-        char_byte_index(view, end as usize),
-    ) else {
-        raise(
-            err,
-            exception_class_name::INDEX_OUT_OF_BOUNDS,
-            format!("substring({}, {}) out of range", start, end),
-        );
-        return AxleString::empty();
-    };
-    AxleString::from_rust(view[b0..b1].to_string())
-}
-
-#[axle_native]
-fn __axle_stdlib_text___stringSubstringFrom(
-    s: AxleString,
-    start: i32,
-    err: *mut AxleException,
-) -> AxleString {
-    let view = s.as_str();
-    if start < 0 {
-        raise(
-            err,
-            exception_class_name::INDEX_OUT_OF_BOUNDS,
-            format!("substring({}) — negative", start),
-        );
-        return AxleString::empty();
-    }
-    let Some(b0) = char_byte_index(view, start as usize) else {
-        raise(
-            err,
-            exception_class_name::INDEX_OUT_OF_BOUNDS,
-            format!("substring({}) out of range", start),
-        );
-        return AxleString::empty();
-    };
-    AxleString::from_rust(view[b0..].to_string())
-}
-
-// ─── Whitespace / case ──────────────────────────────────────
 
 #[axle_native]
 fn __axle_stdlib_text___stringTrim(s: AxleString) -> AxleString {
@@ -171,162 +110,6 @@ fn __axle_stdlib_text___stringToLowerCase(s: AxleString) -> AxleString {
 #[axle_native]
 fn __axle_stdlib_text___stringToUpperCase(s: AxleString) -> AxleString {
     AxleString::from_rust(s.as_str().to_uppercase())
-}
-
-// ─── Search ────────────────────────────────────────────────
-
-#[axle_native]
-fn __axle_stdlib_text___stringStartsWith(s: AxleString, prefix: AxleString) -> bool {
-    s.as_str().starts_with(prefix.as_str())
-}
-
-#[axle_native]
-fn __axle_stdlib_text___stringEndsWith(s: AxleString, suffix: AxleString) -> bool {
-    s.as_str().ends_with(suffix.as_str())
-}
-
-#[axle_native]
-fn __axle_stdlib_text___stringContains(s: AxleString, sub: AxleString) -> bool {
-    s.as_str().contains(sub.as_str())
-}
-
-#[axle_native]
-fn __axle_stdlib_text___stringIndexOf(s: AxleString, sub: AxleString) -> i32 {
-    s.as_str()
-        .find(sub.as_str())
-        .map(|b| {
-            // Convert byte index to char index for a stable contract.
-            s.as_str()[..b].chars().count() as i32
-        })
-        .unwrap_or(-1)
-}
-
-#[axle_native]
-fn __axle_stdlib_text___stringLastIndexOf(s: AxleString, sub: AxleString) -> i32 {
-    s.as_str()
-        .rfind(sub.as_str())
-        .map(|b| s.as_str()[..b].chars().count() as i32)
-        .unwrap_or(-1)
-}
-
-// ─── Transformation ────────────────────────────────────────
-
-#[axle_native]
-fn __axle_stdlib_text___stringReplace(
-    s: AxleString,
-    from: AxleString,
-    to: AxleString,
-) -> AxleString {
-    AxleString::from_rust(s.as_str().replace(from.as_str(), to.as_str()))
-}
-
-#[axle_native]
-fn __axle_stdlib_text___stringRepeat(s: AxleString, n: i32) -> AxleString {
-    if n <= 0 {
-        return AxleString::empty();
-    }
-    AxleString::from_rust(s.as_str().repeat(n as usize))
-}
-
-#[axle_native]
-fn __axle_stdlib_text___stringConcat(a: AxleString, b: AxleString) -> AxleString {
-    let mut s = a.as_str().to_string();
-    s.push_str(b.as_str());
-    AxleString::from_rust(s)
-}
-
-#[axle_native]
-fn __axle_stdlib_text___stringReverse(s: AxleString) -> AxleString {
-    AxleString::from_rust(s.as_str().chars().rev().collect())
-}
-
-// ─── Character access ──────────────────────────────────────
-
-#[axle_native]
-fn __axle_stdlib_text___stringCharAt(s: AxleString, i: i32) -> i32 {
-    if i < 0 {
-        return -1;
-    }
-    s.as_str()
-        .chars()
-        .nth(i as usize)
-        .map(|c| c as i32)
-        .unwrap_or(-1)
-}
-
-/// Raw-byte indexer: returns the byte at byte-index `i` in `s` as
-/// `0..255`, or `-1` if out of range. Distinct from `charAt` which
-/// walks UTF-8 codepoints — `byteAt` is what hand-rolled parsers
-/// (CSV, JSON, base64, …) use to scan the underlying buffer.
-#[axle_native]
-fn __axle_stdlib_text___stringByteAt(s: AxleString, i: i64) -> i32 {
-    if i < 0 {
-        return -1;
-    }
-    let bytes = s.as_str().as_bytes();
-    bytes.get(i as usize).map(|b| *b as i32).unwrap_or(-1)
-}
-
-#[axle_native]
-fn __axle_stdlib_text___stringPadStart(s: AxleString, len: i32, c: i32) -> AxleString {
-    let pad_char = char::from_u32(c as u32).unwrap_or(' ');
-    let src = s.as_str();
-    let cur_len = src.chars().count();
-    let target = (len as usize).max(cur_len);
-    let pad_count = target - cur_len;
-    let mut result = String::with_capacity(pad_count + src.len());
-    for _ in 0..pad_count {
-        result.push(pad_char);
-    }
-    result.push_str(src);
-    AxleString::from_rust(result)
-}
-
-#[axle_native]
-fn __axle_stdlib_text___stringPadEnd(s: AxleString, len: i32, c: i32) -> AxleString {
-    let pad_char = char::from_u32(c as u32).unwrap_or(' ');
-    let src = s.as_str();
-    let cur_len = src.chars().count();
-    let target = (len as usize).max(cur_len);
-    let pad_count = target - cur_len;
-    let mut result = String::with_capacity(src.len() + pad_count);
-    result.push_str(src);
-    for _ in 0..pad_count {
-        result.push(pad_char);
-    }
-    AxleString::from_rust(result)
-}
-
-#[axle_native]
-fn __axle_stdlib_text___stringHashCode(s: AxleString) -> i32 {
-    // 31-polynomial string hash: h = 31*h + c
-    let mut h: i32 = 0;
-    for c in s.as_str().chars() {
-        h = h.wrapping_mul(31).wrapping_add(c as i32);
-    }
-    h
-}
-
-// ─── Comparison ────────────────────────────────────────────
-
-#[axle_native]
-fn __axle_stdlib_text___stringEquals(a: AxleString, b: AxleString) -> bool {
-    a.as_str() == b.as_str()
-}
-
-#[axle_native]
-fn __axle_stdlib_text___stringEqualsIgnoreCase(a: AxleString, b: AxleString) -> bool {
-    a.as_str().eq_ignore_ascii_case(b.as_str())
-}
-
-#[axle_native]
-fn __axle_stdlib_text___stringCompare(a: AxleString, b: AxleString) -> i32 {
-    use std::cmp::Ordering;
-    match a.as_str().cmp(b.as_str()) {
-        Ordering::Less => -1,
-        Ordering::Equal => 0,
-        Ordering::Greater => 1,
-    }
 }
 
 // ─── Parsing ───────────────────────────────────────────────
@@ -392,30 +175,15 @@ fn __axle_stdlib_text_parseBool(s: AxleString, err: *mut AxleException) -> bool 
     }
 }
 
-// ─── Formatting ────────────────────────────────────────────
-
-#[axle_native]
-fn __axle_stdlib_text___i32ToString(v: i32) -> AxleString {
-    AxleString::from_rust(v.to_string())
-}
-
-#[axle_native]
-fn __axle_stdlib_text___i64ToString(v: i64) -> AxleString {
-    AxleString::from_rust(v.to_string())
-}
+// ─── Float formatting ──────────────────────────────────────
 
 #[axle_native]
 fn __axle_stdlib_text___f64ToString(v: f64) -> AxleString {
     AxleString::from_rust(v.to_string())
 }
 
-#[axle_native]
-fn __axle_stdlib_text___boolToString(v: bool) -> AxleString {
-    AxleString::from_rust(if v { "true".into() } else { "false".into() })
-}
-
-// `StringBuilder` is now a pure-Axle class (a growable UTF-8 byte
-// buffer) in `axle/text/text.axle` — no native handle backing.
+// `StringBuilder` and the byte-level string operations are pure-Axle
+// in `axle/text/text.axle`.
 
 #[cfg(test)]
 mod tests {
@@ -444,12 +212,6 @@ mod tests {
     }
 
     #[test]
-    fn search_returns_char_indices() {
-        // "héllo": é is one char but two bytes — char-index is 1.
-        assert_eq!(__axle_stdlib_text___stringIndexOf(s("héllo"), s("l")), 2);
-    }
-
-    #[test]
     fn parse_i32_round_trip() {
         let mut e = AxleException;
         let v = __axle_stdlib_text_parseI32(s("  42 "), &mut e);
@@ -457,22 +219,8 @@ mod tests {
     }
 
     #[test]
-    fn replace_and_concat() {
-        assert_eq!(
-            __axle_stdlib_text___stringReplace(s("foo bar foo"), s("foo"), s("baz")).as_str(),
-            "baz bar baz"
-        );
-        assert_eq!(
-            __axle_stdlib_text___stringConcat(s("a"), s("b")).as_str(),
-            "ab"
-        );
-    }
-
-    #[test]
-    fn equals_ignore_case() {
-        assert!(__axle_stdlib_text___stringEqualsIgnoreCase(
-            s("HELLO"),
-            s("hello")
-        ));
+    fn byte_at_reads_raw_bytes() {
+        assert_eq!(__axle_stdlib_text___stringByteAt(s("AB"), 0), 65);
+        assert_eq!(__axle_stdlib_text___stringByteAt(s("AB"), 2), -1);
     }
 }

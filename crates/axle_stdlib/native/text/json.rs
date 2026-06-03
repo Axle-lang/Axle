@@ -211,46 +211,7 @@ fn __axle_stdlib_json_jsonValidate(text: AxleString) -> bool {
     p.pos == p.bytes.len()
 }
 
-// ─── String escaping ────────────────────────────────────────
-
-fn escape_into(out: &mut String, s: &str) {
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\x08' => out.push_str("\\b"),
-            '\x0c' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => {
-                out.push_str(&format!("\\u{:04x}", c as u32));
-            }
-            c => out.push(c),
-        }
-    }
-}
-
-#[axle_native]
-fn __axle_stdlib_json_jsonEscapeString(s: AxleString) -> AxleString {
-    let mut out = String::with_capacity(s.as_str().len());
-    escape_into(&mut out, s.as_str());
-    AxleString::from_rust(out)
-}
-
-#[axle_native]
-fn __axle_stdlib_json_jsonQuoteString(s: AxleString) -> AxleString {
-    let mut out = String::with_capacity(s.as_str().len() + 2);
-    out.push('"');
-    escape_into(&mut out, s.as_str());
-    out.push('"');
-    AxleString::from_rust(out)
-}
-
-#[axle_native]
-fn __axle_stdlib_json_jsonI64ToString(v: i64) -> AxleString {
-    AxleString::from_rust(v.to_string())
-}
+// ─── Float stringification ──────────────────────────────────
 
 #[axle_native]
 fn __axle_stdlib_json_jsonF64ToString(v: f64) -> AxleString {
@@ -258,16 +219,6 @@ fn __axle_stdlib_json_jsonF64ToString(v: f64) -> AxleString {
         return AxleString::from_rust("null".to_string());
     }
     AxleString::from_rust(v.to_string())
-}
-
-#[axle_native]
-fn __axle_stdlib_json_jsonBoolToString(v: bool) -> AxleString {
-    AxleString::from_rust(if v { "true".into() } else { "false".into() })
-}
-
-#[axle_native]
-fn __axle_stdlib_json_jsonNull() -> AxleString {
-    AxleString::from_rust("null".to_string())
 }
 
 #[cfg(test)]
@@ -299,19 +250,6 @@ mod tests {
         assert!(!__axle_stdlib_json_jsonValidate(s(r#"{"k": }"#)));
         assert!(!__axle_stdlib_json_jsonValidate(s("01"))); // leading zero
         assert!(!__axle_stdlib_json_jsonValidate(s(r#""bad\xescape""#)));
-    }
-
-    #[test]
-    fn escape_handles_control_chars() {
-        let r = __axle_stdlib_json_jsonEscapeString(s("a\nb\tc"));
-        assert_eq!(r.as_str(), r"a\nb\tc");
-    }
-
-    #[test]
-    fn quote_round_trip_through_validate() {
-        let q = __axle_stdlib_json_jsonQuoteString(s(r#"he said "hi""#));
-        // The quoted form must itself be valid JSON.
-        assert!(__axle_stdlib_json_jsonValidate(s(q.as_str())));
     }
 
     #[test]

@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// IEEE-754 special-value semantics: NaN is not equal to itself, the
+// classification predicates inspect NaN / ±infinity correctly, and the
+// reflexive comparison peephole is gated to non-float operands.
+use std::text::boxing::Double;
+
+fn main() : i32 {
+    let nan : f64 = Double.notANumber();
+    let inf : f64 = Double.positiveInfinity();
+    let ninf : f64 = Double.negativeInfinity();
+
+    // `==` / `!=` follow IEEE for NaN (no `x == x` → true fold).
+    if (nan == nan)        { return 1; }
+    if (!(nan != nan))     { return 2; }
+    if (!(inf == inf))     { return 3; }
+
+    // Classification predicates (pure Axle) on the special values.
+    if (!Double.isNaN(nan))         { return 4; }
+    if (Double.isNaN(inf))          { return 5; }
+    if (!Double.isInfinite(inf))    { return 6; }
+    if (!Double.isInfinite(ninf))   { return 7; }
+    if (Double.isInfinite(nan))     { return 8; }
+    if (Double.isFinite(inf))       { return 9; }
+    if (!Double.isFinite(1.5))      { return 10; }
+    if (Double.isFinite(nan))       { return 11; }
+
+    return 0;
+}

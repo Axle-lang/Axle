@@ -1,31 +1,379 @@
 /**
- * std/version — Semantic Versioning 2.0.0 parser + comparator.
+ * std/version — Semantic Versioning 2.0.0 parser + comparator, in
+ * pure Axle.
  *
  * Strict: input must match `<major>.<minor>.<patch>` with optional
- * `-prerelease` and `+build` suffixes. Any deviation throws
- * `ParseException` so callers don't silently treat malformed
- * versions as valid.
+ * `-prerelease` and `+build` suffixes. Any deviation makes the value
+ * invalid; the component extractors and the comparator raise
+ * `ParseException` rather than treat malformed input as valid.
  *
- * Comparison ignores `+build` (per spec) and follows the
- * pre-release ordering rules : numeric identifiers compared
- * numerically, alphanumeric lexicographically, prereleases sort
- * before releases.
+ * The parser never materialises substrings while validating — it
+ * walks the input by byte offset and validates each region in place.
+ * Comparison ignores `+build` (per spec) and follows the pre-release
+ * ordering rules: numeric identifiers compare numerically (by digit
+ * count then lexicographically, equivalent for canonical no-leading-
+ * zero ids), alphanumeric compare lexicographically, and a numeric
+ * identifier sorts below an alphanumeric one; a prerelease sorts
+ * before the corresponding release.
+ *
+ * The structural ASCII bytes are named in each function (module-level
+ * `const` isn't emitted yet).
  */
+
+use std::ffi::libc::mem::{libc_malloc, libc_free};
+use std::ffi::libc::cstr::strlen;   // byte length of a `string`
+use std::core::bytes::{findByte, byteRangeCompare};
+use std::core::ascii::{isDigit, isAlphanumeric};
+use std::text::stringFromBytes;
+use std::lang::ParseException;
+
+// ─── SemVer-specific scanning ─────────────────────────────────
+
+/**
+ * `true` for an ASCII alphanumeric byte or `'-'` — the character set
+ * SemVer allows in prerelease / build identifiers.
+ */
+fn __isAlnumDash(byte : i32) : boolean {
+    const DASH_CHAR : i32 = 45;   // '-'
+    return isAlphanumeric(byte) || byte == DASH_CHAR;
+}
+
+/**
+ * `true` when every byte of the non-empty range `[start, end)` is a
+ * digit. An empty range is vacuously `true`.
+ */
+fn __rangeAllDigits(s : string, start : i64, end : i64) : boolean {
+    for (pos of start..end) {
+        if (!isDigit(s.byteAt(pos) & 255)) { return false; }
+    }
+    return true;
+}
+
+// ─── Region boundaries ────────────────────────────────────────
+
+/**
+ * End of the version "head" (the `major.minor.patch[-pre]` part): the
+ * first `'+'`, or the full length when there is no build metadata.
+ */
+fn __headEnd(s : string, srcLen : i64) : i64 {
+    const PLUS_CHAR : i32 = 43;   // '+'
+    let plus : i64 = findByte(s, 0, srcLen, PLUS_CHAR);
+    if (plus < 0) { return srcLen; }
+    return plus;
+}
+
+/**
+ * End of the numeric `major.minor.patch` core: the first `'-'` within
+ * the head, or the head end when there is no prerelease.
+ */
+fn __numericEnd(s : string, srcLen : i64) : i64 {
+    const DASH_CHAR : i32 = 45;   // '-'
+    let headEnd : i64 = __headEnd(s, srcLen);
+    let dash : i64 = findByte(s, 0, headEnd, DASH_CHAR);
+    if (dash < 0) { return headEnd; }
+    return dash;
+}
+
+// ─── Numeric-identifier parse / validation ────────────────────
+
+/**
+ * Parse the dotless numeric identifier in `[start, end)` to its value,
+ * or -1 when it is empty, has a forbidden leading zero, holds a
+ * non-digit, or overflows the SemVer `u32` range.
+ */
+fn __parseNumericId(s : string, start : i64, end : i64) : i64 {
+    const ZERO_CHAR : i32 = 48;            // '0'
+    const U32_MAX   : i64 = 4294967295;    // SemVer numeric ids are u32
+
+    let len : i64 = end - start;
+    if (len <= 0) { return -1; }
+    if (len > 1 && (s.byteAt(start) & 255) == ZERO_CHAR) { return -1; }   // leading zero
+
+    let value : i64 = 0;
+    for (pos of start..end) {
+        let byte : i32 = s.byteAt(pos) & 255;
+        if (!isDigit(byte)) { return -1; }
+        value = value * 10 + (byte - ZERO_CHAR);
+        if (value > U32_MAX) { return -1; }
+    }
+    return value;
+}
+
+/**
+ * Validate a `'.'`-separated identifier list in `[start, end)`. Each
+ * identifier must be non-empty and contain only alphanumerics / `'-'`.
+ * When `isPrerelease` is set, a purely-numeric identifier may not carry
+ * a leading zero (matching the prerelease rule; build metadata is
+ * exempt).
+ */
+fn __validateIds(s : string, start : i64, end : i64, isPrerelease : boolean) : boolean {
+    const DOT_CHAR  : i32 = 46;   // '.'
+    const ZERO_CHAR : i32 = 48;   // '0'
+
+    let segStart : i64 = start;
+    // `pos == end` closes the final segment, so iterate one past `end`.
+    for (pos of start..(end + 1)) {
+        if (pos == end || (s.byteAt(pos) & 255) == DOT_CHAR) {   // segment boundary
+            if (pos <= segStart) { return false; }                // empty identifier
+
+            let allDigits : boolean = true;
+            for (scan of segStart..pos) {
+                let byte : i32 = s.byteAt(scan) & 255;
+                if (!__isAlnumDash(byte)) { return false; }
+                if (!isDigit(byte)) { allDigits = false; }
+            }
+            if (isPrerelease && allDigits) {
+                let segLen : i64 = pos - segStart;
+                if (segLen > 1 && (s.byteAt(segStart) & 255) == ZERO_CHAR) { return false; }
+            }
+            segStart = pos + 1;
+        }
+    }
+    return true;
+}
+
+/**
+ * Full SemVer 2.0.0 well-formedness check (the foundation every public
+ * function builds on).
+ */
+fn __semverValid(s : string, srcLen : i64) : boolean {
+    const PLUS_CHAR : i32 = 43;   // '+'
+    const DASH_CHAR : i32 = 45;   // '-'
+    const DOT_CHAR  : i32 = 46;   // '.'
+
+    if (srcLen == 0) { return false; }
+
+    let plus : i64 = findByte(s, 0, srcLen, PLUS_CHAR);
+    let headEnd : i64 = srcLen;
+    if (plus >= 0) {
+        headEnd = plus;
+        // Build metadata, when present and non-empty, must be a valid
+        // identifier list. A trailing `'+'` (empty build) is accepted.
+        let buildStart : i64 = plus + 1;
+        if (srcLen > buildStart) {
+            if (!__validateIds(s, buildStart, srcLen, false)) { return false; }
+        }
+    }
+
+    let dash : i64 = findByte(s, 0, headEnd, DASH_CHAR);
+    let numericEnd : i64 = headEnd;
+    if (dash >= 0) {
+        numericEnd = dash;
+        let preStart : i64 = dash + 1;
+        if (headEnd <= preStart) { return false; }    // trailing '-', empty prerelease
+        if (!__validateIds(s, preStart, headEnd, true)) { return false; }
+    }
+
+    // The numeric core must be exactly three dot-separated numeric ids.
+    let dot1 : i64 = findByte(s, 0, numericEnd, DOT_CHAR);
+    if (dot1 < 0) { return false; }
+    let dot2 : i64 = findByte(s, dot1 + 1, numericEnd, DOT_CHAR);
+    if (dot2 < 0) { return false; }
+    if (findByte(s, dot2 + 1, numericEnd, DOT_CHAR) >= 0) { return false; }   // a fourth part
+
+    if (__parseNumericId(s, 0, dot1) < 0) { return false; }
+    if (__parseNumericId(s, dot1 + 1, dot2) < 0) { return false; }
+    if (__parseNumericId(s, dot2 + 1, numericEnd) < 0) { return false; }
+    return true;
+}
+
+/**
+ * The `which`-th numeric component (0 = major, 1 = minor, 2 = patch),
+ * assuming `s` has already been validated.
+ */
+fn __numComponent(s : string, srcLen : i64, which : i32) : i64 {
+    const DOT_CHAR : i32 = 46;   // '.'
+    let numericEnd : i64 = __numericEnd(s, srcLen);
+    let dot1 : i64 = findByte(s, 0, numericEnd, DOT_CHAR);
+    let dot2 : i64 = findByte(s, dot1 + 1, numericEnd, DOT_CHAR);
+    if (which == 0) { return __parseNumericId(s, 0, dot1); }
+    if (which == 1) { return __parseNumericId(s, dot1 + 1, dot2); }
+    return __parseNumericId(s, dot2 + 1, numericEnd);
+}
+
+/**
+ * Materialise the bytes of `[start, end)` as an owned `string` ("" for
+ * an empty range).
+ */
+fn __substr(s : string, start : i64, end : i64) : string {
+    let len : i64 = end - start;
+    if (len <= 0) { return ""; }
+
+    let buffer : i64 = 0;
+    unsafe { buffer = libc_malloc(len) as i64; }
+    if (buffer == 0) { return ""; }
+
+    for (i of (0 as i64)..len) {
+        unsafe {
+            let slot : ptr<i8> = (buffer + i) as ptr<i8>;
+            *slot = (s.byteAt(start + i) & 255) as i8;
+        }
+    }
+
+    let result : string = stringFromBytes(buffer as ptr, len);
+    unsafe { libc_free(buffer as ptr); }
+    return result;
+}
+
+// ─── Prerelease comparison ────────────────────────────────────
+
+/**
+ * Compare two prerelease identifiers per SemVer: numeric < numeric by
+ * value, numeric < alphanumeric, alphanumeric compared lexically.
+ */
+fn __cmpPreId(a : string, aStart : i64, aEnd : i64,
+              b : string, bStart : i64, bEnd : i64) : i32 {
+    let aNum : boolean = __rangeAllDigits(a, aStart, aEnd);
+    let bNum : boolean = __rangeAllDigits(b, bStart, bEnd);
+    if (aNum && bNum) {
+        // Canonical numeric ids carry no leading zero, so the longer
+        // digit run is the larger number; equal lengths fall back to a
+        // lexical (= numeric) comparison.
+        let aLen : i64 = aEnd - aStart;
+        let bLen : i64 = bEnd - bStart;
+        if (aLen != bLen) {
+            if (aLen < bLen) { return -1; }
+            return 1;
+        }
+        return byteRangeCompare(a, aStart, aEnd, b, bStart, bEnd);
+    }
+    if (aNum) { return -1; }     // numeric < alphanumeric
+    if (bNum) { return 1; }
+    return byteRangeCompare(a, aStart, aEnd, b, bStart, bEnd);
+}
+
+/**
+ * Compare two non-empty prerelease ranges identifier by identifier.
+ * A longer identifier list wins once all shared identifiers tie.
+ */
+fn __cmpPreRanges(a : string, aStart : i64, aEnd : i64,
+                  b : string, bStart : i64, bEnd : i64) : i32 {
+    const DOT_CHAR : i32 = 46;   // '.'
+
+    let ai : i64 = aStart;
+    let bi : i64 = bStart;
+    // Walks both id lists in lockstep until one ends — unbounded step,
+    // so this stays a `while`.
+    while (true) {
+        let aHas : boolean = ai < aEnd;
+        let bHas : boolean = bi < bEnd;
+        if (!aHas && !bHas) { return 0; }
+        if (aHas && !bHas) { return 1; }
+        if (!aHas && bHas) { return -1; }
+
+        let aIdEnd : i64 = findByte(a, ai, aEnd, DOT_CHAR);
+        if (aIdEnd < 0) { aIdEnd = aEnd; }
+        let bIdEnd : i64 = findByte(b, bi, bEnd, DOT_CHAR);
+        if (bIdEnd < 0) { bIdEnd = bEnd; }
+
+        let ordering : i32 = __cmpPreId(a, ai, aIdEnd, b, bi, bIdEnd);
+        if (ordering != 0) { return ordering; }
+
+        ai = aIdEnd + 1;
+        bi = bIdEnd + 1;
+    }
+    return 0;   // unreachable — the loop always returns
+}
 
 // ─── Component extraction ─────────────────────────────────────
 
-native fn versionMajor(v : string) : i32 throws ParseException;
-native fn versionMinor(v : string) : i32 throws ParseException;
-native fn versionPatch(v : string) : i32 throws ParseException;
-native fn versionPrerelease(v : string) : string throws ParseException;     // "" if absent
-native fn versionBuild(v : string) : string throws ParseException;          // "" if absent
+/**
+ * Major component. Raises `ParseException` on malformed input.
+ */
+fn versionMajor(v : string) : i32 throws ParseException {
+    let srcLen : i64 = strlen(v);
+    if (!__semverValid(v, srcLen)) { throw ParseException("versionMajor: invalid version"); }
+    return __numComponent(v, srcLen, 0) as i32;
+}
+
+/**
+ * Minor component. Raises `ParseException` on malformed input.
+ */
+fn versionMinor(v : string) : i32 throws ParseException {
+    let srcLen : i64 = strlen(v);
+    if (!__semverValid(v, srcLen)) { throw ParseException("versionMinor: invalid version"); }
+    return __numComponent(v, srcLen, 1) as i32;
+}
+
+/**
+ * Patch component. Raises `ParseException` on malformed input.
+ */
+fn versionPatch(v : string) : i32 throws ParseException {
+    let srcLen : i64 = strlen(v);
+    if (!__semverValid(v, srcLen)) { throw ParseException("versionPatch: invalid version"); }
+    return __numComponent(v, srcLen, 2) as i32;
+}
+
+/**
+ * Prerelease identifier string (without the leading `'-'`), or "" when
+ * absent. Raises `ParseException` on malformed input.
+ */
+fn versionPrerelease(v : string) : string throws ParseException {
+    const DASH_CHAR : i32 = 45;   // '-'
+    let srcLen : i64 = strlen(v);
+    if (!__semverValid(v, srcLen)) { throw ParseException("versionPrerelease: invalid version"); }
+    let headEnd : i64 = __headEnd(v, srcLen);
+    let dash : i64 = findByte(v, 0, headEnd, DASH_CHAR);
+    if (dash < 0) { return ""; }
+    return __substr(v, dash + 1, headEnd);
+}
+
+/**
+ * Build-metadata string (without the leading `'+'`), or "" when
+ * absent. Raises `ParseException` on malformed input.
+ */
+fn versionBuild(v : string) : string throws ParseException {
+    const PLUS_CHAR : i32 = 43;   // '+'
+    let srcLen : i64 = strlen(v);
+    if (!__semverValid(v, srcLen)) { throw ParseException("versionBuild: invalid version"); }
+    let plus : i64 = findByte(v, 0, srcLen, PLUS_CHAR);
+    if (plus < 0) { return ""; }
+    return __substr(v, plus + 1, srcLen);
+}
 
 // ─── Validation / comparison ──────────────────────────────────
 
-native fn versionIsValid(v : string) : boolean;
+/**
+ * `true` when `v` is a well-formed SemVer 2.0.0 string.
+ */
+fn versionIsValid(v : string) : boolean {
+    return __semverValid(v, strlen(v));
+}
 
 /**
- * Returns -1 / 0 / 1 (a < b / a == b / a > b). Throws if either
- * side is malformed.
+ * Compare two versions, returning -1 / 0 / 1 (a < b / a == b / a > b).
+ * Build metadata is ignored. Raises `ParseException` if either side is
+ * malformed.
  */
-native fn versionCompare(a : string, b : string) : i32 throws ParseException;
+fn versionCompare(a : string, b : string) : i32 throws ParseException {
+    const DASH_CHAR : i32 = 45;   // '-'
+
+    let lenA : i64 = strlen(a);
+    let lenB : i64 = strlen(b);
+    if (!__semverValid(a, lenA) || !__semverValid(b, lenB)) {
+        throw ParseException("versionCompare: invalid version");
+    }
+
+    for (which of 0..3) {
+        let na : i64 = __numComponent(a, lenA, which);
+        let nb : i64 = __numComponent(b, lenB, which);
+        if (na != nb) {
+            if (na < nb) { return -1; }
+            return 1;
+        }
+    }
+
+    // major.minor.patch tie — compare prerelease.
+    let headEndA : i64 = __headEnd(a, lenA);
+    let headEndB : i64 = __headEnd(b, lenB);
+    let dashA : i64 = findByte(a, 0, headEndA, DASH_CHAR);
+    let dashB : i64 = findByte(b, 0, headEndB, DASH_CHAR);
+
+    let aEmpty : boolean = (dashA < 0) || (dashA + 1 >= headEndA);
+    let bEmpty : boolean = (dashB < 0) || (dashB + 1 >= headEndB);
+    if (aEmpty && bEmpty) { return 0; }
+    if (aEmpty) { return 1; }      // release > prerelease
+    if (bEmpty) { return -1; }
+
+    return __cmpPreRanges(a, dashA + 1, headEndA, b, dashB + 1, headEndB);
+}

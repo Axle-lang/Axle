@@ -1,21 +1,43 @@
 /**
- * std/csv — RFC 4180 single-row parser.
+ * std/csv — RFC 4180 single-row parser, in pure Axle.
  *
- * Index-based access (no array return) :
+ * Index-based access (no array return):
  *
  *   let n : i32 = csvFieldCount(line);
  *   for (let i : i32 = 0; i < n; i = i + 1) {
  *       println(csvField(line, i));
  *   }
  *
- * Quoting rules : a field starting with `"` ends at the next `"`
- * not followed by another `"`. Inside a quoted field, `""`
- * represents a literal `"`. Whitespace around commas is
- * preserved (no auto-trim).
+ * Quoting rules: a field starting with `"` ends at the next `"` not
+ * followed by another `"`. Inside a quoted field, `""` represents a
+ * literal `"`. Whitespace around commas is preserved (no auto-trim).
  *
- * Multi-line records (a `"` straddling a newline) are NOT
- * supported — feed each row separately via `string.split("\n")`.
+ * Multi-line records (a `"` straddling a newline) are NOT supported —
+ * feed each row separately via `string.split("\n")`.
+ *
+ * Field extraction reads the row byte-by-byte and rebuilds each field
+ * by widening every content byte to its U+00xx scalar (so a byte
+ * ≥ 128 becomes its two-byte UTF-8 form), matching the row parser's
+ * established byte→char handling. `csvEncode` instead copies bytes
+ * verbatim, so valid UTF-8 fields round-trip unchanged.
  */
+
+use std::ffi::libc::mem::{libc_malloc, libc_free};
+use std::ffi::libc::cstr::strlen;   // byte length of a `string`
+use std::ffi::runtime::panicMsg;    // abort on unrecoverable OOM
+// `putUtf8(buffer, byte)` for a value 0..255 yields exactly the row
+// parser's per-byte char widening (1 byte under 128, else the 2-byte
+// U+00xx form), so field extraction stays byte-for-byte identical.
+use std::core::bytes::{putByte, putStr, putUtf8};
+use std::text::stringFromBytes;
+use std::lang::IndexOutOfBoundsException;
+
+// The structural CSV bytes, named so the parser reads in characters
+// rather than ASCII decimals (module-level `const` isn't emitted yet,
+// so each function declares the few it uses at the top of its body).
+//   COMMA_CHAR   44   ','   field separator
+//   QUOTE_CHAR   34   '"'   field delimiter
+//   NEWLINE_CHAR 10   '\n'  forces quoting in csvEncode
 
 // ─── Parsing — index-based field access ───────────────────────
 
@@ -23,29 +45,190 @@
  * Number of fields in a single CSV row (quoting-aware), so a caller
  * can loop over them without materialising an array.
  */
-native fn csvFieldCount(line : string) : i32;
+fn csvFieldCount(line : string) : i32 {
+    const COMMA_CHAR : i32 = 44;
+    const QUOTE_CHAR : i32 = 34;
+
+    let srcLen : i64 = strlen(line);
+    let count : i32 = 1;
+    let inQuotes : boolean = false;
+    let curEmpty : boolean = true;
+    let pos : i64 = 0;
+
+    // Advances by 1 or 2 bytes (a doubled `""` is one step), so this
+    // stays a `while` rather than a counted `for`.
+    while (pos < srcLen) {
+        let byte : i32 = line.byteAt(pos) & 255;
+        if (inQuotes) {
+            if (byte == QUOTE_CHAR) {
+                if (pos + 1 < srcLen && (line.byteAt(pos + 1) & 255) == QUOTE_CHAR) {
+                    curEmpty = false;                  // doubled "" → literal
+                    pos = pos + 2;
+                } else {
+                    inQuotes = false;
+                    pos = pos + 1;
+                }
+            } else {
+                curEmpty = false;
+                pos = pos + 1;
+            }
+        } else {
+            if (byte == COMMA_CHAR) {
+                count = count + 1;
+                curEmpty = true;
+                pos = pos + 1;
+            } else if (byte == QUOTE_CHAR && curEmpty) {    // opening quote
+                inQuotes = true;
+                pos = pos + 1;
+            } else {
+                curEmpty = false;
+                pos = pos + 1;
+            }
+        }
+    }
+
+    return count;
+}
 
 /**
  * The `index`-th field of a single CSV row, with quoting unwound.
+ * Raises `IndexOutOfBoundsException` when `index` is outside
+ * `[0, csvFieldCount(line))`.
  */
-native fn csvField(line : string, index : i32) : string throws IndexOutOfBoundsException;
+fn csvField(line : string, index : i32) : string throws IndexOutOfBoundsException {
+    const COMMA_CHAR : i32 = 44;
+    const QUOTE_CHAR : i32 = 34;
+
+    let srcLen : i64 = strlen(line);
+    let count : i32 = csvFieldCount(line);
+    if (index < 0 || index >= count) {
+        throw IndexOutOfBoundsException("csvField: index out of bounds");
+    }
+
+    // A field's content is at most twice the row length (every byte
+    // widened) plus a guard byte so an empty row still allocates.
+    let buffer : i64 = 0;
+    unsafe { buffer = libc_malloc(srcLen * 2 + 1) as i64; }
+    if (buffer == 0) { panicMsg("csvField: out of memory"); }
+
+    let outLen : i64 = 0;
+    let fieldIdx : i32 = 0;
+    let inQuotes : boolean = false;
+    let curEmpty : boolean = true;
+    let pos : i64 = 0;
+
+    // Variable per-byte advance (and an early `break` on the target
+    // field boundary), so this stays a `while`.
+    while (pos < srcLen) {
+        let byte : i32 = line.byteAt(pos) & 255;
+        if (inQuotes) {
+            if (byte == QUOTE_CHAR) {
+                if (pos + 1 < srcLen && (line.byteAt(pos + 1) & 255) == QUOTE_CHAR) {
+                    if (fieldIdx == index) { outLen = putUtf8(buffer, outLen, QUOTE_CHAR); }
+                    curEmpty = false;
+                    pos = pos + 2;
+                } else {
+                    inQuotes = false;
+                    pos = pos + 1;
+                }
+            } else {
+                if (fieldIdx == index) { outLen = putUtf8(buffer, outLen, byte); }
+                curEmpty = false;
+                pos = pos + 1;
+            }
+        } else {
+            if (byte == COMMA_CHAR) {                       // field boundary
+                if (fieldIdx == index) { break; }      // target field complete
+                fieldIdx = fieldIdx + 1;
+                curEmpty = true;
+                pos = pos + 1;
+            } else if (byte == QUOTE_CHAR && curEmpty) {    // opening quote
+                inQuotes = true;
+                pos = pos + 1;
+            } else {
+                if (fieldIdx == index) { outLen = putUtf8(buffer, outLen, byte); }
+                curEmpty = false;
+                pos = pos + 1;
+            }
+        }
+    }
+
+    let result : string = stringFromBytes(buffer as ptr, outLen);
+    unsafe { libc_free(buffer as ptr); }
+    return result;
+}
 
 // ─── Building — encode + join ─────────────────────────────────
 
 /**
- * Encode a single field — wraps in `"` and escapes inner `"` as
- * `""` whenever the field contains `,`, `"`, or `\n`. Pass the
- * result of `csvJoin(a, csvEncode(b), c)` to build a row.
+ * Encode a single field — wraps in `"` and escapes inner `"` as `""`
+ * whenever the field contains `,`, `"`, or `\n`. Bytes are copied
+ * verbatim, so a valid-UTF-8 field round-trips unchanged. Pass the
+ * result through `csvJoin*` to build a row.
  */
-native fn csvEncode(field : string) : string;
+fn csvEncode(field : string) : string {
+    const COMMA_CHAR : i32 = 44;
+    const QUOTE_CHAR : i32 = 34;
+    const NEWLINE_CHAR : i32 = 10;
+
+    let srcLen : i64 = strlen(field);
+    if (srcLen == 0) { return ""; }
+
+    let needsQuoting : boolean = false;
+    for (scan of (0 as i64)..srcLen) {
+        let byte : i32 = field.byteAt(scan) & 255;
+        if (byte == COMMA_CHAR || byte == QUOTE_CHAR || byte == NEWLINE_CHAR) { needsQuoting = true; }
+    }
+    if (!needsQuoting) { return field; }
+
+    // Worst case is every byte being `"` → `""` (2 bytes), plus the two
+    // wrapping quotes.
+    let buffer : i64 = 0;
+    unsafe { buffer = libc_malloc(srcLen * 2 + 2) as i64; }
+    if (buffer == 0) { panicMsg("csvEncode: out of memory"); }
+
+    let outLen : i64 = 0;
+    putByte(buffer, outLen, QUOTE_CHAR);
+    outLen = outLen + 1;   // opening "
+    for (pos of (0 as i64)..srcLen) {
+        let byte : i32 = field.byteAt(pos) & 255;
+        putByte(buffer, outLen, byte);
+        outLen = outLen + 1;
+        if (byte == QUOTE_CHAR) {
+            putByte(buffer, outLen, QUOTE_CHAR);
+            outLen = outLen + 1;   // double it
+        }
+    }
+    putByte(buffer, outLen, QUOTE_CHAR);
+    outLen = outLen + 1;   // closing "
+
+    let result : string = stringFromBytes(buffer as ptr, outLen);
+    unsafe { libc_free(buffer as ptr); }
+    return result;
+}
 
 /**
- * Join an array of already-encoded fields with `,` separator. The
- * 2- and 3-field variants cover the common CSV "name, value, ts"
- * pattern without needing array-of-string FFI.
+ * Join two already-encoded fields with a `,` separator. Wider rows are
+ * built by composition (`csvJoin2(csvJoin2(a, b), c)`) or plain `+`
+ * concatenation — there is no fixed-arity `csvJoin3` / `csvJoin4`, the
+ * arity cutoff was arbitrary.
  */
-native fn csvJoin2(a : string, b : string) : string;
+fn csvJoin2(a : string, b : string) : string {
+    const COMMA_CHAR : i32 = 44;
 
-native fn csvJoin3(a : string, b : string, c : string) : string;
+    let la : i64 = strlen(a);
+    let lb : i64 = strlen(b);
 
-native fn csvJoin4(a : string, b : string, c : string, d : string) : string;
+    let buffer : i64 = 0;
+    unsafe { buffer = libc_malloc(la + lb + 1) as i64; }
+    if (buffer == 0) { panicMsg("csvJoin2: out of memory"); }
+
+    let outLen : i64 = putStr(buffer, 0, a);
+    putByte(buffer, outLen, COMMA_CHAR);
+    outLen = outLen + 1;
+    outLen = putStr(buffer, outLen, b);
+
+    let result : string = stringFromBytes(buffer as ptr, outLen);
+    unsafe { libc_free(buffer as ptr); }
+    return result;
+}

@@ -76,12 +76,18 @@ fn fail(message : string) : void throws IllegalStateException {
     throw IllegalStateException(message);
 }
 
-// ─── Non-empty string (native helper) ─────────────────────────
+// ─── Non-empty string ─────────────────────────────────────────
+
+use std::ffi::libc::cstr::strlen;   // byte length of a `string`
 
 /**
- * `requireNonEmpty` routes through a native helper — pure Axle has
- * no string-length primitive callable from stdlib scope without
- * dragging in `text/text`.
+ * Require `s` to be non-empty; throw `IllegalArgumentException`
+ * (prefixed with the check name) otherwise.
  */
-native fn requireNonEmpty(s : string, message : string) : void
-    throws IllegalArgumentException;
+fn requireNonEmpty(s : string, message : string) : void
+    throws IllegalArgumentException
+{
+    if (strlen(s) == 0) {
+        throw IllegalArgumentException("requireNonEmpty: " + message);
+    }
+}

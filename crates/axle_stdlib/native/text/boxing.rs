@@ -1,13 +1,20 @@
-//! `std/boxing` — Boxing wrappers as static utility
-//! classes. Methods key off the class name but don't touch
-//! instance state; the synthesised zero-arg ctor allocates an
-//! inert handle so the `(new Class()).method(args)` desugaring
-//! works.
+//! `std/boxing` — the native half of the boxing wrappers.
 //!
-//! Throwing `parseX` variants return the value directly per the
-//! `(args..., err) -> T` ABI — `err` stays as a trailing param
-//! for binary compat but is unused; exception propagation flows
-//! through `AxleException::raise` → process-wide global.
+//! Only the operations that cannot be reproduced byte-for-byte in
+//! pure Axle stay here: the parsers (each trims leading/trailing
+//! Unicode whitespace before parsing, and float parsing follows
+//! IEEE-754 round-trip rules), `Double` formatting, and the `Double`
+//! special constants (exact IEEE bit patterns). The formatters,
+//! integer bounds, IEEE predicates, and `Boolean.toString` live in
+//! `axle/text/boxing.axle`.
+//!
+//! Each class keeps its synthesised zero-arg ctor (`*_new`) so the
+//! `(new Class()).method(args)` desugaring resolves; the methods key
+//! off the class name but don't touch instance state. Throwing
+//! `parseX` variants return the value directly per the
+//! `(args..., err) -> T` ABI — `err` stays as a trailing param for
+//! binary compat but is unused; propagation flows through
+//! `AxleException::raise`.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
@@ -63,36 +70,6 @@ fn __axle_stdlib_boxing_Integer_parseIntBase(
     }
 }
 
-#[axle_native]
-fn __axle_stdlib_boxing_Integer_toString(_self: i64, v: i32) -> AxleString {
-    AxleString::from_rust(v.to_string())
-}
-
-#[axle_native]
-fn __axle_stdlib_boxing_Integer_toBinaryString(_self: i64, v: i32) -> AxleString {
-    AxleString::from_rust(format!("{:b}", v as u32))
-}
-
-#[axle_native]
-fn __axle_stdlib_boxing_Integer_toHexString(_self: i64, v: i32) -> AxleString {
-    AxleString::from_rust(format!("{:x}", v as u32))
-}
-
-#[axle_native]
-fn __axle_stdlib_boxing_Integer_toOctalString(_self: i64, v: i32) -> AxleString {
-    AxleString::from_rust(format!("{:o}", v as u32))
-}
-
-#[axle_native]
-fn __axle_stdlib_boxing_Integer_minValue(_self: i64) -> i32 {
-    i32::MIN
-}
-
-#[axle_native]
-fn __axle_stdlib_boxing_Integer_maxValue(_self: i64) -> i32 {
-    i32::MAX
-}
-
 // --- Long -------------------------------------------------------------------
 
 #[axle_native]
@@ -138,31 +115,6 @@ fn __axle_stdlib_boxing_Long_parseLongBase(
     }
 }
 
-#[axle_native]
-fn __axle_stdlib_boxing_Long_toString(_self: i64, v: i64) -> AxleString {
-    AxleString::from_rust(v.to_string())
-}
-
-#[axle_native]
-fn __axle_stdlib_boxing_Long_toBinaryString(_self: i64, v: i64) -> AxleString {
-    AxleString::from_rust(format!("{:b}", v as u64))
-}
-
-#[axle_native]
-fn __axle_stdlib_boxing_Long_toHexString(_self: i64, v: i64) -> AxleString {
-    AxleString::from_rust(format!("{:x}", v as u64))
-}
-
-#[axle_native]
-fn __axle_stdlib_boxing_Long_minValue(_self: i64) -> i64 {
-    i64::MIN
-}
-
-#[axle_native]
-fn __axle_stdlib_boxing_Long_maxValue(_self: i64) -> i64 {
-    i64::MAX
-}
-
 // --- Double -----------------------------------------------------------------
 
 #[axle_native]
@@ -188,21 +140,6 @@ fn __axle_stdlib_boxing_Double_parseDouble(
 #[axle_native]
 fn __axle_stdlib_boxing_Double_toString(_self: i64, v: f64) -> AxleString {
     AxleString::from_rust(v.to_string())
-}
-
-#[axle_native]
-fn __axle_stdlib_boxing_Double_isNaN(_self: i64, v: f64) -> bool {
-    v.is_nan()
-}
-
-#[axle_native]
-fn __axle_stdlib_boxing_Double_isInfinite(_self: i64, v: f64) -> bool {
-    v.is_infinite()
-}
-
-#[axle_native]
-fn __axle_stdlib_boxing_Double_isFinite(_self: i64, v: f64) -> bool {
-    v.is_finite()
 }
 
 #[axle_native]
@@ -251,9 +188,4 @@ fn __axle_stdlib_boxing_Boolean_parseBool(
             false
         }
     }
-}
-
-#[axle_native]
-fn __axle_stdlib_boxing_Boolean_toString(_self: i64, v: bool) -> AxleString {
-    AxleString::from_rust(if v { "true".into() } else { "false".into() })
 }

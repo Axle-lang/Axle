@@ -13,83 +13,36 @@
  */
 
 use std::ffi::libc::mem::{libc_malloc, libc_free};
+use std::ffi::libc::cstr::strlen;   // byte length of a `string`
+use std::ffi::runtime::panicMsg;    // abort on unrecoverable OOM
+use std::core::bytes::{putByte, getByte, utf8Valid};
+use std::core::ascii::{hexVal, hexLower, isWhitespace};
 use std::text::stringFromBytes;   // owned `string` from a raw byte buffer
 use std::lang::ParseException;
 
-/**
- * Byte length of a `string` (`strlen` over the marshalled `i8*`); an
- * Axle `string` carries no interior NUL, so this is the exact byte
- * count. Kept inline because mem's `libc_strlen` takes a `ptr`.
- */
-@link_name("strlen") native fn __enc_strlen(s : string) : i64;
-
-/**
- * Allocation failure is unrecoverable on the encode paths (they are
- * not `throws`): abort with a message rather than dereferencing a
- * NULL buffer. A runtime symbol, not a stdlib export.
- */
-@link_name("axle_panic_msg") native fn __enc_oom(msg : string) : void;
-
-// ─── Scratch byte buffer access ───────────────────────────────
-
-/**
- * Store one byte at `buffer + offset` (the buffer is a `libc_malloc`
- * allocation addressed as an integer).
- */
-fn __putByte(buffer : i64, offset : i64, value : i32) : void {
-    unsafe {
-        let slot : ptr<i8> = (buffer + offset) as ptr<i8>;
-        *slot = value as i8;
-    }
-}
-
-/**
- * Load the unsigned byte 0..255 at `buffer + offset`.
- */
-fn __getByte(buffer : i64, offset : i64) : i32 {
-    unsafe {
-        let slot : ptr<i8> = (buffer + offset) as ptr<i8>;
-        return (*slot) as i32 & 255;
-    }
-}
-
 // ─── Alphabets ────────────────────────────────────────────────
-
-/**
- * Nibble value 0..15 for a hex digit byte, or -1 if it is not a hex
- * digit. Accepts both upper- and lower-case.
- */
-fn __hexNibble(ch : i32) : i32 {
-    if (ch >= 48 && ch <= 57)  { return ch - 48; }        // '0'..'9'
-    if (ch >= 97 && ch <= 102) { return ch - 97 + 10; }   // 'a'..'f'
-    if (ch >= 65 && ch <= 70)  { return ch - 65 + 10; }   // 'A'..'F'
-    return -1;
-}
-
-/**
- * Lowercase hex digit (ASCII) for a nibble value 0..15.
- */
-fn __hexDigit(nibble : i32) : i32 {
-    if (nibble < 10) { return 48 + nibble; }   // '0'..'9'
-    return 97 + (nibble - 10);                 // 'a'..'f'
-}
 
 /**
  * Base64 alphabet character (ASCII) for a 6-bit symbol 0..63.
  * `urlSafe` selects `-_` for 62/63 instead of `+/`.
  */
 fn __b64Char(symbol : i32, urlSafe : boolean) : i32 {
+    const PLUS_CHAR  : i32 = 43;   // '+'  (standard alphabet, symbol 62)
+    const SLASH_CHAR : i32 = 47;   // '/'  (standard alphabet, symbol 63)
+    const MINUS_CHAR : i32 = 45;   // '-'  (URL-safe, symbol 62)
+    const UNDER_CHAR : i32 = 95;   // '_'  (URL-safe, symbol 63)
+
     if (symbol < 26) { return 65 + symbol; }            // 'A'..'Z'
     if (symbol < 52) { return 97 + (symbol - 26); }     // 'a'..'z'
     if (symbol < 62) { return 48 + (symbol - 52); }     // '0'..'9'
 
     if (symbol == 62) {
-        if (urlSafe) { return 45; }   // '-'
-        return 43;                    // '+'
+        if (urlSafe) { return MINUS_CHAR; }
+        return PLUS_CHAR;
     }
 
-    if (urlSafe) { return 95; }       // '_'
-    return 47;                        // '/'
+    if (urlSafe) { return UNDER_CHAR; }
+    return SLASH_CHAR;
 }
 
 /**
@@ -97,77 +50,24 @@ fn __b64Char(symbol : i32, urlSafe : boolean) : i32 {
  * byte is not in the selected alphabet.
  */
 fn __b64Symbol(ch : i32, urlSafe : boolean) : i32 {
+    const PLUS_CHAR  : i32 = 43;   // '+'
+    const SLASH_CHAR : i32 = 47;   // '/'
+    const MINUS_CHAR : i32 = 45;   // '-'
+    const UNDER_CHAR : i32 = 95;   // '_'
+
     if (ch >= 65 && ch <= 90)  { return ch - 65; }        // 'A'..'Z'
     if (ch >= 97 && ch <= 122) { return ch - 97 + 26; }   // 'a'..'z'
     if (ch >= 48 && ch <= 57)  { return ch - 48 + 52; }   // '0'..'9'
 
     if (urlSafe) {
-        if (ch == 45) { return 62; }   // '-'
-        if (ch == 95) { return 63; }   // '_'
+        if (ch == MINUS_CHAR) { return 62; }
+        if (ch == UNDER_CHAR) { return 63; }
     } else {
-        if (ch == 43) { return 62; }   // '+'
-        if (ch == 47) { return 63; }   // '/'
+        if (ch == PLUS_CHAR) { return 62; }
+        if (ch == SLASH_CHAR) { return 63; }
     }
 
     return -1;
-}
-
-// ─── UTF-8 validation ─────────────────────────────────────────
-
-/**
- * Strict UTF-8 well-formedness check over the `len` bytes at `buffer`,
- * matching the Unicode definition Rust's `str::from_utf8` enforces:
- * rejects overlong encodings (`C0`/`C1`, `E0 80..9F`, `F0 80..8F`),
- * UTF-16 surrogates (`ED A0..BF`), and codepoints above U+10FFFF
- * (`F4 90..BF`, `F5..FF`). A decoder calls this before materialising
- * a `string`, so malformed bytes raise rather than corrupt.
- */
-fn __utf8Valid(buffer : i64, len : i64) : boolean {
-    let pos : i64 = 0;
-
-    while (pos < len) {
-        let lead : i32 = __getByte(buffer, pos);
-
-        if (lead < 128) {                     // ASCII
-            pos = pos + 1;
-
-        } else if (lead < 194) {              // 80..C1 — lone continuation / overlong lead
-            return false;
-
-        } else if (lead < 224) {              // C2..DF — 2-byte sequence
-            if (pos + 1 >= len) { return false; }
-            let cont1 : i32 = __getByte(buffer, pos + 1);
-            if (cont1 < 128 || cont1 > 191) { return false; }
-            pos = pos + 2;
-
-        } else if (lead < 240) {              // E0..EF — 3-byte sequence
-            if (pos + 2 >= len) { return false; }
-            let cont1 : i32 = __getByte(buffer, pos + 1);
-            let cont2 : i32 = __getByte(buffer, pos + 2);
-            if (cont1 < 128 || cont1 > 191) { return false; }
-            if (cont2 < 128 || cont2 > 191) { return false; }
-            if (lead == 224 && cont1 < 160) { return false; }   // E0 80..9F overlong
-            if (lead == 237 && cont1 > 159) { return false; }   // ED A0..BF surrogate
-            pos = pos + 3;
-
-        } else if (lead < 245) {              // F0..F4 — 4-byte sequence
-            if (pos + 3 >= len) { return false; }
-            let cont1 : i32 = __getByte(buffer, pos + 1);
-            let cont2 : i32 = __getByte(buffer, pos + 2);
-            let cont3 : i32 = __getByte(buffer, pos + 3);
-            if (cont1 < 128 || cont1 > 191) { return false; }
-            if (cont2 < 128 || cont2 > 191) { return false; }
-            if (cont3 < 128 || cont3 > 191) { return false; }
-            if (lead == 240 && cont1 < 144) { return false; }   // F0 80..8F overlong
-            if (lead == 244 && cont1 > 143) { return false; }   // F4 90..BF > U+10FFFF
-            pos = pos + 4;
-
-        } else {                              // F5..FF — always invalid
-            return false;
-        }
-    }
-
-    return true;
 }
 
 // ─── Hex ──────────────────────────────────────────────────────
@@ -176,19 +76,17 @@ fn __utf8Valid(buffer : i64, len : i64) : boolean {
  * Lowercase, fixed-width hex of the input's bytes (`"hi"` → `"6869"`).
  */
 fn hexEncode(s : string) : string {
-    let srcLen : i64 = __enc_strlen(s);
+    let srcLen : i64 = strlen(s);
     if (srcLen == 0) { return ""; }
 
     let buffer : i64 = 0;
     unsafe { buffer = libc_malloc(srcLen * 2) as i64; }
-    if (buffer == 0) { __enc_oom("hexEncode: out of memory"); }
+    if (buffer == 0) { panicMsg("hexEncode: out of memory"); }
 
-    let pos : i64 = 0;
-    while (pos < srcLen) {
+    for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 255;
-        __putByte(buffer, pos * 2,     __hexDigit((byte >> 4) & 15));
-        __putByte(buffer, pos * 2 + 1, __hexDigit(byte & 15));
-        pos = pos + 1;
+        putByte(buffer, pos * 2,     hexLower((byte >> 4) & 15));
+        putByte(buffer, pos * 2 + 1, hexLower(byte & 15));
     }
 
     let result : string = stringFromBytes(buffer as ptr, srcLen * 2);
@@ -201,29 +99,29 @@ fn hexEncode(s : string) : string {
  * a non-hex digit, or bytes that do not form valid UTF-8.
  */
 fn hexDecode(s : string) : string throws ParseException {
-    let srcLen : i64 = __enc_strlen(s);
+    let srcLen : i64 = strlen(s);
     if (srcLen == 0) { return ""; }
     if (srcLen % 2 != 0) { throw ParseException("hexDecode: odd length"); }
 
     let buffer : i64 = 0;
     unsafe { buffer = libc_malloc(srcLen / 2) as i64; }
-    if (buffer == 0) { __enc_oom("hexDecode: out of memory"); }
+    if (buffer == 0) { panicMsg("hexDecode: out of memory"); }
 
     let pos : i64 = 0;
     let outLen : i64 = 0;
     while (pos < srcLen) {
-        let high : i32 = __hexNibble(s.byteAt(pos) & 255);
-        let low : i32 = __hexNibble(s.byteAt(pos + 1) & 255);
+        let high : i32 = hexVal(s.byteAt(pos) & 255);
+        let low : i32 = hexVal(s.byteAt(pos + 1) & 255);
         if (high < 0 || low < 0) {
             unsafe { libc_free(buffer as ptr); }
             throw ParseException("hexDecode: invalid hex digit");
         }
-        __putByte(buffer, outLen, (high << 4) | low);
+        putByte(buffer, outLen, (high << 4) | low);
         outLen = outLen + 1;
         pos = pos + 2;
     }
 
-    if (!__utf8Valid(buffer, outLen)) {
+    if (!utf8Valid(buffer, outLen)) {
         unsafe { libc_free(buffer as ptr); }
         throw ParseException("hexDecode: invalid UTF-8");
     }
@@ -241,7 +139,9 @@ fn hexDecode(s : string) : string throws ParseException {
  * pads to a multiple of four characters).
  */
 fn __b64Encode(s : string, urlSafe : boolean) : string {
-    let srcLen : i64 = __enc_strlen(s);
+    const PADDING_CHAR : i32 = 61;   // '='
+
+    let srcLen : i64 = strlen(s);
     if (srcLen == 0) { return ""; }
 
     // ceil(srcLen / 3) quartets — the padded upper bound is always
@@ -250,7 +150,7 @@ fn __b64Encode(s : string, urlSafe : boolean) : string {
     let cap : i64 = ((srcLen + 2) / 3) * 4;
     let buffer : i64 = 0;
     unsafe { buffer = libc_malloc(cap) as i64; }
-    if (buffer == 0) { __enc_oom("base64Encode: out of memory"); }
+    if (buffer == 0) { panicMsg("base64Encode: out of memory"); }
 
     let pos : i64 = 0;
     let outLen : i64 = 0;
@@ -258,10 +158,10 @@ fn __b64Encode(s : string, urlSafe : boolean) : string {
         let b0 : i32 = s.byteAt(pos) & 255;
         let b1 : i32 = s.byteAt(pos + 1) & 255;
         let b2 : i32 = s.byteAt(pos + 2) & 255;
-        __putByte(buffer, outLen,     __b64Char((b0 >> 2) & 63, urlSafe));
-        __putByte(buffer, outLen + 1, __b64Char(((b0 << 4) | (b1 >> 4)) & 63, urlSafe));
-        __putByte(buffer, outLen + 2, __b64Char(((b1 << 2) | (b2 >> 6)) & 63, urlSafe));
-        __putByte(buffer, outLen + 3, __b64Char(b2 & 63, urlSafe));
+        putByte(buffer, outLen,     __b64Char((b0 >> 2) & 63, urlSafe));
+        putByte(buffer, outLen + 1, __b64Char(((b0 << 4) | (b1 >> 4)) & 63, urlSafe));
+        putByte(buffer, outLen + 2, __b64Char(((b1 << 2) | (b2 >> 6)) & 63, urlSafe));
+        putByte(buffer, outLen + 3, __b64Char(b2 & 63, urlSafe));
         outLen = outLen + 4;
         pos = pos + 3;
     }
@@ -269,23 +169,23 @@ fn __b64Encode(s : string, urlSafe : boolean) : string {
     let remaining : i64 = srcLen - pos;
     if (remaining == 1) {                      // 1 byte → 2 chars (+ "==")
         let b0 : i32 = s.byteAt(pos) & 255;
-        __putByte(buffer, outLen,     __b64Char((b0 >> 2) & 63, urlSafe));
-        __putByte(buffer, outLen + 1, __b64Char((b0 << 4) & 63, urlSafe));
+        putByte(buffer, outLen,     __b64Char((b0 >> 2) & 63, urlSafe));
+        putByte(buffer, outLen + 1, __b64Char((b0 << 4) & 63, urlSafe));
         outLen = outLen + 2;
         if (!urlSafe) {
-            __putByte(buffer, outLen,     61);   // '='
-            __putByte(buffer, outLen + 1, 61);   // '='
+            putByte(buffer, outLen,     PADDING_CHAR);   // '='
+            putByte(buffer, outLen + 1, PADDING_CHAR);   // '='
             outLen = outLen + 2;
         }
     } else if (remaining == 2) {               // 2 bytes → 3 chars (+ "=")
         let b0 : i32 = s.byteAt(pos) & 255;
         let b1 : i32 = s.byteAt(pos + 1) & 255;
-        __putByte(buffer, outLen,     __b64Char((b0 >> 2) & 63, urlSafe));
-        __putByte(buffer, outLen + 1, __b64Char(((b0 << 4) | (b1 >> 4)) & 63, urlSafe));
-        __putByte(buffer, outLen + 2, __b64Char((b1 << 2) & 63, urlSafe));
+        putByte(buffer, outLen,     __b64Char((b0 >> 2) & 63, urlSafe));
+        putByte(buffer, outLen + 1, __b64Char(((b0 << 4) | (b1 >> 4)) & 63, urlSafe));
+        putByte(buffer, outLen + 2, __b64Char((b1 << 2) & 63, urlSafe));
         outLen = outLen + 3;
         if (!urlSafe) {
-            __putByte(buffer, outLen, 61);       // '='
+            putByte(buffer, outLen, PADDING_CHAR);       // '='
             outLen = outLen + 1;
         }
     }
@@ -301,30 +201,28 @@ fn __b64Encode(s : string, urlSafe : boolean) : string {
  * single symbol, or non-UTF-8 output raises `ParseException`.
  */
 fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
-    let srcLen : i64 = __enc_strlen(s);
+    const PADDING_CHAR : i32 = 61;   // '='
+
+    let srcLen : i64 = strlen(s);
     if (srcLen == 0) { return ""; }
 
-    // Phase 1 — collect the 6-bit symbol values, skipping whitespace
-    // and padding. `srcLen` bounds the kept-symbol count.
+    // Phase 1 — collect the 6-bit symbol values, skipping ASCII
+    // whitespace and `=` padding. `srcLen` bounds the kept-symbol count.
     let symbols : i64 = 0;
     unsafe { symbols = libc_malloc(srcLen) as i64; }
-    if (symbols == 0) { __enc_oom("base64Decode: out of memory"); }
+    if (symbols == 0) { panicMsg("base64Decode: out of memory"); }
 
     let symbolCount : i64 = 0;
-    let pos : i64 = 0;
-    while (pos < srcLen) {
+    for (pos of (0 as i64)..srcLen) {
         let ch : i32 = s.byteAt(pos) & 255;
-        pos = pos + 1;
-
-        let skip : boolean =
-            (ch == 32 || ch == 9 || ch == 10 || ch == 11 || ch == 12 || ch == 13 || ch == 61);
+        let skip : boolean = isWhitespace(ch) || ch == PADDING_CHAR;
         if (!skip) {
             let symbol : i32 = __b64Symbol(ch, urlSafe);
             if (symbol < 0) {
                 unsafe { libc_free(symbols as ptr); }
                 throw ParseException("base64Decode: invalid character");
             }
-            __putByte(symbols, symbolCount, symbol);
+            putByte(symbols, symbolCount, symbol);
             symbolCount = symbolCount + 1;
         }
     }
@@ -333,18 +231,18 @@ fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
     // or 2 bytes; a lone trailing symbol is malformed.
     let buffer : i64 = 0;
     unsafe { buffer = libc_malloc(symbolCount + 3) as i64; }
-    if (buffer == 0) { __enc_oom("base64Decode: out of memory"); }
+    if (buffer == 0) { panicMsg("base64Decode: out of memory"); }
 
     let outLen : i64 = 0;
     let symbolPos : i64 = 0;
     while (symbolPos + 4 <= symbolCount) {
-        let s0 : i32 = __getByte(symbols, symbolPos);
-        let s1 : i32 = __getByte(symbols, symbolPos + 1);
-        let s2 : i32 = __getByte(symbols, symbolPos + 2);
-        let s3 : i32 = __getByte(symbols, symbolPos + 3);
-        __putByte(buffer, outLen,     ((s0 << 2) | (s1 >> 4)) & 255);
-        __putByte(buffer, outLen + 1, ((s1 << 4) | (s2 >> 2)) & 255);
-        __putByte(buffer, outLen + 2, ((s2 << 6) | s3) & 255);
+        let s0 : i32 = getByte(symbols, symbolPos);
+        let s1 : i32 = getByte(symbols, symbolPos + 1);
+        let s2 : i32 = getByte(symbols, symbolPos + 2);
+        let s3 : i32 = getByte(symbols, symbolPos + 3);
+        putByte(buffer, outLen,     ((s0 << 2) | (s1 >> 4)) & 255);
+        putByte(buffer, outLen + 1, ((s1 << 4) | (s2 >> 2)) & 255);
+        putByte(buffer, outLen + 2, ((s2 << 6) | s3) & 255);
         outLen = outLen + 3;
         symbolPos = symbolPos + 4;
     }
@@ -354,22 +252,22 @@ fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
         unsafe { libc_free(symbols as ptr); libc_free(buffer as ptr); }
         throw ParseException("base64Decode: dangling symbol");
     } else if (remaining == 2) {
-        let s0 : i32 = __getByte(symbols, symbolPos);
-        let s1 : i32 = __getByte(symbols, symbolPos + 1);
-        __putByte(buffer, outLen, ((s0 << 2) | (s1 >> 4)) & 255);
+        let s0 : i32 = getByte(symbols, symbolPos);
+        let s1 : i32 = getByte(symbols, symbolPos + 1);
+        putByte(buffer, outLen, ((s0 << 2) | (s1 >> 4)) & 255);
         outLen = outLen + 1;
     } else if (remaining == 3) {
-        let s0 : i32 = __getByte(symbols, symbolPos);
-        let s1 : i32 = __getByte(symbols, symbolPos + 1);
-        let s2 : i32 = __getByte(symbols, symbolPos + 2);
-        __putByte(buffer, outLen,     ((s0 << 2) | (s1 >> 4)) & 255);
-        __putByte(buffer, outLen + 1, ((s1 << 4) | (s2 >> 2)) & 255);
+        let s0 : i32 = getByte(symbols, symbolPos);
+        let s1 : i32 = getByte(symbols, symbolPos + 1);
+        let s2 : i32 = getByte(symbols, symbolPos + 2);
+        putByte(buffer, outLen,     ((s0 << 2) | (s1 >> 4)) & 255);
+        putByte(buffer, outLen + 1, ((s1 << 4) | (s2 >> 2)) & 255);
         outLen = outLen + 2;
     }
 
     unsafe { libc_free(symbols as ptr); }
 
-    if (!__utf8Valid(buffer, outLen)) {
+    if (!utf8Valid(buffer, outLen)) {
         unsafe { libc_free(buffer as ptr); }
         throw ParseException("base64Decode: invalid UTF-8");
     }

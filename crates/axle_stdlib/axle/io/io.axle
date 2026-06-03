@@ -13,24 +13,11 @@
  */
 
 use std::ffi::libc::fs;     // fs::fopen / fs::fread / fs::fseek / ... + fs::SEEK_* / fs::EOF
-// Only these three from mem — importing the whole module would pull in
-// `libc_strlen` (`@link_name("strlen")`, `ptr`), which collides with the
-// `string`-typed `__io_strlen` below at link time.
 use std::ffi::libc::mem::{libc_malloc, libc_realloc, libc_free};
+use std::ffi::libc::cstr::strlen;   // byte length of a `string` (mem's libc_strlen is ptr-typed)
+use std::ffi::runtime::panicMsg;    // abort on unrecoverable OOM
 use std::text::stringFromBytes;   // owned `string` from a raw byte buffer
 use std::lang::{IOException, FileNotFoundException};
-
-/**
- * Allocation failure is unrecoverable here (the mutating paths are not
- * `throws`): abort with a message rather than dereferencing a NULL
- * buffer. A runtime symbol, not a stdlib export, so it stays inline.
- */
-@link_name("axle_panic_msg") native fn __io_oom(msg : string) : void;
-/**
- * Byte length of a `string` (`strlen` over the marshalled `i8*`); kept
- * inline because mem's `libc_strlen` takes a `ptr`, not a `string`.
- */
-@link_name("strlen") native fn __io_strlen(s : string) : i64;
 
 /**
  * Read `count` bytes from an open `stream` into an owned `string`,
@@ -40,7 +27,7 @@ use std::lang::{IOException, FileNotFoundException};
 fn __readBytes(stream : ptr, count : i64, failMsg : string) : string {
     if (count <= 0) { return ""; }
     let buffer : ptr = libc_malloc(count);
-    if ((buffer as i64) == 0) { __io_oom(failMsg); }
+    if ((buffer as i64) == 0) { panicMsg(failMsg); }
     let got : i64 = 0;
     unsafe { got = fs::fread(buffer, 1, count, stream); }
     let result : string = stringFromBytes(buffer, got);
@@ -226,7 +213,7 @@ class ByteArrayInputStream implements Closeable {
     constructor(content : string) {
         this.content = content;
         this.cursor = 0;
-        this.len = __io_strlen(content);
+        this.len = strlen(content);
     }
 
     /**
@@ -260,7 +247,7 @@ class ByteArrayOutputStream implements Closeable {
 
     constructor() {
         unsafe { this.data = libc_malloc(16) as i64; }
-        if (this.data == 0) { __io_oom("ByteArrayOutputStream: out of memory"); }
+        if (this.data == 0) { panicMsg("ByteArrayOutputStream: out of memory"); }
         this.len = 0;
         this.cap = 16;
     }
@@ -277,7 +264,7 @@ class ByteArrayOutputStream implements Closeable {
         if (newcap < 16) { newcap = 16; }
         while (newcap < need) { newcap = newcap * 2; }
         unsafe { this.data = libc_realloc(this.data as ptr, newcap) as i64; }
-        if (this.data == 0) { __io_oom("ByteArrayOutputStream: out of memory"); }
+        if (this.data == 0) { panicMsg("ByteArrayOutputStream: out of memory"); }
         this.cap = newcap;
     }
 
@@ -337,19 +324,21 @@ class BufferedReader implements Closeable {
      * already libc-buffered, so the per-char `fgetc` loop is cheap.
      */
     fn readLine() : string throws IOException {
+        const NEWLINE_CHAR : i32 = 10;   // '\n'
+
         if (this.file == 0) { return ""; }
         let stream : ptr = this.file as ptr;
         let byte : i32 = fs::fgetc(stream);
         if (byte < 0) { return ""; }
         let cap : i64 = 64;
         let buffer : ptr = libc_malloc(cap);
-        if ((buffer as i64) == 0) { __io_oom("BufferedReader.readLine: out of memory"); }
+        if ((buffer as i64) == 0) { panicMsg("BufferedReader.readLine: out of memory"); }
         let len : i64 = 0;
-        while (byte >= 0 && byte != 10) {   // 10 = '\n'
+        while (byte >= 0 && byte != NEWLINE_CHAR) {
             if (len >= cap) {
                 cap = cap * 2;
                 unsafe { buffer = libc_realloc(buffer, cap); }
-                if ((buffer as i64) == 0) { __io_oom("BufferedReader.readLine: out of memory"); }
+                if ((buffer as i64) == 0) { panicMsg("BufferedReader.readLine: out of memory"); }
             }
             unsafe {
                 let slot : ptr<i8> = ((buffer as i64) + len) as ptr<i8>;

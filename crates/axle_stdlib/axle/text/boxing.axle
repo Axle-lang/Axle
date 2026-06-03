@@ -1,17 +1,164 @@
 /**
  * std/boxing — Integer / Long / Double / Boolean wrappers.
  *
- * Boxing for the primitive numeric / boolean types,
- * surfaced as **static-utility classes**: every method is keyed
- * to the class but doesn't touch instance state. The synthesised
- * zero-arg ctor allocates an inert handle that `Class.method`
- * dispatch routes through.
+ * Boxing for the primitive numeric / boolean types, surfaced as
+ * **static-utility classes**: every method is keyed to the class but
+ * doesn't touch instance state. The synthesised zero-arg ctor
+ * allocates an inert handle that `Class.method` dispatch routes
+ * through.
  *
- * Method naming is `parseInt` / `parseLong` / `parseDouble` /
- * `parseBool` (no overloads — the FFI has no overload resolution).
- * Constants like MIN_VALUE / MAX_VALUE surface as zero-arg methods
- * (`Integer.minValue()` / `maxValue()`).
+ * The formatters, integer bounds, IEEE predicates, and boolean
+ * rendering are pure Axle. The parsers (`parseInt` / `parseLong` /
+ * `parseDouble` / `parseBool`) stay native: each trims leading and
+ * trailing Unicode whitespace before parsing, and matching that
+ * whitespace set (plus IEEE-754 float parsing) byte-for-byte requires
+ * the runtime. `Double` formatting and its special constants likewise
+ * stay native to keep their exact IEEE bit patterns.
  */
+
+use std::ffi::libc::mem::{libc_malloc, libc_free};
+use std::ffi::runtime::panicMsg;    // abort on unrecoverable OOM
+use std::core::bytes::putByte;
+use std::text::stringFromBytes;
+
+// ─── Integer formatting helpers (pure Axle) ───────────────────
+
+/**
+ * Decimal text of a signed 64-bit value. Digits are emitted
+ * least-significant-first then reversed; works for the minimum value
+ * without overflow because the value is never negated (each `% 10`
+ * digit is made positive individually).
+ */
+fn __formatDecimal(v : i64) : string {
+    const ZERO_CHAR  : i64 = 48;   // '0'
+    const MINUS_CHAR : i32 = 45;   // '-'
+
+    if (v == 0) { return "0"; }
+
+    let buffer : i64 = 0;
+    unsafe { buffer = libc_malloc(24) as i64; }   // 19 digits + sign + slack
+    if (buffer == 0) { panicMsg("Integer.toString: out of memory"); }
+
+    let pos : i64 = 0;
+    let remaining : i64 = v;
+    while (remaining != 0) {
+        let digit : i64 = remaining % 10;
+        if (digit < 0) { digit = 0 - digit; }
+        putByte(buffer, pos, (ZERO_CHAR + digit) as i32);
+        pos = pos + 1;
+        remaining = remaining / 10;
+    }
+    if (v < 0) {
+        putByte(buffer, pos, MINUS_CHAR);   // '-'
+        pos = pos + 1;
+    }
+
+    // Reverse the [0, pos) digit run in place.
+    let lo : i64 = 0;
+    let hi : i64 = pos - 1;
+    while (lo < hi) {
+        unsafe {
+            let pl : ptr<i8> = (buffer + lo) as ptr<i8>;
+            let ph : ptr<i8> = (buffer + hi) as ptr<i8>;
+            let tmp : i8 = *pl;
+            *pl = *ph;
+            *ph = tmp;
+        }
+        lo = lo + 1;
+        hi = hi - 1;
+    }
+
+    let result : string = stringFromBytes(buffer as ptr, pos);
+    unsafe { libc_free(buffer as ptr); }
+    return result;
+}
+
+/**
+ * Binary text (no leading zeros, no `0b`) of the low `width` bits of
+ * `value`. The caller masks `value` to the unsigned interpretation it
+ * wants; bit `i` is read as `(value >> i) & 1`, which is correct for
+ * `i < width` regardless of the shift's sign behaviour.
+ */
+fn __formatBinary(value : i64, width : i32) : string {
+    const ZERO_CHAR : i64 = 48;   // '0'
+
+    let hi : i32 = width - 1;
+    while (hi > 0 && ((value >> hi) & 1) == 0) { hi = hi - 1; }
+
+    let buffer : i64 = 0;
+    unsafe { buffer = libc_malloc(width as i64) as i64; }
+    if (buffer == 0) { panicMsg("toBinaryString: out of memory"); }
+
+    let out : i64 = 0;
+    let i : i32 = hi;
+    while (i >= 0) {
+        putByte(buffer, out, (ZERO_CHAR + ((value >> i) & 1)) as i32);
+        out = out + 1;
+        i = i - 1;
+    }
+
+    let result : string = stringFromBytes(buffer as ptr, out);
+    unsafe { libc_free(buffer as ptr); }
+    return result;
+}
+
+/**
+ * Lowercase hex text (no leading zeros) of the low `nibbles * 4` bits
+ * of `value`.
+ */
+fn __formatHex(value : i64, nibbles : i32) : string {
+    const ZERO_CHAR    : i64 = 48;   // '0'
+    const LOWER_A_CHAR : i64 = 97;   // 'a' (digits 10..15 → 'a'..'f')
+
+    let hi : i32 = nibbles - 1;
+    while (hi > 0 && ((value >> (hi * 4)) & 15) == 0) { hi = hi - 1; }
+
+    let buffer : i64 = 0;
+    unsafe { buffer = libc_malloc(nibbles as i64) as i64; }
+    if (buffer == 0) { panicMsg("toHexString: out of memory"); }
+
+    let out : i64 = 0;
+    let i : i32 = hi;
+    while (i >= 0) {
+        let nib : i64 = (value >> (i * 4)) & 15;
+        let digit : i64 = ZERO_CHAR + nib;                  // '0'..'9'
+        if (nib >= 10) { digit = LOWER_A_CHAR + (nib - 10); }   // 'a'..'f'
+        putByte(buffer, out, digit as i32);
+        out = out + 1;
+        i = i - 1;
+    }
+
+    let result : string = stringFromBytes(buffer as ptr, out);
+    unsafe { libc_free(buffer as ptr); }
+    return result;
+}
+
+/**
+ * Octal text (no leading zeros) of the low `groups * 3` bits of
+ * `value`.
+ */
+fn __formatOctal(value : i64, groups : i32) : string {
+    const ZERO_CHAR : i64 = 48;   // '0'
+
+    let hi : i32 = groups - 1;
+    while (hi > 0 && ((value >> (hi * 3)) & 7) == 0) { hi = hi - 1; }
+
+    let buffer : i64 = 0;
+    unsafe { buffer = libc_malloc(groups as i64) as i64; }
+    if (buffer == 0) { panicMsg("toOctalString: out of memory"); }
+
+    let out : i64 = 0;
+    let i : i32 = hi;
+    while (i >= 0) {
+        putByte(buffer, out, (ZERO_CHAR + ((value >> (i * 3)) & 7)) as i32);
+        out = out + 1;
+        i = i - 1;
+    }
+
+    let result : string = stringFromBytes(buffer as ptr, out);
+    unsafe { libc_free(buffer as ptr); }
+    return result;
+}
 
 // ─── Integer — i32 boxing ─────────────────────────────────────
 
@@ -22,12 +169,30 @@
 class Integer {
     native fn parseInt(s : string) : i32 throws ParseException;
     native fn parseIntBase(s : string, base : i32) : i32 throws ParseException;
-    native fn toString(v : i32) : string;
-    native fn toBinaryString(v : i32) : string;
-    native fn toHexString(v : i32) : string;
-    native fn toOctalString(v : i32) : string;
-    native fn minValue() : i32;
-    native fn maxValue() : i32;
+
+    fn toString(v : i32) : string {
+        return __formatDecimal(v as i64);
+    }
+
+    fn toBinaryString(v : i32) : string {
+        return __formatBinary((v as i64) & 4294967295, 32);
+    }
+
+    fn toHexString(v : i32) : string {
+        return __formatHex((v as i64) & 4294967295, 8);
+    }
+
+    fn toOctalString(v : i32) : string {
+        return __formatOctal((v as i64) & 4294967295, 11);
+    }
+
+    fn minValue() : i32 {
+        return (0 - 2147483647) - 1;   // i32::MIN
+    }
+
+    fn maxValue() : i32 {
+        return 2147483647;             // i32::MAX
+    }
 }
 
 // ─── Long — i64 boxing ────────────────────────────────────────
@@ -39,25 +204,62 @@ class Integer {
 class Long {
     native fn parseLong(s : string) : i64 throws ParseException;
     native fn parseLongBase(s : string, base : i32) : i64 throws ParseException;
-    native fn toString(v : i64) : string;
-    native fn toBinaryString(v : i64) : string;
-    native fn toHexString(v : i64) : string;
-    native fn minValue() : i64;
-    native fn maxValue() : i64;
+
+    fn toString(v : i64) : string {
+        return __formatDecimal(v);
+    }
+
+    fn toBinaryString(v : i64) : string {
+        return __formatBinary(v, 64);
+    }
+
+    fn toHexString(v : i64) : string {
+        return __formatHex(v, 16);
+    }
+
+    fn minValue() : i64 {
+        return (0 - 9223372036854775807) - 1;   // i64::MIN
+    }
+
+    fn maxValue() : i64 {
+        return 9223372036854775807;              // i64::MAX
+    }
 }
 
 // ─── Double — f64 boxing ──────────────────────────────────────
 
 /**
- * Static-utility box for `f64`: parsing, formatting, the special-value
- * predicates (NaN / infinity / finite), and the IEEE special constants.
+ * Static-utility box for `f64`. Parsing, formatting, and the special
+ * constants stay native (exact IEEE-754 semantics / bit patterns); the
+ * classification predicates are pure IEEE comparisons.
  */
 class Double {
     native fn parseDouble(s : string) : f64 throws ParseException;
     native fn toString(v : f64) : string;
-    native fn isNaN(v : f64) : boolean;
-    native fn isInfinite(v : f64) : boolean;
-    native fn isFinite(v : f64) : boolean;
+
+    /**
+     * `true` when `v` is NaN — the one value not equal to itself.
+     */
+    fn isNaN(v : f64) : boolean {
+        return v != v;
+    }
+
+    /**
+     * `true` for ±infinity: not NaN, yet `v - v` is NaN (≠ 0).
+     */
+    fn isInfinite(v : f64) : boolean {
+        if (v != v) { return false; }   // exclude NaN
+        return (v - v) != 0.0;
+    }
+
+    /**
+     * `true` for a finite value: not NaN and `v - v` is exactly 0.
+     */
+    fn isFinite(v : f64) : boolean {
+        if (v != v) { return false; }   // NaN is not finite
+        return (v - v) == 0.0;
+    }
+
     native fn minValue() : f64;
     native fn maxValue() : f64;
     native fn positiveInfinity() : f64;
@@ -72,5 +274,9 @@ class Double {
  */
 class Boolean {
     native fn parseBool(s : string) : boolean throws ParseException;
-    native fn toString(v : boolean) : string;
+
+    fn toString(v : boolean) : string {
+        if (v) { return "true"; }
+        return "false";
+    }
 }

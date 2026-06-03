@@ -13,18 +13,6 @@
  * Implemented in pure Axle.
  */
 
-// ─── String byte access (shared with text/text.axle) ─────────
-
-/**
- * `__stringLength` / `__stringByteAt` are defined in `text/text.axle`
- * and exposed here by their canonical FFI symbol via `@link_name`.
- */
-@link_name("__axle_stdlib_text___stringLength")
-native fn __stringLength(s : string) : i32;
-
-@link_name("__axle_stdlib_text___stringByteAt")
-native fn __stringByteAt(s : string, i : i64) : i32;
-
 // ─── CRC32 — IEEE 802.3 ───────────────────────────────────────
 
 /**
@@ -39,10 +27,10 @@ fn crc32Update(seed : i64, data : string) : i64 {
     let mask : i64 = 4294967295;            // 0xffffffff
     let poly : i64 = 3988292384;            // 0xedb88320
     let crc : i64 = (seed ^ mask) & mask;   // !seed in u32
-    let length : i32 = __stringLength(data);
+    let length : i32 = data.length();
 
     for (i of 0..length) {
-        let byte : i64 = __stringByteAt(data, i as i64) as i64;
+        let byte : i64 = data.byteAt(i as i64) as i64;
         crc = crc ^ byte;
         for (k of 0..8) {
             let lsb : i64 = crc & 1;
@@ -83,9 +71,9 @@ fn adler32Update(seed : i64, data : string) : i64 {
         b = (seed >> 16) & 65535;
     }
 
-    let length : i32 = __stringLength(data);
+    let length : i32 = data.length();
     for (i of 0..length) {
-        let byte : i64 = __stringByteAt(data, i as i64) as i64;
+        let byte : i64 = data.byteAt(i as i64) as i64;
         a = (a + byte) % modAdler;
         b = (b + a) % modAdler;
     }
