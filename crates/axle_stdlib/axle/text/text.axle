@@ -72,15 +72,13 @@ fn __txtSubstr(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
     if (len <= 0) { return ""; }
 
-    let bufferStore : i8[] = malloc<i8>(len);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i8[] = malloc<i8>(len);
 
     for (i of (0 as i64)..len) {
-        putByte(buffer, i, s.byteAt(start + i) & 0xFF);
+        buffer[i] = (s.byteAt(start + i) & 0xFF) as i8;
     }
 
-    let result : string = stringFromBytes(buffer as ptr, len);
-    return result;
+    return stringFromBytes(buffer as ptr, len);
 }
 
 /**
@@ -361,7 +359,7 @@ fn __stringReplace(s : string, from : string, to : string) : string {
             if (width > sl - pos) { width = sl - pos; }
 
             for (w of (0 as i64)..width) {
-                putByte(buffer, out, s.byteAt(pos + w) & 0xFF);
+                bufferStore[out] = (s.byteAt(pos + w) & 0xFF) as i8;
                 out = out + 1;
             }
             out = putStr(buffer, out, to);   // `to` after this character
@@ -398,7 +396,7 @@ fn __stringReplace(s : string, from : string, to : string) : string {
             out = putStr(buffer, out, to);
             pos = pos + fl;
         } else {
-            putByte(buffer, out, s.byteAt(pos) & 0xFF);
+            bufferStore[out] = (s.byteAt(pos) & 0xFF) as i8;
             out = out + 1;
             pos = pos + 1;
         }
@@ -455,8 +453,7 @@ fn __stringReverse(s : string) : string {
     let sl : i64 = strlen(s);
     if (sl <= 1) { return s; }
 
-    let bufferStore : i8[] = malloc<i8>(sl);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i8[] = malloc<i8>(sl);
 
     let src : i64 = 0;
     let dst : i64 = sl;
@@ -466,7 +463,7 @@ fn __stringReverse(s : string) : string {
         dst = dst - width;
         let w : i64 = 0;
         while (w < width) {
-            putByte(buffer, dst + w, s.byteAt(src + w) & 0xFF);
+            buffer[dst + w] = (s.byteAt(src + w) & 0xFF) as i8;
             w = w + 1;
         }
         src = src + width;

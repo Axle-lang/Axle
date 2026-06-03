@@ -26,7 +26,7 @@ use std::ffi::libc::cstr::strlen;   // byte length of a `string`
 // `putUtf8(buffer, byte)` for a value 0..255 yields exactly the row
 // parser's per-byte char widening (1 byte under 128, else the 2-byte
 // U+00xx form), so field extraction stays byte-for-byte identical.
-use std::core::bytes::{putByte, putStr, putUtf8};
+use std::core::bytes::{putStr, putUtf8};
 use std::text::stringFromBytes;
 use std::lang::IndexOutOfBoundsException;
 
@@ -179,22 +179,21 @@ fn csvEncode(field : string) : string {
 
     // Worst case is every byte being `"` → `""` (2 bytes), plus the two
     // wrapping quotes.
-    let bufferStore : i8[] = malloc<i8>(srcLen * 2 + 2);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i8[] = malloc<i8>(srcLen * 2 + 2);
 
     let outLen : i64 = 0;
-    putByte(buffer, outLen, QUOTE_CHAR);
+    buffer[outLen] = (QUOTE_CHAR) as i8;
     outLen = outLen + 1;   // opening "
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = field.byteAt(pos) & 0xFF;
-        putByte(buffer, outLen, byte);
+        buffer[outLen] = (byte) as i8;
         outLen = outLen + 1;
         if (byte == QUOTE_CHAR) {
-            putByte(buffer, outLen, QUOTE_CHAR);
+            buffer[outLen] = (QUOTE_CHAR) as i8;
             outLen = outLen + 1;   // double it
         }
     }
-    putByte(buffer, outLen, QUOTE_CHAR);
+    buffer[outLen] = (QUOTE_CHAR) as i8;
     outLen = outLen + 1;   // closing "
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
@@ -217,7 +216,7 @@ fn csvJoin2(a : string, b : string) : string {
     let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = putStr(buffer, 0, a);
-    putByte(buffer, outLen, COMMA_CHAR);
+    bufferStore[outLen] = (COMMA_CHAR) as i8;
     outLen = outLen + 1;
     outLen = putStr(buffer, outLen, b);
 

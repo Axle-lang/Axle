@@ -20,7 +20,7 @@
  */
 
 use std::ffi::libc::cstr::strlen;   // byte length of a `string`
-use std::core::bytes::{putByte, putStr, putUtf8, bytesMatchAt, findByte};
+use std::core::bytes::{putStr, putUtf8, bytesMatchAt, findByte};
 use std::text::stringFromBytes;     // owned `string` from a raw byte buffer
 
 // ─── Entity-decoding helpers (htmlUnescape) ───────────────────
@@ -120,12 +120,12 @@ fn htmlEscape(s : string) : string {
         else if (byte == QUOTE_CHAR)        { outLen = putStr(buffer, outLen, "&quot;"); }
         else if (byte == APOSTROPHE_CHAR)   { outLen = putStr(buffer, outLen, "&#39;"); }
         else {
-            putByte(buffer, outLen, byte);
+            bufferStore[outLen] = (byte) as i8;
             outLen = outLen + 1;
         }
     }
 
-    let result : string = stringFromBytes(buffer as ptr, outLen);
+    let result : string = stringFromBytes(bufferStore as ptr, outLen);
     return result;
 }
 
@@ -167,7 +167,7 @@ fn htmlUnescape(s : string) : string {
     while (pos < srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte != AMPERSAND_CHAR) {           // not '&' — copy verbatim
-            putByte(buffer, outLen, byte);
+            bufferStore[outLen] = (byte) as i8;
             outLen = outLen + 1;
             pos = pos + 1;
 
@@ -176,7 +176,7 @@ fn htmlUnescape(s : string) : string {
             if (semi < 0) {
                 // No terminator — copy the tail verbatim and stop.
                 while (pos < srcLen) {
-                    putByte(buffer, outLen, s.byteAt(pos) & 0xFF);
+                    bufferStore[outLen] = (s.byteAt(pos) & 0xFF) as i8;
                     outLen = outLen + 1;
                     pos = pos + 1;
                 }
@@ -186,19 +186,19 @@ fn htmlUnescape(s : string) : string {
                 let bodyLen : i64 = semi - bodyStart;
 
                 if (__rangeEquals(s, bodyStart, bodyLen, "amp")) {
-                    putByte(buffer, outLen, AMPERSAND_CHAR);
+                    bufferStore[outLen] = (AMPERSAND_CHAR) as i8;
                     outLen = outLen + 1;
                 } else if (__rangeEquals(s, bodyStart, bodyLen, "lt")) {
-                    putByte(buffer, outLen, LESS_THAN_CHAR);
+                    bufferStore[outLen] = (LESS_THAN_CHAR) as i8;
                     outLen = outLen + 1;
                 } else if (__rangeEquals(s, bodyStart, bodyLen, "gt")) {
-                    putByte(buffer, outLen, GREATER_THAN_CHAR);
+                    bufferStore[outLen] = (GREATER_THAN_CHAR) as i8;
                     outLen = outLen + 1;
                 } else if (__rangeEquals(s, bodyStart, bodyLen, "quot")) {
-                    putByte(buffer, outLen, QUOTE_CHAR);
+                    bufferStore[outLen] = (QUOTE_CHAR) as i8;
                     outLen = outLen + 1;
                 } else if (__rangeEquals(s, bodyStart, bodyLen, "apos")) {
-                    putByte(buffer, outLen, APOSTROPHE_CHAR);
+                    bufferStore[outLen] = (APOSTROPHE_CHAR) as i8;
                     outLen = outLen + 1;
                 } else if (bodyLen >= 1 && (s.byteAt(bodyStart) & 0xFF) == HASH_CHAR) {
                     let codepoint : i64 = __numericEntity(s, bodyStart + 1, bodyLen - 1);
@@ -208,7 +208,7 @@ fn htmlUnescape(s : string) : string {
                         // Unrecognised numeric form — copy `&...;` verbatim.
                         let copy : i64 = pos;
                         while (copy <= semi) {
-                            putByte(buffer, outLen, s.byteAt(copy) & 0xFF);
+                            bufferStore[outLen] = (s.byteAt(copy) & 0xFF) as i8;
                             outLen = outLen + 1;
                             copy = copy + 1;
                         }
@@ -217,7 +217,7 @@ fn htmlUnescape(s : string) : string {
                     // Unknown named reference — copy `&...;` verbatim.
                     let copy : i64 = pos;
                     while (copy <= semi) {
-                        putByte(buffer, outLen, s.byteAt(copy) & 0xFF);
+                        bufferStore[outLen] = (s.byteAt(copy) & 0xFF) as i8;
                         outLen = outLen + 1;
                         copy = copy + 1;
                     }
@@ -228,7 +228,7 @@ fn htmlUnescape(s : string) : string {
         }
     }
 
-    let result : string = stringFromBytes(buffer as ptr, outLen);
+    let result : string = stringFromBytes(bufferStore as ptr, outLen);
     return result;
 }
 
@@ -249,21 +249,21 @@ fn shellQuotePosix(s : string) : string {
     let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = 0;
-    putByte(buffer, outLen, SINGLE_QUOTE_CHAR);
+    bufferStore[outLen] = (SINGLE_QUOTE_CHAR) as i8;
     outLen = outLen + 1;   // opening '
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte == SINGLE_QUOTE_CHAR) {
             outLen = putStr(buffer, outLen, "'\\''");
         } else {
-            putByte(buffer, outLen, byte);
+            bufferStore[outLen] = (byte) as i8;
             outLen = outLen + 1;
         }
     }
-    putByte(buffer, outLen, SINGLE_QUOTE_CHAR);
+    bufferStore[outLen] = (SINGLE_QUOTE_CHAR) as i8;
     outLen = outLen + 1;   // closing '
 
-    let result : string = stringFromBytes(buffer as ptr, outLen);
+    let result : string = stringFromBytes(bufferStore as ptr, outLen);
     return result;
 }
 
@@ -283,21 +283,21 @@ fn shellQuoteWindows(s : string) : string {
     let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = 0;
-    putByte(buffer, outLen, DOUBLE_QUOTE_CHAR);
+    bufferStore[outLen] = (DOUBLE_QUOTE_CHAR) as i8;
     outLen = outLen + 1;   // opening "
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte == DOUBLE_QUOTE_CHAR) {
             outLen = putStr(buffer, outLen, "\"\"");
         } else {
-            putByte(buffer, outLen, byte);
+            bufferStore[outLen] = (byte) as i8;
             outLen = outLen + 1;
         }
     }
-    putByte(buffer, outLen, DOUBLE_QUOTE_CHAR);
+    bufferStore[outLen] = (DOUBLE_QUOTE_CHAR) as i8;
     outLen = outLen + 1;   // closing "
 
-    let result : string = stringFromBytes(buffer as ptr, outLen);
+    let result : string = stringFromBytes(bufferStore as ptr, outLen);
     return result;
 }
 
@@ -315,16 +315,15 @@ fn sqlEscapeLiteral(s : string) : string {
     if (srcLen == 0) { return ""; }
 
     // Worst case is every byte being `'` → `''` (2 bytes).
-    let bufferStore : i8[] = malloc<i8>(srcLen * 2);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i8[] = malloc<i8>(srcLen * 2);
 
     let outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
-        putByte(buffer, outLen, byte);
+        buffer[outLen] = (byte) as i8;
         outLen = outLen + 1;
         if (byte == SINGLE_QUOTE_CHAR) {
-            putByte(buffer, outLen, SINGLE_QUOTE_CHAR);
+            buffer[outLen] = (SINGLE_QUOTE_CHAR) as i8;
             outLen = outLen + 1;
         }
     }

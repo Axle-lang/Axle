@@ -13,7 +13,7 @@
  */
 
 use std::ffi::libc::cstr::strlen;   // byte length of a `string`
-use std::core::bytes::{putByte, getByte, utf8Valid};
+use std::core::bytes::utf8Valid;
 use std::core::ascii::{hexVal, hexLower, isWhitespace};
 use std::text::stringFromBytes;   // owned `string` from a raw byte buffer
 use std::lang::ParseException;
@@ -86,13 +86,12 @@ fn hexEncode(s : string) : string {
     let srcLen : i64 = strlen(s);
     if (srcLen == 0) { return ""; }
 
-    let bufferStore : i8[] = malloc<i8>(srcLen * 2);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i8[] = malloc<i8>(srcLen * 2);
 
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
-        putByte(buffer, pos * 2,     hexLower((byte >> 4) & 0x0F));
-        putByte(buffer, pos * 2 + 1, hexLower(byte & 0x0F));
+        buffer[pos * 2] = (hexLower((byte >> 4) & 0x0F)) as i8;
+        buffer[pos * 2 + 1] = (hexLower(byte & 0x0F)) as i8;
     }
 
     let result : string = stringFromBytes(buffer as ptr, srcLen * 2);
@@ -120,7 +119,7 @@ fn hexDecode(s : string) : string throws ParseException {
             throw ParseException("hexDecode: invalid hex digit");
         }
 
-        putByte(buffer, outLen, (high << 4) | low);
+        bufferStore[outLen] = ((high << 4) | low) as i8;
         outLen = outLen + 1;
         pos = pos + 2;
     }
@@ -150,8 +149,7 @@ fn __b64Encode(s : string, urlSafe : boolean) : string {
     // enough; the URL-safe (unpadded) form simply writes fewer tail
     // characters.
     let cap : i64 = ((srcLen + 2) / 3) * 4;
-    let bufferStore : i8[] = malloc<i8>(cap);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i8[] = malloc<i8>(cap);
 
     const SIX_BIT_MASK : i32 = 0x3F;   // low 6 bits of a base64 symbol
 
@@ -161,10 +159,10 @@ fn __b64Encode(s : string, urlSafe : boolean) : string {
         let byte0 : i32 = s.byteAt(pos) & 0xFF;
         let byte1 : i32 = s.byteAt(pos + 1) & 0xFF;
         let byte2 : i32 = s.byteAt(pos + 2) & 0xFF;
-        putByte(buffer, outLen,     __b64Char((byte0 >> 2) & SIX_BIT_MASK, urlSafe));
-        putByte(buffer, outLen + 1, __b64Char(((byte0 << 4) | (byte1 >> 4)) & SIX_BIT_MASK, urlSafe));
-        putByte(buffer, outLen + 2, __b64Char(((byte1 << 2) | (byte2 >> 6)) & SIX_BIT_MASK, urlSafe));
-        putByte(buffer, outLen + 3, __b64Char(byte2 & SIX_BIT_MASK, urlSafe));
+        buffer[outLen] = (__b64Char((byte0 >> 2) & SIX_BIT_MASK, urlSafe)) as i8;
+        buffer[outLen + 1] = (__b64Char(((byte0 << 4) | (byte1 >> 4)) & SIX_BIT_MASK, urlSafe)) as i8;
+        buffer[outLen + 2] = (__b64Char(((byte1 << 2) | (byte2 >> 6)) & SIX_BIT_MASK, urlSafe)) as i8;
+        buffer[outLen + 3] = (__b64Char(byte2 & SIX_BIT_MASK, urlSafe)) as i8;
         outLen = outLen + 4;
         pos = pos + 3;
     }
@@ -172,25 +170,25 @@ fn __b64Encode(s : string, urlSafe : boolean) : string {
     let remaining : i64 = srcLen - pos;
     if (remaining == 1) {                      // 1 byte → 2 chars (+ "==")
         let byte0 : i32 = s.byteAt(pos) & 0xFF;
-        putByte(buffer, outLen,     __b64Char((byte0 >> 2) & SIX_BIT_MASK, urlSafe));
-        putByte(buffer, outLen + 1, __b64Char((byte0 << 4) & SIX_BIT_MASK, urlSafe));
+        buffer[outLen] = (__b64Char((byte0 >> 2) & SIX_BIT_MASK, urlSafe)) as i8;
+        buffer[outLen + 1] = (__b64Char((byte0 << 4) & SIX_BIT_MASK, urlSafe)) as i8;
         outLen = outLen + 2;
 
         if (!urlSafe) {
-            putByte(buffer, outLen,     PADDING_CHAR);   // '='
-            putByte(buffer, outLen + 1, PADDING_CHAR);   // '='
+            buffer[outLen] = (PADDING_CHAR) as i8;   // '='
+            buffer[outLen + 1] = (PADDING_CHAR) as i8;   // '='
             outLen = outLen + 2;
         }
     } else if (remaining == 2) {               // 2 bytes → 3 chars (+ "=")
         let byte0 : i32 = s.byteAt(pos) & 0xFF;
         let byte1 : i32 = s.byteAt(pos + 1) & 0xFF;
-        putByte(buffer, outLen,     __b64Char((byte0 >> 2) & SIX_BIT_MASK, urlSafe));
-        putByte(buffer, outLen + 1, __b64Char(((byte0 << 4) | (byte1 >> 4)) & SIX_BIT_MASK, urlSafe));
-        putByte(buffer, outLen + 2, __b64Char((byte1 << 2) & SIX_BIT_MASK, urlSafe));
+        buffer[outLen] = (__b64Char((byte0 >> 2) & SIX_BIT_MASK, urlSafe)) as i8;
+        buffer[outLen + 1] = (__b64Char(((byte0 << 4) | (byte1 >> 4)) & SIX_BIT_MASK, urlSafe)) as i8;
+        buffer[outLen + 2] = (__b64Char((byte1 << 2) & SIX_BIT_MASK, urlSafe)) as i8;
         outLen = outLen + 3;
 
         if (!urlSafe) {
-            putByte(buffer, outLen, PADDING_CHAR);       // '='
+            buffer[outLen] = (PADDING_CHAR) as i8;       // '='
             outLen = outLen + 1;
         }
     }
@@ -212,8 +210,7 @@ fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
 
     // Phase 1 — collect the 6-bit symbol values, skipping ASCII
     // whitespace and `=` padding. `srcLen` bounds the kept-symbol count.
-    let symbolsStore : i8[] = malloc<i8>(srcLen);
-    let symbols : i64 = (symbolsStore as ptr) as i64;
+    let symbols : i8[] = malloc<i8>(srcLen);
 
     const BYTE_MASK : i32 = 0xFF;   // low 8 bits of a reconstructed byte
 
@@ -226,7 +223,7 @@ fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
             if (symbol < 0) {
                 throw ParseException("base64Decode: invalid character");
             }
-            putByte(symbols, symbolCount, symbol);
+            symbols[symbolCount] = (symbol) as i8;
             symbolCount = symbolCount + 1;
         }
     }
@@ -239,13 +236,13 @@ fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
     let outLen : i64 = 0;
     let symbolPos : i64 = 0;
     while (symbolPos + 4 <= symbolCount) {
-        let sym0 : i32 = getByte(symbols, symbolPos);
-        let sym1 : i32 = getByte(symbols, symbolPos + 1);
-        let sym2 : i32 = getByte(symbols, symbolPos + 2);
-        let sym3 : i32 = getByte(symbols, symbolPos + 3);
-        putByte(buffer, outLen,     ((sym0 << 2) | (sym1 >> 4)) & BYTE_MASK);
-        putByte(buffer, outLen + 1, ((sym1 << 4) | (sym2 >> 2)) & BYTE_MASK);
-        putByte(buffer, outLen + 2, ((sym2 << 6) | sym3) & BYTE_MASK);
+        let sym0 : i32 = (symbols[symbolPos] as i32 & 0xFF);
+        let sym1 : i32 = (symbols[symbolPos + 1] as i32 & 0xFF);
+        let sym2 : i32 = (symbols[symbolPos + 2] as i32 & 0xFF);
+        let sym3 : i32 = (symbols[symbolPos + 3] as i32 & 0xFF);
+        bufferStore[outLen] = (((sym0 << 2) | (sym1 >> 4)) & BYTE_MASK) as i8;
+        bufferStore[outLen + 1] = (((sym1 << 4) | (sym2 >> 2)) & BYTE_MASK) as i8;
+        bufferStore[outLen + 2] = (((sym2 << 6) | sym3) & BYTE_MASK) as i8;
         outLen = outLen + 3;
         symbolPos = symbolPos + 4;
     }
@@ -254,16 +251,16 @@ fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
     if (remaining == 1) {
         throw ParseException("base64Decode: dangling symbol");
     } else if (remaining == 2) {
-        let sym0 : i32 = getByte(symbols, symbolPos);
-        let sym1 : i32 = getByte(symbols, symbolPos + 1);
-        putByte(buffer, outLen, ((sym0 << 2) | (sym1 >> 4)) & BYTE_MASK);
+        let sym0 : i32 = (symbols[symbolPos] as i32 & 0xFF);
+        let sym1 : i32 = (symbols[symbolPos + 1] as i32 & 0xFF);
+        bufferStore[outLen] = (((sym0 << 2) | (sym1 >> 4)) & BYTE_MASK) as i8;
         outLen = outLen + 1;
     } else if (remaining == 3) {
-        let sym0 : i32 = getByte(symbols, symbolPos);
-        let sym1 : i32 = getByte(symbols, symbolPos + 1);
-        let sym2 : i32 = getByte(symbols, symbolPos + 2);
-        putByte(buffer, outLen,     ((sym0 << 2) | (sym1 >> 4)) & BYTE_MASK);
-        putByte(buffer, outLen + 1, ((sym1 << 4) | (sym2 >> 2)) & BYTE_MASK);
+        let sym0 : i32 = (symbols[symbolPos] as i32 & 0xFF);
+        let sym1 : i32 = (symbols[symbolPos + 1] as i32 & 0xFF);
+        let sym2 : i32 = (symbols[symbolPos + 2] as i32 & 0xFF);
+        bufferStore[outLen] = (((sym0 << 2) | (sym1 >> 4)) & BYTE_MASK) as i8;
+        bufferStore[outLen + 1] = (((sym1 << 4) | (sym2 >> 2)) & BYTE_MASK) as i8;
         outLen = outLen + 2;
     }
 

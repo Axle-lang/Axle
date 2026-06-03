@@ -90,7 +90,7 @@ fn jsonEscapeString(s : string) : string {
     let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = __escapeInto(buffer, 0, s);
-    let result : string = stringFromBytes(buffer as ptr, outLen);
+    let result : string = stringFromBytes(bufferStore as ptr, outLen);
     return result;
 }
 
@@ -107,13 +107,13 @@ fn jsonQuoteString(s : string) : string {
     let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = 0;
-    putByte(buffer, outLen, QUOTE_CHAR);
+    bufferStore[outLen] = (QUOTE_CHAR) as i8;
     outLen = outLen + 1;   // opening "
     outLen = __escapeInto(buffer, outLen, s);
-    putByte(buffer, outLen, QUOTE_CHAR);
+    bufferStore[outLen] = (QUOTE_CHAR) as i8;
     outLen = outLen + 1;   // closing "
 
-    let result : string = stringFromBytes(buffer as ptr, outLen);
+    let result : string = stringFromBytes(bufferStore as ptr, outLen);
     return result;
 }
 
