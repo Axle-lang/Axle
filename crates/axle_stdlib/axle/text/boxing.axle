@@ -112,25 +112,34 @@ fn __formatOctal(value : i64, groups : i32) : string {
  * `I32` caller can range-check the wide result before narrowing.
  */
 fn __parseRadix(s : string, base : i32) : i64 throws ParseException {
+    const MINUS_CHAR    : i32 = 45;   // '-'
+    const PLUS_CHAR     : i32 = 43;   // '+'
+    const ZERO_CHAR     : i32 = 48;   // '0'
+    const NINE_CHAR     : i32 = 57;   // '9'
+    const LOWER_A_CHAR  : i32 = 97;   // 'a'
+    const LOWER_Z_CHAR  : i32 = 122;  // 'z'
+    const CASE_FOLD_BIT : i32 = 32;   // OR sets the ASCII lowercase bit
+    const BYTE_MASK     : i32 = 0xFF;
+
     if (base < 2 || base > 36) { throw ParseException("radix base out of [2, 36]"); }
     let len : i64 = strlen(s);
     if (len == 0) { throw ParseException("empty string"); }
 
     let i : i64 = 0;
     let neg : boolean = false;
-    let first : i32 = s.byteAt(0) & 255;
-    if (first == 45) { neg = true; i = 1; }   // '-'
-    if (first == 43) { i = 1; }               // '+'
+    let first : i32 = s.byteAt(0) & BYTE_MASK;
+    if (first == MINUS_CHAR) { neg = true; i = 1; }
+    if (first == PLUS_CHAR) { i = 1; }
     if (i >= len) { throw ParseException("no digits after sign"); }
 
     let acc : i64 = 0;
     while (i < len) {
-        let c : i32 = s.byteAt(i) & 255;
+        let c : i32 = s.byteAt(i) & BYTE_MASK;
         let d : i32 = 0 - 1;
-        if (c >= 48 && c <= 57) { d = c - 48; }   // '0'..'9'
+        if (c >= ZERO_CHAR && c <= NINE_CHAR) { d = c - ZERO_CHAR; }   // '0'..'9'
         else {
-            let lc : i32 = c | 32;                // ASCII case fold
-            if (lc >= 97 && lc <= 122) { d = (lc - 97) + 10; }   // 'a'..'z'
+            let lc : i32 = c | CASE_FOLD_BIT;                          // ASCII case fold
+            if (lc >= LOWER_A_CHAR && lc <= LOWER_Z_CHAR) { d = (lc - LOWER_A_CHAR) + 10; }   // 'a'..'z'
         }
         if (d < 0 || d >= base) { throw ParseException("invalid digit for radix"); }
         acc = (acc * (base as i64)) + (d as i64);
@@ -181,17 +190,17 @@ class I32 {
 
     /** Binary text of `v`'s unsigned 32-bit interpretation (no `0b`). */
     fn bin(v : i32) : string {
-        return __formatBinary((v as i64) & 4294967295, 32);
+        return __formatBinary((v as i64) & 0xFFFFFFFF, 32);
     }
 
     /** Lowercase hex text of `v`'s unsigned 32-bit interpretation. */
     fn hex(v : i32) : string {
-        return __formatHex((v as i64) & 4294967295, 8);
+        return __formatHex((v as i64) & 0xFFFFFFFF, 8);
     }
 
     /** Octal text of `v`'s unsigned 32-bit interpretation. */
     fn oct(v : i32) : string {
-        return __formatOctal((v as i64) & 4294967295, 11);
+        return __formatOctal((v as i64) & 0xFFFFFFFF, 11);
     }
 
     /** Smallest representable `i32` (`i32::MIN`). */

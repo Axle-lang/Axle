@@ -241,9 +241,11 @@ class ByteArrayOutputStream implements Closeable {
     cap  : i64,
 
     constructor() {
-        this.data = malloc<i8>(16);
+        const INITIAL_CAPACITY : i64 = 16;
+
+        this.data = malloc<i8>(INITIAL_CAPACITY);
         this.len = 0;
-        this.cap = 16;
+        this.cap = INITIAL_CAPACITY;
     }
 
     /**
@@ -251,16 +253,24 @@ class ByteArrayOutputStream implements Closeable {
      * buffer is a fresh `i8[]`; reassigning `this.data` frees the old.
      */
     fn _reserve(extra : i64) : void {
+        const MIN_CAPACITY : i64 = 16;
+        const GROWTH_FACTOR : i64 = 2;
+
         let need : i64 = this.len + extra;
         if (need <= this.cap) { return; }
-        let newcap : i64 = this.cap;
-        if (newcap < 16) { newcap = 16; }
-        while (newcap < need) { newcap = newcap * 2; }
-        let bigger : i8[] = malloc<i8>(newcap);
+
+        let newCap : i64 = this.cap;
+        if (newCap < MIN_CAPACITY) { newCap = MIN_CAPACITY; }
+        while (newCap < need) { newCap = newCap * GROWTH_FACTOR; }
+
+        let bigger : i8[] = malloc<i8>(newCap);
         let i : i64 = 0;
-        while (i < this.len) { bigger[i] = this.data[i]; i = i + 1; }
+        while (i < this.len) {
+            bigger[i] = this.data[i];
+            i = i + 1;
+        }
         this.data = bigger;
-        this.cap = newcap;
+        this.cap = newCap;
     }
 
     /**
@@ -281,7 +291,10 @@ class ByteArrayOutputStream implements Closeable {
         // local (which can) for the one materialisation.
         let out : i8[] = malloc<i8>(this.len + 1);
         let i : i64 = 0;
-        while (i < this.len) { out[i] = this.data[i]; i = i + 1; }
+        while (i < this.len) {
+            out[i] = this.data[i];
+            i = i + 1;
+        }
         return stringFromBytes(out as ptr, this.len);
     }
 

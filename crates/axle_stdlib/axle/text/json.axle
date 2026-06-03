@@ -53,7 +53,7 @@ fn __escapeInto(buffer : i64, offset : i64, s : string) : i64 {
     let srcLen : i64 = strlen(s);
     let outLen : i64 = offset;
     for (pos of (0 as i64)..srcLen) {
-        let byte : i32 = s.byteAt(pos) & 255;
+        let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte == QUOTE_CHAR)          { outLen = putStr(buffer, outLen, "\\\""); }
         else if (byte == BACKSLASH_CHAR) { outLen = putStr(buffer, outLen, "\\\\"); }
         else if (byte == NEWLINE_CHAR)   { outLen = putStr(buffer, outLen, "\\n"); }
@@ -66,8 +66,8 @@ fn __escapeInto(buffer : i64, offset : i64, s : string) : i64 {
             putByte(buffer, outLen + 1, U_LETTER_CHAR);
             putByte(buffer, outLen + 2, ZERO_CHAR);
             putByte(buffer, outLen + 3, ZERO_CHAR);
-            putByte(buffer, outLen + 4, hexLower((byte >> 4) & 15));
-            putByte(buffer, outLen + 5, hexLower(byte & 15));
+            putByte(buffer, outLen + 4, hexLower((byte >> 4) & 0x0F));
+            putByte(buffer, outLen + 5, hexLower(byte & 0x0F));
             outLen = outLen + 6;
         } else {
             putByte(buffer, outLen, byte);

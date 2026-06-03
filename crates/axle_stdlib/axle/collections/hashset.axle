@@ -31,36 +31,49 @@ class HashSet<T> {
     tombstones : i64,
 
     constructor() {
-        this.cap = 16;
-        this.mask = 15;
+        let INITIAL_CAP  : i64 = 16;
+        let INITIAL_MASK : i64 = 15;
+        let MIRROR_WIDTH : i64 = 16;
+        let CTRL_EMPTY   : i8  = -128 as i8;
+
+        this.cap = INITIAL_CAP;
+        this.mask = INITIAL_MASK;
         this.len = 0;
         this.tombstones = 0;
-        this.meta = malloc<i8>(32);
-        this.keys = malloc<T>(16);
-        let empty : i8 = -128 as i8;
+        this.meta = malloc<i8>(INITIAL_CAP + MIRROR_WIDTH);
+        this.keys = malloc<T>(INITIAL_CAP);
+
         let i : i64 = 0;
-        while (i < 32) {
-            this.meta[i] = empty;
+        let metaLen : i64 = INITIAL_CAP + MIRROR_WIDTH;
+        while (i < metaLen) {
+            this.meta[i] = CTRL_EMPTY;
             i = i + 1;
         }
     }
 
+    /// Number of live elements held in the set.
     fn size() : i32 {
         return this.len as i32;
     }
 
+    /// `true` when the set holds no live elements.
     fn isEmpty() : boolean {
         return this.len == 0;
     }
 
+    /// Reset every control byte to empty and zero the live / tombstone
+    /// counters, keeping the current capacity.
     fn clear() : void {
-        let empty : i8 = -128 as i8;
+        let MIRROR_WIDTH : i64 = 16;
+        let CTRL_EMPTY   : i8  = -128 as i8;
+
         let i : i64 = 0;
-        let metaLen : i64 = this.cap + 16;
+        let metaLen : i64 = this.cap + MIRROR_WIDTH;
         while (i < metaLen) {
-            this.meta[i] = empty;
+            this.meta[i] = CTRL_EMPTY;
             i = i + 1;
         }
+
         this.len = 0;
         this.tombstones = 0;
     }
@@ -73,19 +86,32 @@ class HashSet<T> {
      * reclaiming a tombstone slot when one is chosen).
      */
     fn add(value : T) : boolean {
-        if (((this.len + this.tombstones) * 8) >= (this.cap * 7)) {
+        let H2_MASK      : i64 = 0x7F;
+        let H2_SHIFT     : i64 = 7;
+        let GROUP_WIDTH  : i64 = 16;
+        let MIRROR_WIDTH : i64 = 16;
+        let CTRL_EMPTY   : i8  = -128 as i8;
+        let CTRL_EMPTY_I : i32 = -128;
+
+        let LOAD_NUM : i64 = 7;
+        let LOAD_DEN : i64 = 8;
+        if (((this.len + this.tombstones) * LOAD_DEN) >= (this.cap * LOAD_NUM)) {
             this.rehashInto(this.cap * 2);
         }
+
         let h : i64 = hash_key(value);
-        let h2Bits : i32 = (h & 127) as i32;
+        let h2Bits : i32 = (h & H2_MASK) as i32;
         let h2 : i8 = h2Bits as i8;
-        let h1 : i64 = h >> 7;
+        let h1 : i64 = h >> H2_SHIFT;
         let pos : i64 = h1 & this.mask;
+
         let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
-        let claimed : i64 = 0 - 1;
+        let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
+        let claimedSlot : i64 = 0 - 1;
+
         while (true) {
             let group : i8x16 = i8x16.load(this.meta, pos);
+
             let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
             while (matchMask != 0) {
@@ -96,30 +122,33 @@ class HashSet<T> {
                 }
                 matchMask = matchMask & (matchMask - 1);
             }
-            if (claimed < 0) {
+
+            if (claimedSlot < 0) {
                 let holeMask : i32 = i8x16.movemask(group);
                 if (holeMask != 0) {
                     let lane : i64 = (cttz_i32(holeMask)) as i64;
-                    claimed = (pos + lane) & this.mask;
+                    claimedSlot = (pos + lane) & this.mask;
                 }
             }
+
             let emptyMask : i32 =
                 i8x16.movemask(i8x16.eq(group, emptyNeedle));
             if (emptyMask != 0) {
-                let slot : i64 = claimed;
+                let slot : i64 = claimedSlot;
                 let prior : i8 = this.meta[slot];
-                if ((prior as i32) != -128) {
+                if ((prior as i32) != CTRL_EMPTY_I) {
                     this.tombstones = this.tombstones - 1;
                 }
                 this.meta[slot] = h2;
-                if (slot < 16) {
+                if (slot < MIRROR_WIDTH) {
                     this.meta[slot + this.cap] = h2;
                 }
                 this.keys[slot] = value;
                 this.len = this.len + 1;
                 return true;
             }
-            pos = (pos + 16) & this.mask;
+
+            pos = (pos + GROUP_WIDTH) & this.mask;
         }
     }
 
@@ -128,11 +157,19 @@ class HashSet<T> {
      * skips the tombstone bookkeeping and the load-factor check.
      */
     fn insertRaw(value : T, h : i64) : void {
-        let h2Bits : i32 = (h & 127) as i32;
+        let H2_MASK      : i64 = 0x7F;
+        let H2_SHIFT     : i64 = 7;
+        let GROUP_WIDTH  : i64 = 16;
+        let MIRROR_WIDTH : i64 = 16;
+        let CTRL_EMPTY   : i8  = -128 as i8;
+
+        let h2Bits : i32 = (h & H2_MASK) as i32;
         let h2 : i8 = h2Bits as i8;
-        let h1 : i64 = h >> 7;
+        let h1 : i64 = h >> H2_SHIFT;
         let pos : i64 = h1 & this.mask;
-        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
+
+        let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
+
         while (true) {
             let group : i8x16 = i8x16.load(this.meta, pos);
             let emptyMask : i32 =
@@ -141,34 +178,42 @@ class HashSet<T> {
                 let lane : i64 = (cttz_i32(emptyMask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 this.meta[slot] = h2;
-                if (slot < 16) {
+                if (slot < MIRROR_WIDTH) {
                     this.meta[slot + this.cap] = h2;
                 }
                 this.keys[slot] = value;
                 this.len = this.len + 1;
                 return;
             }
-            pos = (pos + 16) & this.mask;
+
+            pos = (pos + GROUP_WIDTH) & this.mask;
         }
     }
 
+    /// Allocate a fresh table of `newCap` slots and re-insert every
+    /// live element, dropping tombstones in the process.
     fn rehashInto(newCap : i64) : void {
+        let MIRROR_WIDTH : i64 = 16;
+        let CTRL_EMPTY   : i8  = -128 as i8;
+
         let oldCap  : i64  = this.cap;
         let oldMeta : i8[] = this.meta;
         let oldKeys : T[]  = this.keys;
+
         this.cap = newCap;
         this.mask = newCap - 1;
         this.len = 0;
         this.tombstones = 0;
-        this.meta = malloc<i8>(newCap + 16);
+        this.meta = malloc<i8>(newCap + MIRROR_WIDTH);
         this.keys = malloc<T>(newCap);
-        let empty : i8 = -128 as i8;
+
         let i : i64 = 0;
-        let metaLen : i64 = newCap + 16;
+        let metaLen : i64 = newCap + MIRROR_WIDTH;
         while (i < metaLen) {
-            this.meta[i] = empty;
+            this.meta[i] = CTRL_EMPTY;
             i = i + 1;
         }
+
         let oldSlot : i64 = 0;
         while (oldSlot < oldCap) {
             let metaByte : i8 = oldMeta[oldSlot];
@@ -190,16 +235,24 @@ class HashSet<T> {
      * cannot continue past it), walking tombstones along the way.
      */
     fn contains(value : T) : boolean {
+        let H2_MASK     : i64 = 0x7F;
+        let H2_SHIFT    : i64 = 7;
+        let GROUP_WIDTH : i64 = 16;
+        let CTRL_EMPTY  : i8  = -128 as i8;
+
         let h : i64 = hash_key(value);
-        let h2Bits : i32 = (h & 127) as i32;
+        let h2Bits : i32 = (h & H2_MASK) as i32;
         let h2 : i8 = h2Bits as i8;
-        let h1 : i64 = h >> 7;
+        let h1 : i64 = h >> H2_SHIFT;
         let pos : i64 = h1 & this.mask;
+
         let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
+        let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
         let probed : i64 = 0;
+
         while (probed < this.cap) {
             let group : i8x16 = i8x16.load(this.meta, pos);
+
             let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
             while (matchMask != 0) {
@@ -210,14 +263,17 @@ class HashSet<T> {
                 }
                 matchMask = matchMask & (matchMask - 1);
             }
+
             let emptyMask : i32 =
                 i8x16.movemask(i8x16.eq(group, emptyNeedle));
             if (emptyMask != 0) {
                 return false;
             }
-            pos = (pos + 16) & this.mask;
-            probed = probed + 16;
+
+            pos = (pos + GROUP_WIDTH) & this.mask;
+            probed = probed + GROUP_WIDTH;
         }
+
         return false;
     }
 
@@ -228,26 +284,35 @@ class HashSet<T> {
      * an element was removed.
      */
     fn remove(value : T) : boolean {
+        let H2_MASK      : i64 = 0x7F;
+        let H2_SHIFT     : i64 = 7;
+        let GROUP_WIDTH  : i64 = 16;
+        let MIRROR_WIDTH : i64 = 16;
+        let CTRL_EMPTY   : i8  = -128 as i8;
+        let CTRL_TOMB    : i8  = -2 as i8;
+
         let h : i64 = hash_key(value);
-        let h2Bits : i32 = (h & 127) as i32;
+        let h2Bits : i32 = (h & H2_MASK) as i32;
         let h2 : i8 = h2Bits as i8;
-        let h1 : i64 = h >> 7;
+        let h1 : i64 = h >> H2_SHIFT;
         let pos : i64 = h1 & this.mask;
+
         let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
+        let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
         let probed : i64 = 0;
+
         while (probed < this.cap) {
             let group : i8x16 = i8x16.load(this.meta, pos);
+
             let matchMask : i32 =
                 i8x16.movemask(i8x16.eq(group, needle));
             while (matchMask != 0) {
                 let lane : i64 = (cttz_i32(matchMask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == value) {
-                    let tomb : i8 = -2 as i8;
-                    this.meta[slot] = tomb;
-                    if (slot < 16) {
-                        this.meta[slot + this.cap] = tomb;
+                    this.meta[slot] = CTRL_TOMB;
+                    if (slot < MIRROR_WIDTH) {
+                        this.meta[slot + this.cap] = CTRL_TOMB;
                     }
                     this.len = this.len - 1;
                     this.tombstones = this.tombstones + 1;
@@ -255,14 +320,17 @@ class HashSet<T> {
                 }
                 matchMask = matchMask & (matchMask - 1);
             }
+
             let emptyMask : i32 =
                 i8x16.movemask(i8x16.eq(group, emptyNeedle));
             if (emptyMask != 0) {
                 return false;
             }
-            pos = (pos + 16) & this.mask;
-            probed = probed + 16;
+
+            pos = (pos + GROUP_WIDTH) & this.mask;
+            probed = probed + GROUP_WIDTH;
         }
+
         return false;
     }
 }

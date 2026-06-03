@@ -76,7 +76,7 @@ fn __txtSubstr(s : string, start : i64, end : i64) : string {
     let buffer : i64 = (bufferStore as ptr) as i64;
 
     for (i of (0 as i64)..len) {
-        putByte(buffer, i, s.byteAt(start + i) & 255);
+        putByte(buffer, i, s.byteAt(start + i) & 0xFF);
     }
 
     let result : string = stringFromBytes(buffer as ptr, len);
@@ -90,7 +90,7 @@ fn __txtSubstr(s : string, start : i64, end : i64) : string {
 fn __charCountPrefix(s : string, byteEnd : i64) : i32 {
     let count : i32 = 0;
     for (pos of (0 as i64)..byteEnd) {
-        if ((s.byteAt(pos) & 192) != 128) { count = count + 1; }
+        if ((s.byteAt(pos) & 0xC0) != 0x80) { count = count + 1; }
     }
     return count;
 }
@@ -103,7 +103,7 @@ fn __charCountPrefix(s : string, byteEnd : i64) : i32 {
 fn __charByteIndex(s : string, srcLen : i64, charIdx : i32) : i64 {
     let seen : i32 = 0;
     for (pos of (0 as i64)..srcLen) {
-        if ((s.byteAt(pos) & 192) != 128) {   // character start
+        if ((s.byteAt(pos) & 0xC0) != 0x80) {   // character start
             if (seen == charIdx) { return pos; }
             seen = seen + 1;
         }
@@ -117,9 +117,9 @@ fn __charByteIndex(s : string, srcLen : i64, charIdx : i32) : i64 {
  * A stray continuation byte counts as width 1 to keep scans advancing.
  */
 fn __charWidth(lead : i32) : i64 {
-    if (lead >= 240) { return 4; }
-    if (lead >= 224) { return 3; }
-    if (lead >= 192) { return 2; }
+    if (lead >= 0xF0) { return 4; }
+    if (lead >= 0xE0) { return 3; }
+    if (lead >= 0xC0) { return 2; }
     return 1;
 }
 
@@ -128,21 +128,21 @@ fn __charWidth(lead : i32) : i64 {
  * `byteOffset` (assumed valid UTF-8).
  */
 fn __decodeCodepoint(s : string, byteOffset : i64) : i32 {
-    let lead : i32 = s.byteAt(byteOffset) & 255;
-    if (lead < 128) { return lead; }
-    if (lead < 224) {
-        let c1 : i32 = s.byteAt(byteOffset + 1) & 63;
-        return ((lead & 31) << 6) | c1;
+    let lead : i32 = s.byteAt(byteOffset) & 0xFF;
+    if (lead < 0x80) { return lead; }
+    if (lead < 0xE0) {
+        let c1 : i32 = s.byteAt(byteOffset + 1) & 0x3F;
+        return ((lead & 0x1F) << 6) | c1;
     }
-    if (lead < 240) {
-        let c1 : i32 = s.byteAt(byteOffset + 1) & 63;
-        let c2 : i32 = s.byteAt(byteOffset + 2) & 63;
-        return ((lead & 15) << 12) | (c1 << 6) | c2;
+    if (lead < 0xF0) {
+        let c1 : i32 = s.byteAt(byteOffset + 1) & 0x3F;
+        let c2 : i32 = s.byteAt(byteOffset + 2) & 0x3F;
+        return ((lead & 0x0F) << 12) | (c1 << 6) | c2;
     }
-    let c1 : i32 = s.byteAt(byteOffset + 1) & 63;
-    let c2 : i32 = s.byteAt(byteOffset + 2) & 63;
-    let c3 : i32 = s.byteAt(byteOffset + 3) & 63;
-    return ((lead & 7) << 18) | (c1 << 12) | (c2 << 6) | c3;
+    let c1 : i32 = s.byteAt(byteOffset + 1) & 0x3F;
+    let c2 : i32 = s.byteAt(byteOffset + 2) & 0x3F;
+    let c3 : i32 = s.byteAt(byteOffset + 3) & 0x3F;
+    return ((lead & 0x07) << 18) | (c1 << 12) | (c2 << 6) | c3;
 }
 
 /**
@@ -158,20 +158,20 @@ fn __txtPutUtf8(buffer : i64, offset : i64, codepoint : i32) : i64 {
         return offset + 1;
     }
     if (cp < 2048) {
-        putByte(buffer, offset,     192 | (cp >> 6));
-        putByte(buffer, offset + 1, 128 | (cp & 63));
+        putByte(buffer, offset,     0xC0 | (cp >> 6));
+        putByte(buffer, offset + 1, 0x80 | (cp & 0x3F));
         return offset + 2;
     }
     if (cp < 65536) {
-        putByte(buffer, offset,     224 | (cp >> 12));
-        putByte(buffer, offset + 1, 128 | ((cp >> 6) & 63));
-        putByte(buffer, offset + 2, 128 | (cp & 63));
+        putByte(buffer, offset,     0xE0 | (cp >> 12));
+        putByte(buffer, offset + 1, 0x80 | ((cp >> 6) & 0x3F));
+        putByte(buffer, offset + 2, 0x80 | (cp & 0x3F));
         return offset + 3;
     }
-    putByte(buffer, offset,     240 | (cp >> 18));
-    putByte(buffer, offset + 1, 128 | ((cp >> 12) & 63));
-    putByte(buffer, offset + 2, 128 | ((cp >> 6) & 63));
-    putByte(buffer, offset + 3, 128 | (cp & 63));
+    putByte(buffer, offset,     0xF0 | (cp >> 18));
+    putByte(buffer, offset + 1, 0x80 | ((cp >> 12) & 0x3F));
+    putByte(buffer, offset + 2, 0x80 | ((cp >> 6) & 0x3F));
+    putByte(buffer, offset + 3, 0x80 | (cp & 0x3F));
     return offset + 4;
 }
 
@@ -197,6 +197,9 @@ fn __byteIndexOf(s : string, sl : i64, sub : string, subl : i64, from : i64) : i
 fn __txtFormatDecimal(v : i64) : string {
     if (v == 0) { return "0"; }
 
+    const ZERO_DIGIT : i64 = 48;   // '0'
+    const MINUS_CHAR : i32 = 45;   // '-'
+
     // 24-byte stack scratch (held as i32 cells — `i8[N]` miscompiles —
     // byte-addressed through `putByte`); fits any i64 decimal + sign.
     let scratch : i32[6] = i32[6];
@@ -207,12 +210,12 @@ fn __txtFormatDecimal(v : i64) : string {
     while (remaining != 0) {
         let digit : i64 = remaining % 10;
         if (digit < 0) { digit = 0 - digit; }
-        putByte(buffer, pos, (48 + digit) as i32);
+        putByte(buffer, pos, (ZERO_DIGIT + digit) as i32);
         pos = pos + 1;
         remaining = remaining / 10;
     }
     if (v < 0) {
-        putByte(buffer, pos, 45);
+        putByte(buffer, pos, MINUS_CHAR);
         pos = pos + 1;
     }
 
@@ -354,11 +357,11 @@ fn __stringReplace(s : string, from : string, to : string) : string {
 
         let pos : i64 = 0;
         while (pos < sl) {
-            let width : i64 = __charWidth(s.byteAt(pos) & 255);
+            let width : i64 = __charWidth(s.byteAt(pos) & 0xFF);
             if (width > sl - pos) { width = sl - pos; }
 
             for (w of (0 as i64)..width) {
-                putByte(buffer, out, s.byteAt(pos + w) & 255);
+                putByte(buffer, out, s.byteAt(pos + w) & 0xFF);
                 out = out + 1;
             }
             out = putStr(buffer, out, to);   // `to` after this character
@@ -395,7 +398,7 @@ fn __stringReplace(s : string, from : string, to : string) : string {
             out = putStr(buffer, out, to);
             pos = pos + fl;
         } else {
-            putByte(buffer, out, s.byteAt(pos) & 255);
+            putByte(buffer, out, s.byteAt(pos) & 0xFF);
             out = out + 1;
             pos = pos + 1;
         }
@@ -458,12 +461,12 @@ fn __stringReverse(s : string) : string {
     let src : i64 = 0;
     let dst : i64 = sl;
     while (src < sl) {
-        let width : i64 = __charWidth(s.byteAt(src) & 255);
+        let width : i64 = __charWidth(s.byteAt(src) & 0xFF);
         if (width > sl - src) { width = sl - src; }
         dst = dst - width;
         let w : i64 = 0;
         while (w < width) {
-            putByte(buffer, dst + w, s.byteAt(src + w) & 255);
+            putByte(buffer, dst + w, s.byteAt(src + w) & 0xFF);
             w = w + 1;
         }
         src = src + width;
@@ -540,7 +543,7 @@ fn __stringHashCode(s : string) : i32 {
     let srcLen : i64 = strlen(s);
     let pos : i64 = 0;
     while (pos < srcLen) {
-        let lead : i32 = s.byteAt(pos) & 255;
+        let lead : i32 = s.byteAt(pos) & 0xFF;
         let cp : i32 = __decodeCodepoint(s, pos);
         h = (((h as i64) * 31) + (cp as i64)) as i32;
         pos = pos + __charWidth(lead);
@@ -564,8 +567,8 @@ fn __stringEqualsIgnoreCase(a : string, b : string) : boolean {
     let la : i64 = strlen(a);
     if (la != strlen(b)) { return false; }
     for (i of (0 as i64)..la) {
-        let ca : i32 = toLowerAscii(a.byteAt(i) & 255);
-        let cb : i32 = toLowerAscii(b.byteAt(i) & 255);
+        let ca : i32 = toLowerAscii(a.byteAt(i) & 0xFF);
+        let cb : i32 = toLowerAscii(b.byteAt(i) & 0xFF);
         if (ca != cb) { return false; }
     }
     return true;
@@ -581,8 +584,8 @@ fn __stringCompare(a : string, b : string) : i32 {
     let min : i64 = la;
     if (lb < min) { min = lb; }
     for (i of (0 as i64)..min) {
-        let ca : i32 = a.byteAt(i) & 255;
-        let cb : i32 = b.byteAt(i) & 255;
+        let ca : i32 = a.byteAt(i) & 0xFF;
+        let cb : i32 = b.byteAt(i) & 0xFF;
         if (ca != cb) {
             if (ca < cb) { return -1; }
             return 1;
@@ -700,17 +703,17 @@ class StringBuilder {
         if (codepoint < 128) {
             this._pushByte(codepoint);
         } else if (codepoint < 2048) {
-            this._pushByte(192 | (codepoint >> 6));
-            this._pushByte(128 | (codepoint & 63));
+            this._pushByte(0xC0 | (codepoint >> 6));
+            this._pushByte(0x80 | (codepoint & 0x3F));
         } else if (codepoint < 65536) {
-            this._pushByte(224 | (codepoint >> 12));
-            this._pushByte(128 | ((codepoint >> 6) & 63));
-            this._pushByte(128 | (codepoint & 63));
+            this._pushByte(0xE0 | (codepoint >> 12));
+            this._pushByte(0x80 | ((codepoint >> 6) & 0x3F));
+            this._pushByte(0x80 | (codepoint & 0x3F));
         } else {
-            this._pushByte(240 | (codepoint >> 18));
-            this._pushByte(128 | ((codepoint >> 12) & 63));
-            this._pushByte(128 | ((codepoint >> 6) & 63));
-            this._pushByte(128 | (codepoint & 63));
+            this._pushByte(0xF0 | (codepoint >> 18));
+            this._pushByte(0x80 | ((codepoint >> 12) & 0x3F));
+            this._pushByte(0x80 | ((codepoint >> 6) & 0x3F));
+            this._pushByte(0x80 | (codepoint & 0x3F));
         }
         return this;
     }
@@ -740,13 +743,13 @@ class StringBuilder {
      * before storing, and `v` is divided toward zero.
      */
     fn _writeI64(v : i64) : void {
-        const ZERO_CHAR  : i64 = 48;   // '0'
+        const ZERO_DIGIT : i64 = 48;   // '0'
         const MINUS_CHAR : i8  = 45;   // '-'
 
         this._reserve(20);   // max 19 digits + sign
 
         if (v == 0) {
-            this.data[this.len] = ZERO_CHAR as i8;
+            this.data[this.len] = ZERO_DIGIT as i8;
             this.len = this.len + 1;
             return;
         }
@@ -757,7 +760,7 @@ class StringBuilder {
         while (remaining != 0) {
             let digit : i64 = remaining % 10;
             if (digit < 0) { digit = 0 - digit; }
-            this.data[pos] = (ZERO_CHAR + digit) as i8;
+            this.data[pos] = (ZERO_DIGIT + digit) as i8;
             pos = pos + 1;
             remaining = remaining / 10;
         }
@@ -795,7 +798,7 @@ class StringBuilder {
         let count : i32 = 0;
         for (i of (0 as i64)..this.len) {
             let byte : i32 = this.data[i] as i32;
-            if ((byte & 192) != 128) { count = count + 1; }
+            if ((byte & 0xC0) != 0x80) { count = count + 1; }
         }
         return count;
     }
@@ -833,11 +836,11 @@ class StringBuilder {
         let src : i64 = 0;
         let dst : i64 = this.len;
         while (src < this.len) {
-            let lead : i32 = (this.data[src] as i32) & 255;
+            let lead : i32 = (this.data[src] as i32) & 0xFF;
             let width : i64 = 1;
-            if (lead >= 240) { width = 4; }
-            else if (lead >= 224) { width = 3; }
-            else if (lead >= 192) { width = 2; }
+            if (lead >= 0xF0) { width = 4; }
+            else if (lead >= 0xE0) { width = 3; }
+            else if (lead >= 0xC0) { width = 2; }
             else { width = 1; }
             // Clamp a truncated trailing sequence to the bytes that
             // are actually present, so a malformed tail can't read

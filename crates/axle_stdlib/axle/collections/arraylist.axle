@@ -31,9 +31,10 @@ class ArrayList<T> {
     cap  : i64,
 
     constructor() {
-        this.cap = 8;
+        const INITIAL_CAPACITY : i64 = 8;
+        this.cap = INITIAL_CAPACITY;
         this.len = 0;
-        this.data = malloc<T>(8);
+        this.data = malloc<T>(INITIAL_CAPACITY);
     }
 
     fn size() : i32 {

@@ -51,37 +51,56 @@ class HashMap<K, V> {
     tombstones : i64,
 
     constructor() {
-        this.cap = 16;
-        this.mask = 15;
+        // 16 = GROUP_WIDTH, the initial slot capacity (one SIMD group).
+        let initialCap : i64 = 16;
+        // META_MIRROR = GROUP_WIDTH trailing mirror bytes appended to
+        // the meta array so a wrap-around SIMD load never overruns.
+        let metaMirror : i64 = 16;
+        // CTRL_EMPTY = 0x80 (-128 as i8): MSB-set sentinel for an
+        // empty slot. Splatting it across a fresh meta array marks
+        // every slot vacant.
+        let ctrlEmpty : i8 = -128 as i8;
+
+        this.cap = initialCap;
+        this.mask = initialCap - 1;
         this.len = 0;
         this.tombstones = 0;
-        this.meta = malloc<i8>(32);
-        this.keys = malloc<K>(16);
-        this.values = malloc<V>(16);
-        let empty : i8 = -128 as i8;
+
+        this.meta = malloc<i8>(initialCap + metaMirror);
+        this.keys = malloc<K>(initialCap);
+        this.values = malloc<V>(initialCap);
+
+        let metaLen : i64 = initialCap + metaMirror;
         let i : i64 = 0;
-        while (i < 32) {
-            this.meta[i] = empty;
+        while (i < metaLen) {
+            this.meta[i] = ctrlEmpty;
             i = i + 1;
         }
     }
 
+    /** Number of live entries currently stored. */
     fn size() : i32 {
         return this.len as i32;
     }
 
+    /** True when no live entries are stored. */
     fn isEmpty() : boolean {
         return this.len == 0;
     }
 
+    /** Reset every slot to empty and drop all entries and tombstones. */
     fn clear() : void {
-        let empty : i8 = -128 as i8;
+        // META_MIRROR trailing mirror bytes; CTRL_EMPTY = 0x80 sentinel.
+        let metaMirror : i64 = 16;
+        let ctrlEmpty : i8 = -128 as i8;
+
+        let metaLen : i64 = this.cap + metaMirror;
         let i : i64 = 0;
-        let metaLen : i64 = this.cap + 16;
         while (i < metaLen) {
-            this.meta[i] = empty;
+            this.meta[i] = ctrlEmpty;
             i = i + 1;
         }
+
         this.len = 0;
         this.tombstones = 0;
     }
@@ -92,19 +111,35 @@ class HashMap<K, V> {
      * (insert), reclaiming a tombstone slot when one is chosen.
      */
     fn put(key : K, value : V) : void {
-        if (((this.len + this.tombstones) * 8) >= (this.cap * 7)) {
+        // GROUP_WIDTH = 16-lane SIMD group; META_MIRROR matches it.
+        let groupWidth : i64 = 16;
+        let metaMirror : i64 = 16;
+        // H2_MASK = 0x7F: low 7 bits of the hash become the h2 tag.
+        let h2Mask : i64 = 0x7F;
+        // CTRL_EMPTY = 0x80; its i32 form is -128 for the meta compare.
+        let ctrlEmpty : i8 = -128 as i8;
+        let ctrlEmptyI32 : i32 = -128;
+
+        // Load factor 7/8: rehash once (len + tombstones) * 8 >= cap * 7.
+        let loadNum : i64 = 7;
+        let loadDen : i64 = 8;
+        if (((this.len + this.tombstones) * loadDen) >= (this.cap * loadNum)) {
             this.rehashInto(this.cap * 2);
         }
+
         let h : i64 = hash_key(key);
-        let h2Bits : i32 = (h & 127) as i32;
+        let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
+
         let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
+        let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
         let claimed : i64 = 0 - 1;
+
         while (true) {
             let group : i8x16 = i8x16.load(this.meta, pos);
+
             // Existing-key path: any lane matching h2 is a candidate;
             // walk them all, the real K equality settles ties.
             let matchMask : i32 =
@@ -118,6 +153,7 @@ class HashMap<K, V> {
                 }
                 matchMask = matchMask & (matchMask - 1);
             }
+
             // Remember the first hole crossed (empty OR tomb — both
             // have MSB set, one `movemask(group)` catches both with
             // a single `pmovmskb`). When the probe terminates on an
@@ -130,16 +166,18 @@ class HashMap<K, V> {
                     claimed = (pos + lane) & this.mask;
                 }
             }
+
             let emptyMask : i32 =
                 i8x16.movemask(i8x16.eq(group, emptyNeedle));
             if (emptyMask != 0) {
                 let slot : i64 = claimed;
                 let prior : i8 = this.meta[slot];
-                if ((prior as i32) != -128) {
+                if ((prior as i32) != ctrlEmptyI32) {
                     this.tombstones = this.tombstones - 1;
                 }
+
                 this.meta[slot] = h2;
-                if (slot < 16) {
+                if (slot < metaMirror) {
                     this.meta[slot + this.cap] = h2;
                 }
                 this.keys[slot] = key;
@@ -147,7 +185,8 @@ class HashMap<K, V> {
                 this.len = this.len + 1;
                 return;
             }
-            pos = (pos + 16) & this.mask;
+
+            pos = (pos + groupWidth) & this.mask;
         }
     }
 
@@ -157,11 +196,19 @@ class HashMap<K, V> {
      * and the load-factor check (rehash sized us to fit).
      */
     fn insertRaw(key : K, value : V, h : i64) : void {
-        let h2Bits : i32 = (h & 127) as i32;
+        // GROUP_WIDTH = 16; META_MIRROR = 16; H2_MASK = 0x7F.
+        let groupWidth : i64 = 16;
+        let metaMirror : i64 = 16;
+        let h2Mask : i64 = 0x7F;
+        // CTRL_EMPTY = 0x80 sentinel for an empty slot.
+        let ctrlEmpty : i8 = -128 as i8;
+
+        let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
-        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
+
+        let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
         while (true) {
             let group : i8x16 = i8x16.load(this.meta, pos);
             let emptyMask : i32 =
@@ -169,8 +216,9 @@ class HashMap<K, V> {
             if (emptyMask != 0) {
                 let lane : i64 = (cttz_i32(emptyMask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
+
                 this.meta[slot] = h2;
-                if (slot < 16) {
+                if (slot < metaMirror) {
                     this.meta[slot + this.cap] = h2;
                 }
                 this.keys[slot] = key;
@@ -178,29 +226,42 @@ class HashMap<K, V> {
                 this.len = this.len + 1;
                 return;
             }
-            pos = (pos + 16) & this.mask;
+
+            pos = (pos + groupWidth) & this.mask;
         }
     }
 
+    /**
+     * Grow into a fresh `newCap`-slot buffer and re-insert every live
+     * entry. Tombstones are dropped; the new meta array starts clean.
+     */
     fn rehashInto(newCap : i64) : void {
+        // META_MIRROR = GROUP_WIDTH trailing mirror bytes.
+        let metaMirror : i64 = 16;
+        // CTRL_EMPTY = 0x80 sentinel splatted across the fresh meta.
+        let ctrlEmpty : i8 = -128 as i8;
+
         let oldCap  : i64  = this.cap;
         let oldMeta : i8[] = this.meta;
         let oldKeys : K[]  = this.keys;
         let oldVals : V[]  = this.values;
+
         this.cap = newCap;
         this.mask = newCap - 1;
         this.len = 0;
         this.tombstones = 0;
-        this.meta = malloc<i8>(newCap + 16);
+
+        this.meta = malloc<i8>(newCap + metaMirror);
         this.keys = malloc<K>(newCap);
         this.values = malloc<V>(newCap);
-        let empty : i8 = -128 as i8;
+
+        let metaLen : i64 = newCap + metaMirror;
         let i : i64 = 0;
-        let metaLen : i64 = newCap + 16;
         while (i < metaLen) {
-            this.meta[i] = empty;
+            this.meta[i] = ctrlEmpty;
             i = i + 1;
         }
+
         let oldSlot : i64 = 0;
         while (oldSlot < oldCap) {
             let metaByte : i8 = oldMeta[oldSlot];
@@ -224,14 +285,21 @@ class HashMap<K, V> {
      * cannot continue past it), walking tombstones along the way.
      */
     fn containsKey(key : K) : boolean {
+        // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
+        let groupWidth : i64 = 16;
+        let h2Mask : i64 = 0x7F;
+        let ctrlEmpty : i8 = -128 as i8;
+
         let h : i64 = hash_key(key);
-        let h2Bits : i32 = (h & 127) as i32;
+        let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
+
         let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
+        let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
         let probed : i64 = 0;
+
         while (probed < this.cap) {
             let group : i8x16 = i8x16.load(this.meta, pos);
             let matchMask : i32 =
@@ -244,13 +312,15 @@ class HashMap<K, V> {
                 }
                 matchMask = matchMask & (matchMask - 1);
             }
+
             let emptyMask : i32 =
                 i8x16.movemask(i8x16.eq(group, emptyNeedle));
             if (emptyMask != 0) {
                 return false;
             }
-            pos = (pos + 16) & this.mask;
-            probed = probed + 16;
+
+            pos = (pos + groupWidth) & this.mask;
+            probed = probed + groupWidth;
         }
         return false;
     }
@@ -261,14 +331,21 @@ class HashMap<K, V> {
      * `getOrDefault` on hot paths to avoid the exception.
      */
     fn get(key : K) : V throws NoSuchElementException {
+        // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
+        let groupWidth : i64 = 16;
+        let h2Mask : i64 = 0x7F;
+        let ctrlEmpty : i8 = -128 as i8;
+
         let h : i64 = hash_key(key);
-        let h2Bits : i32 = (h & 127) as i32;
+        let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
+
         let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
+        let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
         let probed : i64 = 0;
+
         while (probed < this.cap) {
             let group : i8x16 = i8x16.load(this.meta, pos);
             let matchMask : i32 =
@@ -281,13 +358,15 @@ class HashMap<K, V> {
                 }
                 matchMask = matchMask & (matchMask - 1);
             }
+
             let emptyMask : i32 =
                 i8x16.movemask(i8x16.eq(group, emptyNeedle));
             if (emptyMask != 0) {
                 throw NoSuchElementException("key not found");
             }
-            pos = (pos + 16) & this.mask;
-            probed = probed + 16;
+
+            pos = (pos + groupWidth) & this.mask;
+            probed = probed + groupWidth;
         }
         throw NoSuchElementException("key not found");
     }
@@ -301,14 +380,21 @@ class HashMap<K, V> {
      * difference is the miss branch.
      */
     fn getOrDefault(key : K, defaultValue : V) : V {
+        // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
+        let groupWidth : i64 = 16;
+        let h2Mask : i64 = 0x7F;
+        let ctrlEmpty : i8 = -128 as i8;
+
         let h : i64 = hash_key(key);
-        let h2Bits : i32 = (h & 127) as i32;
+        let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
+
         let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
+        let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
         let probed : i64 = 0;
+
         while (probed < this.cap) {
             let group : i8x16 = i8x16.load(this.meta, pos);
             let matchMask : i32 =
@@ -321,13 +407,15 @@ class HashMap<K, V> {
                 }
                 matchMask = matchMask & (matchMask - 1);
             }
+
             let emptyMask : i32 =
                 i8x16.movemask(i8x16.eq(group, emptyNeedle));
             if (emptyMask != 0) {
                 return defaultValue;
             }
-            pos = (pos + 16) & this.mask;
-            probed = probed + 16;
+
+            pos = (pos + groupWidth) & this.mask;
+            probed = probed + groupWidth;
         }
         return defaultValue;
     }
@@ -338,14 +426,25 @@ class HashMap<K, V> {
      * tombstone counter feeds the rehash trigger.
      */
     fn remove(key : K) : boolean {
+        // GROUP_WIDTH = 16; META_MIRROR = 16; H2_MASK = 0x7F.
+        let groupWidth : i64 = 16;
+        let metaMirror : i64 = 16;
+        let h2Mask : i64 = 0x7F;
+        // CTRL_EMPTY = 0x80 (probe terminator); CTRL_TOMBSTONE = 0xFE
+        // (-2 as i8) marks a removed-but-walkable slot.
+        let ctrlEmpty : i8 = -128 as i8;
+        let ctrlTombstone : i8 = -2 as i8;
+
         let h : i64 = hash_key(key);
-        let h2Bits : i32 = (h & 127) as i32;
+        let h2Bits : i32 = (h & h2Mask) as i32;
         let h2 : i8 = h2Bits as i8;
         let h1 : i64 = h >> 7;
         let pos : i64 = h1 & this.mask;
+
         let needle : i8x16 = i8x16.splat(h2);
-        let emptyNeedle : i8x16 = i8x16.splat(-128 as i8);
+        let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
         let probed : i64 = 0;
+
         while (probed < this.cap) {
             let group : i8x16 = i8x16.load(this.meta, pos);
             let matchMask : i32 =
@@ -354,10 +453,9 @@ class HashMap<K, V> {
                 let lane : i64 = (cttz_i32(matchMask)) as i64;
                 let slot : i64 = (pos + lane) & this.mask;
                 if (this.keys[slot] == key) {
-                    let tomb : i8 = -2 as i8;
-                    this.meta[slot] = tomb;
-                    if (slot < 16) {
-                        this.meta[slot + this.cap] = tomb;
+                    this.meta[slot] = ctrlTombstone;
+                    if (slot < metaMirror) {
+                        this.meta[slot + this.cap] = ctrlTombstone;
                     }
                     this.len = this.len - 1;
                     this.tombstones = this.tombstones + 1;
@@ -365,13 +463,15 @@ class HashMap<K, V> {
                 }
                 matchMask = matchMask & (matchMask - 1);
             }
+
             let emptyMask : i32 =
                 i8x16.movemask(i8x16.eq(group, emptyNeedle));
             if (emptyMask != 0) {
                 return false;
             }
-            pos = (pos + 16) & this.mask;
-            probed = probed + 16;
+
+            pos = (pos + groupWidth) & this.mask;
+            probed = probed + groupWidth;
         }
         return false;
     }

@@ -50,8 +50,13 @@ fn requireNonNegative(value : i64, message : string) : void
 fn requireInRange(value : i64, min : i64, max : i64, message : string) : void
     throws IllegalArgumentException
 {
-    if (value < min) { throw IllegalArgumentException(message); }
-    if (value > max) { throw IllegalArgumentException(message); }
+    if (value < min) {
+        throw IllegalArgumentException(message);
+    }
+
+    if (value > max) {
+        throw IllegalArgumentException(message);
+    }
 }
 
 // ─── State invariants (IllegalStateException) ─────────────────

@@ -60,7 +60,7 @@ fn __substr(s : string, start : i64, end : i64) : string {
     let buffer : i64 = (bufferStore as ptr) as i64;
 
     for (i of (0 as i64)..len) {
-        putByte(buffer, i, s.byteAt(start + i) & 255);
+        putByte(buffer, i, s.byteAt(start + i) & 0xFF);
     }
 
     let result : string = stringFromBytes(buffer as ptr, len);
@@ -88,7 +88,7 @@ fn __pctEncode(s : string, plusForSpace : boolean) : string {
 
     let outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
-        let byte : i32 = s.byteAt(pos) & 255;
+        let byte : i32 = s.byteAt(pos) & 0xFF;
         if (__isUnreserved(byte)) {
             putByte(buffer, outLen, byte);
             outLen = outLen + 1;
@@ -97,8 +97,8 @@ fn __pctEncode(s : string, plusForSpace : boolean) : string {
             outLen = outLen + 1;
         } else {
             putByte(buffer, outLen,     PERCENT_CHAR);
-            putByte(buffer, outLen + 1, hexUpper((byte >> 4) & 15));
-            putByte(buffer, outLen + 2, hexUpper(byte & 15));
+            putByte(buffer, outLen + 1, hexUpper((byte >> 4) & 0x0F));
+            putByte(buffer, outLen + 2, hexUpper(byte & 0x0F));
             outLen = outLen + 3;
         }
     }
@@ -131,13 +131,13 @@ fn __pctDecode(s : string, plusIsSpace : boolean) : string throws ParseException
     // A `%HH` escape advances 3 bytes, a plain byte 1, so the step is
     // variable — this stays a `while`.
     while (pos < srcLen) {
-        let byte : i32 = s.byteAt(pos) & 255;
+        let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte == PERCENT_CHAR) {
             if (pos + 2 >= srcLen) {
                 throw ParseException("urlDecode: truncated escape");
             }
-            let hi : i32 = hexVal(s.byteAt(pos + 1) & 255);
-            let lo : i32 = hexVal(s.byteAt(pos + 2) & 255);
+            let hi : i32 = hexVal(s.byteAt(pos + 1) & 0xFF);
+            let lo : i32 = hexVal(s.byteAt(pos + 2) & 0xFF);
             if (hi < 0 || lo < 0) {
                 throw ParseException("urlDecode: invalid hex digit");
             }
@@ -184,7 +184,7 @@ fn __schemeColon(url : string, srcLen : i64) : i64 {
     let colon : i64 = findByte(url, 0, srcLen, COLON_CHAR);
     if (colon <= 0) { return -1; }                       // none, or empty head
     for (i of (0 as i64)..colon) {
-        if (!__isSchemeByte(url.byteAt(i) & 255)) { return -1; }
+        if (!__isSchemeByte(url.byteAt(i) & 0xFF)) { return -1; }
     }
     return colon;
 }
@@ -205,7 +205,7 @@ fn __hasAuthority(url : string, srcLen : i64, from : i64) : boolean {
     const SLASH_CHAR : i32 = 47;   // '/'
 
     if (from + 1 >= srcLen) { return false; }
-    return (url.byteAt(from) & 255) == SLASH_CHAR && (url.byteAt(from + 1) & 255) == SLASH_CHAR;
+    return (url.byteAt(from) & 0xFF) == SLASH_CHAR && (url.byteAt(from + 1) & 0xFF) == SLASH_CHAR;
 }
 
 /**
@@ -227,6 +227,8 @@ fn __authorityEnd(url : string, srcLen : i64, authStart : i64) : i64 {
 fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
     const MINUS_CHAR    : i32 = 45;            // '-'
     const PLUS_CHAR     : i32 = 43;            // '+'
+    const ZERO_CHAR     : i32 = 48;            // '0'
+    const NINE_CHAR     : i32 = 57;            // '9'
     const I32_MAX  : i64 = 2147483647;    // i32::MAX
     const I32_ABS_MIN : i64 = 2147483648; // |i32::MIN|
 
@@ -234,7 +236,7 @@ fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
 
     let digitsStart : i64 = start;
     let negative : boolean = false;
-    let first : i32 = s.byteAt(start) & 255;
+    let first : i32 = s.byteAt(start) & 0xFF;
     if (first == MINUS_CHAR || first == PLUS_CHAR) {
         negative = first == MINUS_CHAR;
         digitsStart = start + 1;
@@ -243,9 +245,9 @@ fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
 
     let value : i64 = 0;
     for (pos of digitsStart..end) {
-        let byte : i32 = s.byteAt(pos) & 255;
-        if (byte < 48 || byte > 57) { return -1; }   // not '0'..'9'
-        value = value * 10 + (byte - 48);
+        let byte : i32 = s.byteAt(pos) & 0xFF;
+        if (byte < ZERO_CHAR || byte > NINE_CHAR) { return -1; }   // not '0'..'9'
+        value = value * 10 + (byte - ZERO_CHAR);
         if (value > I32_ABS_MIN) { return -1; }
     }
 

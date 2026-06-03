@@ -16,17 +16,16 @@
 // ─── CRC32 — IEEE 802.3 ───────────────────────────────────────
 
 /**
- * IEEE 802.3 CRC32 polynomial, reflected form.
- *   POLY = 0xedb88320, mask    = 0xffffffff
+ * IEEE 802.3 CRC32, reflected form.
+ *   POLY = 0xEDB88320, mask = 0xFFFFFFFF.
  * Table-less inner loop : 8 polynomial divisions per byte. Slower
- * than the 256-entry lookup the Rust impl used, but the algorithm
- * is exact ; the table can come back once Axle gets module-level
- * const arrays.
+ * than a 256-entry lookup, but the algorithm is exact.
  */
 fn crc32Update(seed : i64, data : string) : i64 {
-    let mask : i64 = 4294967295;            // 0xffffffff
-    let poly : i64 = 3988292384;            // 0xedb88320
-    let crc : i64 = (seed ^ mask) & mask;   // !seed in u32
+    const CRC32_POLYNOMIAL : i64 = 0xEDB88320;   // reflected form (zlib / gzip)
+    const CRC32_MASK       : i64 = 0xFFFFFFFF;   // emulate u32 wrapping on i64
+
+    let crc : i64 = (seed ^ CRC32_MASK) & CRC32_MASK;   // !seed in u32
     let length : i32 = data.length();
 
     for (i of 0..length) {
@@ -34,14 +33,14 @@ fn crc32Update(seed : i64, data : string) : i64 {
         crc = crc ^ byte;
         for (k of 0..8) {
             let lsb : i64 = crc & 1;
-            crc = (crc >> 1) & mask;
+            crc = (crc >> 1) & CRC32_MASK;
             if (lsb != 0) {
-                crc = crc ^ poly;
+                crc = crc ^ CRC32_POLYNOMIAL;
             }
         }
     }
 
-    return (crc ^ mask) & mask;
+    return (crc ^ CRC32_MASK) & CRC32_MASK;
 }
 
 /**
@@ -60,22 +59,24 @@ fn crc32(data : string) : i64 {
  *   result   = (b << 16) | a.
  */
 fn adler32Update(seed : i64, data : string) : i64 {
-    let modAdler : i64 = 65521;
+    const ADLER_MODULO    : i64 = 65521;    // largest prime below 2^16 (RFC 1950)
+    const ADLER_HALF_MASK : i64 = 0xFFFF;   // splits a packed seed into a / b halves
+
     let a : i64 = 0;
     let b : i64 = 0;
     if (seed == 0) {
         a = 1;
         b = 0;
     } else {
-        a = seed & 65535;
-        b = (seed >> 16) & 65535;
+        a = seed & ADLER_HALF_MASK;
+        b = (seed >> 16) & ADLER_HALF_MASK;
     }
 
     let length : i32 = data.length();
     for (i of 0..length) {
         let byte : i64 = data.byteAt(i as i64) as i64;
-        a = (a + byte) % modAdler;
-        b = (b + a) % modAdler;
+        a = (a + byte) % ADLER_MODULO;
+        b = (b + a) % ADLER_MODULO;
     }
 
     return (b << 16) | a;

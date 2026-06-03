@@ -38,7 +38,7 @@ fn uuidIsValid(s : string) : boolean {
     let srcLen : i64 = strlen(s);
     let count : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
-        let byte : i32 = s.byteAt(pos) & 255;
+        let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte != DASH_CHAR) {
             if (!isHexDigit(byte)) { return false; }
             count = count + 1;
@@ -67,7 +67,7 @@ fn uuidNormalize(s : string) : string throws ParseException {
 
     let outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
-        let byte : i32 = s.byteAt(pos) & 255;
+        let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte != DASH_CHAR) {
             putByte(buffer, outLen, toLowerAscii(byte));   // A-Z → a-z
             outLen = outLen + 1;

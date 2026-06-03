@@ -44,8 +44,8 @@ use std::lang::IndexOutOfBoundsException;
  * can loop over them without materialising an array.
  */
 fn csvFieldCount(line : string) : i32 {
-    const COMMA_CHAR : i32 = 44;
-    const QUOTE_CHAR : i32 = 34;
+    const COMMA_CHAR : i32 = 44;   // ','
+    const QUOTE_CHAR : i32 = 34;   // '"'
 
     let srcLen : i64 = strlen(line);
     let count : i32 = 1;
@@ -56,10 +56,10 @@ fn csvFieldCount(line : string) : i32 {
     // Advances by 1 or 2 bytes (a doubled `""` is one step), so this
     // stays a `while` rather than a counted `for`.
     while (pos < srcLen) {
-        let byte : i32 = line.byteAt(pos) & 255;
+        let byte : i32 = line.byteAt(pos) & 0xFF;
         if (inQuotes) {
             if (byte == QUOTE_CHAR) {
-                if (pos + 1 < srcLen && (line.byteAt(pos + 1) & 255) == QUOTE_CHAR) {
+                if (pos + 1 < srcLen && (line.byteAt(pos + 1) & 0xFF) == QUOTE_CHAR) {
                     curEmpty = false;                  // doubled "" → literal
                     pos = pos + 2;
                 } else {
@@ -94,8 +94,8 @@ fn csvFieldCount(line : string) : i32 {
  * `[0, csvFieldCount(line))`.
  */
 fn csvField(line : string, index : i32) : string throws IndexOutOfBoundsException {
-    const COMMA_CHAR : i32 = 44;
-    const QUOTE_CHAR : i32 = 34;
+    const COMMA_CHAR : i32 = 44;   // ','
+    const QUOTE_CHAR : i32 = 34;   // '"'
 
     let srcLen : i64 = strlen(line);
     let count : i32 = csvFieldCount(line);
@@ -117,10 +117,10 @@ fn csvField(line : string, index : i32) : string throws IndexOutOfBoundsExceptio
     // Variable per-byte advance (and an early `break` on the target
     // field boundary), so this stays a `while`.
     while (pos < srcLen) {
-        let byte : i32 = line.byteAt(pos) & 255;
+        let byte : i32 = line.byteAt(pos) & 0xFF;
         if (inQuotes) {
             if (byte == QUOTE_CHAR) {
-                if (pos + 1 < srcLen && (line.byteAt(pos + 1) & 255) == QUOTE_CHAR) {
+                if (pos + 1 < srcLen && (line.byteAt(pos + 1) & 0xFF) == QUOTE_CHAR) {
                     if (fieldIdx == index) { outLen = putUtf8(buffer, outLen, QUOTE_CHAR); }
                     curEmpty = false;
                     pos = pos + 2;
@@ -163,16 +163,16 @@ fn csvField(line : string, index : i32) : string throws IndexOutOfBoundsExceptio
  * result through `csvJoin*` to build a row.
  */
 fn csvEncode(field : string) : string {
-    const COMMA_CHAR : i32 = 44;
-    const QUOTE_CHAR : i32 = 34;
-    const NEWLINE_CHAR : i32 = 10;
+    const COMMA_CHAR : i32 = 44;     // ','
+    const QUOTE_CHAR : i32 = 34;     // '"'
+    const NEWLINE_CHAR : i32 = 10;   // '\n'
 
     let srcLen : i64 = strlen(field);
     if (srcLen == 0) { return ""; }
 
     let needsQuoting : boolean = false;
     for (scan of (0 as i64)..srcLen) {
-        let byte : i32 = field.byteAt(scan) & 255;
+        let byte : i32 = field.byteAt(scan) & 0xFF;
         if (byte == COMMA_CHAR || byte == QUOTE_CHAR || byte == NEWLINE_CHAR) { needsQuoting = true; }
     }
     if (!needsQuoting) { return field; }
@@ -186,7 +186,7 @@ fn csvEncode(field : string) : string {
     putByte(buffer, outLen, QUOTE_CHAR);
     outLen = outLen + 1;   // opening "
     for (pos of (0 as i64)..srcLen) {
-        let byte : i32 = field.byteAt(pos) & 255;
+        let byte : i32 = field.byteAt(pos) & 0xFF;
         putByte(buffer, outLen, byte);
         outLen = outLen + 1;
         if (byte == QUOTE_CHAR) {
@@ -208,7 +208,7 @@ fn csvEncode(field : string) : string {
  * arity cutoff was arbitrary.
  */
 fn csvJoin2(a : string, b : string) : string {
-    const COMMA_CHAR : i32 = 44;
+    const COMMA_CHAR : i32 = 44;   // ','
 
     let la : i64 = strlen(a);
     let lb : i64 = strlen(b);
