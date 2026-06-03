@@ -73,7 +73,7 @@ directory URL.
 | Flag         | Default                                  | Meaning                                                            |
 |--------------|------------------------------------------|--------------------------------------------------------------------|
 | `--site`     | _(required)_                             | Directory of rendered mdBook HTML to enumerate.                    |
-| `--base-url` | `$CI_PAGES_URL` → `https://doc.axle-lang.dev` | Canonical `<loc>` origin. Precedence: explicit flag, then `CI_PAGES_URL` (GitLab-provided), then the custom-domain default. |
+| `--base-url` | `$CI_PAGES_URL` → `https://doc.axle-lang.dev` | Canonical `<loc>` origin. Precedence: explicit flag, then `CI_PAGES_URL` (GitLab-provided), then the built-in default. CI passes the domain explicitly via the `PAGES_BASE_URL` pipeline variable, so the canonical origin can change without a rebuild. |
 
 ## Layer
 

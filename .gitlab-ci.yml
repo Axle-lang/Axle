@@ -56,6 +56,10 @@ variables:
   # asserts a non-empty name. Set it here so the host-introspection
   # sample resolves a user on Linux like it does on dev machines.
   USER: "axle-ci"
+  # Canonical public origin for the docs sitemap. Kept here (not baked
+  # into the axle_doc binary) so the domain lives in one CI-visible
+  # place; the `pages` job passes it to `axle_doc sitemap --base-url`.
+  PAGES_BASE_URL: "https://doc.axle-lang.dev"
   # ── sccache wraps rustc with a content-addressed object cache.
   # Set globally so every cargo invocation across the pipeline hits
   # the same cache; the `.sccache/` directory below is shared across

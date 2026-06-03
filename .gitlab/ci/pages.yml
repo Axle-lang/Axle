@@ -94,10 +94,11 @@ pages:
     - mdbook build book
     - rm -rf public
     - mv book/book public
-    # Sitemap + robots over the published tree. `CI_PAGES_URL` is set
-    # on Pages-deploying pipelines, so the canonical `<loc>` base
-    # resolves automatically (see axle_doc resolve_base_url).
-    - ./target/release/axle_doc sitemap --site public
+    # Sitemap + robots over the published tree. The canonical `<loc>`
+    # base is the `PAGES_BASE_URL` pipeline variable (defaults to the
+    # public docs domain); axle_doc falls back to CI_PAGES_URL / its
+    # built-in default if it is ever unset.
+    - ./target/release/axle_doc sitemap --site public --base-url "$PAGES_BASE_URL"
     - sccache --show-stats
   artifacts:
     paths:
@@ -138,5 +139,5 @@ pages:check:
     # Gate-only: this job publishes nothing (no `public` move), so
     # the sitemap runs over the in-place build dir purely to catch a
     # sitemap-breaking change before it reaches the default branch.
-    - ./target/release/axle_doc sitemap --site book/book
+    - ./target/release/axle_doc sitemap --site book/book --base-url "$PAGES_BASE_URL"
     - sccache --show-stats

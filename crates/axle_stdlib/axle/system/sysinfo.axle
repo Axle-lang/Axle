@@ -7,13 +7,34 @@
  * strict guarantee should validate the value at the call site.
  */
 
+use std::system::process::getEnv;
+
 // ─── Host introspection (best-effort) ──────────────────────────
 
 native fn cpuCount() : i32;             // hardware threads available
 native fn pageSize() : i64;             // OS page size in bytes
 native fn hostname() : string;          // empty if unknown
-native fn username() : string;          // empty if $USER / $USERNAME unset
 native fn exePath() : string;           // empty on failure; non-throwing (use std/env::currentExe for throwing form)
+
+/**
+ * Best-effort current user name. Reads the conventional login
+ * environment variables in turn — `$USER`, then `$LOGNAME` (set by
+ * Unix login shells), then `$USERNAME` (Windows) — so the lookup
+ * survives shells and containers that populate only one of them.
+ * Returns `""` when none is set (a daemon or bare container with no
+ * login session). Pure Axle: no syscall, just the inherited env.
+ */
+fn username() : string {
+    let user : string = getEnv("USER");
+    if (user.length() > 0) {
+        return user;
+    }
+    let logname : string = getEnv("LOGNAME");
+    if (logname.length() > 0) {
+        return logname;
+    }
+    return getEnv("USERNAME");
+}
 
 // ─── Memory (unwired) ──────────────────────────────────────────
 
