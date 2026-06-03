@@ -34,15 +34,9 @@ fn __axle_stdlib_sysinfo_hostname() -> AxleString {
     AxleString::from_rust(host)
 }
 
-#[axle_native]
-fn __axle_stdlib_sysinfo_username() -> AxleString {
-    let user = if cfg!(windows) {
-        std::env::var("USERNAME").unwrap_or_default()
-    } else {
-        std::env::var("USER").unwrap_or_default()
-    };
-    AxleString::from_rust(user)
-}
+// `username()` lives in `axle/system/sysinfo.axle` as pure Axle —
+// it composes the inherited environment ($USER / $LOGNAME / $USERNAME)
+// via `std/process::getEnv`, so no native shim is needed here.
 
 // Named `exePath` (not `currentExe`) to avoid colliding with
 // `std/env::currentExe` — per-module FFI name shadowing routed both

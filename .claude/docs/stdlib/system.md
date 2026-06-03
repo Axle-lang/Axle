@@ -100,4 +100,6 @@ Leveled stderr logger. Process-wide minimum level (AtomicI32 gate so below-thres
 | `exePath()` (non-throwing; "" on failure — see `std/system/env::currentExe` for the throwing form) | `() : string` | — |
 | `totalMemory()` / `availableMemory()` | `() : i64` | `UnsupportedOperationException` |
 
+> `username()` is pure Axle over the inherited environment: it reads `$USER`, then `$LOGNAME`, then `$USERNAME` in turn (via `std/process::getEnv`), returning `""` when none is set. The other entries are native shims.
+
 > `totalMemory` / `availableMemory` raise `UnsupportedOperationException` rather than silently returning 0 (no platform-agnostic syscall path without a sysinfo crate dep).
