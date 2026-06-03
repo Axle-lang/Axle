@@ -212,6 +212,14 @@ test:unit:
     # fallback keeps the YAML working between an upstream change
     # and the next manual image rebuild.
     - command -v cargo-nextest || cargo install --locked cargo-nextest@^0.9
+    # The build+run sample harness (compile_pass EXPECTED_EXIT, now
+    # cross-platform) links each sample against the precompiled stdlib
+    # + runtime staticlibs. nextest only builds the rlibs the test
+    # binary links, so the standalone `.a` outputs are never emitted
+    # nor uplifted to target/debug — build them explicitly and point
+    # AXLE_LIB_DIR at the folder so lib_lookup.rs resolves them.
+    - cargo build -p axle_stdlib -p axle_runtime
+    - export AXLE_LIB_DIR="$CI_PROJECT_DIR/target/debug"
     - cargo nextest run --workspace --no-fail-fast
     - sccache --show-stats
 
@@ -272,6 +280,13 @@ test:coverage:
     # + the proc-macro crate out of the total so the % reflects
     # the real source surface, not boilerplate.
     - cargo llvm-cov clean --workspace
+    # Same staticlib requirement as test:unit (see there): the
+    # EXPECTED_EXIT sample harness links the stdlib + runtime archives.
+    # Built non-instrumented into target/debug; AXLE_LIB_DIR makes the
+    # lookup find them even though llvm-cov runs out of
+    # target/llvm-cov-target.
+    - cargo build -p axle_stdlib -p axle_runtime
+    - export AXLE_LIB_DIR="$CI_PROJECT_DIR/target/debug"
     - cargo llvm-cov --no-report --workspace nextest --no-fail-fast
     - cargo llvm-cov report --cobertura --output-path coverage.xml
         --ignore-filename-regex '(build\.rs|axle_stdlib_macros)'
