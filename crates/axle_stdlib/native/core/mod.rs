@@ -1,5 +1,4 @@
 //! `std/core` group — generic utilities (no domain coupling).
 //!
-//! Each submodule is the Rust half of `axle/core/<name>.axle`.
-
-pub mod checks;
+//! All of `std/core` (`util` / `checks` / `bits` / `ascii`) is now
+//! pure Axle in `axle/core/*.axle`; this group has no native half.

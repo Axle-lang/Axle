@@ -1,49 +1,184 @@
 /**
  * std/json — JSON validation + string-builder helpers.
  *
- * Two surfaces :
+ * Two surfaces:
  *
- *   1. **Validation** — `jsonValidate(text)` is a real recursive-
- *      descent JSON parser that reports yes/no with no allocation
- *      of an output tree. Use it to gate untrusted input.
+ *   1. **Validation** — `jsonValidate(text)` is a recursive-descent
+ *      yes/no check (native; no output tree allocated).
  *
- *   2. **Stringification helpers** — escape and quote primitives
- *      so user code can emit JSON by string concatenation without
+ *   2. **Stringification helpers** — escape / quote / primitive
+ *      converters so user code can emit JSON by concatenation without
  *      reinventing the escape rules.
  *
- * Validation reports yes/no without building a tree; there is no
- * `JsonValue` ADT or tree-returning `parse()`.
+ * The escaping and integer / boolean / null converters are pure Axle.
+ * `jsonValidate` stays native (recursive-descent parser) and
+ * `jsonF64ToString` stays native (exact IEEE-754 float formatting,
+ * with NaN / ∞ mapped to `null`). The structural ASCII bytes are
+ * named in each function (module-level `const` isn't emitted yet).
  */
 
-// ─── Validation ───────────────────────────────────────────────
+use std::ffi::libc::cstr::strlen;   // byte length of a `string`
+use std::core::bytes::{putByte, putStr};
+use std::core::ascii::hexLower;
+use std::text::stringFromBytes;
+
+// ─── Validation (native) ──────────────────────────────────────
 
 /**
- * Recursive-descent yes/no validity check, allocating no output
- * tree — use it to gate untrusted input before further processing.
+ * Recursive-descent yes/no validity check, allocating no output tree —
+ * use it to gate untrusted input before further processing.
  */
 native fn jsonValidate(text : string) : boolean;
 
-// ─── String stringification ───────────────────────────────────
+// ─── String escaping ──────────────────────────────────────────
 
 /**
- * String escaping (the body without surrounding quotes — useful
- * when concatenating into a larger structure).
+ * Escape the bytes of `s` into `buffer` at `offset` using JSON rules:
+ * `" \ \n \r \t \b \f` get their short escapes, other control bytes
+ * (`< 0x20`) become `\u00XX`, and every other byte is copied verbatim
+ * (so valid UTF-8 round-trips). Returns the offset past the output.
  */
-native fn jsonEscapeString(s : string) : string;
+fn __escapeInto(buffer : i64, offset : i64, s : string) : i64 {
+    const QUOTE_CHAR     : i32 = 34;   // '"'
+    const BACKSLASH_CHAR : i32 = 92;   // '\'
+    const NEWLINE_CHAR   : i32 = 10;   // '\n'
+    const CR_CHAR        : i32 = 13;   // '\r'
+    const TAB_CHAR       : i32 = 9;    // '\t'
+    const BACKSPACE_CHAR : i32 = 8;    // '\b'
+    const FORM_FEED_CHAR : i32 = 12;   // '\f'
+    const FIRST_PRINTABLE : i32 = 32;   // bytes below this are control chars
+    const U_LETTER_CHAR  : i32 = 117;  // 'u'
+    const ZERO_CHAR      : i32 = 48;   // '0'
+
+    let srcLen : i64 = strlen(s);
+    let outLen : i64 = offset;
+    for (pos of (0 as i64)..srcLen) {
+        let byte : i32 = s.byteAt(pos) & 0xFF;
+        if (byte == QUOTE_CHAR)          { outLen = putStr(buffer, outLen, "\\\""); }
+        else if (byte == BACKSLASH_CHAR) { outLen = putStr(buffer, outLen, "\\\\"); }
+        else if (byte == NEWLINE_CHAR)   { outLen = putStr(buffer, outLen, "\\n"); }
+        else if (byte == CR_CHAR)        { outLen = putStr(buffer, outLen, "\\r"); }
+        else if (byte == TAB_CHAR)       { outLen = putStr(buffer, outLen, "\\t"); }
+        else if (byte == BACKSPACE_CHAR) { outLen = putStr(buffer, outLen, "\\b"); }
+        else if (byte == FORM_FEED_CHAR) { outLen = putStr(buffer, outLen, "\\f"); }
+        else if (byte < FIRST_PRINTABLE) {
+            putByte(buffer, outLen,     BACKSLASH_CHAR);
+            putByte(buffer, outLen + 1, U_LETTER_CHAR);
+            putByte(buffer, outLen + 2, ZERO_CHAR);
+            putByte(buffer, outLen + 3, ZERO_CHAR);
+            putByte(buffer, outLen + 4, hexLower((byte >> 4) & 0x0F));
+            putByte(buffer, outLen + 5, hexLower(byte & 0x0F));
+            outLen = outLen + 6;
+        } else {
+            putByte(buffer, outLen, byte);
+            outLen = outLen + 1;
+        }
+    }
+    return outLen;
+}
+
+/**
+ * String escaping (the body without surrounding quotes — useful when
+ * concatenating into a larger structure).
+ */
+fn jsonEscapeString(s : string) : string {
+    let srcLen : i64 = strlen(s);
+    if (srcLen == 0) { return ""; }
+
+    // Worst case is a control byte → `\u00XX` (6 bytes).
+    let bufferStore : i8[] = malloc<i8>(srcLen * 6);
+    let buffer : i64 = (bufferStore as ptr) as i64;
+
+    let outLen : i64 = __escapeInto(buffer, 0, s);
+    let result : string = stringFromBytes(bufferStore as ptr, outLen);
+    return result;
+}
 
 /**
  * Full quoted form: `"..."` with inner escaping.
  */
-native fn jsonQuoteString(s : string) : string;
+fn jsonQuoteString(s : string) : string {
+    const QUOTE_CHAR : i32 = 34;   // '"'
+
+    let srcLen : i64 = strlen(s);
+
+    // Two quote bytes plus the worst-case 6× escape expansion.
+    let bufferStore : i8[] = malloc<i8>(srcLen * 6 + 2);
+    let buffer : i64 = (bufferStore as ptr) as i64;
+
+    let outLen : i64 = 0;
+    bufferStore[outLen] = (QUOTE_CHAR) as i8;
+    outLen = outLen + 1;   // opening "
+    outLen = __escapeInto(buffer, outLen, s);
+    bufferStore[outLen] = (QUOTE_CHAR) as i8;
+    outLen = outLen + 1;   // closing "
+
+    let result : string = stringFromBytes(bufferStore as ptr, outLen);
+    return result;
+}
 
 // ─── Primitive stringification ────────────────────────────────
 
 /**
- * Primitive → JSON-literal converters. Naming mirrors the
- * `<type>ToString` shape used by `std/text` (`i32ToString`,
- * `boolToString`, …).
+ * Decimal text of a signed 64-bit value (digits emitted
+ * least-significant-first then reversed; handles the minimum value
+ * without negating).
  */
-native fn jsonI64ToString(v : i64) : string;
-native fn jsonF64ToString(v : f64) : string;          // NaN/Inf → "null" (per JSON spec)
-native fn jsonBoolToString(v : boolean) : string;
-native fn jsonNull() : string;
+fn jsonI64ToString(v : i64) : string {
+    const ZERO_CHAR  : i32 = 48;   // '0'
+    const MINUS_CHAR : i32 = 45;   // '-'
+
+    if (v == 0) { return "0"; }
+
+    // 24-byte stack scratch (held as i32 cells — `i8[N]` miscompiles —
+    // byte-addressed through `putByte`); fits any i64 decimal + sign.
+    let scratch : i32[6] = i32[6];
+    let buffer : i64 = (&scratch) as i64;
+
+    let pos : i64 = 0;
+    let remaining : i64 = v;
+    while (remaining != 0) {
+        let digit : i64 = remaining % 10;
+        if (digit < 0) { digit = 0 - digit; }
+        putByte(buffer, pos, (ZERO_CHAR as i64 + digit) as i32);
+        pos = pos + 1;
+        remaining = remaining / 10;
+    }
+    if (v < 0) {
+        putByte(buffer, pos, MINUS_CHAR);
+        pos = pos + 1;
+    }
+
+    // Reverse the digit run (two-pointer swap — not a counted loop).
+    let lo : i64 = 0;
+    let hi : i64 = pos - 1;
+    while (lo < hi) {
+        unsafe {
+            let pl : ptr<i8> = (buffer + lo) as ptr<i8>;
+            let ph : ptr<i8> = (buffer + hi) as ptr<i8>;
+            let tmp : i8 = *pl;
+            *pl = *ph;
+            *ph = tmp;
+        }
+        lo = lo + 1;
+        hi = hi - 1;
+    }
+
+    let result : string = stringFromBytes(buffer as ptr, pos);
+    return result;
+}
+
+/**
+ * Float → JSON literal. Stays native: NaN / ±∞ map to `null`, finite
+ * values use the exact IEEE-754 shortest round-trip form.
+ */
+native fn jsonF64ToString(v : f64) : string;
+
+fn jsonBoolToString(v : boolean) : string {
+    if (v) { return "true"; }
+    return "false";
+}
+
+fn jsonNull() : string {
+    return "null";
+}

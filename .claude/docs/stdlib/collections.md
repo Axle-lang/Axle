@@ -4,9 +4,12 @@ Generic collections monomorphised per `(class, mono-dim)` tuple. Sema instantiat
 
 Mono dims: `i32` / `i64` / `f64` / `string`.
 
-Backing:
-- `ArrayList<T>` / `HashSet<T>` are native-Rust-backed: the modules under `native/collections/generic/` (`arraylist.rs`, `hashset.rs`) ship one `#[axle_native]` per `(class, T, method)` triple via `paste!`-generated wrappers, storing `parking_lot::Mutex<Vec<…>>` / `Mutex<HashSet<…>>` through the handle registry.
-- `HashMap<K, V>` is **pure Axle** — an open-addressing SwissTable implemented in `axle/collections/collections.axle` (no native shim).
+Backing — all three classes are **pure Axle**, monomorphised into stdlib bitcode (no native shim):
+- `ArrayList<T>` — a growing array (`data : T[]` over `libc_malloc`, ×2 growth) in `axle/collections/arraylist.axle`.
+- `HashSet<T>` — an open-addressing SwissTable (the `HashMap` table without the value array) in `axle/collections/hashset.axle`.
+- `HashMap<K, V>` — an open-addressing SwissTable in `axle/collections/hashmap.axle`.
+
+`axle/collections/collections.axle` is the umbrella file: it carries only the framework interfaces. The implementations sit one-per-file beside it. Class resolution is by bare name, so `use std::collections::ArrayList;` (and `HashSet` / `HashMap`) resolves regardless of which file holds the class.
 
 ## `class ArrayList<T>`
 
@@ -24,7 +27,7 @@ T ∈ {i32, i64, f64, string}.
 
 ## `class HashSet<T>`
 
-T ∈ {i32, i64, f64, string}. `f64` is backed by a `Vec` linear scan (no `Hash` impl on Rust's `f64`); the others use `HashSet`.
+T ∈ {i32, i64, string} — **f64 elements deliberately unsupported**, the same rule (and reason) as `HashMap` keys: `hash_key` rejects floats (NaN inequality + float-precision-as-equality footguns). Collect floats in an `ArrayList<f64>` instead.
 
 | Method | Signature |
 |---|---|
@@ -53,4 +56,4 @@ per call whereas the `containsKey + get` guard pattern does two.
 
 ## Reserved interfaces
 
-Also defined for forward-compat: `interface Iterator<T>`, `interface Collection<T>`, `interface List<T>`, `interface Map<K, V>`, `interface Set<T>` — documentation today, functional once interface dispatch lands.
+Also defined for forward-compat in `axle/collections/collections.axle`: `interface Iterator<T>`, `interface Collection<T>`, `interface List<T>`, `interface Map<K, V>`, `interface Set<T>` — documentation today, functional once interface dispatch lands.

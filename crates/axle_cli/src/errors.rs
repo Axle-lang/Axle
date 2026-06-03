@@ -12,7 +12,7 @@
 //!   │     │
 //!   │     declared as i32 here
 //!   │
-//! help: convert the literal with `Integer.parse("ten")?` or
+//! help: convert the literal with `I32.parse("ten")?` or
 //!       change the declared type to `string`.
 //! ```
 //!

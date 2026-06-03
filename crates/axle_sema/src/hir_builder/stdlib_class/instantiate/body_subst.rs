@@ -7,10 +7,11 @@
 //!   - `User(template_id)` → `User(instance_id)`
 //!
 //! Used by [`super::method_clone::clone_method_for_instance`] to
-//! produce a concrete-typed body for each user-declared generic
-//! class instantiation (`class Box<T> { fn get() : T { ... } }`).
-//! Stdlib classes carry empty `native fn` bodies so they don't need
-//! this walker; user-defined generic bodies do.
+//! produce a concrete-typed body for each generic class instantiation
+//! (`class Box<T> { fn get() : T { ... } }`). Applies to any generic
+//! class with a real body — user-defined ones and the pure-Axle stdlib
+//! collections (`ArrayList` / `HashSet` / `HashMap`); a class whose
+//! methods are all `@link_name` / `native fn` has no body to walk.
 
 use axle_hir::expr::HirLValue;
 use axle_hir::visitor::HirVisitMut;
@@ -98,6 +99,17 @@ impl<'a> HirVisitMut for BodySubstituter<'a> {
             // element type that the visitor's `walk` doesn't reach.
             HirExprKind::MallocArray(m) => {
                 m.elem = self.rewrite_ty(&m.elem);
+            }
+            // `CmpBinary.unified_ty` is the sema-stamped common operand
+            // type codegen reads to pick the int-vs-float compare path
+            // (`cmp` in `ops/cmp.rs`). The visitor retypes the operand
+            // expressions but never reaches this embedded annotation, so
+            // a generic `a == b` over `T = f64` keeps `unified_ty` at
+            // `TypeParam(0)`; codegen then takes the integer branch and
+            // calls `into_int_value()` on a float value. Substitute it so
+            // a float type-arg routes through `fcmp`.
+            HirExprKind::CmpBinary(c) => {
+                c.unified_ty = self.rewrite_ty(&c.unified_ty);
             }
             _ => {}
         }

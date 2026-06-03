@@ -15,6 +15,10 @@
 #
 #     cargo run --release -p axle_doc -- --out docs/src/stdlib/reference
 #     mdbook build book
+#
+# After the build, `axle_doc sitemap --site book/book` walks the
+# rendered HTML to emit `sitemap.xml` + `robots.txt` at the site root
+# (the GitLab Pages job runs it over `public/`).
 
 [book]
 title = "Axle Language"

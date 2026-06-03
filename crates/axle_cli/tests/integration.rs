@@ -39,14 +39,9 @@ fn collect_axle_files(dir: &PathBuf) -> Vec<PathBuf> {
 // Tests all .axle files in tests/samples/ by scanning at runtime
 
 /// Extract the optional `// EXPECTED_EXIT: N` header from an Axle
-/// source. Samples that set this opt into the build+run pass —
-/// the test harness compiles them to an executable, runs it, and
-/// asserts the exit code matches.
-///
-/// The only caller (`compile_pass_samples_with_expected_exit_run_correctly`)
-/// is gated on Windows via `#[cfg(target_os = "windows")]`, so on
-/// Linux CI this helper would be dead code without the same gate.
-#[cfg(target_os = "windows")]
+/// source. Samples that set this opt into the build+run pass — the
+/// harness compiles them to an executable, runs it, and asserts the
+/// exit code matches.
 fn expected_exit_code(source: &str) -> Option<i32> {
     for line in source.lines() {
         let trimmed = line.trim_start();
@@ -86,12 +81,9 @@ fn expected_error_code(source: &str) -> Option<String> {
 }
 
 /// Compile `source` to an executable in a per-sample temp dir and
-/// return the resulting path. Windows-only — the linker path
-/// embedded in the codegen assumes an MSVC toolchain. Serialised
-/// by `BUILD_LOCK` because `axle_codegen::Compiler` + the in-proc
-/// LLD driver share per-process state that corrupts under parallel
-/// cargo test workers.
-#[cfg(target_os = "windows")]
+/// return the resulting path. Serialised by `BUILD_LOCK` because
+/// `axle_codegen::Compiler` + the in-proc LLD driver share
+/// per-process state that corrupts under parallel cargo test workers.
 fn compile_sample_to_exe(name: &str, source: &str, source_path: &str) -> std::path::PathBuf {
     use axle_cli::pipeline::compile_to_binary;
     let _guard = BUILD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -102,7 +94,14 @@ fn compile_sample_to_exe(name: &str, source: &str, source_path: &str) -> std::pa
         .replace(['/', '\\'], "_");
     let out_dir = std::env::temp_dir().join("axle_samples_exec").join(&stem);
     let _ = fs::create_dir_all(&out_dir);
-    let exe = out_dir.join(format!("{}.exe", stem));
+    // `.exe` only matters on Windows; on Unix the executable carries
+    // no extension.
+    let exe_name = if cfg!(windows) {
+        format!("{}.exe", stem)
+    } else {
+        stem.clone()
+    };
+    let exe = out_dir.join(exe_name);
     let out_str = exe.to_string_lossy().to_string();
     compile_to_binary(source, source_path, &out_str)
         .unwrap_or_else(|_| panic!("compile_to_binary failed for {}", name));
@@ -110,16 +109,14 @@ fn compile_sample_to_exe(name: &str, source: &str, source_path: &str) -> std::pa
 }
 
 /// Process-wide lock for build+run tests.
-#[cfg(target_os = "windows")]
 static BUILD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Scan `tests/samples/compile_pass/` for samples declaring
 /// `// EXPECTED_EXIT: N`. For each, compile + execute + assert the
 /// exit code. Keeps end-to-end runtime coverage test-file-driven so
 /// new runtime features ship as `.axle` samples rather than extra
-/// Rust tests. Windows-only — see `compile_sample_to_exe`.
+/// Rust tests.
 #[test]
-#[cfg(target_os = "windows")]
 fn compile_pass_samples_with_expected_exit_run_correctly() {
     use std::process::Command;
 

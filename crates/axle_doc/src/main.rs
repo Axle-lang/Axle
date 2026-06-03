@@ -49,15 +49,28 @@
 
 mod extract;
 mod render;
+mod sitemap;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use clap::Parser;
+use clap::{Parser, Subcommand};
+
+/// Environment variable GitLab populates with the live Pages URL.
+/// Consulted as the auto base-url when `--base-url` is absent.
+const CI_PAGES_URL_ENV: &str = "CI_PAGES_URL";
+
+/// Built-in fallback origin when neither `--base-url` nor
+/// `CI_PAGES_URL` is set — the project's canonical custom domain.
+const DEFAULT_BASE_URL: &str = "https://doc.axle-lang.dev";
 
 #[derive(Parser, Debug)]
 #[command(name = "axle_doc", about = "Auto-generate Axle stdlib API reference")]
 struct Args {
+    /// Optional sub-command. When absent, the stdlib API reference is
+    /// generated (the default, backward-compatible behaviour).
+    #[command(subcommand)]
+    command: Option<Command>,
     /// Root directory to scan for `.axle` source files.
     #[arg(long, default_value = "crates/axle_stdlib/axle")]
     root: PathBuf,
@@ -80,12 +93,47 @@ struct Args {
     verbose: bool,
 }
 
+#[derive(Subcommand, Debug)]
+enum Command {
+    /// Emit `sitemap.xml` + `robots.txt` from a built mdBook HTML
+    /// tree. Run this AFTER `mdbook build`, pointing `--site` at the
+    /// rendered output directory (`book/book` or the published
+    /// `public`).
+    Sitemap(SitemapArgs),
+}
+
+#[derive(clap::Args, Debug)]
+struct SitemapArgs {
+    /// Directory of rendered mdBook HTML to enumerate.
+    #[arg(long)]
+    site: PathBuf,
+    /// Site origin used as the canonical `<loc>` base. When omitted,
+    /// `CI_PAGES_URL` is used if set, otherwise the project's custom
+    /// domain.
+    #[arg(long)]
+    base_url: Option<String>,
+}
+
 fn main() {
     let args = Args::parse();
-    if let Err(e) = run(&args) {
+    let result = match &args.command {
+        Some(Command::Sitemap(sm)) => sitemap::generate(&sm.site, &resolve_base_url(sm)),
+        None => run(&args),
+    };
+    if let Err(e) = result {
         eprintln!("axle_doc: {e}");
         std::process::exit(1);
     }
+}
+
+/// Resolve the sitemap base URL by precedence: explicit `--base-url`,
+/// then the `CI_PAGES_URL` GitLab auto-provides, then the built-in
+/// custom-domain default.
+fn resolve_base_url(args: &SitemapArgs) -> String {
+    if let Some(explicit) = &args.base_url {
+        return explicit.clone();
+    }
+    std::env::var(CI_PAGES_URL_ENV).unwrap_or_else(|_| DEFAULT_BASE_URL.to_string())
 }
 
 fn run(args: &Args) -> Result<(), String> {

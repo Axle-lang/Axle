@@ -4,11 +4,11 @@
 // via the runtime).
 //
 // Workload :
-//   1. Pre-allocate `keyspace` string keys via `Long.toString(i)`
+//   1. Pre-allocate `keyspace` string keys via `I64.toString(i)`
 //      so the put/get loop measures the HashMap algorithm, not
 //      string allocation. (Without precompute, the FFI-returned
 //      `AxleString` buffers leak — `axle_string_free` codegen
-//      emission is still pending — and `Long.toString` dominates
+//      emission is still pending — and `I64.toString` dominates
 //      the timing on both Axle and JVM.)
 //   2. 500,000 inserts into a HashMap<string, i64> using keys
 //      drawn from that pool by a deterministic LCG (heavy
@@ -26,7 +26,6 @@
 // `axle bench --compare cpp,rust` can cross-validate.
 
 use std::collections::HashMap;
-use std::text::boxing::Long;
 
 fn main() : i32 {
     let inserts  : i64 = 500000;
@@ -37,7 +36,7 @@ fn main() : i32 {
     let keys : string[] = malloc<string>(keyspace);
     let p : i64 = 0;
     while (p < keyspace) {
-        keys[p] = Long.toString(p);
+        keys[p] = I64.toString(p);
         p = p + 1;
     }
 

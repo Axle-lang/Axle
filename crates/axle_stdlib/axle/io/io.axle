@@ -13,39 +13,21 @@
  */
 
 use std::ffi::libc::fs;     // fs::fopen / fs::fread / fs::fseek / ... + fs::SEEK_* / fs::EOF
-// Only these three from mem — importing the whole module would pull in
-// `libc_strlen` (`@link_name("strlen")`, `ptr`), which collides with the
-// `string`-typed `__io_strlen` below at link time.
-use std::ffi::libc::mem::{libc_malloc, libc_realloc, libc_free};
+use std::ffi::libc::cstr::strlen;   // byte length of a `string` (mem's libc_strlen is ptr-typed)
 use std::text::stringFromBytes;   // owned `string` from a raw byte buffer
 use std::lang::{IOException, FileNotFoundException};
 
 /**
- * Allocation failure is unrecoverable here (the mutating paths are not
- * `throws`): abort with a message rather than dereferencing a NULL
- * buffer. A runtime symbol, not a stdlib export, so it stays inline.
+ * Read `count` bytes from an open `stream` into an owned `string`.
+ * `count <= 0` yields "". The scratch buffer is an owned `i8[]`, freed
+ * by the compiler at scope exit.
  */
-@link_name("axle_panic_msg") native fn __io_oom(msg : string) : void;
-/**
- * Byte length of a `string` (`strlen` over the marshalled `i8*`); kept
- * inline because mem's `libc_strlen` takes a `ptr`, not a `string`.
- */
-@link_name("strlen") native fn __io_strlen(s : string) : i64;
-
-/**
- * Read `count` bytes from an open `stream` into an owned `string`,
- * releasing the scratch buffer before returning. `count <= 0` yields
- * "". Aborts (never returns) if the scratch allocation fails.
- */
-fn __readBytes(stream : ptr, count : i64, failMsg : string) : string {
+fn __readBytes(stream : ptr, count : i64) : string {
     if (count <= 0) { return ""; }
-    let buffer : ptr = libc_malloc(count);
-    if ((buffer as i64) == 0) { __io_oom(failMsg); }
+    let buf : i8[] = malloc<i8>(count);
     let got : i64 = 0;
-    unsafe { got = fs::fread(buffer, 1, count, stream); }
-    let result : string = stringFromBytes(buffer, got);
-    unsafe { libc_free(buffer); }
-    return result;
+    unsafe { got = fs::fread(buf as ptr, 1, count, stream); }
+    return stringFromBytes(buf as ptr, got);
 }
 
 // ─── File — whole-file convenience over a path ────────────────
@@ -92,7 +74,7 @@ class File implements Closeable {
         fs::fseek(stream, 0, fs::SEEK_END());
         let size : i64 = fs::ftell(stream);
         fs::fseek(stream, 0, fs::SEEK_SET());
-        let result : string = __readBytes(stream, size, "File.readAll: out of memory");
+        let result : string = __readBytes(stream, size);
         fs::fclose(stream);
         return result;
     }
@@ -226,7 +208,7 @@ class ByteArrayInputStream implements Closeable {
     constructor(content : string) {
         this.content = content;
         this.cursor = 0;
-        this.len = __io_strlen(content);
+        this.len = strlen(content);
     }
 
     /**
@@ -250,35 +232,45 @@ class ByteArrayInputStream implements Closeable {
 
 /**
  * `write(b)` appends one byte; `toString()` materialises the bytes as
- * a UTF-8 string. `data` is a libc heap allocation held as an `i64`
- * address (raw, untracked — release it with `dispose()`).
+ * a UTF-8 string. `data` is an owned `i8[]` — the synthesised
+ * destructor frees it when the stream goes out of scope.
  */
 class ByteArrayOutputStream implements Closeable {
-    data : i64,
+    data : i8[],
     len  : i64,
     cap  : i64,
 
     constructor() {
-        unsafe { this.data = libc_malloc(16) as i64; }
-        if (this.data == 0) { __io_oom("ByteArrayOutputStream: out of memory"); }
+        const INITIAL_CAPACITY : i64 = 16;
+
+        this.data = malloc<i8>(INITIAL_CAPACITY);
         this.len = 0;
-        this.cap = 16;
+        this.cap = INITIAL_CAPACITY;
     }
 
     /**
-     * Grow so `extra` more bytes fit, doubling the capacity.
+     * Grow so `extra` more bytes fit, doubling the capacity. The larger
+     * buffer is a fresh `i8[]`; reassigning `this.data` frees the old.
      */
     fn _reserve(extra : i64) : void {
+        const MIN_CAPACITY : i64 = 16;
+        const GROWTH_FACTOR : i64 = 2;
+
         let need : i64 = this.len + extra;
         if (need <= this.cap) { return; }
-        // Seed the doubling from a non-zero base so a zeroed buffer
-        // (e.g. used after `dispose()`) can't spin forever on `0 * 2`.
-        let newcap : i64 = this.cap;
-        if (newcap < 16) { newcap = 16; }
-        while (newcap < need) { newcap = newcap * 2; }
-        unsafe { this.data = libc_realloc(this.data as ptr, newcap) as i64; }
-        if (this.data == 0) { __io_oom("ByteArrayOutputStream: out of memory"); }
-        this.cap = newcap;
+
+        let newCap : i64 = this.cap;
+        if (newCap < MIN_CAPACITY) { newCap = MIN_CAPACITY; }
+        while (newCap < need) { newCap = newCap * GROWTH_FACTOR; }
+
+        let bigger : i8[] = malloc<i8>(newCap);
+        let i : i64 = 0;
+        while (i < this.len) {
+            bigger[i] = this.data[i];
+            i = i + 1;
+        }
+        this.data = bigger;
+        this.cap = newCap;
     }
 
     /**
@@ -286,10 +278,7 @@ class ByteArrayOutputStream implements Closeable {
      */
     fn write(b : i32) : void {
         this._reserve(1);
-        unsafe {
-            let slot : ptr<i8> = (this.data + this.len) as ptr<i8>;
-            *slot = b as i8;
-        }
+        this.data[this.len] = b as i8;
         this.len = this.len + 1;
     }
 
@@ -298,18 +287,23 @@ class ByteArrayOutputStream implements Closeable {
     fn reset() : void { this.len = 0; }
 
     fn toString() : string {
-        unsafe { return stringFromBytes(this.data as ptr, this.len); }
+        // A field `i8[]` can't yield a raw base pointer; copy into a
+        // local (which can) for the one materialisation.
+        let out : i8[] = malloc<i8>(this.len + 1);
+        let i : i64 = 0;
+        while (i < this.len) {
+            out[i] = this.data[i];
+            i = i + 1;
+        }
+        return stringFromBytes(out as ptr, this.len);
     }
 
     /**
-     * Release the heap buffer (raw `i64`, not reclaimed by a synthesised
-     * destructor). Call at end of use.
+     * Logical clear. The backing `i8[]` is reclaimed by the synthesised
+     * destructor when the stream goes out of scope.
      */
     fn dispose() : void {
-        unsafe { libc_free(this.data as ptr); }
-        this.data = 0;
         this.len = 0;
-        this.cap = 0;
     }
 
     fn close() : void throws IOException { }
@@ -337,30 +331,21 @@ class BufferedReader implements Closeable {
      * already libc-buffered, so the per-char `fgetc` loop is cheap.
      */
     fn readLine() : string throws IOException {
+        const NEWLINE_CHAR : i32 = 10;   // '\n'
+
         if (this.file == 0) { return ""; }
         let stream : ptr = this.file as ptr;
         let byte : i32 = fs::fgetc(stream);
         if (byte < 0) { return ""; }
-        let cap : i64 = 64;
-        let buffer : ptr = libc_malloc(cap);
-        if ((buffer as i64) == 0) { __io_oom("BufferedReader.readLine: out of memory"); }
-        let len : i64 = 0;
-        while (byte >= 0 && byte != 10) {   // 10 = '\n'
-            if (len >= cap) {
-                cap = cap * 2;
-                unsafe { buffer = libc_realloc(buffer, cap); }
-                if ((buffer as i64) == 0) { __io_oom("BufferedReader.readLine: out of memory"); }
-            }
-            unsafe {
-                let slot : ptr<i8> = ((buffer as i64) + len) as ptr<i8>;
-                *slot = byte as i8;
-            }
-            len = len + 1;
+        // Accumulate into a growable byte sink — its `i8[]` storage is
+        // compiler-managed (freed when `line` drops), so the line buffer
+        // needs no manual allocation.
+        let line : ByteArrayOutputStream = new ByteArrayOutputStream();
+        while (byte >= 0 && byte != NEWLINE_CHAR) {
+            line.write(byte);
             byte = fs::fgetc(stream);
         }
-        let result : string = stringFromBytes(buffer, len);
-        unsafe { libc_free(buffer); }
-        return result;
+        return line.toString();
     }
 
     fn readAll() : string throws IOException {
@@ -370,7 +355,7 @@ class BufferedReader implements Closeable {
         fs::fseek(stream, 0, fs::SEEK_END());
         let end : i64 = fs::ftell(stream);
         fs::fseek(stream, cur, fs::SEEK_SET());   // restore
-        return __readBytes(stream, end - cur, "BufferedReader.readAll: out of memory");
+        return __readBytes(stream, end - cur);
     }
 
     fn close() : void throws IOException {

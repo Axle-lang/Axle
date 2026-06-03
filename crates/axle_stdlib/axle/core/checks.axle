@@ -50,8 +50,13 @@ fn requireNonNegative(value : i64, message : string) : void
 fn requireInRange(value : i64, min : i64, max : i64, message : string) : void
     throws IllegalArgumentException
 {
-    if (value < min) { throw IllegalArgumentException(message); }
-    if (value > max) { throw IllegalArgumentException(message); }
+    if (value < min) {
+        throw IllegalArgumentException(message);
+    }
+
+    if (value > max) {
+        throw IllegalArgumentException(message);
+    }
 }
 
 // ─── State invariants (IllegalStateException) ─────────────────
@@ -76,12 +81,18 @@ fn fail(message : string) : void throws IllegalStateException {
     throw IllegalStateException(message);
 }
 
-// ─── Non-empty string (native helper) ─────────────────────────
+// ─── Non-empty string ─────────────────────────────────────────
+
+use std::ffi::libc::cstr::strlen;   // byte length of a `string`
 
 /**
- * `requireNonEmpty` routes through a native helper — pure Axle has
- * no string-length primitive callable from stdlib scope without
- * dragging in `text/text`.
+ * Require `s` to be non-empty; throw `IllegalArgumentException`
+ * (prefixed with the check name) otherwise.
  */
-native fn requireNonEmpty(s : string, message : string) : void
-    throws IllegalArgumentException;
+fn requireNonEmpty(s : string, message : string) : void
+    throws IllegalArgumentException
+{
+    if (strlen(s) == 0) {
+        throw IllegalArgumentException("requireNonEmpty: " + message);
+    }
+}

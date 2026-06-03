@@ -1,0 +1,358 @@
+/**
+ * std/collections/hashset — generic `HashSet<T>` over the hashable
+ * mono dimensions (`i32` / `i64` / `string`).
+ *
+ * A SwissTable membership set — the `HashMap` SwissTable with the
+ * parallel value array removed (`add` either inserts the element or
+ * reports it was already present; there is nothing to store
+ * alongside it). The meta-byte / h2 / probe machinery is identical to
+ * `HashMap`; see `collections.axle` for the full layout commentary.
+ *
+ *   meta   : i8[cap + 16]  — control byte per slot + 16-byte mirror.
+ *   keys   : T[cap]        — the elements.
+ *
+ * Meta encoding: `0x00..0x7F` occupied (low 7 bits = h2), `0x80`
+ * empty, `0xFE` tombstone. Hashing dispatches statically per `T` via
+ * the `hash_key` builtin; load factor 7/8 (`len + tombstones` feeds
+ * the trigger). Rehash doubles the capacity and re-inserts the live
+ * elements, dropping tombstones.
+ *
+ * `T = f64` is unsupported: `hash_key` rejects floats (NaN, ±0, and
+ * precision-as-equality are footguns), exactly as `HashMap` rejects
+ * an `f64` key. Collect floats in an `ArrayList<f64>` instead.
+ */
+
+class HashSet<T> {
+    meta       : i8[],
+    keys       : T[],
+    cap        : i64,
+    mask       : i64,
+    len        : i64,
+    tombstones : i64,
+
+    constructor() {
+        let INITIAL_CAP  : i64 = 16;
+        let INITIAL_MASK : i64 = 15;
+        let MIRROR_WIDTH : i64 = 16;
+        let CTRL_EMPTY   : i8  = -128 as i8;
+
+        this.cap = INITIAL_CAP;
+        this.mask = INITIAL_MASK;
+        this.len = 0;
+        this.tombstones = 0;
+        this.meta = malloc<i8>(INITIAL_CAP + MIRROR_WIDTH);
+        this.keys = malloc<T>(INITIAL_CAP);
+
+        let i : i64 = 0;
+        let metaLen : i64 = INITIAL_CAP + MIRROR_WIDTH;
+        while (i < metaLen) {
+            this.meta[i] = CTRL_EMPTY;
+            i = i + 1;
+        }
+    }
+
+    /// Number of live elements held in the set.
+    fn size() : i32 {
+        return this.len as i32;
+    }
+
+    /// `true` when the set holds no live elements.
+    fn isEmpty() : boolean {
+        return this.len == 0;
+    }
+
+    /// Reset every control byte to empty and zero the live / tombstone
+    /// counters, keeping the current capacity.
+    fn clear() : void {
+        let MIRROR_WIDTH : i64 = 16;
+        let CTRL_EMPTY   : i8  = -128 as i8;
+
+        let i : i64 = 0;
+        let metaLen : i64 = this.cap + MIRROR_WIDTH;
+        while (i < metaLen) {
+            this.meta[i] = CTRL_EMPTY;
+            i = i + 1;
+        }
+
+        this.len = 0;
+        this.tombstones = 0;
+    }
+
+    /**
+     * Insert `value` if absent. Returns `true` when it was newly
+     * inserted, `false` when an equal element was already present.
+     * Grows past the 7/8 load factor first, then SIMD-probes for the
+     * element (already present → no-op) or the first hole (insert,
+     * reclaiming a tombstone slot when one is chosen).
+     */
+    fn add(value : T) : boolean {
+        let H2_MASK      : i64 = 0x7F;
+        let H2_SHIFT     : i64 = 7;
+        let GROUP_WIDTH  : i64 = 16;
+        let MIRROR_WIDTH : i64 = 16;
+        let CTRL_EMPTY   : i8  = -128 as i8;
+        let CTRL_EMPTY_I : i32 = -128;
+
+        let LOAD_NUM : i64 = 7;
+        let LOAD_DEN : i64 = 8;
+        if (((this.len + this.tombstones) * LOAD_DEN) >= (this.cap * LOAD_NUM)) {
+            this.rehashInto(this.cap * 2);
+        }
+
+        let h : i64 = hash_key(value);
+        let h2Bits : i32 = (h & H2_MASK) as i32;
+        let h2 : i8 = h2Bits as i8;
+        let h1 : i64 = h >> H2_SHIFT;
+        let pos : i64 = h1 & this.mask;
+
+        let needle : i8x16 = i8x16.splat(h2);
+        let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
+        let claimedSlot : i64 = 0 - 1;
+
+        while (true) {
+            let group : i8x16 = i8x16.load(this.meta, pos);
+
+            let matchMask : i32 =
+                i8x16.movemask(i8x16.eq(group, needle));
+            while (matchMask != 0) {
+                let lane : i64 = (cttz_i32(matchMask)) as i64;
+                let slot : i64 = (pos + lane) & this.mask;
+                if (this.keys[slot] == value) {
+                    return false;
+                }
+                matchMask = matchMask & (matchMask - 1);
+            }
+
+            if (claimedSlot < 0) {
+                let holeMask : i32 = i8x16.movemask(group);
+                if (holeMask != 0) {
+                    let lane : i64 = (cttz_i32(holeMask)) as i64;
+                    claimedSlot = (pos + lane) & this.mask;
+                }
+            }
+
+            let emptyMask : i32 =
+                i8x16.movemask(i8x16.eq(group, emptyNeedle));
+            if (emptyMask != 0) {
+                let slot : i64 = claimedSlot;
+                let prior : i8 = this.meta[slot];
+                if ((prior as i32) != CTRL_EMPTY_I) {
+                    this.tombstones = this.tombstones - 1;
+                }
+                this.meta[slot] = h2;
+                if (slot < MIRROR_WIDTH) {
+                    this.meta[slot + this.cap] = h2;
+                }
+                this.keys[slot] = value;
+                this.len = this.len + 1;
+                return true;
+            }
+
+            pos = (pos + GROUP_WIDTH) & this.mask;
+        }
+    }
+
+    /**
+     * Insert during rehash — known no duplicates, known not full,
+     * skips the tombstone bookkeeping and the load-factor check.
+     */
+    fn insertRaw(value : T, h : i64) : void {
+        let H2_MASK      : i64 = 0x7F;
+        let H2_SHIFT     : i64 = 7;
+        let GROUP_WIDTH  : i64 = 16;
+        let MIRROR_WIDTH : i64 = 16;
+        let CTRL_EMPTY   : i8  = -128 as i8;
+
+        let h2Bits : i32 = (h & H2_MASK) as i32;
+        let h2 : i8 = h2Bits as i8;
+        let h1 : i64 = h >> H2_SHIFT;
+        let pos : i64 = h1 & this.mask;
+
+        let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
+
+        while (true) {
+            let group : i8x16 = i8x16.load(this.meta, pos);
+            let emptyMask : i32 =
+                i8x16.movemask(i8x16.eq(group, emptyNeedle));
+            if (emptyMask != 0) {
+                let lane : i64 = (cttz_i32(emptyMask)) as i64;
+                let slot : i64 = (pos + lane) & this.mask;
+                this.meta[slot] = h2;
+                if (slot < MIRROR_WIDTH) {
+                    this.meta[slot + this.cap] = h2;
+                }
+                this.keys[slot] = value;
+                this.len = this.len + 1;
+                return;
+            }
+
+            pos = (pos + GROUP_WIDTH) & this.mask;
+        }
+    }
+
+    /// Allocate a fresh table of `newCap` slots and re-insert every
+    /// live element, dropping tombstones in the process.
+    fn rehashInto(newCap : i64) : void {
+        let MIRROR_WIDTH : i64 = 16;
+        let CTRL_EMPTY   : i8  = -128 as i8;
+
+        let oldCap  : i64  = this.cap;
+        let oldMeta : i8[] = this.meta;
+        let oldKeys : T[]  = this.keys;
+
+        this.cap = newCap;
+        this.mask = newCap - 1;
+        this.len = 0;
+        this.tombstones = 0;
+        this.meta = malloc<i8>(newCap + MIRROR_WIDTH);
+        this.keys = malloc<T>(newCap);
+
+        let i : i64 = 0;
+        let metaLen : i64 = newCap + MIRROR_WIDTH;
+        while (i < metaLen) {
+            this.meta[i] = CTRL_EMPTY;
+            i = i + 1;
+        }
+
+        let oldSlot : i64 = 0;
+        while (oldSlot < oldCap) {
+            let metaByte : i8 = oldMeta[oldSlot];
+            // MSB clear → occupied (excludes empty AND tombstone, both
+            // high-bit set). Tombstones are dropped on rehash.
+            if ((metaByte as i32) >= 0) {
+                let value : T   = oldKeys[oldSlot];
+                let h     : i64 = hash_key(value);
+                this.insertRaw(value, h);
+            }
+            oldSlot = oldSlot + 1;
+        }
+        // oldMeta / oldKeys are dynamic arrays — the compiler's
+        // auto-free transform drops them at scope exit.
+    }
+
+    /**
+     * Membership probe — stops on the first empty (the probe chain
+     * cannot continue past it), walking tombstones along the way.
+     */
+    fn contains(value : T) : boolean {
+        let H2_MASK     : i64 = 0x7F;
+        let H2_SHIFT    : i64 = 7;
+        let GROUP_WIDTH : i64 = 16;
+        let CTRL_EMPTY  : i8  = -128 as i8;
+
+        let h : i64 = hash_key(value);
+        let h2Bits : i32 = (h & H2_MASK) as i32;
+        let h2 : i8 = h2Bits as i8;
+        let h1 : i64 = h >> H2_SHIFT;
+        let pos : i64 = h1 & this.mask;
+
+        let needle : i8x16 = i8x16.splat(h2);
+        let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
+        let probed : i64 = 0;
+
+        while (probed < this.cap) {
+            let group : i8x16 = i8x16.load(this.meta, pos);
+
+            let matchMask : i32 =
+                i8x16.movemask(i8x16.eq(group, needle));
+            while (matchMask != 0) {
+                let lane : i64 = (cttz_i32(matchMask)) as i64;
+                let slot : i64 = (pos + lane) & this.mask;
+                if (this.keys[slot] == value) {
+                    return true;
+                }
+                matchMask = matchMask & (matchMask - 1);
+            }
+
+            let emptyMask : i32 =
+                i8x16.movemask(i8x16.eq(group, emptyNeedle));
+            if (emptyMask != 0) {
+                return false;
+            }
+
+            pos = (pos + GROUP_WIDTH) & this.mask;
+            probed = probed + GROUP_WIDTH;
+        }
+
+        return false;
+    }
+
+    /**
+     * Delete `value`. Marks the slot as a tombstone (0xFE) rather than
+     * empty so existing probe chains through it stay intact; the
+     * tombstone counter feeds the rehash trigger. Returns `true` when
+     * an element was removed.
+     */
+    fn remove(value : T) : boolean {
+        let H2_MASK      : i64 = 0x7F;
+        let H2_SHIFT     : i64 = 7;
+        let GROUP_WIDTH  : i64 = 16;
+        let MIRROR_WIDTH : i64 = 16;
+        let CTRL_EMPTY   : i8  = -128 as i8;
+        let CTRL_TOMB    : i8  = -2 as i8;
+
+        let h : i64 = hash_key(value);
+        let h2Bits : i32 = (h & H2_MASK) as i32;
+        let h2 : i8 = h2Bits as i8;
+        let h1 : i64 = h >> H2_SHIFT;
+        let pos : i64 = h1 & this.mask;
+
+        let needle : i8x16 = i8x16.splat(h2);
+        let emptyNeedle : i8x16 = i8x16.splat(CTRL_EMPTY);
+        let probed : i64 = 0;
+
+        while (probed < this.cap) {
+            let group : i8x16 = i8x16.load(this.meta, pos);
+
+            let matchMask : i32 =
+                i8x16.movemask(i8x16.eq(group, needle));
+            while (matchMask != 0) {
+                let lane : i64 = (cttz_i32(matchMask)) as i64;
+                let slot : i64 = (pos + lane) & this.mask;
+                if (this.keys[slot] == value) {
+                    this.meta[slot] = CTRL_TOMB;
+                    if (slot < MIRROR_WIDTH) {
+                        this.meta[slot + this.cap] = CTRL_TOMB;
+                    }
+                    this.len = this.len - 1;
+                    this.tombstones = this.tombstones + 1;
+                    return true;
+                }
+                matchMask = matchMask & (matchMask - 1);
+            }
+
+            let emptyMask : i32 =
+                i8x16.movemask(i8x16.eq(group, emptyNeedle));
+            if (emptyMask != 0) {
+                return false;
+            }
+
+            pos = (pos + GROUP_WIDTH) & this.mask;
+            probed = probed + GROUP_WIDTH;
+        }
+
+        return false;
+    }
+}
+
+// ─── HashSet<T> factory shims — one per hashable mono dimension ───
+
+/**
+ * As with `HashMap`, the pure-Axle generic body must be
+ * monomorphised into stdlib bitcode at build time. Each
+ * `new HashSet<T>()` site forces `try_instantiate` to clone every
+ * method for that `T`; `rewrite_stdlib_names` mangles each clone to
+ * `__axle_stdlib_hashset_HashSet_<T>_<method>`, and the explicit
+ * `@link_name` lands the wrapper at the canonical `_<T>_new` symbol
+ * the user-side allocation codegen resolves against.
+ *
+ * `T ∈ {i32, i64, string}` — the hashable dimensions. `HashSet<f64>`
+ * is rejected by `hash_key`'s codegen dispatch (see the class doc).
+ */
+
+@link_name("__axle_stdlib_hashset_HashSet_i32_new")
+fn __hashset_new_i32() : HashSet<i32>       { return new HashSet<i32>(); }
+@link_name("__axle_stdlib_hashset_HashSet_i64_new")
+fn __hashset_new_i64() : HashSet<i64>       { return new HashSet<i64>(); }
+@link_name("__axle_stdlib_hashset_HashSet_string_new")
+fn __hashset_new_string() : HashSet<string> { return new HashSet<string>(); }

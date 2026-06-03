@@ -1,187 +1,686 @@
 /**
  * std/text — string operations and parsing.
  *
- * Free functions over the primitive `string` type. Reach them via
- * `import std::text` (`text::stringTrim(s)`) or rely on the
- * prelude registration for the most-used helpers.
+ * Free functions over the primitive `string` type, backing the
+ * `string` methods (`.length()`, `.equals()`, `.byteAt()`, …) the
+ * compiler lowers onto them.
+ *
+ * The byte-level operations (search, comparison, slicing by character
+ * index, formatting, the polynomial hash) are pure Axle, built on the
+ * `byteAt` primitive and a `strlen` byte count. What stays native is
+ * what cannot be reproduced byte-for-byte without the runtime:
+ * `byteAt` / `stringFromBytes` / `__string_concat` (the raw bridges),
+ * Unicode whitespace (`isBlank` / `trim*`) and case folding
+ * (`toLowerCase` / `toUpperCase`), and IEEE-754 float parse / format
+ * (`parseF64` / `__f64ToString`); the integer / boolean parsers trim
+ * Unicode whitespace before parsing, so they stay native too.
  */
 
-// ─── Construction from raw bytes ────────────────────────────
+// Cross-module `use` resolves at stdlib-build time.
+use std::ffi::libc::cstr::{strlen, copyFromString};   // string-typed strlen / memmove
+use std::core::bytes::{putByte, putStr, bytesMatchAt};   // shared byte primitives
+use std::core::ascii::toLowerAscii;                    // ASCII case fold
+use std::lang::IndexOutOfBoundsException;
+
+// ─── Construction from raw bytes (native bridge) ────────────
 
 /**
  * Copy `len` bytes from a raw libc buffer into an owned `string`
  * (UTF-8, lossy). The read-side counterpart to passing a `string`
- * straight to a `char*` libc binding: IO read paths fill a buffer
- * with `libc_read` and turn the bytes into a `string` here. The
- * result owns its allocation, so the source buffer may be freed
- * immediately after.
+ * straight to a `char*` libc binding. The result owns its allocation,
+ * so the source buffer may be freed immediately after.
  */
 native fn stringFromBytes(buf : ptr, len : i64) : string;
 
-// ─── Length, characters, slicing ────────────────────────────
+// ─── Raw byte / character primitives (native) ───────────────
 
-native fn __stringLength(s : string) : i32;
+/**
+ * Raw byte 0..255 at byte-index `i`, or -1 if out of range. The
+ * primitive every hand-rolled scanner builds on — necessarily native,
+ * as it is the only way to read a `string`'s underlying bytes.
+ */
+native fn __stringByteAt(s : string, i : i64) : i32;
 
-native fn __stringIsEmpty(s : string) : boolean;
+/**
+ * Runtime helper backing `a + b` when either operand is a string.
+ */
+native fn __string_concat(a : string, b : string) : string;
 
-native fn __stringIsBlank(s : string) : boolean;
+// ─── Unicode-sensitive operations (native) ──────────────────
 
-native fn __stringSubstring(s : string, start : i32, end : i32) : string throws IndexOutOfBoundsException;
-
-native fn __stringSubstringFrom(s : string, start : i32) : string throws IndexOutOfBoundsException;
-
-// ─── Whitespace / case ──────────────────────────────────────
-
-native fn __stringTrim(s : string) : string;
-
+native fn __stringIsBlank(s : string) : boolean;          // Unicode whitespace
+native fn __stringTrim(s : string) : string;              // Unicode whitespace
 native fn __stringTrimStart(s : string) : string;
-
 native fn __stringTrimEnd(s : string) : string;
-
-native fn __stringToLowerCase(s : string) : string;
-
+native fn __stringToLowerCase(s : string) : string;       // Unicode case fold
 native fn __stringToUpperCase(s : string) : string;
 
-// ─── Search ────────────────────────────────────────────────
+// ─── Parsing / float formatting (native) ────────────────────
 
-native fn __stringStartsWith(s : string, prefix : string) : boolean;
-
-native fn __stringEndsWith(s : string, suffix : string) : boolean;
-
-native fn __stringContains(s : string, sub : string) : boolean;
-
-native fn __stringIndexOf(s : string, sub : string) : i32;       // -1 if absent
-
-native fn __stringLastIndexOf(s : string, sub : string) : i32;   // -1 if absent
-
-// ─── Transformation ────────────────────────────────────────
-
-native fn __stringReplace(s : string, from : string, to : string) : string;
-
-native fn __stringRepeat(s : string, n : i32) : string;
-
-native fn __stringConcat(a : string, b : string) : string;
-
-native fn __stringReverse(s : string) : string;
-
-// ─── Character access ──────────────────────────────────────
-
-native fn __stringCharAt(s : string, i : i32) : i32;    // Unicode codepoint, -1 if out of range
-
-native fn __stringByteAt(s : string, i : i64) : i32;    // Raw byte 0..255, -1 if out of range
-
-native fn __stringPadStart(s : string, len : i32, c : i32) : string;  // pad with char c on the left
-
-native fn __stringPadEnd(s : string, len : i32, c : i32) : string;    // pad with char c on the right
-
-native fn __stringHashCode(s : string) : i32;            // 31-polynomial string hash
-
-// ─── Comparison ────────────────────────────────────────────
-
-native fn __stringEquals(a : string, b : string) : boolean;
-
-native fn __stringEqualsIgnoreCase(a : string, b : string) : boolean;
-
-native fn __stringCompare(a : string, b : string) : i32;       // <0, 0, >0
-
-// ─── Parsing / formatting ──────────────────────────────────
-
-native fn parseI32(s : string) : i32 throws ParseException;
-
+native fn parseI32(s : string) : i32 throws ParseException;   // trims Unicode whitespace
 native fn parseI64(s : string) : i64 throws ParseException;
-
-native fn parseF64(s : string) : f64 throws ParseException;
-
+native fn parseF64(s : string) : f64 throws ParseException;   // IEEE-754
 native fn parseBool(s : string) : boolean throws ParseException;
+native fn __f64ToString(v : f64) : string;                    // IEEE-754 round-trip
 
-native fn __i32ToString(v : i32) : string;
+// ─── Character-index helpers (pure Axle) ────────────────────
 
-native fn __i64ToString(v : i64) : string;
+/**
+ * Copy bytes `[start, end)` of `s` into an owned `string`.
+ */
+fn __txtSubstr(s : string, start : i64, end : i64) : string {
+    let len : i64 = end - start;
+    if (len <= 0) { return ""; }
 
-native fn __f64ToString(v : f64) : string;
+    let buffer : i8[] = malloc<i8>(len);
 
-native fn __boolToString(v : boolean) : string;
+    for (i of (0 as i64)..len) {
+        buffer[i] = (s.byteAt(start + i) & 0xFF) as i8;
+    }
+
+    return stringFromBytes(buffer as ptr, len);
+}
+
+/**
+ * Count of UTF-8 characters in `[0, byteEnd)` — every byte that is not
+ * a continuation byte (`0b10xxxxxx`) starts a new character.
+ */
+fn __charCountPrefix(s : string, byteEnd : i64) : i32 {
+    let count : i32 = 0;
+    for (pos of (0 as i64)..byteEnd) {
+        if ((s.byteAt(pos) & 0xC0) != 0x80) { count = count + 1; }
+    }
+    return count;
+}
+
+/**
+ * Byte offset of the `charIdx`-th character in `s` (whose byte length
+ * is `srcLen`): the string end when `charIdx` equals the character
+ * count, or -1 when it exceeds it.
+ */
+fn __charByteIndex(s : string, srcLen : i64, charIdx : i32) : i64 {
+    let seen : i32 = 0;
+    for (pos of (0 as i64)..srcLen) {
+        if ((s.byteAt(pos) & 0xC0) != 0x80) {   // character start
+            if (seen == charIdx) { return pos; }
+            seen = seen + 1;
+        }
+    }
+    if (charIdx == seen) { return srcLen; }
+    return -1;
+}
+
+/**
+ * UTF-8 width (1..4 bytes) of the character whose lead byte is `lead`.
+ * A stray continuation byte counts as width 1 to keep scans advancing.
+ */
+fn __charWidth(lead : i32) : i64 {
+    if (lead >= 0xF0) { return 4; }
+    if (lead >= 0xE0) { return 3; }
+    if (lead >= 0xC0) { return 2; }
+    return 1;
+}
+
+/**
+ * Decode the Unicode codepoint of the character starting at
+ * `byteOffset` (assumed valid UTF-8).
+ */
+fn __decodeCodepoint(s : string, byteOffset : i64) : i32 {
+    let lead : i32 = s.byteAt(byteOffset) & 0xFF;
+    if (lead < 0x80) { return lead; }
+    if (lead < 0xE0) {
+        let c1 : i32 = s.byteAt(byteOffset + 1) & 0x3F;
+        return ((lead & 0x1F) << 6) | c1;
+    }
+    if (lead < 0xF0) {
+        let c1 : i32 = s.byteAt(byteOffset + 1) & 0x3F;
+        let c2 : i32 = s.byteAt(byteOffset + 2) & 0x3F;
+        return ((lead & 0x0F) << 12) | (c1 << 6) | c2;
+    }
+    let c1 : i32 = s.byteAt(byteOffset + 1) & 0x3F;
+    let c2 : i32 = s.byteAt(byteOffset + 2) & 0x3F;
+    let c3 : i32 = s.byteAt(byteOffset + 3) & 0x3F;
+    return ((lead & 0x07) << 18) | (c1 << 12) | (c2 << 6) | c3;
+}
+
+/**
+ * UTF-8 encode `codepoint` (invalid scalars folded to U+FFFD, matching
+ * `char::from_u32(..).unwrap_or(..)`) into `buffer` at `offset`,
+ * returning the offset past the bytes written.
+ */
+fn __txtPutUtf8(buffer : i64, offset : i64, codepoint : i32) : i64 {
+    let cp : i32 = codepoint;
+    if (cp < 0 || cp > 1114111 || (cp >= 55296 && cp <= 57343)) { cp = 65533; }
+    if (cp < 128) {
+        putByte(buffer, offset, cp);
+        return offset + 1;
+    }
+    if (cp < 2048) {
+        putByte(buffer, offset,     0xC0 | (cp >> 6));
+        putByte(buffer, offset + 1, 0x80 | (cp & 0x3F));
+        return offset + 2;
+    }
+    if (cp < 65536) {
+        putByte(buffer, offset,     0xE0 | (cp >> 12));
+        putByte(buffer, offset + 1, 0x80 | ((cp >> 6) & 0x3F));
+        putByte(buffer, offset + 2, 0x80 | (cp & 0x3F));
+        return offset + 3;
+    }
+    putByte(buffer, offset,     0xF0 | (cp >> 18));
+    putByte(buffer, offset + 1, 0x80 | ((cp >> 12) & 0x3F));
+    putByte(buffer, offset + 2, 0x80 | ((cp >> 6) & 0x3F));
+    putByte(buffer, offset + 3, 0x80 | (cp & 0x3F));
+    return offset + 4;
+}
+
+/**
+ * Byte offset of the first occurrence of `sub` in `s` at or after
+ * `from`, or -1. An empty needle matches at `from` (mirrors
+ * `str::find("")`).
+ */
+fn __byteIndexOf(s : string, sl : i64, sub : string, subl : i64, from : i64) : i64 {
+    if (subl == 0) { return from; }
+    if (subl > sl) { return -1; }
+    let last : i64 = sl - subl;
+    for (i of from..(last + 1)) {
+        if (bytesMatchAt(s, sub, subl, i)) { return i; }
+    }
+    return -1;
+}
+
+/**
+ * Decimal text of a signed 64-bit value (least-significant-first then
+ * reversed; handles the minimum value without negating).
+ */
+fn __txtFormatDecimal(v : i64) : string {
+    if (v == 0) { return "0"; }
+
+    const ZERO_DIGIT : i64 = 48;   // '0'
+    const MINUS_CHAR : i32 = 45;   // '-'
+
+    // 24-byte stack scratch (held as i32 cells — `i8[N]` miscompiles —
+    // byte-addressed through `putByte`); fits any i64 decimal + sign.
+    let scratch : i32[6] = i32[6];
+    let buffer : i64 = (&scratch) as i64;
+
+    let pos : i64 = 0;
+    let remaining : i64 = v;
+    while (remaining != 0) {
+        let digit : i64 = remaining % 10;
+        if (digit < 0) { digit = 0 - digit; }
+        putByte(buffer, pos, (ZERO_DIGIT + digit) as i32);
+        pos = pos + 1;
+        remaining = remaining / 10;
+    }
+    if (v < 0) {
+        putByte(buffer, pos, MINUS_CHAR);
+        pos = pos + 1;
+    }
+
+    let lo : i64 = 0;
+    let hi : i64 = pos - 1;
+    while (lo < hi) {
+        unsafe {
+            let pl : ptr<i8> = (buffer + lo) as ptr<i8>;
+            let ph : ptr<i8> = (buffer + hi) as ptr<i8>;
+            let tmp : i8 = *pl;
+            *pl = *ph;
+            *ph = tmp;
+        }
+        lo = lo + 1;
+        hi = hi - 1;
+    }
+
+    let result : string = stringFromBytes(buffer as ptr, pos);
+    return result;
+}
+
+// ─── Length / classification (pure Axle) ────────────────────
+
+/**
+ * Number of UTF-8 characters in `s`.
+ */
+fn __stringLength(s : string) : i32 {
+    return __charCountPrefix(s, strlen(s));
+}
+
+fn __stringIsEmpty(s : string) : boolean {
+    return strlen(s) == 0;
+}
+
+// ─── Slicing (character-index aware, pure Axle) ─────────────
+
+/**
+ * Substring of the characters `[start, end)`. Raises
+ * `IndexOutOfBoundsException` when the range is negative, inverted, or
+ * past the character count.
+ */
+fn __stringSubstring(s : string, start : i32, end : i32) : string throws IndexOutOfBoundsException {
+    if (start < 0 || end < start) {
+        throw IndexOutOfBoundsException("substring: range out of bounds");
+    }
+    let srcLen : i64 = strlen(s);
+    let b0 : i64 = __charByteIndex(s, srcLen, start);
+    let b1 : i64 = __charByteIndex(s, srcLen, end);
+    if (b0 < 0 || b1 < 0) {
+        throw IndexOutOfBoundsException("substring: range out of bounds");
+    }
+    return __txtSubstr(s, b0, b1);
+}
+
+/**
+ * Substring from character `start` to the end. Raises
+ * `IndexOutOfBoundsException` when `start` is negative or past the
+ * character count.
+ */
+fn __stringSubstringFrom(s : string, start : i32) : string throws IndexOutOfBoundsException {
+    if (start < 0) {
+        throw IndexOutOfBoundsException("substring: negative start");
+    }
+    let srcLen : i64 = strlen(s);
+    let b0 : i64 = __charByteIndex(s, srcLen, start);
+    if (b0 < 0) {
+        throw IndexOutOfBoundsException("substring: start out of bounds");
+    }
+    return __txtSubstr(s, b0, srcLen);
+}
+
+// ─── Search (pure Axle) ─────────────────────────────────────
+
+fn __stringStartsWith(s : string, prefix : string) : boolean {
+    let pl : i64 = strlen(prefix);
+    if (pl > strlen(s)) { return false; }
+    return bytesMatchAt(s, prefix, pl, 0);
+}
+
+fn __stringEndsWith(s : string, suffix : string) : boolean {
+    let sufl : i64 = strlen(suffix);
+    let sl : i64 = strlen(s);
+    if (sufl > sl) { return false; }
+    return bytesMatchAt(s, suffix, sufl, sl - sufl);
+}
+
+fn __stringContains(s : string, sub : string) : boolean {
+    let sl : i64 = strlen(s);
+    return __byteIndexOf(s, sl, sub, strlen(sub), 0) >= 0;
+}
+
+/**
+ * Character index of the first occurrence of `sub`, or -1.
+ */
+fn __stringIndexOf(s : string, sub : string) : i32 {
+    let sl : i64 = strlen(s);
+    let b : i64 = __byteIndexOf(s, sl, sub, strlen(sub), 0);
+    if (b < 0) { return -1; }
+    return __charCountPrefix(s, b);
+}
+
+/**
+ * Character index of the last occurrence of `sub`, or -1.
+ */
+fn __stringLastIndexOf(s : string, sub : string) : i32 {
+    let sl : i64 = strlen(s);
+    let subl : i64 = strlen(sub);
+    if (subl == 0) { return __charCountPrefix(s, sl); }   // rfind("") = end
+    if (subl > sl) { return -1; }
+    let i : i64 = sl - subl;
+    while (i >= 0) {
+        if (bytesMatchAt(s, sub, subl, i)) { return __charCountPrefix(s, i); }
+        i = i - 1;
+    }
+    return -1;
+}
+
+// ─── Transformation (pure Axle) ─────────────────────────────
+
+/**
+ * Replace every non-overlapping occurrence of `from` with `to`. An
+ * empty `from` inserts `to` around every character (mirroring
+ * `str::replace`).
+ */
+fn __stringReplace(s : string, from : string, to : string) : string {
+    let sl : i64 = strlen(s);
+    let fl : i64 = strlen(from);
+    let tl : i64 = strlen(to);
+
+    if (fl == 0) {
+        // `to` before the string, after each character, and at the end.
+        let charCount : i64 = __charCountPrefix(s, sl) as i64;
+        let cap : i64 = sl + tl * (charCount + 1) + 1;
+
+        let bufferStore : i8[] = malloc<i8>(cap);
+        let buffer : i64 = (bufferStore as ptr) as i64;
+
+        let out : i64 = putStr(buffer, 0, to);   // leading `to`
+
+        let pos : i64 = 0;
+        while (pos < sl) {
+            let width : i64 = __charWidth(s.byteAt(pos) & 0xFF);
+            if (width > sl - pos) { width = sl - pos; }
+
+            for (w of (0 as i64)..width) {
+                bufferStore[out] = (s.byteAt(pos + w) & 0xFF) as i8;
+                out = out + 1;
+            }
+            out = putStr(buffer, out, to);   // `to` after this character
+
+            pos = pos + width;
+        }
+
+        let result : string = stringFromBytes(buffer as ptr, out);
+        return result;
+    }
+
+    // Count occurrences to size the output buffer exactly.
+    let occurrences : i64 = 0;
+    let scan : i64 = 0;
+    while (scan + fl <= sl) {
+        if (bytesMatchAt(s, from, fl, scan)) {
+            occurrences = occurrences + 1;
+            scan = scan + fl;
+        } else {
+            scan = scan + 1;
+        }
+    }
+    if (occurrences == 0) { return s; }
+
+    let cap : i64 = sl + occurrences * (tl - fl);
+    if (cap <= 0) { cap = 1; }
+    let bufferStore : i8[] = malloc<i8>(cap);
+    let buffer : i64 = (bufferStore as ptr) as i64;
+
+    let out : i64 = 0;
+    let pos : i64 = 0;
+    while (pos < sl) {
+        if (pos + fl <= sl && bytesMatchAt(s, from, fl, pos)) {
+            out = putStr(buffer, out, to);
+            pos = pos + fl;
+        } else {
+            bufferStore[out] = (s.byteAt(pos) & 0xFF) as i8;
+            out = out + 1;
+            pos = pos + 1;
+        }
+    }
+
+    let result : string = stringFromBytes(buffer as ptr, out);
+    return result;
+}
+
+/**
+ * `s` repeated `n` times ("" when `n <= 0`).
+ */
+fn __stringRepeat(s : string, n : i32) : string {
+    if (n <= 0) { return ""; }
+    let sl : i64 = strlen(s);
+    if (sl == 0) { return ""; }
+
+    let total : i64 = sl * (n as i64);
+    let bufferStore : i8[] = malloc<i8>(total);
+    let buffer : i64 = (bufferStore as ptr) as i64;
+
+    let out : i64 = 0;
+    for (count of 0..n) {
+        unsafe { copyFromString((buffer + out) as ptr, s, sl); }
+        out = out + sl;
+    }
+
+    let result : string = stringFromBytes(buffer as ptr, total);
+    return result;
+}
+
+fn __stringConcat(a : string, b : string) : string {
+    let la : i64 = strlen(a);
+    let lb : i64 = strlen(b);
+    let total : i64 = la + lb;
+    if (total == 0) { return ""; }
+
+    let bufferStore : i8[] = malloc<i8>(total);
+    let buffer : i64 = (bufferStore as ptr) as i64;
+
+    unsafe {
+        copyFromString(buffer as ptr, a, la);
+        copyFromString((buffer + la) as ptr, b, lb);
+    }
+
+    let result : string = stringFromBytes(buffer as ptr, total);
+    return result;
+}
+
+/**
+ * Reverse by character (not by byte) so multi-byte UTF-8 stays valid.
+ */
+fn __stringReverse(s : string) : string {
+    let sl : i64 = strlen(s);
+    if (sl <= 1) { return s; }
+
+    let buffer : i8[] = malloc<i8>(sl);
+
+    let src : i64 = 0;
+    let dst : i64 = sl;
+    while (src < sl) {
+        let width : i64 = __charWidth(s.byteAt(src) & 0xFF);
+        if (width > sl - src) { width = sl - src; }
+        dst = dst - width;
+        let w : i64 = 0;
+        while (w < width) {
+            buffer[dst + w] = (s.byteAt(src + w) & 0xFF) as i8;
+            w = w + 1;
+        }
+        src = src + width;
+    }
+
+    let result : string = stringFromBytes(buffer as ptr, sl);
+    return result;
+}
+
+// ─── Character access (pure Axle) ───────────────────────────
+
+/**
+ * Unicode codepoint at character index `i`, or -1 if out of range.
+ */
+fn __stringCharAt(s : string, i : i32) : i32 {
+    if (i < 0) { return -1; }
+    let srcLen : i64 = strlen(s);
+    let b : i64 = __charByteIndex(s, srcLen, i);
+    if (b < 0 || b >= srcLen) { return -1; }
+    return __decodeCodepoint(s, b);
+}
+
+/**
+ * Pad `s` on the left with character `c` until it spans `len`
+ * characters (no-op when already at least that long).
+ */
+fn __stringPadStart(s : string, len : i32, c : i32) : string {
+    let srcLen : i64 = strlen(s);
+    let cur : i32 = __charCountPrefix(s, srcLen);
+    let padCount : i32 = len - cur;
+    if (padCount <= 0) { return s; }
+
+    let bufferStore : i8[] = malloc<i8>((padCount as i64) * 4 + srcLen);
+    let buffer : i64 = (bufferStore as ptr) as i64;
+
+    let out : i64 = 0;
+    for (k of 0..padCount) {
+        out = __txtPutUtf8(buffer, out, c);
+    }
+    out = putStr(buffer, out, s);
+
+    let result : string = stringFromBytes(buffer as ptr, out);
+    return result;
+}
+
+/**
+ * Pad `s` on the right with character `c` until it spans `len`
+ * characters (no-op when already at least that long).
+ */
+fn __stringPadEnd(s : string, len : i32, c : i32) : string {
+    let srcLen : i64 = strlen(s);
+    let cur : i32 = __charCountPrefix(s, srcLen);
+    let padCount : i32 = len - cur;
+    if (padCount <= 0) { return s; }
+
+    let bufferStore : i8[] = malloc<i8>(srcLen + (padCount as i64) * 4);
+    let buffer : i64 = (bufferStore as ptr) as i64;
+
+    let out : i64 = putStr(buffer, 0, s);
+    for (k of 0..padCount) {
+        out = __txtPutUtf8(buffer, out, c);
+    }
+
+    let result : string = stringFromBytes(buffer as ptr, out);
+    return result;
+}
+
+/**
+ * 31-polynomial hash over the codepoints: `h = 31*h + c`, wrapping in
+ * `i32` (the truncation each step matches the native `wrapping_*`).
+ */
+fn __stringHashCode(s : string) : i32 {
+    let h : i32 = 0;
+    let srcLen : i64 = strlen(s);
+    let pos : i64 = 0;
+    while (pos < srcLen) {
+        let lead : i32 = s.byteAt(pos) & 0xFF;
+        let cp : i32 = __decodeCodepoint(s, pos);
+        h = (((h as i64) * 31) + (cp as i64)) as i32;
+        pos = pos + __charWidth(lead);
+    }
+    return h;
+}
+
+// ─── Comparison (pure Axle) ─────────────────────────────────
+
+fn __stringEquals(a : string, b : string) : boolean {
+    let la : i64 = strlen(a);
+    if (la != strlen(b)) { return false; }
+    return bytesMatchAt(a, b, la, 0);
+}
+
+/**
+ * ASCII case-insensitive equality (only `A-Z` ↔ `a-z` are folded,
+ * matching `eq_ignore_ascii_case`).
+ */
+fn __stringEqualsIgnoreCase(a : string, b : string) : boolean {
+    let la : i64 = strlen(a);
+    if (la != strlen(b)) { return false; }
+    for (i of (0 as i64)..la) {
+        let ca : i32 = toLowerAscii(a.byteAt(i) & 0xFF);
+        let cb : i32 = toLowerAscii(b.byteAt(i) & 0xFF);
+        if (ca != cb) { return false; }
+    }
+    return true;
+}
+
+/**
+ * Lexicographic byte comparison: <0, 0, >0. A proper prefix sorts
+ * before the longer string.
+ */
+fn __stringCompare(a : string, b : string) : i32 {
+    let la : i64 = strlen(a);
+    let lb : i64 = strlen(b);
+    let min : i64 = la;
+    if (lb < min) { min = lb; }
+    for (i of (0 as i64)..min) {
+        let ca : i32 = a.byteAt(i) & 0xFF;
+        let cb : i32 = b.byteAt(i) & 0xFF;
+        if (ca != cb) {
+            if (ca < cb) { return -1; }
+            return 1;
+        }
+    }
+    if (la == lb) { return 0; }
+    if (la < lb) { return -1; }
+    return 1;
+}
+
+// ─── Formatting (pure Axle) ─────────────────────────────────
+
+fn __i32ToString(v : i32) : string {
+    return __txtFormatDecimal(v as i64);
+}
+
+fn __i64ToString(v : i64) : string {
+    return __txtFormatDecimal(v);
+}
+
+fn __boolToString(v : boolean) : string {
+    if (v) { return "true"; }
+    return "false";
+}
+
+/**
+ * Decimal text of a signed 64-bit value — the public entry point onto
+ * the module's shared decimal formatter, so callers outside this
+ * module (e.g. the `I32` / `I64` facades) reuse one implementation
+ * instead of recreating it.
+ */
+fn i64ToString(v : i64) : string {
+    return __txtFormatDecimal(v);
+}
+
+/**
+ * IEEE-754 round-trip text of `v` — the public entry point onto the
+ * native `__f64ToString` shortest-round-trip formatter, so callers
+ * outside this module (e.g. the `F64` facade) can format a float
+ * without touching the reserved `__`-prefixed primitive.
+ */
+fn f64ToString(v : f64) : string {
+    return __f64ToString(v);
+}
 
 // ─── StringBuilder — mutable byte buffer (pure Axle) ────────
 
-// libc allocator bindings — imported from std/ffi/libc/mem
-// (cross-module `use` resolves at stdlib-build time).
-use std::ffi::libc::{libc_malloc, libc_realloc, libc_free, libc_memcpy};
-
 /**
- * `append` copies a whole `string` in bulk: `__sb_strlen` for the byte
- * count, then one bulk copy straight from the string's `i8*` payload.
- * A `string` argument marshals to its C-string pointer at the FFI
- * boundary (the representation `Console`'s `puts` relies on), so
- * `__sb_copy_str` takes the source as a `string` (a `memmove` taking a
- * `string` — a niche signature mem doesn't expose, so it stays inline,
- * distinct from `memcpy` so the two FFI decls don't collide). Avoids a
- * per-byte `byteAt` loop (an FFI call + `strlen` each).
- */
-@link_name("strlen")   native fn __sb_strlen(s : string) : i64;
-
-@link_name("memmove")  native fn __sb_copy_str(dst : ptr, src : string, n : i64) : ptr;
-
-/**
- * Allocation failure is unrecoverable here (the mutating methods are
- * not `throws`): abort with a message rather than dereferencing a NULL
- * buffer. A runtime symbol, not a stdlib export, so it stays inline.
- */
-@link_name("axle_panic_msg") native fn __sb_oom(msg : string) : void;
-
-/**
- * Growable UTF-8 byte buffer. `data` is a libc heap allocation held
- * as an `i64` address (raw, untracked — released by `dispose()`).
- * Mutating methods return `this` so chains (`sb.append("a").reverse()`)
+ * Growable UTF-8 byte buffer. `data` is an owned `i8[]` — the compiler
+ * frees it through the synthesised destructor at scope exit, so no
+ * manual release is needed. Mutating methods return `this` so chains
  * stay idiomatic. Typed appends delegate to the same-module
- * `__i64ToString` / `__f64ToString` / `__boolToString` converters;
- * `toString()` materialises an owned `string` via `stringFromBytes`.
+ * converters; `toString()` materialises an owned `string`.
  */
 class StringBuilder {
-    data : i64,
+    data : i8[],
     len  : i64,
     cap  : i64,
 
     constructor() {
-        unsafe { this.data = libc_malloc(16) as i64; }
-        if (this.data == 0) { __sb_oom("StringBuilder: out of memory"); }
+        this.data = malloc<i8>(16);
         this.len = 0;
         this.cap = 16;
     }
 
     /**
-     * Grow so `extra` more bytes fit, doubling the capacity.
+     * Grow so `extra` more bytes fit, doubling the capacity. The
+     * larger buffer is a fresh `i8[]`; reassigning `this.data` frees
+     * the old one.
      */
     fn _reserve(extra : i64) : void {
         let need : i64 = this.len + extra;
         if (need <= this.cap) { return; }
-        // Seed the doubling from a non-zero base so a zeroed buffer
-        // (e.g. a builder used after `dispose()`) can't spin forever on
-        // `0 * 2`.
         let newcap : i64 = this.cap;
         if (newcap < 16) { newcap = 16; }
         while (newcap < need) { newcap = newcap * 2; }
-        unsafe { this.data = libc_realloc(this.data as ptr, newcap) as i64; }
-        if (this.data == 0) { __sb_oom("StringBuilder: out of memory"); }
+        let bigger : i8[] = malloc<i8>(newcap);
+        let i : i64 = 0;
+        while (i < this.len) { bigger[i] = this.data[i]; i = i + 1; }
+        this.data = bigger;
         this.cap = newcap;
     }
 
     fn _pushByte(b : i32) : void {
         this._reserve(1);
-        unsafe {
-            let p : ptr<i8> = (this.data + this.len) as ptr<i8>;
-            *p = b as i8;
-        }
+        this.data[this.len] = b as i8;
         this.len = this.len + 1;
     }
 
     fn append(s : string) : StringBuilder {
-        let srcLen : i64 = __sb_strlen(s);
+        let srcLen : i64 = strlen(s);
         if (srcLen <= 0) { return this; }
 
         this._reserve(srcLen);
-        unsafe {
-            __sb_copy_str((this.data + this.len) as ptr, s, srcLen);
+        let w : i64 = 0;
+        while (w < srcLen) {
+            this.data[this.len + w] = s.byteAt(w) as i8;
+            w = w + 1;
         }
 
         this.len = this.len + srcLen;
@@ -201,17 +700,17 @@ class StringBuilder {
         if (codepoint < 128) {
             this._pushByte(codepoint);
         } else if (codepoint < 2048) {
-            this._pushByte(192 | (codepoint >> 6));
-            this._pushByte(128 | (codepoint & 63));
+            this._pushByte(0xC0 | (codepoint >> 6));
+            this._pushByte(0x80 | (codepoint & 0x3F));
         } else if (codepoint < 65536) {
-            this._pushByte(224 | (codepoint >> 12));
-            this._pushByte(128 | ((codepoint >> 6) & 63));
-            this._pushByte(128 | (codepoint & 63));
+            this._pushByte(0xE0 | (codepoint >> 12));
+            this._pushByte(0x80 | ((codepoint >> 6) & 0x3F));
+            this._pushByte(0x80 | (codepoint & 0x3F));
         } else {
-            this._pushByte(240 | (codepoint >> 18));
-            this._pushByte(128 | ((codepoint >> 12) & 63));
-            this._pushByte(128 | ((codepoint >> 6) & 63));
-            this._pushByte(128 | (codepoint & 63));
+            this._pushByte(0xF0 | (codepoint >> 18));
+            this._pushByte(0x80 | ((codepoint >> 12) & 0x3F));
+            this._pushByte(0x80 | ((codepoint >> 6) & 0x3F));
+            this._pushByte(0x80 | (codepoint & 0x3F));
         }
         return this;
     }
@@ -224,13 +723,9 @@ class StringBuilder {
         let i : i64 = lo;
         let j : i64 = hi - 1;
         while (i < j) {
-            unsafe {
-                let pi : ptr<i8> = (this.data + i) as ptr<i8>;
-                let pj : ptr<i8> = (this.data + j) as ptr<i8>;
-                let tmp : i8 = *pi;
-                *pi = *pj;
-                *pj = tmp;
-            }
+            let tmp : i8 = this.data[i];
+            this.data[i] = this.data[j];
+            this.data[j] = tmp;
             i = i + 1;
             j = j - 1;
         }
@@ -245,9 +740,13 @@ class StringBuilder {
      * before storing, and `v` is divided toward zero.
      */
     fn _writeI64(v : i64) : void {
+        const ZERO_DIGIT : i64 = 48;   // '0'
+        const MINUS_CHAR : i8  = 45;   // '-'
+
         this._reserve(20);   // max 19 digits + sign
+
         if (v == 0) {
-            unsafe { let p : ptr<i8> = (this.data + this.len) as ptr<i8>; *p = 48 as i8; }
+            this.data[this.len] = ZERO_DIGIT as i8;
             this.len = this.len + 1;
             return;
         }
@@ -258,13 +757,13 @@ class StringBuilder {
         while (remaining != 0) {
             let digit : i64 = remaining % 10;
             if (digit < 0) { digit = 0 - digit; }
-            unsafe { let p : ptr<i8> = (this.data + pos) as ptr<i8>; *p = (48 + digit) as i8; }
+            this.data[pos] = (ZERO_DIGIT + digit) as i8;
             pos = pos + 1;
             remaining = remaining / 10;
         }
 
         if (v < 0) {
-            unsafe { let p : ptr<i8> = (this.data + pos) as ptr<i8>; *p = 45 as i8; }   // '-'
+            this.data[pos] = MINUS_CHAR;
             pos = pos + 1;
         }
 
@@ -294,17 +793,10 @@ class StringBuilder {
      */
     fn length() : i32 {
         let count : i32 = 0;
-        let i : i64 = 0;
-
-        while (i < this.len) {
-            unsafe {
-                let p : ptr<i8> = (this.data + i) as ptr<i8>;
-                let byte : i32 = (*p) as i32;
-                if ((byte & 192) != 128) { count = count + 1; }
-            }
-            i = i + 1;
+        for (i of (0 as i64)..this.len) {
+            let byte : i32 = this.data[i] as i32;
+            if ((byte & 0xC0) != 0x80) { count = count + 1; }
         }
-
         return count;
     }
 
@@ -318,7 +810,12 @@ class StringBuilder {
     fn byteLength() : i64 { return this.len; }
 
     fn toString() : string {
-        unsafe { return stringFromBytes(this.data as ptr, this.len); }
+        // A field `i8[]` can't yield a raw base pointer directly; copy
+        // into a local buffer (which can) for the one materialisation.
+        let out : i8[] = malloc<i8>(this.len + 1);
+        let i : i64 = 0;
+        while (i < this.len) { out[i] = this.data[i]; i = i + 1; }
+        return stringFromBytes(out as ptr, this.len);
     }
 
     fn clear() : StringBuilder { this.len = 0; return this; }
@@ -331,46 +828,38 @@ class StringBuilder {
     fn reverse() : StringBuilder {
         if (this.len <= 1) { return this; }
 
-        let scratch : i64 = 0;
-        unsafe { scratch = libc_malloc(this.len) as i64; }
-        if (scratch == 0) { __sb_oom("StringBuilder.reverse: out of memory"); }
+        let scratch : i8[] = malloc<i8>(this.len);
 
         let src : i64 = 0;
         let dst : i64 = this.len;
         while (src < this.len) {
-            unsafe {
-                let p : ptr<i8> = (this.data + src) as ptr<i8>;
-                let lead : i32 = (*p) as i32 & 255;
-                let width : i64 = 1;
-                if (lead >= 240) { width = 4; }
-                else if (lead >= 224) { width = 3; }
-                else if (lead >= 192) { width = 2; }
-                else { width = 1; }
-                // Clamp a truncated trailing sequence to the bytes that
-                // are actually present, so a malformed tail can't read
-                // past the buffer or drive `dst` negative.
-                if (width > this.len - src) { width = this.len - src; }
-                dst = dst - width;
-                libc_memcpy((scratch + dst) as ptr, (this.data + src) as ptr, width);
-                src = src + width;
-            }
+            let lead : i32 = (this.data[src] as i32) & 0xFF;
+            let width : i64 = 1;
+            if (lead >= 0xF0) { width = 4; }
+            else if (lead >= 0xE0) { width = 3; }
+            else if (lead >= 0xC0) { width = 2; }
+            else { width = 1; }
+            // Clamp a truncated trailing sequence to the bytes that
+            // are actually present, so a malformed tail can't read
+            // past the buffer or drive `dst` negative.
+            if (width > this.len - src) { width = this.len - src; }
+            dst = dst - width;
+            let w : i64 = 0;
+            while (w < width) { scratch[dst + w] = this.data[src + w]; w = w + 1; }
+            src = src + width;
         }
 
-        unsafe {
-            libc_memcpy(this.data as ptr, scratch as ptr, this.len);
-            libc_free(scratch as ptr);
-        }
+        let i : i64 = 0;
+        while (i < this.len) { this.data[i] = scratch[i]; i = i + 1; }
         return this;
     }
 
     /**
-     * Release the heap buffer. The buffer is raw (`i64`), so it is not
-     * reclaimed by the synthesised destructor — call at end of use.
+     * Logical clear. The backing `i8[]` is reclaimed by the
+     * synthesised destructor when the builder goes out of scope —
+     * there is no buffer to release by hand.
      */
     fn dispose() : void {
-        unsafe { libc_free(this.data as ptr); }
-        this.data = 0;
         this.len = 0;
-        this.cap = 0;
     }
 }

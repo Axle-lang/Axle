@@ -10,6 +10,11 @@
 #   4. Move the output into `public/` (GitLab's magic path for
 #      Pages artifacts). The job is named `pages` and exposes
 #      `public` as an artifact, so GitLab deploys it automatically.
+#   5. `axle_doc sitemap` — walk the published HTML and drop
+#      `sitemap.xml` + `robots.txt` at the site root. The base URL
+#      resolves from `CI_PAGES_URL` (GitLab-provided) when no
+#      `--base-url` is passed, so the sitemap points at the live
+#      origin without hard-coding it here.
 #
 # Cache: own per-job `target/` cache + the workspace-wide sccache.
 # axle_doc only depends on `axle_lexer` + `clap`, both small crates
@@ -89,6 +94,10 @@ pages:
     - mdbook build book
     - rm -rf public
     - mv book/book public
+    # Sitemap + robots over the published tree. `CI_PAGES_URL` is set
+    # on Pages-deploying pipelines, so the canonical `<loc>` base
+    # resolves automatically (see axle_doc resolve_base_url).
+    - ./target/release/axle_doc sitemap --site public
     - sccache --show-stats
   artifacts:
     paths:
@@ -126,4 +135,8 @@ pages:check:
     - cargo build --release -p axle_doc
     - ./target/release/axle_doc --out docs/src/stdlib/reference
     - mdbook build book
+    # Gate-only: this job publishes nothing (no `public` move), so
+    # the sitemap runs over the in-place build dir purely to catch a
+    # sitemap-breaking change before it reaches the default branch.
+    - ./target/release/axle_doc sitemap --site book/book
     - sccache --show-stats

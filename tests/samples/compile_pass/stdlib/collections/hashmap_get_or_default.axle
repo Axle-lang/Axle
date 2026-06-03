@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// HashMap<K, V>.getOrDefault — single-probe lookup returning the
+// fallback on a miss (and after a remove), the value on a hit.
+use std::collections::HashMap;
+
+fn main() : i32 {
+    let m : HashMap<string, i32> = new HashMap<string, i32>()
+    m.put("a", 1)
+    m.put("b", 2)
+
+    if (m.getOrDefault("a", 0 - 1) != 1)  { return 1; }
+    if (m.getOrDefault("b", 0 - 1) != 2)  { return 2; }
+    // Absent key → the default flows through.
+    if (m.getOrDefault("z", 0 - 1) != 0 - 1) { return 3; }
+
+    // After removal the key reads back as the default.
+    m.remove("a")
+    if (m.getOrDefault("a", 99) != 99) { return 4; }
+    // Untouched key is unaffected.
+    if (m.getOrDefault("b", 99) != 2)  { return 5; }
+    return 0;
+}

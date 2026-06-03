@@ -28,7 +28,7 @@ error[E0001]: the variable `x` is declared `i32`, but the
   │     ─       ^^^^^^ this is a string literal
   │     └ declared as i32 here
   │
-  hint: parse the literal with `Integer.parseInt("ten")` (it
+  hint: parse the literal with `I32.parse("ten")` (it
         throws `ParseException`) or change the declared type to
         `string`
 ```

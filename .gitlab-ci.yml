@@ -51,6 +51,11 @@ variables:
   GIT_DEPTH: "1"
   # CRLF disabled so .wxs / .gitlab-ci.yml stay diff-clean across hosts.
   GIT_AUTOCRLF: "false"
+  # The CI image runs as root with no login shell, so `$USER` is unset
+  # — `std/sysinfo::username()` reads it and the `sysinfo.axle` sample
+  # asserts a non-empty name. Set it here so the host-introspection
+  # sample resolves a user on Linux like it does on dev machines.
+  USER: "axle-ci"
   # ── sccache wraps rustc with a content-addressed object cache.
   # Set globally so every cargo invocation across the pipeline hits
   # the same cache; the `.sccache/` directory below is shared across

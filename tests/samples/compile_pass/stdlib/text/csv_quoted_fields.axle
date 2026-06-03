@@ -1,9 +1,9 @@
 // EXPECTED_EXIT: 0
-// std/csv — quoted-field parsing, csvEncode escaping, csvJoin4.
+// std/csv — quoted-field parsing, csvEncode escaping, row building.
 use std::text::csv::csvFieldCount;
 use std::text::csv::csvField;
 use std::text::csv::csvEncode;
-use std::text::csv::csvJoin4;
+use std::text::csv::csvJoin2;
 
 fn main() : i32 throws IndexOutOfBoundsException {
     // Quoted field containing a comma is one field.
@@ -19,6 +19,8 @@ fn main() : i32 throws IndexOutOfBoundsException {
     // Inner quote is doubled.
     if (!csvEncode("a\"b").equals("\"a\"\"b\""))   { return 6; }
 
-    if (!csvJoin4("a", "b", "c", "d").equals("a,b,c,d")) { return 7; }
+    // A 4-field row composes csvJoin2 (or uses `+`); no csvJoin4.
+    let row4 : string = csvJoin2(csvJoin2(csvJoin2("a", "b"), "c"), "d");
+    if (!row4.equals("a,b,c,d")) { return 7; }
     return 0;
 }

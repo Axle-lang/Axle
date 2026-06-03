@@ -1,12 +1,25 @@
 /**
  * std/uuid — RFC 4122 UUID v4 (random) generation and parsing.
  *
- * Backed by `std/random`'s xoshiro256** stream — fast, but NOT
- * suitable for security tokens (the seed is wall-clock-based and
- * observable). Use a real CSPRNG (libsodium / OS getrandom) for
- * crypto-grade IDs; this module is for "I need a unique-enough
- * string for a log line / cache key".
+ * Generation is backed by `std/random`'s xoshiro256** stream — fast,
+ * but NOT suitable for security tokens (the seed is wall-clock-based
+ * and observable). Use a real CSPRNG for crypto-grade IDs; this module
+ * is for "a unique-enough string for a log line / cache key".
+ *
+ * Generation stays native (shared global RNG state). Validation and
+ * normalisation are pure Axle: both accept either the canonical
+ * 36-character dashed form or any dash placement, requiring exactly 32
+ * hex digits once dashes are removed.
  */
+
+use std::ffi::libc::cstr::strlen;   // byte length of a `string`
+use std::core::bytes::putByte;
+use std::core::ascii::{isHexDigit, toLowerAscii};
+use std::text::stringFromBytes;
+use std::lang::ParseException;
+
+// The canonical UUID separator (the only non-hex byte allowed).
+//   DASH_CHAR 45  '-'   stripped before the 32 hex digits are validated.
 
 // ─── Generation ───────────────────────────────────────────────
 
@@ -15,5 +28,52 @@ native fn uuidV4Hex() : string;         // 32-char form, no dashes
 
 // ─── Validation / normalization ───────────────────────────────
 
-native fn uuidIsValid(s : string) : boolean;
-native fn uuidNormalize(s : string) : string throws ParseException;  // strip dashes, lowercase
+/**
+ * `true` when `s` is a valid UUID: removing every `'-'` must leave
+ * exactly 32 hex digits.
+ */
+fn uuidIsValid(s : string) : boolean {
+    const DASH_CHAR : i32 = 45;   // '-'
+
+    let srcLen : i64 = strlen(s);
+    let count : i64 = 0;
+    for (pos of (0 as i64)..srcLen) {
+        let byte : i32 = s.byteAt(pos) & 0xFF;
+        if (byte != DASH_CHAR) {
+            if (!isHexDigit(byte)) { return false; }
+            count = count + 1;
+        }
+    }
+    return count == 32;
+}
+
+/**
+ * Validate `s`, then return its 32 hex digits with dashes removed and
+ * any uppercase digits lowered. Raises `ParseException` when `s` is not
+ * a valid UUID.
+ */
+fn uuidNormalize(s : string) : string throws ParseException {
+    const DASH_CHAR : i32 = 45;   // '-'
+
+    if (!uuidIsValid(s)) {
+        throw ParseException("uuidNormalize: invalid UUID");
+    }
+
+    let srcLen : i64 = strlen(s);
+    // 32 hex digits fit in a 32-byte stack scratch (held as i32 cells —
+    // `i8[N]` miscompiles — byte-addressed through `putByte`).
+    let scratch : i32[8] = i32[8];
+    let buffer : i64 = (&scratch) as i64;
+
+    let outLen : i64 = 0;
+    for (pos of (0 as i64)..srcLen) {
+        let byte : i32 = s.byteAt(pos) & 0xFF;
+        if (byte != DASH_CHAR) {
+            putByte(buffer, outLen, toLowerAscii(byte));   // A-Z → a-z
+            outLen = outLen + 1;
+        }
+    }
+
+    let result : string = stringFromBytes(buffer as ptr, outLen);
+    return result;
+}

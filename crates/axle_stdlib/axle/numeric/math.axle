@@ -24,16 +24,22 @@ use std::ffi::libm;
 
 // ─── Constants ──────────────────────────────────────────────
 
+/** π — ratio of a circle's circumference to its diameter. */
 fn pi() : f64 {
-    return 3.141592653589793;
+    const PI : f64 = 3.141592653589793;
+    return PI;
 }
 
+/** e — base of the natural logarithm (Euler's number). */
 fn e() : f64 {
-    return 2.718281828459045;
+    const E : f64 = 2.718281828459045;
+    return E;
 }
 
+/** τ — one full turn in radians (2·π). */
 fn tau() : f64 {
-    return 6.283185307179586;
+    const TAU : f64 = 6.283185307179586;
+    return TAU;
 }
 
 // ─── Absolute value (per primitive width) ───────────────────
@@ -62,7 +68,9 @@ fn absF64(x : f64) : f64 {
  * Checked abs: throws on i32::MIN where `-x` would overflow.
  */
 fn absCheckedI32(x : i32) : i32 throws ArithmeticException {
-    if (x == 0 - 2147483648) {
+    // i32::MIN = -(i32::MAX) - 1, where i32::MAX = 0x7FFFFFFF.
+    // Negating i32::MIN overflows the i32 range, so reject it.
+    if (x == 0 - 0x7FFFFFFF - 1) {
         throw ArithmeticException("absolute value overflow");
     }
     if (x < 0) { return -x; }
@@ -71,11 +79,13 @@ fn absCheckedI32(x : i32) : i32 throws ArithmeticException {
 
 /**
  * Checked abs for i64: throws on i64::MIN where `-x` would overflow.
- * `0 - 9223372036854775807 - 1` builds i64::MIN without an
- * out-of-range positive literal (9223372036854775808 exceeds i64).
+ * i64::MIN is built as `-(i64::MAX) - 1` to avoid an out-of-range
+ * positive literal (0x8000000000000000 exceeds i64::MAX).
  */
 fn absCheckedI64(x : i64) : i64 throws ArithmeticException {
-    if (x == 0 - 9223372036854775807 - 1) {
+    // i64::MIN = -(i64::MAX) - 1, where i64::MAX = 0x7FFFFFFFFFFFFFFF.
+    // Negating i64::MIN overflows the i64 range, so reject it.
+    if (x == 0 - 0x7FFFFFFFFFFFFFFF - 1) {
         throw ArithmeticException("absolute value overflow");
     }
     if (x < 0) { return -x; }

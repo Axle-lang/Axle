@@ -16,8 +16,10 @@
 //! - `time`        — `time`, `datetime`
 //! - `numeric`     — `math`, `random`
 //! - `concurrent`  — `concurrent`
-//! - `collections` — generic `ArrayList<T>` / `HashSet<T>` /
-//!   `HashMap<K, V>` (one symbol per mono-dim combination)
+//!
+//! The `collections` group (`ArrayList<T>` / `HashSet<T>` /
+//! `HashMap<K, V>`) is pure Axle — monomorphised into stdlib bitcode,
+//! so it carries no Rust FFI surface.
 //!
 //! Internal infrastructure (`errors`, `handles`) lives at this
 //! level rather than inside a group — every group depends on it.
@@ -28,7 +30,6 @@
 pub mod errors;
 pub mod handles;
 
-pub mod collections;
 pub mod concurrent;
 pub mod core;
 pub mod io;
