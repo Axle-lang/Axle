@@ -12,7 +12,6 @@
  * hex digits once dashes are removed.
  */
 
-use std::ffi::libc::mem::{libc_malloc, libc_free};
 use std::ffi::libc::cstr::strlen;   // byte length of a `string`
 use std::core::bytes::putByte;
 use std::core::ascii::{isHexDigit, toLowerAscii};
@@ -61,9 +60,10 @@ fn uuidNormalize(s : string) : string throws ParseException {
     }
 
     let srcLen : i64 = strlen(s);
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(32) as i64; }
-    if (buffer == 0) { throw ParseException("uuidNormalize: out of memory"); }
+    // 32 hex digits fit in a 32-byte stack scratch (held as i32 cells —
+    // `i8[N]` miscompiles — byte-addressed through `putByte`).
+    let scratch : i32[8] = i32[8];
+    let buffer : i64 = (&scratch) as i64;
 
     let outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
@@ -75,6 +75,5 @@ fn uuidNormalize(s : string) : string throws ParseException {
     }
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }

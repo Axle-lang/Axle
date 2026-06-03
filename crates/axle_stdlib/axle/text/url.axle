@@ -19,9 +19,7 @@
  * `const` isn't emitted yet) so the branches read in characters.
  */
 
-use std::ffi::libc::mem::{libc_malloc, libc_free};
 use std::ffi::libc::cstr::strlen;   // byte length of a `string`
-use std::ffi::runtime::panicMsg;    // abort on unrecoverable OOM
 use std::core::bytes::{putByte, findByte, rfindByte, findFirstOf3, utf8Valid};
 use std::core::ascii::{isAlphanumeric, hexUpper, hexVal};
 use std::text::stringFromBytes;
@@ -58,16 +56,14 @@ fn __substr(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
     if (len <= 0) { return ""; }
 
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(len) as i64; }
-    if (buffer == 0) { return ""; }
+    let bufferStore : i8[] = malloc<i8>(len);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     for (i of (0 as i64)..len) {
         putByte(buffer, i, s.byteAt(start + i) & 255);
     }
 
     let result : string = stringFromBytes(buffer as ptr, len);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -87,9 +83,8 @@ fn __pctEncode(s : string, plusForSpace : boolean) : string {
     if (srcLen == 0) { return ""; }
 
     // Worst case is every byte becoming `%HH` (3 bytes).
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(srcLen * 3) as i64; }
-    if (buffer == 0) { panicMsg("urlEncode: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(srcLen * 3);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
@@ -109,7 +104,6 @@ fn __pctEncode(s : string, plusForSpace : boolean) : string {
     }
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -129,9 +123,8 @@ fn __pctDecode(s : string, plusIsSpace : boolean) : string throws ParseException
 
     // Decoding only ever shrinks (or copies), so the input length is a
     // sufficient bound.
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(srcLen) as i64; }
-    if (buffer == 0) { panicMsg("urlDecode: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(srcLen);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = 0;
     let pos : i64 = 0;
@@ -141,13 +134,11 @@ fn __pctDecode(s : string, plusIsSpace : boolean) : string throws ParseException
         let byte : i32 = s.byteAt(pos) & 255;
         if (byte == PERCENT_CHAR) {
             if (pos + 2 >= srcLen) {
-                unsafe { libc_free(buffer as ptr); }
                 throw ParseException("urlDecode: truncated escape");
             }
             let hi : i32 = hexVal(s.byteAt(pos + 1) & 255);
             let lo : i32 = hexVal(s.byteAt(pos + 2) & 255);
             if (hi < 0 || lo < 0) {
-                unsafe { libc_free(buffer as ptr); }
                 throw ParseException("urlDecode: invalid hex digit");
             }
             putByte(buffer, outLen, (hi << 4) | lo);
@@ -165,12 +156,10 @@ fn __pctDecode(s : string, plusIsSpace : boolean) : string throws ParseException
     }
 
     if (!utf8Valid(buffer, outLen)) {
-        unsafe { libc_free(buffer as ptr); }
         throw ParseException("urlDecode: invalid UTF-8");
     }
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 

@@ -20,7 +20,6 @@
  * `const` isn't emitted yet).
  */
 
-use std::ffi::libc::mem::{libc_malloc, libc_free};
 use std::ffi::libc::cstr::strlen;   // byte length of a `string`
 use std::core::bytes::{findByte, byteRangeCompare};
 use std::core::ascii::{isDigit, isAlphanumeric};
@@ -199,9 +198,8 @@ fn __substr(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
     if (len <= 0) { return ""; }
 
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(len) as i64; }
-    if (buffer == 0) { return ""; }
+    let bufferStore : i8[] = malloc<i8>(len);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     for (i of (0 as i64)..len) {
         unsafe {
@@ -211,7 +209,6 @@ fn __substr(s : string, start : i64, end : i64) : string {
     }
 
     let result : string = stringFromBytes(buffer as ptr, len);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 

@@ -17,9 +17,7 @@
  * named in each function (module-level `const` isn't emitted yet).
  */
 
-use std::ffi::libc::mem::{libc_malloc, libc_free};
 use std::ffi::libc::cstr::strlen;   // byte length of a `string`
-use std::ffi::runtime::panicMsg;    // abort on unrecoverable OOM
 use std::core::bytes::{putByte, putStr};
 use std::core::ascii::hexLower;
 use std::text::stringFromBytes;
@@ -88,13 +86,11 @@ fn jsonEscapeString(s : string) : string {
     if (srcLen == 0) { return ""; }
 
     // Worst case is a control byte → `\u00XX` (6 bytes).
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(srcLen * 6) as i64; }
-    if (buffer == 0) { panicMsg("jsonEscapeString: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(srcLen * 6);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = __escapeInto(buffer, 0, s);
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -107,9 +103,8 @@ fn jsonQuoteString(s : string) : string {
     let srcLen : i64 = strlen(s);
 
     // Two quote bytes plus the worst-case 6× escape expansion.
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(srcLen * 6 + 2) as i64; }
-    if (buffer == 0) { panicMsg("jsonQuoteString: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(srcLen * 6 + 2);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = 0;
     putByte(buffer, outLen, QUOTE_CHAR);
@@ -119,7 +114,6 @@ fn jsonQuoteString(s : string) : string {
     outLen = outLen + 1;   // closing "
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -136,9 +130,10 @@ fn jsonI64ToString(v : i64) : string {
 
     if (v == 0) { return "0"; }
 
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(24) as i64; }
-    if (buffer == 0) { panicMsg("jsonI64ToString: out of memory"); }
+    // 24-byte stack scratch (held as i32 cells — `i8[N]` miscompiles —
+    // byte-addressed through `putByte`); fits any i64 decimal + sign.
+    let scratch : i32[6] = i32[6];
+    let buffer : i64 = (&scratch) as i64;
 
     let pos : i64 = 0;
     let remaining : i64 = v;
@@ -170,7 +165,6 @@ fn jsonI64ToString(v : i64) : string {
     }
 
     let result : string = stringFromBytes(buffer as ptr, pos);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 

@@ -19,9 +19,7 @@
  * decimals.
  */
 
-use std::ffi::libc::mem::{libc_malloc, libc_free};
 use std::ffi::libc::cstr::strlen;   // byte length of a `string`
-use std::ffi::runtime::panicMsg;    // abort on unrecoverable OOM
 use std::core::bytes::{putByte, putStr, putUtf8, bytesMatchAt, findByte};
 use std::text::stringFromBytes;     // owned `string` from a raw byte buffer
 
@@ -103,9 +101,8 @@ fn htmlEscape(s : string) : string {
     if (srcLen == 0) { return ""; }
 
     // Worst case is `"` → `&quot;` (6 bytes per input byte).
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(srcLen * 6) as i64; }
-    if (buffer == 0) { panicMsg("htmlEscape: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(srcLen * 6);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
@@ -122,7 +119,6 @@ fn htmlEscape(s : string) : string {
     }
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -154,9 +150,8 @@ fn htmlUnescape(s : string) : string {
 
     // Every reference decodes to no more bytes than it occupies, so
     // the input length is a sufficient upper bound.
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(srcLen) as i64; }
-    if (buffer == 0) { panicMsg("htmlUnescape: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(srcLen);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = 0;
     let pos : i64 = 0;
@@ -227,7 +222,6 @@ fn htmlUnescape(s : string) : string {
     }
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -244,9 +238,8 @@ fn shellQuotePosix(s : string) : string {
 
     // Worst case is every byte being `'` → `'\''` (4 bytes), plus the
     // two wrapping quotes.
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(srcLen * 4 + 2) as i64; }
-    if (buffer == 0) { panicMsg("shellQuotePosix: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(srcLen * 4 + 2);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = 0;
     putByte(buffer, outLen, SINGLE_QUOTE_CHAR);
@@ -264,7 +257,6 @@ fn shellQuotePosix(s : string) : string {
     outLen = outLen + 1;   // closing '
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -280,9 +272,8 @@ fn shellQuoteWindows(s : string) : string {
 
     // Worst case is every byte being `"` → `""` (2 bytes), plus the two
     // wrapping quotes.
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(srcLen * 2 + 2) as i64; }
-    if (buffer == 0) { panicMsg("shellQuoteWindows: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(srcLen * 2 + 2);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = 0;
     putByte(buffer, outLen, DOUBLE_QUOTE_CHAR);
@@ -300,7 +291,6 @@ fn shellQuoteWindows(s : string) : string {
     outLen = outLen + 1;   // closing "
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -318,9 +308,8 @@ fn sqlEscapeLiteral(s : string) : string {
     if (srcLen == 0) { return ""; }
 
     // Worst case is every byte being `'` → `''` (2 bytes).
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(srcLen * 2) as i64; }
-    if (buffer == 0) { panicMsg("sqlEscapeLiteral: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(srcLen * 2);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
@@ -334,6 +323,5 @@ fn sqlEscapeLiteral(s : string) : string {
     }
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }

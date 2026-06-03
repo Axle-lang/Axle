@@ -22,9 +22,7 @@
  * verbatim, so valid UTF-8 fields round-trip unchanged.
  */
 
-use std::ffi::libc::mem::{libc_malloc, libc_free};
 use std::ffi::libc::cstr::strlen;   // byte length of a `string`
-use std::ffi::runtime::panicMsg;    // abort on unrecoverable OOM
 // `putUtf8(buffer, byte)` for a value 0..255 yields exactly the row
 // parser's per-byte char widening (1 byte under 128, else the 2-byte
 // U+00xx form), so field extraction stays byte-for-byte identical.
@@ -107,9 +105,8 @@ fn csvField(line : string, index : i32) : string throws IndexOutOfBoundsExceptio
 
     // A field's content is at most twice the row length (every byte
     // widened) plus a guard byte so an empty row still allocates.
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(srcLen * 2 + 1) as i64; }
-    if (buffer == 0) { panicMsg("csvField: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(srcLen * 2 + 1);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = 0;
     let fieldIdx : i32 = 0;
@@ -154,7 +151,6 @@ fn csvField(line : string, index : i32) : string throws IndexOutOfBoundsExceptio
     }
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -183,9 +179,8 @@ fn csvEncode(field : string) : string {
 
     // Worst case is every byte being `"` → `""` (2 bytes), plus the two
     // wrapping quotes.
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(srcLen * 2 + 2) as i64; }
-    if (buffer == 0) { panicMsg("csvEncode: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(srcLen * 2 + 2);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = 0;
     putByte(buffer, outLen, QUOTE_CHAR);
@@ -203,7 +198,6 @@ fn csvEncode(field : string) : string {
     outLen = outLen + 1;   // closing "
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -219,9 +213,8 @@ fn csvJoin2(a : string, b : string) : string {
     let la : i64 = strlen(a);
     let lb : i64 = strlen(b);
 
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(la + lb + 1) as i64; }
-    if (buffer == 0) { panicMsg("csvJoin2: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(la + lb + 1);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = putStr(buffer, 0, a);
     putByte(buffer, outLen, COMMA_CHAR);
@@ -229,6 +222,5 @@ fn csvJoin2(a : string, b : string) : string {
     outLen = putStr(buffer, outLen, b);
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }

@@ -12,9 +12,7 @@
  * result raises `ParseException`, never a silently-corrupted value.
  */
 
-use std::ffi::libc::mem::{libc_malloc, libc_free};
 use std::ffi::libc::cstr::strlen;   // byte length of a `string`
-use std::ffi::runtime::panicMsg;    // abort on unrecoverable OOM
 use std::core::bytes::{putByte, getByte, utf8Valid};
 use std::core::ascii::{hexVal, hexLower, isWhitespace};
 use std::text::stringFromBytes;   // owned `string` from a raw byte buffer
@@ -79,9 +77,8 @@ fn hexEncode(s : string) : string {
     let srcLen : i64 = strlen(s);
     if (srcLen == 0) { return ""; }
 
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(srcLen * 2) as i64; }
-    if (buffer == 0) { panicMsg("hexEncode: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(srcLen * 2);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 255;
@@ -90,7 +87,6 @@ fn hexEncode(s : string) : string {
     }
 
     let result : string = stringFromBytes(buffer as ptr, srcLen * 2);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -103,9 +99,8 @@ fn hexDecode(s : string) : string throws ParseException {
     if (srcLen == 0) { return ""; }
     if (srcLen % 2 != 0) { throw ParseException("hexDecode: odd length"); }
 
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(srcLen / 2) as i64; }
-    if (buffer == 0) { panicMsg("hexDecode: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(srcLen / 2);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let pos : i64 = 0;
     let outLen : i64 = 0;
@@ -113,7 +108,6 @@ fn hexDecode(s : string) : string throws ParseException {
         let high : i32 = hexVal(s.byteAt(pos) & 255);
         let low : i32 = hexVal(s.byteAt(pos + 1) & 255);
         if (high < 0 || low < 0) {
-            unsafe { libc_free(buffer as ptr); }
             throw ParseException("hexDecode: invalid hex digit");
         }
         putByte(buffer, outLen, (high << 4) | low);
@@ -122,12 +116,10 @@ fn hexDecode(s : string) : string throws ParseException {
     }
 
     if (!utf8Valid(buffer, outLen)) {
-        unsafe { libc_free(buffer as ptr); }
         throw ParseException("hexDecode: invalid UTF-8");
     }
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -148,9 +140,8 @@ fn __b64Encode(s : string, urlSafe : boolean) : string {
     // enough; the URL-safe (unpadded) form simply writes fewer tail
     // characters.
     let cap : i64 = ((srcLen + 2) / 3) * 4;
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(cap) as i64; }
-    if (buffer == 0) { panicMsg("base64Encode: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(cap);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let pos : i64 = 0;
     let outLen : i64 = 0;
@@ -191,7 +182,6 @@ fn __b64Encode(s : string, urlSafe : boolean) : string {
     }
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -208,9 +198,8 @@ fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
 
     // Phase 1 — collect the 6-bit symbol values, skipping ASCII
     // whitespace and `=` padding. `srcLen` bounds the kept-symbol count.
-    let symbols : i64 = 0;
-    unsafe { symbols = libc_malloc(srcLen) as i64; }
-    if (symbols == 0) { panicMsg("base64Decode: out of memory"); }
+    let symbolsStore : i8[] = malloc<i8>(srcLen);
+    let symbols : i64 = (symbolsStore as ptr) as i64;
 
     let symbolCount : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
@@ -219,7 +208,6 @@ fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
         if (!skip) {
             let symbol : i32 = __b64Symbol(ch, urlSafe);
             if (symbol < 0) {
-                unsafe { libc_free(symbols as ptr); }
                 throw ParseException("base64Decode: invalid character");
             }
             putByte(symbols, symbolCount, symbol);
@@ -229,9 +217,8 @@ fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
 
     // Phase 2 — every 4 symbols → 3 bytes; a 2- or 3-symbol tail → 1
     // or 2 bytes; a lone trailing symbol is malformed.
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(symbolCount + 3) as i64; }
-    if (buffer == 0) { panicMsg("base64Decode: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(symbolCount + 3);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let outLen : i64 = 0;
     let symbolPos : i64 = 0;
@@ -249,7 +236,6 @@ fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
 
     let remaining : i64 = symbolCount - symbolPos;
     if (remaining == 1) {
-        unsafe { libc_free(symbols as ptr); libc_free(buffer as ptr); }
         throw ParseException("base64Decode: dangling symbol");
     } else if (remaining == 2) {
         let s0 : i32 = getByte(symbols, symbolPos);
@@ -265,15 +251,12 @@ fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
         outLen = outLen + 2;
     }
 
-    unsafe { libc_free(symbols as ptr); }
 
     if (!utf8Valid(buffer, outLen)) {
-        unsafe { libc_free(buffer as ptr); }
         throw ParseException("base64Decode: invalid UTF-8");
     }
 
     let result : string = stringFromBytes(buffer as ptr, outLen);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 

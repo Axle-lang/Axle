@@ -16,11 +16,8 @@
  * Unicode whitespace before parsing, so they stay native too.
  */
 
-// libc allocator bindings — imported from std/ffi/libc/mem
-// (cross-module `use` resolves at stdlib-build time).
-use std::ffi::libc::{libc_malloc, libc_realloc, libc_free, libc_memcpy};
+// Cross-module `use` resolves at stdlib-build time.
 use std::ffi::libc::cstr::{strlen, copyFromString};   // string-typed strlen / memmove
-use std::ffi::runtime::panicMsg;                       // abort on unrecoverable OOM
 use std::core::bytes::{putByte, putStr, bytesMatchAt};   // shared byte primitives
 use std::core::ascii::toLowerAscii;                    // ASCII case fold
 use std::lang::IndexOutOfBoundsException;
@@ -75,16 +72,14 @@ fn __txtSubstr(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
     if (len <= 0) { return ""; }
 
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(len) as i64; }
-    if (buffer == 0) { panicMsg("substring: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(len);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     for (i of (0 as i64)..len) {
         putByte(buffer, i, s.byteAt(start + i) & 255);
     }
 
     let result : string = stringFromBytes(buffer as ptr, len);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -202,9 +197,10 @@ fn __byteIndexOf(s : string, sl : i64, sub : string, subl : i64, from : i64) : i
 fn __txtFormatDecimal(v : i64) : string {
     if (v == 0) { return "0"; }
 
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(24) as i64; }
-    if (buffer == 0) { panicMsg("i64ToString: out of memory"); }
+    // 24-byte stack scratch (held as i32 cells — `i8[N]` miscompiles —
+    // byte-addressed through `putByte`); fits any i64 decimal + sign.
+    let scratch : i32[6] = i32[6];
+    let buffer : i64 = (&scratch) as i64;
 
     let pos : i64 = 0;
     let remaining : i64 = v;
@@ -235,7 +231,6 @@ fn __txtFormatDecimal(v : i64) : string {
     }
 
     let result : string = stringFromBytes(buffer as ptr, pos);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -352,9 +347,8 @@ fn __stringReplace(s : string, from : string, to : string) : string {
         let charCount : i64 = __charCountPrefix(s, sl) as i64;
         let cap : i64 = sl + tl * (charCount + 1) + 1;
 
-        let buffer : i64 = 0;
-        unsafe { buffer = libc_malloc(cap) as i64; }
-        if (buffer == 0) { panicMsg("replace: out of memory"); }
+        let bufferStore : i8[] = malloc<i8>(cap);
+        let buffer : i64 = (bufferStore as ptr) as i64;
 
         let out : i64 = putStr(buffer, 0, to);   // leading `to`
 
@@ -373,7 +367,6 @@ fn __stringReplace(s : string, from : string, to : string) : string {
         }
 
         let result : string = stringFromBytes(buffer as ptr, out);
-        unsafe { libc_free(buffer as ptr); }
         return result;
     }
 
@@ -392,9 +385,8 @@ fn __stringReplace(s : string, from : string, to : string) : string {
 
     let cap : i64 = sl + occurrences * (tl - fl);
     if (cap <= 0) { cap = 1; }
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(cap) as i64; }
-    if (buffer == 0) { panicMsg("replace: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(cap);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let out : i64 = 0;
     let pos : i64 = 0;
@@ -410,7 +402,6 @@ fn __stringReplace(s : string, from : string, to : string) : string {
     }
 
     let result : string = stringFromBytes(buffer as ptr, out);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -423,9 +414,8 @@ fn __stringRepeat(s : string, n : i32) : string {
     if (sl == 0) { return ""; }
 
     let total : i64 = sl * (n as i64);
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(total) as i64; }
-    if (buffer == 0) { panicMsg("repeat: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(total);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let out : i64 = 0;
     for (count of 0..n) {
@@ -434,7 +424,6 @@ fn __stringRepeat(s : string, n : i32) : string {
     }
 
     let result : string = stringFromBytes(buffer as ptr, total);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -444,9 +433,8 @@ fn __stringConcat(a : string, b : string) : string {
     let total : i64 = la + lb;
     if (total == 0) { return ""; }
 
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(total) as i64; }
-    if (buffer == 0) { panicMsg("concat: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(total);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     unsafe {
         copyFromString(buffer as ptr, a, la);
@@ -454,7 +442,6 @@ fn __stringConcat(a : string, b : string) : string {
     }
 
     let result : string = stringFromBytes(buffer as ptr, total);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -465,9 +452,8 @@ fn __stringReverse(s : string) : string {
     let sl : i64 = strlen(s);
     if (sl <= 1) { return s; }
 
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(sl) as i64; }
-    if (buffer == 0) { panicMsg("reverse: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(sl);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let src : i64 = 0;
     let dst : i64 = sl;
@@ -484,7 +470,6 @@ fn __stringReverse(s : string) : string {
     }
 
     let result : string = stringFromBytes(buffer as ptr, sl);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -511,9 +496,8 @@ fn __stringPadStart(s : string, len : i32, c : i32) : string {
     let padCount : i32 = len - cur;
     if (padCount <= 0) { return s; }
 
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc((padCount as i64) * 4 + srcLen) as i64; }
-    if (buffer == 0) { panicMsg("padStart: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>((padCount as i64) * 4 + srcLen);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let out : i64 = 0;
     for (k of 0..padCount) {
@@ -522,7 +506,6 @@ fn __stringPadStart(s : string, len : i32, c : i32) : string {
     out = putStr(buffer, out, s);
 
     let result : string = stringFromBytes(buffer as ptr, out);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -536,9 +519,8 @@ fn __stringPadEnd(s : string, len : i32, c : i32) : string {
     let padCount : i32 = len - cur;
     if (padCount <= 0) { return s; }
 
-    let buffer : i64 = 0;
-    unsafe { buffer = libc_malloc(srcLen + (padCount as i64) * 4) as i64; }
-    if (buffer == 0) { panicMsg("padEnd: out of memory"); }
+    let bufferStore : i8[] = malloc<i8>(srcLen + (padCount as i64) * 4);
+    let buffer : i64 = (bufferStore as ptr) as i64;
 
     let out : i64 = putStr(buffer, 0, s);
     for (k of 0..padCount) {
@@ -546,7 +528,6 @@ fn __stringPadEnd(s : string, len : i32, c : i32) : string {
     }
 
     let result : string = stringFromBytes(buffer as ptr, out);
-    unsafe { libc_free(buffer as ptr); }
     return result;
 }
 
@@ -627,50 +608,67 @@ fn __boolToString(v : boolean) : string {
     return "false";
 }
 
+/**
+ * Decimal text of a signed 64-bit value — the public entry point onto
+ * the module's shared decimal formatter, so callers outside this
+ * module (e.g. the `I32` / `I64` facades) reuse one implementation
+ * instead of recreating it.
+ */
+fn i64ToString(v : i64) : string {
+    return __txtFormatDecimal(v);
+}
+
+/**
+ * IEEE-754 round-trip text of `v` — the public entry point onto the
+ * native `__f64ToString` shortest-round-trip formatter, so callers
+ * outside this module (e.g. the `F64` facade) can format a float
+ * without touching the reserved `__`-prefixed primitive.
+ */
+fn f64ToString(v : f64) : string {
+    return __f64ToString(v);
+}
+
 // ─── StringBuilder — mutable byte buffer (pure Axle) ────────
 
 /**
- * Growable UTF-8 byte buffer. `data` is a libc heap allocation held as
- * an `i64` address (raw, untracked — released by `dispose()`).
- * Mutating methods return `this` so chains stay idiomatic. Typed
- * appends delegate to the same-module converters; `toString()`
- * materialises an owned `string` via `stringFromBytes`.
+ * Growable UTF-8 byte buffer. `data` is an owned `i8[]` — the compiler
+ * frees it through the synthesised destructor at scope exit, so no
+ * manual release is needed. Mutating methods return `this` so chains
+ * stay idiomatic. Typed appends delegate to the same-module
+ * converters; `toString()` materialises an owned `string`.
  */
 class StringBuilder {
-    data : i64,
+    data : i8[],
     len  : i64,
     cap  : i64,
 
     constructor() {
-        unsafe { this.data = libc_malloc(16) as i64; }
-        if (this.data == 0) { panicMsg("StringBuilder: out of memory"); }
+        this.data = malloc<i8>(16);
         this.len = 0;
         this.cap = 16;
     }
 
     /**
-     * Grow so `extra` more bytes fit, doubling the capacity.
+     * Grow so `extra` more bytes fit, doubling the capacity. The
+     * larger buffer is a fresh `i8[]`; reassigning `this.data` frees
+     * the old one.
      */
     fn _reserve(extra : i64) : void {
         let need : i64 = this.len + extra;
         if (need <= this.cap) { return; }
-        // Seed the doubling from a non-zero base so a zeroed buffer
-        // (e.g. a builder used after `dispose()`) can't spin forever on
-        // `0 * 2`.
         let newcap : i64 = this.cap;
         if (newcap < 16) { newcap = 16; }
         while (newcap < need) { newcap = newcap * 2; }
-        unsafe { this.data = libc_realloc(this.data as ptr, newcap) as i64; }
-        if (this.data == 0) { panicMsg("StringBuilder: out of memory"); }
+        let bigger : i8[] = malloc<i8>(newcap);
+        let i : i64 = 0;
+        while (i < this.len) { bigger[i] = this.data[i]; i = i + 1; }
+        this.data = bigger;
         this.cap = newcap;
     }
 
     fn _pushByte(b : i32) : void {
         this._reserve(1);
-        unsafe {
-            let p : ptr<i8> = (this.data + this.len) as ptr<i8>;
-            *p = b as i8;
-        }
+        this.data[this.len] = b as i8;
         this.len = this.len + 1;
     }
 
@@ -679,8 +677,10 @@ class StringBuilder {
         if (srcLen <= 0) { return this; }
 
         this._reserve(srcLen);
-        unsafe {
-            copyFromString((this.data + this.len) as ptr, s, srcLen);
+        let w : i64 = 0;
+        while (w < srcLen) {
+            this.data[this.len + w] = s.byteAt(w) as i8;
+            w = w + 1;
         }
 
         this.len = this.len + srcLen;
@@ -723,13 +723,9 @@ class StringBuilder {
         let i : i64 = lo;
         let j : i64 = hi - 1;
         while (i < j) {
-            unsafe {
-                let pi : ptr<i8> = (this.data + i) as ptr<i8>;
-                let pj : ptr<i8> = (this.data + j) as ptr<i8>;
-                let tmp : i8 = *pi;
-                *pi = *pj;
-                *pj = tmp;
-            }
+            let tmp : i8 = this.data[i];
+            this.data[i] = this.data[j];
+            this.data[j] = tmp;
             i = i + 1;
             j = j - 1;
         }
@@ -750,10 +746,7 @@ class StringBuilder {
         this._reserve(20);   // max 19 digits + sign
 
         if (v == 0) {
-            unsafe {
-                let slot : ptr<i8> = (this.data + this.len) as ptr<i8>;
-                *slot = ZERO_CHAR as i8;
-            }
+            this.data[this.len] = ZERO_CHAR as i8;
             this.len = this.len + 1;
             return;
         }
@@ -764,19 +757,13 @@ class StringBuilder {
         while (remaining != 0) {
             let digit : i64 = remaining % 10;
             if (digit < 0) { digit = 0 - digit; }
-            unsafe {
-                let slot : ptr<i8> = (this.data + pos) as ptr<i8>;
-                *slot = (ZERO_CHAR + digit) as i8;
-            }
+            this.data[pos] = (ZERO_CHAR + digit) as i8;
             pos = pos + 1;
             remaining = remaining / 10;
         }
 
         if (v < 0) {
-            unsafe {
-                let slot : ptr<i8> = (this.data + pos) as ptr<i8>;
-                *slot = MINUS_CHAR;
-            }
+            this.data[pos] = MINUS_CHAR;
             pos = pos + 1;
         }
 
@@ -807,11 +794,8 @@ class StringBuilder {
     fn length() : i32 {
         let count : i32 = 0;
         for (i of (0 as i64)..this.len) {
-            unsafe {
-                let p : ptr<i8> = (this.data + i) as ptr<i8>;
-                let byte : i32 = (*p) as i32;
-                if ((byte & 192) != 128) { count = count + 1; }
-            }
+            let byte : i32 = this.data[i] as i32;
+            if ((byte & 192) != 128) { count = count + 1; }
         }
         return count;
     }
@@ -826,7 +810,12 @@ class StringBuilder {
     fn byteLength() : i64 { return this.len; }
 
     fn toString() : string {
-        unsafe { return stringFromBytes(this.data as ptr, this.len); }
+        // A field `i8[]` can't yield a raw base pointer directly; copy
+        // into a local buffer (which can) for the one materialisation.
+        let out : i8[] = malloc<i8>(this.len + 1);
+        let i : i64 = 0;
+        while (i < this.len) { out[i] = this.data[i]; i = i + 1; }
+        return stringFromBytes(out as ptr, this.len);
     }
 
     fn clear() : StringBuilder { this.len = 0; return this; }
@@ -839,46 +828,38 @@ class StringBuilder {
     fn reverse() : StringBuilder {
         if (this.len <= 1) { return this; }
 
-        let scratch : i64 = 0;
-        unsafe { scratch = libc_malloc(this.len) as i64; }
-        if (scratch == 0) { panicMsg("StringBuilder.reverse: out of memory"); }
+        let scratch : i8[] = malloc<i8>(this.len);
 
         let src : i64 = 0;
         let dst : i64 = this.len;
         while (src < this.len) {
-            unsafe {
-                let p : ptr<i8> = (this.data + src) as ptr<i8>;
-                let lead : i32 = (*p) as i32 & 255;
-                let width : i64 = 1;
-                if (lead >= 240) { width = 4; }
-                else if (lead >= 224) { width = 3; }
-                else if (lead >= 192) { width = 2; }
-                else { width = 1; }
-                // Clamp a truncated trailing sequence to the bytes that
-                // are actually present, so a malformed tail can't read
-                // past the buffer or drive `dst` negative.
-                if (width > this.len - src) { width = this.len - src; }
-                dst = dst - width;
-                libc_memcpy((scratch + dst) as ptr, (this.data + src) as ptr, width);
-                src = src + width;
-            }
+            let lead : i32 = (this.data[src] as i32) & 255;
+            let width : i64 = 1;
+            if (lead >= 240) { width = 4; }
+            else if (lead >= 224) { width = 3; }
+            else if (lead >= 192) { width = 2; }
+            else { width = 1; }
+            // Clamp a truncated trailing sequence to the bytes that
+            // are actually present, so a malformed tail can't read
+            // past the buffer or drive `dst` negative.
+            if (width > this.len - src) { width = this.len - src; }
+            dst = dst - width;
+            let w : i64 = 0;
+            while (w < width) { scratch[dst + w] = this.data[src + w]; w = w + 1; }
+            src = src + width;
         }
 
-        unsafe {
-            libc_memcpy(this.data as ptr, scratch as ptr, this.len);
-            libc_free(scratch as ptr);
-        }
+        let i : i64 = 0;
+        while (i < this.len) { this.data[i] = scratch[i]; i = i + 1; }
         return this;
     }
 
     /**
-     * Release the heap buffer. The buffer is raw (`i64`), so it is not
-     * reclaimed by the synthesised destructor — call at end of use.
+     * Logical clear. The backing `i8[]` is reclaimed by the
+     * synthesised destructor when the builder goes out of scope —
+     * there is no buffer to release by hand.
      */
     fn dispose() : void {
-        unsafe { libc_free(this.data as ptr); }
-        this.data = 0;
         this.len = 0;
-        this.cap = 0;
     }
 }
