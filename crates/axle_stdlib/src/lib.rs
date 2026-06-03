@@ -25,7 +25,6 @@
 #[path = "../native/mod.rs"]
 pub mod native;
 
-pub use native::collections;
 pub use native::concurrent;
 pub use native::errors;
 pub use native::io;

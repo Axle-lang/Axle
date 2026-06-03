@@ -1,0 +1,167 @@
+/**
+ * std/collections/arraylist — generic growable array `ArrayList<T>`.
+ *
+ * Pure-Axle dynamic array over the four mono dimensions
+ * (`i32` / `i64` / `f64` / `string`). Each instantiation is fully
+ * monomorphised, so `ArrayList<i32>` and `ArrayList<string>` carry no
+ * virtual dispatch and inline cleanly at call sites.
+ *
+ * Backing store:
+ *
+ *   data : T[cap]   — `libc_malloc` allocation addressed as a `T[]`,
+ *                     the first `len` slots hold the live elements.
+ *   len  : i64      — element count.
+ *   cap  : i64      — allocated slot count; doubles when `len` hits it.
+ *
+ * `add` is amortised O(1) (geometric growth ×2). `get` / `set` /
+ * `removeAt` bound-check and raise `IndexOutOfBoundsException` on a
+ * miss — `T` is non-nullable, so there is no sentinel return.
+ * `indexOf` / `contains` scan with `==`; for `T = f64` a `NaN`
+ * element is never found (`NaN != NaN`), matching the semantics of
+ * Axle's float comparison.
+ *
+ * The `data` array is a dynamic array — the compiler's auto-free
+ * transform releases the old buffer after a grow (the resized copy
+ * is kept) and the live buffer when the list itself is dropped.
+ */
+
+class ArrayList<T> {
+    data : T[],
+    len  : i64,
+    cap  : i64,
+
+    constructor() {
+        this.cap = 8;
+        this.len = 0;
+        this.data = malloc<T>(8);
+    }
+
+    fn size() : i32 {
+        return this.len as i32;
+    }
+
+    fn isEmpty() : boolean {
+        return this.len == 0;
+    }
+
+    fn clear() : void {
+        this.len = 0;
+    }
+
+    /**
+     * Move the live elements into a fresh `newCap`-slot buffer. The
+     * previous buffer is bound to `oldData` and auto-freed at scope
+     * exit, after the copy has read every live slot out of it.
+     */
+    fn growTo(newCap : i64) : void {
+        let oldData : T[] = this.data;
+        this.data = malloc<T>(newCap);
+        this.cap = newCap;
+
+        let i : i64 = 0;
+        while (i < this.len) {
+            this.data[i] = oldData[i];
+            i = i + 1;
+        }
+    }
+
+    /**
+     * Append to the end, doubling the backing store first when it is
+     * full.
+     */
+    fn add(value : T) : void {
+        if (this.len >= this.cap) {
+            this.growTo(this.cap * 2);
+        }
+        this.data[this.len] = value;
+        this.len = this.len + 1;
+    }
+
+    /**
+     * Element at `index`, or `IndexOutOfBoundsException` when `index`
+     * is negative or `>= size`.
+     */
+    fn get(index : i32) : T throws IndexOutOfBoundsException {
+        if (index < 0 || (index as i64) >= this.len) {
+            throw IndexOutOfBoundsException("ArrayList.get: index out of bounds");
+        }
+        return this.data[index as i64];
+    }
+
+    /**
+     * Overwrite the element at `index`, returning the prior value, or
+     * `IndexOutOfBoundsException` when `index` is out of range.
+     */
+    fn set(index : i32, value : T) : T throws IndexOutOfBoundsException {
+        if (index < 0 || (index as i64) >= this.len) {
+            throw IndexOutOfBoundsException("ArrayList.set: index out of bounds");
+        }
+        let slot : i64 = index as i64;
+        let previous : T = this.data[slot];
+        this.data[slot] = value;
+        return previous;
+    }
+
+    /**
+     * Remove and return the element at `index`, shifting every later
+     * element down one slot, or `IndexOutOfBoundsException` when
+     * `index` is out of range.
+     */
+    fn removeAt(index : i32) : T throws IndexOutOfBoundsException {
+        if (index < 0 || (index as i64) >= this.len) {
+            throw IndexOutOfBoundsException("ArrayList.removeAt: index out of bounds");
+        }
+        let slot : i64 = index as i64;
+        let removed : T = this.data[slot];
+
+        let i : i64 = slot;
+        while (i < this.len - 1) {
+            this.data[i] = this.data[i + 1];
+            i = i + 1;
+        }
+        this.len = this.len - 1;
+        return removed;
+    }
+
+    /**
+     * Index of the first element equal to `value`, or -1 if absent.
+     */
+    fn indexOf(value : T) : i32 {
+        let i : i64 = 0;
+        while (i < this.len) {
+            if (this.data[i] == value) {
+                return i as i32;
+            }
+            i = i + 1;
+        }
+        return -1;
+    }
+
+    fn contains(value : T) : boolean {
+        return this.indexOf(value) >= 0;
+    }
+}
+
+// ─── ArrayList<T> factory shims — one per mono dimension ──────────
+
+/**
+ * Pure-Axle generic classes are monomorphised and emitted into stdlib
+ * bitcode at build time — there is no Rust shim behind the FFI
+ * symbol. Each `new ArrayList<T>()` site below forces
+ * `try_instantiate` to clone every method for that `T`;
+ * `rewrite_stdlib_names` then mangles each clone to
+ * `__axle_stdlib_arraylist_ArrayList_<T>_<method>`.
+ *
+ * The wrappers carry an explicit `@link_name` so they land at the
+ * canonical `_<T>_new` symbol the user-side allocation codegen
+ * resolves against.
+ */
+
+@link_name("__axle_stdlib_arraylist_ArrayList_i32_new")
+fn __arraylist_new_i32() : ArrayList<i32>       { return new ArrayList<i32>(); }
+@link_name("__axle_stdlib_arraylist_ArrayList_i64_new")
+fn __arraylist_new_i64() : ArrayList<i64>       { return new ArrayList<i64>(); }
+@link_name("__axle_stdlib_arraylist_ArrayList_f64_new")
+fn __arraylist_new_f64() : ArrayList<f64>       { return new ArrayList<f64>(); }
+@link_name("__axle_stdlib_arraylist_ArrayList_string_new")
+fn __arraylist_new_string() : ArrayList<string> { return new ArrayList<string>(); }

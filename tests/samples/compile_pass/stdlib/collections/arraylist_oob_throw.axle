@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// ArrayList<T> bounds checks — get / removeAt / set out of range must
+// raise IndexOutOfBoundsException (the pure-Axle throw path).
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let l : ArrayList<i32> = new ArrayList<i32>()
+    l.add(10)
+    l.add(20)
+
+    let caughtHigh : boolean = false;
+    try {
+        let x : i32 = l.get(5)
+    } catch e : IndexOutOfBoundsException {
+        caughtHigh = true;
+    }
+    if (!caughtHigh) { return 1; }
+
+    let caughtNeg : boolean = false;
+    try {
+        let y : i32 = l.get(0 - 1)
+    } catch e : IndexOutOfBoundsException {
+        caughtNeg = true;
+    }
+    if (!caughtNeg) { return 2; }
+
+    let caughtRemove : boolean = false;
+    try {
+        let z : i32 = l.removeAt(99)
+    } catch e : IndexOutOfBoundsException {
+        caughtRemove = true;
+    }
+    if (!caughtRemove) { return 3; }
+
+    let caughtSet : boolean = false;
+    try {
+        let w : i32 = l.set(7, 0)
+    } catch e : IndexOutOfBoundsException {
+        caughtSet = true;
+    }
+    if (!caughtSet) { return 4; }
+
+    // In-range access still works after the caught throws.
+    if (l.get(0) != 10) { return 5; }
+    if (l.size() != 2)  { return 6; }
+    return 0;
+}
