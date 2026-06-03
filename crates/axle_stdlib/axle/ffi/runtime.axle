@@ -1,0 +1,14 @@
+/**
+ * Intrinsics provided by `libaxle_runtime` (not libc). Declared once
+ * here and shared across the stdlib by `use std::ffi::runtime::…`, so
+ * the `@link_name` bindings to runtime symbols live in a single place
+ * rather than being re-declared inline in every module.
+ */
+
+/**
+ * Abort the process with `msg`, never returning. Used on unrecoverable
+ * paths that are not `throws` (e.g. an allocation failure inside a
+ * mutating method), where dereferencing a NULL buffer would be worse
+ * than a clean, described abort.
+ */
+@link_name("axle_panic_msg") native fn panicMsg(msg : string) : void;

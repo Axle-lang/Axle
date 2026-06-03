@@ -1,0 +1,28 @@
+/**
+ * libc `<string.h>` functions taking an Axle `string` (marshalled as a
+ * NUL-terminated `i8*`) rather than a raw `ptr`. Declared once here and
+ * shared across the stdlib by `use std::ffi::libc::cstr::…`, so the
+ * `@link_name` bindings live in a single place — the same pattern
+ * `fs.axle` / `mem.axle` already follow.
+ *
+ * These are deliberately separate from `mem`'s `ptr`-typed
+ * `libc_strlen` / `libc_memmove`: both forms resolve to the same libc
+ * symbol, and two declarations of one symbol cannot coexist in a single
+ * compiled module. A module picks the form matching its operands — the
+ * `string`-typed bindings here for pure-Axle text code, the `ptr`-typed
+ * ones in `mem` for raw-buffer code.
+ *
+ * Reference: https://en.cppreference.com/w/c/string/byte
+ */
+
+/**
+ * Byte length of a `string` — an Axle `string` carries no interior NUL,
+ * so this is its exact byte count.
+ */
+@link_name("strlen")  native fn strlen(s : string) : i64;
+
+/**
+ * Bulk-copy `n` bytes of a `string`'s payload to `dst` (overlap-safe).
+ * The read side of materialising a `string` into a scratch buffer.
+ */
+@link_name("memmove") native fn copyFromString(dst : ptr, src : string, n : i64) : ptr;

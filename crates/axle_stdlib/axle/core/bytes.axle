@@ -1,0 +1,217 @@
+/**
+ * std/core/bytes — shared byte-level primitives for the pure-Axle
+ * stdlib.
+ *
+ * The low-level toolbox every hand-rolled scanner / encoder / parser
+ * reuses: raw scratch-buffer access, byte search over a `string`,
+ * UTF-8 encoding of a scalar, strict UTF-8 validation, and range
+ * comparison. Declared once here and shared by `use std::core::bytes::…`
+ * so the same loop isn't rewritten in `version` / `url` / `escape` /
+ * `csv` / `json` / `encoding` / … . Single-character classification and
+ * case / hex-digit conversion live in `std/core/ascii`.
+ *
+ * Buffers are `libc_malloc` allocations addressed as an `i64`; reads
+ * and writes go through `getByte` / `putByte`. A `string`'s bytes are
+ * read with the `byteAt` builtin. Nothing here allocates or builds a
+ * `string` (that needs `stringFromBytes`, which would couple this
+ * module to `std/text`); callers materialise results themselves.
+ */
+
+use std::ffi::libc::cstr::strlen;   // byte length of a `string` (for putStr)
+
+// ─── Scratch byte buffer access ───────────────────────────────
+
+/**
+ * Store the low 8 bits of `value` at `buffer + offset`.
+ */
+fn putByte(buffer : i64, offset : i64, value : i32) : void {
+    unsafe {
+        let slot : ptr<i8> = (buffer + offset) as ptr<i8>;
+        *slot = value as i8;
+    }
+}
+
+/**
+ * Load the unsigned byte 0..255 at `buffer + offset`.
+ */
+fn getByte(buffer : i64, offset : i64) : i32 {
+    unsafe {
+        let slot : ptr<i8> = (buffer + offset) as ptr<i8>;
+        return (*slot) as i32 & 255;
+    }
+}
+
+/**
+ * Copy every byte of the literal `lit` into `buffer` at `offset`,
+ * returning the offset just past the last byte written.
+ */
+fn putStr(buffer : i64, offset : i64, lit : string) : i64 {
+    let litLen : i64 = strlen(lit);
+    for (i of (0 as i64)..litLen) {
+        putByte(buffer, offset + i, lit.byteAt(i) & 255);
+    }
+    return offset + litLen;
+}
+
+// ─── Byte search over a `string` ──────────────────────────────
+
+/**
+ * Index of the first `target` byte in `s` within `[start, end)`, or
+ * -1 if absent.
+ */
+fn findByte(s : string, start : i64, end : i64, target : i32) : i64 {
+    for (pos of start..end) {
+        if ((s.byteAt(pos) & 255) == target) { return pos; }
+    }
+    return -1;
+}
+
+/**
+ * Index of the last `target` byte in `s` within `[start, end)`, or -1
+ * if absent.
+ */
+fn rfindByte(s : string, start : i64, end : i64, target : i32) : i64 {
+    let pos : i64 = end - 1;
+    while (pos >= start) {
+        if ((s.byteAt(pos) & 255) == target) { return pos; }
+        pos = pos - 1;
+    }
+    return -1;
+}
+
+/**
+ * Index of the first byte in `[start, end)` equal to `a`, `b`, or `c`,
+ * or `end` when none occurs. Pass an impossible value (e.g. -1) for an
+ * unused target.
+ */
+fn findFirstOf3(s : string, start : i64, end : i64, a : i32, b : i32, c : i32) : i64 {
+    for (pos of start..end) {
+        let byte : i32 = s.byteAt(pos) & 255;
+        if (byte == a || byte == b || byte == c) { return pos; }
+    }
+    return end;
+}
+
+/**
+ * `true` if the `subl` bytes of `sub` occur in `s` at byte offset `at`.
+ */
+fn bytesMatchAt(s : string, sub : string, subl : i64, at : i64) : boolean {
+    for (j of (0 as i64)..subl) {
+        if ((s.byteAt(at + j) & 255) != (sub.byteAt(j) & 255)) { return false; }
+    }
+    return true;
+}
+
+/**
+ * Lexicographic byte comparison of `a[aStart, aEnd)` against
+ * `b[bStart, bEnd)`: <0, 0, >0. A proper prefix sorts before the
+ * longer range.
+ */
+fn byteRangeCompare(a : string, aStart : i64, aEnd : i64,
+                    b : string, bStart : i64, bEnd : i64) : i32 {
+    let ai : i64 = aStart;
+    let bi : i64 = bStart;
+    while (ai < aEnd && bi < bEnd) {
+        let ca : i32 = a.byteAt(ai) & 255;
+        let cb : i32 = b.byteAt(bi) & 255;
+        if (ca != cb) {
+            if (ca < cb) { return -1; }
+            return 1;
+        }
+        ai = ai + 1;
+        bi = bi + 1;
+    }
+    let aRem : i64 = aEnd - ai;
+    let bRem : i64 = bEnd - bi;
+    if (aRem == 0 && bRem == 0) { return 0; }
+    if (aRem == 0) { return -1; }
+    return 1;
+}
+
+// ─── UTF-8 ────────────────────────────────────────────────────
+
+/**
+ * UTF-8 encode the scalar value `codepoint` into `buffer` at `offset`,
+ * returning the offset past the encoded bytes. The caller must pass a
+ * valid scalar (non-negative, ≤ U+10FFFF, not a surrogate); passing a
+ * byte value 0..255 yields its U+00xx form (1 byte under 128, else the
+ * 2-byte sequence).
+ */
+fn putUtf8(buffer : i64, offset : i64, codepoint : i32) : i64 {
+    if (codepoint < 128) {
+        putByte(buffer, offset, codepoint);
+        return offset + 1;
+    }
+    if (codepoint < 2048) {
+        putByte(buffer, offset,     192 | (codepoint >> 6));
+        putByte(buffer, offset + 1, 128 | (codepoint & 63));
+        return offset + 2;
+    }
+    if (codepoint < 65536) {
+        putByte(buffer, offset,     224 | (codepoint >> 12));
+        putByte(buffer, offset + 1, 128 | ((codepoint >> 6) & 63));
+        putByte(buffer, offset + 2, 128 | (codepoint & 63));
+        return offset + 3;
+    }
+    putByte(buffer, offset,     240 | (codepoint >> 18));
+    putByte(buffer, offset + 1, 128 | ((codepoint >> 12) & 63));
+    putByte(buffer, offset + 2, 128 | ((codepoint >> 6) & 63));
+    putByte(buffer, offset + 3, 128 | (codepoint & 63));
+    return offset + 4;
+}
+
+/**
+ * Strict UTF-8 well-formedness check over the `len` bytes at `buffer`,
+ * matching the definition `str::from_utf8` enforces: rejects overlong
+ * encodings (`C0`/`C1`, `E0 80..9F`, `F0 80..8F`), UTF-16 surrogates
+ * (`ED A0..BF`), and codepoints above U+10FFFF (`F4 90..BF`, `F5..FF`).
+ * A decoder calls this before materialising a `string`, so malformed
+ * bytes raise rather than corrupt.
+ */
+fn utf8Valid(buffer : i64, len : i64) : boolean {
+    let pos : i64 = 0;
+
+    while (pos < len) {
+        let lead : i32 = getByte(buffer, pos);
+
+        if (lead < 128) {                     // ASCII
+            pos = pos + 1;
+
+        } else if (lead < 194) {              // 80..C1 — lone continuation / overlong lead
+            return false;
+
+        } else if (lead < 224) {              // C2..DF — 2-byte sequence
+            if (pos + 1 >= len) { return false; }
+            let cont1 : i32 = getByte(buffer, pos + 1);
+            if (cont1 < 128 || cont1 > 191) { return false; }
+            pos = pos + 2;
+
+        } else if (lead < 240) {              // E0..EF — 3-byte sequence
+            if (pos + 2 >= len) { return false; }
+            let cont1 : i32 = getByte(buffer, pos + 1);
+            let cont2 : i32 = getByte(buffer, pos + 2);
+            if (cont1 < 128 || cont1 > 191) { return false; }
+            if (cont2 < 128 || cont2 > 191) { return false; }
+            if (lead == 224 && cont1 < 160) { return false; }   // E0 80..9F overlong
+            if (lead == 237 && cont1 > 159) { return false; }   // ED A0..BF surrogate
+            pos = pos + 3;
+
+        } else if (lead < 245) {              // F0..F4 — 4-byte sequence
+            if (pos + 3 >= len) { return false; }
+            let cont1 : i32 = getByte(buffer, pos + 1);
+            let cont2 : i32 = getByte(buffer, pos + 2);
+            let cont3 : i32 = getByte(buffer, pos + 3);
+            if (cont1 < 128 || cont1 > 191) { return false; }
+            if (cont2 < 128 || cont2 > 191) { return false; }
+            if (cont3 < 128 || cont3 > 191) { return false; }
+            if (lead == 240 && cont1 < 144) { return false; }   // F0 80..8F overlong
+            if (lead == 244 && cont1 > 143) { return false; }   // F4 90..BF > U+10FFFF
+            pos = pos + 4;
+
+        } else {                              // F5..FF — always invalid
+            return false;
+        }
+    }
+
+    return true;
+}
