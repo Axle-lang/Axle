@@ -124,9 +124,8 @@ ParseException                = "std/lang"
 # `Console.println(x)` surfaces as
 # `E0002 Undefined function: println`.
 #
-# Only the system/process facades stay here. Library classes need
-# an explicit `use`:
-#   Integer/Long/Double/Boolean → `use std::text::boxing::Integer;`
+# Only the system/process facades and the primitive conversion
+# facades stay here. Other library classes need an explicit `use`:
 #   StringBuilder / Scanner     → `use std::text::StringBuilder;` …
 #   Pattern                     → `use std::text::regex::Pattern;`
 #   LocalDateTime               → `use std::time::datetime::LocalDateTime;`
@@ -145,6 +144,14 @@ Random  = "std/numeric/random"
 # Process spawning and inspection.
 ProcessBuilder = "std/system/process"
 Process        = "std/system/process"
+
+# Primitive conversion facades — text ⇄ value for each Axle
+# primitive (`I32.parse`, `F64.toString`, `Bool.parse`, …). Named
+# after the primitive they serve, so they read naturally bare.
+I32  = "std/text/boxing"
+I64  = "std/text/boxing"
+F64  = "std/text/boxing"
+Bool = "std/text/boxing"
 
 [internal]
 "__spawn_task"        = "std/concurrent"

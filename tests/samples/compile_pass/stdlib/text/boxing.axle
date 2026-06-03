@@ -1,30 +1,26 @@
 // EXPECTED_EXIT: 0
-// Smoke-test std/boxing — Integer / Long / Double / Boolean
-// static-utility classes (parse / toString / constants).
-use std::text::boxing::Integer;
-use std::text::boxing::Long;
-use std::text::boxing::Double;
-use std::text::boxing::Boolean;
+// Smoke-test std/boxing — I32 / I64 / F64 / Bool
+// static-utility facades (parse / toString / constants).
 
 fn main() : i32 throws ParseException {
-    if (Integer.parseInt("42") != 42)                   { return 1; }
-    if (Integer.parseIntBase("ff", 16) != 255)          { return 2; }
-    if (!Integer.toHexString(255).equals("ff"))  { return 3; }
-    if (!Integer.toBinaryString(10).equals("1010")) { return 4; }
-    if (!Integer.toOctalString(8).equals("10"))  { return 5; }
-    if (Integer.maxValue() != 2147483647)               { return 6; }
-    if (Integer.minValue() != 0 - 2147483648)           { return 7; }
+    if (I32.parse("42") != 42)                   { return 1; }
+    if (I32.parseBase("ff", 16) != 255)          { return 2; }
+    if (!I32.hex(255).equals("ff"))  { return 3; }
+    if (!I32.bin(10).equals("1010")) { return 4; }
+    if (!I32.oct(8).equals("10"))  { return 5; }
+    if (I32.max() != 2147483647)               { return 6; }
+    if (I32.min() != 0 - 2147483648)           { return 7; }
 
-    if (Long.parseLong("9999999999") != 9999999999)     { return 8; }
-    if (!Long.toHexString(255).equals("ff"))     { return 9; }
+    if (I64.parse("9999999999") != 9999999999)     { return 8; }
+    if (!I64.hex(255).equals("ff"))     { return 9; }
 
-    if (Double.parseDouble("3.5") != 3.5)               { return 10; }
-    if (Double.isNaN(0.0))                              { return 11; }
-    if (!Double.isFinite(1.0))                          { return 12; }
-    if (Double.isInfinite(1.0))                         { return 13; }
+    if (F64.parse("3.5") != 3.5)               { return 10; }
+    if (F64.isNaN(0.0))                              { return 11; }
+    if (!F64.isFinite(1.0))                          { return 12; }
+    if (F64.isInfinite(1.0))                         { return 13; }
 
-    if (!Boolean.parseBool("true"))                     { return 14; }
-    if (Boolean.parseBool("false"))                     { return 15; }
-    if (!Boolean.toString(true).equals("true"))  { return 16; }
+    if (!Bool.parse("true"))                     { return 14; }
+    if (Bool.parse("false"))                     { return 15; }
+    if (!Bool.toString(true).equals("true"))  { return 16; }
     return 0;
 }
