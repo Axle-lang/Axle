@@ -39,7 +39,9 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     if common_ty.is_float() {
         let pred = match op {
             CmpOp::Eq => FloatPredicate::OEQ,
-            CmpOp::NotEq => FloatPredicate::ONE,
+            // Unordered: `NaN != x` is true (IEEE / Rust semantics).
+            // `ONE` (ordered) would wrongly make `NaN != NaN` false.
+            CmpOp::NotEq => FloatPredicate::UNE,
             CmpOp::Less => FloatPredicate::OLT,
             CmpOp::LessEq => FloatPredicate::OLE,
             CmpOp::Greater => FloatPredicate::OGT,

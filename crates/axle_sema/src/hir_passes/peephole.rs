@@ -18,9 +18,15 @@
 //!   * `x << 0`, `x >> 0`             → `x`
 //!   * `x ^ x`, `x - x`               → `0`  (when `x` is a pure leaf)
 //!   * `x & x`, `x | x`               → `x`  (idem)
-//!   * `x == x`                       → `true`  (Bool result, idem)
-//!   * `x != x`                       → `false` (idem)
+//!   * `x == x`                       → `true`  (non-float operands; idem)
+//!   * `x != x`                       → `false` (non-float operands; idem)
 //!   * `!!b`                          → `b`  (boolean double-negation)
+//!
+//! Comparison folds (`x == x`, `x != x`, and the `!(x < y)` →
+//! `x >= y` inversion) are gated to non-float operands: IEEE NaN makes
+//! `x == x` false and `x != x` true, so float self-comparisons and
+//! float `!(cmp)` are left for codegen to emit with the correct
+//! ordered / unordered `fcmp` predicate.
 //!
 //! The catalogue intentionally stops at simplifications LLVM's
 //! instcombine also performs at -O1+. The HIR-level rewrite matters
@@ -148,18 +154,25 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
     // in two bottom-up visits.
     if let HirExprKind::Unary(outer) = &expr.kind {
         if matches!(outer.op, UnaryOp::LogicalNot) {
+            // Float operands are excluded: De Morgan inversion is unsound
+            // under IEEE NaN ordering — `!(x < y)` is true when `x` is NaN,
+            // but the inverted `x >= y` (ordered) is false. A `!(floatcmp)`
+            // falls through and codegen emits `fcmp + xor i1`, which is
+            // correct. Integer comparisons invert freely.
             if let HirExprKind::CmpBinary(inner) = &outer.operand.kind {
-                let inverted = invert_cmp(inner.op);
-                let lhs = inner.lhs.clone();
-                let rhs = inner.rhs.clone();
-                let unified_ty = inner.unified_ty.clone();
-                expr.kind = HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
-                    op: inverted,
-                    lhs,
-                    rhs,
-                    unified_ty,
-                });
-                return;
+                if !inner.unified_ty.is_float() {
+                    let inverted = invert_cmp(inner.op);
+                    let lhs = inner.lhs.clone();
+                    let rhs = inner.rhs.clone();
+                    let unified_ty = inner.unified_ty.clone();
+                    expr.kind = HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+                        op: inverted,
+                        lhs,
+                        rhs,
+                        unified_ty,
+                    });
+                    return;
+                }
             }
         }
     }
@@ -172,12 +185,20 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
                 }
             }
         }
-        HirExprKind::CmpBinary(cb) if cb.lhs.same_pure_leaf(&cb.rhs) => match cb.op {
-            CmpOp::Eq => expr.kind = HirExprKind::BoolLiteral(true),
-            CmpOp::NotEq => expr.kind = HirExprKind::BoolLiteral(false),
-            // `x < x` / `x <= x` / etc. left to const_fold or instcombine.
-            _ => {}
-        },
+        // Reflexive fold is sound only for non-float operands: when `x`
+        // is NaN, `x == x` is false and `x != x` is true, so folding to
+        // `true` / `false` would be wrong. Float self-comparisons fall
+        // through to codegen's `fcmp oeq` / `fcmp une`.
+        HirExprKind::CmpBinary(cb)
+            if cb.lhs.same_pure_leaf(&cb.rhs) && !cb.unified_ty.is_float() =>
+        {
+            match cb.op {
+                CmpOp::Eq => expr.kind = HirExprKind::BoolLiteral(true),
+                CmpOp::NotEq => expr.kind = HirExprKind::BoolLiteral(false),
+                // `x < x` / `x <= x` / etc. left to const_fold or instcombine.
+                _ => {}
+            }
+        }
         _ => {}
     }
 }
@@ -246,6 +267,59 @@ mod tests {
                 unified_ty: HirType::I32,
             }),
         )
+    }
+
+    fn local_of(ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::Local(LocalId::new(0)),
+        )
+    }
+
+    fn cmp_expr(op: CmpOp, unified_ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+                op,
+                lhs: Box::new(local_of(unified_ty.clone())),
+                rhs: Box::new(local_of(unified_ty.clone())),
+                unified_ty,
+            }),
+        )
+    }
+
+    #[test]
+    fn int_self_eq_folds_to_true() {
+        let mut e = cmp_expr(CmpOp::Eq, HirType::I32);
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::BoolLiteral(true)));
+    }
+
+    #[test]
+    fn int_self_neq_folds_to_false() {
+        let mut e = cmp_expr(CmpOp::NotEq, HirType::I32);
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::BoolLiteral(false)));
+    }
+
+    // `x == x` / `x != x` must NOT fold for floats: NaN makes the
+    // reflexive identities false / true respectively.
+    #[test]
+    fn float_self_eq_is_not_folded() {
+        let mut e = cmp_expr(CmpOp::Eq, HirType::F64);
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::CmpBinary(_)));
+    }
+
+    #[test]
+    fn float_self_neq_is_not_folded() {
+        let mut e = cmp_expr(CmpOp::NotEq, HirType::F64);
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::CmpBinary(_)));
     }
 
     fn bit(op: BitOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
