@@ -60,8 +60,10 @@ use clap::{Parser, Subcommand};
 /// Consulted as the auto base-url when `--base-url` is absent.
 const CI_PAGES_URL_ENV: &str = "CI_PAGES_URL";
 
-/// Built-in fallback origin when neither `--base-url` nor
-/// `CI_PAGES_URL` is set — the project's canonical custom domain.
+/// Built-in default origin when neither `--base-url` nor
+/// `CI_PAGES_URL` is set. CI also passes this same value explicitly
+/// via the `PAGES_BASE_URL` pipeline variable (`--base-url`), so the
+/// canonical domain can be changed in one place without a rebuild.
 const DEFAULT_BASE_URL: &str = "https://doc.axle-lang.dev";
 
 #[derive(Parser, Debug)]
