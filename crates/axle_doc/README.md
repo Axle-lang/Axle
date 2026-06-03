@@ -54,6 +54,27 @@ All four flags have sensible defaults; the bare `cargo run -p axle_doc` form wor
 | `--summary` | `docs/src/SUMMARY.md`                | mdBook summary to patch with auto-generated sub-entries (skipped if missing). |
 | `-v` / `--verbose` | _off_                         | Prints one summary line per processed file.                             |
 
+## `sitemap` sub-command
+
+A sitemap must enumerate the *rendered* HTML, which only exists after
+`mdbook build`. axle_doc itself runs before mdBook (it emits markdown),
+so sitemap generation is a separate mode that walks the built tree:
+
+```bash
+mdbook build book
+axle_doc sitemap --site book/book           # or --site public in CI
+```
+
+It writes `sitemap.xml` (one `<loc>` per page) and a `robots.txt` that
+references it, both at the root of `--site`. `404.html` and mdBook's
+`print.html` are excluded; `index.html` collapses to a trailing-slash
+directory URL.
+
+| Flag         | Default                                  | Meaning                                                            |
+|--------------|------------------------------------------|--------------------------------------------------------------------|
+| `--site`     | _(required)_                             | Directory of rendered mdBook HTML to enumerate.                    |
+| `--base-url` | `$CI_PAGES_URL` → `https://doc.axle-lang.dev` | Canonical `<loc>` origin. Precedence: explicit flag, then `CI_PAGES_URL` (GitLab-provided), then the custom-domain default. |
+
 ## Layer
 
 L4 (handler). Stand-alone binary; not pulled in by any other compiler crate.
