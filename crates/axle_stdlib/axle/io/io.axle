@@ -13,7 +13,7 @@
  */
 
 use std::ffi::libc::fs;     // fs::fopen / fs::fread / fs::fseek / ... + fs::SEEK_* / fs::EOF
-use std::ffi::libc::cstr::strlen;   // byte length of a `string` (mem's libc_strlen is ptr-typed)
+use std::ffi::libc::cstr::strByteLen;   // byte length of a `string` (mem's libc_strlen is ptr-typed)
 use std::text::bytesToString;   // safe owned `string` from a byte array
 use std::lang::{IOException, FileNotFoundException};
 
@@ -299,7 +299,7 @@ class ByteArrayInputStream implements Closeable {
     constructor(content : string) {
         this.content = content;
         this.cursor = 0;
-        this.len = strlen(content);
+        this.len = strByteLen(content);
     }
 
     /**

@@ -15,7 +15,7 @@
  * exact IEEE bit patterns via `__f64FromBits`) are computed in Axle.
  */
 
-use std::ffi::libc::cstr::strlen;
+use std::ffi::libc::cstr::strByteLen;
 use std::core::bytes::putByte;
 use std::text::{stringFromBytes, i64ToString, parseI32, parseI64, parseF64, parseBool, f64ToString};
 use std::lang::ParseException;
@@ -134,7 +134,7 @@ fn __parseRadix(s : string, base : i32) : i64 throws ParseException {
     const BYTE_MASK     : i32 = 0xFF;
 
     if (base < 2 || base > 36) { throw ParseException("radix base out of [2, 36]"); }
-    let len : i64 = strlen(s);
+    let len : i64 = strByteLen(s);
     if (len == 0) { throw ParseException("empty string"); }
 
     let i : i64 = 0;

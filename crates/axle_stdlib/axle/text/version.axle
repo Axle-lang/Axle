@@ -20,7 +20,7 @@
  * `const` isn't emitted yet).
  */
 
-use std::ffi::libc::cstr::strlen;   // byte length of a `string`
+use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
 use std::core::bytes::{findByte, byteRangeCompare};
 use std::core::ascii::{isDigit, isAlphanumeric};
 use std::text::{stringFromBytes, bufferAddr};
@@ -330,7 +330,7 @@ fn __cmpPreRanges(a : string, aStart : i64, aEnd : i64,
  * @param v   SemVer string to extract the major number from
  */
 fn versionMajor(v : string) : i32 throws ParseException {
-    let srcLen : i64 = strlen(v);
+    let srcLen : i64 = strByteLen(v);
     if (!__semverValid(v, srcLen)) { throw ParseException("versionMajor: invalid version"); }
     return __numComponent(v, srcLen, 0) as i32;
 }
@@ -341,7 +341,7 @@ fn versionMajor(v : string) : i32 throws ParseException {
  * @param v   SemVer string to extract the minor number from
  */
 fn versionMinor(v : string) : i32 throws ParseException {
-    let srcLen : i64 = strlen(v);
+    let srcLen : i64 = strByteLen(v);
     if (!__semverValid(v, srcLen)) { throw ParseException("versionMinor: invalid version"); }
     return __numComponent(v, srcLen, 1) as i32;
 }
@@ -352,7 +352,7 @@ fn versionMinor(v : string) : i32 throws ParseException {
  * @param v   SemVer string to extract the patch number from
  */
 fn versionPatch(v : string) : i32 throws ParseException {
-    let srcLen : i64 = strlen(v);
+    let srcLen : i64 = strByteLen(v);
     if (!__semverValid(v, srcLen)) { throw ParseException("versionPatch: invalid version"); }
     return __numComponent(v, srcLen, 2) as i32;
 }
@@ -365,7 +365,7 @@ fn versionPatch(v : string) : i32 throws ParseException {
  */
 fn versionPrerelease(v : string) : string throws ParseException {
     const DASH_CHAR : i32 = 45;   // '-'
-    let srcLen : i64 = strlen(v);
+    let srcLen : i64 = strByteLen(v);
     if (!__semverValid(v, srcLen)) { throw ParseException("versionPrerelease: invalid version"); }
     let headEnd : i64 = __headEnd(v, srcLen);
     let dash : i64 = findByte(v, 0, headEnd, DASH_CHAR);
@@ -381,7 +381,7 @@ fn versionPrerelease(v : string) : string throws ParseException {
  */
 fn versionBuild(v : string) : string throws ParseException {
     const PLUS_CHAR : i32 = 43;   // '+'
-    let srcLen : i64 = strlen(v);
+    let srcLen : i64 = strByteLen(v);
     if (!__semverValid(v, srcLen)) { throw ParseException("versionBuild: invalid version"); }
     let plus : i64 = findByte(v, 0, srcLen, PLUS_CHAR);
     if (plus < 0) { return ""; }
@@ -396,7 +396,7 @@ fn versionBuild(v : string) : string throws ParseException {
  * @param v   candidate string to test for SemVer well-formedness
  */
 fn versionIsValid(v : string) : boolean {
-    return __semverValid(v, strlen(v));
+    return __semverValid(v, strByteLen(v));
 }
 
 /**
@@ -410,8 +410,8 @@ fn versionIsValid(v : string) : boolean {
 fn versionCompare(a : string, b : string) : i32 throws ParseException {
     const DASH_CHAR : i32 = 45;   // '-'
 
-    let lenA : i64 = strlen(a);
-    let lenB : i64 = strlen(b);
+    let lenA : i64 = strByteLen(a);
+    let lenB : i64 = strByteLen(b);
     if (!__semverValid(a, lenA) || !__semverValid(b, lenB)) {
         throw ParseException("versionCompare: invalid version");
     }

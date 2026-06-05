@@ -12,7 +12,7 @@
  * result raises `ParseException`, never a silently-corrupted value.
  */
 
-use std::ffi::libc::cstr::strlen;   // byte length of a `string`
+use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
 use std::core::bytes::utf8Valid;
 use std::core::ascii::{hexVal, hexLower, isWhitespace};
 use std::text::{bytesToString, bufferAddr};   // safe string-from-bytes bridges
@@ -91,7 +91,7 @@ fn __b64Symbol(ch : i32, urlSafe : boolean) : i32 {
  * @param s    text whose raw UTF-8 bytes are hex-encoded
  */
 fn hexEncode(s : string) : string {
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
     if (srcLen == 0) { return ""; }
 
     let buffer : i8[] = malloc<i8>(srcLen * 2);
@@ -113,7 +113,7 @@ fn hexEncode(s : string) : string {
  * @param s    even-length lowercase/uppercase hex text to decode
  */
 fn hexDecode(s : string) : string throws ParseException {
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
     if (srcLen == 0) { return ""; }
     if (srcLen % 2 != 0) { throw ParseException("hexDecode: odd length"); }
 
@@ -155,7 +155,7 @@ fn hexDecode(s : string) : string throws ParseException {
 fn __b64Encode(s : string, urlSafe : boolean) : string {
     const PADDING_CHAR : i32 = 61;   // '='
 
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
     if (srcLen == 0) { return ""; }
 
     // ceil(srcLen / 3) quartets — the padded upper bound is always
@@ -221,7 +221,7 @@ fn __b64Encode(s : string, urlSafe : boolean) : string {
 fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
     const PADDING_CHAR : i32 = 61;   // '='
 
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
     if (srcLen == 0) { return ""; }
 
     // Phase 1 — collect the 6-bit symbol values, skipping ASCII

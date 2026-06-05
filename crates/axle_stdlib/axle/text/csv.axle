@@ -22,7 +22,7 @@
  * verbatim, so valid UTF-8 fields round-trip unchanged.
  */
 
-use std::ffi::libc::cstr::strlen;   // byte length of a `string`
+use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
 // `putUtf8(buffer, byte)` for a value 0..255 yields exactly the row
 // parser's per-byte char widening (1 byte under 128, else the 2-byte
 // U+00xx form), so field extraction stays byte-for-byte identical.
@@ -49,7 +49,7 @@ fn csvFieldCount(line : string) : i32 {
     const COMMA_CHAR : i32 = 44;   // ','
     const QUOTE_CHAR : i32 = 34;   // '"'
 
-    let srcLen : i64 = strlen(line);
+    let srcLen : i64 = strByteLen(line);
     let count : i32 = 1;
     let inQuotes : boolean = false;
     let curEmpty : boolean = true;
@@ -102,7 +102,7 @@ fn csvField(line : string, index : i32) : string throws IndexOutOfBoundsExceptio
     const COMMA_CHAR : i32 = 44;   // ','
     const QUOTE_CHAR : i32 = 34;   // '"'
 
-    let srcLen : i64 = strlen(line);
+    let srcLen : i64 = strByteLen(line);
     let count : i32 = csvFieldCount(line);
     if (index < 0 || index >= count) {
         throw IndexOutOfBoundsException("csvField: index out of bounds");
@@ -174,7 +174,7 @@ fn csvEncode(field : string) : string {
     const QUOTE_CHAR : i32 = 34;     // '"'
     const NEWLINE_CHAR : i32 = 10;   // '\n'
 
-    let srcLen : i64 = strlen(field);
+    let srcLen : i64 = strByteLen(field);
     if (srcLen == 0) { return ""; }
 
     let needsQuoting : boolean = false;
@@ -219,8 +219,8 @@ fn csvEncode(field : string) : string {
 fn csvJoin2(a : string, b : string) : string {
     const COMMA_CHAR : i32 = 44;   // ','
 
-    let la : i64 = strlen(a);
-    let lb : i64 = strlen(b);
+    let la : i64 = strByteLen(a);
+    let lb : i64 = strByteLen(b);
 
     let bufferStore : i8[] = malloc<i8>(la + lb + 1);
     let buffer : i64 = bufferAddr(bufferStore);

@@ -19,7 +19,7 @@
  * decimals.
  */
 
-use std::ffi::libc::cstr::strlen;   // byte length of a `string`
+use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
 use std::core::bytes::{putStr, putUtf8, bytesMatchAt, findByte};
 use std::text::{bytesToString, bufferAddr};   // safe string-from-bytes bridges
 
@@ -35,7 +35,7 @@ use std::text::{bytesToString, bufferAddr};   // safe string-from-bytes bridges
  * @param lit     ASCII entity name to compare against (e.g. "amp")
  */
 fn __rangeEquals(s : string, start : i64, len : i64, lit : string) : boolean {
-    return len == strlen(lit) && bytesMatchAt(s, lit, len, start);
+    return len == strByteLen(lit) && bytesMatchAt(s, lit, len, start);
 }
 
 /**
@@ -115,7 +115,7 @@ fn htmlEscape(s : string) : string {
     const QUOTE_CHAR     : i32 = 34;     // '"'
     const APOSTROPHE_CHAR : i32 = 39;    // '\''
 
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
     if (srcLen == 0) { return ""; }
 
     // Worst case is `"` → `&quot;` (6 bytes per input byte).
@@ -167,7 +167,7 @@ fn htmlUnescape(s : string) : string {
     const SEMICOLON_CHAR : i32 = 59;     // ';'
     const HASH_CHAR      : i32 = 35;     // '#'
 
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
     if (srcLen == 0) { return ""; }
 
     // Every reference decodes to no more bytes than it occupies, so
@@ -258,7 +258,7 @@ fn htmlUnescape(s : string) : string {
 fn shellQuotePosix(s : string) : string {
     const SINGLE_QUOTE_CHAR : i32 = 39;   // '\''
 
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
 
     // Worst case is every byte being `'` → `'\''` (4 bytes), plus the
     // two wrapping quotes.
@@ -294,7 +294,7 @@ fn shellQuotePosix(s : string) : string {
 fn shellQuoteWindows(s : string) : string {
     const DOUBLE_QUOTE_CHAR : i32 = 34;   // '"'
 
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
 
     // Worst case is every byte being `"` → `""` (2 bytes), plus the two
     // wrapping quotes.
@@ -332,7 +332,7 @@ fn shellQuoteWindows(s : string) : string {
 fn sqlEscapeLiteral(s : string) : string {
     const SINGLE_QUOTE_CHAR : i32 = 39;   // '\''
 
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
     if (srcLen == 0) { return ""; }
 
     // Worst case is every byte being `'` → `''` (2 bytes).

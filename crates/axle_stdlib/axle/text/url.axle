@@ -19,7 +19,7 @@
  * `const` isn't emitted yet) so the branches read in characters.
  */
 
-use std::ffi::libc::cstr::strlen;   // byte length of a `string`
+use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
 use std::core::bytes::{findByte, rfindByte, findFirstOf3, utf8Valid};
 use std::core::ascii::{isAlphanumeric, hexUpper, hexVal};
 use std::text::{bytesToString, bufferAddr};
@@ -89,7 +89,7 @@ fn __pctEncode(s : string, plusForSpace : boolean) : string {
     const PLUS_CHAR    : i32 = 43;   // '+'
     const SPACE_CHAR   : i32 = 32;   // ' '
 
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
     if (srcLen == 0) { return ""; }
 
     // Worst case is every byte becoming `%HH` (3 bytes).
@@ -130,7 +130,7 @@ fn __pctDecode(s : string, plusIsSpace : boolean) : string throws ParseException
     const PLUS_CHAR    : i32 = 43;   // '+'
     const SPACE_CHAR   : i32 = 32;   // ' '
 
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
     if (srcLen == 0) { return ""; }
 
     // Decoding only ever shrinks (or copies), so the input length is a
@@ -317,7 +317,7 @@ fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
  * @param url    URL to decompose
  */
 fn urlScheme(url : string) : string {
-    let srcLen : i64 = strlen(url);
+    let srcLen : i64 = strByteLen(url);
     let colon : i64 = __schemeColon(url, srcLen);
     if (colon < 0) { return ""; }
     return __substr(url, 0, colon);
@@ -333,7 +333,7 @@ fn urlHost(url : string) : string {
     const AT_CHAR    : i32 = 64;   // '@'
     const COLON_CHAR : i32 = 58;   // ':'
 
-    let srcLen : i64 = strlen(url);
+    let srcLen : i64 = strByteLen(url);
     let after : i64 = __afterScheme(url, srcLen);
     if (!__hasAuthority(url, srcLen, after)) { return ""; }
 
@@ -360,7 +360,7 @@ fn urlPort(url : string) : i32 {
     const AT_CHAR    : i32 = 64;   // '@'
     const COLON_CHAR : i32 = 58;   // ':'
 
-    let srcLen : i64 = strlen(url);
+    let srcLen : i64 = strByteLen(url);
     let after : i64 = __afterScheme(url, srcLen);
     if (!__hasAuthority(url, srcLen, after)) { return -1; }
 
@@ -385,7 +385,7 @@ fn urlPath(url : string) : string {
     const QUESTION_CHAR : i32 = 63;   // '?'
     const HASH_CHAR     : i32 = 35;   // '#'
 
-    let srcLen : i64 = strlen(url);
+    let srcLen : i64 = strByteLen(url);
     let after : i64 = __afterScheme(url, srcLen);
 
     let tailStart : i64 = after;
@@ -406,7 +406,7 @@ fn urlQuery(url : string) : string {
     const QUESTION_CHAR : i32 = 63;   // '?'
     const HASH_CHAR     : i32 = 35;   // '#'
 
-    let srcLen : i64 = strlen(url);
+    let srcLen : i64 = strByteLen(url);
     let q : i64 = findByte(url, 0, srcLen, QUESTION_CHAR);
     if (q < 0) { return ""; }
 
@@ -425,7 +425,7 @@ fn urlQuery(url : string) : string {
 fn urlFragment(url : string) : string {
     const HASH_CHAR : i32 = 35;   // '#'
 
-    let srcLen : i64 = strlen(url);
+    let srcLen : i64 = strByteLen(url);
     let hash : i64 = findByte(url, 0, srcLen, HASH_CHAR);
     if (hash < 0) { return ""; }
     return __substr(url, hash + 1, srcLen);

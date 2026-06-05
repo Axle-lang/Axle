@@ -17,7 +17,7 @@
  * named in each function (module-level `const` isn't emitted yet).
  */
 
-use std::ffi::libc::cstr::strlen;   // byte length of a `string`
+use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
 use std::core::bytes::{putByte, putStr};
 use std::core::ascii::hexLower;
 use std::text::{bytesToString, stringFromBytes, bufferAddr};
@@ -56,7 +56,7 @@ fn __escapeInto(buffer : i64, offset : i64, s : string) : i64 {
     const U_LETTER_CHAR  : i32 = 117;  // 'u'
     const ZERO_CHAR      : i32 = 48;   // '0'
 
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
     let outLen : i64 = offset;
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
@@ -90,7 +90,7 @@ fn __escapeInto(buffer : i64, offset : i64, s : string) : i64 {
  * @param s   string to JSON-escape (no surrounding quotes added)
  */
 fn jsonEscapeString(s : string) : string {
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
     if (srcLen == 0) { return ""; }
 
     // Worst case is a control byte → `\u00XX` (6 bytes).
@@ -110,7 +110,7 @@ fn jsonEscapeString(s : string) : string {
 fn jsonQuoteString(s : string) : string {
     const QUOTE_CHAR : i32 = 34;   // '"'
 
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
 
     // Two quote bytes plus the worst-case 6× escape expansion.
     let bufferStore : i8[] = malloc<i8>(srcLen * 6 + 2);

@@ -124,7 +124,7 @@ fn fail(message : string) : void throws IllegalStateException {
 
 // ─── Non-empty string ─────────────────────────────────────────
 
-use std::ffi::libc::cstr::strlen;   // byte length of a `string`
+use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
 
 /**
  * Require `s` to be non-empty; throw `IllegalArgumentException`
@@ -136,7 +136,7 @@ use std::ffi::libc::cstr::strlen;   // byte length of a `string`
 fn requireNonEmpty(s : string, message : string) : void
     throws IllegalArgumentException
 {
-    if (strlen(s) == 0) {
+    if (strByteLen(s) == 0) {
         throw IllegalArgumentException("requireNonEmpty: " + message);
     }
 }
