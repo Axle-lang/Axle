@@ -2,17 +2,22 @@
 //!
 //! Two callers reach this module:
 //!   1. The `expr` dispatcher when it sees a `HirExprKind::StringLiteral`,
-//!      via [`lower`].
-//!   2. `builtins::print` when it needs to materialise an
-//!      auto-generated format string (`"%d\n"`, `"%s"`, …) without
-//!      a HIR id. It calls [`intern_cstring`] which dedups against
-//!      the same `cstring_cache`.
+//!      via [`lower`]. A literal is a real Axle `string` value, so it is
+//!      emitted with the length header every string carries — a global
+//!      `{ i64 byte_len, [N+1 x i8] bytes-and-NUL }`, and the value is a
+//!      constant pointer to the **bytes** (header at `value - 8`,
+//!      O(1) `length` / `byteAt`, matching `axle_runtime::marshal`).
+//!   2. `builtins::print` / panic sites when they need a raw C-string
+//!      (`"%d\n"`, a panic message) that is handed straight to a runtime
+//!      function and never used as an Axle `string`. They call
+//!      [`intern_cstring`] which emits a plain header-less global and
+//!      dedups against `cstring_cache`. Keeping the two paths separate is
+//!      load-bearing: a header-less global must never be returned where a
+//!      `string` value is expected (its `value - 8` would read garbage).
 //!
-//! The dedup invariant: any two LLVM globals with the same byte
-//! content collapse to one `@.str.N` definition. Sema doesn't
-//! intern by content (each `let a = "hi"; let b = "hi";` mints
-//! its own `HirStringId`), so without the cache we'd emit a
-//! fresh global per occurrence.
+//! Literals are not content-deduped through a cache here; `unnamed_addr`
+//! lets LLVM / lld fold equal-content globals, and `string_globals`
+//! caches by `HirStringId` so a re-lowered id reuses its global.
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -21,13 +26,16 @@ use inkwell::module::Linkage;
 use inkwell::values::UnnamedAddress;
 use inkwell::values::{BasicValueEnum, GlobalValue, PointerValue};
 
+/// Byte size of the length header that precedes every string payload.
+const STRING_HEADER: u64 = axle_common::limits::STRING_HEADER_SIZE;
+
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: u32,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let idx = id as usize;
     if let Some(Some(g)) = cg.mcg.string_globals.get(idx) {
-        return Ok(g.as_pointer_value().into());
+        return Ok(byte_ptr_of(cg, *g).into());
     }
     let s = cg
         .hir
@@ -35,28 +43,52 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         .get(idx)
         .ok_or_else(|| internal_err(msg::string_id_out_of_range(id)))?
         .clone();
-    if let Some(cached) = cg.mcg.cstring_cache.get(s.as_str()).copied() {
-        return Ok(cached.into());
-    }
-    let bytes = std::ffi::CString::new(s.as_bytes())
+    // `CString::new` rejects an interior NUL (it would truncate the C
+    // view) and appends the terminator; the bytes are valid UTF-8 because
+    // `s` is a `String`.
+    let cstr = std::ffi::CString::new(s.as_bytes())
         .map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
+    let data = cstr.as_bytes_with_nul(); // payload + NUL
+    let byte_len = (data.len() - 1) as u64;
+
+    let i8_ty = cg.context.i8_type();
+    let i64_ty = cg.context.i64_type();
+    let arr: Vec<_> = data
+        .iter()
+        .map(|b| i8_ty.const_int(*b as u64, false))
+        .collect();
+    // `{ i64 byte_len, [N+1 x i8] data }` — the i64 forces 8-byte struct
+    // alignment, so the data starts at offset 8 (= the header size) and
+    // `value - 8` is an aligned `i64` load of the length.
+    let init = cg
+        .context
+        .const_struct(&[i64_ty.const_int(byte_len, false).into(), i8_ty.const_array(&arr).into()], false);
     let name = labels::ll_string_global(id);
-    // `CString::new` was built from `s.as_bytes()`, which `s` (a
-    // `String`) guarantees is valid UTF-8. The `to_str` round-trip
-    // is therefore infallible; surface a typed Internal error if a
-    // future change ever breaks that invariant rather than silently
-    // emitting an empty global.
-    let utf8 = bytes
-        .to_str()
-        .map_err(|e| internal_err(msg::string_utf8_invalid(e)))?;
-    let global = cg.mcg.builder.build_global_string_ptr(utf8, &name)?;
+    let global = cg.mcg.module.add_global(init.get_type(), None, &name);
+    global.set_initializer(&init);
     mark_string_global(global);
+    global.set_alignment(STRING_HEADER as u32);
+
     if cg.mcg.string_globals.len() <= idx {
         cg.mcg.string_globals.resize(idx + 1, None);
     }
     cg.mcg.string_globals[idx] = Some(global);
-    cg.mcg.cstring_cache.insert(s, global.as_pointer_value());
-    Ok(global.as_pointer_value().into())
+    Ok(byte_ptr_of(cg, global).into())
+}
+
+/// Constant pointer to the **first payload byte** of a string global —
+/// `global + STRING_HEADER`, past the `i64` length field. This is the
+/// `string` value handed to the rest of codegen; its `- 8` slot is the
+/// length header.
+fn byte_ptr_of<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    global: GlobalValue<'ctx>,
+) -> PointerValue<'ctx> {
+    let i8_ty = cg.context.i8_type();
+    let off = cg.context.i64_type().const_int(STRING_HEADER, false);
+    // SAFETY: the global is `{ i64, [.. x i8] }`; the byte payload begins
+    // at offset `STRING_HEADER`, in bounds of the global.
+    unsafe { global.as_pointer_value().const_in_bounds_gep(i8_ty, &[off]) }
 }
 
 /// Tighten every interned string global to `private constant
