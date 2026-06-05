@@ -35,6 +35,7 @@
 pub mod analysis;
 pub mod array_fill;
 pub mod builtins;
+pub mod control_flow;
 pub mod expr;
 pub mod ids;
 pub mod indices;

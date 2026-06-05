@@ -99,4 +99,14 @@ impl SemanticError {
         shared_try_unwrap_arity(found: usize) = E0006,
         "`Shared::try_unwrap` takes exactly one `Shared<T>` argument, found {found}"
     );
+
+    def_error!(
+        shared_downgrade_arity(found: usize) = E0006,
+        "`Shared::downgrade` takes exactly one `Shared<T>` argument, found {found}"
+    );
+
+    def_error!(
+        weak_upgrade_arity(found: usize) = E0006,
+        "`Weak::upgrade` takes exactly one `Weak<T>` argument, found {found}"
+    );
 }

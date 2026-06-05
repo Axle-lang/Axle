@@ -161,6 +161,7 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
                 ffi_symbol: Some(f.name.clone()),
                 link_name: f.link_name.clone(),
                 visibility: Visibility::Public,
+                doc: None,
             })
             .collect();
 
@@ -209,6 +210,8 @@ fn emit_metadata(compiled: &[(String, axle_hir::HirProgram)]) -> Result<Vec<u8>,
                         implements: Vec::new(),
                         ctor_params: Vec::new(),
                         generic_params: type_params.clone(),
+                        method_docs: Vec::new(),
+                        doc: None,
                     })
                 }
                 _ => None,

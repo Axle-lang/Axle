@@ -1,0 +1,12 @@
+// EXPECTED_EXIT: 9
+// A buffer aliased by a second binding (`let b = a`) must be freed
+// exactly once: `b`'s init is a bare `Local`, not an array allocation,
+// so only `a` (the `malloc`) is registered for the scope-exit
+// `DropArray`. Freeing both would double-free; exit 9 proves a single
+// release.
+fn main() : i32 {
+    let a : i8[] = malloc<i8>(4);
+    a[0] = 9 as i8;
+    let b : i8[] = a;        // aliases the same buffer
+    return b[0] as i32;
+}

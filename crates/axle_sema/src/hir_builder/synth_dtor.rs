@@ -17,13 +17,16 @@
 //! registry, and codegen invokes the registered dtor on the
 //! refcount→0 / stack-drop paths.
 //!
-//! Scope: covers the two owned-field shapes that leak today —
-//! dynamic arrays (`T[]`, freed via `FreeArray`) and `HeapShared<T>`
-//! (released via `RefcountDec`). A class that already declares its own
-//! destructor is left untouched (the registry forbids two dtors per
-//! class, and the explicit body owns its cleanup). Single-object
-//! `HeapOwned<T>` fields and multi-level inheritance are out of scope
-//! here — tracked in `.claude/roadmap/remaining.md`.
+//! Scope: covers every owned-field shape that leaks otherwise —
+//! dynamic arrays (`T[]`, freed via `FreeArray`), `HeapShared<T>`
+//! (released via `RefcountDec`), single-object `HeapOwned<T>`
+//! (dtor-then-`free`, audit L-3), and `HeapWeak<T>` (released via
+//! `WeakDec` — without it the parent's weak slot never reaches zero and
+//! the cycle-break a `Weak` edge provides never reclaims the block). A
+//! class that already declares its own destructor is left untouched (the
+//! registry forbids two dtors per class, and the explicit body owns its
+//! cleanup). Multi-level inheritance is out of scope here — tracked in
+//! `.claude/roadmap/remaining.md`.
 
 use std::collections::HashSet;
 
@@ -47,14 +50,51 @@ fn owned_field_cleanup(ty: &HirType, has_dtor: &HashSet<TypeId>) -> Option<Field
             |c| has_dtor.contains(&c),
         ))),
         HirType::HeapShared(_) => Some(FieldCleanup::RefcountDec),
+        // A single-object `HeapOwned<T>` field (`class Outer { inner :
+        // Inner }`) owns one heap allocation: dtor-then-`free` it at the
+        // parent's destruction (audit L-3). The `TypeId` is `Some` only
+        // when the element class has its own destructor (run before the
+        // free). Sound by single-ownership: a `HeapOwned` field is filled
+        // only by an `own` / `new` value (a borrow would be E0513), so the
+        // parent dtor is the sole releaser. The free uses the proven
+        // `Free` / dtor-call path, never a header offset.
+        HirType::HeapOwned(inner) => Some(FieldCleanup::DropObject(
+            inner.peel_class_id().filter(|c| has_dtor.contains(c)),
+        )),
+        // A `Weak<T>` field releases one weak reference at the parent's
+        // destruction (`axle_weak_decrement`) — NOT a strong dec. Without
+        // it the weak slot never reaches zero and the refcount block leaks,
+        // defeating the cycle-break a `Weak` edge exists to provide.
+        HirType::HeapWeak(_) => Some(FieldCleanup::WeakDec),
         _ => None,
     }
+}
+
+/// `true` for a field type the synthesised destructor releases — kept in
+/// lockstep with [`owned_field_cleanup`] so the `all_dtors` membership
+/// test (which drives element-cleanup classification) and the actual
+/// per-field cleanup never disagree.
+fn is_owned_heap_field(ty: &HirType) -> bool {
+    matches!(
+        ty,
+        HirType::Array {
+            size: ArraySize::Dynamic,
+            ..
+        } | HirType::HeapShared(_)
+            | HirType::HeapOwned(_)
+            | HirType::HeapWeak(_)
+    )
 }
 
 /// The cleanup statement shape for one owned field.
 enum FieldCleanup {
     FreeArray(ArrayElementCleanup),
     RefcountDec,
+    /// Single-object `HeapOwned<T>` field — `libc::free` (and the
+    /// element class destructor first, when the `TypeId` is `Some`).
+    DropObject(Option<TypeId>),
+    /// `HeapWeak<T>` field — release one weak reference (`WeakDec`).
+    WeakDec,
 }
 
 /// One field to release: its layout index and the cleanup shape.
@@ -100,15 +140,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     let mut all_dtors = explicit.clone();
     for (tid, def) in &program.types {
         if let HirTypeDef::Class { fields, .. } = def {
-            let owns_heap_field = fields.iter().any(|f| {
-                matches!(
-                    &f.ty,
-                    HirType::Array {
-                        size: ArraySize::Dynamic,
-                        ..
-                    } | HirType::HeapShared(_)
-                )
-            });
+            let owns_heap_field = fields.iter().any(|f| is_owned_heap_field(&f.ty));
             if owns_heap_field && !explicit.contains(tid) {
                 all_dtors.insert(*tid);
             }
@@ -266,6 +298,30 @@ fn field_cleanup_stmt(
             );
             HirStmt::new(HirStmtKind::Expression(dec), span)
         }
+        // POD-element field → the proven `Free` path (`libc::free` at the
+        // field pointer, no header). Element-with-dtor field → the
+        // `DropOwnedObject` node which calls `<class>::__dtor` then frees;
+        // `nullable: false` since a `ctor_init`-checked field is never
+        // null (and a null guard on a field load is what mis-emitted in
+        // the first L-3 attempt).
+        FieldCleanup::DropObject(None) => HirStmt::new(HirStmtKind::Free(field_expr), span),
+        FieldCleanup::DropObject(Some(class)) => HirStmt::new(
+            HirStmtKind::DropOwnedObject {
+                class_id: Some(*class),
+                ptr: field_expr,
+                nullable: false,
+            },
+            span,
+        ),
+        FieldCleanup::WeakDec => {
+            let dec = HirExpr::new(
+                ids.fresh(),
+                span,
+                HirType::Unit,
+                HirExprKind::WeakDec(Box::new(field_expr)),
+            );
+            HirStmt::new(HirStmtKind::Expression(dec), span)
+        }
     }
 }
 
@@ -361,6 +417,41 @@ mod tests {
         });
         run(&mut p);
         assert_eq!(count_dtors(&p, cid), 1, "no second destructor synthesised");
+    }
+
+    /// A `Weak<T>` field is released by the synthesised destructor with a
+    /// `WeakDec`. Without it the parent's weak slot never reaches zero, so
+    /// the refcount block leaks and the cycle-break a `Weak` edge provides
+    /// never reclaims it.
+    #[test]
+    fn synthesises_weak_dec_for_weak_field() {
+        let mut p = HirProgram::new();
+        let cid = TypeId::new(9);
+        p.types.push((
+            cid,
+            class_with_fields(
+                "Node",
+                vec![(
+                    "parent",
+                    HirType::HeapWeak(Box::new(HirType::User(TypeId::new(9)))),
+                )],
+            ),
+        ));
+        run(&mut p);
+        assert_eq!(count_dtors(&p, cid), 1, "Weak field class gets a dtor");
+        let dtor = p
+            .functions
+            .iter()
+            .find(|f| matches!(f.kind, HirFunctionKind::Destructor { class, .. } if class == cid))
+            .unwrap();
+        match &dtor.body.stmts[0].kind {
+            HirStmtKind::Expression(e) => assert!(
+                matches!(e.kind, HirExprKind::WeakDec(_)),
+                "Weak field must release via WeakDec, got {:?}",
+                e.kind
+            ),
+            other => panic!("expected Expression(WeakDec), got {other:?}"),
+        }
     }
 
     #[test]

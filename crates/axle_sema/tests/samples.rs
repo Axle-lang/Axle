@@ -53,7 +53,7 @@ fn test_sema_all_samples() {
 
     let samples = collect_samples();
     // Load the real stdlib metadata once so samples that `import` a
-    // stdlib class (File, AtomicInteger, UnboundedChannel, …) hit
+    // stdlib class (File, AtomicI32, UnboundedChannel, …) hit
     // the synthesis path in `hir_builder::stdlib_class` and their
     // imported names resolve as types. Without this, the earlier
     // `analyze(...)` call produced an empty stdlib metadata and

@@ -116,6 +116,8 @@ impl NonNegCollector {
             }
             HirStmtKind::FreeArray { ptr, .. } => self.collect_expr(ptr),
             HirStmtKind::StackDtor { ptr, .. } => self.collect_expr(ptr),
+            HirStmtKind::DropOwnedObject { ptr, .. } => self.collect_expr(ptr),
+            HirStmtKind::DropArray { ptr, .. } => self.collect_expr(ptr),
             HirStmtKind::SuperCall(sc) => {
                 for a in &sc.args {
                     self.collect_expr(a);
@@ -228,9 +230,11 @@ impl NonNegCollector {
             HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
                 self.collect_expr(inner)
             }
-            HirExprKind::ShareOwned(inner) | HirExprKind::TryUnwrapShared(inner) => {
-                self.collect_expr(inner)
-            }
+            HirExprKind::ShareOwned(inner)
+            | HirExprKind::TryUnwrapShared(inner)
+            | HirExprKind::Downgrade(inner)
+            | HirExprKind::UpgradeWeak(inner)
+            | HirExprKind::WeakDec(inner) => self.collect_expr(inner),
             HirExprKind::Await(a) => {
                 self.collect_expr(&a.future);
                 if let Some(t) = &a.timeout {

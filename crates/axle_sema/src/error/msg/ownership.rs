@@ -53,4 +53,12 @@ impl SemanticError {
         "Resource '{name}' implements `Closeable` but no `close()` call is visible on this path",
         hint = "Call `{name}.close()` before the binding leaves scope, or pass it to a function that consumes and closes it."
     );
+
+    def_error!(
+        borrow_escapes_owner(name: &str, via: &str) = E0513,
+        "Borrowed reference '{name}' may not escape its owner: it is {via} here, \
+         but a `borrowed` / `mut` reference is only valid for the duration of the call",
+        hint = "Take '{name}' as `own` (transfer ownership) or `Shared<T>` (co-ownership) \
+                if it must outlive this function; a plain borrow cannot be returned or stored."
+    );
 }

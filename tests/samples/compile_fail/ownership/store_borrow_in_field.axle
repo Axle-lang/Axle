@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0513
+// Storing a `borrowed` reference parameter into a field persists it past
+// the call: the field (and the object that owns it) can outlive the
+// borrow, leaving a dangling reference. A field that must hold a
+// reference should be `own` / `Shared`, and the constructor should take
+// it as `own`.
+class Node {
+    n: i32,
+    constructor(v: i32) { this.n = v; }
+}
+
+class Holder {
+    item: Node,
+    constructor(it : Node) {
+        this.item = it;   // E0513: the borrow `it` is stored in a field
+    }
+}
+
+fn main() : i32 {
+    let leaf = new Node(3);
+    let h = new Holder(leaf);
+    return h.item.n;
+}

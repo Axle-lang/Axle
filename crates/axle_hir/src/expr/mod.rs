@@ -249,6 +249,21 @@ pub enum HirExprKind {
     /// refcount header). On any other branch the dec is undone via
     /// `axle_refcount_increment` and the result is `Nullable::None`.
     TryUnwrapShared(Box<HirExpr>),
+    /// `Shared::downgrade(s)` — create a `Weak<T>` aliasing the same
+    /// refcount block (`axle_shared_downgrade`, bumps the weak count).
+    /// The operand stays a live `Shared<T>` (not consumed); the result
+    /// type is `Weak<T>` = `HeapWeak(T)`.
+    Downgrade(Box<HirExpr>),
+    /// `Weak::upgrade(w)` — recover a `Shared<T>` if the payload is
+    /// still alive (`axle_weak_upgrade`: CAS-bump strong iff non-zero,
+    /// else null). Consumes nothing; the result type is
+    /// `Nullable<Shared<T>>`.
+    UpgradeWeak(Box<HirExpr>),
+    /// Compiler-inserted scope-exit drop of a `Weak<T>` local
+    /// (`axle_weak_decrement` — release a weak ref, free the block when
+    /// it was the last). Distinct from `RefcountDec` (which decrements
+    /// the strong count and runs the dtor at zero).
+    WeakDec(Box<HirExpr>),
 
     // === Cast / type-check ===
     Cast(HirCastExpr),

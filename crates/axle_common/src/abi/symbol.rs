@@ -48,6 +48,12 @@ pub const CHAR_TO_STRING: &str = "axle_char_to_string";
 // Windows / macOS the runtime falls through to libc.
 pub const HUGE_ALLOC: &str = "__axle_runtime_huge_alloc";
 pub const HUGE_CALLOC: &str = "__axle_runtime_huge_calloc";
+/// Paired deallocator for `HUGE_ALLOC` / `HUGE_CALLOC`. Takes
+/// `(ptr, size)` and self-routes: `munmap` when `size >=
+/// HUGE_PAGE_MIN_BYTES` (the original mmap path), else `libc::free`.
+/// Codegen passes the exact original allocation byte size so the
+/// `munmap` length matches the `mmap`.
+pub const HUGE_FREE: &str = "__axle_runtime_huge_free";
 /// Re-export of the canonical huge-page threshold so call sites
 /// that pull in the ABI module can read it without touching
 /// `axle_common::limits` separately. Source of truth lives in
@@ -108,6 +114,13 @@ pub const REFCOUNT_INCREMENT: &str = "axle_refcount_increment";
 pub const REFCOUNT_DECREMENT: &str = "axle_refcount_decrement";
 pub const SHARED_ALLOC: &str = "axle_shared_alloc";
 pub const SHARED_FREE: &str = "axle_shared_free";
+/// `Shared<T>::downgrade()` — bump the weak count, return a `Weak<T>`.
+pub const SHARED_DOWNGRADE: &str = "axle_shared_downgrade";
+/// `Weak<T>` drop — release a weak ref, free the block when it was last.
+pub const WEAK_DECREMENT: &str = "axle_weak_decrement";
+/// `Weak<T>::upgrade()` — recover a `Shared<T>` if the payload is alive,
+/// else null.
+pub const WEAK_UPGRADE: &str = "axle_weak_upgrade";
 
 /// Free the libc-allocated buffer behind an owned `AxleString`
 /// (the `from_rust`-shaped return of a `#[axle_native]` shim).

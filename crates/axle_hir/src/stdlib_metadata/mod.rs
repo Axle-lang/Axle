@@ -152,6 +152,7 @@ mod tests {
                 types: vec![HirTypeExport {
                     name: "File".into(),
                     kind: HirTypeExportKind::Opaque,
+                    doc: None,
                 }],
                 functions: vec![HirFunctionExport {
                     name: "println".into(),
@@ -163,6 +164,7 @@ mod tests {
                     ffi_symbol: Some("__axle_stdlib_io_println".into()),
                     link_name: None,
                     visibility: Visibility::Public,
+                    doc: None,
                 }],
                 classes: vec![],
                 interfaces: vec![HirInterfaceExport {
@@ -273,6 +275,8 @@ mod tests {
                     implements: vec![],
                     ctor_params: vec![],
                     generic_params: vec![],
+                    method_docs: vec![],
+                    doc: None,
                 }],
                 interfaces: vec![],
             },
@@ -290,6 +294,8 @@ mod tests {
                     implements: vec![],
                     ctor_params: vec![],
                     generic_params: vec![],
+                    method_docs: vec![],
+                    doc: None,
                 }],
                 interfaces: vec![],
             },

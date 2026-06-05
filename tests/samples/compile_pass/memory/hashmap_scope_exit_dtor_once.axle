@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// Audit L-2 verification: a stdlib `HashMap` local going out of scope is
+// torn down exactly once. `new HashMap()` lowers to a stack struct
+// (escape analysis), and `drop_insertion` emits a `StackDtor` at every
+// scope exit; codegen invokes the synthesised `HashMap::__dtor`, which
+// frees the three heap buffers (meta / keys / values). A double-free of
+// any buffer turns into a SIGSEGV — exit 0 over 40 iterations, each
+// allocating, rehashing (the 50-entry fill forces `rehashInto`), then
+// dropping a fresh map, proves a single release per scope exit.
+use std::collections::HashMap;
+
+fn fill_and_count() : i32 throws NoSuchElementException {
+    // Inner block scope: the map is dropped at the `}` below, before the
+    // function returns — its buffers must be freed exactly once here.
+    let total : i32 = 0;
+    {
+        let m : HashMap<i32, i32> = new HashMap<i32, i32>();
+        let i : i32 = 0;
+        while (i < 50) {
+            m.put(i, i + 1);
+            i = i + 1;
+        }
+        total = m.size();
+    }
+    return total;
+}
+
+fn main() : i32 throws NoSuchElementException {
+    let round : i32 = 0;
+    while (round < 40) {
+        if (fill_and_count() != 50) {
+            return 1;
+        }
+        round = round + 1;
+    }
+    return 0;
+}

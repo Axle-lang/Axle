@@ -273,6 +273,47 @@ mod tests {
         assert!(!is_assignable(&F64, &F32, AssignContext::VariableInit));
     }
 
+    // ── HeapOwned byte-buffer → byte-array (the safe FFI-bridge rule) ──
+
+    /// A heap **byte** buffer (`malloc<i8>` → `HeapOwned<i8>`) flows into
+    /// an `i8[]` slot as a call argument / return — this is what lets the
+    /// safe byte→string bridges (`text::bytesToString`) take an `i8[]`.
+    #[test]
+    fn heapowned_byte_buffer_flows_into_byte_array() {
+        use axle_hir::ArraySize;
+        let buf = HeapOwned(Box::new(I8));
+        let arr = Array {
+            elem: Box::new(I8),
+            size: ArraySize::Dynamic,
+        };
+        assert!(is_assignable(&buf, &arr, AssignContext::CallArgument));
+        assert!(is_assignable(&buf, &arr, AssignContext::Return));
+    }
+
+    /// Memory-safety regression: a NON-byte heap pointer must NOT flow
+    /// into an array slot. A single `new T()` (typed `HeapOwned<T>`)
+    /// passed where a `T[]` is expected, then indexed, would read past
+    /// the single instance — so the rule is restricted to `i8`.
+    #[test]
+    fn heapowned_nonbyte_does_not_flow_into_array() {
+        use axle_hir::ArraySize;
+        let i32buf = HeapOwned(Box::new(I32));
+        let i32arr = Array {
+            elem: Box::new(I32),
+            size: ArraySize::Dynamic,
+        };
+        // Non-byte element → rejected in every pointer-peeling context.
+        assert!(!is_assignable(
+            &i32buf,
+            &i32arr,
+            AssignContext::CallArgument
+        ));
+        assert!(!is_assignable(&i32buf, &i32arr, AssignContext::Return));
+        // Byte source but mismatched array element → rejected too.
+        let i8buf = HeapOwned(Box::new(I8));
+        assert!(!is_assignable(&i8buf, &i32arr, AssignContext::CallArgument));
+    }
+
     // ── Ternary / MatchArm: loose numeric ─────────────────────────────
 
     #[test]

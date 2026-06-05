@@ -69,6 +69,9 @@ pub const ASYNC_FUTURE_TYPE_NAME: &str = "AsyncFuture";
 /// Built-in single-arg generic wrapper: `Shared<T>` — refcounted
 /// heap pointer. Sema lowers `Shared<T>` to `HirType::HeapShared(T)`.
 pub const SHARED_TYPE_NAME: &str = "Shared";
+/// Surface spelling of the weak-reference wrapper `Weak<T>`
+/// (`HirType::HeapWeak`). Created by `Shared.downgrade()`.
+pub const WEAK_TYPE_NAME: &str = "Weak";
 
 /// Return the LLVM symbol name for a class method.
 ///

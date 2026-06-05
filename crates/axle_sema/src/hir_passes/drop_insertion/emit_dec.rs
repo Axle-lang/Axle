@@ -38,6 +38,19 @@ impl Walker<'_> {
             local_ty.clone(),
             HirExprKind::Local(local),
         );
+        // A heap array buffer local (`T[N](v)` / `malloc<T>(n)`) freed
+        // tier-correctly — the plan (header + libc/huge size) was
+        // resolved at registration from the init's alloc strategy.
+        if let Some(plan) = self.array_drops.get(&local).copied() {
+            return HirStmt::new(
+                HirStmtKind::DropArray {
+                    ptr: inner,
+                    has_header: plan.has_header,
+                    free_size: plan.huge_size,
+                },
+                span,
+            );
+        }
         if let Some(&class) = self.stack_dtor_classes.get(&local) {
             // A binding ends up in `stack_dtor_classes` only when
             // its init is `HirExprKind::StackAlloc(...)` of a user
@@ -74,6 +87,39 @@ impl Walker<'_> {
                 },
                 span,
             );
+        }
+        // A plain `HeapOwned<T>` object (or `Nullable<HeapOwned<T>>`):
+        // dtor-then-`libc::free` at the raw pointer (no header offset).
+        // Reached only for bindings `handle_stmt` registered with a real
+        // heap init, so the `free` is the sole release.
+        let nullable = matches!(
+            &local_ty,
+            HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapOwned(_))
+        );
+        if nullable || matches!(&local_ty, HirType::HeapOwned(_)) {
+            let class_id = local_ty
+                .peel_class_id()
+                .filter(|c| self.destructors.contains_key(c));
+            return HirStmt::new(
+                HirStmtKind::DropOwnedObject {
+                    class_id,
+                    ptr: inner,
+                    nullable,
+                },
+                span,
+            );
+        }
+        // A `Weak<T>` local releases its weak ref (`axle_weak_decrement`)
+        // — NOT a strong refcount dec. Distinct from the `HeapShared` /
+        // `Nullable<HeapShared>` fallthrough below.
+        if matches!(&local_ty, HirType::HeapWeak(_)) {
+            let dec = HirExpr::new(
+                self.fresh_id(),
+                span,
+                HirType::Unit,
+                HirExprKind::WeakDec(Box::new(inner)),
+            );
+            return HirStmt::new(HirStmtKind::Expression(dec), span);
         }
         let class_id = inner.ty.peel_class_id();
         let dec = HirExpr::new(

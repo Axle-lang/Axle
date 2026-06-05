@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0513
+// Binding a local directly to a borrow (`let r = b`) makes `r` an alias
+// of the same second-class reference — returning `r` escapes the borrow
+// just as returning `b` would. The check follows the alias.
+class Box {
+    n: i32,
+    constructor(v: i32) { this.n = v; }
+}
+
+fn leak(b : Box) : Box {
+    let r = b;   // r aliases the borrow b
+    return r;    // E0513: the borrow alias escapes
+}
+
+fn main() : i32 {
+    let x = new Box(7);
+    return leak(x).n;
+}

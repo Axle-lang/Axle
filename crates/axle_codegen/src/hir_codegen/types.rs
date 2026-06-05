@@ -154,9 +154,12 @@ impl<'ctx> HirTypeMapper<'ctx> {
             ArenaRef(inner, _) if matches!(inner.as_ref(), User(id) if self.stdlib_handle_classes.contains(&id.0)) => {
                 self.context.i64_type().as_basic_type_enum()
             }
-            HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | Nullable(_) => {
-                self.opaque_ptr_type().as_basic_type_enum()
-            }
+            HeapOwned(_)
+            | HeapShared(_)
+            | HeapWeak(_)
+            | ArenaRef(_, _)
+            | Borrow(_)
+            | Nullable(_) => self.opaque_ptr_type().as_basic_type_enum(),
             // Raw libc / libm pointer — both `ptr` and `ptr<T>`
             // collapse to LLVM opaque `ptr`. The Axle-side element
             // type is a typing constraint only; codegen treats it

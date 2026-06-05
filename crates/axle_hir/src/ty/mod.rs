@@ -86,6 +86,14 @@ pub enum HirType {
     HeapOwned(Box<HirType>),
     /// Reference-counted shared heap allocation.
     HeapShared(Box<HirType>),
+    /// Weak reference to a `HeapShared` block (`Weak<T>`). Same pointer
+    /// representation as `HeapShared` — it aliases the very same block —
+    /// but distinguished so its scope-exit drop is a weak release
+    /// (`axle_weak_decrement`) rather than a strong refcount decrement,
+    /// and so a value of it cannot be dereferenced as `T` without an
+    /// `upgrade`. Created by `Shared.downgrade()`; consumed by
+    /// `Weak.upgrade()`.
+    HeapWeak(Box<HirType>),
     /// Borrowed reference (`&T`) — transient, non-owning.
     Borrow(Box<HirType>),
     /// Raw pointer: opaque (`None`) or element-typed (`Some(T)`).

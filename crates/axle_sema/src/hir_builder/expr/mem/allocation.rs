@@ -98,11 +98,11 @@ fn lower_named_alloc(
         }
         AllocShape::Heap => {
             // Stdlib handle classes are i32 registry handles at the
-            // LLVM level — `new AtomicInteger(7)` lowers to a direct
+            // LLVM level — `new AtomicI32(7)` lowers to a direct
             // call to the native `_new(7)` and returns the i32
             // handle verbatim. The resulting expression's type is
             // `User(id)` (no `HeapOwned` wrap) so the declared type
-            // of a `let ai : AtomicInteger` matches without a cast.
+            // of a `let ai : AtomicI32` matches without a cast.
             if ctx.program.stdlib_handle_classes.contains(&ty_id) {
                 // Validate the user-supplied arg count + types
                 // against the synthetic ctor — stdlib handle

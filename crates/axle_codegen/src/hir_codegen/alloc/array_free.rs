@@ -49,7 +49,7 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
         ArrayElementCleanup::DtorThenFree(class) => {
             let class = *class;
             emit_element_walk(cg, arr_ptr, move |cg, slot_ptr| {
-                emit_dtor_then_free_slot(cg, slot_ptr, class)
+                emit_dtor_then_free(cg, Some(class), slot_ptr)
             })?;
         }
     }
@@ -120,26 +120,32 @@ fn emit_refcount_dec_slot<'ctx, 'hir>(
     Ok(())
 }
 
-/// Per-slot `<class>::__dtor(slot) + libc::free(slot)` for user
-/// classes with a registered destructor. The dtor lookup is silent
-/// when the class has none registered — the slot was unreachable
-/// from the cleanup classifier's eyes anyway (only classes with a
-/// dtor reach `DtorThenFree`), so a missing entry would surface
-/// elsewhere as a sema/codegen drift.
-fn emit_dtor_then_free_slot<'ctx, 'hir>(
+/// `<class>::__dtor(ptr)` (when `class` is `Some` and a destructor is
+/// registered) then `libc::free(ptr)`. The single dtor-then-free path,
+/// shared by the `FreeArray` per-slot walk (always `Some(class)` — only
+/// `DtorThenFree` reaches it) and the single-object `DropOwnedObject`
+/// teardown ([`super::free::lower_drop_owned_object`], where `class` may
+/// be `None` for a destructor-less `HeapOwned<T>`).
+///
+/// The dtor lookup is silent when the class has none registered — only
+/// classes with a dtor reach `DtorThenFree`, so a missing entry would
+/// surface elsewhere as a sema/codegen drift.
+pub(super) fn emit_dtor_then_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    slot_ptr: PointerValue<'ctx>,
-    class: axle_hir::TypeId,
+    class: Option<axle_hir::TypeId>,
+    ptr: PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    if let Some(&dtor_fid) = cg.indices.destructors.get(&class) {
-        let dtor_fn = cg.resolve_function(dtor_fid)?;
-        cg.mcg
-            .builder
-            .build_call(dtor_fn, &[slot_ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
+    if let Some(class) = class {
+        if let Some(&dtor_fid) = cg.indices.destructors.get(&class) {
+            let dtor_fn = cg.resolve_function(dtor_fid)?;
+            cg.mcg
+                .builder
+                .build_call(dtor_fn, &[ptr.into()], labels::LL_REFCOUNT_DTOR_CALL)?;
+        }
     }
     let free_sym = cg.abi().resolve_runtime(fn_name::FREE)?;
     RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
-        .arg_ptr(slot_ptr)
+        .arg_ptr(ptr)
         .build(labels::LL_FREE_CALL)?;
     Ok(())
 }

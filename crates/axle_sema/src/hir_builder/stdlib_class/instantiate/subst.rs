@@ -21,6 +21,7 @@ pub(super) fn contains_type_param(ty: &HirType) -> bool {
         HirType::TypeParam(_) => true,
         HirType::HeapOwned(i)
         | HirType::HeapShared(i)
+        | HirType::HeapWeak(i)
         | HirType::Borrow(i)
         | HirType::Nullable(i)
         | HirType::Range(i)
@@ -57,6 +58,7 @@ pub(super) fn remap_user_id(ty: &HirType, from: TypeId, to: TypeId) -> HirType {
         HirType::User(id) if *id == from => HirType::User(to),
         HirType::HeapOwned(inner) => HirType::HeapOwned(Box::new(remap_user_id(inner, from, to))),
         HirType::HeapShared(inner) => HirType::HeapShared(Box::new(remap_user_id(inner, from, to))),
+        HirType::HeapWeak(inner) => HirType::HeapWeak(Box::new(remap_user_id(inner, from, to))),
         HirType::Borrow(inner) => HirType::Borrow(Box::new(remap_user_id(inner, from, to))),
         HirType::ArenaRef(inner, arena) => {
             HirType::ArenaRef(Box::new(remap_user_id(inner, from, to)), *arena)
@@ -106,6 +108,7 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
         }
         HirType::HeapOwned(inner) => HirType::HeapOwned(Box::new(substitute(inner, args))),
         HirType::HeapShared(inner) => HirType::HeapShared(Box::new(substitute(inner, args))),
+        HirType::HeapWeak(inner) => HirType::HeapWeak(Box::new(substitute(inner, args))),
         HirType::Borrow(inner) => HirType::Borrow(Box::new(substitute(inner, args))),
         HirType::ArenaRef(inner, arena) => {
             HirType::ArenaRef(Box::new(substitute(inner, args)), *arena)

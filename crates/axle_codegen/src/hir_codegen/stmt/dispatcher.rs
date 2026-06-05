@@ -122,6 +122,16 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirStmtKind::StringFree(e) => lower_string_free(cg, e),
         HirStmtKind::MutexDestroy(e) => lower_mutex_destroy(cg, e),
         HirStmtKind::StackDtor { class, ptr } => lower_stack_dtor(cg, *class, ptr),
+        HirStmtKind::DropOwnedObject {
+            class_id,
+            ptr,
+            nullable,
+        } => super::free_stmt::lower_drop_owned_object(cg, *class_id, ptr, *nullable),
+        HirStmtKind::DropArray {
+            ptr,
+            has_header,
+            free_size,
+        } => super::free_stmt::lower_drop_array(cg, ptr, *has_header, *free_size),
 
         // Statements whose runtime implementation is pending fail
         // loudly with `CodegenError::Unsupported` — silently walking

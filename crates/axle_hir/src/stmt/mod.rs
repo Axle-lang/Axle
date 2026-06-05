@@ -218,6 +218,45 @@ pub enum HirStmtKind {
     /// the LLVM frame.
     StackDtor { class: TypeId, ptr: HirExpr },
 
+    /// Compiler-inserted teardown of a heap `HeapOwned<T>` object at
+    /// scope exit: emits `<class>::__dtor(ptr)` (when `class_id` is
+    /// `Some` — the class has a registered destructor) followed by
+    /// `libc::free(ptr)`. Distinct from [`Self::StackDtor`] (dtor only,
+    /// no free) and [`Self::FreeArray`] (array layout, header offset).
+    /// `ptr` is the single libc allocation — no `[capacity|length]`
+    /// header. When `nullable` is `true` the operand is
+    /// `Nullable<HeapOwned<T>>` (e.g. the value `Shared::try_unwrap`
+    /// recovers) and codegen guards the dtor+free behind a null check.
+    /// Inserted only for bindings whose init is a real heap allocation
+    /// (never a stack/arena-promoted one — freeing those corrupts the
+    /// frame), so this `free` is always the sole release.
+    DropOwnedObject {
+        class_id: Option<TypeId>,
+        ptr: HirExpr,
+        nullable: bool,
+    },
+
+    /// Compiler-inserted teardown of a heap **array buffer** local at
+    /// scope exit (`T[N](v)` / `malloc<T>(n)`, which would otherwise
+    /// leak). Frees the backing allocation tier-correctly:
+    /// - `has_header` → the libc base is `ptr - ARRAY_HEADER_SIZE` (the
+    ///   `[capacity|length]` prefix of `malloc<T>(n)`); otherwise the
+    ///   base is `ptr` (`T[N](v)` carries no header).
+    /// - `free_size = Some(n)` → `__axle_runtime_huge_free(base, n)`
+    ///   (munmap the mmap'd huge buffer with its exact original size);
+    ///   `None` → `libc::free(base)`.
+    ///
+    /// Registered only for a uniquely-owned heap array local (not
+    /// stack-promoted, not aliased / moved out / returned / explicitly
+    /// freed), so this free is the sole release. Element cleanup is not
+    /// emitted here — these are POD / value buffers; class-element
+    /// arrays go through [`Self::FreeArray`].
+    DropArray {
+        ptr: HirExpr,
+        has_header: bool,
+        free_size: Option<u64>,
+    },
+
     /// `super(args);` — inside a derived-class constructor.
     SuperCall(HirSuperCall),
 

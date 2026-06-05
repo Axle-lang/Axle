@@ -51,7 +51,7 @@
 //!   `.claude/roadmap/remaining.md`); builtins lower as inlined
 //!   IR and have no FunctionId to capture in the thunk.
 //! - `spawn obj.method(args)` where `obj`'s class is a stdlib
-//!   handle class (`AtomicInteger`, `UnboundedChannel`, …) —
+//!   handle class (`AtomicI32`, `UnboundedChannel`, …) —
 //!   their methods use a distinct i32-handle ABI.
 //! - `spawn` on a `native` function — Rust ABI doesn't match the
 //!   thunk's GEP-based unpack convention.

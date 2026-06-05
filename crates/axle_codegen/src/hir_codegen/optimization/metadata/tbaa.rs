@@ -89,6 +89,7 @@ impl TbaaLeafKey {
             HirType::Char => Self::Char,
             HirType::HeapOwned(_)
             | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
             | HirType::Borrow(_)
             | HirType::ArenaRef(_, _)
             | HirType::Nullable(_)

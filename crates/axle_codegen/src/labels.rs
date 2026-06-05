@@ -237,6 +237,27 @@ pub const LL_REFCOUNT_END_BB: &str = "rc.end";
 pub const LL_REFCOUNT_DTOR_CALL: &str = "rc.dtor.call";
 pub const LL_REFCOUNT_FREE_CALL: &str = "rc.shared.free";
 
+// ── own ↔ Shared<T> transitions (alloc/transitions.rs) ───────────────────────
+pub const LL_SHARE_WRAP_FREE: &str = "share.wrap.free";
+pub const LL_TRY_UNWRAP_IS_UNIQUE: &str = "unwrap.is_unique";
+pub const LL_TRY_UNWRAP_UNIQUE_BB: &str = "unwrap.unique";
+pub const LL_TRY_UNWRAP_SHARED_BB: &str = "unwrap.shared";
+pub const LL_TRY_UNWRAP_END_BB: &str = "unwrap.end";
+pub const LL_TRY_UNWRAP_SHARED_FREE: &str = "unwrap.shared.free";
+pub const LL_TRY_UNWRAP_RESULT: &str = "unwrap.result";
+
+// ── Weak<T> transitions (alloc/transitions.rs) ───────────────────────────────
+pub const LL_DOWNGRADE: &str = "weak.downgrade";
+pub const LL_UPGRADE: &str = "weak.upgrade";
+pub const LL_WEAK_DEC: &str = "weak.dec";
+
+// ── HeapOwned object scope-exit drop (alloc/free.rs) ─────────────────────────
+pub const LL_DROP_OWNED_IS_NULL: &str = "drop.own.is_null";
+pub const LL_DROP_OWNED_DO_BB: &str = "drop.own.do";
+pub const LL_DROP_OWNED_END_BB: &str = "drop.own.end";
+/// Tier-aware array-buffer scope-exit free (`huge_free(base, size)`).
+pub const LL_HUGE_FREE_CALL: &str = "huge.free.call";
+
 // ── Aggregates ───────────────────────────────────────────────────────────────
 pub const LL_TUPLE_LOAD: &str = "tuple.load";
 pub const LL_TUPLE_EXTRACT: &str = "tuple.elem";

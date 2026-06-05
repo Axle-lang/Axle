@@ -1,17 +1,30 @@
-//! Insert end-of-scope cleanup for every local binding that owns
-//! a heap allocation :
+//! Insert end-of-scope cleanup for every local binding that owns a heap
+//! allocation. The emitted shape is chosen in [`emit_dec`] from the
+//! binding's type and originating allocation:
 //!
-//! * `HirType::HeapShared` locals → `HirExprKind::RefcountDec`,
-//!   which pairs with the codegen-side decrement-and-drop in
-//!   `axle_codegen::hir_codegen::alloc::refcount`: when the strong
-//!   count reaches zero the codegen block invokes the destructor
-//!   (if any) then calls `axle_shared_free`.
-//! * `HirType::Array { .. }` locals → `HirStmtKind::Free(local)`,
-//!   lowered straight to libc `free()` by codegen. Arrays come
-//!   from `malloc<T>(n)` or from rebinding a `T[]` field/local;
-//!   without this pass every `let buf : T[] = malloc(…)` leaked.
+//! * `HeapShared<T>` → `HirExprKind::RefcountDec`, which pairs with the
+//!   codegen-side decrement-and-drop in
+//!   `axle_codegen::hir_codegen::alloc::refcount`: when the strong count
+//!   reaches zero the codegen block invokes the destructor (if any) then
+//!   calls `axle_shared_free`. A `Nullable<HeapShared<T>>` (a
+//!   `Weak::upgrade` recovery) rides the same null-safe dec.
+//! * `HeapWeak<T>` → `HirExprKind::WeakDec` — release one weak reference.
+//! * A dynamic `T[]` (`Array { size: Dynamic, .. }`) →
+//!   `HirStmtKind::FreeArray`, with a per-element cleanup discriminator
+//!   (so a `Shared<U>[]` releases each refcount and a `User<U>[]` runs
+//!   `~U()` per slot before the buffer is freed).
+//! * A heap array *buffer* local (`T[N](v)` / `malloc<T>(n)`, typed
+//!   `HeapOwned<T>` by `promote_array_size`) → `HirStmtKind::DropArray`,
+//!   freed tier-correctly: `libc::free` for the libc tier,
+//!   `__axle_runtime_huge_free(base, size)` (munmap) for the mmap tier,
+//!   at `ptr` (no header) or `ptr - ARRAY_HEADER_SIZE` (`malloc<T>`).
+//! * A single `HeapOwned<T>` object (or the `Nullable<HeapOwned<T>>` a
+//!   `Shared::try_unwrap` recovers) → `HirStmtKind::DropOwnedObject`:
+//!   optional `__dtor` then `libc::free` at the raw pointer.
+//! * A stack-promoted class with a `~Class()` → `HirStmtKind::StackDtor`
+//!   (no allocation to free — only the dtor runs before the frame pops).
 //!
-//! Insertion points (uniform for both kinds):
+//! Insertion points (uniform for every shape):
 //!
 //! - **Fall-through** at the end of the block that declared the
 //!   binding (skipped when the block already ends on a terminator).
@@ -32,33 +45,52 @@
 //! cleaned up: the caller passed in an existing reference and
 //! keeps ownership.
 //!
-//! Aliasing trap: this is a conservative cleanup, not an alias
-//! analysis. `let a : T[] = b;` (where `b : T[]`) treats `a` as
-//! its own owner — both `a` and `b` will free the same buffer at
-//! scope exit, producing a double-free. Today no production code
-//! hits this shape ; if it ever does, the analysis needs an
-//! origin map (mirroring `transforms::escape::collector`) that
-//! collapses `a` onto `b`'s origin so only one cleanup fires.
+//! Aliasing: this is a conservative cleanup, not a full alias analysis.
+//! For single-owner backings (`T[]` and heap array buffers) a
+//! `let a = b` alias would otherwise free the same buffer twice. The
+//! shared [`OriginMap`] resolves each binding's init to its originating
+//! allocation and `owned_origins` claims that allocation once, so a later
+//! alias reuses the existing cleanup and exactly one free fires per
+//! backing. `Shared<T>` is the opposite — each alias is a distinct
+//! refcount slot, so every alias keeps its own scope-exit dec.
 //!
 //! ## Submodules
 //!
 //! - [`handle_stmt`] — the per-`HirStmtKind` dispatcher.
-//! - [`emit_dec`] — picks `StackDtor` / `FreeArray` / `RefcountDec`
-//!   for a single owning binding at scope exit.
+//! - [`emit_dec`] — picks `StackDtor` / `FreeArray` / `DropArray` /
+//!   `DropOwnedObject` / `WeakDec` / `RefcountDec` for a single owning
+//!   binding at scope exit.
+//! - [`collectors`] — the pre-walk `HirVisit` passes (`collect_locals`,
+//!   `collect_transition_consumed`, `collect_moved_out`,
+//!   `collect_explicit_freed`).
+//! - [`walker_ops`] — the shared cleanup mechanics (loop/exit dec
+//!   emission, the return-value temp minter, the classification hooks).
 
+mod collectors;
 mod emit_dec;
 mod handle_stmt;
+mod returns_fresh;
+mod terminates;
+mod walker_ops;
 
 use std::collections::{HashMap, HashSet};
 
-use super::escape::{OriginMap, OriginVariants};
+use collectors::{
+    collect_explicit_freed, collect_locals, collect_moved_out, collect_transition_consumed,
+};
+use terminates::stmt_exits;
+
+use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBufferDrop};
+
+use super::escape::{
+    build_lookup_tables, CalleeOwnershipMap, MethodFidMap, OriginMap, OriginVariants,
+};
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
 use axle_hir::{
-    ArrayElementCleanup, ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
-    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVisit, LocalId, NodeIdAllocator,
-    TypeId, TypeIndices,
+    ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirNodeId, HirProgram,
+    HirStmt, HirType, LocalId, NodeIdAllocator, TypeId, TypeIndices,
 };
 
 /// `true` for heap-allocated array types — `T[]` with
@@ -76,6 +108,20 @@ fn is_heap_array(ty: &HirType) -> bool {
     )
 }
 
+/// `true` for a single heap object that scope-exit cleanup must
+/// `dtor`-then-`free`: a `HeapOwned<T>` (e.g. `new T()`) or a
+/// `Nullable<HeapOwned<T>>` (the value `Shared::try_unwrap` recovers).
+/// Unlike `T[]` it carries no `[capacity|length]` header, so it is freed
+/// at the raw pointer. `HeapShared` (refcounted) and arrays are handled
+/// by their own paths.
+fn is_drop_owned_object(ty: &HirType) -> bool {
+    match ty {
+        HirType::HeapOwned(_) => true,
+        HirType::Nullable(inner) => matches!(inner.as_ref(), HirType::HeapOwned(_)),
+        _ => false,
+    }
+}
+
 pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     let mut ids = program.take_node_id_allocator();
     // Snapshot the destructor registry once so the per-function
@@ -86,6 +132,19 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         .iter()
         .map(|(&t, _)| (t, ()))
         .collect();
+    // Program-level lookups for the move/borrow-aware `moved_out`
+    // collector and the `Call`-init owned-object teardown: which callee
+    // params are `own` (a true move) vs borrowed, and which functions
+    // provably return a fresh owned object. Computed once under a shared
+    // borrow, before the mutable per-function rewrite loop.
+    let (callee_ownership, method_fids) = build_lookup_tables(program);
+    let returns_owned_fresh = returns_fresh::compute(program);
+    let tables = ProgramTables {
+        destructors: &destructors,
+        callee_ownership: &callee_ownership,
+        method_fids: &method_fids,
+        returns_owned_fresh: &returns_owned_fresh,
+    };
     for f in &mut program.functions {
         // A destructor must not decrement `this` — it would re-enter
         // the free path. Codegen invokes dtors with the receiver as
@@ -93,16 +152,28 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         if matches!(f.kind, HirFunctionKind::Destructor { .. }) {
             continue;
         }
-        rewrite_function(f, &mut ids, errors, &destructors);
+        rewrite_function(f, &mut ids, errors, tables);
     }
     program.restore_node_id_allocator(ids);
+}
+
+/// The read-only, program-level lookup tables every per-function rewrite
+/// shares: the destructor registry, per-callee parameter ownership +
+/// method-dispatch table (move/borrow-aware `moved_out`), and the
+/// `returns_owned_fresh` set (`Call`-init owned-object teardown).
+#[derive(Clone, Copy)]
+struct ProgramTables<'a> {
+    destructors: &'a HashMap<TypeId, ()>,
+    callee_ownership: &'a CalleeOwnershipMap,
+    method_fids: &'a MethodFidMap,
+    returns_owned_fresh: &'a [bool],
 }
 
 fn rewrite_function(
     f: &mut HirFunction,
     ids: &mut NodeIdAllocator,
     errors: &mut Vec<SemanticError>,
-    destructors: &HashMap<TypeId, ()>,
+    tables: ProgramTables,
 ) {
     let local_tys: Vec<(LocalId, HirType)> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
@@ -125,10 +196,16 @@ fn rewrite_function(
         loop_scope_depth: Vec::new(),
         origins,
         owned_origins: HashSet::new(),
-        destructors,
+        destructors: tables.destructors,
         stack_dtor_classes: HashMap::new(),
         next_local_id,
         new_locals: Vec::new(),
+        transition_consumed: collect_transition_consumed(&f.body),
+        moved_out: collect_moved_out(&f.body, tables.callee_ownership, tables.method_fids),
+        explicit_freed: collect_explicit_freed(&f.body),
+        array_drops: HashMap::new(),
+        method_fids: tables.method_fids,
+        returns_owned_fresh: tables.returns_owned_fresh,
     };
     walker.rewrite_block(&mut f.body);
     // Register any return-value temps minted during the walk so codegen
@@ -206,124 +283,38 @@ pub(super) struct Walker<'a> {
     /// Return-value temps minted during the walk, appended to the
     /// function's `locals` once the walk completes.
     pub(super) new_locals: Vec<axle_hir::HirLocal>,
-}
-
-impl Walker<'_> {
-    pub(super) fn fresh_id(&mut self) -> HirNodeId {
-        self.ids.fresh()
-    }
-
-    /// Emit decs for every shared binding in scope, LIFO, skipping
-    /// any that the exit expression still reads — decrementing a
-    /// binding the caller is about to read would free its storage
-    /// while it's still live.
-    pub(super) fn emit_exit_decs(
-        &mut self,
-        out: &mut Vec<HirStmt>,
-        skip: &HashSet<LocalId>,
-        span: Span,
-    ) {
-        let to_dec: Vec<LocalId> = self
-            .scopes
-            .iter()
-            .rev()
-            .flat_map(|s| s.iter().rev().copied())
-            .filter(|id| !skip.contains(id))
-            .collect();
-        for local in to_dec {
-            let dec = self.mk_dec_stmt(local, span);
-            out.push(dec);
-        }
-    }
-
-    /// Walk a loop body : push the current scope depth so any
-    /// `Break` / `Continue` inside the body knows where the loop
-    /// frame starts, then walk normally. The pop runs even if the
-    /// walk short-circuits because each loop kind owns its own
-    /// `walk_loop_body` call.
-    pub(super) fn walk_loop_body(&mut self, body: &mut HirBlock) {
-        self.loop_scope_depth.push(self.scopes.len());
-        self.rewrite_block(body);
-        self.loop_scope_depth.pop();
-    }
-
-    /// Emit decs for every binding registered inside the enclosing
-    /// loop body before a `Break` / `Continue` branches out. The
-    /// floor is the scope depth recorded by `walk_loop_body` at
-    /// loop entry ; bindings declared in outer scopes are released
-    /// by their own scope's fall-through or by the function-exit
-    /// chain on `Return` / `Throw`.
-    pub(super) fn emit_loop_exit_decs(&mut self, out: &mut Vec<HirStmt>, span: Span) {
-        let Some(&floor) = self.loop_scope_depth.last() else {
-            return;
-        };
-        let to_dec: Vec<LocalId> = self
-            .scopes
-            .iter()
-            .enumerate()
-            .filter(|(idx, _)| *idx >= floor)
-            .rev()
-            .flat_map(|(_, s)| s.iter().rev().copied())
-            .collect();
-        for local in to_dec {
-            let dec = self.mk_dec_stmt(local, span);
-            out.push(dec);
-        }
-    }
-
-    /// Returns the class `TypeId` if `decl.init` is a `StackAlloc`
-    /// of a class that owns a user destructor. The cleanup pass
-    /// pairs that binding with a `HirStmtKind::StackDtor` so the
-    /// dtor runs before the frame pops — without this hook the
-    /// dtor would never fire for stack-promoted objects.
-    pub(super) fn stack_alloc_class_with_dtor(
-        &self,
-        decl: &axle_hir::HirVariableDecl,
-    ) -> Option<TypeId> {
-        let init = decl.init.as_ref()?;
-        let HirExprKind::StackAlloc(alloc) = &init.kind else {
-            return None;
-        };
-        if self.destructors.contains_key(&alloc.ty) {
-            Some(alloc.ty)
-        } else {
-            None
-        }
-    }
-
-    /// Per-slot cleanup for a local `T[]`'s element type, resolved
-    /// against this walker's destructor registry via the shared
-    /// [`ArrayElementCleanup::classify`].
-    pub(super) fn classify_array_element(&self, elem: &HirType) -> ArrayElementCleanup {
-        ArrayElementCleanup::classify(elem, |class| self.destructors.contains_key(&class))
-    }
-
-    /// Mint a fresh local of type `ty`, registering it for append to the
-    /// function's `locals`. Used to hoist a return value before the
-    /// scope-exit frees (F3).
-    pub(super) fn fresh_local(&mut self, ty: HirType, span: Span) -> LocalId {
-        let id = LocalId::new(self.next_local_id);
-        self.next_local_id += 1;
-        self.new_locals.push(axle_hir::HirLocal {
-            id,
-            name: format!("__ret{}", id.0),
-            ty: ty.clone(),
-            span,
-            ..Default::default()
-        });
-        // Keep the type table in sync so a later emit that looks the
-        // temp up resolves its type.
-        self.local_tys.push((id, ty));
-        id
-    }
-
-    /// `true` when `expr` reads at least one owning binding currently
-    /// registered for cleanup — i.e. freeing the scope before the read
-    /// would invalidate it. Drives the return-value hoist decision.
-    pub(super) fn reads_owning_binding(&self, expr: &HirExpr) -> bool {
-        let read = collect_locals(expr);
-        self.scopes.iter().flatten().any(|id| read.contains(id))
-    }
+    /// Locals consumed by an `own ↔ Shared<T>` transition
+    /// (`Shared::wrap(x)` / `Shared::try_unwrap(s)`). The transition
+    /// codegen reclaims the operand's storage itself (free / refcount
+    /// drop), so these bindings must NOT also get a scope-exit
+    /// `RefcountDec` / `Free` — that would double-free. Conservative:
+    /// a binding consumed on any path is excluded on every path, which
+    /// at worst leaks (memory-safe) on a path that did not consume it.
+    pub(super) transition_consumed: HashSet<LocalId>,
+    /// Locals moved out of the scope: passed as a direct argument to a
+    /// call, stored into a field, or spawned. Their new owner frees
+    /// them, so a `Shared.try_unwrap` recovery in this set must NOT also
+    /// get a scope-exit `DropOwnedObject` — that would double-free.
+    /// Conservative (a borrowed-arg pass counts too): at worst leaks.
+    pub(super) moved_out: HashSet<LocalId>,
+    /// Locals released by an explicit `free(local)`. A heap array local
+    /// in this set must NOT also get a scope-exit `DropArray` — that
+    /// would double-free (`handle_stmt` does not consume `Free`).
+    pub(super) explicit_freed: HashSet<LocalId>,
+    /// Heap array-buffer locals registered for a scope-exit `DropArray`,
+    /// with their tier-aware drop plan (header + libc/huge size). Filled
+    /// in `handle_stmt`, read by `emit_dec`.
+    pub(super) array_drops: HashMap<LocalId, ArrayBufferDrop>,
+    /// Class-method dispatch table (`TypeId.0` → `MethodId.0` →
+    /// `FunctionId.0`). Resolves a `Call`-init method receiver to its
+    /// `FunctionId` so [`Self::call_returns_fresh_owned`] can consult
+    /// `returns_owned_fresh` for `let m = obj.make()` bindings.
+    pub(super) method_fids: &'a MethodFidMap,
+    /// `returns_owned_fresh[fid.0]` — `true` when that function provably
+    /// returns a freshly-allocated owned object on every path. Gates the
+    /// `Call`-init `DropOwnedObject` registration so a returned alias
+    /// (`return this` builder chaining) is never double-freed.
+    pub(super) returns_owned_fresh: &'a [bool],
 }
 
 impl HirStmtRewrite for Walker<'_> {
@@ -341,13 +332,13 @@ impl HirStmtRewrite for Walker<'_> {
             self.rewrite_stmt(stmt, &mut rewritten);
         }
 
-        let ends_on_terminator = matches!(
-            rewritten.last().map(|s| &s.kind),
-            Some(HirStmtKind::Return(_))
-                | Some(HirStmtKind::Throw(_))
-                | Some(HirStmtKind::Break)
-                | Some(HirStmtKind::Continue)
-        );
+        // A trailing statement that diverges on every path (a bare
+        // terminator, or a nested block / `if` / `try` / `synchronized`
+        // whose every path returns) means control never reaches the
+        // fall-through — and its inner `return` already flushed the decs.
+        // Appending decs here would be unreachable IR (and a spurious
+        // missing-return). See [`stmt_exits`].
+        let ends_on_terminator = rewritten.last().is_some_and(stmt_exits);
 
         let scope = match self.scopes.pop() {
             Some(s) => s,
@@ -358,9 +349,41 @@ impl HirStmtRewrite for Walker<'_> {
             }
         };
         if !ends_on_terminator {
-            for &local in scope.iter().rev() {
-                let dec = self.mk_dec_stmt(local, block.span);
-                rewritten.push(dec);
+            // `block.result` is the block's value expression, evaluated
+            // AFTER these statements. Emitting the scope-exit drops here
+            // would run them BEFORE the result — freeing a binding the
+            // result still reads (use-after-free). When the result reads
+            // an owning binding being dropped, evaluate it into a temp
+            // first, then drop, then yield the temp (mirror of the
+            // `Return` POD-hoist in `handle_stmt`).
+            // Check against the just-popped `scope` (not `self.scopes`,
+            // which no longer holds these locals): does the result read
+            // a binding this frame is about to drop?
+            let hoist = !scope.is_empty()
+                && block.result.as_ref().is_some_and(|r| {
+                    let read = collect_locals(r);
+                    scope.iter().any(|id| read.contains(id))
+                });
+            if hoist {
+                if let Some(result) = block.result.take() {
+                    let ty = result.ty.clone();
+                    let (tmp, decl) = self.hoist_into_temp(*result, block.span);
+                    rewritten.push(decl);
+                    for &local in scope.iter().rev() {
+                        rewritten.push(self.mk_dec_stmt(local, block.span));
+                    }
+                    block.result = Some(Box::new(HirExpr::new(
+                        self.fresh_id(),
+                        block.span,
+                        ty,
+                        HirExprKind::Local(tmp),
+                    )));
+                }
+            } else {
+                for &local in scope.iter().rev() {
+                    let dec = self.mk_dec_stmt(local, block.span);
+                    rewritten.push(dec);
+                }
             }
         }
         block.stmts = rewritten;
@@ -368,25 +391,5 @@ impl HirStmtRewrite for Walker<'_> {
 
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         self.handle_stmt(stmt, out);
-    }
-}
-
-/// Collect every `LocalId` referenced (read) anywhere inside `expr`.
-fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
-    let mut v = LocalCollector::default();
-    v.visit_expr(expr);
-    v.locals
-}
-
-#[derive(Default)]
-struct LocalCollector {
-    locals: HashSet<LocalId>,
-}
-
-impl HirVisit for LocalCollector {
-    fn visit_expr_post(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Local(id) = expr.kind {
-            self.locals.insert(id);
-        }
     }
 }

@@ -24,7 +24,9 @@ use super::ctx::{IdTable, LowerCtx, SignatureTable};
 use crate::SemanticError;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::naming::{ASYNC_FUTURE_TYPE_NAME, FUTURE_TYPE_NAME, SHARED_TYPE_NAME};
+use axle_hir::naming::{
+    ASYNC_FUTURE_TYPE_NAME, FUTURE_TYPE_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME,
+};
 #[cfg(test)]
 use axle_hir::TypeId;
 use axle_hir::{ArraySize, FunctionSig, HirType};
@@ -375,8 +377,9 @@ impl<'a> ResolveCtx<'a> {
             FUTURE_TYPE_NAME => HirType::Future(resolved_inner),
             ASYNC_FUTURE_TYPE_NAME => HirType::AsyncFuture(resolved_inner),
             SHARED_TYPE_NAME => HirType::HeapShared(resolved_inner),
-            // `builtin_generic_wrapper` only returns `Some` for the three
-            // names above; a fourth here means the two lists drifted.
+            WEAK_TYPE_NAME => HirType::HeapWeak(resolved_inner),
+            // `builtin_generic_wrapper` only returns `Some` for the four
+            // names above; a fifth here means the two lists drifted.
             // Surface it as an internal diagnostic and yield `Error`
             // instead of aborting the process.
             _ => {

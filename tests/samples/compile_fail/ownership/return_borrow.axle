@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0513
+// A `borrowed` (default) reference parameter may not be returned: the
+// caller may have lent a temporary that does not outlive the use of the
+// result, so the returned reference could dangle. Only `own` / `Shared`
+// may escape. (Second-class references — no region inference needed.)
+class Box {
+    n: i32,
+    constructor(v: i32) { this.n = v; }
+}
+
+fn leak(b : Box) : Box {
+    return b;   // E0513: the borrow `b` escapes its owner
+}
+
+fn main() : i32 {
+    let x = new Box(5);
+    return leak(x).n;
+}
