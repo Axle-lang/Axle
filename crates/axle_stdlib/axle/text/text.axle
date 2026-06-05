@@ -80,6 +80,14 @@ fn bufferAddr(buf : i8[]) : i64 {
 native fn __stringByteAt(s : string, i : i64) : i32;
 
 /**
+ * Byte length of `s` in O(1) — reads the length header every Axle string
+ * carries, not a `strlen` scan. The byte-count primitive for hot paths.
+ *
+ * @param s    string whose byte length is read
+ */
+native fn strByteLen(s : string) : i64;
+
+/**
  * Runtime helper backing `a + b` when either operand is a string. The
  * result is a fresh owned `string`; the operands are left untouched.
  *
@@ -924,7 +932,7 @@ class StringBuilder {
      * @param s    string whose bytes are appended
      */
     fn append(s : string) : StringBuilder {
-        let srcLen : i64 = strlen(s);
+        let srcLen : i64 = strByteLen(s);   // O(1) header read, not a strlen scan
         if (srcLen <= 0) { return this; }
 
         this._reserve(srcLen);
