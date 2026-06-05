@@ -17,6 +17,7 @@
  * True iff the argv contains `--name` or `-name` as a separate
  * token (not as the prefix of a `--name=value` form — for that,
  * use `argParseOption`).
+ * @param name   flag name, written without the leading dashes
  */
 native fn argParseFlag(name : string) : boolean;
 
@@ -26,6 +27,7 @@ native fn argParseFlag(name : string) : boolean;
  * Lookup `--name <value>` or `--name=value`. Returns the value
  * if found, `""` otherwise. Caller distinguishes "missing" from
  * "set to empty" via `argHasOption`.
+ * @param name   option name, written without the leading dashes
  */
 native fn argParseOption(name : string) : string;
 
@@ -33,6 +35,7 @@ native fn argParseOption(name : string) : string;
  * True iff the option `--name` is present (in either the
  * `--name value` or `--name=value` form), disambiguating a value
  * of `""` from an absent option.
+ * @param name   option name, written without the leading dashes
  */
 native fn argHasOption(name : string) : boolean;
 

@@ -18,6 +18,11 @@ interface Runnable {
     run() : void;
 }
 
+/**
+ * An OS-level thread of execution that runs a `Runnable`. Named at
+ * construction; `start()` schedules it and `join()` blocks until it
+ * terminates. Handle-backed by a runtime registry id.
+ */
 class Thread {
     handle : i64,
 
@@ -25,6 +30,7 @@ class Thread {
      * Threads are named at construction; the name flows into the
      * OS-level thread once `start()` wires the Runnable callback
      * ABI (deferred — see module-level comment in `native/`).
+     * @param name  identifier reported by `getName()` and on the OS thread.
      */
     constructor(name : string) {
         this.handle = 0;
@@ -38,18 +44,37 @@ class Thread {
      */
     native fn start() : void throws UnsupportedOperationException;
 
+    /**
+     * Block the calling thread until this thread finishes.
+     * @throws InterruptedException if the waiting thread is interrupted.
+     */
     native fn join() : void throws InterruptedException;
 
+    /**
+     * Block until this thread finishes or the deadline elapses,
+     * whichever comes first.
+     * @param millis  maximum time to wait, in milliseconds.
+     * @throws InterruptedException if the waiting thread is interrupted.
+     */
     native fn joinWithTimeout(millis : i64) : void throws InterruptedException;
 
+    /** The thread's name, as given at construction. */
     native fn getName() : string;
 
+    /** `true` while the thread has started and not yet terminated. */
     native fn isAlive() : boolean;
 
+    /** The thread's runtime-assigned numeric identifier. */
     native fn getId() : i64;
 
+    /** `true` if the thread is a daemon (does not keep the process alive). */
     native fn isDaemon() : boolean;
 
+    /**
+     * Mark the thread as a daemon or non-daemon. Daemon threads do
+     * not keep the process alive once all non-daemon threads exit.
+     * @param daemon  `true` to make it a daemon, `false` to keep it user-level.
+     */
     native fn setDaemon(daemon : boolean) : void;
 }
 
@@ -62,12 +87,19 @@ class Thread {
 class ReentrantLock {
     handle : i64,
 
+    /** Acquire the lock, blocking until it is available. */
     native fn lock() : void;
 
+    /**
+     * Try to acquire the lock without blocking.
+     * @return `true` if the lock was acquired, `false` if held elsewhere.
+     */
     native fn tryLock() : boolean;
 
+    /** Release one acquisition; must be balanced with `lock` / `tryLock`. */
     native fn unlock() : void;
 
+    /** `true` if the lock is currently held by any thread. */
     native fn isLocked() : boolean;
 }
 
@@ -76,9 +108,24 @@ class ReentrantLock {
  * `waitFor` until another signals the condition.
  */
 interface Condition {
+    /**
+     * Atomically release the lock and block until signalled, then
+     * re-acquire the lock before returning.
+     * @throws InterruptedException if the waiting thread is interrupted.
+     */
     waitFor() : void throws InterruptedException;
+
+    /**
+     * Like `waitFor`, but also returns once the deadline elapses.
+     * @param millis  maximum time to wait, in milliseconds.
+     * @throws InterruptedException if the waiting thread is interrupted.
+     */
     waitForMillis(millis : i64) : void throws InterruptedException;
+
+    /** Wake one thread waiting on this condition. */
     signal() : void;
+
+    /** Wake all threads waiting on this condition. */
     signalAll() : void;
 }
 
@@ -89,10 +136,32 @@ interface Condition {
  * block; `trySend` / `tryReceive` are the non-blocking variants.
  */
 interface Channel extends Closeable {
+    /**
+     * Enqueue a value, blocking if the channel is bounded and full.
+     * @throws InterruptedException if the waiting thread is interrupted.
+     */
     send(value : i32) : void throws InterruptedException;
+
+    /**
+     * Dequeue the next value, blocking until one is available.
+     * @throws InterruptedException if the waiting thread is interrupted.
+     */
     receive() : i32 throws InterruptedException;
+
+    /**
+     * Non-blocking enqueue.
+     * @return `true` if the value was accepted, `false` if the channel
+     *         is full or closed.
+     */
     trySend(value : i32) : boolean;
+
+    /**
+     * Non-blocking dequeue; returns immediately whether or not a value
+     * is ready.
+     */
     tryReceive() : i32;
+
+    /** Close the channel; subsequent sends fail and pending receives drain. */
     close() : void throws IOException;
 }
 
@@ -103,14 +172,29 @@ interface Channel extends Closeable {
 class UnboundedChannel implements Channel {
     handle : i64,
 
+    /**
+     * Enqueue a value; never blocks on capacity (the queue is unbounded).
+     * @param value  the `i32` payload to enqueue.
+     */
     native fn send(value : i32) : void throws InterruptedException;
 
+    /**
+     * Dequeue the next value, blocking until one is available.
+     * @throws InterruptedException if the waiting thread is interrupted.
+     */
     native fn receive() : i32 throws InterruptedException;
 
+    /**
+     * Non-blocking enqueue.
+     * @param value  the `i32` payload to enqueue.
+     * @return `true` unless the channel is closed.
+     */
     native fn trySend(value : i32) : boolean;
 
+    /** Non-blocking dequeue; returns immediately whether or not a value is ready. */
     native fn tryReceive() : i32;
 
+    /** Close the channel; subsequent sends fail and pending receives drain. */
     native fn close() : void throws IOException;
 }
 
@@ -121,18 +205,38 @@ class UnboundedChannel implements Channel {
 class BoundedChannel implements Channel {
     handle : i64,
 
+    /**
+     * @param capacity  maximum number of buffered values before `send`
+     *                  blocks the producer.
+     */
     constructor(capacity : i32) {
         this.handle = 0;
     }
 
+    /**
+     * Enqueue a value, blocking while the queue is full (back-pressure).
+     * @param value  the `i32` payload to enqueue.
+     * @throws InterruptedException if the waiting thread is interrupted.
+     */
     native fn send(value : i32) : void throws InterruptedException;
 
+    /**
+     * Dequeue the next value, blocking until one is available.
+     * @throws InterruptedException if the waiting thread is interrupted.
+     */
     native fn receive() : i32 throws InterruptedException;
 
+    /**
+     * Non-blocking enqueue.
+     * @param value  the `i32` payload to enqueue.
+     * @return `true` if buffered, `false` if the queue is full or closed.
+     */
     native fn trySend(value : i32) : boolean;
 
+    /** Non-blocking dequeue; returns immediately whether or not a value is ready. */
     native fn tryReceive() : i32;
 
+    /** Close the channel; subsequent sends fail and pending receives drain. */
     native fn close() : void throws IOException;
 }
 
@@ -143,6 +247,11 @@ class BoundedChannel implements Channel {
  * policy decided by the implementation.
  */
 interface Executor {
+    /**
+     * Submit a `Runnable` to be run under the executor's threading policy.
+     * @throws UnsupportedOperationException if the implementation cannot
+     *         route the Runnable callback.
+     */
     execute(task : Runnable) : void throws UnsupportedOperationException;
 }
 
@@ -153,6 +262,10 @@ interface Executor {
 class ThreadPoolExecutor implements Executor {
     handle : i64,
 
+    /**
+     * @param core  number of always-on worker threads.
+     * @param max   upper bound on worker threads under load.
+     */
     constructor(core : i32, max : i32) {
         this.handle = 0;
     }
@@ -162,9 +275,11 @@ class ThreadPoolExecutor implements Executor {
      * Rust trampoline) is not implemented — `execute` raises
      * `UnsupportedOperationException`. Use the built-in `spawn fn()`
      * for real OS threads.
+     * @param task  the unit of work to run on a pool worker thread.
      */
     native fn execute(task : Runnable) : void throws UnsupportedOperationException;
 
+    /** Stop accepting new tasks; already-queued work still runs to completion. */
     native fn shutdown() : void;
 
     /**
@@ -177,6 +292,7 @@ class ThreadPoolExecutor implements Executor {
      * Bounded wait. Returns `true` if the pool drained within
      * the deadline, `false` if the timeout expired first (the
      * pool may still finish later, just not synchronously).
+     * @param millis  maximum time to wait for drain, in milliseconds.
      */
     native fn waitForTerminationWithTimeout(millis : i64) : boolean throws InterruptedException;
 }
@@ -188,44 +304,82 @@ class ThreadPoolExecutor implements Executor {
  * add. A reader and a writer on different threads observe a single
  * indivisible transition.
  */
-class AtomicInteger {
+class AtomicI32 {
     handle : i64,
 
+    /** @param initial  starting value of the counter. */
     constructor(initial : i32) {
         this.handle = 0;
     }
 
+    /** Atomically read the current value. */
     native fn get() : i32;
 
+    /**
+     * Atomically store `newValue`.
+     * @param newValue  the i32 value to publish to all threads.
+     */
     native fn set(newValue : i32) : void;
 
+    /**
+     * Atomically add one.
+     * @return the value after the increment.
+     */
     native fn increment() : i32;
 
+    /**
+     * Atomically subtract one.
+     * @return the value after the decrement.
+     */
     native fn decrement() : i32;
 
+    /**
+     * Atomically add `delta`.
+     * @param delta  signed amount to add (negative to subtract).
+     * @return the value after the addition.
+     */
     native fn addAndGet(delta : i32) : i32;
 }
 
 /**
- * 64-bit atomic counter. Same shape as `AtomicInteger`; different
+ * 64-bit atomic counter. Same shape as `AtomicI32`; different
  * width. `set` plus `incrementAndGet` cover the monotonic-counter
  * use case; compare-and-swap / exchange variants are not exposed.
  */
-class AtomicLong {
+class AtomicI64 {
     handle : i64,
 
+    /** @param initial  starting value of the counter. */
     constructor(initial : i64) {
         this.handle = 0;
     }
 
+    /** Atomically read the current value. */
     native fn get() : i64;
 
+    /**
+     * Atomically store `newValue`.
+     * @param newValue  the i64 value to publish to all threads.
+     */
     native fn set(newValue : i64) : void;
 
+    /**
+     * Atomically add one.
+     * @return the value after the increment.
+     */
     native fn incrementAndGet() : i64;
 
+    /**
+     * Atomically subtract one.
+     * @return the value after the decrement.
+     */
     native fn decrementAndGet() : i64;
 
+    /**
+     * Atomically add `delta`.
+     * @param delta  signed amount to add (negative to subtract).
+     * @return the value after the addition.
+     */
     native fn addAndGet(delta : i64) : i64;
 }
 
@@ -237,14 +391,28 @@ class AtomicLong {
 class AtomicBoolean {
     handle : i64,
 
+    /** @param initial  starting value of the flag. */
     constructor(initial : boolean) {
         this.handle = 0;
     }
 
+    /** Atomically read the current value. */
     native fn get() : boolean;
 
+    /**
+     * Atomically store `newValue`.
+     * @param newValue  the boolean flag value to publish to all threads.
+     */
     native fn set(newValue : boolean) : void;
 
+    /**
+     * Atomically set the value to `update` only if it currently equals
+     * `expected` (compare-and-swap).
+     * @param expected  value the flag must currently hold for the swap to occur.
+     * @param update    value to store when the witnessed value matches `expected`.
+     * @return `true` if the swap happened, `false` if the witnessed value
+     *         differed from `expected`.
+     */
     native fn compareAndSet(expected : boolean, update : boolean) : boolean;
 }
 
@@ -258,20 +426,31 @@ class AtomicBoolean {
 class CountDownLatch {
     handle : i64,
 
+    /** @param count  number of `countDown()` calls before the latch opens. */
     constructor(count : i32) {
         this.handle = 0;
     }
 
+    /** Decrement the count by one; releases waiters once it reaches zero. */
     native fn countDown() : void;
 
     /**
-     * `await` is reserved by the async/await sugar; the latch
-     * primitive uses `waitFor` (matches `Condition.waitFor`).
+     * Block until the count reaches zero. `await` is reserved by the
+     * async/await sugar; the latch primitive uses `waitFor` (matches
+     * `Condition.waitFor`).
+     * @throws InterruptedException if the waiting thread is interrupted.
      */
     native fn waitFor() : void throws InterruptedException;
 
+    /**
+     * Block until the count reaches zero or the deadline elapses.
+     * @param millis  maximum time to wait, in milliseconds.
+     * @return `true` if the count reached zero, `false` if it timed out.
+     * @throws InterruptedException if the waiting thread is interrupted.
+     */
     native fn waitForWithTimeout(millis : i64) : boolean throws InterruptedException;
 
+    /** The current remaining count. */
     native fn getCount() : i32;
 }
 
@@ -284,11 +463,28 @@ class CountDownLatch {
 class ReadWriteLock {
     handle : i64,
 
+    /** Acquire a shared read lock, blocking while a writer holds it. */
     native fn readLock() : void;
+
+    /** Release one shared read acquisition. */
     native fn readUnlock() : void;
+
+    /** Acquire the exclusive write lock, blocking until no reader or writer holds it. */
     native fn writeLock() : void;
+
+    /** Release the exclusive write lock. */
     native fn writeUnlock() : void;
+
+    /**
+     * Try to acquire a shared read lock without blocking.
+     * @return `true` if acquired, `false` if a writer holds the lock.
+     */
     native fn tryReadLock() : boolean;
+
+    /**
+     * Try to acquire the exclusive write lock without blocking.
+     * @return `true` if acquired, `false` if any reader or writer holds it.
+     */
     native fn tryWriteLock() : boolean;
 }
 
@@ -299,15 +495,26 @@ class ReadWriteLock {
 class Semaphore {
     handle : i64,
 
+    /** @param permits  initial number of permits in the pool. */
     constructor(permits : i32) {
         this.handle = 0;
     }
 
+    /**
+     * Take one permit, blocking until one becomes available.
+     * @throws InterruptedException if the waiting thread is interrupted.
+     */
     native fn acquire() : void throws InterruptedException;
 
+    /**
+     * Try to take one permit without blocking.
+     * @return `true` if a permit was taken, `false` if none were available.
+     */
     native fn tryAcquire() : boolean;
 
+    /** Return one permit to the pool, potentially unblocking a waiter. */
     native fn release() : void;
 
+    /** The number of permits currently available (a snapshot). */
     native fn availablePermits() : i32;
 }

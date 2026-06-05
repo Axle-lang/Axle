@@ -22,13 +22,15 @@
 use std::ffi::libc::cstr::strlen;   // byte length of a `string`
 use std::core::bytes::{findByte, rfindByte, findFirstOf3, utf8Valid};
 use std::core::ascii::{isAlphanumeric, hexUpper, hexVal};
-use std::text::stringFromBytes;
+use std::text::{bytesToString, bufferAddr};
 use std::lang::ParseException;
 
 // ─── URL-specific byte predicates ─────────────────────────────
 
 /**
  * RFC 3986 unreserved byte: `A-Za-z0-9` plus `- _ . ~`.
+ *
+ * @param byte    candidate byte (ASCII code point) to classify
  */
 fn __isUnreserved(byte : i32) : boolean {
     const MINUS_CHAR  : i32 = 45;   // '-'
@@ -41,6 +43,8 @@ fn __isUnreserved(byte : i32) : boolean {
 
 /**
  * Byte allowed in a URL scheme: `A-Za-z0-9` plus `+ - .`.
+ *
+ * @param byte    candidate byte (ASCII code point) to classify
  */
 fn __isSchemeByte(byte : i32) : boolean {
     const PLUS_CHAR  : i32 = 43;   // '+'
@@ -51,6 +55,10 @@ fn __isSchemeByte(byte : i32) : boolean {
 
 /**
  * Materialise the bytes of `[start, end)` as an owned `string`.
+ *
+ * @param s       source string
+ * @param start   inclusive start byte offset into `s`, `0`-based
+ * @param end     exclusive end byte offset into `s`
  */
 fn __substr(s : string, start : i64, end : i64) : string {
     let len : i64 = end - start;
@@ -62,7 +70,7 @@ fn __substr(s : string, start : i64, end : i64) : string {
         buffer[i] = (s.byteAt(start + i) & 0xFF) as i8;
     }
 
-    let result : string = stringFromBytes(buffer as ptr, len);
+    let result : string = bytesToString(buffer, len);
     return result;
 }
 
@@ -72,6 +80,9 @@ fn __substr(s : string, start : i64, end : i64) : string {
  * Percent-encode `s`. Unreserved bytes pass through; when
  * `plusForSpace` is set a space becomes `+`; every other byte becomes
  * `%HH` with uppercase hex.
+ *
+ * @param s             text whose raw bytes are percent-encoded
+ * @param plusForSpace  encode a space as `+` instead of `%20`
  */
 fn __pctEncode(s : string, plusForSpace : boolean) : string {
     const PERCENT_CHAR : i32 = 37;   // '%'
@@ -101,7 +112,7 @@ fn __pctEncode(s : string, plusForSpace : boolean) : string {
         }
     }
 
-    let result : string = stringFromBytes(buffer as ptr, outLen);
+    let result : string = bytesToString(buffer, outLen);
     return result;
 }
 
@@ -110,6 +121,9 @@ fn __pctEncode(s : string, plusForSpace : boolean) : string {
  * set `+` becomes a space; other bytes pass through. Raises
  * `ParseException` on a truncated escape, a non-hex digit, or a
  * non-UTF-8 result.
+ *
+ * @param s            percent-encoded text to decode
+ * @param plusIsSpace  decode `+` back to a space
  */
 fn __pctDecode(s : string, plusIsSpace : boolean) : string throws ParseException {
     const PERCENT_CHAR : i32 = 37;   // '%'
@@ -122,7 +136,7 @@ fn __pctDecode(s : string, plusIsSpace : boolean) : string throws ParseException
     // Decoding only ever shrinks (or copies), so the input length is a
     // sufficient bound.
     let bufferStore : i8[] = malloc<i8>(srcLen);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i64 = bufferAddr(bufferStore);
 
     let outLen : i64 = 0;
     let pos : i64 = 0;
@@ -157,16 +171,41 @@ fn __pctDecode(s : string, plusIsSpace : boolean) : string throws ParseException
         throw ParseException("urlDecode: invalid UTF-8");
     }
 
-    let result : string = stringFromBytes(buffer as ptr, outLen);
+    let result : string = bytesToString(bufferStore, outLen);
     return result;
 }
 
+/**
+ * Percent-encode `s` per RFC 3986: the unreserved set `A-Za-z0-9-._~`
+ * passes through, every other byte becomes `%HH` with uppercase hex.
+ *
+ * @param s    text to percent-encode
+ */
 fn urlEncode(s : string) : string { return __pctEncode(s, false); }
 
+/**
+ * Inverse of [`urlEncode`]. Raises `ParseException` on a truncated
+ * escape, a non-hex digit, or a non-UTF-8 result.
+ *
+ * @param s    percent-encoded text to decode
+ */
 fn urlDecode(s : string) : string throws ParseException { return __pctDecode(s, false); }
 
+/**
+ * Like [`urlEncode`] but in `application/x-www-form-urlencoded` form:
+ * a space becomes `+` instead of `%20`.
+ *
+ * @param s    text to form-encode
+ */
 fn urlEncodeForm(s : string) : string { return __pctEncode(s, true); }
 
+/**
+ * Inverse of [`urlEncodeForm`]: `+` decodes back to a space, `%HH` to
+ * its byte. Raises `ParseException` on a malformed escape or non-UTF-8
+ * result.
+ *
+ * @param s    form-encoded text to decode
+ */
 fn urlDecodeForm(s : string) : string throws ParseException { return __pctDecode(s, true); }
 
 // ─── Component extraction ─────────────────────────────────────
@@ -175,6 +214,9 @@ fn urlDecodeForm(s : string) : string throws ParseException { return __pctDecode
  * Index of the `:` ending a scheme-shaped prefix, or -1 when the URL
  * has no scheme (empty prefix, or a non-scheme byte before the first
  * `:`).
+ *
+ * @param url      URL text to inspect
+ * @param srcLen   byte length of `url`
  */
 fn __schemeColon(url : string, srcLen : i64) : i64 {
     const COLON_CHAR : i32 = 58;   // ':'
@@ -189,6 +231,9 @@ fn __schemeColon(url : string, srcLen : i64) : i64 {
 
 /**
  * Byte offset just after the scheme (0 when there is none).
+ *
+ * @param url      URL text to inspect
+ * @param srcLen   byte length of `url`
  */
 fn __afterScheme(url : string, srcLen : i64) : i64 {
     let colon : i64 = __schemeColon(url, srcLen);
@@ -198,6 +243,10 @@ fn __afterScheme(url : string, srcLen : i64) : i64 {
 
 /**
  * `true` when an authority (`//...`) begins at `from`.
+ *
+ * @param url      URL text to inspect
+ * @param srcLen   byte length of `url`
+ * @param from     byte offset at which to test for `//`
  */
 fn __hasAuthority(url : string, srcLen : i64, from : i64) : boolean {
     const SLASH_CHAR : i32 = 47;   // '/'
@@ -209,6 +258,10 @@ fn __hasAuthority(url : string, srcLen : i64, from : i64) : boolean {
 /**
  * End of the authority region that starts at `authStart`: the next
  * `/`, `?`, or `#`, or the URL end.
+ *
+ * @param url        URL text to inspect
+ * @param srcLen     byte length of `url`
+ * @param authStart  byte offset where the authority region begins
  */
 fn __authorityEnd(url : string, srcLen : i64, authStart : i64) : i64 {
     const SLASH_CHAR    : i32 = 47;   // '/'
@@ -221,6 +274,10 @@ fn __authorityEnd(url : string, srcLen : i64, authStart : i64) : i64 {
  * Parse `[start, end)` as a decimal i32 (optional leading sign), or -1
  * when empty, non-numeric, or out of the i32 range — matching the
  * native port parse with its -1 fallback.
+ *
+ * @param s       source string
+ * @param start   inclusive start byte offset of the decimal digits
+ * @param end     exclusive end byte offset of the decimal digits
  */
 fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
     const MINUS_CHAR    : i32 = 45;            // '-'
@@ -256,6 +313,8 @@ fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
 
 /**
  * Scheme, e.g. `"https"` (or "" when absent).
+ *
+ * @param url    URL to decompose
  */
 fn urlScheme(url : string) : string {
     let srcLen : i64 = strlen(url);
@@ -267,6 +326,8 @@ fn urlScheme(url : string) : string {
 /**
  * Host, e.g. `"example.com"` — userinfo and port stripped (or "" when
  * there is no authority).
+ *
+ * @param url    URL to decompose
  */
 fn urlHost(url : string) : string {
     const AT_CHAR    : i32 = 64;   // '@'
@@ -292,6 +353,8 @@ fn urlHost(url : string) : string {
 
 /**
  * Port number, or -1 when absent / unparseable.
+ *
+ * @param url    URL to decompose
  */
 fn urlPort(url : string) : i32 {
     const AT_CHAR    : i32 = 64;   // '@'
@@ -315,6 +378,8 @@ fn urlPort(url : string) : i32 {
 
 /**
  * Path, e.g. `"/api/v1"` (or "" when absent).
+ *
+ * @param url    URL to decompose
  */
 fn urlPath(url : string) : string {
     const QUESTION_CHAR : i32 = 63;   // '?'
@@ -334,6 +399,8 @@ fn urlPath(url : string) : string {
 
 /**
  * Query string between `?` and `#` (or end), e.g. `"k=v&x=y"`.
+ *
+ * @param url    URL to decompose
  */
 fn urlQuery(url : string) : string {
     const QUESTION_CHAR : i32 = 63;   // '?'
@@ -352,6 +419,8 @@ fn urlQuery(url : string) : string {
 
 /**
  * Fragment after `#`, e.g. `"section"` (or "" when absent).
+ *
+ * @param url    URL to decompose
  */
 fn urlFragment(url : string) : string {
     const HASH_CHAR : i32 = 35;   // '#'

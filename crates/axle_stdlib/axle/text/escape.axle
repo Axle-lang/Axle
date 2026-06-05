@@ -21,13 +21,18 @@
 
 use std::ffi::libc::cstr::strlen;   // byte length of a `string`
 use std::core::bytes::{putStr, putUtf8, bytesMatchAt, findByte};
-use std::text::stringFromBytes;     // owned `string` from a raw byte buffer
+use std::text::{bytesToString, bufferAddr};   // safe string-from-bytes bridges
 
 // ─── Entity-decoding helpers (htmlUnescape) ───────────────────
 
 /**
  * `true` if the `len` bytes of `s` starting at `start` equal the bytes
  * of the ASCII literal `lit`.
+ *
+ * @param s       string holding the candidate entity-name bytes
+ * @param start   byte offset where the candidate range begins
+ * @param len     length of the candidate range to match
+ * @param lit     ASCII entity name to compare against (e.g. "amp")
  */
 fn __rangeEquals(s : string, start : i64, len : i64, lit : string) : boolean {
     return len == strlen(lit) && bytesMatchAt(s, lit, len, start);
@@ -40,6 +45,10 @@ fn __rangeEquals(s : string, start : i64, len : i64, lit : string) : boolean {
  * body is empty, holds a non-digit, or yields a value that is not a
  * valid scalar (a UTF-16 surrogate or above U+10FFFF) — the caller
  * then emits the reference verbatim, matching the native behaviour.
+ *
+ * @param s       string holding the numeric-reference body
+ * @param start   byte offset of the first digit (after `&#`)
+ * @param len     number of body bytes (the digits, plus a leading x/X)
  */
 fn __numericEntity(s : string, start : i64, len : i64) : i64 {
     const LOWER_X_CHAR  : i32 = 120;       // 'x'
@@ -96,6 +105,8 @@ fn __numericEntity(s : string, start : i64, len : i64) : i64 {
  * Escape body content / double-quoted attributes: `&` → `&amp;`,
  * `<` → `&lt;`, `>` → `&gt;`, `"` → `&quot;`, `'` → `&#39;`. Every
  * other byte is copied unchanged.
+ *
+ * @param s   untrusted text to escape for an HTML body / attribute
  */
 fn htmlEscape(s : string) : string {
     const AMPERSAND_CHAR : i32 = 38;     // '&'
@@ -109,7 +120,7 @@ fn htmlEscape(s : string) : string {
 
     // Worst case is `"` → `&quot;` (6 bytes per input byte).
     let bufferStore : i8[] = malloc<i8>(srcLen * 6);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i64 = bufferAddr(bufferStore);
 
     let outLen : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
@@ -125,13 +136,15 @@ fn htmlEscape(s : string) : string {
         }
     }
 
-    let result : string = stringFromBytes(bufferStore as ptr, outLen);
+    let result : string = bytesToString(bufferStore, outLen);
     return result;
 }
 
 /**
  * Looser attribute escaping. Escaping both quote styles is the safe
  * default, so this is the same transform as [`htmlEscape`].
+ *
+ * @param s   untrusted text to escape for an HTML attribute value
  */
 fn htmlAttrEscape(s : string) : string {
     return htmlEscape(s);
@@ -142,6 +155,8 @@ fn htmlAttrEscape(s : string) : string {
  * (`&amp;` / `&lt;` / `&gt;` / `&quot;` / `&apos;`) and numeric
  * references (`&#NN;` decimal, `&#xHH;` hex). An unterminated or
  * unrecognised reference is copied through verbatim.
+ *
+ * @param s   HTML-escaped text whose entity references to decode
  */
 fn htmlUnescape(s : string) : string {
     const AMPERSAND_CHAR : i32 = 38;     // '&'
@@ -158,7 +173,7 @@ fn htmlUnescape(s : string) : string {
     // Every reference decodes to no more bytes than it occupies, so
     // the input length is a sufficient upper bound.
     let bufferStore : i8[] = malloc<i8>(srcLen);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i64 = bufferAddr(bufferStore);
 
     let outLen : i64 = 0;
     let pos : i64 = 0;
@@ -228,7 +243,7 @@ fn htmlUnescape(s : string) : string {
         }
     }
 
-    let result : string = stringFromBytes(bufferStore as ptr, outLen);
+    let result : string = bytesToString(bufferStore, outLen);
     return result;
 }
 
@@ -237,6 +252,8 @@ fn htmlUnescape(s : string) : string {
 /**
  * POSIX shell quoting: wrap in single quotes and rewrite each inner
  * `'` as `'\''` (close-quote, escaped quote, reopen-quote).
+ *
+ * @param s   argument to quote safely for a POSIX shell
  */
 fn shellQuotePosix(s : string) : string {
     const SINGLE_QUOTE_CHAR : i32 = 39;   // '\''
@@ -246,7 +263,7 @@ fn shellQuotePosix(s : string) : string {
     // Worst case is every byte being `'` → `'\''` (4 bytes), plus the
     // two wrapping quotes.
     let bufferStore : i8[] = malloc<i8>(srcLen * 4 + 2);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i64 = bufferAddr(bufferStore);
 
     let outLen : i64 = 0;
     bufferStore[outLen] = (SINGLE_QUOTE_CHAR) as i8;
@@ -263,7 +280,7 @@ fn shellQuotePosix(s : string) : string {
     bufferStore[outLen] = (SINGLE_QUOTE_CHAR) as i8;
     outLen = outLen + 1;   // closing '
 
-    let result : string = stringFromBytes(bufferStore as ptr, outLen);
+    let result : string = bytesToString(bufferStore, outLen);
     return result;
 }
 
@@ -271,6 +288,8 @@ fn shellQuotePosix(s : string) : string {
  * `cmd.exe` quoting: wrap in double quotes and double each inner `"`.
  * The conservative form (no special handling of `\`-runs) — enough for
  * the common case of arguments without embedded backslash sequences.
+ *
+ * @param s   argument to quote for `cmd.exe`
  */
 fn shellQuoteWindows(s : string) : string {
     const DOUBLE_QUOTE_CHAR : i32 = 34;   // '"'
@@ -280,7 +299,7 @@ fn shellQuoteWindows(s : string) : string {
     // Worst case is every byte being `"` → `""` (2 bytes), plus the two
     // wrapping quotes.
     let bufferStore : i8[] = malloc<i8>(srcLen * 2 + 2);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i64 = bufferAddr(bufferStore);
 
     let outLen : i64 = 0;
     bufferStore[outLen] = (DOUBLE_QUOTE_CHAR) as i8;
@@ -297,7 +316,7 @@ fn shellQuoteWindows(s : string) : string {
     bufferStore[outLen] = (DOUBLE_QUOTE_CHAR) as i8;
     outLen = outLen + 1;   // closing "
 
-    let result : string = stringFromBytes(bufferStore as ptr, outLen);
+    let result : string = bytesToString(bufferStore, outLen);
     return result;
 }
 
@@ -307,6 +326,8 @@ fn shellQuoteWindows(s : string) : string {
  * Escape a SQL string-literal body by doubling each `'` → `''`. This
  * escapes the literal only; it is NOT a substitute for prepared
  * statements.
+ *
+ * @param s   string-literal body whose `'` quotes to double
  */
 fn sqlEscapeLiteral(s : string) : string {
     const SINGLE_QUOTE_CHAR : i32 = 39;   // '\''
@@ -328,6 +349,6 @@ fn sqlEscapeLiteral(s : string) : string {
         }
     }
 
-    let result : string = stringFromBytes(buffer as ptr, outLen);
+    let result : string = bytesToString(buffer, outLen);
     return result;
 }

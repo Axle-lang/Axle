@@ -24,6 +24,8 @@
  * Signed-`i64` multiplication wraps modulo 2^64, so the bit pattern
  * of `h` is byte-for-byte identical to the canonical u64 FNV-1a
  * state.
+ *
+ * @param s   bytes to hash
  */
 fn fnv1aBytes(s : string) : i64 {
     // 0xcbf29ce484222325 reinterpreted as a signed i64.
@@ -46,6 +48,8 @@ fn fnv1aBytes(s : string) : i64 {
 
 /**
  * djb2 — Daniel J. Bernstein's hash. Seed 5381, multiplier 33.
+ *
+ * @param s   bytes to hash
  */
 fn djb2Bytes(s : string) : i64 {
     const DJB2_SEED : i64 = 5381;
@@ -67,6 +71,9 @@ fn djb2Bytes(s : string) : i64 {
 /**
  * Boost's hash_combine — mixes two `i64` hashes into one.
  *   h = a ^ (b + 0x9e3779b9 + (a << 6) + (a >> 2))
+ *
+ * @param a   accumulator / first hash to mix
+ * @param b   second hash to fold into `a`
  */
 fn hashCombine(a : i64, b : i64) : i64 {
     const GOLDEN_RATIO_32 : i64 = 2654435769;   // 0x9e3779b9
@@ -84,6 +91,9 @@ fn hashCombine(a : i64, b : i64) : i64 {
  * attacker, and the FNV mix is non-trivial to invert.
  *
  * Routed from `hash_key(string)` in `axle_codegen::builtins::hash`.
+ *
+ * @param s      key bytes to hash
+ * @param seed   per-process random seed XORed into the FNV basis
  */
 fn hashStringSeeded(s : string, seed : i64) : i64 {
     // 0xcbf29ce484222325 reinterpreted as a signed i64.
@@ -123,6 +133,8 @@ fn hashStringSeeded(s : string, seed : i64) : i64 {
  * with `@axle_hash_seed`) and is HashDoS-safe ; user code that
  * hand-rolls a hash table on top of this entry point must wrap it
  * with its own seed.
+ *
+ * @param s   bytes to hash deterministically (seed 0)
  */
 fn hashString(s : string) : i64 {
     return hashStringSeeded(s, 0);
@@ -132,6 +144,8 @@ fn hashString(s : string) : i64 {
  * SplitMix64 finalizer over an `i64` key (seed 0). The two
  * multiplier constants and the shift sequence are the canonical
  * SplitMix64 mix.
+ *
+ * @param v   integer key to finalize through the SplitMix64 mix
  */
 fn hashI64(v : i64) : i64 {
     const SPLITMIX_MULTIPLIER_1 : i64 = -4658895280553007687;   // 0xbf58476d1ce4e5b9

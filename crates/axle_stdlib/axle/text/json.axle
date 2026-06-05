@@ -20,13 +20,15 @@
 use std::ffi::libc::cstr::strlen;   // byte length of a `string`
 use std::core::bytes::{putByte, putStr};
 use std::core::ascii::hexLower;
-use std::text::stringFromBytes;
+use std::text::{bytesToString, stringFromBytes, bufferAddr};
 
 // ─── Validation (native) ──────────────────────────────────────
 
 /**
  * Recursive-descent yes/no validity check, allocating no output tree —
  * use it to gate untrusted input before further processing.
+ *
+ * @param text   candidate JSON document to validate
  */
 native fn jsonValidate(text : string) : boolean;
 
@@ -37,6 +39,10 @@ native fn jsonValidate(text : string) : boolean;
  * `" \ \n \r \t \b \f` get their short escapes, other control bytes
  * (`< 0x20`) become `\u00XX`, and every other byte is copied verbatim
  * (so valid UTF-8 round-trips). Returns the offset past the output.
+ *
+ * @param buffer   destination byte buffer (as a raw address)
+ * @param offset   write position within the buffer to start at
+ * @param s        source string whose bytes to JSON-escape
  */
 fn __escapeInto(buffer : i64, offset : i64, s : string) : i64 {
     const QUOTE_CHAR     : i32 = 34;   // '"'
@@ -80,6 +86,8 @@ fn __escapeInto(buffer : i64, offset : i64, s : string) : i64 {
 /**
  * String escaping (the body without surrounding quotes — useful when
  * concatenating into a larger structure).
+ *
+ * @param s   string to JSON-escape (no surrounding quotes added)
  */
 fn jsonEscapeString(s : string) : string {
     let srcLen : i64 = strlen(s);
@@ -87,15 +95,17 @@ fn jsonEscapeString(s : string) : string {
 
     // Worst case is a control byte → `\u00XX` (6 bytes).
     let bufferStore : i8[] = malloc<i8>(srcLen * 6);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i64 = bufferAddr(bufferStore);
 
     let outLen : i64 = __escapeInto(buffer, 0, s);
-    let result : string = stringFromBytes(bufferStore as ptr, outLen);
+    let result : string = bytesToString(bufferStore, outLen);
     return result;
 }
 
 /**
  * Full quoted form: `"..."` with inner escaping.
+ *
+ * @param s   string to escape and wrap in JSON double quotes
  */
 fn jsonQuoteString(s : string) : string {
     const QUOTE_CHAR : i32 = 34;   // '"'
@@ -104,7 +114,7 @@ fn jsonQuoteString(s : string) : string {
 
     // Two quote bytes plus the worst-case 6× escape expansion.
     let bufferStore : i8[] = malloc<i8>(srcLen * 6 + 2);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i64 = bufferAddr(bufferStore);
 
     let outLen : i64 = 0;
     bufferStore[outLen] = (QUOTE_CHAR) as i8;
@@ -113,7 +123,7 @@ fn jsonQuoteString(s : string) : string {
     bufferStore[outLen] = (QUOTE_CHAR) as i8;
     outLen = outLen + 1;   // closing "
 
-    let result : string = stringFromBytes(bufferStore as ptr, outLen);
+    let result : string = bytesToString(bufferStore, outLen);
     return result;
 }
 
@@ -123,6 +133,8 @@ fn jsonQuoteString(s : string) : string {
  * Decimal text of a signed 64-bit value (digits emitted
  * least-significant-first then reversed; handles the minimum value
  * without negating).
+ *
+ * @param v   signed integer to render as a JSON number
  */
 fn jsonI64ToString(v : i64) : string {
     const ZERO_CHAR  : i32 = 48;   // '0'
@@ -164,21 +176,28 @@ fn jsonI64ToString(v : i64) : string {
         hi = hi - 1;
     }
 
-    let result : string = stringFromBytes(buffer as ptr, pos);
-    return result;
+    unsafe { return stringFromBytes(buffer as ptr, pos); }
 }
 
 /**
  * Float → JSON literal. Stays native: NaN / ±∞ map to `null`, finite
  * values use the exact IEEE-754 shortest round-trip form.
+ *
+ * @param v   floating-point value to render as a JSON number
  */
 native fn jsonF64ToString(v : f64) : string;
 
+/**
+ * The JSON literal `true` or `false`.
+ *
+ * @param v   boolean to render as a JSON literal
+ */
 fn jsonBoolToString(v : boolean) : string {
     if (v) { return "true"; }
     return "false";
 }
 
+/** The JSON literal `null`. */
 fn jsonNull() : string {
     return "null";
 }

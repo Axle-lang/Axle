@@ -33,6 +33,9 @@ use std::lang::ParseException;
  * `value`. The caller masks `value` to the unsigned interpretation it
  * wants; bit `i` is read as `(value >> i) & 1`, which is correct for
  * `i < width` regardless of the shift's sign behaviour.
+ *
+ * @param value    bit pattern to render, low `width` bits significant
+ * @param width    number of low bits to render
  */
 fn __formatBinary(value : i64, width : i32) : string {
     const ZERO_CHAR : i64 = 48;   // '0'
@@ -50,12 +53,15 @@ fn __formatBinary(value : i64, width : i32) : string {
         out = out + 1;
         i = i - 1;
     }
-    return stringFromBytes(base as ptr, out);
+    unsafe { return stringFromBytes(base as ptr, out); }
 }
 
 /**
  * Lowercase hex text (no leading zeros) of the low `nibbles * 4` bits
  * of `value`.
+ *
+ * @param value    bit pattern to render, low `nibbles * 4` bits significant
+ * @param nibbles  number of 4-bit hex digits to render
  */
 fn __formatHex(value : i64, nibbles : i32) : string {
     const ZERO_CHAR    : i64 = 48;   // '0'
@@ -77,12 +83,15 @@ fn __formatHex(value : i64, nibbles : i32) : string {
         out = out + 1;
         i = i - 1;
     }
-    return stringFromBytes(base as ptr, out);
+    unsafe { return stringFromBytes(base as ptr, out); }
 }
 
 /**
  * Octal text (no leading zeros) of the low `groups * 3` bits of
  * `value`.
+ *
+ * @param value    bit pattern to render, low `groups * 3` bits significant
+ * @param groups   number of 3-bit octal digits to render
  */
 fn __formatOctal(value : i64, groups : i32) : string {
     const ZERO_CHAR : i64 = 48;   // '0'
@@ -100,7 +109,7 @@ fn __formatOctal(value : i64, groups : i32) : string {
         out = out + 1;
         i = i - 1;
     }
-    return stringFromBytes(base as ptr, out);
+    unsafe { return stringFromBytes(base as ptr, out); }
 }
 
 // ─── Radix parsing + bit reinterpret (pure Axle) ──────────────
@@ -110,6 +119,9 @@ fn __formatOctal(value : i64, groups : i32) : string {
  * optional leading `+` / `-`. Digits are `0`..`9` then `a`..`z`
  * (case-insensitive) for values 10..35. Accumulates in `i64` so an
  * `I32` caller can range-check the wide result before narrowing.
+ *
+ * @param s        text to parse, optional leading `+` / `-` then digits
+ * @param base     radix, `2`..=`36`
  */
 fn __parseRadix(s : string, base : i32) : i64 throws ParseException {
     const MINUS_CHAR    : i32 = 45;   // '-'
@@ -155,11 +167,17 @@ fn __parseRadix(s : string, base : i32) : i64 throws ParseException {
  * dedicated intrinsic. The bits live in a stack local; reading its
  * address back as `ptr<f64>` is the reinterpret. No heap, no copy —
  * the compiler owns the slot.
+ *
+ * @param bits     raw 64-bit IEEE-754 pattern to reinterpret as `f64`
  */
 fn __f64FromBits(bits : i64) : f64 {
     let slot : i64 = bits;
-    let view : ptr<f64> = (&slot) as ptr<f64>;
-    return *view;
+    // Reading the stack slot's address back as `ptr<f64>` is the raw
+    // reinterpret — the cast and the deref are confined to `unsafe`.
+    unsafe {
+        let view : ptr<f64> = (&slot) as ptr<f64>;
+        return *view;
+    }
 }
 
 // ─── I32 — i32 conversions ────────────────────────────────────
@@ -169,12 +187,21 @@ fn __f64FromBits(bits : i64) : f64 {
  * and the integer bounds, none of which touch instance state.
  */
 class I32 {
-    /** Decimal parse (base 10), trimming Unicode whitespace. */
+    /**
+     * Decimal parse (base 10), trimming Unicode whitespace.
+     *
+     * @param s    decimal text to parse
+     */
     fn parse(s : string) : i32 throws ParseException {
         return parseI32(s);
     }
 
-    /** Parse in an arbitrary `base` (2..=36); narrows after a range check. */
+    /**
+     * Parse in an arbitrary `base` (2..=36); narrows after a range check.
+     *
+     * @param s       text to parse in the given radix
+     * @param base    radix, `2`..=`36`
+     */
     fn parseBase(s : string, base : i32) : i32 throws ParseException {
         let wide : i64 = __parseRadix(s, base);
         if (wide > 2147483647 || wide < (0 - 2147483648)) {
@@ -183,22 +210,38 @@ class I32 {
         return wide as i32;
     }
 
-    /** Decimal text of `v`. */
+    /**
+     * Decimal text of `v`.
+     *
+     * @param v    `i32` to render in base 10
+     */
     fn toString(v : i32) : string {
         return i64ToString(v as i64);
     }
 
-    /** Binary text of `v`'s unsigned 32-bit interpretation (no `0b`). */
+    /**
+     * Binary text of `v`'s unsigned 32-bit interpretation (no `0b`).
+     *
+     * @param v    `i32` to render, read as unsigned 32-bit
+     */
     fn bin(v : i32) : string {
         return __formatBinary((v as i64) & 0xFFFFFFFF, 32);
     }
 
-    /** Lowercase hex text of `v`'s unsigned 32-bit interpretation. */
+    /**
+     * Lowercase hex text of `v`'s unsigned 32-bit interpretation.
+     *
+     * @param v    `i32` to render, read as unsigned 32-bit
+     */
     fn hex(v : i32) : string {
         return __formatHex((v as i64) & 0xFFFFFFFF, 8);
     }
 
-    /** Octal text of `v`'s unsigned 32-bit interpretation. */
+    /**
+     * Octal text of `v`'s unsigned 32-bit interpretation.
+     *
+     * @param v    `i32` to render, read as unsigned 32-bit
+     */
     fn oct(v : i32) : string {
         return __formatOctal((v as i64) & 0xFFFFFFFF, 11);
     }
@@ -221,27 +264,48 @@ class I32 {
  * [`I32`], with the same parse / format / bounds surface.
  */
 class I64 {
-    /** Decimal parse (base 10), trimming Unicode whitespace. */
+    /**
+     * Decimal parse (base 10), trimming Unicode whitespace.
+     *
+     * @param s    decimal text to parse
+     */
     fn parse(s : string) : i64 throws ParseException {
         return parseI64(s);
     }
 
-    /** Parse in an arbitrary `base` (2..=36). */
+    /**
+     * Parse in an arbitrary `base` (2..=36).
+     *
+     * @param s       text to parse in the given radix
+     * @param base    radix, `2`..=`36`
+     */
     fn parseBase(s : string, base : i32) : i64 throws ParseException {
         return __parseRadix(s, base);
     }
 
-    /** Decimal text of `v`. */
+    /**
+     * Decimal text of `v`.
+     *
+     * @param v    `i64` to render in base 10
+     */
     fn toString(v : i64) : string {
         return i64ToString(v);
     }
 
-    /** Binary text of `v`'s unsigned 64-bit interpretation (no `0b`). */
+    /**
+     * Binary text of `v`'s unsigned 64-bit interpretation (no `0b`).
+     *
+     * @param v    `i64` to render, read as unsigned 64-bit
+     */
     fn bin(v : i64) : string {
         return __formatBinary(v, 64);
     }
 
-    /** Lowercase hex text of `v`'s unsigned 64-bit interpretation. */
+    /**
+     * Lowercase hex text of `v`'s unsigned 64-bit interpretation.
+     *
+     * @param v    `i64` to render, read as unsigned 64-bit
+     */
     fn hex(v : i64) : string {
         return __formatHex(v, 16);
     }
@@ -266,18 +330,28 @@ class I64 {
  * materialised from their exact bit patterns.
  */
 class F64 {
-    /** IEEE-754 parse, trimming Unicode whitespace. */
+    /**
+     * IEEE-754 parse, trimming Unicode whitespace.
+     *
+     * @param s    floating-point text to parse
+     */
     fn parse(s : string) : f64 throws ParseException {
         return parseF64(s);
     }
 
-    /** Shortest round-trip IEEE-754 text of `v`. */
+    /**
+     * Shortest round-trip IEEE-754 text of `v`.
+     *
+     * @param v    `f64` to render
+     */
     fn toString(v : f64) : string {
         return f64ToString(v);
     }
 
     /**
      * `true` when `v` is NaN — the one value not equal to itself.
+     *
+     * @param v    `f64` to classify
      */
     fn isNaN(v : f64) : boolean {
         return v != v;
@@ -285,6 +359,8 @@ class F64 {
 
     /**
      * `true` for ±infinity: not NaN, yet `v - v` is NaN (≠ 0).
+     *
+     * @param v    `f64` to classify
      */
     fn isInfinite(v : f64) : boolean {
         if (v != v) { return false; }   // exclude NaN
@@ -293,6 +369,8 @@ class F64 {
 
     /**
      * `true` for a finite value: not NaN and `v - v` is exactly 0.
+     *
+     * @param v    `f64` to classify
      */
     fn isFinite(v : f64) : boolean {
         if (v != v) { return false; }   // NaN is not finite
@@ -335,12 +413,20 @@ class F64 {
  * Static-utility facade for `boolean`: text parsing and rendering.
  */
 class Bool {
-    /** Parse `"true"` / `"false"` (case-insensitive), trimming whitespace. */
+    /**
+     * Parse `"true"` / `"false"` (case-insensitive), trimming whitespace.
+     *
+     * @param s    boolean text to parse
+     */
     fn parse(s : string) : boolean throws ParseException {
         return parseBool(s);
     }
 
-    /** `"true"` / `"false"` rendering of `v`. */
+    /**
+     * `"true"` / `"false"` rendering of `v`.
+     *
+     * @param v    boolean to render
+     */
     fn toString(v : boolean) : string {
         if (v) { return "true"; }
         return "false";

@@ -15,25 +15,79 @@
  * Reference: https://en.cppreference.com/w/c/io
  */
 
+/**
+ * Open `path` with the libc `fopen` mode string ("rb"/"wb"/"ab"/"r+b"…)
+ * and return its `FILE*` stream, or `NULL` on failure.
+ * @param mode  prefer binary ("rb"/"wb"/"ab") for byte-exact I/O.
+ */
 @link_name("fopen")  native fn fopen(path : string, mode : string) : ptr;
+/**
+ * Flush and close the `FILE*` `stream`. Returns `0` on success, `EOF` on error.
+ */
 @link_name("fclose") native fn fclose(stream : ptr) : i32;
+/**
+ * Flush buffered writes of `stream` to the OS. Returns `0` on success, `EOF` on error.
+ */
 @link_name("fflush") native fn fflush(stream : ptr) : i32;
+/**
+ * Read up to `count` items of `size` bytes each from `stream` into `buf`.
+ * @return number of complete items read (`< count` at EOF or on error).
+ */
 @link_name("fread")  native fn fread(buf : ptr, size : i64, count : i64, stream : ptr) : i64;
+/**
+ * Write `count` items of `size` bytes each from `buf` to `stream`.
+ * @return number of complete items written (`< count` on error).
+ */
 @link_name("fwrite") native fn fwrite(buf : ptr, size : i64, count : i64, stream : ptr) : i64;
+/**
+ * Write the `string` `s` (without its terminating NUL) to `stream`.
+ * @return non-negative on success, `EOF` on error.
+ */
 @link_name("fputs")  native fn fputs(s : string, stream : ptr) : i32;
+/**
+ * Read one byte from `stream` as an unsigned value widened to `i32`.
+ * @return the byte read, or `EOF` at end of stream / on error.
+ */
 @link_name("fgetc")  native fn fgetc(stream : ptr) : i32;
+/**
+ * Write the low byte of `c` to `stream`.
+ * @return the byte written, or `EOF` on error.
+ */
 @link_name("fputc")  native fn fputc(c : i32, stream : ptr) : i32;
+/**
+ * Reposition `stream` to `off` bytes relative to `whence`
+ * (`SEEK_SET` / `SEEK_CUR` / `SEEK_END`). Returns `0` on success, non-zero on error.
+ */
 @link_name("fseek")  native fn fseek(stream : ptr, off : i64, whence : i32) : i32;
+/**
+ * Current byte offset of `stream` from its start, or `-1` on error.
+ */
 @link_name("ftell")  native fn ftell(stream : ptr) : i64;
+/**
+ * Non-zero once `stream`'s end-of-file indicator is set (after a read
+ * past the end), `0` otherwise.
+ */
 @link_name("feof")   native fn feof(stream : ptr) : i32;
+/**
+ * Delete the file at `path`. Returns `0` on success, non-zero on error.
+ */
 @link_name("remove") native fn remove(path : string) : i32;
+/**
+ * Rename / move `old_path` to `new_path`. Returns `0` on success, non-zero on error.
+ */
 @link_name("rename") native fn rename(old_path : string, new_path : string) : i32;
 
 /**
- * `fseek` origin (ISO C; 0/1/2 on every mainstream libc).
+ * `fseek` origin: offset measured from the start of the stream.
  */
 fn SEEK_SET() : i32 { return 0; }
+/**
+ * `fseek` origin: offset measured from the current position.
+ */
 fn SEEK_CUR() : i32 { return 1; }
+/**
+ * `fseek` origin: offset measured from the end of the stream.
+ */
 fn SEEK_END() : i32 { return 2; }
 
 /**

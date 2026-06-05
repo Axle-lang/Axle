@@ -23,7 +23,7 @@
 use std::ffi::libc::cstr::strlen;   // byte length of a `string`
 use std::core::bytes::{findByte, byteRangeCompare};
 use std::core::ascii::{isDigit, isAlphanumeric};
-use std::text::stringFromBytes;
+use std::text::{stringFromBytes, bufferAddr};
 use std::lang::ParseException;
 
 // ─── SemVer-specific scanning ─────────────────────────────────
@@ -31,6 +31,8 @@ use std::lang::ParseException;
 /**
  * `true` for an ASCII alphanumeric byte or `'-'` — the character set
  * SemVer allows in prerelease / build identifiers.
+ *
+ * @param byte   ASCII byte value to classify
  */
 fn __isAlnumDash(byte : i32) : boolean {
     const DASH_CHAR : i32 = 45;   // '-'
@@ -40,6 +42,10 @@ fn __isAlnumDash(byte : i32) : boolean {
 /**
  * `true` when every byte of the non-empty range `[start, end)` is a
  * digit. An empty range is vacuously `true`.
+ *
+ * @param s       version string holding the range
+ * @param start   inclusive byte offset where the range begins
+ * @param end     exclusive byte offset where the range ends
  */
 fn __rangeAllDigits(s : string, start : i64, end : i64) : boolean {
     const BYTE_MASK : i32 = 0xFF;   // low 8 bits of a `byteAt` result
@@ -54,6 +60,9 @@ fn __rangeAllDigits(s : string, start : i64, end : i64) : boolean {
 /**
  * End of the version "head" (the `major.minor.patch[-pre]` part): the
  * first `'+'`, or the full length when there is no build metadata.
+ *
+ * @param s        version string to scan
+ * @param srcLen   byte length of `s`
  */
 fn __headEnd(s : string, srcLen : i64) : i64 {
     const PLUS_CHAR : i32 = 43;   // '+'
@@ -65,6 +74,9 @@ fn __headEnd(s : string, srcLen : i64) : i64 {
 /**
  * End of the numeric `major.minor.patch` core: the first `'-'` within
  * the head, or the head end when there is no prerelease.
+ *
+ * @param s        version string to scan
+ * @param srcLen   byte length of `s`
  */
 fn __numericEnd(s : string, srcLen : i64) : i64 {
     const DASH_CHAR : i32 = 45;   // '-'
@@ -80,6 +92,10 @@ fn __numericEnd(s : string, srcLen : i64) : i64 {
  * Parse the dotless numeric identifier in `[start, end)` to its value,
  * or -1 when it is empty, has a forbidden leading zero, holds a
  * non-digit, or overflows the SemVer `u32` range.
+ *
+ * @param s       version string holding the identifier
+ * @param start   inclusive byte offset where the identifier begins
+ * @param end     exclusive byte offset where the identifier ends
  */
 fn __parseNumericId(s : string, start : i64, end : i64) : i64 {
     const ZERO_CHAR : i32 = 48;            // '0'
@@ -106,6 +122,11 @@ fn __parseNumericId(s : string, start : i64, end : i64) : i64 {
  * When `isPrerelease` is set, a purely-numeric identifier may not carry
  * a leading zero (matching the prerelease rule; build metadata is
  * exempt).
+ *
+ * @param s              version string holding the identifier list
+ * @param start          inclusive byte offset where the list begins
+ * @param end            exclusive byte offset where the list ends
+ * @param isPrerelease   true to apply the prerelease no-leading-zero rule
  */
 fn __validateIds(s : string, start : i64, end : i64, isPrerelease : boolean) : boolean {
     const DOT_CHAR  : i32 = 46;   // '.'
@@ -137,6 +158,9 @@ fn __validateIds(s : string, start : i64, end : i64, isPrerelease : boolean) : b
 /**
  * Full SemVer 2.0.0 well-formedness check (the foundation every public
  * function builds on).
+ *
+ * @param s        candidate SemVer string to validate
+ * @param srcLen   byte length of `s`
  */
 fn __semverValid(s : string, srcLen : i64) : boolean {
     const PLUS_CHAR : i32 = 43;   // '+'
@@ -182,6 +206,10 @@ fn __semverValid(s : string, srcLen : i64) : boolean {
 /**
  * The `which`-th numeric component (0 = major, 1 = minor, 2 = patch),
  * assuming `s` has already been validated.
+ *
+ * @param s        validated version string
+ * @param srcLen   byte length of `s`
+ * @param which    component selector (0 major, 1 minor, 2 patch)
  */
 fn __numComponent(s : string, srcLen : i64, which : i32) : i64 {
     const DOT_CHAR : i32 = 46;   // '.'
@@ -196,6 +224,10 @@ fn __numComponent(s : string, srcLen : i64, which : i32) : i64 {
 /**
  * Materialise the bytes of `[start, end)` as an owned `string` ("" for
  * an empty range).
+ *
+ * @param s       source version string
+ * @param start   inclusive byte offset where the slice begins
+ * @param end     exclusive byte offset where the slice ends
  */
 fn __substr(s : string, start : i64, end : i64) : string {
     const BYTE_MASK : i32 = 0xFF;   // low 8 bits of a `byteAt` result
@@ -204,7 +236,7 @@ fn __substr(s : string, start : i64, end : i64) : string {
     if (len <= 0) { return ""; }
 
     let bufferStore : i8[] = malloc<i8>(len);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i64 = bufferAddr(bufferStore);
 
     for (i of (0 as i64)..len) {
         unsafe {
@@ -213,8 +245,7 @@ fn __substr(s : string, start : i64, end : i64) : string {
         }
     }
 
-    let result : string = stringFromBytes(buffer as ptr, len);
-    return result;
+    unsafe { return stringFromBytes(buffer as ptr, len); }
 }
 
 // ─── Prerelease comparison ────────────────────────────────────
@@ -222,6 +253,13 @@ fn __substr(s : string, start : i64, end : i64) : string {
 /**
  * Compare two prerelease identifiers per SemVer: numeric < numeric by
  * value, numeric < alphanumeric, alphanumeric compared lexically.
+ *
+ * @param a        version string holding the left identifier
+ * @param aStart   inclusive start offset of the left identifier
+ * @param aEnd     exclusive end offset of the left identifier
+ * @param b        version string holding the right identifier
+ * @param bStart   inclusive start offset of the right identifier
+ * @param bEnd     exclusive end offset of the right identifier
  */
 fn __cmpPreId(a : string, aStart : i64, aEnd : i64,
               b : string, bStart : i64, bEnd : i64) : i32 {
@@ -247,6 +285,13 @@ fn __cmpPreId(a : string, aStart : i64, aEnd : i64,
 /**
  * Compare two non-empty prerelease ranges identifier by identifier.
  * A longer identifier list wins once all shared identifiers tie.
+ *
+ * @param a        version string holding the left prerelease range
+ * @param aStart   inclusive start offset of the left range
+ * @param aEnd     exclusive end offset of the left range
+ * @param b        version string holding the right prerelease range
+ * @param bStart   inclusive start offset of the right range
+ * @param bEnd     exclusive end offset of the right range
  */
 fn __cmpPreRanges(a : string, aStart : i64, aEnd : i64,
                   b : string, bStart : i64, bEnd : i64) : i32 {
@@ -281,6 +326,8 @@ fn __cmpPreRanges(a : string, aStart : i64, aEnd : i64,
 
 /**
  * Major component. Raises `ParseException` on malformed input.
+ *
+ * @param v   SemVer string to extract the major number from
  */
 fn versionMajor(v : string) : i32 throws ParseException {
     let srcLen : i64 = strlen(v);
@@ -290,6 +337,8 @@ fn versionMajor(v : string) : i32 throws ParseException {
 
 /**
  * Minor component. Raises `ParseException` on malformed input.
+ *
+ * @param v   SemVer string to extract the minor number from
  */
 fn versionMinor(v : string) : i32 throws ParseException {
     let srcLen : i64 = strlen(v);
@@ -299,6 +348,8 @@ fn versionMinor(v : string) : i32 throws ParseException {
 
 /**
  * Patch component. Raises `ParseException` on malformed input.
+ *
+ * @param v   SemVer string to extract the patch number from
  */
 fn versionPatch(v : string) : i32 throws ParseException {
     let srcLen : i64 = strlen(v);
@@ -309,6 +360,8 @@ fn versionPatch(v : string) : i32 throws ParseException {
 /**
  * Prerelease identifier string (without the leading `'-'`), or "" when
  * absent. Raises `ParseException` on malformed input.
+ *
+ * @param v   SemVer string to extract the prerelease tag from
  */
 fn versionPrerelease(v : string) : string throws ParseException {
     const DASH_CHAR : i32 = 45;   // '-'
@@ -323,6 +376,8 @@ fn versionPrerelease(v : string) : string throws ParseException {
 /**
  * Build-metadata string (without the leading `'+'`), or "" when
  * absent. Raises `ParseException` on malformed input.
+ *
+ * @param v   SemVer string to extract the build metadata from
  */
 fn versionBuild(v : string) : string throws ParseException {
     const PLUS_CHAR : i32 = 43;   // '+'
@@ -337,6 +392,8 @@ fn versionBuild(v : string) : string throws ParseException {
 
 /**
  * `true` when `v` is a well-formed SemVer 2.0.0 string.
+ *
+ * @param v   candidate string to test for SemVer well-formedness
  */
 fn versionIsValid(v : string) : boolean {
     return __semverValid(v, strlen(v));
@@ -346,6 +403,9 @@ fn versionIsValid(v : string) : boolean {
  * Compare two versions, returning -1 / 0 / 1 (a < b / a == b / a > b).
  * Build metadata is ignored. Raises `ParseException` if either side is
  * malformed.
+ *
+ * @param a   left-hand SemVer version to compare
+ * @param b   right-hand SemVer version to compare
  */
 fn versionCompare(a : string, b : string) : i32 throws ParseException {
     const DASH_CHAR : i32 = 45;   // '-'

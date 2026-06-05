@@ -30,6 +30,10 @@ class HashSet<T> {
     len        : i64,
     tombstones : i64,
 
+    /**
+     * Build an empty set sized to one 16-slot SIMD group, its meta
+     * array (plus 16-byte mirror) splatted to the empty sentinel.
+     */
     constructor() {
         let INITIAL_CAP  : i64 = 16;
         let INITIAL_MASK : i64 = 15;
@@ -51,18 +55,20 @@ class HashSet<T> {
         }
     }
 
-    /// Number of live elements held in the set.
+    /** Number of live elements held in the set. */
     fn size() : i32 {
         return this.len as i32;
     }
 
-    /// `true` when the set holds no live elements.
+    /** `true` when the set holds no live elements. */
     fn isEmpty() : boolean {
         return this.len == 0;
     }
 
-    /// Reset every control byte to empty and zero the live / tombstone
-    /// counters, keeping the current capacity.
+    /**
+     * Reset every control byte to empty and zero the live / tombstone
+     * counters, keeping the current capacity.
+     */
     fn clear() : void {
         let MIRROR_WIDTH : i64 = 16;
         let CTRL_EMPTY   : i8  = -128 as i8;
@@ -84,6 +90,8 @@ class HashSet<T> {
      * Grows past the 7/8 load factor first, then SIMD-probes for the
      * element (already present → no-op) or the first hole (insert,
      * reclaiming a tombstone slot when one is chosen).
+     *
+     * @param value  element to insert; `==` equality decides the slot
      */
     fn add(value : T) : boolean {
         let H2_MASK      : i64 = 0x7F;
@@ -155,6 +163,9 @@ class HashSet<T> {
     /**
      * Insert during rehash — known no duplicates, known not full,
      * skips the tombstone bookkeeping and the load-factor check.
+     *
+     * @param value  element being re-homed into the fresh table
+     * @param h      precomputed `hash_key(value)`, reused to avoid rehashing
      */
     fn insertRaw(value : T, h : i64) : void {
         let H2_MASK      : i64 = 0x7F;
@@ -190,8 +201,13 @@ class HashSet<T> {
         }
     }
 
-    /// Allocate a fresh table of `newCap` slots and re-insert every
-    /// live element, dropping tombstones in the process.
+    /**
+     * Allocate a fresh table of `newCap` slots and re-insert every
+     * live element, dropping tombstones in the process.
+     *
+     * @param newCap  slot count of the replacement table; a power of two
+     *                so `newCap - 1` is the new probe mask
+     */
     fn rehashInto(newCap : i64) : void {
         let MIRROR_WIDTH : i64 = 16;
         let CTRL_EMPTY   : i8  = -128 as i8;
@@ -233,6 +249,8 @@ class HashSet<T> {
     /**
      * Membership probe — stops on the first empty (the probe chain
      * cannot continue past it), walking tombstones along the way.
+     *
+     * @param value  element to test for membership; matched by `==`
      */
     fn contains(value : T) : boolean {
         let H2_MASK     : i64 = 0x7F;
@@ -282,6 +300,8 @@ class HashSet<T> {
      * empty so existing probe chains through it stay intact; the
      * tombstone counter feeds the rehash trigger. Returns `true` when
      * an element was removed.
+     *
+     * @param value  element to delete; matched by `==`, no-op when absent
      */
     fn remove(value : T) : boolean {
         let H2_MASK      : i64 = 0x7F;

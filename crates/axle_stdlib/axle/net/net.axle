@@ -17,18 +17,42 @@
 class Socket implements Closeable {
     handle : i64,
 
+    /**
+     * Records the target endpoint; opens no connection. Call `connect()`
+     * to perform the handshake.
+     * @param host  hostname or IP literal of the peer
+     * @param port  TCP port (1..65535)
+     */
     constructor(host : string, port : i32) {
         this.handle = 0;
     }
 
+    /**
+     * Performs the TCP three-way handshake to the recorded host/port.
+     * Blocks until connected.
+     * @throws IOException if the host is unreachable or the connection
+     *                     is refused
+     */
     native fn connect() : void throws IOException;
+    /**
+     * Returns a stream handle for reading inbound bytes from the peer.
+     * @return integer handle into the runtime's stream registry
+     */
     native fn getInputStream() : i32 throws IOException;
+    /**
+     * Returns a stream handle for writing outbound bytes to the peer.
+     * @return integer handle into the runtime's stream registry
+     */
     native fn getOutputStream() : i32 throws IOException;
 
+    /** Whether the underlying socket is currently connected. */
     native fn isConnected() : boolean;
+    /** Resolved IP address of the remote peer, as a string. */
     native fn getInetAddress() : string;
+    /** Remote port this socket is connected to. */
     native fn getPort() : i32;
 
+    /** Closes the connection and releases the socket handle. */
     native fn close() : void throws IOException;
 }
 
@@ -40,14 +64,28 @@ class Socket implements Closeable {
 class ServerSocket implements Closeable {
     handle : i64,
 
+    /**
+     * Records the listen port; claims nothing until `bind()`.
+     * @param port  TCP port to listen on (1..65535; 0 lets the OS pick)
+     */
     constructor(port : i32) {
         this.handle = 0;
     }
 
+    /**
+     * Binds and starts listening on the recorded port.
+     * @throws IOException if the port is already in use or denied
+     */
     native fn bind() : void throws IOException;
+    /**
+     * Blocks until an inbound connection arrives and returns it as a
+     * connected `Socket`.
+     */
     native fn accept() : Socket throws IOException;
+    /** Local port actually bound (useful when the ctor port was 0). */
     native fn getLocalPort() : i32;
 
+    /** Stops listening and releases the socket handle. */
     native fn close() : void throws IOException;
 }
 
@@ -61,14 +99,33 @@ class ServerSocket implements Closeable {
 class HttpClient {
     handle : i64,
 
+    /**
+     * Issues a blocking GET and returns the response body.
+     * @param url  absolute request URL, e.g. `https://host/path`
+     */
     native fn get(url : string) : string throws IOException;
+    /**
+     * Issues a blocking POST with `body` and returns the response body.
+     * @param url   absolute request URL, e.g. `https://host/path`
+     * @param body  raw request payload sent verbatim
+     */
     native fn post(url : string, body : string) : string throws IOException;
+    /**
+     * Issues a blocking PUT with `body` and returns the response body.
+     * @param url   absolute request URL, e.g. `https://host/path`
+     * @param body  raw request payload sent verbatim
+     */
     native fn put(url : string, body : string) : string throws IOException;
+    /**
+     * Issues a blocking DELETE and returns the response body.
+     * @param url  absolute request URL, e.g. `https://host/path`
+     */
     native fn delete(url : string) : string throws IOException;
 
     /**
      * Builder-driven send for customised requests. The
      * `HttpRequest` carries url + method + headers + body.
+     * @param request  fully-built request carrying url, method, headers, body
      */
     native fn send(request : HttpRequest) : HttpResponse throws IOException;
 }
@@ -84,26 +141,61 @@ class HttpClient {
 class HttpRequest {
     handle : i64,
 
+    /**
+     * Starts a request to `url`; method defaults to `"GET"` until
+     * overridden via `setMethod`.
+     * @param url  absolute request URL, e.g. `https://host/path`
+     */
     constructor(url : string) {
         this.handle = 0;
     }
 
+    /**
+     * Sets the HTTP verb (`"GET"` / `"POST"` / `"PATCH"` / …). Returns `this`.
+     * @param method  HTTP verb string, free-form (`"GET"` / `"POST"` / …)
+     */
     native fn setMethod(method : string) : HttpRequest;
+    /**
+     * Sets the request body. Returns `this` for chaining.
+     * @param body  raw request payload sent verbatim
+     */
     native fn setBody(body : string) : HttpRequest;
+    /**
+     * Adds one request header. Returns `this` for chaining.
+     * @param name   header field name, e.g. `Content-Type`
+     * @param value  header field value
+     */
     native fn addHeader(name : string, value : string) : HttpRequest;
+    /**
+     * Sets the overall request timeout. Returns `this` for chaining.
+     * @param millis  timeout in milliseconds
+     */
     native fn setTimeoutMillis(millis : i32) : HttpRequest;
 
+    /** The target URL. */
     native fn getUrl() : string;
+    /** The HTTP verb currently set. */
     native fn getMethod() : string;
+    /** The request body currently set (empty string if none). */
     native fn getBody() : string;
 }
 
+/**
+ * The result of an `HttpClient.send`: status line, headers, and body.
+ */
 class HttpResponse {
     handle : i64,
 
+    /** Numeric HTTP status code (e.g. 200, 404). */
     native fn statusCode() : i32;
+    /** The full response body. */
     native fn body() : string;
+    /**
+     * Value of one response header, or empty string if absent.
+     * @param name  header field name to look up, e.g. `Content-Type`
+     */
     native fn header(name : string) : string;
+    /** Whether the status code is in the 2xx success range. */
     native fn isSuccess() : boolean;
 }
 
@@ -123,15 +215,24 @@ class InetAddress {
      * failure surfaces as a zero handle, which the caller can detect
      * via `getHostAddress() == ""`.
      */
+    /**
+     * Resolves `host` to an address. On failure the returned handle is
+     * zero — detect via `getHostAddress() == ""`.
+     * @param host  hostname or IP literal to resolve
+     */
     native fn getByName(host : string) : InetAddress;
+    /** The local machine's primary address. */
     native fn getLocalHost() : InetAddress;
 
+    /** Hostname associated with this address. */
     native fn getHostName() : string;
+    /** Dotted/colon IP string, or empty if the address is unresolved. */
     native fn getHostAddress() : string;
 
     /**
      * Non-throwing for the same codegen reason — false on
      * unreachable or invalid handle.
+     * @param timeoutMillis  reachability probe timeout in milliseconds
      */
     native fn isReachable(timeoutMillis : i32) : boolean;
 }

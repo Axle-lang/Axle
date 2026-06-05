@@ -1,11 +1,11 @@
 // EXPECTED_EXIT: 0
 // Smoke-test the std/concurrent atomic primitives.
-use std::concurrent::AtomicInteger;
-use std::concurrent::AtomicLong;
+use std::concurrent::AtomicI32;
+use std::concurrent::AtomicI64;
 use std::concurrent::AtomicBoolean;
 
 fn main() : i32 {
-    let ai : AtomicInteger = new AtomicInteger(10)
+    let ai : AtomicI32 = new AtomicI32(10)
     if (ai.get() != 10)            { return 1; }
     ai.set(20)
     if (ai.get() != 20)            { return 2; }
@@ -13,7 +13,7 @@ fn main() : i32 {
     if (ai.get() != 21)            { return 3; }
     if (ai.addAndGet(5) != 26)     { return 4; }
 
-    let al : AtomicLong = new AtomicLong(100)
+    let al : AtomicI64 = new AtomicI64(100)
     if (al.incrementAndGet() != 101) { return 5; }
     if (al.addAndGet(99) != 200)     { return 6; }
 

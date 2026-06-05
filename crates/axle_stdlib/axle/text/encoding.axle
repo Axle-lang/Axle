@@ -15,7 +15,7 @@
 use std::ffi::libc::cstr::strlen;   // byte length of a `string`
 use std::core::bytes::utf8Valid;
 use std::core::ascii::{hexVal, hexLower, isWhitespace};
-use std::text::stringFromBytes;   // owned `string` from a raw byte buffer
+use std::text::{bytesToString, bufferAddr};   // safe string-from-bytes bridges
 use std::lang::ParseException;
 
 // ─── Alphabets ────────────────────────────────────────────────
@@ -23,6 +23,9 @@ use std::lang::ParseException;
 /**
  * Base64 alphabet character (ASCII) for a 6-bit symbol 0..63.
  * `urlSafe` selects `-_` for 62/63 instead of `+/`.
+ *
+ * @param symbol   6-bit symbol value, `0`..`63`
+ * @param urlSafe  use the `-_` URL-safe alphabet instead of `+/`
  */
 fn __b64Char(symbol : i32, urlSafe : boolean) : i32 {
     const UPPER_A    : i32 = 65;   // 'A'  (standard alphabet, symbols 0..25)
@@ -49,6 +52,9 @@ fn __b64Char(symbol : i32, urlSafe : boolean) : i32 {
 /**
  * 6-bit symbol value 0..63 for a base64 alphabet byte, or -1 if the
  * byte is not in the selected alphabet.
+ *
+ * @param ch       candidate alphabet byte (ASCII code point)
+ * @param urlSafe  decode against the `-_` URL-safe alphabet instead of `+/`
  */
 fn __b64Symbol(ch : i32, urlSafe : boolean) : i32 {
     const UPPER_A    : i32 = 65;   // 'A'
@@ -81,6 +87,8 @@ fn __b64Symbol(ch : i32, urlSafe : boolean) : i32 {
 
 /**
  * Lowercase, fixed-width hex of the input's bytes (`"hi"` → `"6869"`).
+ *
+ * @param s    text whose raw UTF-8 bytes are hex-encoded
  */
 fn hexEncode(s : string) : string {
     let srcLen : i64 = strlen(s);
@@ -94,13 +102,15 @@ fn hexEncode(s : string) : string {
         buffer[pos * 2 + 1] = (hexLower(byte & 0x0F)) as i8;
     }
 
-    let result : string = stringFromBytes(buffer as ptr, srcLen * 2);
+    let result : string = bytesToString(buffer, srcLen * 2);
     return result;
 }
 
 /**
  * Inverse of [`hexEncode`]. Raises `ParseException` on an odd length,
  * a non-hex digit, or bytes that do not form valid UTF-8.
+ *
+ * @param s    even-length lowercase/uppercase hex text to decode
  */
 fn hexDecode(s : string) : string throws ParseException {
     let srcLen : i64 = strlen(s);
@@ -108,7 +118,7 @@ fn hexDecode(s : string) : string throws ParseException {
     if (srcLen % 2 != 0) { throw ParseException("hexDecode: odd length"); }
 
     let bufferStore : i8[] = malloc<i8>(srcLen / 2);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i64 = bufferAddr(bufferStore);
 
     let pos : i64 = 0;
     let outLen : i64 = 0;
@@ -128,7 +138,7 @@ fn hexDecode(s : string) : string throws ParseException {
         throw ParseException("hexDecode: invalid UTF-8");
     }
 
-    let result : string = stringFromBytes(buffer as ptr, outLen);
+    let result : string = bytesToString(bufferStore, outLen);
     return result;
 }
 
@@ -138,6 +148,9 @@ fn hexDecode(s : string) : string throws ParseException {
  * Encode the input's bytes as base64. `urlSafe` picks the `-_`
  * alphabet and drops `=` padding (the standard form uses `+/` and
  * pads to a multiple of four characters).
+ *
+ * @param s        text whose raw UTF-8 bytes are encoded
+ * @param urlSafe  use the `-_` alphabet and omit `=` padding
  */
 fn __b64Encode(s : string, urlSafe : boolean) : string {
     const PADDING_CHAR : i32 = 61;   // '='
@@ -193,7 +206,7 @@ fn __b64Encode(s : string, urlSafe : boolean) : string {
         }
     }
 
-    let result : string = stringFromBytes(buffer as ptr, outLen);
+    let result : string = bytesToString(buffer, outLen);
     return result;
 }
 
@@ -201,6 +214,9 @@ fn __b64Encode(s : string, urlSafe : boolean) : string {
  * Decode base64 (either alphabet via `urlSafe`). Whitespace and `=`
  * padding are ignored; any other out-of-alphabet byte, a dangling
  * single symbol, or non-UTF-8 output raises `ParseException`.
+ *
+ * @param s        base64 text to decode
+ * @param urlSafe  decode against the `-_` URL-safe alphabet instead of `+/`
  */
 fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
     const PADDING_CHAR : i32 = 61;   // '='
@@ -231,7 +247,7 @@ fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
     // Phase 2 — every 4 symbols → 3 bytes; a 2- or 3-symbol tail → 1
     // or 2 bytes; a lone trailing symbol is malformed.
     let bufferStore : i8[] = malloc<i8>(symbolCount + 3);
-    let buffer : i64 = (bufferStore as ptr) as i64;
+    let buffer : i64 = bufferAddr(bufferStore);
 
     let outLen : i64 = 0;
     let symbolPos : i64 = 0;
@@ -269,28 +285,45 @@ fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
         throw ParseException("base64Decode: invalid UTF-8");
     }
 
-    let result : string = stringFromBytes(buffer as ptr, outLen);
+    let result : string = bytesToString(bufferStore, outLen);
     return result;
 }
 
 /**
  * Standard RFC 4648 base64 (`+/` alphabet, `=` padding).
+ *
+ * @param s    text whose raw UTF-8 bytes are encoded
  */
 fn base64Encode(s : string) : string {
     return __b64Encode(s, false);
 }
 
+/**
+ * Inverse of [`base64Encode`]. Whitespace and `=` padding are ignored;
+ * an out-of-alphabet byte, a dangling symbol, or non-UTF-8 output
+ * raises `ParseException`.
+ *
+ * @param s    standard-alphabet base64 text to decode
+ */
 fn base64Decode(s : string) : string throws ParseException {
     return __b64Decode(s, false);
 }
 
 /**
  * URL-safe variant (`-_` instead of `+/`, no padding).
+ *
+ * @param s    text whose raw UTF-8 bytes are encoded
  */
 fn base64UrlEncode(s : string) : string {
     return __b64Encode(s, true);
 }
 
+/**
+ * Inverse of [`base64UrlEncode`] (the `-_` alphabet). Same validation
+ * as [`base64Decode`]; padding, if present, is still tolerated.
+ *
+ * @param s    URL-safe-alphabet base64 text to decode
+ */
 fn base64UrlDecode(s : string) : string throws ParseException {
     return __b64Decode(s, true);
 }

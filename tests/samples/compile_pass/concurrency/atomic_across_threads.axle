@@ -1,11 +1,11 @@
 // EXPECTED_EXIT: 10
-// Shared `AtomicInteger` handle flows across threads via spawn-with-args.
+// Shared `AtomicI32` handle flows across threads via spawn-with-args.
 // The handle is an i32 registry index, perfectly shareable — no
-// synchronization primitives needed beyond what AtomicInteger itself
+// synchronization primitives needed beyond what AtomicI32 itself
 // guarantees.
-use std::concurrent::AtomicInteger;
+use std::concurrent::AtomicI32;
 
-fn worker(ai: AtomicInteger) : void {
+fn worker(ai: AtomicI32) : void {
     ai.increment();
     ai.increment();
     ai.increment();
@@ -14,7 +14,7 @@ fn worker(ai: AtomicInteger) : void {
 }
 
 fn main() : i32 {
-    let ai : AtomicInteger = new AtomicInteger(0);
+    let ai : AtomicI32 = new AtomicI32(0);
     let a : Future<void> = spawn worker(ai);
     let b : Future<void> = spawn worker(ai);
     await a;

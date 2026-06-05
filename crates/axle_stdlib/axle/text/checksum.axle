@@ -20,6 +20,9 @@
  *   POLY = 0xEDB88320, mask = 0xFFFFFFFF.
  * Table-less inner loop : 8 polynomial divisions per byte. Slower
  * than a 256-entry lookup, but the algorithm is exact.
+ *
+ * @param seed   previous CRC32 result to extend (0 to start fresh)
+ * @param data   bytes to fold into the running checksum
  */
 fn crc32Update(seed : i64, data : string) : i64 {
     const CRC32_POLYNOMIAL : i64 = 0xEDB88320;   // reflected form (zlib / gzip)
@@ -45,6 +48,8 @@ fn crc32Update(seed : i64, data : string) : i64 {
 
 /**
  * Convenience seed-0 entry point: the CRC32 of `data` on its own.
+ *
+ * @param data   bytes to checksum
  */
 fn crc32(data : string) : i64 {
     return crc32Update(0, data);
@@ -57,6 +62,9 @@ fn crc32(data : string) : i64 {
  *   a = 1, b = 0  initially.
  *   per byte : a = (a + byte) % MOD ; b = (b + a) % MOD.
  *   result   = (b << 16) | a.
+ *
+ * @param seed   previous Adler-32 result to extend (0 to start fresh)
+ * @param data   bytes to fold into the running sums a and b
  */
 fn adler32Update(seed : i64, data : string) : i64 {
     const ADLER_MODULO    : i64 = 65521;    // largest prime below 2^16 (RFC 1950)
@@ -84,6 +92,8 @@ fn adler32Update(seed : i64, data : string) : i64 {
 
 /**
  * Convenience seed-0 entry point: the Adler-32 of `data` on its own.
+ *
+ * @param data   bytes to checksum
  */
 fn adler32(data : string) : i64 {
     return adler32Update(0, data);

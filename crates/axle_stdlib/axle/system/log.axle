@@ -17,7 +17,13 @@
  * Get / set the process-wide minimum level. A call below the
  * threshold is dropped before the message is formatted.
  */
+/**
+ * Set the process-wide minimum level; calls below it are dropped.
+ * @param level  threshold — `TRACE=0`, `DEBUG=10`, `INFO=20`, `WARN=30`, `ERROR=40`.
+ */
 native fn setLevel(level : i32) : void;
+
+/** The current process-wide minimum level (`0`/`10`/`20`/`30`/`40`). */
 native fn getLevel() : i32;
 
 // ─── Emitters (one per level) ──────────────────────────────────
@@ -26,16 +32,41 @@ native fn getLevel() : i32;
  * Emit `message` at the named level (gated by `setLevel`). Each
  * prepends the `[timestamp] [LEVEL]` prefix and writes to stderr.
  */
+/**
+ * Log `message` at `TRACE` (`0`) — finest detail; dropped unless level `<= 0`.
+ * @param message  text to emit; not formatted at all when the level gates it out.
+ */
 native fn trace(message : string) : void;
+
+/**
+ * Log `message` at `DEBUG` (`10`); dropped unless level `<= 10`.
+ * @param message  diagnostic text; skipped unformatted below the threshold.
+ */
 native fn debug(message : string) : void;
+
+/**
+ * Log `message` at `INFO` (`20`) — the default threshold.
+ * @param message  informational text written to stderr with the level prefix.
+ */
 native fn info(message : string) : void;
+
+/**
+ * Log `message` at `WARN` (`30`).
+ * @param message  warning text written to stderr with the level prefix.
+ */
 native fn warn(message : string) : void;
+
+/**
+ * Log `message` at `ERROR` (`40`) — the highest level, always emitted.
+ * @param message  error text written to stderr with the level prefix.
+ */
 native fn error(message : string) : void;
 
 // ─── Enablement guard ──────────────────────────────────────────
 
 /**
- * Returns true iff a `level(...)` call would emit. Wrap expensive
+ * Returns true iff a call at `level` would emit. Wrap expensive
  * formatting in this guard if you build the message yourself.
+ * @param level  the level to test (`0`/`10`/`20`/`30`/`40`).
  */
 native fn isEnabled(level : i32) : boolean;

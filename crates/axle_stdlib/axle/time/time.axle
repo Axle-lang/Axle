@@ -7,20 +7,65 @@
 
 // ─── Instant — wall-clock millis since the Unix epoch ─────────
 
+/** Current wall-clock time as milliseconds since the Unix epoch. */
 native fn instantNow() : i64;
+/**
+ * Instant `t` shifted forward by `ms` milliseconds.
+ * @param t   base instant, milliseconds since the Unix epoch (UTC)
+ * @param ms  offset to add, in milliseconds
+ */
 native fn instantPlusMillis(t : i64, ms : i64) : i64;
+/**
+ * Instant `t` shifted back by `ms` milliseconds.
+ * @param t   base instant, milliseconds since the Unix epoch (UTC)
+ * @param ms  offset to subtract, in milliseconds
+ */
 native fn instantMinusMillis(t : i64, ms : i64) : i64;
+/**
+ * Elapsed milliseconds from `start` to `end` (negative if `end` precedes `start`).
+ * @param start  start instant, milliseconds since the Unix epoch (UTC)
+ * @param end    end instant, milliseconds since the Unix epoch (UTC)
+ */
 native fn instantUntil(start : i64, end : i64) : i64;     // millis between two instants
 
 // ─── Duration helpers (everything in millis) ──────────────────
 
+/**
+ * Converts `s` seconds to a duration in milliseconds.
+ * @param s  duration in whole seconds
+ */
 native fn durationFromSeconds(s : i64) : i64;
+/**
+ * Converts `m` minutes to a duration in milliseconds.
+ * @param m  duration in whole minutes
+ */
 native fn durationFromMinutes(m : i64) : i64;
+/**
+ * Converts `h` hours to a duration in milliseconds.
+ * @param h  duration in whole hours
+ */
 native fn durationFromHours(h : i64) : i64;
+/**
+ * Whole seconds in a `ms`-millisecond duration (truncated).
+ * @param ms  duration in milliseconds
+ */
 native fn durationToSeconds(ms : i64) : i64;
+/**
+ * Whole minutes in a `ms`-millisecond duration (truncated).
+ * @param ms  duration in milliseconds
+ */
 native fn durationToMinutes(ms : i64) : i64;
+/**
+ * Whole hours in a `ms`-millisecond duration (truncated).
+ * @param ms  duration in milliseconds
+ */
 native fn durationToHours(ms : i64) : i64;
 
 // ─── Monotonic clock for benchmarks ───────────────────────────
 
+/**
+ * Reading from a monotonic clock, in nanoseconds. Only differences are
+ * meaningful (the origin is arbitrary); use for elapsed-time measurement,
+ * never as a wall-clock timestamp.
+ */
 native fn monotonicNanos() : i64;

@@ -17,7 +17,14 @@
 
 // ─── Working directory ─────────────────────────────────────
 
+/** Absolute path of the process's current working directory. */
 native fn cwd() : string;
+
+/**
+ * Change the process's working directory to `path`.
+ * @param path  target directory (absolute or relative to the current cwd).
+ * @throws IOException when `path` does not exist or is not a directory.
+ */
 native fn chdir(path : string) : void throws IOException;
 
 // ─── Command-line arguments ────────────────────────────────
@@ -29,8 +36,17 @@ native fn chdir(path : string) : void throws IOException;
  * out-of-range exception path.
  */
 
+/** Number of command-line arguments, including the program name at index `0`. */
 native fn argc() : i32;
+
+/**
+ * The argument at `index` in `argv`.
+ * @param index  position in `argv`; `0` is the program name.
+ * @throws IndexOutOfBoundsException when `index` is `< 0` or `>= argc()`.
+ */
 native fn argAt(index : i32) : string throws IndexOutOfBoundsException;
+
+/** The program name — shortcut for `argAt(0)`. */
 native fn programName() : string;
 
 // ─── Environment variables ─────────────────────────────────
@@ -42,14 +58,38 @@ native fn programName() : string;
  * inherit the modified environment.
  */
 
+/**
+ * Read environment variable `key`.
+ * @param key  environment variable name to look up.
+ * @return its value, or `""` when unset — use `hasEnv` to disambiguate.
+ */
 native fn getEnv(key : string) : string;
+
+/**
+ * True iff environment variable `key` is present (even if empty).
+ * @param key  environment variable name to test for existence.
+ */
 native fn hasEnv(key : string) : boolean;
+
+/**
+ * Set environment variable `key` to `value`; inherited by child processes.
+ * @param key    environment variable name to assign.
+ * @param value  value to bind; overwrites any prior binding.
+ */
 native fn setEnv(key : string, value : string) : void;
+
+/**
+ * Remove environment variable `key` from this process's environment.
+ * @param key  environment variable name to remove; a no-op when already unset.
+ */
 native fn unsetEnv(key : string) : void;
 
 // ─── Process identity ──────────────────────────────────────
 
+/** This process's own process ID. */
 native fn pid() : i64;
+
+/** The parent process's ID. */
 native fn parentPid() : i64;
 
 // ─── Lifecycle ─────────────────────────────────────────────
@@ -61,7 +101,13 @@ native fn parentPid() : i64;
  * failures.
  */
 
+/**
+ * Terminate the process with status `code` (alias of `System.exit`).
+ * @param code  exit status reported to the parent (`0` = success).
+ */
 native fn exit(code : i32) : void;
+
+/** Abnormally terminate the process by raising `SIGABRT`. */
 native fn abort() : void;
 
 // ─── Env helpers (with-default form) ───────────────────────
@@ -73,6 +119,11 @@ native fn abort() : void;
  * time when both args are literals.
  */
 
+/**
+ * Read environment variable `key`, falling back when it is unset.
+ * @param key       environment variable to read.
+ * @param fallback  value returned when `key` is unset.
+ */
 native fn envOrDefault(key : string, fallback : string) : string;
 
 // ─── ProcessBuilder + Process — spawn child processes ──────
@@ -88,14 +139,41 @@ native fn envOrDefault(key : string, fallback : string) : string;
 class ProcessBuilder {
     handle : i64,
 
+    /**
+     * Begin building a command.
+     * @param command  the program to run (looked up via `$PATH` if not a path).
+     */
     constructor(command : string) {
         this.handle = 0;
     }
 
+    /**
+     * Append one argument to argv; returns `this` for chaining.
+     * @param arg  a single argv entry, passed verbatim (no shell splitting).
+     */
     native fn addArg(arg : string) : ProcessBuilder;
+
+    /**
+     * Set the child's working directory; returns `this` for chaining.
+     * @param dir  directory the child starts in; defaults to the parent's cwd.
+     */
     native fn setDirectory(dir : string) : ProcessBuilder;
+
+    /**
+     * Set one environment variable for the child; returns `this` for chaining.
+     * @param key    environment variable name to set in the child's environment.
+     * @param value  value to bind for the spawned child only.
+     */
     native fn setEnv(key : string, value : string) : ProcessBuilder;
+
+    /**
+     * Inherit the parent's stdin/stdout/stderr instead of capturing them;
+     * returns `this` for chaining. With this set, `getStdout` / `getStderr`
+     * on the resulting `Process` are empty.
+     */
     native fn inheritIO() : ProcessBuilder;
+
+    /** Spawn the configured command and return a handle to the child. */
     native fn start() : Process;
 }
 
@@ -107,12 +185,28 @@ class ProcessBuilder {
 class Process implements Closeable {
     handle : i64,
 
+    /**
+     * Block until the child exits.
+     * @return the child's exit status.
+     */
     native fn waitFor() : i32;
+
+    /** The child's exit status; only meaningful after it has exited. */
     native fn exitValue() : i32;
+
+    /** True while the child is still running. */
     native fn isAlive() : boolean;
+
+    /** Forcibly terminate the child (`SIGKILL` on Unix). */
     native fn destroy() : void;
+
+    /** The child's process ID. */
     native fn pid() : i64;
+
+    /** The child's captured standard output; empty under `inheritIO`. */
     native fn getStdout() : string;
+
+    /** The child's captured standard error; empty under `inheritIO`. */
     native fn getStderr() : string;
 
     /**

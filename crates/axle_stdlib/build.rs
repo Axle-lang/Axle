@@ -54,6 +54,8 @@ pub(crate) struct ModuleOwnNames {
     pub(crate) interfaces: HashSet<String>,
 }
 
+#[path = "build_modules/doc_index.rs"]
+mod doc_index;
 #[path = "build_modules/metadata.rs"]
 mod metadata;
 #[path = "build_modules/native_scan.rs"]
@@ -169,11 +171,22 @@ fn run_pipeline() -> Result<(), BuildError> {
             .join(",")
     );
 
+    // Recover each module's `/** … */` doc blocks from source — the
+    // lexer drops them, so they'd be absent from the shipped metadata
+    // (and thus from LSP hover / completion) otherwise.
+    let docs_by_module: HashMap<String, doc_index::ModuleDocs> = modules
+        .iter()
+        .filter_map(|m| {
+            let src = fs::read_to_string(&m.axle_file).ok()?;
+            Some((m.module_path.clone(), doc_index::scan_module_docs(&src)))
+        })
+        .collect();
+
     // Emit `stdlib.bc` and `stdlib_meta.bin` next to the staticlib
     // so downstream consumers (`axle_cli::pipeline`, soak tests)
     // can `include_bytes!` them.
     if issues.is_empty() {
-        emit_stdlib_artifacts(&compiled, &own_by_module)?;
+        emit_stdlib_artifacts(&compiled, &own_by_module, &docs_by_module)?;
         Ok(())
     } else {
         Err(BuildError(format!(
@@ -192,6 +205,7 @@ fn run_pipeline() -> Result<(), BuildError> {
 fn emit_stdlib_artifacts(
     compiled: &[(String, axle_hir::HirProgram, ModuleThrows)],
     own_by_module: &HashMap<String, ModuleOwnNames>,
+    docs_by_module: &HashMap<String, doc_index::ModuleDocs>,
 ) -> Result<(), BuildError> {
     use axle_codegen::Compiler;
 
@@ -245,8 +259,9 @@ fn emit_stdlib_artifacts(
     println!("cargo:rustc-env=AXLE_STDLIB_BC_PATH={}", bc_path.display());
 
     // Metadata — minimal but typed. Each module gets its function
-    // names, flagged `is_native` where the FFI symbol is known.
-    let metadata = metadata::build_stdlib_metadata(compiled, own_by_module);
+    // names, flagged `is_native` where the FFI symbol is known, plus
+    // the `/** … */` docs recovered from source for LSP hover.
+    let metadata = metadata::build_stdlib_metadata(compiled, own_by_module, docs_by_module);
     let meta_bytes = metadata
         .encode()
         .map_err(|e| BuildError(format!("serialize stdlib metadata: {}", e)))?;
@@ -616,6 +631,7 @@ fn prediscover_stdlib_classes(
                         ffi_symbol: None,
                         link_name: extract_link_name(&decl.annotations),
                         visibility: Visibility::Public,
+                        doc: None,
                     });
                 }
                 DeclarationKind::Interface(i) => {
@@ -685,6 +701,8 @@ fn prediscover_stdlib_classes(
                 implements,
                 ctor_params,
                 generic_params: c.generic_params.iter().map(|g| g.name.clone()).collect(),
+                method_docs: Vec::new(),
+                doc: None,
             });
         }
 
