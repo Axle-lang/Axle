@@ -18,6 +18,7 @@
 
 // Cross-module `use` resolves at stdlib-build time.
 use std::ffi::libc::cstr::{strlen, copyFromString};   // string-typed strlen / memmove
+use std::ffi::libc::mem::{libc_memcpy};                // buffer-to-buffer copy
 use std::core::bytes::{putByte, putStr, bytesMatchAt};   // shared byte primitives
 use std::core::ascii::toLowerAscii;                    // ASCII case fold
 use std::lang::IndexOutOfBoundsException;
@@ -898,8 +899,10 @@ class StringBuilder {
         if (newcap < 16) { newcap = 16; }
         while (newcap < need) { newcap = newcap * 2; }
         let bigger : i8[] = malloc<i8>(newcap);
-        let i : i64 = 0;
-        while (i < this.len) { bigger[i] = this.data[i]; i = i + 1; }
+        // Bulk-copy the live bytes into the larger buffer (the two
+        // allocations are distinct, so `memcpy` is safe). Replaces a
+        // per-byte array-to-array loop.
+        unsafe { libc_memcpy(bufferAddr(bigger) as ptr, bufferAddr(this.data) as ptr, this.len); }
         this.data = bigger;
         this.cap = newcap;
     }
@@ -925,11 +928,12 @@ class StringBuilder {
         if (srcLen <= 0) { return this; }
 
         this._reserve(srcLen);
-        let w : i64 = 0;
-        while (w < srcLen) {
-            this.data[this.len + w] = s.byteAt(w) as i8;
-            w = w + 1;
-        }
+        // Bulk-copy the source bytes into the buffer at `this.len` with a
+        // single `memmove`, instead of a per-byte `byteAt` loop. `byteAt`
+        // is an FFI call that re-walks the source string each time, so the
+        // loop was O(srcLen) per byte (O(srcLen^2) per append) and 16
+        // foreign calls per 16-byte chunk; the copy is one bounded move.
+        unsafe { copyFromString((bufferAddr(this.data) + this.len) as ptr, s, srcLen); }
 
         this.len = this.len + srcLen;
         return this;

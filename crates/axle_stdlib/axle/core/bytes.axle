@@ -17,7 +17,7 @@
  * module to `std/text`); callers materialise results themselves.
  */
 
-use std::ffi::libc::cstr::strlen;   // byte length of a `string` (for putStr)
+use std::ffi::libc::cstr::{strlen, copyFromString};   // strlen + string-typed memmove (for putStr)
 
 // ─── Scratch byte buffer access ───────────────────────────────
 
@@ -58,9 +58,9 @@ fn getByte(buffer : i64, offset : i64) : i32 {
  */
 fn putStr(buffer : i64, offset : i64, lit : string) : i64 {
     let litLen : i64 = strlen(lit);
-    for (i of (0 as i64)..litLen) {
-        putByte(buffer, offset + i, lit.byteAt(i) & 0xFF);
-    }
+    // One `memmove` instead of a per-byte `byteAt` loop (`byteAt` is an
+    // FFI call that re-walks the source, making the loop O(litLen) per byte).
+    unsafe { copyFromString((buffer + offset) as ptr, lit, litLen); }
     return offset + litLen;
 }
 
