@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 7
+// Nested `unsafe` blocks: `unsafe_depth` increments on entry and
+// decrements on exit, so a raw op in the OUTER block — AFTER the inner
+// block has already closed — is still inside `unsafe` (the inner pop
+// must not zero the depth). Writes 3 through the inner block, then adds
+// 4 through the same pointer back in the outer block, reading 7.
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+fn main() : i32 {
+    let raw : ptr = libc_malloc(1);
+    let out : i32 = 0;
+    unsafe {
+        let p : ptr<i8> = raw as ptr<i8>;
+        unsafe {
+            *p = 3 as i8;
+        }
+        // Still inside the OUTER `unsafe` after the inner one closed:
+        // this deref/write would be E0707 if the inner pop had zeroed
+        // the depth.
+        *p = ((*p) as i32 + 4) as i8;
+        out = (*p) as i32;
+    }
+    libc_free(raw);
+    return out;
+}

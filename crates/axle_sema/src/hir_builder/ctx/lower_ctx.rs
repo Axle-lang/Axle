@@ -188,6 +188,24 @@ impl LowerCtx {
         self.errors.push(e);
     }
 
+    /// `true` when lowering inside an `unsafe { … }` block — the only
+    /// context where raw-pointer operations (deref of `ptr<T>`,
+    /// `i64 ↔ ptr` casts) are accepted. Read by the raw-op gates in
+    /// `expr::coerce::type_ops` and `expr::access_grp`.
+    pub(crate) fn in_unsafe(&self) -> bool {
+        self.fn_ctx.unsafe_depth > 0
+    }
+
+    /// Run `f` with the `unsafe` nesting depth bumped by one, then
+    /// restore it. Balanced so the depth is correct even if `f`
+    /// short-circuits (it returns by value here).
+    pub(crate) fn with_unsafe<R>(&mut self, f: impl FnOnce(&mut LowerCtx) -> R) -> R {
+        self.fn_ctx.unsafe_depth += 1;
+        let r = f(self);
+        self.fn_ctx.unsafe_depth -= 1;
+        r
+    }
+
     /// Intern a string literal via the underlying [`HirProgram`].
     pub(crate) fn intern_string(&mut self, s: String) -> StringId {
         self.program.intern_string(s)
@@ -314,6 +332,23 @@ mod tests {
         assert_eq!(ctx.alloc_hir_node_id().0, 1);
         assert_eq!(ctx.alloc_local_id().0, 0);
         assert_eq!(ctx.alloc_param_id().0, 0);
+    }
+
+    /// The `unsafe` gate state: `with_unsafe` raises the depth (so the
+    /// raw-pointer ops are accepted), nests, and restores it on exit.
+    #[test]
+    fn with_unsafe_raises_and_restores_depth() {
+        let mut ctx = LowerCtx::new();
+        assert!(!ctx.in_unsafe());
+        ctx.with_unsafe(|ctx| {
+            assert!(ctx.in_unsafe());
+            ctx.with_unsafe(|ctx| assert!(ctx.in_unsafe()));
+            assert!(
+                ctx.in_unsafe(),
+                "outer unsafe still active after nested pop"
+            );
+        });
+        assert!(!ctx.in_unsafe(), "depth restored to zero on exit");
     }
 
     #[test]

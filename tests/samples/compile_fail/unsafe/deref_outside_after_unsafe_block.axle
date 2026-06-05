@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0707
+// The `unsafe` marker is lexical and balanced: `with_unsafe` raises the
+// depth for the block body and restores it on exit, it does not latch.
+// A deref INSIDE the block is accepted; the SAME deref AFTER the block
+// closes is rejected again — proving the gate is scoped, not a one-shot
+// toggle that stays open for the rest of the function.
+fn readTwice(p : ptr<i8>) : i32 {
+    let first : i32 = 0;
+    unsafe {
+        first = (*p) as i32;
+    }
+    let second : i32 = (*p) as i32;   // E0707 — outside the unsafe block
+    return first + second;
+}
+
+fn main() : i32 {
+    return 0;
+}

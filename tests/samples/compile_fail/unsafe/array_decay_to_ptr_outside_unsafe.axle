@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0707
+// A dynamic array decays to the raw user-data pointer of its heap
+// buffer (`i8[] as ptr<i8>`) — the FFI seam. Stripping the
+// `[capacity|length]` header throws away the bounds check, so the
+// decay is only legal inside `unsafe { … }`. The value is a genuine
+// array type (parameter `buf : i8[]`) so it hits the `array → ptr`
+// classify arm (a `Reinterpret`), which the cast gate then rejects
+// outside `unsafe`. (`array → array` and `array → i64` stay E0001.)
+fn decay(buf : i8[]) : ptr<i8> {
+    return buf as ptr<i8>;   // E0707 — array → ptr outside unsafe
+}
+
+fn main() : i32 {
+    return 0;
+}

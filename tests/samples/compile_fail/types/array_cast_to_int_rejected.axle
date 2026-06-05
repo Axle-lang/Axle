@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0001
+// `i8[] as i64` would fabricate a bare integer address from a bounds-
+// checked array, discarding the `[capacity|length]` header — an
+// invalid cast, NOT merely an unsafe one. The value must be a genuine
+// array type (a parameter `buf : i8[]`) to reach this arm; the only
+// legal `array → raw` decay is `as ptr` (and that is `unsafe`-gated,
+// E0707). `is_reinterpretable_ptr` deliberately excludes arrays, so
+// neither `array → array` nor `array → i64` can ever classify.
+fn leakAddr(buf : i8[]) : i64 {
+    return buf as i64;   // E0001 — array → i64 (fabricated address)
+}
+
+fn main() : i32 {
+    return 0;
+}

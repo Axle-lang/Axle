@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0707
+// `unsafe` is per-function (`FunctionCtx::unsafe_depth`) and does NOT
+// propagate across a call: a callee that dereferences a raw `ptr<T>`
+// must declare its OWN `unsafe` block, even when every caller invokes
+// it from inside one. Here `deref` has no `unsafe`, so its deref is
+// E0707 regardless of how `main` calls it.
+fn deref(p : ptr<i8>) : i32 {
+    return (*p) as i32;   // E0707 — `deref` carries no `unsafe` of its own
+}
+
+fn main() : i32 {
+    return 0;
+}

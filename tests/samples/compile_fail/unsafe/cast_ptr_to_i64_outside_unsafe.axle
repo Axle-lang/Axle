@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0707
+// The reverse raw-pointer cast `ptr<T> → i64` is as dangerous as
+// `i64 → ptr<T>`: it leaks a raw address into integer arithmetic that
+// can be cast straight back into a fabricated pointer. Both directions
+// are gated to `unsafe { … }` (mirror of `cast_to_ptr_outside_unsafe`).
+fn ptrToInt(p : ptr<i8>) : i64 {
+    return p as i64;
+}
+
+fn main() : i32 {
+    return 0;
+}

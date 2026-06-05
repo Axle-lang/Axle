@@ -11,6 +11,7 @@ mod concurrency;
 mod exception;
 mod flow;
 pub mod internal;
+mod memory;
 mod name;
 mod ownership;
 pub mod pattern;

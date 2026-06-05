@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0707
+// Writing through a raw `ptr<T>` is an unchecked store — only legal
+// inside an `unsafe { … }` block.
+fn writeByte(p : ptr<i8>, v : i8) : void {
+    *p = v;
+}
+
+fn main() : i32 {
+    return 0;
+}

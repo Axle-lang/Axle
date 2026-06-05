@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0707
+// `i64 → ptr<T>` is a raw-pointer cast: it fabricates a pointer from
+// an arbitrary integer, defeating provenance. It is only legal inside
+// an `unsafe { … }` block.
+fn main() : i32 {
+    let addr : i64 = 4096;
+    let p : ptr<i8> = addr as ptr<i8>;
+    return 0;
+}

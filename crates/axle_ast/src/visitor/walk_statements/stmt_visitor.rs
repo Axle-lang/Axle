@@ -79,6 +79,7 @@ pub trait StatementVisitor {
     fn visit_declaration(&mut self, _decl: &crate::Declaration) {}
     fn visit_super_call(&mut self, _args: &[crate::Expression]) {}
     fn visit_block(&mut self, _block: &Block) {}
+    fn visit_unsafe(&mut self, _block: &Block) {}
     fn visit_break(&mut self) {}
     fn visit_continue(&mut self) {}
     fn visit_unset(&mut self, _var_name: &str) {}
@@ -157,7 +158,7 @@ pub fn walk_stmt_tree_with_recursion(visitor: &mut dyn StatementVisitor, stmt: &
         StatementKind::Defer(deferred) => {
             walk_stmt_tree_with_recursion(visitor, deferred);
         }
-        StatementKind::Block(inner) => {
+        StatementKind::Block(inner) | StatementKind::Unsafe(inner) => {
             for child in &inner.statements {
                 walk_stmt_tree_with_recursion(visitor, child);
             }
@@ -271,6 +272,9 @@ pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
         }
         StatementKind::Block(block) => {
             visitor.visit_block(block);
+        }
+        StatementKind::Unsafe(block) => {
+            visitor.visit_unsafe(block);
         }
         StatementKind::Break => {
             visitor.visit_break();

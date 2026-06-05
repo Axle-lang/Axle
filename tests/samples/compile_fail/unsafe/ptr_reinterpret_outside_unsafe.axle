@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0707
+// Reinterpreting one raw pointer type as another (`ptr<i8> → ptr<i32>`)
+// changes the element stride with no bounds or provenance check: a
+// later `*q` reads 4 bytes where 1 was allocated. The pointer-to-
+// pointer reinterpret is a raw-pointer op, gated to `unsafe { … }`.
+fn widen(p : ptr<i8>) : ptr<i32> {
+    return p as ptr<i32>;
+}
+
+fn main() : i32 {
+    return 0;
+}

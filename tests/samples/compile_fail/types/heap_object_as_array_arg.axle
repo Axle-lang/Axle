@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0001
+// A single heap object (`new Cell()`, typed `Cell*`) must NOT be passed
+// where a dynamic array `Cell[]` is expected — indexing it would read
+// past the single instance. Only a real heap *byte* buffer
+// (`malloc<i8>`) flows implicitly into a byte-array slot; a user-class
+// pointer never does.
+class Cell {
+    n: i32,
+
+    constructor(v: i32) {
+        this.n = v;
+    }
+}
+
+fn readArr(a : Cell[]) : i32 {
+    return a[5].n;
+}
+
+fn main() : i32 {
+    let c = new Cell(1);
+    return readArr(c);
+}

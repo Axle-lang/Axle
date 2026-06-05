@@ -116,6 +116,15 @@ pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
         }
         ExpressionKind::Dereference(inner) => {
             let inner_hir = convert_expression(ctx, inner);
+            // Writing through a raw `ptr<T>` is an unchecked store —
+            // only legal inside `unsafe` (mirror of the read gate in
+            // `pointer_ops::dereference`).
+            if matches!(inner_hir.ty, axle_hir::HirType::Ptr(_)) && !ctx.in_unsafe() {
+                ctx.err(SemanticError::raw_ptr_op_outside_unsafe(
+                    "writing through a `ptr<T>`",
+                    expr.span,
+                ));
+            }
             check_const_root(ctx, &inner_hir, expr.span);
             HirLValue::Deref(Box::new(inner_hir))
         }

@@ -25,6 +25,16 @@ pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span
 
 pub(crate) fn dereference(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
+    // Dereferencing a raw `ptr<T>` is an unchecked read — only legal
+    // inside `unsafe`. Managed pointers (`T*`, `Shared<T>`) and the
+    // compiler-inserted refcount wrappers carry no `HirType::Ptr` and
+    // are not gated here.
+    if matches!(inner.ty, HirType::Ptr(_)) && !ctx.in_unsafe() {
+        ctx.err(SemanticError::raw_ptr_op_outside_unsafe(
+            "dereferencing a `ptr<T>`",
+            span,
+        ));
+    }
     // A non-pointer operand must diagnose rather than silently
     // re-using the operand type. Skip when the operand has already
     // errored upstream.
@@ -126,5 +136,52 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let _ = refcount_inc(&mut ctx, &int(0), sp());
         assert!(!ctx.errors.is_empty());
+    }
+
+    /// Bind `p : ptr<i8>` in scope and return an identifier reading it.
+    fn raw_ptr_local(ctx: &mut LowerCtx) -> Expression {
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+        ctx.fn_ctx.scope.declare(
+            "p".into(),
+            Symbol {
+                kind: SymbolKind::Local(axle_hir::LocalId::new(0)),
+                ty: HirType::Ptr(Some(Box::new(HirType::I8))),
+                mutability: axle_ast::Mutability::Mutable,
+            },
+        );
+        Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0))
+    }
+
+    /// Memory-safety regression: dereferencing a raw `ptr<T>` outside an
+    /// `unsafe` block is E0707.
+    #[test]
+    fn deref_raw_ptr_outside_unsafe_is_rejected() {
+        let mut ctx = LowerCtx::new();
+        let p = raw_ptr_local(&mut ctx);
+        let _ = dereference(&mut ctx, &p, sp());
+        assert!(
+            ctx.errors
+                .iter()
+                .any(|d| d.code == crate::error::ErrorCode::E0707),
+            "expected E0707, got {:?}",
+            ctx.errors
+        );
+    }
+
+    /// The same deref is accepted inside `unsafe`.
+    #[test]
+    fn deref_raw_ptr_inside_unsafe_is_allowed() {
+        let mut ctx = LowerCtx::new();
+        let p = raw_ptr_local(&mut ctx);
+        ctx.with_unsafe(|ctx| {
+            let _ = dereference(ctx, &p, sp());
+        });
+        assert!(
+            !ctx.errors
+                .iter()
+                .any(|d| d.code == crate::error::ErrorCode::E0707),
+            "no E0707 expected inside unsafe, got {:?}",
+            ctx.errors
+        );
     }
 }

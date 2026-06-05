@@ -77,6 +77,18 @@ pub(crate) fn cast(
         ));
         return ctx.make_error(span, to);
     }
+    // Raw-pointer casts (`i64 → ptr<T>`, `ptr<T> → i64`, `ptr → ptr`,
+    // `array → ptr`) defeat provenance and bounds tracking, so they
+    // are only legal inside `unsafe`. The gate keys on the raw
+    // `HirType::Ptr` specifically — managed `T*` (HeapOwned / Shared)
+    // and class up/downcasts carry no `Ptr` and stay safe.
+    if !ctx.in_unsafe() && (matches!(source.ty, HirType::Ptr(_)) || matches!(to, HirType::Ptr(_))) {
+        ctx.err(crate::error::SemanticError::raw_ptr_op_outside_unsafe(
+            "a `ptr` cast",
+            span,
+        ));
+        return ctx.make_error(span, to);
+    }
     ctx.make_expr(
         span,
         to.clone(),
@@ -205,6 +217,15 @@ fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
         | (F64, I64) => CastKind::FloatToInt,
         (F32, F64) => CastKind::FloatWidening,
         (F64, F32) => CastKind::FloatTruncation,
+        // A dynamic array decays to the raw user-data pointer of its
+        // heap buffer — the FFI seam, handed to a C binding under
+        // `unsafe`. ONLY `array → ptr`: never `array → array` (which
+        // would reinterpret the element type and defeat the bounds
+        // check) nor `array → i64` (which would fabricate an address),
+        // because `is_reinterpretable_ptr` deliberately excludes arrays.
+        // The `to`-is-`ptr` shape means the `unsafe`-cast gate in
+        // `cast()` always fires on it.
+        _ if from.is_dynamic_array() && matches!(to, HirType::Ptr(_)) => CastKind::Reinterpret,
         // Pointer ↔ pointer is still a Reinterpret — the user is
         // explicitly saying "treat this address as a different
         // pointee type". User↔User shapes have already been classified
@@ -228,6 +249,14 @@ fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
 /// can therefore be reinterpreted to any other pointer-shaped type
 /// at the LLVM level. The canonical predicate on `HirType` excludes
 /// `Nullable` (it's a value-level option, not a memory wrapper).
+///
+/// Dynamic arrays are deliberately NOT included: a `T[]` carries a
+/// `[capacity|length]` header, so reinterpreting it to another array
+/// (`i8[] as i32[]`) or to `i64` would silently defeat the bounds
+/// check — a memory-safety hole. The only legitimate `array → raw`
+/// decay is the FFI seam, taken as an explicit `unsafe`-gated cast on
+/// the malloc result, which is already typed `HeapOwned<T>` (a member
+/// of `is_pointer_like`), so it never needs the array form.
 fn is_reinterpretable_ptr(ty: &HirType) -> bool {
     ty.is_pointer_like() || matches!(ty, HirType::Nullable(_) | HirType::Ptr(_))
 }
@@ -335,6 +364,54 @@ mod tests {
         assert_eq!(kind, CastKind::Reinterpret);
         // Silence the unused binding warning for `source`.
         let _ = source;
+    }
+
+    /// Memory-safety regression: a dynamic array decays to a raw `ptr`
+    /// for the FFI seam, but NEVER to another array nor to `i64`.
+    /// `i8[] as i32[]` would reinterpret the element stride over a
+    /// header'd buffer (then `b[i]` = out-of-bounds), and `array as i64`
+    /// would fabricate an address — both must stay unclassifiable so the
+    /// caller emits `invalid cast`. The `array → ptr` form is still
+    /// `unsafe`-gated by `cast()` (it cannot reach `classify_cast`'s
+    /// result un-gated because `to` is `ptr`).
+    #[test]
+    fn dynamic_array_casts_only_to_ptr() {
+        use axle_hir::ArraySize;
+        let dyn_arr = |elem| HirType::Array {
+            elem: Box::new(elem),
+            size: ArraySize::Dynamic,
+        };
+        let i8arr = dyn_arr(HirType::I8);
+        let i32arr = dyn_arr(HirType::I32);
+
+        assert_eq!(
+            classify_cast(&i8arr, &HirType::Ptr(None)),
+            Some(CastKind::Reinterpret),
+            "array → ptr is the FFI decay"
+        );
+        assert_eq!(
+            classify_cast(&i8arr, &i32arr),
+            None,
+            "array → array must be rejected (element-stride reinterpret = OOB)"
+        );
+        assert_eq!(
+            classify_cast(&i8arr, &HirType::I64),
+            None,
+            "array → i64 must be rejected (fabricated address)"
+        );
+    }
+
+    /// A static array (`i8[N]`, inline, no heap buffer) does not decay
+    /// to `ptr` — only the dynamic `T[]` heap form does. Keeps the seam
+    /// narrow.
+    #[test]
+    fn static_array_does_not_decay_to_ptr() {
+        use axle_hir::ArraySize;
+        let stat = HirType::Array {
+            elem: Box::new(HirType::I8),
+            size: ArraySize::Static(4),
+        };
+        assert_eq!(classify_cast(&stat, &HirType::Ptr(None)), None);
     }
 
     #[test]

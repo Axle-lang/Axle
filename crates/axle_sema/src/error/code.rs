@@ -91,6 +91,13 @@ pub enum ErrorCode {
     /// the cleanup pass emits the matching per-element walk through
     /// `HirStmtKind::FreeArray`, so no diagnostic is needed.
     E0512,
+    /// A `borrowed` / `mut` reference binding escapes the owner that
+    /// lent it — returned from the function, or stored into a field.
+    /// A borrow is a second-class reference: only `own` / `Shared<T>`
+    /// may outlive the call. Closes the dangling-borrow hole without
+    /// region inference (the receiver `self` is exempt — returning
+    /// `this` for method chaining is sound, the caller owns it).
+    E0513,
     /// `for … of <expr>` iterable is not a `Range<T>` and the
     /// iterator-protocol lowering for arbitrary iterables (collections,
     /// strings, …) is not implemented yet.
@@ -112,6 +119,10 @@ pub enum ErrorCode {
     /// inside a function body) not yet implemented — only nested
     /// `fn` is lifted to a top-level item today.
     E0705,
+    /// Raw-pointer operation outside an `unsafe { … }` block —
+    /// dereference of a `ptr<T>`, or a `i64 ↔ ptr<T>` cast. Confines
+    /// the unchecked surface so it is grep-exhaustive in `unsafe`.
+    E0707,
     /// `spawn` cannot schedule a `#[axle_native]` function — the
     /// Rust-side ABI does not match the spawn thunk's argument
     /// unpack.
