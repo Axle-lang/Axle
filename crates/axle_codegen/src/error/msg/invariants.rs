@@ -62,14 +62,6 @@ pub fn interior_nul_in_string(err: impl std::fmt::Display) -> String {
     format!("interior NUL in string literal: {}", err)
 }
 
-/// String literal bytes did not round-trip through UTF-8.
-/// HIR strings are expected to be UTF-8 (sema guarantees it) —
-/// surface the breach loudly rather than silently emitting an
-/// empty global.
-pub fn string_utf8_invalid(err: impl std::fmt::Display) -> String {
-    format!("string literal is not valid UTF-8: {}", err)
-}
-
 /// LLVM didn't return a parameter at the index the HIR call
 /// arity claimed — codegen / inkwell out-of-sync.
 pub fn param_index_missing(i: impl std::fmt::Display) -> String {

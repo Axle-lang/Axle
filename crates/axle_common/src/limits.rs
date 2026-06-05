@@ -76,17 +76,13 @@ pub const ARRAY_CAP_OFFSET: i64 = -16;
 /// Size in bytes of the length header that precedes every `string`
 /// payload. A `string` value points at byte 0 of the UTF-8 data; the
 /// `i64` byte length lives in the 8 bytes immediately before it (at
-/// `ptr + STRING_LEN_OFFSET`), and the libc allocation `axle_string_free`
-/// releases starts there too. The payload stays NUL-terminated for C
-/// interop. This makes `length` / `byteAt` O(1) without widening the FFI
-/// representation (a `string` is still a single pointer, so the Windows
-/// x64 by-value aggregate ABI is never triggered — see
-/// `axle_runtime::marshal`).
+/// `ptr - STRING_HEADER_SIZE`), which is also the start of the libc
+/// allocation `axle_string_free` releases. The payload stays
+/// NUL-terminated for C interop. This makes `length` / `byteAt` O(1)
+/// without widening the FFI representation (a `string` is still a single
+/// pointer, so the Windows x64 by-value aggregate ABI is never triggered
+/// — see `axle_runtime::marshal`).
 pub const STRING_HEADER_SIZE: u64 = 8;
-
-/// Byte offset from the user-visible `string` pointer to its `i64`
-/// byte-length slot, and the start of the libc allocation `free` releases.
-pub const STRING_LEN_OFFSET: i64 = -8;
 
 /// Baseline SIMD vector width in bits when no wider CPU capability is
 /// assumed — 128 bits (SSE2 on x86-64, NEON on AArch64), available on

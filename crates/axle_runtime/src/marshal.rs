@@ -125,9 +125,11 @@ impl AxleString {
         Self::from_rust(String::new())
     }
 
-    /// Build an owned `AxleString` from a Rust `String`. Allocates
-    /// with `libc::malloc` and null-terminates the buffer; ownership
-    /// transfers to the Axle runtime, which frees via `libc::free`.
+    /// Build an owned `AxleString` from a Rust `String` via
+    /// [`alloc_string`] (length header + bytes + NUL); ownership transfers
+    /// to the Axle runtime, which frees via [`axle_string_free`] (it
+    /// subtracts the header to recover the libc base — never call
+    /// `libc::free` on the data pointer directly).
     ///
     /// Interior NUL bytes are rejected — they would silently truncate
     /// the C-string view. Callers that need to store binary data must
@@ -194,7 +196,13 @@ impl AxleString {
         }
         // SAFETY: header invariant — `alloc_string` wrote the `i64` length
         // 8 bytes before the data pointer (malloc is ≥ 8-aligned).
-        unsafe { *(self.ptr.sub(HEADER) as *const i64) as usize }
+        let raw = unsafe { *(self.ptr.sub(HEADER) as *const i64) };
+        // Clamp negatives to 0: a valid header is always ≥ 0, so a
+        // negative value means a corrupt / non-`alloc_string` buffer.
+        // Without the clamp `as_str`'s `from_raw_parts(ptr, len)` would
+        // build an out-of-range slice (UB). Defence in depth — never hit
+        // by a well-formed string.
+        raw.max(0) as usize
     }
 
     pub fn is_empty(&self) -> bool {
