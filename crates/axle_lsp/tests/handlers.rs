@@ -9,7 +9,7 @@
 
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
-use axle_lsp::{completion, document_symbols, goto, hover};
+use axle_lsp::{code_actions, completion, document_symbols, goto, hover};
 use tower_lsp::lsp_types::{Position, Url};
 
 const URI: &str = "file:///tmp/scratch.axle";
@@ -40,6 +40,128 @@ fn hover_on_int_literal_shows_i32() {
         text
     );
     assert!(text.contains("integer literal"));
+}
+
+/// Line/column of `needle` (plus `within` bytes into it) in `src`.
+fn pos_of(src: &str, needle: &str, within: usize) -> Position {
+    let idx = src.find(needle).expect("needle present") + within;
+    let prefix = &src[..idx];
+    let line = prefix.matches('\n').count() as u32;
+    let col = (idx - prefix.rfind('\n').map(|n| n + 1).unwrap_or(0)) as u32;
+    Position::new(line, col)
+}
+
+#[test]
+fn hover_on_documented_call_shows_description_and_tags() {
+    let src = "/** Adds two ints.\n * @param a the left addend\n * @return the sum */\n\
+               fn add(a : i32, b : i32) : i32 { return a + b; }\n\
+               fn main() : void { let r = add(1, 2); }";
+    let doc = doc_with(src);
+    // Cursor on the `add` of the call site in `main`.
+    let h = hover::hover_at(&doc, pos_of(src, "add(1", 1)).expect("hover on call");
+    let text = match h.contents {
+        tower_lsp::lsp_types::HoverContents::Markup(m) => m.value,
+        other => panic!("expected Markup, got {:?}", other),
+    };
+    assert!(
+        text.contains("Adds two ints."),
+        "missing description:\n{text}"
+    );
+    assert!(text.contains("**Parameters**"), "missing params:\n{text}");
+    assert!(
+        text.contains("the left addend"),
+        "missing @param body:\n{text}"
+    );
+    assert!(text.contains("**Returns**"), "missing returns:\n{text}");
+    assert!(text.contains("the sum"), "missing @return body:\n{text}");
+}
+
+#[test]
+fn hover_on_stdlib_call_shows_metadata_doc() {
+    // `now()` is a documented prelude free function — hovering its
+    // call must surface the doc carried in the embedded metadata.
+    let src = "fn main() : void { let t = now(); }";
+    let doc = doc_with(src);
+    let h = hover::hover_at(&doc, pos_of(src, "now(", 1)).expect("hover on stdlib call");
+    let text = match h.contents {
+        tower_lsp::lsp_types::HoverContents::Markup(m) => m.value,
+        other => panic!("expected Markup, got {:?}", other),
+    };
+    assert!(
+        text.contains("milliseconds since the Unix epoch"),
+        "stdlib doc missing from hover:\n{text}"
+    );
+}
+
+#[test]
+fn code_action_offers_stdlib_auto_import() {
+    use tower_lsp::lsp_types::{
+        CodeActionContext, CodeActionOrCommand, CodeActionParams, Diagnostic, NumberOrString,
+        PartialResultParams, Range, TextDocumentIdentifier, WorkDoneProgressParams,
+    };
+    let src = "fn main() : void { let m = new HashMap<i32, i32>(); }";
+    let doc = doc_with(src);
+    let diag = Diagnostic {
+        range: Range::new(Position::new(0, 31), Position::new(0, 38)),
+        code: Some(NumberOrString::String("E0002".into())),
+        message: "`HashMap` is not in scope".into(),
+        ..Default::default()
+    };
+    let params = CodeActionParams {
+        text_document: TextDocumentIdentifier { uri: uri() },
+        range: diag.range,
+        context: CodeActionContext {
+            diagnostics: vec![diag],
+            only: None,
+            trigger_kind: None,
+        },
+        work_done_progress_params: WorkDoneProgressParams::default(),
+        partial_result_params: PartialResultParams::default(),
+    };
+    let actions = code_actions::actions(&doc, &params);
+    let import = actions.iter().find_map(|a| match a {
+        CodeActionOrCommand::CodeAction(ca) if ca.title.contains("Import `HashMap`") => Some(ca),
+        _ => None,
+    });
+    let import = import.expect("an auto-import action for HashMap");
+    assert!(
+        import.title.contains("std::collections"),
+        "import path in title: {}",
+        import.title
+    );
+    // The edit inserts a `use …::HashMap;` line.
+    let edit = import
+        .edit
+        .as_ref()
+        .and_then(|e| e.changes.as_ref())
+        .unwrap();
+    let text = &edit.values().next().unwrap()[0].new_text;
+    assert!(
+        text.starts_with("use std::collections") && text.contains("HashMap;"),
+        "edit text: {text:?}"
+    );
+}
+
+#[test]
+fn stdlib_metadata_carries_recovered_docs() {
+    // Guards the whole Phase-3 pipeline: build-time `/** */` scan →
+    // metadata fields → embedded blob → decode. If the build scan
+    // breaks, stdlib hover/completion silently lose all prose.
+    let meta = axle_lsp::stdlib::stdlib();
+    let fn_docs = meta
+        .modules
+        .iter()
+        .flat_map(|m| &m.hir.functions)
+        .filter(|f| f.doc.is_some())
+        .count();
+    let class_docs = meta
+        .modules
+        .iter()
+        .flat_map(|m| &m.hir.classes)
+        .filter(|c| c.doc.is_some())
+        .count();
+    assert!(fn_docs > 0, "no stdlib function carries a recovered doc");
+    assert!(class_docs > 0, "no stdlib class carries a recovered doc");
 }
 
 #[test]

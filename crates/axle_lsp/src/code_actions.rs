@@ -2,41 +2,44 @@
 //!
 //! Surfaces quick fixes for a small set of diagnostic codes:
 //!
-//! - **E0002** — *Undefined variable*. Suggest the closest
-//!   user-declared local / param / top-level function by Levenshtein
-//!   distance (≤ 3).
+//! **E0002** — *Undefined name* ("Undefined variable / function",
+//! "`X` is not in scope"). Two complementary fixes are offered:
 //!
-//! The action rewrites the offending identifier in place via a
-//! single-file `WorkspaceEdit`. More codes can be added one at a
-//! time without touching the dispatcher — `candidates_for`
+//! - *Add import* — when `X` names a stdlib class / interface /
+//!   function / type, insert `use std::…::X;` after the last existing
+//!   `use`. The path is the full module path the compiler's own
+//!   diagnostic hint suggests, so the inserted import always resolves.
+//! - *Replace* — the closest user-declared local / param / top-level
+//!   function by Levenshtein distance (≤ 3), for typos.
+//!
+//! Each action emits a single-file `WorkspaceEdit`. More codes can be
+//! added without touching the dispatcher — `candidates_for`
 //! centralises the per-code logic.
 
 use crate::document::Document;
+use crate::stdlib::stdlib;
 use axle_hir::HirProgram;
 use axle_sema::ErrorCode;
 use std::collections::HashMap;
 use tower_lsp::lsp_types::{
-    CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams, NumberOrString, Range,
-    TextEdit, Url, WorkspaceEdit,
+    CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams, NumberOrString, Position,
+    Range, TextEdit, Url, WorkspaceEdit,
 };
 
 const MAX_LEVENSHTEIN_DISTANCE: usize = 3;
 const MAX_SUGGESTIONS: usize = 3;
 
 pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCommand> {
-    // Prefer the current analysis when available, fall back to the
-    // last-good HIR so code actions still fire during error states.
-    // The stale HIR's byte offsets are unusable, but symbol *names*
-    // are what we need for Levenshtein-driven suggestions.
-    let hir = match doc
+    // Typo replacements need a HIR (current, or the last-good one so
+    // they still fire mid-error). Auto-import does not — it reads only
+    // the stdlib metadata — so a missing HIR must not suppress it.
+    let hir = doc
         .report
         .as_ref()
         .and_then(|r| r.analysis.as_ref())
         .or(doc.last_good_analysis.as_ref())
-    {
-        Some(a) => &a.hir,
-        None => return Vec::new(),
-    };
+        .map(|a| &a.hir);
+    let import_at = crate::imports::insert_position(&doc.rope);
 
     let mut out = Vec::new();
     for diag in &params.context.diagnostics {
@@ -49,6 +52,7 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
             diag.range,
             &params.text_document.uri,
             hir,
+            import_at,
         ) {
             out.push(CodeActionOrCommand::CodeAction(action));
         }
@@ -69,28 +73,114 @@ fn candidates_for(
     message: &str,
     range: Range,
     uri: &Url,
-    hir: &HirProgram,
+    hir: Option<&HirProgram>,
+    import_at: Position,
 ) -> Vec<CodeAction> {
-    if code != format!("{:?}", ErrorCode::E0002) {
+    // Compare via `Display` (the public code spelling, e.g. `E0002`), not
+    // the Debug representation, so the match survives any future change to
+    // how `ErrorCode` derives `Debug`.
+    if code != ErrorCode::E0002.to_string() {
         return Vec::new();
     }
     let Some(undefined) = parse_undefined_name(message) else {
         return Vec::new();
     };
-    suggest_replacements(&undefined, range, uri, hir)
+    // Imports first (they're the likely fix for a known stdlib name),
+    // then typo replacements (only when a HIR is available).
+    let mut out = import_actions(&undefined, uri, import_at);
+    if let Some(hir) = hir {
+        out.extend(suggest_replacements(&undefined, range, uri, hir));
+    }
+    out
 }
 
+/// Extract the offending name from any of the E0002 phrasings:
+/// "Undefined variable: X", "Undefined function: X", "`X` is not in scope".
 fn parse_undefined_name(message: &str) -> Option<String> {
-    // `SemanticError::undefined_variable` formats as "Undefined variable: NAME".
-    message
-        .split_once("Undefined variable:")
-        .map(|(_, n)| {
-            n.trim()
-                .trim_end_matches('\'')
-                .trim_start_matches('\'')
-                .to_string()
+    for tag in ["Undefined variable:", "Undefined function:"] {
+        if let Some((_, rest)) = message.split_once(tag) {
+            let name = rest.trim().trim_matches(['\'', '`']).trim();
+            if !name.is_empty() {
+                return Some(name.to_string());
+            }
+        }
+    }
+    if message.contains("is not in scope") {
+        // "`X` is not in scope" — the backticked first token.
+        let start = message.find('`')? + 1;
+        let end = message[start..].find('`')? + start;
+        let name = message[start..end].trim();
+        if !name.is_empty() {
+            return Some(name.to_string());
+        }
+    }
+    None
+}
+
+/// Offer `use std::…::Name;` quick fixes for every stdlib export that
+/// matches `name`. The path is the full metadata module path with `/`
+/// rewritten to `::` — identical to the compiler's own diagnostic
+/// hint, so the inserted import always resolves.
+fn import_actions(name: &str, uri: &Url, import_at: Position) -> Vec<CodeAction> {
+    let meta = stdlib();
+    let mut targets: Vec<(&'static str, String)> = Vec::new();
+    if let Some((path, _)) = meta.find_class_any_module(name) {
+        targets.push(("class", path.to_string()));
+    }
+    if let Some((path, _)) = meta.find_interface_any_module(name) {
+        targets.push(("interface", path.to_string()));
+    }
+    for module in &meta.modules {
+        if module.hir.functions.iter().any(|f| f.name == name) {
+            targets.push(("function", module.path.clone()));
+        }
+        if module.hir.types.iter().any(|t| t.name == name) {
+            targets.push(("type", module.path.clone()));
+        }
+    }
+    targets.sort();
+    targets.dedup();
+
+    targets
+        .into_iter()
+        .enumerate()
+        .map(|(i, (kind, path))| {
+            let use_path = path.replace('/', "::");
+            import_action(uri, import_at, name, kind, &use_path, i == 0)
         })
-        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn import_action(
+    uri: &Url,
+    at: Position,
+    name: &str,
+    kind: &str,
+    use_path: &str,
+    preferred: bool,
+) -> CodeAction {
+    let mut changes = HashMap::new();
+    changes.insert(
+        uri.clone(),
+        vec![TextEdit {
+            range: Range { start: at, end: at },
+            new_text: format!("use {use_path}::{name};\n"),
+        }],
+    );
+    CodeAction {
+        title: format!("Import `{name}` ({kind}) from `{use_path}`"),
+        kind: Some(CodeActionKind::QUICKFIX),
+        diagnostics: None,
+        edit: Some(WorkspaceEdit {
+            changes: Some(changes),
+            document_changes: None,
+            change_annotations: None,
+        }),
+        command: None,
+        is_preferred: Some(preferred),
+        disabled: None,
+        data: None,
+    }
 }
 
 fn suggest_replacements(

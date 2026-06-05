@@ -3,6 +3,14 @@
 //! interface / free function, plus the doc-comment block that
 //! preceded each entry.
 //!
+//! Doc comments arrive on two channels. `///` line comments survive
+//! as `Token::DocComment` and accumulate through `pending_doc`.
+//! JSDoc / TS-doc `/** … */` blocks are skipped by the lexer, so
+//! [`block_doc`] re-reads the raw source to recover them and the
+//! walker binds each block to the declaration that immediately
+//! follows it — reaching across an `@link_name(…)` annotation when
+//! one sits between the block and the `fn`.
+//!
 //! Deliberately permissive: we accept anything the lexer can
 //! tokenise. Malformed source survives the walk and just yields
 //! less detailed entries (the bench tests for the lexer cover
@@ -22,11 +30,15 @@
 //!   `skip_balanced_braces`, `try_parse_field`,
 //!   `try_parse_iface_method`, `consume_generics`,
 //!   `consume_until_lbrace`, `consume_identifier`, `peek_token`).
+//! - `block_doc.rs` — `/** … */` source scanner ([`BlockDoc`],
+//!   `scan_block_docs`, `clean_block_doc`).
 
+mod block_doc;
 mod tokens;
 mod walker;
 
 use axle_lexer::{tokenize, SpannedToken};
+use block_doc::{scan_block_docs, BlockDoc};
 
 /// One Axle source file, post-extraction.
 #[derive(Debug, Default)]
@@ -117,6 +129,7 @@ pub fn extract_module(label: &str, source: &str) -> Result<Module, String> {
         source,
         pending_doc: Vec::new(),
         module_doc_consumed: false,
+        block_docs: scan_block_docs(source),
     };
     walker.walk(&mut module);
     Ok(module)
@@ -134,6 +147,12 @@ struct Walker<'a> {
     /// the module-level doc (or decided there isn't one). Stops
     /// us reattaching the module preamble to the first declaration.
     module_doc_consumed: bool,
+    /// Every `/** … */` block recovered from the source, in order.
+    /// The lexer skips block comments, so these are bound to their
+    /// following declaration by byte adjacency rather than by token.
+    /// The first block is claimed as the module header; the rest are
+    /// attached to the declaration each immediately precedes.
+    block_docs: Vec<BlockDoc>,
 }
 
 /// Strip the leading `///` and at most one space — `/// foo`
@@ -190,5 +209,84 @@ mod tests {
         // and simply produces no entry.
         let module = extract_module("std/test", "exception { }").expect("extract");
         assert!(module.classes.is_empty());
+    }
+
+    #[test]
+    fn test_extract_block_doc_attaches_to_free_function() {
+        let src = "/** Module header. */\n\n\
+                   /** Adds two numbers. */\n\
+                   fn add(a : i32, b : i32) : i32 { return a + b; }";
+        let module = extract_module("std/test", src).expect("extract");
+        assert!(
+            module.doc.iter().any(|l| l.contains("Module header")),
+            "first block is the module header"
+        );
+        assert_eq!(module.free_functions.len(), 1);
+        assert!(
+            module.free_functions[0]
+                .doc
+                .iter()
+                .any(|l| l.contains("Adds two numbers")),
+            "second block attaches to the function"
+        );
+    }
+
+    #[test]
+    fn test_extract_first_block_is_header_even_when_adjacent() {
+        // No blank line / `use` / banner between the header and the
+        // first declaration: the block is still the module header, not
+        // the interface's doc.
+        let src = "/** The framework header. */\n\
+                   interface It { hasNext() : boolean; }";
+        let module = extract_module("std/test", src).expect("extract");
+        assert!(module.doc.iter().any(|l| l.contains("framework header")));
+        assert_eq!(module.interfaces.len(), 1);
+        assert!(
+            module.interfaces[0].doc.is_empty(),
+            "the header must not bleed into the interface"
+        );
+    }
+
+    #[test]
+    fn test_extract_block_doc_crosses_link_name_annotation() {
+        let src = "/** Header. */\n\n\
+                   /** Allocates a thing. */\n\
+                   @link_name(\"__x\")\n\
+                   native fn make() : i32;";
+        let module = extract_module("std/test", src).expect("extract");
+        assert_eq!(module.free_functions.len(), 1);
+        assert!(
+            module.free_functions[0]
+                .doc
+                .iter()
+                .any(|l| l.contains("Allocates a thing")),
+            "the doc reaches the fn across the @link_name annotation"
+        );
+    }
+
+    #[test]
+    fn test_extract_block_doc_preserves_ts_doc_tags() {
+        let src = "/** Header. */\n\
+                   /** Sums two ints.\n\
+                   \x20* @param a the left addend\n\
+                   \x20* @return the sum */\n\
+                   fn add(a : i32, b : i32) : i32 { return a + b; }";
+        let module = extract_module("std/test", src).expect("extract");
+        let doc = &module.free_functions[0].doc;
+        assert!(doc.iter().any(|l| l == "@param a the left addend"));
+        assert!(doc.iter().any(|l| l == "@return the sum"));
+    }
+
+    #[test]
+    fn test_extract_block_doc_ignored_inside_string_literal() {
+        // A `/*` inside a string is not a doc block.
+        let src = "/** Header. */\n\
+                   fn re() : string { return \"/** not a doc */\"; }";
+        let module = extract_module("std/test", src).expect("extract");
+        assert!(module.doc.iter().any(|l| l.contains("Header")));
+        assert!(
+            module.free_functions[0].doc.is_empty(),
+            "string-embedded /** must not attach as a doc"
+        );
     }
 }

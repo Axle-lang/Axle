@@ -6,13 +6,20 @@
 //! - `initialize` / `initialized` / `shutdown`,
 //! - `textDocument/{didOpen,didChange,didClose}` with full-text sync,
 //! - `textDocument/publishDiagnostics` (lex + parse + sema errors),
-//! - `textDocument/hover` — type + kind of the expression at the cursor,
+//! - `textDocument/hover` — type + kind of the expression at the
+//!   cursor, plus the `/** … */` documentation of the declaration it
+//!   refers to (user code recovered from source; stdlib symbols from
+//!   the embedded metadata), with `@param` / `@return` / `@throws`
+//!   rendered,
 //! - `textDocument/definition` — navigate to the source of locals,
 //!   params, functions, methods, fields, types,
 //! - `textDocument/documentSymbol` — outline (classes, structs,
 //!   enums, interfaces, top-level functions),
-//! - `textDocument/completion` — keywords + stdlib exports + user
-//!   symbols, no context detection yet,
+//! - `textDocument/completion` — context-aware (member / scoped-path /
+//!   import / type / `new` / bare-identifier); proposes in-scope
+//!   locals + params, user declarations, keywords, snippets, and the
+//!   stdlib surface (with doc tooltips). Falls back to the last good
+//!   analysis so symbols persist while the file is mid-edit,
 //! - `textDocument/signatureHelp` — active-parameter-aware signature
 //!   rendering for a containing `Call` expression,
 //! - `textDocument/references` — full-HIR walk collecting every use
@@ -25,8 +32,9 @@
 //! - `textDocument/semanticTokens/full` — one token per classified
 //!   HIR expression (VARIABLE, PARAMETER, FUNCTION, METHOD, PROPERTY,
 //!   TYPE, STRING, NUMBER) in LSP delta-compressed form,
-//! - `textDocument/codeAction` — quick fixes for `E0002` via
-//!   Levenshtein-closest user-declared symbol,
+//! - `textDocument/codeAction` — quick fixes for `E0002`: auto-import
+//!   (`use std::…::Name;`) when the name is a stdlib export, plus the
+//!   Levenshtein-closest user-declared symbol for typos,
 //! - `workspace/symbol` — fuzzy-filtered symbols across every open
 //!   document.
 //!
@@ -42,10 +50,12 @@ pub mod code_actions;
 pub mod completion;
 pub mod conversions;
 pub mod diagnostics;
+pub mod doc_comments;
 pub mod document;
 pub mod document_symbols;
 pub mod goto;
 pub mod hover;
+pub mod imports;
 pub mod inlay_hints;
 pub mod logging;
 pub mod references;

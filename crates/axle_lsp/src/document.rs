@@ -6,7 +6,25 @@
 //! only place that mutates the rope and re-runs the pipeline.
 
 use crate::analysis::{Analysis, AnalysisReport};
+use crate::doc_comments::DocComments;
 use ropey::Rope;
+
+/// Materialised source + its doc-comment scan, refreshed on every rope
+/// change. `replace_all` (FULL document sync — see `server.rs`) is the
+/// only path that mutates the rope, so this stays in lockstep with it.
+struct DocCache {
+    source: String,
+    comments: DocComments,
+}
+
+impl DocCache {
+    fn build(text: &str) -> Self {
+        Self {
+            source: text.to_string(),
+            comments: DocComments::scan(text),
+        }
+    }
+}
 
 /// One open document in the LSP.
 pub struct Document {
@@ -24,6 +42,11 @@ pub struct Document {
     /// source positions in the old HIR no longer match the new
     /// rope.
     pub last_good_analysis: Option<Analysis>,
+    /// Source + doc-comment scan cached per rope version. Hover binds
+    /// doc comments to declarations by re-reading the source; caching
+    /// it here turns a per-request O(len) materialise-and-scan into one
+    /// scan per edit.
+    doc_cache: DocCache,
 }
 
 impl Document {
@@ -33,6 +56,7 @@ impl Document {
             version,
             report: None,
             last_good_analysis: None,
+            doc_cache: DocCache::build(text),
         }
     }
 
@@ -50,11 +74,19 @@ impl Document {
         self.rope = Rope::from_str(text);
         self.version = version;
         self.report = None;
+        self.doc_cache = DocCache::build(text);
     }
 
     /// Materialise the rope as a `String`. Allocates — callers that
     /// only need a slice of lines should query the rope directly.
     pub fn text(&self) -> String {
         self.rope.to_string()
+    }
+
+    /// The cached document source and its doc-comment scan (refreshed on
+    /// every edit). Lets hover bind doc comments without re-materialising
+    /// the rope and re-scanning every `/** … */` block per request.
+    pub fn doc_comments(&self) -> (&str, &DocComments) {
+        (&self.doc_cache.source, &self.doc_cache.comments)
     }
 }

@@ -65,6 +65,47 @@ fn c() : void { let z = 3; }
     );
 }
 
+#[test]
+fn inlay_hints_only_for_inferred_lets() {
+    // A declaration that already spells its type gets NO hint (the `: T`
+    // would just duplicate the annotation already on screen); only the
+    // inferred `let b` / `const d` are hinted.
+    let src =
+        "fn main() : void { let a : i64 = 1; let b = 2; const c : f64 = 3.0; const d = 4.0; }";
+    let doc = doc_with(src);
+    let range = Range {
+        start: Position::new(0, 0),
+        end: Position::new(1, 0),
+    };
+    let hints = inlay_hints::hints_in_range(&doc, range);
+    assert_eq!(
+        hints.len(),
+        2,
+        "expected hints only on the 2 inferred decls (b, d), got {}: {:?}",
+        hints.len(),
+        hints
+    );
+}
+
+#[test]
+fn inlay_hints_no_duplicate_per_declaration() {
+    // Regression: one inferred decl must produce exactly one hint — never
+    // a stack of `: T : T : T` at the same anchor.
+    let src = "fn main() : void { let x = 7; }";
+    let doc = doc_with(src);
+    let range = Range {
+        start: Position::new(0, 0),
+        end: Position::new(1, 0),
+    };
+    let hints = inlay_hints::hints_in_range(&doc, range);
+    assert_eq!(
+        hints.len(),
+        1,
+        "expected exactly one hint for one inferred decl, got {:?}",
+        hints
+    );
+}
+
 // -- Semantic tokens --------------------------------------------------
 
 #[test]

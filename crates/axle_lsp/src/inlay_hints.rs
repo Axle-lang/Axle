@@ -1,10 +1,12 @@
 //! `textDocument/inlayHint` handler.
 //!
-//! Emits a type hint for every `let` / `const` declaration in the
-//! requested range. Placement: immediately before the `=` sign of
-//! the statement, so a `let x = 1;` gets rendered as
-//! `let x[: i32] = 1;`. When no `=` is present (pattern decl,
-//! ignored by the MVP) the hint is skipped.
+//! Emits a type hint for every `let` / `const` declaration **whose type
+//! is inferred** (no explicit annotation) in the requested range.
+//! Placement: immediately before the `=` sign of the statement, so a
+//! `let x = 1;` gets rendered as `let x[: i32] = 1;`. A declaration that
+//! already spells its type (`let x : i64 = 1;`) gets **no** hint — the
+//! `: T` would just duplicate the annotation already on screen. When no
+//! `=` is present (pattern decl, ignored by the MVP) the hint is skipped.
 //!
 //! Filters to the requested range so scrolling long files doesn't
 //! ask the sema for thousands of hints per viewport.
@@ -33,6 +35,14 @@ pub fn hints_in_range(doc: &Document, range: Range) -> Vec<InlayHint> {
         hir: &analysis.hir,
     };
     walk_hir_program(&mut collector, &analysis.hir);
+    // A given anchor (`=` of a declaration) must carry at most one hint.
+    // Dedupe by position so nothing can stack `: T : T` at the same spot.
+    collector
+        .hints
+        .sort_by_key(|h| (h.position.line, h.position.character));
+    collector
+        .hints
+        .dedup_by_key(|h| (h.position.line, h.position.character));
     collector.hints
 }
 
@@ -86,6 +96,14 @@ fn build_hint(
     // Find the byte offset of the first `=` inside the statement.
     let snippet = rope_slice(rope, stmt_span.start(), stmt_span.end())?;
     let eq_off = snippet.find('=')?;
+    // Skip a declaration that already carries an explicit type: in the
+    // `let`/`const` grammar the only `:` before the `=` is the
+    // type-annotation separator (`let x : i64 = …`). Inferred
+    // declarations (`let x = …`) have none, and only those get a hint —
+    // otherwise the label would just echo the type already on screen.
+    if snippet.get(..eq_off).is_some_and(|head| head.contains(':')) {
+        return None;
+    }
     let anchor_byte = stmt_span.start() + u32::try_from(eq_off).unwrap_or(0);
 
     let anchor_span = Span::with_source(stmt_span.source(), anchor_byte, anchor_byte);
