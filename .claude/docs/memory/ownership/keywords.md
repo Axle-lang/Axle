@@ -67,7 +67,7 @@ See [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md) for the runtime
 
 Axle aims at Kotlin-shaped ergonomics. Two prefix qualifiers (plus the default borrow) cover read/mutate/consume; `Shared<T>` covers the cross-thread / aliased case as a real type. No Rust-style lifetime annotations.
 
-Rare patterns (temporary mutable aliasing, pointer arithmetic, unsafe blocks) are not exposed at the language surface today. They'll be added via `unsafe { ... }` when the need arises (see [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md)).
+Raw-pointer work is confined to `unsafe { … }`, which is a real enforced gate: dereferencing a `ptr<T>` and `i64 ↔ ptr<T>` casts are rejected outside it with **E0707** (see [`../philosophy.md`](../philosophy.md) §"Raw pointers are confined"). Other rare patterns (temporary mutable aliasing) are not surfaced at the language level today (see [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md)).
 
 ## See also
 

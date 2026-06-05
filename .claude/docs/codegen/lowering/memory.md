@@ -138,10 +138,18 @@ Two HIR shapes reach codegen for dynamic-array release :
 
 `HirExprKind::ShareOwned(inner)` and `HirExprKind::TryUnwrapShared(inner)` lower the `own ↔ Shared<T>` boundary :
 
-- `emit_share_owned` : `axle_shared_alloc(sizeof T)` + memcpy + `stamp_type_id` + `libc::free(src)`. The source operand was `Consumed` at sema time, so no scope-exit cleanup fires on it later.
-- `emit_try_unwrap` : speculative `axle_refcount_decrement` → branch on `== 1`. Unique branch : `libc::malloc` + memcpy + `axle_shared_free` → `Nullable::Some(own_ptr)`. Shared-lives branch : `axle_refcount_increment` to undo the speculative dec → `Nullable::None`.
+- `emit_share_owned` : `axle_shared_alloc(sizeof T)` + memcpy of the whole struct (the trailing `__type_id` RTTI slot is copied, so no separate `stamp_type_id` is needed) + `libc::free(src)`. The source operand is `Consumed` at sema and excluded from drop-insertion, so the `free` here is the sole release.
+- `emit_try_unwrap` : the speculative `axle_refcount_decrement` IS the drop of this handle's reference → branch on `== 1`. Unique branch : `libc::malloc` + memcpy + `axle_shared_free` → `Nullable::Some(own_ptr)`. Contended branch : **no** restore-increment — the reference is genuinely released (surviving holders free at their own scope exit, so it's leak-free) → `Nullable::None`. `Nullable<own T>` is an opaque pointer, so the merge is a single `phi` of `own_ptr` against `null`.
 
-`HirStmtKind::StackDtor { class, ptr }` is the frame-pop destructor for stack-promoted user classes : a direct `<class>::__dtor(ptr)` call without `free` (the alloca is reclaimed by the LLVM frame).
+`HirStmtKind::StackDtor { class, ptr }` is the frame-pop destructor for stack-promoted user classes : a direct `<class>::__dtor(ptr)` call without `free` (the alloca is reclaimed by the LLVM frame). A field-bearing stdlib collection (`HashMap`) is stack-promoted and torn down through exactly this path — its synthesised `__dtor` `FreeArray`s the internal buffers (audit L-2).
+
+`HirStmtKind::DropOwnedObject { class_id, ptr, nullable }` frees a single owned heap object — the `Shared.try_unwrap` recovery and any `HeapOwned<class>` binding/field : an optional null-guard (when `nullable`), then the registered `<class>::__dtor(ptr)` (if any), then `libc::free(ptr)` at the raw base (no header offset, unlike `DropArray`). Audit L-1 / L-3.
+
+The three `Weak<T>` operations lower the strong ↔ weak boundary :
+
+- `HirExprKind::Downgrade(inner)` : `axle_shared_downgrade(ptr)` — bumps the weak count and returns the same pointer typed `Weak<T>`.
+- `HirExprKind::UpgradeWeak(inner)` : `axle_weak_upgrade(ptr)` — a CAS-loop that bumps the strong count iff it is non-zero, returning the pointer (`Nullable::Some`) or null (`Nullable::None`) once the payload has been dropped.
+- `HirExprKind::WeakDec(inner)` : `axle_weak_decrement(ptr)` — the `Weak<T>` drop; decrements the weak count and deallocates the block when both counts reach zero. Emitted as a scope-exit cleanup by `drop_insertion` for every `Weak<T>` binding.
 
 ## Lifetime intrinsics
 

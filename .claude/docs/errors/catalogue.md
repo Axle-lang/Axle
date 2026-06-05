@@ -32,7 +32,7 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 | Code | Trigger |
 |---|---|
 | E0281 | `mut<T>` parameter declared but never mutated |
-| E0282 | Refcount operation on non-`Shared<T>` operand |
+| E0282 | *(retired, never minted)* refcount op on non-`Shared<T>` operand — the variant is reserved in `error/code.rs` but no factory raises it; `axle_diagnostics` aliases the legacy name onto E0503 |
 
 **Retired** : E0280 (`own<T>` consumed twice, counter-based) — superseded by the branch-aware flow walker E0501. The legacy name resolves through `axle_diagnostics::ErrorCode::legacy_name` so old snapshot tests and external references keep working.
 
@@ -45,7 +45,7 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 
 **Retired** : E0295 — sema's `range_check` accepts silently when the bound cannot be proven, so the diagnostic was never emitted. The slot is reservable for a future opt-in strict-mode bounds check.
 
-## Ownership flow lattice (E0501-E0512)
+## Ownership flow lattice (E0501-E0513)
 
 | Code | Trigger |
 |---|---|
@@ -55,6 +55,7 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 | E0506 | Use after free — read through a binding after `free(x)` dropped it |
 | E0508 | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` (or vice versa) on a binding |
 | E0511 | Local of a `Closeable`-implementing class went out of scope without a visible `close()` |
+| E0513 | A reference-typed `borrowed`/`mut` binding escapes its owner — *returned* from the function or *stored into a field*. Second-class references: only `own`/`Shared<T>` may outlive the call. The receiver `self` is exempt (returning `this` for chaining is sound). See [`../sema/checks/borrow-escape.md`](../sema/checks/borrow-escape.md). |
 
 **Reserved** : E0502, E0503, E0507 — lattice expansions gated on the loop-fixpoint refinement. **Retired** : E0512 — refcounted / destructor-bearing element types in `T[]` are lowered safely via the element-cleanup walk, so no diagnostic is needed.
 
@@ -96,6 +97,16 @@ These are sema-side rejections with a precise span for shapes the parser accepts
 | E0703 | `try (resource) { … }` (try-with-resources) | SPEC ONLY |
 | E0704 | `unset(x)` statement | SPEC ONLY |
 | E0705 | Nested type declaration (nested `class` / `struct` / `interface` — only nested `fn` is lifted today) | SPEC ONLY |
+| E0707 | Raw-pointer operation outside `unsafe` — dereference of a `ptr<T>` or an `i64 ↔ ptr<T>` cast performed outside an `unsafe { … }` block | ENFORCED |
+
+E0707 is not an unimplemented-feature placeholder: it is the active
+memory-safety gate that confines the unchecked raw-pointer surface to
+`unsafe` blocks (so the danger stays grep-exhaustive). It is raised by
+`axle_sema`'s raw-op gates in `hir_builder::expr::coerce::type_ops`
+(casts) and `hir_builder::expr::access_grp` (deref read / write). The
+full mechanism — gated operations, the per-function `unsafe` scope, and
+the adjacent array-cast rules — is consolidated in
+[`../sema/checks/unsafe-gate.md`](../sema/checks/unsafe-gate.md).
 
 **Reserved / referenced but never minted** :
 - **E0702** — slot kept open for the `HirCallTarget::Import` codegen-leak case; sema intentionally accepts unresolved imports as deferred. Codegen's `IMPORT_CALL_LEAKED_PAST_SEMA` marker mentions the code but no sema factory mints it.

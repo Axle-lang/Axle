@@ -33,6 +33,9 @@ extension in `editors/vscode/` is the reference client.
 - [`identifier-spans.md`](identifier-spans.md) — the HIR
   `callee_span` / `name_span` / `HirTypeDef.span` contract sema
   guarantees and the LSP consumes.
+- [`doc-comments.md`](doc-comments.md) — `/** … */` recovery: the shared
+  `axle_lexer::doc_scan` primitive, build-time stdlib doc indexing
+  (metadata schema v4), and hover / completion surfacing.
 - [`vscode-extension.md`](vscode-extension.md) — what the bundled
   `editors/vscode/` extension contributes on top of the protocol.
 

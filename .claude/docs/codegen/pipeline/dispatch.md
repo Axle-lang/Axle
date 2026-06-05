@@ -34,7 +34,7 @@ files under `expr/`:
 - `expr/logic.rs` — short-circuit `&&` / `||`
 - `expr/numeric.rs` — numeric coercion + promote-pair helpers
 - `expr/range_value.rs` — `Range<T>` as a value
-- `expr/rtti.rs` — type checks + downcasts
+- `expr/rtti.rs` — `is` / `!is` type checks (downcasts are not lowered here; `CastKind::Downcast` is rejected as `Unsupported` in `expr/casts.rs`)
 - `expr/strings.rs` — concat + interpolation lowering
 - `expr/super_call.rs`
 - `expr/args.rs` — argument lowering helpers (used by `calls.rs` /

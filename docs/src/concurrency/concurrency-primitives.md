@@ -11,7 +11,7 @@ threads in the first place.
 
 | You need to … | Reach for … |
 |---|---|
-| share a single int / long / bool, atomic ops only | `AtomicInteger` / `AtomicLong` / `AtomicBoolean` |
+| share a single int / long / bool, atomic ops only | `AtomicI32` / `AtomicI64` / `AtomicBoolean` |
 | protect a multi-step read-modify-write | `synchronized (lock) { … }` |
 | read often, write rarely | `ReadWriteLock` |
 | pass values between threads | `BoundedChannel` / `UnboundedChannel` |
@@ -21,13 +21,13 @@ threads in the first place.
 
 ## Atomic primitives
 
-### `AtomicInteger` — lock-free counter
+### `AtomicI32` — lock-free counter
 
 ```axle
-use std::concurrent::AtomicInteger;
+use std::concurrent::AtomicI32;
 
 fn main() : i32 {
-    let counter : AtomicInteger = new AtomicInteger(0);
+    let counter : AtomicI32 = new AtomicI32(0);
     counter.increment();                       // returns the old value
     counter.addAndGet(10);                     // returns the new value (11)
     counter.decrement();                       // back to 10
@@ -37,7 +37,7 @@ fn main() : i32 {
 }
 ```
 
-`AtomicInteger` exposes :
+`AtomicI32` exposes :
 - `get()` / `set(v)` — atomic load / store
 - `increment()` / `decrement()` — `fetch_add(±1)`, returns old value
 - `addAndGet(d)` — returns new value after adding `d`
@@ -45,14 +45,14 @@ fn main() : i32 {
 Cross-thread example :
 
 ```axle
-fn bump1000(hits : Shared<AtomicInteger>) : i32 {
+fn bump1000(hits : Shared<AtomicI32>) : i32 {
     let i : i32 = 0;
     while (i < 1000) { hits.increment(); i = i + 1; }
     return 0;
 }
 
 fn main() : i32 {
-    let hits : Shared<AtomicInteger> = new shared AtomicInteger(0);
+    let hits : Shared<AtomicI32> = new shared AtomicI32(0);
 
     let f1 : Future<i32> = spawn bump1000(hits);
     let f2 : Future<i32> = spawn bump1000(hits);
@@ -63,12 +63,12 @@ fn main() : i32 {
 }
 ```
 
-### `AtomicLong` — same shape, 64-bit
+### `AtomicI64` — same shape, 64-bit
 
 ```axle
-use std::concurrent::AtomicLong;
+use std::concurrent::AtomicI64;
 
-let bytes : AtomicLong = new AtomicLong(0);
+let bytes : AtomicI64 = new AtomicI64(0);
 bytes.addAndGet(4096);
 let total : i64 = bytes.get();
 ```

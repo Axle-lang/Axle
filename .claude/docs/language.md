@@ -54,6 +54,14 @@ a literal `x / 0` / `x / 0.0` is rejected at compile time (E0019), and
 a non-literal divisor that turns out to be zero traps at runtime (both
 integer and float) instead of diverging.
 
+A `i64 ↔ ptr<T>` cast, a `ptr<A> → ptr<B>` reinterpret, and a dynamic
+`array → ptr` decay are **raw-pointer** operations: they are rejected
+outside an `unsafe { … }` block with **E0707** (as is dereferencing a
+`ptr<T>`). Managed pointers (`T*`, `Shared<T>`) and class up/downcasts
+carry no raw `ptr` and need no `unsafe`. See "C interop" below and
+[`memory/philosophy.md`](memory/philosophy.md) §"Raw pointers are
+confined".
+
 ### Opt-in nullable (non-primitive)
 - `T?` (with flow-sensitive narrowing — see [`sema/typing/nullable-narrowing.md`](sema/typing/nullable-narrowing.md))
 
@@ -330,7 +338,9 @@ spanned error because codegen has no lowering for them yet:
 | Try-with-resources | `try (let f = open(p)) { … }` | E0703 |
 | `unset(x)` | `unset(handle);` | E0704 |
 | Nested type declaration (`class` / `struct` in a fn body) | — | E0705 |
-| Top-level global read from a function body | — | E0706 |
+
+(A top-level global read from a function body is **accepted** by sema —
+the E0706 slot is reserved but never minted; see the error catalogue.)
 
 Lambdas are gated on closure conversion + dispatch ABI; async blocks on
 the async state-machine lowering. See
@@ -342,7 +352,7 @@ the async state-machine lowering. See
 extern "C" fn libc_strlen(s : ptr<u8>) : i64;
 ```
 
-`ptr<T>` is the FFI bridge. ABI names come from `axle_common::abi`.
+`ptr<T>` is the FFI bridge and is **unchecked**: dereferencing it or casting `i64 ↔ ptr<T>` is only allowed inside an `unsafe { … }` block (E0707 otherwise), so the raw-pointer surface stays confined and grep-exhaustive. ABI names come from `axle_common::abi`.
 
 ## See also
 

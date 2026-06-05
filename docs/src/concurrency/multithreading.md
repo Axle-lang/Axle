@@ -276,7 +276,7 @@ synchronized (counter) { counter.bump(); }
 let now : i32 = counter.read();                 // unsynchronized read!
 ```
 
-Fix : either lock the read too, or use `AtomicInteger`.
+Fix : either lock the read too, or use `AtomicI32`.
 
 ### 2. Holding a lock across `await`
 

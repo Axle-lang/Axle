@@ -27,13 +27,16 @@
 │    ⟂ refcount_balance::run        — RefcountInc on alias   │
 │    ⟂ drop_insertion::run          — emit per-scope cleanup │
 │                                     (RefcountDec / Free /  │
-│                                     FreeArray / StringFree │
-│                                     / MutexDestroy /       │
-│                                     StackDtor) at every    │
+│                                     FreeArray / DropArray /│
+│                                     StringFree /           │
+│                                     MutexDestroy /         │
+│                                     StackDtor /            │
+│                                     DropOwnedObject /      │
+│                                     WeakDec) at every      │
 │                                     exit edge              │
 │    exception_check::check         — E0005                  │
-│    flow::check                    — E0001 / E0008 / E0013  │
-│                                     / E0021                │
+│    flow::check                    — E0001 / E0008 / E0009  │
+│                                     / E0013                │
 │    return_type::check             — E0001                  │
 │    ⟂ return_widening::run         — widen return exprs     │
 │    range_check::check                                      │

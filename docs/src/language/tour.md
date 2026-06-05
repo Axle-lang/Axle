@@ -197,7 +197,7 @@ fn main() : i32 {
 
 `spawn` runs the expression on a worker thread ; `await` blocks
 the current thread until the future resolves. The synchronisation
-primitives (`Mutex`, `AtomicInteger`, `BoundedChannel`, …) live in
+primitives (`Mutex`, `AtomicI32`, `BoundedChannel`, …) live in
 `std::concurrent` — see the
 [concurrency primitives](../concurrency/concurrency-primitives.md).
 

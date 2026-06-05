@@ -30,7 +30,10 @@ The `hir_analyses::param_abi_attrs::run` pass walks every `HirFunction` and fill
 
 `bool`, `i32`, etc. get `noundef` but not `nonnull` (not a pointer).
 
-`noalias` is **not** computed by this pass : it is a separate `HirParameter.noalias` field carried from the source-level parameter annotation (default `false`). Codegen stamps it from that field directly.
+`noalias` is **not** computed by this pass. It reaches LLVM by two codegen paths in `optimization::attrs::param_attrs`:
+
+- **`annotated`** — the explicit user `@noalias` annotation, carried on `HirParameter.noalias` (default `false`). The author takes responsibility.
+- **`aliasing`** — a *structural* stamp for `own<T>` pointers, but **only when the function has at most one pointer parameter**. A lone pointer parameter has no sibling pointer to alias, so `noalias` is provably sound there. Stamping every `own<T>` pointer would be unsound: Axle does not reject mutable aliasing, so a caller can hand two `own` parameters the same buffer (`let b = a; f(a, b)`), and a false `noalias` lets LLVM miscompile (audit T-2 / soundness-002). Two-or-more-pointer functions therefore get no structural `noalias`; a per-call-site aliasing analysis could recover it on the non-aliased majority — a noted optimisation, omitted for soundness.
 
 ## Why it matters
 

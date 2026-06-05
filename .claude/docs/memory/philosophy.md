@@ -30,11 +30,50 @@ Four storage tiers picked by the compiler:
 - **Null dereference** — primitives non-nullable. `Nullable<T>` is opt-in with flow-sensitive narrowing.
 - **Data race on `Shared<T>`** — refcount ops are atomic. `synchronized` + keyword rules prevent sending a `mut` borrow across `spawn`.
 
+## What the surface does *not* guarantee (be explicit)
+
+The honesty above cuts both ways — these are real holes the model does
+**not** close, so user code must not assume them:
+
+- **Mutable aliasing** — two live `mut` borrows of the same value are not
+  rejected (the flow lattice is branch-aware, not value-aware). The
+  compiler no longer *relies* on their absence, though: `noalias` is
+  stamped only where uniqueness is provable (a lone pointer parameter),
+  so an aliased call can never miscompile — see
+  [`runtime/abi-attributes.md`](runtime/abi-attributes.md).
+- **Temporal use-after-free outside `Shared<T>`** — the *direct* escape
+  positions are closed without region inference: a `borrowed`/`mut`
+  reference that is returned, stored into a field, or `spawn`-captured is
+  rejected (**E0513** / E0509 — borrows are second-class). What is still
+  not tracked is an *indirect* escape (a borrow laundered through an
+  intermediate data structure). Co-ownership that must outlive a scope is
+  the job of `Shared<T>`.
+- **Reference-cycle leaks** — `Shared<T>` is a *strong* refcount: a cycle
+  whose every edge is strong never reaches zero and leaks, because the
+  compiler does not detect cycles. The tool to break one now exists —
+  `Weak<T>` (`shared.downgrade()` / `weak.upgrade()`, a non-owning
+  reference that does not keep the payload alive); making one edge of the
+  cycle `Weak<T>` lets the block be reclaimed when the strong owners drop
+  (the `Arc`/`Weak` model). Responsibility for *choosing* the weak edge is
+  the user's — see [`tiers/shared-refcount.md`](tiers/shared-refcount.md).
+
+## Raw pointers are confined, not blessed
+
+`ptr<T>` is the FFI bridge and is **unchecked**. Every raw-pointer
+operation — dereferencing a `ptr<T>`, or casting `i64 ↔ ptr<T>` — is a
+compile error (**E0707**) outside an `unsafe { … }` block. The unsafe
+surface is therefore *confined and grep-exhaustive*: all dangerous code
+is marked. `unsafe` does not make the operation safe; it marks that the
+author has taken responsibility for a guarantee the compiler cannot give.
+Prefer a bounds-checked array / buffer to a raw `ptr<T>` wherever the
+bytes are owned rather than borrowed across the FFI seam.
+
 ## What's still on the user (or future walkers)
 
 - Bounds checks on non-literal indices (gated on range analysis)
 - Fine-grained data race patterns on non-`shared` aliased data
-- Pointer arithmetic outside an array (gated on `unsafe` blocks, not yet shipped)
+- The safety *inside* an `unsafe` block — provenance, bounds, and
+  lifetime of a raw `ptr<T>` are the author's responsibility there.
 
 See [`.claude/roadmap/remaining.md`](../../roadmap/remaining.md) §5 for tracking.
 

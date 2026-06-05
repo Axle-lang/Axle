@@ -1,0 +1,150 @@
+# `unsafe` gate — E0707 raw-pointer confinement
+
+Confines every **raw-pointer** operation to an `unsafe { … }` block, so
+the unchecked memory surface stays grep-exhaustive: all dangerous code
+is marked, and `unsafe` outside a block is a compile error (**E0707**).
+This is the only line of defence a language without a borrow checker has
+left — the *traceability* of the dangerous code — so it must hold.
+
+Unlike the other pages in `checks/`, this is **not** a post-lowering
+`hir_checks` pass riding `HirVisit`. It is an **inline lowering-time
+gate**: the diagnostic is raised from inside `hir_builder` while the
+AST → HIR conversion runs, by reading `LowerCtx::in_unsafe()` at each raw
+site. There is no `hir_checks/unsafe_gate.rs`. Codegen never sees the
+distinction — `unsafe { … }` lowers to a plain `HirStmtKind::Block`
+(CONV-001: sema decides, codegen reads).
+
+## What is gated (the four raw-pointer operations)
+
+| Operation | Example | Gate site |
+|---|---|---|
+| Deref **read** of a `ptr<T>` | `(*p) as i32` | `hir_builder::expr::access_grp::pointer_ops::dereference` |
+| Deref **write** through a `ptr<T>` | `*p = v` | `hir_builder::expr::access_grp::lvalue::convert` (`Dereference` lvalue) |
+| `i64 → ptr<T>` / `ptr<T> → i64` cast | `addr as ptr<i8>`, `p as i64` | `hir_builder::expr::coerce::type_ops::cast` |
+| `ptr<A> → ptr<B>` reinterpret, `array → ptr` decay | `p as ptr<i32>`, `buf as ptr<i8>` | same `cast` gate (`to` is `HirType::Ptr`) |
+
+Each site checks `matches!(ty, HirType::Ptr(_)) && !ctx.in_unsafe()` and,
+on failure, pushes `SemanticError::raw_ptr_op_outside_unsafe(op, span)`
+(`error::msg::memory`). The cast gate fires when **either** side is a raw
+`HirType::Ptr`.
+
+```axle
+fn poke(addr : i64, v : i8) : void {
+    let p : ptr<i8> = addr as ptr<i8>;   // E0707 — i64 → ptr<T> cast
+    *p = v;                              // E0707 — deref write
+}
+
+fn poke(addr : i64, v : i8) : void {
+    unsafe {
+        let p : ptr<i8> = addr as ptr<i8>;   // OK inside unsafe
+        *p = v;                              // OK inside unsafe
+    }
+}
+```
+
+## The `unsafe` scope
+
+`unsafe { … }` is preserved through the front-end as a distinct marker so
+sema can gate on it:
+
+- **Parser** keeps it as `StatementKind::Unsafe(Box<Block>)`
+  (`axle_parser::statements`) — it is *not* collapsed to a plain block.
+- **Lowering** raises a per-function counter while converting the body:
+  `LowerCtx::with_unsafe(|ctx| block::convert(ctx, b))` increments
+  `FunctionCtx::unsafe_depth` on entry and restores it on exit
+  (`hir_builder::stmt`). `in_unsafe()` is `unsafe_depth > 0`.
+- The marker then **lowers to an ordinary `HirStmtKind::Block`** — its
+  only effect is the sema-side depth bump.
+
+Two consequences the regression samples lock down:
+
+- **Lexical, not latched.** The depth is restored on block exit, so a
+  raw op *after* the block closes is rejected again
+  (`compile_fail/unsafe/deref_outside_after_unsafe_block.axle`). Nested
+  blocks restore correctly — a raw op in the outer block after an inner
+  block closed is still inside `unsafe`
+  (`compile_pass/unsafe/nested_unsafe_blocks.axle`).
+- **Per-function, not propagated across calls.** `unsafe_depth` lives on
+  `FunctionCtx`, so a callee that derefs a raw `ptr<T>` needs its **own**
+  `unsafe` block even when every caller invokes it from inside one
+  (`compile_fail/unsafe/unsafe_does_not_cross_call.axle`). A nested `fn`
+  declared inside an `unsafe` block likewise does not inherit the marker.
+
+## What is *not* gated (and why)
+
+- **Managed pointers** — `T*` (`HeapOwned<T>` / `HeapShared<T>` /
+  `Borrow<T>` / `ArenaRef<T>`) and the compiler-inserted refcount
+  wrappers carry no `HirType::Ptr`, so `obj.field`, `*obj`, and class
+  up/downcasts (`dog as Animal*`) are never gated. Only the raw FFI
+  `ptr<T>` is.
+- **Numeric casts** — `i32 as i64`, `f64 as i32` (the latter still routed
+  through the named `Math::*` conversions, E0001 via `as`) never touch
+  the pointer gate.
+- **A `HeapOwned<T> → i64` cast is *not* E0707** — the gate keys on raw
+  `HirType::Ptr` only, and a `malloc<i8>` result is `HeapOwned<i8>`. The
+  surrounding bounds/provenance story for that managed pointer is covered
+  by the array-decay rules below, not by this gate.
+
+## Adjacent array memory-safety rules (E0001, not E0707)
+
+These live in `expr::coerce::type_ops::classify_cast` +
+`assignability::rules` (see [`../typing/assignability.md`](../typing/assignability.md))
+and close the same hole — an out-of-bounds write in "safe" code — from
+the array side. They are *invalid casts* (**E0001**), a strictly stronger
+rejection than the unsafe gate, so they fire even inside `unsafe`:
+
+- **`array → array`** (`i8[] as i32[]`) — an element-stride reinterpret
+  over a header'd buffer; `b[i]` would index a 4-byte stride over a
+  1-byte buffer. Rejected: `is_reinterpretable_ptr` excludes arrays.
+  (`compile_fail/types/array_reinterpret_to_array.axle`)
+- **`array → i64`** — fabricates a bare address from a bounds-checked
+  array. Rejected, same reason.
+  (`compile_fail/types/array_cast_to_int_rejected.axle`)
+- **Static array decay** — `i8[N]` (inline, no heap buffer) has nothing
+  to decay to, so `i8[4] as ptr<i8>` is `None` → E0001, never reaching
+  the gate. (`compile_fail/types/static_array_does_not_decay.axle`)
+- **The one legal array→raw form** is the dynamic `array → ptr` decay
+  (the FFI seam), which *is* a `Reinterpret` and *is* E0707-gated to
+  `unsafe`. (`compile_fail/unsafe/array_decay_to_ptr_outside_unsafe.axle`)
+- **The safe inverse bridge** `HeapOwned<i8> → i8[]` lets a `malloc<i8>`
+  buffer flow into a byte-array slot with no raw cast at all — restricted
+  to `i8` so a single `new Cls()` can't reach a `Cls[]` argument and be
+  indexed past the one instance
+  (`compile_fail/types/heap_object_as_array_arg.axle`,
+  `compile_pass/memory/byte_buffer_into_array_param.axle`).
+
+## What `unsafe` does *not* buy
+
+`unsafe` marks responsibility; it does not make the operation safe.
+Inside a block, provenance, bounds, and the lifetime of a raw `ptr<T>`
+are entirely the author's to uphold. The surface does not track mutable
+aliasing, temporal use-after-free outside `Shared<T>`, or reference-cycle
+leaks — see [`../../memory/philosophy.md`](../../memory/philosophy.md)
+§"Raw pointers are confined" and §"What the surface does not guarantee".
+
+## Tripwires
+
+- **Watchdog** `tools/check_no_raw_ptr_outside_unsafe.sh` — an
+  early-warning mirror over the stdlib `.axle` surface: every `… as ptr`
+  cast must sit inside an `unsafe { … }` block. It does not replace the
+  sema gate (it only scans the stdlib), but it catches a regressed stdlib
+  module before the sema test does.
+- **Samples** — `compile_fail/unsafe/*` (deref read / write, both cast
+  directions, ptr reinterpret, array decay, scope restore, per-function
+  isolation) prove the gate rejects; `compile_pass/unsafe/raw_ptr_roundtrip.axle`
+  + `ptr_arith_roundtrip.axle` + `nested_unsafe_blocks.axle` prove the
+  gated operations compile and run when properly marked.
+
+## See also
+
+- [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0707 (and the
+  reserved E0702 / E0706 codegen-leak slots nearby)
+- [`../typing/assignability.md`](../typing/assignability.md) — the
+  `HeapOwned<i8> → i8[]` bridge and dynamic-array decay rules
+- [`../lowering/lower-ctx.md`](../lowering/lower-ctx.md) — `unsafe_depth`,
+  `with_unsafe`, `in_unsafe`
+- [`../../memory/ownership/transitions.md`](../../memory/ownership/transitions.md)
+  — the `own ↔ Shared<T>` transitions, the temporal-safety tool the gate
+  steers users toward
+- [`../../memory/philosophy.md`](../../memory/philosophy.md) — the
+  confinement principle and the surface's explicit non-guarantees

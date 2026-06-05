@@ -1,52 +1,59 @@
 <!-- AUTO-GENERATED — DO NOT EDIT BY HAND. -->
 <!-- Source of truth: the canonical Axle standard library definitions. -->
 
-# API reference
 
-Auto-generated from the canonical Axle standard library definitions. Each module page follows an API-reference layout: a package index at the top, summary tables (Constructor / Method / Field), then detail cards with each declaration's full signature and parsed `@param` / `@return` / `@throws` tags.
+<header class="api-hero">
+<span class="api-eyebrow">Standard library</span>
+<h1 class="api-hero-title"><span class="api-crumb-leaf">API reference</span></h1>
+</header>
 
-The reference is regenerated on every documentation build, so it always matches the stdlib that shipped with your `axle` binary.
+<div class="api-lede">
 
-## Modules
+Auto-generated from the canonical Axle standard library definitions. Every module page leads with a contents grid, then summary tables and detail cards carrying each declaration's syntax-coloured signature and its parsed `@param` / `@return` / `@throws` tags. The reference is regenerated on every documentation build, so it always matches the stdlib that shipped with your `axle` binary.
 
-<table class="package-index">
-<thead><tr><th>Path</th><th></th></tr></thead>
-<tbody>
-<tr><td>package</td><td><a href="collections.html"><code>std/collections</code></a></td></tr>
-<tr><td>package</td><td><a href="concurrent.html"><code>std/concurrent</code></a></td></tr>
-<tr><td>package</td><td><a href="core_ascii.html"><code>std/core/ascii</code></a></td></tr>
-<tr><td>package</td><td><a href="core_bits.html"><code>std/core/bits</code></a></td></tr>
-<tr><td>package</td><td><a href="core_checks.html"><code>std/core/checks</code></a></td></tr>
-<tr><td>package</td><td><a href="core_util.html"><code>std/core/util</code></a></td></tr>
-<tr><td>package</td><td><a href="ffi_libc_fs.html"><code>std/ffi/libc/fs</code></a></td></tr>
-<tr><td>package</td><td><a href="ffi_libc_mem.html"><code>std/ffi/libc/mem</code></a></td></tr>
-<tr><td>package</td><td><a href="ffi_libm.html"><code>std/ffi/libm</code></a></td></tr>
-<tr><td>package</td><td><a href="io.html"><code>std/io</code></a></td></tr>
-<tr><td>package</td><td><a href="io_path.html"><code>std/io/path</code></a></td></tr>
-<tr><td>package</td><td><a href="lang.html"><code>std/lang</code></a></td></tr>
-<tr><td>package</td><td><a href="net.html"><code>std/net</code></a></td></tr>
-<tr><td>package</td><td><a href="net_dns.html"><code>std/net/dns</code></a></td></tr>
-<tr><td>package</td><td><a href="numeric_math.html"><code>std/numeric/math</code></a></td></tr>
-<tr><td>package</td><td><a href="numeric_random.html"><code>std/numeric/random</code></a></td></tr>
-<tr><td>package</td><td><a href="system.html"><code>std/system</code></a></td></tr>
-<tr><td>package</td><td><a href="system_cli.html"><code>std/system/cli</code></a></td></tr>
-<tr><td>package</td><td><a href="system_env.html"><code>std/system/env</code></a></td></tr>
-<tr><td>package</td><td><a href="system_log.html"><code>std/system/log</code></a></td></tr>
-<tr><td>package</td><td><a href="system_process.html"><code>std/system/process</code></a></td></tr>
-<tr><td>package</td><td><a href="system_sysinfo.html"><code>std/system/sysinfo</code></a></td></tr>
-<tr><td>package</td><td><a href="text.html"><code>std/text</code></a></td></tr>
-<tr><td>package</td><td><a href="text_boxing.html"><code>std/text/boxing</code></a></td></tr>
-<tr><td>package</td><td><a href="text_checksum.html"><code>std/text/checksum</code></a></td></tr>
-<tr><td>package</td><td><a href="text_csv.html"><code>std/text/csv</code></a></td></tr>
-<tr><td>package</td><td><a href="text_encoding.html"><code>std/text/encoding</code></a></td></tr>
-<tr><td>package</td><td><a href="text_escape.html"><code>std/text/escape</code></a></td></tr>
-<tr><td>package</td><td><a href="text_hashing.html"><code>std/text/hashing</code></a></td></tr>
-<tr><td>package</td><td><a href="text_json.html"><code>std/text/json</code></a></td></tr>
-<tr><td>package</td><td><a href="text_regex.html"><code>std/text/regex</code></a></td></tr>
-<tr><td>package</td><td><a href="text_url.html"><code>std/text/url</code></a></td></tr>
-<tr><td>package</td><td><a href="text_uuid.html"><code>std/text/uuid</code></a></td></tr>
-<tr><td>package</td><td><a href="text_version.html"><code>std/text/version</code></a></td></tr>
-<tr><td>package</td><td><a href="time.html"><code>std/time</code></a></td></tr>
-<tr><td>package</td><td><a href="time_datetime.html"><code>std/time/datetime</code></a></td></tr>
-</tbody>
-</table>
+</div>
+
+<div class="api-contents">
+<a class="api-card" href="collections.html"><span class="kind kind-package">package</span><span class="api-card-name">std/collections</span></a>
+<a class="api-card" href="collections_arraylist.html"><span class="kind kind-package">package</span><span class="api-card-name">std/collections/arraylist</span></a>
+<a class="api-card" href="collections_hashmap.html"><span class="kind kind-package">package</span><span class="api-card-name">std/collections/hashmap</span></a>
+<a class="api-card" href="collections_hashset.html"><span class="kind kind-package">package</span><span class="api-card-name">std/collections/hashset</span></a>
+<a class="api-card" href="concurrent.html"><span class="kind kind-package">package</span><span class="api-card-name">std/concurrent</span></a>
+<a class="api-card" href="core_ascii.html"><span class="kind kind-package">package</span><span class="api-card-name">std/core/ascii</span></a>
+<a class="api-card" href="core_bits.html"><span class="kind kind-package">package</span><span class="api-card-name">std/core/bits</span></a>
+<a class="api-card" href="core_bytes.html"><span class="kind kind-package">package</span><span class="api-card-name">std/core/bytes</span></a>
+<a class="api-card" href="core_checks.html"><span class="kind kind-package">package</span><span class="api-card-name">std/core/checks</span></a>
+<a class="api-card" href="core_util.html"><span class="kind kind-package">package</span><span class="api-card-name">std/core/util</span></a>
+<a class="api-card" href="ffi_libc_cstr.html"><span class="kind kind-package">package</span><span class="api-card-name">std/ffi/libc/cstr</span></a>
+<a class="api-card" href="ffi_libc_fs.html"><span class="kind kind-package">package</span><span class="api-card-name">std/ffi/libc/fs</span></a>
+<a class="api-card" href="ffi_libc_mem.html"><span class="kind kind-package">package</span><span class="api-card-name">std/ffi/libc/mem</span></a>
+<a class="api-card" href="ffi_libm.html"><span class="kind kind-package">package</span><span class="api-card-name">std/ffi/libm</span></a>
+<a class="api-card" href="ffi_runtime.html"><span class="kind kind-package">package</span><span class="api-card-name">std/ffi/runtime</span></a>
+<a class="api-card" href="io.html"><span class="kind kind-package">package</span><span class="api-card-name">std/io</span></a>
+<a class="api-card" href="io_path.html"><span class="kind kind-package">package</span><span class="api-card-name">std/io/path</span></a>
+<a class="api-card" href="lang.html"><span class="kind kind-package">package</span><span class="api-card-name">std/lang</span></a>
+<a class="api-card" href="net.html"><span class="kind kind-package">package</span><span class="api-card-name">std/net</span></a>
+<a class="api-card" href="net_dns.html"><span class="kind kind-package">package</span><span class="api-card-name">std/net/dns</span></a>
+<a class="api-card" href="numeric_math.html"><span class="kind kind-package">package</span><span class="api-card-name">std/numeric/math</span></a>
+<a class="api-card" href="numeric_random.html"><span class="kind kind-package">package</span><span class="api-card-name">std/numeric/random</span></a>
+<a class="api-card" href="system.html"><span class="kind kind-package">package</span><span class="api-card-name">std/system</span></a>
+<a class="api-card" href="system_cli.html"><span class="kind kind-package">package</span><span class="api-card-name">std/system/cli</span></a>
+<a class="api-card" href="system_env.html"><span class="kind kind-package">package</span><span class="api-card-name">std/system/env</span></a>
+<a class="api-card" href="system_log.html"><span class="kind kind-package">package</span><span class="api-card-name">std/system/log</span></a>
+<a class="api-card" href="system_process.html"><span class="kind kind-package">package</span><span class="api-card-name">std/system/process</span></a>
+<a class="api-card" href="system_sysinfo.html"><span class="kind kind-package">package</span><span class="api-card-name">std/system/sysinfo</span></a>
+<a class="api-card" href="text.html"><span class="kind kind-package">package</span><span class="api-card-name">std/text</span></a>
+<a class="api-card" href="text_boxing.html"><span class="kind kind-package">package</span><span class="api-card-name">std/text/boxing</span></a>
+<a class="api-card" href="text_checksum.html"><span class="kind kind-package">package</span><span class="api-card-name">std/text/checksum</span></a>
+<a class="api-card" href="text_csv.html"><span class="kind kind-package">package</span><span class="api-card-name">std/text/csv</span></a>
+<a class="api-card" href="text_encoding.html"><span class="kind kind-package">package</span><span class="api-card-name">std/text/encoding</span></a>
+<a class="api-card" href="text_escape.html"><span class="kind kind-package">package</span><span class="api-card-name">std/text/escape</span></a>
+<a class="api-card" href="text_hashing.html"><span class="kind kind-package">package</span><span class="api-card-name">std/text/hashing</span></a>
+<a class="api-card" href="text_json.html"><span class="kind kind-package">package</span><span class="api-card-name">std/text/json</span></a>
+<a class="api-card" href="text_regex.html"><span class="kind kind-package">package</span><span class="api-card-name">std/text/regex</span></a>
+<a class="api-card" href="text_url.html"><span class="kind kind-package">package</span><span class="api-card-name">std/text/url</span></a>
+<a class="api-card" href="text_uuid.html"><span class="kind kind-package">package</span><span class="api-card-name">std/text/uuid</span></a>
+<a class="api-card" href="text_version.html"><span class="kind kind-package">package</span><span class="api-card-name">std/text/version</span></a>
+<a class="api-card" href="time.html"><span class="kind kind-package">package</span><span class="api-card-name">std/time</span></a>
+<a class="api-card" href="time_datetime.html"><span class="kind kind-package">package</span><span class="api-card-name">std/time/datetime</span></a>
+</div>

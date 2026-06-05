@@ -22,24 +22,28 @@ Sema lowers `Shared<T>` to `HirType::HeapShared(T)` via `SHARED_TYPE_NAME` in [`
 ## Layout
 
 ```
-[ AtomicU64 strong | u64 size ] [ user payload, 16-B aligned ]
-                                ^ pointer handed to user code
+[ AtomicU32 strong | AtomicU32 weak | u64 size ] [ user payload, 16-B aligned ]
+                                                 ^ pointer handed to user code
 ```
 
 Total header: 16 bytes, aligned on 16. The pointer handed to the user points at the payload, not the header. The header is recovered by subtracting `HEADER_SIZE` from the user pointer.
 
-- `strong` — atomic strong count; incremented on retain, decremented on release. Reaches 0 → destructor + free.
-- `size` — user-payload size in bytes, written once by `axle_shared_alloc` and read back by `axle_shared_free` to rebuild the matching `Layout` without trusting a caller-supplied size.
+- `strong` — atomic strong count; retain/release. Reaches 0 → destructor (payload dropped).
+- `weak` — atomic weak count; the strong refs collectively hold **one** implicit weak, so it starts at 1 and each live `Weak<T>` adds one. The **block** is freed only when this reaches 0 (`std::sync::Arc`/`Weak` model). Cycle-breaking: make one edge `Weak<T>` and the block is reclaimed when the strong owners drop.
+- `size` — user-payload size in bytes, written once by `axle_shared_alloc` and read back on dealloc to rebuild the matching `Layout` without trusting a caller-supplied size.
 
-Weak references are not implemented. The 16-byte header holds only the strong count and the payload size — no dead bytes, no weak-count slot. A `Weak<T>` layer would require a second atomic and a layout migration.
+The counts are `u32` (4 billion refs is unreachable before OOM), so adding `Weak<T>` kept the header at **16 bytes** and the payload 16-byte aligned — **zero ABI cost** vs the strong-only header.
 
 ## Public ABI
 
 ```
-axle_shared_alloc(size)         → malloc(size + 16), header.strong = 1, header.size = size
-axle_shared_free(ptr)           → reads header.size, dealloc(ptr - 16, layout_for(header.size))
+axle_shared_alloc(size)         → alloc(size + 16); strong = 1, weak = 1, size = size
 axle_refcount_increment(ptr)    → strong.fetch_add(1, AcqRel); saturate-then-abort on overflow
-axle_refcount_decrement(ptr)    → strong.fetch_sub(1, Release); returns 1 when the count hit 0
+axle_refcount_decrement(ptr)    → strong.fetch_sub(1, Release); returns 1 when strong hit 0
+axle_shared_free(ptr)           → release the implicit weak: weak.fetch_sub(1); dealloc when 0
+axle_shared_downgrade(ptr)      → weak.fetch_add(1); returns the same pointer as a Weak<T>
+axle_weak_decrement(ptr)        → Weak<T> drop: weak.fetch_sub(1); dealloc the block when 0
+axle_weak_upgrade(ptr)          → CAS-bump strong iff non-zero; returns ptr (Some) or null (None)
 ```
 
 `axle_shared_free` takes the pointer only — the original allocation size is recovered from the header, so codegen can't pass a stale size and trigger a `Layout` mismatch.
@@ -59,15 +63,18 @@ Refcount HIR variants:
 | `HirExprKind::SharedAlloc(...)` | `axle_shared_alloc(sizeof T)` + ctor + RTTI stamp |
 | `HirExprKind::RefcountInc(inner)` | `axle_refcount_increment(ptr)` |
 | `HirExprKind::RefcountDec(inner)` | `axle_refcount_decrement(ptr)` then branch on `i32 == 1` → `drop_bb { dtor? + axle_shared_free } / end_bb` |
+| `HirExprKind::Downgrade(inner)` | `axle_shared_downgrade(ptr)` — weak++, returns the same pointer typed `Weak<T>` |
+| `HirExprKind::UpgradeWeak(inner)` | `axle_weak_upgrade(ptr)` — CAS-bump strong iff non-zero; returns `Nullable<Shared<T>>` (ptr or null) |
+| `HirExprKind::WeakDec(inner)` | `axle_weak_decrement(ptr)` — `Weak<T>` drop: weak--, dealloc the block when 0 |
 | `HirStmtKind::Free(ptr)` | `libc::free(ptr)` |
 
-All routed via `runtime/call_builder.rs::RuntimeCall` (see [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md)).
+The three `Weak<T>` variants are lowered in `axle_codegen::…::alloc::transitions` / `refcount`; a `Weak<T>` local gets a scope-exit `WeakDec` from `hir_passes::drop_insertion` (`emit_dec.rs`), and `Weak.upgrade()`'s `Nullable<Shared<T>>` recovery gets a null-guarded `RefcountDec`. All routed via `runtime/call_builder.rs::RuntimeCall` (see [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md)).
 
 ### Drop pipeline
 
 `hir_passes::drop_insertion` walks each function body and registers a `RefcountDec(Local(id))` cleanup for every binding typed `HeapShared` at every exit edge of its scope : block fall-through, `Return`, `Throw`, `Break`, `Continue`, and `defer` body flushed at scope exit. Bindings still read by the exit expression are skipped so the read outlives the dec.
 
-`hir_passes::refcount_balance` inserts a matching `RefcountInc(Local(src))` at every alias site : `let q = p`, `q = p` lvalue assignment, and call argument passed to a `HeapShared` parameter. The `ownership::flow` lattice tracks the resulting `LiveShared` state and emits **E0508** when retains ≠ releases on a binding across the function exit.
+`hir_passes::refcount_balance` inserts a matching `RefcountInc(Local(src))` at every alias site : `let q = p`, `q = p` lvalue assignment, and call argument passed to a `HeapShared` parameter. The `ownership::flow` tracker counts per-binding retains/releases (`retain_counts` / `release_counts`, distinct from the `BindingState` lattice) and emits **E0508** when they don't balance across the function exit.
 
 Codegen's `alloc::refcount::refcount_dec` captures the runtime's `i32` return, compares against `1`, and emits the 4-block pattern shown above. The destructor lookup uses `TypeIndices::destructors` ; the inner class is resolved through `HirType::peel_class_id`, which covers `HeapShared` / `HeapOwned` / `Borrow` / `ArenaRef` and `Nullable<…>` wrappers.
 
@@ -81,7 +88,7 @@ Codegen's `alloc::refcount::refcount_dec` captures the runtime's `i32` return, c
 
 ## Cycles
 
-Strong refcounting doesn't break cycles. Two `Shared<T>` values that point at each other never reach refcount 0 and leak their backing storage. The user is responsible for structuring graphs to avoid purely-strong cycles (typically by breaking the back edge into an `own` move or a manual nullable indirection). A weak-ref or cycle-detector layer is a future addition.
+Strong refcounting doesn't break cycles. Two `Shared<T>` values that point at each other never reach strong-count 0 and leak their backing storage. `Weak<T>` is the tool to break a cycle: make the back edge a `Weak<T>` (`parent.downgrade()` stored on the child), and the block is reclaimed when the strong owners drop — the weak edge does not keep the payload alive, and `weak.upgrade()` returns `Nullable<Shared<T>>` (null once the payload is gone). The compiler does not *detect* cycles, so choosing which edge to weaken remains the user's responsibility; an automatic cycle-detector is a future addition.
 
 ## See also
 

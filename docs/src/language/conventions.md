@@ -229,8 +229,8 @@ For single-primitive shared state, an atomic class is one
 instruction instead of a lock dance :
 
 ```axle
-use std::concurrent::AtomicInteger;
-let counter : AtomicInteger = new AtomicInteger(0);
+use std::concurrent::AtomicI32;
+let counter : AtomicI32 = new AtomicI32(0);
 counter.increment();         // thread-safe, lock-free
 ```
 
