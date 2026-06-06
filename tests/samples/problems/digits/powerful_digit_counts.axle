@@ -1,0 +1,42 @@
+// Project Euler Problem 63
+// How many n-digit positive integers are also an n-th power? For each
+// base b in 1..9 and exponent n, test whether b^n has exactly n digits
+// (b^n held as a little-endian decimal big-integer).
+
+fn main() : void {
+    let digit : i32[80] = i32[80];
+    let count : i32 = 0;
+
+    let b : i32 = 1;
+    while (b <= 9) {
+        let n : i32 = 1;
+        while (n <= 40) {
+            // digit = b^n
+            digit[0] = 1;
+            let len : i32 = 1;
+            let e : i32 = 0;
+            while (e < n) {
+                let carry : i32 = 0;
+                let j : i32 = 0;
+                while (j < len) {
+                    let v : i32 = digit[j] * b + carry;
+                    digit[j] = v % 10;
+                    carry = v / 10;
+                    j = j + 1;
+                }
+                while (carry > 0) {
+                    digit[len] = carry % 10;
+                    carry = carry / 10;
+                    len = len + 1;
+                }
+                e = e + 1;
+            }
+            if (len == n) {
+                count = count + 1;
+            }
+            n = n + 1;
+        }
+        b = b + 1;
+    }
+    Console.println(count);
+}

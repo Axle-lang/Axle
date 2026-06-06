@@ -1,0 +1,40 @@
+// Project Euler Problem 24
+// Millionth lexicographic permutation of the digits 0..9, via the
+// factorial number system.
+
+fn main() : void {
+    let fact : i32[11] = i32[11];
+    fact[0] = 1;
+    let i : i32 = 1;
+    while (i <= 10) {
+        fact[i] = fact[i - 1] * i;
+        i = i + 1;
+    }
+
+    let remaining : i32[10] = i32[10];
+    let r : i32 = 0;
+    while (r < 10) {
+        remaining[r] = r;
+        r = r + 1;
+    }
+
+    let count : i32 = 10;       // unused digits still available
+    let index : i32 = 999999;   // 0-based rank of the millionth permutation
+    let result : i64 = 0;
+    let k : i32 = 0;
+    while (k < 10) {
+        let f : i32 = fact[9 - k];
+        let pos : i32 = index / f;
+        index = index % f;
+        result = result * 10 + remaining[pos];
+        // Drop the chosen digit, compacting the tail down by one.
+        let j : i32 = pos;
+        while (j < count - 1) {
+            remaining[j] = remaining[j + 1];
+            j = j + 1;
+        }
+        count = count - 1;
+        k = k + 1;
+    }
+    Console.println(result);
+}

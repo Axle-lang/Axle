@@ -352,7 +352,7 @@ fn problems_match_expected_output() {
     // stay passing forever — but we don't want to fail CI just because
     // the language hasn't shipped a feature yet. Bump this number each
     // time a fix lands and a new problem turns green.
-    const PASS_FLOOR: u32 = 31;
+    const PASS_FLOOR: u32 = 65;
 
     // Strict mode: fail on *any* unexpected failure. Opt-in for the
     // hardening pass once the language ships every feature this suite

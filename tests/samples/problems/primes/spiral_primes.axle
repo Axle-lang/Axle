@@ -1,0 +1,46 @@
+// Project Euler Problem 58
+// Side length of the square spiral for which the ratio of primes along
+// both diagonals first drops below 10%.
+
+fn is_prime(n : i32) : boolean {
+    if (n < 2) {
+        return false;
+    }
+    if (n % 2 == 0) {
+        return n == 2;
+    }
+    let i : i32 = 3;
+    while (i * i <= n) {
+        if (n % i == 0) {
+            return false;
+        }
+        i = i + 2;
+    }
+    return true;
+}
+
+fn main() : void {
+    // Ring `r` (side = 2r+1) adds four new corners: the bottom-right
+    // corner is (2r+1)^2; the other three are that minus 2r, 4r, 6r.
+    let primes : i32 = 0;
+    let diagonal : i32 = 1;   // the centre `1` is on the diagonals, not prime
+    let r : i32 = 1;
+    while (true) {
+        let side : i32 = 2 * r + 1;
+        let corner : i32 = side * side;
+        let k : i32 = 1;
+        while (k <= 3) {
+            if (is_prime(corner - k * 2 * r)) {
+                primes = primes + 1;
+            }
+            k = k + 1;
+        }
+        diagonal = diagonal + 4;
+        // Compare primes/diagonal < 1/10 without floating point.
+        if (primes * 10 < diagonal) {
+            Console.println(side);
+            return;
+        }
+        r = r + 1;
+    }
+}

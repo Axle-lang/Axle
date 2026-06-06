@@ -1,0 +1,32 @@
+// Project Euler Problem 39
+// Perimeter p <= 1000 of a right triangle with integral sides for
+// which the number of solutions {a, b, c} is maximised.
+
+fn main() : void {
+    let best_p : i32 = 0;
+    let best_count : i32 = 0;
+    let p : i32 = 12;
+    while (p <= 1000) {
+        let count : i32 = 0;
+        let a : i32 = 1;
+        // With a + b + c = p and a^2 + b^2 = c^2, the leg b is fixed:
+        // b = p(p - 2a) / (2(p - a)). Count each integral a <= b once.
+        while (2 * a < p) {
+            let num : i32 = p * (p - 2 * a);
+            let den : i32 = 2 * (p - a);
+            if (num % den == 0) {
+                let b : i32 = num / den;
+                if (b >= a) {
+                    count = count + 1;
+                }
+            }
+            a = a + 1;
+        }
+        if (count > best_count) {
+            best_count = count;
+            best_p = p;
+        }
+        p = p + 1;
+    }
+    Console.println(best_p);
+}

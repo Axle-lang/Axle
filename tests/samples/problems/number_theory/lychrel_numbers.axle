@@ -1,0 +1,70 @@
+// Project Euler Problem 55
+// How many Lychrel numbers are there below ten thousand? A Lychrel
+// number never yields a palindrome under the reverse-and-add process
+// within fifty iterations. Values overflow i64 quickly, so each is a
+// little-endian decimal big-integer.
+
+fn main() : void {
+    let cur : i32[64] = i32[64];
+    let tmp : i32[64] = i32[64];
+    let count : i32 = 0;
+
+    let n : i32 = 1;
+    while (n < 10000) {
+        // Load n, least-significant digit first.
+        let len : i32 = 0;
+        let x : i32 = n;
+        while (x > 0) {
+            cur[len] = x % 10;
+            len = len + 1;
+            x = x / 10;
+        }
+
+        let is_lychrel : boolean = true;
+        let iter : i32 = 0;
+        while (iter < 50) {
+            // tmp = cur + reverse(cur)
+            let carry : i32 = 0;
+            let i : i32 = 0;
+            while (i < len) {
+                let v : i32 = cur[i] + cur[len - 1 - i] + carry;
+                tmp[i] = v % 10;
+                carry = v / 10;
+                i = i + 1;
+            }
+            let tlen : i32 = len;
+            while (carry > 0) {
+                tmp[tlen] = carry % 10;
+                carry = carry / 10;
+                tlen = tlen + 1;
+            }
+            // cur = tmp
+            i = 0;
+            while (i < tlen) {
+                cur[i] = tmp[i];
+                i = i + 1;
+            }
+            len = tlen;
+            // Palindrome?
+            let palindrome : boolean = true;
+            i = 0;
+            while (i < len / 2) {
+                if (cur[i] != cur[len - 1 - i]) {
+                    palindrome = false;
+                    break;
+                }
+                i = i + 1;
+            }
+            if (palindrome) {
+                is_lychrel = false;
+                break;
+            }
+            iter = iter + 1;
+        }
+        if (is_lychrel) {
+            count = count + 1;
+        }
+        n = n + 1;
+    }
+    Console.println(count);
+}

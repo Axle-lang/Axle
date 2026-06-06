@@ -1,0 +1,76 @@
+// Project Euler Problem 32
+// Sum of all products whose multiplicand, multiplier and product
+// together use each digit 1..9 exactly once. Each product counted once.
+
+// True iff the digits of a, b and c together are exactly {1..9}.
+fn pandigital_triple(a : i32, b : i32, c : i32) : boolean {
+    let seen : i32[10] = i32[10];
+    let total : i32 = 0;
+    let x : i32 = a;
+    while (x > 0) {
+        let d : i32 = x % 10;
+        if (d == 0 || seen[d] == 1) {
+            return false;
+        }
+        seen[d] = 1;
+        total = total + 1;
+        x = x / 10;
+    }
+    x = b;
+    while (x > 0) {
+        let d : i32 = x % 10;
+        if (d == 0 || seen[d] == 1) {
+            return false;
+        }
+        seen[d] = 1;
+        total = total + 1;
+        x = x / 10;
+    }
+    x = c;
+    while (x > 0) {
+        let d : i32 = x % 10;
+        if (d == 0 || seen[d] == 1) {
+            return false;
+        }
+        seen[d] = 1;
+        total = total + 1;
+        x = x / 10;
+    }
+    return total == 9;
+}
+
+fn main() : void {
+    let seen : boolean[10000] = boolean[10000];
+    let total : i64 = 0;
+
+    // 1-digit x 4-digit = 4-digit
+    let a : i32 = 1;
+    while (a <= 9) {
+        let b : i32 = 1234;
+        while (b < 10000) {
+            let c : i32 = a * b;
+            if (c < 10000 && pandigital_triple(a, b, c) && !seen[c]) {
+                seen[c] = true;
+                total = total + c;
+            }
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+
+    // 2-digit x 3-digit = 4-digit
+    a = 12;
+    while (a < 100) {
+        let b : i32 = 123;
+        while (b < 1000) {
+            let c : i32 = a * b;
+            if (c < 10000 && pandigital_triple(a, b, c) && !seen[c]) {
+                seen[c] = true;
+                total = total + c;
+            }
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+    Console.println(total);
+}

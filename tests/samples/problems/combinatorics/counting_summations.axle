@@ -1,0 +1,18 @@
+// Project Euler Problem 76
+// Number of ways to write 100 as a sum of at least two positive
+// integers — the partitions of 100 using parts 1..99.
+
+fn main() : void {
+    let ways : i32[101] = i32[101];
+    ways[0] = 1;
+    let part : i32 = 1;
+    while (part <= 99) {
+        let amount : i32 = part;
+        while (amount <= 100) {
+            ways[amount] = ways[amount] + ways[amount - part];
+            amount = amount + 1;
+        }
+        part = part + 1;
+    }
+    Console.println(ways[100]);
+}

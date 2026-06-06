@@ -1,0 +1,47 @@
+// Project Euler Problem 56
+// Maximum digit sum of a^b for a, b < 100, with a^b held as a
+// little-endian decimal big-integer.
+
+fn main() : void {
+    let digit : i32[300] = i32[300];
+    let best : i32 = 0;
+
+    let a : i32 = 1;
+    while (a < 100) {
+        let b : i32 = 1;
+        while (b < 100) {
+            // digit = a^b, built by repeated multiplication by a.
+            digit[0] = 1;
+            let len : i32 = 1;
+            let e : i32 = 0;
+            while (e < b) {
+                let carry : i32 = 0;
+                let j : i32 = 0;
+                while (j < len) {
+                    let v : i32 = digit[j] * a + carry;
+                    digit[j] = v % 10;
+                    carry = v / 10;
+                    j = j + 1;
+                }
+                while (carry > 0) {
+                    digit[len] = carry % 10;
+                    carry = carry / 10;
+                    len = len + 1;
+                }
+                e = e + 1;
+            }
+            let sum : i32 = 0;
+            let k : i32 = 0;
+            while (k < len) {
+                sum = sum + digit[k];
+                k = k + 1;
+            }
+            if (sum > best) {
+                best = sum;
+            }
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+    Console.println(best);
+}

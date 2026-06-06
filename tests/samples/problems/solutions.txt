@@ -41,4 +41,45 @@ primes/truncatable_primes = 748317
 search/abundant_count = 245
 search/armstrong_numbers = 1301
 search/coin_partitions = 451
+search/coin_sums = 73682
 search/perfect_numbers = 8658
+
+# ── Expanded set ──────────────────────────────────────────────
+
+combinatorics/combinatoric_selections = 4075
+combinatorics/counting_summations = 190569291
+combinatorics/integer_right_triangles = 840
+combinatorics/lexicographic_permutations = 2783915460
+combinatorics/non_mersenne_last_digits = 8739992577
+combinatorics/ordered_fractions = 428570
+combinatorics/self_powers = 9110846700
+
+digits/champernowne = 210
+digits/digit_cancelling_fractions = 100
+digits/factorial_digit_sum = 648
+digits/number_letter_counts = 21124
+digits/pandigital_multiples = 932718654
+digits/pandigital_products = 45228
+digits/power_digit_sum = 1366
+digits/powerful_digit_counts = 49
+digits/powerful_digit_sum = 972
+digits/square_digit_chains = 8581146
+digits/square_root_convergents = 153
+
+fibonacci/thousand_digit_fib = 4782
+
+number_theory/goldbach_other = 5777
+number_theory/lychrel_numbers = 249
+number_theory/non_abundant_sums = 4179871
+number_theory/pentagon_numbers = 5482660
+number_theory/quadratic_primes = -59231
+number_theory/totient_maximum = 510510
+number_theory/tri_pent_hex = 1533776805
+
+primes/consecutive_prime_sum = 997651
+primes/distinct_prime_factors = 134043
+primes/pandigital_prime = 7652413
+primes/prime_permutations = 296962999629
+primes/prime_power_triples = 1097343
+primes/prime_summations = 71
+primes/spiral_primes = 26241

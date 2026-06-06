@@ -1,0 +1,42 @@
+// Project Euler Problem 33
+// The four non-trivial "digit cancelling" fractions less than one with
+// two-digit numerator and denominator. Print the denominator of their
+// product, in lowest terms.
+
+fn gcd(a : i32, b : i32) : i32 {
+    let x : i32 = a;
+    let y : i32 = b;
+    while (y != 0) {
+        let t : i32 = y;
+        y = x % y;
+        x = t;
+    }
+    return x;
+}
+
+fn main() : void {
+    let num_product : i32 = 1;
+    let den_product : i32 = 1;
+    let n : i32 = 10;
+    while (n < 100) {
+        let d : i32 = n + 1;
+        while (d < 100) {
+            let n_tens : i32 = n / 10;
+            let n_units : i32 = n % 10;
+            let d_tens : i32 = d / 10;
+            let d_units : i32 = d % 10;
+            // Non-trivial cancel: numerator's unit equals denominator's
+            // ten, neither a trailing zero, and n/d == n_tens/d_units.
+            if (n_units == d_tens && n_units != 0 && d_units != 0) {
+                if (n * d_units == d * n_tens) {
+                    num_product = num_product * n;
+                    den_product = den_product * d;
+                }
+            }
+            d = d + 1;
+        }
+        n = n + 1;
+    }
+    let g : i32 = gcd(num_product, den_product);
+    Console.println(den_product / g);
+}
