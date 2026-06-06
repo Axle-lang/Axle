@@ -14,8 +14,8 @@ use std::text::json::jsonValidate;
 | Module             | Purpose                                                   | Recipe |
 |--------------------|-----------------------------------------------------------|--------|
 | [`std/core`](./reference/README.md)         | Tiny pure helpers (`ascii`, `bits`, `checks`, `util`)     | — |
-| [`std/lang`](./reference/lang.md)         | `Console`, the exception class hierarchy (`Exception`, `RuntimeException`, `IOException`, …) | [Error handling](../errors/error-handling.md) |
-| [`std/collections`](./reference/collections.md)  | `ArrayList<T>` / `HashSet<T>` (T = i32 / i64 / f64 / string), `HashMap<K,V>` (K = i32 / i64 / string, V = i32 / i64 / f64 / string) | [Collections](../recipes/collections.md) |
+| [`std/lang`](./reference/lang.md)         | The exception class hierarchy (`Exception`, `RuntimeException`, `IOException`, …), auto-imported. (`Console` is a separate prelude class from the runtime, not this module.) | [Error handling](../errors/error-handling.md) |
+| [`std/collections`](./reference/collections.md)  | `ArrayList<T>` (T = i32 / i64 / f64 / string) / `HashSet<T>` (T = i32 / i64 / string), `HashMap<K,V>` (K = i32 / i64 / string, V = i32 / i64 / f64 / string) | [Collections](../recipes/collections.md) |
 | [`std/numeric`](./reference/numeric_math.md)      | `Math` constants & functions, `Random` PRNG               | [Numeric and time](../recipes/numeric-time.md) |
 | [`std/text`](./reference/text.md)         | String utilities, JSON / CSV / URL / regex / UUID / hashing | [Strings and text](../recipes/strings-text.md) |
 | [`std/io`](./reference/io.md)           | File I/O, path manipulation                               | [Files and I/O](../recipes/io-files.md) |
