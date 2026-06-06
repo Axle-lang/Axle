@@ -126,9 +126,22 @@ pub(in crate::hir_codegen) fn field_receiver_base_ptr<'ctx, 'hir>(
     match &receiver.kind {
         HirExprKind::Local(_) | HirExprKind::Param(_) => receiver_base_ptr(cg, receiver, tmp_label),
         HirExprKind::Field(f) => {
-            let st = cg.resolve_struct_type(f.origin)?;
-            let base = field_receiver_base_ptr(cg, &f.receiver, tmp_label)?;
-            super::cached_struct_field_gep(cg, st, base, f.index, &labels::ll_field_gep(f.index))
+            // A field that holds a heap-object pointer (`HeapOwned` /
+            // `HeapShared` / `Borrow` / …) stores the pointer in its
+            // slot, not the object inline. Load it — exactly as the read
+            // path does via `lower_expr` — so a write through
+            // `outer.inner.x = …` lands on the object the slot points
+            // at, not on the pointer slot itself (which would corrupt
+            // `outer.inner`). An inline aggregate field has no pointer
+            // to load: address it in place so the write mutates it.
+            if receiver.ty.is_pointer_like() {
+                let recv_val = cg.lower_expr(receiver)?;
+                cg.as_ptr_or_spill(recv_val, tmp_label)
+            } else {
+                let st = cg.resolve_struct_type(f.origin)?;
+                let base = field_receiver_base_ptr(cg, &f.receiver, tmp_label)?;
+                super::cached_struct_field_gep(cg, st, base, f.index, &labels::ll_field_gep(f.index))
+            }
         }
         HirExprKind::Index(i) => super::compute_index_gep(
             cg,
