@@ -81,6 +81,7 @@ fn parse_file(
     file: &Path,
     dir: &Path,
     cache: &mut HashMap<PathBuf, FileInfo>,
+    dep_names: &HashSet<String>,
 ) -> Result<(), ()> {
     let key = canon(file);
     if cache.contains_key(&key) {
@@ -119,7 +120,12 @@ fn parse_file(
         if let DeclarationKind::Use(u) = &decl.kind {
             let segs: Vec<&str> = u.path.iter().map(|s| s.name.as_str()).collect();
             let module_file = local_module_file(dir, &segs);
-            let local = module_file.is_some();
+            // A `use` targets in-project code when it names a sibling
+            // module file OR a declared dependency (`use <dep>::…`);
+            // both are merged into this translation unit, so the line is
+            // stripped. Only `std::…` survives into the merged source.
+            let local = module_file.is_some()
+                || segs.first().map(|s| dep_names.contains(*s)).unwrap_or(false);
             if let Some(mf) = module_file {
                 deps.push(canon(&mf));
             }
@@ -135,7 +141,11 @@ fn parse_file(
     let dep_files = deps.clone();
     cache.insert(key, FileInfo { source, uses, deps });
     for dep in dep_files {
-        parse_file(&dep, dir, cache)?;
+        let dep_dir = dep
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| dir.to_path_buf());
+        parse_file(&dep, &dep_dir, cache, dep_names)?;
     }
     Ok(())
 }
@@ -211,7 +221,7 @@ pub fn resolve(entry: &Path) -> Result<String, ()> {
     let entry_key = canon(entry);
 
     let mut cache: HashMap<PathBuf, FileInfo> = HashMap::new();
-    parse_file(entry, &dir, &mut cache)?;
+    parse_file(entry, &dir, &mut cache, &HashSet::new())?;
 
     let mut order: Vec<PathBuf> = Vec::new();
     let mut done: HashSet<PathBuf> = HashSet::new();
@@ -225,6 +235,86 @@ pub fn resolve(entry: &Path) -> Result<String, ()> {
             .map(|f| f.source)
             .unwrap_or_default());
     }
+
+    let mut seen_use: HashSet<String> = HashSet::new();
+    let mut combined = String::new();
+    for file in &order {
+        if let Some(info) = cache.get(file) {
+            combined.push_str(&format!("// ==== module: {} ====\n", file.display()));
+            combined.push_str(&strip_uses(&info.source, &info.uses, &mut seen_use));
+            combined.push_str("\n\n");
+        }
+    }
+    Ok(combined)
+}
+
+/// Every `.axle` file under `dir` (recursively), sorted for a stable
+/// merge order. A missing directory yields an empty list — the absent
+/// symbols then surface as ordinary sema errors.
+fn collect_axle_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    walk_axle(dir, &mut out);
+    out.sort();
+    out
+}
+
+fn walk_axle(dir: &Path, out: &mut Vec<PathBuf>) {
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            walk_axle(&p, out);
+        } else if p.extension().map(|x| x == "axle").unwrap_or(false) {
+            out.push(p);
+        }
+    }
+}
+
+/// Resolve a project: every dependency's source tree merged first
+/// (deps-first), then `entry` and its local-sibling closure, into one
+/// translation unit. `deps` is `(name, src-root)` — the names let a
+/// `use <dep>::Symbol;` be recognised and stripped like a local import,
+/// since the dependency's code is folded into the same unit. A
+/// dependency's own `main.axle` is skipped so it can't collide with the
+/// project's `main`. Only `std::…` imports survive into the output.
+#[allow(clippy::result_unit_err)]
+pub fn resolve_project(entry: &Path, deps: &[(String, PathBuf)]) -> Result<String, ()> {
+    if deps.is_empty() {
+        return resolve(entry);
+    }
+    let dep_names: HashSet<String> = deps.iter().map(|(n, _)| n.clone()).collect();
+
+    let mut cache: HashMap<PathBuf, FileInfo> = HashMap::new();
+    let mut order: Vec<PathBuf> = Vec::new();
+    let mut done: HashSet<PathBuf> = HashSet::new();
+    let mut on_stack: HashSet<PathBuf> = HashSet::new();
+
+    for (_, root) in deps {
+        let files: Vec<PathBuf> = collect_axle_files(root)
+            .into_iter()
+            .filter(|f| f.file_name().map(|n| n != "main.axle").unwrap_or(true))
+            .collect();
+        for f in &files {
+            let d = f
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from("."));
+            parse_file(f, &d, &mut cache, &dep_names)?;
+        }
+        for f in &files {
+            visit(f, &cache, &mut order, &mut done, &mut on_stack);
+        }
+    }
+
+    let entry_dir = entry
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    parse_file(entry, &entry_dir, &mut cache, &dep_names)?;
+    visit(entry, &cache, &mut order, &mut done, &mut on_stack);
 
     let mut seen_use: HashSet<String> = HashSet::new();
     let mut combined = String::new();

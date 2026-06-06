@@ -19,6 +19,20 @@ use crate::binary::lib_lookup::{find_axle_runtime, find_axle_stdlib};
 use crate::error::{emit_err, CodegenError};
 use crate::target::TargetSpec;
 
+/// External libraries to link beyond the always-present runtime/system
+/// set, plus the directories to search for them. Populated from
+/// `Compiler::with_link_lib` / `with_lib_path` (which the CLI fills from
+/// `--link-lib` / `--lib-path` and the project manifest's `[link]`
+/// table). Empty by default, so an ordinary build is unchanged.
+#[derive(Clone, Debug, Default)]
+pub struct LinkConfig {
+    /// Library names without platform decoration: `SDL2` becomes
+    /// `/DEFAULTLIB:SDL2.lib` on Windows and `-lSDL2` on Unix.
+    pub libs: Vec<String>,
+    /// Directories searched for those libraries (`/LIBPATH:` / `-L`).
+    pub paths: Vec<String>,
+}
+
 // ── Windows linker (lld-link, MSVC link.exe shape) ───────────────────
 
 const LINKER_WINDOWS_CMD: &str = "lld-link.exe";
@@ -71,6 +85,7 @@ pub(super) fn link_to_executable(
     scratch_dir: &Path,
     obj_file: &Path,
     output: &Path,
+    link: &LinkConfig,
 ) -> Result<(), CodegenError> {
     let axle_stdlib = find_axle_stdlib(target)?;
     let axle_runtime = find_axle_runtime(target)?;
@@ -78,7 +93,7 @@ pub(super) fn link_to_executable(
     let mut cmd = if target.is_windows() {
         let bin = locate_windows_linker()?;
         let mut c = Command::new(bin);
-        configure_windows_linker(&mut c, obj_file, output, &axle_stdlib, &axle_runtime);
+        configure_windows_linker(&mut c, obj_file, output, &axle_stdlib, &axle_runtime, link);
         c
     } else {
         let driver = pick_cc_driver()?;
@@ -91,6 +106,7 @@ pub(super) fn link_to_executable(
             &axle_stdlib,
             &axle_runtime,
             alias_dir.as_deref(),
+            link,
         );
         c
     };
@@ -144,12 +160,40 @@ fn locate_windows_linker() -> Result<&'static str, CodegenError> {
     ))
 }
 
+/// Append `/DEFAULTLIB:` for each user library and `/LIBPATH:` for each
+/// search directory (Windows / lld-link form). A name already ending in
+/// `.lib` is passed verbatim, otherwise `.lib` is appended.
+fn append_windows_user_libs(cmd: &mut Command, link: &LinkConfig) {
+    for dir in &link.paths {
+        cmd.arg(format!("/LIBPATH:{}", dir));
+    }
+    for lib in &link.libs {
+        if lib.ends_with(".lib") {
+            cmd.arg(format!("/DEFAULTLIB:{}", lib));
+        } else {
+            cmd.arg(format!("/DEFAULTLIB:{}.lib", lib));
+        }
+    }
+}
+
+/// Append `-L` for each search directory and `-l` for each user library
+/// (Unix / cc-driver form).
+fn append_unix_user_libs(cmd: &mut Command, link: &LinkConfig) {
+    for dir in &link.paths {
+        cmd.arg(format!("-L{}", dir));
+    }
+    for lib in &link.libs {
+        cmd.arg(format!("-l{}", lib));
+    }
+}
+
 fn configure_windows_linker(
     cmd: &mut Command,
     obj_file: &Path,
     output: &Path,
     axle_stdlib: &str,
     axle_runtime: &str,
+    link: &LinkConfig,
 ) {
     cmd.arg(obj_file);
     cmd.arg(axle_stdlib);
@@ -177,6 +221,9 @@ fn configure_windows_linker(
     cmd.arg(LINKER_LIB_UCRT);
     cmd.arg(LINKER_LIB_MSVCRT);
     cmd.arg(LINKER_LIB_VCRUNTIME);
+
+    // Project / CLI-supplied libraries and search paths.
+    append_windows_user_libs(cmd, link);
 }
 
 // ── Unix ─────────────────────────────────────────────────────────────
@@ -261,6 +308,7 @@ fn configure_unix_linker(
     axle_stdlib: &str,
     axle_runtime: &str,
     extra_search_dir: Option<&Path>,
+    link: &LinkConfig,
 ) {
     if let Some(dir) = extra_search_dir {
         cmd.arg(format!("-B{}", dir.display()));
@@ -283,6 +331,9 @@ fn configure_unix_linker(
     cmd.arg("-lm");
     cmd.arg("-lrt");
     cmd.arg("-lutil");
+
+    // Project / CLI-supplied libraries and search paths.
+    append_unix_user_libs(cmd, link);
 }
 
 #[cfg(unix)]

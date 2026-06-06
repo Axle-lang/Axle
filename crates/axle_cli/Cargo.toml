@@ -82,6 +82,8 @@ bincode.workspace = true
 clap.workspace = true
 colored.workspace = true
 ariadne.workspace = true
+serde = { workspace = true }
+toml = "0.8"
 
 [dev-dependencies]
 # `hir_ab.rs` test reconstructs the pipeline to compare AST vs HIR

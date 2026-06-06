@@ -13,7 +13,7 @@ use inkwell::module::Module;
 use inkwell::targets::{CodeModel, FileType, RelocMode, Target};
 use inkwell::OptimizationLevel;
 
-use crate::binary::linker::link_to_executable;
+use crate::binary::linker::{link_to_executable, LinkConfig};
 use crate::error::{emit_err, CodegenError};
 use crate::target::TargetSpec;
 use axle_common::abi::libraries;
@@ -62,6 +62,7 @@ pub fn module_to_binary(
         TargetCpu::Generic,
         OptimizationLevel::Default,
         output,
+        &LinkConfig::default(),
     )
 }
 
@@ -77,6 +78,7 @@ pub fn module_to_binary_with_cpu(
     cpu: TargetCpu,
     opt: OptimizationLevel,
     output: &Path,
+    link: &LinkConfig,
 ) -> Result<(), CodegenError> {
     crate::pin_module_layout(module, target.triple());
 
@@ -90,7 +92,7 @@ pub fn module_to_binary_with_cpu(
     });
 
     compile_module_to_object(module, &obj_file, cpu, opt)?;
-    link_to_executable(target, scratch.path(), &obj_file, output)?;
+    link_to_executable(target, scratch.path(), &obj_file, output, link)?;
     Ok(())
 }
 
@@ -104,6 +106,7 @@ pub fn module_to_binary_with_machine(
     target: &TargetSpec,
     machine: &inkwell::targets::TargetMachine,
     output: &Path,
+    link: &LinkConfig,
 ) -> Result<(), CodegenError> {
     crate::pin_module_layout(module, target.triple());
     let scratch = TempBuildDir::new()?;
@@ -115,7 +118,7 @@ pub fn module_to_binary_with_machine(
     machine
         .write_to_file(module, FileType::Object, &obj_file)
         .map_err(|e| emit_err(crate::error::msg::emit_object_failed(e)))?;
-    link_to_executable(target, scratch.path(), &obj_file, output)?;
+    link_to_executable(target, scratch.path(), &obj_file, output, link)?;
     Ok(())
 }
 

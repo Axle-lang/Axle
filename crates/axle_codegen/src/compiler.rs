@@ -43,6 +43,12 @@ pub struct Compiler {
     /// time. Empty by default — keeps the stdlib self-compile
     /// pipeline unaffected.
     extra_bitcodes: Vec<&'static [u8]>,
+    /// External libraries (and their search directories) to link
+    /// beyond the runtime/system set — filled from the CLI
+    /// `--link-lib` / `--lib-path` flags and the project manifest's
+    /// `[link]` table. Empty by default. See [`binary::LinkConfig`].
+    link_libs: Vec<String>,
+    lib_paths: Vec<String>,
 }
 
 impl Compiler {
@@ -54,6 +60,31 @@ impl Compiler {
             opt_level: OptLevel::O0,
             internal_linkage_default: false,
             extra_bitcodes: Vec::new(),
+            link_libs: Vec::new(),
+            lib_paths: Vec::new(),
+        }
+    }
+
+    /// Add an external library to link (e.g. `SDL2`), decorated per
+    /// platform at link time (`/DEFAULTLIB:` / `-l`).
+    pub fn with_link_lib(mut self, lib: impl Into<String>) -> Self {
+        self.link_libs.push(lib.into());
+        self
+    }
+
+    /// Add a directory to search for external libraries (`/LIBPATH:` /
+    /// `-L`).
+    pub fn with_lib_path(mut self, dir: impl Into<String>) -> Self {
+        self.lib_paths.push(dir.into());
+        self
+    }
+
+    /// The external-library link configuration assembled from
+    /// `with_link_lib` / `with_lib_path`.
+    fn link_config(&self) -> crate::binary::LinkConfig {
+        crate::binary::LinkConfig {
+            libs: self.link_libs.clone(),
+            paths: self.lib_paths.clone(),
         }
     }
 
@@ -282,8 +313,11 @@ impl Compiler {
         let module = self.prepare_user_module(hir, &context)?;
         let machine = self.pass_target_machine()?;
         self.run_passes(&module, machine.as_ref())?;
+        let link = self.link_config();
         let result = match machine {
-            Some(m) => crate::binary::module_to_binary_with_machine(&module, &target, &m, output),
+            Some(m) => {
+                crate::binary::module_to_binary_with_machine(&module, &target, &m, output, &link)
+            }
             None => module_to_binary_with_cpu(
                 &context,
                 &module,
@@ -291,6 +325,7 @@ impl Compiler {
                 TargetCpu::Generic,
                 self.opt_level.to_inkwell(),
                 output,
+                &link,
             ),
         };
         result.map_err(|e| codegen_err_vec(crate::error::msg::failed_to_emit_binary(e)))

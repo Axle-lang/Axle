@@ -1,9 +1,10 @@
 //! `axle build` — compile a `.axle` source to the requested artefact
 //! (binary / IR / bitcode / asm / object / HIR / AST dump).
 
+use axle_cli::manifest::Manifest;
 use axle_cli::pipeline;
 use axle_cli::pipeline::{EmitKind, PipelineOptions};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub(crate) fn build_command(
     input: &PathBuf,
@@ -27,4 +28,83 @@ pub(crate) fn build_command(
     use colored::*;
     println!("{}", "✓ Build successful".green());
     Ok(())
+}
+
+/// Default artefact path for a project build: `target/<name>` with the
+/// platform/emit-appropriate extension.
+fn default_project_output(name: &str, emit: EmitKind) -> String {
+    let file = match emit {
+        EmitKind::Binary => {
+            if cfg!(windows) {
+                format!("{}.exe", name)
+            } else {
+                name.to_string()
+            }
+        }
+        EmitKind::Llvm => format!("{}.ll", name),
+        EmitKind::Bitcode => format!("{}.bc", name),
+        EmitKind::Asm => format!("{}.s", name),
+        EmitKind::Object => {
+            if cfg!(windows) {
+                format!("{}.obj", name)
+            } else {
+                format!("{}.o", name)
+            }
+        }
+        EmitKind::Hir => format!("{}.hir", name),
+        EmitKind::Ast => format!("{}.ast", name),
+    };
+    format!("target/{}", file)
+}
+
+/// Build a project described by `<project_dir>/axle.toml`: merge the
+/// entry and every dependency's sources into one unit, link the
+/// manifest's `[link]` libraries (plus any from the CLI), and emit to
+/// `target/`. Returns the artefact path.
+pub(crate) fn build_project_command(
+    project_dir: &Path,
+    output: Option<String>,
+    emit: EmitKind,
+    mut opts: PipelineOptions,
+    extra_libs: Vec<String>,
+    extra_paths: Vec<String>,
+) -> Result<String, String> {
+    let manifest = Manifest::load(project_dir)?;
+    let entry = manifest.entry_path(project_dir);
+    let deps = manifest.dependency_roots(project_dir);
+
+    opts.link_libs = manifest
+        .link
+        .libs
+        .iter()
+        .cloned()
+        .chain(extra_libs)
+        .collect();
+    opts.lib_paths = manifest
+        .link
+        .paths
+        .iter()
+        .cloned()
+        .chain(extra_paths)
+        .collect();
+
+    let source = axle_cli::project::resolve_project(&entry, &deps).map_err(|_| String::new())?;
+
+    let out = output.unwrap_or_else(|| {
+        project_dir
+            .join(default_project_output(&manifest.package.name, emit))
+            .to_string_lossy()
+            .to_string()
+    });
+    if let Some(parent) = Path::new(&out).parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create output directory {}: {}", parent.display(), e))?;
+    }
+
+    let path = entry.to_string_lossy().to_string();
+    pipeline::compile_emit_with_opts(&source, &path, &out, emit, opts).map_err(|_| String::new())?;
+
+    use colored::*;
+    println!("{}", "✓ Build successful".green());
+    Ok(out)
 }

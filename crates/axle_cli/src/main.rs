@@ -13,7 +13,8 @@ use colored::*;
 use std::path::{Path, PathBuf};
 
 use commands::{
-    bench_command, build_command, check_command, profile_command, run_command, CliBenchFormat,
+    bench_command, build_command, build_project_command, check_command, new_command,
+    profile_command, run_command, CliBenchFormat,
 };
 
 #[derive(Parser)]
@@ -59,14 +60,30 @@ impl From<CliEmitKind> for EmitKind {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Compile an Axle source file
+    /// Create a new project (manifest + src/main.axle)
+    New {
+        /// Project name (a directory of this name is created)
+        name: String,
+    },
+
+    /// Compile an Axle source file, or a project (a directory, or the
+    /// current directory, containing `axle.toml`)
     Build {
-        /// Input source file (.axle)
-        input: PathBuf,
+        /// Input `.axle` file or project directory. Omitted = the
+        /// current directory as a project.
+        input: Option<PathBuf>,
 
         /// Output artefact path
         #[arg(short, long)]
         output: Option<String>,
+
+        /// Link an external library, e.g. `--link-lib SDL2` (repeatable).
+        #[arg(long = "link-lib", value_name = "NAME")]
+        link_lib: Vec<String>,
+
+        /// Add a library search directory (repeatable).
+        #[arg(long = "lib-path", value_name = "DIR")]
+        lib_path: Vec<String>,
 
         /// Legacy boolean shortcut for `-O 2`. Kept for backwards
         /// compatibility; prefer `-O <0..3>`.
@@ -100,14 +117,23 @@ enum Commands {
         target: Option<String>,
     },
 
-    /// Compile and run an Axle source file
+    /// Compile and run an Axle source file or project
     Run {
-        /// Input source file (.axle)
-        input: PathBuf,
+        /// Input `.axle` file or project directory. Omitted = the
+        /// current directory as a project.
+        input: Option<PathBuf>,
 
         /// IR optimization level (0 = off, 3 = aggressive).
         #[arg(short = 'O', value_name = "LEVEL", default_value_t = 0)]
         opt_level: u8,
+
+        /// Link an external library, e.g. `--link-lib SDL2` (repeatable).
+        #[arg(long = "link-lib", value_name = "NAME")]
+        link_lib: Vec<String>,
+
+        /// Add a library search directory (repeatable).
+        #[arg(long = "lib-path", value_name = "DIR")]
+        lib_path: Vec<String>,
     },
 
     /// Check syntax and semantics without generating code
@@ -212,9 +238,17 @@ fn main() {
     let cli = Cli::parse();
 
     match cli.command {
+        Some(Commands::New { name }) => {
+            if let Err(e) = new_command(&name) {
+                eprintln!("{}", format!("error: {}", e).red());
+                std::process::exit(1);
+            }
+        }
         Some(Commands::Build {
             input,
             output,
+            link_lib,
+            lib_path,
             optimize,
             opt_level,
             emit,
@@ -223,7 +257,6 @@ fn main() {
             target,
         }) => {
             let emit: EmitKind = emit.into();
-            let output_name = output.unwrap_or_else(|| default_output_for(&input, emit));
             let effective_level = if opt_level > 0 {
                 opt_level
             } else if optimize {
@@ -237,16 +270,6 @@ fn main() {
             } else {
                 "".normal()
             };
-            println!(
-                "{}",
-                format!(
-                    "Building {} → {}{}",
-                    input.display(),
-                    output_name,
-                    level_tag
-                )
-                .cyan()
-            );
 
             let target_spec = match target.as_deref() {
                 None => None,
@@ -269,31 +292,102 @@ fn main() {
                 },
             };
 
-            let opts = PipelineOptions {
-                opt_level: opt,
-                verbose,
-                timings,
-                target: target_spec,
-            };
-            if let Err(e) = build_command(&input, &output_name, emit, opts) {
-                if !e.is_empty() {
-                    eprintln!("{}", format!("error: {}", e).red());
+            // A directory (or no input at all) means "build the project
+            // described by its axle.toml"; a file means single-file build.
+            let is_project = input.as_ref().map(|p| p.is_dir()).unwrap_or(true);
+            if is_project {
+                let dir = input.unwrap_or_else(|| PathBuf::from("."));
+                println!(
+                    "{}",
+                    format!("Building project {}{}", dir.display(), level_tag).cyan()
+                );
+                let opts = PipelineOptions {
+                    opt_level: opt,
+                    verbose,
+                    timings,
+                    target: target_spec,
+                    link_libs: Vec::new(),
+                    lib_paths: Vec::new(),
+                };
+                if let Err(e) = build_project_command(&dir, output, emit, opts, link_lib, lib_path) {
+                    if !e.is_empty() {
+                        eprintln!("{}", format!("error: {}", e).red());
+                    }
+                    std::process::exit(1);
                 }
-                std::process::exit(1);
+            } else if let Some(input) = input {
+                let output_name = output.unwrap_or_else(|| default_output_for(&input, emit));
+                println!(
+                    "{}",
+                    format!("Building {} → {}{}", input.display(), output_name, level_tag).cyan()
+                );
+                let opts = PipelineOptions {
+                    opt_level: opt,
+                    verbose,
+                    timings,
+                    target: target_spec,
+                    link_libs: link_lib,
+                    lib_paths: lib_path,
+                };
+                if let Err(e) = build_command(&input, &output_name, emit, opts) {
+                    if !e.is_empty() {
+                        eprintln!("{}", format!("error: {}", e).red());
+                    }
+                    std::process::exit(1);
+                }
             }
         }
-        Some(Commands::Run { input, opt_level }) => {
-            println!("{}", format!("Running {}", input.display()).cyan());
-
-            let opts = PipelineOptions {
-                opt_level: OptLevel::from_u8(opt_level),
-                verbose: 0,
-                timings: false,
-                target: None,
-            };
-            if let Err(e) = run_command(&input, opts) {
-                eprintln!("{}", format!("error: {}", e).red());
-                std::process::exit(1);
+        Some(Commands::Run {
+            input,
+            opt_level,
+            link_lib,
+            lib_path,
+        }) => {
+            let opt = OptLevel::from_u8(opt_level);
+            let is_project = input.as_ref().map(|p| p.is_dir()).unwrap_or(true);
+            if is_project {
+                // Build an AOT binary (so native libs link), then run it.
+                let dir = input.unwrap_or_else(|| PathBuf::from("."));
+                let opts = PipelineOptions {
+                    opt_level: opt,
+                    verbose: 0,
+                    timings: false,
+                    target: None,
+                    link_libs: Vec::new(),
+                    lib_paths: Vec::new(),
+                };
+                match build_project_command(&dir, None, EmitKind::Binary, opts, link_lib, lib_path) {
+                    Ok(bin) => {
+                        println!("{}", format!("Running {}", bin).cyan());
+                        match std::process::Command::new(&bin).status() {
+                            Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+                            Err(e) => {
+                                eprintln!("{}", format!("error: failed to run {}: {}", bin, e).red());
+                                std::process::exit(1);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        if !e.is_empty() {
+                            eprintln!("{}", format!("error: {}", e).red());
+                        }
+                        std::process::exit(1);
+                    }
+                }
+            } else if let Some(input) = input {
+                println!("{}", format!("Running {}", input.display()).cyan());
+                let opts = PipelineOptions {
+                    opt_level: opt,
+                    verbose: 0,
+                    timings: false,
+                    target: None,
+                    link_libs: link_lib,
+                    lib_paths: lib_path,
+                };
+                if let Err(e) = run_command(&input, opts) {
+                    eprintln!("{}", format!("error: {}", e).red());
+                    std::process::exit(1);
+                }
             }
         }
         Some(Commands::Check { input }) => {
