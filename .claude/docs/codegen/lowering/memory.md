@@ -141,9 +141,9 @@ Two HIR shapes reach codegen for dynamic-array release :
 - `emit_share_owned` : `axle_shared_alloc(sizeof T)` + memcpy of the whole struct (the trailing `__type_id` RTTI slot is copied, so no separate `stamp_type_id` is needed) + `libc::free(src)`. The source operand is `Consumed` at sema and excluded from drop-insertion, so the `free` here is the sole release.
 - `emit_try_unwrap` : the speculative `axle_refcount_decrement` IS the drop of this handle's reference → branch on `== 1`. Unique branch : `libc::malloc` + memcpy + `axle_shared_free` → `Nullable::Some(own_ptr)`. Contended branch : **no** restore-increment — the reference is genuinely released (surviving holders free at their own scope exit, so it's leak-free) → `Nullable::None`. `Nullable<own T>` is an opaque pointer, so the merge is a single `phi` of `own_ptr` against `null`.
 
-`HirStmtKind::StackDtor { class, ptr }` is the frame-pop destructor for stack-promoted user classes : a direct `<class>::__dtor(ptr)` call without `free` (the alloca is reclaimed by the LLVM frame). A field-bearing stdlib collection (`HashMap`) is stack-promoted and torn down through exactly this path — its synthesised `__dtor` `FreeArray`s the internal buffers (audit L-2).
+`HirStmtKind::StackDtor { class, ptr }` is the frame-pop destructor for stack-promoted user classes : a direct `<class>::__dtor(ptr)` call without `free` (the alloca is reclaimed by the LLVM frame). A field-bearing stdlib collection (`HashMap`) is stack-promoted and torn down through exactly this path — its synthesised `__dtor` `FreeArray`s the internal buffers.
 
-`HirStmtKind::DropOwnedObject { class_id, ptr, nullable }` frees a single owned heap object — the `Shared.try_unwrap` recovery and any `HeapOwned<class>` binding/field : an optional null-guard (when `nullable`), then the registered `<class>::__dtor(ptr)` (if any), then `libc::free(ptr)` at the raw base (no header offset, unlike `DropArray`). Audit L-1 / L-3.
+`HirStmtKind::DropOwnedObject { class_id, ptr, nullable }` frees a single owned heap object — the `Shared.try_unwrap` recovery and any `HeapOwned<class>` binding/field : an optional null-guard (when `nullable`), then the registered `<class>::__dtor(ptr)` (if any), then `libc::free(ptr)` at the raw base (no header offset, unlike `DropArray`).
 
 The three `Weak<T>` operations lower the strong ↔ weak boundary :
 

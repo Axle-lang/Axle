@@ -1,7 +1,6 @@
 # `borrow_escape` — E0513 borrows are second-class
 
-Closes the dangling-borrow hole (audit T-1 / soundness-001) **without
-region inference**. A `borrowed` / `mut` reference is *second-class*: it
+Closes the dangling-borrow hole **without region inference**. A `borrowed` / `mut` reference is *second-class*: it
 is valid only for the duration of the call that lent it. The flow lattice
 (`flow/`) tracks consume / use-after-free *within* a function but
 deliberately does no lifetime analysis, so a borrow that is **returned**

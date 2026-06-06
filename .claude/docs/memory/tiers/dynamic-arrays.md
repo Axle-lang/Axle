@@ -32,19 +32,25 @@ stack and double-freeing a stack address corrupts the allocator.
 |--------------------------------------|--------------|-------------|-------|
 | `i8` / `i16` / `i32` / `i64` / `boolean` / `char` | safe | safe | POD bytes, no inner ownership |
 | `f32` / `f64`                        | safe | safe | POD bytes |
-| `string`                             | safe | safe | `string` is an `i64` handle to an immutable global string — no refcount, no per-slot cleanup needed |
+| `string`                             | safe | safe | a slot holds the `string` pointer, not the bytes it points at — no refcount, no per-slot cleanup |
 | `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` / `RefcountDec(old)` on every store | walk decrements-and-drops each non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec }` ; no leak |
 | `User<MyClass>` (`new`-allocated, not `shared`) with `~MyClass()` | dtor on overwritten slot, copy of incoming handle | walk calls `<class>::__dtor(slot)` + `libc::free(slot)` per non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::DtorThenFree(class) }` ; no leak |
 | Pointer / `ptr<T>` / opaque handles  | safe | safe | The array owns the handle bytes, not what they point at |
 
 `string` sits in the safe column because of how Axle represents the
-type. A `string` value at the LLVM ABI is an `i64` handle into a
-process-static table of immutable byte buffers — there is no per-
-value refcount header. Storing the same string handle in two
-`string[]` slots and freeing both arrays does **not** double-free
-anything; the underlying bytes outlive the process. This is the
-property that lets the SwissTable `HashMap<i64, string>` /
-`HashMap<string, i64>` rehash by re-`free`-ing the old buffers.
+type. A `string` value is a single pointer to a length-prefixed,
+NUL-terminated UTF-8 payload (the `i64` byte length lives at `ptr - 8`;
+see [`../../codegen/types/type-mapping.md`](../../codegen/types/type-mapping.md)
+§"String representation"); there is no per-value refcount. A `string[]`
+slot stores only that pointer — the array owns the handle bytes, not the
+payload — so the array's `free` releases the buffer and never the
+strings. A string's own bytes are released elsewhere: a literal is a
+constant global that outlives the process, and an owned runtime string is
+freed by its binding's `StringFree` cleanup, not by the array. Storing
+the same pointer in two `string[]` slots and freeing both arrays
+therefore does **not** double-free anything. This is the property that
+lets the SwissTable `HashMap<i64, string>` / `HashMap<string, i64>`
+rehash by re-`free`-ing the old buffers.
 
 ## Bounds safety
 

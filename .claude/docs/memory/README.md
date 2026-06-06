@@ -15,7 +15,7 @@ Axle rejects **both** GC and user-facing borrow checker. Instead:
 | **Stack** | Object proven local (doesn't escape) | LLVM `alloca` | Frame pop | none |
 | **Arena** | Request-scoped, ≥1 lifetime crossing | `axle_arena_allocate` | `axle_arena_reset` (O(chunks)) | none |
 | **Heap (owned)** | `new T(...)` that's neither stack nor arena | `__axle_runtime_huge_alloc` (≥2 MiB) or `malloc` | `free` / dtor | none |
-| **Shared** | Long-lived collections, threaded `spawn`, ctor return | `axle_shared_alloc` | refcount → `axle_shared_free(ptr)` | 16 B (strong `AtomicU64` + payload `size`) |
+| **Shared** | Long-lived collections, threaded `spawn`, ctor return | `axle_shared_alloc` | refcount → `axle_shared_free(ptr)` | 16 B (strong + weak `AtomicU32` + payload `size`) |
 
 The HIR has one variant per tier (`HirExprKind::{StackAlloc, ArenaAlloc, HeapAlloc, SharedAlloc}`). Codegen routes each through `alloc/heap.rs::lower_alloc`, which dispatches on an internal `AllocKind`.
 
@@ -77,7 +77,7 @@ Items intentionally outside the current memory subsystem :
 - **`axle_shared_free(ptr)`** recovers the original allocation size from the header. The codegen call site carries no `size` argument, so it cannot drift from the alloc-time value.
 - **`axle_native_throw`** emits a diagnostic when the exception class is unregistered, rather than entering UB.
 - **`axle_unhandled_exception`** calls `axle_arena_free_all` before `exit(1)` — no thread-local arena chunks leak at abnormal termination.
-- **Refcount header** is 16 B: a strong `AtomicU64` plus the user-payload `size` (used to rebuild the dealloc `Layout`).
+- **Refcount header** is 16 B: a strong `AtomicU32`, a weak `AtomicU32`, and the user-payload `size` (`u64`, used to rebuild the dealloc `Layout`). The strong refs collectively hold one implicit weak (the `Arc` / `Weak` model): the payload is dropped at strong 0, the block freed at weak 0. See [`tiers/shared-refcount.md`](tiers/shared-refcount.md).
 - **`axle_string_free(ptr)`** releases buffers produced by `AxleString::from_rust`. The owned vs. borrowed direction is split at the FFI signature, not at runtime — codegen emits the call site for owned returns.
 - **`axle_arena_reset`** recycles the tracked chunks (held in a `Vec` / freelist on the Rust side, not an in-band linked list) and resets the bump cursor; it is safe to call on an empty arena.
 - **`huge_calloc`** honours `zeroed: true` on its `malloc` fallback path.

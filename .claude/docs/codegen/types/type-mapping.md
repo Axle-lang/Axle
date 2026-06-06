@@ -10,7 +10,7 @@
 | `F32` / `F64` | `FloatType` |
 | `Bool` | `IntType(i1)` |
 | `Char` | `IntType(i32)` (codepoint) |
-| `String` | opaque `PointerType` |
+| `String` | opaque `PointerType` (ptr to a length-prefixed UTF-8 payload — see §"String representation") |
 | `Unit` | (return only — no representation) |
 | `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerType` |
 | `Nullable<T>` | shares `T`'s representation |
@@ -25,6 +25,39 @@
 | `Error` | raises `CodegenError::Internal` — sema must replace `Error` placeholders before codegen runs |
 | `Vec { elem, lanes }` | `<lanes x elem>` (SIMD) |
 | `TypeParam(_)` | placeholder `i8` (template body) |
+
+## String representation
+
+A `string` is a single pointer to the **bytes** of a length-prefixed,
+NUL-terminated UTF-8 payload:
+
+```text
+        ptr - STRING_HEADER_SIZE        ptr (the string value)
+        ↓                               ↓
+        [ i64 byte-length ] [ b0 b1 … b(n-1) ] [ NUL ]
+```
+
+The `i64` byte length lives in the 8 bytes immediately before the data
+(`axle_common::limits::STRING_HEADER_SIZE` = 8, offset
+`STRING_LEN_OFFSET` = −8), so `length` / `byteAt` / `as_str` are an O(1)
+header load rather than a `strlen` scan. The trailing NUL keeps the
+payload a valid C string for `printf %s` and libc.
+
+The value is a single pointer — never a `{ ptr, len }` struct — so the
+Windows x64 by-value-aggregate ABI is never triggered (that ABI is why a
+fat-pointer string is not viable). Two production sites:
+
+- **Literals** — codegen emits an 8-byte-aligned `{ i64 len, [N+1 x i8] }`
+  global and hands out a constant pointer to the byte field
+  (`hir_codegen::expr::leaves::string_literal`). The header-less
+  `intern_cstring` path (printf format strings, panic messages) stays
+  separate.
+- **Runtime-produced** strings (concatenation, `int`/`float`/`bool`/`char`
+  → string conversions, native returns, exception messages) are heap
+  allocated through the single `axle_runtime::marshal::alloc_string`
+  (header + bytes + NUL); `axle_string_free` releases the libc base at
+  `ptr + STRING_LEN_OFFSET`. See [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md)
+  for how this interacts with `string[]` storage.
 
 ## Pass 0 declare types
 

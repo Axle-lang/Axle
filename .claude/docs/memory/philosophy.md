@@ -37,7 +37,7 @@ The honesty above cuts both ways — these are real holes the model does
 
 - **Mutable aliasing** — two live `mut` borrows of the same value are not
   rejected (the flow lattice is branch-aware, not value-aware). The
-  compiler no longer *relies* on their absence, though: `noalias` is
+  compiler does not *rely* on their absence: `noalias` is
   stamped only where uniqueness is provable (a lone pointer parameter),
   so an aliased call can never miscompile — see
   [`runtime/abi-attributes.md`](runtime/abi-attributes.md).
