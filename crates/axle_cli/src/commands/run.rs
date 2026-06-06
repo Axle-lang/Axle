@@ -9,8 +9,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 pub(crate) fn run_command(input: &PathBuf, opts: PipelineOptions) -> Result<(), String> {
-    let source = fs::read_to_string(input)
-        .map_err(|e| format!("Failed to read {}: {}", input.display(), e))?;
+    let source = axle_cli::project::resolve(input).map_err(|_| String::new())?;
 
     let path = input
         .to_str()
