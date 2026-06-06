@@ -24,13 +24,14 @@
 
 /**
  * Byte length of a `string` in **O(1)** — reads the `i64` length header
- * every Axle string carries, not a NUL scan. Resolves to the stdlib's
- * `strByteLen` shim (the one non-libc binding here); shared from this low
- * module so every text module can read a byte length without a cycle.
+ * every Axle string carries, not a NUL scan. Binds to the runtime ABI
+ * symbol `axle_string_byte_len` (the runtime owns the string layout, like
+ * `axle_string_free`); declared here in a low module so every text module
+ * reaches it without a dependency cycle. Prefer this over `strlen`.
  *
  * @param s    string whose byte length is read
  */
-@link_name("__axle_stdlib_text_strByteLen")  native fn strByteLen(s : string) : i64;
+@link_name("axle_string_byte_len")  native fn strByteLen(s : string) : i64;
 
 /**
  * Bulk-copy `n` bytes of a `string`'s payload to `dst` (overlap-safe).

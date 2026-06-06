@@ -210,6 +210,32 @@ impl AxleString {
     }
 }
 
+/// O(1) byte length of an Axle `string` — a load of the `i64` length
+/// header at `ptr - 8`, not a `strlen` scan. The runtime ABI entry point
+/// stdlib `.axle` text code binds to (`@link_name("axle_string_byte_len")`)
+/// so `length` / `byteAt` / `StringBuilder` / the hand-rolled parsers read
+/// a byte count in constant time. Returns 0 on null and clamps a corrupt
+/// negative header to 0 (mirrors [`AxleString::len`]).
+///
+/// The byte length lives in the runtime because the runtime owns the
+/// string layout (`alloc_string`) — same home as [`axle_string_free`],
+/// which also addresses the header.
+///
+/// # Safety
+/// `ptr` is null OR a data pointer from [`alloc_string`] (the only string
+/// allocator), so the `i64` header 8 bytes before it is valid and aligned.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+#[no_mangle]
+pub extern "C" fn axle_string_byte_len(ptr: *const c_char) -> i64 {
+    if ptr.is_null() {
+        return 0;
+    }
+    // SAFETY: header invariant — the `i64` length sits 8 bytes before the
+    // data pointer (`alloc_string`; malloc is ≥ 8-aligned).
+    let raw = unsafe { *(ptr.sub(HEADER) as *const i64) };
+    raw.max(0)
+}
+
 // NOTE: `AxleString` deliberately does *not* implement `Drop`.
 //
 // The ABI overloads a single `#[repr(transparent)] *const c_char`
@@ -434,6 +460,16 @@ mod tests {
         };
         assert_eq!(s.len(), 3);
         assert_eq!(s.as_str(), "\u{FFFD}");
+    }
+
+    #[test]
+    fn axle_string_byte_len_reads_header_and_handles_null() {
+        let s = AxleString::from_rust("héllo".to_string()); // 'é' is 2 bytes → 6
+        assert_eq!(axle_string_byte_len(s.ptr), 6);
+        assert_eq!(s.len(), 6);
+        assert_eq!(axle_string_byte_len(std::ptr::null()), 0);
+        // SAFETY: `s.ptr` came from `alloc_string` via `from_rust`.
+        unsafe { axle_string_free(s.ptr) };
     }
 
     #[test]

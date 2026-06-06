@@ -7,7 +7,7 @@
  *
  * The byte-level operations (search, comparison, slicing by character
  * index, formatting, the polynomial hash) are pure Axle, built on the
- * `byteAt` primitive and a `strlen` byte count. What stays native is
+ * `byteAt` primitive and a `strByteLen` O(1) header read. What stays native is
  * what cannot be reproduced byte-for-byte without the runtime:
  * `byteAt` / `stringFromBytes` / `__string_concat` (the raw bridges),
  * Unicode whitespace (`isBlank` / `trim*`) and case folding
@@ -17,7 +17,7 @@
  */
 
 // Cross-module `use` resolves at stdlib-build time.
-use std::ffi::libc::cstr::{copyFromString};   // string-typed memmove (strByteLen is declared below)
+use std::ffi::libc::cstr::{strByteLen, copyFromString};   // O(1) byte length + string-typed memmove
 use std::ffi::libc::mem::{libc_memcpy};                // buffer-to-buffer copy
 use std::core::bytes::{putByte, putStr, bytesMatchAt};   // shared byte primitives
 use std::core::ascii::toLowerAscii;                    // ASCII case fold
@@ -78,14 +78,6 @@ fn bufferAddr(buf : i8[]) : i64 {
  * @param i    byte offset into `s`, `0`-based
  */
 native fn __stringByteAt(s : string, i : i64) : i32;
-
-/**
- * Byte length of `s` in O(1) — reads the length header every Axle string
- * carries, not a `strlen` scan. The byte-count primitive for hot paths.
- *
- * @param s    string whose byte length is read
- */
-native fn strByteLen(s : string) : i64;
 
 /**
  * Runtime helper backing `a + b` when either operand is a string. The

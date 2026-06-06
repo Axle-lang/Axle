@@ -204,6 +204,10 @@ thread_local! {
 /// Owns one length-prefixed exception-message buffer (`[ i64 len | bytes |
 /// NUL ]`, pointer at the bytes). Frees it at the libc base — `STRING_HEADER`
 /// bytes before the data pointer — on replacement and on thread exit.
+///
+/// The raw pointer makes `MsgBuf` `!Send` / `!Sync`, which is intentional:
+/// it lives only inside the `MESSAGE_BUF` thread-local and must never cross
+/// a thread boundary (each thread owns its own buffer).
 struct MsgBuf(*const c_char);
 
 impl Drop for MsgBuf {

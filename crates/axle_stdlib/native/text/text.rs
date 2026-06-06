@@ -65,14 +65,6 @@ fn __axle_stdlib_text_stringFromBytes(buf: *const u8, len: i64) -> AxleString {
     }
 }
 
-/// Byte length of `s` in O(1) — a load of the length header every Axle
-/// string carries (`marshal::alloc_string`), not a `strlen` scan. The
-/// byte-count primitive the hot text paths use instead of libc `strlen`.
-#[axle_native]
-fn __axle_stdlib_text_strByteLen(s: AxleString) -> i64 {
-    s.len() as i64
-}
-
 /// Raw-byte indexer: returns the byte at byte-index `i` in `s` as
 /// `0..255`, or `-1` if out of range. Distinct from `charAt` which
 /// walks UTF-8 codepoints — `byteAt` is the primitive every
