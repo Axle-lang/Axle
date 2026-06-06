@@ -9,13 +9,28 @@ use super::{clean_doc_line, Class, Function, Interface, Module, Walker};
 
 impl<'a> Walker<'a> {
     pub(super) fn walk(&mut self, module: &mut Module) {
+        // Convention across the stdlib: a file's first `/** … */` block
+        // is its module header. Claim it before member attachment so a
+        // header that sits whitespace-adjacent to the first declaration
+        // (no `use` line or `//` banner between) is not bound to that
+        // declaration.
+        self.claim_module_header(module);
         while self.idx < self.tokens.len() {
             match &self.tokens[self.idx].token {
                 Token::DocComment(s) => {
                     self.pending_doc.push(clean_doc_line(s));
                     self.idx += 1;
                 }
+                Token::At => {
+                    // An annotation (`@link_name(…)` etc.) sits between a
+                    // doc block and its `fn`, so the block is not
+                    // whitespace-adjacent to the declaration. Bind it here
+                    // and keep it pending for the declaration that follows.
+                    self.open_decl();
+                    self.skip_annotation();
+                }
                 Token::Native => {
+                    self.open_decl();
                     self.idx += 1;
                     if let Some(fun) = self.parse_fn_decl(true) {
                         module.free_functions.push(fun);
@@ -23,24 +38,28 @@ impl<'a> Walker<'a> {
                     self.module_doc_consumed = true;
                 }
                 Token::Fn => {
+                    self.open_decl();
                     if let Some(fun) = self.parse_fn_decl(false) {
                         module.free_functions.push(fun);
                     }
                     self.module_doc_consumed = true;
                 }
                 Token::Class => {
+                    self.open_decl();
                     if let Some(class) = self.parse_class() {
                         module.classes.push(class);
                     }
                     self.module_doc_consumed = true;
                 }
                 Token::Interface => {
+                    self.open_decl();
                     if let Some(iface) = self.parse_interface() {
                         module.interfaces.push(iface);
                     }
                     self.module_doc_consumed = true;
                 }
                 Token::Exception => {
+                    self.open_decl();
                     if let Some(class) = self.parse_exception() {
                         module.classes.push(class);
                     }
@@ -62,9 +81,101 @@ impl<'a> Walker<'a> {
             }
         }
         // Trailing pending_doc with no attachment — only used at
-        // module top level.
+        // module top level (a `///` run that never reached a decl).
         if !self.module_doc_consumed && !self.pending_doc.is_empty() {
             module.doc = std::mem::take(&mut self.pending_doc);
+        }
+    }
+
+    /// Mark the start of a declaration and seed `pending_doc` from the
+    /// `/** … */` block immediately preceding it, when no `///` lines
+    /// are already pending.
+    fn open_decl(&mut self) {
+        self.seed_block_doc(self.cur_start());
+    }
+
+    /// Claim the file's first unconsumed `/** … */` block as the
+    /// module header. No-op when a `///` module doc was already set or
+    /// the file opens with no block.
+    fn claim_module_header(&mut self, module: &mut Module) {
+        if !module.doc.is_empty() {
+            return;
+        }
+        if let Some(first) = self.block_docs.iter_mut().find(|b| !b.consumed) {
+            first.consumed = true;
+            module.doc = first.lines.clone();
+            self.module_doc_consumed = true;
+        }
+    }
+
+    /// Byte offset where the current token starts, or `usize::MAX` at
+    /// end of input.
+    pub(super) fn cur_start(&self) -> usize {
+        self.tokens
+            .get(self.idx)
+            .map(|t| t.span.start() as usize)
+            .unwrap_or(usize::MAX)
+    }
+
+    /// Bind the unconsumed `/** … */` block that sits immediately
+    /// before `decl_start` (only whitespace in the gap) onto
+    /// `pending_doc`. A no-op when `///` lines are already pending —
+    /// those win — or when no adjacent block exists.
+    pub(super) fn seed_block_doc(&mut self, decl_start: usize) {
+        if !self.pending_doc.is_empty() {
+            return;
+        }
+        // At most one block can be whitespace-adjacent to `decl_start`
+        // (any nearer block would itself break the whitespace run); the
+        // last match in source order is that block.
+        let mut found: Option<usize> = None;
+        for (i, block) in self.block_docs.iter().enumerate() {
+            if block.consumed || block.end > decl_start {
+                continue;
+            }
+            let gap_is_blank = self
+                .source
+                .get(block.end..decl_start)
+                .is_some_and(|gap| gap.trim().is_empty());
+            if gap_is_blank {
+                found = Some(i);
+            }
+        }
+        if let Some(i) = found {
+            self.block_docs[i].consumed = true;
+            self.pending_doc = self.block_docs[i].lines.clone();
+        }
+    }
+
+    /// Skip an `@Name` / `@Name(args, …)` annotation, leaving
+    /// `pending_doc` untouched so it flows to the declaration the
+    /// annotation decorates.
+    fn skip_annotation(&mut self) {
+        self.idx += 1; // consume `@`
+        if matches!(self.peek_token(), Some(Token::Identifier(_))) {
+            self.idx += 1;
+        }
+        if matches!(self.peek_token(), Some(Token::LParen)) {
+            let mut depth = 0usize;
+            while self.idx < self.tokens.len() {
+                match &self.tokens[self.idx].token {
+                    Token::LParen => {
+                        depth += 1;
+                        self.idx += 1;
+                    }
+                    Token::RParen => {
+                        self.idx += 1;
+                        // `saturating_sub` keeps a malformed annotation with
+                        // an unbalanced `)` from underflowing `usize`; the
+                        // `depth == 0` guard then ends the skip.
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => self.idx += 1,
+                }
+            }
         }
     }
 
@@ -167,18 +278,25 @@ impl<'a> Walker<'a> {
                     self.pending_doc.push(clean_doc_line(s));
                     self.idx += 1;
                 }
+                Token::At => {
+                    self.seed_block_doc(self.cur_start());
+                    self.skip_annotation();
+                }
                 Token::Native => {
+                    self.seed_block_doc(self.cur_start());
                     self.idx += 1;
                     if let Some(fun) = self.parse_fn_decl(true) {
                         class.methods.push(fun);
                     }
                 }
                 Token::Fn => {
+                    self.seed_block_doc(self.cur_start());
                     if let Some(fun) = self.parse_fn_decl(false) {
                         class.methods.push(fun);
                     }
                 }
                 Token::Constructor => {
+                    self.seed_block_doc(self.cur_start());
                     if let Some(fun) = self.parse_ctor_or_dtor(false) {
                         class.constructors.push(fun);
                     }
@@ -193,6 +311,9 @@ impl<'a> Walker<'a> {
                 }
                 Token::Identifier(_) | Token::Public | Token::Private | Token::Protected => {
                     // Field declaration: `[pub|private|protected] name : type ,?`
+                    // `try_parse_field` seeds its own block doc once the
+                    // shape is confirmed, so a non-field token here can't
+                    // strand a `/** … */` block.
                     if let Some(field) = self.try_parse_field() {
                         class.fields.push(field);
                     } else {
@@ -215,12 +336,16 @@ impl<'a> Walker<'a> {
                     self.idx += 1;
                 }
                 Token::Fn => {
+                    self.seed_block_doc(self.cur_start());
                     if let Some(fun) = self.parse_fn_decl(false) {
                         iface.methods.push(fun);
                     }
                 }
                 Token::Identifier(_) => {
                     // Interface method shorthand: `name(args) : ret;`
+                    // `try_parse_iface_method` seeds its own block doc on
+                    // a confirmed match, so a stray identifier can't
+                    // strand a `/** … */` block.
                     if let Some(sig) = self.try_parse_iface_method() {
                         iface.methods.push(Function {
                             doc: std::mem::take(&mut self.pending_doc),

@@ -1,45 +1,73 @@
-//! Reference-counted heap allocations for `shared<T>` values.
+//! Reference-counted heap allocations for `Shared<T>` / `Weak<T>` values.
 //!
 //! # Memory layout
 //!
-//! Every shared object is allocated with a 16-byte header **preceding** its
-//! user data:
+//! Every shared object is allocated with a 16-byte header **preceding**
+//! its user data:
 //!
 //! ```text
-//! bytes  0.. 8  — strong count (AtomicU64)
+//! bytes  0.. 4  — strong count (AtomicU32)
+//! bytes  4.. 8  — weak count   (AtomicU32) — see the Arc model below
 //! bytes  8..16  — user-payload size (u64) — written by axle_shared_alloc,
-//!                  read by axle_shared_free to recompute the dealloc Layout
+//!                  read on dealloc to recompute the dealloc Layout
 //! bytes 16..    — user data
 //! ```
 //!
-//! `axle_shared_alloc(size)` returns a pointer to the **user data**, not the
-//! header.  The header pointer is computed by subtracting `HEADER_SIZE`.
+//! The counts are `u32`: 4 billion simultaneous references to one object
+//! would exhaust memory long before wrapping, and keeping the header at
+//! 16 bytes keeps the returned `user_ptr` 16-byte aligned (the payload's
+//! required alignment) **at zero ABI cost** — adding `Weak` did not grow
+//! the header.
 //!
-//! The size slot lets `axle_shared_free` rebuild the dealloc layout without
-//! a caller-supplied argument — a mismatch between alloc and free sizes
-//! is physically impossible.
+//! `axle_shared_alloc(size)` returns a pointer to the **user data**, not
+//! the header. The header pointer is computed by subtracting `HEADER_SIZE`.
+//!
+//! # The weak model (mirrors `std::sync::Arc` / `Weak`)
+//!
+//! The strong refs collectively hold **one** implicit weak reference, so
+//! `weak` starts at `1`. The payload is dropped (by the compiler-emitted
+//! destructor) when the strong count hits zero; the backing **block** is
+//! freed only when the weak count hits zero. Concretely:
+//!
+//! - `axle_refcount_decrement` returns `1` on the last strong drop — the
+//!   compiler then runs the destructor and calls `axle_shared_free`.
+//! - `axle_shared_free` releases the strongs' implicit weak (decrement +
+//!   dealloc-if-zero). With no `Weak` alive (`weak == 1`) this frees the
+//!   block immediately — identical to the pre-weak behaviour.
+//! - `axle_shared_downgrade` bumps the weak count and returns the same
+//!   pointer (a `Weak<T>` aliases the block, never the payload).
+//! - `axle_weak_decrement` is the `Weak` drop: decrement + dealloc-if-zero.
+//! - `axle_weak_upgrade` CAS-bumps the strong count iff it is still
+//!   non-zero (payload alive), else returns null.
+//!
+//! A reference cycle is broken by making one edge a `Weak<T>`: its block
+//! is reclaimed once the strong owners drop, even though the weak edge
+//! still names it (a later upgrade then returns null).
 //!
 //! # Safety
 //!
-//! All unsafe blocks operate on memory that was returned by
-//! `std::alloc::alloc` and whose layout is computed deterministically from
-//! `size`.  The `user_ptr - HEADER_SIZE` arithmetic is sound as long as the
-//! pointer originated from `axle_shared_alloc`.
+//! All unsafe blocks operate on memory returned by `std::alloc::alloc`
+//! whose layout is computed deterministically from `size`. The
+//! `user_ptr - HEADER_SIZE` arithmetic is sound as long as the pointer
+//! originated from `axle_shared_alloc`.
 
 use std::alloc::{alloc, dealloc, Layout};
-use std::sync::atomic::{fence, AtomicU64, Ordering};
+use std::sync::atomic::{fence, AtomicU32, Ordering};
 
 /// Byte size of the refcount header that precedes every shared object.
 const HEADER_SIZE: usize = 16;
-/// Alignment for shared allocations (covers AtomicU64 + any user struct).
+/// Alignment for shared allocations (covers the header + any user struct).
 const ALIGN: usize = 16;
 
 #[repr(C, align(16))]
 struct Header {
-    strong: AtomicU64,
-    /// User-payload size in bytes, stashed by `axle_shared_alloc` so
-    /// `axle_shared_free` can recompute the matching dealloc layout
-    /// without trusting a caller-supplied size.
+    strong: AtomicU32,
+    /// Weak count. Starts at 1 (the implicit weak held collectively by
+    /// the strong refs); each live `Weak<T>` adds one. The block is
+    /// freed when this reaches 0.
+    weak: AtomicU32,
+    /// User-payload size in bytes, stashed by `axle_shared_alloc` so the
+    /// dealloc layout is recomputed without a caller-supplied size.
     size: u64,
 }
 
@@ -52,12 +80,38 @@ fn layout_for(user_size: usize) -> Option<Layout> {
     Layout::from_size_align(total, ALIGN).ok()
 }
 
+/// Release one weak reference and free the block when it was the last.
+/// Shared by `axle_shared_free` (releases the strongs' implicit weak)
+/// and `axle_weak_decrement` (releases a `Weak<T>`).
+///
+/// # Safety
+/// `user_ptr` must originate from `axle_shared_alloc` and be non-null.
+unsafe fn release_weak(user_ptr: *mut u8) {
+    let header = user_ptr.sub(HEADER_SIZE) as *const Header;
+    // `Release` publishes prior writes; the `Acquire` fence on the last
+    // weak drop synchronises with every prior release so the dealloc
+    // sees a quiescent header (same discipline as `Arc::drop_slow`).
+    let prev = (*header).weak.fetch_sub(1, Ordering::Release);
+    debug_assert!(
+        prev != 0,
+        "release_weak: weak count was already 0 — double-free on {:p}",
+        user_ptr,
+    );
+    if prev == 1 {
+        fence(Ordering::Acquire);
+        let size = (*header).size as usize;
+        if let Some(layout) = layout_for(size) {
+            dealloc(user_ptr.sub(HEADER_SIZE), layout);
+        }
+    }
+}
+
 /// Allocate `size` bytes for a shared object.
 ///
-/// The returned pointer points to the **user data** area (header is hidden
-/// before it).  The strong count is initialised to 1.
-///
-/// Returns null if `size == 0`.
+/// The returned pointer points to the **user data** area (header hidden
+/// before it). The strong count is initialised to 1, the weak count to 1
+/// (the implicit weak held by the strong refs). Returns null if
+/// `size == 0`.
 #[no_mangle]
 pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
     if size == 0 {
@@ -84,8 +138,9 @@ pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
     unsafe {
         let header = mem as *mut Header;
         (*header).strong.store(1, Ordering::Release);
-        // Stash the user-payload size so `axle_shared_free` can rebuild
-        // the matching `Layout` without a caller-supplied argument.
+        (*header).weak.store(1, Ordering::Release);
+        // Stash the user-payload size so the dealloc rebuilds the
+        // matching `Layout` without a caller-supplied argument.
         (*header).size = size as u64;
         mem.add(HEADER_SIZE)
     }
@@ -118,11 +173,10 @@ pub extern "C" fn axle_refcount_increment(user_ptr: *mut u8) {
     unsafe {
         let header = user_ptr.sub(HEADER_SIZE) as *const Header;
         let prev = (*header).strong.fetch_add(1, Ordering::AcqRel);
-        // Saturate-then-abort, matching `std::sync::Arc::clone`'s policy:
+        // Abort-on-overflow, matching `std::sync::Arc::clone`'s policy:
         // a wrap to zero would cause the next decrement to free still-live
-        // data. Reaching `u64::MAX` references is unreachable in practice
-        // — if we ever see it, the program state is already pathological.
-        if prev == u64::MAX {
+        // data. Reaching `u32::MAX` references is unreachable in practice.
+        if prev == u32::MAX {
             std::process::abort();
         }
     }
@@ -130,9 +184,9 @@ pub extern "C" fn axle_refcount_increment(user_ptr: *mut u8) {
 
 /// Decrement the strong reference count for a shared object.
 ///
-/// Returns `1` when the count reached zero (caller must invoke the destructor
-/// and then call `axle_shared_free`), `0` otherwise.
-/// No-op (returns `0`) if `user_ptr` is null.
+/// Returns `1` when the count reached zero (caller must invoke the
+/// destructor and then call `axle_shared_free`), `0` otherwise. No-op
+/// (returns `0`) if `user_ptr` is null.
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
@@ -151,9 +205,8 @@ pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
         // `Release` on the decrement publishes any writes prior to drop;
         // the matching `Acquire` fence on the last decrement synchronises
         // with every prior `Release` decrement from sibling threads, so
-        // the destructor sees the latest payload bytes. This is the same
-        // pattern std uses in `Arc::drop` (Release fetch_sub + Acquire
-        // fence on the last drop).
+        // the destructor sees the latest payload bytes (the `Arc::drop`
+        // pattern).
         let prev = (*header).strong.fetch_sub(1, Ordering::Release);
         debug_assert!(
             prev != 0,
@@ -170,37 +223,92 @@ pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
     }
 }
 
-/// Free the backing memory of a shared object.
-///
-/// Must only be called **after** the destructor has already run. The
-/// original allocation size is recovered from the header — callers
-/// don't have to track it. No-op if `user_ptr` is null.
+/// Release the shared object's backing memory **after** its destructor
+/// has run. Releases the strong refs' implicit weak reference: the block
+/// is freed now when no `Weak<T>` is alive (`weak == 1`), else deferred
+/// to the last `axle_weak_decrement`. No-op if `user_ptr` is null.
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub extern "C" fn axle_shared_free(user_ptr: *mut u8) {
     if user_ptr.is_null() {
         return;
     }
-    // Dev-only: catch a free called with the wrong base pointer
-    // (anything not 16-byte aligned can't have come from
-    // `axle_shared_alloc`).
     debug_assert!(
         (user_ptr as usize).is_multiple_of(ALIGN),
         "axle_shared_free: user_ptr {:p} not {}-byte aligned",
         user_ptr,
         ALIGN,
     );
-    // SAFETY: `user_ptr` originated from `axle_shared_alloc`, so the
-    // preceding `HEADER_SIZE` bytes host a valid `Header` whose
-    // `size` matches the alloc-time `layout_for`.
+    // SAFETY: `user_ptr` originated from `axle_shared_alloc`.
+    unsafe { release_weak(user_ptr) }
+}
+
+/// `Shared<T>::downgrade()` — create a `Weak<T>` from a live shared
+/// handle. Bumps the weak count and returns the same pointer (a `Weak`
+/// aliases the block). Caller guarantees the strong count is non-zero
+/// (a `Weak` is only taken from a live `Shared`). No-op returns null if
+/// `user_ptr` is null.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+#[no_mangle]
+pub extern "C" fn axle_shared_downgrade(user_ptr: *mut u8) -> *mut u8 {
+    if user_ptr.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: live `Shared` invariant; header is valid.
     unsafe {
         let header = user_ptr.sub(HEADER_SIZE) as *const Header;
-        let size = (*header).size as usize;
-        let Some(layout) = layout_for(size) else {
-            return;
-        };
-        let mem = user_ptr.sub(HEADER_SIZE);
-        dealloc(mem, layout);
+        let prev = (*header).weak.fetch_add(1, Ordering::Acquire);
+        if prev == u32::MAX {
+            std::process::abort();
+        }
+    }
+    user_ptr
+}
+
+/// `Weak<T>` drop — release one weak reference, freeing the block when it
+/// was the last. No-op if `user_ptr` is null.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+#[no_mangle]
+pub extern "C" fn axle_weak_decrement(user_ptr: *mut u8) {
+    if user_ptr.is_null() {
+        return;
+    }
+    debug_assert!(
+        (user_ptr as usize).is_multiple_of(ALIGN),
+        "axle_weak_decrement: user_ptr {:p} not {}-byte aligned",
+        user_ptr,
+        ALIGN,
+    );
+    // SAFETY: `user_ptr` originated from `axle_shared_alloc`.
+    unsafe { release_weak(user_ptr) }
+}
+
+/// `Weak<T>::upgrade()` — recover a `Shared<T>` if the payload is still
+/// alive. CAS-bumps the strong count only while it is non-zero; returns
+/// the same pointer on success, null when the payload has been dropped.
+/// No-op returns null if `user_ptr` is null.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+#[no_mangle]
+pub extern "C" fn axle_weak_upgrade(user_ptr: *mut u8) -> *mut u8 {
+    if user_ptr.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: the block is kept alive by this weak ref, so the header is
+    // valid even after the payload was dropped (strong == 0).
+    unsafe {
+        let header = user_ptr.sub(HEADER_SIZE) as *const Header;
+        let strong = &(*header).strong;
+        let mut cur = strong.load(Ordering::Relaxed);
+        loop {
+            if cur == 0 {
+                // Payload already dropped — cannot resurrect.
+                return std::ptr::null_mut();
+            }
+            match strong.compare_exchange_weak(cur, cur + 1, Ordering::Acquire, Ordering::Relaxed) {
+                Ok(_) => return user_ptr,
+                Err(actual) => cur = actual,
+            }
+        }
     }
 }
 
@@ -210,16 +318,20 @@ pub extern "C" fn axle_shared_free(user_ptr: *mut u8) {
 mod tests {
     use super::*;
 
+    unsafe fn counts(p: *mut u8) -> (u32, u32) {
+        let header = p.sub(HEADER_SIZE) as *const Header;
+        (
+            (*header).strong.load(Ordering::Acquire),
+            (*header).weak.load(Ordering::Acquire),
+        )
+    }
+
     #[test]
-    fn alloc_initialises_count_to_one() {
+    fn alloc_initialises_strong_one_weak_one() {
         let p = axle_shared_alloc(64);
         assert!(!p.is_null());
         // SAFETY: p is the user data pointer from axle_shared_alloc.
-        let count = unsafe {
-            let header = p.sub(HEADER_SIZE) as *const Header;
-            (*header).strong.load(Ordering::Acquire)
-        };
-        assert_eq!(count, 1);
+        assert_eq!(unsafe { counts(p) }, (1, 1));
         axle_shared_free(p);
     }
 
@@ -227,10 +339,8 @@ mod tests {
     fn increment_and_decrement() {
         let p = axle_shared_alloc(32);
         axle_refcount_increment(p);
-        // count is now 2 — decrement should not signal drop
-        assert_eq!(axle_refcount_decrement(p), 0);
-        // count is now 1 — decrement should signal drop
-        assert_eq!(axle_refcount_decrement(p), 1);
+        assert_eq!(axle_refcount_decrement(p), 0); // 2 → 1
+        assert_eq!(axle_refcount_decrement(p), 1); // 1 → 0, drop signal
         axle_shared_free(p);
     }
 
@@ -239,10 +349,55 @@ mod tests {
         axle_refcount_increment(std::ptr::null_mut());
         assert_eq!(axle_refcount_decrement(std::ptr::null_mut()), 0);
         axle_shared_free(std::ptr::null_mut());
+        axle_weak_decrement(std::ptr::null_mut());
+        assert!(axle_shared_downgrade(std::ptr::null_mut()).is_null());
+        assert!(axle_weak_upgrade(std::ptr::null_mut()).is_null());
     }
 
     #[test]
     fn zero_size_returns_null() {
         assert!(axle_shared_alloc(0).is_null());
+    }
+
+    /// A live `Weak` keeps the block alive past the last strong drop; the
+    /// payload is logically dead (upgrade returns null) but the block is
+    /// reclaimed only by the final weak drop — no use-after-free, no leak.
+    #[test]
+    fn weak_keeps_block_then_releases() {
+        let p = axle_shared_alloc(32);
+        let w = axle_shared_downgrade(p); // weak: 1 → 2
+        assert_eq!(unsafe { counts(p) }, (1, 2));
+        // Last strong drop: destructor would run, then shared_free.
+        assert_eq!(axle_refcount_decrement(p), 1);
+        axle_shared_free(p); // releases implicit weak: 2 → 1, block kept
+                             // Payload dead → upgrade fails (and must NOT touch freed memory).
+        assert!(axle_weak_upgrade(w).is_null());
+        // Final weak drop frees the block.
+        axle_weak_decrement(w);
+    }
+
+    /// Upgrading a `Weak` while a `Shared` is still alive recovers a
+    /// usable strong handle.
+    #[test]
+    fn upgrade_while_live_recovers_shared() {
+        let p = axle_shared_alloc(32);
+        let w = axle_shared_downgrade(p);
+        let up = axle_weak_upgrade(w); // strong: 1 → 2
+        assert_eq!(up, p);
+        assert_eq!(unsafe { counts(p) }, (2, 2));
+        // Drop the two strongs and the original weak.
+        assert_eq!(axle_refcount_decrement(up), 0); // 2 → 1
+        assert_eq!(axle_refcount_decrement(p), 1); // 1 → 0
+        axle_shared_free(p); // weak 2 → 1
+        axle_weak_decrement(w); // weak 1 → 0, freed
+    }
+
+    /// Without any `Weak`, `shared_free` reclaims the block immediately
+    /// (weak 1 → 0) — identical to the pre-weak behaviour.
+    #[test]
+    fn no_weak_frees_immediately() {
+        let p = axle_shared_alloc(16);
+        assert_eq!(axle_refcount_decrement(p), 1);
+        axle_shared_free(p); // weak 1 → 0 → dealloc
     }
 }

@@ -115,6 +115,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         }
         HirExprKind::ShareOwned(inner) => transitions::emit_share_owned(cg, inner, &expr.ty),
         HirExprKind::TryUnwrapShared(inner) => transitions::emit_try_unwrap(cg, inner, &expr.ty),
+        HirExprKind::Downgrade(inner) => transitions::emit_downgrade(cg, inner),
+        HirExprKind::UpgradeWeak(inner) => transitions::emit_upgrade(cg, inner),
+        HirExprKind::WeakDec(inner) => transitions::emit_weak_dec(cg, inner),
 
         HirExprKind::RangeBinary(r) => {
             // Lower as a `{ T, T, i1 }` struct value. The element

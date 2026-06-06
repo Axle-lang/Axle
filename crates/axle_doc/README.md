@@ -4,7 +4,34 @@ Auto-generates the public stdlib API reference from the canonical `.axle` source
 
 ## What it does
 
-Walks a root directory recursively (default: `crates/axle_stdlib/axle/`), tokenises every `*.axle` file via `axle_lexer`, and writes one markdown page per source file under an output directory (default: `docs/src/stdlib/reference/`). Each declaration is rendered with the `///` doc-comment block that preceded it, so prose written next to a class / function ships straight into the public book.
+Walks a root directory recursively (default: `crates/axle_stdlib/axle/`), tokenises every `*.axle` file via `axle_lexer`, and writes one markdown page per source file under an output directory (default: `docs/src/stdlib/reference/`). Each declaration is rendered with the doc-comment block that preceded it, so prose written next to a class / function ships straight into the public book.
+
+## Doc comments — `///` lines and `/** … */` TS-doc blocks
+
+Two comment styles are recognised:
+
+- `///` line runs (the lexer surfaces these as tokens), and
+- `/** … */` JSDoc / TS-doc blocks. The lexer *skips* block comments, so `axle_doc` re-reads the raw source to recover them (`extract/block_doc.rs`) and binds each block to the declaration it immediately precedes — reaching across an `@link_name(…)` annotation when one sits between. The whole stdlib documents with these blocks, so this is the primary channel.
+
+The first block in a file is taken as the **module header**.
+
+Inside a block, write a description followed by TS-doc tags — `@param <name> …`, `@return …`, `@throws <Type> …`, `@see`, `@since`, `@deprecated`. The description, the per-parameter notes, and the return / throws prose are rendered into the member's detail card:
+
+```axle
+/**
+ * Insert or overwrite the value for a key.
+ *
+ * @param key   the lookup key
+ * @param value the value to store
+ * @return nothing; the map is mutated in place
+ * @throws OutOfMemoryException when the backing buffer cannot grow
+ */
+fn put(key : K, value : V) : void { … }
+```
+
+## Generic factory shims are folded
+
+A pure-Axle generic container ships one `@link_name`-annotated `new` shim per supported instantiation (`__hashmap_new_i32_i32`, `__hashmap_new_string_f64`, …). Rather than one row per pair, `axle_doc` folds a run of `__`-prefixed shims that differ only by a trailing type-suffix into a **single** entry showing the generic signature (`fn __hashmap_new() : HashMap<K, V>`) plus a chip list of the concrete instantiations (`render/group.rs`).
 
 After the per-module pages are written, the tool:
 
@@ -17,7 +44,7 @@ The patch is idempotent — re-running converges on the current module set, incl
 
 `axle_doc` deliberately stops at the token stream. It needs to recognise:
 
-- `///` doc-comment runs,
+- `///` doc-comment runs (tokens) and `/** … */` blocks (recovered from the raw source),
 - `class` / `interface` / `fn` / `native fn` / `constructor` declaration headers,
 - field declarations inside a class body.
 

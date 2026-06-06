@@ -39,6 +39,14 @@ pub(crate) fn method_call(
                 return call;
             }
         }
+        // `Weak::upgrade(w)` — recover a `Shared<T>` if the payload is
+        // still alive (`axle_weak_upgrade`), mirroring the `Shared::*`
+        // intrinsics above.
+        if name == "Weak" {
+            if let Some(call) = super::weak_call::weak_transition_call(ctx, method, args, span) {
+                return call;
+            }
+        }
         // SIMD vector receiver: `f32x8.splat(0.0)`, `i32x4.fma(...)` etc.
         // Detected by name shape (parse_simd_vec_name) and dispatched
         // to a dedicated module that emits HirCallTarget::VectorBuiltin
@@ -231,6 +239,23 @@ fn shared_transition_call(
                 result_ty,
                 HirExprKind::TryUnwrapShared(Box::new(inner)),
             ))
+        }
+        "downgrade" => {
+            if args.len() != 1 {
+                ctx.err(SemanticError::shared_downgrade_arity(args.len(), span));
+                ctx.walk_args_for_errors(args);
+                return Some(ctx.make_error(span, HirType::Unit));
+            }
+            let inner = convert_expression(ctx, &args[0]);
+            // `Shared.downgrade(s)` — operand is `Shared<T>`
+            // (`HeapShared`); the result is `Weak<T>` (`HeapWeak`),
+            // aliasing the same refcount block. `s` stays live.
+            let elem_ty = match &inner.ty {
+                HirType::HeapShared(inner_ty) => (**inner_ty).clone(),
+                other => other.clone(),
+            };
+            let result_ty = HirType::HeapWeak(Box::new(elem_ty));
+            Some(ctx.make_expr(span, result_ty, HirExprKind::Downgrade(Box::new(inner))))
         }
         _ => None,
     }

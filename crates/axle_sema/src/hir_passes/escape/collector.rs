@@ -4,8 +4,10 @@
 //! [`super::promoter::StackPromoter`] to decide which allocations
 //! stay heap-resident vs. get rewritten to `StackAlloc`.
 
-use super::{CalleeOwnershipMap, MethodFidMap, OriginMap, OriginVariants};
-use axle_hir::expr::HirCallTarget;
+use super::{
+    callee_retains_arg, resolve_call_fid, CalleeOwnershipMap, MethodFidMap, OriginMap,
+    OriginVariants,
+};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
 use std::collections::HashSet;
@@ -57,24 +59,6 @@ impl<'a> EscapeCollector<'a> {
             _ => {}
         }
     }
-
-    /// A borrowed/mutable parameter cannot outlive the call (the
-    /// callee releases the reference before returning), so a
-    /// `HeapAlloc` passed in that slot doesn't escape the caller's
-    /// frame. `Owned` parameters stay conservative — the callee may
-    /// park the value in a long-lived container. Unknown callee or
-    /// out-of-bounds param index falls back to the conservative
-    /// "must escape" path.
-    fn callee_keeps_arg(&self, callee_fid: u32, arg_index: usize) -> bool {
-        let idx = usize::try_from(callee_fid).expect("FunctionId u32 exceeds usize on this target");
-        let Some(params) = self.callee_ownership.get(idx) else {
-            return true;
-        };
-        params
-            .get(arg_index)
-            .map(|k| k.retains_argument())
-            .unwrap_or(true)
-    }
 }
 
 impl<'a> HirVisit for EscapeCollector<'a> {
@@ -110,48 +94,19 @@ impl<'a> HirVisit for EscapeCollector<'a> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Call(c) => {
-                // Only mark args that the callee could plausibly
-                // store. Borrowed / Mutable params can't outlive the
-                // call, so a `HeapAlloc` passed in those slots is
-                // free to live on the caller's stack. Other targets
-                // (Constructor, Method, Builtin, …) stay conservative
-                // because they have no `HirParameter` list.
-                let resolved_fid = match c.target {
-                    HirCallTarget::Function(fid) => Some(fid.0),
-                    // Methods carry a class+slot pair that resolves
-                    // to a top-level FunctionId via the dispatch
-                    // table. Looking it up here lets the per-arg
-                    // ownership refinement apply uniformly to
-                    // method calls.
-                    HirCallTarget::Method { class, method } => {
-                        let ci = usize::try_from(class.0)
-                            .expect("TypeId u32 exceeds usize on this target");
-                        let mi = usize::try_from(method.0)
-                            .expect("MethodId u32 exceeds usize on this target");
-                        self.method_fids.get(ci).and_then(|m| m.get(mi)).copied()
-                    }
-                    // `Lambda(_)` arm: the lambda's body expressions
-                    // are NOT walked here; capture-escape analysis is
-                    // deferred until lambda lowering exists end-to-end.
-                    // `super::arena::mod` already disables arena
-                    // promotion inside lambda bodies for the same reason,
-                    // so the worst case today is a heap allocation that
-                    // could have been an arena one — never a use-after-free.
-                    HirCallTarget::Constructor(_)
-                    | HirCallTarget::Builtin(_)
-                    | HirCallTarget::VectorBuiltin { .. }
-                    | HirCallTarget::Lambda(_)
-                    | HirCallTarget::Import(_) => None,
-                };
-                if let Some(fid) = resolved_fid {
-                    for (i, arg) in c.args.iter().enumerate() {
-                        if self.callee_keeps_arg(fid, i) {
-                            self.mark_if_heap(arg);
-                        }
-                    }
-                } else {
-                    for a in &c.args {
-                        self.mark_if_heap(a);
+                // Only mark args the callee keeps (an `own` param) —
+                // Borrowed / Mutable params can't outlive the call, so a
+                // `HeapAlloc` passed there is free to live on the caller's
+                // stack. An unknown target (Constructor / Builtin / Vector
+                // / Lambda / Import — no `HirParameter` list) conservatively
+                // keeps every arg. (Lambda bodies are not walked here;
+                // arena promotion is already disabled inside them, so the
+                // worst case is a heap alloc that could have been arena —
+                // never a use-after-free.)
+                let fid = resolve_call_fid(&c.target, self.method_fids);
+                for (i, arg) in c.args.iter().enumerate() {
+                    if callee_retains_arg(fid, i, self.callee_ownership) {
+                        self.mark_if_heap(arg);
                     }
                 }
             }
@@ -200,6 +155,14 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                 ) =>
             {
                 self.mark_if_heap(&c.value);
+            }
+            HirExprKind::ShareOwned(inner) => {
+                // `Shared::wrap(own x)` memcpy's the operand into a
+                // fresh refcounted slot and then `free`s its original
+                // buffer (see `axle_codegen::…::alloc::transitions`).
+                // A stack-promoted source would make that `free` corrupt
+                // the frame, so the operand must stay heap-resident.
+                self.mark_if_heap(inner);
             }
             HirExprKind::Spawn(inner) => {
                 // The spawned expression and — when the target is a

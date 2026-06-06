@@ -35,7 +35,7 @@ means we have no use case today.
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/hover` | Implemented | Renders the expression's type via `hover::format_type` + a kind classification. Doc comments are not yet surfaced. |
+| `textDocument/hover` | Implemented | Renders the expression's type via `hover::format_type` + a kind classification, and appends the symbol's doc comment (user + stdlib, via `doc_comments::DocComments` / `render_doc_text`) after a `---` separator. |
 | `textDocument/definition` | Partial | Locals, parameters, free-function calls, fields, struct literals, scoped paths, casts (`as Type`) and `is` type-checks land. Methods resolve via `HirCallTarget::Method` to the owning class. Type targets land on the type's *first member* (`goto::type_span` uses the first method for a class, first field for a struct, first variant for an enum, first method for an interface — `HirTypeDef.span`/`type_def_span` is not consulted here, so aliases and member-less types return `None`). Lambda captures + cross-file targets are not yet covered. |
 | `textDocument/declaration` | Not planned | Redundant with `definition` until we ship separate decl/def files. |
 | `textDocument/typeDefinition` | Planned | Useful for OO navigation (`obj` → its class). |

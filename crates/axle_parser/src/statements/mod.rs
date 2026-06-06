@@ -40,15 +40,16 @@ impl Parser {
                     start.merge(self.previous_span()),
                 ))
             }
-            // `unsafe { ... }` — syntactic marker that lowers to a
-            // plain block today. Sema gates (raw-pointer deref,
-            // pointer ↔ i64 casts, bounds-check elision) ride on
-            // this block once they land.
+            // `unsafe { ... }` — a marked block. The marker is kept on
+            // the AST (not collapsed to a plain block) so sema can gate
+            // raw-pointer operations (deref of `ptr<T>`, `i64 ↔ ptr`
+            // casts) to this region; codegen treats it as an ordinary
+            // block.
             Token::Unsafe => {
                 self.advance();
                 let block = self.parse_block()?;
                 Ok(self.make_stmt(
-                    StatementKind::Block(Box::new(block)),
+                    StatementKind::Unsafe(Box::new(block)),
                     start.merge(self.previous_span()),
                 ))
             }

@@ -31,46 +31,48 @@ The flow lattice (`hir_checks::ownership::flow`) handles the two transition vari
 | Variant | Flow-lattice effect |
 |---|---|
 | `ShareOwned` (`Shared.wrap(own x)`) | The operand is walked as a read, then its binding transitions to `Consumed`. A subsequent read of the same local along the same path surfaces **E0501** (use-after-move). |
-| `TryUnwrapShared` (`Shared.try_unwrap(s)`) | Modelled conservatively as a single read of `s` ; the binding state is left unchanged (the runtime returns ownership only on the unique branch, which the lattice does not split). |
+| `TryUnwrapShared` (`Shared.try_unwrap(s)`) | The operand is walked as a read, then **`Consumed`** — the speculative `axle_refcount_decrement` IS the drop of this handle's reference, so `s` is gone on both branches and a later read is **E0501**. |
 
-There is no separate uniqueness-proof rejection for `try_unwrap` ; the unique-vs-shared decision is deferred to the runtime strong-count check in the (planned) codegen lowering.
+Both transitions therefore consume their operand. Drop-insertion (`hir_passes::drop_insertion`) collects every transition operand and **excludes it from scope-exit cleanup** (the transition lowering reclaims the storage itself), so the binding is released exactly once. The unique-vs-shared decision is taken at runtime by the strong-count check below.
 
-## Codegen — planned, not yet emitted
+## Codegen — emitted
 
-`alloc/transitions.rs` declares `emit_share_owned` / `emit_try_unwrap`, but neither emits IR yet : both return the unsupported-feature error. Source code that calls `Shared.wrap` / `Shared.try_unwrap` therefore lowers cleanly through sema and surfaces a `CodegenError::Unsupported` at codegen. The intended IR shapes are :
+`alloc/transitions.rs::{emit_share_owned, emit_try_unwrap}` emit the IR below. Escape analysis (both the stack collector and the arena frame walker) treats the `ShareOwned` operand as frame-escaping so it stays a **real libc allocation** — never stack- or arena-promoted — because the lowering `free`s it (an arena pointer cannot be individually freed).
 
-### `emit_share_owned` (planned)
+### `emit_share_owned`
 
 ```
-src_ptr = lower(inner_own)
+src_ptr = lower(inner_own)             ; a real heap allocation (escape-pinned)
 shared_ptr = axle_shared_alloc(sizeof T)
-memcpy(shared_ptr, src_ptr, sizeof T)
-stamp_type_id(shared_ptr, T)
-libc::free(src_ptr)             ; old heap buffer reclaimed
+memcpy(shared_ptr, src_ptr, sizeof T)  ; copies the trailing __type_id tag too
+libc::free(src_ptr)                    ; old heap buffer reclaimed
 return shared_ptr
 ```
 
-The old `HeapAlloc`'s buffer would be reclaimed by the explicit `libc::free` — the operand is `Consumed` at sema time, so no scope-exit `Free` fires on it later.
+The whole struct is memcpy'd, so the RTTI tag rides along and no separate stamp is needed. The operand is `Consumed` and excluded from drop-insertion, so the `free` here is the sole release.
 
-### `emit_try_unwrap` (planned)
+### `emit_try_unwrap`
 
 ```
 shared_ptr = lower(inner_shared)
-rc = axle_refcount_decrement(shared_ptr)
+rc = axle_refcount_decrement(shared_ptr)   ; THIS is the drop of our reference
 if rc == 1 {
-    ; uniqueness confirmed
+    ; we held the last reference (count hit zero)
     own_ptr = libc::malloc(sizeof T)
     memcpy(own_ptr, shared_ptr, sizeof T)
-    axle_shared_free(shared_ptr)         ; header released without dtor
+    axle_shared_free(shared_ptr)           ; orphaned header + payload released
     return Nullable::Some(own_ptr)
 } else {
-    ; another live reference exists
-    axle_refcount_increment(shared_ptr)   ; undo speculative dec
+    ; another reference is still live — our handle is released, no restore
     return Nullable::None
 }
 ```
 
-The `Acquire` fence on the last drop in `axle_refcount_decrement` already orders the `memcpy` against any other thread's last write through the shared handle, so no additional fence would be needed.
+There is **no** restore-increment on the contended branch: `try_unwrap` consumes `s` uniformly, so on failure the reference is genuinely released (the surviving holders free the object at their own scope exits — leak-free) rather than retained. `Nullable<own T>` lowers to an opaque pointer (`null == None`), so the merge is a single `phi` of `own_ptr` against `null`. The `Acquire` fence on the last drop in `axle_refcount_decrement` already orders the `memcpy` against another thread's last write through the shared handle.
+
+**Scope-exit cleanup.** The `own T` recovered on the unique branch is a fresh libc allocation the escape pass cannot stack-promote. `drop_insertion` registers it (its init is `TryUnwrapShared`) and emits a scope-exit `HirStmtKind::DropOwnedObject` — `<class>::__dtor` then `libc::free`, under a null guard since the binding is `Nullable<own T>` (a `None` frees nothing). The recovery is excluded when it is itself moved out (returned, via the return-referenced skip; passed as an argument / stored / re-wrapped, via the `moved_out` / `transition_consumed` skips), so the `free` is the sole release — never a double-free. This closes audit L-1; the path is `axle_sema::hir_passes::drop_insertion` → `axle_codegen::…::alloc::free::lower_drop_owned_object`.
+
+**Owned-object fields (L-3).** A `HeapOwned<class>` *field* (`class Outer { inner : Inner }`) is released by the **container's synthesised destructor**, not by `drop_insertion`. `hir_builder::synth_dtor::owned_field_cleanup` maps such a field to `FieldCleanup::DropObject(Option<TypeId>)`: it emits `HirStmtKind::DropOwnedObject` carrying the field class's `__dtor` when the inner class owns a destructor, else a plain `HirStmtKind::Free` (a header-less POD object). The same `DropOwnedObject` node and codegen path as the L-1 scope-exit case apply. Soundness against the alias trap (`let inner = new Inner(); … outer.inner = inner;` — the field aliases the still-live local) is enforced upstream by the **escape pass**: storing a `HeapOwned<class>` object value into a field force-marks it frame-escaping (`escape/arena/escape.rs::is_heap_owned_object` → `mark_frame`), so the assigned `new Inner()` stays a real heap allocation while the source local is moved out — `drop_insertion`'s `moved_out` skip suppresses its scope-exit drop. Exactly one `free` fires, through the container's dtor.
 
 ## See also
 

@@ -96,39 +96,36 @@ impl DocBlock {
         }
     }
 
-    pub(super) fn is_empty(&self) -> bool {
-        self.description.is_empty()
-            && self.params.is_empty()
-            && self.returns.is_none()
-            && self.throws.is_empty()
-            && self.see.is_empty()
-            && self.since.is_none()
-            && self.deprecated.is_none()
-            && self.other.is_empty()
-    }
-
-    /// First sentence (or first paragraph if short) of the
-    /// description — used in summary-table cells.
+    /// First sentence of the description — used in summary-table cells
+    /// and contents-card blurbs.
+    ///
+    /// A `///` description soft-wraps one line per source line, and
+    /// those wraps are not semantic. We therefore flow the first
+    /// paragraph (prose up to the first blank line) into a single line
+    /// before locating the sentence boundary; stopping at the first
+    /// physical `\n` would otherwise cut the summary mid-sentence.
     pub(super) fn first_sentence(&self) -> String {
         if self.description.is_empty() {
             return String::new();
         }
-        // Stop at the first period followed by space/end, or the
-        // first newline — whichever comes first.
-        let mut end = self.description.len();
+        let paragraph = self
+            .description
+            .split("\n\n")
+            .next()
+            .unwrap_or(&self.description);
+        let flowed = paragraph.split_whitespace().collect::<Vec<_>>().join(" ");
+        // First sentence: text up to a `.`, `?` or `!` followed by a
+        // space or the paragraph end. The terminator is kept.
+        let mut end = flowed.len();
         let mut prev = '\0';
-        for (i, ch) in self.description.char_indices() {
-            if ch == '\n' {
-                end = i;
-                break;
-            }
-            if prev == '.' && ch.is_whitespace() {
+        for (i, ch) in flowed.char_indices() {
+            if matches!(prev, '.' | '?' | '!') && ch.is_whitespace() {
                 end = i;
                 break;
             }
             prev = ch;
         }
-        self.description[..end].trim().to_string()
+        flowed[..end].trim().to_string()
     }
 }
 
@@ -164,7 +161,7 @@ pub(super) fn render_tags(out: &mut String, doc: &DocBlock) {
         for (ex, desc) in &doc.throws {
             let _ = writeln!(
                 out,
-                "<dd><span class=\"tag-name\">{ex}</span><span class=\"tag-sep\">—</span>{desc}</dd>",
+                "<dd><span class=\"tag-name tag-exc\">{ex}</span><span class=\"tag-sep\">—</span>{desc}</dd>",
                 ex = html_escape(ex),
                 desc = html_escape(desc),
             );

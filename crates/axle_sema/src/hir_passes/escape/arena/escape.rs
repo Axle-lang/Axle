@@ -4,11 +4,23 @@
 //! Allocations in that set must stay on the heap; everything else can
 //! be safely promoted to arena by the rewriter in `promote.rs`.
 
-use crate::hir_passes::escape::{CalleeOwnershipMap, MethodFidMap, OriginMap, OriginVariants};
-use axle_hir::expr::HirCallTarget;
+use crate::hir_passes::escape::{
+    callee_retains_arg, resolve_call_fid, CalleeOwnershipMap, MethodFidMap, OriginMap,
+    OriginVariants,
+};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirType,
+};
 use std::collections::{HashMap, HashSet};
+
+/// `true` for a `HeapOwned<class>` object value — a single owned heap
+/// instance whose container field releases it with `libc::free`
+/// (audit L-3). Excludes `HeapOwned<primitive>` array buffers (no class
+/// id) and `HeapShared` / arena / borrow wrappers.
+fn is_heap_owned_object(ty: &HirType) -> bool {
+    matches!(ty, HirType::HeapOwned(inner) if inner.peel_class_id().is_some())
+}
 
 pub(super) struct FrameWalker<'a> {
     /// Allocs that directly appear in a frame-escape position.
@@ -75,16 +87,6 @@ impl<'a> FrameWalker<'a> {
         }
     }
 
-    /// `true` when the callee may store arg `i` past return — same
-    /// classification used by `super::collector::EscapeCollector`.
-    /// Unknown callee or `Owned` param → frame-escape.
-    fn callee_keeps(&self, fid: u32, i: usize) -> bool {
-        let Some(params) = self.callee_ownership.get(fid as usize) else {
-            return true;
-        };
-        params.get(i).map(|k| k.retains_argument()).unwrap_or(true)
-    }
-
     fn handle_assign(&mut self, target: &HirLValue, value: &HirExpr) {
         match target {
             HirLValue::Local(_) | HirLValue::Error => {
@@ -98,10 +100,21 @@ impl<'a> FrameWalker<'a> {
             HirLValue::Field { receiver, .. } | HirLValue::Index { receiver, .. } => {
                 match &receiver.kind {
                     // Local-receiver with a known origin alloc: the
-                    // write lifecycle is tied to that alloc's
-                    // escape status (handled by the fixpoint).
+                    // write lifecycle is tied to that alloc's escape
+                    // status (handled by the fixpoint) — EXCEPT a
+                    // `HeapOwned<class>` object stored into a field is
+                    // reclaimed by the container's synthesised destructor
+                    // via `libc::free` (audit L-3). An arena pointer
+                    // can't be individually freed, so such a value must
+                    // stay heap-resident: force a frame escape for it
+                    // instead of tying it to the (possibly arena/stack)
+                    // container's lifetime.
                     HirExprKind::Local(id) if self.local_origins.contains_local(id.0) => {
-                        self.add_local_dep(id.0, value);
+                        if is_heap_owned_object(&value.ty) {
+                            self.mark_frame(value);
+                        } else {
+                            self.add_local_dep(id.0, value);
+                        }
                     }
                     // Local with no recorded origin (parameter
                     // alias, untracked re-bind, etc.) → cannot prove
@@ -153,27 +166,14 @@ impl<'a> HirVisit for FrameWalker<'a> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Call(c) => {
-                let fid = match c.target {
-                    HirCallTarget::Function(f) => Some(f.0),
-                    HirCallTarget::Method { class, method } => self
-                        .method_fids
-                        .get(class.0 as usize)
-                        .and_then(|m| m.get(method.0 as usize))
-                        .copied(),
-                    _ => None,
-                };
-                if let Some(fid) = fid {
-                    for (i, arg) in c.args.iter().enumerate() {
-                        if self.callee_keeps(fid, i) {
-                            self.mark_frame(arg);
-                        }
-                    }
-                } else {
-                    // Constructor / Builtin / Lambda / Import — no
-                    // ownership metadata. Conservative: every arg may
-                    // be stored past return.
-                    for a in &c.args {
-                        self.mark_frame(a);
+                // Frame-escape only the args the callee keeps (an `own`
+                // param). An unknown target (Constructor / Builtin / Lambda
+                // / Import — no ownership metadata) conservatively keeps
+                // every arg. Resolution shared with the stack-escape pass.
+                let fid = resolve_call_fid(&c.target, self.method_fids);
+                for (i, arg) in c.args.iter().enumerate() {
+                    if callee_retains_arg(fid, i, self.callee_ownership) {
+                        self.mark_frame(arg);
                     }
                 }
                 walk_hir_expr(self, expr);
@@ -239,6 +239,13 @@ impl<'a> HirVisit for FrameWalker<'a> {
             }
             HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
                 // Refcount ops imply shared ownership across frames.
+                self.mark_frame(inner);
+            }
+            HirExprKind::ShareOwned(inner) => {
+                // `Shared::wrap(own x)` frees the operand's buffer with
+                // libc `free` (see `axle_codegen::…::alloc::transitions`).
+                // An arena pointer cannot be individually freed, so the
+                // operand must stay a real heap allocation.
                 self.mark_frame(inner);
             }
             _ => {}

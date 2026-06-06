@@ -317,6 +317,14 @@ main hr {
     color: var(--axle-accent);
 }
 
+/* ── Remove the previous/next chapter navigation arrows ───────────── */
+.nav-chapters,
+.mobile-nav-chapters,
+.nav-wide-wrapper,
+.nav-wrapper {
+    display: none !important;
+}
+
 /* ── Print fixes ──────────────────────────────────────────────── */
 @media print {
     main blockquote,

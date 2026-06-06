@@ -164,6 +164,7 @@ fn contains_error(ty: &HirType) -> bool {
         HirType::Error => true,
         HirType::HeapOwned(inner)
         | HirType::HeapShared(inner)
+        | HirType::HeapWeak(inner)
         | HirType::Borrow(inner)
         | HirType::Nullable(inner)
         | HirType::Range(inner)

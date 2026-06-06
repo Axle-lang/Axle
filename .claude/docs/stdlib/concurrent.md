@@ -91,7 +91,7 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 | `waitForTermination` | `() : void` | `UnsupportedOperationException` (not implemented) |
 | `waitForTerminationWithTimeout(millis)` | `(i64) : boolean` | `UnsupportedOperationException` (not implemented) |
 
-### `class AtomicInteger`
+### `class AtomicI32`
 
 | Method | Signature |
 |---|---|
@@ -101,7 +101,7 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 | `increment` / `decrement` | `() : i32` |
 | `addAndGet(delta)` | `(i32) : i32` |
 
-### `class AtomicLong`
+### `class AtomicI64`
 
 | Method | Signature |
 |---|---|

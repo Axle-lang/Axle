@@ -92,6 +92,7 @@ impl<'a> Walker<'a> {
     pub(super) fn try_parse_field(&mut self) -> Option<Field> {
         // Snapshot — if the shape doesn't match a field, restore.
         let saved = self.idx;
+        let field_start = self.cur_start();
         // Optional leading visibility modifier — matches the parser's
         // `parse_field_modifiers`. Absence ⇒ Private (parser default).
         let visibility = match self.peek_token() {
@@ -148,6 +149,9 @@ impl<'a> Walker<'a> {
             self.idx += 1;
         }
         let ty = self.source.get(ty_start..ty_end)?.trim().to_string();
+        // Confirmed a field: bind a `/** … */` block that precedes it
+        // (no-op when `///` lines are already pending).
+        self.seed_block_doc(field_start);
         Some(Field {
             doc: std::mem::take(&mut self.pending_doc),
             visibility,
@@ -164,6 +168,8 @@ impl<'a> Walker<'a> {
             self.idx = saved;
             return None;
         }
+        // Confirmed a method shape: bind any preceding `/** … */` block.
+        self.seed_block_doc(start);
         let mut end = start;
         let mut depth_paren = 0usize;
         while self.idx < self.tokens.len() {

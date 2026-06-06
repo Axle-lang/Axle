@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0001
+// A dynamic array must NOT reinterpret to another array type: `i8[] as
+// i32[]` then `b[i]` would index a 4-byte-stride view over a 1-byte-
+// element buffer — an out-of-bounds write in "safe" code. The only
+// legal array decay is `array as ptr` (the FFI seam, gated by `unsafe`).
+fn main() : i32 {
+    let a : i8[] = malloc<i8>(4);
+    let b : i32[] = a as i32[];
+    b[3] = 7;
+    return 0;
+}

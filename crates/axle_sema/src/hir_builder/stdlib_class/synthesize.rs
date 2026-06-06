@@ -29,7 +29,7 @@ pub(in crate::hir_builder) fn synthesize(
     if let Some(id) = ctx.naming.ids.lookup_type(class_name) {
         return Some(id);
     }
-    // Free-function imports (factories like `atomicIntegerNew`,
+    // Free-function imports (factories like `atomicI32New`,
     // top-level helpers like `println`) are handled separately —
     // register a native HirFunction so `functions_by_name` can
     // resolve calls to them. Returns `None` for classes so the

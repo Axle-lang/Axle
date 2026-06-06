@@ -149,6 +149,9 @@ impl HirExpr {
             | HirExprKind::RefcountDec { .. }
             | HirExprKind::ShareOwned(_)
             | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::Spawn(_)
             | HirExprKind::AsyncBlock(_)
@@ -227,6 +230,9 @@ impl HirExpr {
             | HirExprKind::RefcountDec { .. }
             | HirExprKind::ShareOwned(_)
             | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::Spawn(_)
@@ -290,6 +296,9 @@ impl HirExpr {
             | HirExprKind::RefcountDec { .. }
             | HirExprKind::ShareOwned(_)
             | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::Spawn(_)

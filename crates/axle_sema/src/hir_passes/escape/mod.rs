@@ -39,6 +39,7 @@ use arena::promote_arena_allocations;
 pub(in crate::hir_passes) use origin::{OriginMap, OriginVariants};
 
 use axle_common::OwnershipKind;
+use axle_hir::expr::HirCallTarget;
 use axle_hir::{HirProgram, HirVisitMut};
 
 use collector::collect_escaped_block;
@@ -80,6 +81,45 @@ pub(super) fn build_lookup_tables(program: &HirProgram) -> (CalleeOwnershipMap, 
         })
         .collect();
     (callee_ownership, method_fids)
+}
+
+/// Resolve a call target to its concrete `FunctionId.0`, or `None` for a
+/// target with no static `HirParameter` list (constructor / builtin /
+/// vector-builtin / lambda / import) — for those the conservative
+/// "retains" default applies. Shared by every pass that reasons about
+/// per-argument callee ownership so the resolution can't drift.
+pub(super) fn resolve_call_fid(target: &HirCallTarget, method_fids: &MethodFidMap) -> Option<u32> {
+    match target {
+        HirCallTarget::Function(fid) => Some(fid.0),
+        HirCallTarget::Method { class, method } => method_fids
+            .get(class.0 as usize)
+            .and_then(|m| m.get(method.0 as usize))
+            .copied(),
+        _ => None,
+    }
+}
+
+/// `true` when callee `fid` keeps ownership of argument `i` past return —
+/// its parameter is `own` (`OwnershipKind::retains_argument`), not
+/// borrowed / mutable. An unknown callee (`None`) or out-of-range index is
+/// conservatively `true`.
+///
+/// The escape passes read this as "the arg may escape the caller's frame";
+/// `drop_insertion::collect_moved_out` reads it as "the arg is moved, the
+/// callee frees it". Both rest on the same fact — the callee retains the
+/// argument — so the resolution lives here once.
+pub(super) fn callee_retains_arg(
+    fid: Option<u32>,
+    i: usize,
+    callee_ownership: &CalleeOwnershipMap,
+) -> bool {
+    let Some(fid) = fid else {
+        return true;
+    };
+    let Some(params) = callee_ownership.get(fid as usize) else {
+        return true;
+    };
+    params.get(i).map(|k| k.retains_argument()).unwrap_or(true)
 }
 
 /// Rewrite all non-escaped `HeapAlloc` nodes in `program` to

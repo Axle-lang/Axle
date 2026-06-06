@@ -1,11 +1,17 @@
 /**
- * std/regex — Pattern / Matcher API around the Rust `regex` crate.
+ * std/regex — `Pattern` / `Matcher` API over the Rust `regex` crate.
  *
- * Pattern: compile a `Pattern` once, instantiate a `Matcher`
- * per input string, advance through matches with `find`/`group`.
- * Anchored full-string matches go through `matches()`, scanning
- * finds via `find()` (returns first match) or repeated `find()`
- * calls on a Matcher.
+ * Compile a `Pattern` once, then run whole-string tests (`matches`),
+ * single-scan tests (`find`), or substitutions (`replaceAll` /
+ * `replaceFirst` / `split`). For capture groups and iteration over
+ * every match in one input, derive a `Matcher` and advance it with
+ * `find()`, reading the current capture through the `group*`
+ * accessors. The crate uses linear-time RE2-style matching, so it has
+ * no backreferences or lookaround and cannot catastrophically
+ * backtrack.
+ *
+ * A `Pattern` owns a registry slot; it is `Closeable` so a
+ * try-resources binding releases the compiled regex deterministically.
  */
 
 // ─── Pattern — a compiled regex ───────────────────────────────
@@ -18,16 +24,61 @@
 class Pattern implements Closeable {
     handle : i64,
 
+    /**
+     * Compiles `regex` (Rust `regex`-crate syntax) into this pattern.
+     * @param regex  the regular expression source to compile
+     */
     constructor(regex : string) {
         this.handle = 0;
     }
 
+    /**
+     * A fresh [`Matcher`] cursor bound to `input`, for iterating every
+     * match and reading capture groups.
+     * @param input  the string the returned matcher will scan
+     */
     native fn matcher(input : string) : Matcher;
+
+    /**
+     * `true` when the pattern matches `input` in its entirety (anchored
+     * at both ends).
+     * @param input  the string to test for a full-string match
+     */
     native fn matches(input : string) : boolean;
+
+    /**
+     * `true` when the pattern matches anywhere within `input` (an
+     * unanchored scan).
+     * @param input  the string to scan for any match
+     */
     native fn find(input : string) : boolean;
+
+    /**
+     * `input` with every non-overlapping match replaced by
+     * `replacement`. Capture references (`$1`, `${name}`) in the
+     * replacement are expanded.
+     * @param input        the subject string to rewrite
+     * @param replacement  template substituted for each match ($1, ${name})
+     */
     native fn replaceAll(input : string, replacement : string) : string;
+
+    /**
+     * Like [`replaceAll`] but rewrites only the first match.
+     * @param input        the subject string to rewrite
+     * @param replacement  template substituted for the first match ($1, ${name})
+     */
     native fn replaceFirst(input : string, replacement : string) : string;
+
+    /**
+     * Split `input` on each match of the pattern. The pieces are
+     * returned as one string joined by `'\n'`.
+     * @param input  the string to split on every match
+     */
     native fn split(input : string) : string;            // joined by `\n`
+
+    /**
+     * The original regex source this pattern was compiled from.
+     */
     native fn pattern() : string;
 
     /**
@@ -47,13 +98,57 @@ class Pattern implements Closeable {
 class Matcher {
     handle : i64,
 
+    /**
+     * Advance to the next match in the input, returning `true` if one
+     * was found. The `group*` / `start` / `end` accessors then read
+     * that match; repeated calls walk every match left to right.
+     */
     native fn find() : boolean;
+
+    /**
+     * `true` when the pattern matches the whole input (anchored at both
+     * ends), independent of the `find()` cursor.
+     */
     native fn matches() : boolean;
+
+    /**
+     * The text of the current match (group 0). Valid only after a
+     * `find()` that returned `true`.
+     */
     native fn group() : string;
+
+    /**
+     * The text of capture group `index` in the current match (0 is the
+     * whole match), or "" when that group did not participate.
+     * @param index  1-based capture index; 0 is the entire match
+     */
     native fn groupAt(index : i32) : string;
+
+    /**
+     * The number of capture groups in the pattern (excluding group 0).
+     */
     native fn groupCount() : i32;
+
+    /**
+     * Byte offset where the current match begins in the input.
+     */
     native fn start() : i32;
+
+    /**
+     * Byte offset just past the end of the current match.
+     */
     native fn end() : i32;
+
+    /**
+     * Rewind the cursor so the next `find()` scans from the start of
+     * the input again.
+     */
     native fn reset() : void;
+
+    /**
+     * The input with every match replaced by `replacement` (capture
+     * references expanded), independent of the cursor position.
+     * @param replacement  template substituted for each match ($1, ${name})
+     */
     native fn replaceAll(replacement : string) : string;
 }

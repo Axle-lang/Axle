@@ -32,20 +32,86 @@
 //!   no-op. Catchable throws flow through [`raise`] →
 //!   `axle_native_throw` (see [`crate::exception`]) instead.
 //!
+//! # Length header
+//!
+//! The single pointer points at the **first payload byte**, but every
+//! string is allocated with an `i64` byte-length header in the 8 bytes
+//! **before** it (`ptr - 8`) and a trailing NUL after it:
+//! `[ i64 len | bytes… | NUL ]`. This makes `length` / `byteAt` O(1)
+//! (a plain `i64` load, not a `strlen` scan) while keeping the FFI shape
+//! a single pointer — so the Windows by-value-aggregate ABI above is
+//! never triggered. The NUL keeps the payload a valid C string. All
+//! string buffers go through [`alloc_string`]; [`axle_string_free`]
+//! recovers the libc base by subtracting the header.
+//!
 //! Ownership contract for strings:
 //! - A param `AxleString` is **borrowed** — the runtime retains
 //!   the byte buffer and is responsible for freeing it.
-//! - A returned `AxleString` is **transferred** — built with
-//!   `libc::malloc` + null terminator; the runtime frees via
-//!   `libc::free` once it drops the value.
+//! - A returned `AxleString` is **transferred** — built by
+//!   [`alloc_string`] (header + bytes + NUL); the runtime frees via
+//!   [`axle_string_free`] once it drops the value.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::os::raw::c_char;
 
-/// FFI string handle — a single pointer to a null-terminated UTF-8
-/// byte sequence. See module-level doc for the ABI rationale.
+/// Byte size of the length header that precedes every string payload.
+const HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;
+
+/// Allocate a length-prefixed, NUL-terminated string buffer and return a
+/// pointer to its **first data byte**.
+///
+/// Layout: `[ i64 byte_len | bytes… | NUL ]`. The returned pointer is
+/// `base + HEADER`, so the byte length is an O(1) `i64` load at `ptr - 8`
+/// and [`axle_string_free`] recovers the libc base by subtracting the
+/// header. The trailing NUL keeps the payload usable as a C string
+/// (`printf %s`, libc). Returns null after raising on OOM.
+///
+/// # Safety
+/// The caller takes ownership of the returned buffer; it must be released
+/// exactly once via [`axle_string_free`] (never `libc::free` on the data
+/// pointer, which would miss the header). `bytes` must not be retained.
+pub(crate) unsafe fn alloc_string(bytes: &[u8]) -> *const c_char {
+    let ptr = alloc_string_raw(bytes);
+    if ptr.is_null() {
+        // Surface OOM as a catchable Axle exception (matching the arena /
+        // shared allocators) rather than returning garbage.
+        raise(
+            axle_common::lang::exception_name::ILLEGAL_STATE,
+            "AxleString: out of memory",
+        );
+    }
+    ptr
+}
+
+/// Layout-only variant of [`alloc_string`] that returns null on OOM
+/// **without** raising. Used by the exception-throw bridge, where raising
+/// would recurse back into the throw path. The header / NUL layout is
+/// identical, so the buffer is released the same way (`free(ptr - 8)`).
+///
+/// # Safety
+/// Same contract as [`alloc_string`].
+pub(crate) unsafe fn alloc_string_raw(bytes: &[u8]) -> *const c_char {
+    let total = HEADER + bytes.len() + 1;
+    let base = libc::malloc(total) as *mut u8;
+    if base.is_null() {
+        return std::ptr::null();
+    }
+    // Native-endian `i64` length header — read back as a plain `i64` load
+    // at `ptr - 8` by codegen and by [`AxleString::len`].
+    *(base as *mut i64) = bytes.len() as i64;
+    let data = base.add(HEADER);
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len());
+    *data.add(bytes.len()) = 0;
+    data as *const c_char
+}
+
+/// FFI string handle — a single pointer to the first byte of a
+/// length-prefixed, null-terminated UTF-8 payload (`[ i64 len | bytes |
+/// NUL ]`, pointer at the bytes; length at `ptr - 8`). One pointer wide,
+/// so the FFI representation is unchanged — see the module-level doc for
+/// the Windows-ABI rationale.
 #[repr(transparent)]
 pub struct AxleString {
     ptr: *const c_char,
@@ -59,9 +125,11 @@ impl AxleString {
         Self::from_rust(String::new())
     }
 
-    /// Build an owned `AxleString` from a Rust `String`. Allocates
-    /// with `libc::malloc` and null-terminates the buffer; ownership
-    /// transfers to the Axle runtime, which frees via `libc::free`.
+    /// Build an owned `AxleString` from a Rust `String` via
+    /// [`alloc_string`] (length header + bytes + NUL); ownership transfers
+    /// to the Axle runtime, which frees via [`axle_string_free`] (it
+    /// subtracts the header to recover the libc base — never call
+    /// `libc::free` on the data pointer directly).
     ///
     /// Interior NUL bytes are rejected — they would silently truncate
     /// the C-string view. Callers that need to store binary data must
@@ -75,28 +143,10 @@ impl AxleString {
             );
             return Self::empty();
         }
-        let mut bytes = s.into_bytes();
-        bytes.push(0);
-        // SAFETY: `libc::malloc` returns a pointer to `bytes.len()` writable
-        // bytes when non-null. We copy the NUL-terminated byte sequence
-        // verbatim and hand ownership to the caller.
-        unsafe {
-            let raw = libc::malloc(bytes.len()) as *mut c_char;
-            if raw.is_null() {
-                // Surface OOM as an Axle-visible exception rather than the
-                // silent empty-string fallback the original sketch used. We
-                // route through `IllegalStateException` until a dedicated
-                // `OutOfMemoryError` class lands in `std/lang`.
-                raise(
-                    axle_common::lang::exception_name::ILLEGAL_STATE,
-                    "AxleString: out of memory",
-                );
-                return Self {
-                    ptr: std::ptr::null(),
-                };
-            }
-            std::ptr::copy_nonoverlapping(bytes.as_ptr() as *const c_char, raw, bytes.len());
-            Self { ptr: raw }
+        // SAFETY: `alloc_string` mallocs the header + bytes + NUL and hands
+        // ownership to the caller (freed via `axle_string_free`).
+        Self {
+            ptr: unsafe { alloc_string(s.as_bytes()) },
         }
     }
 
@@ -115,22 +165,10 @@ impl AxleString {
             );
             return Self::empty();
         }
-        // SAFETY: `malloc(len + 1)` gives `len + 1` writable bytes when
-        // non-null; we copy `len` source bytes and write the trailing NUL.
-        unsafe {
-            let raw = libc::malloc(bytes.len() + 1) as *mut c_char;
-            if raw.is_null() {
-                raise(
-                    axle_common::lang::exception_name::ILLEGAL_STATE,
-                    "AxleString: out of memory",
-                );
-                return Self {
-                    ptr: std::ptr::null(),
-                };
-            }
-            std::ptr::copy_nonoverlapping(bytes.as_ptr() as *const c_char, raw, bytes.len());
-            *raw.add(bytes.len()) = 0;
-            Self { ptr: raw }
+        // SAFETY: `alloc_string` writes the header + bytes + NUL in one
+        // allocation; ownership transfers to the caller.
+        Self {
+            ptr: unsafe { alloc_string(bytes) },
         }
     }
 
@@ -141,26 +179,61 @@ impl AxleString {
         if self.ptr.is_null() {
             return "";
         }
-        // SAFETY: non-null ptr, null-terminated by the runtime
-        // contract. UTF-8 validity is not asserted — corrupt input
-        // surfaces the replacement sentinel instead of an empty
-        // string so the boundary-layer corruption is visible.
-        unsafe { std::str::from_utf8(CStr::from_ptr(self.ptr).to_bytes()).unwrap_or("\u{FFFD}") }
+        let len = self.len();
+        // SAFETY: header invariant — `len` UTF-8 bytes follow `ptr`
+        // (built by `alloc_string`). UTF-8 validity is not asserted —
+        // corrupt input surfaces the replacement sentinel instead of an
+        // empty string so boundary-layer corruption stays visible.
+        let bytes = unsafe { std::slice::from_raw_parts(self.ptr as *const u8, len) };
+        std::str::from_utf8(bytes).unwrap_or("\u{FFFD}")
     }
 
-    /// Byte length (not codepoint count). `strlen`-style — walks
-    /// the buffer until the null terminator.
+    /// Byte length (not codepoint count) — an O(1) `i64` load of the
+    /// length header at `ptr - 8`, not a `strlen` scan.
     pub fn len(&self) -> usize {
         if self.ptr.is_null() {
             return 0;
         }
-        // SAFETY: null-termination guaranteed by the runtime contract.
-        unsafe { CStr::from_ptr(self.ptr).to_bytes().len() }
+        // SAFETY: header invariant — `alloc_string` wrote the `i64` length
+        // 8 bytes before the data pointer (malloc is ≥ 8-aligned).
+        let raw = unsafe { *(self.ptr.sub(HEADER) as *const i64) };
+        // Clamp negatives to 0: a valid header is always ≥ 0, so a
+        // negative value means a corrupt / non-`alloc_string` buffer.
+        // Without the clamp `as_str`'s `from_raw_parts(ptr, len)` would
+        // build an out-of-range slice (UB). Defence in depth — never hit
+        // by a well-formed string.
+        raw.max(0) as usize
     }
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+}
+
+/// O(1) byte length of an Axle `string` — a load of the `i64` length
+/// header at `ptr - 8`, not a `strlen` scan. The runtime ABI entry point
+/// stdlib `.axle` text code binds to (`@link_name("axle_string_byte_len")`)
+/// so `length` / `byteAt` / `StringBuilder` / the hand-rolled parsers read
+/// a byte count in constant time. Returns 0 on null and clamps a corrupt
+/// negative header to 0 (mirrors [`AxleString::len`]).
+///
+/// The byte length lives in the runtime because the runtime owns the
+/// string layout (`alloc_string`) — same home as [`axle_string_free`],
+/// which also addresses the header.
+///
+/// # Safety
+/// `ptr` is null OR a data pointer from [`alloc_string`] (the only string
+/// allocator), so the `i64` header 8 bytes before it is valid and aligned.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+#[no_mangle]
+pub extern "C" fn axle_string_byte_len(ptr: *const c_char) -> i64 {
+    if ptr.is_null() {
+        return 0;
+    }
+    // SAFETY: header invariant — the `i64` length sits 8 bytes before the
+    // data pointer (`alloc_string`; malloc is ≥ 8-aligned).
+    let raw = unsafe { *(ptr.sub(HEADER) as *const i64) };
+    raw.max(0)
 }
 
 // NOTE: `AxleString` deliberately does *not* implement `Drop`.
@@ -181,23 +254,24 @@ impl AxleString {
 /// the scope-exit of every binding that holds an `AxleString` return
 /// from a `#[axle_native]` shim.
 ///
-/// `ptr` must be either null (no-op) or a pointer returned by
-/// [`AxleString::from_rust`]. Calling this on a borrowed
-/// `AxleString` (a parameter the codegen still owns) is a double-free
-/// — the contract belongs to the codegen-emitted call site.
+/// `ptr` must be either null (no-op) or a data pointer produced by
+/// [`alloc_string`] (the sole string allocator). Calling this on a
+/// borrowed `AxleString` (a parameter the codegen still owns) is a
+/// double-free — the contract belongs to the codegen-emitted call site.
+/// The libc allocation begins at the length header, `8` bytes before the
+/// data pointer.
 ///
 /// # Safety
 ///
-/// `ptr` is null OR was produced by `libc::malloc` inside
-/// `AxleString::from_rust` (the only constructor that allocates).
-/// No other site may have freed the buffer between then and now.
+/// `ptr` is null OR was produced by [`alloc_string`]. No other site may
+/// have freed the buffer between then and now.
 #[no_mangle]
 pub unsafe extern "C" fn axle_string_free(ptr: *const c_char) {
     if !ptr.is_null() {
-        // SAFETY: contract on the function — `ptr` came from the
-        // `libc::malloc` in `AxleString::from_rust` and ownership
-        // sits with this call site.
-        libc::free(ptr as *mut libc::c_void);
+        // SAFETY: contract on the function — `ptr` is a data pointer from
+        // `alloc_string`; the libc allocation begins at the length header,
+        // `HEADER` bytes before it.
+        libc::free(ptr.sub(HEADER) as *mut libc::c_void);
     }
 }
 
@@ -375,13 +449,27 @@ mod tests {
 
     #[test]
     fn as_str_returns_replacement_on_invalid_utf8() {
-        // Build a NUL-terminated buffer with deliberately invalid
-        // UTF-8 bytes (lone continuation + truncated 2-byte lead).
-        let bytes = [0xFFu8, 0xFE, 0xC2, 0x00];
+        // Header-prefixed buffer: `[ i64 len=3 | 0xFF 0xFE 0xC2 | NUL ]`,
+        // pointer at the bytes. `len()` reads the header, `as_str` sees
+        // the deliberately invalid UTF-8 and yields the replacement.
+        let mut buf = [0u8; HEADER + 4];
+        buf[..HEADER].copy_from_slice(&3i64.to_ne_bytes());
+        buf[HEADER..HEADER + 3].copy_from_slice(&[0xFF, 0xFE, 0xC2]);
         let s = AxleString {
-            ptr: bytes.as_ptr() as *const c_char,
+            ptr: unsafe { buf.as_ptr().add(HEADER) } as *const c_char,
         };
+        assert_eq!(s.len(), 3);
         assert_eq!(s.as_str(), "\u{FFFD}");
+    }
+
+    #[test]
+    fn axle_string_byte_len_reads_header_and_handles_null() {
+        let s = AxleString::from_rust("héllo".to_string()); // 'é' is 2 bytes → 6
+        assert_eq!(axle_string_byte_len(s.ptr), 6);
+        assert_eq!(s.len(), 6);
+        assert_eq!(axle_string_byte_len(std::ptr::null()), 0);
+        // SAFETY: `s.ptr` came from `alloc_string` via `from_rust`.
+        unsafe { axle_string_free(s.ptr) };
     }
 
     #[test]

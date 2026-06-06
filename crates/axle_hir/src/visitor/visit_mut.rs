@@ -171,6 +171,8 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
         HirStmtKind::FreeArray { ptr, .. } => v.visit_expr(ptr),
         HirStmtKind::StringFree(e) | HirStmtKind::MutexDestroy(e) => v.visit_expr(e),
         HirStmtKind::StackDtor { ptr, .. } => v.visit_expr(ptr),
+        HirStmtKind::DropOwnedObject { ptr, .. } => v.visit_expr(ptr),
+        HirStmtKind::DropArray { ptr, .. } => v.visit_expr(ptr),
         HirStmtKind::SuperCall(sc) => {
             for a in sc.args.iter_mut() {
                 v.visit_expr(a);
@@ -307,6 +309,9 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         | HirExprKind::AddrOf(inner)
         | HirExprKind::ShareOwned(inner)
         | HirExprKind::TryUnwrapShared(inner)
+        | HirExprKind::Downgrade(inner)
+        | HirExprKind::UpgradeWeak(inner)
+        | HirExprKind::WeakDec(inner)
         | HirExprKind::Spawn(inner) => v.visit_expr(inner),
         HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
             v.visit_expr(inner)

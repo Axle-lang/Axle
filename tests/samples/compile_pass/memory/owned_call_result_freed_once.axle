@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// A `let m = forge()` binding whose callee provably returns a FRESH owned
+// object (not a returned alias) is the caller's to free at scope exit —
+// the HeapOwned<class>-received-from-a-Call teardown. `forge` returns a
+// new `Box` (a fresh allocation, so `returns_owned_fresh`); `main` binds
+// it and reads it through `m.peek()`, a borrowed method receiver that does
+// NOT move `m` out. `Box` owns a heap `i32[]` field, so its synthesised
+// destructor frees that buffer and the struct is freed once. A wrong
+// teardown — treating the result as an alias, or double-freeing alongside
+// the use — turns the 50-iteration loop into a SIGSEGV; exit 0 proves a
+// single release per iteration.
+class Box {
+    data: i32[],
+    n: i32,
+    constructor(v: i32) {
+        this.data = malloc<i32>(4);
+        this.data[0] = v;
+        this.n = v;
+    }
+    fn peek() : i32 { return this.n; }
+}
+
+fn forge(v: i32) : Box {
+    let b = new Box(v);   // fresh owned object, returned (escapes forge)
+    return b;
+}
+
+fn main() : i32 {
+    let i : i32 = 0;
+    while (i < 50) {
+        let m = forge(i);    // Call-init HeapOwned<Box> → freed at scope exit
+        let r = m.peek();    // borrowed receiver → m is not moved out
+        i = r + 1;
+    }
+    if (i != 50) { return 1; }
+    return 0;
+}

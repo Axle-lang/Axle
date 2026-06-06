@@ -126,6 +126,8 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
         | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::DropOwnedObject { .. }
+        | HirStmtKind::DropArray { .. }
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::Unset(_)
         | HirStmtKind::ArrayFill(_)

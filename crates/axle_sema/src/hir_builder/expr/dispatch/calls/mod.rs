@@ -15,6 +15,7 @@ mod primitives;
 mod return_ty;
 mod signature;
 mod vector_builtins;
+mod weak_call;
 
 pub(crate) use free_function::function_call;
 pub(crate) use method::method_call;

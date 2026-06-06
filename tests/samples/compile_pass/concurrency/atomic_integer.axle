@@ -1,13 +1,13 @@
 // EXPECTED_EXIT: 9
-// Stdlib class `AtomicInteger` used via the synthesised ctor + native
-// FFI methods. `new AtomicInteger(7)` routes to
-// `__axle_stdlib_concurrent_AtomicInteger_new(7)` which returns an
+// Stdlib class `AtomicI32` used via the synthesised ctor + native
+// FFI methods. `new AtomicI32(7)` routes to
+// `__axle_stdlib_concurrent_AtomicI32_new(7)` which returns an
 // i32 registry handle. Method calls pass that handle as the first
 // argument to the corresponding `#[axle_native]` Rust impls.
-use std::concurrent::AtomicInteger;
+use std::concurrent::AtomicI32;
 
 fn main() : i32 {
-    let ai : AtomicInteger = new AtomicInteger(7);
+    let ai : AtomicI32 = new AtomicI32(7);
     ai.increment();
     ai.increment();
     return ai.get();

@@ -8,7 +8,7 @@
 //! then dispatches normally.
 
 use std::cell::{RefCell, UnsafeCell};
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 use std::os::raw::c_char;
 use std::ptr;
 
@@ -90,11 +90,11 @@ pub unsafe extern "C" fn axle_native_throw(
     //
     // *Per-thread static* rather than `libc::malloc` per throw: the
     // polling model keeps at most one exception in flight per thread
-    // between throw and catch, so one cell suffices — and unlike the
-    // malloc path it can never leak nor produce a null `e` on OOM. The
-    // `message` pointer lives in a parallel thread-local `CString`
-    // replaced (and dropped) on the next throw, so its bytes stay valid
-    // for the whole throw→catch window in well-formed code.
+    // between throw and catch, so one cell suffices — and it can never
+    // produce a null `e`. The `message` pointer lives in a parallel
+    // thread-local length-prefixed buffer, freed and replaced on the next
+    // throw, so its bytes stay valid for the whole throw→catch window in
+    // well-formed code.
     //
     // TRIPWIRE: any future Exception subclass that carries an
     // `ArenaRef<T>` field will dangle past this point. The arena reset of
@@ -102,20 +102,27 @@ pub unsafe extern "C" fn axle_native_throw(
     // exception, so an arena pointer in the payload would point at freed
     // bump space. Either heap-promote arena fields at throw time, or
     // reject the layout in sema before this placeholder carries one.
-    let msg_cstring = if message_ptr.is_null() {
-        CString::default()
+    let msg_bytes: &[u8] = if message_ptr.is_null() {
+        &[]
     } else {
-        CStr::from_ptr(message_ptr).to_owned()
+        CStr::from_ptr(message_ptr).to_bytes()
     };
-    // SAFETY: `msg_ptr` is valid as long as MESSAGE_BUF holds this
-    // CString. MESSAGE_BUF is thread-local and only mutated here; the
-    // placeholder write and the __axle_throw call below run before any
-    // other code can replace MESSAGE_BUF (no reentrant native throw on
-    // the same thread).
-    let msg_ptr = MESSAGE_BUF.with(|b| {
-        *b.borrow_mut() = msg_cstring;
-        b.borrow().as_ptr()
-    });
+    // Materialise the message as a real length-prefixed Axle string (same
+    // `[ i64 len | bytes | NUL ]` layout every string carries), so a
+    // `catch e : X { … e.message … }` reads a valid `string` with an O(1)
+    // length. Held in a thread-local that frees the previous message on
+    // the next throw: the polling model keeps at most one exception per
+    // thread in flight, so the buffer stays valid for the whole
+    // throw→catch window. `alloc_string_raw` (not the raising variant)
+    // avoids recursing back into the throw path on the unreachable OOM of
+    // a tiny message.
+    // Allocate first, then swap in: the assignment drops (frees) the
+    // previous `MsgBuf`. On OOM (unreachable for a tiny message) `fresh`
+    // is null, the placeholder message becomes null, and the catch-side
+    // `e.message` reads back as the empty string — no crash.
+    let fresh = crate::marshal::alloc_string_raw(msg_bytes);
+    MESSAGE_BUF.with(|cell| *cell.borrow_mut() = MsgBuf(fresh));
+    let msg_ptr = fresh;
     let placeholder = PLACEHOLDER.with(|cell| {
         // SAFETY: thread-local, single-threaded mutation; no outstanding
         // `&` reference because the only readers are the LLVM-emitted
@@ -187,11 +194,34 @@ thread_local! {
     };
 
     /// Owned message buffer paired with the placeholder. Replaced on each
-    /// native throw — the previous `CString` drops, so we hold at most
-    /// one heap-allocated message per thread. Lazy-init (not `const`)
-    /// because `CString::default()` isn't const-eval.
-    static MESSAGE_BUF: RefCell<CString> = RefCell::new(CString::default());
+    /// native throw — assigning a new [`MsgBuf`] drops (and frees) the
+    /// previous one, and the thread-local's own drop frees the last buffer
+    /// at thread exit, so at most one heap-allocated message lives per
+    /// thread and none leaks.
+    static MESSAGE_BUF: RefCell<MsgBuf> = const { RefCell::new(MsgBuf(ptr::null())) };
 }
+
+/// Owns one length-prefixed exception-message buffer (`[ i64 len | bytes |
+/// NUL ]`, pointer at the bytes). Frees it at the libc base — `STRING_HEADER`
+/// bytes before the data pointer — on replacement and on thread exit.
+///
+/// The raw pointer makes `MsgBuf` `!Send` / `!Sync`, which is intentional:
+/// it lives only inside the `MESSAGE_BUF` thread-local and must never cross
+/// a thread boundary (each thread owns its own buffer).
+struct MsgBuf(*const c_char);
+
+impl Drop for MsgBuf {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: `self.0` is a data pointer from `alloc_string_raw`;
+            // the libc allocation starts `STRING_HEADER` bytes before it.
+            unsafe { libc::free(self.0.sub(STRING_HEADER) as *mut libc::c_void) };
+        }
+    }
+}
+
+/// Byte size of the string length header (`marshal::alloc_string_raw`).
+const STRING_HEADER: usize = axle_common::limits::STRING_HEADER_SIZE as usize;
 
 #[cfg(test)]
 mod tests {

@@ -6,6 +6,113 @@ previously-scattered audit / roadmap docs.
 
 ---
 
+## 0. ACTIVE WORKLIST — UAF / leak teardown blockers (in progress)
+
+Decomposition of the remaining audit reliquat (L-2 / L-3 / L-4 / L-5)
+into atomic, individually-validated blockers. Attack order = safest
+first. Every step's merge gate is the anti-double-free tripwires
+(`cargo test -p axle_cli --test integration` compiles+runs the whole
+corpus; a double-free shows as exit `None`/SIGSEGV).
+
+**B1 — ABI `HUGE_FREE` const — ✅ LANDED.** Add
+`symbol::HUGE_FREE = "__axle_runtime_huge_free"` (`axle_common/src/abi/symbol.rs`),
+`fn_name::HUGE_FREE = "huge_free"` (`fn_name.rs`), register in
+`axle_codegen/src/abi_resolver.rs` (mirror `HUGE_ALLOC`). Runtime fn
+already exists (`axle_runtime/src/memory.rs:263`, self-routes munmap vs
+free on `size >= HUGE_THRESHOLD`). No behaviour change alone.
+
+**B2 — Heap array-local teardown — ✅ LANDED (closes L-4 real scope: ALL
+heap array locals were leaking).** `HirStmtKind::DropArray { ptr,
+has_header, free_size }` + `strategy::classify_array_buffer_init` (reuses
+the pure tier classifiers) + the explicit-free collector. Registered in
+`handle_stmt` with every anti-double-free skip (origin-collapse /
+moved_out / explicit-free / return-referenced); codegen
+`free::lower_drop_array` frees `ptr` or `ptr-16` (header) via
+`libc::free` (libc tier) or `__axle_runtime_huge_free(base, size)` (huge
+mmap, exact size = `count*storage [+16]`). Tripwires:
+`array_local_{freed_loop,huge_munmap,aliased_one_free}.axle`. Full corpus
+(incl. stdlib `malloc` buffers) compiles+runs clean. Reference data:
+- *Two layouts* (free base differs): `ArrayRepeat` (`T[N](v)`) → alloc
+  `count*elem`, NO header, base = `ptr`. `MallocArray` (`malloc<T>(n)`)
+  → alloc `ARRAY_HEADER_SIZE(16) + count*elem`, base = `ptr - 16`
+  (`ARRAY_CAP_OFFSET`, `axle_common::limits`).
+- *Tier MUST be computed in phase 3* (drop_insertion) to exclude
+  `StackAlloca` (freeing an alloca crashes). Reuse the pure classifiers
+  `strategy::decide_array_repeat(value,count,uninit_ok)` /
+  `decide_malloc_array(m)` (`hir_analyses/alloc_routing/strategy.rs`,
+  currently `pub(super)` → widen to `pub(crate)`). An `ArrayRepeat` HIR
+  node can still be routed `StackAlloca` in phase 5 → if so, do NOT
+  register.
+- *Huge byte_size* = `count * HirType::storage_size_bytes(elem)` (+16
+  for `MallocArray`). `count` from `const_count(init)`/`static_buf_count`
+  (huge only fires on constant N, so always present). `storage_size_bytes`
+  is the shared SSOT (`axle_hir/src/ty/classify.rs`, Bool→1/Char→4).
+- *Anti-double-free skips to reuse*: `owned_origins`/`is_alias` (origin
+  collapse for `let b = a`), `moved_out` (arg/field-store/spawn),
+  return-referenced filter, `transition_consumed`, AND a NEW collector
+  for **explicit `free(local)`** — `handle_stmt` does NOT handle
+  `HirStmtKind::Free`, so registering an explicitly-freed local would
+  double-free. Collect `HirStmtKind::Free(Local(id))` and skip.
+- *Plan*: new `HirStmtKind::DropArray { ptr, has_header: bool,
+  free_size: Option<u64> }` (Some(n) → `huge_free(base,n)`; None →
+  `libc_free(base)`). Register HeapOwned locals whose init is
+  ArrayRepeat/MallocArray with a heap tier, with all skips. Emit in
+  `emit_dec`. Codegen `lower_drop_array`: base = `has_header ? ptr-16 :
+  ptr`; dispatch huge/libc. Needs B1.
+
+**B3 — `Weak<T>` (L-5) — ✅ FULLY LANDED (closes L-5).** Frontend done:
+`HirType::HeapWeak` (pointer like `HeapShared`), `HirExprKind::{Downgrade,
+UpgradeWeak, WeakDec}`, dispatch `Shared.downgrade` / `Weak.upgrade`
+(`method.rs` + `weak_call.rs`), `Weak<T>` annotation resolution
+(`WEAK_TYPE_NAME`), codegen (`transitions::emit_{downgrade,upgrade,
+weak_dec}`), and the scope-exit drops (a `HeapWeak` local → `WeakDec`; a
+`Nullable<HeapShared>` upgrade result → null-safe `RefcountDec`). Tripwires
+`weak_upgrade_{live,after_drop_null}.axle` (downgrade→upgrade→42;
+upgrade-after-last-strong-drop → null, no use-after-free). Full corpus
+green. *Original notes (now done):*
+*Done:* `axle_runtime/src/refcount.rs` now carries the weak half (Arc
+model — implicit weak, payload dropped at strong==0, block freed at
+weak==0) with `axle_shared_downgrade` / `axle_weak_decrement` /
+`axle_weak_upgrade`. Zero ABI cost: `strong`/`weak` are `AtomicU32` so
+the header stays 16 bytes / 16-aligned (codegen sees only `sizeof(T)`).
+7 unit tests; full corpus (Shared) unchanged. ABI consts + resolver
+mappings landed. *Frontend remaining (mechanical but ~39 sites):*
+(1) `HirType::HeapWeak(Box<HirType>)` — a pointer like `HeapShared`, so
+most of the ~39 `HeapShared` match sites just gain a `| HeapWeak(_)` arm
+(type-mapper → ptr, `peel_class_id`, `storage_*`, assignability, pretty);
+the ones that DIFFER are the drop. (2) `HirExprKind::{Downgrade,
+UpgradeWeak, WeakDec}` + visitors + codegen (downgrade →
+`axle_shared_downgrade`, upgrade → `axle_weak_upgrade` returning
+`Nullable<HeapShared<T>>`, weak-dec → `axle_weak_decrement`).
+(3) Sema dispatch in `method.rs::shared_transition_call` (add a
+`"downgrade"` arm) + a `Weak.upgrade` entry (`name == "Weak"`), mirroring
+the `wrap`/`try_unwrap` pattern exactly. (4) drop_insertion: a `HeapWeak`
+local → `WeakDec`; an upgrade's `Nullable<HeapShared<T>>` local →
+`RefcountDec` (null-safe: `axle_refcount_decrement(null)` is a no-op).
+(5) samples: cycle-break (one Weak edge → no leak), upgrade-live → usable
+Shared, upgrade-after-last-strong-drop → null. The OLD spec text:
+
+**B3 — `Weak<T>` (L-5) [original notes].** Header `[strong|weak|size]` 16→24
+(`axle_runtime/src/refcount.rs`, `HEADER_SIZE` is the sole knob —
+codegen passes only `sizeof(T)`, never hardcodes 16, so the bump is
+codegen-transparent). Add `axle_weak_increment/decrement`,
+`axle_downgrade`, `axle_upgrade`; the strong→0 path (`emit_dec_with_drop`,
+`alloc/refcount.rs`) keeps running the dtor at strong==0 but frees the
+BLOCK only when weak==0. New `HirType::HeapWeak`, `HirExprKind::Downgrade
+/Upgrade`; sema dispatch mirrors `shared_transition_call`
+(`method.rs:187`); codegen mirrors `transitions.rs`. Isolated from the
+array/free paths.
+
+**B4 — Handle-class drop (L-2, e.g. HashMap) — RISKIEST, do last.** A
+handle is an `i64` (`HirType::User(id)`, `id ∈ stdlib_handle_classes`);
+`let m2 = m` copies the i64 → aliasing, naive per-local delete
+double-frees. AND no `__dtor`/`_delete` is synthesised for handle
+classes today. Needs a single-owner analysis for `i64` handle locals
+(move semantics or an origin map) + a registered teardown shim. Defer
+until B2's alias machinery is proven.
+
+---
+
 ## Table of contents
 
 1. [Context & ground rules](#1-context--ground-rules)
@@ -180,28 +287,144 @@ collections drifting native is the regression to undo.
   generic classes but not for array types — `T[N]` where `T` is a
   type parameter degrades. Need codegen-aware specialisation for
   array element types.
-- **`unsafe` blocks in surface Axle.** A no-bounds-check buffer
-  access (the hot path of `ArrayList.get`) needs an escape hatch.
-- **Handle-class teardown (stdlib `HashMap` leak).** `hir_builder::synth_dtor`
-  now synthesises a field-freeing destructor for every class that owns
-  heap fields (`T[]` / `Shared<U>`) with no explicit `~Class()` — this
-  fixes **user-defined** classes (a `class StrMap { keys: string[]; … }`
-  used as a heap/stack object now frees its buffers; verified by
-  `tests/samples/compile_pass/generics/strmap_*.axle`). It does **not**
-  fix the **stdlib `HashMap`**, because a stdlib class with fields is a
-  *handle class* (`stdlib_class::synthesize` → `add_stdlib_handle_class`):
-  `new HashMap<K,V>()` lowers through `stdlib_handle_new` to an opaque
-  handle, and `hir_passes::drop_insertion` has no teardown for
-  handle-class locals, so the synthesised `HashMap::__dtor` (which is
-  emitted into stdlib bitcode) is never invoked. Closing it needs a
-  handle-lifecycle drop: at a handle-class local's scope exit, call the
-  registered dtor then free the handle struct — gated on the same
-  escape/alias soundness `drop_insertion` already applies to arrays (a
-  handle returned, stored in a field, or moved must not be freed by the
-  caller), or the recommended alternative of modelling collections as
-  `HeapOwned<T>` so the existing class-drop path invokes the dtor with
-  no new drop logic. Soundness-critical (a wrong teardown double-frees
-  the handle); larger than the field-dtor synthesis it builds on.
+- **Heap array-local teardown — the real scope of audit L-4 (OPEN,
+  soundness-critical).** Exploration corrected the audit: the leak is
+  **not** huge-only. `promote_array_size` (`hir_builder/stmt/var_decl`)
+  rewrites every heap-backed array local — `let a : T[N] = T[N](v)`
+  (`ArrayRepeat`) AND `let a : T[] = malloc<T>(n)` (`MallocArray`),
+  every tier — to type `HeapOwned<T>`. So `drop_insertion` never matches
+  `is_heap_array` (`Array{Dynamic}`) on them and **all heap array locals
+  leak** (libc *and* huge). Two complications make a correct fix the
+  unified tier+alias-aware teardown the audit describes, not a small
+  patch:
+  - **Two layouts.** `ArrayRepeat` allocates `count*elem` with **no**
+    header (free base = `ptr`); `MallocArray` writes a 16-byte
+    `[capacity|length]` header (free base = `ptr - 16`,
+    `ARRAY_CAP_OFFSET`). The free site must know which.
+  - **Tier ordering.** The libc-vs-huge tier (`HirAllocStrategy`) is
+    stamped by `alloc_routing` in phase 5, *after* `drop_insertion`
+    (phase 3). The exact huge byte-size is `static_buf_count * elem_size`
+    (+16 for `MallocArray`); `static_buf_count` is on `HirLocal` (Some
+    only for constant N — and huge only fires on constant N, so it is
+    always present where needed). Freeing an mmap'd huge buffer with
+    `libc::free` is the deallocator-mismatch UB; it needs
+    `__axle_runtime_huge_free(base, size)` (which self-routes munmap vs
+    free). No `HUGE_FREE` ABI const exists yet.
+  - **Alias/escape.** Registering these locals must reuse the existing
+    `owned_origins`/`is_alias` collapse (for `let b = a`), `moved_out`,
+    return-referenced, and `transition_consumed` skips — the same bar
+    `is_heap_array` already passes. A naive free double-frees (cf. L-3,
+    `match_nested_struct.axle`). This is the genuine L effort; do it on
+    a fresh budget with the anti-double-free tripwires as the merge gate.
+- **`unsafe` is a real semantic gate (landed).** `unsafe { … }` now
+  carries an AST marker and a sema scope (`FunctionCtx::unsafe_depth`):
+  raw-pointer dereference and `i64 ↔ ptr<T>` casts are rejected outside
+  it with **E0707**, and the whole stdlib surface was migrated so every
+  raw cast sits inside `unsafe` or a safe bridge
+  (`text::bytesToString` / `bufferAddr`, `io::asStream` / `streamHandle`).
+  Enforced by `tools/check_no_raw_ptr_outside_unsafe.sh`. Closes the
+  surface audit's U-001/U-002.
+- **`own ↔ Shared<T>` transitions emitted (landed — closes U-003).**
+  `emit_share_owned` / `emit_try_unwrap` now emit real IR
+  (`axle_codegen::…::alloc::transitions`): `wrap` = `axle_shared_alloc`
+  + memcpy + `libc::free` of the source; `try_unwrap` = speculative
+  `axle_refcount_decrement` diamond (unique → malloc + memcpy +
+  `axle_shared_free` → `Some`; contended → `None`, no restore-inc).
+  Both transitions consume their operand: the flow lattice marks it
+  `Consumed` and `drop_insertion` excludes it from scope-exit cleanup,
+  and escape (stack + arena) pins the `wrap` operand to a real libc
+  allocation so the `free` is valid. Verified end-to-end by
+  `tests/samples/compile_pass/memory/shared_wrap_try_unwrap.axle`.
+- *Remaining surface-safety follow-ups:* (a) a named bounds-checked
+  `Buffer` resource over `u8[]`; (b) induction-range bounds-check
+  elision for dynamic `T[]` (parity with raw `unsafe` on provable
+  loops). (c) **The `Shared.try_unwrap` recovery scope-exit cleanup is
+  landed (closes audit L-1).** `drop_insertion` registers the recovered
+  `Nullable<own T>` (init `TryUnwrapShared`) and emits a null-guarded
+  `DropOwnedObject` (dtor-then-`libc::free`), excluding it when it is
+  returned / moved out / re-wrapped (return-referenced + `moved_out` +
+  `transition_consumed` skips) so the free is the sole release. Verified
+  by `tests/samples/compile_pass/memory/try_unwrap_loop_no_double_free.axle`.
+  A `HeapAlloc`-inited `own T` reaching scope exit has by definition
+  escaped (else stack-promoted), so its consumer frees it — it is not
+  registered here.
+- **Handle-class teardown (stdlib `HashMap` local) — CLOSED (audit L-2).**
+  `hir_builder::synth_dtor` synthesises a field-freeing destructor for
+  every class that owns heap fields (`T[]` / `Shared<U>`) with no explicit
+  `~Class()`, **including the stdlib `HashMap`** (its `meta` / `keys` /
+  `values` are dynamic arrays, so a `HashMap::__dtor` is synthesised and
+  registered in `TypeIndices::destructors`). A field-bearing stdlib class
+  whose methods are all `native` is still classified handle-only by
+  `stdlib_class::synthesize`, **but `new HashMap<K,V>()` no longer lowers
+  to an opaque `stdlib_handle_new`** — escape analysis stack-promotes the
+  non-escaping local to `StackAlloc(HashMap)`, and `drop_insertion`'s
+  `stack_alloc_class_with_dtor` registers it for a scope-exit `StackDtor`.
+  Codegen's `lower_stack_dtor` invokes `HashMap::__dtor`, which `FreeArray`s
+  the three buffers; the struct itself is stack-reclaimed. Verified by
+  `tests/samples/compile_pass/memory/hashmap_scope_exit_dtor_once.axle`
+  (40 rounds × 50 inserts with rehash, exit 0 = one release per scope exit
+  under the compile-and-run corpus) and the existing
+  `stdlib/collections/hashmap_*.axle` corpus. The escape/move side (gate
+  #6) holds too: a `HashMap` returned from a function stays a `HeapAlloc`
+  with no teardown before the return (its source moved it out), so the
+  caller — not the callee — owns it.
+  - **`HeapOwned<class>` object received from a function `Call` and then
+    *used* — CLOSED.** `let m = make(); m.get(1);` (where `make()` returns
+    an owned `HashMap` / object) is now torn down at scope exit. Two pieces
+    landed together: (1) `collect_moved_out` is move/borrow-aware — an
+    argument counts as moved only when the callee's parameter is `own`
+    (`OwnershipKind::retains_argument`, resolved through the escape pass's
+    `build_lookup_tables`), so a borrowed method receiver (`m.get(1)`) no
+    longer marks `m` moved; (2) `handle_stmt` registers a `Call`-inited
+    `HeapOwned<class>` local for a scope-exit `DropOwnedObject`, gated by a
+    new `returns_fresh` analysis (`returns_owned_fresh[fid]`) so it fires
+    **only** when the callee provably returns a freshly-allocated owned
+    object on every path — never a returned alias (`return this` builder
+    chaining, a returned parameter), which would double-free (or
+    `libc::free` a stack-promoted receiver). Reusing the existing
+    `moved_out` / `explicit_freed` / return-referenced skips keeps the free
+    the sole release. A latent `drop_insertion` weakness surfaced and was
+    fixed in passing: `rewrite_block` only recognised a *bare* `Return`/
+    `Throw`/`Break`/`Continue` as a block terminator, so a body ending in a
+    returning nested block (`unsafe { return … }`) had an unreachable dec
+    appended after it → spurious E0009; `terminates::stmt_exits` now
+    recognises a nested `Block`/`if`/`try`/`synchronized` whose every path
+    returns. Verified by `tests/samples/compile_pass/memory/owned_call_result_freed_once.axle`
+    and the full anti-double-free corpus.
+    - **Quantified close (`tests/bench/hashmap_frankenstein`).** The bench's
+      `forge()` returns an owned `HashMap`; the caller binds it
+      (`let big = forge(...)`) and *uses* it (`probe(big, …)` /
+      `big.size()`). Before, `big` landed in `moved_out` and leaked; the
+      `-O3` LLVM IR showed **10 allocations (9 `malloc` + 1 `calloc`)
+      against only 6 `free`s**, ~94 MiB excess RSS (Axle 138 MiB vs the
+      algorithmically-identical Rust 44 MiB). After the fix the same IR is
+      **balanced 10 allocations / 10 `free`s** — each escaping `forge` map's
+      heap struct and its three buffers now pair with a free through the
+      caller's `DropOwnedObject` → `HashMap::__dtor`.
+- **L-3 (single-object `HeapOwned<T>` field cleanup) — CLOSED.** A
+  `HeapOwned<class>` field is now released by the container's synthesised
+  destructor. `synth_dtor::owned_field_cleanup` maps such a field to
+  `FieldCleanup::DropObject(Option<TypeId>)`, emitting `DropOwnedObject`
+  (with the field class's `__dtor`) when the inner class owns a
+  destructor, else a plain `Free`. The aliasing crash a first attempt hit
+  (`control_flow/match_nested_struct.axle`: `let inner = new Inner(); …
+  outer.inner = inner;` — the field aliases the still-live local) is
+  resolved by the **escape pass**, not a separate alias gate: when a
+  `HeapOwned<class>` object value is stored into a local's field
+  (`escape/arena/escape.rs::handle_assign`, `is_heap_owned_object`), the
+  value is force-marked frame-escaping, so the assigned `new Inner()` stays
+  a real heap allocation and the local `inner` is moved-out (no scope-exit
+  `DropOwnedObject` for it — `drop_insertion`'s `moved_out` skip). Exactly
+  one free fires, through the container's dtor. A second bug surfaced and
+  was fixed in passing: `drop_insertion::rewrite_block` emitted the
+  scope-exit drops *before* `block.result`, freeing a binding the block's
+  tail value still read (use-after-free) — now the tail is hoisted into a
+  temp, the drops run, then the temp is yielded (mirror of the `Return`
+  POD-hoist), benefiting every stack-dtor-class + block-result case, not
+  just L-3. Tripwires: `memory/owned_object_field_freed.axle` (loop,
+  exit 0, one free) and the previously-crashing
+  `control_flow/match_nested_struct.axle` (exit 42) both green under the
+  compile-and-run corpus.
   - **Destructor / inheritance — do NOT add base-dtor chaining.** A
     subclass's layout is *flattened*: `class B extends A` stores
     `B.fields = [A's fields …, B's own …]` (with `base` set only for
@@ -211,12 +434,11 @@ collections drifting native is the regression to undo.
     to `A::__dtor` would free those same fields a second time — a
     double-free. `field.index` is likewise the real layout offset
     (it enumerates the flattened `def.fields`), not an own-only index.
-    The one genuine gap is a single-object `HeapOwned<T>` field
-    (`class Outer { inner : Inner }`): `owned_field_cleanup` returns
-    `None` for it, so `inner` leaks. Closing it needs a tier-aware
-    dtor-then-free for the field object (its allocation tier is decided
-    by escape analysis, so a blind libc `free` can crash) — the same
-    soundness bar as the handle teardown above.
+    The single-object `HeapOwned<T>` field
+    (`class Outer { inner : Inner }`) is now released too: see the
+    closed L-3 item above (`owned_field_cleanup` →
+    `FieldCleanup::DropObject`, with escape analysis keeping the assigned
+    object heap-resident so the tier-aware dtor-then-free is sound).
 - **`hashCode(t: T)` generic.** Without trait dispatch or
   reflection, hashing arbitrary `T` is impossible from pure Axle.
   Rust impls cheat via `Hash` impl per mono dim; Axle needs an

@@ -56,6 +56,53 @@ fn import_completion_lists_stdlib_root_segments() {
 }
 
 #[test]
+fn use_completion_drills_into_submodule_symbols() {
+    // `use std::collections::|` — `HashMap` lives in the `hashmap`
+    // submodule yet imports by bare name, so it must be proposed
+    // alongside the drill-down submodule segments.
+    let src = "use std::collections::\n";
+    let doc = doc_with(src);
+    let items = completion::items(&doc, Position::new(0, 22)); // after the last `::`
+    let ls = labels(&items);
+    assert!(
+        ls.contains(&"HashMap"),
+        "expected reachable class `HashMap` in {:?}",
+        ls
+    );
+    assert!(
+        ls.iter().any(|l| *l == "hashmap" || *l == "arraylist"),
+        "expected a drill-down submodule segment in {:?}",
+        ls
+    );
+    assert!(
+        !ls.contains(&"fn"),
+        "import context must not propose keywords; got {:?}",
+        ls
+    );
+}
+
+#[test]
+fn use_completion_root_lists_modules_not_every_symbol() {
+    // `use std::|` — only module segments, not the whole library.
+    let src = "use std::\n";
+    let doc = doc_with(src);
+    let items = completion::items(&doc, Position::new(0, 9));
+    let ls = labels(&items);
+    assert!(
+        items
+            .iter()
+            .any(|i| i.kind == Some(CompletionItemKind::MODULE)),
+        "expected module segments in {:?}",
+        ls
+    );
+    assert!(
+        !ls.contains(&"HashMap"),
+        "the bare root must not flood symbols; got {:?}",
+        ls
+    );
+}
+
+#[test]
 fn bare_context_proposes_keywords_and_snippets() {
     // Cursor at column 0 of an empty file → BareIdent context.
     let doc = doc_with("");
@@ -101,6 +148,93 @@ fn dot_context_suppresses_keywords() {
     assert!(
         ls.contains(&"length"),
         "expected `length` string method in {:?}",
+        ls
+    );
+}
+
+#[test]
+fn bare_completion_auto_imports_unimported_class() {
+    // `HashMap` isn't in the prelude and isn't imported here, so its
+    // bare-identifier completion carries an auto-import edit.
+    let src = "fn main() : void {  }";
+    let doc = doc_with(src);
+    let items = completion::items(&doc, Position::new(0, 18)); // inside the body
+    let hashmap = items
+        .iter()
+        .find(|i| i.label == "HashMap")
+        .expect("HashMap proposed");
+    let edits = hashmap
+        .additional_text_edits
+        .as_ref()
+        .expect("auto-import edit present");
+    assert!(
+        edits[0].new_text.contains("use std::collections")
+            && edits[0].new_text.contains("HashMap;"),
+        "edit: {:?}",
+        edits[0].new_text
+    );
+}
+
+#[test]
+fn bare_completion_skips_import_when_already_imported() {
+    let src = "use std::collections::hashmap::HashMap;\nfn main() : void {  }";
+    let doc = doc_with(src);
+    let items = completion::items(&doc, Position::new(1, 18));
+    let hashmap = items
+        .iter()
+        .find(|i| i.label == "HashMap")
+        .expect("HashMap proposed");
+    assert!(
+        hashmap.additional_text_edits.is_none(),
+        "no duplicate import when HashMap is already in scope"
+    );
+}
+
+#[test]
+fn bare_context_includes_in_scope_locals_and_params() {
+    // Cursor inside a valid function body — its parameters and the
+    // locals declared above the cursor must be proposed.
+    let src =
+        "fn add(left : i32, right : i32) : i32 {\n  let sum = left + right;\n  return sum;\n}\n";
+    let doc = doc_with(src);
+    // Line 2, column 2 → start of `return`, after `let sum = …;`.
+    let items = completion::items(&doc, Position::new(2, 2));
+    let ls = labels(&items);
+    for want in ["left", "right", "sum"] {
+        assert!(ls.contains(&want), "missing in-scope `{want}` in {:?}", ls);
+    }
+    let has_variable = items
+        .iter()
+        .any(|i| i.kind == Some(CompletionItemKind::VARIABLE));
+    assert!(
+        has_variable,
+        "scope symbols must be VARIABLE kind: {:?}",
+        ls
+    );
+}
+
+#[test]
+fn bare_context_falls_back_to_last_good_analysis() {
+    // The current edit doesn't compile (unbalanced brace), but the
+    // last good analysis still knows `helper` — completion must keep
+    // proposing it instead of going blank.
+    let path = "/tmp/scratch.axle";
+    let good = analyze_once("fn helper() : void { }\n", path);
+    let mut d = Document::new("fn helper() : void { broken", 2);
+    d.last_good_analysis = good.analysis.clone();
+    d.report = Some(analyze_once("fn helper() : void { broken", path));
+    assert!(
+        d.report
+            .as_ref()
+            .and_then(|r| r.analysis.as_ref())
+            .is_none(),
+        "the broken edit must not produce a fresh analysis"
+    );
+    let items = completion::items(&d, Position::new(0, 21));
+    let ls = labels(&items);
+    assert!(
+        ls.contains(&"helper"),
+        "user function from last-good analysis missing in {:?}",
         ls
     );
 }

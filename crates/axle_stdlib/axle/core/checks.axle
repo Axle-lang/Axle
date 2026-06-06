@@ -15,6 +15,13 @@
 
 // ─── Preconditions (IllegalArgumentException) ─────────────────
 
+/**
+ * Require `condition` to hold; throw `IllegalArgumentException(message)`
+ * otherwise.
+ *
+ * @param condition   precondition that must be `true` to pass
+ * @param message     text forwarded into the exception when it fails
+ */
 fn requireTrue(condition : boolean, message : string) : void
     throws IllegalArgumentException
 {
@@ -23,6 +30,13 @@ fn requireTrue(condition : boolean, message : string) : void
     }
 }
 
+/**
+ * Require `condition` to be false; throw `IllegalArgumentException(message)`
+ * otherwise.
+ *
+ * @param condition   precondition that must be `false` to pass
+ * @param message     text forwarded into the exception when it fails
+ */
 fn requireFalse(condition : boolean, message : string) : void
     throws IllegalArgumentException
 {
@@ -31,6 +45,13 @@ fn requireFalse(condition : boolean, message : string) : void
     }
 }
 
+/**
+ * Require `value > 0`; throw `IllegalArgumentException(message)` otherwise.
+ * Zero is rejected (use `requireNonNegative` to allow it).
+ *
+ * @param value     number that must be strictly greater than 0
+ * @param message   text forwarded into the exception when it fails
+ */
 fn requirePositive(value : i64, message : string) : void
     throws IllegalArgumentException
 {
@@ -39,6 +60,12 @@ fn requirePositive(value : i64, message : string) : void
     }
 }
 
+/**
+ * Require `value >= 0`; throw `IllegalArgumentException(message)` otherwise.
+ *
+ * @param value     number that must be zero or greater
+ * @param message   text forwarded into the exception when it fails
+ */
 fn requireNonNegative(value : i64, message : string) : void
     throws IllegalArgumentException
 {
@@ -47,6 +74,15 @@ fn requireNonNegative(value : i64, message : string) : void
     }
 }
 
+/**
+ * Require `min <= value <= max` (both bounds inclusive); throw
+ * `IllegalArgumentException(message)` otherwise.
+ *
+ * @param value     number checked against the inclusive bounds
+ * @param min       inclusive lower bound
+ * @param max       inclusive upper bound
+ * @param message   text forwarded into the exception when it fails
+ */
 fn requireInRange(value : i64, min : i64, max : i64, message : string) : void
     throws IllegalArgumentException
 {
@@ -64,6 +100,9 @@ fn requireInRange(value : i64, min : i64, max : i64, message : string) : void
 /**
  * State invariants (different exception type so catch handlers can
  * distinguish a bad input from a bad object state).
+ *
+ * @param condition   state invariant that must be `true` to pass
+ * @param message     text forwarded into the `IllegalStateException`
  */
 fn checkState(condition : boolean, message : string) : void
     throws IllegalStateException
@@ -76,6 +115,8 @@ fn checkState(condition : boolean, message : string) : void
 /**
  * Hard fail — never returns. Useful for "unreachable" branches the
  * type checker can't prove dead.
+ *
+ * @param message   text forwarded into the thrown `IllegalStateException`
  */
 fn fail(message : string) : void throws IllegalStateException {
     throw IllegalStateException(message);
@@ -83,16 +124,19 @@ fn fail(message : string) : void throws IllegalStateException {
 
 // ─── Non-empty string ─────────────────────────────────────────
 
-use std::ffi::libc::cstr::strlen;   // byte length of a `string`
+use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
 
 /**
  * Require `s` to be non-empty; throw `IllegalArgumentException`
  * (prefixed with the check name) otherwise.
+ *
+ * @param s         string that must have a non-zero byte length
+ * @param message   detail appended after the "requireNonEmpty: " prefix
  */
 fn requireNonEmpty(s : string, message : string) : void
     throws IllegalArgumentException
 {
-    if (strlen(s) == 0) {
+    if (strByteLen(s) == 0) {
         throw IllegalArgumentException("requireNonEmpty: " + message);
     }
 }

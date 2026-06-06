@@ -10,26 +10,21 @@
 //! ## Shape per module page
 //!
 //! ```text
-//!   Package <module-path>            (h1 + leading doc paragraph)
-//!
-//!   Package contents                 (package-index table)
-//!     free fns | (top-level) | N
-//!     class    | Random      | summary
-//!     ...
+//!   .api-hero                        (eyebrow + breadcrumb title)
+//!   .api-lede                        (leading description)
+//!   .api-contents                    (card grid: classes / interfaces /
+//!                                      free-fns group, each a jump link)
 //!
 //!   Free functions
 //!     ── Function Summary           (2-col summary table)
 //!     ── Function Detail            (one .member-detail card per fn)
 //!
-//!   class Random                     (per-class block)
+//!   <a id="class-Random">            (stable anchor for the contents link)
+//!   ## [class badge] Random          (markdown h2, kept for the nav TOC)
 //!     extends/implements banner
 //!     description
-//!     ── Constructor Summary
-//!     ── Method Summary
-//!     ── Field Summary
-//!     ── Constructor Detail         (cards)
-//!     ── Method Detail              (cards)
-//!     ── Field Detail               (cards)
+//!     ── Constructor / Method / Field Summary  (tables)
+//!     ── Constructor / Method / Field Detail   (cards)
 //! ```
 //!
 //! ## Doc tags
@@ -43,47 +38,62 @@
 //! Internal split:
 //! - this file: module + index entry points + package index.
 //! - [`decl`]: class / interface / function summary+detail / field
-//!   summary+detail rendering.
+//!   summary+detail rendering (with reusable row / card helpers).
+//! - [`group`]: classifies free functions, routing class-construction
+//!   factory shims to their class's Constructor section.
 //! - [`doc_block`]: `DocBlock` parser + tag-list rendering.
 //! - [`util`]: signature splitting + slug / HTML-escape helpers.
 
 mod decl;
 mod doc_block;
+mod group;
 mod util;
 
 use crate::extract::Module;
 use crate::IndexEntry;
-use decl::{render_class, render_function_detail, render_function_summary, render_interface};
+use decl::{render_class, render_free_functions, render_interface};
 use doc_block::{render_tags, DocBlock};
 use std::fmt::Write;
-use util::{anchor_from, html_escape};
+use util::{anchor_from, html_escape, summary_html};
 
 const AUTOGEN_BANNER: &str = "<!-- AUTO-GENERATED — DO NOT EDIT BY HAND. -->\n<!-- Source of truth: the canonical Axle standard library definitions. -->\n";
 
 pub fn render_module(module: &Module) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{AUTOGEN_BANNER}");
-    let _ = writeln!(out, "# Package `{}`", module.label);
+    render_hero(&mut out, "Package", &breadcrumb(&module.label));
 
     let doc = DocBlock::parse(&module.doc);
     if !doc.description.is_empty() {
-        let _ = writeln!(out, "\n{}", doc.description);
+        let _ = writeln!(
+            out,
+            "\n<div class=\"api-lede\">\n\n{}\n\n</div>",
+            doc.description
+        );
     }
     render_tags(&mut out, &doc);
 
-    render_package_index(&mut out, module);
+    // Route construction factory shims (`__hashmap_new_i32_i32`, …) to
+    // their class's Constructor section instead of listing them as free
+    // functions. The contents grid counts only the plain free fns.
+    let (plain_fns, factories) =
+        group::classify_free_functions(&module.free_functions, &module.classes);
+    render_contents(&mut out, module, plain_fns.len());
 
-    if !module.free_functions.is_empty() {
+    if !plain_fns.is_empty() {
+        let _ = writeln!(
+            out,
+            "\n<div id=\"free-functions\" class=\"api-anchor\"></div>"
+        );
         let _ = writeln!(
             out,
             "\n<h2 class=\"member-section-heading\">Free functions</h2>\n"
         );
-        render_function_summary(&mut out, "Function Summary", &module.free_functions);
-        render_function_detail(&mut out, "Function Detail", &module.free_functions);
+        render_free_functions(&mut out, &plain_fns);
     }
 
     for class in &module.classes {
-        render_class(&mut out, class);
+        render_class(&mut out, class, factories.get(&class.name));
     }
     for iface in &module.interfaces {
         render_interface(&mut out, iface);
@@ -92,75 +102,216 @@ pub fn render_module(module: &Module) -> String {
     out
 }
 
-/// Top-of-page contents at-a-glance — every class / interface /
-/// free-function group with a one-line summary and an anchor jump.
-fn render_package_index(out: &mut String, module: &Module) {
-    let has = !module.classes.is_empty()
-        || !module.interfaces.is_empty()
-        || !module.free_functions.is_empty();
+/// Page hero — a small kind eyebrow above a large title. The title is
+/// pre-built HTML (a breadcrumb for module pages). `eyebrow` is
+/// `&'static str` by contract: it is interpolated raw (unescaped), so a
+/// caller must never feed it dynamic, un-escaped user text — a string
+/// literal is the only admissible source.
+fn render_hero(out: &mut String, eyebrow: &'static str, title_html: &str) {
+    let _ = writeln!(
+        out,
+        "\n<header class=\"api-hero\">\n\
+         <span class=\"api-eyebrow\">{eyebrow}</span>\n\
+         <h1 class=\"api-hero-title\">{title_html}</h1>\n\
+         </header>"
+    );
+}
+
+/// `std/collections/hashmap` → a `/`-separated breadcrumb with the
+/// leaf module emphasised.
+fn breadcrumb(label: &str) -> String {
+    let parts: Vec<&str> = label.split('/').collect();
+    let mut s = String::new();
+    for (i, part) in parts.iter().enumerate() {
+        if i > 0 {
+            s.push_str("<span class=\"api-sep\">/</span>");
+        }
+        let class = if i + 1 == parts.len() {
+            "api-crumb-leaf"
+        } else {
+            "api-crumb"
+        };
+        let _ = write!(s, "<span class=\"{class}\">{}</span>", html_escape(part));
+    }
+    s
+}
+
+/// Top-of-page contents — a responsive card grid linking to every
+/// class / interface / free-function group, each with a kind badge and
+/// a one-line summary. `free_fn_count` is the post-grouping entry count.
+fn render_contents(out: &mut String, module: &Module, free_fn_count: usize) {
+    let has = !module.classes.is_empty() || !module.interfaces.is_empty() || free_fn_count > 0;
     if !has {
         return;
     }
-    out.push_str("\n<table class=\"package-index\">\n");
-    out.push_str("<thead><tr><th>Kind</th><th>Name</th><th>Summary</th></tr></thead>\n<tbody>\n");
-    if !module.free_functions.is_empty() {
-        let _ = writeln!(
+    out.push_str("\n<div class=\"api-contents\">\n");
+    if free_fn_count > 0 {
+        let blurb = if free_fn_count == 1 {
+            "1 function".to_string()
+        } else {
+            format!("{free_fn_count} functions")
+        };
+        contents_card(
             out,
-            "<tr><td>free fns</td><td><a href=\"#free-functions\">(top-level)</a></td><td>{n} function(s)</td></tr>",
-            n = module.free_functions.len()
+            "free-functions",
+            "kind-fns",
+            "functions",
+            "<span class=\"api-card-name\">top-level</span>",
+            &blurb,
         );
     }
     for c in &module.classes {
         let anchor = anchor_from(&format!("class-{}", c.name));
         let summary = DocBlock::parse(&c.doc).first_sentence();
-        let _ = writeln!(
+        let name = format!(
+            "<span class=\"api-card-name\">{}<span class=\"sig-type\">{}</span></span>",
+            html_escape(&c.name),
+            html_escape(&c.generics),
+        );
+        contents_card(
             out,
-            "<tr><td>class</td><td><a href=\"#{anchor}\"><code>{name}{gen}</code></a></td><td>{summary}</td></tr>",
-            name = html_escape(&c.name),
-            gen = html_escape(&c.generics),
-            summary = html_escape(&summary),
+            &anchor,
+            "kind-class",
+            "class",
+            &name,
+            &summary_html(&summary),
         );
     }
     for i in &module.interfaces {
         let anchor = anchor_from(&format!("interface-{}", i.name));
         let summary = DocBlock::parse(&i.doc).first_sentence();
-        let _ = writeln!(
+        let name = format!(
+            "<span class=\"api-card-name\">{}<span class=\"sig-type\">{}</span></span>",
+            html_escape(&i.name),
+            html_escape(&i.generics),
+        );
+        contents_card(
             out,
-            "<tr><td>interface</td><td><a href=\"#{anchor}\"><code>{name}{gen}</code></a></td><td>{summary}</td></tr>",
-            name = html_escape(&i.name),
-            gen = html_escape(&i.generics),
-            summary = html_escape(&summary),
+            &anchor,
+            "kind-interface",
+            "interface",
+            &name,
+            &summary_html(&summary),
         );
     }
-    out.push_str("</tbody>\n</table>\n");
+    out.push_str("</div>\n");
+}
+
+fn contents_card(
+    out: &mut String,
+    anchor: &str,
+    kind_class: &str,
+    kind_label: &str,
+    name_html: &str,
+    summary: &str,
+) {
+    // Omit the summary span entirely when a declaration carries no doc,
+    // so an undocumented card collapses to badge + name instead of
+    // leaving a dangling empty line.
+    let summary_span = if summary.is_empty() {
+        String::new()
+    } else {
+        format!("<span class=\"api-card-summary\">{summary}</span>")
+    };
+    let _ = writeln!(
+        out,
+        "<a class=\"api-card\" href=\"#{anchor}\">\
+         <span class=\"kind {kind_class}\">{kind_label}</span>\
+         {name_html}{summary_span}</a>"
+    );
 }
 
 pub fn render_index(entries: &[IndexEntry]) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{AUTOGEN_BANNER}");
-    out.push_str("# API reference\n\n");
-    out.push_str(
-        "Auto-generated from the canonical Axle standard library \
-         definitions. Each module page follows an API-reference \
-         layout: a package index at the top, summary tables \
-         (Constructor / Method / Field), then detail cards with each \
-         declaration's full signature and parsed `@param` / `@return` \
-         / `@throws` tags.\n\n\
-         The reference is regenerated on every documentation build, \
-         so it always matches the stdlib that shipped with your \
-         `axle` binary.\n\n\
-         ## Modules\n\n",
+    render_hero(
+        &mut out,
+        "Standard library",
+        "<span class=\"api-crumb-leaf\">API reference</span>",
     );
-    out.push_str("<table class=\"package-index\">\n");
-    out.push_str("<thead><tr><th>Path</th><th></th></tr></thead>\n<tbody>\n");
+    out.push_str(
+        "\n<div class=\"api-lede\">\n\nAuto-generated from the canonical Axle \
+         standard library definitions. Every module page leads with a \
+         contents grid, then summary tables and detail cards carrying \
+         each declaration's syntax-coloured signature and its parsed \
+         `@param` / `@return` / `@throws` tags. The reference is \
+         regenerated on every documentation build, so it always matches \
+         the stdlib that shipped with your `axle` binary.\n\n</div>\n",
+    );
+    out.push_str("\n<div class=\"api-contents\">\n");
     for entry in entries {
         let _ = writeln!(
             out,
-            "<tr><td>package</td><td><a href=\"{slug}.html\"><code>{label}</code></a></td></tr>",
+            "<a class=\"api-card\" href=\"{slug}.html\">\
+             <span class=\"kind kind-package\">package</span>\
+             <span class=\"api-card-name\">{label}</span></a>",
             slug = entry.slug,
             label = html_escape(&entry.label),
         );
     }
-    out.push_str("</tbody>\n</table>\n");
+    out.push_str("</div>\n");
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::render_module;
+    use crate::extract::extract_module;
+
+    #[test]
+    fn test_render_module_routes_factories_to_constructor_section() {
+        let src = "/** Header. */\n\
+                   /** Make an empty map. */\n\
+                   class HashMap<K, V> { constructor() { } }\n\
+                   @link_name(\"a\") fn __hashmap_new_i32_i32() : HashMap<i32, i32> { return new HashMap<i32, i32>(); }\n\
+                   @link_name(\"b\") fn __hashmap_new_string_f64() : HashMap<string, f64> { return new HashMap<string, f64>(); }";
+        let module = extract_module("std/collections/hashmap", src).expect("extract");
+        let out = render_module(&module);
+        assert!(
+            out.contains("Constructor Summary"),
+            "factories become a Constructor section"
+        );
+        assert!(
+            out.contains(
+                "<span class=\"sig-type\">HashMap</span><span class=\"sig-type\">&lt;K, V&gt;</span>"
+            ),
+            "summary shows the colourised `new C<…>()` with the class name as a type, got:\n{out}"
+        );
+        assert!(
+            out.contains("<span class=\"sig-kw\">new</span>")
+                && out.contains("<span class=\"sig-type\">HashMap</span>"),
+            "detail signature shows the constructed class name as a type, got:\n{out}"
+        );
+        assert!(
+            out.contains("class=\"instantiations\""),
+            "instantiation chips are rendered"
+        );
+        assert!(
+            out.contains("HashMap&lt;string, f64&gt;"),
+            "each concrete instantiation is listed"
+        );
+        assert!(
+            !out.contains("__hashmap_new"),
+            "the mangled factory name is not shown"
+        );
+        assert!(
+            !out.contains("Free functions"),
+            "no free-functions section when every fn is a factory"
+        );
+    }
+
+    #[test]
+    fn test_render_module_emits_param_and_return_tags() {
+        let src = "/** Header. */\n\
+                   /** Sums two ints.\n\
+                   \x20* @param a the left addend\n\
+                   \x20* @return the sum */\n\
+                   fn add(a : i32, b : i32) : i32 { return a + b; }";
+        let module = extract_module("std/test", src).expect("extract");
+        let out = render_module(&module);
+        assert!(out.contains("Parameters:"), "@param renders a tag list");
+        assert!(out.contains("Returns:"), "@return renders a tag list");
+        assert!(out.contains("the sum"));
+        assert!(out.contains("the left addend"));
+    }
 }

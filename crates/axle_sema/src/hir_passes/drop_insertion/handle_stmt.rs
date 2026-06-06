@@ -7,13 +7,28 @@
 //! their bodies. Split into its own file because the method is by
 //! far the biggest in the walker (one arm per `HirStmtKind` variant).
 
-use super::{collect_locals, is_heap_array, is_returnable_pod, Walker};
+use super::{
+    classify_array_buffer_init, collect_locals, is_drop_owned_object, is_heap_array,
+    is_returnable_pod, Walker,
+};
 use crate::error::SemanticError;
 use axle_hir::visitor::walk_stmt_rewrite;
-use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, HirVariableDecl};
+use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
 use std::collections::HashSet;
 
 impl Walker<'_> {
+    /// Push a binding onto the innermost cleanup scope, or record a
+    /// scope-imbalance diagnostic when the walker drifted from the
+    /// block structure (should be unreachable).
+    fn register_cleanup(&mut self, local: LocalId) {
+        match self.scopes.last_mut() {
+            Some(scope) => scope.push(local),
+            None => self
+                .errors
+                .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
+        }
+    }
+
     pub(super) fn handle_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         let span = stmt.span;
         match stmt.kind {
@@ -24,16 +39,99 @@ impl Walker<'_> {
                 // (`RefcountDec` / `FreeArray` / `LibcFree`).
                 if let Some(class) = self.stack_alloc_class_with_dtor(&decl) {
                     self.stack_dtor_classes.insert(decl.local, class);
-                    match self.scopes.last_mut() {
-                        Some(scope) => scope.push(decl.local),
-                        None => self
-                            .errors
-                            .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
+                    self.register_cleanup(decl.local);
+                    out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+                    return;
+                }
+                // A binding consumed by an `own ↔ Shared<T>` transition
+                // has its storage reclaimed by the transition lowering
+                // itself; registering a scope-exit release for it would
+                // double-free.
+                if self.transition_consumed.contains(&decl.local) {
+                    out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+                    return;
+                }
+                // The `Shared.try_unwrap` recovery (`Nullable<HeapOwned<T>>`)
+                // is a fresh libc allocation the escape pass cannot
+                // stack-promote and that this scope still owns — register
+                // it for a scope-exit dtor-then-free (audit L-1).
+                //
+                // Crucially we gate on `TryUnwrapShared` *only*. A plain
+                // `HeapOwned<T>` whose init is still a `HeapAlloc` here has
+                // ESCAPED — `escape_promote` rewrites a non-escaping
+                // `new T()` to `StackAlloc`, so a surviving `HeapAlloc`
+                // binding was passed out (returned, consumed as an `own`
+                // argument, stored, spawned). Its new owner frees it;
+                // freeing it here too would double-free. The `moved_out`
+                // skip covers a recovery that is itself consumed (passed
+                // as an argument / stored), whose new owner frees it.
+                if is_drop_owned_object(&decl.ty) {
+                    let recovered = decl
+                        .init
+                        .as_ref()
+                        .is_some_and(|init| matches!(init.kind, HirExprKind::TryUnwrapShared(_)));
+                    if recovered {
+                        if !self.moved_out.contains(&decl.local) {
+                            self.register_cleanup(decl.local);
+                        }
+                        out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+                        return;
+                    }
+                    // A heap array buffer (`T[N](v)` / `malloc<T>(n)`,
+                    // typed `HeapOwned<T>` by `promote_array_size`) is a
+                    // libc/mmap allocation this scope owns — register it
+                    // for a tier-aware scope-exit `DropArray` (audit L-4 /
+                    // all heap array locals). `classify_array_buffer_init`
+                    // returns `None` for a stack-promoted (alloca) or
+                    // arena buffer, or an unknown-size huge buffer — leave
+                    // those un-freed. Reuse every anti-double-free skip:
+                    // origin collapse (`let b = a`), moved-out (arg /
+                    // field-store / spawn), and an explicit `free(local)`.
+                    if let Some(plan) = decl.init.as_ref().and_then(classify_array_buffer_init) {
+                        let origin = decl
+                            .init
+                            .as_ref()
+                            .and_then(|init| self.origins.resolve(init));
+                        let is_alias = matches!(origin, Some(o) if self.owned_origins.contains(&o));
+                        let skip = is_alias
+                            || self.moved_out.contains(&decl.local)
+                            || self.explicit_freed.contains(&decl.local);
+                        if !skip {
+                            if let Some(o) = origin {
+                                self.owned_origins.insert(o);
+                            }
+                            self.array_drops.insert(decl.local, plan);
+                            self.register_cleanup(decl.local);
+                        }
+                    } else if self.call_returns_fresh_owned(decl.init.as_ref()) {
+                        // `let m = make()` where `make` provably returns a
+                        // FRESH owned object (`returns_owned_fresh`): this
+                        // scope is its sole owner, so free it at scope exit
+                        // (the `HeapOwned<class>`-received-from-a-`Call`
+                        // leak). Skipped when moved out (passed to an `own`
+                        // param / stored / spawned) or explicitly freed; the
+                        // return-referenced skip fires at the `Return` site.
+                        // The fresh-return gate excludes a returned alias
+                        // (`return this`), so this never double-frees.
+                        let skip = self.moved_out.contains(&decl.local)
+                            || self.explicit_freed.contains(&decl.local);
+                        if !skip {
+                            self.register_cleanup(decl.local);
+                        }
                     }
                     out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
                     return;
                 }
-                if matches!(decl.ty, HirType::HeapShared(_)) || is_heap_array(&decl.ty) {
+                // A `Weak<T>` local (`HeapWeak`) needs a scope-exit weak
+                // release; a `Nullable<Shared<T>>` (the value `Weak.upgrade`
+                // recovers) needs a null-safe strong refcount dec. Both
+                // ride the same registration as `Shared<T>` — each alias
+                // is its own refcount slot, so no origin collapse.
+                let is_shared_like = matches!(
+                    decl.ty,
+                    HirType::HeapShared(_) | HirType::HeapWeak(_)
+                ) || matches!(&decl.ty, HirType::Nullable(i) if matches!(i.as_ref(), HirType::HeapShared(_)));
+                if is_shared_like || is_heap_array(&decl.ty) {
                     // Origin collapse only applies to single-owner
                     // backings : a `T[]` libc buffer is freed once
                     // regardless of how many local names reach it,
@@ -55,12 +153,7 @@ impl Walker<'_> {
                         if let Some(o) = origin {
                             self.owned_origins.insert(o);
                         }
-                        match self.scopes.last_mut() {
-                            Some(scope) => scope.push(decl.local),
-                            None => self
-                                .errors
-                                .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
-                        }
+                        self.register_cleanup(decl.local);
                     }
                 }
                 out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
@@ -79,17 +172,8 @@ impl Walker<'_> {
                 match expr {
                     Some(e) if is_returnable_pod(&e.ty) && self.reads_owning_binding(&e) => {
                         let ty = e.ty.clone();
-                        let tmp = self.fresh_local(ty.clone(), span);
-                        out.push(HirStmt::new(
-                            HirStmtKind::VariableDecl(HirVariableDecl {
-                                local: tmp,
-                                name: format!("__ret{}", tmp.0),
-                                ty: ty.clone(),
-                                init: Some(e),
-                                mutability: axle_common::Mutability::Mutable,
-                            }),
-                            span,
-                        ));
+                        let (tmp, decl) = self.hoist_into_temp(e, span);
+                        out.push(decl);
                         self.emit_exit_decs(out, &HashSet::new(), span);
                         let ret = HirExpr::new(self.fresh_id(), span, ty, HirExprKind::Local(tmp));
                         out.push(HirStmt::new(HirStmtKind::Return(Some(ret)), span));

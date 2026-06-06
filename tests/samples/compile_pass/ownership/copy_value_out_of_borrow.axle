@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 8
+// Reading a *value* out of a borrow (`return b.n`) copies the field and
+// is always legal — only the borrow *binding* itself may not escape.
+// This is the line the check must not cross (it keys on reference
+// identity, not on values derived by copy).
+class Box {
+    n: i32,
+    constructor(v: i32) { this.n = v; }
+}
+
+fn readN(b : Box) : i32 {
+    return b.n;   // copies the i32 out of the borrow — legal
+}
+
+fn main() : i32 {
+    let x = new Box(8);
+    return readN(x);
+}

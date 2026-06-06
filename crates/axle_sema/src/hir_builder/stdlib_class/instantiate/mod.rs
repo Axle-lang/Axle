@@ -70,6 +70,7 @@ pub(crate) fn mono_dimension_in(ty: &HirType) -> Option<&'static str> {
         HirType::User(id) => Some(*id),
         HirType::HeapOwned(inner)
         | HirType::HeapShared(inner)
+        | HirType::HeapWeak(inner)
         | HirType::Borrow(inner)
         | HirType::ArenaRef(inner, _) => match inner.as_ref() {
             HirType::User(id) => Some(*id),

@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 42
+// A function with two `own` pointer parameters does not receive a
+// structural `noalias` on them: a caller may hand aliasing arguments
+// (`let b = a; f(a, b)` — mutable aliasing is allowed), and a false
+// `noalias` would let LLVM miscompile on a non-aliasing assumption
+// (audit T-2 / soundness-002). This compiles + runs the two-pointer
+// shape to confirm the path stays correct; the attribute-absence itself
+// is asserted in the codegen unit tests
+// (`optimization::attrs::param_attrs::aliasing`).
+class Box {
+    n: i32,
+    constructor(v: i32) { this.n = v; }
+}
+
+fn sum2(own a : Box, own b : Box) : i32 {
+    return a.n + b.n;
+}
+
+fn main() : i32 {
+    return sum2(new Box(20), new Box(22));
+}

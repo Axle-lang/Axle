@@ -24,6 +24,7 @@ class Path {
      * Build a `Path` from a raw string literal — the canonical
      * entry point. (`of` is a reserved keyword in Axle so the
      * method is named `from` instead.)
+     * @param s  path text, relative to the process working dir
      */
     native fn from(s : string) : Path;
 
@@ -41,12 +42,45 @@ class Path {
     //
     // Each method returns a new `Path`; the receiver is unchanged.
 
+    /**
+     * The parent directory — this path with its last component
+     * removed. The root's parent is the root itself.
+     */
     native fn parent() : Path;
+
+    /**
+     * Append one component, inserting the OS separator. `part` is a
+     * single name, not a multi-segment path.
+     * @param part  one path component to append; not multi-segment
+     */
     native fn join(part : string) : Path;
+
+    /**
+     * The final component (file or directory name), with no
+     * directory prefix.
+     */
     native fn fileName() : string;
+
+    /**
+     * The extension of the final component, without the leading dot;
+     * "" when there is none.
+     */
     native fn extension() : string;
+
+    /**
+     * This path with the final component's extension (and its dot)
+     * removed.
+     */
     native fn stripExtension() : Path;
+
+    /**
+     * Collapse `.` and `..` segments and redundant separators
+     * lexically — no file-system access, so symlinks are not
+     * resolved.
+     */
     native fn normalize() : Path;
+
+    /** Whether this path starts from a file-system root. */
     native fn isAbsolute() : boolean;
 
     /**
@@ -59,31 +93,79 @@ class Path {
     //
     // Silent-false on an invalid handle; the I/O methods below throw.
 
+    /** Whether anything (file or directory) exists at this path. */
     native fn exists() : boolean;
+
+    /** Whether this path exists and is a regular file. */
     native fn isFile() : boolean;
+
+    /** Whether this path exists and is a directory. */
     native fn isDirectory() : boolean;
 
     // ─── Metadata ─────────────────────────────────────────────
 
+    /**
+     * Size of the file in bytes.
+     * @throws IOException if the path cannot be stat-ed (e.g. missing).
+     */
     native fn size() : i64 throws IOException;
+
+    /**
+     * Last-modification time as a Unix timestamp (seconds).
+     * @throws IOException if the path cannot be stat-ed (e.g. missing).
+     */
     native fn lastModified() : i64 throws IOException;
 
     // ─── I/O ──────────────────────────────────────────────────
     //
     // Operate on the path the handle points at.
 
+    /**
+     * Read the whole file into a `string`.
+     * @throws IOException if the file is missing or unreadable.
+     */
     native fn readText() : string throws IOException;
+
+    /**
+     * Write `content`, truncating any existing file.
+     * @param content  text to write; replaces the whole file body
+     * @throws IOException if the path cannot be opened for writing.
+     */
     native fn writeText(content : string) : void throws IOException;
+
+    /**
+     * Append `content` to the file, creating it if absent.
+     * @param content  text appended after the existing file body
+     * @throws IOException if the path cannot be opened for writing.
+     */
     native fn appendText(content : string) : void throws IOException;
 
     /**
-     * Create / move / copy. `to` arguments are plain strings;
-     * wrap with `Path.from(s).toString()` when source paths come
-     * from Path values.
+     * Create the directory; the parent must already exist.
+     * @throws IOException if the parent is missing or creation fails.
      */
     native fn mkdir() : void throws IOException;
+
+    /**
+     * Create the directory and every missing ancestor.
+     * @throws IOException if creation fails.
+     */
     native fn mkdirs() : void throws IOException;
+
+    /**
+     * Move / rename this path to `to`.
+     * @param to  destination as a plain string; wrap with
+     *            `Path.from(s).toString()` when it comes from a `Path`.
+     * @throws IOException if the move fails.
+     */
     native fn rename(to : string) : void throws IOException;
+
+    /**
+     * Copy this file to `to`.
+     * @param to  destination as a plain string; wrap with
+     *            `Path.from(s).toString()` when it comes from a `Path`.
+     * @throws IOException if the copy fails.
+     */
     native fn copy(to : string) : void throws IOException;
 
     /**

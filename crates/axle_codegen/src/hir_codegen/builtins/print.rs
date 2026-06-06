@@ -135,6 +135,7 @@ fn coerce_print_arg<'ctx, 'hir>(
         // wrapper receives an i64, avoiding variadic-boundary UB.
         HirType::HeapOwned(_)
         | HirType::HeapShared(_)
+        | HirType::HeapWeak(_)
         | HirType::Borrow(_)
         | HirType::Nullable(_) => Ok((&PRINTF_LD_SPEC, ptr_to_i64(cg, value)?)),
         _ => Err(internal_err(msg::print_unsupported_hir_type(ty))),

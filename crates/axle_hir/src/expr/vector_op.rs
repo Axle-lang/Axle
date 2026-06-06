@@ -180,6 +180,7 @@ impl VectorElem {
             | HirType::ArenaRef(..)
             | HirType::HeapOwned(_)
             | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
             | HirType::Borrow(_)
             | HirType::Ptr(_)
             | HirType::Array { .. }

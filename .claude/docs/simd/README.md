@@ -6,11 +6,14 @@ arithmetic `a + b`) lowered through one HIR variant
 ([`HirCallTarget::VectorBuiltin`]) to inline LLVM vector IR or, for
 the four wired float shapes, to multi-versioned runtime kernels
 selected at process startup via `cpuid`. For ordinary scalar loops,
-Axle does not itself rewrite the loop into vector instructions: it
-stamps a `LoopUnrollDirective` (the `loop_unroll` pass) that becomes
-`!llvm.loop.*` metadata, and delegates the actual auto-vectorisation
-to LLVM's loop pipeline. A sema-side scalar-loop → SIMD rewrite pass
-is planned, not implemented.
+Axle vectorises along two complementary paths: (1) a **sema-side
+rewrite** (`hir_passes::auto_vectorize`) that turns an affine same-index
+element-wise `for i of lo..hi { d[i] = <expr over s_k[i]> }` into a
+vector main loop (`SIMD_BASELINE_LANE_BITS`-wide) plus a scalar tail,
+emitted through the existing `VectorBuiltin` / Vec-typed `ArithBinary`
+path; and (2) `@vectorize` / `@unroll` loop hints stamped as
+`!llvm.loop.*` metadata (the `loop_unroll` pass), delegating the rest to
+LLVM's loop pipeline. See [`auto-vectorize.md`](auto-vectorize.md).
 
 This folder documents the entire SIMD subsystem end-to-end (lexer →
 sema → HIR → codegen → runtime). The matching user-facing pages live
@@ -27,7 +30,7 @@ under `docs/src/language/simd.md` + `docs/src/internals/simd-cpu-dispatch.md`.
 | Cross-platform CPU dispatch | `__axle_simd_init` probes the host at startup, installs the best variant per shape into `AtomicPtr<()>` slots; every call from generated IR is one `Relaxed` load + indirect call | ✅ |
 | Wired runtime kernels | FMA + `sum` / `max` / `min` for `f32x4`, `f32x8`, `f64x2`, `f64x4` (V3 = AVX2+FMA path) | ✅ |
 | Loop hint stamping (LLVM-delegated auto-vec) | `@vectorize` / `@unroll` annotations + `hir_analyses::loop_unroll` heuristic detectors → `!llvm.loop.*` metadata; LLVM performs the vectorisation | ✅ |
-| Sema-side scalar-loop → SIMD rewrite | — | planned, not implemented |
+| Sema-side scalar-loop → SIMD rewrite | `hir_passes::auto_vectorize` rewrites affine same-index element-wise loops → vector main loop + scalar tail | ✅ |
 
 ## Navigation
 

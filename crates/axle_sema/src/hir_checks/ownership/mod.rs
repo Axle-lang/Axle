@@ -4,6 +4,8 @@
 //! - [`flow`]   — **E0501-E0508** flow-sensitive ownership tracking
 //!   (consume / use-after-free / conditional consume / free balance /
 //!   refcount balance).
+//! - [`borrow_escape`] — **E0513** a `borrowed`/`mut` reference binding
+//!   that escapes its owner (returned, or stored into a field).
 //!
 //! [`check`] is the entry point and runs every wired rule sequentially
 //! against each non-native function. The flow tracker is the sole
@@ -12,6 +14,7 @@
 //! diagnostic has been superseded by the flow tracker's branch-aware
 //! E0501.
 
+pub mod borrow_escape;
 pub mod flow;
 pub mod mutate;
 
@@ -23,6 +26,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     for f in program.iter_user_functions() {
         mutate::check_function(f, errors);
         flow::check_function(program, f, errors);
+        borrow_escape::check_function(f, errors);
     }
 }
 

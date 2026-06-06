@@ -133,6 +133,14 @@ pub const REFCOUNT_INCREMENT: &str = "refcount_increment";
 pub const REFCOUNT_DECREMENT: &str = "refcount_decrement";
 pub const SHARED_ALLOC: &str = "shared_alloc";
 pub const SHARED_FREE: &str = "shared_free";
+pub const SHARED_DOWNGRADE: &str = "shared_downgrade";
+pub const WEAK_DECREMENT: &str = "weak_decrement";
+pub const WEAK_UPGRADE: &str = "weak_upgrade";
+
+/// Tier-aware array deallocator — pairs `HUGE_ALLOC`/`HUGE_CALLOC`,
+/// self-routes munmap vs libc free on the passed size. Resolved to
+/// `symbol::HUGE_FREE`.
+pub const HUGE_FREE: &str = "huge_free";
 
 // Synchronization. Mutex lock/unlock bracket the body of a
 // `synchronized (lock) { … }` statement; the runtime impl is

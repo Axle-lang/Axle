@@ -11,7 +11,17 @@
 
 // ─── Name resolution ───────────────────────────────────────────
 
+/**
+ * Resolves `host` to its first IP address.
+ * @param host  hostname or IP literal to resolve
+ * @return the first resolved IP, or empty string if none resolved
+ * @throws IOException on a resolver failure
+ */
 native fn dnsResolve(host : string) : string throws IOException;     // first IP, "" on no result
+/**
+ * True if `host` resolves to at least one IP address.
+ * @param host  hostname or IP literal to resolve
+ */
 native fn dnsResolveAny(host : string) : boolean;                    // true iff at least one IP
 
 // ─── Reachability ──────────────────────────────────────────────
@@ -20,6 +30,9 @@ native fn dnsResolveAny(host : string) : boolean;                    // true iff
  * Lazy reachability check : opens a TCP connection on `port` and
  * closes it. `timeoutMs` is enforced via `connect_timeout`. Use
  * port 80 / 443 for HTTP probes, 22 for SSH, etc.
+ * @param host       hostname or IP literal to probe
+ * @param port       TCP port to attempt the connection on, `1..65535`
+ * @param timeoutMs  connection timeout in milliseconds
  */
 native fn isReachable(host : string, port : i32, timeoutMs : i32) : boolean;
 
@@ -28,6 +41,18 @@ native fn isReachable(host : string, port : i32, timeoutMs : i32) : boolean;
 /**
  * IP-literal classification (no DNS round-trip).
  */
+/**
+ * Whether `s` is a valid IPv4 dotted-quad literal.
+ * @param s  candidate IP string to classify
+ */
 native fn isIpv4Literal(s : string) : boolean;
+/**
+ * Whether `s` is a valid IPv6 literal.
+ * @param s  candidate IP string to classify
+ */
 native fn isIpv6Literal(s : string) : boolean;
+/**
+ * Whether `host` names the loopback: `127.0.0.0/8`, `::1`, or `"localhost"`.
+ * @param host  hostname or IP literal to test for loopback
+ */
 native fn isLoopback(host : string) : boolean;     // 127.0.0.0/8 or ::1 or "localhost"

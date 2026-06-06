@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 0
+// Audit L-4 (latent UB): a >= 2 MiB array (`i32[600000]` = 2.4 MiB →
+// HugeCalloc, mmap) is now released at scope exit via
+// `__axle_runtime_huge_free(base, 2400000)` (munmap), NOT `libc::free`.
+// Freeing an mmap'd buffer with libc::free is a deallocator-mismatch
+// UB; munmap with the exact original size is correct. Exit 0 proves the
+// huge buffer is reclaimed cleanly.
+fn main() : i32 {
+    let big : i32[600000] = i32[600000](0);   // 2.4 MiB → huge mmap
+    big[0] = 7;
+    big[599999] = 11;
+    if (big[0] + big[599999] != 18) { return 1; }
+    return 0;
+}

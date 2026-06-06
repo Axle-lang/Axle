@@ -42,6 +42,8 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropArray { .. }
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::Unset(_)
             | HirStmtKind::ArrayFill(_)

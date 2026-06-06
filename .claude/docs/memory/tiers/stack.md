@@ -22,7 +22,7 @@ Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)`
 
 ### 2. Byte-replicable threshold for `T[N]`
 
-`aggregates/array.rs` carries a 32 KiB threshold. Fixed-size arrays below it, with a byte-replicable initialiser (zero, or a pattern that repeats cleanly across element bytes), get an entry-block `alloca` + a single `@llvm.memset` instead of a `malloc` round-trip.
+The stack-alloc byte threshold lives in `axle_common::limits::STACK_ALLOC_BYTES_MAX` (32 KiB). Fixed-size arrays below it, with a byte-replicable initialiser (zero, or a pattern that repeats cleanly across element bytes), get an entry-block `alloca` + a single `@llvm.memset` instead of a `malloc` round-trip. Sema (`hir_analyses::alloc_routing`) stamps the stack-vs-heap decision; codegen emits it from the `aggregates/array/` module.
 
 - `i32[1024]` (4 KiB, byte-rep with `0`) → stack ✅
 - `i32[10_000]` (40 KiB) → heap, over threshold

@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 7
+// A raw-pointer round-trip confined to `unsafe`: allocate one byte,
+// write it through a `ptr<i8>`, read it back, then free. Proves the
+// gated operations (`ptr` cast, deref read, deref write) compile and
+// run correctly when properly marked `unsafe`.
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+fn main() : i32 {
+    let raw : ptr = libc_malloc(1);
+    let result : i32 = 0;
+    unsafe {
+        let p : ptr<i8> = raw as ptr<i8>;
+        *p = 7 as i8;
+        result = (*p) as i32;
+    }
+    libc_free(raw);
+    return result;
+}

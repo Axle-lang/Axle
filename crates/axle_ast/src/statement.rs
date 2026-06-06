@@ -143,6 +143,13 @@ pub enum StatementKind {
     /// A block of statements { ... }
     Block(Box<Block>),
 
+    /// `unsafe { ... }` — a block whose body is permitted to perform
+    /// raw-pointer operations (deref of `ptr<T>`, `i64 ↔ ptr` casts).
+    /// Outside such a block sema rejects those operations with E0707.
+    /// The marker is preserved here so sema can gate on it; codegen
+    /// sees an ordinary block.
+    Unsafe(Box<Block>),
+
     /// A block of declaration (class, function, etc.)
     Declaration(Declaration),
 }

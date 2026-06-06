@@ -4,7 +4,7 @@
 //! * [`threads`]  — `Thread`, `ThreadPoolExecutor`
 //! * [`locks`]    — `ReentrantLock`, `ReadWriteLock`, `Semaphore`
 //! * [`channels`] — `Channel<T>` (Unbounded / Bounded, FFI `i32` payload)
-//! * [`atomics`]  — `AtomicInteger`, `AtomicLong`, `AtomicBoolean`
+//! * [`atomics`]  — `AtomicI32`, `AtomicI64`, `AtomicBoolean`
 //! * [`latch`]    — `CountDownLatch`
 
 pub mod atomics;

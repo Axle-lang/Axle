@@ -20,6 +20,7 @@ impl HirType {
         match self {
             HirType::HeapOwned(inner)
             | HirType::HeapShared(inner)
+            | HirType::HeapWeak(inner)
             | HirType::Borrow(inner)
             | HirType::ArenaRef(inner, _) => inner.peel_to_addressable_root(),
             // Every other variant is the addressable root: an
@@ -58,6 +59,7 @@ impl HirType {
         match self {
             HirType::HeapOwned(inner)
             | HirType::HeapShared(inner)
+            | HirType::HeapWeak(inner)
             | HirType::Borrow(inner)
             | HirType::ArenaRef(inner, _) => Some(inner),
             // Typed raw pointer (`ptr<T>`) — deref/store both project
@@ -101,6 +103,7 @@ impl HirType {
             HirType::Array { .. } => Some(self),
             HirType::HeapOwned(inner)
             | HirType::HeapShared(inner)
+            | HirType::HeapWeak(inner)
             | HirType::Borrow(inner)
             | HirType::Nullable(inner) => inner.peel_array(),
             HirType::ArenaRef(inner, _) => inner.peel_array(),
@@ -137,6 +140,7 @@ impl HirType {
             HirType::Array { elem, .. } => Some(elem),
             HirType::HeapOwned(inner)
             | HirType::HeapShared(inner)
+            | HirType::HeapWeak(inner)
             | HirType::Borrow(inner)
             | HirType::ArenaRef(inner, _) => Some(match inner.as_ref() {
                 HirType::Array { elem, .. } => elem,
@@ -153,6 +157,7 @@ impl HirType {
                 | HirType::ArenaRef(..)
                 | HirType::HeapOwned(_)
                 | HirType::HeapShared(_)
+                | HirType::HeapWeak(_)
                 | HirType::Borrow(_)
                 | HirType::Tuple(_)
                 | HirType::Function(_)

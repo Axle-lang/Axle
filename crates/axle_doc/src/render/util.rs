@@ -1,5 +1,27 @@
 //! Small render helpers: signature splitting + slug / escape utils.
 
+use std::fmt::Write;
+
+/// CSS class names for the syntax-coloured signature spans. Centralised
+/// so a stylesheet rename is one edit here, not a sweep across every
+/// `format!` site in `util.rs` / `decl.rs`.
+pub(super) mod css {
+    pub(in crate::render) const SIG_ID: &str = "sig-id";
+    pub(in crate::render) const SIG_KW: &str = "sig-kw";
+    pub(in crate::render) const SIG_TYPE: &str = "sig-type";
+    pub(in crate::render) const SIG_PUNCT: &str = "sig-punct";
+    pub(in crate::render) const SIG_PARAM: &str = "sig-param";
+    pub(in crate::render) const SIG_THROWS: &str = "sig-throws";
+    pub(in crate::render) const SIG_EXC: &str = "sig-exc";
+}
+
+/// Wrap `inner` (already HTML-safe) in a `<span class="…">` of the given
+/// signature CSS class — the single `<span class>` emission point shared
+/// by every signature renderer.
+pub(super) fn sig_span(class: &str, inner: &str) -> String {
+    format!("<span class=\"{class}\">{inner}</span>")
+}
+
 /// Pieces extracted from a raw signature string so the Summary
 /// table can split them into two columns.
 pub(super) struct SignatureParts<'a> {
@@ -48,8 +70,29 @@ impl<'a> SignatureParts<'a> {
         s
     }
 
-    pub(super) fn method_cell(&self) -> &str {
-        self.method
+    /// The `name(params)` portion of the signature as syntax-coloured
+    /// HTML — the linked method cell of a summary table. The return
+    /// type sits in the adjacent modifier/type column and any `throws`
+    /// clause is detail-only, so both are omitted here.
+    pub(super) fn method_html(&self) -> String {
+        format!(
+            "{}{}",
+            sig_span(css::SIG_ID, &html_escape(&self.name)),
+            render_params(self.param_list()),
+        )
+    }
+
+    /// Return type without the leading `:` (empty when none).
+    pub(super) fn ret_ty(&self) -> &str {
+        self.ret_ty
+    }
+
+    /// The `(…)` parameter list as it appears in the signature.
+    pub(super) fn param_list(&self) -> &str {
+        match self.method.find('(') {
+            Some(at) => &self.method[at..],
+            None => "()",
+        }
     }
 
     pub(super) fn anchor_seed(&self) -> String {
@@ -60,13 +103,102 @@ impl<'a> SignatureParts<'a> {
         }
     }
 
-    pub(super) fn detail_heading(&self) -> String {
-        if self.throws.is_empty() {
-            format!("`{}`", self.name)
-        } else {
-            format!("`{}` _throws_ `{}`", self.name, self.throws)
+    /// The member declaration as syntax-coloured HTML — the name
+    /// highlighted, types in the type colour, the `native` keyword and
+    /// `throws` clause marked. Used as the card's focal heading
+    /// (javadoc / rustdoc style) so the name is never repeated as a
+    /// separate title above the signature.
+    pub(super) fn signature_html(&self) -> String {
+        let mut s = String::new();
+        if self.native {
+            s.push_str(&sig_span(css::SIG_KW, "native"));
+            s.push(' ');
+        }
+        s.push_str(&sig_span(css::SIG_ID, &html_escape(&self.name)));
+        s.push_str(&render_params(self.param_list()));
+        if !self.ret_ty.is_empty() {
+            let _ = write!(
+                s,
+                "{}{}",
+                sig_span(css::SIG_PUNCT, " : "),
+                render_type(self.ret_ty)
+            );
+        }
+        if !self.throws.is_empty() {
+            // The thrown type gets its own colour (a deeper violet than the
+            // `throws` keyword), so it reads as an exception, not a plain type.
+            let _ = write!(
+                s,
+                "{}{}",
+                sig_span(css::SIG_THROWS, " throws "),
+                sig_span(css::SIG_EXC, &html_escape(self.throws.trim()))
+            );
+        }
+        s
+    }
+}
+
+/// Wrap a type spelling in the signature type colour.
+pub(super) fn render_type(ty: &str) -> String {
+    sig_span(css::SIG_TYPE, &html_escape(ty.trim()))
+}
+
+/// Render a `(a : i32, m : HashMap<K, V>)` parameter list with the
+/// parameter names plain and their types coloured. Commas inside
+/// `<>` / `[]` / `()` don't split a parameter.
+pub(super) fn render_params(param_list: &str) -> String {
+    let inner = param_list
+        .trim()
+        .strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+        .unwrap_or("")
+        .trim();
+    if inner.is_empty() {
+        return sig_span(css::SIG_PUNCT, "()");
+    }
+    let params: Vec<String> = split_top_level_commas(inner)
+        .iter()
+        .map(|p| render_one_param(p.trim()))
+        .collect();
+    format!(
+        "{}{}{}",
+        sig_span(css::SIG_PUNCT, "("),
+        params.join(&sig_span(css::SIG_PUNCT, ", ")),
+        sig_span(css::SIG_PUNCT, ")"),
+    )
+}
+
+fn render_one_param(param: &str) -> String {
+    match param.split_once(':') {
+        Some((name, ty)) => format!(
+            "{}{}{}",
+            sig_span(css::SIG_PARAM, &html_escape(name.trim())),
+            sig_span(css::SIG_PUNCT, " : "),
+            render_type(ty),
+        ),
+        None => html_escape(param),
+    }
+}
+
+/// Split on commas that sit at bracket depth zero, so generic / array
+/// type arguments stay with their parameter.
+fn split_top_level_commas(s: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut depth: i32 = 0;
+    let mut start = 0;
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '<' | '[' | '(' => depth += 1,
+            '>' | ']' | ')' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(&s[start..i]);
+                start = i + 1;
+            }
+            _ => {}
         }
     }
+    out.push(&s[start..]);
+    out
 }
 
 pub(super) fn anchor_from(s: &str) -> String {
@@ -82,6 +214,31 @@ pub(super) fn anchor_from(s: &str) -> String {
         }
     }
     out.trim_matches('-').to_string()
+}
+
+/// Render a one-line summary for a table cell: inline `` `code` ``
+/// spans become `<code>`, everything else is HTML-escaped. Summary
+/// cells live inside emitted HTML, so mdBook never runs Markdown over
+/// them — without this the backticks show through literally.
+pub(super) fn summary_html(s: &str) -> String {
+    let mut out = String::new();
+    let mut buf = String::new();
+    let mut in_code = false;
+    for ch in s.chars() {
+        if ch == '`' {
+            out.push_str(&html_escape(&buf));
+            buf.clear();
+            out.push_str(if in_code { "</code>" } else { "<code>" });
+            in_code = !in_code;
+        } else {
+            buf.push(ch);
+        }
+    }
+    out.push_str(&html_escape(&buf));
+    if in_code {
+        out.push_str("</code>");
+    }
+    out
 }
 
 /// Minimal HTML escape for the text we substitute into the

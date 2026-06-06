@@ -21,7 +21,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 - [`lowering/`](lowering/) — AST→HIR contract, LowerCtx, type resolution, stdlib class synthesis, int eval
 - [`typing/`](typing/) — assignability, nullable narrowing, bounds analysis
 - [`transforms/`](transforms/) — pre-check + post-check passes (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `dce`, `strength_reduce`, `uninit_alloc/`, `monotonic_break/`, `slot_class/`, plus the check-interleaved `refcount_balance`, `drop_insertion/`, `return_widening`, and the `pipeline.rs` driver)
-- [`checks/`](checks/) — blocking diagnostics: `ownership/`, `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `closeable_check`, `range_check`, `main_present`, `unsupported_features`
+- [`checks/`](checks/) — blocking diagnostics: `ownership/` (incl. the [`borrow_escape`](checks/borrow-escape.md) rule, E0513), `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `closeable_check`, `range_check`, `main_present`, `unsupported_features`, plus the inline raw-pointer [`unsafe` gate](checks/unsafe-gate.md) (E0707 — raised in `hir_builder` lowering, not a separate `hir_checks` pass)
 - [`analyses/`](analyses/) — read-only fact gathering, grouped thematically:
   - [`effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`
   - [`shape.md`](analyses/shape.md) — `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`

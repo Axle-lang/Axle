@@ -17,9 +17,21 @@
 
 /**
  * Byte length of a `string` — an Axle `string` carries no interior NUL,
- * so this is its exact byte count.
+ * so this is its exact byte count. This is the libc `strlen` (an O(N) NUL
+ * scan); prefer `strByteLen` below, which reads the length header in O(1).
  */
 @link_name("strlen")  native fn strlen(s : string) : i64;
+
+/**
+ * Byte length of a `string` in **O(1)** — reads the `i64` length header
+ * every Axle string carries, not a NUL scan. Binds to the runtime ABI
+ * symbol `axle_string_byte_len` (the runtime owns the string layout, like
+ * `axle_string_free`); declared here in a low module so every text module
+ * reaches it without a dependency cycle. Prefer this over `strlen`.
+ *
+ * @param s    string whose byte length is read
+ */
+@link_name("axle_string_byte_len")  native fn strByteLen(s : string) : i64;
 
 /**
  * Bulk-copy `n` bytes of a `string`'s payload to `dst` (overlap-safe).

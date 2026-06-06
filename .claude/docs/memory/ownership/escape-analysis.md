@@ -40,6 +40,17 @@ non-trivial destructors would otherwise have to fire at frame pop to
 touch an arena are unaffected — the pass walks only `uses_arena`
 bodies.
 
+`FrameWalker` (`arena/escape.rs`) decides which allocations must stay
+heap-resident (`collect_frame_escape`). A field/index store
+`recv.field = value` normally ties `value`'s lifecycle to the receiver
+alloc's escape status (the fixpoint). The **exception** is a
+`HeapOwned<class>` object value (`is_heap_owned_object`): the
+container's synthesised destructor reclaims that field with `libc::free`
+(audit L-3), and an arena pointer cannot be individually freed — so such
+a value is force-marked frame-escaping (`mark_frame`) and stays a real
+heap allocation. This mirrors the `ShareOwned` case (`Shared::wrap(own
+x)` frees the operand's buffer, so the operand must be heap too).
+
 ## Why run before checks
 
 If escape promotion ran after the checks, the ownership walkers would see `HeapAlloc` for allocations that in reality don't leave the frame, and couldn't compute the right diagnostics. Running before lets the walkers see the tier decision already.

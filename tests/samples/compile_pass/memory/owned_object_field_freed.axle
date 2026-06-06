@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// Audit L-3: a HeapOwned<Inner> object field is released by the parent's
+// synthesised destructor (free at the field pointer; the element class
+// has no dtor here so it is a plain libc::free). `Outer` owns `inner`;
+// destroying an `Outer` frees its `inner` exactly once. 50 iterations
+// turn a double-free into a SIGSEGV; exit 0 proves a single release.
+class Inner {
+    n: i32,
+    constructor(v: i32) { this.n = v; }
+}
+
+class Outer {
+    inner: Inner,
+    constructor(v: i32) { this.inner = new Inner(v); }
+}
+
+fn main() : i32 {
+    let i : i32 = 0;
+    while (i < 50) {
+        let o = new Outer(i);   // destroyed at scope exit → Outer::__dtor frees inner
+        i = o.inner.n + 1;
+    }
+    if (i != 50) { return 1; }
+    return 0;
+}

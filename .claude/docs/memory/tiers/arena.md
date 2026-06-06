@@ -108,15 +108,11 @@ scoping covers the dominant per-iteration allocation pattern.
 
 ## Chunk layout
 
-```
-[ chunk header 64 B ]
-[ bump pointer | end | next chunk ]
-[ ----- 64 KiB - 64 B usable ----- ]
-```
+A chunk is the full `CHUNK_SIZE` (64 KiB) backing allocation with **no in-band header** — metadata lives out of band in the Rust-side `ArenaChunk { ptr, layout, legacy_cursor }`, so the entire 64 KiB is usable. The inlined fast path tracks its own bump cursor in the codegen-emitted thread-local globals `@axle_arena_cursor` / `@axle_arena_chunk_base` / `@axle_arena_chunk_end`; the legacy `axle_arena_allocate` entry point uses the per-chunk `legacy_cursor`.
 
-The initial pool starts with 1 chunk. Additional chunks are allocated via `libc::malloc(64 KiB)` on demand and returned to the freelist by `reset` (not to libc).
+Chunks are kept in a per-thread freelist; `reset` returns them to it — capped at `MAX_FREELIST_CHUNKS` (8, ≈ 512 KiB resident per thread) rather than to libc, beyond which the chunk's backing alloc is dropped.
 
-**Oversized** requests (> 64 KiB) bypass the pool and fall through to direct `malloc` — not in the freelist, so they don't disrupt the bump pointer.
+**Oversized** requests (> 64 KiB) bypass the pool and fall through to direct `malloc` — not pooled, so they don't disrupt the bump cursor.
 
 ## See also
 

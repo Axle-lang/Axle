@@ -100,6 +100,8 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
             | HirStmtKind::StringFree(_)
             | HirStmtKind::MutexDestroy(_)
             | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropArray { .. }
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::Unset(_)
             | HirStmtKind::Block(_)

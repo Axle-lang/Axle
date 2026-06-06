@@ -60,14 +60,25 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             }
         }
         HirExprKind::TryUnwrapShared(inner) => {
-            // `Shared::try_unwrap(s)` does not consume `s` per se —
-            // the runtime gives ownership back on the unique branch
-            // and leaves `s` live on the shared-lives branch. The
-            // lattice tracks neither outcome precisely without a
-            // join, so the conservative walk is "read once and
-            // leave the state alone".
+            // `Shared::try_unwrap(s)` consumes `s`: the speculative
+            // `axle_refcount_decrement` IS the drop of this handle's
+            // reference. On the unique branch ownership is recovered as
+            // `own T`; on the contended branch the reference is released
+            // and `None` is returned. Either way the handle is gone, so
+            // a later read surfaces use-after-move (E0501) and
+            // drop-insertion must not emit a second scope-exit release.
             walk_expr(t, inner, state);
+            if let Some(key) = key_of(inner) {
+                state.set(key, BindingState::Consumed { at: expr.span });
+            }
         }
+        // `Shared::downgrade(s)` / `Weak::upgrade(w)` READ their operand
+        // without consuming it (the source `Shared` / `Weak` stays live);
+        // `WeakDec` is the compiler-inserted scope-exit weak drop. Recurse
+        // only — none transitions the binding state.
+        HirExprKind::Downgrade(inner)
+        | HirExprKind::UpgradeWeak(inner)
+        | HirExprKind::WeakDec(inner) => walk_expr(t, inner, state),
         // Recurse through compound shapes by visiting their children.
         HirExprKind::Field(f) => walk_expr(t, &f.receiver, state),
         HirExprKind::SafeField(f) => walk_expr(t, &f.receiver, state),

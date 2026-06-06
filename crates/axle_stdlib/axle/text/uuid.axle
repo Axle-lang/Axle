@@ -12,7 +12,7 @@
  * hex digits once dashes are removed.
  */
 
-use std::ffi::libc::cstr::strlen;   // byte length of a `string`
+use std::ffi::libc::cstr::strByteLen;   // byte length of a `string`
 use std::core::bytes::putByte;
 use std::core::ascii::{isHexDigit, toLowerAscii};
 use std::text::stringFromBytes;
@@ -23,7 +23,16 @@ use std::lang::ParseException;
 
 // ─── Generation ───────────────────────────────────────────────
 
+/**
+ * A fresh random (RFC 4122 v4) UUID in canonical 36-character dashed
+ * form, e.g. `"f81d4fae-7dec-41d0-a765-00a0c91e6bf6"`. Not for security
+ * tokens — see the module header.
+ */
 native fn uuidV4() : string;            // canonical 36-char form
+
+/**
+ * A fresh random v4 UUID as 32 hex digits with no dashes.
+ */
 native fn uuidV4Hex() : string;         // 32-char form, no dashes
 
 // ─── Validation / normalization ───────────────────────────────
@@ -31,11 +40,13 @@ native fn uuidV4Hex() : string;         // 32-char form, no dashes
 /**
  * `true` when `s` is a valid UUID: removing every `'-'` must leave
  * exactly 32 hex digits.
+ *
+ * @param s   candidate UUID string to validate
  */
 fn uuidIsValid(s : string) : boolean {
     const DASH_CHAR : i32 = 45;   // '-'
 
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
     let count : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
@@ -51,6 +62,8 @@ fn uuidIsValid(s : string) : boolean {
  * Validate `s`, then return its 32 hex digits with dashes removed and
  * any uppercase digits lowered. Raises `ParseException` when `s` is not
  * a valid UUID.
+ *
+ * @param s   UUID string to validate and canonicalise
  */
 fn uuidNormalize(s : string) : string throws ParseException {
     const DASH_CHAR : i32 = 45;   // '-'
@@ -59,7 +72,7 @@ fn uuidNormalize(s : string) : string throws ParseException {
         throw ParseException("uuidNormalize: invalid UUID");
     }
 
-    let srcLen : i64 = strlen(s);
+    let srcLen : i64 = strByteLen(s);
     // 32 hex digits fit in a 32-byte stack scratch (held as i32 cells —
     // `i8[N]` miscompiles — byte-addressed through `putByte`).
     let scratch : i32[8] = i32[8];
@@ -74,6 +87,5 @@ fn uuidNormalize(s : string) : string throws ParseException {
         }
     }
 
-    let result : string = stringFromBytes(buffer as ptr, outLen);
-    return result;
+    unsafe { return stringFromBytes(buffer as ptr, outLen); }
 }

@@ -4,7 +4,9 @@
 //! and arity only.
 
 use axle_ast::types::AxleType;
-use axle_hir::naming::{ASYNC_FUTURE_TYPE_NAME, FUTURE_TYPE_NAME, SHARED_TYPE_NAME};
+use axle_hir::naming::{
+    ASYNC_FUTURE_TYPE_NAME, FUTURE_TYPE_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME,
+};
 use axle_hir::HirType;
 
 /// Parse a SIMD vector type name (`<scalar>x<lanes>`) into its
@@ -47,7 +49,10 @@ pub(super) fn builtin_generic_wrapper<'a>(
 ) -> Option<&'a AxleType> {
     match (name, generic_args) {
         (n, [inner])
-            if n == FUTURE_TYPE_NAME || n == ASYNC_FUTURE_TYPE_NAME || n == SHARED_TYPE_NAME =>
+            if n == FUTURE_TYPE_NAME
+                || n == ASYNC_FUTURE_TYPE_NAME
+                || n == SHARED_TYPE_NAME
+                || n == WEAK_TYPE_NAME =>
         {
             Some(inner)
         }

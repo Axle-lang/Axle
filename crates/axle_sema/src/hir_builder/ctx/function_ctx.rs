@@ -50,6 +50,13 @@ pub(crate) struct FunctionCtx {
     pub(in crate::hir_builder) next_local_id: u32,
     /// Per-function `ParamId` counter.
     pub(in crate::hir_builder) next_param_id: u32,
+    /// Lexical nesting depth of `unsafe { … }` blocks in the function
+    /// currently being lowered. `> 0` means raw-pointer operations
+    /// (deref of `ptr<T>`, `i64 ↔ ptr` casts) are permitted; at `0`
+    /// they are rejected with E0707. Per-function so a nested `fn`
+    /// declared inside an `unsafe` block does not inherit the marker
+    /// — each function declares its own `unsafe` regions.
+    pub(crate) unsafe_depth: u32,
 }
 
 impl FunctionCtx {
@@ -65,6 +72,7 @@ impl FunctionCtx {
             null_scope: NullScope::new(),
             next_local_id: 0,
             next_param_id: 0,
+            unsafe_depth: 0,
         }
     }
 

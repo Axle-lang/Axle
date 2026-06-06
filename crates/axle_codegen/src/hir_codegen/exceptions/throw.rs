@@ -113,6 +113,7 @@ fn stdlib_exception_name<'ctx, 'hir>(
         HirType::User(id) => *id,
         HirType::HeapOwned(inner)
         | HirType::HeapShared(inner)
+        | HirType::HeapWeak(inner)
         | HirType::Borrow(inner)
         | HirType::ArenaRef(inner, _)
         | HirType::Nullable(inner) => return stdlib_exception_name(cg, inner),

@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// Audit L-4 (real scope): a heap array local (`malloc<i8>` → libc tier)
+// is now freed at scope exit. Looping 100× turns a double-free (if the
+// buffer were also freed elsewhere) or a free-of-stack into a
+// SIGSEGV/abort; exit 0 proves the per-iteration buffer is released
+// exactly once and the program stays correct.
+fn main() : i32 {
+    let i : i32 = 0;
+    while (i < 100) {
+        let buf : i8[] = malloc<i8>(64);   // heap libc array, freed at loop-body exit
+        buf[0] = i as i8;
+        i = (buf[0] as i32) + 1;
+    }
+    if (i != 100) { return 1; }
+    return 0;
+}

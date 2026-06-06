@@ -17,6 +17,8 @@
 
 /**
  * `true` when `c` is a 7-bit ASCII codepoint (0..=127).
+ *
+ * @param c   codepoint to classify; values ≥ 128 yield `false`
  */
 fn isAscii(c : i32) : boolean {
     const ASCII_MIN : i32 = 0;     // first ASCII codepoint
@@ -27,6 +29,8 @@ fn isAscii(c : i32) : boolean {
 
 /**
  * `true` when `c` is an uppercase ASCII letter 'A'..='Z'.
+ *
+ * @param c   codepoint to test against the 65..=90 ('A'..'Z') range
  */
 fn isUpper(c : i32) : boolean {
     const UPPER_A : i32 = 65;   // 'A'
@@ -37,6 +41,8 @@ fn isUpper(c : i32) : boolean {
 
 /**
  * `true` when `c` is a lowercase ASCII letter 'a'..='z'.
+ *
+ * @param c   codepoint to test against the 97..=122 ('a'..'z') range
  */
 fn isLower(c : i32) : boolean {
     const LOWER_A : i32 = 97;    // 'a'
@@ -47,6 +53,8 @@ fn isLower(c : i32) : boolean {
 
 /**
  * `true` when `c` is an ASCII letter (either case).
+ *
+ * @param c   codepoint to test; passes if upper- or lower-case ASCII
  */
 fn isAlpha(c : i32) : boolean {
     return isUpper(c) || isLower(c);
@@ -54,6 +62,8 @@ fn isAlpha(c : i32) : boolean {
 
 /**
  * `true` when `c` is an ASCII decimal digit '0'..='9'.
+ *
+ * @param c   codepoint to test against the 48..=57 ('0'..'9') range
  */
 fn isDigit(c : i32) : boolean {
     const ZERO_DIGIT : i32 = 48;   // '0'
@@ -64,6 +74,8 @@ fn isDigit(c : i32) : boolean {
 
 /**
  * `true` when `c` is an ASCII letter or decimal digit.
+ *
+ * @param c   codepoint to test; passes if alphabetic or a digit
  */
 fn isAlphanumeric(c : i32) : boolean {
     return isAlpha(c) || isDigit(c);
@@ -71,6 +83,8 @@ fn isAlphanumeric(c : i32) : boolean {
 
 /**
  * `true` when `c` is a hex digit 0-9, 'a'-'f' or 'A'-'F'.
+ *
+ * @param c   codepoint to test against the decimal and 'a'..'f'/'A'..'F' ranges
  */
 fn isHexDigit(c : i32) : boolean {
     const UPPER_A : i32 = 65;    // 'A'
@@ -86,6 +100,8 @@ fn isHexDigit(c : i32) : boolean {
 
 /**
  * space, \t, \n, \v, \f, \r — the C `isspace` set.
+ *
+ * @param c   codepoint to test against the six whitespace codes (9..13, 32)
  */
 fn isWhitespace(c : i32) : boolean {
     const SPACE : i32 = 32;             // ' '
@@ -106,6 +122,8 @@ fn isWhitespace(c : i32) : boolean {
 
 /**
  * Control : 0..0x1f or 0x7f.
+ *
+ * @param c   codepoint to test against the C0 controls (0..31) and DEL (127)
  */
 fn isControl(c : i32) : boolean {
     const CONTROL_MIN : i32 = 0;    // first control code
@@ -119,6 +137,8 @@ fn isControl(c : i32) : boolean {
 
 /**
  * Printable : 0x20..=0x7e.
+ *
+ * @param c   codepoint to test against the printable range (space..'~', 32..126)
  */
 fn isPrintable(c : i32) : boolean {
     const SPACE : i32 = 32;       // ' ' (0x20) — first printable
@@ -130,6 +150,8 @@ fn isPrintable(c : i32) : boolean {
 /**
  * Punctuation : printable ASCII minus alphanumeric and space —
  * i.e. !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~
+ *
+ * @param c   codepoint to test; passes if printable but not space or alphanumeric
  */
 fn isPunctuation(c : i32) : boolean {
     const SPACE : i32 = 32;   // ' '
@@ -148,6 +170,8 @@ fn isPunctuation(c : i32) : boolean {
  *
  * The 'a'..'z' and 'A'..'Z' rows are 0x20 apart, so the case bit is
  * bit 5 (0x20): clearing it folds to upper, setting it folds to lower.
+ *
+ * @param c   codepoint to fold; only 'a'..'z' is shifted, all else passes through
  */
 fn toUpperAscii(c : i32) : i32 {
     const CASE_BIT : i32 = 32;   // 0x20 — ASCII case-fold bit (bit 5)
@@ -160,6 +184,8 @@ fn toUpperAscii(c : i32) : i32 {
 
 /**
  * Lowercase a single ASCII letter; non-ASCII passes through unchanged.
+ *
+ * @param c   codepoint to fold; only 'A'..'Z' is shifted, all else passes through
  */
 fn toLowerAscii(c : i32) : i32 {
     const CASE_BIT : i32 = 32;   // 0x20 — ASCII case-fold bit (bit 5)
@@ -175,6 +201,8 @@ fn toLowerAscii(c : i32) : i32 {
 /**
  * Nibble value 0..15 for a hex-digit character (upper- or lower-case),
  * or -1 if `c` is not a hex digit.
+ *
+ * @param c   hex-digit codepoint to decode; non-hex inputs yield -1
  */
 fn hexVal(c : i32) : i32 {
     const ZERO_DIGIT : i32 = 48;        // '0'
@@ -193,6 +221,8 @@ fn hexVal(c : i32) : i32 {
 
 /**
  * Lowercase hex digit (ASCII) for a nibble value 0..15.
+ *
+ * @param nibble   4-bit value 0..15 to render as '0'..'9'/'a'..'f'
  */
 fn hexLower(nibble : i32) : i32 {
     const ZERO_DIGIT : i32 = 48;        // '0'
@@ -205,6 +235,8 @@ fn hexLower(nibble : i32) : i32 {
 
 /**
  * Uppercase hex digit (ASCII) for a nibble value 0..15.
+ *
+ * @param nibble   4-bit value 0..15 to render as '0'..'9'/'A'..'F'
  */
 fn hexUpper(nibble : i32) : i32 {
     const ZERO_DIGIT : i32 = 48;        // '0'

@@ -1,0 +1,96 @@
+# Doc comments — `/** … */` recovery pipeline
+
+The lexer **drops** `/** … */` doc blocks: they are treated as ordinary
+block comments and never reach the token stream (only `///` runs survive,
+as `axle_lexer::Token::DocComment`). So any consumer that wants to
+surface documentation — the LSP on hover / completion, the API-reference
+generator — must **re-read the raw source** and recover the blocks. One
+shared primitive does the recovery; two consumers bind the blocks to
+declarations on each side of the compile boundary (user code vs shipped
+stdlib).
+
+## The shared primitive — `axle_lexer::doc_scan`
+
+`scan_doc_blocks(source) -> Vec<DocBlock>` is a light scanner that tracks
+string / char / line-comment state (so a `/*` inside a `"…"` or after
+`//` is not mistaken for a block) and returns every `/** … */` block in
+source order:
+
+```rust
+pub struct DocBlock {
+    pub start: usize,   // byte offset of the opening `/`
+    pub end: usize,     // byte offset just past the closing `*/`
+    pub lines: Vec<String>,  // framing-stripped lines (leading ` * ` removed)
+}
+```
+
+Plain `/* */`, the empty `/**/`, and prose-less blocks are dropped. The
+`lines` are ready to feed a `@param` / `@return` / `@throws` tag parser.
+**Binding rule** (shared by both consumers): a block attaches to the
+declaration that immediately follows it when the gap between them holds
+only whitespace, annotations (`@link_name(…)`), and modifier keywords —
+a `{`, `}`, `;`, or another `*/` means the block belongs to something
+else.
+
+## Consumer 1 — the open document (user code), live
+
+`axle_lsp::doc_comments::DocComments` scans the open document source and,
+per request, binds a block to the hovered / completed declaration by byte
+adjacency:
+
+- `DocComments::scan(source)` → all blocks.
+- `markdown_for(source, decl_start)` → Markdown for the declaration
+  starting at byte `decl_start` (a `HirFunction` / field / type span),
+  or `None`. `lines_for` picks the closest preceding block whose gap
+  `gap_attaches`.
+
+`hover.rs` calls `markdown_for(source, span.start())` and appends the
+result after a `---` separator below the type signature; `completion.rs`
+attaches it as the item's `documentation`. No sema involvement — it is a
+pure source re-scan keyed by the HIR span sema already produced.
+
+## Consumer 2 — the shipped stdlib, build-time
+
+The stdlib is compiled to a metadata blob; doc comments would be lost
+the same way. `axle_stdlib`'s `build_modules/doc_index.rs` recovers them
+at **build time**: it re-reads each module's `.axle` source, runs
+`scan_doc_blocks` + `tokenize` to track class bodies, and binds each
+block to its declaration — keying a method's doc by `(class, method)`.
+The first block in a file is the module header and is not bound. The raw
+doc text (description + `@tag` lines, `\n`-joined) is stored on the
+metadata exports:
+
+| `StdlibMetadata` export | Doc field(s) | Schema |
+|---|---|---|
+| `HirFunctionExport` | `doc: Option<String>` | v4 |
+| `HirTypeExport` | `doc: Option<String>` | v4 |
+| `HirClassExport` | `doc: Option<String>` + `method_docs: Vec<Option<String>>` (index-aligned with `methods`) | v4 |
+
+`method_docs` is keyed by position, so a method's doc lives at the same
+index as its name in `methods`. The `doc` fields are `#[serde(default)]`
+(`None` / empty when absent), and adding them bumped
+`CURRENT_SCHEMA_VERSION` 3 → 4.
+
+At LSP request time, `doc_comments::render_doc_text(raw)` turns the
+stored raw text back into hover / completion Markdown — the same renderer
+`DocComments` uses for live source, so stdlib and user docs render
+identically.
+
+## Gotcha — method export naming
+
+A function export name is bare (`println`) for a free function but
+mangled `Class.method` for a method; `ModuleDocs::for_function` splits on
+the first `.` to route the lookup to `by_method` vs `by_name`. A consumer
+that forgets the mangling will silently find no doc for methods.
+
+## See also
+
+- [`capabilities.md`](capabilities.md) — `textDocument/hover` surfaces
+  the doc comment after a `---` separator
+- [`completion.md`](completion.md) — completion items carry the rendered
+  doc as `documentation`
+- `crates/axle_lexer/src/doc_scan.rs` — the shared recovery primitive
+- `crates/axle_stdlib/build_modules/doc_index.rs` — build-time stdlib
+  binding
+- `crates/axle_doc/README.md` — the standalone API-reference generator,
+  the other `scan_doc_blocks` consumer (renders HTML apidoc)

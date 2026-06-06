@@ -39,6 +39,16 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
             HirStmt::new(HirStmtKind::Block(hb), stmt.span)
         }
 
+        // `unsafe { … }` lowers to an ordinary block — the marker's
+        // only effect is sema-side: while its body is lowered the
+        // `unsafe` depth is raised so the raw-pointer gates accept
+        // `ptr<T>` deref / `i64 ↔ ptr` casts. Codegen never sees the
+        // distinction (CONV-001: sema decides, codegen reads).
+        StatementKind::Unsafe(b) => {
+            let hb = ctx.with_unsafe(|ctx| block::convert(ctx, b));
+            HirStmt::new(HirStmtKind::Block(hb), stmt.span)
+        }
+
         StatementKind::If {
             condition,
             then_block,

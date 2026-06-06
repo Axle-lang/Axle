@@ -40,10 +40,12 @@ Survives the whole sema run.
 | `current_locals: Vec<HirLocal>` | locals introduced by the function being converted; drained into the resulting `HirFunction` at the end of assembly |
 | `current_class: Option<TypeId>` | `Some(_)` while lowering a method/ctor/dtor body |
 | `current_self_param: Option<ParamId>` | `ParamId` of the implicit `self` |
+| `current_ctor_class: Option<TypeId>` | `Some(_)` only while lowering a **constructor** body; lets `lvalue::convert` permit `readonly`-field writes on `this` in the ctor and reject them everywhere else |
 | `bounds_scope: BoundsScope` | compile-time integer-range table |
 | `null_scope: NullScope` | null-narrowing table |
 | `next_local_id: u32` | per-function `LocalId` counter |
 | `next_param_id: u32` | per-function `ParamId` counter |
+| `unsafe_depth: u32` | lexical nesting depth of `unsafe { … }` blocks; `> 0` permits raw-pointer ops (deref of `ptr<T>`, `i64 ↔ ptr` casts), else they are rejected with **E0707**. Per-function so a nested `fn` does not inherit the marker |
 
 ## Nested-function lowering: snapshot / restore
 
@@ -73,6 +75,10 @@ structurally.
   run `f`, pop all three in reverse order. The single push/pop point for
   every nested-scope lowering site (block, if, while, for-loop,
   try-resources, lambda, match-arm, catch).
+- `with_unsafe(f)` — raise `unsafe_depth` around `f`, restore on exit.
+  Wrapped around an `unsafe { … }` block's body lowering so the
+  raw-pointer gates (`in_unsafe()`) accept `ptr<T>` deref / `i64 ↔ ptr`
+  casts inside it.
 
 ## See also
 

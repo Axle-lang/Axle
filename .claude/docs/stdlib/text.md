@@ -23,6 +23,8 @@
 | `parseI32` / `parseI64` / `parseF64` / `parseBool` | `(string) : i32`/`i64`/`f64`/`boolean` | `ParseException` |
 | `i32ToString` / `i64ToString` / `f64ToString` / `boolToString` | `(T) : string` | — |
 
+The module also exposes two safe FFI bridges its own string builders use to materialise a `string` from a scratch byte buffer — `bytesToString(buf : i8[], len : i64) : string` and `bufferAddr(buf : i8[]) : i64` — which confine the single `array → ptr` decay to the native `stringFromBytes` inside an `unsafe` block (so call sites carry no raw `ptr` cast).
+
 ### `class StringBuilder`
 
 Mutable buffer (handle → `Mutex<String>`). Mutators return `this`.

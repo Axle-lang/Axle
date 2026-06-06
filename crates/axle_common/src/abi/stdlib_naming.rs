@@ -5,7 +5,7 @@
 //!
 //! Suffix appended to the camelCase class name to form the
 //! factory function name exposed by the compiled stdlib.
-//! Example: `AtomicInteger` → `atomicIntegerNew`.
+//! Example: `AtomicI32` → `atomicI32New`.
 
 pub const FACTORY_SUFFIX: &str = "New";
 
@@ -27,7 +27,7 @@ pub const CTOR_METHOD_SUFFIX: &str = "_new";
 ///
 /// ```
 /// use axle_common::abi::stdlib_naming::factory_name_for;
-/// assert_eq!(factory_name_for("AtomicInteger"), "atomicIntegerNew");
+/// assert_eq!(factory_name_for("AtomicI32"), "atomicI32New");
 /// assert_eq!(factory_name_for("File"), "fileNew");
 /// ```
 pub fn factory_name_for(class_name: &str) -> String {
@@ -47,7 +47,7 @@ mod tests {
 
     #[test]
     fn factory_lowercases_first_char() {
-        assert_eq!(factory_name_for("AtomicInteger"), "atomicIntegerNew");
+        assert_eq!(factory_name_for("AtomicI32"), "atomicI32New");
         assert_eq!(factory_name_for("File"), "fileNew");
         assert_eq!(factory_name_for("UnboundedChannel"), "unboundedChannelNew");
     }

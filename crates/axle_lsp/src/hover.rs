@@ -10,9 +10,14 @@
 
 use crate::analysis::Analysis;
 use crate::conversions::position_to_offset;
+use crate::doc_comments::DocComments;
 use crate::document::Document;
+use axle_diagnostics::{SourceId, Span};
 use axle_hir::ids::TypeId;
-use axle_hir::{walk_hir_program, HirExpr, HirExprKind, HirNodeId, HirType, HirVisit};
+use axle_hir::{
+    walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirType,
+    HirTypeDef, HirVisit,
+};
 use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 
 /// Compute the hover payload for `position` in `doc`.
@@ -24,19 +29,137 @@ pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
         .span_index
         .smallest_enclosing(report.source_id, offset)?;
     let expr = find_expr(&analysis.hir, node)?;
-    Some(render_hover(&expr, analysis))
+    // Documentation for the declaration the cursor's expression refers
+    // to: a user declaration in this document (recovered from the cached
+    // source scan), or a stdlib symbol (carried in the embedded metadata).
+    let (source, comments) = doc.doc_comments();
+    let doc_md = user_doc(&expr, &analysis.hir, report.source_id, source, comments)
+        .or_else(|| stdlib_doc(&expr, &analysis.hir));
+    Some(render_hover(&expr, analysis, doc_md))
 }
 
-fn render_hover(expr: &HirExpr, analysis: &Analysis) -> Hover {
+fn render_hover(expr: &HirExpr, analysis: &Analysis, doc_md: Option<String>) -> Hover {
     let ty_str = format_type(&expr.ty, &analysis.hir);
     let kind_str = describe_kind(&expr.kind, &analysis.hir);
-    let value = format!("```axle\n{}\n```\n\n**{}**", ty_str, kind_str);
+    let mut value = format!("```axle\n{}\n```\n\n**{}**", ty_str, kind_str);
+    if let Some(md) = doc_md {
+        value.push_str("\n\n---\n\n");
+        value.push_str(&md);
+    }
     Hover {
         contents: HoverContents::Markup(MarkupContent {
             kind: MarkupKind::Markdown,
             value,
         }),
         range: None,
+    }
+}
+
+/// Markdown documentation for a *user* declaration referenced by
+/// `expr` and defined in this document (`source_id`), recovered from
+/// the document source.
+fn user_doc(
+    expr: &HirExpr,
+    hir: &HirProgram,
+    source_id: SourceId,
+    source: &str,
+    comments: &DocComments,
+) -> Option<String> {
+    let span: Span = match &expr.kind {
+        HirExprKind::Call(call) => match &call.target {
+            HirCallTarget::Function(id) => hir.functions.get(id.0 as usize)?.span,
+            HirCallTarget::Method { class, method } => hir.resolve_method(*class, *method)?.span,
+            HirCallTarget::Constructor(ty) => hir.type_def_span(*ty)?,
+            _ => return None,
+        },
+        HirExprKind::StructInit(init) => hir.type_def_span(init.ty)?,
+        HirExprKind::Field(field) => field_span(hir, field.origin, field.index)?,
+        _ => return None,
+    };
+    if span.source() != source_id {
+        return None;
+    }
+    comments.markdown_for(source, span.start())
+}
+
+/// Markdown documentation for a *stdlib* symbol referenced by `expr`,
+/// read from the embedded metadata (doc text recovered at stdlib build
+/// time). Covers calls to stdlib functions / methods, `new` of a
+/// stdlib class, and stdlib struct literals.
+fn stdlib_doc(expr: &HirExpr, hir: &HirProgram) -> Option<String> {
+    let raw = match &expr.kind {
+        HirExprKind::Call(call) => match &call.target {
+            HirCallTarget::Function(id) => {
+                stdlib_function_doc(&hir.functions.get(id.0 as usize)?.name)?
+            }
+            HirCallTarget::Method { class, method } => {
+                let name = &hir.resolve_method(*class, *method)?.name;
+                stdlib_method_doc(&type_name_of(*class, hir)?, name)?
+            }
+            HirCallTarget::Constructor(ty) => stdlib_class_doc(&type_name_of(*ty, hir)?)?,
+            _ => return None,
+        },
+        HirExprKind::StructInit(init) => stdlib_class_doc(&type_name_of(init.ty, hir)?)?,
+        _ => return None,
+    };
+    Some(crate::doc_comments::render_doc_text(&raw))
+}
+
+/// Raw doc text of a stdlib free function. The user-compilation HIR
+/// names a stdlib function by its FFI symbol (mangled or `@link_name`),
+/// so an export matches when its name, its `link_name`, or its mangled
+/// symbol equals `hir_name`.
+fn stdlib_function_doc(hir_name: &str) -> Option<String> {
+    use axle_common::abi::stdlib_symbol::mangle;
+    for module in &crate::stdlib::stdlib().modules {
+        for f in &module.hir.functions {
+            let matches = f.name == hir_name
+                || f.link_name.as_deref() == Some(hir_name)
+                || mangle(&module.path, &f.name) == hir_name;
+            if matches && f.doc.is_some() {
+                return f.doc.clone();
+            }
+        }
+    }
+    None
+}
+
+/// Raw doc text of a stdlib method, resolved through the class export.
+/// `hir_name` is the method's mangled FFI symbol
+/// (`__axle_stdlib_collections_HashMap_i32_i32_put`); the bare method
+/// name is its trailing segment, matched against the class's method
+/// table (so generic mono-dimension suffixes don't get in the way).
+fn stdlib_method_doc(class_name: &str, hir_name: &str) -> Option<String> {
+    let (_, class) = crate::stdlib::stdlib().find_class_any_module(class_name)?;
+    class
+        .methods
+        .iter()
+        .zip(&class.method_docs)
+        .find(|(method, _)| hir_name.ends_with(&format!("_{method}")) || *method == hir_name)
+        .and_then(|(_, doc)| doc.clone())
+}
+
+/// Raw doc text of the stdlib class export named `name`.
+fn stdlib_class_doc(name: &str) -> Option<String> {
+    crate::stdlib::stdlib()
+        .find_class_any_module(name)
+        .and_then(|(_, class)| class.doc.clone())
+}
+
+/// Simple name of a user/stdlib type.
+fn type_name_of(id: TypeId, hir: &HirProgram) -> Option<String> {
+    let name = user_type_name(id, hir);
+    (!name.starts_with("<type")).then_some(name)
+}
+
+/// Declaration span of field `index` on type `origin`.
+fn field_span(hir: &HirProgram, origin: TypeId, index: u32) -> Option<Span> {
+    let (_, def) = hir.types.get(origin.0 as usize)?;
+    match def {
+        HirTypeDef::Class { fields, .. } | HirTypeDef::Struct { fields, .. } => {
+            fields.get(index as usize).map(|f| f.span)
+        }
+        _ => None,
     }
 }
 
@@ -87,6 +210,7 @@ pub fn format_type(ty: &HirType, hir: &axle_hir::HirProgram) -> String {
         // inner so the spelling matches the source.
         HeapOwned(inner) => format_type(inner, hir),
         HeapShared(inner) => format!("Shared<{}>", format_type(inner, hir)),
+        HeapWeak(inner) => format!("Weak<{}>", format_type(inner, hir)),
         Borrow(inner) => format!("&{}", format_type(inner, hir)),
         Array { elem, size } => match size {
             axle_hir::ty::ArraySize::Static(n) => format!("[{}; {}]", format_type(elem, hir), n),
@@ -183,6 +307,9 @@ fn describe_kind(kind: &HirExprKind, hir: &axle_hir::HirProgram) -> String {
         RefcountDec { .. } => "refcount decrement (compiler-inserted)".into(),
         ShareOwned(_) => "Shared::wrap(own) — own → Shared transition".into(),
         TryUnwrapShared(_) => "Shared::try_unwrap → Nullable<own>".into(),
+        Downgrade(_) => "Shared::downgrade → Weak".into(),
+        UpgradeWeak(_) => "Weak::upgrade → Nullable<Shared>".into(),
+        WeakDec(_) => "weak decrement (compiler-inserted)".into(),
         Cast(_) => "cast".into(),
         TypeCheck(_) => "runtime type check".into(),
         Spawn(_) => "spawn".into(),

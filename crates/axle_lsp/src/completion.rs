@@ -19,19 +19,86 @@
 //! - [`CompletionContext::BareIdent`]  → keywords + scope symbols
 //! - [`CompletionContext::InString`] / `InComment` → no completion
 
+use crate::analysis::Analysis;
 use crate::conversions::position_to_offset;
 use crate::document::Document;
 use crate::stdlib::stdlib;
+use axle_diagnostics::SourceId;
 use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef};
-use axle_hir::{naming, HirExpr, HirProgram, HirType, HirTypeDef, HirVisit, TypeId};
+use axle_hir::{naming, HirExpr, HirFunction, HirProgram, HirType, HirTypeDef, HirVisit, TypeId};
 use ropey::Rope;
-use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind, InsertTextFormat, Position};
+use std::collections::HashSet;
+use tower_lsp::lsp_types::{
+    CompletionItem, CompletionItemKind, Documentation, InsertTextFormat, MarkupContent, MarkupKind,
+    Position,
+};
+
+/// Turn raw stdlib doc text into a Markdown completion `documentation`
+/// payload, or `None` when the export carries no doc.
+fn doc_markup(raw: &Option<String>) -> Option<Documentation> {
+    raw.as_ref().map(|text| {
+        Documentation::MarkupContent(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value: crate::doc_comments::render_doc_text(text),
+        })
+    })
+}
+
+/// Completion-list ordering. `sort_text` is compared lexically by the
+/// client, so a single leading digit groups items: in-scope bindings
+/// rank above user declarations, then keywords / snippets, then the
+/// stdlib surface. Within a group the label breaks ties.
+mod rank {
+    pub(super) const LOCAL: u8 = 1;
+    pub(super) const USER: u8 = 2;
+    pub(super) const SNIPPET: u8 = 4;
+    pub(super) const KEYWORD: u8 = 5;
+    pub(super) const STDLIB: u8 = 7;
+}
+
+/// Stamp `sort_text` so `item` lands in ordering group `rank`.
+fn ranked(mut item: CompletionItem, rank: u8) -> CompletionItem {
+    item.sort_text = Some(format!("{rank}_{}", item.label));
+    item
+}
+
+/// The analysis to read symbol *names* from: the current one, or the
+/// last successful one when the file is mid-edit and doesn't compile.
+/// Names stay valid across a broken edit even though byte offsets
+/// don't — enough for completion labels.
+fn names_analysis(doc: &Document) -> Option<&Analysis> {
+    doc.report
+        .as_ref()
+        .and_then(|r| r.analysis.as_ref())
+        .or(doc.last_good_analysis.as_ref())
+}
+
+/// The analysis whose byte offsets match the current rope, with its
+/// source id. Required for any offset-sensitive query (scope of
+/// locals, receiver resolution); `None` while the file doesn't compile.
+fn current_analysis(doc: &Document) -> Option<(&Analysis, SourceId)> {
+    let report = doc.report.as_ref()?;
+    let analysis = report.analysis.as_ref()?;
+    Some((analysis, report.source_id))
+}
+
+/// Drop duplicate labels, keeping the first (highest-ranked) of each.
+/// The stdlib prelude lists the same name from several modules and a
+/// user symbol may shadow a stdlib one — show each label once.
+fn dedup_by_label(items: Vec<CompletionItem>) -> Vec<CompletionItem> {
+    let mut seen = HashSet::new();
+    items
+        .into_iter()
+        .filter(|i| seen.insert((i.label.clone(), format!("{:?}", i.kind))))
+        .collect()
+}
 
 // ─────────────────────────────────────────────────────────────────
 // Public entry point
 // ─────────────────────────────────────────────────────────────────
 
 pub fn items(doc: &Document, pos: Position) -> Vec<CompletionItem> {
+    let offset = position_to_offset(&doc.rope, pos);
     let ctx = detect_context(&doc.rope, pos);
     match ctx {
         CompletionContext::InString | CompletionContext::InComment => Vec::new(),
@@ -40,7 +107,7 @@ pub fn items(doc: &Document, pos: Position) -> Vec<CompletionItem> {
         CompletionContext::InImport { segments } => import_items(&segments),
         CompletionContext::AfterColon => type_position_items(doc),
         CompletionContext::AfterNew => new_position_items(doc),
-        CompletionContext::BareIdent { prefix } => bare_items(doc, &prefix),
+        CompletionContext::BareIdent { prefix } => bare_items(doc, &prefix, offset),
     }
 }
 
@@ -459,64 +526,130 @@ fn scoped_items(doc: &Document, namespace_text: &str) -> Vec<CompletionItem> {
     out
 }
 
+/// Completion inside a `use a::b::|` path. The stdlib metadata keys
+/// modules by `/`-separated paths (`"std/collections/hashmap"`); the
+/// source surface uses `::`. We propose two things under the typed
+/// prefix:
+///   1. the importable symbols reachable there — classes / interfaces /
+///      types / free functions — which resolve by bare name under the
+///      prefix, so `use std::collections::|` offers `HashMap` even
+///      though it lives in the `hashmap` submodule;
+///   2. the next path segment of each descendant module, so the user
+///      can keep drilling (`use std::collections::|` → `hashmap`).
+///
+/// The editor fuzzy-filters both lists as the user types more.
 fn import_items(segments: &[String]) -> Vec<CompletionItem> {
-    // The stdlib metadata uses `/` as path separator
-    // (`"std/io"`) but the source surface uses `::`
-    // (`use std::io::…`). Convert here.
-    let prefix_path: String = segments.join("/");
-    let mut seen_modules = std::collections::HashSet::new();
+    let prefix = segments.join("/");
+    // Symbols are proposed once the prefix names a real namespace
+    // (`std::collections`), not at the bare `use std::|` root where the
+    // whole library would flood in — there, only module segments show.
+    let want_symbols = segments.len() >= 2;
     let mut out = Vec::new();
+    let mut seen_seg = HashSet::new();
+    let mut seen_sym = HashSet::new();
 
     for module in &stdlib().modules {
-        // Exact module match → list its exports as leaves.
-        if module.path == prefix_path {
-            for f in &module.hir.functions {
-                // Skip non-public functions if we can tell.
-                out.push(CompletionItem {
-                    label: f.name.clone(),
-                    kind: Some(CompletionItemKind::FUNCTION),
-                    detail: Some(describe_export_signature(f)),
-                    ..Default::default()
-                });
-            }
-            for t in &module.hir.types {
-                out.push(CompletionItem {
-                    label: t.name.clone(),
-                    kind: Some(CompletionItemKind::STRUCT),
-                    detail: Some(format!("stdlib {}", module.path.replace('/', "::"))),
-                    ..Default::default()
-                });
-            }
-            for c in &module.hir.classes {
-                out.push(CompletionItem {
-                    label: c.name.clone(),
-                    kind: Some(CompletionItemKind::CLASS),
-                    detail: Some(format!("stdlib {}", module.path.replace('/', "::"))),
-                    ..Default::default()
-                });
-            }
+        let under_prefix = prefix.is_empty()
+            || module.path == prefix
+            || module.path.starts_with(&format!("{prefix}/"));
+        if !under_prefix {
             continue;
         }
-        // Child match → propose the next segment as a sub-module.
-        let parent = if prefix_path.is_empty() {
+
+        if want_symbols {
+            append_import_symbols(&mut out, module, &mut seen_sym);
+        }
+
+        // Next path segment of this descendant module → drill-down.
+        let parent = if prefix.is_empty() {
             String::new()
         } else {
-            format!("{}/", prefix_path)
+            format!("{prefix}/")
         };
         if module.path.starts_with(&parent) && module.path.len() > parent.len() {
-            let tail = &module.path[parent.len()..];
-            let next = tail.split('/').next().unwrap_or("");
-            if !next.is_empty() && seen_modules.insert(next.to_string()) {
-                out.push(CompletionItem {
-                    label: next.to_string(),
-                    kind: Some(CompletionItemKind::MODULE),
-                    detail: Some(format!("module {}", parent.replace('/', "::") + next)),
-                    ..Default::default()
-                });
+            let next = module.path[parent.len()..].split('/').next().unwrap_or("");
+            if !next.is_empty() && seen_seg.insert(next.to_string()) {
+                out.push(ranked(
+                    CompletionItem {
+                        label: next.to_string(),
+                        kind: Some(CompletionItemKind::MODULE),
+                        detail: Some(format!("module {}{}", parent.replace('/', "::"), next)),
+                        ..Default::default()
+                    },
+                    rank::USER,
+                ));
             }
         }
     }
     out
+}
+
+/// Append a module's importable surface (free fns, classes, types,
+/// interfaces), deduped by `(kind, name)`, with signature detail + docs.
+fn append_import_symbols(
+    out: &mut Vec<CompletionItem>,
+    module: &axle_hir::stdlib_metadata::StdlibModule,
+    seen: &mut HashSet<(u8, String)>,
+) {
+    let path = module.path.replace('/', "::");
+    for f in &module.hir.functions {
+        if f.name.contains(naming::LLVM_SEP) || f.name.starts_with("__") {
+            continue;
+        }
+        if seen.insert((0, f.name.clone())) {
+            out.push(ranked(
+                CompletionItem {
+                    label: f.name.clone(),
+                    kind: Some(CompletionItemKind::FUNCTION),
+                    detail: Some(describe_export_signature(f)),
+                    documentation: doc_markup(&f.doc),
+                    ..Default::default()
+                },
+                rank::STDLIB,
+            ));
+        }
+    }
+    for c in &module.hir.classes {
+        if seen.insert((1, c.name.clone())) {
+            out.push(ranked(
+                CompletionItem {
+                    label: c.name.clone(),
+                    kind: Some(CompletionItemKind::CLASS),
+                    detail: Some(format!("class · {path}")),
+                    documentation: doc_markup(&c.doc),
+                    ..Default::default()
+                },
+                rank::STDLIB,
+            ));
+        }
+    }
+    for i in &module.hir.interfaces {
+        if seen.insert((2, i.name.clone())) {
+            out.push(ranked(
+                CompletionItem {
+                    label: i.name.clone(),
+                    kind: Some(CompletionItemKind::INTERFACE),
+                    detail: Some(format!("interface · {path}")),
+                    ..Default::default()
+                },
+                rank::STDLIB,
+            ));
+        }
+    }
+    for t in &module.hir.types {
+        if seen.insert((3, t.name.clone())) {
+            out.push(ranked(
+                CompletionItem {
+                    label: t.name.clone(),
+                    kind: Some(CompletionItemKind::STRUCT),
+                    detail: Some(format!("type · {path}")),
+                    documentation: doc_markup(&t.doc),
+                    ..Default::default()
+                },
+                rank::STDLIB,
+            ));
+        }
+    }
 }
 
 fn describe_export_signature(f: &HirFunctionExport) -> String {
@@ -531,24 +664,20 @@ fn describe_export_signature(f: &HirFunctionExport) -> String {
 
 fn type_position_items(doc: &Document) -> Vec<CompletionItem> {
     let mut out = primitive_type_items();
-    if let Some(report) = &doc.report {
-        if let Some(analysis) = &report.analysis {
-            for (_, def) in &analysis.hir.types {
-                let (label, kind) = match def {
-                    HirTypeDef::Class { name, .. } => (name.clone(), CompletionItemKind::CLASS),
-                    HirTypeDef::Struct { name, .. } => (name.clone(), CompletionItemKind::STRUCT),
-                    HirTypeDef::Interface { name, .. } => {
-                        (name.clone(), CompletionItemKind::INTERFACE)
-                    }
-                    HirTypeDef::Enum { name, .. } => (name.clone(), CompletionItemKind::ENUM),
-                    HirTypeDef::Alias { name, .. } => (name.clone(), CompletionItemKind::CLASS),
-                };
-                out.push(CompletionItem {
-                    label,
-                    kind: Some(kind),
-                    ..Default::default()
-                });
-            }
+    if let Some(analysis) = names_analysis(doc) {
+        for (_, def) in &analysis.hir.types {
+            let (label, kind) = match def {
+                HirTypeDef::Class { name, .. } => (name.clone(), CompletionItemKind::CLASS),
+                HirTypeDef::Struct { name, .. } => (name.clone(), CompletionItemKind::STRUCT),
+                HirTypeDef::Interface { name, .. } => (name.clone(), CompletionItemKind::INTERFACE),
+                HirTypeDef::Enum { name, .. } => (name.clone(), CompletionItemKind::ENUM),
+                HirTypeDef::Alias { name, .. } => (name.clone(), CompletionItemKind::CLASS),
+            };
+            out.push(CompletionItem {
+                label,
+                kind: Some(kind),
+                ..Default::default()
+            });
         }
     }
     // Stdlib types/classes (visible without `use` for the prelude
@@ -576,16 +705,14 @@ fn type_position_items(doc: &Document) -> Vec<CompletionItem> {
 
 fn new_position_items(doc: &Document) -> Vec<CompletionItem> {
     let mut out = Vec::new();
-    if let Some(report) = &doc.report {
-        if let Some(analysis) = &report.analysis {
-            for (_, def) in &analysis.hir.types {
-                if let HirTypeDef::Class { name, .. } = def {
-                    out.push(CompletionItem {
-                        label: name.clone(),
-                        kind: Some(CompletionItemKind::CLASS),
-                        ..Default::default()
-                    });
-                }
+    if let Some(analysis) = names_analysis(doc) {
+        for (_, def) in &analysis.hir.types {
+            if let HirTypeDef::Class { name, .. } = def {
+                out.push(CompletionItem {
+                    label: name.clone(),
+                    kind: Some(CompletionItemKind::CLASS),
+                    ..Default::default()
+                });
             }
         }
     }
@@ -602,67 +729,215 @@ fn new_position_items(doc: &Document) -> Vec<CompletionItem> {
     out
 }
 
-fn bare_items(doc: &Document, _prefix: &str) -> Vec<CompletionItem> {
+fn bare_items(doc: &Document, _prefix: &str, offset: Option<u32>) -> Vec<CompletionItem> {
     let mut out = Vec::new();
 
-    // Keywords first — editor fuzzy-filters on label.
+    // 1. In-scope locals + parameters first — the most relevant items
+    //    at any cursor. Needs current (offset-matching) analysis.
+    if let (Some((analysis, source_id)), Some(off)) = (current_analysis(doc), offset) {
+        append_scope_symbols(&mut out, &analysis.hir, source_id, off);
+    }
+
+    // 2. User-declared functions / types. Falls back to the last good
+    //    analysis so these persist while the file is mid-edit.
+    if let Some(analysis) = names_analysis(doc) {
+        append_user_symbols(&mut out, &analysis.hir);
+    }
+
+    // 3. Keywords + snippets — fuzzy-filtered by the editor on label.
     for k in KEYWORDS {
-        out.push(CompletionItem {
-            label: (*k).into(),
-            kind: Some(CompletionItemKind::KEYWORD),
-            ..Default::default()
-        });
+        out.push(ranked(
+            CompletionItem {
+                label: (*k).into(),
+                kind: Some(CompletionItemKind::KEYWORD),
+                ..Default::default()
+            },
+            rank::KEYWORD,
+        ));
     }
+    out.extend(
+        snippet_items()
+            .into_iter()
+            .map(|i| ranked(i, rank::SNIPPET)),
+    );
 
-    // Snippets.
-    out.extend(snippet_items());
+    // 4. Stdlib surface — every top-level export, lowest priority.
+    //    A class / type that isn't auto-visible and isn't already
+    //    imported carries an auto-import edit, so accepting it both
+    //    completes the name and inserts the `use`.
+    let import_ctx = ImportCtx {
+        at: crate::imports::insert_position(&doc.rope),
+        imported: crate::imports::imported_names(&doc.rope),
+    };
+    append_stdlib_prelude(&mut out, &import_ctx);
 
-    // User symbols.
-    if let Some(report) = &doc.report {
-        if let Some(analysis) = &report.analysis {
-            append_user_symbols(&mut out, &analysis.hir);
-        }
+    dedup_by_label(out)
+}
+
+/// Context for completion-driven auto-import: where a `use` line goes
+/// and what's already in scope.
+struct ImportCtx {
+    at: tower_lsp::lsp_types::Position,
+    imported: HashSet<String>,
+}
+
+/// The `additionalTextEdits` that bring `name` from `module_path` into
+/// scope, or `None` when it is prelude-auto-visible or already imported.
+fn auto_import_edit(
+    ctx: &ImportCtx,
+    module_path: &str,
+    name: &str,
+) -> Option<Vec<tower_lsp::lsp_types::TextEdit>> {
+    if ctx.imported.contains(name) || stdlib().is_prelude_auto_visible(name) {
+        return None;
     }
+    Some(vec![tower_lsp::lsp_types::TextEdit {
+        range: tower_lsp::lsp_types::Range {
+            start: ctx.at,
+            end: ctx.at,
+        },
+        new_text: crate::imports::use_line(module_path, name),
+    }])
+}
 
-    // Stdlib prelude — every top-level export. Filtering down by
-    // the user prefix is left to the editor.
+/// Append the stdlib surface (free functions, types, classes) from
+/// every module, ranked below user code. Classes and types that need
+/// an import carry an auto-import `additionalTextEdits`, with the
+/// source module shown in the detail.
+fn append_stdlib_prelude(out: &mut Vec<CompletionItem>, ctx: &ImportCtx) {
     for module in &stdlib().modules {
+        let module_path = module.path.replace('/', "::");
         for f in &module.hir.functions {
             // Skip mangled class methods (`Class.method`); they only
             // show up via `.` completion on a receiver.
             if f.name.contains(naming::LLVM_SEP) {
                 continue;
             }
-            out.push(CompletionItem {
-                label: f.name.clone(),
-                kind: Some(CompletionItemKind::FUNCTION),
-                detail: Some(format!(
-                    "{} · stdlib {}",
-                    describe_export_signature(f),
-                    module.path.replace('/', "::")
-                )),
-                ..Default::default()
-            });
+            out.push(ranked(
+                CompletionItem {
+                    label: f.name.clone(),
+                    kind: Some(CompletionItemKind::FUNCTION),
+                    detail: Some(format!(
+                        "{} · stdlib {}",
+                        describe_export_signature(f),
+                        module_path
+                    )),
+                    documentation: doc_markup(&f.doc),
+                    ..Default::default()
+                },
+                rank::STDLIB,
+            ));
         }
         for t in &module.hir.types {
-            out.push(CompletionItem {
-                label: t.name.clone(),
-                kind: Some(CompletionItemKind::STRUCT),
-                detail: Some(format!("stdlib {}", module.path.replace('/', "::"))),
-                ..Default::default()
-            });
+            let edits = auto_import_edit(ctx, &module.path, &t.name);
+            out.push(ranked(
+                CompletionItem {
+                    label: t.name.clone(),
+                    kind: Some(CompletionItemKind::STRUCT),
+                    detail: Some(stdlib_detail("type", &module_path, edits.is_some())),
+                    documentation: doc_markup(&t.doc),
+                    additional_text_edits: edits,
+                    ..Default::default()
+                },
+                rank::STDLIB,
+            ));
         }
         for c in &module.hir.classes {
-            out.push(CompletionItem {
-                label: c.name.clone(),
-                kind: Some(CompletionItemKind::CLASS),
-                detail: Some(format!("stdlib {}", module.path.replace('/', "::"))),
-                ..Default::default()
-            });
+            let edits = auto_import_edit(ctx, &module.path, &c.name);
+            out.push(ranked(
+                CompletionItem {
+                    label: c.name.clone(),
+                    kind: Some(CompletionItemKind::CLASS),
+                    detail: Some(stdlib_detail("class", &module_path, edits.is_some())),
+                    documentation: doc_markup(&c.doc),
+                    additional_text_edits: edits,
+                    ..Default::default()
+                },
+                rank::STDLIB,
+            ));
         }
     }
+}
 
-    out
+/// Detail line for a stdlib class / type completion, flagging when
+/// accepting it will also add the `use` import.
+fn stdlib_detail(kind: &str, module_path: &str, auto_import: bool) -> String {
+    if auto_import {
+        format!("{kind} · {module_path} (auto-import)")
+    } else {
+        format!("{kind} · {module_path}")
+    }
+}
+
+/// Append the parameters and the already-declared locals of the
+/// function enclosing `offset`. Locals after the cursor are omitted —
+/// they aren't in scope yet at the point of completion.
+fn append_scope_symbols(
+    out: &mut Vec<CompletionItem>,
+    hir: &HirProgram,
+    source_id: SourceId,
+    offset: u32,
+) {
+    let Some(func) = enclosing_function(hir, source_id, offset) else {
+        return;
+    };
+    for p in &func.params {
+        if p.name == naming::SELF_PARAM_NAME {
+            continue;
+        }
+        out.push(ranked(
+            CompletionItem {
+                label: p.name.clone(),
+                kind: Some(CompletionItemKind::VARIABLE),
+                detail: Some(format!(
+                    "parameter : {}",
+                    crate::hover::format_type(&p.ty, hir)
+                )),
+                ..Default::default()
+            },
+            rank::LOCAL,
+        ));
+    }
+    for l in &func.locals {
+        // Only locals already declared at the cursor are in scope.
+        if l.span.source() == source_id && l.span.start() <= offset {
+            out.push(ranked(
+                CompletionItem {
+                    label: l.name.clone(),
+                    kind: Some(CompletionItemKind::VARIABLE),
+                    detail: Some(format!("local : {}", crate::hover::format_type(&l.ty, hir))),
+                    ..Default::default()
+                },
+                rank::LOCAL,
+            ));
+        }
+    }
+}
+
+/// The user function whose declaration-plus-body encloses `offset`.
+/// The function's own `span` covers only the header, so the range is
+/// widened to the body block's end (which spans the closing `}`).
+fn enclosing_function(hir: &HirProgram, source_id: SourceId, offset: u32) -> Option<&HirFunction> {
+    let mut best: Option<(&HirFunction, u32)> = None;
+    for f in &hir.functions {
+        if f.span.source() != source_id || naming::is_synthetic_function(&f.name) {
+            continue;
+        }
+        let start = f.span.start();
+        let end = if f.body.span.source() == source_id {
+            f.span.end().max(f.body.span.end())
+        } else {
+            f.span.end()
+        };
+        if start <= offset && offset <= end {
+            let len = end - start;
+            // Smallest enclosing range wins (handles nested functions).
+            if best.is_none_or(|(_, best_len)| len < best_len) {
+                best = Some((f, len));
+            }
+        }
+    }
+    best.map(|(f, _)| f)
 }
 
 const KEYWORDS: &[&str] = &[
@@ -758,12 +1033,15 @@ fn append_user_symbols(out: &mut Vec<CompletionItem>, hir: &HirProgram) {
         if f.name.contains(naming::LLVM_SEP) {
             continue;
         }
-        out.push(CompletionItem {
-            label: f.name.clone(),
-            kind: Some(CompletionItemKind::FUNCTION),
-            detail: Some(format_user_function_sig(f, hir)),
-            ..Default::default()
-        });
+        out.push(ranked(
+            CompletionItem {
+                label: f.name.clone(),
+                kind: Some(CompletionItemKind::FUNCTION),
+                detail: Some(format_user_function_sig(f, hir)),
+                ..Default::default()
+            },
+            rank::USER,
+        ));
     }
     for (_, def) in &hir.types {
         let (label, kind) = match def {
@@ -773,12 +1051,15 @@ fn append_user_symbols(out: &mut Vec<CompletionItem>, hir: &HirProgram) {
             HirTypeDef::Enum { name, .. } => (name.clone(), CompletionItemKind::ENUM),
             HirTypeDef::Alias { name, .. } => (name.clone(), CompletionItemKind::CLASS),
         };
-        out.push(CompletionItem {
-            label,
-            kind: Some(kind),
-            detail: None,
-            ..Default::default()
-        });
+        out.push(ranked(
+            CompletionItem {
+                label,
+                kind: Some(kind),
+                detail: None,
+                ..Default::default()
+            },
+            rank::USER,
+        ));
     }
 }
 

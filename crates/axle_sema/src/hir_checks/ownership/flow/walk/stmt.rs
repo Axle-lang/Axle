@@ -187,6 +187,8 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         | HirStmtKind::StringFree(ptr)
         | HirStmtKind::MutexDestroy(ptr) => walk_expr(t, ptr, state),
         HirStmtKind::StackDtor { ptr, .. } => walk_expr(t, ptr, state),
+        HirStmtKind::DropOwnedObject { ptr, .. } => walk_expr(t, ptr, state),
+        HirStmtKind::DropArray { ptr, .. } => walk_expr(t, ptr, state),
         HirStmtKind::Error => {} // sema diagnostic already emitted
     }
 }

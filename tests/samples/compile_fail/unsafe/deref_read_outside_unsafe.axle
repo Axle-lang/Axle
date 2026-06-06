@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0707
+// Reading through a raw `ptr<T>` is unchecked memory access — only
+// legal inside an `unsafe { … }` block.
+fn readByte(p : ptr<i8>) : i32 {
+    return (*p) as i32;
+}
+
+fn main() : i32 {
+    return 0;
+}

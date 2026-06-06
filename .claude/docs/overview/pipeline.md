@@ -91,6 +91,7 @@ The `tools/check_*.sh` family validates each invariant in CI:
 | `check_no_unwrap.sh` | Production sema/codegen path has no bare `.unwrap()` outside `#[cfg(test)]` |
 | `check_no_panic_family.sh` | No `panic!` / `unreachable!` / `todo!` / `unimplemented!` (or empty `.expect("")`) in production code |
 | `check_no_temporal_marker.sh` | No temporal / process markers in sema / codegen comments (audit IDs, `in this commit`, `TODO`/`FIXME`/`XXX`/`WIP`, `for now`) |
+| `check_no_raw_ptr_outside_unsafe.sh` | Every `… as ptr` cast in the stdlib `.axle` surface is confined to an `unsafe { … }` block (early-warning mirror of the sema E0707 gate) |
 | `check_no_handwritten_hir_function_literal.sh` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |
 | `check_static_fn_dispatch.sh` | `static fn` dispatch goes through the documented resolution path, no dummy `self` |
 
@@ -155,7 +156,7 @@ The HIR-level passes that run by default:
 
 ## Runtime safety hygiene
 
-Every `unsafe` block across `axle_runtime::{arena, refcount, memory, exception, mutex, ffi, thread, marshal}` carries an explicit `// SAFETY:` comment documenting the invariants relied on (alignment, header presence, single-writer, …).
+Every `unsafe` block across `axle_runtime::{arena, refcount, memory, exception, mutex, ffi, thread, marshal, simd_dispatch}` carries an explicit `// SAFETY:` comment documenting the invariants relied on (alignment, header presence, single-writer, …).
 
 ## See also
 

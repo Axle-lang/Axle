@@ -84,6 +84,10 @@
       }
     ],
     "configurationDefaults": {
+      "[axle]": {
+        "editor.wordBasedSuggestions": "off",
+        "editor.suggest.showWords": false
+      },
       "editor.semanticTokenColorCustomizations": {
         "[Default Dark+]": {
           "rules": {

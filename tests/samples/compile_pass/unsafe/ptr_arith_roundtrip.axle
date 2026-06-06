@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 9
+// Pointer arithmetic confined to `unsafe`: allocate 2 bytes, address
+// the second byte via an `i64` offset round-trip
+// (`(base as i64 + 1) as ptr<i8>`), write through both pointers, then
+// read them back and sum. Exercises the full gated cast chain
+// (`ptr → ptr`, `ptr → i64`, `i64 → ptr`) plus deref write/read, and
+// proves they compile and run correctly when properly marked.
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+fn main() : i32 {
+    let raw : ptr = libc_malloc(2);
+    let sum : i32 = 0;
+    unsafe {
+        let p0 : ptr<i8> = raw as ptr<i8>;
+        let base : i64 = p0 as i64;
+        let p1 : ptr<i8> = (base + 1) as ptr<i8>;
+        *p0 = 4 as i8;
+        *p1 = 5 as i8;
+        sum = (*p0) as i32 + (*p1) as i32;
+    }
+    libc_free(raw);
+    return sum;
+}

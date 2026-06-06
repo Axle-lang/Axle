@@ -17,6 +17,7 @@ use std::path::PathBuf;
 pub(crate) fn build_stdlib_metadata(
     compiled: &[(String, axle_hir::HirProgram, super::ModuleThrows)],
     own_by_module: &std::collections::HashMap<String, super::ModuleOwnNames>,
+    docs_by_module: &std::collections::HashMap<String, super::doc_index::ModuleDocs>,
 ) -> axle_hir::stdlib_metadata::StdlibMetadata {
     use axle_hir::stdlib_metadata::{
         HirClassExport, HirFieldExport, HirFunctionExport, HirInterfaceExport,
@@ -34,6 +35,9 @@ pub(crate) fn build_stdlib_metadata(
     let empty_own = super::ModuleOwnNames::default();
     for (path, hir, throws_by_fn) in compiled {
         let own = own_by_module.get(path).unwrap_or(&empty_own);
+        // `/** … */` docs recovered from this module's `.axle` source,
+        // bound to exports by name below.
+        let module_docs = docs_by_module.get(path);
         // A function belongs to this module iff its (pre-mangling)
         // HIR name appears in the AST. Class-method names mangle to
         // `Class.method` in the HIR; free fn names stay bare. Names
@@ -76,13 +80,14 @@ pub(crate) fn build_stdlib_metadata(
                 ffi_symbol: Some(f.name.clone()),
                 link_name: f.link_name.clone(),
                 visibility: Visibility::Public,
+                doc: module_docs.and_then(|d| d.for_function(&f.name)),
             })
             .collect();
 
         // Export every `class` declaration so the user-compilation
         // sema can synthesise the type on `import` and resolve
         // `let x : Foo = ...` + method calls. Before this, classes
-        // like `AtomicInteger` / `Thread` / `File` / `UnboundedChannel`
+        // like `AtomicI32` / `Thread` / `File` / `UnboundedChannel`
         // were defined in the stdlib `.axle` sources but invisible
         // to user code — every imported class name surfaced as
         // `E0014 Undefined type`.
@@ -169,6 +174,10 @@ pub(crate) fn build_stdlib_metadata(
                                 .collect()
                         })
                         .unwrap_or_default();
+                    let method_docs: Vec<Option<String>> = method_names
+                        .iter()
+                        .map(|m| module_docs.and_then(|d| d.for_method(name, m)))
+                        .collect();
                     Some(HirClassExport {
                         name: name.clone(),
                         fields: export_fields,
@@ -177,6 +186,8 @@ pub(crate) fn build_stdlib_metadata(
                         implements,
                         ctor_params,
                         generic_params: type_params.clone(),
+                        method_docs,
+                        doc: module_docs.and_then(|d| d.for_type(name)),
                     })
                 }
                 HirTypeDef::Class { .. }
@@ -349,6 +360,8 @@ fn hir_type_to_ref_with_hir(
         },
         T::HeapOwned(inner) => R::HeapOwned(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::HeapShared(inner) => R::HeapShared(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        // No stdlib signature exposes `Weak<T>` (see the sibling encoder).
+        T::HeapWeak(inner) => R::HeapShared(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::Borrow(inner) => R::Borrow(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::ArenaRef(inner, _) => R::ArenaRef(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::Nullable(inner) => R::Nullable(Box::new(hir_type_to_ref_with_hir(hir, inner))),
@@ -397,6 +410,10 @@ fn hir_type_to_ref(ty: &axle_hir::HirType) -> axle_hir::stdlib_metadata::HirType
         T::Unit => R::Void,
         T::HeapOwned(inner) => R::HeapOwned(Box::new(hir_type_to_ref(inner))),
         T::HeapShared(inner) => R::HeapShared(Box::new(hir_type_to_ref(inner))),
+        // No stdlib signature exposes `Weak<T>`, so this arm is never
+        // reached; encode it as the same pointer shape as `Shared<T>`
+        // (the metadata `HirTypeRef` has no weak variant).
+        T::HeapWeak(inner) => R::HeapShared(Box::new(hir_type_to_ref(inner))),
         T::Borrow(inner) => R::Borrow(Box::new(hir_type_to_ref(inner))),
         T::ArenaRef(inner, _) => R::ArenaRef(Box::new(hir_type_to_ref(inner))),
         T::Nullable(inner) => R::Nullable(Box::new(hir_type_to_ref(inner))),

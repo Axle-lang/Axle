@@ -13,47 +13,117 @@
  * dispatch lands.
  */
 
+/**
+ * One-directional cursor over a sequence of `T`. Drive it with the
+ * `hasNext()` guard before each `next()`; the two together walk the
+ * elements exactly once, in order.
+ */
 interface Iterator<T> {
+    /** True while at least one element remains to be returned. */
     hasNext() : boolean;
+    /** Advance and return the next element. Call only after `hasNext()`. */
     next() : T;
 }
 
+/**
+ * The root contract every collection of `T` honours: membership,
+ * cardinality, and bulk mutation. `List` and `Set` refine it with
+ * ordering / uniqueness guarantees.
+ */
 interface Collection<T> {
+    /** Add `element`; returns whether the collection changed. */
     add(element : T) : boolean;
+    /** Remove one occurrence of `element`; returns whether it was present. */
     remove(element : T) : boolean;
+    /** Drop every element, leaving the collection empty. */
     clear() : void;
+    /** True when an equal element is held. */
     contains(element : T) : boolean;
+    /** Live element count. */
     size() : i32;
+    /** True when no elements are held. */
     isEmpty() : boolean;
 }
 
+/**
+ * An ordered, index-addressable sequence of `T`. Positions are dense
+ * `0 .. size`; `ArrayList<T>` is the concrete implementation.
+ */
 interface List<T> {
+    /** Append `element` to the end; always changes the list. */
     add(element : T) : boolean;
+    /**
+     * Element at `index`.
+     * @throws IndexOutOfBoundsException when `index` is negative or `>= size`.
+     */
     get(index : i32) : T throws IndexOutOfBoundsException;
+    /**
+     * Overwrite the element at `index`.
+     * @return the value previously held there.
+     * @throws IndexOutOfBoundsException when `index` is out of range.
+     */
     set(index : i32, element : T) : T throws IndexOutOfBoundsException;
+    /**
+     * Remove the element at `index`, shifting later elements down one.
+     * @return the removed element.
+     * @throws IndexOutOfBoundsException when `index` is out of range.
+     */
     removeAt(index : i32) : T throws IndexOutOfBoundsException;
+    /**
+     * Position of the first element equal to `element`.
+     * @return its index, or `-1` if absent.
+     */
     indexOf(element : T) : i32;
+    /** True when an equal element is held. */
     contains(element : T) : boolean;
+    /** Live element count. */
     size() : i32;
+    /** True when the list is empty. */
     isEmpty() : boolean;
+    /** Drop every element. */
     clear() : void;
 }
 
+/**
+ * An unordered collection of distinct `T` — no element appears twice.
+ * `HashSet<T>` is the concrete implementation.
+ */
 interface Set<T> {
+    /** Add `element` if absent; returns `true` only on a genuine insert. */
     add(element : T) : boolean;
+    /** Remove `element`; returns whether it was present. */
     remove(element : T) : boolean;
+    /** True when an equal element is a member. */
     contains(element : T) : boolean;
+    /** Number of distinct elements. */
     size() : i32;
+    /** True when the set is empty. */
     isEmpty() : boolean;
+    /** Drop every element. */
     clear() : void;
 }
 
+/**
+ * An association of distinct keys `K` to values `V`. Lookup throws on a
+ * miss rather than returning a sentinel, since `V` is non-nullable;
+ * `HashMap<K, V>` is the concrete implementation.
+ */
 interface Map<K, V> {
+    /** Insert `key`, or overwrite its existing value with `value`. */
     put(key : K, value : V) : void;
+    /**
+     * Value bound to `key`.
+     * @throws NoSuchElementException when `key` is absent.
+     */
     get(key : K) : V throws NoSuchElementException;
+    /** Remove the entry for `key`; returns whether it was present. */
     remove(key : K) : boolean;
+    /** True when `key` has a bound value. */
     containsKey(key : K) : boolean;
+    /** Number of entries. */
     size() : i32;
+    /** True when the map holds no entries. */
     isEmpty() : boolean;
+    /** Drop every entry. */
     clear() : void;
 }

@@ -41,7 +41,7 @@ stay on `malloc` / `calloc`.
 
 ## Free path
 
-`axle_runtime` exposes `__axle_runtime_huge_free(ptr, size)`. Codegen must track the allocator origin per binding to know whether to call `munmap` or `free` at release time. This tracking is on the roadmap (see [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md)) — today's "allocate once, never free" pattern is safe because the kernel reclaims mmap regions at process exit.
+`axle_runtime` exposes `__axle_runtime_huge_free(ptr, size)` (self-routes `munmap` vs `free`). The deallocator is chosen statically — *sema decides, codegen transcribes* (CONV-001): `hir_analyses::alloc_routing` (phase 5) stamps each scope-exit `HirStmtKind::DropArray` with `free_size: Option<u64>` — `Some(byte_size)` when the buffer's alloc strategy is `HugeAlloc` / `HugeCalloc`, `None` for the libc tier. Codegen's `alloc::free::lower_drop_array` (`crates/axle_codegen/src/hir_codegen/alloc/free.rs`) reads that field: `Some(n)` → `__axle_runtime_huge_free(base, n)`, `None` → `libc::free(base)`. Freeing an mmap buffer with `libc::free` (the deallocator-mismatch UB) is thus impossible by construction. The huge tier only fires on constant counts, so `byte_size = count * elem_size` is a compile-time constant.
 
 ## ABI symbols
 
@@ -49,9 +49,9 @@ stay on `malloc` / `calloc`.
 |---|---|---|
 | `__axle_runtime_huge_alloc` | `axle_runtime::memory` | `HUGE_ALLOC` |
 | `__axle_runtime_huge_calloc` | `axle_runtime::memory` | `HUGE_CALLOC` |
-| `__axle_runtime_huge_free` | `axle_runtime::memory` | none yet — no codegen call site |
+| `__axle_runtime_huge_free` | `axle_runtime::memory` | `HUGE_FREE` |
 
-The two allocation symbols are declared in `axle_common::abi::symbol::*`; `__axle_runtime_huge_free` has no symbol const because codegen does not yet emit a paired free (see the free-path note above). See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
+All three symbols are declared in `axle_common::abi::symbol::*` (the role name `fn_name::HUGE_FREE` resolves to the symbol via `abi_resolver`). See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
 
 ## See also
 

@@ -53,7 +53,7 @@ described below.
 |---|---|---|
 | `StackAlloc` | `alloc/stack.rs` | `alloca` in entry block + `@llvm.lifetime.{start,end}` |
 | `ArenaAlloc` | `alloc/arena_inline.rs` | inlined fast-path against `@axle_arena_cursor` / `@axle_arena_chunk_*`, slow-path `axle_arena_allocate` |
-| `SharedAlloc` | `alloc/shared.rs` | `axle_shared_alloc` (returns payload ptr; 16 B header is runtime-internal) |
+| `SharedAlloc` | `alloc/heap.rs` (`lower_alloc(AllocKind::Shared)` → `emit_shared_alloc`) | `axle_shared_alloc` (returns payload ptr; 16 B header is runtime-internal) |
 | `HeapAlloc` | `alloc/heap.rs` | `malloc` (single-object class); large array allocations route to `__axle_runtime_huge_alloc` via the stamped `HirAllocStrategy` — see §"Array allocation strategy" |
 
 All four share a common tail (`alloc/heap.rs::lower_alloc`):

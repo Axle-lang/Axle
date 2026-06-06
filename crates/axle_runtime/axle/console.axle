@@ -1,84 +1,114 @@
-// runtime/console — stdin / stdout / stderr typed surface.
-//
-// Lives in `axle_runtime` because every method here acts on a
-// process-wide stdio handle, not on per-instance state. The
-// class is **fully static** : no fields, no constructor, no
-// receiver synthesised at the call site. Every method is a
-// `static fn` whose body lowers — in this very file — to a
-// libc primitive bound via `@link_name`.
-//
-// Stdout / stderr / stdin handles come from three one-line
-// portable shims (`axle_libc_stdout` / `axle_libc_stderr` /
-// `axle_libc_stdin`) that paper over the POSIX (`extern static
-// FILE*`) vs MSVC CRT (`__acrt_iob_func(idx)`) divergence — the
-// Console surface itself never sees a `#[cfg]`. The shim
-// definitions live in `axle_runtime/src/ffi.rs`; the bindings
-// below resolve to them at link time.
-//
-// One signature handles every printable type on stdout:
-//
-//   Console.println("Hello");        // string  → libc puts (this file)
-//   Console.println(42);             // i32     → axle_printf_d (codegen builtin)
-//   Console.println(seed);           // i64     → axle_printf_ld
-//   Console.println(3.14);           // f64     → axle_printf_f
-//   Console.println(found);          // boolean → axle_printf_d
-//   Console.println("x=", x, " y=", y);  // mixed args via the
-//                                        // typed-variadic
-//                                        // builtin dispatch.
-//
-// The typed printf family is NOT bindable directly from Axle —
-// `@link_name` mints one extern per declared signature and LLVM
-// auto-renames duplicates of the same C symbol (`printf.1`,
-// `printf.2`, …) so the linker can't find them. Typed prints
-// therefore keep routing through the codegen builtin
-// (`axle_codegen::hir_codegen::builtins::print`) onto the
-// matching `axle_printf_*` runtime helper, which itself is a
-// one-liner over libc. The string overload below sits
-// alongside the builtin without colliding — sema's overload
-// resolution prefers the exact `static fn println(string)`
-// match.
+/**
+ * runtime/console — stdout / stderr typed output surface.
+ *
+ * Lives in `axle_runtime` because every method here acts on a
+ * process-wide stdio handle, not on per-instance state. The class is
+ * **fully static**: no fields, no constructor, no receiver synthesised
+ * at the call site. Every method is a `static fn` whose body lowers —
+ * in this very file — to a libc primitive bound via `@link_name`.
+ *
+ * Console covers stdout / stderr; stdin input is provided by
+ * `std::io::Scanner`. Stdout / stderr handles come from two one-line
+ * portable shims (`axle_libc_stdout` / `axle_libc_stderr`) that paper
+ * over the POSIX (`extern static FILE*`)
+ * vs MSVC CRT (`__acrt_iob_func(idx)`) divergence — the Console surface
+ * itself never sees a `#[cfg]`. The shim definitions live in
+ * `axle_runtime/src/ffi.rs`; the bindings below resolve to them at link
+ * time.
+ *
+ * One signature handles every printable type on stdout:
+ *
+ *     Console.println("Hello");       // string  → libc puts (this file)
+ *     Console.println(42);            // i32     → axle_printf_d (codegen builtin)
+ *     Console.println(seed);          // i64     → axle_printf_ld
+ *     Console.println(3.14);          // f64     → axle_printf_f
+ *     Console.println(found);         // boolean → axle_printf_d
+ *     Console.println("x=", x, " y=", y);  // mixed args → typed-variadic dispatch
+ *
+ * The typed printf family is NOT bindable directly from Axle —
+ * `@link_name` mints one extern per declared signature and LLVM
+ * auto-renames duplicates of the same C symbol (`printf.1`, `printf.2`,
+ * …) so the linker can't find them. Typed prints therefore keep routing
+ * through the codegen builtin (`axle_codegen::hir_codegen::builtins::print`)
+ * onto the matching `axle_printf_*` runtime helper, which itself is a
+ * one-liner over libc. The string overload below sits alongside the
+ * builtin without colliding — sema's overload resolution prefers the
+ * exact `static fn println(string)` match.
+ */
 
 // ─── libc primitives (non-variadic subset, portable) ─────────
 
+/**
+ * Write the `string` `s` followed by a newline to stdout.
+ * @param s  text written before the appended newline
+ * @return non-negative on success, `EOF` on error.
+ */
 @link_name("puts")
 native fn libc_puts(s : string) : i32;
 
+/**
+ * Write the `string` `s` (without its terminating NUL) to `stream`.
+ * @param s       text written verbatim, no newline appended
+ * @param stream  destination libc `FILE*`
+ * @return non-negative on success, `EOF` on error.
+ */
 @link_name("fputs")
 native fn libc_fputs(s : string, stream : ptr) : i32;
 
+/**
+ * Flush buffered writes of `stream` to the OS.
+ * @param stream  libc `FILE*` whose buffer is flushed
+ * @return `0` on success, `EOF` on error.
+ */
 @link_name("fflush")
 native fn libc_fflush(stream : ptr) : i32;
 
 // ─── Portable FILE* accessors (defined in axle_runtime::ffi) ──
 
+/** The process-wide stdout `FILE*` (portable POSIX / MSVC shim). */
 @link_name("axle_libc_stdout")
 native fn axle_libc_stdout() : ptr;
 
+/** The process-wide stderr `FILE*` (portable POSIX / MSVC shim). */
 @link_name("axle_libc_stderr")
 native fn axle_libc_stderr() : ptr;
 
 class Console {
     // ─── stdout ───────────────────────────────────────────────
-    // `println(string)` goes through libc `puts` — appends a
-    // newline + line-flushes in one call. `print(string)` uses
-    // `fputs(s, stdout)` which writes verbatim, no newline.
+
+    /**
+     * Write `s` verbatim to stdout, with no trailing newline.
+     * @param s  text written verbatim via libc `fputs(s, stdout)`
+     */
     static fn print(s : string) : void {
         libc_fputs(s, axle_libc_stdout());
     }
 
+    /**
+     * Write `s` to stdout followed by a newline — libc `puts` appends
+     * the newline and line-flushes in one call.
+     * @param s  text written before the appended newline
+     */
     static fn println(s : string) : void {
         libc_puts(s);
     }
 
     // ─── stderr ───────────────────────────────────────────────
-    // Reach the stderr FILE* through the portable shim, then
-    // hand it to plain `fputs`. `errorln` chains a "\n" write
-    // because `puts`-style "append newline" only exists for
-    // stdout in libc.
+
+    /**
+     * Write `s` verbatim to stderr, with no trailing newline.
+     * @param s  text written verbatim to the stderr `FILE*`
+     */
     static fn error(s : string) : void {
         libc_fputs(s, axle_libc_stderr());
     }
 
+    /**
+     * Write `s` to stderr followed by a newline. The `"\n"` is chained
+     * as a second write because libc's "append newline" (`puts`) only
+     * exists for stdout.
+     * @param s  text written before the appended newline
+     */
     static fn errorln(s : string) : void {
         let stream : ptr = axle_libc_stderr();
         libc_fputs(s, stream);
@@ -86,19 +116,12 @@ class Console {
     }
 
     // ─── flush ────────────────────────────────────────────────
-    // Standard libc `fflush(stdout)`. stderr is unbuffered so
-    // doesn't need its own flush entry point.
+
+    /**
+     * Flush stdout via libc `fflush(stdout)`. stderr is unbuffered, so
+     * it needs no flush entry point of its own.
+     */
     static fn flush() : void {
         libc_fflush(axle_libc_stdout());
     }
-
-    // ─── stdin ────────────────────────────────────────────────
-    // `readLine` and `readI64` stay as `native fn` because the
-    // pure-Axle implementation would need a heap-allocated
-    // buffer + the `AxleString` boxing dance + a `strtol`
-    // wrapper — every one of those is currently easier to
-    // express in the Rust shim than in Axle, and the cost is
-    // confined to two methods nobody calls in a hot path.
-    static native fn readLine() : string;
-    static native fn readI64() : i64 throws ParseException;
 }

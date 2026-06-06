@@ -1,17 +1,15 @@
 //! **E0001 missing return statement** — every path through a non-Unit
 //! function must end on a `return`, `throw`, or tail expression.
 //!
-//! `block_terminates` / `stmt_terminates` walk the HIR structurally:
-//! a block terminates if any top-level statement is `return` / `throw`,
-//! or its last statement structurally terminates (recursively for
-//! blocks / `if`-chains), or it carries a tail-expression in
-//! `block.result`. The top-level `iter().any` scan stays sound because
-//! `block.rs::lower_stmts_with_dead_code_check` already diagnoses
-//! anything emitted after a top-level terminator.
+//! The structural termination walk lives in
+//! [`axle_hir::control_flow::block_terminates`] (shared with
+//! `hir_passes::drop_insertion`, which calls it with `tail_is_exit =
+//! false`). Here `tail_is_exit = true`: a block's tail expression is the
+//! function's implicit return value, so it counts as termination.
 
 use crate::error::SemanticError;
 use crate::pretty::pretty_type;
-use axle_hir::{HirBlock, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirTypeDef, TypeId};
+use axle_hir::{HirFunction, HirTypeDef, TypeId};
 
 /// Emit `E0001 missing return statement` if the function body
 /// doesn't terminate on every path.
@@ -20,7 +18,11 @@ pub(super) fn check_function(
     types: &[(TypeId, HirTypeDef)],
     errors: &mut Vec<SemanticError>,
 ) {
-    if !block_terminates(&f.body) {
+    // The structural termination walk is shared with
+    // `hir_passes::drop_insertion` via `axle_hir::control_flow`; here a
+    // tail expression IS the function's implicit return, so
+    // `tail_is_exit = true`.
+    if !axle_hir::control_flow::block_terminates(&f.body, true) {
         errors.push(SemanticError::missing_return(
             &f.name,
             &pretty_type(types, &f.return_type),
@@ -29,190 +31,14 @@ pub(super) fn check_function(
     }
 }
 
-fn block_terminates(block: &HirBlock) -> bool {
-    let stmts = &block.stmts;
-    if stmts.is_empty() {
-        return block.result.is_some();
-    }
-    // Any top-level return / throw guarantees the block exits there.
-    // Nested returns (inside `if` arms etc.) are not seen here — they
-    // are handled recursively via `stmt_terminates` on the last stmt.
-    if stmts
-        .iter()
-        .any(|s| matches!(s.kind, HirStmtKind::Return(_) | HirStmtKind::Throw(_)))
-    {
-        return true;
-    }
-    // The early return at the top guards `stmts.is_empty()`, so the
-    // `if let Some` is just a defensive shape — no expect() needed.
-    if let Some(last) = stmts.last() {
-        stmt_terminates(last) || block.result.is_some()
-    } else {
-        block.result.is_some()
-    }
-}
-
-fn stmt_terminates(stmt: &HirStmt) -> bool {
-    match &stmt.kind {
-        HirStmtKind::Return(_) | HirStmtKind::Throw(_) => true,
-        HirStmtKind::Block(b) => block_terminates(b),
-        HirStmtKind::If(i) => {
-            let then_ok = block_terminates(&i.then_block);
-            let else_ok = if let Some(b) = &i.else_block {
-                block_terminates(b)
-            } else if let Some(ei) = &i.else_if {
-                stmt_terminates(ei)
-            } else {
-                false
-            };
-            then_ok && else_ok
-        }
-        // `try { … } catch e : T { … } finally { … }` terminates when the
-        // try-block terminates AND every catch arm terminates: a
-        // propagating exception lands in a catch, and a catch that returns
-        // means that path leaves the function. A missing catch leaves the
-        // exception unhandled — that's a Throw-style termination, covered
-        // by `block_terminates`'s body scan. A `finally` that itself
-        // terminates (its own `return` / `throw`) overrides everything —
-        // it runs last on every path, so the whole construct terminates.
-        HirStmtKind::TryCatch(tc) => {
-            tc.finally_block.as_ref().is_some_and(block_terminates)
-                || (block_terminates(&tc.try_block)
-                    && tc.catches.iter().all(|c| block_terminates(&c.body)))
-        }
-        // `try (r = …) { … }` and `synchronized (lock) { … }` are
-        // transparent wrappers: the function terminates iff their body
-        // does (a body whose every path returns leaves the function).
-        // Recurse into the body, mirroring `body_can_break`. Classifying
-        // them as non-terminating yields a spurious E0001 on a function
-        // whose only path is a returning try-resources / synchronized.
-        HirStmtKind::TryResources(tr) => block_terminates(&tr.body),
-        HirStmtKind::Synchronized(s) => block_terminates(&s.body),
-        // `while (true) { … }` with no `break` reachable from the
-        // body's top level never falls through — the function "ends"
-        // here in the divergence sense. Without this arm a
-        // `fn f() : i32 { while (true) { do(); } }` got a spurious
-        // E0001 even though no return is possible.
-        HirStmtKind::While(w) => {
-            matches!(w.condition.kind, HirExprKind::BoolLiteral(true)) && !body_can_break(&w.body)
-        }
-        // `do { … } while (true)` — symmetric to the While(true) arm.
-        HirStmtKind::DoWhile(dw) => {
-            matches!(dw.condition.kind, HirExprKind::BoolLiteral(true)) && !body_can_break(&dw.body)
-        }
-        // C-style `for (init; ; update) { … }` — no condition is the
-        // canonical infinite-loop idiom, same shape as `while (true)`.
-        HirStmtKind::ForLoop(fl) => fl.condition.is_none() && !body_can_break(&fl.body),
-        // Statement-expressions are side-effects only. The block's
-        // tail-expression — the implicit return — lives in
-        // `HirBlock::result`, not in the statement list.
-        HirStmtKind::Expression(_) => false,
-        // None of these terminate the function on their own. A loop
-        // with a normal exit condition can fall through, so `ForOf` /
-        // `ForIn` are non-terminating here. Enumerated explicitly (no
-        // wildcard) so a new `HirStmtKind` forces a decision here.
-        HirStmtKind::VariableDecl(_)
-        | HirStmtKind::ForOf(_)
-        | HirStmtKind::ForIn(_)
-        | HirStmtKind::Break
-        | HirStmtKind::Continue
-        | HirStmtKind::Defer(_)
-        | HirStmtKind::Free(_)
-        | HirStmtKind::FreeArray { .. }
-        | HirStmtKind::StringFree(_)
-        | HirStmtKind::MutexDestroy(_)
-        | HirStmtKind::StackDtor { .. }
-        | HirStmtKind::SuperCall(_)
-        | HirStmtKind::Unset(_)
-        | HirStmtKind::ArrayFill(_)
-        | HirStmtKind::ArrayCopy(_)
-        | HirStmtKind::NestedItem(_)
-        | HirStmtKind::Error => false,
-    }
-}
-
-/// True iff `block` contains a `Break` reachable *at this loop's
-/// nesting level* — i.e. ignoring `Break`s inside nested loops, which
-/// target their own loop, not ours. Conservative: any `Break` we can't
-/// definitively assign to a nested loop is assumed to target us.
-fn body_can_break(block: &HirBlock) -> bool {
-    block.stmts.iter().any(stmt_can_break)
-}
-
-fn stmt_can_break(stmt: &HirStmt) -> bool {
-    match &stmt.kind {
-        HirStmtKind::Break => true,
-        HirStmtKind::Block(b) => body_can_break(b),
-        HirStmtKind::If(i) => {
-            body_can_break(&i.then_block)
-                || i.else_block.as_ref().is_some_and(body_can_break)
-                || i.else_if.as_deref().is_some_and(stmt_can_break)
-        }
-        HirStmtKind::TryCatch(tc) => {
-            body_can_break(&tc.try_block)
-                || tc.catches.iter().any(|c| body_can_break(&c.body))
-                || tc.finally_block.as_ref().is_some_and(body_can_break)
-        }
-        HirStmtKind::TryResources(tr) => body_can_break(&tr.body),
-        HirStmtKind::Synchronized(s) => body_can_break(&s.body),
-        HirStmtKind::Defer(inner) => stmt_can_break(inner),
-        // Statement-position expressions can carry a `Block` or
-        // control-flow expression whose own stmts include a `Break`
-        // (`let _ = { break; 0 };`). Recurse through control-flow
-        // expression carriers.
-        HirStmtKind::Expression(e) => expr_can_break(e),
-        HirStmtKind::Return(Some(e)) => expr_can_break(e),
-        HirStmtKind::VariableDecl(v) => v.init.as_ref().is_some_and(expr_can_break),
-        // Nested loops swallow their own `break` — they can't reach
-        // back out into us.
-        HirStmtKind::While(_)
-        | HirStmtKind::DoWhile(_)
-        | HirStmtKind::ForLoop(_)
-        | HirStmtKind::ForOf(_)
-        | HirStmtKind::ForIn(_) => false,
-        // Cannot reach a `break` that targets this loop. Enumerated
-        // explicitly (no wildcard) so a new `HirStmtKind` forces a
-        // decision here.
-        HirStmtKind::Return(None)
-        | HirStmtKind::Continue
-        | HirStmtKind::Throw(_)
-        | HirStmtKind::Free(_)
-        | HirStmtKind::FreeArray { .. }
-        | HirStmtKind::StringFree(_)
-        | HirStmtKind::MutexDestroy(_)
-        | HirStmtKind::StackDtor { .. }
-        | HirStmtKind::SuperCall(_)
-        | HirStmtKind::Unset(_)
-        | HirStmtKind::ArrayFill(_)
-        | HirStmtKind::ArrayCopy(_)
-        | HirStmtKind::NestedItem(_)
-        | HirStmtKind::Error => false,
-    }
-}
-
-/// True iff `expr` carries a control-flow shape (Block / If / Match /
-/// Ternary) whose nested statements contain a `Break` reachable at the
-/// enclosing loop's nesting level. Arithmetic / call / literal exprs
-/// can't carry statements, so they return `false` unconditionally.
-fn expr_can_break(expr: &axle_hir::HirExpr) -> bool {
-    match &expr.kind {
-        HirExprKind::Block(b) => body_can_break(b),
-        HirExprKind::If(c) | HirExprKind::Ternary(c) => {
-            expr_can_break(&c.then_expr) || expr_can_break(&c.else_expr)
-        }
-        HirExprKind::Match(m) => m
-            .arms
-            .iter()
-            .any(|a| expr_can_break(&a.body) || a.guard.as_ref().is_some_and(expr_can_break)),
-        _ => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{FunctionId, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirNodeId, HirType};
+    use axle_hir::{
+        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirNodeId, HirStmt,
+        HirStmtKind, HirType,
+    };
 
     fn sp() -> Span {
         Span::dummy()

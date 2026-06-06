@@ -68,7 +68,7 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 ## Current limits
 
 - **Branch-aware**, not value-aware : conditions are not evaluated symbolically.
-- No region inference (Rust-style lifetimes) ; reference lifetimes are not tracked beyond the borrow's owning scope.
+- No region inference (Rust-style lifetimes) ; reference lifetimes are not tracked beyond the borrow's owning scope. The *direct* escape positions are nonetheless closed structurally — a `borrowed`/`mut` reference returned or stored into a field is rejected (**E0513**, [`../../sema/checks/borrow-escape.md`](../../sema/checks/borrow-escape.md)) — so a borrow cannot trivially outlive its owner even without a region analysis.
 
 ## See also
 

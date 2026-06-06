@@ -457,14 +457,14 @@ fn main() : void {
 #[test]
 fn stdlib_use_atomic_integer() {
     let source = r#"
-use std::concurrent::AtomicInteger;
+use std::concurrent::AtomicI32;
 
 fn main() : void {
 }
 "#;
     assert!(
         run_check_pipeline(source, "stdlib_use_atomic.axle").is_ok(),
-        "stdlib AtomicInteger `use` should pass semantic analysis"
+        "stdlib AtomicI32 `use` should pass semantic analysis"
     );
 }
 
@@ -473,7 +473,7 @@ fn stdlib_multiple_uses() {
     let source = r#"
 use std::io::File;
 use std::net::HttpClient;
-use std::concurrent::AtomicInteger;
+use std::concurrent::AtomicI32;
 
 fn helper() : void {
 }

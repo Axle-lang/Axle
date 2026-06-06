@@ -133,6 +133,9 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
         StatementKind::Block(block) => {
             walk_block(visitor, block);
         }
+        StatementKind::Unsafe(block) => {
+            walk_block(visitor, block);
+        }
         StatementKind::Return(None) => {}
         StatementKind::Break => {}
         StatementKind::Continue => {}

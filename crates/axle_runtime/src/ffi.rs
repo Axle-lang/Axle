@@ -321,20 +321,21 @@ fn write_string_struct(out: *mut StringStruct, s: String) {
     }
     let bytes = s.into_bytes();
     let len = bytes.len() as i64;
-    // SAFETY: `out` was checked above; malloc returns null on OOM which
-    // we propagate as an empty StringStruct.
+    // SAFETY: `out` was checked above. `alloc_string` writes the shared
+    // `[ i64 len | bytes | NUL ]` layout and returns the data pointer
+    // (or null after raising on OOM), so the produced string carries the
+    // same length header as every other Axle string and is released by
+    // the codegen-emitted `axle_string_free` (which subtracts the header).
     unsafe {
-        let raw = libc::malloc(bytes.len() + 1) as *mut c_char;
-        if raw.is_null() {
+        let ptr = crate::marshal::alloc_string(&bytes) as *mut c_char;
+        if ptr.is_null() {
             *out = StringStruct {
                 ptr: std::ptr::null_mut(),
                 len: 0,
             };
             return;
         }
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), raw as *mut u8, bytes.len());
-        *raw.add(bytes.len()) = 0; // null terminator
-        *out = StringStruct { ptr: raw, len };
+        *out = StringStruct { ptr, len };
     }
 }
 

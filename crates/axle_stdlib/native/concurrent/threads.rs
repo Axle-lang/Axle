@@ -126,7 +126,7 @@ fn __axle_stdlib_concurrent_Thread_start(_handle: i64, _err: *mut AxleException)
     // rather than silently returning as if a thread had run. Users
     // should reach for the built-in `spawn fn(args)` / `await future`
     // primitives, which run on real OS threads and share state
-    // through handle-based stdlib classes (AtomicInteger, channels,
+    // through handle-based stdlib classes (AtomicI32, channels,
     // …) — see `tests/samples/compile_pass/concurrency/`.
     AxleException::raise(
         axle_common::lang::exception_name::UNSUPPORTED_OPERATION,

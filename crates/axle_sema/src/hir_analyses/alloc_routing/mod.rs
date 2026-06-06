@@ -15,6 +15,8 @@ mod strategy;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use strategy::{classify_array_buffer_init, ArrayBufferDrop};
+
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirAllocStrategy, HirExpr, HirExprKind, HirProgram};
 

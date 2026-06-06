@@ -20,8 +20,87 @@
 //! Shared / arena / FFI-handle allocations always route to their
 //! dedicated variant.
 
-use axle_common::limits::STACK_ALLOC_BYTES_MAX;
+use axle_common::limits::{ARRAY_HEADER_SIZE, STACK_ALLOC_BYTES_MAX};
 use axle_hir::{HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, MallocRuntimeCheck};
+
+/// Scope-exit drop plan for a heap **array buffer** local — the
+/// `drop_insertion` pass reads this (via [`classify_array_buffer_init`])
+/// to free `T[N](v)` / `malloc<T>(n)` locals that otherwise leak. `None`
+/// from the classifier means "do not free at scope exit" (stack-promoted
+/// alloca, arena buffer, or an unknown-size huge buffer — leak rather
+/// than risk a wrong free).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ArrayBufferDrop {
+    /// `true` for `malloc<T>(n)` (a `[capacity|length]` header precedes
+    /// the data → free base is `ptr - ARRAY_HEADER_SIZE`); `false` for
+    /// `T[N](v)` (no header → free base is `ptr`).
+    pub has_header: bool,
+    /// `Some(byte_size)` for the huge (mmap) tier → free via
+    /// `__axle_runtime_huge_free(base, byte_size)` (munmap); `None` for
+    /// the libc tier → `libc::free(base)`. The size is the exact
+    /// original allocation (`count * elem + header`), so the munmap
+    /// length matches the mmap.
+    pub huge_size: Option<u64>,
+}
+
+/// Classify a local's init expression into a scope-exit array-buffer
+/// drop plan, or `None` when it is not a heap array buffer to free
+/// (stack-promoted, arena, or not an array allocation). Reuses the same
+/// pure tier classifiers `alloc_routing` stamps in phase 5, so the
+/// free-site decision can never drift from the alloc-site one.
+pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDrop> {
+    match &init.kind {
+        HirExprKind::ArrayRepeat {
+            value,
+            count,
+            uninit_ok,
+            ..
+        } => buffer_drop(
+            decide_array_repeat(value, count, *uninit_ok),
+            const_count(count),
+            value.ty.storage_size_bytes(),
+            false,
+        ),
+        HirExprKind::MallocArray(m) => buffer_drop(
+            decide_malloc_array(m).0,
+            const_count(&m.count),
+            m.elem.storage_size_bytes(),
+            true,
+        ),
+        _ => None,
+    }
+}
+
+fn buffer_drop(
+    strat: HirAllocStrategy,
+    count: Option<u64>,
+    elem_size: Option<u64>,
+    has_header: bool,
+) -> Option<ArrayBufferDrop> {
+    match strat {
+        // Stack alloca → reclaimed by the frame; arena → reset; the
+        // others never back an array buffer init. Never freed here.
+        HirAllocStrategy::StackAlloca
+        | HirAllocStrategy::ArenaBump
+        | HirAllocStrategy::SharedAlloc
+        | HirAllocStrategy::StdlibFfiHandle => None,
+        HirAllocStrategy::LibcMalloc | HirAllocStrategy::LibcCalloc => Some(ArrayBufferDrop {
+            has_header,
+            huge_size: None,
+        }),
+        HirAllocStrategy::HugeAlloc | HirAllocStrategy::HugeCalloc => {
+            // Huge fires only on constant N, so the size is known. If it
+            // somehow isn't, return `None` (leak) rather than risk a
+            // `libc::free` on an mmap'd buffer (deallocator-mismatch UB).
+            let payload = count.zip(elem_size).and_then(|(c, e)| e.checked_mul(c))?;
+            let total = payload.checked_add(if has_header { ARRAY_HEADER_SIZE } else { 0 })?;
+            Some(ArrayBufferDrop {
+                has_header,
+                huge_size: Some(total),
+            })
+        }
+    }
+}
 
 /// Whether an allocation of `total_bytes` routes to the huge-page
 /// allocator.

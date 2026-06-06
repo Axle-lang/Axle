@@ -81,6 +81,7 @@ impl HirType {
             | HirType::Char
             | HirType::Unit
             | HirType::String
+            | HirType::HeapWeak(_)
             | HirType::Borrow(_)
             | HirType::Ptr(_)
             | HirType::Array { .. }

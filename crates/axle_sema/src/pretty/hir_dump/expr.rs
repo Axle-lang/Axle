@@ -145,6 +145,21 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             write_expr(out, program, inner);
             out.push(')');
         }
+        HirExprKind::Downgrade(inner) => {
+            out.push_str("Shared::downgrade(");
+            write_expr(out, program, inner);
+            out.push(')');
+        }
+        HirExprKind::UpgradeWeak(inner) => {
+            out.push_str("Weak::upgrade(");
+            write_expr(out, program, inner);
+            out.push(')');
+        }
+        HirExprKind::WeakDec(inner) => {
+            out.push_str("weak_dec(");
+            write_expr(out, program, inner);
+            out.push(')');
+        }
         HirExprKind::Cast(c) => {
             write_expr(out, program, &c.expr);
             let _ = write!(out, " as {}", pretty_type(&program.types, &c.to));

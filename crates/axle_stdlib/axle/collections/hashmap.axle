@@ -50,6 +50,10 @@ class HashMap<K, V> {
     len        : i64,
     tombstones : i64,
 
+    /**
+     * Build an empty map sized to one 16-slot SIMD group, its meta
+     * array (plus 16-byte mirror) splatted to the empty sentinel.
+     */
     constructor() {
         // 16 = GROUP_WIDTH, the initial slot capacity (one SIMD group).
         let initialCap : i64 = 16;
@@ -109,6 +113,9 @@ class HashMap<K, V> {
      * Insert or overwrite. Grows past the 7/8 load factor first, then
      * SIMD-probes for an existing key (overwrite) or the first hole
      * (insert), reclaiming a tombstone slot when one is chosen.
+     *
+     * @param key    lookup key; `==` equality decides the target slot
+     * @param value  value bound to `key`, overwriting any prior binding
      */
     fn put(key : K, value : V) : void {
         // GROUP_WIDTH = 16-lane SIMD group; META_MIRROR matches it.
@@ -194,6 +201,10 @@ class HashMap<K, V> {
      * Insert during rehash — known no duplicates, known not full,
      * skips the tombstone bookkeeping (none in the fresh buffer)
      * and the load-factor check (rehash sized us to fit).
+     *
+     * @param key    entry key being re-homed into the fresh table
+     * @param value  value carried alongside `key`
+     * @param h      precomputed `hash_key(key)`, reused to avoid rehashing
      */
     fn insertRaw(key : K, value : V, h : i64) : void {
         // GROUP_WIDTH = 16; META_MIRROR = 16; H2_MASK = 0x7F.
@@ -234,6 +245,9 @@ class HashMap<K, V> {
     /**
      * Grow into a fresh `newCap`-slot buffer and re-insert every live
      * entry. Tombstones are dropped; the new meta array starts clean.
+     *
+     * @param newCap  slot count of the replacement table; a power of two
+     *                so `newCap - 1` is the new probe mask
      */
     fn rehashInto(newCap : i64) : void {
         // META_MIRROR = GROUP_WIDTH trailing mirror bytes.
@@ -283,6 +297,8 @@ class HashMap<K, V> {
     /**
      * Membership probe — stops on the first empty (the probe chain
      * cannot continue past it), walking tombstones along the way.
+     *
+     * @param key  key whose presence is tested; matched by `==`
      */
     fn containsKey(key : K) : boolean {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
@@ -329,6 +345,8 @@ class HashMap<K, V> {
      * Throwing lookup — raises `NoSuchElementException` on a miss
      * (V is non-nullable, so there is no sentinel return). Prefer
      * `getOrDefault` on hot paths to avoid the exception.
+     *
+     * @param key  key to look up; matched by `==`, must be present
      */
     fn get(key : K) : V throws NoSuchElementException {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
@@ -378,6 +396,9 @@ class HashMap<K, V> {
      * probe (the only safe way to use `get` without catching the
      * exception). Algorithm body is identical to `get` ; the only
      * difference is the miss branch.
+     *
+     * @param key           key to look up; matched by `==`
+     * @param defaultValue  value returned unchanged when `key` is absent
      */
     fn getOrDefault(key : K, defaultValue : V) : V {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
@@ -424,6 +445,8 @@ class HashMap<K, V> {
      * Delete by key. Marks the slot as a tombstone (0xFE) rather than
      * empty so existing probe chains through it stay intact; the
      * tombstone counter feeds the rehash trigger.
+     *
+     * @param key  key to delete; matched by `==`, no-op when absent
      */
     fn remove(key : K) : boolean {
         // GROUP_WIDTH = 16; META_MIRROR = 16; H2_MASK = 0x7F.

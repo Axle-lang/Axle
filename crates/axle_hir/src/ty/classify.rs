@@ -13,6 +13,7 @@ impl HirType {
             HirType::User(id) => Some(*id),
             HirType::HeapOwned(inner)
             | HirType::HeapShared(inner)
+            | HirType::HeapWeak(inner)
             | HirType::Borrow(inner)
             | HirType::Nullable(inner) => inner.peel_class_id(),
             HirType::ArenaRef(inner, _) => inner.peel_class_id(),
@@ -91,6 +92,7 @@ impl HirType {
             | HirType::ArenaRef(..)
             | HirType::HeapOwned(_)
             | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
             | HirType::Borrow(_)
             | HirType::Ptr(_)
             | HirType::Tuple(_)
@@ -115,9 +117,10 @@ impl HirType {
     /// for the `hash(key)` builtin's type dispatcher in codegen.
     pub fn peel_hash_key(&self) -> &HirType {
         match self {
-            HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
-                inner.peel_hash_key()
-            }
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::HeapWeak(inner)
+            | HirType::Borrow(inner) => inner.peel_hash_key(),
             HirType::I8
             | HirType::I16
             | HirType::I32
@@ -154,6 +157,7 @@ impl HirType {
             self,
             HirType::HeapOwned(_)
                 | HirType::HeapShared(_)
+                | HirType::HeapWeak(_)
                 | HirType::Borrow(_)
                 | HirType::ArenaRef(_, _)
         )
@@ -215,6 +219,7 @@ impl HirType {
             // sema helper.
             HirType::HeapOwned(_)
             | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
             | HirType::Borrow(_)
             | HirType::ArenaRef(..)
             | HirType::User(_) => None,
@@ -245,6 +250,7 @@ impl HirType {
             HirType::ArenaRef(..)
                 | HirType::HeapOwned(_)
                 | HirType::HeapShared(_)
+                | HirType::HeapWeak(_)
                 | HirType::Borrow(_)
         )
     }
@@ -324,6 +330,7 @@ impl HirType {
                 | HirType::String
                 | HirType::HeapOwned(_)
                 | HirType::HeapShared(_)
+                | HirType::HeapWeak(_)
                 | HirType::Borrow(_)
                 | HirType::ArenaRef(..)
                 | HirType::Nullable(_)
@@ -346,6 +353,7 @@ impl HirType {
             HirType::String
             | HirType::HeapOwned(_)
             | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
             | HirType::Borrow(_)
             | HirType::ArenaRef(..)
             | HirType::User(_)
@@ -386,6 +394,7 @@ impl HirType {
             | HirType::String
             | HirType::HeapOwned(_)
             | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
             | HirType::Borrow(_)
             | HirType::ArenaRef(..)
             | HirType::User(_)

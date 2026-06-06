@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 /// Current on-disk schema version. Increment on any breaking
 /// change to the shapes below.
-pub const CURRENT_SCHEMA_VERSION: u32 = 3;
+pub const CURRENT_SCHEMA_VERSION: u32 = 4;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -69,6 +69,12 @@ pub struct HirModuleExport {
 pub struct HirTypeExport {
     pub name: String,
     pub kind: HirTypeExportKind,
+    /// Raw `/** … */` doc text recovered from the `.axle` source at
+    /// build time (description + `@tag` lines, framing stripped),
+    /// surfaced by the LSP on hover / completion. `None` when the
+    /// declaration carries no doc block.
+    #[serde(default)]
+    pub doc: Option<String>,
 }
 
 /// Flavour of a declared type.
@@ -95,6 +101,14 @@ pub struct HirClassExport {
     /// Method names that live in the module's `functions` list
     /// under the mangled name `ClassName.methodName`.
     pub methods: Vec<String>,
+    /// Raw `/** … */` doc text per method, index-aligned with
+    /// `methods`. Empty (or shorter) when methods carry no docs.
+    /// Surfaced by the LSP on hover / completion.
+    #[serde(default)]
+    pub method_docs: Vec<Option<String>>,
+    /// Raw `/** … */` doc text for the class declaration itself.
+    #[serde(default)]
+    pub doc: Option<String>,
     /// Classes this one extends (transitively — first entry is
     /// the immediate parent).
     pub extends: Vec<String>,
@@ -196,6 +210,10 @@ pub struct HirFunctionExport {
     #[serde(default)]
     pub link_name: Option<String>,
     pub visibility: Visibility,
+    /// Raw `/** … */` doc text recovered from the `.axle` source at
+    /// build time. Surfaced by the LSP on hover / completion.
+    #[serde(default)]
+    pub doc: Option<String>,
 }
 
 /// Visibility of a class member or a module-level declaration.

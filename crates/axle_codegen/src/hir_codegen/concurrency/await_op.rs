@@ -92,6 +92,7 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
         )?),
         HirType::HeapOwned(_)
         | HirType::HeapShared(_)
+        | HirType::HeapWeak(_)
         | HirType::ArenaRef(..)
         | HirType::Borrow(_)
         | HirType::String => Ok(cg

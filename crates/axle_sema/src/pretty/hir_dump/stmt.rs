@@ -112,6 +112,36 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
             write_indent(out, indent);
             let _ = writeln!(out, "mutex_destroy({});", expr_to_str(program, e));
         }
+        HirStmtKind::DropOwnedObject {
+            class_id,
+            ptr,
+            nullable,
+        } => {
+            write_indent(out, indent);
+            let dtor = class_id.map_or_else(|| "-".to_string(), |c| format!("class#{}", c.0));
+            let _ = writeln!(
+                out,
+                "drop_owned[dtor={}{}]({});",
+                dtor,
+                if *nullable { ", nullable" } else { "" },
+                expr_to_str(program, ptr)
+            );
+        }
+        HirStmtKind::DropArray {
+            ptr,
+            has_header,
+            free_size,
+        } => {
+            write_indent(out, indent);
+            let tier = free_size.map_or_else(|| "libc".to_string(), |n| format!("huge:{n}"));
+            let _ = writeln!(
+                out,
+                "drop_array[{}{}]({});",
+                tier,
+                if *has_header { ", header" } else { "" },
+                expr_to_str(program, ptr)
+            );
+        }
         HirStmtKind::StackDtor { class, ptr } => {
             write_indent(out, indent);
             let _ = writeln!(
