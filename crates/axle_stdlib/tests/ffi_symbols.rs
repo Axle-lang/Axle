@@ -144,6 +144,16 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // codegen emits the runtime length-compare that traps through
         // `axle_panic_oob(idx, len)`. Defined in `axle_runtime`.
         "axle_panic_oob",
+        // O(1) `string` byte length read off the length-prefixed string
+        // header. Bound by `strByteLen` in `axle/ffi/libc/cstr.axle` and
+        // called by the pure-Axle `std/io` / `std/text` classes. Defined
+        // in `axle_runtime`.
+        "axle_string_byte_len",
+        // Portable libc `stdin` FILE* accessor — the read-side shim
+        // (`axle_libc_stdout` / `axle_libc_stderr` are the write side)
+        // bound by `axle_libc_stdin` in `axle/io/io.axle` for the
+        // pure-Axle `Scanner`. Defined in `axle_runtime::ffi`.
+        "axle_libc_stdin",
     ];
     // libm symbols introduced by the `@link_name("...")` bindings in
     // `axle/ffi/libm.axle` (consumed by `axle/numeric/math.axle`

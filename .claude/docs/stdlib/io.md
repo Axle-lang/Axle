@@ -49,7 +49,7 @@ Wraps a `FileOutputStream` for formatted text output. For stdout use `Console.pr
 
 ## `class Scanner implements Closeable`
 
-Wraps `BufReader<Stdin>`; line buffering survives across calls.
+Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin` runtime shim). A one-byte pushback slot lets `hasNextLine` look ahead for EOF without consuming the byte the next read returns. `nextI32` / `nextI64` / `nextF64` read a line and parse it via `std::text::{parseI32, parseI64, parseF64}`.
 
 | Method | Signature | Throws |
 |---|---|---|

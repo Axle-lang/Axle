@@ -29,12 +29,6 @@ pub mod thread;
 #[path = "../native/lang.rs"]
 pub mod axle_native_lang;
 
-/// `#[axle_native]` shims for `Console` (`runtime/console.axle`).
-/// Stdio is process-global state, so the class lives next to the
-/// rest of the OS-interface primitives.
-#[path = "../native/console.rs"]
-pub mod axle_native_console;
-
 /// Axle-IR bitcode of the runtime's user-facing classes
 /// (`axle_runtime/axle/*.axle`). Built by `build.rs` and
 /// `include_bytes!`'d here.

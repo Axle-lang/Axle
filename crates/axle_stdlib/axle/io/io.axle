@@ -14,8 +14,18 @@
 
 use std::ffi::libc::fs;     // fs::fopen / fs::fread / fs::fseek / ... + fs::SEEK_* / fs::EOF
 use std::ffi::libc::cstr::strByteLen;   // byte length of a `string` (mem's libc_strlen is ptr-typed)
-use std::text::bytesToString;   // safe owned `string` from a byte array
-use std::lang::{IOException, FileNotFoundException};
+use std::text::{bytesToString, parseI32, parseI64, parseF64};   // byte→string + base-10 / IEEE-754 parsers
+use std::lang::{IOException, FileNotFoundException, ParseException};
+
+// ─── stdin handle (portable runtime shim) ───────────────────
+//
+// `Scanner` reads the process-wide stdin `FILE*`. The POSIX
+// (`extern FILE*`) vs MSVC CRT (`__acrt_iob_func(0)`) divergence is
+// resolved once in `axle_runtime::ffi::axle_libc_stdin`; the binding
+// below resolves to it at link time (the read-side mirror of the
+// `axle_libc_stdout` / `axle_libc_stderr` shims `Console` binds).
+@link_name("axle_libc_stdin")
+native fn axle_libc_stdin() : ptr;
 
 // ─── FFI stream-handle seam ─────────────────────────────────
 //
@@ -136,47 +146,6 @@ class File implements Closeable {
      * satisfies the `Closeable` contract.
      */
     fn close() : void throws IOException { }
-}
-
-// ─── Scanner — conventional stdin reader ──────────────────────
-
-/**
- * One Scanner per program is the usual shape. The default ctor binds
- * to process stdin; methods read through the underlying buffered
- * reader so partial-line state survives across calls.
- */
-class Scanner implements Closeable {
-    handle : i64,
-
-    /**
-     * Read the next line (excluding the terminator).
-     * @throws IOException on a read failure.
-     */
-    native fn nextLine() : string throws IOException;
-
-    /**
-     * Read the next whitespace-delimited token as an `i32`.
-     * @throws ParseException if the token is not a valid integer.
-     */
-    native fn nextI32() : i32 throws IOException, ParseException;
-
-    /**
-     * Read the next whitespace-delimited token as an `i64`.
-     * @throws ParseException if the token is not a valid integer.
-     */
-    native fn nextI64() : i64 throws IOException, ParseException;
-
-    /**
-     * Read the next whitespace-delimited token as an `f64`.
-     * @throws ParseException if the token is not a valid number.
-     */
-    native fn nextF64() : f64 throws IOException, ParseException;
-
-    /** Whether another line is available before EOF. */
-    native fn hasNextLine() : boolean;
-
-    /** Release the underlying reader. */
-    native fn close() : void throws IOException;
 }
 
 // ─── FileInputStream / FileOutputStream — raw byte streams ────
@@ -600,5 +569,135 @@ class PrintWriter implements Closeable {
             fs::fclose(asStream(this.file));
             this.file = 0;
         }
+    }
+}
+
+// ─── Scanner — conventional stdin reader ──────────────────────
+//
+// Defined after `ByteArrayOutputStream` so its layout is known: the
+// line accumulator below is a `ByteArrayOutputStream`.
+
+/**
+ * Conventional stdin reader over the libc stdin `FILE*`. One Scanner
+ * per program is the usual shape; the default ctor binds to the
+ * process stdin handle. A one-byte pushback slot
+ * (`peeked`) lets `hasNextLine` look ahead for EOF without consuming
+ * the byte the next read must return.
+ */
+class Scanner implements Closeable {
+    handle : i64,   // libc stdin FILE* as an integer address; 0 once closed
+    peeked : i32,   // one-byte lookahead, or -1 when the slot is empty
+
+    /** Bind to the process-wide stdin handle with an empty pushback. */
+    constructor() {
+        this.handle = streamHandle(axle_libc_stdin());
+        this.peeked = 0 - 1;
+    }
+
+    /**
+     * Pull the next byte: the pushed-back byte if one is waiting,
+     * else a fresh `fgetc` from stdin. Returns `EOF` (-1) at end of
+     * stream.
+     */
+    fn _nextByte() : i32 {
+        if (this.peeked >= 0) {
+            let b : i32 = this.peeked;
+            this.peeked = 0 - 1;
+            return b;
+        }
+        return fs::fgetc(asStream(this.handle));
+    }
+
+    /**
+     * Read the next line (excluding the terminator); "" at EOF. A
+     * trailing CR is dropped so a CRLF terminator chomps cleanly.
+     * @throws IOException if the scanner has been closed.
+     */
+    fn nextLine() : string throws IOException {
+        const NEWLINE_CHAR : i32 = 10;   // '\n'
+        const CR_CHAR : i32 = 13;        // '\r'
+
+        if (this.handle == 0) {
+            throw IOException("Scanner.nextLine: scanner closed");
+        }
+        let byte : i32 = this._nextByte();
+        if (byte < 0) { return ""; }     // EOF before any byte
+        // Accumulate into a growable byte sink — its `i8[]` storage is
+        // compiler-managed (freed when `line` drops).
+        let line : ByteArrayOutputStream = new ByteArrayOutputStream();
+        while (byte >= 0 && byte != NEWLINE_CHAR) {
+            if (byte == CR_CHAR) {
+                let nxt : i32 = this._nextByte();
+                if (nxt == NEWLINE_CHAR) {
+                    byte = nxt;            // CRLF — drop the CR; loop exits on LF
+                } else {
+                    line.write(CR_CHAR);   // lone CR — keep it, carry on
+                    byte = nxt;
+                }
+            } else {
+                line.write(byte);
+                byte = this._nextByte();
+            }
+        }
+        return line.toString();
+    }
+
+    /**
+     * Whether another line is available before EOF. Peeks one byte
+     * into the pushback slot so the following read still returns it.
+     */
+    fn hasNextLine() : boolean {
+        if (this.handle == 0) { return false; }
+        if (this.peeked >= 0) { return true; }
+        let b : i32 = fs::fgetc(asStream(this.handle));
+        if (b < 0) { return false; }
+        this.peeked = b;
+        return true;
+    }
+
+    /**
+     * Read the next line and parse it as a base-10 `i32`.
+     * @throws IOException if input is exhausted before a line is read.
+     * @throws ParseException if the line is not a valid integer.
+     */
+    fn nextI32() : i32 throws IOException, ParseException {
+        if (!this.hasNextLine()) {
+            throw IOException("Scanner.nextI32: end of input");
+        }
+        return parseI32(this.nextLine());
+    }
+
+    /**
+     * Read the next line and parse it as a base-10 `i64`.
+     * @throws IOException if input is exhausted before a line is read.
+     * @throws ParseException if the line is not a valid integer.
+     */
+    fn nextI64() : i64 throws IOException, ParseException {
+        if (!this.hasNextLine()) {
+            throw IOException("Scanner.nextI64: end of input");
+        }
+        return parseI64(this.nextLine());
+    }
+
+    /**
+     * Read the next line and parse it as an IEEE-754 `f64`.
+     * @throws IOException if input is exhausted before a line is read.
+     * @throws ParseException if the line is not a valid number.
+     */
+    fn nextF64() : f64 throws IOException, ParseException {
+        if (!this.hasNextLine()) {
+            throw IOException("Scanner.nextF64: end of input");
+        }
+        return parseF64(this.nextLine());
+    }
+
+    /**
+     * Release the scanner. The process-wide stdin handle is shared, so
+     * `close()` does not `fclose` it (that would break any other
+     * reader); it only marks this Scanner inert.
+     */
+    fn close() : void throws IOException {
+        this.handle = 0;
+        this.peeked = 0 - 1;
     }
 }
