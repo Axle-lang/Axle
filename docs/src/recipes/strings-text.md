@@ -206,6 +206,12 @@ let s : string = new StringBuilder()
 on `string` is O(n²). Use the builder for loops with more than a
 handful of iterations.
 
+A `string` carries its byte length in a header just before the
+bytes, so `length` and `byteAt` are O(1) (a header read, not a
+scan). The O(n²) of iterative `+` is therefore purely the repeated
+copying of the growing left operand — not a length recomputation —
+which is exactly what `StringBuilder` amortises away.
+
 ## JSON
 
 ```axle
