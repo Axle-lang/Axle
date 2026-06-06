@@ -60,9 +60,13 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // `{ i64 byte_len, [N+1 x i8] data }` — the i64 forces 8-byte struct
     // alignment, so the data starts at offset 8 (= the header size) and
     // `value - 8` is an aligned `i64` load of the length.
-    let init = cg
-        .context
-        .const_struct(&[i64_ty.const_int(byte_len, false).into(), i8_ty.const_array(&arr).into()], false);
+    let init = cg.context.const_struct(
+        &[
+            i64_ty.const_int(byte_len, false).into(),
+            i8_ty.const_array(&arr).into(),
+        ],
+        false,
+    );
     let name = labels::ll_string_global(id);
     let global = cg.mcg.module.add_global(init.get_type(), None, &name);
     global.set_initializer(&init);
