@@ -122,9 +122,6 @@ pub const UNSET_LEAKED_PAST_SEMA: &str =
 pub const NESTED_TYPE_LEAKED_PAST_SEMA: &str =
     "HirStmtKind::NestedItem(Type) reached codegen — sema's `checks::unsupported_features` \
      should have rejected with E0705";
-pub const GLOBAL_LEAKED_PAST_SEMA: &str =
-    "HirExprKind::Global reached codegen — sema's `checks::unsupported_features` \
-     should have rejected with E0706";
 
 // ── Legacy aliases — kept for compatibility with codegen sites that
 //    haven't been migrated yet (no-op if the sema check ran).
@@ -164,16 +161,12 @@ pub const STRING_CONCAT_EMPTY: &str =
     "StringConcat reached codegen with no parts — sema invariant violated \
      (HIR `StringConcat` is produced from `a + b` or interpolation, ≥ 2 ops)";
 
-/// `HirExprKind::Global(id)` — top-level globals don't yet emit as
-/// LLVM module globals. The diagnostic interpolates the referenced
-/// symbol name to make the failure greppable.
-pub fn top_level_global_unsupported(name: &str) -> String {
-    format!(
-        "top-level globals are not yet emitted as LLVM module globals \
-         (referenced: `{}`)",
-        name
-    )
-}
+/// `HirExprKind::Global(id)` whose id has no entry in
+/// `HirProgram::globals` — sema registers one per top-level global, so a
+/// miss is an internal invariant break, not a user error.
+pub const GLOBAL_ID_OUT_OF_RANGE: &str =
+    "Global(id) reached codegen with an id outside HirProgram::globals — \
+     sema preregister_ids must push one HirGlobal per top-level constant";
 
 /// `for (x of expr)` / `for (x in expr)` where `expr` is not a
 /// `Range<T>` requires the iterator protocol (`expr.iter()`,

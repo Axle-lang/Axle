@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0720
+// A top-level global must be initialised by a constant expression; a
+// function call is not constant.
+const X : i32 = compute();
+
+fn compute() : i32 { return 5; }
+
+fn main() : i32 { return X; }

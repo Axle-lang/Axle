@@ -4,7 +4,7 @@
 //! `HirGlobal` binding type.
 
 use super::binding::HirParameter;
-use crate::ids::{FunctionId, GlobalId, TypeId};
+use crate::ids::{FunctionId, GlobalId, StringId, TypeId};
 use crate::ty::HirType;
 use axle_diagnostics::Span;
 
@@ -115,16 +115,33 @@ pub struct HirEnumVariant {
     pub span: Span,
 }
 
-/// A top-level `let` / `const` global variable declaration.
+/// The compile-time-constant value of a top-level global, evaluated by
+/// sema from the declaration's initializer. Codegen materialises it
+/// directly at each use site (constants are inlined, not stored), so a
+/// `Str` carries the interned [`StringId`] the codegen string path emits.
+#[derive(Debug, Clone)]
+pub enum HirConstValue {
+    Int(i64),
+    Float(f64),
+    Bool(bool),
+    Char(char),
+    Str(StringId),
+}
+
+/// A top-level `let` / `const` global constant.
 ///
 /// Addressed by [`GlobalId`], whose numeric value is the index into
 /// [`super::HirProgram::globals`]. Stored separately from locals (which live
-/// on each [`super::HirFunction`]) so codegen can materialise them as
-/// module-level LLVM globals rather than function-scoped allocas.
+/// on each [`super::HirFunction`]). `init` is the constant value sema
+/// evaluated from the initializer; a [`HirExprKind::Global`] read
+/// materialises it inline at the use site.
+///
+/// [`HirExprKind::Global`]: crate::HirExprKind::Global
 #[derive(Debug, Clone)]
 pub struct HirGlobal {
     pub id: GlobalId,
     pub name: String,
     pub ty: HirType,
+    pub init: HirConstValue,
     pub span: Span,
 }

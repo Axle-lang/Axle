@@ -339,8 +339,24 @@ spanned error because codegen has no lowering for them yet:
 | `unset(x)` | `unset(handle);` | E0704 |
 | Nested type declaration (`class` / `struct` in a fn body) | — | E0705 |
 
-(A top-level global read from a function body is **accepted** by sema —
-the E0706 slot is reserved but never minted; see the error catalogue.)
+### Top-level constants
+
+A `const` / `let` written at file scope is a **top-level constant**:
+
+```axle
+const SCREEN_W : i32 = 960
+const GRAVITY  : f64 = -9.81
+const TITLE          = "axle"   // type inferred → string
+```
+
+The initialiser must be a compile-time constant — a literal, optionally
+negated (`-7`, `-9.81`). A missing or non-constant initialiser is **E0720
+"must be initialised by a constant expression"**, and an initialiser whose
+type contradicts the annotation is **E0001**. Sema evaluates the value and
+codegen materialises it inline at each read (constants carry no runtime
+storage). A top-level constant is visible to any module that imports it
+(`use crate::config::SCREEN_W;`), so it is the idiomatic way to **export**
+shared tunables across a project.
 
 Lambdas are gated on closure conversion + dispatch ABI; async blocks on
 the async state-machine lowering. See

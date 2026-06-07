@@ -67,9 +67,9 @@ pub use expr::{BoundsCheckPolicy, IndexSignedness, RangeSignedness};
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    FpMode, HirAllocStrategy, HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal,
-    HirInterfaceMethod, HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, InlineHint,
-    MallocRuntimeCheck, NodeIdAllocator, ParamAbiAttrs, SlotClass,
+    FpMode, HirAllocStrategy, HirConstValue, HirEnumVariant, HirField, HirFunction,
+    HirFunctionKind, HirGlobal, HirInterfaceMethod, HirLambda, HirLocal, HirParameter, HirProgram,
+    HirTypeDef, InlineHint, MallocRuntimeCheck, NodeIdAllocator, ParamAbiAttrs, SlotClass,
 };
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirBlock,

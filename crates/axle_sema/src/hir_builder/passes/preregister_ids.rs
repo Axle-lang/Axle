@@ -265,10 +265,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         v: &axle_ast::declaration::VariableDecl,
         span: Span,
     ) {
-        let ty = match &v.var_type {
-            Some(axle_ast::AxleType::Inferred) | None => axle_hir::HirType::Unit,
-            Some(t) => types::resolve_type(ctx, t, span),
-        };
+        let (ty, init) = eval_global_const(ctx, v, span);
         let id = axle_hir::GlobalId::new(
             u32::try_from(ctx.program.globals.len())
                 .expect("global count exceeds u32 on this target"),
@@ -277,8 +274,133 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
             id,
             name: v.name.clone(),
             ty: ty.clone(),
+            init,
             span,
         });
         ctx.naming.ids.insert_global(v.name.clone(), id, ty);
     }
+}
+
+/// User-facing name of a primitive type, for global-mismatch diagnostics.
+fn ty_name(ty: &axle_hir::HirType) -> &'static str {
+    match ty {
+        axle_hir::HirType::I8 => "i8",
+        axle_hir::HirType::I16 => "i16",
+        axle_hir::HirType::I32 => "i32",
+        axle_hir::HirType::I64 => "i64",
+        axle_hir::HirType::F32 => "f32",
+        axle_hir::HirType::F64 => "f64",
+        axle_hir::HirType::Bool => "boolean",
+        axle_hir::HirType::Char => "char",
+        axle_hir::HirType::String => "string",
+        _ => "value",
+    }
+}
+
+/// Evaluate a top-level global's initializer to a constant. Returns the
+/// resolved type and value; on a missing / non-constant initializer or a
+/// type mismatch it records the diagnostic and returns a safe placeholder
+/// (compilation has already failed, so the placeholder never reaches
+/// codegen).
+fn eval_global_const(
+    ctx: &mut LowerCtx,
+    v: &axle_ast::declaration::VariableDecl,
+    span: Span,
+) -> (axle_hir::HirType, axle_hir::HirConstValue) {
+    let declared = match &v.var_type {
+        Some(axle_ast::AxleType::Inferred) | None => None,
+        Some(t) => Some(types::resolve_type(ctx, t, span)),
+    };
+    match &v.initializer {
+        Some(init) => eval_const_expr(ctx, &v.name, declared.as_ref(), init, span),
+        None => {
+            ctx.err(SemanticError::global_requires_const_initializer(
+                &v.name, span,
+            ));
+            (
+                declared.unwrap_or(axle_hir::HirType::I32),
+                axle_hir::HirConstValue::Int(0),
+            )
+        }
+    }
+}
+
+/// Const-fold a literal (optionally negated) into a `HirConstValue`,
+/// coercing to the declared type or inferring one from the literal.
+fn eval_const_expr(
+    ctx: &mut LowerCtx,
+    name: &str,
+    declared: Option<&axle_hir::HirType>,
+    expr: &axle_ast::Expression,
+    span: Span,
+) -> (axle_hir::HirType, axle_hir::HirConstValue) {
+    use axle_hir::{HirConstValue as CV, HirType as T};
+    match &expr.kind {
+        axle_ast::ExpressionKind::IntLiteral(i) => match declared {
+            None | Some(T::I32) => (T::I32, CV::Int(*i)),
+            Some(t @ (T::I8 | T::I16 | T::I64)) => (t.clone(), CV::Int(*i)),
+            Some(t @ (T::F32 | T::F64)) => (t.clone(), CV::Float(*i as f64)),
+            Some(t) => mismatch(ctx, name, t, "integer", span, CV::Int(*i)),
+        },
+        axle_ast::ExpressionKind::FloatLiteral(f) => match declared {
+            None | Some(T::F64) => (T::F64, CV::Float(*f)),
+            Some(T::F32) => (T::F32, CV::Float(*f)),
+            Some(t) => mismatch(ctx, name, t, "float", span, CV::Float(*f)),
+        },
+        axle_ast::ExpressionKind::BoolLiteral(b) => match declared {
+            None | Some(T::Bool) => (T::Bool, CV::Bool(*b)),
+            Some(t) => mismatch(ctx, name, t, "boolean", span, CV::Bool(*b)),
+        },
+        axle_ast::ExpressionKind::CharLiteral(c) => match declared {
+            None | Some(T::Char) => (T::Char, CV::Char(*c)),
+            Some(t) => mismatch(ctx, name, t, "char", span, CV::Char(*c)),
+        },
+        axle_ast::ExpressionKind::StringLiteral(s) => {
+            let id = ctx.intern_string(s.clone());
+            match declared {
+                None | Some(T::String) => (T::String, CV::Str(id)),
+                Some(t) => mismatch(ctx, name, t, "string", span, CV::Str(id)),
+            }
+        }
+        axle_ast::ExpressionKind::Unary {
+            op: axle_ast::UnaryOp::Negate,
+            operand,
+        } => {
+            let (ty, val) = eval_const_expr(ctx, name, declared, operand, span);
+            match val {
+                CV::Int(i) => (ty, CV::Int(-i)),
+                CV::Float(f) => (ty, CV::Float(-f)),
+                other => {
+                    ctx.err(SemanticError::global_requires_const_initializer(name, span));
+                    (ty, other)
+                }
+            }
+        }
+        _ => {
+            ctx.err(SemanticError::global_requires_const_initializer(name, span));
+            (
+                declared.cloned().unwrap_or(T::I32),
+                axle_hir::HirConstValue::Int(0),
+            )
+        }
+    }
+}
+
+/// Record a global type-mismatch diagnostic and pass the value through so
+/// the placeholder global keeps a coherent shape.
+fn mismatch(
+    ctx: &mut LowerCtx,
+    name: &str,
+    declared: &axle_hir::HirType,
+    found: &str,
+    span: Span,
+    val: axle_hir::HirConstValue,
+) -> (axle_hir::HirType, axle_hir::HirConstValue) {
+    ctx.err(SemanticError::global_type_mismatch(
+        name,
+        ty_name(declared),
+        found,
+        span,
+    ));
+    (declared.clone(), val)
 }

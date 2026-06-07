@@ -110,7 +110,7 @@ the adjacent array-cast rules — is consolidated in
 
 **Reserved / referenced but never minted** :
 - **E0702** — slot kept open for the `HirCallTarget::Import` codegen-leak case; sema intentionally accepts unresolved imports as deferred. Codegen's `IMPORT_CALL_LEAKED_PAST_SEMA` marker mentions the code but no sema factory mints it.
-- **E0706** — same shape for `HirExprKind::Global` reaching codegen. `GLOBAL_LEAKED_PAST_SEMA` references the code; sema accepts globals as well-formed HIR consumed by escape / ownership before codegen.
+- **E0706** — retired. It was reserved for `HirExprKind::Global` reaching codegen back when top-level globals were unlowered; codegen now materialises top-level constants directly (a constant initialiser is required — see E0720 below), so the leak marker is gone.
 
 ## Concurrency dispatch (E0710-E0713)
 
@@ -134,6 +134,12 @@ Sema-time rejections at the surface call site for vector builtins. See [`../simd
 | E0716 | Argument type doesn't match the SIMD builtin's expected signature (`f32x8.fma(i32, f32x8, f32x8)`) |
 | E0717 | Literal-list constructor lane count mismatch (`f32x8(1.0, 2.0)`) |
 | E0718 | FMA / float-only op invoked on an integer-lane vector (`i32x4.fma(...)`) — promotes the codegen-side `VECTOR_BUILTIN_FMA_INTEGER_*` invariant to a sema-time diagnostic |
+
+## Top-level constants (E0720)
+
+| Code | Trigger |
+|---|---|
+| E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, optionally negated). A type clash between the annotation and the constant is **E0001**. |
 
 ## Reserved for GPU (E0600-E0610)
 

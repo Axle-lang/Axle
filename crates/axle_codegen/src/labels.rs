@@ -429,13 +429,6 @@ pub fn ll_reduce_iadd_intrinsic(lanes: u32, scalar: &str) -> String {
     format!("llvm.vector.reduce.add.v{}{}", lanes, scalar)
 }
 
-/// Fallback display label for a global whose name was not registered
-/// at codegen time. Should never be reached on well-formed HIR; the
-/// label only surfaces in diagnostics.
-pub fn ll_unknown_global_label(id: u32) -> String {
-    format!("<GlobalId({})>", id)
-}
-
 // ── Arithmetic — integer ─────────────────────────────────────────────────────
 pub const LL_ADD: &str = "add";
 pub const LL_SUB: &str = "sub";

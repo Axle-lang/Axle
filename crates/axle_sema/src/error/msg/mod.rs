@@ -10,6 +10,7 @@ mod bounds;
 mod concurrency;
 mod exception;
 mod flow;
+mod globals;
 pub mod internal;
 mod memory;
 mod name;

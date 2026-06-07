@@ -1,0 +1,5 @@
+// EXPECT_ERROR: E0001
+// The constant initializer's type must match the declared type.
+const X : i32 = "not an int";
+
+fn main() : i32 { return X; }
