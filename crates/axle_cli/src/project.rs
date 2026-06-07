@@ -1,12 +1,17 @@
 //! Local-module resolution — gather an entry `.axle` file and the
-//! sibling modules it imports into a single translation unit.
+//! modules it imports into a single translation unit.
 //!
 //! The pipeline compiles one source string. A `use <module>::<symbol>;`
-//! whose leading path segment names a sibling `.axle` file (anything
-//! other than the `std` root) is a **local import**: that file is read,
-//! its own imports resolved transitively, and every file is
-//! concatenated — dependencies first, entry last — into one source the
-//! normal pipeline then compiles.
+//! whose leading path segment is not the `std` root is a **local
+//! import**. Its module path (every segment but the imported symbol)
+//! resolves to a sibling file relative to the importing file's own
+//! folder — `<a>::<b>` → `<file-dir>/<a>/<b>.axle` — unless it begins
+//! with the `crate` root, which (like Rust) resolves from the package's
+//! source **root** instead: `crate::<a>::<b>` → `<root>/<a>/<b>.axle`.
+//! That lets a file in a subfolder reach a module elsewhere in the
+//! package. The resolved file is read, its own imports resolved
+//! transitively, and every file is concatenated — dependencies first,
+//! entry last — into one source the normal pipeline then compiles.
 //!
 //! The merged unit is one namespace: every top-level class / function
 //! is visible across all files, so the local `use` lines are stripped
@@ -54,16 +59,23 @@ fn canon(p: &Path) -> PathBuf {
     fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
-/// The sibling file a `use` path resolves to, or `None` when the path
-/// is a stdlib import (`std::…`) or no matching file exists. The path
-/// segments map to `<dir>/<seg>/…/<seg>.axle`.
-fn local_module_file(dir: &Path, segs: &[&str]) -> Option<PathBuf> {
+/// The file a `use` path resolves to, or `None` when the path is a
+/// stdlib import (`std::…`) or no matching file exists. A `crate`-rooted
+/// path resolves its remaining segments from the package `root`; any
+/// other path resolves relative to the importing file's `dir`. Segments
+/// map to `<base>/<seg>/…/<seg>.axle`.
+fn local_module_file(dir: &Path, root: &Path, segs: &[&str]) -> Option<PathBuf> {
     let first = *segs.first()?;
     if first == "std" {
         return None;
     }
-    let mut p = dir.to_path_buf();
-    for s in segs {
+    let (base, parts): (&Path, &[&str]) = if first == "crate" {
+        (root, &segs[1..])
+    } else {
+        (dir, segs)
+    };
+    let mut p = base.to_path_buf();
+    for s in parts {
         p.push(s);
     }
     p.set_extension("axle");
@@ -75,11 +87,14 @@ fn local_module_file(dir: &Path, segs: &[&str]) -> Option<PathBuf> {
 }
 
 /// Lex + parse one file, recording its `use` sites and local
-/// dependencies, then recurse into those dependencies. Diagnostics for
-/// a lex / parse failure are printed against that file's own source.
+/// dependencies, then recurse into those dependencies. Relative imports
+/// resolve against the file's own folder; `crate`-rooted imports resolve
+/// against `root` (the package source root), which stays constant across
+/// the recursion. Diagnostics for a lex / parse failure are printed
+/// against that file's own source.
 fn parse_file(
     file: &Path,
-    dir: &Path,
+    root: &Path,
     cache: &mut HashMap<PathBuf, FileInfo>,
     dep_names: &HashSet<String>,
 ) -> Result<(), ()> {
@@ -87,6 +102,10 @@ fn parse_file(
     if cache.contains_key(&key) {
         return Ok(());
     }
+    let dir = file
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| root.to_path_buf());
 
     let path_str = file.to_string_lossy().to_string();
     let source = match fs::read_to_string(file) {
@@ -119,7 +138,7 @@ fn parse_file(
     for decl in &program.declarations {
         if let DeclarationKind::Use(u) = &decl.kind {
             let segs: Vec<&str> = u.path.iter().map(|s| s.name.as_str()).collect();
-            let module_file = local_module_file(dir, &segs);
+            let module_file = local_module_file(&dir, root, &segs);
             // A `use` targets in-project code when it names a sibling
             // module file OR a declared dependency (`use <dep>::…`);
             // both are merged into this translation unit, so the line is
@@ -141,11 +160,7 @@ fn parse_file(
     let dep_files = deps.clone();
     cache.insert(key, FileInfo { source, uses, deps });
     for dep in dep_files {
-        let dep_dir = dep
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| dir.to_path_buf());
-        parse_file(&dep, &dep_dir, cache, dep_names)?;
+        parse_file(&dep, root, cache, dep_names)?;
     }
     Ok(())
 }
@@ -298,11 +313,7 @@ pub fn resolve_project(entry: &Path, deps: &[(String, PathBuf)]) -> Result<Strin
             .filter(|f| f.file_name().map(|n| n != "main.axle").unwrap_or(true))
             .collect();
         for f in &files {
-            let d = f
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| PathBuf::from("."));
-            parse_file(f, &d, &mut cache, &dep_names)?;
+            parse_file(f, root, &mut cache, &dep_names)?;
         }
         for f in &files {
             visit(f, &cache, &mut order, &mut done, &mut on_stack);
@@ -326,4 +337,92 @@ pub fn resolve_project(entry: &Path, deps: &[(String, PathBuf)]) -> Result<Strin
         }
     }
     Ok(combined)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process;
+
+    /// Build a throwaway `src/` tree under the OS temp dir; the caller
+    /// removes it. The name carries the pid + tag so parallel tests and
+    /// runs don't collide.
+    fn scratch_src(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("axle_proj_{}_{}", process::id(), tag))
+            .join("src");
+        fs::create_dir_all(&dir).expect("create scratch src");
+        dir
+    }
+
+    #[test]
+    fn test_resolve_crate_prefix_reaches_subfolder_module_merges() {
+        let src = scratch_src("crate_ok");
+        fs::create_dir_all(src.join("world")).unwrap();
+        fs::write(
+            src.join("world/thing.axle"),
+            "fn val() : i32 { return 5; }\n",
+        )
+        .unwrap();
+        fs::write(
+            src.join("main.axle"),
+            "use crate::world::thing::val;\nfn main() : i32 { return val(); }\n",
+        )
+        .unwrap();
+
+        let merged = resolve(&src.join("main.axle")).expect("resolve ok");
+        // The subfolder module is folded in, and the local `use` is stripped.
+        assert!(merged.contains("fn val()"));
+        assert!(!merged.contains("use crate::world::thing"));
+
+        let _ = fs::remove_dir_all(src.parent().unwrap());
+    }
+
+    #[test]
+    fn test_resolve_relative_sibling_in_subfolder_resolves() {
+        // A file in a subfolder importing a same-folder sibling by a bare
+        // (relative) path still resolves against its own directory.
+        let src = scratch_src("relative_ok");
+        fs::create_dir_all(src.join("world")).unwrap();
+        fs::write(
+            src.join("world/helper.axle"),
+            "fn helped() : i32 { return 9; }\n",
+        )
+        .unwrap();
+        fs::write(
+            src.join("world/thing.axle"),
+            "use helper::helped;\nfn val() : i32 { return helped(); }\n",
+        )
+        .unwrap();
+        fs::write(
+            src.join("main.axle"),
+            "use crate::world::thing::val;\nfn main() : i32 { return val(); }\n",
+        )
+        .unwrap();
+
+        let merged = resolve(&src.join("main.axle")).expect("resolve ok");
+        assert!(merged.contains("fn helped()"));
+        assert!(merged.contains("fn val()"));
+
+        let _ = fs::remove_dir_all(src.parent().unwrap());
+    }
+
+    #[test]
+    fn test_resolve_missing_crate_module_left_unresolved_not_merged() {
+        // A `crate::` path with no backing file is not a local import: it
+        // is left in place (it will surface as an ordinary sema error),
+        // and nothing extra is merged.
+        let src = scratch_src("crate_missing");
+        fs::write(
+            src.join("main.axle"),
+            "use crate::world::absent::val;\nfn main() : i32 { return 0; }\n",
+        )
+        .unwrap();
+
+        let merged = resolve(&src.join("main.axle")).expect("resolve ok");
+        // Single-file unit → returned unchanged, the `use` still present.
+        assert!(merged.contains("use crate::world::absent::val"));
+
+        let _ = fs::remove_dir_all(src.parent().unwrap());
+    }
 }
