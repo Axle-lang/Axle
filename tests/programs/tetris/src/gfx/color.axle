@@ -1,0 +1,28 @@
+// color — map a cell's colour id to a painted two-character block.
+//
+// Cells are rendered two characters wide so the well reads square in a
+// terminal (a glyph is about twice as tall as it is wide). A filled
+// cell is two spaces painted with an ANSI background colour; an empty
+// cell (id 0) is two blanks.
+
+use crate::platform::term::esc;
+
+/** ANSI background-colour code for colour id 1..7, or `40` (black). */
+fn bgCode(id : i32) : string {
+    if (id == 1) { return "46"; }   // I — cyan
+    if (id == 2) { return "43"; }   // O — yellow
+    if (id == 3) { return "45"; }   // T — magenta
+    if (id == 4) { return "42"; }   // S — green
+    if (id == 5) { return "41"; }   // Z — red
+    if (id == 6) { return "44"; }   // J — blue
+    if (id == 7) { return "47"; }   // L — white
+    return "40";
+}
+
+/** The two-character cell for colour `id` (0 = empty). */
+fn cell(id : i32) : string {
+    if (id == 0) {
+        return "  ";
+    }
+    return esc + "[" + bgCode(id) + "m  " + esc + "[0m";
+}

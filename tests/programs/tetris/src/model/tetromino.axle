@@ -1,0 +1,99 @@
+// tetromino — the seven pieces and their four rotations, as data.
+//
+// Each rotation is a 16-bit mask over a 4×4 box: bit `r*4 + c` is set
+// when cell (row r, col c) is filled. Bits are read with plain integer
+// arithmetic — `(mask / pow2(b)) % 2` — so no bitwise operators are
+// needed. `pieceCellCol` / `pieceCellRow` walk the four set bits in
+// order, giving the piece's four (col, row) cells.
+
+/** 2 raised to `b` (0 ≤ b ≤ 15). */
+fn pow2(b : i32) : i32 {
+    let v : i32 = 1;
+    let i : i32 = 0;
+    while (i < b) {
+        v = v * 2;
+        i = i + 1;
+    }
+    return v;
+}
+
+/** The 4×4 fill mask for piece `kind` (0..6) in rotation `rot` (0..3). */
+fn pieceMask(kind : i32, rot : i32) : i32 {
+    if (kind == 0) {            // I
+        if (rot == 0) { return 240; }
+        if (rot == 1) { return 17476; }
+        if (rot == 2) { return 3840; }
+        return 8738;
+    }
+    if (kind == 1) {            // O — rotation-invariant
+        return 102;
+    }
+    if (kind == 2) {            // T
+        if (rot == 0) { return 114; }
+        if (rot == 1) { return 610; }
+        if (rot == 2) { return 624; }
+        return 562;
+    }
+    if (kind == 3) {            // S
+        if (rot == 0) { return 54; }
+        if (rot == 1) { return 1122; }
+        if (rot == 2) { return 864; }
+        return 561;
+    }
+    if (kind == 4) {            // Z
+        if (rot == 0) { return 99; }
+        if (rot == 1) { return 612; }
+        if (rot == 2) { return 1584; }
+        return 306;
+    }
+    if (kind == 5) {            // J
+        if (rot == 0) { return 113; }
+        if (rot == 1) { return 550; }
+        if (rot == 2) { return 1136; }
+        return 802;
+    }
+    // kind == 6 — L
+    if (rot == 0) { return 116; }
+    if (rot == 1) { return 1570; }
+    if (rot == 2) { return 368; }
+    return 547;
+}
+
+/** Colour id (1..7) for piece `kind`. */
+fn pieceColor(kind : i32) : i32 {
+    return kind + 1;
+}
+
+/** Column (0..3) of the `idx`-th filled cell of `(kind, rot)`. */
+fn pieceCellCol(kind : i32, rot : i32, idx : i32) : i32 {
+    let mask : i32 = pieceMask(kind, rot);
+    let count : i32 = 0;
+    let b : i32 = 0;
+    while (b < 16) {
+        if ((mask / pow2(b)) % 2 == 1) {
+            if (count == idx) {
+                return b % 4;
+            }
+            count = count + 1;
+        }
+        b = b + 1;
+    }
+    return 0;
+}
+
+/** Row (0..3) of the `idx`-th filled cell of `(kind, rot)`. */
+fn pieceCellRow(kind : i32, rot : i32, idx : i32) : i32 {
+    let mask : i32 = pieceMask(kind, rot);
+    let count : i32 = 0;
+    let b : i32 = 0;
+    while (b < 16) {
+        if ((mask / pow2(b)) % 2 == 1) {
+            if (count == idx) {
+                return b / 4;
+            }
+            count = count + 1;
+        }
+        b = b + 1;
+    }
+    return 0;
+}

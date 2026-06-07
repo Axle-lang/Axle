@@ -1,0 +1,148 @@
+// game — the rules: a falling piece, collisions, locking, scoring.
+
+use crate::model::board::Board;
+use crate::model::tetromino::pieceCellCol;
+use crate::model::tetromino::pieceCellRow;
+use crate::model::tetromino::pieceColor;
+use crate::config::boardWidth;
+use crate::config::boardHeight;
+use crate::config::scoreForLines;
+use std::numeric::random::nextRangeI32;
+
+class Game {
+    board : Board,
+    ptype : i32,
+    rot : i32,
+    px : i32,
+    py : i32,
+    nextType : i32,
+    score : i32,
+    lines : i32,
+    over : boolean,
+
+    /** A fresh game with the first piece spawned. */
+    constructor() {
+        this.board = new Board();
+        this.nextType = nextRangeI32(0, 7);
+        this.score = 0;
+        this.lines = 0;
+        this.over = false;
+        this.ptype = 0;
+        this.rot = 0;
+        this.px = 0;
+        this.py = 0;
+        this.spawnPiece();
+    }
+
+    /** Whether `(kind, rot)` at `(x, y)` overlaps a wall or a locked cell. */
+    fn collides(kind : i32, rot : i32, x : i32, y : i32) : boolean {
+        let idx : i32 = 0;
+        while (idx < 4) {
+            let cx : i32 = x + pieceCellCol(kind, rot, idx);
+            let cy : i32 = y + pieceCellRow(kind, rot, idx);
+            if (cx < 0 || cx >= boardWidth || cy < 0 || cy >= boardHeight) {
+                return true;
+            }
+            if (this.board.occupied(cx, cy)) {
+                return true;
+            }
+            idx = idx + 1;
+        }
+        return false;
+    }
+
+    /** Bring in the queued piece; flag game over if it can't be placed. */
+    fn spawnPiece() : void {
+        this.ptype = this.nextType;
+        this.rot = 0;
+        this.px = boardWidth / 2 - 2;
+        this.py = 0;
+        this.nextType = nextRangeI32(0, 7);
+        if (this.collides(this.ptype, this.rot, this.px, this.py)) {
+            this.over = true;
+        }
+    }
+
+    /** Try to shift the piece; returns whether it moved. */
+    fn moveBy(dx : i32, dy : i32) : boolean {
+        if (!this.collides(this.ptype, this.rot, this.px + dx, this.py + dy)) {
+            this.px = this.px + dx;
+            this.py = this.py + dy;
+            return true;
+        }
+        return false;
+    }
+
+    /** Rotate clockwise, nudging sideways (wall kick) if blocked. */
+    fn rotate() : void {
+        let nr : i32 = (this.rot + 1) % 4;
+        if (!this.collides(this.ptype, nr, this.px, this.py)) {
+            this.rot = nr;
+            return;
+        }
+        if (!this.collides(this.ptype, nr, this.px - 1, this.py)) {
+            this.px = this.px - 1;
+            this.rot = nr;
+            return;
+        }
+        if (!this.collides(this.ptype, nr, this.px + 1, this.py)) {
+            this.px = this.px + 1;
+            this.rot = nr;
+            return;
+        }
+        if (!this.collides(this.ptype, nr, this.px - 2, this.py)) {
+            this.px = this.px - 2;
+            this.rot = nr;
+            return;
+        }
+        if (!this.collides(this.ptype, nr, this.px + 2, this.py)) {
+            this.px = this.px + 2;
+            this.rot = nr;
+        }
+    }
+
+    /** Stamp the piece into the well, clear lines, and spawn the next. */
+    fn lockPiece() : void {
+        let idx : i32 = 0;
+        while (idx < 4) {
+            let cx : i32 = this.px + pieceCellCol(this.ptype, this.rot, idx);
+            let cy : i32 = this.py + pieceCellRow(this.ptype, this.rot, idx);
+            this.board.setCell(cx, cy, pieceColor(this.ptype));
+            idx = idx + 1;
+        }
+        let n : i32 = this.board.clearLines();
+        if (n > 0) {
+            this.lines = this.lines + n;
+            this.score = this.score + scoreForLines(n);
+        }
+        this.spawnPiece();
+    }
+
+    /** Fall one row; lock in place if it can't. */
+    fn softDrop() : void {
+        if (!this.moveBy(0, 1)) {
+            this.lockPiece();
+        }
+    }
+
+    /** Drop straight to the bottom and lock. */
+    fn hardDrop() : void {
+        while (this.moveBy(0, 1)) {
+        }
+        this.lockPiece();
+    }
+
+    /** Colour id to draw at `(x, y)`: the falling piece overrides the well. */
+    fn cellColorAt(x : i32, y : i32) : i32 {
+        let idx : i32 = 0;
+        while (idx < 4) {
+            let cx : i32 = this.px + pieceCellCol(this.ptype, this.rot, idx);
+            let cy : i32 = this.py + pieceCellRow(this.ptype, this.rot, idx);
+            if (cx == x && cy == y) {
+                return pieceColor(this.ptype);
+            }
+            idx = idx + 1;
+        }
+        return this.board.at(x, y);
+    }
+}

@@ -1,0 +1,77 @@
+// board — the well: a grid of colour ids, with line clearing.
+//
+// Stored row-major in a flat `i32[]` (`y * width + x`); 0 is empty,
+// 1..7 a locked cell's colour.
+
+use crate::config::boardWidth;
+use crate::config::boardHeight;
+
+class Board {
+    cells : i32[],
+
+    /** An empty well. */
+    constructor() {
+        let n : i32 = boardWidth * boardHeight;
+        this.cells = malloc<i32>(n);
+        let i : i32 = 0;
+        while (i < n) {
+            this.cells[i] = 0;
+            i = i + 1;
+        }
+    }
+
+    fn at(x : i32, y : i32) : i32 {
+        return this.cells[y * boardWidth + x];
+    }
+
+    fn setCell(x : i32, y : i32, v : i32) : void {
+        this.cells[y * boardWidth + x] = v;
+    }
+
+    fn occupied(x : i32, y : i32) : boolean {
+        return this.at(x, y) != 0;
+    }
+
+    /**
+     * Remove every full row, dropping the rows above. Returns the
+     * number of rows cleared.
+     */
+    fn clearLines() : i32 {
+        let w : i32 = boardWidth;
+        let h : i32 = boardHeight;
+        let cleared : i32 = 0;
+        let y : i32 = h - 1;
+        while (y >= 0) {
+            let full : boolean = true;
+            let x : i32 = 0;
+            while (x < w) {
+                if (this.at(x, y) == 0) {
+                    full = false;
+                }
+                x = x + 1;
+            }
+            if (full) {
+                // Shift every row above `y` down by one, then blank row 0.
+                let ry : i32 = y;
+                while (ry > 0) {
+                    let cx : i32 = 0;
+                    while (cx < w) {
+                        this.setCell(cx, ry, this.at(cx, ry - 1));
+                        cx = cx + 1;
+                    }
+                    ry = ry - 1;
+                }
+                let tx : i32 = 0;
+                while (tx < w) {
+                    this.setCell(tx, 0, 0);
+                    tx = tx + 1;
+                }
+                cleared = cleared + 1;
+                // Re-check the same row — it now holds shifted content.
+            } else {
+                y = y - 1;
+            }
+        }
+        return cleared;
+    }
+}

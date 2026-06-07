@@ -1,0 +1,73 @@
+// tetris — a colour terminal Tetris in Axle.
+//
+// Architecture (one concern per local module, imported below):
+//   config     board size, timing, action codes, scoring
+//   term       sleep + raw key polling (FFI) + ANSI screen control
+//   color      colour id → painted two-character cell (ANSI background)
+//   tetromino  the seven pieces and four rotations, as bit-mask data
+//   board      the well: a grid of colour ids, with line clearing
+//   game       the rules: falling piece, collisions, locking, scoring
+//   render     draw a frame
+//   input      decode a keystroke into an action
+//
+// Build & play:  axle build tests/programs/tetris/main.axle -o tetris.exe
+//                ./tetris.exe
+
+use crate::model::game::Game;
+use crate::gfx::render::render;
+use crate::platform::input::pollAction;
+use crate::platform::term::clearScreen;
+use crate::platform::term::hideCursor;
+use crate::platform::term::showCursor;
+use crate::platform::term::sleepMillis;
+use crate::config::frameMillis;
+use crate::config::gravityFrames;
+use crate::config::actLeft;
+use crate::config::actRight;
+use crate::config::actRotate;
+use crate::config::actSoft;
+use crate::config::actHard;
+use crate::config::actQuit;
+
+fn main() : void {
+    clearScreen();
+    hideCursor();
+
+    let game : Game = new Game();
+    let running : boolean = true;
+    let gravity : i32 = 0;
+
+    while (running && !game.over) {
+        render(game);
+        sleepMillis(frameMillis);
+
+        let act : i32 = pollAction();
+        if (act == actQuit) {
+            running = false;
+        } else if (act == actLeft) {
+            game.moveBy(-1, 0);
+        } else if (act == actRight) {
+            game.moveBy(1, 0);
+        } else if (act == actRotate) {
+            game.rotate();
+        } else if (act == actSoft) {
+            game.softDrop();
+            gravity = 0;
+        } else if (act == actHard) {
+            game.hardDrop();
+            gravity = 0;
+        }
+
+        // Apply gravity once the counter reaches the threshold.
+        gravity = gravity + 1;
+        if (gravity >= gravityFrames) {
+            game.softDrop();
+            gravity = 0;
+        }
+    }
+
+    render(game);
+    showCursor();
+    Console.println("");
+    Console.println("Game over — score: " + game.score + "  lines: " + game.lines);
+}
