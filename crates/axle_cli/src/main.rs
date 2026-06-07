@@ -309,7 +309,8 @@ fn main() {
                     link_libs: Vec::new(),
                     lib_paths: Vec::new(),
                 };
-                if let Err(e) = build_project_command(&dir, output, emit, opts, link_lib, lib_path) {
+                if let Err(e) = build_project_command(&dir, output, emit, opts, link_lib, lib_path)
+                {
                     if !e.is_empty() {
                         eprintln!("{}", format!("error: {}", e).red());
                     }
@@ -319,7 +320,13 @@ fn main() {
                 let output_name = output.unwrap_or_else(|| default_output_for(&input, emit));
                 println!(
                     "{}",
-                    format!("Building {} → {}{}", input.display(), output_name, level_tag).cyan()
+                    format!(
+                        "Building {} → {}{}",
+                        input.display(),
+                        output_name,
+                        level_tag
+                    )
+                    .cyan()
                 );
                 let opts = PipelineOptions {
                     opt_level: opt,
@@ -356,13 +363,17 @@ fn main() {
                     link_libs: Vec::new(),
                     lib_paths: Vec::new(),
                 };
-                match build_project_command(&dir, None, EmitKind::Binary, opts, link_lib, lib_path) {
+                match build_project_command(&dir, None, EmitKind::Binary, opts, link_lib, lib_path)
+                {
                     Ok(bin) => {
                         println!("{}", format!("Running {}", bin).cyan());
                         match std::process::Command::new(&bin).status() {
                             Ok(status) => std::process::exit(status.code().unwrap_or(1)),
                             Err(e) => {
-                                eprintln!("{}", format!("error: failed to run {}: {}", bin, e).red());
+                                eprintln!(
+                                    "{}",
+                                    format!("error: failed to run {}: {}", bin, e).red()
+                                );
                                 std::process::exit(1);
                             }
                         }

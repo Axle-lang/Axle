@@ -34,6 +34,9 @@ use axle_lexer::tokenize_with_source;
 
 use crate::errors;
 
+mod qualifiers;
+use qualifiers::strip_qualifiers;
+
 /// One top-level `use …;` occurrence in a file.
 struct UseSite {
     /// Byte range of the whole declaration (covers `use` … `;`).
@@ -51,6 +54,10 @@ struct FileInfo {
     uses: Vec<UseSite>,
     /// Sibling files this file imports, as canonical paths.
     deps: Vec<PathBuf>,
+    /// Module aliases bound by a module import (`use crate::config;` →
+    /// `config`). Each one's `alias::` qualifier is stripped from this
+    /// file's source at merge time, since the unit is one flat namespace.
+    aliases: Vec<String>,
 }
 
 /// Canonicalise for use as a stable cache key; fall back to the raw
@@ -135,30 +142,67 @@ fn parse_file(
 
     let mut uses = Vec::new();
     let mut deps = Vec::new();
+    let mut aliases = Vec::new();
     for decl in &program.declarations {
         if let DeclarationKind::Use(u) = &decl.kind {
             let segs: Vec<&str> = u.path.iter().map(|s| s.name.as_str()).collect();
-            let module_file = local_module_file(&dir, root, &segs);
+            let start = u.span.start() as usize;
+            let end = u.span.end() as usize;
+            let sig = format!("{}|{:?}", segs.join("::"), u.tree);
+
+            // Module import — `use crate::config;`: the WHOLE path (prefix
+            // segments + the trailing leaf) names a module file. Bind the
+            // leaf (or its `as` alias) as a namespace whose `alias::`
+            // qualifiers are stripped from this file, and merge the module.
+            if let axle_ast::declaration::UseTree::Leaf { name, alias, .. } = &u.tree {
+                let mut full = segs.clone();
+                full.push(name.as_str());
+                if let Some(mf) = local_module_file(&dir, root, &full) {
+                    deps.push(canon(&mf));
+                    aliases.push(alias.clone().unwrap_or_else(|| name.clone()));
+                    uses.push(UseSite {
+                        start,
+                        end,
+                        local: true,
+                        sig,
+                    });
+                    continue;
+                }
+            }
+
+            // Symbol import — `use crate::config::WIDTH;`: the prefix names
+            // the module file, the leaf/group names the imported symbols.
             // A `use` targets in-project code when it names a sibling
-            // module file OR a declared dependency (`use <dep>::…`);
-            // both are merged into this translation unit, so the line is
-            // stripped. Only `std::…` survives into the merged source.
+            // module file OR a declared dependency (`use <dep>::…`); both
+            // are merged, so the line is stripped. Only `std::…` survives.
+            let module_file = local_module_file(&dir, root, &segs);
             let local = module_file.is_some()
-                || segs.first().map(|s| dep_names.contains(*s)).unwrap_or(false);
+                || segs
+                    .first()
+                    .map(|s| dep_names.contains(*s))
+                    .unwrap_or(false);
             if let Some(mf) = module_file {
                 deps.push(canon(&mf));
             }
             uses.push(UseSite {
-                start: u.span.start() as usize,
-                end: u.span.end() as usize,
+                start,
+                end,
                 local,
-                sig: format!("{}|{:?}", segs.join("::"), u.tree),
+                sig,
             });
         }
     }
 
     let dep_files = deps.clone();
-    cache.insert(key, FileInfo { source, uses, deps });
+    cache.insert(
+        key,
+        FileInfo {
+            source,
+            uses,
+            deps,
+            aliases,
+        },
+    );
     for dep in dep_files {
         parse_file(&dep, root, cache, dep_names)?;
     }
@@ -256,7 +300,10 @@ pub fn resolve(entry: &Path) -> Result<String, ()> {
     for file in &order {
         if let Some(info) = cache.get(file) {
             combined.push_str(&format!("// ==== module: {} ====\n", file.display()));
-            combined.push_str(&strip_uses(&info.source, &info.uses, &mut seen_use));
+            combined.push_str(&strip_qualifiers(
+                &strip_uses(&info.source, &info.uses, &mut seen_use),
+                &info.aliases,
+            ));
             combined.push_str("\n\n");
         }
     }
@@ -332,7 +379,10 @@ pub fn resolve_project(entry: &Path, deps: &[(String, PathBuf)]) -> Result<Strin
     for file in &order {
         if let Some(info) = cache.get(file) {
             combined.push_str(&format!("// ==== module: {} ====\n", file.display()));
-            combined.push_str(&strip_uses(&info.source, &info.uses, &mut seen_use));
+            combined.push_str(&strip_qualifiers(
+                &strip_uses(&info.source, &info.uses, &mut seen_use),
+                &info.aliases,
+            ));
             combined.push_str("\n\n");
         }
     }
@@ -374,6 +424,30 @@ mod tests {
         // The subfolder module is folded in, and the local `use` is stripped.
         assert!(merged.contains("fn val()"));
         assert!(!merged.contains("use crate::world::thing"));
+
+        let _ = fs::remove_dir_all(src.parent().unwrap());
+    }
+
+    #[test]
+    fn test_resolve_module_alias_strips_qualifier_keeps_strings() {
+        // `use crate::config;` binds `config` as a namespace: `config::X`
+        // reads are rewritten to `X`, but a `config::` inside a string is
+        // left intact.
+        let src = scratch_src("alias_ok");
+        fs::write(src.join("config.axle"), "const WIDTH : i32 = 800;\n").unwrap();
+        fs::write(
+            src.join("main.axle"),
+            "use crate::config;\nfn main() : i32 {\n  Console.println(\"config::WIDTH\");\n  return config::WIDTH;\n}\n",
+        )
+        .unwrap();
+
+        let merged = resolve(&src.join("main.axle")).expect("resolve ok");
+        assert!(merged.contains("const WIDTH"));
+        assert!(!merged.contains("use crate::config"));
+        // The qualified read became a bare reference …
+        assert!(merged.contains("return WIDTH;"));
+        // … but the string literal kept its `config::` text verbatim.
+        assert!(merged.contains("\"config::WIDTH\""));
 
         let _ = fs::remove_dir_all(src.parent().unwrap());
     }

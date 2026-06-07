@@ -2,9 +2,9 @@
 
 use axle_cli::pipeline;
 use axle_cli::pipeline::PipelineOptions;
-use std::path::PathBuf;
+use std::path::Path;
 
-pub(crate) fn check_command(input: &PathBuf, opts: PipelineOptions) -> Result<(), String> {
+pub(crate) fn check_command(input: &Path, opts: PipelineOptions) -> Result<(), String> {
     let source = axle_cli::project::resolve(input).map_err(|_| String::new())?;
 
     let path = input

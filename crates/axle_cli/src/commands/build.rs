@@ -4,10 +4,10 @@
 use axle_cli::manifest::Manifest;
 use axle_cli::pipeline;
 use axle_cli::pipeline::{EmitKind, PipelineOptions};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub(crate) fn build_command(
-    input: &PathBuf,
+    input: &Path,
     output: &str,
     emit: EmitKind,
     opts: PipelineOptions,
@@ -102,7 +102,8 @@ pub(crate) fn build_project_command(
     }
 
     let path = entry.to_string_lossy().to_string();
-    pipeline::compile_emit_with_opts(&source, &path, &out, emit, opts).map_err(|_| String::new())?;
+    pipeline::compile_emit_with_opts(&source, &path, &out, emit, opts)
+        .map_err(|_| String::new())?;
 
     use colored::*;
     println!("{}", "✓ Build successful".green());

@@ -5,10 +5,10 @@
 use axle_cli::pipeline;
 use axle_cli::pipeline::PipelineOptions;
 use std::fs;
-use std::path::PathBuf;
+use std::path::Path;
 use std::process::Command;
 
-pub(crate) fn run_command(input: &PathBuf, opts: PipelineOptions) -> Result<(), String> {
+pub(crate) fn run_command(input: &Path, opts: PipelineOptions) -> Result<(), String> {
     let source = axle_cli::project::resolve(input).map_err(|_| String::new())?;
 
     let path = input
