@@ -1,0 +1,121 @@
+// level — the tile grid, built by coordinate and mutable.
+//
+// A flat `i32[]` of tile codes (`row * cols + col`). Ground runs along
+// the bottom with pits; pipes, bricks and `?` blocks dot the course.
+// Out of bounds is a wall on the left and open air elsewhere, so the
+// player can fall into a pit (and die) but not walk off the start.
+
+use config::levelCols;
+use config::levelRows;
+use config::tEmpty;
+use config::tGround;
+use config::tBrick;
+use config::tQuestion;
+use config::tUsed;
+use config::tPipe;
+
+fn isSolid(code : i32) : boolean {
+    return code == tGround || code == tBrick || code == tQuestion
+        || code == tUsed || code == tPipe;
+}
+
+class Level {
+    grid : i32[],
+
+    constructor() {
+        let n : i32 = levelCols * levelRows;
+        this.grid = malloc<i32>(n);
+        let i : i32 = 0;
+        while (i < n) { this.grid[i] = tEmpty; i = i + 1; }
+        this.build();
+    }
+
+    fn at(col : i32, row : i32) : i32 {
+        if (col < 0) { return tGround; }
+        if (col >= levelCols || row < 0 || row >= levelRows) { return tEmpty; }
+        return this.grid[row * levelCols + col];
+    }
+
+    fn setTile(col : i32, row : i32, v : i32) : void {
+        if (col >= 0 && col < levelCols && row >= 0 && row < levelRows) {
+            this.grid[row * levelCols + col] = v;
+        }
+    }
+
+    fn solidAt(col : i32, row : i32) : boolean {
+        return isSolid(this.at(col, row));
+    }
+
+    /** Any solid tile in column `col` over rows `rTop..rBot`? (X sweep) */
+    fn colSolid(col : i32, rTop : i32, rBot : i32) : boolean {
+        let r : i32 = rTop;
+        while (r <= rBot) {
+            if (this.solidAt(col, r)) { return true; }
+            r = r + 1;
+        }
+        return false;
+    }
+
+    /** Any solid tile in row `row` over cols `cLeft..cRight`? (Y sweep) */
+    fn rowSolid(row : i32, cLeft : i32, cRight : i32) : boolean {
+        let c : i32 = cLeft;
+        while (c <= cRight) {
+            if (this.solidAt(c, row)) { return true; }
+            c = c + 1;
+        }
+        return false;
+    }
+
+    fn fillRect(c0 : i32, r0 : i32, c1 : i32, r1 : i32, v : i32) : void {
+        let r : i32 = r0;
+        while (r <= r1) {
+            let c : i32 = c0;
+            while (c <= c1) { this.setTile(c, r, v); c = c + 1; }
+            r = r + 1;
+        }
+    }
+
+    fn build() : void {
+        let rows : i32 = levelRows;
+        let g0 : i32 = rows - 2;
+        let cols : i32 = levelCols;
+        // Ground with pits.
+        let col : i32 = 0;
+        while (col < cols) {
+            let pit : boolean = (col >= 40 && col <= 43)
+                || (col >= 78 && col <= 81)
+                || (col >= 120 && col <= 123)
+                || (col >= 160 && col <= 163);
+            if (!pit) {
+                this.setTile(col, g0, tGround);
+                this.setTile(col, g0 + 1, tGround);
+            }
+            col = col + 1;
+        }
+        // Pipes (2 wide).
+        this.fillRect(22, g0 - 2, 23, g0 - 1, tPipe);
+        this.fillRect(58, g0 - 3, 59, g0 - 1, tPipe);
+        this.fillRect(104, g0 - 2, 105, g0 - 1, tPipe);
+        this.fillRect(150, g0 - 3, 151, g0 - 1, tPipe);
+        this.fillRect(190, g0 - 2, 191, g0 - 1, tPipe);
+        // Floating ? blocks and bricks (a jump above the floor).
+        let r : i32 = g0 - 4;
+        this.setTile(10, r, tQuestion);
+        this.setTile(12, r, tBrick);
+        this.setTile(13, r, tQuestion);
+        this.setTile(14, r, tBrick);
+        this.setTile(50, r, tQuestion);
+        this.fillRect(64, r, 67, r, tBrick);
+        this.setTile(66, r, tQuestion);
+        this.setTile(95, r, tQuestion);
+        this.setTile(130, r, tQuestion);
+        this.setTile(132, r, tQuestion);
+        this.fillRect(170, r, 173, r, tBrick);
+        // Staircase up to the flag.
+        let s : i32 = 0;
+        while (s < 4) {
+            this.fillRect(205 + s, g0 - 1 - s, 205 + s, g0 - 1, tGround);
+            s = s + 1;
+        }
+    }
+}

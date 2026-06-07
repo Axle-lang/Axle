@@ -1,0 +1,263 @@
+// game — the World: owns the level, the player, the coins, the enemies
+// and the rules. Reads the keyboard each frame, runs the player physics,
+// patrols enemies, handles coins, stomps and damage, the goal, respawns,
+// and the side-scrolling camera. Coins and enemies are kept in raw
+// parallel buffers; everything is pixel-space.
+
+use sdl::allocBytes;
+use sdl::getF64;
+use sdl::setF64;
+use sdl::readU8;
+use sdl::SC_A;
+use sdl::SC_D;
+use sdl::SC_W;
+use sdl::SC_LEFT;
+use sdl::SC_RIGHT;
+use sdl::SC_UP;
+use sdl::SC_SPACE;
+use level::Level;
+use player::Player;
+use config::screenW;
+use config::screenH;
+use config::tile;
+use config::levelCols;
+use config::levelRows;
+use config::playerW;
+use config::playerH;
+use config::coinSize;
+use config::enemyW;
+use config::enemyH;
+use config::enemySpeed;
+use config::jumpBufferFrames;
+use config::coyoteFrames;
+use config::startLives;
+use config::stPlaying;
+use config::stWon;
+use config::stOver;
+use config::tQuestion;
+use config::tUsed;
+use config::maxCoins;
+use config::maxEnemies;
+
+class World {
+    level : Level,
+    player : Player,
+    camX : f64,
+    state : i32,
+    lives : i32,
+    coinCount : i32,
+    jumpBuffer : i32,
+    coyote : i32,
+    startX : f64,
+    startY : f64,
+    goalX : f64,
+    goalY : f64,
+    goalW : f64,
+    goalH : f64,
+
+    cx : i64,
+    cy : i64,
+    cAlive : i32[],
+    nCoins : i32,
+
+    eX : i64,
+    eY : i64,
+    eDir : i64,
+    eMinX : i64,
+    eMaxX : i64,
+    eAlive : i32[],
+    nEnemies : i32,
+
+    constructor() {
+        this.level = new Level();
+        this.camX = 0.0;
+        this.state = stPlaying;
+        this.lives = startLives;
+        this.coinCount = 0;
+        this.jumpBuffer = 0;
+        this.coyote = 0;
+
+        this.cx = allocBytes((maxCoins as i64) * 8);
+        this.cy = allocBytes((maxCoins as i64) * 8);
+        this.cAlive = malloc<i32>(maxCoins);
+        this.nCoins = 0;
+
+        this.eX = allocBytes((maxEnemies as i64) * 8);
+        this.eY = allocBytes((maxEnemies as i64) * 8);
+        this.eDir = allocBytes((maxEnemies as i64) * 8);
+        this.eMinX = allocBytes((maxEnemies as i64) * 8);
+        this.eMaxX = allocBytes((maxEnemies as i64) * 8);
+        this.eAlive = malloc<i32>(maxEnemies);
+        this.nEnemies = 0;
+
+        let t : f64 = tile as f64;
+        let groundTop : f64 = ((levelRows - 2) as f64) * t;
+        this.startX = 2.0 * t;
+        this.startY = groundTop - playerH;
+        this.player = new Player(this.startX, this.startY);
+
+        this.populate(t, groundTop);
+
+        // Goal flag past the staircase.
+        this.goalX = 211.0 * t;
+        this.goalY = groundTop - 6.0 * t;
+        this.goalW = 0.5 * t;
+        this.goalH = 6.0 * t;
+    }
+
+    fn populate(t : f64, groundTop : f64) : void {
+        let r4 : f64 = groundTop - 4.0 * t;     // row of the floating blocks
+        // Coins (some over pits, some by the blocks).
+        this.addCoin(10.0 * t + 8.0, r4 - t);
+        this.addCoin(13.0 * t + 8.0, r4 - t);
+        this.addCoin(41.0 * t, groundTop - 3.0 * t);   // over pit 1
+        this.addCoin(42.0 * t, groundTop - 3.0 * t);
+        this.addCoin(50.0 * t + 8.0, r4 - t);
+        this.addCoin(79.0 * t, groundTop - 3.0 * t);   // over pit 2
+        this.addCoin(95.0 * t + 8.0, r4 - t);
+        this.addCoin(121.0 * t, groundTop - 3.0 * t);  // over pit 3
+        this.addCoin(130.0 * t + 8.0, r4 - t);
+        this.addCoin(132.0 * t + 8.0, r4 - t);
+
+        // Enemies patrolling on the ground.
+        this.addEnemy(28.0 * t, groundTop, 26.0 * t, 36.0 * t);
+        this.addEnemy(66.0 * t, groundTop, 62.0 * t, 74.0 * t);
+        this.addEnemy(96.0 * t, groundTop, 90.0 * t, 100.0 * t);
+        this.addEnemy(135.0 * t, groundTop, 128.0 * t, 145.0 * t);
+        this.addEnemy(175.0 * t, groundTop, 168.0 * t, 185.0 * t);
+    }
+
+    fn addCoin(px : f64, py : f64) : void {
+        let i : i32 = this.nCoins;
+        setF64(this.cx, i, px);
+        setF64(this.cy, i, py);
+        this.cAlive[i] = 1;
+        this.nCoins = i + 1;
+    }
+
+    fn addEnemy(px : f64, groundTop : f64, lo : f64, hi : f64) : void {
+        let i : i32 = this.nEnemies;
+        setF64(this.eX, i, px);
+        setF64(this.eY, i, groundTop - enemyH);
+        setF64(this.eDir, i, 1.0);
+        setF64(this.eMinX, i, lo);
+        setF64(this.eMaxX, i, hi);
+        this.eAlive[i] = 1;
+        this.nEnemies = i + 1;
+    }
+
+    // ── Update ──────────────────────────────────────────────────
+    fn update(kb : i64) : void {
+        if (this.state != stPlaying) { return; }
+
+        let dir : f64 = 0.0;
+        if (this.keyDown(kb, SC_D) || this.keyDown(kb, SC_RIGHT)) { dir = 1.0; }
+        if (this.keyDown(kb, SC_A) || this.keyDown(kb, SC_LEFT)) { dir = dir - 1.0; }
+        this.player.accelerate(dir);
+
+        let jumpHeld : boolean = this.keyDown(kb, SC_SPACE)
+            || this.keyDown(kb, SC_W) || this.keyDown(kb, SC_UP);
+        if (jumpHeld) { this.jumpBuffer = jumpBufferFrames; }
+        if (this.player.onGround) { this.coyote = coyoteFrames; }
+        else if (this.coyote > 0) { this.coyote = this.coyote - 1; }
+        if (this.jumpBuffer > 0 && this.coyote > 0) {
+            this.player.jump();
+            this.jumpBuffer = 0;
+            this.coyote = 0;
+        }
+        if (this.jumpBuffer > 0) { this.jumpBuffer = this.jumpBuffer - 1; }
+
+        this.player.stepX(this.level);
+        this.player.stepY(this.level);
+
+        // ? block bumped from below → spent block + coin.
+        if (this.player.bonkRow >= 0) {
+            if (this.level.at(this.player.bonkCol, this.player.bonkRow) == tQuestion) {
+                this.level.setTile(this.player.bonkCol, this.player.bonkRow, tUsed);
+                this.coinCount = this.coinCount + 1;
+            }
+        }
+
+        this.updateEnemies();
+        this.checkEnemies();
+        this.checkCoins();
+        this.checkGoal();
+        if (this.player.y > (screenH as f64) + 40.0) { this.loseLife(); }
+        this.updateCamera();
+    }
+
+    fn keyDown(kb : i64, sc : i32) : boolean {
+        return readU8(kb, sc as i64) != 0;
+    }
+
+    fn updateEnemies() : void {
+        let i : i32 = 0;
+        while (i < this.nEnemies) {
+            if (this.eAlive[i] == 1) {
+                let x : f64 = getF64(this.eX, i) + getF64(this.eDir, i) * enemySpeed;
+                if (x > getF64(this.eMaxX, i)) { x = getF64(this.eMaxX, i); setF64(this.eDir, i, 0.0 - 1.0); }
+                if (x < getF64(this.eMinX, i)) { x = getF64(this.eMinX, i); setF64(this.eDir, i, 1.0); }
+                setF64(this.eX, i, x);
+            }
+            i = i + 1;
+        }
+    }
+
+    fn checkEnemies() : void {
+        let i : i32 = 0;
+        while (i < this.nEnemies) {
+            if (this.eAlive[i] == 1) {
+                let ex : f64 = getF64(this.eX, i);
+                let ey : f64 = getF64(this.eY, i);
+                if (this.player.overlapsRect(ex, ey, enemyW, enemyH)) {
+                    let feet : f64 = this.player.y + playerH;
+                    if (this.player.vy > 0.0 && feet < ey + enemyH * 0.6) {
+                        this.eAlive[i] = 0;
+                        this.coinCount = this.coinCount + 1;
+                        this.player.bounce();
+                    } else {
+                        this.loseLife();
+                    }
+                }
+            }
+            i = i + 1;
+        }
+    }
+
+    fn checkCoins() : void {
+        let i : i32 = 0;
+        while (i < this.nCoins) {
+            if (this.cAlive[i] == 1) {
+                if (this.player.overlapsRect(getF64(this.cx, i), getF64(this.cy, i), coinSize, coinSize)) {
+                    this.cAlive[i] = 0;
+                    this.coinCount = this.coinCount + 1;
+                }
+            }
+            i = i + 1;
+        }
+    }
+
+    fn checkGoal() : void {
+        if (this.player.overlapsRect(this.goalX, this.goalY, this.goalW, this.goalH)) {
+            this.state = stWon;
+        }
+    }
+
+    fn loseLife() : void {
+        this.lives = this.lives - 1;
+        if (this.lives <= 0) {
+            this.state = stOver;
+        } else {
+            this.player.placeAt(this.startX, this.startY);
+        }
+    }
+
+    fn updateCamera() : void {
+        let half : f64 = (screenW as f64) * 0.5;
+        let cam : f64 = this.player.x + playerW * 0.5 - half;
+        if (cam < 0.0) { cam = 0.0; }
+        let maxCam : f64 = (levelCols as f64) * (tile as f64) - (screenW as f64);
+        if (cam > maxCam) { cam = maxCam; }
+        this.camX = cam;
+    }
+}
