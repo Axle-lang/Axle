@@ -1,0 +1,42 @@
+// enemies — the goombas, stored as parallel fixed-point arrays.
+//
+// One-cell bodies. Their per-frame simulation (walk, gravity, wall and
+// ledge turns) lives in `world`, which reads these arrays directly —
+// nothing here takes another object as an argument.
+
+use crate::config::fp;
+use crate::config::maxEnemies;
+use crate::config::enemySpeed;
+
+class Enemies {
+    ex : i32[],
+    ey : i32[],
+    evx : i32[],
+    evy : i32[],
+    live : i32[],
+    count : i32,
+
+    constructor() {
+        let m : i32 = maxEnemies;
+        this.ex = malloc<i32>(m);
+        this.ey = malloc<i32>(m);
+        this.evx = malloc<i32>(m);
+        this.evy = malloc<i32>(m);
+        this.live = malloc<i32>(m);
+        this.count = 0;
+    }
+
+    /** Add a goomba at cell `(cx, cy)`, walking left. */
+    fn addGoomba(cx : i32, cy : i32) : void {
+        let i : i32 = this.count;
+        this.ex[i] = cx * fp;
+        this.ey[i] = cy * fp;
+        this.evx[i] = 0 - enemySpeed;
+        this.evy[i] = 0;
+        this.live[i] = 1;
+        this.count = this.count + 1;
+    }
+
+    fn cellX(i : i32) : i32 { return this.ex[i] / fp; }
+    fn cellY(i : i32) : i32 { return this.ey[i] / fp; }
+}

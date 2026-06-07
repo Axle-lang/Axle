@@ -1,0 +1,146 @@
+// player — the hero: physical state plus its own movement.
+//
+// Position and velocity are fixed-point subunits (see `config::fp`).
+// The body is one cell; each axis is moved then resolved against the
+// level. `bonkX`/`bonkY` record the tile the head struck on the last
+// upward move so the world can react to a `?` block (-1 when none).
+//
+// Every mutation is a method on the player, so the only writes are to
+// its own fields (`this.x = …`). The level is read through its methods.
+
+use crate::world::level::Level;
+use crate::world::level::isSolid;
+use crate::config::fp;
+use crate::config::playerW;
+use crate::config::playerH;
+use crate::config::moveAccel;
+use crate::config::maxRun;
+use crate::config::friction;
+use crate::config::jumpVel;
+use crate::config::gravity;
+use crate::config::maxFall;
+use crate::config::stompBounce;
+
+class Player {
+    x : i32,
+    y : i32,
+    vx : i32,
+    vy : i32,
+    onGround : boolean,
+    alive : boolean,
+    bonkX : i32,
+    bonkY : i32,
+
+    /** Place the player at subunit position `(sx, sy)`, at rest. */
+    constructor(sx : i32, sy : i32) {
+        this.x = sx;
+        this.y = sy;
+        this.vx = 0;
+        this.vy = 0;
+        this.onGround = false;
+        this.alive = true;
+        this.bonkX = -1;
+        this.bonkY = -1;
+    }
+
+    /** Reset to `(sx, sy)` at rest (used on respawn). */
+    fn placeAt(sx : i32, sy : i32) : void {
+        this.x = sx;
+        this.y = sy;
+        this.vx = 0;
+        this.vy = 0;
+        this.onGround = false;
+    }
+
+    /** Accelerate toward `dir` (-1/0/+1); `0` coasts to a stop. */
+    fn accelerate(dir : i32) : void {
+        if (dir != 0) {
+            this.vx = this.vx + moveAccel * dir;
+            if (this.vx > maxRun) { this.vx = maxRun; }
+            if (this.vx < 0 - maxRun) { this.vx = 0 - maxRun; }
+        } else if (this.vx > 0) {
+            this.vx = this.vx - friction;
+            if (this.vx < 0) { this.vx = 0; }
+        } else if (this.vx < 0) {
+            this.vx = this.vx + friction;
+            if (this.vx > 0) { this.vx = 0; }
+        }
+    }
+
+    /** Launch into a jump. The world gates this on coyote time. */
+    fn forceJump() : void {
+        this.vy = 0 - jumpVel;
+        this.onGround = false;
+    }
+
+    /** One frame of gravity; clears the grounded flag until a landing. */
+    fn applyGravity() : void {
+        this.onGround = false;
+        this.vy = this.vy + gravity;
+        if (this.vy > maxFall) { this.vy = maxFall; }
+    }
+
+    /** Bounce upward after stomping an enemy. */
+    fn bounce() : void {
+        this.vy = 0 - stompBounce;
+    }
+
+    /** Apply `vx`, then snap the box out of any wall entered. */
+    fn stepX(level : Level) : void {
+        let cell : i32 = fp;
+        let pw : i32 = playerW * cell;
+        let ph : i32 = playerH * cell;
+        this.x = this.x + this.vx;
+        if (this.x < 0) {
+            this.x = 0;
+            this.vx = 0;
+        }
+        let top : i32 = this.y / cell;
+        let bot : i32 = (this.y + ph - 1) / cell;
+        if (this.vx > 0) {
+            let right : i32 = (this.x + pw - 1) / cell;
+            if (level.solidRow(right, top, bot)) {
+                this.x = right * cell - pw;
+                this.vx = 0;
+            }
+        } else if (this.vx < 0) {
+            let left : i32 = this.x / cell;
+            if (level.solidRow(left, top, bot)) {
+                this.x = (left + 1) * cell;
+                this.vx = 0;
+            }
+        }
+    }
+
+    /** Apply `vy`, then land or bonk; a head bonk records the tile. */
+    fn stepY(level : Level) : void {
+        let cell : i32 = fp;
+        let pw : i32 = playerW * cell;
+        let ph : i32 = playerH * cell;
+        this.y = this.y + this.vy;
+        let left : i32 = this.x / cell;
+        let right : i32 = (this.x + pw - 1) / cell;
+        this.bonkX = -1;
+        this.bonkY = -1;
+        if (this.vy > 0) {
+            let bottom : i32 = (this.y + ph - 1) / cell;
+            if (level.solidCol(bottom, left, right)) {
+                this.y = bottom * cell - ph;
+                this.vy = 0;
+                this.onGround = true;
+            }
+        } else if (this.vy < 0) {
+            let topr : i32 = this.y / cell;
+            if (level.solidCol(topr, left, right)) {
+                this.y = (topr + 1) * cell;
+                this.vy = 0;
+                if (isSolid(level.at(left, topr))) {
+                    this.bonkX = left;
+                } else {
+                    this.bonkX = right;
+                }
+                this.bonkY = topr;
+            }
+        }
+    }
+}
