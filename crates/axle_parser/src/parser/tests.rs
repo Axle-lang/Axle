@@ -108,6 +108,27 @@ fn test_compound_to_binary_op() {
         compound_to_binary_op(&Token::StarAssign).unwrap(),
         BinaryOp::Mul
     );
+    // Bitwise compound assignments map to their bitwise binary op.
+    assert_eq!(
+        compound_to_binary_op(&Token::AmpAssign).unwrap(),
+        BinaryOp::BitAnd
+    );
+    assert_eq!(
+        compound_to_binary_op(&Token::PipeAssign).unwrap(),
+        BinaryOp::BitOr
+    );
+    assert_eq!(
+        compound_to_binary_op(&Token::CaretAssign).unwrap(),
+        BinaryOp::BitXor
+    );
+    assert_eq!(
+        compound_to_binary_op(&Token::ShlAssign).unwrap(),
+        BinaryOp::ShiftLeft
+    );
+    assert_eq!(
+        compound_to_binary_op(&Token::ShrAssign).unwrap(),
+        BinaryOp::ShiftRight
+    );
 }
 
 // ============================================================================

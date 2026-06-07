@@ -26,7 +26,12 @@ impl Parser {
             | Token::MinusAssign
             | Token::StarAssign
             | Token::SlashAssign
-            | Token::PercentAssign => self.parse_infix_compound_assign(left, token, r_bp, start),
+            | Token::PercentAssign
+            | Token::AmpAssign
+            | Token::PipeAssign
+            | Token::CaretAssign
+            | Token::ShlAssign
+            | Token::ShrAssign => self.parse_infix_compound_assign(left, token, r_bp, start),
             _ => self.parse_infix_binary(left, token, r_bp, start),
         }
     }

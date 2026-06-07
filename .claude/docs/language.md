@@ -196,6 +196,23 @@ enum Color : i32 {
 
 Exhaustive match on enum bodies supported.
 
+## Operators
+
+| Group | Operators |
+|---|---|
+| Arithmetic | `+` `-` `*` `/` `%` (unary `-`) |
+| Comparison | `==` `!=` `<` `<=` `>` `>=` |
+| Logical | `&&` `\|\|` `!` |
+| Bitwise | `&` `\|` `^` `~` `<<` `>>` (integer operands) |
+| Assignment | `=` and the compound forms `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` |
+| Increment | `++` `--` (prefix / postfix) |
+| Type / range / null | `as` · `is` / `!is` · `..` / `..=` · `??` |
+
+Integer literals accept hex (`0xFF`), binary (`0b1010`) and octal (`0o17`)
+forms with `_` digit separators. A compound assignment `x op= e` applies
+`op` to `x` and `e` and stores the result back into `x`; the bitwise
+compound forms desugar through the same path as the arithmetic ones.
+
 ## Pattern matching
 
 ```axle
@@ -357,6 +374,26 @@ codegen materialises it inline at each read (constants carry no runtime
 storage). A top-level constant is visible to any module that imports it
 (`use crate::config::SCREEN_W;`), so it is the idiomatic way to **export**
 shared tunables across a project.
+
+### Module-alias imports
+
+A `use` whose whole path names a module file (rather than a symbol inside
+one) binds that module as a **namespace alias**, so its members are then
+written qualified — `module::name` — instead of importing each symbol on
+its own line:
+
+```axle
+use crate::config;          // bind the `config` module
+
+fn main() : i32 {
+    return config::SCREEN_W; // qualified access, no per-symbol `use`
+}
+```
+
+`use crate::config::SCREEN_W;` (symbol import, bare `SCREEN_W`) and
+`use crate::config;` (module alias, `config::SCREEN_W`) are both valid; the
+alias keeps a busy file's imports to a single line. `as` renames the alias
+(`use crate::config as cfg;` → `cfg::SCREEN_W`).
 
 Lambdas are gated on closure conversion + dispatch ABI; async blocks on
 the async state-machine lowering. See
