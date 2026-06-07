@@ -1,0 +1,65 @@
+// render — draw one frame: border, snake, food, and score.
+//
+// The whole frame is built into a single string and printed in one
+// write from the cursor-home position. Every frame has identical
+// dimensions, so overdrawing from home replaces the previous frame
+// without a full clear — no flicker.
+
+use crate::model::game::Game;
+use crate::config::boardWidth;
+use crate::config::boardHeight;
+use crate::platform::term::cursorHome;
+use std::text::StringBuilder;
+
+/** Append `n` copies of `cell` to `sb`. */
+fn repeat(sb : StringBuilder, cell : string, n : i32) : void {
+    let i : i32 = 0;
+    while (i < n) {
+        sb.append(cell);
+        i = i + 1;
+    }
+}
+
+/** Render `game` to the terminal. */
+fn render(game : Game) : void {
+    let w : i32 = boardWidth;
+    let h : i32 = boardHeight;
+    let sb : StringBuilder = new StringBuilder();
+
+    repeat(sb, "#", w * 2 + 2);
+    sb.append("\n");
+
+    let y : i32 = 0;
+    while (y < h) {
+        sb.append("#");
+        let x : i32 = 0;
+        while (x < w) {
+            // Each cell is two characters wide so it reads roughly
+            // square in a terminal (where a glyph is about twice as
+            // tall as it is wide) — that keeps horizontal and vertical
+            // motion feeling like the same speed.
+            if (game.food.at(x, y)) {
+                sb.append("()");
+            } else if (game.snake.isHead(x, y)) {
+                sb.append("@@");
+            } else if (game.snake.occupies(x, y)) {
+                sb.append("oo");
+            } else {
+                sb.append("  ");
+            }
+            x = x + 1;
+        }
+        sb.append("#\n");
+        y = y + 1;
+    }
+
+    repeat(sb, "#", w * 2 + 2);
+    sb.append("\n");
+    sb.append("Score: ");
+    sb.appendI32(game.score);
+    sb.append("    (WASD or arrows to steer, Q to quit)\n");
+
+    cursorHome();
+    Console.print(sb.toString());
+    Console.flush();
+}

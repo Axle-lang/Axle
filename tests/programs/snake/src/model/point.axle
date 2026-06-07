@@ -1,0 +1,23 @@
+// point — a mutable grid coordinate.
+
+class Point {
+    x : i32,
+    y : i32,
+
+    /** A point at `(x, y)`. */
+    constructor(x : i32, y : i32) {
+        this.x = x;
+        this.y = y;
+    }
+
+    /** Move the point to `(x, y)` in place. */
+    fn set(x : i32, y : i32) : void {
+        this.x = x;
+        this.y = y;
+    }
+
+    /** Whether this point sits at `(ox, oy)`. */
+    fn at(ox : i32, oy : i32) : boolean {
+        return this.x == ox && this.y == oy;
+    }
+}

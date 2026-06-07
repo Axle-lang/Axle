@@ -1,0 +1,29 @@
+// term — terminal control: timing, raw key polling, ANSI screen.
+//
+// Raw input binds the C runtime's conio directly: `_kbhit` reports
+// whether a keystroke is waiting (non-blocking) and `_getch` consumes
+// one without echo. Timing binds the Axle runtime's `__axle_sleep`.
+// Both are resolved at link time against libraries the binary already
+// pulls in, so no runtime glue is needed — this is plain FFI.
+//
+// The escape character `\u{1b}` drives ANSI control sequences (clear,
+// cursor move, cursor visibility), supported by modern terminals.
+
+@link_name("__axle_sleep") native fn sleepMillis(millis : i64) : void;
+@link_name("_kbhit")       native fn keyWaiting() : i32;
+@link_name("_getch")       native fn readKeyRaw() : i32;
+
+/** The ASCII escape character that begins every ANSI control sequence. */
+const esc : string = "\u{1b}";
+
+/** Clear the whole screen and move the cursor to the top-left. */
+fn clearScreen() : void { Console.print(esc + "[2J" + esc + "[H"); }
+
+/** Move the cursor to the top-left without clearing (overdraw a frame). */
+fn cursorHome() : void { Console.print(esc + "[H"); }
+
+/** Hide the blinking cursor for the duration of the game. */
+fn hideCursor() : void { Console.print(esc + "[?25l"); }
+
+/** Restore the cursor on exit. */
+fn showCursor() : void { Console.print(esc + "[?25h"); }

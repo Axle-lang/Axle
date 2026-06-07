@@ -1,0 +1,39 @@
+// input — translate a waiting keystroke into a direction (or quit).
+//
+// Returns a `config` direction code, `dirNone` when nothing is
+// waiting, or `-1` to signal quit. Arrow keys arrive on Windows as a
+// two-byte sequence: a `0` / `224` prefix followed by a scan code.
+
+use crate::platform::term::keyWaiting;
+use crate::platform::term::readKeyRaw;
+use crate::config::dirNone;
+use crate::config::dirUp;
+use crate::config::dirDown;
+use crate::config::dirLeft;
+use crate::config::dirRight;
+
+/** A direction code, `dirNone`, or `-1` (quit). Never blocks. */
+fn pollDirection() : i32 {
+    if (keyWaiting() == 0) {
+        return dirNone;
+    }
+    let k : i32 = readKeyRaw();
+
+    // Arrow-key escape sequence: prefix then scan code.
+    if (k == 0 || k == 224) {
+        let code : i32 = readKeyRaw();
+        if (code == 72) { return dirUp; }
+        if (code == 80) { return dirDown; }
+        if (code == 75) { return dirLeft; }
+        if (code == 77) { return dirRight; }
+        return dirNone;
+    }
+
+    // WASD (either case).
+    if (k == 119 || k == 87) { return dirUp; }     // w / W
+    if (k == 115 || k == 83) { return dirDown; }    // s / S
+    if (k == 97 || k == 65) { return dirLeft; }     // a / A
+    if (k == 100 || k == 68) { return dirRight; }   // d / D
+    if (k == 113 || k == 81) { return -1; }           // q / Q
+    return dirNone;
+}
