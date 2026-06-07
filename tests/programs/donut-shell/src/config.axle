@@ -1,0 +1,34 @@
+// config — screen size, torus geometry, projection, and animation.
+//
+// A spinning, shaded torus rendered in software: every point on the
+// surface is rotated, projected with perspective, depth-tested against a
+// z-buffer, and shaded by how much it faces the light. All pure `f64`
+// maths — no graphics library. Every tunable is a function (Axle has no
+// cross-module constants).
+
+// ── Screen (characters) ─────────────────────────────────────
+const screenW : i32 = 80;
+const screenH : i32 = 24;
+const centerX : f64 = 40.0;
+const centerY : f64 = 12.0;
+
+// ── Torus geometry ──────────────────────────────────────────
+const tubeR : f64 = 1.0;  // R1 — tube radius
+const ringR : f64 = 2.0;  // R2 — ring (centre) radius
+const viewDist : f64 = 5.0;  // K2 — distance from the camera
+
+// ── Projection scale ────────────────────────────────────────
+// Horizontal is ~twice vertical because a terminal cell is about twice
+// as tall as it is wide; halving the vertical scale keeps the donut
+// round instead of squashed.
+const projX : f64 = 50.0;
+const projY : f64 = 25.0;
+
+// ── Surface sampling step (smaller = denser/slower) ─────────
+const thetaStep : f64 = 0.06;  // around the tube
+const phiStep : f64 = 0.02;  // around the ring
+
+// ── Animation ───────────────────────────────────────────────
+const spinX : f64 = 0.05;  // rotation about X per frame
+const spinZ : f64 = 0.03;  // rotation about Z per frame
+const frameMillis : i64 = 33;

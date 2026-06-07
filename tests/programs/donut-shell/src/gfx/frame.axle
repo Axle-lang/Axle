@@ -1,0 +1,134 @@
+// frame — the software 3D renderer: a z-buffered, shaded torus.
+//
+// `renderTorus` walks the torus surface (two angles, `theta` around the
+// tube and `phi` around the ring), rotates each point by the current
+// animation angles, projects it with perspective, and keeps the nearest
+// sample per screen cell in a z-buffer. Brightness is the surface
+// normal dotted with a fixed light, quantised to 0..11. `draw` turns the
+// brightness buffer into one coloured frame. Pure `f64` maths.
+
+use std::numeric::math::sin;
+use std::numeric::math::cos;
+use std::numeric::math::floorToInt;
+use std::text::StringBuilder;
+use crate::config::screenW;
+use crate::config::screenH;
+use crate::config::centerX;
+use crate::config::centerY;
+use crate::config::tubeR;
+use crate::config::ringR;
+use crate::config::viewDist;
+use crate::config::projX;
+use crate::config::projY;
+use crate::config::thetaStep;
+use crate::config::phiStep;
+use crate::gfx::color::glyph;
+use crate::platform::term::cursorHome;
+
+const twoPi : f64 = 6.283185307;
+
+class Frame {
+    zbuf : f64[],   // inverse depth (1/z); larger is nearer
+    lum : i32[],    // brightness 0..11, or -1 for empty
+    n : i32,
+
+    constructor() {
+        this.n = screenW * screenH;
+        this.zbuf = malloc<f64>(this.n);
+        this.lum = malloc<i32>(this.n);
+        this.clear();
+    }
+
+    /** Reset the buffers for a new frame. */
+    fn clear() : void {
+        let i : i32 = 0;
+        while (i < this.n) {
+            this.zbuf[i] = 0.0;
+            this.lum[i] = 0 - 1;
+            i = i + 1;
+        }
+    }
+
+    /**
+     * Rasterise the torus rotated by `a` (about X) and `b` (about Z)
+     * into the buffers, depth-tested.
+     */
+    fn renderTorus(a : f64, b : f64) : void {
+        let w : i32 = screenW;
+        let h : i32 = screenH;
+        let sA : f64 = sin(a);
+        let cA : f64 = cos(a);
+        let sB : f64 = sin(b);
+        let cB : f64 = cos(b);
+        let r1 : f64 = tubeR;
+        let r2 : f64 = ringR;
+        let k2 : f64 = viewDist;
+        let kx : f64 = projX;
+        let ky : f64 = projY;
+
+        let theta : f64 = 0.0;
+        while (theta < twoPi) {
+            let ct : f64 = cos(theta);
+            let st : f64 = sin(theta);
+            let circleX : f64 = r2 + r1 * ct;
+            let circleY : f64 = r1 * st;
+
+            let phi : f64 = 0.0;
+            while (phi < twoPi) {
+                let cp : f64 = cos(phi);
+                let sp : f64 = sin(phi);
+
+                // Rotated 3D position of the surface point.
+                let x : f64 = circleX * (cB * cp + sA * sB * sp) - circleY * cA * sB;
+                let y : f64 = circleX * (sB * cp - sA * cB * sp) + circleY * cA * cB;
+                let z : f64 = k2 + cA * circleX * sp + circleY * sA;
+                let ooz : f64 = 1.0 / z;
+
+                let xp : i32 = floorToInt(centerX + kx * ooz * x) as i32;
+                let yp : i32 = floorToInt(centerY - ky * ooz * y) as i32;
+
+                // Lambert brightness: surface normal · light.
+                let lum : f64 = cp * ct * sB - cA * ct * sp - sA * st
+                    + cB * (cA * st - ct * sA * sp);
+
+                if (lum > 0.0 && xp >= 0 && xp < w && yp >= 0 && yp < h) {
+                    let idx : i32 = yp * w + xp;
+                    if (ooz > this.zbuf[idx]) {
+                        this.zbuf[idx] = ooz;
+                        let li : i32 = floorToInt(lum * 8.0) as i32;
+                        if (li < 0) { li = 0; }
+                        if (li > 11) { li = 11; }
+                        this.lum[idx] = li;
+                    }
+                }
+                phi = phi + phiStep;
+            }
+            theta = theta + thetaStep;
+        }
+    }
+
+    /** Paint the brightness buffer as one coloured frame. */
+    fn draw() : void {
+        let w : i32 = screenW;
+        let h : i32 = screenH;
+        let sb : StringBuilder = new StringBuilder();
+        let y : i32 = 0;
+        while (y < h) {
+            let x : i32 = 0;
+            while (x < w) {
+                let li : i32 = this.lum[y * w + x];
+                if (li < 0) {
+                    sb.append(" ");
+                } else {
+                    sb.append(glyph(li));
+                }
+                x = x + 1;
+            }
+            sb.append("\n");
+            y = y + 1;
+        }
+        cursorHome();
+        Console.print(sb.toString());
+        Console.flush();
+    }
+}

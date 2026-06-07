@@ -1,0 +1,16 @@
+// term — terminal control: timing, raw key polling, ANSI screen.
+//
+// `__axle_sleep` paces the animation; `_kbhit` / `_getch` let `Q` quit
+// without blocking. Both resolve at link time against libraries the
+// binary already links — plain FFI. `\u{1b}` opens an ANSI sequence.
+
+@link_name("__axle_sleep") native fn sleepMillis(millis : i64) : void;
+@link_name("_kbhit")       native fn keyWaiting() : i32;
+@link_name("_getch")       native fn readKeyRaw() : i32;
+
+const esc : string = "\u{1b}";
+
+fn clearScreen() : void { Console.print(esc + "[2J" + esc + "[H"); }
+fn cursorHome() : void { Console.print(esc + "[H"); }
+fn hideCursor() : void { Console.print(esc + "[?25l"); }
+fn showCursor() : void { Console.print(esc + "[?25h"); }

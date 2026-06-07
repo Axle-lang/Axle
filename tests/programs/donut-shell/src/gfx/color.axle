@@ -1,0 +1,43 @@
+// color — a brightness level (0..11) to a coloured glyph.
+//
+// The ramp runs dim → bright in both the character and a warm
+// 256-colour fire gradient, so the lit side of the torus glows.
+
+use crate::platform::term::esc;
+
+/** Character for brightness `li` (0 dim .. 11 bright). */
+fn ramp(li : i32) : string {
+    if (li <= 0) { return "."; }
+    if (li == 1) { return ","; }
+    if (li == 2) { return "-"; }
+    if (li == 3) { return "~"; }
+    if (li == 4) { return ":"; }
+    if (li == 5) { return ";"; }
+    if (li == 6) { return "="; }
+    if (li == 7) { return "!"; }
+    if (li == 8) { return "*"; }
+    if (li == 9) { return "#"; }
+    if (li == 10) { return "$"; }
+    return "@";
+}
+
+/** 256-colour code for brightness `li` (dark red → orange → white). */
+fn shade(li : i32) : string {
+    if (li <= 0) { return "52"; }
+    if (li == 1) { return "88"; }
+    if (li == 2) { return "124"; }
+    if (li == 3) { return "166"; }
+    if (li == 4) { return "202"; }
+    if (li == 5) { return "208"; }
+    if (li == 6) { return "214"; }
+    if (li == 7) { return "220"; }
+    if (li == 8) { return "226"; }
+    if (li == 9) { return "228"; }
+    if (li == 10) { return "230"; }
+    return "231";
+}
+
+/** The coloured one-character cell for brightness `li`. */
+fn glyph(li : i32) : string {
+    return esc + "[38;5;" + shade(li) + "m" + ramp(li) + esc + "[0m";
+}

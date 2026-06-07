@@ -1,0 +1,52 @@
+// donut3d — a spinning, shaded 3D torus rendered in software, in the
+// terminal, in pure Axle (no graphics library).
+//
+// Modules (one concern each, imported below):
+//   config   screen, torus geometry, projection, animation
+//   term     sleep + raw key polling (FFI) + ANSI screen control
+//   color    brightness 0..11 → coloured glyph
+//   frame    the z-buffered software renderer + the frame buffer
+//
+// Build & run:  axle build tests/programs/donut3d/main.axle -o donut.exe
+//               ./donut.exe        (press Q to quit)
+
+use crate::gfx::frame::Frame;
+use crate::platform::term::clearScreen;
+use crate::platform::term::hideCursor;
+use crate::platform::term::showCursor;
+use crate::platform::term::sleepMillis;
+use crate::platform::term::keyWaiting;
+use crate::platform::term::readKeyRaw;
+use crate::config::frameMillis;
+use crate::config::spinX;
+use crate::config::spinZ;
+
+fn main() : void {
+    clearScreen();
+    hideCursor();
+
+    let f : Frame = new Frame();
+    let a : f64 = 0.0;
+    let b : f64 = 0.0;
+    let running : boolean = true;
+
+    while (running) {
+        f.clear();
+        f.renderTorus(a, b);
+        f.draw();
+        sleepMillis(frameMillis);
+
+        a = a + spinX;
+        b = b + spinZ;
+
+        if (keyWaiting() != 0) {
+            let k : i32 = readKeyRaw();
+            if (k == 113 || k == 81) {
+                running = false;
+            }
+        }
+    }
+
+    showCursor();
+    Console.println("");
+}
