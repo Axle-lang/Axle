@@ -22,61 +22,54 @@ impl Walker<'_> {
         self.ids.fresh()
     }
 
-    /// Emit decs for every shared binding in scope, LIFO, skipping
-    /// any that the exit expression still reads — decrementing a
-    /// binding the caller is about to read would free its storage
-    /// while it's still live.
+    /// The owning bindings to release, in LIFO drop order (innermost
+    /// scope first, reverse registration within each scope), across scopes
+    /// `[from..]` and keeping only those `keep` accepts. Shared core of the
+    /// three scope-exit dec emitters.
+    fn decs_to_emit(&self, from: usize, keep: impl Fn(LocalId) -> bool) -> Vec<LocalId> {
+        self.scopes[from..]
+            .iter()
+            .rev()
+            .flat_map(|s| s.iter().rev().copied())
+            .filter(|&id| keep(id))
+            .collect()
+    }
+
+    /// Emit decs for every owning binding in scope, LIFO, skipping any
+    /// the exit expression still reads — decrementing a binding the caller
+    /// is about to read would free its storage while it's still live.
     pub(super) fn emit_exit_decs(
         &mut self,
         out: &mut Vec<HirStmt>,
         skip: &HashSet<LocalId>,
         span: Span,
     ) {
-        let to_dec: Vec<LocalId> = self
-            .scopes
-            .iter()
-            .rev()
-            .flat_map(|s| s.iter().rev().copied())
-            .filter(|id| !skip.contains(id))
-            .collect();
-        for local in to_dec {
-            let dec = self.mk_dec_stmt(local, span);
-            out.push(dec);
+        for local in self.decs_to_emit(0, |id| !skip.contains(&id)) {
+            out.push(self.mk_dec_stmt(local, span));
         }
     }
 
-    /// Build (without emitting) the scope-exit cleanups for every owning
-    /// binding currently in scope, in LIFO drop order — the exact list
-    /// `emit_exit_decs` would push on a `Return`/`Throw`, with no skips.
-    /// Used to snapshot the owned-local cleanups active at a call site so
-    /// codegen's post-call unwind edge can re-run them when an exception
-    /// propagates out of the frame (FINDING-003 / B-S2). Each call mints
-    /// fresh node ids, so two call sites get independent statement copies.
+    /// The scope-exit cleanups active at a call site (the exact list
+    /// `emit_exit_decs` would push on a `Return`/`Throw`, no skips), built
+    /// rather than emitted. Snapshotted so codegen's post-call unwind edge
+    /// can re-run them when an exception propagates out of the frame
+    /// (FINDING-003). Each call mints fresh node ids, so two call sites get
+    /// independent statement copies.
     fn active_unwind_decs(&mut self, span: Span) -> Vec<HirStmt> {
-        let to_dec: Vec<LocalId> = self
-            .scopes
-            .iter()
-            .rev()
-            .flat_map(|s| s.iter().rev().copied())
-            .collect();
-        to_dec
+        self.decs_to_emit(0, |_| true)
             .into_iter()
             .map(|local| self.mk_dec_stmt(local, span))
             .collect()
     }
 
-    /// Stamp every `Call` expression reachable in `expr` (same owned-local
-    /// scope) with the cleanups active here, keyed by the call's
-    /// `HirNodeId`. Codegen's synthesized post-call unwind edge re-emits
-    /// them when the call throws and the exception leaves the frame with
-    /// no enclosing try-scope. A call with nothing to clean up is left
-    /// unstamped (codegen's existing propagation already suffices).
+    /// Stamp each `Call` in `expr` with the owned-local cleanups active
+    /// here (keyed by the call's `HirNodeId`) so codegen's post-call
+    /// unwind edge can re-run them when the call throws past a try-less
+    /// frame (FINDING-003). A call with nothing to release stays unstamped.
     ///
-    /// Conservative on nesting: a call buried inside a *block expression*
-    /// is stamped with this outer scope, missing any binding that block
-    /// introduced — that under-cleans (a possible leak on that rare path)
-    /// but never double-frees, since the unwind edge only ever re-emits
-    /// what is stamped here, never what the normal HIR decs already ran.
+    /// Conservative on nesting: a call inside a block-expression is stamped
+    /// with this outer scope, missing that block's own bindings — an
+    /// under-clean (rare leak), never a double-free.
     pub(super) fn stamp_throwing_calls(&mut self, expr: &HirExpr, span: Span) {
         let mut collector = CallIdCollector { ids: Vec::new() };
         collector.visit_expr(expr);
@@ -112,15 +105,7 @@ impl Walker<'_> {
         let Some(&floor) = self.loop_scope_depth.last() else {
             return;
         };
-        let to_dec: Vec<LocalId> = self
-            .scopes
-            .iter()
-            .enumerate()
-            .filter(|(idx, _)| *idx >= floor)
-            .rev()
-            .flat_map(|(_, s)| s.iter().rev().copied())
-            .collect();
-        for local in to_dec {
+        for local in self.decs_to_emit(floor, |_| true) {
             let dec = self.mk_dec_stmt(local, span);
             out.push(dec);
         }

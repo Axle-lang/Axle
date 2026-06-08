@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 
 use axle_ast::Mutability;
-use axle_diagnostics::{Span, SyntheticReason};
+use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{
     FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirLocal,
@@ -40,18 +40,9 @@ impl Tre<'_> {
     }
 
     /// Register a fresh `Alloca`-backed temporary of type `ty` and return
-    /// its id. The next collision-free `LocalId` is one past the current
-    /// maximum (never `len()`: `locals` is neither sorted nor gap-free).
-    /// Falls back to id `0` only for an empty table, and saturates rather
-    /// than wraps at the `u32` ceiling (unreachable for real programs).
+    /// its id (see [`crate::hir_passes::next_local_id`]).
     fn fresh_local(&mut self, ty: &HirType, span: Span) -> LocalId {
-        let next = self
-            .locals
-            .iter()
-            .map(|l| l.id.0)
-            .max()
-            .map_or(0, |m| m.saturating_add(1));
-        let id = LocalId::new(next);
+        let id = LocalId::new(crate::hir_passes::next_local_id(self.locals));
         self.locals.push(HirLocal {
             id,
             name: "tre.tmp".to_string(),
@@ -217,7 +208,7 @@ impl Tre<'_> {
     /// then commit, so interdependent updates (`fact(n-1, acc*n)`) stay
     /// simultaneous.
     fn emit_continue_seq(&mut self, args: Vec<HirExpr>, span: Span, out: &mut Vec<HirStmt>) {
-        let syn = synth(span);
+        let syn = super::synth(span);
         let mut commits: Vec<(LocalId, LocalId, HirType)> = Vec::with_capacity(args.len());
         for (k, arg) in args.into_iter().enumerate() {
             let ty = arg.ty.clone();
@@ -272,16 +263,6 @@ pub(super) fn is_tail_self(e: &HirExpr, self_id: FunctionId, arity: usize) -> bo
         }
     }
     false
-}
-
-/// A synthesised node's span: inherits the rewritten return's source
-/// position, tagged as an optimisation rewrite (never `Span::dummy` in
-/// production).
-fn synth(from: Span) -> Span {
-    Span::Inherited {
-        from: from.primary(),
-        reason: SyntheticReason::StrengthReduce,
-    }
 }
 
 /// Visitor that swaps `Param` for its shadow `Local` everywhere.

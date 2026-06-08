@@ -192,7 +192,7 @@ fn rewrite_function(
     // Seed the temp-local minter past every existing id so a hoisted
     // return temp (see the `Return` arm of `handle_stmt`) can't collide
     // with a binding the body already uses.
-    let next_local_id = f.locals.iter().map(|l| l.id.0 + 1).max().unwrap_or(0);
+    let next_local_id = super::next_local_id(&f.locals);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),

@@ -198,17 +198,10 @@ impl Cse<'_> {
         }
     }
 
-    /// Register a fresh `Alloca`-backed temporary; id is one past the
-    /// current max (`locals` is neither sorted nor gap-free), saturating
-    /// at the `u32` ceiling.
+    /// Register a fresh `Alloca`-backed temporary (see
+    /// [`crate::hir_passes::next_local_id`]).
     fn fresh_local(&mut self, ty: &HirType, span: axle_diagnostics::Span) -> LocalId {
-        let next = self
-            .locals
-            .iter()
-            .map(|l| l.id.0)
-            .max()
-            .map_or(0, |m| m.saturating_add(1));
-        let id = LocalId::new(next);
+        let id = LocalId::new(super::next_local_id(self.locals));
         self.locals.push(HirLocal {
             id,
             name: "_cse".to_string(),

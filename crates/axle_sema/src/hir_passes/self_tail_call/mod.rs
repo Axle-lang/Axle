@@ -125,7 +125,7 @@ fn prepare_shadows(
     ids: &mut NodeIdAllocator,
     span: Span,
 ) -> (Vec<LocalId>, HashMap<ParamId, LocalId>, Vec<HirStmt>) {
-    let mut next = next_local_id(&f.locals);
+    let mut next = super::next_local_id(&f.locals);
     let mut shadows = Vec::with_capacity(f.params.len());
     let mut map = HashMap::new();
     let mut seeds = Vec::with_capacity(f.params.len());
@@ -162,15 +162,10 @@ fn seed_decl(local: LocalId, name: &str, ty: &HirType, init: HirExpr, span: Span
     )
 }
 
-fn next_local_id(locals: &[HirLocal]) -> u32 {
-    locals
-        .iter()
-        .map(|l| l.id.0)
-        .max()
-        .map_or(0, |m| m.saturating_add(1))
-}
-
-fn synth(from: Span) -> Span {
+/// A synthesised node's span: inherits the source position it was
+/// rewritten from, tagged as an optimisation rewrite (never `Span::dummy`
+/// in production). Shared with [`rewrite`].
+pub(super) fn synth(from: Span) -> Span {
     Span::Inherited {
         from: from.primary(),
         reason: SyntheticReason::StrengthReduce,

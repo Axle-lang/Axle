@@ -22,3 +22,18 @@ pub mod self_tail_call;
 pub mod slot_class;
 pub mod strength_reduce;
 pub mod uninit_alloc;
+
+use axle_hir::HirLocal;
+
+/// The next collision-free `LocalId.0` for a pass that mints a temporary:
+/// one past the current maximum (`locals` is neither sorted nor gap-free),
+/// `0` for an empty table, saturating at the `u32` ceiling (unreachable
+/// for real programs). Shared by the temp-minting passes (`cse`,
+/// `self_tail_call`, `drop_insertion`).
+pub(crate) fn next_local_id(locals: &[HirLocal]) -> u32 {
+    locals
+        .iter()
+        .map(|l| l.id.0)
+        .max()
+        .map_or(0, |m| m.saturating_add(1))
+}
