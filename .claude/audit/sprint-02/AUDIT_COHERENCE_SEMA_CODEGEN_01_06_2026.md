@@ -5,11 +5,17 @@
 > - **I-09** (`let _ =` ×121) → **RÉSOLU** : ~1 occurrence aujourd'hui.
 > - Donc **CONV-041 / CONV-042** (et leurs watchdogs `check_no_discarded_result.sh`)
 >   sont **caducs** sur l'état actuel — retirés de la charte ci-dessous.
-> - **Reste ouvert** : I-01..I-05 (3 mécanismes d'ordonnancement de passes, `compute` vs `run`,
->   transforms interleavés, maintenance triple des analyses, `RuntimeCall` non universel),
->   I-07/I-08 (littéraux + helpers cleanup inlinés dans les dispatchers), I-11 (3 listes de
->   watchdogs ; `check_no_manual_full_hir_walk.sh` absent de §11 de CONVENTIONS.md ; CONV-037..045
->   jamais insérés dans CONVENTIONS.md).
+> - **I-07 / I-08 / I-11 → RÉSOLU (2026-06-08).** I-07 : `Bool`/`Char`/`Null` routent
+>   désormais vers `expr::leaves::literals::lower_{bool,char,null}` (dispatcher = routeur pur).
+>   I-08 : `lower_string_free`/`lower_mutex_destroy`/`lower_stack_dtor` déplacés dans
+>   `hir_codegen/stmt/cleanup.rs` (le dispatcher stmt n'émet plus d'IR). I-11 :
+>   `check_no_manual_full_hir_walk.sh` + `check_no_raw_ptr_outside_unsafe.sh` ajoutés à la
+>   table §11 de `CONVENTIONS.md`, déclarée liste faisant foi ; `CLAUDE.md` pointe dessus
+>   au lieu d'un sous-ensemble figé.
+> - **Reste ouvert** : I-01..I-05 (3 mécanismes d'ordonnancement de passes → un registre
+>   `HirPass` unique, `compute` vs `run`, transforms interleavés, maintenance triple des
+>   analyses, `RuntimeCall` non universel) — le gros refactor d'architecture, suivi en
+>   `remaining.md` §0.1 + §15. CONV-037..045 restent à insérer dans CONVENTIONS.md avec ce refactor.
 > Les entrées RÉSOLU (I-06/I-09) sont marquées caduques dans le catalogue §3.
 
 > **Nature de la mission.** Audit d'architecture et de convergence. Pas une

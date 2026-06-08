@@ -7,6 +7,7 @@
 //! narrows to a pure `match HirStmtKind` router.
 
 pub mod break_continue;
+pub mod cleanup;
 pub mod dispatcher;
 pub mod if_stmt;
 pub mod return_stmt;

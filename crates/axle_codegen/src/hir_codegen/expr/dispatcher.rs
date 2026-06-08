@@ -20,12 +20,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     match &expr.kind {
         HirExprKind::IntLiteral(v) => leaves::literals::lower_int(cg, *v, &expr.ty),
         HirExprKind::FloatLiteral(v) => leaves::literals::lower_float(cg, *v, &expr.ty),
-        HirExprKind::BoolLiteral(b) => {
-            Ok(cg.context.bool_type().const_int(*b as u64, false).into())
-        }
-        HirExprKind::CharLiteral(c) => Ok(cg.context.i32_type().const_int(*c as u64, false).into()),
+        HirExprKind::BoolLiteral(b) => leaves::literals::lower_bool(cg, *b),
+        HirExprKind::CharLiteral(c) => leaves::literals::lower_char(cg, *c),
         HirExprKind::StringLiteral(id) => leaves::string_literal::lower(cg, id.0),
-        HirExprKind::NullLiteral => Ok(cg.opaque_ptr_type().const_null().into()),
+        HirExprKind::NullLiteral => leaves::literals::lower_null(cg),
 
         HirExprKind::Local(id) => leaves::locals::load_local(cg, id.0, &expr.ty),
         HirExprKind::Param(id) => leaves::locals::load_param(cg, id.0, &expr.ty),
