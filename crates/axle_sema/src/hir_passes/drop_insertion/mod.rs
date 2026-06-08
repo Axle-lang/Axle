@@ -196,6 +196,7 @@ fn rewrite_function(
         loop_scope_depth: Vec::new(),
         origins,
         owned_origins: HashSet::new(),
+        owned_array_locals: HashSet::new(),
         destructors: tables.destructors,
         stack_dtor_classes: HashMap::new(),
         next_local_id,
@@ -264,6 +265,14 @@ pub(super) struct Walker<'a> {
     /// its own free / dec — eliminates the double-free on
     /// `let a : T[] = b`.
     pub(super) owned_origins: HashSet<HirNodeId>,
+    /// Heap-array buffer locals (`T[N](v)` / `malloc<T>(n)`) registered
+    /// for a scope-exit free. `OriginMap` does not track array-buffer
+    /// inits (`MallocArray` / `ArrayRepeat` are not alloc nodes it
+    /// recognises), so this set — not `owned_origins` — is what a
+    /// reassignment alias check consults: `a = c` where both are
+    /// owned array buffers drops `a`'s free so the shared buffer is
+    /// released exactly once.
+    pub(super) owned_array_locals: HashSet<LocalId>,
     /// Class `TypeId`s that own a user destructor. Read at array
     /// cleanup classification time to decide between
     /// `RefcountDec` (for `Shared<U>` elements) and

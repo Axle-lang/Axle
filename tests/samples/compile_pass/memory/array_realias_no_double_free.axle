@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// FINDING-004: reassigning a heap-array local to another live buffer
+// (`a = c`, both dynamic `T[]`) must not free that shared buffer twice
+// at scope exit. Origin-collapse only catches `let b = a` at the
+// declaration; the reassignment left both `a` (now aliasing c's buffer)
+// and `c` registered, so each iteration's scope-exit freed c's buffer
+// twice — a double-free → SIGSEGV/abort. The target's own scope-exit
+// free is now dropped on an aliasing reassignment, so c's buffer is
+// freed exactly once (a's original buffer leaks — memory-safe, the same
+// shape a plain `a = malloc(...)` overwrite already leaks). Looping the
+// realias 50 times turns a regression into a crash; exit 0 proves one
+// release per shared buffer.
+fn main() : i32 {
+    let i : i32 = 0;
+    while (i < 50) {
+        let a : i32[] = malloc<i32>(4);
+        let c : i32[] = malloc<i32>(4);
+        a[0] = 1;
+        c[0] = 7;
+        a = c;            // a now aliases c's buffer; free c once, not twice
+        i = i + 1;
+    }
+    return 0;
+}

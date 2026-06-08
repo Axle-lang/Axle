@@ -29,6 +29,56 @@ impl Walker<'_> {
         }
     }
 
+    /// Drop every scope-exit cleanup registered for `local`, wherever it
+    /// sits in the open scope stack. Used when a reassignment makes the
+    /// binding alias a backing another binding already owns — the
+    /// canonical owner keeps its cleanup, this one is dropped so the
+    /// shared buffer is freed exactly once.
+    fn deregister_cleanup(&mut self, local: LocalId) {
+        for scope in &mut self.scopes {
+            scope.retain(|&l| l != local);
+        }
+        self.array_drops.remove(&local);
+        self.stack_dtor_classes.remove(&local);
+        self.owned_array_locals.remove(&local);
+    }
+
+    /// Defuse the array double-free that a reassignment `a = c` opens.
+    ///
+    /// Origin-collapse at `VariableDecl` only catches `let b = a`; a
+    /// *reassignment* of an already-registered single-owner heap-array
+    /// local to another owned array buffer (`a = c`, both dynamic `T[]`)
+    /// would otherwise free that shared buffer twice at scope exit —
+    /// `a`'s dec loads `a`'s current value (now `c`'s buffer) and `c`'s
+    /// dec loads the same. (`OriginMap` cannot help here: `MallocArray` /
+    /// `ArrayRepeat` are not alloc nodes it tracks, so `owned_origins`
+    /// is empty for array buffers — `owned_array_locals` is the registry
+    /// to consult.) When the RHS peels to another owned array local,
+    /// drop `a`'s cleanup; the canonical owner `c` frees the shared
+    /// buffer once. `a`'s previous backing becomes unreachable and leaks
+    /// — memory-safe, and inherent to reassigning a single-owner buffer
+    /// without an explicit free (a plain `a = malloc(...)` overwrite
+    /// already orphans the old buffer the same way). `Shared<T>` is
+    /// unaffected: it is never in `owned_array_locals` (each alias keeps
+    /// its own refcount slot).
+    fn drop_realiased_array_cleanup(&mut self, e: &HirExpr) {
+        let HirExprKind::Assign(assign) = &e.kind else {
+            return;
+        };
+        let Some(target) = assign.target.as_local() else {
+            return;
+        };
+        if !self.owned_array_locals.contains(&target) {
+            return;
+        }
+        let Some(src) = peel_to_local(&assign.value) else {
+            return;
+        };
+        if src != target && self.owned_array_locals.contains(&src) {
+            self.deregister_cleanup(target);
+        }
+    }
+
     pub(super) fn handle_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         let span = stmt.span;
         match stmt.kind {
@@ -101,6 +151,7 @@ impl Walker<'_> {
                                 self.owned_origins.insert(o);
                             }
                             self.array_drops.insert(decl.local, plan);
+                            self.owned_array_locals.insert(decl.local);
                             self.register_cleanup(decl.local);
                         }
                     } else if self.call_returns_fresh_owned(decl.init.as_ref()) {
@@ -152,6 +203,9 @@ impl Walker<'_> {
                     if !is_alias {
                         if let Some(o) = origin {
                             self.owned_origins.insert(o);
+                        }
+                        if is_heap_array(&decl.ty) {
+                            self.owned_array_locals.insert(decl.local);
                         }
                         self.register_cleanup(decl.local);
                     }
@@ -225,7 +279,28 @@ impl Walker<'_> {
             // them through it means a new `HirStmtKind` forces a
             // decision in `walk_stmt_rewrite` rather than landing in a
             // silent wildcard here.
-            other => walk_stmt_rewrite(self, HirStmt::new(other, span), out),
+            //
+            // An expression statement that is an aliasing array
+            // reassignment (`a = c`) drops the target's scope-exit free
+            // first, then walks normally (preserving cleanup recursion
+            // into any nested block expression).
+            other => {
+                if let HirStmtKind::Expression(e) = &other {
+                    self.drop_realiased_array_cleanup(e);
+                }
+                walk_stmt_rewrite(self, HirStmt::new(other, span), out)
+            }
         }
+    }
+}
+
+/// Peel `Cast` / `Local` wrappers to the bound local, when the
+/// expression is ultimately a bare local read (`a = c`, `a = c as T`).
+/// Anything else (an allocation, a call, a field read) returns `None`.
+fn peel_to_local(expr: &HirExpr) -> Option<LocalId> {
+    match &expr.kind {
+        HirExprKind::Local(id) => Some(*id),
+        HirExprKind::Cast(c) => peel_to_local(&c.expr),
+        _ => None,
     }
 }
