@@ -267,6 +267,97 @@ const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // Refcount increment — atomic bump that never unwinds, frees
+    // nothing the caller can observe, and always returns. NOT `nosync`
+    // (it is an atomic op) and carries no return-position `noalias`
+    // (returns no pointer).
+    (
+        sym::REFCOUNT_INCREMENT,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    // Refcount decrement — atomic, never unwinds, always returns.
+    // `nofree` is intentionally OFF: the last-strong-drop path is the
+    // one the caller then pairs with the destructor + `axle_shared_free`,
+    // so the decrement sits on the free chain.
+    (
+        sym::REFCOUNT_DECREMENT,
+        RuntimeAttrSet {
+            nounwind: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    // Legacy non-inlined arena bump allocator — the unwind / free /
+    // return hints mirror `ARENA_ALLOC_SLOW`, but the allocsize /
+    // alloc-family / noalias tags are left off: the inlined fast path is
+    // the malloc-like one LLVM reasons about, and the legacy entry is
+    // conservative.
+    (
+        sym::ARENA_ALLOCATE,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    // Arena reset recycles the chunk freelist — it DOES free, so
+    // `nofree` stays off; it never unwinds and always returns.
+    (
+        sym::ARENA_RESET,
+        RuntimeAttrSet {
+            nounwind: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    // Mutex lock may block indefinitely under contention, so it is NOT
+    // `willreturn`; it synchronises, so NOT `nosync`. It still never
+    // unwinds across the FFI boundary.
+    (
+        sym::MUTEX_LOCK,
+        RuntimeAttrSet {
+            nounwind: true,
+            ..STUB
+        },
+    ),
+    // Mutex unlock returns promptly and frees nothing observable. Like
+    // lock, it synchronises (no `nosync`).
+    (
+        sym::MUTEX_UNLOCK,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    // `__axle_now` reads the monotonic clock and returns; never unwinds,
+    // frees nothing.
+    (
+        sym::NOW,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            willreturn: true,
+            ..STUB
+        },
+    ),
+    // `__axle_exit` terminates the process — never returns, never
+    // unwinds. Anything dominated by the call is dead.
+    (
+        sym::EXIT,
+        RuntimeAttrSet {
+            nounwind: true,
+            noreturn: true,
+            ..STUB
+        },
+    ),
 ];
 
 /// Identity row used to spell out partial table entries via
@@ -486,5 +577,54 @@ mod tests {
             .map(|(_, a)| *a)
             .expect("free in catalog");
         assert!(!f.nofree, "free must NOT carry nofree");
+    }
+
+    fn entry(name: &str) -> RuntimeAttrSet {
+        CATALOG
+            .iter()
+            .find(|(s, _)| *s == name)
+            .map(|(_, a)| *a)
+            .unwrap_or_else(|| panic!("catalog missing entry for {name}"))
+    }
+
+    /// Every Axle runtime helper in the catalog is `nounwind` — a panic
+    /// across the FFI boundary is a runtime invariant violation, so LLVM
+    /// may elide unwind tables and fold across these calls.
+    #[test]
+    fn refcount_arena_mutex_clock_are_nounwind() {
+        for s in &[
+            sym::REFCOUNT_INCREMENT,
+            sym::REFCOUNT_DECREMENT,
+            sym::ARENA_ALLOCATE,
+            sym::ARENA_RESET,
+            sym::MUTEX_LOCK,
+            sym::MUTEX_UNLOCK,
+            sym::NOW,
+            sym::EXIT,
+        ] {
+            assert!(entry(s).nounwind, "{s} must carry nounwind");
+        }
+    }
+
+    /// `nofree` is OFF for the helpers that free (or sit on the free
+    /// chain): `refcount_decrement` (last-drop → dtor + shared_free) and
+    /// `arena_reset` (recycles chunks).
+    #[test]
+    fn freeing_helpers_omit_nofree() {
+        assert!(!entry(sym::REFCOUNT_DECREMENT).nofree);
+        assert!(!entry(sym::ARENA_RESET).nofree);
+        // …while the non-freeing ones keep it.
+        assert!(entry(sym::REFCOUNT_INCREMENT).nofree);
+        assert!(entry(sym::MUTEX_UNLOCK).nofree);
+    }
+
+    /// A blocking lock is not `willreturn`; `__axle_exit` is `noreturn`.
+    #[test]
+    fn lock_not_willreturn_exit_noreturn() {
+        assert!(!entry(sym::MUTEX_LOCK).willreturn, "lock can block forever");
+        assert!(entry(sym::EXIT).noreturn);
+        // None of these synchronising / blocking helpers claim nosync.
+        assert!(!entry(sym::MUTEX_LOCK).nosync);
+        assert!(!entry(sym::REFCOUNT_INCREMENT).nosync);
     }
 }
