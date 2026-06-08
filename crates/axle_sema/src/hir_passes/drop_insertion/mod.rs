@@ -85,6 +85,7 @@ use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBuffer
 use super::escape::{
     build_lookup_tables, CalleeOwnershipMap, MethodFidMap, OriginMap, OriginVariants,
 };
+use super::next_local_id;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
@@ -192,7 +193,7 @@ fn rewrite_function(
     // Seed the temp-local minter past every existing id so a hoisted
     // return temp (see the `Return` arm of `handle_stmt`) can't collide
     // with a binding the body already uses.
-    let next_local_id = super::next_local_id(&f.locals);
+    let next_id = next_local_id(&f.locals);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
@@ -205,7 +206,7 @@ fn rewrite_function(
         owned_array_locals: HashSet::new(),
         destructors: tables.destructors,
         stack_dtor_classes: HashMap::new(),
-        next_local_id,
+        next_local_id: next_id,
         new_locals: Vec::new(),
         transition_consumed: collect_transition_consumed(&f.body),
         moved_out: collect_moved_out(&f.body, tables.callee_ownership, tables.method_fids),

@@ -43,6 +43,7 @@ use axle_hir::{
     NodeIdAllocator, ParamId,
 };
 
+use super::next_local_id;
 use rewrite::{is_tail_self, Tre};
 
 /// Rewrite every eligible self-tail-recursive function into a loop.
@@ -125,7 +126,7 @@ fn prepare_shadows(
     ids: &mut NodeIdAllocator,
     span: Span,
 ) -> (Vec<LocalId>, HashMap<ParamId, LocalId>, Vec<HirStmt>) {
-    let mut next = super::next_local_id(&f.locals);
+    let mut next = next_local_id(&f.locals);
     let mut shadows = Vec::with_capacity(f.params.len());
     let mut map = HashMap::new();
     let mut seeds = Vec::with_capacity(f.params.len());

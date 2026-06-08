@@ -23,7 +23,42 @@ pub mod slot_class;
 pub mod strength_reduce;
 pub mod uninit_alloc;
 
-use axle_hir::HirLocal;
+use std::collections::HashSet;
+
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirLocal, LocalId, ParamId};
+
+/// Record into `locals` / `params` any *binding* reassignment or
+/// address-of `expr` performs at its own node (`x = …`, `x += …`, `x++`,
+/// `&x`). A write *through* a binding (`obj.f = …`, `arr[i] = …`,
+/// `*p = …`) leaves the binding's own value intact and is ignored; an
+/// address-taken local is treated as mutated, since the pointer may write
+/// it. Shared by the loop-invariance (`licm`) and block-stability (`cse`)
+/// write-set collectors.
+pub(crate) fn record_binding_write(
+    expr: &HirExpr,
+    locals: &mut HashSet<LocalId>,
+    params: &mut HashSet<ParamId>,
+) {
+    if let Some(target) = expr.lvalue_write_target() {
+        match target {
+            HirLValue::Local(l) => {
+                locals.insert(*l);
+            }
+            HirLValue::Param(p) => {
+                params.insert(*p);
+            }
+            HirLValue::Field { .. }
+            | HirLValue::Index { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => {}
+        }
+    }
+    if let HirExprKind::AddrOf(inner) = &expr.kind {
+        if let HirExprKind::Local(l) = inner.kind {
+            locals.insert(l);
+        }
+    }
+}
 
 /// The next collision-free `LocalId.0` for a pass that mints a temporary:
 /// one past the current maximum (`locals` is neither sorted nor gap-free),

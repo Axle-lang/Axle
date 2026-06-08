@@ -39,11 +39,13 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_ast::Mutability;
-use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr, walk_hir_stmt, HirVisit, HirVisitMut};
+use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr, HirVisit, HirVisitMut};
 use axle_hir::{
-    ArithOp, BitOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirLocal, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeIdAllocator, ParamId, UnaryOp,
+    ArithOp, BitOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirLocal, HirProgram, HirStmt,
+    HirStmtKind, HirType, HirVariableDecl, LocalId, NodeIdAllocator, ParamId, UnaryOp,
 };
+
+use super::{next_local_id, record_binding_write};
 
 /// Structural fingerprint of a CSE-eligible subexpression. Excludes node
 /// id and span (two source occurrences differ there but must compare
@@ -145,7 +147,7 @@ impl Cse<'_> {
             if let Some(key) = build_key(e, writes) {
                 if repeated.contains(&key) && !emitted.contains_key(&key) {
                     let tmp = self.fresh_local(&e.ty, e.span);
-                    out.push(self.make_decl(tmp, e.clone()));
+                    out.push(make_decl(tmp, e.clone()));
                     emitted.insert(key, tmp);
                 }
             }
@@ -201,7 +203,7 @@ impl Cse<'_> {
     /// Register a fresh `Alloca`-backed temporary (see
     /// [`crate::hir_passes::next_local_id`]).
     fn fresh_local(&mut self, ty: &HirType, span: axle_diagnostics::Span) -> LocalId {
-        let id = LocalId::new(super::next_local_id(self.locals));
+        let id = LocalId::new(next_local_id(self.locals));
         self.locals.push(HirLocal {
             id,
             name: "_cse".to_string(),
@@ -211,20 +213,22 @@ impl Cse<'_> {
         });
         id
     }
+}
 
-    fn make_decl(&mut self, local: LocalId, init: HirExpr) -> HirStmt {
-        let span = init.span;
-        HirStmt::new(
-            HirStmtKind::VariableDecl(HirVariableDecl {
-                local,
-                name: "_cse".to_string(),
-                ty: init.ty.clone(),
-                init: Some(init),
-                mutability: Mutability::Mutable,
-            }),
-            span,
-        )
-    }
+/// Build `let _cse = <init>;` binding the materialised subexpression to a
+/// fresh temporary (stateless — the temporary id is minted by the caller).
+fn make_decl(local: LocalId, init: HirExpr) -> HirStmt {
+    let span = init.span;
+    HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local,
+            name: "_cse".to_string(),
+            ty: init.ty.clone(),
+            init: Some(init),
+            mutability: Mutability::Mutable,
+        }),
+        span,
+    )
 }
 
 /// The top-level value expression(s) a statement owns unconditionally —
@@ -338,30 +342,8 @@ struct WriteCollector {
 }
 
 impl HirVisit for WriteCollector {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        walk_hir_stmt(self, stmt);
-    }
-
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let Some(target) = expr.lvalue_write_target() {
-            match target {
-                HirLValue::Local(l) => {
-                    self.writes.locals.insert(*l);
-                }
-                HirLValue::Param(p) => {
-                    self.writes.params.insert(*p);
-                }
-                HirLValue::Field { .. }
-                | HirLValue::Index { .. }
-                | HirLValue::Deref(_)
-                | HirLValue::Error => {}
-            }
-        }
-        if let HirExprKind::AddrOf(inner) = &expr.kind {
-            if let HirExprKind::Local(l) = inner.kind {
-                self.writes.locals.insert(l);
-            }
-        }
+        record_binding_write(expr, &mut self.writes.locals, &mut self.writes.params);
         walk_hir_expr(self, expr);
     }
 }
@@ -473,7 +455,7 @@ mod tests {
             Span::new(0, 1),
             HirType::Unit,
             HirExprKind::Assign(axle_hir::HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(0)),
+                target: axle_hir::HirLValue::Local(LocalId::new(0)),
                 value: Box::new(local(1)),
             }),
         );

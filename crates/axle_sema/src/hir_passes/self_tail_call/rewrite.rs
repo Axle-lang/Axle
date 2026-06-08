@@ -23,6 +23,9 @@ use axle_hir::{
     HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
 };
 
+use super::synth;
+use crate::hir_passes::next_local_id;
+
 /// Mutating context for one function's TRE rewrite.
 pub(super) struct Tre<'a> {
     pub ids: &'a mut NodeIdAllocator,
@@ -42,7 +45,7 @@ impl Tre<'_> {
     /// Register a fresh `Alloca`-backed temporary of type `ty` and return
     /// its id (see [`crate::hir_passes::next_local_id`]).
     fn fresh_local(&mut self, ty: &HirType, span: Span) -> LocalId {
-        let id = LocalId::new(crate::hir_passes::next_local_id(self.locals));
+        let id = LocalId::new(next_local_id(self.locals));
         self.locals.push(HirLocal {
             id,
             name: "tre.tmp".to_string(),
@@ -208,12 +211,12 @@ impl Tre<'_> {
     /// then commit, so interdependent updates (`fact(n-1, acc*n)`) stay
     /// simultaneous.
     fn emit_continue_seq(&mut self, args: Vec<HirExpr>, span: Span, out: &mut Vec<HirStmt>) {
-        let syn = super::synth(span);
+        let syn = synth(span);
         let mut commits: Vec<(LocalId, LocalId, HirType)> = Vec::with_capacity(args.len());
         for (k, arg) in args.into_iter().enumerate() {
             let ty = arg.ty.clone();
             let temp = self.fresh_local(&ty, syn);
-            out.push(self.var_decl(temp, &ty, arg, syn));
+            out.push(var_decl(temp, &ty, arg, syn));
             commits.push((self.shadows[k], temp, ty));
         }
         for (shadow, temp, ty) in commits {
@@ -221,19 +224,6 @@ impl Tre<'_> {
             out.push(self.assign(shadow, value, syn));
         }
         out.push(HirStmt::new(HirStmtKind::Continue, syn));
-    }
-
-    fn var_decl(&mut self, local: LocalId, ty: &HirType, init: HirExpr, span: Span) -> HirStmt {
-        HirStmt::new(
-            HirStmtKind::VariableDecl(HirVariableDecl {
-                local,
-                name: "tre.tmp".to_string(),
-                ty: ty.clone(),
-                init: Some(init),
-                mutability: Mutability::Mutable,
-            }),
-            span,
-        )
     }
 
     fn assign(&mut self, target: LocalId, value: HirExpr, span: Span) -> HirStmt {
@@ -252,6 +242,21 @@ impl Tre<'_> {
     fn local_ref(&mut self, id: LocalId, ty: &HirType, span: Span) -> HirExpr {
         HirExpr::new(self.fresh(), span, ty.clone(), HirExprKind::Local(id))
     }
+}
+
+/// Build `let tre.tmp = <init>;` for a tail-call argument temporary
+/// (stateless — the temporary id is minted by the caller).
+fn var_decl(local: LocalId, ty: &HirType, init: HirExpr, span: Span) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local,
+            name: "tre.tmp".to_string(),
+            ty: ty.clone(),
+            init: Some(init),
+            mutability: Mutability::Mutable,
+        }),
+        span,
+    )
 }
 
 /// `true` when `e` is a direct call to `self_id` with exactly `arity`

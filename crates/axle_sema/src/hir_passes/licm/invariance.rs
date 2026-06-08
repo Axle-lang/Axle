@@ -10,9 +10,10 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArithOp, HirBlock, HirExpr, HirExprKind, HirForPattern, HirLValue, HirStmt, HirStmtKind,
-    LocalId, ParamId,
+    ArithOp, HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId, ParamId,
 };
+
+use crate::hir_passes::record_binding_write;
 
 /// The locals / params a loop body reassigns or address-takes, plus the
 /// locals it declares. A value is loop-invariant-from-outside only if it
@@ -47,38 +48,12 @@ impl HirVisit for Collector {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let Some(target) = expr.lvalue_write_target() {
-            self.record_write(target);
-        }
-        if let HirExprKind::AddrOf(inner) = &expr.kind {
-            if let HirExprKind::Local(l) = inner.kind {
-                // An address-taken local may be mutated through the
-                // pointer; treat it as variant.
-                self.deps.mutated_locals.insert(l);
-            }
-        }
+        record_binding_write(
+            expr,
+            &mut self.deps.mutated_locals,
+            &mut self.deps.mutated_params,
+        );
         walk_hir_expr(self, expr);
-    }
-}
-
-impl Collector {
-    /// Record a reassignment of a *binding* (`x = …` / `x += …` / `x++`).
-    /// A write *through* a binding (`obj.f = …`, `arr[i] = …`, `*p = …`)
-    /// leaves the binding's own value unchanged, so it is not recorded —
-    /// and candidates are pure-arithmetic anyway, never reading memory.
-    fn record_write(&mut self, target: &HirLValue) {
-        match target {
-            HirLValue::Local(l) => {
-                self.deps.mutated_locals.insert(*l);
-            }
-            HirLValue::Param(p) => {
-                self.deps.mutated_params.insert(*p);
-            }
-            HirLValue::Field { .. }
-            | HirLValue::Index { .. }
-            | HirLValue::Deref(_)
-            | HirLValue::Error => {}
-        }
     }
 }
 
