@@ -126,6 +126,15 @@ pub struct HirLocal {
     /// `sext`) when widening the local before a GEP index. Populated
     /// by `analysis::index_signedness`.
     pub known_nonneg: bool,
+    /// `true` when a load of this local materialises a statically
+    /// non-null pointer (`HeapOwned` / `HeapShared` / `Borrow` /
+    /// `ArenaRef`, never `Nullable<T>`). Codegen reads this to stamp
+    /// `!nonnull` on the local-load instruction instead of re-deriving
+    /// from the type. The bare `Local(id)` read carries no access-node
+    /// payload, so the fact lives on the binding. Populated by
+    /// `analysis::load_abi_attrs` (mirror of the field-load
+    /// `HirFieldExpr.load_attrs.nonnull`).
+    pub load_nonnull: bool,
 }
 
 impl Default for HirLocal {
@@ -139,6 +148,7 @@ impl Default for HirLocal {
             owns_ffi_string: false,
             static_buf_count: None,
             known_nonneg: false,
+            load_nonnull: false,
         }
     }
 }

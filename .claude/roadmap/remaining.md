@@ -916,10 +916,15 @@ stale:
   CONV-001 violation. A profile-driven `branch_weights` pass is future
   greenfield, not a re-derivation removal.
 
-**Open (small, Phase 2):** nonnull on the **local-load** path —
-`expr/leaves/locals.rs` still derives via `is_nonnull_pointer(&HirType)`.
-Mirror `load_abi_attrs` for locals (stamp on `HirLocal`) so codegen reads
-the stamp. IR-neutral.
+- **nonnull on the local-load path — ✅ LANDED (2026-06-09).**
+  `HirLocal.load_nonnull` (`program/binding.rs`), stamped by
+  `hir_analyses/load_abi_attrs` (extended to also walk `f.locals`), read by
+  codegen's `expr/leaves/locals.rs` via `nonnull_md::attach_from_stamp`
+  instead of `is_nonnull_pointer(&HirType)`. The dead type-deriving
+  helpers (`nonnull_md::{attach,attach_to_load_value}`) were removed.
+  IR-neutral (sorted-IR identical + `!nonnull` counts unchanged on the
+  ownership/memory samples). **This closes the genuine §6.2 residual** —
+  every divergeable nonnull/loop-hint fact is now sema-stamped.
 
 **Moved to §6.3 (prerequisite for A-1):** TBAA leaf
 (`optimization/metadata/tbaa.rs`), pointer alignment, and Bool/Char range

@@ -1,5 +1,6 @@
-//! Stamp `HirFieldExpr.load_attrs` for every field access in the
-//! program.
+//! Stamp the load `!nonnull` summary for every field access
+//! (`HirFieldExpr.load_attrs`) and local binding (`HirLocal.load_nonnull`)
+//! in the program.
 //!
 //! The rule mirrors the parameter-side `analysis::param_abi_attrs`:
 //! a field load whose materialised value is one of the owning /
@@ -28,12 +29,19 @@
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType};
 
-/// Walk every expression in the program and stamp `load_attrs` on
-/// each `HirFieldExpr` / `SafeField(HirFieldExpr)` from the load's
-/// resolved `HirExpr.ty` (peeled through `Nullable` for SafeField).
+/// Stamp the load `!nonnull` summary on both field accesses and local
+/// bindings. Field accesses carry an access-node payload
+/// (`HirFieldExpr.load_attrs`); a bare `Local(id)` read does not, so its
+/// load-nonnull fact lives on the binding (`HirLocal.load_nonnull`),
+/// computed from the local's own type.
 pub(crate) fn run(program: &mut HirProgram) {
     let mut p = LoadAbiAttrsPass;
     p.visit_program(program);
+    for f in program.functions.iter_mut() {
+        for local in f.locals.iter_mut() {
+            local.load_nonnull = local.ty.is_nonnull_pointer();
+        }
+    }
 }
 
 struct LoadAbiAttrsPass;
@@ -131,5 +139,34 @@ mod tests {
     fn safe_field_of_non_pointer_inner_is_not_nonnull() {
         let ty = HirType::Nullable(Box::new(HirType::I32));
         assert!(!run_on(field_expr(ty, HirExprKind::SafeField)));
+    }
+
+    /// A `HeapOwned`/`Borrow`/… local's load is stamped non-null on the
+    /// binding; a primitive local is not. Mirrors the field-load rule.
+    #[test]
+    fn local_load_nonnull_stamped_from_binding_type() {
+        use axle_hir::{HirLocal, LocalId};
+        let mut p = HirProgram::new();
+        let mut f = HirFunction::default();
+        f.locals.push(HirLocal {
+            id: LocalId::new(0),
+            ty: HirType::HeapOwned(Box::new(HirType::I32)),
+            ..Default::default()
+        });
+        f.locals.push(HirLocal {
+            id: LocalId::new(1),
+            ty: HirType::I32,
+            ..Default::default()
+        });
+        p.push_function(f);
+        run(&mut p);
+        assert!(
+            p.functions[0].locals[0].load_nonnull,
+            "HeapOwned local load is statically non-null"
+        );
+        assert!(
+            !p.functions[0].locals[1].load_nonnull,
+            "i32 local load is not a pointer"
+        );
     }
 }

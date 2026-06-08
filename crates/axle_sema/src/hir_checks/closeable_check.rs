@@ -293,6 +293,7 @@ mod tests {
             owns_ffi_string: false,
             static_buf_count: None,
             known_nonneg: false,
+            load_nonnull: false,
         }
     }
 
@@ -375,6 +376,7 @@ mod tests {
             owns_ffi_string: false,
             static_buf_count: None,
             known_nonneg: false,
+            load_nonnull: false,
         };
         let prog = program_with_user_fn(vec![], vec![plain]);
         assert!(run(&prog).is_empty());

@@ -8,6 +8,7 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::align_md;
 use crate::hir_codegen::optimization::metadata::noundef_md;
+use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValue, BasicValueEnum, PointerValue};
 
 /// Pointer-shape downcast for `BasicValueEnum`. Replaces the
@@ -49,7 +50,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `internal_err` beats a silent `undef`.
     pub(in crate::hir_codegen) fn undef_of(
         &self,
-        ty: inkwell::types::BasicTypeEnum<'ctx>,
+        ty: BasicTypeEnum<'ctx>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         use inkwell::types::BasicTypeEnum as T;
         Ok(match ty {
@@ -68,7 +69,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// The canonical placeholder value for `HirType::Unit`. Unit is
     /// size-1 at the HIR level (to keep expression slots populated),
     /// so any site that needs "a zero of Unit" uses an `i8 0`.
-    pub(in crate::hir_codegen) fn unit_placeholder(&self) -> inkwell::values::BasicValueEnum<'ctx> {
+    pub(in crate::hir_codegen) fn unit_placeholder(&self) -> BasicValueEnum<'ctx> {
         self.context.i8_type().const_zero().into()
     }
 
@@ -96,7 +97,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// `build_load(ty, ptr, label) + tbaa.attach_load(hir_ty) +
     /// align_md::attach` in one call. Callers that need richer
-    /// per-load metadata (`nonnull_md::attach_to_load_value`,
+    /// per-load metadata (`nonnull_md::attach_from_stamp`,
     /// `range_md::attach_for_hir_load`) chain those after the
     /// returned value at the call site.
     ///
@@ -110,11 +111,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// allocation site.
     pub(in crate::hir_codegen) fn typed_load(
         &mut self,
-        ty: inkwell::types::BasicTypeEnum<'ctx>,
-        ptr: inkwell::values::PointerValue<'ctx>,
+        ty: BasicTypeEnum<'ctx>,
+        ptr: PointerValue<'ctx>,
         hir_ty: &axle_hir::HirType,
         label: &str,
-    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let loaded = self.mcg.builder.build_load(ty, ptr, label)?;
         self.mcg.tbaa.attach_load(self.context, loaded, hir_ty);
         if let Some(inst) = loaded.as_instruction_value() {
@@ -132,8 +133,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// callers can track it for DSE / post-store metadata as needed.
     pub(in crate::hir_codegen) fn typed_store(
         &mut self,
-        ptr: inkwell::values::PointerValue<'ctx>,
-        value: inkwell::values::BasicValueEnum<'ctx>,
+        ptr: PointerValue<'ctx>,
+        value: BasicValueEnum<'ctx>,
         hir_ty: &axle_hir::HirType,
     ) -> Result<inkwell::values::InstructionValue<'ctx>, CodegenError> {
         let inst = self.mcg.builder.build_store(ptr, value)?;
@@ -170,7 +171,7 @@ fn loaded_pointer_alignment(ty: &axle_hir::HirType) -> Option<u32> {
 /// way.
 pub(in crate::hir_codegen) fn call_site_basic(
     site: inkwell::values::CallSiteValue,
-) -> Option<inkwell::values::BasicValueEnum> {
+) -> Option<BasicValueEnum> {
     use inkwell::values::ValueKind;
     match site.try_as_basic_value() {
         ValueKind::Basic(v) => Some(v),
@@ -185,7 +186,7 @@ pub(in crate::hir_codegen) fn call_site_basic(
 /// `Either<BasicValueEnum, BasicBlock>` shape for an `Operand` enum.
 pub(in crate::hir_codegen) fn operand_value(
     op: inkwell::values::Operand,
-) -> Option<inkwell::values::BasicValueEnum> {
+) -> Option<BasicValueEnum> {
     match op {
         inkwell::values::Operand::Value(v) => Some(v),
         inkwell::values::Operand::Block(_) => None,
