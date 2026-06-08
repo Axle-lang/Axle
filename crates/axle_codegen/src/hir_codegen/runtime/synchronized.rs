@@ -8,6 +8,7 @@
 //! path would leak the mutex permanently.
 
 use super::call_builder::{RuntimeCall, RuntimeReturn};
+use super::dispatch_stmt;
 use super::{Cleanup, ProgramCodegen};
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::cleanup::emit_cleanup;
@@ -36,7 +37,7 @@ pub(in crate::hir_codegen) fn lower_synchronized<'ctx, 'hir>(
     // unlocks a null pointer at first exit. A `Drop` guard can't run
     // user code (`emit_cleanup` needs `&mut cg`) so we restore the
     // stack manually.
-    let body_result = super::dispatch_stmt::lower_block(cg, body);
+    let body_result = dispatch_stmt::lower_block(cg, body);
     let frame = cg.state.scopes.cleanup_stack.pop().unwrap_or_default();
     body_result?;
     // If the body terminated (return / throw / unconditional break),

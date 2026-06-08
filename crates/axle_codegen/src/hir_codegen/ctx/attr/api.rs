@@ -7,6 +7,7 @@
 // module so unrelated dead code elsewhere still surfaces.
 #![allow(dead_code)]
 
+use super::names;
 use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::context::Context;
 use inkwell::values::{CallSiteValue, FunctionValue};
@@ -46,7 +47,7 @@ pub(in crate::hir_codegen) fn add_fn_allocsize<'ctx>(
     elt_size_arg: u32,
     num_elts_arg: Option<u32>,
 ) {
-    let kind = Attribute::get_named_enum_kind_id(super::names::FN_ALLOCSIZE);
+    let kind = Attribute::get_named_enum_kind_id(names::FN_ALLOCSIZE);
     debug_assert!(kind != 0, "LLVM build does not expose `allocsize`");
     if kind == 0 {
         return;
@@ -81,7 +82,7 @@ pub(in crate::hir_codegen) fn add_fn_memory_effect<'ctx>(
     // expose the `memory` attribute id — fall back silently to the
     // implicit default (full r/w everywhere). The doc comment lists
     // this case as legitimate, so no debug-assert here.
-    let kind = Attribute::get_named_enum_kind_id(super::names::FN_MEMORY);
+    let kind = Attribute::get_named_enum_kind_id(names::FN_MEMORY);
     if kind == 0 {
         return;
     }
@@ -151,7 +152,7 @@ pub(in crate::hir_codegen) fn add_param_dereferenceable<'ctx>(
     index: usize,
     bytes: u64,
 ) {
-    let kind = Attribute::get_named_enum_kind_id(super::names::PARAM_DEREFERENCEABLE);
+    let kind = Attribute::get_named_enum_kind_id(names::PARAM_DEREFERENCEABLE);
     debug_assert!(
         kind != 0,
         "LLVM does not expose `dereferenceable` attribute kind"

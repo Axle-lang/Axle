@@ -7,6 +7,10 @@
 
 use super::leaves;
 use super::ProgramCodegen;
+use super::{
+    aggregates, allocation, assignment, calls, casts, concurrency, control, logic, match_expr, mem,
+    ops, range_value, refcount, rtti, strings, stubs,
+};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::transitions;
 use axle_hir::{HirExpr, HirExprKind, HirType};
@@ -32,72 +36,66 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // materialises that constant inline (no module storage).
         HirExprKind::Global(id) => leaves::globals::load_global(cg, id.0),
 
-        HirExprKind::ArithBinary(b) => super::ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty),
-        HirExprKind::CmpBinary(b) => super::ops::cmp(cg, b.op, &b.lhs, &b.rhs, &b.unified_ty),
-        HirExprKind::BitBinary(b) => super::ops::bit(cg, b.op, &b.lhs, &b.rhs),
-        HirExprKind::Unary(u) => super::ops::unary(cg, u.op, &u.operand, &expr.ty),
-        HirExprKind::LogicBinary(b) => super::logic::logic(cg, b.op, &b.lhs, &b.rhs),
+        HirExprKind::ArithBinary(b) => ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty),
+        HirExprKind::CmpBinary(b) => ops::cmp(cg, b.op, &b.lhs, &b.rhs, &b.unified_ty),
+        HirExprKind::BitBinary(b) => ops::bit(cg, b.op, &b.lhs, &b.rhs),
+        HirExprKind::Unary(u) => ops::unary(cg, u.op, &u.operand, &expr.ty),
+        HirExprKind::LogicBinary(b) => logic::logic(cg, b.op, &b.lhs, &b.rhs),
 
-        HirExprKind::Call(c) => super::calls::lower_call(cg, &c.target, &c.args, &expr.ty, expr.id),
+        HirExprKind::Call(c) => calls::lower_call(cg, &c.target, &c.args, &expr.ty, expr.id),
 
-        HirExprKind::Assign(a) => super::assignment::assign(cg, &a.target, &a.value, &expr.ty),
-        HirExprKind::Compound(c) => {
-            super::assignment::compound(cg, c.op, &c.target, &c.value, &expr.ty)
-        }
-        HirExprKind::IncDec(d) => super::assignment::inc_dec(cg, &d.target, d.op, &expr.ty),
-        HirExprKind::AddrOf(inner) => super::assignment::addr_of(cg, inner),
-        HirExprKind::Deref(inner) => super::assignment::deref(cg, inner, &expr.ty),
+        HirExprKind::Assign(a) => assignment::assign(cg, &a.target, &a.value, &expr.ty),
+        HirExprKind::Compound(c) => assignment::compound(cg, c.op, &c.target, &c.value, &expr.ty),
+        HirExprKind::IncDec(d) => assignment::inc_dec(cg, &d.target, d.op, &expr.ty),
+        HirExprKind::AddrOf(inner) => assignment::addr_of(cg, inner),
+        HirExprKind::Deref(inner) => assignment::deref(cg, inner, &expr.ty),
 
         HirExprKind::Ternary(c) => {
-            super::control::lower_diamond(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
+            control::lower_diamond(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
         }
         HirExprKind::If(c) => {
-            super::control::lower_diamond(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
+            control::lower_diamond(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
         }
-        HirExprKind::Block(b) => super::control::block_expr(cg, b),
+        HirExprKind::Block(b) => control::block_expr(cg, b),
 
-        HirExprKind::Cast(c) => super::casts::lower(cg, &c.expr, &c.to, c.kind),
-        HirExprKind::TupleInit(elems) => super::aggregates::tuple_init(cg, elems, &expr.ty),
-        HirExprKind::TupleAccess { base, index } => {
-            super::aggregates::tuple_access(cg, base, *index)
-        }
-        HirExprKind::ArrayInit(elems) => super::aggregates::array_init(cg, elems, &expr.ty),
+        HirExprKind::Cast(c) => casts::lower(cg, &c.expr, &c.to, c.kind),
+        HirExprKind::TupleInit(elems) => aggregates::tuple_init(cg, elems, &expr.ty),
+        HirExprKind::TupleAccess { base, index } => aggregates::tuple_access(cg, base, *index),
+        HirExprKind::ArrayInit(elems) => aggregates::array_init(cg, elems, &expr.ty),
         HirExprKind::ArrayRepeat {
             value,
             count,
             uninit_ok,
             strategy,
-        } => super::aggregates::array_repeat(cg, value, count, *uninit_ok, *strategy),
-        HirExprKind::This => super::aggregates::this_expr(cg, &expr.ty),
+        } => aggregates::array_repeat(cg, value, count, *uninit_ok, *strategy),
+        HirExprKind::This => aggregates::this_expr(cg, &expr.ty),
         HirExprKind::ScopedPath { namespace, name } => {
-            super::aggregates::scoped_path(cg, *namespace, name)
+            aggregates::scoped_path(cg, *namespace, name)
         }
 
         HirExprKind::Field(f) => {
-            super::mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
+            mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
         }
         // `?.` emits a real null-guard diamond — null → null, else
         // GEP + load. See `mem::safe_field`.
         HirExprKind::SafeField(f) => {
-            super::mem::safe_field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
+            mem::safe_field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
         }
         HirExprKind::Index(i) => {
-            super::mem::index(cg, &i.receiver, &i.idx, i.idx_signedness, i.check, &expr.ty)
+            mem::index(cg, &i.receiver, &i.idx, i.idx_signedness, i.check, &expr.ty)
         }
-        HirExprKind::StructInit(s) => super::mem::struct_init(cg, s.ty, &s.fields),
-        HirExprKind::HeapAlloc(a) => super::allocation::heap_alloc(cg, a.ty, &a.args),
-        HirExprKind::StackAlloc(a) => super::allocation::stack_alloc(cg, a.ty, &a.args),
-        HirExprKind::ArenaAlloc(a) => super::allocation::arena_alloc(cg, a.ty, &a.args),
-        HirExprKind::SharedAlloc(a) => super::allocation::shared_alloc(cg, a.ty, &a.args),
-        HirExprKind::MallocArray(m) => {
-            super::mem::malloc_array(cg, &m.elem, &m.count, m.runtime_check)
-        }
+        HirExprKind::StructInit(s) => mem::struct_init(cg, s.ty, &s.fields),
+        HirExprKind::HeapAlloc(a) => allocation::heap_alloc(cg, a.ty, &a.args),
+        HirExprKind::StackAlloc(a) => allocation::stack_alloc(cg, a.ty, &a.args),
+        HirExprKind::ArenaAlloc(a) => allocation::arena_alloc(cg, a.ty, &a.args),
+        HirExprKind::SharedAlloc(a) => allocation::shared_alloc(cg, a.ty, &a.args),
+        HirExprKind::MallocArray(m) => mem::malloc_array(cg, &m.elem, &m.count, m.runtime_check),
 
         HirExprKind::RefcountInc { class_id, inner } => {
-            super::refcount::refcount_inc(cg, *class_id, inner)
+            refcount::refcount_inc(cg, *class_id, inner)
         }
         HirExprKind::RefcountDec { class_id, inner } => {
-            super::refcount::refcount_dec(cg, *class_id, inner)
+            refcount::refcount_dec(cg, *class_id, inner)
         }
         HirExprKind::ShareOwned(inner) => transitions::emit_share_owned(cg, inner, &expr.ty),
         HirExprKind::TryUnwrapShared(inner) => transitions::emit_try_unwrap(cg, inner, &expr.ty),
@@ -115,25 +113,23 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
                     return Err(internal_err(msg::RANGE_BINARY_NON_RANGE_TYPE));
                 }
             };
-            super::range_value::range_binary(cg, &r.lo, &r.hi, r.inclusive, elem_ty)
+            range_value::range_binary(cg, &r.lo, &r.hi, r.inclusive, elem_ty)
         }
-        HirExprKind::StringConcat { parts } => super::strings::string_concat(cg, parts),
+        HirExprKind::StringConcat { parts } => strings::string_concat(cg, parts),
 
-        HirExprKind::Spawn(inner) => super::concurrency::spawn_expr(cg, inner),
-        HirExprKind::AsyncBlock(b) => super::stubs::async_block(cg, b),
+        HirExprKind::Spawn(inner) => concurrency::spawn_expr(cg, inner),
+        HirExprKind::AsyncBlock(b) => stubs::async_block(cg, b),
         HirExprKind::Await(a) => {
-            super::concurrency::await_expr(cg, &a.future, a.timeout.as_deref(), &expr.ty)
+            concurrency::await_expr(cg, &a.future, a.timeout.as_deref(), &expr.ty)
         }
 
-        HirExprKind::TypeCheck(t) => super::rtti::type_check(cg, &t.expr, t.against, t.negated),
+        HirExprKind::TypeCheck(t) => rtti::type_check(cg, &t.expr, t.against, t.negated),
 
-        HirExprKind::Match(m) => super::match_expr::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty),
+        HirExprKind::Match(m) => match_expr::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty),
 
-        HirExprKind::Lambda(_) => super::stubs::lambda(cg),
+        HirExprKind::Lambda(_) => stubs::lambda(cg),
 
-        HirExprKind::NullCoalesce(nc) => {
-            super::control::null_coalesce(cg, &nc.lhs, &nc.rhs, &expr.ty)
-        }
+        HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, &nc.lhs, &nc.rhs, &expr.ty),
 
         HirExprKind::Error => Err(internal_err(msg::HIR_ERROR_REACHED_CODEGEN)),
     }

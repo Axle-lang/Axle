@@ -1,6 +1,7 @@
 //! Pass 2 — stamp the precomputed `nonneg` set onto every
 //! `HirIndexExpr`, `HirLValue::Index`, and `HirRangeBinary` payload.
 
+use super::literal_nonneg;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLValue, IndexSignedness, LocalId, RangeSignedness,
@@ -28,7 +29,7 @@ impl HirVisitMut for IndexStamper<'_> {
                 i.idx_signedness = classify_idx(&i.idx, self.nonneg);
             }
             HirExprKind::RangeBinary(r) => {
-                r.signedness = if super::literal_nonneg(&r.lo) && super::literal_nonneg(&r.hi) {
+                r.signedness = if literal_nonneg(&r.lo) && literal_nonneg(&r.hi) {
                     RangeSignedness::BothNonNeg
                 } else {
                     RangeSignedness::MixedSigned

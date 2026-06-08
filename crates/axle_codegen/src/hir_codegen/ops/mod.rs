@@ -11,6 +11,8 @@
 //! - [`cmp`]: comparisons (numeric + pointer-pair shortcut).
 //! - this file: bitwise + unary ops (small, no auxiliary state).
 
+use super::{ctx, optimization};
+
 mod arith;
 mod cmp;
 
@@ -165,7 +167,7 @@ fn lower_neg<'ctx, 'hir>(
             .mcg
             .builder
             .build_float_neg(v.into_float_value(), labels::LL_FNEG)?;
-        super::optimization::fast_math::apply_to_float(fneg, cg.state.bindings.current_fp_mode);
+        optimization::fast_math::apply_to_float(fneg, cg.state.bindings.current_fp_mode);
         return Ok(fneg.into());
     }
     Ok(cg
@@ -211,7 +213,7 @@ fn bool_trunc_source(int_v: inkwell::values::IntValue) -> Option<inkwell::values
     if inst.get_opcode() != InstructionOpcode::Trunc {
         return None;
     }
-    let src = super::ctx::llvm_helpers::operand_value(inst.get_operand(0)?)?.into_int_value();
+    let src = ctx::llvm_helpers::operand_value(inst.get_operand(0)?)?.into_int_value();
     (src.get_type().get_bit_width() == 8).then_some(src)
 }
 

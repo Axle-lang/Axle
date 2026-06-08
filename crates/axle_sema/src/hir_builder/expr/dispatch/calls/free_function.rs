@@ -9,6 +9,7 @@ use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
 
 use super::return_ty::{fn_return_type, resolve_return_type};
 use super::signature::{check_builtin_signature, check_call_signature};
+use super::vector_builtins;
 
 pub(crate) fn function_call(
     ctx: &mut LowerCtx,
@@ -38,8 +39,7 @@ pub(crate) fn function_call(
             // SIMD literal-list constructor `f32x8(1.0, 2.0, …)`:
             // dispatched by name shape (parse_simd_vec_name). Lowers
             // straight to HirCallTarget::VectorBuiltin{op:LiteralConstruct}.
-            if let Some(call) = super::vector_builtins::try_vector_construct(ctx, name, args, span)
-            {
+            if let Some(call) = vector_builtins::try_vector_construct(ctx, name, args, span) {
                 return call;
             }
             // 4-arm cascade (builtin → user fn → import alias →

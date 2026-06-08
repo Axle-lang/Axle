@@ -14,6 +14,7 @@
 
 use super::emit_state::HeapPtrSlot;
 use super::ProgramCodegen;
+use super::{block_caches, cache_keys};
 use inkwell::values::PointerValue;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
@@ -40,7 +41,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             // — the rest of the codegen reads this method without
             // having to remember which fields are per-block versus
             // function-scoped.
-            super::block_caches::BlockCacheRegistry::new(&mut self.state).rotate_for_new_block();
+            block_caches::BlockCacheRegistry::new(&mut self.state).rotate_for_new_block();
             self.state.caches.load_cache_block = current;
             true
         } else {
@@ -122,7 +123,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// change or on first sight.
     pub(in crate::hir_codegen) fn cached_arith(
         &mut self,
-        key: super::cache_keys::ArithCacheKey,
+        key: cache_keys::ArithCacheKey,
     ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
         if self.rotate_caches_for_current_block() {
             return None;
@@ -135,7 +136,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// reuses it.
     pub(in crate::hir_codegen) fn record_arith(
         &mut self,
-        key: super::cache_keys::ArithCacheKey,
+        key: cache_keys::ArithCacheKey,
         value: inkwell::values::BasicValueEnum<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
@@ -148,7 +149,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `None` after a block change or on first sight.
     pub(in crate::hir_codegen) fn cached_cast(
         &mut self,
-        key: super::cache_keys::CastCacheKey,
+        key: cache_keys::CastCacheKey,
     ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
         if self.rotate_caches_for_current_block() {
             return None;
@@ -160,7 +161,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// in the same block reuses the SSA result.
     pub(in crate::hir_codegen) fn record_cast(
         &mut self,
-        key: super::cache_keys::CastCacheKey,
+        key: cache_keys::CastCacheKey,
         value: inkwell::values::BasicValueEnum<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
@@ -338,7 +339,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// a block change.
     pub(in crate::hir_codegen) fn cached_gep(
         &mut self,
-        key: super::cache_keys::GepCacheKey,
+        key: cache_keys::GepCacheKey,
     ) -> Option<PointerValue<'ctx>> {
         if self.rotate_caches_for_current_block() {
             return None;
@@ -350,7 +351,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// same operands in the same block reuses the SSA pointer.
     pub(in crate::hir_codegen) fn record_gep(
         &mut self,
-        key: super::cache_keys::GepCacheKey,
+        key: cache_keys::GepCacheKey,
         value: PointerValue<'ctx>,
     ) {
         self.rotate_caches_for_current_block();

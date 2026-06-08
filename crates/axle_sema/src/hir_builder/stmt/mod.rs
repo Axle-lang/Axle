@@ -6,6 +6,8 @@
 //! `HirStmtKind::Expression(HirExpr::Error)` so the surrounding
 //! block can still be walked.
 
+use super::{ctx, function};
+
 pub mod block;
 pub mod exceptions;
 pub mod if_stmt;
@@ -159,8 +161,8 @@ fn lower_nested_function(
     fdecl: &axle_ast::FunctionDecl,
     span: axle_diagnostics::Span,
 ) -> HirStmt {
-    let mut nested = super::ctx::LowerFnCtx::new(ctx);
-    let hf = super::function::convert(&mut nested, fdecl, &[], span);
+    let mut nested = ctx::LowerFnCtx::new(ctx);
+    let hf = function::convert(&mut nested, fdecl, &[], span);
     let fid = nested.program.push_function(hf);
     // Later-declared nested name wins over any earlier registration
     // in `functions_by_name` — acceptable for an MVP where the rare

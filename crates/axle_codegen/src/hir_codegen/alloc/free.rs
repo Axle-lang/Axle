@@ -1,6 +1,7 @@
 //! `free(expr)` statement — manual heap deallocation via the libc
 //! `free` FFI symbol.
 
+use super::array_free;
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -53,7 +54,7 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
     let v = cg.lower_expr(ptr_expr)?;
     let ptr = v.expect_pointer("drop_owned_object")?;
     if !nullable {
-        return super::array_free::emit_dtor_then_free(cg, class_id, ptr);
+        return array_free::emit_dtor_then_free(cg, class_id, ptr);
     }
     // `if ptr != null { dtor; free; }` — `None` (null) frees nothing.
     let function = cg.current_function()?;
@@ -71,7 +72,7 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
         .builder
         .build_conditional_branch(is_null, end_bb, do_bb)?;
     cg.mcg.builder.position_at_end(do_bb);
-    super::array_free::emit_dtor_then_free(cg, class_id, ptr)?;
+    array_free::emit_dtor_then_free(cg, class_id, ptr)?;
     cg.mcg.builder.build_unconditional_branch(end_bb)?;
     cg.mcg.builder.position_at_end(end_bb);
     Ok(())

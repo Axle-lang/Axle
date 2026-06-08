@@ -8,6 +8,7 @@
 //! here and `build_thunk` consumes them across the boundary.
 
 use super::spawn_args_layout::SpawnArgsLayout;
+use super::thunk;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -62,7 +63,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     // Pack into a heap struct (or use null when no args).
     let (args_ptr, args_struct_size) = pack_args(cg, &args_plan.arg_llvm_tys, &evaluated_args)?;
 
-    let thunk = super::thunk::build_thunk(cg, kind, fut_ty, &args_plan, args_struct_size)?;
+    let thunk = thunk::build_thunk(cg, kind, fut_ty, &args_plan, args_struct_size)?;
 
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());

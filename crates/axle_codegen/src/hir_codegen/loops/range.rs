@@ -6,6 +6,7 @@
 //!   `induction = lo; while induction < hi { body; induction += 1; }`
 //! pipeline using the [`super::HirLoopBuilder`].
 
+use super::metadata;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::dispatch_stmt::lower_block;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
@@ -336,7 +337,7 @@ fn emit_range_update<'ctx, 'hir>(
     let next = build_induction_inc(cg, i_int, one)?;
     let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
     if let Some(hint) = vectorize_hint {
-        super::metadata::attach_loop_metadata(cg, latch_br, hint)?;
+        metadata::attach_loop_metadata(cg, latch_br, hint)?;
     }
     Ok(next.into())
 }
@@ -396,7 +397,7 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
         let next = build_induction_inc(cg, i_int, one)?;
         let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
         if let Some(hint) = vectorize_hint {
-            super::metadata::attach_loop_metadata(cg, latch_br, hint)?;
+            metadata::attach_loop_metadata(cg, latch_br, hint)?;
         }
         return Ok((next.into(), dead_bb));
     }
@@ -406,7 +407,7 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
     let next = build_induction_inc(cg, i_int, one)?;
     let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
     if let Some(hint) = vectorize_hint {
-        super::metadata::attach_loop_metadata(cg, latch_br, hint)?;
+        metadata::attach_loop_metadata(cg, latch_br, hint)?;
     }
     Ok((next.into(), increment_bb))
 }

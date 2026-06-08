@@ -32,6 +32,7 @@
 //! arena_reset would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
 
+use super::functions;
 use super::optimization::lifetime;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -84,7 +85,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.flush_pending_defers()?;
         self.emit_pending_cleanups()?;
         self.emit_owned_ffi_string_frees()?;
-        super::functions::emit_arena_reset_if_used(self)?;
+        functions::emit_arena_reset_if_used(self)?;
 
         // Close every alloca lifetime registered during body emission.
         // `mem::take` empties the vec so the

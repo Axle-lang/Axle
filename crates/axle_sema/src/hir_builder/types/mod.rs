@@ -17,6 +17,8 @@
 //! - `AxleType::Error` silently becomes `HirType::Unit`: the parser
 //!   has already reported its syntactic issue.
 
+use super::{stdlib_class, tables};
+
 mod named_refs;
 mod names;
 
@@ -77,7 +79,7 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
                     span,
                 ));
             }
-            let _ = super::stdlib_class::synthesize(ctx, &name, span);
+            let _ = stdlib_class::synthesize(ctx, &name, span);
         }
     }
     // Type-param scope intercept: walk the AST tree and rewrite
@@ -96,9 +98,7 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
     // standard resolver for non-generic uses.
     if let AxleType::Named { name, generic_args } = ty {
         if !generic_args.is_empty() {
-            if let Some(instance) =
-                super::stdlib_class::try_instantiate(ctx, name, generic_args, span)
-            {
+            if let Some(instance) = stdlib_class::try_instantiate(ctx, name, generic_args, span) {
                 return instance;
             }
         }
@@ -365,7 +365,7 @@ impl<'a> ResolveCtx<'a> {
                 return vec_ty;
             }
         }
-        match super::tables::resolve_user_type_in(self.ids, self.sigs, name) {
+        match tables::resolve_user_type_in(self.ids, self.sigs, name) {
             Some(ty) => ty,
             None => self.resolve_unknown_named(name),
         }

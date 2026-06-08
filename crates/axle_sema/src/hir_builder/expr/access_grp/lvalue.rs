@@ -7,6 +7,7 @@
 //! pushes a diagnostic and returns `HirLValue::Error` — no sentinel
 //! `TypeId(0)` or `LocalId(0)` flows into codegen.
 
+use super::access;
 use super::access::self_field_ref;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -65,7 +66,7 @@ pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
             // id directly — no `unwrap` whose invariant is "origin was
             // Some when lookup_field returned Some".
             match origin {
-                Some(id) => match super::access::lookup_field(ctx, id, field) {
+                Some(id) => match access::lookup_field(ctx, id, field) {
                     Some((index, _ty)) => {
                         enforce_field_writable(ctx, id, index, receiver_is_this, field, expr.span);
                         HirLValue::Field {
@@ -217,7 +218,7 @@ fn enforce_field_writable(
     field: &str,
     span: Span,
 ) {
-    if super::access::field_is_readonly(ctx, origin, index)
+    if access::field_is_readonly(ctx, origin, index)
         && !(receiver_is_this && ctx.fn_ctx.current_ctor_class == Some(origin))
     {
         let class = ctx.pretty_type_id(origin);

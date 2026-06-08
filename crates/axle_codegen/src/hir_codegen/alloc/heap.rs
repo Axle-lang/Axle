@@ -21,6 +21,7 @@
 //! [`stdlib_handle_new`].
 
 use super::ProgramCodegen;
+use super::{arena_inline, exceptions};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::args;
 use crate::labels;
@@ -148,7 +149,7 @@ fn emit_arena_alloc<'ctx, 'hir>(
     st: StructType<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let size_i64 = struct_size_i64(cg, st)?;
-    super::arena_inline::emit_arena_alloc(cg, size_i64)
+    arena_inline::emit_arena_alloc(cg, size_i64)
 }
 
 /// `call ptr @axle_shared_alloc(i64 sizeof(T))` — refcount header
@@ -242,7 +243,7 @@ fn invoke_ctor<'ctx, 'hir>(
         // owned-local cleanup list for it — pass `None`. Owned locals
         // leaking on a *ctor* throw across the frame is the remaining
         // increment of FINDING-003 (tracked in remaining.md §0.1 B-S2).
-        super::exceptions::emit_post_call_unwind_check(cg, None)?;
+        exceptions::emit_post_call_unwind_check(cg, None)?;
     }
     Ok(())
 }

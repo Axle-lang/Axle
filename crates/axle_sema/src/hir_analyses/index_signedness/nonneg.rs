@@ -1,6 +1,7 @@
 //! Pass 1 — collect every local id provably ≥ 0 for the per-fn
 //! `index_signedness` analysis.
 
+use super::literal_nonneg;
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId};
 use std::collections::HashSet;
 
@@ -39,7 +40,7 @@ impl NonNegCollector {
         match &stmt.kind {
             HirStmtKind::VariableDecl(d) => {
                 if let Some(init) = &d.init {
-                    if super::literal_nonneg(init) {
+                    if literal_nonneg(init) {
                         self.nonneg.insert(d.local);
                     }
                     self.collect_expr(init);
@@ -48,7 +49,7 @@ impl NonNegCollector {
             HirStmtKind::ForOf(s) => {
                 if let HirForPattern::Identifier(id) = &s.pattern {
                     if let HirExprKind::RangeBinary(r) = &s.iterable.kind {
-                        if super::literal_nonneg(&r.lo) {
+                        if literal_nonneg(&r.lo) {
                             self.nonneg.insert(*id);
                         }
                     }

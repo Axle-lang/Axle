@@ -11,6 +11,10 @@
 
 use super::dispatch_expr as expr;
 use super::ProgramCodegen;
+use super::{
+    break_continue, cleanup, exceptions, free_stmt, if_stmt, loops, return_stmt, super_call,
+    synchronized, var_decl,
+};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::alloc::array_free;
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
@@ -43,16 +47,16 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     stmt: &HirStmt,
 ) -> Result<(), CodegenError> {
     match &stmt.kind {
-        HirStmtKind::Return(opt) => super::return_stmt::lower_return(cg, opt.as_ref()),
+        HirStmtKind::Return(opt) => return_stmt::lower_return(cg, opt.as_ref()),
         HirStmtKind::Expression(e) => {
             expr::lower(cg, e)?;
             Ok(())
         }
         HirStmtKind::VariableDecl(v) => {
-            super::var_decl::lower_variable_decl(cg, v.local.0, &v.name, &v.ty, v.init.as_ref())
+            var_decl::lower_variable_decl(cg, v.local.0, &v.name, &v.ty, v.init.as_ref())
         }
 
-        HirStmtKind::If(i) => super::if_stmt::lower_if(
+        HirStmtKind::If(i) => if_stmt::lower_if(
             cg,
             &i.condition,
             &i.then_block,
@@ -60,15 +64,15 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             i.else_if.as_deref(),
         ),
 
-        HirStmtKind::While(w) => super::loops::lower_while(cg, w),
-        HirStmtKind::DoWhile(dw) => super::loops::lower_do_while(cg, dw),
+        HirStmtKind::While(w) => loops::lower_while(cg, w),
+        HirStmtKind::DoWhile(dw) => loops::lower_do_while(cg, dw),
 
-        HirStmtKind::Break => super::break_continue::lower_break(cg),
-        HirStmtKind::Continue => super::break_continue::lower_continue(cg),
+        HirStmtKind::Break => break_continue::lower_break(cg),
+        HirStmtKind::Continue => break_continue::lower_continue(cg),
 
         HirStmtKind::Block(b) => lower_block(cg, b),
 
-        HirStmtKind::ForLoop(fl) => super::loops::lower_for_loop(cg, fl),
+        HirStmtKind::ForLoop(fl) => loops::lower_for_loop(cg, fl),
 
         // `for x of (lo..hi)` and `for x in (lo..hi)` share the same
         // codegen — both require a `Range` iterable today. The
@@ -97,8 +101,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
                 // (small-trip + nested → disable, non-affine indexed
                 // read → boost) into one decision attached to the
                 // loop payload. Codegen just reads it.
-                let effective_hint = super::loops::vectorize_hint_from_directive(*unroll_directive);
-                super::loops::for_of_range(
+                let effective_hint = loops::vectorize_hint_from_directive(*unroll_directive);
+                loops::for_of_range(
                     cg,
                     pattern,
                     iterable,
@@ -111,25 +115,25 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             _ => Err(unsupported(msg::UNSUPPORTED_FOR_OVER_NON_RANGE)),
         },
 
-        HirStmtKind::Throw(t) => super::exceptions::lower_throw(cg, t),
-        HirStmtKind::Free(e) => super::free_stmt::lower_free(cg, e),
+        HirStmtKind::Throw(t) => exceptions::lower_throw(cg, t),
+        HirStmtKind::Free(e) => free_stmt::lower_free(cg, e),
         HirStmtKind::FreeArray {
             ptr,
             element_cleanup,
         } => array_free::lower_free_array(cg, ptr, element_cleanup),
-        HirStmtKind::StringFree(e) => super::cleanup::lower_string_free(cg, e),
-        HirStmtKind::MutexDestroy(e) => super::cleanup::lower_mutex_destroy(cg, e),
-        HirStmtKind::StackDtor { class, ptr } => super::cleanup::lower_stack_dtor(cg, *class, ptr),
+        HirStmtKind::StringFree(e) => cleanup::lower_string_free(cg, e),
+        HirStmtKind::MutexDestroy(e) => cleanup::lower_mutex_destroy(cg, e),
+        HirStmtKind::StackDtor { class, ptr } => cleanup::lower_stack_dtor(cg, *class, ptr),
         HirStmtKind::DropOwnedObject {
             class_id,
             ptr,
             nullable,
-        } => super::free_stmt::lower_drop_owned_object(cg, *class_id, ptr, *nullable),
+        } => free_stmt::lower_drop_owned_object(cg, *class_id, ptr, *nullable),
         HirStmtKind::DropArray {
             ptr,
             has_header,
             free_size,
-        } => super::free_stmt::lower_drop_array(cg, ptr, *has_header, *free_size),
+        } => free_stmt::lower_drop_array(cg, ptr, *has_header, *free_size),
 
         // Statements whose runtime implementation is pending fail
         // loudly with `CodegenError::Unsupported` — silently walking
@@ -141,13 +145,13 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             try_block,
             catches,
             finally_block,
-        }) => super::exceptions::lower_try_catch(cg, try_block, catches, finally_block.as_ref()),
+        }) => exceptions::lower_try_catch(cg, try_block, catches, finally_block.as_ref()),
         // Sema's `checks::unsupported_features` rejects with E0703
         // before codegen runs; reaching this arm means the check was
         // skipped.
         HirStmtKind::TryResources(_) => Err(internal_err(msg::TRY_RESOURCES_LEAKED_PAST_SEMA)),
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { lock, body }) => {
-            super::synchronized::lower_synchronized(cg, lock.as_ref(), body)
+            synchronized::lower_synchronized(cg, lock.as_ref(), body)
         }
         HirStmtKind::Defer(inner) => {
             // Push onto the current function's defer frame. Flushed
@@ -158,11 +162,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             // Statement itself emits no IR — the body is deferred.
             Ok(())
         }
-        HirStmtKind::SuperCall(sc) => super::super_call::lower_super_call(cg, sc),
+        HirStmtKind::SuperCall(sc) => super_call::lower_super_call(cg, sc),
         // Memset / memcpy idioms recognised by sema's
         // `transforms::array_idioms`.
-        HirStmtKind::ArrayFill(af) => super::loops::lower_array_fill(cg, af),
-        HirStmtKind::ArrayCopy(ac) => super::loops::lower_array_copy(cg, ac),
+        HirStmtKind::ArrayFill(af) => loops::lower_array_fill(cg, af),
+        HirStmtKind::ArrayCopy(ac) => loops::lower_array_copy(cg, ac),
         // Same rationale: rejected by sema with E0704.
         HirStmtKind::Unset(_) => Err(internal_err(msg::UNSET_LEAKED_PAST_SEMA)),
         HirStmtKind::NestedItem(item) => match item {

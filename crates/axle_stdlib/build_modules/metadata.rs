@@ -6,6 +6,7 @@
 //! `axle/prelude.toml`, and the `internal_functions` map of intrinsic
 //! roles to their stdlib symbols.
 
+use super::{doc_index, ModuleOwnNames, ModuleThrows};
 use std::fs;
 use std::path::PathBuf;
 
@@ -15,9 +16,9 @@ use std::path::PathBuf;
 /// every native export. Consumers (sema, codegen) read this once
 /// `axle_cli` embeds the bincode blob.
 pub(crate) fn build_stdlib_metadata(
-    compiled: &[(String, axle_hir::HirProgram, super::ModuleThrows)],
-    own_by_module: &std::collections::HashMap<String, super::ModuleOwnNames>,
-    docs_by_module: &std::collections::HashMap<String, super::doc_index::ModuleDocs>,
+    compiled: &[(String, axle_hir::HirProgram, ModuleThrows)],
+    own_by_module: &std::collections::HashMap<String, ModuleOwnNames>,
+    docs_by_module: &std::collections::HashMap<String, doc_index::ModuleDocs>,
 ) -> axle_hir::stdlib_metadata::StdlibMetadata {
     use axle_hir::stdlib_metadata::{
         HirClassExport, HirFieldExport, HirFunctionExport, HirInterfaceExport,
@@ -32,7 +33,7 @@ pub(crate) fn build_stdlib_metadata(
     // modules whose entire surface is `@link_name` FFI). `is_own_*`
     // closures below use it to mean "drop everything synthesised by
     // sema into this module's HIR".
-    let empty_own = super::ModuleOwnNames::default();
+    let empty_own = ModuleOwnNames::default();
     for (path, hir, throws_by_fn) in compiled {
         let own = own_by_module.get(path).unwrap_or(&empty_own);
         // `/** … */` docs recovered from this module's `.axle` source,

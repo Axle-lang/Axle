@@ -6,6 +6,7 @@ use axle_ast::declaration::{ClassDecl, ClassMember};
 use axle_diagnostics::Span;
 use axle_hir::{naming, FunctionId, HirField, HirTypeDef, MethodId, TypeId};
 
+use super::layout;
 use super::{as_named, lower_field, record_field_layout_with_vis};
 use crate::error::msg::internal::pre_pass_label;
 
@@ -86,7 +87,7 @@ fn prepend_base_fields(
     if base_layout.is_empty() {
         return (own_fields, own_layout);
     }
-    super::layout::flatten_inherited_layout(base_layout, own_fields, own_layout, span)
+    layout::flatten_inherited_layout(base_layout, own_fields, own_layout, span)
 }
 
 /// Aggregated output of `lower_class_members`. The four fields are

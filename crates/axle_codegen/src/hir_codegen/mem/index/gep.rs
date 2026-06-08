@@ -9,6 +9,7 @@
 //! canonical type peelers the dispatch uses to pick the right GEP
 //! shape.
 
+use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::CastCacheKey;
 use crate::hir_codegen::optimization::invariant_md;
@@ -96,7 +97,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
             v
         }
     };
-    let ptr = super::receiver::receiver_base_ptr(cg, receiver, tmp_label)?;
+    let ptr = receiver::receiver_base_ptr(cg, receiver, tmp_label)?;
     // Per-block GEP CSE — `arr[col] = arr[col] + arr[col-1]; if
     // arr[col] > …` would otherwise emit three identical
     // `getelementptr inbounds i32, ptr %buf, i32 %col`. Reuse the

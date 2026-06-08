@@ -7,6 +7,7 @@
 //! accesses skip a redundant `load ptr, ptr %arr`.
 
 use super::ProgramCodegen;
+use super::{numeric, slot, HeapPtrSlot};
 use crate::error::{internal_err, msg, CodegenError};
 
 pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
@@ -41,11 +42,11 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     if matches!(slot_class, axle_hir::SlotClass::Direct) && !owns_ffi_string {
         let init_expr = init.ok_or_else(|| internal_err(msg::direct_local_no_initialiser(name)))?;
         let v = cg.lower_expr(init_expr)?;
-        let v = super::numeric::coerce_numeric(cg, v, ty)?;
+        let v = numeric::coerce_numeric(cg, v, ty)?;
         cg.state
             .bindings
             .locals
-            .insert(local_id, super::slot::LocalSlot::Direct(v));
+            .insert(local_id, slot::LocalSlot::Direct(v));
         return Ok(());
     }
     let llvm_ty = cg.mcg.type_mapper.map(ty)?;
@@ -55,7 +56,7 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         // Coerce the initialiser to the slot width — `let n : i64 = i32_expr`
         // is accepted by sema (assignability widens), but LLVM `store` needs
         // an exact-width match.
-        let v = super::numeric::coerce_numeric(cg, v, ty)?;
+        let v = numeric::coerce_numeric(cg, v, ty)?;
         let store_inst = cg.typed_store(alloca, v, ty)?;
         // Heap-typed locals (`HeapOwned<T>`, `HeapShared<T>`,
         // `Borrow<T>`, `ArenaRef<T>`) cache the SSA pointer so the
@@ -65,7 +66,7 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
         // the entry survives across BBs.
         if ty.is_pointer_like() {
             if let inkwell::values::BasicValueEnum::PointerValue(p) = v {
-                cg.record_heap_ptr_dominator_stable(super::HeapPtrSlot::Local(local_id), p);
+                cg.record_heap_ptr_dominator_stable(HeapPtrSlot::Local(local_id), p);
             }
         }
         // Prime the per-block load cache with the init value: the
@@ -81,7 +82,7 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     cg.state
         .bindings
         .locals
-        .insert(local_id, super::slot::LocalSlot::Alloca(alloca));
+        .insert(local_id, slot::LocalSlot::Alloca(alloca));
     // Sema flagged this local as owning a malloc'd `AxleString`
     // buffer returned from a `#[axle_native]` shim — register the
     // alloca so `emit_owned_ffi_string_frees` releases it at every

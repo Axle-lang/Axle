@@ -2,6 +2,7 @@
 //! Kept together so adding a new statement shape touches one file
 //! for the data and one file (mod.rs) for the discriminant.
 
+use super::LoopUnrollDirective;
 use super::{HirBlock, HirStmt};
 use crate::expr::{HirExpr, HirRangeBinary};
 use crate::ids::{LocalId, TypeId};
@@ -59,7 +60,7 @@ pub struct HirWhileStmt {
     /// `axle_sema::hir_builder::analysis::loop_unroll`. Codegen
     /// attaches the matching `!llvm.loop` metadata without
     /// inspecting the body.
-    pub unroll_directive: super::LoopUnrollDirective,
+    pub unroll_directive: LoopUnrollDirective,
 }
 
 /// `do { body } while cond` payload.
@@ -71,7 +72,7 @@ pub struct HirDoWhileStmt {
     /// See [`HirWhileStmt::arena_per_iteration`].
     pub arena_per_iteration: bool,
     /// See [`HirWhileStmt::unroll_directive`].
-    pub unroll_directive: super::LoopUnrollDirective,
+    pub unroll_directive: LoopUnrollDirective,
 }
 
 /// C-style `for (init; cond; update) { body }` payload.
@@ -85,7 +86,7 @@ pub struct HirForLoopStmt {
     /// See [`HirWhileStmt::arena_per_iteration`].
     pub arena_per_iteration: bool,
     /// See [`HirWhileStmt::unroll_directive`].
-    pub unroll_directive: super::LoopUnrollDirective,
+    pub unroll_directive: LoopUnrollDirective,
 }
 
 /// `for x of iterable { body }` payload.
@@ -111,7 +112,7 @@ pub struct HirForOfStmt {
     /// See [`HirWhileStmt::arena_per_iteration`].
     pub arena_per_iteration: bool,
     /// See [`HirWhileStmt::unroll_directive`].
-    pub unroll_directive: super::LoopUnrollDirective,
+    pub unroll_directive: LoopUnrollDirective,
 }
 
 /// `for i in iterable { body }` payload.
@@ -126,7 +127,7 @@ pub struct HirForInStmt {
     /// See [`HirWhileStmt::arena_per_iteration`].
     pub arena_per_iteration: bool,
     /// See [`HirWhileStmt::unroll_directive`].
-    pub unroll_directive: super::LoopUnrollDirective,
+    pub unroll_directive: LoopUnrollDirective,
 }
 
 /// `try { try_block } catch e : T { body } … finally { body }` payload.

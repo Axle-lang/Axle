@@ -12,6 +12,7 @@ use axle_hir::{
 
 use super::return_ty::fn_return_type;
 use super::signature::{check_call_signature, check_call_signature_subst};
+use super::{primitives, vector_builtins, weak_call};
 
 pub(crate) fn method_call(
     ctx: &mut LowerCtx,
@@ -43,7 +44,7 @@ pub(crate) fn method_call(
         // still alive (`axle_weak_upgrade`), mirroring the `Shared::*`
         // intrinsics above.
         if name == "Weak" {
-            if let Some(call) = super::weak_call::weak_transition_call(ctx, method, args, span) {
+            if let Some(call) = weak_call::weak_transition_call(ctx, method, args, span) {
                 return call;
             }
         }
@@ -51,8 +52,7 @@ pub(crate) fn method_call(
         // Detected by name shape (parse_simd_vec_name) and dispatched
         // to a dedicated module that emits HirCallTarget::VectorBuiltin
         // — see `vector_builtins.rs` for per-op arity/type checks.
-        if let Some(call) = super::vector_builtins::try_vector_method(ctx, name, method, args, span)
-        {
+        if let Some(call) = vector_builtins::try_vector_method(ctx, name, method, args, span) {
             return call;
         }
         if ctx.stdlib_meta.prelude.builtin_classes.contains_key(name) {
@@ -90,9 +90,9 @@ pub(crate) fn method_call(
         let recv_ty = receiver.ty.clone();
         let extra: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
         let result = if is_string_receiver {
-            super::primitives::try_string_method(ctx, receiver, method, method_span, extra, span)
+            primitives::try_string_method(ctx, receiver, method, method_span, extra, span)
         } else {
-            super::primitives::try_numeric_method(ctx, receiver, method, method_span, extra, span)
+            primitives::try_numeric_method(ctx, receiver, method, method_span, extra, span)
         };
         if let Some(call) = result {
             return call;

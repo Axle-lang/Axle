@@ -16,6 +16,7 @@
 //! free functions; we just need to pull them into scope through the
 //! same `stdlib_class::synthesize` path that `string_concat` uses.
 
+use super::signature;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::stdlib_class;
 use axle_common::abi::stdlib_text as text_sym;
@@ -169,7 +170,7 @@ fn lower_to_free_fn(
     // `__stringByteAt(string, i64)` slot — codegen then emits an
     // `i32` argument against an `i64` declaration (invalid IR caught
     // by `module.verify()`).
-    super::signature::check_call_signature(ctx, fid, &mut hir_args, span);
+    signature::check_call_signature(ctx, fid, &mut hir_args, span);
     Some(ctx.make_expr(
         span,
         ret_ty,
