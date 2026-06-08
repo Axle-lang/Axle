@@ -162,8 +162,8 @@ Already resolved (removed from audits): noalias-on-aliased-own gate (FINDING-002
 convergence (3 pass mechanisms → one `HirPass` registry; CONV-037..045 into
 CONVENTIONS.md), bounded perf wins (struct/tuple `insertvalue`; `runtime_attrs`
 for refcount/mutex/now/exit; O-level differentiation; hierarchical TBAA — overlaps
-§6.3/§6.4), the doc truth pass, and the async/IO greenfield (source
-`MULTITHREAD_IO_18_05_2026.md`) are the later phases of the same plan.
+§6.3/§6.4), the doc truth pass, and the async/IO greenfield are the
+later phases of the same plan.
 
 ---
 
@@ -807,9 +807,9 @@ enum support.
 
 ### 5.8 `CallEffect` stamping on `HirCallExpr`
 
-Source : `.claude/audit/sprint-02/AXLE_SEMA_CODEGEN_18_05_2026.md`
-§6.2. Distinct sub-item of §6.2 here, called out because it has
-its own analysis pass shape.
+Source : sprint-02 sema/codegen audit (git history). Distinct
+sub-item of §6.2 here, called out because it has its own analysis
+pass shape.
 
 Add `CallEffect { pure, throws, divergent, touches_arena,
 tail_position }` to `HirCallExpr`, computed by a new
@@ -1591,7 +1591,7 @@ catalogue of invariants doubles as oracle list.
 
 ### 15.4 Full `async` / multithread / IO plan
 
-Source : `.claude/audit/sprint-02/MULTITHREAD_IO_18_05_2026.md`.
+Source : sprint-02 async / multithread / IO design doc (git history).
 Multi-month.
 
 Beyond the current `spawn` + `Future<T>` polling MVP : full
@@ -1658,8 +1658,8 @@ plan including the typo-correction CodeAction missing today.
 
 ### 15.8 Sema↔codegen contract P0 violations
 
-Source : `.claude/audit/sprint-02/AUDIT_HIR_BUILDER_CODEGEN_18_05_2026.md`
-§2. Multiple weeks across several PRs.
+Source : sprint-02 hir_builder ↔ codegen audit (git history).
+Multiple weeks across several PRs.
 
 Codegen still re-derives decisions sema should own (nonnull,
 TBAA alias-class, branch weights, call effects, auto-vectorize
@@ -1670,10 +1670,9 @@ chantier.
 
 ### 15.9 Perf opportunities catalogue (sprint-02 PERF_AUDIT)
 
-Source : `.claude/audit/sprint-02/PERF_AUDIT_18_05_2026.md` §3
-(opportunities) + §4 (LLVM attributes missing) + §5 (HIR
-optimisation passes). The §7 plan d'application priorisé orders
-~30 opportunities by gain / cost ; the top-line items already
+Source : sprint-02 perf audit (git history) — opportunities + LLVM
+attributes missing + HIR optimisation passes, with a prioritised
+plan ordering ~30 opportunities by gain / cost ; the top-line items already
 land in §6.3 / §6.4 here, but the long tail (escape→TBAA,
 loop-unroll heuristics, partial inlining, branch hinting from
 profile data) deserves a dedicated tracking pass when -O0 perf
@@ -1721,8 +1720,8 @@ Once fuzz lands, this section becomes the home for cross-referencing.
 
 ## 17. Documentation debt
 
-Source : `.claude/audit/sprint-02/DOC_AUDIT_REPORT_18_05_2026.md`
-§1.1. Snapshot taken sprint-02 ; reverify before claiming closed.
+Source : sprint-02 documentation audit (git history). Snapshot taken
+sprint-02 ; reverify before claiming closed.
 
 - **STALE (5 files)** : `language.md` (consume.rs section removed),
   `philosophy.md` (crate count off), `sema/analyses/README.md`

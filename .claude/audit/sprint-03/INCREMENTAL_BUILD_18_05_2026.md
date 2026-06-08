@@ -36,9 +36,7 @@ Dans l'ordre de pertinence pour ce design :
 - **Audits / roadmap / règles.**
   - `.claude/roadmap/remaining.md` (intégral, §7 LSP Phase 5 + §10 maintenance)
   - `.claude/roadmap/lsp-roadmap.md`
-  - `.claude/audit/sprint-02/AXLE_SEMA_CODEGEN_18_05_2026.md` (§1, §2, §3, §4 architecture corrigée)
-  - `.claude/audit/sprint-02/AUDIT_HIR_BUILDER_CODEGEN_18_05_2026.md`
-  - `.claude/audit/sprint-02/PERF_AUDIT_18_05_2026.md`
+  - the sprint-02 sema/codegen, hir_builder↔codegen, and perf audits (git history)
   - `.claude/rules/core.md` (R-01…R-08, contraintes Result/Option, no-unwrap, etc.)
 - **`Cargo.toml`** workspace (15 crates, deps).
 - **Tooling.** `tools/check_layers.sh`, `tools/check_no_debug_format_in_diag.sh`, `tools/check_no_dummy_span.sh`.

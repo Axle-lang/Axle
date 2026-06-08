@@ -38,7 +38,7 @@ groupes `net`, `system`, `text`.
 `.claude/docs/runtime/**`, `tools/check_file_lengths.sh`.
 
 **Audits antérieurs** (réutilisés, non recopiés) : `sprint-03/STDLIB_MIGRATION_18_05_2026.md`,
-`sprint-02/MULTITHREAD_IO_18_05_2026.md`.
+et l'audit sprint-02 async/multithread/IO (git history).
 
 ### 0.2 Fait structurant n°1 — le mangling FFI ne dépend que du *stem*
 
