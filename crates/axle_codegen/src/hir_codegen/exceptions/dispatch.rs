@@ -80,7 +80,12 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
             let Some(expected_id) = ty.peel_class_id().map(|t| t.0) else {
                 return Err(internal_err(msg::CATCH_NON_CLASS_TYPE.to_string()));
             };
-            ids.extend(super::catch_id_set(cg.hir, TypeId::new(expected_id)));
+            ids.extend(
+                cg.hir
+                    .catch_closure(TypeId::new(expected_id))
+                    .iter()
+                    .map(|t| t.0),
+            );
         }
         let next_bb = if i + 1 < catches.len() {
             cg.context
@@ -99,7 +104,7 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
 
 /// Emit `class_val == ids[0] || class_val == ids[1] || …` as a chain
 /// of `icmp eq` reduced with `or`. `ids` must be non-empty —
-/// `catch_id_set` guarantees this since it seeds with `expected`.
+/// `HirProgram::catch_closure` guarantees this (it seeds with `expected`).
 /// `dispatch_idx` is the enclosing catch's position; it's threaded
 /// into the label namespace so a try with multiple catches doesn't
 /// produce IR-name collisions across the chain.
@@ -127,7 +132,7 @@ fn match_any_id<'ctx, 'hir>(
             }
         });
     }
-    Ok(acc.expect("catch_id_set always returns at least `expected_id`"))
+    Ok(acc.expect("catch_closure always returns at least `expected_id`"))
 }
 
 /// Phase 4a — the "no catch matched" tail. Positions on the rethrow
