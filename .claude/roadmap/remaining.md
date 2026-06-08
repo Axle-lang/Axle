@@ -118,22 +118,38 @@ deleted/trimmed). Three soundness findings survive and are the priority work
 (see the master plan `/home/matteo/.claude/plans/scalable-floating-fox.md`,
 Phase B):
 
-- **B-S1 — double-free on heap-array reassignment (soundness FINDING-004, OPEN).**
-  `drop_insertion/handle_stmt.rs` does origin-collapse only in the `VariableDecl`
-  arm; a reassignment `a = c` of a dynamic `T[]` is not tracked, so both bindings
-  free the same buffer at scope exit. Fix: add an `Assign`-arm alias update reusing
-  the shared `OriginMap`/`owned_origins`. Tripwire: array reassignment then exit.
-- **B-S2 — owned locals leaked on exception propagation (soundness FINDING-003,
-  OPEN).** `ctx/cleanup/unwind_chain::run` drains defers/synchronized/ffi-strings/
-  arena only — not the owned-local `RefcountDec`/`FreeArray`/`DropArray`/
-  `DropOwnedObject`/`StackDtor` that `drop_insertion` emits as HIR on normal/
-  return/throw edges. The codegen-synthesized post-call unwind edge bypasses them.
-  Fix: a codegen owned-local cleanup registry (mirror `defer_stack`) drained by
-  `unwind_chain::run`, or a sema per-scope side-table both paths consume.
-- **B-S3 — borrow escape residual (soundness FINDING-001, PARTIAL).**
-  `hir_checks/ownership/borrow_escape.rs` (E0513) catches `return <borrow>` and
-  `field = <borrow>`; still open: `arr[i] = b`, `*p = b`, `global = b`, `throw b`,
-  `spawn f(b)`. Extend `BorrowEscapeVisitor` accordingly.
+- **B-S1 — double-free on heap-array reassignment (soundness FINDING-004) —
+  ✅ LANDED (70cea0d8).** `drop_insertion` now tracks registered heap-array
+  buffer locals in `owned_array_locals`; an aliasing reassignment `a = c` (RHS
+  peels to another owned array local) deregisters the target's scope-exit free so
+  the shared buffer is released once. Tripwire
+  `memory/array_realias_no_double_free.axle`.
+- **B-S2 — owned locals leaked on exception propagation (soundness FINDING-003) —
+  OPEN (next, needs a design spike).** `ctx/cleanup/unwind_chain::run` drains
+  defers/synchronized/ffi-strings/arena only — not the owned-local `RefcountDec`/
+  `FreeArray`/`DropArray`/`DropOwnedObject`/`StackDtor`. **Investigation
+  (2026-06-08):** those decs are emitted purely by sema `drop_insertion` as HIR
+  *statements* on the normal/return/throw/loop-exit edges; codegen has **no**
+  independent registry of which owned locals are live at a given point (only
+  `defer_stack` + `owned_ffi_strings` are codegen-tracked and unwind-drained). The
+  codegen-synthesized post-call unwind edge (`exceptions/post_call_check.rs` →
+  `exceptions/unwind.rs`) therefore bypasses them. Two candidate fixes, both
+  non-trivial and double-free-sensitive: (a) sema stamps a per-scope (or
+  per-throwing-call) owned-locals cleanup side-table that **both** the normal HIR
+  path and the unwind path consume; or (b) codegen mirrors owned-local dec actions
+  on a scope-stack like `defer_stack`, drained on unwind — but it must NOT
+  re-emit on the normal path where the HIR dec already fires (the double-free
+  hazard). Prefer (a) ("sema decides, codegen reads"). Tripwire to add:
+  `Shared<T>` local + a callee that throws across the frame, assert no leak / dtor
+  ran.
+- **B-S3 — borrow escape residual (soundness FINDING-001) — ✅ LANDED (8387a3ed).**
+  `borrow_escape.rs` now flags stores into field / array element / through a
+  pointer (`escape_via` over Field/Index/Deref), not just fields. Spawn-arg
+  capture is E0509's domain (`check_spawn_borrow_capture`); throwing a borrow is
+  unreachable in surface syntax (exceptions are not first-class values a borrowed
+  param can hold). Index/Deref store positions are likewise not expressible in
+  safe surface syntax yet (class-ref dynamic arrays / raw-ptr deref), so the arms
+  share the validated field path rather than a dedicated sample.
 
 Already resolved (removed from audits): noalias-on-aliased-own gate (FINDING-002),
 `.ok_or_else(internal_err)`/`let _ =` cleanup (coherence I-06/I-09), BUG-008
