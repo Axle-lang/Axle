@@ -13,9 +13,12 @@
 //!   * `x - 0`                        → `x`
 //!   * `x * 1`, `1 * x`               → `x`
 //!   * `x * 0`, `0 * x`               → `0`
+//!   * `x / 1`                        → `x`
+//!   * `x % 1`                        → `0`  (when `x` is pure)
 //!   * `x | 0`, `x ^ 0`               → `x`
 //!   * `x & 0`                        → `0`
 //!   * `x << 0`, `x >> 0`             → `x`
+//!   * `c ? x : x`                    → `x`  (when `c` is pure, branches equal)
 //!   * `x ^ x`, `x - x`               → `0`  (when `x` is a pure leaf)
 //!   * `x & x`, `x | x`               → `x`  (idem)
 //!   * `x == x`                       → `true`  (non-float operands; idem)
@@ -29,10 +32,10 @@
 //! ordered / unordered `fcmp` predicate.
 //!
 //! The catalogue intentionally stops at simplifications LLVM's
-//! instcombine also performs at -O1+. The HIR-level rewrite matters
-//! for -O0 IR clarity / bench parity (the `fewer-permission-prompts`
-//! sample in particular ships with a lot of `* 1` shapes that the
-//! const-folder rejects because the operand isn't itself a literal).
+//! instcombine also performs at -O1+. The HIR-level rewrite matters for
+//! -O0 IR clarity / bench parity: it catches identity shapes (`x * 1`,
+//! `x + 0`) whose operand is a variable, which the const-folder leaves
+//! alone because neither side is itself a literal.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirProgram, HirType, UnaryOp};
@@ -53,6 +56,17 @@ impl HirVisitMut for Peephole {
 }
 
 fn try_rewrite_in_place(expr: &mut HirExpr) {
+    // `c ? x : x` → `x`, regardless of result type — handled before the
+    // type gates because a ternary carries its branches' type, not bool.
+    // Sound only when the branches are the same pure leaf (the value is
+    // unconditionally `x`) and the condition is side-effect-free (so
+    // dropping its evaluation observes nothing).
+    if let HirExprKind::Ternary(cond) = &expr.kind {
+        if cond.then_expr.same_pure_leaf(&cond.else_expr) && is_side_effect_free(&cond.cond) {
+            *expr = (*cond.then_expr).clone();
+        }
+        return;
+    }
     // Bool-typed patterns first — `x == x` / `x != x` / `!!b` produce
     // booleans irrespective of operand type.
     if matches!(expr.ty, HirType::Bool) {
@@ -97,6 +111,13 @@ fn rewrite_arith(expr: &mut HirExpr) {
         // x * 1 / 1 * x → x
         ArithOp::Mul if rhs_one => *expr = (*ab.lhs).clone(),
         ArithOp::Mul if lhs_one => *expr = (*ab.rhs).clone(),
+        // x / 1 → x  (a divisor of 1 never traps)
+        ArithOp::Div if rhs_one => *expr = (*ab.lhs).clone(),
+        // x % 1 → 0  (only when the dividend is pure — else its
+        // evaluation, e.g. a bound check, must be preserved)
+        ArithOp::Mod if rhs_one && is_side_effect_free(&ab.lhs) => {
+            expr.kind = HirExprKind::IntLiteral(0);
+        }
         // x * 0 / 0 * x → 0  (only when the surviving side is pure —
         // otherwise we'd erase a side effect)
         ArithOp::Mul if rhs_zero && is_side_effect_free(&ab.lhs) => {
@@ -375,6 +396,50 @@ mod tests {
         let mut e = bit(BitOp::And, var(), lit(0));
         try_rewrite_in_place(&mut e);
         assert!(matches!(e.kind, HirExprKind::IntLiteral(0)));
+    }
+
+    #[test]
+    fn div_by_one_is_identity() {
+        let mut e = arith(ArithOp::Div, var(), lit(1));
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::Local(_)));
+    }
+
+    #[test]
+    fn mod_by_one_is_zero_when_dividend_pure() {
+        let mut e = arith(ArithOp::Mod, var(), lit(1));
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::IntLiteral(0)));
+    }
+
+    #[test]
+    fn div_by_two_is_left_alone() {
+        let mut e = arith(ArithOp::Div, var(), lit(2));
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::ArithBinary(_)));
+    }
+
+    #[test]
+    fn ternary_equal_pure_branches_collapses() {
+        // `c ? r0 : r0` (c a pure leaf) → `r0`.
+        let cond = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::Local(LocalId::new(9)),
+        );
+        let mut e = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Ternary(axle_hir::HirConditional {
+                cond: Box::new(cond),
+                then_expr: Box::new(var()),
+                else_expr: Box::new(var()),
+            }),
+        );
+        try_rewrite_in_place(&mut e);
+        assert!(matches!(e.kind, HirExprKind::Local(_)));
     }
 
     #[test]
