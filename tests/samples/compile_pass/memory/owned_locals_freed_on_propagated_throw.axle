@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// FINDING-003 / B-S2: when a callee throws and the exception propagates
+// out of a frame that holds owned locals — with NO enclosing try in that
+// frame — the synthesized post-call unwind edge must run their scope-exit
+// cleanups. `holder` owns a `Shared<Cell>` and a heap `i32[]`; `boom()`
+// throws across it, and the only `try` is in `main`, so `holder`'s
+// post-call edge is the no-try propagation path. A missing cleanup leaks
+// (silent, still exits 0); a DOUBLED cleanup double-frees (SIGSEGV /
+// abort), which the 200-iteration loop turns into a crash. Exit 0 proves
+// each owned local is released exactly once on the unwind edge.
+
+class Cell {
+    n: i32,
+
+    constructor(v: i32) {
+        this.n = v;
+    }
+}
+
+fn boom() : void throws IOException {
+    throw IOException("boom")
+}
+
+fn holder() : void throws IOException {
+    let s : Shared<Cell> = new shared Cell(1);
+    let buf : i32[] = malloc<i32>(4);
+    buf[0] = s.n;
+    boom();
+}
+
+fn main() : i32 {
+    let i : i32 = 0;
+    while (i < 200) {
+        try {
+            holder()
+        } catch e : IOException {
+        }
+        i = i + 1;
+    }
+    return 0;
+}

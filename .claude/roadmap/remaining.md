@@ -125,23 +125,28 @@ Phase B):
   the shared buffer is released once. Tripwire
   `memory/array_realias_no_double_free.axle`.
 - **B-S2 — owned locals leaked on exception propagation (soundness FINDING-003) —
-  OPEN (next, needs a design spike).** `ctx/cleanup/unwind_chain::run` drains
-  defers/synchronized/ffi-strings/arena only — not the owned-local `RefcountDec`/
-  `FreeArray`/`DropArray`/`DropOwnedObject`/`StackDtor`. **Investigation
-  (2026-06-08):** those decs are emitted purely by sema `drop_insertion` as HIR
-  *statements* on the normal/return/throw/loop-exit edges; codegen has **no**
-  independent registry of which owned locals are live at a given point (only
-  `defer_stack` + `owned_ffi_strings` are codegen-tracked and unwind-drained). The
-  codegen-synthesized post-call unwind edge (`exceptions/post_call_check.rs` →
-  `exceptions/unwind.rs`) therefore bypasses them. Two candidate fixes, both
-  non-trivial and double-free-sensitive: (a) sema stamps a per-scope (or
-  per-throwing-call) owned-locals cleanup side-table that **both** the normal HIR
-  path and the unwind path consume; or (b) codegen mirrors owned-local dec actions
-  on a scope-stack like `defer_stack`, drained on unwind — but it must NOT
-  re-emit on the normal path where the HIR dec already fires (the double-free
-  hazard). Prefer (a) ("sema decides, codegen reads"). Tripwire to add:
-  `Shared<T>` local + a callee that throws across the frame, assert no leak / dtor
-  ran.
+  ✅ LANDED (option (a), "sema decides, codegen reads").** Sema's `drop_insertion`
+  now stamps, per `Call` expression, the owned-local scope-exit cleanups active at
+  that point (LIFO drop order, the exact statements `emit_exit_decs` would emit:
+  `RefcountDec` / `FreeArray` / `DropArray` / `DropOwnedObject` / `StackDtor` /
+  `WeakDec`) into `HirProgram::call_site_unwind_cleanups`
+  (`Walker::stamp_throwing_calls`, keyed by the call's `HirNodeId`). No `may_throw`
+  dependency in sema: it stamps every call, and codegen's existing `skip_check`
+  means a non-throwing call's entry is simply never read. Codegen's synthesized
+  post-call unwind edge (`exceptions/post_call_check.rs`) re-emits the stamped list
+  on the **no-enclosing-try** path before `emit_unwind_propagation`. Sound against
+  double-free: that edge propagates OUT of the frame, so the normal-path HIR decs
+  for those locals are never also reached, and the existing unwind drains
+  (defers / synchronized / ffi-strings / arena) cover a disjoint set. Tripwire
+  `memory/owned_locals_freed_on_propagated_throw.axle` (Shared + heap `i32[]`
+  owned locals, throwing callee, no try in the frame, looped 200× so a doubled
+  cleanup crashes; exit 0 proves one release each). **Remaining increments**
+  (smaller, separately leak-only): (i) a *constructor* invoke that throws — not a
+  `HirExprKind::Call`, so unstamped (`alloc/heap.rs::invoke_ctor` passes `None`);
+  (ii) propagation to an enclosing `try` in the *same* frame (codegen's case-A
+  path still drains only synchronized cleanups); (iii) a throwing call buried in a
+  block-expression (stamped with the outer scope, missing inner-block locals).
+  None double-free; each is a narrower leak to close next.
 - **B-S3 — borrow escape residual (soundness FINDING-001) — ✅ LANDED (8387a3ed).**
   `borrow_escape.rs` now flags stores into field / array element / through a
   pointer (`escape_via` over Field/Index/Deref), not just fields. Spawn-arg

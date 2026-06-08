@@ -83,6 +83,13 @@ impl Walker<'_> {
         let span = stmt.span;
         match stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
+                // Snapshot the owned-local cleanups active while `init`
+                // runs — before this binding is registered — so a
+                // throwing call in the initialiser unwinds them on the
+                // synthesized post-call edge (FINDING-003).
+                if let Some(init) = &decl.init {
+                    self.stamp_throwing_calls(init, span);
+                }
                 // Track every binding whose type carries a heap
                 // allocation we own. The emit-site looks the type
                 // back up to pick the right cleanup shape
@@ -213,6 +220,11 @@ impl Walker<'_> {
                 out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             }
             HirStmtKind::Return(expr) => {
+                // A throwing call in the returned expression (`return
+                // g();`) unwinds the still-live owned locals.
+                if let Some(e) = &expr {
+                    self.stamp_throwing_calls(e, span);
+                }
                 // `return buf.length;` reads `buf` but only the POD
                 // length escapes — the buffer must still be freed. The
                 // conservative skip set (every read local) would leak it.
@@ -240,6 +252,7 @@ impl Walker<'_> {
                 }
             }
             HirStmtKind::Throw(throw) => {
+                self.stamp_throwing_calls(&throw.value, span);
                 let referenced = collect_locals(&throw.value);
                 self.emit_exit_decs(out, &referenced, span);
                 out.push(HirStmt::new(HirStmtKind::Throw(throw), span));
@@ -285,8 +298,16 @@ impl Walker<'_> {
             // first, then walks normally (preserving cleanup recursion
             // into any nested block expression).
             other => {
-                if let HirStmtKind::Expression(e) = &other {
-                    self.drop_realiased_array_cleanup(e);
+                match &other {
+                    HirStmtKind::Expression(e) => {
+                        self.stamp_throwing_calls(e, span);
+                        self.drop_realiased_array_cleanup(e);
+                    }
+                    // An `if (g()) { … }` condition runs with the
+                    // current owned locals live; the branches are
+                    // recursed (with their own scopes) by `rewrite_block`.
+                    HirStmtKind::If(ifs) => self.stamp_throwing_calls(&ifs.condition, span),
+                    _ => {}
                 }
                 walk_stmt_rewrite(self, HirStmt::new(other, span), out)
             }

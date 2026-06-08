@@ -145,6 +145,10 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         method_fids: &method_fids,
         returns_owned_fresh: &returns_owned_fresh,
     };
+    // Per-call-site owned-local cleanup snapshots, collected across the
+    // function loop and handed to the program once the (mutable) loop
+    // borrow ends. See `HirProgram::call_site_unwind_cleanups`.
+    let mut unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>> = HashMap::new();
     for f in &mut program.functions {
         // A destructor must not decrement `this` — it would re-enter
         // the free path. Codegen invokes dtors with the receiver as
@@ -152,9 +156,10 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         if matches!(f.kind, HirFunctionKind::Destructor { .. }) {
             continue;
         }
-        rewrite_function(f, &mut ids, errors, tables);
+        rewrite_function(f, &mut ids, errors, tables, &mut unwind_stamps);
     }
     program.restore_node_id_allocator(ids);
+    program.call_site_unwind_cleanups = unwind_stamps;
 }
 
 /// The read-only, program-level lookup tables every per-function rewrite
@@ -174,6 +179,7 @@ fn rewrite_function(
     ids: &mut NodeIdAllocator,
     errors: &mut Vec<SemanticError>,
     tables: ProgramTables,
+    unwind_stamps: &mut HashMap<HirNodeId, Vec<HirStmt>>,
 ) {
     let local_tys: Vec<(LocalId, HirType)> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
@@ -207,6 +213,7 @@ fn rewrite_function(
         array_drops: HashMap::new(),
         method_fids: tables.method_fids,
         returns_owned_fresh: tables.returns_owned_fresh,
+        unwind_stamps,
     };
     walker.rewrite_block(&mut f.body);
     // Register any return-value temps minted during the walk so codegen
@@ -324,6 +331,11 @@ pub(super) struct Walker<'a> {
     /// `Call`-init `DropOwnedObject` registration so a returned alias
     /// (`return this` builder chaining) is never double-freed.
     pub(super) returns_owned_fresh: &'a [bool],
+    /// Per-call-site owned-local cleanup snapshots (program-wide), keyed
+    /// by the `Call` expression's `HirNodeId`. Written by
+    /// [`Self::stamp_throwing_calls`]; drained into
+    /// `HirProgram::call_site_unwind_cleanups` after the walk.
+    pub(super) unwind_stamps: &'a mut HashMap<HirNodeId, Vec<HirStmt>>,
 }
 
 impl HirStmtRewrite for Walker<'_> {

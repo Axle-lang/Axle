@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 use super::{collectors::collect_locals, Walker};
 use axle_diagnostics::Span;
-use axle_hir::visitor::HirStmtRewrite;
+use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
     LocalId, TypeId,
@@ -42,6 +42,52 @@ impl Walker<'_> {
         for local in to_dec {
             let dec = self.mk_dec_stmt(local, span);
             out.push(dec);
+        }
+    }
+
+    /// Build (without emitting) the scope-exit cleanups for every owning
+    /// binding currently in scope, in LIFO drop order — the exact list
+    /// `emit_exit_decs` would push on a `Return`/`Throw`, with no skips.
+    /// Used to snapshot the owned-local cleanups active at a call site so
+    /// codegen's post-call unwind edge can re-run them when an exception
+    /// propagates out of the frame (FINDING-003 / B-S2). Each call mints
+    /// fresh node ids, so two call sites get independent statement copies.
+    fn active_unwind_decs(&mut self, span: Span) -> Vec<HirStmt> {
+        let to_dec: Vec<LocalId> = self
+            .scopes
+            .iter()
+            .rev()
+            .flat_map(|s| s.iter().rev().copied())
+            .collect();
+        to_dec
+            .into_iter()
+            .map(|local| self.mk_dec_stmt(local, span))
+            .collect()
+    }
+
+    /// Stamp every `Call` expression reachable in `expr` (same owned-local
+    /// scope) with the cleanups active here, keyed by the call's
+    /// `HirNodeId`. Codegen's synthesized post-call unwind edge re-emits
+    /// them when the call throws and the exception leaves the frame with
+    /// no enclosing try-scope. A call with nothing to clean up is left
+    /// unstamped (codegen's existing propagation already suffices).
+    ///
+    /// Conservative on nesting: a call buried inside a *block expression*
+    /// is stamped with this outer scope, missing any binding that block
+    /// introduced — that under-cleans (a possible leak on that rare path)
+    /// but never double-frees, since the unwind edge only ever re-emits
+    /// what is stamped here, never what the normal HIR decs already ran.
+    pub(super) fn stamp_throwing_calls(&mut self, expr: &HirExpr, span: Span) {
+        let mut collector = CallIdCollector { ids: Vec::new() };
+        collector.visit_expr(expr);
+        for id in collector.ids {
+            if self.unwind_stamps.contains_key(&id) {
+                continue;
+            }
+            let decs = self.active_unwind_decs(span);
+            if !decs.is_empty() {
+                self.unwind_stamps.insert(id, decs);
+            }
         }
     }
 
@@ -181,5 +227,25 @@ impl Walker<'_> {
                 .get(f as usize)
                 .is_some_and(|&fresh| fresh)
         })
+    }
+}
+
+/// Collect the `HirNodeId` of every `Call` expression in a subtree.
+/// Used by [`Walker::stamp_throwing_calls`] to key the per-call-site
+/// unwind-cleanup snapshots. Descends through every expression node
+/// (including block / lambda children) — over-collection is harmless:
+/// an extra stamp is read only on a throwing call's unwind edge, and
+/// at worst carries an outer-scope cleanup list (a leak, never a
+/// double-free; see `stamp_throwing_calls`).
+struct CallIdCollector {
+    ids: Vec<HirNodeId>,
+}
+
+impl HirVisit for CallIdCollector {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if matches!(expr.kind, HirExprKind::Call(_)) {
+            self.ids.push(expr.id);
+        }
+        walk_hir_expr(self, expr);
     }
 }

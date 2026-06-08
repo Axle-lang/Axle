@@ -194,7 +194,7 @@ fn lower_llvm_call<'ctx, 'hir>(
         None => false,
     };
     if !skip_check {
-        super::exceptions::emit_post_call_unwind_check(cg)?;
+        super::exceptions::emit_post_call_unwind_check(cg, Some(expr_id))?;
     }
     Ok(result)
 }
