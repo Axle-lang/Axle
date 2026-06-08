@@ -911,7 +911,9 @@ Three high-value annotations missing from codegen's emission path:
   `axle_string_free`, no `axle_mutex_destroy`. Major LICM /
   hoisting unlock once shipped.
 
-Full catalogue : `.claude/audit/sprint-01/02_LLVM_EMISSION_GAPS.md`.
+Full LLVM-emission catalogue folded into this section (the sprint-01
+snapshot it came from is retired — most of its findings had already
+landed; the open long tail lives here).
 
 ### 6.4 Codegen perf (open)
 
@@ -937,8 +939,8 @@ Multi-day:
 - **Inline expansion non-trivial** — extend `inline_trivial` to
   2-3 statement bodies.
 
-HIR optimisation passes (source :
-`.claude/audit/sprint-01/03_HIR_OPTIMIZATIONS_GAPS.md`) :
+HIR optimisation passes (open long tail; the sprint-01 snapshot this
+was folded from is retired) :
 
 - **Dead-store elimination (DSE)** (§A.1). Suppress stores
   immediately overwritten without intervening read while
@@ -1075,7 +1077,8 @@ the client-side packagings.
 
 ## 8. SIMD Phase 3 + follow-up
 
-Source : `axle_simd_spec.md`. Phase 0 / 1 / 2 / 4 DONE.
+SIMD level status (Phase 0 / 1 / 2 / 4 DONE; the level taxonomy and
+the remaining phases are summarised below).
 
 ### Phase 3 — Types vectoriels (~1 semaine)
 
@@ -1103,7 +1106,7 @@ Source : `axle_simd_spec.md`. Phase 0 / 1 / 2 / 4 DONE.
 
 ### Phase 3b — Vector method surface dispatch
 
-Source : `axle_simd_spec.md` §3 (Niveau 3 — reste ouvert).
+SIMD level 3 — vector method-surface dispatch (reste ouvert).
 
 Once `HirType::Vec` lands, expose method-style dispatch on vector
 locals : `v.fma(a, b)`, `v.sum()`, `v.max()`, `v.min()`,
@@ -1114,7 +1117,7 @@ to the same intrinsic lowering.
 
 ### Phase 4 — Auto-vectorisation hints
 
-Source : `axle_simd_spec.md` §2 (gap for Niveau 4).
+SIMD level 4 — auto-vectorisation hints (gap).
 
 Surface directives the user pins on a loop to drive LLVM's
 loop-vectorizer : `@vectorize(width=N)`, `@assume_no_alias`,
@@ -1599,7 +1602,8 @@ work resumes.
 
 ## 16. Testing infrastructure
 
-Surfaced by `.claude/audit/sprint-01/10_TEST_COVERAGE_AUDIT.md`.
+Surfaced by the sprint-01 test-coverage review (folded here; the
+snapshot doc is retired).
 Beyond the resumption checklist in §12, three coverage gaps need
 dedicated infrastructure :
 
