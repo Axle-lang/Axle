@@ -1,0 +1,35 @@
+// Project Euler Problem 16
+// Sum of the digits of 2^1000, computed with a little-endian decimal
+// big-integer held in an i32 digit array.
+
+fn main() : void {
+    let digit : i32[400] = i32[400];
+    digit[0] = 1;
+    let len : i32 = 1;
+
+    let i : i32 = 0;
+    while (i < 1000) {
+        let carry : i32 = 0;
+        let j : i32 = 0;
+        while (j < len) {
+            let v : i32 = digit[j] * 2 + carry;
+            digit[j] = v % 10;
+            carry = v / 10;
+            j = j + 1;
+        }
+        while (carry > 0) {
+            digit[len] = carry % 10;
+            carry = carry / 10;
+            len = len + 1;
+        }
+        i = i + 1;
+    }
+
+    let sum : i32 = 0;
+    let k : i32 = 0;
+    while (k < len) {
+        sum = sum + digit[k];
+        k = k + 1;
+    }
+    Console.println(sum);
+}

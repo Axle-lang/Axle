@@ -1,0 +1,58 @@
+// config — viewport, level size, physics, tiles, and action codes.
+//
+// Positions and velocities are fixed-point: one cell is `fp` = 16
+// subunits, so gravity and jumps move sub-cell amounts for a smooth arc
+// while the world stays a tile grid. The hero is a 2×3 box, goombas are
+// 2×2, and each cell renders two characters wide. Every tunable is a
+// function (Axle has no cross-module constants).
+
+// ── Geometry (cells) ────────────────────────────────────────
+const levelWidth : i32 = 170;
+const levelHeight : i32 = 16;
+const viewWidth : i32 = 36;
+const viewHeight : i32 = 16;
+const maxEnemies : i32 = 16;
+
+// ── Entity box sizes (cells) ────────────────────────────────
+const playerW : i32 = 2;
+const playerH : i32 = 3;
+const enemyW : i32 = 2;
+const enemyH : i32 = 2;
+
+// ── Fixed-point physics (subunits per frame) ────────────────
+const fp : i32 = 16;
+const gravity : i32 = 1;
+const maxFall : i32 = 12;
+const moveAccel : i32 = 2;
+const maxRun : i32 = 6;
+const friction : i32 = 1;
+const jumpVel : i32 = 12;  // apex ≈ 4.8 cells — clears 2-tall blocks
+const stompBounce : i32 = 10;
+const enemySpeed : i32 = 1;
+const moveCoyote : i32 = 5;  // frames a tap/hold keeps you moving
+const jumpBufferFrames : i32 = 6;  // remember a jump press this long
+const coyoteFrames : i32 = 5;  // grace to jump after leaving ground
+const frameMillis : i64 = 50;
+const startLives : i32 = 3;
+
+// ── Tile codes (ASCII) ──────────────────────────────────────
+const tEmpty : i32 = 32;  // ' '
+const tGround : i32 = 61;  // '='
+const tBrick : i32 = 66;  // 'B'
+const tQuestion : i32 = 63;  // '?'
+const tUsed : i32 = 85;  // 'U'
+const tPipe : i32 = 80;  // 'P'
+const tCoin : i32 = 111;  // 'o'
+const tFlag : i32 = 70;  // 'F'
+
+// ── Input action codes ──────────────────────────────────────
+const actNone : i32 = 0;
+const actLeft : i32 = 1;
+const actRight : i32 = 2;
+const actJump : i32 = 3;
+const actQuit : i32 = 4;
+
+// ── Game states ─────────────────────────────────────────────
+const stPlaying : i32 = 0;
+const stWon : i32 = 2;
+const stOver : i32 = 3;

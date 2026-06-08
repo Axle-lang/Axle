@@ -23,7 +23,9 @@ pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use binding::{HirLocal, HirParameter, ParamAbiAttrs, SlotClass};
 pub use function::{FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint};
 pub use queries::NodeIdAllocator;
-pub use type_def::{HirEnumVariant, HirField, HirGlobal, HirInterfaceMethod, HirTypeDef};
+pub use type_def::{
+    HirConstValue, HirEnumVariant, HirField, HirGlobal, HirInterfaceMethod, HirTypeDef,
+};
 
 use crate::analysis::{
     AliasingMap, LoopShapeInfo, ParamEscapeMask, ParamMutationMask, PurityInfo, TerminationInfo,

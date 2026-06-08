@@ -7,6 +7,7 @@
 - [Install the compiler](./getting-started/install.md)
 - [Build the compiler](./getting-started/build.md)
 - [Hello, Axle](./getting-started/hello.md)
+- [Projects and dependencies](./getting-started/projects.md)
 - [Editor support](./getting-started/editor.md)
 
 # Learning the language

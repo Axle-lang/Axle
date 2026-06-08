@@ -63,9 +63,8 @@ Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin` runtim
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(path)` | `(string)` — handle 0 on missing file | — |
-| `readAll` | `() : string` | `IOException` |
-| `readChunk(maxBytes)` | `(i32) : string` — advances cursor | `IOException` |
-| `available` | `() : i32` — upper bound at open time | — |
+| `read` | `() : i32` — next byte 0..255, or -1 at end of stream | `IOException` |
+| `available` | `() : i32` — bytes remaining to EOF | — |
 | `close` | `() : void` | `IOException` |
 
 ## `class FileOutputStream implements Closeable`
@@ -73,7 +72,8 @@ Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin` runtim
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(path, append)` | `(string, boolean)` | — |
-| `write(content)` / `flush` | `(string) : void` / `() : void` | `IOException` |
+| `write(b)` | `(i32) : void` — writes the low 8 bits of `b` | `IOException` |
+| `flush` | `() : void` | `IOException` |
 | `close` | `() : void` | `IOException` |
 
 ## `class ByteArrayInputStream implements Closeable`
@@ -81,9 +81,9 @@ Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin` runtim
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(content)` | `(string)` | — |
-| `read(maxBytes)` | `(i32) : string` | — |
-| `readAll` / `reset` | `() : string` / `() : void` | — |
+| `read` | `() : i32` — next byte 0..255, or -1 at end | — |
 | `available` | `() : i32` | — |
+| `reset` | `() : void` — rewind the cursor to 0 | — |
 | `close` | `() : void` | `IOException` |
 
 ## `class ByteArrayOutputStream implements Closeable`

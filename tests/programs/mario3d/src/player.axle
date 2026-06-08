@@ -1,0 +1,136 @@
+// player — the hero: a pixel-space AABB with run/jump physics and
+// per-axis tile collision against the level. `(x, y)` is the box's
+// top-left in world pixels; +y is down (screen space). Move one axis,
+// resolve against the tiles it overlaps, then the next — so the player
+// slides along walls and lands cleanly.
+
+use std::numeric::math::floorToInt;
+use level::Level;
+use level::isSolid;
+use config::tile;
+use config::playerW;
+use config::playerH;
+use config::moveAccel;
+use config::maxRun;
+use config::friction;
+use config::jumpVel;
+use config::gravity;
+use config::maxFall;
+use config::stompBounce;
+
+class Player {
+    x : f64,
+    y : f64,
+    vx : f64,
+    vy : f64,
+    onGround : boolean,
+    alive : boolean,
+    bonkCol : i32,
+    bonkRow : i32,
+
+    constructor(x : f64, y : f64) {
+        this.x = x;
+        this.y = y;
+        this.vx = 0.0;
+        this.vy = 0.0;
+        this.onGround = false;
+        this.alive = true;
+        this.bonkCol = 0 - 1;
+        this.bonkRow = 0 - 1;
+    }
+
+    fn placeAt(x : f64, y : f64) : void {
+        this.x = x;
+        this.y = y;
+        this.vx = 0.0;
+        this.vy = 0.0;
+        this.onGround = false;
+    }
+
+    /** Accelerate toward `dir` (-1/0/+1); coast to a stop when idle. */
+    fn accelerate(dir : f64) : void {
+        if (dir > 0.5) {
+            this.vx = this.vx + moveAccel;
+            if (this.vx > maxRun) { this.vx = maxRun; }
+        } else if (dir < 0.0 - 0.5) {
+            this.vx = this.vx - moveAccel;
+            if (this.vx < 0.0 - maxRun) { this.vx = 0.0 - maxRun; }
+        } else if (this.vx > friction) {
+            this.vx = this.vx - friction;
+        } else if (this.vx < 0.0 - friction) {
+            this.vx = this.vx + friction;
+        } else {
+            this.vx = 0.0;
+        }
+    }
+
+    fn jump() : void {
+        this.vy = 0.0 - jumpVel;
+        this.onGround = false;
+    }
+
+    fn bounce() : void {
+        this.vy = 0.0 - stompBounce;
+    }
+
+    /** Apply horizontal velocity, then resolve against walls. */
+    fn stepX(level : Level) : void {
+        let t : f64 = tile as f64;
+        let w : f64 = playerW;
+        let h : f64 = playerH;
+        this.x = this.x + this.vx;
+        let top : i32 = floorToInt(this.y / t) as i32;
+        let bot : i32 = floorToInt((this.y + h - 1.0) / t) as i32;
+        if (this.vx > 0.0) {
+            let rc : i32 = floorToInt((this.x + w - 1.0) / t) as i32;
+            if (level.colSolid(rc, top, bot)) {
+                this.x = (rc as f64) * t - w;
+                this.vx = 0.0;
+            }
+        } else if (this.vx < 0.0) {
+            let lc : i32 = floorToInt(this.x / t) as i32;
+            if (level.colSolid(lc, top, bot)) {
+                this.x = ((lc + 1) as f64) * t;
+                this.vx = 0.0;
+            }
+        }
+    }
+
+    /** Apply gravity + vertical velocity, then land or bonk. */
+    fn stepY(level : Level) : void {
+        let t : f64 = tile as f64;
+        let w : f64 = playerW;
+        let h : f64 = playerH;
+        this.vy = this.vy + gravity;
+        if (this.vy > maxFall) { this.vy = maxFall; }
+        this.onGround = false;
+        this.bonkCol = 0 - 1;
+        this.bonkRow = 0 - 1;
+        this.y = this.y + this.vy;
+        let left : i32 = floorToInt(this.x / t) as i32;
+        let right : i32 = floorToInt((this.x + w - 1.0) / t) as i32;
+        if (this.vy > 0.0) {
+            let br : i32 = floorToInt((this.y + h - 1.0) / t) as i32;
+            if (level.rowSolid(br, left, right)) {
+                this.y = (br as f64) * t - h;
+                this.vy = 0.0;
+                this.onGround = true;
+            }
+        } else if (this.vy < 0.0) {
+            let tr : i32 = floorToInt(this.y / t) as i32;
+            if (level.rowSolid(tr, left, right)) {
+                this.y = ((tr + 1) as f64) * t;
+                this.vy = 0.0;
+                this.bonkRow = tr;
+                if (isSolid(level.at(left, tr))) { this.bonkCol = left; }
+                else { this.bonkCol = right; }
+            }
+        }
+    }
+
+    /** AABB overlap of the player box with world rect (rx, ry, rw, rh). */
+    fn overlapsRect(rx : f64, ry : f64, rw : f64, rh : f64) : boolean {
+        return this.x < rx + rw && this.x + playerW > rx
+            && this.y < ry + rh && this.y + playerH > ry;
+    }
+}

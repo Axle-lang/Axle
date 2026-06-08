@@ -1,0 +1,42 @@
+// Project Euler Problem 46
+// Smallest odd composite that cannot be written as the sum of a prime
+// and twice a perfect square.
+
+fn is_prime(n : i32) : boolean {
+    if (n < 2) {
+        return false;
+    }
+    if (n % 2 == 0) {
+        return n == 2;
+    }
+    let i : i32 = 3;
+    while (i * i <= n) {
+        if (n % i == 0) {
+            return false;
+        }
+        i = i + 2;
+    }
+    return true;
+}
+
+fn main() : void {
+    let n : i32 = 9;
+    while (true) {
+        if (!is_prime(n)) {
+            let found : boolean = false;
+            let k : i32 = 1;
+            while (2 * k * k < n) {
+                if (is_prime(n - 2 * k * k)) {
+                    found = true;
+                    break;
+                }
+                k = k + 1;
+            }
+            if (!found) {
+                Console.println(n);
+                return;
+            }
+        }
+        n = n + 2;
+    }
+}

@@ -1,0 +1,34 @@
+// Project Euler Problem 20
+// Sum of the digits of 100!, via a little-endian decimal big-integer.
+
+fn main() : void {
+    let digit : i32[300] = i32[300];
+    digit[0] = 1;
+    let len : i32 = 1;
+
+    let m : i32 = 2;
+    while (m <= 100) {
+        let carry : i32 = 0;
+        let j : i32 = 0;
+        while (j < len) {
+            let v : i32 = digit[j] * m + carry;
+            digit[j] = v % 10;
+            carry = v / 10;
+            j = j + 1;
+        }
+        while (carry > 0) {
+            digit[len] = carry % 10;
+            carry = carry / 10;
+            len = len + 1;
+        }
+        m = m + 1;
+    }
+
+    let sum : i32 = 0;
+    let k : i32 = 0;
+    while (k < len) {
+        sum = sum + digit[k];
+        k = k + 1;
+    }
+    Console.println(sum);
+}

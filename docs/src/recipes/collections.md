@@ -3,8 +3,10 @@
 `std/collections` ships three generic containers — `ArrayList<T>`,
 `HashMap<K, V>`, `HashSet<T>`. `ArrayList` is a dynamic array,
 `HashSet` a hash-backed set, and `HashMap` an open-addressing hash
-table tuned for fast lookups. Each container is specialised over four
-element representations — `i32` / `i64` / `f64` / `string` ; values
+table tuned for fast lookups. `ArrayList` is specialised over four
+element representations — `i32` / `i64` / `f64` / `string` — while
+`HashSet` elements and `HashMap` keys exclude `f64` (NaN and
+float-equality footguns), covering `i32` / `i64` / `string` ; values
 of a user class type all share the `i32` representation, so they
 reuse the same compiled container methods while the compiler keeps
 their source-level types distinct.

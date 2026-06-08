@@ -1,0 +1,31 @@
+// Project Euler Problem 47
+// First of the first four consecutive integers to each have exactly
+// four distinct prime factors. Print that first integer.
+
+fn main() : void {
+    let limit : i32 = 200000;
+    let count : i32[200000] = i32[200000];
+
+    // Sieve-style: every prime stamps +1 onto each of its multiples,
+    // so count[n] ends up as the number of distinct prime factors.
+    let i : i32 = 2;
+    while (i < limit) {
+        if (count[i] == 0) {
+            let j : i32 = i;
+            while (j < limit) {
+                count[j] = count[j] + 1;
+                j = j + i;
+            }
+        }
+        i = i + 1;
+    }
+
+    let n : i32 = 2;
+    while (n < limit - 3) {
+        if (count[n] == 4 && count[n + 1] == 4 && count[n + 2] == 4 && count[n + 3] == 4) {
+            Console.println(n);
+            return;
+        }
+        n = n + 1;
+    }
+}

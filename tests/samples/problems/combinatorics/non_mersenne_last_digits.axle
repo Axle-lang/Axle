@@ -1,0 +1,16 @@
+// Project Euler Problem 97
+// Last ten digits of the large non-Mersenne prime 28433 * 2^7830457 + 1.
+// Work modulo 10^10 throughout; doubling stays within i64 because the
+// running value is always below 10^10.
+
+fn main() : void {
+    let modulus : i64 = 10000000000;
+    let power : i64 = 1;
+    let i : i32 = 0;
+    while (i < 7830457) {
+        power = (power * 2) % modulus;
+        i = i + 1;
+    }
+    let answer : i64 = (28433 * power + 1) % modulus;
+    Console.println(answer);
+}

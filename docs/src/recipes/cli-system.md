@@ -239,15 +239,15 @@ and returns — the child may take a moment to actually die. For
 use std::system::log;
 
 fn main() : i32 {
-    log::setLevel(2);                            // 0=trace 1=debug 2=info 3=warn 4=error 5=off
+    log::setLevel(20);                           // TRACE=0 DEBUG=10 INFO=20 WARN=30 ERROR=40
 
-    log::trace("very chatty");                   // suppressed at level 2
+    log::trace("very chatty");                   // suppressed below INFO
     log::debug("variable details");              // suppressed
     log::info("starting up");
     log::warn("config file missing — using defaults");
     log::error("connection failed");
 
-    if (log::isEnabled(1)) {
+    if (log::isEnabled(10)) {
         // build an expensive debug message only if debug is on
     }
     return 0;

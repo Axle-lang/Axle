@@ -1,0 +1,55 @@
+// Project Euler Problem 50
+// The prime below one million that can be written as the sum of the
+// most consecutive primes.
+
+fn main() : void {
+    let limit : i32 = 1000000;
+    let composite : boolean[1000000] = boolean[1000000];
+
+    let i : i32 = 2;
+    while (i * i < limit) {
+        if (!composite[i]) {
+            let j : i32 = i * i;
+            while (j < limit) {
+                composite[j] = true;
+                j = j + i;
+            }
+        }
+        i = i + 1;
+    }
+
+    // Collect the primes below the limit into a dense list.
+    let primes : i32[80000] = i32[80000];
+    let nprimes : i32 = 0;
+    let p : i32 = 2;
+    while (p < limit) {
+        if (!composite[p]) {
+            primes[nprimes] = p;
+            nprimes = nprimes + 1;
+        }
+        p = p + 1;
+    }
+
+    let best_len : i32 = 0;
+    let best_prime : i32 = 0;
+    let start : i32 = 0;
+    while (start < nprimes) {
+        let sum : i32 = 0;
+        let k : i32 = start;
+        while (k < nprimes) {
+            sum = sum + primes[k];
+            if (sum >= limit) {
+                k = nprimes;
+            } else {
+                let len : i32 = k - start + 1;
+                if (len > best_len && !composite[sum]) {
+                    best_len = len;
+                    best_prime = sum;
+                }
+                k = k + 1;
+            }
+        }
+        start = start + 1;
+    }
+    Console.println(best_prime);
+}

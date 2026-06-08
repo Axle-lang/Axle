@@ -45,8 +45,8 @@ heap-resident (`collect_frame_escape`). A field/index store
 `recv.field = value` normally ties `value`'s lifecycle to the receiver
 alloc's escape status (the fixpoint). The **exception** is a
 `HeapOwned<class>` object value (`is_heap_owned_object`): the
-container's synthesised destructor reclaims that field with `libc::free`
-(audit L-3), and an arena pointer cannot be individually freed — so such
+container's synthesised destructor reclaims that field with `libc::free`,
+and an arena pointer cannot be individually freed — so such
 a value is force-marked frame-escaping (`mark_frame`) and stays a real
 heap allocation. This mirrors the `ShareOwned` case (`Shared::wrap(own
 x)` frees the operand's buffer, so the operand must be heap too).

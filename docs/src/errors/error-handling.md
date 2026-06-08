@@ -215,11 +215,11 @@ fn copyFile(src : string, dst : string) : void throws IOException {
     defer output.close();
 
     let data : string = input.readAll();
-    output.write(data);
+    output.writeAll(data);
 }
 ```
 
-If `output.write(data)` throws an `IOException`, both `defer`s
+If `output.writeAll(data)` throws an `IOException`, both `defer`s
 still fire :
 1. `output.close()` (LIFO — last registered, first to run)
 2. `input.close()`

@@ -50,16 +50,19 @@ convention contract differs.
 **16-byte header** in front of every shared object:
 
 ```text
-[ AtomicU64 strong | u64 size ] [  user payload, 16-B aligned  ]
-                                ^
-                                you receive this pointer
+[ AtomicU32 strong | AtomicU32 weak | u64 size ] [ user payload, 16-B aligned ]
+                                                 ^
+                                                 you receive this pointer
 ```
 
-That header is real memory. It's atomically incremented every
-time a new owner takes a reference and decremented every time
-one drops out of scope. When the count hits zero, the runtime
-runs the destructor (if the class declared one) and frees the
-allocation.
+That header is real memory. The **strong** count is atomically
+incremented every time a new owner takes a reference and decremented
+every time one drops out of scope; when it hits zero the runtime runs
+the destructor (if the class declared one) and drops the payload. The
+**weak** count follows the `std::sync::Arc` / `Weak` model: the strong
+references collectively hold one implicit weak, so the backing block
+itself is freed only once the weak count reaches zero — which, with no
+`Weak<T>` alive, happens at the same moment as the last strong drop.
 
 Because `Shared<T>` has a representation that's distinct from
 plain `T`, it's spelled as a real type — capital `S`, generic
@@ -252,20 +255,19 @@ Both transitions preserve the object's identity bit-for-bit — no
 constructor re-runs, no fields are reinitialised. They are
 metadata moves, not deep copies.
 
-> **Status.** Both transitions are recognised at the call site
-> and type-check, but code emission for them is not yet wired —
-> calling them compiles through type-checking and then surfaces
-> an "unsupported feature" error. See
-> [Refcount and transitions](./refcount-and-transitions.md)
-> for the planned shape.
+Both transitions lower end-to-end — the recovery's scope-exit
+cleanup frees the recovered `own T` exactly once, with no
+double-free. See [Refcount and transitions](./refcount-and-transitions.md)
+for the header copy and atomic ordering.
 
 ---
 
 ## Current limitations
 
-`Shared<T>` is a young feature in Axle. The everyday lifecycle
-patterns work; the limitation that remains is cyclic graphs,
-which strong refcounting cannot break on its own.
+The everyday lifecycle patterns work. The one thing strong
+refcounting cannot do on its own is reclaim a cyclic graph —
+`Weak<T>` is the tool for that, and the user picks which edge to
+weaken (the compiler does not detect cycles automatically).
 
 ### ✅ Works: single-binding lifecycle
 
@@ -323,10 +325,10 @@ last drop frees the object. Aliasing within a scope, passing the
 handle as a parameter, and rebinding in a loop all keep the count
 balanced.
 
-### ❌ Not yet wired: cycles
+### ⚠️ Pure-strong cycles leak
 
 ```axle
-// Memory leak today (and inherent to non-cycle-aware refcount):
+// Leaks: a strong cycle never reaches strong-count 0.
 class Node {
     next : Shared<Node> | null,
     constructor() { this.next = null; }
@@ -342,12 +344,42 @@ fn main() : i32 {
 }
 ```
 
-Strong refcounting doesn't break cycles. Two `Shared<T>` values
-that reference each other will never reach refcount 0 and will
-leak their backing storage. Weak references aren't wired today;
-the user is responsible for structuring graphs to avoid purely-
-strong cycles (typically by breaking the back edge with a
-nullable indirection that the parent explicitly clears).
+Strong refcounting doesn't break cycles: two `Shared<T>` values
+that reference each other never reach strong-count 0 and leak
+their backing storage.
+
+### ✅ Breaking cycles with `Weak<T>`
+
+A `Weak<T>` is a non-owning reference: it does **not** keep the
+payload alive. Make the back edge weak with `.downgrade()`, and the
+block is reclaimed when the strong owners drop. Recover a usable
+handle with `.upgrade()`, which returns `Shared<T> | null` — `null`
+once the payload is gone:
+
+```axle
+class Node {
+    next : Shared<Node> | null,
+    parent : Weak<Node> | null,        // back edge is weak — no cycle
+    constructor() { this.next = null; this.parent = null; }
+}
+
+fn main() : i32 {
+    let a = new shared Node();
+    let b = new shared Node();
+    a.next = b;                        // strong, forward
+    b.parent = a.downgrade();          // weak, back — breaks the cycle
+
+    let p : Shared<Node> | null = b.parent.upgrade();
+    if (p != null) { use(p); }         // a still alive → non-null
+
+    return 0;
+}                                       // a and b both reclaimed
+```
+
+The weak count keeps only the 16-byte block alive (so an upgrade
+can safely observe "gone"), never the payload. The compiler does
+not detect cycles, so choosing which edge to weaken is the user's
+call.
 
 ---
 
@@ -388,7 +420,7 @@ default escape analysis is faster and just as correct.
 - [Multithreading](../concurrency/multithreading.md) — the
   primary user of `Shared<T>` across thread boundaries.
 - [Refcount and transitions](./refcount-and-transitions.md)
-  — the 16-byte header, atomic ordering, and the planned
+  — the 16-byte header, atomic ordering, and the
   `Shared.wrap` / `try_unwrap` lowering.
 - [Concept index](../language/concept-index.md) — every shared-memory
   concept cross-linked.

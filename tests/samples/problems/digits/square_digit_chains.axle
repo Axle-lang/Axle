@@ -1,0 +1,44 @@
+// Project Euler Problem 92
+// How many starting numbers below ten million arrive at 89 under the
+// "sum of the squares of the digits" iteration (the only other fixed
+// point is 1).
+
+fn square_digit_sum(n : i32) : i32 {
+    let s : i32 = 0;
+    let y : i32 = n;
+    while (y > 0) {
+        let d : i32 = y % 10;
+        s = s + d * d;
+        y = y / 10;
+    }
+    return s;
+}
+
+fn ends_at_89(n : i32) : boolean {
+    let x : i32 = n;
+    while (x != 1 && x != 89) {
+        x = square_digit_sum(x);
+    }
+    return x == 89;
+}
+
+fn main() : void {
+    // Any number below 10^7 collapses after one step to at most
+    // 9^2 * 7 = 567, so memoise the terminal for every such value.
+    let reaches89 : boolean[568] = boolean[568];
+    let s : i32 = 1;
+    while (s < 568) {
+        reaches89[s] = ends_at_89(s);
+        s = s + 1;
+    }
+
+    let count : i32 = 0;
+    let n : i32 = 1;
+    while (n < 10000000) {
+        if (reaches89[square_digit_sum(n)]) {
+            count = count + 1;
+        }
+        n = n + 1;
+    }
+    Console.println(count);
+}

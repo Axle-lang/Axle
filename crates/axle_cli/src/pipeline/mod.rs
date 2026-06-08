@@ -52,6 +52,13 @@ pub struct PipelineOptions {
     /// before populating this; an unknown triple is rejected at the
     /// CLI layer rather than reaching codegen.
     pub target: Option<TargetSpec>,
+    /// External libraries to link beyond the runtime/system set
+    /// (`--link-lib`, or the manifest `[link] libs`). Decorated per
+    /// platform at link time.
+    pub link_libs: Vec<String>,
+    /// Directories searched for those libraries (`--lib-path`, or the
+    /// manifest `[link] paths`).
+    pub lib_paths: Vec<String>,
 }
 
 /// Deserialize the embedded `stdlib_meta.bin` once per process,
@@ -185,6 +192,12 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
         .with_extra_bitcode(axle_runtime::RUNTIME_BITCODE);
     if let Some(target) = opts.target.clone() {
         compiler = compiler.with_target(target);
+    }
+    for lib in &opts.link_libs {
+        compiler = compiler.with_link_lib(lib.clone());
+    }
+    for dir in &opts.lib_paths {
+        compiler = compiler.with_lib_path(dir.clone());
     }
     compiler
 }

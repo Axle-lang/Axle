@@ -1,0 +1,58 @@
+// color — paint tiles and sprites as two-character coloured cells.
+//
+// Cells carry texture, not flat colour: a ground surface is grass over
+// soil (an upper-half block, green on brown), dirt below is speckled,
+// pipes are ridged, bricks show mortar. The hero (2×3) and goombas
+// (2×2) are little coloured figures. 256-colour SGR; box-drawing glyphs
+// are one column wide.
+
+use crate::platform::term::esc;
+use crate::config::tEmpty;
+use crate::config::tGround;
+use crate::config::tBrick;
+use crate::config::tQuestion;
+use crate::config::tUsed;
+use crate::config::tPipe;
+use crate::config::tCoin;
+use crate::config::tFlag;
+
+const sky : string = "  ";
+fn grass() : string { return esc + "[38;5;46;48;5;94m\u{2580}\u{2580}" + esc + "[0m"; }
+fn dirt() : string { return esc + "[38;5;58;48;5;94m\u{2592}\u{2592}" + esc + "[0m"; }
+fn brick() : string { return esc + "[38;5;94;48;5;130m\u{2500}\u{2500}" + esc + "[0m"; }
+fn pipe() : string { return esc + "[38;5;46;48;5;28m\u{2551}\u{2551}" + esc + "[0m"; }
+fn qblock() : string { return esc + "[1;38;5;16;48;5;220m? " + esc + "[0m"; }
+fn used() : string { return esc + "[48;5;240m  " + esc + "[0m"; }
+fn coin() : string { return esc + "[1;38;5;226m()" + esc + "[0m"; }
+fn flag() : string { return esc + "[38;5;46m\u{2551} " + esc + "[0m"; }
+
+/** The painted cell for tile `code`, given the tile `above` it (for a
+ *  grass-vs-soil surface). */
+fn tile(code : i32, above : i32) : string {
+    if (code == tEmpty) { return sky; }
+    if (code == tGround) {
+        if (above == tGround) { return dirt(); }
+        return grass();
+    }
+    if (code == tPipe) { return pipe(); }
+    if (code == tBrick) { return brick(); }
+    if (code == tQuestion) { return qblock(); }
+    if (code == tUsed) { return used(); }
+    if (code == tCoin) { return coin(); }
+    if (code == tFlag) { return flag(); }
+    return sky;
+}
+
+/** A cell of the 2×3 hero (red cap, skin face, blue overalls). */
+fn playerCell(dx : i32, dy : i32) : string {
+    if (dy == 0) { return esc + "[48;5;196m  " + esc + "[0m"; }
+    if (dy == 1) { return esc + "[48;5;223m  " + esc + "[0m"; }
+    return esc + "[48;5;21m  " + esc + "[0m";
+}
+
+/** A cell of the 2×2 goomba (brown head with eyes, dark feet). */
+fn goombaCell(local : i32) : string {
+    if (local == 0) { return esc + "[38;5;231;48;5;130mo " + esc + "[0m"; }
+    if (local == 1) { return esc + "[38;5;231;48;5;130m o" + esc + "[0m"; }
+    return esc + "[48;5;58m  " + esc + "[0m";
+}

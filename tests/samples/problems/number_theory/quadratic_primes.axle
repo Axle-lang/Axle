@@ -1,0 +1,46 @@
+// Project Euler Problem 27
+// Quadratic n^2 + a*n + b with |a| < 1000, |b| <= 1000 that produces
+// the most primes for consecutive n starting at 0. Print the product
+// a*b of the best coefficients.
+
+fn is_prime(n : i32) : boolean {
+    if (n < 2) {
+        return false;
+    }
+    if (n < 4) {
+        return true;
+    }
+    if (n % 2 == 0) {
+        return false;
+    }
+    let i : i32 = 3;
+    while (i * i <= n) {
+        if (n % i == 0) {
+            return false;
+        }
+        i = i + 2;
+    }
+    return true;
+}
+
+fn main() : void {
+    let best_count : i32 = 0;
+    let best_product : i32 = 0;
+    let a : i32 = -999;
+    while (a < 1000) {
+        let b : i32 = -1000;
+        while (b <= 1000) {
+            let n : i32 = 0;
+            while (is_prime(n * n + a * n + b)) {
+                n = n + 1;
+            }
+            if (n > best_count) {
+                best_count = n;
+                best_product = a * b;
+            }
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+    Console.println(best_product);
+}

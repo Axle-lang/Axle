@@ -1,0 +1,58 @@
+// game — the rules: advance the snake, eat, grow, detect the end.
+
+use crate::model::snake::Snake;
+use crate::model::point::Point;
+use crate::model::food::placeFood;
+use crate::config::boardWidth;
+use crate::config::boardHeight;
+
+class Game {
+    snake : Snake,
+    food : Point,
+    score : i32,
+    over : boolean,
+
+    /** A fresh game: snake centred, first food placed, score zero. */
+    constructor() {
+        this.snake = new Snake(boardWidth / 2, boardHeight / 2);
+        this.food = new Point(0, 0);
+        placeFood(this.snake, this.food);
+        this.score = 0;
+        this.over = false;
+    }
+
+    /** Apply a turn request for the next tick. */
+    fn setDirection(code : i32) : void {
+        this.snake.setDirection(code);
+    }
+
+    /**
+     * Advance the world by one step: walls and self-collision end the
+     * game; landing on food grows the snake, scores a point, and
+     * respawns the food.
+     */
+    fn tick() : void {
+        if (this.over) {
+            return;
+        }
+        let nx : i32 = this.snake.nextHeadX();
+        let ny : i32 = this.snake.nextHeadY();
+
+        if (nx < 0 || nx >= boardWidth || ny < 0 || ny >= boardHeight) {
+            this.over = true;
+            return;
+        }
+
+        let grow : boolean = this.food.at(nx, ny);
+        if (this.snake.willHitSelf(nx, ny, grow)) {
+            this.over = true;
+            return;
+        }
+
+        this.snake.advance(grow);
+        if (grow) {
+            this.score = this.score + 1;
+            placeFood(this.snake, this.food);
+        }
+    }
+}

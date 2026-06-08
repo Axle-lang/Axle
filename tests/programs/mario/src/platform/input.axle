@@ -1,0 +1,36 @@
+// input — translate a waiting keystroke into a game action.
+//
+// Returns a `config` action code, or `actNone` when nothing is
+// waiting (never blocks). Arrow keys arrive on Windows as a two-byte
+// sequence: a `0` / `224` prefix followed by a scan code.
+
+use crate::platform::term::keyWaiting;
+use crate::platform::term::readKeyRaw;
+use crate::config::actNone;
+use crate::config::actLeft;
+use crate::config::actRight;
+use crate::config::actJump;
+use crate::config::actQuit;
+
+/** The pending action, or `actNone`. Never blocks. */
+fn pollAction() : i32 {
+    if (keyWaiting() == 0) {
+        return actNone;
+    }
+    let k : i32 = readKeyRaw();
+
+    if (k == 0 || k == 224) {
+        let code : i32 = readKeyRaw();
+        if (code == 75) { return actLeft; }
+        if (code == 77) { return actRight; }
+        if (code == 72) { return actJump; }
+        return actNone;
+    }
+
+    if (k == 97 || k == 65) { return actLeft; }     // a / A
+    if (k == 100 || k == 68) { return actRight; }    // d / D
+    if (k == 119 || k == 87) { return actJump; }     // w / W
+    if (k == 32) { return actJump; }                 // space
+    if (k == 113 || k == 81) { return actQuit; }     // q / Q
+    return actNone;
+}

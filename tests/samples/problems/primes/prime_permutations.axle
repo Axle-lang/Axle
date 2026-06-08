@@ -1,0 +1,61 @@
+// Project Euler Problem 49
+// The 4-digit primes 2969, 6299, 9629 are permutations of one another
+// and form an arithmetic sequence. Concatenated they give the answer
+// (the 1487, 4817, 8147 sequence is the other, excluded) example.
+
+// A digit-multiset signature: base-5 packing of each digit's count
+// (counts never exceed 4 for a 4-digit number).
+fn digit_key(n : i32) : i32 {
+    let cnt : i32[10] = i32[10];
+    let y : i32 = n;
+    while (y > 0) {
+        let d : i32 = y % 10;
+        cnt[d] = cnt[d] + 1;
+        y = y / 10;
+    }
+    let key : i32 = 0;
+    let d : i32 = 0;
+    while (d < 10) {
+        key = key * 5 + cnt[d];
+        d = d + 1;
+    }
+    return key;
+}
+
+fn main() : void {
+    let composite : boolean[10000] = boolean[10000];
+    let i : i32 = 2;
+    while (i * i < 10000) {
+        if (!composite[i]) {
+            let j : i32 = i * i;
+            while (j < 10000) {
+                composite[j] = true;
+                j = j + i;
+            }
+        }
+        i = i + 1;
+    }
+
+    let a : i32 = 1000;
+    while (a < 10000) {
+        if (!composite[a]) {
+            let b : i32 = a + 1;
+            while (b < 10000) {
+                if (!composite[b]) {
+                    let c : i32 = 2 * b - a;
+                    if (c < 10000 && !composite[c]
+                        && digit_key(a) == digit_key(b)
+                        && digit_key(a) == digit_key(c)
+                        && a != 1487) {
+                        let concat : i64 = a;
+                        concat = concat * 100000000 + b * 10000 + c;
+                        Console.println(concat);
+                        return;
+                    }
+                }
+                b = b + 1;
+            }
+        }
+        a = a + 1;
+    }
+}

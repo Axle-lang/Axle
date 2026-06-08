@@ -4,38 +4,42 @@
 actually allocated, how the atomics are ordered, and how the
 explicit `Shared.wrap` / `Shared.try_unwrap` transitions lower.
 
-> **Status.** The two transitions are recognised at the call site
-> today, but the code-emission step (the `memcpy` + atomic
-> ordering dance described below) is the open follow-up. User
-> code that calls them compiles through type-checking and then
-> surfaces an "unsupported feature" error at emit time.
+Both transitions lower end-to-end: `Shared.wrap` emits the
+shared allocation and copies the owned payload in; `Shared.try_unwrap`
+emits the speculative atomic decrement and the unique-branch recovery
+(`shared_wrap_try_unwrap.axle` and `try_unwrap_loop_no_double_free.axle`
+in the sample suite exercise the path).
 
 ## Header layout
 
 Every `Shared<T>` allocation is a single contiguous block :
 
 ```
-┌───────────────────────────────┬──────────────────────────────┐
-│  16-byte refcount header      │  payload : T                 │
-│  ┌─────────────┬────────────┐ │                              │
-│  │ AtomicU64   │ u64        │ │                              │
-│  │ strong cnt  │ payload sz │ │                              │
-│  └─────────────┴────────────┘ │                              │
-└───────────────────────────────┴──────────────────────────────┘
+┌──────────────────────────────────────────┬─────────────────────┐
+│  16-byte refcount header                  │  payload : T        │
+│  ┌───────────┬───────────┬──────────────┐ │                     │
+│  │ AtomicU32 │ AtomicU32 │ u64          │ │                     │
+│  │ strong    │ weak      │ payload size │ │                     │
+│  └───────────┴───────────┴──────────────┘ │                     │
+└──────────────────────────────────────────┴─────────────────────┘
 ^ the shared allocator returns this address
-                                ^ the compiler steps past the
-                                  header to reach the payload
+                                             ^ the compiler steps past
+                                               the header to the payload
 ```
 
 The `payload size` slot lets the matching `free` reconstruct the
 exact `Layout` Rust's `dealloc` needs — no size threading
-required from the call site.
+required from the call site. The `weak` count drives the
+`std::sync::Arc` / `Weak` lifecycle: the strong references hold one
+implicit weak (so it starts at 1), the payload is dropped at
+strong 0, and the block is freed at weak 0.
 
 ## Atomic ordering
 
-The refcount is a single `AtomicU64`. Every operation uses an
-explicit ordering — never `SeqCst`, never `Relaxed` for the
-counter itself.
+The strong and weak counts are each an `AtomicU32` (four billion
+references is unreachable before OOM, so carrying both still fits the
+16-byte header). Every operation uses an explicit ordering — never
+`SeqCst`, never `Relaxed` for the counter itself.
 
 | Op | Order | Why |
 |---|---|---|

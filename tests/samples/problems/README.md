@@ -21,16 +21,25 @@ tests/samples/problems/
 ├── solutions.txt          ← `<rel_path_no_ext> = <expected_stdout>`
 ├── arithmetic/            ← factorial, gcd, lcm, integer pow, P12
 ├── collatz/               ← P14
-├── combinatorics/         ← P15 (28C14), P28, P29
-├── digits/                ← P4, P30, P34, P36, P52
-├── fibonacci/             ← P2, custom Fib index
-├── number_theory/         ← P1, P5, P6, P9, P21
-├── primes/                ← P3, P7, P10, P35, P37
-└── search/                ← perfect / abundant / coins (P31 lite) / Armstrong
+├── combinatorics/         ← P15, P24, P28, P29, P39, P48, P53, P71, P76, P97
+├── digits/                ← P4, P16, P17, P20, P30, P32, P33, P34, P36, P38,
+│                            P40, P52, P56, P57, P63, P92
+├── fibonacci/             ← P2, P25, custom Fib index
+├── number_theory/         ← P1, P5, P6, P9, P21, P23, P27, P44, P45, P46, P55,
+│                            P69
+├── primes/                ← P3, P7, P10, P35, P37, P41, P47, P49, P50, P58,
+│                            P77, P87
+└── search/                ← perfect / abundant / coins (P31 + lite) / Armstrong
 ```
 
-Thirty `.axle` files in total. Project Euler IDs (`P1`, `P30`, …) are
+Sixty-five `.axle` files in total. Project Euler IDs (`P1`, `P30`, …) are
 called out in each file's header comment when applicable.
+
+Bigger answers that overflow native integers are computed with a
+little-endian decimal big-integer held in an `i32` digit array, inlined
+per problem (`P16`, `P20`, `P25`, `P55`, `P56`, `P57`, `P63`) — array
+parameters don't cross function boundaries yet, so the digit loops live
+in `main`.
 
 ## Running
 
@@ -98,8 +107,8 @@ abundant in `[1, 999]` used to be miscounted, not a bulk regression.
 
 ## Pass-floor regression guard
 
-`crates/axle_cli/tests/euler.rs` enforces `PASS_FLOOR = 31`. The test
-panics if fewer than 31 problems pass — protecting today's full-green
+`crates/axle_cli/tests/euler.rs` enforces `PASS_FLOOR = 65`. The test
+panics if fewer than 65 problems pass — protecting today's full-green
 coverage. Bump `PASS_FLOOR` whenever a new problem lands so the
 regression net stays tight. Set `AXLE_PROBLEMS_STRICT=1` for the
 identical strict check against the entire suite.

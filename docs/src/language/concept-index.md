@@ -110,6 +110,7 @@ section covers it.
 | `E0520`–`E0522` | *(reserved, not emitted)* `Shared.wrap` / `Shared.try_unwrap` transitions | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0526` | *(reserved, not emitted)* dynamic-array alias origin | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0700`–`E0705` | Unimplemented features (lambda, async, try-with-resources, unset, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0714`–`E0718` | SIMD method dispatch | [SIMD → Errors](../vectorisation/simd.md#errors-you-might-see) |
 

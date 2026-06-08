@@ -1,0 +1,57 @@
+// Project Euler Problem 25
+// Index of the first Fibonacci term to reach 1000 digits. Terms are
+// little-endian decimal big-integers; F(1) = F(2) = 1.
+
+fn main() : void {
+    let a : i32[1100] = i32[1100];   // F(index-1)
+    let b : i32[1100] = i32[1100];   // F(index)
+    let c : i32[1100] = i32[1100];   // scratch for the sum
+    a[0] = 1;
+    let la : i32 = 1;
+    b[0] = 1;
+    let lb : i32 = 1;
+    let index : i32 = 2;
+
+    while (lb < 1000) {
+        // c = a + b
+        let lc : i32 = la;
+        if (lb > lc) {
+            lc = lb;
+        }
+        let carry : i32 = 0;
+        let j : i32 = 0;
+        while (j < lc) {
+            let av : i32 = 0;
+            if (j < la) {
+                av = a[j];
+            }
+            let bv : i32 = 0;
+            if (j < lb) {
+                bv = b[j];
+            }
+            let v : i32 = av + bv + carry;
+            c[j] = v % 10;
+            carry = v / 10;
+            j = j + 1;
+        }
+        if (carry > 0) {
+            c[lc] = carry;
+            lc = lc + 1;
+        }
+        // a = b, b = c
+        let t : i32 = 0;
+        while (t < lb) {
+            a[t] = b[t];
+            t = t + 1;
+        }
+        la = lb;
+        t = 0;
+        while (t < lc) {
+            b[t] = c[t];
+            t = t + 1;
+        }
+        lb = lc;
+        index = index + 1;
+    }
+    Console.println(index);
+}

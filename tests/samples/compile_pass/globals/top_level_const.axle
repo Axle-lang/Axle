@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 42
+// Top-level constants of every scalar kind (annotated, inferred, and
+// negated), read from within a function. The exit code is computed from
+// the integer constants; the others are printed to exercise their
+// materialisation.
+
+const A : i32 = 40;
+const B : i32 = 2;
+const NEG : i32 = -7;
+const RATE : f64 = 3.5;
+const FLAG : boolean = true;
+const TAG : string = "axle";
+const INFERRED = 100;
+
+fn main() : i32 {
+    Console.println(RATE);
+    Console.println(TAG);
+    Console.println(NEG);
+    Console.println(INFERRED);
+    if (!FLAG) { return 1; }
+    return A + B;
+}

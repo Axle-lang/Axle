@@ -1,0 +1,67 @@
+// render — draw the HUD and the camera's slice of the world.
+//
+// Each world cell is two characters wide. The hero (2×3) and goombas
+// (2×2) are drawn cell-by-cell from their sprites; everything else is a
+// tile. The frame is built into one string and printed from the
+// cursor-home position, so constant-size overdraw replaces the previous
+// frame without a clear (no flicker).
+
+use crate::world::world::World;
+use crate::config::viewWidth;
+use crate::config::viewHeight;
+use crate::config::fp;
+use crate::config::playerW;
+use crate::config::playerH;
+use crate::gfx::color::tile;
+use crate::gfx::color::playerCell;
+use crate::gfx::color::goombaCell;
+use crate::platform::term::cursorHome;
+use std::text::StringBuilder;
+
+/** Render `world` to the terminal. */
+fn render(world : World) : void {
+    let vw : i32 = viewWidth;
+    let vh : i32 = viewHeight;
+    let cam : i32 = world.camX;
+    let pcx : i32 = world.player.x / fp;
+    let pcy : i32 = world.player.y / fp;
+
+    let sb : StringBuilder = new StringBuilder();
+    sb.append("  SCORE ");
+    sb.appendI32(world.score);
+    sb.append("   COINS ");
+    sb.appendI32(world.coins);
+    sb.append("   LIVES ");
+    sb.appendI32(world.lives);
+    sb.append("\n");
+
+    let sy : i32 = 0;
+    while (sy < vh) {
+        let sx : i32 = 0;
+        while (sx < vw) {
+            let wx : i32 = cam + sx;
+            let wy : i32 = sy;
+            let dx : i32 = wx - pcx;
+            let dy : i32 = wy - pcy;
+            let onPlayer : boolean = world.player.alive
+                && dx >= 0 && dx < playerW && dy >= 0 && dy < playerH;
+            if (onPlayer) {
+                sb.append(playerCell(dx, dy));
+            } else {
+                let local : i32 = world.enemyLocalAt(wx, wy);
+                if (local >= 0) {
+                    sb.append(goombaCell(local));
+                } else {
+                    sb.append(tile(world.level.at(wx, wy), world.level.at(wx, wy - 1)));
+                }
+            }
+            sx = sx + 1;
+        }
+        sb.append("\n");
+        sy = sy + 1;
+    }
+
+    cursorHome();
+    Console.print(sb.toString());
+    Console.flush();
+}

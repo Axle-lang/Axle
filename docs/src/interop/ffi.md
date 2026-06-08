@@ -93,11 +93,11 @@ fn norm(xs : ptr<f64>, n : i64) : f64 {
 }
 ```
 
-> **Status.** The `unsafe { }` block currently lowers to a plain
-> block; rejecting raw derefs *outside* `unsafe` is planned but
-> not yet enforced. Use the block as the documented convention —
-> it will start rejecting wrong-context derefs in a later release
-> without changing your code.
+> **Enforcement.** Raw-pointer operations — dereferencing a `ptr<T>`
+> and `i64 ↔ ptr<T>` casts — are rejected outside an `unsafe { }`
+> block with **E0707** at semantic-analysis time. The block itself
+> lowers to an ordinary block at codegen; it carries no runtime cost,
+> it only marks the unchecked region the gate allows.
 
 ## `static fn` — namespace-style class members
 

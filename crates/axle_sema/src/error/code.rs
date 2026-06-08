@@ -156,6 +156,10 @@ pub enum ErrorCode {
     /// `SIMD_FMA_INTEGER_VECTOR` `internal_err` to a sema-time
     /// diagnostic.)
     E0718,
+    /// A top-level global (`const` / `let`) lacks a constant initializer,
+    /// or its initializer is not a constant expression. Top-level
+    /// constants must be initialised by a literal (optionally negated).
+    E0720,
 }
 
 impl fmt::Display for ErrorCode {

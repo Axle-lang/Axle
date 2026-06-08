@@ -15,6 +15,7 @@
 //!     the `slot::{LocalSlot, ParamSlot}` carriers and the
 //!     per-block load cache.
 
+pub mod globals;
 pub mod literals;
 pub mod locals;
 pub mod string_literal;

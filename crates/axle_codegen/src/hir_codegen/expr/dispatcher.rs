@@ -7,7 +7,7 @@
 
 use super::leaves;
 use super::ProgramCodegen;
-use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::transitions;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 use inkwell::values::BasicValueEnum;
@@ -29,22 +29,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         HirExprKind::Local(id) => leaves::locals::load_local(cg, id.0, &expr.ty),
         HirExprKind::Param(id) => leaves::locals::load_param(cg, id.0, &expr.ty),
-        // Top-level `let`/`const` globals are well-formed at sema
-        // (used by escape / ownership analyses) but module-level
-        // LLVM global emission is still queued. Surface as
-        // `Unsupported` with the referenced symbol name so the
-        // user gets a pointed message. Sema's
-        // `checks::unsupported_features` deliberately does NOT
-        // reject this shape.
-        HirExprKind::Global(id) => {
-            let name = cg
-                .hir
-                .globals
-                .get(id.0 as usize)
-                .map(|g| g.name.clone())
-                .unwrap_or_else(|| crate::labels::ll_unknown_global_label(id.0));
-            Err(unsupported(msg::top_level_global_unsupported(&name)))
-        }
+        // Top-level `let`/`const` globals are compile-time constants;
+        // sema stamped the value on the `HirGlobal`, so the read
+        // materialises that constant inline (no module storage).
+        HirExprKind::Global(id) => leaves::globals::load_global(cg, id.0),
 
         HirExprKind::ArithBinary(b) => super::ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty),
         HirExprKind::CmpBinary(b) => super::ops::cmp(cg, b.op, &b.lhs, &b.rhs, &b.unified_ty),

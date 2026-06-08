@@ -1,0 +1,55 @@
+// snake — a terminal Snake game in Axle.
+//
+// Architecture (one concern per local module, imported below):
+//   config  board size, speed, direction codes
+//   term    sleep + raw key polling (FFI) + ANSI screen control
+//   point   a mutable grid coordinate
+//   snake   the snake body and its movement
+//   food    random food placement
+//   game    the rules (eat / grow / collide / end)
+//   render  draw a frame
+//   input   decode a keystroke into a direction
+//
+// Build & play:  axle build tests/programs/snake/main.axle -o snake.exe
+//                ./snake.exe
+
+use crate::model::game::Game;
+use crate::gfx::render::render;
+use crate::platform::input::pollDirection;
+use crate::platform::term::clearScreen;
+use crate::platform::term::hideCursor;
+use crate::platform::term::showCursor;
+use crate::platform::term::sleepMillis;
+use crate::config::tickMillis;
+use crate::config::dirNone;
+
+fn main() : void {
+    clearScreen();
+    hideCursor();
+
+    let game : Game = new Game();
+    let running : boolean = true;
+
+    while (running) {
+        render(game);
+        sleepMillis(tickMillis);
+
+        let dir : i32 = pollDirection();
+        if (dir == -1) {
+            running = false;
+        } else {
+            if (dir != dirNone) {
+                game.setDirection(dir);
+            }
+            game.tick();
+            if (game.over) {
+                render(game);
+                running = false;
+            }
+        }
+    }
+
+    showCursor();
+    Console.println("");
+    Console.println("Game over — final score: " + game.score);
+}

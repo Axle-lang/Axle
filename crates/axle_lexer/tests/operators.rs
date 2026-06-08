@@ -26,6 +26,11 @@ fn test_assignment_operators() {
     assert_lex("*=", Token::StarAssign);
     assert_lex("/=", Token::SlashAssign);
     assert_lex("%=", Token::PercentAssign);
+    assert_lex("&=", Token::AmpAssign);
+    assert_lex("|=", Token::PipeAssign);
+    assert_lex("^=", Token::CaretAssign);
+    assert_lex("<<=", Token::ShlAssign);
+    assert_lex(">>=", Token::ShrAssign);
 }
 
 #[test]

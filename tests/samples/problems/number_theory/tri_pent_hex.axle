@@ -1,0 +1,42 @@
+// Project Euler Problem 45
+// The next number after 40755 that is simultaneously triangular,
+// pentagonal and hexagonal. Every hexagonal number is triangular, so
+// it suffices to walk the hexagonals and test for pentagonality.
+
+fn isqrt(n : i64) : i64 {
+    if (n < 2) {
+        return n;
+    }
+    let x : i64 = n;
+    let y : i64 = (x + 1) / 2;
+    while (y < x) {
+        x = y;
+        y = (x + n / x) / 2;
+    }
+    return x;
+}
+
+fn is_pentagonal(x : i64) : boolean {
+    if (x <= 0) {
+        return false;
+    }
+    let t : i64 = 24 * x + 1;
+    let s : i64 = isqrt(t);
+    if (s * s != t) {
+        return false;
+    }
+    return (s + 1) % 6 == 0;
+}
+
+fn main() : void {
+    // H(143) = 40755; start the search at the next hexagonal.
+    let n : i64 = 144;
+    while (true) {
+        let h : i64 = n * (2 * n - 1);
+        if (is_pentagonal(h)) {
+            Console.println(h);
+            return;
+        }
+        n = n + 1;
+    }
+}

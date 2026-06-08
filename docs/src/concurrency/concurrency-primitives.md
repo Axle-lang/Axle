@@ -39,7 +39,7 @@ fn main() : i32 {
 
 `AtomicI32` exposes :
 - `get()` / `set(v)` — atomic load / store
-- `increment()` / `decrement()` — `fetch_add(±1)`, returns old value
+- `increment()` / `decrement()` — `fetch_add(±1)`, returns the new value
 - `addAndGet(d)` — returns new value after adding `d`
 
 Cross-thread example :
@@ -72,6 +72,10 @@ let bytes : AtomicI64 = new AtomicI64(0);
 bytes.addAndGet(4096);
 let total : i64 = bytes.get();
 ```
+
+Its single-step helpers are `incrementAndGet()` / `decrementAndGet()`
+(returning the new value) — `AtomicI64` does not use `AtomicI32`'s
+`increment()` / `decrement()` spelling.
 
 ### `AtomicBoolean` — flag with CAS
 
@@ -347,7 +351,7 @@ class HelloTask implements Runnable {
 }
 
 fn main() : i32 throws UnsupportedOperationException, InterruptedException {
-    let pool : ThreadPoolExecutor = new ThreadPoolExecutor(4);
+    let pool : ThreadPoolExecutor = new ThreadPoolExecutor(4, 8);  // core, max
 
     let i : i32 = 0;
     while (i < 20) {

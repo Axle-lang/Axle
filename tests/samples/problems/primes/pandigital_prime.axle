@@ -1,0 +1,47 @@
+// Project Euler Problem 41
+// Largest n-digit prime that is 1-to-n pandigital. The answer is a
+// 7-digit number (8- and 9-digit pandigitals are all divisible by 3).
+
+fn is_prime(n : i32) : boolean {
+    if (n < 2) {
+        return false;
+    }
+    if (n % 2 == 0) {
+        return n == 2;
+    }
+    let i : i32 = 3;
+    while (i * i <= n) {
+        if (n % i == 0) {
+            return false;
+        }
+        i = i + 2;
+    }
+    return true;
+}
+
+// True iff `n` uses each of the digits 1..7 exactly once.
+fn is_pandigital_1to7(n : i32) : boolean {
+    let seen : i32[8] = i32[8];
+    let count : i32 = 0;
+    while (n > 0) {
+        let d : i32 = n % 10;
+        if (d == 0 || d > 7 || seen[d] == 1) {
+            return false;
+        }
+        seen[d] = 1;
+        count = count + 1;
+        n = n / 10;
+    }
+    return count == 7;
+}
+
+fn main() : void {
+    let candidate : i32 = 7654321;
+    while (candidate >= 1234567) {
+        if (is_pandigital_1to7(candidate) && is_prime(candidate)) {
+            Console.println(candidate);
+            return;
+        }
+        candidate = candidate - 1;
+    }
+}

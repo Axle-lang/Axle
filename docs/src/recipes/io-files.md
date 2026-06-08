@@ -160,10 +160,13 @@ each consumes tokens (whitespace-separated) and throws
 ## Append-only logging
 
 ```axle
+use std::io::FileOutputStream;
+use std::io::PrintWriter;
+
 fn appendLog(path : string, message : string) : void throws IOException {
-    let output : FileOutputStream = new FileOutputStream(path, true);
-    defer output.close();
-    output.write(message + "\n");
+    let writer : PrintWriter = new PrintWriter(new FileOutputStream(path, true));
+    defer writer.close();
+    writer.println(message);                 // appends message + a newline
 }
 ```
 
@@ -175,25 +178,28 @@ atomic append up to `PIPE_BUF` bytes).
 
 ```axle
 use std::io::FileInputStream;
+use std::io::FileOutputStream;
 
-fn copyChunked(src : string, dst : string) : void throws IOException {
+fn copyStream(src : string, dst : string) : void throws IOException {
     let input : FileInputStream = new FileInputStream(src);
     defer input.close();
 
     let output : FileOutputStream = new FileOutputStream(dst, false);
     defer output.close();
 
-    let chunkSize : i32 = 65536;
-    while (input.available() > 0) {
-        let chunk : string = input.readChunk(chunkSize);
-        output.write(chunk);
+    let b : i32 = input.read();          // next byte 0..255, or -1 at end
+    while (b >= 0) {
+        output.write(b);                 // writes the low 8 bits of b
+        b = input.read();
     }
 }
 ```
 
-`readChunk(n)` reads **up to** `n` bytes (returns less on near-EOF).
-`available()` returns the runtime's estimate of bytes ready ; it's
-advisory, not a guarantee.
+The byte streams are unbuffered and byte-oriented: `read()` returns the
+next byte (0..255) or -1 at end of stream, and `write(b)` emits the low
+8 bits of `b`. `available()` reports the bytes still remaining to EOF.
+For bulk text, wrap the stream in a `BufferedReader`, or reach for
+`File.readAll` / `File.writeAll`.
 
 ## In-memory streams
 
@@ -217,8 +223,9 @@ fn processInMemory(payload : string) : string throws IOException {
 }
 ```
 
-`ByteArrayInputStream(content)` exposes the same `readAll` /
-`readChunk` / `available` surface as the file stream.
+`ByteArrayInputStream(content)` is an in-memory read cursor: `read()`
+returns the next byte (`-1` at end), alongside `available()`, `reset()`,
+and `close()`.
 
 ## Console output — `PrintWriter`
 
@@ -238,7 +245,7 @@ fn report(out : PrintWriter) : void throws IOException {
 ```
 
 For plain stdout / stderr, `Console.print` / `Console.println`
-(in `std/io`) are the simpler choice.
+(auto-imported from the runtime, output-only) are the simpler choice.
 
 ## Whole-file copy
 

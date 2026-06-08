@@ -1,0 +1,63 @@
+// Project Euler Problem 38
+// Largest 1-to-9 pandigital that is the concatenated product of an
+// integer with (1, 2, ..., n) for some n > 1.
+
+fn ndigits(x : i32) : i32 {
+    let d : i32 = 0;
+    let y : i32 = x;
+    while (y > 0) {
+        d = d + 1;
+        y = y / 10;
+    }
+    return d;
+}
+
+fn pow10(n : i32) : i64 {
+    let r : i64 = 1;
+    let i : i32 = 0;
+    while (i < n) {
+        r = r * 10;
+        i = i + 1;
+    }
+    return r;
+}
+
+// True iff the i64 `x` uses each of the digits 1..9 exactly once.
+fn is_pandigital9(x : i64) : boolean {
+    let seen : i32[10] = i32[10];
+    let count : i32 = 0;
+    let y : i64 = x;
+    while (y > 0) {
+        let d : i32 = (y % 10) as i32;
+        if (d == 0 || seen[d] == 1) {
+            return false;
+        }
+        seen[d] = 1;
+        count = count + 1;
+        y = y / 10;
+    }
+    return count == 9;
+}
+
+fn main() : void {
+    let best : i64 = 0;
+    let i : i32 = 1;
+    while (i < 10000) {
+        let concat : i64 = 0;
+        let len : i32 = 0;
+        let k : i32 = 1;
+        while (len < 9) {
+            let term : i32 = i * k;
+            let td : i32 = ndigits(term);
+            concat = concat * pow10(td) + term;
+            len = len + td;
+            k = k + 1;
+        }
+        // n > 1 means at least two factors were used (k advanced past 2).
+        if (len == 9 && k > 2 && is_pandigital9(concat) && concat > best) {
+            best = concat;
+        }
+        i = i + 1;
+    }
+    Console.println(best);
+}

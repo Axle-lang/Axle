@@ -1,0 +1,119 @@
+// sdl — FFI bindings to SDL2 plus raw framebuffer / keyboard helpers.
+//
+// The game draws into a CPU ARGB framebuffer (a libc allocation
+// addressed as an `i64`) and uploads it to a streaming texture each
+// frame. SDL's API is handle/pointer/scalar based, so it binds directly.
+// Keyboard is read from `SDL_GetKeyboardState` (a scancode-indexed byte
+// array). Linked via the manifest: `[link] libs = ["SDL2"]`.
+
+@link_name("malloc") native fn cmalloc(n : i64) : ptr;
+@link_name("free")   native fn cfree(p : ptr) : void;
+
+@link_name("SDL_Init")             native fn SDL_Init(flags : i32) : i32;
+@link_name("SDL_Quit")             native fn SDL_Quit() : void;
+@link_name("SDL_CreateWindow")     native fn SDL_CreateWindow(title : string, x : i32, y : i32, w : i32, h : i32, flags : i32) : ptr;
+@link_name("SDL_DestroyWindow")    native fn SDL_DestroyWindow(win : ptr) : void;
+@link_name("SDL_CreateRenderer")   native fn SDL_CreateRenderer(win : ptr, index : i32, flags : i32) : ptr;
+@link_name("SDL_DestroyRenderer")  native fn SDL_DestroyRenderer(ren : ptr) : void;
+@link_name("SDL_CreateTexture")    native fn SDL_CreateTexture(ren : ptr, format : i32, access : i32, w : i32, h : i32) : ptr;
+@link_name("SDL_DestroyTexture")   native fn SDL_DestroyTexture(tex : ptr) : void;
+@link_name("SDL_UpdateTexture")    native fn SDL_UpdateTexture(tex : ptr, rect : ptr, pixels : ptr, pitch : i32) : i32;
+@link_name("SDL_RenderClear")      native fn SDL_RenderClear(ren : ptr) : i32;
+@link_name("SDL_RenderCopy")       native fn SDL_RenderCopy(ren : ptr, tex : ptr, src : ptr, dst : ptr) : i32;
+@link_name("SDL_RenderPresent")    native fn SDL_RenderPresent(ren : ptr) : void;
+@link_name("SDL_PollEvent")        native fn SDL_PollEvent(ev : ptr) : i32;
+@link_name("SDL_GetKeyboardState") native fn SDL_GetKeyboardState(numkeys : ptr) : ptr;
+@link_name("SDL_Delay")            native fn SDL_Delay(ms : i32) : void;
+
+const SDL_INIT_VIDEO : i32 = 32;
+const SDL_WINDOWPOS_CENTERED : i32 = 805240832;
+const SDL_WINDOW_SHOWN : i32 = 4;
+const SDL_RENDERER_ACCEL_VSYNC : i32 = 6;
+const SDL_PIXELFORMAT_ARGB8888 : i32 = 372645892;
+const SDL_TEXTUREACCESS_STREAMING : i32 = 1;
+const SDL_QUIT : i32 = 256;
+
+const SC_A : i32 = 4;
+const SC_D : i32 = 7;
+const SC_W : i32 = 26;
+const SC_SPACE : i32 = 44;
+const SC_ESC : i32 = 41;
+const SC_LEFT : i32 = 80;
+const SC_RIGHT : i32 = 79;
+const SC_UP : i32 = 82;
+
+fn nullPtr() : ptr {
+    unsafe {
+        let z : i64 = 0;
+        return z as ptr;
+    }
+}
+
+fn asPtr(addr : i64) : ptr {
+    unsafe { return addr as ptr; }
+}
+
+fn isNull(p : ptr) : boolean {
+    unsafe { return (p as i64) == 0; }
+}
+
+fn allocBytes(n : i64) : i64 {
+    unsafe { return cmalloc(n) as i64; }
+}
+
+fn keyboardBase() : i64 {
+    unsafe { return SDL_GetKeyboardState(nullPtr()) as i64; }
+}
+
+/** Write a 32-bit ARGB pixel at index `idx` of the buffer at `base`. */
+fn putPixel(base : i64, idx : i32, argb : i32) : void {
+    unsafe {
+        let slot : ptr<i32> = (base + (idx as i64) * 4) as ptr<i32>;
+        *slot = argb;
+    }
+}
+
+/** Read the 32-bit word at byte offset `off` of the buffer at `base`. */
+fn readI32(base : i64, off : i64) : i32 {
+    unsafe {
+        let slot : ptr<i32> = (base + off) as ptr<i32>;
+        return *slot;
+    }
+}
+
+/** Read the unsigned byte at `base + off` (keyboard-state lookup). */
+fn readU8(base : i64, off : i64) : i32 {
+    unsafe {
+        let slot : ptr<i8> = (base + off) as ptr<i8>;
+        return (*slot) as i32 & 0xFF;
+    }
+}
+
+/** Write the low byte of `v` at `base + off`. */
+fn writeU8(base : i64, off : i64, v : i32) : void {
+    unsafe {
+        let slot : ptr<i8> = (base + off) as ptr<i8>;
+        *slot = v as i8;
+    }
+}
+
+/** Store `v` at f64 index `idx` of the buffer at `base`. */
+fn setF64(base : i64, idx : i32, v : f64) : void {
+    unsafe {
+        let slot : ptr<f64> = (base + (idx as i64) * 8) as ptr<f64>;
+        *slot = v;
+    }
+}
+
+/** Load the f64 at index `idx` of the buffer at `base`. */
+fn getF64(base : i64, idx : i32) : f64 {
+    unsafe {
+        let slot : ptr<f64> = (base + (idx as i64) * 8) as ptr<f64>;
+        return *slot;
+    }
+}
+
+/** Pack RGB into an ARGB8888 pixel (alpha 0; texture drawn unblended). */
+fn rgb(r : i32, g : i32, b : i32) : i32 {
+    return (r & 0xFF) * 65536 + (g & 0xFF) * 256 + (b & 0xFF);
+}

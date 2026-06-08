@@ -1,0 +1,25 @@
+// food — place the next morsel on a random free cell.
+
+use crate::model::point::Point;
+use crate::model::snake::Snake;
+use crate::config::boardWidth;
+use crate::config::boardHeight;
+use std::numeric::random::nextRangeI32;
+
+/**
+ * Move `food` to a uniformly-random cell not currently covered by the
+ * snake. Mutating the existing `Point` (rather than returning a new
+ * one) keeps `Game` owning a single food object for its whole life.
+ */
+fn placeFood(snake : Snake, food : Point) : void {
+    let w : i32 = boardWidth;
+    let h : i32 = boardHeight;
+    while (true) {
+        let fx : i32 = nextRangeI32(0, w);
+        let fy : i32 = nextRangeI32(0, h);
+        if (!snake.occupies(fx, fy)) {
+            food.set(fx, fy);
+            return;
+        }
+    }
+}
