@@ -830,6 +830,26 @@ the stdlib for legitimate-but-loose call sites before refining
 the rules. Closing this means either accepting the looseness as
 permanent or doing a stdlib-wide migration to typed widths.
 
+### 5.10 Enum-variant match arms + match-as-expression
+
+Two related gaps in the `match` surface:
+
+- **Match on an enum variant is unsupported.** Axle has enums
+  (a payload-less variant is worth its declaration index), but a
+  variant pattern (`Kind::Chicken => …`) does not compile on an enum
+  scrutinee — only the wildcard `_` arm does. Sema must resolve a
+  `Path` pattern (`Enum::Variant`) against the scrutinee's enum type,
+  lower each arm to an integer comparison against the variant's index,
+  and reject unknown variants. This is the precondition for enum
+  exhaustiveness (§5.7).
+- **`match` as a value expression.** `let x = match s { … }` must bind
+  the result of the match: every arm yields a value of a unified type,
+  and the `match` lowers to a value (the existing `HirConditional`-style
+  branch-with-result shape used by ternary / `if`-expression). Today a
+  `match` is statement-position only. Plumb the arm-result type
+  unification + a value-producing lowering so a `match` can appear on a
+  `let`/assignment RHS or as a `return` operand.
+
 ---
 
 ## 6. Codegen work
