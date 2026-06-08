@@ -1,5 +1,17 @@
 # Audit d'architecture et de cohérence — `axle_sema` / `axle_codegen`
 
+> **RÉCONCILIATION 2026-06-08.** Vérifié contre le code courant :
+> - **I-06** (`.ok_or_else(|| internal_err(...))` ×86) → **RÉSOLU** : 0 occurrence aujourd'hui.
+> - **I-09** (`let _ =` ×121) → **RÉSOLU** : ~1 occurrence aujourd'hui.
+> - Donc **CONV-041 / CONV-042** (et leurs watchdogs `check_no_discarded_result.sh`)
+>   sont **caducs** sur l'état actuel — retirés de la charte ci-dessous.
+> - **Reste ouvert** : I-01..I-05 (3 mécanismes d'ordonnancement de passes, `compute` vs `run`,
+>   transforms interleavés, maintenance triple des analyses, `RuntimeCall` non universel),
+>   I-07/I-08 (littéraux + helpers cleanup inlinés dans les dispatchers), I-11 (3 listes de
+>   watchdogs ; `check_no_manual_full_hir_walk.sh` absent de §11 de CONVENTIONS.md ; CONV-037..045
+>   jamais insérés dans CONVENTIONS.md).
+> Les entrées RÉSOLU (I-06/I-09) sont marquées caduques dans le catalogue §3.
+
 > **Nature de la mission.** Audit d'architecture et de convergence. Pas une
 > chasse aux bugs, pas un refactor opportuniste, aucune feature. L'objectif
 > est qu'**une seule** manière canonique survive par préoccupation, et que
@@ -476,8 +488,8 @@ un test qui vérifie que `ls tools/check_*.sh` ⊆ table §11.
 | CONV-038 | Point d'entrée de passe nommé `run` | soft | reviewer (+ CONV-037) |
 | CONV-039 | Tout appel runtime via `RuntimeCall` | hard | `check_runtime_call_via_builder.sh` (nouveau) |
 | CONV-040 | Dispatchers = routeurs purs (littéraux + helpers déplacés) | soft | reviewer |
-| CONV-041 | Extraction de valeur d'appel via helper unique | soft | reviewer |
-| CONV-042 | Aucun `let _ =` (Result propagé ; binding mort supprimé) | hard | `check_no_discarded_result.sh` (nouveau) |
+| ~~CONV-041~~ | ~~Extraction de valeur d'appel via helper unique~~ | — | **CADUC** (0 occurrence) |
+| ~~CONV-042~~ | ~~Aucun `let _ =`~~ | — | **CADUC** (~1 occurrence) |
 | CONV-043 | `lower_*` / `emit_*` verrouillée | hard | `check_lower_emit_naming.sh` (nouveau) |
 | CONV-044 | Asymétrie d'erreurs sema/codegen assumée | soft | watchdogs format existants |
 | CONV-045 | Liste de watchdogs unique (§11 fait foi) | soft | reviewer + test de doc |
@@ -514,10 +526,9 @@ retenue (aucune alternative laissée ouverte).
 - **Viole.** CONV-039 (N3).
 - **Résolution.** Étendre `RuntimeCall` avec `build_site` / `build_with` exposant le `CallSiteValue` (cause racine : le builder jette le site, donc impossible d'y attacher `align`/`dereferenceable`). Router les ~6 sites par le builder. `build_call` brut réservé aux fonctions utilisateur et intrinsèques LLVM.
 
-### I-06 — `.ok_or_else(|| internal_err(...))` × 86
-- **Constat.** 86 recopies de l'extraction « valeur d'appel ou erreur interne ».
-- **Viole.** CONV-041 (N5).
-- **Résolution.** Helper unique `CallSiteExt::basic_value(self, &str)`. Remplacer les 86 sites. (Les sites runtime utilisent déjà `RuntimeCall::build_basic` ; même logique, généralisée.)
+### I-06 — `.ok_or_else(|| internal_err(...))` × 86 — **CADUC (2026-06-08)**
+- **Constat (à l'époque).** 86 recopies de l'extraction « valeur d'appel ou erreur interne ».
+- **État courant.** 0 occurrence. Résolu (helper d'extraction déjà généralisé). CONV-041 caduc.
 
 ### I-07 — Littéraux hétérogènes dans le dispatcher expr
 - **Constat.** `Int`/`Float`/`String` délèguent à `leaves::*` ; `Bool`/`Char`/`Null` inlinés dans le `match`.
@@ -529,10 +540,9 @@ retenue (aucune alternative laissée ouverte).
 - **Viole.** CONV-040 (N4), CONV-018 (1 fichier = 1 responsabilité).
 - **Résolution.** Déplacer vers `stmt/cleanup.rs` ; le dispatcher stmt route seulement, comme le dispatcher expr.
 
-### I-09 — `let _ =` × 121 sans garde-fou
-- **Constat.** Rejets de `Result` de `build_call` (erreur masquée) **et** bindings morts (`let _ = callee_sym;`, `let _ = (v, other);`).
-- **Viole.** CONV-042 (N6).
-- **Résolution.** `Result` → `?` ou `.expect("<invariant>")`. Bindings morts → supprimés. Watchdog `check_no_discarded_result.sh` avec allowlist justifiée pour les rares effets LLVM infaillibles.
+### I-09 — `let _ =` × 121 sans garde-fou — **CADUC (2026-06-08)**
+- **Constat (à l'époque).** Rejets de `Result` + bindings morts.
+- **État courant.** ~1 occurrence. Résolu. CONV-042 et `check_no_discarded_result.sh` caducs.
 
 ### I-10 — `lower_/emit_` « enforced socially »
 - **Constat.** Convention correcte, suivie, mais sans watchdog (son propre `//!` le dit).

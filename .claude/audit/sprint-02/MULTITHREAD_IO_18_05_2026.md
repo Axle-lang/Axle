@@ -1,5 +1,11 @@
 # Axle — Plan complet `async` / multithread / IO
 
+> **RÉCONCILIATION 2026-06-08.** Plan greenfield (state-machine async, executor, reactor, IO) =
+> **Phase F** du plan de remédiation — multi-semaines, à replanifier en propre quand les phases
+> A-E sont vertes. B-2 (refcount cross-thread) déjà vérifié *sound* (cf. §1.3). Document conservé
+> tel quel comme source de la Phase F.
+
+
 > Périmètre exact : `axle_parser`, `axle_ast`, `axle_hir`, `axle_sema`, `axle_codegen`, `axle_runtime`, `axle_common`, `axle_stdlib` (uniquement pour brancher).
 > Hors périmètre : `axle_lsp`, `axle_bench`, `axle_doc`, `axle_diagnostics`.
 > Objectif : finir totalement async / multithread / IO en niveau prod, sans casser un seul test existant (ni les `compile_pass` ni les `is_failed` volontaires).

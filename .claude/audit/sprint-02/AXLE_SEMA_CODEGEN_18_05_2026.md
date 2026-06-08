@@ -1,5 +1,17 @@
 # Axle — Rapport de Maintenance Sema/Codegen
 
+> **RÉCONCILIATION 2026-06-08.** Catalogue d'optimisation HIR (LICM/CSE/BCE/NCE/SCEV/
+> loop-fusion/etc.) = **greenfield**, hors périmètre des phases A-E du plan ; à replanifier
+> en Phase F. Déjà landé : `runtime_attrs` étendu (15 symboles, alloc-family), Internal
+> linkage, branch-weights, refcount saturate+fence. Les « bugs mémoire » cités (refcount
+> free, AxleString leak, ordering) sont **par-conception** : `axle_refcount_decrement`
+> rend i32 et codegen émet `axle_shared_free` quand =1 ; `AxleString::from_rust` n'a pas de
+> Drop car l'ABI partage `*const c_char` entre retour-possédé et param-emprunté, et codegen
+> émet `axle_string_free` au scope-exit. Bugs **réellement ouverts** : voir l'audit de
+> soundness (FINDING-003/004, 001-résiduel). Les splits de fichiers (>400 LOC) sont
+> informatifs : `check_file_lengths.sh` est vert (aucun dépassement du cap dur).
+
+
 > **Périmètre.** Audit ligne-à-ligne de `axle_sema/`, `axle_codegen/`, `axle_hir/` avec dépendance lecture de `.claude/docs` + `.claude/audit`.
 >
 > **Objectif.** Identifier l'intégralité des non-optimisations, des problèmes d'architecture/responsabilité, des bugs, des redondances, et fournir : (a) un rapport exhaustif, (b) une architecture cible viable, (c) un plan algorithmique avec arbre d'appel complet, sans laisser place à l'imprévu.

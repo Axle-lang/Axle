@@ -1,5 +1,17 @@
 # Audit adversarial de *soundness* & de correction — `axle_sema` + `axle_codegen`
 
+> **RÉCONCILIATION 2026-06-08.** Vérifié contre le code courant :
+> - **FINDING-002 (noalias faux)** → **RÉSOLU.** `optimization/attrs/param_attrs/aliasing.rs`
+>   ne pose plus `noalias` quand la fonction a >1 paramètre pointeur (gate d'unicité).
+> - **FINDING-005 (faux-rejects tardifs)** → **PARTIELLEMENT RÉSOLU / suivi.** 13 → 10 sites
+>   `unsupported()`, baseline abaissée, `check_unsupported_in_codegen.sh` vert.
+> - **FINDING-001 (escape d'emprunt)** → **PARTIELLEMENT RÉSOLU.** `hir_checks/ownership/borrow_escape.rs`
+>   (E0513) capture `return <borrow>` et `field = <borrow>`. **Résiduel ouvert** : escape via
+>   `arr[i] = b`, `*p = b`, `global = b`, `throw b`, `spawn f(b)`.
+> - **FINDING-003** (leak owned-locals sur propagation d'exception) → **OUVERT.**
+> - **FINDING-004** (double-free réassignation `T[]`) → **OUVERT.**
+> Les sections RÉSOLU (002, 005) ont été retirées ; 001-résiduel / 003 / 004 restent la liste de travail.
+
 > Jury de soutenance. Présomption de culpabilité, preuve ou rien, **VÉRIFIÉ** distingué de **SOUPÇONNÉ**.
 > Aucun numéro de ligne, symbole, variante ou bug n'est inventé : chaque localisation a été lue.
 > Contrainte d'environnement honnêtement déclarée : **aucun toolchain LLVM/inkwell n'est disponible dans le bac à sable d'audit**. Je n'ai donc **exécuté aucun binaire**. Les constatations de codegen sont établies au niveau **IR/source** par lecture ; là où la conséquence observable dépend de l'exécution, je le dis et je fournis la chaîne de *reachability*.
@@ -47,11 +59,11 @@ Liste bloquante (S1 + S2) :
 
 | # | Sév. | Statut | Conséquence classée | Une phrase |
 |---|---|---|---|---|
-| **001** | S1 | VÉRIFIÉ (code+spec) | dangling / use-after-return | Un `new T()` passé en argument `borrowed`/`mut` est promu en `StackAlloc`, mais rien n'interdit au callee de le stocker au-delà de l'appel. |
-| **002** | S1 | VÉRIFIÉ (code) | miscompilation (`noalias` faux) | `let b = a; f(a, b)` vers deux params `own` → les deux pointeurs reçoivent `noalias` en IR alors qu'ils aliasent. |
-| **004** | S1 | VÉRIFIÉ (code) | double-free + leak | Le collapse d'origine du `drop_insertion` ne couvre que la *déclaration* ; une **réassignation** `a = c` fait libérer deux fois le même buffer. |
-| **003** | S2 | VÉRIFIÉ (code) | leak / refcount incohérent / dtor sauté | Sur la **propagation d'exception post-appel**, `unwind_chain::run` ne libère pas les `RefcountDec`/`FreeArray`/`StackDtor` des locals possédés. |
-| **005** | S2 | VÉRIFIÉ (code) | faux-reject tardif (viole CONV-001) | 13 sites `unsupported()` en codegen acceptés par sema puis refusés en aval (Downcast, await+timeout, global top-level, `for…of` non-Range, pattern). |
+| **001** | S1 | PARTIEL — résiduel ouvert | dangling / use-after-return | `borrow_escape.rs` (E0513) ferme `return`/`field =` ; reste `arr[i]=b`, `*p=b`, `global=b`, `throw`, `spawn`. |
+| **004** | S1 | OUVERT | double-free + leak | Le collapse d'origine du `drop_insertion` ne couvre que la *déclaration* ; une **réassignation** `a = c` fait libérer deux fois le même buffer. |
+| **003** | S2 | OUVERT | leak / refcount incohérent / dtor sauté | Sur la **propagation d'exception post-appel**, `unwind_chain::run` ne libère pas les `RefcountDec`/`FreeArray`/`StackDtor` des locals possédés. |
+| ~~002~~ | ~~S1~~ | **RÉSOLU** | ~~miscompilation (`noalias` faux)~~ | Gate d'unicité posé : `noalias` retiré dès >1 param pointeur. |
+| ~~005~~ | ~~S2~~ | **PARTIEL/suivi** | ~~faux-reject tardif~~ | 13 → 10 sites `unsupported()`, baseline abaissée, watchdog vert. |
 
 Tant qu'un seul de ces points subsiste, le verdict prod reste **NON**.
 
@@ -135,44 +147,10 @@ Dans `build`, l'appel `link(head, new Node())` a `c.target = Function(link)`. Le
 
 ---
 
-### FINDING-002 — S1 — VÉRIFIÉ — miscompilation (`noalias` faux)
+### FINDING-002 — RÉSOLU (2026-06-08)
 
-**Localisation**
-`crates/axle_codegen/src/hir_codegen/optimization/attrs/param_attrs/aliasing.rs:30-46` (pose `PARAM_NOALIAS` sur **tout** paramètre `OwnershipKind::Owned` qui *lower* en pointeur), câblé par `crates/axle_codegen/src/hir_codegen/functions/declare.rs:65` (`aliasing::apply(cg.context, llvm_fn, effective_params)`).
-Côté sema, les pièces qui rendent l'aliasing atteignable :
-`crates/axle_sema/src/hir_checks/ownership/flow/walk/stmt.rs:14-18`
-```rust
-HirStmtKind::VariableDecl(v) => {
-    if let Some(init) = &v.init { walk_expr(t, init, state); }
-    state.set(BindingKey::Local(v.local.0), BindingState::LiveOwned);  // b = LiveOwned ; a non consommé
-}
-```
-`crates/axle_sema/src/hir_checks/ownership/flow/diagnostics.rs:47-89` (`apply_call_consume` consomme **par clé de binding** — `Local(a.0)` et `Local(b.0)` sont des clés distinctes).
-
-**Invariant violé**
-La justification d'`aliasing.rs` (« the ownership checker rules out the consume-twice shape statically ») confond *consommer deux fois le même binding* (effectivement E0501) avec *deux bindings distincts désignant le même objet* (jamais détecté — aucune analyse d'aliasing).
-
-**Déclencheur minimal**
-```
-fn f(own x : T, own y : T) : i32 {
-    x.field = 1;          // écriture via x
-    let r = y.field;      // lecture via y (aliasé)
-    return r;
-}
-fn main() : i32 {
-    let a = new T();
-    let b = a;            // b → LiveOwned, a reste LiveOwned (pas de consume) ; a et b aliasent
-    f(a, b);              // arg0 consomme a, arg1 consomme b — clés distinctes → ni E0501 ni E0504
-    return 0;
-}
-```
-
-**Preuve de reachability**
-`let b = a` : `is_assignable_dyn` court-circuite sur `from == to` (`rules.rs:22-24`, les deux types sont identiques), donc l'affectation type-check ; le walker met `b = LiveOwned` sans consommer `a`. À l'appel, `apply_call_consume` traite `a` (LiveOwned→Consumed) puis `b` (LiveOwned→Consumed), chacun une seule fois → aucune erreur. Les deux paramètres `own` étant des pointeurs (classe → pointeur), `aliasing::apply` leur pose `noalias`. LLVM reçoit deux pointeurs `noalias` **égaux**.
-
-**Conséquence** : **miscompilation**. Le défaut d'attribut IR (deux `noalias` aliasés) est VÉRIFIÉ par lecture. Le résultat observable faux apparaît pour tout callee qui **écrit via un paramètre et lit via l'autre** (UB `noalias` LLVM : la lecture peut ne pas voir l'écriture). Le déclencheur ci-dessus exhibe précisément ce motif.
-
-**Correctif** : conditionner `noalias`-sur-`own` à une preuve d'unicité (analyse d'aliasing au site d'appel, ou marquage seulement quand sema a prouvé l'absence d'autre chemin d'accès). À défaut, **retirer** la généralisation et ne garder que `@noalias` explicite (`annotated::apply`), où l'utilisateur assume la promesse.
+Gate d'unicité posé : `optimization/attrs/param_attrs/aliasing.rs` ne pose plus
+`noalias` dès que la fonction a >1 paramètre pointeur. Section détaillée retirée.
 
 ---
 
@@ -261,18 +239,12 @@ fn f() : void {
 
 ---
 
-### FINDING-005 — S2 — VÉRIFIÉ — faux-rejects tardifs (viole CONV-001 « sema decides »)
+### FINDING-005 — PARTIEL / suivi (2026-06-08)
 
-**Localisation** (13 sites `unsupported()`, cap watchdog 13/13)
-`expr/dispatcher.rs:46` (référence à un `let`/`const` top-level) ; `expr/casts.rs:38` (`Downcast` → RTTI absent) ; `concurrency/await_op.rs:25` (await + timeout) ; `concurrency/await_op.rs:115` (await sur type non-future) ; `expr/calls.rs:87` (`HirCallTarget::Import`) ; `stmt/dispatcher.rs` (`for…of`/`for…in` sur itérable non-`Range` → `UNSUPPORTED_FOR_OVER_NON_RANGE`) ; `expr/match_expr.rs:177` (`HirPattern::Unsupported`) ; `expr/super_call.rs:31/35/38` ; `alloc/transitions.rs:27/37` ; `mem/field.rs:75` (`?.` sur non-pointeur).
-
-**Invariant violé** : CONV-001 (« toute fonctionnalité que codegen ne sait pas abaisser doit être rejetée par sema en amont avec un E0xxx »). Le comportement actuel accepte un programme à l'analyse sémantique puis échoue à la génération de code avec « unsupported » — diagnostic tardif, mauvais *span* parfois, et surtout double source de vérité (la liste des features non supportées vit en codegen au lieu de sema).
-
-**Déclencheur** (exemple Downcast) : un cast descendant `parent as Child` qui type-check côté sema, puis `Err(unsupported(DOWNCAST_NEEDS_RTTI))` à `casts.rs:38`.
-
-**Conséquence** : **faux-reject** (programme valide-en-apparence refusé tard). Pas un trou de soundness (échec bruyant), mais une dette d'architecture mesurable.
-
-**Correctif** : remonter chaque rejet dans `hir_checks/unsupported_features.rs` avec un code E0xxx dédié, et faire tendre le cap du watchdog `check_unsupported_in_codegen.sh` vers 0.
+13 → 10 sites `unsupported()`, baseline `check_unsupported_in_codegen.sh`
+abaissée et verte. Dette d'architecture résiduelle (CONV-001) : continuer à
+remonter chaque rejet dans `hir_checks/unsupported_features.rs` (E0xxx dédié)
+et faire tendre le cap vers 0. Section détaillée retirée.
 
 ---
 

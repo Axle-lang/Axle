@@ -1,5 +1,17 @@
 # Audit documentation — Axle compiler
 
+> **RÉCONCILIATION 2026-06-08.** Déjà corrigé (ignorer ces lignes du rapport) :
+> root `README.md` (plus de refs mortes `.claude/docs/NN-*.md`), `.claude/agents/reviewer.md`
+> (plus de refs fantômes), `.claude/docs/runtime/README.md` (layout `.rs` correct),
+> `.claude/docs/sema/analyses/shape.md` (documente correctement `has_outer_continue`).
+> **Reste ouvert (Phase D du plan)** : `BUILD_AND_RUN.md` (paths `samples/`, `lli`, `a.out`) ;
+> `crates/axle_runtime/README.md` (header refcount réel =
+> `AtomicU32 strong | AtomicU32 weak | u64 size`) ; root `README.md` cite encore E0280 (→ E0501) ;
+> `crates/axle_common/README.md` + `crates/axle_diagnostics/README.md` absents ;
+> `crates/axle_lsp/src/lib.rs` cite `.claude/docs/specs/12-TOOLING-LSP.md` (inexistant) ;
+> `crates/axle_stdlib/README.md` cite `.claude/audit/api/{stdlib,runtime}.md` (inexistants) ;
+> `crates/axle_codegen/src/binary/README.md` signature légèrement fausse.
+
 Rapport de maintenance et consolidation de la documentation. Lecture obligatoire
 des trois sources : `.claude/docs/` (doc interne RAG), `docs/src/` (doc publique
 mdBook), `README.md` (racine + chaque crate). Aucun changement de feature, aucun

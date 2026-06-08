@@ -1,5 +1,14 @@
 # Audit performance — Axle codegen / runtime / stdlib
 
+> **RÉCONCILIATION 2026-06-08.** Déjà landé (ignorer) : `runtime_attrs::CATALOG` couvre
+> désormais 15 symboles (allocateurs avec `allocsize`/`allockind`/`alloc_family` :
+> MALLOC/CALLOC/FREE/HUGE_*/SHARED_ALLOC/ARENA_ALLOC_SLOW + exceptions), branch-weights
+> sur les guards, `Linkage::Internal` + `private unnamed_addr`, refcount saturate + fence,
+> casts via `@llvm.fptosi.sat`. **Reste ouvert (Phase E + greenfield)** : `runtime_attrs`
+> pour refcount/mutex/now/exit (OPT-002 résiduel), `struct_init`/`tuple_init` en `insertvalue`
+> (OPT-010/011), TBAA hiérarchique (OPT-009/025), `for_opt_level` O0..O3 différenciés,
+> et le catalogue d'optimisation HIR lourd (LICM/CSE/BCE/NCE/loop transforms) = greenfield.
+
 Audit centré sur la qualité du code LLVM IR émis, les pessimisations,
 les attributs/metadata manquants, et les hot paths runtime/stdlib.
 

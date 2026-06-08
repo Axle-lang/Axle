@@ -1,5 +1,14 @@
 # Audit de maintenance — `axle_sema/hir_builder` ↔ `axle_codegen/hir_codegen`
 
+> **RÉCONCILIATION 2026-06-08.** Recouvre largement l'audit de cohérence (CONV-037..045,
+> dispatchers, RuntimeCall) et l'audit perf. Items #3 (auto-hint hors dispatcher) déjà DONE.
+> Les déplacements de responsabilité « sema décide / codegen lit » (coerce_numeric, call_is_pure,
+> needs_zero_init, tail_expr) et les enrichissements HIR (LoopShape complet, call_effects) restent
+> ouverts mais sont **non bloquants** (le binaire est correct) — à traiter en Phase C/E ou Phase F
+> selon l'ampleur. Les splits >350 LOC sont informatifs (`check_file_lengths.sh` vert). La liste
+> de travail active est portée par le plan + `.claude/roadmap/remaining.md`.
+
+
 > **Périmètre strict** : ce rapport ne couvre **que** :
 > - `crates/axle_sema/src/hir_builder/**`
 > - `crates/axle_codegen/src/hir_codegen/**`

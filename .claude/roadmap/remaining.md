@@ -111,6 +111,39 @@ classes today. Needs a single-owner analysis for `i64` handle locals
 (move semantics or an origin map) + a registered teardown shim. Defer
 until B2's alias machinery is proven.
 
+### 0.1 — Sprint-02 reconciliation (2026-06-08): surviving soundness findings
+
+The sprint-02 audits were reconciled against current code (obsolete ones
+deleted/trimmed). Three soundness findings survive and are the priority work
+(see the master plan `/home/matteo/.claude/plans/scalable-floating-fox.md`,
+Phase B):
+
+- **B-S1 — double-free on heap-array reassignment (soundness FINDING-004, OPEN).**
+  `drop_insertion/handle_stmt.rs` does origin-collapse only in the `VariableDecl`
+  arm; a reassignment `a = c` of a dynamic `T[]` is not tracked, so both bindings
+  free the same buffer at scope exit. Fix: add an `Assign`-arm alias update reusing
+  the shared `OriginMap`/`owned_origins`. Tripwire: array reassignment then exit.
+- **B-S2 — owned locals leaked on exception propagation (soundness FINDING-003,
+  OPEN).** `ctx/cleanup/unwind_chain::run` drains defers/synchronized/ffi-strings/
+  arena only — not the owned-local `RefcountDec`/`FreeArray`/`DropArray`/
+  `DropOwnedObject`/`StackDtor` that `drop_insertion` emits as HIR on normal/
+  return/throw edges. The codegen-synthesized post-call unwind edge bypasses them.
+  Fix: a codegen owned-local cleanup registry (mirror `defer_stack`) drained by
+  `unwind_chain::run`, or a sema per-scope side-table both paths consume.
+- **B-S3 — borrow escape residual (soundness FINDING-001, PARTIAL).**
+  `hir_checks/ownership/borrow_escape.rs` (E0513) catches `return <borrow>` and
+  `field = <borrow>`; still open: `arr[i] = b`, `*p = b`, `global = b`, `throw b`,
+  `spawn f(b)`. Extend `BorrowEscapeVisitor` accordingly.
+
+Already resolved (removed from audits): noalias-on-aliased-own gate (FINDING-002),
+`.ok_or_else(internal_err)`/`let _ =` cleanup (coherence I-06/I-09), BUG-008
+(by-value field write rejected in sema), BUG-015 (`fptosi.sat`). The architecture
+convergence (3 pass mechanisms → one `HirPass` registry; CONV-037..045 into
+CONVENTIONS.md), bounded perf wins (struct/tuple `insertvalue`; `runtime_attrs`
+for refcount/mutex/now/exit; O-level differentiation; hierarchical TBAA — overlaps
+§6.3/§6.4), the doc truth pass, and the async/IO greenfield (source
+`MULTITHREAD_IO_18_05_2026.md`) are the later phases of the same plan.
+
 ---
 
 ## Table of contents
