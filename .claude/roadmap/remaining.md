@@ -948,9 +948,16 @@ was folded from is retired) :
 - **Cross-statement const propagation** (§A.5). Propagate
   `let x = 5; let y = x + 3` so `y` folds to `8` at sema time.
   Gain : +2–5%.
-- **CSE intra-block** (§A.8). Hash-cons pure expressions ; reuse
-  the previous SSA value when the same expr re-appears. Gain :
-  +3–6%.
+- **CSE intra-block** (§A.8) — **LANDED (pure-arith subset)**
+  (`hir_passes/cse`). Within a block, a repeated non-trivial
+  pure-arithmetic subexpression (`Unary`/`ArithBinary`/`BitBinary`/
+  `CmpBinary` over locals/params/`this`/literals, no `Div`/`Mod`, no
+  memory reads) whose operands are never written in the block is
+  materialised once into a `_cse` temporary inserted before the first
+  use. Sound by restriction (no trap-hoisting, value stable across the
+  block); a left-single-use temp is removed by the following `dce`. Open
+  follow-up: memory-read CSE behind an invalidation table, cross-block /
+  dominator-based CSE (→ GVN, §A.9/A.10).
 - **LICM scalar** (§B.1) — **LANDED (conservative subset)**
   (`hir_passes/licm`). A loop body's top-level `let x = <invariant pure
   arithmetic>` is hoisted into the pre-header of a `while` / `for-of`

@@ -6,7 +6,7 @@
 use axle_hir::HirProgram;
 
 use super::{
-    abs_idiom, array_idioms, auto_vectorize, const_fold, dce, escape, inline_trivial, licm,
+    abs_idiom, array_idioms, auto_vectorize, const_fold, cse, dce, escape, inline_trivial, licm,
     monotonic_break, peephole, self_tail_call, slot_class, strength_reduce, uninit_alloc,
 };
 
@@ -27,6 +27,12 @@ pub(crate) struct TransformsToggle {
     // Phase C — elimination & restructuring
     pub dce: bool,
     pub strength_reduce: bool,
+
+    // Intra-block common-subexpression elimination (`transforms::cse`).
+    // Materialises a repeated pure-arithmetic subexpression once into a
+    // temporary. Runs after `licm` and before `dce` (a temp that ends up
+    // single-use is then removed).
+    pub cse: bool,
 
     // Scalar loop-invariant code motion (`transforms::licm`). Lifts a
     // loop body's top-level `let x = <invariant pure arithmetic>` into a
@@ -91,6 +97,7 @@ impl TransformsToggle {
                 auto_vectorize: true,
                 self_tail_call: true,
                 licm: true,
+                cse: true,
             },
             1..=3 => Self::for_opt_level(0),
             _ => Self::for_opt_level(3),
@@ -150,6 +157,9 @@ impl PipelineConfig {
         // LICM moves a `let` out of the loop body; the LSP span index
         // would lose the statement at its source position.
         cfg.transforms.licm = false;
+        // CSE rewrites user expressions into synthesised temporaries —
+        // same span-index hazard as dce / peephole.
+        cfg.transforms.cse = false;
         cfg.diagnostics = DiagnosticToggle::ErrorsOnly;
         cfg
     }
@@ -236,6 +246,13 @@ pub(crate) fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) 
         // `strength_reduce` so its rewrites are hoisted; before `dce` so
         // a hoisted value that ends up dead is removed.
         licm::run(program);
+    }
+    if t.cse {
+        // Fold a repeated pure-arithmetic subexpression to one temporary.
+        // After `strength_reduce` (so canonicalised shapes match) and
+        // `licm` (so a hoisted invariant is itself a candidate); before
+        // `dce` (which removes a temp left single-use).
+        cse::run(program);
     }
     if t.dce {
         // DCE runs after strength_reduce / inline_trivial so any

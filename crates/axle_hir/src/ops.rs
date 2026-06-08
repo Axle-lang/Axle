@@ -12,7 +12,7 @@
 /// `Add` here is strictly numeric addition; string concatenation has
 /// its own HIR variant (`HirExprKind::StringConcat`) so codegen
 /// doesn't need to re-classify the operands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ArithOp {
     Add,
     Sub,
@@ -22,7 +22,7 @@ pub enum ArithOp {
 }
 
 /// Comparison operators: `== != < <= > >=`. Always produce a bool.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CmpOp {
     Eq,
     NotEq,
@@ -34,14 +34,14 @@ pub enum CmpOp {
 
 /// Short-circuit logical operators: `&& ||`. Operands and result
 /// must be bool.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LogicOp {
     And,
     Or,
 }
 
 /// Bitwise / shift operators on integers: `& | ^ << >>`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BitOp {
     And,
     Or,
@@ -51,7 +51,7 @@ pub enum BitOp {
 }
 
 /// Unary prefix operators: `-`, `!`, `~`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UnaryOp {
     /// `-x` — arithmetic negation.
     Neg,
@@ -63,7 +63,7 @@ pub enum UnaryOp {
 
 /// Kind of cast, as decided by sema. Codegen emits different LLVM
 /// instructions per variant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CastKind {
     /// `i32 → i64` etc. — widens an integer without changing sign.
     IntWidening,
