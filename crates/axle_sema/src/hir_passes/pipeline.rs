@@ -7,7 +7,7 @@ use axle_hir::HirProgram;
 
 use super::{
     abs_idiom, array_idioms, auto_vectorize, const_fold, dce, escape, inline_trivial,
-    monotonic_break, peephole, slot_class, strength_reduce, uninit_alloc,
+    monotonic_break, peephole, self_tail_call, slot_class, strength_reduce, uninit_alloc,
 };
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical
@@ -27,6 +27,14 @@ pub(crate) struct TransformsToggle {
     // Phase C — elimination & restructuring
     pub dce: bool,
     pub strength_reduce: bool,
+
+    // Self-tail-recursion → loop (`transforms::self_tail_call`). Rewrites
+    // a direct self-recursive tail call into an in-place `while(true)`
+    // with a simultaneous parameter update, turning O(depth) stack frames
+    // into O(1). Runs in `run_post_check` after `inline_trivial` (so it
+    // sees the post-inline shape) and before `slot_class` (which then
+    // keeps the reassigned shadow locals as `Alloca`).
+    pub self_tail_call: bool,
 
     // Phase F — final annotations
     pub slot_class: bool,
@@ -74,6 +82,7 @@ impl TransformsToggle {
                 uninit_alloc: true,
                 monotonic_break: true,
                 auto_vectorize: true,
+                self_tail_call: true,
             },
             1..=3 => Self::for_opt_level(0),
             _ => Self::for_opt_level(3),
@@ -126,6 +135,10 @@ impl PipelineConfig {
         cfg.transforms.peephole = false;
         cfg.transforms.strength_reduce = false;
         cfg.transforms.auto_vectorize = false;
+        // TRE rewrites the body into a `while(true)` and replaces param
+        // reads with shadow locals; the LSP span index would lose the
+        // original parameter / call shapes hover and signature-help need.
+        cfg.transforms.self_tail_call = false;
         cfg.diagnostics = DiagnosticToggle::ErrorsOnly;
         cfg
     }
@@ -193,6 +206,14 @@ pub(crate) fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) 
     // Phase B (inlining half).
     if t.inline_trivial {
         inline_trivial::run(program);
+    }
+
+    if t.self_tail_call {
+        // Rewrite direct self-recursive tail calls into a `while(true)`
+        // loop. Runs after `inline_trivial` so it sees the post-inline
+        // shape, and before `slot_class` so the annotator keeps the
+        // reassigned shadow locals as `Alloca`.
+        self_tail_call::run(program);
     }
 
     // Phase C — elimination & restructuring.

@@ -983,9 +983,17 @@ was folded from is retired) :
     until it lands the SwissTable keeps the correct hoisted guard.
     The SIMD meta loads are already `Elided` (intentionally
     unchecked) and unaffected.
-- **Self-tail-recursion → loop** (§F.3). Convert direct
-  self-recursive tail call to a loop. Gain : 4–10× on fib-shape
-  benchmarks.
+- **Self-tail-recursion → loop** (§F.3) — **LANDED**
+  (`hir_passes/self_tail_call`). A direct self-recursive tail return
+  (`return f(args)`, at top level or in an `if` branch) is rewritten to
+  a `while(true)` with a simultaneous parameter update + `continue`,
+  turning O(depth) stack frames into O(1). Gated to `Free`/`StaticMethod`
+  with all-scalar params (keeps clear of the refcount drop machinery,
+  which has already run), a terminating body, and rewritable sites
+  outside loops / `try` / `synchronized` / `defer` (a `continue` there
+  would target the wrong construct or skip finalisation — those stay real
+  calls). Tripwire: `compile_pass/optimize/tre_deep_no_stack_overflow.axle`
+  (2 M-deep recursion exits 0; a regression SIGSEGVs).
 
 ### 6.5 Codegen emission shape
 

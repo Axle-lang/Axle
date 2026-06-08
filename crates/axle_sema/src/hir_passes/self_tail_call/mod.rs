@@ -1,0 +1,396 @@
+//! Self-tail-recursion → loop (TRE).
+//!
+//! Pipeline role: a `run_post_check` transform that turns a directly
+//! self-recursive **tail** call into an in-place loop, so a recursion
+//! that is O(depth) in stack frames becomes O(1) — the canonical
+//! accumulator shape `fn fact(n, acc) { if (n<=1) return acc; return
+//! fact(n-1, acc*n); }` stops overflowing the stack and runs as a plain
+//! counted loop.
+//!
+//! Entry invariant: the HIR is post-blocking-checks and post-inline. Exit
+//! invariant: every eligible function reads its parameters through
+//! mutable shadow locals seeded once at entry, its body is wrapped in a
+//! `while(true)`, and each rewritable tail self-return has become a
+//! simultaneous parameter update + `continue`.
+//!
+//! ## Eligibility (all required)
+//! - kind is `Free` or `StaticMethod` — no implicit `self` to re-bind;
+//! - the body has no tail-expression result (`block.result == None`);
+//! - **every parameter is a by-value scalar** — the shadow locals are
+//!   reassigned each iteration; restricting to scalars keeps that clear
+//!   of the ownership / refcount drop machinery, which has already run
+//!   (`drop_insertion` is a blocking-check transform, this is not);
+//! - the body provably terminates on every path (so the `while(true)`
+//!   can only be left by a `return`, never by falling through);
+//! - at least one **rewritable** tail self-return exists.
+//!
+//! A tail self-return is rewritable only at the function's top level or
+//! inside `if` branches — never inside an inner loop (its `continue`
+//! would target that loop) nor inside `try` / `synchronized` / `defer`
+//! (turning the `return` into `continue` would skip finalisation). Those
+//! sites, and every non-tail self-call, are left as ordinary recursive
+//! calls — correct, just not loop-optimised.
+
+mod rewrite;
+
+use std::collections::HashMap;
+
+use axle_ast::Mutability;
+use axle_diagnostics::{Span, SyntheticReason};
+use axle_hir::{
+    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLocal, HirProgram,
+    HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, LoopUnrollDirective,
+    NodeIdAllocator, ParamId,
+};
+
+use rewrite::{is_tail_self, Tre};
+
+/// Rewrite every eligible self-tail-recursive function into a loop.
+pub(super) fn run(program: &mut HirProgram) {
+    let mut ids = program.take_node_id_allocator();
+    for f in program.iter_user_functions_mut() {
+        try_rewrite_function(f, &mut ids);
+    }
+    program.restore_node_id_allocator(ids);
+}
+
+fn try_rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
+    if !is_eligible(f) {
+        return;
+    }
+    let self_id = f.id;
+    let arity = f.params.len();
+    if count_rewritable(&f.body, self_id, arity) == 0 {
+        return;
+    }
+    transform(f, ids, self_id, arity);
+}
+
+/// Structural gates (see the module doc). Cheap checks first.
+fn is_eligible(f: &HirFunction) -> bool {
+    matches!(
+        f.kind,
+        HirFunctionKind::Free | HirFunctionKind::StaticMethod { .. }
+    ) && f.body.result.is_none()
+        && f.params.iter().all(|p| p.ty.is_by_value_scalar())
+        && axle_hir::control_flow::block_terminates(&f.body, true)
+}
+
+/// Build the shadow locals + seed decls, then swap params, expand tail
+/// returns, and wrap the body in `while(true)`.
+fn transform(f: &mut HirFunction, ids: &mut NodeIdAllocator, self_id: FunctionId, arity: usize) {
+    let span = synth(f.span);
+    let (shadows, map, seeds) = prepare_shadows(f, ids, span);
+
+    let body_stmts = {
+        let mut tre = Tre {
+            ids,
+            locals: &mut f.locals,
+            shadows,
+            map,
+        };
+        tre.swap_params(&mut f.body);
+        let original = std::mem::take(&mut f.body.stmts);
+        tre.expand_block(original, self_id, arity)
+    };
+
+    let body_span = f.body.span;
+    let cond = HirExpr::new(
+        ids.fresh(),
+        span,
+        HirType::Bool,
+        HirExprKind::BoolLiteral(true),
+    );
+    let while_stmt = HirStmt::new(
+        HirStmtKind::While(HirWhileStmt {
+            condition: cond,
+            body: HirBlock::new(body_stmts, body_span),
+            vectorize_hint: None,
+            arena_per_iteration: false,
+            unroll_directive: LoopUnrollDirective::default(),
+        }),
+        span,
+    );
+
+    let mut new_stmts = seeds;
+    new_stmts.push(while_stmt);
+    f.body.stmts = new_stmts;
+}
+
+/// Allocate one mutable shadow local per parameter, register it in
+/// `f.locals`, and return the per-position shadow ids, the
+/// `ParamId → shadow` map, and the `let shadow = Param(i)` seed decls.
+fn prepare_shadows(
+    f: &mut HirFunction,
+    ids: &mut NodeIdAllocator,
+    span: Span,
+) -> (Vec<LocalId>, HashMap<ParamId, LocalId>, Vec<HirStmt>) {
+    let mut next = next_local_id(&f.locals);
+    let mut shadows = Vec::with_capacity(f.params.len());
+    let mut map = HashMap::new();
+    let mut seeds = Vec::with_capacity(f.params.len());
+    for p in &f.params {
+        let local = LocalId::new(next);
+        next = next.saturating_add(1);
+        shadows.push(local);
+        map.insert(p.id, local);
+        let param = HirExpr::new(ids.fresh(), span, p.ty.clone(), HirExprKind::Param(p.id));
+        seeds.push(seed_decl(local, &p.name, &p.ty, param, span));
+    }
+    for (i, p) in f.params.iter().enumerate() {
+        f.locals.push(HirLocal {
+            id: shadows[i],
+            name: format!("tre.{}", p.name),
+            ty: p.ty.clone(),
+            span: f.span,
+            ..HirLocal::default()
+        });
+    }
+    (shadows, map, seeds)
+}
+
+fn seed_decl(local: LocalId, name: &str, ty: &HirType, init: HirExpr, span: Span) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local,
+            name: format!("tre.{name}"),
+            ty: ty.clone(),
+            init: Some(init),
+            mutability: Mutability::Mutable,
+        }),
+        span,
+    )
+}
+
+fn next_local_id(locals: &[HirLocal]) -> u32 {
+    locals
+        .iter()
+        .map(|l| l.id.0)
+        .max()
+        .map_or(0, |m| m.saturating_add(1))
+}
+
+fn synth(from: Span) -> Span {
+    Span::Inherited {
+        from: from.primary(),
+        reason: SyntheticReason::StrengthReduce,
+    }
+}
+
+/// Count the rewritable tail self-returns reachable through top-level
+/// statements and `if` branches only (mirrors the rewrite's descent).
+fn count_rewritable(block: &HirBlock, self_id: FunctionId, arity: usize) -> usize {
+    block
+        .stmts
+        .iter()
+        .map(|s| count_in_stmt(s, self_id, arity))
+        .sum()
+}
+
+fn count_in_stmt(stmt: &HirStmt, self_id: FunctionId, arity: usize) -> usize {
+    match &stmt.kind {
+        HirStmtKind::Return(Some(e)) if is_tail_self(e, self_id, arity) => 1,
+        HirStmtKind::If(ifs) => {
+            let then = count_rewritable(&ifs.then_block, self_id, arity);
+            let els = ifs
+                .else_block
+                .as_ref()
+                .map_or(0, |b| count_rewritable(b, self_id, arity));
+            let chain = ifs
+                .else_if
+                .as_ref()
+                .map_or(0, |s| count_in_stmt(s, self_id, arity));
+            then + els + chain
+        }
+        // Every other statement contributes nothing (a non-tail return,
+        // or a self-call inside a loop / try / block). Enumerated with no
+        // wildcard so a new `HirStmtKind` forces a decision here.
+        HirStmtKind::Return(_)
+        | HirStmtKind::VariableDecl(_)
+        | HirStmtKind::Expression(_)
+        | HirStmtKind::While(_)
+        | HirStmtKind::DoWhile(_)
+        | HirStmtKind::ForOf(_)
+        | HirStmtKind::ForIn(_)
+        | HirStmtKind::ForLoop(_)
+        | HirStmtKind::Break
+        | HirStmtKind::Continue
+        | HirStmtKind::Throw(_)
+        | HirStmtKind::TryCatch(_)
+        | HirStmtKind::TryResources(_)
+        | HirStmtKind::Synchronized(_)
+        | HirStmtKind::Defer(_)
+        | HirStmtKind::Free(_)
+        | HirStmtKind::FreeArray { .. }
+        | HirStmtKind::StringFree(_)
+        | HirStmtKind::MutexDestroy(_)
+        | HirStmtKind::StackDtor { .. }
+        | HirStmtKind::DropOwnedObject { .. }
+        | HirStmtKind::DropArray { .. }
+        | HirStmtKind::SuperCall(_)
+        | HirStmtKind::Unset(_)
+        | HirStmtKind::Block(_)
+        | HirStmtKind::ArrayFill(_)
+        | HirStmtKind::ArrayCopy(_)
+        | HirStmtKind::NestedItem(_)
+        | HirStmtKind::Error => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArithOp, CmpOp, FunctionId, HirArithBinary, HirBlock, HirCallExpr, HirCallTarget,
+        HirCmpBinary, HirFunction, HirIfStmt, HirNodeId, HirParameter, HirProgram, ParamId,
+    };
+
+    fn param(id: u32, name: &str) -> HirParameter {
+        HirParameter {
+            id: ParamId::new(id),
+            name: name.to_string(),
+            ty: HirType::I32,
+            ..HirParameter::default()
+        }
+    }
+
+    fn param_ref(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(id)),
+        )
+    }
+
+    fn int(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+            }),
+        )
+    }
+
+    /// `fn fact(n, acc) { if (n <= 1) { return acc; } return fact(n-1, acc*n); }`
+    fn fact() -> HirFunction {
+        let cond = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op: CmpOp::LessEq,
+                lhs: Box::new(param_ref(0)),
+                rhs: Box::new(int(1)),
+                unified_ty: HirType::I32,
+            }),
+        );
+        let base = HirStmt::new(HirStmtKind::Return(Some(param_ref(1))), Span::new(0, 1));
+        let guard = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: cond,
+                then_block: HirBlock::new(vec![base], Span::new(0, 1)),
+                else_block: None,
+                else_if: None,
+            }),
+            Span::new(0, 1),
+        );
+        let tail = HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                HirNodeId::new(0),
+                Span::new(0, 1),
+                HirType::I32,
+                HirExprKind::Call(HirCallExpr {
+                    target: HirCallTarget::Function(FunctionId::new(0)),
+                    args: vec![
+                        arith(ArithOp::Sub, param_ref(0), int(1)),
+                        arith(ArithOp::Mul, param_ref(1), param_ref(0)),
+                    ],
+                    callee_span: Span::new(0, 1),
+                }),
+            ))),
+            Span::new(0, 1),
+        );
+        HirFunction {
+            id: FunctionId::new(0),
+            name: "fact".into(),
+            params: vec![param(0, "n"), param(1, "acc")],
+            return_type: HirType::I32,
+            body: HirBlock::new(vec![guard, tail], Span::new(0, 1)),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_tre_fact_is_rewritten_to_while_loop() {
+        let mut p = HirProgram::new();
+        p.push_function(fact());
+        run(&mut p);
+        let body = &p.functions[0].body;
+        // Two seed decls (n, acc) then the while(true).
+        assert_eq!(body.stmts.len(), 3, "seeds + while, got {:#?}", body.stmts);
+        assert!(matches!(body.stmts[0].kind, HirStmtKind::VariableDecl(_)));
+        assert!(matches!(body.stmts[1].kind, HirStmtKind::VariableDecl(_)));
+        assert!(matches!(body.stmts[2].kind, HirStmtKind::While(_)));
+    }
+
+    #[test]
+    fn test_tre_loop_body_ends_in_continue_no_self_call() {
+        let mut p = HirProgram::new();
+        p.push_function(fact());
+        run(&mut p);
+        let HirStmtKind::While(w) = &p.functions[0].body.stmts[2].kind else {
+            panic!("expected while");
+        };
+        // The tail return became `let t0=…; let t1=…; s0=t0; s1=t1; continue`.
+        let last = w.body.stmts.last().expect("non-empty loop body");
+        assert!(matches!(last.kind, HirStmtKind::Continue));
+    }
+
+    #[test]
+    fn test_tre_skips_non_scalar_params() {
+        let mut f = fact();
+        f.params[0].ty = HirType::HeapShared(Box::new(HirType::I32));
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        run(&mut p);
+        // Ineligible (non-scalar param) → body shape unchanged (no while).
+        assert!(matches!(
+            p.functions[0].body.stmts.last().map(|s| &s.kind),
+            Some(HirStmtKind::Return(_))
+        ));
+    }
+
+    #[test]
+    fn test_tre_skips_non_self_recursive() {
+        let mut f = fact();
+        // Point the tail call at a different function id.
+        if let HirStmtKind::Return(Some(e)) = &mut f.body.stmts[1].kind {
+            if let HirExprKind::Call(c) = &mut e.kind {
+                c.target = HirCallTarget::Function(FunctionId::new(99));
+            }
+        }
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        run(&mut p);
+        assert!(matches!(
+            p.functions[0].body.stmts.last().map(|s| &s.kind),
+            Some(HirStmtKind::Return(_))
+        ));
+    }
+}

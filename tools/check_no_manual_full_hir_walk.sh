@@ -71,6 +71,14 @@ ALLOWLIST=(
     # stop at the first match / nested-loop boundary.
     'crates/axle_sema/src/hir_analyses/loop_unroll/nested.rs'
     'crates/axle_sema/src/hir_analyses/loop_unroll/random_access.rs'
+    # Self-tail-recursion → loop: both the detection count and the
+    # rewrite deliberately descend through `if` branches only and stop
+    # at loop / try / synchronized / defer boundaries — a tail `return`
+    # there must stay a real call (a `continue` would target the wrong
+    # loop or skip finalisation), the exact boundary a uniform walk
+    # would cross.
+    'crates/axle_sema/src/hir_passes/self_tail_call/mod.rs'
+    'crates/axle_sema/src/hir_passes/self_tail_call/rewrite.rs'
 )
 
 found=0
