@@ -20,13 +20,12 @@
 //! Scope: covers every owned-field shape that leaks otherwise —
 //! dynamic arrays (`T[]`, freed via `FreeArray`), `HeapShared<T>`
 //! (released via `RefcountDec`), single-object `HeapOwned<T>`
-//! (dtor-then-`free`, audit L-3), and `HeapWeak<T>` (released via
+//! (dtor-then-`free`), and `HeapWeak<T>` (released via
 //! `WeakDec` — without it the parent's weak slot never reaches zero and
 //! the cycle-break a `Weak` edge provides never reclaims the block). A
 //! class that already declares its own destructor is left untouched (the
 //! registry forbids two dtors per class, and the explicit body owns its
-//! cleanup). Multi-level inheritance is out of scope here — tracked in
-//! `.claude/roadmap/remaining.md`.
+//! cleanup). Multi-level inheritance is out of scope here.
 
 use std::collections::HashSet;
 
@@ -52,7 +51,7 @@ fn owned_field_cleanup(ty: &HirType, has_dtor: &HashSet<TypeId>) -> Option<Field
         HirType::HeapShared(_) => Some(FieldCleanup::RefcountDec),
         // A single-object `HeapOwned<T>` field (`class Outer { inner :
         // Inner }`) owns one heap allocation: dtor-then-`free` it at the
-        // parent's destruction (audit L-3). The `TypeId` is `Some` only
+        // parent's destruction. The `TypeId` is `Some` only
         // when the element class has its own destructor (run before the
         // free). Sound by single-ownership: a `HeapOwned` field is filled
         // only by an `own` / `new` value (a borrow would be E0513), so the
@@ -302,8 +301,7 @@ fn field_cleanup_stmt(
         // field pointer, no header). Element-with-dtor field → the
         // `DropOwnedObject` node which calls `<class>::__dtor` then frees;
         // `nullable: false` since a `ctor_init`-checked field is never
-        // null (and a null guard on a field load is what mis-emitted in
-        // the first L-3 attempt).
+        // null (a null guard on a non-null field load would mis-emit).
         FieldCleanup::DropObject(None) => HirStmt::new(HirStmtKind::Free(field_expr), span),
         FieldCleanup::DropObject(Some(class)) => HirStmt::new(
             HirStmtKind::DropOwnedObject {

@@ -145,7 +145,7 @@ fn build_and_run(key: &str) -> ProblemOutcome {
     // previous runs that crashed mid-execution (Ctrl-C, IDE stop).
     // Locked files (an orphan still running) silently fail to
     // delete — the new exe filename below is unique-per-run, so
-    // a leftover lock no longer blocks the build.
+    // a leftover lock does not block the build.
     if let Ok(entries) = fs::read_dir(&out_dir) {
         for entry in entries.flatten() {
             let p = entry.path();

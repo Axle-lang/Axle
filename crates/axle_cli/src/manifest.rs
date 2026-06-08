@@ -1,7 +1,7 @@
 //! `axle.toml` — the project manifest.
 //!
 //! A small, Cargo-shaped description of a project: its package, its
-//! dependencies (path-based for now), and the native libraries it links.
+//! path-based dependencies, and the native libraries it links.
 //!
 //! ```toml
 //! [package]

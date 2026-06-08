@@ -91,7 +91,7 @@ cargo test -p axle_stdlib       # FFI shim unit tests + API inventory
 cargo test --workspace          # full suite incl. Euler benches
 ```
 
-The API inventory test cross-checks `tests/api_inventory.rs` against the audit doc and fails the build if a `.axle` file gains or loses a `native fn` without the audit being updated.
+The FFI-symbol inventory test (`tests/ffi_symbols.rs`) counts the `#[axle_native]` exports, and `build.rs` fails the build if a `.axle` file declares a `native fn` without a matching Rust shim.
 
 ## Open gaps
 

@@ -168,8 +168,7 @@ fn lower_nested_function(
     // in `functions_by_name` — acceptable for an MVP where the rare
     // case of same-name nested + top-level fn isn't expected to
     // collide. Full lexical scoping of function symbols is a
-    // follow-up tracked under "Nested function proper support" in
-    // .claude/roadmap/remaining.md.
+    // follow-up.
     nested.naming.ids.insert_function(fdecl.name.clone(), fid);
     // Drop runs here → `restore_function_state` is invoked even if
     // a panic in `convert` unwinds past this point.

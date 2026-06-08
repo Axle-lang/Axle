@@ -147,7 +147,7 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
         let compile_ms = started.elapsed().as_millis();
         let run_started = std::time::Instant::now();
         // Per-sample watchdog: a deadlocking spawn/await/synchronized
-        // sample used to freeze the entire test job since
+        // sample would freeze the entire test job because
         // `Command::output()` waits forever for the child. Bound the
         // run to RUN_TIMEOUT and surface a typed failure instead.
         const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);

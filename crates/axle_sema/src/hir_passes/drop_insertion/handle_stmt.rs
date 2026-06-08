@@ -86,7 +86,7 @@ impl Walker<'_> {
                 // Snapshot the owned-local cleanups active while `init`
                 // runs — before this binding is registered — so a
                 // throwing call in the initialiser unwinds them on the
-                // synthesized post-call edge (FINDING-003).
+                // synthesized post-call edge.
                 if let Some(init) = &decl.init {
                     self.stamp_throwing_calls(init, span);
                 }
@@ -111,7 +111,7 @@ impl Walker<'_> {
                 // The `Shared.try_unwrap` recovery (`Nullable<HeapOwned<T>>`)
                 // is a fresh libc allocation the escape pass cannot
                 // stack-promote and that this scope still owns — register
-                // it for a scope-exit dtor-then-free (audit L-1).
+                // it for a scope-exit dtor-then-free.
                 //
                 // Crucially we gate on `TryUnwrapShared` *only*. A plain
                 // `HeapOwned<T>` whose init is still a `HeapAlloc` here has
@@ -137,8 +137,8 @@ impl Walker<'_> {
                     // A heap array buffer (`T[N](v)` / `malloc<T>(n)`,
                     // typed `HeapOwned<T>` by `promote_array_size`) is a
                     // libc/mmap allocation this scope owns — register it
-                    // for a tier-aware scope-exit `DropArray` (audit L-4 /
-                    // all heap array locals). `classify_array_buffer_init`
+                    // for a tier-aware scope-exit `DropArray` (covers all
+                    // heap array locals). `classify_array_buffer_init`
                     // returns `None` for a stack-promoted (alloca) or
                     // arena buffer, or an unknown-size huge buffer — leave
                     // those un-freed. Reuse every anti-double-free skip:

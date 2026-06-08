@@ -15,8 +15,8 @@ use axle_hir::{
 use std::collections::{HashMap, HashSet};
 
 /// `true` for a `HeapOwned<class>` object value — a single owned heap
-/// instance whose container field releases it with `libc::free`
-/// (audit L-3). Excludes `HeapOwned<primitive>` array buffers (no class
+/// instance whose container field releases it with `libc::free`.
+/// Excludes `HeapOwned<primitive>` array buffers (no class
 /// id) and `HeapShared` / arena / borrow wrappers.
 fn is_heap_owned_object(ty: &HirType) -> bool {
     matches!(ty, HirType::HeapOwned(inner) if inner.peel_class_id().is_some())
@@ -104,7 +104,7 @@ impl<'a> FrameWalker<'a> {
                     // status (handled by the fixpoint) — EXCEPT a
                     // `HeapOwned<class>` object stored into a field is
                     // reclaimed by the container's synthesised destructor
-                    // via `libc::free` (audit L-3). An arena pointer
+                    // via `libc::free`. An arena pointer
                     // can't be individually freed, so such a value must
                     // stay heap-resident: force a frame escape for it
                     // instead of tying it to the (possibly arena/stack)

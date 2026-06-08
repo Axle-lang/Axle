@@ -11,8 +11,7 @@
 //! LLVM-native EH (`invoke` / `landingpad`) is blocked by inkwell's
 //! lack of MSVC SEH funclet primitives (`build_catch_pad` /
 //! `build_catch_switch`) — the polling model is the cross-platform
-//! workaround tracked in `.claude/roadmap/remaining.md`
-//! "Priority 1 — Real TryCatch".
+//! workaround until those land.
 //!
 //! Lowering shape:
 //!

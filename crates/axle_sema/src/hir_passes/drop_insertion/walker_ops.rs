@@ -52,8 +52,8 @@ impl Walker<'_> {
     /// The scope-exit cleanups active at a call site (the exact list
     /// `emit_exit_decs` would push on a `Return`/`Throw`, no skips), built
     /// rather than emitted. Snapshotted so codegen's post-call unwind edge
-    /// can re-run them when an exception propagates out of the frame
-    /// (FINDING-003). Each call mints fresh node ids, so two call sites get
+    /// can re-run them when an exception propagates out of the frame.
+    /// Each call mints fresh node ids, so two call sites get
     /// independent statement copies.
     fn active_unwind_decs(&mut self, span: Span) -> Vec<HirStmt> {
         self.decs_to_emit(0, |_| true)
@@ -65,7 +65,7 @@ impl Walker<'_> {
     /// Stamp each `Call` in `expr` with the owned-local cleanups active
     /// here (keyed by the call's `HirNodeId`) so codegen's post-call
     /// unwind edge can re-run them when the call throws past a try-less
-    /// frame (FINDING-003). A call with nothing to release stays unstamped.
+    /// frame. A call with nothing to release stays unstamped.
     ///
     /// Conservative on nesting: a call inside a block-expression is stamped
     /// with this outer scope, missing that block's own bindings — an

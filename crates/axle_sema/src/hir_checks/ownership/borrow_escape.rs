@@ -5,7 +5,7 @@
 //! lattice tracks consume / use-after-free *within* a function but,
 //! deliberately, does no region inference — so a borrow that is
 //! *returned* or *stored into a field* would outlive the owner with no
-//! diagnostic (the dangling-borrow hole, audit T-1 / soundness-001).
+//! diagnostic — the dangling-borrow hole.
 //!
 //! This check closes that hole without lifetimes by forbidding the
 //! escape positions outright: only `own` and `Shared<T>` may outlive

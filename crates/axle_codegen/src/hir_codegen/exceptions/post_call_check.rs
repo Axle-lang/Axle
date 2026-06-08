@@ -114,7 +114,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
             // this call. The normal-exit edge runs them as HIR statements,
             // but this synthesized unwind edge bypasses the statement
             // list — without re-running them every owned local in the
-            // frame leaks (FINDING-003 / B-S2). Sound against double-free:
+            // frame leaks. Sound against double-free:
             // this edge propagates OUT of the frame, so the normal-path
             // decs for these locals are never reached, and the cleanups
             // below (defers / synchronized / ffi-strings / arena) cover a

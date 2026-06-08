@@ -241,8 +241,8 @@ fn invoke_ctor<'ctx, 'hir>(
     if cg.callee_may_throw(ctor_fid) {
         // A ctor invoke is not a `HirExprKind::Call`, so sema stamps no
         // owned-local cleanup list for it — pass `None`. Owned locals
-        // leaking on a *ctor* throw across the frame is the remaining
-        // increment of FINDING-003 (tracked in remaining.md §0.1 B-S2).
+        // leaking on a *ctor* throw across the frame is a known remaining
+        // gap.
         exceptions::emit_post_call_unwind_check(cg, None)?;
     }
     Ok(())
