@@ -11,6 +11,7 @@ pub mod dce;
 pub mod drop_insertion;
 pub mod escape;
 pub mod inline_trivial;
+pub mod licm;
 pub mod monotonic_break;
 pub mod peephole;
 pub mod pipeline;

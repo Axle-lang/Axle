@@ -6,7 +6,7 @@
 use axle_hir::HirProgram;
 
 use super::{
-    abs_idiom, array_idioms, auto_vectorize, const_fold, dce, escape, inline_trivial,
+    abs_idiom, array_idioms, auto_vectorize, const_fold, dce, escape, inline_trivial, licm,
     monotonic_break, peephole, self_tail_call, slot_class, strength_reduce, uninit_alloc,
 };
 
@@ -27,6 +27,13 @@ pub(crate) struct TransformsToggle {
     // Phase C — elimination & restructuring
     pub dce: bool,
     pub strength_reduce: bool,
+
+    // Scalar loop-invariant code motion (`transforms::licm`). Lifts a
+    // loop body's top-level `let x = <invariant pure arithmetic>` into a
+    // pre-header so the value is computed once. Runs after
+    // `strength_reduce` (hoist its rewritten form) and before `dce` (a
+    // hoisted-then-dead value is cleaned up).
+    pub licm: bool,
 
     // Self-tail-recursion → loop (`transforms::self_tail_call`). Rewrites
     // a direct self-recursive tail call into an in-place `while(true)`
@@ -83,6 +90,7 @@ impl TransformsToggle {
                 monotonic_break: true,
                 auto_vectorize: true,
                 self_tail_call: true,
+                licm: true,
             },
             1..=3 => Self::for_opt_level(0),
             _ => Self::for_opt_level(3),
@@ -139,6 +147,9 @@ impl PipelineConfig {
         // reads with shadow locals; the LSP span index would lose the
         // original parameter / call shapes hover and signature-help need.
         cfg.transforms.self_tail_call = false;
+        // LICM moves a `let` out of the loop body; the LSP span index
+        // would lose the statement at its source position.
+        cfg.transforms.licm = false;
         cfg.diagnostics = DiagnosticToggle::ErrorsOnly;
         cfg
     }
@@ -219,6 +230,12 @@ pub(crate) fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) 
     // Phase C — elimination & restructuring.
     if t.strength_reduce {
         strength_reduce::run(program);
+    }
+    if t.licm {
+        // Hoist loop-invariant scalar `let`s into the pre-header. After
+        // `strength_reduce` so its rewrites are hoisted; before `dce` so
+        // a hoisted value that ends up dead is removed.
+        licm::run(program);
     }
     if t.dce {
         // DCE runs after strength_reduce / inline_trivial so any

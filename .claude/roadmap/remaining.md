@@ -951,8 +951,16 @@ was folded from is retired) :
 - **CSE intra-block** (§A.8). Hash-cons pure expressions ; reuse
   the previous SSA value when the same expr re-appears. Gain :
   +3–6%.
-- **LICM scalar** (§B.1). Hoist loop-invariant pure subtrees out
-  of the loop header. Gain : +5–10%.
+- **LICM scalar** (§B.1) — **LANDED (conservative subset)**
+  (`hir_passes/licm`). A loop body's top-level `let x = <invariant pure
+  arithmetic>` is hoisted into the pre-header of a `while` / `for-of`
+  loop. Gated to by-value-scalar, never-reassigned bindings whose
+  initialiser is a non-trapping pure-arith tree (no `Div`/`Mod`, no
+  memory reads) with all operands defined outside the loop. Open
+  follow-up: hoist invariant **sub-expressions** spliced out of larger
+  terms (needs CSE-style expression surgery), `DoWhile`/`ForIn`, and a
+  fixpoint so an invariant-`let` chain settles in one run. Gain so far:
+  the common `let area = w*h` pattern.
 - **Reduction recognition** (§B.15). Detect `sum`/`max`/`min`
   shaped accumulators so they can vectorise. Gain : +3–8% +
   vectorisation unlock.
