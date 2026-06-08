@@ -11,7 +11,7 @@ use super::{allocation, args, builtins, exceptions};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers;
 use crate::labels::LL_CALL;
-use axle_hir::{HirCallTarget, HirExpr, HirNodeId, HirType};
+use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirNodeId, HirType};
 use inkwell::values::BasicValueEnum;
 
 pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
@@ -19,6 +19,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     target: &HirCallTarget,
     args: &[HirExpr],
     result_ty: &HirType,
+    effect: CallEffect,
     expr_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // The callee is opaque to the cache — it might write through any
@@ -45,7 +46,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // Sema's `may_throw` analysis decides whether the
             // post-call exception poll can be skipped — pass the
             // callee id through so `lower_llvm_call` consults it.
-            lower_llvm_call(cg, fn_val, args, result_ty, Some(*id), expr_id)
+            lower_llvm_call(cg, fn_val, args, result_ty, Some(*id), effect, expr_id)
         }
         HirCallTarget::Builtin(id) => builtins::lower_builtin_call(cg, *id, args),
         HirCallTarget::VectorBuiltin { shape, op } => {
@@ -57,7 +58,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // so `may_throw` can elide the post-call exception poll
             // when sema has proven the method non-throwing.
             let (fn_val, fid) = cg.resolve_method_with_id(*class, *method)?;
-            lower_llvm_call(cg, fn_val, args, result_ty, Some(fid), expr_id)
+            lower_llvm_call(cg, fn_val, args, result_ty, Some(fid), effect, expr_id)
         }
         HirCallTarget::Constructor(ty) => {
             // `Foo(args)` as a call expression — treat as
@@ -153,6 +154,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     args: &[HirExpr],
     result_ty: &HirType,
     callee_id: Option<axle_hir::FunctionId>,
+    effect: CallEffect,
     expr_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lowered = args::lower_args(cg, args)?;
@@ -161,8 +163,9 @@ fn lower_llvm_call<'ctx, 'hir>(
     // are eligible (tail-position Return + by-value-scalar args).
     // The qualifier permits (but doesn't force) tail-call
     // optimisation; the strict `musttail` form is left for a later
-    // pass that can verify ABI match.
-    if cg.hir.tail_call_sites.contains(&expr_id) {
+    // pass that can verify ABI match. Read off the call node's
+    // sema-stamped `effect` (CONV-001), not the program-level set.
+    if matches!(effect.tail_position, axle_hir::TailPosition::Tail) {
         site.set_tail_call(true);
     }
     let result = match (llvm_helpers::call_site_basic(site), result_ty) {
@@ -240,6 +243,7 @@ mod tests {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![],
                 callee_span: Span::dummy(),
+                effect: Default::default(),
             }),
         );
         let main = mk(

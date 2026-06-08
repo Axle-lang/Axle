@@ -887,49 +887,48 @@ Polling follow-up still open:
 
 ### 6.2 Sema → HIR enrichment (move decisions out of codegen)
 
-Codegen still derives a handful of LLVM annotations from raw
-`HirType` matches. The contract is "sema decides, codegen
-transcribes" — these are leaks. Files / count:
+The "sema decides, codegen reads" contract (CONV-001). Reconciled
+2026-06-08 against the actual code — most of the original framing was
+stale:
 
-- `optimization/nonnull_md.rs` (9 matches) — `!nonnull` metadata.
-  Should be `HirAccess.metadata.nonnull: bool` stamped by sema.
-- `optimization/tbaa.rs` (5 matches) — alias-class. Should be
-  `HirAccess.metadata.alias_class: AliasClass`.
-- `loops/auto_hint.rs` (5 matches) — partial: sema already
-  stamps `HirLoop.auto_hint`, codegen re-derives in parallel.
-  Drop the codegen path.
+- **auto-vectorize / loop hints — DONE.** `hir_analyses/loop_unroll`
+  stamps `unroll_directive` / `vectorize_hint`; codegen reads them. The
+  old "`loops/auto_hint.rs` (5 matches)" file never existed.
+- **nonnull on field loads / params — DONE.** `hir_analyses/load_abi_attrs`
+  stamps `HirFieldExpr.load_attrs`; `param_abi_attrs` stamps
+  `HirParameter.abi_attrs`. Codegen reads both.
+- **`tail_position` — ✅ LANDED (2026-06-08).** `HirCallExpr.effect:
+  CallEffect{tail_position}` (`axle_hir/src/expr/call_effect.rs`), stamped
+  by `hir_analyses/call_effects` (projects `tail_call_sites` onto each call
+  node), read by codegen at `expr/calls.rs` instead of the `HirNodeId`-keyed
+  set. IR-neutral (proven by sorted-IR diff on `optimize/tre_*`); locked by
+  invariant `call_effect_mirrors_tail_call_sites`.
+- **`CallEffect` `pure` / `divergent` / `touches_arena` — N/A (not
+  call-node facts).** These are read **per-function at declaration time**
+  (keyed by the callee's `FunctionId`: `purity`→`memory`, `termination`→
+  `willreturn`, `arena_usage`→arena reset), never at a `Call` node. Already
+  stamped as program maps. Stamping them on the call node would be dead
+  fields + a drift channel — deliberately NOT done. `throws` is likewise a
+  clean per-callee chokepoint (`callee_may_throw`) whose ctor path isn't a
+  `Call` node, so consolidating it buys nothing.
+- **branch weights — N/A.** Codegen uses hardcoded `BranchProfile` enums
+  (NullCheck / LoopContinuation / ExceptionUnwind), not HIR-derived — not a
+  CONV-001 violation. A profile-driven `branch_weights` pass is future
+  greenfield, not a re-derivation removal.
 
-New HIR fields needed:
+**Open (small, Phase 2):** nonnull on the **local-load** path —
+`expr/leaves/locals.rs` still derives via `is_nonnull_pointer(&HirType)`.
+Mirror `load_abi_attrs` for locals (stamp on `HirLocal`) so codegen reads
+the stamp. IR-neutral.
 
-```rust
-// crates/axle_hir/src/access.rs (NEW)
-pub struct AccessMetadata {
-    pub nonnull: bool,
-    pub align: u32,
-    pub alias_class: AliasClass,
-    pub range: Option<(i128, i128)>,
-}
-pub enum AliasClass { Heap, Shared, Stack, Arena, Param, Global }
-
-// crates/axle_hir/src/expr.rs (extend HirCallExpr)
-pub struct CallEffect {
-    pub pure: bool,
-    pub throws: bool,
-    pub divergent: bool,
-    pub touches_arena: bool,
-    pub tail_position: bool,
-}
-
-// crates/axle_hir/src/stmt.rs (extend HirIf)
-pub struct HirIf {
-    // …existing fields…
-    pub branch_weight: Option<BranchWeight>,
-}
-```
-
-Sema analyses to add: `analysis/access_metadata.rs`,
-`analysis/branch_weights.rs`, `analysis/call_effects.rs`,
-finish `transforms/escape/loop_hint.rs`.
+**Moved to §6.3 (prerequisite for A-1):** TBAA leaf
+(`optimization/metadata/tbaa.rs`), pointer alignment, and Bool/Char range
+are matched on `&HirType` but are **pure total functions of the type** — no
+sema decision competes, so no divergence to prevent today. They become a
+real "sema decides" win only when §6.3 makes the alias class hierarchical
+(per-field offsets + scoped `noalias`); at that point stamp an
+`AliasClass`/`AccessMetadata` on the access nodes and thread it to
+`typed_load`/`typed_store`.
 
 ### 6.3 LLVM metadata polish (sprint-01 LLVM_EMISSION_GAPS)
 

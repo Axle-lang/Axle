@@ -321,6 +321,7 @@ mod tests {
                 },
                 args: vec![recv],
                 callee_span: sp(),
+                effect: Default::default(),
             }),
         )
     }

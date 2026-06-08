@@ -186,6 +186,10 @@ pub struct HirCallExpr {
     /// For sema-synthesised calls (refcount inc/dec, ctor / dtor
     /// inserts), this falls back to the enclosing expression span.
     pub callee_span: axle_diagnostics::Span,
+    /// Per-call-site facts stamped by sema's `hir_analyses::call_effects`
+    /// and read by codegen at the call site (e.g. the LLVM `tail`
+    /// qualifier). Defaults pessimistic until the analysis runs.
+    pub effect: super::CallEffect,
 }
 
 /// Struct literal payload — `StructName { field: value, … }`.

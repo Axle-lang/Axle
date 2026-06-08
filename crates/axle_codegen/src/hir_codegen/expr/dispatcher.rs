@@ -42,7 +42,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirExprKind::Unary(u) => ops::unary(cg, u.op, &u.operand, &expr.ty),
         HirExprKind::LogicBinary(b) => logic::logic(cg, b.op, &b.lhs, &b.rhs),
 
-        HirExprKind::Call(c) => calls::lower_call(cg, &c.target, &c.args, &expr.ty, expr.id),
+        HirExprKind::Call(c) => {
+            calls::lower_call(cg, &c.target, &c.args, &expr.ty, c.effect, expr.id)
+        }
 
         HirExprKind::Assign(a) => assignment::assign(cg, &a.target, &a.value, &expr.ty),
         HirExprKind::Compound(c) => assignment::compound(cg, c.op, &c.target, &c.value, &expr.ty),

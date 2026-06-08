@@ -119,6 +119,7 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
             target: HirCallTarget::Function(fid),
             args: vec![arg],
             callee_span: span,
+            effect: Default::default(),
         }),
     )
 }

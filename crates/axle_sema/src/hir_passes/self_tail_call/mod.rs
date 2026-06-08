@@ -318,6 +318,7 @@ mod tests {
                         arith(ArithOp::Mul, param_ref(1), param_ref(0)),
                     ],
                     callee_span: Span::new(0, 1),
+                    effect: Default::default(),
                 }),
             ))),
             Span::new(0, 1),

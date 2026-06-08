@@ -347,6 +347,7 @@ mod tests {
                 target: HirCallTarget::Function(f0_id),
                 args: vec![],
                 callee_span: Span::dummy(),
+                effect: Default::default(),
             }),
         );
         let body = HirBlock::new(

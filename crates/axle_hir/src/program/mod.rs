@@ -221,6 +221,7 @@ pub struct HirProgram {
 pub struct AnalysesRun {
     pub may_throw: bool,
     pub tail_call: bool,
+    pub call_effects: bool,
     pub purity: bool,
     pub termination: bool,
     pub arena_usage: bool,

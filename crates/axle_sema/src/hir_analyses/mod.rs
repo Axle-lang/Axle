@@ -23,6 +23,7 @@
 
 pub mod alloc_routing;
 pub mod arena_usage;
+pub mod call_effects;
 pub mod ctor_init;
 pub mod ffi_string_ownership;
 pub mod index_signedness;
@@ -57,6 +58,12 @@ pub(crate) fn run_all(program: &mut HirProgram) {
     // `build_call` and stamps the LLVM `tail` qualifier.
     tail_call::compute(program);
     program.analyses_run.tail_call = true;
+    // Project the tail-call site set onto each `Call` node's
+    // `effect.tail_position`, so codegen reads the fact off the node it
+    // already holds rather than the `HirNodeId`-keyed set. Must run after
+    // `tail_call::compute`.
+    call_effects::run(program);
+    program.analyses_run.call_effects = true;
     // Per-fn purity classification — drives `memory(none)`.
     purity::run(program);
     program.analyses_run.purity = true;

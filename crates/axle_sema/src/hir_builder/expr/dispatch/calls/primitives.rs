@@ -178,6 +178,7 @@ fn lower_to_free_fn(
             target: HirCallTarget::Function(fid),
             args: hir_args,
             callee_span,
+            effect: Default::default(),
         }),
     ))
 }

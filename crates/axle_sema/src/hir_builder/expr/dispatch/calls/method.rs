@@ -67,6 +67,7 @@ pub(crate) fn method_call(
                         target: HirCallTarget::Builtin(id),
                         args: hir_args,
                         callee_span: method_span,
+                        effect: Default::default(),
                     }),
                 );
             }
@@ -174,6 +175,7 @@ pub(crate) fn method_call(
             },
             args: hir_args,
             callee_span: method_span,
+            effect: Default::default(),
         }),
     )
 }
@@ -324,6 +326,7 @@ fn static_method_call(
             },
             args: hir_args,
             callee_span: method_span,
+            effect: Default::default(),
         }),
     )
 }

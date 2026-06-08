@@ -102,6 +102,7 @@ pub(crate) fn function_call(
                                 target: HirCallTarget::Function(fid),
                                 args: hir_args,
                                 callee_span: callee.span,
+                                effect: Default::default(),
                             }),
                         );
                     }
@@ -169,6 +170,7 @@ pub(crate) fn function_call(
             target,
             args: hir_args,
             callee_span: callee.span,
+            effect: Default::default(),
         }),
     )
 }

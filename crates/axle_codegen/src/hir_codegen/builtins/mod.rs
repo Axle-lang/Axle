@@ -186,6 +186,7 @@ mod tests {
                 target: HirCallTarget::Builtin(BuiltinId::new(id)),
                 args,
                 callee_span: sp(),
+                effect: Default::default(),
             }),
         )
     }
