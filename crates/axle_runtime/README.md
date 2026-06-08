@@ -20,7 +20,7 @@ All symbols are `extern "C"` with stable names. Codegen calls them by name via `
 |---|---|
 | `arena.rs` | `axle_arena_allocate`, `axle_arena_reset` — bump + freelist, 64 KiB chunks |
 | `memory.rs` | `__axle_runtime_huge_alloc`, `__axle_runtime_huge_calloc`, `__axle_runtime_huge_free` — THP-friendly ≥ 2 MiB alloc (Linux fast path: mmap naturally 2 MiB-aligned; slow path: over-alloc + trim) |
-| `refcount.rs` | `axle_shared_alloc`, `axle_shared_free`, `axle_refcount_increment`, `axle_refcount_decrement` — 16-byte header (`strong : AtomicU64` + `_weak : AtomicU64` reserved for future use) preceding the user data |
+| `refcount.rs` | `axle_shared_alloc`, `axle_shared_free`, `axle_refcount_increment`, `axle_refcount_decrement`, `axle_shared_downgrade`, `axle_weak_decrement`, `axle_weak_upgrade` — 16-byte header (`strong : AtomicU32` \| `weak : AtomicU32` \| payload-size `u64`) preceding the user data; the `u32` counts keep the header 16-byte aligned at zero ABI cost (the `Weak` half is wired, Arc-style) |
 | `mutex.rs` | `axle_mutex_lock`, `axle_mutex_unlock` — parking_lot-backed |
 | `exception.rs` | `__axle_throw`, `axle_native_throw`, `axle_current_exception`, `axle_take_exception`, `axle_clear_exception`, `axle_has_exception`, `axle_current_exception_class_id`, `axle_register_exception_class`, `axle_unhandled_exception`, `axle_panic_msg` — polling-MVP flow + class registry (parking_lot::Mutex) |
 | `thread.rs` | `axle_spawn_i64`, `axle_await_i64`, `axle_raw_alloc`, `axle_raw_free` — typed-i64 spawn/await (single-shot future); generic shape arrives with closure conversion |
@@ -84,7 +84,7 @@ Linked by `axle_cli` into the final binary via `lld`. The `.axle` modules ship a
 
 ## See also
 
-- `.claude/audit/api/runtime.md` — canonical surface inventory (Console + lang signatures)
+- `crates/axle_runtime/axle/` — the `runtime/console` + `runtime/lang` surface (source of truth)
 - `.claude/docs/memory/runtime/` — allocator routing + destructors
 - `.claude/docs/memory/tiers/` — per-tier behaviour
 - `.claude/docs/codegen/runtime-interface/runtime-calls.md` — how codegen emits calls
