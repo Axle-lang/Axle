@@ -80,6 +80,15 @@ const LD_LLD_UNVERSIONED: &str = "ld.lld";
 /// Link an object file into an executable. Caller owns `scratch_dir`
 /// (typically the same dir holding `obj_file`); the linker stage may
 /// drop helper symlinks there.
+/// The per-invocation linker inputs shared by both platform paths: the
+/// object file, the output executable, and the two Axle staticlibs.
+struct LinkInputs<'a> {
+    obj_file: &'a Path,
+    output: &'a Path,
+    axle_stdlib: &'a str,
+    axle_runtime: &'a str,
+}
+
 pub(super) fn link_to_executable(
     target: &TargetSpec,
     scratch_dir: &Path,
@@ -89,25 +98,23 @@ pub(super) fn link_to_executable(
 ) -> Result<(), CodegenError> {
     let axle_stdlib = find_axle_stdlib(target)?;
     let axle_runtime = find_axle_runtime(target)?;
+    let inputs = LinkInputs {
+        obj_file,
+        output,
+        axle_stdlib: &axle_stdlib,
+        axle_runtime: &axle_runtime,
+    };
 
     let mut cmd = if target.is_windows() {
         let bin = locate_windows_linker()?;
         let mut c = Command::new(bin);
-        configure_windows_linker(&mut c, obj_file, output, &axle_stdlib, &axle_runtime, link);
+        configure_windows_linker(&mut c, &inputs, link);
         c
     } else {
         let driver = pick_cc_driver()?;
         let alias_dir = ensure_unversioned_lld_alias(scratch_dir)?;
         let mut c = Command::new(driver);
-        configure_unix_linker(
-            &mut c,
-            obj_file,
-            output,
-            &axle_stdlib,
-            &axle_runtime,
-            alias_dir.as_deref(),
-            link,
-        );
+        configure_unix_linker(&mut c, target, &inputs, alias_dir.as_deref(), link);
         c
     };
 
@@ -187,18 +194,11 @@ fn append_unix_user_libs(cmd: &mut Command, link: &LinkConfig) {
     }
 }
 
-fn configure_windows_linker(
-    cmd: &mut Command,
-    obj_file: &Path,
-    output: &Path,
-    axle_stdlib: &str,
-    axle_runtime: &str,
-    link: &LinkConfig,
-) {
-    cmd.arg(obj_file);
-    cmd.arg(axle_stdlib);
-    cmd.arg(axle_runtime);
-    cmd.arg(format!("/out:{}", output.display()));
+fn configure_windows_linker(cmd: &mut Command, inputs: &LinkInputs<'_>, link: &LinkConfig) {
+    cmd.arg(inputs.obj_file);
+    cmd.arg(inputs.axle_stdlib);
+    cmd.arg(inputs.axle_runtime);
+    cmd.arg(format!("/out:{}", inputs.output.display()));
     cmd.arg(LINKER_ENTRY_POINT_WINDOWS);
     cmd.arg(LINKER_SUBSYSTEM_CONSOLE);
 
@@ -303,10 +303,8 @@ fn locate_ld_lld() -> Result<PathBuf, CodegenError> {
 /// per-target crt selection.
 fn configure_unix_linker(
     cmd: &mut Command,
-    obj_file: &Path,
-    output: &Path,
-    axle_stdlib: &str,
-    axle_runtime: &str,
+    target: &TargetSpec,
+    inputs: &LinkInputs<'_>,
     extra_search_dir: Option<&Path>,
     link: &LinkConfig,
 ) {
@@ -314,13 +312,20 @@ fn configure_unix_linker(
         cmd.arg(format!("-B{}", dir.display()));
     }
     cmd.arg("-fuse-ld=lld");
-    cmd.arg("-Wl,--gc-sections");
-    cmd.arg("-Wl,--strip-debug");
-    cmd.arg(obj_file);
-    cmd.arg(axle_stdlib);
-    cmd.arg(axle_runtime);
+    // Dead-code stripping: ld64 (Mach-O) rejects the GNU-ld spellings,
+    // so each platform gets its own flag pair.
+    if target.is_macos() {
+        cmd.arg("-Wl,-dead_strip");
+        cmd.arg("-Wl,-S");
+    } else {
+        cmd.arg("-Wl,--gc-sections");
+        cmd.arg("-Wl,--strip-debug");
+    }
+    cmd.arg(inputs.obj_file);
+    cmd.arg(inputs.axle_stdlib);
+    cmd.arg(inputs.axle_runtime);
     cmd.arg("-o");
-    cmd.arg(output);
+    cmd.arg(inputs.output);
     // pthread / dl / m / rt / util are usually pulled in transitively
     // by libc on glibc, but Rust std references them directly — keep
     // them explicit so musl / static glibc setups also work, with the
