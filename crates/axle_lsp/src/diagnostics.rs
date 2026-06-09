@@ -11,7 +11,9 @@ use axle_diagnostics::source::LspRange;
 use axle_diagnostics::{SourceId, Span};
 use axle_parser::ParseError;
 use axle_sema::{ErrorCode, SemanticError};
-use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
+use tower_lsp::lsp_types::{
+    Diagnostic, DiagnosticSeverity, DiagnosticTag, NumberOrString, Position, Range,
+};
 
 const AXLE_SOURCE: &str = "axle";
 
@@ -52,7 +54,28 @@ pub fn collect_for_source(report: &AnalysisReport, source: SourceId) -> Vec<Diag
             out.push(semantic_to_diagnostic(e, report));
         }
     }
+    // Editor lints (unused / prefer-const) — only when sema succeeded, so
+    // the usage walk runs on a well-formed HIR.
+    if let Some(analysis) = &report.analysis {
+        for lint in crate::lints::collect(&analysis.hir, source) {
+            out.push(lint_to_diagnostic(&lint, report));
+        }
+    }
     out
+}
+
+fn lint_to_diagnostic(lint: &crate::lints::Lint, report: &AnalysisReport) -> Diagnostic {
+    Diagnostic {
+        range: range_of(&lint.span, report),
+        severity: Some(lint.severity),
+        code: Some(NumberOrString::String(lint.code.to_string())),
+        code_description: None,
+        source: Some(AXLE_SOURCE.into()),
+        message: lint.message.clone(),
+        related_information: None,
+        tags: lint.unnecessary.then(|| vec![DiagnosticTag::UNNECESSARY]),
+        data: None,
+    }
 }
 
 fn lex_to_diagnostic(e: &axle_lexer::LexError, report: &AnalysisReport) -> Diagnostic {
