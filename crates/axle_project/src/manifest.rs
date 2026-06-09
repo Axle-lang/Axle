@@ -91,7 +91,10 @@ impl Manifest {
         for (name, dep) in &self.dependencies {
             match dep {
                 Dependency::Path { path } => {
-                    out.push((name.clone(), project_dir.join(path).join("src")));
+                    out.push((
+                        name.clone(),
+                        project_dir.join(path).join(crate::layout::SRC_DIR),
+                    ));
                 }
             }
         }

@@ -19,6 +19,21 @@
 //! for the stdlib). Diagnostics are returned as data ([`ResolveError`]);
 //! rendering them is the caller's job.
 
+/// Canonical package-layout and `use`-path spellings, shared by the
+/// CLI and the LSP so module resolution can never drift between them.
+pub mod layout {
+    /// Source-file extension (without the dot).
+    pub const AXLE_EXT: &str = "axle";
+    /// Package source directory under the manifest's directory.
+    pub const SRC_DIR: &str = "src";
+    /// Default entry file inside [`SRC_DIR`].
+    pub const ENTRY_FILE: &str = "main.axle";
+    /// `use` path root that resolves from the package root.
+    pub const SEG_CRATE: &str = "crate";
+    /// `use` path root owned by the stdlib (never a local file).
+    pub const SEG_STD: &str = "std";
+}
+
 pub mod graph;
 pub mod manifest;
 pub mod merge;

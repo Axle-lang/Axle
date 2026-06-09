@@ -104,10 +104,10 @@ pub(crate) fn suppressed_use_ranges(
 /// local directory.
 pub fn module_dir_for(dir: &Path, root: &Path, segs: &[&str]) -> Option<PathBuf> {
     let first = *segs.first()?;
-    if first == "std" {
+    if first == crate::layout::SEG_STD {
         return None;
     }
-    let (base, parts): (&Path, &[&str]) = if first == "crate" {
+    let (base, parts): (&Path, &[&str]) = if first == crate::layout::SEG_CRATE {
         (root, &segs[1..])
     } else {
         (dir, segs)
@@ -124,7 +124,7 @@ pub fn module_dir_for(dir: &Path, root: &Path, segs: &[&str]) -> Option<PathBuf>
 /// `<base>/<seg>/…/<seg>.axle`.
 pub(crate) fn local_module_file(dir: &Path, root: &Path, segs: &[&str]) -> Option<PathBuf> {
     let mut p = module_dir_for(dir, root, segs)?;
-    p.set_extension("axle");
+    p.set_extension(crate::layout::AXLE_EXT);
     if p.is_file() {
         Some(p)
     } else {
@@ -296,7 +296,11 @@ fn walk_axle(dir: &Path, out: &mut Vec<PathBuf>) {
         let p = entry.path();
         if p.is_dir() {
             walk_axle(&p, out);
-        } else if p.extension().map(|x| x == "axle").unwrap_or(false) {
+        } else if p
+            .extension()
+            .map(|x| x == crate::layout::AXLE_EXT)
+            .unwrap_or(false)
+        {
             out.push(p);
         }
     }

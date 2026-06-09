@@ -110,7 +110,11 @@ pub fn resolve_project(entry: &Path, deps: &[(String, PathBuf)]) -> Result<Strin
     for (_, root) in deps {
         let files: Vec<PathBuf> = collect_axle_files(root)
             .into_iter()
-            .filter(|f| f.file_name().map(|n| n != "main.axle").unwrap_or(true))
+            .filter(|f| {
+                f.file_name()
+                    .map(|n| n != crate::layout::ENTRY_FILE)
+                    .unwrap_or(true)
+            })
             .collect();
         for f in &files {
             parse_file(f, root, &mut cache, &dep_names, &disk_read)?;
