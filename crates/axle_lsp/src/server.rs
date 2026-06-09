@@ -11,8 +11,8 @@ use crate::analysis::analyze_project;
 use crate::diagnostics;
 use crate::document::Document;
 use crate::{
-    code_actions, completion, document_symbols, goto, highlight, hover, inlay_hints, references,
-    rename, semantic_tokens, signature_help, type_nav, workspace_symbols,
+    code_actions, completion, document_symbols, folding, goto, highlight, hover, inlay_hints,
+    references, rename, selection, semantic_tokens, signature_help, type_nav, workspace_symbols,
 };
 use dashmap::DashMap;
 use std::panic::AssertUnwindSafe;
@@ -23,10 +23,12 @@ use tower_lsp::lsp_types::{
     CompletionOptions, CompletionParams, CompletionResponse, DidChangeTextDocumentParams,
     DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
     DocumentHighlight, DocumentHighlightParams, DocumentSymbolParams, DocumentSymbolResponse,
-    GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams, HoverProviderCapability,
+    FoldingRange, FoldingRangeParams, FoldingRangeProviderCapability, GotoDefinitionParams,
+    GotoDefinitionResponse, Hover, HoverParams, HoverProviderCapability,
     ImplementationProviderCapability, InitializeParams, InitializeResult, InitializedParams,
     InlayHint, InlayHintParams, Location, MessageType, OneOf, PrepareRenameResponse,
-    ReferenceParams, RenameOptions, RenameParams, SemanticTokens, SemanticTokensFullOptions,
+    ReferenceParams, RenameOptions, RenameParams, SelectionRange, SelectionRangeParams,
+    SelectionRangeProviderCapability, SemanticTokens, SemanticTokensFullOptions,
     SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
     SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, SignatureHelp,
     SignatureHelpOptions, SignatureHelpParams, SymbolInformation, TextDocumentPositionParams,
@@ -186,6 +188,8 @@ impl LanguageServer for AxleLanguageServer {
                 code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
                 workspace_symbol_provider: Some(OneOf::Left(true)),
                 inlay_hint_provider: Some(OneOf::Left(true)),
+                folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
+                selection_range_provider: Some(SelectionRangeProviderCapability::Simple(true)),
                 semantic_tokens_provider: Some(
                     SemanticTokensServerCapabilities::SemanticTokensOptions(
                         SemanticTokensOptions {
@@ -455,6 +459,32 @@ impl LanguageServer for AxleLanguageServer {
             return Ok(None);
         }
         Ok(Some(hints))
+    }
+
+    #[instrument(skip_all)]
+    async fn folding_range(
+        &self,
+        params: FoldingRangeParams,
+    ) -> LspResult<Option<Vec<FoldingRange>>> {
+        let uri = params.text_document.uri.clone();
+        let out = self.with_doc(&uri, Vec::new(), folding::folding_ranges);
+        if out.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(out))
+    }
+
+    #[instrument(skip_all)]
+    async fn selection_range(
+        &self,
+        params: SelectionRangeParams,
+    ) -> LspResult<Option<Vec<SelectionRange>>> {
+        let uri = params.text_document.uri.clone();
+        let positions = params.positions.clone();
+        let out = self.with_doc(&uri, Vec::new(), |doc| {
+            selection::selection_ranges(doc, &positions)
+        });
+        Ok(Some(out))
     }
 
     #[instrument(skip_all)]
