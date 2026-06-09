@@ -222,6 +222,14 @@ impl<'a> Walker<'a> {
     /// `extends Exception` when no explicit base is given. Rendered as a
     /// class so the reference shows the throwable type, its base, its
     /// fields and its constructor.
+    ///
+    /// **Coupled grammar**: this is a deliberately decoupled
+    /// re-implementation of
+    /// `axle_parser::declarations::structs::exception` — the doc
+    /// extractor scans tokens without building an AST. Any evolution of
+    /// the `exception` grammar in the parser must be mirrored here, or
+    /// the reference silently drops the new shape. The coincidence test
+    /// at the bottom of this module pins the current shared surface.
     fn parse_exception(&mut self) -> Option<Class> {
         self.idx += 1; // consume `exception`
         let name = self.consume_identifier()?;

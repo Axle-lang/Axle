@@ -17,3 +17,9 @@ path = "src/main.rs"
 axle_lexer.workspace = true
 axle_diagnostics.workspace = true
 clap = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+# The doc walker re-implements the `exception` grammar over raw
+# tokens; the coincidence test cross-checks its samples against the
+# real parser so the two grammars cannot drift silently.
+axle_parser.workspace = true

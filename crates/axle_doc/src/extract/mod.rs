@@ -204,6 +204,29 @@ mod tests {
     }
 
     #[test]
+    fn test_exception_grammar_coincides_with_parser() {
+        // The walker's `parse_exception` is a deliberately decoupled
+        // re-implementation of the parser's `exception` grammar
+        // (`axle_parser::declarations::structs`). This pins the shared
+        // surface: a sample the real parser accepts must extract to
+        // the same name/base/field/ctor shape — if the parser grammar
+        // evolves, this sample (and the walker) must follow.
+        let src = "exception Foo extends IOException {
+                   code : i32,
+                   constructor(code : i32) { this.code = code; }
+}";
+        let tokens = axle_lexer::tokenize(src).expect("lex");
+        axle_parser::Parser::new(tokens)
+            .parse_program()
+            .expect("the coincidence sample must stay parser-valid");
+        let module = extract_module("std/test", src).expect("extract");
+        let class = &module.classes[0];
+        assert_eq!(class.name, "Foo");
+        assert_eq!(class.header, "extends IOException");
+        assert_eq!(class.constructors.len(), 1);
+    }
+
+    #[test]
     fn test_extract_nameless_exception_yields_no_class() {
         // Malformed input must not panic — the walker is permissive
         // and simply produces no entry.
