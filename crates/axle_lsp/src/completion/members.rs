@@ -32,6 +32,12 @@ fn items_for_type(ty: &HirType, hir: &HirProgram) -> Vec<CompletionItem> {
     match ty {
         HirType::User(id) => collect_user_type_members(*id, hir, &mut out, 0),
         HirType::String => collect_string_methods(&mut out),
+        // Numeric / bool receivers route `.toString()` to the matching
+        // `…ToString` free fn in sema (see `try_numeric_method`); mirror
+        // exactly that surface here.
+        HirType::I32 | HirType::I64 | HirType::F64 | HirType::Bool => {
+            collect_numeric_methods(&mut out)
+        }
         HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
             return items_for_type(inner, hir)
         }
@@ -140,6 +146,17 @@ fn bare_method_name(qualified: &str) -> &str {
         return rest;
     }
     qualified
+}
+
+/// The primitive numeric / bool method surface — only `toString()`
+/// today, matching `try_numeric_method` in sema.
+fn collect_numeric_methods(out: &mut Vec<CompletionItem>) {
+    out.push(CompletionItem {
+        label: "toString".into(),
+        kind: Some(CompletionItemKind::METHOD),
+        detail: Some("() : string".into()),
+        ..Default::default()
+    });
 }
 
 fn collect_string_methods(out: &mut Vec<CompletionItem>) {
