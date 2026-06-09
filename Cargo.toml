@@ -161,6 +161,27 @@ debug = "line-tables-only"
 debug = false
 opt-level = 1
 
+# `axle_runtime` / `axle_stdlib` are workspace members, so the `*` glob
+# above does NOT trim them — they'd inherit `[profile.dev]` (opt-0 +
+# line-tables debug) and ship a ~50 MB staticlib. But their `staticlib`
+# output is linked into EVERY compiled Axle program, so it must always be
+# release-quality regardless of how the compiler itself is built: real
+# codegen for the hot runtime paths (arena / refcount / collections /
+# println) and no debuginfo (the DWARF here is Rust-internal — Axle emits
+# no source-level debug info). These overrides apply in dev and test too.
+[profile.dev.package.axle_runtime]
+opt-level = 3
+debug = false
+[profile.dev.package.axle_stdlib]
+opt-level = 3
+debug = false
+[profile.test.package.axle_runtime]
+opt-level = 3
+debug = false
+[profile.test.package.axle_stdlib]
+opt-level = 3
+debug = false
+
 # Workspace-wide lints. Strict on `unsafe` and wildcards (§H2 audit completed).
 [workspace.lints.clippy]
 wildcard_enum_match_arm = "deny"
