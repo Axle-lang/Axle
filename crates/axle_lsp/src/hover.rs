@@ -14,7 +14,7 @@ use crate::doc_comments::DocComments;
 use crate::document::Document;
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::ids::TypeId;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef};
 use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 
 /// Compute the hover payload for `position` in `doc`.
@@ -22,20 +22,80 @@ pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
     let report = doc.report.as_ref()?;
     let analysis = report.analysis.as_ref()?;
     let offset = position_to_offset(&doc.rope, position)?;
-    let node = analysis
-        .span_index
-        .smallest_enclosing(report.source_id, offset)?;
-    let (expr, enclosing) = crate::goto::find_expr_with_fn(&analysis.hir, node)?;
-    // Documentation for the declaration the cursor's expression refers
-    // to: a user declaration in this document (recovered from the cached
-    // source scan), or a stdlib symbol (carried in the embedded metadata).
     let (source, comments) = doc.doc_comments();
-    let doc_md = user_doc(&expr, &analysis.hir, report.source_id, source, comments)
-        .or_else(|| stdlib_doc(&expr, &analysis.hir));
-    // How the compiler will treat a local / parameter (tier, ownership,
-    // mutation, slot), read off sema's stamps in the enclosing function.
-    let memory_md = enclosing.and_then(|f| crate::memory::describe(&expr.kind, f));
-    Some(render_hover(&expr, analysis, memory_md, doc_md))
+
+    // 1. Expression under the cursor — the common case.
+    if let Some(node) = analysis
+        .span_index
+        .smallest_enclosing(report.source_id, offset)
+    {
+        if let Some((expr, enclosing)) = crate::goto::find_expr_with_fn(&analysis.hir, node) {
+            // Documentation for the declaration the cursor's expression
+            // refers to: a user declaration in this document, or a stdlib
+            // symbol from the embedded metadata.
+            let doc_md = user_doc(&expr, &analysis.hir, report.source_id, source, comments)
+                .or_else(|| stdlib_doc(&expr, &analysis.hir));
+            // How the compiler treats a local / parameter (tier, ownership,
+            // mutation, slot), read off sema's stamps in the enclosing fn.
+            let memory_md = enclosing.and_then(|f| crate::memory::describe(&expr.kind, f));
+            return Some(render_hover(&expr, analysis, memory_md, doc_md));
+        }
+    }
+
+    // 2. Declaration identifier under the cursor — a binding / type name
+    //    carries no expression node, so resolve it by declaration span.
+    hover_declaration(&analysis.hir, report.source_id, offset)
+}
+
+/// Hover for a declaration identifier (a binding / type name), which has
+/// no `HirExpr` node in the span index — matched against the declaration
+/// spans sema stamps.
+fn hover_declaration(hir: &HirProgram, source: SourceId, offset: u32) -> Option<Hover> {
+    // Local / parameter declarations, scoped to their function. Memory
+    // behaviour is most useful right here, at the `let` / parameter.
+    for f in &hir.functions {
+        for p in &f.params {
+            if span_contains(p.span, source, offset) {
+                let mem = crate::memory::describe(&HirExprKind::Param(p.id), f);
+                return Some(binding_hover(hir, &p.ty, "parameter", mem));
+            }
+        }
+        for l in &f.locals {
+            if span_contains(l.span, source, offset) {
+                let mem = crate::memory::describe(&HirExprKind::Local(l.id), f);
+                return Some(binding_hover(hir, &l.ty, "local binding", mem));
+            }
+        }
+    }
+    None
+}
+
+/// Hover body for a binding declaration: type + kind + memory behaviour.
+fn binding_hover(hir: &HirProgram, ty: &HirType, kind: &str, memory_md: Option<String>) -> Hover {
+    let mut value = format!(
+        "```axle\n{}\n```\n\n**{}**",
+        crate::render::render_type(hir, ty),
+        kind
+    );
+    if let Some(md) = memory_md {
+        value.push_str("\n\n");
+        value.push_str(&md);
+    }
+    markup(value)
+}
+
+fn markup(value: String) -> Hover {
+    Hover {
+        contents: HoverContents::Markup(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value,
+        }),
+        range: None,
+    }
+}
+
+fn span_contains(span: Span, source: SourceId, offset: u32) -> bool {
+    span.source() == source && span.start() <= offset && offset < span.end()
 }
 
 fn render_hover(

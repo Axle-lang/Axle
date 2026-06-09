@@ -107,15 +107,5 @@ pub(super) fn current_analysis(doc: &Document) -> Option<(&Analysis, axle_diagno
 
 /// Render a user function's signature for a completion detail.
 pub(super) fn format_user_function_sig(f: &HirFunction, hir: &HirProgram) -> String {
-    let params: Vec<_> = f
-        .params
-        .iter()
-        .map(|p| format!("{}: {}", p.name, crate::render::render_type(hir, &p.ty)))
-        .collect();
-    format!(
-        "fn {}({}) : {}",
-        f.name,
-        params.join(", "),
-        crate::render::render_type(hir, &f.return_type),
-    )
+    crate::render::function_signature(hir, f)
 }

@@ -8,11 +8,27 @@
 //! onto it, so the two can never drift (`Point*`, `Array<T>`, `null` are
 //! spelled once).
 
-use axle_hir::{HirProgram, HirType, TypeId};
+use axle_hir::{HirFunction, HirProgram, HirType, TypeId};
 
 /// Render a resolved [`HirType`] to its Axle surface spelling.
 pub fn render_type(hir: &HirProgram, ty: &HirType) -> String {
     axle_sema::pretty::pretty_type(&hir.types, ty)
+}
+
+/// Render a function's signature (`fn name(p: T, …) : R`) for a hover,
+/// outline detail, or completion detail — one spelling, shared.
+pub fn function_signature(hir: &HirProgram, f: &HirFunction) -> String {
+    let params: Vec<String> = f
+        .params
+        .iter()
+        .map(|p| format!("{}: {}", p.name, render_type(hir, &p.ty)))
+        .collect();
+    format!(
+        "fn {}({}) : {}",
+        f.name,
+        params.join(", "),
+        render_type(hir, &f.return_type)
+    )
 }
 
 /// Render a [`TypeId`] to its declared name (`TypeId(N)` if the id hasn't

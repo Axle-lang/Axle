@@ -177,17 +177,7 @@ fn function_symbol(
 }
 
 fn fn_signature(f: &HirFunction, hir: &HirProgram) -> String {
-    let params: Vec<_> = f
-        .params
-        .iter()
-        .map(|p| format!("{}: {}", p.name, crate::render::render_type(hir, &p.ty)))
-        .collect();
-    format!(
-        "fn {}({}) : {}",
-        f.name,
-        params.join(", "),
-        crate::render::render_type(hir, &f.return_type)
-    )
+    crate::render::function_signature(hir, f)
 }
 
 #[allow(deprecated)]

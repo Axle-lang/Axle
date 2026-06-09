@@ -35,6 +35,23 @@ fn hover_reports_memory_for_immutable_local() {
 }
 
 #[test]
+fn hover_on_local_declaration_shows_type_and_memory() {
+    let src = "fn main() : i32 { let count = 1; return count; }";
+    let doc = doc_with(src);
+    // Cursor on the `count` identifier in its `let` declaration.
+    let col = (src.find("let count").unwrap() + 4) as u32;
+    let text = hover_text(&doc, Position::new(0, col));
+    assert!(
+        text.contains("local binding"),
+        "declaration hover should label the binding: {text}"
+    );
+    assert!(
+        text.contains("Memory behaviour"),
+        "declaration hover should show memory behaviour: {text}"
+    );
+}
+
+#[test]
 fn hover_reports_memory_for_mutated_local() {
     let src = "fn main() : i32 { let x = 1; x = 2; return x; }";
     let doc = doc_with(src);
