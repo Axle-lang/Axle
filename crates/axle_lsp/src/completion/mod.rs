@@ -23,7 +23,6 @@ mod type_ref;
 use crate::analysis::Analysis;
 use crate::conversions::position_to_offset;
 use crate::document::Document;
-use axle_hir::{HirFunction, HirProgram};
 use std::collections::HashSet;
 use tower_lsp::lsp_types::{CompletionItem, Documentation, MarkupContent, MarkupKind, Position};
 
@@ -103,9 +102,4 @@ pub(super) fn current_analysis(doc: &Document) -> Option<(&Analysis, axle_diagno
     let report = doc.report.as_ref()?;
     let analysis = report.analysis.as_ref()?;
     Some((analysis, report.source_id))
-}
-
-/// Render a user function's signature for a completion detail.
-pub(super) fn format_user_function_sig(f: &HirFunction, hir: &HirProgram) -> String {
-    crate::render::function_signature(hir, f)
 }

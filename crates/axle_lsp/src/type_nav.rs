@@ -60,17 +60,10 @@ pub fn implementation_at(doc: &Document, uri: &Url, position: Position) -> Optio
 /// underlying user `TypeId`, if any.
 fn user_type_id(ty: &HirType) -> Option<TypeId> {
     match ty {
-        HirType::User(id) => Some(*id),
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::HeapWeak(inner)
-        | HirType::Borrow(inner)
-        | HirType::Nullable(inner)
-        | HirType::Future(inner)
-        | HirType::AsyncFuture(inner)
-        | HirType::Range(inner) => user_type_id(inner),
-        HirType::ArenaRef(inner, _) => user_type_id(inner),
-        _ => None,
+        HirType::Future(inner) | HirType::AsyncFuture(inner) | HirType::Range(inner) => {
+            user_type_id(inner)
+        }
+        other => other.peel_class_id(),
     }
 }
 

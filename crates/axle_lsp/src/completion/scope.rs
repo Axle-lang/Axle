@@ -3,11 +3,9 @@
 //! stdlib surface (with auto-import edits).
 
 use super::import::describe_export_signature;
-use super::{
-    current_analysis, dedup_by_label, doc_markup, format_user_function_sig, names_analysis, rank,
-    ranked,
-};
+use super::{current_analysis, dedup_by_label, doc_markup, names_analysis, rank, ranked};
 use crate::document::Document;
+use crate::imports::module_use_path;
 use crate::stdlib::stdlib;
 use axle_diagnostics::SourceId;
 use axle_hir::{naming, HirFunction, HirProgram, HirTypeDef};
@@ -20,13 +18,7 @@ pub(super) fn type_position_items(doc: &Document) -> Vec<CompletionItem> {
     let mut out = primitive_type_items();
     if let Some(analysis) = names_analysis(doc) {
         for (_, def) in &analysis.hir.types {
-            let (label, kind) = match def {
-                HirTypeDef::Class { name, .. } => (name.clone(), CompletionItemKind::CLASS),
-                HirTypeDef::Struct { name, .. } => (name.clone(), CompletionItemKind::STRUCT),
-                HirTypeDef::Interface { name, .. } => (name.clone(), CompletionItemKind::INTERFACE),
-                HirTypeDef::Enum { name, .. } => (name.clone(), CompletionItemKind::ENUM),
-                HirTypeDef::Alias { name, .. } => (name.clone(), CompletionItemKind::CLASS),
-            };
+            let (label, kind) = type_completion_entry(def);
             out.push(CompletionItem {
                 label,
                 kind: Some(kind),
@@ -37,11 +29,12 @@ pub(super) fn type_position_items(doc: &Document) -> Vec<CompletionItem> {
     // Stdlib types/classes (visible without `use` for the prelude
     // set — we don't filter here; the editor's fuzzy filter does).
     for module in &stdlib().modules {
+        let detail = format!("stdlib {}", module_use_path(&module.path));
         for t in &module.hir.types {
             out.push(CompletionItem {
                 label: t.name.clone(),
                 kind: Some(CompletionItemKind::STRUCT),
-                detail: Some(format!("stdlib {}", module.path.replace('/', "::"))),
+                detail: Some(detail.clone()),
                 ..Default::default()
             });
         }
@@ -49,7 +42,7 @@ pub(super) fn type_position_items(doc: &Document) -> Vec<CompletionItem> {
             out.push(CompletionItem {
                 label: c.name.clone(),
                 kind: Some(CompletionItemKind::CLASS),
-                detail: Some(format!("stdlib {}", module.path.replace('/', "::"))),
+                detail: Some(detail.clone()),
                 ..Default::default()
             });
         }
@@ -75,7 +68,7 @@ pub(super) fn new_position_items(doc: &Document) -> Vec<CompletionItem> {
             out.push(CompletionItem {
                 label: c.name.clone(),
                 kind: Some(CompletionItemKind::CLASS),
-                detail: Some(format!("stdlib {}", module.path.replace('/', "::"))),
+                detail: Some(format!("stdlib {}", module_use_path(&module.path))),
                 ..Default::default()
             });
         }
@@ -163,7 +156,7 @@ fn auto_import_edit(ctx: &ImportCtx, module_path: &str, name: &str) -> Option<Ve
 /// source module shown in the detail.
 fn append_stdlib_prelude(out: &mut Vec<CompletionItem>, ctx: &ImportCtx) {
     for module in &stdlib().modules {
-        let module_path = module.path.replace('/', "::");
+        let module_path = module_use_path(&module.path);
         for f in &module.hir.functions {
             // Skip mangled class methods (`Class.method`); they only
             // show up via `.` completion on a receiver.
@@ -300,6 +293,12 @@ fn enclosing_function(hir: &HirProgram, source_id: SourceId, offset: u32) -> Opt
     best.map(|(f, _)| f)
 }
 
+/// Keywords proposed by bare-identifier completion. A *curated* subset
+/// of the lexer's keyword set (internal / exotic keywords are left out
+/// on purpose); every entry must still be a real lexer keyword — the
+/// test below feeds each one to `axle_lexer::tokenize` so a renamed or
+/// removed keyword breaks the build instead of completing to a spelling
+/// the parser rejects.
 const KEYWORDS: &[&str] = &[
     "let",
     "const",
@@ -330,7 +329,6 @@ const KEYWORDS: &[&str] = &[
     "true",
     "false",
     "this",
-    "self",
     "async",
     "await",
     "spawn",
@@ -338,9 +336,13 @@ const KEYWORDS: &[&str] = &[
     "mut",
     "own",
     "shared",
-    "pub",
+    "public",
     "private",
     "protected",
+    "static",
+    "abstract",
+    "readonly",
+    "unsafe",
     "use",
     "defer",
 ];
@@ -397,20 +399,14 @@ fn append_user_symbols(out: &mut Vec<CompletionItem>, hir: &HirProgram) {
             CompletionItem {
                 label: f.name.clone(),
                 kind: Some(CompletionItemKind::FUNCTION),
-                detail: Some(format_user_function_sig(f, hir)),
+                detail: Some(crate::render::function_signature(hir, f)),
                 ..Default::default()
             },
             rank::USER,
         ));
     }
     for (_, def) in &hir.types {
-        let (label, kind) = match def {
-            HirTypeDef::Class { name, .. } => (name.clone(), CompletionItemKind::CLASS),
-            HirTypeDef::Struct { name, .. } => (name.clone(), CompletionItemKind::STRUCT),
-            HirTypeDef::Interface { name, .. } => (name.clone(), CompletionItemKind::INTERFACE),
-            HirTypeDef::Enum { name, .. } => (name.clone(), CompletionItemKind::ENUM),
-            HirTypeDef::Alias { name, .. } => (name.clone(), CompletionItemKind::CLASS),
-        };
+        let (label, kind) = type_completion_entry(def);
         out.push(ranked(
             CompletionItem {
                 label,
@@ -420,6 +416,18 @@ fn append_user_symbols(out: &mut Vec<CompletionItem>, hir: &HirProgram) {
             },
             rank::USER,
         ));
+    }
+}
+
+/// The completion label + kind for a user type declaration — one
+/// mapping shared by type-position and bare-identifier completion.
+fn type_completion_entry(def: &HirTypeDef) -> (String, CompletionItemKind) {
+    match def {
+        HirTypeDef::Class { name, .. } => (name.clone(), CompletionItemKind::CLASS),
+        HirTypeDef::Struct { name, .. } => (name.clone(), CompletionItemKind::STRUCT),
+        HirTypeDef::Interface { name, .. } => (name.clone(), CompletionItemKind::INTERFACE),
+        HirTypeDef::Enum { name, .. } => (name.clone(), CompletionItemKind::ENUM),
+        HirTypeDef::Alias { name, .. } => (name.clone(), CompletionItemKind::CLASS),
     }
 }
 
@@ -436,4 +444,18 @@ fn primitive_type_items() -> Vec<CompletionItem> {
             ..Default::default()
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn test_keywords_are_lexer_keywords_not_identifiers() {
+        for k in super::KEYWORDS {
+            let tokens = axle_lexer::tokenize(k).expect("completion keyword must lex");
+            assert!(
+                !matches!(tokens[0].token, axle_lexer::Token::Identifier(_)),
+                "completion keyword `{k}` is not a lexer keyword"
+            );
+        }
+    }
 }

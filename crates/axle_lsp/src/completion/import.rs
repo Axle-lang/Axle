@@ -4,6 +4,7 @@
 use super::type_ref::format_type_ref;
 use super::{doc_markup, rank, ranked};
 use crate::document::Document;
+use crate::imports::module_use_path;
 use crate::stdlib::stdlib;
 use axle_hir::naming;
 use axle_hir::stdlib_metadata::{HirFunctionExport, StdlibModule};
@@ -63,7 +64,7 @@ fn stdlib_import_items(segments: &[String]) -> Vec<CompletionItem> {
                     CompletionItem {
                         label: next.to_string(),
                         kind: Some(CompletionItemKind::MODULE),
-                        detail: Some(format!("module {}{}", parent.replace('/', "::"), next)),
+                        detail: Some(format!("module {}{}", module_use_path(&parent), next)),
                         ..Default::default()
                     },
                     rank::USER,
@@ -81,9 +82,9 @@ fn append_import_symbols(
     module: &StdlibModule,
     seen: &mut HashSet<(u8, String)>,
 ) {
-    let path = module.path.replace('/', "::");
+    let path = module_use_path(&module.path);
     for f in &module.hir.functions {
-        if f.name.contains(naming::LLVM_SEP) || f.name.starts_with("__") {
+        if f.name.contains(naming::LLVM_SEP) || naming::is_internal(&f.name) {
             continue;
         }
         if seen.insert((0, f.name.clone())) {
@@ -148,7 +149,11 @@ fn append_import_symbols(
 /// mirrors the compiler's: `crate::` from the package root, anything else
 /// relative to the active file's folder.
 fn append_local_module_items(out: &mut Vec<CompletionItem>, segments: &[String], active: &Path) {
-    if segments.first().map(|s| s == "std").unwrap_or(false) {
+    if segments
+        .first()
+        .map(|s| s == axle_project::layout::SEG_STD)
+        .unwrap_or(false)
+    {
         return; // the stdlib branch owns `std::…`
     }
     let model = axle_project::discover(active);
@@ -157,7 +162,10 @@ fn append_local_module_items(out: &mut Vec<CompletionItem>, segments: &[String],
 
     let base_dir = if segs.is_empty() {
         // `use |` — offer the crate root plus the active file's siblings.
-        out.push(local_module_item("crate", "module root"));
+        out.push(local_module_item(
+            axle_project::layout::SEG_CRATE,
+            "module root",
+        ));
         file_dir.to_path_buf()
     } else {
         match axle_project::module_dir_for(file_dir, &model.root, &segs) {
@@ -184,7 +192,12 @@ fn list_local_modules(out: &mut Vec<CompletionItem>, dir: &Path, active: &Path) 
                     out.push(local_module_item(name, "module folder"));
                 }
             }
-        } else if p.extension().map(|x| x == "axle").unwrap_or(false) && p != active {
+        } else if p
+            .extension()
+            .map(|x| x == axle_project::layout::AXLE_EXT)
+            .unwrap_or(false)
+            && p != active
+        {
             if let Some(stem) = p.file_stem().and_then(|n| n.to_str()) {
                 if seen.insert(stem.to_string()) {
                     out.push(local_module_item(stem, "module"));

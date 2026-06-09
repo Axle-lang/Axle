@@ -52,7 +52,7 @@ pub(super) fn detect_context(rope: &Rope, pos: Position) -> CompletionContext {
 
     // `use foo::bar::|` — back-scan the line for a leading `use `
     // (after optional whitespace).
-    if let Some(rest) = trimmed.strip_prefix("use ") {
+    if let Some(rest) = trimmed.strip_prefix(crate::imports::USE_PREFIX) {
         let rest = rest.trim_start();
         let segments = split_use_segments(rest);
         return CompletionContext::InImport { segments };
@@ -168,13 +168,13 @@ fn split_use_segments(rest: &str) -> Vec<String> {
     if cleaned.is_empty() {
         return Vec::new();
     }
-    let parts: Vec<&str> = cleaned.split("::").collect();
+    let parts: Vec<&str> = cleaned.split(crate::imports::PATH_SEP).collect();
     let mut segs: Vec<String> = parts.iter().map(|s| s.trim().to_string()).collect();
     // If the cursor is mid-typing a fresh segment after `::`, the
     // last entry is empty — drop it so the parent path is exact.
     if segs.last().map(|s| s.is_empty()).unwrap_or(false) {
         segs.pop();
-    } else if !rest.ends_with("::") {
+    } else if !rest.ends_with(crate::imports::PATH_SEP) {
         // Cursor sits inside a partial segment — drop it so the
         // parent is the path up to (but not including) that segment.
         segs.pop();

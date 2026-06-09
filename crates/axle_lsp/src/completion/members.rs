@@ -1,8 +1,8 @@
 //! Member completion (`receiver.|`) and scoped-path completion
 //! (`Namespace::|`).
 
-use super::format_user_function_sig;
 use crate::document::Document;
+use crate::render;
 use crate::stdlib::stdlib;
 use axle_hir::{naming, HirExpr, HirProgram, HirType, HirTypeDef, HirVisit, TypeId};
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
@@ -72,7 +72,7 @@ fn collect_user_type_members(
                 out.push(CompletionItem {
                     label: f.name.clone(),
                     kind: Some(CompletionItemKind::FIELD),
-                    detail: Some(crate::render::render_type(hir, &f.ty)),
+                    detail: Some(render::render_type(hir, &f.ty)),
                     ..Default::default()
                 });
             }
@@ -87,7 +87,7 @@ fn collect_user_type_members(
                 out.push(CompletionItem {
                     label: bare.to_string(),
                     kind: Some(CompletionItemKind::METHOD),
-                    detail: Some(format_user_function_sig(f, hir)),
+                    detail: Some(render::function_signature(hir, f)),
                     ..Default::default()
                 });
             }
@@ -103,7 +103,7 @@ fn collect_user_type_members(
                 out.push(CompletionItem {
                     label: f.name.clone(),
                     kind: Some(CompletionItemKind::FIELD),
-                    detail: Some(crate::render::render_type(hir, &f.ty)),
+                    detail: Some(render::render_type(hir, &f.ty)),
                     ..Default::default()
                 });
             }
@@ -119,10 +119,10 @@ fn collect_user_type_members(
                         "({}) : {}",
                         m.params
                             .iter()
-                            .map(|p| crate::render::render_type(hir, &p.ty))
+                            .map(|p| render::render_type(hir, &p.ty))
                             .collect::<Vec<_>>()
                             .join(", "),
-                        crate::render::render_type(hir, &m.return_type)
+                        render::render_type(hir, &m.return_type)
                     )),
                     ..Default::default()
                 });
@@ -142,7 +142,7 @@ fn bare_method_name(qualified: &str) -> &str {
     if let Some((_, rest)) = qualified.rsplit_once(naming::LLVM_SEP) {
         return rest;
     }
-    if let Some((_, rest)) = qualified.rsplit_once("::") {
+    if let Some((_, rest)) = qualified.rsplit_once(crate::imports::PATH_SEP) {
         return rest;
     }
     qualified
