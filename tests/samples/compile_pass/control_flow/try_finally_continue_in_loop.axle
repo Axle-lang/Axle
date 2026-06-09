@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 17
+// A `continue` inside a try body runs the finally before re-testing
+// the loop condition — once per iteration, including skipped ones.
+fn main() : i32 {
+    let x : i32 = 0;
+    let i : i32 = 0;
+    while (i < 3) {
+        i = i + 1;
+        try {
+            if (i == 2) {
+                continue;
+            }
+            x = x + 1;
+        } finally {
+            x = x + 5;
+        }
+    }
+    return x;
+}

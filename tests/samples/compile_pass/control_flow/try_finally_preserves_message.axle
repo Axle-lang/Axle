@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// The polling slot holds ONE pending exception. A finally body that
+// runs on the rethrow path (and itself calls a non-throwing fn) must
+// not clobber the in-flight exception: the outer catch still reads
+// the original message.
+exception Original {}
+
+fn touch() : i32 {
+    return 1;
+}
+
+fn main() : i32 {
+    let probe : i32 = 0;
+    try {
+        try {
+            throw Original("first-cause")
+        } finally {
+            probe = touch();
+        }
+    } catch e : Original {
+        if (e.message != "first-cause") {
+            return 2;
+        }
+    }
+    if (probe != 1) {
+        return 3;
+    }
+    return 0;
+}

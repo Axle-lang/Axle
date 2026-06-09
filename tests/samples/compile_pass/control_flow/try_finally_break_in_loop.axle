@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 12
+// A `break` inside a try body runs the finally before leaving the
+// loop (emit_finallies_above_depth on the abrupt edge), exactly once.
+fn main() : i32 {
+    let x : i32 = 0;
+    let i : i32 = 0;
+    while (i < 5) {
+        try {
+            x = x + 1;
+            if (i == 1) {
+                break;
+            }
+        } finally {
+            x = x + 5;
+        }
+        i = i + 1;
+    }
+    return x;
+}
