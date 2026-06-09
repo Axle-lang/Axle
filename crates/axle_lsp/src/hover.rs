@@ -14,10 +14,7 @@ use crate::doc_comments::DocComments;
 use crate::document::Document;
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::ids::TypeId;
-use axle_hir::{
-    walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirTypeDef,
-    HirVisit,
-};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef};
 use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 
 /// Compute the hover payload for `position` in `doc`.
@@ -28,7 +25,7 @@ pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
     let node = analysis
         .span_index
         .smallest_enclosing(report.source_id, offset)?;
-    let expr = find_expr(&analysis.hir, node)?;
+    let (expr, _) = crate::goto::find_expr_with_fn(&analysis.hir, node)?;
     // Documentation for the declaration the cursor's expression refers
     // to: a user declaration in this document (recovered from the cached
     // source scan), or a stdlib symbol (carried in the embedded metadata).
@@ -160,34 +157,6 @@ fn field_span(hir: &HirProgram, origin: TypeId, index: u32) -> Option<Span> {
             fields.get(index as usize).map(|f| f.span)
         }
         _ => None,
-    }
-}
-
-/// Find the `HirExpr` whose `id == target` anywhere in the program.
-fn find_expr(hir: &axle_hir::HirProgram, target: HirNodeId) -> Option<HirExpr> {
-    let mut finder = ExprFinder {
-        target,
-        found: None,
-    };
-    walk_hir_program(&mut finder, hir);
-    finder.found
-}
-
-struct ExprFinder {
-    target: HirNodeId,
-    found: Option<HirExpr>,
-}
-
-impl HirVisit for ExprFinder {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.found.is_some() {
-            return;
-        }
-        if expr.id == self.target {
-            self.found = Some(expr.clone());
-            return;
-        }
-        axle_hir::walk_hir_expr(self, expr);
     }
 }
 
