@@ -37,12 +37,16 @@
 //! - `workspace/symbol` — fuzzy-filtered symbols across every open
 //!   document.
 //!
+//! Analysis is project-aware: the active file's import closure (sibling
+//! modules, `axle.toml` path dependencies) is compiled as one unit, so
+//! `use crate::…` resolves and navigation crosses files.
+//!
 //! What is deliberately absent:
 //! the `salsa` incremental layer (every request re-runs the full
 //! pipeline), error recovery in the parser (sema bails on the
 //! first error, though `last_good_analysis` keeps hover/completion
-//! alive while the user edits through a break), the VSCode
-//! extension, and a source-formatter crate.
+//! alive while the user edits through a break), and a source-formatter
+//! crate.
 
 pub mod analysis;
 pub mod code_actions;
