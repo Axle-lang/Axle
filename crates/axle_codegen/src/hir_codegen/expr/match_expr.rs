@@ -6,6 +6,7 @@
 //! silently compile as "never match".
 
 use super::ProgramCodegen;
+use super::{mem, slot};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::runtime::call_builder;
 use crate::labels;
@@ -47,7 +48,7 @@ pub(in crate::hir_codegen) fn match_expr<'ctx, 'hir>(
         // whatever slot was previously bound to that id so we can
         // restore on arm exit, keeping every binding scoped to its
         // arm. Catalogued as L13 in `.claude/docs/limitations.md`.
-        let mut bindings: Vec<(u32, Option<super::slot::LocalSlot<'ctx>>)> = Vec::new();
+        let mut bindings: Vec<(u32, Option<slot::LocalSlot<'ctx>>)> = Vec::new();
         let matches = pattern_matches(cg, &arm.pattern, scrutinee_val, &mut bindings)?;
 
         // Routing depends on whether the arm has a guard: a guarded
@@ -143,7 +144,7 @@ fn pattern_matches<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     pat: &HirPattern,
     scrutinee: BasicValueEnum<'ctx>,
-    bindings: &mut Vec<(u32, Option<super::slot::LocalSlot<'ctx>>)>,
+    bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     match pat {
         HirPattern::Wildcard => Ok(cg.const_bool(true)),
@@ -159,7 +160,7 @@ fn pattern_matches<'ctx, 'hir>(
                 .state
                 .bindings
                 .locals
-                .insert(local_id.0, super::slot::LocalSlot::Alloca(alloca));
+                .insert(local_id.0, slot::LocalSlot::Alloca(alloca));
             bindings.push((local_id.0, prev));
             Ok(cg.const_bool(true))
         }
@@ -190,7 +191,7 @@ fn match_struct<'ctx, 'hir>(
     scrutinee: BasicValueEnum<'ctx>,
     class_id: axle_hir::TypeId,
     fields: &[(u32, HirPattern)],
-    bindings: &mut Vec<(u32, Option<super::slot::LocalSlot<'ctx>>)>,
+    bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     if fields.is_empty() {
         return Ok(cg.const_bool(true));
@@ -205,7 +206,7 @@ fn match_struct<'ctx, 'hir>(
 
     let mut acc: Option<IntValue<'ctx>> = None;
     for (field_idx, sub_pat) in fields {
-        let gep = super::mem::cached_struct_field_gep(
+        let gep = mem::cached_struct_field_gep(
             cg,
             struct_ty,
             recv_ptr,
@@ -249,7 +250,7 @@ fn match_or<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     branches: &[HirPattern],
     scrutinee: BasicValueEnum<'ctx>,
-    bindings: &mut Vec<(u32, Option<super::slot::LocalSlot<'ctx>>)>,
+    bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let mut iter = branches.iter();
     let Some(first) = iter.next() else {

@@ -601,7 +601,18 @@ CONV-001), `check_layers.sh` (R-01…R-08 layering, see §0/§1),
 outside an `impl HirVisit*` carries no wildcard arm, so a new
 `HirStmtKind` breaks the build instead of being silently skipped — the
 exhaustiveness principle of CONV-003/CONV-028 applied to the sema
-statement walkers).
+statement walkers), `check_no_manual_full_hir_walk.sh` (stricter sibling
+of the wildcard gate: a statement-kind `match` covering ≥4 loop variants
+— the signature of a full statement walk — is rejected even when fully
+enumerated, unless it sits inside an `impl HirVisit* / HirStmtRewrite` or
+delegates descent to `walk_hir_stmt*`, so the `axle_hir::visitor` descent
+skeleton is never re-rolled by hand), `check_no_raw_ptr_outside_unsafe.sh`
+(every `… as ptr` cast in the stdlib `.axle` surface is confined to an
+`unsafe { … }` block — the early-warning mirror of the sema E0707 gate).
+
+This §11 table is the **authoritative** list of watchdogs (CONV-045);
+`CLAUDE.md` and `.claude/docs/overview/pipeline.md` reference it rather
+than maintaining a divergent subset.
 
 Shared helper: `tools/lib/test_boundary.sh` computes the inline
 test-module boundary for the line-scanning watchdogs — a `#[cfg(test)]`

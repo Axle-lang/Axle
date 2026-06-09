@@ -93,6 +93,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         owns_ffi_string: false,
         static_buf_count,
         known_nonneg: false,
+        load_nonnull: false,
     });
 
     // Bind the local's static range when the initialiser has one.

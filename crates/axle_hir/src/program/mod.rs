@@ -147,6 +147,19 @@ pub struct HirProgram {
     /// `analysis::tail_call::compute` is the sole writer.
     pub tail_call_sites: std::collections::HashSet<HirNodeId>,
 
+    /// Per `Call` expression (`HirNodeId`), the owned-local scope-exit
+    /// cleanups that were active at that call point, in LIFO drop order.
+    /// When a callee throws and the exception propagates out of the
+    /// frame with **no enclosing try-scope**, codegen's synthesized
+    /// post-call unwind edge re-emits these — the normal-exit edge runs
+    /// them as ordinary HIR statements, but the unwind edge bypasses the
+    /// statement list, so without this it would leak every owned local
+    /// (`Shared<T>` dec, `T[]` free, `DropOwnedObject`, `StackDtor`, …).
+    /// Sema's `hir_passes::drop_insertion` is the sole writer; it stamps
+    /// every call (the may-throw filter is codegen's existing
+    /// `skip_check`, so a non-throwing call's entry is simply never read).
+    pub call_site_unwind_cleanups: std::collections::HashMap<HirNodeId, Vec<crate::stmt::HirStmt>>,
+
     /// For each class `TypeId`, the list of every class whose `base`
     /// chain reaches it (transitively), starting with the parent
     /// itself. Codegen's exception dispatch reads `subclass_closure[Expected]`
@@ -208,6 +221,7 @@ pub struct HirProgram {
 pub struct AnalysesRun {
     pub may_throw: bool,
     pub tail_call: bool,
+    pub call_effects: bool,
     pub purity: bool,
     pub termination: bool,
     pub arena_usage: bool,

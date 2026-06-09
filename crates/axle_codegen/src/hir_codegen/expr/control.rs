@@ -4,6 +4,7 @@
 //! diamonds with a phi at the merge.
 
 use super::diamond::{lower_branch_expr, seal_branches_with_phi};
+use super::dispatch_stmt;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
@@ -121,7 +122,7 @@ pub(in crate::hir_codegen) fn block_expr<'ctx, 'hir>(
     block: &HirBlock,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     for stmt in &block.stmts {
-        super::dispatch_stmt::lower(cg, stmt)?;
+        dispatch_stmt::lower(cg, stmt)?;
         if cg.current_block_is_terminated() {
             // Early terminator (inner `return` / `throw` / `break`).
             // Merge value is unreachable; hand back a zero of Unit so

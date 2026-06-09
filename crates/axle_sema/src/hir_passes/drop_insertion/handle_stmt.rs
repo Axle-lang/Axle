@@ -29,10 +29,67 @@ impl Walker<'_> {
         }
     }
 
+    /// Drop every scope-exit cleanup registered for `local`, wherever it
+    /// sits in the open scope stack. Used when a reassignment makes the
+    /// binding alias a backing another binding already owns — the
+    /// canonical owner keeps its cleanup, this one is dropped so the
+    /// shared buffer is freed exactly once.
+    fn deregister_cleanup(&mut self, local: LocalId) {
+        for scope in &mut self.scopes {
+            scope.retain(|&l| l != local);
+        }
+        self.array_drops.remove(&local);
+        self.stack_dtor_classes.remove(&local);
+        self.owned_array_locals.remove(&local);
+    }
+
+    /// Defuse the array double-free that a reassignment `a = c` opens.
+    ///
+    /// Origin-collapse at `VariableDecl` only catches `let b = a`; a
+    /// *reassignment* of an already-registered single-owner heap-array
+    /// local to another owned array buffer (`a = c`, both dynamic `T[]`)
+    /// would otherwise free that shared buffer twice at scope exit —
+    /// `a`'s dec loads `a`'s current value (now `c`'s buffer) and `c`'s
+    /// dec loads the same. (`OriginMap` cannot help here: `MallocArray` /
+    /// `ArrayRepeat` are not alloc nodes it tracks, so `owned_origins`
+    /// is empty for array buffers — `owned_array_locals` is the registry
+    /// to consult.) When the RHS peels to another owned array local,
+    /// drop `a`'s cleanup; the canonical owner `c` frees the shared
+    /// buffer once. `a`'s previous backing becomes unreachable and leaks
+    /// — memory-safe, and inherent to reassigning a single-owner buffer
+    /// without an explicit free (a plain `a = malloc(...)` overwrite
+    /// already orphans the old buffer the same way). `Shared<T>` is
+    /// unaffected: it is never in `owned_array_locals` (each alias keeps
+    /// its own refcount slot).
+    fn drop_realiased_array_cleanup(&mut self, e: &HirExpr) {
+        let HirExprKind::Assign(assign) = &e.kind else {
+            return;
+        };
+        let Some(target) = assign.target.as_local() else {
+            return;
+        };
+        if !self.owned_array_locals.contains(&target) {
+            return;
+        }
+        let Some(src) = peel_to_local(&assign.value) else {
+            return;
+        };
+        if src != target && self.owned_array_locals.contains(&src) {
+            self.deregister_cleanup(target);
+        }
+    }
+
     pub(super) fn handle_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         let span = stmt.span;
         match stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
+                // Snapshot the owned-local cleanups active while `init`
+                // runs — before this binding is registered — so a
+                // throwing call in the initialiser unwinds them on the
+                // synthesized post-call edge.
+                if let Some(init) = &decl.init {
+                    self.stamp_throwing_calls(init, span);
+                }
                 // Track every binding whose type carries a heap
                 // allocation we own. The emit-site looks the type
                 // back up to pick the right cleanup shape
@@ -54,7 +111,7 @@ impl Walker<'_> {
                 // The `Shared.try_unwrap` recovery (`Nullable<HeapOwned<T>>`)
                 // is a fresh libc allocation the escape pass cannot
                 // stack-promote and that this scope still owns — register
-                // it for a scope-exit dtor-then-free (audit L-1).
+                // it for a scope-exit dtor-then-free.
                 //
                 // Crucially we gate on `TryUnwrapShared` *only*. A plain
                 // `HeapOwned<T>` whose init is still a `HeapAlloc` here has
@@ -80,8 +137,8 @@ impl Walker<'_> {
                     // A heap array buffer (`T[N](v)` / `malloc<T>(n)`,
                     // typed `HeapOwned<T>` by `promote_array_size`) is a
                     // libc/mmap allocation this scope owns — register it
-                    // for a tier-aware scope-exit `DropArray` (audit L-4 /
-                    // all heap array locals). `classify_array_buffer_init`
+                    // for a tier-aware scope-exit `DropArray` (covers all
+                    // heap array locals). `classify_array_buffer_init`
                     // returns `None` for a stack-promoted (alloca) or
                     // arena buffer, or an unknown-size huge buffer — leave
                     // those un-freed. Reuse every anti-double-free skip:
@@ -101,6 +158,7 @@ impl Walker<'_> {
                                 self.owned_origins.insert(o);
                             }
                             self.array_drops.insert(decl.local, plan);
+                            self.owned_array_locals.insert(decl.local);
                             self.register_cleanup(decl.local);
                         }
                     } else if self.call_returns_fresh_owned(decl.init.as_ref()) {
@@ -153,12 +211,20 @@ impl Walker<'_> {
                         if let Some(o) = origin {
                             self.owned_origins.insert(o);
                         }
+                        if is_heap_array(&decl.ty) {
+                            self.owned_array_locals.insert(decl.local);
+                        }
                         self.register_cleanup(decl.local);
                     }
                 }
                 out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             }
             HirStmtKind::Return(expr) => {
+                // A throwing call in the returned expression (`return
+                // g();`) unwinds the still-live owned locals.
+                if let Some(e) = &expr {
+                    self.stamp_throwing_calls(e, span);
+                }
                 // `return buf.length;` reads `buf` but only the POD
                 // length escapes — the buffer must still be freed. The
                 // conservative skip set (every read local) would leak it.
@@ -186,6 +252,7 @@ impl Walker<'_> {
                 }
             }
             HirStmtKind::Throw(throw) => {
+                self.stamp_throwing_calls(&throw.value, span);
                 let referenced = collect_locals(&throw.value);
                 self.emit_exit_decs(out, &referenced, span);
                 out.push(HirStmt::new(HirStmtKind::Throw(throw), span));
@@ -225,7 +292,36 @@ impl Walker<'_> {
             // them through it means a new `HirStmtKind` forces a
             // decision in `walk_stmt_rewrite` rather than landing in a
             // silent wildcard here.
-            other => walk_stmt_rewrite(self, HirStmt::new(other, span), out),
+            //
+            // An expression statement that is an aliasing array
+            // reassignment (`a = c`) drops the target's scope-exit free
+            // first, then walks normally (preserving cleanup recursion
+            // into any nested block expression).
+            other => {
+                match &other {
+                    HirStmtKind::Expression(e) => {
+                        self.stamp_throwing_calls(e, span);
+                        self.drop_realiased_array_cleanup(e);
+                    }
+                    // An `if (g()) { … }` condition runs with the
+                    // current owned locals live; the branches are
+                    // recursed (with their own scopes) by `rewrite_block`.
+                    HirStmtKind::If(ifs) => self.stamp_throwing_calls(&ifs.condition, span),
+                    _ => {}
+                }
+                walk_stmt_rewrite(self, HirStmt::new(other, span), out)
+            }
         }
+    }
+}
+
+/// Peel `Cast` / `Local` wrappers to the bound local, when the
+/// expression is ultimately a bare local read (`a = c`, `a = c as T`).
+/// Anything else (an allocation, a call, a field read) returns `None`.
+fn peel_to_local(expr: &HirExpr) -> Option<LocalId> {
+    match &expr.kind {
+        HirExprKind::Local(id) => Some(*id),
+        HirExprKind::Cast(c) => peel_to_local(&c.expr),
+        _ => None,
     }
 }

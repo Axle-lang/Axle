@@ -2,6 +2,7 @@
 //! Resolves the base class via the codegen `class_bases` index, then
 //! calls `Base::__ctor(self, args…)`.
 
+use super::args;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
@@ -56,7 +57,7 @@ pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
     // matching against the base ctor's LLVM signature is handled
     // upstream by `stmt::misc::super_arg_check` (`wrap_implicit_widening`
     // wraps mismatched numerics with a `HirCast` before this point).
-    let lowered = super::args::lower_args_prepended(cg, self_val, &sc.args)?;
+    let lowered = args::lower_args_prepended(cg, self_val, &sc.args)?;
     cg.mcg
         .builder
         .build_call(base_ctor, &lowered, labels::LL_SUPER_CTOR)?;

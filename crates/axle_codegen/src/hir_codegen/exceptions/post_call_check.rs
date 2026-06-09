@@ -8,6 +8,7 @@ use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 use axle_common::abi::symbol;
+use axle_hir::HirNodeId;
 
 /// Emit the post-call exception-polling check. Inserted by
 /// `lower_llvm_call` after every user-function call — checks
@@ -24,8 +25,9 @@ use axle_common::abi::symbol;
 /// attribute is deferred — the function does carry `nounwind`
 /// today via `runtime_attrs::apply_runtime_purity_attrs`, which
 /// already lets LLVM elide unwind tables.
-pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
+pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
+    cg: &mut ProgramCodegen,
+    call_id: Option<HirNodeId>,
 ) -> Result<(), CodegenError> {
     let function = cg.current_function()?;
     let bool_ty = cg.context.bool_type();
@@ -103,9 +105,22 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx, 'hir>(
             scope.store_and_branch(cg, ptr_val, class_val)?;
         }
     } else {
-        // No enclosing try-scope: run every active `finally`, then
-        // propagate frame-by-frame (or abort in `main`).
+        // No enclosing try-scope: run every active `finally`, release
+        // the owned locals live at this call site, then propagate
+        // frame-by-frame (or abort in `main`).
         cg.emit_finallies_above_depth(0)?;
+        if !cg.current_block_is_terminated() {
+            // Re-run the owned-local scope-exit cleanups sema stamped for
+            // this call. The normal-exit edge runs them as HIR statements,
+            // but this synthesized unwind edge bypasses the statement
+            // list — without re-running them every owned local in the
+            // frame leaks. Sound against double-free:
+            // this edge propagates OUT of the frame, so the normal-path
+            // decs for these locals are never reached, and the cleanups
+            // below (defers / synchronized / ffi-strings / arena) cover a
+            // disjoint set.
+            emit_call_site_unwind_cleanups(cg, call_id)?;
+        }
         if !cg.current_block_is_terminated() {
             emit_unwind_propagation(cg)?;
         }
@@ -113,5 +128,30 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx, 'hir>(
 
     // Continue normal control flow.
     cg.mcg.builder.position_at_end(normal_bb);
+    Ok(())
+}
+
+/// Re-emit the owned-local scope-exit cleanups sema stamped for the
+/// throwing call `call_id`, in LIFO drop order, on the post-call unwind
+/// edge. A `None` id (e.g. a constructor invoke) or an unstamped call
+/// (nothing owned at that point) is a no-op.
+fn emit_call_site_unwind_cleanups(
+    cg: &mut ProgramCodegen,
+    call_id: Option<HirNodeId>,
+) -> Result<(), CodegenError> {
+    let Some(id) = call_id else {
+        return Ok(());
+    };
+    // Clone the stamped list out of the borrowed HIR so each statement can
+    // lower through `&mut cg` without aliasing the program reference.
+    let Some(stmts) = cg.hir.call_site_unwind_cleanups.get(&id).cloned() else {
+        return Ok(());
+    };
+    for stmt in &stmts {
+        crate::hir_codegen::stmt::dispatcher::lower(cg, stmt)?;
+        if cg.current_block_is_terminated() {
+            break;
+        }
+    }
     Ok(())
 }

@@ -6,6 +6,7 @@
 //!
 //! [`HirType::is_pointer_like`] gates the cached-load shortcut.
 
+use super::{cached_struct_field_gep, compute_index_gep};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::{slot, HeapPtrSlot, ProgramCodegen};
@@ -140,16 +141,10 @@ pub(in crate::hir_codegen) fn field_receiver_base_ptr<'ctx, 'hir>(
             } else {
                 let st = cg.resolve_struct_type(f.origin)?;
                 let base = field_receiver_base_ptr(cg, &f.receiver, tmp_label)?;
-                super::cached_struct_field_gep(
-                    cg,
-                    st,
-                    base,
-                    f.index,
-                    &labels::ll_field_gep(f.index),
-                )
+                cached_struct_field_gep(cg, st, base, f.index, &labels::ll_field_gep(f.index))
             }
         }
-        HirExprKind::Index(i) => super::compute_index_gep(
+        HirExprKind::Index(i) => compute_index_gep(
             cg,
             &i.receiver,
             &i.idx,

@@ -1,39 +1,20 @@
-# Build and Run Hello World
+# Build and run an Axle program
 
-## Prerequisites
-Ensure LLVM 18 is installed and `llc` is in PATH, or set:
+The `axle` CLI compiles a `.axle` source straight to a native binary (LLVM 18 →
+object → `lld`). There is no intermediate `lli` / `.ll` interpreter step.
+
 ```bash
-export LLVM_SYS_181_PREFIX=/path/to/llvm-18
+# Compile to a native executable, then run it
+cargo run -p axle_cli -- build tests/samples/compile_pass/hello.axle -o hello
+./hello
+
+# Check only (lex + parse + sema, no codegen)
+cargo run -p axle_cli -- check tests/samples/compile_pass/hello.axle
+
+# Inspect an intermediate artefact instead of a binary
+cargo run -p axle_cli -- build tests/samples/compile_pass/hello.axle --emit llvm -o hello.ll
 ```
 
-## Build the program
-```bash
-cargo run -p axle_cli -- build samples/hello.axle
-```
-
-This generates:
-- `a.ll` - LLVM IR
-- `a.out` - wrapper script for lli
-
-## Execute
-```bash
-lli a.ll
-```
-
-## Output
-```
-Hello, World!
-The answer is 42
-```
-
-## One-liner
-```bash
-cargo run -p axle_cli -- build samples/hello.axle && lli a.ll
-```
-
----
-
-## Alternative: Check only (no build)
-```bash
-cargo run -p axle_cli -- check samples/hello.axle
-```
+Toolchain setup (LLVM 18, `LLVM_SYS_181_PREFIX`, `lld`) lives in
+[`docs/src/build.md`](docs/src/build.md) and [`README.md`](README.md); Windows
+specifics in [`SETUP-WINDOWS.md`](SETUP-WINDOWS.md).

@@ -75,25 +75,30 @@ The opt level is not stored on the config; it is consumed by the
 
 | Preset | Description |
 |---|---|
-| `PipelineConfig::for_opt_level(0)` | Enables every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `escape_promote`, `inline_trivial`, `strength_reduce`, `dce`, `uninit_alloc`, `monotonic_break`, `slot_class`). `diagnostics = All`. Default for `axle build`. |
+| `PipelineConfig::for_opt_level(0)` | Enables every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `escape_promote`, `inline_trivial`, `self_tail_call`, `strength_reduce`, `licm`, `cse`, `dce`, `uninit_alloc`, `monotonic_break`, `auto_vectorize`, `slot_class`). `diagnostics = All`. Default for `axle build`. |
 | `PipelineConfig::for_opt_level(1..=3)` | Identical to `for_opt_level(0)` today; levels above 3 saturate to level 3. The HIR transform set is the same at every level; the LLVM-IR opt level is left to codegen. |
-| `PipelineConfig::for_lsp()` | Starts from `for_opt_level(0)` then disables `inline_trivial`, `dce`, `peephole`, `strength_reduce`, and sets `diagnostics = ErrorsOnly`. |
+| `PipelineConfig::for_lsp()` | Starts from `for_opt_level(0)` then disables the eight passes that rewrite or remove user expressions (below) and sets `diagnostics = ErrorsOnly`. |
 
 ## Why LSP disables some passes
 
 The LSP needs to see expressions **as the user wrote them** for
 hover / signature-help / goto-def. Transforms that rewrite or remove
-user expressions break the `HirNodeId` → source-span mapping:
+user expressions break the `HirNodeId` → source-span mapping, so
+`for_lsp()` turns these eight off:
 
 - `inline_trivial` substitutes the callee's body; the original `Call`
   shape vanishes from the index.
 - `dce` removes unused bindings.
 - `peephole` rewrites expression shapes (`a + 0` → `a`, etc.).
 - `strength_reduce` rewrites operators (`x * 2` → `x << 1`).
+- `self_tail_call` (TRE) rewrites the body into a `while(true)` and
+  replaces parameter reads with shadow locals.
+- `licm` moves a `let` out of the loop body, losing its source position.
+- `cse` rewrites repeated subexpressions into synthesised temporaries.
+- `auto_vectorize` rewrites the loop into a SIMD main loop + scalar tail.
 
-`for_lsp()` flips all four off. `diagnostics = ErrorsOnly` suppresses
-warning-class diagnostics that would clutter an editor's "problems"
-view during incremental edits.
+`diagnostics = ErrorsOnly` suppresses warning-class diagnostics that
+would clutter an editor's "problems" view during incremental edits.
 
 ## See also
 

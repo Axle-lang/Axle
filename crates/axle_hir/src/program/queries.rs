@@ -73,6 +73,20 @@ impl HirProgram {
         self.may_throw.contains(&id)
     }
 
+    /// `expected` plus every class id whose `base` chain transitively
+    /// reaches it — the id-set a `catch e : Expected` clause must match,
+    /// so `catch e : Exception` covers every subclass. Reads the closure
+    /// stamped by sema's `hir_analyses::subclass_closure`; returns
+    /// `[expected]` alone when the closure has no entry (an unregistered
+    /// `TypeId` — e.g. a stdlib root type in a test harness — since sema
+    /// seeds every real class). Always non-empty.
+    pub fn catch_closure(&self, expected: TypeId) -> Vec<TypeId> {
+        match self.subclass_closure.get(&expected) {
+            Some(ids) => ids.clone(),
+            None => vec![expected],
+        }
+    }
+
     /// Look up a type definition by id.
     pub fn type_def(&self, id: TypeId) -> &HirTypeDef {
         &self.types[id.0 as usize].1
@@ -305,6 +319,22 @@ mod tests {
         assert!(
             !p.may_throw_for(main_fid),
             "an empty may_throw set means analysis has not run — conservative false"
+        );
+    }
+
+    #[test]
+    fn test_catch_closure_returns_stamped_set_and_falls_back_to_self() {
+        let (mut p, _, _, shape, circle, _) = fixture();
+        p.subclass_closure.insert(shape, vec![shape, circle]);
+        assert_eq!(
+            p.catch_closure(shape),
+            vec![shape, circle],
+            "a stamped entry is returned verbatim — `catch Shape` covers Circle"
+        );
+        assert_eq!(
+            p.catch_closure(circle),
+            vec![circle],
+            "no entry falls back to `[expected]`, never empty"
         );
     }
 

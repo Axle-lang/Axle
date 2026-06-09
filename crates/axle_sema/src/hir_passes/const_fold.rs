@@ -257,6 +257,7 @@ mod tests {
                 owns_ffi_string: false,
                 static_buf_count: None,
                 known_nonneg: false,
+                load_nonnull: false,
             }],
             span: Span::dummy(),
             ..Default::default()

@@ -15,6 +15,7 @@
 //! `cg.state.caches.local_load_cache`, etc.
 
 use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
+use super::ProgramCodegen;
 use crate::hir_codegen::optimization::lifetime::LifetimeSlot;
 use crate::hir_codegen::slot;
 use inkwell::basic_block::BasicBlock;
@@ -128,7 +129,7 @@ impl<'ctx> TryScope<'ctx> {
     /// rethrow tail when an outer try-scope is on the stack.
     pub(in crate::hir_codegen) fn store_and_branch<'hir>(
         &self,
-        cg: &super::ProgramCodegen<'ctx, 'hir>,
+        cg: &ProgramCodegen<'ctx, 'hir>,
         value: PointerValue<'ctx>,
         class_id: inkwell::values::IntValue<'ctx>,
     ) -> Result<(), crate::error::CodegenError> {

@@ -4,6 +4,7 @@
 //! synthesis pipeline.
 
 use super::LowerCtx;
+use super::{synthesize, synthesize_interface};
 use crate::error::SemanticError;
 use axle_ast::Span;
 use axle_hir::stdlib_metadata::HirTypeRef;
@@ -41,7 +42,7 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
                 // early-return `lookup_type` guard short-circuits
                 // any cycle.
                 if ctx.stdlib_meta.find_class_any_module(name).is_some() {
-                    let _ = super::synthesize(ctx, name, span);
+                    let _ = synthesize(ctx, name, span);
                     if let Some(ty) = ctx.naming.resolve_user_type(name) {
                         return ty;
                     }
@@ -54,7 +55,7 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
                 // resolution yields a real `User(TypeId)` instead of
                 // pushing `stdlib_metadata_unknown_type`.
                 if ctx.stdlib_meta.find_interface_any_module(name).is_some() {
-                    let _ = super::synthesize_interface(ctx, name, span);
+                    let _ = synthesize_interface(ctx, name, span);
                     if let Some(ty) = ctx.naming.resolve_user_type(name) {
                         return ty;
                     }
@@ -133,7 +134,7 @@ pub(super) fn resolve_throws_names(
                 return ty;
             }
             if ctx.stdlib_meta.find_class_any_module(short).is_some() {
-                let _ = super::synthesize(ctx, short, span);
+                let _ = synthesize(ctx, short, span);
                 if let Some(ty) = ctx.naming.resolve_user_type(short) {
                     return ty;
                 }

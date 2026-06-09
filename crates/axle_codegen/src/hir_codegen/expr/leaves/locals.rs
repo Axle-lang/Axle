@@ -12,7 +12,7 @@ use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::optimization::nonnull_md;
 use crate::hir_codegen::slot;
 use crate::labels;
-use axle_hir::{HirType, LocalId, ParamId};
+use axle_hir::{HirType, LoadAbiAttrs, LocalId, ParamId};
 use inkwell::values::BasicValueEnum;
 
 pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
@@ -32,12 +32,15 @@ pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
                 .mcg
                 .builder
                 .build_load(llvm_ty, ptr, &labels::ll_load_local(id))?;
-            // `HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef`
-            // locals are statically non-null; field/index loads
-            // already stamp `!nonnull` via the same helper, but the
-            // direct local-load path bypassed it. Helper is type-
-            // driven and silent on non-pointer / `Nullable<T>` loads.
-            nonnull_md::attach_to_load_value(cg.context, value, ty);
+            // `HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef` locals
+            // load a statically non-null pointer. Read the fact off the
+            // binding's sema stamp (`analysis::load_abi_attrs`) rather
+            // than re-deriving from the type — the field-load path reads
+            // `HirFieldExpr.load_attrs` the same way (CONV-001).
+            let nonnull = cg
+                .current_local(LocalId(id))
+                .is_some_and(|l| l.load_nonnull);
+            nonnull_md::attach_from_stamp(cg.context, value, LoadAbiAttrs { nonnull });
             cg.record_local_load(id, value);
             cg.drop_pending_local_store(id);
             Ok(value)

@@ -3,6 +3,7 @@
 //! function (or lambda) *is*: signature, body, FP precision contract,
 //! analysis-result stamps that codegen consumes verbatim.
 
+use super::binding;
 use super::binding::HirParameter;
 use crate::ids::{FunctionId, LambdaId, ParamId, TypeId};
 use crate::stmt::HirBlock;
@@ -145,7 +146,7 @@ pub struct HirFunction {
     /// output — defaults to `false`.
     pub is_inline: bool,
     /// Locals introduced in the body, addressed by `LocalId`.
-    pub locals: Vec<super::binding::HirLocal>,
+    pub locals: Vec<binding::HirLocal>,
     pub span: Span,
     /// Floating-point precision contract.
     /// Defaults to [`FpMode::Contract`] when no annotation is

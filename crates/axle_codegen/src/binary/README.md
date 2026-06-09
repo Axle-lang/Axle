@@ -1,121 +1,54 @@
-# emit/ — IR-to-Binary Compilation
+# binary/ — LLVM Module → native executable
 
-## Purpose
+Final stage of codegen: an in-memory inkwell `Module` (already built by
+`hir_codegen`) is compiled to a native object via LLVM's `TargetMachine` and
+linked into an executable with `lld`. There is **no** shelling out to `llc`, and
+no textual `.ll` round-trip on the production path.
 
-This module handles the final step: converting LLVM IR into native machine code.
-
-The pipeline is:
 ```
-LLVM Module (in-memory IR)
-  ↓
-TargetMachine (compile for specific arch/platform)
-  ↓
-Object file (.o)
-  ↓
-Linker (lld)
-  ↓
-Native Executable
+inkwell Module (in-memory IR, layout pinned to the target triple)
+  ↓  TargetMachine::write_to_file(module, FileType::Object, …)
+Object file (.o / .obj, in a per-build scratch dir, RAII-cleaned)
+  ↓  link_to_executable  →  lld-link (Windows target) | cc -fuse-ld=lld (Unix)
+Native executable
 ```
 
----
+## Entry points (`object.rs`)
 
-## Functions
+| Function | Role |
+|---|---|
+| `module_to_binary(context, module, target, output)` | Convenience wrapper: `Generic` CPU + `OptimizationLevel::Default`. |
+| `module_to_binary_with_cpu(context, module, target, cpu, opt, output, link)` | The real entry the CLI uses. `cpu` (`Generic` vs host-`Native`) and `opt` (the user's `-O` level) flow straight to the LLVM code-gen scheduler. |
+| `module_to_binary_with_machine(module, target, machine, output, link)` | Reuses a `TargetMachine` the caller already built, so `Compiler::compile_hir_to_binary` shares one machine across `run_ir_passes` *and* object emit. |
+| `ir_to_binary(ir: &str, target, output)` | Parses a textual IR string into a `Module` and emits it — kept for tests / replays only, **not** the production path. |
 
-### `ir_to_binary(ir: &str, output_path: &str) -> Result<(), CodegenError>`
+Optimisation is **not** hard-coded to `O0`: `Compiler` runs the LLVM pass
+pipeline (`default<O0/1/2/3>`) according to the configured `OptLevel`, and passes
+the matching `OptimizationLevel` into object emission here.
 
-Takes an **LLVM IR string** (from `Module::print_to_string()`) and writes a **native binary**.
+## Target selection
 
-**Steps:**
-1. Create temporary directory
-2. Write IR string to temporary `.ll` file
-3. Invoke LLVM CLI tools (llc, lld) to compile and link
-4. Move output to `output_path`
-5. Clean temporary directory
-
-**Used by:** CLI tool when user specifies output binary path
-
----
-
-### `module_to_binary(context, module, output_path) -> Result<(), CodegenError>`
-
-Takes an **in-memory LLVM Module** (inkwell object) and writes a **native binary**.
-
-**Steps:**
-1. Initialize LLVM target machine for host platform (or specified target)
-2. Create target-specific code generator
-3. Compile module to object file
-4. Link with stdlib/runtime libraries
-5. Write to output path
-
-**Used by:** Programmatic API when C++ integration is needed
-
----
-
-## Target Specification
-
-```rust
-pub struct TargetSpec {
-    pub platform: Platform,  // Windows, macOS, Linux
-    pub arch: Arch,          // X86_64, Aarch64
-}
-```
-
-The target triple string determines:
-- ABI (calling conventions, register allocation)
-- Instruction set
-- Linking conventions
-
-Examples:
-- `x86_64-pc-windows-msvc` → Windows x86_64 (MSVC compatible)
-- `x86_64-apple-darwin` → macOS x86_64
-- `x86_64-unknown-linux-gnu` → Linux x86_64 (GNU)
-- `aarch64-unknown-linux-gnu` → Linux ARM64
-
----
-
-## LLVM Target Initialization
-
-⚠️ **Important:** LLVM targets must be initialized **once per process** before using TargetMachine:
-
-```rust
-Target::initialize_x86();
-Target::initialize_aarch64();
-```
-
-This is handled in `Codegen::with_target()` but important to remember if refactoring.
-
----
+`TargetSpec { platform, arch }` drives the triple (e.g.
+`x86_64-pc-windows-msvc`, `aarch64-unknown-linux-gnu`), the `.obj` vs `.o`
+extension, and the linker choice. Anything reading `cfg!(windows)` instead of
+`target` would silently ignore a cross-compile request. LLVM targets are
+initialised once per process (`ensure_llvm_targets_initialized`) before any
+`TargetMachine` is created.
 
 ## Linking
 
-The native executable is created by linking:
-1. **Generated object file** (from IR compilation)
-2. **Runtime library** (`libaxle_runtime.a` or `.lib`)
-3. **Standard library** (system libc, math libraries, etc.)
-4. **Axle stdlib** (custom standard library functions)
+`linker.rs` links the object together with `libaxle_runtime.a` and the embedded
+stdlib/runtime bitcode, plus the platform system libraries. Library search order
+is resolved by `lib_lookup.rs` (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_LIB_DIR`,
+then paths relative to the compiler binary).
 
-Paths are resolved from environment variables:
-- `AXLE_STDLIB_PATH` — path to stdlib
-- `AXLE_RUNTIME_PATH` — path to runtime library
-- Falls back to `AXLE_LIB_DIR` if not set
+## Errors
 
----
+Phase-typed `CodegenError`: `EmitError` (object write failed),
+`LlvmError`/`RuntimeLibNotFound` (machine/lib resolution), plus I/O errors — each
+carrying the path and the LLVM message.
 
-## Error Handling
+## See also
 
-Common errors:
-- `EmitError` — LLVM compilation failed (malformed IR)
-- `LlvmError` — target machine creation failed
-- File I/O errors — disk full, permission denied, etc.
-
-All errors include file paths and LLVM error messages for debugging.
-
----
-
-## Performance
-
-- Compilation: Fast (single-pass LLVM backend)
-- Linking: Medium (depends on stdlib size)
-- Total: Typically 1-3 seconds for small programs on modern hardware
-
-No fancy optimizations enabled by default (O0 codegen). Clients can request O2/O3 by modifying the TargetMachine configuration.
+- `.claude/docs/codegen/binary/{object-emit,linker,lib-lookup,target-spec}.md`
+- `crates/axle_codegen/src/target.rs` — `TargetSpec`, `Arch`, `Platform`, host SIMD

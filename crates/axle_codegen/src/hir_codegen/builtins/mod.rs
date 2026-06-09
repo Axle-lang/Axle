@@ -20,6 +20,8 @@
 //! function up in the current module and reuse it, creating it
 //! once per compilation unit.
 
+use super::ctx;
+
 mod bits;
 mod hash;
 mod print;
@@ -154,7 +156,7 @@ fn lower_abs<'ctx, 'hir>(
         &[int_v.into(), is_int_min_poison.into()],
         crate::labels::LL_SREM,
     )?;
-    let v = super::ctx::llvm_helpers::call_site_basic(site)
+    let v = ctx::llvm_helpers::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::LLVM_ABS_NO_VALUE))?;
     Ok(v)
 }
@@ -184,6 +186,7 @@ mod tests {
                 target: HirCallTarget::Builtin(BuiltinId::new(id)),
                 args,
                 callee_span: sp(),
+                effect: Default::default(),
             }),
         )
     }

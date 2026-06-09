@@ -330,6 +330,7 @@ mod tests {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![lit(5), lit(9)],
                 callee_span: Span::dummy(),
+                effect: Default::default(),
             }),
         );
         let main_fn = HirFunction {
@@ -382,6 +383,7 @@ mod tests {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![lit(3)],
                 callee_span: Span::dummy(),
+                effect: Default::default(),
             }),
         );
         let main_fn = HirFunction {

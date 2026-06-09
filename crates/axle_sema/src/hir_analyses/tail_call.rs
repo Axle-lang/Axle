@@ -149,6 +149,7 @@ mod tests {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: Span::dummy(),
+                effect: Default::default(),
             }),
         )
     }

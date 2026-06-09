@@ -3,6 +3,7 @@
 //! per-block store-forwarding cache so a repeated read of the same
 //! SSA GEP skips the load.
 
+use super::gep;
 use crate::error::CodegenError;
 use crate::hir_codegen::optimization::range_md;
 use crate::hir_codegen::ProgramCodegen;
@@ -30,7 +31,7 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     check: axle_hir::BoundsCheckPolicy,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let gep = super::gep::compute_index_gep(
+    let gep = gep::compute_index_gep(
         cg,
         receiver,
         idx,

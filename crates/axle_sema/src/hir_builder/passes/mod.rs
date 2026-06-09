@@ -21,6 +21,8 @@
 //! against `IdTable` / `SignatureTable` without dragging the rest of
 //! `LowerCtx`.
 
+use super::tables;
+
 mod field_layouts;
 mod lower_decls;
 mod preregister_ids;
@@ -142,7 +144,7 @@ pub(super) fn register_import_binding(
             // idempotent path (e.g. `use std::io::println` listed
             // twice in two different `use` lists). Anything else is
             // a real conflict.
-            Some(super::tables::ConflictKind::Import) => {
+            Some(tables::ConflictKind::Import) => {
                 if let Some(existing) = ids.lookup_import(alias) {
                     if existing != orig {
                         errors.push(SemanticError::duplicate_declaration(alias, span));

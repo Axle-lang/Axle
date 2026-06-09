@@ -10,6 +10,7 @@ use super::dispatch_stmt::lower_block;
 use super::optimization::metadata::branch_weights::{self, BranchProfile};
 use super::LoopContext;
 use super::ProgramCodegen;
+use super::{alloc, dispatch_stmt};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirStmt};
@@ -94,7 +95,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         } = self;
 
         if let Some(i) = init {
-            super::dispatch_stmt::lower(cg, i)?;
+            dispatch_stmt::lower(cg, i)?;
         }
 
         let function = cg.current_function()?;
@@ -160,7 +161,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         let ffi_string_depth = cg.state.scopes.owned_ffi_strings.len();
         let finally_depth = cg.current_finally_depth();
         let arena_mark = if arena_per_iteration {
-            Some(super::alloc::arena_inline::emit_arena_mark(cg)?)
+            Some(alloc::arena_inline::emit_arena_mark(cg)?)
         } else {
             None
         };
@@ -180,7 +181,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         // paths handled in `stmt::break_continue`.
         if !cg.current_block_is_terminated() {
             if let Some(mark) = arena_mark {
-                super::alloc::arena_inline::emit_arena_reset_to_mark(cg, mark)?;
+                alloc::arena_inline::emit_arena_reset_to_mark(cg, mark)?;
             }
         }
         cg.state.scopes.loop_stack.pop();

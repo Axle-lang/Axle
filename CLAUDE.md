@@ -280,22 +280,14 @@ thiserror = "2"
 ### 4. Validate Against the CI Watchdogs
 
 Each `tools/check_*.sh` enforces one invariant. They all pass against
-HEAD; any regression fails the script and the PR. The list is in
-`.claude/docs/overview/pipeline.md` §"CI watchdog scripts".
+HEAD; any regression fails the script and the PR. The **authoritative
+list** (script → rule) is the §11 table of
+`.claude/rules/CONVENTIONS.md`; `.claude/docs/overview/pipeline.md`
+§"CI watchdog scripts" mirrors it. Run the whole suite rather than a
+hand-maintained subset:
 
 ```bash
-bash tools/check_layers.sh
-bash tools/check_file_lengths.sh
-bash tools/check_no_inline_abi_symbol.sh
-bash tools/check_no_inline_ll_label.sh
-bash tools/check_no_debug_format_in_diag.sh
-bash tools/check_no_format_in_diag.sh
-bash tools/check_no_dummy_span.sh
-bash tools/check_no_hir_visit_in_codegen.sh
-bash tools/check_no_hir_stmt_walk_wildcard.sh
-bash tools/check_no_panic_family.sh
-bash tools/check_no_temporal_marker.sh
-bash tools/check_unsupported_in_codegen.sh
+for s in tools/check_*.sh; do bash "$s"; done
 ```
 
 Active bugs on landed phases are tracked in `.claude/roadmap/remaining.md` — fix them there rather than opening ad-hoc scratch docs.

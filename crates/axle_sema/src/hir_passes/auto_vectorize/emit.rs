@@ -309,6 +309,7 @@ impl Vectorizer<'_> {
                 target: HirCallTarget::VectorBuiltin { shape, op },
                 args,
                 callee_span: span,
+                effect: Default::default(),
             }),
         )
     }

@@ -5,6 +5,7 @@
 //! must drain before any function-exit terminator (`return` /
 //! `throw`) so resources are released in source order.
 
+use super::cleanup;
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::hir_codegen::runtime_call::RuntimeCall;
@@ -60,7 +61,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                     return Ok(());
                 }
                 let cleanup = self.state.scopes.cleanup_stack[fi][ci];
-                super::cleanup::emit_cleanup(self, cleanup)?;
+                cleanup::emit_cleanup(self, cleanup)?;
                 to_emit -= 1;
             }
         }

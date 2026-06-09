@@ -783,6 +783,71 @@ fn tail_call_and_termination_see_clean_terminators() {
     );
 }
 
+/// **Invariant**: `call_effects` is a faithful read-side projection of
+/// `tail_call_sites`. For every `Call` node in the program,
+/// `effect.tail_position == Tail` iff the node's id is in
+/// `tail_call_sites`. This locks the "sema decides, codegen reads"
+/// contract: codegen reads `call.effect.tail_position` instead of the
+/// program-level set, so the two must agree exactly.
+#[test]
+fn call_effect_mirrors_tail_call_sites() {
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
+    use axle_hir::{HirExpr, HirExprKind, TailPosition};
+
+    let src = r#"
+        fn helper(n : i32) : i32 {
+            Console.println(n);
+            return n + 1;
+        }
+        fn caller(n : i32) : i32 {
+            return helper(n);
+        }
+        fn main() : void {
+            Console.println(caller(0));
+        }
+    "#;
+    let tokens = tokenize(src).expect("lex");
+    let program = Parser::new(tokens).parse_program().expect("parse");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
+
+    struct Mirror<'a> {
+        sites: &'a std::collections::HashSet<axle_hir::HirNodeId>,
+        saw_tail: bool,
+    }
+    impl HirVisit for Mirror<'_> {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Call(c) = &expr.kind {
+                let in_sites = self.sites.contains(&expr.id);
+                let stamped = matches!(c.effect.tail_position, TailPosition::Tail);
+                assert_eq!(
+                    stamped, in_sites,
+                    "call {:?}: effect.tail_position={:?} disagrees with \
+                     tail_call_sites membership={} — call_effects drifted from \
+                     the source set it projects",
+                    expr.id, c.effect.tail_position, in_sites
+                );
+                if stamped {
+                    self.saw_tail = true;
+                }
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let mut m = Mirror {
+        sites: &hir.tail_call_sites,
+        saw_tail: false,
+    };
+    for f in hir.functions.iter() {
+        m.visit_block(&f.body);
+    }
+    assert!(
+        m.saw_tail,
+        "fixture must contain at least one stamped tail call (caller's \
+         `return helper(n)`) — otherwise the mirror check is vacuous"
+    );
+}
+
 /// **Invariant**: a class's flattened field layout is independent of
 /// the source order in which it and its base are declared. Pass 3
 /// lowers method bodies right after recording a class's layout, so

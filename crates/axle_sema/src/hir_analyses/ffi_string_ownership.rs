@@ -192,6 +192,7 @@ mod tests {
                 target: HirCallTarget::Function(FunctionId::new(fid)),
                 args: vec![],
                 callee_span: sp(),
+                effect: Default::default(),
             }),
         )
     }

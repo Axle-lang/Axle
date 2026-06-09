@@ -142,8 +142,11 @@ The HIR-level passes that run by default:
 | Pass | Role |
 |---|---|
 | `const_fold` | Compile-time arithmetic + boolean folding |
-| `peephole` | Local rewrites in `transforms/peephole.rs` (≈12 pattern families: `x+0`, `x*1`, `x^x`, `!!b`, …) |
-| `strength_reduce` | `Mul` by a power-of-two → `Shl` |
+| `peephole` | Local rewrites in `transforms/peephole.rs` (≈12 pattern families: `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`, …) |
+| `strength_reduce` | `Mul` / `Div` / `Mod` by a power-of-two → shift / mask |
+| `self_tail_call` | Self-tail-recursion → `while(true)` loop (TRE) |
+| `licm` | Hoists loop-invariant scalar `let`s into the pre-header |
+| `cse` | Folds a repeated pure-arithmetic subexpression into one temp |
 | `dce` | Dead-code elimination |
 | `inline_trivial` | Trivial-body inlining (runs after the safety walkers) |
 | `escape::promote_stack_allocations` | Promotes non-escaping heap allocs to `alloca` |
@@ -151,6 +154,7 @@ The HIR-level passes that run by default:
 | `slot_class` | Computes per-local storage class |
 | `uninit_alloc` | Skips zero-fill when the next statement fully overwrites the buffer |
 | `monotonic_break` | Rewrites `for { if (!flag) … }` into an early-exit loop |
+| `auto_vectorize` | Affine element-wise loops → SIMD main loop + scalar tail |
 | `abs_idiom` | Recognises hand-written `abs` |
 | `array_idioms` | Recognises common array initialisation / copy patterns |
 

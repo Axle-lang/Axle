@@ -55,7 +55,7 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 | E0506 | Use after free — read through a binding after `free(x)` dropped it |
 | E0508 | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` (or vice versa) on a binding |
 | E0511 | Local of a `Closeable`-implementing class went out of scope without a visible `close()` |
-| E0513 | A reference-typed `borrowed`/`mut` binding escapes its owner — *returned* from the function or *stored into a field*. Second-class references: only `own`/`Shared<T>` may outlive the call. The receiver `self` is exempt (returning `this` for chaining is sound). See [`../sema/checks/borrow-escape.md`](../sema/checks/borrow-escape.md). |
+| E0513 | A reference-typed `borrowed`/`mut` binding escapes its owner — *returned* from the function, *stored into a field*, *stored into an array element*, or *stored through a pointer*. Second-class references: only `own`/`Shared<T>` may outlive the call. The receiver `self` is exempt (returning `this` for chaining is sound). See [`../sema/checks/borrow-escape.md`](../sema/checks/borrow-escape.md). |
 
 **Reserved** : E0502, E0503, E0507 — lattice expansions gated on the loop-fixpoint refinement. **Retired** : E0512 — refcounted / destructor-bearing element types in `T[]` are lowered safely via the element-cleanup walk, so no diagnostic is needed.
 

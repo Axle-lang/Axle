@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
+use super::metadata;
 use super::BuildError;
 
 /// Scan a `native/*.rs` file for `#[axle_native]` attributes and
@@ -54,7 +55,7 @@ pub(crate) fn validate_coherence(
 ) -> Result<(), BuildError> {
     let text = fs::read_to_string(axle_file).map_err(BuildError::from)?;
     let axle_natives = collect_axle_native_names(&text);
-    let prelude_names: HashSet<String> = super::metadata::load_prelude_toml()
+    let prelude_names: HashSet<String> = metadata::load_prelude_toml()
         .map(|p| p.free_fns.into_iter().map(|(n, _)| n).collect())
         .unwrap_or_default();
 

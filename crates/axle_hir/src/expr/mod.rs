@@ -29,12 +29,14 @@
 //! their `use axle_hir::expr::HirArithBinary` etc. imports
 //! unchanged.
 
+mod call_effect;
 mod call_target;
 mod payloads;
 mod predicates;
 mod signedness;
 mod vector_op;
 
+pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
 pub use payloads::{
     CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait,

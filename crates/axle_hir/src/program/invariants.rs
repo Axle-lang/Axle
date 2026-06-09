@@ -105,6 +105,7 @@ impl HirProgram {
         let r = &self.analyses_run;
         assert!(r.may_throw, "analysis::may_throw did not run");
         assert!(r.tail_call, "analysis::tail_call did not run");
+        assert!(r.call_effects, "analysis::call_effects did not run");
         assert!(r.purity, "analysis::purity did not run");
         assert!(r.termination, "analysis::termination did not run");
         assert!(r.arena_usage, "analysis::arena_usage did not run");

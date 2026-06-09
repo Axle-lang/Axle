@@ -11,8 +11,7 @@
 //! reject mutable aliasing, so a caller can hand two parameters the
 //! same pointer (`let b = a; f(a, b)` — `a` and `b` alias the one
 //! buffer). With both stamped `noalias`, LLVM may reorder/merge on a
-//! false non-aliasing assumption → miscompile (audit T-2 /
-//! soundness-002).
+//! false non-aliasing assumption → miscompile.
 //!
 //! Sufficient proof of uniqueness, taken here: the function has **at
 //! most one pointer parameter**. Then there is simply no sibling
@@ -116,7 +115,7 @@ mod tests {
 
     /// Two pointer parameters could be handed aliasing arguments by the
     /// caller (`let b = a; f(a, b)`), so neither `own` pointer is
-    /// stamped — the soundness fix for audit T-2.
+    /// stamped `noalias`.
     #[test]
     fn two_pointer_params_get_no_structural_noalias() {
         let context = Context::create();

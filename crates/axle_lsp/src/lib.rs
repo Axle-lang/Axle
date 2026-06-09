@@ -1,7 +1,6 @@
 //! Axle Language Server.
 //!
-//! Current scope: pre-salsa MVP covering the P0 feature set from
-//! `.claude/docs/specs/12-TOOLING-LSP.md`:
+//! Current scope: pre-salsa MVP covering the core feature set:
 //!
 //! - `initialize` / `initialized` / `shutdown`,
 //! - `textDocument/{didOpen,didChange,didClose}` with full-text sync,

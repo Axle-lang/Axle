@@ -6,6 +6,7 @@
 
 use super::call_target::HirLValue;
 use super::HirExpr;
+use super::{call_target, signedness};
 use crate::ids::{ArenaId, TypeId};
 use crate::ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 use crate::program::{HirAllocStrategy, MallocRuntimeCheck};
@@ -100,7 +101,7 @@ pub struct HirRangeBinary {
     /// `ULE`/`ULT` (both ≥ 0) vs `SLE`/`SLT` (mixed). Default
     /// `MixedSigned` so a HIR constructed before the analysis ran
     /// produces correct (if pessimistic) IR.
-    pub signedness: super::signedness::RangeSignedness,
+    pub signedness: signedness::RangeSignedness,
 }
 
 /// Field access payload — `receiver.field` where `index` is the
@@ -139,11 +140,11 @@ pub struct HirIndexExpr {
     /// emits before the GEP. Sema's
     /// `analysis::index_signedness` propagates known-nonneg via
     /// the for-of induction set and IntLiteral ≥ 0 leaves.
-    pub idx_signedness: super::signedness::IndexSignedness,
+    pub idx_signedness: signedness::IndexSignedness,
     /// Sema-stamped bounds-guard policy. Default `Checked`; set to
     /// `Elided` by `bounds::check_index_access` when `0 ≤ idx < N`
     /// is provable against the live `BoundsScope` at lowering.
-    pub check: super::signedness::BoundsCheckPolicy,
+    pub check: signedness::BoundsCheckPolicy,
 }
 
 /// `lhs ?? rhs` payload. Lowered by codegen with single evaluation
@@ -175,7 +176,7 @@ pub struct HirMatch {
 /// no additional name lookup.
 #[derive(Debug, Clone)]
 pub struct HirCallExpr {
-    pub target: super::call_target::HirCallTarget,
+    pub target: call_target::HirCallTarget,
     pub args: Vec<HirExpr>,
     /// Span of just the callee identifier (e.g. `print` in
     /// `print("hi")`, `m` in `obj.m(x)`, `Foo` in `new Foo()`). Used
@@ -185,6 +186,10 @@ pub struct HirCallExpr {
     /// For sema-synthesised calls (refcount inc/dec, ctor / dtor
     /// inserts), this falls back to the enclosing expression span.
     pub callee_span: axle_diagnostics::Span,
+    /// Per-call-site facts stamped by sema's `hir_analyses::call_effects`
+    /// and read by codegen at the call site (e.g. the LLVM `tail`
+    /// qualifier). Defaults pessimistic until the analysis runs.
+    pub effect: super::CallEffect,
 }
 
 /// Struct literal payload — `StructName { field: value, … }`.

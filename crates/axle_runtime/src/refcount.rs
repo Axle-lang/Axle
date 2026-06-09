@@ -172,7 +172,14 @@ pub extern "C" fn axle_refcount_increment(user_ptr: *mut u8) {
     // HEADER_SIZE yields the header that was initialised there.
     unsafe {
         let header = user_ptr.sub(HEADER_SIZE) as *const Header;
-        let prev = (*header).strong.fetch_add(1, Ordering::AcqRel);
+        // `Relaxed`, exactly like `std::sync::Arc::clone`: bumping the
+        // strong count needs no ordering of its own — the caller already
+        // holds a live strong reference (so the block is valid), and the
+        // cross-thread happens-before is carried by the final
+        // `strong.fetch_sub(Release)` + the `fence(Acquire)` on the last
+        // drop below. `AcqRel` here only emits a needless barrier
+        // (`ldaxr/stlxr` on AArch64) for no added guarantee.
+        let prev = (*header).strong.fetch_add(1, Ordering::Relaxed);
         // Abort-on-overflow, matching `std::sync::Arc::clone`'s policy:
         // a wrap to zero would cause the next decrement to free still-live
         // data. Reaching `u32::MAX` references is unreachable in practice.

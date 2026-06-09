@@ -201,8 +201,51 @@ impl Compiler {
         // the caller may still want externally visible.
         if stdlib_merged {
             internalize_post_link(&module);
+            // At `-O ≥ 1` the `default<O…>` pipeline runs its own
+            // `globaldce`, dropping the now-`Internal` stdlib bodies the
+            // user never reaches. At `-O0` that pipeline is skipped, so
+            // without this every compile would codegen + link the entire
+            // folded stdlib bitcode (~400 KB) into the object — a fixed
+            // per-compile tax that grows with each migrated stdlib module.
+            // `globaldce` is target-independent, so a generic machine
+            // suffices.
+            if !self.opt_level.enables_passes() {
+                self.strip_dead_globals(&module)?;
+            }
         }
         Ok(module)
+    }
+
+    /// Run `globaldce` alone against a generic target machine, to drop
+    /// unreferenced `Internal` definitions when the full optimisation
+    /// pipeline (which would otherwise do it) is not run. Kept minimal:
+    /// the only goal is to stop dead stdlib bodies reaching object emit.
+    fn strip_dead_globals(&self, module: &Module<'_>) -> Result<(), Vec<CodegenError>> {
+        let triple_str = self.effective_target().triple().to_string();
+        crate::ensure_targets_for_triple(&triple_str);
+        let triple = TargetTriple::create(&triple_str);
+        let target = Target::from_triple(&triple).map_err(|e| {
+            codegen_err_vec(crate::error::msg::pass_manager_target_resolution_failed(e))
+        })?;
+        let machine = target
+            .create_target_machine(
+                &triple,
+                "",
+                "",
+                self.opt_level.to_inkwell(),
+                RelocMode::PIC,
+                CodeModel::Small,
+            )
+            .ok_or_else(|| {
+                codegen_err_vec(crate::error::msg::pass_manager_target_machine_failed())
+            })?;
+        module
+            .run_passes(
+                "globaldce",
+                &machine,
+                inkwell::passes::PassBuilderOptions::create(),
+            )
+            .map_err(|e| codegen_err_vec(crate::error::msg::pass_manager_pipeline_failed(e)))
     }
 
     /// Fold every `extra_bitcodes` blob into `module` so passes see

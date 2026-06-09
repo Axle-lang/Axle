@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 use super::{collectors::collect_locals, Walker};
 use axle_diagnostics::Span;
-use axle_hir::visitor::HirStmtRewrite;
+use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
     LocalId, TypeId,
@@ -22,26 +22,65 @@ impl Walker<'_> {
         self.ids.fresh()
     }
 
-    /// Emit decs for every shared binding in scope, LIFO, skipping
-    /// any that the exit expression still reads — decrementing a
-    /// binding the caller is about to read would free its storage
-    /// while it's still live.
+    /// The owning bindings to release, in LIFO drop order (innermost
+    /// scope first, reverse registration within each scope), across scopes
+    /// `[from..]` and keeping only those `keep` accepts. Shared core of the
+    /// three scope-exit dec emitters.
+    fn decs_to_emit(&self, from: usize, keep: impl Fn(LocalId) -> bool) -> Vec<LocalId> {
+        self.scopes[from..]
+            .iter()
+            .rev()
+            .flat_map(|s| s.iter().rev().copied())
+            .filter(|&id| keep(id))
+            .collect()
+    }
+
+    /// Emit decs for every owning binding in scope, LIFO, skipping any
+    /// the exit expression still reads — decrementing a binding the caller
+    /// is about to read would free its storage while it's still live.
     pub(super) fn emit_exit_decs(
         &mut self,
         out: &mut Vec<HirStmt>,
         skip: &HashSet<LocalId>,
         span: Span,
     ) {
-        let to_dec: Vec<LocalId> = self
-            .scopes
-            .iter()
-            .rev()
-            .flat_map(|s| s.iter().rev().copied())
-            .filter(|id| !skip.contains(id))
-            .collect();
-        for local in to_dec {
-            let dec = self.mk_dec_stmt(local, span);
-            out.push(dec);
+        for local in self.decs_to_emit(0, |id| !skip.contains(&id)) {
+            out.push(self.mk_dec_stmt(local, span));
+        }
+    }
+
+    /// The scope-exit cleanups active at a call site (the exact list
+    /// `emit_exit_decs` would push on a `Return`/`Throw`, no skips), built
+    /// rather than emitted. Snapshotted so codegen's post-call unwind edge
+    /// can re-run them when an exception propagates out of the frame.
+    /// Each call mints fresh node ids, so two call sites get
+    /// independent statement copies.
+    fn active_unwind_decs(&mut self, span: Span) -> Vec<HirStmt> {
+        self.decs_to_emit(0, |_| true)
+            .into_iter()
+            .map(|local| self.mk_dec_stmt(local, span))
+            .collect()
+    }
+
+    /// Stamp each `Call` in `expr` with the owned-local cleanups active
+    /// here (keyed by the call's `HirNodeId`) so codegen's post-call
+    /// unwind edge can re-run them when the call throws past a try-less
+    /// frame. A call with nothing to release stays unstamped.
+    ///
+    /// Conservative on nesting: a call inside a block-expression is stamped
+    /// with this outer scope, missing that block's own bindings — an
+    /// under-clean (rare leak), never a double-free.
+    pub(super) fn stamp_throwing_calls(&mut self, expr: &HirExpr, span: Span) {
+        let mut collector = CallIdCollector { ids: Vec::new() };
+        collector.visit_expr(expr);
+        for id in collector.ids {
+            if self.unwind_stamps.contains_key(&id) {
+                continue;
+            }
+            let decs = self.active_unwind_decs(span);
+            if !decs.is_empty() {
+                self.unwind_stamps.insert(id, decs);
+            }
         }
     }
 
@@ -66,15 +105,7 @@ impl Walker<'_> {
         let Some(&floor) = self.loop_scope_depth.last() else {
             return;
         };
-        let to_dec: Vec<LocalId> = self
-            .scopes
-            .iter()
-            .enumerate()
-            .filter(|(idx, _)| *idx >= floor)
-            .rev()
-            .flat_map(|(_, s)| s.iter().rev().copied())
-            .collect();
-        for local in to_dec {
+        for local in self.decs_to_emit(floor, |_| true) {
             let dec = self.mk_dec_stmt(local, span);
             out.push(dec);
         }
@@ -181,5 +212,25 @@ impl Walker<'_> {
                 .get(f as usize)
                 .is_some_and(|&fresh| fresh)
         })
+    }
+}
+
+/// Collect the `HirNodeId` of every `Call` expression in a subtree.
+/// Used by [`Walker::stamp_throwing_calls`] to key the per-call-site
+/// unwind-cleanup snapshots. Descends through every expression node
+/// (including block / lambda children) — over-collection is harmless:
+/// an extra stamp is read only on a throwing call's unwind edge, and
+/// at worst carries an outer-scope cleanup list (a leak, never a
+/// double-free; see `stamp_throwing_calls`).
+struct CallIdCollector {
+    ids: Vec<HirNodeId>,
+}
+
+impl HirVisit for CallIdCollector {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if matches!(expr.kind, HirExprKind::Call(_)) {
+            self.ids.push(expr.id);
+        }
+        walk_hir_expr(self, expr);
     }
 }

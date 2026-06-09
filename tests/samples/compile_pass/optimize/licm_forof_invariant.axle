@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// Scalar LICM over a `for-of` loop, with a guard that a variant operand
+// is NOT wrongly hoisted. `base = n * n` is invariant and hoisted;
+// `step = i * 2` reads the induction `i` and must stay in the body.
+// acc = sum over i in 0..10 of (n*n + i*2) = 10*25 + 2*(0+…+9) = 250 + 90 = 340.
+fn main() : i32 {
+    let n : i32 = 5;
+    let mut acc : i32 = 0;
+    for i of 0..10 {
+        let base : i32 = n * n;
+        let step : i32 = i * 2;
+        acc = acc + base + step;
+    }
+    if (acc != 340) { return 1; }
+    return 0;
+}

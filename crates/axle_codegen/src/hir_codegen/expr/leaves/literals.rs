@@ -1,8 +1,9 @@
-//! Numeric-literal lowerings: `IntLiteral` and `FloatLiteral`.
+//! Leaf-literal lowerings: `IntLiteral`, `FloatLiteral`, `BoolLiteral`,
+//! `CharLiteral`, `NullLiteral`.
 //!
-//! Bool / Char / Null stay inline in the dispatcher — they're
-//! one-line constructions that don't benefit from a dedicated
-//! helper.
+//! Every scalar literal routes here so the dispatcher stays a pure
+//! router that emits no IR itself — even the one-line bool / char / null
+//! constructions, for symmetry with `lower_int` / `lower_float`.
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -35,4 +36,27 @@ pub(in crate::hir_codegen) fn lower_float<'ctx, 'hir>(
         other => return Err(internal_err(msg::float_literal_non_float_type(other))),
     };
     Ok(float_ty.const_float(value).into())
+}
+
+/// `BoolLiteral` → an `i1` constant (0 / 1).
+pub(in crate::hir_codegen) fn lower_bool<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    value: bool,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    Ok(cg.context.bool_type().const_int(value as u64, false).into())
+}
+
+/// `CharLiteral` → an `i32` constant (Axle `char` is a Unicode scalar).
+pub(in crate::hir_codegen) fn lower_char<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    value: char,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    Ok(cg.context.i32_type().const_int(value as u64, false).into())
+}
+
+/// `NullLiteral` → a null opaque pointer.
+pub(in crate::hir_codegen) fn lower_null<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    Ok(cg.opaque_ptr_type().const_null().into())
 }

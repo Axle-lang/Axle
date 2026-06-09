@@ -179,7 +179,7 @@ pub enum ExpressionKind {
     /// async { block } — creates a Future without explicit function.
     /// Parsed by `expressions::prefix::parse_async_block`; codegen
     /// returns `CodegenError::Unsupported` until closure conversion
-    /// lands (tracked as Priority 4 in `.claude/roadmap/remaining.md`).
+    /// lands.
     AsyncBlock(Block),
 
     /// { statements... } — block expression (e.g., match arm body, inline block)

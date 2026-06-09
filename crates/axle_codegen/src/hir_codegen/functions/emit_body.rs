@@ -6,6 +6,7 @@
 //! unterminated.
 
 use super::bind_params::bind_parameters;
+use super::main_prologue;
 use super::return_policy::{effective_return_type, emit_default_return};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::dispatch_stmt as stmt;
@@ -84,7 +85,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         // pay the ~80-cycle `cpuid` probe + 16 atomic stores. Flag
         // is set by sema's `vector_builtins::make_vec_call`.
         if emit.cg.hir.uses_simd {
-            super::main_prologue::emit_simd_init(emit.cg)?;
+            main_prologue::emit_simd_init(emit.cg)?;
         }
         // Class registry is queried by `axle_native_throw` when a
         // catch site needs the class id. Without any `try` / `catch`
@@ -93,7 +94,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         // and the registry would never be consulted — skip the
         // per-class `axle_register_exception_class` prologue.
         if emit.cg.hir.uses_exceptions {
-            super::main_prologue::emit_class_registry(&mut emit)?;
+            main_prologue::emit_class_registry(&mut emit)?;
         }
         // `@axle_hash_seed` is loaded by every inline `hash_key(int)`
         // site. Gated on sema's `uses_hash_key` (flipped at every

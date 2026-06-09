@@ -5,7 +5,7 @@
 //! lattice tracks consume / use-after-free *within* a function but,
 //! deliberately, does no region inference — so a borrow that is
 //! *returned* or *stored into a field* would outlive the owner with no
-//! diagnostic (the dangling-borrow hole, audit T-1 / soundness-001).
+//! diagnostic — the dangling-borrow hole.
 //!
 //! This check closes that hole without lifetimes by forbidding the
 //! escape positions outright: only `own` and `Shared<T>` may outlive
@@ -13,8 +13,12 @@
 //! those instead.
 //!
 //! Entry invariant: the HIR is built and ownership-annotated.
-//! Exit invariant: every `return <borrow>` / `field = <borrow>` of a
-//! reference-typed `borrowed`/`mut` binding has surfaced E0513.
+//! Exit invariant: every escape of a reference-typed `borrowed`/`mut`
+//! binding to a location that outlives the call — `return <borrow>`, or
+//! a store into a field / array element / through a pointer
+//! (`obj.f = b`, `arr[i] = b`, `*p = b`) — has surfaced E0513. (`spawn`
+//! capture is the same class of escape but is rejected upstream as
+//! E0509.)
 //!
 //! Two deliberate exemptions keep the rule non-breaking:
 //! - **The receiver `self` is never a borrow binding here.** Returning
@@ -99,6 +103,27 @@ impl BorrowEscapeVisitor<'_> {
             _ => None,
         }
     }
+
+    /// Push E0513 when `expr` is a tracked borrow binding escaping
+    /// through `via` (the escape position, phrased for the diagnostic).
+    fn flag_if_borrow(&mut self, expr: &HirExpr, via: &'static str) {
+        if let Some(name) = self.borrow_name(expr) {
+            self.errors
+                .push(SemanticError::borrow_escapes_owner(name, via, expr.span));
+        }
+    }
+}
+
+/// The escape phrasing for an assignment target that outlives the call,
+/// or `None` for a target that does not (a bare `Local`/`Param` rebind
+/// stays inside the frame, so storing a borrow there cannot dangle).
+fn escape_via(target: &HirLValue) -> Option<&'static str> {
+    match target {
+        HirLValue::Field { .. } => Some("stored in a field"),
+        HirLValue::Index { .. } => Some("stored in an array element"),
+        HirLValue::Deref(_) => Some("stored through a pointer"),
+        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => None,
+    }
 }
 
 impl HirVisit for BorrowEscapeVisitor<'_> {
@@ -115,30 +140,25 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
                 }
             }
             // `return <borrow>` — the borrow outlives the call.
-            HirStmtKind::Return(Some(e)) => {
-                if let Some(name) = self.borrow_name(e) {
-                    self.errors.push(SemanticError::borrow_escapes_owner(
-                        name, "returned", e.span,
-                    ));
-                }
-            }
+            HirStmtKind::Return(Some(e)) => self.flag_if_borrow(e, "returned"),
             _ => {}
         }
         walk_hir_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        // `obj.field = <borrow>` — storing the borrow into a field
-        // persists it past the call.
+        // `obj.field = <borrow>` / `arr[i] = <borrow>` / `*p = <borrow>`
+        // — storing the borrow into a location that outlives the call
+        // persists it past the owner's lifetime. (`spawn f(<borrow>)` is
+        // a sibling escape, but it is already rejected upstream as E0509
+        // by `dispatch::concurrency::check_spawn_borrow_capture`, so it
+        // is not re-checked here. Throwing a borrow would escape via the
+        // unwind path, but exceptions are not first-class values that a
+        // `borrowed` parameter can hold today, so that position is
+        // unreachable in surface syntax.)
         if let HirExprKind::Assign(a) = &expr.kind {
-            if matches!(a.target, HirLValue::Field { .. }) {
-                if let Some(name) = self.borrow_name(&a.value) {
-                    self.errors.push(SemanticError::borrow_escapes_owner(
-                        name,
-                        "stored in a field",
-                        a.value.span,
-                    ));
-                }
+            if let Some(via) = escape_via(&a.target) {
+                self.flag_if_borrow(&a.value, via);
             }
         }
         walk_hir_expr(self, expr);

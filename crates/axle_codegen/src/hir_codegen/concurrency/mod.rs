@@ -47,8 +47,7 @@
 //! ## Limitations surfaced as `CodegenError::Unsupported`
 //!
 //! - `spawn expr` where `expr` is not a call / `new` expression.
-//! - `spawn builtin(args)` — by design (see decision log in
-//!   `.claude/roadmap/remaining.md`); builtins lower as inlined
+//! - `spawn builtin(args)` — by design; builtins lower as inlined
 //!   IR and have no FunctionId to capture in the thunk.
 //! - `spawn obj.method(args)` where `obj`'s class is a stdlib
 //!   handle class (`AtomicI32`, `UnboundedChannel`, …) —

@@ -1,0 +1,201 @@
+//! Clap argument definitions for the `axle` CLI: the top-level parser,
+//! the `--emit` value enum (and its mapping to the pipeline
+//! [`EmitKind`]), and the subcommand set. Kept separate from `main` so
+//! the entry point is just argument wiring plus dispatch.
+
+use crate::commands::CliBenchFormat;
+use axle_cli::pipeline::EmitKind;
+use clap::{Parser, Subcommand, ValueEnum};
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(name = "axle")]
+#[command(about = "The Axle programming language compiler", long_about = None)]
+#[command(version = env!("AXLE_VERSION_STRING"))]
+pub(crate) struct Cli {
+    #[command(subcommand)]
+    pub(crate) command: Option<Commands>,
+}
+
+#[derive(Copy, Clone, Debug, ValueEnum)]
+pub(crate) enum CliEmitKind {
+    /// Native executable (default).
+    Binary,
+    /// Textual LLVM IR (`.ll`).
+    Llvm,
+    /// LLVM bitcode (`.bc`).
+    Bitcode,
+    /// Native assembly text (`.s`).
+    Asm,
+    /// Native object file (`.o` / `.obj`), pre-link.
+    Object,
+    /// HIR debug dump (provisional `{:#?}` until a real pretty-printer lands).
+    Hir,
+    /// AST debug dump (provisional `{:#?}` — same shape as `hir`).
+    Ast,
+}
+
+impl From<CliEmitKind> for EmitKind {
+    fn from(value: CliEmitKind) -> Self {
+        match value {
+            CliEmitKind::Binary => EmitKind::Binary,
+            CliEmitKind::Llvm => EmitKind::Llvm,
+            CliEmitKind::Bitcode => EmitKind::Bitcode,
+            CliEmitKind::Asm => EmitKind::Asm,
+            CliEmitKind::Object => EmitKind::Object,
+            CliEmitKind::Hir => EmitKind::Hir,
+            CliEmitKind::Ast => EmitKind::Ast,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+pub(crate) enum Commands {
+    /// Create a new project (manifest + src/main.axle)
+    New {
+        /// Project name (a directory of this name is created)
+        name: String,
+    },
+
+    /// Compile an Axle source file, or a project (a directory, or the
+    /// current directory, containing `axle.toml`)
+    Build {
+        /// Input `.axle` file or project directory. Omitted = the
+        /// current directory as a project.
+        input: Option<PathBuf>,
+
+        /// Output artefact path
+        #[arg(short, long)]
+        output: Option<String>,
+
+        /// Link an external library, e.g. `--link-lib SDL2` (repeatable).
+        #[arg(long = "link-lib", value_name = "NAME")]
+        link_lib: Vec<String>,
+
+        /// Add a library search directory (repeatable).
+        #[arg(long = "lib-path", value_name = "DIR")]
+        lib_path: Vec<String>,
+
+        /// Legacy boolean shortcut for `-O 2`. Kept for backwards
+        /// compatibility; prefer `-O <0..3>`.
+        #[arg(long)]
+        optimize: bool,
+
+        /// IR optimization level (0 = off, 3 = aggressive).
+        #[arg(short = 'O', value_name = "LEVEL", default_value_t = 0)]
+        opt_level: u8,
+
+        /// What artefact to produce.
+        #[arg(long, value_enum, default_value_t = CliEmitKind::Binary)]
+        emit: CliEmitKind,
+
+        /// Print per-phase timings to stderr (lex / parse / sema).
+        /// Same shape as `-v`; explicit flag for users who only want
+        /// the timings without the rest of the verbose output.
+        #[arg(long)]
+        timings: bool,
+
+        /// Verbosity level. `-v` prints per-phase timings (same as
+        /// `--timings`); higher counts reserved for future use.
+        #[arg(short = 'v', long, action = clap::ArgAction::Count)]
+        verbose: u8,
+
+        /// Cross-compilation target triple (e.g.
+        /// `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin`).
+        /// Defaults to the host. Unrecognised triples are rejected
+        /// before codegen runs.
+        #[arg(long, value_name = "TRIPLE")]
+        target: Option<String>,
+    },
+
+    /// Compile and run an Axle source file or project
+    Run {
+        /// Input `.axle` file or project directory. Omitted = the
+        /// current directory as a project.
+        input: Option<PathBuf>,
+
+        /// IR optimization level (0 = off, 3 = aggressive).
+        #[arg(short = 'O', value_name = "LEVEL", default_value_t = 0)]
+        opt_level: u8,
+
+        /// Link an external library, e.g. `--link-lib SDL2` (repeatable).
+        #[arg(long = "link-lib", value_name = "NAME")]
+        link_lib: Vec<String>,
+
+        /// Add a library search directory (repeatable).
+        #[arg(long = "lib-path", value_name = "DIR")]
+        lib_path: Vec<String>,
+    },
+
+    /// Check syntax and semantics without generating code
+    Check {
+        /// Input source file (.axle)
+        input: PathBuf,
+    },
+
+    /// Compile and benchmark an Axle program (and optionally compare with C++/Rust)
+    Bench {
+        /// Input source file (.axle)
+        input: PathBuf,
+
+        /// IR optimization level (0 = off, 3 = aggressive). Omit to
+        /// sweep the full O0..O3 range in a single invocation.
+        #[arg(short = 'O', value_name = "LEVEL")]
+        opt_level: Option<u8>,
+
+        /// Number of measured runs (after warmup). Becomes the floor
+        /// when `--min-seconds` is set.
+        #[arg(long, default_value_t = 10)]
+        runs: u32,
+
+        /// Number of warmup runs (discarded from stats; their average
+        /// calibrates `--min-seconds`).
+        #[arg(long, default_value_t = 3)]
+        warmup: u32,
+
+        /// Auto-size the measured run count from warmup timings so the
+        /// total wall-clock spent measuring stays close to this budget
+        /// (in seconds). Short programs get more runs, long programs
+        /// fewer. Capped at 5000 runs to avoid runaway loops on
+        /// sub-millisecond programs.
+        #[arg(long, value_name = "SECS")]
+        min_seconds: Option<f64>,
+
+        /// Comma-separated languages to compare against (e.g. `cpp,rust`).
+        /// Sources are read from `<stem>.cpp` and `<stem>.rs` next to the
+        /// `.axle` input. Skipped with a warning if compiler/source missing.
+        #[arg(long, value_name = "LANGS")]
+        compare: Option<String>,
+
+        /// Output format. `json` writes the structured report to `--output`
+        /// (or stdout if `--output` is omitted).
+        #[arg(long, value_enum, default_value_t = CliBenchFormat::Text)]
+        format: CliBenchFormat,
+
+        /// JSON output file path (only used with `--format json`).
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+
+    /// Profile an Axle program and emit a flamegraph SVG (Linux + perf only)
+    Profile {
+        /// Input source file (.axle)
+        input: PathBuf,
+
+        /// IR optimization level (0 = off, 3 = aggressive).
+        #[arg(short = 'O', value_name = "LEVEL", default_value_t = 3)]
+        opt_level: u8,
+
+        /// Sampling frequency in Hz.
+        #[arg(long, default_value_t = 999)]
+        frequency: u32,
+
+        /// Output SVG path (default: `<stem>.svg`).
+        #[arg(short = 'o', long)]
+        output: Option<PathBuf>,
+
+        /// Hard timeout in seconds for the profiled process.
+        #[arg(long, default_value_t = 30)]
+        timeout: u64,
+    },
+}

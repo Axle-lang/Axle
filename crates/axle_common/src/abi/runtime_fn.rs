@@ -7,6 +7,8 @@
 //! table; the codegen extern emission, the call-site lowering,
 //! and `resolve_symbol` all walk the same array.
 
+use super::{fn_name, symbol};
+
 /// Abstract LLVM parameter type independent of inkwell Context.
 ///
 /// Used in `RUNTIME_FUNCTIONS` to abstractly describe function signatures
@@ -59,89 +61,89 @@ pub struct RuntimeFnDef {
 pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // --- Memory Management (4) ---
     RuntimeFnDef {
-        axle_name: super::fn_name::MALLOC,
-        llvm_symbol: super::symbol::MALLOC,
+        axle_name: fn_name::MALLOC,
+        llvm_symbol: symbol::MALLOC,
         params: &[ParamTy::I64],
         ret: ReturnTy::Ptr,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::FREE,
-        llvm_symbol: super::symbol::FREE,
+        axle_name: fn_name::FREE,
+        llvm_symbol: symbol::FREE,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::MEMCPY,
-        llvm_symbol: super::symbol::MEMCPY,
+        axle_name: fn_name::MEMCPY,
+        llvm_symbol: symbol::MEMCPY,
         params: &[ParamTy::Ptr, ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::Ptr,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::MEMSET,
-        llvm_symbol: super::symbol::MEMSET,
+        axle_name: fn_name::MEMSET,
+        llvm_symbol: symbol::MEMSET,
         params: &[ParamTy::Ptr, ParamTy::I32, ParamTy::I64],
         ret: ReturnTy::Ptr,
     },
     // --- I/O / Printf (4) ---
     RuntimeFnDef {
-        axle_name: super::fn_name::PRINTF_0,
-        llvm_symbol: super::symbol::PRINTF_0,
+        axle_name: fn_name::PRINTF_0,
+        llvm_symbol: symbol::PRINTF_0,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::I32,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::PRINTF_S,
-        llvm_symbol: super::symbol::PRINTF_S,
+        axle_name: fn_name::PRINTF_S,
+        llvm_symbol: symbol::PRINTF_S,
         params: &[ParamTy::Ptr, ParamTy::Ptr],
         ret: ReturnTy::I32,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::PRINTF_D,
-        llvm_symbol: super::symbol::PRINTF_D,
+        axle_name: fn_name::PRINTF_D,
+        llvm_symbol: symbol::PRINTF_D,
         params: &[ParamTy::Ptr, ParamTy::I32],
         ret: ReturnTy::I32,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::PRINTF_LD,
-        llvm_symbol: super::symbol::PRINTF_LD,
+        axle_name: fn_name::PRINTF_LD,
+        llvm_symbol: symbol::PRINTF_LD,
         params: &[ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::I32,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::PRINTF_F,
-        llvm_symbol: super::symbol::PRINTF_F,
+        axle_name: fn_name::PRINTF_F,
+        llvm_symbol: symbol::PRINTF_F,
         params: &[ParamTy::Ptr, ParamTy::F64],
         ret: ReturnTy::I32,
     },
     // --- System Functions (3) ---
     RuntimeFnDef {
-        axle_name: super::fn_name::EXIT,
-        llvm_symbol: super::symbol::EXIT,
+        axle_name: fn_name::EXIT,
+        llvm_symbol: symbol::EXIT,
         params: &[ParamTy::I32],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::SLEEP,
-        llvm_symbol: super::symbol::SLEEP,
+        axle_name: fn_name::SLEEP,
+        llvm_symbol: symbol::SLEEP,
         params: &[ParamTy::I64],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::NOW,
-        llvm_symbol: super::symbol::NOW,
+        axle_name: fn_name::NOW,
+        llvm_symbol: symbol::NOW,
         params: &[],
         ret: ReturnTy::I64,
     },
     // --- Concurrency (2) ---
     RuntimeFnDef {
-        axle_name: super::fn_name::SPAWN,
-        llvm_symbol: super::symbol::SPAWN,
+        axle_name: fn_name::SPAWN,
+        llvm_symbol: symbol::SPAWN,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Ptr,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::FUTURE_GET,
-        llvm_symbol: super::symbol::FUTURE_GET,
+        axle_name: fn_name::FUTURE_GET,
+        llvm_symbol: symbol::FUTURE_GET,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Ptr,
     },
@@ -150,31 +152,31 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // (ptr, class_id) into thread-locals; the codegen epilogue
     // routes propagation via the polling primitives below.
     RuntimeFnDef {
-        axle_name: super::fn_name::THROW,
-        llvm_symbol: super::symbol::THROW,
+        axle_name: fn_name::THROW,
+        llvm_symbol: symbol::THROW,
         params: &[ParamTy::Ptr, ParamTy::I32],
         ret: ReturnTy::Void,
     },
     // `axle_has_exception() -> bool` — fast post-call check.
     RuntimeFnDef {
-        axle_name: super::fn_name::HAS_EXCEPTION,
-        llvm_symbol: super::symbol::HAS_EXCEPTION,
+        axle_name: fn_name::HAS_EXCEPTION,
+        llvm_symbol: symbol::HAS_EXCEPTION,
         params: &[],
         ret: ReturnTy::Bool,
     },
     // `axle_take_exception() -> ptr` — load + clear. Used by catch
     // dispatchers committing to handle the exception.
     RuntimeFnDef {
-        axle_name: super::fn_name::TAKE_EXCEPTION,
-        llvm_symbol: super::symbol::TAKE_EXCEPTION,
+        axle_name: fn_name::TAKE_EXCEPTION,
+        llvm_symbol: symbol::TAKE_EXCEPTION,
         params: &[],
         ret: ReturnTy::Ptr,
     },
     // `axle_current_exception_class_id() -> i32` — non-clearing
     // read used by the dispatch chain before binding.
     RuntimeFnDef {
-        axle_name: super::fn_name::CURRENT_EXCEPTION_CLASS_ID,
-        llvm_symbol: super::symbol::CURRENT_EXCEPTION_CLASS_ID,
+        axle_name: fn_name::CURRENT_EXCEPTION_CLASS_ID,
+        llvm_symbol: symbol::CURRENT_EXCEPTION_CLASS_ID,
         params: &[],
         ret: ReturnTy::I32,
     },
@@ -182,8 +184,8 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // by the codegen epilogue of `main` when the slot is set on
     // exit.
     RuntimeFnDef {
-        axle_name: super::fn_name::UNHANDLED_EXCEPTION,
-        llvm_symbol: super::symbol::UNHANDLED_EXCEPTION,
+        axle_name: fn_name::UNHANDLED_EXCEPTION,
+        llvm_symbol: symbol::UNHANDLED_EXCEPTION,
         params: &[],
         ret: ReturnTy::Void,
     },
@@ -192,8 +194,8 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // that aren't user-throwable. Prints the static message and
     // aborts so the diagnostic names the actual cause.
     RuntimeFnDef {
-        axle_name: super::fn_name::PANIC_MSG,
-        llvm_symbol: super::symbol::PANIC_MSG,
+        axle_name: fn_name::PANIC_MSG,
+        llvm_symbol: symbol::PANIC_MSG,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
@@ -201,8 +203,8 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // for the `arr[i]` bounds guard on a statically-sized array.
     // Names the offending index + length, then aborts.
     RuntimeFnDef {
-        axle_name: super::fn_name::PANIC_OOB,
-        llvm_symbol: super::symbol::PANIC_OOB,
+        axle_name: fn_name::PANIC_OOB,
+        llvm_symbol: symbol::PANIC_OOB,
         params: &[ParamTy::I64, ParamTy::I64],
         ret: ReturnTy::Void,
     },
@@ -211,8 +213,8 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // consults. Codegen emits one call per user-visible class in
     // `main`'s prologue.
     RuntimeFnDef {
-        axle_name: super::fn_name::REGISTER_EXCEPTION_CLASS,
-        llvm_symbol: super::symbol::REGISTER_EXCEPTION_CLASS,
+        axle_name: fn_name::REGISTER_EXCEPTION_CLASS,
+        llvm_symbol: symbol::REGISTER_EXCEPTION_CLASS,
         params: &[ParamTy::Ptr, ParamTy::I32],
         ret: ReturnTy::Void,
     },
@@ -221,8 +223,8 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // `marshal::raise`. Resolves the class id via the registry
     // and hands off to `__axle_throw`.
     RuntimeFnDef {
-        axle_name: super::fn_name::NATIVE_THROW,
-        llvm_symbol: super::symbol::NATIVE_THROW,
+        axle_name: fn_name::NATIVE_THROW,
+        llvm_symbol: symbol::NATIVE_THROW,
         params: &[ParamTy::Ptr, ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
@@ -235,8 +237,8 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     // disagree and the call segfaults. Passing the output location
     // explicitly sidesteps the mismatch on every platform.
     RuntimeFnDef {
-        axle_name: super::fn_name::STRING_CONCAT,
-        llvm_symbol: super::symbol::STRING_CONCAT,
+        axle_name: fn_name::STRING_CONCAT,
+        llvm_symbol: symbol::STRING_CONCAT,
         params: &[
             ParamTy::Ptr,
             ParamTy::Ptr,
@@ -247,39 +249,39 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::I64_TO_STRING,
-        llvm_symbol: super::symbol::I64_TO_STRING,
+        axle_name: fn_name::I64_TO_STRING,
+        llvm_symbol: symbol::I64_TO_STRING,
         params: &[ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::F64_TO_STRING,
-        llvm_symbol: super::symbol::F64_TO_STRING,
+        axle_name: fn_name::F64_TO_STRING,
+        llvm_symbol: symbol::F64_TO_STRING,
         params: &[ParamTy::Ptr, ParamTy::F64],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::BOOL_TO_STRING,
-        llvm_symbol: super::symbol::BOOL_TO_STRING,
+        axle_name: fn_name::BOOL_TO_STRING,
+        llvm_symbol: symbol::BOOL_TO_STRING,
         params: &[ParamTy::Ptr, ParamTy::I32],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::CHAR_TO_STRING,
-        llvm_symbol: super::symbol::CHAR_TO_STRING,
+        axle_name: fn_name::CHAR_TO_STRING,
+        llvm_symbol: symbol::CHAR_TO_STRING,
         params: &[ParamTy::Ptr, ParamTy::I32],
         ret: ReturnTy::Void,
     },
     // --- Memory/Ownership (4) ---
     RuntimeFnDef {
-        axle_name: super::fn_name::ARENA_ALLOCATE,
-        llvm_symbol: super::symbol::ARENA_ALLOCATE,
+        axle_name: fn_name::ARENA_ALLOCATE,
+        llvm_symbol: symbol::ARENA_ALLOCATE,
         params: &[ParamTy::I64],
         ret: ReturnTy::Ptr,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::ARENA_RESET,
-        llvm_symbol: super::symbol::ARENA_RESET,
+        axle_name: fn_name::ARENA_RESET,
+        llvm_symbol: symbol::ARENA_RESET,
         // (out_cursor, out_base, out_end) — pointers to the
         // codegen-emitted thread-local globals. Pass null from
         // callers that don't participate in the inlined fast path.
@@ -287,27 +289,27 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::REFCOUNT_INCREMENT,
-        llvm_symbol: super::symbol::REFCOUNT_INCREMENT,
+        axle_name: fn_name::REFCOUNT_INCREMENT,
+        llvm_symbol: symbol::REFCOUNT_INCREMENT,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::REFCOUNT_DECREMENT,
-        llvm_symbol: super::symbol::REFCOUNT_DECREMENT,
+        axle_name: fn_name::REFCOUNT_DECREMENT,
+        llvm_symbol: symbol::REFCOUNT_DECREMENT,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::I32,
     },
     // --- Shared (refcounted) allocation (2) ---
     RuntimeFnDef {
-        axle_name: super::fn_name::SHARED_ALLOC,
-        llvm_symbol: super::symbol::SHARED_ALLOC,
+        axle_name: fn_name::SHARED_ALLOC,
+        llvm_symbol: symbol::SHARED_ALLOC,
         params: &[ParamTy::I64],
         ret: ReturnTy::Ptr,
     },
     RuntimeFnDef {
-        axle_name: super::fn_name::SHARED_FREE,
-        llvm_symbol: super::symbol::SHARED_FREE,
+        axle_name: fn_name::SHARED_FREE,
+        llvm_symbol: symbol::SHARED_FREE,
         // size lives in the per-object header — the runtime recovers
         // it instead of trusting a call-site argument.
         params: &[ParamTy::Ptr],
@@ -315,8 +317,8 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     },
     // --- FFI string ownership (1) ---
     RuntimeFnDef {
-        axle_name: super::fn_name::STRING_FREE,
-        llvm_symbol: super::symbol::STRING_FREE,
+        axle_name: fn_name::STRING_FREE,
+        llvm_symbol: symbol::STRING_FREE,
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Void,
     },

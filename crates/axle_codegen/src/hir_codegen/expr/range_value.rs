@@ -14,6 +14,7 @@
 //! Until this commit the lowering lived in `stubs.rs` despite
 //! being production code — the rename addresses that misnomer.
 
+use super::numeric;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -35,9 +36,9 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
     let struct_ty = cg.context.struct_type(&[elem_ll, elem_ll, bool_ll], false);
 
     let lo_v = cg.lower_expr(lo)?;
-    let lo_v = super::numeric::coerce_numeric(cg, lo_v, elem_ty)?;
+    let lo_v = numeric::coerce_numeric(cg, lo_v, elem_ty)?;
     let hi_v = cg.lower_expr(hi)?;
-    let hi_v = super::numeric::coerce_numeric(cg, hi_v, elem_ty)?;
+    let hi_v = numeric::coerce_numeric(cg, hi_v, elem_ty)?;
     let inc_v = cg.const_bool(inclusive);
 
     // Const-fold path: when both bounds are LLVM constants (which is

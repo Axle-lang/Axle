@@ -182,6 +182,7 @@ pub(super) fn make_vec_call(
             target: HirCallTarget::VectorBuiltin { shape, op },
             args,
             callee_span: span,
+            effect: Default::default(),
         }),
     )
 }

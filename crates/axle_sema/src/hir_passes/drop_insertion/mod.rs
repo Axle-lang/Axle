@@ -85,6 +85,7 @@ use crate::hir_analyses::alloc_routing::{classify_array_buffer_init, ArrayBuffer
 use super::escape::{
     build_lookup_tables, CalleeOwnershipMap, MethodFidMap, OriginMap, OriginVariants,
 };
+use super::next_local_id;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
@@ -145,6 +146,10 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         method_fids: &method_fids,
         returns_owned_fresh: &returns_owned_fresh,
     };
+    // Per-call-site owned-local cleanup snapshots, collected across the
+    // function loop and handed to the program once the (mutable) loop
+    // borrow ends. See `HirProgram::call_site_unwind_cleanups`.
+    let mut unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>> = HashMap::new();
     for f in &mut program.functions {
         // A destructor must not decrement `this` — it would re-enter
         // the free path. Codegen invokes dtors with the receiver as
@@ -152,9 +157,10 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         if matches!(f.kind, HirFunctionKind::Destructor { .. }) {
             continue;
         }
-        rewrite_function(f, &mut ids, errors, tables);
+        rewrite_function(f, &mut ids, errors, tables, &mut unwind_stamps);
     }
     program.restore_node_id_allocator(ids);
+    program.call_site_unwind_cleanups = unwind_stamps;
 }
 
 /// The read-only, program-level lookup tables every per-function rewrite
@@ -174,6 +180,7 @@ fn rewrite_function(
     ids: &mut NodeIdAllocator,
     errors: &mut Vec<SemanticError>,
     tables: ProgramTables,
+    unwind_stamps: &mut HashMap<HirNodeId, Vec<HirStmt>>,
 ) {
     let local_tys: Vec<(LocalId, HirType)> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
@@ -186,7 +193,7 @@ fn rewrite_function(
     // Seed the temp-local minter past every existing id so a hoisted
     // return temp (see the `Return` arm of `handle_stmt`) can't collide
     // with a binding the body already uses.
-    let next_local_id = f.locals.iter().map(|l| l.id.0 + 1).max().unwrap_or(0);
+    let next_id = next_local_id(&f.locals);
     let mut walker = Walker {
         ids,
         scopes: Vec::new(),
@@ -196,9 +203,10 @@ fn rewrite_function(
         loop_scope_depth: Vec::new(),
         origins,
         owned_origins: HashSet::new(),
+        owned_array_locals: HashSet::new(),
         destructors: tables.destructors,
         stack_dtor_classes: HashMap::new(),
-        next_local_id,
+        next_local_id: next_id,
         new_locals: Vec::new(),
         transition_consumed: collect_transition_consumed(&f.body),
         moved_out: collect_moved_out(&f.body, tables.callee_ownership, tables.method_fids),
@@ -206,6 +214,7 @@ fn rewrite_function(
         array_drops: HashMap::new(),
         method_fids: tables.method_fids,
         returns_owned_fresh: tables.returns_owned_fresh,
+        unwind_stamps,
     };
     walker.rewrite_block(&mut f.body);
     // Register any return-value temps minted during the walk so codegen
@@ -264,6 +273,14 @@ pub(super) struct Walker<'a> {
     /// its own free / dec — eliminates the double-free on
     /// `let a : T[] = b`.
     pub(super) owned_origins: HashSet<HirNodeId>,
+    /// Heap-array buffer locals (`T[N](v)` / `malloc<T>(n)`) registered
+    /// for a scope-exit free. `OriginMap` does not track array-buffer
+    /// inits (`MallocArray` / `ArrayRepeat` are not alloc nodes it
+    /// recognises), so this set — not `owned_origins` — is what a
+    /// reassignment alias check consults: `a = c` where both are
+    /// owned array buffers drops `a`'s free so the shared buffer is
+    /// released exactly once.
+    pub(super) owned_array_locals: HashSet<LocalId>,
     /// Class `TypeId`s that own a user destructor. Read at array
     /// cleanup classification time to decide between
     /// `RefcountDec` (for `Shared<U>` elements) and
@@ -315,6 +332,11 @@ pub(super) struct Walker<'a> {
     /// `Call`-init `DropOwnedObject` registration so a returned alias
     /// (`return this` builder chaining) is never double-freed.
     pub(super) returns_owned_fresh: &'a [bool],
+    /// Per-call-site owned-local cleanup snapshots (program-wide), keyed
+    /// by the `Call` expression's `HirNodeId`. Written by
+    /// [`Self::stamp_throwing_calls`]; drained into
+    /// `HirProgram::call_site_unwind_cleanups` after the walk.
+    pub(super) unwind_stamps: &'a mut HashMap<HirNodeId, Vec<HirStmt>>,
 }
 
 impl HirStmtRewrite for Walker<'_> {

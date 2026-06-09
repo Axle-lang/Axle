@@ -38,6 +38,17 @@ or `catch`. Coverage is **polymorphic**: catching (or declaring
 thrown class's `base` chain and matches any name in the active catch
 frames or the function's own `throws` set.
 
+### Owned-local release on the propagation edge
+
+This check governs *which* exceptions may propagate; the memory model
+governs *what is freed* when one does. When an exception leaves a frame
+with no enclosing `try`, the owned locals live at the throwing call must
+still be released on the synthesised unwind edge — `drop_insertion`
+stamps them per call site and codegen re-emits them before propagating.
+See
+[`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)
+§"Owned-local cleanup on a propagated exception".
+
 ## `return_type.rs` — E0001 return compat
 
 Checks each `return expr` is compatible with the declared return type. Rules via [`../typing/assignability.md`](../typing/assignability.md).

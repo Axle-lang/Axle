@@ -5,6 +5,7 @@
 //! lvalue-write walker — splitting them out from the payload structs
 //! makes the call-site / lvalue surface obvious at a glance.
 
+use super::signedness;
 use super::vector_op::{VectorOp, VectorShape};
 use super::HirExpr;
 use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
@@ -59,11 +60,11 @@ pub enum HirLValue {
         /// by `axle_sema::hir_builder::analysis::index_signedness`
         /// so codegen reads the field instead of re-classifying the
         /// idx expression at the write site.
-        idx_signedness: super::signedness::IndexSignedness,
+        idx_signedness: signedness::IndexSignedness,
         /// Mirrors [`super::HirIndexExpr::check`] — the bounds-guard
         /// policy for the write site, stamped by
         /// `bounds::check_index_access` at lowering.
-        check: super::signedness::BoundsCheckPolicy,
+        check: signedness::BoundsCheckPolicy,
     },
     Deref(Box<HirExpr>),
     /// Sema emitted a diagnostic; this lvalue is invalid and must not

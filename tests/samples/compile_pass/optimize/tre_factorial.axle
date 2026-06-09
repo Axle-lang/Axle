@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 120
+// Self-tail-recursion → loop (TRE). `fact` is the canonical accumulator
+// shape: a base-case `return acc` in an `if`, and a tail self-call
+// `return fact(n-1, acc*n)`. The sema `self_tail_call` pass rewrites it
+// into a `while(true)` with a simultaneous (n, acc) update — the result
+// must stay identical to the recursive form. 5! = 120.
+fn fact(n : i32, acc : i32) : i32 {
+    if (n <= 1) { return acc; }
+    return fact(n - 1, acc * n);
+}
+
+fn main() : i32 {
+    return fact(5, 1);
+}

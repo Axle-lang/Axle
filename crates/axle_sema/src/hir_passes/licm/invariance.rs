@@ -1,0 +1,200 @@
+//! Loop-invariance analysis for LICM.
+//!
+//! Two questions, answered over a loop body: which locals / params does
+//! the body *change or own* (so a value built from them is not invariant)
+//! — [`collect`] — and is a given initialiser a pure, non-trapping
+//! arithmetic tree whose operands all come from **outside** the loop —
+//! [`is_hoistable_init`] + [`operands_all_external`].
+
+use std::collections::HashSet;
+
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{
+    ArithOp, HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId, ParamId,
+};
+
+use crate::hir_passes::record_binding_write;
+
+/// The locals / params a loop body reassigns or address-takes, plus the
+/// locals it declares. A value is loop-invariant-from-outside only if it
+/// reads none of these (nor the induction local, folded in by the caller).
+#[derive(Default)]
+pub(super) struct LoopDeps {
+    pub mutated_locals: HashSet<LocalId>,
+    pub mutated_params: HashSet<ParamId>,
+    pub body_decls: HashSet<LocalId>,
+}
+
+/// Collect the dependency sets for `body` (descends into nested blocks /
+/// loops so a write buried in an inner scope is still seen).
+pub(super) fn collect(body: &HirBlock) -> LoopDeps {
+    let mut c = Collector {
+        deps: LoopDeps::default(),
+    };
+    c.visit_block(body);
+    c.deps
+}
+
+struct Collector {
+    deps: LoopDeps,
+}
+
+impl HirVisit for Collector {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::VariableDecl(vd) = &stmt.kind {
+            self.deps.body_decls.insert(vd.local);
+        }
+        walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        record_binding_write(
+            expr,
+            &mut self.deps.mutated_locals,
+            &mut self.deps.mutated_params,
+        );
+        walk_hir_expr(self, expr);
+    }
+}
+
+/// Fold a `for-of` induction pattern's bound local(s) into the variant
+/// set — they change every iteration.
+pub(super) fn add_induction(pattern: &HirForPattern, into: &mut HashSet<LocalId>) {
+    match pattern {
+        HirForPattern::Identifier(l) => {
+            into.insert(*l);
+        }
+        HirForPattern::Destructure(locals) => into.extend(locals.iter().copied()),
+    }
+}
+
+/// `true` when `e` is a non-trivial, side-effect-free arithmetic tree
+/// safe to hoist out of a loop: it computes (has an operator at the
+/// root), reads no memory (`is_pure_arith_leaf`), and cannot trap — `Div`
+/// / `Mod` are excluded so hoisting never moves a divide-by-zero ahead of
+/// a guard or into a zero-trip loop.
+pub(super) fn is_hoistable_init(e: &HirExpr) -> bool {
+    e.trivial_leaf_children().is_some_and(|c| !c.is_empty())
+        && e.is_pure_arith_leaf()
+        && !contains_div_mod(e)
+}
+
+fn contains_div_mod(e: &HirExpr) -> bool {
+    if let HirExprKind::ArithBinary(ab) = &e.kind {
+        if matches!(ab.op, ArithOp::Div | ArithOp::Mod) {
+            return true;
+        }
+    }
+    e.trivial_leaf_children()
+        .into_iter()
+        .flatten()
+        .any(contains_div_mod)
+}
+
+/// `true` when every `Local` / `Param` leaf of `e` is defined outside the
+/// loop — none is reassigned, address-taken, declared in the body, or the
+/// induction (all gathered in `deps`). Such an `e` evaluates to the same
+/// value every iteration.
+pub(super) fn operands_all_external(e: &HirExpr, deps: &LoopDeps) -> bool {
+    let mut chk = ExternalCheck { deps, ok: true };
+    chk.visit_expr(e);
+    chk.ok
+}
+
+struct ExternalCheck<'a> {
+    deps: &'a LoopDeps,
+    ok: bool,
+}
+
+impl HirVisit for ExternalCheck<'_> {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        match &expr.kind {
+            HirExprKind::Local(l)
+                if self.deps.mutated_locals.contains(l) || self.deps.body_decls.contains(l) =>
+            {
+                self.ok = false;
+            }
+            HirExprKind::Param(p) if self.deps.mutated_params.contains(p) => {
+                self.ok = false;
+            }
+            _ => {}
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirArithBinary, HirNodeId, HirType};
+
+    fn local(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+            }),
+        )
+    }
+
+    #[test]
+    fn test_is_hoistable_init_accepts_pure_mul() {
+        assert!(is_hoistable_init(&arith(ArithOp::Mul, local(0), local(1))));
+    }
+
+    #[test]
+    fn test_is_hoistable_init_rejects_bare_leaf() {
+        assert!(!is_hoistable_init(&local(0)));
+    }
+
+    #[test]
+    fn test_is_hoistable_init_rejects_div_mod() {
+        assert!(!is_hoistable_init(&arith(ArithOp::Div, local(0), local(1))));
+        assert!(!is_hoistable_init(&arith(ArithOp::Mod, local(0), local(1))));
+        // ...even when the trap op is nested under a safe one.
+        let nested = arith(
+            ArithOp::Add,
+            local(0),
+            arith(ArithOp::Div, local(1), local(2)),
+        );
+        assert!(!is_hoistable_init(&nested));
+    }
+
+    #[test]
+    fn test_operands_all_external_false_when_operand_mutated() {
+        let mut deps = LoopDeps::default();
+        deps.mutated_locals.insert(LocalId::new(1));
+        let e = arith(ArithOp::Add, local(0), local(1));
+        assert!(!operands_all_external(&e, &deps));
+    }
+
+    #[test]
+    fn test_operands_all_external_false_when_operand_body_declared() {
+        let mut deps = LoopDeps::default();
+        deps.body_decls.insert(LocalId::new(0));
+        let e = arith(ArithOp::Add, local(0), local(1));
+        assert!(!operands_all_external(&e, &deps));
+    }
+
+    #[test]
+    fn test_operands_all_external_true_for_outside_locals() {
+        let deps = LoopDeps::default();
+        let e = arith(ArithOp::Mul, local(7), local(8));
+        assert!(operands_all_external(&e, &deps));
+    }
+}

@@ -11,7 +11,7 @@ resolves straight to the platform linker.
 Phase 0 of the stdlib Rust → Axle migration. The goal is to let
 Axle code call libc / libm directly so we can rewrite collections,
 parsers, math, and IO in Axle without going through a Rust FFI
-bridge. See `.claude/audit/sprint-03/STDLIB_MIGRATION_18_05_2026.md`.
+bridge.
 
 ## Layout
 
