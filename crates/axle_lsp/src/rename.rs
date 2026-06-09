@@ -75,22 +75,30 @@ pub fn rename(
 
     refuse_if_synthetic(&analysis.hir, target)?;
 
+    // Group edits by their file: a renamed function may be called from
+    // sibling modules in the same project unit, so every occurrence's URI
+    // is resolved from its span's source (falling back to the active doc).
     let spans = collect_reference_spans(&analysis.hir, target, true);
-    let edits: Vec<TextEdit> = spans
-        .into_iter()
-        .filter_map(|span| {
-            Some(TextEdit {
-                range: to_tower_range(report.source_map.span_to_lsp_range(span)?),
-                new_text: new_name.to_string(),
-            })
-        })
-        .collect();
-    if edits.is_empty() {
+    let mut changes: HashMap<Url, Vec<TextEdit>> = HashMap::new();
+    for span in spans {
+        let Some(range) = report
+            .source_map
+            .span_to_lsp_range(span)
+            .map(to_tower_range)
+        else {
+            continue;
+        };
+        let edit_uri = crate::conversions::uri_for_source(&report.source_map, span.source())
+            .unwrap_or_else(|| uri.clone());
+        changes.entry(edit_uri).or_default().push(TextEdit {
+            range,
+            new_text: new_name.to_string(),
+        });
+    }
+    if changes.values().all(Vec::is_empty) {
         return Ok(None);
     }
 
-    let mut changes = HashMap::new();
-    changes.insert(uri.clone(), edits);
     Ok(Some(WorkspaceEdit {
         changes: Some(changes),
         document_changes: None,

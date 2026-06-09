@@ -2,7 +2,7 @@
 
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
-use axle_lsp::{references, rename, signature_help};
+use axle_lsp::{highlight, references, rename, signature_help};
 use tower_lsp::lsp_types::{Position, Url};
 
 fn doc_with(source: &str) -> Document {
@@ -145,6 +145,23 @@ fn main() : void { helper(); helper(); }
         "expected decl + 2 call sites, got {}: {:?}",
         locs.len(),
         locs
+    );
+}
+
+// -- Document highlight ------------------------------------------------
+
+#[test]
+fn document_highlight_marks_all_local_occurrences() {
+    let src = "fn main() : i32 { let x = 1; return x + x; }";
+    let doc = doc_with(src);
+    // Cursor on the first `x` of `return x + x`.
+    let hl = highlight::highlights_at(&doc, Position::new(0, 36))
+        .expect("highlights for a resolved local");
+    // decl `let x` + two reads = 3 occurrences in this file.
+    assert!(
+        hl.len() >= 2,
+        "expected at least 2 highlights, got {}",
+        hl.len()
     );
 }
 

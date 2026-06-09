@@ -57,6 +57,7 @@ pub mod doc_comments;
 pub mod document;
 pub mod document_symbols;
 pub mod goto;
+pub mod highlight;
 pub mod hover;
 pub mod imports;
 pub mod inlay_hints;
