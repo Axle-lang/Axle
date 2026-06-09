@@ -18,9 +18,7 @@ use std::path::{Path, PathBuf};
 use crate::graph::{
     canon, collect_axle_files, disk_read, parse_file, visit, FileInfo, ResolveError, UseSite,
 };
-
-mod qualifiers;
-use qualifiers::strip_qualifiers;
+use crate::qualifiers::strip_qualifiers;
 
 /// Rebuild a file's source with local `use` lines removed and any
 /// repeat stdlib `use` (already emitted by an earlier file) dropped.

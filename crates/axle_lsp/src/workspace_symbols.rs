@@ -115,7 +115,9 @@ fn location_from_span(
 ) -> Option<Location> {
     let range = source_map.span_to_lsp_range(span)?;
     Some(Location {
-        uri: uri.clone(),
+        // A symbol may be defined in another project file.
+        uri: crate::conversions::uri_for_source(source_map, span.source())
+            .unwrap_or_else(|| uri.clone()),
         range: crate::conversions::to_tower_range(range),
     })
 }

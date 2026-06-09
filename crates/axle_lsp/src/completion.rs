@@ -28,6 +28,7 @@ use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef};
 use axle_hir::{naming, HirExpr, HirFunction, HirProgram, HirType, HirTypeDef, HirVisit, TypeId};
 use ropey::Rope;
 use std::collections::HashSet;
+use std::path::Path;
 use tower_lsp::lsp_types::{
     CompletionItem, CompletionItemKind, Documentation, InsertTextFormat, MarkupContent, MarkupKind,
     Position,
@@ -104,7 +105,7 @@ pub fn items(doc: &Document, pos: Position) -> Vec<CompletionItem> {
         CompletionContext::InString | CompletionContext::InComment => Vec::new(),
         CompletionContext::AfterDot { receiver_end } => member_items(doc, receiver_end),
         CompletionContext::AfterScope { namespace_text } => scoped_items(doc, &namespace_text),
-        CompletionContext::InImport { segments } => import_items(&segments),
+        CompletionContext::InImport { segments } => import_items(doc, &segments),
         CompletionContext::AfterColon => type_position_items(doc),
         CompletionContext::AfterNew => new_position_items(doc),
         CompletionContext::BareIdent { prefix } => bare_items(doc, &prefix, offset),
@@ -538,7 +539,16 @@ fn scoped_items(doc: &Document, namespace_text: &str) -> Vec<CompletionItem> {
 ///      can keep drilling (`use std::collections::|` → `hashmap`).
 ///
 /// The editor fuzzy-filters both lists as the user types more.
-fn import_items(segments: &[String]) -> Vec<CompletionItem> {
+fn import_items(doc: &Document, segments: &[String]) -> Vec<CompletionItem> {
+    let mut out = stdlib_import_items(segments);
+    if let Some(path) = &doc.path {
+        append_local_module_items(&mut out, segments, path);
+    }
+    out
+}
+
+/// Stdlib branch of import completion (see [`import_items`]).
+fn stdlib_import_items(segments: &[String]) -> Vec<CompletionItem> {
     let prefix = segments.join("/");
     // Symbols are proposed once the prefix names a real namespace
     // (`std::collections`), not at the bare `use std::|` root where the
@@ -650,6 +660,72 @@ fn append_import_symbols(
             ));
         }
     }
+}
+
+/// Local-module branch of import completion: for `use crate::…::|` (or a
+/// bare relative path) propose the project's module files and folders
+/// under the typed prefix, so the new file structure is navigable from a
+/// `use` line. Resolution mirrors the compiler's: `crate::` from the
+/// package root, anything else relative to the active file's folder.
+fn append_local_module_items(out: &mut Vec<CompletionItem>, segments: &[String], active: &Path) {
+    if segments.first().map(|s| s == "std").unwrap_or(false) {
+        return; // the stdlib branch owns `std::…`
+    }
+    let model = axle_project::discover(active);
+    let file_dir = active.parent().unwrap_or(&model.root);
+    let segs: Vec<&str> = segments.iter().map(String::as_str).collect();
+
+    let base_dir = if segs.is_empty() {
+        // `use |` — offer the crate root plus the active file's siblings.
+        out.push(local_module_item("crate", "module root"));
+        file_dir.to_path_buf()
+    } else {
+        match axle_project::module_dir_for(file_dir, &model.root, &segs) {
+            Some(d) => d,
+            None => return,
+        }
+    };
+    list_local_modules(out, &base_dir, active);
+}
+
+/// Push a MODULE completion for each subfolder and `.axle` file directly
+/// under `dir`, skipping the active file itself. Deduped by label.
+fn list_local_modules(out: &mut Vec<CompletionItem>, dir: &Path, active: &Path) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+    let mut seen: HashSet<String> = HashSet::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                if seen.insert(name.to_string()) {
+                    out.push(local_module_item(name, "module folder"));
+                }
+            }
+        } else if p.extension().map(|x| x == "axle").unwrap_or(false) && p != active {
+            if let Some(stem) = p.file_stem().and_then(|n| n.to_str()) {
+                if seen.insert(stem.to_string()) {
+                    out.push(local_module_item(stem, "module"));
+                }
+            }
+        }
+    }
+}
+
+/// A local-module MODULE completion item, ranked above the stdlib so a
+/// project's own modules surface first.
+fn local_module_item(name: &str, detail: &str) -> CompletionItem {
+    ranked(
+        CompletionItem {
+            label: name.to_string(),
+            kind: Some(CompletionItemKind::MODULE),
+            detail: Some(detail.to_string()),
+            ..Default::default()
+        },
+        rank::USER,
+    )
 }
 
 fn describe_export_signature(f: &HirFunctionExport) -> String {

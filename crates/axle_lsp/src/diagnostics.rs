@@ -8,7 +8,7 @@
 
 use crate::analysis::AnalysisReport;
 use axle_diagnostics::source::LspRange;
-use axle_diagnostics::Span;
+use axle_diagnostics::{SourceId, Span};
 use axle_parser::ParseError;
 use axle_sema::{ErrorCode, SemanticError};
 use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
@@ -28,6 +28,29 @@ pub fn collect(report: &AnalysisReport) -> Vec<Diagnostic> {
     }
     for e in &report.semantic_errors {
         out.push(semantic_to_diagnostic(e, report));
+    }
+    out
+}
+
+/// Collect only the errors located in `source` — the diagnostics to
+/// publish for one file of a multi-file unit. In a single-file analysis
+/// every error already shares the one source, so this matches [`collect`].
+pub fn collect_for_source(report: &AnalysisReport, source: SourceId) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    for e in &report.lex_errors {
+        if e.span.source() == source {
+            out.push(lex_to_diagnostic(e, report));
+        }
+    }
+    for e in &report.parse_errors {
+        if e.span.source() == source {
+            out.push(parse_to_diagnostic(e, report));
+        }
+    }
+    for e in &report.semantic_errors {
+        if e.span.source() == source {
+            out.push(semantic_to_diagnostic(e, report));
+        }
     }
     out
 }

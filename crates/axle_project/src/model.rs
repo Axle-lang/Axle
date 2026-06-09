@@ -90,16 +90,28 @@ fn fallback(file: &Path) -> ProjectModel {
     }
 }
 
-/// The files of the project's compilation unit, dependency-first. Walks
-/// the import graph from each dependency tree, then the entry, then each
-/// `extra_root` (the LSP passes the active file so an as-yet-unimported
-/// buffer still gets project context). `read` lets the caller serve the
-/// active file from an unsaved buffer. Canonical, de-duplicated, ordered.
+/// The files of the project's compilation unit, dependency-first
+/// (see [`build_unit`]).
 pub fn file_set(
     model: &ProjectModel,
     extra_roots: &[PathBuf],
     read: &ReadFn<'_>,
 ) -> Result<Vec<PathBuf>, ResolveError> {
+    build_unit(model, extra_roots, read).map(|(order, _)| order)
+}
+
+/// Walk the import graph from each dependency tree, then the entry, then
+/// each `extra_root` (the LSP passes the active file so an as-yet-
+/// unimported buffer still gets project context), returning the
+/// dependency-first file order **and** the parsed [`FileInfo`] cache so a
+/// caller (the LSP's span-preserving [`unit`](crate::unit)) can reuse the
+/// per-file use-sites without re-parsing. `read` lets the caller serve the
+/// active file from an unsaved buffer.
+pub(crate) fn build_unit(
+    model: &ProjectModel,
+    extra_roots: &[PathBuf],
+    read: &ReadFn<'_>,
+) -> Result<(Vec<PathBuf>, HashMap<PathBuf, FileInfo>), ResolveError> {
     let dep_names: HashSet<String> = model.deps.iter().map(|(n, _)| n.clone()).collect();
     let mut cache: HashMap<PathBuf, FileInfo> = HashMap::new();
     let mut order: Vec<PathBuf> = Vec::new();
@@ -119,7 +131,7 @@ pub fn file_set(
         }
     }
 
-    if model.entry.is_file() || cache.contains_key(&canon(&model.entry)) {
+    if model.entry.is_file() {
         parse_file(&model.entry, &model.root, &mut cache, &dep_names, read)?;
         visit(&model.entry, &cache, &mut order, &mut done, &mut on_stack);
     }
@@ -129,7 +141,7 @@ pub fn file_set(
         visit(extra, &cache, &mut order, &mut done, &mut on_stack);
     }
 
-    Ok(order)
+    Ok((order, cache))
 }
 
 #[cfg(test)]

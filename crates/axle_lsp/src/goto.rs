@@ -26,8 +26,12 @@ pub fn definition_at(doc: &Document, uri: &Url, position: Position) -> Option<Lo
     let (expr, enclosing) = find_expr_with_fn(&analysis.hir, node)?;
     let span = resolve_definition_span(&expr, enclosing, &analysis.hir)?;
     let range = crate::conversions::to_tower_range(report.source_map.span_to_lsp_range(span)?);
+    // The target may live in another project file; resolve its URI from
+    // the span's source, falling back to the current document.
+    let target_uri = crate::conversions::uri_for_source(&report.source_map, span.source())
+        .unwrap_or_else(|| uri.clone());
     Some(Location {
-        uri: uri.clone(),
+        uri: target_uri,
         range,
     })
 }

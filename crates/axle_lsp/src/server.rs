@@ -7,7 +7,7 @@
 //! stashes the resulting [`AnalysisReport`] on the document so
 //! request handlers can query without re-analysing.
 
-use crate::analysis::analyze_once;
+use crate::analysis::analyze_project;
 use crate::diagnostics;
 use crate::document::Document;
 use crate::{
@@ -16,20 +16,22 @@ use crate::{
 };
 use dashmap::DashMap;
 use std::panic::AssertUnwindSafe;
+use std::path::PathBuf;
 use tower_lsp::jsonrpc::Result as LspResult;
 use tower_lsp::lsp_types::{
     CodeActionOrCommand, CodeActionParams, CodeActionProviderCapability, CompletionItem,
     CompletionOptions, CompletionParams, CompletionResponse, DidChangeTextDocumentParams,
-    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DocumentSymbolParams,
-    DocumentSymbolResponse, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams,
-    HoverProviderCapability, InitializeParams, InitializeResult, InitializedParams, InlayHint,
-    InlayHintParams, Location, MessageType, OneOf, PrepareRenameResponse, ReferenceParams,
-    RenameOptions, RenameParams, SemanticTokens, SemanticTokensFullOptions, SemanticTokensLegend,
-    SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
-    SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, SignatureHelp,
-    SignatureHelpOptions, SignatureHelpParams, SymbolInformation, TextDocumentPositionParams,
-    TextDocumentSyncCapability, TextDocumentSyncKind, Url, WorkDoneProgressOptions, WorkspaceEdit,
-    WorkspaceSymbolParams,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
+    DocumentSymbolParams, DocumentSymbolResponse, GotoDefinitionParams, GotoDefinitionResponse,
+    Hover, HoverParams, HoverProviderCapability, InitializeParams, InitializeResult,
+    InitializedParams, InlayHint, InlayHintParams, Location, MessageType, OneOf,
+    PrepareRenameResponse, ReferenceParams, RenameOptions, RenameParams, SemanticTokens,
+    SemanticTokensFullOptions, SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams,
+    SemanticTokensResult, SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo,
+    SignatureHelp, SignatureHelpOptions, SignatureHelpParams, SymbolInformation,
+    TextDocumentPositionParams, TextDocumentSyncCapability, TextDocumentSyncKind,
+    TextDocumentSyncOptions, TextDocumentSyncSaveOptions, Url, WorkDoneProgressOptions,
+    WorkspaceEdit, WorkspaceSymbolParams,
 };
 use tower_lsp::{Client, LanguageServer};
 use tracing::instrument;
@@ -77,18 +79,29 @@ impl AxleLanguageServer {
             Some(d) => (d.text(), d.version),
             None => return,
         };
-        let path = uri.path().to_string();
+        let path = uri
+            .to_file_path()
+            .unwrap_or_else(|_| PathBuf::from(uri.path()));
 
-        // The pipeline (lex + parse + sema) is CPU-bound; run it off the
-        // async reactor so concurrent requests aren't blocked.
-        let report = match tokio::task::spawn_blocking(move || analyze_once(&text, &path)).await {
+        // The pipeline (project discovery + lex + parse + sema) is
+        // CPU-bound and reads sibling files from disk; run it off the
+        // async reactor so concurrent requests aren't blocked. The active
+        // buffer's unsaved `text` is authoritative; siblings come from disk.
+        let report = match tokio::task::spawn_blocking(move || {
+            let model = axle_project::discover(&path);
+            analyze_project(&model, &path, &text)
+        })
+        .await
+        {
             Ok(r) => r,
             Err(e) => {
                 tracing::error!(?uri, error = %e, "analysis task failed to join");
                 return;
             }
         };
-        let diagnostics = diagnostics::collect(&report);
+        // Publish only the active file's diagnostics — errors located in
+        // sibling modules belong to those files, not this one.
+        let diagnostics = diagnostics::collect_for_source(&report, report.source_id);
         let new_good = report.analysis.clone();
 
         // Guarded write: discard the result if the document advanced past
@@ -133,8 +146,15 @@ impl LanguageServer for AxleLanguageServer {
     async fn initialize(&self, _params: InitializeParams) -> LspResult<InitializeResult> {
         Ok(InitializeResult {
             capabilities: ServerCapabilities {
-                text_document_sync: Some(TextDocumentSyncCapability::Kind(
-                    TextDocumentSyncKind::FULL,
+                // Full-text sync, plus save notifications so a saved
+                // sibling refreshes cross-file analysis for open files.
+                text_document_sync: Some(TextDocumentSyncCapability::Options(
+                    TextDocumentSyncOptions {
+                        open_close: Some(true),
+                        change: Some(TextDocumentSyncKind::FULL),
+                        save: Some(TextDocumentSyncSaveOptions::Supported(true)),
+                        ..Default::default()
+                    },
                 )),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
                 definition_provider: Some(OneOf::Left(true)),
@@ -206,10 +226,9 @@ impl LanguageServer for AxleLanguageServer {
     #[instrument(skip_all, fields(uri = %params.text_document.uri))]
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
         let uri = params.text_document.uri.clone();
-        self.documents.insert(
-            uri.clone(),
-            Document::new(&params.text_document.text, params.text_document.version),
-        );
+        let mut doc = Document::new(&params.text_document.text, params.text_document.version);
+        doc.path = uri.to_file_path().ok();
+        self.documents.insert(uri.clone(), doc);
         self.reanalyze(uri).await;
     }
 
@@ -223,6 +242,17 @@ impl LanguageServer for AxleLanguageServer {
             }
         }
         self.reanalyze(uri).await;
+    }
+
+    #[instrument(skip_all)]
+    async fn did_save(&self, _params: DidSaveTextDocumentParams) {
+        // A save changes the on-disk content sibling files read, and may
+        // make a new module resolvable. Refresh every open document so
+        // cross-file diagnostics and resolution stay current.
+        let open: Vec<Url> = self.documents.iter().map(|e| e.key().clone()).collect();
+        for uri in open {
+            self.reanalyze(uri).await;
+        }
     }
 
     #[instrument(skip_all, fields(uri = %params.text_document.uri))]

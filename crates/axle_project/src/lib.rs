@@ -23,7 +23,10 @@ pub mod graph;
 pub mod manifest;
 pub mod merge;
 pub mod model;
+mod qualifiers;
+pub mod unit;
 
-pub use graph::{module_dir_for, ResolveError};
+pub use graph::{disk_read, module_dir_for, ResolveError};
 pub use manifest::Manifest;
 pub use model::{discover, file_set, ProjectModel};
+pub use unit::{compilation_unit, UnitFile};
