@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// Hand-written SIMD division with provably non-zero divisor lanes:
+// the lane-wise divisor guard must let a valid divide through with
+// the exact element-wise quotients (and the integer remainder).
+fn main() : i32 {
+    let a : f64x4 = f64x4(8.0, 9.0, 10.0, 12.0);
+    let b : f64x4 = f64x4(2.0, 3.0, 5.0, 4.0);
+    let q : f64x4 = a / b;
+    let s : f64 = f64x4.sum(q);
+    if (s != 12.0) {
+        return 1;
+    }
+
+    let ia : i32x4 = i32x4(8, 9, 10, 12);
+    let ib : i32x4 = i32x4(2, 3, 5, 4);
+    let iq : i32x4 = ia / ib;
+    let ra : i32x4 = i32x4(9, 9, 9, 9);
+    let rb : i32x4 = i32x4(2, 4, 5, 7);
+    let irem : i32x4 = ra % rb;
+    let qs : i32 = i32x4.sum(iq);
+    let rs : i32 = i32x4.sum(irem);
+    if (qs != 12) {
+        return 2;
+    }
+    if (rs != 8) {
+        return 3;
+    }
+    return 0;
+}

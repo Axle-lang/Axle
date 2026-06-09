@@ -94,6 +94,11 @@ pub const VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED: &str =
 pub const VECTOR_BUILTIN_NO_BASIC_VALUE: &str =
     "vector_builtins: intrinsic call returned no basic value";
 
+/// The vector div/mod guard's `llvm.vector.reduce.or` call produced
+/// no SSA value — the intrinsic declaration drifted from `i1(<N x i1>)`.
+pub const VECTOR_DIV_GUARD_NO_REDUCE_VALUE: &str =
+    "vector div guard: reduce.or intrinsic returned no basic value";
+
 /// `VectorBuiltin` lane-shape lowered through `HirTypeMapper::map`
 /// produced a non-vector LLVM type — would mean `HirType::Vec`
 /// itself routed somewhere other than `vec_type(lanes)`.

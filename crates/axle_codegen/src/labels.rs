@@ -67,6 +67,17 @@ pub const LL_FDIV_GUARD_PANIC: &str = "fdiv.guard.panic";
 pub const LL_FDIV_GUARD_OK: &str = "fdiv.guard.ok";
 pub const LL_FDIV_GUARD_ABORT: &str = "fdiv.guard.abort";
 
+// ── Vector div / rem runtime guard (any lane divisor bad → abort) ────────────
+pub const LL_VDIV_GUARD_RZERO: &str = "vdiv.guard.rzero";
+pub const LL_VDIV_GUARD_RNEG1: &str = "vdiv.guard.rneg1";
+pub const LL_VDIV_GUARD_LMIN: &str = "vdiv.guard.lmin";
+pub const LL_VDIV_GUARD_OVF: &str = "vdiv.guard.ovf";
+pub const LL_VDIV_GUARD_BAD: &str = "vdiv.guard.bad";
+pub const LL_VDIV_GUARD_ANY: &str = "vdiv.guard.any";
+pub const LL_VDIV_GUARD_PANIC: &str = "vdiv.guard.panic";
+pub const LL_VDIV_GUARD_OK: &str = "vdiv.guard.ok";
+pub const LL_VDIV_GUARD_ABORT: &str = "vdiv.guard.abort";
+
 // Codegen-synthesised panic message (axle_panic_msg).
 pub const LL_PANIC_MSG_CSTR: &str = "panic.cstr";
 pub const LL_STRUCT_INIT: &str = "struct.init";
@@ -388,6 +399,14 @@ pub fn ll_fptosi_sat_intrinsic(int_bits: u32, float_bits: u32) -> String {
 /// LLVM intrinsic name for the horizontal float-add reduction —
 /// e.g. `llvm.vector.reduce.fadd.v8f32`. Takes an initial accumulator
 /// argument; the lowering passes a `0.0` scalar.
+/// LLVM intrinsic name for the horizontal boolean-OR reduction over a
+/// `<N x i1>` predicate vector — e.g. `llvm.vector.reduce.or.v4i1`.
+/// The vector div/mod guard folds its per-lane "bad divisor" mask to
+/// one `i1` through this.
+pub fn ll_reduce_or_i1_intrinsic(lanes: u32) -> String {
+    format!("llvm.vector.reduce.or.v{}i1", lanes)
+}
+
 pub fn ll_reduce_fadd_intrinsic(lanes: u32, scalar: &str) -> String {
     format!("llvm.vector.reduce.fadd.v{}{}", lanes, scalar)
 }
