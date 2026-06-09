@@ -45,7 +45,18 @@ fn discover_manifest(file: &Path) -> Option<ProjectModel> {
     let mut dir = file.parent();
     while let Some(d) = dir {
         if d.join(crate::manifest::MANIFEST_FILE).is_file() {
-            let manifest = Manifest::load(d).ok()?;
+            // The nearest manifest owns the file even when malformed —
+            // degrade to a no-deps model on its package layout instead of
+            // re-rooting at some other ancestor (the CLI surfaces the
+            // manifest error for this same directory).
+            let Ok(manifest) = Manifest::load(d) else {
+                let src = d.join(crate::layout::SRC_DIR);
+                return Some(ProjectModel {
+                    entry: canon(&src.join(crate::layout::ENTRY_FILE)),
+                    root: canon(&src),
+                    deps: Vec::new(),
+                });
+            };
             let entry = canon(&manifest.entry_path(d));
             let root = entry
                 .parent()
@@ -64,8 +75,11 @@ fn discover_manifest(file: &Path) -> Option<ProjectModel> {
 fn fallback(file: &Path) -> ProjectModel {
     let mut dir = file.parent();
     while let Some(d) = dir {
-        if d.file_name().map(|n| n == "src").unwrap_or(false) {
-            let main = d.join("main.axle");
+        if d.file_name()
+            .map(|n| n == crate::layout::SRC_DIR)
+            .unwrap_or(false)
+        {
+            let main = d.join(crate::layout::ENTRY_FILE);
             let entry = if main.is_file() {
                 canon(&main)
             } else {
@@ -121,7 +135,11 @@ pub(crate) fn build_unit(
     for (_, root) in &model.deps {
         let files: Vec<PathBuf> = collect_axle_files(root)
             .into_iter()
-            .filter(|f| f.file_name().map(|n| n != "main.axle").unwrap_or(true))
+            .filter(|f| {
+                f.file_name()
+                    .map(|n| n != crate::layout::ENTRY_FILE)
+                    .unwrap_or(true)
+            })
             .collect();
         for f in &files {
             parse_file(f, root, &mut cache, &dep_names, read)?;
