@@ -120,13 +120,12 @@ matches top-down — a lone `=` rule listed before `==` would render
 
 ## Status
 
-Implemented and packageable as a `.vsix` via `npm run package`.
-Pending :
+Implemented and packageable as a `.vsix` via `npm run package`. Ships a
+**Get-started walkthrough** (`contributes.walkthroughs`, four steps with
+markdown in `media/`). Pending :
 
 - **Marketplace icon** (`icon.png`) — not bundled; published
   without one.
-- **Walkthrough / Get-started** view — VS Code 1.79+
-  `contributes.walkthroughs`.
 - **Smoke test harness** (`@vscode/test-electron`) — not wired;
   smoke validation is manual (Extension Development Host, F5).
 - **DAP / debugger** — no debug adapter today.

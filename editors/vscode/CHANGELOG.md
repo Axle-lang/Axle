@@ -9,6 +9,13 @@ the extension follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- **Get-started walkthrough** (`contributes.walkthroughs`): a four-step
+  guide — install the server, open a file, navigate/refactor, work across
+  a project — shown on the VS Code Welcome page.
+- **New navigation/structure features** (server-side; the generic LSP
+  client surfaces them automatically): go-to-type-definition,
+  go-to-implementation, document highlight, folding ranges, and
+  selection ranges.
 - **Semantic token type mapping**: themes now colour classes,
   interfaces, enums, enum members, and namespaces distinctly via
   `contributes.semanticTokenScopes`. Per-type defaults shipped for
