@@ -26,9 +26,10 @@ pub fn signature_at(doc: &Document, position: Position) -> Option<SignatureHelp>
     let offset = position_to_offset(&doc.rope, position)?;
     let call = find_enclosing_call(&analysis.hir, report.source_id, offset)?;
     let callee = resolve_callee(&call.call, &analysis.hir)?;
-    let max_param = callee.params.len().saturating_sub(1) as u32;
+    let labels = crate::render::param_labels(&analysis.hir, callee);
+    let max_param = labels.len().saturating_sub(1) as u32;
     let active = active_param_index(&doc.rope, call.start, call.end, offset).min(max_param);
-    Some(render(callee, &analysis.hir, active))
+    Some(render(callee, &analysis.hir, labels, active))
 }
 
 struct CallHit {
@@ -160,18 +161,13 @@ fn active_param_index(rope: &ropey::Rope, call_start: u32, call_end: u32, cursor
     commas
 }
 
-fn render(callee: &HirFunction, hir: &HirProgram, active: u32) -> SignatureHelp {
-    let param_labels: Vec<String> = callee
-        .params
-        .iter()
-        .map(|p| format!("{}: {}", p.name, crate::render::render_type(hir, &p.ty)))
-        .collect();
-    let label = format!(
-        "fn {}({}) : {}",
-        callee.name,
-        param_labels.join(", "),
-        crate::render::render_type(hir, &callee.return_type),
-    );
+fn render(
+    callee: &HirFunction,
+    hir: &HirProgram,
+    param_labels: Vec<String>,
+    active: u32,
+) -> SignatureHelp {
+    let label = crate::render::signature_from_labels(hir, callee, &param_labels);
     let parameters: Vec<ParameterInformation> = param_labels
         .iter()
         .map(|p| ParameterInformation {

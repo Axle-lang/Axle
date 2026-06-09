@@ -17,8 +17,10 @@
 //! centralises the per-code logic.
 
 use crate::document::Document;
+use crate::imports::module_use_path;
 use crate::stdlib::stdlib;
 use axle_hir::HirProgram;
+use axle_lexer::token::kw;
 use axle_sema::ErrorCode;
 use std::collections::HashMap;
 use tower_lsp::lsp_types::{
@@ -69,9 +71,10 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
 
 /// Quick fix for the prefer-const lint: rewrite the `let` keyword that
 /// introduces the flagged binding to `const`. The lint's range is the
-/// identifier; the `let` is found just before it on the same line (the
-/// declaration head is ASCII, so byte offsets line up with the editor's
-/// UTF-16 columns there).
+/// identifier; the `let` is found just before it on the same line. The
+/// scan works on bytes, so the found offset is converted back to the
+/// UTF-16 column the editor expects (text before the keyword may be
+/// non-ASCII).
 fn prefer_const_action(
     doc: &Document,
     diag: &tower_lsp::lsp_types::Diagnostic,
@@ -81,20 +84,24 @@ fn prefer_const_action(
     if line_idx >= doc.rope.len_lines() {
         return None;
     }
-    let line = doc.rope.line(line_idx).to_string();
-    let upto = diag.range.start.character as usize;
-    let head = line.get(..upto.min(line.len()))?;
-    let kw = last_word(head, "let")?;
+    let line_start = doc.rope.line_to_byte(line_idx);
+    let diag_off = crate::conversions::position_to_offset(&doc.rope, diag.range.start)? as usize;
+    if diag_off < line_start {
+        return None;
+    }
+    let head = doc.rope.byte_slice(line_start..diag_off).to_string();
+    let kw_at = last_word(&head, kw::LET)?;
+    let kw_col: u32 = head[..kw_at].chars().map(|c| c.len_utf16() as u32).sum();
     let range = Range {
-        start: Position::new(diag.range.start.line, kw as u32),
-        end: Position::new(diag.range.start.line, (kw + "let".len()) as u32),
+        start: Position::new(diag.range.start.line, kw_col),
+        end: Position::new(diag.range.start.line, kw_col + kw::LET.len() as u32),
     };
     let mut changes = HashMap::new();
     changes.insert(
         uri.clone(),
         vec![TextEdit {
             range,
-            new_text: "const".to_string(),
+            new_text: kw::CONST.to_string(),
         }],
     );
     Some(CodeAction {
@@ -214,10 +221,7 @@ fn import_actions(name: &str, uri: &Url, import_at: Position) -> Vec<CodeAction>
     targets
         .into_iter()
         .enumerate()
-        .map(|(i, (kind, path))| {
-            let use_path = path.replace('/', "::");
-            import_action(uri, import_at, name, kind, &use_path, i == 0)
-        })
+        .map(|(i, (kind, path))| import_action(uri, import_at, name, kind, &path, i == 0))
         .collect()
 }
 
@@ -226,7 +230,7 @@ fn import_action(
     at: Position,
     name: &str,
     kind: &str,
-    use_path: &str,
+    module_path: &str,
     preferred: bool,
 ) -> CodeAction {
     let mut changes = HashMap::new();
@@ -234,9 +238,10 @@ fn import_action(
         uri.clone(),
         vec![TextEdit {
             range: Range { start: at, end: at },
-            new_text: format!("use {use_path}::{name};\n"),
+            new_text: crate::imports::use_line(module_path, name),
         }],
     );
+    let use_path = module_use_path(module_path);
     CodeAction {
         title: format!("Import `{name}` ({kind}) from `{use_path}`"),
         kind: Some(CodeActionKind::QUICKFIX),

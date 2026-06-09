@@ -15,20 +15,34 @@ pub fn render_type(hir: &HirProgram, ty: &HirType) -> String {
     axle_sema::pretty::pretty_type(&hir.types, ty)
 }
 
-/// Render a function's signature (`fn name(p: T, …) : R`) for a hover,
-/// outline detail, or completion detail — one spelling, shared.
-pub fn function_signature(hir: &HirProgram, f: &HirFunction) -> String {
-    let params: Vec<String> = f
-        .params
+/// One `name: Type` label per *user-facing* parameter — the synthetic
+/// `self` receiver sema stamps at `params[0]` of methods/ctors is
+/// skipped, so labels line up with the arguments the user types.
+pub fn param_labels(hir: &HirProgram, f: &HirFunction) -> Vec<String> {
+    let params = match f.params.split_first() {
+        Some((first, rest)) if first.name == axle_hir::naming::SELF_PARAM_NAME => rest,
+        _ => &f.params[..],
+    };
+    params
         .iter()
         .map(|p| format!("{}: {}", p.name, render_type(hir, &p.ty)))
-        .collect();
+        .collect()
+}
+
+/// Assemble the canonical signature spelling from pre-rendered labels.
+pub fn signature_from_labels(hir: &HirProgram, f: &HirFunction, labels: &[String]) -> String {
     format!(
         "fn {}({}) : {}",
         f.name,
-        params.join(", "),
+        labels.join(", "),
         render_type(hir, &f.return_type)
     )
+}
+
+/// Render a function's signature (`fn name(p: T, …) : R`) for a hover,
+/// outline detail, or completion detail — one spelling, shared.
+pub fn function_signature(hir: &HirProgram, f: &HirFunction) -> String {
+    signature_from_labels(hir, f, &param_labels(hir, f))
 }
 
 /// Render a [`TypeId`] to its declared name (`TypeId(N)` if the id hasn't
