@@ -76,8 +76,8 @@ pub fn analyze_once(source: &str, path: &str) -> AnalysisReport {
         }
     };
 
-    let stdlib = crate::stdlib::stdlib().clone();
-    let opts = axle_sema::AnalyzeOptions::with_stdlib(&stdlib)
+    let stdlib = crate::stdlib::stdlib();
+    let opts = axle_sema::AnalyzeOptions::with_stdlib(stdlib)
         .with_inline_trivial(false)
         .with_require_main(false);
     match axle_sema::analyze_with_opts(&program, opts) {
@@ -163,8 +163,8 @@ pub fn analyze_project(model: &ProjectModel, active: &Path, active_text: &str) -
     // The merged program spans several files, so it has no single source
     // range; sema reads per-declaration spans, never `Program.span`.
     let program = axle_ast::Program::new(declarations, Span::new(0, 0));
-    let stdlib = crate::stdlib::stdlib().clone();
-    let opts = axle_sema::AnalyzeOptions::with_stdlib(&stdlib)
+    let stdlib = crate::stdlib::stdlib();
+    let opts = axle_sema::AnalyzeOptions::with_stdlib(stdlib)
         .with_inline_trivial(false)
         .with_require_main(false);
     match axle_sema::analyze_with_opts(&program, opts) {

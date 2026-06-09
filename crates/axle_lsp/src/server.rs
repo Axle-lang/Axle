@@ -5,6 +5,7 @@
 //! read-only handlers query without re-analysing. Capabilities live in
 //! [`crate::capabilities`].
 
+use crate::dispatch::Settle;
 use crate::document::Document;
 use crate::{
     code_actions, completion, document_symbols, folding, goto, highlight, hover, inlay_hints,
@@ -85,7 +86,7 @@ impl LanguageServer for AxleLanguageServer {
         let mut doc = Document::new(&params.text_document.text, params.text_document.version);
         doc.path = uri.to_file_path().ok();
         self.documents.insert(uri.clone(), doc);
-        self.reanalyze(uri).await;
+        self.reanalyze(uri, Settle::Immediate).await;
     }
 
     #[instrument(skip_all, fields(uri = %params.text_document.uri))]
@@ -97,7 +98,7 @@ impl LanguageServer for AxleLanguageServer {
                 d.replace_all(&change.text, version);
             }
         }
-        self.reanalyze(uri).await;
+        self.reanalyze(uri, Settle::Debounced).await;
     }
 
     #[instrument(skip_all)]
@@ -107,7 +108,7 @@ impl LanguageServer for AxleLanguageServer {
         // cross-file diagnostics and resolution stay current.
         let open: Vec<Url> = self.documents.iter().map(|e| e.key().clone()).collect();
         for uri in open {
-            self.reanalyze(uri).await;
+            self.reanalyze(uri, Settle::Immediate).await;
         }
     }
 

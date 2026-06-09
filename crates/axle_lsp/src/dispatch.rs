@@ -15,18 +15,29 @@ use tower_lsp::lsp_types::Url;
 /// enough that diagnostics don't feel laggy.
 const DEBOUNCE_MS: u64 = 150;
 
+/// Whether a re-analysis waits out the keystroke settle window first.
+/// `didChange` coalesces bursts; `didOpen` / `didSave` have no burst to
+/// coalesce and must not delay the editor's first-paint requests.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Settle {
+    Debounced,
+    Immediate,
+}
+
 impl AxleLanguageServer {
-    /// Re-run the full pipeline for `uri` (debounced, off the async
-    /// reactor), replace the document's cached report, and push
+    /// Re-run the full pipeline for `uri` (off the async reactor, with an
+    /// optional debounce), replace the document's cached report, and push
     /// diagnostics. The analysis is dropped if a newer edit superseded
     /// the snapshot it ran against, so stale diagnostics never land.
-    pub(crate) async fn reanalyze(&self, uri: Url) {
+    pub(crate) async fn reanalyze(&self, uri: Url, settle: Settle) {
         let generation = {
             let mut g = self.analysis_gen.entry(uri.clone()).or_insert(0);
             *g += 1;
             *g
         };
-        tokio::time::sleep(std::time::Duration::from_millis(DEBOUNCE_MS)).await;
+        if settle == Settle::Debounced {
+            tokio::time::sleep(std::time::Duration::from_millis(DEBOUNCE_MS)).await;
+        }
         if self.analysis_gen.get(&uri).map(|g| *g) != Some(generation) {
             return; // a newer edit arrived during the settle window
         }
