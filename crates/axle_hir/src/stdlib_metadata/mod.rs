@@ -37,6 +37,36 @@ pub use types::*;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+/// Short user-facing aliases for nested stdlib module paths. The
+/// on-disk layout keeps thematic folders (`std/numeric/math`); the
+/// surface exposes the short spelling too (`use std::math;`). Both
+/// resolve to the same module — the alias never moves a file and
+/// never changes a mangled symbol (mangling keys on the stem alone).
+pub const MODULE_PATH_ALIASES: &[(&str, &str)] = &[
+    ("std/math", "std/numeric/math"),
+    ("std/random", "std/numeric/random"),
+    ("std/process", "std/system/process"),
+    ("std/env", "std/system/env"),
+    ("std/sysinfo", "std/system/sysinfo"),
+    ("std/cli", "std/system/cli"),
+    ("std/log", "std/system/log"),
+    ("std/regex", "std/text/regex"),
+    ("std/boxing", "std/text/boxing"),
+    ("std/util", "std/core/util"),
+    ("std/path", "std/io/path"),
+];
+
+/// Resolve a written module path through [`MODULE_PATH_ALIASES`] —
+/// the canonical (on-disk) path when the spelling is an alias, the
+/// input unchanged otherwise.
+pub fn canonical_module_path(path: &str) -> &str {
+    MODULE_PATH_ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == path)
+        .map(|(_, canonical)| *canonical)
+        .unwrap_or(path)
+}
+
 impl StdlibMetadata {
     /// Build an empty metadata blob stamped with the current
     /// schema version. Used as the "no stdlib loaded" fallback
