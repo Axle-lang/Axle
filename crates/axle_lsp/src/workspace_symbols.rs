@@ -48,7 +48,7 @@ fn collect_symbols(
         if f.span.source().is_anonymous() {
             continue;
         }
-        if f.name.contains("::__") {
+        if axle_hir::naming::is_synthetic_function(&f.name) {
             continue;
         }
         if !matches(&f.name, needle) {

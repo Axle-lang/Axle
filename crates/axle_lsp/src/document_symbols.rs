@@ -180,13 +180,13 @@ fn fn_signature(f: &HirFunction, hir: &HirProgram) -> String {
     let params: Vec<_> = f
         .params
         .iter()
-        .map(|p| format!("{}: {}", p.name, crate::hover::format_type(&p.ty, hir)))
+        .map(|p| format!("{}: {}", p.name, crate::render::render_type(hir, &p.ty)))
         .collect();
     format!(
         "fn {}({}) : {}",
         f.name,
         params.join(", "),
-        crate::hover::format_type(&f.return_type, hir)
+        crate::render::render_type(hir, &f.return_type)
     )
 }
 

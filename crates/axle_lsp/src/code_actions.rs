@@ -191,7 +191,7 @@ fn suggest_replacements(
 ) -> Vec<CodeAction> {
     let mut candidates: Vec<(usize, String)> = Vec::new();
     for f in &hir.functions {
-        if f.name.contains("::__") {
+        if axle_hir::naming::is_synthetic_function(&f.name) {
             continue;
         }
         let d = levenshtein(undefined, &f.name);

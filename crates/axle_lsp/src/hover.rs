@@ -15,8 +15,8 @@ use crate::document::Document;
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::ids::TypeId;
 use axle_hir::{
-    walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirType,
-    HirTypeDef, HirVisit,
+    walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirTypeDef,
+    HirVisit,
 };
 use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 
@@ -39,7 +39,7 @@ pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
 }
 
 fn render_hover(expr: &HirExpr, analysis: &Analysis, doc_md: Option<String>) -> Hover {
-    let ty_str = format_type(&expr.ty, &analysis.hir);
+    let ty_str = crate::render::render_type(&analysis.hir, &expr.ty);
     let kind_str = describe_kind(&expr.kind, &analysis.hir);
     let mut value = format!("```axle\n{}\n```\n\n**{}**", ty_str, kind_str);
     if let Some(md) = doc_md {
@@ -146,10 +146,10 @@ fn stdlib_class_doc(name: &str) -> Option<String> {
         .and_then(|(_, class)| class.doc.clone())
 }
 
-/// Simple name of a user/stdlib type.
+/// Simple name of a user/stdlib type, or `None` when the id is
+/// unregistered (so a stdlib-doc lookup doesn't run on a fallback name).
 fn type_name_of(id: TypeId, hir: &HirProgram) -> Option<String> {
-    let name = user_type_name(id, hir);
-    (!name.starts_with("<type")).then_some(name)
+    crate::render::type_name(hir, id)
 }
 
 /// Declaration span of field `index` on type `origin`.
@@ -191,66 +191,6 @@ impl HirVisit for ExprFinder {
     }
 }
 
-/// Render a `HirType` into its Axle-facing spelling.
-pub fn format_type(ty: &HirType, hir: &axle_hir::HirProgram) -> String {
-    use HirType::*;
-    match ty {
-        I8 => "i8".into(),
-        I16 => "i16".into(),
-        I32 => "i32".into(),
-        I64 => "i64".into(),
-        F32 => "f32".into(),
-        F64 => "f64".into(),
-        Bool => "bool".into(),
-        Char => "char".into(),
-        Unit => "void".into(),
-        String => "string".into(),
-        ArenaRef(inner, _) => format!("arena<{}>", format_type(inner, hir)),
-        // Owning heap pointer is the default — render the bare
-        // inner so the spelling matches the source.
-        HeapOwned(inner) => format_type(inner, hir),
-        HeapShared(inner) => format!("Shared<{}>", format_type(inner, hir)),
-        HeapWeak(inner) => format!("Weak<{}>", format_type(inner, hir)),
-        Borrow(inner) => format!("&{}", format_type(inner, hir)),
-        Array { elem, size } => match size {
-            axle_hir::ty::ArraySize::Static(n) => format!("[{}; {}]", format_type(elem, hir), n),
-            axle_hir::ty::ArraySize::Dynamic => format!("[{}]", format_type(elem, hir)),
-        },
-        Tuple(parts) => {
-            let inner: std::vec::Vec<_> = parts.iter().map(|t| format_type(t, hir)).collect();
-            format!("({})", inner.join(", "))
-        }
-        Function(sig) => {
-            let params: std::vec::Vec<_> = sig.params.iter().map(|p| format_type(p, hir)).collect();
-            let ret = format_type(&sig.return_type, hir);
-            let a = if sig.is_async { "async " } else { "" };
-            format!("{}fn({}) : {}", a, params.join(", "), ret)
-        }
-        Future(inner) => format!("Future<{}>", format_type(inner, hir)),
-        AsyncFuture(inner) => format!("AsyncFuture<{}>", format_type(inner, hir)),
-        Nullable(inner) => format!("{}?", format_type(inner, hir)),
-        Range(inner) => format!("Range<{}>", format_type(inner, hir)),
-        Vec { elem, lanes } => format!("{}x{}", format_type(elem, hir), lanes),
-        Ptr(None) => "ptr".into(),
-        Ptr(Some(inner)) => format!("ptr<{}>", format_type(inner, hir)),
-        User(id) => user_type_name(*id, hir),
-        Error => "<type error>".into(),
-        TypeParam(idx) => format!("T{idx}"),
-    }
-}
-
-fn user_type_name(id: TypeId, hir: &axle_hir::HirProgram) -> String {
-    use axle_hir::HirTypeDef::*;
-    match hir.types.get(id.0 as usize).map(|(_, d)| d) {
-        Some(Struct { name, .. })
-        | Some(Class { name, .. })
-        | Some(Interface { name, .. })
-        | Some(Enum { name, .. })
-        | Some(Alias { name, .. }) => name.clone(),
-        None => format!("<type#{}>", id.0),
-    }
-}
-
 /// Human-readable classification of the expression's kind, shown
 /// under the type tooltip.
 fn describe_kind(kind: &HirExprKind, hir: &axle_hir::HirProgram) -> String {
@@ -271,7 +211,7 @@ fn describe_kind(kind: &HirExprKind, hir: &axle_hir::HirProgram) -> String {
         ScopedPath { namespace, name } => {
             format!(
                 "scoped path — {}::{}",
-                user_type_name(*namespace, hir),
+                crate::render::render_type_id(hir, *namespace),
                 name
             )
         }
@@ -289,7 +229,10 @@ fn describe_kind(kind: &HirExprKind, hir: &axle_hir::HirProgram) -> String {
         HeapAlloc(_) => "heap allocation (own)".into(),
         SharedAlloc(_) => "shared allocation (refcounted)".into(),
         MallocArray(_) => "malloc'd array".into(),
-        StructInit(s) => format!("struct literal — {}", user_type_name(s.ty, hir)),
+        StructInit(s) => format!(
+            "struct literal — {}",
+            crate::render::render_type_id(hir, s.ty)
+        ),
         ArrayInit(_) => "array literal".into(),
         ArrayRepeat { .. } => "repeated array literal".into(),
         TupleInit(_) => "tuple literal".into(),
@@ -329,9 +272,15 @@ fn describe_call_target(target: &axle_hir::HirCallTarget, hir: &axle_hir::HirPro
             .get(id.0 as usize)
             .map(|f| format!("call — fn {}", f.name))
             .unwrap_or_else(|| "call — fn <unknown>".into()),
-        Method { class, .. } => format!("call — method on {}", user_type_name(*class, hir)),
+        Method { class, .. } => format!(
+            "call — method on {}",
+            crate::render::render_type_id(hir, *class)
+        ),
         Builtin(_) => "call — builtin".into(),
-        Constructor(id) => format!("call — constructor {}", user_type_name(*id, hir)),
+        Constructor(id) => format!(
+            "call — constructor {}",
+            crate::render::render_type_id(hir, *id)
+        ),
         VectorBuiltin { shape, op } => format!("call — SIMD {}.{}", shape.name(), op.method_name()),
         Lambda(_) => "call — lambda".into(),
         Import(_) => "call — imported symbol".into(),

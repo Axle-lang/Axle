@@ -354,7 +354,7 @@ fn collect_user_type_members(
                 out.push(CompletionItem {
                     label: f.name.clone(),
                     kind: Some(CompletionItemKind::FIELD),
-                    detail: Some(crate::hover::format_type(&f.ty, hir)),
+                    detail: Some(crate::render::render_type(hir, &f.ty)),
                     ..Default::default()
                 });
             }
@@ -385,7 +385,7 @@ fn collect_user_type_members(
                 out.push(CompletionItem {
                     label: f.name.clone(),
                     kind: Some(CompletionItemKind::FIELD),
-                    detail: Some(crate::hover::format_type(&f.ty, hir)),
+                    detail: Some(crate::render::render_type(hir, &f.ty)),
                     ..Default::default()
                 });
             }
@@ -401,10 +401,10 @@ fn collect_user_type_members(
                         "({}) : {}",
                         m.params
                             .iter()
-                            .map(|p| crate::hover::format_type(&p.ty, hir))
+                            .map(|p| crate::render::render_type(hir, &p.ty))
                             .collect::<Vec<_>>()
                             .join(", "),
-                        crate::hover::format_type(&m.return_type, hir)
+                        crate::render::render_type(hir, &m.return_type)
                     )),
                     ..Default::default()
                 });
@@ -891,7 +891,7 @@ fn append_scope_symbols(
                 kind: Some(CompletionItemKind::VARIABLE),
                 detail: Some(format!(
                     "parameter : {}",
-                    crate::hover::format_type(&p.ty, hir)
+                    crate::render::render_type(hir, &p.ty)
                 )),
                 ..Default::default()
             },
@@ -905,7 +905,10 @@ fn append_scope_symbols(
                 CompletionItem {
                     label: l.name.clone(),
                     kind: Some(CompletionItemKind::VARIABLE),
-                    detail: Some(format!("local : {}", crate::hover::format_type(&l.ty, hir))),
+                    detail: Some(format!(
+                        "local : {}",
+                        crate::render::render_type(hir, &l.ty)
+                    )),
                     ..Default::default()
                 },
                 rank::LOCAL,
@@ -1082,13 +1085,13 @@ fn format_user_function_sig(f: &axle_hir::HirFunction, hir: &HirProgram) -> Stri
     let params: Vec<_> = f
         .params
         .iter()
-        .map(|p| format!("{}: {}", p.name, crate::hover::format_type(&p.ty, hir)))
+        .map(|p| format!("{}: {}", p.name, crate::render::render_type(hir, &p.ty)))
         .collect();
     format!(
         "fn {}({}) : {}",
         f.name,
         params.join(", "),
-        crate::hover::format_type(&f.return_type, hir),
+        crate::render::render_type(hir, &f.return_type),
     )
 }
 

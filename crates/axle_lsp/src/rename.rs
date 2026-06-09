@@ -147,7 +147,7 @@ fn refuse_if_synthetic(hir: &HirProgram, target: RefTarget) -> Result<(), Error>
         let Some(f) = hir.functions.get(fid.0 as usize) else {
             return Err(invalid_params("Function id out of range"));
         };
-        if f.name.contains("::__") {
+        if axle_hir::naming::is_synthetic_function(&f.name) {
             return Err(invalid_params(
                 "Cannot rename compiler-synthesised functions (constructors / destructors).",
             ));

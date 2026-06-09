@@ -94,8 +94,8 @@ fn resolve_callee<'a>(call: &HirCallExpr, hir: &'a HirProgram) -> Option<&'a Hir
                 | axle_hir::HirTypeDef::Enum { .. }
                 | axle_hir::HirTypeDef::Alias { .. } => return None,
             };
-            let suffix = format!("{}::__ctor", name);
-            hir.functions.iter().find(|f| f.name == suffix)
+            let ctor_name = format!("{}{}", name, axle_hir::naming::CTOR_SUFFIX);
+            hir.functions.iter().find(|f| f.name == ctor_name)
         }
         HirCallTarget::Method { class, method } => {
             let (_, def) = hir.types.get(class.0 as usize)?;
@@ -164,13 +164,13 @@ fn render(callee: &HirFunction, hir: &HirProgram, active: u32) -> SignatureHelp 
     let param_labels: Vec<String> = callee
         .params
         .iter()
-        .map(|p| format!("{}: {}", p.name, crate::hover::format_type(&p.ty, hir)))
+        .map(|p| format!("{}: {}", p.name, crate::render::render_type(hir, &p.ty)))
         .collect();
     let label = format!(
         "fn {}({}) : {}",
         callee.name,
         param_labels.join(", "),
-        crate::hover::format_type(&callee.return_type, hir),
+        crate::render::render_type(hir, &callee.return_type),
     );
     let parameters: Vec<ParameterInformation> = param_labels
         .iter()
