@@ -69,6 +69,7 @@ pub mod semantic_tokens;
 pub mod server;
 pub mod signature_help;
 pub mod stdlib;
+pub mod type_nav;
 pub mod workspace_symbols;
 
 pub use server::AxleLanguageServer;

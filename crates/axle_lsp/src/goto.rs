@@ -103,7 +103,7 @@ fn type_head_span(ty: &axle_hir::HirType, hir: &HirProgram) -> Option<Span> {
 /// Locate the `HirExpr` matching `target` and the function that
 /// encloses it (if any). Returning both lets callers resolve `Local`
 /// and `Param` references against their declaring function.
-fn find_expr_with_fn(
+pub(crate) fn find_expr_with_fn(
     hir: &HirProgram,
     target: HirNodeId,
 ) -> Option<(HirExpr, Option<&HirFunction>)> {
