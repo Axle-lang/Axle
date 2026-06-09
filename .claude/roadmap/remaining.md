@@ -1461,6 +1461,52 @@ For any pass touching HIR / stdlib / runtime :
 
 ---
 
+## 0.2 — Chantier audits 2026-06 : reliquat de session
+
+La session « stabilité / sûreté / cohérence » (audits exceptions +
+safety + sprint-03) a landé : garde div/mod vectorielle, split
+compiler.rs, B-S2 (i) (ctor-throw cleanup), fuzz runtime H4-H6 +
+oracle HIR + roundtrip réparé, expects parser, réduction unsafe
+stdlib (text 8→3, io 3→2), Fix-08, Refactor-E clos, E3 façades,
+E5 alias courts, E11 watchdogs ×3, migration Path (native/io retiré),
+samples finally ×7, rename `boolean`→`bool`, bundle doc language.md.
+Reste, dans l'ordre de reprise :
+
+- **P3c+e EN STASH (`git stash list` → "P3c+e partiel")** : retraits
+  `auto` / `unset` / `~`-wildcard / `for-in` + compound assigns
+  `??=` / `&&=` / `||=`. L'agent avait passé build/test workspace et
+  clippy ; il a été interrompu PENDANT le corpus integration. Reprise :
+  `git stash pop`, relancer `cargo test -p axle_cli --test integration`
+  + la suite `tools/check_*.sh`, puis committer en deux commits
+  (retraits / compound assigns). Note de l'agent : un échec
+  `axle_rt_*` observé sur arbre propre = la lib statique runtime
+  périmée (voir la note mémoire « rebuild axle_runtime staticlib ») —
+  `cargo build -p axle_runtime` avant le corpus.
+- **P3d — enforcement sema** : E0022 `abstract class` non instanciable
+  (site : `hir_builder/expr/mem/allocation.rs`, code à ajouter dans
+  `error/code.rs` après E0021) ; rejet `string + null`
+  (`expr/coerce/string_concat.rs::ensure_string` — vérifier d'abord le
+  type HIR du littéral null sur ce chemin) ; rendu `string` au lieu de
+  `String` dans les messages (chercher le site qui n'utilise pas
+  `pretty_type`). PROP-012 (warning `volatile`) est bloqué : sema n'a
+  pas de canal warning — décision de design préalable.
+- **P4 — incremental build** : rien de commencé. Stage 0 = scaffold
+  `crates/axle_db` (Query/Db/MemoryCache + détection de cycles), puis
+  blockers S (B-04/B-07/B-08/B-11), puis Stage 1 (TokenizeQ/
+  ParseModuleQ derrière `AXLE_DB_DISABLED=1`). Plan : §15.2 +
+  l'audit INCREMENTAL_BUILD_18_05_2026.md.
+- **Review finale du diff `main..dev`** (demandée, non faite) :
+  repasse anti-conneries — notamment les commentaires en prose
+  anglaise dégradés par le sed `boolean`→`bool` dans les `.rs`
+  (« a single bool back », « Legacy bool shortcut » : remettre le mot
+  anglais *boolean* là où ce n'est pas le mot-clé Axle) — et sync
+  `.claude/docs` (CONV-035/036).
+- **U-004 suivi perf** : `__txtFormatDecimal` alloue maintenant un
+  `i8[]` de 20 octets par appel (ex-scratch pile) — à surveiller au
+  prochain passage bench ; si chaud, réintroduire un scratch pile sûr.
+- **Fuzz généreurs H2/H3** (`ast_gen`/`hir_gen`) : après l'oracle
+  d'invariants (landé), valeur réelle — M-L chacun.
+
 ## 15. Audit-driven strategic chantiers
 
 Large multi-week initiatives surfaced by `.claude/audit/sprint-0{1,2,3,4}/`
