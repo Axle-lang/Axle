@@ -176,7 +176,9 @@ class MyClass extends Parent implements Iface1, Iface2 {
 ```
 
 - Single inheritance + multiple interfaces
-- Constructors named `new`/`constructor`
+- Constructors named `new`/`constructor`. A class with no explicit
+  constructor gets a synthesised zero-argument default: `new Box()`
+  works out of the box, with every field zero-initialised.
 - Destructors named `~ClassName`
 - Static members with one-time init guard
 
@@ -219,13 +221,13 @@ compound forms desugar through the same path as the arithmetic ones.
 match x {
     0 => "zero",
     1..=10 => "small",
-    n when n > 100 => "huge",
+    n if n > 100 => "huge",
     _ => "unknown",
 }
 ```
 
 Supported patterns: integer / bool / char literals, ranges (`1..10`,
-`1..=10`), wildcard `_`, variable bindings, guards (`n when n > 100`),
+`1..=10`), wildcard `_`, variable bindings, guards (`n if n > 100`),
 or-patterns (`a | b`), and struct destructuring (`Point { x: 0, y: _ }`).
 
 Not yet implemented (sema rejects with a diagnostic): tuple patterns,
@@ -234,7 +236,11 @@ patterns, and a binding inside an or-pattern branch.
 
 ## Control flow
 
-`if` / `else`, `while`, `do { } while`, `for (i of iter)`, `break`, `continue`, `return`, `match`, `try`/`catch`/`throw`, `defer`, `synchronized`.
+`if` / `else`, `while`, `do { } while`, `for (i of iter)`, `break`, `continue`, `return`, `match`, `try`/`catch`/`finally`/`throw`, `defer`, `synchronized`.
+
+`for (x of iter)` iterates **ranges only** (`0..n`, `0..=n`); an array
+or arbitrary iterable as the iterand is rejected (E0517) — index over
+`0..arr.length` instead.
 
 ### `defer` is function-scoped
 
@@ -402,8 +408,13 @@ the async state-machine lowering. See
 ## C interop
 
 ```axle
-extern "C" fn libc_strlen(s : ptr<u8>) : i64;
+@link_name("strlen")
+native fn libc_strlen(s : ptr<u8>) : i64;
 ```
+
+`native fn` declares a foreign function resolved at link time;
+`@link_name` pins the exact foreign symbol when it differs from the
+Axle-side name.
 
 `ptr<T>` is the FFI bridge and is **unchecked**: dereferencing it or casting `i64 ↔ ptr<T>` is only allowed inside an `unsafe { … }` block (E0707 otherwise), so the raw-pointer surface stays confined and grep-exhaustive. ABI names come from `axle_common::abi`.
 
