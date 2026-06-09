@@ -8,6 +8,7 @@ members = [
     "crates/axle_ast",
     "crates/axle_hir",
     "crates/axle_sema",
+    "crates/axle_project",
     "crates/axle_codegen",
     "crates/axle_runtime",
     "crates/axle_stdlib",
@@ -42,6 +43,7 @@ axle_hir           = { path = "crates/axle_hir",           version = "0.2.3" }
 axle_lexer         = { path = "crates/axle_lexer",         version = "0.2.3" }
 axle_parser        = { path = "crates/axle_parser",        version = "0.2.3" }
 axle_sema          = { path = "crates/axle_sema",          version = "0.2.3" }
+axle_project       = { path = "crates/axle_project",       version = "0.2.3" }
 axle_codegen       = { path = "crates/axle_codegen",       version = "0.2.3" }
 axle_runtime       = { path = "crates/axle_runtime",       version = "0.2.3" }
 axle_stdlib        = { path = "crates/axle_stdlib",        version = "0.2.3" }

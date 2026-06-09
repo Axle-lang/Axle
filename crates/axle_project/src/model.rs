@@ -1,0 +1,187 @@
+//! Project model for the LSP — discover a project from any file, then
+//! enumerate its compilation unit's files without merging them.
+//!
+//! Unlike [`merge`](crate::merge) (which concatenates for the CLI), this
+//! returns the *list* of files so the LSP can lex/parse each with its own
+//! [`SourceId`](axle_diagnostics::SourceId) and keep per-file spans for
+//! cross-file navigation. The crate root used for `crate::` resolution is
+//! the directory holding the entry file (the package `src/`).
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use crate::graph::{canon, collect_axle_files, parse_file, visit, FileInfo, ReadFn, ResolveError};
+use crate::manifest::Manifest;
+
+/// A discovered project: where `crate::` resolves from, the manifest
+/// entry, and its path dependencies. Cheap to clone; cached by the LSP.
+#[derive(Debug, Clone)]
+pub struct ProjectModel {
+    /// Crate root — the directory `crate::…` resolves against (the
+    /// package `src/`, or the entry file's own directory when loose).
+    pub root: PathBuf,
+    /// The entry source file (`src/main.axle` by default).
+    pub entry: PathBuf,
+    /// Path dependencies as `(name, src-root)` from the manifest.
+    pub deps: Vec<(String, PathBuf)>,
+}
+
+/// Discover the project that owns `file`. Walks ancestors for an
+/// `axle.toml`; on a hit the manifest dictates entry + deps and the crate
+/// root is the entry's directory. With no manifest it falls back to the
+/// nearest ancestor `src/` (entry = its `main.axle` when present) or, last
+/// resort, the file's own directory with the file itself as entry — so a
+/// loose folder still gets sibling-import resolution.
+pub fn discover(file: &Path) -> ProjectModel {
+    let start = canon(file);
+    if let Some(model) = discover_manifest(&start) {
+        return model;
+    }
+    fallback(&start)
+}
+
+/// Try to find and load an `axle.toml` in an ancestor directory.
+fn discover_manifest(file: &Path) -> Option<ProjectModel> {
+    let mut dir = file.parent();
+    while let Some(d) = dir {
+        if d.join(crate::manifest::MANIFEST_FILE).is_file() {
+            let manifest = Manifest::load(d).ok()?;
+            let entry = canon(&manifest.entry_path(d));
+            let root = entry
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| d.to_path_buf());
+            let deps = manifest.dependency_roots(d);
+            return Some(ProjectModel { root, entry, deps });
+        }
+        dir = d.parent();
+    }
+    None
+}
+
+/// No manifest: use the nearest ancestor `src/` as the crate root, else
+/// the file's own directory. `crate::` then resolves from there.
+fn fallback(file: &Path) -> ProjectModel {
+    let mut dir = file.parent();
+    while let Some(d) = dir {
+        if d.file_name().map(|n| n == "src").unwrap_or(false) {
+            let main = d.join("main.axle");
+            let entry = if main.is_file() {
+                canon(&main)
+            } else {
+                file.to_path_buf()
+            };
+            return ProjectModel {
+                root: d.to_path_buf(),
+                entry,
+                deps: Vec::new(),
+            };
+        }
+        dir = d.parent();
+    }
+    let root = file
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    ProjectModel {
+        root,
+        entry: file.to_path_buf(),
+        deps: Vec::new(),
+    }
+}
+
+/// The files of the project's compilation unit, dependency-first. Walks
+/// the import graph from each dependency tree, then the entry, then each
+/// `extra_root` (the LSP passes the active file so an as-yet-unimported
+/// buffer still gets project context). `read` lets the caller serve the
+/// active file from an unsaved buffer. Canonical, de-duplicated, ordered.
+pub fn file_set(
+    model: &ProjectModel,
+    extra_roots: &[PathBuf],
+    read: &ReadFn<'_>,
+) -> Result<Vec<PathBuf>, ResolveError> {
+    let dep_names: HashSet<String> = model.deps.iter().map(|(n, _)| n.clone()).collect();
+    let mut cache: HashMap<PathBuf, FileInfo> = HashMap::new();
+    let mut order: Vec<PathBuf> = Vec::new();
+    let mut done: HashSet<PathBuf> = HashSet::new();
+    let mut on_stack: HashSet<PathBuf> = HashSet::new();
+
+    for (_, root) in &model.deps {
+        let files: Vec<PathBuf> = collect_axle_files(root)
+            .into_iter()
+            .filter(|f| f.file_name().map(|n| n != "main.axle").unwrap_or(true))
+            .collect();
+        for f in &files {
+            parse_file(f, root, &mut cache, &dep_names, read)?;
+        }
+        for f in &files {
+            visit(f, &cache, &mut order, &mut done, &mut on_stack);
+        }
+    }
+
+    if model.entry.is_file() || cache.contains_key(&canon(&model.entry)) {
+        parse_file(&model.entry, &model.root, &mut cache, &dep_names, read)?;
+        visit(&model.entry, &cache, &mut order, &mut done, &mut on_stack);
+    }
+
+    for extra in extra_roots {
+        parse_file(extra, &model.root, &mut cache, &dep_names, read)?;
+        visit(extra, &cache, &mut order, &mut done, &mut on_stack);
+    }
+
+    Ok(order)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::process;
+
+    fn scratch_src(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("axle_model_{}_{}", process::id(), tag))
+            .join("src");
+        fs::create_dir_all(&dir).expect("create scratch src");
+        dir
+    }
+
+    #[test]
+    fn test_discover_falls_back_to_src_root() {
+        let src = scratch_src("disc_src");
+        fs::write(src.join("main.axle"), "fn main() : i32 { return 0; }\n").unwrap();
+        let model = discover(&src.join("main.axle"));
+        assert_eq!(canon(&model.root), canon(&src));
+        assert!(model.deps.is_empty());
+        let _ = fs::remove_dir_all(src.parent().unwrap());
+    }
+
+    #[test]
+    fn test_file_set_collects_entry_and_imported_sibling() {
+        let src = scratch_src("fs_unit");
+        fs::create_dir_all(src.join("world")).unwrap();
+        fs::write(
+            src.join("world/thing.axle"),
+            "fn val() : i32 { return 5; }\n",
+        )
+        .unwrap();
+        fs::write(
+            src.join("main.axle"),
+            "use crate::world::thing::val;\nfn main() : i32 { return val(); }\n",
+        )
+        .unwrap();
+        let model = discover(&src.join("main.axle"));
+        let files = file_set(&model, &[], &crate::graph::disk_read).expect("file set");
+        let names: Vec<String> = files
+            .iter()
+            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+            .collect();
+        // Dependency-first: the sibling module precedes the entry.
+        assert!(names.iter().any(|n| n == "thing.axle"));
+        assert!(names.iter().any(|n| n == "main.axle"));
+        let ti = names.iter().position(|n| n == "thing.axle").unwrap();
+        let mi = names.iter().position(|n| n == "main.axle").unwrap();
+        assert!(ti < mi, "dependency must precede entry");
+        let _ = fs::remove_dir_all(src.parent().unwrap());
+    }
+}
