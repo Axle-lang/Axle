@@ -5,10 +5,8 @@
 //! references the same [`SourceId`] the caller gets back, so
 //! `source_map.span_to_lsp_range(span)` is well-formed.
 //!
-//! The pipeline runs start-to-finish on every call. A salsa layer
-//! would cache this — see `.claude/docs/specs/12-TOOLING-LSP.md`
-//! for the target architecture. Re-running the full pipeline is fast
-//! enough for files under ~1 kLOC.
+//! The pipeline runs start-to-finish on every call — there is no
+//! incremental cache — which is fast enough for files under ~1 kLOC.
 
 use axle_diagnostics::{SourceId, SourceMap, Span};
 use axle_hir::span_index::SpanIndex;
@@ -101,11 +99,7 @@ pub fn analyze_once(source: &str, path: &str) -> AnalysisReport {
     }
 }
 
-/// Canonicalise for comparing the active path against unit file paths;
-/// falls back to the raw path when it can't be canonicalised yet.
-fn canon(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
-}
+use axle_project::canon;
 
 /// Project-aware analysis. Assembles `active`'s whole compilation unit
 /// (entry + imported siblings + path dependencies), lexes/parses each
@@ -166,6 +160,8 @@ pub fn analyze_project(model: &ProjectModel, active: &Path, active_text: &str) -
         return analyze_once(active_text, active.to_string_lossy().as_ref());
     }
 
+    // The merged program spans several files, so it has no single source
+    // range; sema reads per-declaration spans, never `Program.span`.
     let program = axle_ast::Program::new(declarations, Span::new(0, 0));
     let stdlib = crate::stdlib::stdlib().clone();
     let opts = axle_sema::AnalyzeOptions::with_stdlib(&stdlib)

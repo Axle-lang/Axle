@@ -83,6 +83,9 @@ pub(super) fn new_position_items(doc: &Document) -> Vec<CompletionItem> {
     out
 }
 
+/// `_prefix` (the partial word under the cursor) is intentionally unused:
+/// the full candidate set is returned and the editor's own fuzzy filter
+/// narrows it as the user types.
 pub(super) fn bare_items(
     doc: &Document,
     _prefix: &str,

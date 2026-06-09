@@ -10,7 +10,7 @@ use crate::analysis::AnalysisReport;
 use axle_diagnostics::source::LspRange;
 use axle_diagnostics::{SourceId, Span};
 use axle_parser::ParseError;
-use axle_sema::{ErrorCode, SemanticError};
+use axle_sema::SemanticError;
 use tower_lsp::lsp_types::{
     Diagnostic, DiagnosticSeverity, DiagnosticTag, NumberOrString, Position, Range,
 };
@@ -123,16 +123,11 @@ fn semantic_to_diagnostic(e: &SemanticError, report: &AnalysisReport) -> Diagnos
         source: Some(AXLE_SOURCE.into()),
         message,
         related_information: None,
-        tags: tags_for(e.code),
+        // Sema errors are never `Unnecessary` / `Deprecated`; only the
+        // LSP lints (see `lint_to_diagnostic`) carry tags.
+        tags: None,
         data: None,
     }
-}
-
-fn tags_for(_code: ErrorCode) -> Option<Vec<tower_lsp::lsp_types::DiagnosticTag>> {
-    // Placeholder for future mapping of E0xxx codes to
-    // DiagnosticTag::UNNECESSARY / DEPRECATED. Nothing currently
-    // classifies that way, so keep it `None`.
-    None
 }
 
 fn range_of(span: &Span, report: &AnalysisReport) -> Range {

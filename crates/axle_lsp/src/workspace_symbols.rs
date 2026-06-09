@@ -1,11 +1,10 @@
 //! `workspace/symbol` handler.
 //!
-//! Fuzzy-filters every symbol from every currently-open document
-//! against the query string. Without a persistent workspace index
-//! this only knows about files the client has sent a `didOpen` for —
-//! good enough for day-to-day editing, insufficient for
-//! navigate-to-any-definition in a monorepo. That bigger case
-//! requires the salsa layer and a file-crawler.
+//! Substring-filters the symbols of every open document's HIR against the
+//! query. Because each document is analysed as its whole project unit,
+//! the results span the project's files once any of them is open. Files
+//! belonging to no open project are not indexed — that needs a persistent
+//! file-crawler, which is not part of this crate.
 
 use crate::document::Document;
 use axle_diagnostics::SourceMap;
@@ -51,7 +50,7 @@ fn collect_symbols(
         if axle_hir::naming::is_synthetic_function(&f.name) {
             continue;
         }
-        if !matches(&f.name, needle) {
+        if !name_matches(&f.name, needle) {
             continue;
         }
         if let Some(loc) = location_from_span(uri, f.span, source_map) {
@@ -66,23 +65,18 @@ fn collect_symbols(
         }
     }
     for (tid, def) in &hir.types {
-        let name = match def {
-            HirTypeDef::Class { name, .. }
-            | HirTypeDef::Struct { name, .. }
-            | HirTypeDef::Interface { name, .. }
-            | HirTypeDef::Enum { name, .. }
-            | HirTypeDef::Alias { name, .. } => name,
+        // Type aliases are transparent name shortcuts — not surfaced as
+        // their own symbol (matching the document outline).
+        let (name, kind) = match def {
+            HirTypeDef::Class { name, .. } => (name, SymbolKind::CLASS),
+            HirTypeDef::Struct { name, .. } => (name, SymbolKind::STRUCT),
+            HirTypeDef::Interface { name, .. } => (name, SymbolKind::INTERFACE),
+            HirTypeDef::Enum { name, .. } => (name, SymbolKind::ENUM),
+            HirTypeDef::Alias { .. } => continue,
         };
-        if !matches(name, needle) {
+        if !name_matches(name, needle) {
             continue;
         }
-        let kind = match def {
-            HirTypeDef::Class { .. } => SymbolKind::CLASS,
-            HirTypeDef::Struct { .. } => SymbolKind::STRUCT,
-            HirTypeDef::Interface { .. } => SymbolKind::INTERFACE,
-            HirTypeDef::Enum { .. } => SymbolKind::ENUM,
-            HirTypeDef::Alias { .. } => SymbolKind::CLASS,
-        };
         // Navigation lands on the declaration head (`class Foo`), stamped
         // on the `HirTypeDef` by sema.
         if let Some(loc) = hir
@@ -101,7 +95,7 @@ fn collect_symbols(
     }
 }
 
-fn matches(name: &str, needle: &str) -> bool {
+fn name_matches(name: &str, needle: &str) -> bool {
     if needle.is_empty() {
         return true;
     }

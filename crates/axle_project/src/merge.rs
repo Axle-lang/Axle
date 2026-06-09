@@ -20,25 +20,13 @@ use crate::graph::{
 };
 use crate::qualifiers::strip_qualifiers;
 
-/// Rebuild a file's source with local `use` lines removed and any
-/// repeat stdlib `use` (already emitted by an earlier file) dropped.
+/// Rebuild a file's source with the suppressed `use` declarations
+/// (local imports + repeat stdlib imports) physically removed.
 fn strip_uses(src: &str, uses: &[UseSite], seen: &mut HashSet<String>) -> String {
-    let mut sorted: Vec<&UseSite> = uses.iter().collect();
-    sorted.sort_by_key(|u| u.start);
-
-    let mut remove: Vec<(usize, usize)> = Vec::new();
-    for u in sorted {
-        // Drop local imports always; drop a stdlib import only when an
-        // earlier file already emitted the same one. The `||` short-
-        // circuits on a local import, so `seen` records stdlib sigs only.
-        if u.local || !seen.insert(u.sig.clone()) {
-            remove.push((u.start, u.end));
-        }
-    }
+    let remove = crate::graph::suppressed_use_ranges(uses, seen);
     if remove.is_empty() {
         return src.to_string();
     }
-
     let mut out = String::with_capacity(src.len());
     let mut pos = 0usize;
     for (start, end) in remove {

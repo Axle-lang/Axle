@@ -1,6 +1,7 @@
 //! Axle Language Server.
 //!
-//! Current scope: pre-salsa MVP covering the core feature set:
+//! Backed by a full-pipeline re-analysis on every change (no incremental
+//! cache). It implements:
 //!
 //! - `initialize` / `initialized` / `shutdown`,
 //! - `textDocument/{didOpen,didChange,didClose}` with full-text sync,

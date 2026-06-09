@@ -74,8 +74,28 @@ pub(crate) struct FileInfo {
 
 /// Canonicalise for use as a stable cache key; fall back to the raw
 /// path when the file can't be canonicalised yet.
-pub(crate) fn canon(p: &Path) -> PathBuf {
+pub fn canon(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// Byte ranges of the `use` declarations to suppress when forming the
+/// single-namespace unit: local imports always (resolution is by the
+/// shared namespace), and any stdlib import already emitted by an earlier
+/// file (`seen` records stdlib signatures — the `||` short-circuits on a
+/// local import, so locals never enter it). Ranges are sorted by start.
+/// Shared by the CLI's delete-merge ([`merge`](crate::merge)) and the
+/// LSP's blank-in-place unit ([`unit`](crate::unit)).
+pub(crate) fn suppressed_use_ranges(
+    uses: &[UseSite],
+    seen: &mut HashSet<String>,
+) -> Vec<(usize, usize)> {
+    let mut sorted: Vec<&UseSite> = uses.iter().collect();
+    sorted.sort_by_key(|u| u.start);
+    sorted
+        .into_iter()
+        .filter(|u| u.local || !seen.insert(u.sig.clone()))
+        .map(|u| (u.start, u.end))
+        .collect()
 }
 
 /// The directory a `use` path's segments name, for enumerating modules.
@@ -139,7 +159,10 @@ pub(crate) fn parse_file(
         msg: e.to_string(),
     })?;
 
-    let tokens = match tokenize_with_source(&source, SourceId::new(0)) {
+    // This parse only reads top-level `use` declarations for their byte
+    // ranges; none of its spans reach a `SourceMap`, so the tokens carry
+    // the anonymous (non-file) source id rather than a real file id.
+    let tokens = match tokenize_with_source(&source, SourceId::ANONYMOUS) {
         Ok(t) => t,
         Err(errors) => {
             return Err(ResolveError::Lex {

@@ -32,9 +32,9 @@ fn items_for_type(ty: &HirType, hir: &HirProgram) -> Vec<CompletionItem> {
     match ty {
         HirType::User(id) => collect_user_type_members(*id, hir, &mut out, 0),
         HirType::String => collect_string_methods(&mut out),
-        // Numeric / bool receivers route `.toString()` to the matching
-        // `…ToString` free fn in sema (see `try_numeric_method`); mirror
-        // exactly that surface here.
+        // These are exactly the receiver types sema's
+        // `lookup_numeric_method` routes `.toString()` for (i32 / i64 /
+        // f64 / bool); the proposal set must stay in step with it.
         HirType::I32 | HirType::I64 | HirType::F64 | HirType::Bool => {
             collect_numeric_methods(&mut out)
         }
@@ -148,8 +148,8 @@ fn bare_method_name(qualified: &str) -> &str {
     qualified
 }
 
-/// The primitive numeric / bool method surface — only `toString()`
-/// today, matching `try_numeric_method` in sema.
+/// The primitive numeric / bool method surface: `toString()` — the only
+/// method sema's `try_numeric_method` routes for these receivers.
 fn collect_numeric_methods(out: &mut Vec<CompletionItem>) {
     out.push(CompletionItem {
         label: "toString".into(),
@@ -206,27 +206,17 @@ pub(super) fn scoped_items(doc: &Document, namespace_text: &str) -> Vec<Completi
     let mut out = Vec::new();
     if let Some(report) = &doc.report {
         if let Some(analysis) = &report.analysis {
-            // Look up by simple name in user types.
+            // `Enum::|` proposes the enum's variants.
             for (_, def) in &analysis.hir.types {
-                let (name, is_enum, variants_or_methods): (&str, bool, Vec<CompletionItem>) =
-                    match def {
-                        HirTypeDef::Enum { name, variants, .. } => (
-                            name.as_str(),
-                            true,
-                            variants
-                                .iter()
-                                .map(|v| CompletionItem {
-                                    label: v.name.clone(),
-                                    kind: Some(CompletionItemKind::ENUM_MEMBER),
-                                    ..Default::default()
-                                })
-                                .collect(),
-                        ),
-                        _ => continue,
-                    };
+                let HirTypeDef::Enum { name, variants, .. } = def else {
+                    continue;
+                };
                 if name == namespace_text {
-                    out.extend(variants_or_methods);
-                    let _ = is_enum;
+                    out.extend(variants.iter().map(|v| CompletionItem {
+                        label: v.name.clone(),
+                        kind: Some(CompletionItemKind::ENUM_MEMBER),
+                        ..Default::default()
+                    }));
                     return out;
                 }
             }

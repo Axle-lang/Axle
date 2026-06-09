@@ -28,11 +28,12 @@ pub(super) fn import_items(doc: &Document, segments: &[String]) -> Vec<Completio
 /// though it lives in the `hashmap` submodule) and the next path segment
 /// of each descendant module (so the user can keep drilling).
 fn stdlib_import_items(segments: &[String]) -> Vec<CompletionItem> {
+    // Depth at which a prefix names a real namespace (`std::collections`)
+    // rather than the bare `std` root: below it, only module segments are
+    // proposed so the whole library doesn't flood the bare `use std::|`.
+    const SYMBOL_PREFIX_DEPTH: usize = 2;
     let prefix = segments.join("/");
-    // Symbols are proposed once the prefix names a real namespace
-    // (`std::collections`), not at the bare `use std::|` root where the
-    // whole library would flood in — there, only module segments show.
-    let want_symbols = segments.len() >= 2;
+    let want_symbols = segments.len() >= SYMBOL_PREFIX_DEPTH;
     let mut out = Vec::new();
     let mut seen_seg = HashSet::new();
     let mut seen_sym = HashSet::new();

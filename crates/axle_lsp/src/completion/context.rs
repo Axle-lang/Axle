@@ -78,7 +78,7 @@ pub(super) fn detect_context(rope: &Rope, pos: Position) -> CompletionContext {
             // fall through to default
         } else {
             return CompletionContext::AfterDot {
-                receiver_end: (offset as usize - 1) as u32,
+                receiver_end: offset - 1,
             };
         }
     }

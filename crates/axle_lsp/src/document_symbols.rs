@@ -149,6 +149,8 @@ fn type_symbol(
                 children: Some(children),
             })
         }
+        // Type aliases are transparent name shortcuts — not shown as
+        // their own outline entry (matching `workspace/symbol`).
         HirTypeDef::Alias { .. } => None,
     }
 }
@@ -166,7 +168,7 @@ fn function_symbol(
     let range = to_tower_range(source_map.span_to_lsp_range(f.span)?);
     Some(DocumentSymbol {
         name: f.name.clone(),
-        detail: Some(fn_signature(f, hir)),
+        detail: Some(crate::render::function_signature(hir, f)),
         kind,
         tags: None,
         deprecated: None,
@@ -174,10 +176,6 @@ fn function_symbol(
         selection_range: range,
         children: None,
     })
-}
-
-fn fn_signature(f: &HirFunction, hir: &HirProgram) -> String {
-    crate::render::function_signature(hir, f)
 }
 
 #[allow(deprecated)]

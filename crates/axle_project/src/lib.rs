@@ -26,7 +26,7 @@ pub mod model;
 mod qualifiers;
 pub mod unit;
 
-pub use graph::{disk_read, module_dir_for, ResolveError};
+pub use graph::{canon, disk_read, module_dir_for, ResolveError};
 pub use manifest::Manifest;
 pub use model::{discover, file_set, ProjectModel};
 pub use unit::{compilation_unit, UnitFile};

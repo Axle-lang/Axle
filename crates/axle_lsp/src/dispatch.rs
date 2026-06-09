@@ -10,8 +10,9 @@ use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use tower_lsp::lsp_types::Url;
 
-/// Settle window (ms) before a `didChange` triggers analysis. Keystroke
-/// bursts within the window collapse to a single re-analysis.
+/// Settle window before a `didChange` triggers analysis. 150 ms is long
+/// enough to coalesce a keystroke burst into one re-analysis, short
+/// enough that diagnostics don't feel laggy.
 const DEBOUNCE_MS: u64 = 150;
 
 impl AxleLanguageServer {
@@ -36,6 +37,8 @@ impl AxleLanguageServer {
             Some(d) => (d.text(), d.version),
             None => return,
         };
+        // `file://` URIs convert to a filesystem path; for any other
+        // scheme (rare from an editor) fall back to the raw path component.
         let path = uri
             .to_file_path()
             .unwrap_or_else(|_| PathBuf::from(uri.path()));
@@ -86,6 +89,9 @@ impl AxleLanguageServer {
         let Some(doc) = self.documents.get(uri) else {
             return fallback;
         };
+        // `AssertUnwindSafe` is sound here: DashMap shards use
+        // non-poisonable `RwLock`s, so the read guard held across `f`
+        // drops cleanly on unwind without leaving the map inconsistent.
         match std::panic::catch_unwind(AssertUnwindSafe(|| f(&doc))) {
             Ok(v) => v,
             Err(panic) => {

@@ -46,8 +46,8 @@ pub struct Package {
     pub entry: Option<String>,
 }
 
-/// A dependency. Only local path dependencies are supported today; the
-/// shape leaves room for git / registry sources later.
+/// A dependency. Only path dependencies are modelled; the enum shape is
+/// forward-compatible with git / registry sources.
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub enum Dependency {

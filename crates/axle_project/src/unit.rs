@@ -71,14 +71,7 @@ pub fn compilation_unit(
 /// of each stdlib import survives so the merged program imports each
 /// stdlib symbol once.
 fn blank_uses(src: &str, info: &FileInfo, seen: &mut HashSet<String>) -> String {
-    let mut blank: Vec<(usize, usize)> = Vec::new();
-    let mut sites: Vec<&crate::graph::UseSite> = info.uses.iter().collect();
-    sites.sort_by_key(|u| u.start);
-    for u in sites {
-        if u.local || !seen.insert(u.sig.clone()) {
-            blank.push((u.start, u.end));
-        }
-    }
+    let blank = crate::graph::suppressed_use_ranges(&info.uses, seen);
     if blank.is_empty() {
         return src.to_string();
     }
