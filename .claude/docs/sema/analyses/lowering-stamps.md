@@ -89,17 +89,34 @@ shared with the load-side analysis below.
 
 ## `load_abi_attrs`
 
-Stamps `load_attrs: LoadAbiAttrs { nonnull }` on every `HirFieldExpr`
-(both `Field` and `SafeField` kinds). Codegen attaches `!nonnull`
-metadata to the load instruction from the stamp instead of testing
-the HIR type. For `SafeField` (`obj?.field` → `expr.ty == Nullable(inner)`),
-the analysis peels the Nullable wrapper before testing so the inner
-load — emitted inside the receiver-non-null branch — carries the
-correct `!nonnull` attribute.
+Stamps the `nonnull` fact on two load paths, both via the
+`HirType::is_nonnull_pointer` predicate shared with `param_abi_attrs`:
 
-`LoadAbiAttrs` carries only the `nonnull` flag. `noundef` /
-`dereferenceable` are not stamped : both need pointee-size data the
-load site doesn't always carry.
+- **Field loads** — `load_attrs: LoadAbiAttrs { nonnull }` on every
+  `HirFieldExpr` (`Field` and `SafeField`). For `SafeField`
+  (`obj?.field` → `expr.ty == Nullable(inner)`), the analysis peels the
+  Nullable wrapper before testing, so the inner load — emitted inside the
+  receiver-non-null branch — gets the correct `!nonnull`.
+- **Local loads** — `HirLocal::load_nonnull: bool`. The bare `Local(id)`
+  read carries no access-node payload, so the fact lives on the binding;
+  codegen reads `cg.current_local(id).load_nonnull` and stamps `!nonnull`
+  on the local-load instruction (mirror of the field-load path, §6.2).
+
+Codegen attaches `!nonnull` from the stamp instead of testing the HIR
+type. `LoadAbiAttrs` carries only the `nonnull` flag — `noundef` /
+`dereferenceable` need pointee-size data the load site doesn't always
+carry.
+
+## `call_effects`
+
+A projection pass: it copies every site in `program.tail_call_sites`
+(computed by `tail_call`) onto the owning call node's
+`HirCallExpr.effect.tail_position` field (`TailPosition::No` →
+`::Tail`). Codegen then reads the local field — `effect.tail_position` —
+to apply the LLVM `tail` qualifier, rather than consulting the
+`HirNodeId`-keyed set per call site. Same fact, moved from a global map
+to the node it belongs to, so codegen does a field read instead of a map
+lookup (§6.2). Must run after `tail_call`.
 
 ## `subclass_closure`
 
@@ -112,10 +129,12 @@ table is finalised.
 
 Each entry `subclass_closure[parent]` lists `parent` itself followed
 by every class whose `base` chain reaches `parent`, in
-declaration order. Codegen's exception dispatch reads
-`program.subclass_closure[&expected]` (O(1) per catch) instead of
-recomputing the transitive `extends` closure per catch arm (O(N×K)
-for N classes and K catches).
+declaration order. Codegen's exception dispatch reads it through the
+`HirProgram::catch_closure(expected) -> Vec<TypeId>` query (O(1) per
+catch, falling back to `[expected]` for an unregistered id) instead of
+recomputing the transitive `extends` closure per catch arm (O(N×K) for N
+classes and K catches) or holding its own `catch_id_set` in codegen
+state.
 
 ## `ffi_string_ownership`
 

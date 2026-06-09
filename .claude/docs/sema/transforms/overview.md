@@ -28,13 +28,19 @@ See [`array-idioms.md`](array-idioms.md) for memset/memcpy recognition.
 | Order | Pass | Module | Role |
 |---|---|---|---|
 | 6 | `inline_trivial` | `inline_trivial/` | Substitutes small pure callees inline. **Skipped by LSP** |
-| 7 | `strength_reduce` | `strength_reduce.rs` | `x * 2^k → x << k`, `x % 2^k → x & (2^k-1)`, etc. |
-| 8 | `dce` | `dce.rs` | Drops unused `let` bindings + unreachable statements |
-| 9 | `uninit_alloc` | `uninit_alloc/` | Skips calloc zero-fill when `let arr = T[N]` is fully overwritten — codegen swaps for `malloc` |
-| 10 | `monotonic_break` | `monotonic_break/` | Rewrites `for { if !flag { … flag = true on cond … } }` as `for { if flag break; … }` — see [`monotonic-break.md`](monotonic-break.md) |
-| 11 | `slot_class` | `slot_class/` | Final storage-class annotation per local. Runs **last** — see [`slot-class.md`](slot-class.md) |
+| 7 | `self_tail_call` | `self_tail_call/` | Tail-recursion → `while(true)` loop — see [`tail-call-tre.md`](tail-call-tre.md). **Skipped by LSP** |
+| 8 | `strength_reduce` | `strength_reduce.rs` | `x * 2^k → x << k`, `x % 2^k → x & (2^k-1)`, etc. |
+| 9 | `licm` | `licm/` | Hoists loop-invariant scalar `let`s into the pre-header — see [`licm.md`](licm.md). **Skipped by LSP** |
+| 10 | `cse` | `cse.rs` | Folds a repeated pure-arithmetic subexpression into one temporary — see [`cse.md`](cse.md). **Skipped by LSP** |
+| 11 | `dce` | `dce.rs` | Drops unused `let` bindings + unreachable statements. **Skipped by LSP** |
+| 12 | `uninit_alloc` | `uninit_alloc/` | Skips calloc zero-fill when `let arr = T[N]` is fully overwritten — codegen swaps for `malloc` |
+| 13 | `monotonic_break` | `monotonic_break/` | Rewrites `for { if !flag { … flag = true on cond … } }` as `for { if flag break; … }` — see [`monotonic-break.md`](monotonic-break.md) |
+| 14 | `auto_vectorize` | `auto_vectorize/` | Affine element-wise loops → SIMD main loop + scalar tail — see [`../../simd/auto-vectorize.md`](../../simd/auto-vectorize.md). **Skipped by LSP** |
+| 15 | `slot_class` | `slot_class/` | Final storage-class annotation per local. Runs **last** — see [`slot-class.md`](slot-class.md) |
 
-See [`structural.md`](structural.md) for dce + inline_trivial + uninit_alloc + strength_reduce grouped.
+See [`structural.md`](structural.md) for dce + inline_trivial + uninit_alloc + strength_reduce grouped, and the dedicated pages for [`tail-call-tre.md`](tail-call-tre.md), [`licm.md`](licm.md), and [`cse.md`](cse.md).
+
+Every post-check pass that rewrites or removes user expressions (`inline_trivial`, `self_tail_call`, `strength_reduce`, `licm`, `cse`, `dce`, `auto_vectorize`, and the pre-check `peephole`) would desync the LSP span index, so `PipelineConfig::for_lsp()` disables all of them ([`../pipeline/config.md`](../pipeline/config.md)).
 
 ## Why the split
 

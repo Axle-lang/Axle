@@ -46,13 +46,14 @@
 │    main_present::check            — conditional            │
 ├────────────────────────────────────────────────────────────┤
 │ 4. Post-check transforms (run_post_check)                  │
-│    inline_trivial → strength_reduce → dce                  │
-│    → uninit_alloc → monotonic_break → slot_class           │
+│    inline_trivial → self_tail_call → strength_reduce       │
+│    → licm → cse → dce → uninit_alloc → monotonic_break     │
+│    → auto_vectorize → slot_class                           │
 ├────────────────────────────────────────────────────────────┤
 │ 5. Analyses (hir_analyses/run_all)                         │
-│    may_throw · tail_call · purity · termination            │
-│    arena_usage · ffi_string_ownership · ctor_init          │
-│    loop_shape · alloc_routing · loop_arena_scope           │
+│    may_throw · tail_call · call_effects · purity           │
+│    termination · arena_usage · ffi_string_ownership        │
+│    ctor_init · loop_shape · alloc_routing · loop_arena_scope│
 │    loop_unroll · index_signedness · main_signature         │
 │    param_abi_attrs · load_abi_attrs · inline_decision      │
 │    subclass_closure                                        │

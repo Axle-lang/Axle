@@ -314,6 +314,8 @@ fn configure_unix_linker(
         cmd.arg(format!("-B{}", dir.display()));
     }
     cmd.arg("-fuse-ld=lld");
+    cmd.arg("-Wl,--gc-sections");
+    cmd.arg("-Wl,--strip-debug");
     cmd.arg(obj_file);
     cmd.arg(axle_stdlib);
     cmd.arg(axle_runtime);

@@ -8,6 +8,7 @@ members = [
     "crates/axle_ast",
     "crates/axle_hir",
     "crates/axle_sema",
+    "crates/axle_project",
     "crates/axle_codegen",
     "crates/axle_runtime",
     "crates/axle_stdlib",
@@ -25,7 +26,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.2.11"
+version = "0.2.12"
 edition = "2021"
 authors = ["Axle Contributors"]
 license = "MIT"
@@ -42,6 +43,7 @@ axle_hir           = { path = "crates/axle_hir",           version = "0.2.3" }
 axle_lexer         = { path = "crates/axle_lexer",         version = "0.2.3" }
 axle_parser        = { path = "crates/axle_parser",        version = "0.2.3" }
 axle_sema          = { path = "crates/axle_sema",          version = "0.2.3" }
+axle_project       = { path = "crates/axle_project",       version = "0.2.3" }
 axle_codegen       = { path = "crates/axle_codegen",       version = "0.2.3" }
 axle_runtime       = { path = "crates/axle_runtime",       version = "0.2.3" }
 axle_stdlib        = { path = "crates/axle_stdlib",        version = "0.2.3" }
@@ -160,6 +162,27 @@ debug = "line-tables-only"
 [profile.test.package."*"]
 debug = false
 opt-level = 1
+
+# `axle_runtime` / `axle_stdlib` are workspace members, so the `*` glob
+# above does NOT trim them — they'd inherit `[profile.dev]` (opt-0 +
+# line-tables debug) and ship a ~50 MB staticlib. But their `staticlib`
+# output is linked into EVERY compiled Axle program, so it must always be
+# release-quality regardless of how the compiler itself is built: real
+# codegen for the hot runtime paths (arena / refcount / collections /
+# println) and no debuginfo (the DWARF here is Rust-internal — Axle emits
+# no source-level debug info). These overrides apply in dev and test too.
+[profile.dev.package.axle_runtime]
+opt-level = 3
+debug = false
+[profile.dev.package.axle_stdlib]
+opt-level = 3
+debug = false
+[profile.test.package.axle_runtime]
+opt-level = 3
+debug = false
+[profile.test.package.axle_stdlib]
+opt-level = 3
+debug = false
 
 # Workspace-wide lints. Strict on `unsafe` and wildcards (§H2 audit completed).
 [workspace.lints.clippy]

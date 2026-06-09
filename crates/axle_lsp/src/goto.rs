@@ -26,8 +26,12 @@ pub fn definition_at(doc: &Document, uri: &Url, position: Position) -> Option<Lo
     let (expr, enclosing) = find_expr_with_fn(&analysis.hir, node)?;
     let span = resolve_definition_span(&expr, enclosing, &analysis.hir)?;
     let range = crate::conversions::to_tower_range(report.source_map.span_to_lsp_range(span)?);
+    // The target may live in another project file; resolve its URI from
+    // the span's source, falling back to the current document.
+    let target_uri = crate::conversions::uri_for_source(&report.source_map, span.source())
+        .unwrap_or_else(|| uri.clone());
     Some(Location {
-        uri: uri.clone(),
+        uri: target_uri,
         range,
     })
 }
@@ -83,20 +87,10 @@ fn field_span(class: TypeId, index: u32, hir: &HirProgram) -> Option<Span> {
 }
 
 fn type_span(id: TypeId, hir: &HirProgram) -> Option<Span> {
-    // Type definitions don't carry an explicit span today — lean on
-    // the first method's span for classes, or the first field's span
-    // for structs. Returning `None` is acceptable when neither is
-    // available.
-    let (_, def) = hir.types.get(id.0 as usize)?;
-    match def {
-        HirTypeDef::Class { methods, .. } => methods
-            .first()
-            .and_then(|&mid| hir.functions.get(mid.0 as usize).map(|f| f.span)),
-        HirTypeDef::Struct { fields, .. } => fields.first().map(|f| f.span),
-        HirTypeDef::Interface { methods, .. } => methods.first().map(|m| m.span),
-        HirTypeDef::Enum { variants, .. } => variants.first().map(|v| v.span),
-        HirTypeDef::Alias { .. } => None,
-    }
+    // The declaration head span is stamped on the `HirTypeDef` by sema,
+    // so navigation lands on the `class Foo` / `struct Bar` line rather
+    // than the first member.
+    hir.type_def_span(id)
 }
 
 fn type_head_span(ty: &axle_hir::HirType, hir: &HirProgram) -> Option<Span> {
@@ -109,7 +103,7 @@ fn type_head_span(ty: &axle_hir::HirType, hir: &HirProgram) -> Option<Span> {
 /// Locate the `HirExpr` matching `target` and the function that
 /// encloses it (if any). Returning both lets callers resolve `Local`
 /// and `Param` references against their declaring function.
-fn find_expr_with_fn(
+pub(crate) fn find_expr_with_fn(
     hir: &HirProgram,
     target: HirNodeId,
 ) -> Option<(HirExpr, Option<&HirFunction>)> {

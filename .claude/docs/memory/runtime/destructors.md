@@ -57,6 +57,32 @@ flush_pending_defers         (LIFO over defer_stack)
 
 `Break` / `Continue` follow the same chain bounded to the enclosing loop's frame. `defer` bodies always fire before any other cleanup at their scope's exit so a `defer free(p)` runs before the `synchronized` unlock that englobes it.
 
+## Owned-local cleanup on a propagated exception
+
+The chain above fires at the **statement-list** terminators. But when a
+callee throws and the exception leaves a frame with **no enclosing
+`try`**, codegen synthesises a post-call unwind edge that jumps straight
+to exception propagation — it never reaches the normal scope-exit
+statements, so the owned locals live at that point (a `Shared<T>`, an
+owned `T[]`, a `HeapOwned<T>`, a `StackDtor` object, a `Weak<T>`) would
+leak / leave the refcount imbalanced.
+
+"Sema decides, codegen reads" closes the gap:
+
+1. **Sema** (`drop_insertion::stamp_throwing_calls`) snapshots, for every
+   call site that can throw, the scope-exit cleanups active *at that
+   point* in LIFO order, into
+   `HirProgram::call_site_unwind_cleanups: HashMap<HirNodeId, Vec<HirStmt>>`.
+2. **Codegen** (`exceptions/post_call_check.rs`) on the no-enclosing-try
+   path runs the active `defer`s / `finally`s, then re-emits the stamped
+   cleanups (`emit_call_site_unwind_cleanups`) before
+   `emit_unwind_propagation`.
+
+Sound against double-free: this edge propagates **out of** the frame, so
+the normal-path decs for those same locals are never also reached, and
+the set it re-emits is disjoint from the defer / synchronized / FFI-string
+/ arena cleanups handled separately on the same edge.
+
 ## See also
 
 - [`allocator-routing.md`](allocator-routing.md) — `lower_alloc` + invoke_ctor

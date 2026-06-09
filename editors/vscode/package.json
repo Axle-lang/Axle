@@ -212,6 +212,50 @@
         "title": "Axle: Show Language Server Log",
         "category": "Axle"
       }
+    ],
+    "walkthroughs": [
+      {
+        "id": "axle.getStarted",
+        "title": "Get Started with Axle",
+        "description": "Wire up the Axle language server and tour its features.",
+        "steps": [
+          {
+            "id": "axle.installServer",
+            "title": "Install the language server",
+            "description": "The extension drives the `axle-lsp` binary. Install it on your `PATH`, or point `axle.server.path` at it.\n[Open Axle settings](command:workbench.action.openSettings?%22axle.server%22)",
+            "media": {
+              "markdown": "media/install-server.md"
+            }
+          },
+          {
+            "id": "axle.openFile",
+            "title": "Open an Axle file",
+            "description": "Open any `.axle` file to get semantic highlighting, inline diagnostics, hover types, and inlay hints.\n[Open a folder](command:workbench.action.files.openFolder)",
+            "media": {
+              "markdown": "media/open-file.md"
+            },
+            "completionEvents": [
+              "onLanguage:axle"
+            ]
+          },
+          {
+            "id": "axle.navigate",
+            "title": "Navigate and refactor",
+            "description": "Go to definition / type definition / implementation, find references and document highlights, fold blocks, expand selection, and rename — all across the project.",
+            "media": {
+              "markdown": "media/navigate.md"
+            }
+          },
+          {
+            "id": "axle.project",
+            "title": "Work across a project",
+            "description": "Add an `axle.toml` and split code into modules. `use crate::…` resolves across files, and navigation / completion follow.",
+            "media": {
+              "markdown": "media/project.md"
+            }
+          }
+        ]
+      }
     ]
   },
   "scripts": {

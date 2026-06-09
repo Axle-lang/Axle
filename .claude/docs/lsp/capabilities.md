@@ -35,12 +35,12 @@ means we have no use case today.
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/hover` | Implemented | Renders the expression's type via `hover::format_type` + a kind classification, and appends the symbol's doc comment (user + stdlib, via `doc_comments::DocComments` / `render_doc_text`) after a `---` separator. |
-| `textDocument/definition` | Partial | Locals, parameters, free-function calls, fields, struct literals, scoped paths, casts (`as Type`) and `is` type-checks land. Methods resolve via `HirCallTarget::Method` to the owning class. Type targets land on the type's *first member* (`goto::type_span` uses the first method for a class, first field for a struct, first variant for an enum, first method for an interface — `HirTypeDef.span`/`type_def_span` is not consulted here, so aliases and member-less types return `None`). Lambda captures + cross-file targets are not yet covered. |
+| `textDocument/hover` | Implemented | Renders the expression's type via the `render::render_type` SSOT (`axle_sema::pretty::pretty_type`, the same spelling as compiler diagnostics) + a kind classification, and appends the symbol's doc comment (user + stdlib, via `doc_comments::DocComments` / `render_doc_text`) after a `---` separator. |
+| `textDocument/definition` | Partial | Locals, parameters, free-function calls, fields, struct literals, scoped paths, casts (`as Type`) and `is` type-checks land. Methods resolve via `HirCallTarget::Method` to the owning class. Type targets land on the declaration head via `HirProgram::type_def_span` (so member-less types are reachable too). **Cross-file** targets resolve: the target URI comes from the span's source in the project-unit source map. Lambda captures are not yet covered. |
 | `textDocument/declaration` | Not planned | Redundant with `definition` until we ship separate decl/def files. |
 | `textDocument/typeDefinition` | Planned | Useful for OO navigation (`obj` → its class). |
 | `textDocument/implementation` | Planned | Useful for `interface I` → implementors. |
-| `textDocument/references` | Partial | Locals, parameters, free functions. Methods, fields, types, cross-file references not yet covered. |
+| `textDocument/references` | Partial | Locals, parameters, free functions, **across project files** (each result's URI resolves from its span's source). Methods, fields, types not yet covered. |
 | `textDocument/documentHighlight` | Planned | Single-file variant of references. |
 
 ## Symbols + outline
