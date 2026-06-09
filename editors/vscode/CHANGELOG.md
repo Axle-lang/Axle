@@ -49,6 +49,19 @@ the extension follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   and `new`.
 - Struct-literal colouring paints only the type identifier, not
   the whole `Foo { x: 1 }`.
+- **Project-aware analysis**: `use crate::…` to a sibling module no
+  longer shows a false "undefined" error; goto-definition,
+  find-references, and `workspace/symbol` now cross project files, and
+  `use crate::…` completion lists the project's local modules. Saving a
+  file refreshes cross-file diagnostics in the other open documents.
+- **prepareRename** now offers a rename range + placeholder (the editor's
+  rename box pre-fills the identifier), and **signature help** highlights
+  the parameter under the cursor.
+- **Correct positions on non-ASCII lines** (UTF-16 columns), so hover /
+  goto / completion land on the right token past accented characters.
+- Hover type spelling now matches compiler diagnostics exactly
+  (`Point*`, `Array<T>`, `null`) — a deliberate alignment, not a
+  regression, from routing hover through the shared type renderer.
 
 ## [0.1.0] — initial release
 

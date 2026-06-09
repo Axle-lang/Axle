@@ -1141,9 +1141,8 @@ Scope: 1-2 weeks. Not blocked on anything external.
 
 ### 7.1 Editor distributions
 
-Source : `.claude/audit/sprint-03/AXLE_LSP_AND_EXTENSIONS_18_05_2026.md`
-§6.5. Distinct from §15.7 (server-side refactor) — these are
-the client-side packagings.
+Client-side editor packagings, distinct from the server-side LSP work
+(see [`lsp-roadmap.md`](lsp-roadmap.md)).
 
 - **VSCode extension** — `editors/vscode/` with `package.json`,
   TextMate grammar (`syntaxes/axle.tmLanguage.json`), and a thin
@@ -1643,18 +1642,15 @@ architecture for the migration (per-module split, FFI boundary
 slimming, escape-analysis-friendly impl patterns) and §5 is the
 per-module ordered plan with effort estimates.
 
-### 15.7 LSP server.rs consolidation
+### 15.7 LSP handler taxonomy (optional)
 
-Source : `.claude/audit/sprint-03/AXLE_LSP_CONSOLIDATION_18_05_2026.md`.
-~1 week before Phase 5 starts.
-
-Today `axle_lsp/src/server.rs` is a god-file (>350 LoC, R-07
-violation) mixing extraction, provider calls, and response
-wrapping. Refactor each handler into `handlers/{hover, completion,
-goto_def, code_action, …}.rs` with a stable internal contract,
-*before* the Salsa incremental layer (§7) lands so the latter can
-plug per-handler. §3 of the audit has the per-handler algorithmic
-plan including the typo-correction CodeAction missing today.
+`completion.rs` has been split into a `completion/` submodule and
+`server.rs` is back within the 450-line cap (434 LoC), so the file-size
+pressure is gone. The remaining (optional) step is foldering each
+dispatcher handler into `handlers/{hover, completion, goto_def,
+code_action, …}.rs` with a stable internal contract, so the future
+Salsa layer (§7) can plug in per-handler. Low priority — no convention
+violation outstanding.
 
 ### 15.8 Sema↔codegen contract P0 violations
 
