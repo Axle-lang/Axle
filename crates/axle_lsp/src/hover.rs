@@ -25,20 +25,32 @@ pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
     let node = analysis
         .span_index
         .smallest_enclosing(report.source_id, offset)?;
-    let (expr, _) = crate::goto::find_expr_with_fn(&analysis.hir, node)?;
+    let (expr, enclosing) = crate::goto::find_expr_with_fn(&analysis.hir, node)?;
     // Documentation for the declaration the cursor's expression refers
     // to: a user declaration in this document (recovered from the cached
     // source scan), or a stdlib symbol (carried in the embedded metadata).
     let (source, comments) = doc.doc_comments();
     let doc_md = user_doc(&expr, &analysis.hir, report.source_id, source, comments)
         .or_else(|| stdlib_doc(&expr, &analysis.hir));
-    Some(render_hover(&expr, analysis, doc_md))
+    // How the compiler will treat a local / parameter (tier, ownership,
+    // mutation, slot), read off sema's stamps in the enclosing function.
+    let memory_md = enclosing.and_then(|f| crate::memory::describe(&expr.kind, f));
+    Some(render_hover(&expr, analysis, memory_md, doc_md))
 }
 
-fn render_hover(expr: &HirExpr, analysis: &Analysis, doc_md: Option<String>) -> Hover {
+fn render_hover(
+    expr: &HirExpr,
+    analysis: &Analysis,
+    memory_md: Option<String>,
+    doc_md: Option<String>,
+) -> Hover {
     let ty_str = crate::render::render_type(&analysis.hir, &expr.ty);
     let kind_str = describe_kind(&expr.kind, &analysis.hir);
     let mut value = format!("```axle\n{}\n```\n\n**{}**", ty_str, kind_str);
+    if let Some(md) = memory_md {
+        value.push_str("\n\n");
+        value.push_str(&md);
+    }
     if let Some(md) = doc_md {
         value.push_str("\n\n---\n\n");
         value.push_str(&md);

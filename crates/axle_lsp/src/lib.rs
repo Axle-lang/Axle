@@ -65,6 +65,7 @@ pub mod hover;
 pub mod imports;
 pub mod inlay_hints;
 pub mod logging;
+pub mod memory;
 pub mod references;
 pub mod rename;
 pub mod render;
