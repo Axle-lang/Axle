@@ -87,10 +87,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             mem::index(cg, &i.receiver, &i.idx, i.idx_signedness, i.check, &expr.ty)
         }
         HirExprKind::StructInit(s) => mem::struct_init(cg, s.ty, &s.fields),
-        HirExprKind::HeapAlloc(a) => allocation::heap_alloc(cg, a.ty, &a.args),
-        HirExprKind::StackAlloc(a) => allocation::stack_alloc(cg, a.ty, &a.args),
-        HirExprKind::ArenaAlloc(a) => allocation::arena_alloc(cg, a.ty, &a.args),
-        HirExprKind::SharedAlloc(a) => allocation::shared_alloc(cg, a.ty, &a.args),
+        HirExprKind::HeapAlloc(a) => allocation::heap_alloc(cg, a.ty, &a.args, expr.id),
+        HirExprKind::StackAlloc(a) => allocation::stack_alloc(cg, a.ty, &a.args, expr.id),
+        HirExprKind::ArenaAlloc(a) => allocation::arena_alloc(cg, a.ty, &a.args, expr.id),
+        HirExprKind::SharedAlloc(a) => allocation::shared_alloc(cg, a.ty, &a.args, expr.id),
         HirExprKind::MallocArray(m) => mem::malloc_array(cg, &m.elem, &m.count, m.runtime_check),
 
         HirExprKind::RefcountInc { class_id, inner } => {

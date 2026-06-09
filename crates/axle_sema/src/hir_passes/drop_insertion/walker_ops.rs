@@ -228,7 +228,18 @@ struct CallIdCollector {
 
 impl HirVisit for CallIdCollector {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if matches!(expr.kind, HirExprKind::Call(_)) {
+        // Allocation expressions invoke a constructor — a throwing
+        // ctor unwinds exactly like a throwing call, so their node
+        // ids carry the same cleanup stamp (codegen's `invoke_ctor`
+        // reads it on the post-ctor unwind edge).
+        if matches!(
+            expr.kind,
+            HirExprKind::Call(_)
+                | HirExprKind::HeapAlloc(_)
+                | HirExprKind::StackAlloc(_)
+                | HirExprKind::ArenaAlloc(_)
+                | HirExprKind::SharedAlloc(_)
+        ) {
             self.ids.push(expr.id);
         }
         walk_hir_expr(self, expr);

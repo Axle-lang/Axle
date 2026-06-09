@@ -75,7 +75,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // Sema/codegen contract: `HirCallTarget::Constructor`
             // implies "user wrote bare `Foo(args)` as an expression
             // and escape analysis found no stack candidate".
-            allocation::heap_alloc(cg, *ty, args)
+            allocation::heap_alloc(cg, *ty, args, expr_id)
         }
         // Lambda / Import call targets are *deliberately* not
         // lowered yet — they're a missing

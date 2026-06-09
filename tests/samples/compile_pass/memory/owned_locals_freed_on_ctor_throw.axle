@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// B-S2 increment (i): a *constructor* that throws is not a
+// `HirExprKind::Call`, so its cleanup stamp rides the allocation
+// expression's node id instead. `holder` owns a heap `i32[]` when
+// `new Bomb(1)` throws across it with no enclosing try in the frame —
+// the post-ctor unwind edge must release the buffer exactly once.
+// A missing cleanup leaks (silent); a doubled cleanup double-frees,
+// which the 200-iteration loop turns into a crash. Exit 0 proves the
+// single release.
+
+class Bomb {
+    n: i32,
+
+    constructor(v: i32) {
+        if (v > 0) {
+            throw RuntimeException("ctor boom")
+        }
+        this.n = v;
+    }
+}
+
+fn holder() : void {
+    let buf : i32[] = malloc<i32>(4);
+    buf[0] = 7;
+    let b : Bomb = new Bomb(buf[0]);
+    b.n = 0;
+}
+
+fn main() : i32 {
+    let i : i32 = 0;
+    while (i < 200) {
+        try {
+            holder()
+        } catch e : RuntimeException {
+        }
+        i = i + 1;
+    }
+    return 0;
+}

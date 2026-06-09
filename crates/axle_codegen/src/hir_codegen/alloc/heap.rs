@@ -25,7 +25,7 @@ use super::{arena_inline, exceptions};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::args;
 use crate::labels;
-use axle_hir::{HirExpr, HirTypeDef, TypeId};
+use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
 use inkwell::types::{BasicType, StructType};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
@@ -43,11 +43,12 @@ pub(in crate::hir_codegen) fn heap_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
+    unwind_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if cg.is_stdlib_handle(ty) {
         return stdlib_handle_new(cg, ty, args);
     }
-    lower_alloc(cg, AllocKind::Heap, ty, args)
+    lower_alloc(cg, AllocKind::Heap, ty, args, unwind_id)
 }
 
 /// `stack Foo(args)` — stack slot via LLVM `alloca` in the entry block.
@@ -55,8 +56,9 @@ pub(in crate::hir_codegen) fn stack_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
+    unwind_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    lower_alloc(cg, AllocKind::Stack, ty, args)
+    lower_alloc(cg, AllocKind::Stack, ty, args, unwind_id)
 }
 
 /// `arena Foo(args)` — arena-scoped allocation. The fast path
@@ -67,8 +69,9 @@ pub(in crate::hir_codegen) fn arena_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
+    unwind_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    lower_alloc(cg, AllocKind::Arena, ty, args)
+    lower_alloc(cg, AllocKind::Arena, ty, args, unwind_id)
 }
 
 /// `shared Foo(args)` — refcounted allocation via
@@ -78,8 +81,9 @@ pub(in crate::hir_codegen) fn shared_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
+    unwind_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    lower_alloc(cg, AllocKind::Shared, ty, args)
+    lower_alloc(cg, AllocKind::Shared, ty, args, unwind_id)
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -110,13 +114,14 @@ fn lower_alloc<'ctx, 'hir>(
     kind: AllocKind,
     ty: TypeId,
     args: &[HirExpr],
+    unwind_id: HirNodeId,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let st = cg.resolve_struct_type(ty)?;
     let ptr = allocate_storage(cg, kind, st)?;
     if needs_zero_init(cg, ty) {
         cg.emit_memset_zero(ptr, st)?;
     }
-    invoke_ctor(cg, ty, ptr, args)?;
+    invoke_ctor(cg, ty, ptr, args, unwind_id)?;
     if is_class(cg, ty) {
         stamp_type_id(cg, ty, ptr, st)?;
     }
@@ -215,6 +220,7 @@ fn invoke_ctor<'ctx, 'hir>(
     ty: TypeId,
     ptr: PointerValue<'ctx>,
     args: &[HirExpr],
+    unwind_id: HirNodeId,
 ) -> Result<(), CodegenError> {
     // A subclass without its own ctor must invoke the nearest
     // ancestor's so inherited fields get initialised. Skip silently
@@ -239,11 +245,12 @@ fn invoke_ctor<'ctx, 'hir>(
         .builder
         .build_call(ctor, &lowered, labels::LL_CTOR_CALL)?;
     if cg.callee_may_throw(ctor_fid) {
-        // A ctor invoke is not a `HirExprKind::Call`, so sema stamps no
-        // owned-local cleanup list for it — pass `None`. Owned locals
-        // leaking on a *ctor* throw across the frame is a known remaining
-        // gap.
-        exceptions::emit_post_call_unwind_check(cg, None)?;
+        // The allocating expression's node id carries sema's stamped
+        // owned-local cleanup list (the drop-insertion CallIdCollector
+        // records ctor-invoking alloc exprs alongside `Call`s), so a
+        // throwing ctor releases the frame's live owned locals on the
+        // unwind edge just like a throwing call.
+        exceptions::emit_post_call_unwind_check(cg, Some(unwind_id))?;
     }
     Ok(())
 }

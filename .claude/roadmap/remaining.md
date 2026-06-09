@@ -54,10 +54,14 @@ B-S2 stay open. Full mechanism descriptions live in the area docs (linked).
   cleanups into `HirProgram::call_site_unwind_cleanups`; codegen re-emits
   them on the no-enclosing-try unwind edge. See
   [`memory/runtime/destructors.md`](../docs/memory/runtime/destructors.md)
-  §"Owned-local cleanup on a propagated exception". **Open increments**
-  (leak-only, never double-free):
-  - (i) a *constructor* invoke that throws — not a `HirExprKind::Call`, so
-    unstamped (`alloc/heap.rs::invoke_ctor` passes `None`);
+  §"Owned-local cleanup on a propagated exception". **(i) closed**: a
+  *constructor* invoke that throws is stamped too — the drop-insertion
+  `CallIdCollector` records ctor-invoking alloc exprs (`HeapAlloc` /
+  `StackAlloc` / `ArenaAlloc` / `SharedAlloc`) and codegen's
+  `invoke_ctor` reads the alloc expr's node id on the post-ctor unwind
+  edge (sample `memory/owned_locals_freed_on_ctor_throw.axle`,
+  invariant `ctor_invoking_alloc_carries_unwind_cleanup_stamp`).
+  **Open increments** (leak-only, never double-free):
   - (ii) propagation to an enclosing `try` in the *same* frame (codegen's
     case-A path drains only synchronized cleanups);
   - (iii) a throwing call buried in a block-expression (stamped with the
