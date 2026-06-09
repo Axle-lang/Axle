@@ -160,7 +160,7 @@ fn main() : i32 {
 
 Methods :
 - `lock()` — block until acquired
-- `tryLock()` — non-blocking, returns `boolean`
+- `tryLock()` — non-blocking, returns `bool`
 - `unlock()` — release ; only the holder may call
 - `isLocked()` — query, no synchronization (advisory)
 

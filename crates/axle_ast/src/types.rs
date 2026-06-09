@@ -159,7 +159,7 @@ impl fmt::Display for AxleType {
             AxleType::I64 => write!(f, "i64"),
             AxleType::F32 => write!(f, "f32"),
             AxleType::F64 => write!(f, "f64"),
-            AxleType::Boolean => write!(f, "boolean"),
+            AxleType::Boolean => write!(f, "bool"),
             AxleType::Char => write!(f, "char"),
             AxleType::String => write!(f, "String"),
             AxleType::Void => write!(f, "void"),

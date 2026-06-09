@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0001
-// Arithmetic `+` is not defined on `boolean` operands. `true + false`
+// Arithmetic `+` is not defined on `bool` operands. `true + false`
 // has no numeric meaning, so sema rejects it at type-check rather than
 // silently coercing the bools to 0/1.
 fn main() : i32 {

@@ -22,7 +22,7 @@
  * @param condition   precondition that must be `true` to pass
  * @param message     text forwarded into the exception when it fails
  */
-fn requireTrue(condition : boolean, message : string) : void
+fn requireTrue(condition : bool, message : string) : void
     throws IllegalArgumentException
 {
     if (!condition) {
@@ -37,7 +37,7 @@ fn requireTrue(condition : boolean, message : string) : void
  * @param condition   precondition that must be `false` to pass
  * @param message     text forwarded into the exception when it fails
  */
-fn requireFalse(condition : boolean, message : string) : void
+fn requireFalse(condition : bool, message : string) : void
     throws IllegalArgumentException
 {
     if (condition) {
@@ -104,7 +104,7 @@ fn requireInRange(value : i64, min : i64, max : i64, message : string) : void
  * @param condition   state invariant that must be `true` to pass
  * @param message     text forwarded into the `IllegalStateException`
  */
-fn checkState(condition : boolean, message : string) : void
+fn checkState(condition : bool, message : string) : void
     throws IllegalStateException
 {
     if (!condition) {

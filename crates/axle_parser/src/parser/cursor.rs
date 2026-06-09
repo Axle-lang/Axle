@@ -235,7 +235,7 @@ impl Parser {
 
     /// Check if token is a primitive type keyword or type wrapper.
     ///
-    /// Includes: primitives (i8..i64, f32, f64, boolean, char, string,
+    /// Includes: primitives (i8..i64, f32, f64, bool, char, string,
     /// void), Auto (type inference), and Ptr (pointer wrapper).
     ///
     /// INVARIANT: this list must match all primitive-type arms in

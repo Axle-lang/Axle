@@ -33,7 +33,7 @@ impl SemanticError {
     );
     def_error!(
         ternary_cond_not_bool(found: &str) = E0001,
-        "Ternary condition must be boolean, got {found}"
+        "Ternary condition must be bool, got {found}"
     );
     def_error!(
         range_bound_not_numeric_lo(found: &str) = E0001,

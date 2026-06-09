@@ -61,7 +61,7 @@ fn test_literal_keywords() {
 
 #[test]
 fn test_axle_primitive_types() {
-    let tokens = tokenize("i8 i16 i32 i64 f32 f64 boolean char string").unwrap();
+    let tokens = tokenize("i8 i16 i32 i64 f32 f64 bool char string").unwrap();
     assert_eq!(tokens[0].token, Token::TypeI8);
     assert_eq!(tokens[1].token, Token::TypeI16);
     assert_eq!(tokens[2].token, Token::TypeI32);

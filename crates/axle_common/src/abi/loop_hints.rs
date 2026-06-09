@@ -15,7 +15,7 @@ pub const KIND_LLVM_LOOP: &str = "llvm.loop";
 /// Loop vectorization toggle — paired with an `i1` operand:
 /// `true` for `@vectorize`, `false` for `@vectorize(disable)`.
 /// LLVM's `LoopVectorizePass` reads the same property name and
-/// honours whichever boolean comes second.
+/// honours whichever bool comes second.
 pub const VECTORIZE_ENABLE: &str = "llvm.loop.vectorize.enable";
 
 /// `@vectorize(width: N)` — paired with an `i32` operand giving

@@ -15,7 +15,7 @@ fn isqrt(n : i64) : i64 {
     return x;
 }
 
-fn is_pentagonal(x : i64) : boolean {
+fn is_pentagonal(x : i64) : bool {
     if (x <= 0) {
         return false;
     }

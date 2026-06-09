@@ -166,7 +166,7 @@ fn test_atomic_type_parsing_i64() {
 
 #[test]
 fn test_atomic_type_parsing_boolean() {
-    let source = "atomic<boolean>";
+    let source = "atomic<bool>";
     let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
     let mut parser = Parser::new(tokens);
 

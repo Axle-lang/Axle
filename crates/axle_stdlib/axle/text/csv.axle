@@ -51,8 +51,8 @@ fn csvFieldCount(line : string) : i32 {
 
     let srcLen : i64 = strByteLen(line);
     let count : i32 = 1;
-    let inQuotes : boolean = false;
-    let curEmpty : boolean = true;
+    let inQuotes : bool = false;
+    let curEmpty : bool = true;
     let pos : i64 = 0;
 
     // Advances by 1 or 2 bytes (a doubled `""` is one step), so this
@@ -115,8 +115,8 @@ fn csvField(line : string, index : i32) : string throws IndexOutOfBoundsExceptio
 
     let outLen : i64 = 0;
     let fieldIdx : i32 = 0;
-    let inQuotes : boolean = false;
-    let curEmpty : boolean = true;
+    let inQuotes : bool = false;
+    let curEmpty : bool = true;
     let pos : i64 = 0;
 
     // Variable per-byte advance (and an early `break` on the target
@@ -177,7 +177,7 @@ fn csvEncode(field : string) : string {
     let srcLen : i64 = strByteLen(field);
     if (srcLen == 0) { return ""; }
 
-    let needsQuoting : boolean = false;
+    let needsQuoting : bool = false;
     for (scan of (0 as i64)..srcLen) {
         let byte : i32 = field.byteAt(scan) & 0xFF;
         if (byte == COMMA_CHAR || byte == QUOTE_CHAR || byte == NEWLINE_CHAR) { needsQuoting = true; }

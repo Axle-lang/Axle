@@ -47,7 +47,7 @@ class ArrayList<T> {
     }
 
     /** True when the list holds no elements. */
-    fn isEmpty() : boolean {
+    fn isEmpty() : bool {
         return this.len == 0;
     }
 
@@ -168,7 +168,7 @@ class ArrayList<T> {
      *
      * @param value  element to test for membership; matched by `==`
      */
-    fn contains(value : T) : boolean {
+    fn contains(value : T) : bool {
         return this.indexOf(value) >= 0;
     }
 }

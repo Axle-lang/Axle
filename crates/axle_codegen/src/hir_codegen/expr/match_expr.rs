@@ -242,7 +242,7 @@ fn match_struct<'ctx, 'hir>(
 
 /// Lower an or-pattern: `(scrut matches a) | (scrut matches b) | …`.
 /// Folds each branch's `i1` result with `build_or` so the dispatcher
-/// gets a single boolean back. An empty branch list is a sema bug
+/// gets a single bool back. An empty branch list is a sema bug
 /// (it would always match nothing) — fail loudly with `Internal`
 /// instead of silently emitting `const_bool(false)`, which would
 /// compile to a match arm that never fires.

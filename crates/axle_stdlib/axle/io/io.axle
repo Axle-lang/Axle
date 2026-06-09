@@ -84,7 +84,7 @@ class File implements Closeable {
     }
 
     /** Whether the file can be opened for reading. */
-    fn exists() : boolean {
+    fn exists() : bool {
         let stream : ptr = fs::fopen(this.path, "rb");
         if (streamHandle(stream) == 0) { return false; }
         fs::fclose(stream);
@@ -222,7 +222,7 @@ class FileOutputStream implements Closeable {
      * @param path    filesystem path to open for byte-exact writing
      * @param append  true to append, false to truncate.
      */
-    constructor(path : string, append : boolean) {
+    constructor(path : string, append : bool) {
         if (append) {
             this.file = streamHandle(fs::fopen(path, "ab"));
         } else {
@@ -651,7 +651,7 @@ class Scanner implements Closeable {
      * Whether another line is available before EOF. Peeks one byte
      * into the pushback slot so the following read still returns it.
      */
-    fn hasNextLine() : boolean {
+    fn hasNextLine() : bool {
         if (this.handle == 0) { return false; }
         if (this.peeked >= 0) { return true; }
         let b : i32 = fs::fgetc(asStream(this.handle));

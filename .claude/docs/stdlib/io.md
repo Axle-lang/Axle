@@ -7,7 +7,7 @@ Class-based stream + file API. All stream classes implement `Closeable`.
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor(path : string)` | `(string)` | — |
-| `exists` | `() : boolean` | — |
+| `exists` | `() : bool` | — |
 | `length` | `() : i64` | — |
 | `delete` | `() : void` | `IOException` |
 | `readAll` | `() : string` | `IOException` |
@@ -55,7 +55,7 @@ Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin` runtim
 |---|---|---|
 | `nextLine` | `() : string` | `IOException` |
 | `nextI32` / `nextI64` / `nextF64` | `() : i32` / `() : i64` / `() : f64` | `IOException`, `ParseException` |
-| `hasNextLine` | `() : boolean` | — |
+| `hasNextLine` | `() : bool` | — |
 | `close` | `() : void` | `IOException` |
 
 ## `class FileInputStream implements Closeable`
@@ -71,7 +71,7 @@ Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin` runtim
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(path, append)` | `(string, boolean)` | — |
+| `constructor(path, append)` | `(string, bool)` | — |
 | `write(b)` | `(i32) : void` — writes the low 8 bits of `b` | `IOException` |
 | `flush` | `() : void` | `IOException` |
 | `close` | `() : void` | `IOException` |
@@ -106,7 +106,7 @@ Pure-Axle FS path: a regular heap class around `repr : string`. Lexical ops acce
 | `parent` / `join(part)` | `() : Path` / `(string) : Path` | — |
 | `fileName` / `extension` (Node-style `.txt`) | `() : string` | — |
 | `stripExtension` / `normalize` | `() : Path` | — |
-| `isAbsolute` / `exists` / `isFile` / `isDirectory` | `() : boolean` | — |
+| `isAbsolute` / `exists` / `isFile` / `isDirectory` | `() : bool` | — |
 | `toString` | `() : string` | — |
 | `size` / `lastModified` | `() : i64` | `IOException` |
 | `readText` | `() : string` | `IOException` |

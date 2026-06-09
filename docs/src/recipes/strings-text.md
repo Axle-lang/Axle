@@ -114,7 +114,7 @@ fn readNumbers() : i32 throws ParseException {
     let n   : i32     = std::text::parseI32("42");
     let big : i64     = std::text::parseI64("1234567890123");
     let f   : f64     = std::text::parseF64("3.14");
-    let b   : boolean = std::text::parseBool("true");
+    let b   : bool = std::text::parseBool("true");
     return n;
 }
 ```
@@ -127,7 +127,7 @@ value of the target type.
 ```axle
 let n : i32     = 42;
 let f : f64     = 3.14;
-let b : boolean = true;
+let b : bool = true;
 
 let s1 : string = n.toString();                   // "42"
 let s2 : string = f.toString();                   // "3.14"
@@ -227,7 +227,7 @@ fn buildPayload(name : string, age : i32) : string {
     return sb.toString();
 }
 
-fn isValid(payload : string) : boolean {
+fn isValid(payload : string) : bool {
     return json::jsonValidate(payload);
 }
 ```
@@ -255,7 +255,7 @@ fn extractDigits(s : string) : string {
     return regex::regexReplaceAll(s, "[^0-9]", "");
 }
 
-fn matches(s : string, pattern : string) : boolean {
+fn matches(s : string, pattern : string) : bool {
     return regex::regexMatches(s, pattern);     // anchored
 }
 

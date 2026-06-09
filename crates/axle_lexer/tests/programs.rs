@@ -201,7 +201,7 @@ fn test_annotation() {
 
 #[test]
 fn test_type_annotation() {
-    let source = "boolean x = true;";
+    let source = "bool x = true;";
     let tokens = tokenize(source).unwrap();
     assert_eq!(tokens[0].token, Token::TypeBoolean);
     assert_eq!(tokens[1].token, Token::Identifier("x".to_string()));

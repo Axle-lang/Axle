@@ -56,7 +56,7 @@ pub(crate) fn ternary(
 ) -> HirExpr {
     let cond = convert_expression(ctx, condition);
     // Ported from pass2_resolution::expr_ternary: the condition must
-    // be a boolean, and both branches must produce compatible types.
+    // be a bool, and both branches must produce compatible types.
     if !matches!(cond.ty, HirType::Bool) {
         let found = ctx.pretty_type(&cond.ty);
         ctx.err(SemanticError::ternary_cond_not_bool(&found, cond.span));

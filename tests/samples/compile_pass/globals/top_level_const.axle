@@ -8,7 +8,7 @@ const A : i32 = 40;
 const B : i32 = 2;
 const NEG : i32 = -7;
 const RATE : f64 = 3.5;
-const FLAG : boolean = true;
+const FLAG : bool = true;
 const TAG : string = "axle";
 const INFERRED = 100;
 

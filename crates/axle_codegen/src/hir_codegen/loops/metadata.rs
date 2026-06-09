@@ -89,7 +89,7 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
 
 /// Build a tag-only `!{ !"<name>" }` property node — no value
 /// operand. LLVM treats some hints (e.g. `llvm.loop.unroll.disable`)
-/// as boolean tags whose presence alone carries the meaning.
+/// as bool tags whose presence alone carries the meaning.
 fn tag_property<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     name: &str,

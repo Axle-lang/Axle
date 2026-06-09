@@ -99,7 +99,7 @@ fn main() : i32 {
     let a : i32 = r.nextI32();                   // uniform i32
     let b : i64 = r.nextI64();
     let f : f64 = r.nextF64();                   // [0.0, 1.0)
-    let p : boolean = r.nextBool();
+    let p : bool = r.nextBool();
 
     let dice : i32 = r.nextRangeI32(1, 7);       // [1, 7) — i.e. 1..6
     let big  : i64 = r.nextRangeI64(0, 1000000);
@@ -241,7 +241,7 @@ algorithm is wrong).
 ### Timeout pattern
 
 ```axle
-fn pollUntil(deadlineMs : i64) : boolean {
+fn pollUntil(deadlineMs : i64) : bool {
     while (System.now() < deadlineMs) {
         if (check()) { return true; }
         System.sleep(50);
@@ -251,7 +251,7 @@ fn pollUntil(deadlineMs : i64) : boolean {
 
 fn main() : i32 {
     let now : i64 = System.now();
-    let ok  : boolean = pollUntil(now + 5000);   // 5-second deadline
+    let ok  : bool = pollUntil(now + 5000);   // 5-second deadline
     if (ok) { return 0; }
     return 1;
 }

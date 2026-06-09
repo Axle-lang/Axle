@@ -57,7 +57,7 @@ if param.noalias                     { fn_value.add_attribute(idx, noalias_attr)
 
 ## Invariant — single source of truth
 
-If you find yourself writing `if param.ty.is_pointer() && …` inside codegen, **stop**. Move the rule to `axle_sema::hir_analyses::param_abi_attrs` and stamp the boolean. Otherwise the rule lives in two places and they will drift.
+If you find yourself writing `if param.ty.is_pointer() && …` inside codegen, **stop**. Move the rule to `axle_sema::hir_analyses::param_abi_attrs` and stamp the bool. Otherwise the rule lives in two places and they will drift.
 
 This is the same pattern as `SlotClass` (see [`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-class.md)): sema annotates the HIR, codegen reads.
 

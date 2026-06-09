@@ -26,14 +26,14 @@ use std::lang::IOException;
 // ─── Byte-level helpers (lexical path logic) ─────────────────
 
 /** True when byte `b` is a path separator (`/` or `\`). */
-fn __pathIsSep(b : i32) : boolean {
+fn __pathIsSep(b : i32) : bool {
     const SLASH : i32 = 47;       // '/'
     const BACKSLASH : i32 = 92;   // '\'
     return b == SLASH || b == BACKSLASH;
 }
 
 /** True when byte `b` is an ASCII letter (drive-prefix check). */
-fn __pathIsAlpha(b : i32) : boolean {
+fn __pathIsAlpha(b : i32) : bool {
     return (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
 }
 
@@ -109,7 +109,7 @@ fn __pathExtDot(name : string) : i64 {
 }
 
 /** True when the last `/`-joined segment of `joined` is `..`. */
-fn __pathLastSegIsDotDot(joined : string) : boolean {
+fn __pathLastSegIsDotDot(joined : string) : bool {
     if (joined.equals("..")) { return true; }
     return joined.endsWith("/..");
 }
@@ -131,7 +131,7 @@ fn __pathNormalize(s : string) : string {
     let i : i64 = rl;
     while (i <= l) {
         // Segment boundary: end of string or a separator byte.
-        let atEnd : boolean = i == l;
+        let atEnd : bool = i == l;
         if (atEnd || __pathIsSep(s.byteAt(i))) { i = i + 1; continue; }
         let segStart : i64 = i;
         while (i < l && !__pathIsSep(s.byteAt(i))) { i = i + 1; }
@@ -176,7 +176,7 @@ fn __pathStreamId(s : ptr) : i64 {
  * keep from the native implementation.
  * @param wantExe  true → executable path, false → working directory
  */
-fn __pathOsQuery(wantExe : boolean) : string {
+fn __pathOsQuery(wantExe : bool) : string {
     const PATH_BUF_CAP : i64 = 4096;
     let buf : i8[] = malloc<i8>(PATH_BUF_CAP);
     let n : i64 = 0;
@@ -320,7 +320,7 @@ class Path {
      * Whether this path starts from a root: a leading separator or
      * a drive prefix (`X:`).
      */
-    fn isAbsolute() : boolean {
+    fn isAbsolute() : bool {
         return __pathRootLen(this.repr) > 0;
     }
 
@@ -332,17 +332,17 @@ class Path {
     // ─── Predicates (silent-false; the I/O methods throw) ─────
 
     /** Whether anything (file or directory) exists at this path. */
-    fn exists() : boolean {
+    fn exists() : bool {
         return pathKind(this.repr) != 0;
     }
 
     /** Whether this path exists and is a regular file. */
-    fn isFile() : boolean {
+    fn isFile() : bool {
         return pathKind(this.repr) == 1;
     }
 
     /** Whether this path exists and is a directory. */
-    fn isDirectory() : boolean {
+    fn isDirectory() : bool {
         return pathKind(this.repr) == 2;
     }
 

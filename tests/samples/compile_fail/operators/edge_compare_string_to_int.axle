@@ -2,6 +2,6 @@
 // Relational `<` requires both operands to share an ordered numeric
 // type. Comparing a `string` to an `i32` is a type error — there is no
 // implicit string-to-number coercion.
-fn main() : boolean {
+fn main() : bool {
     return "a" < 5;
 }

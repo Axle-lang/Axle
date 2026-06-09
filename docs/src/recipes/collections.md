@@ -130,7 +130,7 @@ fn main() : i32 throws NoSuchElementException {
     scores.put("alice", 95);                    // overwrite
     if (scores.get("alice") != 95)       { return 4; }
 
-    let existed : boolean = scores.remove("bob");
+    let existed : bool = scores.remove("bob");
     if (!existed)                         { return 5; }
     if (scores.containsKey("bob"))        { return 6; }
 
@@ -206,7 +206,7 @@ use std::collections::HashMap;
 
 class Session { token : string, /* … */ }
 
-fn lookupSession(cache : HashMap<i64, Session>, id : i64) : boolean {
+fn lookupSession(cache : HashMap<i64, Session>, id : i64) : bool {
     return cache.containsKey(id);
 }
 ```
@@ -218,15 +218,15 @@ use std::collections::HashSet;
 
 fn main() : i32 {
     let seen : HashSet<string> = new HashSet<string>();
-    let added1 : boolean = seen.add("alpha");      // true — new entry
-    let added2 : boolean = seen.add("alpha");      // false — duplicate
-    let added3 : boolean = seen.add("beta");       // true
+    let added1 : bool = seen.add("alpha");      // true — new entry
+    let added2 : bool = seen.add("alpha");      // false — duplicate
+    let added3 : bool = seen.add("beta");       // true
 
     if (seen.size() != 2)               { return 1; }
     if (!seen.contains("alpha"))        { return 2; }
     if (seen.contains("gamma"))         { return 3; }
 
-    let removed : boolean = seen.remove("alpha");
+    let removed : bool = seen.remove("alpha");
     if (!removed)                        { return 4; }
     if (seen.size() != 1)               { return 5; }
 

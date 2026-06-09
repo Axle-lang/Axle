@@ -15,7 +15,7 @@
 
 fn main() : i32 {
     let runs1 : i32 = 0;
-    let go : boolean = false;
+    let go : bool = false;
     do {
         runs1 = runs1 + 1;
     } while (go);

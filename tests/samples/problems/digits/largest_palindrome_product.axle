@@ -10,7 +10,7 @@ fn reverse_digits(n : i32) : i32 {
     return r;
 }
 
-fn is_palindrome(n : i32) : boolean {
+fn is_palindrome(n : i32) : bool {
     return n == reverse_digits(n);
 }
 

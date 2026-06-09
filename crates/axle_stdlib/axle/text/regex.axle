@@ -44,14 +44,14 @@ class Pattern implements Closeable {
      * at both ends).
      * @param input  the string to test for a full-string match
      */
-    native fn matches(input : string) : boolean;
+    native fn matches(input : string) : bool;
 
     /**
      * `true` when the pattern matches anywhere within `input` (an
      * unanchored scan).
      * @param input  the string to scan for any match
      */
-    native fn find(input : string) : boolean;
+    native fn find(input : string) : bool;
 
     /**
      * `input` with every non-overlapping match replaced by
@@ -103,13 +103,13 @@ class Matcher {
      * was found. The `group*` / `start` / `end` accessors then read
      * that match; repeated calls walk every match left to right.
      */
-    native fn find() : boolean;
+    native fn find() : bool;
 
     /**
      * `true` when the pattern matches the whole input (anchored at both
      * ends), independent of the `find()` cursor.
      */
-    native fn matches() : boolean;
+    native fn matches() : bool;
 
     /**
      * The text of the current match (group 0). Valid only after a

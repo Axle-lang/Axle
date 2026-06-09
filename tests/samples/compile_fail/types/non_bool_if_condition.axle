@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0001
-// `if` requires a boolean condition; an integer is rejected.
+// `if` requires a bool condition; an integer is rejected.
 fn main() : void {
     let x : i32 = 5;
     if (x) {

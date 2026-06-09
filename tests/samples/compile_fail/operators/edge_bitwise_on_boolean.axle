@@ -1,9 +1,9 @@
 // EXPECT_ERROR: E0001
-// Bitwise operators require integer operands. A boolean is not an
+// Bitwise operators require integer operands. A bool is not an
 // integer, so `a & b` is rejected before codegen's `ops::bit` (which
 // assumes `into_int_value()`) can be reached.
 fn main() : void {
-    let a : boolean = true;
-    let b : boolean = false;
-    let r : boolean = a & b;
+    let a : bool = true;
+    let b : bool = false;
+    let r : bool = a & b;
 }

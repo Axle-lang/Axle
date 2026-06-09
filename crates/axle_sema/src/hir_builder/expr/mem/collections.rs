@@ -56,7 +56,7 @@ pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: S
 /// That routes through the existing literal-array path, which
 /// codegen lowers as an entry-block `alloca` — no `malloc`, no
 /// memset. The heap path stays the default for big / dynamic /
-/// non-primitive arrays so `boolean[2_000_000]` still survives
+/// non-primitive arrays so `bool[2_000_000]` still survives
 /// the 1 MiB Windows stack.
 pub(crate) fn array_repeat(
     ctx: &mut LowerCtx,
@@ -285,7 +285,7 @@ mod tests {
         );
     }
 
-    /// Regression guard: `boolean[2_000_000]` would blow the
+    /// Regression guard: `bool[2_000_000]` would blow the
     /// Windows 1 MiB stack on entry. Must stay heap-backed.
     #[test]
     fn array_repeat_with_huge_count_stays_heap_owned() {

@@ -105,12 +105,12 @@ Static methods live inside a class but take no implicit `self` :
 
 ```axle
 class StringUtil {
-    static fn isAscii(s : string) : boolean {
+    static fn isAscii(s : string) : bool {
         return s.byteLength() == s.length();
     }
 }
 
-let ok : boolean = StringUtil.isAscii("hello");
+let ok : bool = StringUtil.isAscii("hello");
 ```
 
 Useful for free helpers that conceptually belong to a class. The

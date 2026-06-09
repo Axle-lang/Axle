@@ -28,7 +28,7 @@ impl SemanticError {
 
     def_error!(
         logic_non_bool(side: &str, found: &str) = E0001,
-        "Logical operator expects a boolean on the {side}, got {found}"
+        "Logical operator expects a bool on the {side}, got {found}"
     );
 
     def_error!(

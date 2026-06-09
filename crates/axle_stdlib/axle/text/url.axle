@@ -32,7 +32,7 @@ use std::lang::ParseException;
  *
  * @param byte    candidate byte (ASCII code point) to classify
  */
-fn __isUnreserved(byte : i32) : boolean {
+fn __isUnreserved(byte : i32) : bool {
     const MINUS_CHAR  : i32 = 45;   // '-'
     const UNDER_CHAR  : i32 = 95;   // '_'
     const DOT_CHAR    : i32 = 46;   // '.'
@@ -46,7 +46,7 @@ fn __isUnreserved(byte : i32) : boolean {
  *
  * @param byte    candidate byte (ASCII code point) to classify
  */
-fn __isSchemeByte(byte : i32) : boolean {
+fn __isSchemeByte(byte : i32) : bool {
     const PLUS_CHAR  : i32 = 43;   // '+'
     const MINUS_CHAR : i32 = 45;   // '-'
     const DOT_CHAR   : i32 = 46;   // '.'
@@ -84,7 +84,7 @@ fn __substr(s : string, start : i64, end : i64) : string {
  * @param s             text whose raw bytes are percent-encoded
  * @param plusForSpace  encode a space as `+` instead of `%20`
  */
-fn __pctEncode(s : string, plusForSpace : boolean) : string {
+fn __pctEncode(s : string, plusForSpace : bool) : string {
     const PERCENT_CHAR : i32 = 37;   // '%'
     const PLUS_CHAR    : i32 = 43;   // '+'
     const SPACE_CHAR   : i32 = 32;   // ' '
@@ -125,7 +125,7 @@ fn __pctEncode(s : string, plusForSpace : boolean) : string {
  * @param s            percent-encoded text to decode
  * @param plusIsSpace  decode `+` back to a space
  */
-fn __pctDecode(s : string, plusIsSpace : boolean) : string throws ParseException {
+fn __pctDecode(s : string, plusIsSpace : bool) : string throws ParseException {
     const PERCENT_CHAR : i32 = 37;   // '%'
     const PLUS_CHAR    : i32 = 43;   // '+'
     const SPACE_CHAR   : i32 = 32;   // ' '
@@ -248,7 +248,7 @@ fn __afterScheme(url : string, srcLen : i64) : i64 {
  * @param srcLen   byte length of `url`
  * @param from     byte offset at which to test for `//`
  */
-fn __hasAuthority(url : string, srcLen : i64, from : i64) : boolean {
+fn __hasAuthority(url : string, srcLen : i64, from : i64) : bool {
     const SLASH_CHAR : i32 = 47;   // '/'
 
     if (from + 1 >= srcLen) { return false; }
@@ -290,7 +290,7 @@ fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
     if (end <= start) { return -1; }
 
     let digitsStart : i64 = start;
-    let negative : boolean = false;
+    let negative : bool = false;
     let first : i32 = s.byteAt(start) & 0xFF;
     if (first == MINUS_CHAR || first == PLUS_CHAR) {
         negative = first == MINUS_CHAR;

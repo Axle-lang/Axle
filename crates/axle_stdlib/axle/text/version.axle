@@ -34,7 +34,7 @@ use std::lang::ParseException;
  *
  * @param byte   ASCII byte value to classify
  */
-fn __isAlnumDash(byte : i32) : boolean {
+fn __isAlnumDash(byte : i32) : bool {
     const DASH_CHAR : i32 = 45;   // '-'
     return isAlphanumeric(byte) || byte == DASH_CHAR;
 }
@@ -47,7 +47,7 @@ fn __isAlnumDash(byte : i32) : boolean {
  * @param start   inclusive byte offset where the range begins
  * @param end     exclusive byte offset where the range ends
  */
-fn __rangeAllDigits(s : string, start : i64, end : i64) : boolean {
+fn __rangeAllDigits(s : string, start : i64, end : i64) : bool {
     const BYTE_MASK : i32 = 0xFF;   // low 8 bits of a `byteAt` result
     for (pos of start..end) {
         if (!isDigit(s.byteAt(pos) & BYTE_MASK)) { return false; }
@@ -128,7 +128,7 @@ fn __parseNumericId(s : string, start : i64, end : i64) : i64 {
  * @param end            exclusive byte offset where the list ends
  * @param isPrerelease   true to apply the prerelease no-leading-zero rule
  */
-fn __validateIds(s : string, start : i64, end : i64, isPrerelease : boolean) : boolean {
+fn __validateIds(s : string, start : i64, end : i64, isPrerelease : bool) : bool {
     const DOT_CHAR  : i32 = 46;   // '.'
     const ZERO_CHAR : i32 = 48;   // '0'
     const BYTE_MASK : i32 = 0xFF; // low 8 bits of a `byteAt` result
@@ -139,7 +139,7 @@ fn __validateIds(s : string, start : i64, end : i64, isPrerelease : boolean) : b
         if (pos == end || (s.byteAt(pos) & BYTE_MASK) == DOT_CHAR) {   // segment boundary
             if (pos <= segStart) { return false; }                     // empty identifier
 
-            let allDigits : boolean = true;
+            let allDigits : bool = true;
             for (scan of segStart..pos) {
                 let byte : i32 = s.byteAt(scan) & BYTE_MASK;
                 if (!__isAlnumDash(byte)) { return false; }
@@ -162,7 +162,7 @@ fn __validateIds(s : string, start : i64, end : i64, isPrerelease : boolean) : b
  * @param s        candidate SemVer string to validate
  * @param srcLen   byte length of `s`
  */
-fn __semverValid(s : string, srcLen : i64) : boolean {
+fn __semverValid(s : string, srcLen : i64) : bool {
     const PLUS_CHAR : i32 = 43;   // '+'
     const DASH_CHAR : i32 = 45;   // '-'
     const DOT_CHAR  : i32 = 46;   // '.'
@@ -263,8 +263,8 @@ fn __substr(s : string, start : i64, end : i64) : string {
  */
 fn __cmpPreId(a : string, aStart : i64, aEnd : i64,
               b : string, bStart : i64, bEnd : i64) : i32 {
-    let aNum : boolean = __rangeAllDigits(a, aStart, aEnd);
-    let bNum : boolean = __rangeAllDigits(b, bStart, bEnd);
+    let aNum : bool = __rangeAllDigits(a, aStart, aEnd);
+    let bNum : bool = __rangeAllDigits(b, bStart, bEnd);
     if (aNum && bNum) {
         // Canonical numeric ids carry no leading zero, so the longer
         // digit run is the larger number; equal lengths fall back to a
@@ -302,8 +302,8 @@ fn __cmpPreRanges(a : string, aStart : i64, aEnd : i64,
     // Walks both id lists in lockstep until one ends — unbounded step,
     // so this stays a `while`.
     while (true) {
-        let aHas : boolean = ai < aEnd;
-        let bHas : boolean = bi < bEnd;
+        let aHas : bool = ai < aEnd;
+        let bHas : bool = bi < bEnd;
         if (!aHas && !bHas) { return 0; }
         if (aHas && !bHas) { return 1; }
         if (!aHas && bHas) { return -1; }
@@ -395,7 +395,7 @@ fn versionBuild(v : string) : string throws ParseException {
  *
  * @param v   candidate string to test for SemVer well-formedness
  */
-fn versionIsValid(v : string) : boolean {
+fn versionIsValid(v : string) : bool {
     return __semverValid(v, strByteLen(v));
 }
 
@@ -431,8 +431,8 @@ fn versionCompare(a : string, b : string) : i32 throws ParseException {
     let dashA : i64 = findByte(a, 0, headEndA, DASH_CHAR);
     let dashB : i64 = findByte(b, 0, headEndB, DASH_CHAR);
 
-    let aEmpty : boolean = (dashA < 0) || (dashA + 1 >= headEndA);
-    let bEmpty : boolean = (dashB < 0) || (dashB + 1 >= headEndB);
+    let aEmpty : bool = (dashA < 0) || (dashA + 1 >= headEndA);
+    let bEmpty : bool = (dashB < 0) || (dashB + 1 >= headEndB);
     if (aEmpty && bEmpty) { return 0; }
     if (aEmpty) { return 1; }      // release > prerelease
     if (bEmpty) { return -1; }

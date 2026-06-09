@@ -13,7 +13,7 @@
 //! |----------------------------------|------------------------------------------------|
 //! | `string`                         | `__axle_stdlib_hashing_hashStringSeeded(s, S)` |
 //! | `i64`                            | inline SplitMix64 with process seed            |
-//! | `i32` / `i16` / `i8` / `boolean` | zext to i64 → inline SplitMix64                |
+//! | `i32` / `i16` / `i8` / `bool` | zext to i64 → inline SplitMix64                |
 //! | `User(_)` (class handle)         | ptrtoint to i64 → inline SplitMix64            |
 //!
 //! Integer keys inline a SplitMix64 mix (xor + two multiplies +

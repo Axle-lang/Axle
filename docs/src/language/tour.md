@@ -24,7 +24,7 @@ class Counter {
 }
 
 interface Iterator<T> {              // interface — `interface` is the
-    hasNext() : boolean;             // shape contract ; classes opt in
+    hasNext() : bool;             // shape contract ; classes opt in
     next() : T;                      // via `implements`
 }
 ```
@@ -39,7 +39,7 @@ then methods.
 ```text
 i8 / i16 / i32 / i64            signed integers (wrap on overflow)
 f32 / f64                       IEEE-754 floats
-boolean                         true / false
+bool                         true / false
 char                            a single UTF-32 code point
 string                          immutable, UTF-8, refcounted
 void                            statement-position only — never a value

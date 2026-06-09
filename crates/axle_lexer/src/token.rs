@@ -172,7 +172,7 @@ pub enum Token {
     TypeF32,
     #[token("f64")]
     TypeF64,
-    #[token("boolean")]
+    #[token("bool")]
     TypeBoolean,
     #[token("char")]
     TypeChar,
@@ -336,7 +336,7 @@ pub mod primitive_ty {
     pub const I64: &str = "i64";
     pub const F32: &str = "f32";
     pub const F64: &str = "f64";
-    pub const BOOLEAN: &str = "boolean";
+    pub const BOOLEAN: &str = "bool";
     pub const CHAR: &str = "char";
     pub const STRING: &str = "string";
 }

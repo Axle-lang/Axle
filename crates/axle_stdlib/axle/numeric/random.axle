@@ -24,8 +24,8 @@ native fn nextI64() : i64;
 /** Next uniform `f64` in `[0.0, 1.0)`. */
 native fn nextF64() : f64;          // [0.0, 1.0)
 
-/** Next `boolean`, true or false with equal probability. */
-native fn nextBool() : boolean;
+/** Next `bool`, true or false with equal probability. */
+native fn nextBool() : bool;
 
 /**
  * Next uniform `i32` in the half-open range `[min, max)`. Returns `min`
@@ -64,8 +64,8 @@ class Random {
     fn nextI64() : i64 { return nextI64(); }
     /** Next uniform `f64` in `[0.0, 1.0)` — see `nextF64`. */
     fn nextF64() : f64 { return nextF64(); }
-    /** Next `boolean`, 50/50 — see `nextBool`. */
-    fn nextBool() : boolean { return nextBool(); }
+    /** Next `bool`, 50/50 — see `nextBool`. */
+    fn nextBool() : bool { return nextBool(); }
     /**
      * Next uniform `i32` in `[min, max)` — see `nextRangeI32`.
      * @param min  inclusive lower bound

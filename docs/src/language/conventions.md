@@ -279,7 +279,7 @@ class User {
     }
 
     // 3. Query methods (no side effects)
-    fn isAdmin() : boolean {
+    fn isAdmin() : bool {
         return this.role == Role.ADMIN;
     }
 

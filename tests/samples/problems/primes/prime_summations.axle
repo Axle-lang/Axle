@@ -2,7 +2,7 @@
 // First value that can be written as a sum of primes in over five
 // thousand different ways.
 
-fn is_prime(n : i32) : boolean {
+fn is_prime(n : i32) : bool {
     if (n < 2) {
         return false;
     }

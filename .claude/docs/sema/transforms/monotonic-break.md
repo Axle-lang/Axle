@@ -9,7 +9,7 @@ Typical code:
 ```axle
 fn mandelbrot(c : Complex, maxIter : i32) : i32 {
     let z : Complex = new Complex(0, 0);
-    let converged : boolean = false;
+    let converged : bool = false;
     let iter : i32 = 0;
 
     for (i of 0..maxIter) {

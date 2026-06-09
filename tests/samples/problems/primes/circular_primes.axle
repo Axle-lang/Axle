@@ -2,7 +2,7 @@
 // Count circular primes below one million. A circular prime is one
 // for which every rotation of its digits is also prime.
 
-fn is_prime(n : i32) : boolean {
+fn is_prime(n : i32) : bool {
     if (n < 2) {
         return false;
     }
@@ -44,7 +44,7 @@ fn rotate(n : i32, digits : i32) : i32 {
     return n / 10 + last * pow10(digits - 1);
 }
 
-fn is_circular(n : i32) : boolean {
+fn is_circular(n : i32) : bool {
     let digits : i32 = digit_count(n);
     let r : i32 = n;
     for (i of 0..digits) {

@@ -165,37 +165,37 @@
           "description": "Trace LSP communication between VS Code and axle-lsp. Output goes to the 'Axle Language Server' channel."
         },
         "axle.inlayHints.enable": {
-          "type": "boolean",
+          "type": "bool",
           "default": true,
           "description": "Show inlay hints (inferred types, parameter names) emitted by axle-lsp."
         },
         "axle.inlayHints.typeAnnotations": {
-          "type": "boolean",
+          "type": "bool",
           "default": true,
           "description": "Sub-filter: show inferred-type hints next to `let` bindings without an explicit type."
         },
         "axle.inlayHints.parameterNames": {
-          "type": "boolean",
+          "type": "bool",
           "default": true,
           "description": "Sub-filter: show parameter-name hints at call sites."
         },
         "axle.semanticHighlighting.enable": {
-          "type": "boolean",
+          "type": "bool",
           "default": true,
           "description": "Use the language server's precise semantic tokens (recommended). Disable to fall back to the TextMate grammar only."
         },
         "axle.completion.snippets": {
-          "type": "boolean",
+          "type": "bool",
           "default": true,
           "description": "Include snippet items (fn / class / for / match / …) in completion proposals."
         },
         "axle.tasks.enable": {
-          "type": "boolean",
+          "type": "bool",
           "default": true,
           "description": "Register `axle build` / `axle run` / `axle check` / `axle bench` as task providers."
         },
         "axle.statusBar.enable": {
-          "type": "boolean",
+          "type": "bool",
           "default": true,
           "description": "Show an Axle status-bar item with the language-server state. Click to open the log."
         }

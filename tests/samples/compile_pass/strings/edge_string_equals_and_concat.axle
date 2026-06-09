@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // String edge cases that don't depend on interpolation (which is beyond
-// MVP scope): `.equals(...)` returning boolean for both an equal and an
+// MVP scope): `.equals(...)` returning bool for both an equal and an
 // unequal pair, a multi-`+` concatenation chain, and concatenation of a
 // string with an i32. Results are compared with `.equals(...)`.
 

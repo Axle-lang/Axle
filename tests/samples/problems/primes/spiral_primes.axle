@@ -2,7 +2,7 @@
 // Side length of the square spiral for which the ratio of primes along
 // both diagonals first drops below 10%.
 
-fn is_prime(n : i32) : boolean {
+fn is_prime(n : i32) : bool {
     if (n < 2) {
         return false;
     }

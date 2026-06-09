@@ -52,7 +52,7 @@ for (i of 0..n) {
 }
 ```
 
-Loops whose body guard is a monotonic-flip boolean (one that goes
+Loops whose body guard is a monotonic-flip bool (one that goes
 `false → true` and never back) are rewritten so the post-flip
 iterations exit at the top instead of running the body's phi
 shuffles :
@@ -110,7 +110,7 @@ subsequent passes work on the simplest equivalent shape :
 | `x ^ x` / `x - x` | `0` | both operands must be the same pure leaf |
 | `x & x` / `x \| x` | `x` | idempotents — both operands pure leaves |
 | `x == x` / `x != x` | `true` / `false` | self-compare, pure leaves |
-| `!!b` / `!(!b)` | `b` | boolean double-negation |
+| `!!b` / `!(!b)` | `b` | bool double-negation |
 | `x * 2^n` | `x << n` | strength reduction, signed widths |
 | `x / 2^n`, `x % 2^n` | `x >> n` / `x & (2^n - 1)` | strength reduction, unsigned-safe cases |
 | `<literal> <op> <literal>` | the folded value | with overflow checked against the promoted target type |

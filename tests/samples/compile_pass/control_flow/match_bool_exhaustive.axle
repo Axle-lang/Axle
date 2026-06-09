@@ -5,7 +5,7 @@
 // `HirType::Bool` works end-to-end.
 
 fn main() : i32 {
-    let flag : boolean = true;
+    let flag : bool = true;
     return match flag {
         true => 42,
         false => 0,

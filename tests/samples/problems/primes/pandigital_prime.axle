@@ -2,7 +2,7 @@
 // Largest n-digit prime that is 1-to-n pandigital. The answer is a
 // 7-digit number (8- and 9-digit pandigitals are all divisible by 3).
 
-fn is_prime(n : i32) : boolean {
+fn is_prime(n : i32) : bool {
     if (n < 2) {
         return false;
     }
@@ -20,7 +20,7 @@ fn is_prime(n : i32) : boolean {
 }
 
 // True iff `n` uses each of the digits 1..7 exactly once.
-fn is_pandigital_1to7(n : i32) : boolean {
+fn is_pandigital_1to7(n : i32) : bool {
     let seen : i32[8] = i32[8];
     let count : i32 = 0;
     while (n > 0) {

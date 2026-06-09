@@ -9,7 +9,7 @@ use std::numeric::random::nextI64;
 fn main() : i32 {
     // nextBool is deterministic under a fixed seed.
     seed(7)
-    let b1 : boolean = nextBool()
+    let b1 : bool = nextBool()
     seed(7)
     if (nextBool() != b1)        { return 1; }
 
@@ -37,7 +37,7 @@ fn main() : i32 {
 
     // Facade nextBool determinism.
     Random.seed(2)
-    let fb : boolean = Random.nextBool()
+    let fb : bool = Random.nextBool()
     Random.seed(2)
     if (Random.nextBool() != fb) { return 9; }
 

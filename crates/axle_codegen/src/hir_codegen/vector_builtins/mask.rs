@@ -3,7 +3,7 @@
 //! probing and similar bit-scan patterns.
 //!
 //! Portable lowering: `icmp slt v, 0` produces `<lanes x i1>`
-//! (lane bit set ⇔ original MSB set); a bitcast packs the boolean
+//! (lane bit set ⇔ original MSB set); a bitcast packs the bool
 //! vector into an `i<lanes>`; a final `zext` widens to `i32`. LLVM
 //! folds the sequence to the host's native instruction
 //! (x86 `pmovmskb` for `i8x16`, NEON `vqmovn` shapes, etc.) during

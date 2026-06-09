@@ -4,7 +4,7 @@
 //! loop — produces this shape:
 //!
 //! ```text
-//! let escaped : boolean = false;
+//! let escaped : bool = false;
 //! for (iter of 0..N) {
 //!     if (!escaped) {
 //!         …

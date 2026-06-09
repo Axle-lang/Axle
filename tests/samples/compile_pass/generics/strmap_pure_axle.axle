@@ -22,7 +22,7 @@ class StrMap {
     }
 
     fn size() : i32         { return this.len; }
-    fn isEmpty() : boolean  { return this.len == 0; }
+    fn isEmpty() : bool  { return this.len == 0; }
 
     fn rehashInto(new_cap : i32) : void {
         let old_cap : i32 = this.cap;
@@ -96,7 +96,7 @@ class StrMap {
         return 0 - 1;
     }
 
-    fn containsKey(key : string) : boolean {
+    fn containsKey(key : string) : bool {
         let h : i64 = fnv1aBytes(key);
         let mask : i32 = this.cap - 1;
         let i : i32 = (h as i32) & mask;
@@ -113,7 +113,7 @@ class StrMap {
         return false;
     }
 
-    fn removeKey(key : string) : boolean {
+    fn removeKey(key : string) : bool {
         let h : i64 = fnv1aBytes(key);
         let mask : i32 = this.cap - 1;
         let i : i32 = (h as i32) & mask;

@@ -43,7 +43,7 @@ native fn uuidV4Hex() : string;         // 32-char form, no dashes
  *
  * @param s   candidate UUID string to validate
  */
-fn uuidIsValid(s : string) : boolean {
+fn uuidIsValid(s : string) : bool {
     const DASH_CHAR : i32 = 45;   // '-'
 
     let srcLen : i64 = strByteLen(s);

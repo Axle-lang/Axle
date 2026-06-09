@@ -290,7 +290,7 @@ fn ty_name(ty: &axle_hir::HirType) -> &'static str {
         axle_hir::HirType::I64 => "i64",
         axle_hir::HirType::F32 => "f32",
         axle_hir::HirType::F64 => "f64",
-        axle_hir::HirType::Bool => "boolean",
+        axle_hir::HirType::Bool => "bool",
         axle_hir::HirType::Char => "char",
         axle_hir::HirType::String => "string",
         _ => "value",
@@ -349,7 +349,7 @@ fn eval_const_expr(
         },
         axle_ast::ExpressionKind::BoolLiteral(b) => match declared {
             None | Some(T::Bool) => (T::Bool, CV::Bool(*b)),
-            Some(t) => mismatch(ctx, name, t, "boolean", span, CV::Bool(*b)),
+            Some(t) => mismatch(ctx, name, t, "bool", span, CV::Bool(*b)),
         },
         axle_ast::ExpressionKind::CharLiteral(c) => match declared {
             None | Some(T::Char) => (T::Char, CV::Char(*c)),

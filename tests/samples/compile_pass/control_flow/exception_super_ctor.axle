@@ -16,7 +16,7 @@ exception ConfigError extends AppError {
         super(message);
         this.line = line;
     }
-    fn isFatal() : boolean { return this.line > 100; }
+    fn isFatal() : bool { return this.line > 100; }
 }
 
 fn main() : i32 {

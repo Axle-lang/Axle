@@ -31,7 +31,7 @@ pub(crate) fn concat_two(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: S
 }
 
 /// Coerce `expr` to `HirType::String`. No-op when it already is; for
-/// numeric / boolean types, wraps the expression in a `HirCall`
+/// numeric / bool types, wraps the expression in a `HirCall`
 /// targeting the matching `*ToString` stdlib free function (which is
 /// synthesised on first use). Non-coercible operands emit an error
 /// and pass through as `HirType::Error` so subsequent passes don't

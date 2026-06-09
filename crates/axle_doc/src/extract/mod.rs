@@ -260,7 +260,7 @@ mod tests {
         // first declaration: the block is still the module header, not
         // the interface's doc.
         let src = "/** The framework header. */\n\
-                   interface It { hasNext() : boolean; }";
+                   interface It { hasNext() : bool; }";
         let module = extract_module("std/test", src).expect("extract");
         assert!(module.doc.iter().any(|l| l.contains("framework header")));
         assert_eq!(module.interfaces.len(), 1);

@@ -23,7 +23,7 @@ fn digit_key(n : i32) : i32 {
 }
 
 fn main() : void {
-    let composite : boolean[10000] = boolean[10000];
+    let composite : bool[10000] = bool[10000];
     let i : i32 = 2;
     while (i * i < 10000) {
         if (!composite[i]) {

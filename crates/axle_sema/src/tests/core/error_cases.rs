@@ -183,14 +183,14 @@ fn test_if_condition_int() {
 
 #[test]
 fn test_while_condition_bool_ok() {
-    // While loops with boolean conditions
+    // While loops with bool conditions
     assert!(analyze_code("fn main() : void { while (true) { break; } }").is_ok());
 }
 
 #[test]
 fn test_for_condition_non_bool() {
     let result = analyze_code("fn main() : void { for i in 0..10 { break; } }");
-    assert!(result.is_ok()); // Changed: for..in loops don't have explicit boolean conditions
+    assert!(result.is_ok()); // Changed: for..in loops don't have explicit bool conditions
 }
 
 #[test]

@@ -141,7 +141,7 @@ The HIR-level passes that run by default:
 
 | Pass | Role |
 |---|---|
-| `const_fold` | Compile-time arithmetic + boolean folding |
+| `const_fold` | Compile-time arithmetic + bool folding |
 | `peephole` | Local rewrites in `transforms/peephole.rs` (≈12 pattern families: `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`, …) |
 | `strength_reduce` | `Mul` / `Div` / `Mod` by a power-of-two → shift / mask |
 | `self_tail_call` | Self-tail-recursion → `while(true)` loop (TRE) |

@@ -334,7 +334,7 @@ mod tests {
         use crate::Parser;
         use axle_ast::StatementKind;
         use axle_lexer::tokenize;
-        let source = "let flag : atomic<boolean> = true;";
+        let source = "let flag : atomic<bool> = true;";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -354,7 +354,7 @@ mod tests {
         let source = "
             let a : atomic<i32> = 1;
             let b : atomic<i64> = 100;
-            let c : atomic<boolean> = false;
+            let c : atomic<bool> = false;
         ";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);

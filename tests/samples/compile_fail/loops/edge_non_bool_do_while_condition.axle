@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0001
-// A `do-while` condition must be boolean, just like `if` / `while`.
+// A `do-while` condition must be bool, just like `if` / `while`.
 // An integer is not implicitly truthy, so `while (n)` at the bottom
 // of the loop is rejected.
 fn main() : void {

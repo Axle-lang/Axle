@@ -62,20 +62,20 @@ class Thread {
     native fn getName() : string;
 
     /** `true` while the thread has started and not yet terminated. */
-    native fn isAlive() : boolean;
+    native fn isAlive() : bool;
 
     /** The thread's runtime-assigned numeric identifier. */
     native fn getId() : i64;
 
     /** `true` if the thread is a daemon (does not keep the process alive). */
-    native fn isDaemon() : boolean;
+    native fn isDaemon() : bool;
 
     /**
      * Mark the thread as a daemon or non-daemon. Daemon threads do
      * not keep the process alive once all non-daemon threads exit.
      * @param daemon  `true` to make it a daemon, `false` to keep it user-level.
      */
-    native fn setDaemon(daemon : boolean) : void;
+    native fn setDaemon(daemon : bool) : void;
 }
 
 // ─── Locks & conditions ───────────────────────────────────────
@@ -94,13 +94,13 @@ class ReentrantLock {
      * Try to acquire the lock without blocking.
      * @return `true` if the lock was acquired, `false` if held elsewhere.
      */
-    native fn tryLock() : boolean;
+    native fn tryLock() : bool;
 
     /** Release one acquisition; must be balanced with `lock` / `tryLock`. */
     native fn unlock() : void;
 
     /** `true` if the lock is currently held by any thread. */
-    native fn isLocked() : boolean;
+    native fn isLocked() : bool;
 }
 
 /**
@@ -153,7 +153,7 @@ interface Channel extends Closeable {
      * @return `true` if the value was accepted, `false` if the channel
      *         is full or closed.
      */
-    trySend(value : i32) : boolean;
+    trySend(value : i32) : bool;
 
     /**
      * Non-blocking dequeue; returns immediately whether or not a value
@@ -189,7 +189,7 @@ class UnboundedChannel implements Channel {
      * @param value  the `i32` payload to enqueue.
      * @return `true` unless the channel is closed.
      */
-    native fn trySend(value : i32) : boolean;
+    native fn trySend(value : i32) : bool;
 
     /** Non-blocking dequeue; returns immediately whether or not a value is ready. */
     native fn tryReceive() : i32;
@@ -231,7 +231,7 @@ class BoundedChannel implements Channel {
      * @param value  the `i32` payload to enqueue.
      * @return `true` if buffered, `false` if the queue is full or closed.
      */
-    native fn trySend(value : i32) : boolean;
+    native fn trySend(value : i32) : bool;
 
     /** Non-blocking dequeue; returns immediately whether or not a value is ready. */
     native fn tryReceive() : i32;
@@ -294,7 +294,7 @@ class ThreadPoolExecutor implements Executor {
      * pool may still finish later, just not synchronously).
      * @param millis  maximum time to wait for drain, in milliseconds.
      */
-    native fn waitForTerminationWithTimeout(millis : i64) : boolean throws InterruptedException;
+    native fn waitForTerminationWithTimeout(millis : i64) : bool throws InterruptedException;
 }
 
 // ─── Atomics ──────────────────────────────────────────────────
@@ -392,18 +392,18 @@ class AtomicBoolean {
     handle : i64,
 
     /** @param initial  starting value of the flag. */
-    constructor(initial : boolean) {
+    constructor(initial : bool) {
         this.handle = 0;
     }
 
     /** Atomically read the current value. */
-    native fn get() : boolean;
+    native fn get() : bool;
 
     /**
      * Atomically store `newValue`.
-     * @param newValue  the boolean flag value to publish to all threads.
+     * @param newValue  the bool flag value to publish to all threads.
      */
-    native fn set(newValue : boolean) : void;
+    native fn set(newValue : bool) : void;
 
     /**
      * Atomically set the value to `update` only if it currently equals
@@ -413,7 +413,7 @@ class AtomicBoolean {
      * @return `true` if the swap happened, `false` if the witnessed value
      *         differed from `expected`.
      */
-    native fn compareAndSet(expected : boolean, update : boolean) : boolean;
+    native fn compareAndSet(expected : bool, update : bool) : bool;
 }
 
 // ─── Synchronization aids ─────────────────────────────────────
@@ -448,7 +448,7 @@ class CountDownLatch {
      * @return `true` if the count reached zero, `false` if it timed out.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    native fn waitForWithTimeout(millis : i64) : boolean throws InterruptedException;
+    native fn waitForWithTimeout(millis : i64) : bool throws InterruptedException;
 
     /** The current remaining count. */
     native fn getCount() : i32;
@@ -479,13 +479,13 @@ class ReadWriteLock {
      * Try to acquire a shared read lock without blocking.
      * @return `true` if acquired, `false` if a writer holds the lock.
      */
-    native fn tryReadLock() : boolean;
+    native fn tryReadLock() : bool;
 
     /**
      * Try to acquire the exclusive write lock without blocking.
      * @return `true` if acquired, `false` if any reader or writer holds it.
      */
-    native fn tryWriteLock() : boolean;
+    native fn tryWriteLock() : bool;
 }
 
 /**
@@ -510,7 +510,7 @@ class Semaphore {
      * Try to take one permit without blocking.
      * @return `true` if a permit was taken, `false` if none were available.
      */
-    native fn tryAcquire() : boolean;
+    native fn tryAcquire() : bool;
 
     /** Return one permit to the pool, potentially unblocking a waiter. */
     native fn release() : void;

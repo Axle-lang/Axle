@@ -98,7 +98,7 @@ native fn getProperty(key : string) : string;
  * True iff `key` has been set via `setProperty` in this process.
  * @param key  property name to test in the in-process property map.
  */
-native fn hasProperty(key : string) : boolean;
+native fn hasProperty(key : string) : bool;
 
 /**
  * Set an in-process property (not inherited by child processes).
@@ -165,7 +165,7 @@ class System {
      * True iff `key` has been set via `setProperty` in this process.
      * @param key  property name to test in the in-process property map.
      */
-    fn hasProperty(key : string) : boolean { return hasProperty(key); }
+    fn hasProperty(key : string) : bool { return hasProperty(key); }
 
     /**
      * Set an in-process property (not inherited by child processes).

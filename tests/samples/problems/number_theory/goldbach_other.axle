@@ -2,7 +2,7 @@
 // Smallest odd composite that cannot be written as the sum of a prime
 // and twice a perfect square.
 
-fn is_prime(n : i32) : boolean {
+fn is_prime(n : i32) : bool {
     if (n < 2) {
         return false;
     }
@@ -23,7 +23,7 @@ fn main() : void {
     let n : i32 = 9;
     while (true) {
         if (!is_prime(n)) {
-            let found : boolean = false;
+            let found : bool = false;
             let k : i32 = 1;
             while (2 * k * k < n) {
                 if (is_prime(n - 2 * k * k)) {

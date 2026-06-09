@@ -7,7 +7,7 @@
 | `constructor(host, port)` | `(string, i32)` | — |
 | `connect` | `() : void` | `IOException` |
 | `getInputStream` / `getOutputStream` | `() : i32` | `IOException` |
-| `isConnected` | `() : boolean` | — |
+| `isConnected` | `() : bool` | — |
 | `getInetAddress` | `() : string` | — |
 | `getPort` | `() : i32` | — |
 | `close` | `() : void` | `IOException` |
@@ -47,7 +47,7 @@
 | `statusCode` | `() : i32` |
 | `body` | `() : string` |
 | `header(name)` | `(string) : string` |
-| `isSuccess` | `() : boolean` |
+| `isSuccess` | `() : bool` |
 
 ## `class InetAddress`
 
@@ -56,7 +56,7 @@
 | `getByName(host)` | `(string) : InetAddress` | handle 0 on failure |
 | `getLocalHost()` | `() : InetAddress` | handle 0 on failure |
 | `getHostName` / `getHostAddress` | `() : string` | |
-| `isReachable(timeoutMillis)` | `(i32) : boolean` | TCP probe of port 7/80/443 |
+| `isReachable(timeoutMillis)` | `(i32) : bool` | TCP probe of port 7/80/443 |
 
 > ❌ Missing: `enum HttpMethod` (gated on enums-with-data).
 
@@ -65,6 +65,6 @@
 | fn | sig | throws |
 |---|---|---|
 | `dnsResolve(host)` | `(string) : string` | `IOException` |
-| `dnsResolveAny(host)` | `(string) : boolean` | — |
-| `isReachable(host, port, timeoutMs)` | `(string, i32, i32) : boolean` | — |
-| `isIpv4Literal(s)` / `isIpv6Literal(s)` / `isLoopback(host)` | `(string) : boolean` | — |
+| `dnsResolveAny(host)` | `(string) : bool` | — |
+| `isReachable(host, port, timeoutMs)` | `(string, i32, i32) : bool` | — |
+| `isIpv4Literal(s)` / `isIpv6Literal(s)` / `isLoopback(host)` | `(string) : bool` | — |

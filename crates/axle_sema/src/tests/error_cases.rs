@@ -113,7 +113,7 @@ fn test_error_missing_return_statement() {
 
 #[test]
 fn test_error_logical_and_with_non_bool() {
-    // Logical AND requires boolean operands
+    // Logical AND requires bool operands
     let result = analyze_code(
         "fn main() : void { \
                let x : auto = 5 && 10; \
@@ -124,7 +124,7 @@ fn test_error_logical_and_with_non_bool() {
 
 #[test]
 fn test_error_logical_or_with_non_bool() {
-    // Logical OR requires boolean operands
+    // Logical OR requires bool operands
     let result = analyze_code(
         "fn main() : void { \
                let x : auto = \"hello\" || \"world\"; \
@@ -135,7 +135,7 @@ fn test_error_logical_or_with_non_bool() {
 
 #[test]
 fn test_error_if_condition_non_bool() {
-    // If condition must be boolean
+    // If condition must be bool
     let result = analyze_code(
         "fn main() : void { \
                if (42) { Console.println(\"oops\"); } \
@@ -146,7 +146,7 @@ fn test_error_if_condition_non_bool() {
 
 #[test]
 fn test_error_while_condition_non_bool() {
-    // While condition must be boolean
+    // While condition must be bool
     let result = analyze_code(
         "fn main() : void { \
                while (\"never\") { Console.println(\"loop\"); } \

@@ -7,7 +7,7 @@
 fn main() : i32 {
     Console.println(true);
     Console.println(false);
-    let flag : boolean = true;
+    let flag : bool = true;
     Console.println(flag);
     return 0;
 }

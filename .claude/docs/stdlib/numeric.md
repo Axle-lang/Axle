@@ -27,7 +27,7 @@ IEEE-754; constants exposed as zero-arg fns. Pure Axle: constants and pure-arith
 | `floor` / `ceil` / `trunc` | `(f64) : f64` |
 | `round` | `(f64) : i64` |
 | `sign` | `(f64) : f64` |
-| `isNaN` / `isInfinite` / `isFinite` | `(f64) : boolean` |
+| `isNaN` / `isInfinite` / `isFinite` | `(f64) : bool` |
 
 ### `class Math` (static facade)
 
@@ -44,7 +44,7 @@ Process-wide xoshiro256** RNG; seeded from `nanoTime()` on first use.
 | `seed(s)` | `(i64) : void` |
 | `nextI32` / `nextI64` | `() : i32` / `() : i64` |
 | `nextF64` (`[0.0, 1.0)`) | `() : f64` |
-| `nextBool` | `() : boolean` |
+| `nextBool` | `() : bool` |
 | `nextRangeI32(min, max)` / `nextRangeI64(min, max)` | `(i32, i32) : i32` / `(i64, i64) : i64` |
 
 ### `class Random` (static facade)

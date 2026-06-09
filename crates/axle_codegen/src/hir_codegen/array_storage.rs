@@ -62,7 +62,7 @@ pub(in crate::hir_codegen) fn narrow_to_hir<'ctx, 'hir>(
 /// Peephole: when the input is itself the result of a
 /// `trunc i8 → i1` (i.e. a value freshly narrowed by
 /// [`narrow_to_hir`] from another i8 storage slot — typical for
-/// `arr_a[i] = arr_b[j]` boolean copies), return the trunc's
+/// `arr_a[i] = arr_b[j]` bool copies), return the trunc's
 /// operand directly. Skips an emitted `zext i1 → i8` instruction
 /// that LLVM-O0 would otherwise carry through to the binary, and
 /// drops the dead trunc once nothing else uses it.

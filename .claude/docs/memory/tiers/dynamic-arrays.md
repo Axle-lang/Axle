@@ -30,7 +30,7 @@ stack and double-freeing a stack address corrupts the allocator.
 
 | `T` in `malloc<T>(n)`                | `arr[i] = x` | `free(arr)` | Notes |
 |--------------------------------------|--------------|-------------|-------|
-| `i8` / `i16` / `i32` / `i64` / `boolean` / `char` | safe | safe | POD bytes, no inner ownership |
+| `i8` / `i16` / `i32` / `i64` / `bool` / `char` | safe | safe | POD bytes, no inner ownership |
 | `f32` / `f64`                        | safe | safe | POD bytes |
 | `string`                             | safe | safe | a slot holds the `string` pointer, not the bytes it points at — no refcount, no per-slot cleanup |
 | `Shared<MyClass>` (`HeapShared<T>`)  | `RefcountInc(new)` / `RefcountDec(old)` on every store | walk decrements-and-drops each non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec }` ; no leak |

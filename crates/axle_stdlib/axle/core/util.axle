@@ -40,7 +40,7 @@ class Pair<A, B> {
  */
 
 class Optional<T> {
-    has: boolean,
+    has: bool,
     value: T,
 
     /**
@@ -50,18 +50,18 @@ class Optional<T> {
      * @param present   `true` if `v` is a real value, `false` if absent
      * @param v         the held value; ignored placeholder when `present` is false
      */
-    constructor(present: boolean, v: T) {
+    constructor(present: bool, v: T) {
         this.has = present;
         this.value = v;
     }
 
     /** `true` when this holds a value. */
-    fn isPresent() : boolean {
+    fn isPresent() : bool {
         return this.has;
     }
 
     /** `true` when this is empty (absent value). */
-    fn isEmpty() : boolean {
+    fn isEmpty() : bool {
         return !this.has;
     }
 

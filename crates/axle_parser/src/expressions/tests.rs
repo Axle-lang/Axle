@@ -88,7 +88,7 @@ mod tests {
     fn typed_array_constructor_zero_init() {
         // `T[N]` with no fill expression — parser synthesises the
         // language default and routes to `ArrayRepeat`.
-        let expr = parse_expr_ok("boolean[81000]");
+        let expr = parse_expr_ok("bool[81000]");
         let ExpressionKind::ArrayRepeat { value, count } = &expr.kind else {
             panic!("expected ArrayRepeat, got {:?}", expr.kind);
         };

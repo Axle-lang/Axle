@@ -1,6 +1,6 @@
 //! Null-narrowing propagation from `if` conditions.
 //!
-//! Reads a boolean `HirExpr` and marks bindings as proven non-null
+//! Reads a bool `HirExpr` and marks bindings as proven non-null
 //! in the supplied [`NullScope`]. Understands:
 //!
 //! - `x != null` / `null != x` → `x` non-null

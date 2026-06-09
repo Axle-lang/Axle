@@ -20,7 +20,7 @@ fn main() : void {
             x = x / 10;
         }
 
-        let is_lychrel : boolean = true;
+        let is_lychrel : bool = true;
         let iter : i32 = 0;
         while (iter < 50) {
             // tmp = cur + reverse(cur)
@@ -46,7 +46,7 @@ fn main() : void {
             }
             len = tlen;
             // Palindrome?
-            let palindrome : boolean = true;
+            let palindrome : bool = true;
             i = 0;
             while (i < len / 2) {
                 if (cur[i] != cur[len - 1 - i]) {

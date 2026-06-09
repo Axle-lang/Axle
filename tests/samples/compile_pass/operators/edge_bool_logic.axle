@@ -12,22 +12,22 @@
 // exit codes 101..106 below.
 
 fn main() : i32 {
-    let a : boolean = true && false;
+    let a : bool = true && false;
     if (a) { exit(101); }
 
-    let b : boolean = true || false;
+    let b : bool = true || false;
     if (!b) { exit(102); }
 
-    let c : boolean = !(3 > 5);
+    let c : bool = !(3 > 5);
     if (!c) { exit(103); }
 
-    let d : boolean = (2 < 3) && (3 < 4);
+    let d : bool = (2 < 3) && (3 < 4);
     if (!d) { exit(104); }
 
-    let e : boolean = (5 < 3) || (4 == 4);
+    let e : bool = (5 < 3) || (4 == 4);
     if (!e) { exit(105); }
 
-    let f : boolean = (1 == 2) || (2 == 3);
+    let f : bool = (1 == 2) || (2 == 3);
     if (f) { exit(106); }
 
     return 0;

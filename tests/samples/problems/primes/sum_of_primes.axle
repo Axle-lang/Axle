@@ -4,7 +4,7 @@
 
 fn main() : void {
     let limit : i32 = 2000000;
-    let composite : boolean[2000000] = boolean[2000000];
+    let composite : bool[2000000] = bool[2000000];
 
     let i : i32 = 2;
     while (i * i < limit) {

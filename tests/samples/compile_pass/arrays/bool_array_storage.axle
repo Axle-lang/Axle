@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 7
-// `boolean[N]` arrays store each element as one byte (i8) so LLVM
+// `bool[N]` arrays store each element as one byte (i8) so LLVM
 // can vectorise the fill / copy loops with `<N x i8>` stores
 // instead of scalarising `<N x i1>`. The behaviour observable from
 // Axle is unchanged — i1 ↔ i8 conversion happens at the load /
@@ -7,7 +7,7 @@
 // flags, read them back, count `true`s, exit with the count.
 
 fn main() : i32 {
-    let flags : boolean[10] = boolean[10];
+    let flags : bool[10] = bool[10];
     flags[0] = true;
     flags[3] = true;
     flags[5] = true;

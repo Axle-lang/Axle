@@ -14,7 +14,7 @@ fn square_digit_sum(n : i32) : i32 {
     return s;
 }
 
-fn ends_at_89(n : i32) : boolean {
+fn ends_at_89(n : i32) : bool {
     let x : i32 = n;
     while (x != 1 && x != 89) {
         x = square_digit_sum(x);
@@ -25,7 +25,7 @@ fn ends_at_89(n : i32) : boolean {
 fn main() : void {
     // Any number below 10^7 collapses after one step to at most
     // 9^2 * 7 = 567, so memoise the terminal for every such value.
-    let reaches89 : boolean[568] = boolean[568];
+    let reaches89 : bool[568] = bool[568];
     let s : i32 = 1;
     while (s < 568) {
         reaches89[s] = ends_at_89(s);

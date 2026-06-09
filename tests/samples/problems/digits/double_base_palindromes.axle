@@ -11,7 +11,7 @@ fn reverse_in_base(n : i32, base : i32) : i32 {
     return r;
 }
 
-fn palindrome_base(n : i32, base : i32) : boolean {
+fn palindrome_base(n : i32, base : i32) : bool {
     return n == reverse_in_base(n, base);
 }
 

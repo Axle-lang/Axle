@@ -204,7 +204,7 @@ fn bitReverse64(x : i64) : i64 {
  *
  * @param x   32-bit value tested via `x > 0 && (x & (x-1)) == 0`
  */
-fn isPowerOfTwo32(x : i32) : boolean {
+fn isPowerOfTwo32(x : i32) : bool {
     return x > 0 && (x & (x - 1)) == 0;
 }
 
@@ -213,7 +213,7 @@ fn isPowerOfTwo32(x : i32) : boolean {
  *
  * @param x   64-bit value tested via `x > 0 && (x & (x-1)) == 0`
  */
-fn isPowerOfTwo64(x : i64) : boolean {
+fn isPowerOfTwo64(x : i64) : bool {
     return x > 0 && (x & (x - 1)) == 0;
 }
 

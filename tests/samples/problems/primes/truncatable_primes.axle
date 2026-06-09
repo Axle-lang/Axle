@@ -2,7 +2,7 @@
 // Sum of the only eleven primes that are truncatable from both
 // left and right.
 
-fn is_prime(n : i32) : boolean {
+fn is_prime(n : i32) : bool {
     if (n < 2) {
         return false;
     }
@@ -39,7 +39,7 @@ fn digit_count(n : i32) : i32 {
     return c;
 }
 
-fn truncatable(n : i32) : boolean {
+fn truncatable(n : i32) : bool {
     if (n < 10) {
         return false;
     }

@@ -80,7 +80,7 @@ exception ConfigError extends AppError {
         super(message);          // forward to AppError's constructor
         this.line = line;        // then set our own field
     }
-    fn isFatal() : boolean { return this.line > 100; }
+    fn isFatal() : bool { return this.line > 100; }
 }
 ```
 
@@ -373,7 +373,7 @@ the state I expected" :
 
 ```axle
 class Pipeline {
-    started : boolean,
+    started : bool,
     constructor() { this.started = false; }
 
     fn start() : void throws IllegalStateException {

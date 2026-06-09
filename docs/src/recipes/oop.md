@@ -240,7 +240,7 @@ fn describe(s : Shape) : string {
 }
 ```
 
-- `s is Circle` — runtime type test, returns `boolean`.
+- `s is Circle` — runtime type test, returns `bool`.
 - `s as Circle` — runtime-checked downcast, throws
   `ClassCastException` if the actual type isn't a `Circle` (or
   subtype).
@@ -420,7 +420,7 @@ if (a == b) { … }                                // identity check, not value
 ```
 
 `==` on class types compares pointer identity. For value
-equality, add an `equals(other : Point) : boolean` method.
+equality, add an `equals(other : Point) : bool` method.
 
 ## See also
 

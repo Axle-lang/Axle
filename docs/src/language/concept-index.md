@@ -39,7 +39,7 @@ section covers it.
 
 | Type | Documented in |
 |---|---|
-| Primitives (`i8`–`i64`, `f32`/`f64`, `boolean`, `char`, `string`, `void`) | [Language tour → Primitive types](./tour.md#primitive-types) |
+| Primitives (`i8`–`i64`, `f32`/`f64`, `bool`, `char`, `string`, `void`) | [Language tour → Primitive types](./tour.md#primitive-types) |
 | `T[N]` (fixed-size array) | [Language tour → Primitive types](./tour.md#primitive-types) |
 | `T[]` (dynamic array) | [Language tour → Primitive types](./tour.md#primitive-types) · [Collections recipe](../recipes/collections.md) |
 | `Shared<T>` (refcounted) | [`Shared<T>` reference counting](../memory/shared.md) |

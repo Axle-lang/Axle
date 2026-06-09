@@ -123,7 +123,7 @@ fn writeLines(
 }
 ```
 
-The `append : boolean` parameter on `FileOutputStream` :
+The `append : bool` parameter on `FileOutputStream` :
 - `false` truncates the file before writing.
 - `true` opens for append (writes go after existing content).
 
@@ -348,9 +348,9 @@ named result :
 
 ```axle
 class LoadResult {
-    ok      : boolean,
+    ok      : bool,
     content : string,
-    constructor(ok : boolean, content : string) {
+    constructor(ok : bool, content : string) {
         this.ok = ok;
         this.content = content;
     }

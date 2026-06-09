@@ -184,7 +184,7 @@ impl Parser {
             let arm_start = self.current_span();
             let pattern = self.parse_pattern()?;
             // Optional guard: `pat if cond => body`. The guard is a
-            // boolean expression that runs after the pattern matches
+            // bool expression that runs after the pattern matches
             // and before the body — if it returns false, the match
             // falls through to the next arm.
             let guard = if self.match_token(&Token::If) {

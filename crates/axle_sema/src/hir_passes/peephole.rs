@@ -23,7 +23,7 @@
 //!   * `x & x`, `x | x`               → `x`  (idem)
 //!   * `x == x`                       → `true`  (non-float operands; idem)
 //!   * `x != x`                       → `false` (non-float operands; idem)
-//!   * `!!b`                          → `b`  (boolean double-negation)
+//!   * `!!b`                          → `b`  (bool double-negation)
 //!
 //! Comparison folds (`x == x`, `x != x`, and the `!(x < y)` →
 //! `x >= y` inversion) are gated to non-float operands: IEEE NaN makes

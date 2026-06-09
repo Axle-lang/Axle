@@ -12,7 +12,7 @@ class Box {
     constructor() { this.value = 0; }
 }
 
-fn step(b : Box, doThrow : boolean) : i32 throws Boom {
+fn step(b : Box, doThrow : bool) : i32 throws Boom {
     try {
         if (doThrow) { throw Boom("boom") }
         return 1;

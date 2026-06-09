@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0001
-// `while` requires a boolean condition.
+// `while` requires a bool condition.
 fn main() : void {
     let x : i32 = 5;
     while (x) {

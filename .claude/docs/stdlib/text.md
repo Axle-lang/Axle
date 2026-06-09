@@ -5,22 +5,22 @@
 | fn | sig | throws |
 |---|---|---|
 | `stringLength` | `(string) : i32` | — |
-| `stringIsEmpty` / `stringIsBlank` | `(string) : boolean` | — |
+| `stringIsEmpty` / `stringIsBlank` | `(string) : bool` | — |
 | `stringSubstring(s, start, end)` | `(string, i32, i32) : string` | `IndexOutOfBoundsException` |
 | `stringSubstringFrom(s, start)` | `(string, i32) : string` | `IndexOutOfBoundsException` |
 | `stringTrim` / `stringTrimStart` / `stringTrimEnd` | `(string) : string` | — |
 | `stringToLowerCase` / `stringToUpperCase` | `(string) : string` | — |
-| `stringStartsWith` / `stringEndsWith` / `stringContains` | `(string, string) : boolean` | — |
+| `stringStartsWith` / `stringEndsWith` / `stringContains` | `(string, string) : bool` | — |
 | `stringIndexOf` / `stringLastIndexOf` | `(string, string) : i32` | — (-1 if absent) |
 | `stringReplace(s, from, to)` | `(string, string, string) : string` | — |
 | `stringRepeat(s, n)` | `(string, i32) : string` | — |
 | `stringConcat(a, b)` / `stringReverse` | `(string, string) : string` / `(string) : string` | — |
-| `stringEquals` / `stringEqualsIgnoreCase` | `(string, string) : boolean` | — |
+| `stringEquals` / `stringEqualsIgnoreCase` | `(string, string) : bool` | — |
 | `stringCompare(a, b)` | `(string, string) : i32` | — |
 | `stringCharAt(s, i)` (Unicode codepoint; -1 if out of range) | `(string, i32) : i32` | — |
 | `stringPadStart(s, len, c)` / `stringPadEnd(s, len, c)` (pad with codepoint `c`) | `(string, i32, i32) : string` | — |
 | `stringHashCode(s)` (31-polynomial string hash) | `(string) : i32` | — |
-| `parseI32` / `parseI64` / `parseF64` / `parseBool` | `(string) : i32`/`i64`/`f64`/`boolean` | `ParseException` |
+| `parseI32` / `parseI64` / `parseF64` / `parseBool` | `(string) : i32`/`i64`/`f64`/`bool` | `ParseException` |
 | `i32ToString` / `i64ToString` / `f64ToString` / `boolToString` | `(T) : string` | — |
 
 The module also exposes two safe FFI bridges its own string builders use to materialise a `string` from a scratch byte buffer — `bytesToString(buf : i8[], len : i64) : string` and `bufferAddr(buf : i8[]) : i64` — which confine the single `array → ptr` decay to the native `stringFromBytes` inside an `unsafe` block (so call sites carry no raw `ptr` cast).
@@ -34,7 +34,7 @@ Mutable buffer (handle → `Mutex<String>`). Mutators return `this`.
 | `append(s)` / `appendI32` / `appendI64` / `appendF64` / `appendBool` | `(T) : StringBuilder` |
 | `appendChar(c)` (`c` is a Unicode codepoint) | `(i32) : StringBuilder` |
 | `length` | `() : i32` |
-| `isEmpty` | `() : boolean` |
+| `isEmpty` | `() : bool` |
 | `toString` | `() : string` |
 | `clear` / `reverse` | `() : StringBuilder` |
 
@@ -63,15 +63,15 @@ Methods don't touch the synthesised handle.
 | Method | Signature | Throws |
 |---|---|---|
 | `parseDouble(s)` | `(string) : f64` | `ParseException` |
-| `toString(v)` / `isNaN(v)` / `isInfinite(v)` / `isFinite(v)` | `(f64) : string`/`boolean` | — |
+| `toString(v)` / `isNaN(v)` / `isInfinite(v)` / `isFinite(v)` | `(f64) : string`/`bool` | — |
 | `minValue` / `maxValue` / `positiveInfinity` / `negativeInfinity` / `notANumber` | `() : f64` | — |
 
 ### `class Boolean`
 
 | Method | Signature | Throws |
 |---|---|---|
-| `parseBool(s)` | `(string) : boolean` | `ParseException` |
-| `toString(v)` | `(boolean) : string` | — |
+| `parseBool(s)` | `(string) : bool` | `ParseException` |
+| `toString(v)` | `(bool) : string` | — |
 
 > ❌ Missing: `Float` / `Char` wrappers (FFI ABI gaps).
 
@@ -83,7 +83,7 @@ Methods don't touch the synthesised handle.
 |---|---|---|
 | `constructor(regex)` | `(string)` | `IllegalArgumentException` on bad syntax |
 | `matcher(input)` | `(string) : Matcher` | — |
-| `matches(input)` (anchored) / `find(input)` | `(string) : boolean` | — |
+| `matches(input)` (anchored) / `find(input)` | `(string) : bool` | — |
 | `replaceAll(input, repl)` / `replaceFirst(input, repl)` | `(string, string) : string` | — |
 | `split(input)` | `(string) : string` — joined by `\n` | — |
 | `pattern` | `() : string` | — |
@@ -93,7 +93,7 @@ Methods don't touch the synthesised handle.
 
 | Method | Signature |
 |---|---|
-| `find` / `matches` | `() : boolean` |
+| `find` / `matches` | `() : bool` |
 | `group` / `groupAt(index)` | `() : string` / `(i32) : string` |
 | `groupCount` / `start` / `end` | `() : i32` |
 | `reset` | `() : void` |
@@ -116,7 +116,7 @@ Recursive-descent validate + escape helpers (no `serde_json` dep).
 
 | fn | sig |
 |---|---|
-| `jsonValidate(text)` | `(string) : boolean` |
+| `jsonValidate(text)` | `(string) : bool` |
 | `jsonEscapeString(s)` / `jsonQuoteString(s)` | `(string) : string` |
 | `jsonI64ToString(v)` / `jsonF64ToString(v)` / `jsonBoolToString(v)` | `(T) : string` |
 | `jsonNull()` | `() : string` |
@@ -147,7 +147,7 @@ RFC 4122 v4. SplitMix64-seeded — **NOT for crypto tokens**.
 | fn | sig | throws |
 |---|---|---|
 | `uuidV4()` (36 chars) / `uuidV4Hex()` (32 chars) | `() : string` | — |
-| `uuidIsValid(s)` | `(string) : boolean` | — |
+| `uuidIsValid(s)` | `(string) : bool` | — |
 | `uuidNormalize(s)` | `(string) : string` | `ParseException` |
 
 ## `std/text/url`
@@ -169,7 +169,7 @@ Strict SemVer 2.0.0.
 |---|---|---|
 | `versionMajor(v)` / `versionMinor(v)` / `versionPatch(v)` | `(string) : i32` | `ParseException` |
 | `versionPrerelease(v)` / `versionBuild(v)` | `(string) : string` | `ParseException` |
-| `versionIsValid(v)` | `(string) : boolean` | — |
+| `versionIsValid(v)` | `(string) : bool` | — |
 | `versionCompare(a, b)` | `(string, string) : i32` | `ParseException` |
 
 ## `std/text/hashing`
