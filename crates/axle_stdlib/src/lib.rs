@@ -27,7 +27,6 @@ pub mod native;
 
 pub use native::concurrent;
 pub use native::errors;
-pub use native::io;
 pub use native::net;
 pub use native::system;
 

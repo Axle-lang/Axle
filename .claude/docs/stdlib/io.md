@@ -98,7 +98,7 @@ Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin` runtim
 
 ## `std/io/path` — `class Path`
 
-Handle-backed FS path. Static-style factories desugar via zero-arg ctor.
+Pure-Axle FS path: a regular heap class around `repr : string`. Lexical ops accept `/` and `\` (plus `X:` drive roots) and emit `/`; file I/O rides `std/ffi/libc/fs`, stat / mkdir / recursive delete / cwd / exe ride the `axle_rt_*` runtime shims (`std/ffi/runtime`). Static-style factories desugar via the zero-arg ctor.
 
 | Method | Signature | Throws |
 |---|---|---|

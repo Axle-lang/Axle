@@ -7,10 +7,12 @@
 //!
 //! ## Group layout
 //!
+//! The `io` group (`io`, `path`) is pure Axle over libc stdio and the
+//! `axle_rt_*` runtime fs shims — no Rust FFI surface here.
+//!
 //! - `core`        — `util` / `checks` / `bits` / `ascii`
 //! - `text`        — `text`, `encoding`, `escape`, `csv`, `json`,
 //!   `url`, `uuid`, `hashing`, `version`, `checksum`
-//! - `io`          — `io`, `path`
 //! - `net`         — `net`, `dns`
 //! - `system`      — `system`, `process`, `env`, `cli`, `sysinfo`, `log`
 //! - `time`        — `time`, `datetime`
@@ -32,7 +34,6 @@ pub mod handles;
 
 pub mod concurrent;
 pub mod core;
-pub mod io;
 pub mod net;
 pub mod numeric;
 pub mod system;

@@ -12,6 +12,8 @@ pub mod exception;
 #[allow(unsafe_code)]
 pub mod ffi;
 #[allow(unsafe_code)]
+pub mod fs_shims;
+#[allow(unsafe_code)]
 pub mod marshal;
 #[allow(unsafe_code)]
 pub mod memory;

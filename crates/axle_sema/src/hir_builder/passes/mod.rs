@@ -238,8 +238,7 @@ fn classify_leaf(
     // Short module spellings (`std::math`) resolve through the
     // canonical alias table before matching on-disk paths.
     let joined_raw = full.join("/");
-    let joined =
-        axle_hir::stdlib_metadata::canonical_module_path(&joined_raw).to_string();
+    let joined = axle_hir::stdlib_metadata::canonical_module_path(&joined_raw).to_string();
     let exact = stdlib.modules.iter().any(|m| m.path == joined);
     let prefix_of_some = stdlib
         .modules
