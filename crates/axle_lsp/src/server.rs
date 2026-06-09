@@ -34,9 +34,17 @@ use tower_lsp::lsp_types::{
 use tower_lsp::{Client, LanguageServer};
 use tracing::instrument;
 
+/// Settle window (ms) before a `didChange` triggers analysis. Keystroke
+/// bursts within the window collapse to a single re-analysis.
+const DEBOUNCE_MS: u64 = 150;
+
 pub struct AxleLanguageServer {
     pub client: Client,
     pub documents: DashMap<Url, Document>,
+    /// Per-URI debounce generation. Each edit bumps the counter; an
+    /// analysis task that wakes to find its generation superseded drops
+    /// out, so only the last edit in a burst is analysed.
+    analysis_gen: DashMap<Url, u64>,
 }
 
 impl AxleLanguageServer {
@@ -44,23 +52,54 @@ impl AxleLanguageServer {
         Self {
             client,
             documents: DashMap::new(),
+            analysis_gen: DashMap::new(),
         }
     }
 
-    /// Re-run the full pipeline for `uri`, replace the document's
-    /// cached report, and push the resulting diagnostics.
+    /// Re-run the full pipeline for `uri` (debounced, off the async
+    /// reactor), replace the document's cached report, and push
+    /// diagnostics. The analysis is dropped if a newer edit superseded
+    /// the snapshot it ran against, so stale diagnostics never land.
     async fn reanalyze(&self, uri: Url) {
-        let (text, path) = match self.documents.get(&uri) {
-            Some(d) => (d.text(), uri.path().to_string()),
+        let generation = {
+            let mut g = self.analysis_gen.entry(uri.clone()).or_insert(0);
+            *g += 1;
+            *g
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(DEBOUNCE_MS)).await;
+        if self.analysis_gen.get(&uri).map(|g| *g) != Some(generation) {
+            return; // a newer edit arrived during the settle window
+        }
+
+        // Snapshot (text, version) together so the published diagnostics
+        // are always labelled with the exact text they describe.
+        let (text, version) = match self.documents.get(&uri) {
+            Some(d) => (d.text(), d.version),
             None => return,
         };
+        let path = uri.path().to_string();
 
-        let report = analyze_once(&text, &path);
+        // The pipeline (lex + parse + sema) is CPU-bound; run it off the
+        // async reactor so concurrent requests aren't blocked.
+        let report = match tokio::task::spawn_blocking(move || analyze_once(&text, &path)).await {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::error!(?uri, error = %e, "analysis task failed to join");
+                return;
+            }
+        };
         let diagnostics = diagnostics::collect(&report);
-        let version = self.documents.get(&uri).map(|d| d.version);
         let new_good = report.analysis.clone();
 
-        if let Some(mut d) = self.documents.get_mut(&uri) {
+        // Guarded write: discard the result if the document advanced past
+        // the snapshot we analysed (a newer edit is already in flight).
+        {
+            let Some(mut d) = self.documents.get_mut(&uri) else {
+                return;
+            };
+            if d.version != version {
+                return;
+            }
             if let Some(good) = new_good {
                 d.last_good_analysis = Some(good);
             }
@@ -68,7 +107,7 @@ impl AxleLanguageServer {
         }
 
         self.client
-            .publish_diagnostics(uri, diagnostics, version)
+            .publish_diagnostics(uri, diagnostics, Some(version))
             .await;
     }
 
@@ -146,6 +185,15 @@ impl LanguageServer for AxleLanguageServer {
     }
 
     async fn initialized(&self, _params: InitializedParams) {
+        if crate::stdlib::stdlib_load_failed() {
+            self.client
+                .show_message(
+                    MessageType::ERROR,
+                    "axle-lsp: embedded stdlib metadata failed to load; \
+                     stdlib completions and type info are unavailable.",
+                )
+                .await;
+        }
         self.client
             .log_message(MessageType::INFO, "axle-lsp ready")
             .await;
@@ -180,6 +228,7 @@ impl LanguageServer for AxleLanguageServer {
     #[instrument(skip_all, fields(uri = %params.text_document.uri))]
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         self.documents.remove(&params.text_document.uri);
+        self.analysis_gen.remove(&params.text_document.uri);
         // Clear diagnostics so stale squiggles don't stick around.
         self.client
             .publish_diagnostics(params.text_document.uri, Vec::new(), None)
