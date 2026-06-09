@@ -14,94 +14,19 @@ first. Every step's merge gate is the anti-double-free tripwires
 (`cargo test -p axle_cli --test integration` compiles+runs the whole
 corpus; a double-free shows as exit `None`/SIGSEGV).
 
-**B1 — ABI `HUGE_FREE` const — ✅ LANDED.** Add
-`symbol::HUGE_FREE = "__axle_runtime_huge_free"` (`axle_common/src/abi/symbol.rs`),
-`fn_name::HUGE_FREE = "huge_free"` (`fn_name.rs`), register in
-`axle_codegen/src/abi_resolver.rs` (mirror `HUGE_ALLOC`). Runtime fn
-already exists (`axle_runtime/src/memory.rs:263`, self-routes munmap vs
-free on `size >= HUGE_THRESHOLD`). No behaviour change alone.
+**B1 — ABI `HUGE_FREE` const — ✅ LANDED.** `symbol::HUGE_FREE` +
+`fn_name::HUGE_FREE` + resolver mapping (mirror of `HUGE_ALLOC`).
 
-**B2 — Heap array-local teardown — ✅ LANDED (closes L-4 real scope: ALL
-heap array locals were leaking).** `HirStmtKind::DropArray { ptr,
-has_header, free_size }` + `strategy::classify_array_buffer_init` (reuses
-the pure tier classifiers) + the explicit-free collector. Registered in
-`handle_stmt` with every anti-double-free skip (origin-collapse /
-moved_out / explicit-free / return-referenced); codegen
-`free::lower_drop_array` frees `ptr` or `ptr-16` (header) via
-`libc::free` (libc tier) or `__axle_runtime_huge_free(base, size)` (huge
-mmap, exact size = `count*storage [+16]`). Tripwires:
-`array_local_{freed_loop,huge_munmap,aliased_one_free}.axle`. Full corpus
-(incl. stdlib `malloc` buffers) compiles+runs clean. Reference data:
-- *Two layouts* (free base differs): `ArrayRepeat` (`T[N](v)`) → alloc
-  `count*elem`, NO header, base = `ptr`. `MallocArray` (`malloc<T>(n)`)
-  → alloc `ARRAY_HEADER_SIZE(16) + count*elem`, base = `ptr - 16`
-  (`ARRAY_CAP_OFFSET`, `axle_common::limits`).
-- *Tier MUST be computed in phase 3* (drop_insertion) to exclude
-  `StackAlloca` (freeing an alloca crashes). Reuse the pure classifiers
-  `strategy::decide_array_repeat(value,count,uninit_ok)` /
-  `decide_malloc_array(m)` (`hir_analyses/alloc_routing/strategy.rs`,
-  currently `pub(super)` → widen to `pub(crate)`). An `ArrayRepeat` HIR
-  node can still be routed `StackAlloca` in phase 5 → if so, do NOT
-  register.
-- *Huge byte_size* = `count * HirType::storage_size_bytes(elem)` (+16
-  for `MallocArray`). `count` from `const_count(init)`/`static_buf_count`
-  (huge only fires on constant N, so always present). `storage_size_bytes`
-  is the shared SSOT (`axle_hir/src/ty/classify.rs`, Bool→1/Char→4).
-- *Anti-double-free skips to reuse*: `owned_origins`/`is_alias` (origin
-  collapse for `let b = a`), `moved_out` (arg/field-store/spawn),
-  return-referenced filter, `transition_consumed`, AND a NEW collector
-  for **explicit `free(local)`** — `handle_stmt` does NOT handle
-  `HirStmtKind::Free`, so registering an explicitly-freed local would
-  double-free. Collect `HirStmtKind::Free(Local(id))` and skip.
-- *Plan*: new `HirStmtKind::DropArray { ptr, has_header: bool,
-  free_size: Option<u64> }` (Some(n) → `huge_free(base,n)`; None →
-  `libc_free(base)`). Register HeapOwned locals whose init is
-  ArrayRepeat/MallocArray with a heap tier, with all skips. Emit in
-  `emit_dec`. Codegen `lower_drop_array`: base = `has_header ? ptr-16 :
-  ptr`; dispatch huge/libc. Needs B1.
+**B2 — Heap array-local teardown — ✅ LANDED (closes L-4).** All heap
+array locals (libc + huge, `ArrayRepeat` and `MallocArray` layouts) are
+now freed once at scope exit via `HirStmtKind::DropArray` +
+`free::lower_drop_array`, with the full anti-double-free skip set. See
+[`memory/tiers/dynamic-arrays.md`](../docs/memory/tiers/dynamic-arrays.md).
 
-**B3 — `Weak<T>` (L-5) — ✅ FULLY LANDED (closes L-5).** Frontend done:
-`HirType::HeapWeak` (pointer like `HeapShared`), `HirExprKind::{Downgrade,
-UpgradeWeak, WeakDec}`, dispatch `Shared.downgrade` / `Weak.upgrade`
-(`method.rs` + `weak_call.rs`), `Weak<T>` annotation resolution
-(`WEAK_TYPE_NAME`), codegen (`transitions::emit_{downgrade,upgrade,
-weak_dec}`), and the scope-exit drops (a `HeapWeak` local → `WeakDec`; a
-`Nullable<HeapShared>` upgrade result → null-safe `RefcountDec`). Tripwires
-`weak_upgrade_{live,after_drop_null}.axle` (downgrade→upgrade→42;
-upgrade-after-last-strong-drop → null, no use-after-free). Full corpus
-green. *Original notes (now done):*
-*Done:* `axle_runtime/src/refcount.rs` now carries the weak half (Arc
-model — implicit weak, payload dropped at strong==0, block freed at
-weak==0) with `axle_shared_downgrade` / `axle_weak_decrement` /
-`axle_weak_upgrade`. Zero ABI cost: `strong`/`weak` are `AtomicU32` so
-the header stays 16 bytes / 16-aligned (codegen sees only `sizeof(T)`).
-7 unit tests; full corpus (Shared) unchanged. ABI consts + resolver
-mappings landed. *Frontend remaining (mechanical but ~39 sites):*
-(1) `HirType::HeapWeak(Box<HirType>)` — a pointer like `HeapShared`, so
-most of the ~39 `HeapShared` match sites just gain a `| HeapWeak(_)` arm
-(type-mapper → ptr, `peel_class_id`, `storage_*`, assignability, pretty);
-the ones that DIFFER are the drop. (2) `HirExprKind::{Downgrade,
-UpgradeWeak, WeakDec}` + visitors + codegen (downgrade →
-`axle_shared_downgrade`, upgrade → `axle_weak_upgrade` returning
-`Nullable<HeapShared<T>>`, weak-dec → `axle_weak_decrement`).
-(3) Sema dispatch in `method.rs::shared_transition_call` (add a
-`"downgrade"` arm) + a `Weak.upgrade` entry (`name == "Weak"`), mirroring
-the `wrap`/`try_unwrap` pattern exactly. (4) drop_insertion: a `HeapWeak`
-local → `WeakDec`; an upgrade's `Nullable<HeapShared<T>>` local →
-`RefcountDec` (null-safe: `axle_refcount_decrement(null)` is a no-op).
-(5) samples: cycle-break (one Weak edge → no leak), upgrade-live → usable
-Shared, upgrade-after-last-strong-drop → null. The OLD spec text:
-
-**B3 — `Weak<T>` (L-5) [original notes].** Header `[strong|weak|size]` 16→24
-(`axle_runtime/src/refcount.rs`, `HEADER_SIZE` is the sole knob —
-codegen passes only `sizeof(T)`, never hardcodes 16, so the bump is
-codegen-transparent). Add `axle_weak_increment/decrement`,
-`axle_downgrade`, `axle_upgrade`; the strong→0 path (`emit_dec_with_drop`,
-`alloc/refcount.rs`) keeps running the dtor at strong==0 but frees the
-BLOCK only when weak==0. New `HirType::HeapWeak`, `HirExprKind::Downgrade
-/Upgrade`; sema dispatch mirrors `shared_transition_call`
-(`method.rs:187`); codegen mirrors `transitions.rs`. Isolated from the
-array/free paths.
+**B3 — `Weak<T>` (L-5) — ✅ FULLY LANDED (closes L-5).** Arc-model weak
+half in the runtime, `HirType::HeapWeak`, `Downgrade` / `UpgradeWeak` /
+`WeakDec` expr kinds + dispatch + codegen + scope-exit drops. See
+[`memory/tiers/shared-refcount.md`](../docs/memory/tiers/shared-refcount.md).
 
 **B4 — Handle-class drop (L-2, e.g. HashMap) — RISKIEST, do last.** A
 handle is an `i64` (`HirType::User(id)`, `id ∈ stdlib_handle_classes`);
@@ -111,59 +36,32 @@ classes today. Needs a single-owner analysis for `i64` handle locals
 (move semantics or an origin map) + a registered teardown shim. Defer
 until B2's alias machinery is proven.
 
-### 0.1 — Sprint-02 reconciliation (2026-06-08): surviving soundness findings
+### 0.1 — Soundness findings (sprint-02 reconciliation) — closed
 
-The sprint-02 audits were reconciled against current code (obsolete ones
-deleted/trimmed). Three soundness findings survive and are the priority work
-(see the master plan `/home/matteo/.claude/plans/scalable-floating-fox.md`,
-Phase B):
+All three surviving findings landed; only narrower leak-only increments of
+B-S2 stay open. Full mechanism descriptions live in the area docs (linked).
 
-- **B-S1 — double-free on heap-array reassignment (soundness FINDING-004) —
-  ✅ LANDED (70cea0d8).** `drop_insertion` now tracks registered heap-array
-  buffer locals in `owned_array_locals`; an aliasing reassignment `a = c` (RHS
-  peels to another owned array local) deregisters the target's scope-exit free so
-  the shared buffer is released once. Tripwire
-  `memory/array_realias_no_double_free.axle`.
-- **B-S2 — owned locals leaked on exception propagation (soundness FINDING-003) —
-  ✅ LANDED (option (a), "sema decides, codegen reads").** Sema's `drop_insertion`
-  now stamps, per `Call` expression, the owned-local scope-exit cleanups active at
-  that point (LIFO drop order, the exact statements `emit_exit_decs` would emit:
-  `RefcountDec` / `FreeArray` / `DropArray` / `DropOwnedObject` / `StackDtor` /
-  `WeakDec`) into `HirProgram::call_site_unwind_cleanups`
-  (`Walker::stamp_throwing_calls`, keyed by the call's `HirNodeId`). No `may_throw`
-  dependency in sema: it stamps every call, and codegen's existing `skip_check`
-  means a non-throwing call's entry is simply never read. Codegen's synthesized
-  post-call unwind edge (`exceptions/post_call_check.rs`) re-emits the stamped list
-  on the **no-enclosing-try** path before `emit_unwind_propagation`. Sound against
-  double-free: that edge propagates OUT of the frame, so the normal-path HIR decs
-  for those locals are never also reached, and the existing unwind drains
-  (defers / synchronized / ffi-strings / arena) cover a disjoint set. Tripwire
-  `memory/owned_locals_freed_on_propagated_throw.axle` (Shared + heap `i32[]`
-  owned locals, throwing callee, no try in the frame, looped 200× so a doubled
-  cleanup crashes; exit 0 proves one release each). **Remaining increments**
-  (smaller, separately leak-only): (i) a *constructor* invoke that throws — not a
-  `HirExprKind::Call`, so unstamped (`alloc/heap.rs::invoke_ctor` passes `None`);
-  (ii) propagation to an enclosing `try` in the *same* frame (codegen's case-A
-  path still drains only synchronized cleanups); (iii) a throwing call buried in a
-  block-expression (stamped with the outer scope, missing inner-block locals).
-  None double-free; each is a narrower leak to close next.
-- **B-S3 — borrow escape residual (soundness FINDING-001) — ✅ LANDED (8387a3ed).**
-  `borrow_escape.rs` now flags stores into field / array element / through a
-  pointer (`escape_via` over Field/Index/Deref), not just fields. Spawn-arg
-  capture is E0509's domain (`check_spawn_borrow_capture`); throwing a borrow is
-  unreachable in surface syntax (exceptions are not first-class values a borrowed
-  param can hold). Index/Deref store positions are likewise not expressible in
-  safe surface syntax yet (class-ref dynamic arrays / raw-ptr deref), so the arms
-  share the validated field path rather than a dedicated sample.
-
-Already resolved (removed from audits): noalias-on-aliased-own gate (FINDING-002),
-`.ok_or_else(internal_err)`/`let _ =` cleanup (coherence I-06/I-09), BUG-008
-(by-value field write rejected in sema), BUG-015 (`fptosi.sat`). The architecture
-convergence (3 pass mechanisms → one `HirPass` registry; CONV-037..045 into
-CONVENTIONS.md), bounded perf wins (struct/tuple `insertvalue`; `runtime_attrs`
-for refcount/mutex/now/exit; O-level differentiation; hierarchical TBAA — overlaps
-§6.3/§6.4), the doc truth pass, and the async/IO greenfield are the
-later phases of the same plan.
+- **B-S1 — heap-array reassignment double-free (FINDING-004) — ✅ closed
+  (70cea0d8).** See
+  [`memory/tiers/dynamic-arrays.md`](../docs/memory/tiers/dynamic-arrays.md)
+  §"Reassignment without double-free".
+- **B-S3 — borrow escape via array-element / pointer store (FINDING-001) —
+  ✅ closed (8387a3ed).** E0513 now covers field / array-element / pointer
+  stores; see
+  [`sema/checks/borrow-escape.md`](../docs/sema/checks/borrow-escape.md).
+- **B-S2 — owned locals released on propagated exception (FINDING-003) —
+  ✅ core landed.** Sema stamps each throwing `Call`'s active owned-local
+  cleanups into `HirProgram::call_site_unwind_cleanups`; codegen re-emits
+  them on the no-enclosing-try unwind edge. See
+  [`memory/runtime/destructors.md`](../docs/memory/runtime/destructors.md)
+  §"Owned-local cleanup on a propagated exception". **Open increments**
+  (leak-only, never double-free):
+  - (i) a *constructor* invoke that throws — not a `HirExprKind::Call`, so
+    unstamped (`alloc/heap.rs::invoke_ctor` passes `None`);
+  - (ii) propagation to an enclosing `try` in the *same* frame (codegen's
+    case-A path drains only synchronized cleanups);
+  - (iii) a throwing call buried in a block-expression (stamped with the
+    outer scope, missing the inner-block locals).
 
 ---
 
@@ -805,19 +703,7 @@ The exhaustiveness checker handles `Bool` only ; extend to enums
 hierarchies for exhaustive catch arms. Gated on RTTI dispatch +
 enum support.
 
-### 5.8 `CallEffect` stamping on `HirCallExpr`
-
-Source : sprint-02 sema/codegen audit (git history). Distinct
-sub-item of §6.2 here, called out because it has its own analysis
-pass shape.
-
-Add `CallEffect { pure, throws, divergent, touches_arena,
-tail_position }` to `HirCallExpr`, computed by a new
-`analysis/call_effects.rs` pass. Codegen reads the struct instead
-of re-deriving from `HirType` + may_throw + tail-position
-analysis spread across 4 sites today.
-
-### 5.9 Loose-numeric `Return` / `CallArgument` (design discussion)
+### 5.8 Loose-numeric `Return` / `CallArgument` (design discussion)
 
 Source (folded) : sprint-01 sema checks audit (sema A1).
 
@@ -829,6 +715,35 @@ Open as a **design discussion** rather than a code fix : audit
 the stdlib for legitimate-but-loose call sites before refining
 the rules. Closing this means either accepting the looseness as
 permanent or doing a stdlib-wide migration to typed widths.
+
+### 5.9 Scalar-optimisation transform follow-ups
+
+The post-check scalar optimisers (`self_tail_call`, `licm`, `cse`,
+peephole) landed conservatively; each leaves a documented "not wired"
+edge worth a future increment. Docs:
+[`transforms/tail-call-tre.md`](../docs/sema/transforms/tail-call-tre.md),
+[`licm.md`](../docs/sema/transforms/licm.md),
+[`cse.md`](../docs/sema/transforms/cse.md).
+
+- **TRE** — handles only *direct* self-recursion with by-value scalar
+  params. Open: mutual tail-recursion (needs an SCC over the call graph);
+  non-tail self-calls left as recursion; non-scalar params (would need the
+  per-iteration drop/refcount machinery to be re-runnable).
+- **LICM** — hoists only whole top-level `let x = <invariant>` bindings.
+  Open: hoisting an invariant *subexpression* out of a larger term (needs
+  a synthesised temp + in-block rewrite); non-scalar invariants (gated on
+  drop-order reasoning); invariance through pointer stores (needs alias
+  analysis).
+- **CSE** — intra-block only, pure non-trapping arithmetic. Open:
+  inter-block CSE across a control-flow merge (needs liveness across block
+  boundaries); div/mod candidates (gated on a trap-position analysis).
+- **Peephole** — the `x % 1` / `c ? x : x` collapses are purity-gated to
+  literal/local/param/`this` leaves. Open: extend the purity oracle to
+  recognise more provably-pure subtrees (e.g. a call to a `purity`-stamped
+  `nofree`/`readnone` function) so the collapse fires on them too.
+
+These are throughput wins, not correctness gaps — each is sound by
+omission today.
 
 ---
 

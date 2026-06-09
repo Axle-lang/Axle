@@ -24,15 +24,22 @@ Doesn't touch expressions with a single non-literal operand.
 | `x * 1` / `1 * x` | `x` |
 | `x * 0` / `0 * x` | `0` |
 | `x / 1` | `x` |
+| `x % 1` | `0` (purity-gated) |
 | `x | 0` / `x ^ 0` | `x` |
 | `x & 0` | `0` |
 | `x & x` / `x | x` | `x` |
 | `x ^ x` | `0` |
 | `x << 0` / `x >> 0` | `x` |
 | `x == x` / `x != x` | `true` / `false` (purity-gated) |
+| `c ? x : x` | `x` (purity-gated) |
 | `!!b` | `b` |
 
-The purity check for `x == x` refuses if `x` can throw or side-effect.
+The purity gate (`is_side_effect_free`) accepts only literals / locals /
+params / `this` and pure-arith trees over them; it refuses `Field` /
+`Index` / `Call` / `Unary`. It guards the rewrites that *drop* an
+operand: `x % 1 → 0` may only erase a pure `x` (an impure one might carry
+a bound check or call), `c ? x : x → x` may only drop a pure `c`, and
+`x == x → true` only when `x` can't throw or side-effect.
 
 ## `abs_idiom`
 

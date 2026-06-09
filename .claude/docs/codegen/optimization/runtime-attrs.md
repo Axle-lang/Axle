@@ -56,6 +56,35 @@ Symbol literals come from `axle_common::abi::symbol::*` — never hand-typed at 
 | `__axle_runtime_huge_calloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(1, 0)` | `alloc,zeroed` | `axle_huge` | — |
 | `axle_shared_alloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_shared` | — |
 | `axle_arena_alloc_slow` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_arena` | — |
+| `axle_refcount_increment` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
+| `axle_refcount_decrement` | ✓ | — | — | — | — | ✓ | — | — | — | — | — |
+| `axle_arena_allocate` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
+| `axle_arena_reset` | ✓ | — | — | — | — | ✓ | — | — | — | — | — |
+| `axle_mutex_lock` | ✓ | — | — | — | — | — | — | — | — | — | — |
+| `axle_mutex_unlock` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
+| `__axle_now` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | — |
+| `__axle_exit` | ✓ | ✓ | — | — | — | — | — | — | — | — | — |
+
+These eight rows are conservative on purpose:
+
+- **`nofree` is OFF** on the helpers that free or sit on the free chain —
+  `axle_refcount_decrement` (last strong drop → dtor + `axle_shared_free`)
+  and `axle_arena_reset` (recycles chunks) — so LLVM keeps them on the
+  alias/free graph. It stays ON for the non-freeing helpers.
+- **`nosync` is OFF everywhere here.** Refcount inc/dec and the mutex ops
+  *are* synchronisation, so they can't claim `nosync` even though they
+  observe nothing the caller can name.
+- **`willreturn` is OFF** on `axle_mutex_lock` (it can block forever) and
+  on `__axle_exit` (it never returns — and so is `noreturn`).
+- **`axle_arena_allocate`** mirrors `axle_arena_alloc_slow`'s nounwind /
+  nofree / willreturn but omits the `allocsize` / `allockind` /
+  `alloc_family` hints (the legacy slow path doesn't carry the shape).
+
+The refcount **increment** runtime body uses a `Relaxed` atomic; the
+catalog stamps only the LLVM function attributes, the ordering lives in
+`axle_runtime` (see
+[`../../memory/tiers/shared-refcount.md`](../../memory/tiers/shared-refcount.md)).
+The invariants above are test-locked in `runtime_attrs::tests`.
 
 `memory(...)` (the typed LLVM 16+ attribute) is intentionally absent — inkwell 0.9 has no builder for it. The `readonly` single-bit proxy survives ; `argmemonly` / `inaccessiblememonly` were dropped in LLVM 16 and inkwell can't currently round-trip the typed `memory(...)` replacement. The catalog will swap to the typed builder when inkwell exposes it; no codegen-call-site change is needed (the projection is exhaustive on `MemoryEffect`).
 

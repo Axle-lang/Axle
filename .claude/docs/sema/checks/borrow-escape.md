@@ -3,12 +3,13 @@
 Closes the dangling-borrow hole **without region inference**. A `borrowed` / `mut` reference is *second-class*: it
 is valid only for the duration of the call that lent it. The flow lattice
 (`flow/`) tracks consume / use-after-free *within* a function but
-deliberately does no lifetime analysis, so a borrow that is **returned**
-or **stored into a field** would outlive its owner with no diagnostic.
+deliberately does no lifetime analysis, so a borrow that **escapes the
+frame** — returned, stored into a field, stored into an array element, or
+stored through a pointer — would outlive its owner with no diagnostic.
 This check forbids those escape positions outright — only `own` and
 `Shared<T>` may outlive the call.
 
-A sibling rule already covers the third escape: `spawn(&local)` is
+A sibling rule already covers the concurrency escape: `spawn(&local)` is
 **E0509** (`hir_builder::expr::dispatch::concurrency`).
 
 ## Where it lives
@@ -26,7 +27,14 @@ binding (and every local that directly aliases one via `let r = p`):
 | Escape position | Example | Verdict |
 |---|---|---|
 | Return the binding | `return p;` | E0513 (`returned`) |
-| Store the binding in a field | `this.f = p;` / `obj.f = p;` | E0513 (`stored in a field`) |
+| Store into a field | `this.f = p;` / `obj.f = p;` | E0513 (`stored in a field`) |
+| Store into an array element | `arr[i] = p;` | E0513 (`stored in an array element`) |
+| Store through a pointer | `*q = p;` | E0513 (`stored through a pointer`) |
+
+The four escape positions map 1:1 to the assignment-target shapes
+`escape_via` classifies (`HirLValue::Field` / `Index` / `Deref`, plus the
+`Return` site); a `Local` / `Param` target is an in-frame rebind and is
+safe.
 
 The check keys on **reference identity** — it fires only when the
 escaping expression *is* the borrow binding (a bare `Param`/`Local`).
@@ -58,8 +66,9 @@ Only the **direct** escape positions are closed. An *indirect* escape — a
 borrow laundered through an intermediate data structure, or returned
 behind a `Cast` — is not tracked (the check does not peel through derived
 expressions, by design: under-report rather than risk a false positive).
-The reachable, common dangling shapes (return / field-store / spawn) are
-covered; the residue is noted in `memory/philosophy.md`.
+The reachable, common dangling shapes (return / field-store / array-store
+/ pointer-store / spawn) are covered; the residue is noted in
+`memory/philosophy.md`.
 
 ## Tripwires
 

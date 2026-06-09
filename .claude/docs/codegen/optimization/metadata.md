@@ -39,7 +39,7 @@ LLVM can hoist these loads out of loops.
 
 ## `!nonnull`
 
-`optimization/metadata/nonnull_md.rs` — on loads whose result value is guaranteed non-null. Computed from type (same rules as `pointer_is_nonnull` in [`attrs-param.md`](attrs-param.md)).
+`optimization/metadata/nonnull_md.rs` — on loads whose result value is guaranteed non-null. The fact is **read off a sema stamp**, not recomputed from the HIR type at the load site (CONV-001): field loads read `HirFieldExpr.load_attrs.nonnull`, local loads read `HirLocal::load_nonnull`, both set by `hir_analyses::load_abi_attrs` via the shared `HirType::is_nonnull_pointer` predicate (same rule as the parameter-side `nonnull` in [`attrs-param.md`](attrs-param.md)). See [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md).
 
 ## `!noundef`
 

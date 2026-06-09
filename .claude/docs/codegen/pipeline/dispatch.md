@@ -11,6 +11,9 @@ files in `stmt/`:
 - `stmt/var_decl.rs`
 - `stmt/return_stmt.rs`
 - `stmt/break_continue.rs`
+- `stmt/cleanup.rs` — the cleanup statement kinds (`StringFree`,
+  `MutexDestroy`, `StackDtor`, …) sema's `drop_insertion` emits, kept out
+  of the dispatcher so it stays a pure router
 - `stmt/mod.rs` (re-exports)
 - `stmt/tests.rs`
 
@@ -24,7 +27,8 @@ under `stmt/`.
 `hir_codegen/expr/dispatcher.rs` — matches on `HirExprKind`. Sibling
 files under `expr/`:
 
-- `expr/leaves/` — literals, locals, params
+- `expr/leaves/` — `literals.rs` (bool / char / int / float / null
+  routed through `lower_*`), `locals.rs`, `globals.rs`, `string_literal.rs`
 - `expr/control.rs` — ternary, `if` as expression, `??` (null coalesce)
 - `expr/diamond.rs` — reusable phi-merge helpers shared by `control.rs`
   and any other 2-way diamond site
@@ -55,6 +59,25 @@ Variants reaching codegen without a lowering path are handled as data, never `_ 
 
 - Variants sema rejects upstream (`AsyncBlock` → E0701, `Lambda` → E0700) get an `internal_err` stub in `expr/stubs.rs` — unreachable in a sema-clean compile.
 - Genuinely-unsupported shapes that slip through return `CodegenError::Unsupported { feature }` at their site (e.g. `CastKind::Downcast` without RTTI, `HirCallTarget::Import`, unsupported match patterns). The `check_unsupported_in_codegen.sh` watchdog caps these sites.
+
+## Facts the lowerers read off the HIR (CONV-001)
+
+The dispatchers and their lowerers never re-derive a fact from HIR shape;
+sema stamps it and codegen reads the field:
+
+- **Tail position** — `expr/calls.rs` reads the call node's
+  `HirCallExpr.effect.tail_position` (stamped by `hir_analyses::call_effects`)
+  and applies the LLVM `tail` qualifier; it does **not** consult the
+  program-level `tail_call_sites` set per call.
+- **Catch closure** — exception dispatch (`exceptions/`) reads
+  `HirProgram::catch_closure(expected) -> Vec<TypeId>` (backed by sema's
+  `subclass_closure` stamp) for the catch-arm id set, instead of holding a
+  `catch_id_set` in codegen state or recomputing the `extends` closure.
+- **Non-null loads** — `expr/leaves/locals.rs` reads
+  `HirLocal::load_nonnull` (and field loads read `HirFieldExpr.load_attrs`)
+  to attach `!nonnull` to the load, never testing the HIR type itself.
+
+See [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md).
 
 ## Add pattern
 

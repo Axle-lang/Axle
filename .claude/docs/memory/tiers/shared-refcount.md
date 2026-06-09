@@ -38,7 +38,7 @@ The counts are `u32` (4 billion refs is unreachable before OOM), so adding `Weak
 
 ```
 axle_shared_alloc(size)         → alloc(size + 16); strong = 1, weak = 1, size = size
-axle_refcount_increment(ptr)    → strong.fetch_add(1, AcqRel); saturate-then-abort on overflow
+axle_refcount_increment(ptr)    → strong.fetch_add(1, Relaxed); saturate-then-abort on overflow
 axle_refcount_decrement(ptr)    → strong.fetch_sub(1, Release); returns 1 when strong hit 0
 axle_shared_free(ptr)           → release the implicit weak: weak.fetch_sub(1); dealloc when 0
 axle_shared_downgrade(ptr)      → weak.fetch_add(1); returns the same pointer as a Weak<T>
@@ -50,7 +50,14 @@ axle_weak_upgrade(ptr)          → CAS-bump strong iff non-zero; returns ptr (S
 
 Source: `axle_runtime/src/refcount.rs`.
 
-Inc uses `AcqRel`. Dec uses `Release` with an `Acquire` fence on the last drop — same shape as Rust's `Arc<T>`, no extra indirection.
+Inc uses `Relaxed`: the caller already holds a live strong reference, so
+the block can't be freed under it, and the increment publishes nothing
+another thread needs to observe in order. The cross-thread happens-before
+is carried entirely by the decrement side — `Release` on every dec plus
+an `Acquire` fence on the last drop — so the destructor sees a quiescent,
+fully-published block. This is exactly `std::sync::Arc<T>`'s ordering
+(Relaxed clone, Release drop, Acquire fence), no extra indirection; the
+weaker increment drops a needless barrier on AArch64.
 
 OOM in `axle_shared_alloc` raises `IllegalStateException` through the runtime exception bridge and returns null rather than aborting the process.
 

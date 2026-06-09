@@ -90,6 +90,28 @@ let alias : i64[] = buf
 // origin of `malloc<i64>(16)`. `buf` and `alias` are sibling views.
 ```
 
+## Reassignment without double-free
+
+The alias collapse above keys on the `let` initialiser; a later
+**reassignment** `a = c` between two owned-array locals needs a separate
+guard. Without it, both `a` and `c` stay registered for a scope-exit
+`free`, but after the store they hold the *same* buffer — `a`'s free
+releases `c`'s buffer, then `c`'s free releases it again (double-free).
+
+`drop_insertion` tracks every owned-array local in `owned_array_locals`.
+On an assignment whose target is an owned-array local and whose RHS peels
+to another owned-array local (`drop_realiased_array_cleanup`), it
+*deregisters* the target's scope-exit free. The source remains the
+canonical owner and frees the shared buffer exactly once; the target's
+previous backing becomes unreachable and leaks — memory-safe, and
+inherent to reassigning without an explicit `free()` (the same shape as
+`a = malloc()` overwriting a live pointer).
+
+```axle
+let buf : i64[] = malloc<i64>(16)
+buf = malloc<i64>(32)    // old 16-elem buffer leaks; no double-free at exit
+```
+
 ## Owned `T[]` *fields* — synthesised destructor
 
 `drop_insertion` frees dynamic-array **locals**, never a class's own

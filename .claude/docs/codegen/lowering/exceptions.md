@@ -46,8 +46,10 @@ the absence as "doesn't match any catch".
 `program.subclass_closure: HashMap<TypeId, Vec<TypeId>>` (populated
 by [`hir_analyses::subclass_closure`](../../sema/analyses/lowering-stamps.md))
 caches the per-class transitive `extends` list ; the catch chain
-reads `program.subclass_closure[&expected]` instead of recomputing
-the closure per arm.
+reads it through the `HirProgram::catch_closure(expected) -> Vec<TypeId>`
+query (which returns the closure, or `[expected]` for an unregistered
+id) instead of recomputing the closure per arm or holding a private
+`catch_id_set` in codegen state.
 
 ## The polling
 
@@ -123,8 +125,8 @@ try.rethrow:                         ; no catch matched
 ```
 
 Subclass dispatch is wired through the closure: each catch arm
-compares against `catch_id_set(expected)` — `expected` plus every
-transitive subclass — so `catch e : Base` matches `Base` and every
+compares against `HirProgram::catch_closure(expected)` — `expected` plus
+every transitive subclass — so `catch e : Base` matches `Base` and every
 class whose `extends` chain reaches it. Throws raised inside a nested
 function call are caught too: the callee stashes the exception in the
 thread-local slot, the post-call `axle_has_exception` poll detects it

@@ -6,13 +6,13 @@ Two analyses producing hints for codegen.
 
 Detects whether a `return` is in tail-call position: `return callee(args)` where `callee(args)` is the function's last act (no pending cleanup, no defer). The pass only considers the canonical `Return(Some(Call(_)))` HIR shape — wrapped tail calls (e.g. `return f() + 0;`) are not normalised back into tail position.
 
-Stored as a set of `HirNodeId`s on `program.tail_call_sites: HashSet<HirNodeId>` (no per-call boolean on `HirCallExpr`). Codegen consults `cg.hir.tail_call_sites.contains(&expr_id)` at every call site and emits the LLVM `tail` attribute on the matching call instruction.
+The pass detects the sites into `program.tail_call_sites: HashSet<HirNodeId>`. A second analysis, `call_effects`, then **projects** that set onto each call node: `HirCallExpr.effect.tail_position` becomes `TailPosition::Tail`. Codegen reads the per-node field (no map lookup) and emits the LLVM `tail` qualifier on the matching call instruction — "sema decides, codegen reads" (CONV-001). See [`lowering-stamps.md`](lowering-stamps.md) for the `call_effects` projection.
 
-LLVM can then do **tail call optimisation**: reuse the current frame instead of pushing a new one. Important for terminal recursion (iterative Fibonacci, etc.) which would otherwise stack-overflow.
+LLVM can then do **tail call optimisation**: reuse the current frame instead of pushing a new one.
 
-### Limits
+### Relation to TRE
 
-- The HIR-side rewriter transforming terminal recursion into a loop isn't written yet (tracked in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md) Phase 3). Today it's just the LLVM `tail` attribute; LLVM does the rest if the IR allows.
+This analysis is the *hint*; the HIR-side rewriter that turns terminal recursion into an explicit loop is `self_tail_call` (TRE), now implemented — see [`../transforms/tail-call-tre.md`](../transforms/tail-call-tre.md). When a function qualifies for TRE, the recursion is removed outright; for the calls TRE can't convert (non-tail, mutual, ineligible), the `tail` qualifier is all the help LLVM gets.
 
 ## `analyses/inline_decision.rs`
 
