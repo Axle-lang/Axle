@@ -67,7 +67,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         }),
     );
 
-    if (getConfig().get<bool>("tasks.enable", true)) {
+    if (getConfig().get<boolean>("tasks.enable", true)) {
         registerTasks(context);
     }
 
@@ -113,18 +113,18 @@ async function startClient(context: vscode.ExtensionContext): Promise<void> {
         middleware: {
             provideInlayHints: async (document, range, token, next) => {
                 const cfg = getConfig();
-                if (!cfg.get<bool>("inlayHints.enable", true)) {
+                if (!cfg.get<boolean>("inlayHints.enable", true)) {
                     return [];
                 }
                 const result = await next(document, range, token);
                 if (!result) {
                     return result;
                 }
-                const showTypes = cfg.get<bool>(
+                const showTypes = cfg.get<boolean>(
                     "inlayHints.typeAnnotations",
                     true,
                 );
-                const showParams = cfg.get<bool>(
+                const showParams = cfg.get<boolean>(
                     "inlayHints.parameterNames",
                     true,
                 );
@@ -153,7 +153,7 @@ async function startClient(context: vscode.ExtensionContext): Promise<void> {
                 if (!result) {
                     return result;
                 }
-                if (getConfig().get<bool>("completion.snippets", true)) {
+                if (getConfig().get<boolean>("completion.snippets", true)) {
                     return result;
                 }
                 // Strip snippet items when the user opted out.
@@ -190,7 +190,7 @@ async function startClient(context: vscode.ExtensionContext): Promise<void> {
 
     // Status bar is wired BEFORE start so the spinner shows during
     // the initial handshake.
-    if (config.get<bool>("statusBar.enable", true)) {
+    if (config.get<boolean>("statusBar.enable", true)) {
         statusBar?.dispose();
         statusBar = createStatusBar(context, client);
     }
