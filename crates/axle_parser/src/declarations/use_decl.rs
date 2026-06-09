@@ -35,7 +35,15 @@ impl Parser {
             if !self.match_token(&Token::ColonColon) {
                 // No more `::` — whichever identifier we just parsed
                 // is the leaf. Allow a trailing `as alias`.
-                let last = path.pop().expect("path starts with one segment");
+                // `path` is seeded with one segment before the loop and
+                // only grows — an empty pop is a structural bug surfaced
+                // as a diagnostic, not a panic.
+                let Some(last) = path.pop() else {
+                    return Err(ParseError::new(
+                        "use path lost its leading segment",
+                        self.previous_span(),
+                    ));
+                };
                 let alias = if self.match_token(&Token::As) {
                     Some(self.expect_identifier()?)
                 } else {

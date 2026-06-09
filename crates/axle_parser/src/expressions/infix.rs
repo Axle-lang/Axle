@@ -129,8 +129,15 @@ impl Parser {
         r_bp: u8,
         start: Span,
     ) -> Result<Expression, ParseError> {
-        // SAFETY: token is verified as compound-assign by caller (parse_infix dispatch guard)
-        let op = compound_to_binary_op(&token).expect("token is compound-assign");
+        // The parse_infix dispatch guard only routes compound-assign
+        // tokens here; a non-compound token reaching this point is a
+        // dispatch-table bug surfaced as a diagnostic, not a panic.
+        let Some(op) = compound_to_binary_op(&token) else {
+            return Err(ParseError::new(
+                format!("expected a compound-assignment operator, got {}", token),
+                start,
+            ));
+        };
         self.advance();
         let value = self.parse_expression_bp(r_bp)?;
         let span = start.merge(self.previous_span());
