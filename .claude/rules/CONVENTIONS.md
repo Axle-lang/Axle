@@ -608,7 +608,15 @@ enumerated, unless it sits inside an `impl HirVisit* / HirStmtRewrite` or
 delegates descent to `walk_hir_stmt*`, so the `axle_hir::visitor` descent
 skeleton is never re-rolled by hand), `check_no_raw_ptr_outside_unsafe.sh`
 (every `… as ptr` cast in the stdlib `.axle` surface is confined to an
-`unsafe { … }` block — the early-warning mirror of the sema E0707 gate).
+`unsafe { … }` block — the early-warning mirror of the sema E0707 gate),
+`check_facade_delegates.sh` (a stateless static façade class never
+re-declares a `native fn` its module already exposes as a free fn — it
+delegates, so one FFI symbol keeps one Axle-side contract),
+`check_single_libc_binding.sh` (every libc/libm symbol has exactly one
+`@link_name` binding, under `ffi/`; consumers go through
+`use std::ffi::…`), `check_no_vestigial_handle.sh` (a `handle : i64`
+field only lives on a real handle class — one with a constructor or
+methods that populate it).
 
 This §11 table is the **authoritative** list of watchdogs (CONV-045);
 `CLAUDE.md` and `.claude/docs/overview/pipeline.md` reference it rather

@@ -14,7 +14,7 @@
 
 use std::ffi::libc::fs;     // fs::fopen / fs::fread / fs::fseek / ... + fs::SEEK_* / fs::EOF
 use std::ffi::libc::cstr::strByteLen;   // byte length of a `string` (mem's libc_strlen is ptr-typed)
-use std::text::{bytesToString, parseI32, parseI64, parseF64};   // byte→string + base-10 / IEEE-754 parsers
+use std::text::{bytesToString, bufferAddr, parseI32, parseI64, parseF64};   // byte→string bridges + base-10 / IEEE-754 parsers
 use std::lang::{IOException, FileNotFoundException, ParseException};
 
 // ─── stdin handle (portable runtime shim) ───────────────────
@@ -36,7 +36,10 @@ native fn axle_libc_stdin() : ptr;
 // module; they are confined to these two helpers' `unsafe` blocks so
 // every call site stays cast-free.
 
-/** View an `i64` FILE* handle as the opaque `ptr` the `fs::` bindings expect. */
+/**
+ * View an `i64` address (a stored FILE* handle, or a buffer address from
+ * `bufferAddr`) as the opaque `ptr` the `fs::` bindings expect.
+ */
 fn asStream(handle : i64) : ptr {
     unsafe { return handle as ptr; }
 }
@@ -56,8 +59,10 @@ fn streamHandle(s : ptr) : i64 {
 fn __readBytes(stream : ptr, count : i64) : string {
     if (count <= 0) { return ""; }
     let buf : i8[] = malloc<i8>(count);
-    let got : i64 = 0;
-    unsafe { got = fs::fread(buf as ptr, 1, count, stream); }
+    // The raw destination pointer `fread` needs is materialised through
+    // the safe `bufferAddr` / `asStream` bridges, so this site carries
+    // no pointer cast of its own.
+    let got : i64 = fs::fread(asStream(bufferAddr(buf)), 1, count, stream);
     return bytesToString(buf, got);
 }
 
