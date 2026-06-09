@@ -1,14 +1,10 @@
-//! `tower-lsp` dispatcher. Each handler is wrapped in
-//! [`std::panic::AssertUnwindSafe::catch_unwind`] so that a bug in
-//! one request can't poison the whole server process.
-//!
-//! The server keeps one [`Document`] per open URI in a `DashMap`.
-//! Every `didOpen`/`didChange` runs the full analysis pipeline and
-//! stashes the resulting [`AnalysisReport`] on the document so
-//! request handlers can query without re-analysing.
+//! `tower-lsp` dispatcher: routes each LSP request to its provider,
+//! wrapped in `catch_unwind` so one bad request can't poison the server.
+//! One [`Document`] per open URI in a `DashMap`; `didOpen`/`didChange`
+//! re-run the (debounced) analysis pipeline and stash the report so
+//! read-only handlers query without re-analysing. Capabilities live in
+//! [`crate::capabilities`].
 
-use crate::analysis::analyze_project;
-use crate::diagnostics;
 use crate::document::Document;
 use crate::{
     code_actions, completion, document_symbols, folding, goto, highlight, hover, inlay_hints,
@@ -16,40 +12,29 @@ use crate::{
 };
 use dashmap::DashMap;
 use std::panic::AssertUnwindSafe;
-use std::path::PathBuf;
 use tower_lsp::jsonrpc::Result as LspResult;
 use tower_lsp::lsp_types::{
-    CodeActionOrCommand, CodeActionParams, CodeActionProviderCapability, CompletionItem,
-    CompletionOptions, CompletionParams, CompletionResponse, DidChangeTextDocumentParams,
-    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
-    DocumentHighlight, DocumentHighlightParams, DocumentSymbolParams, DocumentSymbolResponse,
-    FoldingRange, FoldingRangeParams, FoldingRangeProviderCapability, GotoDefinitionParams,
-    GotoDefinitionResponse, Hover, HoverParams, HoverProviderCapability,
-    ImplementationProviderCapability, InitializeParams, InitializeResult, InitializedParams,
-    InlayHint, InlayHintParams, Location, MessageType, OneOf, PrepareRenameResponse,
-    ReferenceParams, RenameOptions, RenameParams, SelectionRange, SelectionRangeParams,
-    SelectionRangeProviderCapability, SemanticTokens, SemanticTokensFullOptions,
-    SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
-    SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, SignatureHelp,
-    SignatureHelpOptions, SignatureHelpParams, SymbolInformation, TextDocumentPositionParams,
-    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions,
-    TextDocumentSyncSaveOptions, TypeDefinitionProviderCapability, Url, WorkDoneProgressOptions,
-    WorkspaceEdit, WorkspaceSymbolParams,
+    CodeActionOrCommand, CodeActionParams, CompletionItem, CompletionParams, CompletionResponse,
+    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
+    DidSaveTextDocumentParams, DocumentHighlight, DocumentHighlightParams, DocumentSymbolParams,
+    DocumentSymbolResponse, FoldingRange, FoldingRangeParams, GotoDefinitionParams,
+    GotoDefinitionResponse, Hover, HoverParams, InitializeParams, InitializeResult,
+    InitializedParams, InlayHint, InlayHintParams, Location, MessageType, PrepareRenameResponse,
+    ReferenceParams, RenameParams, SelectionRange, SelectionRangeParams, SemanticTokens,
+    SemanticTokensParams, SemanticTokensResult, ServerInfo, SignatureHelp, SignatureHelpParams,
+    SymbolInformation, TextDocumentPositionParams, Url, WorkspaceEdit, WorkspaceSymbolParams,
 };
 use tower_lsp::{Client, LanguageServer};
 use tracing::instrument;
-
-/// Settle window (ms) before a `didChange` triggers analysis. Keystroke
-/// bursts within the window collapse to a single re-analysis.
-const DEBOUNCE_MS: u64 = 150;
 
 pub struct AxleLanguageServer {
     pub client: Client,
     pub documents: DashMap<Url, Document>,
     /// Per-URI debounce generation. Each edit bumps the counter; an
     /// analysis task that wakes to find its generation superseded drops
-    /// out, so only the last edit in a burst is analysed.
-    analysis_gen: DashMap<Url, u64>,
+    /// out, so only the last edit in a burst is analysed. The debounced
+    /// re-analysis + panic-guard machinery lives in [`crate::dispatch`].
+    pub(crate) analysis_gen: DashMap<Url, u64>,
 }
 
 impl AxleLanguageServer {
@@ -60,87 +45,6 @@ impl AxleLanguageServer {
             analysis_gen: DashMap::new(),
         }
     }
-
-    /// Re-run the full pipeline for `uri` (debounced, off the async
-    /// reactor), replace the document's cached report, and push
-    /// diagnostics. The analysis is dropped if a newer edit superseded
-    /// the snapshot it ran against, so stale diagnostics never land.
-    async fn reanalyze(&self, uri: Url) {
-        let generation = {
-            let mut g = self.analysis_gen.entry(uri.clone()).or_insert(0);
-            *g += 1;
-            *g
-        };
-        tokio::time::sleep(std::time::Duration::from_millis(DEBOUNCE_MS)).await;
-        if self.analysis_gen.get(&uri).map(|g| *g) != Some(generation) {
-            return; // a newer edit arrived during the settle window
-        }
-
-        // Snapshot (text, version) together so the published diagnostics
-        // are always labelled with the exact text they describe.
-        let (text, version) = match self.documents.get(&uri) {
-            Some(d) => (d.text(), d.version),
-            None => return,
-        };
-        let path = uri
-            .to_file_path()
-            .unwrap_or_else(|_| PathBuf::from(uri.path()));
-
-        // The pipeline (project discovery + lex + parse + sema) is
-        // CPU-bound and reads sibling files from disk; run it off the
-        // async reactor so concurrent requests aren't blocked. The active
-        // buffer's unsaved `text` is authoritative; siblings come from disk.
-        let report = match tokio::task::spawn_blocking(move || {
-            let model = axle_project::discover(&path);
-            analyze_project(&model, &path, &text)
-        })
-        .await
-        {
-            Ok(r) => r,
-            Err(e) => {
-                tracing::error!(?uri, error = %e, "analysis task failed to join");
-                return;
-            }
-        };
-        // Publish only the active file's diagnostics — errors located in
-        // sibling modules belong to those files, not this one.
-        let diagnostics = diagnostics::collect_for_source(&report, report.source_id);
-        let new_good = report.analysis.clone();
-
-        // Guarded write: discard the result if the document advanced past
-        // the snapshot we analysed (a newer edit is already in flight).
-        {
-            let Some(mut d) = self.documents.get_mut(&uri) else {
-                return;
-            };
-            if d.version != version {
-                return;
-            }
-            if let Some(good) = new_good {
-                d.last_good_analysis = Some(good);
-            }
-            d.report = Some(report);
-        }
-
-        self.client
-            .publish_diagnostics(uri, diagnostics, Some(version))
-            .await;
-    }
-
-    /// Run `f` against the cached document, trapping panics. Returns
-    /// the fallback value if the document is unknown or `f` panics.
-    fn with_doc<R>(&self, uri: &Url, fallback: R, f: impl FnOnce(&Document) -> R) -> R {
-        let Some(doc) = self.documents.get(uri) else {
-            return fallback;
-        };
-        match std::panic::catch_unwind(AssertUnwindSafe(|| f(&doc))) {
-            Ok(v) => v,
-            Err(panic) => {
-                tracing::error!(?uri, ?panic, "handler panicked");
-                fallback
-            }
-        }
-    }
 }
 
 #[tower_lsp::async_trait]
@@ -148,63 +52,7 @@ impl LanguageServer for AxleLanguageServer {
     #[instrument(skip_all)]
     async fn initialize(&self, _params: InitializeParams) -> LspResult<InitializeResult> {
         Ok(InitializeResult {
-            capabilities: ServerCapabilities {
-                // Full-text sync, plus save notifications so a saved
-                // sibling refreshes cross-file analysis for open files.
-                text_document_sync: Some(TextDocumentSyncCapability::Options(
-                    TextDocumentSyncOptions {
-                        open_close: Some(true),
-                        change: Some(TextDocumentSyncKind::FULL),
-                        save: Some(TextDocumentSyncSaveOptions::Supported(true)),
-                        ..Default::default()
-                    },
-                )),
-                hover_provider: Some(HoverProviderCapability::Simple(true)),
-                definition_provider: Some(OneOf::Left(true)),
-                type_definition_provider: Some(TypeDefinitionProviderCapability::Simple(true)),
-                implementation_provider: Some(ImplementationProviderCapability::Simple(true)),
-                document_symbol_provider: Some(OneOf::Left(true)),
-                completion_provider: Some(CompletionOptions {
-                    resolve_provider: Some(false),
-                    // `.` triggers member completion ; `:` covers
-                    // `::` (scoped paths + import segments) — VS
-                    // Code fires on every char in the trigger set,
-                    // so both halves of `::` re-invoke us and the
-                    // context detector picks up the right shape.
-                    trigger_characters: Some(vec![".".into(), ":".into()]),
-                    ..Default::default()
-                }),
-                signature_help_provider: Some(SignatureHelpOptions {
-                    trigger_characters: Some(vec!["(".into(), ",".into()]),
-                    retrigger_characters: None,
-                    work_done_progress_options: WorkDoneProgressOptions::default(),
-                }),
-                references_provider: Some(OneOf::Left(true)),
-                document_highlight_provider: Some(OneOf::Left(true)),
-                rename_provider: Some(OneOf::Right(RenameOptions {
-                    prepare_provider: Some(true),
-                    work_done_progress_options: WorkDoneProgressOptions::default(),
-                })),
-                code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
-                workspace_symbol_provider: Some(OneOf::Left(true)),
-                inlay_hint_provider: Some(OneOf::Left(true)),
-                folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
-                selection_range_provider: Some(SelectionRangeProviderCapability::Simple(true)),
-                semantic_tokens_provider: Some(
-                    SemanticTokensServerCapabilities::SemanticTokensOptions(
-                        SemanticTokensOptions {
-                            legend: SemanticTokensLegend {
-                                token_types: semantic_tokens::token_types(),
-                                token_modifiers: Vec::new(),
-                            },
-                            range: Some(false),
-                            full: Some(SemanticTokensFullOptions::Bool(true)),
-                            work_done_progress_options: WorkDoneProgressOptions::default(),
-                        },
-                    ),
-                ),
-                ..ServerCapabilities::default()
-            },
+            capabilities: crate::capabilities::server_capabilities(),
             server_info: Some(ServerInfo {
                 name: "axle-lsp".into(),
                 version: Some(env!("CARGO_PKG_VERSION").into()),

@@ -49,10 +49,12 @@
 //! crate.
 
 pub mod analysis;
+pub mod capabilities;
 pub mod code_actions;
 pub mod completion;
 pub mod conversions;
 pub mod diagnostics;
+pub mod dispatch;
 pub mod doc_comments;
 pub mod document;
 pub mod document_symbols;
