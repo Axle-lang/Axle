@@ -21,10 +21,7 @@ STDLIB_AXLE="$ROOT/crates/axle_stdlib/axle"
 # Façades whose delegation rewrite has not landed yet. An entry here
 # downgrades the hit to a warning; remove the entry when the class
 # delegates (the script then enforces it forever).
-KNOWN_VIOLATIONS=(
-    "system.axle:System"
-    "random.axle:Random"
-)
+KNOWN_VIOLATIONS=()
 
 is_known() {
     local key="$1"
