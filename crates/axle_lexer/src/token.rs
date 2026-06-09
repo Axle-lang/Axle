@@ -354,6 +354,9 @@ pub mod primitive_ty {
 /// here. A mismatch is caught by the tests at the bottom of this
 /// module.
 pub mod kw {
+    pub const LET: &str = "let";
+    pub const CONST: &str = "const";
+    pub const USE: &str = "use";
     pub const NEW: &str = "new";
     pub const THIS: &str = "this";
     pub const SUPER: &str = "super";
