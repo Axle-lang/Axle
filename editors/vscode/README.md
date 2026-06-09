@@ -19,9 +19,16 @@ isn't running.
   for `fn`, `class`, `for`, `if`, `match`, `let` are surfaced in
   bare-identifier contexts.
 - **Diagnostics** with hint lines.
-- **Hover** with rendered types and signatures.
-- **Go to definition / find references / rename** for locals,
-  parameters, and user functions.
+- **Hover** with rendered types and signatures (spelled exactly as the
+  compiler's diagnostics).
+- **Navigation** — go to definition, type definition, and
+  implementations; find references; document highlight.
+- **Rename** for locals, parameters, and functions — **across every
+  project file** the symbol appears in.
+- **Folding** of blocks and **expand-selection** by syntax.
+- **Project-aware analysis** — `use crate::…` resolves across sibling
+  modules and `axle.toml` dependencies, so navigation, completion, and
+  workspace symbols span the whole project.
 - **Document + workspace symbols** (outline view, Ctrl+T).
 - **Inlay hints** for inferred types and parameter names. Each
   category can be toggled independently.
@@ -156,15 +163,14 @@ and triggers a restart when it isn't.
 
 ## Known limitations
 
-The language server is pre-1.0. Some surfaces work partially:
+The language server is pre-1.0. Remaining gaps:
 
-- **Non-ASCII source files**: positions may drift on files with
-  non-ASCII characters before the cursor (UTF-16 ↔ byte offset
-  fix in progress).
-- **`prepareRename`**: VS Code may show "rename not available" on
-  valid targets; click "Rename Symbol" anyway and it usually works.
-- **`signatureHelp` active parameter**: the highlighted parameter
-  in the popup may not match the cursor position exactly.
+- **Rename scope**: cross-file rename covers locals, parameters, and
+  functions; method / field / type rename is not yet offered.
+- **Incremental re-analysis**: each edit is debounced and re-runs the
+  full pipeline (no Salsa layer yet) — comfortable up to a few kLOC.
+- **Formatting**: `textDocument/formatting` awaits a dedicated
+  `axle_fmt` crate.
 
 Track progress on the
 [issue tracker](https://gitlab.com/axle-lang/axle/-/issues).

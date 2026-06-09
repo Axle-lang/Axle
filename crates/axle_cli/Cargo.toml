@@ -67,6 +67,7 @@ axle_lexer.workspace = true
 axle_parser.workspace = true
 axle_ast.workspace = true
 axle_sema.workspace = true
+axle_project.workspace = true
 axle_codegen.workspace = true
 axle_hir.workspace = true
 # Pulls in the `pub const STDLIB_BITCODE` / `STDLIB_METADATA`
@@ -82,8 +83,6 @@ bincode.workspace = true
 clap.workspace = true
 colored.workspace = true
 ariadne.workspace = true
-serde = { workspace = true }
-toml = "0.8"
 
 [dev-dependencies]
 # `hir_ab.rs` test reconstructs the pipeline to compare AST vs HIR

@@ -5,8 +5,8 @@
 //! Placement: immediately before the `=` sign of the statement, so a
 //! `let x = 1;` gets rendered as `let x[: i32] = 1;`. A declaration that
 //! already spells its type (`let x : i64 = 1;`) gets **no** hint — the
-//! `: T` would just duplicate the annotation already on screen. When no
-//! `=` is present (pattern decl, ignored by the MVP) the hint is skipped.
+//! `: T` would just duplicate the annotation already on screen. A
+//! declaration with no `=` (a pattern binding) gets no hint.
 //!
 //! Filters to the requested range so scrolling long files doesn't
 //! ask the sema for thousands of hints per viewport.
@@ -108,7 +108,7 @@ fn build_hint(
 
     let anchor_span = Span::with_source(stmt_span.source(), anchor_byte, anchor_byte);
     let pos = source_map.span_to_lsp_range(anchor_span)?.start;
-    let ty_str = crate::hover::format_type(ty, hir);
+    let ty_str = crate::render::render_type(hir, ty);
 
     let range_start = to_tower_range(source_map.span_to_lsp_range(anchor_span)?).start;
     // Position must point at the `=` so the hint renders just before it.

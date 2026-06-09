@@ -8,6 +8,7 @@
 use crate::analysis::{Analysis, AnalysisReport};
 use crate::doc_comments::DocComments;
 use ropey::Rope;
+use std::path::PathBuf;
 
 /// Materialised source + its doc-comment scan, refreshed on every rope
 /// change. `replace_all` (FULL document sync — see `server.rs`) is the
@@ -30,6 +31,10 @@ impl DocCache {
 pub struct Document {
     pub rope: Rope,
     pub version: i32,
+    /// Filesystem path of this document, when its URI is a `file://`
+    /// path. Lets path-aware features (local-module import completion)
+    /// discover the project; `None` in tests and for non-file URIs.
+    pub path: Option<PathBuf>,
     /// Most recent analysis result. `None` only during the brief
     /// window between `didOpen` inserting the document and the
     /// initial analysis landing — handlers must treat that
@@ -54,6 +59,7 @@ impl Document {
         Self {
             rope: Rope::from_str(text),
             version,
+            path: None,
             report: None,
             last_good_analysis: None,
             doc_cache: DocCache::build(text),

@@ -153,6 +153,27 @@ fn dot_context_suppresses_keywords() {
 }
 
 #[test]
+fn dot_context_numeric_proposes_to_string() {
+    // A numeric receiver proposes the primitive `toString()` method
+    // (mirrors sema's `try_numeric_method`), not statement keywords.
+    let src = "fn main() : void { let n = 1; let s = n.toString(); }";
+    let doc = doc_with(src);
+    let dot = src.find("n.toString").unwrap() + 2; // right after `n.`
+    let items = completion::items(&doc, Position::new(0, dot as u32));
+    let ls = labels(&items);
+    assert!(
+        ls.contains(&"toString"),
+        "numeric receiver should propose `toString`, got {:?}",
+        ls
+    );
+    assert!(
+        !ls.contains(&"fn"),
+        "member completion must not leak keywords, got {:?}",
+        ls
+    );
+}
+
+#[test]
 fn bare_completion_auto_imports_unimported_class() {
     // `HashMap` isn't in the prelude and isn't imported here, so its
     // bare-identifier completion carries an auto-import edit.

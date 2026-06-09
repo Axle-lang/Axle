@@ -46,6 +46,13 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
         let Some(code_str) = diag_code(diag) else {
             continue;
         };
+        // `let` → `const` quick fix for the prefer-const lint.
+        if code_str == crate::lints::PREFER_CONST {
+            if let Some(action) = prefer_const_action(doc, diag, &params.text_document.uri) {
+                out.push(CodeActionOrCommand::CodeAction(action));
+            }
+            continue;
+        }
         for action in candidates_for(
             &code_str,
             &diag.message,
@@ -58,6 +65,69 @@ pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCom
         }
     }
     out
+}
+
+/// Quick fix for the prefer-const lint: rewrite the `let` keyword that
+/// introduces the flagged binding to `const`. The lint's range is the
+/// identifier; the `let` is found just before it on the same line (the
+/// declaration head is ASCII, so byte offsets line up with the editor's
+/// UTF-16 columns there).
+fn prefer_const_action(
+    doc: &Document,
+    diag: &tower_lsp::lsp_types::Diagnostic,
+    uri: &Url,
+) -> Option<CodeAction> {
+    let line_idx = diag.range.start.line as usize;
+    if line_idx >= doc.rope.len_lines() {
+        return None;
+    }
+    let line = doc.rope.line(line_idx).to_string();
+    let upto = diag.range.start.character as usize;
+    let head = line.get(..upto.min(line.len()))?;
+    let kw = last_word(head, "let")?;
+    let range = Range {
+        start: Position::new(diag.range.start.line, kw as u32),
+        end: Position::new(diag.range.start.line, (kw + "let".len()) as u32),
+    };
+    let mut changes = HashMap::new();
+    changes.insert(
+        uri.clone(),
+        vec![TextEdit {
+            range,
+            new_text: "const".to_string(),
+        }],
+    );
+    Some(CodeAction {
+        title: "Change `let` to `const`".to_string(),
+        kind: Some(CodeActionKind::QUICKFIX),
+        diagnostics: Some(vec![diag.clone()]),
+        edit: Some(WorkspaceEdit {
+            changes: Some(changes),
+            document_changes: None,
+            change_annotations: None,
+        }),
+        ..Default::default()
+    })
+}
+
+/// Byte offset of the last standalone `word` in `head` (bounded by
+/// non-identifier characters), or `None`.
+fn last_word(head: &str, word: &str) -> Option<usize> {
+    let bytes = head.as_bytes();
+    let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut found = None;
+    let mut from = 0;
+    while let Some(rel) = head[from..].find(word) {
+        let at = from + rel;
+        let before_ok = at == 0 || !is_ident(bytes[at - 1]);
+        let after = at + word.len();
+        let after_ok = after >= bytes.len() || !is_ident(bytes[after]);
+        if before_ok && after_ok {
+            found = Some(at);
+        }
+        from = at + 1;
+    }
+    found
 }
 
 fn diag_code(d: &tower_lsp::lsp_types::Diagnostic) -> Option<String> {
@@ -191,7 +261,7 @@ fn suggest_replacements(
 ) -> Vec<CodeAction> {
     let mut candidates: Vec<(usize, String)> = Vec::new();
     for f in &hir.functions {
-        if f.name.contains("::__") {
+        if axle_hir::naming::is_synthetic_function(&f.name) {
             continue;
         }
         let d = levenshtein(undefined, &f.name);

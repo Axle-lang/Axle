@@ -45,7 +45,9 @@ pub fn references_at(
         .into_iter()
         .filter_map(|span| {
             Some(Location {
-                uri: uri.clone(),
+                // A reference may sit in another project file.
+                uri: crate::conversions::uri_for_source(&report.source_map, span.source())
+                    .unwrap_or_else(|| uri.clone()),
                 range: to_tower_range(report.source_map.span_to_lsp_range(span)?),
             })
         })

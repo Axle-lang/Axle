@@ -35,7 +35,6 @@ ORGANIC_ALLOWLIST=(
     'crates/axle_stdlib/native/'              # FFI shim modules
     'crates/axle_stdlib/build_modules/metadata.rs'  # stdlib metadata table — dense, no natural split
     'crates/axle_bench/src/runner.rs'         # benchmark harness
-    'crates/axle_lsp/src/completion.rs'       # contextual completion: 6 context handlers + keyword/snippet/string-method tables — submodule split candidate
 )
 
 HITS=$(mktemp)
