@@ -177,6 +177,29 @@ fn column_bytes_to_utf16(text: &str, offset: u32, col_bytes: u32) -> u32 {
     slice.chars().map(|c| c.len_utf16() as u32).sum()
 }
 
+/// Convert a UTF-16 code-unit column (an LSP `Position::character`) into a
+/// UTF-8 byte offset within `line_text`, measured from the line start.
+///
+/// The inverse of the column conversion [`span_to_lsp_range`] applies on
+/// the way out: an editor reports the cursor column in UTF-16 code units
+/// (the LSP 3.17 default encoding), and the byte offset is what
+/// [`crate::Span`] and the rope index against. Clamps to the line's byte
+/// length when `utf16_col` runs past the last character, and rounds a
+/// column that lands inside a surrogate pair up to the next char
+/// boundary.
+///
+/// [`span_to_lsp_range`]: SourceMap::span_to_lsp_range
+pub fn column_utf16_to_bytes(line_text: &str, utf16_col: u32) -> u32 {
+    let mut utf16 = 0u32;
+    for (byte_idx, ch) in line_text.char_indices() {
+        if utf16 >= utf16_col {
+            return byte_idx as u32;
+        }
+        utf16 += ch.len_utf16() as u32;
+    }
+    line_text.len() as u32
+}
+
 /// Zero-based `(line, character)` position in LSP wire format.
 /// `character` counts **UTF-16 code units** from the start of the
 /// line, per the LSP 3.17 default encoding (`utf-16`).
@@ -276,5 +299,16 @@ mod tests {
             range.start.character, 2,
             "character must be UTF-16 code-unit count (2), not UTF-8 bytes (3)"
         );
+    }
+
+    /// `column_utf16_to_bytes` is the reverse of the `character` encoding:
+    /// a UTF-16 column of 1 past the 2-byte `é` is byte offset 2.
+    #[test]
+    fn column_utf16_to_bytes_round_trips_multibyte() {
+        assert_eq!(column_utf16_to_bytes("é x", 0), 0);
+        assert_eq!(column_utf16_to_bytes("é x", 1), 2, "past `é` is byte 2");
+        assert_eq!(column_utf16_to_bytes("é x", 2), 3, "the `x` is byte 3");
+        // A column past the line end clamps to the line's byte length.
+        assert_eq!(column_utf16_to_bytes("ab", 9), 2);
     }
 }

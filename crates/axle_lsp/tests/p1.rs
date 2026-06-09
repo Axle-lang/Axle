@@ -84,6 +84,33 @@ fn main() : i32 {
     );
 }
 
+#[test]
+fn signature_help_active_param_tracks_cursor() {
+    // The active parameter follows the cursor: on the first argument it
+    // is 0, on the second (past the comma) it is 1.
+    let src = "\
+fn add(a: i32, b: i32) : i32 { return a + b; }
+fn main() : i32 { return add(1, 2); }
+";
+    let doc = doc_with(src);
+    let line = src.lines().position(|l| l.contains("add(1")).unwrap() as u32;
+    let line_text = src.lines().nth(line as usize).unwrap();
+    let c1 = line_text.find('1').unwrap() as u32;
+    let c2 = line_text.rfind('2').unwrap() as u32;
+    let sh1 = signature_help::signature_at(&doc, Position::new(line, c1)).unwrap();
+    assert_eq!(
+        sh1.active_parameter,
+        Some(0),
+        "cursor on first arg → param 0"
+    );
+    let sh2 = signature_help::signature_at(&doc, Position::new(line, c2)).unwrap();
+    assert_eq!(
+        sh2.active_parameter,
+        Some(1),
+        "cursor on second arg → param 1"
+    );
+}
+
 // -- References --------------------------------------------------------
 
 #[test]
@@ -156,4 +183,20 @@ fn prepare_rename_none_on_nothing_under_cursor() {
     let doc = doc_with(src);
     // Middle of whitespace inside the body — no node.
     assert!(rename::prepare(&doc, Position::new(0, 18)).is_none());
+}
+
+#[test]
+fn prepare_rename_returns_placeholder_on_local() {
+    let src = "fn main() : i32 { let x = 1; return x + x; }";
+    let doc = doc_with(src);
+    let resp = rename::prepare(&doc, Position::new(0, 36))
+        .expect("prepareRename must offer a range on a renameable local");
+    match resp {
+        tower_lsp::lsp_types::PrepareRenameResponse::RangeWithPlaceholder {
+            placeholder, ..
+        } => {
+            assert_eq!(placeholder, "x");
+        }
+        other => panic!("expected RangeWithPlaceholder, got {:?}", other),
+    }
 }

@@ -26,7 +26,8 @@ pub fn signature_at(doc: &Document, position: Position) -> Option<SignatureHelp>
     let offset = position_to_offset(&doc.rope, position)?;
     let call = find_enclosing_call(&analysis.hir, report.source_id, offset)?;
     let callee = resolve_callee(&call.call, &analysis.hir)?;
-    let active = active_param_index(&call.call, offset);
+    let max_param = callee.params.len().saturating_sub(1) as u32;
+    let active = active_param_index(&doc.rope, call.start, call.end, offset).min(max_param);
     Some(render(callee, &analysis.hir, active))
 }
 
@@ -115,13 +116,48 @@ fn resolve_callee<'a>(call: &HirCallExpr, hir: &'a HirProgram) -> Option<&'a Hir
     }
 }
 
-fn active_param_index(call: &HirCallExpr, _cursor: u32) -> u32 {
-    // No byte-level tracking of commas post-parse; approximate with
-    // the number of already-emitted args whose span ends before the
-    // cursor. Falls back to 0 when arg spans don't order cleanly.
-    // A richer implementation would parse the text directly to
-    // count commas between the opening `(` and the cursor.
-    call.args.len().saturating_sub(1) as u32
+/// The active parameter index: the number of top-level commas between the
+/// call's opening `(` and the cursor. Slices the rope from the call's
+/// start to the cursor, tracks bracket depth, and skips string / char
+/// literals so a `,` inside an argument's nested call or string doesn't
+/// advance the count. Falls back to `0` when no `(` precedes the cursor.
+fn active_param_index(rope: &ropey::Rope, call_start: u32, call_end: u32, cursor: u32) -> u32 {
+    let end = cursor.min(call_end);
+    let (s, e) = (call_start as usize, end as usize);
+    if e <= s || e > rope.len_bytes() {
+        return 0;
+    }
+    let text = rope.byte_slice(s..e).to_string();
+    let Some(open) = text.find('(') else {
+        return 0;
+    };
+    let mut depth = 0i32;
+    let mut commas = 0u32;
+    let mut in_str: Option<char> = None;
+    let mut chars = text[open + 1..].chars();
+    while let Some(c) = chars.next() {
+        if let Some(quote) = in_str {
+            if c == '\\' {
+                chars.next();
+            } else if c == quote {
+                in_str = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => in_str = Some(c),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                if depth == 0 {
+                    break;
+                }
+                depth -= 1;
+            }
+            ',' if depth == 0 => commas += 1,
+            _ => {}
+        }
+    }
+    commas
 }
 
 fn render(callee: &HirFunction, hir: &HirProgram, active: u32) -> SignatureHelp {

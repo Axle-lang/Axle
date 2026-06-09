@@ -83,20 +83,10 @@ fn field_span(class: TypeId, index: u32, hir: &HirProgram) -> Option<Span> {
 }
 
 fn type_span(id: TypeId, hir: &HirProgram) -> Option<Span> {
-    // Type definitions don't carry an explicit span today — lean on
-    // the first method's span for classes, or the first field's span
-    // for structs. Returning `None` is acceptable when neither is
-    // available.
-    let (_, def) = hir.types.get(id.0 as usize)?;
-    match def {
-        HirTypeDef::Class { methods, .. } => methods
-            .first()
-            .and_then(|&mid| hir.functions.get(mid.0 as usize).map(|f| f.span)),
-        HirTypeDef::Struct { fields, .. } => fields.first().map(|f| f.span),
-        HirTypeDef::Interface { methods, .. } => methods.first().map(|m| m.span),
-        HirTypeDef::Enum { variants, .. } => variants.first().map(|v| v.span),
-        HirTypeDef::Alias { .. } => None,
-    }
+    // The declaration head span is stamped on the `HirTypeDef` by sema,
+    // so navigation lands on the `class Foo` / `struct Bar` line rather
+    // than the first member.
+    hir.type_def_span(id)
 }
 
 fn type_head_span(ty: &axle_hir::HirType, hir: &HirProgram) -> Option<Span> {

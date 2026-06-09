@@ -9,6 +9,7 @@
 use crate::conversions::to_tower_range;
 use crate::document::Document;
 use axle_diagnostics::{SourceMap, Span};
+use axle_hir::ids::TypeId;
 use axle_hir::{HirFunction, HirProgram, HirTypeDef};
 use tower_lsp::lsp_types::{DocumentSymbol, SymbolKind};
 
@@ -34,8 +35,8 @@ pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
     }
 
     // Types first — classes, structs, enums, interfaces.
-    for (_, def) in &analysis.hir.types {
-        if let Some(sym) = type_symbol(def, &analysis.hir, &report.source_map) {
+    for (tid, def) in &analysis.hir.types {
+        if let Some(sym) = type_symbol(*tid, def, &analysis.hir, &report.source_map) {
             out.push(sym);
         }
     }
@@ -58,6 +59,7 @@ pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
 
 #[allow(deprecated)]
 fn type_symbol(
+    id: TypeId,
     def: &HirTypeDef,
     hir: &HirProgram,
     source_map: &SourceMap,
@@ -69,7 +71,7 @@ fn type_symbol(
             methods,
             ..
         } => {
-            let span = class_span(methods, fields, hir)?;
+            let span = hir.type_def_span(id)?;
             let mut children = Vec::new();
             for f in fields {
                 if let Some(sym) = simple_symbol(&f.name, SymbolKind::FIELD, f.span, source_map) {
@@ -97,7 +99,7 @@ fn type_symbol(
             Some(sym)
         }
         HirTypeDef::Struct { name, fields, .. } => {
-            let span = fields.first()?.span;
+            let span = hir.type_def_span(id)?;
             let children: Vec<_> = fields
                 .iter()
                 .filter_map(|f| simple_symbol(&f.name, SymbolKind::FIELD, f.span, source_map))
@@ -114,7 +116,7 @@ fn type_symbol(
             })
         }
         HirTypeDef::Enum { name, variants, .. } => {
-            let span = variants.first()?.span;
+            let span = hir.type_def_span(id)?;
             let children: Vec<_> = variants
                 .iter()
                 .filter_map(|v| simple_symbol(&v.name, SymbolKind::ENUM_MEMBER, v.span, source_map))
@@ -131,7 +133,7 @@ fn type_symbol(
             })
         }
         HirTypeDef::Interface { name, methods, .. } => {
-            let span = methods.first()?.span;
+            let span = hir.type_def_span(id)?;
             let children: Vec<_> = methods
                 .iter()
                 .filter_map(|m| simple_symbol(&m.name, SymbolKind::METHOD, m.span, source_map))
@@ -149,19 +151,6 @@ fn type_symbol(
         }
         HirTypeDef::Alias { .. } => None,
     }
-}
-
-fn class_span(
-    methods: &[axle_hir::FunctionId],
-    fields: &[axle_hir::HirField],
-    hir: &HirProgram,
-) -> Option<Span> {
-    if let Some(&mid) = methods.first() {
-        if let Some(f) = hir.functions.get(mid.0 as usize) {
-            return Some(f.span);
-        }
-    }
-    fields.first().map(|f| f.span)
 }
 
 #[allow(deprecated)]

@@ -14,7 +14,7 @@
 use crate::conversions::{position_to_offset, to_tower_range};
 use crate::document::Document;
 use crate::references::{classify_cursor, collect_reference_spans, RefTarget};
-use axle_hir::{HirNodeId, HirProgram};
+use axle_hir::HirProgram;
 use std::collections::HashMap;
 use tower_lsp::jsonrpc::{Error, ErrorCode};
 use tower_lsp::lsp_types::{Position, PrepareRenameResponse, TextEdit, Url, WorkspaceEdit};
@@ -28,8 +28,11 @@ pub fn prepare(doc: &Document, position: Position) -> Option<PrepareRenameRespon
     let node = analysis
         .span_index
         .smallest_enclosing(report.source_id, offset)?;
-    let _target = classify_cursor(&analysis.hir, node)?;
-    let (span, placeholder) = identifier_at_node(&analysis.hir, node, &doc.rope)?;
+    // Only renameable symbols (locals, params, user functions) get a
+    // prepare response; refuse the rest by returning `None`.
+    classify_cursor(&analysis.hir, node)?;
+    let (start, end, placeholder) = word_at_offset(&doc.rope, offset)?;
+    let span = axle_diagnostics::Span::with_source(report.source_id, start, end);
     let range = to_tower_range(report.source_map.span_to_lsp_range(span)?);
     Some(PrepareRenameResponse::RangeWithPlaceholder { range, placeholder })
 }
@@ -95,18 +98,33 @@ pub fn rename(
     }))
 }
 
-fn identifier_at_node(
-    _hir: &HirProgram,
-    _node: HirNodeId,
-    _rope: &ropey::Rope,
-) -> Option<(axle_diagnostics::Span, String)> {
-    // The HIR's classification doesn't store the raw identifier
-    // string — we'd recover it by slicing the rope at the cursor's
-    // word boundary. For L.P1 we keep the implementation simple and
-    // let the server read the placeholder from the spec's
-    // "Range" variant instead; revisit when multi-word identifiers
-    // or underscores prove problematic.
-    None
+/// The identifier word covering `offset` in the rope: its byte range and
+/// text. Scans left then right over identifier bytes (`[A-Za-z0-9_]`);
+/// returns `None` when the cursor is not on an identifier or the word
+/// doesn't start with an identifier-start character.
+fn word_at_offset(rope: &ropey::Rope, offset: u32) -> Option<(u32, u32, String)> {
+    let len = rope.len_bytes() as u32;
+    if offset > len {
+        return None;
+    }
+    let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut start = offset;
+    while start > 0 && is_word(rope.byte((start - 1) as usize)) {
+        start -= 1;
+    }
+    let mut end = offset;
+    while end < len && is_word(rope.byte(end as usize)) {
+        end += 1;
+    }
+    if start == end {
+        return None;
+    }
+    let text = rope.byte_slice(start as usize..end as usize).to_string();
+    let first = text.chars().next()?;
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return None;
+    }
+    Some((start, end, text))
 }
 
 fn is_valid_identifier(s: &str) -> bool {

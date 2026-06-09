@@ -6,26 +6,27 @@
 //! rope-backed document, which is what
 //! [`axle_hir::span_index::SpanIndex::smallest_enclosing`] expects.
 //!
-//! **UTF-16 caveat.** The LSP spec mandates UTF-16 code-unit indexing
-//! for `Position::character`. Treated as a byte offset
-//! within the line — correct for ASCII source, wrong for multi-byte
-//! content. Revisit when Axle accepts non-ASCII identifiers or when
-//! a test forces us to. Rolling out proper UTF-8
-//! ↔ UTF-16 bookkeeping is a one-function change in this file.
+//! `Position::character` is a UTF-16 code-unit column (the LSP 3.17
+//! default encoding); it is converted to a UTF-8 byte column through
+//! [`axle_diagnostics::source::column_utf16_to_bytes`], the symmetric
+//! inverse of the forward direction's `character` encoding.
 
-use axle_diagnostics::source::LspRange as AxleLspRange;
+use axle_diagnostics::source::{column_utf16_to_bytes, LspRange as AxleLspRange};
 use ropey::Rope;
 use tower_lsp::lsp_types::{Position, Range};
 
 /// Convert an LSP position to a byte offset inside the rope.
 /// Returns `None` if the position lies past the rope's last line.
+/// `pos.character` is interpreted as a UTF-16 code-unit column.
 pub fn position_to_offset(rope: &Rope, pos: Position) -> Option<u32> {
     let line = pos.line as usize;
     if line >= rope.len_lines() {
         return None;
     }
     let line_start = rope.line_to_byte(line);
-    let raw = line_start.checked_add(pos.character as usize)?;
+    let line_text = rope.line(line).to_string();
+    let col_bytes = column_utf16_to_bytes(&line_text, pos.character) as usize;
+    let raw = line_start.checked_add(col_bytes)?;
     u32::try_from(raw).ok()
 }
 

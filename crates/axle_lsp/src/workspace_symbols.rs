@@ -65,7 +65,7 @@ fn collect_symbols(
             });
         }
     }
-    for (_, def) in &hir.types {
+    for (tid, def) in &hir.types {
         let name = match def {
             HirTypeDef::Class { name, .. }
             | HirTypeDef::Struct { name, .. }
@@ -83,8 +83,11 @@ fn collect_symbols(
             HirTypeDef::Enum { .. } => SymbolKind::ENUM,
             HirTypeDef::Alias { .. } => SymbolKind::CLASS,
         };
-        // Types don't carry a primary span — pick the first field/method span.
-        if let Some(loc) = first_span(def, hir).and_then(|s| location_from_span(uri, s, source_map))
+        // Navigation lands on the declaration head (`class Foo`), stamped
+        // on the `HirTypeDef` by sema.
+        if let Some(loc) = hir
+            .type_def_span(*tid)
+            .and_then(|s| location_from_span(uri, s, source_map))
         {
             out.push(SymbolInformation {
                 name: name.clone(),
@@ -103,25 +106,6 @@ fn matches(name: &str, needle: &str) -> bool {
         return true;
     }
     name.to_lowercase().contains(needle)
-}
-
-fn first_span(def: &HirTypeDef, hir: &HirProgram) -> Option<axle_diagnostics::Span> {
-    match def {
-        HirTypeDef::Class {
-            methods, fields, ..
-        } => {
-            if let Some(&mid) = methods.first() {
-                if let Some(f) = hir.functions.get(mid.0 as usize) {
-                    return Some(f.span);
-                }
-            }
-            fields.first().map(|f| f.span)
-        }
-        HirTypeDef::Struct { fields, .. } => fields.first().map(|f| f.span),
-        HirTypeDef::Interface { methods, .. } => methods.first().map(|m| m.span),
-        HirTypeDef::Enum { variants, .. } => variants.first().map(|v| v.span),
-        HirTypeDef::Alias { .. } => None,
-    }
 }
 
 fn location_from_span(
