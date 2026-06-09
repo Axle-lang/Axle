@@ -1,6 +1,7 @@
 //! Axle Language Server.
 //!
-//! Current scope: pre-salsa MVP covering the core feature set:
+//! Backed by a full-pipeline re-analysis on every change (no incremental
+//! cache). It implements:
 //!
 //! - `initialize` / `initialized` / `shutdown`,
 //! - `textDocument/{didOpen,didChange,didClose}` with full-text sync,
@@ -37,32 +38,45 @@
 //! - `workspace/symbol` — fuzzy-filtered symbols across every open
 //!   document.
 //!
+//! Analysis is project-aware: the active file's import closure (sibling
+//! modules, `axle.toml` path dependencies) is compiled as one unit, so
+//! `use crate::…` resolves and navigation crosses files.
+//!
 //! What is deliberately absent:
 //! the `salsa` incremental layer (every request re-runs the full
 //! pipeline), error recovery in the parser (sema bails on the
 //! first error, though `last_good_analysis` keeps hover/completion
-//! alive while the user edits through a break), the VSCode
-//! extension, and a source-formatter crate.
+//! alive while the user edits through a break), and a source-formatter
+//! crate.
 
 pub mod analysis;
+pub mod capabilities;
 pub mod code_actions;
 pub mod completion;
 pub mod conversions;
 pub mod diagnostics;
+pub mod dispatch;
 pub mod doc_comments;
 pub mod document;
 pub mod document_symbols;
+pub mod folding;
 pub mod goto;
+pub mod highlight;
 pub mod hover;
 pub mod imports;
 pub mod inlay_hints;
+pub mod lints;
 pub mod logging;
+pub mod memory;
 pub mod references;
 pub mod rename;
+pub mod render;
+pub mod selection;
 pub mod semantic_tokens;
 pub mod server;
 pub mod signature_help;
 pub mod stdlib;
+pub mod type_nav;
 pub mod workspace_symbols;
 
 pub use server::AxleLanguageServer;

@@ -115,8 +115,6 @@ Implemented for the contexts above. Pending:
   `obj.`). The fallback to `last_good_analysis` with span
   invalidation is planned and would let `.` completion work
   through transient parse errors.
-- **Cross-file import completion.** Workspace `.axle` modules
-  aren't walked — only stdlib modules surface in `use` paths.
 - **Numeric / array primitive methods.** The numeric `toString()`
   family and built-in array methods aren't yet in the member-items
   producer.

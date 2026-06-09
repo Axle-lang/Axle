@@ -79,24 +79,32 @@ spans rather than a folded constant or an inlined body.
 See [`../sema/pipeline/config.md`](../sema/pipeline/config.md) for
 the full per-pass justification.
 
+Analysis is **project-aware**: the active file's import closure
+(sibling modules resolved like the compiler — `crate::a::b` →
+`<root>/a/b.axle` — plus `axle.toml` path dependencies) is compiled as
+one unit (`analysis::analyze_project` over `axle_project`), so
+`use crate::…` resolves, goto / references / `workspace/symbol` cross
+files, and `use crate::…::|` completion lists local modules. The active
+buffer is served unsaved; siblings are read from disk and refreshed on
+`didSave`.
+
 ## What's planned (not implemented)
 
-- **Incremental sync.** `didChange` re-runs the full pipeline on a
-  rope-reconstructed snapshot. There is no Salsa-style memoised
-  layer and no debouncing. Acceptable up to ~3 kLOC.
-- **Cross-file resolution.** Each open file is analysed in isolation.
-  `use` paths to user modules don't resolve. `workspace/symbol`
-  only scans currently-open documents.
-- **UTF-16 position decoding.** `conversions::position_to_offset`
-  treats `Position::character` as a byte offset; spec says UTF-16
-  code units. Fine for ASCII source, drift on non-ASCII.
+- **Incremental (Salsa) layer.** `didChange` is debounced (150 ms) and
+  runs off the async reactor, but still re-runs the full pipeline on a
+  rope snapshot — no Salsa-style memoisation. Acceptable up to ~3 kLOC.
+- **Cross-file rename / hierarchy.** Rename is still single-file;
+  `implementation`, `typeDefinition`, and call / type hierarchy are not
+  yet provided.
 
 ## Layer
 
-L4. Depends on L1–L3 (`axle_diagnostics`, `axle_lexer`,
-`axle_parser`, `axle_hir`, `axle_sema`, `axle_stdlib`). No direct
-dep on `axle_codegen`, `axle_runtime`, or `axle_ast` (the AST is
-reached via sema).
+L4. Depends on L1–L3 (`axle_diagnostics`, `axle_ast`, `axle_lexer`,
+`axle_parser`, `axle_hir`, `axle_sema`, `axle_project`, `axle_stdlib`).
+The `axle_ast` dep is the merged multi-file `Program` built in
+`analyze_project`; `axle_project` (L3) is the shared module resolver,
+also used by `axle_cli`. No direct dep on `axle_codegen` or
+`axle_runtime`.
 
 ## See also
 

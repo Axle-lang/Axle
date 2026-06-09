@@ -1,11 +1,10 @@
 //! `workspace/symbol` handler.
 //!
-//! Fuzzy-filters every symbol from every currently-open document
-//! against the query string. Without a persistent workspace index
-//! this only knows about files the client has sent a `didOpen` for —
-//! good enough for day-to-day editing, insufficient for
-//! navigate-to-any-definition in a monorepo. That bigger case
-//! requires the salsa layer and a file-crawler.
+//! Substring-filters the symbols of every open document's HIR against the
+//! query. Because each document is analysed as its whole project unit,
+//! the results span the project's files once any of them is open. Files
+//! belonging to no open project are not indexed — that needs a persistent
+//! file-crawler, which is not part of this crate.
 
 use crate::document::Document;
 use axle_diagnostics::SourceMap;
@@ -48,10 +47,10 @@ fn collect_symbols(
         if f.span.source().is_anonymous() {
             continue;
         }
-        if f.name.contains("::__") {
+        if axle_hir::naming::is_synthetic_function(&f.name) {
             continue;
         }
-        if !matches(&f.name, needle) {
+        if !name_matches(&f.name, needle) {
             continue;
         }
         if let Some(loc) = location_from_span(uri, f.span, source_map) {
@@ -65,26 +64,24 @@ fn collect_symbols(
             });
         }
     }
-    for (_, def) in &hir.types {
-        let name = match def {
-            HirTypeDef::Class { name, .. }
-            | HirTypeDef::Struct { name, .. }
-            | HirTypeDef::Interface { name, .. }
-            | HirTypeDef::Enum { name, .. }
-            | HirTypeDef::Alias { name, .. } => name,
+    for (tid, def) in &hir.types {
+        // Type aliases are transparent name shortcuts — not surfaced as
+        // their own symbol (matching the document outline).
+        let (name, kind) = match def {
+            HirTypeDef::Class { name, .. } => (name, SymbolKind::CLASS),
+            HirTypeDef::Struct { name, .. } => (name, SymbolKind::STRUCT),
+            HirTypeDef::Interface { name, .. } => (name, SymbolKind::INTERFACE),
+            HirTypeDef::Enum { name, .. } => (name, SymbolKind::ENUM),
+            HirTypeDef::Alias { .. } => continue,
         };
-        if !matches(name, needle) {
+        if !name_matches(name, needle) {
             continue;
         }
-        let kind = match def {
-            HirTypeDef::Class { .. } => SymbolKind::CLASS,
-            HirTypeDef::Struct { .. } => SymbolKind::STRUCT,
-            HirTypeDef::Interface { .. } => SymbolKind::INTERFACE,
-            HirTypeDef::Enum { .. } => SymbolKind::ENUM,
-            HirTypeDef::Alias { .. } => SymbolKind::CLASS,
-        };
-        // Types don't carry a primary span — pick the first field/method span.
-        if let Some(loc) = first_span(def, hir).and_then(|s| location_from_span(uri, s, source_map))
+        // Navigation lands on the declaration head (`class Foo`), stamped
+        // on the `HirTypeDef` by sema.
+        if let Some(loc) = hir
+            .type_def_span(*tid)
+            .and_then(|s| location_from_span(uri, s, source_map))
         {
             out.push(SymbolInformation {
                 name: name.clone(),
@@ -98,30 +95,11 @@ fn collect_symbols(
     }
 }
 
-fn matches(name: &str, needle: &str) -> bool {
+fn name_matches(name: &str, needle: &str) -> bool {
     if needle.is_empty() {
         return true;
     }
     name.to_lowercase().contains(needle)
-}
-
-fn first_span(def: &HirTypeDef, hir: &HirProgram) -> Option<axle_diagnostics::Span> {
-    match def {
-        HirTypeDef::Class {
-            methods, fields, ..
-        } => {
-            if let Some(&mid) = methods.first() {
-                if let Some(f) = hir.functions.get(mid.0 as usize) {
-                    return Some(f.span);
-                }
-            }
-            fields.first().map(|f| f.span)
-        }
-        HirTypeDef::Struct { fields, .. } => fields.first().map(|f| f.span),
-        HirTypeDef::Interface { methods, .. } => methods.first().map(|m| m.span),
-        HirTypeDef::Enum { variants, .. } => variants.first().map(|v| v.span),
-        HirTypeDef::Alias { .. } => None,
-    }
 }
 
 fn location_from_span(
@@ -131,7 +109,9 @@ fn location_from_span(
 ) -> Option<Location> {
     let range = source_map.span_to_lsp_range(span)?;
     Some(Location {
-        uri: uri.clone(),
+        // A symbol may be defined in another project file.
+        uri: crate::conversions::uri_for_source(source_map, span.source())
+            .unwrap_or_else(|| uri.clone()),
         range: crate::conversions::to_tower_range(range),
     })
 }

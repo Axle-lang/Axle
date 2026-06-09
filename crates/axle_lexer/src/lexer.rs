@@ -278,6 +278,31 @@ mod tests {
     }
 
     #[test]
+    fn test_kw_constants_lex_as_keywords_not_identifiers() {
+        use crate::token::kw;
+        let all = [
+            kw::LET,
+            kw::CONST,
+            kw::USE,
+            kw::NEW,
+            kw::THIS,
+            kw::SUPER,
+            kw::PTR,
+            kw::SHARED,
+            kw::VOLATILE,
+            kw::UNSAFE,
+            kw::READONLY,
+        ];
+        for s in all {
+            let tokens = tokenize(s).expect("kw constant must lex");
+            assert!(
+                !matches!(tokens[0].token, Token::Identifier(_)),
+                "kw `{s}` must mirror a logos keyword rule, not lex as an identifier"
+            );
+        }
+    }
+
+    #[test]
     fn test_tokenize_single_keyword() {
         let tokens = tokenize("const").unwrap();
         assert_eq!(tokens[0].token, Token::Const);

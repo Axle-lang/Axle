@@ -9,13 +9,20 @@ use ropey::Rope;
 use std::collections::HashSet;
 use tower_lsp::lsp_types::Position;
 
+/// Surface separator of `use` paths and qualified names (`a::b::C`).
+pub const PATH_SEP: &str = "::";
+
+/// Prefix of an import line — the `use` keyword plus its mandatory
+/// space, for prefix-scanning raw source lines.
+pub const USE_PREFIX: &str = "use ";
+
 /// Where a fresh `use` line should be inserted: the start of the line
 /// after the last top-level `use …;`, or the top of the file when there
 /// is none.
 pub fn insert_position(rope: &Rope) -> Position {
     let mut line = 0u32;
     for (idx, l) in rope.lines().enumerate() {
-        if l.to_string().trim_start().starts_with("use ") {
+        if l.to_string().trim_start().starts_with(USE_PREFIX) {
             line = idx as u32 + 1;
         }
     }
@@ -28,7 +35,7 @@ pub fn imported_names(rope: &Rope) -> HashSet<String> {
     let mut out = HashSet::new();
     for l in rope.lines() {
         let line = l.to_string();
-        let Some(rest) = line.trim().strip_prefix("use ") else {
+        let Some(rest) = line.trim().strip_prefix(USE_PREFIX) else {
             continue;
         };
         let rest = rest.trim().trim_end_matches(';').trim();
@@ -37,7 +44,7 @@ pub fn imported_names(rope: &Rope) -> HashSet<String> {
             for part in inner.split(',') {
                 insert_bound_name(&mut out, part);
             }
-        } else if let Some(last) = rest.rsplit("::").next() {
+        } else if let Some(last) = rest.rsplit(PATH_SEP).next() {
             insert_bound_name(&mut out, last);
         }
     }
@@ -56,7 +63,13 @@ fn insert_bound_name(out: &mut HashSet<String>, segment: &str) {
 /// `/`-separated metadata path) into scope — matching the full path the
 /// compiler's own diagnostic hint suggests, so it always resolves.
 pub fn use_line(module_path: &str, name: &str) -> String {
-    format!("use {}::{};\n", module_path.replace('/', "::"), name)
+    format!("use {}::{};\n", module_use_path(module_path), name)
+}
+
+/// The surface (`::`-separated) spelling of a `/`-separated stdlib
+/// metadata module path — the one place that owns this conversion.
+pub fn module_use_path(module_path: &str) -> String {
+    module_path.replace('/', PATH_SEP)
 }
 
 #[cfg(test)]

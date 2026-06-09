@@ -151,12 +151,12 @@ impl<'a> TokenCollector<'a> {
             return;
         };
         let text = slice.to_string();
-        let Some(sep_off) = text.find("::") else {
+        let Some(sep_off) = text.find(crate::imports::PATH_SEP) else {
             self.push(span, ns_token);
             return;
         };
         let ns_span = Span::new(start as u32, (start + sep_off) as u32);
-        let leaf_start = start + sep_off + 2;
+        let leaf_start = start + sep_off + crate::imports::PATH_SEP.len();
         let leaf_span = Span::new(leaf_start as u32, end as u32);
         self.push(ns_span, ns_token);
         self.push(leaf_span, leaf_token);
