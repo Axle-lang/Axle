@@ -63,6 +63,35 @@ The following emission decisions are unconditional:
 | `!nonnull` on loads of heap-pointer locals | Eliminates the null-branch in downstream uses |
 | `!prof !{!"branch_weights", cold, hot}` on runtime guards | Overflow / OOM / divide-by-zero / bounds-check guards stay off the hot path |
 
+## The LLVM pass pipeline per opt level
+
+Driven by `compiler/pipeline.rs` (LLVM 18 New Pass Manager via
+`Module::run_passes`; the per-pass legacy `PassManager` accessors are
+gone):
+
+| Level | IR passes | Codegen scheduler (`to_inkwell`) |
+|---|---|---|
+| `-O0` | none (`pass_target_machine` returns `None`; `run_passes` no-ops) | `None` — generic CPU, reproducible output |
+| `-O1` | `default<O1>` | `Less` |
+| `-O2` | `default<O2>` | `Default` |
+| `-O3` | `default<O3>` | `Aggressive` |
+| `-Os` / `-Oz` | `default<Os>` / `default<Oz>` (size signal lives in the IR pipeline string) | `Default` (clang's approach) |
+
+The `default<O…>` string covers mem2reg / instcombine / inlining /
+LICM / DSE / simplifycfg / GVN / loop-unroll / vectorisation in one
+shot. At `-O ≥ 1` the pass target machine is host-CPU-tuned
+(`host_cpu_attrs()`, cached per process) and shared between the pass
+run and object emission; per-fn `"target-cpu"` / `"target-features"`
+attrs are stamped only at `-O ≥ 1` too — `-O0` keeps both empty for
+host-reproducible unoptimised builds.
+
+One exception at `-O0`: when stdlib bitcode was merged,
+`prepare_user_module` runs a **standalone `globaldce`**
+(`strip_dead_globals`, generic machine) after `internalize_post_link`,
+so the entire folded stdlib (~400 KB of bodies) isn't codegen'd and
+linked into every unoptimised compile. At `-O ≥ 1` the `default<O…>`
+pipeline's own globaldce covers it.
+
 ## Why attach so much
 
 LLVM can only do what we prove. Without `!tbaa`, every pointer is assumed to alias every other → no vectorisation, no load hoisting, no inter-load CSE.

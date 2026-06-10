@@ -45,6 +45,10 @@ governs *what is freed* when one does. When an exception leaves a frame
 with no enclosing `try`, the owned locals live at the throwing call must
 still be released on the synthesised unwind edge — `drop_insertion`
 stamps them per call site and codegen re-emits them before propagating.
+A throwing **constructor** unwinds the same way: the ctor-invoking
+allocation expression (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` /
+`SharedAlloc`) carries the stamp on its own node id, and codegen's
+`invoke_ctor` reads it on the post-ctor unwind edge.
 See
 [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)
 §"Owned-local cleanup on a propagated exception".

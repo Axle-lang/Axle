@@ -9,10 +9,15 @@
 │    synthesize_user_class_bases                             │
 ├────────────────────────────────────────────────────────────┤
 │ 1. Pre-passes (hir_builder/passes/)                        │
-│    preregister_ids        — reserve TypeId / FunctionId    │
-│    preregister_signatures — fn signatures, no bodies       │
-│    lower_declarations     — bodies → HIR                   │
-│    ctx.naming.ids.freeze()                                 │
+│    preregister_ids          — reserve TypeId / FunctionId  │
+│    preregister_signatures   — fn signatures, no bodies     │
+│    preregister_field_layouts— flattened base-first field   │
+│                               layout per user class        │
+│    lower_declarations       — bodies → HIR                 │
+│    ctx.naming.ids.freeze()  — also publishes next_node_id  │
+│    synth_dtor::run          — synthesised field-freeing    │
+│                               destructors (fresh ids, post-│
+│                               freeze, before any check)    │
 ├────────────────────────────────────────────────────────────┤
 │ 2. Pre-check transforms (hir_passes::pipeline::run_pre_check)│
 │    const_fold                                              │
@@ -59,7 +64,8 @@
 │    subclass_closure                                        │
 ├────────────────────────────────────────────────────────────┤
 │ 6. Debug invariants                                        │
-│    program.assert_well_formed / validate_references        │
+│    program.assert_well_formed / assert_analyses_ran        │
+│    / validate_references                                   │
 └────────────────────────────────────────────────────────────┘
 ```
 

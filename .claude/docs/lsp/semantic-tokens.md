@@ -92,8 +92,10 @@ construction.
 `encode_tokens` :
 
 1. Resolves each `RawToken { span, ty }` to `(line, character,
-   length, type)` via the per-document `SourceMap`. Lines are
-   0-based UTF-16 columns.
+   length, type)` via `SourceMap::locate` — 0-based lines, **byte**
+   columns (not the UTF-16 conversion the range handlers use), so a
+   line containing multi-byte characters before a token paints it
+   shifted. Tokens are byte-length too.
 2. Sorts by `(line, character)` so the delta encoding is monotonic.
 3. Dedupes consecutive tokens that share `(line, character, length)`
    to absorb HIR nodes whose spans overlap.

@@ -1,18 +1,19 @@
 # Crate layout
 
-15 workspace crates organised in 4 layers. A 16th crate, `axle_fuzz`, is
+16 workspace crates organised in 4 layers. A 17th crate, `axle_fuzz`, is
 kept outside the workspace (`exclude` in the root `Cargo.toml`) because it
 is a nightly-only `cargo-fuzz` target — see `crates/axle_fuzz/README.md`.
 
 | Crate | Layer | Role | README |
 |---|---|---|---|
-| `axle_common` | L1 | NodeId, AxleType (re-export), ABI constants, VectorizeHint | — |
-| `axle_diagnostics` | L1 | Span, SourceId, SourceMap, Diagnostic, Severity, ErrorCode | — |
+| `axle_common` | L1 | NodeId, AxleType (re-export), ABI constants, VectorizeHint | `crates/axle_common/README.md` |
+| `axle_diagnostics` | L1 | Span, SourceId, SourceMap, Diagnostic, Severity, ErrorCode | `crates/axle_diagnostics/README.md` |
 | `axle_ast` | L1 | AST nodes + AstVisitor | `crates/axle_ast/README.md` |
 | `axle_hir` | L1 | HIR nodes + HirVisit/HirVisitMut + naming + stdlib_metadata | `crates/axle_hir/README.md` |
 | `axle_lexer` | L2 | Tokenisation via logos | `crates/axle_lexer/README.md` |
 | `axle_parser` | L2 | Recursive descent + Pratt → AST | `crates/axle_parser/README.md` |
 | `axle_sema` | L2 | AST → HIR + ownership/exception/type/escape walkers | `crates/axle_sema/README.md` |
+| `axle_project` | L3 | Package model shared by CLI + LSP: `axle.toml` manifest, import graph, dependencies-first source merge (the CLI's single translation unit), per-file `ProjectModel` (LSP), `layout::` canonical package-layout spellings. Depends only on `axle_diagnostics` / `axle_ast` / `axle_lexer` / `axle_parser` | — |
 | `axle_codegen` | L3 | HIR → LLVM IR via inkwell + binary via lld | `crates/axle_codegen/README.md` |
 | `axle_runtime` | L3 | libaxle_runtime.a: arena, refcount, mutex, exception, FFI | `crates/axle_runtime/README.md` |
 | `axle_stdlib` | L3 | Stdlib .axle + embedded bitcode + native FFI | `crates/axle_stdlib/README.md` |
@@ -28,13 +29,13 @@ is a nightly-only `cargo-fuzz` target — see `crates/axle_fuzz/README.md`.
 
 - **L1 (domain)** — pure, no side effects, types + traits only
 - **L2 (analysis)** — pure functions on L1 structures (lexer, parser, sema)
-- **L3 (infrastructure)** — concrete implementations (LLVM codegen, runtime FFI, stdlib)
-- **L4 (handlers)** — user entry points (CLI, LSP, bench)
+- **L3 (infrastructure)** — concrete implementations (LLVM codegen, runtime FFI, stdlib) + front-end support shared by the drivers (project/module resolution)
+- **L4 (handlers)** — user entry points (CLI, LSP, bench, doc generator)
 
 ## Architectural rules (R-01 … R-08)
 
 ### R-01 — Zero circular dependencies
-`tools/check_layers.sh` validates in CI. `Cargo.toml` files only mention crates of layer ≤ their own.
+`tools/check_layers.sh` validates in CI. `Cargo.toml` files only mention crates of layer ≤ their own. The script also pins `axle_project`'s edges: it must not depend on `axle_sema`, `axle_codegen`, `axle_runtime`, `axle_cli`, or `axle_lsp` — project resolution stops at the parser.
 
 ### R-02 — L2 = pure functions
 No disk/network I/O, no mutable global state, no `process::exit`. Diagnostics are returned.

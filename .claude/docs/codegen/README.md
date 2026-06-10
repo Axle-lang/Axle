@@ -4,24 +4,30 @@ Codegen consumes `HirProgram` (produced by sema) and emits LLVM IR, which become
 
 ## Public surface
 
-`Compiler` (in `compiler.rs`) is the only entry point. Build with
+`Compiler` is the only entry point, split across `compiler/`:
+`mod.rs` (the builder struct + `with_*` configuration surface),
+`pipeline.rs` (module preparation + the LLVM pass pipeline), and
+`emit.rs` (the terminal `compile_hir_to_*` emitters). Build with
 `Compiler::new(module_name)` then chain the builders, finally one of
-the terminal `compile_hir_to_*` methods.
+the terminal methods.
 
 ```rust
-// Builders
+// Builders (compiler/mod.rs)
 Compiler::new(module_name: impl Into<String>) -> Self
     .with_target(spec: TargetSpec)         -> Self
     .with_stdlib(meta: StdlibMetadata)     -> Self   // override default metadata
     .with_opt_level(level: OptLevel)       -> Self
     .with_internal_linkage_default(on)     -> Self   // stamp `Linkage::Internal` on user fns
+    .with_extra_bitcode(bc: &'static [u8]) -> Self   // fold stdlib/runtime bitcode before emit
+    .with_link_lib(lib)                    -> Self   // external lib (`-l` / `/DEFAULTLIB:`)
+    .with_lib_path(dir)                    -> Self   // search dir (`-L` / `/LIBPATH:`)
     .opt_level(&self)                      -> OptLevel  // accessor
 
-// Terminal emitters
+// Terminal emitters (compiler/emit.rs)
 .compile_hir_to_ir_str(&hir)               -> Result<String,   Vec<CodegenError>>  // LLVM IR text
 .compile_hir_to_bitcode(&hir)              -> Result<Vec<u8>,  Vec<CodegenError>>  // LLVM bitcode bytes
 .compile_hir_to_bitcode_file(&hir, &path)  -> Result<(),       Vec<CodegenError>>  // bitcode → file
-.compile_hir_to_asm(&hir)                  -> Result<String,   Vec<CodegenError>>  // target asm text
+.compile_hir_to_asm(&hir, &path)           -> Result<(),       Vec<CodegenError>>  // .s file
 .compile_hir_to_object(&hir, &path)        -> Result<(),       Vec<CodegenError>>  // .o file
 .compile_hir_to_binary(&hir, &path)        -> Result<(),       Vec<CodegenError>>  // native executable
 ```
@@ -30,9 +36,12 @@ Compiler::new(module_name: impl Into<String>) -> Self
 `Unsupported { feature }`, `Internal`, and `RuntimeLibNotFound`.
 `inkwell::builder::BuilderError` converts into `LlvmError` through a
 `From` impl, so call sites use `?` without naming the inkwell type.
-There is no public `link_with_stdlib` method on `Compiler` — bitcode
-merging in production happens via the top-level `ir_to_binary` /
-`module_to_binary` re-exports from `axle_codegen::binary`.
+Production bitcode merging goes through `with_extra_bitcode`: the CLI
+folds `STDLIB_BITCODE` + `RUNTIME_BITCODE` in, and
+`compiler/pipeline.rs::prepare_user_module` links every blob into the
+user module (then prunes dead externals) before the pass pipeline runs.
+`bitcode_link.rs` exposes the public `link_with_stdlib` /
+`merge_bitcodes` helpers for the single-blob (test) path.
 
 ## Layer
 

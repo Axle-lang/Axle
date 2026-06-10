@@ -36,7 +36,7 @@ builder, plus three thematic post-build groupings, so each surface
 
 | Sub-dir | Role |
 |---|---|
-| `hir_builder/` | The AST→HIR builder itself: `mod.rs` (`build_with_ctx`, a one-line delegator to `SemaPipeline::new(ast, ctx).run()`) + `pipeline/` (`orchestrate.rs` = `SemaPipeline` named-stage driver, `checks_run.rs` = the `CheckRegistry` blocking-check sequence), `ctx/`, `expr/`, `stmt/`, `function/`, `passes/` (pre-passes: `preregister_ids`, `preregister_signatures`, `lower_declarations`), `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`, `scope.rs`, `tables.rs`, `synthesis.rs`, `declaration_visitor.rs`, `null_propagate.rs`, `null_scope.rs`, `util/`. |
+| `hir_builder/` | The AST→HIR builder itself: `mod.rs` (`build_with_ctx`, a one-line delegator to `SemaPipeline::new(ast, ctx).run()`) + `pipeline/` (`orchestrate.rs` = `SemaPipeline` named-stage driver, `checks_run.rs` = the `CheckRegistry` blocking-check sequence), `ctx/`, `expr/`, `stmt/`, `function/`, `passes/` (pre-passes: `preregister_ids`, `preregister_signatures`, `field_layouts`, `lower_declarations`), `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`, `scope.rs`, `tables.rs`, `synthesis.rs`, `declaration_visitor.rs`, `null_propagate.rs`, `null_scope.rs`, `util/`. |
 | `hir_checks/` | Blocking diagnostics: `ownership/` (with `flow/`), `exception_check`, `return_type`, `flow/` (reachability + non-bool condition), `double_await`, `main_present`, `range_check`, `unsupported_features`, `closeable_check` (E0511 — `Closeable` local without `close()`). |
 | `hir_passes/` | HIR rewrites. The pre-check / post-check ones are driven by `hir_passes::pipeline::{run_pre_check, run_post_check}`: `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `escape/`, `inline_trivial/`, `self_tail_call/`, `strength_reduce`, `licm/`, `cse`, `dce`, `uninit_alloc/`, `monotonic_break/`, `auto_vectorize/`, `slot_class/`. The check-interleaved transforms (`refcount_balance`, `drop_insertion/`, `return_widening`) are invoked from the `CheckRegistry`. |
 | `hir_analyses/` | Read-only post-check stamps driven by `hir_analyses::run_all`: `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `param_abi_attrs`, `load_abi_attrs`, `inline_decision`, `ffi_string_ownership`, `alloc_routing/`, `index_signedness/`, `loop_unroll/`, `loop_arena_scope`, `subclass_closure`. Each pass flips its bit on `HirProgram::analyses_run` so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program. |
@@ -97,6 +97,20 @@ Run before any HIR rewrite that depends on their decisions. Diagnostics carry th
 - **Exception** — checked-vs-unchecked distinction; `throws` clause matching; throwing a non-`Throwable` is rejected. The hierarchy is walked via `is_exception_class()`, not against a name allowlist.
 - **Type** — assignability, nullable narrowing, bounds inference (`N < i` mirror form, `i == N` equality narrowing on `Add` / `Sub` / `Mul`).
 - **Flow reachability** — unreachable-code detection, missing-return detection on non-`void` functions, try-catch exhaustiveness.
+
+## Verification surface
+
+Two harnesses lock the pipeline beyond the per-pass unit tests:
+
+- **Cross-pass invariants** — `crates/axle_sema/tests/invariants.rs`
+  pins the inter-pass contracts (pass ordering, stamp presence,
+  cleanup coverage — e.g. `ctor_invoking_alloc_carries_unwind_cleanup_stamp`).
+  Any change to the pipeline order must keep the suite green.
+- **Fuzz oracle** — `crates/axle_fuzz/fuzz_targets/fuzz_sema.rs` runs
+  arbitrary source through the full pipeline and validates every `Ok`
+  HIR against the structural oracle in `fuzz_targets/invariants.rs`
+  (no surviving `HirType::Error`; program-wide-unique `HirNodeId`s —
+  the ids the unwind-cleanup stamps key on).
 
 ## Layer
 

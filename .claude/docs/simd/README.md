@@ -17,7 +17,7 @@ LLVM's loop pipeline. See [`auto-vectorize.md`](auto-vectorize.md).
 
 This folder documents the entire SIMD subsystem end-to-end (lexer →
 sema → HIR → codegen → runtime). The matching user-facing pages live
-under `docs/src/language/simd.md` + `docs/src/internals/simd-cpu-dispatch.md`.
+under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispatch.md`.
 
 ## Status
 

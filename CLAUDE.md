@@ -97,14 +97,19 @@ crates/
 ├── axle_lexer/          L2 — Tokenizer (logos)
 ├── axle_parser/         L2 — Recursive descent + Pratt → AST
 ├── axle_sema/           L2 — AST → HIR + ownership / exception / type / escape walkers
+├── axle_project/        L3 — Package model shared by CLI + LSP (axle.toml, import graph, merge)
 ├── axle_codegen/        L3 — HIR → LLVM IR (inkwell) + binary emission (lld subprocess)
 ├── axle_runtime/        L3 — libaxle_runtime.a : arena, refcount, mutex, exception, FFI
 ├── axle_stdlib/         L3 — Stdlib (bitcode embedded + FFI native, .axle modules under axle/)
 ├── axle_stdlib_macros/  L3 — `#[axle_native]` proc-macro
 ├── axle_cli/            L4 — CLI (clap), pipeline orchestration, error display
 ├── axle_lsp/            L4 — Language Server Protocol implementation
-└── axle_bench/          L4 — Benchmarking + profiling harness (axle bench / profile)
+├── axle_bench/          L4 — Benchmarking + profiling harness (axle bench / profile)
+└── axle_doc/            L4 — Stdlib doc-comment extractor → mdBook reference pages
 ```
+
+A 17th crate, `axle_fuzz`, lives outside the workspace (nightly-only
+`cargo-fuzz` targets + the HIR structural oracle).
 
 **This isolation is critical**:
 - Claude Code agents can work on modules independently
@@ -136,15 +141,15 @@ Error *message strings* are centralised: codegen diagnostics live in `axle_codeg
 
 ### 4. Layered Architecture (L1 data → L2 front-end → L3 back-end → L4 drivers)
 
-The 15 crates form a strict descending hierarchy (rules R-01…R-08, see
+The 16 crates form a strict descending hierarchy (rules R-01…R-08, see
 `.claude/docs/overview/crate-layout.md`):
 
 ```
-L4 DRIVERS       axle_cli · axle_lsp · axle_bench
-  │ use          (pipeline orchestration, CLI, LSP, bench)
+L4 DRIVERS       axle_cli · axle_lsp · axle_bench · axle_doc
+  │ use          (pipeline orchestration, CLI, LSP, bench, doc gen)
   ▼
-L3 BACK-END      axle_codegen · axle_runtime · axle_stdlib · axle_stdlib_macros
-  │ use          (HIR → LLVM IR → binary; runtime C-ABI; stdlib)
+L3 BACK-END      axle_codegen · axle_runtime · axle_stdlib · axle_stdlib_macros · axle_project
+  │ use          (HIR → LLVM IR → binary; runtime C-ABI; stdlib; package model)
   ▼
 L2 FRONT-END     axle_lexer · axle_parser · axle_sema
   │ use          (tokenize → AST → HIR + walkers; side-effect free)
@@ -252,6 +257,7 @@ members = [
     "crates/axle_lexer",
     "crates/axle_parser",
     "crates/axle_sema",
+    "crates/axle_project",
     "crates/axle_codegen",
     "crates/axle_runtime",
     "crates/axle_stdlib",
@@ -259,6 +265,7 @@ members = [
     "crates/axle_cli",
     "crates/axle_lsp",
     "crates/axle_bench",
+    "crates/axle_doc",
 ]
 
 [workspace.dependencies]

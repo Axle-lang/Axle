@@ -1,41 +1,57 @@
-# Library lookup — stdlib + system libs
+# Library lookup — Axle staticlibs
 
-`crates/axle_codegen/src/binary/lib_lookup.rs` — resolves paths to `libaxle_runtime.a` / `libaxle_stdlib.a` + system libs.
+`crates/axle_codegen/src/binary/lib_lookup.rs` — locates the
+precompiled Axle staticlibs (`libaxle_stdlib.a` / `libaxle_runtime.a`,
+or their `.lib` counterparts on Windows) at link time. The search is
+**relocatable**: nothing is baked into the binary at build time, so
+unzipping a release archive anywhere on disk works.
 
-## Stdlib + runtime resolution
+## Search order — `find_axle_lib(target, stem, env_var_full)`
 
-`find_axle_lib(target, stem, env_var)` searches for `libaxle_<stem>.a` (or `axle_<stem>.lib` on Windows) in this order:
+Relocatable layouts around the running executable first, then env
+overrides:
 
-1. **Env override**: `AXLE_STDLIB_PATH` (direct file path)
-2. **`AXLE_LIB_DIR` env**: directory to search
-3. **Next to `axle.exe`**: `<exe_dir>/libaxle_<stem>.a`
-4. **`target/{profile}/`**: cargo standard layout
-5. **System**: `/usr/local/lib/`, `/usr/lib/` (rare)
+1. `<exe_dir>/<lib_name>` — standard `rustc` / `clang` layout
+2. `<exe_dir>/lib/<lib_name>` — `bin/` + `lib/` split
+3. `<exe_dir>/../<lib_name>` — `cargo test` layout (test bin in
+   `target/{profile}/deps/`, staticlib in `target/{profile}/`)
+4. `<exe_dir>/../lib/axle/<lib_name>` — Debian FHS / prefix install
+   (binary at `<prefix>/bin/axle`, libs under `<prefix>/lib/axle/`)
+5. `AXLE_STDLIB` / `AXLE_RUNTIME` env — explicit full-path override
+6. `AXLE_LIB_DIR` env — directory override
+7. Typed `CodegenError::RuntimeLibNotFound { lib_name, searched }` —
+   the error lists every path tried
 
-Loud-fails if not found, with list of paths tried.
+Env var names and the stems come from `axle_common::abi::libraries`
+(`STDLIB_STEM` / `RUNTIME_STEM` / `STDLIB_PATH_ENV` /
+`RUNTIME_PATH_ENV` / `LIB_DIR_ENV`).
+
+`verify_runtime_libs_available(target)` runs the same lookup as a
+pre-flight from `compile_hir_to_binary`, so a missing staticlib
+surfaces as a typed error before any LLVM work instead of a doomed
+link step.
 
 ## Per-target suffix
 
-| Platform | Suffix |
+| Platform | Shape |
 |---|---|
-| Linux / macOS | `libaxle_<stem>.a` (`lib` prefix, `.a` suffix) |
-| Windows MSVC | `axle_<stem>.lib` (no prefix, `.lib` suffix) |
+| Linux / macOS | `lib<stem>.a` (`lib` prefix, `.a` suffix) |
+| Windows MSVC | `<stem>.lib` (no prefix, `.lib` suffix) |
 
-`TargetSpec::lib_suffix()` returns the right shape per target (not host — important for cross-compile).
+The suffix is computed from `target.is_windows()` — the **target**, not
+the host, so cross-compiling picks the right shape (pinned by the
+`find_axle_lib_suffix_follows_target_not_host` test).
 
 ## System libs
 
-On glibc-style Linux:
-```
--lpthread -ldl -lm -lrt -lutil
-```
-
-Hardcoded today. Tracking for per-lib fallback (try each independently + fallback) or doc "Axle assumes glibc": [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md) §9.
-
-On Windows: `kernel32.lib`, `user32.lib`, `advapi32.lib`, `ws2_32.lib` per needs. Auto-resolved by lld-link via the MSVC SDK.
+System libraries are not looked up here — the linker stage adds them
+directly: `-lpthread -ldl -lm -lrt -lutil` on glibc-style Unix (via the
+cc driver), nine `/DEFAULTLIB:` entries on Windows (resolved by
+lld-link via the MSVC SDK). See [`linker.md`](linker.md) for both
+lists and the glibc/musl caveat.
 
 ## See also
 
 - [`linker.md`](linker.md) — lld invocation consuming these paths
 - [`target-spec.md`](target-spec.md) — TargetSpec dictates suffix shape
-- `crates/axle_stdlib/build.rs` — produces `libaxle_stdlib.a` (step 2)
+- `crates/axle_stdlib/build.rs` — produces `libaxle_stdlib.a`

@@ -6,6 +6,23 @@ Deterministic cleanup without GC: auto-invoked destructors, LIFO `defer`, RAII f
 
 A class with `~ClassName()` compiles to a synthetic `ClassName::__dtor(self)` function, mangled by `axle_hir::naming::dtor_of`.
 
+### Synthesised destructors
+
+A class that **owns heap fields** (`T[]`, `Shared<U>`, `HeapOwned<U>`,
+`Weak<U>`) but declares no `~Class()` gets one synthesised by
+`hir_builder::synth_dtor` — a `Destructor`-kind `HirFunction` that frees
+each owned field (`synth_dtor::owned_field_cleanup` maps a
+`HeapOwned<class>` field to `FieldCleanup::DropObject`, invoking the
+field class's own `__dtor` when it has one, else a plain `Free`). The
+pass runs **after** `freeze()` (fresh `FunctionId`s, no index shift) and
+**before** any check, because escape / arena promotion and the drop
+passes read the destructor registry.
+
+A subclass's layout is flattened (`class B extends A` stores
+`[A's fields…, B's own…]`), so `B::__dtor` alone frees every field in
+the layout — there is **no** base-dtor chaining, which would double-free
+the inherited fields.
+
 ```axle
 class Buffer {
     handle : i32,
@@ -70,13 +87,19 @@ leak / leave the refcount imbalanced.
 "Sema decides, codegen reads" closes the gap:
 
 1. **Sema** (`drop_insertion::stamp_throwing_calls`) snapshots, for every
-   call site that can throw, the scope-exit cleanups active *at that
-   point* in LIFO order, into
+   site that can throw — each throwing `Call` **and** each ctor-invoking
+   allocation expression (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` /
+   `SharedAlloc`, recorded by the `CallIdCollector`) — the scope-exit
+   cleanups active *at that point* in LIFO order, into
    `HirProgram::call_site_unwind_cleanups: HashMap<HirNodeId, Vec<HirStmt>>`.
 2. **Codegen** (`exceptions/post_call_check.rs`) on the no-enclosing-try
    path runs the active `defer`s / `finally`s, then re-emits the stamped
    cleanups (`emit_call_site_unwind_cleanups`) before
-   `emit_unwind_propagation`.
+   `emit_unwind_propagation`. For a throwing constructor, `invoke_ctor`
+   passes the alloc expr's node id into the same post-call unwind check,
+   so the locals live at `new C(…)` are released when the ctor throws
+   (invariant `ctor_invoking_alloc_carries_unwind_cleanup_stamp`; sample
+   `memory/owned_locals_freed_on_ctor_throw.axle`).
 
 Sound against double-free: this edge propagates **out of** the frame, so
 the normal-path decs for those same locals are never also reached, and

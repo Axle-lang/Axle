@@ -1,14 +1,20 @@
 # Pre-passes — preregister + lower_declarations
 
-Three sequential walkers over the AST, before any body is fully lowered. Avoids declaration-order constraints — a fn may call another defined below, an interface impl may precede the interface.
+Four sequential walkers over the AST, before any body is fully lowered. Avoids declaration-order constraints — a fn may call another defined below, an interface impl may precede the interface.
 
-## The 3 passes
+## The 4 passes
 
 | Pass | Role |
 |---|---|
 | `preregister_ids` | Allocate `TypeId` for each struct/class/interface/enum/alias and `FunctionId` for each fn (incl. mangled class methods). Bodies untouched. |
 | `preregister_signatures` | Resolve parameter / return types so call-site type checks have signatures available before bodies are walked. |
+| `preregister_field_layouts` | Compute the flattened, base-first field layout for each user class (`class B extends A` stores `[A's fields…, B's own…]`); `field.index` is the real layout offset every later pass and codegen GEP reads. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
+
+`use` classification (`classify_use_bindings` in `passes/mod.rs`) resolves
+short stdlib spellings through `stdlib_metadata::canonical_module_path`
+(the `MODULE_PATH_ALIASES` table — `std::math` → `std/numeric/math`)
+before matching written paths against on-disk stdlib modules.
 
 ## `freeze()` after `lower_declarations`
 
@@ -16,12 +22,15 @@ Three sequential walkers over the AST, before any body is fully lowered. Avoids 
 ctx.naming.ids.freeze()
 ```
 
-Locks the name → id tables. Every typed setter on `IdTable` asserts `assert_unfrozen` so transforms can't accidentally mint a new id codegen wouldn't recognise.
+Locks the name → id tables and publishes `next_node_id` on the program so later passes can mint fresh `HirNodeId`s without colliding. Every typed setter on `IdTable` asserts `assert_unfrozen` so transforms can't accidentally mint a new id codegen wouldn't recognise.
+
+After the freeze — and before any check runs — `synth_dtor::run` appends a synthesised field-freeing destructor for every class that owns heap fields and declares no `~Class()` (see [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)). Running post-freeze gives the synthesised functions fresh `FunctionId`s with no index shift; running pre-check lets escape / drop passes read the destructor registry.
 
 ## Source
 
 - `crates/axle_sema/src/hir_builder/passes/preregister_ids.rs`
 - `crates/axle_sema/src/hir_builder/passes/preregister_signatures.rs`
+- `crates/axle_sema/src/hir_builder/passes/field_layouts.rs`
 - `crates/axle_sema/src/hir_builder/passes/lower_decls.rs`
 
 ## See also

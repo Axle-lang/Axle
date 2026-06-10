@@ -1,10 +1,54 @@
 # stdlib — `std/*` modules
 
-35 `.axle` modules under `crates/axle_stdlib/axle/`, mirrored by Rust shims under `crates/axle_stdlib/native/` (~550 `#[axle_native]` exports across 56 source files).
+42 `.axle` modules under `crates/axle_stdlib/axle/` (37 thematic + 5 FFI-binding modules under `ffi/`), backed by Rust shims under `crates/axle_stdlib/native/` (~290 `#[axle_native]` exports across 34 source files) for the OS-boundary modules. Pure-algorithm modules (`core/*`, `text/{checksum,version,escape,hashing}`, `io/path`, …) have no native pair — they compile to bitcode like user code.
 
 Module paths mirror the on-disk layout: `axle/text/regex.axle` → `std/text/regex`, reachable from user code via `use std::text::regex`. When a group's own `.axle` file shares the group name (`axle/io/io.axle`), the path collapses to the umbrella (`std/io`).
 
 Native pairs at `crates/axle_stdlib/native/<group>/<stem>.rs`. The FFI mangling keys on the trailing path segment alone, so the symbol shape (`__axle_stdlib_<stem>_*`) is unchanged from the pre-hierarchy build.
+
+## Short module-path aliases
+
+Nested module paths also answer to a flat short spelling
+(`MODULE_PATH_ALIASES` in `crates/axle_hir/src/stdlib_metadata/mod.rs`,
+resolved during sema's use-path classification; mangling is unaffected —
+it keys on the stem). Locked by
+`tests/samples/compile_pass/stdlib/short_module_aliases.axle`:
+
+| Alias | Canonical |
+|---|---|
+| `std::math` | `std/numeric/math` |
+| `std::random` | `std/numeric/random` |
+| `std::process` | `std/system/process` |
+| `std::env` | `std/system/env` |
+| `std::sysinfo` | `std/system/sysinfo` |
+| `std::cli` | `std/system/cli` |
+| `std::log` | `std/system/log` |
+| `std::regex` | `std/text/regex` |
+| `std::boxing` | `std/text/boxing` |
+| `std::util` | `std/core/util` |
+| `std::path` | `std/io/path` |
+
+## FFI layering
+
+Raw foreign bindings live **once**, in dedicated binding modules under
+`axle/ffi/`; every consumer goes through `use std::ffi::…`:
+
+- `ffi/libc/{mem,fs,cstr}.axle` — libc bindings (`malloc` / `free` /
+  `memcpy`, file I/O, C-string helpers).
+- `ffi/libm.axle` — libm transcendentals (`sqrt`, `cbrt`, `tanh`, …);
+  a sibling of `libc` (separate library), bindings unprefixed (the
+  `libm::` namespace qualifies).
+- `ffi/runtime.axle` — `axle_rt_*` runtime shims (filesystem metadata,
+  cwd / exe-path; see [`../runtime/README.md`](../runtime/README.md)).
+
+Three watchdogs hold the layering: `check_single_libc_binding.sh` (one
+`@link_name` binding per libc/libm symbol, under `ffi/`),
+`check_no_raw_ptr_outside_unsafe.sh` (every `as ptr` cast in `.axle`
+sources sits in an `unsafe { … }` block), and
+`check_facade_delegates.sh` (a stateless static façade class — `System`,
+`Random`, … — never re-declares a `native fn` its module already exposes
+as a free fn; it delegates, so one FFI symbol keeps one Axle-side
+contract).
 
 ## Conventions
 
@@ -24,7 +68,7 @@ Native pairs at `crates/axle_stdlib/native/<group>/<stem>.rs`. The FFI mangling 
 | Doc | Covers |
 |---|---|
 | [`lang.md`](lang.md) | Exception subclass cascade (roots in [`../runtime/lang.md`](../runtime/lang.md)) |
-| [`core.md`](core.md) | `std/core/ascii`, `std/core/bits`, `std/core/checks`, `std/core/util` (`Pair` / `Optional`) |
+| [`core.md`](core.md) | `std/core/ascii`, `std/core/bits`, `std/core/bytes`, `std/core/checks`, `std/core/util` (`Pair` / `Optional`) |
 | [`io.md`](io.md) | `std/io` (File / BufferedReader / BufferedWriter / PrintWriter / Scanner / 4 streams) + `std/io/path` |
 | [`text.md`](text.md) | `std/text` + `boxing` + `regex` + `csv` + `json` + `encoding` + `escape` + `uuid` + `url` + `version` + `hashing` + `checksum` |
 | [`numeric.md`](numeric.md) | `std/numeric/math` + `std/numeric/random` |

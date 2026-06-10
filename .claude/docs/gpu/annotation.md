@@ -12,7 +12,7 @@ fn matmul(a: ptr<f32>, b: ptr<f32>, c: ptr<f32>, n: i32): void {
 
 fn main(): void {
     let f: Future<void> = gpu_enqueue(matmul, a, b, c, 1024);
-    f.await();
+    await f;
 }
 ```
 
@@ -20,7 +20,7 @@ Two modes:
 - **Direct call** from CPU → synchronous launch, blocks
 - **`gpu_enqueue(fn, args…)`** → returns `Future<T>`, kernel runs async on a GPU worker
 
-The synchronous form is mostly a convenience — a thin wrapper over `gpu_enqueue(...).await()`.
+The synchronous form is mostly a convenience — a thin wrapper over `await gpu_enqueue(...)`.
 
 ## Compatibility
 

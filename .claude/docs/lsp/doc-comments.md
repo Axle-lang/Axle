@@ -45,9 +45,12 @@ adjacency:
   `gap_attaches`.
 
 `hover.rs` calls `markdown_for(source, span.start())` and appends the
-result after a `---` separator below the type signature; `completion.rs`
-attaches it as the item's `documentation`. No sema involvement — it is a
-pure source re-scan keyed by the HIR span sema already produced.
+result after a `---` separator below the type signature. The scan is
+cached on the `Document` (`doc.doc_comments()` — recomputed per edit,
+not per request). User-doc binding is **hover-only**; completion items
+carry stdlib docs from the metadata (`completion::doc_markup`), not a
+user-source re-scan. No sema involvement — it is a pure source scan
+keyed by the HIR span sema already produced.
 
 ## Consumer 2 — the shipped stdlib, build-time
 

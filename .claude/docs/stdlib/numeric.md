@@ -2,7 +2,7 @@
 
 ## `std/numeric/math`
 
-IEEE-754; constants exposed as zero-arg fns. Pure Axle: constants and pure-arithmetic helpers have Axle bodies, transcendentals delegate to libm through inline `@link_name` bindings, `absExactI32` throws `ArithmeticException` directly.
+IEEE-754; constants exposed as zero-arg fns. Pure Axle: constants and pure-arithmetic helpers have Axle bodies, transcendentals delegate to libm through the shared `std/ffi/libm` binding module (`use std::ffi::libm;` — no inline externs), `absCheckedI32` / `absCheckedI64` throw `ArithmeticException` directly.
 
 ### Free functions
 
@@ -10,7 +10,7 @@ IEEE-754; constants exposed as zero-arg fns. Pure Axle: constants and pure-arith
 |---|---|
 | `pi` / `e` / `tau` | `() : f64` |
 | `absI32` / `absI64` | `(i32) : i32` / `(i64) : i64` |
-| `absExactI32` (overflow-strict; raises on `i32::MIN`) | `(i32) : i32` |
+| `absCheckedI32` / `absCheckedI64` (overflow-strict; raise on `MIN`) | `(i32) : i32` / `(i64) : i64` |
 | `absF32` / `absF64` | `(f32) : f32` / `(f64) : f64` |
 | `minI32` / `maxI32` | `(i32, i32) : i32` |
 | `minI64` / `maxI64` | `(i64, i64) : i64` |
@@ -25,13 +25,14 @@ IEEE-754; constants exposed as zero-arg fns. Pure Axle: constants and pure-arith
 | `sinCos` (returns `(sin x, cos x)`) | `(f64) : (f64, f64)` |
 | `sinh` / `cosh` / `tanh` | `(f64) : f64` |
 | `floor` / `ceil` / `trunc` | `(f64) : f64` |
+| `truncToInt` / `floorToInt` / `ceilToInt` | `(f64) : i64` |
 | `round` | `(f64) : i64` |
 | `sign` | `(f64) : f64` |
 | `isNaN` / `isInfinite` / `isFinite` | `(f64) : bool` |
 
 ### `class Math` (static facade)
 
-Same names as the free fns (`absExactI32` and `sinCos` included). Each method is a same-file delegation to the free fn of the same name.
+Same names as the free fns (`absCheckedI32` / `absCheckedI64` and `sinCos` included). Each method is a same-file pure-Axle delegation to the free fn of the same name (no `native fn` inside the façade — enforced by `tools/check_facade_delegates.sh`).
 
 ## `std/numeric/random`
 
@@ -49,4 +50,4 @@ Process-wide xoshiro256** RNG; seeded from `nanoTime()` on first use.
 
 ### `class Random` (static facade)
 
-Same method names as the free fns; routes through the same global stream.
+Same method names as the free fns; each method is a same-file pure-Axle delegation to the native free fn (`tools/check_facade_delegates.sh`), so every call routes through the single process-wide stream.

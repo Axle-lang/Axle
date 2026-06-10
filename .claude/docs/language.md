@@ -176,7 +176,8 @@ class MyClass extends Parent implements Iface1, Iface2 {
 ```
 
 - Single inheritance + multiple interfaces
-- Constructors named `new`/`constructor`. A class with no explicit
+- Constructors are declared with the `constructor` keyword (`new` is
+  only the instantiation expression). A class with no explicit
   constructor gets a synthesised zero-argument default: `new Box()`
   works out of the box, with every field zero-initialised.
 - Destructors named `~ClassName`
@@ -329,7 +330,25 @@ try {
 `catch e : Base` matches `Base` **and every transitive subclass** — so
 `catch e : Exception` catches everything, and `catch e : IOException` catches
 `FileNotFoundException` / `EOFException`. A throw inside a called function
-propagates up and is caught by an enclosing `try` in the caller.
+propagates up and is caught by an enclosing `try` in the caller. Every member
+of a multi-catch union must derive from `Exception` (E0001).
+
+**`finally`.** The clause is optional and a `try { } finally { }` with no
+`catch` is valid. Semantics pinned by the sample corpus
+(`tests/samples/compile_pass/control_flow/`):
+
+- A `return` inside the `try` computes its value **before** the `finally`
+  runs; the `finally` cannot change the returned value.
+- Nested `finally` blocks fire innermost-first (LIFO) on a shared exit.
+- When a `catch` clause does not match, the `finally` still runs on the
+  rethrow path, and a non-throwing `finally` preserves the in-flight
+  exception (message included) for the next handler up.
+- `finally` is **per-construct**; `defer` is **per-function**. On a shared
+  exit path the `finally` blocks run first, then the function's deferred
+  statements.
+- A checked `throw` *inside* a `finally` sits outside the protected region:
+  it must be listed in the enclosing `throws` clause or caught by an
+  enclosing handler (E0005 otherwise).
 
 Hierarchy: `Throwable` → `Exception` / `Error`. `Exception` → `RuntimeException`
 (unchecked) / `IOException` / `ParseException` / `InterruptedException` /
@@ -400,6 +419,37 @@ fn main() : i32 {
 `use crate::config;` (module alias, `config::SCREEN_W`) are both valid; the
 alias keeps a busy file's imports to a single line. `as` renames the alias
 (`use crate::config as cfg;` → `cfg::SCREEN_W`).
+
+### Stdlib short module paths
+
+Nested stdlib modules also answer to a flat short spelling. The on-disk
+layout keeps thematic folders (`std/numeric/math`); the surface accepts
+both the full path and the alias — they resolve to the same module
+(`MODULE_PATH_ALIASES` in `axle_hir::stdlib_metadata`; mangling keys on
+the module stem, so the alias never changes a symbol):
+
+| Short spelling | Canonical module |
+|---|---|
+| `std::math` | `std/numeric/math` |
+| `std::random` | `std/numeric/random` |
+| `std::process` | `std/system/process` |
+| `std::env` | `std/system/env` |
+| `std::sysinfo` | `std/system/sysinfo` |
+| `std::cli` | `std/system/cli` |
+| `std::log` | `std/system/log` |
+| `std::regex` | `std/text/regex` |
+| `std::boxing` | `std/text/boxing` |
+| `std::util` | `std/core/util` |
+| `std::path` | `std/io/path` |
+
+```axle
+use std::math;               // same module as use std::numeric::math;
+
+fn main() : i32 {
+    let r : f64 = math::sqrt(2.0);
+    return 0;
+}
+```
 
 Lambdas are gated on closure conversion + dispatch ABI; async blocks on
 the async state-machine lowering. See

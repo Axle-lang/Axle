@@ -105,6 +105,11 @@ Per-function scope stacks. Empty on entry and exit of every function;
   (value slot + class slot + dispatch BB + cleanup depth snapshot).
 - `cleanup_stack: Vec<Vec<Cleanup<'ctx>>>` — LLVM-side cleanups run
   on `return` / `throw` (e.g. mutex unlock).
+- `finally_stack: Vec<HirBlock>` — active `finally` blocks, re-lowered
+  on every exit path that leaves their construct (return, unwind,
+  break/continue past the try). `LoopContext` and `TryScope` snapshot
+  its depth so each exit runs exactly the finallies above its own
+  frame.
 - `lifetime_slots: Vec<LifetimeSlot<'ctx>>` — stack allocas
   registered for `@llvm.lifetime.{start,end}` emission.
 

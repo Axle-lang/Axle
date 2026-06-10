@@ -1,47 +1,90 @@
 # Linker — `lld-link` / `ld.lld` subprocess
 
-`crates/axle_codegen/src/binary/linker.rs` — invokes `lld` as a subprocess to link the object file into a binary.
+`crates/axle_codegen/src/binary/linker.rs` — invokes the linker as a
+subprocess to turn the object file into an executable. The linker is
+selected by **target** (not host), so cross-compiling to Windows uses
+`lld-link.exe` even from a Linux runner.
 
-## Per-platform
+## Inputs
 
-| Target | lld binary | Main flags |
-|---|---|---|
-| Windows MSVC | `lld-link.exe` | `/OUT:`, `/SUBSYSTEM:CONSOLE`, libs as `.lib` |
-| Linux ELF | `ld.lld` | `-o`, `-l<name>`, `-L<dir>` |
-| macOS Mach-O | `ld.lld` (via `cc -fuse-ld=lld`) | `-o`, `-l<name>` |
+Both platform paths share `LinkInputs { obj_file, output, axle_stdlib,
+axle_runtime }` — the staticlib paths come from
+[`lib-lookup.md`](lib-lookup.md). User libraries arrive as `LinkConfig
+{ libs, paths }`, populated from `Compiler::with_link_lib` /
+`with_lib_path` (which the CLI fills from `--link-lib` / `--lib-path`
+and the project manifest's `[link]` table); empty by default.
 
-On Unix, we drive `lld` via the C compiler (`cc -fuse-ld=lld`) so it picks up CRT files (`crt1.o`, `crtbegin.o`, etc.) and system library paths. lld stays the real linker via `-fuse-ld=lld` (short name — gcc rejects absolute paths there).
+## Windows (`lld-link.exe`, MSVC `link.exe` shape)
 
-## Linux: naming fallback
+Command anatomy, in order:
 
-PATH sometimes only has a versioned `ld.lld-NN` (Ubuntu split package). If the unversioned `ld.lld` doesn't exist, we drop a symlink in the scratch tempdir and point `-B <tempdir>` at the C compiler.
+1. `<obj> <libaxle_stdlib.lib> <libaxle_runtime.lib>`
+2. `/out:<exe>` `/ENTRY:main` `/SUBSYSTEM:console`
+3. `/DEBUG` — only when the `AXLE_DEBUG_INFO` env var is set (sidecar
+   `.pdb` from the COFF public-symbol table; consumed by `axle
+   profile` / blondie)
+4. Nine system `/DEFAULTLIB:` entries pulled in by Rust std +
+   transitive deps: `kernel32`, `ntdll`, `user32`, `ws2_32`,
+   `advapi32`, `userenv`, `ucrt`, `msvcrt`, `vcruntime` (`libcmt` —
+   the static CRT — stays out: mutually exclusive with `msvcrt`)
+5. User `/LIBPATH:<dir>` + `/DEFAULTLIB:<lib>.lib` (a name already
+   ending in `.lib` passes verbatim)
 
-Preferred candidates:
-```rust
-const LLD_BINARY_CANDIDATES: &[&str] = &[
-    "ld.lld",
-    "ld.lld-25",
-    "ld.lld-24",
-    "ld.lld-18",  // version on recent Linux distros
-    // ...
-];
-```
+On a Linux host, `lld-link.exe` is usually absent (distro `lld`
+packages ship the ELF flavour only); the error message points at
+installing clang's bundle or wrapping with
+`clang -target x86_64-pc-windows-msvc -fuse-ld=lld-link`.
 
-## Linked libraries
+## Unix (cc driver → `ld.lld`)
 
-The linker call carries:
-1. The user object file
-2. `libaxle_runtime.a` (resolved via [`lib-lookup.md`](lib-lookup.md))
-3. `libaxle_stdlib.a` (idem)
-4. System libs (`-lpthread -ldl -lm -lrt -lutil` on glibc-style Linux)
-5. CRT files (on Unix via the C compiler driver)
+The link is driven through a C compiler (`cc` → `gcc` → `clang`,
+first found on PATH) so the driver injects `crt1.o` / `crti.o` /
+`crtn.o`, the dynamic linker, and system search paths. Entry point is
+`_start` from crt1.o — forcing `-e main` would skip CRT init and
+segfault. Command anatomy, in order:
+
+1. `-B<scratch>` — only when the `ld.lld` alias was needed (below)
+2. `-fuse-ld=lld` (short name — gcc rejects absolute paths there)
+3. Dead-code stripping, per platform: macOS (ld64 rejects GNU
+   spellings) gets `-Wl,-dead_strip -Wl,-S`; other Unix gets
+   `-Wl,--gc-sections -Wl,--strip-debug`
+4. `<obj> <libaxle_stdlib.a> <libaxle_runtime.a>` then `-o <exe>`
+5. `-lpthread -ldl -lm -lrt -lutil` — referenced directly by Rust std,
+   kept explicit
+6. User `-L<dir>` + `-l<lib>`
+
+**Platform assumption**: glibc-style runtime. musl folds `rt` / `util`
+into libc and may not ship them as separate libs; no per-target crt
+selection ships, so musl users need a wrapper.
+
+### `ld.lld` naming fallback
+
+`-fuse-ld=lld` makes the driver look for a binary literally named
+`ld.lld`. Distros often ship only a versioned `ld.lld-NN`;
+`LD_LLD_CANDIDATES` probes `ld.lld`, then `ld.lld-25` down to
+`ld.lld-14` (LLD is version-independent at the ELF link level). When
+only a versioned binary exists, an unversioned `ld.lld` symlink is
+dropped into the scratch dir and `-B<scratch>` is passed so the driver
+finds it first.
+
+## After the link
+
+On success, the CLI runs `deploy_link_dlls`
+(`crates/axle_cli/src/pipeline/emit.rs`): for each `LinkConfig` lib, the
+first `<lib>.dll` found in the `--lib-path` dirs is copied next to the
+output executable (skipped when source and destination canonicalise to
+the same file; a failed copy warns without failing the build). A
+missing DLL is fine — static and system libs have none.
 
 ## Timeout
 
-No subprocess timeout (lld hangs are rare in practice). Adding one would require a `wait-timeout` dep or a thread+pipe — planned, tracked in [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md) §6.5.
+No subprocess timeout (`cmd.output()` blocks until the linker exits).
+lld hangs are vanishingly rare; adding a watchdog needs a
+`wait-timeout` dep or a thread+pipe pattern. Tracked in
+[`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md).
 
 ## See also
 
 - [`object-emit.md`](object-emit.md) — produces the object file we link
 - [`lib-lookup.md`](lib-lookup.md) — Axle lib resolution
-- [`target-spec.md`](target-spec.md) — TargetSpec dictates which lld binary
+- [`target-spec.md`](target-spec.md) — TargetSpec dictates which linker

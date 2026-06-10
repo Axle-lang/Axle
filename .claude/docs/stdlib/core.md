@@ -23,6 +23,28 @@ All take a single codepoint as `i32`. Non-ASCII (≥ 128) → false.
 | `isPowerOfTwo32` / `nextPowerOfTwo32` | `(i32) : bool` / `(i32) : i32` |
 | `isPowerOfTwo64` / `nextPowerOfTwo64` | `(i64) : bool` / `(i64) : i64` |
 
+## `std/core/bytes`
+
+Shared byte-level primitives for the pure-Axle stdlib — the low-level
+toolbox the hand-rolled scanners / encoders / parsers (`version`, `url`,
+`escape`, `csv`, `json`, `encoding`, …) reuse instead of rewriting the
+same loop. Buffers are `libc_malloc` allocations addressed as an `i64`;
+a `string`'s bytes are read with the `byteAt` builtin. Single-character
+classification and case / hex-digit conversion live in `std/core/ascii`.
+
+| fn | sig | role |
+|---|---|---|
+| `putByte(buffer, offset, value)` | `(i64, i64, i32) : void` | scratch-buffer write |
+| `getByte(buffer, offset)` | `(i64, i64) : i32` | scratch-buffer read |
+| `putStr(buffer, offset, lit)` | `(i64, i64, string) : i64` | copy a literal's bytes; returns the next offset |
+| `findByte(s, start, end, target)` | `(string, i64, i64, i32) : i64` | first index of `target` in `[start, end)`, −1 if absent |
+| `rfindByte(s, start, end, target)` | `(string, i64, i64, i32) : i64` | last index, −1 if absent |
+| `findFirstOf3(s, start, end, a, b, c)` | `(string, i64, i64, i32, i32, i32) : i64` | first index of any of three bytes |
+| `bytesMatchAt(s, sub, subl, at)` | `(string, string, i64, i64) : bool` | substring byte-match at a position |
+| `byteRangeCompare(a, aStart, aEnd, b, bStart, bEnd)` | `(…) : i32` | lexicographic compare of two byte ranges |
+| `putUtf8(buffer, offset, codepoint)` | `(i64, i64, i32) : i64` | UTF-8 encode a scalar; returns the next offset |
+| `utf8Valid(buffer, len)` | `(i64, i64) : bool` | strict UTF-8 validation |
+
 ## `std/core/checks`
 
 | fn | sig | throws |

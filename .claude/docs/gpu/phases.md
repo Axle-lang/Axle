@@ -33,7 +33,7 @@ SPIR-V (Vulkan / OpenCL), then AMDGPU (HIP).
 - [ ] `@gpu` annotation parses on fn declarations
 - [ ] Sema rejects each [`kernel-restrictions.md`](kernel-restrictions.md) restriction with coded diagnostic
 - [ ] A `@gpu` fn compiles to embedded PTX in the host binary
-- [ ] `gpu_enqueue` returns a `Future<T>` whose `.await()` retrieves the kernel status
+- [ ] `gpu_enqueue` returns a `Future<T>` that `await` resolves to the kernel status
 - [ ] CUDA-capable CI test machine runs at least one end-to-end kernel test
 - [ ] Memory transfer ABI (`h2d` / `d2h`) round-trips a buffer
 - [ ] Phase-1 design note added under `.claude/docs/gpu/` before code lands

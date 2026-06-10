@@ -75,7 +75,7 @@ any codegen edit.
 
 ## `analyses/ffi_string_ownership.rs`
 
-Marks every `AxleString` value returned by a `#[axle_native]` shim as owned-by-caller in a side table on `HirProgram`. Codegen reads the flag at the binding's scope exit and emits `axle_string_free(ptr)` so the Rust-side `Vec<u8>` buffer is released without the user typing the call. Strings borrowed at the FFI surface (constant pointer, no `_owned` suffix on the shim) are flagged `false` and skip the free.
+Marks every `AxleString` value returned by a `#[axle_native]` shim as owned-by-caller, stamped per binding as `HirLocal::owns_ffi_string`. Codegen reads the flag off the local at the binding's scope exit and emits `axle_string_free(ptr)` (ABI `symbol::STRING_FREE`) so the Rust-side `Vec<u8>` buffer is released without the user typing the call. Strings borrowed at the FFI surface (constant pointer, no `_owned` suffix on the shim) are flagged `false` and skip the free.
 
 The analysis is the symmetric counterpart of the [`memory/runtime/destructors.md`](../../memory/runtime/destructors.md) pass: ownership decisions for the FFI surface are computed once here and consumed verbatim by codegen — no re-derivation at the call site.
 

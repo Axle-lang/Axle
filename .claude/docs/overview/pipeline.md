@@ -35,11 +35,18 @@ Orchestrated by [`axle_cli::pipeline`](../../../crates/axle_cli/README.md).
 2. **Parser** — recursive descent for decls/stmts/types, Pratt for expressions. Multi-level error recovery (accumulator + sync + speculation). See `crates/axle_parser/README.md`.
 3. **Sema** — driven by `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator (one method per phase). Stages: synthesis → name registration (preregister ids + signatures) → body lowering → freeze → pre-check transforms → blocking checks → post-check transforms → read-only analyses. The blocking-check order is held as data by the `CheckRegistry` in `pipeline/checks_run.rs`. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 4. **Codegen** — 3 passes: declare types → declare functions → emit bodies. See [`../codegen/pipeline/overview.md`](../codegen/pipeline/overview.md).
-5. **Binary emission** — `TargetMachine::write_to_file` then `lld` subprocess. See [`../codegen/binary/`](../codegen/binary/).
+5. **Binary emission** — `TargetMachine::write_to_file` then `lld` subprocess. See [`../codegen/binary/`](../codegen/binary/). After a successful link, the CLI's `deploy_link_dlls` (`crates/axle_cli/src/pipeline/emit.rs`) copies each `--link-lib` / manifest `[link]` library's `<lib>.dll` found in the `--lib-path` directories next to the produced executable (Windows sidecar deployment); a missing DLL is fine (static / system libs), a failed copy warns without failing the build.
 
 ## Orchestration (axle_cli::pipeline)
 
-The CLI runs a fixed 4-step sequence (`crates/axle_cli/src/pipeline/`):
+The CLI runs a fixed 4-step sequence (`crates/axle_cli/src/pipeline/`),
+preceded by **module resolution**: `axle_project::merge` (driven through
+`axle_cli::project`) resolves the entry file's local `use` closure
+(`crate::a::b` → `<root>/a/b.axle`, plus `axle.toml` path dependencies)
+and concatenates it dependencies-first into one source string — the
+CLI's single translation unit. A single-file input passes through
+byte-for-byte. The LSP consumes `axle_project::model` instead, keeping
+per-file spans for cross-file navigation.
 
 ```rust
 let tokens   = axle_lexer::tokenize_with_source(source, source_id)?;
@@ -54,7 +61,7 @@ Notes:
 - `stdlib_metadata()` deserialises `STDLIB_METADATA` + `RUNTIME_METADATA` (bincode) once per process behind a `OnceLock`. Both metadata blobs are `include_bytes!`-baked into `axle_stdlib` / `axle_runtime` by their `build.rs`.
 - `host_simd_capabilities()` is cached inside `axle_codegen` and fed back into sema so the `vectorize` checks reject hints unsupported on the host.
 - The same shared `run_analysis_pipeline` powers `--emit={binary,llvm,bitcode,asm,object,hir,ast}`. Only the final step differs per emit kind.
-- LSP runs the same lex → parse → sema sequence per keystroke (no incremental layer yet; debouncing planned). Sema runs in `for_lsp()` mode — every transform that rewrites the HIR shape is off so hover / signature-help / goto-def land on the user's source bytes. `last_good_analysis` retains the previous successful `HirProgram` so non-positional handlers (code actions, bare-identifier completion) stay live while the user types invalid code. See [`../lsp/README.md`](../lsp/README.md).
+- LSP runs the same lex → parse → sema sequence per edit — debounced per URI and off the async reactor (`dispatch.rs` / `server.rs`); open and save re-analyse immediately. There is no incremental (Salsa) memoisation. Sema runs in `for_lsp()` mode — every transform that rewrites the HIR shape is off so hover / signature-help / goto-def land on the user's source bytes. `last_good_analysis` retains the previous successful `HirProgram` so non-positional handlers (code actions, bare-identifier completion) stay live while the user types invalid code. See [`../lsp/README.md`](../lsp/README.md).
 
 ## Architectural invariants
 
@@ -94,6 +101,14 @@ The `tools/check_*.sh` family validates each invariant in CI:
 | `check_no_raw_ptr_outside_unsafe.sh` | Every `… as ptr` cast in the stdlib `.axle` surface is confined to an `unsafe { … }` block (early-warning mirror of the sema E0707 gate) |
 | `check_no_handwritten_hir_function_literal.sh` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |
 | `check_static_fn_dispatch.sh` | `static fn` dispatch goes through the documented resolution path, no dummy `self` |
+| `check_facade_delegates.sh` | A stateless static façade class never re-declares a `native fn` its module already exposes as a free fn — it delegates |
+| `check_single_libc_binding.sh` | Every libc/libm symbol has exactly one `@link_name` binding, under `ffi/`; consumers go through `use std::ffi::…` |
+| `check_no_vestigial_handle.sh` | A `handle : i64` field only lives on a real handle class (one with a constructor or methods that populate it) |
+
+The authoritative script → rule mapping is the §11 table of
+`.claude/rules/CONVENTIONS.md`; this table mirrors it.
+`report_large_files.sh` and `track_hardcoded_strings.sh` are
+informational (no CI gate).
 
 The line-scanning watchdogs share `tools/lib/test_boundary.sh`, which
 treats a `#[cfg(test)]` as the inline-test boundary only when it is
@@ -142,7 +157,7 @@ The HIR-level passes that run by default:
 | Pass | Role |
 |---|---|
 | `const_fold` | Compile-time arithmetic + bool folding |
-| `peephole` | Local rewrites in `transforms/peephole.rs` (≈12 pattern families: `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`, …) |
+| `peephole` | Local rewrites in `hir_passes/peephole.rs` (≈12 pattern families: `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`, …) |
 | `strength_reduce` | `Mul` / `Div` / `Mod` by a power-of-two → shift / mask |
 | `self_tail_call` | Self-tail-recursion → `while(true)` loop (TRE) |
 | `licm` | Hoists loop-invariant scalar `let`s into the pre-header |
@@ -157,6 +172,9 @@ The HIR-level passes that run by default:
 | `auto_vectorize` | Affine element-wise loops → SIMD main loop + scalar tail |
 | `abs_idiom` | Recognises hand-written `abs` |
 | `array_idioms` | Recognises common array initialisation / copy patterns |
+| `refcount_balance` | Inserts `RefcountInc` at every alias site of a `Shared<T>` binding (check-interleaved) |
+| `drop_insertion` | Emits the end-of-scope cleanups (`RefcountDec` / `Free` / `FreeArray` / `DropArray` / `StringFree` / `MutexDestroy` / `StackDtor` / `DropOwnedObject` / `WeakDec`) and stamps the per-call-site unwind cleanups (check-interleaved) |
+| `return_widening` | Implicit-widening `Cast` on numeric returns once the return type is validated (check-interleaved) |
 
 ## Runtime safety hygiene
 
