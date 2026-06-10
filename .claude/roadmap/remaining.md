@@ -544,6 +544,13 @@ is static, or make `with_some_or_raise` take a closure.
 
 ### 5.2 `string` + `null` diagnostic polish
 
+- **`==` on strings is identity, not content** (verified:
+  `("he"+"llo") == "hello"` is false; identical literals fold to one
+  global so literal-vs-literal *looks* like content equality).
+  Design call to make: lower string `==` to `equals` content
+  semantics (TS/Java-script-shaped users expect it), or keep
+  identity and add a sema hint pointing at `.equals`. The public
+  book documents the footgun (conventions → strings) meanwhile.
 - `s = s + 55;` (s : string) — **rejected**. Add implicit
   `i32 → string` coercion in binop typing for `String + T`, or
   surface a hint pointing at `i32ToString`.

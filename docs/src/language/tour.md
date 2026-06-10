@@ -33,17 +33,17 @@ enum Mode {                          // tag-only variants — access with
 }
 ```
 
-Free functions, classes, interfaces, and `enum` declarations all
-live at the top level of a `.axle` file. Inside classes : fields
-first (each terminated by `,`), then `constructor` / `destructor`,
-then methods.
+Free functions, classes, [structs](#structs--value-semantics),
+interfaces, and `enum` declarations all live at the top level of a
+`.axle` file. Inside classes : fields first (each terminated by
+`,`), then `constructor` / `destructor`, then methods.
 
 ## Primitive types
 
 ```text
 i8 / i16 / i32 / i64            signed integers (wrap on overflow)
 f32 / f64                       IEEE-754 floats
-bool                         true / false
+bool                            true / false
 char                            a single UTF-32 code point
 string                          immutable, UTF-8, refcounted
 void                            statement-position only — never a value
@@ -112,9 +112,9 @@ fn firstValue(b : Box | null) : i32 {
 
 The narrowing is flow-sensitive: an `if (x != null)` guard, a
 `while (x != null)` guard, or the else-branch of an `x == null`
-test proves the binding non-null for the guarded body only. `??`
-picks a fallback (`maybe ?? defaultValue`), and `??=` assigns one
-only when the target is null — see [Operators](#operators).
+test proves the binding non-null for the guarded body only. For
+the null-handling operators (`??`, `??=`), see
+[Operators](#operators).
 
 ## Control flow
 
@@ -183,9 +183,10 @@ variable or field chain (an indexed target is rejected with a hint,
 since its receiver would be evaluated twice).
 
 Ranges (`0..n` exclusive, `0..=n` inclusive) are first-class values;
-`as` converts between numeric types, `is` / `!is` tests a runtime
-type. Integer literals accept hex / binary / octal forms with `_`
-separators: `0xFF`, `0b1010_0011`, `0o17`, `1_000_000`.
+`as` converts between numeric types (with one exception below),
+`is` / `!is` tests a runtime type. Integer literals accept hex /
+binary / octal forms with `_` separators: `0xFF`, `0b1010_0011`,
+`0o17`, `1_000_000`.
 
 Two guard rails on the numeric operators:
 
@@ -336,11 +337,9 @@ try {
 }
 ```
 
-A `return` inside the `try` computes its value **before** the
-`finally` runs, so the `finally` cannot change what is returned.
-`finally` is per-construct; `defer` (below) is per-function — on a
-shared exit path the `finally` blocks run first, then the deferred
-statements.
+The fine print — return-value timing, nested `finally` ordering,
+how `finally` interacts with `defer` — lives in
+[Error handling → finally](../errors/error-handling.md#finally).
 
 See [`std/lang`](../stdlib/reference/lang.md) for the built-in
 exception hierarchy.
