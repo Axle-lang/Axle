@@ -45,23 +45,12 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::labels;
-use axle_common::abi::stdlib_symbol;
+use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
+use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
 use axle_hir::{HirExpr, HirType};
 use inkwell::module::Linkage;
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicValueEnum, GlobalValue};
-
-const HASHING_MODULE: &str = "std/text/hashing";
-const RANDOM_MODULE: &str = "std/numeric/random";
-/// Module-local globals holding the 128-bit process-random hash key
-/// (`k0` = lo, `k1` = hi). Written once by [`emit_hash_seed_init`]
-/// from `main`'s prologue; read by every inline integer-key hash and
-/// passed to the string backend. Internal linkage so the symbols
-/// can't collide across multiple Axle binaries linked into the same
-/// address space (unlikely but cheap to guarantee).
-const HASH_SEED_LO: &str = "axle_hash_seed_lo";
-const HASH_SEED_HI: &str = "axle_hash_seed_hi";
 
 pub(super) fn lower_hash_key<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -128,12 +117,12 @@ fn load_hash_key<'ctx>(
     let i64_ty = cg.context.i64_type();
     let lo = cg.mcg.builder.build_load(
         i64_ty,
-        hash_seed_global(cg, HASH_SEED_LO).as_pointer_value(),
+        hash_seed_global(cg, LL_HASH_SEED_LO).as_pointer_value(),
         labels::LL_NOOP,
     )?;
     let hi = cg.mcg.builder.build_load(
         i64_ty,
-        hash_seed_global(cg, HASH_SEED_HI).as_pointer_value(),
+        hash_seed_global(cg, LL_HASH_SEED_HI).as_pointer_value(),
         labels::LL_NOOP,
     )?;
     Ok((lo, hi))
@@ -143,14 +132,14 @@ fn load_hash_key<'ctx>(
 /// 128-bit process-random key (two `__axle_stdlib_random_nextI64`
 /// draws). Invoked from `main`'s prologue (`emit_class_registry`'s
 /// sibling) so the key is set before any user statement runs.
-pub(in crate::hir_codegen) fn emit_hash_seed_init<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
+pub(in crate::hir_codegen) fn emit_hash_seed_init(
+    cg: &mut ProgramCodegen,
 ) -> Result<(), CodegenError> {
     let i64_ty = cg.context.i64_type();
     let fn_ty = i64_ty.fn_type(&[], false);
-    let symbol = stdlib_symbol::mangle(RANDOM_MODULE, "nextI64");
+    let symbol = stdlib_symbol::mangle(mod_path::RANDOM, fn_name::NEXT_I64);
     let func = cg.declare_runtime_fn(&symbol, fn_ty);
-    for name in [HASH_SEED_LO, HASH_SEED_HI] {
+    for name in [LL_HASH_SEED_LO, LL_HASH_SEED_HI] {
         let site = cg.mcg.builder.build_call(func, &[], labels::LL_NOOP)?;
         let word = cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE.to_string())?;
         let g = hash_seed_global(cg, name);
@@ -217,7 +206,7 @@ fn call_hash_string<'ctx, 'hir>(
     // `main` is the sole entry point ; adding either would need
     // an explicit re-init hook before this assumption stands.
     // `tools/check_hash_seed_before_use.sh` freezes it.
-    let symbol = stdlib_symbol::mangle(HASHING_MODULE, "hashStringSeeded");
+    let symbol = stdlib_symbol::mangle(mod_path::HASHING, fn_name::HASH_STRING_SEEDED);
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
     let fn_ty = i64_ty.fn_type(

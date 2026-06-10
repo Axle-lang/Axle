@@ -330,6 +330,14 @@ pub const LL_ARR_HDR_BASE_GEP: &str = "arr.hdr.base.gep";
 // ── Heap-pointer dereference (loaded payload of a `HeapOwned<T>` local) ──────
 pub const LL_HEAP_PTR_LOAD: &str = "heap.ptr.load";
 
+// ── Module-local globals holding the 128-bit process-random hash key ─────────
+// (`k0` = lo, `k1` = hi). Written once from `main`'s prologue by
+// `builtins::hash::emit_hash_seed_init`; read by every inline integer-key
+// hash and passed to the string backend. Internal linkage so the symbols
+// can't collide across Axle binaries linked into one address space.
+pub const LL_HASH_SEED_LO: &str = "axle_hash_seed_lo";
+pub const LL_HASH_SEED_HI: &str = "axle_hash_seed_hi";
+
 // ── Indexed label factories ──────────────────────────────────────────────────
 // Indexed label format strings centralised here so the spelling
 // convention ("match.arm0", "match.guard1", …) is enforced in one place.

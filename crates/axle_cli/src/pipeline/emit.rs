@@ -13,6 +13,34 @@ use std::path::PathBuf;
 /// are labelled inside `Compiler::compile_hir_to_binary`).
 const CODEGEN: &str = "codegen";
 
+/// Collapse a codegen result into the pipeline's `Result<(), ()>`:
+/// on success hand the produced artefact to `consume`; on failure
+/// render the typed codegen errors through the standard diagnostic
+/// path. Every `--emit=…` arm funnels through here so the Ok/Err
+/// shape lives once.
+fn consume_codegen<T>(
+    result: Result<T, Vec<axle_codegen::CodegenError>>,
+    path: &str,
+    source: &str,
+    consume: impl FnOnce(T) -> Result<(), ()>,
+) -> Result<(), ()> {
+    match result {
+        Ok(value) => consume(value),
+        Err(codegen_errors) => {
+            errors::print_codegen_errors(path, source, &codegen_errors);
+            Err(())
+        }
+    }
+}
+
+/// Write a produced artefact to `output`, surfacing an I/O failure as
+/// an `error:` line and `Err(())`. Shared by every file-emitting arm.
+fn write_artifact(output: &str, bytes: impl AsRef<[u8]>) -> Result<(), ()> {
+    std::fs::write(output, bytes).map_err(|e| {
+        eprintln!("error: failed to write {}: {}", output, e);
+    })
+}
+
 /// What artefact `axle build --emit=…` should produce. The default
 /// (`Binary`) preserves the legacy pipeline.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,13 +93,7 @@ pub fn compile_to_binary_with_opts(
         make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path, Some(&prof))
     });
     render(&prof);
-    match result {
-        Ok(()) => Ok(()),
-        Err(codegen_errors) => {
-            errors::print_codegen_errors(path, source, &codegen_errors);
-            Err(())
-        }
-    }
+    consume_codegen(result, path, source, |()| Ok(()))
 }
 
 /// Run the pipeline up to codegen and write the chosen artefact to
@@ -94,88 +116,46 @@ pub fn compile_emit_with_opts(
             let result = prof.time(CODEGEN, 0, || {
                 make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path, Some(&prof))
             });
-            match result {
-                Ok(()) => {
-                    deploy_link_dlls(&opts, &output_path);
-                    Ok(())
-                }
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    Err(())
-                }
-            }
+            consume_codegen(result, path, source, |()| {
+                deploy_link_dlls(&opts, &output_path);
+                Ok(())
+            })
         }
         EmitKind::Llvm => {
             let ir = prof.time(CODEGEN, 0, || {
                 make_compiler(path, &opts).compile_hir_to_ir_str(&hir)
             });
-            match ir {
-                Ok(ir) => std::fs::write(output, ir).map_err(|e| {
-                    eprintln!("error: failed to write {}: {}", output, e);
-                }),
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    Err(())
-                }
-            }
+            consume_codegen(ir, path, source, |ir| write_artifact(output, ir))
         }
         EmitKind::Bitcode => {
             let bytes = prof.time(CODEGEN, 0, || {
                 make_compiler(path, &opts).compile_hir_to_bitcode(&hir)
             });
-            match bytes {
-                Ok(bytes) => std::fs::write(output, bytes).map_err(|e| {
-                    eprintln!("error: failed to write {}: {}", output, e);
-                }),
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    Err(())
-                }
-            }
+            consume_codegen(bytes, path, source, |bytes| write_artifact(output, bytes))
         }
-        EmitKind::Hir => {
-            let dump = axle_sema::pretty::pretty_hir(&hir);
-            std::fs::write(output, dump).map_err(|e| {
-                eprintln!("error: failed to write {}: {}", output, e);
-            })
-        }
+        EmitKind::Hir => write_artifact(output, axle_sema::pretty::pretty_hir(&hir)),
         EmitKind::Asm => {
             let output_path = std::path::PathBuf::from(output);
             let result = prof.time(CODEGEN, 0, || {
                 make_compiler(path, &opts).compile_hir_to_asm(&hir, &output_path)
             });
-            match result {
-                Ok(()) => Ok(()),
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    Err(())
-                }
-            }
+            consume_codegen(result, path, source, |()| Ok(()))
         }
         EmitKind::Object => {
             let output_path = std::path::PathBuf::from(output);
             let result = prof.time(CODEGEN, 0, || {
                 make_compiler(path, &opts).compile_hir_to_object(&hir, &output_path)
             });
-            match result {
-                Ok(()) => Ok(()),
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    Err(())
-                }
-            }
+            consume_codegen(result, path, source, |()| Ok(()))
         }
         EmitKind::Ast => {
             // `--emit=ast` runs only through lex+parse. Re-parse here
             // so the ast pretty-print matches the analysis pipeline's
             // input even when the analysis above filtered nothing.
-            let dump = match emit_ast(source, path) {
-                Ok(dump) => dump,
-                Err(()) => return Err(()),
-            };
-            std::fs::write(output, dump).map_err(|e| {
-                eprintln!("error: failed to write {}: {}", output, e);
-            })
+            match emit_ast(source, path) {
+                Ok(dump) => write_artifact(output, dump),
+                Err(()) => Err(()),
+            }
         }
     };
     render(&prof);

@@ -6,15 +6,11 @@ use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_common::abi::{stdlib_symbol, stdlib_text};
+use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{CmpOp, HirExpr, HirType, HirTypeDef};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::BasicValueEnum;
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
-
-/// Module path of the pure-Axle `__stringEquals` helper, mangled the
-/// same way `s.equals(t)` resolves it (`std/text/text`).
-const STRING_TEXT_MODULE: &str = "std/text/text";
 
 /// Lower a comparison. Always yields an `i1` (bool).
 ///
@@ -189,7 +185,7 @@ fn cmp_strings<'ctx, 'hir>(
     l_raw: BasicValueEnum<'ctx>,
     r_raw: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let symbol = stdlib_symbol::mangle(STRING_TEXT_MODULE, stdlib_text::STRING_EQUALS);
+    let symbol = stdlib_symbol::mangle(mod_path::TEXT, stdlib_text::STRING_EQUALS);
     let bool_ty = cg.context.bool_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let fn_ty = bool_ty.fn_type(

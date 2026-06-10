@@ -50,6 +50,15 @@ pub const CTLZ_I64: &str = "ctlz_i64";
 pub const POPCNT_I32: &str = "popcnt_i32";
 pub const POPCNT_I64: &str = "popcnt_i64";
 
+/// Keyed string-hash backend (mangled via `mod_path::HASHING`). Takes
+/// the 128-bit hash key as two trailing `i64` args; the `hash_key`
+/// lowering calls it for `string` keys.
+pub const HASH_STRING_SEEDED: &str = "hashStringSeeded";
+/// xoshiro256** next-`i64` draw (mangled via `mod_path::RANDOM`).
+/// `emit_hash_seed_init` calls it twice to fill the process-random
+/// hash-seed globals from `main`'s prologue.
+pub const NEXT_I64: &str = "nextI64";
+
 /// Inline byte-level primitives over an `AxleString`'s null-
 /// terminated buffer. Both lower to direct LLVM memory ops (one
 /// `gep i8 + load i8` / open-coded `strlen` scan), no Rust-side
