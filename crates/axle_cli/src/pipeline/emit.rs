@@ -80,9 +80,12 @@ pub fn compile_emit_with_opts(
 
     match emit {
         EmitKind::Binary => {
-            let output_path = std::path::PathBuf::from(output);
+            let output_path = PathBuf::from(output);
             match make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path) {
-                Ok(()) => Ok(()),
+                Ok(()) => {
+                    deploy_link_dlls(&opts, &output_path);
+                    Ok(())
+                }
                 Err(codegen_errors) => {
                     errors::print_codegen_errors(path, source, &codegen_errors);
                     Err(())
@@ -175,4 +178,47 @@ fn emit_ast(source: &str, path: &str) -> Result<String, ()> {
         }
     };
     Ok(format!("{:#?}\n", program))
+}
+
+/// Copy each linked library's runtime DLL next to the produced
+/// executable, so a `[link]`-dependent binary runs in place without
+/// PATH surgery: for every `[link]` / `--link-lib` entry, the first
+/// `<lib>.dll` found in the configured `--lib-path` directories is
+/// copied beside `output`. A library with no DLL in the search dirs
+/// is silently fine — static and system libraries resolve at link
+/// time and need no sidecar. A copy that fails is surfaced as a
+/// warning (the build itself succeeded; only in-place running is
+/// affected).
+fn deploy_link_dlls(opts: &PipelineOptions, output: &std::path::Path) {
+    let dest_dir = match output.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    for lib in &opts.link_libs {
+        let stem = lib.strip_suffix(".lib").unwrap_or(lib);
+        let dll_name = format!("{stem}.dll");
+        for dir in &opts.lib_paths {
+            let src = std::path::Path::new(dir).join(&dll_name);
+            if !src.is_file() {
+                continue;
+            }
+            let dst = dest_dir.join(&dll_name);
+            // Re-building into the DLL's own directory: nothing to do.
+            let same = match (src.canonicalize(), dst.canonicalize()) {
+                (Ok(a), Ok(b)) => a == b,
+                _ => false,
+            };
+            if !same {
+                if let Err(e) = std::fs::copy(&src, &dst) {
+                    eprintln!(
+                        "warning: could not deploy {} next to {}: {}",
+                        dll_name,
+                        output.display(),
+                        e
+                    );
+                }
+            }
+            break;
+        }
+    }
 }
