@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 30
+// Short-circuit compound assignment: `&&=`, `||=`, `??=` desugar to
+// `target = target OP value` and inherit the binary op's
+// short-circuit — the RHS runs only when the assignment can change
+// the target. `boom*()` exits the process, so a broken short-circuit
+// fails loudly with its code rather than a wrong value.
+//
+// exit codes:
+//  101 — &&= wrong value   102 — ||= wrong value   103 — ??= wrong value
+//  111 — &&= evaluated its RHS past a false target
+//  112 — ||= evaluated its RHS past a true target
+//  113 — ??= evaluated its RHS past a non-null target
+
+class Box {
+    public value : i32;
+}
+
+fn boom(code : i32) : bool {
+    exit(code);
+    return false;
+}
+
+fn boomBox(code : i32) : Box {
+    exit(code);
+    return new Box();
+}
+
+fn main() : i32 {
+    // `&&=` — true target takes the RHS value; false target keeps false.
+    let a : bool = true;
+    a &&= false;             // true && false = false
+    if (a) { exit(101); }
+    a &&= boom(111);         // a is false — RHS must not run
+    if (a) { exit(101); }
+
+    // `||=` — false target takes the RHS; true target skips it.
+    let b : bool = false;
+    b ||= true;              // false || true = true
+    if (!b) { exit(102); }
+    b ||= boom(112);         // b is true — RHS must not run
+    if (!b) { exit(102); }
+
+    // `??=` — null target takes the RHS; non-null target skips it.
+    let filler : Box = new Box();
+    filler.value = 5;
+    let s : Box | null = null;
+    s ??= filler;
+    if (s == null) { exit(103); }
+    s ??= boomBox(113);      // s is non-null — RHS must not run
+    if (s == null) { exit(103); }
+
+    return 30;
+}

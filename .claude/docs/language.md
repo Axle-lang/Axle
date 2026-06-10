@@ -207,7 +207,7 @@ Exhaustive match on enum bodies supported.
 | Comparison | `==` `!=` `<` `<=` `>` `>=` |
 | Logical | `&&` `\|\|` `!` |
 | Bitwise | `&` `\|` `^` `~` `<<` `>>` (integer operands) |
-| Assignment | `=` and the compound forms `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` |
+| Assignment | `=` and the compound forms `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `&&=` `\|\|=` `??=` |
 | Increment | `++` `--` (prefix / postfix) |
 | Type / range / null | `as` · `is` / `!is` · `..` / `..=` · `??` |
 
@@ -215,6 +215,14 @@ Integer literals accept hex (`0xFF`), binary (`0b1010`) and octal (`0o17`)
 forms with `_` digit separators. A compound assignment `x op= e` applies
 `op` to `x` and `e` and stores the result back into `x`; the bitwise
 compound forms desugar through the same path as the arithmetic ones.
+
+The short-circuit compounds `&&=` / `\|\|=` / `??=` keep their binary
+op's laziness — `e` runs only when the assignment can change the
+target (`&&=`: target true; `\|\|=`: target false; `??=`: target
+null). Because they desugar to `x = x op e`, the target must be a
+plain variable or a field chain; an indexed target (whose receiver or
+index could re-run user code) is rejected with a hint to stage the
+receiver in a local first.
 
 ## Pattern matching
 

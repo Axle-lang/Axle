@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0001
+// The short-circuit compounds desugar to `target = target OP value`,
+// so the target is read once and written once. An indexed target
+// would evaluate its receiver / index expression twice — rejected
+// with a hint to stage the receiver in a local first.
+fn main() : i32 {
+    let flags : bool[4] = bool[4](false);
+    let i : i32 = 1;
+    flags[i] ||= true;
+    return 0;
+}

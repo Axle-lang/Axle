@@ -14,7 +14,10 @@ pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
         | Token::PipeAssign
         | Token::CaretAssign
         | Token::ShlAssign
-        | Token::ShrAssign => Some((2, 1)),
+        | Token::ShrAssign
+        | Token::AndAssign
+        | Token::OrAssign
+        | Token::CoalesceAssign => Some((2, 1)),
         Token::Question => Some((4, 3)),
         // Null coalesce sits just above ternary so `a ?? b ? c : d`
         // parses as `(a ?? b) ? c : d`. Right-associative
@@ -82,6 +85,9 @@ pub fn compound_to_binary_op(token: &Token) -> Option<BinaryOp> {
         Token::CaretAssign => Some(BinaryOp::BitXor),
         Token::ShlAssign => Some(BinaryOp::ShiftLeft),
         Token::ShrAssign => Some(BinaryOp::ShiftRight),
+        Token::AndAssign => Some(BinaryOp::And),
+        Token::OrAssign => Some(BinaryOp::Or),
+        Token::CoalesceAssign => Some(BinaryOp::NullCoalesce),
         _ => None,
     }
 }

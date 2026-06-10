@@ -129,6 +129,20 @@ fn test_compound_to_binary_op() {
         compound_to_binary_op(&Token::ShrAssign).unwrap(),
         BinaryOp::ShiftRight
     );
+    // Short-circuit compound assignments map to their logical /
+    // nullish binary op.
+    assert_eq!(
+        compound_to_binary_op(&Token::AndAssign).unwrap(),
+        BinaryOp::And
+    );
+    assert_eq!(
+        compound_to_binary_op(&Token::OrAssign).unwrap(),
+        BinaryOp::Or
+    );
+    assert_eq!(
+        compound_to_binary_op(&Token::CoalesceAssign).unwrap(),
+        BinaryOp::NullCoalesce
+    );
 }
 
 // ============================================================================

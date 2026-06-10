@@ -246,6 +246,12 @@ pub enum Token {
     ShlAssign,
     #[token(">>=")]
     ShrAssign,
+    #[token("&&=")]
+    AndAssign,
+    #[token("||=")]
+    OrAssign,
+    #[token("??=")]
+    CoalesceAssign,
     #[token("..=")]
     DotDotEq,
     #[token("..")]

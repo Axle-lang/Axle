@@ -1276,12 +1276,9 @@ For any pass touching HIR / stdlib / runtime :
 
 ## 0.2 — Reliquat de session (ordre de reprise)
 
-- **P3e — compound assigns `??=` / `&&=` / `||=`** (le reste de
-  PROP-048 — `<<=` `>>=` `&=` `|=` `^=` sont landés, et les retraits
-  P3c `auto` / `unset` / `~`-wildcard / `for-in` aussi). Modèle :
-  599885fb ; attention à la sémantique court-circuit (le RHS ne
-  s'évalue que si l'assignation a lieu) et à l'évaluation unique du
-  lvalue. Gate : corpus integration + `tools/check_*.sh`.
+(P3c — retraits `auto` / `unset` / `~`-wildcard / `for-in` — et P3e —
+compound assigns `??=` / `&&=` / `||=`, clôt PROP-048 — sont landés.)
+
 - **P3d — enforcement sema** : E0022 `abstract class` non instanciable
   (site : `hir_builder/expr/mem/allocation.rs`, code à ajouter dans
   `error/code.rs` après E0021) ; rejet `string + null`
