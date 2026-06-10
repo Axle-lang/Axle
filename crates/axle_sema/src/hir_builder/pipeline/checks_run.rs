@@ -243,9 +243,7 @@ pub(super) fn run_blocking_checks(
     assert_topological(&reg);
     for check in &reg {
         if check.should_run(flags) {
-            timed(prof, "sema", check.id().as_str(), 2, || {
-                check.run(program, errors)
-            });
+            timed(prof, check.id().as_str(), 2, || check.run(program, errors));
         }
     }
 }

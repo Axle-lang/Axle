@@ -11,20 +11,19 @@
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-/// One recorded pass: its group, name, nesting depth (for the rendered
-/// tree), wall-clock duration, and the process RSS measured just after
-/// it ran together with the delta vs just before. The `rss_*` fields
-/// are `0` when no memory probe is wired.
+/// One recorded pass: its name, nesting depth (for the rendered tree),
+/// wall-clock duration, and the process RSS measured just after it ran
+/// together with the delta vs just before. The `rss_*` fields are `0`
+/// when no memory probe is wired.
 #[derive(Debug, Clone)]
 pub struct PassSample {
     /// Entry order. Stamped when the pass *starts*, so sorting by it
-    /// yields a pre-order tree (a parent group before its children),
-    /// even though the sample itself is recorded on completion.
+    /// yields a pre-order tree (a parent before its children), even
+    /// though the sample itself is recorded on completion.
     pub start_seq: u64,
-    /// Coarse phase the pass belongs to (`lex`, `parse`, `sema`,
-    /// `codegen`, `link`).
-    pub group: &'static str,
-    /// Pass name as shown to the user (`const_fold`, `licm`, …).
+    /// Pass name as shown to the user — a top phase (`lex`, `sema`,
+    /// `codegen`) at depth 0, a sub-pass (`const_fold`, `licm`, …)
+    /// below.
     pub name: &'static str,
     /// Indentation level in the rendered report (0 = top phase).
     pub depth: u8,
@@ -73,25 +72,14 @@ impl Profiler {
         }
     }
 
-    /// `true` when samples are being recorded.
-    pub fn is_enabled(&self) -> bool {
-        self.enabled
-    }
-
     /// Time `f`, recording a [`PassSample`] when enabled. Returns `f`'s
     /// value untouched so call sites wrap transparently.
-    pub fn time<R>(
-        &self,
-        group: &'static str,
-        name: &'static str,
-        depth: u8,
-        f: impl FnOnce() -> R,
-    ) -> R {
+    pub fn time<R>(&self, name: &'static str, depth: u8, f: impl FnOnce() -> R) -> R {
         if !self.enabled {
             return f();
         }
-        // Stamp the entry order before running `f` so a parent group
-        // sorts ahead of the children it spawns inside `f`.
+        // Stamp the entry order before running `f` so a parent sorts
+        // ahead of the children it spawns inside `f`.
         let start_seq = self.next_seq.get();
         self.next_seq.set(start_seq + 1);
         let rss_before = self.mem_probe.map_or(0, |p| p());
@@ -101,7 +89,6 @@ impl Profiler {
         let rss_after = self.mem_probe.map_or(0, |p| p());
         self.samples.borrow_mut().push(PassSample {
             start_seq,
-            group,
             name,
             depth,
             dur,
@@ -122,13 +109,12 @@ impl Profiler {
 /// call site.
 pub fn timed<R>(
     prof: Option<&Profiler>,
-    group: &'static str,
     name: &'static str,
     depth: u8,
     f: impl FnOnce() -> R,
 ) -> R {
     match prof {
-        Some(p) => p.time(group, name, depth, f),
+        Some(p) => p.time(name, depth, f),
         None => f(),
     }
 }

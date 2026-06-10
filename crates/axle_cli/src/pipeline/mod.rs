@@ -128,7 +128,7 @@ pub(super) fn run_analysis_pipeline(
     let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
 
     // Pass 1: Tokenize
-    let tokens = match prof.time("lex", "", 0, || tokenize_with_source(source, source_id)) {
+    let tokens = match prof.time("lex", 0, || tokenize_with_source(source, source_id)) {
         Ok(t) => t,
         Err(lex_errors) => {
             errors::print_lex_errors(path, source, &lex_errors);
@@ -137,7 +137,7 @@ pub(super) fn run_analysis_pipeline(
     };
 
     // Pass 2: Parse
-    let program = match prof.time("parse", "", 0, || axle_parser::parse(tokens)) {
+    let program = match prof.time("parse", 0, || axle_parser::parse(tokens)) {
         Ok(p) => p,
         Err(parse_errors) => {
             errors::print_parse_errors(path, source, &parse_errors);
@@ -158,7 +158,7 @@ pub(super) fn run_analysis_pipeline(
     // through codegen's TargetMachine; the per-triple feature
     // detection lands when the explicit-target path needs it.
     analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
-    let sema_result = prof.time("sema", "", 0, || {
+    let sema_result = prof.time("sema", 0, || {
         axle_sema::analyze_with_opts(&program, analyze_opts)
     });
     let hir = match sema_result {

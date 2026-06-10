@@ -9,6 +9,10 @@ use axle_diagnostics::SourceMap;
 use axle_lexer::tokenize_with_source;
 use std::path::PathBuf;
 
+/// `--verbose` label for the whole HIR → binary phase (its sub-phases
+/// are labelled inside `Compiler::compile_hir_to_binary`).
+const CODEGEN: &str = "codegen";
+
 /// What artefact `axle build --emit=…` should produce. The default
 /// (`Binary`) preserves the legacy pipeline.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -57,7 +61,7 @@ pub fn compile_to_binary_with_opts(
 
     // Pass 5: Code generation and emit directly to binary
     let output_path = std::path::PathBuf::from(output);
-    let result = prof.time("codegen", "", 0, || {
+    let result = prof.time(CODEGEN, 0, || {
         make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path, Some(&prof))
     });
     render(&prof);
@@ -87,7 +91,7 @@ pub fn compile_emit_with_opts(
     let outcome = match emit {
         EmitKind::Binary => {
             let output_path = PathBuf::from(output);
-            let result = prof.time("codegen", "", 0, || {
+            let result = prof.time(CODEGEN, 0, || {
                 make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path, Some(&prof))
             });
             match result {
@@ -102,7 +106,7 @@ pub fn compile_emit_with_opts(
             }
         }
         EmitKind::Llvm => {
-            let ir = prof.time("codegen", "", 0, || {
+            let ir = prof.time(CODEGEN, 0, || {
                 make_compiler(path, &opts).compile_hir_to_ir_str(&hir)
             });
             match ir {
@@ -116,7 +120,7 @@ pub fn compile_emit_with_opts(
             }
         }
         EmitKind::Bitcode => {
-            let bytes = prof.time("codegen", "", 0, || {
+            let bytes = prof.time(CODEGEN, 0, || {
                 make_compiler(path, &opts).compile_hir_to_bitcode(&hir)
             });
             match bytes {
@@ -137,7 +141,7 @@ pub fn compile_emit_with_opts(
         }
         EmitKind::Asm => {
             let output_path = std::path::PathBuf::from(output);
-            let result = prof.time("codegen", "", 0, || {
+            let result = prof.time(CODEGEN, 0, || {
                 make_compiler(path, &opts).compile_hir_to_asm(&hir, &output_path)
             });
             match result {
@@ -150,7 +154,7 @@ pub fn compile_emit_with_opts(
         }
         EmitKind::Object => {
             let output_path = std::path::PathBuf::from(output);
-            let result = prof.time("codegen", "", 0, || {
+            let result = prof.time(CODEGEN, 0, || {
                 make_compiler(path, &opts).compile_hir_to_object(&hir, &output_path)
             });
             match result {

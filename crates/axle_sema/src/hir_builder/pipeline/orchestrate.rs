@@ -15,10 +15,6 @@ use axle_hir::HirProgram;
 
 use super::checks_run::{run_blocking_checks, CheckFlags};
 
-/// Group name every sema sample is filed under in the `--verbose`
-/// report.
-const SEMA: &str = "sema";
-
 /// Owns the lowering context + derived config and threads them
 /// through the named phases via `&mut self`, so individual stages
 /// don't re-pass `&mut ctx.program, &mut errors` at every call.
@@ -61,14 +57,14 @@ impl<'a> SemaPipeline<'a> {
     /// left no errors; diagnostics are sorted on every exit path.
     pub(crate) fn run(mut self) -> Result<HirProgram, Vec<SemanticError>> {
         let prof = self.prof;
-        timed(prof, SEMA, "synthesize", 1, || self.synthesize());
-        timed(prof, SEMA, "register-names", 1, || self.register_names());
-        timed(prof, SEMA, "lower-bodies", 1, || self.lower_bodies());
-        timed(prof, SEMA, "freeze", 1, || self.freeze());
+        timed(prof, "synthesize", 1, || self.synthesize());
+        timed(prof, "register-names", 1, || self.register_names());
+        timed(prof, "lower-bodies", 1, || self.lower_bodies());
+        timed(prof, "freeze", 1, || self.freeze());
         self.errors = self.ctx.take_errors();
 
         if self.errors.is_empty() {
-            timed(prof, SEMA, "synth-destructors", 1, || {
+            timed(prof, "synth-destructors", 1, || {
                 self.synthesize_destructors()
             });
             self.run_pre_check();
@@ -134,7 +130,7 @@ impl<'a> SemaPipeline<'a> {
     /// walkers analyse.
     fn run_pre_check(&mut self) {
         let prof = self.prof;
-        timed(prof, SEMA, "pre-check", 1, || {
+        timed(prof, "pre-check", 1, || {
             transforms::pipeline::run_pre_check(&mut self.ctx.program, &self.cfg, prof);
         });
     }
@@ -147,7 +143,7 @@ impl<'a> SemaPipeline<'a> {
             is_stdlib_module: self.ctx.is_stdlib_module,
         };
         let prof = self.prof;
-        timed(prof, SEMA, "blocking-checks", 1, || {
+        timed(prof, "blocking-checks", 1, || {
             run_blocking_checks(&mut self.ctx.program, &mut self.errors, &flags, prof);
         });
     }
@@ -158,7 +154,7 @@ impl<'a> SemaPipeline<'a> {
     /// runs last on the final post-inline shape.
     fn run_post_check(&mut self) {
         let prof = self.prof;
-        timed(prof, SEMA, "post-check", 1, || {
+        timed(prof, "post-check", 1, || {
             transforms::pipeline::run_post_check(&mut self.ctx.program, &self.cfg, prof);
         });
     }
@@ -167,7 +163,7 @@ impl<'a> SemaPipeline<'a> {
     /// bookkeeping live in `analysis::run_all`.
     fn run_analyses(&mut self) {
         let prof = self.prof;
-        timed(prof, SEMA, "analyses", 1, || {
+        timed(prof, "analyses", 1, || {
             analysis::run_all(&mut self.ctx.program, prof);
         });
     }

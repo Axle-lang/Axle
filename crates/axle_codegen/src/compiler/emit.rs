@@ -13,9 +13,6 @@ use inkwell::context::Context;
 use inkwell::targets::FileType;
 use std::path::Path;
 
-/// Group every codegen sample is filed under in the `--verbose` report.
-const CODEGEN: &str = "codegen";
-
 impl Compiler {
     /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text.
     /// Folds in every `extra_bitcodes` blob BEFORE optimisation so the
@@ -53,15 +50,15 @@ impl Compiler {
         crate::binary::verify_runtime_libs_available(&target).map_err(|e| vec![e])?;
 
         let context = Context::create();
-        let module = timed(prof, CODEGEN, "ir-build", 1, || {
+        let module = timed(prof, "ir-build", 1, || {
             self.prepare_user_module(hir, &context)
         })?;
         let machine = self.pass_target_machine()?;
-        timed(prof, CODEGEN, "llvm-opt", 1, || {
+        timed(prof, "llvm-opt", 1, || {
             self.run_passes(&module, machine.as_ref())
         })?;
         let link = self.link_config();
-        let result = timed(prof, CODEGEN, "emit+link", 1, || match machine {
+        let result = timed(prof, "emit+link", 1, || match machine {
             Some(m) => {
                 crate::binary::module_to_binary_with_machine(&module, &target, &m, output, &link)
             }

@@ -56,7 +56,7 @@ pub(crate) fn run_all(program: &mut HirProgram, prof: Option<&Profiler>) {
     // single bool store, not part of the pass's cost).
     macro_rules! analysis {
         ($name:literal, $run:expr) => {
-            timed(prof, "sema", $name, 2, || $run)
+            timed(prof, $name, 2, || $run)
         };
     }
 

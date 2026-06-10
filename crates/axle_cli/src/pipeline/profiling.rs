@@ -129,8 +129,7 @@ fn format_row(
     s: &PassSample,
     with_ram: bool,
 ) -> String {
-    let label = if s.name.is_empty() { s.group } else { s.name };
-    let tree = format!("{}{label}", branch_prefix(samples, last, i));
+    let tree = format!("{}{}", branch_prefix(samples, last, i), s.name);
     // Pad on display-char count; box-drawing glyphs are width 1 each.
     let pad = LABEL_COL.saturating_sub(tree.chars().count());
     let mut row = format!("{tree}{:pad$}{:>10}", "", fmt_dur(s.dur));
