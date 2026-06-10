@@ -54,7 +54,7 @@ pub fn hash_key_arity(got: usize) -> String {
 }
 
 /// `hash_key(k)` with a key type the static dispatcher can't
-/// resolve to an ahash backend (e.g. `f64` — intentionally
+/// resolve to a keyed hash backend (e.g. `f64` — intentionally
 /// rejected, see `builtins::hash` doc).
 pub fn hash_key_unsupported_ty(ty: impl std::fmt::Debug) -> String {
     format!("hash_key: unsupported key type {:?}", ty)
