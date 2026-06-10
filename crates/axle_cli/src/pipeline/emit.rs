@@ -3,7 +3,7 @@
 //! between binary / LLVM IR / bitcode / assembly / object / HIR /
 //! AST dumps.
 
-use super::{make_compiler, run_analysis_pipeline, PipelineOptions};
+use super::{make_compiler, make_profiler, render, run_analysis_pipeline, PipelineOptions};
 use crate::errors;
 use axle_diagnostics::SourceMap;
 use axle_lexer::tokenize_with_source;
@@ -52,11 +52,16 @@ pub fn compile_to_binary_with_opts(
     output: &str,
     opts: PipelineOptions,
 ) -> Result<(), ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path, opts.clone())?;
+    let prof = make_profiler(&opts);
+    let (_program, hir) = run_analysis_pipeline(source, path, &prof)?;
 
     // Pass 5: Code generation and emit directly to binary
     let output_path = std::path::PathBuf::from(output);
-    match make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path) {
+    let result = prof.time("codegen", "", 0, || {
+        make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path, Some(&prof))
+    });
+    render(&prof);
+    match result {
         Ok(()) => Ok(()),
         Err(codegen_errors) => {
             errors::print_codegen_errors(path, source, &codegen_errors);
@@ -76,12 +81,16 @@ pub fn compile_emit_with_opts(
     emit: EmitKind,
     opts: PipelineOptions,
 ) -> Result<(), ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path, opts.clone())?;
+    let prof = make_profiler(&opts);
+    let (_program, hir) = run_analysis_pipeline(source, path, &prof)?;
 
-    match emit {
+    let outcome = match emit {
         EmitKind::Binary => {
             let output_path = PathBuf::from(output);
-            match make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path) {
+            let result = prof.time("codegen", "", 0, || {
+                make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path, Some(&prof))
+            });
+            match result {
                 Ok(()) => {
                     deploy_link_dlls(&opts, &output_path);
                     Ok(())
@@ -93,28 +102,32 @@ pub fn compile_emit_with_opts(
             }
         }
         EmitKind::Llvm => {
-            let ir = match make_compiler(path, &opts).compile_hir_to_ir_str(&hir) {
-                Ok(ir) => ir,
+            let ir = prof.time("codegen", "", 0, || {
+                make_compiler(path, &opts).compile_hir_to_ir_str(&hir)
+            });
+            match ir {
+                Ok(ir) => std::fs::write(output, ir).map_err(|e| {
+                    eprintln!("error: failed to write {}: {}", output, e);
+                }),
                 Err(codegen_errors) => {
                     errors::print_codegen_errors(path, source, &codegen_errors);
-                    return Err(());
+                    Err(())
                 }
-            };
-            std::fs::write(output, ir).map_err(|e| {
-                eprintln!("error: failed to write {}: {}", output, e);
-            })
+            }
         }
         EmitKind::Bitcode => {
-            let bytes = match make_compiler(path, &opts).compile_hir_to_bitcode(&hir) {
-                Ok(bytes) => bytes,
+            let bytes = prof.time("codegen", "", 0, || {
+                make_compiler(path, &opts).compile_hir_to_bitcode(&hir)
+            });
+            match bytes {
+                Ok(bytes) => std::fs::write(output, bytes).map_err(|e| {
+                    eprintln!("error: failed to write {}: {}", output, e);
+                }),
                 Err(codegen_errors) => {
                     errors::print_codegen_errors(path, source, &codegen_errors);
-                    return Err(());
+                    Err(())
                 }
-            };
-            std::fs::write(output, bytes).map_err(|e| {
-                eprintln!("error: failed to write {}: {}", output, e);
-            })
+            }
         }
         EmitKind::Hir => {
             let dump = axle_sema::pretty::pretty_hir(&hir);
@@ -124,7 +137,10 @@ pub fn compile_emit_with_opts(
         }
         EmitKind::Asm => {
             let output_path = std::path::PathBuf::from(output);
-            match make_compiler(path, &opts).compile_hir_to_asm(&hir, &output_path) {
+            let result = prof.time("codegen", "", 0, || {
+                make_compiler(path, &opts).compile_hir_to_asm(&hir, &output_path)
+            });
+            match result {
                 Ok(()) => Ok(()),
                 Err(codegen_errors) => {
                     errors::print_codegen_errors(path, source, &codegen_errors);
@@ -134,7 +150,10 @@ pub fn compile_emit_with_opts(
         }
         EmitKind::Object => {
             let output_path = std::path::PathBuf::from(output);
-            match make_compiler(path, &opts).compile_hir_to_object(&hir, &output_path) {
+            let result = prof.time("codegen", "", 0, || {
+                make_compiler(path, &opts).compile_hir_to_object(&hir, &output_path)
+            });
+            match result {
                 Ok(()) => Ok(()),
                 Err(codegen_errors) => {
                     errors::print_codegen_errors(path, source, &codegen_errors);
@@ -154,7 +173,9 @@ pub fn compile_emit_with_opts(
                 eprintln!("error: failed to write {}: {}", output, e);
             })
         }
-    }
+    };
+    render(&prof);
+    outcome
 }
 
 /// Run the lex + parse phases and return a pretty-printed AST as a

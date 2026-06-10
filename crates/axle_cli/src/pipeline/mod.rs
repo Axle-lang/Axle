@@ -18,8 +18,10 @@
 //!   unchanged.
 
 mod emit;
+mod profiling;
 
 pub use emit::{compile_emit_with_opts, compile_to_binary, compile_to_binary_with_opts, EmitKind};
+pub(crate) use profiling::{make_profiler, render};
 
 use crate::errors;
 use axle_ast::Program;
@@ -115,7 +117,7 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
 pub(super) fn run_analysis_pipeline(
     source: &str,
     path: &str,
-    opts: PipelineOptions,
+    prof: &axle_common::Profiler,
 ) -> Result<(Program, HirProgram), ()> {
     // Register the main source file so every emitted span carries a
     // real SourceId. The map is currently discarded after parse —
@@ -125,50 +127,40 @@ pub(super) fn run_analysis_pipeline(
     let mut source_map = SourceMap::new();
     let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
 
-    let timings_on = opts.timings || opts.verbose > 0;
-
     // Pass 1: Tokenize
-    let t_lex = std::time::Instant::now();
-    let tokens = match tokenize_with_source(source, source_id) {
+    let tokens = match prof.time("lex", "", 0, || tokenize_with_source(source, source_id)) {
         Ok(t) => t,
         Err(lex_errors) => {
             errors::print_lex_errors(path, source, &lex_errors);
             return Err(());
         }
     };
-    if timings_on {
-        eprintln!("[axle] lex     {:>8.2?}", t_lex.elapsed());
-    }
 
     // Pass 2: Parse
-    let t_parse = std::time::Instant::now();
-    let program = match axle_parser::parse(tokens) {
+    let program = match prof.time("parse", "", 0, || axle_parser::parse(tokens)) {
         Ok(p) => p,
         Err(parse_errors) => {
             errors::print_parse_errors(path, source, &parse_errors);
             return Err(());
         }
     };
-    if timings_on {
-        eprintln!("[axle] parse   {:>8.2?}", t_parse.elapsed());
-    }
 
     // Pass 3: Semantic analysis. Sema consumes the deserialised
     // stdlib metadata so user code sees real stdlib signatures;
     // `stdlib_metadata()` panics if the embedded blob is
     // unreadable rather than silently degrading to an inline shim.
-    let t_sema = std::time::Instant::now();
-    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
+    // The profiler is threaded in so each sema pass / analysis reports
+    // its own time + RSS (depth 1/2 under the `sema` total below).
+    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata()).with_profiler(prof);
     // Detect host SIMD capabilities so sema can reject
     // `@vectorize(width: N)` requests the target can't satisfy
     // (E0292). Cross-compilation via `--target` already routes
     // through codegen's TargetMachine; the per-triple feature
     // detection lands when the explicit-target path needs it.
     analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
-    let sema_result = axle_sema::analyze_with_opts(&program, analyze_opts);
-    if timings_on {
-        eprintln!("[axle] sema    {:>8.2?}", t_sema.elapsed());
-    }
+    let sema_result = prof.time("sema", "", 0, || {
+        axle_sema::analyze_with_opts(&program, analyze_opts)
+    });
     let hir = match sema_result {
         Ok(hir) => hir,
         Err(sema_errors) => {
@@ -226,7 +218,7 @@ pub fn run_pipeline_with_opts(
     path: &str,
     opts: PipelineOptions,
 ) -> Result<String, ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path, opts.clone())?;
+    let (_program, hir) = run_analysis_pipeline(source, path, &axle_common::Profiler::disabled())?;
 
     // Pass 5: Code generation — HIR in, LLVM IR out.
     let ir = match make_compiler(path, &opts).compile_hir_to_ir_str(&hir) {
@@ -259,8 +251,12 @@ pub fn run_check_pipeline_with_opts(
     path: &str,
     opts: PipelineOptions,
 ) -> Result<(), ()> {
-    run_analysis_pipeline(source, path, opts)?;
-    Ok(())
+    // `axle check --verbose` reports the front-end pass timings (lex /
+    // parse / sema sub-passes); there's no codegen on this path.
+    let prof = make_profiler(&opts);
+    let result = run_analysis_pipeline(source, path, &prof);
+    render(&prof);
+    result.map(|_| ())
 }
 
 /// Test-facing analysis driver: runs lex → parse → sema and returns

@@ -8,9 +8,13 @@ use super::Compiler;
 use crate::binary::{module_to_binary_with_cpu, TargetCpu};
 use crate::error::llvm_err_vec as codegen_err_vec;
 use crate::error::CodegenError;
+use axle_common::{timed, Profiler};
 use inkwell::context::Context;
 use inkwell::targets::FileType;
 use std::path::Path;
+
+/// Group every codegen sample is filed under in the `--verbose` report.
+const CODEGEN: &str = "codegen";
 
 impl Compiler {
     /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text.
@@ -34,10 +38,14 @@ impl Compiler {
     /// shared between the pipeline and the object emit so the
     /// expensive `create_target_machine` (~5-15 ms with host CPU +
     /// features) runs once per compile, not twice.
+    /// `prof` records the three codegen sub-phases (HIR→IR build, LLVM
+    /// optimisation, object emit + link) under `axle build --verbose`;
+    /// pass `None` on every non-verbose path for zero overhead.
     pub fn compile_hir_to_binary(
         &self,
         hir: &axle_hir::HirProgram,
         output: &Path,
+        prof: Option<&Profiler>,
     ) -> Result<(), Vec<CodegenError>> {
         let target = self.effective_target();
         // Surface a typed `RuntimeLibNotFound` before burning a full
@@ -45,11 +53,15 @@ impl Compiler {
         crate::binary::verify_runtime_libs_available(&target).map_err(|e| vec![e])?;
 
         let context = Context::create();
-        let module = self.prepare_user_module(hir, &context)?;
+        let module = timed(prof, CODEGEN, "ir-build", 1, || {
+            self.prepare_user_module(hir, &context)
+        })?;
         let machine = self.pass_target_machine()?;
-        self.run_passes(&module, machine.as_ref())?;
+        timed(prof, CODEGEN, "llvm-opt", 1, || {
+            self.run_passes(&module, machine.as_ref())
+        })?;
         let link = self.link_config();
-        let result = match machine {
+        let result = timed(prof, CODEGEN, "emit+link", 1, || match machine {
             Some(m) => {
                 crate::binary::module_to_binary_with_machine(&module, &target, &m, output, &link)
             }
@@ -62,7 +74,7 @@ impl Compiler {
                 output,
                 &link,
             ),
-        };
+        });
         result.map_err(|e| codegen_err_vec(crate::error::msg::failed_to_emit_binary(e)))
     }
 
