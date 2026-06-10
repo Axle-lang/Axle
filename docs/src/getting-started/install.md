@@ -76,16 +76,19 @@ platforms:
 ## CLI subcommands
 
 ```text
-axle build  <input>         Compile to a native binary
-axle run    <input>         Compile + run
+axle new    <name>          Create a new project (manifest + src/main.axle)
+axle build  [input]         Compile a file or project to a native binary
+axle run    [input]         Compile + run a file or project
 axle check  <input>         Type-check only, no binary produced
 axle bench  <input>         Compile + benchmark (with --compare cpp,rust)
 axle profile <input>        Emit a perf flamegraph SVG (Linux only)
 ```
 
 `axle <subcommand> --help` shows every option. The build
-subcommand notably accepts `--emit {binary,llvm,bitcode,asm,object,hir,ast}`
-and `-O 0..3` for the LLVM optimisation level.
+subcommand notably accepts `--emit {binary,llvm,bitcode,asm,object,hir,ast}`,
+`-O 0..3` for the LLVM optimisation level, and `--target <triple>`
+for cross-compilation. `axle run` executes the program through
+LLVM's `lli` JIT, so an `lli` binary must be reachable on `PATH`.
 
 ## What's next
 

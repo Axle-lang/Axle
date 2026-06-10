@@ -65,18 +65,20 @@ The catalogue is organised by concern, not by phase:
 | Range          | Concern                                                                           |
 |----------------|-----------------------------------------------------------------------------------|
 | `E0001`–`E0021` | Typing, shape, naming, arity, unreachable code, and literal division by zero (`E0019`) |
-| `E0281`–`E0282` | Ownership declaration (`mut` never mutated, refcount op on a non-`Shared<T>`). `own` consumed twice is now caught by the branch-aware flow lattice (`E0501`). |
+| `E0281`         | Ownership declaration — a `mut` parameter declared but never mutated. (`own` consumed twice is caught by the branch-aware flow lattice, `E0501`; `E0282` is a reserved slot, never emitted.) |
 | `E0293`–`E0294` | Bounds analysis (compile-time index out of bounds, negative index)                |
 | `E0501`–`E0508` | Ownership flow lattice (use-after-move, double-move, move-out-of-borrow, refcount imbalance, …) |
 | `E0509`–`E0510` | Concurrency (`spawn` capturing a local borrow, double `await`)                    |
 | `E0511`         | Closeable local went out of scope without a visible `close()`                     |
+| `E0513`         | A `borrowed` / `mut` reference escapes its owner — returned from the function, or stored into a field, an array element, or through a pointer (only `own` / `Shared<T>` may outlive the call) |
 | `E0517`         | `for … of` iterable that isn't a `Range<T>`                                       |
 | `E0520`–`E0522` | *(reserved, not emitted)* `Shared.wrap` / `Shared.try_unwrap` transitions — today surfaced through `E0006` and the `E0501`–`E0505` flow lattice |
 | `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — handled conservatively by the cleanup pass, not rejected |
-| `E0700`–`E0705` | Unimplemented language features (lambda, `async { }` expression, try-with-resources, nested type declarations) |
+| `E0700`–`E0705` | Unimplemented language features (lambda, `async { }` expression, try-with-resources, nested type declarations). `E0702` and `E0704` are unused slots in this range, never emitted |
 | `E0707`         | Raw-pointer operation outside `unsafe` — a `ptr<T>` dereference or an `i64 ↔ ptr<T>` cast must sit inside an `unsafe { … }` block |
 | `E0710`–`E0713` | `spawn` dispatch — ABI mismatch, stdlib handle method, handle constructor, non-supported call shape |
 | `E0714`–`E0718` | SIMD vector method dispatch — unknown method, wrong arity, wrong arg type, literal lane mismatch, FMA on integer lanes |
+| `E0720`         | Top-level `const` / `let` with a missing or non-constant initialiser (the initialiser must be a literal, optionally negated) |
 | `W01xx`         | *(reserved)* warning channel — no warnings are emitted today                      |
 
 The full per-code catalogue is maintained alongside the compiler

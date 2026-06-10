@@ -1,9 +1,9 @@
 # Object-oriented programming
 
-Axle's class system is class-based : single inheritance, multiple
-interface implementation, virtual dispatch on instance methods,
-explicit constructors. Generics are specialised at compile time over
-four representations — `i32`, `i64`, `f64`, `string` — but feel like
+Axle's class system is class-based : single inheritance, explicit
+constructors, and methods resolved against the receiver's declared
+type. Generics are specialised at compile time over four
+representations — `i32`, `i64`, `f64`, `string` — but feel like
 generic types in source.
 
 ## A class
@@ -47,10 +47,7 @@ class Shape {
     name : string,
     constructor(name : string) { this.name = name; }
 
-    fn area() : f64 { return 0.0; }              // overridable
-    fn describe() : string {
-        return this.name + " with area " + this.area().toString();
-    }
+    fn describe() : string { return this.name; }
 }
 
 class Circle extends Shape {
@@ -81,11 +78,15 @@ class Square extends Shape {
 ```
 
 - `extends` declares the immediate base class.
-- `super(...)` invokes the base constructor — required as the first
-  statement in a derived constructor.
-- Method overriding is implicit : a derived method with the same
-  signature replaces the base's. `describe()` calls `this.area()`
-  which dispatches to the actual subclass.
+- `super(...)` invokes the base constructor — call it first in a
+  derived constructor (skipping it leaves the base fields
+  zero-initialised).
+- A derived method with the same signature replaces the base's
+  **for receivers of the derived type** : `circle.area()` finds
+  `Circle.area`. Calls resolve against the receiver's declared
+  type — a value held as `Shape` sees only `Shape`'s methods, and
+  a base method calling `this.area()` runs the base version.
+  There is no virtual dispatch through a base-typed variable.
 
 ### Single inheritance only
 
@@ -141,46 +142,19 @@ class Rectangle implements Shape {
     fn area() : f64 { return this.width * this.height; }
     fn perimeter() : f64 { return 2.0 * (this.width + this.height); }
 }
-
-fn describe(s : Shape) : string {
-    return "area=" + s.area().toString() +
-           " perim=" + s.perimeter().toString();
-}
 ```
 
 - `interface` lists method signatures, no bodies.
-- `implements Interface1, Interface2` on a class.
-- Methods are dispatched virtually when called through the
-  interface type.
+- `implements Interface1, Interface2` on a class — several
+  interfaces may be named.
 
-### Multiple interfaces
-
-```axle
-interface Drawable { draw() : void; }
-interface Saveable { save(path : string) : void throws IOException; }
-
-class Diagram implements Drawable, Saveable {
-    fn draw() : void { /* … */ }
-    fn save(path : string) : void throws IOException { /* … */ }
-}
-```
-
-### Interface inheritance
-
-```axle
-interface Readable { read() : string throws IOException; }
-interface Closeable { close() : void; }
-
-interface Channel extends Readable, Closeable { }
-
-class FileChannel implements Channel {
-    fn read() : string throws IOException { /* … */ }
-    fn close() : void { /* … */ }
-}
-```
-
-A class that implements `Channel` also satisfies `Readable` and
-`Closeable` — assignable to either interface type.
+An `interface` is a declared contract, not a dispatch mechanism :
+the compiler accepts the declaration and the `implements` clause,
+but it does not verify that the class provides every listed
+method, and a value cannot be held or passed **as** the interface
+type — `fn describe(s : Shape)` rejects a `Rectangle` argument.
+Write call sites against the concrete class ; use the interface to
+document the contract a family of classes is meant to satisfy.
 
 ## Constructors and `super`
 
@@ -202,10 +176,12 @@ class Derived extends Base {
 ```
 
 Rules :
-- `super(...)` is the **first** statement of a derived constructor.
-- Forgetting it on a class with a non-empty base constructor is a
-  compile error.
-- A class with no `extends` clause has an implicit empty `super()`.
+- Call `super(...)` as the first statement of a derived
+  constructor.
+- A derived constructor that never calls `super(...)` still
+  compiles — the base's fields stay zero-initialised, which is
+  rarely what you want.
+- A class with no `extends` clause needs no `super()` call.
 
 ## Field access and `this`
 
@@ -224,29 +200,26 @@ class Counter {
 implicit field shadowing rule. `value` alone refers to the
 parameter ; `this.value` refers to the field.
 
-## Method dispatch — `is` checks and downcasts
+## Downcasts and runtime type tests — not available
+
+Compiled programs carry no runtime type information : a downcast
+(`s as Circle` on a `Shape`-typed value) is rejected at compile
+time, and `is` cannot recover a subclass from a base-typed value
+either. Hold the value as the more specific type from the start :
 
 ```axle
-fn describe(s : Shape) : string {
-    if (s is Circle) {
-        let c : Circle = s as Circle;
-        return "circle radius=" + c.radius.toString();
-    }
-    if (s is Square) {
-        let sq : Square = s as Square;
-        return "square side=" + sq.side.toString();
-    }
-    return "unknown shape";
+fn describeCircle(c : Circle) : string {
+    return "circle radius=" + c.radius.toString();
+}
+
+fn describeSquare(sq : Square) : string {
+    return "square side=" + sq.side.toString();
 }
 ```
 
-- `s is Circle` — runtime type test, returns `bool`.
-- `s as Circle` — runtime-checked downcast, throws
-  `ClassCastException` if the actual type isn't a `Circle` (or
-  subtype).
-
-Use sparingly — virtual methods on the base class are the
-idiomatic way to dispatch on type.
+When one routine must handle several variants, give each class its
+own method and call it through the concrete type, or model the
+variants as an `enum` and `match` on it.
 
 ## Generics
 
@@ -257,10 +230,9 @@ class Box<T> {
     fn get() : T { return this.value; }
 }
 
-fn main() : i32 throws IndexOutOfBoundsException {
+fn main() : i32 {
     let intBox  : Box<i32>    = new Box<i32>(42);
     let strBox  : Box<string> = new Box<string>("hi");
-    let listBox : Box<ArrayList<i64>> = new Box<ArrayList<i64>>(new ArrayList<i64>());
 
     return intBox.get();
 }
@@ -273,22 +245,29 @@ representation at run time — they reuse the same compiled methods,
 while the compiler still enforces the source-level types so a
 `Box<Point>` and a `Box<Task>` never mix.
 
-### Generic methods
+### Limits
+
+A user generic class takes a **single** type parameter, and its
+fields must use the parameter directly (`value : T`).
+Multi-parameter user generics (`Cache<K, V>`) and fields that nest
+the parameter inside another generic type (`items : ArrayList<T>`)
+are rejected — the stdlib containers (`ArrayList<T>`,
+`HashMap<K, V>`) are the multi-parameter surface. Hold a concrete
+instantiation instead :
 
 ```axle
-class Cache<K, V> {
-    map : HashMap<K, V>,
-    constructor() { this.map = new HashMap<K, V>(); }
+use std::collections::HashMap;
 
-    fn put(key : K, value : V) : void { this.map.put(key, value); }
-    fn get(key : K) : V throws NoSuchElementException {
+class Cache {
+    map : HashMap<string, i32>,
+    constructor() { this.map = new HashMap<string, i32>(); }
+
+    fn put(key : string, value : i32) : void { this.map.put(key, value); }
+    fn get(key : string) : i32 throws NoSuchElementException {
         return this.map.get(key);
     }
 }
 ```
-
-`HashMap<K, V>` is itself generic ; the type parameters propagate
-through.
 
 ## Abstract-like base classes — no `abstract` keyword
 
@@ -312,27 +291,22 @@ class Dog extends AnimalBase {
 ```
 
 Forgetting to override surfaces at runtime via the exception, not
-at compile time. For compile-time enforcement, prefer an
-interface :
-
-```axle
-interface Animal {
-    sound() : string;
-    name() : string;
-}
-```
+at compile time — and since calls resolve against the declared
+type, the override is only reached through a `Dog`-typed receiver.
+Treat the placeholder as a guard against calling the base class
+directly, not as a dispatch mechanism.
 
 ## Comparing classes and interfaces
 
 | Want to … | Use |
 |---|---|
-| share fields + default method bodies | base class with `extends` |
-| share method **signatures** only, multi-inherit | interface with `implements` |
-| dispatch dynamically on a feature | interface |
+| share fields + method bodies | base class with `extends` |
+| document a contract several classes satisfy | interface with `implements` |
+| different behaviour per variant | one method per class, called through the concrete type |
 | layered specialisation (Shape → Circle → ColoredCircle) | inheritance chain |
-| mixin-like capabilities (Saveable + Printable) | multiple interfaces |
 
-Default to interfaces unless you need shared state in the base.
+Method calls resolve against the declared type, so design APIs
+around concrete classes ; the interface records intent.
 
 ## Lifetime patterns
 
@@ -346,8 +320,8 @@ fn makePoint(x : f64, y : f64) : Point {
 }
 
 // Shared — one logical instance, multiple holders.
-fn buildIndex() : Shared<Cache<string, i32>> {
-    let cache : Shared<Cache<string, i32>> = new shared Cache<string, i32>();
+fn buildIndex() : Shared<Cache> {
+    let cache : Shared<Cache> = new shared Cache();
     cache.put("alpha", 1);
     return cache;
 }
@@ -355,29 +329,35 @@ fn buildIndex() : Shared<Cache<string, i32>> {
 
 See [Memory model](../memory/memory.md) for tier selection.
 
-## Destructors
+## Cleanup — `defer` + `close()`
 
-User classes can declare a destructor for cleanup logic :
+Classes do not declare destructors. Cleanup is explicit : give the
+class a `close()` method (the convention every stdlib I/O class
+follows) and pair each acquisition with a `defer` :
 
 ```axle
 class FileHandle {
     fd : i32,
-    constructor(path : string) throws FileNotFoundException {
-        this.fd = openFd(path);
+    constructor(fd : i32) {
+        this.fd = fd;
     }
-    destructor() {
-        closeFd(this.fd);
+    fn close() : void {
+        // release this.fd here
+        this.fd = 0;
     }
+}
+
+fn runWith(h : FileHandle) : i32 {
+    defer h.close();
+    return h.fd;            // computed before the deferred close runs
 }
 ```
 
-The destructor runs when :
-- a heap-allocated instance reaches scope exit and the compiler
-  inserts the drop ;
-- a `Shared<T>` instance's refcount hits zero.
-
-Avoid making destructors throw — they fire on cleanup paths where
-catching is awkward.
+`defer` statements run at function exit in LIFO order, on every
+exit path — normal return, early return, or a propagating
+exception. Memory itself needs no hand-written hook : the compiler
+inserts the drop when a heap instance leaves scope, and a
+`Shared<T>` frees when its refcount hits zero.
 
 ## Common pitfalls
 
@@ -387,10 +367,13 @@ catching is awkward.
 class Derived extends Base {
     extra : string,
     constructor(extra : string) {
-        this.extra = extra;                     // compile error : missing super()
+        this.extra = extra;                     // base fields stay zero-initialised !
     }
 }
 ```
+
+This compiles — the base constructor simply never runs, so `id`
+silently reads as `0`. Call `super(id)` explicitly.
 
 ### Mutating a field through `this` in the wrong constructor
 

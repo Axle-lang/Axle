@@ -125,6 +125,9 @@ fn safe(a : i32, b : i32) : i32 {
 }
 ```
 
+The binding is name-first — `catch e : Type`, mirroring `let x : T`;
+the C-style `catch (Type e)` is not accepted.
+
 A `try` block that catches every declared throw turns the calling
 function into one that doesn't throw — the `throws` clause on
 `safe` is gone.
@@ -198,6 +201,20 @@ same `try`'s `catch` clauses — it must be handled further out. If the
 `finally` exits abruptly (its own `return` / `throw`), that supersedes
 whatever the `try` / `catch` was doing.
 
+Guarantees you can rely on:
+
+- A `return` inside the `try` computes its value **before** the
+  `finally` runs — the `finally` cannot change the returned value.
+- Nested `finally` blocks fire innermost-first (LIFO) when one exit
+  leaves several constructs at once.
+- When no `catch` matches, the `finally` still runs on the way out, and
+  a `finally` that completes normally preserves the in-flight exception
+  (message included) for the next handler up.
+- `finally` is **per-construct** (it fires when its `try` exits);
+  `defer` is **per-function** (it fires at function exit). On a shared
+  exit path the `finally` blocks run first, then the function's
+  deferred statements.
+
 ## Cleanup with `defer`
 
 `defer` is the idiomatic way to release resources on every exit
@@ -230,11 +247,11 @@ Only then does the exception propagate.
 
 ```axle
 fn loop() : void throws IOException {
-    let acc : i32 = 0;
+    let acc : i64 = 0;
     for (i of 0..10) {
         let f : File = new File("/tmp/" + i + ".txt");
         defer f.close();                        // <-- bug !
-        acc = acc + f.size();
+        acc = acc + f.length();
     }
     // f.close() runs HERE, at function exit — 10 files leak !
 }
@@ -245,14 +262,14 @@ body. Each iteration registers a fresh `defer` that piles up until
 the function returns. Fix : wrap the body in a helper :
 
 ```axle
-fn loadOne(i : i32) : i32 throws IOException {
+fn loadOne(i : i32) : i64 throws IOException {
     let f : File = new File("/tmp/" + i + ".txt");
-    defer f.close();                            // closes per-iteration now
-    return f.size();
+    defer f.close();                            // closes when loadOne returns
+    return f.length();
 }
 
 fn loop() : void throws IOException {
-    let acc : i32 = 0;
+    let acc : i64 = 0;
     for (i of 0..10) {
         acc = acc + loadOne(i);
     }
@@ -299,7 +316,8 @@ try {
 ```
 
 Every exception carries at least `message : string`. Subclasses
-may add their own fields (e.g. `HttpException.statusCode`).
+may add their own fields (e.g. the `code` and `path` fields on the
+`NotFound` exception declared above).
 
 ## When **not** to use exceptions
 

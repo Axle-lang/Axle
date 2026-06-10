@@ -39,6 +39,15 @@ A `for (i of 0..N) { arr[i] = 0; }` that follows a fresh
 already zeroed the buffer, so the fill loop has no observable
 effect.
 
+The mirror rewrite also fires : a fresh `T[N]` that an
+immediately-following loop provably overwrites **in full** skips
+its zero-fill — the allocation downgrades from `calloc` to a plain
+`malloc`, because writing every element makes the initial zeroing
+unobservable. The match is deliberately narrow (canonical
+`for (i of 0..N)` head, top-level `arr[i] = …` store, no aliasing,
+no conditional store) : one false positive would expose
+uninitialised memory, so correctness gates the speed-up.
+
 ## Monotonic-break collapse
 
 ```axle
@@ -68,6 +77,37 @@ for (i of 0..n) {
 Same semantics, the compiler proves the body is a no-op after
 `found = true`.
 
+## Loop-invariant hoisting
+
+A `let` at the top level of a loop body whose initialiser doesn't
+depend on the iteration is computed once, in front of the loop :
+
+```axle
+for (i of 0..n) {
+    let area = w * h;        // w and h never change in the loop
+    pixels[i] = area + i;
+}
+```
+
+becomes :
+
+```axle
+let area = w * h;
+for (i of 0..n) {
+    pixels[i] = area + i;
+}
+```
+
+The hoist fires only when it is provably invisible : the binding
+is a by-value scalar that is never reassigned in the body, the
+initialiser is pure arithmetic with **no division or modulo** (a
+trapping operation must not move ahead of a guard, or into a loop
+that runs zero times), and every operand it reads is never written
+in the body, never address-taken, and isn't the induction
+variable. Nested loops hoist inside-out, so an invariant chain
+settles across the nesting. Only a whole top-level `let` moves —
+an invariant subexpression buried inside a larger term stays put.
+
 ## `abs` idiom — absolute-value after modulo
 
 ```axle
@@ -95,9 +135,12 @@ integer literal — signed `srem` is undefined on zero, and the
 
 ## Arithmetic peepholes
 
-Constant folding + peephole rewrites run together to fixed-point
-(repeated until no rule fires) before the safety walkers run, so
-subsequent passes work on the simplest equivalent shape :
+Constant folding and the peephole rewrites walk each expression
+bottom-up — inner subtrees are simplified before their parents are
+examined, so a cascade like `(x * 1) + 0` collapses in one walk.
+They run before the safety walkers, which therefore analyse the
+simplest equivalent shape ; the two strength-reduction rows run
+after the walkers, alongside the other post-check passes :
 
 | Pattern | Rewritten to | Notes |
 |---|---|---|
@@ -119,6 +162,32 @@ The "pure leaf" constraint matters: rewrites that drop one
 operand can only fire when that operand has no observable side
 effect (a `Call` could still be load-bearing, even if its return
 value would have been multiplied by zero).
+
+## Common-subexpression elimination
+
+Within a single block, a pure-arithmetic subexpression that
+appears more than once is computed into a temporary and reused :
+
+```axle
+let total = (r * 3) + (r * 3);   // r * 3 written twice
+```
+
+becomes :
+
+```axle
+let t = r * 3;                   // computed once
+let total = t + t;
+```
+
+A candidate must be a non-trivial pure-arithmetic tree over locals,
+parameters and literals — no memory reads, calls, or allocations —
+and must contain no division or modulo (materialising it early must
+not move a divide-by-zero trap). Every operand it reads must be
+left unwritten for the whole block, so each textual occurrence
+provably evaluates to the same value. The sharing is per-block : a
+value repeated across two different blocks is not shared, and each
+nested block runs its own elimination. A temporary left with a
+single use is swept up by dead-code elimination right after.
 
 ## Dead-code elimination
 
@@ -148,6 +217,28 @@ The LSP path disables trivial inlining (`with_inline_trivial(false)`)
 so hover / goto-definition still resolve to the original call
 shape — substituted bodies would erase the call site the user is
 asking about.
+
+## Auto-vectorised loops
+
+An element-wise loop whose every read and write goes through the
+same index —
+
+```axle
+for (i of 0..n) {
+    c[i] = a[i] + b[i];
+}
+```
+
+— is rewritten into a SIMD main loop that processes a full vector
+of elements per step, plus a scalar tail for the remainder.
+Because each lane reads and writes only its own column, the
+rewrite is sound even when the destination aliases a source, and
+the SIMD shape is guaranteed rather than left to the LLVM cost
+model. Loops the rewrite leaves scalar still get unroll /
+vectorise hints that LLVM's own pipeline acts on. The full story —
+eligible shapes, the `@vectorize` / `@unroll` annotations, the
+CPU-dispatch machinery — lives in the
+[vectorisation chapter](../vectorisation/simd.md).
 
 ## SSA-vs-stack-slot classifier
 

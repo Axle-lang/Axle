@@ -46,9 +46,9 @@ same class, and the name lookup canonicalises across that boundary.
 
 ## Post-call poll
 
-After every call to a function whose declared `throws` set is
-non-empty (sema's `may_throw` is `true`), the emitted IR includes a
-poll :
+After every call to a function the compiler has proven may throw
+(through its declared `throws` set or an uncaught throwing call it
+makes), the emitted IR includes a poll :
 
 ```llvm
 %has_exc = call i1 @axle_has_exception()
@@ -69,8 +69,8 @@ branch on the hot path (predicted false forever when nothing
 throws). A typed `memory(read)` effect — which would let LLVM fold
 the load across consecutive call sites — is not stamped : LLVM 18
 retired the `readonly` fn-attr in favour of typed memory effects,
-and inkwell 0.9 doesn't expose the typed-effects builder, so that
-refinement is deferred.
+and inkwell 0.9 doesn't expose the typed-effects builder, so the
+poll carries no memory-effect annotation.
 
 ## Catch dispatch
 
@@ -96,8 +96,7 @@ try.dispatch.next.0:
 
 The expected class ids for each catch arm come from a precomputed
 **subclass-closure table** — the transitive `extends` set of every
-class, built once after type resolution by sema's
-`subclass_closure` analysis and stamped on the HIR program. Codegen
+class, built once by the compiler after type resolution. The dispatch
 reads that closure for each catch's declared type and OR-chains an
 `icmp eq` against every id in it, so:
 

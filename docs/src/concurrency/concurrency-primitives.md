@@ -28,7 +28,7 @@ use std::concurrent::AtomicI32;
 
 fn main() : i32 {
     let counter : AtomicI32 = new AtomicI32(0);
-    counter.increment();                       // returns the old value
+    counter.increment();                       // 0 → 1, returns the new value
     counter.addAndGet(10);                     // returns the new value (11)
     counter.decrement();                       // back to 10
     counter.set(0);
@@ -39,20 +39,20 @@ fn main() : i32 {
 
 `AtomicI32` exposes :
 - `get()` / `set(v)` — atomic load / store
-- `increment()` / `decrement()` — `fetch_add(±1)`, returns the new value
+- `increment()` / `decrement()` — add / subtract one, returning the new value
 - `addAndGet(d)` — returns new value after adding `d`
 
 Cross-thread example :
 
 ```axle
-fn bump1000(hits : Shared<AtomicI32>) : i32 {
+fn bump1000(hits : AtomicI32) : i32 {
     let i : i32 = 0;
     while (i < 1000) { hits.increment(); i = i + 1; }
     return 0;
 }
 
 fn main() : i32 {
-    let hits : Shared<AtomicI32> = new shared AtomicI32(0);
+    let hits : AtomicI32 = new AtomicI32(0);
 
     let f1 : Future<i32> = spawn bump1000(hits);
     let f2 : Future<i32> = spawn bump1000(hits);
@@ -172,6 +172,7 @@ When reads dominate writes :
 
 ```axle
 use std::concurrent::ReadWriteLock;
+use std::collections::HashMap;
 
 class Cache {
     rw    : ReadWriteLock,
@@ -215,21 +216,21 @@ functions :
 ```axle
 use std::concurrent::BoundedChannel;
 
-fn produce(ch : Shared<BoundedChannel>) : i32 throws InterruptedException {
+fn produce(ch : BoundedChannel) : i32 throws InterruptedException {
     ch.send(1);
     ch.send(2);
     ch.send(3);                                // blocks until consumer drains
     return 0;
 }
 
-fn consume(ch : Shared<BoundedChannel>) : i32 throws InterruptedException {
+fn consume(ch : BoundedChannel) : i32 throws InterruptedException {
     let sum : i32 = 0;
     for (i of 0..3) { sum = sum + ch.receive(); }
     return sum;
 }
 
-fn main() : i32 throws InterruptedException {
-    let ch : Shared<BoundedChannel> = new shared BoundedChannel(2);
+fn main() : i32 throws InterruptedException, IOException {
+    let ch : BoundedChannel = new BoundedChannel(2);
 
     let producer : Future<i32> = spawn produce(ch);
     let consumer : Future<i32> = spawn consume(ch);
@@ -257,9 +258,9 @@ let v : i32 = ch.tryReceive();                 // 0 if empty (sentinel)
 ```
 
 `trySend` returns `false` on a full channel ; `tryReceive` returns
-`0` on an empty one (it has no `Option<T>` equivalent today —
-combine with a separate `isEmpty()` check if zero is a legitimate
-payload).
+`0` on an empty one. The sentinel is indistinguishable from a queued
+zero, so reserve `tryReceive` for protocols where `0` is never a
+legitimate payload.
 
 ### `UnboundedChannel`
 
@@ -278,14 +279,14 @@ producer is rate-limited elsewhere.
 ```axle
 use std::concurrent::CountDownLatch;
 
-fn initWorker(ready : Shared<CountDownLatch>) : i32 {
+fn initWorker(ready : CountDownLatch) : i32 {
     initializeWorker();
     ready.countDown();
     return 0;
 }
 
 fn main() : i32 throws InterruptedException {
-    let ready : Shared<CountDownLatch> = new shared CountDownLatch(3);
+    let ready : CountDownLatch = new CountDownLatch(3);
 
     let i : i32 = 0;
     while (i < 3) {
@@ -311,7 +312,7 @@ Cap the number of concurrent operations :
 ```axle
 use std::concurrent::Semaphore;
 
-fn handleOne(connPool : Shared<Semaphore>) : i32 throws InterruptedException {
+fn handleOne(connPool : Semaphore) : i32 throws InterruptedException {
     connPool.acquire();
     defer connPool.release();
     handleRequest();
@@ -319,7 +320,7 @@ fn handleOne(connPool : Shared<Semaphore>) : i32 throws InterruptedException {
 }
 
 fn main() : i32 throws InterruptedException {
-    let connPool : Shared<Semaphore> = new shared Semaphore(8);
+    let connPool : Semaphore = new Semaphore(8);
 
     let i : i32 = 0;
     while (i < 100) {
@@ -334,40 +335,58 @@ At most 8 worker threads run `handleRequest` simultaneously ; the
 rest park inside `acquire()`. `tryAcquire()` is the non-blocking
 variant.
 
-## `ThreadPoolExecutor` — managed worker pool
+## Worker pools — `spawn` + a channel work queue
 
-When you want a long-lived pool instead of one-shot `spawn`s :
+`std::concurrent` declares a `ThreadPoolExecutor` class (and a
+`Thread` class), but the callback path that would let the pool
+invoke a `Runnable` is not implemented — `execute(…)` raises
+`UnsupportedOperationException`, as does `Thread.start()`. Build a
+long-lived worker pool out of the primitives that do work : `spawn`
+for the workers, a channel as the work queue, and a sentinel value
+for shutdown :
 
 ```axle
-use std::concurrent::ThreadPoolExecutor;
-use std::concurrent::Runnable;
+use std::concurrent::BoundedChannel;
 
-class HelloTask implements Runnable {
-    name : string,
-    constructor(name : string) { this.name = name; }
-    fn run() : void {
-        // print or log
+fn workerLoop(jobs : BoundedChannel) : i32 throws InterruptedException {
+    let done : i32 = 0;
+    let job : i32 = jobs.receive();
+    while (job != -1) {                  // -1 is the shutdown sentinel
+        // … handle the job …
+        done = done + 1;
+        job = jobs.receive();
     }
+    return done;
 }
 
-fn main() : i32 throws UnsupportedOperationException, InterruptedException {
-    let pool : ThreadPoolExecutor = new ThreadPoolExecutor(4, 8);  // core, max
+fn main() : i32 throws InterruptedException {
+    let jobs : BoundedChannel = new BoundedChannel(8);
 
-    let i : i32 = 0;
-    while (i < 20) {
-        pool.execute(new HelloTask("task-" + i));
-        i = i + 1;
+    let pool : Future<i32>[4];
+    for (w of 0..4) {
+        pool[w] = spawn workerLoop(jobs);
     }
 
-    pool.shutdown();
-    pool.waitForTermination();
-    return 0;
+    for (job of 0..20) {                 // enqueue the work
+        jobs.send(job);
+    }
+    for (s of 0..4) {                    // one sentinel per worker
+        jobs.send(-1);
+    }
+
+    let handled : i32 = 0;
+    for (w of 0..4) {
+        handled = handled + (await pool[w]);
+    }
+    return handled;                      // 20
 }
 ```
 
-`execute(Runnable)` queues the task ; the pool's worker threads
-drain the queue. `shutdown()` stops accepting new work ;
-`waitForTermination()` blocks until the queue drains.
+Each worker loops on `receive()` until it reads the sentinel ;
+`main` enqueues one sentinel per worker, then awaits each worker's
+processed-job count. See the
+[`std/concurrent` reference](../stdlib/reference/concurrent.md) for
+the `ThreadPoolExecutor` surface and its current limitation.
 
 ## Choosing between `synchronized` and explicit locks
 

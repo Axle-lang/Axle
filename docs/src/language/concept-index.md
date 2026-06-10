@@ -12,14 +12,18 @@ section covers it.
 | `let` (mutable binding) | [Language tour → Variables](./tour.md#variables) |
 | `const` (immutable binding) | [Language tour → Variables](./tour.md#variables) |
 | `fn` (free function) | [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
-| `class` / `interface` / `enum` | [Language tour → Top-level declarations](./tour.md#top-level-declarations) · [OOP recipe](../recipes/oop.md) |
+| `class` / `interface` | [Language tour → Top-level declarations](./tour.md#top-level-declarations) · [OOP recipe](../recipes/oop.md) |
+| `enum` (tag-only variants, `Color::Red`) | [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
+| `public` / `private` / `protected` / `readonly` | [Language tour → Visibility and field modifiers](./tour.md#visibility-and-field-modifiers) |
 | `constructor` / `destructor` | [`Shared<T>` → Destructors](../memory/shared.md#destructors) |
 | `static fn` (namespace-style method) | [FFI → static fn](../interop/ffi.md#static-fn--namespace-style-class-members) |
 | `struct` (value semantics) | [Language tour → Structs](./tour.md#structs--value-semantics) |
 | `if` / `else if` / `while` / `do-while` / `for` / `match` | [Language tour → Control flow](./tour.md#control-flow) |
 | Operators + compound assigns (`+=` … `??=` `&&=` `\|\|=`) | [Language tour → Operators](./tour.md#operators) |
+| `as` (numeric cast) · `is` / `!is` (type test) | [Language tour → Operators](./tour.md#operators) |
 | `break` / `continue` | [Language tour → Control flow](./tour.md#control-flow) |
-| `try` / `catch` / `throw` / `throws` | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
+| `try` / `catch` / `finally` / `throw` / `throws` | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
+| `exception` (declare a throwable type) | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
 | `defer` | [Language tour → Deferred cleanup](./tour.md#deferred-cleanup) · [Memory model → defer](../memory/memory.md#defer-for-ad-hoc-cleanup) |
 | `spawn` / `await` / `Future<T>` | [Language tour → Concurrency](./tour.md#concurrency) · [Multithreading](../concurrency/multithreading.md) |
 | `synchronized` block | [Conventions → Concurrency idioms](./conventions.md#concurrency-idioms) · [Concurrency primitives](../concurrency/concurrency-primitives.md) |
@@ -48,7 +52,7 @@ section covers it.
 | `Future<T>` (spawn result) | [Multithreading](../concurrency/multithreading.md) |
 | `ptr<T>` / `ptr` (raw pointers) | [FFI → ptr](../interop/ffi.md#ptrt-and-ptr) |
 | Vector types `f32x8`, `i32x4`, … | [SIMD → Vector types](../vectorisation/simd.md#vector-types) |
-| `T | null` (nullable) | [Language tour → Variables](./tour.md#variables) · [`Shared<T>` → Transitions](../memory/shared.md#owned--shared-transitions) |
+| `T | null` (nullable) | [Language tour → Nullable types](./tour.md#nullable-types) · [`Shared<T>` → Transitions](../memory/shared.md#owned--shared-transitions) |
 
 ## Annotations
 

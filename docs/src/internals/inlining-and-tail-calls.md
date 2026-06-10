@@ -1,8 +1,9 @@
 # Inlining and tail calls
 
-Two adjacent decisions the compiler makes on every function :
-should the body be inlined, and should the LLVM `tail` call
-qualifier be stamped on the matching `return f(args)` ?
+Three adjacent decisions the compiler makes on every function :
+should the body be inlined, can direct self-recursion be rewritten
+into a loop outright, and should the LLVM `tail` call qualifier be
+stamped on the matching `return f(args)` ?
 
 ## Inline decision
 
@@ -35,6 +36,49 @@ The classifier applies a three-tier rule :
 The decision is stamped on every function at compile time. The
 code emitter reads it and attaches the matching LLVM attribute —
 no shape inspection at emit time.
+
+## Self-tail-recursion becomes a loop
+
+Before any `tail` qualifier is stamped, the compiler rewrites a
+function's **direct self-recursive tail calls** into an in-place
+loop — O(depth) stack frames become O(1) by construction, not by
+optimiser goodwill :
+
+```axle
+fn fact(n : i64, acc : i64) : i64 {
+    if (n <= 1) { return acc; }
+    return fact(n - 1, acc * n);
+}
+```
+
+is rewritten (conceptually) into :
+
+```axle
+fn fact(n : i64, acc : i64) : i64 {
+    while (true) {
+        if (n <= 1) { return acc; }
+        let next_n = n - 1;       // new arguments evaluated first …
+        let next_acc = acc * n;
+        n = next_n;               // … then committed together
+        acc = next_acc;
+    }
+}
+```
+
+The two-phase update is the soundness crux : `fact(n - 1, acc * n)`
+reads the *old* `n` in both arguments, so the new values are
+computed into temporaries before either parameter is overwritten.
+
+The rewrite fires only when it is provably equivalent : the
+function takes no implicit receiver, every parameter is a by-value
+scalar, the body returns on every path, and the rewritten
+`return fact(…)` sits at the function's top level or inside plain
+`if` branches — never inside an inner loop (the inserted back-jump
+would target the wrong loop) or inside `try` / `synchronized` /
+`defer` (jumping back would skip finalisation). Self-calls that
+don't qualify stay ordinary calls, and the `tail` qualifier below
+is all the help LLVM gets for them — that also covers mutual
+recursion, which the rewrite never touches.
 
 ## Tail call detection
 
@@ -73,9 +117,12 @@ gate.
 
 - A recursive function whose recursive call is the last act of
   every branch (`fn loop_step(state) : T { ... return loop_step(next); }`)
-  runs at constant stack depth. The disassembly shows a `jmp` to
-  the function entry instead of a `call`+`ret` pair, and the
-  `RSP` register doesn't grow across iterations.
+  runs at constant stack depth. When every parameter is a scalar,
+  the recursion is gone before LLVM even sees it — the emitted body
+  is a plain loop. When the rewrite doesn't apply, the `tail`
+  qualifier still lets the disassembly show a `jmp` to the function
+  entry instead of a `call`+`ret` pair, and the `RSP` register
+  doesn't grow across iterations.
 - A method body that's a one-line forwarder
   (`fn size() : i32 { return this.len; }`) doesn't show up as a
   call in the disassembly — LLVM inlines it everywhere. The

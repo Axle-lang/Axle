@@ -90,41 +90,44 @@ must write the annotation when:
 - the binding gets its value from somewhere other than a `new`
   expression (a function return, a field load, a method call);
 - the binding is a field, parameter, or return type, where Axle
-  has no inference at the declaration site;
-- you need the type to disambiguate generics
-  (`ArrayList<Shared<Cell>>` is not the same as
-  `ArrayList<Cell>`).
+  has no inference at the declaration site.
 
 ---
 
-## Storing `Shared<T>` in fields and collections
+## Storing `Shared<T>` in fields
 
-`Shared<T>` composes with the regular type system. The
-canonical use case is a long-lived container whose elements
-outlive any individual function:
+`Shared<T>` composes with the regular type system. The canonical
+use case is one object with several long-lived owners:
 
 ```axle
-class Connection {
-    id : i32,
-    constructor(id : i32) { this.id = id; }
+class Cache {
+    hits : i32,
+    constructor() { this.hits = 0; }
 }
 
-class Pool {
-    entries : ArrayList<Shared<Connection>>,
+class Service {
+    cache : Shared<Cache>,
 
-    constructor() {
-        this.entries = new ArrayList<Shared<Connection>>();
+    constructor(own c : Shared<Cache>) {
+        this.cache = c;
     }
 
-    fn add(conn : Shared<Connection>) : void {
-        this.entries.add(conn);
-    }
+    fn hit() : i32 { return this.cache.hits; }
+}
+
+fn main() : i32 {
+    let c = new shared Cache();
+    let s1 = new Service(c);
+    let s2 = new Service(c);
+    return s1.hit() + s2.hit();
 }
 ```
 
-An `ArrayList<Shared<Connection>>` holds refcount-bumped pointers
-to each connection. Releasing the list releases each entry,
-and the last drop on any individual connection frees it.
+A field store takes ownership of one reference, so the parameter
+feeding the field is declared `own` — a default (borrowed)
+parameter may not be stored into a field (E0513). Each `Service`
+holds its own refcount on the cache; destroying a `Service`
+releases its reference, and the last drop frees the `Cache`.
 
 ---
 
@@ -192,32 +195,38 @@ materialised.
 ## Destructors
 
 When the refcount reaches zero, the runtime invokes the class
-destructor (if declared) before freeing. The destructor runs
-exactly once.
+destructor (if the class has one) before freeing. The destructor
+runs exactly once.
 
-The planned surface form mirrors a constructor, prefixed with
-`~`:
+Destructors are **synthesised by the compiler**: a class that
+owns heap fields — a dynamic array `T[]`, an owned object field,
+a `Shared<U>` or `Weak<U>` handle — gets a destructor that
+releases each owned field. You never write the cleanup, and you
+cannot forget it:
 
 ```axle
-class TempFile {
-    path : string,
+class Holder {
+    data : i32[],                       // owned heap buffer
 
-    constructor(path : string) {
-        this.path = path;
-    }
-
-    // When the last Shared<TempFile> drops, this destructor runs
-    // before the storage is freed.
-    ~TempFile() {
-        // release the backing file here
+    constructor(n : i32) {
+        this.data = malloc<i32>(n);
     }
 }
+
+fn main() : i32 {
+    let h = new shared Holder(64);
+    h.data[0] = 7;
+    return h.data[0] - 7;
+}                                        // last drop → the synthesised
+                                         // destructor frees h.data,
+                                         // then the Holder itself
 ```
 
-(User-facing destructor syntax is not wired in the parser yet —
-the `~ClassName()` form above is the planned shape. The
-drop machinery underneath is wired and tested: when a class
-carries a destructor, the runtime fires it on the last drop.)
+Writing a destructor body of your own (`~ClassName()`) is not
+part of the accepted surface syntax; the cleanup the compiler can
+prove — owned fields, refcounted handles — is inserted for you.
+For external resources (files, sockets), pair the object with a
+`defer … close()`.
 
 ---
 
@@ -228,36 +237,44 @@ when you hold the last reference — try to recover unique
 ownership back.
 
 ```axle
-class Cache { /* … */ }
-
-fn promote() : Shared<Cache> {
-    let owned : own Cache = new Cache();       // uniquely owned
-    return Shared.wrap(owned);                 // → Shared<Cache>, refcount = 1
+class Cache {
+    hits : i32,
+    constructor() { this.hits = 0; }
 }
 
-fn maybeRecover(s : Shared<Cache>) : own Cache | null {
-    // Returns the owned value only if `s` was the sole strong
-    // reference, null otherwise. Other holders' `Shared<Cache>`
-    // references stay valid.
-    return Shared.try_unwrap(s);
+fn promote() : Shared<Cache> {
+    let owned = new Cache();             // uniquely owned (heap)
+    return Shared.wrap(owned);           // → Shared<Cache>, refcount = 1
+}
+
+fn main() : i32 {
+    let s = promote();
+    let unique = Shared.try_unwrap(s);   // sole owner → value, else null
+    if (unique != null) {
+        return unique.hits;              // unique ownership recovered
+    }
+    return 1;
 }
 ```
 
-- **`Shared.wrap(own T) → Shared<T>`** always succeeds. The source
-  binding is consumed — using it after the wrap is a compile-time
-  error.
-- **`Shared.try_unwrap(Shared<T>) → own T | null`** returns the
-  owned value if you held the sole strong reference, null
-  otherwise. The refcount check is atomic, so the result is
-  correct even when other threads might be cloning concurrently.
+- **`Shared.wrap(x)`** takes a uniquely-owned value and always
+  succeeds. The source binding is consumed — reading it after the
+  wrap is a compile-time error (E0501).
+- **`Shared.try_unwrap(s)`** returns the unique value if you held
+  the sole strong reference, `null` otherwise — and **consumes
+  `s` either way**: the call releases your reference, and reading
+  `s` afterwards is a compile-time error (E0501). On the `null`
+  outcome the surviving holders keep the object alive and free it
+  at their own scope exits. The strong-count check is atomic, so
+  the outcome is correct under concurrency.
 
 Both transitions preserve the object's identity bit-for-bit — no
 constructor re-runs, no fields are reinitialised. They are
 metadata moves, not deep copies.
 
-Both transitions lower end-to-end — the recovery's scope-exit
-cleanup frees the recovered `own T` exactly once, with no
-double-free. See [Refcount and transitions](./refcount-and-transitions.md)
+Both transitions are fully implemented — the recovery's
+scope-exit cleanup frees the recovered value exactly once, with
+no double-free. See [Refcount and transitions](./refcount-and-transitions.md)
 for the header copy and atomic ordering.
 
 ---
@@ -351,28 +368,37 @@ their backing storage.
 ### ✅ Breaking cycles with `Weak<T>`
 
 A `Weak<T>` is a non-owning reference: it does **not** keep the
-payload alive. Make the back edge weak with `.downgrade()`, and the
-block is reclaimed when the strong owners drop. Recover a usable
-handle with `.upgrade()`, which returns `Shared<T> | null` — `null`
-once the payload is gone:
+payload alive. Make the back edge weak with `Shared.downgrade(…)`,
+and the payload is reclaimed when the strong owners drop. Recover
+a usable handle with `Weak.upgrade(…)`, which returns
+`Shared<T> | null` — `null` once the payload is gone.
+`Weak.upgrade` takes a non-null `Weak<T>`, so narrow a nullable
+field into a local first:
 
 ```axle
 class Node {
+    n : i32,
     next : Shared<Node> | null,
     parent : Weak<Node> | null,        // back edge is weak — no cycle
-    constructor() { this.next = null; this.parent = null; }
+    constructor(v : i32) {
+        this.n = v; this.next = null; this.parent = null;
+    }
 }
 
 fn main() : i32 {
-    let a = new shared Node();
-    let b = new shared Node();
+    let a = new shared Node(1);
+    let b = new shared Node(2);
     a.next = b;                        // strong, forward
-    b.parent = a.downgrade();          // weak, back — breaks the cycle
+    b.parent = Shared.downgrade(a);    // weak, back — breaks the cycle
 
-    let p : Shared<Node> | null = b.parent.upgrade();
-    if (p != null) { use(p); }         // a still alive → non-null
-
-    return 0;
+    let back = b.parent;
+    if (back != null) {                // narrow the nullable field
+        let p = Weak.upgrade(back);    // Shared<Node> | null
+        if (p != null) {               // a still alive → non-null
+            return p.n - 1;            // → 0
+        }
+    }
+    return 1;
 }                                       // a and b both reclaimed
 ```
 

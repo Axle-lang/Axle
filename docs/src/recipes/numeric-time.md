@@ -23,7 +23,7 @@ methods on the `Math` class — both forms work) :
 | Group | Functions |
 |---|---|
 | Constants | `pi`, `e`, `tau` |
-| Absolute | `absI32`, `absI64`, `absF32`, `absF64` (+ `absExactI32` which throws on `INT_MIN`) |
+| Absolute | `absI32`, `absI64`, `absF32`, `absF64` (+ `absCheckedI32` / `absCheckedI64` which throw on the minimum value) |
 | Min / Max | `minI32`, `maxI32`, `minI64`, `maxI64`, `minF64`, `maxF64` |
 | Powers / roots | `pow`, `sqrt`, `cbrt`, `exp`, `hypot` |
 | Logs | `ln`, `log2`, `log10` |
@@ -54,24 +54,29 @@ Both forms call the same routine — pick whichever reads better.
 ### Integer absolute value, two flavours
 
 ```axle
-let a : i32 = math::absI32(-5);                  // 5 — wraps on INT_MIN
-let b : i32 = math::absExactI32(-5);             // 5 — throws on INT_MIN
+let a : i32 = math::absI32(-5);                  // 5 — wraps on the i32 minimum
+let b : i32 = math::absCheckedI32(-5);           // 5 — throws on the i32 minimum
 ```
 
-`absI32(INT_MIN)` returns `INT_MIN` (the two's-complement
-edge case). `absExactI32` throws `ArithmeticException` instead —
-use it when you can't tolerate silent overflow.
+`absI32` of the minimum `i32` returns it unchanged (the
+two's-complement edge case). `absCheckedI32` throws
+`ArithmeticException` instead — use it when you can't tolerate
+silent overflow. `absCheckedI64` is the `i64` twin.
 
 ## NaN / Infinity handling
 
 ```axle
-let x : f64 = 0.0 / 0.0;
+let x : f64 = math::sqrt(-1.0);                  // NaN
 
 if (math::isNaN(x)) {
     // NaN propagates through every arithmetic op
 }
-if (math::isInfinite(1.0 / 0.0)) { /* … */ }
+if (math::isInfinite(math::exp(1000.0))) { /* … */ }
 ```
+
+A literal zero divisor (`0.0 / 0.0`, `1 / 0`) is rejected at
+compile time, so NaN / Infinity enter a program through
+operations like these rather than literal division.
 
 NaN-aware code should always classify before comparing — `x == x`
 is `false` for NaN, so the usual `==` operator can mislead.
@@ -81,7 +86,7 @@ is `false` for NaN, so the usual `==` operator can mislead.
 ```axle
 let s : f64 = math::sign(-3.5);                  // -1.0
 let z : f64 = math::sign(0.0);                   // 0.0
-let n : f64 = math::sign(0.0 / 0.0);             // NaN
+let n : f64 = math::sign(math::sqrt(-1.0));      // NaN in, NaN out
 ```
 
 The float result lets you fold the sign into computations without
@@ -93,38 +98,38 @@ a branch.
 use std::numeric::random::Random;
 
 fn main() : i32 {
-    let r : Random = new Random();
-    r.seed(42);                                  // deterministic
+    Random.seed(42);                             // deterministic from here on
 
-    let a : i32 = r.nextI32();                   // uniform i32
-    let b : i64 = r.nextI64();
-    let f : f64 = r.nextF64();                   // [0.0, 1.0)
-    let p : bool = r.nextBool();
+    let a : i32 = Random.nextI32();              // uniform i32
+    let b : i64 = Random.nextI64();
+    let f : f64 = Random.nextF64();              // [0.0, 1.0)
+    let p : bool = Random.nextBool();
 
-    let dice : i32 = r.nextRangeI32(1, 7);       // [1, 7) — i.e. 1..6
-    let big  : i64 = r.nextRangeI64(0, 1000000);
+    let dice : i32 = Random.nextRangeI32(1, 7);  // [1, 7) — i.e. 1..6
+    let big  : i64 = Random.nextRangeI64(0, 1000000);
 
     return dice;
 }
 ```
 
-`Random` is **not** thread-safe — give each thread its own
-`Random`. For deterministic tests, seed with a fixed value ; for
-production, leave unseeded so the runtime mixes in the wall clock
-and a process-specific salt.
+All draws come from one **process-wide** xoshiro256\*\* stream —
+`Random` is a static facade over it, and the free functions
+(`use std::numeric::random::nextI64;`) reach the same stream. For
+deterministic tests, `seed` it with a fixed value ; left unseeded,
+the stream seeds itself from the monotonic clock on first use.
 
 ### Picking a random list element
 
 ```axle
 use std::collections::ArrayList;
 
-fn pickRandom<T>(r : Random, items : ArrayList<T>) : T
+fn pickRandom(items : ArrayList<string>) : string
     throws IndexOutOfBoundsException
 {
     if (items.isEmpty()) {
         throw IndexOutOfBoundsException("pickRandom: empty list");
     }
-    let i : i32 = r.nextRangeI32(0, items.size());
+    let i : i32 = Random.nextRangeI32(0, items.size());
     return items.get(i);
 }
 ```
@@ -183,8 +188,7 @@ let dt : LocalDateTime = LocalDateTime.fromMillis(1715342400000);
 ```axle
 let dt : LocalDateTime = LocalDateTime.fromComponents(
     2026, 5, 10,                                  // year, month, day
-    14, 23, 45,                                   // hour, minute, second
-    0                                              // millisecond
+    14, 23, 45                                    // hour, minute, second
 );
 ```
 
@@ -282,13 +286,16 @@ let q : i64 = Math.round(2.5);                   // 2 (banker's rounding)
 
 | Type | Behaviour |
 |---|---|
-| `i32`, `i64` arithmetic | **wraps** silently on overflow (two's-complement) |
-| `i64 / 0`, `i32 / 0` | throws `ArithmeticException` |
+| `i32`, `i64` arithmetic | **wraps** silently on overflow (two's-complement) ; a constant-foldable overflow is rejected at compile time |
+| division by a **literal** zero | rejected at compile time |
+| division by a runtime zero | aborts with a runtime error — guard the divisor yourself |
 | `f64` arithmetic | follows IEEE-754 (`Infinity`, `NaN`) |
 | `truncToInt(x)` for `x` outside `i64` range | saturates to the nearest representable `i64` |
 
 ```axle
-let x : i32 = 2_147_483_647 + 1;                 // wraps to -2_147_483_648, no exception
+fn add(a : i32, b : i32) : i32 { return a + b; }
+
+let x : i32 = add(2_147_483_647, 1);             // wraps to -2_147_483_648, no exception
 ```
 
 If you need checked arithmetic, write the check yourself :

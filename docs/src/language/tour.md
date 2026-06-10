@@ -23,9 +23,13 @@ class Counter {
     }
 }
 
-interface Iterator<T> {              // interface — `interface` is the
-    hasNext() : bool;             // shape contract ; classes opt in
-    next() : T;                      // via `implements`
+interface Greeter {                  // interface — the shape contract ;
+    greet(name : string) : string;   // classes opt in via `implements`
+}
+
+enum Mode {                          // tag-only variants — access with
+    Fast,                            // `Mode::Fast`, compare with `==`
+    Safe,
 }
 ```
 
@@ -87,6 +91,31 @@ refuses accidental writes through the binding. When the right-hand
 side is a constant expression, the `const` also participates in
 compile-time slots like `T[N]` array sizes.
 
+## Nullable types
+
+A class or struct reference is non-null by default. Opt into
+nullability with `T | null`; the compiler then forces a null check
+before any member access:
+
+```axle
+class Box {
+    public value : i32;
+}
+
+fn firstValue(b : Box | null) : i32 {
+    if (b != null) {
+        return b.value;       // narrowed to `Box` inside the check
+    }
+    return 0;                 // here `b` is still `Box | null`
+}
+```
+
+The narrowing is flow-sensitive: an `if (x != null)` guard, a
+`while (x != null)` guard, or the else-branch of an `x == null`
+test proves the binding non-null for the guarded body only. `??`
+picks a fallback (`maybe ?? defaultValue`), and `??=` assigns one
+only when the target is null — see [Operators](#operators).
+
 ## Control flow
 
 ```axle
@@ -110,7 +139,7 @@ match value {
 swallowed by the inner-most.
 
 The `for … of` head iterates a **range** (`0..n`, `0..=n`).
-Iterating a collection or string directly is not yet supported —
+Iterating a collection or string directly is not supported —
 index over a range instead: `for (i of 0..items.size()) { … }`.
 
 `match` is an **expression** — its value can be returned, bound or
@@ -158,6 +187,17 @@ Ranges (`0..n` exclusive, `0..=n` inclusive) are first-class values;
 type. Integer literals accept hex / binary / octal forms with `_`
 separators: `0xFF`, `0b1010_0011`, `0o17`, `1_000_000`.
 
+Two guard rails on the numeric operators:
+
+- A float→int conversion via `as` is **rejected at compile time** —
+  it is lossy, so its rounding must be named. Use `Math.round(x)`
+  (nearest), `Math.truncToInt(x)` (toward zero), `Math.floorToInt(x)`
+  or `Math.ceilToInt(x)` instead; each returns an `i64` and saturates
+  an out-of-range value (`NaN` maps to `0`).
+- Division by zero is an **error**, never an `Inf` / `NaN` producer:
+  a literal `x / 0` is rejected at compile time, and a runtime zero
+  divisor traps instead of diverging.
+
 ## Structs — value semantics
 
 A `struct` groups plain data and is **copied on assignment** — two
@@ -179,6 +219,40 @@ fn main() : i32 {
 
 Use a `struct` for small plain-data shapes; use a `class` when you
 want identity, methods, constructors and inheritance.
+
+## Visibility and field modifiers
+
+Class members take an optional visibility modifier — `public`
+(cross-file), `private` (file-private), `protected`
+(subclass-visible) — plus `static` for class-level members and
+`readonly` for write-once fields:
+
+```axle
+class Account {
+    public owner    : string,
+    private balance : i64,
+    readonly id     : i64,       // assignable only in the constructor
+
+    constructor(owner : string, id : i64) {
+        this.owner = owner;
+        this.balance = 0;
+        this.id = id;            // ✓ readonly write — inside the ctor
+    }
+
+    fn deposit(amount : i64) : void {
+        this.balance = this.balance + amount;
+    }
+
+    static fn open(owner : string) : Account {
+        return new Account(owner, 0);
+    }
+}
+```
+
+A write to a `readonly` field outside the owning class's constructor
+is rejected at compile time (E0004 — the same error as a write
+through a `const` binding). `static fn` members are called on the
+class itself: `Account.open("alice")`.
 
 ## Ownership keywords on parameters
 
@@ -224,6 +298,50 @@ isn't a subset of the caller's must be wrapped in `try` / `catch`.
 The compiler enforces it statically ; no silently-propagated
 exceptions.
 
+Declare your own exception types with the `exception` keyword — the
+body uses the same grammar as a class. An exception implicitly
+extends `Exception`, so `message : string` is inherited; in throw
+position a call on the exception type constructs **and** throws it
+(no `new`):
+
+```axle
+exception NotFound {
+    path : string,                       // `message` is inherited
+    constructor(path : string) {
+        super("not found: " + path);     // forward the message
+        this.path = path;
+    }
+}
+
+fn lookup(path : string) : i32 throws NotFound {
+    if (path.isEmpty()) { throw NotFound(path); }
+    return 0;
+}
+```
+
+A `catch e : Base` clause matches `Base` and every subclass, a
+clause can union several types with `|`, and an optional `finally`
+block runs on every exit path — normal, caught, rethrown, or an
+early `return`:
+
+```axle
+try {
+    risky();
+} catch e : FileNotFoundException {
+    recover();
+} catch e : IOException | ParseException {   // bound as the common base
+    Console.println(e.message);
+} finally {
+    cleanup();                               // always runs
+}
+```
+
+A `return` inside the `try` computes its value **before** the
+`finally` runs, so the `finally` cannot change what is returned.
+`finally` is per-construct; `defer` (below) is per-function — on a
+shared exit path the `finally` blocks run first, then the deferred
+statements.
+
 See [`std/lang`](../stdlib/reference/lang.md) for the built-in
 exception hierarchy.
 
@@ -246,9 +364,9 @@ still runs at function exit, not at the inner block's end.
 Conditional cleanup needs an explicit `if` around the resource
 acquisition, not around the `defer` itself.
 
-`defer` is the cleanup mechanism today. A `try (resource = open())`
-with-resources form is planned but not yet available; until it
-lands, pair each acquisition with a `defer` for its release.
+`defer` is the cleanup mechanism. The language has no
+`try (resource = open())` with-resources form — pair each
+acquisition with a `defer` for its release.
 
 ## Concurrency
 
@@ -293,7 +411,7 @@ User modules follow the same pattern with the `crate::` root
 [Projects and dependencies](../getting-started/projects.md).
 
 Renaming (`use std::collections::ArrayList as List`) is accepted.
-Glob imports (`use std::collections::*`) are not yet supported —
+Glob imports (`use std::collections::*`) are not supported —
 list each imported name explicitly.
 
 ## FFI
