@@ -51,11 +51,11 @@ Raw pointers come in two flavours :
 
 | Type | Meaning |
 |---|---|
-| `ptr<T>` | Typed pointer — element type is `T`, deref and index through it know the stride |
+| `ptr<T>` | Typed pointer — element type is `T`, dereference (`*p`) reads one `T` |
 | `ptr` | Opaque pointer — element type is unknown ; you can only pass it through to other FFI calls |
 
 ```axle
-// Typed — you can index into it.
+// Typed — you can dereference it.
 @link_name("strlen")
 native fn strlen(s : ptr<i8>) : i64;
 
@@ -67,9 +67,11 @@ native fn libc_malloc(n : i64) : ptr;
 native fn libc_free(p : ptr) : void;
 ```
 
-The opaque form has no element type ; dereference is rejected by
-the parser. The typed form `ptr<T>` lets you `*p` or `p[i]`
-through the typed projection.
+The opaque form has no element type ; dereferencing it is
+rejected. The typed form `ptr<T>` is dereferenced with `*p`
+inside an `unsafe` block. To walk an array of elements, step the
+address explicitly — cast the pointer to `i64`, add
+`index × element size`, and cast back to `ptr<T>`.
 
 ## `unsafe { … }` blocks
 
@@ -83,9 +85,12 @@ use std::ffi::libm::sqrt;
 fn norm(xs : ptr<f64>, n : i64) : f64 {
     let acc : f64 = 0.0;
     unsafe {
+        let base : i64 = xs as i64;
         let i : i64 = 0;
         while (i < n) {
-            acc = acc + xs[i] * xs[i];
+            let p : ptr<f64> = (base + i * 8) as ptr<f64>;
+            let v : f64 = *p;
+            acc = acc + v * v;
             i = i + 1;
         }
     }
@@ -105,12 +110,19 @@ Static methods live inside a class but take no implicit `self` :
 
 ```axle
 class StringUtil {
-    static fn isAscii(s : string) : boolean {
-        return s.byteLength() == s.length();
+    static fn isAscii(s : string) : bool {
+        let i : i32 = 0;
+        let c : i32 = s.charAt(0);
+        while (c >= 0) {
+            if (c >= 128) { return false; }
+            i = i + 1;
+            c = s.charAt(i);
+        }
+        return true;
     }
 }
 
-let ok : boolean = StringUtil.isAscii("hello");
+let ok : bool = StringUtil.isAscii("hello");
 ```
 
 Useful for free helpers that conceptually belong to a class. The
@@ -119,15 +131,16 @@ instance methods, but no receiver is synthesised. The compiler
 emits it as a free function in the class's namespace.
 
 Static methods are the recommended home for FFI wrappers that
-want to live next to a domain class :
+want to live next to a domain class — declare the `native fn` at
+module level and wrap it :
 
 ```axle
-class Posix {
-    @link_name("write")
-    static native fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
+@link_name("getpid")
+native fn libc_getpid() : i32;
 
-    static fn writeRaw(fd : i32, buf : ptr<i8>, n : i64) : i64 {
-        unsafe { return Posix.libc_write(fd, buf, n); }
+class Posix {
+    static fn pid() : i32 {
+        return libc_getpid();
     }
 }
 ```
@@ -139,7 +152,9 @@ need to re-declare them.
 
 | Module | Wraps |
 |---|---|
-| [`std::ffi::libc::mem`](../stdlib/reference/ffi_libc_mem.md) | `malloc`, `free`, `memset` |
+| [`std::ffi::libc::mem`](../stdlib/reference/ffi_libc_mem.md) | `malloc`, `calloc`, `realloc`, `free`, `memset`, `memcpy`, `memmove`, `memcmp`, `strlen`, `strcmp`, `strncmp` |
+| [`std::ffi::libc::fs`](../stdlib/reference/ffi_libc_fs.md) | `fopen`, `fread`, `fwrite`, `fseek`, `ftell`, `fclose`, `rename`, `remove`, … (the C stdio set) |
+| [`std::ffi::libc::cstr`](../stdlib/reference/ffi_libc_cstr.md) | C-string helpers (`strlen`, copy from an Axle `string`) |
 | [`std::ffi::libm`](../stdlib/reference/ffi_libm.md) | `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, … (the libm transcendental set) |
 
 Reach into them with a focused `use` :

@@ -69,4 +69,4 @@ native fn error(message : string) : void;
  * formatting in this guard if you build the message yourself.
  * @param level  the level to test (`0`/`10`/`20`/`30`/`40`).
  */
-native fn isEnabled(level : i32) : boolean;
+native fn isEnabled(level : i32) : bool;

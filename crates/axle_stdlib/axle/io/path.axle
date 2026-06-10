@@ -1,156 +1,452 @@
 /**
- * std/path — handle-based file-system path.
+ * std/path — file-system path, in pure Axle.
  *
- * `Path` is the single OO surface for file-system locations.
- * Methods chain — `.parent()`, `.join(name)` — and only round-trip
- * through `string` at the boundaries (`.toString()` for display,
- * `Path.from(s)` to construct from a literal).
+ * `Path` is the single OO surface for file-system locations. It is a
+ * regular heap class around a `repr : string`; methods chain —
+ * `.parent()`, `.join(name)` — and only round-trip through `string`
+ * at the boundaries (`.toString()` for display, `Path.from(s)` to
+ * construct from a literal).
  *
- * Read / write helpers live as Path methods so user code reads
- * like `path.writeText(content)` without juggling free-fn
- * argument order. The pure-string `std/fs` helpers were removed
- * in favour of this class.
+ * The pure-name operations (`parent` / `join` / `fileName` /
+ * `extension` / `normalize` / …) are lexical string logic: both `/`
+ * and `\` are accepted as separators on input, `/` is emitted on
+ * output, and a drive prefix (`X:`) counts as a root. File I/O rides
+ * the ISO C stdio bindings (`std/ffi/libc/fs`), like `std/io::File`;
+ * the stat / directory / process-path operations whose OS APIs
+ * diverge ride the `axle_rt_*` runtime shims (`std/ffi/runtime`).
  */
 
-class Path {
-    handle : i64,
+use std::ffi::libc::fs;                       // fopen / fread / fwrite / rename + SEEK_*
+use std::ffi::libc::cstr::strByteLen;         // O(1) byte length of a `string`
+use std::text::{bytesToString, bufferAddr};   // byte-array → string / address bridges
+use std::ffi::runtime::{pathKind, pathMtimeMs, pathMkdir, pathMkdirs,
+                        pathRemoveRecursive, rtGetCwd, rtExePath};
+use std::lang::IOException;
 
-    // ─── Construction ─────────────────────────────────────────
-    //
-    // Static-style: sema dispatches `Path.method(...)` as
-    // `(new Path()).method(...)`.
+// ─── Byte-level helpers (lexical path logic) ─────────────────
+
+/** True when byte `b` is a path separator (`/` or `\`). */
+fn __pathIsSep(b : i32) : bool {
+    const SLASH : i32 = 47;       // '/'
+    const BACKSLASH : i32 = 92;   // '\'
+    return b == SLASH || b == BACKSLASH;
+}
+
+/** True when byte `b` is an ASCII letter (drive-prefix check). */
+fn __pathIsAlpha(b : i32) : bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
+}
+
+/** Copy bytes `[start, end)` of `s` into an owned `string`. */
+fn __pathSlice(s : string, start : i64, end : i64) : string {
+    let len : i64 = end - start;
+    if (len <= 0) { return ""; }
+    let buf : i8[] = malloc<i8>(len);
+    for (i of (0 as i64)..len) {
+        buf[i] = (s.byteAt(start + i) & 0xFF) as i8;
+    }
+    return bytesToString(buf, len);
+}
+
+/**
+ * Byte length of `s`'s root prefix: 3 for `X:/`, 2 for a bare `X:`
+ * drive, 1 for a leading separator, 0 for a relative path.
+ */
+fn __pathRootLen(s : string) : i64 {
+    const COLON : i32 = 58;   // ':'
+    let l : i64 = strByteLen(s);
+    if (l >= 2 && s.byteAt(1) == COLON && __pathIsAlpha(s.byteAt(0))) {
+        if (l >= 3 && __pathIsSep(s.byteAt(2))) { return 3; }
+        return 2;
+    }
+    if (l >= 1 && __pathIsSep(s.byteAt(0))) { return 1; }
+    return 0;
+}
+
+/** Drop trailing separators, never shrinking below the root prefix. */
+fn __pathTrimEnd(s : string) : string {
+    let rl : i64 = __pathRootLen(s);
+    let e : i64 = strByteLen(s);
+    while (e > rl && __pathIsSep(s.byteAt(e - 1))) { e = e - 1; }
+    if (e == strByteLen(s)) { return s; }
+    return __pathSlice(s, 0, e);
+}
+
+/** Index of the last separator byte in `s`, or -1. */
+fn __pathLastSep(s : string) : i64 {
+    let i : i64 = strByteLen(s) - 1;
+    while (i >= 0) {
+        if (__pathIsSep(s.byteAt(i))) { return i; }
+        i = i - 1;
+    }
+    return -1;
+}
+
+/** Final component of `s` (no directory prefix); "" for a pure root. */
+fn __pathFileName(s : string) : string {
+    let t : string = __pathTrimEnd(s);
+    let l : i64 = strByteLen(t);
+    let rl : i64 = __pathRootLen(t);
+    if (l <= rl) { return ""; }
+    let start : i64 = __pathLastSep(t) + 1;
+    if (start < rl) { start = rl; }
+    return __pathSlice(t, start, l);
+}
+
+/**
+ * Index of the extension dot inside file name `name`, or -1. The dot
+ * must not be the first byte, so a dotfile (`.gitignore`) carries no
+ * extension — matching Rust's `Path::extension` rule.
+ */
+fn __pathExtDot(name : string) : i64 {
+    const DOT : i32 = 46;   // '.'
+    let i : i64 = strByteLen(name) - 1;
+    while (i >= 1) {
+        if (name.byteAt(i) == DOT) { return i; }
+        i = i - 1;
+    }
+    return -1;
+}
+
+/** True when the last `/`-joined segment of `joined` is `..`. */
+fn __pathLastSegIsDotDot(joined : string) : bool {
+    if (joined.equals("..")) { return true; }
+    return joined.endsWith("/..");
+}
+
+/**
+ * Lexically normalize `s`: collapse `.` and redundant separators,
+ * pop a normal segment on `..` (a `..` that cannot pop is kept,
+ * including directly under a root). "" collapses to ".".
+ */
+fn __pathNormalize(s : string) : string {
+    let rl : i64 = __pathRootLen(s);
+    let root : string = "";
+    if (rl == 1) { root = "/"; }
+    if (rl == 2) { root = __pathSlice(s, 0, 2); }
+    if (rl == 3) { root = __pathSlice(s, 0, 2) + "/"; }
+
+    let out : string = "";
+    let l : i64 = strByteLen(s);
+    let i : i64 = rl;
+    while (i <= l) {
+        // Segment boundary: end of string or a separator byte.
+        let atEnd : bool = i == l;
+        if (atEnd || __pathIsSep(s.byteAt(i))) { i = i + 1; continue; }
+        let segStart : i64 = i;
+        while (i < l && !__pathIsSep(s.byteAt(i))) { i = i + 1; }
+        let seg : string = __pathSlice(s, segStart, i);
+        if (seg.equals(".")) { continue; }
+        if (seg.equals("..")) {
+            if (out.isEmpty() || __pathLastSegIsDotDot(out)) {
+                if (out.isEmpty()) { out = ".."; }
+                else { out = out + "/.."; }
+            } else {
+                let cut : i64 = __pathLastSep(out);
+                if (cut < 0) { out = ""; }
+                else { out = __pathSlice(out, 0, cut); }
+            }
+            continue;
+        }
+        if (out.isEmpty()) { out = seg; }
+        else { out = out + "/" + seg; }
+    }
+
+    if (rl > 0 && out.isEmpty()) { return root; }
+    let result : string = root + out;
+    if (result.isEmpty()) { return "."; }
+    return result;
+}
+
+// ─── FFI seams (raw-pointer casts confined here) ─────────────
+
+/** View an `i64` address (FILE* handle or buffer base) as a `ptr`. */
+fn __pathPtr(addr : i64) : ptr {
+    unsafe { return addr as ptr; }
+}
+
+/** Materialise a libc `FILE*` as an `i64` (0 = open failure). */
+fn __pathStreamId(s : ptr) : i64 {
+    unsafe { return s as i64; }
+}
+
+/**
+ * Fill a fresh buffer from a runtime out-buffer shim and return the
+ * text, "" on shim failure — the empty-path fallback `cwd` / `exe`
+ * keep from the native implementation.
+ * @param wantExe  true → executable path, false → working directory
+ */
+fn __pathOsQuery(wantExe : bool) : string {
+    const PATH_BUF_CAP : i64 = 4096;
+    let buf : i8[] = malloc<i8>(PATH_BUF_CAP);
+    let n : i64 = 0;
+    if (wantExe) {
+        n = rtExePath(__pathPtr(bufferAddr(buf)), PATH_BUF_CAP);
+    } else {
+        n = rtGetCwd(__pathPtr(bufferAddr(buf)), PATH_BUF_CAP);
+    }
+    if (n < 0) { return ""; }
+    return bytesToString(buf, n);
+}
+
+// ─── Path — the public surface ───────────────────────────────
+
+class Path {
+    repr : string,
 
     /**
-     * Build a `Path` from a raw string literal — the canonical
-     * entry point. (`of` is a reserved keyword in Axle so the
-     * method is named `from` instead.)
+     * Zero-state instance — the receiver sema allocates for the
+     * static-style `Path.from(..)` / `Path.cwd()` / `Path.exe()`
+     * dispatch. The factories below produce the real value.
+     */
+    constructor() {
+        this.repr = "";
+    }
+
+    // ─── Construction (static-style factories) ────────────────
+
+    /**
+     * Build a `Path` from a raw string literal — the canonical entry
+     * point. The text is stored verbatim.
      * @param s  path text, relative to the process working dir
      */
-    native fn from(s : string) : Path;
+    fn from(s : string) : Path {
+        let p : Path = new Path();
+        p.repr = s;
+        return p;
+    }
 
-    /**
-     * Current working directory.
-     */
-    native fn cwd() : Path;
+    /** Current working directory ("" if the OS query fails). */
+    fn cwd() : Path {
+        let p : Path = new Path();
+        p.repr = __pathOsQuery(false);
+        return p;
+    }
 
-    /**
-     * Path to the currently running executable.
-     */
-    native fn exe() : Path;
+    /** Path of the running executable ("" if the OS refuses). */
+    fn exe() : Path {
+        let p : Path = new Path();
+        p.repr = __pathOsQuery(true);
+        return p;
+    }
 
-    // ─── Navigation ───────────────────────────────────────────
-    //
-    // Each method returns a new `Path`; the receiver is unchanged.
+    // ─── Navigation (each returns a new Path) ──────────────────
 
     /**
      * The parent directory — this path with its last component
-     * removed. The root's parent is the root itself.
+     * removed; "" when there is no parent (bare name or pure root).
      */
-    native fn parent() : Path;
+    fn parent() : Path {
+        let p : Path = new Path();
+        let t : string = __pathTrimEnd(this.repr);
+        let rl : i64 = __pathRootLen(t);
+        if (strByteLen(t) <= rl) { return p; }   // pure root / empty
+        let cut : i64 = __pathLastSep(t);
+        if (cut < 0) { return p; }               // bare name
+        if (cut < rl) { cut = rl; }
+        p.repr = __pathTrimEnd(__pathSlice(t, 0, cut + 1));
+        return p;
+    }
 
     /**
-     * Append one component, inserting the OS separator. `part` is a
-     * single name, not a multi-segment path.
+     * Append one component, inserting a `/` separator. An absolute
+     * `part` replaces this path entirely.
      * @param part  one path component to append; not multi-segment
      */
-    native fn join(part : string) : Path;
+    fn join(part : string) : Path {
+        let p : Path = new Path();
+        if (__pathRootLen(part) > 0 || this.repr.isEmpty()) {
+            p.repr = part;
+            return p;
+        }
+        let l : i64 = strByteLen(this.repr);
+        if (__pathIsSep(this.repr.byteAt(l - 1))) {
+            p.repr = this.repr + part;
+        } else {
+            p.repr = this.repr + "/" + part;
+        }
+        return p;
+    }
 
     /**
      * The final component (file or directory name), with no
-     * directory prefix.
+     * directory prefix; "" for a pure root.
      */
-    native fn fileName() : string;
+    fn fileName() : string {
+        return __pathFileName(this.repr);
+    }
 
     /**
-     * The extension of the final component, without the leading dot;
-     * "" when there is none.
+     * The extension of the final component in leading-dot form
+     * (`.txt`); "" when there is none. A dotfile has no extension.
      */
-    native fn extension() : string;
+    fn extension() : string {
+        let name : string = __pathFileName(this.repr);
+        let d : i64 = __pathExtDot(name);
+        if (d < 0) { return ""; }
+        return __pathSlice(name, d, strByteLen(name));
+    }
 
     /**
      * This path with the final component's extension (and its dot)
-     * removed.
+     * removed; unchanged when there is no extension.
      */
-    native fn stripExtension() : Path;
+    fn stripExtension() : Path {
+        let p : Path = new Path();
+        let t : string = __pathTrimEnd(this.repr);
+        let name : string = __pathFileName(t);
+        let d : i64 = __pathExtDot(name);
+        if (d < 0) {
+            p.repr = this.repr;
+            return p;
+        }
+        let cut : i64 = strByteLen(t) - strByteLen(name) + d;
+        p.repr = __pathSlice(t, 0, cut);
+        return p;
+    }
 
     /**
      * Collapse `.` and `..` segments and redundant separators
      * lexically — no file-system access, so symlinks are not
-     * resolved.
+     * resolved. Emits `/` separators.
      */
-    native fn normalize() : Path;
-
-    /** Whether this path starts from a file-system root. */
-    native fn isAbsolute() : boolean;
+    fn normalize() : Path {
+        let p : Path = new Path();
+        p.repr = __pathNormalize(this.repr);
+        return p;
+    }
 
     /**
-     * Display — converts the handle back to a `string` for
-     * logging or interop with FFI taking strings.
+     * Whether this path starts from a root: a leading separator or
+     * a drive prefix (`X:`).
      */
-    native fn toString() : string;
+    fn isAbsolute() : bool {
+        return __pathRootLen(this.repr) > 0;
+    }
 
-    // ─── Predicates ───────────────────────────────────────────
-    //
-    // Silent-false on an invalid handle; the I/O methods below throw.
+    /** Display — the stored path text. */
+    fn toString() : string {
+        return this.repr;
+    }
+
+    // ─── Predicates (silent-false; the I/O methods throw) ─────
 
     /** Whether anything (file or directory) exists at this path. */
-    native fn exists() : boolean;
+    fn exists() : bool {
+        return pathKind(this.repr) != 0;
+    }
 
     /** Whether this path exists and is a regular file. */
-    native fn isFile() : boolean;
+    fn isFile() : bool {
+        return pathKind(this.repr) == 1;
+    }
 
     /** Whether this path exists and is a directory. */
-    native fn isDirectory() : boolean;
+    fn isDirectory() : bool {
+        return pathKind(this.repr) == 2;
+    }
 
     // ─── Metadata ─────────────────────────────────────────────
 
     /**
      * Size of the file in bytes.
-     * @throws IOException if the path cannot be stat-ed (e.g. missing).
+     * @throws IOException if the path cannot be opened (e.g. missing).
      */
-    native fn size() : i64 throws IOException;
+    fn size() : i64 throws IOException {
+        let stream : ptr = fs::fopen(this.repr, "rb");
+        if (__pathStreamId(stream) == 0) {
+            throw IOException("Path.size: cannot open file");
+        }
+        fs::fseek(stream, 0, fs::SEEK_END());
+        let size : i64 = fs::ftell(stream);
+        fs::fclose(stream);
+        if (size < 0) { return 0; }
+        return size;
+    }
 
     /**
-     * Last-modification time as a Unix timestamp (seconds).
+     * Last-modification time as a Unix timestamp in milliseconds.
      * @throws IOException if the path cannot be stat-ed (e.g. missing).
      */
-    native fn lastModified() : i64 throws IOException;
+    fn lastModified() : i64 throws IOException {
+        let ms : i64 = pathMtimeMs(this.repr);
+        if (ms < 0) {
+            throw IOException("Path.lastModified: cannot stat path");
+        }
+        return ms;
+    }
 
     // ─── I/O ──────────────────────────────────────────────────
-    //
-    // Operate on the path the handle points at.
 
     /**
-     * Read the whole file into a `string`.
+     * Read the whole file into a `string`, byte-exact (binary mode).
      * @throws IOException if the file is missing or unreadable.
      */
-    native fn readText() : string throws IOException;
+    fn readText() : string throws IOException {
+        let stream : ptr = fs::fopen(this.repr, "rb");
+        if (__pathStreamId(stream) == 0) {
+            throw IOException("Path.readText failed");
+        }
+        fs::fseek(stream, 0, fs::SEEK_END());
+        let size : i64 = fs::ftell(stream);
+        fs::fseek(stream, 0, fs::SEEK_SET());
+        if (size <= 0) {
+            fs::fclose(stream);
+            return "";
+        }
+        let buf : i8[] = malloc<i8>(size);
+        let got : i64 = fs::fread(__pathPtr(bufferAddr(buf)), 1, size, stream);
+        fs::fclose(stream);
+        return bytesToString(buf, got);
+    }
 
     /**
      * Write `content`, truncating any existing file.
      * @param content  text to write; replaces the whole file body
      * @throws IOException if the path cannot be opened for writing.
      */
-    native fn writeText(content : string) : void throws IOException;
+    fn writeText(content : string) : void throws IOException {
+        let stream : ptr = fs::fopen(this.repr, "wb");
+        if (__pathStreamId(stream) == 0) {
+            throw IOException("Path.writeText: cannot open for writing");
+        }
+        fs::fputs(content, stream);
+        fs::fclose(stream);
+    }
 
     /**
      * Append `content` to the file, creating it if absent.
      * @param content  text appended after the existing file body
      * @throws IOException if the path cannot be opened for writing.
      */
-    native fn appendText(content : string) : void throws IOException;
+    fn appendText(content : string) : void throws IOException {
+        let stream : ptr = fs::fopen(this.repr, "ab");
+        if (__pathStreamId(stream) == 0) {
+            throw IOException("Path.appendText: cannot open for writing");
+        }
+        fs::fputs(content, stream);
+        fs::fclose(stream);
+    }
 
     /**
      * Create the directory; the parent must already exist.
      * @throws IOException if the parent is missing or creation fails.
      */
-    native fn mkdir() : void throws IOException;
+    fn mkdir() : void throws IOException {
+        if (pathMkdir(this.repr) != 0) {
+            throw IOException("Path.mkdir: cannot create directory");
+        }
+    }
 
     /**
      * Create the directory and every missing ancestor.
      * @throws IOException if creation fails.
      */
-    native fn mkdirs() : void throws IOException;
+    fn mkdirs() : void throws IOException {
+        if (pathMkdirs(this.repr) != 0) {
+            throw IOException("Path.mkdirs: cannot create directories");
+        }
+    }
 
     /**
      * Move / rename this path to `to`.
@@ -158,18 +454,47 @@ class Path {
      *            `Path.from(s).toString()` when it comes from a `Path`.
      * @throws IOException if the move fails.
      */
-    native fn rename(to : string) : void throws IOException;
+    fn rename(to : string) : void throws IOException {
+        if (fs::rename(this.repr, to) != 0) {
+            throw IOException("Path.rename failed");
+        }
+    }
 
     /**
-     * Copy this file to `to`.
+     * Copy this file to `to`, byte-exact.
      * @param to  destination as a plain string; wrap with
      *            `Path.from(s).toString()` when it comes from a `Path`.
      * @throws IOException if the copy fails.
      */
-    native fn copy(to : string) : void throws IOException;
+    fn copy(to : string) : void throws IOException {
+        let src : ptr = fs::fopen(this.repr, "rb");
+        if (__pathStreamId(src) == 0) {
+            throw IOException("Path.copy: cannot open source");
+        }
+        fs::fseek(src, 0, fs::SEEK_END());
+        let size : i64 = fs::ftell(src);
+        fs::fseek(src, 0, fs::SEEK_SET());
+        let dst : ptr = fs::fopen(to, "wb");
+        if (__pathStreamId(dst) == 0) {
+            fs::fclose(src);
+            throw IOException("Path.copy: cannot open destination");
+        }
+        if (size > 0) {
+            let buf : i8[] = malloc<i8>(size);
+            let got : i64 = fs::fread(__pathPtr(bufferAddr(buf)), 1, size, src);
+            fs::fwrite(__pathPtr(bufferAddr(buf)), 1, got, dst);
+        }
+        fs::fclose(src);
+        fs::fclose(dst);
+    }
 
     /**
      * Delete the file or directory (recursively for directories).
+     * @throws IOException if nothing exists here or removal fails.
      */
-    native fn delete() : void throws IOException;
+    fn delete() : void throws IOException {
+        if (pathRemoveRecursive(this.repr) != 0) {
+            throw IOException("Path.delete failed");
+        }
+    }
 }

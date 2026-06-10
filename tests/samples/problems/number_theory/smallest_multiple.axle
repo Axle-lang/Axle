@@ -1,7 +1,7 @@
 // Project Euler Problem 5
 // Smallest positive number evenly divisible by every integer from 1 to 20.
 
-fn divisible_by_all(n : i64) : boolean {
+fn divisible_by_all(n : i64) : bool {
     for (d of 11..21) {
         if (n % d != 0) {
             return false;

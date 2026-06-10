@@ -59,7 +59,7 @@ pub fn mangle_method(module_path: &str, class: &str, method: &str) -> String {
 /// instantiation collapses to. Order matters: it is the
 /// canonical order used in symbol mangling.
 ///
-/// - `i32` absorbs `i8` / `i16` / `i32` / `boolean` / `char` and
+/// - `i32` absorbs `i8` / `i16` / `i32` / `bool` / `char` and
 ///   every Axle class type (instances are i32 handles at the
 ///   runtime ABI, so a single `Vec<i32>` backs `Vec<MyClass>`).
 /// - `i64` is its own slot.

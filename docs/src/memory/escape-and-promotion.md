@@ -50,10 +50,11 @@ the rules err strictly.
 
 ## Restrictions
 
-Classes with a **user-declared destructor** stay off the arena.
-The arena release is a bulk reset — running per-object dtors
-during reset would defeat the performance model. Such classes
-are routed to heap or shared instead.
+Classes with a **destructor** — including the destructor the
+compiler synthesises for a class that owns heap fields — stay off
+the arena. The arena release is a bulk reset — running per-object
+destructors during reset would defeat the performance model. Such
+classes are routed to heap or shared instead.
 
 Stdlib **handle classes** (registry-backed integer handles like
 `ReentrantLock`, `BoundedChannel`, `ThreadPoolExecutor`) also
@@ -74,7 +75,7 @@ types, or escape state.
 | **Stack** | A `new T(...)` whose receiver provably doesn't escape its frame (no size limit), **or** a constant-count `T[N]` below the 32 KiB stack-allocation threshold | A single `alloca [N x T]` in the function's entry block plus an optional zero-init memset |
 | **`calloc`** | Constant-count, both `count` and `sizeof(T)` known at compile time, product below the huge-page threshold, and the buffer is read before being fully overwritten | `libc::calloc(count, size)` — zero-fill in one call |
 | **Huge `calloc`** | Same as `calloc` but the total allocation is ≥ 2 MiB | `__axle_runtime_huge_calloc(count, size)` — `mmap` + `MADV_HUGEPAGE` + zero-fill |
-| **`malloc`** | Dynamic-count `malloc<T>(n)`, or constant-count above the stack threshold but below huge-page, **or** any allocation where a later analysis (`uninit_alloc`) proved the buffer is fully overwritten before the first read | `libc::malloc(N)` — uninitialised |
+| **`malloc`** | Dynamic-count `malloc<T>(n)`, or constant-count above the stack threshold but below huge-page, **or** any allocation where the compiler proved the buffer is fully overwritten before the first read (so the zero-fill is skipped) | `libc::malloc(N)` — uninitialised |
 | **Huge `malloc`** | Allocation ≥ 2 MiB with the zero-init proven unnecessary | `__axle_runtime_huge_alloc(size)` — `mmap` + `MADV_HUGEPAGE`, no zero-fill |
 | **Arena bump** | `new T(...)` that escapes the local but not the per-function arena scope, and the class has no user-declared destructor | Inline bump pointer in the per-function arena (`axle_arena_allocate(size)`) |
 | **Shared allocator** | `new shared T(...)` (or any `Shared<T>` binding) | `axle_shared_alloc(size)` — 16-byte refcount header + 16-aligned payload |

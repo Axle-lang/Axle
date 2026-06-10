@@ -4,7 +4,6 @@
 //! than retained.
 
 // === For-loop messages ===
-pub const ERR_EXPECTED_OF_OR_IN: &str = "Expected 'of' or 'in' in for-of/for-in loop";
 pub const ERR_FOR_PATTERN_EXPECTED_CLOSE: &str = "Expected identifier in destructuring pattern";
 pub const ERR_TRY_MUST_HAVE_CATCH: &str = "try statement must have at least one catch block";
 

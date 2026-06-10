@@ -116,10 +116,6 @@ impl Parser {
                 let expr = self.make_expr(ExpressionKind::NullLiteral, start);
                 Ok(Pattern::Literal(expr))
             }
-            Token::Tilde => {
-                self.advance();
-                Ok(Pattern::Wildcard)
-            }
             _ => Err(self.error(&format!("{}, got {:?}", ERR_EXPECTED_PATTERN, self.peek()))),
         }
     }
@@ -184,7 +180,7 @@ impl Parser {
             let arm_start = self.current_span();
             let pattern = self.parse_pattern()?;
             // Optional guard: `pat if cond => body`. The guard is a
-            // boolean expression that runs after the pattern matches
+            // bool expression that runs after the pattern matches
             // and before the body — if it returns false, the match
             // falls through to the next arm.
             let guard = if self.match_token(&Token::If) {

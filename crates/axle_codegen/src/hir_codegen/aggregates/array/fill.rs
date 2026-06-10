@@ -23,8 +23,8 @@ use crate::labels;
 /// Walk a freshly-malloc'd `count`-element heap buffer and store
 /// `value` into every slot. The fast path emits a single
 /// `llvm.memset.p0.i*` intrinsic when `value` is a byte-replicable
-/// constant — covers `i32[N] = i32[N]` (zeros), `boolean[N] = boolean[N]`
-/// (false bytes), `boolean[N](true)` (0x01 bytes), pointer arrays
+/// constant — covers `i32[N] = i32[N]` (zeros), `bool[N] = bool[N]`
+/// (false bytes), `bool[N](true)` (0x01 bytes), pointer arrays
 /// initialised to `null`, etc. LLVM's backend lowers `memset` to
 /// `rep stosb` / SIMD stores, which is orders of magnitude faster
 /// than an open-coded element loop at -O0 and what the

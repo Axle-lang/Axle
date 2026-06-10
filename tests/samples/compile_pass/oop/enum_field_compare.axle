@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// `==` over enum values in every materialisation: a variant literal
+// is the bare i32 tag while a value loaded from an enum-typed slot
+// (class field, or a local initialised from one) is the single-field
+// wrapper struct — the comparison must unwrap the tag on either side.
+//
+// exit codes:
+//  1 — direct `this.field == Variant` wrong (admin not recognised)
+//  2 — direct comparison wrong (plain user recognised as admin)
+//  3 — field-loaded local vs literal wrong
+//  4 — field vs field (two struct-shaped operands) wrong
+
+enum Role {
+    ADMIN,
+    USER,
+}
+
+class User {
+    role : Role,
+    constructor(own role : Role) {
+        this.role = role;
+    }
+    fn isAdmin() : bool {
+        return this.role == Role::ADMIN;
+    }
+    fn sameRoleAs(other : User) : bool {
+        return this.role == other.role;
+    }
+}
+
+fn main() : i32 {
+    let admin = new User(Role::ADMIN);
+    let plain = new User(Role::USER);
+
+    if (!admin.isAdmin()) { return 1; }
+    if (plain.isAdmin()) { return 2; }
+
+    let r : Role = admin.role;
+    if (r != Role::ADMIN) { return 3; }
+
+    let admin2 = new User(Role::ADMIN);
+    if (!admin.sameRoleAs(admin2)) { return 4; }
+    if (admin.sameRoleAs(plain)) { return 4; }
+
+    return 0;
+}

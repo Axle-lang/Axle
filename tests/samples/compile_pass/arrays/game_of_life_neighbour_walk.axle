@@ -5,7 +5,7 @@
 // branch) and ensures cross-branch reads still produce correct
 // results without leaking stale forwarded values.
 fn main() : i32 {
-    let grid : boolean[9] = boolean[9];         // 3x3
+    let grid : bool[9] = bool[9];         // 3x3
     grid[0] = true;
     grid[1] = true;
     grid[3] = true;

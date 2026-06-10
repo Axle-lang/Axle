@@ -26,7 +26,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.2.13"
+version = "0.2.14"
 edition = "2021"
 authors = ["Axle Contributors"]
 license = "MIT"
@@ -72,11 +72,11 @@ paste = "1"
 libc = "0.2"
 crossbeam-channel = "0.5"
 regex = "1"
-# Fast, DoS-resistant (random-seeded) hasher for the stdlib
-# collections. ~5x faster than the default SipHash on small keys;
-# the random per-process seed keeps HashDoS resistance — the
-# "fast but still safe" choice, mirroring hashbrown's own default.
-ahash = "0.8"
+# OS CSPRNG used to seed the global RNG once at startup. The same
+# seed feeds the HashMap/HashSet hash keying, so its quality is the
+# root lock on HashDoS resistance — it must come from the OS entropy
+# pool, not the wall clock.
+getrandom = "0.2"
 # `default-features = false` strips reqwest's default-tls (native-tls):
 # we don't ship HTTPS in the stdlib MVP, only HTTP. If TLS support
 # lands later, add `rustls-tls` here.

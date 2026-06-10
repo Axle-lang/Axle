@@ -3,7 +3,7 @@
 // together use each digit 1..9 exactly once. Each product counted once.
 
 // True iff the digits of a, b and c together are exactly {1..9}.
-fn pandigital_triple(a : i32, b : i32, c : i32) : boolean {
+fn pandigital_triple(a : i32, b : i32, c : i32) : bool {
     let seen : i32[10] = i32[10];
     let total : i32 = 0;
     let x : i32 = a;
@@ -40,7 +40,7 @@ fn pandigital_triple(a : i32, b : i32, c : i32) : boolean {
 }
 
 fn main() : void {
-    let seen : boolean[10000] = boolean[10000];
+    let seen : bool[10000] = bool[10000];
     let total : i64 = 0;
 
     // 1-digit x 4-digit = 4-digit

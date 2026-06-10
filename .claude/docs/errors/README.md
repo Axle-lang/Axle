@@ -12,7 +12,7 @@ How Axle renders its error messages.
 
 ## Wire format
 
-Rendered via `ariadne` (Severity + spans + coloured labels). `Severity` values are exposed by `axle_diagnostics` (`Error` / `Warning` / `Note`); sema only emits `Error` today — the warning channel is reserved for future passes.
+Rendered via `ariadne` (Severity + spans + coloured labels). `Severity` values are exposed by `axle_diagnostics` (`Error` / `Warning` / `Note`); sema emits only `Error` — no pass uses the `Warning` / `Note` channels. Editor lints (`axle.unused`, `axle.prefer-const`) are computed by the LSP itself (`axle_lsp::lints`) directly from the HIR, outside the sema diagnostic stream.
 
 ## Implementation
 

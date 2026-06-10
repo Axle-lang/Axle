@@ -67,6 +67,17 @@ pub const LL_FDIV_GUARD_PANIC: &str = "fdiv.guard.panic";
 pub const LL_FDIV_GUARD_OK: &str = "fdiv.guard.ok";
 pub const LL_FDIV_GUARD_ABORT: &str = "fdiv.guard.abort";
 
+// ── Vector div / rem runtime guard (any lane divisor bad → abort) ────────────
+pub const LL_VDIV_GUARD_RZERO: &str = "vdiv.guard.rzero";
+pub const LL_VDIV_GUARD_RNEG1: &str = "vdiv.guard.rneg1";
+pub const LL_VDIV_GUARD_LMIN: &str = "vdiv.guard.lmin";
+pub const LL_VDIV_GUARD_OVF: &str = "vdiv.guard.ovf";
+pub const LL_VDIV_GUARD_BAD: &str = "vdiv.guard.bad";
+pub const LL_VDIV_GUARD_ANY: &str = "vdiv.guard.any";
+pub const LL_VDIV_GUARD_PANIC: &str = "vdiv.guard.panic";
+pub const LL_VDIV_GUARD_OK: &str = "vdiv.guard.ok";
+pub const LL_VDIV_GUARD_ABORT: &str = "vdiv.guard.abort";
+
 // Codegen-synthesised panic message (axle_panic_msg).
 pub const LL_PANIC_MSG_CSTR: &str = "panic.cstr";
 pub const LL_STRUCT_INIT: &str = "struct.init";
@@ -261,6 +272,7 @@ pub const LL_HUGE_FREE_CALL: &str = "huge.free.call";
 // ── Aggregates ───────────────────────────────────────────────────────────────
 pub const LL_TUPLE_LOAD: &str = "tuple.load";
 pub const LL_TUPLE_EXTRACT: &str = "tuple.elem";
+pub const LL_ENUM_TAG: &str = "enum.tag";
 pub const LL_ARR_LOAD: &str = "arr.load";
 
 // ── Range<T> struct lowering ─────────────────────────────────────────────────
@@ -317,6 +329,14 @@ pub const LL_ARR_HDR_BASE_GEP: &str = "arr.hdr.base.gep";
 
 // ── Heap-pointer dereference (loaded payload of a `HeapOwned<T>` local) ──────
 pub const LL_HEAP_PTR_LOAD: &str = "heap.ptr.load";
+
+// ── Module-local globals holding the 128-bit process-random hash key ─────────
+// (`k0` = lo, `k1` = hi). Written once from `main`'s prologue by
+// `builtins::hash::emit_hash_seed_init`; read by every inline integer-key
+// hash and passed to the string backend. Internal linkage so the symbols
+// can't collide across Axle binaries linked into one address space.
+pub const LL_HASH_SEED_LO: &str = "axle_hash_seed_lo";
+pub const LL_HASH_SEED_HI: &str = "axle_hash_seed_hi";
 
 // ── Indexed label factories ──────────────────────────────────────────────────
 // Indexed label format strings centralised here so the spelling
@@ -388,6 +408,14 @@ pub fn ll_fptosi_sat_intrinsic(int_bits: u32, float_bits: u32) -> String {
 /// LLVM intrinsic name for the horizontal float-add reduction —
 /// e.g. `llvm.vector.reduce.fadd.v8f32`. Takes an initial accumulator
 /// argument; the lowering passes a `0.0` scalar.
+/// LLVM intrinsic name for the horizontal bool-OR reduction over a
+/// `<N x i1>` predicate vector — e.g. `llvm.vector.reduce.or.v4i1`.
+/// The vector div/mod guard folds its per-lane "bad divisor" mask to
+/// one `i1` through this.
+pub fn ll_reduce_or_i1_intrinsic(lanes: u32) -> String {
+    format!("llvm.vector.reduce.or.v{}i1", lanes)
+}
+
 pub fn ll_reduce_fadd_intrinsic(lanes: u32, scalar: &str) -> String {
     format!("llvm.vector.reduce.fadd.v{}{}", lanes, scalar)
 }

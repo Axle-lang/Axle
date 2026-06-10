@@ -8,7 +8,7 @@
 // `HirType::Range(I32)`; surface-level `Range<T>` syntax isn't
 // parsed yet (Wave 5 stdlib generics).
 fn main() : i32 {
-    let r : auto = 0..10;
+    let r = 0..10;
     // The struct must be storable in a local without sema or codegen
     // surfacing Unsupported. We don't read its fields yet (no struct
     // accessors at the HIR level for this primitive yet); the smoke

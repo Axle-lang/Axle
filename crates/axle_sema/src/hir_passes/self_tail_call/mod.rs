@@ -207,7 +207,6 @@ fn count_in_stmt(stmt: &HirStmt, self_id: FunctionId, arity: usize) -> usize {
         | HirStmtKind::While(_)
         | HirStmtKind::DoWhile(_)
         | HirStmtKind::ForOf(_)
-        | HirStmtKind::ForIn(_)
         | HirStmtKind::ForLoop(_)
         | HirStmtKind::Break
         | HirStmtKind::Continue
@@ -224,7 +223,6 @@ fn count_in_stmt(stmt: &HirStmt, self_id: FunctionId, arity: usize) -> usize {
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::SuperCall(_)
-        | HirStmtKind::Unset(_)
         | HirStmtKind::Block(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)

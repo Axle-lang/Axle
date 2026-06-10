@@ -82,6 +82,38 @@ prologue) are both stamped by sema and read off the field. The
 `subclass_closure` is the same idiom — computed once in sema, read by
 the dispatch chain, never re-walked in the backend.
 
+### Unwind-edge cleanups
+
+The unwind branch of the post-call check
+(`exceptions/post_call_check.rs`) has two shapes:
+
+- **Enclosing try-scope on the stack.** Take the exception into SSA
+  *first* — read `class_id` (non-clearing) then `take_exception`
+  (clears both runtime slots) — so a call inside a `finally` body
+  can't re-observe the pending exception via its own poll. Then run
+  the `finally` blocks of any construct abandoned between the call and
+  the target try (`emit_finallies_above_depth(scope.finally_depth)`),
+  run the cleanups registered *inside* the try body
+  (`emit_cleanups_above_depth(scope.cleanup_depth)` — a `synchronized`
+  lock pushed inside the try must not leak), and route into the
+  dispatch chain via `TryScope::store_and_branch`.
+- **No enclosing try.** Run every active `finally`
+  (`emit_finallies_above_depth(0)`), then re-emit the owned-local
+  cleanups sema stamped for this site
+  (`emit_call_site_unwind_cleanups` reads
+  `HirProgram::call_site_unwind_cleanups[call_id]` and re-lowers the
+  statements in LIFO drop order), then `emit_unwind_propagation`
+  (return-undef chain, or `axle_unhandled_exception` in `main`). The
+  re-emission is sound against double-free: this edge propagates out
+  of the frame, so the normal-path decs for those locals are never
+  also reached.
+
+A throwing **constructor** takes the same path: `invoke_ctor`
+(`alloc/heap.rs`) calls `emit_post_call_unwind_check` with the alloc
+expression's node id when `callee_may_throw`, and sema stamps
+ctor-invoking allocs alongside throwing calls — so the locals live at
+`new C(…)` are released when the ctor throws.
+
 ### Catch dispatch
 
 `try { stmts } catch e : X { handler }` lowers to a value-slot, a

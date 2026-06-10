@@ -129,6 +129,20 @@ fn test_compound_to_binary_op() {
         compound_to_binary_op(&Token::ShrAssign).unwrap(),
         BinaryOp::ShiftRight
     );
+    // Short-circuit compound assignments map to their logical /
+    // nullish binary op.
+    assert_eq!(
+        compound_to_binary_op(&Token::AndAssign).unwrap(),
+        BinaryOp::And
+    );
+    assert_eq!(
+        compound_to_binary_op(&Token::OrAssign).unwrap(),
+        BinaryOp::Or
+    );
+    assert_eq!(
+        compound_to_binary_op(&Token::CoalesceAssign).unwrap(),
+        BinaryOp::NullCoalesce
+    );
 }
 
 // ============================================================================
@@ -166,7 +180,7 @@ fn test_atomic_type_parsing_i64() {
 
 #[test]
 fn test_atomic_type_parsing_boolean() {
-    let source = "atomic<boolean>";
+    let source = "atomic<bool>";
     let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
     let mut parser = Parser::new(tokens);
 

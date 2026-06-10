@@ -46,7 +46,7 @@ fn build_induction_inc<'ctx, 'hir>(
     Ok(next)
 }
 
-/// Lower `for x of (lo..hi)` / `for x in (lo..hi)` when the iterable
+/// Lower `for x of (lo..hi)` when the iterable
 /// is a `HirType::Range(_)` whose producing expression is a
 /// `HirExprKind::RangeBinary`. Emits the canonical
 ///   i = lo; while i < hi { body; i += 1; }
@@ -194,7 +194,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
 // `body_contains_outer_continue` / `stmt_has_outer_continue` were
 // retired here — the analysis lives at sema as
 // `axle_sema::hir_builder::analysis::loop_shape::run`, and the
-// boolean flows in via `for_of_range`'s `body_has_outer_continue`
+// bool flows in via `for_of_range`'s `body_has_outer_continue`
 // parameter.
 
 /// Step 1 — destructure for-of pattern + RangeBinary iterable.

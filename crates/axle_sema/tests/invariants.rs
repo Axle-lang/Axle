@@ -1006,3 +1006,80 @@ fn const_fold_is_idempotent_on_literal_arith() {
         ),
     }
 }
+
+/// **Invariant**: a constructor-invoking allocation expression carries
+/// the same per-call-site owned-local unwind cleanup stamp as a
+/// throwing `Call`. `holder` owns a heap `i32[]` when `new Bomb(...)`
+/// (whose ctor throws) runs — the alloc expr's node id must appear in
+/// `HirProgram::call_site_unwind_cleanups` so codegen's post-ctor
+/// unwind edge releases the buffer. A regression here is a silent
+/// leak-on-throw (FINDING-003 / B-S2 increment i).
+#[test]
+fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
+    let src = r#"
+        class Bomb {
+            n: i32,
+
+            constructor(v: i32) {
+                if (v > 0) {
+                    throw RuntimeException("ctor boom")
+                }
+                this.n = v;
+            }
+        }
+
+        fn holder() : void {
+            let buf : i32[] = malloc<i32>(4);
+            buf[0] = 7;
+            let b : Bomb = new Bomb(buf[0]);
+            b.n = 0;
+        }
+
+        fn main() : void {
+            holder();
+        }
+    "#;
+    let tokens = tokenize(src).expect("lex");
+    let program = Parser::new(tokens).parse_program().expect("parse");
+    let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
+        .expect("must analyze cleanly");
+
+    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirVisit};
+    struct AllocIds {
+        ids: Vec<HirNodeId>,
+    }
+    impl HirVisit for AllocIds {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if matches!(
+                expr.kind,
+                HirExprKind::HeapAlloc(_)
+                    | HirExprKind::StackAlloc(_)
+                    | HirExprKind::ArenaAlloc(_)
+                    | HirExprKind::SharedAlloc(_)
+            ) {
+                self.ids.push(expr.id);
+            }
+            axle_hir::walk_hir_expr(self, expr);
+        }
+    }
+    let holder = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "holder")
+        .expect("holder must exist");
+    let mut collector = AllocIds { ids: Vec::new() };
+    axle_hir::walk_hir_function(&mut collector, holder);
+    assert!(
+        !collector.ids.is_empty(),
+        "holder must contain a ctor-invoking allocation expression"
+    );
+    assert!(
+        collector
+            .ids
+            .iter()
+            .any(|id| hir.call_site_unwind_cleanups.contains_key(id)),
+        "the alloc expression invoking Bomb's throwing ctor must be \
+         stamped in call_site_unwind_cleanups (owned `buf` is live \
+         across it)"
+    );
+}

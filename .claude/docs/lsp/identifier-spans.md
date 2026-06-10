@@ -117,13 +117,11 @@ calls this rather than open-coding `name.contains("::__")`.
 paints calls / constructors / struct literals strictly on the
 identifier, never on the parentheses or arguments.
 
-`HirTypeDef.span` (via `type_def_span`) is **not** consumed yet.
-`goto.rs::type_span` and `document_symbols.rs` resolve a type to its
-*first member* span (first method/field for a class, first field for
-a struct, first variant for an enum, first method for an interface) —
-member-less types and aliases therefore resolve to `None`. Routing
-both handlers through `type_def_span` so they land on the declaration
-head is planned.
+`HirTypeDef.span` (via `type_def_span`) **is** consumed: `goto.rs`,
+`document_symbols.rs`, `workspace_symbols.rs` and `type_nav.rs` all
+resolve a type to its declaration head through it, so member-less
+types are reachable and appear in the outline. Aliases remain
+outline-omitted by design.
 
 ## Why not extract from the rope?
 

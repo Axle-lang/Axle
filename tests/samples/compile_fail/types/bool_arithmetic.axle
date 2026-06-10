@@ -1,7 +1,7 @@
 // EXPECT_ERROR: E0001
 // Booleans aren't numeric; arithmetic on them is rejected.
 fn main() : void {
-    let a : boolean = true;
-    let b : boolean = false;
+    let a : bool = true;
+    let b : bool = false;
     let r : i32 = a + b;
 }

@@ -69,7 +69,7 @@ native fn getEnv(key : string) : string;
  * True iff environment variable `key` is present (even if empty).
  * @param key  environment variable name to test for existence.
  */
-native fn hasEnv(key : string) : boolean;
+native fn hasEnv(key : string) : bool;
 
 /**
  * Set environment variable `key` to `value`; inherited by child processes.
@@ -195,7 +195,7 @@ class Process implements Closeable {
     native fn exitValue() : i32;
 
     /** True while the child is still running. */
-    native fn isAlive() : boolean;
+    native fn isAlive() : bool;
 
     /** Forcibly terminate the child (`SIGKILL` on Unix). */
     native fn destroy() : void;

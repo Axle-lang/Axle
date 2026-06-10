@@ -3,11 +3,43 @@
 //! between binary / LLVM IR / bitcode / assembly / object / HIR /
 //! AST dumps.
 
-use super::{make_compiler, run_analysis_pipeline, PipelineOptions};
+use super::{make_compiler, make_profiler, render, run_analysis_pipeline, PipelineOptions};
 use crate::errors;
 use axle_diagnostics::SourceMap;
 use axle_lexer::tokenize_with_source;
 use std::path::PathBuf;
+
+/// `--verbose` label for the whole HIR → binary phase (its sub-phases
+/// are labelled inside `Compiler::compile_hir_to_binary`).
+const CODEGEN: &str = "codegen";
+
+/// Collapse a codegen result into the pipeline's `Result<(), ()>`:
+/// on success hand the produced artefact to `consume`; on failure
+/// render the typed codegen errors through the standard diagnostic
+/// path. Every `--emit=…` arm funnels through here so the Ok/Err
+/// shape lives once.
+fn consume_codegen<T>(
+    result: Result<T, Vec<axle_codegen::CodegenError>>,
+    path: &str,
+    source: &str,
+    consume: impl FnOnce(T) -> Result<(), ()>,
+) -> Result<(), ()> {
+    match result {
+        Ok(value) => consume(value),
+        Err(codegen_errors) => {
+            errors::print_codegen_errors(path, source, &codegen_errors);
+            Err(())
+        }
+    }
+}
+
+/// Write a produced artefact to `output`, surfacing an I/O failure as
+/// an `error:` line and `Err(())`. Shared by every file-emitting arm.
+fn write_artifact(output: &str, bytes: impl AsRef<[u8]>) -> Result<(), ()> {
+    std::fs::write(output, bytes).map_err(|e| {
+        eprintln!("error: failed to write {}: {}", output, e);
+    })
+}
 
 /// What artefact `axle build --emit=…` should produce. The default
 /// (`Binary`) preserves the legacy pipeline.
@@ -52,17 +84,16 @@ pub fn compile_to_binary_with_opts(
     output: &str,
     opts: PipelineOptions,
 ) -> Result<(), ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path, opts.clone())?;
+    let prof = make_profiler(&opts);
+    let (_program, hir) = run_analysis_pipeline(source, path, &prof)?;
 
     // Pass 5: Code generation and emit directly to binary
     let output_path = std::path::PathBuf::from(output);
-    match make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path) {
-        Ok(()) => Ok(()),
-        Err(codegen_errors) => {
-            errors::print_codegen_errors(path, source, &codegen_errors);
-            Err(())
-        }
-    }
+    let result = prof.time(CODEGEN, 0, || {
+        make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path, Some(&prof))
+    });
+    render(&prof);
+    consume_codegen(result, path, source, |()| Ok(()))
 }
 
 /// Run the pipeline up to codegen and write the chosen artefact to
@@ -76,82 +107,59 @@ pub fn compile_emit_with_opts(
     emit: EmitKind,
     opts: PipelineOptions,
 ) -> Result<(), ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path, opts.clone())?;
+    let prof = make_profiler(&opts);
+    let (_program, hir) = run_analysis_pipeline(source, path, &prof)?;
 
-    match emit {
+    let outcome = match emit {
         EmitKind::Binary => {
-            let output_path = std::path::PathBuf::from(output);
-            match make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path) {
-                Ok(()) => Ok(()),
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    Err(())
-                }
-            }
+            let output_path = PathBuf::from(output);
+            let result = prof.time(CODEGEN, 0, || {
+                make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path, Some(&prof))
+            });
+            consume_codegen(result, path, source, |()| {
+                deploy_link_dlls(&opts, &output_path);
+                Ok(())
+            })
         }
         EmitKind::Llvm => {
-            let ir = match make_compiler(path, &opts).compile_hir_to_ir_str(&hir) {
-                Ok(ir) => ir,
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    return Err(());
-                }
-            };
-            std::fs::write(output, ir).map_err(|e| {
-                eprintln!("error: failed to write {}: {}", output, e);
-            })
+            let ir = prof.time(CODEGEN, 0, || {
+                make_compiler(path, &opts).compile_hir_to_ir_str(&hir)
+            });
+            consume_codegen(ir, path, source, |ir| write_artifact(output, ir))
         }
         EmitKind::Bitcode => {
-            let bytes = match make_compiler(path, &opts).compile_hir_to_bitcode(&hir) {
-                Ok(bytes) => bytes,
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    return Err(());
-                }
-            };
-            std::fs::write(output, bytes).map_err(|e| {
-                eprintln!("error: failed to write {}: {}", output, e);
-            })
+            let bytes = prof.time(CODEGEN, 0, || {
+                make_compiler(path, &opts).compile_hir_to_bitcode(&hir)
+            });
+            consume_codegen(bytes, path, source, |bytes| write_artifact(output, bytes))
         }
-        EmitKind::Hir => {
-            let dump = axle_sema::pretty::pretty_hir(&hir);
-            std::fs::write(output, dump).map_err(|e| {
-                eprintln!("error: failed to write {}: {}", output, e);
-            })
-        }
+        EmitKind::Hir => write_artifact(output, axle_sema::pretty::pretty_hir(&hir)),
         EmitKind::Asm => {
             let output_path = std::path::PathBuf::from(output);
-            match make_compiler(path, &opts).compile_hir_to_asm(&hir, &output_path) {
-                Ok(()) => Ok(()),
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    Err(())
-                }
-            }
+            let result = prof.time(CODEGEN, 0, || {
+                make_compiler(path, &opts).compile_hir_to_asm(&hir, &output_path)
+            });
+            consume_codegen(result, path, source, |()| Ok(()))
         }
         EmitKind::Object => {
             let output_path = std::path::PathBuf::from(output);
-            match make_compiler(path, &opts).compile_hir_to_object(&hir, &output_path) {
-                Ok(()) => Ok(()),
-                Err(codegen_errors) => {
-                    errors::print_codegen_errors(path, source, &codegen_errors);
-                    Err(())
-                }
-            }
+            let result = prof.time(CODEGEN, 0, || {
+                make_compiler(path, &opts).compile_hir_to_object(&hir, &output_path)
+            });
+            consume_codegen(result, path, source, |()| Ok(()))
         }
         EmitKind::Ast => {
             // `--emit=ast` runs only through lex+parse. Re-parse here
             // so the ast pretty-print matches the analysis pipeline's
             // input even when the analysis above filtered nothing.
-            let dump = match emit_ast(source, path) {
-                Ok(dump) => dump,
-                Err(()) => return Err(()),
-            };
-            std::fs::write(output, dump).map_err(|e| {
-                eprintln!("error: failed to write {}: {}", output, e);
-            })
+            match emit_ast(source, path) {
+                Ok(dump) => write_artifact(output, dump),
+                Err(()) => Err(()),
+            }
         }
-    }
+    };
+    render(&prof);
+    outcome
 }
 
 /// Run the lex + parse phases and return a pretty-printed AST as a
@@ -175,4 +183,47 @@ fn emit_ast(source: &str, path: &str) -> Result<String, ()> {
         }
     };
     Ok(format!("{:#?}\n", program))
+}
+
+/// Copy each linked library's runtime DLL next to the produced
+/// executable, so a `[link]`-dependent binary runs in place without
+/// PATH surgery: for every `[link]` / `--link-lib` entry, the first
+/// `<lib>.dll` found in the configured `--lib-path` directories is
+/// copied beside `output`. A library with no DLL in the search dirs
+/// is silently fine — static and system libraries resolve at link
+/// time and need no sidecar. A copy that fails is surfaced as a
+/// warning (the build itself succeeded; only in-place running is
+/// affected).
+fn deploy_link_dlls(opts: &PipelineOptions, output: &std::path::Path) {
+    let dest_dir = match output.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    for lib in &opts.link_libs {
+        let stem = lib.strip_suffix(".lib").unwrap_or(lib);
+        let dll_name = format!("{stem}.dll");
+        for dir in &opts.lib_paths {
+            let src = std::path::Path::new(dir).join(&dll_name);
+            if !src.is_file() {
+                continue;
+            }
+            let dst = dest_dir.join(&dll_name);
+            // Re-building into the DLL's own directory: nothing to do.
+            let same = match (src.canonicalize(), dst.canonicalize()) {
+                (Ok(a), Ok(b)) => a == b,
+                _ => false,
+            };
+            if !same {
+                if let Err(e) = std::fs::copy(&src, &dst) {
+                    eprintln!(
+                        "warning: could not deploy {} next to {}: {}",
+                        dll_name,
+                        output.display(),
+                        e
+                    );
+                }
+            }
+            break;
+        }
+    }
 }

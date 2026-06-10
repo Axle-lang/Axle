@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // HashMap<string, i64> stress test — exercises the stdlib's pure-Axle
-// SwissTable on the string-key path (`hash_key(string)` → ahash
-// via the runtime).
+// SwissTable on the string-key path (`hash_key(string)` → the keyed
+// pure-Axle `hashStringSeeded` mix).
 //
 // Workload :
 //   1. Pre-allocate `keyspace` string keys via `I64.toString(i)`

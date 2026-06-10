@@ -22,7 +22,7 @@ native fn dnsResolve(host : string) : string throws IOException;     // first IP
  * True if `host` resolves to at least one IP address.
  * @param host  hostname or IP literal to resolve
  */
-native fn dnsResolveAny(host : string) : boolean;                    // true iff at least one IP
+native fn dnsResolveAny(host : string) : bool;                    // true iff at least one IP
 
 // ─── Reachability ──────────────────────────────────────────────
 
@@ -34,7 +34,7 @@ native fn dnsResolveAny(host : string) : boolean;                    // true iff
  * @param port       TCP port to attempt the connection on, `1..65535`
  * @param timeoutMs  connection timeout in milliseconds
  */
-native fn isReachable(host : string, port : i32, timeoutMs : i32) : boolean;
+native fn isReachable(host : string, port : i32, timeoutMs : i32) : bool;
 
 // ─── IP-literal classification ─────────────────────────────────
 
@@ -45,14 +45,14 @@ native fn isReachable(host : string, port : i32, timeoutMs : i32) : boolean;
  * Whether `s` is a valid IPv4 dotted-quad literal.
  * @param s  candidate IP string to classify
  */
-native fn isIpv4Literal(s : string) : boolean;
+native fn isIpv4Literal(s : string) : bool;
 /**
  * Whether `s` is a valid IPv6 literal.
  * @param s  candidate IP string to classify
  */
-native fn isIpv6Literal(s : string) : boolean;
+native fn isIpv6Literal(s : string) : bool;
 /**
  * Whether `host` names the loopback: `127.0.0.0/8`, `::1`, or `"localhost"`.
  * @param host  hostname or IP literal to test for loopback
  */
-native fn isLoopback(host : string) : boolean;     // 127.0.0.0/8 or ::1 or "localhost"
+native fn isLoopback(host : string) : bool;     // 127.0.0.0/8 or ::1 or "localhost"

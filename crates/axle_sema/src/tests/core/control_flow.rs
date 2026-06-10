@@ -6,15 +6,14 @@ use crate::tests::analyze_code;
 
 #[test]
 fn test_function_call_existing() {
-    assert!(analyze_code(
-        "fn foo() : i32 { return 42; } fn main() : void { let x : auto = foo(); }"
-    )
-    .is_ok());
+    assert!(
+        analyze_code("fn foo() : i32 { return 42; } fn main() : void { let x = foo(); }").is_ok()
+    );
 }
 
 #[test]
 fn test_function_call_undefined() {
-    let result = analyze_code("fn main() : void { let x : auto = undefined_func(); }");
+    let result = analyze_code("fn main() : void { let x = undefined_func(); }");
     assert!(result.is_err());
 }
 
@@ -40,7 +39,7 @@ fn test_return_void_explicit() {
 
 #[test]
 fn test_break_in_loop() {
-    assert!(analyze_code("fn main() : void { for i in 0..10 { break; } }").is_ok());
+    assert!(analyze_code("fn main() : void { for i of 0..10 { break; } }").is_ok());
 }
 
 #[test]
@@ -51,7 +50,7 @@ fn test_break_outside_loop() {
 
 #[test]
 fn test_continue_in_loop() {
-    assert!(analyze_code("fn main() : void { for i in 0..10 { continue; } }").is_ok());
+    assert!(analyze_code("fn main() : void { for i of 0..10 { continue; } }").is_ok());
 }
 
 #[test]
@@ -84,29 +83,29 @@ fn test_non_variadic_exit_single_arg() {
 
 #[test]
 fn test_array_literal_integers() {
-    assert!(analyze_code("fn main() : void { let arr : auto = [1, 2, 3]; }").is_ok());
+    assert!(analyze_code("fn main() : void { let arr = [1, 2, 3]; }").is_ok());
 }
 
 #[test]
 fn test_array_literal_strings() {
-    assert!(analyze_code("fn main() : void { let arr : auto = [\"a\", \"b\", \"c\"]; }").is_ok());
+    assert!(analyze_code("fn main() : void { let arr = [\"a\", \"b\", \"c\"]; }").is_ok());
 }
 
 #[test]
 fn test_array_mixed_types_fails() {
-    let result = analyze_code("fn main() : void { let arr : auto = [1, \"two\", 3]; }");
+    let result = analyze_code("fn main() : void { let arr = [1, \"two\", 3]; }");
     assert!(result.is_err());
 }
 
 /// Iterator-protocol lowering over arrays / collections is pending;
-/// sema rejects `for x in arr` so users see a real diagnostic instead
+/// sema rejects `for x of arr` so users see a real diagnostic instead
 /// of a silently-degenerate codegen pass. Once an `Iterable<T>`
 /// protocol ships, this test flips back to `is_ok()` and gains a
 /// runtime smoke check.
 #[test]
 fn test_array_for_loop_rejected_until_iterator_protocol() {
     let result = analyze_code(
-        "fn main() : void { let arr : auto = [1, 2, 3]; for x in arr { Console.println(x); } }",
+        "fn main() : void { let arr = [1, 2, 3]; for x of arr { Console.println(x); } }",
     );
     assert!(
         result.is_err(),

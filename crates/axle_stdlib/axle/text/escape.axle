@@ -34,7 +34,7 @@ use std::text::{bytesToString, bufferAddr};   // safe string-from-bytes bridges
  * @param len     length of the candidate range to match
  * @param lit     ASCII entity name to compare against (e.g. "amp")
  */
-fn __rangeEquals(s : string, start : i64, len : i64, lit : string) : boolean {
+fn __rangeEquals(s : string, start : i64, len : i64, lit : string) : bool {
     return len == strByteLen(lit) && bytesMatchAt(s, lit, len, start);
 }
 
@@ -66,7 +66,7 @@ fn __numericEntity(s : string, start : i64, len : i64) : i64 {
 
     if (len <= 0) { return -1; }
 
-    let isHex : boolean = false;
+    let isHex : bool = false;
     let pos : i64 = start;
     let remaining : i64 = len;
     let first : i32 = s.byteAt(start) & 0xFF;

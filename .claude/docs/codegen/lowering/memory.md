@@ -23,7 +23,13 @@ match strategy {
 ```
 
 `hir_analyses::alloc_routing` is the sole writer. Common tail: zero-init
-(skipped when sema stamped `uninit_ok`) + `invoke_ctor`.
++ `invoke_ctor`. The zero-init is skipped on the class-alloc path when
+`HirFunction::ctor_inits_all` proves the ctor writes every field, and on
+the array-repeat path when sema stamped `uninit_ok`. When the ctor may
+throw, `invoke_ctor` threads the **alloc expression's node id** into
+`exceptions::emit_post_call_unwind_check`, so the owned locals live at
+`new C(…)` are released on the post-ctor unwind edge (see
+[`exceptions.md`](exceptions.md) §"Unwind-edge cleanups").
 
 ## Field GEP — `mem/field.rs`
 

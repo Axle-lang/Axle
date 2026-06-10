@@ -7,7 +7,7 @@ fn main() : void {
 
     // Primes up to sqrt(limit) ~ 7071 cover every usable base.
     let bound : i32 = 7072;
-    let composite : boolean[7072] = boolean[7072];
+    let composite : bool[7072] = bool[7072];
     let i : i32 = 2;
     while (i * i < bound) {
         if (!composite[i]) {
@@ -30,7 +30,7 @@ fn main() : void {
         p = p + 1;
     }
 
-    let reachable : boolean[50000000] = boolean[50000000];
+    let reachable : bool[50000000] = bool[50000000];
     let a : i32 = 0;
     while (a < np) {
         let sq : i32 = primes[a] * primes[a];

@@ -12,12 +12,12 @@
  * `byteAt` / `stringFromBytes` / `__string_concat` (the raw bridges),
  * Unicode whitespace (`isBlank` / `trim*`) and case folding
  * (`toLowerCase` / `toUpperCase`), and IEEE-754 float parse / format
- * (`parseF64` / `__f64ToString`); the integer / boolean parsers trim
+ * (`parseF64` / `__f64ToString`); the integer / bool parsers trim
  * Unicode whitespace before parsing, so they stay native too.
  */
 
 // Cross-module `use` resolves at stdlib-build time.
-use std::ffi::libc::cstr::{strByteLen, copyFromString};   // O(1) byte length + string-typed memmove
+use std::ffi::libc::cstr::strByteLen;                  // O(1) byte length of a `string`
 use std::ffi::libc::mem::{libc_memcpy};                // buffer-to-buffer copy
 use std::core::bytes::{putByte, putStr, bytesMatchAt};   // shared byte primitives
 use std::core::ascii::toLowerAscii;                    // ASCII case fold
@@ -95,7 +95,7 @@ native fn __string_concat(a : string, b : string) : string;
  *
  * @param s    string to test for blankness
  */
-native fn __stringIsBlank(s : string) : boolean;          // Unicode whitespace
+native fn __stringIsBlank(s : string) : bool;          // Unicode whitespace
 
 /**
  * Drop leading and trailing Unicode whitespace, returning an owned `string`.
@@ -161,10 +161,10 @@ native fn parseF64(s : string) : f64 throws ParseException;   // IEEE-754
 /**
  * Parse `"true"` / `"false"` (after trimming Unicode whitespace).
  *
- * @param s    boolean text to parse
+ * @param s    bool text to parse
  * @throws ParseException for any other text.
  */
-native fn parseBool(s : string) : boolean throws ParseException;
+native fn parseBool(s : string) : bool throws ParseException;
 
 /**
  * IEEE-754 shortest round-trip text of `v` (the value `parseF64` inverts).
@@ -335,41 +335,37 @@ fn __txtFormatDecimal(v : i64) : string {
 
     const ZERO_DIGIT : i64 = 48;   // '0'
     const MINUS_CHAR : i32 = 45;   // '-'
+    const MAX_DECIMAL_BYTES : i64 = 20;   // 19 digits + sign covers any i64
 
-    // 24-byte stack scratch (held as i32 cells — `i8[N]` miscompiles —
-    // byte-addressed through `putByte`); fits any i64 decimal + sign.
-    let scratch : i32[6] = i32[6];
-    let buffer : i64 = (&scratch) as i64;
+    // Bounded `i8[]` scratch: digits come out least-significant-first,
+    // then the run is reversed in place via indexed accesses.
+    let buffer : i8[] = malloc<i8>(MAX_DECIMAL_BYTES);
 
     let pos : i64 = 0;
     let remaining : i64 = v;
     while (remaining != 0) {
         let digit : i64 = remaining % 10;
         if (digit < 0) { digit = 0 - digit; }
-        putByte(buffer, pos, (ZERO_DIGIT + digit) as i32);
+        buffer[pos] = (ZERO_DIGIT + digit) as i8;
         pos = pos + 1;
         remaining = remaining / 10;
     }
     if (v < 0) {
-        putByte(buffer, pos, MINUS_CHAR);
+        buffer[pos] = MINUS_CHAR as i8;
         pos = pos + 1;
     }
 
     let lo : i64 = 0;
     let hi : i64 = pos - 1;
     while (lo < hi) {
-        unsafe {
-            let pl : ptr<i8> = (buffer + lo) as ptr<i8>;
-            let ph : ptr<i8> = (buffer + hi) as ptr<i8>;
-            let tmp : i8 = *pl;
-            *pl = *ph;
-            *ph = tmp;
-        }
+        let tmp : i8 = buffer[lo];
+        buffer[lo] = buffer[hi];
+        buffer[hi] = tmp;
         lo = lo + 1;
         hi = hi - 1;
     }
 
-    unsafe { return stringFromBytes(buffer as ptr, pos); }
+    return bytesToString(buffer, pos);
 }
 
 // ─── Length / classification (pure Axle) ────────────────────
@@ -388,7 +384,7 @@ fn __stringLength(s : string) : i32 {
  *
  * @param s    string to test for emptiness
  */
-fn __stringIsEmpty(s : string) : boolean {
+fn __stringIsEmpty(s : string) : bool {
     return strByteLen(s) == 0;
 }
 
@@ -444,7 +440,7 @@ fn __stringSubstringFrom(s : string, start : i32) : string throws IndexOutOfBoun
  * @param s        string to test
  * @param prefix   candidate leading substring
  */
-fn __stringStartsWith(s : string, prefix : string) : boolean {
+fn __stringStartsWith(s : string, prefix : string) : bool {
     let pl : i64 = strByteLen(prefix);
     if (pl > strByteLen(s)) { return false; }
     return bytesMatchAt(s, prefix, pl, 0);
@@ -456,7 +452,7 @@ fn __stringStartsWith(s : string, prefix : string) : boolean {
  * @param s        string to test
  * @param suffix   candidate trailing substring
  */
-fn __stringEndsWith(s : string, suffix : string) : boolean {
+fn __stringEndsWith(s : string, suffix : string) : bool {
     let sufl : i64 = strByteLen(suffix);
     let sl : i64 = strByteLen(s);
     if (sufl > sl) { return false; }
@@ -469,7 +465,7 @@ fn __stringEndsWith(s : string, suffix : string) : boolean {
  * @param s     haystack string
  * @param sub   needle substring to search for
  */
-fn __stringContains(s : string, sub : string) : boolean {
+fn __stringContains(s : string, sub : string) : bool {
     let sl : i64 = strByteLen(s);
     return __byteIndexOf(s, sl, sub, strByteLen(sub), 0) >= 0;
 }
@@ -602,8 +598,7 @@ fn __stringRepeat(s : string, n : i32) : string {
 
     let out : i64 = 0;
     for (count of 0..n) {
-        unsafe { copyFromString((buffer + out) as ptr, s, sl); }
-        out = out + sl;
+        out = putStr(buffer, out, s);   // one bounded memmove per repetition
     }
 
     let result : string = bytesToString(bufferStore, total);
@@ -625,10 +620,8 @@ fn __stringConcat(a : string, b : string) : string {
     let bufferStore : i8[] = malloc<i8>(total);
     let buffer : i64 = bufferAddr(bufferStore);
 
-    unsafe {
-        copyFromString(buffer as ptr, a, la);
-        copyFromString((buffer + la) as ptr, b, lb);
-    }
+    let out : i64 = putStr(buffer, 0, a);
+    out = putStr(buffer, out, b);
 
     let result : string = bytesToString(bufferStore, total);
     return result;
@@ -759,7 +752,7 @@ fn __stringHashCode(s : string) : i32 {
  * @param a    first string to compare
  * @param b    second string to compare
  */
-fn __stringEquals(a : string, b : string) : boolean {
+fn __stringEquals(a : string, b : string) : bool {
     let la : i64 = strByteLen(a);
     if (la != strByteLen(b)) { return false; }
     return bytesMatchAt(a, b, la, 0);
@@ -772,7 +765,7 @@ fn __stringEquals(a : string, b : string) : boolean {
  * @param a    first string to compare
  * @param b    second string to compare
  */
-fn __stringEqualsIgnoreCase(a : string, b : string) : boolean {
+fn __stringEqualsIgnoreCase(a : string, b : string) : bool {
     let la : i64 = strByteLen(a);
     if (la != strByteLen(b)) { return false; }
     for (i of (0 as i64)..la) {
@@ -831,9 +824,9 @@ fn __i64ToString(v : i64) : string {
 /**
  * `"true"` or `"false"`.
  *
- * @param v    boolean to render
+ * @param v    bool to render
  */
-fn __boolToString(v : boolean) : string {
+fn __boolToString(v : bool) : string {
     if (v) { return "true"; }
     return "false";
 }
@@ -899,9 +892,11 @@ class StringBuilder {
         if (newcap < 16) { newcap = 16; }
         while (newcap < need) { newcap = newcap * 2; }
         let bigger : i8[] = malloc<i8>(newcap);
-        // Bulk-copy the live bytes into the larger buffer (the two
-        // allocations are distinct, so `memcpy` is safe). Replaces a
-        // per-byte array-to-array loop.
+        // Irreducible libc seam: no safe bounded buffer-to-buffer copy
+        // bridge exists, and a per-byte loop on the growth path would
+        // cost O(n) stores per doubling on large builders. The two
+        // allocations are distinct, so `memcpy` is sound; the `unsafe`
+        // covers only the `i64 → ptr` decay at the call.
         unsafe { libc_memcpy(bufferAddr(bigger) as ptr, bufferAddr(this.data) as ptr, this.len); }
         this.data = bigger;
         this.cap = newcap;
@@ -928,14 +923,10 @@ class StringBuilder {
         if (srcLen <= 0) { return this; }
 
         this._reserve(srcLen);
-        // Bulk-copy the source bytes into the buffer at `this.len` with a
-        // single `memmove`, instead of a per-byte `byteAt` loop. `byteAt`
-        // is an FFI call that re-walks the source string each time, so the
-        // loop was O(srcLen) per byte (O(srcLen^2) per append) and 16
-        // foreign calls per 16-byte chunk; the copy is one bounded move.
-        unsafe { copyFromString((bufferAddr(this.data) + this.len) as ptr, s, srcLen); }
-
-        this.len = this.len + srcLen;
+        // One bounded `memmove` of the source bytes into the buffer at
+        // `this.len`, via the safe `putStr` bridge — a per-byte `byteAt`
+        // loop would be an FFI call per byte (O(srcLen^2) per append).
+        this.len = putStr(bufferAddr(this.data), this.len, s);
         return this;
     }
 
@@ -1056,9 +1047,9 @@ class StringBuilder {
     /**
      * Append `"true"` or `"false"`.
      *
-     * @param v    boolean to format and append
+     * @param v    bool to format and append
      */
-    fn appendBool(v : boolean) : StringBuilder {
+    fn appendBool(v : bool) : StringBuilder {
         if (v) { return this.append("true"); }
         return this.append("false");
     }
@@ -1077,7 +1068,7 @@ class StringBuilder {
     }
 
     /** True when nothing has been appended (zero bytes buffered). */
-    fn isEmpty() : boolean { return this.len == 0; }
+    fn isEmpty() : bool { return this.len == 0; }
 
     /**
      * Byte length — O(1) (the buffer fill mark). `length()` counts

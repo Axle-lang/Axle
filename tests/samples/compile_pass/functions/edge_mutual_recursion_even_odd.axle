@@ -18,14 +18,14 @@
 //
 // exit codes 101..104 map one-to-one to the four checks.
 
-fn is_even(n : i32) : boolean {
+fn is_even(n : i32) : bool {
     if (n == 0) {
         return true;
     }
     return is_odd(n - 1);
 }
 
-fn is_odd(n : i32) : boolean {
+fn is_odd(n : i32) : bool {
     if (n == 0) {
         return false;
     }

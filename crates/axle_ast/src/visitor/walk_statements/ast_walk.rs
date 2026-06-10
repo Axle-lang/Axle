@@ -67,10 +67,6 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
             walk_expression(visitor, iterable);
             walk_block(visitor, body);
         }
-        StatementKind::ForIn { iterable, body, .. } => {
-            walk_expression(visitor, iterable);
-            walk_block(visitor, body);
-        }
         StatementKind::While {
             condition,
             body,
@@ -139,7 +135,6 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
         StatementKind::Return(None) => {}
         StatementKind::Break => {}
         StatementKind::Continue => {}
-        StatementKind::Unset(_) => {}
     }
 }
 

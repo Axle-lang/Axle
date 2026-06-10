@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// Short module aliases (std::math, std::random) resolve through
+// stdlib_metadata::MODULE_PATH_ALIASES to their on-disk thematic
+// folders. The long spellings stay valid; the mangling is unchanged.
+use std::math;
+use std::random;
+fn main() : i32 {
+    let r : f64 = math::sqrt(16.0);
+    random::seed(42);
+    let n : i32 = random::nextRangeI32(0, 10);
+    if (r != 4.0) { return 1; }
+    if (n < 0) { return 2; }
+    if (n >= 10) { return 3; }
+    return 0;
+}

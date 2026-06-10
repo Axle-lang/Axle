@@ -6,27 +6,27 @@ use crate::tests::analyze_code;
 
 #[test]
 fn test_type_inference_integer() {
-    assert!(analyze_code("fn main() : void { let x : auto = 42; }").is_ok());
+    assert!(analyze_code("fn main() : void { let x = 42; }").is_ok());
 }
 
 #[test]
 fn test_type_inference_float() {
-    assert!(analyze_code("fn main() : void { let x : auto = 3.14; }").is_ok());
+    assert!(analyze_code("fn main() : void { let x = 3.14; }").is_ok());
 }
 
 #[test]
 fn test_type_inference_string() {
-    assert!(analyze_code("fn main() : void { let x : auto = \"hello\"; }").is_ok());
+    assert!(analyze_code("fn main() : void { let x = \"hello\"; }").is_ok());
 }
 
 #[test]
 fn test_type_inference_boolean() {
-    assert!(analyze_code("fn main() : void { let x : auto = true; }").is_ok());
+    assert!(analyze_code("fn main() : void { let x = true; }").is_ok());
 }
 
 #[test]
 fn test_type_inference_binary_op() {
-    assert!(analyze_code("fn main() : void { let x : auto = 1 + 2; }").is_ok());
+    assert!(analyze_code("fn main() : void { let x = 1 + 2; }").is_ok());
 }
 
 // ============ TYPE CHECKING TESTS ============
@@ -60,7 +60,7 @@ fn test_type_check_condition_bool_ok() {
 
 #[test]
 fn test_type_check_arithmetic_requires_numeric() {
-    let result = analyze_code("fn main() : void { let x : auto = \"hello\" + 5; }");
+    let result = analyze_code("fn main() : void { let x = \"hello\" + 5; }");
     assert!(result.is_ok());
 }
 
@@ -68,15 +68,15 @@ fn test_type_check_arithmetic_requires_numeric() {
 
 #[test]
 fn test_array_initialization() {
-    assert!(analyze_code("fn main() : void { let arr : auto = [1, 2, 3]; }").is_ok());
+    assert!(analyze_code("fn main() : void { let arr = [1, 2, 3]; }").is_ok());
 }
 
 #[test]
 fn test_struct_instantiation() {
     assert!(analyze_code(
-            "struct Point { x : i32, y : i32 } fn main() : void { let p : auto = Point { x: 1, y: 2 }; }"
-        )
-        .is_ok());
+        "struct Point { x : i32, y : i32 } fn main() : void { let p = Point { x: 1, y: 2 }; }"
+    )
+    .is_ok());
 }
 
 // ============ TYPE COERCION TESTS ============
@@ -102,11 +102,11 @@ fn test_float_no_implicit_to_int() {
 
 #[test]
 fn test_malloc_expression() {
-    assert!(analyze_code("fn main() : void { let ptr : auto = malloc<i32>(10); }").is_ok());
+    assert!(analyze_code("fn main() : void { let ptr = malloc<i32>(10); }").is_ok());
 }
 
 #[test]
 fn test_malloc_count_must_be_numeric() {
-    let result = analyze_code("fn main() : void { let ptr : auto = malloc<i32>(\"ten\"); }");
+    let result = analyze_code("fn main() : void { let ptr = malloc<i32>(\"ten\"); }");
     assert!(result.is_err());
 }

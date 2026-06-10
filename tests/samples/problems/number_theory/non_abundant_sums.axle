@@ -30,7 +30,7 @@ fn main() : void {
     }
 
     // Mark every reachable sum of two abundants.
-    let reachable : boolean[28124] = boolean[28124];
+    let reachable : bool[28124] = bool[28124];
     let a : i32 = 0;
     while (a < na) {
         let b : i32 = a;

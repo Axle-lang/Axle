@@ -242,6 +242,11 @@ the full set of patterns.
 Strings are **immutable UTF-8**. `string` is a value type — passing
 one to a fn copies a handle, not the bytes.
 
+Compare string **content** with `.equals(...)` /
+`.equalsIgnoreCase(...)`. The `==` operator on two strings compares
+reference identity, not content — two equal strings built at runtime
+compare `false` under `==`.
+
 ```axle
 // Concatenation — left-to-right
 let greeting : string = "Hello, " + name + "!";
@@ -265,6 +270,11 @@ Iterative `+=` on strings allocates a new string each time
 Inside a class :
 
 ```axle
+enum Role {
+    ADMIN,
+    USER,
+}
+
 class User {
     // 1. Fields (immutable refs / data first, mutable state after)
     id   : i64,
@@ -272,15 +282,15 @@ class User {
     role : Role,
 
     // 2. Constructor(s)
-    constructor(id : i64, name : string, role : Role) {
+    constructor(id : i64, name : string, own role : Role) {
         this.id = id;
         this.name = name;
         this.role = role;
     }
 
     // 3. Query methods (no side effects)
-    fn isAdmin() : boolean {
-        return this.role == Role.ADMIN;
+    fn isAdmin() : bool {
+        return this.role == Role::ADMIN;
     }
 
     // 4. Mutators
@@ -289,6 +299,10 @@ class User {
     }
 }
 ```
+
+Prefer an `enum` over a string for a closed set of states — the
+compiler then rejects typos at compile time instead of letting
+`"amdin"` slip through to runtime.
 
 Keep classes **focused** — one responsibility. If a class has more
 than 5–7 fields or 10–15 methods, split it.
@@ -308,25 +322,29 @@ are not supported — spell every imported name out. Greps for
 callers are faster and the diff says exactly what each file pulls
 in.
 
-## Test files
+## Test programs
 
-Live alongside production code in `tests/samples/compile_pass/`
-(end-to-end compile + run). Each file is one fn `main` with an
-`EXPECTED_EXIT` comment :
+Axle has no separate unit-test harness ; the working convention is
+one small program per behaviour, returning its verdict through the
+process exit code :
 
 ```axle
-// EXPECTED_EXIT: 42
-// Short description of what's being tested.
+// Checks compound assignment on locals.
 fn main() : i32 {
     let x : i32 = 40;
-    return x + 2;
+    x += 2;
+    if (x == 42) { return 0; }       // 0 = pass
+    return 1;                        // non-zero = which check failed
 }
 ```
 
 Conventions :
-- The test focuses on one behaviour.
-- `EXPECTED_EXIT: 0` for "passed" — non-zero returns signal failure.
+- One behaviour per file, named after it (`compound_assign.axle`).
+- `return 0` means "passed" ; distinct non-zero codes identify which
+  assertion failed.
 - A one-line `//` description at the top says what's being exercised.
+- Each file is a standalone program — build and run it directly :
+  `axle build tests/compound_assign.axle -o /tmp/t && /tmp/t`.
 
 ## See also
 

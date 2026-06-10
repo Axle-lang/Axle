@@ -15,6 +15,12 @@ pub const LL_WHILE_EXIT: &str = "while.exit";
 // ... 60+ total
 ```
 
+Guard-label families follow the `<op>.guard.<step>` scheme — e.g. the
+scalar div guards (`LL_SDIV_GUARD_*` / `LL_FDIV_GUARD_*`) and the
+vector div/mod guard (`LL_VDIV_GUARD_*`: `rzero` / `rneg1` / `lmin` /
+`ovf` / `bad` / `any` / `panic` / `ok` / `abort` — the per-lane
+bad-divisor mask steps).
+
 ## Parametric factories
 
 ```rust
@@ -22,6 +28,12 @@ pub fn ll_field_gep(i: u32) -> String;       // "f.5"
 pub fn ll_string_global(id: u32) -> String;   // ".str.42"
 pub fn ll_tuple_field(i: usize) -> String;    // "t.7"
 ```
+
+LLVM intrinsic *names* are factories too — `ll_reduce_fadd_intrinsic(lanes, scalar)`
+(`llvm.vector.reduce.fadd.v8f32`), `ll_reduce_or_i1_intrinsic(lanes)`
+(`llvm.vector.reduce.or.v4i1`, used by the vector div guard to fold the
+per-lane mask to one `i1`), and friends — so an intrinsic spelling is
+never assembled ad hoc at a lowering site.
 
 ## Why centralise
 

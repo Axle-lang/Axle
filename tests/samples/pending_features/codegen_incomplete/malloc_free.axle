@@ -1,9 +1,0 @@
-// Malloc and free operations (not fully testable without linking libc, but codegen should work)
-fn main() {
-    // Allocate 10 i32s on the heap
-    let arr = malloc<i32>(10)
-
-    // Variables can be unset
-    let x = 5
-    unset x
-}

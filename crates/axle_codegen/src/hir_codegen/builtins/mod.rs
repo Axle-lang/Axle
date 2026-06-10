@@ -47,7 +47,7 @@ enum Builtin {
     /// here to `@llvm.abs.iN`.
     Abs,
     /// `__hash_key(k) : i64` — static dispatch from a generic
-    /// key's compile-time type to the right ahash backend (see
+    /// key's compile-time type to the right keyed hash backend (see
     /// `builtins::hash`).
     HashKey,
     /// `cttz_i32` / `cttz_i64` — count trailing zeros, lowered to

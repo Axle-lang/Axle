@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// std/path::Path — backslash separators and drive (`X:`) prefixes are
+// parsed by the pure-name operations; output uses `/`.
+use std::io::path::Path;
+
+fn main() : i32 {
+    let p : Path = Path.from("dir\\sub\\file.txt")
+    if (!p.fileName().equals("file.txt"))          { return 1; }
+    if (!p.extension().equals(".txt"))             { return 2; }
+    if (!p.parent().fileName().equals("sub"))      { return 3; }
+
+    let abs : Path = Path.from("C:\\Users\\x.log")
+    if (!abs.isAbsolute())                                 { return 4; }
+    if (!abs.fileName().equals("x.log"))           { return 5; }
+
+    let drive : Path = Path.from("Z:report.csv")
+    if (!drive.isAbsolute())                               { return 6; }
+    if (!drive.fileName().equals("report.csv"))    { return 7; }
+
+    let mixed : Path = Path.from("a\\b/c\\d.txt").normalize()
+    if (!mixed.toString().equals("a/b/c/d.txt"))   { return 8; }
+
+    if (Path.from("rel/file").isAbsolute())                { return 9; }
+    return 0;
+}

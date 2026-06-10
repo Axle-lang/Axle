@@ -143,7 +143,7 @@
             "patterns": [
                 {
                     "name": "keyword.control.axle",
-                    "match": "\\b(if|else|while|do|for|of|in|match|return|break|continue|try|catch|finally|throw|throws|defer|spawn|await|synchronized|unsafe|as)\\b"
+                    "match": "\\b(if|else|while|do|for|of|match|return|break|continue|try|catch|finally|throw|throws|defer|spawn|await|synchronized|unsafe|as)\\b"
                 },
                 {
                     "name": "storage.type.declaration.axle",
@@ -167,7 +167,7 @@
             "patterns": [
                 {
                     "name": "support.type.primitive.axle",
-                    "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|boolean|char|string)\\b"
+                    "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|char|string)\\b"
                 },
                 {
                     "comment": "SIMD vector types: <scalar>x<lanes>, where total bit-width is 64, 128, 256, or 512.",

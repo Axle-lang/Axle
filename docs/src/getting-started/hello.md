@@ -52,7 +52,7 @@ fn main() : i32 throws IndexOutOfBoundsException {
 ```
 
 `Console.println` is overloaded over `string` / `i32` / `i64` /
-`f64` / `boolean`; the compiler picks the matching overload
+`f64` / `bool`; the compiler picks the matching overload
 at the call site, no per-type variant name.
 
 `ArrayList` lives in `std::collections` — see the

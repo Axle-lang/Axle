@@ -15,7 +15,7 @@ pub(crate) fn check(
     rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
-    // Both operands of `&&` / `||` must be boolean. Ported from
+    // Both operands of `&&` / `||` must be bool. Ported from
     // pass2_resolution::expr_binary_logic.
     if !matches!(lhs.ty, HirType::Bool) {
         let found = ctx.pretty_type(&lhs.ty);

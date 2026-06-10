@@ -14,7 +14,7 @@ class Box {
     }
 }
 
-fn drop_one_branch(own b : Box, cond : boolean) : void {
+fn drop_one_branch(own b : Box, cond : bool) : void {
     if (cond) { free(b); }
     else      { free(b); }
 }

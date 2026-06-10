@@ -23,23 +23,27 @@ class Counter {
     }
 }
 
-interface Iterator<T> {              // interface — `interface` is the
-    hasNext() : boolean;             // shape contract ; classes opt in
-    next() : T;                      // via `implements`
+interface Greeter {                  // interface — the shape contract ;
+    greet(name : string) : string;   // classes opt in via `implements`
+}
+
+enum Mode {                          // tag-only variants — access with
+    Fast,                            // `Mode::Fast`, compare with `==`
+    Safe,
 }
 ```
 
-Free functions, classes, interfaces, and `enum` declarations all
-live at the top level of a `.axle` file. Inside classes : fields
-first (each terminated by `,`), then `constructor` / `destructor`,
-then methods.
+Free functions, classes, [structs](#structs--value-semantics),
+interfaces, and `enum` declarations all live at the top level of a
+`.axle` file. Inside classes : fields first (each terminated by
+`,`), then `constructor` / `destructor`, then methods.
 
 ## Primitive types
 
 ```text
 i8 / i16 / i32 / i64            signed integers (wrap on overflow)
 f32 / f64                       IEEE-754 floats
-boolean                         true / false
+bool                            true / false
 char                            a single UTF-32 code point
 string                          immutable, UTF-8, refcounted
 void                            statement-position only — never a value
@@ -87,6 +91,31 @@ refuses accidental writes through the binding. When the right-hand
 side is a constant expression, the `const` also participates in
 compile-time slots like `T[N]` array sizes.
 
+## Nullable types
+
+A class or struct reference is non-null by default. Opt into
+nullability with `T | null`; the compiler then forces a null check
+before any member access:
+
+```axle
+class Box {
+    public value : i32;
+}
+
+fn firstValue(b : Box | null) : i32 {
+    if (b != null) {
+        return b.value;       // narrowed to `Box` inside the check
+    }
+    return 0;                 // here `b` is still `Box | null`
+}
+```
+
+The narrowing is flow-sensitive: an `if (x != null)` guard, a
+`while (x != null)` guard, or the else-branch of an `x == null`
+test proves the binding non-null for the guarded body only. For
+the null-handling operators (`??`, `??=`), see
+[Operators](#operators).
+
 ## Control flow
 
 ```axle
@@ -97,22 +126,134 @@ do { … } while (cond);
 
 for (idx of 0..n) { … }              // exclusive upper bound
 for (idx of 0..=n) { … }             // inclusive upper bound
-for (idx in 0..n) { … }              // `in` is an accepted synonym for `of`
 
 match value {
-    0     => "zero",
-    1 | 2 => "small",
-    _     => "other",
+    0       => "zero",
+    1 | 2   => "small",
+    3..=10  => "medium",             // range pattern (inclusive)
+    _       => "other",              // `_` catches everything else
 }
 ```
 
 `break` and `continue` work in any loop ; nested loops are
 swallowed by the inner-most.
 
-The `for … of` / `for … in` head iterates a **range** (`0..n`,
-`0..=n`). Iterating a collection or string directly is not yet
-supported — index over a range instead:
-`for (i of 0..items.size()) { … }`.
+The `for … of` head iterates a **range** (`0..n`, `0..=n`).
+Iterating a collection or string directly is not supported —
+index over a range instead: `for (i of 0..items.size()) { … }`.
+
+`match` is an **expression** — its value can be returned, bound or
+passed directly:
+
+```axle
+fn classify(x : i32) : string {
+    return match x {
+        0       => "zero",
+        1..=10  => "small",
+        _       => "large",
+    };
+}
+```
+
+## Operators
+
+The usual arithmetic (`+ - * / %`), comparison
+(`== != < <= > >=`), logical (`&& || !`) and bitwise
+(`& | ^ ~ << >>`, integer operands) sets, plus:
+
+```axle
+let x : i32 = 12;
+x += 5;            // every binary op has a compound form:
+x <<= 2;           // += -= *= /= %=  &= |= ^= <<= >>=
+x++;               // increment / decrement (prefix or postfix)
+
+let s : Box | null = lookup();
+let v = s ?? fallback();   // null-coalesce: `s` when non-null, else `fallback()`
+s ??= fallback();          // assign only when `s` is null
+
+let ok : bool = true;
+ok &&= check();            // assign only when `ok` is true
+ok ||= retry();            // assign only when `ok` is false
+```
+
+The three short-circuit compounds (`&&=` `||=` `??=`) keep their
+binary op's laziness — the right-hand side runs **only when the
+assignment can change the target**. Their target must be a plain
+variable or field chain (an indexed target is rejected with a hint,
+since its receiver would be evaluated twice).
+
+Ranges (`0..n` exclusive, `0..=n` inclusive) are first-class values;
+`as` converts between numeric types (with one exception below),
+`is` / `!is` tests a runtime type. Integer literals accept hex /
+binary / octal forms with `_` separators: `0xFF`, `0b1010_0011`,
+`0o17`, `1_000_000`.
+
+Two guard rails on the numeric operators:
+
+- A float→int conversion via `as` is **rejected at compile time** —
+  it is lossy, so its rounding must be named. Use `Math.round(x)`
+  (nearest), `Math.truncToInt(x)` (toward zero), `Math.floorToInt(x)`
+  or `Math.ceilToInt(x)` instead; each returns an `i64` and saturates
+  an out-of-range value (`NaN` maps to `0`).
+- Division by zero is an **error**, never an `Inf` / `NaN` producer:
+  a literal `x / 0` is rejected at compile time, and a runtime zero
+  divisor traps instead of diverging.
+
+## Structs — value semantics
+
+A `struct` groups plain data and is **copied on assignment** — two
+bindings never alias:
+
+```axle
+struct Point {
+    x : i32,
+    y : i32,
+}
+
+fn main() : i32 {
+    let a = Point { x: 1, y: 2 };    // literal initialisation
+    let b = a;                       // a full copy
+    b.x = 99;                        // … so `a.x` is still 1
+    return a.x;
+}
+```
+
+Use a `struct` for small plain-data shapes; use a `class` when you
+want identity, methods, constructors and inheritance.
+
+## Visibility and field modifiers
+
+Class members take an optional visibility modifier — `public`
+(cross-file), `private` (file-private), `protected`
+(subclass-visible) — plus `static` for class-level members and
+`readonly` for write-once fields:
+
+```axle
+class Account {
+    public owner    : string,
+    private balance : i64,
+    readonly id     : i64,       // assignable only in the constructor
+
+    constructor(owner : string, id : i64) {
+        this.owner = owner;
+        this.balance = 0;
+        this.id = id;            // ✓ readonly write — inside the ctor
+    }
+
+    fn deposit(amount : i64) : void {
+        this.balance = this.balance + amount;
+    }
+
+    static fn open(owner : string) : Account {
+        return new Account(owner, 0);
+    }
+}
+```
+
+A write to a `readonly` field outside the owning class's constructor
+is rejected at compile time (E0004 — the same error as a write
+through a `const` binding). `static fn` members are called on the
+class itself: `Account.open("alice")`.
 
 ## Ownership keywords on parameters
 
@@ -158,6 +299,48 @@ isn't a subset of the caller's must be wrapped in `try` / `catch`.
 The compiler enforces it statically ; no silently-propagated
 exceptions.
 
+Declare your own exception types with the `exception` keyword — the
+body uses the same grammar as a class. An exception implicitly
+extends `Exception`, so `message : string` is inherited; in throw
+position a call on the exception type constructs **and** throws it
+(no `new`):
+
+```axle
+exception NotFound {
+    path : string,                       // `message` is inherited
+    constructor(path : string) {
+        super("not found: " + path);     // forward the message
+        this.path = path;
+    }
+}
+
+fn lookup(path : string) : i32 throws NotFound {
+    if (path.isEmpty()) { throw NotFound(path); }
+    return 0;
+}
+```
+
+A `catch e : Base` clause matches `Base` and every subclass, a
+clause can union several types with `|`, and an optional `finally`
+block runs on every exit path — normal, caught, rethrown, or an
+early `return`:
+
+```axle
+try {
+    risky();
+} catch e : FileNotFoundException {
+    recover();
+} catch e : IOException | ParseException {   // bound as the common base
+    Console.println(e.message);
+} finally {
+    cleanup();                               // always runs
+}
+```
+
+The fine print — return-value timing, nested `finally` ordering,
+how `finally` interacts with `defer` — lives in
+[Error handling → finally](../errors/error-handling.md#finally).
+
 See [`std/lang`](../stdlib/reference/lang.md) for the built-in
 exception hierarchy.
 
@@ -180,9 +363,9 @@ still runs at function exit, not at the inner block's end.
 Conditional cleanup needs an explicit `if` around the resource
 acquisition, not around the `defer` itself.
 
-`defer` is the cleanup mechanism today. A `try (resource = open())`
-with-resources form is planned but not yet available; until it
-lands, pair each acquisition with a `defer` for its release.
+`defer` is the cleanup mechanism. The language has no
+`try (resource = open())` with-resources form — pair each
+acquisition with a `defer` for its release.
 
 ## Concurrency
 
@@ -203,13 +386,31 @@ primitives (`Mutex`, `AtomicI32`, `BoundedChannel`, …) live in
 
 ## Modules and imports
 
-`use std::collections::ArrayList` pulls a public symbol from the
-standard library (shipped with every Axle binary). User modules
-follow the same pattern relative to the source directory passed
-on the CLI.
+`use` has two shapes — import a **symbol**, or bind a whole
+**module** as a namespace:
 
-Aliasing (`use std::collections::ArrayList as List`) is accepted.
-Glob imports (`use std::collections::*`) are not yet supported —
+```axle
+use std::collections::ArrayList;     // symbol import — bare `ArrayList`
+use std::numeric::math;              // module alias — qualified access
+
+fn main() : i32 {
+    let r : f64 = math::sqrt(2.0);   // module::name
+    return 0;
+}
+```
+
+Nested stdlib modules also answer to a **flat short spelling**:
+`use std::math;` is the same module as `use std::numeric::math;`.
+The full alias set: `std::math`, `std::random`, `std::process`,
+`std::env`, `std::sysinfo`, `std::cli`, `std::log`, `std::regex`,
+`std::boxing`, `std::util`, `std::path`.
+
+User modules follow the same pattern with the `crate::` root
+(`use crate::config::SCREEN_W;` → `<src>/config.axle`) — see
+[Projects and dependencies](../getting-started/projects.md).
+
+Renaming (`use std::collections::ArrayList as List`) is accepted.
+Glob imports (`use std::collections::*`) are not supported —
 list each imported name explicitly.
 
 ## FFI

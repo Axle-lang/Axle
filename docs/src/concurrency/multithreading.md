@@ -7,7 +7,10 @@ combines two primitives :
   block the current thread on its result.
 - **`Shared<T>`** — refcounted handle that lives long enough to
   cross thread boundaries (atomic refcount, see
-  [`Shared<T>` reference counting](../memory/shared.md)).
+  [`Shared<T>` reference counting](../memory/shared.md)). Any
+  object handed into a `spawn` call is promoted to the refcounted
+  tier automatically ; writing `Shared<T>` in a signature documents
+  that the object is meant to cross threads.
 
 Mutation of shared state goes through `synchronized` blocks or the
 `std/concurrent` atomic primitives — `Shared<T>` does **not**
@@ -15,7 +18,7 @@ synchronise field access on its own. See
 [`concurrency-primitives.md`](./concurrency-primitives.md) for
 locks, channels, latches, and atomics.
 
-## Fire-and-forget background work
+## Background work with a Future
 
 ```axle
 fn heavyWork(n : i32) : i32 {
@@ -26,6 +29,8 @@ fn heavyWork(n : i32) : i32 {
     return acc;
 }
 
+fn quickWork() : i32 { return 1; }
+
 fn main() : i32 {
     let f      : Future<i32> = spawn heavyWork(1_000_000);
     let local  : i32         = quickWork();
@@ -34,10 +39,12 @@ fn main() : i32 {
 }
 ```
 
-`spawn EXPR` immediately returns a `Future<T>` where `T` is the
-expression's type. The worker thread evaluates `EXPR` ; `await` on
-the calling thread parks until the worker finishes, then yields
-the value.
+`spawn f(args)` immediately returns a `Future<T>` where `T` is the
+call's return type. The spawn target is always a direct call — a
+free function, a method on a receiver (`spawn obj.work()`), or a
+constructor (`spawn new Worker(…)`) ; built-ins and lambdas are not
+spawnable. `await` is a prefix operator : `await f` parks the
+calling thread until the worker finishes, then yields the value.
 
 ## Parallel map — fixed worker count
 
@@ -52,27 +59,27 @@ fn main() : i32 throws IndexOutOfBoundsException {
     while (i < 16) { inputs.add(i); i = i + 1; }
 
     // Fan out — one Future per element.
-    let futures : ArrayList<Future<i32>> = new ArrayList<Future<i32>>();
-    let k : i32 = 0;
-    while (k < inputs.size()) {
-        futures.add(spawn process(inputs.get(k)));
-        k = k + 1;
+    let futures : Future<i32>[16];
+    for (k of 0..16) {
+        futures[k] = spawn process(inputs.get(k));
     }
 
     // Fan in — sum the awaited results.
     let total : i32 = 0;
-    let j : i32 = 0;
-    while (j < futures.size()) {
-        total = total + (await futures.get(j));
-        j = j + 1;
+    for (j of 0..16) {
+        total = total + (await futures[j]);
     }
     return total;
 }
 ```
 
-The runtime caps active workers at the host's logical core count ;
-extra `spawn`s queue behind running ones, so spawning 1000 tasks on
-an 8-core box doesn't oversubscribe.
+The futures live in a fixed-size array (`Future<i32>[16]`) — the
+size is a compile-time constant, and `Future<T>` is not a valid
+element type for the generic collections.
+
+Each `spawn` launches a dedicated OS thread, so this fan-out runs
+16 workers at once. For large inputs, bound the fan-out yourself —
+batch the work, or gate the workers with a semaphore (below).
 
 ## Shared mutable state — the standard pattern
 
@@ -154,7 +161,6 @@ When you want at most N tasks running concurrently (e.g. to cap
 file handles or HTTP connections) :
 
 ```axle
-use std::collections::ArrayList;
 use std::concurrent::Semaphore;
 
 fn fetch(url : string) : i32 {
@@ -162,7 +168,7 @@ fn fetch(url : string) : i32 {
     return url.length();
 }
 
-fn boundedFetch(sem : Shared<Semaphore>, url : string) : i32
+fn boundedFetch(sem : Semaphore, url : string) : i32
     throws InterruptedException
 {
     sem.acquire();
@@ -170,22 +176,19 @@ fn boundedFetch(sem : Shared<Semaphore>, url : string) : i32
     return fetch(url);
 }
 
-fn main() : i32 throws InterruptedException, IndexOutOfBoundsException {
-    let urls : ArrayList<string>   = loadUrls();
-    let sem  : Shared<Semaphore>   = new shared Semaphore(4);   // 4 in flight max
+fn main() : i32 throws InterruptedException {
+    let urls : string[] = ["alpha", "beta", "gamma", "delta",
+                           "epsilon", "zeta", "eta", "theta"];
+    let sem  : Semaphore = new Semaphore(4);   // 4 in flight max
 
-    let futures : ArrayList<Future<i32>> = new ArrayList<Future<i32>>();
-    let i : i32 = 0;
-    while (i < urls.size()) {
-        futures.add(spawn boundedFetch(sem, urls.get(i)));
-        i = i + 1;
+    let futures : Future<i32>[8];
+    for (i of 0..8) {
+        futures[i] = spawn boundedFetch(sem, urls[i]);
     }
 
     let total : i32 = 0;
-    let j : i32 = 0;
-    while (j < futures.size()) {
-        total = total + (await futures.get(j));
-        j = j + 1;
+    for (j of 0..8) {
+        total = total + (await futures[j]);
     }
     return total;
 }
@@ -199,13 +202,14 @@ The `defer sem.release()` guarantees the permit is returned even if
 ```axle
 use std::concurrent::BoundedChannel;
 
-fn producer(ch : Shared<BoundedChannel>) : void throws InterruptedException {
+fn producer(ch : BoundedChannel) : i32 throws InterruptedException {
     for (i of 0..10) {
         ch.send(i);
     }
+    return 0;
 }
 
-fn consumer(ch : Shared<BoundedChannel>) : i32 throws InterruptedException {
+fn consumer(ch : BoundedChannel) : i32 throws InterruptedException {
     let sum : i32 = 0;
     for (i of 0..10) {
         sum = sum + ch.receive();
@@ -213,15 +217,10 @@ fn consumer(ch : Shared<BoundedChannel>) : i32 throws InterruptedException {
     return sum;
 }
 
-fn runProducer(ch : Shared<BoundedChannel>) : i32 throws InterruptedException {
-    producer(ch);
-    return 0;
-}
-
 fn main() : i32 throws InterruptedException {
-    let ch : Shared<BoundedChannel> = new shared BoundedChannel(4);
+    let ch : BoundedChannel = new BoundedChannel(4);
 
-    let fp : Future<i32> = spawn runProducer(ch);
+    let fp : Future<i32> = spawn producer(ch);
     let fc : Future<i32> = spawn consumer(ch);
 
     await fp;
@@ -241,7 +240,7 @@ counter hits zero, then proceed forever after :
 ```axle
 use std::concurrent::CountDownLatch;
 
-fn latchedWork(latch : Shared<CountDownLatch>) : i32 {
+fn latchedWork(latch : CountDownLatch) : i32 {
     doSomeWork();
     latch.countDown();
     return 0;
@@ -249,7 +248,7 @@ fn latchedWork(latch : Shared<CountDownLatch>) : i32 {
 
 fn main() : i32 throws InterruptedException {
     let workers : i32 = 3;
-    let latch : Shared<CountDownLatch> = new shared CountDownLatch(workers);
+    let latch : CountDownLatch = new CountDownLatch(workers);
 
     let i : i32 = 0;
     while (i < workers) {
@@ -297,20 +296,18 @@ different thread, so it blocks on `synchronized (state)` while the
 awaiter is already holding the lock. Solution : release before
 `await`, or restructure so the worker doesn't need the same lock.
 
-### 3. Using a plain `T` across threads
+### 3. Awaiting the same future twice
 
 ```axle
-class State { value : i32, /* … */ }
-
-fn main() : i32 {
-    let s : State = new State();                    // heap, not shared
-    spawn worker(s);                                // can dangle !
-}
+let f : Future<i32> = spawn work();
+let a : i32 = await f;
+let b : i32 = await f;                          // E0510: Future already awaited
 ```
 
-The compiler will warn / error on heap-typed handoffs into `spawn`.
-Wrap in `new shared State(…)` to get refcounted lifetime that
-survives the spawn.
+A `Future<T>` is single-use : the first `await` consumes the handle
+and joins the worker. The compiler rejects a second `await` of the
+same binding (E0510) — even when the two `await`s sit in different
+branches of an `if` / `else`.
 
 ## See also
 

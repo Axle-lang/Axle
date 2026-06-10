@@ -186,7 +186,7 @@ fn should_use_huge_allocator(total_bytes: u64) -> bool {
 /// LLVM-O2 const-folds it but at -O0 the constant-expression survives
 /// in the binary. When both `count_v` and `sizeof(elem_ty)` are
 /// already constants (the common case — `i32[1024]`,
-/// `boolean[2500]`, …), compute the byte count on the Rust side and
+/// `bool[2500]`, …), compute the byte count on the Rust side and
 /// call `malloc(i32 N)` directly. Falls back to inkwell's helper for
 /// dynamic counts.
 pub(super) fn malloc_array_buffer<'ctx, 'hir>(

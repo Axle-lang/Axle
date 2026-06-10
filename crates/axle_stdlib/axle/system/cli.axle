@@ -19,7 +19,7 @@
  * use `argParseOption`).
  * @param name   flag name, written without the leading dashes
  */
-native fn argParseFlag(name : string) : boolean;
+native fn argParseFlag(name : string) : bool;
 
 // ─── Options (value-bearing) ───────────────────────────────────
 
@@ -37,7 +37,7 @@ native fn argParseOption(name : string) : string;
  * of `""` from an absent option.
  * @param name   option name, written without the leading dashes
  */
-native fn argHasOption(name : string) : boolean;
+native fn argHasOption(name : string) : bool;
 
 // ─── Positionals ───────────────────────────────────────────────
 

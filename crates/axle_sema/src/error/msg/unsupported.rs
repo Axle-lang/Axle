@@ -38,14 +38,6 @@ impl SemanticError {
     );
 
     def_error!(
-        unset_not_implemented() = E0704,
-        "`unset(x)` is not yet implemented",
-        hint = "Let the binding go out of scope at the end of its block; \
-                explicit eager-unset semantics are pinned but not yet \
-                lowered."
-    );
-
-    def_error!(
         nested_type_not_implemented(kind: &str) = E0705,
         "nested {kind} declaration inside a function body is not yet implemented",
         hint = "Move the type to module scope. Only nested `fn` is \

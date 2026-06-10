@@ -3,7 +3,7 @@
 // the thunk loads each back with the right LLVM type, and the sum
 // of the booleans times the scale produces the exit code.
 
-fn score(base: i64, double: boolean) : i32 {
+fn score(base: i64, double: bool) : i32 {
     if (double) {
         return (base * 2) as i32;
     }

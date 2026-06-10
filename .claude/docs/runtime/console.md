@@ -7,7 +7,7 @@
 
 `class Console` — fully static utility class: no fields, no constructor, no receiver synthesised at the call site. Every method is a `static fn`. `Console.println(x)` is dispatched as a static call, not desugared to `(new Console()).println(x)`.
 
-`print` / `println` are overloaded on the argument type rather than spelled out as per-type methods. The string overloads are `static fn` bodies in `console.axle` that lower to libc (`fputs` / `puts`). Every non-string printable type (`i32`, `i64`, `f64`, `boolean`, and mixed-argument calls) routes through the codegen typed-variadic builtin (`axle_codegen::hir_codegen::builtins::print`) onto the matching `axle_printf_*` runtime helper; sema's overload resolution prefers the exact string `static fn` when the argument is a `string`.
+`print` / `println` are overloaded on the argument type rather than spelled out as per-type methods. The string overloads are `static fn` bodies in `console.axle` that lower to libc (`fputs` / `puts`). Every non-string printable type (`i32`, `i64`, `f64`, `bool`, and mixed-argument calls) routes through the codegen typed-variadic builtin (`axle_codegen::hir_codegen::builtins::print`) onto the matching `axle_printf_*` runtime helper; sema's overload resolution prefers the exact string `static fn` when the argument is a `string`.
 
 ## Surface
 

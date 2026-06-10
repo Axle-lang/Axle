@@ -40,7 +40,7 @@ fn canonical_root(a : i32) : i32 {
 fn main() : void {
     // Encode (root, scaled_exp) as root * 800 + b * k.
     // root <= 100, b <= 100, k <= 7, so key < 100 * 800 + 700 = 80700.
-    let seen : boolean[81000] = boolean[81000];
+    let seen : bool[81000] = bool[81000];
     let count : i32 = 0;
     for (a of 2..101) {
         let root : i32 = canonical_root(a);

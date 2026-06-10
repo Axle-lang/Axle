@@ -115,21 +115,6 @@ pub struct HirForOfStmt {
     pub unroll_directive: LoopUnrollDirective,
 }
 
-/// `for i in iterable { body }` payload.
-#[derive(Debug, Clone)]
-pub struct HirForInStmt {
-    pub pattern: HirForPattern,
-    pub iterable: HirExpr,
-    pub body: HirBlock,
-    pub vectorize_hint: Option<axle_common::VectorizeHint>,
-    /// See [`HirForOfStmt::has_outer_continue`]. Same semantics.
-    pub has_outer_continue: bool,
-    /// See [`HirWhileStmt::arena_per_iteration`].
-    pub arena_per_iteration: bool,
-    /// See [`HirWhileStmt::unroll_directive`].
-    pub unroll_directive: LoopUnrollDirective,
-}
-
 /// `try { try_block } catch e : T { body } … finally { body }` payload.
 #[derive(Debug, Clone)]
 pub struct HirTryCatchStmt {

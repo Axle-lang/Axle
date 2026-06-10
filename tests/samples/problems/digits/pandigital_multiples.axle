@@ -23,7 +23,7 @@ fn pow10(n : i32) : i64 {
 }
 
 // True iff the i64 `x` uses each of the digits 1..9 exactly once.
-fn is_pandigital9(x : i64) : boolean {
+fn is_pandigital9(x : i64) : bool {
     let seen : i32[10] = i32[10];
     let count : i32 = 0;
     let y : i64 = x;

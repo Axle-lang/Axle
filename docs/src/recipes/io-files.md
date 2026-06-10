@@ -7,7 +7,8 @@ cover most needs :
   operations.
 - **`BufferedReader`** / **`BufferedWriter`** — line-by-line and
   chunked I/O, wrap a stream.
-- **`Scanner`** — typed token reads (`nextI32`, `nextF64`, …).
+- **`Scanner`** — typed line reads from standard input (`nextI32`,
+  `nextF64`, …).
 
 Every I/O class implements `Closeable` — pair every open with a
 `defer close()`.
@@ -76,28 +77,27 @@ use std::io::FileInputStream;
 
 fn countLines(path : string) : i32 throws IOException {
     let input : FileInputStream = new FileInputStream(path);
-    defer input.close();
-
     let reader : BufferedReader = new BufferedReader(input);
     defer reader.close();
 
     let count : i32 = 0;
-    // readLine() throws EOFException at EOF — treat as the stop signal.
-    try {
-        while (true) {
-            let line : string = reader.readLine();
-            count = count + 1;
-        }
-    } catch e : IOException {
-        // EOFException is a subclass — normal termination.
+    // readLine() returns "" at end of stream.
+    let line : string = reader.readLine();
+    while (!line.isEmpty()) {
+        count = count + 1;
+        line = reader.readLine();
     }
     return count;
 }
 ```
 
-`BufferedReader` wraps a `FileInputStream` ; both need closing.
-Defers run in LIFO order so `reader.close()` fires before
-`input.close()`, which is the correct order.
+`BufferedReader` takes ownership of the `FileInputStream` handle —
+closing the reader closes the file, and the source stream becomes
+inert, so one `defer reader.close()` covers both. `readLine()`
+strips the trailing newline and returns `""` at end of stream ; a
+blank line in the middle of a file also reads as `""`, so count
+files containing blank lines another way (e.g. `readAll` plus a
+newline scan).
 
 ## Line-by-line write
 
@@ -110,10 +110,8 @@ fn writeLines(
   path : string, lines : ArrayList<string>
 ) : void throws IOException, IndexOutOfBoundsException {
     let output : FileOutputStream = new FileOutputStream(path, false);
-    defer output.close();
-
     let writer : BufferedWriter = new BufferedWriter(output);
-    defer writer.close();                       // close flushes too
+    defer writer.close();                       // close flushes too — and closes the stolen stream
 
     let i : i32 = 0;
     while (i < lines.size()) {
@@ -123,7 +121,7 @@ fn writeLines(
 }
 ```
 
-The `append : boolean` parameter on `FileOutputStream` :
+The `append : bool` parameter on `FileOutputStream` :
 - `false` truncates the file before writing.
 - `true` opens for append (writes go after existing content).
 
@@ -131,31 +129,31 @@ The `append : boolean` parameter on `FileOutputStream` :
 only needed if you want to commit bytes before close (e.g. before
 a long pause).
 
-## Typed token reads — `Scanner`
+## Typed reads from stdin — `Scanner`
+
+`Scanner` reads **standard input** line by line and parses each
+line as a typed value :
 
 ```axle
 use std::io::Scanner;
-use std::io::FileInputStream;
 
-fn sumIntegers(path : string) : i64 throws IOException, ParseException {
-    let input : FileInputStream = new FileInputStream(path);
-    defer input.close();
-
-    let scanner : Scanner = new Scanner(input);
+fn sumIntegers() : i64 throws IOException, ParseException {
+    let scanner : Scanner = new Scanner();
     defer scanner.close();
 
     let sum : i64 = 0;
     while (scanner.hasNextLine()) {
-        let line : string = scanner.nextLine();
-        // … parse line, e.g. nextI32 / nextI64 …
+        sum = sum + scanner.nextI64();
     }
     return sum;
 }
 ```
 
 `Scanner` exposes `nextLine` / `nextI32` / `nextI64` / `nextF64` —
-each consumes tokens (whitespace-separated) and throws
-`ParseException` if the token doesn't match the requested type.
+each reads one line and throws `ParseException` when the line
+doesn't represent the requested type. For typed reads from a
+**file**, read lines with `BufferedReader` and parse them with
+`std::text` (`text::parseI32`, …).
 
 ## Append-only logging
 
@@ -209,16 +207,18 @@ For tests or buffer manipulation without touching disk :
 use std::io::ByteArrayInputStream;
 use std::io::ByteArrayOutputStream;
 
-fn processInMemory(payload : string) : string throws IOException {
+fn copyThroughMemory(payload : string) : string throws IOException {
     let input : ByteArrayInputStream = new ByteArrayInputStream(payload);
     defer input.close();
 
-    let buffered : BufferedReader = new BufferedReader(/* wrap with FileInputStream-shaped … */);
-    // … process …
-
     let output : ByteArrayOutputStream = new ByteArrayOutputStream();
     defer output.close();
-    // … write …
+
+    let b : i32 = input.read();              // next byte, or -1 at end
+    while (b >= 0) {
+        output.write(b);
+        b = input.read();
+    }
     return output.toString();
 }
 ```
@@ -264,20 +264,54 @@ fn copy(src : string, dst : string) : void throws IOException {
 Fine for small files. Large files should use the chunked variant
 above to avoid pulling the whole content into RAM.
 
+## Paths — `Path`
+
+`std::io::path` (alias `std::path`) ships a `Path` class for
+lexical path manipulation and direct file operations :
+
+```axle
+use std::path::Path;
+
+fn main() : i32 throws IOException {
+    let p : Path = Path.from("/tmp/notes/todo.txt");
+
+    let dir : Path = p.parent();              // /tmp/notes
+    dir.mkdirs();                             // create, parents included
+
+    p.writeText("first line\n");
+    p.appendText("second line\n");
+    let text : string = p.readText();
+
+    if (!p.exists() || !p.isFile())        { return 1; }
+    if (!p.extension().equals(".txt"))     { return 2; }
+    if (!p.fileName().equals("todo.txt"))  { return 3; }
+
+    p.delete();
+    return 0;
+}
+```
+
+| Group | Methods |
+|---|---|
+| Build | `Path.from(s)`, `Path.cwd()`, `Path.exe()` |
+| Lexical | `parent()`, `join(part)`, `fileName()`, `extension()`, `stripExtension()`, `normalize()`, `isAbsolute()`, `toString()` |
+| Query | `exists()`, `isFile()`, `isDirectory()`, `size()`, `lastModified()` |
+| Content | `readText()`, `writeText(s)`, `appendText(s)` |
+| FS ops | `mkdir()`, `mkdirs()`, `delete()`, `rename(to)`, `copy(to)` |
+
+Lexical operations accept both `/` and `\` separators and emit `/`.
+
 ## Patterns
 
 ### Atomic write through a temp file
 
 ```axle
+use std::path::Path;
+
 fn writeAtomic(path : string, content : string) : void throws IOException {
-    let tmp : string = path + ".tmp";
-
-    let f : File = new File(tmp);
-    defer f.close();
-    f.writeAll(content);
-
-    // Rename the temp over the target — see std/io::path for the API.
-    // For now, this is a placeholder ; real code would call rename().
+    let tmp : Path = Path.from(path + ".tmp");
+    tmp.writeText(content);
+    tmp.rename(path);                           // rename over the target
 }
 ```
 
@@ -348,9 +382,9 @@ named result :
 
 ```axle
 class LoadResult {
-    ok      : boolean,
+    ok      : bool,
     content : string,
-    constructor(ok : boolean, content : string) {
+    constructor(ok : bool, content : string) {
         this.ok = ok;
         this.content = content;
     }
@@ -372,6 +406,7 @@ For files larger than RAM, switch to chunked / line-by-line reads.
 ## See also
 
 - [`std/io` reference](../stdlib/reference/io.md) — full API
+- [`std/io/path` reference](../stdlib/reference/io_path.md) — the `Path` class
 - [Error handling](../errors/error-handling.md) — `IOException` family
 - [Strings and text](./strings-text.md) — for parsing what you read
 - [Concept index](../language/concept-index.md) — every I/O concept cross-linked

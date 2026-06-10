@@ -9,8 +9,8 @@ A `@gpu` fn must satisfy strict rules. Each restriction emits a dedicated diagno
 - **Allocation** (`malloc<T>`, `new`, `arena_alloc`)
 - **String operations** (kernels operate on numeric / POD)
 - **Virtual method calls**
-- **`throws`, `try`, `panic!`**
-- **FFI** (`extern "C"`)
+- **`throws`, `try`, `panic`**
+- **FFI** (`native fn`)
 - **`defer`**
 - **Capturing refs to host globals**
 - **Recursion** (or bounded only)

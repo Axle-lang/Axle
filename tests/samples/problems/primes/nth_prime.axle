@@ -1,7 +1,7 @@
 // Project Euler Problem 7
 // 10001st prime number.
 
-fn is_prime(n : i32) : boolean {
+fn is_prime(n : i32) : bool {
     if (n < 2) {
         return false;
     }

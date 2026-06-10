@@ -11,7 +11,7 @@
  * `get(K) -> V throws NoSuchElementException` instead of a
  * `V | null` because Axle's V slot is non-nullable. Use
  * `containsKey` first when absence is expected. `remove` returns
- * `boolean` rather than the prior value for the same reason.
+ * `bool` rather than the prior value for the same reason.
  *
  * `K = f64` is unsupported: NaN-keys and float-precision-as-equality
  * are common footguns. Use i64 or string instead.
@@ -30,8 +30,9 @@
  *   0xFE        tombstone (removed; probing must walk over it)
  *
  * Hashing dispatches statically per K via the `hash_key` compiler
- * builtin — i32/i64/User<class> inline a SplitMix64 with a
- * process-random seed (HashDoS-safe); string routes to ahash.
+ * builtin — i32/i64/User<class> inline a double-keyed SplitMix64;
+ * string routes to a keyed mix (`hashStringSeeded`). Both pull the
+ * 128-bit OS-CSPRNG `@axle_hash_seed_lo/_hi` key (HashDoS-safe).
  * Load factor target 7/8 (hashbrown convention) ; `len +
  * tombstones` counts toward the trigger so a churning workload
  * doesn't degrade to O(n) probe chains. Rehash doubles the
@@ -88,7 +89,7 @@ class HashMap<K, V> {
     }
 
     /** True when no live entries are stored. */
-    fn isEmpty() : boolean {
+    fn isEmpty() : bool {
         return this.len == 0;
     }
 
@@ -300,7 +301,7 @@ class HashMap<K, V> {
      *
      * @param key  key whose presence is tested; matched by `==`
      */
-    fn containsKey(key : K) : boolean {
+    fn containsKey(key : K) : bool {
         // GROUP_WIDTH = 16; H2_MASK = 0x7F; CTRL_EMPTY = 0x80.
         let groupWidth : i64 = 16;
         let h2Mask : i64 = 0x7F;
@@ -448,7 +449,7 @@ class HashMap<K, V> {
      *
      * @param key  key to delete; matched by `==`, no-op when absent
      */
-    fn remove(key : K) : boolean {
+    fn remove(key : K) : bool {
         // GROUP_WIDTH = 16; META_MIRROR = 16; H2_MASK = 0x7F.
         let groupWidth : i64 = 16;
         let metaMirror : i64 = 16;

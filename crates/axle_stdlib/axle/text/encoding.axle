@@ -27,7 +27,7 @@ use std::lang::ParseException;
  * @param symbol   6-bit symbol value, `0`..`63`
  * @param urlSafe  use the `-_` URL-safe alphabet instead of `+/`
  */
-fn __b64Char(symbol : i32, urlSafe : boolean) : i32 {
+fn __b64Char(symbol : i32, urlSafe : bool) : i32 {
     const UPPER_A    : i32 = 65;   // 'A'  (standard alphabet, symbols 0..25)
     const LOWER_A    : i32 = 97;   // 'a'  (standard alphabet, symbols 26..51)
     const ZERO_DIGIT : i32 = 48;   // '0'  (standard alphabet, symbols 52..61)
@@ -56,7 +56,7 @@ fn __b64Char(symbol : i32, urlSafe : boolean) : i32 {
  * @param ch       candidate alphabet byte (ASCII code point)
  * @param urlSafe  decode against the `-_` URL-safe alphabet instead of `+/`
  */
-fn __b64Symbol(ch : i32, urlSafe : boolean) : i32 {
+fn __b64Symbol(ch : i32, urlSafe : bool) : i32 {
     const UPPER_A    : i32 = 65;   // 'A'
     const UPPER_Z    : i32 = 90;   // 'Z'
     const LOWER_A    : i32 = 97;   // 'a'
@@ -152,7 +152,7 @@ fn hexDecode(s : string) : string throws ParseException {
  * @param s        text whose raw UTF-8 bytes are encoded
  * @param urlSafe  use the `-_` alphabet and omit `=` padding
  */
-fn __b64Encode(s : string, urlSafe : boolean) : string {
+fn __b64Encode(s : string, urlSafe : bool) : string {
     const PADDING_CHAR : i32 = 61;   // '='
 
     let srcLen : i64 = strByteLen(s);
@@ -218,7 +218,7 @@ fn __b64Encode(s : string, urlSafe : boolean) : string {
  * @param s        base64 text to decode
  * @param urlSafe  decode against the `-_` URL-safe alphabet instead of `+/`
  */
-fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
+fn __b64Decode(s : string, urlSafe : bool) : string throws ParseException {
     const PADDING_CHAR : i32 = 61;   // '='
 
     let srcLen : i64 = strByteLen(s);
@@ -233,7 +233,7 @@ fn __b64Decode(s : string, urlSafe : boolean) : string throws ParseException {
     let symbolCount : i64 = 0;
     for (pos of (0 as i64)..srcLen) {
         let ch : i32 = s.byteAt(pos) & 0xFF;
-        let skip : boolean = isWhitespace(ch) || ch == PADDING_CHAR;
+        let skip : bool = isWhitespace(ch) || ch == PADDING_CHAR;
         if (!skip) {
             let symbol : i32 = __b64Symbol(ch, urlSafe);
             if (symbol < 0) {

@@ -24,7 +24,7 @@ fn main() : i32 {
     let d : i32 = 16 / 4 / 2;
     if (d != 2) { exit(104); }
 
-    let e : boolean = 1 + 2 == 3;
+    let e : bool = 1 + 2 == 3;
     if (!e) { exit(105); }
 
     let f : i32 = (5 > 3) ? 7 : 9;

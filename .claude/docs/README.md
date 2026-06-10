@@ -7,7 +7,7 @@ Internal compiler specs. Not an index of the whole project — per-crate
 
 1. **`overview/philosophy.md`** — language philosophy (no-GC, no-borrow-checker, Kotlin-like readability)
 2. **`overview/pipeline.md`** — how AST → HIR → LLVM fits together
-3. **`overview/crate-layout.md`** — the 15 crates and the L1-L4 layering rules
+3. **`overview/crate-layout.md`** — the 16 crates and the L1-L4 layering rules
 
 ## Areas
 
@@ -21,6 +21,8 @@ Internal compiler specs. Not an index of the whole project — per-crate
 | [`simd/`](simd/) | SIMD types + auto-vectorize (PARTIAL) |
 | [`gpu/`](gpu/) | GPU compute (SPEC ONLY) |
 | [`errors/`](errors/) | Error code catalogue + style guide |
+| [`runtime/`](runtime/) | libaxle_runtime contract (console, lang, …) |
+| [`stdlib/`](stdlib/) | Per-module stdlib specs (collections, io, net, …) |
 | [`language.md`](language.md) | User-facing language spec |
 
 ## Status convention
@@ -31,13 +33,15 @@ Files without a marker describe production code.
 
 ## Per-crate docs
 
-The workspace has 15 crates (a 16th, `axle_fuzz`, is a nightly-only
-`cargo-fuzz` target kept outside the workspace). The two pure-L1 type
-crates (`axle_common`, `axle_diagnostics`) ship no README — their surface
-is documented inline through `cargo doc`. Every other crate has one :
+The workspace has 16 crates (a 17th, `axle_fuzz`, is a nightly-only
+`cargo-fuzz` target kept outside the workspace). `axle_project` ships
+no README — its surface is documented through its `lib.rs` module doc.
+Every other crate has one :
 
 | Crate | README |
 |---|---|
+| `axle_common` | `crates/axle_common/README.md` |
+| `axle_diagnostics` | `crates/axle_diagnostics/README.md` |
 | `axle_lexer` | `crates/axle_lexer/README.md` |
 | `axle_parser` | `crates/axle_parser/README.md` |
 | `axle_ast` | `crates/axle_ast/README.md` |
@@ -51,3 +55,4 @@ is documented inline through `cargo doc`. Every other crate has one :
 | `axle_bench` | `crates/axle_bench/README.md` |
 | `axle_doc` | `crates/axle_doc/README.md` |
 | `axle_stdlib_macros` | `crates/axle_stdlib_macros/README.md` |
+| `axle_fuzz` | `crates/axle_fuzz/README.md` |

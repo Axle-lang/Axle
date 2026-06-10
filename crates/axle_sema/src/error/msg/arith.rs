@@ -27,8 +27,16 @@ impl SemanticError {
     );
 
     def_error!(
+        logical_compound_target_impure() = E0001,
+        "the target of `&&=` / `||=` / `??=` must be a plain variable or field chain",
+        hint = "An index or call in the target would be evaluated twice \
+                (once for the read, once for the write). Store the receiver \
+                in a local first, then assign through the local."
+    );
+
+    def_error!(
         logic_non_bool(side: &str, found: &str) = E0001,
-        "Logical operator expects a boolean on the {side}, got {found}"
+        "Logical operator expects a bool on the {side}, got {found}"
     );
 
     def_error!(

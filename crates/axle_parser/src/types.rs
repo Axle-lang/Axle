@@ -97,11 +97,6 @@ impl Parser {
                 self.advance();
                 Ok(AxleType::Void)
             }
-            Token::Auto => {
-                self.advance();
-                // Type inference: use Inferred to indicate type should be inferred from initializer
-                Ok(AxleType::Inferred)
-            }
             Token::Ptr => {
                 // `ptr` (opaque) or `ptr<T>` (typed). The element
                 // type only constrains Axle-side type checking;

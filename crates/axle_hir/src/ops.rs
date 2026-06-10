@@ -55,7 +55,7 @@ pub enum BitOp {
 pub enum UnaryOp {
     /// `-x` — arithmetic negation.
     Neg,
-    /// `!x` — logical not (boolean operand).
+    /// `!x` — logical not (bool operand).
     LogicalNot,
     /// `~x` — bitwise complement (integer operand).
     BitNot,

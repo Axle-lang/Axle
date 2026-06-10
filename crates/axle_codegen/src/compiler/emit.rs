@@ -1,0 +1,162 @@
+//! The [`Compiler`] entry points: HIR → IR text / binary / bitcode /
+//! assembly / object. Each lowers through the shared
+//! `prepare_user_module` pipeline (except the bitcode path, which
+//! produces the blobs user compiles later link against) and emits via
+//! `crate::binary`.
+
+use super::Compiler;
+use crate::binary::{module_to_binary_with_cpu, TargetCpu};
+use crate::error::llvm_err_vec as codegen_err_vec;
+use crate::error::CodegenError;
+use axle_common::{timed, Profiler};
+use inkwell::context::Context;
+use inkwell::targets::FileType;
+use std::path::Path;
+
+impl Compiler {
+    /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text.
+    /// Folds in every `extra_bitcodes` blob BEFORE optimisation so the
+    /// IR matches what `compile_hir_to_binary` actually feeds the
+    /// backend.
+    pub fn compile_hir_to_ir_str(
+        &self,
+        hir: &axle_hir::HirProgram,
+    ) -> Result<String, Vec<CodegenError>> {
+        let context = Context::create();
+        let module = self.prepare_user_module(hir, &context)?;
+        self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
+        Ok(module.print_to_string().to_string())
+    }
+
+    /// Compile a [`HirProgram`](axle_hir::HirProgram) directly to a
+    /// native binary.
+    ///
+    /// At `-O ≥ 1` the host-tuned target machine is built once and
+    /// shared between the pipeline and the object emit so the
+    /// expensive `create_target_machine` (~5-15 ms with host CPU +
+    /// features) runs once per compile, not twice.
+    /// `prof` records the three codegen sub-phases (HIR→IR build, LLVM
+    /// optimisation, object emit + link) under `axle build --verbose`;
+    /// pass `None` on every non-verbose path for zero overhead.
+    pub fn compile_hir_to_binary(
+        &self,
+        hir: &axle_hir::HirProgram,
+        output: &Path,
+        prof: Option<&Profiler>,
+    ) -> Result<(), Vec<CodegenError>> {
+        let target = self.effective_target();
+        // Surface a typed `RuntimeLibNotFound` before burning a full
+        // codegen pass that would only blow up at lld anyway.
+        crate::binary::verify_runtime_libs_available(&target).map_err(|e| vec![e])?;
+
+        let context = Context::create();
+        let module = timed(prof, "ir-build", 1, || {
+            self.prepare_user_module(hir, &context)
+        })?;
+        let machine = self.pass_target_machine()?;
+        timed(prof, "llvm-opt", 1, || {
+            self.run_passes(&module, machine.as_ref())
+        })?;
+        let link = self.link_config();
+        let result = timed(prof, "emit+link", 1, || match machine {
+            Some(m) => {
+                crate::binary::module_to_binary_with_machine(&module, &target, &m, output, &link)
+            }
+            None => module_to_binary_with_cpu(
+                &context,
+                &module,
+                &target,
+                TargetCpu::Generic,
+                self.opt_level.to_inkwell(),
+                output,
+                &link,
+            ),
+        });
+        result.map_err(|e| codegen_err_vec(crate::error::msg::failed_to_emit_binary(e)))
+    }
+
+    /// Compile a [`HirProgram`](axle_hir::HirProgram) straight to LLVM
+    /// bitcode. Entry point for the stdlib build pipeline — skips the
+    /// bitcode link + the layout pin (this very call produces the
+    /// blobs that user compiles later link against).
+    pub fn compile_hir_to_bitcode(
+        &self,
+        hir: &axle_hir::HirProgram,
+    ) -> Result<Vec<u8>, Vec<CodegenError>> {
+        let context = Context::create();
+        let module = self.compile_module(hir, &context)?;
+        self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
+        Ok(module.write_bitcode_to_memory().as_slice().to_vec())
+    }
+
+    /// Compile HIR to bitcode and write to `output`.
+    pub fn compile_hir_to_bitcode_file(
+        &self,
+        hir: &axle_hir::HirProgram,
+        output: &Path,
+    ) -> Result<(), Vec<CodegenError>> {
+        let bytes = self.compile_hir_to_bitcode(hir)?;
+        ensure_parent_dir(output)?;
+        std::fs::write(output, &bytes).map_err(|e| {
+            codegen_err_vec(crate::error::msg::failed_to_write_file(output.display(), e))
+        })
+    }
+
+    /// Compile HIR to a native assembly file (`.s`).
+    pub fn compile_hir_to_asm(
+        &self,
+        hir: &axle_hir::HirProgram,
+        output: &Path,
+    ) -> Result<(), Vec<CodegenError>> {
+        self.compile_hir_to_target_file(hir, output, FileType::Assembly)
+    }
+
+    /// Compile HIR to a native object file (`.o` / `.obj`) — no
+    /// linker. Useful for `--emit=object` and incremental-link flows.
+    pub fn compile_hir_to_object(
+        &self,
+        hir: &axle_hir::HirProgram,
+        output: &Path,
+    ) -> Result<(), Vec<CodegenError>> {
+        self.compile_hir_to_target_file(hir, output, FileType::Object)
+    }
+
+    fn compile_hir_to_target_file(
+        &self,
+        hir: &axle_hir::HirProgram,
+        output: &Path,
+        file_type: FileType,
+    ) -> Result<(), Vec<CodegenError>> {
+        let context = Context::create();
+        let module = self.prepare_user_module(hir, &context)?;
+        self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
+        ensure_parent_dir(output)?;
+        let cpu = if self.opt_level.enables_passes() {
+            TargetCpu::Native
+        } else {
+            TargetCpu::Generic
+        };
+        crate::binary::write_module_to_file(
+            &module,
+            output,
+            file_type,
+            cpu,
+            self.opt_level.to_inkwell(),
+        )
+        .map_err(|e| vec![e])
+    }
+}
+
+/// `mkdir -p` for an output path's parent — shared by every entry
+/// point that writes a file. No-op when the parent is `.` (current
+/// dir) or already exists.
+fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
+    let Some(parent) = output.parent() else {
+        return Ok(());
+    };
+    if parent.as_os_str().is_empty() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(parent)
+        .map_err(|e| codegen_err_vec(crate::error::msg::failed_to_create_dir(parent.display(), e)))
+}

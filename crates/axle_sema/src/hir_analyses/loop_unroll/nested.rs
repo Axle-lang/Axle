@@ -13,7 +13,6 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
         match &s.kind {
             HirStmtKind::ForLoop(_)
             | HirStmtKind::ForOf(_)
-            | HirStmtKind::ForIn(_)
             | HirStmtKind::While(_)
             | HirStmtKind::DoWhile(_) => true,
             HirStmtKind::If(i) => {
@@ -45,7 +44,6 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::SuperCall(_)
-            | HirStmtKind::Unset(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::NestedItem(_)

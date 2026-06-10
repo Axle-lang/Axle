@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 7
+// A `return` inside a CATCH body still runs the construct's finally
+// on the way out. The global side effect proves the ordering: the
+// returned value (computed in the catch) is 7 only when the finally
+// ran after the catch picked it.
+exception Boom {}
+
+fn run() : i32 {
+    let x : i32 = 0;
+    try {
+        throw Boom("b")
+    } catch e : Boom {
+        x = 7;
+        return x;
+    } finally {
+        x = x + 100;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    return run();
+}

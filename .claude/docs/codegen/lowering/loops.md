@@ -40,7 +40,7 @@ for small constant byte counts ; `RuntimeIntrinsic` falls back to
 
 ## Per-loop metadata
 
-`HirForOfStmt` / `HirForInStmt` carry a sema-stamped
+`HirForOfStmt` carries a sema-stamped
 `LoopUnrollDirective` (`@vectorize` / `@unroll` user annotation
 combined with the heuristic detectors `hir_analyses::loop_unroll` runs :
 small-trip + nested, non-affine indexed read, strided scatter). The

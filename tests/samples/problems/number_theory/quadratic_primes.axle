@@ -3,7 +3,7 @@
 // the most primes for consecutive n starting at 0. Print the product
 // a*b of the best coefficients.
 
-fn is_prime(n : i32) : boolean {
+fn is_prime(n : i32) : bool {
     if (n < 2) {
         return false;
     }

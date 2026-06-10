@@ -30,7 +30,7 @@ impl SemanticError {
 
     def_error!(
         non_bool_condition(context: &str, found: &str) = E0001,
-        "{context} condition must be boolean, got {found}"
+        "{context} condition must be bool, got {found}"
     );
 
     /// Statement appears after an unconditional terminator on the
@@ -71,7 +71,7 @@ impl SemanticError {
         match_guard_not_bool(found: &str) = E0001,
         "match-arm guard must evaluate to `bool`, got `{found}`",
         hint = "Wrap the guard in an explicit comparison (`x > 0` etc.) \
-                so it produces a boolean."
+                so it produces a bool."
     );
 
     def_error!(

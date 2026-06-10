@@ -154,6 +154,18 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // bound by `axle_libc_stdin` in `axle/io/io.axle` for the
         // pure-Axle `Scanner`. Defined in `axle_runtime::ffi`.
         "axle_libc_stdin",
+        // Filesystem shims behind the pure-Axle `Path`
+        // (`std/io/path`). Bound once by `@link_name` in
+        // `axle/ffi/runtime.axle`; defined in
+        // `axle_runtime::fs_shims` and resolved against
+        // `libaxle_runtime.a` at user-program link time.
+        "axle_rt_path_kind",
+        "axle_rt_path_mtime_ms",
+        "axle_rt_mkdir",
+        "axle_rt_mkdirs",
+        "axle_rt_remove_recursive",
+        "axle_rt_getcwd",
+        "axle_rt_exe_path",
     ];
     // libm symbols introduced by the `@link_name("...")` bindings in
     // `axle/ffi/libm.axle` (consumed by `axle/numeric/math.axle`

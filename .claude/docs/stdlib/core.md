@@ -6,9 +6,9 @@ All take a single codepoint as `i32`. Non-ASCII (≥ 128) → false.
 
 | fn | sig |
 |---|---|
-| `isAscii` / `isAlpha` / `isDigit` / `isAlphanumeric` | `(i32) : boolean` |
-| `isWhitespace` / `isUpper` / `isLower` | `(i32) : boolean` |
-| `isPunctuation` / `isControl` / `isHexDigit` / `isPrintable` | `(i32) : boolean` |
+| `isAscii` / `isAlpha` / `isDigit` / `isAlphanumeric` | `(i32) : bool` |
+| `isWhitespace` / `isUpper` / `isLower` | `(i32) : bool` |
+| `isPunctuation` / `isControl` / `isHexDigit` / `isPrintable` | `(i32) : bool` |
 | `toUpperAscii` / `toLowerAscii` | `(i32) : i32` |
 
 ## `std/core/bits`
@@ -20,20 +20,42 @@ All take a single codepoint as `i32`. Non-ASCII (≥ 128) → false.
 | `byteSwap64` / `bitReverse64` | `(i64) : i64` |
 | `rotateLeft32` / `rotateRight32` | `(x : i32, n : i32) : i32` |
 | `rotateLeft64` / `rotateRight64` | `(x : i64, n : i32) : i64` |
-| `isPowerOfTwo32` / `nextPowerOfTwo32` | `(i32) : boolean` / `(i32) : i32` |
-| `isPowerOfTwo64` / `nextPowerOfTwo64` | `(i64) : boolean` / `(i64) : i64` |
+| `isPowerOfTwo32` / `nextPowerOfTwo32` | `(i32) : bool` / `(i32) : i32` |
+| `isPowerOfTwo64` / `nextPowerOfTwo64` | `(i64) : bool` / `(i64) : i64` |
+
+## `std/core/bytes`
+
+Shared byte-level primitives for the pure-Axle stdlib — the low-level
+toolbox the hand-rolled scanners / encoders / parsers (`version`, `url`,
+`escape`, `csv`, `json`, `encoding`, …) reuse instead of rewriting the
+same loop. Buffers are `libc_malloc` allocations addressed as an `i64`;
+a `string`'s bytes are read with the `byteAt` builtin. Single-character
+classification and case / hex-digit conversion live in `std/core/ascii`.
+
+| fn | sig | role |
+|---|---|---|
+| `putByte(buffer, offset, value)` | `(i64, i64, i32) : void` | scratch-buffer write |
+| `getByte(buffer, offset)` | `(i64, i64) : i32` | scratch-buffer read |
+| `putStr(buffer, offset, lit)` | `(i64, i64, string) : i64` | copy a literal's bytes; returns the next offset |
+| `findByte(s, start, end, target)` | `(string, i64, i64, i32) : i64` | first index of `target` in `[start, end)`, −1 if absent |
+| `rfindByte(s, start, end, target)` | `(string, i64, i64, i32) : i64` | last index, −1 if absent |
+| `findFirstOf3(s, start, end, a, b, c)` | `(string, i64, i64, i32, i32, i32) : i64` | first index of any of three bytes |
+| `bytesMatchAt(s, sub, subl, at)` | `(string, string, i64, i64) : bool` | substring byte-match at a position |
+| `byteRangeCompare(a, aStart, aEnd, b, bStart, bEnd)` | `(…) : i32` | lexicographic compare of two byte ranges |
+| `putUtf8(buffer, offset, codepoint)` | `(i64, i64, i32) : i64` | UTF-8 encode a scalar; returns the next offset |
+| `utf8Valid(buffer, len)` | `(i64, i64) : bool` | strict UTF-8 validation |
 
 ## `std/core/checks`
 
 | fn | sig | throws |
 |---|---|---|
-| `requireTrue(condition, message)` | `(boolean, string) : void` | `IllegalArgumentException` |
-| `requireFalse(condition, message)` | `(boolean, string) : void` | `IllegalArgumentException` |
+| `requireTrue(condition, message)` | `(bool, string) : void` | `IllegalArgumentException` |
+| `requireFalse(condition, message)` | `(bool, string) : void` | `IllegalArgumentException` |
 | `requirePositive(value, message)` | `(i64, string) : void` | `IllegalArgumentException` |
 | `requireNonNegative(value, message)` | `(i64, string) : void` | `IllegalArgumentException` |
 | `requireInRange(value, min, max, message)` | `(i64, i64, i64, string) : void` | `IllegalArgumentException` |
 | `requireNonEmpty(s, message)` | `(string, string) : void` | `IllegalArgumentException` |
-| `checkState(condition, message)` | `(boolean, string) : void` | `IllegalStateException` |
+| `checkState(condition, message)` | `(bool, string) : void` | `IllegalStateException` |
 | `fail(message)` | `(string) : void` | `IllegalStateException` (never returns) |
 
 ## `std/core/util`
@@ -55,13 +77,13 @@ Method: `constructor(a: A, b: B)`.
 
 | Field | Type | Notes |
 |---|---|---|
-| `has` | `boolean` | |
+| `has` | `bool` | |
 | `value` | `T` | undefined when `has == false` |
 
 | Method | Signature |
 |---|---|
-| `constructor(present, v)` | `(boolean, T) : Optional<T>` |
-| `isPresent` / `isEmpty` | `() : boolean` |
+| `constructor(present, v)` | `(bool, T) : Optional<T>` |
+| `isPresent` / `isEmpty` | `() : bool` |
 | `orElse(fallback)` | `(T) : T` |
 
 > ❌ Missing: `map(fn)`, `filter(fn)`, `ifPresent(fn)` — gated on lambdas.

@@ -12,7 +12,7 @@
 //!   the loop-fixpoint refinement). The current set is
 //!   E0501/E0504/E0505/E0506/E0508 — see the variants below.
 //! - **E0702** — reserved (not yet assigned). The surrounding
-//!   E0700/E0701/E0703/E0704/E0705 codes cover language-feature
+//!   E0700/E0701/E0703/E0705 codes cover language-feature
 //!   "not yet implemented" diagnostics; E0702 is left open for a
 //!   future addition to that family.
 //!
@@ -112,9 +112,6 @@ pub enum ErrorCode {
     /// `try (resource) { body }` (try-with-resources) not yet
     /// implemented — the RAII-style resource cleanup is queued.
     E0703,
-    /// `unset(x)` statement not yet implemented — the runtime
-    /// semantics for forcing a binding out of scope aren't pinned.
-    E0704,
     /// Nested type declaration (`class` / `struct` / `interface`
     /// inside a function body) not yet implemented — only nested
     /// `fn` is lifted to a top-level item today.

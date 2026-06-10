@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// `==` / `!=` on strings compare CONTENT, not pointer identity: two
+// distinct heap strings with equal bytes must compare equal. Built
+// from separate concatenations so neither is interned to the other.
+fn main() : i32 {
+    let a : string = "value_" + I64.toString(42);
+    let b : string = "value_" + I64.toString(42);
+    let c : string = "value_" + I64.toString(43);
+
+    if (!(a == b)) { return 1; }   // content-equal → equal
+    if (a != b)    { return 2; }
+    if (a == c)    { return 3; }   // different content → not equal
+    if (!(a != c)) { return 4; }
+    return 0;
+}

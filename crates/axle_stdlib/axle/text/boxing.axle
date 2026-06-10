@@ -1,7 +1,7 @@
 /**
  * std/boxing — `I32` / `I64` / `F64` / `Bool` conversion facades.
  *
- * Text ⇄ value conversion for the primitive numeric / boolean types,
+ * Text ⇄ value conversion for the primitive numeric / bool types,
  * named after the Axle primitive each one serves, surfaced as
  * **static-utility classes**: every method is keyed to the class but
  * doesn't touch instance state.
@@ -10,7 +10,7 @@
  * and the float formatter are the runtime-backed primitives of
  * `std/text` (`parseI32` / `parseI64` / `parseF64` / `parseBool` /
  * `f64ToString`), reached here by cross-module `use`. The radix
- * formatters, radix parser, integer bounds, IEEE predicates, boolean
+ * formatters, radix parser, integer bounds, IEEE predicates, bool
  * rendering, and the `F64` special constants (materialised from their
  * exact IEEE bit patterns via `__f64FromBits`) are computed in Axle.
  */
@@ -138,7 +138,7 @@ fn __parseRadix(s : string, base : i32) : i64 throws ParseException {
     if (len == 0) { throw ParseException("empty string"); }
 
     let i : i64 = 0;
-    let neg : boolean = false;
+    let neg : bool = false;
     let first : i32 = s.byteAt(0) & BYTE_MASK;
     if (first == MINUS_CHAR) { neg = true; i = 1; }
     if (first == PLUS_CHAR) { i = 1; }
@@ -353,7 +353,7 @@ class F64 {
      *
      * @param v    `f64` to classify
      */
-    fn isNaN(v : f64) : boolean {
+    fn isNaN(v : f64) : bool {
         return v != v;
     }
 
@@ -362,7 +362,7 @@ class F64 {
      *
      * @param v    `f64` to classify
      */
-    fn isInfinite(v : f64) : boolean {
+    fn isInfinite(v : f64) : bool {
         if (v != v) { return false; }   // exclude NaN
         return (v - v) != 0.0;
     }
@@ -372,7 +372,7 @@ class F64 {
      *
      * @param v    `f64` to classify
      */
-    fn isFinite(v : f64) : boolean {
+    fn isFinite(v : f64) : bool {
         if (v != v) { return false; }   // NaN is not finite
         return (v - v) == 0.0;
     }
@@ -407,27 +407,27 @@ class F64 {
     }
 }
 
-// ─── Bool — boolean conversions ───────────────────────────────
+// ─── Bool — bool conversions ───────────────────────────────
 
 /**
- * Static-utility facade for `boolean`: text parsing and rendering.
+ * Static-utility facade for `bool`: text parsing and rendering.
  */
 class Bool {
     /**
      * Parse `"true"` / `"false"` (case-insensitive), trimming whitespace.
      *
-     * @param s    boolean text to parse
+     * @param s    bool text to parse
      */
-    fn parse(s : string) : boolean throws ParseException {
+    fn parse(s : string) : bool throws ParseException {
         return parseBool(s);
     }
 
     /**
      * `"true"` / `"false"` rendering of `v`.
      *
-     * @param v    boolean to render
+     * @param v    bool to render
      */
-    fn toString(v : boolean) : string {
+    fn toString(v : bool) : string {
         if (v) { return "true"; }
         return "false";
     }

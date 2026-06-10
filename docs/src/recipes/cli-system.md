@@ -225,13 +225,14 @@ let p : Process = new ProcessBuilder("longRunning").start();
 defer p.close();
 
 if (p.isAlive()) {
-    p.destroy();                                 // SIGTERM on Unix, TerminateProcess on Windows
+    p.destroy();                                 // forcible kill — SIGKILL on Unix
 }
 ```
 
-`destroy()` is synchronous on Windows ; on Unix it sends SIGTERM
-and returns — the child may take a moment to actually die. For
-"definitely dead", check `isAlive()` after a short sleep.
+`destroy()` terminates the child forcibly (`SIGKILL` on Unix — it
+gets no chance to clean up). `p.close()` also kills a
+still-running child before releasing the handle, so a
+`defer p.close()` is enough for the "kill on scope exit" pattern.
 
 ## Logging
 
@@ -254,15 +255,16 @@ fn main() : i32 {
 }
 ```
 
-Output goes to stderr by default (one line per call, with a
-timestamp + level prefix). Set the level via `setLevel(n)` or the
-`AXLE_LOG_LEVEL` env var (whichever wins is implementation-defined ;
-explicit `setLevel` always wins after it runs).
+Output goes to stderr (one line per call, with a millisecond
+timestamp + level prefix). The default minimum level is `INFO`
+(20) ; `setLevel(n)` changes it process-wide and `getLevel()`
+reads it back. Calls below the threshold are O(1) — the message
+is not formatted.
 
 ### Conditional expensive logging
 
 ```axle
-if (log::isEnabled(1)) {                          // DEBUG level
+if (log::isEnabled(10)) {                         // DEBUG level
     let sb : StringBuilder = new StringBuilder();
     sb.append("dump: ");
     // … expensive serialization …
@@ -307,9 +309,9 @@ fn main() : i32 throws IOException, IndexOutOfBoundsException {
         return 0;
     }
 
-    let level : i32 = 2;
-    if (cli::argParseFlag("--verbose")) { level = 1; }
-    if (cli::argParseFlag("--quiet"))   { level = 3; }
+    let level : i32 = 20;                              // INFO
+    if (cli::argParseFlag("--verbose")) { level = 10; } // DEBUG
+    if (cli::argParseFlag("--quiet"))   { level = 30; } // WARN
     log::setLevel(level);
 
     let cfg : string = cli::argHasOption("--config")

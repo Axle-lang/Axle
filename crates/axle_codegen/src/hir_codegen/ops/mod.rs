@@ -177,8 +177,8 @@ fn lower_neg<'ctx, 'hir>(
         .into())
 }
 
-/// `!x` — boolean negation. Peephole: `!(trunc i8 → i1)` (the shape
-/// indexing a `boolean[N]` array produces) lowers straight to
+/// `!x` — bool negation. Peephole: `!(trunc i8 → i1)` (the shape
+/// indexing a `bool[N]` array produces) lowers straight to
 /// `icmp eq i8 src, 0`, skipping the intermediate `xor i1 …, true` —
 /// what LLVM instcombine reaches at -O1+.
 fn lower_logical_not<'ctx, 'hir>(

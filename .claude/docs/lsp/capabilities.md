@@ -1,6 +1,9 @@
 # LSP — capability matrix
 
-State of every protocol method `axle_lsp` advertises (or could).
+State of every protocol method `axle_lsp` advertises (or could). The
+advertised set is declared in one place — `capabilities.rs`
+(`server_capabilities()`); `dispatch.rs` routes each request to its
+serving module.
 "Implemented" means the feature ships and the handler covers the
 common cases listed; "Partial" means the handler ships but caveats
 apply; "Planned" means the method will land but has no implementation today; "Not planned"
@@ -21,34 +24,34 @@ means we have no use case today.
 | `textDocument/didOpen` | Implemented | Inserts the document, kicks off the initial analyse, publishes diagnostics. |
 | `textDocument/didChange` | Implemented (FULL sync) | Sync kind is `TextDocumentSyncKind::FULL`. INCREMENTAL is planned but not yet wired — the rope is reconstructed from the full text on each change. |
 | `textDocument/didClose` | Implemented | Drops the document; publishes an empty diagnostics list so stale squiggles disappear. |
-| `textDocument/didSave` | Not planned | Saves don't change the in-memory text; nothing useful to do. |
+| `textDocument/didSave` | Implemented | Advertised via `TextDocumentSyncSaveOptions`; re-analyses the saved document immediately **and refreshes every other open document**, so a saved sibling propagates into cross-file analysis. |
 | `textDocument/willSave[WaitUntil]` | Not planned | Requires a formatter. |
 
 ## Diagnostics
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/publishDiagnostics` (push) | Implemented | Lex / parse / sema errors converted via `diagnostics::collect`. Each sema error keeps its `ErrorCode`, `Span`, message, optional hint. |
+| `textDocument/publishDiagnostics` (push) | Implemented | Lex / parse / sema errors converted via `diagnostics::collect`. Each sema error keeps its `ErrorCode`, `Span`, message, optional hint. The LSP-computed lints (`axle.unused`, `axle.prefer-const` — see [`lints.md`](lints.md)) are appended to the published set. |
 | `textDocument/diagnostic` (pull, LSP 3.17) | Not planned | Push model covers the use case. |
 
 ## Navigation
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/hover` | Implemented | Renders the expression's type via the `render::render_type` SSOT (`axle_sema::pretty::pretty_type`, the same spelling as compiler diagnostics) + a kind classification, and appends the symbol's doc comment (user + stdlib, via `doc_comments::DocComments` / `render_doc_text`) after a `---` separator. |
+| `textDocument/hover` | Implemented | Expression hover + declaration-identifier hover. Renders the type via the `render::render_type` SSOT, appends the symbol's doc comment (user + stdlib) and, for locals/params, a memory-behaviour block read off sema's stamps. See [`hover.md`](hover.md). |
 | `textDocument/definition` | Partial | Locals, parameters, free-function calls, fields, struct literals, scoped paths, casts (`as Type`) and `is` type-checks land. Methods resolve via `HirCallTarget::Method` to the owning class. Type targets land on the declaration head via `HirProgram::type_def_span` (so member-less types are reachable too). **Cross-file** targets resolve: the target URI comes from the span's source in the project-unit source map. Lambda captures are not yet covered. |
 | `textDocument/declaration` | Not planned | Redundant with `definition` until we ship separate decl/def files. |
-| `textDocument/typeDefinition` | Planned | Useful for OO navigation (`obj` → its class). |
-| `textDocument/implementation` | Planned | Useful for `interface I` → implementors. |
+| `textDocument/typeDefinition` | Implemented (`type_nav.rs`) | Expression / binding under the cursor → its type's declaration head (`type_def_span`). |
+| `textDocument/implementation` | Implemented (`type_nav.rs`) | `interface I` → its implementing classes. |
 | `textDocument/references` | Partial | Locals, parameters, free functions, **across project files** (each result's URI resolves from its span's source). Methods, fields, types not yet covered. |
-| `textDocument/documentHighlight` | Planned | Single-file variant of references. |
+| `textDocument/documentHighlight` | Implemented (`highlight.rs`) | Single-file occurrences of the binding under the cursor. |
 
 ## Symbols + outline
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/documentSymbol` | Implemented | Classes / structs / enums / interfaces nest their children. The type's range + selection range come from its *first member* span (first method/field for a class, first field for a struct, first variant for an enum, first method for an interface); each child uses its own span. A type with no members is omitted. Alias types are omitted from the outline. |
-| `workspace/symbol` | Partial | Substring-match (lowercase) over currently-open documents. Filesystem crawl + fuzzy ranking are planned. |
+| `textDocument/documentSymbol` | Implemented | Classes / structs / enums / interfaces nest their children. The type's range + selection range come from `HirProgram::type_def_span` (the declaration head), so **member-less types appear in the outline too**; each child uses its own span. Alias types are omitted from the outline. |
+| `workspace/symbol` | Partial | Substring-match (lowercase). Because each document is analysed as its whole project unit, results span the project's files once any of them is open. Files belonging to no open project are not indexed (needs a persistent index). |
 
 ## Editing
 
@@ -56,11 +59,11 @@ means we have no use case today.
 |---|---|---|
 | `textDocument/completion` | Implemented (context-aware) | 8 contexts: AfterDot, AfterScope, InImport, AfterColon, AfterNew, BareIdent, InString, InComment. See [`completion.md`](completion.md). |
 | `completionItem/resolve` | Not planned | Items are already fully populated when sent. |
-| `textDocument/signatureHelp` | Partial | Locates the enclosing call and renders its signature. The `active_parameter` index is currently `args.len() - 1`; planned fix counts commas in the rope between `(` and the cursor. |
-| `textDocument/codeAction` | Partial | Quick-fix for `E0002` (undefined variable) emits "did you mean" replacements via Levenshtein over in-scope symbols. Other codes (`E0014` undefined type, `E0015` method not found, `E0016` field not found, `stdlib_type_needs_use`) are planned. |
+| `textDocument/signatureHelp` | Implemented | Locates the enclosing call (receiver-offset aware for method calls) and renders its signature via the shared `render::param_labels`. `active_parameter` counts the top-level commas in the rope between `(` and the cursor. |
+| `textDocument/codeAction` | Partial | Quick-fixes: `E0002` (undefined variable) "did you mean" via Levenshtein over in-scope symbols, stdlib auto-import (`use std::…` insertion), and the `let` → `const` edit for the prefer-const lint. Other codes (`E0014` undefined type, `E0015` method not found, `E0016` field not found) have no fix. Reads `report.or(last_good_analysis)` so fixes stay live mid-edit. |
 | `codeAction/resolve` | Not planned | Actions ship fully resolved. |
-| `textDocument/rename` | Partial | Locals, parameters, free functions. Methods, fields, types are refused with a structured error today. Cross-file rename is planned. |
-| `textDocument/prepareRename` | Partial | Advertised (`prepare_provider: true`) and wired to `rename::prepare`, but `prepare` returns `None` for every position because its `identifier_at_node` helper is a stub that always returns `None`. VS Code therefore falls back to a no-validation rename, which works for the supported targets. |
+| `textDocument/rename` | Partial | Locals, parameters, free functions; the `WorkspaceEdit` groups edits **per URI**, so a project-wide rename touches every file that references the symbol. Methods, fields, types are refused with a structured error. |
+| `textDocument/prepareRename` | Implemented | `rename::prepare` returns `RangeWithPlaceholder` from `word_at_offset` over the rope, so the client validates the target before prompting. |
 | `textDocument/formatting` / `rangeFormatting` / `onTypeFormatting` | Not planned | No formatter today. |
 
 ## Highlighting + hints
@@ -84,8 +87,8 @@ means we have no use case today.
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/foldingRange` | Planned | Block / class / fn / match-arm scans. |
-| `textDocument/selectionRange` | Planned | Smart-expand based on HIR shapes. |
+| `textDocument/foldingRange` | Implemented (`folding.rs`) | Function bodies, type declarations, multi-line blocks. |
+| `textDocument/selectionRange` | Implemented (`selection.rs`) | Smart-expand through the enclosing HIR spans. |
 
 ## Workspace
 

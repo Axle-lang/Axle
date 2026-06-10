@@ -235,8 +235,8 @@ impl Parser {
 
     /// Check if token is a primitive type keyword or type wrapper.
     ///
-    /// Includes: primitives (i8..i64, f32, f64, boolean, char, string,
-    /// void), Auto (type inference), and Ptr (pointer wrapper).
+    /// Includes: primitives (i8..i64, f32, f64, bool, char, string,
+    /// void) and Ptr (pointer wrapper).
     ///
     /// INVARIANT: this list must match all primitive-type arms in
     /// `types.rs::parse_base_type`.
@@ -253,7 +253,6 @@ impl Parser {
                 | Token::TypeChar
                 | Token::TypeString
                 | Token::Void
-                | Token::Auto
                 | Token::Ptr
         )
     }

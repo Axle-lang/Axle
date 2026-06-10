@@ -89,6 +89,18 @@ Codegen's `alloc::refcount::refcount_dec` captures the runtime's `i32` return, c
 
 `Shared<T>[]` is supported. `hir_passes::drop_insertion` emits the cleanup as `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::RefcountDec }`, which codegen lowers to a per-element decrement-and-drop walk before `libc::free(arr)` — see [`dynamic-arrays.md`](dynamic-arrays.md) §"Element cleanup walk". Per-store `RefcountInc(new) / RefcountDec(old)` fires through `assignment/assign.rs::lower_assign` for any `arr[i] = x` where the element carries an ownership header.
 
+## Payload shapes
+
+The `own ↔ Shared<T>` transitions (`emit_share_owned` / `emit_try_unwrap`,
+`alloc/transitions.rs`) support **class payloads only** — both lowerings
+guard with a typed `unsupported` on any other shape. A `Shared<i8[]>`
+(co-owned flat buffer crossing a `spawn` or stored long-term) is
+deliberately not emitted: the common case — a buffer that does not
+escape its frame — is a borrowed `i8[]` with zero refcount traffic, and
+the escaping case has no user demand yet. Extending the transitions to
+flat buffers means teaching the memcpy/`refcount_dec` diamond the
+`[capacity|length]` header layout; until then the guard is the contract.
+
 ## Cross-thread sharing
 
 `Shared<T>` is safe to send across `spawn` because refcount ops are atomic. Arenas are not — a spawned task gets its own thread-local arena. A value produced in thread A's arena and referenced from thread B must be re-allocated as `Shared<T>`; sema detects the flow.

@@ -116,9 +116,6 @@ pub const IMPORT_CALL_LEAKED_PAST_SEMA: &str =
 pub const TRY_RESOURCES_LEAKED_PAST_SEMA: &str =
     "HirStmtKind::TryResources reached codegen — sema's `checks::unsupported_features` \
      should have rejected with E0703";
-pub const UNSET_LEAKED_PAST_SEMA: &str =
-    "HirStmtKind::Unset reached codegen — sema's `checks::unsupported_features` \
-     should have rejected with E0704";
 pub const NESTED_TYPE_LEAKED_PAST_SEMA: &str =
     "HirStmtKind::NestedItem(Type) reached codegen — sema's `checks::unsupported_features` \
      should have rejected with E0705";
@@ -127,7 +124,6 @@ pub const NESTED_TYPE_LEAKED_PAST_SEMA: &str =
 //    haven't been migrated yet (no-op if the sema check ran).
 
 pub const UNSUPPORTED_TRY_RESOURCES: &str = TRY_RESOURCES_LEAKED_PAST_SEMA;
-pub const UNSUPPORTED_UNSET: &str = UNSET_LEAKED_PAST_SEMA;
 pub const UNSUPPORTED_NESTED_TYPE: &str = NESTED_TYPE_LEAKED_PAST_SEMA;
 
 // ── `super(...)` lowering — see `hir_codegen::super_call`.

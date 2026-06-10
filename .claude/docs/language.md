@@ -176,7 +176,10 @@ class MyClass extends Parent implements Iface1, Iface2 {
 ```
 
 - Single inheritance + multiple interfaces
-- Constructors named `new`/`constructor`
+- Constructors are declared with the `constructor` keyword (`new` is
+  only the instantiation expression). A class with no explicit
+  constructor gets a synthesised zero-argument default: `new Box()`
+  works out of the box, with every field zero-initialised.
 - Destructors named `~ClassName`
 - Static members with one-time init guard
 
@@ -201,10 +204,10 @@ Exhaustive match on enum bodies supported.
 | Group | Operators |
 |---|---|
 | Arithmetic | `+` `-` `*` `/` `%` (unary `-`) |
-| Comparison | `==` `!=` `<` `<=` `>` `>=` |
+| Comparison | `==` `!=` `<` `<=` `>` `>=` (on `string`, `==` / `!=` compare content) |
 | Logical | `&&` `\|\|` `!` |
 | Bitwise | `&` `\|` `^` `~` `<<` `>>` (integer operands) |
-| Assignment | `=` and the compound forms `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` |
+| Assignment | `=` and the compound forms `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `&&=` `\|\|=` `??=` |
 | Increment | `++` `--` (prefix / postfix) |
 | Type / range / null | `as` · `is` / `!is` · `..` / `..=` · `??` |
 
@@ -213,19 +216,27 @@ forms with `_` digit separators. A compound assignment `x op= e` applies
 `op` to `x` and `e` and stores the result back into `x`; the bitwise
 compound forms desugar through the same path as the arithmetic ones.
 
+The short-circuit compounds `&&=` / `\|\|=` / `??=` keep their binary
+op's laziness — `e` runs only when the assignment can change the
+target (`&&=`: target true; `\|\|=`: target false; `??=`: target
+null). Because they desugar to `x = x op e`, the target must be a
+plain variable or a field chain; an indexed target (whose receiver or
+index could re-run user code) is rejected with a hint to stage the
+receiver in a local first.
+
 ## Pattern matching
 
 ```axle
 match x {
     0 => "zero",
     1..=10 => "small",
-    n when n > 100 => "huge",
+    n if n > 100 => "huge",
     _ => "unknown",
 }
 ```
 
 Supported patterns: integer / bool / char literals, ranges (`1..10`,
-`1..=10`), wildcard `_`, variable bindings, guards (`n when n > 100`),
+`1..=10`), wildcard `_`, variable bindings, guards (`n if n > 100`),
 or-patterns (`a | b`), and struct destructuring (`Point { x: 0, y: _ }`).
 
 Not yet implemented (sema rejects with a diagnostic): tuple patterns,
@@ -234,7 +245,11 @@ patterns, and a binding inside an or-pattern branch.
 
 ## Control flow
 
-`if` / `else`, `while`, `do { } while`, `for (i of iter)`, `break`, `continue`, `return`, `match`, `try`/`catch`/`throw`, `defer`, `synchronized`.
+`if` / `else`, `while`, `do { } while`, `for (i of iter)`, `break`, `continue`, `return`, `match`, `try`/`catch`/`finally`/`throw`, `defer`, `synchronized`.
+
+`for (x of iter)` iterates **ranges only** (`0..n`, `0..=n`); an array
+or arbitrary iterable as the iterand is rejected (E0517) — index over
+`0..arr.length` instead.
 
 ### `defer` is function-scoped
 
@@ -323,7 +338,25 @@ try {
 `catch e : Base` matches `Base` **and every transitive subclass** — so
 `catch e : Exception` catches everything, and `catch e : IOException` catches
 `FileNotFoundException` / `EOFException`. A throw inside a called function
-propagates up and is caught by an enclosing `try` in the caller.
+propagates up and is caught by an enclosing `try` in the caller. Every member
+of a multi-catch union must derive from `Exception` (E0001).
+
+**`finally`.** The clause is optional and a `try { } finally { }` with no
+`catch` is valid. Semantics pinned by the sample corpus
+(`tests/samples/compile_pass/control_flow/`):
+
+- A `return` inside the `try` computes its value **before** the `finally`
+  runs; the `finally` cannot change the returned value.
+- Nested `finally` blocks fire innermost-first (LIFO) on a shared exit.
+- When a `catch` clause does not match, the `finally` still runs on the
+  rethrow path, and a non-throwing `finally` preserves the in-flight
+  exception (message included) for the next handler up.
+- `finally` is **per-construct**; `defer` is **per-function**. On a shared
+  exit path the `finally` blocks run first, then the function's deferred
+  statements.
+- A checked `throw` *inside* a `finally` sits outside the protected region:
+  it must be listed in the enclosing `throws` clause or caught by an
+  enclosing handler (E0005 otherwise).
 
 Hierarchy: `Throwable` → `Exception` / `Error`. `Exception` → `RuntimeException`
 (unchecked) / `IOException` / `ParseException` / `InterruptedException` /
@@ -353,7 +386,6 @@ spanned error because codegen has no lowering for them yet:
 | Lambda / closure | `let add = (x : i32, y : i32) => x + y;` | E0700 |
 | `async { … }` expression block | `let f = async { compute() };` | E0701 |
 | Try-with-resources | `try (let f = open(p)) { … }` | E0703 |
-| `unset(x)` | `unset(handle);` | E0704 |
 | Nested type declaration (`class` / `struct` in a fn body) | — | E0705 |
 
 ### Top-level constants
@@ -395,6 +427,37 @@ fn main() : i32 {
 alias keeps a busy file's imports to a single line. `as` renames the alias
 (`use crate::config as cfg;` → `cfg::SCREEN_W`).
 
+### Stdlib short module paths
+
+Nested stdlib modules also answer to a flat short spelling. The on-disk
+layout keeps thematic folders (`std/numeric/math`); the surface accepts
+both the full path and the alias — they resolve to the same module
+(`MODULE_PATH_ALIASES` in `axle_hir::stdlib_metadata`; mangling keys on
+the module stem, so the alias never changes a symbol):
+
+| Short spelling | Canonical module |
+|---|---|
+| `std::math` | `std/numeric/math` |
+| `std::random` | `std/numeric/random` |
+| `std::process` | `std/system/process` |
+| `std::env` | `std/system/env` |
+| `std::sysinfo` | `std/system/sysinfo` |
+| `std::cli` | `std/system/cli` |
+| `std::log` | `std/system/log` |
+| `std::regex` | `std/text/regex` |
+| `std::boxing` | `std/text/boxing` |
+| `std::util` | `std/core/util` |
+| `std::path` | `std/io/path` |
+
+```axle
+use std::math;               // same module as use std::numeric::math;
+
+fn main() : i32 {
+    let r : f64 = math::sqrt(2.0);
+    return 0;
+}
+```
+
 Lambdas are gated on closure conversion + dispatch ABI; async blocks on
 the async state-machine lowering. See
 [`.claude/roadmap/remaining.md`](../roadmap/remaining.md).
@@ -402,8 +465,13 @@ the async state-machine lowering. See
 ## C interop
 
 ```axle
-extern "C" fn libc_strlen(s : ptr<u8>) : i64;
+@link_name("strlen")
+native fn libc_strlen(s : ptr<u8>) : i64;
 ```
+
+`native fn` declares a foreign function resolved at link time;
+`@link_name` pins the exact foreign symbol when it differs from the
+Axle-side name.
 
 `ptr<T>` is the FFI bridge and is **unchecked**: dereferencing it or casting `i64 ↔ ptr<T>` is only allowed inside an `unsafe { … }` block (E0707 otherwise), so the raw-pointer surface stays confined and grep-exhaustive. ABI names come from `axle_common::abi`.
 

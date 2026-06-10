@@ -1,9 +1,7 @@
-//! Parse `for`, `while`, `do-while`, and `for-of` / `for-in` loops.
+//! Parse `for`, `while`, `do-while`, and `for-of` loops.
 
 use crate::error::ParseError;
-use crate::messages::{
-    ERR_EXPECTED_FOR_PATTERN, ERR_EXPECTED_OF_OR_IN, ERR_FOR_PATTERN_EXPECTED_CLOSE,
-};
+use crate::messages::{ERR_EXPECTED_FOR_PATTERN, ERR_FOR_PATTERN_EXPECTED_CLOSE};
 use crate::parser::Parser;
 use axle_ast::{ForPattern, Span, Statement, StatementKind, VectorizeHint};
 use axle_lexer::Token;
@@ -11,7 +9,7 @@ use axle_lexer::Token;
 impl Parser {
     /// Parse for or foreach loop, optionally carrying a `@vectorize`
     /// hint to attach onto whichever shape the body resolves to.
-    /// Tries three variants: simple for-of/in (no parens), typed for-of/in (parens + type), classic for loop
+    /// Tries three variants: simple for-of (no parens), typed for-of (parens + type), classic for loop
     pub(super) fn parse_for_or_foreach(
         &mut self,
         vectorize_hint: Option<VectorizeHint>,
@@ -19,16 +17,16 @@ impl Parser {
         let start = self.current_span();
         self.expect(Token::For)?;
 
-        // Try: for pattern of/in expression { body }  (no parens)
+        // Try: for pattern of expression { body }  (no parens)
         if self.check_identifier() || self.check(&Token::LBracket) {
             if let Ok(stmt) =
-                self.with_speculation(|p| p.try_parse_for_of_or_in_simple(start, vectorize_hint))
+                self.with_speculation(|p| p.try_parse_for_of_simple(start, vectorize_hint))
             {
                 return Ok(stmt);
             }
         }
 
-        // Try: for (type pattern of/in expr) or for (pattern of/in expr) or classic for.
+        // Try: for (type pattern of expr) or for (pattern of expr) or classic for.
         // Parentheses are optional for the classic form: `for i = 0; i < 10; i = i + 1 {`.
         // Without parens, only the classic form is reachable.
         let has_paren = self.match_token(&Token::LParen);
@@ -37,8 +35,8 @@ impl Parser {
             // Try pattern without type first (e.g., for ([x, y] of pairs) or for (n of nums))
             if self.check(&Token::LBracket) || self.check(&Token::LParen) || self.check_identifier()
             {
-                if let Ok(stmt) = self
-                    .with_speculation(|p| p.try_parse_for_of_or_in_untyped(start, vectorize_hint))
+                if let Ok(stmt) =
+                    self.with_speculation(|p| p.try_parse_for_of_untyped(start, vectorize_hint))
                 {
                     return Ok(stmt);
                 }
@@ -47,7 +45,7 @@ impl Parser {
             // Try type + pattern (e.g., for (i64 x of nums))
             if self.is_variable_decl_start() {
                 if let Ok(stmt) =
-                    self.with_speculation(|p| p.try_parse_for_of_or_in_typed(start, vectorize_hint))
+                    self.with_speculation(|p| p.try_parse_for_of_typed(start, vectorize_hint))
                 {
                     return Ok(stmt);
                 }
@@ -58,78 +56,63 @@ impl Parser {
         self.parse_for_classic(start, has_paren, vectorize_hint)
     }
 
-    /// Parse: for pattern of/in expression { body }
+    /// Parse: for pattern of expression { body }
     /// Called only when we've already determined pattern is next
-    pub(super) fn try_parse_for_of_or_in_simple(
+    pub(super) fn try_parse_for_of_simple(
         &mut self,
         start: Span,
         vectorize_hint: Option<VectorizeHint>,
     ) -> Result<Statement, ParseError> {
         let pattern = self.try_parse_for_pattern()?;
-        self.finish_for_of_or_in(start, pattern, false, vectorize_hint)
+        self.finish_for_of(start, pattern, false, vectorize_hint)
     }
 
-    /// Parse: for (pattern of/in expression) { body }
+    /// Parse: for (pattern of expression) { body }
     /// No type annotation, just pattern directly
     /// Assumes opening paren already consumed
-    pub(super) fn try_parse_for_of_or_in_untyped(
+    pub(super) fn try_parse_for_of_untyped(
         &mut self,
         start: Span,
         vectorize_hint: Option<VectorizeHint>,
     ) -> Result<Statement, ParseError> {
         let pattern = self.try_parse_for_pattern()?;
-        self.finish_for_of_or_in(start, pattern, true, vectorize_hint)
+        self.finish_for_of(start, pattern, true, vectorize_hint)
     }
 
-    /// Parse: for (type pattern of/in expression) { body }
+    /// Parse: for (type pattern of expression) { body }
     /// Assumes opening paren already consumed
-    pub(super) fn try_parse_for_of_or_in_typed(
+    pub(super) fn try_parse_for_of_typed(
         &mut self,
         start: Span,
         vectorize_hint: Option<VectorizeHint>,
     ) -> Result<Statement, ParseError> {
         self.parse_type()?; // Parse and discard type (used for lookahead only)
         let pattern = self.try_parse_for_pattern()?;
-        self.finish_for_of_or_in(start, pattern, true, vectorize_hint)
+        self.finish_for_of(start, pattern, true, vectorize_hint)
     }
 
-    /// Shared finisher for for-of/in parsing after pattern is available.
-    /// Handles: of/in keyword check, iterable expression, optional RParen, body block.
+    /// Shared finisher for for-of parsing after pattern is available.
+    /// Handles: `of` keyword check, iterable expression, optional RParen, body block.
     /// `consume_rparen`: if true, expect and consume `)` after the iterable.
-    pub(super) fn finish_for_of_or_in(
+    pub(super) fn finish_for_of(
         &mut self,
         start: Span,
         pattern: ForPattern,
         consume_rparen: bool,
         vectorize_hint: Option<VectorizeHint>,
     ) -> Result<Statement, ParseError> {
-        if !self.check(&Token::Of) && !self.check(&Token::In) {
-            return Err(self.error(ERR_EXPECTED_OF_OR_IN));
-        }
-        let is_of = self.match_token(&Token::Of);
-        if !is_of {
-            self.expect(Token::In)?;
-        }
+        self.expect(Token::Of)?;
         let iterable = self.parse_expression()?;
         if consume_rparen {
             self.expect(Token::RParen)?;
         }
         let body = self.parse_block()?;
 
-        let kind = if is_of {
-            StatementKind::ForOf {
-                pattern,
-                iterable,
-                body,
-                vectorize_hint,
-            }
-        } else {
-            StatementKind::ForIn {
-                pattern,
-                iterable,
-                body,
-                vectorize_hint,
-            }
+        let kind = StatementKind::ForOf {
+            pattern,
+            iterable,
+            body,
+            vectorize_hint,
         };
         Ok(self.make_stmt(kind, start.merge(self.previous_span())))
     }

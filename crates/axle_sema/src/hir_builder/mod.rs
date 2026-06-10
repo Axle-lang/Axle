@@ -93,6 +93,13 @@ pub struct AnalyzeOptions<'a> {
     /// in-progress source mid-edit naturally lacks `main` and
     /// shouldn't flood diagnostics.
     pub require_main: bool,
+
+    /// Optional pass profiler. When `Some`, the orchestrator records
+    /// per-pass wall-clock time + process RSS into it (`axle build
+    /// --verbose`). `None` — the default for every path except the
+    /// verbose CLI — adds no overhead. Borrowed (not owned) so the
+    /// L4 driver keeps it and reads the samples after analysis.
+    pub profiler: Option<&'a axle_common::Profiler>,
 }
 
 impl<'a> Default for AnalyzeOptions<'a> {
@@ -103,6 +110,7 @@ impl<'a> Default for AnalyzeOptions<'a> {
             inline_trivial: true,
             simd_capabilities: None,
             require_main: true,
+            profiler: None,
         }
     }
 }
@@ -125,6 +133,7 @@ impl<'a> AnalyzeOptions<'a> {
             inline_trivial: true,
             simd_capabilities: None,
             require_main: false,
+            profiler: None,
         }
     }
 
@@ -138,6 +147,7 @@ impl<'a> AnalyzeOptions<'a> {
             inline_trivial: true,
             simd_capabilities: None,
             require_main: true,
+            profiler: None,
         }
     }
 
@@ -155,7 +165,15 @@ impl<'a> AnalyzeOptions<'a> {
             inline_trivial: true,
             simd_capabilities: None,
             require_main: false,
+            profiler: None,
         }
+    }
+
+    /// Builder-style toggle for the pass profiler. The verbose CLI
+    /// path sets this; every other caller leaves it `None`.
+    pub fn with_profiler(mut self, profiler: &'a axle_common::Profiler) -> Self {
+        self.profiler = Some(profiler);
+        self
     }
 
     /// Builder-style toggle for the trivial-function inliner. LSP
@@ -188,11 +206,15 @@ pub fn build_hir_with_opts(
     ctx.inline_trivial = opts.inline_trivial;
     ctx.simd_capabilities = opts.simd_capabilities;
     ctx.require_main = opts.require_main;
-    build_with_ctx(ast, ctx)
+    build_with_ctx(ast, ctx, opts.profiler)
 }
 
-fn build_with_ctx(ast: &Program, ctx: LowerCtx) -> Result<HirProgram, Vec<SemanticError>> {
-    SemaPipeline::new(ast, ctx).run()
+fn build_with_ctx(
+    ast: &Program,
+    ctx: LowerCtx,
+    profiler: Option<&axle_common::Profiler>,
+) -> Result<HirProgram, Vec<SemanticError>> {
+    SemaPipeline::new(ast, ctx, profiler).run()
 }
 
 #[cfg(test)]

@@ -301,7 +301,7 @@ mod tests {
 
     /// `T[count](false)` for `count` whose total bytes exceed
     /// `STACK_ALLOC_BYTES_MAX` falls through to the
-    /// `calloc(count, sizeof(elem))` path. `boolean[40_000]` is
+    /// `calloc(count, sizeof(elem))` path. `bool[40_000]` is
     /// 40 KiB → above the 32 KiB stack budget.
     #[test]
     fn array_repeat_zero_init_large_uses_calloc() {

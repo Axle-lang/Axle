@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// A compound assignment whose RHS is a (later-inlined) call must not
+// drop the binding's initialiser store: `x` reads 9.0, not garbage.
+
+fn three() : f64 {
+    return 3.0;
+}
+
+fn main() : i32 {
+    let mut x : f64 = 9.0;
+    x /= three();
+    if (x != 3.0) {
+        return 2;
+    }
+    return 0;
+}

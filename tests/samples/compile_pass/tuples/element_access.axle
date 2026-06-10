@@ -22,7 +22,7 @@ fn main() : i32 {
     if (third != 30) { return 4; }
 
     // Mixed element types — the access keeps each element's type.
-    let mixed : (i32, boolean) = (7, true);
+    let mixed : (i32, bool) = (7, true);
     if (mixed.0 != 7) { return 5; }
     if (!mixed.1) { return 6; }
 

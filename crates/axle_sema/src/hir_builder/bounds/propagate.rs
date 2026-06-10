@@ -1,6 +1,6 @@
 //! Constraint propagation from `if` conditions.
 //!
-//! Reads a boolean `HirExpr` and tightens the matching `BoundsScope`
+//! Reads a bool `HirExpr` and tightens the matching `BoundsScope`
 //! entries so the then-branch can prove `arr[i]` against the new
 //! bounds. Understands:
 //!

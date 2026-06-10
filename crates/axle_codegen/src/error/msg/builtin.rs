@@ -54,7 +54,7 @@ pub fn hash_key_arity(got: usize) -> String {
 }
 
 /// `hash_key(k)` with a key type the static dispatcher can't
-/// resolve to an ahash backend (e.g. `f64` — intentionally
+/// resolve to a keyed hash backend (e.g. `f64` — intentionally
 /// rejected, see `builtins::hash` doc).
 pub fn hash_key_unsupported_ty(ty: impl std::fmt::Debug) -> String {
     format!("hash_key: unsupported key type {:?}", ty)
@@ -64,6 +64,18 @@ pub fn hash_key_unsupported_ty(ty: impl std::fmt::Debug) -> String {
 /// native but the LLVM call site yielded no SSA value (extern
 /// declared with the wrong return type).
 pub const HASH_KEY_NATIVE_NO_VALUE: &str = "hash_key: stdlib native returned void unexpectedly";
+
+/// String `==` / `!=` lowering called `__stringEquals` but the LLVM
+/// call site yielded no SSA value (extern declared with the wrong
+/// return type).
+pub const STRING_EQ_NATIVE_NO_VALUE: &str =
+    "string equality: stdlib native returned void unexpectedly";
+
+/// An ordering comparison (`<`, `<=`, `>`, `>=`) reached codegen with
+/// string operands. Sema's `is_ordered` rejects strings, so this
+/// signals a sema/codegen drift rather than a user error.
+pub const CMP_STRINGS_ORDERED_UNSUPPORTED: &str =
+    "ordering comparison on strings reached codegen (sema should reject it)";
 
 /// `VectorBuiltin` lowering reached codegen with an unsupported
 /// `(elem, op)` combination — sema's `vector_builtins` dispatch must
@@ -93,6 +105,11 @@ pub const VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED: &str =
 /// inkwell `call_site_basic` extractor failed.
 pub const VECTOR_BUILTIN_NO_BASIC_VALUE: &str =
     "vector_builtins: intrinsic call returned no basic value";
+
+/// The vector div/mod guard's `llvm.vector.reduce.or` call produced
+/// no SSA value — the intrinsic declaration drifted from `i1(<N x i1>)`.
+pub const VECTOR_DIV_GUARD_NO_REDUCE_VALUE: &str =
+    "vector div guard: reduce.or intrinsic returned no basic value";
 
 /// `VectorBuiltin` lane-shape lowered through `HirTypeMapper::map`
 /// produced a non-vector LLVM type — would mean `HirType::Vec`

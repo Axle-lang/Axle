@@ -1,15 +1,26 @@
 # LSP — completion
 
-`completion.rs` dispatches `textDocument/completion` based on the
-**syntactic context** at the cursor. The handler scans the rope
-back from the cursor (line-limited) to classify the context, then
-runs the matching producer. Each context returns only the items
+`completion/` dispatches `textDocument/completion` based on the
+**syntactic context** at the cursor. `context::detect_context`
+classifies the cursor from a lightweight rope scan, then each context
+is served by a focused submodule. Each context returns only the items
 that fit it — member access never proposes statement keywords, a
 type position never proposes `let`, and so on.
 
+## Module decomposition
+
+| Module | Serves |
+|---|---|
+| `mod.rs` | The dispatch (`items`), ranking (`rank::{LOCAL, USER, SNIPPET, KEYWORD, STDLIB}` — a leading digit on `sort_text` groups items), label dedup, doc markup, and the two **analysis selectors**: `names_analysis` (current **or last-good** — names stay valid across a broken edit) and `current_analysis` (current only — required for offset-sensitive queries). |
+| `context.rs` | `detect_context` — the rope scan that classifies the cursor. |
+| `members.rs` | `member_items` (`receiver.|`) + `scoped_items` (`Namespace::|`). |
+| `import.rs` | `import_items` — `use a::b::|` stdlib paths **and local project modules** (via `axle_project`); stdlib leaf exports drill down `SYMBOL_PREFIX_DEPTH = 2` segments. |
+| `scope.rs` | `bare_items` / `type_position_items` / `new_position_items` — keywords, snippets, in-scope locals/params (via the enclosing function at the cursor), user symbols, the stdlib surface (with auto-import `additionalTextEdits` for stdlib types not yet `use`d). |
+| `type_ref.rs` | Rendering of the pre-sema stdlib `HirTypeRef` surface. |
+
 ## Trigger characters
 
-Declared in `server.rs` capabilities:
+Declared in `capabilities.rs`:
 
 ```rust
 trigger_characters: Some(vec![".".into(), ":".into()])
@@ -52,8 +63,8 @@ drives the producer:
   `expr/dispatch/calls/primitives.rs`).
 - `HeapOwned`, `HeapShared`, `Borrow`, `Nullable` → unwrap and
   recurse on the inner type.
-- Other primitive scalars → empty (the future numeric `toString` /
-  array methods producers will plug in here).
+- Numeric scalars and `bool` (`i32` / `i64` / `f64` / `bool`) →
+  `toString()` — the member surface sema exposes on those primitives.
 
 If the receiver expression isn't found (typical when the file is
 mid-edit and sema is failing), the handler returns `[]` rather than
@@ -76,8 +87,11 @@ Given typed `segments = ["std", "core"]` (after `use std::core::|`):
    segment after the prefix and propose it as a `MODULE` item
    (deduplicated across modules under the same parent).
 
-The leading `std` is required by the convention `stdlib().modules`
-encodes; user modules aren't crawled yet (planned).
+Exports are proposed once at least `SYMBOL_PREFIX_DEPTH = 2` segments
+are typed, so `use std::|` lists modules only and `use std::core::|`
+starts mixing in the leaf symbols. `use crate::…::|` lists **local
+project modules**, resolved through the document's `axle_project`
+model.
 
 ## Snippets
 
@@ -108,21 +122,21 @@ completion on a typed receiver.
 
 ## Status
 
-Implemented for the contexts above. Pending:
+Implemented for the contexts above. The **name-level** producers
+(scope / import) fall back to `last_good_analysis` via
+`names_analysis`, so identifier completion survives a broken edit;
+the **offset-sensitive** producers (member access, in-scope locals)
+require `current_analysis` and return `[]` while the file doesn't
+compile — byte offsets from a stale analysis would resolve the wrong
+receiver. Stdlib items carry Markdown `documentation` from the
+embedded metadata (`doc_markup`). Pending:
 
-- **Last-good-analysis fallback.** Currently `member_items` returns
-  `[]` if the current sema run failed (typical right after typing
-  `obj.`). The fallback to `last_good_analysis` with span
-  invalidation is planned and would let `.` completion work
-  through transient parse errors.
-- **Numeric / array primitive methods.** The numeric `toString()`
-  family and built-in array methods aren't yet in the member-items
-  producer.
-- **Doc-comments on items.** Items don't carry `documentation`
-  payloads yet — `completionItem/resolve` could lazy-populate them.
+- **Built-in array methods** aren't in the member-items producer.
+- **`completionItem/resolve`** — items ship fully populated; lazy
+  doc resolution isn't needed yet.
 
 ## See also
 
-- `crates/axle_lsp/src/completion.rs` — implementation
+- `crates/axle_lsp/src/completion/` — implementation
 - [`semantic-tokens.md`](semantic-tokens.md) — sibling handler with
   the same span-resolution philosophy

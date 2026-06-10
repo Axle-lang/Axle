@@ -4,5 +4,5 @@
 // literal in the same array is not assignable to i32, so the literal
 // is rejected as heterogeneous.
 fn main() : void {
-    let arr : auto = [1, 2, "three"];
+    let arr = [1, 2, "three"];
 }

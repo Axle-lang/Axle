@@ -36,6 +36,12 @@ extension in `editors/vscode/` is the reference client.
 - [`doc-comments.md`](doc-comments.md) — `/** … */` recovery: the shared
   `axle_lexer::doc_scan` primitive, build-time stdlib doc indexing
   (metadata schema v4), and hover / completion surfacing.
+- [`hover.md`](hover.md) — expression + declaration hover, the shared
+  signature render, and the memory-behaviour block.
+- [`lints.md`](lints.md) — LSP-side editor lints (unused binding,
+  prefer-const) and their quick fixes.
+- [`project-model.md`](project-model.md) — multi-file projects via
+  `axle_project` (manifest, import graph, per-file model).
 - [`vscode-extension.md`](vscode-extension.md) — what the bundled
   `editors/vscode/` extension contributes on top of the protocol.
 
@@ -56,23 +62,27 @@ keystroke → didChange → AnalysisReport
 handlers query the cache instead of re-running sema per request.
 
 A second slot, `last_good_analysis`, retains the most recent
-successful `Analysis`. Only the `code_action` handler consults it
-(via `doc.report.or(doc.last_good_analysis)`) so quick-fixes keep
-working while the user types invalid code. Every other handler —
-including `completion` — reads only the current `report`; when the
-file is mid-edit and sema is failing they return an empty result
-rather than report against stale source bytes. Wiring `completion`
-to the last-good fallback is planned (see
-[`completion.md`](completion.md)).
+successful `Analysis`. Two consumer groups read it through the
+`current.or(last_good)` fallback: the `code_action` handler, and
+completion's **name-level** paths (`completion::names_analysis` —
+scope / import suggestions that only need names, not positions), so
+quick-fixes and identifier completion keep working while the user
+types invalid code. Position-sensitive handlers (hover, goto,
+signature help) read only the current `report` — when the file is
+mid-edit and sema is failing they return an empty result rather than
+resolve against stale source bytes.
 
 ## Sema configuration
 
-The LSP uses `AnalyzeOptions::for_user().with_inline_trivial(false)`
-plus `with_require_main(false)`. The `with_inline_trivial(false)`
+The LSP uses
+`AnalyzeOptions::with_stdlib(stdlib()).with_inline_trivial(false).with_require_main(false)`
+(`analysis.rs`; the stdlib metadata is deserialised once and borrowed
+per analysis, and a corrupt metadata blob degrades to an empty table
+instead of panicking the server). The `with_inline_trivial(false)`
 toggle selects `PipelineConfig::for_lsp()` inside
-`hir_builder/transforms/pipeline.rs`, which disables every transform
+`hir_passes/pipeline.rs`, which disables every transform
 that rewrites the HIR shape (`inline_trivial`, `dce`, `peephole`,
-`strength_reduce`). The LSP must see expressions as the user wrote
+`strength_reduce`, …). The LSP must see expressions as the user wrote
 them so hover, signature help, and goto-def land on real source
 spans rather than a folded constant or an inlined body.
 
@@ -88,14 +98,25 @@ files, and `use crate::…::|` completion lists local modules. The active
 buffer is served unsaved; siblings are read from disk and refreshed on
 `didSave`.
 
+## Server architecture
+
+`server.rs` owns the `tower_lsp::LanguageServer` impl and the
+document store; `capabilities.rs` declares the advertised capability
+set in one place; `dispatch.rs` carries the re-analysis machinery.
+`didOpen` and `didSave` re-analyse **immediately**
+(`Settle::Immediate`; save also refreshes every other open document so
+cross-file edits propagate), `didChange` is debounced per URI
+(`Settle::Debounced`) and runs off the async reactor on a rope
+snapshot. Generation + version guards drop a stale re-analysis result
+when a newer edit superseded it.
+
 ## What's planned (not implemented)
 
-- **Incremental (Salsa) layer.** `didChange` is debounced (150 ms) and
-  runs off the async reactor, but still re-runs the full pipeline on a
-  rope snapshot — no Salsa-style memoisation. Acceptable up to ~3 kLOC.
-- **Cross-file rename / hierarchy.** Rename is still single-file;
-  `implementation`, `typeDefinition`, and call / type hierarchy are not
-  yet provided.
+- **Incremental (Salsa) layer.** Re-analysis still runs the full
+  pipeline on a rope snapshot — no Salsa-style memoisation. Acceptable
+  up to ~3 kLOC.
+- **Call / type hierarchy**, `completionItem/resolve`, a formatter,
+  semantic-token delta/range responses.
 
 ## Layer
 

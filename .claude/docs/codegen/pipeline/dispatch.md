@@ -76,6 +76,12 @@ sema stamps it and codegen reads the field:
 - **Non-null loads** — `expr/leaves/locals.rs` reads
   `HirLocal::load_nonnull` (and field loads read `HirFieldExpr.load_attrs`)
   to attach `!nonnull` to the load, never testing the HIR type itself.
+- **Unwind cleanups** — the four alloc dispatcher arms thread `expr.id`
+  into `heap_alloc` / `stack_alloc` / `arena_alloc` / `shared_alloc`;
+  `exceptions::emit_post_call_unwind_check` reads
+  `HirProgram::call_site_unwind_cleanups` (stamped by sema's
+  drop-insertion for throwing calls **and** ctor-invoking allocs) and
+  re-lowers the stamped statements on the no-enclosing-try unwind edge.
 
 See [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md).
 

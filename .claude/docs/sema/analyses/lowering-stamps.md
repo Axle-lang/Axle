@@ -140,8 +140,9 @@ state.
 
 Per-function flag on every `HirLocal` that holds an owned `AxleString`
 returned from a `#[axle_native]` shim. Stamps
-`HirLocal::owns_ffi_string: bool`. Codegen emits the libc `free` of
-the underlying buffer at function exit for stamped locals.
+`HirLocal::owns_ffi_string: bool`. Codegen emits the runtime
+`axle_string_free` of the underlying buffer at function exit for
+stamped locals.
 
 The ownership flag lives on the HIR (`HirLocal::owns_ffi_string`),
 read off the field — codegen keeps no `EmitState` mirror set.

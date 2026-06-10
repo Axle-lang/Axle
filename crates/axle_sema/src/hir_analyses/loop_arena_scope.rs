@@ -86,11 +86,6 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
             fo.arena_per_iteration = body_qualifies(&fo.body, &body_outer);
             annotate_block(&mut fo.body, &body_outer);
         }
-        HirStmtKind::ForIn(fi) => {
-            let body_outer = visible.clone();
-            fi.arena_per_iteration = body_qualifies(&fi.body, &body_outer);
-            annotate_block(&mut fi.body, &body_outer);
-        }
         HirStmtKind::If(i) => {
             annotate_block(&mut i.then_block, visible);
             if let Some(b) = i.else_block.as_mut() {
@@ -129,7 +124,6 @@ fn annotate_stmt(stmt: &mut HirStmt, visible: &mut HashSet<LocalId>) {
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::SuperCall(_)
-        | HirStmtKind::Unset(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
         | HirStmtKind::NestedItem(_)
@@ -267,10 +261,6 @@ impl<'a> HirVisit for Checker<'a> {
                 return;
             }
             HirStmtKind::ForOf(fo) if block_has_arena_alloc(&fo.body) => {
-                self.escapes = true;
-                return;
-            }
-            HirStmtKind::ForIn(fi) if block_has_arena_alloc(&fi.body) => {
                 self.escapes = true;
                 return;
             }

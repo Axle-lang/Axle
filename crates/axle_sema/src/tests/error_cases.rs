@@ -10,7 +10,7 @@ fn test_error_string_subtraction() {
     // Cannot subtract strings
     let result = analyze_code(
         "fn main() : void { \
-               let x : auto = \"hello\" - \"world\"; \
+               let x = \"hello\" - \"world\"; \
              }",
     );
     assert!(result.is_err());
@@ -21,7 +21,7 @@ fn test_error_string_multiplication() {
     // Cannot multiply strings
     let result = analyze_code(
         "fn main() : void { \
-               let x : auto = \"hello\" * \"world\"; \
+               let x = \"hello\" * \"world\"; \
              }",
     );
     assert!(result.is_err());
@@ -32,7 +32,7 @@ fn test_error_string_division() {
     // Cannot divide strings
     let result = analyze_code(
         "fn main() : void { \
-               let x : auto = \"hello\" / \"world\"; \
+               let x = \"hello\" / \"world\"; \
              }",
     );
     assert!(result.is_err());
@@ -43,7 +43,7 @@ fn test_valid_string_concatenation() {
     // String + string SHOULD work
     let result = analyze_code(
         "fn main() : void { \
-               let x : auto = \"hello\" + \"world\"; \
+               let x = \"hello\" + \"world\"; \
              }",
     );
     assert!(result.is_ok());
@@ -113,10 +113,10 @@ fn test_error_missing_return_statement() {
 
 #[test]
 fn test_error_logical_and_with_non_bool() {
-    // Logical AND requires boolean operands
+    // Logical AND requires bool operands
     let result = analyze_code(
         "fn main() : void { \
-               let x : auto = 5 && 10; \
+               let x = 5 && 10; \
              }",
     );
     assert!(result.is_err());
@@ -124,10 +124,10 @@ fn test_error_logical_and_with_non_bool() {
 
 #[test]
 fn test_error_logical_or_with_non_bool() {
-    // Logical OR requires boolean operands
+    // Logical OR requires bool operands
     let result = analyze_code(
         "fn main() : void { \
-               let x : auto = \"hello\" || \"world\"; \
+               let x = \"hello\" || \"world\"; \
              }",
     );
     assert!(result.is_err());
@@ -135,7 +135,7 @@ fn test_error_logical_or_with_non_bool() {
 
 #[test]
 fn test_error_if_condition_non_bool() {
-    // If condition must be boolean
+    // If condition must be bool
     let result = analyze_code(
         "fn main() : void { \
                if (42) { Console.println(\"oops\"); } \
@@ -146,7 +146,7 @@ fn test_error_if_condition_non_bool() {
 
 #[test]
 fn test_error_while_condition_non_bool() {
-    // While condition must be boolean
+    // While condition must be bool
     let result = analyze_code(
         "fn main() : void { \
                while (\"never\") { Console.println(\"loop\"); } \
@@ -172,7 +172,7 @@ fn test_error_ternary_branch_type_mismatch() {
     // Ternary branches must have same type
     let result = analyze_code(
         "fn main() : void { \
-               let x : auto = true ? 42 : \"string\"; \
+               let x = true ? 42 : \"string\"; \
              }",
     );
     assert!(result.is_err());
@@ -183,7 +183,7 @@ fn test_error_match_arm_type_mismatch() {
     // Match arms must have same type
     let result = analyze_code(
         "fn main() : void { \
-               let x : auto = match 1 { \
+               let x = match 1 { \
                  1 => 42, \
                  _ => \"string\" \
                }; \
@@ -197,7 +197,7 @@ fn test_error_array_mixed_types() {
     // Array literals should have consistent types
     let result = analyze_code(
         "fn main() : void { \
-               let arr : auto = [1, 2, \"three\"]; \
+               let arr = [1, 2, \"three\"]; \
              }",
     );
     assert!(result.is_err());

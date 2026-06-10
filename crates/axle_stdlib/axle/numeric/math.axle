@@ -197,7 +197,7 @@ fn sign(x : f64) : f64 {
  * True iff `x` is `NaN`, via the IEEE 754 self-compare `x != x`.
  * @param x  value to classify
  */
-fn isNaN(x : f64) : boolean {
+fn isNaN(x : f64) : bool {
     return x != x;
 }
 
@@ -207,7 +207,7 @@ fn isNaN(x : f64) : boolean {
  * NaN itself is excluded by the self-compare first.
  * @param x  value to classify
  */
-fn isInfinite(x : f64) : boolean {
+fn isInfinite(x : f64) : bool {
     if (x != x) { return false; }   // exclude NaN
     return (x - x) != 0.0;
 }
@@ -216,7 +216,7 @@ fn isInfinite(x : f64) : boolean {
  * True iff `x` is neither `NaN` nor `±∞`.
  * @param x  value to classify
  */
-fn isFinite(x : f64) : boolean {
+fn isFinite(x : f64) : bool {
     if (x != x) { return false; }      // NaN
     return !isInfinite(x);
 }
@@ -687,15 +687,15 @@ class Math {
      * True iff `x` is `NaN` — see `isNaN`.
      * @param x  value to classify
      */
-    fn isNaN(x : f64) : boolean         { return isNaN(x); }
+    fn isNaN(x : f64) : bool         { return isNaN(x); }
     /**
      * True iff `x` is `±∞` — see `isInfinite`.
      * @param x  value to classify
      */
-    fn isInfinite(x : f64) : boolean    { return isInfinite(x); }
+    fn isInfinite(x : f64) : bool    { return isInfinite(x); }
     /**
      * True iff `x` is neither `NaN` nor `±∞` — see `isFinite`.
      * @param x  value to classify
      */
-    fn isFinite(x : f64) : boolean      { return isFinite(x); }
+    fn isFinite(x : f64) : bool      { return isFinite(x); }
 }

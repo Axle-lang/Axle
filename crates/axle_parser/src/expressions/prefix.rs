@@ -256,7 +256,7 @@ impl Parser {
     /// * `T[count]`        — zero / `false` / `null` fill (default).
     /// * `T[count](value)` — every slot initialised to `value`.
     ///
-    /// `T` is one of the primitive type keywords (`i32`, `boolean`, …).
+    /// `T` is one of the primitive type keywords (`i32`, `bool`, …).
     /// The type keyword is on the cursor on entry; this helper consumes
     /// the type, `[`, the size expression, `]`, then optionally
     /// `(` value `)`.

@@ -68,7 +68,6 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
             HirStmtKind::While(stmt) => scan_block(&stmt.body, out),
             HirStmtKind::DoWhile(stmt) => scan_block(&stmt.body, out),
             HirStmtKind::ForOf(stmt) => scan_block(&stmt.body, out),
-            HirStmtKind::ForIn(stmt) => scan_block(&stmt.body, out),
             HirStmtKind::TryCatch(stmt) => {
                 scan_block(&stmt.try_block, out);
                 for c in &stmt.catches {
@@ -103,7 +102,6 @@ fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) 
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::SuperCall(_)
-            | HirStmtKind::Unset(_)
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)

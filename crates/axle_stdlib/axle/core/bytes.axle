@@ -128,7 +128,7 @@ fn findFirstOf3(s : string, start : i64, end : i64, a : i32, b : i32, c : i32) :
  * @param subl   number of bytes of `sub` to compare
  * @param at     byte offset in `s` where the comparison starts
  */
-fn bytesMatchAt(s : string, sub : string, subl : i64, at : i64) : boolean {
+fn bytesMatchAt(s : string, sub : string, subl : i64, at : i64) : bool {
     for (j of (0 as i64)..subl) {
         if ((s.byteAt(at + j) & 0xFF) != (sub.byteAt(j) & 0xFF)) {
             return false;
@@ -231,7 +231,7 @@ fn putUtf8(buffer : i64, offset : i64, codepoint : i32) : i64 {
  * @param buffer   base address of the byte run to validate
  * @param len      number of bytes from `buffer` to check
  */
-fn utf8Valid(buffer : i64, len : i64) : boolean {
+fn utf8Valid(buffer : i64, len : i64) : bool {
     // Lead / continuation byte boundaries.
     const UTF8_CONT_MIN  : i32 = 0x80;   // continuation bytes are 0x80..0xBF
     const UTF8_CONT_MAX  : i32 = 0xBF;

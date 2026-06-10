@@ -70,6 +70,9 @@ axle_sema.workspace = true
 axle_project.workspace = true
 axle_codegen.workspace = true
 axle_hir.workspace = true
+# `Profiler` / `PassSample` back the `--verbose` per-pass timing + RSS
+# report; the RSS probe that feeds it is the per-OS block below.
+axle_common.workspace = true
 # Pulls in the `pub const STDLIB_BITCODE` / `STDLIB_METADATA`
 # statics that axle.exe embeds via `include_bytes!`.
 axle_stdlib.workspace = true
@@ -83,6 +86,13 @@ bincode.workspace = true
 clap.workspace = true
 colored.workspace = true
 ariadne.workspace = true
+
+# Peak/current working-set probe for the `--verbose` RSS column.
+# `GetProcessMemoryInfo` lives in Win32_System_ProcessStatus (already
+# in the workspace feature set). Other targets read `/proc/self/statm`
+# or report 0 — no extra dependency.
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
 
 [dev-dependencies]
 # `hir_ab.rs` test reconstructs the pipeline to compare AST vs HIR

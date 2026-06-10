@@ -108,13 +108,13 @@ The pad character is a Unicode codepoint (`i32`).
 ## Parsing
 
 ```axle
-use std::lang::ParseException;
+use std::text;
 
 fn readNumbers() : i32 throws ParseException {
-    let n   : i32     = std::text::parseI32("42");
-    let big : i64     = std::text::parseI64("1234567890123");
-    let f   : f64     = std::text::parseF64("3.14");
-    let b   : boolean = std::text::parseBool("true");
+    let n   : i32  = text::parseI32("42");
+    let big : i64  = text::parseI64("1234567890123");
+    let f   : f64  = text::parseF64("3.14");
+    let b   : bool = text::parseBool("true");
     return n;
 }
 ```
@@ -127,7 +127,7 @@ value of the target type.
 ```axle
 let n : i32     = 42;
 let f : f64     = 3.14;
-let b : boolean = true;
+let b : bool = true;
 
 let s1 : string = n.toString();                   // "42"
 let s2 : string = f.toString();                   // "3.14"
@@ -227,7 +227,7 @@ fn buildPayload(name : string, age : i32) : string {
     return sb.toString();
 }
 
-fn isValid(payload : string) : boolean {
+fn isValid(payload : string) : bool {
     return json::jsonValidate(payload);
 }
 ```
@@ -241,32 +241,37 @@ fn isValid(payload : string) : boolean {
 - `jsonI64ToString(v)` / `jsonF64ToString(v)` — JSON-compliant
   numeric formatting (`NaN` / `Inf` → `"null"`).
 
-No high-level parser today — for value extraction, use a regex or
-the upcoming object/array iteration API (see `std/text/json`
-reference for the in-development surface).
+`std/text/json` validates and escapes ; it does not parse into a
+document tree. For value extraction, run a `Pattern` (regex) over
+the raw text, or keep the payload flat enough to slice by hand.
 
 ## Regex
 
+`std::text::regex` (alias `std::regex`) is a `Pattern` / `Matcher`
+API : compile a `Pattern` once, reuse it, and `close()` it when
+done (it holds a registry slot, so pair it with `defer`).
+
 ```axle
-use std::text::regex;
+use std::text::regex::Pattern;
 
-fn extractDigits(s : string) : string {
-    // Replace anything that's not a digit with empty.
-    return regex::regexReplaceAll(s, "[^0-9]", "");
-}
-
-fn matches(s : string, pattern : string) : boolean {
-    return regex::regexMatches(s, pattern);     // anchored
-}
-
-fn find(s : string, pattern : string) : string {
-    return regex::regexFind(s, pattern);        // first match, "" if none
+fn extractDigits(s : string) : string throws IllegalArgumentException, IOException {
+    let p : Pattern = new Pattern("[^0-9]");
+    defer p.close();
+    return p.replaceAll(s, "");          // strip everything non-digit
 }
 ```
 
-Regex syntax is PCRE-like, but with no backreferences or
-lookaround. Patterns are compiled per-call ; for hot loops, see the
-`regexCompile` / cached-pattern API in the full reference.
+| Method | Effect |
+|---|---|
+| `matches(s)` | whole-string test (anchored at both ends) |
+| `find(s)` | `true` if the pattern occurs anywhere in `s` |
+| `replaceAll(s, repl)` / `replaceFirst(s, repl)` | rewrite matches |
+| `split(s)` | pieces of `s` between matches, joined by `\n` |
+| `matcher(s)` | a `Matcher` cursor for iterating matches and reading capture groups |
+
+The constructor throws `IllegalArgumentException` on a bad
+pattern. Syntax is the Rust `regex` crate's — no backreferences or
+lookaround.
 
 ## Encoding helpers
 
@@ -288,7 +293,7 @@ let escaped : string = url::urlEncode("hello world&foo=bar");
 // "hello%20world%26foo%3Dbar"
 
 let raw : string = url::urlDecode("a%20b");
-// "a b"
+// "a b" — throws ParseException on a malformed escape
 ```
 
 ## Hashing
@@ -296,40 +301,33 @@ let raw : string = url::urlDecode("a%20b");
 ```axle
 use std::text::hashing;
 
-let h : i32 = hashing::hash32("hello");          // 31-poly string hash
+let h : i64 = hashing::hashString("hello");      // FNV-1a, deterministic across runs
+let c : i64 = hashing::hashCombine(h, hashing::hashI64(42));
 ```
 
-For cryptographic hashes, see `std/text/checksum`.
+These are fast **non-cryptographic** hashes. For integrity
+checksums (CRC-32, Adler-32), see `std/text/checksum` — neither
+module substitutes for a cryptographic hash.
 
 ## Patterns
 
 ### Splitting
 
-There's no built-in `split` today. Pattern :
+`Pattern.split` cuts a string on every match and returns the
+pieces joined by `'\n'` — feed that to a line-by-line consumer :
 
 ```axle
-fn split(s : string, sep : string) : ArrayList<string> throws IndexOutOfBoundsException {
-    let parts : ArrayList<string> = new ArrayList<string>();
-    let cur   : i32 = 0;
-    let sepN  : i32 = sep.length();
+use std::text::regex::Pattern;
 
-    while (true) {
-        let next : i32 = s.indexOf(sep);        // searches from 0 each time — replace with a smarter search
-        if (next < 0) {
-            parts.add(s.substringFrom(cur));
-            break;
-        }
-        parts.add(s.substring(cur, next));
-        cur = next + sepN;
-        // re-slice s from cur — see real implementation in std/text in future versions
-        break;                                  // sketch only — needs cur-relative indexOf
-    }
-    return parts;
+fn splitCsvLine(line : string) : string throws IllegalArgumentException, IOException {
+    let comma : Pattern = new Pattern(",");
+    defer comma.close();
+    return comma.split(line);            // "a,b,c" → "a\nb\nc"
 }
 ```
 
-The native split helpers are scheduled for `std/text` ; until then,
-use regex or the helper pattern above.
+For single-character separators, an `indexOf` + `substring` loop
+also works — collect the pieces into an `ArrayList<string>`.
 
 ### Joining
 

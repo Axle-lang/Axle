@@ -1,14 +1,18 @@
-//! `x = v`, `x += v`, `x |= v`, `x++`, `++x`, `x--`, `--x`.
+//! `x = v`, `x += v`, `x |= v`, `x &&= v`, `x++`, `++x`, `x--`, `--x`.
 //!
 //! Each builds on [`lvalue::convert`](super::lvalue::convert) to
 //! lower the target, then emits the matching HIR variant. Compound
-//! assignment supports both the arithmetic family (`+=`, `-=`, `*=`,
-//! `/=`, `%=`) and the bitwise family (`|=`, `&=`, `^=`, `<<=`,
-//! `>>=`); both share the [`HirCompoundExpr`] read-modify-write
-//! variant so codegen evaluates the target's index / field path
-//! exactly once. The AST value expression is walked once.
+//! assignment supports three families: arithmetic (`+=`, `-=`, `*=`,
+//! `/=`, `%=`) and bitwise (`|=`, `&=`, `^=`, `<<=`, `>>=`) share the
+//! [`HirCompoundExpr`] read-modify-write variant so codegen evaluates
+//! the target's index / field path exactly once; the short-circuit
+//! family (`&&=`, `||=`, `??=`) instead desugars to
+//! `Assign(target, target OP value)` — RMW would defeat the
+//! short-circuit — and is therefore gated to side-effect-free targets
+//! (see [`logical_compound`]). The AST value expression is walked once.
 
 use super::convert_expression;
+use super::logic_binary;
 use super::lvalue;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -18,7 +22,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind,
-    HirIncDecExpr, HirLValue, HirType, IncDecOp,
+    HirIncDecExpr, HirLValue, HirType, IncDecOp, LogicOp,
 };
 
 pub(crate) fn assign(
@@ -104,9 +108,111 @@ pub(crate) fn compound(
         );
     }
 
-    // Any operator that isn't arith or bit is not a legal compound
-    // form; emit an error expression.
+    if let Some(logical) = classify_logical(op) {
+        return logical_compound(ctx, lv, logical, target, value, span);
+    }
+
+    // Any operator that isn't arith, bit or logical is not a legal
+    // compound form; emit an error expression.
     ctx.make_error(span, HirType::Unit)
+}
+
+/// The short-circuit compound family: `&&=`, `||=`, `??=`.
+enum LogicalCompound {
+    And,
+    Or,
+    Coalesce,
+}
+
+fn classify_logical(op: &AstBinaryOp) -> Option<LogicalCompound> {
+    Some(match op {
+        AstBinaryOp::And => LogicalCompound::And,
+        AstBinaryOp::Or => LogicalCompound::Or,
+        AstBinaryOp::NullCoalesce => LogicalCompound::Coalesce,
+        _ => return None,
+    })
+}
+
+/// `a &&= b` / `a ||= b` / `a ??= b` — short-circuit compounds.
+///
+/// Unlike the arith / bit families these cannot ride
+/// `HirCompoundExpr`: a read-modify-write always evaluates the RHS,
+/// but the whole point of the logical forms is that `b` runs only
+/// when the assignment actually happens. The lowering reuses the
+/// canonical short-circuit binaries instead — `a = a && b` shape —
+/// with the target read converted independently of the write lvalue.
+///
+/// Reading the target twice (once as the binary's LHS, once as the
+/// assignment address) is sound only when the target has no
+/// side-effecting subexpression, so the form is gated to plain
+/// variables and field chains; an `Index` / `Deref` target (whose
+/// receiver or index could call) is rejected with a typed hint.
+fn logical_compound(
+    ctx: &mut LowerCtx,
+    lv: HirLValue,
+    op: LogicalCompound,
+    target: &AstExpression,
+    value: &AstExpression,
+    span: Span,
+) -> HirExpr {
+    let ty = lvalue_type(ctx, &lv);
+    // Upstream already diagnosed an invalid target — don't stack a
+    // second error on the same span.
+    if matches!(lv, HirLValue::Error) {
+        return ctx.make_error(span, HirType::Unit);
+    }
+    if !lvalue_is_pure(&lv) {
+        ctx.err(SemanticError::logical_compound_target_impure(span));
+        return ctx.make_error(span, HirType::Unit);
+    }
+
+    // Pure target ⇒ re-converting the AST read is observationally a
+    // single evaluation. The canonical binary checkers own the typing
+    // rules (bool operands for `&&` / `||`, nullable peel for `??`)
+    // and produce the short-circuiting HIR shape codegen already
+    // lowers.
+    let read = convert_expression(ctx, target);
+    let rhs = convert_expression(ctx, value);
+    let combined = match op {
+        LogicalCompound::And => logic_binary::check(ctx, LogicOp::And, read, rhs, span),
+        LogicalCompound::Or => logic_binary::check(ctx, LogicOp::Or, read, rhs, span),
+        LogicalCompound::Coalesce => super::check_null_coalesce(ctx, read, rhs, span),
+    };
+
+    if !ctx.is_assignable_in(&combined.ty, &ty, AssignContext::VariableInit) {
+        let rhs_p = ctx.pretty_type(&combined.ty);
+        let lv_p = ctx.pretty_type(&ty);
+        ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
+    }
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Assign(HirAssignExpr {
+            target: lv,
+            value: Box::new(combined),
+        }),
+    )
+}
+
+/// `true` when re-evaluating the lvalue's read form cannot observe a
+/// side effect: a plain binding, or a field chain whose every link is
+/// a binding / `this` / another field. An `Index` / `Deref` link (or
+/// any other expression kind in the chain) may run user code, so the
+/// `a = a OP b` desugar would execute it twice.
+fn lvalue_is_pure(lv: &HirLValue) -> bool {
+    match lv {
+        HirLValue::Local(_) | HirLValue::Param(_) => true,
+        HirLValue::Field { receiver, .. } => expr_is_pure_chain(receiver),
+        HirLValue::Index { .. } | HirLValue::Deref(_) | HirLValue::Error => false,
+    }
+}
+
+fn expr_is_pure_chain(e: &HirExpr) -> bool {
+    match &e.kind {
+        HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::This => true,
+        HirExprKind::Field(f) => expr_is_pure_chain(&f.receiver),
+        _ => false,
+    }
 }
 
 pub(crate) fn inc_dec(

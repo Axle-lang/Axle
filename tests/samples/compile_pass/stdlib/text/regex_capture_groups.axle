@@ -6,7 +6,7 @@ use std::text::regex::Pattern;
 fn main() : i32 {
     let p : Pattern = new Pattern("(\\w+)-(\\d+)")
 
-    // matches() as a boolean anchored check
+    // matches() as a bool anchored check
     let mm : Matcher = p.matcher("item-42")
     if (!mm.matches())                         { return 1; }
     let nm : Matcher = p.matcher("xx item-42 yy")

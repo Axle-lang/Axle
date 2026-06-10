@@ -8,7 +8,7 @@ fn main() : i32 {
     l.add(10)
     l.add(20)
 
-    let caughtHigh : boolean = false;
+    let caughtHigh : bool = false;
     try {
         let x : i32 = l.get(5)
     } catch e : IndexOutOfBoundsException {
@@ -16,7 +16,7 @@ fn main() : i32 {
     }
     if (!caughtHigh) { return 1; }
 
-    let caughtNeg : boolean = false;
+    let caughtNeg : bool = false;
     try {
         let y : i32 = l.get(0 - 1)
     } catch e : IndexOutOfBoundsException {
@@ -24,7 +24,7 @@ fn main() : i32 {
     }
     if (!caughtNeg) { return 2; }
 
-    let caughtRemove : boolean = false;
+    let caughtRemove : bool = false;
     try {
         let z : i32 = l.removeAt(99)
     } catch e : IndexOutOfBoundsException {
@@ -32,7 +32,7 @@ fn main() : i32 {
     }
     if (!caughtRemove) { return 3; }
 
-    let caughtSet : boolean = false;
+    let caughtSet : bool = false;
     try {
         let w : i32 = l.set(7, 0)
     } catch e : IndexOutOfBoundsException {

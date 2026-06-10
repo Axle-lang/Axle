@@ -7,7 +7,7 @@
 //!   * fold downstream comparisons (`v < hi` → `true`)
 //!   * pick `jmp_table` over chained `cmp+je` for `match`/`switch`
 //!
-//! The boolean case (`Bool` stored as `i8` carries
+//! The bool case (`Bool` stored as `i8` carries
 //! `!range !{i8 0, i8 2}`) and the enum-tag extension
 //! (`attach_tag_range`) on the RTTI tag load in `expr/rtti.rs`
 //! constrain descendants of the loaded `i32` to `[0, n_types)`.

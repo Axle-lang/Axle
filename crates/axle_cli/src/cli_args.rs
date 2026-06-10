@@ -76,7 +76,7 @@ pub(crate) enum Commands {
         #[arg(long = "lib-path", value_name = "DIR")]
         lib_path: Vec<String>,
 
-        /// Legacy boolean shortcut for `-O 2`. Kept for backwards
+        /// Legacy bool shortcut for `-O 2`. Kept for backwards
         /// compatibility; prefer `-O <0..3>`.
         #[arg(long)]
         optimize: bool,

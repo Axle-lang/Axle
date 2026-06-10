@@ -12,7 +12,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Specialized agents** (` @.claude/agents/ `)
 - **Open-work ledger** (` @.claude/roadmap/ `)
 
-This is a specification-first repository. All implementation decisions are documented before coding. The `.claude/docs/` files are the source of truth for each module's design.
+This is a specification-first repository. All implementation decisions are documented before coding. The `.claude/docs/` files are the source of truth for each module's design — they are written so the compiler is understood from the `.md` files faster than from the `.rs` files.
+
+**The founding contract: sema decides, codegen transcribes.** Every shape decision is stamped on the HIR by an `axle_sema` pass; `axle_codegen` only reads the stamped field (CONV-001…004). Every other rule follows from it or protects it.
 
 ---
 
@@ -30,7 +32,8 @@ This is a specification-first repository. All implementation decisions are docum
 ├── errors/            Catalogue + style guide (ariadne rendering)
 ├── runtime/           libaxle_runtime contract (console, lang, …)
 ├── stdlib/            Per-module stdlib specs (collections, io, net, …)
-├── simd/              SIMD types + auto-vectorize
+├── lsp/               LSP architecture (capabilities, completion, hover, project model)
+├── simd/              SIMD types + auto-vectorize (shipped)
 ├── gpu/               GPU compute (spec only, forward-looking)
 └── language.md        User-facing language spec
 
@@ -50,6 +53,9 @@ This is a specification-first repository. All implementation decisions are docum
 tools/                 CI watchdog scripts (`check_*.sh`) — see
                        `.claude/docs/overview/pipeline.md` §"CI watchdog scripts"
 
+tests/samples/         Ground truth for what compiles / fails
+                       (compile_pass / compile_fail / pending_features)
+
 docs/                  User-facing mdbook (install / language / stdlib)
 ```
 
@@ -64,7 +70,9 @@ Specs live under `.claude/docs/` organised by area (`overview/`,
 `simd/`, `gpu/`). The HIR-first pipeline:
 
 ```
-LEXER → AST → PARSER
+PROJECT        axle_project resolves multi-file (axle.toml + import graph → one merged unit)
+  ↓
+LEXER → TOKENS → PARSER → AST
   ↓
 SEMA           AST → HIR + ownership / exception / type / escape walkers
   ↓            (HIR walkers live in axle_sema::hir_builder)
@@ -90,21 +98,26 @@ Each compiler phase becomes a separate Rust crate in `crates/`:
 
 ```
 crates/
-├── axle_common/         L1 — NodeId, AxleType, ABI constants, CompileError (re-exports diagnostics)
+├── axle_common/         L1 — NodeId, AxleType, ABI constants (abi::*), limits (re-exports diagnostics)
 ├── axle_diagnostics/    L1 — Span / SourceMap / Diagnostic / Severity / ErrorCode
 ├── axle_ast/            L1 — AST nodes + Visitor trait (pure, zero external deps)
 ├── axle_hir/            L1 — HIR nodes, HirVisit/HirVisitMut, naming, stdlib_metadata
 ├── axle_lexer/          L2 — Tokenizer (logos)
 ├── axle_parser/         L2 — Recursive descent + Pratt → AST
 ├── axle_sema/           L2 — AST → HIR + ownership / exception / type / escape walkers
+├── axle_project/        L3 — Package model shared by CLI + LSP (axle.toml, import graph, merge)
 ├── axle_codegen/        L3 — HIR → LLVM IR (inkwell) + binary emission (lld subprocess)
 ├── axle_runtime/        L3 — libaxle_runtime.a : arena, refcount, mutex, exception, FFI
 ├── axle_stdlib/         L3 — Stdlib (bitcode embedded + FFI native, .axle modules under axle/)
 ├── axle_stdlib_macros/  L3 — `#[axle_native]` proc-macro
 ├── axle_cli/            L4 — CLI (clap), pipeline orchestration, error display
 ├── axle_lsp/            L4 — Language Server Protocol implementation
-└── axle_bench/          L4 — Benchmarking + profiling harness (axle bench / profile)
+├── axle_bench/          L4 — Benchmarking + profiling harness (axle bench / profile)
+└── axle_doc/            L4 — Stdlib doc-comment extractor → mdBook reference pages
 ```
+
+A 17th crate, `axle_fuzz`, lives outside the workspace (nightly-only
+`cargo-fuzz` targets + the HIR structural oracle).
 
 **This isolation is critical**:
 - Claude Code agents can work on modules independently
@@ -136,15 +149,15 @@ Error *message strings* are centralised: codegen diagnostics live in `axle_codeg
 
 ### 4. Layered Architecture (L1 data → L2 front-end → L3 back-end → L4 drivers)
 
-The 15 crates form a strict descending hierarchy (rules R-01…R-08, see
+The 16 crates form a strict descending hierarchy (rules R-01…R-08, see
 `.claude/docs/overview/crate-layout.md`):
 
 ```
-L4 DRIVERS       axle_cli · axle_lsp · axle_bench
-  │ use          (pipeline orchestration, CLI, LSP, bench)
+L4 DRIVERS       axle_cli · axle_lsp · axle_bench · axle_doc
+  │ use          (pipeline orchestration, CLI, LSP, bench, doc gen)
   ▼
-L3 BACK-END      axle_codegen · axle_runtime · axle_stdlib · axle_stdlib_macros
-  │ use          (HIR → LLVM IR → binary; runtime C-ABI; stdlib)
+L3 BACK-END      axle_codegen · axle_runtime · axle_stdlib · axle_stdlib_macros · axle_project
+  │ use          (HIR → LLVM IR → binary; runtime C-ABI; stdlib; package model)
   ▼
 L2 FRONT-END     axle_lexer · axle_parser · axle_sema
   │ use          (tokenize → AST → HIR + walkers; side-effect free)
@@ -213,7 +226,7 @@ Before submitting work:
 - [ ] Real `Span` in diagnostics, never `Span::dummy()` (CONV-024)
 - [ ] `unsafe` documented with `// SAFETY:` comment (CONV-030)
 - [ ] `clone()` justified (not borrow checker escape)
-- [ ] No temporal / process markers in comments (CONV-031)
+- [ ] Useful comments only (intent / why) — no audit / temporary / process markers (CONV-029/031)
 - [ ] Doc comments on all `pub` functions (CONV-030)
 - [ ] Imports follow layer hierarchy (R-01…R-08); codegen reads HIR only
 - [ ] **Errors & constants live in their canonical home — no local duplication**
@@ -235,47 +248,17 @@ first, then the targeted sub-page (e.g. `pipeline/dispatch.md` for
 adding a new HIR variant, `optimization/attrs-fn.md` for LLVM attribute
 work, …).
 
-### 2. Create the Crate
+### 2. Create the Crate (rare — the 16 crates cover the pipeline)
 
-```bash
-cargo init --lib crates/axle_<module_name>
-```
-
-Add to `Cargo.toml` workspace:
-```toml
-[workspace]
-members = [
-    "crates/axle_common",
-    "crates/axle_diagnostics",
-    "crates/axle_ast",
-    "crates/axle_hir",
-    "crates/axle_lexer",
-    "crates/axle_parser",
-    "crates/axle_sema",
-    "crates/axle_codegen",
-    "crates/axle_runtime",
-    "crates/axle_stdlib",
-    "crates/axle_stdlib_macros",
-    "crates/axle_cli",
-    "crates/axle_lsp",
-    "crates/axle_bench",
-]
-
-[workspace.dependencies]
-inkwell   = { version = "0.9", features = ["llvm18-1"] }
-logos     = "0.14"
-ariadne   = "0.4"
-clap      = { version = "4", features = ["derive"] }
-serde     = { version = "1", features = ["derive"] }
-thiserror = "2"
-```
+`cargo init --lib crates/axle_<name>`, add it to the root `Cargo.toml`
+`[workspace] members`, pull shared deps from `[workspace.dependencies]`
+(don't pin versions locally — the root file is the SSOT).
 
 ### 3. Implement & Test Simultaneously
 
 - Write tests **as you code** (not after)
 - Each function has a corresponding test
 - Test both happy path and error cases
-- Use snapshot testing (`insta`) for complex outputs
 
 ### 4. Validate Against the CI Watchdogs
 
@@ -292,84 +275,36 @@ for s in tools/check_*.sh; do bash "$s"; done
 
 Active bugs on landed phases are tracked in `.claude/roadmap/remaining.md` — fix them there rather than opening ad-hoc scratch docs.
 
+Cross-cutting tripwires (full list: `remaining.md` §14):
+- Stdlib metadata is load-bearing: `stdlib_metadata()` panics on a bad blob; a new serialisable HIR field needs `#[serde(default)]` or `stdlib_meta.bin` breaks.
+- `axle_stdlib/build.rs` panics on any FFI-mangling divergence — the `.axle` surface and `native/*.rs` stay in lock-step.
+- The LSP runs sema with `inline_trivial` off (`for_lsp()` preset) — removing the toggle breaks hover on inlined identifiers.
+
 ---
 
 ## Building and Testing
 
-### Prerequisites
-
-Install LLVM 18 and Rust:
-
-```bash
-# Ubuntu/Debian
-sudo apt-get install -y \
-    llvm-18 llvm-18-dev \
-    lld-18 clang-18 build-essential pkg-config
-
-# macOS
-brew install llvm@18
-
-# Rust
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-rustup default stable
-```
-
-Set environment:
-```bash
-# Linux
-export LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
-
-# macOS
-export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)
-```
-
-### Build Commands
+Standard cargo workspace (build / test / clippy / fmt as usual). The
+project-specific parts:
 
 ```bash
-# Build entire workspace
-cargo build --workspace
+# LLVM 18 required by inkwell
+export LLVM_SYS_181_PREFIX=/usr/lib/llvm-18          # Linux
+export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)  # macOS
 
-# Build single crate (e.g., lexer)
-cargo build -p axle_lexer
+# Compile-AND-RUN sample corpus (the anti-double-free tripwires;
+# a double-free shows as exit None/SIGSEGV)
+cargo test -p axle_cli --test integration
 
-# Build with optimizations
-cargo build --release
+# Inspect any intermediate stage of the pipeline
+cargo run -p axle_cli -- build file.axle --emit={ast,hir,llvm,bitcode,asm,object,binary}
 
-# Check without building (fast)
-cargo check --workspace
-```
-
-### Test Commands
-
-```bash
-# Run all tests
-cargo test --workspace
-
-# Run tests for single crate
-cargo test -p axle_lexer
-
-# Run with output (println!, dbg!)
-cargo test -- --nocapture
-
-# Run single test
-cargo test test_parse_function_declaration -- --exact
-
-# Run benchmarks (see `crates/axle_bench/README.md`)
+# Benchmarks (see crates/axle_bench/README.md)
 cargo run --release -p axle_bench -- bench tests/debug/intensive.axle
 ```
 
-### Code Quality
-
-```bash
-# Format (uses rustfmt)
-cargo fmt
-
-# Lint
-cargo clippy --workspace -- -D warnings
-
-# Check documentation
-cargo doc --workspace --open
-```
+Gotcha: `axle_rt_*` link failures on a clean tree = stale runtime
+staticlib → `cargo build -p axle_runtime` first.
 
 ---
 
@@ -379,11 +314,7 @@ cargo doc --workspace --open
 
 1. Read the matching `.claude/docs/<area>/README.md` + the sub-page that owns the feature
 2. Check dependencies in the layered model (`.claude/docs/overview/crate-layout.md`)
-3. Create crate: `cargo init --lib crates/axle_<name>`
-4. Add to workspace `Cargo.toml` + dependencies
-5. Start with `lib.rs` skeleton + one test
-6. Run `cargo test` to verify setup works
-7. Implement, test simultaneously
+3. Implement and test simultaneously (skeleton + one test first)
 
 ### I found a bug
 
@@ -444,7 +375,7 @@ Example: Parser uses Lexer output.
 When starting:
 
 1. **`.claude/docs/overview/pipeline.md`** + **`overview/crate-layout.md`** — 20 min read
-   - The compilation pipeline, the 15 crates, the L1-L4 layering, the 8 architectural rules (R-01 … R-08)
+   - The compilation pipeline, the 16 crates, the L1-L4 layering, the 8 architectural rules (R-01 … R-08)
 
 2. **`.claude/docs/sema/README.md` + `codegen/README.md` + `memory/README.md`** — core of the current pipeline
    - How AST → HIR is built, what walkers run, and which HIR variants codegen dispatches on
@@ -493,121 +424,36 @@ const MAX_FUNCTION_PARAMS: usize = 255;
 is_active, has_error, can_edit
 ```
 
-### Error Handling
-
-```rust
-// ✅ ALWAYS — Result with a phase-specific error vec
-pub fn analyze(program: &Program) -> Result<HirProgram, Vec<SemanticError>>
-
-// ❌ NEVER — panic!() outside tests
-panic!("This should not happen");
-
-// ❌ NEVER — unwrap() outside tests
-let value = result.unwrap();
-
-// ✅ PROPAGATE — use ? operator
-let value = result?;
-```
-
 ### Tests
 
-```rust
-#[test]
-fn test_<unit>_<scenario>_<expected_outcome>() {
-    // Setup
-    let input = "code";
-
-    // Act
-    let result = process(input);
-
-    // Assert
-    assert!(result.is_ok());
-}
-```
+Named `test_<unit>_<scenario>_<expected_outcome>`, setup/act/assert
+shape (CONV-032). Happy path **and** at least one error case per unit.
 
 ### Documentation
 
-Every public item must have a doc comment:
-
-```rust
-/// Parses an Axle source file into an AST.
-///
-/// # Arguments
-/// * `source` - Raw source code
-///
-/// # Returns
-/// Parsed AST or list of syntax errors
-///
-/// # Errors
-/// Returns [`ParseError::UnexpectedToken`] if syntax is invalid
-pub fn parse(source: &str) -> Result<Program, Vec<ParseError>> { ... }
-```
+Every `pub` item carries a rustdoc comment (`# Errors` section on
+fallible fns); every module carries a `//!` stating its pipeline role
+and entry/exit invariants (CONV-030).
 
 ---
 
 ## Key Dependencies
 
-```toml
-# LLVM code generation
-inkwell = { version = "0.9", features = ["llvm18-1"] }
-
-# Lexer generator (regex-like DSL compiled to fast code)
-logos = "0.14"
-
-# Pretty error messages with source context
-ariadne = "0.4"
-
-# CLI argument parsing
-clap = { version = "4", features = ["derive"] }
-
-# Serialization (configs, JSON)
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-
-# Terminal colors
-colored = "2"
-
-# Error types with derive
-thiserror = "2"
-```
-
-For tests/benchmarks:
-```toml
-# Snapshot testing (golden output verification)
-insta = "1"
-
-# Performance benchmarks
-criterion = "0.5"
-```
+The root `Cargo.toml` `[workspace.dependencies]` is the SSOT — read it
+there. The two that shape the architecture: `inkwell 0.9`
+(`llvm18-1` — pins LLVM 18) and `logos` (lexer generator).
 
 ---
 
 ## CI/CD
 
-The project uses GitHub Actions (`.github/workflows/ci.yml`):
-
-```bash
-# On every push/PR:
-cargo build --workspace   # Build all crates
-cargo test --workspace    # Run all tests
-cargo clippy --workspace  # Lint (must pass with -D warnings)
-cargo fmt --check         # Format check
-```
-
-Always ensure:
-```bash
-cargo build --workspace && \
-cargo test --workspace && \
-cargo clippy --workspace -- -D warnings && \
-cargo fmt --check
-```
+GitHub Actions (`.github/workflows/ci.yml`) runs build + test +
+clippy `-D warnings` + `fmt --check` on every push/PR. The full
+definition of done is in the FAQ below.
 
 ---
 
 ## FAQ
-
-**Q: Can I work on two modules simultaneously?**
-A: No. Modules have strict dependencies. Wait for blockers to clear (previous module validated).
 
 **Q: What if the spec is incomplete?**
 A: Read the entire `.claude/docs/<area>/` folder carefully (`README.md` + the relevant sub-page). If truly unclear, open an issue with the exact question.
@@ -618,8 +464,11 @@ A: No. Error handling is specified in `.claude/rules/CONVENTIONS.md` (CONV-020 �
 **Q: What about cross-module testing?**
 A: Create integration tests in `tests/` directory (integration tests), not unit tests inside crates.
 
-**Q: When do I stop and move to the next phase?**
-A: When `cargo fmt --check`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace` and every `tools/check_*.sh` pass.
+**Q: When is the work done?**
+A: When `cargo fmt --check`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace`, every `tools/check_*.sh`, **and** the compile-and-run corpus (`cargo test -p axle_cli --test integration`) all pass. All of it is green on HEAD; any regression is yours.
+
+**Q: A `tests/samples/` sample or a sema invariant went red — can I adjust it?**
+A: Only with explicit justification. `tests/samples/{compile_pass,compile_fail,pending_features}` and `crates/axle_sema/tests/invariants.rs` are the end-to-end language contract (CONV-034).
 
 ---
 
@@ -641,7 +490,6 @@ Agents respect `.claude/rules/CONVENTIONS.md` and return detailed reports with s
 
 ## Getting Help
 
-- Check `.claude/docs/` first (it's comprehensive)
-- Ask `/help` for Claude Code CLI help
-- Report issues: https://github.com/anthropics/claude-code/issues
+- Check `.claude/docs/` first (it's comprehensive — and kept in sync with the code, CONV-035/036)
 - Re-read the module spec if stuck (often the answer is there)
+- Open work / known bugs: `.claude/roadmap/remaining.md`

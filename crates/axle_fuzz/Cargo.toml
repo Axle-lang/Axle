@@ -61,3 +61,24 @@ bench = false
 
 [profile.release]
 debug = 1
+
+[[bin]]
+name = "fuzz_runtime_arena"
+path = "fuzz_targets/fuzz_runtime_arena.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_runtime_refcount"
+path = "fuzz_targets/fuzz_runtime_refcount.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_runtime_exception"
+path = "fuzz_targets/fuzz_runtime_exception.rs"
+test = false
+doc = false
+bench = false

@@ -86,7 +86,7 @@ Codes are grouped by family (the leading `E0xxx` digit pair has no semantic mean
 
 **Reserved — not minted.** The `ErrorCode` enum has no E0526 variant and no factory allocates it. The dynamic-array alias case is handled conservatively by the cleanup pass (`hir_passes::drop_insertion`), which deduplicates aliases and emits a single cleanup per underlying buffer rather than rejecting the program. The slot is reserved for a dedicated diagnostic if an unresolvable alias origin ever needs to be surfaced as an error.
 
-## Unimplemented language features (E0700-E0706)
+## Unimplemented language features (E0700-E0707)
 
 These are sema-side rejections with a precise span for shapes the parser accepts but codegen does not lower yet.
 
@@ -95,7 +95,7 @@ These are sema-side rejections with a precise span for shapes the parser accepts
 | E0700 | Lambda / closure expression | SPEC ONLY |
 | E0701 | `async { … }` block at expression position (`spawn fn(...)` + `future.await()` are supported) | SPEC ONLY |
 | E0703 | `try (resource) { … }` (try-with-resources) | SPEC ONLY |
-| E0704 | `unset(x)` statement | SPEC ONLY |
+| E0704 | Retired — was the `unset(x)` placeholder; `unset` is not a keyword. The slot is not reused | RETIRED |
 | E0705 | Nested type declaration (nested `class` / `struct` / `interface` — only nested `fn` is lifted today) | SPEC ONLY |
 | E0707 | Raw-pointer operation outside `unsafe` — dereference of a `ptr<T>` or an `i64 ↔ ptr<T>` cast performed outside an `unsafe { … }` block | ENFORCED |
 

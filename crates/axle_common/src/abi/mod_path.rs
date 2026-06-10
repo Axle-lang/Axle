@@ -13,3 +13,11 @@ pub const TEXT: &str = "std/text";
 pub const SYSTEM: &str = "std/system";
 pub const COLLECTIONS: &str = "std/collections";
 pub const CONCURRENT: &str = "std/concurrent";
+
+// Hierarchical paths whose stem differs from the group dir. The
+// mangler keys on the stem (last segment), so these resolve to
+// `__axle_stdlib_{hashing,random}_*` independently of the group.
+/// `axle/text/hashing.axle` — keyed string-hash backend.
+pub const HASHING: &str = "std/text/hashing";
+/// `axle/numeric/random.axle` — xoshiro256** PRNG backend.
+pub const RANDOM: &str = "std/numeric/random";

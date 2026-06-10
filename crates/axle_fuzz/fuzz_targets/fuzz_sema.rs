@@ -19,6 +19,9 @@ use libfuzzer_sys::fuzz_target;
 #[path = "common.rs"]
 mod common;
 
+#[path = "invariants.rs"]
+mod invariants;
+
 fuzz_target!(|data: &[u8]| {
     let Ok(src) = std::str::from_utf8(data) else {
         return;
@@ -30,6 +33,9 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let opts = axle_sema::AnalyzeOptions::with_stdlib(common::merged_stdlib_metadata());
-    // `analyze_with_opts` must return Ok or Err — never panic.
-    let _ = axle_sema::analyze_with_opts(&program, opts);
+    // `analyze_with_opts` must return Ok or Err — never panic; an Ok
+    // HIR must additionally pass the structural well-formedness oracle.
+    if let Ok(hir) = axle_sema::analyze_with_opts(&program, opts) {
+        invariants::assert_hir_well_formed(&hir);
+    }
 });

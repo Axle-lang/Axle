@@ -28,6 +28,9 @@ pub(crate) struct TransformsToggle {
     // Phase C — elimination & restructuring
     pub dce:             bool,
     pub strength_reduce: bool,
+    pub cse:             bool,   // intra-block CSE; after licm, before dce
+    pub licm:            bool,   // scalar loop-invariant code motion
+    pub self_tail_call:  bool,   // self-tail-recursion → while(true)
 
     // Phase F — final annotations
     pub slot_class:      bool,
@@ -35,6 +38,9 @@ pub(crate) struct TransformsToggle {
     // Allocation peephole — drop the calloc zero-fill when the
     // following loop overwrites every element.
     pub uninit_alloc:    bool,
+
+    // Auto-vectorise affine element-wise loops (SIMD main + scalar tail)
+    pub auto_vectorize:  bool,
 
     // for-of monotonic-flag → early break rewrite
     pub monotonic_break: bool,

@@ -71,7 +71,6 @@ impl HirVisit for TerminationWalker {
                 | HirStmtKind::DoWhile(_)
                 | HirStmtKind::ForLoop(_)
                 | HirStmtKind::ForOf(_)
-                | HirStmtKind::ForIn(_)
         ) {
             self.has_loop = true;
         }

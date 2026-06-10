@@ -315,4 +315,4 @@ The host running CI is at least V3 on the GitHub Actions
 
 - [`builtins.md`](builtins.md) §"Fma" + §"Sum / Max / Min" — codegen call shape
 - [`target-features.md`](target-features.md) — `SimdCapabilities` (compile-time view) vs `CpuLevel` (runtime view)
-- `docs/src/internals/simd-cpu-dispatch.md` — user-facing book version of this page (shorter, no internal symbol names)
+- `docs/src/vectorisation/simd-cpu-dispatch.md` — user-facing book version of this page (shorter, no internal symbol names)

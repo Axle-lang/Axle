@@ -35,23 +35,18 @@ volontairement découplée ; toute évolution de la grammaire `exception` doit
 
 ---
 
-## Refactor-E — Localiser la décision « émettre le poll » dans une donnée HIR (CallEffect)
+## Refactor-E — CLOS sans code (réconciliation roadmap §6.2)
 
-> Refactor de **localisation de décision**, pas une fonctionnalité ; prépare
-> l'optimisation HIR des exceptions avant LLVM. À planifier.
-
-Aujourd'hui la décision « émettre le poll post-appel » se reconstruit au
-site d'appel à partir de `HirFunction.may_throw` + type du callee, dispersée
-dans codegen (`exceptions::post_call_check::emit_post_call_unwind_check`).
-
-`HirCallExpr` ne porte pas encore de donnée d'effet. Sans introduire de
-feature, déplacer cette décision dans un champ HIR stampé par une passe sema
-dédiée (`hir_analyses`/`analysis/call_effects.rs`), pour que :
-
-- codegen lise un booléen `call.effect.throws` au lieu de le recalculer ;
-- une future passe d'optimisation HIR (élision de poll sur appels prouvés
-  non-throwing en contexte) ait un point d'accroche unique.
-
-**Garde-fous à préserver** (contrat « sema décide, codegen transcrit ») :
-codegen ne re-dérive jamais `may_throw` / `uses_exceptions` ; le dispatch lit
-`subclass_closure`, ne le recalcule pas (CONV-001/002/028).
+> Tranché au profit de la réconciliation `remaining.md` §6.2 : la
+> partie call-node de `CallEffect` est landée (`tail_position`, stampé
+> par `hir_analyses/call_effects`), mais `throws` reste volontairement
+> un fait **par-callee** lu au chokepoint unique
+> `cg.callee_may_throw(fid)` — pas une re-dérivation de forme HIR
+> (CONV-001 est respecté : codegen lit la map `may_throw` stampée par
+> sema, il ne la recalcule pas). Dupliquer ce fait sur chaque nœud
+> `Call` créerait un canal de drift (deux sources pour la même
+> décision) sans débloquer l'élision de poll : une future passe
+> d'élision raisonnera par contexte d'appel et aura `call_effects`
+> comme point d'accroche existant. Le chemin ctor est couvert par le
+> stamp des nœuds d'allocation dans `call_site_unwind_cleanups`
+> (B-S2 (i)).

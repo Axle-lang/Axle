@@ -71,7 +71,6 @@ impl Parser {
             }
             Token::Return => self.parse_return(),
             Token::Defer => self.parse_defer(),
-            Token::Unset => self.parse_unset(),
             Token::Throw => self.parse_throw(),
             Token::Try => self.parse_try(),
             Token::Synchronized => self.parse_synchronized(),

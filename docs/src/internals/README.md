@@ -18,8 +18,8 @@ live here :
 
 | Page | What it covers |
 |---|---|
-| [Loop and idiom rewrites](./loop-and-idiom-rewrites.md) | `memset` / `memcpy` recognition, monotonic-break collapse, `abs` idiom, arithmetic peepholes, dead-code elimination |
-| [Inlining and tail calls](./inlining-and-tail-calls.md) | When the compiler inlines a body, when it stamps the LLVM `tail` qualifier |
+| [Loop and idiom rewrites](./loop-and-idiom-rewrites.md) | `memset` / `memcpy` recognition, monotonic-break collapse, loop-invariant hoisting, common-subexpression elimination, `abs` idiom, arithmetic peepholes, dead-code elimination, auto-vectorisation pointer |
+| [Inlining and tail calls](./inlining-and-tail-calls.md) | When the compiler inlines a body, when self-tail-recursion becomes a loop, when it stamps the LLVM `tail` qualifier |
 
 ## The theme-specific internals
 

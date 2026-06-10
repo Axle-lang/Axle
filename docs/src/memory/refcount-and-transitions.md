@@ -4,11 +4,10 @@
 actually allocated, how the atomics are ordered, and how the
 explicit `Shared.wrap` / `Shared.try_unwrap` transitions lower.
 
-Both transitions lower end-to-end: `Shared.wrap` emits the
-shared allocation and copies the owned payload in; `Shared.try_unwrap`
-emits the speculative atomic decrement and the unique-branch recovery
-(`shared_wrap_try_unwrap.axle` and `try_unwrap_loop_no_double_free.axle`
-in the sample suite exercise the path).
+Both transitions are fully implemented: `Shared.wrap` emits the
+shared allocation and copies the owned payload in;
+`Shared.try_unwrap` emits the speculative atomic decrement and
+the unique-branch recovery.
 
 ## Header layout
 
@@ -38,21 +37,20 @@ strong 0, and the block is freed at weak 0.
 
 The strong and weak counts are each an `AtomicU32` (four billion
 references is unreachable before OOM, so carrying both still fits the
-16-byte header). Every operation uses an explicit ordering — never
-`SeqCst`, never `Relaxed` for the counter itself.
+16-byte header). Every operation uses an explicit, deliberate
+ordering — never `SeqCst`; the clone-side increment is the one
+`Relaxed` op, its happens-before carried by the drop side.
 
 | Op | Order | Why |
 |---|---|---|
 | Init (shared allocator returns) | `Release` store of `1` | First observer of the freshly published pointer sees the initialised header (the matching `Acquire` happens implicitly on every load that follows the publishing store) |
-| `inc` (clone) | `AcqRel` `fetch_add(1)` | Strict enough to interlock with the speculative `Release` dec used by `try_unwrap` — the cloner publishes its writes through the inc and synchronises with whatever the speculator's dec published |
+| `inc` (clone) | `Relaxed` `fetch_add(1)` | The caller already holds a live strong reference, so the block is valid; the cross-thread happens-before is carried by the `Release` dec and the last-drop `Acquire` fence — exactly `Arc::clone`'s discipline |
 | `dec` (drop, count > 1) | `Release` `fetch_sub(1)` | Publishes the dropper's writes ; pairs with the last-drop fence so the eventual destructor sees them |
 | `dec` (last drop, count == 1) | `Acquire` `fence` after the `Release` `fetch_sub` | The destructor about to run must observe every write any prior holder made — even on cores that haven't seen the dec yet |
 
-The drop side mirrors Rust's `Arc<T>` exactly. The clone side
-diverges : `Arc::clone` uses `Relaxed` plus the abort-on-overflow
-branch, while Axle's refcount uses `AcqRel` so the speculative
-dec in `Shared.try_unwrap` doesn't have to lift cloners' ordering
-to enforce the happens-before chain.
+Both sides mirror Rust's `Arc<T>` exactly : a `Relaxed` clone
+with an abort-on-overflow branch, a `Release` drop, and the
+`Acquire` fence on the last drop.
 
 The Acquire fence on the last drop is load-bearing : it
 guarantees the destructor sees the fields' final values, not stale
@@ -68,26 +66,26 @@ branch is colder than the common `count > 1` path.
 
 ## Overflow
 
-The `inc` path checks the post-increment value and calls
-`std::process::abort()` if it just rolled over from `u64::MAX` to
-`0`. The alternative — silent wrap — would cause the next
-decrement to bring a still-live object to refcount zero and free
-it. A program with > 2⁶⁴ live references to one object is
-already broken ; aborting is the safer failure mode. The check
-costs one compare + a never-taken branch in the steady state,
-both perfectly predicted.
+The `inc` path checks the pre-increment value and calls
+`std::process::abort()` when the 32-bit count is about to wrap
+from `u32::MAX` to `0`. The alternative — silent wrap — would
+cause the next decrement to bring a still-live object to refcount
+zero and free it. A program with > 2³² live references to one
+object is already broken ; aborting is the safer failure mode.
+The check costs one compare + a never-taken branch in the steady
+state, both perfectly predicted.
 
 `Arc<T>` in Rust's stdlib makes the same trade-off (saturate +
 abort), so the per-clone overhead is identical.
 
-## `Shared.wrap(own T)` lowering — planned
+## `Shared.wrap` lowering
 
 ```axle
-let owned : own Cache = new Cache();
-let s     : Shared<Cache> = Shared.wrap(owned);
+let owned = new Cache();                       // uniquely owned
+let s : Shared<Cache> = Shared.wrap(owned);    // owned consumed
 ```
 
-The planned emission sequence :
+The emission sequence :
 
 1. Call the shared allocator for `sizeof Cache` — fresh refcount
    header (count = 1) + uninitialised payload.
@@ -99,25 +97,32 @@ The source binding is consumed at compile time (`own` semantics) —
 no scope-exit cleanup runs on it later. The class identity is
 preserved bit-for-bit ; no constructor is re-invoked.
 
-## `Shared.try_unwrap(Shared<T>)` lowering — planned
+## `Shared.try_unwrap` lowering
 
 ```axle
-let owned : own Cache | null = Shared.try_unwrap(s);
+let owned = Shared.try_unwrap(s);    // unique value, or null
 ```
 
-The planned emission speculatively decrements the refcount and
-branches on the post-dec value :
+The emission speculatively decrements the refcount and branches
+on the pre-dec value :
 
-- **`old_count == 1`** (last reference) → the dec succeeded
-  unconditionally. Emit a fresh owned allocation, `memcpy` the
-  payload, free the shared cell, and return `Some(own T)`.
-- **`old_count > 1`** → re-increment to undo the speculative dec.
-  Return `None`. Other holders' `Shared<T>` references stay
-  valid.
+- **`old_count == 1`** (last reference) → the dec hit zero. Emit
+  a fresh owned allocation, `memcpy` the payload, free the shared
+  cell, and return the owned pointer.
+- **`old_count > 1`** → return `null`. There is **no**
+  restore-increment : `try_unwrap` consumes `s` uniformly, so on
+  the contended outcome your reference is genuinely released —
+  the surviving holders keep the object alive and free it at
+  their own scope exits.
 
-The atomic dec is the same `Release`-ordered op as any drop. The
-re-increment on the `> 1` branch uses `AcqRel` to match the
-clone-side ordering.
+The atomic dec is the same `Release`-ordered op as any drop ; the
+`Acquire` fence taken on the last drop already orders the
+`memcpy` against another thread's final write through the shared
+handle. The nullable result lowers to a plain pointer (`null` =
+no value), so the two branches merge in a single `phi`. The value
+recovered on the unique branch is an ordinary owned heap object :
+its scope-exit cleanup frees it exactly once, unless you move it
+on (return it, store it, re-wrap it).
 
 ## See also
 

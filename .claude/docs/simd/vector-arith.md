@@ -77,6 +77,19 @@ Integer-lane vectors lower the same shape: `+ - * / %` map to
 `build_int_add` / `_sub` / `_mul` / `_signed_div` / `_signed_rem`,
 so `i32x4 % i32x4` produces `srem <4 x i32>`.
 
+## Divisor guard
+
+Vector `/` and `%` carry the same runtime UB guard as their scalar
+counterparts, lifted lane-wise (`ops/arith.rs::emit_vector_div_guard`):
+the per-lane "bad divisor" mask (`r == 0`; for integers also
+`l == INT_MIN && r == -1`) folds to one `i1` through
+`llvm.vector.reduce.or.vNi1` and aborts via `axle_panic_msg` before the
+divide. A zero lane therefore traps like a scalar zero divisor instead
+of producing a poison (`sdiv`) or `±Inf` (`fdiv`) lane. `auto_vectorize`
+never reaches this (it excludes `Div`); the guard covers hand-written
+vector expressions. Fixture:
+`tests/samples/compile_pass/simd/vector_div_nonzero_lanes.axle`.
+
 Working end-to-end fixture:
 `tests/samples/compile_pass/simd/dot_product.axle` exercises arith
 in the FMA path implicitly (`fma(va, vb, acc)` is `va * vb + acc`)

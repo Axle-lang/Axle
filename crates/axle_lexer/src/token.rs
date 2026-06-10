@@ -107,8 +107,6 @@ pub enum Token {
     Free,
     #[token("defer")]
     Defer,
-    #[token("unset")]
-    Unset,
     #[token("ptr")]
     Ptr,
     #[token("unsafe")]
@@ -152,12 +150,8 @@ pub enum Token {
     As,
     #[token("is")]
     Is,
-    #[token("auto")]
-    Auto,
     #[token("of")]
     Of,
-    #[token("in")]
-    In,
 
     // === PRIMITIVE TYPES (Axle low-level) ===
     #[token("i8")]
@@ -172,7 +166,7 @@ pub enum Token {
     TypeF32,
     #[token("f64")]
     TypeF64,
-    #[token("boolean")]
+    #[token("bool")]
     TypeBoolean,
     #[token("char")]
     TypeChar,
@@ -252,6 +246,12 @@ pub enum Token {
     ShlAssign,
     #[token(">>=")]
     ShrAssign,
+    #[token("&&=")]
+    AndAssign,
+    #[token("||=")]
+    OrAssign,
+    #[token("??=")]
+    CoalesceAssign,
     #[token("..=")]
     DotDotEq,
     #[token("..")]
@@ -336,7 +336,7 @@ pub mod primitive_ty {
     pub const I64: &str = "i64";
     pub const F32: &str = "f32";
     pub const F64: &str = "f64";
-    pub const BOOLEAN: &str = "boolean";
+    pub const BOOLEAN: &str = "bool";
     pub const CHAR: &str = "char";
     pub const STRING: &str = "string";
 }

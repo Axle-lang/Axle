@@ -22,7 +22,7 @@
 |---|---|---|
 | `send(value)` | `(i32) : void` | `InterruptedException` |
 | `receive` | `() : i32` | `InterruptedException` |
-| `trySend(value)` | `(i32) : boolean` | — |
+| `trySend(value)` | `(i32) : bool` | — |
 | `tryReceive` | `() : i32` | — |
 | `close` | `() : void` | `IOException` |
 
@@ -45,9 +45,9 @@
 | `join` | `() : void` | `UnsupportedOperationException` (not implemented) |
 | `joinWithTimeout(millis)` | `(i64) : void` | `UnsupportedOperationException` (not implemented) |
 | `getName` / `getId` | `() : string` / `() : i64` | — |
-| `isAlive` | `() : boolean` | — |
-| `isDaemon` | `() : boolean` | `UnsupportedOperationException` (not implemented) |
-| `setDaemon(daemon)` | `(boolean) : void` | `UnsupportedOperationException` (not implemented) |
+| `isAlive` | `() : bool` | — |
+| `isDaemon` | `() : bool` | `UnsupportedOperationException` (not implemented) |
+| `setDaemon(daemon)` | `(bool) : void` | `UnsupportedOperationException` (not implemented) |
 
 ### `class ReentrantLock`
 
@@ -56,7 +56,7 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 | Method | Signature |
 |---|---|
 | `lock` / `unlock` | `() : void` |
-| `tryLock` / `isLocked` | `() : boolean` |
+| `tryLock` / `isLocked` | `() : bool` |
 
 ### `class UnboundedChannel implements Channel`
 
@@ -64,7 +64,7 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 |---|---|---|
 | `send(value)` | `(i32) : void` | `InterruptedException` |
 | `receive` | `() : i32` | `InterruptedException` |
-| `trySend(value)` | `(i32) : boolean` | — |
+| `trySend(value)` | `(i32) : bool` | — |
 | `tryReceive` | `() : i32` | — |
 | `close` | `() : void` | `IOException` |
 
@@ -75,7 +75,7 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 | `constructor(capacity)` | `(i32)` | — |
 | `send(value)` | `(i32) : void` | `InterruptedException` |
 | `receive` | `() : i32` | `InterruptedException` |
-| `trySend(value)` | `(i32) : boolean` | — |
+| `trySend(value)` | `(i32) : bool` | — |
 | `tryReceive` | `() : i32` | — |
 | `close` | `() : void` | `IOException` |
 
@@ -89,7 +89,7 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 | `execute(task)` | `(Runnable) : void` | `UnsupportedOperationException` (not implemented) |
 | `shutdown` | `() : void` | — |
 | `waitForTermination` | `() : void` | `UnsupportedOperationException` (not implemented) |
-| `waitForTerminationWithTimeout(millis)` | `(i64) : boolean` | `UnsupportedOperationException` (not implemented) |
+| `waitForTerminationWithTimeout(millis)` | `(i64) : bool` | `UnsupportedOperationException` (not implemented) |
 
 ### `class AtomicI32`
 
@@ -115,10 +115,10 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 
 | Method | Signature |
 |---|---|
-| `constructor(initial)` | `(boolean)` |
-| `get` | `() : boolean` |
-| `set(newValue)` | `(boolean) : void` |
-| `compareAndSet(expected, update)` | `(boolean, boolean) : boolean` |
+| `constructor(initial)` | `(bool)` |
+| `get` | `() : bool` |
+| `set(newValue)` | `(bool) : void` |
+| `compareAndSet(expected, update)` | `(bool, bool) : bool` |
 
 ### `class CountDownLatch`
 
@@ -127,7 +127,7 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 | `constructor(count)` | `(i32)` | — |
 | `countDown` | `() : void` | — |
 | `waitFor` | `() : void` | `InterruptedException` |
-| `waitForWithTimeout(millis)` | `(i64) : boolean` | `InterruptedException` |
+| `waitForWithTimeout(millis)` | `(i64) : bool` | `InterruptedException` |
 | `getCount` | `() : i32` | — |
 
 ### `class ReadWriteLock`
@@ -136,7 +136,7 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 |---|---|
 | `readLock` / `readUnlock` | `() : void` |
 | `writeLock` / `writeUnlock` | `() : void` |
-| `tryReadLock` / `tryWriteLock` | `() : boolean` |
+| `tryReadLock` / `tryWriteLock` | `() : bool` |
 
 ### `class Semaphore`
 
@@ -144,7 +144,7 @@ Backed by `parking_lot`'s raw reentrant mutex. The Axle ABI exposes explicit `lo
 |---|---|---|
 | `constructor(permits)` | `(i32)` | — |
 | `acquire` | `() : void` | `InterruptedException` |
-| `tryAcquire` | `() : boolean` | — |
+| `tryAcquire` | `() : bool` | — |
 | `release` | `() : void` | — |
 | `availablePermits` | `() : i32` | — |
 

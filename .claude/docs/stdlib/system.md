@@ -13,12 +13,12 @@
 | `sleep(ms)` | `(i64) : void` |
 | `gc()` (no-op) | `() : void` |
 | `getProperty(key)` | `(string) : string` |
-| `hasProperty(key)` | `(string) : boolean` |
+| `hasProperty(key)` | `(string) : bool` |
 | `setProperty(key, value)` | `(string, string) : void` |
 
 ### `class System` (static facade)
 
-Same names as the free fns; routes through the same FFI helpers.
+Same names as the free fns; each method is a same-file pure-Axle delegation to the free fn of the same name (no `native fn` inside the façade — enforced by `tools/check_facade_delegates.sh`).
 
 ## `std/system/process`
 
@@ -32,7 +32,7 @@ Same names as the free fns; routes through the same FFI helpers.
 | `argAt(index)` | `(i32) : string` | `IndexOutOfBoundsException` |
 | `programName()` (argv[0]) | `() : string` | — |
 | `getEnv(key)` / `envOrDefault(key, fallback)` | `(string) : string` / `(string, string) : string` | — |
-| `hasEnv(key)` | `(string) : boolean` | — |
+| `hasEnv(key)` | `(string) : bool` | — |
 | `setEnv(key, value)` / `unsetEnv(key)` | `(string, string) : void` / `(string) : void` | — |
 | `pid()` / `parentPid()` | `() : i64` | — |
 | `exit(code)` (alias `System.exit`) | `(i32) : void` | — |
@@ -55,7 +55,7 @@ Same names as the free fns; routes through the same FFI helpers.
 |---|---|---|
 | `waitFor` (-1 on error) | `() : i32` | — |
 | `exitValue` / `pid` | `() : i32` / `() : i64` | — |
-| `isAlive` | `() : boolean` | — |
+| `isAlive` | `() : bool` | — |
 | `destroy` | `() : void` | — |
 | `getStdout` / `getStderr` | `() : string` | — |
 | `close` (kills child if still running, then releases handle) | `() : void` | `IOException` |
@@ -66,9 +66,9 @@ Minimal argv parser.
 
 | fn | sig |
 |---|---|
-| `argParseFlag(name)` | `(string) : boolean` |
+| `argParseFlag(name)` | `(string) : bool` |
 | `argParseOption(name)` ("" if absent) | `(string) : string` |
-| `argHasOption(name)` | `(string) : boolean` |
+| `argHasOption(name)` | `(string) : bool` |
 | `argFirstPositional()` (-1 if none) | `() : i32` |
 
 ## `std/system/env`
@@ -88,7 +88,7 @@ Leveled stderr logger. Process-wide minimum level (AtomicI32 gate so below-thres
 |---|---|
 | `setLevel(level)` / `getLevel()` | `(i32) : void` / `() : i32` |
 | `trace(message)` / `debug` / `info` / `warn` / `error` | `(string) : void` |
-| `isEnabled(level)` | `(i32) : boolean` |
+| `isEnabled(level)` | `(i32) : bool` |
 
 ## `std/system/sysinfo`
 

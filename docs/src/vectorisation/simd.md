@@ -103,6 +103,20 @@ let q : i32x4 = u % v;       // signed integer remainder per lane
 Both operands must have identical `(elem, lanes)` — no implicit
 broadcasting. Use `.splat(...)` to lift a scalar.
 
+Lane-wise `/` and `%` carry the same divide-by-zero protection as
+their scalar counterparts : if any lane's divisor is zero (or, for
+integer lanes, a lane computes `INT_MIN / -1`), the program aborts
+with a runtime error before the divide — exactly as a scalar zero
+divisor would. A bad lane never silently yields `±Inf` or a poison
+value :
+
+```axle
+let a : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
+let b : f64x4 = f64x4(2.0, 0.0, 2.0, 2.0);
+let q : f64x4 = a / b;   // aborts: vector float division:
+                         //         a lane divisor is zero
+```
+
 ### A complete example
 
 Dot product over `f64[8]` arrays via two AVX-shaped FMA chunks plus
@@ -152,8 +166,23 @@ happens at process startup based on the actual host capabilities.
 
 ## Auto-vectorisation
 
-For loops that the compiler should vectorise itself, the two
-annotations below attach to `for`, `while`, or `do-while`. Both are
+Simple element-wise loops vectorise with no annotation at all :
+
+```axle
+for (i of 0..n) {
+    out[i] = a[i] * x + b[i];
+}
+```
+
+A loop of this shape — same-index reads, loop-invariant scalars,
+and `+` / `-` / `*` in the body — is rewritten by the compiler into
+a vector main loop plus a scalar tail for the remainder,
+guaranteed, independent of any optimiser cost model. Loops
+containing `/` or `%` keep their scalar form (and their
+per-element divisor checks).
+
+For every other loop, the two annotations below attach to `for`,
+`while`, or `do-while` and steer LLVM's own vectoriser. Both are
 honoured at `-O1` and up.
 
 ### `@vectorize`

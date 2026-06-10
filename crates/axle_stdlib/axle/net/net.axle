@@ -46,7 +46,7 @@ class Socket implements Closeable {
     native fn getOutputStream() : i32 throws IOException;
 
     /** Whether the underlying socket is currently connected. */
-    native fn isConnected() : boolean;
+    native fn isConnected() : bool;
     /** Resolved IP address of the remote peer, as a string. */
     native fn getInetAddress() : string;
     /** Remote port this socket is connected to. */
@@ -196,7 +196,7 @@ class HttpResponse {
      */
     native fn header(name : string) : string;
     /** Whether the status code is in the 2xx success range. */
-    native fn isSuccess() : boolean;
+    native fn isSuccess() : bool;
 }
 
 // ─── InetAddress — host + IP address pair ──────────────────
@@ -234,5 +234,5 @@ class InetAddress {
      * unreachable or invalid handle.
      * @param timeoutMillis  reachability probe timeout in milliseconds
      */
-    native fn isReachable(timeoutMillis : i32) : boolean;
+    native fn isReachable(timeoutMillis : i32) : bool;
 }

@@ -43,9 +43,10 @@ parking_lot.workspace = true
 paste.workspace = true
 regex.workspace = true
 thiserror.workspace = true
-# Fast random-seeded hasher backing the stdlib collections
-# (`HashMap` / `HashSet`). See the workspace Cargo.toml note.
-ahash.workspace = true
+# OS CSPRNG seeding the global RNG once at startup (`native/numeric/
+# random.rs`). That seed also keys the HashMap/HashSet hashing, so it
+# must be OS entropy, not the clock. See the workspace Cargo.toml note.
+getrandom.workspace = true
 
 # The stdlib build pipeline runs lex/parse/sema on every
 # `axle/*.axle` file and cross-checks the Rust impls in

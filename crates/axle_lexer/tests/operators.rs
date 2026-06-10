@@ -31,6 +31,9 @@ fn test_assignment_operators() {
     assert_lex("^=", Token::CaretAssign);
     assert_lex("<<=", Token::ShlAssign);
     assert_lex(">>=", Token::ShrAssign);
+    assert_lex("&&=", Token::AndAssign);
+    assert_lex("||=", Token::OrAssign);
+    assert_lex("??=", Token::CoalesceAssign);
 }
 
 #[test]
@@ -109,6 +112,19 @@ fn test_operator_priority() {
 
     let tokens = tokenize("||").unwrap();
     assert_eq!(tokens[0].token, Token::Or);
+    assert_eq!(tokens.len(), 2);
+
+    // The three-char compounds must outrank their two-char prefixes.
+    let tokens = tokenize("&&=").unwrap();
+    assert_eq!(tokens[0].token, Token::AndAssign);
+    assert_eq!(tokens.len(), 2);
+
+    let tokens = tokenize("||=").unwrap();
+    assert_eq!(tokens[0].token, Token::OrAssign);
+    assert_eq!(tokens.len(), 2);
+
+    let tokens = tokenize("??=").unwrap();
+    assert_eq!(tokens[0].token, Token::CoalesceAssign);
     assert_eq!(tokens.len(), 2);
 }
 

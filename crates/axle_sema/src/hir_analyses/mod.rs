@@ -40,6 +40,7 @@ pub mod subclass_closure;
 pub mod tail_call;
 pub mod termination;
 
+use axle_common::{timed, Profiler};
 use axle_hir::HirProgram;
 
 /// Run every read-only analysis on `program` and flip the matching
@@ -49,81 +50,93 @@ use axle_hir::HirProgram;
 /// analysis means changing only this file plus
 /// `axle_hir::program::AnalysesRun` and
 /// `HirProgram::assert_analyses_ran`.
-pub(crate) fn run_all(program: &mut HirProgram) {
+pub(crate) fn run_all(program: &mut HirProgram, prof: Option<&Profiler>) {
+    // Each analysis is timed individually under `--verbose`; the
+    // `analyses_run` bit flip stays outside the timed window (it's a
+    // single bool store, not part of the pass's cost).
+    macro_rules! analysis {
+        ($name:literal, $run:expr) => {
+            timed(prof, $name, 2, || $run)
+        };
+    }
+
     // `may_throw` fixpoint: which user functions can propagate an
     // exception. Drives codegen's polling-skip optimisation.
-    may_throw::compute(program);
+    analysis!("may_throw", may_throw::compute(program));
     program.analyses_run.may_throw = true;
     // Tail-call detector — codegen reads `tail_call_sites` after
     // `build_call` and stamps the LLVM `tail` qualifier.
-    tail_call::compute(program);
+    analysis!("tail_call", tail_call::compute(program));
     program.analyses_run.tail_call = true;
     // Project the tail-call site set onto each `Call` node's
     // `effect.tail_position`, so codegen reads the fact off the node it
     // already holds rather than the `HirNodeId`-keyed set. Must run after
     // `tail_call::compute`.
-    call_effects::run(program);
+    analysis!("call_effects", call_effects::run(program));
     program.analyses_run.call_effects = true;
     // Per-fn purity classification — drives `memory(none)`.
-    purity::run(program);
+    analysis!("purity", purity::run(program));
     program.analyses_run.purity = true;
     // Per-fn termination — drives `willreturn` / `mustprogress`.
-    termination::compute(program);
+    analysis!("termination", termination::compute(program));
     program.analyses_run.termination = true;
     // Per-fn arena usage — drives `emit_arena_reset_if_used`.
-    arena_usage::compute(program);
+    analysis!("arena_usage", arena_usage::compute(program));
     program.analyses_run.arena_usage = true;
     // Per-fn FFI-string ownership — drives exit-path libc free.
-    ffi_string_ownership::compute(program);
+    analysis!(
+        "ffi_string_ownership",
+        ffi_string_ownership::compute(program)
+    );
     program.analyses_run.ffi_string_ownership = true;
     // Per-ctor "all fields initialised" classification — drives
     // the skip-pre-ctor-memset optimisation.
-    ctor_init::run(program);
+    analysis!("ctor_init", ctor_init::run(program));
     program.analyses_run.ctor_init = true;
     // Per-loop "body has outer-continue" classification — drives
     // codegen's increment-folded vs dedicated update-bb choice.
-    loop_shape::run(program);
+    analysis!("loop_shape", loop_shape::run(program));
     program.analyses_run.loop_shape = true;
     // Per-allocation-site tier decision — stamps `HirAllocStrategy`
     // on every alloc shape. Must run after `uninit_alloc` so the
     // classifier sees the final `ArrayRepeat.uninit_ok` value.
-    alloc_routing::run(program);
+    analysis!("alloc_routing", alloc_routing::run(program));
     program.analyses_run.alloc_routing = true;
     // Per-loop arena-scope classification — drives the
     // mark / reset_to_mark wrapping on per-iteration arena loops.
-    loop_arena_scope::compute(program);
+    analysis!("loop_arena_scope", loop_arena_scope::compute(program));
     program.analyses_run.loop_arena_scope = true;
     // Per-loop unroll/vectorize directive — combines the
     // `@vectorize` source hint with the heuristic detectors moved
     // out of codegen (small-trip, non-affine, strided scatter).
-    loop_unroll::run(program);
+    analysis!("loop_unroll", loop_unroll::run(program));
     program.analyses_run.loop_unroll = true;
     // Per-expression signedness stamps on `HirIndexExpr` /
     // `HirRangeBinary` plus per-local `known_nonneg`. Codegen reads
     // these to pick `zext` vs `sext` and `ULT`/`SLT`.
-    index_signedness::run(program);
+    analysis!("index_signedness", index_signedness::run(program));
     program.analyses_run.index_signedness = true;
     // Per-fn effective return type — codegen reads
     // `HirFunction::effective_return_type` (handles the
     // `void main` → `i32 main` promotion).
-    main_signature::run(program);
+    analysis!("main_signature", main_signature::run(program));
     program.analyses_run.main_signature = true;
     // Per-parameter LLVM-ABI attribute summary — codegen reads
     // `HirParameter::abi_attrs` for `nonnull` / `noundef`.
-    param_abi_attrs::run(program);
+    analysis!("param_abi_attrs", param_abi_attrs::run(program));
     program.analyses_run.param_abi_attrs = true;
     // Per-field-load ABI attribute summary — codegen reads
     // `HirFieldExpr::load_attrs` for the load instruction's
     // `!nonnull` metadata.
-    load_abi_attrs::run(program);
+    analysis!("load_abi_attrs", load_abi_attrs::run(program));
     program.analyses_run.load_abi_attrs = true;
     // Per-function `alwaysinline` decision — codegen reads
     // `HirFunction::inline_hint`.
-    inline_decision::run(program);
+    analysis!("inline_decision", inline_decision::run(program));
     program.analyses_run.inline_decision = true;
     // Per-class subclass closure — codegen's exception dispatch
     // looks up `subclass_closure[Expected]` instead of recomputing
     // the transitive `extends` closure per catch arm.
-    subclass_closure::run(program);
+    analysis!("subclass_closure", subclass_closure::run(program));
     program.analyses_run.subclass_closure = true;
 }

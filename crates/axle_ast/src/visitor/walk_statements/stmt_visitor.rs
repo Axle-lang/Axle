@@ -55,13 +55,6 @@ pub trait StatementVisitor {
         _body: &Block,
     ) {
     }
-    fn visit_for_in(
-        &mut self,
-        _pattern: &crate::pattern::ForPattern,
-        _iterable: &crate::Expression,
-        _body: &Block,
-    ) {
-    }
     fn visit_while(&mut self, _condition: &crate::Expression, _body: &Block) {}
     fn visit_do_while(&mut self, _body: &Block, _condition: &crate::Expression) {}
     fn visit_defer(&mut self, _deferred: &Statement) {}
@@ -82,7 +75,6 @@ pub trait StatementVisitor {
     fn visit_unsafe(&mut self, _block: &Block) {}
     fn visit_break(&mut self) {}
     fn visit_continue(&mut self) {}
-    fn visit_unset(&mut self, _var_name: &str) {}
 }
 
 /// Dispatch statement to appropriate visitor method AND automatically traverse child blocks.
@@ -115,7 +107,6 @@ pub fn walk_stmt_tree_with_recursion(visitor: &mut dyn StatementVisitor, stmt: &
         }
         StatementKind::ForLoop { body, .. }
         | StatementKind::ForOf { body, .. }
-        | StatementKind::ForIn { body, .. }
         | StatementKind::While { body, .. } => {
             for child in &body.statements {
                 walk_stmt_tree_with_recursion(visitor, child);
@@ -171,7 +162,6 @@ pub fn walk_stmt_tree_with_recursion(visitor: &mut dyn StatementVisitor, stmt: &
         | StatementKind::Throw(_)
         | StatementKind::Break
         | StatementKind::Continue
-        | StatementKind::Unset(_)
         | StatementKind::Declaration(_)
         | StatementKind::SuperCall { .. } => {}
     }
@@ -219,14 +209,6 @@ pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
             vectorize_hint: _,
         } => {
             visitor.visit_for_of(pattern, iterable, body);
-        }
-        StatementKind::ForIn {
-            pattern,
-            iterable,
-            body,
-            vectorize_hint: _,
-        } => {
-            visitor.visit_for_in(pattern, iterable, body);
         }
         StatementKind::While {
             condition,
@@ -281,9 +263,6 @@ pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
         }
         StatementKind::Continue => {
             visitor.visit_continue();
-        }
-        StatementKind::Unset(var_name) => {
-            visitor.visit_unset(var_name);
         }
     }
 }

@@ -20,7 +20,7 @@
  */
 interface Iterator<T> {
     /** True while at least one element remains to be returned. */
-    hasNext() : boolean;
+    hasNext() : bool;
     /** Advance and return the next element. Call only after `hasNext()`. */
     next() : T;
 }
@@ -32,17 +32,17 @@ interface Iterator<T> {
  */
 interface Collection<T> {
     /** Add `element`; returns whether the collection changed. */
-    add(element : T) : boolean;
+    add(element : T) : bool;
     /** Remove one occurrence of `element`; returns whether it was present. */
-    remove(element : T) : boolean;
+    remove(element : T) : bool;
     /** Drop every element, leaving the collection empty. */
     clear() : void;
     /** True when an equal element is held. */
-    contains(element : T) : boolean;
+    contains(element : T) : bool;
     /** Live element count. */
     size() : i32;
     /** True when no elements are held. */
-    isEmpty() : boolean;
+    isEmpty() : bool;
 }
 
 /**
@@ -51,7 +51,7 @@ interface Collection<T> {
  */
 interface List<T> {
     /** Append `element` to the end; always changes the list. */
-    add(element : T) : boolean;
+    add(element : T) : bool;
     /**
      * Element at `index`.
      * @throws IndexOutOfBoundsException when `index` is negative or `>= size`.
@@ -75,11 +75,11 @@ interface List<T> {
      */
     indexOf(element : T) : i32;
     /** True when an equal element is held. */
-    contains(element : T) : boolean;
+    contains(element : T) : bool;
     /** Live element count. */
     size() : i32;
     /** True when the list is empty. */
-    isEmpty() : boolean;
+    isEmpty() : bool;
     /** Drop every element. */
     clear() : void;
 }
@@ -90,15 +90,15 @@ interface List<T> {
  */
 interface Set<T> {
     /** Add `element` if absent; returns `true` only on a genuine insert. */
-    add(element : T) : boolean;
+    add(element : T) : bool;
     /** Remove `element`; returns whether it was present. */
-    remove(element : T) : boolean;
+    remove(element : T) : bool;
     /** True when an equal element is a member. */
-    contains(element : T) : boolean;
+    contains(element : T) : bool;
     /** Number of distinct elements. */
     size() : i32;
     /** True when the set is empty. */
-    isEmpty() : boolean;
+    isEmpty() : bool;
     /** Drop every element. */
     clear() : void;
 }
@@ -117,13 +117,13 @@ interface Map<K, V> {
      */
     get(key : K) : V throws NoSuchElementException;
     /** Remove the entry for `key`; returns whether it was present. */
-    remove(key : K) : boolean;
+    remove(key : K) : bool;
     /** True when `key` has a bound value. */
-    containsKey(key : K) : boolean;
+    containsKey(key : K) : bool;
     /** Number of entries. */
     size() : i32;
     /** True when the map holds no entries. */
-    isEmpty() : boolean;
+    isEmpty() : bool;
     /** Drop every entry. */
     clear() : void;
 }

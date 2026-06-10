@@ -66,8 +66,8 @@ Only the *contract* differs:
 
 `Shared<T>` is a **type wrapper**, not a prefix — it has a real
 runtime cost (atomic refcount, 16-byte header). It composes with
-generics like any other type (`ArrayList<Shared<Cell>>`,
-`Shared<Cache>` as a field, …). See
+the rest of the type system (`Shared<Cache>` as a class field, a
+`spawn` argument, a return type, …). See
 [its dedicated page](./shared.md).
 
 You **never** annotate lifetimes, storage tiers, or `free` calls.
@@ -111,13 +111,25 @@ These properties hold for every program ; no user opt-in.
   (and per-iteration when the compiler proves the body's
   allocations don't escape).
 - **`Shared<T>` is thread-safe** — the refcount inc/dec are atomic
-  ops with acquire/release ordering. The destructor on the last
-  drop sees every write any prior holder made.
-- **Refcount overflow aborts** the process — reaching `u64::MAX`
+  ops whose ordering guarantees the destructor on the last drop
+  sees every write any prior holder made.
+- **Refcount overflow aborts** the process — saturating the
+  32-bit count (about four billion live references to one object)
   is the symptom of a bug, never a useful program state.
 - **OOM is observable, not fatal.** Allocation failure raises
   `IllegalStateException` and returns null ; user code that
   catches the exception can recover.
+- **Owned locals are released when an exception propagates.**
+  When a call — or a constructor — throws out of a function with
+  no enclosing `try`, everything the abandoned scope owned
+  (shared handles, dynamic arrays, owned objects) is released on
+  the way out, and the function's `defer`s still fire. A
+  propagated exception never leaks what the scope owned.
+- **Classes that own heap fields free them automatically.** A
+  class whose fields are dynamic arrays, owned objects, or
+  `Shared<T>` / `Weak<T>` handles gets a compiler-synthesised
+  destructor that releases each owned field when the instance is
+  destroyed — you never write that cleanup.
 - **Allocations ≥ 2 MiB route through huge pages** on Linux
   (`mmap` + `MADV_HUGEPAGE`) so large buffers don't fragment the
   general libc heap. The threshold is one constant shared by the
@@ -136,17 +148,21 @@ pages.
 ## `defer` for ad-hoc cleanup
 
 ```axle
-fn process(path : string) : void throws IOException {
-    let f : File = File.open(path);
-    defer { f.close(); }
-    process_lines(f);
+use std::io::BufferedReader;
+
+fn first_line(path : string) : string throws IOException {
+    let fis : FileInputStream = new FileInputStream(path);
+    defer { fis.close(); }
+    let br : BufferedReader = new BufferedReader(fis);
+    return br.readLine();
 }
 ```
 
-`f.close()` runs on every exit path from the enclosing block —
-normal fall-through, early `return`, propagated `throw`. Defers
-nest LIFO; if you have three of them, the last-registered fires
-first.
+`fis.close()` runs on every exit path from the **enclosing
+function** — normal fall-through, early `return`, propagated
+`throw`. A `defer` written inside a nested block still fires at
+function exit, not at the inner block's end. Defers stack LIFO;
+if you have three of them, the last-registered fires first.
 
 ---
 
@@ -156,11 +172,13 @@ first.
   atomic op. If you can prove single ownership, drop the `Shared`
   wrapper and let the compiler stack- or arena-promote the
   allocation.
-- **Arena objects do not run destructors.** If your class has
-  cleanup logic (file handle, mutex, network socket), the
-  compiler routes it to heap instead of arena, even if escape
-  analysis would otherwise allow promotion. Add a destructor
-  intentionally to opt out of arena.
+- **Arena objects do not run destructors.** The arena release is
+  a bulk reset, so per-object cleanup never runs there. The
+  compiler keeps destructor-bearing classes — including classes
+  whose destructor is synthesised because they own heap fields —
+  off the arena, even when escape analysis would otherwise allow
+  promotion. For external resources (file handle, socket), pair
+  the object with a `defer … close()`.
 - **Escape through return demotes from stack to heap.** A
   function that returns a `new T()` cannot stack-allocate it —
   the value must survive the frame pop.
@@ -171,7 +189,7 @@ first.
   when it can't prove non-escape ; allocations then accumulate
   until the function exit reset. Factor the loop body into a
   helper if you want a strict per-call reset.
-- **Refcount overflow aborts.** Holding > 2⁶⁴ live references
+- **Refcount overflow aborts.** Holding > 2³² live references
   to one object is not a useful program — the runtime treats it
   as a bug and exits.
 

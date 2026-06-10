@@ -21,8 +21,8 @@ T ∈ {i32, i64, f64, string}.
 | `get(index)` | `(i32) : T` | `IndexOutOfBoundsException` |
 | `set(index, value)` | `(i32, T) : T` | `IndexOutOfBoundsException` |
 | `removeAt(index)` | `(i32) : T` | `IndexOutOfBoundsException` |
-| `indexOf(value)` / `contains(value)` | `(T) : i32` / `(T) : boolean` | — |
-| `size` / `isEmpty` | `() : i32` / `() : boolean` | — |
+| `indexOf(value)` / `contains(value)` | `(T) : i32` / `(T) : bool` | — |
+| `size` / `isEmpty` | `() : i32` / `() : bool` | — |
 | `clear` | `() : void` | — |
 
 ## `class HashSet<T>`
@@ -31,9 +31,9 @@ T ∈ {i32, i64, string} — **f64 elements deliberately unsupported**, the same
 
 | Method | Signature |
 |---|---|
-| `add(value)` / `remove(value)` | `(T) : boolean` |
-| `contains(value)` | `(T) : boolean` |
-| `size` / `isEmpty` | `() : i32` / `() : boolean` |
+| `add(value)` / `remove(value)` | `(T) : bool` |
+| `contains(value)` | `(T) : bool` |
+| `size` / `isEmpty` | `() : i32` / `() : bool` |
 | `clear` | `() : void` |
 
 ## `class HashMap<K, V>`
@@ -46,9 +46,9 @@ V ∈ {i32, i64, f64, string}. 12 K/V pairs total.
 | `put(key, value)` | `(K, V) : void` | — |
 | `get(key)` | `(K) : V` | `NoSuchElementException` |
 | `getOrDefault(key, defaultValue)` | `(K, V) : V` — returns `defaultValue` on miss | — |
-| `remove(key)` | `(K) : boolean` — true iff key was present | — |
-| `containsKey(key)` | `(K) : boolean` | — |
-| `size` / `isEmpty` | `() : i32` / `() : boolean` | — |
+| `remove(key)` | `(K) : bool` — true iff key was present | — |
+| `containsKey(key)` | `(K) : bool` | — |
+| `size` / `isEmpty` | `() : i32` / `() : bool` | — |
 | `clear` | `() : void` | — |
 
 Use `getOrDefault` for hot-path lookups : it does one SwissTable probe
