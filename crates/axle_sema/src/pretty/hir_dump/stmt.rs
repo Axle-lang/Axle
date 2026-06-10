@@ -3,8 +3,8 @@
 use super::expr::expr_to_str;
 use crate::pretty::pretty_type;
 use axle_hir::{
-    HirBlock, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt,
-    HirProgram, HirStmt, HirStmtKind, HirSuperCall, HirTryCatchStmt, HirVariableDecl, HirWhileStmt,
+    HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirProgram,
+    HirStmt, HirStmtKind, HirSuperCall, HirTryCatchStmt, HirVariableDecl, HirWhileStmt,
 };
 use std::fmt::Write;
 
@@ -39,7 +39,6 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
         HirStmtKind::DoWhile(dw) => write_do_while(out, program, dw, indent),
         HirStmtKind::ForLoop(fl) => write_for_loop(out, program, fl, indent),
         HirStmtKind::ForOf(f) => write_for_of(out, program, f, indent),
-        HirStmtKind::ForIn(f) => write_for_in(out, program, f, indent),
         HirStmtKind::Break => {
             write_indent(out, indent);
             out.push_str("break;\n");
@@ -181,10 +180,6 @@ pub(super) fn write_stmt(out: &mut String, program: &HirProgram, stmt: &HirStmt,
                 hi = expr_to_str(program, &s.range.hi),
             );
         }
-        HirStmtKind::Unset(id) => {
-            write_indent(out, indent);
-            let _ = writeln!(out, "<unset local#{}>", id.0);
-        }
         HirStmtKind::NestedItem(_) => {
             write_indent(out, indent);
             out.push_str("<nested-item>\n");
@@ -277,19 +272,6 @@ fn write_for_of(out: &mut String, program: &HirProgram, f: &HirForOfStmt, indent
     let _ = writeln!(
         out,
         "for {} of {} {{",
-        for_pattern_to_str(&f.pattern),
-        expr_to_str(program, &f.iterable),
-    );
-    write_block(out, program, &f.body, indent + 2);
-    write_indent(out, indent);
-    out.push_str("}\n");
-}
-
-fn write_for_in(out: &mut String, program: &HirProgram, f: &HirForInStmt, indent: usize) {
-    write_indent(out, indent);
-    let _ = writeln!(
-        out,
-        "for {} in {} {{",
         for_pattern_to_str(&f.pattern),
         expr_to_str(program, &f.iterable),
     );

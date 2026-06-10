@@ -71,7 +71,6 @@ fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>, written: &mut HashSet<u
             collect_expr(&d.condition, indexed, written);
         }
         HirStmtKind::ForOf(f) => collect_block(&f.body, indexed, written),
-        HirStmtKind::ForIn(f) => collect_block(&f.body, indexed, written),
         HirStmtKind::ForLoop(f) => collect_block(&f.body, indexed, written),
         HirStmtKind::Block(b) => collect_block(b, indexed, written),
         HirStmtKind::Return(Some(e)) => collect_expr(e, indexed, written),
@@ -83,7 +82,6 @@ fn collect_stmt(s: &HirStmt, indexed: &mut HashSet<u32>, written: &mut HashSet<u
         HirStmtKind::Return(None)
         | HirStmtKind::Break
         | HirStmtKind::Continue
-        | HirStmtKind::Unset(_)
         | HirStmtKind::TryCatch(_)
         | HirStmtKind::TryResources(_)
         | HirStmtKind::Synchronized(_)

@@ -57,15 +57,6 @@ impl NonNegCollector {
                 self.collect_expr(&s.iterable);
                 self.collect_block(&s.body);
             }
-            HirStmtKind::ForIn(s) => {
-                if let HirForPattern::Identifier(id) = &s.pattern {
-                    // for-in always iterates 0..len → induction is
-                    // non-negative.
-                    self.nonneg.insert(*id);
-                }
-                self.collect_expr(&s.iterable);
-                self.collect_block(&s.body);
-            }
             HirStmtKind::ForLoop(fl) => {
                 if let Some(init) = fl.init.as_deref() {
                     self.collect_stmt(init);
@@ -127,7 +118,6 @@ impl NonNegCollector {
             HirStmtKind::Return(None)
             | HirStmtKind::Break
             | HirStmtKind::Continue
-            | HirStmtKind::Unset(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::NestedItem(_)

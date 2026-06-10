@@ -108,29 +108,6 @@ fn test_statement_for_of_loop() {
 }
 
 #[test]
-fn test_statement_for_in_loop() {
-    let iterable = Expression::new(
-        ExpressionKind::Identifier("items".to_string()),
-        Span::new(0, 5),
-        NodeId::new(0),
-    );
-    let body = Block::empty(Span::new(0, 2));
-
-    let for_in_stmt = Statement::new(
-        StatementKind::ForIn {
-            pattern: ForPattern::Identifier("index".to_string()),
-            iterable,
-            body,
-            vectorize_hint: None,
-        },
-        Span::new(0, 10),
-        NodeId::new(0),
-    );
-
-    assert!(matches!(for_in_stmt.kind, StatementKind::ForIn { .. }));
-}
-
-#[test]
 fn test_statement_for_of_destructure() {
     let iterable = Expression::new(
         ExpressionKind::Identifier("entries".to_string()),

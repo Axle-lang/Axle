@@ -16,7 +16,7 @@
 //! build until its routing is decided.
 //!
 //! Descent set: the walker recurses into `If` (then / else / else-if),
-//! `While`, `DoWhile`, `ForLoop`, `ForOf`, `ForIn`, `Block`,
+//! `While`, `DoWhile`, `ForLoop`, `ForOf`, `Block`,
 //! `TryCatch` (try + catches), and `Synchronized`. `TryResources`
 //! and `Defer` are re-emitted without
 //! descent — the statement-list rewriters that use this trait do not
@@ -97,7 +97,6 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
         HirStmtKind::DoWhile(dw) => v.rewrite_block(&mut dw.body),
         HirStmtKind::ForLoop(fl) => v.rewrite_block(&mut fl.body),
         HirStmtKind::ForOf(fo) => v.rewrite_block(&mut fo.body),
-        HirStmtKind::ForIn(fi) => v.rewrite_block(&mut fi.body),
         HirStmtKind::Block(b) => v.rewrite_block(b),
         HirStmtKind::TryCatch(tc) => {
             v.rewrite_block(&mut tc.try_block);
@@ -129,7 +128,6 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::SuperCall(_)
-        | HirStmtKind::Unset(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
         | HirStmtKind::NestedItem(_)

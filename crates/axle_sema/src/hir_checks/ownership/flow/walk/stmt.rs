@@ -79,10 +79,6 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             walk_expr(t, &fo.iterable, state);
             walk_loop_body_fixpoint(t, &fo.body, state);
         }
-        HirStmtKind::ForIn(fi) => {
-            walk_expr(t, &fi.iterable, state);
-            walk_loop_body_fixpoint(t, &fi.body, state);
-        }
         HirStmtKind::Block(b) => walk_block(t, b, state),
         // Idiom-rewritten loops walk their constituent expressions
         // exactly the way the original `for-of` arms do — there's no
@@ -175,7 +171,6 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
                 frame.push((**inner).clone());
             }
         }
-        HirStmtKind::Unset(_) => {} // local scope removal — out of scope
         HirStmtKind::NestedItem(_) => {} // hoisted to top-level by sema
         // Cleanup-pass-inserted statements : they release a binding
         // the ownership walker already classified, so the walk is a

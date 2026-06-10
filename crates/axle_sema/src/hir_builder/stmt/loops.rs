@@ -223,40 +223,10 @@ fn bind_induction_range(
         .bind_local(*id, IntRange::from_range(*lo, hi_excl));
 }
 
-pub(crate) fn for_in(
-    ctx: &mut LowerCtx,
-    pattern: &ForPattern,
-    iterable: &AstExpression,
-    body: &AstBlock,
-    vectorize_hint: Option<VectorizeHint>,
-    span: Span,
-) -> HirStmt {
-    validate_vectorize_hint(ctx, &vectorize_hint, span);
-    for_iterator(
-        ctx,
-        pattern,
-        iterable,
-        body,
-        span,
-        |_, _, _| {},
-        |pat, iter, body| {
-            HirStmtKind::ForIn(axle_hir::HirForInStmt {
-                pattern: pat,
-                iterable: iter,
-                body,
-                vectorize_hint,
-                has_outer_continue: false,
-                arena_per_iteration: false,
-                unroll_directive: axle_hir::LoopUnrollDirective::Inherit,
-            })
-        },
-    )
-}
-
-/// Shared lowering for `for-of` / `for-in`: build the iterable, peel
-/// its element type, push scope + bounds_scope, bind the iteration
-/// pattern, run an extra hook (only `for-of` uses it for induction
-/// range pinning), lower the body, pop the frames, wrap the kind.
+/// Shared lowering for `for-of`: build the iterable, peel its
+/// element type, push scope + bounds_scope, bind the iteration
+/// pattern, run the induction range-pinning hook, lower the body,
+/// pop the frames, wrap the kind.
 fn for_iterator(
     ctx: &mut LowerCtx,
     pattern: &ForPattern,
@@ -390,19 +360,5 @@ mod tests {
         // binding is scoped to the loop, so after conversion it must
         // no longer be visible.
         assert!(ctx.fn_ctx.scope.lookup("item").is_none());
-    }
-
-    #[test]
-    fn for_in_destructure_binds_every_name() {
-        let mut ctx = LowerCtx::new();
-        let pat = ForPattern::Destructure(vec!["k".into(), "v".into()]);
-        let stmt = for_in(&mut ctx, &pat, &int(0), &AstBlock::empty(sp()), None, sp());
-        let HirStmtKind::ForIn(axle_hir::HirForInStmt { pattern, .. }) = stmt.kind else {
-            panic!();
-        };
-        let HirForPattern::Destructure(ids) = pattern else {
-            panic!();
-        };
-        assert_eq!(ids.len(), 2);
     }
 }

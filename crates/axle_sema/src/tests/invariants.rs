@@ -285,8 +285,7 @@ fn test_if_only_one_branch_returns_rejected() {
 /// T5: if/else where both branches return is accepted.
 #[test]
 fn test_if_else_both_branches_return_ok() {
-    let result =
-        analyze_code("fn f(x : bool) : i32 { if (x) { return 1; } else { return 2; } }");
+    let result = analyze_code("fn f(x : bool) : i32 { if (x) { return 1; } else { return 2; } }");
     assert!(result.is_ok(), "expected ok, got {:?}", result);
 }
 
@@ -364,7 +363,6 @@ where
             HirStmtKind::DoWhile(dw) => n += count_stmts_matching(&dw.body, pred),
             HirStmtKind::ForLoop(fl) => n += count_stmts_matching(&fl.body, pred),
             HirStmtKind::ForOf(fo) => n += count_stmts_matching(&fo.body, pred),
-            HirStmtKind::ForIn(fi) => n += count_stmts_matching(&fi.body, pred),
             HirStmtKind::Block(b) => n += count_stmts_matching(b, pred),
             HirStmtKind::TryCatch(tc) => {
                 n += count_stmts_matching(&tc.try_block, pred);

@@ -114,12 +114,11 @@ impl<'a> HirVisitMut for Rewriter<'a> {
         // those inside switch / try / synchronized bodies.
         walk_hir_stmt_mut(self, stmt);
 
-        // Only ForOf and ForIn carry the canonical iter induction +
-        // body shape we recognise. ForLoop (C-style `for(;;)`) has a
+        // Only ForOf carries the canonical iter induction + body
+        // shape we recognise. ForLoop (C-style `for(;;)`) has a
         // different structure that this transform doesn't target.
         let body = match &mut stmt.kind {
             HirStmtKind::ForOf(f) => &mut f.body,
-            HirStmtKind::ForIn(f) => &mut f.body,
             _ => return,
         };
         let Some(flag_id) = detect_monotonic_flag_pattern(body, self.forbidden) else {

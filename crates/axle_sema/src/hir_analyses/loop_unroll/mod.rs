@@ -59,14 +59,6 @@ impl HirVisitMut for LoopAnnotator {
                 fo.unroll_directive =
                     decide_for_with_induction(fo.vectorize_hint, &fo.iterable, &fo.body, induction);
             }
-            HirStmtKind::ForIn(fi) => {
-                let induction = match &fi.pattern {
-                    HirForPattern::Identifier(id) => Some(*id),
-                    _ => None,
-                };
-                fi.unroll_directive =
-                    decide_for_with_induction(fi.vectorize_hint, &fi.iterable, &fi.body, induction);
-            }
             _ => {}
         }
         // Canonical descent stamps every nested loop — loop bodies,

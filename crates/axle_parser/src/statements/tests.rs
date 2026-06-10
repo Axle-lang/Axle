@@ -46,20 +46,15 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_for_in_simple() {
+    fn test_parse_for_in_rejected() {
         use crate::Parser;
-        use axle_ast::StatementKind;
         use axle_lexer::tokenize;
+        // Only `for-of` exists; `in` is not a keyword, so the for-of
+        // speculation fails and the classic-for fallback rejects too.
         let source = "for i in items { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
-
-        match parser.parse_statement() {
-            Ok(stmt) => {
-                assert!(matches!(stmt.kind, StatementKind::ForIn { .. }));
-            }
-            Err(e) => panic!("Parse error: {:?}", e),
-        }
+        assert!(parser.parse_statement().is_err());
     }
 
     #[test]
@@ -102,15 +97,15 @@ mod tests {
         use axle_ast::StatementKind;
         use axle_lexer::tokenize;
 
-        // Test 1: for i in array
-        let source1 = "for i in items { x = x + 1; }";
+        // Test 1: for item of array
+        let source1 = "for i of items { x = x + 1; }";
         let tokens1 = tokenize(source1).expect("Tokenize failed");
         let mut parser1 = Parser::new(tokens1);
         match parser1.parse_statement() {
             Ok(stmt) => {
-                assert!(matches!(stmt.kind, StatementKind::ForIn { .. }))
+                assert!(matches!(stmt.kind, StatementKind::ForOf { .. }))
             }
-            Err(e) => panic!("Parse error for-in: {:?}", e),
+            Err(e) => panic!("Parse error for-of: {:?}", e),
         }
 
         // Test 2: for item of items

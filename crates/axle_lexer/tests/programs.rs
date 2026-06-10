@@ -38,11 +38,11 @@ fn test_if_statement() {
 
 #[test]
 fn test_for_loop() {
-    let source = "for i in 0..10 { print(i); }";
+    let source = "for i of 0..10 { print(i); }";
     let tokens = tokenize(source).unwrap();
     assert_eq!(tokens[0].token, Token::For);
     assert_eq!(tokens[1].token, Token::Identifier("i".to_string()));
-    assert_eq!(tokens[2].token, Token::In);
+    assert_eq!(tokens[2].token, Token::Of);
 }
 
 #[test]

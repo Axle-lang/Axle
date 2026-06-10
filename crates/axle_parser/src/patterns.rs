@@ -116,10 +116,6 @@ impl Parser {
                 let expr = self.make_expr(ExpressionKind::NullLiteral, start);
                 Ok(Pattern::Literal(expr))
             }
-            Token::Tilde => {
-                self.advance();
-                Ok(Pattern::Wildcard)
-            }
             _ => Err(self.error(&format!("{}, got {:?}", ERR_EXPECTED_PATTERN, self.peek()))),
         }
     }

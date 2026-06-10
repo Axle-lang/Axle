@@ -76,14 +76,6 @@ pub enum StatementKind {
         vectorize_hint: Option<VectorizeHint>,
     },
 
-    /// for index in collection { body }  — iterate over indices
-    ForIn {
-        pattern: ForPattern,
-        iterable: Expression,
-        body: Block,
-        vectorize_hint: Option<VectorizeHint>,
-    },
-
     /// while (cond) { body }
     While {
         condition: Expression,
@@ -106,9 +98,6 @@ pub enum StatementKind {
 
     /// defer statement;
     Defer(Box<Statement>),
-
-    /// unset variable;
-    Unset(String),
 
     /// free(ptr);
     Free(Expression),
@@ -260,27 +249,6 @@ mod tests {
             NodeId::new(0),
         );
         assert!(matches!(stmt.kind, StatementKind::ForOf { .. }));
-    }
-
-    #[test]
-    fn test_for_in() {
-        let iterable = Expression::new(
-            crate::expression::ExpressionKind::Identifier("items".to_string()),
-            Span::new(12, 17),
-            NodeId::new(0),
-        );
-        let body = Block::empty(Span::new(19, 21));
-        let stmt = Statement::new(
-            StatementKind::ForIn {
-                pattern: ForPattern::Identifier("i".to_string()),
-                iterable,
-                body,
-                vectorize_hint: None,
-            },
-            Span::new(0, 21),
-            NodeId::new(0),
-        );
-        assert!(matches!(stmt.kind, StatementKind::ForIn { .. }));
     }
 
     #[test]

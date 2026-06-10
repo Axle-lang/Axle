@@ -18,7 +18,6 @@
 //! * E0701 — `async { ... }` block at expression position
 //! * E0702 — Unresolved `Import` call target
 //! * E0703 — `try (resource) { … }` (try-with-resources)
-//! * E0704 — `unset(x)`
 //! * E0705 — Nested type declaration (`class` / `struct` / … in fn)
 //! * E0706 — Top-level global referenced from a function body
 
@@ -48,10 +47,6 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
             HirStmtKind::TryResources(_) => {
                 self.errors
                     .push(SemanticError::try_resources_not_implemented(stmt.span));
-            }
-            HirStmtKind::Unset(_) => {
-                self.errors
-                    .push(SemanticError::unset_not_implemented(stmt.span));
             }
             HirStmtKind::NestedItem(NestedItemRef::Type(tid)) => {
                 let kind = self

@@ -65,12 +65,6 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
                 self.loop_depth -= 1;
                 return;
             }
-            HirStmtKind::ForIn(fi) => {
-                self.loop_depth += 1;
-                walk_hir_block(self, &fi.body);
-                self.loop_depth -= 1;
-                return;
-            }
             _ => {}
         }
         walk_hir_stmt(self, stmt);

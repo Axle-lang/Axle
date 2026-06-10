@@ -226,27 +226,6 @@ fn test_statement_for_of() {
 }
 
 #[test]
-fn test_statement_for_in() {
-    let iterable = Expression::new(
-        ExpressionKind::Identifier("items".to_string()),
-        Span::new(12, 17),
-        NodeId::new(0),
-    );
-    let body = Block::empty(Span::new(19, 21));
-    let stmt = Statement::new(
-        StatementKind::ForIn {
-            pattern: ForPattern::Identifier("i".to_string()),
-            iterable,
-            body,
-            vectorize_hint: None,
-        },
-        Span::new(0, 21),
-        NodeId::new(0),
-    );
-    assert!(matches!(stmt.kind, StatementKind::ForIn { .. }));
-}
-
-#[test]
 fn test_statement_for_of_destructure() {
     let iterable = Expression::new(
         ExpressionKind::Identifier("entries".to_string()),
@@ -298,16 +277,6 @@ fn test_statement_free() {
     );
     let stmt = Statement::new(StatementKind::Free(expr), Span::new(0, 9), NodeId::new(0));
     assert!(matches!(stmt.kind, StatementKind::Free(_)));
-}
-
-#[test]
-fn test_statement_unset() {
-    let stmt = Statement::new(
-        StatementKind::Unset("x".to_string()),
-        Span::new(0, 9),
-        NodeId::new(0),
-    );
-    assert!(matches!(stmt.kind, StatementKind::Unset(_)));
 }
 
 #[test]

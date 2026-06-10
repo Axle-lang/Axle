@@ -46,7 +46,7 @@ fn build_induction_inc<'ctx, 'hir>(
     Ok(next)
 }
 
-/// Lower `for x of (lo..hi)` / `for x in (lo..hi)` when the iterable
+/// Lower `for x of (lo..hi)` when the iterable
 /// is a `HirType::Range(_)` whose producing expression is a
 /// `HirExprKind::RangeBinary`. Emits the canonical
 ///   i = lo; while i < hi { body; i += 1; }

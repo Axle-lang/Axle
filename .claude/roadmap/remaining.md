@@ -1276,15 +1276,12 @@ For any pass touching HIR / stdlib / runtime :
 
 ## 0.2 — Reliquat de session (ordre de reprise)
 
-- **P3c+e — PERDU, à refaire.** Le stash « P3c+e partiel » n'existe
-  plus (`git stash list` vide) et rien n'a été commité : `unset` est
-  toujours un keyword du lexer, `StatementKind::ForIn` toujours dans le
-  parser, pas de tokens `??=` / `&&=` / `||=`. À refaire from scratch :
-  retraits `auto` / `unset` / `~`-wildcard / `for-in` (PROP-004 /
-  PROP-019) + compound assigns `??=` / `&&=` / `||=` (le reste de
-  PROP-048 — `<<=` `>>=` `&=` `|=` `^=` sont landés). Gate : corpus
-  integration + `tools/check_*.sh` ; rebuilder `axle_runtime` avant le
-  corpus si un échec `axle_rt_*` apparaît sur arbre propre.
+- **P3e — compound assigns `??=` / `&&=` / `||=`** (le reste de
+  PROP-048 — `<<=` `>>=` `&=` `|=` `^=` sont landés, et les retraits
+  P3c `auto` / `unset` / `~`-wildcard / `for-in` aussi). Modèle :
+  599885fb ; attention à la sémantique court-circuit (le RHS ne
+  s'évalue que si l'assignation a lieu) et à l'évaluation unique du
+  lvalue. Gate : corpus integration + `tools/check_*.sh`.
 - **P3d — enforcement sema** : E0022 `abstract class` non instanciable
   (site : `hir_builder/expr/mem/allocation.rs`, code à ajouter dans
   `error/code.rs` après E0021) ; rejet `string + null`

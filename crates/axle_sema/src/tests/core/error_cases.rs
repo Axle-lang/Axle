@@ -7,15 +7,15 @@ use crate::tests::analyze_code;
 #[test]
 fn test_wrong_argument_count_too_few() {
     let result = analyze_code(
-            "fn add(a : i32, b : i32) : i32 { return a + b; } fn main() : void { let x : auto = add(1); }",
-        );
+        "fn add(a : i32, b : i32) : i32 { return a + b; } fn main() : void { let x = add(1); }",
+    );
     assert!(result.is_err());
 }
 
 #[test]
 fn test_wrong_argument_count_too_many() {
     let result = analyze_code(
-            "fn add(a : i32, b : i32) : i32 { return a + b; } fn main() : void { let x : auto = add(1, 2, 3); }",
+            "fn add(a : i32, b : i32) : i32 { return a + b; } fn main() : void { let x = add(1, 2, 3); }",
         );
     assert!(result.is_err());
 }
@@ -23,7 +23,7 @@ fn test_wrong_argument_count_too_many() {
 #[test]
 fn test_argument_type_mismatch_first() {
     let result = analyze_code(
-            "fn add(a : i32, b : i32) : i32 { return a + b; } fn main() : void { let x : auto = add(\"hello\", 2); }",
+            "fn add(a : i32, b : i32) : i32 { return a + b; } fn main() : void { let x = add(\"hello\", 2); }",
         );
     assert!(result.is_err());
 }
@@ -31,7 +31,7 @@ fn test_argument_type_mismatch_first() {
 #[test]
 fn test_argument_type_mismatch_second() {
     let result = analyze_code(
-            "fn add(a : i32, b : i32) : i32 { return a + b; } fn main() : void { let x : auto = add(1, \"world\"); }",
+            "fn add(a : i32, b : i32) : i32 { return a + b; } fn main() : void { let x = add(1, \"world\"); }",
         );
     assert!(result.is_err());
 }
@@ -94,78 +94,75 @@ fn test_assignment_same_type() {
 #[test]
 fn test_arithmetic_string_int_add() {
     // String + numeric should succeed (string concatenation)
-    let result = analyze_code("fn main() : void { let x : auto = \"hello\" + 5; }");
+    let result = analyze_code("fn main() : void { let x = \"hello\" + 5; }");
     assert!(result.is_ok());
 }
 
 #[test]
 fn test_arithmetic_int_string_sub() {
-    let result = analyze_code("fn main() : void { let x : auto = 10 - \"5\"; }");
+    let result = analyze_code("fn main() : void { let x = 10 - \"5\"; }");
     assert!(result.is_err());
 }
 
 #[test]
 fn test_arithmetic_string_mul() {
-    let result = analyze_code("fn main() : void { let x : auto = \"hello\" * 2; }");
+    let result = analyze_code("fn main() : void { let x = \"hello\" * 2; }");
     assert!(result.is_err());
 }
 
 #[test]
 fn test_comparison_incompatible_types() {
-    let result = analyze_code("fn main() : void { let x : auto = 42 == \"42\"; }");
+    let result = analyze_code("fn main() : void { let x = 42 == \"42\"; }");
     assert!(result.is_err());
 }
 
 #[test]
 fn test_array_element_type_mismatch() {
-    let result = analyze_code("fn main() : void { let arr : auto = [1, 2, \"three\"]; }");
+    let result = analyze_code("fn main() : void { let arr = [1, 2, \"three\"]; }");
     assert!(result.is_err());
 }
 
 #[test]
 fn test_array_all_string_elements_ok() {
-    assert!(
-        analyze_code("fn main() : void { let arr : auto = [\"one\", \"two\", \"three\"]; }")
-            .is_ok()
-    );
+    assert!(analyze_code("fn main() : void { let arr = [\"one\", \"two\", \"three\"]; }").is_ok());
 }
 
 #[test]
 fn test_ternary_with_matching_types() {
     // Ternary operator with matching branch types
-    assert!(analyze_code("fn main() : void { let x : auto = true ? 10 : 20; }").is_ok());
+    assert!(analyze_code("fn main() : void { let x = true ? 10 : 20; }").is_ok());
 }
 
 #[test]
 fn test_numeric_division_by_zero_ok() {
     // Division is allowed at semantic analysis level (caught at runtime)
-    assert!(analyze_code("fn main() : void { let x : auto = 10 / 5; }").is_ok());
+    assert!(analyze_code("fn main() : void { let x = 10 / 5; }").is_ok());
 }
 
 #[test]
 fn test_struct_field_initialization() {
     // Struct field initialization with values
     assert!(analyze_code(
-            "struct Point { x : i32, y : i32 } fn main() : void { let p : auto = Point { x: 1, y: 2 }; }"
-        )
-        .is_ok());
+        "struct Point { x : i32, y : i32 } fn main() : void { let p = Point { x: 1, y: 2 }; }"
+    )
+    .is_ok());
 }
 
 #[test]
 fn test_comparison_bool_with_int_less_than() {
-    let result = analyze_code("fn main() : void { let x : auto = true < 5; }");
+    let result = analyze_code("fn main() : void { let x = true < 5; }");
     assert!(result.is_err());
 }
 
 #[test]
 fn test_logical_and_int_operand() {
-    let result = analyze_code("fn main() : void { let x : auto = 1 && true; }");
+    let result = analyze_code("fn main() : void { let x = 1 && true; }");
     assert!(result.is_err());
 }
 
 #[test]
 fn test_logical_or_string_operand() {
-    let result = analyze_code("fn main() : void { let x : auto = \"hello\" || false; }");
+    let result = analyze_code("fn main() : void { let x = \"hello\" || false; }");
     assert!(result.is_err());
 }
 
@@ -189,7 +186,7 @@ fn test_while_condition_bool_ok() {
 
 #[test]
 fn test_for_condition_non_bool() {
-    let result = analyze_code("fn main() : void { for i in 0..10 { break; } }");
+    let result = analyze_code("fn main() : void { for i of 0..10 { break; } }");
     assert!(result.is_ok()); // Changed: for..in loops don't have explicit bool conditions
 }
 
@@ -201,7 +198,7 @@ fn test_immutable_reassignment() {
 
 #[test]
 fn test_const_variable_immutable() {
-    let result = analyze_code("fn main() : void { const x : auto = \"hello\"; x = \"world\"; }");
+    let result = analyze_code("fn main() : void { const x = \"hello\"; x = \"world\"; }");
     assert!(result.is_err());
 }
 
@@ -226,9 +223,7 @@ fn test_bool_to_int_conversion() {
 
 #[test]
 fn test_multiple_errors_accumulated() {
-    let result = analyze_code(
-        "fn main() : void { let x : auto = 1 + \"str\"; let y : auto = \"hello\" - 5; }",
-    );
+    let result = analyze_code("fn main() : void { let x = 1 + \"str\"; let y = \"hello\" - 5; }");
     // Should accumulate both errors
     assert!(result.is_err());
 }
@@ -236,8 +231,8 @@ fn test_multiple_errors_accumulated() {
 #[test]
 fn test_function_call_string_instead_of_int() {
     let result = analyze_code(
-            "fn getValue(x : i32) : i32 { return x; } fn main() : void { let x : auto = getValue(\"oops\"); }",
-        );
+        "fn getValue(x : i32) : i32 { return x; } fn main() : void { let x = getValue(\"oops\"); }",
+    );
     assert!(result.is_err());
 }
 
@@ -250,7 +245,7 @@ fn test_float_literal_to_int_direct() {
 #[test]
 fn test_function_call_missing_argument() {
     let result = analyze_code(
-            "fn add(a : i32, b : i32, c : i32) : i32 { return a + b + c; } fn main() : void { let x : auto = add(1, 2); }"
+            "fn add(a : i32, b : i32, c : i32) : i32 { return a + b + c; } fn main() : void { let x = add(1, 2); }"
         );
     assert!(result.is_err());
 }
@@ -258,7 +253,7 @@ fn test_function_call_missing_argument() {
 #[test]
 fn test_nested_scope_variable_lookup() {
     // Variable from inner scope not visible in outer scope.
-    let result = analyze_code("fn main() : void { { let x : auto = 1; } let y : auto = x; }");
+    let result = analyze_code("fn main() : void { { let x = 1; } let y = x; }");
     assert!(result.is_err());
 }
 

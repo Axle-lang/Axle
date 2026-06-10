@@ -39,7 +39,7 @@ surface syntax remains parseable while the backends catch up.
 
 - Function: `fn name(p : Type) : ReturnType { ... }`
 - Variable: `let x : i32 = 42;`  /  `const PI : f64 = 3.14159;`
-- Control flow: `for (i in 0..n) { ... }`, `while (cond) { ... }`,
+- Control flow: `for (i of 0..n) { ... }`, `while (cond) { ... }`,
   `match x { 0 => ..., _ => ... }`
 - Struct init: `Point { x: 10, y: 20 }` (classes use `new ClassName(...)`)
 - Methods: `impl Person { fn new(...) { ... } }` (Rust-style) or inline

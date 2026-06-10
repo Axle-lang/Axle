@@ -74,19 +74,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         HirStmtKind::ForLoop(fl) => loops::lower_for_loop(cg, fl),
 
-        // `for x of (lo..hi)` and `for x in (lo..hi)` share the same
-        // codegen — both require a `Range` iterable today. The
-        // duplicated arms were factored to one helper.
+        // `for x of (lo..hi)` requires a `Range` iterable today.
         HirStmtKind::ForOf(axle_hir::HirForOfStmt {
-            pattern,
-            iterable,
-            body,
-            vectorize_hint: _,
-            has_outer_continue,
-            arena_per_iteration: _,
-            unroll_directive,
-        })
-        | HirStmtKind::ForIn(axle_hir::HirForInStmt {
             pattern,
             iterable,
             body,
@@ -167,8 +156,6 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // `transforms::array_idioms`.
         HirStmtKind::ArrayFill(af) => loops::lower_array_fill(cg, af),
         HirStmtKind::ArrayCopy(ac) => loops::lower_array_copy(cg, ac),
-        // Same rationale: rejected by sema with E0704.
-        HirStmtKind::Unset(_) => Err(internal_err(msg::UNSET_LEAKED_PAST_SEMA)),
         HirStmtKind::NestedItem(item) => match item {
             // Nested functions are lifted to the top of
             // `HirProgram.functions` during HIR construction — the

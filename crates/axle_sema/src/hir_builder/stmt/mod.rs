@@ -96,12 +96,6 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
             body,
             vectorize_hint,
         } => loops::for_of(ctx, pattern, iterable, body, *vectorize_hint, stmt.span),
-        StatementKind::ForIn {
-            pattern,
-            iterable,
-            body,
-            vectorize_hint,
-        } => loops::for_in(ctx, pattern, iterable, body, *vectorize_hint, stmt.span),
 
         StatementKind::Throw(e) => exceptions::throw(ctx, e, stmt.span),
         StatementKind::TryCatch {
@@ -119,7 +113,6 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
         StatementKind::Defer(inner) => misc::defer(ctx, inner, stmt.span),
         StatementKind::Free(e) => misc::free(ctx, e, stmt.span),
         StatementKind::SuperCall { args } => misc::super_call(ctx, args, stmt.span),
-        StatementKind::Unset(name) => misc::unset(ctx, name, stmt.span),
 
         // Nested declaration — `fn ...` inside a block is lowered
         // into a fresh top-level `HirFunction`, registered in

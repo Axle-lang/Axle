@@ -44,18 +44,6 @@ impl Parser {
         ))
     }
 
-    pub(super) fn parse_unset(&mut self) -> Result<Statement, ParseError> {
-        let start = self.current_span();
-        self.expect(Token::Unset)?;
-        let var_name = self.expect_identifier()?;
-        // Semicolon is optional (for newline-based syntax)
-        self.match_token(&Token::Semicolon);
-        Ok(self.make_stmt(
-            StatementKind::Unset(var_name),
-            start.merge(self.previous_span()),
-        ))
-    }
-
     pub(super) fn parse_synchronized(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
         self.expect(Token::Synchronized)?;

@@ -378,7 +378,6 @@ spanned error because codegen has no lowering for them yet:
 | Lambda / closure | `let add = (x : i32, y : i32) => x + y;` | E0700 |
 | `async { … }` expression block | `let f = async { compute() };` | E0701 |
 | Try-with-resources | `try (let f = open(p)) { … }` | E0703 |
-| `unset(x)` | `unset(handle);` | E0704 |
 | Nested type declaration (`class` / `struct` in a fn body) | — | E0705 |
 
 ### Top-level constants

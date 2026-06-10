@@ -107,8 +107,6 @@ pub enum Token {
     Free,
     #[token("defer")]
     Defer,
-    #[token("unset")]
-    Unset,
     #[token("ptr")]
     Ptr,
     #[token("unsafe")]
@@ -152,12 +150,8 @@ pub enum Token {
     As,
     #[token("is")]
     Is,
-    #[token("auto")]
-    Auto,
     #[token("of")]
     Of,
-    #[token("in")]
-    In,
 
     // === PRIMITIVE TYPES (Axle low-level) ===
     #[token("i8")]

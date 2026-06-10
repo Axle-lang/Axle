@@ -111,7 +111,6 @@ impl Tre<'_> {
             | HirStmtKind::While(_)
             | HirStmtKind::DoWhile(_)
             | HirStmtKind::ForOf(_)
-            | HirStmtKind::ForIn(_)
             | HirStmtKind::ForLoop(_)
             | HirStmtKind::Break
             | HirStmtKind::Continue
@@ -128,7 +127,6 @@ impl Tre<'_> {
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::SuperCall(_)
-            | HirStmtKind::Unset(_)
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
@@ -170,7 +168,6 @@ impl Tre<'_> {
             | HirStmtKind::While(_)
             | HirStmtKind::DoWhile(_)
             | HirStmtKind::ForOf(_)
-            | HirStmtKind::ForIn(_)
             | HirStmtKind::ForLoop(_)
             | HirStmtKind::Break
             | HirStmtKind::Continue
@@ -187,7 +184,6 @@ impl Tre<'_> {
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::SuperCall(_)
-            | HirStmtKind::Unset(_)
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)

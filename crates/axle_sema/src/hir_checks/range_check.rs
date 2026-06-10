@@ -35,10 +35,6 @@ impl<'a> HirVisit for RangeChecker<'a> {
                 self.check_for_of_iterable(&s.iterable);
                 self.visit_block(&s.body);
             }
-            HirStmtKind::ForIn(s) => {
-                self.check_for_of_iterable(&s.iterable);
-                self.visit_block(&s.body);
-            }
             _ => walk_hir_stmt(self, stmt),
         }
     }

@@ -27,11 +27,10 @@ For classes `extends Parent`, also checks a `super(...)` is called first (unless
 
 ## `loop_shape.rs`
 
-Walks every `for-of` / `for-in` body and stamps a single bool:
+Walks every `for-of` body and stamps a single bool:
 `has_outer_continue` (true when the body contains a `continue` whose
 target is this loop, traversing nested `if` / `try` but
-**not** nested loops). Stored on
-`HirForOfStmt.has_outer_continue` / `HirForInStmt.has_outer_continue`.
+**not** nested loops). Stored on `HirForOfStmt.has_outer_continue`.
 
 Codegen consumes the flag in `loops/range.rs`:
 - `has_outer_continue = true`  → emit a dedicated `update_bb` so the

@@ -35,14 +35,8 @@ impl HirVisitMut for LoopShapeAnnotator {
         // before the enclosing one; the canonical walk also reaches a
         // for-loop buried in a tail-position block-expression diamond.
         walk_hir_stmt_mut(self, stmt);
-        match &mut stmt.kind {
-            HirStmtKind::ForOf(fos) => {
-                fos.has_outer_continue = body_contains_outer_continue(&fos.body);
-            }
-            HirStmtKind::ForIn(fis) => {
-                fis.has_outer_continue = body_contains_outer_continue(&fis.body);
-            }
-            _ => {}
+        if let HirStmtKind::ForOf(fos) = &mut stmt.kind {
+            fos.has_outer_continue = body_contains_outer_continue(&fos.body);
         }
     }
 }
@@ -82,8 +76,7 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
         HirStmtKind::While(_)
         | HirStmtKind::DoWhile(_)
         | HirStmtKind::ForLoop(_)
-        | HirStmtKind::ForOf(_)
-        | HirStmtKind::ForIn(_) => false,
+        | HirStmtKind::ForOf(_) => false,
         // Leaves — cannot reach a `continue`. Enumerated explicitly
         // (no wildcard) so a new `HirStmtKind` forces a decision here.
         HirStmtKind::VariableDecl(_)
@@ -99,7 +92,6 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::SuperCall(_)
-        | HirStmtKind::Unset(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
         | HirStmtKind::NestedItem(_)

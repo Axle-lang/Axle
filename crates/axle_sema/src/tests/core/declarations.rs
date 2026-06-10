@@ -33,10 +33,9 @@ fn test_multiple_function_declarations() {
 
 #[test]
 fn test_forward_reference_to_function() {
-    assert!(analyze_code(
-        "fn main() : void { let x : auto = foo(); } fn foo() : i32 { return 42; }"
-    )
-    .is_ok());
+    assert!(
+        analyze_code("fn main() : void { let x = foo(); } fn foo() : i32 { return 42; }").is_ok()
+    );
 }
 
 #[test]
@@ -87,7 +86,7 @@ fn test_function_no_params() {
 fn test_function_multiple_params() {
     assert!(analyze_code(
         "fn add(a : i32, b : i32, c : i32) : i32 { return a + b + c; } \
-             fn main() : void { let n : auto = add(1, 2, 3); }"
+             fn main() : void { let n = add(1, 2, 3); }"
     )
     .is_ok());
 }
@@ -95,8 +94,8 @@ fn test_function_multiple_params() {
 #[test]
 fn test_function_return_type_mismatch() {
     let result = analyze_code(
-            "fn getValue() : i32 { return \"not a number\"; } fn main() : void { let x : auto = getValue(); }",
-        );
+        "fn getValue() : i32 { return \"not a number\"; } fn main() : void { let x = getValue(); }",
+    );
     assert!(result.is_err());
 }
 
@@ -116,7 +115,7 @@ fn test_function_recursion() {
                if n <= 1 { return 1; } \
                return n * factorial(n - 1); \
              } \
-             fn main() : void { let n : auto = factorial(5); }"
+             fn main() : void { let n = factorial(5); }"
     )
     .is_ok());
 }

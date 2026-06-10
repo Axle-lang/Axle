@@ -309,7 +309,6 @@ const KEYWORDS: &[&str] = &[
     "while",
     "do",
     "for",
-    "in",
     "of",
     "break",
     "continue",

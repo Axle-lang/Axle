@@ -6,17 +6,17 @@ use crate::tests::analyze_code;
 
 #[test]
 fn test_variable_scope_basic() {
-    assert!(analyze_code("fn main() : void { { let x : auto = 1; } }").is_ok());
+    assert!(analyze_code("fn main() : void { { let x = 1; } }").is_ok());
 }
 
 #[test]
 fn test_variable_shadowing_allowed() {
-    assert!(analyze_code("fn main() : void { let x : auto = 1; { let x : auto = 2; } }").is_ok());
+    assert!(analyze_code("fn main() : void { let x = 1; { let x = 2; } }").is_ok());
 }
 
 #[test]
 fn test_duplicate_variable_same_scope() {
-    let result = analyze_code("fn main() : void { let x : auto = 1; let x : auto = 2; }");
+    let result = analyze_code("fn main() : void { let x = 1; let x = 2; }");
     assert!(result.is_err());
 }
 
@@ -24,12 +24,12 @@ fn test_duplicate_variable_same_scope() {
 
 #[test]
 fn test_mutable_variable_modification() {
-    assert!(analyze_code("fn main() : void { let x : auto = 42; x = 100; }").is_ok());
+    assert!(analyze_code("fn main() : void { let x = 42; x = 100; }").is_ok());
 }
 
 #[test]
 fn test_immutable_variable_modification() {
-    let result = analyze_code("fn main() : void { const x : auto = 42; x = 100; }");
+    let result = analyze_code("fn main() : void { const x = 42; x = 100; }");
     assert!(result.is_err());
 }
 
@@ -37,15 +37,14 @@ fn test_immutable_variable_modification() {
 
 #[test]
 fn test_global_variable() {
-    assert!(analyze_code(
-        "let global_x : i32 = 10; fn main() : void { let local : auto = global_x; }"
-    )
-    .is_ok());
+    assert!(
+        analyze_code("let global_x : i32 = 10; fn main() : void { let local = global_x; }").is_ok()
+    );
 }
 
 #[test]
 fn test_undefined_global_variable() {
-    let result = analyze_code("fn main() : void { let x : auto = undefined_global; }");
+    let result = analyze_code("fn main() : void { let x = undefined_global; }");
     assert!(result.is_err());
 }
 

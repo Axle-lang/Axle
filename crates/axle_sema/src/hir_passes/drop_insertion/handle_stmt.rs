@@ -273,10 +273,6 @@ impl Walker<'_> {
                 self.walk_loop_body(&mut s.body);
                 out.push(HirStmt::new(HirStmtKind::ForOf(s), span));
             }
-            HirStmtKind::ForIn(mut s) => {
-                self.walk_loop_body(&mut s.body);
-                out.push(HirStmt::new(HirStmtKind::ForIn(s), span));
-            }
             HirStmtKind::Break => {
                 self.emit_loop_exit_decs(out, span);
                 out.push(HirStmt::new(HirStmtKind::Break, span));

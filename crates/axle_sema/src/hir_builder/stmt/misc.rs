@@ -1,11 +1,7 @@
 //! Miscellaneous leaf statements: `synchronized`, `defer`, `free`,
-//! `super(...)`, `unset`.
+//! `super(...)`.
 //!
-//! Each one is a thin structural wrapper. `Unset` is the only
-//! non-trivial case: it names a local by string, so we must resolve
-//! the name through `ctx.fn_ctx.scope`. An unknown name drops a
-//! `SemanticError::undefined_variable` and the resulting HIR
-//! statement becomes an `Error`-payload `Expression` placeholder.
+//! Each one is a thin structural wrapper.
 //!
 //! `Declaration` (nested function / class / struct inside a block)
 //! stays on the error-placeholder path: real HIR assembly for
@@ -17,11 +13,10 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
 use crate::hir_builder::expr::dispatch::calls;
-use crate::hir_builder::scope::SymbolKind;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirStmt, HirStmtKind, HirType};
 
 pub(crate) fn synchronized(
     ctx: &mut LowerCtx,
@@ -202,31 +197,9 @@ fn resolve_super_target(
     (Some(base), None)
 }
 
-pub(crate) fn unset(ctx: &mut LowerCtx, name: &str, span: Span) -> HirStmt {
-    match ctx.fn_ctx.scope.lookup(name).cloned() {
-        Some(sym) => match sym.kind {
-            SymbolKind::Local(id) => HirStmt::new(HirStmtKind::Unset(id), span),
-            // Params can't be unset. Mirror the `None =>` recovery
-            // path — emit an `Expression(Error)` stub so the HIR
-            // shape stays well-formed without a fabricated local id.
-            SymbolKind::Param(_) => {
-                ctx.err(SemanticError::undefined_variable(name, span));
-                let err = HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
-                HirStmt::new(HirStmtKind::Expression(err), span)
-            }
-        },
-        None => {
-            ctx.err(SemanticError::undefined_variable(name, span));
-            let err = HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
-            HirStmt::new(HirStmtKind::Expression(err), span)
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hir_builder::scope::Symbol;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
 
@@ -262,60 +235,5 @@ mod tests {
             panic!();
         };
         assert_eq!(args.len(), 1);
-    }
-
-    #[test]
-    fn unset_known_local_emits_unset() {
-        use axle_hir::LocalId;
-        let mut ctx = LowerCtx::new();
-        ctx.fn_ctx.scope.declare(
-            "x".into(),
-            Symbol {
-                kind: SymbolKind::Local(LocalId::new(3)),
-                ty: HirType::I32,
-                mutability: axle_ast::Mutability::Mutable,
-            },
-        );
-        let s = unset(&mut ctx, "x", sp());
-        let HirStmtKind::Unset(id) = s.kind else {
-            panic!();
-        };
-        assert_eq!(id.0, 3);
-        assert!(ctx.errors.is_empty());
-    }
-
-    /// Regression: unsetting a param must emit a diagnostic *and*
-    /// produce an error-typed Expression stub, not a sentinel
-    /// `Unset(Local(0))` node that aliases local 0.
-    #[test]
-    fn unset_param_emits_expression_error_not_unset_zero() {
-        use axle_hir::{HirExprKind, ParamId};
-        let mut ctx = LowerCtx::new();
-        ctx.fn_ctx.scope.declare(
-            "p".into(),
-            Symbol {
-                kind: SymbolKind::Param(ParamId::new(0)),
-                ty: HirType::I32,
-                mutability: axle_ast::Mutability::Const,
-            },
-        );
-        let s = unset(&mut ctx, "p", sp());
-        assert_eq!(ctx.errors.len(), 1);
-        let HirStmtKind::Expression(e) = s.kind else {
-            panic!(
-                "expected Expression(Error), got {:?}; a `LocalId::new(0)` \
-                 sentinel must never be minted on an unresolved name",
-                s.kind,
-            );
-        };
-        assert!(matches!(e.kind, HirExprKind::Error));
-    }
-
-    #[test]
-    fn unset_unknown_name_errors() {
-        let mut ctx = LowerCtx::new();
-        let s = unset(&mut ctx, "ghost", sp());
-        assert!(matches!(s.kind, HirStmtKind::Expression(_)));
-        assert_eq!(ctx.errors.len(), 1);
     }
 }

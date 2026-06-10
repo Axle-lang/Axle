@@ -90,14 +90,13 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
         }
         HirStmtKind::ForLoop(fl) => fl.condition.is_none() && !body_can_break(&fl.body),
         // None of these leave the function on their own. A loop with a
-        // normal exit condition can fall through (`ForOf` / `ForIn` and a
+        // normal exit condition can fall through (`ForOf` and a
         // conditional `While` / `ForLoop`), and `Break` / `Continue` leave
         // the loop, not the function. Enumerated explicitly (no wildcard)
         // so a new `HirStmtKind` forces a decision here.
         HirStmtKind::Expression(_)
         | HirStmtKind::VariableDecl(_)
         | HirStmtKind::ForOf(_)
-        | HirStmtKind::ForIn(_)
         | HirStmtKind::Break
         | HirStmtKind::Continue
         | HirStmtKind::Defer(_)
@@ -109,7 +108,6 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::SuperCall(_)
-        | HirStmtKind::Unset(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
         | HirStmtKind::NestedItem(_)
@@ -150,8 +148,7 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
         HirStmtKind::While(_)
         | HirStmtKind::DoWhile(_)
         | HirStmtKind::ForLoop(_)
-        | HirStmtKind::ForOf(_)
-        | HirStmtKind::ForIn(_) => false,
+        | HirStmtKind::ForOf(_) => false,
         // Cannot reach a `break` that targets this loop. Enumerated
         // explicitly (no wildcard) so a new `HirStmtKind` forces a
         // decision here.
@@ -166,7 +163,6 @@ fn stmt_can_break(stmt: &HirStmt) -> bool {
         | HirStmtKind::DropOwnedObject { .. }
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::SuperCall(_)
-        | HirStmtKind::Unset(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
         | HirStmtKind::NestedItem(_)

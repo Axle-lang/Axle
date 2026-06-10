@@ -151,12 +151,7 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
             v.visit_expr(&fo.iterable);
             v.visit_block(&fo.body);
         }
-        HirStmtKind::ForIn(fi) => {
-            v.visit_for_pattern(&fi.pattern);
-            v.visit_expr(&fi.iterable);
-            v.visit_block(&fi.body);
-        }
-        HirStmtKind::Break | HirStmtKind::Continue | HirStmtKind::Unset(_) => {}
+        HirStmtKind::Break | HirStmtKind::Continue => {}
         HirStmtKind::Throw(t) => v.visit_expr(&t.value),
         HirStmtKind::TryCatch(tc) => {
             v.visit_block(&tc.try_block);

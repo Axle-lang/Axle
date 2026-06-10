@@ -75,12 +75,11 @@ fn test_axle_primitive_types() {
 
 #[test]
 fn test_memory_keywords() {
-    let tokens = tokenize("malloc free defer unset ptr").unwrap();
+    let tokens = tokenize("malloc free defer ptr").unwrap();
     assert_eq!(tokens[0].token, Token::Malloc);
     assert_eq!(tokens[1].token, Token::Free);
     assert_eq!(tokens[2].token, Token::Defer);
-    assert_eq!(tokens[3].token, Token::Unset);
-    assert_eq!(tokens[4].token, Token::Ptr);
+    assert_eq!(tokens[3].token, Token::Ptr);
 }
 
 #[test]
@@ -143,12 +142,11 @@ fn test_oop_keywords() {
 
 #[test]
 fn test_misc_keywords() {
-    let tokens = tokenize("as is of in match").unwrap();
+    let tokens = tokenize("as is of match").unwrap();
     assert_eq!(tokens[0].token, Token::As);
     assert_eq!(tokens[1].token, Token::Is);
     assert_eq!(tokens[2].token, Token::Of);
-    assert_eq!(tokens[3].token, Token::In);
-    assert_eq!(tokens[4].token, Token::Match);
+    assert_eq!(tokens[3].token, Token::Match);
 }
 
 #[test]

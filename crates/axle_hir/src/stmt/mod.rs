@@ -18,13 +18,13 @@ pub use loop_unroll::LoopUnrollDirective;
 
 pub use payloads::{
     ArrayBulkMode, HirArrayCopyStmt, HirArrayFillStmt, HirCatchClause, HirDoWhileStmt,
-    HirForInStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirResourceDecl,
-    HirSuperCall, HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt,
-    HirVariableDecl, HirWhileStmt, NestedItemRef,
+    HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirResourceDecl, HirSuperCall,
+    HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
+    HirWhileStmt, NestedItemRef,
 };
 
 use crate::expr::HirExpr;
-use crate::ids::{LocalId, TypeId};
+use crate::ids::TypeId;
 use crate::ty::HirType;
 use axle_diagnostics::Span;
 
@@ -163,9 +163,6 @@ pub enum HirStmtKind {
     /// `for x of iterable { body }` — value iteration.
     ForOf(HirForOfStmt),
 
-    /// `for i in iterable { body }` — index/key iteration.
-    ForIn(HirForInStmt),
-
     /// `break;`.
     Break,
 
@@ -260,9 +257,6 @@ pub enum HirStmtKind {
     /// `super(args);` — inside a derived-class constructor.
     SuperCall(HirSuperCall),
 
-    /// `unset(name);` — remove a variable from scope.
-    Unset(LocalId),
-
     /// `{ nested block }`.
     Block(HirBlock),
 
@@ -301,6 +295,7 @@ pub enum HirStmtKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::LocalId;
 
     #[test]
     fn empty_block_construction() {
