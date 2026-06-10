@@ -270,14 +270,19 @@ Iterative `+=` on strings allocates a new string each time
 Inside a class :
 
 ```axle
+enum Role {
+    ADMIN,
+    USER,
+}
+
 class User {
     // 1. Fields (immutable refs / data first, mutable state after)
     id   : i64,
     name : string,
-    role : string,
+    role : Role,
 
     // 2. Constructor(s)
-    constructor(id : i64, name : string, role : string) {
+    constructor(id : i64, name : string, own role : Role) {
         this.id = id;
         this.name = name;
         this.role = role;
@@ -285,7 +290,7 @@ class User {
 
     // 3. Query methods (no side effects)
     fn isAdmin() : bool {
-        return this.role.equals("admin");
+        return this.role == Role::ADMIN;
     }
 
     // 4. Mutators
@@ -294,6 +299,10 @@ class User {
     }
 }
 ```
+
+Prefer an `enum` over a string for a closed set of states — the
+compiler then rejects typos at compile time instead of letting
+`"amdin"` slip through to runtime.
 
 Keep classes **focused** — one responsibility. If a class has more
 than 5–7 fields or 10–15 methods, split it.
