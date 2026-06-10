@@ -616,7 +616,11 @@ delegates, so one FFI symbol keeps one Axle-side contract),
 `@link_name` binding, under `ffi/`; consumers go through
 `use std::ffi::…`), `check_no_vestigial_handle.sh` (a `handle : i64`
 field only lives on a real handle class — one with a constructor or
-methods that populate it).
+methods that populate it), `check_hash_seed_before_use.sh` (freezes the
+hash-seed ordering invariant: `emit_hash_seed_init` stays in `main`'s
+prologue and no pre-main static initialiser is emitted, so no `hash_key`
+ever hashes against the zero key — the HashDoS guard at the codegen
+boundary).
 
 This §11 table is the **authoritative** list of watchdogs (CONV-045);
 `CLAUDE.md` and `.claude/docs/overview/pipeline.md` reference it rather
