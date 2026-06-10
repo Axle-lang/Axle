@@ -32,7 +32,7 @@ fn heavyWork(n : i32) : i32 {
 fn quickWork() : i32 { return 1; }
 
 fn main() : i32 {
-    let f      : Future<i32> = spawn heavyWork(1_000);
+    let f      : Future<i32> = spawn heavyWork(1_000_000);
     let local  : i32         = quickWork();
     let big    : i32         = await f;
     return big + local;
