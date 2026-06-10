@@ -88,6 +88,36 @@ code.
 Surface bugs surfaced by the stdlib compile_pass coverage sweep
 that still need investigation or are dependent on bigger fixes:
 
+Bugs surfaced by the public-book snippet-compilation sweep (each
+reproduced with a minimal program through `axle build` + run):
+
+- **ICE — `==` on an enum-typed class field.** Comparing a class
+  field whose type is a user enum panics codegen at
+  `crates/axle_codegen/src/hir_codegen/ops/cmp.rs:76`
+  ("Found StructValue…"). Local enum bindings compare fine; the
+  field load path hands the cmp a struct value.
+- **Enum surface gaps.** A backing-type annotation (`enum E : i32`),
+  explicit discriminants (`A = 5`) and enum-variant *match patterns*
+  (`E::A =>`) all fail to parse / lower; only tag-only enums with
+  `==` comparison work. The book documents the tag-only subset.
+- **`new shared <stdlib handle class>(…)` broken at runtime.** The
+  handle written by the native constructor is not the one methods
+  read back — `Shared<BoundedChannel>` aborts cross-thread. Either
+  fix the handle plumbing through the Shared header or reject the
+  combination in sema. (`Shared<UserClass>` works and is what the
+  book documents.)
+- **`f32[N]` allocation types as `f64*`.**
+  `let a : f32[100] = f32[100];` is rejected with E0001
+  "initializer is f64*" — the array-alloc initializer path seems to
+  produce f64 regardless of the element annotation. f64 arrays work.
+- **No virtual dispatch (documented behaviour, design pending).** A
+  base-typed receiver always calls the base method — including
+  `this.method()` inside a base-class method. User `interface`s are
+  declaration-only: `implements` conformance is not checked and
+  interface-typed values are rejected. The book presents inheritance
+  as field/API reuse and avoids claiming polymorphism; revisit both
+  together when RTTI-based dispatch lands.
+
 - **`process::argAt` — possible SIGSEGV.** A defensive null-check
   on the `out: *mut AxleString` parameter landed in `8c713994`.
   If the segfault persists, root cause is deeper — codegen-side
