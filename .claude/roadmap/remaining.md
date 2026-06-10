@@ -6,66 +6,30 @@ previously-scattered audit / roadmap docs.
 
 ---
 
-## 0. ACTIVE WORKLIST — UAF / leak teardown blockers (in progress)
+## 0. ACTIVE WORKLIST — UAF / leak teardown blockers
 
-Decomposition of the remaining audit reliquat (L-2 / L-3 / L-4 / L-5)
-into atomic, individually-validated blockers. Attack order = safest
-first. Every step's merge gate is the anti-double-free tripwires
-(`cargo test -p axle_cli --test integration` compiles+runs the whole
-corpus; a double-free shows as exit `None`/SIGSEGV).
-
-**B1 — ABI `HUGE_FREE` const — ✅ LANDED.** `symbol::HUGE_FREE` +
-`fn_name::HUGE_FREE` + resolver mapping (mirror of `HUGE_ALLOC`).
-
-**B2 — Heap array-local teardown — ✅ LANDED (closes L-4).** All heap
-array locals (libc + huge, `ArrayRepeat` and `MallocArray` layouts) are
-now freed once at scope exit via `HirStmtKind::DropArray` +
-`free::lower_drop_array`, with the full anti-double-free skip set. See
-[`memory/tiers/dynamic-arrays.md`](../docs/memory/tiers/dynamic-arrays.md).
-
-**B3 — `Weak<T>` (L-5) — ✅ FULLY LANDED (closes L-5).** Arc-model weak
-half in the runtime, `HirType::HeapWeak`, `Downgrade` / `UpgradeWeak` /
-`WeakDec` expr kinds + dispatch + codegen + scope-exit drops. See
-[`memory/tiers/shared-refcount.md`](../docs/memory/tiers/shared-refcount.md).
+What survives of the L-2…L-5 teardown chantier (B1/B2/B3 = L-4/L-5
+landed; closed items live in `git log`). Every step's merge gate is
+the anti-double-free tripwires (`cargo test -p axle_cli --test
+integration` compiles+runs the whole corpus; a double-free shows as
+exit `None`/SIGSEGV).
 
 **B4 — Handle-class drop (L-2, e.g. HashMap) — RISKIEST, do last.** A
 handle is an `i64` (`HirType::User(id)`, `id ∈ stdlib_handle_classes`);
 `let m2 = m` copies the i64 → aliasing, naive per-local delete
 double-frees. AND no `__dtor`/`_delete` is synthesised for handle
 classes today. Needs a single-owner analysis for `i64` handle locals
-(move semantics or an origin map) + a registered teardown shim. Defer
-until B2's alias machinery is proven.
+(move semantics or an origin map) + a registered teardown shim. The
+B2 alias machinery (DropArray skip set) is the model.
 
-### 0.1 — Soundness findings (sprint-02 reconciliation) — closed
-
-All three surviving findings landed; only narrower leak-only increments of
-B-S2 stay open. Full mechanism descriptions live in the area docs (linked).
-
-- **B-S1 — heap-array reassignment double-free (FINDING-004) — ✅ closed
-  (70cea0d8).** See
-  [`memory/tiers/dynamic-arrays.md`](../docs/memory/tiers/dynamic-arrays.md)
-  §"Reassignment without double-free".
-- **B-S3 — borrow escape via array-element / pointer store (FINDING-001) —
-  ✅ closed (8387a3ed).** E0513 now covers field / array-element / pointer
-  stores; see
-  [`sema/checks/borrow-escape.md`](../docs/sema/checks/borrow-escape.md).
-- **B-S2 — owned locals released on propagated exception (FINDING-003) —
-  ✅ core landed.** Sema stamps each throwing `Call`'s active owned-local
-  cleanups into `HirProgram::call_site_unwind_cleanups`; codegen re-emits
-  them on the no-enclosing-try unwind edge. See
-  [`memory/runtime/destructors.md`](../docs/memory/runtime/destructors.md)
-  §"Owned-local cleanup on a propagated exception". **(i) closed**: a
-  *constructor* invoke that throws is stamped too — the drop-insertion
-  `CallIdCollector` records ctor-invoking alloc exprs (`HeapAlloc` /
-  `StackAlloc` / `ArenaAlloc` / `SharedAlloc`) and codegen's
-  `invoke_ctor` reads the alloc expr's node id on the post-ctor unwind
-  edge (sample `memory/owned_locals_freed_on_ctor_throw.axle`,
-  invariant `ctor_invoking_alloc_carries_unwind_cleanup_stamp`).
-  **Open increments** (leak-only, never double-free):
-  - (ii) propagation to an enclosing `try` in the *same* frame (codegen's
-    case-A path drains only synchronized cleanups);
-  - (iii) a throwing call buried in a block-expression (stamped with the
-    outer scope, missing the inner-block locals).
+**B-S2 open increments** (leak-only, never double-free; the core +
+ctor-throw cases are landed — see
+[`memory/runtime/destructors.md`](../docs/memory/runtime/destructors.md)
+§"Owned-local cleanup on a propagated exception"):
+- (ii) propagation to an enclosing `try` in the *same* frame (codegen's
+  case-A path drains only synchronized cleanups);
+- (iii) a throwing call buried in a block-expression (stamped with the
+  outer scope, missing the inner-block locals).
 
 ---
 
@@ -78,7 +42,7 @@ B-S2 stay open. Full mechanism descriptions live in the area docs (linked).
 5. [Sema work](#5-sema-work)
 6. [Codegen work](#6-codegen-work)
 7. [LSP Phase 5](#7-lsp-phase-5)
-8. [SIMD Phase 3 + follow-up](#8-simd-phase-3--follow-up)
+8. [SIMD — shipped surface + follow-ups](#8-simd--shipped-surface--follow-ups)
 9. [CLI / tooling](#9-cli--tooling)
 10. [Maintenance refactors](#10-maintenance-refactors)
 11. [Stdlib redesign — open decisions](#11-stdlib-redesign--open-decisions)
@@ -105,7 +69,7 @@ Hard contracts that must not regress:
   `HirProgram` directly. Do not re-add a `TypedProgram` wrapper.
 - **Errors sorted deterministically.** `analyze_with_opts` returns
   errors sorted by `(span.start, code)`.
-- **9 cross-pass invariants pass** —
+- **cross-pass invariants suite (23 tests) passes** —
   `crates/axle_sema/tests/invariants.rs`.
 - **Stdlib metadata is load-bearing.** `stdlib_metadata()` panics
   on bad deserialisation; the `prelude.toml` → `stdlib_meta.bin`
@@ -162,33 +126,13 @@ that still need investigation or are dependent on bigger fixes:
   unhandled-handoff time. Track lifetime through the same
   ownership infra above.
 
-- **Compound assignment `x OP= <call>` on a freshly-initialised
-  local drops the init store (miscompile).** For
-  `let mut x : f64 = 9.0; x /= three();` (any compound op whose RHS
-  is a non-foldable call later inlined to a constant), codegen emits
-  the `x` alloca and the compound `load x → op → store x` but **omits
-  the `store 9.0` initialiser**, so the load reads uninitialised
-  memory and the result is garbage. Verified pre-existing (reproduces
-  with the float-div guard reverted, and on the inline `build_float_*`
-  path) — independent of the Phase-1 float-div work. The explicit form
-  `x = x / three()` folds correctly; only the compound (`/=`, `+=`, …)
-  path is affected, pointing at the store-forwarding / DSE bookkeeping
-  in `assignment::{compound, track_pending_store_for_dse,
-  record_gep_store_forwarding}` wrongly killing the init store across
-  the `let`→compound boundary when the RHS is a call. Minimal repro:
-  `fn three():f64{return 3.0;} fn main():i32{ let mut x:f64=9.0; x/=three(); if (x!=3.0){return 2;} return 0; }` → exits 2.
-- **Vector `Div` / `Mod` has no divisor-zero guard.**
-  `ops::arith::arith_vector` lowers a `Vec`-typed `ArithBinary(Div|Mod)`
-  to a bare `fdiv` / `sdiv` over `<N x T>` with no per-lane guard, while
-  the scalar paths now trap on a zero divisor (`arith_float` /
-  `arith_int`). An explicit user `v1 / v2` with a zero lane produces
-  `±Inf` (float) or **poison/UB** (integer), unlike the scalar
-  equivalent. `auto_vectorize` never reaches this (it excludes `Div`),
-  so the gap is confined to hand-written SIMD operator expressions.
-  Pre-existing — the Phase-1 div-by-zero work only surfaced the
-  inconsistency. Resolution needs a design call: a per-lane
-  `icmp`-reduce guard, a sema E-error rejecting unguarded vector `/`/`%`,
-  or a documented "SIMD division is IEEE / unchecked" decision.
+- **DSE store-forwarding bookkeeping under watch.** The compound-assign
+  init-store miscompile (`let mut x : f64 = 9.0; x /= three();`) no
+  longer reproduces, but the implicated bookkeeping
+  (`assignment::{compound, track_pending_store_for_dse,
+  record_gep_store_forwarding}`) is still live; the exact repro is
+  pinned as `tests/samples/compile_pass/optimize/compound_call_keeps_init_store.axle`.
+  Nothing to do unless the tripwire reddens.
 
 - **`axle_lsp` hover on inlined identifiers** — mitigation in
   place : LSP disables `inline_trivial` via
@@ -417,26 +361,32 @@ i32/i64/f64/string. `tests/samples/compile_pass/stdlib/collections/generic_array
 exercises it end-to-end. The blocker for Axle-pur collections is
 **not** mono — it's the language features listed above.
 
-### 3.3 What MIGHT migrate now (no language extension needed)
+### 3.3 Migration state — what is pure Axle, what stays native
 
-- **`std/core/ascii`, `std/core/bits`, `std/core/checks`** — pure
-  bitwise / boolean algos. Currently native for no reason.
-- **`std/text/checksum` (CRC32, Adler-32)** — pure integer
-  arithmetic.
-- **`std/text/version` (semver parse + compare)** — string +
-  integer ops, no FFI need.
-- **`std/text/escape` (HTML / shell / SQL escaping)** — string
-  scan + replace.
+The "no language extension needed" tranche is fully migrated:
+`core/{ascii,bits,bytes,checks,util}`, `text/{checksum,version,escape,
+hashing,encoding}`, `io/path` (over the `axle_rt_*` fs shims) are pure
+`.axle`; `native/core/` holds only its `mod.rs` and `native/io/` is
+gone. Remaining native surface (~290 exports across 34 files) and why:
 
-Migration plan per module:
-1. Pick one (start with `core/bits` — smallest).
-2. Re-implement methods in `.axle` using existing primitives
-   (`string.length()`, `&`, `>>`, etc).
-3. Drop the `native/*.rs` file and the corresponding `#[axle_native]`
-   exports.
-4. Verify `build.rs::validate_coherence` reports no missing
-   symbols.
-5. Run the module's compile_pass sample.
+- `native/concurrent/` (threads, locks, channels, atomics, latches) —
+  OS threads + parking_lot; stays native by design.
+- `native/net/` (socket, http, dns, inet, timeout) — syscalls; gated
+  on the §3.4 syscall layer for cleanup, not migration.
+- `native/system/` (process, env, cli, log, sysinfo) — OS boundary.
+- `native/time/` (time, datetime) — clock syscalls + tz database.
+- `native/numeric/` (math shims, random) — libm transcendentals ride
+  `ffi/libm.axle`; the RNG stream is native state.
+- `native/text/` (json, regex, text, uuid) — regex/json engines are
+  the next candidates once dynamic raw alloc + generics land (§3.2);
+  uuid needs the random stream.
+- `handles.rs`, `errors.rs` — the handle registry + exception plumbing
+  every handle class shares.
+
+Migration recipe (per module, when unblocked): re-implement in
+`.axle` over `std/core/bytes` + `std/ffi/*` primitives, drop the
+`native/*.rs` file, verify `build.rs::validate_coherence`, run the
+module's compile_pass samples.
 
 ### 3.4 Mid-term enabler: `axle_runtime::syscall` layer
 
@@ -475,51 +425,6 @@ capture struct, `captures: Vec<LocalId>` on `HirLambda`, dedicated
 - `Map.computeIfAbsent`
 - `Thread.start(runnable)` + `ThreadPoolExecutor.execute(task)`
   (today UOE because the Runnable callback ABI is missing)
-
-### 3.6 Cross-module stdlib `use` at build time (RESOLVED)
-
-A stdlib `.axle` module can now `use` another stdlib module's free
-function / `@link_name` binding and have it resolve to a real call at
-the stdlib's own build pass. Two pieces made this work:
-
-- `build.rs::prediscover_stdlib_classes` exports each module's **free
-  functions** (not just classes) into the build-time metadata, and no
-  longer skips class-less modules (the `ffi/libc/*` binding modules).
-  `ast_type_to_shallow_ref` handles `ptr` (pervasive in libc sigs).
-- `free_function::push_native_fn` pins the resolved FFI symbol as the
-  synthesised extern's `link_name`, so `rewrite_stdlib_names` emits it
-  verbatim instead of re-mangling under the consuming module's stem.
-
-Payoff: `io.axle` and `text.axle::StringBuilder` `use std/ffi/libc/{fs,
-mem}` and `std/text` instead of re-declaring inline bindings; the
-hardcoded `@link_name("__axle_stdlib_text_*")` cross-module hacks are
-gone. Only runtime symbols (`axle_panic_msg`) and `string`-typed
-`strlen`/`memmove` (signatures mem doesn't expose) stay inline.
-
-**libm dedup — resolved.** Two independent fixes were needed:
-
-- *Own module, distinct from libc.* Stdlib FFI mangling keys on the
-  module **stem** (last path segment), so stems must be globally
-  unique. The libm bindings previously shared the stem `math` with
-  `numeric/math.axle`. They now live at `axle/ffi/libm.axle` — libm is
-  a separate library from libc, so it is a sibling of `std/ffi/libc`,
-  not nested under it. The bindings dropped their `libm_` prefix
-  (the `libm::` namespace already qualifies), so `numeric/math` reads
-  `use std::ffi::libm;` + `libm::sqrt(...)`.
-- *FFI symbol no longer pollutes the user namespace.*
-  `free_function::synthesize` used to register an imported binding
-  under BOTH its import name and its final FFI symbol in
-  `functions_by_name`. For a `@link_name` binding that symbol is a
-  bare libc name (`libm_sqrt` → `"sqrt"`), which collided with
-  `numeric/math`'s own `fn sqrt` (`E0003`). The FFI-symbol dedup now
-  lives in a dedicated `IdTable::synth_ffi_symbols` map, separate from
-  the user-callable namespace.
-
-`numeric/math.axle` now consumes the `libm_*` bindings through a
-cross-module `use` instead of re-declaring inline `__libm_*` externs.
-Verified end-to-end: `cargo build -p axle_stdlib` is green and a
-program calling `Math.sqrt`/`cbrt`/`tanh` plus a direct
-`libm_sqrt` import compiles, links and runs (exit 0).
 
 ### 3.7 Pure-Axle (regular/heap) stdlib classes
 
@@ -602,47 +507,10 @@ as the `not_found_msg`. The `format!` runs on every call, even
 on the happy path. Either pass `&str` literal where the message
 is static, or make `with_some_or_raise` take a closure.
 
-### 4.4 Exception placeholder size — CLOSED
-
-The placeholder is now the typed `#[repr(C)] ExceptionPayload
-{ message, type_id }` (16 bytes under LP64), not a magic 24-byte
-buffer. Layout is locked by compile-time tripwires
-(`offset_of!(message) == 0`, `offset_of!(type_id) == 8`,
-`size_of == 16`) in `runtime/exception.rs`, so a reorder/repack
-fails to compile instead of corrupting `e.message` reads.
-
-### 4.5 Exception placeholder carries wrong message/code — CLOSED
-
-`axle_native_throw` now resolves the class id by name and writes the
-real C-string `message` into the payload's `message` slot, so a
-`catch (IOException e)` reads the thrown message rather than the empty
-string. Verified end-to-end by
-`tests/samples/compile_pass/control_flow/exception_message_preserved.axle`.
-Tripwire #14 ("thread-local zeroed placeholders stay sensitive") is
-retained.
-
----
-
 ## 5. Sema work
 
-### 5.1 Module-qualified import access (RESOLVED)
-
-`use std::numeric::math; math::sqrt(2.0)` works: a module-form `use`
-registers a namespace alias (`IdTable::module_aliases`) and
-pre-synthesises every reachable free function under a qualified key
-(`synthesize_module_namespace`), which the call site resolves by
-flattening the `ScopedPath` chain. Both the leaf alias
-(`use std::ffi::libm;` → `libm::sqrt(...)`) and a parent prefix
-covering several sub-modules (`use std::ffi::libc;` →
-`libc::mem::libc_malloc(...)`) resolve.
-
-The gap that made `use std::ffi::libm;` *look* unsupported was a
-module-path bug: `build.rs::walk_axle_dir` derived the path from the
-**immediate parent dir only**, dropping every grandparent dir, so a
-nested module's written path matched nothing. The path is now the
-full relative dir chain under `axle/` (`axle/ffi/libm.axle` →
-`std/ffi/libm`), so the written namespace resolves. FFI mangling is
-unaffected (it keys on the stem alone).
+(Module-qualified import access — `use std::numeric::math; math::sqrt(2.0)`
+— is shipped; closed items live in `git log`.)
 
 ### 5.2 `string` + `null` diagnostic polish
 
@@ -752,42 +620,6 @@ omission today.
 ---
 
 ## 6. Codegen work
-
-### 6.0 Stdlib bitcode pipeline fixes — **CLOSED (May 2026)**
-
-Phase 1 A-grade migration unblocked. Two bugs found and fixed :
-
-1. **Bitwise / shift width mismatch.** `axle_codegen::hir_codegen::
-   ops::bit` did not reconcile operand widths before emitting
-   `shl` / `ashr` / `and` / `or` / `xor`. With `a : i64` and a
-   small-literal RHS (typed `i32` by sema's default), codegen
-   emitted `shl i64 %0, i32 6` / `and i64 %0, i32 1`. The IR text
-   printer accepted it (verifier short-circuits the width
-   diagnostic), but the bitcode writer encoded mismatched record
-   arities and the reader rejected with `Invalid record (Producer
-   / Reader LLVM 18.1.8)`. Fix : `reconcile_bitop_widths`
-   (`sext` narrow→wide for `and`/`or`/`xor`) and `match_shift_width`
-   (`zext` / `trunc` for shift counts).
-2. **`stdlib.bc` was never linked into user binaries.** The CLI
-   path `compile_hir_to_binary` called `module_to_binary_with_cpu`
-   directly with the user module, never folding in
-   `axle_stdlib::STDLIB_BITCODE`. So Axle-defined non-native fns
-   (added by Phase 1+ migration) produced an unresolved-symbol
-   error at lld time. The `link_with_stdlib` mechanism existed
-   but was test-only. Fix : new `Compiler::with_extra_bitcode`
-   builder method ; CLI's `make_compiler` calls it with
-   `STDLIB_BITCODE` + `RUNTIME_BITCODE`. `compile_hir_to_binary`
-   now `link_in_module`s every extra blob before running the
-   pass pipeline.
-
-Phase 1 modules migrated under this fix : `core/ascii`,
-`text/hashing`, `text/checksum`. End-to-end smoke tests in
-`tests/samples/compile_pass/stdlib/{ascii,checksum,hash_*}_axle.axle`
-all green; FNV-1a / CRC32 / Adler-32 canonical vectors match
-bit-for-bit.
-
-Reproducer kept locally on a scratch branch; do not commit
-broken stdlib state.
 
 ### 6.1 LLVM-EH stricte (re-open when inkwell exposes funclets)
 
@@ -1074,55 +906,29 @@ Client-side editor packagings, distinct from the server-side LSP work
 
 ---
 
-## 8. SIMD Phase 3 + follow-up
+## 8. SIMD — shipped surface + follow-ups
 
-SIMD level status (Phase 0 / 1 / 2 / 4 DONE; the level taxonomy and
-the remaining phases are summarised below).
+The SIMD subsystem is landed end-to-end (`.claude/docs/simd/README.md`
+status table, all ✅): `HirType::Vec` + the `f32x8`-family type names,
+method-surface dispatch (`v.splat` / `fma` / `sum` / `max` / `min` /
+`select` / `shuffle` / `load` / `store` / `eq` / `movemask` + the
+literal constructor), vector `+ - * /` with the lane-wise div/mod
+guard, `@vectorize` / `@unroll` hints + heuristic `loop_unroll`
+stamping, the sema-side `auto_vectorize` rewrite, and the
+`__axle_simd_init` runtime CPU dispatch (Baseline/V2/V3/V4).
 
-### Phase 3 — Types vectoriels (~1 semaine)
+Open follow-ups:
 
-- [ ] `axle_hir/src/ty.rs` — `HirType::Vec { elem: Box<HirType>, lanes: u32 }`.
-- [ ] `axle_sema/src/hir_builder/types.rs` — parser `f32x4`, `f32x8`,
-      `i32x4`, `i32x8`, `i64x2`, `i64x4`, `f64x2`, `f64x4`, `i16x8`,
-      `i16x16`, `i8x16`, `i8x32`, et variantes 512 bits.
-- [ ] `axle_sema/src/hir_builder/expr/builtins.rs` — `splat`, `load`,
-      `store`, `fma`, `sum`, `max`, `min`, `select`, `shuffle`.
-- [ ] `axle_sema/src/error.rs` — codes E0290 (Vec hors contexte
-      numérique), E0293 (load/store sur tableau de taille
-      insuffisante).
-- [ ] `axle_codegen/src/hir_codegen/types.rs` — `HirType::Vec` →
-      `BasicTypeEnum::FloatType(_).vec_type(lanes)` ou
-      `IntType(_).vec_type(lanes)`.
-- [ ] `axle_codegen/src/hir_codegen/builtins.rs` — chaque builtin →
-      intrinsic LLVM (`llvm.fma.v8f32`, etc.).
-- [ ] Test : dot product `f32x8` manuel → même résultat que scalaire,
-      IR contient `fmuladd`/`llvm.fma.v8f32`.
-
-### Phase 2 follow-up
-
-- [ ] Self-référence dans `!llvm.loop` — inkwell 0.9 n'expose pas
-      `LLVMMDNodeInContext2` + `replace_all_uses_with` directement.
-
-### Phase 3b — Vector method surface dispatch
-
-SIMD level 3 — vector method-surface dispatch (reste ouvert).
-
-Once `HirType::Vec` lands, expose method-style dispatch on vector
-locals : `v.fma(a, b)`, `v.sum()`, `v.max()`, `v.min()`,
-`v.select(mask, other)`, `v.shuffle(idx)`, `v.splat(scalar)`,
-`v.load(ptr)`, `v.store(ptr)`. Currently these are SPEC'd as free
-functions ; method dispatch needs sema's `find_method` to route
-to the same intrinsic lowering.
-
-### Phase 4 — Auto-vectorisation hints
-
-SIMD level 4 — auto-vectorisation hints (gap).
-
-Surface directives the user pins on a loop to drive LLVM's
-loop-vectorizer : `@vectorize(width=N)`, `@assume_no_alias`,
-`@unroll(factor=N)`. Lower to `!llvm.loop.vectorize.*` metadata.
-Codegen already emits `auto_hint` metadata for loops sema flags
-— this adds user-visible knobs on top.
+- **Runtime kernels beyond floats** — the dispatch-table kernels
+  (FMA + `sum`/`max`/`min`) cover `f32x4/f32x8/f64x2/f64x4`; integer
+  reductions lower through LLVM intrinsics directly (fine), but a V4
+  (AVX-512) kernel tier is unexercised in CI.
+- **`@assume_no_alias` directive** — `@vectorize` / `@unroll` ship; a
+  user-pinned no-alias hint (→ `!alias.scope` metadata) is not parsed.
+  Ties into §6.3 A-2.
+- **`auto_vectorize` coverage growth** — the pass is gated to affine
+  same-index element-wise loops; its not-covered list lives in
+  [`simd/auto-vectorize.md`](../docs/simd/auto-vectorize.md).
 
 ---
 
@@ -1149,9 +955,16 @@ Codegen already emits `auto_hint` metadata for loops sema flags
   memory-barrier observability)
 - `linker_timeout` mock (blocked on the timeout machinery).
 
+### Link-target coverage
+
+- **musl / non-glibc Unix unsupported** — `configure_unix_linker`
+  hardcodes `-lrt -lutil` and assumes glibc CRT objects; musl folds
+  those symbols into libc. Needs per-target lib lists or a documented
+  wrapper path.
+
 ### Workflow
 
-- 9 cross-pass invariants in
+- The cross-pass invariants suite (23 tests) in
   `crates/axle_sema/tests/invariants.rs`. Add more as new pass
   orderings ship.
 
@@ -1374,7 +1187,7 @@ residuals stay open as opportunistic pickup :
 ## 12. Resumption checklist
 
 - [ ] `cargo test --workspace` green. Baseline: ≈1174 tests
-      across 64 suites including 9 cross-pass invariants in
+      across the suites including the 23 cross-pass invariants in
       `crates/axle_sema/tests/invariants.rs` and 1 visitor
       post-order regression in `crates/axle_hir/src/visitor.rs`.
 - [ ] `cargo build --workspace` zero warnings.
@@ -1402,7 +1215,7 @@ residuals stay open as opportunistic pickup :
 - **`use path::X;` is the only module-import shape.** `import` /
   `export` / `from` are no longer reserved keywords.
 - **Errors sorted deterministically.**
-- **9 cross-pass invariants pass.**
+- **The cross-pass invariants suite passes.**
 
 ---
 
@@ -1461,27 +1274,17 @@ For any pass touching HIR / stdlib / runtime :
 
 ---
 
-## 0.2 — Chantier audits 2026-06 : reliquat de session
+## 0.2 — Reliquat de session (ordre de reprise)
 
-La session « stabilité / sûreté / cohérence » (audits exceptions +
-safety + sprint-03) a landé : garde div/mod vectorielle, split
-compiler.rs, B-S2 (i) (ctor-throw cleanup), fuzz runtime H4-H6 +
-oracle HIR + roundtrip réparé, expects parser, réduction unsafe
-stdlib (text 8→3, io 3→2), Fix-08, Refactor-E clos, E3 façades,
-E5 alias courts, E11 watchdogs ×3, migration Path (native/io retiré),
-samples finally ×7, rename `boolean`→`bool`, bundle doc language.md.
-Reste, dans l'ordre de reprise :
-
-- **P3c+e EN STASH (`git stash list` → "P3c+e partiel")** : retraits
-  `auto` / `unset` / `~`-wildcard / `for-in` + compound assigns
-  `??=` / `&&=` / `||=`. L'agent avait passé build/test workspace et
-  clippy ; il a été interrompu PENDANT le corpus integration. Reprise :
-  `git stash pop`, relancer `cargo test -p axle_cli --test integration`
-  + la suite `tools/check_*.sh`, puis committer en deux commits
-  (retraits / compound assigns). Note de l'agent : un échec
-  `axle_rt_*` observé sur arbre propre = la lib statique runtime
-  périmée (voir la note mémoire « rebuild axle_runtime staticlib ») —
-  `cargo build -p axle_runtime` avant le corpus.
+- **P3c+e — PERDU, à refaire.** Le stash « P3c+e partiel » n'existe
+  plus (`git stash list` vide) et rien n'a été commité : `unset` est
+  toujours un keyword du lexer, `StatementKind::ForIn` toujours dans le
+  parser, pas de tokens `??=` / `&&=` / `||=`. À refaire from scratch :
+  retraits `auto` / `unset` / `~`-wildcard / `for-in` (PROP-004 /
+  PROP-019) + compound assigns `??=` / `&&=` / `||=` (le reste de
+  PROP-048 — `<<=` `>>=` `&=` `|=` `^=` sont landés). Gate : corpus
+  integration + `tools/check_*.sh` ; rebuilder `axle_runtime` avant le
+  corpus si un échec `axle_rt_*` apparaît sur arbre propre.
 - **P3d — enforcement sema** : E0022 `abstract class` non instanciable
   (site : `hir_builder/expr/mem/allocation.rs`, code à ajouter dans
   `error/code.rs` après E0021) ; rejet `string + null`
@@ -1499,11 +1302,22 @@ Reste, dans l'ordre de reprise :
   repasse anti-conneries — notamment les commentaires en prose
   anglaise dégradés par le sed `boolean`→`bool` dans les `.rs`
   (« a single bool back », « Legacy bool shortcut » : remettre le mot
-  anglais *boolean* là où ce n'est pas le mot-clé Axle) — et sync
-  `.claude/docs` (CONV-035/036).
-- **U-004 suivi perf** : `__txtFormatDecimal` alloue maintenant un
-  `i8[]` de 20 octets par appel (ex-scratch pile) — à surveiller au
-  prochain passage bench ; si chaud, réintroduire un scratch pile sûr.
+  anglais *boolean* là où ce n'est pas le mot-clé Axle). La partie
+  sync `.claude/docs` (CONV-035/036) est faite.
+- **Commentaires de code périmés** (repérés au sync docs, une passe
+  mécanique) : `axle_codegen/src/config.rs:3` (« Kept separate from
+  `compiler.rs` » — le fichier est devenu `compiler/`) ;
+  `exceptions/post_call_check.rs:135` (« A `None` id (e.g. a
+  constructor invoke) » — les ctors passent `Some` désormais) ;
+  `native/numeric/math.rs` doc de module (« absExactI32 », « inline
+  @link_name bindings » — c'est `absCheckedI32/I64` via `ffi/libm`) ;
+  commentaires citant « E0292 » (`axle_common/src/target_features.rs`,
+  `lower_ctx.rs`, `hir_builder/mod.rs`, `axle_cli/pipeline/mod.rs`)
+  alors que la factory mint E0001 — minter E0292 ou corriger ;
+  `hir_checks/unsupported_features.rs:23` cite E0706 retiré.
+- **U-004 suivi perf** : `__txtFormatDecimal` alloue un `i8[]` de
+  20 octets par appel (ex-scratch pile) — à surveiller au prochain
+  passage bench ; si chaud, réintroduire un scratch pile sûr.
 - **Fuzz généreurs H2/H3** (`ast_gen`/`hir_gen`) : après l'oracle
   d'invariants (landé), valeur réelle — M-L chacun.
 
@@ -1622,12 +1436,13 @@ violation outstanding.
 Source : sprint-02 hir_builder ↔ codegen audit (git history).
 Multiple weeks across several PRs.
 
-Codegen still re-derives decisions sema should own (nonnull,
-TBAA alias-class, branch weights, call effects, auto-vectorize
-hints). §6.2 here covers the field additions to HIR ; the audit
-§2 lists the P0 violations site-by-site and §6 has the corrected
-architecture diagram. Tackle alongside §6.2 — they're the same
-chantier.
+Mostly resolved — §6.2's reconciliation closed the genuine residuals
+(nonnull on params / field loads / local loads, call effects /
+tail-position, auto-vectorize hints all sema-stamped; branch weights
+and per-callee facts ruled N/A). What survives of this chantier is the
+TBAA / alignment / Bool-Char-range trio: pure total functions of the
+type today, to be stamped as an `AliasClass`/`AccessMetadata` only
+when §6.3's hierarchical TBAA (A-1) lands. Tackle as part of §6.3.
 
 ### 15.9 Perf opportunities catalogue (sprint-02 PERF_AUDIT)
 
@@ -1681,29 +1496,31 @@ Once fuzz lands, this section becomes the home for cross-referencing.
 
 ## 17. Documentation debt
 
-Source : sprint-02 documentation audit (git history). Snapshot taken
-sprint-02 ; reverify before claiming closed.
+The sprint-02 STALE list is cleared (full `.claude/docs` ↔ code sync,
+every area). Open items:
 
-- **STALE (5 files)** : `language.md` (consume.rs section removed),
-  `philosophy.md` (crate count off), `sema/analyses/README.md`
-  (analyses list incomplete), `codegen/optimization/README.md`
-  (passes listed don't match files), `errors/catalogue.md`
-  (codes drifted post-cleanup).
-- **OBSOLETE (3 files)** : older sprint plans superseded by this
-  ledger ; archive under `.claude/audit/archive/` rather than
-  delete.
-- **MISSING (7 docs)** : per-pass docs in `sema/analyses/` for
-  analyses without a `.md` ; per-folder README in
-  `codegen/exceptions/`, `codegen/concurrency/`, `codegen/loops/`.
-
-Smaller follow-ups :
-
+- **`language.md` has no `struct` section** despite
+  `tests/samples/compile_pass/structs/` (12 samples: value semantics,
+  copy independence, nested field writes); the spec mentions `struct`
+  only in passing (E0705 row, destructuring patterns).
+- **`?.` (SafeNav) and `type` aliases** are lexed (`Token::SafeNav`,
+  `Token::TypeAlias`) but undocumented in `language.md` — pin the
+  implementation status and document the shipped surface.
+- **`axle_project` has no README** while every other workspace crate
+  has one (its `lib.rs` module doc is the only surface).
+- **Dual `ErrorCode` enums** :
+  `axle_diagnostics::code::ErrorCode` (family-numbered E0101…, W0101…
+  + `legacy_name`, W-codes never emitted) coexists with
+  `axle_sema::error::code::ErrorCode` (the E0xxx scheme the catalogue
+  documents). Worth a consolidation decision.
 - Sprint-04 syntax-coherence proposals PROP-006 / PROP-008 /
   PROP-015 / PROP-016 / PROP-017 / PROP-018 / PROP-020 / PROP-022
   / PROP-023 / PROP-025 / PROP-026 are pure doc fixes — bundle
   into one doc PR.
 - `language.md` Error-handling section to be authored when `!`
   capture lands (§15.1).
+- `simd/auto-vectorize.md` defers its not-covered list here — keep it
+  in sync with `hir_passes::auto_vectorize` when the pass grows.
 
 ---
 
