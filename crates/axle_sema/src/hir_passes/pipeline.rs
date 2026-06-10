@@ -3,12 +3,16 @@
 //! Every new transform (DCE / peephole / strength_reduce / …) lights
 //! up by adding a flag to [`TransformsToggle`] and a slot to [`run`].
 
+use axle_common::{timed, Profiler};
 use axle_hir::HirProgram;
 
 use super::{
     abs_idiom, array_idioms, auto_vectorize, const_fold, cse, dce, escape, inline_trivial, licm,
     monotonic_break, peephole, self_tail_call, slot_class, strength_reduce, uninit_alloc,
 };
+
+/// Group every transform sample is filed under in the report.
+const SEMA: &str = "sema";
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical
 /// preset is [`TransformsToggle::for_opt_level`]. Each field gates one
@@ -182,51 +186,67 @@ impl PipelineConfig {
 /// `run_pre_check` + `run_post_check`.
 #[cfg(test)]
 pub(crate) fn run(program: &mut HirProgram, config: &PipelineConfig) {
-    run_pre_check(program, config);
-    run_post_check(program, config);
+    run_pre_check(program, config, None);
+    run_post_check(program, config, None);
 }
 
 /// Phase A + Phase B (allocation only) — runs **before** the
 /// blocking sema checks. Today: `const_fold` + `escape_promote`.
-pub(crate) fn run_pre_check(program: &mut HirProgram, config: &PipelineConfig) {
+/// `prof` records per-pass timing + RSS under `--verbose`.
+pub(crate) fn run_pre_check(
+    program: &mut HirProgram,
+    config: &PipelineConfig,
+    prof: Option<&Profiler>,
+) {
     let t = &config.transforms;
 
     // Phase A — scalar simplifications.
     if t.const_fold {
-        const_fold::fold_program(program);
+        timed(prof, SEMA, "const_fold", 2, || {
+            const_fold::fold_program(program)
+        });
     }
     if t.peephole {
-        peephole::run(program);
+        timed(prof, SEMA, "peephole", 2, || peephole::run(program));
         // `abs_idiom` is the statement-pair sibling of the
         // expression-level `peephole` pass — same conceptual
         // responsibility (canonicalise an expensive-but-recognisable
         // shape into a cheaper form), so it shares the toggle.
-        abs_idiom::run(program);
+        timed(prof, SEMA, "abs_idiom", 2, || abs_idiom::run(program));
         // `array_idioms` rewrites `for-of` loops with memset / memcpy
         // body shapes into `HirStmtKind::ArrayFill` /
         // `HirStmtKind::ArrayCopy`, both of which lower to a single
         // intrinsic at codegen time. Same toggle: it's a sibling
         // canonicalisation pass.
-        array_idioms::run(program);
+        timed(prof, SEMA, "array_idioms", 2, || array_idioms::run(program));
     }
 
     // Phase B (allocation half) — escape promotion. The inliner
     // moves to `run_post_check` because its substituted bodies must
     // not bypass the ownership / flow checks.
     if t.escape_promote {
-        escape::promote_stack_allocations(program);
+        timed(prof, SEMA, "escape_promote", 2, || {
+            escape::promote_stack_allocations(program)
+        });
     }
 }
 
 /// Phase B (inlining) + Phase C/F — runs **after** the blocking sema
 /// checks: `inline_trivial`, `strength_reduce`, `dce`, `uninit_alloc`,
-/// `monotonic_break`, then the `slot_class` annotator.
-pub(crate) fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) {
+/// `monotonic_break`, then the `slot_class` annotator. `prof` records
+/// per-pass timing + RSS under `--verbose`.
+pub(crate) fn run_post_check(
+    program: &mut HirProgram,
+    config: &PipelineConfig,
+    prof: Option<&Profiler>,
+) {
     let t = &config.transforms;
 
     // Phase B (inlining half).
     if t.inline_trivial {
-        inline_trivial::run(program);
+        timed(prof, SEMA, "inline_trivial", 2, || {
+            inline_trivial::run(program)
+        });
     }
 
     if t.self_tail_call {
@@ -234,30 +254,34 @@ pub(crate) fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) 
         // loop. Runs after `inline_trivial` so it sees the post-inline
         // shape, and before `slot_class` so the annotator keeps the
         // reassigned shadow locals as `Alloca`.
-        self_tail_call::run(program);
+        timed(prof, SEMA, "self_tail_call", 2, || {
+            self_tail_call::run(program)
+        });
     }
 
     // Phase C — elimination & restructuring.
     if t.strength_reduce {
-        strength_reduce::run(program);
+        timed(prof, SEMA, "strength_reduce", 2, || {
+            strength_reduce::run(program)
+        });
     }
     if t.licm {
         // Hoist loop-invariant scalar `let`s into the pre-header. After
         // `strength_reduce` so its rewrites are hoisted; before `dce` so
         // a hoisted value that ends up dead is removed.
-        licm::run(program);
+        timed(prof, SEMA, "licm", 2, || licm::run(program));
     }
     if t.cse {
         // Fold a repeated pure-arithmetic subexpression to one temporary.
         // After `strength_reduce` (so canonicalised shapes match) and
         // `licm` (so a hoisted invariant is itself a candidate); before
         // `dce` (which removes a temp left single-use).
-        cse::run(program);
+        timed(prof, SEMA, "cse", 2, || cse::run(program));
     }
     if t.dce {
         // DCE runs after strength_reduce / inline_trivial so any
         // freshly-dead bindings created by those passes are caught.
-        dce::run(program);
+        timed(prof, SEMA, "dce", 2, || dce::run(program));
     }
     if t.uninit_alloc {
         // Drop the calloc zero-fill on `let arr = T[N];` whose every
@@ -266,25 +290,29 @@ pub(crate) fn run_post_check(program: &mut HirProgram, config: &PipelineConfig) 
         // memset bandwidth on a `i32[10_000_000]`. Runs after DCE so
         // a freshly-removed loop doesn't keep the flag set on a
         // binding whose fill pattern no longer holds.
-        uninit_alloc::run(program);
+        timed(prof, SEMA, "uninit_alloc", 2, || uninit_alloc::run(program));
     }
     if t.monotonic_break {
         // `for { if !flag { … flag = true on cond … } }` →
         // `for { if flag break; … }`. Saves the wasted phi-shuffle
         // iterations after the flag flips (~85 ms on Mandelbrot).
-        monotonic_break::run(program);
+        timed(prof, SEMA, "monotonic_break", 2, || {
+            monotonic_break::run(program)
+        });
     }
     if t.auto_vectorize {
         // Rewrite affine same-index element-wise loops into a SIMD
         // main loop + scalar tail. Sound without alias analysis
         // (same-index lanes are independent); leaves every other loop
         // untouched. Must precede `slot_class`.
-        auto_vectorize::run(program);
+        timed(prof, SEMA, "auto_vectorize", 2, || {
+            auto_vectorize::run(program)
+        });
     }
 
     // Phase F — final annotations.
     if t.slot_class {
-        slot_class::run(program);
+        timed(prof, SEMA, "slot_class", 2, || slot_class::run(program));
     }
 }
 

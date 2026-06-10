@@ -13,6 +13,7 @@
 //! identical) intermediate HIR the downstream checks observe.
 
 use crate::{hir_checks as checks, hir_passes as transforms, SemanticError};
+use axle_common::{timed, Profiler};
 use axle_hir::HirProgram;
 
 /// Stable identity of each blocking step, used for precondition edges.
@@ -30,6 +31,26 @@ pub(super) enum CheckId {
     CloseableCheck,
     UnsupportedFeatures,
     MainPresent,
+}
+
+impl CheckId {
+    /// Static label for the `--verbose` per-pass report.
+    fn as_str(self) -> &'static str {
+        match self {
+            CheckId::Ownership => "ownership",
+            CheckId::RefcountBalance => "refcount_balance",
+            CheckId::DropInsertion => "drop_insertion",
+            CheckId::ExceptionCheck => "exception_check",
+            CheckId::Flow => "flow",
+            CheckId::ReturnType => "return_type",
+            CheckId::ReturnWidening => "return_widening",
+            CheckId::RangeCheck => "range_check",
+            CheckId::DoubleAwait => "double_await",
+            CheckId::CloseableCheck => "closeable_check",
+            CheckId::UnsupportedFeatures => "unsupported_features",
+            CheckId::MainPresent => "main_present",
+        }
+    }
 }
 
 /// Run-time flags that gate conditional steps.
@@ -215,13 +236,16 @@ pub(super) fn run_blocking_checks(
     program: &mut HirProgram,
     errors: &mut Vec<SemanticError>,
     flags: &CheckFlags,
+    prof: Option<&Profiler>,
 ) {
     let reg = registry();
     #[cfg(debug_assertions)]
     assert_topological(&reg);
     for check in &reg {
         if check.should_run(flags) {
-            check.run(program, errors);
+            timed(prof, "sema", check.id().as_str(), 2, || {
+                check.run(program, errors)
+            });
         }
     }
 }

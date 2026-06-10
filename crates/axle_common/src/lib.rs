@@ -19,11 +19,13 @@ pub mod abi;
 pub mod lang;
 pub mod limits;
 pub mod node_id;
+pub mod profiling;
 pub mod target_features;
 pub mod vectorize;
 
 pub use abi::resolve_symbol;
 pub use lang::{Mutability, OwnershipKind};
 pub use node_id::NodeId;
+pub use profiling::{timed, PassSample, Profiler};
 pub use target_features::SimdCapabilities;
 pub use vectorize::VectorizeHint;

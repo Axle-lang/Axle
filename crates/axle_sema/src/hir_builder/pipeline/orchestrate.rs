@@ -10,9 +10,14 @@ use crate::hir_builder::{passes, synth_dtor, synthesis, LowerCtx};
 use crate::hir_passes::pipeline::PipelineConfig;
 use crate::{hir_analyses as analysis, hir_passes as transforms, SemanticError};
 use axle_ast::Program;
+use axle_common::{timed, Profiler};
 use axle_hir::HirProgram;
 
 use super::checks_run::{run_blocking_checks, CheckFlags};
+
+/// Group name every sema sample is filed under in the `--verbose`
+/// report.
+const SEMA: &str = "sema";
 
 /// Owns the lowering context + derived config and threads them
 /// through the named phases via `&mut self`, so individual stages
@@ -25,10 +30,14 @@ pub(crate) struct SemaPipeline<'a> {
     /// the late phases. Kept separate from `ctx` so those phases can
     /// hold `&mut ctx.program` and `&mut errors` simultaneously.
     errors: Vec<SemanticError>,
+    /// Pass profiler, threaded to the transform / analysis drivers so
+    /// each sub-pass records its own timing + RSS. `None` on every
+    /// path but `axle build --verbose` (zero overhead then).
+    prof: Option<&'a Profiler>,
 }
 
 impl<'a> SemaPipeline<'a> {
-    pub(crate) fn new(ast: &'a Program, ctx: LowerCtx) -> Self {
+    pub(crate) fn new(ast: &'a Program, ctx: LowerCtx, prof: Option<&'a Profiler>) -> Self {
         // LSP / hover paths flip `inline_trivial` off so `Call` shapes
         // survive for signature-help; `for_lsp()` also disables
         // DCE / peephole / strength-reduce, which rewrite or remove
@@ -43,6 +52,7 @@ impl<'a> SemaPipeline<'a> {
             cfg,
             ast,
             errors: Vec::new(),
+            prof,
         }
     }
 
@@ -50,14 +60,17 @@ impl<'a> SemaPipeline<'a> {
     /// optimise / check / analyse phases run only when the pre-pass
     /// left no errors; diagnostics are sorted on every exit path.
     pub(crate) fn run(mut self) -> Result<HirProgram, Vec<SemanticError>> {
-        self.synthesize();
-        self.register_names();
-        self.lower_bodies();
-        self.freeze();
+        let prof = self.prof;
+        timed(prof, SEMA, "synthesize", 1, || self.synthesize());
+        timed(prof, SEMA, "register-names", 1, || self.register_names());
+        timed(prof, SEMA, "lower-bodies", 1, || self.lower_bodies());
+        timed(prof, SEMA, "freeze", 1, || self.freeze());
         self.errors = self.ctx.take_errors();
 
         if self.errors.is_empty() {
-            self.synthesize_destructors();
+            timed(prof, SEMA, "synth-destructors", 1, || {
+                self.synthesize_destructors()
+            });
             self.run_pre_check();
             self.run_blocking_checks();
             self.run_post_check();
@@ -120,7 +133,10 @@ impl<'a> SemaPipeline<'a> {
     /// safety walkers; escape promotion produces the storage shape the
     /// walkers analyse.
     fn run_pre_check(&mut self) {
-        transforms::pipeline::run_pre_check(&mut self.ctx.program, &self.cfg);
+        let prof = self.prof;
+        timed(prof, SEMA, "pre-check", 1, || {
+            transforms::pipeline::run_pre_check(&mut self.ctx.program, &self.cfg, prof);
+        });
     }
 
     /// The ordered blocking checks + interleaved mutating transforms.
@@ -130,7 +146,10 @@ impl<'a> SemaPipeline<'a> {
             require_main: self.ctx.require_main,
             is_stdlib_module: self.ctx.is_stdlib_module,
         };
-        run_blocking_checks(&mut self.ctx.program, &mut self.errors, &flags);
+        let prof = self.prof;
+        timed(prof, SEMA, "blocking-checks", 1, || {
+            run_blocking_checks(&mut self.ctx.program, &mut self.errors, &flags, prof);
+        });
     }
 
     /// Phase B (inlining half) + Phase F. Runs after the safety
@@ -138,13 +157,19 @@ impl<'a> SemaPipeline<'a> {
     /// patterns the original `Call` shape hid; slot-class annotation
     /// runs last on the final post-inline shape.
     fn run_post_check(&mut self) {
-        transforms::pipeline::run_post_check(&mut self.ctx.program, &self.cfg);
+        let prof = self.prof;
+        timed(prof, SEMA, "post-check", 1, || {
+            transforms::pipeline::run_post_check(&mut self.ctx.program, &self.cfg, prof);
+        });
     }
 
     /// Every read-only analysis. The per-pass order + `analyses_run`
     /// bookkeeping live in `analysis::run_all`.
     fn run_analyses(&mut self) {
-        analysis::run_all(&mut self.ctx.program);
+        let prof = self.prof;
+        timed(prof, SEMA, "analyses", 1, || {
+            analysis::run_all(&mut self.ctx.program, prof);
+        });
     }
 
     /// Debug-only post-conditions: well-formedness, all analyses ran,
