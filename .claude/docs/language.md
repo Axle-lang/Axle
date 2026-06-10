@@ -204,7 +204,7 @@ Exhaustive match on enum bodies supported.
 | Group | Operators |
 |---|---|
 | Arithmetic | `+` `-` `*` `/` `%` (unary `-`) |
-| Comparison | `==` `!=` `<` `<=` `>` `>=` |
+| Comparison | `==` `!=` `<` `<=` `>` `>=` (on `string`, `==` / `!=` compare content) |
 | Logical | `&&` `\|\|` `!` |
 | Bitwise | `&` `\|` `^` `~` `<<` `>>` (integer operands) |
 | Assignment | `=` and the compound forms `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `&&=` `\|\|=` `??=` |

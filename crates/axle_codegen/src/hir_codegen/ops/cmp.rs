@@ -6,9 +6,15 @@ use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
+use axle_common::abi::{stdlib_symbol, stdlib_text};
 use axle_hir::{CmpOp, HirExpr, HirType, HirTypeDef};
+use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::BasicValueEnum;
-use inkwell::{FloatPredicate, IntPredicate};
+use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
+
+/// Module path of the pure-Axle `__stringEquals` helper, mangled the
+/// same way `s.equals(t)` resolves it (`std/text/text`).
+const STRING_TEXT_MODULE: &str = "std/text/text";
 
 /// Lower a comparison. Always yields an `i1` (bool).
 ///
@@ -23,6 +29,16 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let l_raw = cg.lower_expr(lhs)?;
     let r_raw = cg.lower_expr(rhs)?;
+    // String comparison is by content, not pointer identity: route to
+    // the stdlib `__stringEquals` (the same native `s.equals(t)` uses).
+    // Read off the sema-stamped `unified_ty` — for a monomorphised
+    // `HashMap<string, V>` key compare, `body_subst` rewrites the
+    // generic operand type to `String`, so this fires there too. Must
+    // precede the pointer-pair shortcut below, which would otherwise
+    // `icmp eq ptr` the two AxleString pointers.
+    if matches!(unified_ty, HirType::String) {
+        return cmp_strings(cg, op, l_raw, r_raw);
+    }
     // Pointer↔pointer / pointer↔null comparison: skip the numeric
     // coercion path entirely (it assumes both operands are int /
     // float) and emit `icmp eq/ne` directly on the pointer pair via
@@ -162,4 +178,41 @@ fn cmp_pointers<'ctx, 'hir>(
         other => other.into_int_value(),
     };
     Ok(b.build_int_compare(pred, li, ri, labels::LL_ICMP)?.into())
+}
+
+/// Content equality for `string == string` / `string != string`.
+/// Calls the pure-Axle `__stringEquals(a, b) : bool` and negates the
+/// `i1` result for `!=`. Both operands are AxleString pointers.
+fn cmp_strings<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: CmpOp,
+    l_raw: BasicValueEnum<'ctx>,
+    r_raw: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let symbol = stdlib_symbol::mangle(STRING_TEXT_MODULE, stdlib_text::STRING_EQUALS);
+    let bool_ty = cg.context.bool_type();
+    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let fn_ty = bool_ty.fn_type(
+        &[
+            BasicMetadataTypeEnum::PointerType(ptr_ty),
+            BasicMetadataTypeEnum::PointerType(ptr_ty),
+        ],
+        false,
+    );
+    let func = cg.declare_runtime_fn(&symbol, fn_ty);
+    let site = cg
+        .mcg
+        .builder
+        .build_call(func, &[l_raw.into(), r_raw.into()], labels::LL_NOOP)?;
+    let eq = cg
+        .call_basic_value(site, msg::STRING_EQ_NATIVE_NO_VALUE.to_string())?
+        .into_int_value();
+    match op {
+        CmpOp::Eq => Ok(eq.into()),
+        CmpOp::NotEq => Ok(cg.mcg.builder.build_not(eq, labels::LL_LNOT)?.into()),
+        // Ordering on strings is rejected by sema (`is_ordered`).
+        CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => {
+            Err(internal_err(msg::CMP_STRINGS_ORDERED_UNSUPPORTED))
+        }
+    }
 }

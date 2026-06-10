@@ -65,6 +65,18 @@ pub fn hash_key_unsupported_ty(ty: impl std::fmt::Debug) -> String {
 /// declared with the wrong return type).
 pub const HASH_KEY_NATIVE_NO_VALUE: &str = "hash_key: stdlib native returned void unexpectedly";
 
+/// String `==` / `!=` lowering called `__stringEquals` but the LLVM
+/// call site yielded no SSA value (extern declared with the wrong
+/// return type).
+pub const STRING_EQ_NATIVE_NO_VALUE: &str =
+    "string equality: stdlib native returned void unexpectedly";
+
+/// An ordering comparison (`<`, `<=`, `>`, `>=`) reached codegen with
+/// string operands. Sema's `is_ordered` rejects strings, so this
+/// signals a sema/codegen drift rather than a user error.
+pub const CMP_STRINGS_ORDERED_UNSUPPORTED: &str =
+    "ordering comparison on strings reached codegen (sema should reject it)";
+
 /// `VectorBuiltin` lowering reached codegen with an unsupported
 /// `(elem, op)` combination — sema's `vector_builtins` dispatch must
 /// have let it through. Every legal pair is enumerated in

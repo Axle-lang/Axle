@@ -1,18 +1,33 @@
 // EXPECTED_EXIT: 0
-// Adversarial integer-key correctness guard for the keyed hashing.
+// Adversarial-key correctness guard for the keyed hashing.
 //
-// Key families built to collide on the pre-keying bits:
+// Integer families collide on the pre-keying bits:
 //   1. exact multiples of 1024 (≥ any live capacity) — share low
 //      h1/h2 bits before the per-process key is mixed in.
-//   2. a dense low run 0..n — stresses the finaliser's avalanche on
-//      keys that differ only in their lowest bits.
-// With the double-keyed SplitMix64 (`splitmix64(x ^ k0) ^ k1`) every
-// entry must still round-trip; a regression that dropped the keying
-// would, in the real world, collapse probing to O(n²) on these.
+//   2. a dense low run — stresses the finaliser's avalanche on keys
+//      that differ only in their lowest bits.
+// The string family shares a long common prefix (the case that
+// collapsed the old basis-XOR FNV keying), and round-trips through
+// keys built by separate concatenations to also exercise content
+// equality in the probe (`keys[slot] == key`), not pointer identity.
 use std::collections::HashMap;
 
 fn main() : i32 throws NoSuchElementException {
     let n : i64 = 512;
+
+    // String family — common-prefix keys, distinct concatenations.
+    let sm : HashMap<string, i64> = new HashMap<string, i64>();
+    let s : i64 = 0;
+    while (s < n) {
+        sm.put("common_prefix_payload_" + I64.toString(s), s * 3);
+        s = s + 1;
+    }
+    let t : i64 = 0;
+    while (t < n) {
+        if (sm.get("common_prefix_payload_" + I64.toString(t)) != t * 3) { return 5; }
+        t = t + 1;
+    }
+    if (sm.size() != n) { return 6; }
 
     // Family 1 — multiples of 1024.
     let m : HashMap<i64, i64> = new HashMap<i64, i64>();
