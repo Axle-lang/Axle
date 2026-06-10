@@ -272,6 +272,7 @@ pub const LL_HUGE_FREE_CALL: &str = "huge.free.call";
 // ── Aggregates ───────────────────────────────────────────────────────────────
 pub const LL_TUPLE_LOAD: &str = "tuple.load";
 pub const LL_TUPLE_EXTRACT: &str = "tuple.elem";
+pub const LL_ENUM_TAG: &str = "enum.tag";
 pub const LL_ARR_LOAD: &str = "arr.load";
 
 // ── Range<T> struct lowering ─────────────────────────────────────────────────

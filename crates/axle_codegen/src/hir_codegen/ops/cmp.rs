@@ -6,7 +6,7 @@ use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::optimization::fast_math;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_hir::{CmpOp, HirExpr, HirType};
+use axle_hir::{CmpOp, HirExpr, HirType, HirTypeDef};
 use inkwell::values::BasicValueEnum;
 use inkwell::{FloatPredicate, IntPredicate};
 
@@ -33,6 +33,17 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     {
         return cmp_pointers(cg, op, l_raw, r_raw);
     }
+    // An enum value materialises in two shapes: a variant literal is
+    // the bare `i32` tag, while a load from an enum-typed slot yields
+    // the single-field `%T.<Enum>` wrapper struct. The comparison
+    // consumes the tag, so when sema stamped the operands as an enum
+    // (`unified_ty` — read, not re-derived), unwrap any struct-shaped
+    // operand to its tag before the integer compare.
+    let (l_raw, r_raw) = if is_user_enum(cg, unified_ty) {
+        (unwrap_enum_tag(cg, l_raw)?, unwrap_enum_tag(cg, r_raw)?)
+    } else {
+        (l_raw, r_raw)
+    };
     let common_ty = unified_ty.clone();
     let l = coerce_numeric(cg, l_raw, &common_ty)?;
     let r = coerce_numeric(cg, r_raw, &common_ty)?;
@@ -78,6 +89,32 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
                 labels::LL_ICMP,
             )?
             .into())
+    }
+}
+
+/// `true` when the sema-stamped operand type is a user `enum`.
+fn is_user_enum(cg: &ProgramCodegen<'_, '_>, ty: &HirType) -> bool {
+    match ty {
+        HirType::User(id) => matches!(cg.hir.type_def(*id), HirTypeDef::Enum { .. }),
+        _ => false,
+    }
+}
+
+/// Normalise an enum operand to its `i32` tag. A variant literal is
+/// already the tag; a value loaded from an enum-typed slot is the
+/// single-field `%T.<Enum>` wrapper struct, whose field 0 is the tag.
+fn unwrap_enum_tag<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    v: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    match v {
+        BasicValueEnum::StructValue(sv) => {
+            Ok(cg
+                .mcg
+                .builder
+                .build_extract_value(sv, 0, labels::LL_ENUM_TAG)?)
+        }
+        other => Ok(other),
     }
 }
 

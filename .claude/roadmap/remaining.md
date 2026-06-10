@@ -91,11 +91,6 @@ that still need investigation or are dependent on bigger fixes:
 Bugs surfaced by the public-book snippet-compilation sweep (each
 reproduced with a minimal program through `axle build` + run):
 
-- **ICE — `==` on an enum-typed class field.** Comparing a class
-  field whose type is a user enum panics codegen at
-  `crates/axle_codegen/src/hir_codegen/ops/cmp.rs:76`
-  ("Found StructValue…"). Local enum bindings compare fine; the
-  field load path hands the cmp a struct value.
 - **Enum surface gaps.** A backing-type annotation (`enum E : i32`),
   explicit discriminants (`A = 5`) and enum-variant *match patterns*
   (`E::A =>`) all fail to parse / lower; only tag-only enums with
