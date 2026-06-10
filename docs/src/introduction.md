@@ -66,6 +66,7 @@ Pick the entry point that matches what you're doing right now:
 | If you want to… | Go to |
 |---|---|
 | Install the compiler and run your first program | [Install](./getting-started/install.md) → [Hello, Axle](./getting-started/hello.md) |
+| Split code into files, add dependencies, link a C library | [Projects and dependencies](./getting-started/projects.md) |
 | Build the compiler from source | [Build the compiler](./getting-started/build.md) |
 | Set up your editor (VS Code, or any LSP client) | [Editor support](./getting-started/editor.md) |
 | See the surface syntax in one pass | [Language tour](./language/tour.md) |

@@ -15,7 +15,9 @@ section covers it.
 | `class` / `interface` / `enum` | [Language tour → Top-level declarations](./tour.md#top-level-declarations) · [OOP recipe](../recipes/oop.md) |
 | `constructor` / `destructor` | [`Shared<T>` → Destructors](../memory/shared.md#destructors) |
 | `static fn` (namespace-style method) | [FFI → static fn](../interop/ffi.md#static-fn--namespace-style-class-members) |
+| `struct` (value semantics) | [Language tour → Structs](./tour.md#structs--value-semantics) |
 | `if` / `else if` / `while` / `do-while` / `for` / `match` | [Language tour → Control flow](./tour.md#control-flow) |
+| Operators + compound assigns (`+=` … `??=` `&&=` `\|\|=`) | [Language tour → Operators](./tour.md#operators) |
 | `break` / `continue` | [Language tour → Control flow](./tour.md#control-flow) |
 | `try` / `catch` / `throw` / `throws` | [Language tour → Exceptions](./tour.md#exceptions) · [Error handling](../errors/error-handling.md) |
 | `defer` | [Language tour → Deferred cleanup](./tour.md#deferred-cleanup) · [Memory model → defer](../memory/memory.md#defer-for-ad-hoc-cleanup) |
@@ -109,7 +111,7 @@ section covers it.
 | `E0517` | `for … of` non-`Range<T>` iterable | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0520`–`E0522` | *(reserved, not emitted)* `Shared.wrap` / `Shared.try_unwrap` transitions | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0526` | *(reserved, not emitted)* dynamic-array alias origin | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0700`–`E0705` | Unimplemented features (lambda, async, try-with-resources, unset, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0700`–`E0705` | Unimplemented features (lambda, async, try-with-resources, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0714`–`E0718` | SIMD method dispatch | [SIMD → Errors](../vectorisation/simd.md#errors-you-might-see) |

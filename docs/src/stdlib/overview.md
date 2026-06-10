@@ -4,10 +4,29 @@ Every public symbol in Axle's standard library is reachable
 from user code via `use`:
 
 ```axle
-use std::collections::ArrayList;
+use std::collections::ArrayList;     // import one symbol
 use std::numeric::random::nextI64;
-use std::text::json::jsonValidate;
+use std::numeric::math;              // or bind the module: math::sqrt(2.0)
 ```
+
+## Short module paths
+
+Nested modules also answer to a flat short spelling — both forms
+name the same module, pick whichever reads better:
+
+| Short | Full path |
+|---|---|
+| `use std::math;` | `use std::numeric::math;` |
+| `use std::random;` | `use std::numeric::random;` |
+| `use std::process;` | `use std::system::process;` |
+| `use std::env;` | `use std::system::env;` |
+| `use std::sysinfo;` | `use std::system::sysinfo;` |
+| `use std::cli;` | `use std::system::cli;` |
+| `use std::log;` | `use std::system::log;` |
+| `use std::regex;` | `use std::text::regex;` |
+| `use std::boxing;` | `use std::text::boxing;` |
+| `use std::util;` | `use std::core::util;` |
+| `use std::path;` | `use std::io::path;` |
 
 ## Module map
 

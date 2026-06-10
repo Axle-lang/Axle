@@ -35,15 +35,17 @@ shows the server state:
 |---|---|
 | **Semantic highlighting** | Per-identifier colouring driven by the language server. In `Console.println("hi")` it colours the `Console` namespace and the `println` method, never the parens or the string argument. Classes, interfaces, enums, enum members and namespaces each get their own scope so the theme can colour them distinctly. |
 | **Contextual completion** | After `.` you only see fields and methods of the receiver type. After `::` you see enum variants or module exports. After `use std::` you walk the stdlib path tree. In a type position (`let x : `, `fn f(x : `) you only see types — never statement keywords like `if` or `let`. |
-| **Hover** | The expression's type plus a kind classification (`local binding`, `parameter`, `call — fn name`, `arithmetic expression`, …). |
-| **Goto definition** | Lands on the declaration head — `class Foo`, `fn bar`, the original `let x = …` for a local, the `Variant` in an enum declaration. (Type targets land on the type's first member; aliases and member-less types aren't navigable yet.) |
-| **Find references** | Locals, parameters, and free functions. |
-| **Rename** | Locals, parameters, and free functions across the current file. |
+| **Hover** | The expression's type plus a kind classification, the symbol's doc-comment (yours or the stdlib's), and — on locals and parameters — a **memory-behaviour summary**: which storage tier the compiler chose, the ownership contract, whether the binding is reassigned. |
+| **Goto definition** | Lands on the declaration head — `class Foo`, `fn bar`, the original `let x = …` for a local, the `Variant` in an enum declaration — **across project files**. `Go to Type Definition` and `Go to Implementations` (interface → implementing classes) work too. |
+| **Find references** | Locals, parameters, and free functions — across project files. |
+| **Rename** | Locals, parameters, and free functions, project-wide: the edit touches every file that references the symbol. |
 | **Document outline** | Tree of every class, struct, interface, enum, and free function in the current file — navigable through `Outline:` view and `Ctrl+Shift+O`. |
-| **Workspace symbols** | Substring search over currently-open files via `Ctrl+T`; a cross-file/workspace crawl with fuzzy ranking is planned. |
+| **Workspace symbols** | Substring search via `Ctrl+T` — covers the whole project once any of its files is open. |
 | **Inline diagnostics** | Lexing, parsing, and semantic errors with hint lines. Each error keeps its catalogue code (`E0014`, `E0511`, …) so you can cross-reference [Reading compiler errors](../errors/errors.md). |
-| **Signature help** | The current call's parameter list, shown as you type the arguments. |
-| **Code actions** | Quick-fix lightbulbs for the most common errors (e.g. "did you mean `printin`?" on `E0002`). |
+| **Editor lints** | Unused variables / parameters are greyed out; a `let` that's never reassigned gets a "consider `const`" hint — both with one-click fixes. |
+| **Signature help** | The current call's parameter list as you type, with the active parameter highlighted. |
+| **Code actions** | Quick-fix lightbulbs: "did you mean …?" on a typo (`E0002`), auto-`use` insertion for stdlib types, `let` → `const`. |
+| **Folding & smart select** | Fold functions, types and blocks; `Shift+Alt+→` expands the selection through enclosing expressions. |
 | **Inlay hints** | Inferred types beside `let` bindings without an explicit type annotation. Toggle them off with `axle.inlayHints.enable` if you find them noisy. |
 | **Snippets** | `fn main`, `class`, `try / catch`, `defer`, `spawn` / `await`, `@vectorize`, `native fn`, struct literal, multi-arm `match`, generic class / function, doc-comment template, … |
 | **Tasks** | `axle: build`, `axle: run`, `axle: check`, `axle: bench` are surfaced under "Tasks: Run Task". `Ctrl+Shift+B` runs `axle build ${file}` by default. |
@@ -178,18 +180,16 @@ copied into any editor that consumes the TextMate format.
 
 The language server is pre-1.0. A few rough edges :
 
-- **Non-ASCII source files.** Cursor positions may drift on files
-  with non-ASCII characters before the cursor on the same line.
-- **`prepareRename`.** Some editors show "rename not available"
-  on valid targets; clicking "Rename Symbol" anyway usually works
-  for the supported targets (locals, parameters, free functions).
-- **`signatureHelp` active parameter.** The highlighted parameter
-  in the call-signature popup may not match the cursor position
-  exactly.
-- **Cross-file resolution.** Each open file is analysed in
-  isolation today. `use` paths to user modules and cross-file
-  goto / references / workspace-symbol crawl are planned but not
-  yet wired.
+- **Semantic-token colours on non-ASCII lines.** Highlighting may
+  paint slightly shifted on a line containing multi-byte characters
+  before the token. Diagnostics, hover and navigation are not
+  affected.
+- **Rename targets.** Methods, fields, and type names refuse the
+  rename with an explanatory message — locals, parameters and free
+  functions are the supported targets.
+- **Sibling edits propagate on save.** Other project files are read
+  from disk; an unsaved change in file B becomes visible to file A
+  when B is saved.
 
 ## See also
 

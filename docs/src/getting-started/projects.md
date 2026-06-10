@@ -54,6 +54,32 @@ paths = ["C:/SDL2/lib"]
   `/DEFAULTLIB:<name>.lib` / `/LIBPATH:<dir>`; on Unix `-l<name>` /
   `-L<dir>`.
 
+## Multiple files in one project
+
+Inside a project, split your code across files under `src/` and
+import with the `crate::` root — `crate::a::b` resolves to
+`src/a/b.axle`:
+
+```axle
+// src/config.axle
+const SCREEN_W : i32 = 960;
+```
+
+```axle
+// src/main.axle
+use crate::config::SCREEN_W;     // import one symbol …
+use crate::config;               // … or bind the module: config::SCREEN_W
+
+fn main() : i32 {
+    return SCREEN_W;
+}
+```
+
+The compiler discovers the import closure from the entry file —
+no file list to maintain in the manifest. The language server
+understands the same layout, so goto / rename / references work
+across the project's files.
+
 ## Using a dependency
 
 ```toml
@@ -94,6 +120,12 @@ scalars and pointers (handles), e.g. SDL2. Libraries whose API passes C
 structs **by value** (such as raylib's `Vector3` / `Color`) need a thin C
 shim that flattens those structs into scalar arguments, since Axle's FFI
 marshals scalars, pointers, and strings — not by-value aggregates.
+
+On Windows, after a successful build the compiler also copies each
+linked library's `<name>.dll` (found in your `--lib-path` /
+`[link] paths` directories) **next to the produced executable**, so
+the binary runs without touching `PATH`. Static and system
+libraries have no DLL — that's fine, the copy is skipped.
 
 ## What is not here yet
 

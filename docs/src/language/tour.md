@@ -97,22 +97,88 @@ do { … } while (cond);
 
 for (idx of 0..n) { … }              // exclusive upper bound
 for (idx of 0..=n) { … }             // inclusive upper bound
-for (idx in 0..n) { … }              // `in` is an accepted synonym for `of`
 
 match value {
-    0     => "zero",
-    1 | 2 => "small",
-    _     => "other",
+    0       => "zero",
+    1 | 2   => "small",
+    3..=10  => "medium",             // range pattern (inclusive)
+    _       => "other",              // `_` catches everything else
 }
 ```
 
 `break` and `continue` work in any loop ; nested loops are
 swallowed by the inner-most.
 
-The `for … of` / `for … in` head iterates a **range** (`0..n`,
-`0..=n`). Iterating a collection or string directly is not yet
-supported — index over a range instead:
-`for (i of 0..items.size()) { … }`.
+The `for … of` head iterates a **range** (`0..n`, `0..=n`).
+Iterating a collection or string directly is not yet supported —
+index over a range instead: `for (i of 0..items.size()) { … }`.
+
+`match` is an **expression** — its value can be returned, bound or
+passed directly:
+
+```axle
+fn classify(x : i32) : string {
+    return match x {
+        0       => "zero",
+        1..=10  => "small",
+        _       => "large",
+    };
+}
+```
+
+## Operators
+
+The usual arithmetic (`+ - * / %`), comparison
+(`== != < <= > >=`), logical (`&& || !`) and bitwise
+(`& | ^ ~ << >>`, integer operands) sets, plus:
+
+```axle
+let x : i32 = 12;
+x += 5;            // every binary op has a compound form:
+x <<= 2;           // += -= *= /= %=  &= |= ^= <<= >>=
+x++;               // increment / decrement (prefix or postfix)
+
+let s : Box | null = lookup();
+let v = s ?? fallback();   // null-coalesce: `s` when non-null, else `fallback()`
+s ??= fallback();          // assign only when `s` is null
+
+let ok : bool = true;
+ok &&= check();            // assign only when `ok` is true
+ok ||= retry();            // assign only when `ok` is false
+```
+
+The three short-circuit compounds (`&&=` `||=` `??=`) keep their
+binary op's laziness — the right-hand side runs **only when the
+assignment can change the target**. Their target must be a plain
+variable or field chain (an indexed target is rejected with a hint,
+since its receiver would be evaluated twice).
+
+Ranges (`0..n` exclusive, `0..=n` inclusive) are first-class values;
+`as` converts between numeric types, `is` / `!is` tests a runtime
+type. Integer literals accept hex / binary / octal forms with `_`
+separators: `0xFF`, `0b1010_0011`, `0o17`, `1_000_000`.
+
+## Structs — value semantics
+
+A `struct` groups plain data and is **copied on assignment** — two
+bindings never alias:
+
+```axle
+struct Point {
+    x : i32,
+    y : i32,
+}
+
+fn main() : i32 {
+    let a = Point { x: 1, y: 2 };    // literal initialisation
+    let b = a;                       // a full copy
+    b.x = 99;                        // … so `a.x` is still 1
+    return a.x;
+}
+```
+
+Use a `struct` for small plain-data shapes; use a `class` when you
+want identity, methods, constructors and inheritance.
 
 ## Ownership keywords on parameters
 
@@ -203,12 +269,30 @@ primitives (`Mutex`, `AtomicI32`, `BoundedChannel`, …) live in
 
 ## Modules and imports
 
-`use std::collections::ArrayList` pulls a public symbol from the
-standard library (shipped with every Axle binary). User modules
-follow the same pattern relative to the source directory passed
-on the CLI.
+`use` has two shapes — import a **symbol**, or bind a whole
+**module** as a namespace:
 
-Aliasing (`use std::collections::ArrayList as List`) is accepted.
+```axle
+use std::collections::ArrayList;     // symbol import — bare `ArrayList`
+use std::numeric::math;              // module alias — qualified access
+
+fn main() : i32 {
+    let r : f64 = math::sqrt(2.0);   // module::name
+    return 0;
+}
+```
+
+Nested stdlib modules also answer to a **flat short spelling**:
+`use std::math;` is the same module as `use std::numeric::math;`.
+The full alias set: `std::math`, `std::random`, `std::process`,
+`std::env`, `std::sysinfo`, `std::cli`, `std::log`, `std::regex`,
+`std::boxing`, `std::util`, `std::path`.
+
+User modules follow the same pattern with the `crate::` root
+(`use crate::config::SCREEN_W;` → `<src>/config.axle`) — see
+[Projects and dependencies](../getting-started/projects.md).
+
+Renaming (`use std::collections::ArrayList as List`) is accepted.
 Glob imports (`use std::collections::*`) are not yet supported —
 list each imported name explicitly.
 

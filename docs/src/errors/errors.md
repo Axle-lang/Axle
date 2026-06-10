@@ -73,7 +73,7 @@ The catalogue is organised by concern, not by phase:
 | `E0517`         | `for … of` iterable that isn't a `Range<T>`                                       |
 | `E0520`–`E0522` | *(reserved, not emitted)* `Shared.wrap` / `Shared.try_unwrap` transitions — today surfaced through `E0006` and the `E0501`–`E0505` flow lattice |
 | `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — handled conservatively by the cleanup pass, not rejected |
-| `E0700`–`E0705` | Unimplemented language features (lambda, `async { }` expression, try-with-resources, `unset(x)`, nested type declarations) |
+| `E0700`–`E0705` | Unimplemented language features (lambda, `async { }` expression, try-with-resources, nested type declarations) |
 | `E0707`         | Raw-pointer operation outside `unsafe` — a `ptr<T>` dereference or an `i64 ↔ ptr<T>` cast must sit inside an `unsafe { … }` block |
 | `E0710`–`E0713` | `spawn` dispatch — ABI mismatch, stdlib handle method, handle constructor, non-supported call shape |
 | `E0714`–`E0718` | SIMD vector method dispatch — unknown method, wrong arity, wrong arg type, literal lane mismatch, FMA on integer lanes |
