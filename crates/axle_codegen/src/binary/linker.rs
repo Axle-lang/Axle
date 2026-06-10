@@ -50,6 +50,9 @@ const LINKER_LIB_UCRT: &str = "/DEFAULTLIB:ucrt.lib";
 // `msvcrt.lib` (dynamic CRT) which we already select — libcmt stays out.
 const LINKER_LIB_MSVCRT: &str = "/DEFAULTLIB:msvcrt.lib";
 const LINKER_LIB_VCRUNTIME: &str = "/DEFAULTLIB:vcruntime.lib";
+// `BCryptGenRandom`, pulled in by `getrandom` (the stdlib RNG / hash
+// seed source in `axle_stdlib::native::numeric::random`).
+const LINKER_LIB_BCRYPT: &str = "/DEFAULTLIB:bcrypt.lib";
 
 // ── Unix linker (cc -fuse-ld=lld) ────────────────────────────────────
 
@@ -221,6 +224,7 @@ fn configure_windows_linker(cmd: &mut Command, inputs: &LinkInputs<'_>, link: &L
     cmd.arg(LINKER_LIB_UCRT);
     cmd.arg(LINKER_LIB_MSVCRT);
     cmd.arg(LINKER_LIB_VCRUNTIME);
+    cmd.arg(LINKER_LIB_BCRYPT);
 
     // Project / CLI-supplied libraries and search paths.
     append_windows_user_libs(cmd, link);

@@ -1,8 +1,15 @@
 //! `std/random` — global pseudorandom number generator.
 //!
 //! Backed by xoshiro256** (Blackman & Vigna). Seeded at first use
-//! from `Instant::now()` nanoseconds. Lock-protected so the global
-//! state stays sound across threads.
+//! from the OS CSPRNG (`getrandom`), falling back to the wall clock
+//! only if the OS entropy source is unavailable. Lock-protected so
+//! the global state stays sound across threads.
+//!
+//! The seed quality is load-bearing beyond `std/random`: the same
+//! global feeds `@axle_hash_seed_lo/_hi`, the per-process key for the
+//! HashMap/HashSet hashing. A guessable seed there is a HashDoS hole,
+//! so the OS CSPRNG path is the security-relevant default and the
+//! clock is a last-resort fallback, never the primary source.
 
 use axle_stdlib_macros::axle_native;
 use parking_lot::Mutex;
@@ -29,6 +36,31 @@ impl Xoshiro256 {
         }
     }
 
+    /// Seed the full 256-bit state from the OS CSPRNG, falling back
+    /// to clock-expanded SplitMix64 if `getrandom` fails. xoshiro256**
+    /// requires a non-zero state; OS entropy supplies that with
+    /// overwhelming probability, and the fallback's SplitMix64 output
+    /// is non-zero by construction.
+    fn from_os_entropy() -> Self {
+        let mut bytes = [0u8; 32];
+        if getrandom::getrandom(&mut bytes).is_ok() {
+            let mut s = [0u64; 4];
+            for (slot, chunk) in s.iter_mut().zip(bytes.chunks_exact(8)) {
+                let mut word = [0u8; 8];
+                word.copy_from_slice(chunk);
+                *slot = u64::from_le_bytes(word);
+            }
+            if s != [0; 4] {
+                return Self { s };
+            }
+        }
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0xCAFEBABE_DEADBEEF);
+        Self::from_seed(nanos)
+    }
+
     fn next_u64(&mut self) -> u64 {
         let result = self.s[1].wrapping_mul(5).rotate_left(7).wrapping_mul(9);
         let t = self.s[1] << 17;
@@ -44,13 +76,7 @@ impl Xoshiro256 {
 
 fn global() -> &'static Mutex<Xoshiro256> {
     static G: OnceLock<Mutex<Xoshiro256>> = OnceLock::new();
-    G.get_or_init(|| {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos() as u64)
-            .unwrap_or(0xCAFEBABE_DEADBEEF);
-        Mutex::new(Xoshiro256::from_seed(nanos))
-    })
+    G.get_or_init(|| Mutex::new(Xoshiro256::from_os_entropy()))
 }
 
 #[axle_native]
