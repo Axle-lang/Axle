@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// HashSet counterpart of `hashmap_adversarial_keys` — confirms the
+// set shares the exact same keyed `hash_key` path (same builtin, same
+// h1/h2/probe) by surviving the same adversarial integer families:
+// multiples of a power of two plus a dense negative run.
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let n : i64 = 512;
+
+    let s : HashSet<i64> = new HashSet<i64>();
+    let i : i64 = 0;
+    while (i < n) {
+        s.add(i * 1024);
+        i = i + 1;
+    }
+    let j : i64 = 0;
+    while (j < n) {
+        if (!s.contains(j * 1024)) { return 1; }
+        j = j + 1;
+    }
+    if (s.size() != n) { return 2; }
+    if (s.contains(7)) { return 3; }
+
+    let k : i64 = 0;
+    while (k < n) {
+        s.add(0 - (k + 1));
+        k = k + 1;
+    }
+    let q : i64 = 0;
+    while (q < n) {
+        if (!s.contains(0 - (q + 1))) { return 4; }
+        q = q + 1;
+    }
+    if (s.size() != n * 2) { return 5; }
+
+    return 0;
+}

@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// Adversarial integer-key correctness guard for the keyed hashing.
+//
+// Key families built to collide on the pre-keying bits:
+//   1. exact multiples of 1024 (≥ any live capacity) — share low
+//      h1/h2 bits before the per-process key is mixed in.
+//   2. a dense low run 0..n — stresses the finaliser's avalanche on
+//      keys that differ only in their lowest bits.
+// With the double-keyed SplitMix64 (`splitmix64(x ^ k0) ^ k1`) every
+// entry must still round-trip; a regression that dropped the keying
+// would, in the real world, collapse probing to O(n²) on these.
+use std::collections::HashMap;
+
+fn main() : i32 throws NoSuchElementException {
+    let n : i64 = 512;
+
+    // Family 1 — multiples of 1024.
+    let m : HashMap<i64, i64> = new HashMap<i64, i64>();
+    let i : i64 = 0;
+    while (i < n) {
+        m.put(i * 1024, i * 7);
+        i = i + 1;
+    }
+    let j : i64 = 0;
+    while (j < n) {
+        if (m.get(j * 1024) != j * 7) { return 1; }
+        j = j + 1;
+    }
+    if (m.size() != n) { return 2; }
+
+    // Family 2 — dense low run, reusing the same map (forces rehash
+    // churn alongside the sparse multiples already present).
+    let k : i64 = 0;
+    while (k < n) {
+        m.put(0 - (k + 1), k);
+        k = k + 1;
+    }
+    let q : i64 = 0;
+    while (q < n) {
+        if (m.get(0 - (q + 1)) != q) { return 3; }
+        q = q + 1;
+    }
+    if (m.size() != n * 2) { return 4; }
+
+    return 0;
+}
