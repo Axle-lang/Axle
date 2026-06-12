@@ -64,6 +64,15 @@ fn putStr(buffer : i64, offset : i64, lit : string) : i64 {
     return offset + litLen;
 }
 
+/**
+ * Like `putStr` but accepts a pre-computed byte length — avoids a
+ * redundant `strByteLen` call when the caller already knows it.
+ */
+fn putStrLen(buffer : i64, offset : i64, lit : string, litLen : i64) : i64 {
+    unsafe { copyFromString((buffer + offset) as ptr, lit, litLen); }
+    return offset + litLen;
+}
+
 // ─── Byte search over a `string` ──────────────────────────────
 
 /**

@@ -29,6 +29,28 @@ fn __axle_stdlib_dns_dnsResolve(host: AxleString, _err: *mut AxleException) -> A
     }
 }
 
+/// `dnsResolveAsync(host) : Future<string>` — the lookup runs on a
+/// worker thread; the future resolves to the first IP ("" on no
+/// result). Errors raise at the await.
+#[axle_native]
+fn __axle_stdlib_dns_dnsResolveAsync(host: AxleString, _err: *mut AxleException) -> i64 {
+    use axle_runtime::coro::{register_offload, OffloadOutcome};
+    let host = host.as_str().to_string();
+    register_offload(move || {
+        use std::net::ToSocketAddrs;
+        match format!("{}:0", host).to_socket_addrs() {
+            Ok(mut addrs) => match addrs.next() {
+                Some(a) => crate::native::async_offload::string_outcome(a.ip().to_string()),
+                None => crate::native::async_offload::string_outcome(String::new()),
+            },
+            Err(e) => OffloadOutcome::err(
+                axle_common::lang::exception_name::IO_EXCEPTION,
+                format!("dnsResolveAsync({}): {}", host, e),
+            ),
+        }
+    })
+}
+
 #[axle_native]
 fn __axle_stdlib_dns_dnsResolveAny(host: AxleString) -> bool {
     timeout::resolve_host_with_timeout(host.as_str(), timeout::default_timeout())

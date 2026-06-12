@@ -27,6 +27,17 @@ use std::lang::{IOException, FileNotFoundException, ParseException};
 @link_name("axle_libc_stdin")
 native fn axle_libc_stdin() : ptr;
 
+/**
+ * Whole-file read on a worker thread — the future resolves to the
+ * file's contents on the event loop.
+ */
+native fn readFileAsync(path : string) : Future<string> throws IOException;
+
+/**
+ * Whole-file write (create or truncate) on a worker thread.
+ */
+native fn writeFileAsync(path : string, data : string) : Future<void> throws IOException;
+
 // ─── FFI stream-handle seam ─────────────────────────────────
 //
 // A libc `FILE*` crosses the Axle boundary as an opaque `ptr`, but the

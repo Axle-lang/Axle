@@ -97,8 +97,9 @@ ParseException                = "std/lang"
 #       → `use std::core::util::Pair;`
 #   Path
 #       → `use std::io::path::Path;`
-#   Future / AsyncFuture
-#       → `use std::concurrent::Future;`
+#   Task / Future
+#       (built-in type wrappers — `spawn` mints Task<T>, an
+#       `async fn` call mints Future<T>; no `use` needed)
 
 # Classes the compiler treats as built-in.
 #
@@ -154,9 +155,6 @@ F64  = "std/text/boxing"
 Bool = "std/text/boxing"
 
 [internal]
-"__spawn_task"        = "std/concurrent"
-"__await_future"      = "std/concurrent"
-"__make_async_future" = "std/concurrent"
 "__string_concat"     = "std/text"
 "__array_index_get"   = "std/collections"
 "__array_index_set"   = "std/collections"

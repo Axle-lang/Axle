@@ -18,11 +18,11 @@ use parking_lot::Mutex;
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
 
-const SOCKET_CLASS: &str = "Socket";
-const SERVER_SOCKET_CLASS: &str = "ServerSocket";
+pub(crate) const SOCKET_CLASS: &str = "Socket";
+pub(crate) const SERVER_SOCKET_CLASS: &str = "ServerSocket";
 
-type LockedSocket = Mutex<Socket>;
-type LockedServerSocket = Mutex<ServerSocket>;
+pub(crate) type LockedSocket = Mutex<Socket>;
+pub(crate) type LockedServerSocket = Mutex<ServerSocket>;
 
 // ============================================================================
 // Class impls
@@ -34,9 +34,67 @@ pub struct Socket {
     host: String,
     port: u16,
     connected: bool,
+    /// `true` once the async path has switched the stream to
+    /// non-blocking. `set_nonblocking` is idempotent but each call is a
+    /// syscall (`ioctl(FIONBIO)`); the flag makes the async read/write
+    /// ops issue it exactly once instead of per operation.
+    nonblocking: bool,
 }
 
 impl Socket {
+    /// Run `f` on the live stream, switching it non-blocking on the
+    /// first call only. The async read/write ops' access path — the
+    /// flag collapses one `ioctl(FIONBIO)` per operation to one per
+    /// socket. `None` when not connected.
+    pub(crate) fn ensure_nonblocking_then<R>(
+        &mut self,
+        f: impl FnOnce(&TcpStream) -> Option<R>,
+    ) -> Option<R> {
+        let guard = self.stream.lock();
+        let stream = guard.as_ref()?;
+        if !self.nonblocking {
+            stream.set_nonblocking(true).ok()?;
+            self.nonblocking = true;
+        }
+        f(stream)
+    }
+    /// Target host for the async connect path.
+    pub(crate) fn host_for_async(&self) -> String {
+        self.host.clone()
+    }
+
+    /// Target port for the async connect path.
+    pub(crate) fn port_for_async(&self) -> u16 {
+        self.port
+    }
+
+    /// Run `f` on the live stream (None when not connected) — the
+    /// async read/write ops' access path.
+    pub(crate) fn with_stream_for_async<R>(
+        &self,
+        f: impl FnOnce(&TcpStream) -> Option<R>,
+    ) -> Option<R> {
+        self.stream.lock().as_ref().and_then(f)
+    }
+
+    /// Install the stream a finished `connectAsync` produced and
+    /// mark the socket connected.
+    pub(crate) fn install_async_stream(&mut self, stream: TcpStream) {
+        *self.stream.lock() = Some(stream);
+        self.connected = true;
+    }
+
+    /// Wrap a freshly `accept`ed peer stream (async accept path).
+    pub(crate) fn from_accepted(stream: TcpStream, addr: std::net::SocketAddr) -> Self {
+        Self {
+            stream: Arc::new(parking_lot::Mutex::new(Some(stream))),
+            host: addr.ip().to_string(),
+            port: addr.port(),
+            connected: true,
+            nonblocking: false,
+        }
+    }
+
     /// Create a new socket (not yet connected)
     pub fn new(host: &str, port: u16) -> Self {
         Self {
@@ -44,6 +102,7 @@ impl Socket {
             host: host.to_string(),
             port,
             connected: false,
+            nonblocking: false,
         }
     }
 
@@ -120,11 +179,11 @@ impl Socket {
         self.port
     }
 
-    /// Close socket
+    /// Close socket. Dropping the single-owner `TcpStream` issues
+    /// `close(2)` and sends FIN, so the peer still observes EOF — no
+    /// explicit `shutdown` (an extra syscall) is needed.
     pub fn close(&mut self) -> AxleResult<()> {
-        if let Some(stream) = self.stream.lock().take() {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
-        }
+        self.stream.lock().take();
         self.connected = false;
         Ok(())
     }
@@ -135,21 +194,51 @@ pub struct ServerSocket {
     listener: Option<TcpListener>,
     port: u16,
     listening: bool,
+    /// `true` once the async accept path has switched the listener to
+    /// non-blocking — same one-`ioctl`-per-socket gate as [`Socket`].
+    nonblocking: bool,
 }
 
 impl ServerSocket {
+    /// Run `f` on the live listener, switching it non-blocking on the
+    /// first call only — the async accept path. `None` when not
+    /// listening.
+    pub(crate) fn with_listener_nonblocking<R>(
+        &mut self,
+        f: impl FnOnce(&TcpListener) -> Option<R>,
+    ) -> Option<R> {
+        let listener = self.listener.as_ref()?;
+        if !self.nonblocking {
+            listener.set_nonblocking(true).ok()?;
+            self.nonblocking = true;
+        }
+        f(listener)
+    }
+
+    /// One non-blocking accept attempt. `None` = not listening;
+    /// `Some(Err(WouldBlock))` = no peer yet.
+    pub(crate) fn try_accept_nonblocking(
+        &self,
+    ) -> Option<std::io::Result<(TcpStream, std::net::SocketAddr)>> {
+        Some(self.listener.as_ref()?.accept())
+    }
+
     /// Create a new server socket
     pub fn new(port: u16) -> AxleResult<Self> {
         Ok(Self {
             listener: None,
             port,
             listening: false,
+            nonblocking: false,
         })
     }
 
-    /// Bind and start listening
+    /// Bind and start listening. Port `0` requests an ephemeral
+    /// port from the OS — `self.port` is updated to the real bound
+    /// port so `getLocalPort()` reports something connectable.
     pub fn bind(&mut self) -> AxleResult<()> {
         let listener = TcpListener::bind(("127.0.0.1", self.port))?;
+        self.port = listener.local_addr()?.port();
         self.listener = Some(listener);
         self.listening = true;
         Ok(())
@@ -168,6 +257,7 @@ impl ServerSocket {
             host: addr.ip().to_string(),
             port: addr.port(),
             connected: true,
+            nonblocking: false,
         })
     }
 

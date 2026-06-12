@@ -18,6 +18,12 @@
  * @throws IOException on a resolver failure
  */
 native fn dnsResolve(host : string) : string throws IOException;     // first IP, "" on no result
+
+/**
+ * Async twin of dnsResolve — the lookup runs on a worker thread and
+ * the future resolves to the first IP ("" when none).
+ */
+native fn dnsResolveAsync(host : string) : Future<string> throws IOException;
 /**
  * True if `host` resolves to at least one IP address.
  * @param host  hostname or IP literal to resolve

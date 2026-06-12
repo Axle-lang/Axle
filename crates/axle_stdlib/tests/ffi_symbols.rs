@@ -149,6 +149,14 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // called by the pure-Axle `std/io` / `std/text` classes. Defined
         // in `axle_runtime`.
         "axle_string_byte_len",
+        // Free-side counterpart of `axle_string_byte_len`: releases an
+        // owned `string` buffer (header + bytes + NUL) built by the
+        // runtime. Codegen emits a call wherever a stdlib `.axle` body
+        // drops an owned string temporary (e.g. a `StringBuilder` /
+        // formatting helper that builds a result it does not return).
+        // Defined in `axle_runtime::marshal`; resolved against
+        // `libaxle_runtime.a` at user-program link time.
+        "axle_string_free",
         // Portable libc `stdin` FILE* accessor — the read-side shim
         // (`axle_libc_stdout` / `axle_libc_stderr` are the write side)
         // bound by `axle_libc_stdin` in `axle/io/io.axle` for the

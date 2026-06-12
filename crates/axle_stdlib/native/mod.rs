@@ -32,6 +32,7 @@
 pub mod errors;
 pub mod handles;
 
+pub mod async_offload;
 pub mod concurrent;
 pub mod core;
 pub mod net;

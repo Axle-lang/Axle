@@ -6,6 +6,8 @@
 //! * [`inet`]   — `InetAddress`
 //! * [`dns`]    — DNS resolution helpers (pre-existing)
 
+pub mod async_io;
+pub mod async_io_sys;
 pub mod dns;
 // `http` pulls reqwest + hyper + rustls + h2 (~70 s of compile
 // time). Gated behind the `net` feature so `axle_lsp` (which only
