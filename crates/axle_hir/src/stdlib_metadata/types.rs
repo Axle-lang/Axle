@@ -340,5 +340,4 @@ pub enum InternalRole {
     SharedFree,
     RefcountInc,
     RefcountDec,
-    TaskGet,
 }

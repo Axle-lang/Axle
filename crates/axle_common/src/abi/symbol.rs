@@ -24,7 +24,6 @@ pub const NOW: &str = "__axle_now";
 
 // Concurrency functions
 pub const SPAWN: &str = "__axle_spawn";
-pub const FUTURE_GET: &str = "__axle_future_get";
 
 // Exception functions
 pub const THROW: &str = "__axle_throw";

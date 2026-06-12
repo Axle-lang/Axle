@@ -38,11 +38,6 @@ impl StdlibMetadata {
                 fn_name::STRING_CONCAT_INTERNAL,
             ),
             (
-                InternalRole::TaskGet,
-                mod_path::CONCURRENT,
-                fn_name::FUTURE_GET_INTERNAL,
-            ),
-            (
                 InternalRole::ArrayIndexGet,
                 mod_path::COLLECTIONS,
                 fn_name::ARRAY_INDEX_GET,

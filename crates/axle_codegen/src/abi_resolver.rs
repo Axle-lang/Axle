@@ -182,7 +182,6 @@ mod tests {
         for role in [
             InternalRole::StringConcat,
             InternalRole::StringifyAndConcat,
-            InternalRole::TaskGet,
             InternalRole::ArrayIndexGet,
             InternalRole::ArrayIndexSet,
             InternalRole::RangeExclusive,

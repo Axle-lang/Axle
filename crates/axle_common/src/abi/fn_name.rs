@@ -86,9 +86,6 @@ pub const NOW: &str = "now";
 
 // Concurrency functions
 pub const SPAWN: &str = "spawn";
-pub const FUTURE_GET: &str = "future_get";
-/// Internal stdlib symbol for awaiting a future (mangled via mod_path::CONCURRENT).
-pub const FUTURE_GET_INTERNAL: &str = "__future_get";
 
 // Exception functions
 pub const THROW: &str = "throw";
