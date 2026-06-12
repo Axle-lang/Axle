@@ -17,10 +17,6 @@ pub const PRINTF_F: &str = "axle_printf_f"; // format + float
 // reaches the dispatch only via `Console.{print,println}(...)`.
 pub const PRINT: &str = "__print";
 pub const PRINTLN: &str = "__println";
-/// `asyncSleep(ms) : Future<void>` — registers a timer future with
-/// the event loop. The base awaitable: a thousand machines sleeping
-/// on timers share one thread.
-pub const ASYNC_SLEEP: &str = "asyncSleep";
 
 /// `abs(x)` — integer absolute value, lowered to `@llvm.abs.iN`.
 /// Synthesised by sema's `transforms::peephole::run` when it

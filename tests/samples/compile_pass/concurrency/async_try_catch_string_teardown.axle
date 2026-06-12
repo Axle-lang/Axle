@@ -8,9 +8,9 @@
 exception Boom {}
 
 async fn forge(unit : string, n : i32) : string {
-    await asyncSleep(1);
+    await Async.sleep(1);
     let s : string = unit.repeat(n);   // owned, lives across the next await
-    await asyncSleep(1);
+    await Async.sleep(1);
     if (n > 100) {
         throw Boom();                  // throw while owning `s` across a suspend
     }

@@ -4,7 +4,7 @@
 // enters the event loop, which drives the machine to completion.
 
 async fn fetch(x : i32) : i32 {
-    await asyncSleep(1);
+    await Async.sleep(1);
     return x + 1;
 }
 

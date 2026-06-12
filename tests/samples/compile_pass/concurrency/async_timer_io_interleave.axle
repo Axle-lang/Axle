@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // Scheduler stress: timer, socket-IO and awaited-recursion dependencies
 // interleaved in the SAME machines on one thread. Every machine cycles a
-// timer wait (asyncSleep) into a socket wait, so the event loop juggles
+// timer wait (Async.sleep) into a socket wait, so the event loop juggles
 // all three dependency kinds at once — a timer-blocked machine stays
 // poll-runnable while IO-blocked and coro-blocked machines park on their
 // dependencies and wake when those complete. 30 echo clients + one
@@ -17,7 +17,7 @@ use std::net::Socket;
 
 async fn serveMany(srv : ServerSocket, n : i32) : i32 throws IOException {
     if (n == 0) { return 0; }
-    await asyncSleep(1);                       // timer dependency
+    await Async.sleep(1);                       // timer dependency
     let peer : Socket = await srv.acceptAsync();  // IO dependency
     let msg : string = await peer.readAsync(64);
     await peer.writeAsync(msg);
@@ -27,7 +27,7 @@ async fn serveMany(srv : ServerSocket, n : i32) : i32 throws IOException {
 }
 
 async fn oneClient(port : i32) : i32 throws IOException {
-    await asyncSleep(1);                       // timer dependency
+    await Async.sleep(1);                       // timer dependency
     let s : Socket = new Socket("127.0.0.1", port);
     await s.connectAsync();
     await s.writeAsync("ping");

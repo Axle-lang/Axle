@@ -12,7 +12,7 @@
 exception Boom {}
 
 async fn risky(n : i32) : i32 {
-    await asyncSleep(1);
+    await Async.sleep(1);
     if (n > 5) {
         throw Boom();
     }

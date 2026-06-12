@@ -1,62 +1,102 @@
-# Concurrency lowering — spawn-thunk + await
+# Concurrency lowering — spawn thunk, coroutine create, verb dispatch
 
-`hir_codegen/concurrency/` — lowering of `spawn fn(args)` + `await fut`.
+`hir_codegen/concurrency/` — lowering of the two concurrency worlds:
+`spawn fn(args)` → `Task<T>` (OS thread) and `CoroCreate` →
+`Future<T>` (async state machine), plus their consumption verbs.
 
-## `spawn` lowering
+## Thread world — `spawn` lowering
 
 ```axle
-let fut = spawn computeFn(42, "hello");
+let t : Task<i32> = spawn computeFn(42, "hello");
 ```
 
 1. **Allocate args struct**:
    ```llvm
-   %args = call ptr @axle_raw_alloc(i64 sizeof_ArgsStruct)
+   %args = call ptr @axle_spawn_args_alloc(i64 sizeof_ArgsStruct)
    store i32 42, ptr %args, align 4
    store ptr %hello_ptr, ptr (gep %args, 4), align 8
    ```
 
 2. **Generate worker thunk** (`extern "C" fn(*mut u8) -> i64`):
    ```llvm
-   define i64 @compute_thunk_NNNN(ptr %arg) {
+   define i64 @__axle_spawn_thunk_N(ptr %arg) {
      %a = load i32, ptr %arg
      %b = load ptr, ptr (gep %arg, 4)
      %result = call i64 @computeFn(i32 %a, ptr %b)
-     call void @axle_raw_free(ptr %arg, i64 sizeof_ArgsStruct)
+     call void @axle_spawn_args_free(ptr %arg, i64 sizeof_ArgsStruct)
      ret i64 %result
    }
    ```
 
 3. **Spawn the thunk**:
    ```llvm
-   %fut = call i64 @axle_spawn_i64(ptr @compute_thunk_NNNN, ptr %args)
+   %t = call i64 @axle_thread_spawn(ptr @__axle_spawn_thunk_N, ptr %args)
    ```
 
 ### Fence before spawn
-Before `axle_spawn_i64`, codegen emits `fence acq_rel` to guarantee writes are visible to the worker.
+Before `axle_thread_spawn`, codegen emits a `Release` fence so the
+parent's pre-spawn writes are visible to the worker.
 
-## `await` lowering
+## Async world — `CoroCreate` lowering (`coro_create.rs`)
 
-```axle
-let result = await fut;
+Calling an `async fn` runs nothing. Sema's `async_lowering` transform
+rewrote the call into `HirExprKind::CoroCreate { resume, frame_type,
+args }`; codegen transcribes it:
+
+```llvm
+%frame = call ptr @axle_spawn_args_alloc(i64 sizeof_%__AsyncFrame$f)
+store i64 0, ptr %frame                          ; __state = START (word 0)
+store i32 %arg0, ptr (gep %frame, 1)             ; params → fields 1..=N
+%fut = call i64 @axle_coro_create(ptr @f, ptr %frame, i64 sizeof)
 ```
-→ `%result = call i64 @axle_await_i64(i64 %fut)`
 
-`axle_await_i64` removes the handle (linear-use), `join()` the worker, returns the value. On invalid handle → raises `IllegalStateException`.
+The frame layout (word-0 `__state`, then params, locals, pend slots)
+is sema's contract — codegen GEPs the indices it is given. The resume
+function is the rewritten `async fn` itself: its `i64 (ptr)` LLVM
+signature falls out of `effective_return_type = I64` + the sole
+`HeapOwned` frame param; a suspension `return;` produces `ret i64 0`
+via the effective-type zero substitution in the exit chain, and every
+valued `return` widens through the spawn thunk's shared
+`widen_value_to_i64` (`exit.rs::async_resume_logical_ty`).
 
-## Uniform thunk shape
+## Consumption — verb dispatch (`await_op.rs`)
 
-All thunks: `extern "C" fn(*mut u8) -> i64`. For `void`, return `0`; for types > 64 bits, boxed via separate allocation (roadmap).
+The execution stack is read off the **sema-stamped handle type**
+(CONV-001 — codegen reads, never re-derives):
 
-## State-machine async (SPEC ONLY)
+| HIR type of the handle | Runtime entry | Source verb |
+|---|---|---|
+| `Task<T>` | `axle_thread_await` (join the OS thread) | `t.join()` |
+| `Future<T>` | `axle_coro_await` (drive the event loop) | `await f` |
 
-> **STATUS**: SPEC ONLY. `async fn` / `async { ... }` return `CodegenError::Unsupported`.
+Two more lowerings round out the async surface:
+`HirExprKind::FutureIsDone` → `axle_future_is_done` (the machine
+re-entry guard), and `HirExprKind::AwaitTimeout` (`fut.timeout(ms)`) →
+`axle_future_wait_for` + branch (consume via CORO_AWAIT, or cancel via
+`axle_future_cancel` + `axle_raise_timeout` on the expiry edge — the
+single-channel `TimeoutException`). `Async.sleep(ms)` is no longer a
+codegen builtin: it is a `std/concurrent` native (`__axle_stdlib_
+concurrent_Async_sleep`) that calls `axle_timer_create`.
 
-Long-term target: HIR async → state machine pass + reactor event-loop + non-blocking I/O + distinct `axle_await_state_i64` symbol.
+Both return the widened `i64`; `narrow_i64_to_hir_type` converts back
+(trunc / bitcast / inttoptr / composite unbox). `task.isAlive()` is a
+separate non-consuming peek (`HirExprKind::TaskIsAlive` →
+`axle_task_is_alive(handle) -> i1`).
 
-See [`.claude/roadmap/remaining.md`](../../../roadmap/remaining.md) §"Priority 4".
+## Uniform widen/narrow ABI
+
+Thunk results, resume returns and both awaits share one convention:
+scalars sext/zext, floats bitcast through f64, pointers
+ptrtoint/inttoptr, composites boxed via `axle_spawn_args_alloc` and
+unboxed+freed on the consumption side.
 
 ## See also
 
-- [`exceptions.md`](exceptions.md)
+- [`../../sema/transforms/async-lowering.md`](../../sema/transforms/async-lowering.md) —
+  the state-machine transform that mints `CoroCreate` and the resume
+  body shape.
+- [`exceptions.md`](exceptions.md) — a coroutine body's throw lands in
+  the awaiting thread's pending slot; the awaiter's post-call poll
+  dispatches it.
 - [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md)
 - [`../../sema/checks/range-and-double-await.md`](../../sema/checks/range-and-double-await.md) — E0510

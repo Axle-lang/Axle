@@ -16,16 +16,16 @@
 //  6 — a 300 KB forge came back wrong
 
 async fn forge(unit : string, times : i32) : string {
-    await asyncSleep(1);
+    await Async.sleep(1);
     let s : string = unit.repeat(times);   // owned result lives across the next await
-    await asyncSleep(1);
+    await Async.sleep(1);
     return s.concat("|");                  // concat after a suspension
 }
 
 async fn mangle(s : string) : string {
-    await asyncSleep(1);
+    await Async.sleep(1);
     let rev : string = s.reverse();        // owned arg + owned local across an await
-    await asyncSleep(1);
+    await Async.sleep(1);
     let back : string = rev.reverse();
     return back;                           // must equal the input
 }

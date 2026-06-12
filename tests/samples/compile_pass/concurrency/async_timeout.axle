@@ -8,12 +8,12 @@
 //             2 — slow future beat an impossible deadline
 
 async fn fast() : i32 {
-    await asyncSleep(5);
+    await Async.sleep(5);
     return 7;
 }
 
 async fn slow() : i32 {
-    await asyncSleep(60_000);
+    await Async.sleep(60_000);
     return 8;
 }
 

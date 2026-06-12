@@ -5,7 +5,7 @@
 exception Boom {}
 
 async fn risky() : i32 {
-    await asyncSleep(1);
+    await Async.sleep(1);
     return 1;
 }
 

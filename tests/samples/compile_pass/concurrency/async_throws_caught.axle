@@ -8,7 +8,7 @@
 //             2 — the exception was not caught at the await
 
 async fn risky(n : i32) : i32 throws ArithmeticException {
-    await asyncSleep(1);
+    await Async.sleep(1);
     if (n == 0) {
         throw ArithmeticException("zero");
     }

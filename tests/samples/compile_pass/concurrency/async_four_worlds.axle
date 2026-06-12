@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // All four dependency kinds braided into one set of machines on a single
-// thread: a timer (asyncSleep), an OS-thread join across a suspension, a
+// thread: a timer (Async.sleep), an OS-thread join across a suspension, a
 // socket round-trip (connect/write/read), and awaited recursion (the
 // server). Each client sleeps, spawns a thread to compute its payload,
 // joins it across a suspension, then echoes the result through the async
@@ -34,7 +34,7 @@ async fn server(srv : ServerSocket, n : i32) : i32 throws IOException {
 }
 
 async fn client(port : i32, id : i32) : i32 throws IOException {
-    await asyncSleep(1);                             // timer dependency
+    await Async.sleep(1);                             // timer dependency
     let t : Task<i32> = spawn square(id);            // OS thread
     let n : i32 = t.join();                          // thread dependency (suspension)
     let s : Socket = new Socket("127.0.0.1", port);

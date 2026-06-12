@@ -558,7 +558,6 @@ pub const LL_CORO_FRAME_ALLOC: &str = "coro.frame.alloc";
 pub const LL_CORO_STATE_GEP: &str = "coro.state.gep";
 pub const LL_CORO_CREATE_CALL: &str = "coro.create";
 pub const LL_CORO_AWAIT_CALL: &str = "coro.await";
-pub const LL_TIMER_CREATE: &str = "timer.create";
 pub const LL_TIMER_MS_SEXT: &str = "timer.ms.sext";
 pub const LL_FUTURE_IS_DONE: &str = "future.is_done";
 pub const LL_FUTURE_WAIT_FOR: &str = "future.wait_for";

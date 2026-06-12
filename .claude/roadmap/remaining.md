@@ -91,6 +91,17 @@ that still need investigation or are dependent on bigger fixes:
 Bugs surfaced by the public-book snippet-compilation sweep (each
 reproduced with a minimal program through `axle build` + run):
 
+- **Stale embedded stdlib metadata degrades `throws` contracts
+  silently.** Re-diagnosed: native exceptions propagate correctly
+  through callees AND coroutines at HEAD (pinned by
+  `native_throw_through_callee.axle`). The earlier "swallowing"
+  repro ran a CLI whose embedded `stdlib_meta.bin` predated a stdlib
+  rebuild — in that state `Socket` resolved without an import but
+  its methods lost their `throws` lists, so codegen skipped the
+  post-call polls. The stale-artifact window is the real issue: a
+  metadata/stdlib-archive version stamp checked at CLI startup (or a
+  build.rs dependency tightening) would turn the silent degradation
+  into a loud error.
 - **Enum surface gaps.** A backing-type annotation (`enum E : i32`),
   explicit discriminants (`A = 5`) and enum-variant *match patterns*
   (`E::A =>`) all fail to parse / lower; only tag-only enums with
@@ -101,7 +112,15 @@ reproduced with a minimal program through `axle build` + run):
   fix the handle plumbing through the Shared header or reject the
   combination in sema. (`Shared<UserClass>` works and is what the
   book documents.)
-- **`f32[N]` allocation types as `f64*`.**
+- **`argAt(i)` returns null in compiled binaries.** `argc()` is
+  correct but `std::system::process::argAt(index)` (the string-out-param
+  + `throws` native ABI: `fn(i32, *mut AxleString, *mut AxleException)
+  -> bool`) writes `(null)` for every in-range index at runtime
+  (repro: a program printing `argAt(0..argc())` prints `(null)` lines).
+  The non-throwing string returns (`getEnv`, `programName`) work, so
+  the fault is in the out-param marshalling for string-returning
+  *throwing* natives, not argv access itself. The benchmark routes its
+  config through `getEnv` to dodge this.
   `let a : f32[100] = f32[100];` is rejected with E0001
   "initializer is f64*" — the array-alloc initializer path seems to
   produce f64 regardless of the element annotation. f64 arrays work.
@@ -391,8 +410,10 @@ exercises it end-to-end. The blocker for Axle-pur collections is
 The "no language extension needed" tranche is fully migrated:
 `core/{ascii,bits,bytes,checks,util}`, `text/{checksum,version,escape,
 hashing,encoding}`, `io/path` (over the `axle_rt_*` fs shims) are pure
-`.axle`; `native/core/` holds only its `mod.rs` and `native/io/` is
-gone. Remaining native surface (~290 exports across 34 files) and why:
+`.axle`; `native/core/` holds only its `mod.rs`. `native/io/` was gone
+until async landed — it now holds `io/async_io.rs` for `readFileAsync` /
+`writeFileAsync` (offload workers, no readiness fd).
+Remaining native surface (~292 exports across 35 files) and why:
 
 - `native/concurrent/` (threads, locks, channels, atomics, latches) —
   OS threads + parking_lot; stays native by design.
@@ -539,13 +560,6 @@ is static, or make `with_some_or_raise` take a closure.
 
 ### 5.2 `string` + `null` diagnostic polish
 
-- **`==` on strings is identity, not content** (verified:
-  `("he"+"llo") == "hello"` is false; identical literals fold to one
-  global so literal-vs-literal *looks* like content equality).
-  Design call to make: lower string `==` to `equals` content
-  semantics (TS/Java-script-shaped users expect it), or keep
-  identity and add a sema hint pointing at `.equals`. The public
-  book documents the footgun (conventions → strings) meanwhile.
 - `s = s + 55;` (s : string) — **rejected**. Add implicit
   `i32 → string` coercion in binop typing for `String + T`, or
   surface a hint pointing at `i32ToString`.
@@ -648,6 +662,39 @@ edge worth a future increment. Docs:
 
 These are throughput wins, not correctness gaps — each is sound by
 omission today.
+
+### 5.10 Async — remaining ergonomic & cooperative work
+
+The single-channel exception model is landed: a bare `try`/`catch`
+catches across an `await` (E0722 narrowed), and `Future.timeout(ms)`
+throws `TimeoutException` on expiry — the only timeout form (no
+value-on-expiry `orElseTimeout`). Docs:
+[`transforms/async-exceptions.md`](../docs/sema/transforms/async-exceptions.md).
+Open follow-ups:
+
+- **`Future.catch(handler)` combinator** (requested). A NodeJS-style
+  `.catch(fn)` that swallows a rejection and yields a default, as an
+  alternative to `try`/`catch`. Blocked on first-class lambdas/closures
+  (the handler is a function value) — see §3.5 lambdas. Until then,
+  `try`/`catch` around the `await` / `.timeout()` is the idiom.
+- **`await` of a non-`Future` silently defaults to `Unit`** (a pre-existing
+  leniency in `expr/dispatch/concurrency::await_expr`). Now more reachable:
+  `await f.timeout(ms)` is a no-op `await` over the already-consumed `T`
+  and emits a bogus `coro_await`. Tighten await typing to reject a
+  non-`Future` operand (an E07xx), or warn.
+- **In-`try` awaits are inline, not cooperatively parked.** An `await`
+  inside a `try`/`catch` holds its machine's native stack while it drives
+  the loop (other machines still progress; only this one is pinned).
+  Bounded by try-nesting depth; correct, but a fully-cooperative version
+  would segment the try body with a frame-stored handler state.
+- **Still gated** (all by E0721/E0722): `await` in a loop (`for await`
+  needs CFG conversion), `await` in `defer`/`synchronized`, `await` in a
+  `try` carrying a `finally` or a `try`-with-resources (the cleanup would
+  have to replay on the suspend/resume edges).
+- **Cancellation frees owned strings only** — a timed-out / cancelled
+  frame frees its `AxleString` fields but not other heap values
+  (`coro/consume.rs` teardown). Non-string heap held across a cancellable await
+  leaks.
 
 ---
 
@@ -1393,25 +1440,79 @@ in CI. Triage scripts (`triage.sh`, `update_regression.sh`)
 auto-promote minimised crashes to `tests/regression/`. The §5
 catalogue of invariants doubles as oracle list.
 
-### 15.4 Full `async` / multithread / IO plan
+### 15.4 Async follow-ups — reactor, scheduler, lifted gates
 
-Source : sprint-02 async / multithread / IO design doc (git history).
-Multi-month.
+The two-world surface is shipped: `spawn` → `Task<T>` (`.join()` /
+`.isAlive()`), `async fn` → `Future<T>` (`await`), real coroutine
+state machines (`hir_passes/async_lowering`, runtime pump in
+`coro/`). Remaining, in rough order of value:
 
-Beyond the current `spawn` + `Future<T>` polling MVP : full
-executor design (work-stealing pool), `async fn` body lowering
-(state-machine generation in sema), `await` lowering, tokio-style
-reactor for IO. The audit §2 has the target architecture and §5
-codifies the sema↔codegen contract for state-machine emission.
-This is the long-term enabler for `HttpClient.send(req)`,
-real-time `Channel<T>`, `ExecutorService`. Distinct from §3.5
-(lambdas) although they share infrastructure for the capture
-struct.
+- ~~Reactor / event loop + non-blocking IO~~ — SHIPPED: `poll(2)`
+  reactor (`TaskEntry::Io` + `IoPollable`) for sockets, worker
+  offload (`TaskEntry::Offload`) for files / DNS / HTTP, re-entry
+  guards in the machines. Remaining refinements: epoll/kqueue for
+  >1024 fds (poll(2) scales linearly), a bounded offload pool
+  (thread-per-call today), Windows reactor (offload fallback today),
+  and readiness-result reuse (the park's poll result is discarded;
+  rounds re-attempt every op).
+- **Lift the MVP structural gates** as the machine grows: E0721
+  awaits-in-loops (needs CFG-level state conversion), E0722
+  await-in-try/defer/synchronized (needs suspension-aware cleanup
+  scopes), E0724 spawn-of-async (thread + coroutine composition).
+- **Awaits inside lazy operands** (`&&` / `||` / `??` rhs, ternary /
+  match-expression arms): `normalize` deliberately does not hoist
+  through short-circuit positions; gate or implement.
+- **Eager-IO short-circuit** — when `register_io_eager` resolves an IO
+  instantly (loopback sockets, data already buffered), the state machine
+  still yields back to the event loop and costs a full extra round before
+  state_n+1 can consume the result. Root cause: the codegen always emits
+  "call IO, transition to state N+1, return" — it never checks "is the
+  IO already done? if so, continue inline". Fix: in `async_lowering`, if
+  the IO future handle points to a Done entry at the re-entry guard site,
+  elide the yield and fall through to the consuming state. This would
+  reduce `await`-overhead from 2 rounds to 0 for instantly-resolved IOs,
+  the dominant cost in the HTTP bench (3 IOs per request × 2 rounds = 6
+  event-loop rounds that could be 0). Tracked because it requires a
+  sema+codegen change, not a runtime change.
+- **Liveness-minimised frames** — `async_lowering/frame.rs` hoists
+  every local; a first-use..last-use vs await-position interval walk
+  shrinks the frame (interface ready: `frame_resident` set).
+- **Cancellation / drop of an unconsumed handle** — a never-awaited
+  Future leaks its frame, a never-joined Task its join handle (same
+  contract; documented).
+- **Exception marshaling across spawn threads** — thread thunks stay
+  lossy (the worker's pending slot dies with its TLS); coroutines
+  propagate correctly by construction. Sharpen `may_throw`'s
+  conservative Await taint while at it.
+- **`async { }` blocks / async lambdas** — gated E0701/E0700 on the
+  closure-capture infrastructure (§3.5).
+- **`SOCK_NONBLOCK` is Linux/BSD-only** (`net/async_io_sys.rs`, behind
+  `#[cfg(unix)]`): would fail to compile on Apple targets. macOS is not a
+  CI target today (Linux + `x86_64-pc-windows-gnu`); when it becomes one,
+  switch to `socket(2)` + `fcntl(O_NONBLOCK)` (portable POSIX).
+- **Codegen contract hardening** (no current defect): sema could stamp the
+  peeled `result_ty` on the spawn payload so `spawn.rs` reads a field
+  instead of matching `Task<T>`/`Future<T>`; `HirAwaitTimeout` could carry
+  an `AwaitRuntime` (it is Future-only today); `lower_async` shares the
+  `inline_trivial` flag with inlining (a dedicated flag would decouple
+  them); the E0724 spawn-of-async gate only checks `HirCallTarget::Function`,
+  not `Method`.
+- **Native-method receiver lock-step** — `build.rs` checks that each
+  `native fn` symbol exists, but not that a non-`static` method's shim
+  takes the `handle` receiver instance dispatch prepends. A shim that omits
+  it compiles and then aborts on the first call (the `HttpClient`
+  async-method crash, fixed by making those methods `static`). Extend the
+  FFI lock-step to compare arity / receiver so the next such mismatch fails
+  the build.
 
 ### 15.5 Syntax coherence sweep (85 propositions)
 
 Source : `.claude/audit/sprint-03/SYNTAX_COHERENCE_18_06_2026.md`
-§9 catalogue. 26 P0 + 33 P1 + 26 P2/P3 propositions. P0 highlights :
+§9 catalogue. 26 P0 + 33 P1 + 26 P2/P3 propositions. Shipped by the
+concurrency-coherence pass: PROP-017 (the async surface is now real,
+not spec-only), PROP-059 (dedicated `spawn builtin` E0713 message);
+PROP-068 (async lambda parsing) stays gated on closures. P0
+highlights :
 
 - PROP-001 : rename `boolean` → `bool` everywhere (lexer, parser,
   AST, HIR, stdlib `.axle`, samples, docs).

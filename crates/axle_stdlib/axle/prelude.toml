@@ -137,10 +137,11 @@ ParseException                = "std/lang"
 Console = "runtime/console"
 
 # Static-utility facades — the class-form surface
-# (`Math.sqrt`, `System.now`, `Random.nextI32`).
+# (`Math.sqrt`, `System.now`, `Random.nextI32`, `Async.sleep`).
 Math    = "std/numeric/math"
 System  = "std/system"
 Random  = "std/numeric/random"
+Async   = "std/concurrent"
 
 # Process spawning and inspection.
 ProcessBuilder = "std/system/process"

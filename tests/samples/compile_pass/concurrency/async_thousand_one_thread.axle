@@ -11,7 +11,7 @@
 //             2 — took so long the machines clearly ran sequentially
 
 async fn tick(i : i32) : i32 {
-    await asyncSleep(30);
+    await Async.sleep(30);
     return i;
 }
 

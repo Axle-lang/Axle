@@ -16,14 +16,14 @@ use std::text::i64ToString;
 // Completion path: builds an owned string, uses it after the await, returns.
 async fn done(i : i32) : i32 {
     let s : string = (i64ToString(i as i64) + "_").repeat(5000);  // ~30 KB owned
-    await asyncSleep(1);                                          // s lives across → frame
+    await Async.sleep(1);                                          // s lives across → frame
     return s.byteAt(0) - s.byteAt(0) + 1;                         // use s, return 1
 }
 
 // Exception path: throws with the owned string still live in the frame.
 async fn boom() : i32 throws ArithmeticException {
     let s : string = "boomboom".repeat(5000);                     // owned in frame
-    await asyncSleep(1);
+    await Async.sleep(1);
     if (s.length() > 0) { throw ArithmeticException("x"); }
     return 0;
 }
@@ -32,7 +32,7 @@ async fn boom() : i32 throws ArithmeticException {
 // cancels the coroutine.
 async fn never() : i32 {
     let s : string = "zzzz".repeat(5000);                         // owned in frame
-    await asyncSleep(60000);                                      // cancelled while s live
+    await Async.sleep(60000);                                      // cancelled while s live
     return s.byteAt(0);
 }
 

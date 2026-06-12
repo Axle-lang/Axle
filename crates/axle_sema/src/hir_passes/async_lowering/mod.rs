@@ -448,7 +448,7 @@ mod tests {
     fn test_async_lowering_real_pipeline_keeps_branch_results() {
         let src = r#"
 async fn double(x : i32) : i32 {
-    await asyncSleep(0);
+    await Async.sleep(0);
     return x * 2;
 }
 
